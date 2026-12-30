@@ -58,7 +58,7 @@ import { MoveToFolderDropdown } from './MoveToFolderDropdown';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { useDeleteConfirmation } from '../hooks/useDeleteConfirmation';
 import { useExportStore } from '../stores/exportStore';
-import { describeReaderPurge, describeReaderDelete } from '../utils/custodyCopy';
+import { describeReaderPurge, describeReaderDelete, describeVaultRemoval } from '../utils/custodyCopy';
 import { serverDeleteDispositionOf } from '../utils/deleteDisposition';
 import { isOutgoingMailboxName } from '../utils/sentFolder';
 import { isBackedUp as isEmailBackedUp } from './email/MessageStateIcon';
@@ -487,12 +487,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
       setPendingConfirmation({
         desktopRows: [target],
         executor: () => useMailStore.getState().removeLocalEmail(target.uid, explicitLocation),
-        copy: {
-          title: t('viewer.unarchiveEmail'),
-          description: (target.source === 'local-only' || target._origin === 'local-only')
-            ? t('viewer.emailOnlyExistsLocalArchive') : t('viewer.cachedCopyRemovedEmailStill'),
-          confirmLabel: t('rowMenu.unarchive'),
-        },
+        copy: describeVaultRemoval(target.source === 'local-only' || target._origin === 'local-only'),
       });
       return;
     }

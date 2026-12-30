@@ -671,6 +671,7 @@ export async function getStorageUsage() {
       totalMB: stats.totalMB,
       totalBytes: stats.totalBytes,
       emailCount: stats.emailCount,
+      vaultCount: stats.vaultCount,
       emailsSizeMB: stats.totalMB,
       headersSizeMB: 0
     };

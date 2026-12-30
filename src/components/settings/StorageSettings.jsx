@@ -242,6 +242,7 @@ function DesktopStorage({ accounts, onUpgrade }) {
         ? t('settings.storage.mb', { localStorageUsage: (localStorageUsage.totalMB || 0).toFixed(2) })
         : t('settings.storage.kb', { localStorageUsage: ((localStorageUsage.totalMB || 0) * 1024).toFixed(0) })}
       {' '}{t('settings.storage.emailsSavedParen', { count: formatCount(localStorageUsage.emailCount || 0) })}
+      {localStorageUsage.vaultCount != null && <>, {t('settings.storage.emailsInVault', { count: formatCount(localStorageUsage.vaultCount) })}</>}
     </>
   ) : (
     usageError ? t('settings.storage.usageUnavailable') : t('settings.storage.calculating')

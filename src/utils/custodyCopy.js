@@ -65,6 +65,13 @@ export function describeServerDelete(total, inVault, disposition = 'permanent', 
 }
 
 
+/** The confirm for dropping vault copies. When one is the only copy, that is a delete, and it says so. */
+export function describeVaultRemoval(onlyCopy) {
+  return onlyCopy
+    ? { title: t('viewer.deleteEmail'), description: t('viewer.emailOnlyExistsLocalArchive'), confirmLabel: t('common.delete') }
+    : { title: t('viewer.unarchiveEmail'), description: t('viewer.cachedCopyRemovedEmailStill'), confirmLabel: t('rowMenu.unarchive') };
+}
+
 /**
  * The reader's "Delete email?" body for one message: the reading pane, the
  * thread, the chat bubbles and the full view all ask it. A message in a folder

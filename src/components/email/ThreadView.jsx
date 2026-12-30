@@ -63,7 +63,7 @@ import { QuickReplyChips } from './QuickReplyChips';
 import { AiComposeActions } from '../ai/AiComposeActions';
 import { accountIdsOf } from '../../services/aiClient';
 import { boundedThreadText } from '../../utils/quickReplies';
-import { describeReaderPurge, describeReaderDelete } from '../../utils/custodyCopy';
+import { describeReaderPurge, describeReaderDelete, describeVaultRemoval } from '../../utils/custodyCopy';
 import { serverDeleteDispositionOf } from '../../utils/deleteDisposition';
 import { MoveToFolderDropdown } from '../MoveToFolderDropdown';
 import { applyFlagToKeys, purgeEverywhereReporting } from '../../services/workflows/messageMutations';
@@ -730,12 +730,7 @@ export function ThreadView({ thread, onComposeReply: composeReply, readOnly = fa
     setPendingDelete({
       desktopRows: [email],
       executor: () => useMailStore.getState().removeLocalEmail(email.uid, location),
-      copy: {
-        title: t('viewer.unarchiveEmail'),
-        description: email.source === 'local-only' || email._origin === 'local-only'
-          ? t('viewer.emailOnlyExistsLocalArchive') : t('viewer.cachedCopyRemovedEmailStill'),
-        confirmLabel: t('rowMenu.unarchive'),
-      },
+      copy: describeVaultRemoval(email.source === 'local-only' || email._origin === 'local-only'),
     });
   }, [t]);
 

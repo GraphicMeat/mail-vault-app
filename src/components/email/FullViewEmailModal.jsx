@@ -38,7 +38,7 @@ import { FieldStrip } from '../FieldStrip';
 import { MoveToFolderDropdown } from '../MoveToFolderDropdown';
 import { DeleteConfirmModal } from '../DeleteConfirmModal';
 import { useDeleteConfirmation } from '../../hooks/useDeleteConfirmation';
-import { describeReaderPurge, describeReaderDelete } from '../../utils/custodyCopy';
+import { describeReaderPurge, describeReaderDelete, describeVaultRemoval } from '../../utils/custodyCopy';
 import { serverDeleteDispositionOf } from '../../utils/deleteDisposition';
 import { useExportStore } from '../../stores/exportStore';
 import { openCompose } from '../../utils/composeOpener';
@@ -343,7 +343,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
                 const location = resolveEmailLocation(target, useMailStore.getState());
                 if (!location) return;
                 setPendingDelete({ executor: () => useMailStore.getState().removeLocalEmail(target.uid, { accountId: location.accountId, mailbox: location.mailbox }),
-                  copy: { title: t('viewer.unarchiveEmail'), description: isLocalOnly ? t('viewer.emailOnlyExistsLocalArchive') : t('viewer.cachedCopyRemovedEmailStill'), confirmLabel: t('rowMenu.unarchive') } });
+                  copy: describeVaultRemoval(isLocalOnly) });
               }
               else return useMailStore.getState().saveEmailsLocally([target]);
             }}

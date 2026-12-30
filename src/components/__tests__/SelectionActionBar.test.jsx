@@ -192,13 +192,13 @@ describe('SelectionActionBar delete confirmation', () => {
     render(<SelectionActionBar />);
     // Nothing ticked is archived: the menu does not list Unarchive at all.
     expect(quickAction('Archive selected').disabled).toBe(false);
-    expect(screen.queryByTitle('Unarchive selected')).toBeNull();
+    expect(screen.queryByTitle('Remove selected from vault')).toBeNull();
     const archivedRows = selectionFixtureRows.map(row => ({ ...row, isArchived: row.uid === 1 }));
     act(() => {
       useMailStoreMock.setState({ archivedEmailIds: new Set(['acct-1:INBOX:1']) });
       useMailStoreMock.setState({ emails: archivedRows, sortedEmails: archivedRows });
     });
-    expect(quickAction('Unarchive selected').disabled).toBe(false);
+    expect(quickAction('Remove selected from vault').disabled).toBe(false);
   });
 
   // Server view writes isArchived false on every row it lists; the open
@@ -208,8 +208,8 @@ describe('SelectionActionBar delete confirmation', () => {
     const removeLocalEmails = vi.fn().mockResolvedValue();
     useMailStoreMock.setState({ archivedEmailIds: new Set(['acct-1:INBOX:1']), removeLocalEmails });
     render(<SelectionActionBar />);
-    fireEvent.click(quickAction('Unarchive selected'));
-    fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }));
+    fireEvent.click(quickAction('Remove selected from vault'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from vault' }));
     await waitFor(() => expect(removeLocalEmails).toHaveBeenCalledWith([
       { uid: 1, location: { accountId: 'acct-1', mailbox: 'INBOX' } },
     ]));
@@ -348,7 +348,7 @@ describe('SelectionActionBar refusal reporting', () => {
     const removeLocalEmails = vi.fn().mockRejectedValue(new Error(REFUSAL));
     useMailStoreMock.setState({ archivedEmailIds: new Set(['acct-1:INBOX:1']), removeLocalEmails });
     render(<SelectionActionBar />);
-    confirmVia('Unarchive selected', 'Unarchive');
+    confirmVia('Remove selected from vault', 'Remove from vault');
 
     await waitFor(() =>
       expect(useMailStoreMock.getState().error).toBe(tr('list.unarchiveFailed', { err: REFUSAL })));
@@ -700,7 +700,7 @@ describe('SelectionActionBar in a folder kept on this computer', () => {
     for (const title of ['Move to folder', 'Snooze', 'Delete everywhere']) {
       expect(quickAction(title).disabled).toBe(true);
     }
-    expect(screen.queryByTitle('Unarchive selected')).toBeNull();
+    expect(screen.queryByTitle('Remove selected from vault')).toBeNull();
   });
 
   it('deletes into the deleted bin, and says so rather than "from the server"', async () => {

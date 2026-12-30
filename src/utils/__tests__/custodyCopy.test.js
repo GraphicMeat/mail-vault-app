@@ -144,7 +144,7 @@ describe('describeReaderDelete', () => {
   it('keeps the other three answers', () => {
     expect(describeReaderDelete({ archived: true })).toMatch(/keep the archived copy/);
     expect(describeReaderDelete({})).toMatch(/permanently deleted from the server/);
-    expect(describeReaderDelete({ localOnly: true, archived: true })).toMatch(/only exists in your local archive/);
+    expect(describeReaderDelete({ localOnly: true, archived: true })).toMatch(/exists only in your vault/);
   });
 
   it('says permanently only when the delete is permanent', () => {

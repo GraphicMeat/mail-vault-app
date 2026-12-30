@@ -384,7 +384,7 @@ async function run(device) {
             accounts.reduce((total, account) => total + Number(account.dataset.offline), 0),
           );
     assert.ok(count > 0);
-    await show(new RegExp(count + ' emails saved'));
+    await show(new RegExp(count + ' emails on this device'));
     log(
       121,
       desk

@@ -60,7 +60,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe('EmailViewer archived state', () => {
   it('offers Unarchive for an open-folder message its folder holds archived, in Server view', () => {
     const bar = renderViewer(message(), { viewMode: 'server', archived: ['acct-1:INBOX:5'] });
-    expect(bar.queryAllByRole('button', { name: /^Unarchive$/ })).toHaveLength(1);
+    expect(bar.queryAllByRole('button', { name: /^Remove from vault$/ })).toHaveLength(1);
     expect(bar.queryAllByRole('button', { name: /^Archive$/ })).toHaveLength(0);
     // The custody band states the same thing the buttons act on.
     expect(document.querySelector('[data-testid="email-custody-band"]').getAttribute('data-tone')).toBe('local');

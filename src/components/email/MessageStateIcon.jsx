@@ -45,7 +45,7 @@ export function describeMessageState(email, { backedUp = false, serverKnown = fa
         ? t('email.state.vaultRestoreReadHere')
         : dot === 'hollow'
           ? t('email.state.vaultBackupDriveConnectedT')
-          : t('email.state.savedVaultYet'),
+          : t(email?.isLocal ? 'email.state.downloadedNotVault' : 'email.state.savedVaultYet'),
     };
   }
 
