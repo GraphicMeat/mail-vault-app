@@ -4,6 +4,7 @@ import { mailboxLabel, decodeImapUtf7 } from '../../utils/imapUtf7';
 import { formatCount } from '../../utils/formatCount';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
+import { LabelCopies } from './BackupCoverage';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useDrivePremiumLocked } from '../../hooks/useBackupsEntitled';
 
@@ -62,7 +63,9 @@ function FolderRow({ folder, depth = 0, hasExternal, defaultExpanded = false }) 
 /** What the server has against each place, folder by folder. The card's bars show the account's totals. */
 export default function BackupVerificationTree({ data, onHide }) {
   const t = useT();
-  const { total_server, total_app, total_external, total_app_have, total_external_have, exact, external_available, folders } = data;
+  const { total_server, total_app, total_external, total_app_have, total_external_have, exact, external_available, folders, unique } = data;
+  // Each email once, when every folder could be listed.
+  const total = unique?.emails ?? total_server;
   // Without Premium (direct build) the daemon writes nothing to the drive, so
   // its count is paused, not failing.
   const driveLocked = useDrivePremiumLocked();
@@ -71,8 +74,8 @@ export default function BackupVerificationTree({ data, onHide }) {
   const hasExternal = !externalPaused && (external_available || total_external > 0);
   const extra = Math.max(total_app - total_app_have, hasExternal ? total_external - total_external_have : 0);
   const has = (key, done) => (
-    <div data-testid={`backup-verify-${key}`} className={done < total_server ? 'text-mail-warning' : ''}>
-      {t(`settings.backup.verify.${key}`, { done: formatCount(done), total: formatCount(total_server) })}
+    <div data-testid={`backup-verify-${key}`} className={done < total ? 'text-mail-warning' : ''}>
+      {t(`settings.backup.verify.${key}`, { done: formatCount(done), total: formatCount(total) })}
     </div>
   );
 
@@ -84,8 +87,9 @@ export default function BackupVerificationTree({ data, onHide }) {
       </div>
 
       <div className="space-y-1 text-xs text-mail-text">
-        {has('vaultHas', total_app_have)}
-        {hasExternal && has('folderHas', total_external_have)}
+        {has('vaultHas', unique?.vault ?? total_app_have)}
+        {hasExternal && has('folderHas', unique?.copied ?? total_external_have)}
+        <LabelCopies unique={unique} />
         {extra > 0 && <div className="text-mail-text-muted">{t('settings.backup.verify.extra', { count: extra, n: formatCount(extra) })}</div>}
         {externalPaused && <div className="text-mail-text-muted">{t('settings.backup.verify.externalPaused')}</div>}
         {!exact && <div className="text-mail-text-muted">{t('settings.backup.verify.approx')}</div>}

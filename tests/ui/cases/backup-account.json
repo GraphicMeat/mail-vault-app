@@ -2,9 +2,10 @@
   "title": "Backing up one account, comparing it with the server, then going to choose its backup folder; a phone says backup is on the desktop",
   "covers": {
     "src/components/settings/BackupCoverage.jsx": "2-9106726c585904f75490",
-    "src/components/settings/BackupSchedule.jsx": "12-1a9459a7aaa106dd1287",
+    "src/components/settings/BackupSchedule.jsx": "13-f4d2aa42379690e48583",
     "src/components/settings/BackupSettings.jsx": "5-a9564b1fd7a90f2ffa68",
-    "src/components/settings/BackupVerificationTree.jsx": "2-eb7197794ee5dfe366ee"
+    "src/components/settings/BackupVerificationTree.jsx": "2-eb7197794ee5dfe366ee",
+    "src/components/settings/BackupAccountCard.jsx": "8-0a02771b7aeeb1494b96"
   },
   "desktop": {
     "route": "settings=backup&section=schedule&thread=none",
@@ -14,7 +15,28 @@
         "action": "click"
       },
       {
+        "selector": "[data-testid=backup-about] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=dialog]:has-text(\"Folder by folder\")",
+        "action": "press",
+        "value": "Escape"
+      },
+      {
+        "selector": "[data-testid=backup-questions] >> text=Can I disconnect the drive",
+        "action": "click"
+      },
+      {
         "selector": "button:has-text(\"Compare with the server\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=backup-report]:enabled >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=status]:has-text(\"Report saved.\")",
         "action": "click"
       },
       {

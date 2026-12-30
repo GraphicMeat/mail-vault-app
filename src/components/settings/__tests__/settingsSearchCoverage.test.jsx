@@ -73,6 +73,8 @@ const ALLOWLIST = new Set([
   'settings.storage.autoCleanupHeading', 'settings.backup.config.scopeStorageHeading',
   'settings.backup.restore.mboxImportExportHeading',
   'settings.backup.restore.mailImportHeading', // found as settings.backup.restore.importOutlookThunderbird
+  'settings.backup.questions.title', // help texts, found as settings.backup.schedule.automaticBackup
+  'settings.backup.status.about', // the help button of the counts, beside every account
   'settings.migration.selectDestinationAccount', 'settings.migration.selectFoldersMigrate',
   'settings.language.title', 'settings.logs.applicationLogs', 'settings.templates.emailTemplates',
   // duplicate labels for a setting already indexed under a different key
