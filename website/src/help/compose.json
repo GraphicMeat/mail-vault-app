@@ -275,8 +275,8 @@
     "src/ui/workspace/ResponsiveNavigation.jsx CopyFields, .compact-compose: phone Cc / Bcc and compose button",
     "src/components/slashMenuExtension.js: the / menu, shared by both devices",
     "src-core/src/send/limits.rs attachment_budget: 25 MB, Graph about 2.2 MB; src-core/src/compose_prep/mod.rs: warning on the computer; src-mobile-engine/src/compose.rs: refusal on the phone",
-    "src-core/src/compose_prep/mod.rs: attachment reminder needs Premium; src/preview/compose.js checkCompose: the phone never asks",
-    "src/preview/compose.js pickAttachments, MvNativePlugin.swift: document picker only",
+    "src-core/src/compose_prep/mod.rs: attachment reminder needs Premium; src/preview/compose.js checkCompose: the phone asks too",
+    "src/preview/compose.js pickAttachments, MvNativePlugin.swift: photos and files",
     "src/services/localDrafts.js, src-mobile-engine/src/compose.rs: drafts are local only",
     "src/utils/defaultShortcuts.js compose: c"
   ]

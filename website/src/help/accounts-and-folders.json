@@ -292,7 +292,7 @@
     "src/preview/longPress.js: a held finger opens the menu on the phone",
     "src/services/workflows/folderOps.js: IMAP, JMAP bridge and Graph; delete is a move to Trash",
     "src/components/MoveFolderDialog.jsx: another account is Premium",
-    "src/preview/transport.js: the phone bridge has no entry for create, rename, move or delete of folders",
+    "src/preview/transport.js: the phone bridge creates, renames, moves and deletes folders",
     "src/components/settings/views/GroupsView.jsx: new group, Move to, Edit group",
     "src/components/sidebar/SidebarCustomize.jsx: order, eye, Done",
     "src/components/settings/AccountSettings.jsx, settings.accounts.removeAccountExplanation",
