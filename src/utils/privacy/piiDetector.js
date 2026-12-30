@@ -122,10 +122,10 @@ const DATE_LIKE = /^(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{
 
 // A word as it is written lowercase, Capitalised or ALL CAPS ("street", "Street", "STREET").
 const forms = (w) => [...new Set([w, w[0].toUpperCase() + w.slice(1), w.toUpperCase()])]
-  .map((x) => x.replace(/\./g, '\\.')).join('|');
+  .map((x) => x.replace(/[\\.]/g, '\\$&')).join('|');
 // Same without the lowercase form, for words that lead a street name ("via" alone is a preposition).
 const leadForms = (w) => [...new Set([w[0].toUpperCase() + w.slice(1), w.toUpperCase()])]
-  .map((x) => x.replace(/\./g, '\\.')).join('|');
+  .map((x) => x.replace(/[\\.]/g, '\\$&')).join('|');
 // ponytail: guessed street-word list for EN/LT/DE/FR/ES/IT; add a word when a real address leaks.
 const STREET_WORDS = ['street', 'st', 'avenue', 'ave', 'road', 'rd', 'lane', 'ln', 'boulevard', 'blvd',
   'drive', 'dr', 'court', 'ct', 'way', 'place', 'pl', 'square', 'sq', 'gatvė', 'g', 'prospektas', 'pr',

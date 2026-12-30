@@ -1048,8 +1048,8 @@ export function htmlToPlainText(html) {
 
   return html
     // Remove script and style tags with content
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<script[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '')
+    .replace(/<style[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, '')
     // Convert common elements to text equivalents
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n\n')
@@ -1060,11 +1060,11 @@ export function htmlToPlainText(html) {
     .replace(/<[^>]+>/g, '')
     // Decode common HTML entities
     .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
+    .replace(/&amp;/gi, '&') // last, or "&amp;lt;" is decoded twice
     // Clean up whitespace
     .replace(/\n{3,}/g, '\n\n')
     .trim();

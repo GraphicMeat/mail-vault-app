@@ -703,3 +703,13 @@ describe('updateThreads — cross-account duplicate detection', () => {
     expect(updated.size).toBe(2);
   });
 });
+
+describe('getCleanMessageBody from HTML', () => {
+  it('decodes each entity once', () => {
+    expect(getCleanMessageBody({ html: '<p>write &amp;lt;b&amp;gt; &lt;i&gt; &amp; so</p>' })).toBe('write &lt;b&gt; <i> & so');
+  });
+
+  it('drops a script or style whose end tag has a space', () => {
+    expect(getCleanMessageBody({ html: '<style>p{}</style ><script>x()</script\n>Hello' })).toBe('Hello');
+  });
+});

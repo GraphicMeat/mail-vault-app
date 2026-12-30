@@ -600,7 +600,7 @@ async function run(device) {
       assert.equal(await loaded(), all);
       await selectMode('Keep Recent', 'keepRecent');
       await open('storage');
-      assert.equal(await value(0), 3);
+      await check(async () => (await value(0)) === 3, 'Keep Recent did not restore the saved year');
       assert.ok((await loaded()) < all);
       log(
         117,

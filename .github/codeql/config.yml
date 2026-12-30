@@ -1,0 +1,9 @@
+# What code scanning reads. Left out: tests, mock-ups, the demo and the recording tools, which
+# never ship and hold crafted input on purpose.
+paths-ignore:
+  - '**/__tests__/**'
+  - '**/tests/**'
+  - prototypes/**
+  - src/demo/**
+  - scripts/footage/**
+  - scripts/capture-demo-preview.mjs

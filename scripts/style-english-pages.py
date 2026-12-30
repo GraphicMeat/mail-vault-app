@@ -47,7 +47,7 @@ for p in root.rglob('*.html'):
   for marker in ['// Deep links minted','// Fetch and render stats']:
    if marker in js:return '<script>\n'+js[js.index(marker):]+'</script>'
   return ''
- s=re.sub(r'<script>\s*([\s\S]*?)</script>',clean_script,s)
+ s=re.sub(r'<script>\s*([\s\S]*?)</script\s*>',clean_script,s,flags=re.I)
  s=s.replace('</head>','<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">\n<link rel="stylesheet" href="/assets/english-content.css?v=5">\n</head>')
  s=s.replace('</body>','<script defer src="/assets/english-site.js?v=3"></script>\n</body>')
  p.write_text('\n'.join(line.rstrip() for line in s.splitlines())+'\n');changed.append(str(p.relative_to(root)))
