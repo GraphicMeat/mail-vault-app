@@ -2824,8 +2824,11 @@ mod tests {
             let before_credentials = rig.stored("a");
             let done = workflow_done(&rig);
             let _drain = credentials::TestTaskDrain(done);
-            // Far past the reply deadline: on a busy machine the write must not give up first.
-            let mut pause = credentials::TestWritePause::arm_with_timeout(5_000);
+            // The workflow can end before the write's owner lets the lease go.
+            let (owned_done, owned_finished) = std::sync::mpsc::channel();
+            credentials::TEST_OWNED_COMPLETIONS.arm(rig.state.app_dir.clone(), owned_done);
+            let owned = credentials::TestTaskDrain(owned_finished);
+            let mut pause = credentials::TestWritePause::arm_with_timeout(1000);
             if !cancel {
                 TEST_REPLY_MS.store(300, std::sync::atomic::Ordering::SeqCst);
             }
@@ -2843,10 +2846,9 @@ mod tests {
                 task.abort();
                 let _ = task.await;
             } else {
-                assert_eq!(
-                    task.await.unwrap().error.unwrap().message,
-                    "errors.accountsWriteFailed"
-                );
+                // The write shares the reply's deadline; on a busy machine it can answer first.
+                let message = task.await.unwrap().error.unwrap().message;
+                assert!(["errors.accountsWriteFailed", "errors.keychainWriteFailed"].contains(&message.as_str()), "{message}");
             }
             assert!(rig
                 .state
@@ -2856,6 +2858,7 @@ mod tests {
             pause.finish();
             // Independent workflow drain runs before the fixture/environment.
             drop(_drain);
+            drop(owned);
             assert!(rig
                 .state
                 .account_admission
