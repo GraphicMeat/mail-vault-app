@@ -20,12 +20,10 @@ async function findCustomer(db, customerId) {
   return rows[0];
 }
 
-// Temporary exception. The server required the customer id (11-24) before any desktop
-// release had the code sign-in screen: 2.25.0 signs in by address alone. Address sign-in
-// stays open for apps at or below this version through the end of spring 2027 (31 May,
-// UTC); from 2.25.1 the app signs in with the code. Delete this and its call in the
-// subscription-status route after LEGACY_EMAIL_SIGNIN_UNTIL (the REMINDER test goes red
-// then); keep legacyEmailSignInExpired and APP_UPDATE_REQUIRED.
+// The last desktop release without the code sign-in screen. It names itself by address alone,
+// which signs nobody in: a device that already holds a seat keeps it until
+// LEGACY_EMAIL_SIGNIN_UNTIL (seatRefreshOpen), any other is told to update.
+// After that day the REMINDER test in billing-identity.test.js says what to delete.
 const LAST_EMAIL_SIGNIN_VERSION = '2.25.0';
 const LEGACY_EMAIL_SIGNIN_UNTIL = Date.UTC(2027, 5, 1);
 
@@ -40,25 +38,21 @@ function atOrBelowLast(v) {
   return true;
 }
 
-/** Whether a status call may name its customer by address (see LAST_EMAIL_SIGNIN_VERSION). */
-function legacyEmailSignInOpen({ appVersion, register, now }) {
-  if (register !== '1' || !(now < LEGACY_EMAIL_SIGNIN_UNTIL)) return false;
+/** An app that has no screen for the code: all it can be told is to update. */
+function signsInByAddressOnly(appVersion) {
   const app = parseVersion(appVersion);
   return !!(app && atOrBelowLast(app));
 }
 
 /**
- * A computer signed in by address on 2.25.0 keeps a device seat but has no Stripe id. Once it
- * updates (newer than LAST_EMAIL_SIGNIN_VERSION) it stays signed in through that seat: the
- * status call names the address and this device's id, and is answered (legacyView) only when
- * the device already holds a live seat. It never takes a new seat, so it reaches no more than
- * the address path did. Ends with the address path.
+ * A computer signed in by address on 2.25.0 keeps a device seat but has no Stripe id. It stays
+ * signed in through that seat, before and after its update: the status call names the address
+ * and this device's id, and is answered (legacyView) only when the device already holds a live
+ * seat. It never takes a new seat.
  */
 function seatRefreshOpen({ appVersion, register, now }) {
   // Only the registering call: any other reads the status cache, which holds full answers.
-  if (register !== '1' || !(now < LEGACY_EMAIL_SIGNIN_UNTIL)) return false;
-  const app = parseVersion(appVersion);
-  return !!(app && !atOrBelowLast(app));
+  return register === '1' && now < LEGACY_EMAIL_SIGNIN_UNTIL && !!parseVersion(appVersion);
 }
 
 const SEAT_SQL = 'SELECT c.* FROM billing_customers c JOIN billing_clients k ON k.billing_customer_id = c.id '
@@ -71,30 +65,13 @@ async function findSeatHolder(db, email, clientId) {
   return rows[0];
 }
 
-/**
- * From LEGACY_EMAIL_SIGNIN_UNTIL an old app's address sign-in is shut by the clock alone,
- * and the app is told to update (it has no screen for the code). Stays after the address
- * path itself is deleted; the REMINDER test in billing-identity.test.js says when.
- */
-function legacyEmailSignInExpired({ appVersion, now }) {
-  const app = parseVersion(appVersion);
-  return !!(app && atOrBelowLast(app) && !(now < LEGACY_EMAIL_SIGNIN_UNTIL));
-}
-
 const APP_UPDATE_REQUIRED = {
   error: 'app_update_required',
   message: `This version of MailVault can no longer sign in to Premium. Update MailVault to a version newer than ${LAST_EMAIL_SIGNIN_VERSION}, then sign in with the code we email you.`,
 };
 
-/** The customer row for an address, only behind legacyEmailSignInOpen. */
-async function findCustomerByLegacyEmail(db, email) {
-  if (typeof email !== 'string' || !email.trim()) return undefined;
-  const [rows] = await db.execute('SELECT * FROM billing_customers WHERE email = ?', [email.trim().toLowerCase()]);
-  return rows[0];
-}
-
 /**
- * A status answer for an address sign-in: no Stripe id (it opens the billing portal and
+ * A status answer for a seat refresh: no Stripe id (it opens the billing portal and
  * removes devices) and nobody's device list. 2.25.0 keeps Premium on clientAccessGranted.
  */
 function legacyView(body) {
@@ -112,6 +89,6 @@ function adminAuthorized(provided, expected) {
 }
 
 module.exports = {
-  findCustomer, findCustomerByLegacyEmail, findSeatHolder, seatRefreshOpen, legacyEmailSignInOpen, legacyEmailSignInExpired, legacyView, LAST_EMAIL_SIGNIN_VERSION, LEGACY_EMAIL_SIGNIN_UNTIL,
+  findCustomer, findSeatHolder, seatRefreshOpen, signsInByAddressOnly, legacyView, LAST_EMAIL_SIGNIN_VERSION, LEGACY_EMAIL_SIGNIN_UNTIL,
   adminAuthorized, CUSTOMER_ID_REQUIRED, APP_UPDATE_REQUIRED,
 };

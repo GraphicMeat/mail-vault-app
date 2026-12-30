@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Check the tag
         run: |
@@ -36,13 +36,15 @@ jobs:
   #
   #   steps:
   #     - name: Checkout repository
-  #       uses: actions/checkout@v5
+  #       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
   #
   #     - name: Install Rust stable
-  #       uses: dtolnay/rust-toolchain@stable
+  #       uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+  #       with:
+  #         toolchain: stable
   #
   #     - name: Cache Rust dependencies
-  #       uses: actions/cache@v5
+  #       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
   #       with:
   #         path: |
   #           ~/.cargo/registry
@@ -53,7 +55,7 @@ jobs:
   #           macos-e2e-cargo-
   #
   #     - name: Install Node.js
-  #       uses: actions/setup-node@v5
+  #       uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
   #       with:
   #         node-version: 24
   #         cache: 'npm'
@@ -91,7 +93,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # A shipped build without our Google client would quietly sign new Gmail
       # accounts in with Thunderbird's, so fail before compiling anything.
@@ -118,10 +120,12 @@ jobs:
             libfuse2
 
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
 
       - name: Cache Rust dependencies
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -132,7 +136,7 @@ jobs:
             linux-x86_64-cargo-
 
       - name: Install Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: 'npm'
@@ -157,7 +161,7 @@ jobs:
           npx tauri build --target x86_64-unknown-linux-gnu --bundles deb
 
       - name: Upload Linux x86_64 artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: linux-x86_64-artifacts
           path: |
@@ -179,7 +183,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # A shipped build without our Google client would quietly sign new Gmail
       # accounts in with Thunderbird's, so fail before compiling anything.
@@ -206,10 +210,12 @@ jobs:
             libfuse2
 
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
 
       - name: Cache Rust dependencies
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -220,7 +226,7 @@ jobs:
             linux-aarch64-cargo-
 
       - name: Install Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: 'npm'
@@ -245,7 +251,7 @@ jobs:
           npx tauri build --target aarch64-unknown-linux-gnu --bundles deb
 
       - name: Upload Linux aarch64 artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: linux-aarch64-artifacts
           path: |
@@ -290,10 +296,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           path: artifacts
 
