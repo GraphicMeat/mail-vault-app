@@ -561,3 +561,10 @@ it('a settings code the engine refuses fails with core\'s own code', async () =>
   rpc.mockResolvedValue({ ok: false, code: 'E_TRANSFER_DECRYPT' });
   await expect(daemonCall('transfer.settings_open', { password: 'p', frames: ['f'] })).rejects.toThrow('E_TRANSFER_DECRYPT');
 });
+
+it('views.hidden_members hands on the picks of single accounts and folders', async () => {
+  rpc.mockResolvedValue({ available: true, members: {} });
+  const picks = { viewIds: ['v'], viewIdsByAccount: { a: [] }, viewIdsByMailbox: { a: { Work: ['v'] } } };
+  await daemonCall('views.hidden_members', { accounts: [{ accountId: 'a' }], ...picks });
+  expect(rpc).toHaveBeenCalledWith('mobile.views.setHidden', picks);
+});

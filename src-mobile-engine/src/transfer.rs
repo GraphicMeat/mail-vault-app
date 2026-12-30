@@ -1043,8 +1043,8 @@ fn place(engine: &Engine, mut placed: Vec<(u64, String, Option<String>)>) -> Res
 /// A bundle account as the row and secret every add path stores, or why the phone cannot use it.
 /// The bundle speaks the engine's vocabulary already; this checks it, since a code is input.
 fn to_row<'a>(a: &'a PhoneAccount, email: &str) -> Result<(AccountRow, Credential), &'static str> {
-    let at = email.find('@');
-    if at.is_none_or(|i| i == 0 || i + 1 >= email.len()) || email.chars().any(char::is_whitespace) {
+    // A plain user name signs in to IMAP; every other kind is known by its address.
+    if !(accounts::is_address(email) || a.kind == PhoneKind::Imap && accounts::is_login(email)) {
         return Err("invalid");
     }
     let nonblank = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
@@ -1115,6 +1115,7 @@ fn to_row<'a>(a: &'a PhoneAccount, email: &str) -> Result<(AccountRow, Credentia
             row.kind = "jmap".into();
             row.auth = auth.into();
             row.jmap_url = Some(url.to_string());
+            row.login = nonblank(&a.login);
             row
         }
     };

@@ -11,6 +11,8 @@ export const ERROR_KEYS = Object.freeze({
   TLS_FAILED: 'mobile.error.TLS_FAILED',
   TIMEOUT: 'mobile.error.TIMEOUT',
   DUPLICATE: 'mobile.error.DUPLICATE',
+  // A Graph account with changes on their way does not switch to IMAP.
+  CHANGES_WAITING: 'errors.transportSwitchPending',
   INVALID: 'mobile.error.INVALID',
   SMTP_FAILED: 'mobile.error.SMTP_FAILED',
   INTERNAL: 'mobile.error.INTERNAL',

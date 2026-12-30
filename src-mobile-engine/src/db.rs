@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const DB_FILE: &str = "mobile.db";
-pub const SCHEMA_VERSION: u32 = 15;
+pub const SCHEMA_VERSION: u32 = 16;
 const READERS: usize = 2;
 /// The longest a bulk writer waits for waiting taps to go first ([`Shared::let_writers_in`]).
 const LET_IN_MAX: std::time::Duration = std::time::Duration::from_millis(20);
@@ -278,6 +278,9 @@ ALTER TABLE folders ADD COLUMN modseq INTEGER;
 ALTER TABLE folders ADD COLUMN flags_due INTEGER NOT NULL DEFAULT 0;
 UPDATE folders SET flags_due = 1 WHERE synced_ms IS NOT NULL;
 ";
+
+/// Schema 15 to 16: the user name a JMAP account signs in with, when it is not the address.
+const V15_TO_V16: &str = "ALTER TABLE accounts ADD COLUMN login TEXT;";
 
 /// Every table any schema version created; a rebuild drops them all (their indexes go with them).
 const ALL_TABLES: &[&str] = &[
@@ -881,6 +884,9 @@ fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
         }
         if found < 15 {
             tx.execute_batch(V14_TO_V15)?;
+        }
+        if found < 16 {
+            tx.execute_batch(V15_TO_V16)?;
         }
         // In the same transaction, so a crash cannot leave a new store without it (a later open
         // would take it for one from before the setting). A new file (version 0) is a new install,

@@ -129,6 +129,8 @@ pub(crate) struct AccountRow {
     pub(crate) provider: Option<String>,
     /// A JMAP account's session URL.
     pub(crate) jmap_url: Option<String>,
+    /// The user name a JMAP account signs in with, when it is not the address.
+    pub(crate) login: Option<String>,
 }
 
 impl AccountRow {
@@ -147,6 +149,7 @@ impl AccountRow {
             display_name: String::new(),
             provider: None,
             jmap_url: None,
+            login: None,
         }
     }
 }
@@ -155,7 +158,7 @@ impl AccountRow {
 pub(crate) fn load_account(shared: &Shared, id: &str) -> Result<Option<AccountRow>, EngineError> {
     shared.read(|c| {
         c.query_row(
-            "SELECT email, auth, imap_host, imap_port, security, smtp_host, smtp_port, smtp_security, display_name, provider, kind, jmap_url
+            "SELECT email, auth, imap_host, imap_port, security, smtp_host, smtp_port, smtp_security, display_name, provider, kind, jmap_url, login
              FROM accounts WHERE id = ?1",
             [id],
             |r| {
@@ -172,6 +175,7 @@ pub(crate) fn load_account(shared: &Shared, id: &str) -> Result<Option<AccountRo
                     display_name: r.get(8)?,
                     provider: r.get(9)?,
                     jmap_url: r.get(11)?,
+                    login: r.get(12)?,
                 })
             },
         )
@@ -234,7 +238,7 @@ fn read_form(params: &Value) -> Result<Form, String> {
         }
     };
     let email = text("email")?;
-    // `smtp.<domain>` unless given; an address with no `@` is rejected by `validate`.
+    // `smtp.<domain>` unless given; a plain user name must come with one (`validate`).
     let default_smtp = email.rsplit_once('@').map(|(_, d)| format!("smtp.{}", d.trim())).unwrap_or_default();
     let display_name = match obj.get("displayName") {
         None | Some(Value::Null) => None,
@@ -254,6 +258,16 @@ fn read_form(params: &Value) -> Result<Form, String> {
     })
 }
 
+/// Whether `s` is `name@domain`.
+pub(crate) fn is_address(s: &str) -> bool {
+    s.find('@').is_some_and(|i| i > 0 && i + 1 < s.len()) && !s.chars().any(char::is_whitespace)
+}
+
+/// Whether `s` can sign in to a mail server: an address, or a plain user name as desktop takes one.
+pub(crate) fn is_login(s: &str) -> bool {
+    is_address(s) || (!s.is_empty() && !s.chars().any(|c| c == '@' || c.is_whitespace()))
+}
+
 impl Form {
     /// Trims the text fields; the first problem comes back as the reply's message.
     fn from_params(params: &Value) -> Result<Form, Value> {
@@ -263,9 +277,8 @@ impl Form {
     fn validate(mut self) -> Result<Form, String> {
         self.email = self.email.trim().to_string();
         self.imap_host = self.imap_host.trim().to_string();
-        let at = self.email.find('@');
-        if at.is_none_or(|i| i == 0 || i + 1 >= self.email.len()) || self.email.chars().any(char::is_whitespace) {
-            return Err("email is not an address".into());
+        if !is_login(&self.email) {
+            return Err("email is not an address or a user name".into());
         }
         if self.imap_host.is_empty() {
             return Err("imapHost is empty".into());
@@ -537,8 +550,8 @@ pub(crate) fn insert_new(
     let inserted = engine.write(|c| {
         c.execute(
             "INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, smtp_host, smtp_port, smtp_security,
-                                   kind, auth, provider, jmap_url, needs_auth, created_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0, ?14)",
+                                   kind, auth, provider, jmap_url, login, needs_auth, created_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15)",
             rusqlite::params![
                 &id,
                 &row.email,
@@ -553,6 +566,7 @@ pub(crate) fn insert_new(
                 &row.auth,
                 &row.provider,
                 &row.jmap_url,
+                &row.login,
                 now_ms(),
             ],
         )?;

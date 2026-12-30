@@ -17,13 +17,13 @@ export const getDaemonHealth = () => ({alive:false});
 
 // The engine keeps the secret and only says whether it has one (`needsAuth`: it does not).
 export function phoneAccount(a){
-  return {...a,credentialStored:!a.needsAuth,imapSecurity:a.security,name:a.displayName||a.email,imap:{host:a.imapHost,port:a.imapPort,secure:a.security==='ssl'},
+  return {...a,...(a.oauth&&{authType:'oauth2',oauth2Provider:a.provider,oauth2Transport:a.kind==='graph'?'graph':'imap'}),credentialStored:!a.needsAuth,imapSecurity:a.security,name:a.displayName||a.email,imap:{host:a.imapHost,port:a.imapPort,secure:a.security==='ssl'},
     smtp:{host:a.smtpHost,port:a.smtpPort,secure:a.smtpSecurity==='ssl'}};
 }
 export function connection(a){
   if (a.jmapSessionUrl) return {
     kind: 'jmap', email: a.email, password: a.password,
-    displayName: a.name || a.displayName, jmapUrl: a.jmapSessionUrl,
+    displayName: a.name || a.displayName, jmapUrl: a.jmapSessionUrl, jmapUsername: a.jmapUsername,
   };
   return {email:a.email,displayName:a.name||a.displayName,password:a.password,
     imapHost:a.imapHost||a.imap?.host,imapPort:Number(a.imapPort||a.imap?.port||993),
@@ -428,7 +428,8 @@ export const PHONE={
   },
   'views.hidden_members':async p=>{
     const viewIds=p.viewIds??(await daemonCall('views.list')).map(view=>view.id);
-    return rpc('mobile.views.setHidden',{viewIds});
+    const {viewIdsByAccount,viewIdsByMailbox}=p;
+    return rpc('mobile.views.setHidden',{viewIds,...(viewIdsByAccount&&{viewIdsByAccount}),...(viewIdsByMailbox&&{viewIdsByMailbox})});
   },
   'views.evaluate':evaluateView,
   'views.holding':{params:p=>({accountId:p.accountId,folder:p.mailbox,uid:p.uid})},

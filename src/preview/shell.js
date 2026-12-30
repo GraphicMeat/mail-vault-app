@@ -75,10 +75,8 @@ export const SHELL_DESKTOP_ONLY=[
   // no drop in.
   /^save_attachment_to$/,/^open_file$/,/^open_with_dialog$/,/^show_in_folder$/,/^read_file_base64$/,
   /^plugin:drag\|start_drag$/,/^read_dropped_files$/,
-  // The Connection tab's Graph/IMAP switch is not reached: phoneAccount carries no authType, so the
-  // tab never shows it. Showing it would also send the tab's other OAuth branches (reconnect) to
-  // getOAuth2AuthUrl, which the phone does not answer; src/mobile/oauth.js oauthSwitchToImap,
-  // the phone's own switch, is not wired into the desktop UI.
+  // The Connection tab signs in again and leaves Graph through `nativeReconnect` and
+  // `nativeSwitchToImap` (workspace.js): the engine keeps the grants.
   /^accounts_switch_transport$/,
   // Native notifications and the launch hand-offs (notification taps, billing links): the
   // engine notifies natively and the phone shell takes taps (mobile_notification_take).
