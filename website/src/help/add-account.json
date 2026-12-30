@@ -1,0 +1,343 @@
+{
+  "slug": "add-account",
+  "summary": "Connect an email address you already have, so you can read and send its email in MailVault.",
+  "for": "You have a Gmail, Outlook, iCloud, Fastmail or other address. You want its email in MailVault, on the computer or the phone.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "sign in",
+    "log in",
+    "connect mailbox",
+    "set up email",
+    "app password",
+    "hotmail",
+    "microsoft 365",
+    "yahoo",
+    "imap settings",
+    "jmap"
+  ],
+  "tasks": [
+    {
+      "id": "gmail",
+      "title": "Add a Gmail account",
+      "route": "settings=accounts&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.accounts} and select {settings.accounts.addAccount}. If MailVault is new, select {app.addFirstAccount}.",
+          "do": [
+            {
+              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select Gmail.",
+          "mark": "[role=dialog] button:has-text(\"imap.gmail.com\")"
+        },
+        {
+          "text": "Type your address, then select the Google sign-in button."
+        },
+        {
+          "text": "Sign in on Google's page and allow access. MailVault then adds the account."
+        }
+      ],
+      "expect": "[role=dialog] button:has-text(\"imap.gmail.com\")",
+      "shot": {
+        "id": "providers",
+        "alt": "The Choose Email Provider list with Gmail, Outlook, iCloud, Fastmail and Other",
+        "clip": [
+          150,
+          80,
+          700,
+          480
+        ],
+        "before": [
+          {
+            "selector": "[role=dialog] h2 >> visible=true >> nth=-1",
+            "action": "hover"
+          }
+        ]
+      },
+      "after": "Google's page names Thunderbird, not MailVault. That is expected: MailVault signs in through Thunderbird's Google app by default."
+    },
+    {
+      "id": "outlook",
+      "title": "Add an Outlook account",
+      "intro": "For Outlook.com, Hotmail and Live, and for Microsoft 365 at work or school.",
+      "route": "settings=accounts&thread=none",
+      "steps": [
+        {
+          "text": "Select {settings.accounts.addAccount}, then {account.outlookMicrosoft365}.",
+          "do": [
+            {
+              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[role=dialog] button:has-text(\"Outlook / Microsoft 365\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type your address.",
+          "do": [
+            {
+              "selector": "[role=dialog] input[name=email]",
+              "action": "fill",
+              "value": "rowan@outlook.com"
+            }
+          ]
+        },
+        {
+          "text": "On the computer, choose {account.msTransportImap} or {account.msTransportGraph} next to {account.msTransport}."
+        },
+        {
+          "text": "Select the Microsoft sign-in button and sign in on Microsoft's page."
+        }
+      ],
+      "expect": "[role=dialog] button:has-text(\"Sign in with Microsoft\"):enabled",
+      "after": "An account you add on the phone uses {account.msTransportGraph}. On the computer you can change it later in {settings.section.settings} > {settings.tab.accounts} > {settings.accounts.sectionConnection}.",
+      "table": {
+        "head": [
+          "",
+          "IMAP (default)",
+          "Microsoft Graph"
+        ],
+        "rows": [
+          [
+            "Outlook.com, Hotmail, Live",
+            "Turn on IMAP in Outlook.com first",
+            "Nothing to turn on"
+          ],
+          [
+            "[Snooze](snooze)",
+            "Yes",
+            "No"
+          ],
+          [
+            "[Follow-up reminder](follow-up)",
+            "Yes, Premium",
+            "No"
+          ],
+          [
+            "Import an MBOX file to the mail server",
+            "Yes",
+            "No"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "icloud",
+      "title": "Add iCloud, Yahoo or AOL",
+      "intro": "These need an app password, made for one app. Your normal password is refused.",
+      "route": "settings=accounts&thread=none",
+      "steps": [
+        {
+          "text": "Select {settings.accounts.addAccount}, then your provider.",
+          "do": [
+            {
+              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[role=dialog] button:has-text(\"iCloud Mail\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {account.generateAppSpecificPassword}, or {account.generateAppPassword} for Yahoo and AOL. Make the password on the page that opens.",
+          "mark": "[role=dialog] button:has-text(\"Generate App-Specific Password\")"
+        },
+        {
+          "text": "Type your address in MailVault.",
+          "do": [
+            {
+              "selector": "[role=dialog] input[name=email]",
+              "action": "fill",
+              "value": "ana@me.com"
+            }
+          ],
+          "mark": "[role=dialog] input[name=email]",
+          "markAt": "middle"
+        },
+        {
+          "text": "Paste the app password in the password field.",
+          "do": [
+            {
+              "selector": "[role=dialog] input[name=password]",
+              "action": "fill",
+              "value": "abcd-efgh-ijkl-mnop"
+            },
+            {
+              "selector": "[role=dialog] input[name=password]",
+              "action": "blur"
+            }
+          ],
+          "mark": "[role=dialog] input[name=password]",
+          "markAt": "middle"
+        },
+        {
+          "text": "Select {settings.accounts.addAccount}.",
+          "mark": "[role=dialog] button[type=submit]",
+          "markAt": "text"
+        }
+      ],
+      "expect": "[role=dialog] button[type=submit]:enabled",
+      "shot": {
+        "id": "icloud",
+        "alt": "The Add Account form for iCloud Mail, with the link that makes an app-specific password",
+        "clip": [
+          220,
+          40,
+          560,
+          560
+        ]
+      },
+      "after": "Apple gives app-specific passwords only when two-factor authentication is on."
+    },
+    {
+      "id": "fastmail",
+      "title": "Add a Fastmail account",
+      "route": "settings=accounts&thread=none",
+      "steps": [
+        {
+          "text": "Select {settings.accounts.addAccount}, then Fastmail.",
+          "do": [
+            {
+              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[role=dialog] button:has-text(\"api.fastmail.com\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "In Fastmail's settings, make an API token with Mail and Submission access. {account.jmapTokenHelp} shows where."
+        },
+        {
+          "text": "Type your Fastmail address, and paste the token under {account.jmapApiToken}.",
+          "do": [
+            {
+              "selector": "[role=dialog] input[name=email]",
+              "action": "fill",
+              "value": "rowan@fastmail.com"
+            },
+            {
+              "selector": "[role=dialog] input[aria-label=\"API token\"]",
+              "action": "fill",
+              "value": "fmu1-example"
+            }
+          ]
+        },
+        {
+          "text": "Select {settings.accounts.addAccount}."
+        }
+      ],
+      "expect": "[role=dialog] button:has-text(\"Use IMAP with an app password instead\")",
+      "after": "An app password works only after you select {account.jmapUseImapInstead}."
+    },
+    {
+      "id": "other",
+      "title": "Add any other address",
+      "route": "settings=accounts&thread=none",
+      "steps": [
+        {
+          "text": "Select {settings.accounts.addAccount}, then {account.otherCustom}.",
+          "do": [
+            {
+              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[role=dialog] button:has-text(\"Other / Custom\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type your address and password.",
+          "do": [
+            {
+              "selector": "[role=dialog] input[name=email]",
+              "action": "fill",
+              "value": "rowan@harbour.example"
+            },
+            {
+              "selector": "[role=dialog] input[name=password]",
+              "action": "fill",
+              "value": "correct-horse"
+            },
+            {
+              "selector": "[role=dialog] input[name=password]",
+              "action": "blur"
+            }
+          ]
+        },
+        {
+          "text": "Select {account.autoDetectServerSettings}. MailVault looks up your mail servers.",
+          "mark": "[role=dialog] button:has-text(\"Auto-detect Server Settings\")"
+        },
+        {
+          "text": "Nothing found? Type the IMAP and SMTP server names from your provider's help page."
+        },
+        {
+          "text": "Select {settings.accounts.addAccount}."
+        }
+      ],
+      "expect": "[role=dialog] button:has-text(\"Auto-detect Server Settings\"):enabled"
+    }
+  ],
+  "notes": [
+    "On the phone, {mobile.import.entry} copies the accounts you have on the computer. See [Set up your phone](phone-setup).",
+    "For Zoho, turn on IMAP in Zoho's own settings first.",
+    "Proton Mail works on the computer only, with Proton Mail Bridge running. Use the password that Bridge shows."
+  ],
+  "problems": [
+    [
+      "{errors.conn.problem.serverRejectedEmailAddressPassword}",
+      "Check the address. If your provider needs an app password, make a new one and paste it."
+    ],
+    [
+      "{errors.conn.problem.outlookImapOff}",
+      "In Outlook on the web, open Settings > Mail > Forwarding and IMAP. Turn on \"Let devices and apps use IMAP\", save, then sign in again."
+    ],
+    [
+      "{account.oauthSignInFailed}",
+      "Start again, and finish the sign-in on the page that opens."
+    ],
+    [
+      "{errors.conn.problem.serverNameCouldFound}",
+      "Check the spelling of the IMAP and SMTP server names."
+    ]
+  ],
+  "related": [
+    "phone-setup",
+    "accounts-and-folders",
+    "import-mail",
+    "backup"
+  ],
+  "evidence": [
+    "src/components/AccountModal.jsx: PROVIDER_CONFIGS, msTransport starts as imap, Connect over hidden when nativeSignIn (phone)",
+    "src-core/src/oauth2.rs: DEFAULT_NEW_GOOGLE_CLIENT is Thunderbird's; .github/workflows/release.yml builds in MailVault's own app as a second choice",
+    "src-mobile-engine/src/oauth.rs: Provider::use_graph, a new Microsoft account on the phone is Graph; start_with uses the default Google app",
+    "src/preview/shell.js: the Graph/IMAP switch is not wired on the phone",
+    "src/services/workflows/snooze.js canSnooze; src/components/ComposeModal.jsx remindOffered; src-mobile-engine/src/followup.rs, snooze.rs: not on Graph",
+    "src/components/settings/MboxImportDialog.jsx serverBlocked: no MBOX import to the server on Graph",
+    "src/components/account/JmapFields.jsx, src-mobile-engine/src/backend/jmap.rs add: Fastmail token first",
+    "src/utils/buildFlags.js storeLocks, src/components/SubscriptionGate.jsx: phone and Mac App Store open only with Premium",
+    "src/utils/connectionError.js: the messages",
+    "website/faq/providers.html: where Outlook.com's IMAP switch is"
+  ]
+}

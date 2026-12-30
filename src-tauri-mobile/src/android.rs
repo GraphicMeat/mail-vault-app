@@ -195,6 +195,21 @@ pub extern "system" fn Java_com_mailvault_mvnative_BackgroundFetchWorker_nativeO
     std::panic::catch_unwind(crate::background::offline_pending).unwrap_or(false) as jni::sys::jboolean
 }
 
+/// `SnoozeReminders.nativeSnoozes(dataDir, cacheDir)` (static): the snoozed mail's reminders to
+/// schedule (`background::snooze_json`); null when they could not be read. Called with the engine
+/// open or openable: after a run, or as the app leaves the front.
+#[no_mangle]
+pub extern "system" fn Java_com_mailvault_mvnative_SnoozeReminders_nativeSnoozes(mut env: JNIEnv, _class: JObject, data_dir: JString, cache_dir: JString) -> jstring {
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(lang) = system_language(&mut env) {
+            crate::background::set_languages(vec![lang]);
+        }
+        let (data, cache) = (jstr(&mut env, &data_dir)?, jstr(&mut env, &cache_dir)?);
+        Some(crate::background::snooze_json(&PathBuf::from(data), &PathBuf::from(cache)))
+    }));
+    out.ok().flatten().and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())
+}
+
 /// `Notifier.nativeTapped(json)`: a notification was tapped.
 #[no_mangle]
 pub extern "system" fn Java_com_mailvault_mvnative_Notifier_nativeTapped(mut env: JNIEnv, _class: JObject, json: JString) {

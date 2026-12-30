@@ -404,23 +404,25 @@ pub(crate) fn render_snoozes(rows: &[SnoozeReminder], preview: bool, locale: &st
         .collect()
 }
 
-/// `{reminders: [TimedNote], sound}` for the process's engine (opened for this if need be):
-/// none while notifications are off or the engine cannot open.
+/// `{reminders: [TimedNote], sound, channel}` (`channel` as in [`run_json`]) for the process's engine (opened for this if need be):
+/// none while notifications are off, and `{}` when the engine cannot open, so the native side
+/// keeps what it scheduled.
 pub(crate) fn snooze_json(data: &Path, cache: &Path) -> String {
     let system_languages = LANGUAGES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut locale = notify_locale(None, &system_languages);
     let (reminders, sound) = match engine_for_background(data, cache) {
         Ok(engine) if engine.notifications_on() => {
             let stored = engine.setting("language").ok().flatten();
-            let locale = notify_locale(stored.as_deref(), &system_languages);
+            locale = notify_locale(stored.as_deref(), &system_languages);
             (render_snoozes(&engine.snooze_reminders(), engine.notification_preview(), locale), engine.notification_sound())
         }
         Ok(_) => (Vec::new(), true),
         Err(reason) => {
             crate::log_line(&format!("MV_MOBILE {}", json!({ "snoozeRemindersError": reason })));
-            (Vec::new(), true)
+            return "{}".to_string();
         }
     };
-    json!({ "reminders": reminders, "sound": sound }).to_string()
+    json!({ "reminders": reminders, "sound": sound, "channel": text(locale, "mobile.notify.channel") }).to_string()
 }
 
 /// The system languages the native side last reported, most preferred first.
@@ -863,8 +865,6 @@ mod tests {
         assert_eq!(render_followups(&[due], false, "en")[0].body, "a@example.test");
     }
 
-    /// A failed open is not kept: the next caller (setup after a failed background launch)
-    /// opens it, and only one engine is ever kept.
     #[test]
     fn a_snooze_reminder_fires_at_its_wake_time_and_opens_the_folder() {
         let r = SnoozeReminder {
@@ -886,6 +886,8 @@ mod tests {
         assert_eq!(json["accountId"], "a");
     }
 
+    /// A failed open is not kept: the next caller (setup after a failed background launch)
+    /// opens it, and only one engine is ever kept.
     #[test]
     fn a_failed_open_is_not_cached_and_the_next_caller_opens() {
         let cell = EngineCell::new();

@@ -40,6 +40,8 @@ class BackgroundFetchWorker(context: Context, params: WorkerParameters) : Worker
     override fun doWork(): Result {
         val app = applicationContext
         reportNetwork(app)
+        // First: the run wakes what is due, and its reminder would go with it.
+        SnoozeReminders.postDue(app)
         val json = try {
             nativeFetch(app.dataDir.absolutePath, app.cacheDir.absolutePath, BUDGET_MS)
         } catch (e: Throwable) {
@@ -56,6 +58,7 @@ class BackgroundFetchWorker(context: Context, params: WorkerParameters) : Worker
                 Log.w("MailVault", "MV_MOBILE {\"backgroundCommitError\":\"${e.javaClass.simpleName}\"}")
             }
         }
+        SnoozeReminders.schedule(app)
         val pending = try { nativeOfflinePending() } catch (e: Throwable) { false }
         if (pending && enabled) continueOffline(app)
         return Result.success()

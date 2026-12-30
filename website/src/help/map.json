@@ -1,0 +1,72 @@
+{
+  "nextVersion": "2.29.0",
+  "top": ["add-account", "search", "backup", "snooze", "send-later", "phone-setup"],
+  "sections": [
+    { "title": "Get started", "pages": [
+      { "slug": "add-account", "title": "Add an email account", "line": "Gmail, Outlook, iCloud, Fastmail or any IMAP server", "features": ["addAccount", "outlookHelp", "graphImap"] },
+      { "slug": "get-around", "title": "Find your way around", "line": "The sidebar, the list and the open email", "features": ["onboarding", "onboardingPrompts", "dailyTips"] },
+      { "slug": "phone-setup", "title": "Set up your phone", "line": "Copy accounts and settings with a QR code", "features": ["importFromDesktop", "copySettings"] },
+      { "slug": "import-mail", "title": "Import old email", "line": "Bring in MBOX and EML files", "features": ["mailImport"] },
+      { "slug": "premium", "title": "Get Premium", "line": "What is free, what is paid, and how to buy", "features": ["premium", "lifecycleNudges"] }
+    ] },
+    { "title": "Read email", "pages": [
+      { "slug": "message-list", "title": "Use the message list", "line": "Icons, filters and jumping to a date", "features": ["messageList", "dateScrubber"] },
+      { "slug": "conversations", "title": "Read a conversation", "line": "Replies grouped under one subject", "features": ["conversations"] },
+      { "slug": "chat-view", "title": "Read email as a chat", "line": "Messages as bubbles, by person", "features": ["chat"] },
+      { "slug": "read-email", "title": "Read an email", "line": "Layout, zoom, print and original source", "features": ["reader", "originalSource"] },
+      { "slug": "attachments", "title": "Open and save attachments", "line": "Preview, save one or save all", "features": ["attachments"] },
+      { "slug": "accounts-and-folders", "title": "Manage accounts and folders", "line": "Groups, order, new and renamed folders", "features": ["accountsAndFolders", "folderManagement"] },
+      { "slug": "notifications", "title": "Choose your notifications", "line": "Sounds, quiet hours and sign-in codes", "features": ["mailArrival", "codeBubble"] }
+    ] },
+    { "title": "Write and send", "pages": [
+      { "slug": "compose", "title": "Write an email", "line": "Format text, attach files and pick contacts", "features": ["compose", "richText", "contactsPicker"] },
+      { "slug": "signatures", "title": "Add a signature", "line": "One per account, with a picture", "features": ["signatureImages"] },
+      { "slug": "templates", "title": "Reuse a reply", "line": "Templates and quick replies", "features": ["quickReplies"] },
+      { "slug": "ai-writing", "title": "Rewrite with AI", "line": "Change the tone, on this device or with a provider", "features": ["ai"] },
+      { "slug": "send-later", "title": "Send an email later", "line": "Pick a date, a time and a time zone", "features": ["sendLater", "outbox"] },
+      { "slug": "follow-up", "title": "Get a follow-up reminder", "line": "Hear about it when nobody replies", "features": ["followUp"] },
+      { "slug": "undo", "title": "Undo an action", "line": "Take back a send, a delete or a move", "features": ["undo"] }
+    ] },
+    { "title": "Find and organize", "pages": [
+      { "slug": "search", "title": "Search your email", "line": "Words, filters, tags and operators", "features": ["search", "searchIndexJobs"] },
+      { "slug": "views", "title": "Make a view", "line": "A search you keep in the sidebar", "features": ["views", "saveSearchAsView", "viewBuilder", "hideViewMail"] },
+      { "slug": "tags", "title": "Tag an email", "line": "Your own labels, by hand or by rule", "features": ["tags"] },
+      { "slug": "custom-fields", "title": "Add your own fields", "line": "A due date, a client or a status", "features": ["fields"] },
+      { "slug": "snooze", "title": "Snooze an email", "line": "Out of the inbox until you have time", "features": ["snooze"] },
+      { "slug": "bookmarks", "title": "Keep emails at hand", "line": "A bubble that stays on screen", "features": ["keep"] },
+      { "slug": "select-and-bulk", "title": "Select many emails", "line": "By row, by sender or by date", "features": ["selection"] },
+      { "slug": "move-archive-delete", "title": "Move, archive or delete", "line": "What each one does on the mail server", "features": ["move"] },
+      { "slug": "quick-actions", "title": "Change buttons and swipes", "line": "Put the actions you use first", "features": ["quickActions", "swipe"] },
+      { "slug": "unsubscribe", "title": "Unsubscribe from a sender", "line": "Every newsletter in one list", "features": ["unsubscribe"] },
+      { "slug": "cleanup", "title": "Clean up old email", "line": "Rules that delete by age and sender", "features": [] }
+    ] },
+    { "title": "Keep your email", "pages": [
+      { "slug": "vault-and-offline", "title": "Keep email in your vault", "line": "What is saved, where, and how to tell", "features": ["vaultAndBackup", "offline"] },
+      { "slug": "backup", "title": "Back up your email", "line": "A second copy on a drive or folder", "features": [] },
+      { "slug": "restore", "title": "Restore or move email", "line": "Put a backup back, or change provider", "features": [] },
+      { "slug": "records-archive", "title": "Keep a records archive", "line": "A log, retention years and an export", "features": [] },
+      { "slug": "time-capsule", "title": "See your mail on a past day", "line": "Lists of the email you had saved", "features": ["timeCapsule"] },
+      { "slug": "portable-drive", "title": "Run from a drive", "line": "MailVault and your email on USB", "features": ["keychainAndPortable"] },
+      { "slug": "export", "title": "Export an email", "line": "As a picture, a web page or a file", "features": ["exportMessage"] }
+    ] },
+    { "title": "Stay safe and private", "pages": [
+      { "slug": "encryption", "title": "Encrypt and sign email", "line": "OpenPGP and S/MIME", "features": ["pgp"] },
+      { "slug": "sender-checks", "title": "Check who sent it", "line": "Warnings, sender details and logos", "features": ["safetyAlerts", "senderDetails", "bimi"] },
+      { "slug": "link-safety", "title": "Check a link first", "line": "See where a link really goes", "features": ["linkSafety"] },
+      { "slug": "trackers-and-images", "title": "Block trackers and images", "line": "Stop senders from seeing that you read", "features": ["externalContent"] },
+      { "slug": "privacy", "title": "Hide your screen", "line": "Privacy mode and the network list", "features": ["privacyMode"] }
+    ] },
+    { "title": "People and overview", "pages": [
+      { "slug": "contacts", "title": "Manage your contacts", "line": "Everyone you write with", "features": ["contacts"] },
+      { "slug": "insights-and-explorer", "title": "See who fills your inbox", "line": "Counts by sender, date and size", "features": ["insights", "explorer"] },
+      { "slug": "notes", "title": "Write a note to yourself", "line": "Notes beside your email", "features": ["notes"] },
+      { "slug": "focus", "title": "Start a focus session", "line": "Answer email for a set time", "features": ["focus"] }
+    ] },
+    { "title": "Customize and fix", "pages": [
+      { "slug": "appearance", "title": "Change how it looks", "line": "Colors, text size and layout", "features": ["folderLayout"] },
+      { "slug": "keyboard-shortcuts", "title": "Use the keyboard", "line": "Every shortcut, and how to change it", "features": ["shortcuts"] },
+      { "slug": "settings", "title": "Look up a setting", "line": "All settings in one table", "features": ["settings"] },
+      { "slug": "troubleshooting", "title": "Fix a problem", "line": "Common messages, logs and bug reports", "features": ["bugReport", "desktopShell", "blitz"] }
+    ] }
+  ]
+}

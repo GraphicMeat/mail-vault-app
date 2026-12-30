@@ -979,6 +979,8 @@ const SITEMAP = path.join(ROOT, 'sitemap.xml');
 // English-only pages that are still worth indexing (EXCLUDE keeps them out of translation).
 const SITEMAP_EXTRA = [
   'changelog.html', 'privacy.html', 'terms.html',
+  // Written by scripts/build-help.mjs from the release they describe on.
+  ...(fs.existsSync(path.join(ROOT, 'help')) ? fs.readdirSync(path.join(ROOT, 'help')).filter((f) => f.endsWith('.html')).sort().map((f) => `help/${f}`) : []),
 ];
 
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -1007,7 +1009,7 @@ function buildSitemap() {
   const indexable = (rel) => !/<meta name="robots" content="noindex/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
   const out = [];
   for (const rel of [...sourcePages(), ...SITEMAP_EXTRA].filter(indexable)) {
-    const abs = rel === 'index.html' ? '/' : `/${rel}`;
+    const abs = `/${rel.replace(/(^|\/)index\.html$/, '$1')}`;
     const loc = ORIGIN + abs;
     const lastmod = lastmodOf(rel, old[loc]?.lastmod);
     const priority = old[loc]?.priority;

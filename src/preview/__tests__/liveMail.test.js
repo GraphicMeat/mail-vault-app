@@ -5,6 +5,7 @@ import { useMobileStore as phone } from '../../mobile/store';
 import { useMailStore as mail } from '../../stores/mailStore';
 import { useSettingsStore as settings } from '../../stores/settingsStore';
 import { useViewStore } from '../../stores/viewStore';
+import { useSnoozeStore } from '../../stores/snoozeStore';
 import { connectPhone } from '../workspace';
 
 // The engine listens for new mail on the accounts it is told are on screen. It only ever heard of
@@ -121,4 +122,19 @@ it('asks every shown account while a view is open: as it opens, on refresh and o
   await vi.waitFor(() => expect(refreshed).toEqual(both));
   useViewStore.setState({ activeViewId: null });
   settings.setState({ hiddenAccounts: {} });
+});
+
+// The rows were read once, at launch: a message back from snooze kept its old wake time in the
+// list, and one snoozed in place stayed hidden, until the app was started again.
+it('shows a message again when its snooze ends, and reads the snoozes again on coming back', async () => {
+  const row = { id: 'snz_1', accountId: ids()[0], fromMailbox: 'INBOX', snoozedMailbox: '', messageId: '<m@x>', wakeAt: 1, state: 'snoozed' };
+  useSnoozeStore.setState({ rows: [row] });
+  refreshed.length = 0;
+  window.__MV_MOCK.emit('mobile.snooze.woken', { id: 'snz_1', accountId: ids()[0] });
+  expect(useSnoozeStore.getState().rows).toEqual([]);
+  expect(refreshed.length).toBeGreaterThan(0);
+
+  useSnoozeStore.setState({ rows: [row] });
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.waitFor(() => expect(useSnoozeStore.getState().rows).toEqual([]));
 });

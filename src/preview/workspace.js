@@ -23,6 +23,7 @@ import {openedSubject} from '../utils/insights/messageIdentity';
 import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
 import {bindWorkflowPorts} from '../stores/workflowPorts';
 import {useScheduledStore} from '../stores/scheduledStore';
+import {useSnoozeStore} from '../stores/snoozeStore';
 import {recountNativeInbox} from '../stores/unreadCounts';
 import {UNDO_TOAST_MS} from '../stores/slices/undoSlice';
 import {mailboxLabel} from '../utils/imapUtf7';
@@ -683,6 +684,11 @@ export async function connectPhone(){
   // on screen runs again when its count moved (viewStore refreshCounts).
   listen('mobile.folder.changed',()=>{clearTimeout(timer);timer=setTimeout(()=>{void refresh();
     void followFolders(current().accounts.map(a=>a.id)).catch(()=>{})},150);scheduleViewCountsRefresh()});
+  // A snooze that ended: its message shows again, and the folder on screen is asked for it.
+  listen('mobile.snooze.woken',({id})=>{
+    useSnoozeStore.getState().applyEvent({id,state:'woken'});
+    refreshPages().catch(fail);
+  });
   // A pass that finds nothing changes no folder: its end is what tells an empty folder from one
   // still on its way.
   phone.subscribe((next,prev)=>{
@@ -700,6 +706,7 @@ export async function connectPhone(){
     await phone.getState().appState(!document.hidden,true);
     if(document.hidden)return;
     void refreshPremium();
+    void useSnoozeStore.getState().loadRows().catch(()=>{}); // One may have ended meanwhile.
     await openTap();
     await refresh();
     // Mail read or moved elsewhere meanwhile, in any folder: the live listener asks for INBOX alone.

@@ -103,7 +103,7 @@ pub(crate) const FOLDER_COLORS_MAX_BYTES: usize = 32 * 1024;
 pub(crate) const ACCOUNT_GROUPS_MAX_BYTES: usize = 32 * 1024;
 
 /// What a swipe may do on the phone.
-pub(crate) const SWIPES: &[&str] = &["toggleRead", "delete", "flag", "move", "none", "star", "archive"];
+pub(crate) const SWIPES: &[&str] = &["toggleRead", "delete", "flag", "move", "none", "star", "archive", "snooze"];
 /// Desktop's `TEXT_SCALES` (`src/utils/appFont.js`).
 pub(crate) const TEXT_SCALES: &[f64] = &[0.9, 1.0, 1.1, 1.25, 1.5];
 /// Desktop's bundled `APP_FONTS` ids (`src/utils/appFont.js`): every one ships with the app.

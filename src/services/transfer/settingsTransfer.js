@@ -33,7 +33,7 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'cacheLimitMB', 'localCacheDurationMonths', 'fetchMode', 'customCategories',
   'backupNotifyOnSuccess', 'backupNotifyOnFailure',
   'holdExternalContent', 'swipeLeftAction', 'swipeRightAction', 'appIcon', 'deletedRetentionDays', 'settingsAdvanced', 'searchMailboxConcurrency',
-  'filterHistoryPeriodDays', 'topFiltersLimit', 'lifecycleMessages', 'tipMessages', 'socialExport', 'viewOverrides', 'viewsSectionCollapsed',
+  'filterHistoryPeriodDays', 'topFiltersLimit', 'lifecycleMessages', 'tipMessages', 'socialExport', 'viewOverrides', 'viewNotifications', 'viewsSectionCollapsed',
   'transferHoverEnabled',
 ];
 // notificationSettings is handled specially: globals copied, .accounts filtered per account.

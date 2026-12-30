@@ -414,6 +414,8 @@ class MvNativePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (e: Exception) {
             // The periodic run still comes.
         }
+        val app = activity.applicationContext
+        Thread { SnoozeReminders.schedule(app) }.start()
     }
 
     override fun onResume(activity: AppCompatActivity) {

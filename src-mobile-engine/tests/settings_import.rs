@@ -829,3 +829,14 @@ fn an_import_takes_the_desktop_order_over_one_set_on_the_phone() {
     import(&e, &code(vec![imap("ann@example.test"), imap("bob@example.test")], None));
     assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["accountOrder"], json!([]));
 }
+
+#[test]
+fn a_snooze_swipe_is_kept_and_comes_over_from_the_desktop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    let p = e.rpc("mobile.prefs.set", json!({ "swipeLeftAction": "snooze" })).unwrap();
+    assert_eq!(p["swipeLeftAction"], "snooze");
+    let desk = PhoneSettings { swipe_right_action: Some("snooze".into()), ..desk_settings() };
+    import(&e, &code(vec![imap("ann@example.test")], Some(desk)));
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["swipeRightAction"], "snooze");
+}

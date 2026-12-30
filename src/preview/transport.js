@@ -308,7 +308,7 @@ async function deletedList(){
     return {...d,row};
   });
 }
-// The engine moves to its Snoozed folder itself, so the desktop takes its no-folder branch and
+// The engine moves to its Snoozed folder itself (or snoozes in place where the server has none), so the desktop takes its no-folder branch and
 // snooze.create carries the message where it is; the answer is the engine's row (its id undoes it).
 async function snoozeCreate(p){
   if(p.uid==null)throw new DaemonError('snooze needs the message uid','INVALID');

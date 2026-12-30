@@ -884,7 +884,7 @@ fn addr_text(v: &serde_json::Value) -> String {
 
 /// A header-only row for a message the header cache lists and no file holds:
 /// the doc, the name its file would carry, and the flag letters.
-fn listed_row(uid: u32, header: &serde_json::Value) -> (IndexDoc, String, String) {
+pub(crate) fn listed_row(uid: u32, header: &serde_json::Value) -> (IndexDoc, String, String) {
     let text = |key: &str| header.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
     // An address field is a list, or one address (Reply-To): either is read.
     let list = |key: &str| match header.get(key) {

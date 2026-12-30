@@ -624,6 +624,11 @@ impl Backend for ImapBackend {
         self.step(async |session| Ok(imap::ensure_snoozed_mailbox(session).await?))
     }
 
+    fn unsee_found(&mut self, folder: &str, handle: &str) -> Result<(), Fail> {
+        let uid: u32 = handle.parse().map_err(|_| Fail::Code(Code::Invalid, format!("not a uid: {handle}")))?;
+        self.apply(&FolderRow::new(folder, None), Kind::Unseen, &[uid], None, None, &mut || Ok(())).map(|_| ())
+    }
+
     fn create_folder(&mut self, path: &str) -> Result<(), Fail> {
         self.step(async |session| Ok(imap::create_mailbox(session, path).await?))
     }

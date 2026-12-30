@@ -6,7 +6,9 @@
 //! message with a Message-ID moves there through the action queue (`actions.rs`, so the list and
 //! the replay hold as for any move) and gets one row in the phone's core `app.db` (`snoozes`, core
 //! `app_db::snooze`, the desktop's table). A message without a Message-ID cannot be found again and
-//! is skipped. IMAP accounts only, as on desktop's worker (Graph has no wake; JMAP not yet here).
+//! is skipped. IMAP and JMAP accounts, as on desktop (Graph has no wake). A server that will not host
+//! the folder gets desktop's local snooze: nothing moves, `snoozedMailbox` is empty, the page holds
+//! the message out of its list until the row wakes, and the wake marks it unread where it is.
 //! `wakeAt` must be in the future.
 //!
 //! The worker (`start`) wakes due rows while the engine runs, and catches up on launch: each
@@ -21,8 +23,7 @@
 //! ([`Engine::snooze_reminders`], one local notification per row on iOS): the user hears of it
 //! on time, and the move back follows at the next run or launch.
 
-use crate::actions::Kind;
-use crate::backend::{self, Found, FolderRow};
+use crate::backend::{self, Found};
 use crate::db::{Engine, Shared};
 use crate::rpc::{parse, RpcError};
 use crate::sync::Fail;
@@ -76,9 +77,10 @@ pub(crate) fn create(engine: &Engine, params: Value) -> Result<Value, RpcError> 
         Ok(path) => path,
         Err(Fail::Gone) => return Err(RpcError::Invalid("unknown account".into())),
         Err(Fail::Closing) => return Err(internal("the engine is closing")),
+        Err(Fail::Code(_, why)) if why.contains(mailvault_core::imap::SNOOZE_FOLDER_REFUSED) => String::new(),
         Err(Fail::Code(code, why)) => {
             shared.log(&format!("[snooze] {}: {}", p.account_id, code.as_str()));
-            if why.contains(mailvault_core::imap::SNOOZE_FOLDER_REFUSED) || why.contains("not supported") {
+            if why.contains("not supported") {
                 return Err(RpcError::Invalid("snooze is not available for this account".into()));
             }
             return Err(internal(code.as_str()));
@@ -109,7 +111,9 @@ pub(crate) fn create(engine: &Engine, params: Value) -> Result<Value, RpcError> 
         return Ok(json!({ "snoozed": 0, "skipped": skipped }));
     }
     let uids: Vec<u32> = ids.iter().map(|(u, ..)| *u).collect();
-    crate::actions::apply(engine, json!({ "accountId": p.account_id, "folder": p.folder, "uids": uids, "kind": "move", "target": snoozed }))?;
+    if !snoozed.is_empty() {
+        crate::actions::apply(engine, json!({ "accountId": p.account_id, "folder": p.folder, "uids": uids, "kind": "move", "target": snoozed }))?;
+    }
     let rows = shared
         .net_log
         .read(|c| {
@@ -164,7 +168,9 @@ pub(crate) fn cancel(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     if row.state == "woken" {
         return serde_json::to_value(row).map_err(internal);
     }
-    let moving: bool = engine
+    // Nothing moved: the undo only ends the row, as on desktop.
+    let local = row.snoozed_mailbox.is_empty();
+    let moving: bool = !local && engine
         .read(|c| {
             c.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pending_actions WHERE account_id = ?1 AND folder = ?2 AND kind = 'move')",
@@ -176,10 +182,14 @@ pub(crate) fn cancel(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     if moving {
         return Err(RpcError::Internal("the message is still being moved to Snoozed".into()));
     }
-    let outcome = match backend::open(shared, &row.account_id) {
-        Ok(mut b) => wake_row(shared, b.as_mut(), &row),
-        Err(Fail::Gone) => WakeOutcome::NotFound,
-        Err(e) => WakeOutcome::Wait(fail_text(&e)),
+    let outcome = if local {
+        WakeOutcome::Woken
+    } else {
+        match backend::open(shared, &row.account_id) {
+            Ok(mut b) => wake_row(shared, b.as_mut(), &row),
+            Err(Fail::Gone) => WakeOutcome::NotFound,
+            Err(e) => WakeOutcome::Wait(fail_text(&e)),
+        }
     };
     shared.net_log.read(|c| store::record_outcome(c, &row.id, &outcome, now_ms()).map(|_| ())).map_err(RpcError::Internal)?;
     match outcome {
@@ -190,15 +200,18 @@ pub(crate) fn cancel(engine: &Engine, params: Value) -> Result<Value, RpcError> 
 
 /// One due row's wake.
 fn wake_row(shared: &Shared, b: &mut dyn backend::Backend, row: &store::Snooze) -> WakeOutcome {
-    let found = match b.find_message_id(&row.snoozed_mailbox, &row.message_id) {
+    let local = row.snoozed_mailbox.is_empty();
+    let holder = if local { &row.from_mailbox } else { &row.snoozed_mailbox };
+    let found = match b.find_message_id(holder, &row.message_id) {
         Ok(f) => f,
         Err(e) => return WakeOutcome::Transient(fail_text(&e)),
     };
     let Found::Here(handles) = found else { return WakeOutcome::NotFound };
     let Some(handle) = handles.first() else { return WakeOutcome::NotFound };
-    // Unread where it sleeps: the flag travels with the move (IMAP uids only).
-    if let Ok(uid) = handle.parse::<u32>() {
-        let _ = b.apply(&FolderRow::new(&row.snoozed_mailbox, None), Kind::Unseen, &[uid], None, None, &mut || Ok(()));
+    // Unread where it sleeps: the flag travels with the move.
+    let unseen = b.unsee_found(holder, handle);
+    if local {
+        return unseen.map_or_else(|e| WakeOutcome::Transient(fail_text(&e)), |()| WakeOutcome::Woken);
     }
     match b.move_found(&row.snoozed_mailbox, handle, &row.from_mailbox) {
         Ok(()) => {
@@ -388,7 +401,10 @@ pub(crate) fn wake_due(shared: &Shared, now: i64) -> usize {
             if matches!(outcome, WakeOutcome::Woken) {
                 woke += 1;
             }
-            let _ = shared.net_log.read(|c| store::record_outcome(c, &r.id, &outcome, now).map(|_| ()));
+            let state = shared.net_log.read(|c| store::record_outcome(c, &r.id, &outcome, now));
+            if state.is_ok_and(|s| s == "woken") {
+                shared.emit(crate::events::SNOOZE_WOKEN, json!({ "id": r.id, "accountId": r.account_id }));
+            }
         }
     }
     woke
@@ -492,6 +508,47 @@ mod tests {
             c.query_row("SELECT seen FROM messages WHERE account_id = ?1 AND folder = 'INBOX' AND message_id = '<z1@x>'", [&a], |r| r.get::<_, i64>(0))
         });
         assert_eq!(back.unwrap(), 0, "back in INBOX, unread");
+    }
+
+    /// A server that will not host a Snoozed folder: desktop's local snooze, on the phone.
+    #[test]
+    fn a_server_without_a_snoozed_folder_snoozes_in_place() {
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        let now = now_ms();
+        let mut mb = Mailbox::new("INBOX");
+        for (uid, id) in [(1, "l1"), (2, "l2")] {
+            mb.add(Message::new(uid, format!("From: a@example.test\r\nSubject: {id}\r\nMessage-ID: <{id}@x>\r\n\r\nhi\r\n")).with_internal_ms(now - 1000).with_flags(&["\\Seen"]));
+        }
+        // Neither "Snoozed" nor "INBOX.Snoozed" may be made.
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mb));
+        server.mutate(|s| s.personal_namespace = Some("Elsewhere.".into()));
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
+        let added = e
+            .rpc(
+                "mobile.accounts.add",
+                json!({ "email": "u@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+            )
+            .unwrap();
+        let a = added["account"]["id"].as_str().unwrap().to_string();
+        crate::sync::sync_now_for_test(e.shared(), &a, None);
+        let v = e.rpc("mobile.snooze.create", json!({ "accountId": a, "folder": "INBOX", "uids": [1, 2], "wakeAt": now + 60_000 })).unwrap();
+        assert_eq!((v["snoozed"].clone(), v["rows"][0]["snoozedMailbox"].clone()), (json!(2), json!("")));
+        assert_eq!(rows(&e, &a, "INBOX"), [1, 2], "nothing moved: the page holds them out of its list");
+
+        // The undo only ends its row; the wake marks its message unread where it is.
+        assert_eq!(e.rpc("mobile.snooze.cancel", json!({ "id": v["rows"][0]["id"] })).unwrap()["state"], "woken");
+        assert_eq!(wake_due(e.shared(), now + 61_000), 1);
+        crate::sync::sync_now_for_test(e.shared(), &a, Some("INBOX"));
+        let seen: Vec<(i64, i64)> = e
+            .read(|c| {
+                let mut st = c.prepare("SELECT uid, seen FROM messages WHERE account_id = ?1 AND folder = 'INBOX' ORDER BY uid")?;
+                let r = st.query_map([&a], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                r.collect()
+            })
+            .unwrap();
+        assert_eq!(seen, [(1, 1), (2, 0)]);
     }
 
     /// Desktop's undo of a snooze (`snooze.cancel`): the message comes back now, by the row's id.

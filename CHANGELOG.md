@@ -16,6 +16,8 @@
 - Fixed: many texts were left in English in the other languages: migration, billing, data usage, logs, bulk operations and more.
 - Fixed: the trial text always said 14 days, also to people who had used their trial.
 - Removed: the custom storage folder in Settings > Storage. It moved nothing. To move your vault, use Settings > Backup & Restore.
+- New: choose where each saved view notifies: Both, Desktop, Mobile or None, under Settings > Mail preferences > Notifications, on the computer and the phone. Copying your settings to another device takes the choices along.
+- Fixed: an account whose notifications are off, or in its quiet hours, could still notify when a Focus session on the computer ended.
 - Fixed: in languages other than English, date and time ranges in search, bulk operations, saved views and quiet hours were labelled "sender" and "recipient" instead of start and end.
 - Fixed: on a slow computer or tablet, a long conversation could open halfway instead of at the newest message.
 - New: Archive mode for a backup, under Settings > Backup > the account (Premium, needs a backup folder). Each email goes straight to the backup folder and this computer keeps no copy. MailVault never deletes anything there: an email you or somebody else deletes on the server stays in the archive. The mail on the server is only read. Unplug the drive for as long as you like; the next backup looks at what the drive holds and downloads only what is missing.
@@ -597,6 +599,11 @@
 - Fixed: such an email also lost its "only copy" mark in All Inboxes.
 - Fixed: in chat view, pointing at a message widened its bubble, wrapped its text anew and pushed the messages below it down. Its actions now lie over the chat, just above the bubble, and stay in sight when the top of a long message is scrolled away. After a click on a message they go when the pointer leaves.
 - Fixed: a tag picker opened before your tags had loaded stayed shut. It now shows them as soon as they arrive.
+- Fixed: on the phone, snooze did not work for Fastmail and other JMAP accounts. It now does, as on the computer.
+- Fixed: on the phone, "Snooze" as a swipe action was not kept, and came over from the computer as "Nothing".
+- Fixed: on Android, no notification came at the time a snoozed email was due. It now does, though Android can deliver it later while the phone sleeps.
+- Fixed: on the phone, an email back from snooze kept showing its old wake time until the app was started again.
+- Fixed: on the phone, an email can be snoozed on a mail server that allows no Snoozed folder, as on the computer.
 
 ## [2.28.2] - 2026-12-25
 

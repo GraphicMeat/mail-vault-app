@@ -27,7 +27,8 @@
 //!
 //! What notifies is desktop's policy, `mailvault_core::notify_policy::decide`, at the phone's
 //! local time, over the phone's rows: the account's switch (`notify`), its watched folders and
-//! quiet hours (`quietHours`), and the priority senders (`importantSenders`), which cut through
+//! quiet hours (`quietHours`), the views that notify on the desktop alone or nowhere
+//! (`viewNotifications`), and the priority senders (`importantSenders`), which cut through
 //! the switch, the folders and quiet hours (unless the entry says not through quiet hours). INBOX
 //! is read even when not watched, so a priority sender's mail there still notifies. Mail the
 //! policy holds is dropped, not deferred: its watermark moves past it as past posted mail, so the
@@ -330,12 +331,13 @@ fn record(shared: &Shared, account: &str, folder: &str, validity: Option<i64>, t
 
 /// The notification policy of `account` as desktop's `notificationSettings` would hold it, for
 /// `notify_policy::decide`: notifications on (a run reads mail only then), the account's entry
-/// (`account_settings::policy_entry_in`, its folders by their stored paths) and the priority
-/// senders (`importantSenders`).
+/// (`account_settings::policy_entry_in`, its folders by their stored paths), the priority
+/// senders (`importantSenders`) and the views silent on the phone (`viewNotifications`).
 fn policy(shared: &Shared, account: &str) -> Result<Value, EngineError> {
-    let (mut entry, important) = shared.read(|c| {
+    let (mut entry, important, places) = shared.read(|c| {
+        let page = crate::settings::get_in(c, crate::settings::SHARED_SETTINGS)?.and_then(|s| serde_json::from_str::<Value>(&s).ok());
         let important = crate::settings::get_in(c, "importantSenders")?.and_then(|s| serde_json::from_str::<Value>(&s).ok());
-        Ok((crate::account_settings::policy_entry_in(c, account)?, important))
+        Ok((crate::account_settings::policy_entry_in(c, account)?, important, page.and_then(|p| p.get("viewNotifications").cloned())))
     })?;
     let mut folders = Vec::new();
     for name in entry["folders"].as_array().cloned().unwrap_or_default() {
@@ -348,7 +350,7 @@ fn policy(shared: &Shared, account: &str) -> Result<Value, EngineError> {
     Ok(json!({
         "enabled": true,
         "accounts": accounts,
-        "mutedViewIds": [],
+        "mutedViewIds": notify_policy::views_silent_on("mobile", places.as_ref()),
         "importantSenders": important.filter(Value::is_array).unwrap_or_else(|| json!([])),
     }))
 }
@@ -439,9 +441,19 @@ fn collect_folder(shared: &Shared, account: &str, folder: String, policy: &Value
         Ok(out)
     })?;
     let floor = since_ms.map(|s| s - ARRIVAL_SLACK_MS);
-    // The policy holds what it does not deliver (the account's switch, a folder not watched, quiet
+    let news = |r: &Above| r.unseen && !known.contains(&r.key) && floor.is_none_or(|f| r.date_ms >= f);
+    // The views silent here that hold the new mail. The pass indexed its rows before this runs; a
+    // lookup that fails notifies.
+    let muted = policy["mutedViewIds"].as_array().cloned().unwrap_or_default();
+    let uids: Vec<u32> = rows.iter().filter(|r| !muted.is_empty() && news(r)).map(|r| r.uid as u32).collect();
+    let held = crate::views::holding_among(shared, account, &folder, &uids, &muted).unwrap_or_else(|e| {
+        shared.log(&format!("[background] views of new mail: {}", e.code()));
+        Default::default()
+    });
+    // The policy holds what it does not deliver (the account's switch, a view silent here, a folder not watched, quiet
     // hours): nothing to post for it, and the watermark moves past it as if it had been posted,
     // so the end of quiet hours or turning the account back on announces no backlog.
+    let held = |r: &Above| held.get(&(r.uid as u32)).map(|ids| ids.iter().map(|id| json!(id)).collect());
     let delivered = |r: &Above| {
         let ctx = notify_policy::Ctx {
             account_id: Some(account.to_string()),
@@ -449,14 +461,14 @@ fn collect_folder(shared: &Shared, account: &str, folder: String, policy: &Value
             from: r.address.clone(),
             // As the daemon derives it (`notify.decide`): what follows the first `@`.
             domain: r.address.split_once('@').map(|(_, d)| d.to_string()).unwrap_or_default(),
-            view_ids: None,
+            view_ids: held(r),
             focus_held: false,
         };
         notify_policy::decide(&ctx, policy, minutes).deliver
     };
     let mail: Vec<NewMail> = rows
         .into_iter()
-        .filter(|r| r.unseen && !known.contains(&r.key) && floor.is_none_or(|f| r.date_ms >= f) && delivered(r))
+        .filter(|r| news(r) && delivered(r))
         .map(|r| NewMail {
             account_id: account.to_string(),
             account_email: email.clone(),

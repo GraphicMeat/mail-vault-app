@@ -1,0 +1,37 @@
+{
+  "title": "A saved view is kept from notifying",
+  "covers": {
+    "src/components/settings/NotificationSettings.jsx": "1-6fee6777322b604a3e91",
+    "setting/notifyPolicy.views.title": "settings=mail-preferences&section=notifications"
+  },
+  "desktop": {
+    "route": "settings=mail-preferences&section=notifications",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-notification-views] select >> nth=0",
+        "action": "select",
+        "value": "none"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-notification-views] select >> nth=0",
+      "state": "value",
+      "value": "none"
+    }
+  },
+  "mobile": {
+    "route": "settings=mail-preferences&section=notifications",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-notification-views] select >> nth=0",
+        "action": "select",
+        "value": "none"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-notification-views] select >> nth=0",
+      "state": "value",
+      "value": "none"
+    }
+  }
+}

@@ -1,0 +1,254 @@
+{
+  "slug": "views",
+  "summary": "A view is a search that stays in the sidebar. New matching email shows up in it, and no email moves.",
+  "for": "You run the same search again and again, for example for one project, one client or unpaid invoices.",
+  "plan": "Free for three views of your own. More views are Premium. The views that come with MailVault do not count.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "saved search",
+    "smart folder",
+    "smart mailbox",
+    "virtual folder",
+    "filter in sidebar",
+    "block sender from view",
+    "hide newsletters from inbox"
+  ],
+  "tasks": [
+    {
+      "id": "save",
+      "title": "Save a search as a view",
+      "route": "panel=search&thread=none",
+      "steps": [
+        {
+          "text": "Search for the email you want. For example, type `invoice` or `from:ana`. See [Find an email](search).",
+          "do": [
+            {
+              "selector": "[data-testid=mail-search-input]",
+              "action": "fill",
+              "value": "invoice"
+            },
+            {
+              "selector": "[data-testid=mail-search-input]",
+              "action": "press",
+              "value": "Enter"
+            }
+          ],
+          "mark": "[data-testid=mail-search-input]"
+        },
+        {
+          "text": "To leave out a word, type a minus before it, like `-newsletter`."
+        },
+        {
+          "text": "Under the search field, select {views.saveSearchShort}.",
+          "do": [
+            {
+              "selector": "[data-testid=save-search-as-view]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type a name, then select {common.save}. The view opens.",
+          "do": [
+            {
+              "selector": "[data-testid=save-view-name]",
+              "action": "fill",
+              "value": "Invoices"
+            },
+            {
+              "selector": "[data-testid=save-view-name]",
+              "action": "blur"
+            }
+          ],
+          "mark": "[data-testid=save-view-name]",
+          "markAt": "middle"
+        }
+      ],
+      "expect": "[data-testid=save-view-name]",
+      "shot": {
+        "id": "save",
+        "alt": "A search for the word invoice, with the name field and Save button for a new view under it",
+        "clip": [
+          0,
+          0,
+          690,
+          600
+        ]
+      }
+    },
+    {
+      "id": "open",
+      "title": "Open a view",
+      "steps": [
+        {
+          "text": "Find {views.section} in the sidebar. On the phone, select the three lines at the top first."
+        },
+        {
+          "text": "Select the view. It opens with its inbox email."
+        },
+        {
+          "text": "Select the view again to see its email from every folder."
+        }
+      ],
+      "after": "No {views.section} in the sidebar? A new installation on the computer hides them. Select the three dots at the top of the sidebar, then {sidebar.customize.open}. Select the eye beside {views.section}."
+    },
+    {
+      "id": "email",
+      "title": "Make a view from an email",
+      "route": "thread=launch",
+      "steps": [
+        {
+          "text": "Open the email. Beside the sender's name, select the magic wand.",
+          "do": [
+            {
+              "selector": "[data-testid=view-builder-toggle] >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select words from the email, or the sender under {viewBuilder.senders}.",
+          "do": [
+            {
+              "selector": "[data-testid=view-builder-sender-0]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=view-builder-sender-0]"
+        },
+        {
+          "text": "Select {viewBuilder.newView}. MailVault makes the view and names it after your first word or the sender."
+        }
+      ],
+      "expect": "[data-testid=view-builder-new]",
+      "shot": {
+        "id": "email",
+        "alt": "The panel in an open email with words and senders to choose, and the New view button",
+        "clip": [
+          310,
+          0,
+          690,
+          640
+        ],
+        "before": [
+          {
+            "selector": "[data-testid=view-builder-add]",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ]
+      },
+      "after": "To add to a view you have, choose it in the list and select {viewBuilder.addTo}. {viewBuilder.showSenders} lists its senders. Select {viewBuilder.block} to keep one out, or {viewBuilder.allow} to let it back in."
+    },
+    {
+      "id": "edit",
+      "title": "Change, reorder or delete a view",
+      "route": "settings=views",
+      "steps": [
+        {
+          "text": "In the sidebar, select the pencil beside {views.section}. The plus beside it starts a new view."
+        },
+        {
+          "text": "Select a view.",
+          "do": [
+            {
+              "selector": "[data-testid=views-row-demo-invoices]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Under {views.filter.query}, type words. An email must have all words in one box. Boxes joined by {views.query.or} are alternatives."
+        },
+        {
+          "text": "Fill in more if you need it, such as {views.filter.sender} or {views.filter.within}. {views.preview.title} shows what the view finds."
+        },
+        {
+          "text": "Select {common.save}. To remove the view, select {common.delete}, then {views.deleteConfirm}."
+        }
+      ],
+      "expect": "[data-testid=view-editor-form]",
+      "after": "To change the order, drag a view by its six dots in the list. Deleting a view deletes no email."
+    },
+    {
+      "id": "hide",
+      "title": "Hide a view's email from the inbox",
+      "route": "panel=filters&thread=none",
+      "steps": [
+        {
+          "text": "Open the inbox. Above the list, select the sliders icon."
+        },
+        {
+          "text": "Select {desk.hideFromInbox}.",
+          "do": [
+            {
+              "selector": "button:has-text(\"Hide from inbox\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Turn on {list.hideViewMail}."
+        },
+        {
+          "text": "Under {list.hideViewMailConfigure}, select the views."
+        },
+        {
+          "text": "Select the blue button at the bottom."
+        }
+      ],
+      "after": "The email leaves the list in every folder, not only the inbox. It stays on the server, in its view and in search."
+    }
+  ],
+  "notes": [
+    "On the phone, a view finds only the email the phone keeps offline.",
+    "Views do not sync between devices. A set-up code copies them to a [new phone](phone-setup). {settings.copySettings.title} copies them later.",
+    "The settings page for views is an advanced one. If you do not see it, turn on {settings.mode.showAdvanced}."
+  ],
+  "settings": [
+    [
+      "{views.section}",
+      "{settings.section.settings} > {views.section}",
+      "Make, change, reorder and delete views"
+    ],
+    [
+      "{settings.copySettings.title}",
+      "{settings.section.settings} > {settings.accounts.tabDevices}",
+      "Copies your views to another computer or phone, once"
+    ]
+  ],
+  "problems": [
+    [
+      "{views.unavailable.off}",
+      "On the computer, turn on {settings.mode.showAdvanced}. Open {settings.section.settings} > {settings.tab.storage} > {settings.searchIndex.title} and select {settings.searchIndex.build}."
+    ],
+    [
+      "{views.unavailable.building}",
+      "Wait. The view fills in by itself."
+    ]
+  ],
+  "related": [
+    "search",
+    "tags",
+    "message-list",
+    "phone-setup"
+  ],
+  "evidence": [
+    "src/utils/viewLimit.js MAX_FREE_VIEWS = 3, starters not counted; src-mobile-engine/src/views.rs MAX_FREE_VIEWS, PREMIUM_REQUIRED: same on the phone",
+    "src-core/src/app_db/views.rs: a view is a stored query; starters seeded once; nothing is moved",
+    "src/components/SaveSearchAsView.jsx: Save view, name, opens at once; viewDefFromSearch excludeTerms: -word",
+    "src/components/email/ViewBuilderPanel.jsx: createView makes the view at once; words, senders, add to a new or existing view, Allow and Block senders; same component on the phone",
+    "src/components/settings/views/ViewEditorView.jsx, ViewsSettingsView.jsx: word boxes, OR, preview, delete with confirmation, drag to reorder",
+    "src/components/SidebarViews.jsx: pencil, plus, opens at the inbox, second select shows the whole view",
+    "src/utils/sidebarCustomize.js NEW_INSTALL_SIDEBAR_HIDDEN views: true; src/mobile/prefs.js PREF_DEFAULTS.sidebarHidden is empty: shown on the phone",
+    "src/ui/mail/ListTools.jsx FilterSheet, src/utils/rowVisibility.js: hides in every folder, not in views or search",
+    "src-mobile-engine/src/views.rs: only mail kept offline on the phone",
+    "src-core/src/transfer/phone/views.rs, src-core/src/transfer/app_config.rs: one-time copies",
+    "src/components/settings/settingsManifest.js REGULAR_PAGES: views is an advanced page"
+  ]
+}

@@ -21,7 +21,7 @@ const bundle = (over = {}) => ({
     aliases: { t1: [{ address: 'sales@example.test', name: 'Sales', source: 'manual' }] },
     accountColors: { t1: '#112233' },
   },
-  appSettings: { emailTemplates: [{ id: 'a', name: 'Hi', body: 'Theirs' }], layoutMode: 'two-column', hideViewMailViews: ['v1', 'gone'], notificationSettings: { sound: 'none' } },
+  appSettings: { emailTemplates: [{ id: 'a', name: 'Hi', body: 'Theirs' }], layoutMode: 'two-column', hideViewMailViews: ['v1', 'gone'], viewNotifications: { v1: 'mobile', gone: 'none' }, notificationSettings: { sound: 'none' } },
   theme: 'dark',
   appConfig: { tags: [{ id: 'g' }], fields: [], views: [{ id: 'v1' }], autoTagRules: [], contacts: 'BEGIN:VCARD\nEND:VCARD\nBEGIN:VCARD\nEND:VCARD\n' },
   aiEndpointKey: 'sk-1',
@@ -94,9 +94,11 @@ it('leaves what was not chosen as it is', async () => {
 });
 
 it('applies the look, with views under their ids here, and the parts the daemon holds', async () => {
+  useSettingsStore.setState({ viewNotifications: { mine: 'both', other: 'desktop' } });
   const result = await applySettingsCode(bundle(), { chosen: ['app', 'views', 'contacts'], accounts: here });
   expect(result).toEqual({ settingsError: false, aiKeyError: false, contactsError: false });
   expect(state()).toMatchObject({ layoutMode: 'two-column', hideViewMailViews: ['mine'] });
+  expect(state().viewNotifications).toEqual({ mine: 'mobile', other: 'desktop' });
   expect(state().notificationSettings.sound).toBe('none');
   expect(useThemeStore.getState().theme).toBe('dark');
   expect(state().emailTemplates).toEqual([]);

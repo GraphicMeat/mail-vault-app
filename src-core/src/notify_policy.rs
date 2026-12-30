@@ -206,7 +206,21 @@ fn defaults() -> Map<String, Value> {
     }
 }
 
-/// The policy the app is running with, from the persisted
+/// The ids of the saved views whose mail does not notify on `device` (`desktop` or `mobile`):
+/// `places` is the settings' `viewNotifications`, `{viewId: "both" | "desktop" | "mobile" |
+/// "none"}`. Anything else reads as both: a setting nobody understands must not mean silence.
+pub fn views_silent_on(device: &str, places: Option<&Value>) -> Vec<Value> {
+    let elsewhere = if device == "desktop" { "mobile" } else { "desktop" };
+    places
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, place)| place.as_str().is_some_and(|p| p == "none" || p == elsewhere))
+        .map(|(id, _)| json!(id))
+        .collect()
+}
+
+/// The policy the desktop app is running with, from the persisted
 /// `mailvault-settings.state` object: the defaults with whatever the user
 /// saved laid over them key by key, the way the app's store merges them.
 /// Nothing saved (a fresh install, before the first write) is the defaults,
@@ -218,6 +232,7 @@ pub fn policy_from_state(state: Option<&Value>) -> Value {
             policy.insert(k.clone(), v.clone());
         }
     }
+    policy.insert("mutedViewIds".into(), json!(views_silent_on("desktop", state.and_then(|s| s.get("viewNotifications")))));
     Value::Object(policy)
 }
 
@@ -294,6 +309,18 @@ mod tests {
 
         let off = json!({"notificationSettings": {"enabled": false}});
         assert_eq!(decide(&arrival(), &policy_from_state(Some(&off)), 720), decision(false, NOTIFICATIONS_OFF));
+    }
+
+    #[test]
+    fn a_view_is_silent_where_its_place_is_not() {
+        let places = json!({"a": "both", "b": "desktop", "c": "mobile", "d": "none", "e": "elsewhere", "f": 1});
+        assert_eq!(views_silent_on("desktop", Some(&places)), vec![json!("c"), json!("d")]);
+        assert_eq!(views_silent_on("mobile", Some(&places)), vec![json!("b"), json!("d")]);
+        assert!(views_silent_on("mobile", None).is_empty());
+        let policy = policy_from_state(Some(&json!({"viewNotifications": places})));
+        let held = |id: &str| decide(&Ctx { view_ids: Some(vec![json!(id)]), ..arrival() }, &policy, 720);
+        assert_eq!(held("c"), decision(false, VIEW_MUTED));
+        assert_eq!(held("b"), decision(true, DELIVERED_DEFAULT));
     }
 
     #[test]

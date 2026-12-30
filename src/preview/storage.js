@@ -25,7 +25,7 @@ const LOOKS={signatures:'signature',displayNames:'displayName',accountColors:'co
 // fails until a new store key is placed here, mapped, or named as not the phone's.
 export const SHARED_SETTINGS=['customCategories','notesHiddenAccounts','lastComposeIdentity','foldedAccounts','pinnedFolders',
   'defaultSignatureEnabled','undoSendEnabled','undoSendDelay','autoSaveDrafts','autoSaveInterval','spellcheckEnabled','composeContextVisible',
-  'socialExport','listTimelineVisible','hideViewMailByMailbox','hideViewMailByAccount','explorerPaths','viewOverrides','insightsPreferences',
+  'socialExport','listTimelineVisible','hideViewMailByMailbox','hideViewMailByAccount','explorerPaths','viewOverrides','viewNotifications','insightsPreferences',
   'dismissedQuickReplyThreads','threadReaderLayout','emailRowHighlight','viewsSectionCollapsed','viewFoldersOpen','recentSearchesCollapsed',
   'expandedFolders','listPaneSize','listPaneHeight','viewerPaneSize','searchOperatorsHintSeen','localMailLabels','localMailLabelAssignments',
   'keyboardShortcuts','keyboardShortcutsEnabled','tipMessages','tipsStartedAt','tipsDone','lessonLeaveAsked','linkAlerts','trackerAlerts',

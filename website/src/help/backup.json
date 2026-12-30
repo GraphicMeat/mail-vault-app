@@ -1,0 +1,194 @@
+{
+  "slug": "backup",
+  "summary": "Save every email of your accounts, and keep a second copy in a folder or on a drive you choose.",
+  "for": "You want to keep your email when a computer breaks, an account closes or a message is deleted.",
+  "plan": "Backing up to this computer is free. The backup folder and automatic backup are Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux"
+  ],
+  "aliases": [
+    "save all email",
+    "external drive",
+    "usb disk",
+    "second copy",
+    "export all mail",
+    "automatic backup",
+    "schedule",
+    "nas",
+    "eml files"
+  ],
+  "tasks": [
+    {
+      "id": "now",
+      "title": "Back up now",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.backup}."
+        },
+        {
+          "text": "If you see tabs at the top, select {settings.backup.backupSchedule}."
+        },
+        {
+          "text": "Select {settings.backup.schedule.backUpAllAccountsNow}."
+        }
+      ],
+      "after": "Every email in every folder is saved to your vault. Accounts you have hidden are left out. The vault is the mail MailVault keeps on this computer. With a backup folder, it is saved there too. Later backups download only new email."
+    },
+    {
+      "id": "folder",
+      "title": "Choose a backup folder",
+      "intro": "Premium. Without a folder, your saved email is only on this computer.",
+      "steps": [
+        {
+          "text": "Connect the drive, if you use one."
+        },
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced} at the bottom left."
+        },
+        {
+          "text": "Select {settings.tab.backup} > {settings.backup.backupSettings}."
+        },
+        {
+          "text": "Under {settings.backup.config.scopeStorageHeading}, select {settings.backup.config.chooseFolder} and pick a folder."
+        },
+        {
+          "text": "Wait until {settings.backup.config.ready} shows under the folder. Then back up."
+        }
+      ],
+      "after": "MailVault refuses a folder that overlaps the one where it stores your mail."
+    },
+    {
+      "id": "schedule",
+      "title": "Back up automatically",
+      "intro": "Premium.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.backup} and turn on {settings.backup.schedule.automaticBackup}. It covers all accounts you have not hidden."
+        },
+        {
+          "text": "To change how often, turn on {settings.mode.showAdvanced} and select {settings.backup.backupSchedule}."
+        },
+        {
+          "text": "Choose under {settings.backup.schedule.backupFrequency}: every hour, day or week, or at set hours."
+        }
+      ],
+      "after": "A backup starts when it is due and you have not used MailVault for 3 minutes. For one account only, leave this off. Use the switch on that account's card under {settings.backup.backupSchedule}."
+    },
+    {
+      "id": "check",
+      "title": "Check that it is complete",
+      "intro": "Premium. Turn on {settings.mode.showAdvanced} first.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.backup} > {settings.backup.backupSchedule} and find the account."
+        },
+        {
+          "text": "Read the line under its address."
+        },
+        {
+          "text": "For numbers per folder, select {settings.backup.account.verifyBackupCoverage}.",
+          "do": [
+            {
+              "selector": "[data-testid=backup-now-button] >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "button:has-text(\"Compare with the server\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "To keep the result as a text file, select {settings.backup.report.save}."
+        }
+      ],
+      "table": {
+        "head": [
+          "You see",
+          "It means"
+        ],
+        "rows": [
+          [
+            "{settings.backup.status.safe}",
+            "Every email is in your vault and in your backup folder."
+          ],
+          [
+            "{settings.backup.status.thisComputer}",
+            "There is no second copy yet. Choose a backup folder."
+          ],
+          [
+            "{settings.backup.status.nextFills}",
+            "The next backup fills the folder. Connect the drive."
+          ],
+          [
+            "{settings.backup.status.unfinished}",
+            "Some folders are not counted or saved yet. Back up again."
+          ]
+        ]
+      },
+      "route": "settings=backup&section=schedule&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "shot": {
+        "id": "compare",
+        "alt": "The backup schedule page with an account compared with its mail server, folder by folder"
+      }
+    }
+  ],
+  "notes": [
+    "Email deleted on the mail server stays in the backup. {rowMenu.deleteEverywhere} and {rowMenu.deleteBackup} in MailVault do remove it.",
+    "You can disconnect the drive. Backups go on to this computer, and the next one with the drive copies what is missing.",
+    "In the backup folder each email is an .eml file with its attachments. Other mail apps can open it.",
+    "If Premium ends, copying to the folder stops. The emails already there stay.",
+    "Archive mode is a separate choice, for a [records archive](records-archive)."
+  ],
+  "settings": [
+    [
+      "{settings.backup.schedule.mailboxConcurrency}",
+      "{settings.section.settings} > {settings.tab.backup} > {settings.backup.backupSchedule}",
+      "1 to 5 folders with Premium. Free saves one at a time."
+    ],
+    [
+      "{settings.backup.mode.allMail}",
+      "Same place, on a Gmail account's card",
+      "Saves each Gmail email once. Leaves out label folders, and Spam and Bin unless you add them. Premium."
+    ]
+  ],
+  "problems": [
+    [
+      "{errors.backupOverlapsVault}",
+      "Choose a folder somewhere else, best on another drive."
+    ],
+    [
+      "{svc.backupScheduler.pendingAccess}",
+      "Connect the drive and keep MailVault open."
+    ],
+    [
+      "{errors.backupFolderFull}",
+      "Make space on the drive, then back up again."
+    ],
+    [
+      "{settings.backup.status.paused}",
+      "Nothing is lost. An automatic backup goes on later. Otherwise, back up again."
+    ]
+  ],
+  "related": [
+    "restore",
+    "vault-and-offline",
+    "records-archive",
+    "premium"
+  ],
+  "evidence": [
+    "src/components/settings/regular/RegularSettings.jsx RegularBackup: the simple page has only automatic backup, back up now and where mail is stored",
+    "src/components/settings/BackupSchedule.jsx: Back up all accounts now has no Premium check; the schedule and per-account cards do",
+    "src-daemon/src/backup_worker.rs drive_root, src-daemon/src/drive_gate.rs: without Premium a run saves the vault and skips the folder",
+    "src-core/src/backup_schedule.rs scheduled, automatic_due: Premium, 180 seconds idle; mailbox_concurrency 1 or 1 to 5",
+    "src/data/premiumFeatures.js: backup-schedule, backup-health, external-backup, all phone: false",
+    "src/components/settings/BackupCoverage.jsx backupVerdict: the status lines",
+    "src/services/backupReport.js: the report is a .txt file",
+    "src/components/settings/settingsManifest.js MOBILE_PAGES.backup desktopNotice: not on the phone"
+  ]
+}

@@ -123,12 +123,13 @@ impl Fx {
         assert_eq!(self.engine.rpc("mobile.sync.refresh", json!({ "accountId": account, "folder": "INBOX" })).unwrap(), json!({ "queued": true }));
     }
 
-    /// Waits until the INBOX list holds `n` rows.
+    /// Waits until the INBOX list holds `n` rows and a pass over it ended (the rows show before the
+    /// folder counts as synced, which a baseline needs).
     fn wait_rows(&self, account: &str, n: usize) {
         let deadline = Instant::now() + BUDGET;
         loop {
             let page = self.engine.rpc("mobile.messages.page", json!({ "accountId": account, "folder": "INBOX", "cursor": null, "limit": 500 })).unwrap();
-            if page["rows"].as_array().unwrap().len() >= n {
+            if page["rows"].as_array().unwrap().len() >= n && page["synced"] == true {
                 return;
             }
             assert!(Instant::now() < deadline, "the list never reached {n} rows: {page}");
@@ -1211,6 +1212,44 @@ fn mail_seen_in_a_watched_folder_in_front_is_not_notified_after_the_app_leaves()
     f.engine.rpc("mobile.app.state", json!({ "foreground": false })).unwrap();
     assert_eq!(f.watermark_of(&account, "Work"), Some(2), "leaving moves Work's watermark too");
     assert!(f.run(BUDGET).is_empty());
+}
+
+/// Views that do not notify on the phone (`viewNotifications`: desktop or none): mail one of them holds is not posted, its
+/// watermark moves (letting the view notify again brings no backlog), any other mail still notifies,
+/// and a priority sender cuts through.
+#[test]
+fn mail_of_a_muted_view_never_notifies_and_other_mail_does() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![msg(1, "old")])));
+    let f = fx();
+    let account = f.add(&server, "u@example.test");
+    f.notifications(true);
+    assert!(f.run(BUDGET).is_empty());
+    for (id, sender) in [("bills", "bills.test"), ("news", "news.test")] {
+        f.engine
+            .rpc("mobile.views.save", json!({ "view": { "id": id, "name": id, "icon": "tag", "position": 0, "builtin": null, "def": { "senders": [sender] } } }))
+            .unwrap();
+    }
+    let places = |of: Value| f.engine.rpc("mobile.prefs.set", json!({ "sharedSettings": { "viewNotifications": of } })).unwrap();
+
+    places(json!({ "bills": "desktop", "news": "mobile", "a-view-deleted-since": "none" }));
+    deliver_in(&server, "INBOX", "pay@bills.test", "a bill");
+    deliver_in(&server, "INBOX", "daily@news.test", "in a view left on");
+    deliver_in(&server, "INBOX", "ann@example.test", "in no view");
+    assert_eq!(subjects(&f.run(BUDGET)), vec!["in a view left on", "in no view"]);
+    assert_eq!(f.rows_in(&account, "INBOX"), 4, "the muted mail is in the list");
+
+    deliver_in(&server, "INBOX", "pay@bills.test", "another bill");
+    assert!(f.run(BUDGET).is_empty());
+    assert_eq!(f.watermark(&account), Some(5));
+
+    f.important(json!([{ "match": "pay@bills.test", "throughQuietHours": true }]));
+    deliver_in(&server, "INBOX", "pay@bills.test", "priority bill");
+    assert_eq!(subjects(&f.run(BUDGET)), vec!["priority bill"]);
+    f.important(json!([]));
+
+    places(json!({ "bills": "both" }));
+    deliver_in(&server, "INBOX", "pay@bills.test", "heard again");
+    assert_eq!(subjects(&f.run(BUDGET)), vec!["heard again"], "no backlog once back on");
 }
 
 /// Priority senders (`importantSenders`, desktop's `notifyPolicy.allowlist`): an address or a bare

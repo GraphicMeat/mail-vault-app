@@ -607,7 +607,7 @@ fn phone_folder_colors(picks: &Value, accounts: &[(String, String)], kept: serde
     out
 }
 
-/// A desktop swipe as the phone has it ([`crate::settings::SWIPES`]), snooze nothing.
+/// A desktop swipe as the phone has it ([`crate::settings::SWIPES`]).
 pub(crate) fn phone_swipe(desktop: &str) -> &'static str {
     match desktop {
         "toggleRead" => "toggleRead",
@@ -616,6 +616,7 @@ pub(crate) fn phone_swipe(desktop: &str) -> &'static str {
         "star" => "star",
         "archive" => "archive",
         "move" => "move",
+        "snooze" => "snooze",
         _ => "none",
     }
 }
@@ -681,6 +682,7 @@ const SHARED_FROM_DESKTOP: &[(&str, Shape)] = &[
     ("socialExport", Shape::Object),
     ("listTimelineVisible", Shape::Bool),
     ("viewOverrides", Shape::Object),
+    ("viewNotifications", Shape::Object),
     ("insightsPreferences", Shape::Object),
     ("threadReaderLayout", Shape::Text),
     ("emailRowHighlight", Shape::Text),
