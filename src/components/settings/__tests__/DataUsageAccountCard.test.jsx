@@ -73,7 +73,7 @@ describe('DataUsageAccountCard daily limit copy', () => {
     expect(screen.getByRole('switch', { name: 'Pause background downloads at daily limit' })).toBeTruthy();
     expect(screen.queryByText('Pause sync at daily limit')).toBeNull();
     const hint = screen.getByTestId('pause-background-hint').textContent;
-    expect(hint).toContain('Backups, Hoarder and download-ahead stop here for the day');
+    expect(hint).toContain('Backups, “Keep everything” and download-ahead stop here for the day');
     expect(hint).toContain('New mail keeps arriving');
     expect(hint).not.toContain('Gmail');
   });

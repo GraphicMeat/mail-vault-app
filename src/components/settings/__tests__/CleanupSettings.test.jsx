@@ -85,7 +85,7 @@ it('Escape on the bulk question closes the question only', async () => {
   fireEvent.click(screen.getByText(/^Select All/));
   fireEvent.click(await screen.findByText(/^Save and delete from server \(1\)/));
   const question = await screen.findByRole('alertdialog');
-  expect(question.textContent).toContain('Archive emails?');
+  expect(question.textContent).toContain('Save emails and delete them from the server?');
   expect(question.contains(document.activeElement)).toBe(true);
   fireEvent.keyDown(document.activeElement, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -159,14 +159,14 @@ describe('Cleanup account reads', () => {
   // Cleanup is for clearing the server: Archive keeps a verified local copy
   // and then deletes the server one, so the message leaves the list.
   it.each([
-    ['Archive', 'archive_and_delete', '1 email will be saved to your local archive, then deleted from the server.', 'Downloading…'],
-    ['Delete', 'delete', '1 email will be permanently deleted from the server.', 'Deleting…'],
-  ])('confirms and starts a selected %s operation', async (action, type, says, phase) => {
+    ['Save and delete from server', 'archive_and_delete', '1 email will be saved to your vault, then deleted from the server.', 'Downloading…', 'Save emails and delete them from the server?'],
+    ['Delete', 'delete', '1 email will be permanently deleted from the server.', 'Deleting…', 'Delete emails?'],
+  ])('confirms and starts a selected %s operation', async (action, type, says, phase, title) => {
     render(<CleanupView />);
     await screen.findByText(item.subject);
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: `${action} (1)` }));
-    const confirmation = screen.getByRole('alertdialog', { name: `${action} emails?` });
+    const confirmation = screen.getByRole('alertdialog', { name: title });
     expect(within(confirmation).getByText(says)).toBeTruthy();
     fireEvent.click(within(confirmation).getByRole('button', { name: action, exact: true }));
     await waitFor(() => expect(bulkOperationManager.start).toHaveBeenCalledWith({
@@ -185,8 +185,8 @@ describe('Cleanup account reads', () => {
     await screen.findByText(item.subject);
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Save and delete from server (1)' }));
-    const confirmation = screen.getByRole('alertdialog', { name: 'Archive emails?' });
-    fireEvent.click(within(confirmation).getByRole('button', { name: 'Archive', exact: true }));
+    const confirmation = screen.getByRole('alertdialog', { name: 'Save emails and delete them from the server?' });
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Save and delete from server', exact: true }));
   };
   const uncertain = 'Message identity is uncertain. Refresh the folder before trying again.';
 

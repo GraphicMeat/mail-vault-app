@@ -9,6 +9,7 @@ vi.mock('lucide-react', () => {
   return new Proxy({}, { get: (_t, name) => typeof name === 'symbol' || name === 'then' ? undefined : icon(String(name)), has: () => true });
 });
 vi.mock('../../i18n/index.js', () => ({
+  getLocale: () => 'en',
   t: key => key,
   useT: () => (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key),
 }));

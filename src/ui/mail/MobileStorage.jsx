@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Clock, Database, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useT } from '../../i18n';
 import { formatBytes } from '../../utils/formatBytes';
 import { daemonCall } from '../../mobile/transport';
 import { StorageView, StorageUsageRow } from '../../components/settings/views/StorageView';
 import { SearchIndexView } from '../../components/settings/views/SearchIndexView';
-import { DesktopNoticeCard } from '../../components/settings/views/DesktopNoticeView';
 import { Button } from '../../components/ui/Button';
 import { ToggleSwitch } from '../../components/ui/ToggleSwitch';
 import { SegmentedChoice } from '../../components/ui/SegmentedChoice';
@@ -434,8 +433,6 @@ export default function MobileStorage({ accounts, onUpgrade, prefs, deletedEmail
       }
       searchIndex={<Index engine={engine} values={prefs.values} onUpgrade={onUpgrade} />}
     >
-      <DesktopNoticeCard feature={t('settings.storage.formatLabel')} icon={Database} />
-      <DesktopNoticeCard feature={t('settings.storage.autoCleanupHeading')} icon={Clock} />
       {deletedEmails}
       <Danger engine={engine} accounts={accounts} prefs={prefs} />
     </StorageView>

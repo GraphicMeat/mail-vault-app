@@ -196,7 +196,7 @@ const CleanupRow = React.memo(function CleanupRow({
             <span className="text-[11px] text-mail-text-muted shrink-0">{formatEmailDate(item.date)}</span>
           )}
         </div>
-        <p className="text-xs text-mail-text-muted truncate"><Private kind="text">{item.subject || '(No subject)'}</Private></p>
+        <p className="text-xs text-mail-text-muted truncate"><Private kind="text">{item.subject || t('common.noSubject')}</Private></p>
       </div>
       <CategoryDropdown current={c.category} categories={allCategories} onChange={(cat) => onCorrectCategory(item, cat)} />
       <ActionDropdown current={c.action} onChange={(act) => onCorrectAction(item, act)} />
@@ -568,7 +568,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
       <div className="flex flex-col h-full overflow-hidden">
         {/* Email header */}
         <div className="px-6 py-4 border-b border-mail-border shrink-0">
-          <h3 className="text-lg font-semibold text-mail-text mb-2"><Private kind="text">{email.subject || previewItem.subject || '(No subject)'}</Private></h3>
+          <h3 className="text-lg font-semibold text-mail-text mb-2"><Private kind="text">{email.subject || previewItem.subject || t('common.noSubject')}</Private></h3>
           <div className="text-sm text-mail-text-muted space-y-0.5">
             <p><span className="font-medium w-12 inline-block">{t('common.from')}</span> <span className="text-mail-text"><Private kind="name">{from}</Private></span></p>
             {to && <p><span className="font-medium w-12 inline-block">{t('common.to')}</span> <span className="text-mail-text"><Private kind="name">{to}</Private></span></p>}

@@ -95,7 +95,7 @@ export function MigrationToast({ showSettings, onOpenSettings }) {
         setShowDiscardDialog(false);
       } catch (err) {
         // Per CONTEXT.md: "If removal fails, keep the emails and show error (no data loss)"
-        setRemoveError(err.message || 'Removal failed. Some emails may remain at the destination.');
+        setRemoveError(err.message || t('settings.migration.removalFailed'));
         useSettingsStore.getState().clearIncompleteMigration();
       } finally {
         setRemoving(false);

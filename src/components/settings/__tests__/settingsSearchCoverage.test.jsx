@@ -42,6 +42,8 @@ const ALLOWLIST = new Set([
   // upsell / explainer / empty-state / error headings — not settings
   'settings.ai.aiFeaturesRequirePremium', 'settings.ai.howEmailCleanupWorks',
   'settings.cleanup.classifyingEmails', 'settings.cleanup.emailCleanupPremiumFeature', 'settings.cleanup.noClassificationsYet',
+  // rows of the migration's summary
+  'settings.migration.source', 'settings.migration.destination',
   'settings.timeCapsule.howTimeCapsuleWorks', 'settings.timeCapsule.timeCapsuleRequiresPremium',
   'settings.tracking.beforeAfter', 'settings.tracking.mail', 'settings.tracking.trackerBlockingPremiumFeature',
   'settings.tracking.whatOnePixelTellsSender', 'settings.tracking.whatTrackingPixelLooksLike',

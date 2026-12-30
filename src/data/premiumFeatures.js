@@ -21,6 +21,7 @@ import { IS_APPSTORE_BUILD } from '../utils/buildFlags.js';
  * `releasedAfter`: the feature is in the app but not in a release newer than that version
  * yet, so the website catalog (scripts/generate-premium-web.py) leaves it out until
  * bump-version.sh stamps a later version. Harmless to leave once released.
+ * `inApp`: the words the app uses where they differ from the website's.
  */
 export const PREMIUM_FEATURES = Object.freeze([
   { id: 'backup-schedule',  icon: CalendarClock,  titleKey: 'premium.backupSchedule.title',  blurbKey: 'premium.backupSchedule.blurb',  shot: 'premium-backup-schedule',  tab: 'backup', section: 'schedule', phone: false },
@@ -44,7 +45,8 @@ export const PREMIUM_FEATURES = Object.freeze([
   { id: 'devices',          icon: Monitor,        titleKey: 'premium.devices.title',         blurbKey: 'premium.devices.blurb',         shot: null,                       tab: null },
   { id: 'attachment-search', icon: FileSearch,    titleKey: 'premium.attachmentSearch.title', blurbKey: 'premium.attachmentSearch.blurb', shot: null,                       tab: 'storage' },
   { id: 'fast-multi-folder-search', icon: Gauge, titleKey: 'premium.fastMultiFolderSearch.title', blurbKey: 'premium.fastMultiFolderSearch.blurb', shot: null, tab: 'storage' },
-  { id: 'hoarder',          icon: HardDrive,      titleKey: 'premium.hoarder.title',          blurbKey: 'premium.hoarder.blurb',          shot: null,                       tab: 'storage' },
+  { id: 'hoarder',          icon: HardDrive,      titleKey: 'premium.hoarder.title',          blurbKey: 'premium.hoarder.blurb',          shot: null,                       tab: 'storage',
+    inApp: { titleKey: 'settings.storage.modeHoarder', blurbKey: 'settings.storage.hoarderInApp' } },
   // Not sold in the App Store build, which cannot run from a drive.
   ...(IS_APPSTORE_BUILD ? [] : [
     { id: 'portable',       icon: Usb,            titleKey: 'premium.portable.title',        blurbKey: 'premium.portable.blurb',        shot: null,                       tab: 'portable', phone: false },
@@ -52,4 +54,4 @@ export const PREMIUM_FEATURES = Object.freeze([
 ]);
 
 /** What this app sells: on the phone, only what works there. */
-export const soldFeatures = () => (import.meta.env.ARIA_PHONE ? PREMIUM_FEATURES.filter((f) => f.phone !== false) : PREMIUM_FEATURES);
+export const soldFeatures = () => PREMIUM_FEATURES.filter((f) => !import.meta.env.ARIA_PHONE || f.phone !== false).map((f) => ({ ...f, ...f.inApp }));

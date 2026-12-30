@@ -332,7 +332,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
     setSentUsing(null);
     try {
       const path = await ensureSentMailbox(selectedAccount);
-      if (!path) throw new Error('Server returned empty path');
+      if (!path) throw new Error(t('settings.accounts.sentFolderNoPath'));
       const updated = { ...selectedAccount, sentFolderOverride: path };
       const { patchAccount, saveMailboxes } = await import('../../services/db');
       await patchAccount(selectedAccountId, { sentFolderOverride: path });

@@ -958,7 +958,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       await onDetach(latestSnapshotRef.current());
       transferred = true;
     } catch (err) {
-      setError(err?.message || 'Could not open compose window');
+      setError(err?.message || t('compose.windowFailed'));
     } finally {
       // The exiting source can remain mounted while AnimatePresence waits for
       // its animation. Keep it inert after a successful handoff so only the

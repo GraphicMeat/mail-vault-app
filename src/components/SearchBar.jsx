@@ -13,7 +13,7 @@ import { useMailStore } from '../stores/mailStore';
 import { useTagStore } from '../stores/tagStore';
 import { _resolveMailboxPath, flattenMailboxes } from '../stores/slices/unifiedHelpers';
 import { SUBTREE_PREFIX, mailboxDescendants } from '../services/workflows/mailboxTree';
-import { decodeImapUtf7 } from '../utils/imapUtf7';
+import { decodeImapUtf7, mailboxLabel } from '../utils/imapUtf7';
 import { SEARCH_OPERATORS, parseSearchQuery } from '../utils/searchQuery';
 import { splitSenders } from '../utils/queryGroups';
 import { addTags, commitText, serializeTags, stillTyping, tokenizeQuery } from '../utils/searchTags';
@@ -119,6 +119,12 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
   const clearSearch = useSearchStore(s => s.clearSearch);
   const mailboxes = useAccountStore(s => s.mailboxes);
   const accounts = useAccountStore(s => s.accounts);
+  // The phone's search names the folders it could not read; an account's address when there are more.
+  const failedTargets = useSearchStore(s => s.searchFailedFolders);
+  const failedFolders = (failedTargets || []).map(({ accountId, folder }) => {
+    const email = accounts?.length > 1 && accounts.find(account => account.id === accountId)?.email;
+    return email ? `${mailboxLabel(folder)} (${email})` : mailboxLabel(folder);
+  });
   const accountMailboxes = useAccountStore(s => s.accountMailboxes);
   const activeMailbox = useAccountStore(s => s.activeMailbox);
   const activeAccountId = useAccountStore(s => s.activeAccountId);
@@ -878,7 +884,8 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
           {searchError && !isSearching && (
             <div className="mt-1" role="status" data-testid="search-error">
               {SearchControls && <AlertTriangle size={16} aria-hidden="true" />}
-              {t(searchError)}
+              {t(searchError, { folders: failedFolders.join(', ') })}{' '}
+              <button type="button" className="underline underline-offset-2" onClick={() => performSearch({ recordHistory: false })}>{t('common.retry')}</button>
             </div>
           )}
         </div>

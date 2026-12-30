@@ -13,6 +13,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { t, useT  } from '../../i18n/index.js';
+import { formatCount } from '../../utils/formatCount';
 import { send } from '../../services/transport';
 import * as mboxUpload from '../../services/mboxUpload';
 import MboxImportDialog from './MboxImportDialog';
@@ -150,14 +151,14 @@ export default function BackupRestore({ onUpgrade }) {
       }
 
       if (result?.complete !== true || !Array.isArray(result.newAccounts)) {
-        throw new Error('Backup import incomplete');
+        throw new Error(t('settings.backup.restore.incomplete'));
       }
       // A complete import still needs its native metadata transaction before
       // settings or reload. The exact descriptors and private intent must
       // reach the daemon unchanged.
       if (result.newAccounts.length > 0) {
         if (typeof result.importIntentId !== 'string' || !result.importIntentId) {
-          throw new Error('Backup import incomplete');
+          throw new Error(t('settings.backup.restore.incomplete'));
         }
         const db = await import('../../services/db');
         await db.completeZipImportAccounts(result.newAccounts, result.importIntentId);
@@ -175,16 +176,16 @@ export default function BackupRestore({ onUpgrade }) {
 
       await refreshDemoMailbox(visibleAccounts[0]?.id);
 
-      setTimeout(() => {
+      setTimeout(async () => {
         useMailStore.getState().dismissExportProgress();
-        let msg = `Backup restored. ${result.emailCount} email(s) from ${result.accountCount} account(s) are now in your vault.`;
+        let msg = t('settings.backup.restore.restored', { emails: formatCount(result.emailCount), accounts: result.accountCount });
         if (result.newAccounts.length > 0) {
-          msg += `\n\nThese accounts were recreated and still need their passwords, under Settings \u203a Accounts:\n\u2022 ${result.newAccounts.map(a => a.email).join('\n\u2022 ')}`;
+          msg += `\n\n${t('settings.backup.restore.needPasswords')}\n\u2022 ${result.newAccounts.map(a => a.email).join('\n\u2022 ')}`;
         }
         if (isDemo) {
           alert(msg + '\n\nThis browser demo keeps the sample in this session; no native file was read.');
         } else {
-          alert(msg + '\n\nMailVault reloads when you close this.');
+          await alert(`${msg}\n\n${t('settings.backup.restore.reloadsOnClose')}`);
           window.location.reload();
         }
       }, 1500);
@@ -363,7 +364,7 @@ export default function BackupRestore({ onUpgrade }) {
       const filed = (result.folders || []).filter(f => f.imported > 0).map(f => f.mailbox);
       const targetMailbox = filed.length ? filed.join(', ') : (result.mailbox || options.mailbox || 'INBOX');
       const account = targetAccount?.email || 'your account';
-      setTimeout(() => {
+      setTimeout(async () => {
         useMailStore.getState().dismissExportProgress();
         let message = newFolder
           ? t('settings.backup.restore.mboxImportedToLocalFolder', { result: result.emailCount, folder: newFolder, targetAccount: account })
@@ -372,7 +373,7 @@ export default function BackupRestore({ onUpgrade }) {
         // Messages the daemon could not write (a folder the disk refuses, a full disk).
         if (result.failedCount > 0) message += `\n\n${t('settings.backup.restore.mboxFailedToImport', { failed: result.failedCount })}`;
         if (isDemo) alert(`${message}\n\nThis browser demo keeps the sample in this session; no native file was read.`);
-        else { alert(message); if (!newFolder) window.location.reload(); }
+        else { await alert(message); if (!newFolder) window.location.reload(); }
       }, 1500);
     } catch (error) {
       console.error('MBOX import error:', error);
@@ -483,7 +484,7 @@ export default function BackupRestore({ onUpgrade }) {
         // This asked "Which emails would you like to export?" and then offered
         // one button and Cancel. A question with a single answer is not a
         // choice — say what the export contains instead.
-        description={isDemo ? 'The browser demo downloads a JSON sample containing fictional vault messages. The desktop app writes a ZIP; this route never uses native file paths.' : 'The .zip holds everything in your vault, plus your accounts and settings. Mail that only exists on the server is not included.'}
+        description={isDemo ? 'The browser demo downloads a JSON sample containing fictional vault messages. The desktop app writes a ZIP; this route never uses native file paths.' : t('settings.backup.restore.zipHolds')}
       >
         <div className="flex flex-col gap-3">
           <Button variant="primary" size="lg" onClick={() => doExport(true)} fullWidth className="py-3 text-left justify-start">

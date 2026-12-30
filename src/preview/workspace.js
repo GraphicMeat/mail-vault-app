@@ -528,7 +528,7 @@ function bindSearch(){
       if(token!==query)return;
       show(result.rows);
       const {rows}=result;
-      search.setState({searchViewDefinition:result.definition,searchError:result.error,searchIndexCoverage:result.coverage,searchCloseMatch:result.closeMatch});
+      search.setState({searchViewDefinition:result.definition,searchError:result.error,searchFailedFolders:result.failed,searchIndexCoverage:result.coverage,searchCloseMatch:result.closeMatch});
       if(recordHistory&&(!result.error||rows.length))settings.getState().addSearchToHistory(text);
     }catch(error){if(token===query){search.setState({isSearching:false,searchResults:[],searchError:error.message});fail(error)}}
     finally{if(asking===searchId)asking=null}
