@@ -3,9 +3,9 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import '../../services/workflows/bindStoreActions';
-const { scrollToIndex, bodies } = vi.hoisted(() => ({ scrollToIndex: vi.fn(), bodies: new Map() }));
+const { scrollToIndex, bodies, offsetOf } = vi.hoisted(() => ({ scrollToIndex: vi.fn(), bodies: new Map(), offsetOf: { index: () => 0 } }));
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
-  scrollToIndex, measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
+  scrollToIndex, getOffsetForIndex: index => [offsetOf.index(index), 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
   getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({ index, key: options.getItemKey(index), start: index * 72 })),
 }) }));
 vi.mock('../../hooks/useChatBodyLoader', async () => {
@@ -180,8 +180,8 @@ describe('thread anchor (Go to mailbox)', () => {
   });
 });
 
-// On a phone the header scrolls with the messages (preview/phone.css): the list itself does not
-// scroll, so the virtualizer's own scroll moves nothing.
+// On a phone the header scrolls with the messages (preview/phone.css): the reader scrolls, not the
+// list in it. phone-thread.mjs has the real layout.
 describe('a thread that scrolls as one', () => {
   const heights = { top: 154, row: 142 };
   const outer = () => document.querySelector('.thread-reader');
@@ -191,10 +191,11 @@ describe('a thread that scrolls as one', () => {
       const top = index === undefined ? 0 : heights.top + index * heights.row - (outer()?.scrollTop || 0);
       return { top, bottom: top + heights.row, height: heights.row, left: 0, right: 0, width: 0 };
     });
-    const style = document.createElement('style');
-    style.textContent = '.thread-reader { overflow-y: auto } .thread-reader-content > div { overflow-y: visible }';
-    document.head.append(style);
-    return () => { at.mockRestore(); style.remove(); };
+    offsetOf.index = index => heights.top + index * heights.row;
+    const root = document.documentElement;
+    root.dataset.shell = 'mobile';
+    root.dataset.fold = 'closed';
+    return () => { at.mockRestore(); delete root.dataset.shell; delete root.dataset.fold; };
   }
 
   it('comes up at the newest message, and stays there as the rows are measured', () => {
@@ -217,6 +218,21 @@ describe('a thread that scrolls as one', () => {
     outer().scrollTop = 20;
     rerender(<ThreadView thread={{ ...thread }} />);
     expect(outer().scrollTop).toBe(20);
+    undo();
+  });
+
+  // A finger that starts on the mail's own frame sends this page no touch, only the scroll.
+  it('leaves a thread scrolled from inside a mail where it is', () => {
+    const undo = lay();
+    useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
+    const { rerender } = render(<ThreadView thread={thread} />);
+    fireEvent.scroll(outer()); // its own way to the open message
+    rerender(<ThreadView thread={{ ...thread }} />);
+    expect(outer().scrollTop).toBe(154 + 142);
+    outer().scrollTop = 420;
+    fireEvent.scroll(outer());
+    rerender(<ThreadView thread={{ ...thread }} />);
+    expect(outer().scrollTop).toBe(420);
     undo();
   });
 

@@ -95,13 +95,13 @@ export function attachEmailIframeAutoSize(iframe, { minHeight = 0, pad = 8, scro
     measuring = true;
     lockRoot(doc);
     const was = iframe.style.height;
-    // A pane that shrinks clamps its own scrollTop, and the restore does not
-    // bring it back — without this the reader is thrown to the top of the
-    // message every time a late image resizes the frame.
-    const scrolled = [];
-    for (let el = iframe.parentElement; el; el = el.parentElement) {
-      if (el.scrollTop) scrolled.push([el, el.scrollTop]);
-    }
+    // A pane that shrinks clamps its own scrollTop: the reader was thrown to the
+    // top of the message every time a late image resized the frame. The frame's
+    // box keeps its height meanwhile. Writing scrollTop back instead ends the
+    // scroll under a finger on iOS.
+    const box = iframe.parentElement;
+    const boxMin = box?.style.minHeight;
+    if (box) box.style.minHeight = `${box.offsetHeight}px`;
     try {
       iframe.style.height = '1px';
       const height = measureCollapsedEmailIframeHeight(doc);
@@ -115,7 +115,7 @@ export function attachEmailIframeAutoSize(iframe, { minHeight = 0, pad = 8, scro
         iframe.style.height = next + 'px';
       }
     } finally {
-      scrolled.forEach(([el, top]) => { el.scrollTop = top; });
+      if (box) box.style.minHeight = boxMin;
       measuring = false;
     }
   };

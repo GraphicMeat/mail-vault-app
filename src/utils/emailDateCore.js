@@ -49,6 +49,16 @@ export function intlLocaleFor(appLocale) {
   }
 }
 
+const formatters = new Map();
+/** `date` through a kept Intl formatter: making one costs far more than using it, and every row of a
+ *  list or thread writes a date. The offset is in the key for a device that changes time zone. */
+export function formatIntl(date, locale, options) {
+  const key = `${locale} ${date.getTimezoneOffset()} ${JSON.stringify(options)}`;
+  let formatter = formatters.get(key);
+  if (!formatter) formatters.set(key, formatter = new Intl.DateTimeFormat(locale, options));
+  return formatter.format(date);
+}
+
 /** Time of day for a valid Date, per the timeFormat setting ('auto' | '12h' | '24h'). */
 export function formatTimeOf(date, { timeFormat, appLocale }) {
   // date-fns path for explicit 12h/24h (avoids locale ambiguity)
@@ -56,10 +66,10 @@ export function formatTimeOf(date, { timeFormat, appLocale }) {
   if (timeFormat === '12h') return formatPattern(date, 'h:mm a', appLocale);
 
   // 'auto': use Intl with the browser locale
-  return new Intl.DateTimeFormat(intlLocaleFor(appLocale), {
+  return formatIntl(date, intlLocaleFor(appLocale), {
     hour: 'numeric',
     minute: '2-digit',
-  }).format(date);
+  });
 }
 
 /**
@@ -76,7 +86,7 @@ export function formatDateOnlyWith(date, { dateFormat, customDateFormat, appLoca
     return formatPattern(date, showYear ? DATE_PRESETS[dateFormat].withYear : DATE_PRESETS[dateFormat].withoutYear, appLocale);
   }
   const options = showYear ? { year: 'numeric', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' };
-  return new Intl.DateTimeFormat(intlLocaleFor(appLocale), options).format(date);
+  return formatIntl(date, intlLocaleFor(appLocale), options);
 }
 
 /**
@@ -93,7 +103,7 @@ export function formatEmailDateWith(dateInput, { dateFormat, customDateFormat, t
   if (isSameDay(date, subDays(now, 1))) return translate('bulk.ops.yesterday');
   // This used the date-fns day-name pattern with no locale argument, which is always English:
   // an English weekday in the middle of a translated list.
-  if (isSameWeek(date, now)) return new Intl.DateTimeFormat(intlLocaleFor(appLocale), { weekday: 'long' }).format(date);
+  if (isSameWeek(date, now)) return formatIntl(date, intlLocaleFor(appLocale), { weekday: 'long' });
 
   const isPreviousYear = date.getFullYear() !== now.getFullYear();
 
@@ -101,7 +111,7 @@ export function formatEmailDateWith(dateInput, { dateFormat, customDateFormat, t
     const options = isPreviousYear
       ? { month: 'short', day: 'numeric', year: 'numeric' }
       : { month: 'short', day: 'numeric' };
-    return new Intl.DateTimeFormat(intlLocaleFor(appLocale), options).format(date);
+    return formatIntl(date, intlLocaleFor(appLocale), options);
   }
 
   if (dateFormat === 'custom' && customDateFormat) {

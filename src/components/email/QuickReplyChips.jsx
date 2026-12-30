@@ -16,7 +16,7 @@ const FALLBACK_AI_SETTINGS = { enabled: false, provider: 'localGguf', endpointUr
  * the reply-template feature already uses (RowQuickActions.jsx), nothing
  * new to wire up. Nothing here ever sends anything.
  *
- * `contextMessages` (a real thread's recent messages, oldest→newest, from
+ * `contextMessages` (a function returning a real thread's recent messages, oldest→newest, from
  * already-cached bodies — no new fetch) does double duty: it feeds Tier 2's
  * prompt so it can read the back-and-forth instead of just this message in
  * isolation (see quickReplies.js's `boundedThreadText`), and — when there is
@@ -41,7 +41,7 @@ export function QuickReplyChips({ email, suppressed = false, contextMessages }) 
     setStarters(tier1Starters(email));
     if (hidden) return;
     let cancelled = false;
-    tier2Starters(email, { contextMessages }).then(list => {
+    tier2Starters(email, { contextMessages: contextMessages?.() }).then(list => {
       if (!cancelled && list) setStarters(list);
     });
     return () => { cancelled = true; };
@@ -50,11 +50,14 @@ export function QuickReplyChips({ email, suppressed = false, contextMessages }) 
 
   if (hidden || !starters.length) return null;
 
-  const openWith = (starterText) => openCompose({
-    mode: 'reply',
-    replyTo: contextMessages?.length > 1 ? { ...email, _threadContext: contextMessages } : { ...email },
-    templateBody: starterText,
-  });
+  const openWith = (starterText) => {
+    const context = contextMessages?.();
+    openCompose({
+      mode: 'reply',
+      replyTo: context?.length > 1 ? { ...email, _threadContext: context } : { ...email },
+      templateBody: starterText,
+    });
+  };
 
   return (
     <div data-testid="quick-reply-chips" className="flex flex-wrap items-center gap-2 px-3 pb-3">

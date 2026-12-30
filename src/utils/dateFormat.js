@@ -1,6 +1,6 @@
 import { useSettingsStore } from '../stores/settingsStore';
 import { getLocale, t as tr } from '../i18n/index.js';
-import { DATE_PRESETS, formatPattern, intlLocaleFor, formatTimeOf, formatEmailDateWith, formatDateOnlyWith } from './emailDateCore.js';
+import { DATE_PRESETS, formatIntl, formatPattern, intlLocaleFor, formatTimeOf, formatEmailDateWith, formatDateOnlyWith } from './emailDateCore.js';
 
 // The store-free logic lives in emailDateCore.js (shared with the mobile shell); this module
 // feeds it the settings store and the active app language.
@@ -52,7 +52,7 @@ export function formatDateTime(dateInput) {
   } else if (dateFormat !== 'auto' && DATE_PRESETS[dateFormat]) {
     datePart = _fmt(date, DATE_PRESETS[dateFormat].withYear);
   } else {
-    datePart = new Intl.DateTimeFormat(_locale(), { year: 'numeric', month: 'short', day: 'numeric' }).format(date);
+    datePart = formatIntl(date, _locale(), { year: 'numeric', month: 'short', day: 'numeric' });
   }
 
   return `${datePart}, ${formatTime(date)}`;
@@ -94,7 +94,7 @@ export function formatDateLong(dateInput) {
     return _fmt(date, DATE_PRESETS[dateFormat].withYear);
   }
 
-  return new Intl.DateTimeFormat(_locale(), { year: 'numeric', month: 'long', day: 'numeric' }).format(date);
+  return formatIntl(date, _locale(), { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
 /** Cached "March 2021" formatter in the app locale (one per locale). */
@@ -127,5 +127,5 @@ export function formatEmailDate(dateStr) {
 export function formatWeekdayShort(dateInput) {
   const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
   if (isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(_locale(), { weekday: 'short' }).format(date);
+  return formatIntl(date, _locale(), { weekday: 'short' });
 }

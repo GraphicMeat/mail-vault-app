@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Fixed: opening a long conversation on the phone could freeze the app, the mail list beside it on an unfolded phone too, and switching to another email was slow. Only the messages near the screen are drawn now, not the whole conversation.
+- Fixed: on the phone, a long email in a conversation jumped back to its start while you scrolled it with a finger on its text.
+- Fixed: a long email in a conversation moved away from the line you were reading when a picture further down arrived or you opened a quote, on the computer and the tablet.
 - Changed: on the phone, Settings > Unsubscribe shows each sender's Unsubscribe button beside the name instead of on a row of its own, with less empty space, so more senders fit on the screen.
 - Fixed: a sender you unsubscribed from stayed in the list under Settings > Unsubscribe, on the computer and the phone. It now leaves the list, and comes back only if it mails you again.
 - Fixed: on iPhone, an empty strip could stay at the bottom of the screen, under the mail list. The line "In your vault" now also stands clear of the home indicator.

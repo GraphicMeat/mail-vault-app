@@ -1,4 +1,4 @@
-// The production phone entry over the mock engine (phoneFixture.js), built once and served locally.
+// The production phone entry over the mock engine (phoneFixture.js, or another fixture here), built once and served locally.
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +6,7 @@ import { build, preview } from 'vite';
 import { phoneConfig } from '../../vite.mobile.config.js';
 
 /** Returns the page's address and what closes and removes it all. */
-export async function servePhone() {
+export async function servePhone(fixture = 'phoneFixture.js') {
   const outDir = await mkdtemp(join(tmpdir(), 'mailvault-phone-'));
   let server;
   const close = async () => {
@@ -25,7 +25,7 @@ export async function servePhone() {
           name: 'phone-e2e',
           transformIndexHtml: {
             order: 'pre',
-            handler: (html) => html.replace('/src/preview/phone.js', '/tests/e2e/phoneFixture.js'),
+            handler: (html) => html.replace('/src/preview/phone.js', `/tests/e2e/${fixture}`),
           },
         },
       ],

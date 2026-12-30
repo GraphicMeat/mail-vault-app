@@ -1,7 +1,7 @@
 {
   "title": "Open an older message of a thread beside its newest",
   "covers": {
-    "src/components/email/ThreadView.jsx": "17-63307a20198c87e7983b"
+    "src/components/email/ThreadView.jsx": "17-ce21e566c8605f167ae6"
   },
   "desktop": {
     "route": "thread=launch",

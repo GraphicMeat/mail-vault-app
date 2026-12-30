@@ -3,6 +3,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallba
 import { useMailStore } from '../../stores/mailStore';
 import { useMessageListStore } from '../../stores/messageListStore';
 import { useSelectionStore } from '../../stores/selectionStore';
+import { useNarrow } from '../../ui/workspace/useNarrow.js';
 import { useMeasuredVirtualizer } from '../../hooks/useMeasuredVirtualizer';
 import { AnimatePresence } from 'framer-motion';
 import { useChatBodyLoader, emailKey } from '../../hooks/useChatBodyLoader';
@@ -340,7 +341,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
 
 // ── Thread Email Item (one email in a thread conversation view) ──────────────
 
-function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef, registerListener, archivedEmailIds, signatureDisplay, shouldShowSignature, onComposeReply, onDelete, onDeleteEverywhere, onArchive, onToggleRead, onToggleFlag, onActionStart, saving = false, expanded, onToggle, compact = false, isNewest = false, threadId, readOnly = false, emailThemeDark, viewBuilderOpen = false, onToggleViewBuilder }) {
+const ThreadEmailItem = React.memo(function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef, registerListener, archivedEmailIds, signatureDisplay, shouldShowSignature, onComposeReply, onDelete, onDeleteEverywhere, onArchive, onToggleRead, onToggleFlag, onActionStart, saving = false, expanded, onToggleMessage, compact = false, isNewest = false, threadId, readOnly = false, emailThemeDark, viewBuilderOpen = false, onToggleViewBuilderFor }) {
   const t = useT();
   const pa = usePrivateAttr();
   // Keeps the whole thread, anchored on this message (useKeepToggle.js).
@@ -377,6 +378,8 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
   const effectiveTheme = captureMailTheme ?? emailThemeOverride ?? defaultEmailTheme;
   const emailDarkMode = effectiveTheme === 'dark';
   const key = emailKey(email);
+  const onToggle = () => onToggleMessage(key, !expanded);
+  const onToggleViewBuilder = () => onToggleViewBuilderFor(key);
   const trackerBlocking = useSettingsStore(isTrackerBlockingActive);
   const altRenderer = useActiveBodyRenderer();
   const scopeKey = emailScopeKey(email, useMailStore.getState());
@@ -454,12 +457,13 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
   // Quick Replies (Phase 5): only under the newest message, and only what is
   // already loaded — no fetch just to build this. Same cache the reply
   // buttons below already read (bodiesMapRef), so a still-loading message
-  // in the bunch simply contributes its header/snippet instead of a body.
+  // in the bunch simply contributes its header/snippet instead of a body. Asked for when used:
+  // the older messages' bodies come in after this one is drawn.
   // `threadEmails` is in the user's chosen DISPLAY order (oldest- or
   // newest-first), so the whole list is handed over — `boundedThreadText`
   // (quickReplies.js) does its own date sort before bounding to the last few.
   const recentContext = isNewest
-    ? threadEmails.map(message => bodiesMapRef.current.get(emailKey(message))?.email || message)
+    ? () => threadEmails.map(message => bodiesMapRef.current.get(emailKey(message))?.email || message)
     : undefined;
 
   return (
@@ -654,7 +658,7 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
 
     </div>
   );
-}
+});
 
 // ── Thread View (shows all emails in a thread) ──────────────────────────────
 
@@ -662,11 +666,9 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
 // and unfolds, and changes nothing: no action bar, quick replies, reply, tags,
 // read timers, selection or reply shortcut. `emailThemeDark` pins the theme,
 // `openEmailKey` names the message shown open (else the newest).
-export function ThreadView({ thread, onComposeReply, readOnly = false, emailThemeDark, openEmailKey }) {
+export function ThreadView({ thread, onComposeReply: composeReply, readOnly = false, emailThemeDark, openEmailKey }) {
   const t = useT();
-  const savedEmailIds = useMessageListStore(s => s.savedEmailIds);
   const archivedEmailIds = useMessageListStore(s => s.archivedEmailIds);
-  const backedUpKeys = useMailStore(s => s.backedUpKeys);
   const activeAccountId = useMailStore(s => s.activeAccountId);
   const saveEmailsLocally = useSelectionStore(s => s.saveEmailsLocally);
   const signatureDisplay = useSettingsStore(s => s.signatureDisplay);
@@ -691,6 +693,11 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
   // sends or saves anything.
   const [aiSummary, setAiSummary] = useState(null);
   const scrollContainerRef = useRef(null);
+  // The host hands a new function each render; the messages (memo) and the reply shortcut keep one.
+  const latestCompose = useRef(composeReply);
+  latestCompose.current = composeReply;
+  const onComposeReply = useCallback((...args) => latestCompose.current?.(...args), []);
+  const toggleMessage = useCallback((key, open) => setExpandedMessages(previous => ({ ...previous, [key]: open })), []);
 
   // One message, not the thread. The confirm reads as the reading pane's
   // (viewer.*): the message leaves the server; a vault copy stays.
@@ -856,12 +863,12 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
   // A toggle on another message moves the focus there rather than closing.
   const viewBuilderOn = useViewBuilderStore(s => s.open);
   const focusedKey = selectedEmail ? emailKey(selectedEmail) : null;
-  const toggleViewBuilderFor = (key) => {
+  const toggleViewBuilderFor = useCallback((key) => {
     const builder = useViewBuilderStore.getState();
     if (builder.open && key === focusedKey) { builder.setOpen(false); return; }
     setSelectedMessage(key);
     builder.setOpen(true);
-  };
+  }, [focusedKey]);
   useEffect(() => {
     if (readOnly || !selectedEmail) return undefined;
     // Synchronous answer: openActiveReply reads `false` as "not mine", and a
@@ -882,10 +889,17 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
     return () => registerActiveReply(null);
   }, [selectedEmail, sortedEmails, bodiesMapRef, onComposeReply, readOnly]);
   const THREAD_ROW_HEIGHT = readerLayout === 'timeline' ? 72 : 56;
+  // On a phone the header scrolls up with the messages (preview/phone.css): the whole reader
+  // scrolls, not the list in it. Virtualized against the list, every message of the thread was
+  // drawn at once, and a long one held up the page, an open foldable's mail list beside it too.
+  const flows = useNarrow() && document.documentElement.dataset.shell === 'mobile';
+  const readerRef = useRef(null);
+  const [listTop, setListTop] = useState(0); // where the list starts in the reader's own scroll
   const virtualizer = useMeasuredVirtualizer({
     count: sortedEmails.length,
     getItemKey: index => emailKey(sortedEmails[index]),
-    getScrollElement: () => scrollContainerRef.current,
+    getScrollElement: () => (flows ? readerRef : scrollContainerRef).current,
+    scrollMargin: flows ? listTop : 0,
     estimateSize: () => THREAD_ROW_HEIGHT,
     overscan: 8,
     measureElement: (el) => el?.getBoundingClientRect().height ?? THREAD_ROW_HEIGHT,
@@ -923,23 +937,39 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
       });
     }
     const index = sortedEmails.findIndex(email => emailKey(email) === openKey);
-    if (index >= 0) virtualizer.scrollToIndex(index, { align: 'start' });
-  }, [threadId, threadSortOrder, measurementLayout, openKey, virtualizer]);
-  // On a phone the header scrolls up with the messages (preview/phone.css), so the list itself has
-  // nothing to scroll: the whole reader moves to the open message. Again after each render, as rows
-  // are measured and bodies come in above it, until the reader is touched.
-  const readerRef = useRef(null);
+    if (index >= 0 && !flows) virtualizer.scrollToIndex(index, { align: 'start' });
+  }, [threadId, threadSortOrder, measurementLayout, openKey, virtualizer, flows]);
+  // There the reader itself goes to the open message. Again after each render, as rows are measured
+  // and bodies come in, until the user touches it or scrolls it: a finger that starts on the
+  // mail's own frame reaches this page as nothing but the scroll.
   const touched = useRef(null);
+  const placed = useRef({ top: 0, height: 0 });
   const place = `${threadId} ${openKey} ${threadSortOrder}`;
+  // Only what grows above the screen moves the page. The message being read starts above it too: an
+  // image arriving further down in it, or its quote unfolding, threw the reader off their line.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, { scrollOffset }) =>
+    item.end <= scrollOffset && (!flows || touched.current === place);
   useLayoutEffect(() => {
     const reader = readerRef.current;
-    const list = scrollContainerRef.current;
-    if (touched.current === place || choosing || readerLayout === 'split' || !list || getComputedStyle(list).overflowY !== 'visible') return;
+    if (!flows || !reader) return;
+    const top = scrollContainerRef.current.getBoundingClientRect().top - reader.getBoundingClientRect().top + reader.scrollTop;
+    if (Math.abs(top - listTop) >= 1) { setListTop(top); return; }
+    if (touched.current === place || choosing || readerLayout === 'split') return;
     const index = sortedEmails.findIndex(email => emailKey(email) === openKey);
-    const row = index > 0 && list.querySelector(`[data-index="${index}"]`);
-    if (row) reader.scrollTop += row.getBoundingClientRect().top - reader.getBoundingClientRect().top;
+    // The first message opens with the header above it.
+    const to = index > 0 ? virtualizer.getOffsetForIndex(index, 'start')?.[0] : 0;
+    if (index < 0 || to === undefined) return;
+    if (Math.abs(reader.scrollTop - to) >= 1) reader.scrollTop = to;
+    placed.current = { top: reader.scrollTop, height: reader.scrollHeight };
   });
   const touch = () => { touched.current = place; };
+  const scrolled = ({ target: reader }) => {
+    if (reader !== readerRef.current) return;
+    const { top, height } = placed.current;
+    placed.current.height = reader.scrollHeight;
+    // A page that changed its height moved itself; the browser's own correction is off below.
+    if (height === reader.scrollHeight && Math.abs(reader.scrollTop - top) > 1) touch();
+  };
 
   // Archive All acts on the part of the thread that lives in the folder on
   // screen — the same rule as the row's archive button (see threadRowMembers).
@@ -960,7 +990,8 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
   };
 
   return (
-    <div ref={readerRef} onPointerDownCapture={touch} onTouchStartCapture={touch} onWheelCapture={touch}
+    <div ref={readerRef} onPointerDownCapture={touch} onTouchStartCapture={touch} onWheelCapture={touch} onScroll={scrolled}
+      style={flows ? { overflowAnchor: 'none' } : undefined}
       className="thread-reader flex-1 flex flex-col bg-mail-bg overflow-hidden min-h-0 min-w-0 h-full">
       {!readOnly && <ReadDelayProgress />}
       <ThreadHeader
@@ -1026,7 +1057,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
                   position: 'absolute',
                   top: 0,
                   width: '100%',
-                  transform: `translateY(${vr.start}px)`,
+                  transform: `translateY(${vr.start - (flows ? listTop : 0)}px)`,
                 }}
               >
                 {choosing ? <ThreadPick email={email} /> : readerLayout === 'split' ? (
@@ -1040,7 +1071,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
                 ) : <ThreadEmailItem
                   thread={thread}
                   expanded={expandedMessages[emailKey(email)] ?? emailKey(email) === openKey}
-                  onToggle={() => setExpandedMessages(previous => ({ ...previous, [emailKey(email)]: !(previous[emailKey(email)] ?? emailKey(email) === openKey) }))}
+                  onToggleMessage={toggleMessage}
                   threadId={threadId}
                   compact={readerLayout === 'compact'}
                   isNewest={isNewest}
@@ -1062,7 +1093,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
                   readOnly={readOnly}
                   emailThemeDark={emailThemeDark}
                   viewBuilderOpen={viewBuilderOn && emailKey(email) === focusedKey}
-                  onToggleViewBuilder={readOnly ? undefined : () => toggleViewBuilderFor(emailKey(email))}
+                  onToggleViewBuilderFor={toggleViewBuilderFor}
                 />}
               </div>
             );
@@ -1074,14 +1105,14 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
         <div className="min-w-0 min-h-0 overflow-auto border-mail-border thread-reader-detail">
           <ThreadEmailItem key={emailKey(selectedEmail)} email={selectedEmail} thread={thread} threadEmails={sortedEmails} expanded={expandedMessages[emailKey(selectedEmail)] ?? true}
             isNewest={emailKey(selectedEmail) === newestKey} threadId={threadId}
-            onToggle={() => setExpandedMessages(previous => ({ ...previous, [emailKey(selectedEmail)]: !(previous[emailKey(selectedEmail)] ?? true) }))}
+            onToggleMessage={toggleMessage}
             bodiesMapRef={bodiesMapRef} registerListener={registerListener} archivedEmailIds={archivedEmailIds}
             signatureDisplay={signatureDisplay} shouldShowSignature={sigVisMap[selectedEmail.uid] !== false}
             onComposeReply={onComposeReply} onDelete={requestDelete} onArchive={handleQuickArchive}
             onDeleteEverywhere={requestDeleteEverywhere}
             onToggleRead={handleQuickRead} onToggleFlag={handleQuickFlag} onActionStart={beginQuickAction} saving={saving}
             viewBuilderOpen={viewBuilderOn && !readOnly}
-            onToggleViewBuilder={readOnly ? undefined : () => toggleViewBuilderFor(emailKey(selectedEmail))} />
+            onToggleViewBuilderFor={toggleViewBuilderFor} />
         </div>
       )}
       </div>
