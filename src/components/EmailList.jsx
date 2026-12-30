@@ -6,7 +6,6 @@ import { SenderSelection } from '../ui/mail/SenderSelection.jsx';
 import { useViewTotal } from '../hooks/useViewTotal';
 import { ReviewMailList, GroupCell, SenderCollection } from './ui/primitives.js';
 import React, { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import ReactDOM from 'react-dom';
 import { useMailStore } from '../stores/mailStore';
 import { useAccountStore } from '../stores/accountStore';
 import { useMessageListStore } from '../stores/messageListStore';
@@ -26,6 +25,7 @@ import { parseSearchQuery } from '../utils/searchQuery';
 import { useSettingsStore, getAccountInitial, getAccountColor, hashColor, normalizeListPreviewLines } from '../stores/settingsStore';
 import { rowStamp, groupBySender, getSenderName, filterUnread, isUnread, threadRowMembers } from '../utils/emailParser';
 import { getLinkAlertLevel, getAlertsForEmails } from '../services/bodyScan';
+import { uidDigest } from '../utils/uidDigest';
 import { listRowGround } from '../utils/listRowGround';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
 import { localFolderLeaf } from '../utils/localMailbox.js';
@@ -87,15 +87,6 @@ import { usePullToRefresh } from '../hooks/emailList/usePullToRefresh';
 // while nothing is open and the rows it feeds do not all repaint.
 const EMPTY_SET = Object.freeze(new Set());
 const ROW_HEIGHT_DEFAULT = listRowHeight(false);
-
-// Order-sensitive 32-bit digest of a row list's uids, for cache keys that
-// length and end uids cannot tell apart. One pass, far cheaper than the
-// threading it saves.
-function uidDigest(rows) {
-  let h = 0;
-  for (const e of rows) h = (Math.imul(h, 31) + (e.uid | 0)) | 0;
-  return h;
-}
 
 export { formatPurgeEverywhereOutcome };
 
