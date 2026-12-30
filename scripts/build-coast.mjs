@@ -56,10 +56,11 @@ function shell(lang) {
   const article = source('#articles h2').first().text();
   const demo = source('.mv-nav-download.mv-secondary').attr('href');
   const download = source('.mv-nav-download:not(.mv-secondary)').first().text();
+  const helpLabel = load(read(dir+'help/tags.html'))('.mv-help-breadcrumb a').first().text();
   const nav = $('#links').empty();
-  for (const page of ['features','pricing','guides','faq','blog']) {
-    const label = page === 'guides' ? (dir ? guide : 'Guides') : labels.get('/'+page+'.html');
-    nav.append($('<a>').attr('href',local+page+'.html').text(label));
+  for (const page of ['features','pricing','help','guides','faq','blog']) {
+    const label = page === 'guides' ? (dir ? guide : 'Guides') : page === 'help' ? helpLabel : labels.get('/'+page+'.html');
+    nav.append($('<a>').attr('href',local+(page === 'help' ? 'help/' : page+'.html')).text(label));
   }
   $('.mv-language').replaceWith(source.html('.mv-language'));
   $('.brand').attr('href',local);
@@ -161,7 +162,7 @@ export function render(file, lang, layout = shell(lang)) {
   $('.mv-help-sidebar a').removeAttr('aria-current')
     .filter((_, el) => el.attribs.href === '/b/'+file).attr('aria-current','page');
   const current = name === 'blog-topics.html' ? 'blog' : name.split('/')[0].replace(/\.html$/,'');
-  $('#links a[href="/b/'+dir+current+'.html"]').attr('aria-current','page');
+  $('#links a[href="/b/'+dir+current+(current === 'help' ? '/' : '.html')+'"]').attr('aria-current','page');
   if (!$('.coast-head').length || !$('.coast-foot').length || !$('#main').length) throw Error('Missing layout on '+file);
   return $.html();
 }

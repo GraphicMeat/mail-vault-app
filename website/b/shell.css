@@ -59,12 +59,13 @@
 }
 /* The studio artwork has more space above its lettering than below. */
 @media(min-width:461px){.makers>a:last-child{transform:translateY(-5px)}}
-@media(min-width:761px) and (max-width:1020px){
+@media(min-width:761px) and (max-width:1100px){
   .bar{width:94%;gap:10px}
   .bar nav{gap:12px;font-size:14px}
   .bar .brand{font-size:20px}
   .bar .small{padding-inline:12px}
 }
+@media(min-width:761px) and (max-width:800px){.bar{gap:8px}.bar nav{gap:9px;font-size:13px}}
 @media(max-width:760px){
 .bar{height:64px}
 .brand{font-size:20px;gap:6px}
