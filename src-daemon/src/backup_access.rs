@@ -7,7 +7,13 @@ struct Record {
     root: Option<String>,
     slot: Option<String>,
     lost: bool,
+    /// The app could not open the folder in `slot`: a run may go on without it
+    /// until then (epoch ms).
+    away_until: i64,
 }
+/// Long enough for a run to start, short enough that a drive plugged in
+/// meanwhile is asked for again.
+const AWAY_MS: i64 = 5 * 60_000;
 pub(super) struct State {
     pub(super) incarnation: String,
     records: Mutex<HashMap<Attempt, Record>>,
@@ -146,6 +152,7 @@ pub(super) async fn process(
         root: None,
         slot: None,
         lost: false,
+        away_until: 0,
     };
     match request {
         Request::Status(_) if fence => {
@@ -168,6 +175,14 @@ pub(super) async fn process(
                         record.root = Some(root.clone());
                         record.slot = Some(stamp);
                     }
+                    // Rejected: the app holds nothing that it has to release.
+                    (Ok(Some(stamp)), Resolution::Unavailable)
+                        if Some(&stamp) == attach.slot_stamp.as_ref() =>
+                    {
+                        record.phase = "rejected".into();
+                        record.slot = Some(stamp);
+                        record.away_until = state.clock.now_ms() + AWAY_MS;
+                    }
                     (Ok(None), Resolution::NotConfigured) if attach.slot_stamp.is_none() => {
                         record.phase = "rejected".into();
                     }
@@ -184,8 +199,9 @@ pub(super) async fn process(
         record.phase = "rejected".into();
     }
     let out = receipt(&record);
+    let away = record.away_until > 0;
     access.records.lock().unwrap().insert(key, record);
-    if out["state"] == "accepted" {
+    if away || out["state"] == "accepted" {
         if let Some(i) = ledger
             .queue
             .iter_mut()
@@ -267,7 +283,15 @@ pub(super) async fn root(
         }
         return Err(Some(r.attempt.clone()));
     }
-    if stamp.is_ok_and(|stamp| stamp.is_none()) {
+    // No folder chosen, or its drive is away: the vault alone. The next run
+    // with the drive copies what it missed.
+    let now = state.clock.now_ms();
+    let away = |stamp: &Option<String>| {
+        records.values().any(|r| {
+            r.attempt.execution_id == intent.execution_id && r.away_until > now && r.slot == *stamp
+        })
+    };
+    if stamp.is_ok_and(|stamp| stamp.is_none() || away(&stamp)) {
         Ok(None)
     } else {
         Err(None)

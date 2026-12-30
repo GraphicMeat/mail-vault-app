@@ -522,7 +522,7 @@ fn backup_access_fresh_shell_daemon_reconnect() {
             if self.unavailable.load(SeqCst) {
                 return AttachResolution {
                     stamp: wire::slot_stamp(self.app).unwrap(),
-                    result: Resolution::Unavailable,
+                    result: Resolution::Unknown,
                 };
             }
             let r = resolve_native(self.app);
@@ -568,7 +568,7 @@ fn backup_access_fresh_shell_daemon_reconnect() {
         mock.commands().is_empty(),
         "configured backup started without an authorizing shell"
     );
-    // A configured disconnected drive yields no authority. Follow only actual
+    // A folder the app cannot tell about yields no authority. Follow only actual
     // socket events through the same production hook, with a finite test cap.
     let unavailable_channel = owner(&endpoint, &token, "shell-unavailable");
     *held.session.lock().unwrap() = Some("shell-unavailable".into());

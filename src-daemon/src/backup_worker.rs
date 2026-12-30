@@ -703,9 +703,10 @@ async fn worker_loop(state: Arc<DaemonState>, mut rx: UnboundedReceiver<Cmd>, se
             Cmd::Access { request, reply } => {
                 // Reconciliation of an old hold must not repeatedly move an
                 // unrelated pending execution into preparing before its next
-                // status sample. Unavailable/unknown resolution is an observation,
-                // not a new retry trigger. Authorized/absent attach and current
-                // fence keep their admission wake.
+                // status sample. An unknown resolution is an observation, not a
+                // new retry trigger. Authorized/absent attach and current fence
+                // keep their admission wake; so does a folder that is away, once
+                // its run may go on without it.
                 let wake = match &request {
                     access::Request::Attach(a) => {
                         a.attempt.incarnation == state.backup_worker.access.incarnation
@@ -720,9 +721,11 @@ async fn worker_loop(state: Arc<DaemonState>, mut rx: UnboundedReceiver<Cmd>, se
                             && q.attempt.incarnation == state.backup_worker.access.incarnation
                     }
                 };
+                let queued = |l: &Ledger| l.queue.iter().filter(|i| i.stage == "queued").count();
+                let before = queued(&ledger);
                 let result = access::process(&state, &mut ledger, request).await;
                 let _ = reply.send(result);
-                scan |= wake;
+                scan |= wake || queued(&ledger) > before;
             }
             Cmd::SurfaceGenerationLost(generation) => {
                 state
