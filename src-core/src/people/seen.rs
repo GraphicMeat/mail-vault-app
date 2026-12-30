@@ -1,7 +1,7 @@
 //! Every address seen in mail, ranked for the compose pickers and named for
 //! the privacy dictionary. The input is the daemon's per-account contacts
-//! index (address, name, count, last seen); nothing here needs the address
-//! book. Ported from the app's `src/utils/contactsIndex.js`.
+//! index (address, name, count, last seen), plus the address book's contacts
+//! ([`add_book`]). Ported from the app's `src/utils/contactsIndex.js`.
 use crate::notes_to_self::normalize_identity;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -71,18 +71,50 @@ pub fn merge(per_account: &[(String, Vec<Entry>)], own: &[String]) -> Vec<Contac
     out
 }
 
+/// Every address in the address book, by contact name, with that name (blocked contacts left out).
+/// Only a name and an address: what mail says about it comes from [`merge`].
+pub fn book(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<Entry>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT DISTINCT ra.address, p.display_name FROM person p JOIN person_link l ON l.person_id=p.id \
+         JOIN record_address ra ON ra.record_id=l.record_id \
+         WHERE p.deleted_ms IS NULL AND p.blocked=0 ORDER BY lower(p.display_name), ra.address",
+    )?;
+    let rows = stmt.query_map([], |r| Ok(Entry { address: r.get(0)?, name: r.get(1)?, ..Entry::default() }))?;
+    rows.collect()
+}
+
+/// `contacts` with the address book's: an address no mail holds joins at the end, under no account;
+/// one already there keeps its counts and takes the book's name only where mail gave none.
+pub fn add_book(contacts: &mut Vec<Contact>, book: &[Entry], own: &[String]) {
+    let at: HashMap<String, usize> = contacts.iter().enumerate().map(|(i, c)| (c.address.clone(), i)).collect();
+    for e in book {
+        if let Some(&i) = at.get(&e.address.trim().to_lowercase()) {
+            if contacts[i].name.is_empty() {
+                contacts[i].name = e.name.trim().to_string();
+            }
+        }
+    }
+    let new = merge(&[(String::new(), book.to_vec())], own).into_iter().filter(|c| !at.contains_key(&c.address));
+    contacts.extend(new.map(|c| Contact { account_ids: Vec::new(), ..c }));
+}
+
 fn in_account(c: &Contact, account: &str) -> bool {
     c.account_ids.iter().any(|a| a == account)
 }
 
-/// The picker popover's two lists, for one account (`None` = all of them).
+/// The picker popover's two lists, for one account (`None` = all of them). Contacts no mail holds
+/// belong to every account and follow, in the address book's order, up to `limit` more.
 pub fn top(contacts: &[Contact], account: Option<&str>, limit: usize) -> Top {
-    let mut latest: Vec<Contact> = contacts.iter().filter(|c| account.is_none_or(|a| in_account(c, a))).cloned().collect();
+    let (unseen, seen): (Vec<&Contact>, Vec<&Contact>) = contacts.iter().partition(|c| c.account_ids.is_empty());
+    let mut latest: Vec<Contact> = seen.into_iter().filter(|c| account.is_none_or(|a| in_account(c, a))).cloned().collect();
     let mut popular = latest.clone();
     latest.sort_by(|a, b| b.last_seen.cmp(&a.last_seen).then_with(|| a.address.cmp(&b.address)));
     popular.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| b.last_seen.cmp(&a.last_seen)).then_with(|| a.address.cmp(&b.address)));
     latest.truncate(limit);
     popular.truncate(limit);
+    for list in [&mut latest, &mut popular] {
+        list.extend(unseen.iter().take(limit).map(|c| (*c).clone()));
+    }
     Top { latest, popular }
 }
 
@@ -279,5 +311,19 @@ mod tests {
         let per = [("a1".to_string(), vec![e(crate::imap::NO_SENDER, "Unknown", 3, 9), e("ann@x.io", "Ann", 1, 5)])];
         let all = merge(&per, &[]);
         assert_eq!(all.iter().map(|c| c.address.as_str()).collect::<Vec<_>>(), ["ann@x.io"]);
+    }
+
+    #[test]
+    fn an_address_book_contact_no_mail_holds_is_offered_under_every_account() {
+        let e = |address: &str, name: &str, count, last_seen| Entry { address: address.into(), name: name.into(), count, last_seen };
+        let own = vec!["me@h.io".to_string()];
+        let mut all = merge(&[("a1".into(), vec![e("ann@x.io", "", 3, 9), e("bo@b.io", "Bo", 1, 5)])], &own);
+        add_book(&mut all, &[e("ann@x.io", "Ann Book", 0, 0), e("Bo@b.io", "Bob Book", 0, 0), e("me@h.io", "Me", 0, 0), e("new@n.io", "Annika", 0, 0)], &own);
+        let list = |c: &[Contact]| c.iter().map(|c| format!("{} {}", c.address, c.name)).collect::<Vec<_>>();
+        assert_eq!(list(&all), ["ann@x.io Ann Book", "bo@b.io Bo", "new@n.io Annika"]);
+        assert_eq!(list(&search(&all, "ann", None, 6)), ["ann@x.io Ann Book", "new@n.io Annika"]);
+        let one = top(&all, Some("a1"), 1);
+        assert_eq!(list(&one.latest), ["ann@x.io Ann Book", "new@n.io Annika"]);
+        assert_eq!(list(&one.popular), list(&one.latest));
     }
 }

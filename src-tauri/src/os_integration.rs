@@ -182,7 +182,7 @@ pub(crate) fn set_badge_count(_app_handle: tauri::AppHandle, count: i32) -> Resu
 
     #[cfg(not(target_os = "macos"))]
     {
-        // Other platforms don't have native dock badges
+        // Only the Mac has a dock badge; Settings offers it there alone.
         info!("Badge not supported on this platform");
     }
 

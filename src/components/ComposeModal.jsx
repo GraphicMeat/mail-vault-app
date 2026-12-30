@@ -7,14 +7,13 @@ import { useOriginalPictures } from '../hooks/useOriginalPictures';
 import { Dialog } from './ui/Dialog';
 import { EmailSelector, useAccountSections } from './ui/EmailSelector';
 import { Button } from './ui/Button';
-import { MenuItem, Popover } from './ui/Popover';
 import { TabBar } from './ui/SettingsTabs';
 import { useAccountStore } from '../stores/accountStore';
 import { useMailStore } from '../stores/mailStore';
 import { resolveEmailLocation } from '../stores/slices/unifiedHelpers';
 import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { motion } from 'framer-motion';
-import { X, Send, Paperclip, Image as ImageIcon, Loader, Minimize2, Maximize2, PictureInPicture2, ExternalLink, Trash2, BookTemplate, Plus, ChevronRight, Clock, Columns, PanelRight } from 'lucide-react';
+import { X, Send, Paperclip, Loader, Minimize2, Maximize2, PictureInPicture2, ExternalLink, Trash2, BookTemplate, Plus, ChevronRight, Clock, Columns, PanelRight } from 'lucide-react';
 import { RichTextEditor, textToHtml, htmlToText } from './RichTextEditor';
 import { RecipientField } from './RecipientField';
 import { OriginalFrame, OriginalThemeToggle, useDefaultEmailDark } from './OriginalFrame';
@@ -47,6 +46,7 @@ import { useSendState } from './compose/useSendState';
 import { useComposeSize } from './compose/useComposeSize';
 import { useComposeRecipients } from './compose/useComposeRecipients';
 import { useComposeAttachments } from './compose/useComposeAttachments';
+import { usePhoneAttach } from './compose/PhoneAttachMenu';
 import { useOriginalWindow } from './compose/useOriginalWindow';
 import { useDismissPopovers } from './compose/useDismissPopovers';
 import { useScheduleZoneSuggestion } from './compose/useScheduleZoneSuggestion';
@@ -597,20 +597,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const { setRecipients, routeRecipients, moveRecipient, handleChange } = useComposeRecipients({ detaching, formData, editRevision, setFormData, setError });
   
   const { attachments, wireAttachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment } = useComposeAttachments({ invalidate, detaching, fileInputRef, editorRef, setError });
-  // The phone's photos and its files are two pickers: this asks which.
-  const [attachMenu, setAttachMenu] = useState(null); // where it hangs
-  const pickComposeFiles = (event) => {
-    if (!import.meta.env.ARIA_PHONE) return fileInputRef.current?.click();
-    const at = event?.currentTarget?.getBoundingClientRect?.() ?? { left: 16, top: window.innerHeight / 2 };
-    setAttachMenu({ left: at.left, bottom: window.innerHeight - at.top + 4 });
-  };
-  const pickPhoneFiles = async (kind) => {
-    setAttachMenu(null);
-    try {
-      const files = await (await import('../preview/compose')).pickAttachments(kind);
-      if (files.length) setAttachments(previous => [...previous, ...files]);
-    } catch (error) { setError(error.message); }
-  };
+  const { openAttachMenu, attachMenu } = usePhoneAttach({ setAttachments, setError });
+  const pickComposeFiles = (event) => (import.meta.env.ARIA_PHONE ? openAttachMenu(event) : fileInputRef.current?.click());
   
   useDismissPopovers({ showTemplates, templatesRef, setShowTemplates, setSavingTemplate, showSchedulePicker, scheduleRef, setShowSchedulePicker });
 
@@ -1424,11 +1412,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               >
                 <Paperclip size={18} className="text-mail-text-muted" />
               </Button>
-              {import.meta.env.ARIA_PHONE && <Popover open={!!attachMenu} onClose={() => setAttachMenu(null)} role="menu"
-                data-testid="compose-attach-menu" style={attachMenu ?? undefined}>
-                <MenuItem onClick={() => pickPhoneFiles('photos')}><ImageIcon size={14} />{t('mobile.compose.pickPhotos')}</MenuItem>
-                <MenuItem onClick={() => pickPhoneFiles('files')}><Paperclip size={14} />{t('mobile.compose.pickFiles')}</MenuItem>
-              </Popover>}
+              {import.meta.env.ARIA_PHONE && attachMenu}
               <div className="relative" ref={templatesRef}>
                 <Button variant="ghost" icon size="md" className="hover:bg-mail-border"
                   type="button"

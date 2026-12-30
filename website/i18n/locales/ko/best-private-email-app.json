@@ -11,7 +11,7 @@
   "2c969306f8ab": "자세한 내용은 <a href=\"/features/sender-verification.html\">발신자 확인</a>과 <a href=\"/features/link-safety.html\">링크 안전</a>을 참고하세요.",
   "d34e842d76bf": "<a href=\"/features/network-activity.html\">네트워크 활동</a>을 참고하세요.",
   "bfcfac570dc2": "화면 공유, 버그 보고용 녹화, 기차 안에서 메일 읽기. 이런 상황에서 위험한 것은 서버가 아니라 옆에 있는 사람입니다. Premium에 포함된 개인정보 보호 모드는 사이드바의 방패 아이콘을 클릭하거나 <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>를 누르면 앱 전체에서 이름, 이메일 주소, 전화번호, 우편 주소를 가립니다. 내보내기에도 이미지와 HTML용 <strong>민감한 정보 가리기</strong> 옵션이 있습니다.",
-  "995906e4c71b": "AI 작성 도우미는 대개 스레드를 다른 사람의 서버로 보냅니다. MailVault에서는 제공자를 직접 고를 수 있습니다. Apple Intelligence, 내려받은 모델, 또는 내 컴퓨터에서 실행하는 Ollama 같은 호환 엔드포인트입니다. Gmail 메시지에는 기기 내 제공자만 사용합니다. 사용할 때마다 텍스트와 전송 대상을 확인하세요. 자세한 내용은 <a href=\"/features/ai-writing.html\">AI 작성</a>에 있습니다.",
+  "901a9839d010": "AI 작성 도우미는 대개 스레드를 다른 사람의 서버로 보냅니다. MailVault에서는 제공자를 직접 고를 수 있습니다. Apple Intelligence 또는 내 컴퓨터에서 실행하는 Ollama 같은 호환 엔드포인트입니다. Gmail 메시지에는 기기 내 제공자만 사용합니다. 사용할 때마다 텍스트와 전송 대상을 확인하세요. 자세한 내용은 <a href=\"/features/ai-writing.html\">AI 작성</a>에 있습니다.",
   "e67575cfe39f": "내 컴퓨터의 보관함에 <code>.eml</code> 파일로 저장됩니다.",
   "4545cef7ceb0": "MailVault는 로컬 보관함, 기기 내 검색, 추적기 감지, 발신자 확인, 링크 안전을 포함해 무료로 내려받을 수 있습니다. Premium에서는 추적기 제거, 개인정보 보호 모드, 자동화가 추가됩니다. 메일을 어디에 두어야 할지 아직 고민 중이라면 <a href=\"/blog/local-email-storage-vs-cloud-email.html\">로컬 이메일 저장과 클라우드 이메일 저장</a>을 비교해 보세요.",
   "91b68473d202": "최고의 프라이빗 이메일 앱: 2026년에 중요한 7가지 개인정보 보호 기능 - MailVault 블로그",

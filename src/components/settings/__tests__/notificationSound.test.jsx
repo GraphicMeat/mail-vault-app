@@ -3,7 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const send = vi.fn().mockResolvedValue(undefined);
+const { send } = vi.hoisted(() => ({ send: vi.fn(async () => undefined) }));
 vi.mock('../../../services/transport.js', () => ({ send: (...args) => send(...args) }));
 // This suite is about sounds, not saved views — mocked light so it never
 // drags in viewStore's real chain (mailStore -> services/db -> keychain.js),

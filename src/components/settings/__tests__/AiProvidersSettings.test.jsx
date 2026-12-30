@@ -43,6 +43,16 @@ describe('AiProvidersSettings', () => {
     expect(params.provider).toMatchObject({ type: 'endpoint', url: 'https://api.openai.com/v1' });
   });
 
+  it.each([['MacIntel', 'endpoint', ['endpoint', 'appleFm']], ['Win32', 'endpoint', ['endpoint']], ['Win32', 'localGguf', ['localGguf', 'endpoint']]])(
+    'on %s with %s set it offers only what can work, and what is set', (platform, provider, offered) => {
+      const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+      try {
+        useSettingsStore.setState({ aiSettings: { ...SETTINGS, provider } });
+        render(<AiProvidersSettings />);
+        expect([...screen.getByRole('combobox').options].map(o => o.value)).toEqual(offered);
+      } finally { spy.mockRestore(); }
+    });
+
   // The phone has no on-device model: choosing one said "This device" while the engine used the endpoint.
   it('on the phone offers only the endpoint, says so for Gmail, and words a failed test', async () => {
     vi.stubEnv('ARIA_PHONE', 'true');

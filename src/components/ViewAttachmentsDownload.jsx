@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, FolderDown, CalendarRange } from 'lucide-react';
 import { Popover } from './ui/Popover';
 import { wedgeClip, radialContentPosition } from './QuickActions';
@@ -9,6 +9,15 @@ import { useAttachmentExports, viewExportKey, pickFolder } from '../services/att
 import { formatMonthYear } from '../utils/dateFormat';
 import { getLocale, useT } from '../i18n/index.js';
 import '../styles/quick-actions.css';
+
+/// Takes a result message away after six seconds, or its timer when the list closes first.
+function useMessageTimeout(message, clear) {
+  useEffect(() => {
+    if (!message) return undefined;
+    const timer = setTimeout(() => clear(null), 6000);
+    return () => clearTimeout(timer);
+  }, [message, clear]);
+}
 
 const WHEEL = 240;
 
@@ -60,8 +69,8 @@ export function ViewAttachmentsDownload({ view, rows, name }) {
       console.error('[views] attachment download failed:', error);
       setState({ done: t('email.attachments.failedDownload'), error: true });
     }
-    setTimeout(() => setState(null), 6000);
   };
+  useMessageTimeout(state?.done ? state : null, setState);
 
   const open = () => {
     const choices = view && downloadChoices(view.def);
@@ -120,6 +129,7 @@ export function useTimelineDownload(view) {
   const progress = useAttachmentExports(exports => exports[viewExportKey(view?.id)]);
   const [running, setRunning] = useState(null);
   const [outcome, setOutcome] = useState(null);
+  useMessageTimeout(outcome, setOutcome);
 
   // One object per state change, not per render: the month headers and the
   // memoized DateScrubber re-render only when a save starts, moves or ends.
@@ -156,7 +166,6 @@ export function useTimelineDownload(view) {
       setRunning(current => (current === key ? null : current));
     }
     setOutcome(next);
-    setTimeout(() => setOutcome(current => (current === next ? null : current)), 6000);
   };
 
   return {

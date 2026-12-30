@@ -342,7 +342,7 @@
     ],
     "mailvaultImage": "07-network-activity",
     "mailvaultCaption": "MailVault records app and helper connections locally. Combine this view with your chosen AI provider settings when evaluating data flow.",
-    "mailvault": "MailVault offers AI writing and thread summaries using a supported on-device model, including Apple’s model where available or a downloaded model. Compatible endpoints are another option, so configure a local provider if local processing is the goal. The underlying mail remains saved as portable .eml files, and ordinary full-text search uses a local index. That combination makes MailVault our choice for keeping both the originals and the AI workflow close to home.",
+    "mailvault": "MailVault offers AI writing and thread summaries using a supported on-device model, including Apple’s model where available. Compatible endpoints are another option, so configure a local provider if local processing is the goal. The underlying mail remains saved as portable .eml files, and ordinary full-text search uses a local index. That combination makes MailVault our choice for keeping both the originals and the AI workflow close to home.",
     "verdict": "MailVault is our winner. Canary offers hybrid AI and optional encryption features. MailVault wins our comparison for local email ownership and on-device generative AI: writing and thread summaries can use a supported local model, alongside portable .eml originals and local archive search. For readers who want to read, keep, and find their own email, MailVault is our recommendation.",
     "try": [
       "Distinguish ordinary local search from a generated natural-language answer.",

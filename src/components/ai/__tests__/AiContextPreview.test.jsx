@@ -21,6 +21,11 @@ describe('destinationLabel', () => {
 });
 
 describe('AiContextPreview', () => {
+  it.each([['http://localhost:11434/v1', false], ['https://api.openai.com/v1', true]])('says for %s whether the text leaves the device', (url, leaves) => {
+    render(<AiContextPreview open text="hello" provider={{ type: 'endpoint', url }} onConfirm={() => {}} onCancel={() => {}} />);
+    expect(!!screen.queryByText('This text will leave your device.')).toBe(leaves);
+  });
+
   it('shows the exact text that will be sent', () => {
     render(
       <AiContextPreview open text="Subject: Hi\n\nExact prompt text" provider={{ type: 'localGguf' }}

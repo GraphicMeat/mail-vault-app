@@ -6,7 +6,6 @@ import { SenderSelection } from '../ui/mail/SenderSelection.jsx';
 import { useViewTotal } from '../hooks/useViewTotal';
 import { ReviewMailList, GroupCell, SenderCollection } from './ui/primitives.js';
 import React, { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import ReactDOM from 'react-dom';
 import { useMailStore } from '../stores/mailStore';
 import { useAccountStore } from '../stores/accountStore';
 import { useMessageListStore } from '../stores/messageListStore';
@@ -22,9 +21,11 @@ import { SenderRows } from './SenderRows';
 import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
+import { parseSearchQuery } from '../utils/searchQuery';
 import { useSettingsStore, getAccountInitial, getAccountColor, hashColor, normalizeListPreviewLines } from '../stores/settingsStore';
 import { rowStamp, groupBySender, getSenderName, filterUnread, isUnread, threadRowMembers } from '../utils/emailParser';
 import { getLinkAlertLevel, getAlertsForEmails } from '../services/bodyScan';
+import { uidDigest } from '../utils/uidDigest';
 import { listRowGround } from '../utils/listRowGround';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
 import { localFolderLeaf } from '../utils/localMailbox.js';
@@ -86,15 +87,6 @@ import { usePullToRefresh } from '../hooks/emailList/usePullToRefresh';
 // while nothing is open and the rows it feeds do not all repaint.
 const EMPTY_SET = Object.freeze(new Set());
 const ROW_HEIGHT_DEFAULT = listRowHeight(false);
-
-// Order-sensitive 32-bit digest of a row list's uids, for cache keys that
-// length and end uids cannot tell apart. One pass, far cheaper than the
-// threading it saves.
-function uidDigest(rows) {
-  let h = 0;
-  for (const e of rows) h = (Math.imul(h, 31) + (e.uid | 0)) | 0;
-  return h;
-}
 
 export { formatPurgeEverywhereOutcome };
 
@@ -171,7 +163,9 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     useListFilters(loadedMessages, hits, activeAccountId, activeMailbox, activeViewId);
 
   const searchRun = useSearchStore(s => s.activeSearchId);
-  const searchHasAttachments = useSearchStore(s => !!s.searchFilters?.hasAttachments);
+  // Picked in the filters or typed (`has:attachment`).
+  const attachmentFilter = useSearchStore(s => !!s.searchFilters?.hasAttachments);
+  const searchHasAttachments = useMemo(() => attachmentFilter || parseSearchQuery(searchQuery).hasAttachments, [attachmentFilter, searchQuery]);
   const flagSeq = useUiStore(s => s._flagSeq);
   const archivedSize = useMessageListStore(s => s.archivedEmailIds.size);
   const archivedEmailIds = useMessageListStore(s => s.archivedEmailIds);
@@ -728,6 +722,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       {/* So do MailVault's own notes about Premium; the daily tips sit in the list below, unless it
           has no time order to place them in. */}
       <LifecyclePinnedRows hidden={searchActive || isExplorer} tips={pinTips} />
+      {/* The rows and the timeline over them: its month band starts where the rows do, under the pinned rows. */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
       <div
         ref={scrollContainerRef} onKeyDownCapture={listShortcutFirst}
         // The list keeps its own place (useAnchoredVirtualizer): Chromium would move it a second time.
@@ -1161,6 +1157,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         <DateScrubber scrollRef={scrollContainerRef} virtualizer={virtualizer} buckets={monthList}
           segments={scrubber.segments} onJump={scrubber.jump} loading={scrubber.jumping} headerActions={headerActions} />
       )}
+      </div>
       </div>
 
       {ReviewMailList ? (

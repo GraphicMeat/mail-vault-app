@@ -2,7 +2,12 @@ import { useT } from '../../i18n';
 import React, { useState, useEffect } from 'react';
 import { useSettingsStore, getAccountInitial, getAccountColor } from '../../stores/settingsStore';
 import { getNotificationDecisions, clearNotificationDecisions } from '../../stores/focusStore';
-import { decodeImapUtf7 } from '../../utils/imapUtf7';
+import { folderPickerLabels } from '../../utils/folderPickerLabels';
+import { flattenMailboxes } from '../../stores/slices/unifiedHelpers';
+import { isMac } from '../../utils/shortcutParts';
+import { savedMailboxes } from '../../utils/quickActionFacts';
+import { useAccountStore } from '../../stores/accountStore';
+import { loadAccountMailboxes } from '../../services/workflows/accountMailboxes';
 import { NOTIFICATION_SOUNDS, normalizeNotificationSound } from '../../utils/notificationSounds';
 import { previewNotificationSound } from '../../services/api';
 import { DesktopViewEnv } from './DesktopViewEnv';
@@ -11,8 +16,13 @@ import { useViewStore } from '../../stores/viewStore';
 import { viewLabel } from '../../utils/viewLabel';
 import { useAccountImages } from '../../hooks/useAccountImages';
 
-// The folders an account can notify for (desktop's fixed names).
-const COMMON_FOLDERS = ['INBOX', 'Sent', 'Drafts', 'Trash', 'Junk', 'Archive'];
+// The folders an account can notify for: its own, or until they are known the Inbox and those picked.
+function folderOptions(mailboxes, picked) {
+  const folders = flattenMailboxes(mailboxes).filter(folder => !folder.noselect);
+  const list = folders.length ? folders : [...new Set(['INBOX', ...picked])].map(path => ({ path, name: path }));
+  const names = folderPickerLabels(list);
+  return list.map(({ path }) => ({ path, label: names.get(path) }));
+}
 
 /**
  * Desktop's container: the settings store over NotificationsView, with the
@@ -78,6 +88,11 @@ export function NotificationSettings({ accounts }) {
   }, [loadViews]);
 
   const accountImages = useAccountImages(accounts);
+  const mailState = {
+    activeAccountId: useAccountStore(s => s.activeAccountId),
+    mailboxes: useAccountStore(s => s.mailboxes),
+    accountMailboxes: useAccountStore(s => s.accountMailboxes),
+  };
   const shownAccounts = getOrderedAccounts(accounts).filter(a => !isAccountHidden(a.id)).map(account => {
     const name = getDisplayName(account.id) || account.email;
     return {
@@ -87,7 +102,7 @@ export function NotificationSettings({ accounts }) {
       initial: getAccountInitial(account, name),
       image: accountImages[account.id] || null,
       config: notificationSettings.accounts[account.id] || { enabled: true, folders: ['INBOX'] },
-      folderOptions: COMMON_FOLDERS.map(path => ({ path, label: decodeImapUtf7(path) })),
+      folderOptions: folderOptions(savedMailboxes(mailState, account.id), notificationSettings.accounts[account.id]?.folders || []),
     };
   });
 
@@ -107,7 +122,7 @@ export function NotificationSettings({ accounts }) {
           kind: 'choice', value: selectedSound, sounds: NOTIFICATION_SOUNDS, previewing, previewError, onPreview: previewSound,
           onChange: (value) => { setNotificationSound(value); setPreviewError(false); },
         } : null}
-        accounts={shownAccounts} onAccountEnabled={setAccountNotificationEnabled}
+        accounts={shownAccounts} onAccountEnabled={setAccountNotificationEnabled} onAccountExpand={id => { loadAccountMailboxes(id, { ask: true }).catch(() => {}); }}
         onAccountFolders={setAccountNotificationFolders} onAccountQuietHours={setAccountQuietHours}
         views={views.map(view => ({ id: view.id, icon: view.icon, name: viewLabel(view, t), place: viewNotifications?.[view.id] || 'both' }))}
         onViewPlace={setViewNotifications}
@@ -116,7 +131,8 @@ export function NotificationSettings({ accounts }) {
         // The phone's background runs record no decisions, and it makes no backups.
         decisionLog={import.meta.env.ARIA_PHONE ? null : { decisions, onRefresh: refreshDecisions, onClear: () => { clearNotificationDecisions(); refreshDecisions(); } }}
         backup={import.meta.env.ARIA_PHONE ? null : { onSuccess: backupNotifyOnSuccess, onFailure: backupNotifyOnFailure, setOnSuccess: setBackupNotifyOnSuccess, setOnFailure: setBackupNotifyOnFailure }}
-        badge={{ enabled: badgeEnabled, mode: badgeMode, onEnabled: setBadgeEnabled, onMode: setBadgeMode }} />
+        // Only the Mac's dock and a phone's app icon show a number.
+        badge={import.meta.env.ARIA_PHONE || isMac() ? { enabled: badgeEnabled, mode: badgeMode, onEnabled: setBadgeEnabled, onMode: setBadgeMode } : null} />
     </DesktopViewEnv>
   );
 }

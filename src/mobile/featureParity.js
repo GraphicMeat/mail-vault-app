@@ -67,7 +67,7 @@ export const FEATURES = Object.freeze({
   },
   compose: {
     status: 'on', title: 'Compose, reply, forward',
-    desktop: C('ComposeModal.jsx', 'ComposeLayer.jsx', 'compose/ComposeBubble.jsx', 'compose/DiscardDialog.jsx', 'RecipientField.jsx'),
+    desktop: C('ComposeModal.jsx', 'ComposeLayer.jsx', 'compose/ComposeBubble.jsx', 'compose/DiscardDialog.jsx', 'compose/PhoneAttachMenu.jsx', 'RecipientField.jsx'),
   },
   ai: {
     status: 'on', title: 'AI actions in compose',

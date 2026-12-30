@@ -15,6 +15,18 @@
 - Fixed: on the phone, sorting contacts did nothing, and Notes to Self missed what you sent from one of your accounts to another.
 - Fixed: on the phone, Settings showed notification rows that do nothing there, and an AI provider choice with one provider.
 - Fixed: on the phone, a folder's unread number could stay one too high after you read an email while MailVault checked for new mail.
+- Fixed: contacts you added by hand or imported were never suggested in To, Cc and Bcc until mail from or to them arrived. They now appear while you type and in the contacts list beside each field.
+- Fixed: on Windows and Linux, Settings offered a local AI model that nothing in MailVault downloads, and Apple Intelligence. AI now starts on "Custom endpoint (network)" there, for example an Ollama on the same computer.
+- Fixed: "Show badge count" was offered on Windows and Linux, where nothing shows a badge. It is now only on the Mac and the phone.
+- Fixed: on Windows and Linux, keyboard shortcuts were shown with the keys of a Mac.
+- Fixed: a custom shortcut with Ctrl or Shift did not work when the app is in German, Spanish, French or Italian.
+- Fixed: the Tone menu opened partly behind the formatting toolbar while writing.
+- Fixed: the review before an AI action said "This text will leave your device" for an AI server that runs on this computer.
+- Fixed: the folders an account can notify for were a fixed English list. Settings now lists the account's own folders, so Gmail, Outlook and accounts in other languages can use them.
+- Fixed: the timeline's month label covered a follow-up reminder pinned above the list.
+- Fixed: a search with `has:attachment` typed did not offer "Download attachments", only one with the filter picked.
+- Fixed: the mark for a different Reply-To address was a triangle in the list and an arrow in the legend and the warning. It is the arrow everywhere.
+- Fixed: allowing a remote AI provider for an Auto Tags rule with no address set asked to send mail to nowhere. It now asks for the address first.
 - Changed: Settings > Storage tells the real state of your vault instead of a green "stored securely" that never changed. When emails cannot be counted it says so, and no longer shows 0.
 - Changed: "Empty the vault" is now "Erase everything on this device". It and Remove account say what happens to the vault, the server and the backup folder.
 - Changed: accounts that are not open show when they were last checked, or that there is a connection problem.
