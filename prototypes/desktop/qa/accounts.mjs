@@ -837,9 +837,10 @@ test([140], 'language', async ({ tid, c, blur, mock, click }) => {
 test(
   [141, 142, 143, 144, 145, 146],
   'ai-providers',
-  async ({ c, tid, body, read, click, txt, pick, input, record, mock, blur, reload, until }) => {
+  async ({ device, gate, c, tid, body, read, click, txt, pick, input, record, mock, blur, reload, until }) => {
     await tid('ai-settings-enable').click();
-    await pick(/AI provider|Local model|Apple Intelligence/, 'Custom endpoint');
+    if (device === 'desktop') await pick(/AI provider|Local model|Apple Intelligence/, 'Custom endpoint');
+    else assert.equal(await c.getByText('AI provider', { exact: true }).count(), 0);
     await input('Endpoint URL').fill('https://review.example/v1');
     await input('Model').fill('sample-instruct');
     await blur();
@@ -868,7 +869,8 @@ test(
     record(141, 'Enabled AI and verified the expanded provider settings were retained.');
     assert.equal(s.provider, 'endpoint');
     assert.equal(s.endpointConsented, true);
-    mock(142, 'Switched to a custom provider and reviewed and confirmed its sample request.');
+    if (device === 'desktop') mock(142, 'Switched to a custom provider and reviewed and confirmed its sample request.');
+    else gate(142, 'Confirmed that the provider choice is absent and the endpoint form is shown.');
     assert.equal(s.endpointUrl, 'https://review.example/v1');
     record(143, 'Entered a sample endpoint URL, tested it and verified it after reload.');
     assert.equal(s.endpointModel, 'sample-instruct');

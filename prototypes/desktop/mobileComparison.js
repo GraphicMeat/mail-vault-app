@@ -58,6 +58,11 @@ export const mobileComparison = {
     'Desktop builds can choose an update channel. The mobile store determines which build is offered.',
   ],
   61: ['Desktop only', 'This runs the desktop updater. Use the mobile app store to check for releases.'],
+  74: ['Desktop only', 'Automatic backups run on a computer, so the phone has nothing to report about them.'],
+  75: ['Desktop only', 'Automatic backups run on a computer, so the phone has nothing to report about them.'],
+  76: ['Desktop only', 'Automatic backups run on a computer, so the phone has nothing to report about them.'],
+  80: ['Desktop only', 'The phone checks for mail in the background without keeping a list of its decisions.'],
+  142: ['Desktop only', 'The phone has one AI provider, your own endpoint, so there is nothing to choose.'],
   62: [
     'Added to mobile',
     'The same daily lessons as desktop, less the four about a computer.',

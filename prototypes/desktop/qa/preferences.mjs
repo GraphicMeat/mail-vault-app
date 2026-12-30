@@ -780,38 +780,53 @@ async function run(device, section) {
         await choose(test('settings-notification-views').locator('button[aria-haspopup="listbox"]').first(), 'None');
         return 'viewNotifications';
       });
-      await check(80, 'Refreshed and cleared the notification decisions log.', async () => {
-        const log = test('settings-notification-decision-log');
-        await role('button', 'Refresh', log).click();
-        await log.getByText('ana@sizzlemedia.co', { exact: false }).first().waitFor();
-        await role('button', 'Clear', log).click();
-        await log.getByText('No notifications yet.').waitFor();
-        assert.equal(await log.getByText('ana@sizzlemedia.co', { exact: false }).count(), 0);
-      });
-      for (const [n, name, key] of [
-        [75, 'Notify when backup completes', 'backupNotifyOnSuccess'],
-        [76, 'Notify when backup fails', 'backupNotifyOnFailure'],
-      ])
+      if (device !== 'desktop') {
+        for (const [n, gone] of [
+          [80, test('settings-notification-decision-log')],
+          [75, role('switch', 'Notify when backup completes')],
+          [76, role('switch', 'Notify when backup fails')],
+          [74, c.getByText('Backup Notifications', { exact: true })],
+        ])
+          await check(
+            n,
+            'Confirmed that the desktop-only control is absent on this device.',
+            async () => assert.equal(await gone.count(), 0),
+            'unavailable',
+          );
+      } else {
+        await check(80, 'Refreshed and cleared the notification decisions log.', async () => {
+          const log = test('settings-notification-decision-log');
+          await role('button', 'Refresh', log).click();
+          await log.getByText('ana@sizzlemedia.co', { exact: false }).first().waitFor();
+          await role('button', 'Clear', log).click();
+          await log.getByText('No notifications yet.').waitFor();
+          assert.equal(await log.getByText('ana@sizzlemedia.co', { exact: false }).count(), 0);
+        });
+        for (const [n, name, key] of [
+          [75, 'Notify when backup completes', 'backupNotifyOnSuccess'],
+          [76, 'Notify when backup fails', 'backupNotifyOnFailure'],
+        ])
+          await check(
+            n,
+            'Disabled ' + name + ' for simulated backups.',
+            async () => {
+              await toggle(name);
+              return key;
+            },
+            'simulated',
+          );
         await check(
-          n,
-          'Disabled ' + name + ' for simulated backups.',
+          74,
+          'Enabled only failure alerts and checked both switch states before disabling both.',
           async () => {
-            await toggle(name);
-            return key;
+            await toggle('Notify when backup fails');
+            assert(!(await read()).backupNotifyOnSuccess);
+            await toggle('Notify when backup fails');
+            assert(!(await read()).backupNotifyOnFailure);
           },
           'simulated',
         );
-      await check(
-        74,
-        'Enabled only failure alerts and checked both switch states before disabling both.',
-        async () => {
-          await toggle('Notify when backup fails');
-          assert(!(await read()).backupNotifyOnSuccess);
-          await toggle('Notify when backup fails');
-          assert(!(await read()).backupNotifyOnFailure);
-        },
-        'simulated',
-      );
+      }
       await check(
         73,
         'Set the badge to total messages instead of unread messages.',
