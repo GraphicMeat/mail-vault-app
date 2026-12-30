@@ -61,7 +61,7 @@ describe('Settings > Storage > Message format', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Convert' }));
     expect(within(dialog()).getByText('Convert to JMAP (JSON records + blobs)')).toBeTruthy();
-    expect(within(dialog()).getByTestId('storage-format-estimate').textContent).toBe(`${formatBytes(2 * GB)} (1,200 emails saved)`);
+    expect(within(dialog()).getByTestId('storage-format-estimate').textContent).toBe(`${formatBytes(2 * GB)} (1,200 emails on this device)`);
     expect(radio('retire').checked).toBe(true);
     expect(radio('delete').checked).toBe(false);
 

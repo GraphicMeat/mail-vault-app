@@ -137,9 +137,9 @@ describe('Row menu delete scope', function () {
     expect(await openRowMenu()).toBe(true);
     expect(await clickRowAction('unarchive')).toBe(true);
     // Unarchive drops the vault copy, so it asks first, as the reader does.
-    await browser.waitUntil(async () => (await confirmDialog())?.title === 'Unarchive email?',
+    await browser.waitUntil(async () => (await confirmDialog())?.title === 'Remove email from vault?',
       { timeout: 10_000, interval: 200, timeoutMsg: 'Unarchive never asked for confirmation' });
-    expect(await clickDialogButton('Unarchive')).toBe(true);
+    expect(await clickDialogButton('Remove from vault')).toBe(true);
     await waitForRowState('server-only');
 
     expect(await openRowMenu()).toBe(true);

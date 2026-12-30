@@ -76,7 +76,7 @@ import { TagChips } from './TagChips';
 import { FieldStrip } from './FieldStrip';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { useDeleteConfirmation, READER_CONFIRMING_ACTIONS } from '../hooks/useDeleteConfirmation';
-import { describeReaderPurge, describeReaderDelete } from '../utils/custodyCopy';
+import { describeReaderPurge, describeReaderDelete, describeVaultRemoval } from '../utils/custodyCopy';
 import { deletesEverywhere } from '../utils/messageActions';
 import { serverDeleteDispositionOf } from '../utils/deleteDisposition';
 import { applyFlagToKeys } from '../services/workflows/messageMutations';
@@ -313,11 +313,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     setPendingDelete({
       desktopRows: [target],
       executor: () => removeLocalEmail(target.uid, location),
-      copy: {
-        title: target.source === 'local-only' || target._origin === 'local-only' ? t('viewer.deleteEmail') : t('viewer.unarchiveEmail'),
-        description: target.source === 'local-only' || target._origin === 'local-only' ? t('viewer.emailOnlyExistsLocalArchive') : t('viewer.cachedCopyRemovedEmailStill'),
-        confirmLabel: target.source === 'local-only' || target._origin === 'local-only' ? t('common.delete') : t('rowMenu.unarchive'),
-      },
+      copy: describeVaultRemoval(target.source === 'local-only' || target._origin === 'local-only'),
     });
   };
 

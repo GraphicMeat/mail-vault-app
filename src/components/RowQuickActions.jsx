@@ -8,7 +8,7 @@ import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useQuickActionConfiguration } from '../hooks/useQuickActionConfiguration';
 import { selectionKey, resolveEmailLocation } from '../stores/slices/unifiedHelpers';
-import { describeServerDelete, describeReaderDelete, describeReaderPurge } from '../utils/custodyCopy';
+import { describeServerDelete, describeReaderDelete, describeReaderPurge, describeVaultRemoval } from '../utils/custodyCopy';
 import { serverDeleteDispositionOf } from '../utils/deleteDisposition';
 import { accountsCanPutBack, putBackTargets } from '../stores/slices/putBack';
 import { replyTarget } from '../utils/replyTarget';
@@ -133,11 +133,7 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
         .map(email => ({ uid: email.uid, location: resolveEmailLocation(email, state) }))
         .filter(target => target.location);
       if (targets.length) await actions.removeLocalEmails(targets);
-    }, {
-      title: t('viewer.unarchiveEmail'),
-      description: localOnly ? t('viewer.emailOnlyExistsLocalArchive') : t('viewer.cachedCopyRemovedEmailStill'),
-      confirmLabel: t('rowMenu.unarchive'),
-    }, { desktopRows: archived, desktopScope: emails });
+    }, describeVaultRemoval(localOnly), { desktopRows: archived, desktopScope: emails });
   };
   const requestEverywhereDelete = () => {
     const scope = captureBulkScope(keys, useMailStore.getState(), emails);

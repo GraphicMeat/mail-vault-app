@@ -719,7 +719,7 @@ describe('Custody claims', function () {
       await pickRow(victimSubject);
       // Bulk unarchive asks first now — it removes the vault copy.
       expect(await clickSelectionAction('unarchive')).toBe(true);
-      await confirmWith('Unarchive');
+      await confirmWith('Remove from vault');
       await browser.waitUntil(async () => {
         const r = await rowFor(victimSubject);
         return !!r && !r.state?.startsWith('archived');

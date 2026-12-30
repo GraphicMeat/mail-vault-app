@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 - Fixed: an email with two DKIM signatures could show "DKIM fail" and a warning although the sender's own signature was valid. It happened when another signature, such as a mailing service's, came first and failed.
+- Fixed: a phone set to Brazilian Portuguese or Chinese started in English, with dates in its own language. MailVault now starts in the language of the phone when it has it.
+- Changed: "Unarchive" is now "Remove from vault", because that is what it does: it deletes the copy in your vault. When that is the only copy, MailVault asks "Delete email?" and says it cannot be undone.
+- Changed: Settings > Storage says how many emails are on this device and how many of them are in your vault. The two were easy to mix up. The cloud on a downloaded email now also says it is on this device, but not in your vault yet.
+- Fixed: Time Capsule said it could restore deleted emails with one click. It cannot: a snapshot is a list of the mail you had saved, not a second copy. The text now says so.
 - Fixed: adding a sender or words from an email to a saved view did nothing for that email when the view covered only another account or folder, so with "hide mail views hold" on it stayed in All Inboxes and the other inboxes. The view now takes in that email's account and folder too, on the computer and the phone.
 - Changed: while you select mail, the circle stands where the unread dot was, so the text no longer moves to the right and more of it fits. Emails under an open conversation also step in less.
 - Fixed: the highlight of an open MailVault lesson now spans the whole list, like that of any email.
