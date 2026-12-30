@@ -7,3 +7,12 @@ paths-ignore:
   - src/demo/**
   - scripts/footage/**
   - scripts/capture-demo-preview.mjs
+# Rust keeps its tests in the source files, where paths-ignore cannot reach. On 2026-12-30 these
+# three rules gave 396 findings, none real: test asserts, message numbers taken for secrets, and
+# buffers that are filled with random bytes on the next line.
+query-filters:
+  - exclude:
+      id:
+        - rust/cleartext-logging
+        - rust/cleartext-storage-database
+        - rust/hard-coded-cryptographic-value
