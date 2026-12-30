@@ -73,8 +73,8 @@ describe('DataUsageAccountCard daily limit copy', () => {
     expect(screen.getByRole('switch', { name: 'Pause background downloads at daily limit' })).toBeTruthy();
     expect(screen.queryByText('Pause sync at daily limit')).toBeNull();
     const hint = screen.getByTestId('pause-background-hint').textContent;
-    expect(hint).toContain('Backups, Hoarder and download-ahead stop here for the day');
-    expect(hint).toContain('new mail keeps arriving');
+    expect(hint).toContain('Backups, “Keep everything” and download-ahead stop here for the day');
+    expect(hint).toContain('New mail keeps arriving');
     expect(hint).not.toContain('Gmail');
   });
 
@@ -193,5 +193,11 @@ describe('DataUsageAccountCard before the daemon answers', () => {
     render(<DataUsageAccountCard account={GMAIL} stats={{ today: { down: 100 * MB, up: 0 } }} />);
     expect(document.body.textContent).not.toContain(`/ ${formatBytes(2500 * MB)}`);
     expect(downInput().getAttribute('placeholder')).toBe('Unlimited');
+  });
+
+  it('says when the pause ends, in local time', async () => {
+    const { formatTime } = await import('../../../utils/dateFormat');
+    renderCard(PLAIN);
+    expect(screen.getByTestId('pause-background-hint')).toHaveTextContent(`go on after ${formatTime(new Date().setUTCHours(24, 0, 0, 0))} your time`);
   });
 });

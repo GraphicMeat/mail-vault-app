@@ -84,7 +84,7 @@ export const mobileComparison = {
   ],
   117: [
     'Added to mobile',
-    'Compare On Demand, Keep Recent, Index Only and Hoarder. Check the offline count and search results after each change.',
+    'Compare On Demand, Keep Recent, Search index only and Keep everything. Check the offline count and search results after each change.',
     'src/ui/mail/MobileStorage.jsx · src-mobile-engine/src/offline.rs',
   ],
   119: [

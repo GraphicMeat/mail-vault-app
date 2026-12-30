@@ -96,6 +96,14 @@ import { t, tErr, useT  } from '../i18n/index.js';
 
 /// `showOpenInWindow`: a reader with no action bar of its own (Notes to Self)
 /// puts "Open in new window" beside the close control.
+/** A very long subject would fill a phone's screen: three lines there, the rest on a tap. */
+function Subject({ text }) {
+  const [open, setOpen] = useState(false);
+  if (!import.meta.env.ARIA_PHONE) return <span className="min-w-0 break-words"><Private kind="text">{text}</Private></span>;
+  return <button type="button" data-testid="reader-subject" aria-expanded={open} onClick={() => setOpen(!open)}
+    className={`min-w-0 break-words text-left ${open ? '' : 'line-clamp-3'}`}><Private kind="text">{text}</Private></button>;
+}
+
 function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = false }) {
   const t = useT();
   const navigationShortcuts = useSettingsStore(s => s.keyboardShortcuts);
@@ -288,7 +296,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       } catch (err) {
         if (request !== rawRequest.current) return;
         console.error('[EmailViewer] Failed to load raw source:', err);
-        setRawError(t('viewer.sourceUnreadable'));
+        setRawError(t('email.vaultReadFailed'));
       } finally {
         if (request === rawRequest.current) setLoadingRaw(false);
       }
@@ -791,7 +799,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
             blocked={trackerBlocking}
             size={18}
           />
-          <span className="min-w-0 break-words"><Private kind="text">{selectedEmail.subject}</Private></span>
+          <Subject text={selectedEmail.subject} />
         </h1>
         <ReaderHeaderTools onOpenInWindow={showOpenInWindow && !import.meta.env.ARIA_PHONE ? openInWindow : undefined} onClose={onClose} />
       </div>
@@ -1000,7 +1008,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                 color: emailColors.text,
               }}
             >
-              <AddressText text={selectedEmail.text || (selectedEmail._bodyLoading ? '' : t('common.noContent'))} accountId={selectedEmail?._accountId} />
+              <AddressText text={selectedEmail.text || (selectedEmail._bodyLoading ? '' : t('email.noContent'))} accountId={selectedEmail?._accountId} />
             </div>
           )}
         </div>

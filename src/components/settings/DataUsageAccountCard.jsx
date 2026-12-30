@@ -2,6 +2,7 @@ import React, { forwardRef } from 'react';
 import { useSettingsStore, getAccountColor, getAccountInitial } from '../../stores/settingsStore';
 import { useAccountPolicy } from '../../services/accountPolicy';
 import { t, useT  } from '../../i18n/index.js';
+import { formatTime } from '../../utils/dateFormat';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { DataUsageAccountCardView } from './views/DataUsageView';
 import { useAccountImage } from '../../hooks/useAccountImages';
@@ -50,6 +51,8 @@ const DataUsageAccountCard = forwardRef(function DataUsageAccountCard({ account,
     setTransferLimit(account.id, { [field]: mb == null ? null : Math.round(mb * 1024 * 1024) });
   };
 
+  // The engine counts by the UTC day.
+  const resetTime = formatTime(new Date().setUTCHours(24, 0, 0, 0));
   return (
     <DesktopViewEnv>
     <DataUsageAccountCardView ref={ref} account={account} avatarColor={avatarColor} avatarInitial={avatarInitial} avatarImage={avatarImage}
@@ -59,10 +62,10 @@ const DataUsageAccountCard = forwardRef(function DataUsageAccountCard({ account,
       onWarn={next => setTransferLimit(account.id, { warnEnabled: next })}
       onCap={next => setTransferLimit(account.id, { capEnabled: next })}
       pauseHint={<>
-        {t(import.meta.env.ARIA_PHONE ? 'mobile.dataUsage.pauseHint' : 'settings.dataUsage.account.pauseBackgroundDownloadsHint')}
+        {t(import.meta.env.ARIA_PHONE ? 'mobile.dataUsage.pauseHint' : 'settings.dataUsage.account.pauseBackgroundDownloadsHint', { time: resetTime })}
         {gmail && ` ${t('settings.dataUsage.account.pauseBackgroundDownloadsGmailHint')}`}
       </>}
-      notice={stats?.paused ? <p className="text-xs text-mail-warning pt-3" role="status">{t('mobile.dataUsage.paused')}</p> : null}
+      notice={stats?.paused ? <p className="text-xs text-mail-warning pt-3" role="status">{t('mobile.dataUsage.paused', { time: resetTime })}</p> : null}
       limits={{
         down: { defaultValue: bytesToMbInput(config.dailyDownLimitBytes), onBlur: handleLimitBlur('dailyDownLimitBytes'), placeholder: limitPlaceholder(placeholderBytes(downLimit)) },
         up: { defaultValue: bytesToMbInput(config.dailyUpLimitBytes), onBlur: handleLimitBlur('dailyUpLimitBytes'), placeholder: limitPlaceholder(placeholderBytes(upLimit)) },

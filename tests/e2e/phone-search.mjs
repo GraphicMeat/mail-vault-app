@@ -49,7 +49,7 @@ async function checkSearch(browser, url, { name, width, height, keyboard, safe, 
     await setKeyboard(page, keyboard);
     const warning = page.getByTestId('search-error');
     await warning.waitFor();
-    assert.match(await warning.innerText(), /Some folders could not be searched/);
+    assert.match(await warning.innerText(), /Results may be incomplete\. Not searched: [^,]*,?[^,]*\+\d+ more/);
     assert.equal(await warning.getAttribute('role'), 'status');
     const result = page.getByTestId('email-row').first();
     const notice = await warning.boundingBox();

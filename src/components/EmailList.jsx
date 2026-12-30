@@ -70,6 +70,8 @@ import { useRowAppearance } from '../hooks/emailList/useRowAppearance';
 import { useBulkActions } from '../hooks/emailList/useBulkActions';
 import { useRowMenuState } from '../hooks/emailList/useRowMenuState';
 import { useSenderAccordion } from '../hooks/emailList/useSenderAccordion';
+import { usePhoneOffline } from '../hooks/emailList/usePhoneOffline';
+import { accountsInScope } from '../services/accountGroups';
 import { useListHeaderMetrics } from '../hooks/emailList/useListHeaderMetrics';
 import { useRowSelection } from '../hooks/emailList/useRowSelection';
 import { useSenderShiftSelect } from '../hooks/emailList/useShiftSelect';
@@ -411,7 +413,12 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // placeholders for good. A skeleton only ever means "still loading".
   const skeletonOn = showSkeleton && loading;
 
-  const { dateRange, vaultShare, hidingViewMail, shownTotal, windowIsPartial } = useListHeaderMetrics({ displayEmails, sortedEmails: loadedMessages, hideViewMail, activeViewId, searchActive, unifiedInbox, activeMailbox, activeAccountId, mailboxScope, totalEmails, viewMode });
+  const { dateRange, vaultShare: vaultWindowShare, hidingViewMail, shownTotal, windowIsPartial } = useListHeaderMetrics({ displayEmails, sortedEmails: loadedMessages, hideViewMail, activeViewId, searchActive, unifiedInbox, activeMailbox, activeAccountId, mailboxScope, totalEmails, viewMode });
+  const phoneOffline = usePhoneOffline({
+    enabled: !!import.meta.env.ARIA_PHONE, stamp: `${activeMailbox}|${loadedMessages.length}`,
+    accountIds: unifiedInbox ? accountsInScope(accounts, { hiddenAccounts, accountGroups: useSettingsStore.getState().accountGroups, group: useMailStore.getState().unifiedGroup }).map(a => a.id) : [activeAccountId],
+  });
+  const vaultShare = import.meta.env.ARIA_PHONE ? phoneOffline : vaultWindowShare;
 
   // Count emails with alerts — used in fingerprints to invalidate caches when alerts change
   const alertCount = useMemo(() => {
@@ -632,9 +639,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         total: hidingViewMail ? Math.max(displayEmails.length, shownTotal) : totalEmails,
       });
   const mailboxScopeLabel = mailboxScope && t('list.acrossFolders', { count: mailboxScope.paths.length });
-  const vaultShareLabel = vaultShare && t(windowIsPartial ? 'list.vaultShareLoaded' : 'list.vaultShare', {
+  const vaultShareLabel = vaultShare && (import.meta.env.ARIA_PHONE ? t('list.onPhoneShare', {
+    offline: formatCount(vaultShare.inVault), total: formatCount(vaultShare.loaded),
+  }) : t(windowIsPartial ? 'list.vaultShareLoaded' : 'list.vaultShare', {
     inVault: formatCount(vaultShare.inVault), loaded: formatCount(vaultShare.loaded),
-  });
+  }));
 
   // Placeholders while a folder switch or a view is still loading.
   const renderMailGrid = ReviewMailList && ((rows, rowKey, itemProps, viewport) => (
@@ -1006,7 +1015,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                           {t('list.fromToLine', { from: pa(getSenderName(item.email), 'name'), to: pa(item.email.to?.[0]?.address || '', 'email') })}
                         </div>
                         <div className="text-sm text-mail-text whitespace-pre-wrap">
-                          <Private kind="text">{item.email.text || item.email.textBody || item.email.snippet || item.email.subject || t('common.noContent')}</Private>
+                          <Private kind="text">{item.email.text || item.email.textBody || item.email.snippet || item.email.subject || t('email.noContent')}</Private>
                         </div>
                       </div>
                     )}

@@ -52,6 +52,7 @@ async function drive(flow, start) {
   } catch (err) {
     return { ok: false, code: errorCodeOf(err?.code) };
   }
+  if (begun?.ok === false) return { ok: false, code: errorCodeOf(begun.code) };
   const flowId = begun?.flowId;
   if (!flowId || typeof begun.url !== 'string') return { ok: false, code: 'INTERNAL' };
   flow.flowId = flowId;
@@ -88,7 +89,7 @@ async function drive(flow, start) {
   if (reply?.ok) return { ok: true, account: reply.account };
   // A sheet that never opened explains the cancel better than CANCELLED.
   if (sheetCode && reply?.code === 'CANCELLED') return { ok: false, code: sheetCode };
-  return { ok: false, code: errorCodeOf(reply?.code) };
+  return { ok: false, code: errorCodeOf(reply?.code), ...(reply?.imapDisabled && { imapDisabled: true }) };
 }
 
 /** Signs a new account in with `provider` (`google` | `microsoft`). `{ok, account}` or `{ok: false, code}`. */

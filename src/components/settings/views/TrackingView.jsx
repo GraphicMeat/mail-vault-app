@@ -37,12 +37,12 @@ const SOURCES = [
 ];
 
 /** What the sender learns when that one pixel loads. */
-const LEAKED = [
-  'settings.tracking.leakOpened',
-  'settings.tracking.leakTime',
-  'settings.tracking.leakIp',
-  'settings.tracking.leakDevice',
-];
+const LEAKED = ([
+  'settings.tracking.leakedOpened',
+  'settings.tracking.leakedTime',
+  'settings.tracking.leakedPlace',
+  'settings.tracking.leakedDevice',
+]);
 
 export function SampleMail({ blocked }) {
   const t = useT();
@@ -166,10 +166,10 @@ export function TrackingView({ isPremium, enabled: trackerBlockingEnabled, onTog
       <SettingsCard>
         <h4 className="text-sm font-medium text-mail-text mb-2">{t('settings.tracking.whatOnePixelTellsSender')}</h4>
         <ul className="space-y-1">
-          {LEAKED.map((line, i) => (
+          {LEAKED.map(key => t(key)).map((line, i) => (
             <li key={i} className="text-xs text-mail-text-muted flex items-start gap-2">
               <span className="text-mail-warning mt-[3px]">•</span>
-              {t(line)}
+              {line}
             </li>
           ))}
         </ul>

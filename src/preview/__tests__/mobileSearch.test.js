@@ -206,3 +206,14 @@ it('reads the phone before any server and hands over each folder as it comes', a
   expect(lanes).toEqual([...Array(6).fill('mobile.search.local'), ...Array(6).fill('mobile.search.server')]);
   expect(seen.slice(0, 6)).toEqual([1, 2, 3, 4, 5, 6]);
 });
+it('names the folders it could not search', async () => {
+  const f = fixture();
+  const answer = f.rpc.getMockImplementation();
+  f.rpc.mockImplementation(async (method, args) => {
+    if (method === 'mobile.search.server' && args.accountId === 'b') throw new Error('no answer');
+    return answer(method, args);
+  });
+  const result = await f.run('all');
+  expect(result.error).toBe('mobile.search.partial');
+  expect(result.failed).toEqual([{ accountId: 'b', folder: 'INBOX' }]);
+});

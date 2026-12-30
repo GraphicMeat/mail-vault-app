@@ -1,0 +1,44 @@
+{
+  "title": "Email Cleanup with nothing sorted offers to sort now; a phone shows a notice and goes back to its list of settings",
+  "covers": {
+    "src/components/settings/CleanupSettings.jsx": "26-f5552b69ced4faa9b85d"
+  },
+  "desktop": {
+    "route": "settings=cleanup",
+    "steps": [
+      {
+        "selector": "[data-testid=cleanup-empty] button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=cleanup-summary]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=cleanup",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] [data-nav-back] >> visible=true >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": ".settings-nav-item >> nth=1",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-content][data-page=cleanup]",
+      "state": "hidden"
+    }
+  }
+}

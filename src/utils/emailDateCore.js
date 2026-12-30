@@ -28,8 +28,8 @@ export function formatPattern(date, pattern, appLocale) {
  * Locale for Intl, or undefined to let the runtime pick its default.
  *
  * The app's chosen language wins: someone reading MailVault in German wants German dates. It is
- * always one of our nine hardcoded codes, so it needs no validation. Only the `navigator`
- * fallback, which applies while the language is still the default `en`, can carry junk.
+ * always one of our nine hardcoded codes, so it needs no validation. For English, `navigator` says
+ * which country's order and clock to use, never its language; it can carry junk.
  *
  * `navigator` is a browser global. Node exposes it from 21 onwards, so touching it directly
  * passed on a new local Node and threw `navigator is not defined` on CI's Node 20.
@@ -43,7 +43,10 @@ export function intlLocaleFor(appLocale) {
   // BCP 47 tag and makes every Intl constructor throw RangeError, crashing the app into the error
   // boundary. Fall back to the runtime default.
   try {
-    return Intl.DateTimeFormat.supportedLocalesOf([lang]).length ? lang : undefined;
+    if (!Intl.DateTimeFormat.supportedLocalesOf([lang]).length) return undefined;
+    // English words in the device's own order and clock: "30 Dec, 14:05" on a Lithuanian computer.
+    const { language, region } = new Intl.Locale(lang).maximize();
+    return language === 'en' || !region ? lang : `en-${region}`;
   } catch {
     return undefined;
   }

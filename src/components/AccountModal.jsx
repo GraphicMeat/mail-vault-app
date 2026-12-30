@@ -97,7 +97,8 @@ export const PROVIDER_CONFIGS = () => ({
     smtpPort: 587,
     note: tr('account.enableImapZohoSettings')
   },
-  protonmail: {
+  // Bridge runs on a computer and answers at 127.0.0.1: a phone cannot reach it.
+  ...(!import.meta.env.ARIA_PHONE && { protonmail: {
     name: 'Proton Mail Bridge',
     domains: ['protonmail.com', 'proton.me', 'pm.me'],
     imapHost: '127.0.0.1',
@@ -108,7 +109,7 @@ export const PROVIDER_CONFIGS = () => ({
     note: tr('account.mailvaultConnectsThroughProtonMail'),
     helpUrl: appLink('https://mailvaultapp.com/faq.html#proton-mail-bridge', 'account_setup'),
     helpLabel: tr('account.setupGuide')
-  },
+  } }),
   fastmail: {
     name: 'Fastmail',
     domains: ['fastmail.com', 'fastmail.fm'],

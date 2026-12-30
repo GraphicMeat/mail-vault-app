@@ -17,6 +17,9 @@ vi.mock('../../../services/aliases', () => ({
   removeAlias: vi.fn(async () => true),
 }));
 
+const syncStatus = vi.hoisted(() => vi.fn(async () => ({ status: 'unknown' })));
+vi.mock('../../../services/syncService', async orig => ({ ...(await orig()), getSyncStatus: syncStatus }));
+
 const accounts = [
   { id: 'studio', name: 'Studio', email: 'studio@example.test', password: 'saved-password', imapHost: 'imap.example.test' },
   { id: 'personal', name: 'Personal', email: 'personal@example.test', authType: 'oauth2', oauth2Provider: 'google', oauth2ExpiresAt: 1 },
@@ -254,4 +257,20 @@ it('asks about removal in a dialog over the page, and keeps a failure in it', as
   } finally {
     useMailStore.setState({ removeAccount: original });
   }
+});
+
+// Only the open account's connection was known: every other one read "Not currently open", broken or not.
+it('says when an account that is not open was last checked, and when it fails', async () => {
+  syncStatus.mockResolvedValue({ status: 'Idle', last_sync: 1_800_000_000 });
+  render(<AccountSettings accounts={accounts} initialAccountId="personal" />);
+  await waitFor(() => expect(screen.getByText(/^Working\. Last checked /)).toBeTruthy());
+  act(() => useMailStore.setState({ failingAccounts: { personal: true } }));
+  expect(screen.getByText(t('settings.accounts.connectionFailed'))).toBeTruthy();
+  expect(screen.getByRole('button', { name: t('common.retry') })).toBeTruthy();
+  expect(screen.getByLabelText(t('sidebar.connectionProblem'))).toBeTruthy();
+  act(() => useMailStore.setState({ failingAccounts: {} }));
+  cleanup();
+  syncStatus.mockResolvedValue({ status: 'Error', last_error: 'refused' });
+  render(<AccountSettings accounts={accounts} initialAccountId="personal" />);
+  await waitFor(() => expect(screen.getByText(t('settings.accounts.connectionFailed'))).toBeTruthy());
 });

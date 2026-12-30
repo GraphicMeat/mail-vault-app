@@ -176,7 +176,7 @@ export default function ShareUnlockModal({ onSubscribe }) {
             />
             <SocialRow
               icon={<XLogo />}
-              label={t('shareUnlock.shareOnX')}
+              label={t('share.onX')}
               days={REWARD_DAYS.x}
               done={!!shareGrant?.x}
               revealed={revealed.x}
@@ -185,7 +185,7 @@ export default function ShareUnlockModal({ onSubscribe }) {
             />
             <SocialRow
               icon={<LinkedInLogo />}
-              label={t('shareUnlock.shareOnLinkedin')}
+              label={t('share.onLinkedIn')}
               days={REWARD_DAYS.linkedin}
               done={!!shareGrant?.linkedin}
               revealed={revealed.linkedin}
@@ -265,7 +265,7 @@ function GithubRow({ done, gh, onStart, onOpenRepo, onRecheck }) {
   }
   return (
     <div>
-      <RowShell icon={<Github size={20} />} label={t('shareUnlock.starOnGithub')} days={REWARD_DAYS.github} done={done}>
+      <RowShell icon={<Github size={20} />} label={t('share.starGithub')} days={REWARD_DAYS.github} done={done}>
         {control}
       </RowShell>
       {gh.error && (

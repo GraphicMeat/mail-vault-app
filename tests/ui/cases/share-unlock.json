@@ -1,31 +1,31 @@
 {
-  "title": "Open the free days for a star or a share from Premium",
+  "title": "Open the ways to earn Premium by sharing from Billing",
   "covers": {
-    "src/components/ShareUnlockModal.jsx": "14-2ca8ba17dbb7bede66c1"
+    "src/components/ShareUnlockModal.jsx": "14-6d1512d317f8cb179581"
   },
   "desktop": {
-    "route": "settings=billing&profile=free",
+    "route": "profile=free&settings=billing",
     "steps": [
       {
-        "selector": "[data-testid=settings-page] button:has-text(\"star & share\")",
+        "selector": "button:has-text(\"nlock\"):has(svg.lucide-gift) >> nth=0",
         "action": "click"
       }
     ],
     "expect": {
-      "selector": "[role=dialog] :text-is(\"Share on LinkedIn\")",
+      "selector": "text=\"Share on LinkedIn\"",
       "state": "visible"
     }
   },
   "mobile": {
-    "route": "settings=billing&profile=free",
+    "route": "profile=free&settings=billing",
     "steps": [
       {
-        "selector": "[data-testid=settings-page] button:has-text(\"star & share\")",
+        "selector": "button:has-text(\"nlock\"):has(svg.lucide-gift) >> nth=0",
         "action": "click"
       }
     ],
     "expect": {
-      "selector": "[role=dialog] :text-is(\"Share on LinkedIn\")",
+      "selector": "text=\"Share on LinkedIn\"",
       "state": "visible"
     }
   }

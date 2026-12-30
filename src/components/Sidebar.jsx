@@ -92,12 +92,13 @@ function refreshCurrentView() {
 }
 
 function CollapsedBackupIcon({ onOpenBackup }) {
+  const t = useT();
   const pa = usePrivateAttr();
   const ab = useBackupStore(s => s.activeBackup);
   const email = useBackupEmail(ab);
   if (!ab?.active) return null;
   return (
-    <button onClick={onOpenBackup} className="p-2 hover:bg-mail-accent/10 rounded-lg transition-colors" title={tr('sidebar.backingUp', { activeBackup: pa(email, 'email') })}>
+    <button onClick={onOpenBackup} className="p-2 hover:bg-mail-accent/10 rounded-lg transition-colors" title={t('sidebar.backingUp', { activeBackup: pa(email, 'email') })}>
       <HardDrive size={16} className="text-mail-accent-text animate-pulse" />
     </button>
   );
@@ -286,7 +287,7 @@ function TransferStatsHoverBubble({ pos, stats, onClick, onMouseEnter, onMouseLe
 
           <div className="space-y-1.5 pt-2 border-t border-mail-border">
             <StatRow label={t('bulk.ops.today')} bucket={stats.today} />
-            <StatRow label={t('sidebar.thisWeek')} bucket={stats.week} />
+            <StatRow label={t('sidebar.usageThisWeek')} bucket={stats.week} />
             <StatRow label={t('views.within.thisMonth')} bucket={stats.month} />
           </div>
 

@@ -889,7 +889,7 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
           size="sm"
           panelBg="bg-mail-surface"
           title={t('settings.migration.cancelMigration')}
-          description={t('settings.migration.stopExplained')}
+          description={t('settings.migration.cancelHint')}
           footer={
             <div className="flex items-center gap-2 w-full">
               <Button variant="secondary" size="sm" onClick={() => onConfirmCancel('keep')}>{t('settings.migration.keepEmails')}</Button>

@@ -206,6 +206,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   const [removingClientId, setRemovingClientId] = useState(null);
   const [cooldownRemaining, setCooldownRemaining] = useState(0);
   const [pricing, setPricing] = useState(null); // { currency, currencySource, plans: [...] }
+  // The server knows who had the trial already: offered only where it says so.
+  const trialDays = pricing?.plans?.find(p => p.trialEligible && p.trialDays)?.trialDays || null;
   const [pricingLoading, setPricingLoading] = useState(false);
   const [pricingError, setPricingError] = useState(null);
   // Why the last sign-in granted nothing; on open, that a 2.25.0 address sign-in needs the code.
@@ -344,7 +346,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         setShowingCached(false);
 
         if (result.replacedClient) {
-          setReplacedNotice(t('settings.billing.replacedDevice', { name: result.replacedClient.clientName || result.replacedClient.clientId }));
+          setReplacedNotice(t('settings.billing.replacedDevice', { device: result.replacedClient.clientName || result.replacedClient.clientId }));
           setTimeout(() => setReplacedNotice(null), 8000);
         }
 
@@ -354,7 +356,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           setRateLimitMsg(e.message);
           setSyncError(null);
         } else {
-          setSyncError(e.message || t('errors.billingUnreachable'));
+          setSyncError(e.message || t('settings.billing.serverUnreachable'));
           setRateLimitMsg(null);
         }
         const currentProfile = useSettingsStore.getState().billingProfile;
@@ -780,10 +782,10 @@ export function BillingSettings({ onNavigate, onReportBug }) {
               <Monitor size={12} />
               <span>{t('settings.billing.up5DevicesPerSubscription')}</span>
             </div>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-mail-accent/10 text-mail-accent-text">
+            {trialDays && <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-mail-accent/10 text-mail-accent-text">
               <Shield size={12} />
-              <span>{t('settings.billing.fourteenDayFreeTrial')}</span>
-            </div>
+              <span>{t('settings.billing.fourteenDayFreeTrial', { days: trialDays })}</span>
+            </div>}
           </div>
         </div>
       )}
@@ -903,8 +905,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           <div>
             <p className="text-xs font-semibold text-mail-text-muted uppercase tracking-wide mb-2">{t('settings.billing.free')}</p>
             <ul className="space-y-2">
-              {[[Mail, t('settings.billing.freeMail')], [HardDrive, t('settings.billing.freeStorage')],
-                [Shield, t('settings.billing.freeBackup')], [CreditCard, t('settings.billing.freeBasics')]].map(([Icon, text]) => (
+              {[[Mail, t('settings.billing.freeMail')], [HardDrive, t('settings.billing.freeVault')],
+                [Shield, t('settings.billing.freeBackup')], [CreditCard, t('settings.billing.freeRest')]].map(([Icon, text]) => (
                 <li key={text} className="flex items-start gap-2 text-xs text-mail-text">
                   <Icon size={12} className="text-mail-text-muted mt-0.5 flex-shrink-0" />{text}
                 </li>
@@ -943,7 +945,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         onClose={() => !logoutLoading && setShowLogoutConfirm(false)}
         onConfirm={handleBillingLogout}
         title={t('settings.billing.signOutPremium')}
-        description={t('settings.billing.signOutExplained')}
+        description={t('settings.billing.signOutHint')}
         confirmLabel={t('settings.billing.signOut')}
         destructive
         loading={logoutLoading}

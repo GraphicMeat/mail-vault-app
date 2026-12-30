@@ -56,7 +56,7 @@ it('needs a backup folder for an archive, and leads to it', () => {
 it('says that Hoarder fills the freed space again', () => {
   useSettingsStore.setState({ backupModes: { g: { archive: true, freeUp: true } }, fetchModes: { g: 'hoarder' } });
   render(<BackupMode account={GMAIL} hasFolder />);
-  expect(screen.getByText(/Hoarder downloads/)).toBeTruthy();
+  expect(screen.getByText(/Keep everything \(Hoarder\) downloads/)).toBeTruthy();
 });
 
 it('shows an archive as the one place it is', () => {

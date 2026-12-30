@@ -128,6 +128,9 @@ pub struct PhoneAccount {
     /// A JMAP account's session URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jmap_url: Option<String>,
+    /// The user name a JMAP account signs in with, when it is not the address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -178,6 +181,7 @@ impl std::fmt::Debug for PhoneAccount {
             .field("smtp_port", &self.smtp_port)
             .field("smtp_security", &self.smtp_security)
             .field("jmap_url", &self.jmap_url)
+            .field("login", &self.login)
             .field("password", &redact(&self.password))
             .field("refresh", &redact(&self.refresh))
             .field("client_id", &self.client_id)
@@ -289,9 +293,9 @@ pub enum SkipReason {
     /// OAuth through a custom client id or tenant; the phone refreshes with the
     /// built-in clients only, so the token would stop working.
     CustomOauthClient,
-    /// JMAP basic sign-in with a login other than the address; the phone signs
-    /// in with the address.
-    JmapLogin,
+    /// A mail server on the computer itself (Proton Mail Bridge): the phone
+    /// cannot reach it.
+    LocalServer,
     /// Server settings missing or contradictory.
     Invalid,
 }
@@ -426,6 +430,7 @@ fn phone_account(a: &Value) -> Result<PhoneAccount, SkipReason> {
         smtp_port: None,
         smtp_security: None,
         jmap_url: None,
+        login: None,
         password: None,
         refresh: None,
         client_id: None,
@@ -463,10 +468,7 @@ fn phone_account(a: &Value) -> Result<PhoneAccount, SkipReason> {
             acct.auth = match text(a, "jmapAuth").map(str::to_ascii_lowercase).as_deref() {
                 Some("bearer") => PhoneAuth::Bearer,
                 Some("basic") => {
-                    // The phone signs in with the address; it has no separate login.
-                    if text(a, "jmapUsername").is_some_and(|u| !u.eq_ignore_ascii_case(&acct.email)) {
-                        return Err(JmapLogin);
-                    }
+                    acct.login = text(a, "jmapUsername").filter(|u| !u.eq_ignore_ascii_case(&acct.email)).map(str::to_string);
                     PhoneAuth::Password
                 }
                 _ => return Err(Invalid),
@@ -478,7 +480,11 @@ fn phone_account(a: &Value) -> Result<PhoneAccount, SkipReason> {
     }
 
     if kind == PhoneKind::Imap {
-        acct.imap_host = Some(text(a, "imapHost").ok_or(Invalid)?.to_string());
+        let host = text(a, "imapHost").ok_or(Invalid)?;
+        if host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
+            return Err(LocalServer);
+        }
+        acct.imap_host = Some(host.to_string());
         acct.imap_port = Some(port(a, "imapPort").unwrap_or(993));
         // ImapConfig::effective_security: `imapSecurity` wins, else the legacy flag.
         let security = match a.get("imapSecurity").and_then(Value::as_str) {

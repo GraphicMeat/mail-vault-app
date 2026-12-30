@@ -1,0 +1,42 @@
+{
+  "title": "Send a message and see it in the outbox",
+  "covers": {
+    "src/components/OutboxTray.jsx": "6-bcf01556fdeffd479304"
+  },
+  "desktop": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-to]",
+        "action": "fill",
+        "value": "nell@example.com"
+      },
+      {
+        "selector": "[data-testid=compose-send]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid^=outbox-bubble]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-to]",
+        "action": "fill",
+        "value": "nell@example.com"
+      },
+      {
+        "selector": "[data-testid=compose-send]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid^=outbox-bubble]",
+      "state": "visible"
+    }
+  }
+}

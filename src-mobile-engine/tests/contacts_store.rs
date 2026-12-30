@@ -160,7 +160,7 @@ fn the_step_to_11_backfills_the_mail_already_held() {
         for t in triggers {
             c.execute_batch(&format!("DROP TRIGGER {t};")).unwrap();
         }
-        c.execute_batch("ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid; DROP TABLE IF EXISTS contacts; DROP TABLE IF EXISTS message_addr; PRAGMA user_version = 10;").unwrap();
+        c.execute_batch("ALTER TABLE accounts DROP COLUMN login; ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid; DROP TABLE IF EXISTS contacts; DROP TABLE IF EXISTS message_addr; PRAGMA user_version = 10;").unwrap();
     }
     let e = open(tmp.path());
     let c = raw(tmp.path());
@@ -344,7 +344,7 @@ fn the_step_to_11_indexes_100k_messages_in_seconds() {
         for t in triggers {
             c.execute_batch(&format!("DROP TRIGGER {t};")).unwrap();
         }
-        c.execute_batch("ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid; DROP TABLE IF EXISTS contacts; DROP TABLE IF EXISTS message_addr; PRAGMA user_version = 10;").unwrap();
+        c.execute_batch("ALTER TABLE accounts DROP COLUMN login; ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid; DROP TABLE IF EXISTS contacts; DROP TABLE IF EXISTS message_addr; PRAGMA user_version = 10;").unwrap();
         seed_many(&c, n, 400, 997);
     }
     let t = Instant::now();

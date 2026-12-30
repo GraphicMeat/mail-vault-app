@@ -7,18 +7,9 @@ import { getLocale, useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { PendingActionsSettings } from './PendingActionsSettings';
 import { DaemonAlwaysOn } from './DaemonAlwaysOn';
-import { DesktopNoticeCard } from './views/DesktopNoticeView';
 import { SettingsPageLayout } from '../ui/SettingsForm';
 
-// The phone's engine runs in the app: there is no helper to report on, and its action queue is its
-// own (mobile.actions.*), not the desktop helper's.
-export function DaemonSettings(props) {
-  const t = useT();
-  if (!import.meta.env.ARIA_PHONE) return <HelperSettings {...props} />;
-  return <SettingsPageLayout><DesktopNoticeCard feature={t('settings.pendingActions.title')} /></SettingsPageLayout>;
-}
-
-function HelperSettings({ initialSection = null } = {}) {
+export function DaemonSettings({ initialSection = null } = {}) {
   const t = useT();
   const alwaysOn = useSettingsStore((s) => s.daemonAlwaysOn);
   const isDemo = typeof window !== 'undefined' && !!window.__MAILVAULT_DEMO__;

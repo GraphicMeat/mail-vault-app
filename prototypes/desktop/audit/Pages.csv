@@ -21,6 +21,6 @@ Encryption,Privacy & security,encryption,3,2,Opens with a service error,Listed f
 Network Activity,Privacy & security,network-activity,7,7,Opens with a service error,Listed for phone
 Billing,Billing,billing,3,2,Opens directly,Listed for phone
 Language,Mail preferences,language,1,1,Opens in Mail preferences,Listed for phone
-Background Daemon,Diagnostics,daemon,2,0,Opens with omitted controls,Listed for phone
+Background helper,Diagnostics,daemon,2,0,Opens with omitted controls,Listed for phone
 Logs,Diagnostics,logs,2,1,Opens directly,Listed for phone
 Help & Support,Help & Support,help,3,2,Opens directly,Listed for phone

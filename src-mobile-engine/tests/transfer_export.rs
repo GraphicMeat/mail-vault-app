@@ -29,6 +29,7 @@ fn account(email: &str, kind: PhoneKind, auth: PhoneAuth) -> PhoneAccount {
         smtp_port: None,
         smtp_security: None,
         jmap_url: None,
+        login: None,
         password: None,
         refresh: None,
         client_id: None,
@@ -105,7 +106,10 @@ fn export(e: &Engine, params: Value) -> Value {
 fn every_account_is_exported_as_desktop_reads_it_and_maps_back_unchanged() {
     let dir = tempfile::tempdir().unwrap();
     let e = engine(dir.path());
-    let accounts = vec![imap("pat@example.com"), google("g@gmail.com"), graph("o@outlook.com"), jmap("j@fastmail.com")];
+    let mut named = jmap("j@fastmail.com");
+    named.auth = PhoneAuth::Password;
+    named.login = Some("jay".into());
+    let accounts = vec![imap("pat"), google("g@gmail.com"), graph("o@outlook.com"), named];
     with_accounts(&e, accounts.clone());
 
     let reply = export(&e, json!({ "password": "export-password-1" }));
@@ -125,7 +129,7 @@ fn every_account_is_exported_as_desktop_reads_it_and_maps_back_unchanged() {
     for f in files {
         assert!(f["id"].as_str().is_some_and(|s| !s.is_empty()), "every account has an id: {f}");
     }
-    let pat = files.iter().find(|f| f["email"] == "pat@example.com").unwrap();
+    let pat = files.iter().find(|f| f["email"] == "pat").unwrap();
     assert_eq!(pat["name"], "Pat");
     assert_eq!(pat["password"], "app-password");
     assert_eq!(pat["imapSecurity"], "starttls");
@@ -148,6 +152,7 @@ fn every_account_is_exported_as_desktop_reads_it_and_maps_back_unchanged() {
         assert_eq!(got.client_id, want.client_id, "{}", want.email);
         assert_eq!(got.provider, want.provider, "{}", want.email);
         assert_eq!(got.jmap_url, want.jmap_url, "{}", want.email);
+        assert_eq!(got.login, want.login, "{}", want.email);
         if want.kind == PhoneKind::Imap {
             assert_eq!((&got.imap_host, got.imap_port, &got.security), (&want.imap_host, want.imap_port, &want.security), "{}", want.email);
             assert_eq!((&got.smtp_host, got.smtp_port, &got.smtp_security), (&want.smtp_host, want.smtp_port, &want.smtp_security), "{}", want.email);

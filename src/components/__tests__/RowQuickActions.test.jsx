@@ -49,7 +49,7 @@ vi.mock('../MoveToFolderDropdown', () => ({
   MoveToFolderDropdown: ({ onClose }) => React.createElement('button', { 'data-testid': 'move-dropdown', onClick: onClose }),
 }));
 vi.mock('../email/MessageStateIcon', () => ({ useBackupScan: () => null, isBackedUp: () => false }));
-vi.mock('../../i18n/index.js', () => ({ t: key => key, useT: () => key => key, getLocale: () => 'en' }));
+vi.mock('../../i18n/index.js', () => ({ tErr: error => error?.message || String(error), t: key => key, useT: () => key => key, getLocale: () => 'en' }));
 vi.mock('../../services/workflows/readerWindow', () => ({ openEmailInWindow: (...args) => mocks.openEmailInWindow(...args) }));
 vi.mock('../../services/workflows/goToMessage', () => ({ goToMessage: (...args) => mocks.goToMessage(...args) }));
 vi.mock('../../utils/composeOpener', () => ({ openCompose: (...args) => mocks.openCompose(...args) }));
@@ -114,6 +114,7 @@ function tagState(overrides = {}) {
 useMailStoreMock = create(() => mailState());
 function useMailStore(selector) { return useMailStoreMock(selector); }
 useMailStore.getState = () => useMailStoreMock.getState();
+useMailStore.setState = (...args) => useMailStoreMock.setState(...args);
 vi.mock('../../stores/mailStore', () => ({ useMailStore }));
 
 useSettingsStoreMock = create(() => settingsState());
@@ -751,5 +752,13 @@ describe('RowQuickActions — a row in a folder kept on this computer', () => {
     await confirm();
     expect(actions.deleteEmailFromServer).toHaveBeenCalledWith(9, { accountId: ACCOUNT_A.id, mailboxOverride: LOCAL, originalSnapshot: expect.objectContaining({ accountId: ACCOUNT_A.id, mailbox: LOCAL, uid: 9 }) });
     expect(actions.removeLocalEmails).not.toHaveBeenCalled();
+  });
+
+  it('a move to spam that fails says so', async () => {
+    setActions(action('spam'));
+    renderActions({ emails: [{ ...localRow(), _mailbox: 'INBOX' }] });
+    useMailStoreMock.setState({ moveEmails: vi.fn().mockRejectedValue(new Error('no answer')), error: null });
+    fireEvent.click(button('spam'));
+    await waitFor(() => expect(useMailStoreMock.getState().error).toBe('list.spamFailed'));
   });
 });

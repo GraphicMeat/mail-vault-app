@@ -35,7 +35,7 @@ it('says it is unavailable on Linux and cannot be turned on there', () => {
   render(<BehaviorSettings />);
   const toggle = screen.getByTestId('toggle-preview-text-recognition');
   expect(toggle.disabled).toBe(true);
-  expect(screen.getByText('Not available on Linux.')).toBeTruthy();
+  expect(screen.getByText('Not available on this system.')).toBeTruthy();
   fireEvent.click(toggle);
   expect(useSettingsStore.getState().previewTextRecognition).toBe(false);
 });

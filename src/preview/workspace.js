@@ -24,6 +24,8 @@ import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
 import {bindWorkflowPorts} from '../stores/workflowPorts';
 import {useScheduledStore} from '../stores/scheduledStore';
 import {useSnoozeStore} from '../stores/snoozeStore';
+import {useTagStore} from '../stores/tagStore';
+import {useAutoTagStore} from '../stores/autoTagStore';
 import {recountNativeInbox} from '../stores/unreadCounts';
 import {UNDO_TOAST_MS} from '../stores/slices/undoSlice';
 import {mailboxLabel} from '../utils/imapUtf7';
@@ -529,7 +531,7 @@ function bindSearch(){
       if(token!==query)return;
       show(result.rows);
       const {rows}=result;
-      search.setState({searchViewDefinition:result.definition,searchError:result.error,searchIndexCoverage:result.coverage,searchCloseMatch:result.closeMatch});
+      search.setState({searchViewDefinition:result.definition,searchError:result.error,searchFailedFolders:result.failed,searchIndexCoverage:result.coverage,searchCloseMatch:result.closeMatch});
       if(recordHistory&&(!result.error||rows.length))settings.getState().addSearchToHistory(text);
     }catch(error){if(token===query){search.setState({isSearching:false,searchResults:[],searchError:error.message});fail(error)}}
     finally{if(asking===searchId)asking=null}
@@ -597,6 +599,12 @@ export async function connectPhone(){
     try{await refreshPages();await refresh()}catch(error){fail(error)}
   }
   // The engine queues the pass and answers at once: the icon follows its sync reports.
+  // The account as the engine has it after a new sign-in; the one on screen stays.
+  const signedIn=async run=>{
+    const result=await run;
+    if(result.ok){await reloadAccounts(active());await sync()}
+    return result;
+  };
   const refreshNow=createManualRefreshThrottle(sync,syncSpinner());
   bindWorkflowPorts({deleteEmailFromServer:deleteCopy,reloadListInView:refresh,
     // `hold` made the offer; the board adds what else its Undo puts back.
@@ -629,6 +637,8 @@ export async function connectPhone(){
       }
       return result;
     },
+    nativeReconnect:accountId=>signedIn(phone.getState().reauth(accountId)),
+    nativeSwitchToImap:accountId=>signedIn(phone.getState().switchToImap(accountId)),
     async addAccount(data){
       const reply=await rpc('mobile.accounts.add',connection(data));
       if(!reply.ok)throw refusal(reply);
@@ -684,6 +694,11 @@ export async function connectPhone(){
   // on screen runs again when its count moved (viewStore refreshCounts).
   listen('mobile.folder.changed',()=>{clearTimeout(timer);timer=setTimeout(()=>{void refresh();
     void followFolders(current().accounts.map(a=>a.id)).catch(()=>{})},150);scheduleViewCountsRefresh()});
+  // A rule tagged mail or went through older mail: the stores the desktop's own events reach.
+  listen('mobile.tags.assigned',({tagId,items=[]})=>{
+    useTagStore.getState().applyAssigned({tagId,items:items.map(({folder,...i})=>({...i,mailbox:folder}))}).catch(()=>{});
+  });
+  listen('mobile.autoTags.progress',p=>useAutoTagStore.getState()[p.done?'applyComplete':'applyProgress'](p));
   // A snooze that ended: its message shows again, and the folder on screen is asked for it.
   listen('mobile.snooze.woken',({id})=>{
     useSnoozeStore.getState().applyEvent({id,state:'woken'});

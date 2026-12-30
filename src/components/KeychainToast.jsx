@@ -68,7 +68,7 @@ export function KeychainToast({ onRetry, onOpenAccounts }) {
             <KeyRound size={18} className="text-mail-warning flex-shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium text-mail-text">
-                {MESSAGES()[status] || t('keychain.keychainRefusedAccessPassword')}
+                {MESSAGES()[status] || MESSAGES().denied}
               </div>
               <div className="text-xs text-mail-text-muted mt-1">
                 {t('keychain.vaultStillOpensServerNeedsPassword')}

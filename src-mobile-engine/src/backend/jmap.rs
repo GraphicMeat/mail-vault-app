@@ -218,7 +218,7 @@ fn refused_or_fail(e: CallErr) -> Result<ApplyOutcome, Fail> {
 fn auth_of(row: &AccountRow, cred: &Credential) -> Result<(String, JmapAuth), Fail> {
     let url = row.jmap_url.clone().filter(|u| !u.trim().is_empty()).ok_or_else(|| Fail::Code(Code::Invalid, "the account has no JMAP session URL".into()))?;
     let secret = cred.password.clone().filter(|p| !p.is_empty()).ok_or_else(|| Fail::Code(Code::AuthFailed, "no password or token is stored".into()))?;
-    let auth = if row.auth == "bearer" { JmapAuth::Bearer(secret) } else { JmapAuth::Basic { username: row.email.clone(), password: secret } };
+    let auth = if row.auth == "bearer" { JmapAuth::Bearer(secret) } else { JmapAuth::Basic { username: row.login.clone().unwrap_or_else(|| row.email.clone()), password: secret } };
     Ok((url, auth))
 }
 
@@ -1368,6 +1368,8 @@ struct JmapForm {
     email: String,
     password: String,
     url: Option<String>,
+    /// `jmapUsername`: the login, when it is not the address.
+    login: Option<String>,
     display_name: Option<String>,
 }
 
@@ -1387,15 +1389,15 @@ fn read_form(params: &Value) -> Result<JmapForm, String> {
         }
     };
     let email = text("email")?.trim().to_string();
-    let at = email.find('@');
-    if at.is_none_or(|i| i == 0 || i + 1 >= email.len()) || email.chars().any(char::is_whitespace) {
+    if !accounts::is_address(&email) {
         return Err("email is not an address".into());
     }
     let password = text("password")?;
     if password.is_empty() {
         return Err("password is empty".into());
     }
-    Ok(JmapForm { email, password, url: optional("jmapUrl")?, display_name: optional("displayName")? })
+    let login = optional("jmapUsername")?.filter(|u| !u.eq_ignore_ascii_case(&email));
+    Ok(JmapForm { email, password, url: optional("jmapUrl")?, login, display_name: optional("displayName")? })
 }
 
 /// A typed session URL as a URL: `https://` when it names no scheme, `/.well-known/jmap` when it
@@ -1484,7 +1486,7 @@ pub(crate) fn add(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         let jauth = if auth == "bearer" {
             JmapAuth::Bearer(form.password.clone())
         } else {
-            JmapAuth::Basic { username: form.email.clone(), password: form.password.clone() }
+            JmapAuth::Basic { username: form.login.clone().unwrap_or_else(|| form.email.clone()), password: form.password.clone() }
         };
         match block_on(JmapClient::connect(url.as_str(), jauth, &form.email)) {
             Ok(c) => {
@@ -1513,6 +1515,7 @@ pub(crate) fn add(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     row.kind = "jmap".into();
     row.auth = auth.into();
     row.jmap_url = Some(url.to_string());
+    row.login = form.login.clone();
     row.display_name = display_name.clone();
     let limits = limits_json(&client);
     let stored = accounts::insert_new(engine, &row, &Credential::from_password(&form.password), |c, id| {

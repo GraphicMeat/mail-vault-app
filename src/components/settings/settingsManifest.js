@@ -35,6 +35,8 @@ import {
   Gauge,
   SlidersHorizontal,
   MonitorSmartphone,
+  Monitor,
+  Database,
 } from 'lucide-react';
 import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 
@@ -127,6 +129,7 @@ export const SETTINGS_TILE_COLORS = Object.freeze({
   portable: TILE.amber,
   'time-capsule': TILE.indigo,
   privacy: TILE.sky,
+  'desktop-more': TILE.gray,
   security: TILE.sky,
   tracking: TILE.red,
   encryption: TILE.indigo,
@@ -310,7 +313,6 @@ export const settingSearchGroups = [
   { id: 'storage', settings: [
     ['settings.storage.downloadMode', 'download mode on demand keep recent index only hoarder offline cache duration local email caching how long keep'],
     ['settings.storage.keepWindow', 'keep mail offline copies months year window cache duration how long'],
-    ['settings.storage.advancedCustomStorageFolder', 'storage location folder custom move vault where files kept'],
     ['settings.storage.addCleanupRule', 'cleanup rule automatic delete archive old emails age folder schedule'],
     ['settings.storage.storageStatus', 'storage usage space used disk size'],
     ['settings.storage.formatLabel', 'message format maildir jmap eml json records blobs convert conversion old files kept aside reclaim space'],
@@ -401,7 +403,7 @@ export const settingSearchGroups = [
     ['settings.backup.restore.importOutlookThunderbird', 'import outlook thunderbird pst ost olm profile migrate move mail from another app'],
   ] },
   { id: 'backup', section: 'config', sectionKey: 'settings.backup.backupSettings', settings: [
-    ['settings.mailLocation.whereMailStored', 'storage location where mail stored folder move backup'],
+    ['settings.mailLocation.whereMailStored', 'storage location where mail stored folder custom move vault files kept backup'],
     ['settings.backup.config.storageLabel', 'backup storage where folder drive second copy external scope what back up all emails'],
   ] },
   { id: 'backup', section: 'schedule', sectionKey: 'settings.backup.backupSchedule', settings: [
@@ -472,12 +474,13 @@ export const MOBILE_PAGES = {
   'network-activity': true,
   billing: true,
   language: true,
-  daemon: true,
+  // The phone's engine runs in the app: no helper to report on, and its action queue is its own.
+  daemon: 'desktopNotice',
   logs: true,
   help: true,
   portable: 'runs from a portable drive, which a phone cannot',
-  // Desktop features the phone will not have: in the phone's navigation in desktop's place, each
-  // opening one notice that the feature is in MailVault on desktop (DesktopNoticeView).
+  // Desktop features the phone will not have: out of the phone's navigation, listed together on its
+  // "More on desktop" page. A link or a search that names one opens its notice (DesktopNoticeView).
   cleanup: 'desktopNotice',
   'time-capsule': 'desktopNotice',
   migration: 'desktopNotice',
@@ -496,8 +499,6 @@ const NOT_ON_PHONE = {
   'menu bar (Linux desktop window)': ['workspace.menuBar'],
   'keyboard shortcuts': ['shortcuts.keyboardShortcuts', 'settings.shortcuts.enableKeyboardShortcuts'],
   'update track: the phone updates through its app store': ['settings.behavior.updateTrackTitle', 'settings.behavior.updateTrackLabel', 'settings.behavior.updateTrackCheckNow'],
-  'daemon always on: the phone has no background daemon to keep running': ['settings.daemon.alwaysOn.label'],
-  'custom storage folder: the phone keeps mail in its app container': ['settings.storage.advancedCustomStorageFolder'],
   'pointer hover: a phone has no pointer': ['settings.appearance.rowHighlight', 'settings.dataUsage.showUsageHover'],
   'storage format: the phone keeps mail in SQLite, there is no on-disk format to choose': ['settings.storage.formatLabel'],
   'runs from a portable drive, which a phone cannot': [
@@ -507,7 +508,7 @@ const NOT_ON_PHONE = {
   // Cleanup, backup, time capsule and migration are desktop-only (their pages are notices on the
   // phone); so are their settings that live on other pages.
   [DESKTOP_FEATURE]: [
-    'workspace.backupStatusLocation',
+    'workspace.backupStatusLocation', 'settings.pendingActions.title', 'settings.daemon.alwaysOn.label',
     'settings.notifications.backupNotifications', 'settings.notifications.notifyWhenBackupCompletes', 'settings.notifications.notifyWhenBackupFails',
     'settings.storage.addCleanupRule', 'settings.ai.customCategories', 'settings.ai.learnedRules',
     'settings.backup.importExport.zipHeading', 'settings.backup.restore.exportBackup', 'settings.backup.restore.importBackup',
@@ -569,7 +570,6 @@ const ON_PHONE = [
   'settings.accounts.picture', 'settings.accounts.gravatar',
   'settings.accounts.avatarColor', 'settings.accounts.accountVisible', 'settings.accounts.removeAccount',
   'settings.transfer.title', 'settings.copySettings.title',
-  'settings.pendingActions.title',
   'settings.searchIndex.bodies', 'settings.searchIndex.attachments', 'settings.searchIndex.rebuild',
   'settings.storage.keepWindow', 'settings.storage.storageStatus',
   'deletedBin.title', 'deletedBin.retention',
@@ -611,20 +611,27 @@ export const MOBILE_LABELS = Object.freeze({
   'settings.behavior.swipe.enabled': 'mobile.prefs.swipeRows',
 });
 
-/**
- * A page the phone names in its own words (`page id: phone key`): Diagnostics' first page holds
- * only the unfinished server actions on the phone (it has no daemon to show).
- */
-export const MOBILE_PAGE_LABELS = Object.freeze({
-  daemon: 'settings.pendingActions.title',
-});
+/** A page the phone names in its own words (`page id: phone key`). */
+export const MOBILE_PAGE_LABELS = Object.freeze({});
 
 /** The phone has this page or setting (a desktop-notice page is not a phone feature). */
 export const onPhone = decision => decision === true;
 /** The page is a desktop-notice page on the phone. */
 export const onPhoneNotice = decision => decision === DESKTOP_NOTICE;
-/** The page is in the phone's navigation: on the phone, or its desktop notice. */
-export const inPhoneNav = decision => onPhone(decision) || onPhoneNotice(decision);
+/** The phone's search finds the page by name: on the phone, or its desktop notice. */
+export const phoneFindsPage = decision => onPhone(decision) || onPhoneNotice(decision);
+/** The phone's own page: every feature that is in MailVault on desktop only, in one place. */
+export const desktopMoreTab = { id: 'desktop-more', labelKey: 'settings.desktopMore.title', icon: Monitor };
+/** What that page lists: whole pages, then the desktop-only parts of pages the phone has. */
+export const desktopMoreFeatures = [
+  ...['backup', 'time-capsule', 'cleanup', 'migration', 'portable', 'daemon'].map(id => tabsById[id]).filter(Boolean),
+  { id: 'storage-cleanup', labelKey: 'settings.storage.autoCleanupHeading', icon: Clock },
+  { id: 'storage-format', labelKey: 'settings.storage.formatLabel', icon: Database },
+];
+const phoneEntry = tab => (tab.pages ? tab.pages.some(id => onPhone(MOBILE_PAGES[id])) : onPhone(MOBILE_PAGES[tab.id]));
+/** A desktop navigation as the phone draws it: only the pages it has, no empty group. */
+export const phoneSections = sections => sections.map(section => ({ ...section, tabs: section.tabs.filter(phoneEntry) })).filter(section => section.tabs.length);
+export const phoneFooter = tabs => [...tabs.filter(phoneEntry), desktopMoreTab];
 // ---- Regular and Advanced -------------------------------------------------------------------
 //
 // Settings opens in Regular: a few destinations, each with its everyday controls only (curated
@@ -741,9 +748,13 @@ export function searchSettings(t, query, pages = searchPages) {
  * phone's label (`MOBILE_LABELS`; `settingKey` then keeps desktop's key, the decision's). A
  * desktop-notice page is found by its own name and opens its notice; its settings are not.
  */
-export const mobileSearchPages = searchPages.filter(page => (page.keywords
+export const mobileSearchPages = searchPages.map(page => {
+  // A host found by its own name opens the first of its pages the phone has.
+  const host = !page.keywords && page.labelKey !== tabsById[page.id]?.labelKey && hostOf[page.id];
+  return host ? { ...page, id: host.pages.find(id => onPhone(MOBILE_PAGES[id])) || page.id } : page;
+}).filter(page => (page.keywords
   ? onPhone(MOBILE_PAGES[page.id]) && onPhone(MOBILE_SETTINGS[page.labelKey])
-  : inPhoneNav(MOBILE_PAGES[page.id])))
+  : phoneFindsPage(MOBILE_PAGES[page.id])))
   .map(page => {
     if (page.keywords) {
       return MOBILE_LABELS[page.labelKey] ? { ...page, settingKey: page.labelKey, labelKey: MOBILE_LABELS[page.labelKey] } : page;

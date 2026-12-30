@@ -13,6 +13,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { t, useT  } from '../../i18n/index.js';
+import { formatCount } from '../../utils/formatCount';
 import { send } from '../../services/transport';
 import * as mboxUpload from '../../services/mboxUpload';
 import MboxImportDialog from './MboxImportDialog';
@@ -150,14 +151,14 @@ export default function BackupRestore({ onUpgrade }) {
       }
 
       if (result?.complete !== true || !Array.isArray(result.newAccounts)) {
-        throw new Error('Backup import incomplete');
+        throw new Error(t('settings.backup.restore.incomplete'));
       }
       // A complete import still needs its native metadata transaction before
       // settings or reload. The exact descriptors and private intent must
       // reach the daemon unchanged.
       if (result.newAccounts.length > 0) {
         if (typeof result.importIntentId !== 'string' || !result.importIntentId) {
-          throw new Error('Backup import incomplete');
+          throw new Error(t('settings.backup.restore.incomplete'));
         }
         const db = await import('../../services/db');
         await db.completeZipImportAccounts(result.newAccounts, result.importIntentId);
@@ -175,7 +176,7 @@ export default function BackupRestore({ onUpgrade }) {
 
       await refreshDemoMailbox(visibleAccounts[0]?.id);
 
-      setTimeout(() => {
+      setTimeout(async () => {
         useMailStore.getState().dismissExportProgress();
         let msg = t('settings.backup.restore.restored', {
           emails: t('common.emailCount', { count: result.emailCount }),
@@ -187,7 +188,7 @@ export default function BackupRestore({ onUpgrade }) {
         if (isDemo) {
           alert(`${msg}\n\n${t('settings.backup.restore.demoSession')}`);
         } else {
-          alert(`${msg}\n\n${t('settings.backup.restore.reloadsOnClose')}`);
+          await alert(`${msg}\n\n${t('settings.backup.restore.reloadsOnClose')}`);
           window.location.reload();
         }
       }, 1500);
@@ -366,7 +367,7 @@ export default function BackupRestore({ onUpgrade }) {
       const filed = (result.folders || []).filter(f => f.imported > 0).map(f => f.mailbox);
       const targetMailbox = filed.length ? filed.join(', ') : (result.mailbox || options.mailbox || 'INBOX');
       const account = targetAccount?.email || t('settings.backup.restore.yourAccount');
-      setTimeout(() => {
+      setTimeout(async () => {
         useMailStore.getState().dismissExportProgress();
         let message = newFolder
           ? t('settings.backup.restore.mboxImportedToLocalFolder', { result: result.emailCount, folder: newFolder, targetAccount: account })
@@ -375,7 +376,7 @@ export default function BackupRestore({ onUpgrade }) {
         // Messages the daemon could not write (a folder the disk refuses, a full disk).
         if (result.failedCount > 0) message += `\n\n${t('settings.backup.restore.mboxFailedToImport', { failed: result.failedCount })}`;
         if (isDemo) alert(`${message}\n\n${t('settings.backup.restore.demoSession')}`);
-        else { alert(message); if (!newFolder) window.location.reload(); }
+        else { await alert(message); if (!newFolder) window.location.reload(); }
       }, 1500);
     } catch (error) {
       console.error('MBOX import error:', error);

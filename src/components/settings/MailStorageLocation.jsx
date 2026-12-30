@@ -66,7 +66,7 @@ export default function MailStorageLocation({ readOnly = false, title, descripti
   const handleMove = async () => {
     setError(''); setNotice('');
     try {
-      const selected = await pickFolder(t('settings.mailLocation.chooseWhereToStore'));
+      const selected = await pickFolder(t('settings.mailLocation.pickStore'));
       if (!selected) return;
 
       const info = await api.vaultInspectFolder(selected);
@@ -100,13 +100,13 @@ export default function MailStorageLocation({ readOnly = false, title, descripti
   const handleAdopt = async () => {
     setError(''); setNotice('');
     try {
-      const selected = await pickFolder(t('settings.mailLocation.selectMailFolder'));
+      const selected = await pickFolder(t('settings.mailLocation.pickExisting'));
       if (!selected) return;
       setBusy('adopt');
       setVaultStatus(await api.vaultAdopt(selected));
       setNotice(t('settings.mailLocation.nowReadingMailFolder'));
     } catch (e) {
-      setError(errorMessage(e) || t('settings.mailLocation.folderUnusable'));
+      setError(errorMessage(e) || t('settings.mailLocation.useFailed'));
     } finally {
       setBusy(null);
     }

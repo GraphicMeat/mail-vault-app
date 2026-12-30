@@ -247,7 +247,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
       </div>
     ) : (
       <div className="py-3 text-sm text-mail-text-muted italic">
-        <AddressText text={email.text || email.textBody || email.snippet || email.subject || t('common.noContent')} accountId={email?._accountId} readOnly={readOnly} />
+        <AddressText text={email.text || email.textBody || email.snippet || email.subject || t('email.noContent')} accountId={email?._accountId} readOnly={readOnly} />
       </div>
     );
   }
@@ -280,7 +280,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
               className="w-full border-0"
               style={{ minHeight: '100px', display: 'block', maxWidth: '100%' }}
               sandbox="allow-same-origin allow-popups allow-scripts"
-              title={t('viewer.emailFrom', { name: pa(getSenderName(email), 'name') })}
+              title={t('email.fromTitle', { name: pa(getSenderName(email), 'name') })}
             />
           )}
         </div>
@@ -293,7 +293,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
             color: emailColors.text,
           }}
         >
-          <AddressText text={bodyWithoutSig || t('common.noContent')} accountId={email?._accountId} readOnly={readOnly} />
+          <AddressText text={bodyWithoutSig || t('email.noContent')} accountId={email?._accountId} readOnly={readOnly} />
           {signature && signatureDisplay !== 'always-hide' && (
             showSigInline
               ? (
@@ -443,7 +443,7 @@ const ThreadEmailItem = React.memo(function ThreadEmailItem({ email, thread = nu
         setRawError(error);
       } catch (err) {
         console.error('[ThreadEmailItem] Failed to load raw source:', err);
-        setRawError(t('viewer.sourceUnreadable'));
+        setRawError(t('email.vaultReadFailed'));
       } finally {
         setLoadingRaw(false);
       }

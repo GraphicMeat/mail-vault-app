@@ -142,7 +142,7 @@ describe('Billing code sign-in fills the code in', () => {
     fireEvent.click(screen.getByRole('button', { name: /Email me a code/i }));
     await screen.findByTestId('billing-code-form');
     fireEvent.click(screen.getByRole('button', { name: /Sign out/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Sign Out$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Sign out$/ }));
     await waitFor(() => expect(watch.stopSigninWatch).toHaveBeenCalled());
   });
 

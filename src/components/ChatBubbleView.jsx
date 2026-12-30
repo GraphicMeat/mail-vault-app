@@ -839,7 +839,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
                 )
               ) : (
                 <div className="whitespace-pre-wrap break-words text-sm">
-                  <AddressText text={mergedEmail.text || mergedEmail.textBody || t('common.noContent')} accountId={mergedEmail?._accountId} />
+                  <AddressText text={mergedEmail.text || mergedEmail.textBody || t('email.noContent')} accountId={mergedEmail?._accountId} />
                 </div>
               )}
             </div>
@@ -929,7 +929,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
           ) : (
             <div className="px-4 py-3 flex flex-col gap-2">
               <p className={`text-sm italic ${fromUser ? 'text-white/70' : 'text-mail-text-muted'}`}>
-                <AddressText text={email.text || email.textBody || email.snippet || email.subject || t('common.noContent')} accountId={mergedEmail?._accountId} />
+                <AddressText text={email.text || email.textBody || email.snippet || email.subject || t('email.noContent')} accountId={mergedEmail?._accountId} />
               </p>
               <button
                 onClick={handleOpenFullView}

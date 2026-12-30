@@ -1,8 +1,8 @@
 import React from 'react';
+import { useT } from '../i18n/index.js';
 import { motion } from 'framer-motion';
 import { useSenderInsights } from '../hooks/useSenderInsights';
 import { formatDateOnly } from '../utils/dateFormat';
-import { useT } from '../i18n/index.js';
 import { Private } from './privacy/Private';
 
 // `masked`: the value names people (subjects, account addresses).
@@ -41,15 +41,15 @@ export function SenderInsightsPanel({ senderEmail, email = null }) {
         <div className="space-y-0.5">
           <StatRow
             label={t('senderInsights.exchanged')}
-            value={t('senderInsights.exchangedCounts', { received: totalReceived, sent: totalSent, total })}
+            value={t('senderInsights.exchangedValue', { received: totalReceived, sent: totalSent, total })}
           />
           {firstDate && (
             <StatRow label={t('mobile.sender.firstContact')} value={formatDate(firstDate)} />
           )}
           {lastDate && (
-            <StatRow label={t('contacts.sort.last')} value={formatDate(lastDate)} />
+            <StatRow label={t('senderInsights.lastContact')} value={formatDate(lastDate)} />
           )}
-          <StatRow label={t('mobile.sender.frequency')} value={frequency} />
+          <StatRow label={t('mobile.sender.frequency')} value={frequency ? t('mobile.sender.perMonth', { n: frequency }) : t('mobile.sender.lessThanMonthly')} />
           {topSubjects.length > 0 && (
             <StatRow
               label={t('senderInsights.topics')}
@@ -59,7 +59,7 @@ export function SenderInsightsPanel({ senderEmail, email = null }) {
           )}
           {accountsUsed.length >= 2 && (
             <StatRow
-              label={t('mobile.sender.seenIn')}
+              label={t('senderInsights.accounts')}
               value={accountsUsed.join(', ')}
               masked
             />

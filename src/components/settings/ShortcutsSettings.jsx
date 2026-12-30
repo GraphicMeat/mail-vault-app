@@ -202,7 +202,7 @@ export function ShortcutsSettings({ active = true }) {
                           </span>
                           <div className="flex items-center gap-2">
                             {duplicate && (
-                              <span className="text-xs text-mail-warning" title={t('settings.shortcuts.alsoBoundTo', { action: SHORTCUT_ACTION_LABELS[duplicate] })}>
+                              <span className="text-xs text-mail-warning" title={t('settings.shortcuts.alsoBound', { action: SHORTCUT_ACTION_LABELS[duplicate] })}>
                                 {t('settings.shortcuts.duplicate')}
                               </span>
                             )}

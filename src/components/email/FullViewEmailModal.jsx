@@ -220,7 +220,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   // click handler already knows what to do with.
   const fullKey = emailScopeKey(email, useMailStore.getState());
   const fullBody = useMemo(
-    () => replaceCidUrls(email.html || plainTextBodyHtml(email.text || email.textBody || t('common.noContent')), email.attachments),
+    () => replaceCidUrls(email.html || plainTextBodyHtml(email.text || email.textBody || t('email.noContent')), email.attachments),
     [email],
   );
   // Flagged links are marked here as in every other reader: without the link

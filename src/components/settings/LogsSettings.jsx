@@ -37,7 +37,7 @@ export function LogsSettings() {
       setLogs(logContent);
     } catch (error) {
       console.error('Failed to load logs:', error);
-      setLogs(t('settings.logs.failedLoadLogs') + error);
+      setLogs(t('settings.logs.loadFailed', { error: error?.message || String(error) }));
     } finally {
       setLoadingLogs(false);
     }

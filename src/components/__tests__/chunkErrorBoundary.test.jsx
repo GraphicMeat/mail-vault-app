@@ -36,7 +36,7 @@ describe('ChunkErrorBoundary', () => {
 
   it('does not blame an update for an error the overlay threw itself', () => {
     const text = openWith(new TypeError("null is not an object (evaluating 'e.cached')"));
-    expect(text).toContain('Compose could not open');
+    expect(text).toContain('This part of the app could not open');
     expect(text).toContain('Something went wrong');
     expect(text).not.toContain('failed to load from disk');
   });

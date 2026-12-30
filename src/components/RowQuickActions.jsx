@@ -186,21 +186,24 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
     pickSnooze: event => setSnoozeRect(event.currentTarget.getBoundingClientRect()),
     spam: () => useMailStore.getState().moveEmails(keys, junkPath),
     // Only the members that are in spam: a thread can span folders.
-    notSpam: () => useMailStore.getState().moveEmails(facts.spamKeys, 'INBOX')
-      .catch(error => useMailStore.setState({ error: t('list.moveFailed', { err: error?.message || error }) })),
+    notSpam: () => useMailStore.getState().moveEmails(facts.spamKeys, 'INBOX'),
     export: () => useExportStore.getState().openExport({ messages: exportEmails }),
-    exportEml: () => exportEml(emails, state).catch(error => useMailStore.setState({ error: tErr(error) })),
+    exportEml: () => exportEml(emails, state),
     unsubscribe: () => useUnsubscribeStore.getState().request(unsubscribe),
     goToMailbox: () => goToMessage(facts.goTo.email),
     // Every message of the row whose server copy is gone, in one daemon call.
-    putBack: () => putBackOnServer(facts.putBack).catch(error => useMailStore.setState({ error: tErr(error) })),
+    putBack: () => putBackOnServer(facts.putBack),
     openInWindow: () => openEmailInWindow(newest),
   };
   // One entry's descriptor. Also what a trackpad swipe runs an action through
   // (utils/rowActionRegistry.js), whether or not the row's menu lists it.
   const describe = entry => ({
     ...describeQuickAction('row', entry, facts, ctx),
-    onActivate: preview ? () => {} : event => runMessageAction(entry, actionCtx, event),
+    onActivate: preview ? () => {} : event => runMessageAction(entry, actionCtx, event).catch(error => {
+      const key = { spam: 'list.spamFailed', move: 'list.moveFailed', notSpam: 'list.moveFailed' }[entry.action];
+      const err = tErr(error);
+      useMailStore.setState({ error: key ? t(key, { err }) : err });
+    }),
   });
   // A thread's toggle offers both directions, as two entries of their own.
   // Only the menu's copy: describe() keeps toggleRead for the swipe registry.

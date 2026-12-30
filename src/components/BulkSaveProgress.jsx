@@ -52,19 +52,19 @@ const MODE_CONFIG = () => ({
     icon: HardDrive,
     activeLabel: tr('bulk.save.archivingEmails'),
     successLabel: tr('bulk.save.archivedSuccessfully'),
-    errorLabel: (n) => tr('bulk.save.archivedWithErrors', { count: n }),
+    errorLabel: (n) => tr('bulk.save.finishedWithErrors', { total: n }),
   },
   export: {
     icon: Download,
     activeLabel: tr('bulk.save.exportingBackup'),
     successLabel: tr('bulk.save.backupExported'),
-    errorLabel: (n) => tr('bulk.save.exportedWithErrors', { count: n }),
+    errorLabel: (n) => tr('bulk.save.finishedWithErrors', { total: n }),
   },
   import: {
     icon: Upload,
     activeLabel: tr('bulk.save.importingBackup'),
     successLabel: tr('bulk.save.backupImported'),
-    errorLabel: (n) => tr('bulk.save.importedWithErrors', { count: n }),
+    errorLabel: (n) => tr('bulk.save.finishedWithErrors', { total: n }),
   },
   move: {
     icon: FolderSymlink,
@@ -206,7 +206,7 @@ function BulkSaveProgressInner({ progress, onDismiss, onCancel, mode = 'archive'
           {/* Error count */}
           {errors > 0 && (
             <div className="mt-2 text-xs text-mail-danger">
-              {t('settings.migration.emailsFailedCount', { count: errors })}
+              {t('bulk.save.failedCount', { total: errors })}
             </div>
           )}
         </div>

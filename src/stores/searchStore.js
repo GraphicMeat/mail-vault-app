@@ -154,7 +154,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
     // The rows on screen are the last run's, kept until this one's first frame.
     searchStale: false,
     searchFallback: null,
-    searchError: null,
+    searchError: null, searchFailedFolders: null,
     // { query, sender, label } when nothing matched as typed and the rows are for the closest
     // words instead (core `close_match`), else null.
     searchCloseMatch: null,
@@ -204,7 +204,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         searchActive: true,
         isSearching: false,
         searchProgress: null,
-        searchError: null,
+        searchError: null, searchFailedFolders: null,
         searchCloseMatch: null,
         searchFallback: null,
         searchIndexCoverage: null,
@@ -363,7 +363,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         searchProgress: null,
         searchIndexCoverage: null,
         searchFallback: null,
-        searchError: null,
+        searchError: null, searchFailedFolders: null,
         searchCloseMatch: null,
       });
       if (!hasCriteria) return;
@@ -473,7 +473,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         searchProgress: null,
         searchIndexCoverage: null,
         searchFallback: null,
-        searchError: null,
+        searchError: null, searchFailedFolders: null,
         searchCloseMatch: null,
         searchStartedAt: null,
         searchDurationMs: null,

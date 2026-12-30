@@ -201,7 +201,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         setManualStatus('idle');
       } else if (result.status === 'degraded') {
         setManualStatus('degraded');
-        setManualError(result.message || t('settings.backup.account.externalFailedSome'));
+        setManualError(result.message || t('settings.backup.account.degraded'));
         setTimeout(() => setManualStatus('idle'), 5000);
       } else {
         setManualStatus('error');
@@ -387,7 +387,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                     <CheckCircle2 size={12} /> {t('settings.backup.account.success')}
                   </span>
                 ) : entry.success && entry.externalCopyOk === false ? (
-                  <span className="text-mail-warning flex items-center gap-1" title={entry.externalCopyError ? tErr(entry.externalCopyError) : t('settings.backup.account.externalCopyFailed')}>
+                  <span className="text-mail-warning flex items-center gap-1" title={entry.externalCopyError ? tErr(entry.externalCopyError) : t('settings.backup.account.externalFailed')}>
                     <AlertCircle size={12} /> {t('settings.backup.account.partial')}
                   </span>
                 ) : (
@@ -438,7 +438,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
           </div>
         </div>
         {isPaidUser && !globalEnabled ? (
-          <div aria-label={`${t('settings.backup.schedule.automaticBackup')}: ${pa(account.email, 'email')}`}>
+          <div aria-label={t('settings.backup.account.enableScheduleFor', { account: pa(account.email, 'email') })}>
             <ToggleSwitch label={`${t('settings.backup.schedule.automaticBackup')}: ${pa(account.email, 'email')}`} active={config.enabled} onClick={handleToggle} />
           </div>
         ) : !isPaidUser && upsellBackupShown && onUpgrade ? (

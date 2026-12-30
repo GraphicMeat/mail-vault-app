@@ -64,7 +64,7 @@ export function OriginalEmailModal({ email, onClose }) {
           {/* Body */}
           <div className="p-5 overflow-y-auto min-h-0 flex-1">
             <pre className="whitespace-pre-wrap break-words text-sm text-mail-text font-sans">
-              {email?.text || email?.textBody || t('common.noContent')}
+              {email?.text || email?.textBody || t('email.noContent')}
             </pre>
           </div>
 

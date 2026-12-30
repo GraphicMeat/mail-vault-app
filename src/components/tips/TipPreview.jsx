@@ -8,7 +8,7 @@
 // folders and newest messages, masked as the list masks them. The app icons
 // are the icon pictures Settings offers.
 import React, { useEffect, useMemo } from 'react';
-import { useT } from '../../i18n/index.js';
+import { t, useT } from '../../i18n/index.js';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { getAccountColor, getAccountInitial } from '../../utils/accountAvatar';

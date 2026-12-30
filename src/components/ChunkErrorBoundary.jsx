@@ -53,7 +53,7 @@ export class ChunkErrorBoundary extends React.Component {
         // A chunk that failed to load can be the one a dialog was opening, so
         // this has to sit above every other layer.
         z={Z.fatal}
-        title={t('chunkError.title', { name: this.props.name })}
+        title={t('chunkError.title')}
         icon={
           <div className="w-10 h-10 rounded-full bg-mail-warning-tint flex items-center justify-center flex-shrink-0">
             <AlertTriangle size={20} className="text-mail-warning" />

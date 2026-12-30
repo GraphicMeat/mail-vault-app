@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { vaultClause, describeServerDelete, describePurge, describeReaderPurge, describeReaderDelete, serverDeleteClause } from '../custodyCopy';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { t } from '../../i18n/index.js';
+import { describeVaultRemoval, vaultClause, describeServerDelete, describePurge, describeReaderPurge, describeReaderDelete, serverDeleteClause } from '../custodyCopy';
 
 // The bug this replaced: every "Delete from server" confirmation said "This
 // cannot be undone", whether or not a vault copy existed. These assertions
@@ -167,5 +168,33 @@ describe('describeReaderPurge', () => {
 
   it('offers nothing when nothing holds it', () => {
     expect(describeReaderPurge({}, 1)).toBeNull();
+  });
+});
+
+// The phone keeps everything it deletes in Deleted emails for a while, a purge included.
+describe('on the phone', () => {
+  beforeEach(() => vi.stubEnv('ARIA_PHONE', true));
+  afterEach(() => vi.unstubAllEnvs());
+  const kept = t('mobile.custody.keptInBin'), purge = `${t('mobile.custody.everyCopyGoes')} ${kept}`;
+
+  it('never calls a delete final', () => {
+    expect(describeServerDelete(1, 0)).toBe(`${t('custody.emailLeavesServer')} ${kept}`);
+    expect(vaultClause(3, 1)).toBe(kept);
+    expect(serverDeleteClause(1, 0, 'unknown')).toBe(t('mobile.custody.trashOrBin'));
+    expect(describeVaultRemoval(true).description).toBe(t('mobile.custody.onlyInVault'));
+    expect(describeReaderDelete({ localOnly: true })).toBe(t('mobile.custody.onlyInVault'));
+    expect(describeReaderDelete()).toBe(`${t('custody.emailLeavesServer')} ${kept}`);
+    expect(describePurge({ server: true, vault: true }).description).toBe(purge);
+    expect(describeReaderPurge({ server: true }).description).toBe(purge);
+  });
+
+  it('keeps the words of a delete that loses nothing', () => {
+    expect(vaultClause(2, 2)).toBe(t('custody.vaultKeepsCopiesPutThem'));
+    expect(serverDeleteClause(1, 0, 'trash')).toBe(t('custody.deleteMovesToTrash'));
+  });
+
+  it('shows no backup drive in the legend', async () => {
+    const { LEGEND_ENTRIES } = await import('../../components/email/stateLegend.jsx');
+    expect(LEGEND_ENTRIES().map(e => e.id)).toEqual(['legend-server', 'legend-archived', 'legend-local-only']);
   });
 });
