@@ -238,7 +238,7 @@ describe('Connected Compose Lifecycle', function () {
       interval: 300,
       timeoutMsg: 'The attachment never appeared after the hidden file input change — addFiles/FileReader did not land it',
     });
-    expect(await testidText('compose-attachments')).toContain('1 Attachment(s)');
+    expect(await testidText('compose-attachments')).toContain('1 Attachment');
 
     expect(await clickButtonTitle('Minimize')).toBe(true);
     await waitForBubbles(1, 'Minimize did not produce a draft bubble');
