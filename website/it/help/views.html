@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="it" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Crea una vista | Guida di MailVault</title>
+  <meta name="description" content="Una vista è una ricerca che resta nella barra laterale. Le nuove email corrispondenti vi compaiono da sole, e nessuna email viene spostata.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://mailvaultapp.com/it/help/views.html">
+  <meta name="theme-color" content="#6366f1">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mailvaultapp.com/it/help/views.html">
+  <meta property="og:title" content="Crea una vista | Guida di MailVault">
+  <meta property="og:description" content="Una vista è una ricerca che resta nella barra laterale. Le nuove email corrispondenti vi compaiono da sole, e nessuna email viene spostata.">
+  <meta property="og:image:alt" content="MailVault: ricerca veloce. Posta privata. Tua da conservare. Gratis per macOS, Windows e Linux, con un&#39;anteprima dell&#39;app.">
+  <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="MailVault">
+  <meta property="og:locale" content="it_IT">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Crea una vista | Guida di MailVault">
+  <meta name="twitter:description" content="Una vista è una ricerca che resta nella barra laterale. Le nuove email corrispondenti vi compaiono da sole, e nessuna email viene spostata.">
+  <meta name="twitter:image:alt" content="MailVault: ricerca veloce. Posta privata. Tua da conservare. Gratis per macOS, Windows e Linux, con un&#39;anteprima dell&#39;app.">
+  <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta name="twitter:site" content="@GraphicMeat">
+
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+
+  <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tailwind.css?v=11">
+
+  <style>
+    .glass {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .dark .glass {
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    /* The banner nav is fixed, so a #question link would land under it. */
+    .mv-anchor { scroll-margin-top: 8rem; }
+  </style>
+
+    <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://mailvaultapp.com/help/views.html">
+  <link rel="alternate" hreflang="de" href="https://mailvaultapp.com/de/help/views.html">
+  <link rel="alternate" hreflang="fr" href="https://mailvaultapp.com/fr/help/views.html">
+  <link rel="alternate" hreflang="es" href="https://mailvaultapp.com/es/help/views.html">
+  <link rel="alternate" hreflang="it" href="https://mailvaultapp.com/it/help/views.html">
+  <link rel="alternate" hreflang="ja" href="https://mailvaultapp.com/ja/help/views.html">
+  <link rel="alternate" hreflang="ko" href="https://mailvaultapp.com/ko/help/views.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://mailvaultapp.com/zh/help/views.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/help/views.html">
+  <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/help/views.html">
+  <!-- /i18n:alternates -->
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
+<link rel="stylesheet" href="/assets/english-content.css?v=5">
+<link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=1">
+</head>
+
+<body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Vai al contenuto</a>
+
+  <!-- Navigation -->
+  <header class="mv-header">
+<div class="mv-wrap mv-nav">
+<div class="mv-brand-family"><a class="mv-brand" href="/it/" aria-label="Pagina iniziale di MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">di Graphic Meat</a></div>
+<nav class="mv-navlinks" aria-label="Navigazione principale"><a href="/it/features.html">Funzioni</a><a href="/it/pricing.html">Prezzi</a><a href="/it/faq.html">FAQ</a>
+</nav>
+<div class="mv-navtools">
+<div class="mv-nav-social"><a class="mv-social" href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener" aria-label="Metti una stella a MailVault su GitHub" title="Metti una stella a MailVault su GitHub"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span class="mv-social-count" data-github-stars hidden></span></a><button type="button" class="mv-social mv-love" data-vote aria-pressed="false" aria-label="Manda un cuore a MailVault" title="Manda un cuore a MailVault"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.3-9.5C1.5 7.4 3.8 4 7.2 4c2.1 0 3.8 1.1 4.8 2.8C13 5.1 14.7 4 16.8 4c3.4 0 5.7 3.4 4.5 7-1.7 4.9-9.3 9.5-9.3 9.5Z"/></svg><span class="mv-social-count" data-vote-count hidden></span></button></div>
+<details class="mv-language" translate="no">
+<summary aria-label="Scegli lingua"><svg class="mv-language-globe" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="mv-language-name">Italiano</span><span class="mv-language-code" aria-hidden="true">IT</span><svg class="mv-language-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+</summary>
+<ul>
+<li><a data-i18n-abs href="/help/views.html" lang="en" hreflang="en" translate="no"><span class="mv-language-flag" aria-hidden="true">🇬🇧</span><span>English</span></a>
+</li>
+<li><a data-i18n-abs href="/de/help/views.html" lang="de" hreflang="de" translate="no"><span class="mv-language-flag" aria-hidden="true">🇩🇪</span><span>Deutsch</span></a>
+</li>
+<li><a data-i18n-abs href="/fr/help/views.html" lang="fr" hreflang="fr" translate="no"><span class="mv-language-flag" aria-hidden="true">🇫🇷</span><span>Français</span></a>
+</li>
+<li><a data-i18n-abs href="/es/help/views.html" lang="es" hreflang="es" translate="no"><span class="mv-language-flag" aria-hidden="true">🇪🇸</span><span>Español</span></a>
+</li>
+<li><a data-i18n-abs href="/it/help/views.html" lang="it" hreflang="it" translate="no" aria-current="page"><span class="mv-language-flag" aria-hidden="true">🇮🇹</span><span>Italiano</span></a>
+</li>
+<li><a data-i18n-abs href="/ja/help/views.html" lang="ja" hreflang="ja" translate="no"><span class="mv-language-flag" aria-hidden="true">🇯🇵</span><span>日本語</span></a>
+</li>
+<li><a data-i18n-abs href="/ko/help/views.html" lang="ko" hreflang="ko" translate="no"><span class="mv-language-flag" aria-hidden="true">🇰🇷</span><span>한국어</span></a>
+</li>
+<li><a data-i18n-abs href="/zh/help/views.html" lang="zh-Hans" hreflang="zh-Hans" translate="no"><span class="mv-language-flag" aria-hidden="true">🇨🇳</span><span>简体中文</span></a>
+</li>
+<li><a data-i18n-abs href="/pt-br/help/views.html" lang="pt-BR" hreflang="pt-BR" translate="no"><span class="mv-language-flag" aria-hidden="true">🇧🇷</span><span>Português (Brasil)</span></a>
+</li>
+</ul>
+</details>
+<button class="mv-theme" aria-label="Cambia tema colore" title="Cambia tema colore"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg></button>
+<a class="mv-button mv-secondary mv-nav-download" href="/demo/?lang=it" target="_blank" rel="noopener" aria-label="Apri la demo di MailVault in una nuova finestra">Demo</a><a class="mv-button mv-nav-download" href="/it/get-started.html?plan=free">Download</a>
+<details class="mv-mobile-menu">
+<summary><svg class="mv-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="mv-menu-label">Menu</span></summary>
+<nav aria-label="Navigazione mobile"><a href="/it/features.html">Funzioni</a><a href="/it/pricing.html">Prezzi</a><a href="/it/faq.html">FAQ</a><a href="/demo/?lang=it" target="_blank" rel="noopener" aria-label="Apri la demo di MailVault in una nuova finestra">Prova la demo</a><a href="/it/get-started.html?plan=free">Scarica gratis</a>
+<button type="button" class="mv-theme mv-menu-theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg><span>Cambia tema colore</span></button></nav>
+</details>
+</div>
+</div>
+<svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
+
+  <!-- Content -->
+  <div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar hp-side" open><summary>Tutti gli argomenti della guida</summary><nav aria-label="Argomenti della guida"><a href="/it/help/" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Guida di MailVault</a><details><summary>Per iniziare</summary><a href="/it/help/add-account.html">Aggiungi un account email</a><a href="/it/help/get-around.html">Orientati in MailVault</a><a href="/it/help/phone-setup.html">Configura il telefono</a><a href="/it/help/import-mail.html">Importa le vecchie email</a><a href="/it/help/premium.html">Passa a Premium</a></details><details><summary>Leggere le email</summary><a href="/it/help/message-list.html">Usa l'elenco dei messaggi</a><a href="/it/help/conversations.html">Leggi una conversazione</a><a href="/it/help/chat-view.html">Leggi la posta come una chat</a><a href="/it/help/read-email.html">Leggi un'email</a><a href="/it/help/attachments.html">Apri e salva gli allegati</a><a href="/it/help/accounts-and-folders.html">Gestisci account e cartelle</a><a href="/it/help/notifications.html">Scegli le notifiche</a></details><details><summary>Scrivere e inviare</summary><a href="/it/help/compose.html">Scrivi un'email</a><a href="/it/help/signatures.html">Aggiungi una firma</a><a href="/it/help/templates.html">Riusa una risposta</a><a href="/it/help/ai-writing.html">Riscrivi con l'IA</a><a href="/it/help/send-later.html">Invia un'email più tardi</a><a href="/it/help/follow-up.html">Fatti ricordare le mancate risposte</a><a href="/it/help/undo.html">Annulla un'azione</a></details><details open><summary>Trovare e organizzare</summary><a href="/it/help/search.html">Cerca nella posta</a><a href="/it/help/views.html" aria-current="page">Crea una vista</a><a href="/it/help/tags.html">Metti un tag a un'email</a><a href="/it/help/custom-fields.html">Aggiungi i tuoi campi</a><a href="/it/help/snooze.html">Posticipa un'email</a><a href="/it/help/bookmarks.html">Tieni le email a portata di mano</a><a href="/it/help/select-and-bulk.html">Seleziona molte email</a><a href="/it/help/move-archive-delete.html">Sposta, archivia o elimina</a><a href="/it/help/quick-actions.html">Cambia pulsanti e scorrimenti</a><a href="/it/help/unsubscribe.html">Annulla l'iscrizione a un mittente</a><a href="/it/help/cleanup.html">Fai pulizia tra le vecchie email</a></details><details><summary>Conservare le email</summary><a href="/it/help/vault-and-offline.html">Tieni le email nella tua cassaforte</a><a href="/it/help/backup.html">Fai il backup della posta</a><a href="/it/help/restore.html">Ripristina o trasferisci le email</a><a href="/it/help/records-archive.html">Tieni un archivio con prova</a><a href="/it/help/time-capsule.html">Rivedi la posta di un giorno passato</a><a href="/it/help/portable-drive.html">Usa MailVault da un'unità esterna</a><a href="/it/help/export.html">Esporta un'email</a></details><details><summary>Sicurezza e privacy</summary><a href="/it/help/encryption.html">Cifra e firma le email</a><a href="/it/help/sender-checks.html">Controlla chi l'ha inviata</a><a href="/it/help/link-safety.html">Controlla prima un link</a><a href="/it/help/trackers-and-images.html">Blocca tracker e immagini</a><a href="/it/help/privacy.html">Nascondi il tuo schermo</a></details><details><summary>Persone e panoramica</summary><a href="/it/help/contacts.html">Gestisci i contatti</a><a href="/it/help/insights-and-explorer.html">Scopri chi riempie la tua casella</a><a href="/it/help/notes.html">Scrivi una nota per te</a><a href="/it/help/focus.html">Avvia una sessione di concentrazione</a></details><details><summary>Personalizzare e risolvere</summary><a href="/it/help/appearance.html">Cambia l'aspetto</a><a href="/it/help/keyboard-shortcuts.html">Usa la tastiera</a><a href="/it/help/settings.html">Cerca un'impostazione</a><a href="/it/help/troubleshooting.html">Risolvi un problema</a></details></nav></details><main id="main" class="mv-help-main hp-main"><nav class="mv-help-breadcrumb" aria-label="Percorso di navigazione"><a href="/it/help/">Guida</a> / Trovare e organizzare</nav>
+<h1>Crea una vista</h1>
+<p class="hp-summary">Una vista è una ricerca che resta nella barra laterale. Le nuove email corrispondenti vi compaiono da sole, e nessuna email viene spostata.</p>
+<dl class="hp-facts"><div><dt>Quando serve</dt><dd>Ripeti sempre la stessa ricerca, per esempio per un progetto, un cliente o le fatture da pagare.</dd></div><div><dt>Prezzo</dt><dd>Gratis per tre viste create da te. Altre viste sono Premium. Quelle già incluse in MailVault non contano. L'app per telefono e la versione del Mac App Store richiedono Premium o la prova gratuita.</dd></div><div><dt>Funziona su</dt><dd>Mac, Windows, Linux, iPhone, Android</dd></div></dl>
+<p class="hp-version">Questi passaggi e queste immagini si riferiscono a MailVault 2.29.0. Una versione precedente può apparire diversa.</p>
+<nav class="hp-contents" aria-label="In questa pagina"><ul><li><a href="#save">Salva una ricerca come vista</a></li><li><a href="#open">Apri una vista</a></li><li><a href="#email">Crea una vista da un'email</a></li><li><a href="#edit">Modifica, riordina o elimina una vista</a></li><li><a href="#hide">Nascondi dalla posta in arrivo le email di una vista</a></li></ul></nav>
+<section class="hp-task" id="save"><h2>Salva una ricerca come vista</h2><ol class="hp-steps"><li><span>Cerca le email che vuoi. Per esempio, digita <code translate="no">fattura</code> o <code translate="no">from:ana</code>. Vedi <a href="/it/help/search.html">Trova un'email</a>.</span></li><li><span>Per escludere una parola, metti un meno davanti, come <code translate="no">-newsletter</code>.</span></li><li><span>Sotto il campo di ricerca, seleziona <b data-app-label="views.saveSearchShort">Salva vista</b>.</span></li><li><span>Digita un nome, poi seleziona <b data-app-label="common.save">Salva</b>. La vista si apre.</span></li></ol><figure class="hp-figure"><div><a class="hp-shot hp-computer" data-help-image aria-haspopup="dialog" href="/assets/help/it/views/save-computer-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/it/views/save-computer-dark.webp"><img src="/assets/help/it/views/save-computer-light.webp" width="1380" height="1200" loading="lazy" decoding="async" alt="Una ricerca per la parola fattura, con sotto il campo del nome e il pulsante Salva per una nuova vista, sul computer · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a><a class="hp-shot hp-phone" data-help-image aria-haspopup="dialog" href="/assets/help/it/views/save-phone-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/it/views/save-phone-dark.webp"><img src="/assets/help/it/views/save-phone-light.webp" width="786" height="1701" loading="lazy" decoding="async" alt="Una ricerca per la parola fattura, con sotto il campo del nome e il pulsante Salva per una nuova vista, sul telefono · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a></div><figcaption>Sul computer e sul telefono. I numeri corrispondono ai passaggi. <span translate="no">MailVault version 2.29.0</span></figcaption></figure></section>
+<section class="hp-task" id="open"><h2>Apri una vista</h2><ol class="hp-steps"><li><span>Trova <b data-app-label="views.section">Viste</b> nella barra laterale. Sul telefono, seleziona prima le tre linee in alto.</span></li><li><span>Seleziona la vista. Si apre con le sue email della posta in arrivo.</span></li><li><span>Seleziona di nuovo la vista per vedere le sue email da tutte le cartelle.</span></li></ol><p class="hp-after"><b data-app-label="views.section">Viste</b> non c'è nella barra laterale? Una nuova installazione sul computer le nasconde. Seleziona i tre puntini in cima alla barra laterale, poi <b data-app-label="sidebar.customize.open">Personalizza barra laterale…</b> Seleziona l'occhio accanto a <b data-app-label="views.section">Viste</b>.</p></section>
+<section class="hp-task" id="email"><h2>Crea una vista da un'email</h2><ol class="hp-steps"><li><span>Apri l'email. Accanto al nome del mittente, seleziona la bacchetta magica.</span></li><li><span>Seleziona delle parole dell'email, oppure il mittente sotto <b data-app-label="viewBuilder.senders">Mittenti</b>.</span></li><li><span>Seleziona <b data-app-label="viewBuilder.newView">Nuova vista</b>. MailVault crea la vista e le dà il nome della tua prima parola o del mittente.</span></li></ol><p class="hp-after">Per aggiungere a una vista che hai già, sceglila nell'elenco e seleziona <b data-app-label="viewBuilder.addTo">Aggiungi alla vista</b>. <b data-app-label="viewBuilder.showSenders">Chi invia la posta di questa vista</b> elenca i suoi mittenti. Seleziona <b data-app-label="viewBuilder.block">Blocca</b> per escluderne uno, o <b data-app-label="viewBuilder.allow">Consenti</b> per riammetterlo.</p><figure class="hp-figure"><div><a class="hp-shot hp-computer" data-help-image aria-haspopup="dialog" href="/assets/help/it/views/email-computer-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/it/views/email-computer-dark.webp"><img src="/assets/help/it/views/email-computer-light.webp" width="1380" height="1280" loading="lazy" decoding="async" alt="Il pannello in un'email aperta con parole e mittenti da scegliere e il pulsante Nuova vista, sul computer · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a><a class="hp-shot hp-phone" data-help-image aria-haspopup="dialog" href="/assets/help/it/views/email-phone-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/it/views/email-phone-dark.webp"><img src="/assets/help/it/views/email-phone-light.webp" width="786" height="1701" loading="lazy" decoding="async" alt="Il pannello in un'email aperta con parole e mittenti da scegliere e il pulsante Nuova vista, sul telefono · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a></div><figcaption>Sul computer e sul telefono. I numeri corrispondono ai passaggi. <span translate="no">MailVault version 2.29.0</span></figcaption></figure></section>
+<section class="hp-task" id="edit"><h2>Modifica, riordina o elimina una vista</h2><ol class="hp-steps"><li><span>Nella barra laterale, seleziona la matita accanto a <b data-app-label="views.section">Viste</b>. Il segno più accanto crea una nuova vista.</span></li><li><span>Seleziona una vista.</span></li><li><span>Sotto <b data-app-label="views.filter.query">Contiene</b>, digita delle parole. Un'email deve contenere tutte le parole di una casella. Le caselle unite da <b data-app-label="views.query.or">O</b> sono alternative.</span></li><li><span>Compila altro se ti serve, per esempio <b data-app-label="views.filter.sender">Mittente</b> o <b data-app-label="views.filter.within">Periodo</b>. <b data-app-label="views.preview.title">Anteprima</b> mostra che cosa trova la vista.</span></li><li><span>Seleziona <b data-app-label="common.save">Salva</b>. Per togliere la vista, seleziona <b data-app-label="common.delete">Elimina</b>, poi <b data-app-label="views.deleteConfirm">Elimina questa vista</b>.</span></li></ol><p class="hp-after">Per cambiare l'ordine, trascina una vista nell'elenco usando i suoi sei puntini. Eliminare una vista non elimina nessuna email.</p></section>
+<section class="hp-task" id="hide"><h2>Nascondi dalla posta in arrivo le email di una vista</h2><ol class="hp-steps"><li><span>Apri la posta in arrivo. Sopra l'elenco, seleziona l'icona con i cursori.</span></li><li><span>Seleziona <b data-app-label="desk.hideFromInbox">Nascondi nella posta in arrivo</b>.</span></li><li><span>Attiva <b data-app-label="list.hideViewMail">Nascondi email delle viste</b>.</span></li><li><span>Sotto <b data-app-label="list.hideViewMailConfigure">Scegli quali viste nascondere</b>, seleziona le viste.</span></li><li><span>Seleziona il pulsante blu in basso.</span></li></ol><p class="hp-after">Le email spariscono dall'elenco in tutte le cartelle, non solo nella posta in arrivo. Restano sul server, nella loro vista e nella ricerca.</p></section>
+<section class="hp-task" id="good-to-know"><h2>Buono a sapersi</h2><ul class="hp-notes"><li>Sul telefono, una vista trova solo le email che il telefono conserva offline.</li><li>Le viste non si sincronizzano tra i dispositivi. Un codice di configurazione le copia su un <a href="/it/help/phone-setup.html">nuovo telefono</a>. <b data-app-label="settings.copySettings.title">Copia le impostazioni su un altro dispositivo</b> le copia in seguito.</li><li>La pagina delle impostazioni per le viste è avanzata. Se non la vedi, attiva <b data-app-label="settings.mode.showAdvanced">Mostra impostazioni avanzate</b>.</li></ul></section>
+<section class="hp-task" id="problems"><h2>Risolvi un problema</h2><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">MailVault dice</th><th scope="col">Che cosa fare</th></tr></thead><tbody><tr><td><b data-app-label="views.unavailable.off">Attiva l’indice di ricerca per usare le viste salvate.</b></td><td>Sul computer, attiva <b data-app-label="settings.mode.showAdvanced">Mostra impostazioni avanzate</b>. Apri <b data-app-label="settings.section.settings">Impostazioni</b> &gt; <b data-app-label="settings.tab.storage">Archiviazione</b> &gt; <b data-app-label="settings.searchIndex.title">Indice di ricerca</b> e seleziona <b data-app-label="settings.searchIndex.build">Crea indice di ricerca</b>.</td></tr><tr><td><b data-app-label="views.unavailable.building">La posta è ancora in fase di indicizzazione: questa vista si completerà man mano.</b></td><td>Aspetta. La vista si riempie da sola.</td></tr></tbody></table></div></section>
+<section class="hp-task" id="settings"><h2>Impostazioni</h2><div class="hp-scroll"><table class="hp-table hp-stack"><thead><tr><th scope="col">Impostazione</th><th scope="col">Dove</th><th scope="col">Che cosa fa</th></tr></thead><tbody><tr><td><b data-app-label="views.section">Viste</b></td><td><b data-app-label="settings.section.settings">Impostazioni</b> &gt; <b data-app-label="views.section">Viste</b></td><td>Crea, modifica, riordina ed elimina le viste</td></tr><tr><td><b data-app-label="settings.copySettings.title">Copia le impostazioni su un altro dispositivo</b></td><td><b data-app-label="settings.section.settings">Impostazioni</b> &gt; <b data-app-label="settings.accounts.tabDevices">Dispositivi</b></td><td>Copia le tue viste su un altro computer o telefono, una volta</td></tr></tbody></table></div></section>
+
+<nav class="hp-related" aria-label="Pagine collegate"><h2>Successiva</h2><ul><li><a href="/it/help/search.html">Cerca nella posta</a></li><li><a href="/it/help/tags.html">Metti un tag a un'email</a></li><li><a href="/it/help/message-list.html">Usa l'elenco dei messaggi</a></li><li><a href="/it/help/phone-setup.html">Configura il telefono</a></li></ul></nav></main></div>
+
+  <!-- Footer -->
+  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Una creazione di Graphic Meat</p><h2 id="studio-title">Conosci le persone dietro MailVault.</h2><p>Siamo Graphic Meat, uno studio indipendente che crea software utile dal 2013. MailVault è uno dei nostri prodotti. Vieni a conoscerci e scopri a cos'altro stiamo lavorando.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Conosci Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visita Graphic Meat, lo studio dietro MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Altro da Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Trasforma le tue foto in un libro pronto per la stampa.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>Uno spazio di lavoro locale per note e codice.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Sposta la tua email presso un nuovo provider.</span></a></div></div></aside><footer class="mv-footer">
+<div class="mv-wrap">
+<div class="mv-footer-top">
+<div><a class="mv-brand" href="/it/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
+<p>Leggi la tua posta. Conserva la tua posta.</p>
+</div>
+<nav aria-label="Esplora MailVault"><a href="/it/use-cases.html">Casi d'uso</a><a href="/it/blog.html">Blog</a><a href="/changelog.html">Novità</a><a href="/it/mentioned-in.html">Menzioni</a><a href="/it/faq.html">FAQ</a><a href="/it/docs.html">Aiuto</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Codice su GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Community ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contatta il team ↗</a>
+</nav>
+</div>
+<div class="mv-footer-bottom">
+<p>© 2026 MailVault. Realizzato da <a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat</a>.</p>
+<div><a href="/privacy.html">Privacy</a><a href="/terms.html">Termini</a>
+</div>
+</div>
+</div>
+</footer>
+
+
+  <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="Schermata del prodotto"><button type="button">Chiudi schermata</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
+</body>
+</html>

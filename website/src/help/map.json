@@ -1,5 +1,6 @@
 {
   "nextVersion": "2.29.0",
+  "liveFrom": "2.28.2",
   "top": ["add-account", "search", "backup", "snooze", "send-later", "phone-setup"],
   "sections": [
     { "title": "Get started", "pages": [

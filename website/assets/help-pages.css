@@ -4,6 +4,7 @@
 .hp-facts { display:grid; grid-template-columns:2fr 1.3fr 1.3fr; gap:0 28px; margin:26px 0 8px; padding:18px 0; border-block:1px solid var(--mv-line); font-size:.92rem; line-height:1.5; }
 .hp-facts dt { font-weight:650; margin-bottom:3px; }
 .hp-facts dd { margin:0; color:var(--mv-muted); }
+.hp-version { margin:10px 0 0; font-size:.85rem; color:var(--mv-muted); }
 .hp-contents ul { display:flex; flex-wrap:wrap; gap:8px; margin:20px 0 0; padding:0; list-style:none; }
 .hp-contents a { display:block; padding:7px 14px; border-radius:99px; background:var(--mv-tint); font-size:.88rem; text-decoration:none; }
 .hp-task { scroll-margin-top:112px; }

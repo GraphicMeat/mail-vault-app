@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>导出邮件 | MailVault 帮助</title>
+  <meta name="description" content="把一封邮件或整个会话保存为图片、网页或邮件文件。">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://mailvaultapp.com/zh/help/export.html">
+  <meta name="theme-color" content="#6366f1">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mailvaultapp.com/zh/help/export.html">
+  <meta property="og:title" content="导出邮件 | MailVault 帮助">
+  <meta property="og:description" content="把一封邮件或整个会话保存为图片、网页或邮件文件。">
+  <meta property="og:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
+  <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="MailVault">
+  <meta property="og:locale" content="zh_CN">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="导出邮件 | MailVault 帮助">
+  <meta name="twitter:description" content="把一封邮件或整个会话保存为图片、网页或邮件文件。">
+  <meta name="twitter:image:alt" content="MailVault：快速搜索。私密邮件。永久归你。免费支持 macOS、Windows 和 Linux，附应用预览。">
+  <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta name="twitter:site" content="@GraphicMeat">
+
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+
+  <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tailwind.css?v=11">
+
+  <style>
+    .glass {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .dark .glass {
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    /* The banner nav is fixed, so a #question link would land under it. */
+    .mv-anchor { scroll-margin-top: 8rem; }
+  </style>
+
+    <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://mailvaultapp.com/help/export.html">
+  <link rel="alternate" hreflang="de" href="https://mailvaultapp.com/de/help/export.html">
+  <link rel="alternate" hreflang="fr" href="https://mailvaultapp.com/fr/help/export.html">
+  <link rel="alternate" hreflang="es" href="https://mailvaultapp.com/es/help/export.html">
+  <link rel="alternate" hreflang="it" href="https://mailvaultapp.com/it/help/export.html">
+  <link rel="alternate" hreflang="ja" href="https://mailvaultapp.com/ja/help/export.html">
+  <link rel="alternate" hreflang="ko" href="https://mailvaultapp.com/ko/help/export.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://mailvaultapp.com/zh/help/export.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/help/export.html">
+  <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/help/export.html">
+  <!-- /i18n:alternates -->
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
+<link rel="stylesheet" href="/assets/english-content.css?v=5">
+<link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=1">
+</head>
+
+<body class="mv-site mv-content-page"><a class="mv-skip" href="#main">跳至内容</a>
+
+  <!-- Navigation -->
+  <header class="mv-header">
+<div class="mv-wrap mv-nav">
+<div class="mv-brand-family"><a class="mv-brand" href="/zh/" aria-label="MailVault 首页"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">由 Graphic Meat 制作</a></div>
+<nav class="mv-navlinks" aria-label="主导航"><a href="/zh/features.html">功能</a><a href="/zh/pricing.html">定价</a><a href="/zh/faq.html">常见问题</a>
+</nav>
+<div class="mv-navtools">
+<div class="mv-nav-social"><a class="mv-social" href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener" aria-label="在 GitHub 上给 MailVault 加星" title="在 GitHub 上给 MailVault 加星"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span class="mv-social-count" data-github-stars hidden></span></a><button type="button" class="mv-social mv-love" data-vote aria-pressed="false" aria-label="给 MailVault 发送爱心" title="给 MailVault 发送爱心"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.3-9.5C1.5 7.4 3.8 4 7.2 4c2.1 0 3.8 1.1 4.8 2.8C13 5.1 14.7 4 16.8 4c3.4 0 5.7 3.4 4.5 7-1.7 4.9-9.3 9.5-9.3 9.5Z"/></svg><span class="mv-social-count" data-vote-count hidden></span></button></div>
+<details class="mv-language" translate="no">
+<summary aria-label="选择语言"><svg class="mv-language-globe" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="mv-language-name">简体中文</span><span class="mv-language-code" aria-hidden="true">ZH</span><svg class="mv-language-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+</summary>
+<ul>
+<li><a data-i18n-abs href="/help/export.html" lang="en" hreflang="en" translate="no"><span class="mv-language-flag" aria-hidden="true">🇬🇧</span><span>English</span></a>
+</li>
+<li><a data-i18n-abs href="/de/help/export.html" lang="de" hreflang="de" translate="no"><span class="mv-language-flag" aria-hidden="true">🇩🇪</span><span>Deutsch</span></a>
+</li>
+<li><a data-i18n-abs href="/fr/help/export.html" lang="fr" hreflang="fr" translate="no"><span class="mv-language-flag" aria-hidden="true">🇫🇷</span><span>Français</span></a>
+</li>
+<li><a data-i18n-abs href="/es/help/export.html" lang="es" hreflang="es" translate="no"><span class="mv-language-flag" aria-hidden="true">🇪🇸</span><span>Español</span></a>
+</li>
+<li><a data-i18n-abs href="/it/help/export.html" lang="it" hreflang="it" translate="no"><span class="mv-language-flag" aria-hidden="true">🇮🇹</span><span>Italiano</span></a>
+</li>
+<li><a data-i18n-abs href="/ja/help/export.html" lang="ja" hreflang="ja" translate="no"><span class="mv-language-flag" aria-hidden="true">🇯🇵</span><span>日本語</span></a>
+</li>
+<li><a data-i18n-abs href="/ko/help/export.html" lang="ko" hreflang="ko" translate="no"><span class="mv-language-flag" aria-hidden="true">🇰🇷</span><span>한국어</span></a>
+</li>
+<li><a data-i18n-abs href="/zh/help/export.html" lang="zh-Hans" hreflang="zh-Hans" translate="no" aria-current="page"><span class="mv-language-flag" aria-hidden="true">🇨🇳</span><span>简体中文</span></a>
+</li>
+<li><a data-i18n-abs href="/pt-br/help/export.html" lang="pt-BR" hreflang="pt-BR" translate="no"><span class="mv-language-flag" aria-hidden="true">🇧🇷</span><span>Português (Brasil)</span></a>
+</li>
+</ul>
+</details>
+<button class="mv-theme" aria-label="切换颜色主题" title="切换颜色主题"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg></button>
+<a class="mv-button mv-secondary mv-nav-download" href="/demo/?lang=zh-Hans" target="_blank" rel="noopener" aria-label="在新窗口中打开 MailVault 演示">演示</a><a class="mv-button mv-nav-download" href="/zh/get-started.html?plan=free">下载</a>
+<details class="mv-mobile-menu">
+<summary><svg class="mv-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="mv-menu-label">菜单</span></summary>
+<nav aria-label="移动端导航"><a href="/zh/features.html">功能</a><a href="/zh/pricing.html">定价</a><a href="/zh/faq.html">常见问题</a><a href="/demo/?lang=zh-Hans" target="_blank" rel="noopener" aria-label="在新窗口中打开 MailVault 演示">试用演示</a><a href="/zh/get-started.html?plan=free">免费下载</a>
+<button type="button" class="mv-theme mv-menu-theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg><span>切换颜色主题</span></button></nav>
+</details>
+</div>
+</div>
+<svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
+
+  <!-- Content -->
+  <div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar hp-side" open><summary>所有帮助主题</summary><nav aria-label="帮助主题"><a href="/zh/help/" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><details><summary>快速上手</summary><a href="/zh/help/add-account.html">添加邮箱账户</a><a href="/zh/help/get-around.html">认识界面</a><a href="/zh/help/phone-setup.html">设置手机</a><a href="/zh/help/import-mail.html">导入旧邮件</a><a href="/zh/help/premium.html">购买高级版</a></details><details><summary>阅读邮件</summary><a href="/zh/help/message-list.html">使用邮件列表</a><a href="/zh/help/conversations.html">阅读会话</a><a href="/zh/help/chat-view.html">像聊天一样看邮件</a><a href="/zh/help/read-email.html">阅读一封邮件</a><a href="/zh/help/attachments.html">打开和保存附件</a><a href="/zh/help/accounts-and-folders.html">管理账户和文件夹</a><a href="/zh/help/notifications.html">设置通知</a></details><details><summary>撰写与发送</summary><a href="/zh/help/compose.html">写邮件</a><a href="/zh/help/signatures.html">添加签名</a><a href="/zh/help/templates.html">重复使用回复</a><a href="/zh/help/ai-writing.html">用 AI 改写</a><a href="/zh/help/send-later.html">稍后发送邮件</a><a href="/zh/help/follow-up.html">设置跟进提醒</a><a href="/zh/help/undo.html">撤销操作</a></details><details><summary>查找与整理</summary><a href="/zh/help/search.html">搜索邮件</a><a href="/zh/help/views.html">创建视图</a><a href="/zh/help/tags.html">给邮件加标签</a><a href="/zh/help/custom-fields.html">添加自己的字段</a><a href="/zh/help/snooze.html">让邮件稍后提醒</a><a href="/zh/help/bookmarks.html">把邮件留在手边</a><a href="/zh/help/select-and-bulk.html">选择多封邮件</a><a href="/zh/help/move-archive-delete.html">移动、归档或删除</a><a href="/zh/help/quick-actions.html">更改按钮和滑动手势</a><a href="/zh/help/unsubscribe.html">退订发件人</a><a href="/zh/help/cleanup.html">清理旧邮件</a></details><details open><summary>保管邮件</summary><a href="/zh/help/vault-and-offline.html">把邮件保存在保险库中</a><a href="/zh/help/backup.html">备份邮件</a><a href="/zh/help/restore.html">恢复或迁移邮件</a><a href="/zh/help/records-archive.html">建立可证明的归档</a><a href="/zh/help/time-capsule.html">查看过去某天的邮箱</a><a href="/zh/help/portable-drive.html">从 U 盘或移动硬盘运行</a><a href="/zh/help/export.html" aria-current="page">导出邮件</a></details><details><summary>保护安全与隐私</summary><a href="/zh/help/encryption.html">加密和签名邮件</a><a href="/zh/help/sender-checks.html">确认发件人身份</a><a href="/zh/help/link-safety.html">先检查链接</a><a href="/zh/help/trackers-and-images.html">拦截追踪器和图片</a><a href="/zh/help/privacy.html">隐藏屏幕内容</a></details><details><summary>联系人与概览</summary><a href="/zh/help/contacts.html">管理联系人</a><a href="/zh/help/insights-and-explorer.html">看看谁占满了你的收件箱</a><a href="/zh/help/notes.html">给自己写笔记</a><a href="/zh/help/focus.html">开始专注时段</a></details><details><summary>自定义与故障处理</summary><a href="/zh/help/appearance.html">更改外观</a><a href="/zh/help/keyboard-shortcuts.html">使用键盘</a><a href="/zh/help/settings.html">查找某项设置</a><a href="/zh/help/troubleshooting.html">解决问题</a></details></nav></details><main id="main" class="mv-help-main hp-main"><nav class="mv-help-breadcrumb" aria-label="导航路径"><a href="/zh/help/">帮助</a> / 保管邮件</nav>
+<h1>导出邮件</h1>
+<p class="hp-summary">把一封邮件或整个会话保存为图片、网页或邮件文件。</p>
+<dl class="hp-facts"><div><dt>适用情况</dt><dd>你想把邮件发给别人、在 MailVault 之外保存，或隐去姓名和地址后给别人看。</dd></div><div><dt>费用</dt><dd>邮件文件（.eml）免费。图片和网页需要高级版。 手机应用和 Mac App Store 版本需要高级版或其免费试用。</dd></div><div><dt>适用平台</dt><dd>Mac, Windows, Linux, iPhone, Android</dd></div></dl>
+<p class="hp-version">这些步骤和图片适用于 MailVault 2.29.0。旧版本的界面可能有所不同。</p>
+<nav class="hp-contents" aria-label="本页内容"><ul><li><a href="#picture">把邮件保存为图片或网页</a></li><li><a href="#conversation">保存整个会话</a></li><li><a href="#eml">保存原始邮件文件</a></li><li><a href="#redact">隐藏姓名和地址</a></li></ul></nav>
+<section class="hp-task" id="picture"><h2>把邮件保存为图片或网页</h2><p>需要高级版。</p><ol class="hp-steps"><li><span>在邮件所在的行，点击<b data-app-label="quickActions.title">快捷操作</b>（三个点）。</span></li><li><span>点击<b data-app-label="common.export">导出</b>。</span></li><li><span>要保存为图片，选择<b data-app-label="export.dialog.formatImageLabel">图片</b>；要保存为任何浏览器都能打开的单个文件，选择 <b data-app-label="export.dialog.formatHtmlLabel">HTML</b>。</span></li><li><span>选择要包含的内容。<b data-app-label="export.dialog.mirrorRemoteContent">镜像远程内容</b>会下载图片，这样没有网络也能查看文件。</span></li><li><span>点击<b data-app-label="common.export">导出</b>并选择位置。在手机上，会打开分享菜单。</span></li></ol><p class="hp-after">下载图片可能会让发件人知道邮件已被打开。要避免这种情况，请关闭<b data-app-label="export.dialog.mirrorRemoteContent">镜像远程内容</b>。</p></section>
+<section class="hp-task" id="conversation"><h2>保存整个会话</h2><p>需要高级版。</p><ol class="hp-steps"><li><span>打开会话。</span></li><li><span>在顶部点击<b data-app-label="desk.threadOptions">会话选项</b>（三个点），然后点击<b data-app-label="email.thread.exportThread">导出会话</b>。</span></li><li><span>保存为图片时，选择<b data-app-label="export.dialog.layoutSingleLabel">一张长图</b>或<b data-app-label="export.dialog.layoutSeparateLabel">分开的图片</b>。<b data-app-label="export.dialog.formatHtmlLabel">HTML</b> 会把所有邮件放在一个文件中。</span></li><li><span>点击<b data-app-label="common.export">导出</b>。</span></li></ol></section>
+<section class="hp-task" id="eml"><h2>保存原始邮件文件</h2><p>免费。邮件必须在你的保险库中。如果不在，请先<a href="/zh/help/vault-and-offline.html">保存到保险库</a>。</p><ol class="hp-steps"><li><span>在邮件所在的行，点击<b data-app-label="quickActions.title">快捷操作</b>（三个点）。</span></li><li><span>点击<b data-app-label="rowMenu.exportEml">导出 .eml</b> 并选择位置。在手机上，会打开分享菜单。</span></li></ol><p class="hp-after">.eml 文件就是原始邮件，包含附件，其他邮件应用也能打开。要保存多封邮件，先选中它们，再在操作栏中使用同样的选项。</p></section>
+<section class="hp-task" id="redact"><h2>隐藏姓名和地址</h2><p>需要高级版。适用于图片和网页。</p><ol class="hp-steps"><li><span>在导出窗口中，打开<b data-app-label="export.dialog.redactLabel">隐藏敏感信息</b>。</span></li><li><span>保存为图片时，选择<b data-app-label="export.dialog.redactStyleBlur">模糊</b>或<b data-app-label="export.dialog.redactStyleBar">黑色遮挡条</b>。</span></li><li><span>保存之前，从头到尾看一遍预览。MailVault 可能会有遗漏。</span></li></ol><p class="hp-after">MailVault 会查找姓名、邮箱地址、电话号码和邮寄地址，但不会检查图片或附件的内容。</p><figure class="hp-figure"><div><a class="hp-shot hp-computer" data-help-image aria-haspopup="dialog" href="/assets/help/zh/export/redact-computer-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/zh/export/redact-computer-dark.webp"><img src="/assets/help/zh/export/redact-computer-light.webp" width="1856" height="1140" loading="lazy" decoding="async" alt="导出窗口，姓名和地址已隐藏，可以选择模糊或黑色遮挡条, 在电脑上 · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a><a class="hp-shot hp-phone" data-help-image aria-haspopup="dialog" href="/assets/help/zh/export/redact-phone-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/zh/export/redact-phone-dark.webp"><img src="/assets/help/zh/export/redact-phone-light.webp" width="786" height="1701" loading="lazy" decoding="async" alt="导出窗口，姓名和地址已隐藏，可以选择模糊或黑色遮挡条, 在手机上 · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a></div><figcaption>在电脑和手机上都可以。 图中的数字对应各个步骤。 <span translate="no">MailVault version 2.29.0</span></figcaption></figure></section>
+<section class="hp-task" id="good-to-know"><h2>须知</h2><ul class="hp-notes"><li><b data-app-label="export.social.formatLabel">社交</b>会把一封邮件做成带彩色背景的图片，方便发到社交平台。在那里还可以单独选择要隐藏的词。</li><li>附件会作为单独的文件和图片一起保存。</li><li>要一次保存所有邮件，请看<a href="/zh/help/backup.html">备份邮件</a>。</li></ul></section>
+<section class="hp-task" id="problems"><h2>解决问题</h2><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">MailVault 的提示</th><th scope="col">解决方法</th></tr></thead><tbody><tr><td><b data-app-label="export.dialog.messageCouldExported">这封邮件无法导出。</b></td><td>在有网络时打开一次这封邮件，然后重试。</td></tr><tr><td><b data-app-label="selection.exportNothing">所选邮件均未加载，因此暂时没有可导出的内容。</b></td><td>滚动列表，直到能看到所选邮件，然后重新导出。</td></tr></tbody></table></div></section>
+
+
+<nav class="hp-related" aria-label="相关页面"><h2>下一篇</h2><ul><li><a href="/zh/help/attachments.html">打开和保存附件</a></li><li><a href="/zh/help/read-email.html">阅读一封邮件</a></li><li><a href="/zh/help/backup.html">备份邮件</a></li><li><a href="/zh/help/privacy.html">隐藏屏幕内容</a></li></ul></nav></main></div>
+
+  <!-- Footer -->
+  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat 出品</p><h2 id="studio-title">认识 MailVault 背后的人。</h2><p>我们是 Graphic Meat，一家自 2013 年起打造实用软件的独立产品工作室。MailVault 是我们的产品之一。来认识我们，也看看我们还在做什么。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">认识 Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="访问 MailVault 背后的工作室 Graphic Meat"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat 的其他产品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>把你的照片制作成可印刷的书。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>用于笔记和代码的本地工作区。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>将你的邮件迁移到新的服务商。</span></a></div></div></aside><footer class="mv-footer">
+<div class="mv-wrap">
+<div class="mv-footer-top">
+<div><a class="mv-brand" href="/zh/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
+<p>阅读你的邮件。保留你的邮件。</p>
+</div>
+<nav aria-label="探索 MailVault"><a href="/zh/use-cases.html">使用场景</a><a href="/zh/blog.html">博客</a><a href="/changelog.html">最新动态</a><a href="/zh/mentioned-in.html">相关报道</a><a href="/zh/faq.html">常见问题</a><a href="/zh/docs.html">帮助</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub 上的代码 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">社区 ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">联系团队 ↗</a>
+</nav>
+</div>
+<div class="mv-footer-bottom">
+<p>© 2026 MailVault。制作方： <a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat</a>.</p>
+<div><a href="/privacy.html">隐私</a><a href="/terms.html">条款</a>
+</div>
+</div>
+</div>
+</footer>
+
+
+  <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="产品截图"><button type="button">关闭截图</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
+</body>
+</html>

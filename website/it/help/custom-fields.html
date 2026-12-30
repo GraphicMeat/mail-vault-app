@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="it" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aggiungi i tuoi campi | Guida di MailVault</title>
+  <meta name="description" content="Un campo è uno spazio per una tua nota su un'email, per esempio una scadenza, un cliente o uno stato.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://mailvaultapp.com/it/help/custom-fields.html">
+  <meta name="theme-color" content="#6366f1">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mailvaultapp.com/it/help/custom-fields.html">
+  <meta property="og:title" content="Aggiungi i tuoi campi | Guida di MailVault">
+  <meta property="og:description" content="Un campo è uno spazio per una tua nota su un'email, per esempio una scadenza, un cliente o uno stato.">
+  <meta property="og:image:alt" content="MailVault: ricerca veloce. Posta privata. Tua da conservare. Gratis per macOS, Windows e Linux, con un&#39;anteprima dell&#39;app.">
+  <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="MailVault">
+  <meta property="og:locale" content="it_IT">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Aggiungi i tuoi campi | Guida di MailVault">
+  <meta name="twitter:description" content="Un campo è uno spazio per una tua nota su un'email, per esempio una scadenza, un cliente o uno stato.">
+  <meta name="twitter:image:alt" content="MailVault: ricerca veloce. Posta privata. Tua da conservare. Gratis per macOS, Windows e Linux, con un&#39;anteprima dell&#39;app.">
+  <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta name="twitter:site" content="@GraphicMeat">
+
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+
+  <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tailwind.css?v=11">
+
+  <style>
+    .glass {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .dark .glass {
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    /* The banner nav is fixed, so a #question link would land under it. */
+    .mv-anchor { scroll-margin-top: 8rem; }
+  </style>
+
+    <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://mailvaultapp.com/help/custom-fields.html">
+  <link rel="alternate" hreflang="de" href="https://mailvaultapp.com/de/help/custom-fields.html">
+  <link rel="alternate" hreflang="fr" href="https://mailvaultapp.com/fr/help/custom-fields.html">
+  <link rel="alternate" hreflang="es" href="https://mailvaultapp.com/es/help/custom-fields.html">
+  <link rel="alternate" hreflang="it" href="https://mailvaultapp.com/it/help/custom-fields.html">
+  <link rel="alternate" hreflang="ja" href="https://mailvaultapp.com/ja/help/custom-fields.html">
+  <link rel="alternate" hreflang="ko" href="https://mailvaultapp.com/ko/help/custom-fields.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://mailvaultapp.com/zh/help/custom-fields.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/help/custom-fields.html">
+  <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/help/custom-fields.html">
+  <!-- /i18n:alternates -->
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
+<link rel="stylesheet" href="/assets/english-content.css?v=5">
+<link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=1">
+</head>
+
+<body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Vai al contenuto</a>
+
+  <!-- Navigation -->
+  <header class="mv-header">
+<div class="mv-wrap mv-nav">
+<div class="mv-brand-family"><a class="mv-brand" href="/it/" aria-label="Pagina iniziale di MailVault"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">di Graphic Meat</a></div>
+<nav class="mv-navlinks" aria-label="Navigazione principale"><a href="/it/features.html">Funzioni</a><a href="/it/pricing.html">Prezzi</a><a href="/it/faq.html">FAQ</a>
+</nav>
+<div class="mv-navtools">
+<div class="mv-nav-social"><a class="mv-social" href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener" aria-label="Metti una stella a MailVault su GitHub" title="Metti una stella a MailVault su GitHub"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span class="mv-social-count" data-github-stars hidden></span></a><button type="button" class="mv-social mv-love" data-vote aria-pressed="false" aria-label="Manda un cuore a MailVault" title="Manda un cuore a MailVault"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.3-9.5C1.5 7.4 3.8 4 7.2 4c2.1 0 3.8 1.1 4.8 2.8C13 5.1 14.7 4 16.8 4c3.4 0 5.7 3.4 4.5 7-1.7 4.9-9.3 9.5-9.3 9.5Z"/></svg><span class="mv-social-count" data-vote-count hidden></span></button></div>
+<details class="mv-language" translate="no">
+<summary aria-label="Scegli lingua"><svg class="mv-language-globe" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="mv-language-name">Italiano</span><span class="mv-language-code" aria-hidden="true">IT</span><svg class="mv-language-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+</summary>
+<ul>
+<li><a data-i18n-abs href="/help/custom-fields.html" lang="en" hreflang="en" translate="no"><span class="mv-language-flag" aria-hidden="true">🇬🇧</span><span>English</span></a>
+</li>
+<li><a data-i18n-abs href="/de/help/custom-fields.html" lang="de" hreflang="de" translate="no"><span class="mv-language-flag" aria-hidden="true">🇩🇪</span><span>Deutsch</span></a>
+</li>
+<li><a data-i18n-abs href="/fr/help/custom-fields.html" lang="fr" hreflang="fr" translate="no"><span class="mv-language-flag" aria-hidden="true">🇫🇷</span><span>Français</span></a>
+</li>
+<li><a data-i18n-abs href="/es/help/custom-fields.html" lang="es" hreflang="es" translate="no"><span class="mv-language-flag" aria-hidden="true">🇪🇸</span><span>Español</span></a>
+</li>
+<li><a data-i18n-abs href="/it/help/custom-fields.html" lang="it" hreflang="it" translate="no" aria-current="page"><span class="mv-language-flag" aria-hidden="true">🇮🇹</span><span>Italiano</span></a>
+</li>
+<li><a data-i18n-abs href="/ja/help/custom-fields.html" lang="ja" hreflang="ja" translate="no"><span class="mv-language-flag" aria-hidden="true">🇯🇵</span><span>日本語</span></a>
+</li>
+<li><a data-i18n-abs href="/ko/help/custom-fields.html" lang="ko" hreflang="ko" translate="no"><span class="mv-language-flag" aria-hidden="true">🇰🇷</span><span>한국어</span></a>
+</li>
+<li><a data-i18n-abs href="/zh/help/custom-fields.html" lang="zh-Hans" hreflang="zh-Hans" translate="no"><span class="mv-language-flag" aria-hidden="true">🇨🇳</span><span>简体中文</span></a>
+</li>
+<li><a data-i18n-abs href="/pt-br/help/custom-fields.html" lang="pt-BR" hreflang="pt-BR" translate="no"><span class="mv-language-flag" aria-hidden="true">🇧🇷</span><span>Português (Brasil)</span></a>
+</li>
+</ul>
+</details>
+<button class="mv-theme" aria-label="Cambia tema colore" title="Cambia tema colore"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg></button>
+<a class="mv-button mv-secondary mv-nav-download" href="/demo/?lang=it" target="_blank" rel="noopener" aria-label="Apri la demo di MailVault in una nuova finestra">Demo</a><a class="mv-button mv-nav-download" href="/it/get-started.html?plan=free">Download</a>
+<details class="mv-mobile-menu">
+<summary><svg class="mv-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="mv-menu-label">Menu</span></summary>
+<nav aria-label="Navigazione mobile"><a href="/it/features.html">Funzioni</a><a href="/it/pricing.html">Prezzi</a><a href="/it/faq.html">FAQ</a><a href="/demo/?lang=it" target="_blank" rel="noopener" aria-label="Apri la demo di MailVault in una nuova finestra">Prova la demo</a><a href="/it/get-started.html?plan=free">Scarica gratis</a>
+<button type="button" class="mv-theme mv-menu-theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg><span>Cambia tema colore</span></button></nav>
+</details>
+</div>
+</div>
+<svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
+
+  <!-- Content -->
+  <div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar hp-side" open><summary>Tutti gli argomenti della guida</summary><nav aria-label="Argomenti della guida"><a href="/it/help/" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Guida di MailVault</a><details><summary>Per iniziare</summary><a href="/it/help/add-account.html">Aggiungi un account email</a><a href="/it/help/get-around.html">Orientati in MailVault</a><a href="/it/help/phone-setup.html">Configura il telefono</a><a href="/it/help/import-mail.html">Importa le vecchie email</a><a href="/it/help/premium.html">Passa a Premium</a></details><details><summary>Leggere le email</summary><a href="/it/help/message-list.html">Usa l'elenco dei messaggi</a><a href="/it/help/conversations.html">Leggi una conversazione</a><a href="/it/help/chat-view.html">Leggi la posta come una chat</a><a href="/it/help/read-email.html">Leggi un'email</a><a href="/it/help/attachments.html">Apri e salva gli allegati</a><a href="/it/help/accounts-and-folders.html">Gestisci account e cartelle</a><a href="/it/help/notifications.html">Scegli le notifiche</a></details><details><summary>Scrivere e inviare</summary><a href="/it/help/compose.html">Scrivi un'email</a><a href="/it/help/signatures.html">Aggiungi una firma</a><a href="/it/help/templates.html">Riusa una risposta</a><a href="/it/help/ai-writing.html">Riscrivi con l'IA</a><a href="/it/help/send-later.html">Invia un'email più tardi</a><a href="/it/help/follow-up.html">Fatti ricordare le mancate risposte</a><a href="/it/help/undo.html">Annulla un'azione</a></details><details open><summary>Trovare e organizzare</summary><a href="/it/help/search.html">Cerca nella posta</a><a href="/it/help/views.html">Crea una vista</a><a href="/it/help/tags.html">Metti un tag a un'email</a><a href="/it/help/custom-fields.html" aria-current="page">Aggiungi i tuoi campi</a><a href="/it/help/snooze.html">Posticipa un'email</a><a href="/it/help/bookmarks.html">Tieni le email a portata di mano</a><a href="/it/help/select-and-bulk.html">Seleziona molte email</a><a href="/it/help/move-archive-delete.html">Sposta, archivia o elimina</a><a href="/it/help/quick-actions.html">Cambia pulsanti e scorrimenti</a><a href="/it/help/unsubscribe.html">Annulla l'iscrizione a un mittente</a><a href="/it/help/cleanup.html">Fai pulizia tra le vecchie email</a></details><details><summary>Conservare le email</summary><a href="/it/help/vault-and-offline.html">Tieni le email nella tua cassaforte</a><a href="/it/help/backup.html">Fai il backup della posta</a><a href="/it/help/restore.html">Ripristina o trasferisci le email</a><a href="/it/help/records-archive.html">Tieni un archivio con prova</a><a href="/it/help/time-capsule.html">Rivedi la posta di un giorno passato</a><a href="/it/help/portable-drive.html">Usa MailVault da un'unità esterna</a><a href="/it/help/export.html">Esporta un'email</a></details><details><summary>Sicurezza e privacy</summary><a href="/it/help/encryption.html">Cifra e firma le email</a><a href="/it/help/sender-checks.html">Controlla chi l'ha inviata</a><a href="/it/help/link-safety.html">Controlla prima un link</a><a href="/it/help/trackers-and-images.html">Blocca tracker e immagini</a><a href="/it/help/privacy.html">Nascondi il tuo schermo</a></details><details><summary>Persone e panoramica</summary><a href="/it/help/contacts.html">Gestisci i contatti</a><a href="/it/help/insights-and-explorer.html">Scopri chi riempie la tua casella</a><a href="/it/help/notes.html">Scrivi una nota per te</a><a href="/it/help/focus.html">Avvia una sessione di concentrazione</a></details><details><summary>Personalizzare e risolvere</summary><a href="/it/help/appearance.html">Cambia l'aspetto</a><a href="/it/help/keyboard-shortcuts.html">Usa la tastiera</a><a href="/it/help/settings.html">Cerca un'impostazione</a><a href="/it/help/troubleshooting.html">Risolvi un problema</a></details></nav></details><main id="main" class="mv-help-main hp-main"><nav class="mv-help-breadcrumb" aria-label="Percorso di navigazione"><a href="/it/help/">Guida</a> / Trovare e organizzare</nav>
+<h1>Aggiungi i tuoi campi</h1>
+<p class="hp-summary">Un campo è uno spazio per una tua nota su un'email, per esempio una scadenza, un cliente o uno stato.</p>
+<dl class="hp-facts"><div><dt>Quando serve</dt><dd>Vuoi segnare quando scade un'email, o quale cliente riguarda, proprio accanto all'email.</dd></div><div><dt>Prezzo</dt><dd>Gratis. L'app per telefono e la versione del Mac App Store richiedono Premium o la prova gratuita.</dd></div><div><dt>Funziona su</dt><dd>Mac, Windows, Linux, iPhone, Android</dd></div></dl>
+<p class="hp-version">Questi passaggi e queste immagini si riferiscono a MailVault 2.29.0. Una versione precedente può apparire diversa.</p>
+<nav class="hp-contents" aria-label="In questa pagina"><ul><li><a href="#add">Aggiungi un campo</a></li><li><a href="#fill">Compila un campo di un'email</a></li><li><a href="#use">Vedi le email in base a un campo</a></li><li><a href="#edit">Modifica, sposta o elimina un campo</a></li><li><a href="#copy">Usa gli stessi campi in un altro account</a></li></ul></nav>
+<section class="hp-task" id="add"><h2>Aggiungi un campo</h2><p>Basta farlo una volta. Il campo compare poi su ogni email dell'account.</p><ol class="hp-steps"><li><span>Apri <b data-app-label="settings.section.settings">Impostazioni</b> e attiva <b data-app-label="settings.mode.showAdvanced">Mostra impostazioni avanzate</b>.</span></li><li><span>Apri <b data-app-label="settings.navigation.mailPreferences">Preferenze di posta</b> &gt; <b data-app-label="fields.section">Campi</b>.</span></li><li><span>Sotto <b data-app-label="fields.newName">Nome del campo</b>, digita un nome, per esempio «Progetto».</span></li><li><span>Sotto <b data-app-label="fields.newKind">Tipo</b>, scegli che cosa contiene. Vedi la tabella qui sotto.</span></li><li><span>Seleziona <b data-app-label="fields.add">Aggiungi campo</b>.</span></li><li><span>Per <b data-app-label="fields.kind.select">Scelta</b> e <b data-app-label="fields.kind.multi_select">Più scelte</b>, digita ogni voce sotto <b data-app-label="fields.newOption">Aggiungi una scelta</b> e seleziona <b data-app-label="settings.accounts.aliases.add">Aggiungi</b>.</span></li></ol><figure class="hp-figure"><div><a class="hp-shot hp-computer" data-help-image aria-haspopup="dialog" href="/assets/help/it/custom-fields/add-computer-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/it/custom-fields/add-computer-dark.webp"><img src="/assets/help/it/custom-fields/add-computer-light.webp" width="1380" height="1160" loading="lazy" decoding="async" alt="I campi nelle impostazioni, con il nuovo campo Progetto e, sotto, le caselle per il prossimo: nome, tipo e Aggiungi campo, sul computer · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a><a class="hp-shot hp-phone" data-help-image aria-haspopup="dialog" href="/assets/help/it/custom-fields/add-phone-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/it/custom-fields/add-phone-dark.webp"><img src="/assets/help/it/custom-fields/add-phone-light.webp" width="786" height="1701" loading="lazy" decoding="async" alt="I campi nelle impostazioni, con il nuovo campo Progetto e, sotto, le caselle per il prossimo: nome, tipo e Aggiungi campo, sul telefono · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a></div><figcaption>Sul computer e sul telefono. I numeri corrispondono ai passaggi. <span translate="no">MailVault version 2.29.0</span></figcaption></figure><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">Tipo</th><th scope="col">Utile per</th></tr></thead><tbody><tr><td><b data-app-label="fields.kind.select">Scelta</b></td><td>Un valore preso da un tuo elenco, per esempio uno stato</td></tr><tr><td><b data-app-label="fields.kind.multi_select">Più scelte</b></td><td>Più valori presi dal tuo elenco</td></tr><tr><td><b data-app-label="fields.kind.date">Data</b></td><td>Una scadenza</td></tr><tr><td><b data-app-label="fields.kind.checkbox">Casella</b></td><td>Sì o no, per esempio «Pagato»</td></tr><tr><td><b data-app-label="fields.kind.text">Testo</b></td><td>Un testo breve qualsiasi, per esempio un cliente o un numero</td></tr></tbody></table></div></section>
+<section class="hp-task" id="fill"><h2>Compila un campo di un'email</h2><ol class="hp-steps"><li><span>Apri l'email.</span></li><li><span>Trova i campi nella parte alta dell'email. Sul telefono, seleziona prima <b data-app-label="fields.section">Campi</b> in quel punto.</span></li><li><span>Scegli o digita un valore.</span></li></ol><p class="hp-after">Non c'è un pulsante per salvare. Il testo viene salvato quando esci dalla casella. In una conversazione, ogni email ha i propri valori. Per svuotare una scelta, seleziona <b data-app-label="fields.noValue">-</b>.</p><figure class="hp-figure hp-single"><div><a class="hp-shot hp-computer" data-help-image aria-haspopup="dialog" href="/assets/help/it/custom-fields/fill-computer-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/it/custom-fields/fill-computer-dark.webp"><img src="/assets/help/it/custom-fields/fill-computer-light.webp" width="1200" height="1280" loading="lazy" decoding="async" alt="Un'email aperta con tre campi in alto: uno stato, una scadenza e un cliente, sul computer · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a></div><figcaption>Sul computer. I numeri corrispondono ai passaggi. <span translate="no">MailVault version 2.29.0</span></figcaption></figure></section>
+<section class="hp-task" id="use"><h2>Vedi le email in base a un campo</h2><ol class="hp-steps"><li><span>Crea una vista, o aprine una per modificarla. Vedi <a href="/it/help/views.html">Salva una ricerca come vista</a>.</span></li><li><span>Per tenere solo alcune email, apri <b data-app-label="views.filter.more">Tag e campi personalizzati</b> e scegli un valore per il campo.</span></li><li><span>Per dividere l'elenco in parti, scegli il campo sotto <b data-app-label="views.filter.group">Raggruppa per</b>.</span></li><li><span>Seleziona <b data-app-label="common.save">Salva</b>.</span></li></ol></section>
+<section class="hp-task" id="edit"><h2>Modifica, sposta o elimina un campo</h2><ol class="hp-steps"><li><span>Apri <b data-app-label="settings.section.settings">Impostazioni</b> e attiva <b data-app-label="settings.mode.showAdvanced">Mostra impostazioni avanzate</b>.</span></li><li><span>Apri <b data-app-label="settings.navigation.mailPreferences">Preferenze di posta</b> &gt; <b data-app-label="fields.section">Campi</b>.</span></li><li><span>Per cambiare un nome, selezionalo e digita quello nuovo.</span></li><li><span>Per cambiare l'ordine, usa le frecce.</span></li><li><span>Per usare il campo in tutti i tuoi account, seleziona <b data-app-label="fields.scope.account">Questo account</b>. La scritta diventa <b data-app-label="fields.scope.global">Tutti gli account</b>.</span></li><li><span>Per eliminare il campo, seleziona il cestino, poi <b data-app-label="fields.deleteConfirm">Elimina, con tutti i valori</b>.</span></li></ol></section>
+<section class="hp-task" id="copy"><h2>Usa gli stessi campi in un altro account</h2><ol class="hp-steps"><li><span>Nella stessa pagina, scegli l'account a cui servono i campi.</span></li><li><span>Sotto <b data-app-label="fields.copyFrom">Copia i campi da…</b>, scegli l'account che li ha già.</span></li><li><span>Spunta i campi e seleziona <b data-app-label="fields.copyRun">Copia</b>.</span></li></ol><p class="hp-after">Vengono copiati i campi, non i valori. Se l'account ha già un campo con lo stesso nome, quel campo viene saltato.</p></section>
+<section class="hp-task" id="good-to-know"><h2>Buono a sapersi</h2><ul class="hp-notes"><li>I campi restano su questo dispositivo. Non vengono mai scritti nell'email né inviati al server di posta, e il mittente non può vederli.</li><li>Computer e telefono non tengono i campi allineati. Quando <a href="/it/help/phone-setup.html">configuri un nuovo telefono</a>, riceve una copia dei campi e di tutti i valori che entrano nel codice.</li><li>L'elenco delle email non mostra i campi. Per un segno visibile anche lì, <a href="/it/help/tags.html">usa un tag</a>.</li></ul></section>
+
+
+
+<nav class="hp-related" aria-label="Pagine collegate"><h2>Successiva</h2><ul><li><a href="/it/help/tags.html">Metti un tag a un'email</a></li><li><a href="/it/help/views.html">Crea una vista</a></li><li><a href="/it/help/notes.html">Scrivi una nota per te</a></li><li><a href="/it/help/phone-setup.html">Configura il telefono</a></li></ul></nav></main></div>
+
+  <!-- Footer -->
+  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Una creazione di Graphic Meat</p><h2 id="studio-title">Conosci le persone dietro MailVault.</h2><p>Siamo Graphic Meat, uno studio indipendente che crea software utile dal 2013. MailVault è uno dei nostri prodotti. Vieni a conoscerci e scopri a cos'altro stiamo lavorando.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Conosci Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visita Graphic Meat, lo studio dietro MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Altro da Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Trasforma le tue foto in un libro pronto per la stampa.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>Uno spazio di lavoro locale per note e codice.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Sposta la tua email presso un nuovo provider.</span></a></div></div></aside><footer class="mv-footer">
+<div class="mv-wrap">
+<div class="mv-footer-top">
+<div><a class="mv-brand" href="/it/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
+<p>Leggi la tua posta. Conserva la tua posta.</p>
+</div>
+<nav aria-label="Esplora MailVault"><a href="/it/use-cases.html">Casi d'uso</a><a href="/it/blog.html">Blog</a><a href="/changelog.html">Novità</a><a href="/it/mentioned-in.html">Menzioni</a><a href="/it/faq.html">FAQ</a><a href="/it/docs.html">Aiuto</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">Codice su GitHub ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">Community ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">Contatta il team ↗</a>
+</nav>
+</div>
+<div class="mv-footer-bottom">
+<p>© 2026 MailVault. Realizzato da <a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat</a>.</p>
+<div><a href="/privacy.html">Privacy</a><a href="/terms.html">Termini</a>
+</div>
+</div>
+</div>
+</footer>
+
+
+  <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="Schermata del prodotto"><button type="button">Chiudi schermata</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
+</body>
+</html>

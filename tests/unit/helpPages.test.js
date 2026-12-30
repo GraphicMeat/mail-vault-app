@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { FEATURES } from '../../src/mobile/featureParity.js';
-import { versionGreater } from '../../scripts/release-pending.mjs';
 import { loadHelp, renderPage, renderHub, lint, labels, isDue, texts, lintWords, LANGUAGES } from '../../scripts/build-help.mjs';
 
 const { map, pages } = loadHelp();
@@ -27,31 +26,19 @@ describe('help pages', () => {
     for (const [, src] of renderPage(page).matchAll(/(?:src|srcset)="(\/assets\/help\/[^"]+)"/g)) expect(existsSync('website' + src), src).toBe(true);
   });
 
-  // The pages tell of the next version, so bump-version.sh builds them into the website at that release.
-  it('keeps the pages off the website until the version they describe', () => {
-    const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+  // Live since 2.28.2, before the version they describe: `liveFrom` in map.json.
+  it('has every page on the website as its source says', () => {
     for (const dir of ['', ...LANGUAGES]) for (const page of pages) {
       const file = `website/${dir && dir + '/'}help/${page.slug}.html`;
-      if (isDue(version)) expect(readFileSync(file, 'utf8')).toBe(renderPage(page, dir));
-      else expect(existsSync(file), file).toBe(false);
+      expect(readFileSync(file, 'utf8')).toBe(renderPage(page, dir));
     }
   });
 
-  it('links the help from the help center no earlier than the pages exist', () => {
+  it('links the help from the help center, the sitemap and llms.txt', () => {
     const file = f => readFileSync(`website/${f}`, 'utf8');
-    const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-    const waiting = JSON.parse(file('release-pending.json')).entries.filter(e => e.replace.includes('/help/'));
-    if (isDue(version)) {
-      expect(file('docs.html')).toContain('href="/help/"');
-      expect(file('sitemap.xml')).toContain('<loc>https://mailvaultapp.com/help/</loc>');
-      expect(file('llms.txt')).toContain('https://mailvaultapp.com/help/');
-    } else {
-      expect(waiting.map(e => e.file).sort()).toEqual(['docs.html', 'llms.txt']);
-      for (const e of waiting) {
-        expect(versionGreater('2.28.9', e.after), e.file).toBe(false);
-        expect(versionGreater(map.nextVersion, e.after), e.file).toBe(true);
-      }
-    }
+    expect(file('docs.html')).toContain('href="/help/"');
+    expect(file('sitemap.xml')).toContain('<loc>https://mailvaultapp.com/help/</loc>');
+    expect(file('llms.txt')).toContain('https://mailvaultapp.com/help/');
   });
 
   it.each(LANGUAGES)('is complete in %s, pictures included', dir => {
@@ -60,6 +47,12 @@ describe('help pages', () => {
       expect(html).toContain(`href="/${dir}/help/`);
       for (const [, src] of html.matchAll(/(?:src|srcset)="(\/assets\/help\/[^"]+)"/g)) expect(existsSync('website' + src), src).toBe(true);
     }
+  });
+
+  it('names the version a page describes, for readers on an older one', () => {
+    expect(isDue('2.28.2')).toBe(true);
+    expect(renderPage(pages[0])).toContain(`These steps and pictures are for MailVault ${map.nextVersion}.`);
+    expect(renderHub()).toContain(`These steps and pictures are for MailVault ${map.nextVersion}.`);
   });
 
   it('knows when a version is due', () => {
