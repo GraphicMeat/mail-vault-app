@@ -153,7 +153,7 @@ export const PHONE_SHARED_PREF_KEYS = [
 // there as the phone's own.
 export const PHONE_SHARED_KEYS = [
   'customCategories', 'defaultSignatureEnabled', 'undoSendEnabled', 'undoSendDelay', 'autoSaveDrafts', 'autoSaveInterval', 'spellcheckEnabled',
-  'composeContextVisible', 'socialExport', 'listTimelineVisible', 'viewOverrides', 'insightsPreferences', 'threadReaderLayout',
+  'composeContextVisible', 'socialExport', 'listTimelineVisible', 'viewOverrides', 'viewNotifications', 'insightsPreferences', 'threadReaderLayout',
   'emailRowHighlight', 'viewsSectionCollapsed', 'keyboardShortcuts', 'keyboardShortcutsEnabled', 'tipMessages', 'transferHoverEnabled',
   'viewFoldersOpen', 'recentSearchesCollapsed', 'searchOperatorsHintSeen',
 ];

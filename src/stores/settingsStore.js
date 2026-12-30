@@ -167,6 +167,14 @@ export const DEFAULT_AI_SETTINGS = {
 
 export { normalizeViewOverrides as _normalizeViewOverrides };
 
+// Where the mail of a saved view notifies, per view id (none saved: everywhere). One value for all
+// the user's devices, so it can travel with the settings: the computer reads it in the daemon, the
+// phone in its background run (core notify_policy.rs `views_silent_on`).
+export const VIEW_NOTIFY_PLACES = ['both', 'desktop', 'mobile', 'none'];
+const normalizeViewNotifications = value => Object.fromEntries(
+  Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+    .filter(([id, place]) => id.length <= 256 && VIEW_NOTIFY_PLACES.includes(place)).slice(-500));
+
 // A default added after the user saved their map is backfilled, unless one of
 // their own bindings already uses its key: then it starts unbound rather than
 // silently taking the key from the action they put there.
@@ -222,6 +230,7 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
   explorerDateDepth: normalizeExplorerDateDepth(persisted?.explorerDateDepth ?? current.explorerDateDepth),
   explorerPaths: normalizeExplorerPaths(persisted?.explorerPaths ?? current.explorerPaths),
   viewOverrides: normalizeViewOverrides(persisted?.viewOverrides ?? current.viewOverrides),
+  viewNotifications: normalizeViewNotifications(persisted?.viewNotifications ?? current.viewNotifications),
   folderIconStyle: normalizeFolderIconStyle(persisted?.folderIconStyle ?? current.folderIconStyle),
   folderIconColors: normalizeFolderIconColors(persisted?.folderIconColors ?? current.folderIconColors),
   insightsPreferences: normalizeInsightsPreferences(persisted?.insightsPreferences ?? current.insightsPreferences),
@@ -682,6 +691,7 @@ export const useSettingsStore = create(
       explorerDateDepth: 'month',
       explorerPaths: {},
       viewOverrides: {},
+      viewNotifications: {},
       insightsPreferences: normalizeInsightsPreferences(),
       // AI provider layer (Phase 3b/3c) — see DEFAULT_AI_SETTINGS above.
       aiSettings: { ...DEFAULT_AI_SETTINGS },
@@ -1515,11 +1525,10 @@ export const useSettingsStore = create(
         },
       }))),
 
-      toggleMutedView: (viewId) => set((state) => {
-        const muted = state.notificationSettings.mutedViewIds || [];
-        const mutedViewIds = muted.includes(viewId) ? muted.filter(id => id !== viewId) : [...muted, viewId];
-        return { notificationSettings: { ...state.notificationSettings, mutedViewIds } };
-      }),
+      // 'both' is kept too: copied to another device, it takes back what that one had.
+      setViewNotifications: (viewId, place) => set((state) => ({
+        viewNotifications: normalizeViewNotifications({ ...state.viewNotifications, [viewId]: place }),
+      })),
 
       addImportantSender: (match, throughQuietHours = true) => set((state) => {
         const m = String(match || '').trim();
@@ -1996,6 +2005,7 @@ export const useSettingsStore = create(
           explorerDateDepth: 'month',
           explorerPaths: {},
           viewOverrides: {},
+          viewNotifications: {},
       insightsPreferences: normalizeInsightsPreferences(),
           threadReaderLayout: 'timeline',
           threadSortOrder: 'oldest-first',
