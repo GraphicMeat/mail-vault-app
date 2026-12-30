@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useFocusStore } from '../stores/focusStore';
-import { t } from '../i18n/index.js';
+import { isMac } from '../utils/shortcutParts';
 import { layerOpen } from '../utils/openLayer.js';
 
 /**
@@ -34,14 +34,14 @@ function isTypingTarget(el) {
 
 /**
  * Normalise a KeyboardEvent into the string format used by the shortcuts config.
- * Modifier keys are prefixed in a fixed order: Meta+Ctrl+Alt+Shift+<key>
+ * The names are the ones Settings saves, never translated. Modifier keys are prefixed in a fixed order: Meta+Ctrl+Alt+Shift+<key>
  */
 export function eventToKeyString(e) {
   const parts = [];
-  if (e.metaKey) parts.push(t('hook.useKeyboardShortcuts.meta'));
-  if (e.ctrlKey) parts.push(t('hook.useKeyboardShortcuts.ctrl'));
+  if (e.metaKey) parts.push('Meta');
+  if (e.ctrlKey) parts.push('Ctrl');
   if (e.altKey) parts.push('Alt');
-  if (e.shiftKey && e.key.length > 1) parts.push(t('hook.useKeyboardShortcuts.shift')); // only explicit Shift for named keys
+  if (e.shiftKey && e.key.length > 1) parts.push('Shift'); // only explicit Shift for named keys
 
   let key = e.key;
   // Normalise common key names
@@ -51,17 +51,13 @@ export function eventToKeyString(e) {
   return parts.join('+');
 }
 
-const isMac = () => typeof navigator !== 'undefined'
-  && (navigator.platform?.startsWith('Mac') || navigator.userAgent?.includes('Mac'));
-
 /**
  * `keyStr` with Ctrl read as Meta, off a Mac only; null where that changes
  * nothing.
  */
 function ctrlAsMeta(e, keyStr) {
   if (!e.ctrlKey || e.metaKey || isMac()) return null;
-  const ctrl = t('hook.useKeyboardShortcuts.ctrl');
-  return keyStr.replace(`${ctrl}+`, `${t('hook.useKeyboardShortcuts.meta')}+`);
+  return keyStr.replace('Ctrl+', 'Meta+');
 }
 
 /**

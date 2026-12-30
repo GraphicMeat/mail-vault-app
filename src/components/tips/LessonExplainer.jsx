@@ -2,6 +2,7 @@ import React from 'react';
 import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { DEFAULT_SHORTCUTS } from '../../utils/defaultShortcuts';
+import { shortcutText } from '../../utils/shortcutParts';
 import { ACTION_LABELS, parseKeybinding } from '../ShortcutsModal';
 import { lessonSettingsRequest } from '../settings/settingsManifest';
 import { Button } from '../ui/Button';
@@ -61,7 +62,7 @@ export function LessonPoints({ tip, testId }) {
           {tip.points.map((point) => (
             <li key={point.titleKey} data-testid="tip-point" className={CARD}>
               <b className="block text-sm font-semibold text-mail-text">{t(point.titleKey)}</b>
-              <span className="text-[13px] text-mail-text-muted">{t(point.textKey)}</span>
+              <span className="text-[13px] text-mail-text-muted">{shortcutText(t(point.textKey))}</span>
             </li>
           ))}
         </ul>

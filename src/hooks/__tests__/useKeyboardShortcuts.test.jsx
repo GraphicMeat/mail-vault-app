@@ -190,6 +190,18 @@ describe('workspace shortcut boundaries', () => {
   });
 });
 
+describe('a shortcut recorded in Settings', () => {
+  afterEach(cleanup);
+  // Settings saves the key names in English; the hook spelled them "Strg" and "Umschalt" in German.
+  it('works in a language that names the keys otherwise', async () => {
+    const { setLocale } = await import('../../i18n/index.js');
+    await setLocale('de');
+    try {
+      expect(eventToKeyString(new KeyboardEvent('keydown', { key: 'ArrowUp', ctrlKey: true, shiftKey: true }))).toBe('Ctrl+Shift+ArrowUp');
+    } finally { await setLocale('en'); }
+  });
+});
+
 describe('privacy shortcut', () => {
   it('matches Cmd+Shift+P as the hook encodes it', () => {
     const e = new KeyboardEvent('keydown', { key: 'P', metaKey: true, shiftKey: true });

@@ -5,10 +5,12 @@ import { useSettingsStore } from '../../stores/settingsStore';
 const FALLBACK_AI_SETTINGS = { enabled: false, provider: 'localGguf', endpointUrl: '', endpointModel: '', endpointConsented: false };
 import { AiContextPreview } from '../ai/AiContextPreview';
 import { aiErrorText, currentProvider, listProviders, generate, setEndpointKey } from '../../services/aiClient';
+import { isMac } from '../../utils/shortcutParts';
 import { useT } from '../../i18n/index.js';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { AiProvidersView } from './views/AiProvidersView';
 
+// Apple's model is a Mac's alone. Nothing downloads a local model, so it shows only where it was picked before.
 const PROVIDERS = [
   { value: 'localGguf', labelKey: 'ai.settings.providerLocalGguf' },
   { value: 'endpoint', labelKey: 'ai.settings.providerEndpoint' },
@@ -94,8 +96,7 @@ export function AiProvidersSettings() {
   return (
     <DesktopViewEnv>
       <AiProvidersView values={aiSettings} onChange={change}
-        // The phone has no on-device model.
-        providers={import.meta.env.ARIA_PHONE ? PROVIDERS.filter(p => p.value === 'endpoint') : PROVIDERS}
+        providers={PROVIDERS.filter(p => p.value === 'endpoint' || (!import.meta.env.ARIA_PHONE && (p.value === provider.type || (p.value === 'appleFm' && isMac()))))}
         googleNote={t(import.meta.env.ARIA_PHONE ? 'mobile.ai.googleNote' : 'ai.settings.googleOnDevice')}
         keyInput={keyInput} onKeyInput={value => { setKeyInput(value); setKeyStatus(null); }} onSaveKey={saveKey} keyStatus={keyStatus}
         onCheckStatus={checkStatus} checking={checking} status={status}

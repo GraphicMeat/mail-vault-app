@@ -54,7 +54,8 @@ async function run(device, section) {
     'mobile.html?device=' +
     device +
     '&platform=' +
-    (section === 'window' ? 'linux' : 'windows') +
+    // Only a Mac offers the badge.
+    ({ window: 'linux', notifications: 'mac' }[section] || 'windows') +
     '&settings=' +
     main +
     '&section=' +

@@ -76,6 +76,22 @@ pub(crate) async fn seen_contacts(state: &Arc<DaemonState>, ids: Vec<String>) ->
     .map_err(|e| format!("task join error: {e}"))
 }
 
+const BOOK_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// What the compose pickers offer: the addresses mail holds, then the address book's
+/// (`seen::add_book`). It answers each keystroke, so it waits only [`BOOK_WAIT`] for the custody
+/// database (a backup or a scan may hold it) and then offers the book as last read.
+pub(crate) async fn offered_contacts(state: &Arc<DaemonState>, ids: Vec<String>, own: &[String]) -> Result<Vec<seen::Contact>, String> {
+    let mut all = seen::merge(&seen_contacts(state, ids).await?, own);
+    let read = tokio::time::timeout(BOOK_WAIT, blocking_db(state, |c| seen::book(c).map_err(|e| e.to_string()))).await;
+    let mut last = state.contacts.book.lock().unwrap_or_else(|e| e.into_inner());
+    if let Ok(Ok(book)) = read {
+        *last = book;
+    }
+    seen::add_book(&mut all, &last, own);
+    Ok(all)
+}
+
 /// Every sender in the vault, pooled from lock-paged scans. It is a foreground
 /// request itself, so it never waits for a quiet UI (it would wait on its own marker).
 // shortcut: re-aggregates on every page request, cache the pool per index epoch if one call passes 1 s on a big vault
