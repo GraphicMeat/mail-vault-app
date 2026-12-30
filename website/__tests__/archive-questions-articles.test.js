@@ -44,3 +44,10 @@ it('says what happens while the drive is away, in 2.28 and in the next version',
   expect(text).toContain('Version 2.28 waits.');
   expect(text).toContain('The next version goes on without the drive.');
 });
+
+it('describes archive mode as coming with the next version', () => {
+  const text = (slug) => read('blog', slug).querySelector('article').textContent.replace(/\s+/g, ' ');
+  expect(text(slugs[2])).toContain('Way 3, from the next version: archive mode');
+  expect(text(slugs[0])).toContain('Archive mode waits.');
+  expect(text(slugs[1])).toContain('From the next version on, archive mode is the exception.');
+});

@@ -135,5 +135,17 @@
   "a562a59215c3": "La primera copia puede pasar un rato comparando antes de copiar nada. Está leyendo la lista de archivos del disco, no descargándolos otra vez.",
   "a5e7a262ac3d": "Guarda una copia de tu correo que pueda quedarse en un cajón.",
   "13e0582b9018": "Ajustes del almacenamiento de la copia con una carpeta en un disco externo, marcada como lista",
-  "06541aea9f6b": "Tarjeta de copia de una cuenta con el mensaje Archivo completo y barras llenas para la bóveda y la carpeta de copia"
+  "06541aea9f6b": "Tarjeta de copia de una cuenta con el mensaje Archivo completo y barras llenas para la bóveda y la carpeta de copia",
+  "4741cbde6912": "A partir de la próxima versión, el <strong>modo archivo</strong> es la excepción. En una cuenta que lo usa, MailVault nunca elimina un correo de la carpeta de copia, ni siquiera con <strong>Eliminar en todas partes</strong>.",
+  "3165e36d5213": "La próxima versión de MailVault, prevista para enero de 2027, añade el <strong>Modo archivo</strong>, una función Premium para una cuenta con carpeta de copia. Cada correo va entonces directo al disco, y tu Mac no recibe copia archivada.",
+  "190e61431208": "Activa también <strong>Liberar espacio en este equipo</strong> y MailVault despeja lo que ya hay. Después de cada copia lee los correos de la carpeta de copia y quita el de tu Mac solo cuando los dos son exactamente iguales. El correo que ya no está en el servidor se queda también en tu Mac.",
+  "ede1e74c0952": "El modo de descarga <strong>Acumulador</strong> trae de vuelta todos los correos a tu Mac. Elige otro.",
+  "646b4cea6371": "Forma 3, desde la próxima versión: el modo archivo",
+  "150dcdab1319": "Los dos interruptores en la próxima versión. Están en la tarjeta de la cuenta, en Ajustes → Copia y restauración → Programación de copias.",
+  "57fbdac178b3": "Cuatro cosas que debes saber antes de activarlo:",
+  "25386b87ff0b": "Un correo cuya copia se quitó se abre desde el servidor, así que necesitas conexión.",
+  "da8f3d5d0de6": "Mientras el disco no está, el modo archivo espera. Lo que llega y se borra para siempre en ese tiempo no se guarda.",
+  "d94562d13e8a": "En Gmail guarda cada correo una sola vez, desde «Todos». El spam y la papelera quedan fuera si no los activas.",
+  "49ea13db67e4": "Modo archivo y Liberar espacio en este equipo, ambos activados para una cuenta",
+  "dc9abc36de2f": "<strong>El modo archivo espera.</strong> Este ajuste, nuevo en la próxima versión, no guarda copia archivada en este ordenador. Sus copias esperan al disco, y lo que llega y se borra para siempre en ese tiempo no se guarda."
 }
