@@ -23,7 +23,7 @@ vi.mock('../../services/daemonClient', async (importOriginal) => ({
   }),
 }));
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
-  getOffsetForIndex: index => [index * 72, 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 700,
+  scrollToIndex: vi.fn(), getOffsetForIndex: index => [index * 72, 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 700,
   getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({ index, key: options.getItemKey(index), start: index * 72 })),
 }) }));
 vi.mock('../../hooks/useChatBodyLoader', async () => {

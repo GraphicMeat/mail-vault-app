@@ -9,6 +9,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useMailStore } from '../../../stores/mailStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { IS_APPSTORE_BUILD } from '../../../utils/buildFlags';
+import * as api from '../../../services/api';
 import { SettingsPage } from '../../SettingsPage';
 import '../../../services/workflows/bindStoreActions';
 
@@ -16,6 +17,8 @@ vi.mock('../../../services/db', () => ({ getCachedMailboxes: async () => [], sav
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })));
+  // No daemon here: its late refusal reached the Data usage page after the test had ended.
+  vi.spyOn(api, 'getTransferStats').mockReturnValue(new Promise(() => {}));
   useMailStore.setState({ accounts: [], activeAccountId: null });
   // Today's full settings (Advanced): what an existing install keeps.
   useSettingsStore.setState({ settingsAdvanced: true });

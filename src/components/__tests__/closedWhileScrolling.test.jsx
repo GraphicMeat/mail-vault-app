@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// A chat scrolls to its last message over a few frames. Closed in between, the next frame
+// A conversation scrolls to its open message over a few frames. Closed in between, the next frame
 // threw "Cannot read properties of null (reading 'requestAnimationFrame')". The real virtualizer here.
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ vi.mock('../../hooks/useChatBodyLoader', async () => {
 });
 vi.mock('../email/EmailActionBar', () => ({ EmailActionBar: () => null }));
 const { ChatBubbleView } = await import('../ChatBubbleView');
+const { ThreadView } = await import('../email/ThreadView');
 const { useMeasuredVirtualizer } = await import('../../hooks/useMeasuredVirtualizer');
 
 let frames;
@@ -35,6 +36,13 @@ it('a chat closed while it scrolls to its last message', () => {
   expect(container.querySelectorAll('[data-index]').length).toBeGreaterThan(3);
   nextFrame(); // the chat's own frame, which starts the scroll
   expect(frames.length).toBeGreaterThan(0);
+  unmount();
+  expect(nextFrame).not.toThrow();
+});
+
+it('a conversation closed while it scrolls to its open message', () => {
+  const { container, unmount } = render(<ThreadView thread={{ threadId: 'one', subject: 'Studio plans', emails, messageCount: 3 }} />);
+  expect(container.querySelectorAll('[data-index]')).toHaveLength(3);
   unmount();
   expect(nextFrame).not.toThrow();
 });

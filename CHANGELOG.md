@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on a slow computer or tablet, a long conversation could open halfway instead of at the newest message.
 - New: Archive mode for a backup, under Settings > Backup > the account (Premium, needs a backup folder). Each email goes straight to the backup folder and this computer keeps no copy. MailVault never deletes anything there: an email you or somebody else deletes on the server stays in the archive. The mail on the server is only read. Unplug the drive for as long as you like; the next backup looks at what the drive holds and downloads only what is missing.
 - New: an archive can free space on this computer. MailVault removes its own copy of an email only after it has read the one in the backup folder back and found it identical.
 - New: for Gmail, a backup can save only All Mail, where every email is once, and leave out the folders of your labels. Spam and Bin, which All Mail does not hold, can be added.
@@ -30,7 +31,6 @@
 - Security: sending a reply with a pasted picture no longer loads the pictures of the quoted email, such as a tracking pixel.
 - Security: on Android, your mail is no longer part of Google's cloud backup or of a copy to a new phone. To move accounts, use Import from computer or Export accounts.
 - Security: on Linux, the library behind notifications and the keyring is updated, so another program can no longer cut MailVault off from the desktop or use up its memory.
-- Fixed: on a computer or tablet, a long conversation could open away from the message it opened, when its older messages came in a moment later. It now stays on that message until you scroll, and new arrivals above no longer move the line you are reading.
 - Fixed: in the chat view, an email that writes about HTML could lose the tags it was showing as text.
 - Fixed: archiving an email could end with "Archived with 1 error(s)". It happened when the mail server had closed a connection that MailVault was still holding on to. Archiving now asks again on a new connection, and what the server still does not answer for is queued and archived as soon as it does, also after a restart. An email that is no longer on the server just leaves the list. On the computer and the phone.
 - Fixed: other actions failed for the same reason: making, renaming or deleting a folder, undoing a delete, recovering a deleted email, ending a snooze, searching the server and opening a folder. They now check the connection first and open a new one when it is dead.
