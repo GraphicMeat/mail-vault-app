@@ -38,3 +38,9 @@ describe.each(slugs)('email archive question: %s', (slug) => {
     }
   });
 });
+
+it('says what happens while the drive is away, in 2.28 and in the next version', () => {
+  const text = read('blog', slugs[0]).querySelector('article').textContent.replace(/\s+/g, ' ');
+  expect(text).toContain('Version 2.28 waits.');
+  expect(text).toContain('The next version goes on without the drive.');
+});
