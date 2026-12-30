@@ -22,6 +22,7 @@ import { SenderRows } from './SenderRows';
 import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
+import { parseSearchQuery } from '../utils/searchQuery';
 import { useSettingsStore, getAccountInitial, getAccountColor, hashColor, normalizeListPreviewLines } from '../stores/settingsStore';
 import { rowStamp, groupBySender, getSenderName, filterUnread, isUnread, threadRowMembers } from '../utils/emailParser';
 import { getLinkAlertLevel, getAlertsForEmails } from '../services/bodyScan';
@@ -169,7 +170,9 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     useListFilters(loadedMessages, hits, activeAccountId, activeMailbox, activeViewId);
 
   const searchRun = useSearchStore(s => s.activeSearchId);
-  const searchHasAttachments = useSearchStore(s => !!s.searchFilters?.hasAttachments);
+  // Picked in the filters or typed (`has:attachment`).
+  const attachmentFilter = useSearchStore(s => !!s.searchFilters?.hasAttachments);
+  const searchHasAttachments = useMemo(() => attachmentFilter || parseSearchQuery(searchQuery).hasAttachments, [attachmentFilter, searchQuery]);
   const flagSeq = useUiStore(s => s._flagSeq);
   const archivedSize = useMessageListStore(s => s.archivedEmailIds.size);
   const archivedEmailIds = useMessageListStore(s => s.archivedEmailIds);
@@ -719,6 +722,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       {/* So do MailVault's own notes about Premium; the daily tips sit in the list below, unless it
           has no time order to place them in. */}
       <LifecyclePinnedRows hidden={searchActive || isExplorer} tips={pinTips} />
+      {/* The rows and the timeline over them: its month band starts where the rows do, under the pinned rows. */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
       <div
         ref={scrollContainerRef} onKeyDownCapture={listShortcutFirst}
         // The list keeps its own place (useAnchoredVirtualizer): Chromium would move it a second time.
@@ -1152,6 +1157,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         <DateScrubber scrollRef={scrollContainerRef} virtualizer={virtualizer} buckets={monthList}
           segments={scrubber.segments} onJump={scrubber.jump} loading={scrubber.jumping} headerActions={headerActions} />
       )}
+      </div>
       </div>
 
       {ReviewMailList ? (

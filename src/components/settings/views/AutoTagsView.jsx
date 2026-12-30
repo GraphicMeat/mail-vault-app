@@ -141,6 +141,7 @@ export function AutoTagsView({
   const [backfilling, setBackfilling] = useState(false);
   const [pendingRemoteConfirm, setPendingRemoteConfirm] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [needsEndpoint, setNeedsEndpoint] = useState(false);
   const previewGeneration = useRef(0);
   const manualPreviewKey = useRef(null);
 
@@ -251,6 +252,11 @@ export function AutoTagsView({
 
   const toggleAllowRemote = () => {
     if (form.allowRemote) { patch({ allowRemote: false, provider: null }); return; }
+    // An endpoint with no address is nothing to allow yet.
+    const provider = currentProvider();
+    const unset = provider?.type === 'endpoint' && !provider.url?.trim();
+    setNeedsEndpoint(unset);
+    if (unset) return;
     setPendingRemoteConfirm(true);
   };
 
@@ -386,6 +392,7 @@ export function AutoTagsView({
                     <div className="mr-3">
                       <div className="text-sm font-medium text-mail-text">{t('autoTag.allowRemote')}</div>
                       <p className="text-xs text-mail-text-muted mt-0.5">{allowRemoteHint ?? t('autoTag.allowRemoteHint')}</p>
+                      {needsEndpoint && <p role="alert" className="text-xs text-mail-danger mt-0.5">{t('mobile.ai.notConfigured')}</p>}
                     </div>
                     <ToggleSwitch testId="auto-tag-allow-remote" active={form.allowRemote} label={t('autoTag.allowRemote')} onClick={toggleAllowRemote} />
                   </div>

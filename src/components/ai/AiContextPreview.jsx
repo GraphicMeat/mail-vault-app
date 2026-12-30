@@ -2,7 +2,7 @@ import React from 'react';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { t, useT } from '../../i18n/index.js';
-import { isNonLocal } from '../../services/aiClient';
+import { isNonLocal, isOnDevice } from '../../services/aiClient';
 
 /** The URL for an endpoint provider, or the localized "this device" for an on-device one. */
 export function destinationLabel(provider) {
@@ -25,7 +25,7 @@ export function destinationLabel(provider) {
 export function AiContextPreview({ open, text, provider, onConfirm, onCancel, busy = false }) {
   const t = useT();
   if (!open) return null;
-  const nonLocal = isNonLocal(provider);
+  const leaves = !isOnDevice(provider);
 
   return (
     <Dialog
@@ -46,7 +46,7 @@ export function AiContextPreview({ open, text, provider, onConfirm, onCancel, bu
         <p className="text-mail-text-muted">
           {t('ai.preview.destination', { destination: destinationLabel(provider, t) })}
         </p>
-        {nonLocal && (
+        {leaves && (
           <p className="text-xs text-mail-warning">{t('ai.preview.leavesDevice')}</p>
         )}
         <pre

@@ -36,7 +36,8 @@ beforeEach(() => {
   useTagStore.setState({ tags: [RECEIPTS_TAG], byRow: {} });
   useMailStore.setState({ accounts: [{ id: 'a1', email: 'me@example.test' }], activeAccountId: 'a1' });
   // No Gravatar lookups for the account picker: the daemon calls counted here are the page's own.
-  useSettingsStore.setState({ gravatarEnabled: false });
+  useSettingsStore.setState({ gravatarEnabled: false,
+    aiSettings: { enabled: false, provider: 'endpoint', endpointUrl: 'https://ai.x.io/v1', endpointModel: '', endpointConsented: false } });
 });
 
 afterEach(cleanup);
@@ -54,6 +55,15 @@ describe('AutoTagSettings', () => {
     expect(screen.queryByText(/This device/)).toBeNull();
   });
 
+  it('asks for an endpoint address before a remote provider can be allowed', () => {
+    useSettingsStore.setState({ aiSettings: { enabled: false, provider: 'endpoint', endpointUrl: ' ', endpointModel: '', endpointConsented: false } });
+    render(<AutoTagSettings />);
+    fireEvent.click(screen.getByText('New rule'));
+    fireEvent.click(screen.getByTestId('auto-tag-allow-remote'));
+    expect(screen.queryByTestId('ai-preview-text')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe('Set an endpoint URL in Settings > AI first.');
+  });
+
   it('names the destination before allowRemote can be turned on, and only then', () => {
     render(<AutoTagSettings />);
     fireEvent.click(screen.getByText('New rule'));
@@ -61,7 +71,7 @@ describe('AutoTagSettings', () => {
     fireEvent.click(screen.getByTestId('auto-tag-allow-remote'));
     // Turning it on is not immediate — a confirmation names the destination first.
     expect(screen.getByTestId('ai-preview-text')).toBeTruthy();
-    expect(screen.getByText(/This device/)).toBeTruthy();
+    expect(screen.getByText(/https:\/\/ai\.x\.io\/v1/)).toBeTruthy();
     expect(screen.getByTestId('auto-tag-allow-remote').getAttribute('aria-checked')).toBe('false');
 
     fireEvent.click(screen.getByTestId('ai-preview-confirm'));

@@ -148,7 +148,7 @@ const normalizeViewOverrides = value => Object.fromEntries(
 );
 
 // AI features are OFF by default (Phase 3c) — nothing about this provider
-// layer runs, downloads a model, or reaches a network until the user turns
+// layer runs or reaches a network until the user turns
 // it on. `endpointConsented` gates automatic (un-previewed) use of a
 // non-local provider, e.g. Quick Replies' Tier 2 — see quickReplies.js.
 // A Mac starts on Apple Intelligence: on-device, nothing to download.
@@ -156,7 +156,7 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platfor
 
 export const DEFAULT_AI_SETTINGS = {
   enabled: false,
-  provider: IS_MAC ? 'appleFm' : 'localGguf', // 'localGguf' | 'endpoint' | 'appleFm'
+  provider: IS_MAC ? 'appleFm' : 'endpoint', // 'endpoint' | 'appleFm' | 'localGguf' (no longer offered: nothing downloads a model)
   endpointUrl: '',
   endpointModel: '',
   endpointConsented: false,
@@ -434,6 +434,11 @@ export function migrateSettings(persisted, version) {
   // v23 -> v24: Export .eml joins every saved list, once and last. It only shows on an archived message.
   if (version < 24 && next.quickActions) {
     next = { ...next, quickActions: mapQuickActionSurfaces(next.quickActions, appendOnce(['row', 'selection', 'reader'], 'exportEml')) };
+  }
+  // v24 -> v25: the local model is no longer offered, as no screen could download one. Where AI is off
+  // and no address is saved (Auto Tags may use the provider even then), the default takes its place.
+  if (version < 25 && next.aiSettings?.provider === 'localGguf' && !next.aiSettings.enabled && !next.aiSettings.endpointUrl?.trim()) {
+    next = { ...next, aiSettings: { ...next.aiSettings, provider: DEFAULT_AI_SETTINGS.provider } };
   }
   return next;
 }
@@ -2092,7 +2097,7 @@ export const useSettingsStore = create(
     }),
     {
       name: 'mailvault-settings',
-      version: 24,
+      version: 25,
       storage: createJSONStorage(() => safeStorage),
       migrate: migrateSettings,
       // See _mergePersistedSettings above for why the shortcut map gets its

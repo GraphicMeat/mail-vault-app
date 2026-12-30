@@ -246,14 +246,14 @@ describe('Settings Page — Extended', function () {
       await closeSettings();
     });
 
-    it('should have badge count toggle', async function () {
+    it('should have badge count toggle on a Mac only', async function () {
       // Badge settings live on the Notifications sub-tab
       await clickSettingsNav('Notifications');
       const found = await browser.execute(() => {
         const text = document.body.innerText.toLowerCase();
         return text.includes('badge');
       });
-      expect(found).toBe(true);
+      expect(found).toBe(process.platform === 'darwin');
     });
 
     it('should have mark as read mode dropdown', async function () {
