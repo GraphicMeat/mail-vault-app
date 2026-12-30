@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: adding a sender or words from an email to a saved view did nothing for that email when the view covered only another account or folder, so with "hide mail views hold" on it stayed in All Inboxes and the other inboxes. The view now takes in that email's account and folder too, on the computer and the phone.
 - Fixed: opening a long conversation on the phone could freeze the app, the mail list beside it on an unfolded phone too, and switching to another email was slow. Only the messages near the screen are drawn now, not the whole conversation.
 - Fixed: on the phone, a long email in a conversation jumped back to its start while you scrolled it with a finger on its text.
 - Fixed: a long email in a conversation moved away from the line you were reading when a picture further down arrived or you opened a quote, on the computer and the tablet.

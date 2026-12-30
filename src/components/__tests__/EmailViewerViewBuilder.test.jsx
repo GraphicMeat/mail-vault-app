@@ -268,7 +268,7 @@ describe('view builder in the thread reader', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /fondue/ }));
     fireEvent.click(screen.getByTestId('view-builder-add'));
     await flush();
-    expect(addTermsToView).toHaveBeenCalledWith('v1', ['fondue']);
+    expect(addTermsToView).toHaveBeenCalledWith('v1', ['fondue'], { accountId: 'acct-1', mailbox: 'INBOX' });
 
     // The list dropped the row, and re-read its threads from what is left.
     expect(shownUids()).toEqual([6]);
@@ -336,7 +336,7 @@ describe('hide view mail while reading', () => {
     fireEvent.click(screen.getByTestId('view-builder-add'));
     await flush();
 
-    expect(addTermsToView).toHaveBeenCalledWith('v1', ['fondue']);
+    expect(addTermsToView).toHaveBeenCalledWith('v1', ['fondue'], { accountId: 'acct-1', mailbox: 'INBOX' });
     expect(useViewHideStore.getState().keys?.has('acct-1|INBOX|5')).toBe(true);
     expect(shownUids()).toEqual([4]);
     expect(useMailStore.getState().selectedEmail).toBe(OPEN);
