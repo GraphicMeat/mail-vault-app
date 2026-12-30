@@ -5,7 +5,7 @@
     "src/components/settings/BackupSchedule.jsx": "13-f4d2aa42379690e48583",
     "src/components/settings/BackupSettings.jsx": "5-a9564b1fd7a90f2ffa68",
     "src/components/settings/BackupVerificationTree.jsx": "2-eb7197794ee5dfe366ee",
-    "src/components/settings/BackupAccountCard.jsx": "8-0a02771b7aeeb1494b96"
+    "src/components/settings/BackupAccountCard.jsx": "9-3215403297f6614d3275"
   },
   "desktop": {
     "route": "settings=backup&section=schedule&thread=none",
