@@ -5,6 +5,7 @@ import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { EmailSelector, useAccountSections } from './ui/EmailSelector';
 import { useAccountStore } from '../stores/accountStore';
+import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 import { useT } from '../i18n/index.js';
@@ -94,6 +95,8 @@ export function MoveFolderDialog({ node, accountId, mailboxes, onClose, onUpgrad
     const n = ++asked.current;
     setTarget(picked);
     setError(null);
+    // The phone's engine moves it on the server in one step, within the account only.
+    if (import.meta.env.ARIA_PHONE) { setPlan({ cached: true, fastRename: true }); return; }
     setPlan({ pending: true });
     // Only the answer for the latest pick counts. A folder the daemon's
     // cached list lacks is no refusal: its list may trail the one on screen,
@@ -123,7 +126,8 @@ export function MoveFolderDialog({ node, accountId, mailboxes, onClose, onUpgrad
     setStarting(true);
     setError(null);
     try {
-      await move.start(params(target));
+      if (import.meta.env.ARIA_PHONE) await useMailStore.getState().moveFolder(node.path, target.path);
+      else await move.start(params(target));
       onClose();
     } catch (e) {
       console.warn('[folderMove] the move did not start:', e?.message || e);
@@ -178,12 +182,12 @@ export function MoveFolderDialog({ node, accountId, mailboxes, onClose, onUpgrad
         </>
       )}
     >
-      <div>
+      {!import.meta.env.ARIA_PHONE && <div>
         <label className="sr-only" htmlFor="move-folder-account">{t('folderMove.account')}</label>
         <EmailSelector id="move-folder-account" testId="move-folder-account" ariaLabel={t('folderMove.account')}
           value={destId} sections={accountRows} onChange={chooseAccount}
           lockedLabel={row => t('folderMove.accountLocked', { email: pa(row.address, 'email') })} />
-      </div>
+      </div>}
 
       {locked ? (
         <div className="space-y-3" data-testid="move-folder-upsell">

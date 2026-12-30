@@ -403,6 +403,9 @@ struct PrepareParams {
     date_field_label: Option<String>,
     #[serde(default)]
     subject_label: Option<String>,
+    /// What the user had selected in the original, as inert HTML: a reply quotes it alone.
+    #[serde(default)]
+    selected_quote_html: Option<String>,
 }
 
 /// The stored list row of the original, with what sync kept for a reply (`thread_json`).
@@ -465,10 +468,10 @@ fn body_within(shared: &Arc<Shared>, account: &str, folder: &str, uid: u32) -> O
 }
 
 /// `mobile.compose.prepare {accountId, mode: "new"|"reply"|"replyAll"|"forward", folder?, uid?,
-/// originalLabel?, dateLabel?, fromLabel?, dateFieldLabel?, subjectLabel?}` -> `{to, cc, subject, quote, quoteText, inReplyTo, references,
+/// originalLabel?, dateLabel?, fromLabel?, dateFieldLabel?, subjectLabel?, selectedQuoteHtml?}` -> `{to, cc, subject, quote, quoteText, inReplyTo, references,
 /// quotePending, attachments: [{handle, name, size, mime, section}], pending: [{section, filename, mime,
 /// size}]}`. Answered from mobile.db (sync keeps Cc, Reply-To and References in `thread_json`);
-/// no sign-in on the tap. `quote` is core's quoted HTML, `quoteText` the same as plain text for a
+/// no sign-in on the tap. `quote` is core's quoted HTML (of `selectedQuoteHtml` alone in a reply that has one), `quoteText` the same as plain text for a
 /// text body. A body not cached is fetched for at most 3 s; past that `quotePending` is true and
 /// the quote is empty (prepare again once the body is in the cache). Forward
 /// copies each original attachment already in the attachment cache into `<cache>/out`;
@@ -544,6 +547,7 @@ pub(crate) fn prepare(engine: &Engine, params: Value) -> Result<Value, RpcError>
         "accountId": p.account_id,
         "pickedFrom": acct.email,
         "mode": mode,
+        "selectedQuoteHtml": p.selected_quote_html,
         "original": { "header": header, "html": html, "text": text },
         "presentation": {
             "originalLabel": label,

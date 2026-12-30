@@ -1,16 +1,18 @@
 import {daemonCall,pickFiles,openFile,shareFile} from '../mobile/transport';
 import {ensureAttachmentEvents,watchJob} from '../mobile/attachmentJobs';
-import {zonedTimeToEpoch} from '../utils/scheduledTime';
+import {tooFarToSchedule,zonedTimeToEpoch} from '../utils/scheduledTime';
+import {missingAttachment} from '../utils/missingAttachment';
 import {replyWireHtml,splitWireHtml} from '../utils/quoteWire';
 import {flushSafeStorage} from './storage';
 import {t} from '../i18n';
 import {dropPictureFiles,keepPictureFile,pictureFile,pictureName,restorePictures,shortenPictures} from '../utils/heavyData';
 import {RING_FILL_MS} from '../components/ui/ProgressRing';
 import {useMailStore} from '../stores/mailStore';
-import {useSettingsStore} from '../stores/settingsStore';
+import {hasPremiumAccess,useSettingsStore} from '../stores/settingsStore';
 
-export async function pickAttachments(){
-  const files=await pickFiles('files');
+/** `kind`: 'files' (the document picker) or 'photos' (the photo picker). */
+export async function pickAttachments(kind){
+  const files=await pickFiles(kind);
   if(files.some(f=>!f.handle))throw new Error('One or more attachments could not be opened.');
   return files.map(f=>({...f,filename:f.name,contentType:f.mime}));
 }
@@ -62,7 +64,8 @@ export async function prepareMessage({replyTo,mode,accountId},{isCurrent=()=>tru
   let original;
   for(let i=0;i<PREPARE_TRIES&&(!original||original.quotePending);i++){
     // `accountId` is who answers, which may be another of the user's accounts.
-    original=await daemonCall('mobile.compose.prepare',{accountId:replyTo._accountId||accountId,mode,folder:replyTo._mailbox||replyTo.folder,uid:replyTo.uid});
+    original=await daemonCall('mobile.compose.prepare',{accountId:replyTo._accountId||accountId,mode,folder:replyTo._mailbox||replyTo.folder,uid:replyTo.uid,
+      ...(replyTo._selectedQuoteHtml&&{selectedQuoteHtml:replyTo._selectedQuoteHtml})});
     if(!isCurrent())throw new Error('compose.preparationUnavailable');
   }
   // A reply can go without the quote; a forward without the original's text would say nothing.
@@ -115,9 +118,15 @@ export async function checkCompose(input,{isCurrent=()=>true}={}){
   if(!isCurrent())throw new Error('compose.preparationUnavailable');
   if(!input.accountId)return {kind:'invalid',key:'compose.noAccountSelected'};
   if(!input.to?.trim())return {kind:'invalid',key:'compose.pleaseEnterLeastOneRecipient'};
+  const {attachmentReminder,billingProfile}=useSettingsStore.getState();
+  // As the desktop's `compose.check`: a reply's subject is the original's.
+  if(!input.sendAnyway&&attachmentReminder!==false&&hasPremiumAccess(billingProfile)
+    &&missingAttachment({mode:input.forward||input.inReplyTo?'reply':input.mode,subject:input.subject,bodyText:input.authoredBodyText,attachmentCount:input.attachmentCount}))
+    return {kind:'confirm_attachment'};
   if(input.sendPlan?.kind==='at'){
     const draft=input.scheduleDraft;
     if(!draft||!(zonedTimeToEpoch(draft.localTime,draft.tz)>Date.now()))return {kind:'invalid',key:'scheduled.picker.pastTime'};
+    if(tooFarToSchedule(draft.localTime,draft.tz))return {kind:'invalid',key:'mobile.compose.error.SCHEDULE_TOO_FAR'};
     return {kind:'ready',route:{draft}};
   }
   if(input.sendPlan?.kind==='in'){
@@ -192,6 +201,12 @@ export function fields(snapshot,text,html=''){
       return {handle:a.handle,name:a.filename||a.name,size:a.size,mime:a.contentType||a.mime,...(a.cid&&{cid:a.cid})};
     })};
 }
+// Codes with a text of their own (`mobile.compose.error.*`).
+const SEND_ERRORS=new Set(['TOO_LARGE','ATTACHMENT_MISSING','INVALID','PREMIUM_REQUIRED','SCHEDULE_TOO_FAR']);
+// `INVALID` stands for several refusals; two are none of the addresses' fault.
+const sendErrorKey=({code,message='',data})=>code!=='INVALID'?'mobile.compose.error.'+code+(data?.limitBytes?'_LIMIT':'')
+  :message.includes('send from')?'compose.noSendFromAddress'
+  :message.includes('was sent')?'errors.E_SCHEDULED_NOT_EDITABLE':'mobile.compose.error.INVALID';
 const withPictures=(message,files)=>({...message,attachments:[...message.attachments,...files]});
 export async function submit(snapshot,account){
   const {htmlToText,inlineComposeSpacing}=await import('../utils/editorHtml');
@@ -221,6 +236,9 @@ export async function submit(snapshot,account){
     // A picture's file went with a draft that no longer had it: kept again, once.
     if(error?.code!=='ATTACHMENT_MISSING'||!dropPictureFiles(message.attachments.filter(a=>a.cid?.endsWith(PICTURE_ID)).map(a=>a.handle)))throw error;
     return send();
+  }).catch(error=>{
+    // The engine's refusals are English for the log: said in the app's words.
+    throw SEND_ERRORS.has(error?.code)?new Error(t(sendErrorKey(error),{size:((error.data?.limitBytes??0)/1048576).toFixed(1).replace(/\.0$/,'')})):error;
   });
   ids.delete(snapshot._draftId);
   // The Undo offer ends when the message is due, however long handing it over took.

@@ -143,10 +143,10 @@ export async function shareTransfer({password,accountIds}){
 
 const EXPORT_TYPES={png:'image/png',html:'text/html',eml:'message/rfc822'};
 /** A message export on the phone (exportSaver): the engine writes the file where the share sheet
- * (`share`) or the system viewer takes it from. PNG, HTML and an archived message's .eml, the formats desktop exports. */
+ * (`share`) or the system viewer takes it from. PNG, HTML and an archived message's .eml, the formats desktop
+ * exports; any other file (an attachment beside one, a picture of a mail) as it is: `mime` 'application/octet-stream'. */
 export async function shareExport(file,share){
-  const mime=EXPORT_TYPES[String(file.name).split('.').pop().toLowerCase()];
-  if(!mime)throw unsupported('export of '+file.name);
+  const mime=file.mime||EXPORT_TYPES[String(file.name).split('.').pop().toLowerCase()]||'application/octet-stream';
   const written=await rpc('mobile.export.file',{name:file.name,mime,base64:file.base64});
   await (share?shareFile:openFile)(written);
   return written;

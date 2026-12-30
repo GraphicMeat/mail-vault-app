@@ -8,6 +8,8 @@
 // No tz library in this project (and none is being added) — `Intl` already
 // knows the rules.
 
+import { MAX_DELAY_MINUTES } from './sendPlan';
+
 // Building an Intl.DateTimeFormat is the expensive part and the zone list asks
 // for two per zone (~840) every time the send instant crosses an hour; the
 // formatters themselves never change, so they are built once per zone.
@@ -64,6 +66,11 @@ export function zonedTimeToEpoch(localTime, tz) {
 /** True when `localTime`+`tz` is already in the past relative to `now`. */
 export function isPastLocalTime(localTime, tz, now = Date.now()) {
   return zonedTimeToEpoch(localTime, tz) <= now;
+}
+
+/** True for a time the phone cannot wait for: its engine holds a message for a day at most. */
+export function tooFarToSchedule(localTime, tz, now = Date.now()) {
+  return !!import.meta.env.ARIA_PHONE && zonedTimeToEpoch(localTime, tz) - now > MAX_DELAY_MINUTES * 60_000;
 }
 
 // Display only — a wall clock prints as itself, no tz conversion needed, so

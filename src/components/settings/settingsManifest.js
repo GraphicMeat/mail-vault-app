@@ -523,7 +523,6 @@ const NOT_ON_PHONE = {
 const ENGINE_GAPS = {
   'engine: notification decision log (the background run decides and records nothing)': ['notifyPolicy.log.title'],
   'engine: choosing the Google sign-in app (the phone keeps the client an account was signed in or imported with, and has no switch between them)': ['googleClient.settingsLabel'],
-  'engine: switching a Microsoft account between Graph and IMAP (the phone keeps the transport it was added or imported with; a switch signs in again and re-files the mail)': ['account.msTransport'],
   'engine: AI provider choice (the phone has one endpoint)': ['ai.settings.provider'],
 };
 const ON_PHONE = [
@@ -565,7 +564,7 @@ const ON_PHONE = [
   'autoTag.minConfidence', 'autoTag.allowRemote', 'autoTag.enabledLabel',
   'settings.accounts.displayName', 'settings.accounts.emailSignature', 'settings.accounts.enableSignature',
   'settings.accounts.aliases.listTitle', 'settings.accounts.aliases.addAddress', 'settings.accounts.aliases.defaultAddress', 'settings.accounts.aliases.nameLabel',
-  'settings.accounts.password', 'settings.accounts.mailServer', 'settings.accounts.sentFolder',
+  'account.msTransport', 'settings.accounts.password', 'settings.accounts.mailServer', 'settings.accounts.sentFolder',
   'settings.accounts.picture', 'settings.accounts.gravatar',
   'settings.accounts.avatarColor', 'settings.accounts.accountVisible', 'settings.accounts.removeAccount',
   'settings.transfer.title', 'settings.copySettings.title',

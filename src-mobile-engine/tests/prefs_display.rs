@@ -85,6 +85,9 @@ fn new_profiles_follow_the_system_and_use_comfortable_two_line_rows() {
     // The app icon counts unread mail out of the box, as desktop's dock badge does.
     assert_eq!((p["badgeEnabled"].clone(), p["badgeMode"].clone()), (json!(true), json!("unread")));
     assert!(e.notification_sound());
+    e.rpc("mobile.prefs.set", json!({ "mailChime": "none" })).unwrap();
+    assert!(!e.notification_sound(), "Off in Settings is off for a background notification");
+    e.rpc("mobile.prefs.set", json!({ "mailChime": "Glass" })).unwrap();
     assert_eq!(e.badge_count().unwrap(), Some(0), "the badge is on by default, as on desktop");
 }
 

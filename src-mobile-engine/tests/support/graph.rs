@@ -658,6 +658,45 @@ fn answer(req: &Request, state: &Mutex<State>, authority: &TokenAuthority, addr:
             }
             None => not_found(),
         },
+        ("POST", ["me", "mailFolders"]) | ("POST", ["me", "mailFolders", _, "childFolders"]) => {
+            let parent = match segs.get(2) {
+                Some(key) => match st.folder(key) {
+                    Some(f) => Some(f.id.clone()),
+                    None => return not_found(),
+                },
+                None => None,
+            };
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let id = st.new_id("fld");
+            let f = Folder { id, name: body["displayName"].as_str().unwrap_or("").into(), well_known: None, parent };
+            let out = folder_json(&st, &f);
+            st.folders.push(f);
+            (201, out.to_string().into_bytes(), Vec::new())
+        }
+        ("PATCH", ["me", "mailFolders", id]) => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let Some(f) = st.folders.iter_mut().find(|f| f.id == *id) else { return not_found() };
+            f.name = body["displayName"].as_str().unwrap_or("").into();
+            ok_json(json!({ "id": id }))
+        }
+        ("POST", ["me", "mailFolders", id, "move"]) => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let to = match body["destinationId"].as_str().unwrap_or("") {
+                "msgfolderroot" => None,
+                key => match st.folder(key) {
+                    Some(f) => Some(f.id.clone()),
+                    None => return not_found(),
+                },
+            };
+            let Some(f) = st.folders.iter_mut().find(|f| f.id == *id) else { return not_found() };
+            f.parent = to;
+            ok_json(json!({ "id": id }))
+        }
+        ("DELETE", ["me", "mailFolders", id]) => {
+            let Some(i) = st.folders.iter().position(|f| f.id == *id) else { return not_found() };
+            st.folders.remove(i);
+            (204, Vec::new(), Vec::new())
+        }
         ("GET", ["me", "mailFolders", key, "messages"]) => {
             let Some(f) = st.folder(key) else { return not_found() };
             let fid = f.id.clone();

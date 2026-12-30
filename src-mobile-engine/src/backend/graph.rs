@@ -28,7 +28,7 @@
 //! the server's `Retry-After` (capped) and retries, a few times, as a transient condition and
 //! never as an error. `open` makes no request.
 
-use super::{ApplyOutcome, Arrivals, Backend, BeforeWire, Change, DeletePlan, FolderInfo, Found, FolderRow, Flags, Header, Identity, Moved, RawBody, Selected, SendFail, SendOutcome, StopFlag, Watch, Window};
+use super::{ApplyOutcome, Arrivals, Backend, BeforeWire, Change, DeletePlan, FolderChange, FolderInfo, Found, FolderRow, Flags, Header, Identity, Moved, RawBody, Selected, SendFail, SendOutcome, StopFlag, Watch, Window};
 use crate::accounts::{load_account, map_error, Code};
 use crate::actions::Kind;
 use crate::db::Shared;
@@ -624,6 +624,36 @@ impl<'a> GraphBackend<'a> {
 impl Backend for GraphBackend<'_> {
     fn folders(&mut self) -> Result<Vec<FolderInfo>, Fail> {
         Ok(self.call(async |c| c.list_folders().await)?.iter().map(folder_info).collect())
+    }
+
+    fn change_folder(&mut self, change: &FolderChange) -> Result<Option<String>, Fail> {
+        let at = |p: &Option<String>| p.as_deref().map(|p| remote_folder(p).to_string());
+        match change {
+            FolderChange::Create { parent, name } => {
+                let parent = at(parent);
+                return Ok(Some(self.call(async |c| c.create_folder(name, parent.as_deref()).await)?.id));
+            }
+            FolderChange::Rename { path, name } => self.call(async |c| c.rename_folder(path, name).await)?,
+            FolderChange::Move { path, parent } => {
+                let to = at(parent).unwrap_or_else(|| "msgfolderroot".into());
+                self.call(async |c| c.move_folder(path, &to).await)?;
+            }
+            FolderChange::Bin { path } | FolderChange::Destroy { path } => {
+                let all = self.call(async |c| c.list_folders().await)?;
+                let bin = all.iter().find(|f| f.well_known_name.as_deref() == Some("deleteditems")).map(|f| format!("{}/", f.storage_key));
+                let inside = all.iter().any(|f| f.id == *path && f.nested && bin.as_deref().is_some_and(|b| f.storage_key.starts_with(b)));
+                match (inside, change) {
+                    (true, FolderChange::Bin { .. }) => return Ok(None),
+                    // Graph's DELETE outside Deleted Items is a move into it.
+                    (true, _) => self.call(async |c| c.delete_folder(path).await)?,
+                    (false, _) => self.call(async |c| c.move_folder(path, "deleteditems").await)?,
+                }
+            }
+        }
+        let (FolderChange::Rename { path, .. } | FolderChange::Move { path, .. } | FolderChange::Bin { path } | FolderChange::Destroy { path }) = change else {
+            return Ok(None);
+        };
+        Ok(Some(path.clone()))
     }
 
     fn select(&mut self, folder: &str) -> Result<Selected, Fail> {

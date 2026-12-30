@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
 import { daemonCall } from '../../mobile/transport';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { t } from '../../i18n';
 import { flushSafeStorage, hydratePhone, safeStorage } from '../storage';
 
 // Use the shared settings store with the same storage port as vite.mobile.config.js.
@@ -131,4 +132,34 @@ it('keeps priority sender additions, quiet-hours exceptions and removals in nati
   expect((await reload()).importantSenders).toEqual([{ match, throughQuietHours: false }]);
   useSettingsStore.getState().removeImportantSender(match);
   expect((await reload()).importantSenders).toEqual([]);
+});
+
+// 2026-12-30: Off silenced the app's own chime only; a background notification still rang.
+it('turns the sound of background notifications off with the sound, and shows an imported Off', async () => {
+  await reload();
+  useSettingsStore.getState().setNotificationSound('none');
+  await flushSafeStorage();
+  expect(await daemonCall('mobile.prefs.get')).toMatchObject({ mailChime: 'none', notificationSound: false });
+  useSettingsStore.getState().setNotificationSound('Ping');
+  await flushSafeStorage();
+  expect(await daemonCall('mobile.prefs.get')).toMatchObject({ mailChime: 'Ping', notificationSound: true });
+  await daemonCall('mobile.prefs.set', { notificationSound: false });
+  expect((await reload()).sound).toBe('none');
+});
+
+it('says a refused permission in the app\'s language and leaves the switch off', async () => {
+  await daemonCall('mobile.settings.set', { notifications: 'off' });
+  await reload();
+  const engine = window.__TAURI__.core.invoke;
+  vi.spyOn(window.__TAURI__.core, 'invoke').mockImplementation((command, args) =>
+    /notification.*permission|permission.*notification/i.test(command) ? Promise.resolve({ granted: false }) : engine(command, args));
+  const said = [];
+  const listen = e => said.push(e.detail);
+  window.addEventListener('aria-phone-error', listen);
+  useSettingsStore.getState().setNotificationEnabled(true);
+  await expect(flushSafeStorage()).rejects.toThrow(t('mobile.settings.notifyDenied'));
+  window.removeEventListener('aria-phone-error', listen);
+  expect(said).toEqual([t('mobile.settings.notifyDenied')]);
+  expect(useSettingsStore.getState().notificationSettings.enabled).toBe(false);
+  expect((await daemonCall('mobile.settings.get')).notifications).toBe('off');
 });

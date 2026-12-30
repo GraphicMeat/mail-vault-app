@@ -4758,6 +4758,7 @@
   "mobile.schedule.in1h": "1 時間後",
   "mobile.schedule.morning": "朝",
   "mobile.schedule.about": "MailVault が動作できるとき、{{time}} ごろに送信します",
+  "mobile.schedule.sendsWhen": "選んだ時刻ごろ、スマートフォンが MailVault の動作を許可したときに送信します。",
   "mobile.schedule.pick": "日時を選択",
   "mobile.schedule.confirm": "予約",
   "mobile.schedule.past": "未来の時刻を選んでください。",

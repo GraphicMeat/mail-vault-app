@@ -94,6 +94,17 @@ pub(crate) struct FolderInfo {
     pub(crate) modseq: Option<i64>,
 }
 
+/// What [`Backend::change_folder`] does; folders by their stored paths, `parent: None` the top level.
+pub(crate) enum FolderChange {
+    Create { parent: Option<String>, name: String },
+    Rename { path: String, name: String },
+    Move { path: String, parent: Option<String> },
+    /// Into Trash.
+    Bin { path: String },
+    /// For good, with its subfolders and their mail. Only inside Trash.
+    Destroy { path: String },
+}
+
 /// A folder as a pass opens it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Selected {
@@ -430,6 +441,11 @@ pub(crate) trait Backend: Send {
     /// Deletes every folder in `paths` (a folder and its subfolders), deepest first.
     fn delete_folders(&mut self, _paths: &[String]) -> Result<(), Fail> {
         Err(Fail::unsupported("deleting a folder"))
+    }
+    /// Changes a folder known by its id; answers the id. `None`: a delete of one already inside
+    /// Trash, which nothing but [`FolderChange::Destroy`] deletes.
+    fn change_folder(&mut self, _change: &FolderChange) -> Result<Option<String>, Fail> {
+        Err(Fail::unsupported("changing a folder"))
     }
     /// Moves the message [`Backend::find_message_id`] found in `from` to `to` (a stored path).
     fn move_found(&mut self, _from: &str, _handle: &str, _to: &str) -> Result<(), Fail> {

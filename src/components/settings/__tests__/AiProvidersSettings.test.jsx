@@ -50,6 +50,11 @@ describe('AiProvidersSettings', () => {
       render(<AiProvidersSettings />);
       expect(screen.queryByText('Local model (on-device)')).toBeNull();
       expect(screen.queryByText('Apple Intelligence (on-device)')).toBeNull();
+      // One provider is nothing to choose, whatever the store still names (2026-12-30).
+      React.act(() => useSettingsStore.setState(s => ({ aiSettings: { ...s.aiSettings, provider: 'localGguf' } })));
+      expect(screen.queryByRole('combobox')).toBeNull();
+      expect(screen.queryByText(/stays on this device/)).toBeNull();
+      expect(screen.getByLabelText('Endpoint URL')).toBeTruthy();
       expect(screen.getByTestId('ai-settings-google-on-device').textContent).toBe('Gmail messages are never sent to a network AI endpoint from the phone, only to one running on this phone.');
       daemonCall.mockRejectedValue(new Error('AI_FAILED'));
       fireEvent.click(screen.getByText('Send test message'));

@@ -35,7 +35,7 @@
 //! server's `Retry-After` (capped) a few times as a transient condition. One session per account
 //! is kept in [`Sessions`] so a message open does not fetch the session again.
 
-use super::{ApplyOutcome, Arrivals, Backend, BeforeWire, Change, DeletePlan, FolderInfo, Found, FolderRow, Flags, Header, Identity, Moved, RawBody, Selected, SendFail, SendOutcome, Watch, Window, STOP_CHECK};
+use super::{ApplyOutcome, Arrivals, Backend, BeforeWire, Change, DeletePlan, FolderChange, FolderInfo, Found, FolderRow, Flags, Header, Identity, Moved, RawBody, Selected, SendFail, SendOutcome, Watch, Window, STOP_CHECK};
 use crate::accounts::{self, failure, load_account, map_error, AccountRow, Code, InsertError};
 use crate::actions::Kind;
 use crate::db::{lock, Engine, Shared};
@@ -763,6 +763,57 @@ impl<'a> JmapBackend<'a> {
 impl Backend for JmapBackend<'_> {
     fn folders(&mut self) -> Result<Vec<FolderInfo>, Fail> {
         Ok(self.mailboxes(true)?.iter().map(folder_info).collect())
+    }
+
+    fn change_folder(&mut self, change: &FolderChange) -> Result<Option<String>, Fail> {
+        let refused = |r: &Value, what: &str, id: &str| match r[what][id]["type"].as_str() {
+            Some(why) => Err(Fail::Code(Code::Invalid, format!("Mailbox/set refused {why}"))),
+            None => Ok(()),
+        };
+        let parent_id = |b: &mut Self, p: &Option<String>| p.as_deref().map(|p| b.mailbox_id(p)).transpose();
+        let (path, update) = match change {
+            FolderChange::Create { parent, name } => {
+                let parent = parent_id(self, parent)?;
+                let made = self.call(async |c| c.mailbox_set(json!({ "create": { "new": { "name": name, "parentId": parent, "isSubscribed": true } } })).await)?;
+                refused(&made, "notCreated", "new")?;
+                return match made["created"]["new"]["id"].as_str() {
+                    Some(id) => Ok(Some(id.to_string())),
+                    None => Err(Fail::Code(Code::Invalid, "Mailbox/set did not create the folder".into())),
+                };
+            }
+            FolderChange::Rename { path, name } => (path, json!({ "name": name })),
+            FolderChange::Move { path, parent } => (path, json!({ "parentId": parent_id(self, parent)? })),
+            FolderChange::Bin { path } | FolderChange::Destroy { path } => {
+                let all = self.mailboxes(true)?;
+                let trash = all.iter().find(|m| has_role(m, "trash")).map(|m| m.id.clone());
+                let parent_of = |id: &str| all.iter().find(|m| m.id == id).and_then(|m| m.parent_id.clone());
+                let inside = |id: &str, top: &str| {
+                    // Bounded: a listing whose parents form a ring never ends otherwise.
+                    std::iter::successors(parent_of(id), |p| parent_of(p)).take(all.len()).any(|p| p == top)
+                };
+                let binned = trash.as_deref().is_some_and(|t| inside(path, t));
+                match change {
+                    FolderChange::Bin { .. } if binned => return Ok(None),
+                    FolderChange::Destroy { .. } if binned => {
+                        // A mailbox goes only after its children: the deepest first.
+                        let depth = |id: &str| std::iter::successors(parent_of(id), |p| parent_of(p)).take(all.len()).count();
+                        let mut ids: Vec<String> = all.iter().filter(|m| m.id == *path || inside(&m.id, path)).map(|m| m.id.clone()).collect();
+                        ids.sort_by_key(|id| std::cmp::Reverse(depth(id)));
+                        let r = self.call(async |c| c.mailbox_set(json!({ "destroy": ids, "onDestroyRemoveEmails": true })).await)?;
+                        // One the server no longer has is as asked.
+                        let left = ids.iter().find(|id| r["notDestroyed"][id.as_str()]["type"].as_str().is_some_and(|t| t != "notFound"));
+                        return left.map_or(Ok(Some(path.clone())), |id| refused(&r, "notDestroyed", id).map(|()| None));
+                    }
+                    _ => {
+                        let trash = trash.ok_or_else(|| Fail::Code(Code::Invalid, "no Trash folder".into()))?;
+                        (path, json!({ "parentId": trash }))
+                    }
+                }
+            }
+        };
+        let r = self.call(async |c| c.mailbox_set(json!({ "update": { path.as_str(): update } })).await)?;
+        refused(&r, "notUpdated", path)?;
+        Ok(Some(path.clone()))
     }
 
     fn select(&mut self, folder: &str) -> Result<Selected, Fail> {

@@ -93,9 +93,9 @@ export function AiProvidersSettings() {
 
   return (
     <DesktopViewEnv>
-      <AiProvidersView values={aiSettings} onChange={change}
-        // The phone has no on-device model.
-        providers={import.meta.env.ARIA_PHONE ? PROVIDERS.filter(p => p.value === 'endpoint') : PROVIDERS}
+      <AiProvidersView values={{ ...aiSettings, provider: provider.type }} onChange={change}
+        // The phone has no on-device model: nothing to choose.
+        providers={import.meta.env.ARIA_PHONE ? null : PROVIDERS}
         googleNote={t(import.meta.env.ARIA_PHONE ? 'mobile.ai.googleNote' : 'ai.settings.googleOnDevice')}
         keyInput={keyInput} onKeyInput={value => { setKeyInput(value); setKeyStatus(null); }} onSaveKey={saveKey} keyStatus={keyStatus}
         onCheckStatus={checkStatus} checking={checking} status={status}

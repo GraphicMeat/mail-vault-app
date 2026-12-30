@@ -23,6 +23,9 @@ fn writes_a_premium_export_into_the_share_cache() {
     let b64 = base64::engine::general_purpose::STANDARD.encode(b"<!doctype html><p>Hi</p>");
     let req = json!({ "name": "Invoice.html", "mime": "text/html", "base64": b64 });
     assert_eq!(e.rpc("mobile.export.file", req.clone()).unwrap_err().code(), "PREMIUM_REQUIRED");
+    // An attachment beside an export, a picture out of a mail: the file as it is, free.
+    let file = e.rpc("mobile.export.file", json!({ "name": "Invoice - a.pdf", "mime": "application/octet-stream", "base64": b64 })).unwrap();
+    assert_eq!((&file["name"], &file["mime"]), (&json!("Invoice - a.pdf"), &json!("application/pdf")));
     drop(e);
 
     let state = json!({ "entitled": true, "source": "apple", "expiresMs": now_ms() + 86_400_000 * 30, "checkedMs": now_ms() }).to_string();

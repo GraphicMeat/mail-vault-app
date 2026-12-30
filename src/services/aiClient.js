@@ -26,7 +26,8 @@ const FALLBACK_AI_SETTINGS = { enabled: false, provider: 'localGguf', endpointUr
 /** The daemon's `Provider` enum shape, from the user's provider setting. */
 export function currentProvider(aiSettings) {
   const s = aiSettings || useSettingsStore.getState().aiSettings || FALLBACK_AI_SETTINGS;
-  if (s.provider === 'endpoint') {
+  // The phone has no model of its own: an endpoint is all it can use.
+  if (s.provider === 'endpoint' || import.meta.env.ARIA_PHONE) {
     return { type: 'endpoint', url: s.endpointUrl || '', model: s.endpointModel || '' };
   }
   if (s.provider === 'appleFm') return { type: 'appleFm' };

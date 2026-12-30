@@ -155,7 +155,8 @@ export async function hydratePhone() {
   settings.notificationSettings={
     enabled:values.notifications==='on',
     showPreview:values.notificationPreview!==false,
-    sound:pref('mailChime'),
+    // `notificationSound`: a background notification's sound, which the engine reads.
+    sound:prefs.notificationSound===false?'none':pref('mailChime'),
     accounts:rules,
     importantSenders:Array.isArray(prefs.importantSenders)?prefs.importantSenders:[],
   };
@@ -277,6 +278,7 @@ async function commit(name,rawBefore,rawAfter) {
       delta.sharedSettings=shared={...Object.fromEntries(OTHER_STORES.filter(k=>k in shared).map(k=>[k,shared[k]])),...next};
     }
   }
+  if('mailChime' in delta)delta.notificationSound=delta.mailChime!=='none';
   const trimSearches = delta.searchHistoryLimit < before.searchHistoryLimit;
   if (name === settingsKey && ('searchHistory' in delta || 'filterUsageHistory' in delta || trimSearches)) {
     const next = searchPrefs(rawAfter);
@@ -294,8 +296,11 @@ async function commit(name,rawBefore,rawAfter) {
   }
   const enabled=after.notificationSettings?.enabled;
   if(enabled!=null && enabled!==before.notificationSettings?.enabled){
-    if(enabled && !(await requestNotificationPermission()).granted)throw new Error('Notifications permission denied');
-    settings.notifications=enabled?'on':'off';
+    if(enabled && !(await requestNotificationPermission()).granted){
+      const i18n=await import('../i18n');
+      failed??=new Error(i18n.t('mobile.settings.notifyDenied'));
+      store.getState().setNotificationEnabled(false);
+    }else settings.notifications=enabled?'on':'off';
   }
   if(Object.keys(settings).length)await write('mobile.settings.set',settings);
   let limited=false;

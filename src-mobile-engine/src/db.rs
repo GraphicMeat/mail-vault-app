@@ -961,6 +961,7 @@ impl Engine {
             }
         };
         let ckpt = Checkpointer::new();
+        let sync = crate::sync::Worker::default();
         let engine = Engine {
             shared: Arc::new(Shared {
                 path: db.path,
@@ -993,7 +994,7 @@ impl Engine {
                 usage: crate::usage::State::default(),
                 app_db: crate::tags::AppDb::new(data_dir),
                 auto_tags: crate::auto_tags::State::default(),
-                replay: crate::actions::Replay::default(),
+                replay: crate::actions::Replay::new(sync.clone()),
                 people: crate::people::People::default(),
                 #[cfg(test)]
                 max_txn_rows: std::sync::atomic::AtomicU64::new(0),
@@ -1002,7 +1003,7 @@ impl Engine {
             }),
             attachments: crate::attachments::Attachments::open(cache_dir),
             cache_dir: cache_dir.to_path_buf(),
-            sync: crate::sync::Worker::default(),
+            sync,
             outbox: crate::outbox::Outbox::new(cache_dir),
             live: crate::live::Live::default(),
             downloader: crate::offline::Downloader::default(),

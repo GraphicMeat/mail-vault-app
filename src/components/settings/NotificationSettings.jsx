@@ -111,8 +111,9 @@ export function NotificationSettings({ accounts }) {
         onViewPlace={setViewNotifications}
         importantSenders={notificationSettings.importantSenders || []} onAddSender={addImportantSender}
         onRemoveSender={removeImportantSender} onSenderThroughQuietHours={setImportantSenderThroughQuietHours}
-        decisionLog={{ decisions, onRefresh: refreshDecisions, onClear: () => { clearNotificationDecisions(); refreshDecisions(); } }}
-        backup={{ onSuccess: backupNotifyOnSuccess, onFailure: backupNotifyOnFailure, setOnSuccess: setBackupNotifyOnSuccess, setOnFailure: setBackupNotifyOnFailure }}
+        // The phone's background runs record no decisions, and it makes no backups.
+        decisionLog={import.meta.env.ARIA_PHONE ? null : { decisions, onRefresh: refreshDecisions, onClear: () => { clearNotificationDecisions(); refreshDecisions(); } }}
+        backup={import.meta.env.ARIA_PHONE ? null : { onSuccess: backupNotifyOnSuccess, onFailure: backupNotifyOnFailure, setOnSuccess: setBackupNotifyOnSuccess, setOnFailure: setBackupNotifyOnFailure }}
         badge={{ enabled: badgeEnabled, mode: badgeMode, onEnabled: setBadgeEnabled, onMode: setBadgeMode }} />
     </DesktopViewEnv>
   );

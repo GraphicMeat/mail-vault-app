@@ -59,7 +59,7 @@ export function ExportFilesPanel({ opts, format, messages, account, mailbox, bui
         unwritten = saved?.failed || [];
       } else {
         // Into a directory there is no "beside": each one carries its full name.
-        const named = sidecars.map(s => ({ name: sidecarName(s.stem, s.name), base64: s.base64 }));
+        const named = sidecars.map(s => ({ name: sidecarName(s.stem, s.name), base64: s.base64, mime: 'application/octet-stream' }));
         const saved = await saveFilesToDirectory([...result.files, ...named], t('common.export'));
         const isSidecar = new Set(named.map(f => f.name));
         unwritten = (saved?.failed || []).filter(n => isSidecar.has(n));

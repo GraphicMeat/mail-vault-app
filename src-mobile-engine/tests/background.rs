@@ -166,6 +166,14 @@ fn settings_default_off_with_preview_and_round_trip() {
     assert_eq!(f.engine.rpc("mobile.settings.get", json!({})).unwrap(), set);
     assert!(f.engine.notifications_on());
     assert!(!f.engine.notification_preview());
+    // Privacy mode masks names in the app: a notification shows none either, whatever the switch.
+    f.engine.rpc("mobile.settings.set", json!({ "notificationPreview": true })).unwrap();
+    let privacy = |on: bool| f.engine.rpc("mobile.prefs.set", json!({ "sharedSettings": { "mailvault-privacy": { "state": { "enabled": on }, "version": 0 } } })).unwrap();
+    privacy(true);
+    assert!(!f.engine.notification_preview());
+    privacy(false);
+    assert!(f.engine.notification_preview());
+    f.engine.rpc("mobile.settings.set", json!({ "notificationPreview": false })).unwrap();
     // Only the two values each.
     for bad in [json!({ "notifications": "maybe" }), json!({ "notificationPreview": "yes" }), json!({ "notifications": true })] {
         let err = f.engine.rpc("mobile.settings.set", bad.clone()).unwrap_err();

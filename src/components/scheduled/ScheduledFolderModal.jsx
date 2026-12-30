@@ -33,6 +33,8 @@ export function ScheduledSendNotice({ className = '' }) {
   const t = useT();
   const daemonAlwaysOn = useSettingsStore(s => s.daemonAlwaysOn);
   const autostart = useAutostartState();
+  // The phone's system decides when a closed app may run: it has no background helper to turn on.
+  if (import.meta.env.ARIA_PHONE) return <p className={`text-xs text-mail-text-muted ${className}`}>{t('mobile.schedule.sendsWhen')}</p>;
   return (
     <p className={`text-xs text-mail-text-muted ${className}`}>
       {t(scheduledSendCopyKey(daemonAlwaysOn))}
@@ -182,8 +184,8 @@ export function ScheduledFolderModal({ onClose, onEdit, onOpenSettings }) {
 
   const submitReschedule = async (row) => {
     try {
-      const { zonedTimeToEpoch, isPastLocalTime } = await import('../../utils/scheduledTime');
-      if (isPastLocalTime(draft.localTime, draft.tz)) return; // picker already shows the error
+      const { zonedTimeToEpoch, isPastLocalTime, tooFarToSchedule } = await import('../../utils/scheduledTime');
+      if (isPastLocalTime(draft.localTime, draft.tz) || tooFarToSchedule(draft.localTime, draft.tz)) return; // picker already shows the error
       await reschedule(row.id, { ...draft, fireAt: zonedTimeToEpoch(draft.localTime, draft.tz) });
       setReschedulingId(null);
     } catch (err) {

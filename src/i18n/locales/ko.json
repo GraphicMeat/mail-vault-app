@@ -4758,6 +4758,7 @@
   "mobile.schedule.in1h": "1시간 후",
   "mobile.schedule.morning": "아침에",
   "mobile.schedule.about": "MailVault가 실행될 수 있을 때 {{time}}쯤 보냅니다",
+  "mobile.schedule.sendsWhen": "선택한 시간쯤, 휴대폰이 MailVault 실행을 허용할 때 보냅니다.",
   "mobile.schedule.pick": "날짜와 시간 선택",
   "mobile.schedule.confirm": "예약",
   "mobile.schedule.past": "미래의 시간을 선택하세요.",

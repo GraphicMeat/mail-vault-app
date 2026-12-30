@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Fixed: on the phone, moving a folder always failed, and so did deleting a folder that is already in Trash. Both now work, and MailVault asks before it deletes one for good.
+- New: on the phone, folders of Outlook and Fastmail accounts can be created, renamed, moved and deleted.
+- Fixed: on the phone, the notification sound set to none still played for mail found in the background.
+- Fixed: on the phone, notifications showed the sender and text of an email while privacy mode was on.
+- Fixed: on the phone, Send later offered times more than 24 hours away and then refused them. It now offers only times it can keep, and every reason a message was not sent is in your language.
+- Fixed: on the phone, nothing asked about a forgotten attachment, also with that check turned on.
+- Fixed: on the phone, a reply to selected text quoted the whole email.
+- New: on the phone, the paperclip in a new message offers photos as well as files.
+- Fixed: on the phone, starring an email or marking it read or unread could not be undone.
+- Fixed: on the phone, exporting an email as a picture or HTML left its attachments out.
+- Fixed: on the phone, sorting contacts did nothing, and Notes to Self missed what you sent from one of your accounts to another.
+- Fixed: on the phone, Settings showed notification rows that do nothing there, and an AI provider choice with one provider.
+- Fixed: on the phone, a folder's unread number could stay one too high after you read an email while MailVault checked for new mail.
 - Fixed: "Stop backup" also stopped every later automatic backup until MailVault was restarted, while the switch still said on. It now ends the backups that are running or waiting, and the next one starts at its scheduled time, which the account's card shows.
 - Fixed: when an email could not be removed from your vault, it left the list as if it was gone. MailVault now says that it failed and keeps the email in the list.
 - Fixed: an OpenPGP key in a binary .gpg or .pgp file could not be imported.

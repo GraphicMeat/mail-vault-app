@@ -307,6 +307,17 @@ impl Worker {
         Ok(())
     }
 
+    /// Queues the pass of the folders of `account` marked as due (`actions::seen_on_server`), if any.
+    pub(crate) fn enqueue_marked(&self, shared: &Arc<Shared>, account: &str) {
+        let marked = shared.read(|c| {
+            c.query_row("SELECT EXISTS (SELECT 1 FROM folders WHERE account_id = ?1 AND flags_due = 1 AND synced_ms IS NOT NULL)", [account], |r| r.get(0))
+        });
+        if marked.unwrap_or(false) {
+            // Fails only while the engine closes: the mark stays for the next pass.
+            let _ = self.enqueue(shared, Job { due: true, ..Job::new(account, None) });
+        }
+    }
+
     /// Queues the normal INBOX pass of `account` (coalesced with one already queued).
     pub(crate) fn enqueue_inbox(&self, shared: &Arc<Shared>, account: &str) -> Result<(), String> {
         self.enqueue(shared, Job::new(account, Some("INBOX")))

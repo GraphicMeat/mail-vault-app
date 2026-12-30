@@ -32,6 +32,18 @@ afterEach(() => {
   useFocusStore.getState().abandon();
 });
 
+// The phone's background runs record no decisions, and it makes no backups (2026-12-30).
+it('leaves out the rows that do nothing on the phone', () => {
+  const rows = () => [screen.queryByTestId('settings-notification-decision-log'), screen.queryByText('Backup Notifications')].map(Boolean);
+  const view = render(<NotificationSettings accounts={[]} />);
+  expect(rows()).toEqual([true, true]);
+  view.unmount();
+  vi.stubEnv('ARIA_PHONE', 'true');
+  render(<NotificationSettings accounts={[]} />);
+  expect(rows()).toEqual([false, false]);
+  vi.unstubAllEnvs();
+});
+
 describe('incoming mail sounds', () => {
   it('remembers the selected sound and previews it without a notification banner', async () => {
     const view = render(<NotificationSettings accounts={[]} />);

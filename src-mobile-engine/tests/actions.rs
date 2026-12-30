@@ -437,6 +437,33 @@ fn a_count_read_before_an_action_landed_is_not_kept() {
     assert_eq!((f.unread_in("Work"), f.unread_rows("Work")), (2, 2));
 }
 
+/// The reverse: the server has the mark and the phone does not know it yet. A pass that counted the
+/// folder before the mark and read its flags after it stored a count the action could not correct,
+/// since the row said read already: the folder stayed one too high until a later refresh.
+#[test]
+fn a_pass_that_ends_before_an_action_is_recorded_leaves_no_old_count() {
+    let server = MockImap::start(work_scenario());
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    // Work's count of a moment ago, read once; the flags are the ones after the mark.
+    let stale = Action::RespondRaw("* SEARCH 1 2 3\r\n{tag} OK SEARCH completed\r\n".into());
+    // The folder counts that follow the pass would put it right: they are refused.
+    let refused = Action::RespondRaw("{tag} NO not now\r\n".into());
+    server.reset_scenario(work_scenario().fault(Trigger::nth_with("SEARCH", "UNSEEN", 1), stale).fault(Trigger::on("STATUS"), refused));
+    let mut pause = server.pause_command("STORE");
+    f.apply("seen", "Work", &[1], None);
+    assert!(pause.entered(WAIT), "the mark never went out");
+    server.mutate(|s| s.find_mut("Work").unwrap().messages[0].flags.push("\\Seen".into()));
+    f.sync(Some("Work"));
+    pause.release();
+    let until = Instant::now() + WAIT;
+    while (f.unread_in("Work"), f.unread_rows("Work")) != (2, 2) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!((f.unread_in("Work"), f.unread_rows("Work")), (2, 2));
+}
+
 /// An account refresh counts the folders one by one: an action that lands before the last answer
 /// is in the row already.
 #[test]

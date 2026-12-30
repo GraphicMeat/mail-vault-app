@@ -240,6 +240,10 @@ impl Fx {
         self.email(id).map(|e| e.mailbox_ids.into_iter().collect()).unwrap_or_default()
     }
 
+    fn parent_of(&self, mailbox: &str) -> Option<String> {
+        self.m.read(|s| s.account(ACC).mailboxes[mailbox].parent_id.clone())
+    }
+
     fn api_calls(&self, method: &str) -> Vec<mock_jmap::RecordedRequest> {
         self.m.requests().into_iter().filter(|r| r.calls.iter().any(|c| c == method)).collect()
     }
@@ -1005,4 +1009,41 @@ fn a_jmap_message_snoozes_into_the_snoozed_folder_and_wakes_unread() {
     assert!(!f.email("e1").unwrap().keywords.contains("$seen"), "back unread");
     f.sync(None);
     assert!(f.uids("INBOX").contains_key("Later"));
+}
+
+/// 2026-12-30: New folder, Rename, Move and Delete were offered for JMAP and refused by all.
+#[test]
+fn jmap_folders_are_made_renamed_moved_and_deleted_by_id() {
+    let f = setup(scenario(vec![]));
+    f.sync(None);
+    let trash = "mb-trash".to_string();
+    let parent = |id: &str| f.parent_of(id);
+    let made = f.rpc("mobile.folders.create", json!({ "accountId": f.account, "name": "Clients" }));
+    let clients = made["path"].as_str().unwrap().to_string();
+    let sub = f.rpc("mobile.folders.create", json!({ "accountId": f.account, "parent": clients, "name": "A/B" }))["path"].as_str().unwrap().to_string();
+    let find = |path: &str| f.folders().into_iter().find(|x| x["path"] == path);
+    assert_eq!(find(&clients).unwrap()["name"], "Clients");
+    assert_eq!(find(&sub).unwrap()["name"], "A/B", "a slash is part of the name here");
+    assert_eq!(parent(&sub), Some(clients.clone()));
+
+    let r = f.rpc("mobile.folders.rename", json!({ "accountId": f.account, "path": clients, "name": "Customers" }));
+    assert_eq!(r["path"], clients.as_str(), "the id stays");
+    assert_eq!(find(&clients).unwrap()["name"], "Customers");
+
+    f.rpc("mobile.folders.move", json!({ "accountId": f.account, "path": sub, "parent": null }));
+    assert_eq!(parent(&sub), None);
+    f.rpc("mobile.folders.move", json!({ "accountId": f.account, "path": sub, "parent": clients }));
+    assert_eq!(parent(&sub), Some(clients.clone()));
+
+    // Delete is a move into Trash, whatever the page asked for; a second one asks first.
+    let r = f.rpc("mobile.folders.delete", json!({ "accountId": f.account, "path": clients, "permanent": true }));
+    assert_eq!(r["path"], clients.as_str());
+    assert_eq!(parent(&clients), Some(trash.clone()), "not in Trash yet: it goes there");
+    let r = f.rpc("mobile.folders.delete", json!({ "accountId": f.account, "path": sub }));
+    assert_eq!(r, json!({ "path": sub, "inTrash": true }), "nothing done");
+    assert!(find(&sub).is_some());
+    let r = f.rpc("mobile.folders.delete", json!({ "accountId": f.account, "path": clients, "permanent": true }));
+    assert!(r.get("inTrash").is_none(), "{r}");
+    assert!(find(&clients).is_none());
+    assert!(find(&sub).is_none(), "its subfolder went with it");
 }

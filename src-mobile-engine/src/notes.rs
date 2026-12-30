@@ -1,6 +1,6 @@
 //! `mobile.notes.*`: desktop's Notes to Self board (components/notes/, daemon `handlers/notes.rs`)
-//! on the phone. A note is mail an account sent to its own addresses
-//! only (core `notes_to_self::is_note_to_self`: from one of the account's own addresses, every To
+//! on the phone. A note is mail the user sent to their own addresses
+//! only (core `notes_to_self::is_note_to_self`: from one of their accounts' addresses, every To
 //! recipient one of them; the phone keeps To, not Cc or Bcc); its column is core's `classify`
 //! (`#tag` in the subject, Photos, Files, Links, Notes). Copies of one note (Sent and Inbox) are
 //! one card, keyed as desktop keys it (the Message-ID, else sender, subject and second).
@@ -64,11 +64,12 @@ pub(crate) fn list(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         .read(|c| {
             let accounts: Vec<String> = c.prepare("SELECT id FROM accounts")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
             let mut rows = Vec::new();
+            // Of every account, as desktop: mail from one own account to another is a note too.
+            let mut own = std::collections::HashSet::new();
             for account in &accounts {
-                let own = crate::chat::own_addresses(c, account)?;
-                if own.is_empty() {
-                    continue;
-                }
+                own.extend(crate::chat::own_addresses(c, account)?);
+            }
+            for account in &accounts {
                 let folders: Vec<String> =
                     c.prepare("SELECT path FROM folders WHERE account_id = ?1")?.query_map([account], |r| r.get(0))?.collect::<Result<_, _>>()?;
                 let mut st = c.prepare_cached(&format!(

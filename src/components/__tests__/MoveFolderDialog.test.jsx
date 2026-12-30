@@ -281,3 +281,33 @@ describe('MoveFolderDialog', () => {
     expect(rows()).toEqual(['', 'Projects']);
   });
 });
+
+// The phone's engine moves a folder on the server in one step, within its account; `folder_move.*`
+// is the computer's job and answered nothing there (2026-12-30).
+describe('MoveFolderDialog on the phone', () => {
+  beforeEach(() => vi.stubEnv('ARIA_PHONE', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('moves through the phone\'s own action, and offers no other account', async () => {
+    const moveFolder = vi.fn(async () => {});
+    useMailStore.setState({ moveFolder });
+    const { onClose } = draw();
+    expect(screen.queryByLabelText(en['folderMove.account'])).toBeNull();
+    fireEvent.click(row('Archive'));
+    expect(dialog().textContent).toContain(en['folderMove.fastRename']);
+    fireEvent.click(confirm());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(moveFolder).toHaveBeenCalledWith('Clients', 'Archive');
+    expect(sendMock.mock.calls.filter(([c]) => c.startsWith('folder_move.'))).toEqual([]);
+  });
+
+  it('says a refused move and stays open', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    useMailStore.setState({ moveFolder: vi.fn(async () => { throw new Error('INVALID'); }) });
+    const { onClose } = draw();
+    fireEvent.click(row(''));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(dialog().textContent).toContain(en['folderMove.failed']));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

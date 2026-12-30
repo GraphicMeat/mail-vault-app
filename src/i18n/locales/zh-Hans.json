@@ -4758,6 +4758,7 @@
   "mobile.schedule.in1h": "1 小时后",
   "mobile.schedule.morning": "早上",
   "mobile.schedule.about": "MailVault 能运行时，约在 {{time}} 发送",
+  "mobile.schedule.sendsWhen": "在所选时间前后、手机允许 MailVault 运行时发送。",
   "mobile.schedule.pick": "选择日期和时间",
   "mobile.schedule.confirm": "定时",
   "mobile.schedule.past": "请选择将来的时间。",

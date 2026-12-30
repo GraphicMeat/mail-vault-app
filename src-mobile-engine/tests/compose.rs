@@ -557,6 +557,14 @@ fn reply_prepare_quotes_and_threads() {
     let q = en["quoteText"].as_str().unwrap();
     assert!(q.starts_with("Original message\nFrom: ") && q.contains("\nSubject: Plans\n"), "{q}");
 
+    // Text selected in the original: a reply quotes it alone.
+    let picked = |mode: &str| {
+        let p = json!({ "accountId": f.account, "mode": mode, "folder": "INBOX", "uid": 1, "selectedQuoteHtml": "just &lt;this&gt;" });
+        f.engine.rpc("mobile.compose.prepare", p).unwrap()["quote"].as_str().unwrap().to_string()
+    };
+    assert!(picked("reply").ends_with("</p>just &lt;this&gt;"), "{}", picked("reply"));
+    assert!(!picked("forward").contains("just &lt;this&gt;"));
+
     let new = f.engine.rpc("mobile.compose.prepare", json!({ "accountId": f.account, "mode": "new" })).unwrap();
     assert_eq!((new["to"].clone(), new["subject"].clone(), new["quote"].clone()), (json!(""), json!(""), json!("")));
 }

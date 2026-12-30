@@ -98,6 +98,9 @@ struct ListParams {
     query: Option<String>,
     #[serde(default)]
     vip_only: bool,
+    /// `name` (none), `total` or `last`, as the daemon's.
+    #[serde(default)]
+    sort: Option<String>,
     #[serde(default)]
     limit: Option<usize>,
     #[serde(default)]
@@ -107,8 +110,9 @@ struct ListParams {
 pub(crate) fn list(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: ListParams = parse(params)?;
     with(engine, |c| {
+        let sort = Sort::parse(p.sort.as_deref().unwrap_or_default());
         let (people, total) =
-            store::list(c, p.query.as_deref(), p.vip_only, Sort::Name, p.limit.unwrap_or(200).min(500), p.offset).map_err(refused)?;
+            store::list(c, p.query.as_deref(), p.vip_only, sort, p.limit.unwrap_or(200).min(500), p.offset).map_err(refused)?;
         Ok(json!({ "people": people, "total": total }))
     })
 }

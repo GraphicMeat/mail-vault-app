@@ -216,3 +216,20 @@ fn import_vcf_adds_the_cards_in_one_undo() {
     assert_eq!(e.rpc("mobile.people.list", json!({})).unwrap()["total"], 0);
     assert_eq!(e.rpc("mobile.people.undo", json!({})).unwrap(), serde_json::Value::Null);
 }
+
+/// 2026-12-30: the sort picker of Contacts did nothing on the phone.
+#[test]
+fn contacts_sort_by_mail_and_by_last_contact() {
+    let (_tmp, e) = seeded();
+    for (name, email) in [("Anna", "anna@x.io"), ("Bo", "bo@b.io"), ("Abe", "abe@z.io")] {
+        e.rpc("mobile.people.create", json!({ "displayName": name, "emails": [email] })).unwrap();
+    }
+    let names = |sort: serde_json::Value| {
+        let v = e.rpc("mobile.people.list", json!({ "sort": sort })).unwrap();
+        v["people"].as_array().unwrap().iter().map(|p| p["displayName"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(names(json!("name")), ["Abe", "Anna", "Bo"]);
+    assert_eq!(names(json!(null)), ["Abe", "Anna", "Bo"]);
+    assert_eq!(names(json!("total")).last().unwrap(), "Abe", "no mail with Abe");
+    assert_eq!(names(json!("last")).last().unwrap(), "Abe", "never heard of");
+}

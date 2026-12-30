@@ -436,9 +436,16 @@ impl Engine {
         on(self.setting(NOTIFICATIONS).ok().flatten())
     }
 
-    /// Notifications show sender and subject (`notificationPreview`, on unless set to `false`).
+    /// Notifications show sender and subject (`notificationPreview`, on unless set to `false`), and
+    /// never while privacy mode masks them in the app.
     pub fn notification_preview(&self) -> bool {
-        preview(self.setting(NOTIFICATION_PREVIEW).ok().flatten())
+        preview(self.setting(NOTIFICATION_PREVIEW).ok().flatten()) && !self.privacy_mode()
+    }
+
+    /// Privacy mode is on: the page's own store (`mailvault-privacy`), kept in [`SHARED_SETTINGS`].
+    fn privacy_mode(&self) -> bool {
+        let shared = self.setting(SHARED_SETTINGS).ok().flatten().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        shared.is_some_and(|s| s["mailvault-privacy"]["state"]["enabled"] == true)
     }
 
     /// Background runs download new mail (`backgroundDownload`, on unless set to `false`). A read
@@ -451,9 +458,9 @@ impl Engine {
     }
 
     /// A new-mail notification plays the system's sound (`notificationSound`, on unless set to
-    /// `false`).
+    /// `false`; off too with the page's own chime off, which pages before 2026-12-30 wrote alone).
     pub fn notification_sound(&self) -> bool {
-        preview(self.setting("notificationSound").ok().flatten())
+        preview(self.setting("notificationSound").ok().flatten()) && self.setting("mailChime").ok().flatten().as_deref() != Some("none")
     }
 
     /// The app icon's badge (`badgeEnabled`, `badgeMode`): the unread messages, or every message,

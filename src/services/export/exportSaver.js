@@ -51,15 +51,17 @@ async function writeSidecars(sidecars, destPath) {
 }
 
 // The phone has no save panel or Finder: each file goes to the share sheet (Save) or the system
-// viewer (Open) through the engine's export file, which takes the PNG, HTML and .eml exports. An
-// attachment beside it cannot go that way and is reported unwritten.
+// viewer (Open) through the engine's export file, an attachment beside it after it.
 const handOut = async (file, share) => (await import('../../preview/shell'))
-  .shareExport({ name: file.name, base64: await bytesOf(file) }, share);
+  .shareExport({ name: file.name, base64: await bytesOf(file), mime: file.mime }, share);
 
 export async function saveOneFile(file, title, sidecars = []) {
   if (import.meta.env.ARIA_PHONE) {
     await handOut(file, true);
-    return { path: file.name, failed: sidecars.map(s => s.name) };
+    const stem = file.name.replace(/\.[^.]+$/, '');
+    const { failed = [] } = sidecars.length
+      ? await saveFilesToDirectory(sidecars.map(s => ({ ...s, name: sidecarName(stem, s.name), mime: 'application/octet-stream' })), title) : {};
+    return { path: file.name, failed };
   }
   const forced = injectedPath();
   const destPath = forced ?? await (async () => {

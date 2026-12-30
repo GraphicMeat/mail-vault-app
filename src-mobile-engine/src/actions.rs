@@ -767,9 +767,15 @@ struct Queue {
 #[derive(Default, Clone)]
 pub(crate) struct Replay {
     queue: Arc<Queue>,
+    /// Reads the folders an action left due.
+    sync: sync::Worker,
 }
 
 impl Replay {
+    pub(crate) fn new(sync: sync::Worker) -> Replay {
+        Replay { queue: Arc::default(), sync }
+    }
+
     /// Starts the worker if needed and makes it look at the journal now. With `account`, that
     /// account's backoff is forgiven (the user just acted, refreshed or retried, so try at once).
     /// A refused password is never retried this way: the account is held (`hold.rs`) and skipped.
@@ -779,8 +785,8 @@ impl Replay {
             return;
         }
         if !st.started {
-            let (queue, sh) = (Arc::clone(&self.queue), Arc::clone(shared));
-            match std::thread::Builder::new().name("mv-engine-replay".into()).spawn(move || run(queue, sh)) {
+            let (queue, sync, sh) = (Arc::clone(&self.queue), self.sync.clone(), Arc::clone(shared));
+            match std::thread::Builder::new().name("mv-engine-replay".into()).spawn(move || run(queue, sync, sh)) {
                 Ok(_) => st.started = true,
                 Err(e) => {
                     shared.log(&format!("[actions] replay worker: {e}"));
@@ -843,7 +849,7 @@ fn pending_accounts(shared: &Shared) -> Vec<String> {
         })
 }
 
-fn run(queue: Arc<Queue>, shared: Arc<Shared>) {
+fn run(queue: Arc<Queue>, sync: sync::Worker, shared: Arc<Shared>) {
     sync::background_qos();
     loop {
         {
@@ -878,6 +884,7 @@ fn run(queue: Arc<Queue>, shared: Arc<Shared>) {
                 st.forgiven.remove(account);
             }
             let out = replay_account(&shared, account);
+            sync.enqueue_marked(&shared, account);
             let mut st = lock(&queue.state);
             match out {
                 Ok(()) => {
@@ -1539,8 +1546,18 @@ fn remove_rows(shared: &Shared, account: &str, folder: &str, uids: &[u32]) -> Re
 /// The server has the read mark now: it goes into the rows' `seen` and the folder's stored count in
 /// one step, so the next count of the folder, which holds it too, is not corrected by it again
 /// (`sync::folders_list`). The override stays, for a server whose replicas lag.
+///
+/// A row that says so already was read by a pass that ended between the server's mark and this:
+/// that pass may have counted the folder before the mark, so the folder is due once more.
 fn seen_on_server(c: &Connection, account: &str, folder: &str, uids: &[u32], seen: i64) -> rusqlite::Result<()> {
     let list = sync::uid_list(uids);
+    c.execute(
+        &format!(
+            "UPDATE folders SET flags_due = 1 WHERE account_id = ?1 AND path = ?2 AND EXISTS (
+               SELECT 1 FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid IN ({list}) AND seen = ?3)"
+        ),
+        (account, folder, seen),
+    )?;
     c.execute(
         &format!(
             "UPDATE folders SET unseen = MAX(0, unseen + (

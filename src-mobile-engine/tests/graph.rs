@@ -1082,3 +1082,39 @@ fn graph_mail_read_elsewhere_in_a_closed_folder_is_read_here() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// 2026-12-30: New folder, Rename, Move and Delete were offered for Outlook and refused by all.
+#[test]
+fn graph_folders_are_made_renamed_moved_and_deleted_by_id() {
+    let f = setup();
+    f.sync(None);
+    let trash = f.g.folder_id("deleteditems");
+    let parent = |id: &str| f.g.state.lock().unwrap().folders.iter().find(|x| x.id == id).unwrap().parent.clone();
+    let made = f.rpc("mobile.folders.create", json!({ "accountId": ACCOUNT, "name": "Clients" }));
+    let clients = made["path"].as_str().unwrap().to_string();
+    let sub = f.rpc("mobile.folders.create", json!({ "accountId": ACCOUNT, "parent": clients, "name": "A/B" }))["path"].as_str().unwrap().to_string();
+    let find = |path: &str| f.folders().into_iter().find(|x| x["path"] == path);
+    assert_eq!(find(&clients).unwrap()["name"], "Clients");
+    assert_eq!(find(&sub).unwrap()["name"], "A/B", "a slash is part of the name here");
+    assert_eq!(parent(&sub), Some(clients.clone()));
+
+    let r = f.rpc("mobile.folders.rename", json!({ "accountId": ACCOUNT, "path": clients, "name": "Customers" }));
+    assert_eq!(r["path"], clients.as_str(), "the id stays");
+    assert_eq!(find(&clients).unwrap()["name"], "Customers");
+
+    f.rpc("mobile.folders.move", json!({ "accountId": ACCOUNT, "path": sub, "parent": null }));
+    assert_eq!(parent(&sub), None);
+    f.rpc("mobile.folders.move", json!({ "accountId": ACCOUNT, "path": sub, "parent": clients }));
+    assert_eq!(parent(&sub), Some(clients.clone()));
+
+    // Delete is a move into Trash, whatever the page asked for; a second one asks first.
+    let r = f.rpc("mobile.folders.delete", json!({ "accountId": ACCOUNT, "path": clients, "permanent": true }));
+    assert_eq!(r["path"], clients.as_str());
+    assert_eq!(parent(&clients), Some(trash.clone()), "not in Trash yet: it goes there");
+    let r = f.rpc("mobile.folders.delete", json!({ "accountId": ACCOUNT, "path": sub }));
+    assert_eq!(r, json!({ "path": sub, "inTrash": true }), "nothing done");
+    assert!(find(&sub).is_some());
+    let r = f.rpc("mobile.folders.delete", json!({ "accountId": ACCOUNT, "path": clients, "permanent": true }));
+    assert!(r.get("inTrash").is_none(), "{r}");
+    assert!(find(&clients).is_none());
+}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { daemonCall as rpc, listen, openFile } from '../../mobile/transport';
-import { composeData, handOff, prepareMessage, saveDraft, submit } from '../compose';
+import { daemonCall as rpc, listen, openFile, pickFiles } from '../../mobile/transport';
+import { checkCompose, composeData, handOff, pickAttachments, prepareMessage, saveDraft, submit } from '../compose';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { forgetPictures } from '../../utils/heavyData';
@@ -337,4 +337,58 @@ describe('the send delay', () => {
     expect(await useMailStore.getState().cancelPendingSend()).toBeNull();
     expect(rpc).not.toHaveBeenCalledWith('mobile.outbox.undo', expect.anything());
   });
+});
+
+// ── Faults read in code 2026-12-30 ──
+it('quotes only what was selected in the original', async () => {
+  rpc.mockResolvedValueOnce(prepared);
+  await prepareMessage({ replyTo: { ...replyTo, _selectedQuoteHtml: 'noon' }, mode: 'reply', accountId: 'a' });
+  expect(rpc.mock.calls[0][1]).toEqual({ accountId: 'a', mode: 'reply', folder: 'INBOX', uid: 7, selectedQuoteHtml: 'noon' });
+});
+
+it('attaches from the photos as from the files', async () => {
+  pickFiles.mockResolvedValue([{ handle: 'out/1/a.jpg', name: 'a.jpg', size: 3, mime: 'image/jpeg' }]);
+  expect(await pickAttachments('photos')).toMatchObject([{ filename: 'a.jpg', contentType: 'image/jpeg', handle: 'out/1/a.jpg' }]);
+  expect(pickFiles).toHaveBeenCalledWith('photos');
+});
+
+describe('before a message goes', () => {
+  const input = { accountId: 'a', to: 'x@y.test', mode: 'reply', authoredBodyText: 'See the attached plan', attachmentCount: 0 };
+  const premium = { billingProfile: { hasSubscription: true, status: 'active' } };
+  beforeEach(() => { vi.stubEnv('ARIA_PHONE', 'true'); useSettingsStore.setState({ attachmentReminder: true, ...premium }); });
+  afterEach(() => { vi.unstubAllEnvs(); useSettingsStore.setState({ attachmentReminder: true, billingProfile: null }); });
+
+  it('asks once about an attachment it mentions and does not have', async () => {
+    expect(await checkCompose(input)).toEqual({ kind: 'confirm_attachment' });
+    expect((await checkCompose({ ...input, sendAnyway: true })).kind).toBe('ready');
+    expect((await checkCompose({ ...input, attachmentCount: 1 })).kind).toBe('ready');
+    // A reply's subject is the original's.
+    expect((await checkCompose({ ...input, authoredBodyText: 'ok', subject: 'Re: attached plan' })).kind).toBe('ready');
+    useSettingsStore.setState({ attachmentReminder: false });
+    expect((await checkCompose(input)).kind).toBe('ready');
+    useSettingsStore.setState({ attachmentReminder: true, billingProfile: null });
+    expect((await checkCompose(input)).kind).toBe('ready');
+  });
+
+  it('refuses a time more than a day away in the app\'s words', async () => {
+    const at = ms => ({ ...input, authoredBodyText: 'ok', sendPlan: { kind: 'at' },
+      scheduleDraft: { localTime: new Date(Date.now() + ms).toISOString().slice(0, 16), tz: 'UTC' } });
+    expect((await checkCompose(at(23 * 3_600_000))).kind).toBe('ready');
+    expect(await checkCompose(at(25 * 3_600_000))).toEqual({ kind: 'invalid', key: 'mobile.compose.error.SCHEDULE_TOO_FAR' });
+  });
+});
+
+it.each([
+  ['PREMIUM_REQUIRED', 'a send more than 5 minutes ahead needs Premium', 'mobile.compose.error.PREMIUM_REQUIRED'],
+  ['SCHEDULE_TOO_FAR', 'a send can be held back for at most a day', 'mobile.compose.error.SCHEDULE_TOO_FAR'],
+  ['INVALID', 'the account does not send from that address', 'compose.noSendFromAddress'],
+  ['INVALID', 'to: not an address', 'mobile.compose.error.INVALID'],
+])('says %s (%s) in the app\'s words', async (code, message, key) => {
+  rpc.mockRejectedValueOnce(Object.assign(new Error(message), { code }));
+  await expect(submit(snapshot, account)).rejects.toThrow(t(key));
+});
+
+it('names the account\'s own limit when attachments are too large', async () => {
+  rpc.mockRejectedValueOnce(Object.assign(new Error('attachments are 9 bytes'), { code: 'TOO_LARGE', data: { limitBytes: 3 * 1024 * 1024 } }));
+  await expect(submit(snapshot, account)).rejects.toThrow(/3(\.0)? MB/);
 });

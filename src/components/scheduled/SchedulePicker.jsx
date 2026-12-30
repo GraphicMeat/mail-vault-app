@@ -3,7 +3,7 @@ import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { intlLocale, hour12For } from '../../utils/dateFormat';
 import {
-  isPastLocalTime, zonedTimeToEpoch, wallClockAt, formatWallClock, zoneOptions, zoneCity,
+  isPastLocalTime, tooFarToSchedule, zonedTimeToEpoch, wallClockAt, formatWallClock, zoneOptions, zoneCity,
   presetTomorrow8am, presetNextMonday8am, ALL_TIMEZONES,
 } from '../../utils/scheduledTime';
 import { Combobox } from '../ui/Combobox';
@@ -45,6 +45,7 @@ export function SchedulePicker({ localTime, tz, onChange, presets = true, testId
 
   const picked = LOCAL_TIME_RE.test(localTime || '');
   const past = picked && isPastLocalTime(localTime, tz);
+  const tooFar = picked && tooFarToSchedule(localTime, tz);
   const sendAt = picked ? zonedTimeToEpoch(localTime, tz) : now;
   // ~420 zones x two Intl lookups: rebuilt when the send instant crosses an
   // hour, not on every render.
@@ -84,14 +85,13 @@ export function SchedulePicker({ localTime, tz, onChange, presets = true, testId
       )}
       {presets && (
         <div className="flex items-center gap-2">
-          <button type="button" data-testid={`${testIdPrefix}-preset-tomorrow`}
-            onClick={() => setTime(presetTomorrow8am(tz))} className={presetClass}>
-            {t('scheduled.picker.presetTomorrow')}
-          </button>
-          <button type="button" data-testid={`${testIdPrefix}-preset-monday`}
-            onClick={() => setTime(presetNextMonday8am(tz))} className={presetClass}>
-            {t('scheduled.picker.presetMonday')}
-          </button>
+          {[['tomorrow', 'scheduled.picker.presetTomorrow', presetTomorrow8am(tz, now)], ['monday', 'scheduled.picker.presetMonday', presetNextMonday8am(tz, now)]]
+            .filter(([, , time]) => !tooFarToSchedule(time, tz, now)).map(([id, label, time]) => (
+              <button key={id} type="button" data-testid={`${testIdPrefix}-preset-${id}`}
+                onClick={() => setTime(time)} className={presetClass}>
+                {t(label)}
+              </button>
+            ))}
         </div>
       )}
       <p data-testid={`${testIdPrefix}-now`} className="text-xs text-mail-text-muted">
@@ -107,6 +107,11 @@ export function SchedulePicker({ localTime, tz, onChange, presets = true, testId
       {past && (
         <p role="alert" data-testid={`${testIdPrefix}-past-error`} className="text-xs text-mail-danger">
           {t('scheduled.picker.pastTime')}
+        </p>
+      )}
+      {tooFar && (
+        <p role="alert" data-testid={`${testIdPrefix}-far-error`} className="text-xs text-mail-danger">
+          {t('mobile.schedule.tooFar')}
         </p>
       )}
     </div>

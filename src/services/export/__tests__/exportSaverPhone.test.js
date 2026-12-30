@@ -1,6 +1,6 @@
 // The phone has no save panel and no Finder: an exported file goes to the share sheet (Save) or
 // the system viewer (Open) through the engine's export file (mobile.export.file, which takes the
-// PNG and HTML desktop exports). An attachment beside it cannot go that way, and says so.
+// PNG and HTML desktop exports), an attachment beside it after it.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const phone = vi.hoisted(() => ({ daemonCall: vi.fn(), shareFile: vi.fn(async () => {}), openFile: vi.fn(async () => {}), DaemonError: Error }));
@@ -24,18 +24,21 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-it('Save shares the file; an attachment beside it is reported unwritten', async () => {
+it('Save shares the file, then the attachments beside it, named after it', async () => {
   const out = await saveOneFile(png, 'Export', [{ name: 'invoice.pdf', base64: 'JVBE' }]);
-  expect(phone.daemonCall.mock.calls).toEqual([['mobile.export.file', { name: 'shot.png', mime: 'image/png', base64: 'AAAA' }]]);
+  expect(phone.daemonCall.mock.calls).toEqual([['mobile.export.file', { name: 'shot.png', mime: 'image/png', base64: 'AAAA' }],
+    ['mobile.export.file', { name: 'shot - invoice.pdf', mime: 'application/octet-stream', base64: 'JVBE' }]]);
   expect(phone.shareFile).toHaveBeenCalledWith(written('shot.png'));
-  expect(out).toEqual({ path: 'shot.png', failed: ['invoice.pdf'] });
+  expect(phone.shareFile).toHaveBeenCalledTimes(2);
+  expect(out).toEqual({ path: 'shot.png', failed: [] });
   expect(dialog.save).not.toHaveBeenCalled();
   expect(invoke).not.toHaveBeenCalled();
 });
 
 it('several files are shared one by one; what cannot go is reported', async () => {
+  phone.daemonCall.mockImplementation(async (_m, p) => { if (p.name === 'a.pdf') throw new Error('no space'); return written(p.name); });
   const out = await saveFilesToDirectory([png, html, { name: 'a.pdf', base64: 'JVBE' }], 'Export');
-  expect(phone.daemonCall.mock.calls.map(c => c[1].name)).toEqual(['shot.png', 'mail.html']);
+  expect(phone.daemonCall.mock.calls.map(c => c[1].name)).toEqual(['shot.png', 'mail.html', 'a.pdf']);
   expect(phone.shareFile).toHaveBeenCalledTimes(2);
   expect(out).toMatchObject({ written: 2, failed: ['a.pdf'] });
   expect(dialog.open).not.toHaveBeenCalled();

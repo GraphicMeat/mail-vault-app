@@ -7,13 +7,14 @@ import { useOriginalPictures } from '../hooks/useOriginalPictures';
 import { Dialog } from './ui/Dialog';
 import { EmailSelector, useAccountSections } from './ui/EmailSelector';
 import { Button } from './ui/Button';
+import { MenuItem, Popover } from './ui/Popover';
 import { TabBar } from './ui/SettingsTabs';
 import { useAccountStore } from '../stores/accountStore';
 import { useMailStore } from '../stores/mailStore';
 import { resolveEmailLocation } from '../stores/slices/unifiedHelpers';
 import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { motion } from 'framer-motion';
-import { X, Send, Paperclip, Loader, Minimize2, Maximize2, PictureInPicture2, ExternalLink, Trash2, BookTemplate, Plus, ChevronRight, Clock, Columns, PanelRight } from 'lucide-react';
+import { X, Send, Paperclip, Image as ImageIcon, Loader, Minimize2, Maximize2, PictureInPicture2, ExternalLink, Trash2, BookTemplate, Plus, ChevronRight, Clock, Columns, PanelRight } from 'lucide-react';
 import { RichTextEditor, textToHtml, htmlToText } from './RichTextEditor';
 import { RecipientField } from './RecipientField';
 import { OriginalFrame, OriginalThemeToggle, useDefaultEmailDark } from './OriginalFrame';
@@ -29,7 +30,7 @@ import { t, useT, getLocale } from '../i18n/index.js';
 import { usePrivateInputClass } from '../hooks/usePrivacy';
 import { SchedulePicker } from './scheduled/SchedulePicker';
 import { ScheduledSendNotice } from './scheduled/ScheduledFolderModal';
-import { isPastLocalTime, formatWallClock } from '../utils/scheduledTime';
+import { isPastLocalTime, tooFarToSchedule, formatWallClock } from '../utils/scheduledTime';
 import { MAX_DELAY_MINUTES, FREE_DELAY_MINUTES } from '../utils/sendPlan';
 import { DelayPicker, SendPlanNote } from './scheduled/SendLater';
 import { RemindIfNoReply } from './scheduled/RemindIfNoReply';
@@ -596,10 +597,17 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const { setRecipients, routeRecipients, moveRecipient, handleChange } = useComposeRecipients({ detaching, formData, editRevision, setFormData, setError });
   
   const { attachments, wireAttachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment } = useComposeAttachments({ invalidate, detaching, fileInputRef, editorRef, setError });
-  const pickComposeFiles = async () => {
+  // The phone's photos and its files are two pickers: this asks which.
+  const [attachMenu, setAttachMenu] = useState(null); // where it hangs
+  const pickComposeFiles = (event) => {
     if (!import.meta.env.ARIA_PHONE) return fileInputRef.current?.click();
+    const at = event?.currentTarget?.getBoundingClientRect?.() ?? { left: 16, top: window.innerHeight / 2 };
+    setAttachMenu({ left: at.left, bottom: window.innerHeight - at.top + 4 });
+  };
+  const pickPhoneFiles = async (kind) => {
+    setAttachMenu(null);
     try {
-      const files = await (await import('../preview/compose')).pickAttachments();
+      const files = await (await import('../preview/compose')).pickAttachments(kind);
       if (files.length) setAttachments(previous => [...previous, ...files]);
     } catch (error) { setError(error.message); }
   };
@@ -1411,11 +1419,16 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               />
               <Button variant="ghost" icon size="md" className="hover:bg-mail-border"
                 type="button"
-                onClick={() => pickComposeFiles()}
+                onClick={pickComposeFiles}
                 title={t('compose.attachFiles')}
               >
                 <Paperclip size={18} className="text-mail-text-muted" />
               </Button>
+              {import.meta.env.ARIA_PHONE && <Popover open={!!attachMenu} onClose={() => setAttachMenu(null)} role="menu"
+                data-testid="compose-attach-menu" style={attachMenu ?? undefined}>
+                <MenuItem onClick={() => pickPhoneFiles('photos')}><ImageIcon size={14} />{t('mobile.compose.pickPhotos')}</MenuItem>
+                <MenuItem onClick={() => pickPhoneFiles('files')}><Paperclip size={14} />{t('mobile.compose.pickFiles')}</MenuItem>
+              </Popover>}
               <div className="relative" ref={templatesRef}>
                 <Button variant="ghost" icon size="md" className="hover:bg-mail-border"
                   type="button"
@@ -1616,7 +1629,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                       </button>
                       <button type="button" data-testid="compose-schedule-submit"
                         disabled={sending || (laterTab === 'in' ? delayMinutes <= 0
-                          : !scheduleDraft.localTime || isPastLocalTime(scheduleDraft.localTime, scheduleDraft.tz))}
+                          : !scheduleDraft.localTime || isPastLocalTime(scheduleDraft.localTime, scheduleDraft.tz) || tooFarToSchedule(scheduleDraft.localTime, scheduleDraft.tz))}
                         onClick={() => {
                           // Arms Send, sends nothing: the button and the line
                           // under it now say when it goes.

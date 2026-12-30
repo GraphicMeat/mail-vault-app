@@ -11,12 +11,18 @@
 //!   subfolders (`path` null). One already inside Trash, or no Trash, without `permanent` is
 //!   `INVALID`: nothing is deleted for good unless asked.
 //!
+//! An Outlook or JMAP folder's stored path is its id: it keeps it when it is renamed or moved, and
+//! only the server knows what lies inside Trash. A `delete` without `permanent` of one that does
+//! answers `{path, inTrash: true}` with nothing done: the page asks before it deletes for good.
+//! Every other delete of one answers its `path`, gone or in Trash.
+//!
 //! Inbox and the special folders (Sent, Trash, ...) are never renamed, moved or deleted. A name
 //! holds no delimiter. Each runs online, then lists the account's folders again (sync's folder
 //! list), so `mobile.folders.list` shows the result at once; a renamed folder's mail is fetched
 //! again under its new path by the next sync. Server failures answer `INTERNAL` with the sync code
 //! (`NETWORK`, `AUTH_FAILED`, ...) as the message, never the server's text.
 
+use crate::backend::FolderChange;
 use crate::db::Engine;
 use crate::rpc::{parse, RpcError};
 use crate::sync::Fail;
@@ -110,17 +116,22 @@ fn clean_name(name: Option<&str>, d: &str) -> Result<String, RpcError> {
 }
 
 enum Op {
+    /// A folder known by its id (Graph, JMAP).
+    Keyed(FolderChange),
     Create(String),
     Rename(String, String),
     Delete(Vec<String>),
 }
 
 /// Runs `op` on the server, then lists the account's folders again.
-fn run(engine: &Engine, account: &str, op: Op) -> Result<(), RpcError> {
+/// Answers what [`Backend::change_folder`](crate::backend::Backend::change_folder) did for a keyed op.
+fn run(engine: &Engine, account: &str, op: Op) -> Result<Option<String>, RpcError> {
     let shared = engine.shared();
     let done = (|| {
         let mut backend = crate::backend::open(shared, account)?;
+        let mut id = None;
         match &op {
+            Op::Keyed(change) => id = backend.change_folder(change)?,
             Op::Create(path) => backend.create_folder(path)?,
             Op::Rename(from, to) => {
                 backend.rename_folder(from, to)?;
@@ -137,10 +148,11 @@ fn run(engine: &Engine, account: &str, op: Op) -> Result<(), RpcError> {
             }
             Op::Delete(paths) => backend.delete_folders(paths)?,
         }
-        crate::sync::sync_folder_list(shared, backend.as_mut(), account, &|| false)
+        crate::sync::sync_folder_list(shared, backend.as_mut(), account, &|| false)?;
+        Ok(id)
     })();
     match done {
-        Ok(()) => Ok(()),
+        Ok(id) => Ok(id),
         Err(Fail::Gone) => Err(invalid("unknown account")),
         Err(Fail::Closing) => Err(internal("the engine is closing")),
         Err(Fail::Code(code, _)) => {
@@ -154,6 +166,21 @@ fn exists(engine: &Engine, account: &str, path: &str) -> Result<bool, RpcError> 
     Ok(engine.read(|c| folder(c, account, path)).map_err(internal)?.is_some())
 }
 
+/// Whether the account's folders are known by their ids, not their place ([`FolderChange`]).
+fn keyed(engine: &Engine, account: &str) -> Result<bool, RpcError> {
+    let kind = engine.read(|c| c.query_row("SELECT kind FROM accounts WHERE id = ?1", [account], |r| r.get::<_, String>(0)).optional()).map_err(internal)?;
+    Ok(kind.is_some_and(|k| k != "imap"))
+}
+
+/// A name for a keyed folder: any but an empty one, since no path is made of it.
+fn plain_name(name: Option<&str>) -> Result<String, RpcError> {
+    name.map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).ok_or_else(|| invalid("a folder name is required"))
+}
+
+fn run_keyed(engine: &Engine, account: &str, change: FolderChange) -> Result<Value, RpcError> {
+    Ok(json!({ "path": run(engine, account, Op::Keyed(change))? }))
+}
+
 fn movable(engine: &Engine, account: &str, path: &str) -> Result<String, RpcError> {
     let (f, d) = engine.read(|c| Ok((folder(c, account, path)?, delimiter(c, account)?))).map_err(internal)?;
     let f = f.ok_or_else(|| invalid("unknown folder"))?;
@@ -165,13 +192,16 @@ fn movable(engine: &Engine, account: &str, path: &str) -> Result<String, RpcErro
 
 pub(crate) fn create(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: Params = parse(params)?;
-    let d = engine.read(|c| delimiter(c, &p.account_id)).map_err(internal)?;
-    let name = clean_name(p.name.as_deref(), &d)?;
     if let Some(parent) = p.parent.as_deref() {
         if !exists(engine, &p.account_id, parent)? {
             return Err(invalid("unknown parent folder"));
         }
     }
+    if keyed(engine, &p.account_id)? {
+        return run_keyed(engine, &p.account_id, FolderChange::Create { parent: p.parent, name: plain_name(p.name.as_deref())? });
+    }
+    let d = engine.read(|c| delimiter(c, &p.account_id)).map_err(internal)?;
+    let name = clean_name(p.name.as_deref(), &d)?;
     let path = under(p.parent.as_deref(), &name, &d);
     if exists(engine, &p.account_id, &path)? {
         return Err(invalid("a folder with that name is already there"));
@@ -184,6 +214,9 @@ pub(crate) fn rename(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     let p: Params = parse(params)?;
     let path = p.path.clone().ok_or_else(|| invalid("path is required"))?;
     let d = movable(engine, &p.account_id, &path)?;
+    if keyed(engine, &p.account_id)? {
+        return run_keyed(engine, &p.account_id, FolderChange::Rename { path, name: plain_name(p.name.as_deref())? });
+    }
     let name = clean_name(p.name.as_deref(), &d)?;
     let to = under(path.rsplit_once(d.as_str()).map(|(parent, _)| parent), &name, &d);
     if to == path {
@@ -208,6 +241,9 @@ pub(crate) fn move_folder(engine: &Engine, params: Value) -> Result<Value, RpcEr
             return Err(invalid("unknown parent folder"));
         }
     }
+    if keyed(engine, &p.account_id)? {
+        return run_keyed(engine, &p.account_id, FolderChange::Move { path, parent: p.parent });
+    }
     let to = under(p.parent.as_deref(), leaf(&path, &d), &d);
     if to == path {
         return Ok(json!({ "path": path }));
@@ -223,6 +259,13 @@ pub(crate) fn delete(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     let p: Params = parse(params)?;
     let path = p.path.clone().ok_or_else(|| invalid("path is required"))?;
     let d = movable(engine, &p.account_id, &path)?;
+    if keyed(engine, &p.account_id)? {
+        let change = if p.permanent { FolderChange::Destroy { path: path.clone() } } else { FolderChange::Bin { path: path.clone() } };
+        return Ok(match run(engine, &p.account_id, Op::Keyed(change))? {
+            None => json!({ "path": path, "inTrash": true }),
+            id => json!({ "path": id }),
+        });
+    }
     let (bin, subs) = engine
         .read(|c| Ok((trash(c, &p.account_id)?, subfolders(c, &p.account_id, &path, &d)?)))
         .map_err(internal)?;

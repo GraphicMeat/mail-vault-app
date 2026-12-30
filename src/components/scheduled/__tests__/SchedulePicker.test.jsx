@@ -147,3 +147,19 @@ describe('SchedulePicker', () => {
     expect(vi.getTimerCount()).toBe(running - 1);
   });
 });
+
+// The phone's engine holds a message for a day at most, and offered any time (2026-12-30).
+describe('SchedulePicker on the phone', () => {
+  beforeEach(() => vi.stubEnv('ARIA_PHONE', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('says a time more than a day away is too far, and offers no such preset', () => {
+    render(<Harness initialLocalTime="2026-09-25T09:00" />);
+    expect(screen.getByTestId('t-far-error')).toBeTruthy();
+    // Tomorrow 8am is under nine hours away here, Monday is days away.
+    expect(screen.getByTestId('t-preset-tomorrow')).toBeTruthy();
+    expect(screen.queryByTestId('t-preset-monday')).toBeNull();
+    fireEvent.click(screen.getByTestId('t-preset-tomorrow'));
+    expect(screen.queryByTestId('t-far-error')).toBeNull();
+  });
+});

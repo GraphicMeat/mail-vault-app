@@ -72,11 +72,11 @@ export function openEmailImage(file) {
   const stem = dot > 0 ? file.name.slice(0, dot) : file.name;
   const ext = dot > 0 ? file.name.slice(dot) : '';
   opened += 1;
-  return openInDefaultApp({ ...file, name: `${stem}-${Date.now().toString(36)}${opened}${ext}` });
+  return openInDefaultApp({ ...file, mime: 'application/octet-stream', name: `${stem}-${Date.now().toString(36)}${opened}${ext}` });
 }
 
 export function saveEmailImage(file, title) {
-  return saveOneFile(file, title);
+  return saveOneFile({ ...file, mime: 'application/octet-stream' }, title);
 }
 
 /** Open from a message body: refused under privacy mode, failures said. */

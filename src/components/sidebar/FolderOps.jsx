@@ -18,9 +18,10 @@ import { useT } from '../../i18n/index.js';
 const NO_PINS = [];
 
 /** Every folder op reports through the app's one error toast. */
-async function runFolderOp(op, notice) {
+async function runFolderOp(op, notice, instead) {
   try {
     await op();
+    if (instead?.()) return;
     if (notice) useMailStore.setState({ error: notice, errorType: 'success', errorTypeFor: notice });
   } catch (e) {
     useMailStore.setState({ error: e?.message || String(e) });
@@ -71,9 +72,12 @@ export function FolderOps({ onOpenSettings }) {
     // A move into Trash is reversible from Trash; a real DELETE is not, so only
     // that one stops for a confirmation.
     if (permanent) { ops.askDeleteFolder(node); return; }
+    let inTrash = false;
     runFolderOp(
-      () => useMailStore.getState().deleteFolder(node.path),
+      // The phone's Outlook and JMAP folders do not say what they lie in: the server does.
+      async () => { inTrash = !!(await useMailStore.getState().deleteFolder(node.path))?.inTrash; },
       t('sidebar.folderMovedToTrash', { name: mailboxLabel(node.name) }),
+      () => { if (inTrash) ops.askDeleteFolder(node); return inTrash; },
     );
   };
 
@@ -137,7 +141,7 @@ export function FolderOps({ onOpenSettings }) {
                 ops.closeDeleteFolder();
                 runFolderOp(() => (node.local
                   ? useMailStore.getState().deleteLocalFolder(node.path)
-                  : useMailStore.getState().deleteFolder(node.path)));
+                  : useMailStore.getState().deleteFolder(node.path, { permanent: true })));
               }}
             >
               {t('common.delete')}

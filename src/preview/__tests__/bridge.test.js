@@ -100,6 +100,7 @@ const cases = [
   ['people.senders', { query: 'a', sort: 'name', ownAddresses: ['me@x'], limit: 50, offset: 0 }, 'mobile.people.senders', { query: 'a', sort: 'name', limit: 50, offset: 0 }, { items: [{ address: 'a@x' }], total: 1 }, { items: [{ address: 'a@x' }], total: 1 }],
   ['people.stats', { ids: ['p'], addresses: ['a@x'], ownAddresses: ['me@x'] }, 'mobile.people.stats', { ids: ['p'], addresses: ['a@x'] }, { p: { received: 1 } }, { p: { received: 1 } }],
   ['people.messages', { id: 'p', ownAddresses: ['me@x'], limit: 50, direction: 'sent', after: { sortMs: 1 } }, 'mobile.people.messages', { id: 'p', limit: 50, direction: 'sent', after: { sortMs: 1 } }, { items: [{ uid: 1 }], next: null }, { items: [{ uid: 1 }], next: null }],
+  ['people.list', { query: '', sort: 'last', vipOnly: false, limit: 50, offset: 0 }, 'mobile.people.list', { vipOnly: false, sort: 'last', limit: 50, offset: 0 }, { people: [{ id: 'p' }], total: 1 }, { items: [{ id: 'p' }], total: 1, indexReady: true }],
   ['people.owners', { addresses: ['a@x'] }, 'mobile.people.owners', { addresses: ['a@x'] }, { 'a@x': { personId: 'p', favorite: false } }, { 'a@x': { personId: 'p', favorite: false } }],
   ['people.proposals', {}, 'mobile.people.proposals', {}, [{ a: 'p', b: 'q', reason: 'name' }], [{ a: 'p', b: 'q', reason: 'name' }]],
   ['people.review.list', { ownAddresses: ['me@x'], limit: 100 }, 'mobile.people.review.list', { limit: 100 }, [{ address: 'a@x' }], [{ address: 'a@x' }]],

@@ -449,7 +449,7 @@ export const PHONE={
     ({...card,date:Math.floor(dateMs/1000),copies:copies.map(({folder,...copy})=>({...copy,mailbox:folder}))}))})},
   'notes.set_done':{params:p=>({items:p.copies.map(item),done:p.done})},
   'people.list':async p=>{
-    const {people,total}=await rpc('mobile.people.list',{query:p.query||undefined,vipOnly:!!p.vipOnly,limit:p.limit,offset:p.offset||0});
+    const {people,total}=await rpc('mobile.people.list',{query:p.query||undefined,vipOnly:!!p.vipOnly,sort:p.sort,limit:p.limit,offset:p.offset||0});
     return {items:people,total,indexReady:true};
   },
   'people.get':{reply:field('person')},

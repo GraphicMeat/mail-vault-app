@@ -74,3 +74,20 @@ fn notes_to_self_columns_copies_and_done() {
     assert_eq!(cards(&e, false).len(), 2);
     assert!(e.rpc("mobile.notes.setDone", json!({ "items": [{ "accountId": "a1", "folder": "INBOX", "uid": 99 }], "done": true })).is_err());
 }
+
+/// 2026-12-30: mail from one own account to another is a note on desktop, and was none on the phone.
+#[test]
+fn a_note_from_one_own_account_to_another_is_a_card() {
+    let tmp = seeded();
+    let c = Connection::open(tmp.path().join("mobile.db")).unwrap();
+    c.execute(
+        "INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, created_ms)
+         VALUES ('a2', 'work@example.test', 'Work', 'imap.example.test', 993, 'ssl', 2)",
+        [],
+    )
+    .unwrap();
+    c.execute("UPDATE messages SET to_json = '[{\"name\":\"Work\",\"address\":\"work@example.test\"}]' WHERE uid = 3", []).unwrap();
+    drop(c);
+    let subjects: Vec<Value> = cards(&open(tmp.path()), false).iter().map(|x| x["subject"].clone()).collect();
+    assert!(subjects.contains(&json!("To Bob")), "{subjects:?}");
+}

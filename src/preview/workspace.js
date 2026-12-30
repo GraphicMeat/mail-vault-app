@@ -397,16 +397,29 @@ const inTrash=({accountId,folder})=>current().accountMailboxes[accountId]?.find(
 const FLAGS={seen:['seen','\\Seen',true],unseen:['seen','\\Seen',false],flag:['flagged','\\Flagged',true],unflag:['flagged','\\Flagged',false]};
 /** Shows a flag change on every copy of `rows` at once: the list, the open message, a search's hits
  *  and a view's. Only the folders on screen are read again after it. Returns what takes it back. */
+const flagged=(rows,kind)=>{const [,flag,on]=FLAGS[kind];return rows.filter(r=>!!r?.flags?.includes(flag)!==on)};
 function paintFlag(rows,kind){
   if(!FLAGS[kind])return ()=>{};
   const [field,flag,on]=FLAGS[kind];
-  const changed=rows.filter(r=>!!r?.flags?.includes(flag)!==on);
+  const changed=flagged(rows,kind);
   const paint=value=>patchEverywhere(changed.map(r=>emailScopeKey(r,current())),row=>({...row,[field]:value,
     flags:[...(row.flags||[]).filter(f=>f!==flag),...(value?[flag]:[])]}));
   paint(on);
   // One just read stays under the Unread filter until the filter is set again.
   if(kind==='seen')current().keepVisibleWhileUnreadFiltered(rows.map(keyOf));
   return ()=>paint(!on);
+}
+// The user's own star or read change, taken back from the Undo toast as on desktop. A message that
+// opening it marked read offers none (`act` alone).
+const FLAG_UNDO={seen:['undo.markedRead','unseen'],unseen:['undo.markedUnread','seen'],flag:['undo.starred','unflag'],unflag:['undo.unstarred','flag']};
+async function setFlag(rows,kind){
+  const changed=FLAGS[kind]&&!rows.includes(undefined)?flagged(rows,kind).filter(r=>!r.draftId):[];
+  await act(rows,kind);
+  if(!changed.length)return;
+  const [labelKey,back]=FLAG_UNDO[kind];
+  current().setUndo({labelKey,labelParams:{count:changed.length},
+    // The rows as they are now: only the flag is taken back.
+    run:()=>act(changed.map(r=>lookup(keyOf(r))||r),back,null,{clearSelection:false})});
 }
 async function act(rows,kind,target,{clearSelection=true}={}){
   const groups=new Map();
@@ -592,8 +605,10 @@ export async function connectPhone(){
   openThread=current().selectThread;
   const folderOp=async (op,params)=>{
     const id=active();
-    await rpc('mobile.folders.'+op,{accountId:id,...params});
-    await reloadAccounts(id);
+    const done=await rpc('mobile.folders.'+op,{accountId:id,...params});
+    // `inTrash`: nothing was done; the page asks before it deletes for good (FolderOps).
+    if(!done?.inTrash)await reloadAccounts(id);
+    return done;
   };
   async function sync(){
     try{await refreshPages();await refresh()}catch(error){fail(error)}
@@ -618,14 +633,15 @@ export async function connectPhone(){
     switchUnifiedFolder:path=>navigate(active(),path,true,current().unifiedGroup),
     loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:refreshNow,refreshAllAccounts:sync,
     selectThread:(...args)=>{openThread(...args);void completeThread()},
-    selectEmail,_cancelSelection:cancel,markSelectedAsRead:()=>act(selected(),'seen'),markSelectedAsUnread:()=>act(selected(),'unseen'),
-    setSelectedFlagged:on=>act(selected(),on?'flag':'unflag'),toggleFlagged:key=>act([lookup(key)],lookup(key)?.flagged?'unflag':'flag'),
+    selectEmail,_cancelSelection:cancel,markSelectedAsRead:()=>setFlag(selected(),'seen'),markSelectedAsUnread:()=>setFlag(selected(),'unseen'),
+    setSelectedFlagged:on=>setFlag(selected(),on?'flag':'unflag'),toggleFlagged:key=>setFlag([lookup(key)],lookup(key)?.flagged?'unflag':'flag'),
     deleteSelectedFromServer:()=>act(selected(),'delete'),deleteMessages:(targets,opts)=>act(targets.map(t=>lookup(t.key)),opts?.everywhere?'purge':'delete'),
     moveEmails:(keys,to)=>act(Array.from(keys,lookup),'move',to),
-    markEmailReadStatus:(key,read)=>act([lookup(key)],read?'seen':'unseen'),
+    markEmailReadStatus:(key,read)=>setFlag([lookup(key)],read?'seen':'unseen'),
     deleteEmailFromServer:(uid,opts={})=>act([lookup(uid)??allRows().find(r=>r.uid===uid&&r._accountId===(opts.accountId||active())&&r._mailbox===(opts.mailboxOverride||current().activeMailbox))],'delete'),
     createFolder:(parent,name)=>folderOp('create',{parent:parent||undefined,name}),
-    renameFolder:(path,name)=>folderOp('rename',{path,name}),deleteFolder:path=>folderOp('delete',{path}),
+    renameFolder:(path,name)=>folderOp('rename',{path,name}),deleteFolder:(path,{permanent}={})=>folderOp('delete',{path,permanent}),
+    moveFolder:(path,parent)=>folderOp('move',{path,parent:parent||undefined}),
     // The phone engine stores credentials and creates the account on finish.
     // Never exchange the code twice or send a second accounts.add.
     cancelNativeSignIn: cancelOAuth,

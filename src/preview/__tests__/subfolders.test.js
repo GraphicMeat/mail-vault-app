@@ -93,3 +93,41 @@ it('leaves the branch when another folder opens', async () => {
   expect(s().mailboxScope).toBeNull();
   expect(places()).toEqual(['Other 9']);
 });
+
+// ── Faults read in code 2026-12-30 ──
+it('moves a folder, and asks for a delete for good, through the engine', async () => {
+  const accountId = s().activeAccountId;
+  const sent = () => calls.filter(([m]) => m?.startsWith('mobile.folders.') && m !== 'mobile.folders.list');
+  await s().moveFolder('Clients/A', 'Other');
+  await s().moveFolder('Clients/A', null);
+  await s().deleteFolder('Other');
+  await s().deleteFolder('Other', { permanent: true });
+  expect(sent()).toEqual([
+    ['mobile.folders.move', { accountId, path: 'Clients/A', parent: 'Other' }],
+    ['mobile.folders.move', { accountId, path: 'Clients/A', parent: undefined }],
+    ['mobile.folders.delete', { accountId, path: 'Other', permanent: undefined }],
+    ['mobile.folders.delete', { accountId, path: 'Other', permanent: true }],
+  ]);
+});
+
+it('offers a star and a read mark back, and only what changed', async () => {
+  const kinds = () => calls.filter(([m]) => m === 'mobile.actions.apply').map(([, p]) => [p.kind, p.uids]);
+  held.Other = [9, 8];
+  await s().activateAccount(s().activeAccountId, 'Other');
+  const [first] = s().emails;
+  const { selectionKey } = await import('../../stores/slices/unifiedHelpers');
+  await s().toggleFlagged(selectionKey(first, s()));
+  expect(s().undo).toMatchObject({ labelKey: 'undo.starred', labelParams: { count: 1 }, canUndo: true });
+  await s().runUndo();
+  expect(kinds()).toEqual([['flag', [first.uid]], ['unflag', [first.uid]]]);
+  // The reverse is no change of its own to undo.
+  expect(s().undo).toBeNull();
+  calls.length = 0;
+  await s().markEmailReadStatus(selectionKey(first, s()), false);
+  expect(s().undo).toMatchObject({ labelKey: 'undo.markedUnread' });
+  await s().runUndo();
+  expect(kinds()).toEqual([['unseen', [first.uid]], ['seen', [first.uid]]]);
+  // Already read: nothing to take back.
+  await s().markEmailReadStatus(selectionKey(first, s()), true);
+  expect(s().undo).toBeNull();
+});

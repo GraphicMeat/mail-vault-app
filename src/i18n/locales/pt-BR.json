@@ -4758,6 +4758,7 @@
   "mobile.schedule.in1h": "Em 1 hora",
   "mobile.schedule.morning": "De manhã",
   "mobile.schedule.about": "Envia por volta de {{time}} quando o MailVault puder rodar",
+  "mobile.schedule.sendsWhen": "Envia por volta do horário escolhido, quando o celular permitir que o MailVault rode.",
   "mobile.schedule.pick": "Escolher data e hora",
   "mobile.schedule.confirm": "Agendar",
   "mobile.schedule.past": "Escolha um horário no futuro.",

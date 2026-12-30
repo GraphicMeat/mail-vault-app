@@ -185,13 +185,13 @@ export const FEATURES = Object.freeze({
     status: 'on', title: 'Snooze',
     desktop: C('SnoozePicker.jsx'),
     label: 'snooze.title',
-    why: 'Common phone gesture. Needs the engine to bring mail back (desktop uses its scheduler).',
+    why: 'Common phone gesture; the engine brings the mail back when its time comes (desktop uses its scheduler).',
   },
   folderManagement: {
     status: 'on', title: 'Create, rename, move and delete folders',
     desktop: C('FolderContextMenu.jsx', 'FolderNameDialog.jsx', 'MoveFolderDialog.jsx', 'sidebar/FolderOps.jsx', 'FolderMoveProgress.jsx'),
     label: 'sidebar.newSubfolder',
-    why: 'Long press a folder in the drawer. IMAP folder ops through the engine.',
+    why: 'Long press a folder in the drawer; the engine does it on the server for every kind of account (mobile.folders.*). A move stays within its account and has no progress: the engine renames.',
   },
   richText: {
     status: 'on', title: 'Rich text formatting and slash menu in compose',
@@ -245,9 +245,9 @@ export const FEATURES = Object.freeze({
     why: 'Drawer Focus row (Premium to start); lock over the app with the scene; the engine reads the session to hold new-mail notifications while the app is closed (focus.rs).',
   },
   exportMessage: {
-    status: 'on', approved: false, title: 'Export message as image, PDF, files, social card',
+    status: 'on', approved: false, title: 'Export message as image or HTML',
     desktop: C('export/', 'ViewAttachmentsDownload.jsx'),
-    why: 'Viewer More: Image or HTML, written by the engine, shared via the share sheet. Social card stays on desktop.',
+    why: 'Viewer More: Image or HTML with the attachments beside it, written by the engine, shared via the share sheet.',
   },
   privacyMode: {
     status: 'on', approved: false, title: 'Privacy mode (mask names for screen sharing)',
@@ -285,9 +285,9 @@ export const FEATURES = Object.freeze({
     why: 'Tabs chip row above the list, Pinned only drawer with More folders (desktop sidebarFolders), Customize hides drawer shortcuts (sidebarHidden). No resizer: the drawer has one list.',
   },
   originalSource: {
-    status: 'skip', approved: true, title: 'Original message source and full view',
+    status: 'on', title: 'Original message and full view',
     desktop: C('email/OriginalEmailModal.jsx', 'email/FullViewEmailModal.jsx'),
-    why: 'Raw source is a debugging tool; the phone viewer is already full screen.',
+    why: 'Chat opens a message as it was sent, over the bubbles.',
   },
   mailArrival: {
     status: 'on', approved: false, title: 'Mail arrival celebration',
