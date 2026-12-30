@@ -13,6 +13,8 @@ import { NoteSwipe } from './NoteSwipe';
 import { CompactThreadCount, ThreadDisclosure } from './ThreadRow';
 
 const NONE = [];
+/** A lesson under its thread: its text steps in, its ground spans the list (listRowGround). */
+export const MEMBER_PAD = { markedPad: 'pl-[38px]', restPad: 'pl-10' };
 
 /**
  * Show a lifecycle row in the reader, in place of the email that was open. Another row than the
@@ -160,8 +162,8 @@ function LessonListRow({ row, height, compact = true, dense = false, threadSlot 
       onClick={() => openLifecycleRow(row)} onKeyDown={onKeyDown}
       style={{ height, paddingTop: compact ? 'var(--row-top)' : undefined }}
       className={`group relative flex px-4 border-b border-mail-border cursor-pointer select-none
-        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent${member ? ' ml-6' : ''}
-        ${compact ? `row-compact${dense ? ' row-dense' : ''} items-start gap-2` : 'items-center gap-3'} ${listRowGround({ highlight, selected, related: inThread && unfolded, unread })}`}>
+        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent
+        ${compact ? `row-compact${dense ? ' row-dense' : ''} items-start gap-2` : 'items-center gap-3'} ${listRowGround({ highlight, selected, related: inThread && unfolded, unread, ...(member && MEMBER_PAD) })}`}>
       {compact ? (
         <>
           {gutter}

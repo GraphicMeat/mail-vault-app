@@ -5,7 +5,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, collapseTips, tipThreadMembers } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
-import { openLifecycleRow, dismissLifecycleRow, useLifecycleView } from './LifecycleListRows';
+import { openLifecycleRow, dismissLifecycleRow, useLifecycleView, MEMBER_PAD } from './LifecycleListRows';
 import { NoteSwipe } from './NoteSwipe';
 import { CompactThreadCount, ThreadDisclosure } from './ThreadRow';
 
@@ -62,8 +62,8 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
               if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(row); }
             }}
             tabIndex={0}
-            className={`virtual-row row-compact row-top${dense ? ' row-dense' : ''} group relative flex gap-2 px-4 border-b border-mail-border last:border-b-0 cursor-pointer${member ? ' ml-6' : ''}
-              ${listRowGround({ highlight, selected, related: inThread && threadOpen, unread })}`}>
+            className={`virtual-row row-compact row-top${dense ? ' row-dense' : ''} group relative flex gap-2 px-4 border-b border-mail-border last:border-b-0 cursor-pointer
+              ${listRowGround({ highlight, selected, related: inThread && threadOpen, unread, ...(member && MEMBER_PAD) })}`}>
             <div className="row-gutter row-gutter-stacked">
               {disclosureSlot && !member && (
                 <div className="row-gutter-slot">

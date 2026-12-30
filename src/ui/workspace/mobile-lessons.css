@@ -136,6 +136,9 @@ html[data-shell='mobile'] :is([data-lifecycle-row], [data-testid='lifecycle-pinn
   align-items: flex-start;
   gap: 6px;
   padding: 8px 10px 8px 5px !important;
+  &[data-testid='lesson-thread-item'] { padding-left: 29px !important; }
+  /* The open row's accent border (listRowGround) moves no text. */
+  &.border-l-2 .row-gutter-cell { margin-inline-start: -2px; }
   & .row-gutter { display: contents; }
   & .row-gutter-slot:empty { display: none; }
   & :is(.row-gutter-cell, .row-gutter-slot) { width: 16px; height: 1.5625rem; justify-content: center; }
