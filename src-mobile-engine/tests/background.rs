@@ -123,12 +123,13 @@ impl Fx {
         assert_eq!(self.engine.rpc("mobile.sync.refresh", json!({ "accountId": account, "folder": "INBOX" })).unwrap(), json!({ "queued": true }));
     }
 
-    /// Waits until the INBOX list holds `n` rows.
+    /// Waits until the INBOX list holds `n` rows and a pass over it ended (the rows show before the
+    /// folder counts as synced, which a baseline needs).
     fn wait_rows(&self, account: &str, n: usize) {
         let deadline = Instant::now() + BUDGET;
         loop {
             let page = self.engine.rpc("mobile.messages.page", json!({ "accountId": account, "folder": "INBOX", "cursor": null, "limit": 500 })).unwrap();
-            if page["rows"].as_array().unwrap().len() >= n {
+            if page["rows"].as_array().unwrap().len() >= n && page["synced"] == true {
                 return;
             }
             assert!(Instant::now() < deadline, "the list never reached {n} rows: {page}");
