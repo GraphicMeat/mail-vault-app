@@ -57,7 +57,7 @@ const ALLOWLIST = new Set([
   // the emailed sign-in code's field, a step of Sign in to Premium, not a setting
   'settings.billing.code',
   'settings.migration.reviewMigration', 'settings.migration.selectAll', 'common.premiumFeature',
-  'settings.security.howWorks', 'common.noAccountsConfigured', 'settings.storage.security',
+  'settings.security.howWorks', 'sidebar.connectionProblem', 'common.noAccountsConfigured',
   // section headings already covered by their child settings / sectionKey
   'settings.accounts.accountSettings', 'settings.accounts.authentication', 'settings.appearance.dateAndTime',
   'settings.accounts.groupExisting', // options inside the indexed Group setting

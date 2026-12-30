@@ -374,7 +374,7 @@ async function run(device) {
       'simulated',
     );
   });
-  await group('storage', [121, 124, 125, 119], async () => {
+  await group('storage', [121, 124, 125], async () => {
     const state = await snapshot();
     const count = desk
       ? state.messages.filter((m) => m.vaultPresent).length
@@ -415,22 +415,6 @@ async function run(device) {
     log(
       124,
       'Recovered one message to the sample server and discarded a second. Verified both outcomes after reload.',
-      'simulated',
-    );
-    if (!desk) {
-      assert.equal(await btn('Choose Studio USB').count(), 0);
-      assert.equal(await btn('Use default').count(), 0);
-      return gate(119, 'Advanced: Custom Storage Folder');
-    }
-    await click('Choose Studio USB');
-    await show('Studio USB / MailVault');
-    await open('storage');
-    await show('Studio USB / MailVault');
-    await click('Use default');
-    await show('Browser storage (default)');
-    log(
-      119,
-      'Selected a simulated folder, verified persistence and switched back to the default.',
       'simulated',
     );
   });
@@ -1144,8 +1128,8 @@ async function run(device) {
         'simulated',
       );
     }
-    await click('Empty the vault');
-    await by('button', 'Empty the vault', f).last().click();
+    await click('Erase everything on this device');
+    await by('button', 'Erase everything on this device', f).last().click();
     await emptied();
     log(
       123,

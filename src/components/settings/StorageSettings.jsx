@@ -14,9 +14,8 @@ import { StorageFormatSettings } from './StorageFormatSettings';
 import { DownloadModeControl } from './DownloadModeControl';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
 import { send } from '../../services/transport';
+import * as api from '../../services/api';
 import {
-  FolderOpen,
-  Shield,
   Trash2,
   Loader,
   Clock,
@@ -61,7 +60,7 @@ export function StorageSettings(props) {
   );
 }
 
-function DesktopStorage({ accounts, onUpgrade }) {
+function DesktopStorage({ accounts, onUpgrade, deletedEmails = null }) {
   const t = useT();
   const priceBlurb = usePremiumPriceBlurb();
   // A native confirm() can only offer OK/Cancel, so the button on the most
@@ -70,8 +69,8 @@ function DesktopStorage({ accounts, onUpgrade }) {
   const [clearing, setClearing] = useState(false);
   const [clearVaultError, setClearVaultError] = useState(false);
   const {
-    localStoragePath,
-    setLocalStoragePath,
+    vaultStatus,
+    setVaultStatus,
     billingProfile,
     cleanupRules,
     addCleanupRule,
@@ -88,13 +87,14 @@ function DesktopStorage({ accounts, onUpgrade }) {
     folder === 'all' ? t('settings.backup.account.allFolders') : decodeImapUtf7(folder)
   );
 
-  const [movingStorage, setMovingStorage] = useState(false);
-  const [supportsFileSystem, setSupportsFileSystem] = useState(false);
+  const [vaultUnknown, setVaultUnknown] = useState(false);
   const [localStorageUsage, setLocalStorageUsage] = useState(null);
   const [usageError, setUsageError] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
   const [clearCacheConfirm, setClearCacheConfirm] = useState(false);
   const [clearCacheResult, setClearCacheResult] = useState(null);
+  const [clearCacheError, setClearCacheError] = useState(null);
+  const [purgeOrphansError, setPurgeOrphansError] = useState(null);
   const [cleanupForm, setCleanupForm] = useState(null); // null | { mode: 'add' } | { mode: 'edit', id }
   const [cleanupAccount, setCleanupAccount] = useState('all');
   // The cleanup rule names its account by address, not id.
@@ -179,60 +179,30 @@ function DesktopStorage({ accounts, onUpgrade }) {
     return () => { alive = false; };
   }, [cleanupRules]);
 
-  // Check for File System Access API support
   useEffect(() => {
-    setSupportsFileSystem('showDirectoryPicker' in window);
-  }, []);
+    api.vaultGetStatus().then(setVaultStatus, () => setVaultUnknown(true));
+  }, [setVaultStatus]);
 
-  // Load local storage usage
-  useEffect(() => {
-    const loadStorageUsage = async () => {
-      try {
-        const { getStorageUsage, getVaultOrphanStats } = await import('../../services/db');
-        const [usage, orphans] = await Promise.all([getStorageUsage(), getVaultOrphanStats()]);
-        setLocalStorageUsage(usage);
-        setOrphanStats(orphans);
-      } catch (error) {
-        setUsageError(true);
-        console.error('Failed to get storage usage:', error);
-      }
-    };
-    loadStorageUsage();
-  }, []);
-
-  const handleSelectFolder = async () => {
-    if (!supportsFileSystem) {
-      return;
-    }
-
+  const refreshUsage = async () => {
+    setUsageError(false);
     try {
-      const dirHandle = await window.showDirectoryPicker({
-        mode: 'readwrite'
-      });
-
-      const newPath = dirHandle.name;
-
-      // No confirm() here any more. It asked "Do you want to move all existing
-      // emails and settings to the new folder?" and then ran
-      // setLocalStoragePath(newPath) either way — the only thing the answer
-      // changed was whether a 500ms spinner appeared first. A question the app
-      // does not act on teaches people that these prompts do not matter.
-      if (localStoragePath && localStoragePath !== newPath) {
-        setMovingStorage(true);
-        setTimeout(() => {
-          setLocalStoragePath(newPath);
-          setMovingStorage(false);
-        }, 500);
-        return;
-      }
-
-      setLocalStoragePath(newPath);
-    } catch (err) {
-      if (err.name !== 'AbortError') {
-        console.error('Folder selection error:', err);
-      }
+      const { getStorageUsage } = await import('../../services/db');
+      setLocalStorageUsage(await getStorageUsage());
+    } catch (error) {
+      setLocalStorageUsage(null);
+      setUsageError(true);
+      console.error('Failed to get storage usage:', error);
     }
   };
+  const refreshOrphans = async () => {
+    try {
+      const { getVaultOrphanStats } = await import('../../services/db');
+      setOrphanStats(await getVaultOrphanStats());
+    } catch (error) {
+      console.error('Failed to read previous-server messages:', error);
+    }
+  };
+  useEffect(() => { refreshUsage(); refreshOrphans(); }, []);
 
   const usageText = localStorageUsage ? (
     <>
@@ -245,12 +215,25 @@ function DesktopStorage({ accounts, onUpgrade }) {
       {localStorageUsage.vaultCount != null && <>, {t('settings.storage.emailsInVault', { count: formatCount(localStorageUsage.vaultCount) })}</>}
     </>
   ) : (
-    usageError ? t('settings.storage.usageUnavailable') : t('settings.storage.calculating')
+    usageError ? (
+      <span role="status">
+        {t('settings.storage.usageUnavailable')}{' '}
+        <button type="button" className="text-mail-accent-text underline" onClick={refreshUsage}>{t('common.retry')}</button>
+      </span>
+    ) : t('settings.storage.calculating')
   );
+
+  const vaultMissing = vaultStatus?.status === 'missing';
 
   return (
     <DesktopViewEnv>
-    <StorageView download={<DownloadModeControl onUpgrade={onUpgrade} />} usage={usageText}
+    <StorageView
+      statusTone={vaultMissing ? 'error' : vaultStatus && !vaultUnknown ? 'ok' : 'idle'}
+      status={vaultMissing ? t('vaultAlert.mailvaultStoresMailWhichAvailable', { vaultStatus: vaultStatus.displayPath })
+        : vaultUnknown ? t('settings.storage.vaultUnknown')
+        : vaultStatus ? t('settings.storage.vaultAvailable', { path: vaultStatus.displayPath })
+        : t('settings.storage.calculating')}
+      download={<DownloadModeControl onUpgrade={onUpgrade} />} usage={usageText}
       beforeSearchIndex={<StorageFormatSettings usage={localStorageUsage} />}
       searchIndex={<SearchIndexSettings onUpgrade={onUpgrade} />}
       usageExtras={<>
@@ -291,13 +274,13 @@ function DesktopStorage({ accounts, onUpgrade }) {
                     onClick={async () => {
                       if (purgingOrphans) return;
                       setPurgingOrphans(true);
+                      setPurgeOrphansError(null);
                       try {
-                        const { purgeVaultOrphans, getVaultOrphanStats, getStorageUsage } = await import('../../services/db');
+                        const { purgeVaultOrphans } = await import('../../services/db');
                         await purgeVaultOrphans();
-                        const [orphans, usage] = await Promise.all([getVaultOrphanStats(), getStorageUsage()]);
-                        setOrphanStats(orphans);
-                        setLocalStorageUsage(usage);
+                        await Promise.all([refreshOrphans(), refreshUsage()]);
                       } catch (error) {
+                        setPurgeOrphansError(tErr(error));
                         console.error('Failed to delete previous-server messages:', error);
                       } finally {
                         setPurgingOrphans(false);
@@ -312,6 +295,10 @@ function DesktopStorage({ accounts, onUpgrade }) {
                 </div>
               )}
             </div>
+          )}
+
+          {purgeOrphansError && (
+            <p role="alert" className="text-xs text-mail-danger px-1">{t('settings.storage.previousServerDeleteFailed', { err: purgeOrphansError })}</p>
           )}
 
           {/* Clear cache */}
@@ -344,6 +331,7 @@ function DesktopStorage({ accounts, onUpgrade }) {
                     if (clearingCache) return;
                     setClearingCache(true);
                     setClearCacheResult(null);
+                    setClearCacheError(null);
                     try {
                       const invoke = window.__TAURI__?.core?.invoke;
                       if (!invoke) return;
@@ -366,9 +354,7 @@ function DesktopStorage({ accounts, onUpgrade }) {
                       setClearCacheResult(result);
 
                       // Refresh storage usage
-                      const { getStorageUsage } = await import('../../services/db');
-                      const usage = await getStorageUsage();
-                      setLocalStorageUsage(usage);
+                      await refreshUsage();
 
                       // Re-load emails from server — this repopulates the store and lets the pipeline coordinator restart
                       const { activeAccountId, activeMailbox } = useMailStore.getState();
@@ -376,6 +362,7 @@ function DesktopStorage({ accounts, onUpgrade }) {
                         useMailStore.getState().activateAccount(activeAccountId, activeMailbox || 'INBOX');
                       }
                     } catch (error) {
+                      setClearCacheError(tErr(error));
                       console.error('Failed to clear cache:', error);
                     } finally {
                       setClearingCache(false);
@@ -394,6 +381,9 @@ function DesktopStorage({ accounts, onUpgrade }) {
               </div>
             )}
           </div>
+          {clearCacheError && (
+            <p role="alert" className="text-xs text-mail-danger px-1">{t('settings.storage.clearCacheFailed', { err: clearCacheError })}</p>
+          )}
           {clearCacheResult && (
             <div className="text-xs text-mail-success px-1">
               {t('settings.storage.clearedCachedEmails', { count: formatCount(clearCacheResult.deletedCount) })}
@@ -715,55 +705,7 @@ function DesktopStorage({ accounts, onUpgrade }) {
         )}
       </div>
 
-      {/* Advanced: Folder Selection (only for supported browsers) */}
-      {supportsFileSystem && (
-        <div className="settings-section">
-          <h4 className="font-semibold text-mail-text mb-4 flex items-center gap-2">
-            <FolderOpen size={18} className="text-mail-accent-text" />
-            {t('settings.storage.advancedCustomStorageFolder')}
-          </h4>
-
-          <p className="text-sm text-mail-text-muted mb-3">
-            {t('settings.storage.chooseWhereVaultLivesAny')}
-          </p>
-          <div className="flex gap-2">
-            <div className="flex-1 px-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg
-                          text-mail-text min-h-[42px] flex items-center">
-              {localStoragePath || (
-                <span className="text-mail-text-muted">{t('settings.storage.browserStorageDefault')}</span>
-              )}
-            </div>
-            <button
-              onClick={handleSelectFolder}
-              disabled={movingStorage}
-              className="px-4 py-2.5 bg-mail-surface-hover hover:bg-mail-border
-                        text-mail-text rounded-lg transition-colors flex items-center gap-2
-                        disabled:opacity-50"
-            >
-              <FolderOpen size={16} />
-              {movingStorage ? t('moveTo.moving') : t('settings.storage.browse')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Security */}
-      <div className="settings-section">
-        <h4 className="font-semibold text-mail-text mb-4 flex items-center gap-2">
-          <Shield size={18} className="text-mail-accent-text" />
-          {t('settings.storage.security')}
-        </h4>
-
-        <div className="text-mail-text-muted text-sm">
-          <p className="mb-3">
-            {t('settings.storage.passwordProtectionLocalStorageComing')}
-          </p>
-          <div className="flex items-center gap-2 text-mail-accent-text">
-            <Shield size={16} />
-            <span>{t('settings.storage.featureUnderDevelopment')}</span>
-          </div>
-        </div>
-      </div>
+      {deletedEmails}
 
       {/* Danger Zone */}
       <div className="bg-mail-surface border border-mail-danger/30 rounded-xl p-5">
@@ -773,7 +715,7 @@ function DesktopStorage({ accounts, onUpgrade }) {
         </h4>
 
         <p className="text-sm text-mail-text-muted mb-4">
-          {t('settings.storage.emptiesVaultExplanation')}
+          {t('settings.storage.emptiesVaultExplanation')} {t('settings.storage.backupFolderStays')}
         </p>
         <Button variant="dangerTint"
           onClick={() => { setClearVaultError(false); setShowClearConfirm(true); }}
@@ -788,12 +730,12 @@ function DesktopStorage({ accounts, onUpgrade }) {
         onClose={() => !clearing && setShowClearConfirm(false)}
         title={t('settings.storage.emptyVaultComputer')}
         description={<>
-          {t('settings.storage.emptyVaultConfirmDescription')}
+          {t('settings.storage.emptyVaultConfirmDescription')} {t('settings.storage.backupFolderStays')}
           {clearVaultError && <span role="alert" className="block mt-3 text-mail-danger">
             {t('settings.storage.emptyVaultFailed')}
           </span>}
         </>}
-        confirmLabel="Empty the vault"
+        confirmLabel={t('settings.storage.emptyVault')}
         destructive
         loading={clearing}
         onConfirm={async () => {

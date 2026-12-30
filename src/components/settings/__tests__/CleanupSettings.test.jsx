@@ -83,7 +83,7 @@ it('Escape on the bulk question closes the question only', async () => {
   render(<Dialog open onClose={onClose} aria-label="Settings"><CleanupView /></Dialog>);
   await screen.findByText(item.subject);
   fireEvent.click(screen.getByText(/^Select All/));
-  fireEvent.click(await screen.findByText(/^Archive \(1\)/));
+  fireEvent.click(await screen.findByText(/^Save and delete from server \(1\)/));
   const question = await screen.findByRole('alertdialog');
   expect(question.textContent).toContain('Archive emails?');
   expect(question.contains(document.activeElement)).toBe(true);
@@ -184,7 +184,7 @@ describe('Cleanup account reads', () => {
     render(<CleanupView />);
     await screen.findByText(item.subject);
     fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save and delete from server (1)' }));
     const confirmation = screen.getByRole('alertdialog', { name: 'Archive emails?' });
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Archive', exact: true }));
   };
@@ -197,7 +197,7 @@ describe('Cleanup account reads', () => {
     await archiveSelected();
     expect((await screen.findByRole('alert')).textContent).toBe(uncertain);
     expect(bulkOperationManager.start).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Archive (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save and delete from server (1)' })).toBeTruthy();
   });
 
   it('says why a run was refused, and keeps the selection for another try', async () => {
@@ -205,6 +205,31 @@ describe('Cleanup account reads', () => {
       onProgress({ status: 'error', total: 1, completed: 0, lastError: 'errors.bulkIdentityUncertain' }));
     await archiveSelected();
     expect((await screen.findByRole('alert')).textContent).toBe(uncertain);
-    expect(screen.getByRole('button', { name: 'Archive (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save and delete from server (1)' })).toBeTruthy();
+  });
+});
+
+describe('Cleanup with nothing to show', () => {
+  it('says so and offers to sort, instead of three zeros', async () => {
+    classification.getSummary.mockResolvedValue({ total: 3 });
+    classification.getResults.mockResolvedValue([{ ...item, mailbox: 'Archive' }]);
+    render(<CleanupView />);
+    expect(await screen.findByTestId('cleanup-empty')).toBeTruthy();
+    expect(screen.queryByTestId('cleanup-summary')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sort emails now' }));
+    expect(classification.run).toHaveBeenCalledWith(account.id);
+  });
+
+  it('says when the sorted emails could not be read', async () => {
+    classification.getSummary.mockRejectedValue(new Error('daemon away'));
+    classification.getResults.mockRejectedValue(new Error('daemon away'));
+    render(<CleanupView />);
+    expect((await screen.findByRole('alert')).textContent).toContain('daemon away');
+  });
+
+  it('names what its archive does to the server copy', async () => {
+    render(<CleanupView />);
+    fireEvent.click((await screen.findAllByRole('checkbox'))[0]);
+    expect(screen.getByRole('button', { name: 'Save and delete from server (1)' })).toBeTruthy();
   });
 });

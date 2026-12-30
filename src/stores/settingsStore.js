@@ -475,8 +475,6 @@ export const useSettingsStore = create(
   persist(
     (set, get) => ({
       // Storage settings
-      localStoragePath: '', // User-selected local folder path
-      storageConfigured: false,
       
       // Cache settings
       cacheLimitMB: 128, // Maximum cache size in MB (0 = unlimited), default 128MB
@@ -1145,11 +1143,6 @@ export const useSettingsStore = create(
         });
       },
 
-      // Set local storage path
-      setLocalStoragePath: (path) => {
-        set({ localStoragePath: path, storageConfigured: !!path });
-      },
-      
       // Set cache limit
       setCacheLimitMB: (limit) => {
         set({ cacheLimitMB: limit });
@@ -1915,8 +1908,6 @@ export const useSettingsStore = create(
       // Reset settings
       resetSettings: () => {
         set({
-          localStoragePath: '',
-          storageConfigured: false,
           cacheLimitMB: 128,
           localCacheDurationMonths: 3,
           fetchMode: 'keepRecent',

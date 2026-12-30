@@ -85,24 +85,6 @@ export default {
         "daemonCall('logs.set_verbosity', { verbosity }).then(loadLogs).catch",
       );
     } else if (id.endsWith('/StorageSettings.jsx')) {
-      change("setSupportsFileSystem('showDirectoryPicker' in window)", 'setSupportsFileSystem(true)');
-      change(
-        `const dirHandle = await window.showDirectoryPicker({
-        mode: 'readwrite'
-      });
-
-      const newPath = dirHandle.name;`,
-        `const newPath = localStoragePath ? '' : 'Studio USB / MailVault';
-      await invoke(newPath ? 'vault_move_to' : 'vault_move_to_default',{path:newPath});`,
-      );
-      change(
-        "{movingStorage ? t('moveTo.moving') : t('settings.storage.browse')}",
-        "{movingStorage ? t('moveTo.moving') : localStoragePath ? 'Use default' : 'Choose Studio USB'}",
-      );
-      change(
-        "{t('settings.storage.chooseWhereVaultLivesAny')}",
-        'Try a sample folder. No files are read or moved.',
-      );
       change(
         'try { localStorage.clear(); } catch { /* sandbox may block */ }',
         'await window.__MAILVAULT_DEMO__.flush();',

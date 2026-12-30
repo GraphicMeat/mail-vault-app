@@ -25,6 +25,6 @@ it('says what the phone counts, pauses and stops, and offers no hover', async ()
   expect(screen.queryByText('Show usage on hover')).toBeNull();
   expect(screen.getAllByText('Downloaded')).toHaveLength(1);
   expect(screen.getAllByText('Usage is unavailable. Your limits are still saved.')).toHaveLength(1);
-  expect(screen.getAllByText('Offline downloads are paused until midnight UTC.')).toHaveLength(1);
+  expect(screen.getAllByText(/^Offline downloads are paused until .+ your time\.$/)).toHaveLength(1);
   expect(screen.getAllByTestId('pause-background-hint')[0]).toHaveTextContent('Offline downloads stop here for the day');
 });

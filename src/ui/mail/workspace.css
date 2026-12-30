@@ -417,6 +417,10 @@ html:not([data-shell='mobile']) [data-minimized-stack] {
 .bubble-grip:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }
 /* A finger holds the bubble itself. */
 @media (hover: none) { .bubble-grip { display: none; } }
+/* A notice that stays until it is done or closed: the open mail and Settings end above it (ui/ToastDock.jsx). */
+html:not([data-shell='mobile']) :where(body:has([data-toast-dock='bottom'] > :not([data-brief]):not(:empty))) :is([data-mail-reader], .settings-content) {
+  padding-bottom: calc(var(--toast-dock-height, 0px) + 1.5rem);
+}
 html:not([data-shell='mobile']) body:has([data-testid='selection-action-bar']) [data-mail-reader] {
   padding-bottom: calc(var(--toast-dock-height, 0px) + 1.5rem);
 }

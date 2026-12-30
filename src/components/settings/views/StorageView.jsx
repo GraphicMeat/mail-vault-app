@@ -2,6 +2,7 @@
 // this device (the download card: desktop's download modes, the phone's offline window per
 // account) with what it takes (Local storage usage), and the search index. What only one app has
 // comes in as nodes:
+// - `status` and its `statusTone` ('ok' | 'error' | 'idle'): what is known of the vault, never a promise;
 // - `statusNote`: the Storage Status paragraph (desktop's by default; `null` leaves it out);
 // - `downloadTitle`, `download`: the download card's heading (desktop's "Download mode" by
 //   default) and its controls; `usage`: the usage line; `usageExtras`: rows after it;
@@ -24,8 +25,14 @@ export function StorageUsageRow({ label, value, hint = null, valueClassName = 't
   );
 }
 
+const STATUS_TONE = {
+  ok: { card: 'bg-mail-local-tint border-mail-local/20', dot: 'bg-mail-success' },
+  error: { card: 'bg-mail-danger-tint border-mail-danger/20', dot: 'bg-mail-danger' },
+  idle: { card: 'bg-mail-bg border-mail-border', dot: 'bg-mail-text-muted' },
+};
+
 export function StorageView({
-  status, statusNote, downloadTitle, download = null, usage, usageExtras = null, beforeSearchIndex = null, searchIndex = null, children = null,
+  status, statusTone = 'ok', statusNote, downloadTitle, download = null, usage, usageExtras = null, beforeSearchIndex = null, searchIndex = null, children = null,
 }) {
   const t = useT();
   const note = statusNote === undefined ? t('settings.storage.ordinaryFilesNothingUploaded') : statusNote;
@@ -38,10 +45,11 @@ export function StorageView({
           {t('settings.storage.storageStatus')}
         </h4>
 
-        <div className={`flex items-center gap-3 p-3 bg-mail-local-tint border border-mail-local/20 rounded-lg${note ? ' mb-4' : ''}`}>
-          <div className="w-3 h-3 bg-mail-success rounded-full" />
-          <span className="text-sm text-mail-text">
-            {status ?? t('settings.storage.emailsStoredSecurelyLocalStorage')}
+        <div data-testid="storage-status" data-tone={statusTone}
+          className={`flex items-center gap-3 p-3 border rounded-lg ${STATUS_TONE[statusTone].card}${note ? ' mb-4' : ''}`}>
+          <div className={`w-3 h-3 flex-shrink-0 rounded-full ${STATUS_TONE[statusTone].dot}`} />
+          <span className="text-sm text-mail-text min-w-0 break-words">
+            {status}
           </span>
         </div>
 

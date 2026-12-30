@@ -367,8 +367,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettin
       )}
 
       {activeTab === 'storage' && (<>
-        <StorageSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} />
-        <DeletedEmailsSettings />
+        <StorageSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} deletedEmails={<DeletedEmailsSettings />} />
       </>)}
 
       {activeTab === 'data-usage' && (

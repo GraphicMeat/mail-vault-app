@@ -309,7 +309,6 @@ export const settingSearchGroups = [
   { id: 'storage', settings: [
     ['settings.storage.downloadMode', 'download mode on demand keep recent index only hoarder offline cache duration local email caching how long keep'],
     ['settings.storage.keepWindow', 'keep mail offline copies months year window cache duration how long'],
-    ['settings.storage.advancedCustomStorageFolder', 'storage location folder custom move vault where files kept'],
     ['settings.storage.addCleanupRule', 'cleanup rule automatic delete archive old emails age folder schedule'],
     ['settings.storage.storageStatus', 'storage usage space used disk size'],
     ['settings.storage.formatLabel', 'message format maildir jmap eml json records blobs convert conversion old files kept aside reclaim space'],
@@ -400,7 +399,7 @@ export const settingSearchGroups = [
     ['settings.backup.restore.importOutlookThunderbird', 'import outlook thunderbird pst ost olm profile migrate move mail from another app'],
   ] },
   { id: 'backup', section: 'config', sectionKey: 'settings.backup.backupSettings', settings: [
-    ['settings.mailLocation.whereMailStored', 'storage location where mail stored folder move backup'],
+    ['settings.mailLocation.whereMailStored', 'storage location where mail stored folder custom move vault files kept backup'],
     ['settings.backup.config.storageLabel', 'backup storage where folder drive second copy external scope what back up all emails'],
   ] },
   { id: 'backup', section: 'schedule', sectionKey: 'settings.backup.backupSchedule', settings: [
@@ -496,7 +495,6 @@ const NOT_ON_PHONE = {
   'keyboard shortcuts': ['shortcuts.keyboardShortcuts', 'settings.shortcuts.enableKeyboardShortcuts'],
   'update track: the phone updates through its app store': ['settings.behavior.updateTrackTitle', 'settings.behavior.updateTrackLabel', 'settings.behavior.updateTrackCheckNow'],
   'daemon always on: the phone has no background daemon to keep running': ['settings.daemon.alwaysOn.label'],
-  'custom storage folder: the phone keeps mail in its app container': ['settings.storage.advancedCustomStorageFolder'],
   'pointer hover: a phone has no pointer': ['settings.appearance.rowHighlight', 'settings.dataUsage.showUsageHover'],
   'storage format: the phone keeps mail in SQLite, there is no on-disk format to choose': ['settings.storage.formatLabel'],
   'runs from a portable drive, which a phone cannot': [

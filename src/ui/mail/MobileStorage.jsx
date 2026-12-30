@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Clock, Database, Folder, Trash2 } from 'lucide-react';
+import { Clock, Database, Trash2 } from 'lucide-react';
 import { useT } from '../../i18n';
 import { formatBytes } from '../../utils/formatBytes';
 import { daemonCall } from '../../mobile/transport';
@@ -374,7 +374,7 @@ function Danger({ engine, accounts, prefs }) {
 }
 
 /** `prefs`: the store adapter, components/settings/mobileStoragePrefs.js. */
-export default function MobileStorage({ accounts, onUpgrade, prefs }) {
+export default function MobileStorage({ accounts, onUpgrade, prefs, deletedEmails = null }) {
   const t = useT();
   const engine = useStorage(prefs);
   const { usage, offline } = engine;
@@ -389,6 +389,7 @@ export default function MobileStorage({ accounts, onUpgrade, prefs }) {
   return (
     <StorageView
       status={status}
+      statusTone={engine.error ? 'error' : usage ? 'ok' : 'idle'}
       statusNote={null}
       downloadTitle={t('mobile.settings.offline')}
       download={
@@ -433,9 +434,9 @@ export default function MobileStorage({ accounts, onUpgrade, prefs }) {
       }
       searchIndex={<Index engine={engine} values={prefs.values} onUpgrade={onUpgrade} />}
     >
-      <DesktopNoticeCard feature={t('settings.storage.advancedCustomStorageFolder')} icon={Folder} />
       <DesktopNoticeCard feature={t('settings.storage.formatLabel')} icon={Database} />
       <DesktopNoticeCard feature={t('settings.storage.autoCleanupHeading')} icon={Clock} />
+      {deletedEmails}
       <Danger engine={engine} accounts={accounts} prefs={prefs} />
     </StorageView>
   );
