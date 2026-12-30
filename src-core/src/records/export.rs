@@ -101,7 +101,7 @@ pub fn list(archive: &Archive, key: Option<&StoredKey>, filter: &Filter, mut ste
 
 /// A CSV field. A leading `=`, `+`, `-` or `@` would be a formula in a spreadsheet, and the text
 /// comes from strangers' mail.
-fn field(text: &str) -> String {
+pub(super) fn field(text: &str) -> String {
     let text = text.replace(['\r', '\n'], " ");
     let safe = if text.starts_with(['=', '+', '-', '@', '\t']) { format!("'{text}") } else { text };
     format!("\"{}\"", safe.replace('"', "\"\""))

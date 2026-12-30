@@ -679,7 +679,7 @@ fn forget_removal(root: &Path, account_id: &str, mailbox: &str, uid: u32) {
 /// holds as `uid`. The copy is read only when the uid has a record.
 pub fn was_removed(mailbox_dir: &Path, uid: u32, copy: &Path) -> bool {
     let Ok(sha) = fs::read_to_string(removal_note(mailbox_dir, uid)) else { return false };
-    fs::read(copy).is_ok_and(|raw| sha.trim() == crate::bulk_types::bytes_hash(&raw))
+    fs::read(copy).is_ok_and(|raw| sha.trim() == crate::records::drive::mail_hash(&raw))
 }
 
 /// Drop the records `stale` names (the uid is back in the vault, or the

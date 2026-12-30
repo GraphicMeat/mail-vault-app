@@ -799,14 +799,13 @@ pub(crate) async fn store_fetched(
             crate::mirror_mutation::mutate_at(&mirror_root, &backup_dir, |backup_dir| {
                 std::fs::create_dir_all(backup_dir).map_err(|e| format!("external mkdir failed: {e}"))?;
                 let damaged = if replace { crate::maildir::mirror_file_map(backup_dir).remove(&uid) } else { None };
-                if !in_mirror {
-                    crate::fsx::write_atomic(&backup_dir.join(&filename), &raw_bytes)
-                        .map_err(|e| format!("external copy failed: {e}"))?;
+                let dst = backup_dir.join(&filename);
+                match damaged {
+                    Some(old) if !in_mirror => crate::records::drive::put_again(&old, &dst, &raw_bytes),
+                    None if !in_mirror => crate::records::drive::put(&dst, &raw_bytes, crate::fsx::write_atomic),
+                    _ => Ok(()),
                 }
-                if let Some(old) = damaged.filter(|old| *old != backup_dir.join(&filename)) {
-                    let _ = std::fs::remove_file(old);
-                }
-                Ok(())
+                .map_err(|e| format!("external copy failed: {e}"))
             })
         });
         let copied = match tokio::time::timeout(crate::mirror_mutation::UNIT_LIMIT, copy).await {

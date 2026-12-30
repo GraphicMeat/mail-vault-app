@@ -25,30 +25,24 @@ function setExport(key, progress) {
 const newJobId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /**
- * Run one export job under `key` and answer its result.
- *
- * `start(jobId)` sends the RPC. The listener is up before it goes, so a job
- * that ends before the reply lands is still heard. A helper that restarts
- * mid-job never sends its last frame, so a reconnect ends the wait as a
- * failure. `fallback(error, report)`, when given, runs while the key is still
- * held (the attachments stay locked) and answers in the job's place.
+ * Run a daemon job and answer its result. `start(jobId)` sends the RPC, `report(done, total, jobId)`
+ * hears each step. The listener is up before the RPC goes, so a job that ends before the reply
+ * lands is still heard.
  */
-export async function runAttachmentExport(key, start, fallback) {
+export async function runDaemonJob(event, start, report) {
   const jobId = newJobId();
-  const report = (done, total) => setExport(key, { done, total });
   const unlisten = [];
   let settle;
   const finished = new Promise((resolve, reject) => { settle = { resolve, reject }; });
   // Settled while nobody awaits it (the RPC itself threw) is not an error.
   finished.catch(() => {});
-  report(0, 0);
   try {
     const { listen } = await import('@tauri-apps/api/event');
-    unlisten.push(await listen(EXPORT_PROGRESS_EVENT, ({ payload }) => {
+    unlisten.push(await listen(event, ({ payload }) => {
       if (payload?.jobId !== jobId) return;
       if (payload.error) settle.reject(new Error(payload.error));
       else if (payload.finished) settle.resolve(payload.result);
-      else report(payload.done || 0, payload.total || 0);
+      else report(payload.done || 0, payload.total || 0, jobId);
     }));
     // A restarted helper never sends the last frame, and a lagging event
     // stream may have dropped it: either way this job's end is lost, so it
@@ -58,14 +52,27 @@ export async function runAttachmentExport(key, start, fallback) {
     unlisten.push(await listen('daemon-events-lagged', () => settle.reject(new Error('export ended unseen: events lagged'))));
     await start(jobId);
     return await finished;
+  } finally {
+    for (const stop of unlisten) {
+      try { stop(); } catch { /* the other listener still goes */ }
+    }
+  }
+}
+
+/**
+ * Run one export job under `key` and answer its result. `fallback(error, report)`, when given, runs
+ * while the key is still held (the attachments stay locked) and answers in the job's place.
+ */
+export async function runAttachmentExport(key, start, fallback) {
+  const report = (done, total) => setExport(key, { done, total });
+  report(0, 0);
+  try {
+    return await runDaemonJob(EXPORT_PROGRESS_EVENT, start, report);
   } catch (error) {
     if (!fallback) throw error;
     console.warn('[attachments] export job failed, falling back:', error);
     return await fallback(error, report);
   } finally {
-    for (const stop of unlisten) {
-      try { stop(); } catch { /* the other listener still goes */ }
-    }
     setExport(key, null);
   }
 }

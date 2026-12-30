@@ -7,6 +7,7 @@
  * network, billing or telemetry request can escape the page.
  */
 
+import { createDemoRecords } from './records.js';
 import { accounts, extraMessages } from './workspaceProfile.js';
 const ACCOUNT_IDS = accounts.map(a => a.id);
 import { restorePictures, shortenPictures } from '../utils/heavyData.js';
@@ -440,6 +441,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
   const learning = new Map();
   const classificationOverrides = new Map();
   let externalBackupPath = null;
+  const records = createDemoRecords({ emit: (...args) => emit(...args), now, rowsOf: id => messages.filter(row => row.accountId === id && row.serverPresent) });
 
   // Approximate isolated account capability; no native concurrency claim.
   const seedAccountList = () => ACCOUNTS.map(({ password, oauth2AccessToken, oauth2RefreshToken, ...rest }) => clone(rest));
@@ -1254,6 +1256,8 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
         // `settings` object read/write_settings_json use.
         if (method.startsWith('backup.')) {
           const p = args.params || {};
+          if (method === 'backup.records.code') return records.code();
+          if (method === 'backup.records.cancel') return { stopping: false };
           if (method === 'backup.context') return { accepted: true, surfaceId: p.surfaceId, sessionId: p.sessionId, sequence: p.sequence };
           if (method === 'backup.schedule.get' || method === 'backup.schedule.status') return backupView();
           if (method === 'backup.schedule.set') {
@@ -1656,6 +1660,8 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
         emit('demo:state', { type: 'flags' });
         return { renamed: changes.length, mirrored: 0, index_patched: changes.length, sidecars_patched: changes.length, simulated: true };
       }
+      case 'records_call': return records.call(args.method, args.params);
+      case 'records_start': return records.start(args.params);
       case 'backup_scan_uids': {
         if (!externalBackupPath) return null;
         const scanAccountId = accountId || ACCOUNTS.find(item => item.email === args.email)?.id;

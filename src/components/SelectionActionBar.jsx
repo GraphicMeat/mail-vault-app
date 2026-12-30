@@ -33,6 +33,7 @@ import { t, tErr, useT } from "../i18n/index.js";
 import { exportEml } from "../services/workflows/exportEml";
 import { accountsCanPutBack } from "../stores/slices/putBack";
 import { DockSlot } from "./ui/ToastDock";
+import { withArchiveNote } from '../utils/archiveNote';
 
 const EMPTY_ARRAY = Object.freeze([]);
 
@@ -343,7 +344,7 @@ export function SelectionActionBar() {
       (email.source === "local-only" || email._origin === "local-only"))),
     everywhere: () => ({
       title: t("rowMenu.deleteEverywhere"),
-      description: t("selection.deleteServerVaultBackupDrive", { deleteScope }),
+      description: withArchiveNote(t("selection.deleteServerVaultBackupDrive", { deleteScope })),
       confirmLabel: t("rowMenu.deleteEverywhere"),
     }),
     server: () => ({

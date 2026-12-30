@@ -26,6 +26,7 @@
 use crate::maildir::{self, ORPHAN_DIR};
 use crate::message_store;
 use crate::pgp::DECRYPTED_DIR;
+use crate::records::drive;
 use mailparse::MailHeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -556,7 +557,9 @@ pub fn highest_recorded_import_uid(mailbox_dir: &Path) -> Option<u32> {
 fn set_aside(mailbox_dir: &Path, path: &Path, name: &str) -> Result<(), String> {
     let orphan_dir = mailbox_dir.join(ORPHAN_DIR);
     fs::create_dir_all(&orphan_dir).map_err(|e| e.to_string())?;
-    fs::rename(path, maildir::free_orphan_path(&orphan_dir, name)).map_err(|e| e.to_string())
+    let to = maildir::free_orphan_path(&orphan_dir, name);
+    fs::rename(path, &to).map_err(|e| e.to_string())?;
+    drive::renamed(path, &to)
 }
 
 /// An OpenPGP message's decrypted copy follows its file: renamed with a move,
@@ -635,7 +638,7 @@ fn replay_into(mailbox_dir: &Path, cur: &Path, files: &mut HashMap<u32, PathBuf>
     let mut changed = false;
     for entry in ledger {
         let Some(path) = files.get(&entry.from).cloned() else { continue };
-        if maildir::read_message_id(&path).as_deref() != Some(entry.message_id.as_str()) {
+        if !drive::has_id(&path, &entry.message_id) {
             continue;
         }
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -645,7 +648,7 @@ fn replay_into(mailbox_dir: &Path, cur: &Path, files: &mut HashMap<u32, PathBuf>
             .filter(|to| !files.contains_key(to))
             .and_then(|to| name.strip_prefix(&entry.from.to_string()).map(|rest| (to, cur.join(format!("{to}{rest}")))));
         let result = match &target {
-            Some((_, dst)) => fs::rename(&path, dst).map_err(|e| e.to_string()),
+            Some((_, dst)) => fs::rename(&path, dst).map_err(|e| e.to_string()).and_then(|()| drive::renamed(&path, dst)),
             None => set_aside(mailbox_dir, &path, &name),
         };
         match result {

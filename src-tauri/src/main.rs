@@ -66,6 +66,7 @@ mod dropped_files;
 // real gate. Deleting it takes the app's last ungated vault writer with it.
 mod external_location;
 mod export_folder;
+mod records;
 mod native_lease;
 mod github;
 // graph/imap/oauth2 all live in mailvault_core (shared with src-daemon) and
@@ -346,6 +347,8 @@ fn main() {
             // (Task 5.8, src-daemon/src/handlers/dns.rs) — routed via
             // transport.js's DAEMON_OWNED, no Tauri command left to register.
             export_folder::attachment_export_start,
+            records::records_call,
+            records::records_start,
             commands::backup_run_account,
             commands::backup_status,
             commands::backup_save_external_location,

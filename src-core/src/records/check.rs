@@ -37,6 +37,8 @@ pub struct Seals {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
+    /// Nothing is wrong.
+    pub good: bool,
     pub lines: usize,
     pub faults: Vec<Fault>,
     /// The line this computer wrote and no longer finds: the log was cut or replaced.
@@ -199,6 +201,8 @@ pub fn run(archive: &Archive, code: Option<&str>, mut step: impl FnMut(usize, us
     report.unknown.extend(left.into_iter().map(|(folder, uid)| Item { folder, uid, line: None }));
     report.unknown.sort_by(|a, b| (&a.folder, a.uid).cmp(&(&b.folder, b.uid)));
 
+    report.good = report.ok();
+    archive.keep_report(&report)?;
     archive.append(&[Event::Checked { files: report.files, changed: report.changed.len() + report.unreadable.len(), missing: report.missing.len(), unknown: report.unknown.len(), log_ok: report.log_ok() }])?;
     Ok(report)
 }

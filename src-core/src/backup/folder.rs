@@ -885,7 +885,7 @@ async fn compare_sizes(ctx: &BackupRunContext, mailbox: &str, rows: Vec<(u32, u3
             mirror => (crate::message_store::raw_paths_at(&dir), mirror),
         };
         let copies = mirror.as_ref().map(|(_, dir)| crate::maildir::mirror_file_map(dir)).unwrap_or_default();
-        let size_of = |path: &Path| std::fs::metadata(path).ok().map(|m| m.len());
+        let size_of = |path: &Path, wanted: u64| crate::records::drive::mail_size(path, wanted);
         let (mut good, mut damaged) = (Vec::new(), Vec::new());
         let total = rows.len();
         for (done, (uid, size)) in rows.into_iter().enumerate() {
@@ -897,16 +897,16 @@ async fn compare_sizes(ctx: &BackupRunContext, mailbox: &str, rows: Vec<(u32, u3
                 run.verifying(&name, done, total);
             }
             // Gone or renamed since: the next run looks again.
-            let Some((path, held)) = vault.get(&uid).and_then(|path| Some((path, size_of(path)?))) else { continue };
+            let Some((path, held)) = vault.get(&uid).and_then(|path| Some((path, size_of(path, u64::from(size))?))) else { continue };
             if held != u64::from(size) {
                 damaged.push(uid);
                 continue;
             }
-            let bad_copy = copies.get(&uid).filter(|copy| size_of(copy).is_some_and(|len| len != held));
+            let bad_copy = copies.get(&uid).filter(|copy| size_of(copy, held).is_some_and(|len| len != held));
             if let (Some(copy), Some((root, _))) = (bad_copy, &mirror) {
                 warn!("backup: {}: the backup copy of UID {} is damaged, writing it again", name, uid);
                 let again = std::fs::read(path).map_err(|e| e.to_string()).and_then(|raw| {
-                    crate::mirror_mutation::mutate_at(root, copy, |copy| crate::fsx::write_atomic(copy, &raw).map_err(|e| e.to_string()))
+                    crate::mirror_mutation::mutate_at(root, copy, |copy| crate::records::drive::put_again(copy, copy, &raw))
                 });
                 if again.is_err() {
                     continue;
@@ -1076,7 +1076,7 @@ async fn request(
 /// The message as another folder holds it, when it is whole.
 async fn read_copy(ctx: &BackupRunContext, want: &Want, copy: Copy) -> Option<Vec<u8>> {
     let (mailbox, uid, ours) = match copy {
-        Copy::Archive(path) => return ctx.on_drive("message read", move |_| std::fs::read(path).ok()).await.ok()??,
+        Copy::Archive(path) => return ctx.on_drive("message read", move |_| std::fs::read(path).ok().and_then(crate::records::drive::open)).await.ok()??,
         Copy::Vault(mailbox, uid, ours) => (mailbox, uid, ours),
     };
     let raw = read_vault(ctx, &mailbox, uid).await.ok()??;
@@ -1121,14 +1121,16 @@ async fn settle_size(ctx: &BackupRunContext, shared: &Shared, mailbox: &str, val
     if want.damaged {
         let held = if ctx.plan.archive { plan::read_archived(ctx, mailbox, want.uid).await? } else { read_vault(ctx, mailbox, want.uid).await? };
         if let Some(held) = held {
-            if held.len() == raw.len() {
+            // An encrypted copy says the size and the hash of what is in it.
+            let sealed = crate::records::keys::outside(&held);
+            if sealed.as_ref().map_or(held.len() as u64, |o| o.size) == raw.len() as u64 {
                 shared.wrong_sizes.fetch_add(1, Ordering::Relaxed);
                 return Ok(None);
             }
             // An old import can sit under a uid of the server's: it may be
             // the only copy of another message.
             let id = crate::maildir::message_id_in(&raw);
-            if !raw.starts_with(&held) && (id.is_none() || id != crate::maildir::message_id_in(&held)) {
+            if sealed.is_none() && !raw.starts_with(&held) && (id.is_none() || id != crate::maildir::message_id_in(&held)) {
                 warn!("backup: {}: UID {} holds another message, left alone", mailbox, want.uid);
                 return Ok(None);
             }

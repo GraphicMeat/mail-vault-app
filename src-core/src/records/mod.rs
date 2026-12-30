@@ -92,7 +92,7 @@ pub enum Event {
     Repaired { old: String, #[serde(flatten)] mail: Mail },
     /// The file was encrypted. The message in it is the same.
     Encrypted { #[serde(flatten)] mail: Mail },
-    /// The folder, with the folders in it, stands under another name.
+    /// The folder's mail stands under another name; the folders in it have lines of their own.
     Moved { folder: String, to: String },
     /// One mail has another number, or stands in another folder.
     Renamed { folder: String, uid: u32, to: String, to_uid: u32 },
@@ -100,7 +100,7 @@ pub enum Event {
     /// Somebody asked to delete a mail that is still to be kept.
     Refused { folder: String, uid: u32 },
     RunStarted {},
-    RunEnded { ok: bool, saved: usize, #[serde(default, skip_serializing_if = "Option::is_none")] server: Option<usize>, failed: usize },
+    RunEnded { ok: bool, saved: usize, failed: usize },
     Failed { folder: String, #[serde(default, skip_serializing_if = "Option::is_none")] uid: Option<u32>, why: String },
     /// `folder` `None`: the whole account. `years` `None` in a folder: as the account.
     Period { folder: Option<String>, years: Option<u32> },
@@ -113,6 +113,10 @@ pub enum Event {
     Password {},
     /// Keep records was switched on or off.
     Keeping { on: bool },
+    /// Every mail on the drive is in the log by now.
+    Complete {},
+    /// The daily outside timestamp was switched on or off.
+    Stamping { on: bool },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -384,6 +388,17 @@ impl Archive {
         Ok(records)
     }
 
+    /// The newest check's report, kept on this computer for the screen and the next export.
+    pub fn last_report(&self) -> Option<serde_json::Value> {
+        serde_json::from_slice(&fs::read(self.state_path.with_extension("report.json")).ok()?).ok()
+    }
+
+    pub fn keep_report(&self, report: &check::Report) -> Result<(), String> {
+        let mut report = serde_json::to_value(report).map_err(|e| e.to_string())?;
+        report["at"] = now_text().into();
+        crate::fsx::write_atomic(&self.state_path.with_extension("report.json"), report.to_string().as_bytes()).map_err(|e| format!("records: {e}"))
+    }
+
     // ── Writing ──────────────────────────────────────────────────────────────
 
     /// Add one line per event, on disk when this returns.
@@ -511,9 +526,16 @@ impl Archive {
     }
 
     /// Start the seals again with a new recovery code, for a user who lost the old one or moved to
-    /// a new computer. Earlier lines keep the seals they have.
-    pub fn new_code(&self, code: &str) -> Result<(), String> {
+    /// a new computer. Earlier lines keep the seals they have. An archive with a password also needs
+    /// `secret`, its password or old code: the new code opens the mail and the old one no longer does.
+    pub fn new_code(&self, code: &str, secret: Option<&str>) -> Result<(), String> {
         let code = seal::read_code(code).ok_or(E_CODE)?;
+        if self.has_password() {
+            let key = self.unlock(secret.ok_or(keys::E_PASSWORD)?)?;
+            let text = keys::relock(&key, &code)?;
+            keys::unlock(&text, &code)?;
+            crate::fsx::write_durable(&self.dir.join(RECOVERY_KEY_FILE), text.as_bytes()).map_err(|e| format!("records: {e}"))?;
+        }
         let _one = lock();
         let lost = self.state().and_then(|s| s.lost);
         self.start_seal(Some(&code), Vec::new(), lost)
@@ -632,6 +654,52 @@ impl Archive {
     }
 }
 
+/// The log as a screen and a table file show it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Wanted {
+    /// Event names; none is all.
+    pub events: Vec<String>,
+    /// `YYYY-MM-DD`, both days included.
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+impl Log {
+    /// Each line as one JSON object: `n`, `at`, `event` and what the event says. Newest first.
+    pub fn rows(&self, wanted: &Wanted) -> Vec<serde_json::Value> {
+        let day = |at: &str| at.get(..10).unwrap_or_default().to_string();
+        self.lines
+            .iter()
+            .rev()
+            .filter(|l| wanted.from.as_ref().is_none_or(|from| day(&l.at) >= *from) && wanted.to.as_ref().is_none_or(|to| day(&l.at) <= *to))
+            .filter_map(|l| {
+                let mut row = serde_json::to_value(&l.event).ok()?;
+                let named = row["event"].as_str().is_some_and(|name| wanted.events.is_empty() || wanted.events.iter().any(|e| e == name));
+                (row["n"], row["at"]) = (l.n.into(), l.at.clone().into());
+                named.then_some(row)
+            })
+            .collect()
+    }
+
+    /// The same as a table, oldest first, for a spreadsheet.
+    pub fn table(&self, wanted: &Wanted) -> String {
+        let mut csv = String::from("\u{feff}line,time (UTC),event,folder,number,sha256,details\r\n");
+        for mut row in self.rows(wanted).into_iter().rev() {
+            let mut cell = |name: &str| match row.as_object_mut().and_then(|r| r.remove(name)) {
+                None | Some(serde_json::Value::Null) => String::new(),
+                Some(serde_json::Value::String(text)) => text,
+                Some(other) => other.to_string(),
+            };
+            let cells = ["n", "at", "event", "folder", "uid", "sha256"].map(&mut cell);
+            let rest = row.as_object().filter(|r| !r.is_empty()).map(|_| row.to_string()).unwrap_or_default();
+            csv.push_str(&cells.iter().chain([&rest]).map(|c| export::field(c)).collect::<Vec<_>>().join(","));
+            csv.push_str("\r\n");
+        }
+        csv
+    }
+}
+
 fn parse_line(line: &[u8], log_key: Option<&Key>) -> Option<(Body, String, String, String)> {
     let line = std::str::from_utf8(line).ok()?.trim_end_matches('\r');
     let open;
@@ -730,6 +798,18 @@ pub struct Records {
     /// The reason, while a legal hold is on.
     pub hold: Option<String>,
     pub keeping: bool,
+    /// Mail whose period was over and that the user deleted: a backup must not fetch it again.
+    pub deleted: std::collections::HashSet<(String, u32)>,
+    /// Whether the mail that was on the drive when records began is in the log.
+    pub settled: bool,
+    /// A backup began and never said it ended.
+    pub run_open: bool,
+    pub stamping: bool,
+    /// The newest line, when it was written, and the same of the newest timestamp.
+    pub last: Option<(u64, String)>,
+    pub stamped: Option<(u64, String)>,
+    /// The newest check, and what it found.
+    pub checked: Option<(String, bool)>,
 }
 
 impl Records {
@@ -753,6 +833,7 @@ impl Records {
     }
 
     fn play(&mut self, line: &Line) {
+        self.last = Some((line.n, line.at.clone()));
         match &line.event {
             Event::Saved { mail } | Event::Found { mail } | Event::Repaired { mail, .. } | Event::Encrypted { mail } => {
                 let key = (mail.folder.clone(), mail.uid);
@@ -766,19 +847,22 @@ impl Records {
                     // The date a period counts from is the first one written down.
                     mail: Mail { date: old.map_or(mail.date, |o| o.mail.date), ..mail.clone() },
                 };
+                self.deleted.remove(&key);
                 self.kept.insert(key, kept);
             }
             Event::Deleted { folder, uid, .. } => {
-                self.kept.remove(&(folder.clone(), *uid));
+                let key = (folder.clone(), *uid);
+                self.kept.remove(&key);
+                self.deleted.insert(key);
             }
             Event::Moved { folder, to } => {
-                let under = |f: &str| f.strip_prefix(folder.as_str()).filter(|rest| rest.is_empty() || rest.starts_with('/')).map(|rest| format!("{to}{rest}"));
-                let moved: Vec<_> = self.kept.keys().filter_map(|(f, uid)| Some((f.clone(), *uid, under(f)?))).collect();
-                for (from, uid, to) in moved {
-                    self.rename(&from, uid, &to, uid);
+                let moved: Vec<u32> = self.kept.keys().filter(|(f, _)| f == folder).map(|(_, uid)| *uid).collect();
+                moved.into_iter().for_each(|uid| self.rename(folder, uid, to, uid));
+                // The numbers mean other mail from here on.
+                self.deleted.retain(|(f, _)| f != folder);
+                if let Some(years) = self.folder_years.get(folder).copied() {
+                    self.folder_years.insert(to.clone(), years);
                 }
-                let periods: Vec<_> = self.folder_years.iter().filter_map(|(f, years)| Some((under(f)?, *years))).collect();
-                self.folder_years.extend(periods);
             }
             Event::Renamed { folder, uid, to, to_uid } => self.rename(folder, *uid, to, *to_uid),
             // A longer period covers the mail already here; a shorter one only what comes after.
@@ -798,7 +882,13 @@ impl Records {
                 }
             }
             Event::Hold { on, reason } => self.hold = on.then(|| reason.clone()),
-            Event::Keeping { on } => self.keeping = *on,
+            Event::Keeping { on } => (self.keeping, self.settled) = (*on, false),
+            Event::Complete {} => self.settled = true,
+            Event::Stamping { on } => self.stamping = *on,
+            Event::Stamped { line: about, .. } => self.stamped = Some((*about, line.at.clone())),
+            Event::RunStarted {} => self.run_open = true,
+            Event::RunEnded { .. } => self.run_open = false,
+            Event::Checked { changed, missing, unknown, log_ok, .. } => self.checked = Some((line.at.clone(), *log_ok && changed + missing + unknown == 0)),
             _ => {}
         }
     }
@@ -840,6 +930,10 @@ impl Guard {
             None => None,
         };
         Ok(Guard { archive })
+    }
+
+    pub fn knows(&self, mailbox: &str, uid: u32) -> bool {
+        self.archive.as_ref().is_some_and(|a| a.1.kept.contains_key(&(folder_name(mailbox), uid)))
     }
 
     pub fn refuses(&self, mailbox: &str, uid: u32) -> Option<Refusal> {

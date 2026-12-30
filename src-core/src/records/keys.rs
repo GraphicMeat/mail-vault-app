@@ -107,6 +107,15 @@ fn encrypt(public: &SignedPublicKey, plain: &[u8]) -> Result<String, String> {
     builder.to_armored_string(&mut rng, ArmorOptions::default()).map_err(|e| failed(E_KEY, e))
 }
 
+fn boundary(hash: &str) -> String {
+    format!("mailvault-{}", hash.get(..24).unwrap_or_default())
+}
+
+/// How the file of the mail with this hash ends. One that does not is not whole.
+pub fn last_line(hash: &str) -> String {
+    format!("--{}--\r\n", boundary(hash))
+}
+
 /// Encrypts to one archive's public key.
 pub struct Lock(SignedPublicKey);
 
@@ -121,12 +130,12 @@ impl Lock {
         let date = mailparse::parse_headers(raw).ok().and_then(|(h, _)| h.iter().find(|h| h.get_key().eq_ignore_ascii_case("Date")).map(|h| h.get_value()));
         let date = date.filter(|d| !d.contains(['\r', '\n'])).map(|d| format!("Date: {d}\r\n")).unwrap_or_default();
         let id = crate::maildir::message_id_in(raw).map(|id| format!("{ID}: {}\r\n", sha256(id.as_bytes()))).unwrap_or_default();
-        let boundary = format!("mailvault-{}", &hash[..24]);
+        let (boundary, last) = (boundary(&hash), last_line(&hash));
         Ok(format!(
             "{MARK}: 1\r\n{SIZE}: {}\r\n{HASH}: {hash}\r\n{id}{date}Subject: Encrypted mail in a MailVault archive\r\nMIME-Version: 1.0\r\n\
              Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=\"{boundary}\"\r\n\r\n\
              --{boundary}\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n\r\n\
-             --{boundary}\r\nContent-Type: application/octet-stream; name=\"mail.asc\"\r\n\r\n{}\r\n--{boundary}--\r\n",
+             --{boundary}\r\nContent-Type: application/octet-stream; name=\"mail.asc\"\r\n\r\n{}\r\n{last}",
             raw.len(),
             encrypt(&self.0, raw)?.replace("\r\n", "\n").trim_end().replace('\n', "\r\n"),
         )

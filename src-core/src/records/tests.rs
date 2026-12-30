@@ -182,7 +182,7 @@ fn a_new_computer_goes_on_and_a_new_code_covers_what_follows() {
     assert!(report.ok(), "{report:?}");
     assert_eq!((report.seals.right, report.seals.unchecked), (5, 2));
     let code = seal::new_code();
-    f.open().new_code(&code).unwrap();
+    f.open().new_code(&code, None).unwrap();
     let report = check::run(&f.open(), Some(&code), |_, _| true).unwrap();
     assert!(report.ok() && report.seals.right == 1, "{report:?}");
 }
@@ -287,6 +287,18 @@ fn a_password_encrypts_mail_and_log_and_every_proof_still_holds() {
     assert_eq!(keys::unwrap(&fs::read(f.path("INBOX", 1)).unwrap(), &key).unwrap(), mail(1, 2019));
 }
 
+#[test]
+fn a_new_code_for_an_encrypted_archive_replaces_the_old_one_and_needs_a_secret() {
+    let f = fixture();
+    let mut archive = f.three();
+    let (old, new) = (seal::new_code(), seal::new_code());
+    archive.set_password("geheim", &old).unwrap();
+    assert_eq!(archive.new_code(&new, None).err().unwrap(), keys::E_PASSWORD);
+    assert!(archive.new_code(&new, Some("falsch")).is_err());
+    archive.new_code(&new, Some("geheim")).unwrap();
+    assert!(archive.unlock(&new).is_ok() && archive.unlock("geheim").is_ok() && archive.unlock(&old).is_err());
+}
+
 /// A cut in the middle of encrypting leaves an archive that reads and can go on.
 #[test]
 fn encrypting_can_be_cut_anywhere() {
@@ -363,4 +375,153 @@ fn an_export_refuses_a_changed_mail() {
     let dest = f.app.join("out.zip");
     assert_eq!(export::write(&archive, None, &[3], &Filter::default(), "", &dest, |_, _| true).err().unwrap(), check::E_CHANGED);
     assert!(!dest.exists() && !dest.with_extension("zip.part").exists());
+}
+
+// ── On the backup drive ──────────────────────────────────────────────────────
+
+/// An account whose records the backup itself finds, as in the app.
+fn on_drive() -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap().join("drive");
+    fs::create_dir_all(&root).unwrap();
+    Fixture { app: drive::app_dir(), root, code: seal::new_code(), _tmp: tmp }
+}
+
+fn put_plain(path: &Path, raw: &[u8]) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    drive::put(path, raw, crate::fsx::write_atomic).unwrap();
+}
+
+#[test]
+fn what_a_backup_writes_is_logged_and_proved_with_and_without_a_password() {
+    let f = on_drive();
+    // Without records: the file and nothing else.
+    put_plain(&f.path("INBOX", 1), &mail(1, 2019));
+    assert!(!exists(&f.root, EMAIL));
+
+    f.create();
+    assert!(drive::begin(&f.root, EMAIL, |_, _| true).unwrap());
+    put_plain(&f.path("INBOX", 2), &mail(2, 2020));
+    put_plain(&f.path("Sent/2020", 7), &mail(7, 2020));
+    drive::end(&f.root, EMAIL, 2, 0, None).unwrap();
+    let records = f.open().records().unwrap();
+    let found = |folder: &str, uid| records.kept.get(&(folder.to_string(), uid)).map(|k| k.found);
+    assert_eq!((found("INBOX", 1), found("INBOX", 2), found("Sent/2020", 7)), (Some(true), Some(false), Some(false)));
+    assert!(records.settled && !records.run_open);
+    assert!(f.check(true).ok());
+
+    // A password: old mail is encrypted when the next run begins, new mail as it is written.
+    let code = seal::new_code();
+    f.open().set_password("geheim", &code).unwrap();
+    drive::begin(&f.root, EMAIL, |_, _| true).unwrap();
+    put_plain(&f.path("INBOX", 3), &mail(3, 2021));
+    drive::end(&f.root, EMAIL, 1, 0, None).unwrap();
+    for (folder, uid) in [("INBOX", 1), ("INBOX", 2), ("Sent/2020", 7), ("INBOX", 3)] {
+        let path = f.path(folder, uid);
+        let year = [2019, 2020, 2021].into_iter().find(|y| drive::mail_hash(&fs::read(&path).unwrap()) == sha256(&mail(uid, *y))).unwrap();
+        assert!(drive::is_encrypted(&path) && drive::proves(&path, &mail(uid, year)), "{folder} {uid}");
+        assert_eq!(drive::mail_size(&path, 1), Some(mail(uid, year).len() as u64));
+        assert!(drive::open(fs::read(&path).unwrap()).is_none(), "nobody typed the password");
+    }
+    assert_eq!(drive::plain_left(&f.open()).unwrap(), 0);
+    let report = check::run(&f.open(), Some(&code), |_, _| true).unwrap();
+    assert!(report.ok(), "{report:?}");
+
+    let archive = f.open();
+    drive::keep_open(&archive, archive.unlock("geheim").unwrap());
+    assert_eq!(drive::open(fs::read(f.path("INBOX", 3)).unwrap()).unwrap(), mail(3, 2021));
+
+    // Half an encrypted file proves nothing, whatever its head says.
+    let path = f.path("INBOX", 3);
+    let whole = fs::read(&path).unwrap();
+    fs::write(&path, &whole[..whole.len() - 40]).unwrap();
+    assert!(!drive::proves(&path, &mail(3, 2021)));
+    assert_ne!(drive::mail_size(&path, 1), Some(mail(3, 2021).len() as u64));
+}
+
+#[test]
+fn a_backup_that_was_killed_is_made_good_by_the_next() {
+    let f = on_drive();
+    f.create();
+    drive::begin(&f.root, EMAIL, |_, _| true).unwrap();
+    // Written, and the app was gone before the log heard of it.
+    let path = f.path("INBOX", 4);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, mail(4, 2022)).unwrap();
+    assert!(!f.check(false).ok());
+    drive::begin(&f.root, EMAIL, |_, _| true).unwrap();
+    drive::end(&f.root, EMAIL, 0, 0, None).unwrap();
+    assert!(f.check(true).ok());
+    assert!(f.open().records().unwrap().kept.contains_key(&("INBOX".to_string(), 4)));
+}
+
+#[test]
+fn a_damaged_copy_is_written_again_and_any_other_mail_is_set_aside() {
+    let f = on_drive();
+    f.create();
+    let path = f.path("INBOX", 5);
+    put_plain(&path, &mail(5, 2023));
+    fs::write(&path, b"half").unwrap();
+    drive::put_again(&path, &path, &mail(5, 2023)).unwrap();
+    drive::flush().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), mail(5, 2023));
+    assert!(f.check(true).ok());
+    assert!(f.open().read().unwrap().lines.iter().any(|l| matches!(&l.event, Event::Repaired { old, .. } if *old == sha256(b"half"))));
+
+    // The server now says something else under this number: both are kept.
+    drive::put_again(&path, &path, &mail(6, 2024)).unwrap();
+    drive::flush().unwrap();
+    let kept = f.open().records().unwrap();
+    assert_eq!(kept.kept[&("INBOX/orphaned".to_string(), 5)].mail.sha256, sha256(&mail(5, 2023)));
+    assert_eq!(kept.kept[&("INBOX".to_string(), 5)].mail.sha256, sha256(&mail(6, 2024)));
+    let report = f.check(true);
+    assert!(report.ok(), "{report:?}");
+}
+
+#[test]
+fn the_log_follows_every_rename() {
+    let f = on_drive();
+    let archive = f.create();
+    for (folder, uid) in [("Work", 1), ("Work/2020", 2), ("Workshop", 3)] {
+        put_plain(&f.path(folder, uid), &mail(uid, 2020));
+    }
+    let to = f.path("Work", 9);
+    fs::rename(f.path("Work", 1), &to).unwrap();
+    drive::renamed(&f.path("Work", 1), &to).unwrap();
+    let base = f.root.join(EMAIL);
+    fs::rename(base.join("Work"), base.join("Job")).unwrap();
+    drive::folder_moved(&base.join("Work"), &base.join("Job")).unwrap();
+    let mut held: Vec<_> = archive.records().unwrap().kept.keys().cloned().collect();
+    held.sort();
+    assert_eq!(held, [("Job", 9), ("Job/2020", 2), ("Workshop", 3)].map(|(f, u)| (f.to_string(), u)));
+    assert!(f.check(true).ok());
+
+    // Renamed with nobody telling: the next look finds the same mail under the new name.
+    fs::rename(f.path("Workshop", 3), f.path("Workshop", 4)).unwrap();
+    drive::settle(&f.root, EMAIL, |_, _| true).unwrap();
+    let report = f.check(true);
+    assert!(report.ok(), "{report:?}");
+}
+
+#[test]
+fn the_lock_answers_every_deletion_and_writes_it_down() {
+    let f = on_drive();
+    let archive = f.create();
+    put_plain(&f.path("INBOX", 1), &mail(1, 2010));
+    let this_year = today().year();
+    put_plain(&f.path("INBOX", 2), &mail(2, this_year));
+    let may = |uids: &[u32], never| {
+        let mut may: Vec<u32> = drive::may_delete(&f.root, EMAIL, "INBOX", uids, never).unwrap().into_iter().collect();
+        may.sort();
+        may
+    };
+    drive::flush().unwrap();
+    archive.append(&[Event::Period { folder: None, years: Some(5) }]).unwrap();
+    assert_eq!(may(&[2, 99], false), [99], "a mail the archive does not know is not its business");
+    assert_eq!(may(&[1], true), Vec::<u32>::new(), "archive mode keeps everything");
+    assert_eq!(may(&[1, 2], false), [1]);
+    let refused = archive.read().unwrap().lines.iter().filter(|l| matches!(l.event, Event::Refused { .. })).count();
+    assert_eq!(refused, 3);
+    fs::write(f.root.join(DIR).join(EMAIL).join(META), b"{").unwrap();
+    assert_eq!(drive::may_delete(&f.root, EMAIL, "INBOX", &[2], false).unwrap_err(), E_FILES);
 }
