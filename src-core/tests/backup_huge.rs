@@ -505,6 +505,13 @@ async fn an_archive_lives_in_the_backup_folder_alone_as_plain_eml() {
 
     let coverage = backup::coverage_of(rig.vault.path(), "acct", Some(0)).unwrap();
     assert_eq!((coverage.archive, coverage.emails, coverage.copied, coverage.complete), (true, 7, Some(7), true));
+    let unique = coverage.unique.expect("every folder was listed");
+    assert_eq!((unique.emails, unique.vault, unique.copied), (7, 7, Some(7)), "the archive is the copy that counts");
+    let drive = rig.mirror.as_ref().map(|m| m.path());
+    let status = backup::get_backup_status(&pool(), "acct", &config_for(&rig.server), rig.vault.path(), drive, None, None, &rig.plan).await.unwrap();
+    assert_eq!((status.archive, status.exact, status.total_server), (true, true, 7), "only All Mail is compared");
+    let checked = status.unique.expect("listed");
+    assert_eq!((checked.emails, checked.vault, checked.copied), (7, 7, Some(7)));
 }
 
 /// A year in a drawer: the lists are old, mail came and mail was deleted.

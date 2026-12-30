@@ -181,6 +181,9 @@ struct FolderList {
     /// last listed whole.
     modseq: Option<u64>,
     listed: i64,
+    /// When the server last said what the folder has, whole or as changes.
+    #[serde(default)]
+    asked: i64,
     /// `(uid, size, X-GM-MSGID or 0, marks)`, ascending by uid.
     rows: Vec<(u32, u32, u64, u8)>,
 }
@@ -217,6 +220,40 @@ impl FolderList {
         self.rows.iter().filter(|r| r.3 & COMPARED != 0).map(|r| (r.0, r.1)).collect()
     }
 }
+
+/// The folder's emails as a run last listed them, and when. `None`: no run did.
+pub(super) fn listed(dir: &Path) -> Option<(i64, Vec<Entry>)> {
+    let kept = FolderList::load(dir).filter(|kept| kept.asked > 0)?;
+    Some((kept.asked, kept.rows.iter().map(|&(uid, _, gm, marks)| (uid, Some(gm).filter(|gm| *gm != 0), marks & COMPARED != 0)).collect()))
+}
+
+/// The folder's emails now, for a check: the list a run kept brought up to
+/// date, whatever its length, else a listing of `count` messages. `None`: it
+/// can only be counted.
+pub(super) async fn listed_now(pool: &ImapPool, account: &ImapConfig, dir: &Path, mailbox: &str, count: usize) -> Option<Vec<Entry>> {
+    let from = dir.to_path_buf();
+    let kept = tokio::task::spawn_blocking(move || FolderList::load(&from)).await.ok()?;
+    let rows = match &kept {
+        Some(kept) => changes_since(pool, account, mailbox, kept, CHECK_WAIT).await.ok().flatten().map(|(listing, _)| listing),
+        None => None,
+    };
+    let rows = match rows {
+        Some(listing) => listing,
+        // shortcut: a list this long outlasts the check's time limit, so the
+        // folder is only counted until a run has listed it.
+        None if count > LIST_MAX => return None,
+        None => listing(pool, account, mailbox, CHECK_WAIT).await.inspect_err(|e| warn!("backup status: {} is only counted: {}", mailbox, e)).ok()?,
+    };
+    let compared: HashMap<u32, u32> = kept
+        .filter(|kept| kept.validity == rows.validity)
+        .map(|kept| kept.rows.iter().filter(|r| r.3 & COMPARED != 0).map(|r| (r.0, r.1)).collect())
+        .unwrap_or_default();
+    Some(rows.rows.iter().map(|r| (r.uid, r.gm_msgid, compared.get(&r.uid) == Some(&r.size))).collect())
+}
+
+/// Seconds a check waits for one folder, and the longest list it asks for.
+const CHECK_WAIT: u64 = 120;
+const LIST_MAX: usize = 100_000;
 
 /// A message to download, or to copy from another label's folder.
 #[derive(Clone, Debug)]
@@ -304,7 +341,7 @@ pub(super) async fn know_gmail(ctx: &BackupRunContext, shared: &Shared, folders:
             None if abd_cmds::has_attr(&folder.flags, "All") => match list(ctx, mailbox, None).await {
                 Ok((listing, _)) => {
                     let now = now_ms();
-                    let list = kept_list(ctx, listing.validity, listing.modseq, now, now, &listing.rows, &HashMap::new());
+                    let list = kept_list(ctx, listing.validity, listing.modseq, now, now, now, &listing.rows, &HashMap::new());
                     save_list(ctx, &dir, list.clone()).await;
                     list
                 }
@@ -487,7 +524,7 @@ pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &
                     if !ctx.cancel.load(Ordering::Relaxed) && !ctx.drive_stuck() {
                         modseq = number;
                     }
-                    save_list(ctx, &dir, kept_list(ctx, validity, modseq, since, listed_at, &rows, &compared)).await;
+                    save_list(ctx, &dir, kept_list(ctx, validity, modseq, since, listed_at, now, &rows, &compared)).await;
                     listed = Some(rows);
                     // After the flags, which rename the files it looks at.
                     if let Some(tell) = tell.take().filter(|_| !to_compare.is_empty()) {
@@ -618,7 +655,7 @@ pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &
     }
     append_entries(ctx, mailbox, &mut entries).await;
     if let Some(rows) = &listed {
-        save_list(ctx, &dir, kept_list(ctx, validity, modseq, since, listed_at, rows, &compared)).await;
+        save_list(ctx, &dir, kept_list(ctx, validity, modseq, since, listed_at, now, rows, &compared)).await;
     }
     if let Some(error) = broken {
         return Err(error);
@@ -758,40 +795,57 @@ async fn compare(ctx: BackupRunContext, mailbox: String, rows: Vec<(u32, u32)>, 
 /// since, else a whole listing. The uids that changed come with the former.
 async fn list(ctx: &BackupRunContext, mailbox: &str, kept: Option<&FolderList>) -> Result<(BackupListing, Option<HashSet<u32>>), String> {
     let pool = &ctx.archive_ctx.pool;
-    let refused = |e: &str| asks_to_slow_down(e) || imap::is_bandwidth_limited(e);
-    if let Some((kept, modseq)) = kept.and_then(|k| Some((k, k.modseq?))) {
-        let known: Arc<HashSet<u32>> = Arc::new(kept.rows.iter().map(|r| r.0).collect());
-        let changes = pool
-            .run_read(&ctx.account, false, |mut session| {
-                let (path, known, validity) = (mailbox.to_string(), Arc::clone(&known), kept.validity);
-                async move {
-                    let what = format!("changes in {path}");
-                    let got = imap::bounded(&what, 600, abd_cmds::list_backup_changes(&mut session, &path, validity, modseq, &known)).await?;
-                    Ok((got, session, Some(path)))
-                }
-            })
-            .await;
-        match changes {
-            Ok(Some((mut changes, held))) => {
-                let changed: HashSet<u32> = changes.rows.iter().map(|r| r.uid).collect();
-                info!("backup: {}: {} messages new or changed since the last list", mailbox, changed.len());
-                changes.rows.extend(kept.backup_rows().into_iter().filter(|r| !changed.contains(&r.uid)));
-                changes.rows.retain(|r| held.as_ref().is_none_or(|held| held.contains(&r.uid)));
-                changes.rows.sort_unstable_by_key(|r| r.uid);
-                return Ok((changes, Some(changed)));
-            }
+    if let Some(kept) = kept {
+        match changes_since(pool, &ctx.account, mailbox, kept, LIST_WAIT).await {
+            Ok(Some((listing, changed))) => return Ok((listing, Some(changed))),
             Ok(None) => {}
             Err(e) if refused(&e) => return Err(e),
             Err(e) => warn!("backup: {}: changes not listed, listing it whole: {}", mailbox, e),
         }
     }
+    listing(pool, &ctx.account, mailbox, LIST_WAIT).await.map(|listing| (listing, None))
+}
+
+/// Seconds a run waits for one folder's list.
+const LIST_WAIT: u64 = 600;
+
+fn refused(error: &str) -> bool {
+    asks_to_slow_down(error) || imap::is_bandwidth_limited(error)
+}
+
+/// The kept list with what changed since, and the uids that did. `None`: only
+/// a whole listing will do.
+async fn changes_since(pool: &ImapPool, account: &ImapConfig, mailbox: &str, kept: &FolderList, wait: u64) -> Result<Option<(BackupListing, HashSet<u32>)>, String> {
+    let Some(modseq) = kept.modseq else { return Ok(None) };
+    let known: Arc<HashSet<u32>> = Arc::new(kept.rows.iter().map(|r| r.0).collect());
+    let changes = pool
+        .run_read(account, false, |mut session| {
+            let (path, known, validity) = (mailbox.to_string(), Arc::clone(&known), kept.validity);
+            async move {
+                let what = format!("changes in {path}");
+                let got = imap::bounded(&what, wait, abd_cmds::list_backup_changes(&mut session, &path, validity, modseq, &known)).await?;
+                Ok((got, session, Some(path)))
+            }
+        })
+        .await?;
+    let Some((mut changes, held)) = changes else { return Ok(None) };
+    let changed: HashSet<u32> = changes.rows.iter().map(|r| r.uid).collect();
+    info!("backup: {}: {} messages new or changed since the last list", mailbox, changed.len());
+    changes.rows.extend(kept.backup_rows().into_iter().filter(|r| !changed.contains(&r.uid)));
+    changes.rows.retain(|r| held.as_ref().is_none_or(|held| held.contains(&r.uid)));
+    changes.rows.sort_unstable_by_key(|r| r.uid);
+    Ok(Some((changes, changed)))
+}
+
+/// The whole folder: with sizes, else uids and flags alone.
+async fn listing(pool: &ImapPool, account: &ImapConfig, mailbox: &str, wait: u64) -> Result<BackupListing, String> {
     let what = format!("UID FETCH 1:* {mailbox}");
     // Read-only, so a socket that died is asked again on a new one.
     let listed = pool
-        .run_read(&ctx.account, false, |mut session| {
+        .run_read(account, false, |mut session| {
             let (path, what) = (mailbox.to_string(), what.clone());
             async move {
-                let listing = imap::bounded(&what, 600, abd_cmds::list_backup_rows(&mut session, &path)).await?;
+                let listing = imap::bounded(&what, wait, abd_cmds::list_backup_rows(&mut session, &path)).await?;
                 Ok((listing, session, Some(path)))
             }
         })
@@ -800,19 +854,19 @@ async fn list(ctx: &BackupRunContext, mailbox: &str, kept: Option<&FolderList>) 
         Err(e) if e.starts_with("UID FETCH") && !refused(&e) => {
             warn!("backup: {}: not listed with sizes, asking for uids and flags alone: {}", mailbox, e);
         }
-        other => return other.map(|listing| (listing, None)),
+        other => return other,
     }
     let (validity, rows) = pool
-        .run_read(&ctx.account, false, |mut session| {
+        .run_read(account, false, |mut session| {
             let (path, what) = (mailbox.to_string(), what.clone());
             async move {
-                let rows = imap::bounded(&what, 600, imap::search_all_uid_flags_in_generation(&mut session, &path)).await?;
+                let rows = imap::bounded(&what, wait, imap::search_all_uid_flags_in_generation(&mut session, &path)).await?;
                 Ok((rows, session, Some(path)))
             }
         })
         .await?;
     let rows = rows.into_iter().map(|(uid, flags)| BackupRow { uid, size: 0, gm_msgid: None, flags }).collect();
-    Ok((BackupListing { validity, modseq: None, rows }, None))
+    Ok(BackupListing { validity, modseq: None, rows })
 }
 
 /// Compares the vault's copies with the server's sizes and the backup
@@ -865,17 +919,19 @@ async fn compare_sizes(ctx: &BackupRunContext, mailbox: &str, rows: Vec<(u32, u3
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 fn kept_list(
     ctx: &BackupRunContext,
     validity: Option<u32>,
     modseq: Option<u64>,
     since: i64,
     listed: i64,
+    asked: i64,
     rows: &[BackupRow],
     compared: &HashMap<u32, u32>,
 ) -> FolderList {
     let row = |r: &BackupRow| (r.uid, r.size, r.gm_msgid.unwrap_or(0), marks_of(&r.flags, compared.contains_key(&r.uid)));
-    FolderList { validity, mirror: ctx.mirror_root.clone(), since, modseq, listed, rows: rows.iter().map(row).collect() }
+    FolderList { validity, mirror: ctx.mirror_root.clone(), since, modseq, listed, asked, rows: rows.iter().map(row).collect() }
 }
 
 /// Keeps the list for the next run. A failure costs that run a head start.
@@ -1098,6 +1154,9 @@ async fn store(ctx: &BackupRunContext, shared: &Shared, mailbox: &str, want: &Wa
     if ctx.plan.archive {
         match plan::store_archived(ctx, mailbox, uid, raw, &crate::vault_flags::store_flags(&flags), want.damaged).await {
             Ok(path) => {
+                if !want.damaged {
+                    ctx.email_saved(want.gm, true);
+                }
                 if want.gm != 0 {
                     lock(&shared.gmail).saved.insert(want.gm, Copy::Archive(path));
                 }
@@ -1127,6 +1186,9 @@ async fn store(ctx: &BackupRunContext, shared: &Shared, mailbox: &str, want: &Wa
             let why = entry.as_object_mut().and_then(|e| e.remove("_external_copy_error"));
             if entry["_external_copy_failed"] == true || !copied {
                 ctx.not_copied(mailbox, uid, why.as_ref().and_then(|w| w.as_str()).unwrap_or(DRIVE_STUCK));
+            }
+            if !want.damaged {
+                ctx.email_saved(want.gm, copied && entry["_external_copy_failed"] != true);
             }
             if want.gm != 0 {
                 lock(&shared.gmail).saved.insert(want.gm, Copy::Vault(mailbox.into(), uid, true));

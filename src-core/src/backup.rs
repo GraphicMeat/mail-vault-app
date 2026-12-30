@@ -71,8 +71,8 @@ mod coverage;
 mod folder;
 mod plan;
 
-pub use coverage::{coverage_of, uncopied_emails, CoverageTotals};
-use coverage::{why_not_copied, Coverage, FolderCopies};
+pub use coverage::{coverage_of, uncopied_emails, CoverageTotals, Unique};
+use coverage::{why_not_copied, Coverage, Entry, FolderCopies, Tally};
 pub use plan::BackupPlan;
 
 // ── Event payload ────────────────────────────────────────────────────────────
@@ -462,6 +462,8 @@ struct Reach {
     counted: Option<std::time::Instant>,
     ended: usize,
     coverage: Coverage,
+    /// Gmail's ids of the emails the vault holds, under whatever label.
+    ids: HashSet<u64>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -689,22 +691,61 @@ impl BackupRunContext {
         self.watch.reach.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// `work` with the uids a folder has saved: in the vault, or an archive's in
+    /// the backup folder. `None`: that did not answer.
+    async fn with_held<T: Send + 'static>(&self, work: impl FnOnce(&dyn Fn(&str) -> HashSet<u32>) -> T + Send + 'static) -> Option<T> {
+        let (root, id, email) = (self.archive_ctx.root.clone(), self.account_id.clone(), self.account.email.clone());
+        if !self.plan.archive {
+            return tokio::task::spawn_blocking(move || work(&|mailbox| vault_uids(&root, &id, mailbox))).await.ok();
+        }
+        let there = PathBuf::from(self.live_mirror()?);
+        let count = move |steps: &Steps| {
+            work(&|mailbox| {
+                (steps.step)();
+                scan_external_uids(&there, &email, mailbox).unwrap_or_default()
+            })
+        };
+        self.on_drive("count", count).await.ok()?
+    }
+
     /// Takes up the numbers the account's last run left.
     async fn recall(&self) {
         let (root, id, mirror, archive) = (self.archive_ctx.root.clone(), self.account_id.clone(), self.mirror_root.clone(), self.plan.archive);
-        if let Ok(kept) = tokio::task::spawn_blocking(move || Coverage::load(&root, &id, mirror.as_deref(), archive)).await {
-            self.reach().coverage = kept;
+        let kept = self.with_held(move |held| {
+            let mut kept = Coverage::load(&root, &id, mirror.as_deref(), archive);
+            let ids = kept.count_unique(&root, &id, held);
+            (kept, ids)
+        });
+        if let Some((kept, ids)) = kept.await {
+            let mut reach = self.reach();
+            (reach.coverage, reach.ids) = (kept, ids);
         }
+    }
+
+    /// An email was saved: Gmail's id of it, 0 for none.
+    fn email_saved(&self, gm: u64, copied: bool) {
+        let mut reach = self.reach();
+        let new = gm == 0 || reach.ids.insert(gm);
+        reach.coverage.one_more(new, copied);
     }
 
     /// The run's last frame, sent once its numbers are kept: the app reads them on it.
     async fn end(&self, terminal: BackupProgress) {
-        let now = self.reach().now();
+        let mut now = self.reach().now();
         if !now.folders.is_empty() {
             let (gate, root, id) = (Arc::clone(&self.archive_ctx.gate), self.archive_ctx.root.clone(), self.account_id.clone());
-            let kept = tokio::task::spawn_blocking(move || gate(&mut || now.save(&root, &id))).await;
-            if let Err(e) = kept.map_err(|e| e.to_string()).and_then(|r| r) {
-                warn!("backup: the account's numbers were not kept: {e}");
+            let counted = {
+                let (mut now, root, id) = (now.clone(), root.clone(), id.clone());
+                self.with_held(move |held| { now.count_unique(&root, &id, held); now.unique }).await
+            };
+            if let Some(unique) = counted {
+                now.unique = unique;
+            }
+            self.reach().coverage.unique = now.unique.clone();
+            match tokio::task::spawn_blocking(move || gate(&mut || now.save(&root, &id))).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => warn!("backup: the account's numbers were not kept: {e}"),
+                Err(e) => warn!("backup: the account's numbers were not kept: {e}"),
             }
         }
         (self.on_progress)(terminal);
@@ -1760,7 +1801,7 @@ async fn free_listed(ctx: &BackupRunContext, mailbox: &str, ids: Vec<String>) ->
         return Ok(());
     }
     let jmap = ctx.account.transport() == crate::imap::Transport::Jmap;
-    let Some(uids) = uids_of_ids(&ctx.archive_ctx.root, &ctx.account_id, mailbox, ids, jmap).await else { return Ok(()) };
+    let Some(uids) = uids_of_ids(&ctx.archive_ctx.root, &ctx.account_id, mailbox, &ids, jmap).await else { return Ok(()) };
     let freed = plan::free(ctx, mailbox, uids.into_iter().map(|uid| (uid, None)).collect()).await?;
     info!("backup: {}: {} copies freed on this computer", mailbox, freed);
     Ok(())
@@ -2091,6 +2132,16 @@ pub struct AccountBackupStatus {
     pub exact: bool,
     /// The backup folder is the only place set to hold the account's mail.
     pub archive: bool,
+    /// Each email once. `None`: a folder was only counted.
+    pub unique: Option<Unique>,
+    /// What `unique` is counted from. `ids`: the provider names an email the
+    /// same in every folder, so a folder without its list says nothing.
+    #[serde(skip)]
+    tally: Tally,
+    #[serde(skip)]
+    ids: bool,
+    #[serde(skip)]
+    unlisted: bool,
     /// Per folder of the account, empty ones too: its copies, `None` when only
     /// counted. For `keep_counts`.
     #[serde(skip)]
@@ -2129,29 +2180,41 @@ impl LocalUids {
         .map_err(|e| format!("folder scan panicked: {e}"))?
     }
 
-    /// Whether the server's list says more than its count: nothing here to
-    /// compare it with otherwise.
-    fn worth_listing(&self, server_count: usize) -> bool {
-        // shortcut: a list this long outlasts the check's time limit, so the
-        // folder is only counted; read it in ranges if that is not enough.
-        const LIST_MAX: usize = 100_000;
-        (1..=LIST_MAX).contains(&server_count) && !(self.app.is_empty() && self.external.as_ref().is_none_or(HashSet::is_empty))
+    fn is_empty(&self) -> bool {
+        self.app.is_empty() && self.external.as_ref().is_none_or(HashSet::is_empty)
     }
 }
 
 impl AccountBackupStatus {
-    /// Adds one folder. `listed`: the vault uid of each email on the server, 0
-    /// for one the vault never numbered; `None` when it was only counted. The
-    /// folder's row, or `None` when there is nothing to show.
-    fn add(&mut self, path: &str, name: &str, server_count: usize, listed: Option<Vec<u32>>, local: LocalUids, children: Vec<FolderBackupStatus>) -> Option<FolderBackupStatus> {
+    /// Whether the server's list of a folder says more than its count.
+    fn worth_listing(&self, server_count: usize, local: &LocalUids) -> bool {
+        server_count > 0 && (self.ids || !local.is_empty())
+    }
+
+    /// Adds one folder. `listed`: the emails on the server, uid 0 for one the
+    /// vault never numbered; `None` when it was only counted. The folder's
+    /// row, or `None` when there is nothing to show.
+    fn add(&mut self, path: &str, name: &str, server_count: usize, listed: Option<Vec<Entry>>, local: LocalUids, children: Vec<FolderBackupStatus>) -> Option<FolderBackupStatus> {
         let server_count = listed.as_ref().map_or(server_count, Vec::len);
         let have = |held: &HashSet<u32>| match &listed {
-            Some(uids) => uids.iter().filter(|uid| held.contains(uid)).count(),
+            Some(emails) => emails.iter().filter(|email| held.contains(&email.0)).count(),
             None => held.len().min(server_count),
         };
-        let exact = listed.is_some() || server_count == 0 || !local.worth_listing(1);
+        let exact = listed.is_some() || server_count == 0 || local.is_empty();
         let (app_count, app_have) = (local.app.len(), have(&local.app));
         let (external_count, external_have) = local.external.as_ref().map_or((0, 0), |held| (held.len(), have(held)));
+        match &listed {
+            Some(emails) => {
+                self.unlisted |= self.ids && emails.iter().any(|email| email.1.is_none());
+                for email in emails {
+                    let there = local.external.as_ref().is_some_and(|held| held.contains(&email.0));
+                    // An archive's first copy is the one in the backup folder.
+                    self.tally.add(*email, if self.archive { there } else { local.app.contains(&email.0) }, there);
+                }
+            }
+            None if exact && !self.ids => (0..server_count).for_each(|_| self.tally.add((0, None, false), false, false)),
+            None => self.unlisted |= server_count > 0,
+        }
         self.total_server += server_count;
         self.total_app += app_count;
         self.total_local += app_count;
@@ -2185,8 +2248,9 @@ impl AccountBackupStatus {
 
 /// The vault uids a Graph or JMAP folder's ids were filed under, 0 for an id
 /// no ledger entry names. `None` when the ledger cannot be read.
-async fn uids_of_ids(vault_root: &Path, account_id: &str, path: &str, ids: Vec<String>, jmap: bool) -> Option<Vec<u32>> {
+async fn uids_of_ids(vault_root: &Path, account_id: &str, path: &str, ids: &[String], jmap: bool) -> Option<Vec<u32>> {
     let sidecars = vault_root.join("email_cache").join(crate::header_cache::cache_base_name(account_id, path));
+    let ids = ids.to_vec();
     tokio::task::spawn_blocking(move || {
         let ledger = crate::graph_ledger::load(&crate::graph_ledger::ledger_path(&sidecars, jmap)).ok()?;
         let uid_of: std::collections::HashMap<&str, u32> = ledger.iter().map(|(uid, id)| (id.as_str(), *uid)).collect();
@@ -2201,6 +2265,10 @@ async fn uids_of_ids(vault_root: &Path, account_id: &str, path: &str, ids: Vec<S
 pub fn keep_counts(root: &Path, account_id: &str, mirror_root: Option<&Path>, status: &AccountBackupStatus) -> Result<(), String> {
     let mut kept = Coverage::load(root, account_id, mirror_root.and_then(Path::to_str), status.archive);
     kept.of_folders = status.counted.len();
+    // A check that could not tell leaves the last count, with its date.
+    if status.unique.is_some() {
+        kept.unique = status.unique.clone();
+    }
     kept.folders.retain(|name, _| status.counted.iter().any(|(path, _)| path == name));
     for (path, copies) in &status.counted {
         if let Some(copies) = copies {
@@ -2237,9 +2305,13 @@ async fn get_imap_backup_status(
     mirror_root: Option<&Path>,
     plan: &BackupPlan,
 ) -> Result<AccountBackupStatus, String> {
-    let mailboxes = {
+    let (mailboxes, gmail) = {
         let mut guard = pool.get_background(account).await?;
-        let result = imap::bounded("LIST", 60, imap::list_mailboxes(&mut guard.session)).await;
+        let result = imap::bounded("LIST", 60, async {
+            let boxes = imap::list_mailboxes(&mut guard.session).await?;
+            Ok((boxes, imap::abd_cmds::capabilities(&mut guard.session).await?.gmail_ext))
+        })
+        .await;
         match &result {
             Ok(_) => pool.return_background(account, guard).await,
             Err(_) => pool.discard(account, guard).await,
@@ -2311,17 +2383,9 @@ async fn get_imap_backup_status(
                 })?;
 
             let local = LocalUids::read(vault_root, account_id, &account.email, &mbox.path, mirror_root).await?;
-            let listed = if local.worth_listing(sc) {
-                pool.run_read(account, false, |mut session| {
-                    let path = mbox.path.clone();
-                    async move {
-                        let uids = imap::bounded(&format!("UID list {path}"), 120, imap::search_all_uids(&mut session, &path, false)).await?;
-                        Ok((uids, session, Some(path)))
-                    }
-                })
-                .await
-                .inspect_err(|e| warn!("backup status: {} is only counted: {}", mbox.path, e))
-                .ok()
+            let listed = if status.worth_listing(sc, &local) {
+                let dir = crate::message_store::mailbox_dir(vault_root, account_id, &mbox.path);
+                folder::listed_now(pool, account, &dir, &mbox.path, sc).await
             } else {
                 None
             };
@@ -2330,7 +2394,7 @@ async fn get_imap_backup_status(
         Ok(result)
     }
 
-    let mut status = AccountBackupStatus { exact: true, archive: plan.archive, external_available: mirror_root.is_some(), ..Default::default() };
+    let mut status = AccountBackupStatus { exact: true, ids: gmail, archive: plan.archive, external_available: mirror_root.is_some(), ..Default::default() };
     let covered = plan.covers(flatten_mailboxes(&mailboxes).into_iter());
     status.folders = build_tree(pool, account, vault_root, account_id, &mailboxes, mirror_root, &covered, &mut status).await?;
     Ok(status)
@@ -2359,9 +2423,9 @@ async fn get_graph_backup_status(
         let path = &folder.storage_key;
         let count = folder.total_item_count.max(0) as usize;
         let local = LocalUids::read(vault_root, account_id, &email, path, mirror_root).await?;
-        let listed = if local.worth_listing(count) {
+        let listed = if status.worth_listing(count, &local) {
             match client.all_message_ids(&folder.id).await {
-                Ok(ids) => uids_of_ids(vault_root, account_id, path, ids, false).await,
+                Ok(ids) => uids_of_ids(vault_root, account_id, path, &ids, false).await.map(|uids| uids.into_iter().map(|uid| (uid, None, false)).collect()),
                 Err(e) => {
                     warn!("backup status: {} is only counted: {}", path, e);
                     None
@@ -2391,14 +2455,19 @@ async fn get_jmap_backup_status(
     let counts: std::collections::HashMap<String, usize> = list.iter().map(|m| (m.id.clone(), m.total_emails as usize)).collect();
     let email = account.email.clone();
 
-    let mut status = AccountBackupStatus { exact: true, archive: plan.archive, external_available: mirror_root.is_some(), ..Default::default() };
+    // An email in several mailboxes has one id.
+    let mut numbers: std::collections::HashMap<String, u64> = Default::default();
+    let mut status = AccountBackupStatus { exact: true, ids: true, archive: plan.archive, external_available: mirror_root.is_some(), ..Default::default() };
     for info in &infos {
         let Some(id) = mailbox_ids.get(&info.path) else { continue };
         let count = counts.get(id).copied().unwrap_or(0);
         let local = LocalUids::read(vault_root, account_id, &email, &info.path, mirror_root).await?;
-        let listed = if local.worth_listing(count) {
+        let listed = if status.worth_listing(count, &local) {
             match client.all_email_ids(id).await {
-                Ok(ids) => uids_of_ids(vault_root, account_id, &info.path, ids, true).await,
+                Ok(ids) => uids_of_ids(vault_root, account_id, &info.path, &ids, true).await.map(|uids| {
+                    let emails = uids.into_iter().zip(ids);
+                    emails.map(|(uid, id)| { let next = numbers.len() as u64; (uid, Some(*numbers.entry(id).or_insert(next)), false) }).collect()
+                }),
                 Err(e) => {
                     warn!("backup status: {} is only counted: {}", info.path, e);
                     None
@@ -2439,6 +2508,7 @@ pub async fn get_backup_status(
         }
     };
 
+    status.unique = (!status.unlisted).then(|| status.tally.count(status.total_server, mirror_root.is_some(), crate::clock::now_ms())).flatten();
     status.external_status = external_status;
     status.external_error = external_error;
 
@@ -2563,6 +2633,11 @@ pub fn replay_folder(root: &Path, account_id: &str, email: &str, mailbox: &str, 
         crate::import_rehome::replay_at(&crate::message_store::mailbox_dir(root, account_id, mailbox), mirror_root, mirror_mailbox);
     }
     Ok(())
+}
+
+/// Every uid the vault holds in an account's folder.
+fn vault_uids(root: &Path, account_id: &str, mailbox: &str) -> HashSet<u32> {
+    scan_cur_uids(&crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(root, account_id, mailbox))).unwrap_or_default()
 }
 
 /// Every uid a file in the vault's Maildir message directory `cur_dir`
@@ -4143,6 +4218,57 @@ mod tests {
         assert_eq!(uncopied_emails(root, "acct", 10).0, 2);
     }
 
+    /// Two emails: 1 in INBOX and Work, 2 in Work. All Mail has both.
+    fn labelled() -> mock_imap::Scenario {
+        use mock_imap::state::GmailMsg;
+        let raw = |n: u32| format!("From: a@b.c\r\nSubject: Mail {n}\r\nMessage-ID: <{n}@test>\r\n\r\nbody {n}\r\n");
+        mock_imap::Scenario::gmail()
+            .gmail_message(GmailMsg::new(raw(1)).labels(&["\\Inbox", "Work"]))
+            .gmail_message(GmailMsg::new(raw(2)).labels(&["Work"]))
+    }
+
+    #[test]
+    fn an_email_under_three_labels_is_counted_once() {
+        let run = big_run_on(labelled(), &[], &[], DRIVE_PATIENCE);
+        let root = run.vault.path();
+        on_runtime(run_imap_account(run.ctx.clone())).unwrap();
+        let unique = coverage_of(root, "acct", Some(0)).unwrap().unique.expect("every folder was listed");
+        assert_eq!((unique.emails, unique.vault, unique.copied, unique.checked), (2, 2, Some(2), 2));
+        assert_eq!((unique.entries, unique.entries_vault), (5, 5));
+        assert!(unique.as_of > 0);
+        assert_eq!(run.frames.lock().unwrap().last().unwrap().coverage.as_ref().unwrap().unique, Some(unique.clone()));
+        assert_eq!(coverage_of(root, "acct", Some(u64::MAX)).unwrap().unique.unwrap().copied, None, "the backup folder is newer than the run");
+
+        // Work loses both its copies: two entries gone, no email gone.
+        std::fs::remove_dir_all(crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(root, "acct", "Work"))).unwrap();
+        let mirror = run.ctx.mirror_root.as_deref().map(Path::new);
+        let status = on_runtime(get_backup_status(&run.ctx.archive_ctx.pool, "acct", &run.ctx.account, root, mirror, None, None, &BackupPlan::default())).unwrap();
+        let checked = status.unique.clone().unwrap();
+        assert_eq!((checked.emails, checked.vault, checked.copied, checked.entries, checked.entries_vault), (2, 2, Some(2), 5, 3));
+        keep_counts(root, "acct", mirror, &status).unwrap();
+        assert_eq!(coverage_of(root, "acct", Some(0)).unwrap().unique, Some(checked));
+    }
+
+    #[test]
+    fn a_missing_email_is_not_hidden_by_mail_the_server_no_longer_has() {
+        // The server has 1 to 5; 901 to 903 are only kept.
+        let run = big_run(&[1, 2, 901, 902, 903], &[1, 901, 902, 903], DRIVE_PATIENCE);
+        let mirror = run.ctx.mirror_root.as_deref().map(Path::new);
+        let status = on_runtime(get_backup_status(&run.ctx.archive_ctx.pool, "acct", &run.ctx.account, run.vault.path(), mirror, None, None, &BackupPlan::default())).unwrap();
+        assert_eq!(status.total_app, 5, "as many as the server has");
+        let unique = status.unique.unwrap();
+        assert_eq!((unique.emails, unique.vault, unique.copied), (5, 2, Some(1)));
+    }
+
+    #[test]
+    fn a_half_known_account_gives_no_count_of_single_emails() {
+        let mut tally = Tally::default();
+        tally.add((1, Some(7), true), true, true);
+        assert_eq!(tally.count(1, true, 1).unwrap().vault, 1);
+        tally.add((1, None, true), true, true);
+        assert_eq!(tally.count(2, true, 1), None, "the second may be the first again");
+    }
+
     #[test]
     fn a_folder_that_was_only_counted_keeps_what_the_last_run_said() {
         let dir = tempfile::tempdir().unwrap();
@@ -4153,7 +4279,7 @@ mod tests {
         keep_counts(dir.path(), "acct", None, &status).unwrap();
         assert!(coverage_of(dir.path(), "acct", None).is_none(), "nothing was compared");
 
-        status.add("Sent", "Sent", 0, Some(vec![1, 0]), held(), vec![]);
+        status.add("Sent", "Sent", 0, Some(vec![(1, None, false), (0, None, false)]), held(), vec![]);
         keep_counts(dir.path(), "acct", None, &status).unwrap();
         let kept = coverage_of(dir.path(), "acct", None).unwrap();
         assert_eq!((kept.emails, kept.vault, kept.complete), (4, 3, false), "INBOX is still to be compared");

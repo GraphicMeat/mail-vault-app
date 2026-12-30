@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Button } from '../ui/Button';
-import { AlertCircle } from 'lucide-react';
+import { InfoPopover } from '../ui/InfoPopover';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { send } from '../../services/transport';
 import { formatCount } from '../../utils/formatCount';
 import { formatDateTime } from '../../utils/dateFormat';
@@ -18,10 +19,17 @@ import { Private } from '../privacy/Private';
 /** Emails the backup folder lacks. */
 export const lacking = c => (c?.copied == null ? 0 : c.vault - c.copied);
 
+/** Every email of the server is saved, whatever labels are still to follow. */
+export function allSaved(coverage) {
+  const u = coverage?.unique;
+  return !!u && u.emails > 0 && u.vault >= u.emails && (u.copied ?? u.emails) >= u.emails;
+}
+
 /** The one thing the card says about the account: its key, tone and counts. */
 export function backupVerdict({ live, pending, queued, paused, coverage, lastStatus, lastBackupTime, hasFolder }) {
   const missing = lacking(coverage);
   const left = coverage ? coverage.emails - coverage.vault : 0;
+  const unsaved = coverage?.unique ? coverage.unique.emails - coverage.unique.vault : 0;
   const say = (key, tone = 'muted', count) => ({ key, tone, count });
   if (live) return say('now', 'accent');
   if (pending) return say('pending');
@@ -31,7 +39,8 @@ export function backupVerdict({ live, pending, queued, paused, coverage, lastSta
   if (missing > 0) return say('missing', 'warning', missing);
   if (lastStatus === 'degraded') return say('incomplete', 'warning');
   if (!coverage) return say(lastBackupTime ? 'finished' : 'never');
-  if (left > 0) return say('left', 'warning', left);
+  if (left > 0 && allSaved(coverage)) return say('labels', 'success', left);
+  if (left > 0) return say('left', 'warning', unsaved || left);
   if (!coverage.complete) return say('unfinished', 'warning');
   if (coverage.copied != null) return say('safe', 'success');
   return hasFolder ? say('nextFills', 'warning') : say('thisComputer');
@@ -79,18 +88,23 @@ function Lane({ testId, title, where, done, total, note, tone }) {
 export function BackupLanes({ safe, coverage, vaultCount, live, checking, folderPath, onChooseFolder }) {
   const t = useT();
   const plural = (key, count) => t(`settings.backup.status.${key}`, { count, n: formatCount(count) });
-  const inVault = coverage?.vault ?? vaultCount;
+  const inVault = coverage?.unique?.vault ?? coverage?.vault ?? vaultCount;
   if (inVault == null) return null;
   const complete = !!coverage?.complete;
-  const total = complete ? coverage.emails : null;
-  const left = complete ? coverage.emails - coverage.vault : 0;
+  // Each email once, when the daemon could tell; else added up over the folders.
+  const unique = coverage?.unique;
+  const emails = unique || coverage;
+  const total = complete ? emails.emails : null;
+  const left = complete ? emails.emails - emails.vault : 0;
   const missing = lacking(coverage);
-  const uncounted = checking ? t('settings.backup.status.checking')
-    : coverage && !complete ? t(`settings.backup.status.${live ? 'counting' : 'partial'}`) : null;
+  const uncounted = complete ? null
+    : checking ? t('settings.backup.status.checking')
+    : coverage ? t(`settings.backup.status.${live ? 'counting' : 'partial'}`) : null;
   // Counts can outlive a failed run. Reserve success cues for the account verdict.
   const all = safe && t('settings.backup.status.all');
   return (
     <div className="space-y-4">
+      <BackupAbout unique={unique} />
       {/* An archive lives in the backup folder alone. */}
       {!coverage?.archive && <Lane testId="backup-lane-vault" title={t('settings.backup.status.vault')} where={t('settings.backup.status.vaultWhere')}
         done={inVault} total={total}
@@ -98,7 +112,7 @@ export function BackupLanes({ safe, coverage, vaultCount, live, checking, folder
         tone={safe ? 'success' : null} />}
       {coverage?.copied != null ? (
         <Lane testId="backup-lane-folder" title={t('settings.backup.status.folder')} where={folderPath && <Private>{folderPath}</Private>}
-          done={coverage.copied} total={total}
+          done={emails.copied ?? coverage.copied} total={total}
           note={[left > 0 && plural(coverage.archive ? 'left' : 'follow', left), missing > 0 && plural('lacks', missing)].filter(Boolean).join(' ')
             || uncounted || (complete && all)}
           tone={missing > 0 ? 'warning' : safe ? 'success' : null} />
@@ -110,6 +124,60 @@ export function BackupLanes({ safe, coverage, vaultCount, live, checking, folder
           )}
         </div>
       )}
+      <LabelCopies unique={unique} />
+    </div>
+  );
+}
+
+/** The same emails in every folder they are in. Nothing when no email is in two. */
+export function LabelCopies({ unique }) {
+  const t = useT();
+  if (!(unique?.entries > unique?.emails)) return null;
+  return (
+    <div data-testid="backup-label-copies" className="text-xs text-mail-text-muted">
+      {t('settings.backup.status.copies', { done: formatCount(unique.entries_vault), total: formatCount(unique.entries) })}
+    </div>
+  );
+}
+
+function BackupAbout({ unique }) {
+  const t = useT();
+  const say = (title, text) => (
+    <li key={text}>
+      <div className="font-medium">{t(title)}</div>
+      <p className="mt-0.5 text-xs text-mail-text-muted">{t(`settings.backup.status.${text}`)}</p>
+    </li>
+  );
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs text-mail-text-muted">
+      <span>{unique && t('settings.backup.status.eachOnce')}</span>
+      <InfoPopover label={t('settings.backup.status.about')} data-testid="backup-about">
+        <ul className="m-0 max-h-[60vh] list-none space-y-3 overflow-y-auto p-0">
+          {say('settings.backup.status.aboutEmailsTitle', 'aboutEmails')}
+          {say('settings.backup.status.aboutCopiesTitle', 'aboutCopies')}
+          {say('settings.backup.account.verifyBackupCoverage', 'aboutCompare')}
+          {say('settings.backup.status.aboutAgeTitle', 'aboutAge')}
+          {say('settings.backup.status.aboutPauseTitle', 'aboutPause')}
+        </ul>
+      </InfoPopover>
+    </div>
+  );
+}
+
+/** Said only when each of the server's emails was matched with a copy in the
+ *  backup folder, and nothing else in the vault is missing there. */
+export function BackupArchived({ coverage }) {
+  const t = useT();
+  if (!allSaved(coverage) || coverage.unique.copied == null || lacking(coverage)) return null;
+  const { emails, as_of: asOf } = coverage.unique;
+  return (
+    <div role="status" data-testid="backup-archived" className="flex items-start gap-2 rounded-lg border border-mail-success/20 bg-mail-success-tint p-3">
+      <CheckCircle2 size={14} className="mt-0.5 flex-shrink-0 text-mail-success" />
+      <div className="space-y-0.5 text-xs text-mail-text">
+        <div className="text-sm font-semibold text-mail-success">{t('settings.backup.status.archived', { count: emails, n: formatCount(emails) })}</div>
+        <div>{t('settings.backup.status.archivedMatched', { time: formatDateTime(asOf) })}</div>
+        <div>{t('settings.backup.status.archivedDisconnect')}</div>
+      </div>
     </div>
   );
 }

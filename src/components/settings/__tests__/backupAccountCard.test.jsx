@@ -256,6 +256,26 @@ describe('BackupAccountCard - why the last run did not finish', () => {
     expect(screen.getByTestId('backup-limit-notice').textContent).toContain('Paused at the daily limit');
   });
 
+  // A customer watched "Paused at your daily download limit" for hours over a
+  // counter that went up: the state of the run before stays until this one ends.
+  it('does not call a backup paused while it runs', () => {
+    useSettingsStore.setState({ billingProfile: PAID, backupGlobalEnabled: true, backupState: { [ACCOUNT.id]: { lastStatus: 'limit' } } });
+    useBackupStore.setState({ activeBackup: activeRun({ totalFolders: 9 }) });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled />);
+
+    expect(verdict()).toBe('now');
+    expect(screen.queryByTestId('backup-limit-notice')).toBe(null);
+  });
+
+  it('says that a limit is over, and names one next time, not two', () => {
+    useSettingsStore.setState({ billingProfile: PAID, backupGlobalEnabled: true, backupState: { [ACCOUNT.id]: { lastStatus: 'limit' } } });
+    useBackupStore.setState({ nativeStatus: { queue: [{ accountId: ACCOUNT.id, stage: 'limit', hold: true, notBefore: Date.now() - 1 }], nextEligibleTimes: { [ACCOUNT.id]: Date.now() - 432e6 } } });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled />);
+
+    expect(screen.getByTestId('backup-limit-notice').textContent).toBe('The download limit is over. The backup goes on when you have not used the app for 3 minutes.');
+    expect(screen.queryByText(/^Next:/)).toBe(null);
+  });
+
   it('says when a paused scheduled backup tries again', () => {
     const at = Date.now() + 3_600_000;
     useSettingsStore.setState({ billingProfile: PAID, backupGlobalEnabled: true, backupState: { [ACCOUNT.id]: { lastStatus: 'limit', lastError: 'errors.backupProviderLimit' } } });
@@ -324,7 +344,8 @@ describe('BackupAccountCard exact execution projection', () => {
 // 2026-12-28: a card whose last backup ran before the counts existed showed no
 // bars until the next run, two days later.
 describe('BackupAccountCard - counts without waiting for a run', () => {
-  const FULL = { emails: 6, vault: 4, copied: 2, complete: true };
+  const unique = { emails: 6, vault: 4, copied: 2, checked: 4, entries: 6, entries_vault: 4, as_of: 1 };
+  const FULL = { emails: 6, vault: 4, copied: 2, complete: true, unique };
   const setup = async (coverage, backupState = { lastStatus: 'success', lastBackupTime: 1 }) => {
     const api = await import('../../../services/api');
     const { resolveServerAccount } = await import('../../../services/authUtils');
@@ -340,7 +361,8 @@ describe('BackupAccountCard - counts without waiting for a run', () => {
 
   it.each([
     ['nothing is counted yet', null],
-    ['the backup folder is not counted yet', { ...FULL, copied: null }],
+    ['the backup folder is not counted yet', { ...FULL, copied: null, unique: { ...unique, copied: null } }],
+    ['the emails were only counted per folder', { ...FULL, unique: undefined }],
   ])('counts once and shows the bars when %s', async (_, coverage) => {
     const check = await setup(coverage);
     await waitFor(() => expect(screen.getByTestId('backup-lane-folder').textContent).toContain('2 of 6'));
@@ -486,5 +508,60 @@ describe('BackupAccountCard - one verdict, two places', () => {
     expect(screen.getByTestId('backup-verdict').textContent).toBe('Account queue · 1 of 1 · Starts after vader@mock.test');
     act(() => useBackupStore.setState({ queue: ['another', ACCOUNT.id] }));
     expect(screen.getByTestId('backup-verdict').textContent).toBe('Account queue · 2 of 2');
+  });
+});
+
+// 2026-12-30, a customer with 215,690 emails, all saved, read "76%": the count
+// added up every Gmail label an email has.
+describe('BackupAccountCard - each email counted once', () => {
+  const AT = Date.UTC(2026, 11, 30, 9);
+  const UNIQUE = { emails: 215690, vault: 215690, copied: 215690, checked: 215690, entries: 365492, entries_vault: 278531, as_of: AT };
+  const LABELS_BEHIND = { emails: 368000, vault: 281039, copied: 281039, complete: true, unique: UNIQUE };
+  const show = (coverage, lastStatus = 'success', store = {}) => {
+    useSettingsStore.setState({ billingProfile: PAID, backupState: { [ACCOUNT.id]: { lastStatus, lastBackupTime: 1 } }, externalBackupLocation: { status: 'ready', displayPath: '/drive/MailVault' } });
+    useBackupStore.setState({ nativeStatus: { coverage: { [ACCOUNT.id]: coverage } }, ...store });
+    return render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled />);
+  };
+  const archived = () => screen.queryByTestId('backup-archived');
+  afterEach(() => useSettingsStore.setState({ externalBackupLocation: null }));
+
+  it('says the archive is complete while label copies are still to come', () => {
+    show(LABELS_BEHIND);
+    expect(verdict()).toBe('labels');
+    expect(screen.getByTestId('backup-lane-folder').textContent).toContain('215,690 of 215,690');
+    expect(screen.getByTestId('backup-label-copies').textContent).toContain('278,531 of 365,492');
+    expect(archived().textContent).toContain('Archive complete: all 215,690 emails are in your backup folder');
+    expect(archived().textContent).toContain(formatDateTime(AT));
+  });
+
+  it('says so at a download limit too', () => {
+    show(LABELS_BEHIND, 'limit');
+    expect(verdict()).toBe('paused');
+    expect(archived()).not.toBe(null);
+  });
+
+  it.each([
+    ['one email is not in the vault', { ...LABELS_BEHIND, unique: { ...UNIQUE, vault: 215689, copied: 215689 } }],
+    ['one email is not in the backup folder', { ...LABELS_BEHIND, unique: { ...UNIQUE, copied: 215689 } }],
+    ['kept old mail is not in the backup folder', { ...LABELS_BEHIND, copied: 281038 }],
+    ['only folders were counted', { ...LABELS_BEHIND, unique: undefined }],
+    ['the last run lost the folder', LABELS_BEHIND, 'degraded'],
+    ['the last run failed', LABELS_BEHIND, 'failed'],
+    ['a run writes to the folder', LABELS_BEHIND, 'success', { activeBackup: activeRun() }],
+    ['a run is next in line', LABELS_BEHIND, 'success', { queue: [ACCOUNT.id] }],
+  ])('never says so when %s', (_, coverage, status, store) => {
+    show(coverage, status, store);
+    expect(archived()).toBe(null);
+  });
+
+  it('counts what is still to download in emails, not in label copies', () => {
+    show({ ...LABELS_BEHIND, unique: { ...UNIQUE, vault: 215680, copied: 215680 } });
+    expect(screen.getByTestId('backup-verdict').textContent).toBe('10 emails still to download');
+  });
+
+  it('explains the numbers on request', async () => {
+    show(LABELS_BEHIND);
+    await act(async () => { screen.getByTestId('backup-about').click(); });
+    expect(screen.getByRole('dialog').textContent).toContain('It does not limit backups.');
   });
 });

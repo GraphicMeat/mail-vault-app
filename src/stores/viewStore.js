@@ -72,6 +72,15 @@ export function viewQueryIsEmpty(view) {
   return !serializeGroups(parseGroups(view?.def?.query || ''));
 }
 
+/// A view that names its accounts or folders finds nothing outside them, so one
+/// that is given an email's words or sender also takes the email's own. One
+/// that names none already reads them all.
+const reachOf = (def, { accountId, mailbox } = {}) => {
+  const widen = (list, item) => (list?.length && item && !list.includes(item) ? [...list, item] : null);
+  const accounts = widen(def?.accounts, accountId);
+  const mailboxes = widen(def?.mailboxes, mailbox);
+  return { ...(accounts && { accounts }), ...(mailboxes && { mailboxes }) };
+};
 const normalizedSenders = list => [...new Set((list || []).map(normalizeSender).filter(Boolean))];
 
 /// What the index calls a message (`MSG_KEY_SQL`): its Message-ID without the
@@ -688,16 +697,17 @@ export const useViewStore = create((set, get) => ({
   /// every word is not saved again. Answers `{ ok: true,
   /// wasEmpty }`, `wasEmpty` saying the view searched for no words before, or
   /// `{ ok: false, reason: 'missing' }` for a view that is gone.
-  addTermsToView: async (viewId, terms) => {
+  addTermsToView: async (viewId, terms, where) => {
     let view = get().views.find(saved => saved.id === viewId);
     if (!view) view = (await get().loadViews()).find(saved => saved.id === viewId);
     if (!view) return { ok: false, reason: 'missing' };
     const wasEmpty = viewQueryIsEmpty(view);
     const before = view.def?.query || '';
     const query = appendTerms(before, terms);
+    const reach = reachOf(view.def, where);
     // Every word already its own group: nothing to save, nothing to re-run.
-    if (query === appendTerms(before, [])) return { ok: true, wasEmpty };
-    await get().saveView({ ...view, def: { ...(view.def || {}), query } });
+    if (query === appendTerms(before, []) && !Object.keys(reach).length) return { ok: true, wasEmpty };
+    await get().saveView({ ...view, def: { ...(view.def || {}), query, ...reach } });
     return { ok: true, wasEmpty };
   },
 
@@ -735,18 +745,20 @@ export const useViewStore = create((set, get) => ({
     if (!view) return { ok: false, reason: 'missing' };
     const def = view.def || {};
     const next = change(def);
-    const same = ['senders', 'excludeSenders', 'excludeRecipients', 'excludeMessages', 'notFromMe']
+    const same = ['senders', 'excludeSenders', 'excludeRecipients', 'excludeMessages', 'notFromMe', 'accounts', 'mailboxes']
       .every(key => JSON.stringify(next[key] ?? def[key] ?? []) === JSON.stringify(def[key] ?? []));
     if (!same) await get().saveView({ ...view, def: { ...def, ...next } });
     return { ok: true };
   },
 
   /// Only mail from these senders (an address, or a domain with its subdomains).
-  addSendersToView: (viewId, senders) => {
+  /// `where`: the account and folder of the email they were picked from.
+  addSendersToView: (viewId, senders, where) => {
     const add = normalizedSenders(senders);
     return get().changeViewRules(viewId, def => ({
       senders: normalizedSenders([...(def.senders || []), ...add]),
       excludeSenders: normalizedSenders(def.excludeSenders).filter(sender => !add.includes(sender)),
+      ...reachOf(def, where),
     }));
   },
 

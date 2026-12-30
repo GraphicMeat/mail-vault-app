@@ -8,6 +8,7 @@
 - Fixed: a Gmail account whose emails were already saved from All Mail downloaded them again for a label that was not backed up yet. They are now copied.
 - Fixed: a backup folder could be left with half an email when the drive was unplugged in the middle of writing it, for Outlook and Fastmail accounts. The file now appears only when it is complete.
 - Fixed: when a mail server numbered a folder anew, old and new emails could be mixed up in the backup folder. The old files are now set aside in a folder of their own; none is deleted.
+- Fixed: adding a sender or words from an email to a saved view did nothing for that email when the view covered only another account or folder, so with "hide mail views hold" on it stayed in All Inboxes and the other inboxes. The view now takes in that email's account and folder too, on the computer and the phone.
 - Changed: while you select mail, the circle stands where the unread dot was, so the text no longer moves to the right and more of it fits. Emails under an open conversation also step in less.
 - Fixed: the highlight of an open MailVault lesson now spans the whole list, like that of any email.
 - Fixed: unselecting a conversation of which only some emails were selected made its circle slide in from the side.
@@ -67,7 +68,14 @@
 - Fixed: the highlight around the search field in Settings is no longer cut off at the top. The keyboard highlight of a mail row, the vault line under the list, a tag's remove button, the accounts of the folded sidebar, the folder choice under the search field and the countries in Network activity is now also whole.
 - Fixed: the backup screen shows both bars, your vault and your backup folder, without waiting for the next backup. It counts by itself after an update, or after you choose a new backup folder.
 - Changed: "Verify backup coverage" is now "Compare with the server". It says how many of the server's emails are in your vault and in your backup folder, never more than all of them, and how many more are kept that the server no longer has. It used to show numbers such as 108%.
-- Fixed: the check compares email by email, so mail you keep after deleting it on the server no longer hides an email that is missing. A folder with more than 100,000 emails is only counted, and the check says so.
+- Fixed: the check compares email by email, so mail you keep after deleting it on the server no longer hides an email that is missing. A folder with more than 100,000 emails that was never backed up is only counted, and the check says so.
+- New: the backup screen counts each email once. A Gmail email with several labels used to count once for every label, so a backup that had every email could look far from done. The copies under other labels are now named apart, as "Folder by folder".
+- New: "Archive complete" on the backup screen, once every email on the server was matched, one by one, with a copy in your backup folder. It says that you can disconnect the drive.
+- New: Save a report, on the backup screen: a text file with what is saved, what is missing, and each folder's numbers, from a fresh comparison with the server.
+- New: the backup screen explains its numbers, and answers common questions: disconnecting the drive for a long time, mail you delete in Gmail, freeing up space, and opening the saved emails without MailVault.
+- Fixed: "Paused" at the daily download limit stayed on the backup screen while the backup was already running again.
+- Fixed: Backup Settings said that emails deleted in MailVault always stay in the backup folder. "Delete everywhere" and "Delete from backup" do remove them, and the page now says so.
+- Changed: the backup screen says that a download mode such as the last 6 months does not limit backups, and what to do when a backup waits for a disconnected drive.
 - Fixed: a backup paused at a download limit could show for a moment as running, about once a minute, while you were away from the computer.
 - Fixed: the backup settings no longer offer "Archived emails only". The choice did nothing: a backup has always saved every email in every folder, and still does. The page now says so.
 - Fixed: on the phone, an Excel, Word or PowerPoint file could get a second extension, such as "costs.xlsx.xls", when you opened, shared or attached it. It now keeps its name.

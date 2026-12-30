@@ -87,7 +87,7 @@ describe('ViewBuilderPanel', () => {
     fireEvent.click(chip('gruyere'));
     pickTarget('v-full');
     await act(async () => { fireEvent.click(screen.getByTestId('view-builder-add')); });
-    expect(store.getState().addTermsToView).toHaveBeenCalledWith('v-full', ['fondue', 'gruyere']);
+    expect(store.getState().addTermsToView).toHaveBeenCalledWith('v-full', ['fondue', 'gruyere'], { accountId: 'acct-1', mailbox: 'INBOX' });
     expect(screen.getByRole('status').textContent).toContain('viewBuilder.added');
     for (const el of chips()) expect(el.getAttribute('aria-checked')).toBe('false');
   });
@@ -100,7 +100,7 @@ describe('ViewBuilderPanel', () => {
     expect(store.getState().addTermsToView).not.toHaveBeenCalled();
     expect(screen.getByTestId('view-builder-empty-warning').textContent).toContain('viewBuilder.emptyQueryWarning');
     await act(async () => { fireEvent.click(screen.getByTestId('view-builder-confirm')); });
-    expect(store.getState().addTermsToView).toHaveBeenCalledWith('v-empty', ['fondue']);
+    expect(store.getState().addTermsToView).toHaveBeenCalledWith('v-empty', ['fondue'], { accountId: 'acct-1', mailbox: 'INBOX' });
   });
 
   it('makes a new view for the whole account, or for this mailbox when ticked', async () => {
@@ -390,7 +390,7 @@ describe('KeywordHovercard', () => {
       pickTarget('v-full');
       fireEvent.click(screen.getByTestId('view-builder-add'));
       await flush();
-      expect(store.getState().addTermsToView).toHaveBeenCalledWith('v-full', ['BV530133', 'Mindaugo g. 30-49']);
+      expect(store.getState().addTermsToView).toHaveBeenCalledWith('v-full', ['BV530133', 'Mindaugo g. 30-49'], { accountId: 'acct-1', mailbox: 'INBOX' });
     });
   });
 });
