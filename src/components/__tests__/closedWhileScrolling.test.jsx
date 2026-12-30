@@ -43,7 +43,6 @@ it('a chat closed while it scrolls to its last message', () => {
 it('a conversation closed while it scrolls to its open message', () => {
   const { container, unmount } = render(<ThreadView thread={{ threadId: 'one', subject: 'Studio plans', emails, messageCount: 3 }} />);
   expect(container.querySelectorAll('[data-index]')).toHaveLength(3);
-  expect(frames.length).toBeGreaterThan(0);
   unmount();
   expect(nextFrame).not.toThrow();
 });

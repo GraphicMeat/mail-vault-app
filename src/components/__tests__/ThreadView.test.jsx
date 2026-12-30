@@ -3,9 +3,9 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import '../../services/workflows/bindStoreActions';
-const { scrollToIndex, bodies, offsetOf } = vi.hoisted(() => ({ scrollToIndex: vi.fn(), bodies: new Map(), offsetOf: { index: () => 0 } }));
+const { bodies, offsetOf } = vi.hoisted(() => ({ bodies: new Map(), offsetOf: { index: index => index * 72 } }));
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
-  scrollToIndex, getOffsetForIndex: index => [offsetOf.index(index), 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
+  getOffsetForIndex: index => [offsetOf.index(index), 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
   getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({ index, key: options.getItemKey(index), start: index * 72 })),
 }) }));
 vi.mock('../../hooks/useChatBodyLoader', async () => {
@@ -25,15 +25,32 @@ const emails = [
 ];
 const thread = { threadId: 'one', subject: 'Conversation', emails, messageCount: 2 };
 afterEach(() => { cleanup(); bodies.clear(); bars.clear(); vi.clearAllMocks(); });
+// What scrolls on a computer and a tablet.
+const list = () => document.querySelector('.thread-reader .overflow-y-auto');
 describe('thread reader layouts', () => {
   it('opens the newest full message identity and follows changes to sort order', () => {
     useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
     render(<ThreadView thread={thread} />);
-    expect(scrollToIndex).toHaveBeenLastCalledWith(1, { align: 'start' });
+    expect(list().scrollTop).toBe(72);
     expect(screen.getAllByTestId('header-toggle').map(node => node.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
     act(() => useSettingsStore.setState({ threadSortOrder: 'newest-first' }));
-    expect(scrollToIndex).toHaveBeenLastCalledWith(0, { align: 'start' });
+    expect(list().scrollTop).toBe(0);
     expect(screen.getAllByTestId('header-toggle').map(node => node.getAttribute('aria-expanded'))).toEqual(['true', 'false']);
+  });
+  // A slow computer draws the rows late: the place of the open message moves on after the first try.
+  it('goes on to the open message as rows are measured, until the reader scrolls', () => {
+    useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
+    const estimated = offsetOf.index;
+    const { rerender } = render(<ThreadView thread={thread} />);
+    try {
+      offsetOf.index = index => index * 142;
+      rerender(<ThreadView thread={{ ...thread }} />);
+      expect(list().scrollTop).toBe(142);
+      fireEvent.wheel(list());
+      offsetOf.index = index => index * 200;
+      rerender(<ThreadView thread={{ ...thread }} />);
+      expect(list().scrollTop).toBe(142);
+    } finally { offsetOf.index = estimated; }
   });
   it('saves the layout and selects a different message in split view', () => {
     useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
@@ -144,7 +161,7 @@ describe('thread anchor (Go to mailbox)', () => {
     useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
     render(<ThreadView thread={thread} openEmailKey={older} />);
     expect(expandedFlags()).toEqual(['true', 'false']);
-    expect(scrollToIndex).toHaveBeenLastCalledWith(0, { align: 'start' });
+    expect(list().scrollTop).toBe(0);
   });
 
   it('moves to another message of the same open thread when the anchor changes', () => {
@@ -152,7 +169,7 @@ describe('thread anchor (Go to mailbox)', () => {
     const { rerender } = render(<ThreadView thread={thread} openEmailKey={older} />);
     rerender(<ThreadView thread={thread} openEmailKey={newest} />);
     expect(expandedFlags()).toEqual(['false', 'true']);
-    expect(scrollToIndex).toHaveBeenLastCalledWith(1, { align: 'start' });
+    expect(list().scrollTop).toBe(72);
   });
 
   it('lands on the anchor when the mounted view is reused for another thread', () => {
@@ -160,7 +177,7 @@ describe('thread anchor (Go to mailbox)', () => {
     const { rerender } = render(<ThreadView thread={thread} />);
     rerender(<ThreadView thread={other} openEmailKey="|INBOX|21" />);
     expect(expandedFlags()).toEqual(['true', 'false']);
-    expect(scrollToIndex).toHaveBeenLastCalledWith(0, { align: 'start' });
+    expect(list().scrollTop).toBe(0);
   });
 
   it('keeps the message open when the anchor is cleared, and ignores one the thread lacks', () => {

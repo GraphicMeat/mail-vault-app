@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on a slow computer or tablet, a long conversation could open halfway instead of at the newest message.
 - Fixed: on Windows, a nightly build was not offered the next release, because it only looked for newer nightlies. It now looks at both.
 - Fixed: an email with two DKIM signatures could show "DKIM fail" and a warning although the sender's own signature was valid. It happened when another signature, such as a mailing service's, came first and failed.
 - Fixed: a phone set to Brazilian Portuguese or Chinese started in English, with dates in its own language. MailVault now starts in the language of the phone when it has it.
