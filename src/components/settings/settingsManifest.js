@@ -526,7 +526,6 @@ const ENGINE_GAPS = {
   'engine: choosing the Google sign-in app (the phone keeps the client an account was signed in or imported with, and has no switch between them)': ['googleClient.settingsLabel'],
   'engine: switching a Microsoft account between Graph and IMAP (the phone keeps the transport it was added or imported with; a switch signs in again and re-files the mail)': ['account.msTransport'],
   'engine: AI provider choice (the phone has one endpoint)': ['ai.settings.provider'],
-  'engine: hiding auto-tagged mail from the Inbox (the phone list does not hide tagged mail; a rule keeps its Inbox action for desktop)': ['autoTag.inboxAction'],
 };
 const ON_PHONE = [
   'settings.accounts.group', 'settings.accounts.groupColor', 'settings.groups.tabGroups', 'settings.groups.newGroup', 'settings.groups.changeIcon',
@@ -563,7 +562,7 @@ const ON_PHONE = [
   'notifyPolicy.quietHours.title', 'notifyPolicy.views.title', 'notifyPolicy.allowlist.title',
   'fields.section', 'fields.newName', 'fields.newKind', 'fields.copyFrom',
   'views.section', 'views.new', 'views.showTimeline',
-  'autoTag.name', 'autoTag.instruction', 'autoTag.tag', 'autoTag.hasAttachments', 'autoTag.listIdPresent', 'autoTag.fromAddress', 'autoTag.fromDomain',
+  'autoTag.inboxAction', 'autoTag.name', 'autoTag.instruction', 'autoTag.tag', 'autoTag.hasAttachments', 'autoTag.listIdPresent', 'autoTag.fromAddress', 'autoTag.fromDomain',
   'autoTag.minConfidence', 'autoTag.allowRemote', 'autoTag.enabledLabel',
   'settings.accounts.displayName', 'settings.accounts.emailSignature', 'settings.accounts.enableSignature',
   'settings.accounts.aliases.listTitle', 'settings.accounts.aliases.addAddress', 'settings.accounts.aliases.defaultAddress', 'settings.accounts.aliases.nameLabel',

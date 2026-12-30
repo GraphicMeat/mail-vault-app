@@ -61,8 +61,8 @@
 //!
 //! An assignment the engine makes is announced as `mobile.tags.assigned` (`{tagId, items}`), so a
 //! row on screen shows its chip. Hide from Inbox (`inboxAction: "hide"`) is kept with the rule
-//! and applies on desktop; the phone's list does not hide tagged mail. Nothing here is Premium,
-//! as on desktop.
+//! and applied by the list the two UIs share (`messageListSlice.js`). Nothing here is Premium, as
+//! on desktop.
 
 use crate::ai::{self, Config, Fail};
 use crate::db::{lock, Engine, Shared};

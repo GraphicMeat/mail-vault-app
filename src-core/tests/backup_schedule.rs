@@ -154,3 +154,26 @@ fn an_account_keeps_a_full_copy_unless_its_mode_says_otherwise() {
     assert!(patch(json!({"onlyAllMail": true, "junk": false, "archive": null, "freeUp": true})).is_ok() && patch(Value::Null).is_ok());
     assert!(patch(json!({"archive": 1})).is_err() && patch(json!({"other": true})).is_err() && patch(json!([])).is_err());
 }
+
+/// Stop at 14:00: an account that was due waits for the time after it, one due
+/// later that night keeps its time, and a run since then decides as always.
+#[test]
+fn after_a_stop_only_an_account_that_was_due_waits() {
+    use mailvault_core::backup_schedule::next_after_stop;
+    const HOUR: i64 = 3_600_000;
+    const DAY: i64 = 24 * HOUR;
+    let zone = jiff::tz::TimeZone::UTC;
+    let midnight = 1_750_032_000_000; // 2025-06-16T00:00Z
+    let stop = midnight + 14 * HOUR;
+    let next = |last: i64, config: serde_json::Value, stopped: i64| {
+        next_after_stop(&serde_json::json!({"lastBackupTime": last}), &config, stop + 1, stopped, &zone).unwrap()
+    };
+    let daily = || serde_json::json!({"enabled": true, "interval": "daily"});
+    assert_eq!(next(0, daily(), 0), 0, "no Stop: never backed up is due now");
+    assert_eq!(next(0, daily(), stop), midnight + 2 * DAY + 3 * HOUR);
+    assert_eq!(next(midnight - 21 * HOUR, daily(), stop), midnight + 2 * DAY + 3 * HOUR);
+    assert_eq!(next(midnight + 3 * HOUR, daily(), stop), midnight + DAY + 3 * HOUR, "not due then");
+    let hours = |h: i64| serde_json::json!({"enabled": true, "interval": "hours", "hours": [h]});
+    assert_eq!(next(0, hours(14), stop), midnight + DAY + 14 * HOUR);
+    assert_eq!(next(0, hours(20), stop), midnight + 20 * HOUR);
+}

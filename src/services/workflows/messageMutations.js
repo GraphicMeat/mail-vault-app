@@ -720,17 +720,20 @@ export async function removeLocalEmails(targets) {
     if (!groups.has(key)) groups.set(key, { accountId: context.accountId, mailbox: context.mailbox, uids: [] });
     groups.get(key).uids.push(context.uid);
   }
+  let failure = null;
   for (const group of groups.values()) {
     try {
       await send('maildir_delete_many', { accountId: group.accountId, mailbox: group.mailbox, uids: group.uids.map(Number) });
     } catch (e) {
       // The phone has no such read: its rows are the list's, so a refusal is the caller's to say.
       if (import.meta.env.ARIA_PHONE) throw e;
-      // The read below reports what the vault still holds either way.
-      console.warn('[removeLocalEmails] vault delete failed:', group.accountId, group.mailbox, e);
+      failure ??= e;
+      // What did go shows by the read below; without one, nothing leaves the list.
+      group.uids = [];
     }
     await _publishRemoval(useMailStore, group);
   }
+  if (failure) throw failure;
 }
 
 // Re-read one (account, mailbox) after `uids` left its vault and fold it into
