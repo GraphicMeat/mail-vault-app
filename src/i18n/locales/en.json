@@ -5957,7 +5957,7 @@
   "settings.backup.mode.junk": "Spam and Bin too",
   "settings.backup.mode.junkHint": "All Mail leaves these two out.",
   "settings.backup.mode.archive": "Archive mode",
-  "settings.backup.mode.archiveHint": "Each email goes straight to your backup folder. MailVault never deletes an email there, also when you delete it here or on the server. This computer gets no archived copy.",
+  "settings.backup.mode.archiveHint": "Each email goes straight to your backup folder. MailVault never deletes an email there, also when you delete it here or on the server. This computer gets no archived copy. While the drive is away, backups wait for it.",
   "settings.backup.mode.needsFolder": "Archive mode needs a backup folder.",
   "settings.backup.mode.freeUp": "Free space on this computer",
   "settings.backup.mode.freeUpHint": "After each backup, MailVault reads the archived copies in your backup folder. Where a copy is exactly the same, it removes the one on this computer and opens that email from the server. Emails that are no longer on the server stay here too.",

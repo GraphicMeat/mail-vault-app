@@ -5957,7 +5957,7 @@
   "settings.backup.mode.junk": "Anche Spam e Cestino",
   "settings.backup.mode.junkHint": "Tutti i messaggi non li comprende.",
   "settings.backup.mode.archive": "Modalità archivio",
-  "settings.backup.mode.archiveHint": "Ogni email va direttamente nella tua cartella di backup. MailVault non elimina mai un'email da lì, anche se la elimini qui o sul server. Questo computer non riceve una copia archiviata.",
+  "settings.backup.mode.archiveHint": "Ogni email va direttamente nella tua cartella di backup. MailVault non elimina mai un'email da lì, anche se la elimini qui o sul server. Questo computer non riceve una copia archiviata. Se l'unità non è collegata, i backup la aspettano.",
   "settings.backup.mode.needsFolder": "La modalità archivio richiede una cartella di backup.",
   "settings.backup.mode.freeUp": "Libera spazio su questo computer",
   "settings.backup.mode.freeUpHint": "Dopo ogni backup, MailVault legge le copie archiviate nella tua cartella di backup. Se una copia è esattamente uguale, rimuove quella su questo computer e apre l'email dal server. Le email che non sono più sul server restano anche qui.",

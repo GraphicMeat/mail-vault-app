@@ -5957,7 +5957,7 @@
   "settings.backup.mode.junk": "Spam et Corbeille aussi",
   "settings.backup.mode.junkHint": "Tous les messages ne les contient pas.",
   "settings.backup.mode.archive": "Mode archive",
-  "settings.backup.mode.archiveHint": "Chaque e-mail va directement dans votre dossier de sauvegarde. MailVault n'y supprime jamais un e-mail, même si vous le supprimez ici ou sur le serveur. Cet ordinateur ne reçoit pas de copie archivée.",
+  "settings.backup.mode.archiveHint": "Chaque e-mail va directement dans votre dossier de sauvegarde. MailVault n'y supprime jamais un e-mail, même si vous le supprimez ici ou sur le serveur. Cet ordinateur ne reçoit pas de copie archivée. Sans le disque, les sauvegardes l'attendent.",
   "settings.backup.mode.needsFolder": "Le mode archive a besoin d'un dossier de sauvegarde.",
   "settings.backup.mode.freeUp": "Libérer de l'espace sur cet ordinateur",
   "settings.backup.mode.freeUpHint": "Après chaque sauvegarde, MailVault relit les copies archivées de votre dossier de sauvegarde. Si une copie est exactement identique, il supprime celle de cet ordinateur et ouvre l'e-mail depuis le serveur. Les e-mails qui ne sont plus sur le serveur restent aussi ici.",

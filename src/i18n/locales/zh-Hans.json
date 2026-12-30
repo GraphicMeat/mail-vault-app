@@ -5957,7 +5957,7 @@
   "settings.backup.mode.junk": "包括垃圾邮件和已删除邮件",
   "settings.backup.mode.junkHint": "“所有邮件”不包含这两个文件夹。",
   "settings.backup.mode.archive": "归档模式",
-  "settings.backup.mode.archiveHint": "每封邮件直接保存到备份文件夹。即使您在此处或服务器上删除邮件，MailVault 也不会删除备份文件夹中的邮件。此电脑不保留归档副本。",
+  "settings.backup.mode.archiveHint": "每封邮件直接保存到备份文件夹。即使您在此处或服务器上删除邮件，MailVault 也不会删除备份文件夹中的邮件。此电脑不保留归档副本。硬盘断开期间，备份会等待它重新连接。",
   "settings.backup.mode.needsFolder": "归档模式需要备份文件夹。",
   "settings.backup.mode.freeUp": "释放此电脑的空间",
   "settings.backup.mode.freeUpHint": "每次备份后，MailVault 会读取备份文件夹中的归档副本。如果副本完全相同，就移除此电脑上的副本，并从服务器打开该邮件。服务器上已没有的邮件也会保留在此电脑上。",

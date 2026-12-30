@@ -5957,7 +5957,7 @@
   "settings.backup.mode.junk": "Spam e Lixeira também",
   "settings.backup.mode.junkHint": "Todos os e-mails não inclui essas duas.",
   "settings.backup.mode.archive": "Modo arquivo",
-  "settings.backup.mode.archiveHint": "Cada e-mail vai direto para sua pasta de backup. O MailVault nunca exclui um e-mail de lá, mesmo que você o exclua aqui ou no servidor. Este computador não recebe cópia arquivada.",
+  "settings.backup.mode.archiveHint": "Cada e-mail vai direto para sua pasta de backup. O MailVault nunca exclui um e-mail de lá, mesmo que você o exclua aqui ou no servidor. Este computador não recebe cópia arquivada. Sem a unidade, os backups esperam por ela.",
   "settings.backup.mode.needsFolder": "O modo arquivo precisa de uma pasta de backup.",
   "settings.backup.mode.freeUp": "Liberar espaço neste computador",
   "settings.backup.mode.freeUpHint": "Depois de cada backup, o MailVault lê as cópias arquivadas na sua pasta de backup. Quando uma cópia é exatamente igual, ele remove a deste computador e abre o e-mail pelo servidor. Os e-mails que não estão mais no servidor também ficam aqui.",

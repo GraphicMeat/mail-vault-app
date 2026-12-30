@@ -5957,7 +5957,7 @@
   "settings.backup.mode.junk": "Auch Spam und Papierkorb",
   "settings.backup.mode.junkHint": "Diese beiden fehlen in „Alle Nachrichten“.",
   "settings.backup.mode.archive": "Archivmodus",
-  "settings.backup.mode.archiveHint": "Jede E-Mail geht direkt in deinen Sicherungsordner. MailVault löscht dort nie eine E-Mail, auch wenn du sie hier oder auf dem Server löschst. Dieser Computer erhält keine archivierte Kopie.",
+  "settings.backup.mode.archiveHint": "Jede E-Mail geht direkt in deinen Sicherungsordner. MailVault löscht dort nie eine E-Mail, auch wenn du sie hier oder auf dem Server löschst. Dieser Computer erhält keine archivierte Kopie. Fehlt das Laufwerk, warten die Sicherungen darauf.",
   "settings.backup.mode.needsFolder": "Der Archivmodus braucht einen Sicherungsordner.",
   "settings.backup.mode.freeUp": "Speicherplatz auf diesem Computer freigeben",
   "settings.backup.mode.freeUpHint": "Nach jeder Sicherung liest MailVault die archivierten Kopien in deinem Sicherungsordner. Ist eine Kopie genau gleich, wird die auf diesem Computer entfernt und die E-Mail vom Server geöffnet. E-Mails, die nicht mehr auf dem Server sind, bleiben auch hier.",

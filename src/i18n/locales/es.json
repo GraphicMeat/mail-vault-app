@@ -5957,7 +5957,7 @@
   "settings.backup.mode.junk": "También Spam y Papelera",
   "settings.backup.mode.junkHint": "Todos no incluye estas dos.",
   "settings.backup.mode.archive": "Modo archivo",
-  "settings.backup.mode.archiveHint": "Cada correo va directo a tu carpeta de respaldo. MailVault nunca elimina un correo de allí, aunque lo elimines aquí o en el servidor. Este equipo no recibe una copia archivada.",
+  "settings.backup.mode.archiveHint": "Cada correo va directo a tu carpeta de respaldo. MailVault nunca elimina un correo de allí, aunque lo elimines aquí o en el servidor. Este equipo no recibe una copia archivada. Si la unidad no está conectada, las copias la esperan.",
   "settings.backup.mode.needsFolder": "El modo archivo necesita una carpeta de respaldo.",
   "settings.backup.mode.freeUp": "Liberar espacio en este equipo",
   "settings.backup.mode.freeUpHint": "Después de cada copia, MailVault lee las copias archivadas de tu carpeta de respaldo. Si una copia es exactamente igual, elimina la de este equipo y abre ese correo desde el servidor. Los correos que ya no están en el servidor también se quedan aquí.",

@@ -5957,7 +5957,7 @@
   "settings.backup.mode.junk": "迷惑メールとゴミ箱も含める",
   "settings.backup.mode.junkHint": "この 2 つは「すべてのメール」に含まれません。",
   "settings.backup.mode.archive": "アーカイブモード",
-  "settings.backup.mode.archiveHint": "各メールはバックアップフォルダに直接保存されます。ここやサーバーで削除しても、MailVault がバックアップフォルダのメールを削除することはありません。このコンピュータにはアーカイブのコピーを残しません。",
+  "settings.backup.mode.archiveHint": "各メールはバックアップフォルダに直接保存されます。ここやサーバーで削除しても、MailVault がバックアップフォルダのメールを削除することはありません。このコンピュータにはアーカイブのコピーを残しません。ドライブがない間、バックアップは接続を待ちます。",
   "settings.backup.mode.needsFolder": "アーカイブモードにはバックアップフォルダが必要です。",
   "settings.backup.mode.freeUp": "このコンピュータの空き容量を増やす",
   "settings.backup.mode.freeUpHint": "バックアップのたびに、MailVault はバックアップフォルダのコピーを読み取ります。内容が完全に同じであれば、このコンピュータのコピーを削除し、そのメールはサーバーから開きます。サーバーにないメールはここにも残ります。",
