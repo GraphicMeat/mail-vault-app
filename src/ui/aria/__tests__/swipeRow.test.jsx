@@ -68,3 +68,22 @@ it('lays each label out at its open width, so a moving gap never rewraps it', as
   const css = readFileSync('src/ui/aria/mail-grid.css', 'utf8');
   expect(/\.ios-action\s*\{[^}]*flex:\s*none[^}]*width:\s*100px/.test(css)).toBe(true);
 });
+
+// A conversation goes from some of its mail picked to none or all: its circle changes where it
+// stands, as any row's does. Another element there would slide in anew.
+it('keeps the selection circle in place as a conversation goes from partly picked to not', () => {
+  const list = (partial, checked) => (
+    <GridList aria-label="Inbox">
+      <ListItem id="t1" textValue="Thread" checked={checked} data-partial={partial || undefined}>Thread</ListItem>
+    </GridList>
+  );
+  const { container, rerender } = render(list(false, false));
+  const circle = container.querySelector('.ios-face > svg');
+  expect(circle.querySelector('circle')).toBeTruthy();
+  rerender(list(true, true));
+  expect(container.querySelector('.ios-face > svg')).toBe(circle);
+  expect(circle.querySelector('[d="M8 12H16"]')).toBeTruthy();
+  rerender(list(false, false));
+  expect(container.querySelector('.ios-face > svg')).toBe(circle);
+  expect(circle.querySelector('[d="M8 12H16"]')).toBeNull();
+});

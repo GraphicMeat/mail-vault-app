@@ -186,6 +186,9 @@ html:where([data-compact-workspace]) {
     & .ios-content {
       padding-inline: 10px;
     }
+    & .ios-check {
+      --at: 1px;
+    }
     & .ios-line {
       gap: 5px;
     }

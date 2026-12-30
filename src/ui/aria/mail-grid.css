@@ -36,7 +36,22 @@
   gap: 0.55rem;
 }
 .ios-row[data-member] .ios-face {
-  padding-left: 34px;
+  padding-left: 24px;
+}
+.ios-check {
+  --at: 6px;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: var(--at);
+}
+/* On a mail the circle takes the unread dot's place, so picking moves no text; the bold sender
+   still says unread. */
+.ios-check:has(~ .ios-content .ios-copy) {
+  margin-inline-end: calc(-24px - var(--at));
+}
+.ios-check ~ .ios-content .ios-copy .ios-dot {
+  opacity: 0;
 }
 /* The item also holds the lesson band and month header above the face
    (MailGrid `header`): pointing at those must not light the email. */
