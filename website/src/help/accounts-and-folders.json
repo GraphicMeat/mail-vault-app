@@ -1,0 +1,301 @@
+{
+  "slug": "accounts-and-folders",
+  "summary": "Put your accounts in groups and in your own order. Make, rename, move and delete folders.",
+  "for": "You have several accounts or many folders, and want the ones you use close together.",
+  "plan": "Free. Moving a folder to another account needs Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "new folder",
+    "subfolder",
+    "rename folder",
+    "delete folder",
+    "move folder",
+    "account order",
+    "group accounts",
+    "remove account",
+    "work and personal",
+    "pin folder"
+  ],
+  "tasks": [
+    {
+      "id": "new",
+      "title": "Create a folder",
+      "route": "thread=none",
+      "performed": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "In the sidebar, select the account. On the phone, select the three lines at the top first.",
+          "do": [
+            {
+              "selector": ".sidebar-account-row:has-text(\"Prime Cut Studio\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select the plus beside the account.",
+          "do": [
+            {
+              "selector": "[data-testid=new-folder-btn]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type a name and select {common.create}.",
+          "do": [
+            {
+              "selector": "[data-testid=folder-name-input]",
+              "action": "fill",
+              "value": "Receipts"
+            },
+            {
+              "selector": "button:text-is(\"{common.create}\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "after": "MailVault makes the folder on your mail server, so your other mail apps show it too. To put a folder inside another one, use {sidebar.newSubfolder} in the next task."
+    },
+    {
+      "id": "change",
+      "title": "Rename, move or delete a folder",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Select the account. If you do not see its folders, select the arrow beside it.",
+          "do": [
+            {
+              "selector": ".sidebar-account-row:has-text(\"Prime Cut Studio\") >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": ".sidebar-account-row:has-text(\"Prime Cut Studio\") [data-testid=fold-toggle] >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Use the right mouse button on the folder.",
+          "do": [
+            {
+              "selector": "[data-testid=folder-row][data-path=\"Clients\"] >> nth=0",
+              "action": "press",
+              "value": "Shift+F10"
+            }
+          ],
+          "mark": "[data-testid=folder-row][data-path=\"Clients\"] >> nth=0"
+        },
+        {
+          "text": "Choose what to do."
+        }
+      ],
+      "expect": "[data-testid=folder-context-menu]",
+      "shot": {
+        "id": "change",
+        "devices": [
+          "computer"
+        ],
+        "alt": "The menu of a folder in the sidebar, with Pin folder, New subfolder, Rename, Move folder, Move to Trash and a row of colors",
+        "clip": [
+          0,
+          0,
+          560,
+          640
+        ]
+      },
+      "table": {
+        "head": [
+          "Choice",
+          "What happens"
+        ],
+        "rows": [
+          [
+            "{sidebar.pinFolder}",
+            "The folder stays in sight when the other folders are folded away."
+          ],
+          [
+            "{sidebar.newSubfolder}",
+            "Makes a folder inside this one."
+          ],
+          [
+            "{sidebar.renameFolder}",
+            "Changes the name on the mail server too."
+          ],
+          [
+            "{sidebar.moveFolder}",
+            "Puts the folder inside another one, or at the top."
+          ],
+          [
+            "{sidebar.deleteFolder}",
+            "Moves the folder and its emails to Trash."
+          ],
+          [
+            "{sidebar.folderIconColor}",
+            "Gives the folder a color in MailVault."
+          ]
+        ]
+      },
+      "warning": "A folder that is already in Trash has {sidebar.deleteFolderForever} instead. That also deletes its emails on the server, and you cannot undo it."
+    },
+    {
+      "id": "group",
+      "title": "Put accounts in groups",
+      "route": "settings=accounts&section=groups",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Then open {settings.tab.accounts} > {settings.groups.tabGroups}."
+        },
+        {
+          "text": "Select {settings.groups.newGroup}, type a name such as \"Work\", and press Enter.",
+          "mark": "button:has-text(\"{settings.groups.newGroup}\") >> nth=0",
+          "markAt": "above"
+        },
+        {
+          "text": "Drag an account to a group by the dots before its name. You can also select {settings.groups.moveTo} at the end of its row. On the computer, that shows when you point at the row.",
+          "do": [
+            {
+              "selector": ".groups-row:first-child .groups-member:first-child .groups-move",
+              "action": "click"
+            },
+            {
+              "selector": "[role=option][data-key=none]",
+              "action": "click"
+            }
+          ],
+          "mark": ".groups-row:first-child .groups-member:first-child .groups-move"
+        }
+      ],
+      "expect": ".groups-row-none .groups-member .groups-move",
+      "shot": {
+        "id": "group",
+        "alt": "The groups in the settings, each with its accounts and a list to move an account to another group",
+        "before": [
+          {
+            "selector": ".groups-row:first-child .groups-member:first-child",
+            "action": "hover"
+          }
+        ],
+        "clip": [
+          290,
+          30,
+          690,
+          580
+        ]
+      },
+      "after": "Each group has its own part of the sidebar. To change the name or color of a group, or to delete it, select its three dots. Deleting a group does not touch your accounts or emails."
+    },
+    {
+      "id": "order",
+      "title": "Change the order of your accounts",
+      "route": "thread=none",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "At the top of the sidebar, select the three dots, then {sidebar.customize.open}",
+          "do": [
+            {
+              "selector": "[data-testid=sidebar-more]",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=sidebar-more-menu] :text(\"{sidebar.customize.open}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Drag an account by its dots, or use the arrows. An account stays inside its group."
+        },
+        {
+          "text": "To hide {sidebar.allInboxes} or a shortcut, select the eye beside it."
+        },
+        {
+          "text": "Select {common.done}.",
+          "do": [
+            {
+              "selector": "[data-testid=sidebar-edit-bar] button",
+              "action": "click"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "remove",
+      "title": "Remove an account",
+      "route": "settings=accounts&section=advanced",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.accounts} and select the account."
+        },
+        {
+          "text": "Open {settings.accounts.sectionAdvanced} and select {settings.accounts.removeAccount2}.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-page] button:has-text(\"{settings.accounts.removeAccount2}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Read the message, then select {common.remove}."
+        }
+      ],
+      "expect": "[role=alertdialog] button:text-is(\"{common.remove}\")",
+      "warning": "This deletes the emails of the account from this device and from your vault. Emails on the server stay there. An email that is only in your vault is gone, so [make a backup](backup) first."
+    }
+  ],
+  "notes": [
+    "Inbox, Sent, Trash and the other special folders cannot be renamed, moved or deleted. They can hold subfolders.",
+    "On the phone, hold a finger on a folder to open its menu.",
+    "Groups, order, pins and colors belong to this device. They change nothing on your mail server."
+  ],
+  "problems": [
+    [
+      "{errors.folderExists}",
+      "Choose another name."
+    ],
+    [
+      "{errors.folderRefused}",
+      "Some servers allow no folder at that place. Try it inside another folder."
+    ],
+    [
+      "{errors.noTrashFolder}",
+      "Create a folder named Trash on the website of your mail provider."
+    ],
+    [
+      "{settings.accounts.removeBusy}",
+      "Wait until the sync or download ends."
+    ]
+  ],
+  "related": [
+    "add-account",
+    "move-archive-delete",
+    "views",
+    "backup"
+  ],
+  "evidence": [
+    "src/components/Sidebar.jsx, sidebar/FolderSelector.jsx: the plus beside the selected account",
+    "src/components/FolderContextMenu.jsx: the menu, special folders locked, only pin and color for an account that is not on screen",
+    "src/preview/longPress.js: a held finger opens the menu on the phone",
+    "src/services/workflows/folderOps.js: IMAP, JMAP bridge and Graph; delete is a move to Trash",
+    "src/components/MoveFolderDialog.jsx: another account is Premium",
+    "src/preview/transport.js: the phone bridge has no entry for create, rename, move or delete of folders",
+    "src/components/settings/views/GroupsView.jsx: new group, Move to, Edit group",
+    "src/components/sidebar/SidebarCustomize.jsx: order, eye, Done",
+    "src/components/settings/AccountSettings.jsx, settings.accounts.removeAccountExplanation",
+    "src/data/premiumFeatures.js"
+  ]
+}

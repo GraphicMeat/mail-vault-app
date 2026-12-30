@@ -1,0 +1,248 @@
+{
+  "slug": "custom-fields",
+  "summary": "A field is a place for your own note on an email, such as a due date, a client or a status.",
+  "for": "You want to write down when an email is due, or which client it is about, beside the email itself.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "custom field",
+    "due date",
+    "status",
+    "client name",
+    "note on an email",
+    "property",
+    "column",
+    "metadata",
+    "drop-down",
+    "project"
+  ],
+  "tasks": [
+    {
+      "id": "add",
+      "title": "Add a field",
+      "intro": "Do this once. The field then shows on every email of the account.",
+      "route": "settings=mail-preferences&section=fields&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.navigation.mailPreferences} > {fields.section}."
+        },
+        {
+          "text": "Under {fields.newName}, type a name, for example \"Project\".",
+          "do": [
+            {
+              "selector": "[data-testid=new-field-name]",
+              "action": "fill",
+              "value": "Project"
+            }
+          ],
+          "mark": "[data-testid=new-field-name]",
+          "markAt": "middle"
+        },
+        {
+          "text": "Under {fields.newKind}, choose what it holds. See the table below.",
+          "mark": "[data-testid=new-field-kind]",
+          "markAt": "above"
+        },
+        {
+          "text": "Select {fields.add}.",
+          "do": [
+            {
+              "selector": "button:has-text(\"{fields.add}\") >> nth=0",
+              "action": "click"
+            }
+          ],
+          "mark": "button:has-text(\"{fields.add}\") >> nth=0",
+          "markAt": "above"
+        },
+        {
+          "text": "For {fields.kind.select} and {fields.kind.multi_select}, type each choice under {fields.newOption} and select {settings.accounts.aliases.add}."
+        }
+      ],
+      "expect": "[data-testid=settings-page] input[value]:not([value=\"\"]) >> nth=3",
+      "shot": {
+        "id": "add",
+        "alt": "The fields in the settings, with the new field Project, and below it the boxes for the next one: name, kind and Add field",
+        "before": [
+          {
+            "selector": "[data-testid=copy-from-account]",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ],
+        "clip": [
+          290,
+          30,
+          690,
+          580
+        ]
+      },
+      "table": {
+        "head": [
+          "Kind",
+          "Good for"
+        ],
+        "rows": [
+          [
+            "{fields.kind.select}",
+            "One value from your own list, such as a status"
+          ],
+          [
+            "{fields.kind.multi_select}",
+            "More than one value from your list"
+          ],
+          [
+            "{fields.kind.date}",
+            "A due date"
+          ],
+          [
+            "{fields.kind.checkbox}",
+            "Yes or no, such as \"Paid\""
+          ],
+          [
+            "{fields.kind.text}",
+            "Any short text, such as a client or a number"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "fill",
+      "title": "Fill in a field on an email",
+      "route": "thread=launch",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "Open the email."
+        },
+        {
+          "text": "Find the fields at the top of it. On the phone, select {fields.section} there first."
+        },
+        {
+          "text": "Choose or type a value.",
+          "do": [
+            {
+              "selector": "[data-testid=field-input-ref-0] >> nth=0",
+              "action": "fill",
+              "value": "Skewer"
+            },
+            {
+              "selector": "[data-testid=field-input-ref-0] >> nth=0",
+              "action": "press",
+              "value": "Tab"
+            }
+          ],
+          "mark": "[data-testid=field-input-ref-0]",
+          "markAt": "middle"
+        }
+      ],
+      "expect": "[data-testid=field-input-ref-0]",
+      "shot": {
+        "id": "fill",
+        "alt": "An open email with three fields at the top: a status, a due date and a client",
+        "before": [
+          {
+            "selector": "[data-testid=field-input-ref-0] >> nth=0",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ],
+        "clip": [
+          400,
+          0,
+          600,
+          640
+        ]
+      },
+      "after": "There is no save button. Text is saved when you leave the box. In a conversation, each email has its own values. To empty a choice, choose {fields.noValue}."
+    },
+    {
+      "id": "use",
+      "title": "See emails by a field",
+      "steps": [
+        {
+          "text": "Make a view, or open one to change it. See [Save a search as a view](views)."
+        },
+        {
+          "text": "To keep only some emails, open {views.filter.more} and choose a value for the field."
+        },
+        {
+          "text": "To sort the list into parts, choose the field under {views.filter.group}."
+        },
+        {
+          "text": "Select {common.save}."
+        }
+      ]
+    },
+    {
+      "id": "edit",
+      "title": "Change, move or delete a field",
+      "route": "settings=mail-preferences&section=fields&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.navigation.mailPreferences} > {fields.section}."
+        },
+        {
+          "text": "To change a name, select it and type a new one."
+        },
+        {
+          "text": "To change the order, use the arrows."
+        },
+        {
+          "text": "To use the field in all your accounts, select {fields.scope.account}. It then says {fields.scope.global}."
+        },
+        {
+          "text": "To delete the field, select the bin, then {fields.deleteConfirm}."
+        }
+      ],
+      "warning": "Deleting a field also deletes what you wrote in it, on every email. You cannot undo this."
+    },
+    {
+      "id": "copy",
+      "title": "Use the same fields in another account",
+      "steps": [
+        {
+          "text": "On the same page, choose the account that needs the fields."
+        },
+        {
+          "text": "Under {fields.copyFrom}, choose the account that has them."
+        },
+        {
+          "text": "Tick the fields and select {fields.copyRun}."
+        }
+      ],
+      "after": "This copies the fields, not the values. A field whose name the account already has is left out."
+    }
+  ],
+  "notes": [
+    "Fields stay on this device. They are never written into the email or sent to your mail server, and the sender cannot see them.",
+    "The computer and the phone do not keep fields in step. When you [set up a new phone](phone-setup), it gets a copy of your fields and as many values as fit.",
+    "The list of emails does not show fields. For a mark you can see there, [use a tag](tags)."
+  ],
+  "related": [
+    "tags",
+    "views",
+    "notes",
+    "phone-setup"
+  ],
+  "evidence": [
+    "src/components/settings/views/FieldsView.jsx, src/components/fields/FieldViews.jsx: name, kind, choices, order, scope, delete, copy",
+    "src/components/settings/settingsManifest.js: Fields is advanced; ON_PHONE has fields.*",
+    "src/components/FieldStrip.jsx: at the top of the open email, folded under Fields on the phone; text saved on blur",
+    "src/stores/fieldStore.js copyFields; src-core/src/app_db/fields.rs: definitions only, a name in use is skipped or refused",
+    "src/components/settings/views/ViewEditorView.jsx: view-field-*, view-group",
+    "src-core/src/transfer/phone/fields.rs: definitions and as many values as fit go to a new phone",
+    "src/data/premiumFeatures.js: not listed; fields.explainer: stored on this device"
+  ]
+}

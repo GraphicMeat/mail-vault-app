@@ -1,0 +1,22 @@
+{
+ "A focus session covers MailVault for a set time and holds its notifications, so email cannot distract you.": "专注时段会在你设定的时间内遮住 MailVault 并暂停它的通知，让邮件不打扰你。",
+ "You want to work on something else without looking at your email.": "你想专心做别的事，不去看邮件。",
+ "At the bottom of the sidebar, select {focus.title}. On the phone, select the three lines at the top first.": "在侧边栏底部点击{focus.title}。在手机上，先点击顶部的三条横线。",
+ "Choose how long. For another time, type 1 to 480 minutes beside {focus.custom}.": "选择时长。需要其他时长时，在{focus.custom}旁边输入 1 到 480 分钟。",
+ "Choose a {focus.scene}, the picture you see while the timer runs.": "选择一个{focus.scene}，也就是计时期间显示的画面。",
+ "Select {bulk.ops.start}.": "点击{bulk.ops.start}。",
+ "The Focus session window with the choices of time and scene, and the Start button": "“专注时段”窗口，包含时长和场景选项，以及开始按钮",
+ "Start a session": "开始专注",
+ "MailVault is covered until the time is up. Your other apps work as usual.": "时间结束之前，MailVault 会一直被遮住。其他应用照常使用。",
+ "Under the timer, select {focus.unlockEarly}.": "在计时器下方点击{focus.unlockEarly}。",
+ "Select {focus.unlockAnyway}. To stay in the session, select {focus.keepGoing}.": "点击{focus.unlockAnyway}。要留在专注时段中，点击{focus.keepGoing}。",
+ "MailVault covered by the timer and a picture of a small farm, with the link Unlock early": "MailVault 被计时器和一幅小农场的画面遮住，下方有“提前解锁”链接",
+ "Stop before the end": "提前结束",
+ "MailVault keeps checking for email during the session. When it ends, the notifications arrive. More than three come as one.": "专注期间，MailVault 仍会检查新邮件。结束后，通知会一起到达。超过三条时会合并成一条。",
+ "If you close MailVault, the timer keeps running. MailVault is still covered when you open it again.": "即使关闭 MailVault，计时也会继续。再次打开时，它仍然是遮住的。",
+ "If you quit MailVault during the session, the notifications that waited come when the session is over and MailVault is open again.": "如果专注期间退出 MailVault，等待中的通知会在专注结束、MailVault 重新打开后送达。",
+ "The phone also holds new-email notifications while MailVault is closed. You get them the next time it checks after the session.": "手机在 MailVault 关闭时也会暂停新邮件通知。专注结束后，手机下次检查邮件时你会收到。",
+ "A focus session does not change the Focus or Do Not Disturb mode of your device.": "专注时段不会改变设备自带的专注模式或勿扰模式。",
+ "Select {common.upgrade}, or start the free trial. See [Get Premium](premium).": "点击{common.upgrade}，或开始免费试用。请看[购买高级版](premium)。",
+ "A session is running. Wait for the timer or select {focus.unlockEarly}.": "有专注时段正在进行。请等计时结束，或点击{focus.unlockEarly}。"
+}

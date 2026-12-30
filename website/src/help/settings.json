@@ -1,0 +1,275 @@
+{
+  "slug": "settings",
+  "summary": "See what every settings page holds, and find any setting by its name.",
+  "for": "You want to change how MailVault works, but do not know where the setting is.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "preferences",
+    "options",
+    "configuration",
+    "gear",
+    "advanced settings",
+    "missing setting",
+    "hidden page",
+    "where is",
+    "change language"
+  ],
+  "tasks": [
+    {
+      "id": "find",
+      "title": "Find a setting",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Select the gear, {settings.section.settings}, at the top of the window or the phone screen.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{settings.section.settings}\"] >> visible=true",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type a word in {settings.navigation.searchSetting}.",
+          "mark": "input[placeholder=\"{settings.navigation.searchSetting}\"] >> visible=true",
+          "do": [
+            {
+              "selector": "input[placeholder=\"{settings.navigation.searchSetting}\"] >> visible=true",
+              "action": "fill",
+              "value": "MailVault"
+            }
+          ]
+        },
+        {
+          "text": "Select a result. MailVault opens the page at that setting."
+        }
+      ],
+      "expect": ".settings-search-result >> visible=true >> nth=0",
+      "shot": {
+        "id": "search",
+        "alt": "The settings window with a word in the search box and the settings that match it below",
+        "clip": [
+          16,
+          32,
+          265,
+          575
+        ]
+      },
+      "after": "The search also finds settings on the advanced pages."
+    },
+    {
+      "id": "advanced",
+      "title": "Show all pages",
+      "route": "thread=none",
+      "intro": "At first, MailVault shows only the pages that most people need.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings}.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{settings.section.settings}\"] >> visible=true",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Turn on {settings.mode.showAdvanced}. It is below the list of pages. On the phone, it is above the list."
+        }
+      ],
+      "expect": "text=\"{settings.mode.showAdvanced}\" >> visible=true",
+      "after": "In the tables below, a star (*) marks each page that needs this switch."
+    },
+    {
+      "id": "general",
+      "title": "Change how MailVault looks and works",
+      "steps": [],
+      "intro": "These pages are under {settings.navigation.general}. While the advanced pages are hidden, {settings.navigation.mailPreferences} is called {settings.mode.mail} and shows fewer settings.",
+      "table": {
+        "head": [
+          "Page",
+          "What it holds",
+          "Read more"
+        ],
+        "rows": [
+          [
+            "{settings.appearance.appearance}",
+            "Colors, text, window, sidebar, message list, reading, dates, {quickActions.title}",
+            "[Appearance](appearance), [quick actions](quick-actions)"
+          ],
+          [
+            "{settings.navigation.mailPreferences}",
+            "{generalSettings.behavior}, {fields.section}, {settings.notifications.notifications}, {shortcuts.keyboardShortcuts}, {settings.language.tab}",
+            "[Notifications](notifications), [custom fields](custom-fields), [shortcuts](keyboard-shortcuts)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "accounts",
+      "title": "Set up accounts and devices",
+      "steps": [],
+      "intro": "These pages are under {settings.navigation.accountsImport}.",
+      "table": {
+        "head": [
+          "Page",
+          "What it holds",
+          "Read more"
+        ],
+        "rows": [
+          [
+            "{settings.tab.accounts}",
+            "Name, signature, other addresses, server, {settings.groups.tabGroups}",
+            "[Add an account](add-account), [signatures](signatures)"
+          ],
+          [
+            "{settings.accounts.tabDevices}",
+            "Connect a phone, copy your settings",
+            "[Set up your phone](phone-setup)"
+          ],
+          [
+            "{settings.tab.templates} *",
+            "Texts that you use again",
+            "[Templates](templates)"
+          ],
+          [
+            "{settings.tab.migration} *",
+            "Move email in from another app. Computer only.",
+            "[Import email](import-mail)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "organize",
+      "title": "Organize your email",
+      "steps": [],
+      "intro": "These pages are under {settings.navigation.organize}.",
+      "table": {
+        "head": [
+          "Page",
+          "What it holds",
+          "Read more"
+        ],
+        "rows": [
+          [
+            "{views.section} *",
+            "Saved lists of email",
+            "[Views](views)"
+          ],
+          [
+            "{autoTag.tabLabel} *",
+            "Rules that add tags",
+            "[Tags](tags)"
+          ],
+          [
+            "{settings.tab.aiProviders} *",
+            "The AI service that you use",
+            "[AI writing](ai-writing)"
+          ],
+          [
+            "{unsubscribe.tabLabel} *",
+            "Newsletters that you can stop",
+            "[Unsubscribe](unsubscribe)"
+          ],
+          [
+            "{settings.tab.cleanup} *",
+            "Remove old email. Computer only.",
+            "[Clean up](cleanup)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "vault",
+      "title": "Keep and protect your email",
+      "steps": [],
+      "intro": "These pages are under {settings.navigation.vaultPrivacy}.",
+      "table": {
+        "head": [
+          "Page",
+          "What it holds",
+          "Read more"
+        ],
+        "rows": [
+          [
+            "{settings.tab.storage} *",
+            "What is saved on this device, {settings.tab.dataUsage}",
+            "[Your vault](vault-and-offline)"
+          ],
+          [
+            "{settings.tab.backup}",
+            "Backup times and places, restore. Computer only.",
+            "[Backup](backup), [restore](restore)"
+          ],
+          [
+            "{settings.tab.portable} *",
+            "MailVault on a USB drive. Computer only.",
+            "[Portable drive](portable-drive)"
+          ],
+          [
+            "{settings.tab.timeCapsule} *",
+            "Your mailbox on an earlier day. Computer only.",
+            "[Time Capsule](time-capsule)"
+          ],
+          [
+            "{settings.tab.privacySecurity} *",
+            "{settings.tab.security}, {settings.tab.tracking}, {pgp.tab}, {settings.tab.networkActivity}",
+            "[Privacy](privacy), [encryption](encryption)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "help",
+      "title": "Manage Premium and get help",
+      "steps": [],
+      "intro": "These pages are at the end of the list.",
+      "table": {
+        "head": [
+          "Page",
+          "What it holds",
+          "Read more"
+        ],
+        "rows": [
+          [
+            "{settings.tab.billing}",
+            "Your Premium plan and devices",
+            "[Premium](premium)"
+          ],
+          [
+            "{settings.tab.diagnostics} *",
+            "Actions that wait, {settings.tab.logs}",
+            "[Solve a problem](troubleshooting)"
+          ],
+          [
+            "{settings.tab.help}",
+            "Contact, tips, {settings.help.reportBug2}",
+            "[Solve a problem](troubleshooting)"
+          ]
+        ]
+      }
+    }
+  ],
+  "notes": [
+    "To change the language, search for {settings.language.tab}. You do not need the advanced pages for it.",
+    "On the phone, {settings.desktopMore.title} lists what only the computer can do."
+  ],
+  "related": [
+    "get-around",
+    "appearance",
+    "premium",
+    "troubleshooting"
+  ],
+  "evidence": [
+    "src/components/settings/settingsManifest.js: sections, regular pages, phone names",
+    "src/components/SettingsPage.jsx: search, results that open advanced pages, the switch",
+    "src/components/SettingsPage.jsx:97: Language is a row of Appearance while advanced pages are hidden"
+  ]
+}

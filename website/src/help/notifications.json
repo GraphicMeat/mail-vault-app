@@ -1,0 +1,236 @@
+{
+  "slug": "notifications",
+  "summary": "Choose when MailVault tells you about new email, and when it stays quiet.",
+  "for": "You want fewer notifications, or you miss some that matter.",
+  "plan": "Free.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "alerts",
+    "sound",
+    "mute",
+    "do not disturb",
+    "night",
+    "badge",
+    "vip",
+    "banner",
+    "verification code",
+    "push"
+  ],
+  "tasks": [
+    {
+      "id": "on",
+      "title": "Turn notifications on or off",
+      "route": "settings=mail-preferences&section=notifications&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Select {settings.navigation.mailPreferences}, then {settings.notifications.notifications}."
+        },
+        {
+          "text": "On the computer, use {settings.notifications.enableDesktopNotifications}. On the phone, use {mobile.settings.notifyToggle}.",
+          "mark": "[data-testid=settings-notifications] label:has([role=switch]) >> nth=0"
+        },
+        {
+          "text": "To hide the sender and subject in notifications, turn off {settings.notifications.showEmailPreview}.",
+          "mark": "[data-testid=settings-notifications] label:has([role=switch]) >> nth=1",
+          "do": [
+            {
+              "selector": "[data-testid=settings-notifications] label:has([role=switch]) >> nth=1",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "expect": "[data-testid=settings-notifications] [aria-label=\"{settings.notifications.showEmailPreview}\"]:not(:checked)",
+      "after": "Your phone or computer may also ask if MailVault can send notifications. Allow it."
+    },
+    {
+      "id": "quiet",
+      "title": "Set quiet hours",
+      "route": "settings=mail-preferences&section=notifications&thread=none",
+      "steps": [
+        {
+          "text": "On the same page, find {settings.notifications.perAccountSettings}."
+        },
+        {
+          "text": "Select the small arrow beside the account.",
+          "do": [
+            {
+              "selector": "button[title=\"{settings.notifications.configureFolders}\"] >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Turn on {notifyPolicy.quietHours.title}.",
+          "do": [
+            {
+              "selector": "label:has([aria-label=\"{notifyPolicy.quietHours.title}\"])",
+              "action": "click"
+            }
+          ],
+          "mark": "label:has([aria-label=\"{notifyPolicy.quietHours.title}\"])"
+        },
+        {
+          "text": "Set the start and end time. The end can be the next morning.",
+          "mark": "text=\"{common.rangeFrom}\""
+        }
+      ],
+      "expect": "text=\"{common.rangeFrom}\"",
+      "shot": {
+        "id": "quiet",
+        "alt": "One account opened in the notification settings, with its folders and quiet hours from evening to morning",
+        "before": [
+          {
+            "selector": "text=\"{notifyPolicy.quietHours.hint}\"",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ],
+        "clip": [
+          280,
+          30,
+          704,
+          580
+        ]
+      },
+      "after": "Quiet hours are for one account, so repeat this for each. The email still arrives. No notification follows when quiet hours end."
+    },
+    {
+      "id": "priority",
+      "title": "Always hear about one person",
+      "route": "settings=mail-preferences&section=notifications&thread=none",
+      "steps": [
+        {
+          "text": "On the same page, find {notifyPolicy.allowlist.title}."
+        },
+        {
+          "text": "Type the email address. For a whole company, type the part after the @.",
+          "do": [
+            {
+              "selector": "input[aria-label=\"{notifyPolicy.allowlist.placeholder}\"]",
+              "action": "fill",
+              "value": "ana@studio.example"
+            }
+          ]
+        },
+        {
+          "text": "Select {notifyPolicy.allowlist.add}.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-notification-allowlist] button:has-text(\"{notifyPolicy.allowlist.add}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "To keep this person quiet at night too, turn off {notifyPolicy.allowlist.throughQuietHours}.",
+          "mark": "[data-testid=settings-notification-allowlist] label:has-text(\"{notifyPolicy.allowlist.throughQuietHours}\")",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-testid=settings-notification-allowlist] >> text=\"ana@studio.example\"",
+      "after": "You hear about this person even when the account is muted. Turning off all notifications or starting a [focus session](focus) stops these too."
+    },
+    {
+      "id": "sound",
+      "title": "Change the sound on a Mac",
+      "devices": [
+        "computer"
+      ],
+      "route": "settings=mail-preferences&section=notifications&thread=none",
+      "steps": [
+        {
+          "text": "On the same page, choose a sound under {settings.notifications.newEmailSound}. For silence, choose {settings.notifications.soundOff}."
+        },
+        {
+          "text": "To hear it, select {settings.notifications.previewSound}."
+        }
+      ],
+      "expect": "text=\"{settings.notifications.newEmailSound}\"",
+      "after": "On the phone, this list only plays a sample, but {settings.notifications.soundOff} silences notifications too. Change the sound in the phone's own settings."
+    },
+    {
+      "id": "code",
+      "title": "Use a sign-in code",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "When a code arrives in your Inbox, MailVault shows it in a corner of the window."
+        },
+        {
+          "text": "Select {codeBubble.copy} and paste the code where you need it."
+        },
+        {
+          "text": "To also delete the email, select {codeBubble.copyDelete} instead."
+        }
+      ],
+      "after": "The code leaves the corner after 10 minutes. The email stays."
+    }
+  ],
+  "notes": [
+    "On the phone, notifications come while MailVault is closed. The phone decides when to check, at best about every 15 minutes.",
+    "To stop one account only, turn off the switch beside its name.",
+    "On a Mac and iPhone, {settings.notifications.showBadgeCount} puts a number on the app icon."
+  ],
+  "settings": [
+    [
+      "{settings.notifications.badgeShows}",
+      "{settings.navigation.mailPreferences} > {settings.notifications.notifications}",
+      "Counts unread email or all email. Mac and iPhone."
+    ],
+    [
+      "{settings.notifications.backupNotifications}",
+      "Same page",
+      "Tells you when a backup ends or fails. Computer only."
+    ],
+    [
+      "{notifyPolicy.log.title}",
+      "Same page",
+      "Shows why an email did or did not notify you. Computer only."
+    ],
+    [
+      "{notifyPolicy.views.title}",
+      "Same page",
+      "Chooses for each [view](views) where its new email notifies: the computer, the phone, both or neither. The quietest view wins, but {notifyPolicy.allowlist.title} always notify."
+    ]
+  ],
+  "problems": [
+    [
+      "{notifyPolicy.reason.quietHours}",
+      "Shown in {notifyPolicy.log.title}. Change the hours, or add the sender to {notifyPolicy.allowlist.title}."
+    ],
+    [
+      "{notifyPolicy.reason.folderNotWatched}",
+      "Open the account on this page and tick the folder."
+    ],
+    [
+      "{settings.notifications.soundPreviewFailed}",
+      "Choose another sound."
+    ]
+  ],
+  "related": [
+    "focus",
+    "follow-up",
+    "settings"
+  ],
+  "evidence": [
+    "src/components/settings/views/NotificationsView.jsx, NotificationSettings.jsx: all controls; sound choice on Mac and phone",
+    "src/components/settings/settingsManifest.js REGULAR_SETTINGS: only the switch and the sound without advanced settings",
+    "src-core/src/notify_policy.rs decide: focus and the main switch first, then priority senders, quiet hours, account, folder; quiet hours may cross midnight",
+    "src-mobile-engine/src/background.rs: no backlog after quiet hours; BackgroundFetchWorker.kt and Background.swift: 15 minutes at the earliest",
+    "src/components/CodeBubble.jsx, src/stores/codeBubbleStore.js: 10 minutes; src-daemon/src/arrival.rs: Inbox only",
+    "src-tauri/src/os_integration.rs set_badge_count: Mac only; Notifier.kt: the badge is iOS's",
+    "Phone: nothing in the mobile engine offers the code bubble",
+    "src/components/settings/views/NotificationsView.jsx, src-core/src/notify_policy.rs: per view, the quietest wins"
+  ]
+}

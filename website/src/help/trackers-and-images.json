@@ -1,0 +1,98 @@
+{
+  "slug": "trackers-and-images",
+  "summary": "Hidden images in an email can tell the sender that you opened it. MailVault finds them, and can keep them from loading.",
+  "for": "You do not want companies to know when you read an email, how often, and roughly where you are.",
+  "plan": "Seeing trackers and asking before images load are free. Blocking trackers is Premium.",
+  "platforms": ["Mac", "Windows", "Linux", "iPhone", "Android"],
+  "aliases": ["tracking pixel", "read receipt", "spy pixel", "remote images", "block images", "load images", "pictures not showing", "external content", "eye icon"],
+  "tasks": [
+    {
+      "id": "load",
+      "title": "Show the images of one email",
+      "intro": "If images are missing, MailVault held them back. A bar above the text says {viewer.externalContentNotLoaded}",
+      "route": "profile=media&thread=external",
+      "steps": [
+        { "text": "Open the email." },
+        {
+          "text": "In the bar, select {viewer.loadExternalContent}.",
+          "do": [{ "selector": "[data-testid=load-external-content] >> nth=0", "action": "click" }]
+        }
+      ],
+      "after": "The images load for this email only. MailVault asks again after you restart it."
+    },
+    {
+      "id": "ask",
+      "title": "Ask before images load",
+      "intro": "This stops every image that is stored on the internet, so opening the email tells the sender nothing. Free.",
+      "route": "settings=security",
+      "steps": [
+        { "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}." },
+        { "text": "Open {settings.tab.privacySecurity} > {settings.tab.security}." },
+        {
+          "text": "Turn on {settings.security.askBeforeExternalContent}.",
+          "mark": "[role=switch][aria-label=\"{settings.security.askBeforeExternalContent}\"]",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[role=switch][aria-label=\"{settings.security.askBeforeExternalContent}\"]",
+      "after": "On the phone this is on from the start. On the computer it is off until you turn it on.",
+      "shot": {
+        "id": "ask",
+        "alt": "The security settings with the switch that makes MailVault ask before it loads external content",
+        "clip": [275, 40, 700, 440]
+      }
+    },
+    {
+      "id": "block",
+      "title": "Block trackers and keep the other images",
+      "intro": "Premium. MailVault removes hidden images and known trackers before it shows the email. Other images still load.",
+      "route": "settings=tracking",
+      "steps": [
+        { "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}." },
+        { "text": "Open {settings.tab.privacySecurity} > {settings.tab.tracking}." },
+        {
+          "text": "Turn on {settings.tracking.blockTrackingPixels}. With Premium it is on from the start.",
+          "mark": "[role=switch][aria-label=\"{settings.tracking.blockTrackingPixels}\"]"
+        }
+      ],
+      "expect": "[role=switch][aria-label=\"{settings.tracking.blockTrackingPixels}\"]",
+      "shot": {
+        "id": "block",
+        "alt": "The tracker settings with the switch for blocking tracking pixels, above a comparison of an email before and after",
+        "clip": [275, 40, 700, 440]
+      }
+    },
+    {
+      "id": "who",
+      "title": "See who tracks you",
+      "steps": [
+        { "text": "Look for an eye beside the subject, in the list or in the open email. An open eye means the email has a tracker." },
+        { "text": "Select the eye. MailVault lists the companies behind the trackers." }
+      ],
+      "after": "A crossed-out eye means MailVault removed the tracker."
+    }
+  ],
+  "notes": [
+    "A sender can also learn from a normal image that you opened the email. Only {settings.security.askBeforeExternalContent} stops that.",
+    "The eye shows that a tracker is in the email. If the bar says that external content is not loaded, the tracker has not run.",
+    "MailVault finds trackers with a list inside the app. It does not send your email anywhere for this.",
+    "In the list, the eye appears only for emails whose text is already on this device.",
+    "Images that are part of the email itself always show."
+  ],
+  "settings": [
+    ["{settings.security.askBeforeExternalContent}", "{settings.section.settings} > {settings.tab.privacySecurity} > {settings.tab.security}", "Holds back all images from the internet until you ask for them. Advanced setting."],
+    ["{settings.tracking.blockTrackingPixels}", "{settings.section.settings} > {settings.tab.privacySecurity} > {settings.tab.tracking}", "Removes trackers and leaves other images. Premium. Advanced setting."]
+  ],
+  "problems": [
+    ["{viewer.externalContentNotLoaded}", "Select {viewer.loadExternalContent} if you trust the sender."]
+  ],
+  "related": ["privacy", "link-safety", "sender-checks", "unsubscribe"],
+  "evidence": [
+    "Ask before loading, off on the computer: src/stores/settingsStore.js holdExternalContent",
+    "On on the phone: src/mobile/prefs.js, src-mobile-engine/src/settings.rs",
+    "Blocking is Premium, detection free: src/data/premiumFeatures.js tracker-blocking, settingsStore isTrackerBlockingActive",
+    "Eye and its window: src/components/TrackerAlertIcon.jsx",
+    "Known and invisible images: src-core/src/body_scan",
+    "Bar and button: data-testid external-content-bar, load-external-content"
+  ]
+}

@@ -99,14 +99,14 @@
       "replace": "Guides, answers and articles in one place.</p><p>New: <a href=\"/help/\">step-by-step guides with pictures</a> for the computer and the phone.</p>",
       "block": "New: <a href=\"/help/\">step-by-step guides with pictures</a> for the computer and the phone.",
       "translations": {
-        "de": "Neu: <a href=\"/help/\">Schritt-für-Schritt-Anleitungen mit Bildern</a> für Computer und Smartphone (auf Englisch).",
-        "es": "Nuevo: <a href=\"/help/\">guías paso a paso con imágenes</a> para el ordenador y el teléfono (en inglés).",
-        "fr": "Nouveau : <a href=\"/help/\">guides pas à pas illustrés</a> pour l’ordinateur et le téléphone (en anglais).",
-        "it": "Novità: <a href=\"/help/\">guide passo passo con immagini</a> per computer e telefono (in inglese).",
-        "ja": "新着：<a href=\"/help/\">画像付きの手順ガイド</a>（コンピュータとスマートフォン、英語）。",
-        "ko": "새 소식: <a href=\"/help/\">그림이 있는 단계별 안내</a> (컴퓨터와 휴대폰, 영어).",
-        "pt-br": "Novo: <a href=\"/help/\">guias passo a passo com imagens</a> para o computador e o celular (em inglês).",
-        "zh": "新增：<a href=\"/help/\">带图片的分步指南</a>，适用于电脑和手机（英文）。"
+        "de": "Neu: <a href=\"/help/\">Schritt-für-Schritt-Anleitungen mit Bildern</a> für Computer und Smartphone.",
+        "es": "Nuevo: <a href=\"/help/\">guías paso a paso con imágenes</a> para el ordenador y el teléfono.",
+        "fr": "Nouveau : <a href=\"/help/\">guides pas à pas illustrés</a> pour l’ordinateur et le téléphone.",
+        "it": "Novità: <a href=\"/help/\">guide passo passo con immagini</a> per computer e telefono.",
+        "ja": "新着：<a href=\"/help/\">画像付きの手順ガイド</a>（コンピュータとスマートフォン）。",
+        "ko": "새 소식: <a href=\"/help/\">그림이 있는 단계별 안내</a> (컴퓨터와 휴대폰).",
+        "pt-br": "Novo: <a href=\"/help/\">guias passo a passo com imagens</a> para o computador e o celular.",
+        "zh": "新增：<a href=\"/help/\">带图片的分步指南</a>，适用于电脑和手机。"
       }
     },
     {

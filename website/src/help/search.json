@@ -83,16 +83,16 @@
         },
         {
           "text": "Choose a folder, a sender, a date, or {search.hasAttachments}. The results change at once.",
-          "mark": "text=\"Date range\"",
+          "mark": "text=\"{search.dateRange}\"",
           "markAt": "middle"
         },
         {
           "text": "To see the results, select {search.search}. To start again, select {search.clearAllFilters}.",
-          "mark": "text=\"Clear all filters\"",
+          "mark": "text=\"{search.clearAllFilters}\"",
           "markAt": "text"
         }
       ],
-      "expect": "text=\"Date range\"",
+      "expect": "text=\"{search.dateRange}\"",
       "shot": {
         "id": "filters",
         "alt": "The Search Filters panel with mail location, folder, sender, date range, attachments and stars",

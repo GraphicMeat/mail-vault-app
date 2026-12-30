@@ -1,0 +1,137 @@
+{
+  "slug": "unsubscribe",
+  "summary": "Stop newsletters from the email itself, or go through all senders in one list.",
+  "for": "You get newsletters and offers you no longer read, and you want them to stop.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "newsletter",
+    "mailing list",
+    "stop emails",
+    "too many emails",
+    "promotions",
+    "opt out",
+    "subscriptions",
+    "marketing email"
+  ],
+  "tasks": [
+    {
+      "id": "email",
+      "title": "Unsubscribe from an open email",
+      "steps": [
+        {
+          "text": "Open the newsletter."
+        },
+        {
+          "text": "Beside the sender's name, select {unsubscribe.action}."
+        },
+        {
+          "text": "Select {unsubscribe.action} again to confirm."
+        }
+      ],
+      "after": "The button shows only when the newsletter tells email apps how to stop it. If it is missing, look for a link at the end of the email."
+    },
+    {
+      "id": "list",
+      "title": "Go through all your newsletters",
+      "route": "settings=unsubscribe",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Select {unsubscribe.tabLabel}. The senders are listed with the number of emails and the date of the last one."
+        },
+        {
+          "text": "If you have several accounts, choose one above the list."
+        },
+        {
+          "text": "Beside a sender, select {unsubscribe.action}.",
+          "mark": "[data-testid=unsubscribe-sender]",
+          "markAt": "above"
+        },
+        {
+          "text": "Select {unsubscribe.action} to confirm."
+        }
+      ],
+      "expect": "[data-testid=unsubscribe-sender]",
+      "after": "What happens next depends on the sender.",
+      "table": {
+        "head": [
+          "What the sender offers",
+          "What happens"
+        ],
+        "rows": [
+          [
+            "{unsubscribe.methodOneClick}",
+            "MailVault sends it. You are done."
+          ],
+          [
+            "{unsubscribe.methodLink}",
+            "The sender's page opens in your web browser. Finish there."
+          ],
+          [
+            "{unsubscribe.methodEmail}",
+            "A prepared email opens. Send it."
+          ]
+        ]
+      },
+      "shot": {
+        "id": "list",
+        "alt": "The list of newsletter senders with number of emails, last date, method and a button for each",
+        "clip": [
+          275,
+          40,
+          700,
+          550
+        ]
+      }
+    },
+    {
+      "id": "confirm",
+      "title": "Check what you stopped",
+      "route": "settings=unsubscribe",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {unsubscribe.tabLabel}."
+        },
+        {
+          "text": "Look under {unsubscribe.history}. Each line shows the sender, the date and the result."
+        }
+      ],
+      "after": "{unsubscribe.statusOpened} means a web page or an email opened. MailVault cannot see whether you finished there. {unsubscribe.statusFailed} means the request did not arrive. Try again."
+    }
+  ],
+  "notes": [
+    "Emails you already have stay where they are. To remove them, see [Clean up old email](cleanup).",
+    "Do not unsubscribe from spam. It tells the sender that someone reads your address. Mark it as spam.",
+    "The list shows senders of emails MailVault already knows on this device. Older newsletters may be missing.",
+    "Outlook and Microsoft 365 accounts can show few senders or none in the list. Unsubscribe from the open email there.",
+    "A sender that writes again after you unsubscribed comes back to the list."
+  ],
+  "problems": [
+    [
+      "{unsubscribe.empty}",
+      "Open the newsletter and unsubscribe there, or choose another account above the list."
+    ]
+  ],
+  "related": [
+    "cleanup",
+    "trackers-and-images",
+    "sender-checks"
+  ],
+  "evidence": [
+    "Button beside the sender: src/components/email/EmailSenderInfo.jsx data-testid sender-unsubscribe",
+    "One request, web page or email: src-core unsubscribe method choice, one-click needs a DKIM pass",
+    "List and history: daemon methods unsubscribe.senders and unsubscribe.history",
+    "Microsoft Graph lists carry no List-Unsubscribe header: src-core/src/graph.rs message fetch",
+    "Advanced page: src/components/settings/settingsManifest.js",
+    "Free: no entry in src/data/premiumFeatures.js"
+  ]
+}

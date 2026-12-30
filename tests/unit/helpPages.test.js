@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { FEATURES } from '../../src/mobile/featureParity.js';
 import { versionGreater } from '../../scripts/release-pending.mjs';
-import { loadHelp, renderPage, renderHub, lint, labels, isDue } from '../../scripts/build-help.mjs';
+import { loadHelp, renderPage, renderHub, lint, labels, isDue, texts, lintWords, LANGUAGES } from '../../scripts/build-help.mjs';
 
 const { map, pages } = loadHelp();
 const slugs = map.sections.flatMap(s => s.pages.map(p => p.slug));
@@ -30,9 +30,9 @@ describe('help pages', () => {
   // The pages tell of the next version, so bump-version.sh builds them into the website at that release.
   it('keeps the pages off the website until the version they describe', () => {
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
-    for (const page of pages) {
-      const file = `website/help/${page.slug}.html`;
-      if (isDue(version)) expect(readFileSync(file, 'utf8')).toBe(renderPage(page));
+    for (const dir of ['', ...LANGUAGES]) for (const page of pages) {
+      const file = `website/${dir && dir + '/'}help/${page.slug}.html`;
+      if (isDue(version)) expect(readFileSync(file, 'utf8')).toBe(renderPage(page, dir));
       else expect(existsSync(file), file).toBe(false);
     }
   });
@@ -54,6 +54,14 @@ describe('help pages', () => {
     }
   });
 
+  it.each(LANGUAGES)('is complete in %s, pictures included', dir => {
+    expect(lintWords(dir, [...new Set([...texts(), ...pages.flatMap(p => texts(p))])])).toEqual([]);
+    for (const html of [renderHub(dir), ...pages.map(p => renderPage(p, dir))]) {
+      expect(html).toContain(`href="/${dir}/help/`);
+      for (const [, src] of html.matchAll(/(?:src|srcset)="(\/assets\/help\/[^"]+)"/g)) expect(existsSync('website' + src), src).toBe(true);
+    }
+  });
+
   it('knows when a version is due', () => {
     expect(isDue('2.28.9', '2.29.0')).toBe(false);
     expect(isDue('2.29.0', '2.29.0')).toBe(true);
@@ -62,6 +70,12 @@ describe('help pages', () => {
 
   it('fails on a label the app does not have', () => {
     expect(() => labels('Select {no.such.key}.')).toThrow(/no\.such\.key/);
+  });
+
+  it('catches a selector that only works in English', () => {
+    const steps = text => ({ ...pages[0], tasks: [{ title: 'Save', steps: [{ text: 'Save it.', do: [{ selector: `button:has-text("${text}")` }] }] }] });
+    expect(lint(steps('Save')).join()).toMatch(/common\.save/);
+    expect(lint(steps('{common.save}'))).toEqual([]);
   });
 
   it('catches wording the rules forbid', () => {
@@ -73,5 +87,10 @@ describe('help pages', () => {
     const hub = renderHub();
     for (const page of pages) expect(hub).toContain(`href="/help/${page.slug}.html"`);
     expect(hub).toMatch(/data-k="[^"]*remind me later/);
+  });
+
+  it('puts the pages of every language in the release commit', () => {
+    // git matches a pathspec with a star against whole paths: 'website/*/help' finds no file.
+    expect(readFileSync('scripts/bump-version.sh', 'utf8')).toContain("add -A -- website/help 'website/*/help/*'");
   });
 });

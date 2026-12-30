@@ -167,7 +167,7 @@
           "text": "Compare the long code with the sender, by phone for example. Select {smime.trust} only if it matches. Later emails from the same domain and issuer then count as valid."
         }
       ],
-      "expect": "[role=alertdialog] button:text-is(\"Trust\")",
+      "expect": "[role=alertdialog] button:text-is(\"{smime.trust}\")",
       "table": {
         "head": [
           "Line above the text",

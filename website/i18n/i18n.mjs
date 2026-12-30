@@ -404,6 +404,9 @@ function attrIsTranslatable(tag, name) {
 
 const LOCALIZABLE = new Set();
 for (const rel of sourcePages()) LOCALIZABLE.add(rel === 'index.html' ? '/' : `/${rel}`);
+// scripts/build-help.mjs writes these in every language, from the release they describe on.
+const HELP_PAGES = fs.existsSync(path.join(ROOT, 'help')) ? fs.readdirSync(path.join(ROOT, 'help')).filter((f) => f.endsWith('.html')).sort().map((f) => `help/${f}`) : [];
+for (const rel of HELP_PAGES) LOCALIZABLE.add(`/${rel.replace(/index\.html$/, '')}`);
 
 export function urlPathOf(rel) { return rel === 'index.html' ? '/' : `/${rel}`; }
 
@@ -979,8 +982,7 @@ const SITEMAP = path.join(ROOT, 'sitemap.xml');
 // English-only pages that are still worth indexing (EXCLUDE keeps them out of translation).
 const SITEMAP_EXTRA = [
   'changelog.html', 'privacy.html', 'terms.html',
-  // Written by scripts/build-help.mjs from the release they describe on.
-  ...(fs.existsSync(path.join(ROOT, 'help')) ? fs.readdirSync(path.join(ROOT, 'help')).filter((f) => f.endsWith('.html')).sort().map((f) => `help/${f}`) : []),
+  ...HELP_PAGES,
 ];
 
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();

@@ -16,6 +16,7 @@ globalThis.__MV_PLATFORM__ = phone
 globalThis.__MV_STORE__ = query.get('channel') === 'store';
 globalThis.__MV_GATE__ = globalThis.__MV_STORE__ && query.get('gate') === '1';
 globalThis.__MV_PROFILE__ = profile;
+globalThis.__MV_HELP__ = query.has('help');
 globalThis.__MV_PROFILE_DB__ = '-review-7-' + (phone ? 'mobile-' : 'desktop-') + profile;
 const clients = ['Studio Mac', 'Studio iPhone', 'Home computer'].map((clientName, i) => ({
   clientId: 'demo-' + i,

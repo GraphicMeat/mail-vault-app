@@ -32,7 +32,7 @@
           "text": "Open {settings.section.settings} > {settings.tab.accounts} and select {settings.accounts.addAccount}. If MailVault is new, select {app.addFirstAccount}.",
           "do": [
             {
-              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "selector": "button:has-text(\"{sidebar.addAccount}\") >> visible=true >> nth=0",
               "action": "click"
             }
           ]
@@ -77,11 +77,11 @@
           "text": "Select {settings.accounts.addAccount}, then {account.outlookMicrosoft365}.",
           "do": [
             {
-              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "selector": "button:has-text(\"{sidebar.addAccount}\") >> visible=true >> nth=0",
               "action": "click"
             },
             {
-              "selector": "[role=dialog] button:has-text(\"Outlook / Microsoft 365\")",
+              "selector": "[role=dialog] button:has-text(\"{account.outlookMicrosoft365}\")",
               "action": "click"
             }
           ]
@@ -103,8 +103,8 @@
           "text": "Select the Microsoft sign-in button and sign in on Microsoft's page."
         }
       ],
-      "expect": "[role=dialog] button:has-text(\"Sign in with Microsoft\"):enabled",
-      "after": "An account you add on the phone uses {account.msTransportGraph}. On the computer you can change it later in {settings.section.settings} > {settings.tab.accounts} > {settings.accounts.sectionConnection}.",
+      "expect": "[role=dialog] button:has-text(\"Microsoft\"):enabled >> nth=-1",
+      "after": "An account you add on the phone starts with {account.msTransportGraph}. You can change it later in {settings.section.settings} > {settings.tab.accounts} > {settings.accounts.sectionConnection}.",
       "table": {
         "head": [
           "",
@@ -145,7 +145,7 @@
           "text": "Select {settings.accounts.addAccount}, then your provider.",
           "do": [
             {
-              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "selector": "button:has-text(\"{sidebar.addAccount}\") >> visible=true >> nth=0",
               "action": "click"
             },
             {
@@ -156,7 +156,7 @@
         },
         {
           "text": "Select {account.generateAppSpecificPassword}, or {account.generateAppPassword} for Yahoo and AOL. Make the password on the page that opens.",
-          "mark": "[role=dialog] button:has-text(\"Generate App-Specific Password\")"
+          "mark": "[role=dialog] button:has-text(\"{account.generateAppSpecificPassword}\")"
         },
         {
           "text": "Type your address in MailVault.",
@@ -214,7 +214,7 @@
           "text": "Select {settings.accounts.addAccount}, then Fastmail.",
           "do": [
             {
-              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "selector": "button:has-text(\"{sidebar.addAccount}\") >> visible=true >> nth=0",
               "action": "click"
             },
             {
@@ -235,7 +235,7 @@
               "value": "rowan@fastmail.com"
             },
             {
-              "selector": "[role=dialog] input[aria-label=\"API token\"]",
+              "selector": "[role=dialog] input[aria-label=\"{account.jmapApiToken}\"]",
               "action": "fill",
               "value": "fmu1-example"
             }
@@ -245,7 +245,7 @@
           "text": "Select {settings.accounts.addAccount}."
         }
       ],
-      "expect": "[role=dialog] button:has-text(\"Use IMAP with an app password instead\")",
+      "expect": "[role=dialog] button:has-text(\"{account.jmapUseImapInstead}\")",
       "after": "An app password works only after you select {account.jmapUseImapInstead}."
     },
     {
@@ -257,11 +257,11 @@
           "text": "Select {settings.accounts.addAccount}, then {account.otherCustom}.",
           "do": [
             {
-              "selector": "button:has-text(\"Add Account\") >> visible=true >> nth=0",
+              "selector": "button:has-text(\"{sidebar.addAccount}\") >> visible=true >> nth=0",
               "action": "click"
             },
             {
-              "selector": "[role=dialog] button:has-text(\"Other / Custom\")",
+              "selector": "[role=dialog] button:has-text(\"{account.otherCustom}\")",
               "action": "click"
             }
           ]
@@ -287,7 +287,7 @@
         },
         {
           "text": "Select {account.autoDetectServerSettings}. MailVault looks up your mail servers.",
-          "mark": "[role=dialog] button:has-text(\"Auto-detect Server Settings\")"
+          "mark": "[role=dialog] button:has-text(\"{account.autoDetectServerSettings}\")"
         },
         {
           "text": "Nothing found? Type the IMAP and SMTP server names from your provider's help page."
@@ -296,7 +296,7 @@
           "text": "Select {settings.accounts.addAccount}."
         }
       ],
-      "expect": "[role=dialog] button:has-text(\"Auto-detect Server Settings\"):enabled"
+      "expect": "[role=dialog] button:has-text(\"{account.autoDetectServerSettings}\"):enabled"
     }
   ],
   "notes": [
@@ -332,7 +332,7 @@
     "src/components/AccountModal.jsx: PROVIDER_CONFIGS, msTransport starts as imap, Connect over hidden when nativeSignIn (phone)",
     "src-core/src/oauth2.rs: DEFAULT_NEW_GOOGLE_CLIENT is Thunderbird's; .github/workflows/release.yml builds in MailVault's own app as a second choice",
     "src-mobile-engine/src/oauth.rs: Provider::use_graph, a new Microsoft account on the phone is Graph; start_with uses the default Google app",
-    "src/preview/shell.js: the Graph/IMAP switch is not wired on the phone",
+    "src/preview/transport.js: the phone switches from Graph to IMAP in Connection",
     "src/services/workflows/snooze.js canSnooze; src/components/ComposeModal.jsx remindOffered; src-mobile-engine/src/followup.rs, snooze.rs: not on Graph",
     "src/components/settings/MboxImportDialog.jsx serverBlocked: no MBOX import to the server on Graph",
     "src/components/account/JmapFields.jsx, src-mobile-engine/src/backend/jmap.rs add: Fastmail token first",

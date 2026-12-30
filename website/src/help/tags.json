@@ -35,7 +35,7 @@
           "text": "Open {settings.appearance.appearance} > {quickActions.title}, then {quickActions.surface.row}.",
           "do": [
             {
-              "selector": ":is(button,[role=tab],[role=radio]):has-text(\"Message rows\") >> nth=0",
+              "selector": ":is(button,[role=tab],[role=radio]):has-text(\"{quickActions.surface.row}\") >> nth=0",
               "action": "click"
             }
           ]
@@ -44,11 +44,11 @@
           "text": "Select the plus.",
           "do": [
             {
-              "selector": "button[aria-label=\"Add action\"]",
+              "selector": "button[aria-label=\"{quickActions.addAction}\"]",
               "action": "click"
             }
           ],
-          "mark": "button[aria-label=\"Add action\"]"
+          "mark": "button[aria-label=\"{quickActions.addAction}\"]"
         },
         {
           "text": "Select {quickActions.action.tag}.",
@@ -65,7 +65,7 @@
           "markAt": "middle"
         }
       ],
-      "expect": "button:has-text(\"Create tag\")",
+      "expect": "button:has-text(\"{quickActions.param.createLabel}\")",
       "shot": {
         "id": "setup",
         "alt": "The list of tags to choose from, with a field and button to create a new tag",
@@ -162,7 +162,7 @@
           "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Open {autoTag.tabLabel} and select {autoTag.newRule}.",
           "do": [
             {
-              "selector": "[data-testid=settings-auto-tags] button:has-text(\"New rule\")",
+              "selector": "[data-testid=settings-auto-tags] button:has-text(\"{autoTag.newRule}\")",
               "action": "click"
             }
           ]
@@ -210,7 +210,7 @@
           "text": "To keep this email out of the inbox, select {autoTag.inboxActionHide}. It stays in search and views.",
           "do": [
             {
-              "selector": "text=\"Hide from Inbox\"",
+              "selector": "text=\"{autoTag.inboxActionHide}\"",
               "action": "click"
             }
           ]
@@ -219,7 +219,7 @@
           "text": "Select {common.save}.",
           "do": [
             {
-              "selector": "[data-testid=settings-auto-tags] button:has-text(\"Save\")",
+              "selector": "[data-testid=settings-auto-tags] button:has-text(\"{common.save}\")",
               "action": "click"
             }
           ]

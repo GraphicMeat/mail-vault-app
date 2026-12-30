@@ -1,0 +1,211 @@
+{
+  "slug": "cleanup",
+  "summary": "Rules delete old email from your mail server by age. Email Cleanup sorts a folder and lets you delete by type.",
+  "for": "Your mailbox is full, or you want old email to leave the server by itself.",
+  "plan": "Premium",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux"
+  ],
+  "aliases": [
+    "delete old email",
+    "mailbox full",
+    "free up space",
+    "auto delete",
+    "bulk delete",
+    "storage quota",
+    "remove newsletters",
+    "retention",
+    "cleanup rule"
+  ],
+  "tasks": [
+    {
+      "id": "rule",
+      "title": "Delete old email with a rule",
+      "route": "settings=storage&section=auto-cleanup",
+      "devices": [
+        "computer"
+      ],
+      "intro": "The new rule is on as soon as you add it. It can run within the hour, and it does not ask first.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Open {settings.tab.storage}."
+        },
+        {
+          "text": "Under {settings.storage.autoCleanupHeading}, select {settings.storage.addRule}.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-auto-cleanup] button >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose the account and the folder.",
+          "mark": "[data-testid=storage-cleanup-account]"
+        },
+        {
+          "text": "Under {settings.storage.olderThan}, enter the age. The shortest is 7 days.",
+          "mark": "input[aria-label=\"{settings.storage.olderThan}\"]"
+        },
+        {
+          "text": "Under {settings.storage.action}, choose what happens. See the table."
+        },
+        {
+          "text": "Select {settings.storage.addRule}.",
+          "mark": "[data-testid=settings-auto-cleanup] button:has-text(\"{settings.storage.addRule}\")",
+          "markAt": "above"
+        }
+      ],
+      "expect": "input[aria-label=\"{settings.storage.olderThan}\"]",
+      "after": "Rules run once a day while MailVault is open. They also delete starred and unread email. They never touch drafts or hidden accounts.",
+      "table": {
+        "head": [
+          "Action",
+          "On the mail server",
+          "In your vault"
+        ],
+        "rows": [
+          [
+            "{settings.storage.deleteServer}",
+            "Moves the email to Trash, but only if it is already in your vault. Skips all others.",
+            "The copy stays."
+          ],
+          [
+            "{settings.storage.archiveLocallyThenDelete}",
+            "Moves the email to Trash after MailVault has saved and checked a copy.",
+            "A copy is saved and stays."
+          ]
+        ]
+      },
+      "shot": {
+        "id": "rule",
+        "alt": "The form for a new cleanup rule with account, folder, age and action",
+        "clip": [
+          275,
+          40,
+          700,
+          550
+        ]
+      }
+    },
+    {
+      "id": "manage",
+      "title": "Stop or run a rule",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.storage} and go to {settings.storage.autoCleanupHeading}."
+        },
+        {
+          "text": "To stop a rule, turn off its switch. To delete it, move the pointer over it, select the bin and confirm."
+        },
+        {
+          "text": "To run all rules now, select {settings.storage.runAllNow}. MailVault shows how many emails match. Then confirm."
+        }
+      ],
+      "after": "The line under the rules shows how many emails the last run deleted, saved and skipped."
+    },
+    {
+      "id": "types",
+      "title": "Delete a folder's email by type",
+      "devices": [
+        "computer"
+      ],
+      "intro": "MailVault sorts emails into types, such as newsletters. It deletes nothing until you confirm.",
+      "steps": [
+        {
+          "text": "Open the folder in the main window."
+        },
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.cleanup}. Choose the account at the top. If nothing is sorted yet, select {settings.cleanup.sortNow}."
+        },
+        {
+          "text": "Select {settings.cleanup.canDelete} or {settings.cleanup.canArchive}. The suggested emails are selected."
+        },
+        {
+          "text": "Read the list and clear the emails you want to keep."
+        },
+        {
+          "text": "Select the button above the list, and confirm."
+        }
+      ],
+      "after": "Both buttons remove the email from the server for good, not to Trash. {settings.cleanup.archiveAction} saves a copy in your vault first. After Delete, a copy stays in {deletedBin.title} for one day, unless you chose longer."
+    },
+    {
+      "id": "undo",
+      "title": "Get a deleted email back",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "After a rule: move the email from Trash to its folder, before your provider empties Trash."
+        },
+        {
+          "text": "After {settings.cleanup.archiveAction}, or if Trash is empty: find the copy in your vault, open its row menu and select {rowMenu.putBackServer}."
+        },
+        {
+          "text": "After a delete in {settings.tab.cleanup}: open {settings.section.settings} > {settings.tab.storage} > {deletedBin.title}."
+        },
+        {
+          "text": "Select {deletedBin.recoverServer} or {deletedBin.recoverLocal}."
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "A rule for Trash, or for all folders, deletes the email in Trash for good. Only the copy in your vault remains.",
+    "With a [backup folder](backup), the daily run deletes nothing. Connect the drive and select {settings.storage.runAllNow}. Only emails that are also in the backup are deleted.",
+    "Rules only see emails already listed on this device. Emails they cannot finish stay on the server until the next run.",
+    "{rowMenu.putBackServer} does not work for accounts connected with Microsoft Graph.",
+    "The phone runs no cleanup, but shows the result."
+  ],
+  "settings": [
+    [
+      "{settings.daemon.alwaysOn.label}",
+      "{settings.section.settings} > {settings.tab.diagnostics} > {settings.tab.daemon}",
+      "Lets rules run while MailVault is closed. Advanced setting."
+    ],
+    [
+      "{deletedBin.retention}",
+      "{settings.section.settings} > {settings.tab.storage} > {deletedBin.title}",
+      "One day by default. Advanced setting."
+    ]
+  ],
+  "problems": [
+    [
+      "{errors.cleanupRuleBadThreshold}",
+      "Edit the rule and enter at least 7 days."
+    ],
+    [
+      "{errors.cleanupRuleProtectedFolder}",
+      "Edit the rule and choose another folder."
+    ],
+    [
+      "{settings.storage.cleanupRulesDisarmed}",
+      "Read each rule, then turn on the ones you want."
+    ],
+    [
+      "{errors.bulkIdentityUncertain}",
+      "Open the folder in the main window, refresh it, and try again."
+    ]
+  ],
+  "related": [
+    "vault-and-offline",
+    "backup",
+    "unsubscribe"
+  ],
+  "evidence": [
+    "Which emails: src-core/src/cleanup_rules.rs select (7 days, Drafts protected, Trash permanent)",
+    "Daily run and vault proof: src-daemon cleanup_worker.rs",
+    "Move to Trash, permanent only in Trash: src-core/src/abd DeleteMode MoveToTrashAndEmpty",
+    "Rule form: src/components/settings/StorageSettings.jsx settings-auto-cleanup",
+    "Email Cleanup buttons: src/components/settings/CleanupSettings.jsx handleBulkAction (delete, archive_and_delete)",
+    "Permanent delete with a copy in Deleted emails, Graph refused: src-daemon/src/handlers/archive.rs delete_with_config",
+    "Premium: src/data/premiumFeatures.js, no phone version"
+  ]
+}

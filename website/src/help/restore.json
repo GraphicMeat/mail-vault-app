@@ -1,0 +1,259 @@
+{
+  "slug": "restore",
+  "summary": "Bring back a deleted email, a whole backup, or move your email to another provider.",
+  "for": "You deleted something by mistake, you have a new computer, or you change your email provider.",
+  "plan": "Recovering deleted email and importing a ZIP backup are free. The backup folder, migration and changing the server are Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "undelete",
+    "recover deleted email",
+    "restore backup",
+    "new computer",
+    "change provider",
+    "migrate",
+    "move mailbox",
+    "change server",
+    "import backup",
+    "zip"
+  ],
+  "tasks": [
+    {
+      "id": "deleted",
+      "title": "Recover a deleted email",
+      "intro": "Works on the computer and the phone. If you deleted it a moment ago, [undo](undo) is quicker.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Select {settings.tab.storage} and scroll down to {deletedBin.title}.",
+          "do": [
+            {
+              "selector": "[data-testid=deleted-list]",
+              "action": "waitFor"
+            }
+          ]
+        },
+        {
+          "text": "Beside the email, select {deletedBin.recoverServer}. It goes back to its folder on the mail server.",
+          "do": [
+            {
+              "selector": "[data-action=recover-server] >> nth=0",
+              "action": "waitFor"
+            }
+          ],
+          "mark": "[data-action=recover-server] >> nth=0"
+        }
+      ],
+      "after": "Deleted emails are kept for 1 day. Under {deletedBin.retention} you can choose up to 30 days. On the computer, {deletedBin.recoverLocal} saves the email in your vault only. {deletedBin.deleteNow} removes the copy at once and does not ask.",
+      "route": "settings=storage&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "shot": {
+        "id": "deleted",
+        "alt": "The list of deleted emails in the storage settings, with buttons to recover each one",
+        "clip": [
+          290,
+          36,
+          690,
+          540
+        ],
+        "before": [
+          {
+            "selector": "[data-action=delete-now] >> nth=-1",
+            "action": "scrollIntoViewIfNeeded"
+          },
+          {
+            "selector": "[data-testid=deleted-retention]",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ]
+      }
+    },
+    {
+      "id": "put-back",
+      "title": "Put an email back on the server",
+      "intro": "Computer only. For an email whose only copy is in your vault, because its copy on the mail server is gone.",
+      "steps": [
+        {
+          "text": "On the email's row, select {quickActions.title} (the three dots)."
+        },
+        {
+          "text": "Select {rowMenu.putBackServer}. The choice is there only when the email can go back."
+        }
+      ],
+      "after": "This does not work for Outlook accounts that use Microsoft Graph."
+    },
+    {
+      "id": "backup",
+      "title": "Restore a backup on a computer",
+      "intro": "Turn on {settings.mode.showAdvanced} in {settings.section.settings}.",
+      "steps": [
+        {
+          "text": "Select {settings.tab.backup}."
+        },
+        {
+          "text": "For a ZIP file from {settings.backup.restore.exportBackup}: select {settings.backup.importExport.tab} > {settings.backup.restore.importBackup} and pick the file. Afterwards, type the passwords of your accounts.",
+          "do": [
+            {
+              "selector": "button:has-text(\"{settings.backup.restore.importBackup}\")",
+              "action": "waitFor"
+            }
+          ]
+        },
+        {
+          "text": "For a backup folder (Premium): [add your accounts](add-account), choose the same folder under {settings.backup.backupSettings}, then [back up](backup). Email that is only in the folder is copied to your vault, unless {settings.backup.mode.archive} is on."
+        }
+      ],
+      "after": "Email you already have is skipped. A ZIP import also replaces the settings of MailVault with the ones in the file, and never contains passwords. Nothing is sent to your mail server. It also brings back the [cleanup rules](cleanup) of that file, so check them afterwards.",
+      "route": "settings=backup&section=restore&thread=none",
+      "devices": [
+        "computer"
+      ]
+    },
+    {
+      "id": "move",
+      "title": "Move email to another provider",
+      "intro": "Computer only. Premium. Add both accounts first, and turn on {settings.mode.showAdvanced} in {settings.section.settings}.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.migration}."
+        },
+        {
+          "text": "Select the account to copy from, then {common.next}.",
+          "do": [
+            {
+              "selector": "button[aria-pressed]:has-text(\"rowan.marsh@gmail.com\")",
+              "action": "click"
+            },
+            {
+              "selector": "button:text-is(\"{common.next}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select the account to copy to, then {common.next}.",
+          "do": [
+            {
+              "selector": "div:has(> h4:text-is(\"{settings.migration.selectDestinationAccount}\")) button[aria-pressed]:has-text(\"family@marsh.example\")",
+              "action": "click"
+            },
+            {
+              "selector": "button:text-is(\"{common.next}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose the folders, then {common.next}. All are selected at first.",
+          "do": [
+            {
+              "selector": "button:text-is(\"{common.next}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Turn on {settings.migration.includeEmailsVault} if you also want email that is only in your vault.",
+          "mark": "label:has-text(\"{settings.migration.includeEmailsVault}\")"
+        },
+        {
+          "text": "Select {settings.migration.startMigration}."
+        }
+      ],
+      "after": "MailVault copies: the first account keeps its email. Email the new account already has is skipped. You can select {settings.migration.pause} and go on later.",
+      "route": "settings=migration&thread=none",
+      "expect": "button:text-is(\"{settings.migration.startMigration}\")",
+      "devices": [
+        "computer"
+      ],
+      "shot": {
+        "id": "migrate",
+        "alt": "The last step of a migration, with the two accounts and the switch for email from the vault",
+        "clip": [
+          290,
+          36,
+          690,
+          540
+        ],
+        "before": [
+          {
+            "selector": "label:has-text(\"{settings.migration.includeEmailsVault}\")",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ]
+      }
+    },
+    {
+      "id": "server",
+      "title": "Keep your address, change the server",
+      "intro": "Premium. For an account that signs in with a password. Only the computer can upload your saved email to the new server.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.accounts} and select the account."
+        },
+        {
+          "text": "Select {settings.accounts.sectionConnection} > {settings.accounts.changeServer}."
+        },
+        {
+          "text": "Fill in the new server and its password, then select {changeServer.verifySave}."
+        },
+        {
+          "text": "If MailVault offers to upload your saved email to the new server, accept or select {changeServer.skip}."
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Recovering a deleted email to the server does not work for Outlook with Microsoft Graph on the computer. Use {deletedBin.recoverLocal}. The phone can do it, but Outlook may keep the email as a draft.",
+    "Imports from Outlook, Thunderbird and MBOX files are on the page [Import old email](import-mail)."
+  ],
+  "settings": [
+    [
+      "{deletedBin.retention}",
+      "{settings.section.settings} > {settings.tab.storage} > {deletedBin.title}",
+      "1 to 30 days. Longer uses more space."
+    ]
+  ],
+  "problems": [
+    [
+      "{deletedBin.goneFromTrash}",
+      "Look for a copy in your vault or in a backup."
+    ],
+    [
+      "{deletedBin.deleteStillQueued}",
+      "Open {settings.section.settings} > {settings.tab.diagnostics}. Cancel the action under {settings.pendingActions.title}."
+    ],
+    [
+      "{putBack.noMessageId}",
+      "Open it from your vault. It cannot go back."
+    ]
+  ],
+  "related": [
+    "backup",
+    "vault-and-offline",
+    "import-mail",
+    "undo"
+  ],
+  "evidence": [
+    "src/components/settings/DeletedEmailsSettings.jsx: recover to server on both, recover locally not on the phone",
+    "src-core/src/app_db/deleted.rs retention_days: 1 by default, clamped to 30",
+    "src-daemon/src/handlers/deleted.rs imap_config: a Graph account cannot recover to the server; src-mobile-engine/src/bin.rs: the phone uploads it, Graph keeps it as a draft",
+    "src/stores/slices/putBack.js canPutBack: archived, server copy gone, not Graph, not on the phone",
+    "src-daemon/src/backup_zip.rs import: accounts matched by address, existing files skipped, no passwords",
+    "src/components/settings/BackupRestore.jsx handleImportData: writes the settings of the file; no Premium check",
+    "src-core/src/backup.rs vault_uids_after_presync_at: a backup copies both ways, so mail only in the folder reaches the vault",
+    "src-core/src/backup.rs uids_after_presync: archive mode does not copy back",
+    "src/components/settings/MigrationSettings.jsx: Premium, four steps, vault mail off by default; src-daemon/src/migration.rs dedupe by Message-ID",
+    "src/components/settings/AccountSettings.jsx server prop: null for OAuth accounts; src/components/ChangeServerModal.jsx",
+    "src/components/settings/settingsManifest.js: Migration, Storage and Import & Export need advanced settings; Accounts > Connection does not"
+  ]
+}

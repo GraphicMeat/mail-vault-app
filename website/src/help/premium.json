@@ -1,0 +1,221 @@
+{
+  "slug": "premium",
+  "summary": "Email in MailVault is free on the computer. Premium adds jobs that run by themselves, and it opens the phone app.",
+  "for": "You want to know what costs money, or you want to buy, use or end Premium.",
+  "plan": "The computer app is free, with no time limit. Premium is a yearly or monthly subscription.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "price",
+    "cost",
+    "subscription",
+    "free trial",
+    "buy",
+    "upgrade",
+    "cancel",
+    "refund",
+    "license",
+    "devices",
+    "restore purchases",
+    "billing"
+  ],
+  "tasks": [
+    {
+      "id": "compare",
+      "title": "Compare free and Premium",
+      "steps": [],
+      "intro": "On the computer, reading, writing, search and all your accounts are free. These are the main differences.",
+      "table": {
+        "head": [
+          "Feature",
+          "Free",
+          "Premium"
+        ],
+        "rows": [
+          [
+            "[Backup](backup)",
+            "When you start it, on this computer",
+            "On a schedule, and to a second folder or drive"
+          ],
+          [
+            "[Send later](send-later)",
+            "Up to 5 minutes later",
+            "Any date and time"
+          ],
+          [
+            "[Views](views)",
+            "3 of your own",
+            "No limit"
+          ],
+          [
+            "[Trackers](trackers-and-images)",
+            "Found and named",
+            "Removed"
+          ],
+          [
+            "Search",
+            "The text of your email",
+            "Also the text inside attachments"
+          ],
+          [
+            "[Cleanup](cleanup), [Time Capsule](time-capsule), [records archive](records-archive)",
+            "No",
+            "Yes, computer only"
+          ],
+          [
+            "[Follow-up reminders](follow-up), [focus sessions](focus), [privacy mode](privacy)",
+            "No",
+            "Yes"
+          ]
+        ]
+      },
+      "after": "The full list is in {settings.section.settings} > {settings.tab.billing}, under {premium.list.title}."
+    },
+    {
+      "id": "computer",
+      "title": "Buy Premium on the computer",
+      "intro": "You pay on the website, not in the app. For the Mac App Store version, use the steps for the phone.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.billing}."
+        },
+        {
+          "text": "Choose {settings.billing.yearly} or {settings.billing.monthly}."
+        },
+        {
+          "text": "Select the button under the plans. The payment page opens in your browser."
+        },
+        {
+          "text": "Pay there, then go back to MailVault. Premium turns on by itself."
+        }
+      ],
+      "after": "The website price is 25 US dollars a year or 4 a month while MailVault is in early access. Your first yearly plan starts with 14 free days. The monthly plan has no trial."
+    },
+    {
+      "id": "phone",
+      "title": "Buy Premium on the phone",
+      "intro": "The app store sells the plan and shows its price. The Mac App Store version works in the same way.",
+      "route": "channel=store&gate=1&profile=free",
+      "steps": [
+        {
+          "text": "Open MailVault. Without a plan, it opens on {mobile.premium.plans}."
+        },
+        {
+          "text": "Choose a plan.",
+          "do": [
+            {
+              "selector": "[data-testid=plan-yearly]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {settings.billing.startFreeTrial} or {mobile.premium.subscribe}, and confirm in the store."
+        }
+      ],
+      "expect": "[data-testid=store-buy]",
+      "after": "If you bought it before with the same store account, select {mobile.premium.restore}."
+    },
+    {
+      "id": "signin",
+      "title": "Use Premium on another device",
+      "route": "profile=free&settings=billing&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "intro": "For a plan bought on the website. It covers up to 5 devices, computers and phones together.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.billing}. On a new phone, find {gate.haveOne} on the first screen instead."
+        },
+        {
+          "text": "Choose the address you paid with. If it is not in the list, [add that account](add-account) first.",
+          "mark": "[data-testid=billing-email]"
+        },
+        {
+          "text": "Select {settings.billing.signPremium}. On a new phone, select {settings.billing.emailMeCode}.",
+          "mark": "button:has-text(\"{settings.billing.signPremium}\")",
+          "markAt": "above"
+        },
+        {
+          "text": "Open the email MailVault sends you. Use its button, or type its code in the app."
+        }
+      ],
+      "expect": "button:has-text(\"{settings.billing.signPremium}\")",
+      "shot": {
+        "id": "signin",
+        "alt": "The Billing page with the address to choose, the button Sign In to Premium and the list of what Premium includes",
+        "clip": [
+          290,
+          262,
+          690,
+          330
+        ]
+      },
+      "after": "With a sixth device, the one you have not used for the longest time is signed out."
+    },
+    {
+      "id": "end",
+      "title": "Cancel Premium",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.billing}. If you bought Premium on the website, do this on the computer."
+        },
+        {
+          "text": "Select {settings.billing.manageSubscription}, then {settings.billing.trialIssuesContinue}. If you do not see it, select {settings.billing.emailMeCode} first."
+        },
+        {
+          "text": "For a plan from an app store, open your subscriptions in the App Store or Google Play instead."
+        },
+        {
+          "text": "Cancel there. Premium stays on until the paid time ends."
+        }
+      ],
+      "after": "Your email, your vault and your backups stay. The phone app and the Mac App Store version need a plan to open again."
+    }
+  ],
+  "notes": [
+    "A plan bought in an app store works only in apps from that store. A plan from the website works everywhere.",
+    "You do not need a MailVault account. The address you pay with is enough.",
+    "To stop the messages about Premium in your inbox, turn off {lifecycle.setting.label} on the same page."
+  ],
+  "problems": [
+    [
+      "{settings.billing.noSubscriptionFoundEmailSign}",
+      "Choose the address on your receipt."
+    ],
+    [
+      "{settings.billing.codeExpired}",
+      "Select {settings.billing.newCode}."
+    ],
+    [
+      "{settings.billing.plansCouldNotLoaded}",
+      "Check your internet connection, or select {settings.billing.viewPlansBrowser}."
+    ],
+    [
+      "{mobile.premium.result.pending}",
+      "Wait for the store. A parent or card holder may have to approve it."
+    ]
+  ],
+  "related": [
+    "backup",
+    "phone-setup",
+    "send-later",
+    "views"
+  ],
+  "evidence": [
+    "src/data/premiumFeatures.js: the features, and phone: false for the ones on the computer only",
+    "website/pricing.html: $25 a year, $4 a month, early access, trial of 14 days on the first yearly plan; website/api/web-billing.js trial only for yearly",
+    "src/components/settings/BillingSettings.jsx: website checkout only where no store sells (inStore); sign-in with a mailed link or code; Manage Subscription",
+    "src/utils/buildFlags.js storeSells: the phone and the Mac App Store build sell through the store",
+    "src/components/SubscriptionGate.jsx, billing/SubscribeScreen.jsx: no app without a plan in store builds",
+    "src/components/billing/StorePlans.jsx: buy and restore",
+    "website/api/server.js CLIENT_LIMIT: the oldest device is replaced",
+    "src/utils/viewLimit.js MAX_FREE_VIEWS 3"
+  ]
+}

@@ -1,0 +1,206 @@
+{
+  "slug": "import-mail",
+  "summary": "Bring old email from Gmail, Thunderbird, Apple Mail or Outlook into MailVault from a file.",
+  "for": "You have email in a file or in another mail app, and you want to read and search it in MailVault.",
+  "plan": "MBOX files are free. Outlook files and Thunderbird profiles are Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux"
+  ],
+  "aliases": [
+    "mbox",
+    "pst",
+    "olm",
+    "ost",
+    "thunderbird",
+    "outlook file",
+    "google takeout",
+    "apple mail",
+    "migrate",
+    "old archive",
+    "zip",
+    "switch from another app"
+  ],
+  "tasks": [
+    {
+      "id": "mbox",
+      "title": "Import an MBOX file",
+      "route": "settings=backup&section=restore&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "intro": "Google Takeout, Apple Mail and Thunderbird can export email as MBOX files. Export there first.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Select {settings.tab.backup} > {settings.backup.importExport.tab}."
+        },
+        {
+          "text": "Select {settings.backup.restore.importMbox} and choose the file.",
+          "do": [
+            {
+              "selector": "button:has-text(\"{settings.backup.restore.importMbox}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose the account that gets the email.",
+          "mark": "[data-testid=mbox-import-account]"
+        },
+        {
+          "text": "Choose where the email goes.",
+          "mark": "[data-testid=mbox-import-mode-server]"
+        },
+        {
+          "text": "Select {settings.backup.restore.mboxImportConfirm} and wait for the result.",
+          "mark": "[data-testid=mbox-import-confirm]",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-testid=mbox-import-confirm]:enabled",
+      "shot": {
+        "id": "mbox",
+        "alt": "The Import MBOX window with an account, three choices for where the email goes, and a folder",
+        "clip": [
+          240,
+          40,
+          520,
+          580
+        ]
+      },
+      "table": {
+        "head": [
+          "Choice",
+          "What happens"
+        ],
+        "rows": [
+          [
+            "{settings.backup.restore.mboxModeServer}",
+            "The email is uploaded, so your other devices see it too. You can pause it. Not for Outlook accounts on Microsoft Graph."
+          ],
+          [
+            "{settings.backup.restore.mboxModeLocal}",
+            "The email is saved in your vault, in a folder you choose. Nothing is uploaded."
+          ],
+          [
+            "{settings.backup.restore.mboxModeFolder}",
+            "The email goes to a new folder on this computer. Nothing is uploaded."
+          ]
+        ]
+      },
+      "after": "For a file from Gmail, leave {settings.backup.restore.mboxUseLabels} on. Each email then goes to the folder with the name of its label."
+    },
+    {
+      "id": "outlook",
+      "title": "Import from Outlook or Thunderbird",
+      "route": "settings=backup&section=restore&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "intro": "Premium. The email is saved in your vault. Nothing is uploaded.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Select {settings.tab.backup} > {settings.backup.importExport.tab}."
+        },
+        {
+          "text": "Select {settings.backup.restore.importOutlookThunderbird}.",
+          "do": [
+            {
+              "selector": "button:has-text(\"{settings.backup.restore.importOutlookThunderbird}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose an Outlook file or a Thunderbird profile folder. You can also select one MailVault found on this computer.",
+          "mark": "[data-testid=mail-import-pick-outlook]"
+        },
+        {
+          "text": "Choose the account under {mailImport.account}."
+        },
+        {
+          "text": "Choose {mailImport.modeLocal} or {mailImport.modeFolders}."
+        },
+        {
+          "text": "Select {mailImport.start}. You can go on working. A note in the corner shows the progress."
+        }
+      ],
+      "expect": "[data-testid=mail-import-pick-thunderbird]",
+      "shot": {
+        "id": "outlook",
+        "alt": "The window Import from Outlook or Thunderbird, with a button for each kind of source",
+        "clip": [
+          240,
+          140,
+          520,
+          380
+        ]
+      },
+      "after": "Calendar items, contacts and tasks in an Outlook file are left out."
+    },
+    {
+      "id": "zip",
+      "title": "Import a MailVault ZIP file",
+      "route": "settings=backup&section=restore&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "intro": "For a file you made with {settings.backup.restore.exportBackup} on another computer. The settings in the file replace the settings on this computer, without a question. Export a backup here first.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Select {settings.tab.backup} > {settings.backup.importExport.tab}."
+        },
+        {
+          "text": "Select {settings.backup.restore.importBackup} and choose the ZIP file."
+        },
+        {
+          "text": "Close the message at the end. MailVault starts again with the imported email."
+        },
+        {
+          "text": "Type the password of each new account in {settings.section.settings} > {settings.tab.accounts}."
+        }
+      ],
+      "expect": "button:has-text(\"{settings.backup.restore.importBackup}\")"
+    }
+  ],
+  "notes": [
+    "Add at least one [email account](add-account) first. Imported email always belongs to an account.",
+    "You can import the same file again. Email that is already there is skipped.",
+    "The new Outlook app keeps no mail file. On a Mac, export an .olm file. On Windows, add the account to MailVault instead.",
+    "MailVault cannot import single EML files.",
+    "On the phone there is no import. Email you upload to the mail server appears there too."
+  ],
+  "problems": [
+    [
+      "{errors.E_MAIL_IMPORT_LOCKED}",
+      "Close Outlook, then choose the file again."
+    ],
+    [
+      "{errors.E_MAIL_IMPORT_UNKNOWN_FORMAT}",
+      "Choose a .pst, .ost or .olm file, or the folder of a Thunderbird profile."
+    ],
+    [
+      "{errors.E_MAIL_IMPORT_NO_FOLDERS}",
+      "Select the account in the sidebar, wait for its email, then import again."
+    ],
+    [
+      "{mboxUpload.throttled}",
+      "Wait. The upload goes on by itself."
+    ]
+  ],
+  "related": [
+    "add-account",
+    "restore",
+    "vault-and-offline",
+    "export"
+  ],
+  "evidence": [
+    "src/components/settings/BackupRestore.jsx: the three imports; only Outlook and Thunderbird check Premium; ZIP settings replace the current ones, accounts need passwords",
+    "src/components/settings/MboxImportDialog.jsx: modes, not on Microsoft Graph, Gmail labels",
+    "src/components/settings/MailImportDialog.jsx: Outlook and Thunderbird steps, found files, the note on the new Outlook",
+    "src/i18n/locales/en.json mailImport.chip.nonMail, mboxSkippedAlreadyInFolder",
+    "src/components/settings/settingsManifest.js: Import & Export is an advanced section; MOBILE_PAGES.backup desktopNotice",
+    "No importer for .eml files in src, src-daemon or src-core"
+  ]
+}

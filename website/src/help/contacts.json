@@ -1,0 +1,244 @@
+{
+  "slug": "contacts",
+  "summary": "Contacts lists the people you save, with every email you exchanged with them.",
+  "for": "You want one place to find a person, their address and your past email with them.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "address book",
+    "people",
+    "vcard",
+    "vcf",
+    "import contacts",
+    "export contacts",
+    "favorites",
+    "vip",
+    "duplicate contacts",
+    "merge contacts"
+  ],
+  "tasks": [
+    {
+      "id": "review",
+      "title": "Add people from your email",
+      "route": "page=contacts&thread=none",
+      "steps": [
+        {
+          "text": "In the sidebar, select {contacts.title}. On the phone, select the three lines at the top first."
+        },
+        {
+          "text": "Select {contacts.review.title}. It lists up to 100 people from your email who are not contacts yet.",
+          "do": [
+            {
+              "selector": "[data-testid=contacts-review-tab]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=contacts-review-tab]",
+          "markAt": "above"
+        },
+        {
+          "text": "Beside a person, select {contacts.review.add}. {contacts.review.dismiss} takes the person off this list for good.",
+          "mark": "[data-testid^=review-row] button >> nth=0",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-testid=review-queue] [data-testid=review-add-all]",
+      "shot": {
+        "id": "review",
+        "alt": "The Review list with people found in the email, each with an Add and a Dismiss button",
+        "clip": [
+          258,
+          0,
+          742,
+          500
+        ]
+      },
+      "after": "Newsletters and addresses such as noreply are left out. To see everyone who wrote to you, select {contacts.scope.senders}."
+    },
+    {
+      "id": "new",
+      "title": "Add a contact by hand",
+      "route": "page=contacts&thread=none",
+      "steps": [
+        {
+          "text": "In {contacts.title}, select the plus.",
+          "do": [
+            {
+              "selector": "[data-testid=contacts-new]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type the {contacts.field.name}.",
+          "do": [
+            {
+              "selector": "[data-testid=person-name]",
+              "action": "fill",
+              "value": "Clara Holm"
+            }
+          ]
+        },
+        {
+          "text": "Select {contacts.field.addEmail} and type the address.",
+          "do": [
+            {
+              "selector": "[data-testid=person-add-email]",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=person-email-0]",
+              "action": "fill",
+              "value": "clara@holm.example"
+            }
+          ]
+        },
+        {
+          "text": "Select {common.save}.",
+          "do": [
+            {
+              "selector": "[data-testid=person-save]",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "expect": "[data-testid=person-card] h2:has-text(\"Clara Holm\")",
+      "after": "To change a contact later, open it and select {contacts.tab.details}. {contacts.delete} is there too."
+    },
+    {
+      "id": "mail",
+      "title": "See your email with a person",
+      "route": "page=contacts&thread=none",
+      "steps": [
+        {
+          "text": "In {contacts.title}, select the person.",
+          "do": [
+            {
+              "selector": "[data-testid^=contact-row]:has-text(\"Ida Marsh\")",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid^=contact-row]:has-text(\"Ida Marsh\") >> text=\"Ida Marsh\"",
+          "markAt": "after"
+        },
+        {
+          "text": "Under {contacts.tab.mail}, select an email to open it.",
+          "mark": "[data-testid^=mail-row] .tabular-nums >> nth=0",
+          "markAt": "text"
+        },
+        {
+          "text": "To write to the person, select {contacts.action.email}."
+        }
+      ],
+      "expect": "[data-testid^=mail-row]",
+      "shot": {
+        "id": "person",
+        "alt": "A contact with the numbers of emails received and sent, and the list of emails by month",
+        "clip": [
+          258,
+          0,
+          742,
+          640
+        ]
+      },
+      "after": "The star makes the person a favorite. The pin keeps the person at the top of the list. The numbers leave out trash, junk and drafts."
+    },
+    {
+      "id": "merge",
+      "title": "Join two contacts",
+      "route": "page=contacts&thread=none",
+      "steps": [
+        {
+          "text": "Open one of the two and select {contacts.tab.details}.",
+          "do": [
+            {
+              "selector": "[data-testid^=contact-row]:has-text(\"Ida Marsh\")",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=person-card] :is(button,label,[role=radio]):has-text(\"{contacts.tab.details}\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {contacts.merge.action}.",
+          "do": [
+            {
+              "selector": "[data-testid=person-merge]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose the other contact, and the name to keep."
+        },
+        {
+          "text": "Select {contacts.merge.confirm}."
+        }
+      ],
+      "expect": "[data-testid=merge-confirm]",
+      "after": "People with the same name or phone number appear under {contacts.merge.proposals}. To take a change back, open any contact, then {contacts.tab.activity}, and select {contacts.activity.undo}."
+    },
+    {
+      "id": "file",
+      "title": "Import or export contacts",
+      "steps": [
+        {
+          "text": "In your other app, save your contacts as a vCard file. Its name ends in .vcf."
+        },
+        {
+          "text": "In {contacts.title}, select {contacts.import} and choose the file. On the phone, it is the arrow that points up."
+        },
+        {
+          "text": "To save your own contacts as one file, select {contacts.export}. On the phone, it is the arrow that points down."
+        }
+      ],
+      "after": "On the computer, you choose a folder for the file. On the phone, you choose where to send it."
+    }
+  ],
+  "notes": [
+    "Contacts stay in MailVault on this device. It does not read or change the address book of Google, iCloud, Outlook or your phone.",
+    "A set-up code copies your contacts to a [new phone](phone-setup). After that, a change on one device does not reach the other.",
+    "{contacts.blocked}, the crossed circle, does not stop their email. You only no longer see the person when you type a receiver.",
+    "The names offered while you [write an email](compose) come from your email, not from this list.",
+    "With an email open, {contacts.title} starts on {contacts.scope.email}, the people in that email."
+  ],
+  "problems": [
+    [
+      "{contacts.exportFailed}",
+      "Export again. On the computer, choose another folder."
+    ],
+    [
+      "{contacts.indexing}",
+      "Wait. MailVault is still counting your email. You can use your contacts in the meantime."
+    ]
+  ],
+  "related": [
+    "compose",
+    "insights-and-explorer",
+    "phone-setup",
+    "search"
+  ],
+  "evidence": [
+    "src/components/contacts/ContactsView.jsx: tabs, import, export, This email",
+    "src-core/src/people/review.rs: noreply addresses and bulk senders left out; dismissed addresses are kept out",
+    "src/stores/peopleStore.js loadReview: limit 100",
+    "src-core/src/people/store.rs list: pinned first",
+    "src-core/src/people/message_addr.rs counts_mailbox: trash, junk and drafts not counted",
+    "src-core/src/people/dedupe.rs: same name or phone number",
+    "src-core/src/people/journal.rs undo_step: newest change first, for all contacts",
+    "src-core/src/people/suggest.rs is the only reader of blocked, and no screen calls people.suggest",
+    "src/components/ContactsPicker.jsx: people.contacts.top and search read addresses seen in email (src-core/src/people/seen.rs)",
+    "src-mobile-engine/src/people.rs: the same store and rules on the phone, export through the share sheet (src/preview/transport.js exportVcf)",
+    "src-daemon/src/handlers/transfer.rs: contacts in the phone code",
+    "src/data/premiumFeatures.js: contacts not listed, so free; no account type check"
+  ]
+}

@@ -1,0 +1,283 @@
+{
+  "slug": "compose",
+  "summary": "Write a new email, format the text, attach files, and keep a draft for later.",
+  "for": "You want to send an email or answer one, and see what each part of the window does.",
+  "plan": "Free. The attachment reminder is Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "new message",
+    "send email",
+    "reply",
+    "forward",
+    "attach a file",
+    "draft",
+    "cc bcc",
+    "bold text",
+    "emoji",
+    "address book"
+  ],
+  "tasks": [
+    {
+      "id": "write",
+      "title": "Write and send an email",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Select {sidebar.compose} in the sidebar. On the phone, it is the blue button with a pencil.",
+          "do": [
+            {
+              "selector": ":is(.sidebar-compose > button, .compact-compose) >> visible=true >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "If you have several accounts, choose the address to send from.",
+          "mark": "[data-testid=compose-from] svg.lucide-chevron-down"
+        },
+        {
+          "text": "Type an address or a name, and select a person from the list. The two people icon shows everyone you write with.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-to]",
+              "action": "fill",
+              "value": "nell"
+            },
+            {
+              "selector": "[data-testid=compose-to] >> xpath=ancestor::*[@data-recipient-field] >> button:has-text(\"nell@smokehouse.design\")",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-recipient-field=to]",
+          "markAt": "middle"
+        },
+        {
+          "text": "Type a subject and your message.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-subject]",
+              "action": "fill",
+              "value": "Friday"
+            },
+            {
+              "selector": ".compose-editor .ProseMirror",
+              "action": "fill",
+              "value": "Hi Nell, see you at ten."
+            }
+          ],
+          "mark": "[data-testid=compose-subject]",
+          "markAt": "middle"
+        },
+        {
+          "text": "Select {compose.send}.",
+          "mark": "[data-testid=compose-send]",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-testid=compose-to][data-value*=\"nell@smokehouse.design\"]",
+      "shot": {
+        "id": "write",
+        "alt": "A new email with a sender, one receiver, a subject and a short text",
+        "clip": [
+          50,
+          55,
+          900,
+          585
+        ]
+      },
+      "after": "To add people in copy on the phone, select + Cc / Bcc first. People in Bcc are hidden from the others."
+    },
+    {
+      "id": "format",
+      "title": "Format the text",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Select the words.",
+          "do": [
+            {
+              "selector": ":is(.sidebar-compose > button, .compact-compose) >> visible=true >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select a button in the bar above the text, such as the B for bold. On the phone, swipe the bar sideways for more."
+        },
+        {
+          "text": "For an emoji, a list or a line, start a new line and type `/`. Then choose from the menu.",
+          "do": [
+            {
+              "selector": ".compose-editor .ProseMirror",
+              "action": "click"
+            },
+            {
+              "selector": ".compose-editor .ProseMirror",
+              "action": "press",
+              "value": "/"
+            }
+          ]
+        }
+      ],
+      "expect": "[role=listbox]:has-text(\"{editor.slash.divider}\")"
+    },
+    {
+      "id": "attach",
+      "title": "Attach a file or picture",
+      "steps": [
+        {
+          "text": "Select the paperclip under the text."
+        },
+        {
+          "text": "Choose one or more files. They appear above the text. To take one out, select its ×."
+        }
+      ],
+      "after": "On the computer, you can drag files onto the window. A picture dropped on the text appears inside the text.",
+      "table": {
+        "head": [
+          "Account",
+          "Limit for attachments in one email"
+        ],
+        "rows": [
+          [
+            "Outlook through Microsoft Graph",
+            "About 2 MB"
+          ],
+          [
+            "All others",
+            "25 MB on the phone. On the computer, your mail server sets the limit, often 25 MB."
+          ]
+        ]
+      }
+    },
+    {
+      "id": "reply",
+      "title": "Reply or forward",
+      "steps": [
+        {
+          "text": "Open the email and select {emailActionBar.reply} or {emailActionBar.forward}. {emailActionBar.replyAll} can be behind the three dots."
+        },
+        {
+          "text": "Write above the original email. It is sent along under your text."
+        },
+        {
+          "text": "Select {compose.send}."
+        }
+      ],
+      "after": "You can quote only a part: select it in the email before you reply. To see the original while you write on the computer, select the panel icon at the top."
+    },
+    {
+      "id": "draft",
+      "title": "Keep a draft for later",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Select the × at the top of the window.",
+          "do": [
+            {
+              "selector": ":is(.sidebar-compose > button, .compact-compose) >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=compose-subject]",
+              "action": "fill",
+              "value": "Friday"
+            },
+            {
+              "selector": "[data-testid=compose-close]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {mobile.compose.saveDraft}.",
+          "mark": "[data-testid=compose-keep-draft]",
+          "markAt": "above"
+        },
+        {
+          "text": "To go on later, open the {sidebar.drafts} folder and select the email."
+        }
+      ],
+      "expect": "[data-testid=compose-keep-draft]",
+      "shot": {
+        "id": "draft",
+        "alt": "The question that appears when you close an email, with the choice to save it as a draft",
+        "clip": [
+          190,
+          170,
+          620,
+          320
+        ]
+      },
+      "after": "To look something up while you write, select the two arrows beside the ×. The email becomes a small bubble. Select it to go on."
+    }
+  ],
+  "notes": [
+    "Drafts stay on this device. Your mail server and your other devices do not get them.",
+    "MailVault saves your text while you write.",
+    "On the phone, the paperclip offers photos and files."
+  ],
+  "settings": [
+    [
+      "{settings.behavior.attachmentReminder}",
+      "{settings.section.settings} > {settings.navigation.mailPreferences} > {generalSettings.behavior}",
+      "Asks before sending when you mention an attachment but there is none. Premium. An advanced setting: turn on {settings.mode.showAdvanced}."
+    ],
+    [
+      "{settings.behavior.composeOpen.title}",
+      "Same place",
+      "Opens new emails in the app or in a window of their own. Computer only, also advanced."
+    ]
+  ],
+  "shortcuts": [
+    [
+      "C",
+      "Write a new email"
+    ],
+    [
+      "Shift+Enter",
+      "Send, from an address field or the subject"
+    ]
+  ],
+  "problems": [
+    [
+      "{compose.pleaseEnterLeastOneRecipient}",
+      "Add an address in the first address field."
+    ],
+    [
+      "{compose.sizeWarning.title}",
+      "Remove a file, or send a link to it. You can also send anyway, but the server may refuse."
+    ],
+    [
+      "{compose.noSendFromAddress}",
+      "Select {compose.addSendFromAddress} and type the email address of the account."
+    ],
+    [
+      "{compose.draftContentNotAccepted}",
+      "Select {common.retry}. Copy your text before you close the window."
+    ]
+  ],
+  "related": [
+    "signatures",
+    "templates",
+    "send-later",
+    "undo"
+  ],
+  "evidence": [
+    "src/components/ComposeModal.jsx: from, recipients, footer, close, minimize, Shift+Enter in INPUT and SELECT only",
+    "src/components/RecipientField.jsx, ContactsPicker.jsx: suggestions and the people list",
+    "src/ui/workspace/ResponsiveNavigation.jsx CopyFields, .compact-compose: phone Cc / Bcc and compose button",
+    "src/components/slashMenuExtension.js: the / menu, shared by both devices",
+    "src-core/src/send/limits.rs attachment_budget: 25 MB, Graph about 2.2 MB; src-core/src/compose_prep/mod.rs: warning on the computer; src-mobile-engine/src/compose.rs: refusal on the phone",
+    "src-core/src/compose_prep/mod.rs: attachment reminder needs Premium; src/preview/compose.js checkCompose: the phone never asks",
+    "src/preview/compose.js pickAttachments, MvNativePlugin.swift: document picker only",
+    "src/services/localDrafts.js, src-mobile-engine/src/compose.rs: drafts are local only",
+    "src/utils/defaultShortcuts.js compose: c"
+  ]
+}

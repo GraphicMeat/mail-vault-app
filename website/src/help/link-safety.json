@@ -1,0 +1,100 @@
+{
+  "slug": "link-safety",
+  "summary": "MailVault marks links that lead somewhere other than their text says, and asks before it opens them.",
+  "for": "You want to know where a link really goes before you open it, so a false page cannot take your password.",
+  "plan": "Free",
+  "platforms": ["Mac", "Windows", "Linux", "iPhone", "Android"],
+  "aliases": ["phishing link", "dangerous link", "suspicious link", "fake website", "where does this link go", "check url", "red link", "warning triangle", "scam"],
+  "tasks": [
+    {
+      "id": "open",
+      "title": "Check a marked link",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Open the email.",
+          "do": [{ "selector": "text=Open your statement using the secure portal. >> nth=0", "action": "click" }]
+        },
+        {
+          "text": "Select the link with the red or yellow outline. It does not open yet.",
+          "do": [{ "selector": "iframe >> internal:control=enter-frame >> a >> nth=0", "action": "click" }]
+        },
+        {
+          "text": "Compare {linkSafety.linkTextSays} with {linkSafety.actuallyRedirects}"
+        },
+        {
+          "text": "Select {common.cancel}. Select {linkSafety.openAnyway} only if you know the second address.",
+          "mark": "[role=alertdialog] button:has-text(\"{common.cancel}\"), [role=dialog] button:has-text(\"{common.cancel}\")",
+          "markAt": "text"
+        }
+      ],
+      "expect": "button:has-text(\"{linkSafety.openAnyway}\")",
+      "after": "The page opens in your web browser. If you are in doubt, open the browser yourself and type the address you know.",
+      "table": {
+        "head": ["Mark", "Why the link is marked"],
+        "rows": [
+          ["Red", "The text shows one web address and the link goes to another. Or the link goes to a bare number address, or runs code."],
+          ["Yellow", "The link passes through one website and sends you on to a different one."]
+        ]
+      },
+      "shot": {
+        "id": "warning",
+        "alt": "The warning about a dangerous link, with the address in the text and the address it really opens",
+        "clip": [230, 90, 540, 470]
+      }
+    },
+    {
+      "id": "list",
+      "title": "Find marked links from the list",
+      "steps": [
+        { "text": "In the list, look for a red or yellow triangle beside the subject." },
+        { "text": "Select the triangle. MailVault shows the marked links of that email." }
+      ],
+      "after": "A triangle appears after you have opened the email once. MailVault must read the text to find links."
+    },
+    {
+      "id": "any",
+      "title": "See the address of any link",
+      "devices": ["computer"],
+      "steps": [
+        { "text": "Open the email." },
+        { "text": "Move the pointer over the link and wait a moment. The full address shows." }
+      ],
+      "after": "This works on the computer only, and for every link."
+    },
+    {
+      "id": "settings",
+      "title": "Change how links are checked",
+      "route": "settings=security",
+      "steps": [
+        { "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}." },
+        { "text": "Open {settings.tab.privacySecurity} > {settings.tab.security}." },
+        { "text": "Under {settings.tab.security}, turn the first two switches on or off. The table below says what each one does." }
+      ],
+      "expect": "[data-testid=safety-legend]",
+      "after": "We advise you to leave both on."
+    }
+  ],
+  "notes": [
+    "A link without a mark can still be dangerous. MailVault does not mark a button or words such as \"Sign in\", because they show no address to compare.",
+    "An honest newsletter can have marked links, because many companies count visits through another website.",
+    "The check happens on this device. MailVault does not send your links to anyone, and does not use a list of dangerous websites.",
+    "A link to an email address opens a new email in MailVault."
+  ],
+  "settings": [
+    ["{settings.security.linkSafetyScanning}", "{settings.section.settings} > {settings.tab.privacySecurity} > {settings.tab.security}", "Marks links in emails. On by default. When it is off, MailVault does not ask, and [sender marks](sender-checks) in the list go too. Advanced setting."],
+    ["{settings.security.clickConfirmation}", "{settings.section.settings} > {settings.tab.privacySecurity} > {settings.tab.security}", "Asks before a marked link opens. On by default. When it is off, the marks stay and links open at once. Advanced setting."]
+  ],
+  "problems": [
+    ["{alert.link.emailContainsMismatchedLinks}", "Open the email to see which links are marked."]
+  ],
+  "related": ["sender-checks", "trackers-and-images", "privacy"],
+  "evidence": [
+    "Red and yellow rules: src-core/src/body_scan classify_link",
+    "Question before opening: src/components/LinkSafetyModal.jsx",
+    "Row mark: src/components/LinkAlertIcon.jsx",
+    "Both settings on by default: src/stores/settingsStore.js linkSafetyEnabled, linkSafetyClickConfirm",
+    "Row marks end with scanning: src-core/src/body_scan row_alerts",
+    "Free: no entry in src/data/premiumFeatures.js"
+  ]
+}

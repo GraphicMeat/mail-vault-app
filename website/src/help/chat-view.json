@@ -1,0 +1,249 @@
+{
+  "slug": "chat-view",
+  "summary": "Chat view sorts your email by person and shows each message as a bubble, like a messaging app.",
+  "for": "You mostly write back and forth with people, and want to see only what each of you wrote.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "bubbles",
+    "messenger",
+    "whatsapp style",
+    "email as chat",
+    "group by person",
+    "contacts view",
+    "chat mode",
+    "back to list",
+    "turn off chat"
+  ],
+  "tasks": [
+    {
+      "id": "on",
+      "title": "Turn chat view on or off",
+      "route": "settings=appearance&section=window&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.appearance.appearance} > {settings.appearance.section.window}."
+        },
+        {
+          "text": "Under {workspace.mailExperience}, choose {workspace.chatView}. For the normal list, choose {workspace.emailView}.",
+          "do": [
+            {
+              "selector": "[role=radio]:has-text(\"{workspace.chatView}\") >> visible=true",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Close {settings.section.settings}.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-page] button[aria-label=\"{common.close}\"] >> nth=0 >> visible=true",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "expect": "[data-testid=chat-sender-list]",
+      "after": "This changes the view for all accounts on this device."
+    },
+    {
+      "id": "read",
+      "title": "Read messages with a person",
+      "route": "settings=appearance&section=window&thread=none",
+      "steps": [
+        {
+          "text": "Select a person. The person who wrote last is on top.",
+          "do": [
+            {
+              "selector": "[role=radio]:has-text(\"{workspace.chatView}\") >> visible=true",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=settings-page] button[aria-label=\"{common.close}\"] >> nth=0 >> visible=true",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=sender-row]:has-text(\"Nell Okafor\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select a topic. Each topic is one [conversation](conversations).",
+          "do": [
+            {
+              "selector": ".chat-content-column [role=row]:not([data-testid=sender-row]) >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Read the messages. Yours are on the right, and the newest is at the bottom."
+        }
+      ],
+      "expect": "[data-testid=chat-view] button:has-text(\"{chat.bubble.viewOriginal}\")",
+      "shot": {
+        "id": "read",
+        "alt": "A conversation in chat view, with your messages on the right and the other person's on the left",
+        "clip": [
+          264,
+          0,
+          736,
+          640
+        ]
+      },
+      "after": "To go back one step, select the arrow at the top left."
+    },
+    {
+      "id": "reply",
+      "title": "Answer or handle a message",
+      "route": "settings=appearance&section=window&thread=none",
+      "steps": [
+        {
+          "text": "To answer the newest message, select {chat.bubble.reply} at the bottom.",
+          "do": [
+            {
+              "selector": "[role=radio]:has-text(\"{workspace.chatView}\") >> visible=true",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=settings-page] button[aria-label=\"{common.close}\"] >> nth=0 >> visible=true",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=sender-row]:has-text(\"Nell Okafor\") >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": ".chat-content-column [role=row]:not([data-testid=sender-row]) >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "For any other message, point to it. On the phone, touch it."
+        },
+        {
+          "text": "Choose an action in the bar above the message, such as {emailActionBar.forward} or {common.delete}."
+        }
+      ],
+      "expect": "[data-testid=chat-view] button:has-text(\"{chat.bubble.reply}\")"
+    },
+    {
+      "id": "original",
+      "title": "See the full email",
+      "route": "settings=appearance&section=window&thread=none",
+      "steps": [
+        {
+          "text": "Under a message, select {chat.bubble.viewOriginal}. It brings back the original layout.",
+          "do": [
+            {
+              "selector": "[role=radio]:has-text(\"{workspace.chatView}\") >> visible=true",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=settings-page] button[aria-label=\"{common.close}\"] >> nth=0 >> visible=true",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=sender-row]:has-text(\"Nell Okafor\") >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": ".chat-content-column [role=row]:not([data-testid=sender-row]) >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=chat-view] button:has-text(\"{chat.bubble.viewOriginal}\") >> nth=-1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "To hide it again, select {chat.bubble.showCleaned}."
+        }
+      ],
+      "expect": "[data-testid=chat-view] button:has-text(\"{chat.bubble.showCleaned}\")",
+      "after": "The small square with an arrow opens the whole email, with sender and recipients."
+    },
+    {
+      "id": "find",
+      "title": "Find a person",
+      "route": "settings=appearance&section=window&thread=none",
+      "steps": [
+        {
+          "text": "Go back to the list of people.",
+          "do": [
+            {
+              "selector": "[role=radio]:has-text(\"{workspace.chatView}\") >> visible=true",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=settings-page] button[aria-label=\"{common.close}\"] >> nth=0 >> visible=true",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "In the search field, type a name, an address or a word from the last subject.",
+          "do": [
+            {
+              "selector": "[data-testid=chat-sender-list] input[type=search]",
+              "action": "fill",
+              "value": "Nell"
+            }
+          ],
+          "mark": "[data-testid=chat-sender-list] input[type=search]",
+          "markAt": "middle"
+        }
+      ],
+      "expect": "[data-testid=sender-row]:has-text(\"Nell Okafor\")",
+      "shot": {
+        "id": "find",
+        "alt": "The list of people in chat view, narrowed by a name typed in the search field",
+        "clip": [
+          264,
+          0,
+          736,
+          420
+        ]
+      }
+    }
+  ],
+  "notes": [
+    "Chat view shows only email that MailVault has loaded. For older email, choose {workspace.emailView} and scroll down, or [search](search) there.",
+    "The search field looks for people. It does not search the text of email.",
+    "A message to several people is shown under the first person in the To field.",
+    "Selecting many emails, the filters and the timeline work only in the {workspace.emailView} view."
+  ],
+  "problems": [
+    [
+      "{chat.senders.noConversationsYet}",
+      "Choose {sidebar.allMail} at the top. If it stays empty, open another folder with email."
+    ]
+  ],
+  "related": [
+    "conversations",
+    "message-list",
+    "read-email",
+    "appearance"
+  ],
+  "evidence": [
+    "src/components/settings/views/WorkspaceView.jsx viewStyle: Email or Chat; settingsManifest.js: section window is advanced, on the phone too",
+    "src/components/ChatViewWrapper.jsx: people, then topics, then bubbles; topics from buildThreads",
+    "src/components/ChatSenderList.jsx: newest first, search over name, address and last subject; source switch",
+    "src/components/ChatBubbleView.jsx: action bar on hover or touch, View original, Reply on the latest message",
+    "src/utils/emailParser.js getCorrespondent: own email goes under the first To address",
+    "src/stores/slices/messageListSlice.js getChatEmails: the loaded list plus Sent; no chat component loads more",
+    "src/App.jsx: chat replaces EmailList and the reader on both devices"
+  ]
+}

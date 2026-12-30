@@ -1,0 +1,142 @@
+{
+  "slug": "portable-drive",
+  "summary": "Copy MailVault to a USB stick or external drive, and run it on another Windows computer.",
+  "for": "You use more than one computer, or a shared one, and want your email with you instead of on it.",
+  "plan": "Premium.",
+  "platforms": [
+    "Windows"
+  ],
+  "aliases": [
+    "usb",
+    "usb stick",
+    "portable",
+    "external drive",
+    "flash drive",
+    "run without installing",
+    "take mail with me",
+    "second computer",
+    "shared computer"
+  ],
+  "tasks": [
+    {
+      "id": "make",
+      "title": "Make a portable copy",
+      "intro": "Connect the drive first. You do this in MailVault on your own computer.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced} at the bottom left."
+        },
+        {
+          "text": "Select {settings.tab.portable} > {portable.chooseDrive}. MailVault shows how much space the drive has and how much it needs."
+        },
+        {
+          "text": "Type a password of at least 12 characters under {portable.newPassword}, and again under {settings.transfer.confirmPassword}."
+        },
+        {
+          "text": "Leave {portable.copyConfig} and {portable.copyMail} on to take everything with you."
+        },
+        {
+          "text": "Select {portable.create} and wait until MailVault says that the copy is ready."
+        }
+      ],
+      "after": "Your email and accounts also stay on this computer. Keep the password safe: nobody can recover it. Without it, the accounts on the drive cannot be opened."
+    },
+    {
+      "id": "use",
+      "title": "Use it on another computer",
+      "steps": [
+        {
+          "text": "Connect the drive and open MailVault in the folder you chose."
+        },
+        {
+          "text": "Type the drive password and select {portable.unlock.button}. Until then MailVault does not sync or send."
+        },
+        {
+          "text": "When you are finished, open {settings.section.settings} > {settings.tab.portable}. Turn on {settings.mode.showAdvanced} if you do not see it."
+        },
+        {
+          "text": "Select {portable.eject}. MailVault closes and the drive can be removed."
+        },
+        {
+          "text": "Eject the drive in Windows and unplug it."
+        }
+      ],
+      "after": "New email and settings are saved on the drive, in the folder `MailVault Data`. Do not move or rename that folder."
+    },
+    {
+      "id": "only",
+      "title": "Keep your email only on the drive",
+      "steps": [
+        {
+          "text": "Fill in the page as for a portable copy. Also turn on this choice: {portable.removeFromHost}."
+        },
+        {
+          "text": "Select {portable.create}, read the question and select {portable.removeConfirm.confirm}."
+        },
+        {
+          "text": "Select {portable.quit}, then open MailVault from the drive."
+        }
+      ],
+      "after": "MailVault checks the copy first. Then it deletes your email, passwords and account list from this computer. You cannot undo this. The drive is then your only copy, so make a [backup](backup)."
+    },
+    {
+      "id": "password",
+      "title": "Change the password or update",
+      "steps": [
+        {
+          "text": "Open MailVault from the drive and select {settings.section.settings} > {settings.tab.portable}."
+        },
+        {
+          "text": "Type the current password, then the new one twice, and select {portable.changePassword}."
+        },
+        {
+          "text": "To update, quit MailVault. Replace its files on the drive with a newer version, and leave the folder `MailVault Data` as it is."
+        }
+      ],
+      "after": "A portable copy does not update by itself."
+    }
+  ],
+  "notes": [
+    "Only your passwords and sign-ins are locked with the drive password. The email files are not. Encrypt the drive if others could find it.",
+    "The copy on the drive and the one on your computer are separate. A change to settings in one does not reach the other.",
+    "Not on Mac, Linux or the phone. To copy accounts to a phone, see [Set up your phone](phone-setup).",
+    "To stop using the drive for a moment, select {portable.lockNow}."
+  ],
+  "problems": [
+    [
+      "{portable.unsupportedBuild}",
+      "This version of MailVault cannot make a copy. Make it on a Windows computer."
+    ],
+    [
+      "{portable.spaceLow}",
+      "Choose a drive or folder with more free space."
+    ],
+    [
+      "{portable.error.exists}",
+      "Choose another folder on the drive."
+    ],
+    [
+      "{portable.passwordWrong}",
+      "Type it again. Check the keyboard language and Caps Lock."
+    ],
+    [
+      "{portable.disconnected}",
+      "Connect the drive, then start MailVault again."
+    ]
+  ],
+  "related": [
+    "vault-and-offline",
+    "backup",
+    "phone-setup",
+    "premium"
+  ],
+  "evidence": [
+    "src-daemon/src/handlers/portable.rs this_app_payload: refused on macOS; 12 characters",
+    "src-core/src/portable.rs app_payload: the install folder on Windows; create: verified before it is marked; E_EXISTS",
+    "src/components/settings/PortableSettings.jsx: Premium to make a copy; accounts and mail on, removal off",
+    "src-core/src/portable.rs header: only credentials.sealed is encrypted",
+    "src-daemon/src/handlers/portable.rs run_create: removes mail, accounts and secrets after the check",
+    "src-tauri/src/main.rs: no updater in a portable copy",
+    "src/components/settings/settingsManifest.js: portable is advanced and not on the phone"
+  ]
+}

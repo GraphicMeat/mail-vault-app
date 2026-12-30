@@ -42,7 +42,7 @@
           "text": "Select {common.archive}. The email also stays on the mail server.",
           "do": [
             {
-              "selector": "[role=menuitem][aria-label=Archive], [role=menuitem]:has-text(\"Archive\") >> nth=0",
+              "selector": "[role=menuitem][aria-label=\"{common.archive}\"], [role=menuitem]:has-text(\"{common.archive}\") >> nth=0",
               "action": "press",
               "value": "Enter"
             }
@@ -64,7 +64,7 @@
           "text": "Above the list, select the tick box icon.",
           "do": [
             {
-              "selector": "button[aria-label=\"Select messages\"]",
+              "selector": "button[aria-label=\"{desk.selectMessages}\"]",
               "action": "click"
             }
           ]
@@ -82,18 +82,18 @@
           "text": "In the bar of actions, select the three dots.",
           "do": [
             {
-              "selector": "[data-testid=selection-action-bar] button[aria-label=\"Quick actions\"]",
+              "selector": "[data-testid=selection-action-bar] button[aria-label=\"{quickActions.title}\"]",
               "action": "click"
             }
           ]
         },
         {
           "text": "Select {common.archive}.",
-          "mark": "[role=menuitem][aria-label=\"Archive selected\"]",
+          "mark": "[role=menuitem][aria-label=\"{selection.archiveSelected}\"]",
           "markAt": "middle"
         }
       ],
-      "expect": "[role=menuitem][aria-label=\"Archive selected\"]",
+      "expect": "[role=menuitem][aria-label=\"{selection.archiveSelected}\"]",
       "shot": {
         "id": "folder",
         "alt": "Every email in the list selected, and the menu of actions with Archive",
@@ -115,7 +115,7 @@
           "text": "Look at the small icon on the email's row."
         },
         {
-          "text": "For the meaning of each icon, select the line under the list. It counts the email in your vault.",
+          "text": "For the meaning of each icon, select the line under the list. It counts the email in your vault. On the phone, it counts the email you can read offline.",
           "do": [
             {
               "selector": ".desk-storage",
@@ -172,32 +172,32 @@
           "text": "Under {settings.storage.downloadMode}, choose how much to download.",
           "do": [
             {
-              "selector": "[data-testid=download-mode] label:has-text(\"Keep Recent\")",
+              "selector": "[data-testid=download-mode] label:has-text(\"{settings.storage.modeKeepRecent}\")",
               "action": "click"
             }
           ],
-          "mark": "[data-testid=download-mode] label:has-text(\"Keep Recent\")",
+          "mark": "[data-testid=download-mode] label:has-text(\"{settings.storage.modeKeepRecent}\")",
           "markAt": "above"
         },
         {
           "text": "Choose how many months to keep. On the phone, choose this for each account.",
           "do": [
             {
-              "selector": "label:has-text(\"6 mo\") >> nth=0",
+              "selector": "label:has-text(\"{settings.storage.mo6}\") >> nth=0",
               "action": "click"
             }
           ],
-          "mark": "label:has-text(\"6 mo\") >> nth=0",
+          "mark": "label:has-text(\"{settings.storage.mo6}\") >> nth=0",
           "markAt": "above"
         }
       ],
-      "expect": "label[data-selected]:has-text(\"6 mo\")",
+      "expect": "label[data-selected]:has-text(\"{settings.storage.mo6}\")",
       "shot": {
         "id": "offline",
         "alt": "The Storage settings with the download mode Keep Recent and a period of six months",
         "before": [
           {
-            "selector": "text=\"Download mode\"",
+            "selector": "text=\"{settings.storage.downloadMode}\"",
             "action": "scrollIntoViewIfNeeded"
           }
         ],

@@ -1,0 +1,224 @@
+{
+  "slug": "sender-checks",
+  "summary": "MailVault marks emails whose sender may not be who the name says, and shows the results of the sender checks.",
+  "for": "You got an email that looks like it comes from a bank, a shop or a colleague. You want to know who sent it before you answer.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "phishing",
+    "fake sender",
+    "spoofing",
+    "scam email",
+    "spf dkim dmarc",
+    "verified sender",
+    "bimi",
+    "sender logo",
+    "reply-to",
+    "shield icon"
+  ],
+  "tasks": [
+    {
+      "id": "warning",
+      "title": "Read a sender warning",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "In the list, look for a shield or a yellow arrow beside the subject."
+        },
+        {
+          "text": "Select the mark. A window shows the name, and the address the email really came from.",
+          "do": [
+            {
+              "selector": "[data-testid=sender-alert-icon] >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Compare the two. If they do not belong together, do not answer and do not open links."
+        }
+      ],
+      "expect": "[role=alertdialog]",
+      "after": "The same mark is beside the subject of the open email.",
+      "table": {
+        "head": [
+          "Mark",
+          "What it means"
+        ],
+        "rows": [
+          [
+            "{alert.sender.senderImpersonationDetected} (red shield)",
+            "The name shows one email address, and the email came from a different one."
+          ],
+          [
+            "{alert.sender.suspiciousSenderName} (yellow shield)",
+            "The name looks like a web address that is not the sender's."
+          ],
+          [
+            "{alert.replyTo.domainMismatch} (yellow arrow)",
+            "Your answer would go to an address at a different domain."
+          ]
+        ]
+      },
+      "shot": {
+        "id": "warning",
+        "alt": "The warning about a suspicious sender name, with the name the email shows and the address it came from",
+        "clip": [
+          230,
+          130,
+          540,
+          400
+        ]
+      }
+    },
+    {
+      "id": "result",
+      "title": "See the result of the sender checks",
+      "steps": [
+        {
+          "text": "Open the email."
+        },
+        {
+          "text": "Look for a shield or a triangle beside the sender's name."
+        },
+        {
+          "text": "Select it to see the results for SPF, DKIM and DMARC, and whether answers go to the sender."
+        }
+      ],
+      "after": "These checks show whether the email really came from the domain in its address. Your mail server makes them, and MailVault reads the results.",
+      "table": {
+        "head": [
+          "Shield",
+          "What it means"
+        ],
+        "rows": [
+          [
+            "Green",
+            "SPF and DKIM passed, and MailVault found nothing wrong."
+          ],
+          [
+            "Yellow triangle",
+            "The name or the reply address does not match the sender."
+          ],
+          [
+            "Red",
+            "A check failed, or the name shows another person's address."
+          ],
+          [
+            "Gray",
+            "MailVault could not check. Open the email again."
+          ],
+          [
+            "No shield",
+            "The server sent too few results. That does not mean the email is safe."
+          ]
+        ]
+      }
+    },
+    {
+      "id": "address",
+      "title": "See the sender's full address",
+      "route": "thread=none",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "Open the email.",
+          "do": [
+            {
+              "selector": "text=We need to verify your billing information today. >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select the round picture beside the sender's name. The name, address and recipients show.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{email.sender.senderDetails}\"] >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "For the date, the message ID and the reply address, select the small arrow at the right."
+        }
+      ],
+      "after": "On the phone, you can also select the sender's name to show or hide the address."
+    },
+    {
+      "id": "legend",
+      "title": "Look up what a mark means",
+      "route": "settings=security",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.tab.privacySecurity} > {settings.tab.security}."
+        },
+        {
+          "text": "Scroll to {settings.security.howWorks}. Every mark is explained there."
+        }
+      ],
+      "expect": "[data-testid=safety-legend]",
+      "shot": {
+        "id": "legend",
+        "alt": "The list that explains each mark, with its icon, its name and what it means",
+        "clip": [
+          275,
+          40,
+          700,
+          550
+        ],
+        "before": [
+          {
+            "selector": "[data-testid=safety-legend]",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ]
+      }
+    }
+  ],
+  "notes": [
+    "The marks in the list need {settings.security.linkSafetyScanning}. If you turn it off, only the shield in the open email stays.",
+    "Some senders have a logo beside their name. It shows only when the DMARC check passed and the sender's domain publishes a logo.",
+    "A green shield or a logo proves the domain, not honest intentions. A thief can own a domain too.",
+    "A mark is a warning. MailVault does not move or delete the email. To do that, mark it as spam."
+  ],
+  "settings": [
+    [
+      "{settings.security.linkSafetyScanning}",
+      "{settings.section.settings} > {settings.tab.privacySecurity} > {settings.tab.security}",
+      "Shows the marks for links, sender names and reply addresses in the list. On by default. Advanced setting."
+    ]
+  ],
+  "problems": [
+    [
+      "{util.senderCheck.senderNotChecked}",
+      "Open another email, then open this one again. If the gray shield stays, restart MailVault."
+    ]
+  ],
+  "related": [
+    "link-safety",
+    "trackers-and-images",
+    "encryption"
+  ],
+  "evidence": [
+    "Verdicts red, yellow, green: src-core/src/sender_check.rs verify_sender",
+    "Shield and its window: src/components/email/EmailHeaderComponent.jsx SenderVerificationBadge",
+    "Row marks: src/components/SenderAlertIcon.jsx, src/components/ReplyToAlertIcon.jsx",
+    "Row marks depend on link scanning: src-core/src/body_scan row_alerts",
+    "Address folded on the phone: src/components/email/EmailSenderInfo.jsx foldAddress",
+    "Legend: src/data/safetyAlerts.js SAFETY_ALERTS",
+    "Phone uses the same check: src/preview/transport.js mobile.message.verifySender",
+    "Free: no entry in src/data/premiumFeatures.js"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+ "A focus session covers MailVault for a set time and holds its notifications, so email cannot distract you.": "集中セッションでは、決めた時間だけ MailVault が覆い隠され、通知も止まります。メールに気を取られません。",
+ "You want to work on something else without looking at your email.": "メールを見ずに、ほかのことに取り組みたいとき。",
+ "At the bottom of the sidebar, select {focus.title}. On the phone, select the three lines at the top first.": "サイドバーの下の{focus.title}を選びます。スマートフォンでは、先に上の 3 本線を選びます。",
+ "Choose how long. For another time, type 1 to 480 minutes beside {focus.custom}.": "時間を選びます。ほかの長さにするには、{focus.custom}の横に 1～480 分の数字を入力します。",
+ "Choose a {focus.scene}, the picture you see while the timer runs.": "{focus.scene}を選びます。タイマーの間に表示される絵です。",
+ "Select {bulk.ops.start}.": "{bulk.ops.start}を選びます。",
+ "The Focus session window with the choices of time and scene, and the Start button": "集中セッションの画面。時間と背景の選択肢、開始ボタンがある",
+ "Start a session": "セッションを始める",
+ "MailVault is covered until the time is up. Your other apps work as usual.": "時間が来るまで、MailVault は覆い隠されます。ほかのアプリはいつもどおり使えます。",
+ "Under the timer, select {focus.unlockEarly}.": "タイマーの下の{focus.unlockEarly}を選びます。",
+ "Select {focus.unlockAnyway}. To stay in the session, select {focus.keepGoing}.": "{focus.unlockAnyway}を選びます。セッションを続けるには{focus.keepGoing}を選びます。",
+ "MailVault covered by the timer and a picture of a small farm, with the link Unlock early": "タイマーと小さな農場の絵で覆われた MailVault。「早めに解除」のリンクがある",
+ "Stop before the end": "途中でやめる",
+ "MailVault keeps checking for email during the session. When it ends, the notifications arrive. More than three come as one.": "セッション中もメールの確認は続きます。終わると通知が届きます。4 件以上は 1 つにまとめられます。",
+ "If you close MailVault, the timer keeps running. MailVault is still covered when you open it again.": "MailVault を閉じても、タイマーは進みます。開き直しても、まだ覆い隠されています。",
+ "If you quit MailVault during the session, the notifications that waited come when the session is over and MailVault is open again.": "セッション中に MailVault を終了すると、待っていた通知は、セッションが終わって MailVault をもう一度開いたときに届きます。",
+ "The phone also holds new-email notifications while MailVault is closed. You get them the next time it checks after the session.": "スマートフォンでは、MailVault を閉じている間も新着メールの通知が止まります。セッション後、次にメールを確認したときに届きます。",
+ "A focus session does not change the Focus or Do Not Disturb mode of your device.": "集中セッションは、デバイスの集中モードやおやすみモードを変えません。",
+ "Select {common.upgrade}, or start the free trial. See [Get Premium](premium).": "{common.upgrade}を選ぶか、無料トライアルを始めます。[Premium を利用する](premium)をご覧ください。",
+ "A session is running. Wait for the timer or select {focus.unlockEarly}.": "セッションが進行中です。タイマーが終わるのを待つか、{focus.unlockEarly}を選びます。"
+}

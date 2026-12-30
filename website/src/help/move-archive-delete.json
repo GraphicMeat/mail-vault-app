@@ -1,0 +1,271 @@
+{
+  "slug": "move-archive-delete",
+  "summary": "Move an email to a folder, keep a copy in your vault, or delete it.",
+  "for": "You are done with an email, and you want it in a folder, safe in your vault, or gone.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "file email",
+    "folder",
+    "remove email",
+    "trash",
+    "bin",
+    "delete forever",
+    "undelete",
+    "recover deleted email",
+    "archive folder"
+  ],
+  "tasks": [
+    {
+      "id": "move",
+      "title": "Move an email to a folder",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "On the email's row, select {quickActions.title} (the three dots).",
+          "do": [
+            {
+              "selector": ".ios-row:has-text(\"Sunday lunch\") .quick-actions-trigger >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {rowMenu.moveFolder}.",
+          "do": [
+            {
+              "selector": "[role=menuitem][aria-label=\"{rowMenu.moveFolder}\"], [role=menuitem]:has-text(\"{rowMenu.moveFolder}\") >> nth=0",
+              "action": "press",
+              "value": "Enter"
+            }
+          ]
+        },
+        {
+          "text": "Select the folder. In a long list, type part of its name first.",
+          "mark": "[data-testid=move-folder-option] >> nth=1",
+          "markAt": "middle"
+        }
+      ],
+      "expect": "[data-testid=move-folder-search]",
+      "shot": {
+        "id": "move",
+        "alt": "The list of folders to move an email to, with a search field above it",
+        "clip": [
+          257,
+          120,
+          520,
+          520
+        ]
+      },
+      "after": "The email moves on your mail server too, so it moves on your other devices. A move stays inside one account."
+    },
+    {
+      "id": "archive",
+      "title": "Archive an email",
+      "steps": [
+        {
+          "text": "To keep a copy in your vault, select {common.archive} in the same menu. The email also stays in its folder."
+        },
+        {
+          "text": "To take it out of the inbox, use {rowMenu.moveFolder} and select the Archive folder of your account."
+        }
+      ],
+      "after": "You can do both. See [Keep email in your vault](vault-and-offline)."
+    },
+    {
+      "id": "delete",
+      "title": "Delete an email",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "On the email's row, select {quickActions.title} (the three dots).",
+          "do": [
+            {
+              "selector": ".ios-row:has-text(\"Sunday lunch\") .quick-actions-trigger >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {rowMenu.deleteServer}.",
+          "do": [
+            {
+              "selector": "[role=menuitem][aria-label=\"{rowMenu.deleteServer}\"], [role=menuitem]:has-text(\"{rowMenu.deleteServer}\") >> nth=0",
+              "action": "press",
+              "value": "Enter"
+            }
+          ]
+        },
+        {
+          "text": "If MailVault asks, select {rowMenu.deleteServer} again. The computer asks. The phone does not, until you change the setting.",
+          "mark": "dialog.desk-sheet button:has-text(\"{rowMenu.deleteServer}\") >> nth=-1",
+          "markAt": "above"
+        }
+      ],
+      "expect": "dialog.desk-sheet button:has-text(\"{rowMenu.deleteServer}\")",
+      "shot": {
+        "id": "delete",
+        "alt": "The question Delete from server, with the email it is about and the buttons Cancel and Delete from server",
+        "clip": [
+          500,
+          0,
+          500,
+          360
+        ],
+        "devices": [
+          "computer"
+        ]
+      },
+      "after": "The email goes to the Trash folder on your mail server. If you delete it from Trash, it is gone from the server.",
+      "table": {
+        "head": [
+          "Choice",
+          "What happens"
+        ],
+        "rows": [
+          [
+            "{common.archive}",
+            "Your vault gets a copy. Nothing changes on the mail server."
+          ],
+          [
+            "{rowMenu.moveFolder}",
+            "The email changes folder on the mail server."
+          ],
+          [
+            "{rowMenu.deleteServer}",
+            "The email goes to Trash. A copy in your vault stays."
+          ],
+          [
+            "{rowMenu.deleteServerVault}",
+            "Both copies are deleted for good, without Trash. Shown when your vault has a copy."
+          ]
+        ]
+      }
+    },
+    {
+      "id": "back",
+      "title": "Get a deleted email back",
+      "steps": [
+        {
+          "text": "Within 8 seconds, select {undo.action} in the line at the bottom."
+        },
+        {
+          "text": "Later, open the Trash folder of the account and move the email to the inbox."
+        },
+        {
+          "text": "If it is not in Trash, open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Then open {settings.tab.storage}."
+        },
+        {
+          "text": "Under {deletedBin.title}, find the email and select {deletedBin.recoverServer}."
+        }
+      ],
+      "after": "MailVault keeps deleted email there for one day. Under {deletedBin.retention} you can choose up to 30 days."
+    },
+    {
+      "id": "setting",
+      "title": "Choose what Delete does",
+      "route": "settings=mail-preferences&section=behavior&label=settings.behavior.deleteAction",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.navigation.mailPreferences} > {generalSettings.behavior} and find {settings.behavior.deleting}."
+        },
+        {
+          "text": "Under {settings.behavior.deleteAction}, choose {settings.backup.abd.setup.howTrash} or {rowMenu.deleteEverywhere}.",
+          "do": [
+            {
+              "selector": "[data-testid=delete-action-select]",
+              "action": "click"
+            },
+            {
+              "selector": "[role=option]:has-text(\"{rowMenu.deleteEverywhere}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Under {settings.behavior.confirmBeforeDelete}, choose if MailVault asks first."
+        }
+      ],
+      "expect": "[data-testid=delete-action-select]:has-text(\"{rowMenu.deleteEverywhere}\")",
+      "after": "{rowMenu.deleteEverywhere} skips Trash and removes every copy. On the computer, you cannot get the email back. The phone keeps a copy under {deletedBin.title} for a while."
+    }
+  ],
+  "notes": [
+    "An email that is only in your vault cannot be moved. Deleting it removes the last copy.",
+    "Computer only: {rowMenu.putBackServer} returns an email from your vault to a mail server that lost it. Not for Outlook accounts on Microsoft Graph.",
+    "Outlook accounts on Microsoft Graph: {deletedBin.recoverLocal} on the computer puts a deleted email in your vault, not back on the mail server.",
+    "You can move and delete without internet. MailVault does it on the mail server when you are connected again."
+  ],
+  "settings": [
+    [
+      "{settings.behavior.deleteAction}",
+      "{settings.section.settings} > {settings.navigation.mailPreferences} > {generalSettings.behavior}",
+      "Move to Trash, or delete every copy. Advanced setting."
+    ],
+    [
+      "{settings.behavior.confirmBeforeDelete}",
+      "Same place",
+      "On at first on the computer, off on the phone."
+    ],
+    [
+      "{settings.behavior.whenAnEmailIsDeleted}",
+      "Same place",
+      "Which email opens after you delete one."
+    ]
+  ],
+  "shortcuts": [
+    [
+      "M",
+      "Move the open or selected email"
+    ],
+    [
+      "E",
+      "Save it to your vault"
+    ],
+    [
+      "Delete",
+      "Delete it"
+    ]
+  ],
+  "problems": [
+    [
+      "{moveTo.noFoldersFound}",
+      "Check the word you typed. If the field is empty, connect to the internet and open the account once."
+    ],
+    [
+      "{errors.E_BIN_CAPTURE_FETCH}",
+      "Delete it again when the connection is better."
+    ],
+    [
+      "{deletedBin.goneFromTrash}",
+      "The Trash folder was emptied. Look for a copy in your vault or your [backup](restore)."
+    ]
+  ],
+  "related": [
+    "select-and-bulk",
+    "undo",
+    "vault-and-offline",
+    "quick-actions"
+  ],
+  "evidence": [
+    "src/utils/quickActionCatalog.js, src/utils/quickActions.js DEFAULT_QUICK_ACTIONS: the row's menu has Archive, Move to folder, Delete from server, and the purge named by describePurge",
+    "src/components/MoveToFolderDropdown.jsx: folders of one account, with a search; quickActionAvailability.js moveTarget needs one account",
+    "src-core/src/actions/policy.rs delete_disposition: Trash outside Trash, permanent inside Trash; same rule in src-mobile-engine/src/backend",
+    "src/components/DeleteConfirmModal.jsx; settingsStore.js confirmBeforeDelete true; src/mobile/prefs.js confirmBeforeDelete false",
+    "src/stores/slices/undoSlice.js UNDO_TOAST_MS 8000; src/preview/workspace.js hold: the phone waits as long before it sends",
+    "src/components/settings/views/DeletedEmailsView.jsx, src-mobile-engine/src/bin.rs: deleted emails, 1 to 30 days, 1 by default",
+    "src/stores/slices/putBack.js canPutBack: not on the phone, not for Graph; en.json deletedBin.graphServerUnsupported",
+    "src/services/workflows/messageMutations.js moveEmails, _sendGraphDeletes: offline changes are journalled; src-mobile-engine/src/actions.rs",
+    "src/components/settings/settingsManifest.js REGULAR_SECTIONS: Behavior and Storage need advanced settings",
+    "src/hooks/useKeyboardShortcuts.js buildShortcutMap: Delete and Backspace delete; src/utils/defaultShortcuts.js m, e"
+  ]
+}

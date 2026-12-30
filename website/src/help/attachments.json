@@ -1,0 +1,195 @@
+{
+  "slug": "attachments",
+  "summary": "Look at a file in an email, save it, or save the files of many emails at once.",
+  "for": "You want a file out of an email, or want to look at it first.",
+  "plan": "Free. Searching for words inside files is Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "attached file",
+    "download file",
+    "save pdf",
+    "open pdf",
+    "photo",
+    "paperclip",
+    "download all attachments",
+    "file preview",
+    "share file",
+    "document"
+  ],
+  "tasks": [
+    {
+      "id": "open",
+      "title": "Look at a file",
+      "route": "thread=launch",
+      "steps": [
+        {
+          "text": "Open the email. Its files are below the text."
+        },
+        {
+          "text": "Select the eye on a picture or PDF. On the computer, it opens inside MailVault.",
+          "mark": "[data-testid=attachment-preview] >> nth=0",
+          "markAt": "above"
+        },
+        {
+          "text": "For any other file, select the square with an arrow. It opens in the app you use for such files."
+        }
+      ],
+      "expect": "[data-testid=attachment-preview]",
+      "shot": {
+        "id": "file",
+        "alt": "A PDF file below the text of an email, with buttons to preview, save and download it",
+        "before": [
+          {
+            "selector": "[data-testid=attachment-item] >> nth=0",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ],
+        "clip": [
+          256,
+          0,
+          744,
+          640
+        ]
+      },
+      "after": "On the phone, an iPhone shows the file in its own viewer, and Android opens it in another app."
+    },
+    {
+      "id": "save",
+      "title": "Save a file on the computer",
+      "devices": [
+        "computer"
+      ],
+      "route": "thread=launch",
+      "steps": [
+        {
+          "text": "To save the file in your Downloads folder, select the arrow that points down.",
+          "mark": "[data-testid=attachment-download] >> nth=0"
+        },
+        {
+          "text": "To choose the folder and name, select the disk icon."
+        }
+      ],
+      "expect": "[data-testid=attachment-save-as]",
+      "after": "You can also drag the file from the email to a folder. To save all files of one email, select {email.attachments.downloadAll} above them."
+    },
+    {
+      "id": "phone",
+      "title": "Save or share a file on the phone",
+      "devices": [
+        "phone"
+      ],
+      "steps": [
+        {
+          "text": "Select the arrow that points down. The share menu of the phone opens."
+        },
+        {
+          "text": "On iPhone, choose Save to Files or an app. On Android, choose an app that can keep or send the file."
+        }
+      ],
+      "after": "The phone saves one file at a time."
+    },
+    {
+      "id": "many",
+      "title": "Save the files of many emails",
+      "devices": [
+        "computer"
+      ],
+      "route": "panel=search&thread=none",
+      "steps": [
+        {
+          "text": "Select the magnifier, then {search.toolsFilters}.",
+          "do": [
+            {
+              "selector": "[data-testid=search-filters-toggle]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Turn on {search.hasAttachments}. Then select {search.search}.",
+          "do": [
+            {
+              "selector": "text=\"{search.hasAttachments}\"",
+              "action": "click"
+            },
+            {
+              "selector": "button.desk-primary:has-text(\"{search.search}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Above the results, select {views.download.title}."
+        },
+        {
+          "text": "Choose a folder. MailVault makes a new folder in it for the files."
+        }
+      ],
+      "expect": "[data-testid=view-download-attachments]",
+      "shot": {
+        "id": "many",
+        "alt": "Search results with the Download attachments button above the list",
+        "clip": [
+          256,
+          0,
+          420,
+          500
+        ]
+      },
+      "after": "You can also type `has:attachment` instead of turning on the filter. A [view](views) with this filter has the same button."
+    }
+  ],
+  "notes": [
+    "MailVault does not check files for viruses. Open a file only if you expected it.",
+    "A file with the same name in Downloads is kept. The new one gets a number.",
+    "Saving from many emails uses only email in your [vault](vault-and-offline). MailVault says how many it left out.",
+    "In a PDF preview, you can select and copy text. For scanned pages and pictures, turn on {settings.behavior.previewTextRecognition} below. It works on Mac and Windows."
+  ],
+  "settings": [
+    [
+      "{settings.behavior.autoDownloadAttachments}",
+      "{settings.section.settings} > {settings.navigation.mailPreferences} > {generalSettings.behavior}",
+      "Gets files ahead, so they open without waiting. Off at first. Advanced."
+    ],
+    [
+      "{settings.behavior.previewTextRecognition}",
+      "Same place",
+      "Lets you select text in pictures and scanned pages. Off at first. Advanced."
+    ]
+  ],
+  "problems": [
+    [
+      "{email.attachments.failedDownload}",
+      "Connect to the internet and try again."
+    ],
+    [
+      "{email.attachments.failedPreview}",
+      "Save the file and open it in another app."
+    ],
+    [
+      "{email.attachments.failedSave}",
+      "Choose another folder, such as Downloads."
+    ]
+  ],
+  "related": [
+    "read-email",
+    "compose",
+    "search",
+    "vault-and-offline"
+  ],
+  "evidence": [
+    "src/components/email/AttachmentBar.jsx: eye for images and PDF (previewKind), open, Save As, Download to Downloads with a counter, drag out, Download All not on the phone",
+    "src/preview/compose.js handOff: the phone opens or shares one file",
+    "src-tauri-mobile/native/src/lib.rs: Quick Look and share sheet on iOS; MvNativePlugin.kt ACTION_VIEW and ACTION_SEND on Android",
+    "src/components/ViewAttachmentsDownload.jsx, src/components/EmailList.jsx searchHasAttachments: many emails, computer only, email outside the vault is skipped",
+    "src/components/settings/PreviewTextRecognitionSetting.jsx: Apple Vision and Windows OCR",
+    "src/stores/settingsStore.js: both settings off; src-mobile-engine/src/settings.rs autoDownloadAttachments",
+    "src/data/premiumFeatures.js attachment-search"
+  ]
+}
