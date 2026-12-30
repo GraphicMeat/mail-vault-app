@@ -6047,7 +6047,6 @@
   "records.plainLeft_one": "{{n}} correo de la unidad aún no está cifrado.",
   "records.plainLeft_other": "{{n}} correos de la unidad aún no están cifrados.",
   "records.unsettled": "Aún no están todos los correos de la unidad en el registro.",
-  "records.settleDo": "Continuar",
   "records.years": "Conservar los correos (años)",
   "records.yearsHint": "Se cuenta desde el final del año en que se envió el correo. Hasta entonces MailVault no lo elimina de la unidad. Un plazo más largo vale para todos los correos, uno más corto solo para los nuevos. Pregunta a tu asesor fiscal qué plazo te corresponde.",
   "records.yearsCount_one": "{{count}} año",

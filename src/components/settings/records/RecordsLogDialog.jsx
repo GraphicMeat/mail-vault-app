@@ -20,20 +20,20 @@ export const EVENT_GROUPS = {
 };
 
 /** What a line says besides its event, in one line of text. */
-export function logDetail(row, t) {
+export function logDetail(row, say) {
   const place = (folder, uid) => [decodeImapUtf7(folder), uid].filter(Boolean).join(' · ');
-  const mails = n => t('common.emailCount', { count: n, n: formatCount(n) });
+  const mails = n => say('common.emailCount', { count: n, n: formatCount(n) });
   switch (row.event) {
     case 'moved': return `${place(row.folder)} → ${place(row.to)}`;
     case 'renamed': return `${place(row.folder, row.uid)} → ${place(row.to, row.to_uid)}`;
-    case 'run_ended': return [mails(row.saved), row.failed ? t('records.log.failedCount', { count: row.failed, n: formatCount(row.failed) }) : ''].filter(Boolean).join(' · ');
+    case 'run_ended': return [mails(row.saved), row.failed ? say('records.log.failedCount', { count: row.failed, n: formatCount(row.failed) }) : ''].filter(Boolean).join(' · ');
     case 'failed': return [place(row.folder, row.uid), tErr(row.why)].filter(Boolean).join(' · ');
-    case 'period': return `${row.folder ? place(row.folder) : t('records.log.account')} · ${row.years == null && row.folder ? t('records.log.asAccount') : t('records.yearsCount', { count: row.years || 0 })}`;
-    case 'hold': return [t(row.on ? 'tips.t14.on' : 'tips.t14.off'), row.reason].filter(Boolean).join(' · ');
-    case 'keeping': case 'stamping': return t(row.on ? 'tips.t14.on' : 'tips.t14.off');
-    case 'checked': return t(row.log_ok && !row.changed && !row.missing && !row.unknown ? 'records.log.checkGood' : 'records.log.checkBad');
+    case 'period': return `${row.folder ? place(row.folder) : say('records.log.account')} · ${row.years == null && row.folder ? say('records.log.asAccount') : say('records.yearsCount', { count: row.years || 0 })}`;
+    case 'hold': return [say(row.on ? 'tips.t14.on' : 'tips.t14.off'), row.reason].filter(Boolean).join(' · ');
+    case 'keeping': case 'stamping': return say(row.on ? 'tips.t14.on' : 'tips.t14.off');
+    case 'checked': return say(row.log_ok && !row.changed && !row.missing && !row.unknown ? 'records.log.checkGood' : 'records.log.checkBad');
     case 'exported': return mails(row.mails);
-    case 'stamped': return t('records.report.line', { line: row.line });
+    case 'stamped': return say('records.report.line', { line: row.line });
     default: return row.folder ? place(row.folder, row.uid) : '';
   }
 }
@@ -57,7 +57,7 @@ export function RecordsLogDialog({ account, onClose }) {
   });
   return (
     <Dialog open portal size="xl" onClose={onClose} title={t('records.log.title')} description={t('records.log.text')}
-      footer={<div className="flex justify-end gap-2">
+      footer={<div className="flex w-full justify-end gap-2">
         <Button onClick={save} disabled={busy || !log.total} data-testid="records-log-save">{t('records.log.save')}</Button>
       </div>}>
       <div className="flex flex-wrap items-center gap-2">

@@ -51,7 +51,7 @@ export function RecoveryCodeDialog({ kind, needsSecret, onDone, onClose }) {
   const done = () => run(() => onDone(code, password));
   return (
     <Dialog open portal onClose={onClose} dismissable={!busy} title={t(`records.${kind}Title`)} description={t(`records.${kind}Text`)}
-      footer={<div className="flex justify-end gap-2">
+      footer={<div className="flex w-full justify-end gap-2">
         <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
         <Button variant="primary" data-testid="records-code-done" onClick={done} disabled={!ready || busy} loading={busy}>{t(`records.${kind}Do`)}</Button>
       </div>}>
@@ -81,7 +81,7 @@ export function ChangePasswordDialog({ onDone, onClose }) {
   const [run, busy, error] = useCall();
   return (
     <Dialog open portal onClose={onClose} dismissable={!busy} title={t('records.changePassword')}
-      footer={<div className="flex justify-end gap-2">
+      footer={<div className="flex w-full justify-end gap-2">
         <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
         <Button variant="primary" onClick={() => run(() => onDone(old, password))} loading={busy}
           disabled={busy || !old || password.length < 8 || password !== again}>{t('records.changePassword')}</Button>
@@ -134,7 +134,7 @@ export function ExpiredDialog({ account, onClose }) {
   };
   return (
     <Dialog open portal size="lg" onClose={onClose} dismissable={!busy} title={t('records.expiredTitle')} description={t('records.expiredText')}
-      footer={<div className="flex justify-end gap-2">
+      footer={<div className="flex w-full justify-end gap-2">
         <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
         <Button variant="danger" onClick={remove} disabled={busy || !ticked.size} loading={busy} data-testid="records-delete">
           {t('records.expiredDo', { count: ticked.size, n: formatCount(ticked.size) })}

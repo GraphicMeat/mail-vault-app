@@ -6047,7 +6047,6 @@
   "records.plainLeft_one": "ドライブ上の {{n}} 件のメールはまだ暗号化されていません。",
   "records.plainLeft_other": "ドライブ上の {{n}} 件のメールはまだ暗号化されていません。",
   "records.unsettled": "ドライブ上のメールの一部がまだ記録されていません。",
-  "records.settleDo": "続ける",
   "records.years": "メールの保存期間（年）",
   "records.yearsHint": "メールが送信された年の年末から数えます。それまで MailVault はドライブから削除しません。期間を長くすると全メールに、短くすると新しいメールだけに適用されます。必要な期間は税理士に確認してください。",
   "records.yearsCount_one": "{{count}} 年",

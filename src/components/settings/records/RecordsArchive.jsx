@@ -3,7 +3,7 @@ import { Button } from '../../ui/Button';
 import { SettingRow } from '../../ui/SettingRow';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import {
-  RECORDS_PROGRESS, appVersion, cancelRecordsJob, changeRecords, getRecords, recordsReportText, recordsVerdict,
+  appVersion, cancelRecordsJob, changeRecords, getRecords, recordsReportText, recordsVerdict,
   runRecordsJob, saveTextAs, setRecordsJob, useRecordsJobs,
 } from '../../../services/records';
 import { decodeImapUtf7 } from '../../../utils/imapUtf7';
@@ -50,7 +50,7 @@ export default function RecordsArchive({ account, canStart, refresh }) {
   useEffect(() => {
     let off = false;
     let stop;
-    import('@tauri-apps/api/event').then(({ listen }) => listen(RECORDS_PROGRESS, ({ payload }) => {
+    import('@tauri-apps/api/event').then(({ listen }) => listen('records-progress', ({ payload }) => {
       if (payload?.accountId !== account.id) return;
       setRecordsJob(account.id, payload.finished ? null : payload);
       if (payload.finished) load();
@@ -114,7 +114,7 @@ export default function RecordsArchive({ account, canStart, refresh }) {
       {ready && <>
         {!job && (view.plainLeft > 0 || (view.keeping && !view.settled)) && box(<>
           <p className="text-xs text-mail-warning">{view.plainLeft > 0 ? t('records.plainLeft', { count: view.plainLeft, n: formatCount(view.plainLeft) }) : t('records.unsettled')}</p>
-          <Button size="sm" disabled={off} onClick={() => doJob({ kind: 'settle' })}>{t('records.settleDo')}</Button>
+          <Button size="sm" disabled={off} onClick={() => doJob({ kind: 'settle' })}>{t('common.continue')}</Button>
         </>)}
 
         <SettingRow label={t('records.years')} description={t('records.yearsHint')}>

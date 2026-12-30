@@ -227,6 +227,7 @@ const FORWARDING = [
   'src/features/blitz/surfaces/docRegistry.js: listen(', // the registry's own listen(), not Tauri's
   'src/hooks/useEmailScheduler.js: listen(name', // for (const [name, handler] of [['notify', …]])
   'src/services/accountPolicy.js: listen(name',
+  'src/services/attachmentExport.js: listen(event', // runDaemonJob('x', …)
   'src/services/backupScheduler.js: listen(name',
   'src/services/db/keychain.js: listen(name', // on('x', …)
   'src/services/insightsSession.js: listen(event', // tauriListen wrapper, called with a const

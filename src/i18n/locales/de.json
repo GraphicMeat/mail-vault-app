@@ -6047,7 +6047,6 @@
   "records.plainLeft_one": "{{n}} E-Mail auf dem Laufwerk ist noch nicht verschlüsselt.",
   "records.plainLeft_other": "{{n}} E-Mails auf dem Laufwerk sind noch nicht verschlüsselt.",
   "records.unsettled": "Noch nicht jede E-Mail auf dem Laufwerk steht im Protokoll.",
-  "records.settleDo": "Fortsetzen",
   "records.years": "E-Mails aufbewahren (Jahre)",
   "records.yearsHint": "Gezählt ab dem Ende des Jahres, in dem die E-Mail gesendet wurde. Bis dahin löscht MailVault sie nicht vom Laufwerk. Eine längere Frist gilt für alle E-Mails, eine kürzere nur für neue. Frage deine Steuerberatung, welche Frist für dich gilt.",
   "records.yearsCount_one": "{{count}} Jahr",

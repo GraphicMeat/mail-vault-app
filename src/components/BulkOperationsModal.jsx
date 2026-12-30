@@ -20,7 +20,7 @@ import { formatCount } from '../utils/formatCount';
 import { archivedSelectionKeys, loadedRows } from '../utils/quickActionFacts';
 import { selectionKey } from '../stores/slices/unifiedHelpers';
 import { T } from '../i18n/T.jsx';
-import { withArchiveNote } from '../utils/archiveNote';
+import { withArchiveNote } from './archiveNote';
 
 // Rows whose tags one daemon call answers while the pool is read.
 const TAG_CHUNK = 1000;

@@ -6047,7 +6047,6 @@
   "records.plainLeft_one": "{{n}} e-mail na unidade ainda não está criptografado.",
   "records.plainLeft_other": "{{n}} e-mails na unidade ainda não estão criptografados.",
   "records.unsettled": "Nem todos os e-mails da unidade já estão no registro.",
-  "records.settleDo": "Continuar",
   "records.years": "Guardar os e-mails (anos)",
   "records.yearsHint": "Contado a partir do fim do ano em que o e-mail foi enviado. Até lá o MailVault não o exclui da unidade. Um prazo maior vale para todos os e-mails, um menor só para os novos. Pergunte ao seu contador qual prazo vale para você.",
   "records.yearsCount_one": "{{count}} ano",

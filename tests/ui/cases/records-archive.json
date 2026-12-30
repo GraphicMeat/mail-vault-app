@@ -1,0 +1,118 @@
+{
+  "title": "Keeping records of an archive: recovery code, period, check, log; a phone says backup is on the desktop",
+  "covers": {
+    "src/components/settings/records/RecordsArchive.jsx": "44-5a1fd452d0e72a049b5c",
+    "src/components/settings/records/RecordsDialogs.jsx": "29-707f26e073fb8d6c0b90",
+    "src/components/settings/records/RecordsExportDialog.jsx": "12-cef87f7c358f0df9ae0b",
+    "src/components/settings/records/RecordsLogDialog.jsx": "8-574204a7ca50d306e96d"
+  },
+  "desktop": {
+    "route": "settings=backup&section=config&thread=none",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Choose Folder\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "text=\"Backup Schedule\" >> nth=-1",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=backup-mode-archive] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=records-keep] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=records-code-typed] >> nth=0",
+        "action": "fill",
+        "value": "7KQ2"
+      },
+      {
+        "selector": "[data-testid=records-code-done] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=records-years] >> nth=0",
+        "action": "fill",
+        "value": "10"
+      },
+      {
+        "selector": "[data-testid=records-check] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=records-log] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=records-log-filter] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"Checks and exports\")",
+        "action": "click"
+      },
+      {
+        "selector": "[role=dialog] button[aria-label=\"Close\"] >> visible=true >> nth=-1",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=records-export-open] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=records-words] >> nth=0",
+        "action": "fill",
+        "value": "backup"
+      },
+      {
+        "selector": "[data-testid=records-find] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=records-ticks] input >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=dialog] button[aria-label=\"Close\"] >> visible=true >> nth=-1",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=records-verdict] >> nth=0",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "button[aria-label=\"Settings\"]:visible >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=open-settings] >> visible=true",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      },
+      {
+        "selector": ".settings-window button:has-text(\"Backup & Restore\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "text=Backup & Restore is available in MailVault on desktop",
+      "state": "visible"
+    }
+  }
+}

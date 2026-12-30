@@ -1072,7 +1072,7 @@ fn do_append(cmd: &Command, state: &mut ServerState) -> Response {
     let uid = mb.uid_next;
     let validity = mb.uid_validity;
     let modseq = mb.highest_modseq + 1;
-    let mut msg = Message::new(uid, cmd.literal.clone());
+    let mut msg = Message::exact(uid, cmd.literal.clone());
     // A real server keeps what APPEND was given: a migrated message arriving
     // unread and unflagged is the whole point of sending the flag list.
     if let Some(f) = flags {

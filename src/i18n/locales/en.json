@@ -6047,7 +6047,6 @@
   "records.plainLeft_one": "{{n}} email on the drive is not encrypted yet.",
   "records.plainLeft_other": "{{n}} emails on the drive are not encrypted yet.",
   "records.unsettled": "Not every email on the drive is in the log yet.",
-  "records.settleDo": "Continue",
   "records.years": "Keep emails for (years)",
   "records.yearsHint": "Counted from the end of the year the email was sent. Until then MailVault does not delete it from the drive. A longer period covers all mail, a shorter one only new mail. Ask your tax adviser which period applies to you.",
   "records.yearsCount_one": "{{count}} year",

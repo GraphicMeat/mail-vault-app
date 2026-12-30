@@ -6047,7 +6047,6 @@
   "records.plainLeft_one": "{{n}} email sull'unità non è ancora cifrata.",
   "records.plainLeft_other": "{{n}} email sull'unità non sono ancora cifrate.",
   "records.unsettled": "Non tutte le email sull'unità sono già nel registro.",
-  "records.settleDo": "Continua",
   "records.years": "Conserva le email (anni)",
   "records.yearsHint": "Si conta dalla fine dell'anno in cui l'email è stata inviata. Fino ad allora MailVault non la elimina dall'unità. Un periodo più lungo vale per tutte le email, uno più breve solo per quelle nuove. Chiedi al tuo commercialista quale periodo vale per te.",
   "records.yearsCount_one": "{{count}} anno",

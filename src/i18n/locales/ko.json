@@ -6047,7 +6047,6 @@
   "records.plainLeft_one": "드라이브의 이메일 {{n}}개가 아직 암호화되지 않았습니다.",
   "records.plainLeft_other": "드라이브의 이메일 {{n}}개가 아직 암호화되지 않았습니다.",
   "records.unsettled": "드라이브의 이메일이 아직 모두 기록되지 않았습니다.",
-  "records.settleDo": "계속",
   "records.years": "이메일 보관 기간(년)",
   "records.yearsHint": "이메일을 보낸 해의 연말부터 셉니다. 그때까지 MailVault는 드라이브에서 삭제하지 않습니다. 더 긴 기간은 모든 이메일에, 더 짧은 기간은 새 이메일에만 적용됩니다. 어떤 기간이 적용되는지 세무 전문가에게 문의하세요.",
   "records.yearsCount_one": "{{count}}년",

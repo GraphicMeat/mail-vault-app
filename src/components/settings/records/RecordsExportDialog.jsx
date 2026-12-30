@@ -39,7 +39,7 @@ export function RecordsExportDialog({ account, folders, report, progress, onClos
 
   return (
     <Dialog open portal size="xl" onClose={onClose} dismissable={!busy} title={t('records.export.title')} description={t('records.export.text')}
-      footer={<div className="flex flex-wrap items-center justify-end gap-2">
+      footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">
         {progress}
         <Button onClick={find} disabled={busy} data-testid="records-find">{t('records.export.find')}</Button>
         <Button variant="primary" onClick={write} disabled={busy || !ticked.size || !rows} loading={busy} data-testid="records-export">

@@ -33,7 +33,7 @@ import { t, tErr, useT } from "../i18n/index.js";
 import { exportEml } from "../services/workflows/exportEml";
 import { accountsCanPutBack } from "../stores/slices/putBack";
 import { DockSlot } from "./ui/ToastDock";
-import { withArchiveNote } from '../utils/archiveNote';
+import { withArchiveNote } from './archiveNote';
 
 const EMPTY_ARRAY = Object.freeze([]);
 

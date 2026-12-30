@@ -58,3 +58,8 @@ describe('a job', () => {
     expect(useRecordsJobs.getState().a1).toBeNull();
   });
 });
+
+it('sends the calls that use no folder straight to the daemon', async () => {
+  const { DAEMON_OWNED } = await vi.importActual('../transport');
+  expect(DAEMON_OWNED.has('backup.records.code') && DAEMON_OWNED.has('backup.records.cancel')).toBe(true);
+});

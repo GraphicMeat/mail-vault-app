@@ -6047,7 +6047,6 @@
   "records.plainLeft_one": "硬盘上有 {{n}} 封邮件尚未加密。",
   "records.plainLeft_other": "硬盘上有 {{n}} 封邮件尚未加密。",
   "records.unsettled": "硬盘上的邮件尚未全部记入日志。",
-  "records.settleDo": "继续",
   "records.years": "邮件保存年数",
   "records.yearsHint": "从邮件发送当年的年底开始计算。在此之前，MailVault 不会从硬盘上删除它。延长期限适用于所有邮件，缩短期限只适用于新邮件。请向您的税务顾问确认适用的期限。",
   "records.yearsCount_one": "{{count}} 年",

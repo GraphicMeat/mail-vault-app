@@ -80,6 +80,11 @@ impl Message {
         Message { uid, raw, ..Default::default() }
     }
 
+    /// `raw` untouched: bytes of an old charset, and line ends as they are.
+    pub fn exact(uid: u32, raw: impl Into<Vec<u8>>) -> Self {
+        Message { uid, raw: raw.into(), ..Default::default() }
+    }
+
     pub fn with_flags(mut self, flags: &[&str]) -> Self {
         self.flags = flags.iter().map(|s| s.to_string()).collect();
         self

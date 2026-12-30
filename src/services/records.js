@@ -8,7 +8,7 @@ import { send } from './transport';
 
 // The records archive of an account on the backup folder. Calls that use the folder go through the
 // shell, which holds its access (`src-tauri/src/records.rs`); the daemon does the work.
-export const RECORDS_PROGRESS = 'records-progress';
+const RECORDS_PROGRESS = 'records-progress';
 
 const invoke = async (command, args) => window.__TAURI__.core.invoke(command, args);
 const of = account => ({ accountId: account.id, email: account.email });
