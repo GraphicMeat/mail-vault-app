@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: adding a sender or words from an email to a saved view did nothing for that email when the view covered only another account or folder, so with "hide mail views hold" on it stayed in All Inboxes and the other inboxes. The view now takes in that email's account and folder too, on the computer and the phone.
 - Changed: while you select mail, the circle stands where the unread dot was, so the text no longer moves to the right and more of it fits. Emails under an open conversation also step in less.
 - Fixed: the highlight of an open MailVault lesson now spans the whole list, like that of any email.
 - Fixed: unselecting a conversation of which only some emails were selected made its circle slide in from the side.
