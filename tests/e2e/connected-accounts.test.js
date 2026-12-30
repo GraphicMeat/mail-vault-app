@@ -539,6 +539,8 @@ describe('Connected Account Setup', function () {
       const beforeCredential = credentialEntry(accountId);
       const otherId = browser.mockAccounts[1].id;
       const otherCredential = credentialEntry(otherId);
+      // Change server is Premium.
+      await browser.execute(() => window.__SETTINGS_STORE__.setState({ billingProfile: { hasSubscription: true, premiumAccess: true, status: 'active' } }));
       expect(await selectSettingsAccount(email)).toBe(true);
       expect(await clickSettingsNav('Connection')).toBe(true);
       let connectionView;

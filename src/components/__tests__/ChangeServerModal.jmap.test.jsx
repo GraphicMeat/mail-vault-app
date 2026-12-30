@@ -33,7 +33,7 @@ beforeEach(() => {
   resolveEmailSettings.mockReset();
   changeServer.mockReset().mockResolvedValue({ ok: true, hostChanged: true });
   useMailStore.setState({ accounts: [JMAP], changeServer });
-  useSettingsStore.setState({ changeServerAccountId: 'jm', activeRestore: null });
+  useSettingsStore.setState({ changeServerAccountId: 'jm', activeRestore: null, billingProfile: { hasSubscription: true, premiumAccess: true, status: 'active' } });
 });
 afterEach(() => { cleanup(); useSettingsStore.setState({ changeServerAccountId: null }); });
 

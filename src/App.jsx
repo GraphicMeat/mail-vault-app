@@ -965,7 +965,7 @@ function App() {
         onUpgrade={() => { closeSamples(); openSettings({ tab: 'billing' }); }}
       />
       <RestoreModal />
-      <ChangeServerModal />
+      <ChangeServerModal onUpgrade={() => openSettings({ tab: 'billing' })} />
 
       {/* Move to Folder dropdown (triggered by keyboard shortcut M) */}
       {showMoveDropdown && (() => {
