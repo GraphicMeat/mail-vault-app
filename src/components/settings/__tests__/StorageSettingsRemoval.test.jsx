@@ -4,16 +4,16 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../../../services/workflows/bindStoreActions';
 
-const data = vi.hoisted(() => ({ list: vi.fn(), remove: vi.fn(), errors: [] }));
+const data = vi.hoisted(() => ({ usage: null, list: vi.fn(), remove: vi.fn(), errors: [] }));
 vi.mock('../../../services/db.js', () => ({
-  getStorageUsage: async () => null, getVaultOrphanStats: async () => null,
+  getStorageUsage: async () => data.usage, getVaultOrphanStats: async () => null,
   getCachedMailboxes: async () => [], saveAccount: async () => {}, readOps: async () => [], opFailures: () => [],
   getAccountsWithoutPasswords: (...args) => data.list(...args),
   listAccountsForRemoval: (...args) => data.list(...args),
   deleteAccount: (...args) => data.remove(...args),
 }));
 vi.mock('../../../services/db/index.js', () => ({
-  getStorageUsage: async () => null, getVaultOrphanStats: async () => null,
+  getStorageUsage: async () => data.usage, getVaultOrphanStats: async () => null,
   getCachedMailboxes: async () => [], saveAccount: async () => {}, readOps: async () => [], opFailures: () => [],
   getAccountsWithoutPasswords: (...args) => data.list(...args),
   listAccountsForRemoval: (...args) => data.list(...args),
@@ -32,6 +32,7 @@ const { useSettingsStore } = await import('../../../stores/settingsStore');
 beforeEach(() => {
   vi.clearAllMocks();
   data.errors = [];
+  data.usage = null;
   data.list.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
   data.remove.mockImplementation(async id => ({ outcome: 'complete', accountId: id }));
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {},
@@ -103,4 +104,10 @@ it('an authoritative empty listing may clear local settings without account dele
   await confirmClear();
   expect(data.remove).not.toHaveBeenCalled();
   expect(localStorage.getItem('s24-preserve')).toBeNull();
+});
+
+it('says how many emails are on the device and how many of them the vault keeps', async () => {
+  data.usage = { totalMB: 1, totalBytes: 1048576, emailCount: 233, vaultCount: 160 };
+  render(<StorageSettings accounts={[]} />);
+  expect(await screen.findByText(/\(233 emails on this device\), 160 of them in your vault/)).toBeTruthy();
 });
