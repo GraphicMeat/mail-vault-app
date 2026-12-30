@@ -711,6 +711,28 @@ pub fn delete(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str,
     Ok(false)
 }
 
+/// Removes `uid`'s copy, still exactly `raw`, that is kept somewhere else: no
+/// removal note, so a restore may bring it back. `false`: it is another by now.
+pub fn free(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32, raw: &[u8], gate: &crate::archive::ArchiveGate) -> Result<bool, String> {
+    let mut freed = false;
+    reg.serialized(account_id, mailbox, || {
+        gate(&mut || {
+            let held = crate::message_store::read_raw(root, account_id, mailbox, uid).map_err(|e| e.to_string())?;
+            if held.as_deref() != Some(raw) {
+                return Ok(());
+            }
+            let removed = crate::message_store::remove(root, account_id, mailbox, uid);
+            match removed {
+                Ok(_) => reg.remove(account_id, mailbox, &[uid]),
+                Err(_) => reg.invalidate(account_id, mailbox),
+            }
+            freed = removed?;
+            Ok(())
+        })
+    })?;
+    Ok(freed)
+}
+
 /// A copy on its way to another folder: its bytes, its flags and, of an
 /// encrypted message, its decrypted copy.
 pub struct Moving {

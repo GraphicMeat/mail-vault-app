@@ -367,7 +367,7 @@ async function writeThroughShell(values, bases) {
   acceptWrite(reply, values);
 }
 
-const BACKUP_CONFIG_KEYS = ['backupGlobalEnabled', 'backupGlobalConfig', 'backupSchedules', 'backupMailboxConcurrency', 'backupNotifyOnSuccess', 'backupNotifyOnFailure', 'snapshotAutoEnabled', 'snapshotCadence'];
+const BACKUP_CONFIG_KEYS = ['backupGlobalEnabled', 'backupGlobalConfig', 'backupSchedules', 'backupMailboxConcurrency', 'backupModes', 'backupNotifyOnSuccess', 'backupNotifyOnFailure', 'snapshotAutoEnabled', 'snapshotCadence'];
 // JSON merge-patch for the user's exact delta, including explicit removals.
 function mergeDelta(before, after) {
   if (!after || typeof after !== 'object' || Array.isArray(after)) return after;

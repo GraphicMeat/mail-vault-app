@@ -58,6 +58,8 @@ async fn run(server: &MockImap, root: &Path) -> (Result<BackupResult, String>, V
         mirror_root: None,
         cancel: Arc::new(AtomicBool::new(false)),
         watch: Default::default(),
+        plan: Default::default(),
+        custody_forget: Arc::new(|_, _| {}),
         skip_folders: 0,
         mailbox_concurrency: 1,
         message_concurrency: 5,
@@ -118,7 +120,7 @@ async fn a_run_where_no_folder_opens_still_fails() {
 }
 
 async fn status(server: &MockImap, root: &Path) -> Result<backup::AccountBackupStatus, String> {
-    backup::get_backup_status(&pool(), "acct", &config_for(server), root, None, None, None).await
+    backup::get_backup_status(&pool(), "acct", &config_for(server), root, None, None, None, &Default::default()).await
 }
 
 #[tokio::test(flavor = "multi_thread")]

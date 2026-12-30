@@ -167,6 +167,13 @@ pub(super) async fn process(
             } else {
                 let path = state.app_dir.clone();
                 let stamp = common::blocking(move || wire::slot_stamp(&path)).await?;
+                // An archive has no second place: its run waits for the drive.
+                let waits = match (&attach.resolution, current) {
+                    (Resolution::Unavailable, Some(i)) => admission_facts(state).await.map_or(true, |(settings, ..)| {
+                        policy::backup_plan(&settings, &i.account_id).map_or(true, |plan| plan.archive)
+                    }),
+                    _ => false,
+                };
                 match (stamp, &attach.resolution) {
                     (Ok(Some(stamp)), Resolution::Authorized { root })
                         if Some(&stamp) == attach.slot_stamp.as_ref() && !root.is_empty() =>
@@ -177,7 +184,7 @@ pub(super) async fn process(
                     }
                     // Rejected: the app holds nothing that it has to release.
                     (Ok(Some(stamp)), Resolution::Unavailable)
-                        if Some(&stamp) == attach.slot_stamp.as_ref() =>
+                        if Some(&stamp) == attach.slot_stamp.as_ref() && !waits =>
                     {
                         record.phase = "rejected".into();
                         record.slot = Some(stamp);

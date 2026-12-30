@@ -48,6 +48,8 @@ const OWNERS: &[&str] = &[
     "src-core/src/vault_registry.rs",
     // Reads a Thunderbird maildir-store profile as an import source, never the vault.
     "src-core/src/mail_import/thunderbird.rs",
+    // Sets a renumbered mailbox of the backup folder aside, never the vault's.
+    "src-core/src/backup/plan.rs",
 ];
 
 fn rust_files(p: &Path, out: &mut Vec<PathBuf>) {

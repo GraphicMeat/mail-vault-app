@@ -13,6 +13,7 @@ import { formatDateTime } from '../../utils/dateFormat';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
 import BackupVerificationTree from './BackupVerificationTree';
 import VaultGapRow from './VaultGapRow';
+import BackupMode from './BackupMode';
 import { send } from '../../services/transport';
 import { saveBackupReport } from '../../services/backupReport';
 import { useDrivePremiumLocked } from '../../hooks/useBackupsEntitled';
@@ -360,6 +361,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         )}
         <span>{t('settings.backup.status.size', { size: formatSize(vault?.bytes) })}</span>
       </div>
+      {isPaidUser && <BackupMode account={account} hasFolder={!!folderPath} onChooseFolder={onChooseFolder} />}
       {verificationSection}
     </div>
   );

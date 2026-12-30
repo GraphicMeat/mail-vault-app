@@ -274,12 +274,12 @@ mod tests {
         )
         .unwrap();
         let got = call(&state, "backup.schedule.get", json!({})).await.unwrap();
-        assert_eq!(got["coverage"]["one"], json!({"emails":7,"vault":5,"copied":null,"complete":true}), "no backup folder");
+        assert_eq!(got["coverage"]["one"], json!({"emails":7,"vault":5,"copied":null,"archive":false,"complete":true}), "no backup folder");
         app_db::with(&state.app_dir, |c| app_db::locations::save_meta(c, "external-backup", "/drive", "linux", 1, false)).unwrap();
         let got = call(&state, "backup.schedule.get", json!({})).await.unwrap();
         assert_eq!(
             got["coverage"]["one"],
-            json!({"emails":7,"vault":5,"copied":3,"complete":true,"why":"errors.backupFolderFull"})
+            json!({"emails":7,"vault":5,"copied":3,"archive":false,"complete":true,"why":"errors.backupFolderFull"})
         );
         let missing = call(&state, "backup.uncopied", json!({"accountId":"one"})).await.unwrap();
         assert_eq!(missing["count"], 2);

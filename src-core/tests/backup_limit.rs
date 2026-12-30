@@ -64,6 +64,8 @@ async fn run(
         mirror_root: None,
         cancel: Arc::new(AtomicBool::new(false)),
         watch: Default::default(),
+        plan: Default::default(),
+        custody_forget: Arc::new(|_, _| {}),
         skip_folders,
         mailbox_concurrency: 1,
         message_concurrency: 5,

@@ -2208,6 +2208,29 @@ async fn backup_runs_into_the_vault_alone_while_the_drive_is_away_and_uses_it_on
 }
 
 #[tokio::test]
+async fn an_archive_run_waits_for_its_drive_and_gets_the_saved_plan() {
+    let mut r = rig();
+    patch(&r.state, json!({"backupModes":{"one":{"archive":true,"onlyAllMail":true}}}));
+    let stamp = access_slot(&r);
+    let ack = manual(&r.state, "one", "archive").await;
+    wait(&r.state, |s| !s["pendingAccess"].as_array().unwrap().is_empty()).await;
+    let attempt = access_attempt(&r, &ack, "shell");
+    let away = json!({"attempt":attempt,"slotStamp":stamp,"resolution":{"status":"unavailable"}});
+    assert_eq!(rpc(&r.state, "backup.attach_access", away).await["safeRelease"], true);
+    wait(&r.state, |s| s["pendingAccess"][0]["executionId"] == ack["executionId"]).await;
+    assert!(tokio::time::timeout(Duration::from_millis(300), r.calls.recv()).await.is_err(), "nothing runs without the drive");
+
+    let attempt = access_attempt(&r, &ack, "shell");
+    access_attach(&r, &attempt, &stamp, "/native-authorized").await;
+    let c = call(&mut r).await;
+    assert_eq!(c.ctx.mirror_root.as_deref(), Some("/native-authorized"));
+    assert!(c.ctx.plan.archive && c.ctx.plan.only_all_mail && !c.ctx.plan.free_up);
+    c.reply.send(Ok(result(1))).ok().unwrap();
+    wait(&r.state, |s| s["requests"]["archive"]["status"] == "success").await;
+    finish(r).await;
+}
+
+#[tokio::test]
 async fn backup_access_unknown_observations_stay_quiet_and_can_recover() {
     let mut r = rig();
     let stamp = access_slot(&r);

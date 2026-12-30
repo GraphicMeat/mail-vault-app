@@ -13,6 +13,7 @@ pub const CONFIG_KEYS: &[&str] = &[
     "backupGlobalConfig",
     "backupSchedules",
     "backupMailboxConcurrency",
+    "backupModes",
     "backupNotifyOnSuccess",
     "backupNotifyOnFailure",
     "snapshotAutoEnabled",
@@ -83,6 +84,23 @@ fn validate_schedule(config: &Value) -> Result<(), &'static str> {
     }
     Ok(())
 }
+/// One account's part of `backupModes`, whole or as a patch.
+fn validate_mode(mode: &Value) -> Result<(), &'static str> {
+    if mode.is_null() {
+        return Ok(());
+    }
+    let known = ["onlyAllMail", "junk", "archive", "freeUp"];
+    let valid = mode.as_object().ok_or(INVALID)?.iter().all(|(key, value)| known.contains(&key.as_str()) && (value.is_null() || value.is_boolean()));
+    if valid { Ok(()) } else { Err(INVALID) }
+}
+/// What `id`'s backup keeps, and where. A setting that cannot be read is an
+/// error: a full copy instead would fill the disk the user meant to spare.
+pub fn backup_plan(settings: &Value, id: &str) -> Result<crate::backup::BackupPlan, &'static str> {
+    match settings["backupModes"].get(id).filter(|mode| !mode.is_null()) {
+        Some(mode) => serde_json::from_value(mode.clone()).map_err(|_| INVALID),
+        None => Ok(Default::default()),
+    }
+}
 fn valid_time(text: &str) -> bool {
     let Some((h, m)) = text.split_once(':') else {
         return false;
@@ -107,6 +125,11 @@ pub fn validate_patch(patch: &Value) -> Result<(), &'static str> {
             "backupSchedules" => {
                 for config in value.as_object().ok_or(INVALID)?.values() {
                     validate_schedule(config)?;
+                }
+            }
+            "backupModes" => {
+                for mode in value.as_object().ok_or(INVALID)?.values() {
+                    validate_mode(mode)?;
                 }
             }
             "backupMailboxConcurrency" if value.as_u64().is_some_and(|n| (1..=5).contains(&n)) => {}

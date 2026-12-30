@@ -31,13 +31,14 @@ struct Run {
     root: PathBuf,
     mirror: PathBuf,
     frames: Arc<Mutex<Vec<BackupProgress>>>,
+    plan: backup::BackupPlan,
 }
 
 impl Run {
     fn new() -> Run {
         let (vault, mirror) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (root, mirror_path) = (vault.path().to_path_buf(), mirror.path().to_path_buf());
-        Run { _vault: vault, _app: tempfile::tempdir().unwrap(), _mirror: mirror, root, mirror: mirror_path, frames: Arc::default() }
+        Run { _vault: vault, _app: tempfile::tempdir().unwrap(), _mirror: mirror, root, mirror: mirror_path, frames: Arc::default(), plan: Default::default() }
     }
 
     fn ctx(&self, account: serde_json::Value) -> BackupRunContext {
@@ -50,6 +51,8 @@ impl Run {
             mirror_root: Some(self.mirror.to_string_lossy().into_owned()),
             cancel: Arc::default(),
             watch: Default::default(),
+            plan: self.plan.clone(),
+            custody_forget: Arc::new(|_, _| {}),
             skip_folders: 0,
             mailbox_concurrency: 1,
             message_concurrency: 5,
@@ -178,7 +181,7 @@ async fn backup_jmap_status_counts_server_vault_and_mirror() {
     backup::run_jmap_account(run.ctx(account(&m))).await.unwrap();
     let config: ImapConfig = serde_json::from_value(account(&m)).unwrap();
 
-    let status = backup::get_backup_status(&ImapPool::new(), ACCOUNT, &config, &run.root, Some(&run.mirror), None, None).await.unwrap();
+    let status = backup::get_backup_status(&ImapPool::new(), ACCOUNT, &config, &run.root, Some(&run.mirror), None, None, &Default::default()).await.unwrap();
 
     assert_eq!((status.total_server, status.total_app, status.total_external), (4, 4, 4));
     let rows: Vec<(&str, usize, usize, usize)> =
@@ -187,7 +190,7 @@ async fn backup_jmap_status_counts_server_vault_and_mirror() {
     assert_eq!((status.total_app_have, status.total_external_have, status.exact), (4, 4, true));
 
     m.mutate(|s| s.add_email("acc1", "mb-inbox", common_jmap::email("e4", "four", "2026-10-04T10:00:00Z")));
-    let status = backup::get_backup_status(&ImapPool::new(), ACCOUNT, &config, &run.root, Some(&run.mirror), None, None).await.unwrap();
+    let status = backup::get_backup_status(&ImapPool::new(), ACCOUNT, &config, &run.root, Some(&run.mirror), None, None, &Default::default()).await.unwrap();
     assert_eq!((status.total_server, status.total_app_have), (5, 4), "the new email is not in the vault");
 }
 
@@ -244,4 +247,49 @@ async fn backup_jmap_skips_a_mailbox_whose_messages_will_not_read() {
     assert_eq!((result.emails_backed_up, result.errors), (3, 1), "Inbox and Work, not Work/Sub");
     assert!(names(&run.mirror_cur("Work/Sub")).is_empty());
     assert_eq!(result.completed_folders, 2, "the checkpoint stops at the folder that was not read");
+}
+
+/// An archive is the backup folder alone, and it knows its own numbering:
+/// another computer goes on with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn backup_jmap_archive_goes_on_from_another_computer() {
+    let m = MockJmap::start(common_jmap::scenario());
+    let mut run = Run::new();
+    run.plan.archive = true;
+    let first = backup::run_jmap_account(run.ctx(account(&m))).await.unwrap();
+    assert_eq!((first.emails_backed_up, first.errors), (4, 0));
+    assert_eq!(names(&run.mirror_cur("INBOX")), [file(1, "AS"), file(2, "AF")]);
+    let on_this_computer = |run: &Run| names(&mailvault_core::vault_files::cur_path(&run.root, ACCOUNT, "INBOX"));
+    assert!(on_this_computer(&run).is_empty());
+
+    let mut other = Run::new();
+    other.plan.archive = true;
+    other.mirror = run.mirror.clone();
+    m.mutate(|s| s.add_email("acc1", "mb-inbox", common_jmap::email("e4", "four", "2026-10-04T10:00:00Z")));
+    let fetched = downloads(&m);
+    let second = backup::run_jmap_account(other.ctx(account(&m))).await.unwrap();
+    assert_eq!((second.emails_backed_up, downloads(&m)), (1, fetched + 1));
+    assert_eq!(names(&run.mirror_cur("INBOX")), [file(1, "AS"), file(2, "AF"), file(3, "A")]);
+
+    // One that numbered the same mail its own way would take one for another.
+    let ledger = graph_ledger::ledger_path(&sidecar_dir(&run.root, ACCOUNT, "INBOX"), true);
+    std::fs::write(&ledger, r#"{"1":"e2","2":"e1"}"#).unwrap();
+    let refused = backup::run_jmap_account(run.ctx(account(&m))).await.err();
+    assert_eq!(refused.as_deref(), Some("errors.backupArchiveOther"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn backup_jmap_archive_frees_a_jmap_vault() {
+    use mailvault_core::message_store::{self, Format};
+    let m = MockJmap::start(common_jmap::scenario());
+    let mut run = Run::new();
+    message_store::set_vault_format(&run.root, Format::Jmap).unwrap();
+    backup::run_jmap_account(run.ctx(account(&m))).await.unwrap();
+    let held = |run: &Run| message_store::uids(&run.root, ACCOUNT, "INBOX").unwrap().len();
+    assert_eq!(held(&run), 2);
+    let fetched = downloads(&m);
+    run.plan = backup::BackupPlan { archive: true, free_up: true, ..Default::default() };
+    backup::run_jmap_account(run.ctx(account(&m))).await.unwrap();
+    assert_eq!((held(&run), downloads(&m)), (0, fetched));
+    assert_eq!(names(&run.mirror_cur("INBOX")).len(), 2);
 }
