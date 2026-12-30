@@ -77,6 +77,8 @@ const OID_AES256_CBC: &[u8] = &[0x60, 0x86, 0x48, 1, 0x65, 3, 4, 1, 42];
 const OID_3DES_CBC: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 3, 7];
 /// id-kp-emailProtection.
 const EKU_EMAIL: &[u8] = &[0x2b, 6, 1, 5, 5, 7, 3, 4];
+/// id-kp-timeStamping.
+const EKU_STAMP: &[u8] = &[0x2b, 6, 1, 5, 5, 7, 3, 8];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hash {
@@ -706,7 +708,7 @@ pub fn verify(raw: &[u8], now: i64, trusted: impl FnOnce() -> Vec<issuers::Trust
         (None, Some(c)) => c.as_slice(),
         (None, None) => return Some(damaged),
     };
-    Some(check(&signed, content, &from_address(raw), now, roots(), trusted).unwrap_or(damaged))
+    Some(check(&signed, content, Some(&from_address(raw)), now, roots(), trusted).unwrap_or(damaged))
 }
 
 fn from_address(raw: &[u8]) -> String {
@@ -720,10 +722,21 @@ fn from_address(raw: &[u8]) -> String {
     }
 }
 
-/// The first signer's signature over `content`. `None`: it does not parse, or names no certificate
+/// The signed content of a timestamp token (RFC 3161), and its signature judged at `now`: the issuers
+/// are the built-in ones, and the certificate must be one for timestamps.
+pub(crate) fn verify_stamp(token: &[u8], now: i64) -> Option<(Vec<u8>, Signature)> {
+    let der = to_der(token)?;
+    let signed = signed_content(&der)?;
+    let content = signed.content.clone()?;
+    let signature = check(&signed, &content, None, now, roots(), Vec::new)?;
+    Some((content, signature))
+}
+
+/// The first signer's signature over `content`. `from`: the address the certificate must name;
+/// `None` for a timestamp, whose certificate names none. `None`: it does not parse, or names no certificate
 /// the message carries.
 // shortcut: one signer, which is all mail clients write; look at the others if one ever does not.
-fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rustls_pki_types::TrustAnchor<'_>], trusted: impl FnOnce() -> Vec<issuers::Trusted>) -> Option<Signature> {
+fn check(signed: &SignedData, content: &[u8], from: Option<&str>, now: i64, roots: &[rustls_pki_types::TrustAnchor<'_>], trusted: impl FnOnce() -> Vec<issuers::Trusted>) -> Option<Signature> {
     use rustls_pki_types::{CertificateDer, UnixTime};
     let fields = signed.signers.first()?.children()?;
     let mut fields = fields.iter().skip(1);
@@ -739,7 +752,9 @@ fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rus
 
     let own = signed.certs.iter().find(|c| names(sid, c))?;
     let info = cert_info(own).ok()?;
-    let matches_from = info.emails.iter().any(|e| e == from);
+    let usage = if from.is_some() { EKU_EMAIL } else { EKU_STAMP };
+    let matches_from = from.is_none_or(|from| info.emails.iter().any(|e| e == from));
+    let from = from.unwrap_or_default();
     let mut out = Signature {
         state: "unverified",
         reason: None,
@@ -811,7 +826,7 @@ fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rus
             roots,
             &issuers,
             UnixTime::since_unix_epoch(std::time::Duration::from_secs(at)),
-            webpki::KeyUsage::required_if_present(EKU_EMAIL),
+            if usage == EKU_STAMP { webpki::KeyUsage::required(usage) } else { webpki::KeyUsage::required_if_present(usage) },
             None,
             None,
         )

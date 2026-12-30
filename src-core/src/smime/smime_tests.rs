@@ -39,7 +39,7 @@ pub(super) fn verify_as_known(raw: &[u8], now: i64) -> Option<Signature> {
     };
     let signed = signed_content(&blob)?;
     let content = content.or(signed.content.as_deref())?;
-    check(&signed, content, &from_address(raw), now, &anchors(&[fixture!("root.der")]), Vec::new)
+    check(&signed, content, Some(&from_address(raw)), now, &anchors(&[fixture!("root.der")]), Vec::new)
 }
 
 pub(super) fn text_of(raw: &[u8]) -> String {

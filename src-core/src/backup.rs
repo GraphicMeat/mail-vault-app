@@ -3823,7 +3823,7 @@ fn copy_one_to_mirror(
 /// shares and FUSE mounts, a folder sync on FAT/exFAT drives and on Windows,
 /// where a folder cannot be opened this way) is skipped: that drive gets what
 /// it got before, never a refusal of every copy. A real I/O error still fails.
-fn sync_unsupported(e: &std::io::Error) -> bool {
+pub(crate) fn sync_unsupported(e: &std::io::Error) -> bool {
     matches!(e.kind(), std::io::ErrorKind::InvalidInput | std::io::ErrorKind::Unsupported)
         || e.raw_os_error() == Some(25) // ENOTTY
 }
