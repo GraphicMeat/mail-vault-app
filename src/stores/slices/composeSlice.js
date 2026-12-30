@@ -22,6 +22,15 @@ let _outboxSeq = 0;
 const RETRY_WAITS_MS = [5_000, 15_000, 30_000];
 let _pendingSeq = 0;
 
+// An undone message must not go out: while the daemon does not answer, its copy
+// (due a minute after the undo window) is asked for again.
+async function takeBackLater(sendFn) {
+  for (let i = 0; i < 60; i++) {
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    if (await sendFn.release().then(() => true, () => false)) return;
+  }
+}
+
 export const createComposeSlice = (set, get) => ({
   // ── Undo-send stage ──
   pendingSends: [],   // [{ id, composeState, timeoutId, timestamp, delay, sendFn }]
@@ -41,7 +50,11 @@ export const createComposeSlice = (set, get) => ({
     // The daemon keeps a copy too, for a quit inside the window; Undo takes it back first.
     sendFn.hold?.(delay);
     const takeBack = sendFn.release && (async () => {
-      const ours = await sendFn.release().catch(err => { console.warn('[compose] undo: the daemon still holds the send:', err); return true; });
+      const ours = await sendFn.release().catch(err => {
+        console.warn('[compose] undo: the daemon still holds the send, asking again:', err);
+        void takeBackLater(sendFn);
+        return true;
+      });
       return ours ? composeState : null;
     });
     get().holdSend({ composeState, delay, sendFn, takeBack, onDue: () => get()._startOutbox(composeState, sendFn) });

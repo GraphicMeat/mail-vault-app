@@ -86,6 +86,14 @@ describe('composeSlice pending sends', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('keeps asking for the message back when Undo could not reach the daemon', async () => {
+    const release = vi.fn().mockRejectedValueOnce(new Error('away')).mockRejectedValueOnce(new Error('away')).mockResolvedValue(true);
+    store.getState().queueSend(state('Undone'), Object.assign(vi.fn(), { hold: vi.fn(), release }), 30);
+    expect((await store.getState().cancelPendingSend()).initialData.subject).toBe('Undone');
+    await vi.runAllTimersAsync();
+    expect(release).toHaveBeenCalledTimes(3);
+  });
+
   it('reopens nothing when the daemon has already sent it', async () => {
     const send = Object.assign(vi.fn(), { hold: vi.fn(), release: vi.fn().mockResolvedValue(false) });
     store.getState().queueSend(state('Gone'), send, 30);
