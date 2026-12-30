@@ -181,7 +181,7 @@ i{margin:0 2px}
 .quote-controls{gap:5px}
 .quotes figcaption{margin-left:4px}
 article{padding:24px}
-#download{padding-inline:5%}
+#download,#pricing h2{padding-inline:5%}
 .platforms{grid-template-columns:repeat(2,1fr);gap:10px;max-width:420px;margin:20px auto}
 .platforms small{font-size:13px}
 .mobile-news{max-width:320px;font-size:15px;text-align:left}

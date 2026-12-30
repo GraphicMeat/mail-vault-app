@@ -199,3 +199,14 @@ html[data-variant=b] .mv-site{
   .feature-guide summary,.feature-extra summary{font-size:16px}
   .feature-actions .mv-button{padding:10px 12px;font-size:14px}
 }
+
+/* Old-site rules the new look must undo. */
+.mv-site #main>section+section::before,.mv-site #main>section+section::after{display:none}
+.mv-site #main p.mx-auto{margin-inline:auto}
+.mv-site #main h1{max-width:none}
+.mv-site #main .prose :not(pre)>code{color:var(--blue);background:var(--sky)}
+.mv-site #main pre.bg-slate-900{background:var(--ink)}
+.mv-site #main .text-emerald-600{color:#047857}
+.mv-site #main .text-red-600{color:#b91c1c}
+.mv-site .mv-help-search:has(input:placeholder-shown) [data-help-clear]{display:none}
+.mv-site #main .hm-chip{color:var(--ink)}

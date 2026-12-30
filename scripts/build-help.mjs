@@ -182,7 +182,7 @@ ${contents}
 ${page.tasks.map(t => task(page, t)).join('\n')}
 ${page.notes?.length ? `<section class="hp-task" id="good-to-know"><h2>${say('Good to know')}</h2><ul class="hp-notes">${page.notes.map(n => `<li>${rich(n)}</li>`).join('')}</ul></section>` : ''}
 ${page.problems?.length ? `<section class="hp-task" id="problems"><h2>${say('Fix a problem')}</h2>${table(['MailVault says', 'Do this'], page.problems)}</section>` : ''}
-${page.settings?.length ? `<section class="hp-task" id="settings"><h2>${say('Settings')}</h2>${table(['Setting', 'Where', 'What it does'], page.settings, ' hp-stack')}</section>` : ''}
+${page.settings?.length ? `<section class="hp-task" id="${page.tasks.some(t => t.id === 'settings') ? 'settings-table' : 'settings'}"><h2>${say('Settings')}</h2>${table(['Setting', 'Where', 'What it does'], page.settings, ' hp-stack')}</section>` : ''}
 ${page.shortcuts?.length ? `<section class="hp-task" id="shortcuts"><h2>${say('Keyboard')}</h2><p>${page.shortcuts.map(([key, does]) => `<kbd>${escape(key)}</kbd> ${rich(does)}`).join('<br>')}</p></section>` : ''}
 <nav class="hp-related" aria-label="${say('Related pages')}"><h2>${say('Next')}</h2><ul>${page.related.map(slug => `<li>${link(slug)}</li>`).join('')}</ul></nav>`;
   return shell({ file: page.slug + '.html', title: say(spot.title), description: labels(say(page.summary)), slug: page.slug, content });

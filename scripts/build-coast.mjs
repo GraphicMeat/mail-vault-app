@@ -125,7 +125,7 @@ export function render(file, lang, layout = shell(lang)) {
   $('html').attr({'data-variant':'b','data-coast-page':name});
   $('meta[name="robots"],link[rel="alternate"][hreflang],link[rel="icon"]').remove();
   $('meta[name="theme-color"]').attr('content','#0956a9');
-  $('head').append('<meta name="robots" content="noindex,follow"><link rel="icon" href="/b/mailvault-icon-blue.png"><link rel="stylesheet" href="/b/shell.css?v=lang1"><link rel="stylesheet" href="/b/pages.css"><script defer src="/b/locale.js?v=lang1"></script>');
+  $('head').append('<meta name="robots" content="noindex,follow"><link rel="icon" href="/b/mailvault-icon-blue.png"><link rel="stylesheet" href="/b/shell.css?v=lang1"><link rel="stylesheet" href="/b/pages.css?v=2"><script defer src="/b/locale.js?v=lang1"></script>');
   $('script[src^="/gm.js"]').attr('data-tag','coast-b');
   $('script[src^="/assets/english-site.js"]').attr('src','/assets/english-site.js?v=coast4');
   $('.mv-studio').remove();

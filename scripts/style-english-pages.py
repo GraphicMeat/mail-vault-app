@@ -12,7 +12,7 @@ studio=re.search(r'<aside class="mv-studio"[\s\S]*?</aside>',home).group()
 changed=[]
 for p in root.rglob('*.html'):
  s=p.read_text()
- if not re.search(r'<html[^>]*lang="en"',s) or 'mv-site' in s or 'i18n' in p.parts: continue
+ if not re.search(r'<html[^>]*lang="en"',s) or 'mv-site' in s or 'i18n' in p.parts or root/'b' in p.parents or root/'premium' in p.parents: continue
  if '/oauth/' in str(p):
   if 'by Graphic Meat' in s: continue
   s=s.replace('#1a1a2e','#fafaf8').replace('#e0e0e0','#20212c').replace('#a0a0b0','#575b69').replace('#6c9fff','#4f46df')

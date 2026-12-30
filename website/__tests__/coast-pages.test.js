@@ -110,3 +110,28 @@ it.each(['index.html','de/pricing.html','fr/blog.html','thank-you.html'])('publi
     expect($('form[data-web-checkout] input[name=home_test]').first().val()).toBe('blue-live-v1');
   }
 });
+
+it.each(['b/index.html','b/install.html'])('%s keeps its own styles, without the old site\'s resets', file => {
+  const $ = load(readFileSync('website/'+file,'utf8'));
+  expect($('body').attr('class') || '').not.toContain('mv-site');
+  expect($('link[href*="/assets/english-"]')).toHaveLength(0);
+  expect($('.skip[href="#main"]')).toHaveLength(1);
+});
+
+it('leaves the Blue pages alone when a release restyles the English pages', () => {
+  expect(readFileSync('scripts/style-english-pages.py','utf8')).toContain("root/'b' in p.parents");
+});
+
+it('styles the changelog without a third-party script', () => {
+  for (const file of ['website/changelog.html','scripts/generate-changelog.cjs']) {
+    const text = readFileSync(file,'utf8');
+    expect(text).not.toContain('cdn.tailwindcss.com');
+    expect(text).toContain('/assets/tailwind.css');
+  }
+});
+
+it.each(['privacy.html','terms.html'])('%s has a contact link that leads somewhere', file => {
+  const text = readFileSync('website/'+file,'utf8');
+  expect(text).not.toContain('/#contact');
+  expect(text).toContain('href="https://graphicmeat.com/contact"');
+});
