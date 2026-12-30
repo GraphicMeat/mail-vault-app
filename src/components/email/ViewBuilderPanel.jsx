@@ -283,8 +283,9 @@ export function ViewBuilderPanel({ email, accountId, mailbox, onClose }) {
     setBusy(true);
     try {
       let ok = true;
-      if (terms.length) ok = !!(await addTermsToView(target.id, terms))?.ok;
-      if (ok && sendersPicked.length) ok = !!(await addSendersToView(target.id, sendersPicked))?.ok;
+      const from = { accountId: whereAccount, mailbox: whereMailbox };
+      if (terms.length) ok = !!(await addTermsToView(target.id, terms, from))?.ok;
+      if (ok && sendersPicked.length) ok = !!(await addSendersToView(target.id, sendersPicked, from))?.ok;
       done(ticket, ok ? 'added' : 'saveFailed');
     } catch {
       done(ticket, 'saveFailed');

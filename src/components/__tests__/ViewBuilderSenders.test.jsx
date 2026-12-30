@@ -99,12 +99,12 @@ describe('the builder offers the sender', () => {
     await renderPanel();
     fireEvent.click(screen.getByTestId('view-builder-sender-0'));
     await click('view-builder-add');
-    expect(store.getState().addSendersToView).toHaveBeenCalledWith('v-util', ['bills@servico.lt']);
+    expect(store.getState().addSendersToView).toHaveBeenCalledWith('v-util', ['bills@servico.lt'], { accountId: 'acct-1', mailbox: 'INBOX' });
     expect(store.getState().addTermsToView).not.toHaveBeenCalled();
     expect(screen.queryByTestId('view-builder-empty-warning')).toBeNull();
     fireEvent.click(screen.getAllByRole('checkbox').find(el => el.textContent.includes('saskaita')));
     await click('view-builder-add');
-    expect(store.getState().addTermsToView).toHaveBeenCalledWith('v-util', ['saskaita']);
+    expect(store.getState().addTermsToView).toHaveBeenCalledWith('v-util', ['saskaita'], { accountId: 'acct-1', mailbox: 'INBOX' });
     expect(store.getState().addSendersToView).toHaveBeenCalledTimes(1);
   });
 });

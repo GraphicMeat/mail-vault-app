@@ -1228,6 +1228,29 @@ describe('who a view takes mail from', () => {
     expect(saved()[0].def).toEqual({ ...BILLS.def, excludeRecipients: ['bob@x.test'] });
   });
 
+  it('takes in the account and folder of the email it is added from', async () => {
+    const scoped = { ...BILLS, def: { ...BILLS.def, accounts: ['acct-1'], mailboxes: ['INBOX'] } };
+    const from = { accountId: 'acct-2', mailbox: 'Work' };
+    const wide = { accounts: ['acct-1', 'acct-2'], mailboxes: ['INBOX', 'Work'] };
+    useViewStore.setState({ views: [scoped] });
+    daemon([scoped]);
+    // The sender already has its rule: the view still never read that account.
+    await useViewStore.getState().addSendersToView('bills', ['servico.lt'], from);
+    expect(saved()[0].def).toEqual({ ...scoped.def, ...wide });
+    harness.daemonCall.mockClear();
+    useViewStore.setState({ views: [scoped] });
+    await useViewStore.getState().addTermsToView('bills', ['invoice'], from);
+    expect(saved()[0].def).toEqual({ ...scoped.def, ...wide });
+  });
+
+  it('leaves a view of every account and folder that way', async () => {
+    useViewStore.setState({ views: [BILLS] });
+    daemon([BILLS]);
+    await useViewStore.getState().addSendersToView('bills', ['a.test'], { accountId: 'acct-2', mailbox: 'Work' });
+    expect(saved()[0].def.accounts).toBeUndefined();
+    expect(saved()[0].def.mailboxes).toBeUndefined();
+  });
+
   it('saves nothing when a rule is already as asked', async () => {
     useViewStore.setState({ views: [BILLS] });
     daemon([BILLS]);

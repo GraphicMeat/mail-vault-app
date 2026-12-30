@@ -227,7 +227,9 @@ The app only picks among them. `ViewBuilderPanel` shows the words as chips and
 `KeywordHovercard` asks `keyword_detail` once per word per panel, only once
 its card has rested on the word (hover or keyboard focus). Senders and subjects go through `Private`, and a chip
 through `PrivateWord`, which reads the lowercased word capitalised so a
-surname is masked like a name. "Add to view" appends each word as an OR group
+surname is masked like a name. Adding from an email also
+adds its account and folder to a view that names some (`reachOf`, viewStore.js), or the view would never
+hold that email. "Add to view" appends each word as an OR group
 of its own (`appendTerms`): one more way in, never a narrowing, and the rest
 of the query keeps its meaning, an operator-free query being rewritten as the
 AND group it always was. A view that searched no words is narrowed by them,
