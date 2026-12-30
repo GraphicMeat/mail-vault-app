@@ -710,8 +710,11 @@ async function run(device, section) {
             };
           });
           await button('Preview sound').click();
-          await wait(210);
-          const level = await c.evaluate(() =>
+          // The sound starts when the browser gets to it, later on a busy machine.
+          let level = 0;
+          for (let i = 0; i < 30 && !(level > 0.01); i++) {
+            await wait(100);
+            level = await c.evaluate(() =>
             Math.max(
               ...window.meters.map((m) => {
                 const samples = new Float32Array(m.fftSize);
@@ -720,6 +723,7 @@ async function run(device, section) {
               }),
             ),
           );
+          }
           assert(level > 0.01, 'Silent audio preview');
         },
       );

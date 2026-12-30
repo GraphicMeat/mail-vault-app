@@ -15,6 +15,16 @@
 - Fixed: on the phone, sorting contacts did nothing, and Notes to Self missed what you sent from one of your accounts to another.
 - Fixed: on the phone, Settings showed notification rows that do nothing there, and an AI provider choice with one provider.
 - Fixed: on the phone, a folder's unread number could stay one too high after you read an email while MailVault checked for new mail.
+- Fixed: an email waiting for "Delayed send" was lost, without a word, when you quit MailVault before the delay ran out. It is now kept and goes out when you open MailVault again.
+- Fixed: AI actions in a message you write replaced everything, your signature and pictures too. Shorten and Change tone now rewrite only your own text and keep the pictures; Draft reply, Summarize and Action items are added under what you wrote.
+- Fixed: "Run All Now" for auto-cleanup rules asked nothing. It now says how many emails match and waits for your yes. The text about the rules says where deleted mail goes: to Trash on the server.
+- Fixed: Email Cleanup, "Delete from server" and "Archive and delete" ended in an error on Outlook accounts after you confirmed. They now work, and a copy is kept in Deleted emails first.
+- Fixed: in dark mode, the chat view could show white text on a white bubble.
+- Fixed: "Open in new window" on a plain-text email in a conversation did nothing, and embedded pictures were missing from the window.
+- Fixed: the note about a tracking pixel said it had loaded, even for an email you never opened or whose external content was held back. It now says what opening the email does, or that MailVault holds the pixel back.
+- Changed: "Blocked" on a contact is now "Don't suggest when writing", which is what it does: the person no longer shows up when you type a recipient. It never stopped their mail.
+- Fixed: Settings > Portable on a Mac let you choose a drive before it said that only the Windows version can be copied to one. It now says so first.
+- Fixed: notifications held back by a Focus session were lost when you quit MailVault. They now arrive when the session is over.
 - Fixed: contacts you added by hand or imported were never suggested in To, Cc and Bcc until mail from or to them arrived. They now appear while you type and in the contacts list beside each field.
 - Fixed: on Windows and Linux, Settings offered a local AI model that nothing in MailVault downloads, and Apple Intelligence. AI now starts on "Custom endpoint (network)" there, for example an Ollama on the same computer.
 - Fixed: "Show badge count" was offered on Windows and Linux, where nothing shows a badge. It is now only on the Mac and the phone.

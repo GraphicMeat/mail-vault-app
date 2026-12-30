@@ -87,7 +87,7 @@ fn with<T>(engine: &Engine, f: impl FnOnce(&Connection) -> Result<T, RpcError>) 
 }
 
 /// The address book's addresses for the compose pickers (`contacts::offered`).
-pub(crate) fn book(engine: &Engine) -> Result<Vec<mailvault_core::people::seen::Entry>, RpcError> {
+pub(crate) fn book(engine: &Engine) -> Result<mailvault_core::people::seen::Book, RpcError> {
     with(engine, |c| mailvault_core::people::seen::book(c).map_err(internal))
 }
 

@@ -39,6 +39,7 @@ import { firstRecipient } from '../utils/mailto';
 import { AiComposeActions } from './ai/AiComposeActions';
 import { signatureCaretPos, swapSignature } from '../utils/signatureCaret';
 import { offerEditorFocus } from '../utils/typingField';
+import { insertAiText, writtenText } from '../utils/aiDraft';
 import { replyWireHtml } from '../utils/quoteWire';
 import { pictureCount, useComposeTexts } from './compose/useComposeTexts';
 import { cloneData, contentSignature, shortenData, shortenPictures } from '../utils/heavyData';
@@ -1280,20 +1281,17 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               // thread text), which can differ once From is switched.
               accountIds={[...new Set([selectedAccountId, actionReplyTo ? (actionReplyTo._accountId || readingAccountId) : null].filter(Boolean))]}
               getThreadText={() => htmlToText(contextHtml || quotedHtml || '')}
-              getDraftText={() => bodyText}
-              onResult={(_actionId, text) => {
-                // Through the editor's own chain, not the `content` prop —
-                // RichTextEditor's external-sync effect applies that with
-                // `addToHistory: false` (it exists for spellcheck/minimize
-                // restores), which would make Ctrl+Z unable to bring back
-                // whatever this action just replaced. Falls back to the prop
-                // path only if the editor has not mounted yet, where there
-                // is nothing to undo either way.
+              // The person's own words: never the signature, or it is rewritten too.
+              getDraftText={() => (editorRef.current?.state ? writtenText(editorRef.current) : bodyText)}
+              onResult={(actionId, text) => {
+                // Through the editor's own chain, not the `content` prop: that one is applied
+                // with `addToHistory: false`, and Ctrl+Z must bring back what this replaced.
                 const editor = editorRef.current;
-                const html = textToHtml(text);
                 // The answer took a while: focus is offered, not taken.
-                if (editor?.chain) { editor.chain().setContent(html).run(); offerEditorFocus(editor); }
-                else setFormData(prev => ({ ...prev, body: html }));
+                if (editor?.chain) {
+                  insertAiText(editor, text, { rewrite: actionId === 'shorten' || actionId === 'tone' });
+                  offerEditorFocus(editor);
+                } else setFormData(prev => ({ ...prev, body: textToHtml(text) + prev.body }));
                 setError(null);
               }}
             />

@@ -633,6 +633,8 @@ async function run(device) {
       (m) => m.serverPresent && m.mailbox === 'Sent' && Date.parse(m.date) < Date.now() - 7 * 86400000,
     );
     await click('Run All Now');
+    // It says how many first, and waits for a yes.
+    if (before.length) await by('button', 'Run All Now', f.getByRole('alertdialog')).click();
     await show(/Last run/);
     const current = await snapshot();
     const last = current.desktopSettings.system.lastCleanup;

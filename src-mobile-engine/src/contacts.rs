@@ -346,5 +346,10 @@ mod tests {
         assert_eq!(one["latest"][1]["address"], "adam@example.test", "{one}");
         let found = e.rpc("mobile.people.contacts.search", json!({ "query": "ad" })).unwrap();
         assert_eq!(found[1]["name"], "Adam New", "{found}");
+        let made = e.rpc("mobile.people.create", json!({ "displayName": "Bob", "emails": ["bob@example.test"] })).unwrap();
+        e.rpc("mobile.people.update", json!({ "id": made["person"]["id"], "patch": { "blocked": true } })).unwrap();
+        let v = e.rpc("mobile.contacts.top", json!({})).unwrap();
+        assert!(!v.to_string().contains("bob@"), "{v}");
+        assert_eq!(e.rpc("mobile.people.contacts.search", json!({ "query": "bob" })).unwrap(), json!([]));
     }
 }

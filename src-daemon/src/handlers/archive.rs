@@ -326,6 +326,103 @@ async fn bulk_delete_jmap_bound(
     ))
 }
 
+/// The provider ids of `uids` of a Graph folder, from its ledger. With an
+/// `identity` they must still be the ones the run was started on, and a uid the
+/// ledger does not know is never a licence to delete.
+async fn graph_ids_of(
+    state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32],
+    identity: Option<&mailvault_core::bulk_worker::Identity>,
+) -> Result<std::collections::HashMap<u32, String>, String> {
+    let (st, account, folder) = (Arc::clone(state), account_id.to_string(), mailbox.to_string());
+    let ledger = blocking(move || {
+        let root = common::vault_root(&st)?;
+        let sidecar = mailvault_core::header_cache::sidecar_dir(&root, &account, &folder);
+        mailvault_core::graph_ledger::load(&mailvault_core::graph_ledger::ledger_path(&sidecar, false))
+    })
+    .await??;
+    let expected = match identity {
+        Some(mailvault_core::bulk_worker::Identity::Graph { ids }) => Some(ids),
+        Some(_) => return Err("errors.bulkIdentityChanged".into()),
+        None => None,
+    };
+    uids.iter()
+        .map(|uid| match (ledger.get(uid), expected.map(|ids| ids.get(uid))) {
+            (Some(id), None) => Ok((*uid, id.clone())),
+            (Some(id), Some(Some(e))) if e == id => Ok((*uid, id.clone())),
+            _ => Err("errors.bulkIdentityChanged".to_string()),
+        })
+        .collect()
+}
+
+/// The bulk delete of a Graph account: each message is removed for good
+/// (`permanentDelete`), as the IMAP and JMAP runs do, never moved to Deleted
+/// Items. Already gone counts as deleted; a throttle is waited out.
+async fn bulk_delete_graph(
+    state: &Arc<DaemonState>, account_id: String, config: &crate::imap::ImapConfig, mailbox: String, uids: Vec<u32>,
+    cancel: Arc<std::sync::atomic::AtomicBool>, identity: Option<&mailvault_core::bulk_worker::Identity>,
+) -> Result<(archive::ArchiveProgress, Vec<u32>), String> {
+    use futures::StreamExt;
+    use std::sync::atomic::Ordering;
+    let ids = graph_ids_of(state, &account_id, &mailbox, &uids, identity).await?;
+    let token = config.access_token.as_deref().ok_or("errors.bulkAccountUnavailable")?;
+    let client = mailvault_core::graph::GraphClient::new(token).for_account(&config.email);
+    let total = uids.len();
+    let progress = |completed: usize, errors: usize, active: bool| {
+        state.events.emit(
+            "bulk-operation-progress",
+            serde_json::json!({"phase": "delete", "total": total, "completed": completed, "errors": errors, "active": active}),
+        );
+    };
+    progress(0, 0, true);
+    let (mut completed, mut errors, mut deleted, mut last_error) = (0usize, 0usize, Vec::new(), None);
+    let (client, ids, cancel) = (&client, &ids, &cancel);
+    let mut results = futures::stream::iter(uids)
+        .map(|uid| async move {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let outcome = crate::handlers::graph::retry_throttled(|| client.permanent_delete(&ids[&uid]), |e: &String| crate::handlers::graph::throttle_of(e)).await;
+            Some((uid, outcome))
+        })
+        .buffer_unordered(4);
+    while let Some(done) = results.next().await {
+        let Some((uid, outcome)) = done else { continue };
+        match outcome {
+            Err(e) if !(e.contains("failed (404)") && e.contains("ErrorItemNotFound")) => {
+                errors += 1;
+                warn!("bulk_delete: UID {uid} failed: {e}");
+                last_error = Some(e);
+            }
+            _ => {
+                deleted.push(uid);
+                completed += 1;
+            }
+        }
+        progress(completed, errors, !cancel.load(Ordering::Relaxed) && completed + errors < total);
+    }
+    if last_error.as_deref().is_some_and(mailvault_core::graph::GraphClient::is_token_expired) {
+        state.tokens.rejected(&account_id, token);
+    }
+    Ok((
+        archive::ArchiveProgress {
+            total,
+            completed,
+            errors,
+            active: false,
+            last_error,
+            last_uid: None,
+            gone: Vec::new(),
+            external_copy_failures: 0,
+            bandwidth_limited: false,
+            slow_drive_ms: None,
+            operation: "bulk_delete",
+            account_id,
+            mailbox,
+        },
+        deleted,
+    ))
+}
+
 /// Cleanup lists what is classified: a deleted message must leave that list.
 async fn forget_classifications_at(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32], owner: &OperationPermit) {
     if uids.is_empty() {
@@ -438,11 +535,15 @@ pub(crate) async fn delete_with_config(
     if identity.is_some_and(|identity| !identity.matches_transport(&config)) {
         return Err("errors.bulkIdentityChanged".into());
     }
-    // JMAP dispatch takes precedence, as in the archive runner. A Graph UID
-    // is never sent down an IMAP lane or to Graph's different Trash operation.
-    if !config.uses_jmap() && config.uses_graph() {
-        return Err("errors.bulkGraphDeleteUnsupported".into());
-    }
+    // JMAP dispatch takes precedence, as in the archive runner. A Graph uid
+    // means something only through its provider id, so the run is bound to one
+    // before anything is read.
+    let graph = if !config.uses_jmap() && config.uses_graph() {
+        Some(mailvault_core::bulk_worker::Identity::Graph { ids: graph_ids_of(state, &account_id, &mailbox, &uids, identity).await? })
+    } else {
+        None
+    };
+    let identity = graph.as_ref().or(identity);
     // A bulk delete is permanent: the bin copy is required unless the caller
     // opted out (`message_delete::capture_policy`, the single delete's rule).
     use crate::message_delete::{capture_policy, CapturePolicy, Mode};
@@ -480,9 +581,10 @@ pub(crate) async fn delete_provider_only(
     owner: OperationPermit,
 ) -> Result<(archive::ArchiveProgress,Vec<u32>),String> {
     if identity.is_some_and(|i| !i.matches_transport(&config)) { return Err("errors.bulkIdentityChanged".into()); }
-    if !config.uses_jmap() && config.uses_graph() { return Err("errors.bulkGraphDeleteUnsupported".into()); }
     let result = if config.uses_jmap() {
         bulk_delete_jmap_bound(state, account_id, &config, mailbox, uids, cancel, identity).await
+    } else if config.uses_graph() {
+        bulk_delete_graph(state, account_id, &config, mailbox, uids, cancel, identity).await
     } else {
         let (validity, ids) = match identity {
             Some(mailvault_core::bulk_worker::Identity::Imap {
@@ -1603,23 +1705,55 @@ mod tests {
             .iter()
             .all(|c| !c.contains("UID STORE") && !c.contains("EXPUNGE")));
     }
-    #[tokio::test]
-    async fn bulk_bound_graph_delete_fails_before_capture_or_imap() {
-        let (_v, s) = st(true);
-        let (original, owner) = admitted(&s, "acc");
-        let result = delete_with_outcomes(
-            &s,
-            "acc".into(),
-            graph_account_json(),
-            "INBOX".into(),
-            vec![7],
-            true,
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            Some(&mailvault_core::bulk_worker::Identity::Graph{ids:std::collections::HashMap::new()}),
-            original, owner,
-        )
-        .await;
-        assert!(matches!(result,Err(ref error) if error=="errors.bulkGraphDeleteUnsupported"));
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bulk_graph_delete_keeps_a_bin_copy_then_removes_for_good() {
+        const RAW: &str = "From: a@b.test\r\nSubject: Hi\r\nMessage-ID: <g7@x>\r\n\r\nbody\r\n";
+        let gone = || (404, json!({"error":{"code":"ErrorItemNotFound"}}).to_string());
+        // (mode, answers, deleted, errors, binned)
+        for (mode, answers, done, errors, binned) in [
+            ("removed", vec![(200, RAW.into()), (204, String::new())], 1, 0, 1),
+            ("throttled", vec![(200, RAW.into()), (429, String::new()), (204, String::new())], 1, 0, 1),
+            ("gone", vec![gone(), gone()], 1, 0, 0),
+            ("no copy", vec![(400, "refused".into())], 0, 1, 0),
+            ("refused", vec![(200, RAW.into()), (400, "refused".into())], 0, 1, 1),
+        ] {
+            let _graph = crate::handlers::graph::test_graph_mock_with(answers);
+            let (v, s) = st(true);
+            seed_ledger(v.path(), "acc", "INBOX", json!({"7": "graph-A"}));
+            let (original, owner) = admitted(&s, "acc");
+            let (p, deleted) = delete_with_outcomes(
+                &s, "acc".into(), graph_account_json(), "INBOX".into(), vec![7], true,
+                Arc::new(std::sync::atomic::AtomicBool::new(false)), None, original, owner,
+            )
+            .await
+            .unwrap();
+            assert_eq!((p.completed, p.errors, deleted.len()), (done, errors, done), "{mode}");
+            let bin = handle_request_for_test(&s, "deleted.list", json!({})).await.result.unwrap();
+            assert_eq!(bin.as_array().unwrap().len(), binned, "{mode}");
+            let requests = crate::handlers::graph::test_graph_requests();
+            let removes = requests.iter().filter(|r| r.path.ends_with("/messages/graph-A/permanentDelete")).count();
+            assert_eq!(removes, match mode { "throttled" => 2, "no copy" => 0, _ => 1 }, "{mode}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bulk_graph_delete_refuses_a_rebound_or_unknown_uid_before_any_request() {
+        for (ledger, identity) in [(json!({"7": "graph-B"}), Some("graph-A")), (json!({"7": "graph-A"}), Some("")), (json!({}), None)] {
+            let _graph = crate::handlers::graph::test_graph_mock_with(vec![]);
+            let (v, s) = st(true);
+            seed_ledger(v.path(), "acc", "INBOX", ledger);
+            let (original, owner) = admitted(&s, "acc");
+            let identity = identity.map(|id| mailvault_core::bulk_worker::Identity::Graph {
+                ids: (!id.is_empty()).then(|| (7, id.to_string())).into_iter().collect(),
+            });
+            let result = delete_with_outcomes(
+                &s, "acc".into(), graph_account_json(), "INBOX".into(), vec![7], true,
+                Arc::new(std::sync::atomic::AtomicBool::new(false)), identity.as_ref(), original, owner,
+            )
+            .await;
+            assert!(matches!(result, Err(ref e) if e == "errors.bulkIdentityChanged"));
+            assert!(crate::handlers::graph::test_graph_requests().is_empty());
+        }
     }
 
     #[tokio::test]

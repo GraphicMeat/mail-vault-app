@@ -330,6 +330,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_contact_marked_not_to_suggest_leaves_both_pickers() {
+        let (_d, state) = state(true);
+        save(&state, "a1", "INBOX", json!([mail(1, "2026-10-18T09:00:00Z", ("Anna Smith", "anna@x.io"), ("", "me@h.io"))])).await;
+        let made = call(&state, "people.create", json!({"displayName": "Anna", "emails": ["anna@x.io"]})).await;
+        let id = made["result"]["id"].as_str().unwrap().to_string();
+        for (blocked, expected) in [(true, vec![]), (false, vec!["anna@x.io".to_string()])] {
+            call(&state, "people.update", json!({"id": id, "patch": {"blocked": blocked}})).await;
+            let params = json!({"accountIds": ["a1"], "ownAddresses": ["me@h.io"], "query": "ann"});
+            let v = call(&state, "people.contacts.search", params.clone()).await;
+            assert_eq!(addresses(&v["result"]), expected, "{v}");
+            let v = call(&state, "people.contacts.top", params).await;
+            assert_eq!(addresses(&v["result"]["latest"]), expected, "{v}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_contact_added_by_hand_is_offered_and_a_blocked_or_deleted_one_is_not() {
         let (_d, state) = state(true);
         save(&state, "a1", "INBOX", json!([mail(1, "2026-10-18T09:00:00Z", ("Anna Smith", "anna@x.io"), ("", "me@h.io"))])).await;

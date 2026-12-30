@@ -5,6 +5,7 @@ import { t } from '../i18n/index.js';
 import { sendNotification, notifyDecision } from '../services/api';
 import { normalizeNotificationSound } from '../utils/notificationSounds';
 import { usePrivacyStore } from './privacyStore';
+import { isChildWindow } from '../utils/privacy/isChildWindow';
 import { getPrivacyDictionary } from '../utils/privacy/privacyDictionary';
 import { maskString } from '../utils/privacy/piiDetector';
 
@@ -13,8 +14,8 @@ import { maskString } from '../utils/privacy/piiDetector';
  *
  * There is no unlocked mode. A running session IS the lock — `endsAt` is the
  * only flag — and quitting the app is not an escape hatch: the end stamp is
- * persisted, so a relaunch inside the window comes back covered. What is
- * deliberately NOT persisted is `held`: see the note on the field.
+ * persisted, so a relaunch inside the window comes back covered, and `held`
+ * with it: what the session kept back still arrives once it is over.
  *
  * There is exactly one interval in the app for this. Every subscriber derives
  * its own remaining time from `useFocusClock`, rather than running a timer of
@@ -57,8 +58,10 @@ function arm(get) {
     const { endsAt, finish } = get();
     if (!endsAt) return disarm();
     const now = Date.now();
-    if (now >= endsAt) finish();
-    else useFocusClock.setState({ now });
+    // The main window ends the session; the others follow what it saves, or
+    // every open window would send the same banners.
+    if (now >= endsAt) return isChildWindow() ? disarm() : finish();
+    useFocusClock.setState({ now });
   }, 1000);
 }
 
@@ -111,6 +114,8 @@ function flushHeld(held) {
   }
 }
 
+const RELEASE_AFTER_LAUNCH_MS = 2000;
+
 /**
  * The animated scenes a lock can run on (components/focus/scenes). 'none' is
  * the plain lock, and the fallback wherever WebGL is missing.
@@ -125,8 +130,7 @@ export const useFocusStore = create(
       scene: 'countryside', // persisted — the last scene chosen
       endsAt: null,         // persisted — epoch ms while a session runs
 
-      // { title, body, sound?, target? } held while a session runs.
-      // ponytail: a relaunch drops held notifications; persist them if anyone misses one
+      // persisted: { title, body, sound?, target? } held while a session runs.
       held: [],
 
       start: (minutes, scene) => {
@@ -134,7 +138,6 @@ export const useFocusStore = create(
           durationMin: minutes,
           ...(isScene(scene) ? { scene } : {}),
           endsAt: Date.now() + minutes * 60_000,
-          held: [],
         });
         arm(get);
       },
@@ -160,14 +163,24 @@ export const useFocusStore = create(
 
       /**
        * Called after rehydration. A session that expired while the app was shut
-       * clears without a word — there is nothing left to hold back, and a
-       * "complete" banner for a session nobody sat through is a lie.
+       * clears without a "complete" banner: for a session nobody sat through
+       * that is a lie. What it held still arrives.
        */
       resume: () => {
         const { endsAt } = get();
         if (!endsAt) return;
         if (endsAt <= Date.now()) {
+          if (isChildWindow()) return;
           set({ endsAt: null });
+          // Once the language and Privacy mode are read too: a banner is
+          // written in the one and masked by the other.
+          if (get().held.length) {
+            setTimeout(() => {
+              const { held } = get();
+              set({ held: [] });
+              flushHeld(held);
+            }, RELEASE_AFTER_LAUNCH_MS);
+          }
           return;
         }
         arm(get);
@@ -180,11 +193,13 @@ export const useFocusStore = create(
         durationMin: s.durationMin,
         scene: s.scene,
         endsAt: s.endsAt,
+        held: s.held,
       }),
       // A scene saved by a newer build that this one does not know reads as the default.
       merge: (persisted, current) => {
         const merged = { ...current, ...(persisted || {}) };
         if (!isScene(merged.scene)) merged.scene = current.scene;
+        if (!Array.isArray(merged.held)) merged.held = [];
         return merged;
       },
       onRehydrateStorage: () => (state) => state?.resume(),

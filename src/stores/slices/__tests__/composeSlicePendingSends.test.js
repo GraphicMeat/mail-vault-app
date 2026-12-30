@@ -73,4 +73,30 @@ describe('composeSlice pending sends', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(store.getState().pendingSend).toBeNull();
   });
+
+  // The daemon holds a copy of the message through the window (composeSend `hold`).
+  it('hands the message to the daemon for the window, and Undo takes it back before it reopens', async () => {
+    const send = Object.assign(vi.fn().mockResolvedValue(undefined), { hold: vi.fn(), release: vi.fn().mockResolvedValue(true) });
+    store.getState().queueSend(state('Kept'), send, 30);
+    expect(send.hold).toHaveBeenCalledExactlyOnceWith(30);
+    const restored = await store.getState().cancelPendingSend();
+    expect(send.release).toHaveBeenCalledTimes(1);
+    expect(restored.initialData.subject).toBe('Kept');
+    await vi.runAllTimersAsync();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps asking for the message back when Undo could not reach the daemon', async () => {
+    const release = vi.fn().mockRejectedValueOnce(new Error('away')).mockRejectedValueOnce(new Error('away')).mockResolvedValue(true);
+    store.getState().queueSend(state('Undone'), Object.assign(vi.fn(), { hold: vi.fn(), release }), 30);
+    expect((await store.getState().cancelPendingSend()).initialData.subject).toBe('Undone');
+    await vi.runAllTimersAsync();
+    expect(release).toHaveBeenCalledTimes(3);
+  });
+
+  it('reopens nothing when the daemon has already sent it', async () => {
+    const send = Object.assign(vi.fn(), { hold: vi.fn(), release: vi.fn().mockResolvedValue(false) });
+    store.getState().queueSend(state('Gone'), send, 30);
+    expect(await store.getState().cancelPendingSend()).toBeNull();
+  });
 });

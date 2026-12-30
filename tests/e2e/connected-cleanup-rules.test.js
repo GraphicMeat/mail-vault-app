@@ -383,6 +383,12 @@ describe('An auto-cleanup rule deletes only what the vault can prove', function 
     // ── The run ──────────────────────────────────────────────────────────
     await openTab('Storage');
     await clickButton('Run All Now');
+    // It says how many first, and waits for a yes.
+    await browser.waitUntil(() => browser.execute(() => {
+      const confirm = [...document.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent.trim() === 'Run All Now');
+      confirm?.click();
+      return !!confirm;
+    }), { timeout: 15000, timeoutMsg: 'Run All Now never asked' });
 
     // The report line is also the wait: it renders from the stored run, so its
     // arrival is what says the engine finished.

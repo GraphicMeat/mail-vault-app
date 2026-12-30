@@ -5,6 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { holdRow, releaseRow } = vi.hoisted(() => ({ holdRow: vi.fn(), releaseRow: vi.fn() }));
 const {
   invoke, stageOutgoing, sendStaged, cleanupDraftFor, markAnswered, markForwarded, createSchedule, ensureFreshToken,
   replaceSchedule, cancelSchedule, billing, listeners, daemonCall, followSentReply,
@@ -67,6 +68,8 @@ vi.mock('../../stores/scheduledStore', () => ({
     create: (...args) => createSchedule(...args),
     replace: (...args) => replaceSchedule(...args),
     cancel: (...args) => cancelSchedule(...args),
+    hold: (...args) => holdRow(...args),
+    release: (...args) => releaseRow(...args),
   }) },
 }));
 vi.mock('../../utils/editorHtml', () => ({
@@ -779,10 +782,50 @@ it('the actual outbox finishes accepted mail after cleanup error and Undo never 
   const data = { ...snapshot, _draftId: 'outbox-owned' };
   const compose = { mode: 'new', initialData: data };
   state.queueSend(compose, createComposeSend({ snapshot: data, account, cleanupDraft }), 60);
-  expect(state.cancelPendingSend()).toBe(compose);
+  expect(await state.cancelPendingSend()).toBe(compose);
   expect(cleanupDraft).not.toHaveBeenCalled(); expect(sendStaged).not.toHaveBeenCalled();
   state.queueSend(compose, createComposeSend({ snapshot: data, account, cleanupDraft }), 0);
   await vi.waitFor(() => expect(state.outboxItems[0]?.status).toBe('sent'));
   expect(sendStaged).toHaveBeenCalledTimes(1); expect(cleanupDraft).toHaveBeenCalledTimes(1);
   expect(state.outboxItems[0].error).toBeNull();
+});
+
+// Quitting inside the undo window lost the message: only a timer in the app held it.
+describe('a send in its undo window', () => {
+  const make = (extra = {}) => createComposeSend({ snapshot: { ...snapshot, _draftId: 'd1', _draftRevision: 2, ...extra }, mode: 'new', replyTo: null, account });
+  beforeEach(() => {
+    holdRow.mockReset().mockResolvedValue('row-9');
+    releaseRow.mockReset().mockResolvedValue(true);
+  });
+
+  it('is left with the daemon, then taken back and sent once', async () => {
+    const send = make();
+    send.hold(30);
+    await send();
+    expect(holdRow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ accountId: 'acct-1', email: expect.objectContaining({ subject: 'A subject' }) }), 30, { _draftId: 'd1', _draftRevision: 2 });
+    expect(releaseRow).toHaveBeenCalledExactlyOnceWith('row-9');
+    expect(sendStaged).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not sent again when the daemon already has', async () => {
+    releaseRow.mockResolvedValue(false);
+    const send = make();
+    send.hold(30);
+    await send();
+    expect(stageOutgoing).not.toHaveBeenCalled();
+    expect(sendStaged).not.toHaveBeenCalled();
+  });
+
+  it('goes as before when the daemon could not keep it, and for an edit whose own row is still queued', async () => {
+    holdRow.mockRejectedValue(new Error('daemon gone'));
+    const send = make();
+    send.hold(30);
+    await send();
+    expect(sendStaged).toHaveBeenCalledTimes(1);
+    const edited = make({ _editScheduledId: 'row-1' });
+    holdRow.mockClear();
+    edited.hold(30);
+    expect(holdRow).not.toHaveBeenCalled();
+  });
 });

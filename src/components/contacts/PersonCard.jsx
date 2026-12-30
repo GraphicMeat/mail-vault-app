@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Ban, Pin, Star } from 'lucide-react';
+import { Pin, Star, UserX } from 'lucide-react';
 import { useT } from '../../i18n';
 import { usePeopleStore } from '../../stores/peopleStore';
 import { formatDateOnly } from '../../utils/dateFormat';
@@ -32,7 +32,7 @@ function Header({ card }) {
         <h2 className="flex-1 min-w-0 truncate text-lg font-semibold">{card.displayName || card.emails[0]?.address}</h2>
         {toggle('vip', Star, t('contacts.vip'))}
         {toggle('pinned', Pin, t('contacts.pinned'))}
-        {toggle('blocked', Ban, t('contacts.blocked'), false)}
+        {toggle('blocked', UserX, t('contacts.blocked'), false)}
       </div>
       <div className="mt-2"><ContactActions address={card.emails[0]?.address} /></div>
       {st && (none ? (

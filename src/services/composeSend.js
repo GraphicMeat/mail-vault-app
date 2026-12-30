@@ -231,8 +231,6 @@ export function createComposeSend({ snapshot, mode, replyTo, account, settings =
   // Dismiss) is the only one, and must read as unsaved work that asks before
   // closing and autosaves to Drafts. A row due later stays queued until the
   // send is out (below), where it survives a quit.
-  // ponytail: a quit inside the undo window loses this send, like any other
-  // queued send; a durable pending-send queue would cover both.
   const edited = snapshot._editScheduledRow;
   if (snapshot._editScheduledId && edited?.localTime && edited?.tz
       && zonedTimeToEpoch(edited.localTime, edited.tz) <= Date.now() + EDITED_ROW_DUE_MARGIN_MS) {
@@ -243,9 +241,13 @@ export function createComposeSend({ snapshot, mode, replyTo, account, settings =
     snapshot._baseline = null;
   }
 
-  return async function sendCompose() {
+  // The daemon's own copy of a send still in its undo window (scheduledStore `hold`).
+  let heldRow = null;
+
+  async function sendCompose() {
     const freshAccount = account;
     if (!freshAccount) throw new Error(t('errors.composeRefreshAccount'));
+    if (!await sendCompose.release()) return; // the daemon has sent it
     const { displayName, fromAddress, sendAsEmail, accountForSend, sentMailbox, sentFolderPath, bodyText, outgoingPayload } =
       await buildOutgoingPayload({ snapshot, account: freshAccount, settings });
     const sendAccount = { ...accountForSend, name: displayName, fromEmail: sendAsEmail || undefined };
@@ -342,6 +344,38 @@ export function createComposeSend({ snapshot, mode, replyTo, account, settings =
     useMailStore.getState().updateSortedEmails?.();
     markLocalStageDone();
     await cleanupAcceptedDraft(snapshot, 'sent', cleanupDraft);
+  }
+
+  /// Leave the message with the daemon for the undo window, so quitting does not lose it.
+  /// Not for an edit whose scheduled row is still queued: that row goes out by itself.
+  sendCompose.hold = (delay) => {
+    if (!account || snapshot._editScheduledId) return;
+    heldRow = scheduleFields({ snapshot, account, settings })
+      .then(fields => useScheduledStore.getState().hold({ accountId: account.id, ...fields }, delay,
+        { _draftId: snapshot._draftId, _draftRevision: snapshot._draftCleanupThroughRevision ?? snapshot._draftRevision }))
+      .catch(err => { console.warn('[composeSend] this send is not kept through a quit:', err); return null; });
+  };
+  /// True once the message is this app's alone to send or reopen.
+  sendCompose.release = async () => {
+    const id = await heldRow;
+    const ours = !id || await useScheduledStore.getState().release(id);
+    if (ours) heldRow = null;
+    return ours;
+  };
+  return sendCompose;
+}
+
+/** What a queued message is, without its time: the daemon freezes this. */
+async function scheduleFields({ snapshot, account, settings }) {
+  const { displayName, sendAsEmail, accountForSend, sentMailbox, outgoingPayload } =
+    await buildOutgoingPayload({ snapshot, account, settings });
+  return {
+    account: { ...accountForSend, name: displayName, fromEmail: sendAsEmail || undefined },
+    email: outgoingPayload,
+    sentMailbox,
+    // The daemon records the reminder once the frozen message goes out.
+    remindDays: remindDaysFor(snapshot),
+    ownAddresses: ownAddressesOf(account),
   };
 }
 
@@ -359,18 +393,11 @@ export async function scheduleCompose({ snapshot, account, settings = {}, cleanu
   if (!schedule?.localTime || !schedule?.tz) throw new Error(t('errors.composeMissingSchedule'));
   const freshAccount = account;
   if (!freshAccount) throw new Error(t('errors.composeRefreshAccount'));
-  const { displayName, sendAsEmail, accountForSend, sentMailbox, outgoingPayload } =
-    await buildOutgoingPayload({ snapshot, account: freshAccount, settings });
   const fields = {
-    account: { ...accountForSend, name: displayName, fromEmail: sendAsEmail || undefined },
-    email: outgoingPayload,
+    ...await scheduleFields({ snapshot, account: freshAccount, settings }),
     localTime: schedule.localTime,
     tz: schedule.tz,
     fireAt: zonedTimeToEpoch(schedule.localTime, schedule.tz),
-    sentMailbox,
-    // The daemon records the reminder once the frozen message goes out.
-    remindDays: remindDaysFor(snapshot),
-    ownAddresses: ownAddressesOf(freshAccount),
   };
   const store = useScheduledStore.getState();
   const editId = snapshot._editScheduledId;

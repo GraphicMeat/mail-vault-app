@@ -33,6 +33,7 @@ import {
   Loader,
 } from 'lucide-react';
 import { getRealAttachments, rawText, replaceCidUrls } from '../../services/attachmentUtils';
+import { textToHtml } from '../../utils/textToHtml';
 import { SenderInsightsPanel } from '../SenderInsightsPanel';
 import { ViewBuilderPanel } from './ViewBuilderPanel';
 import { EmailSenderInfo } from './EmailSenderInfo';
@@ -537,9 +538,10 @@ const ThreadEmailItem = React.memo(function ThreadEmailItem({ email, thread = nu
               if (refuseWindowUnderPrivacy()) return;
               const bodyEntry = bodiesMapRef.current.get(key);
               const loaded = bodyEntry?.email;
-              const rawHtml = loaded?.html || '';
-              if (!rawHtml) return;
-              const bodyHtml = getEmailBodyContent(rawHtml);
+              if (!(loaded?.html || loaded?.text)) return;
+              const bodyHtml = loaded.html
+                ? getEmailBodyContent(replaceCidUrls(loaded.html, loaded.attachments))
+                : textToHtml(loaded.text);
               // Same body, second window — strip there too.
               const popupScan = await scanForFrame(bodyHtml, { key: scopeKey, blocking: trackerBlocking });
               const popupBody = popupScan.html;

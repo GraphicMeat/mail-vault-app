@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
 import { motion, AnimatePresence } from 'framer-motion';
-import { cleanupStatus, cleanupRules as readCleanupRules, onCleanupRun, runCleanupNow } from '../../services/cleanupApi';
+import { cleanupStatus, cleanupRules as readCleanupRules, onCleanupRun, previewCleanup, runCleanupNow } from '../../services/cleanupApi';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { EmailSelector, useAccountSections } from '../ui/EmailSelector';
 
@@ -106,6 +106,8 @@ function DesktopStorage({ accounts, onUpgrade, deletedEmails = null }) {
   const [cleanupDeleteConfirm, setCleanupDeleteConfirm] = useState(null);
   const [showCleanupFirstTimeWarning, setShowCleanupFirstTimeWarning] = useState(false);
   const [cleanupRunning, setCleanupRunning] = useState(false);
+  const [cleanupAsking, setCleanupAsking] = useState(false);
+  const [cleanupMatched, setCleanupMatched] = useState(0); // what Run All Now would delete, while it asks
   const [cleanupResult, setCleanupResult] = useState(null);
   // The daemon runs the rules (daily, or on Run All Now) and keeps the last run.
   const [cleanupLastRun, showCleanupLastRun] = useState(null);
@@ -166,6 +168,35 @@ function DesktopStorage({ accounts, onUpgrade, deletedEmails = null }) {
     }, 5000);
     return () => clearInterval(timer);
   }, [cleanupRunning]);
+
+  const cleanupFailed = (e) => {
+    setCleanupRunning(false);
+    setCleanupResult(tErr(e));
+    setTimeout(() => setCleanupResult(null), 5000);
+  };
+
+  // The daemon runs it; what the section shows is its last run, which a daily
+  // run updates too. `cleanup-run` says when it is over.
+  const startCleanup = async () => {
+    setCleanupMatched(0);
+    setCleanupRunning(true);
+    setCleanupResult(null);
+    try {
+      const r = await runCleanupNow();
+      if (!r?.started && !r?.running) setCleanupRunning(false);
+    } catch (e) { cleanupFailed(e); }
+  };
+
+  // Nothing goes before the number is on screen: a preview that fails runs nothing.
+  const askCleanup = async () => {
+    setCleanupAsking(true);
+    setCleanupResult(null);
+    try {
+      const preview = await previewCleanup();
+      if (preview?.deleted > 0) setCleanupMatched(preview.deleted);
+      else await startCleanup();
+    } catch (e) { cleanupFailed(e); } finally { setCleanupAsking(false); }
+  };
 
   // Rules the daemon reads but will not run say so on their row.
   useEffect(() => {
@@ -665,22 +696,8 @@ function DesktopStorage({ accounts, onUpgrade, deletedEmails = null }) {
                 </button>
                 {cleanupRules.length > 0 && (
                   <button
-                    onClick={async () => {
-                      setCleanupRunning(true);
-                      setCleanupResult(null);
-                      try {
-                        // The daemon runs it; the line below is its last run,
-                        // which a daily run updates too. `cleanup-run` says
-                        // when it is over.
-                        const r = await runCleanupNow();
-                        if (!r?.started && !r?.running) setCleanupRunning(false);
-                      } catch (e) {
-                        setCleanupRunning(false);
-                        setCleanupResult(tErr(e));
-                        setTimeout(() => setCleanupResult(null), 5000);
-                      }
-                    }}
-                    disabled={cleanupRunning}
+                    onClick={askCleanup}
+                    disabled={cleanupRunning || cleanupAsking}
                     className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium bg-mail-surface-hover text-mail-text rounded-lg hover:bg-mail-border transition-colors disabled:opacity-50"
                   >
                     {cleanupRunning ? <Loader size={14} className="animate-spin" /> : <Play size={14} />}
@@ -725,6 +742,16 @@ function DesktopStorage({ accounts, onUpgrade, deletedEmails = null }) {
         </Button>
       </div>
 
+      <ConfirmDialog
+        isOpen={cleanupMatched > 0}
+        onClose={() => setCleanupMatched(0)}
+        onConfirm={startCleanup}
+        title={t('settings.storage.runAllNow')}
+        description={t('settings.storage.runAllNowConfirm', { number: formatCount(cleanupMatched) })}
+        confirmLabel={t('settings.storage.runAllNow')}
+        cancelLabel={t('common.cancel')}
+        destructive
+      />
       <ConfirmDialog
         isOpen={showClearConfirm}
         onClose={() => !clearing && setShowClearConfirm(false)}

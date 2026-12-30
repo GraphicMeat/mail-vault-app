@@ -71,30 +71,49 @@ pub fn merge(per_account: &[(String, Vec<Entry>)], own: &[String]) -> Vec<Contac
     out
 }
 
-/// Every address in the address book, by contact name, with that name (blocked contacts left out).
-/// Only a name and an address: what mail says about it comes from [`merge`].
-pub fn book(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<Entry>> {
+/// The address book as the compose pickers use it.
+#[derive(Debug, Clone, Default)]
+pub struct Book {
+    /// Every address by contact name, with that name. Only a name and an address: what mail says
+    /// about it comes from [`merge`].
+    pub offered: Vec<Entry>,
+    /// The addresses of contacts marked `blocked` ("Don't suggest when writing").
+    pub hidden: Vec<String>,
+}
+
+pub fn book(conn: &rusqlite::Connection) -> rusqlite::Result<Book> {
     let mut stmt = conn.prepare_cached(
-        "SELECT DISTINCT ra.address, p.display_name FROM person p JOIN person_link l ON l.person_id=p.id \
+        "SELECT DISTINCT ra.address, p.display_name, p.blocked FROM person p JOIN person_link l ON l.person_id=p.id \
          JOIN record_address ra ON ra.record_id=l.record_id \
-         WHERE p.deleted_ms IS NULL AND p.blocked=0 ORDER BY lower(p.display_name), ra.address",
+         WHERE p.deleted_ms IS NULL ORDER BY lower(p.display_name), ra.address",
     )?;
-    let rows = stmt.query_map([], |r| Ok(Entry { address: r.get(0)?, name: r.get(1)?, ..Entry::default() }))?;
-    rows.collect()
+    let mut book = Book::default();
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        if r.get(2)? {
+            book.hidden.push(r.get(0)?);
+        } else {
+            book.offered.push(Entry { address: r.get(0)?, name: r.get(1)?, ..Entry::default() });
+        }
+    }
+    Ok(book)
 }
 
 /// `contacts` with the address book's: an address no mail holds joins at the end, under no account;
 /// one already there keeps its counts and takes the book's name only where mail gave none.
-pub fn add_book(contacts: &mut Vec<Contact>, book: &[Entry], own: &[String]) {
+/// A hidden address leaves the list, also when mail holds it.
+pub fn add_book(contacts: &mut Vec<Contact>, book: &Book, own: &[String]) {
+    let hidden: HashSet<String> = book.hidden.iter().map(|a| normalize_identity(a)).collect();
+    contacts.retain(|c| !hidden.contains(&normalize_identity(&c.address)));
     let at: HashMap<String, usize> = contacts.iter().enumerate().map(|(i, c)| (c.address.clone(), i)).collect();
-    for e in book {
+    for e in &book.offered {
         if let Some(&i) = at.get(&e.address.trim().to_lowercase()) {
             if contacts[i].name.is_empty() {
                 contacts[i].name = e.name.trim().to_string();
             }
         }
     }
-    let new = merge(&[(String::new(), book.to_vec())], own).into_iter().filter(|c| !at.contains_key(&c.address));
+    let new = merge(&[(String::new(), book.offered.clone())], &[own, &book.hidden].concat()).into_iter().filter(|c| !at.contains_key(&c.address));
     contacts.extend(new.map(|c| Contact { account_ids: Vec::new(), ..c }));
 }
 
@@ -317,8 +336,9 @@ mod tests {
     fn an_address_book_contact_no_mail_holds_is_offered_under_every_account() {
         let e = |address: &str, name: &str, count, last_seen| Entry { address: address.into(), name: name.into(), count, last_seen };
         let own = vec!["me@h.io".to_string()];
-        let mut all = merge(&[("a1".into(), vec![e("ann@x.io", "", 3, 9), e("bo@b.io", "Bo", 1, 5)])], &own);
-        add_book(&mut all, &[e("ann@x.io", "Ann Book", 0, 0), e("Bo@b.io", "Bob Book", 0, 0), e("me@h.io", "Me", 0, 0), e("new@n.io", "Annika", 0, 0)], &own);
+        let mut all = merge(&[("a1".into(), vec![e("ann@x.io", "", 3, 9), e("bo@b.io", "Bo", 1, 5), e("hid@h.io", "Hid", 2, 7)])], &own);
+        let offered = vec![e("ann@x.io", "Ann Book", 0, 0), e("Bo@b.io", "Bob Book", 0, 0), e("me@h.io", "Me", 0, 0), e("new@n.io", "Annika", 0, 0)];
+        add_book(&mut all, &Book { offered, hidden: vec!["Hid@h.io".into()] }, &own);
         let list = |c: &[Contact]| c.iter().map(|c| format!("{} {}", c.address, c.name)).collect::<Vec<_>>();
         assert_eq!(list(&all), ["ann@x.io Ann Book", "bo@b.io Bo", "new@n.io Annika"]);
         assert_eq!(list(&search(&all, "ann", None, 6)), ["ann@x.io Ann Book", "new@n.io Annika"]);
