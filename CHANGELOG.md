@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Changed: while you select mail, the circle stands where the unread dot was, so the text no longer moves to the right and more of it fits. Emails under an open conversation also step in less.
+- Fixed: the highlight of an open MailVault lesson now spans the whole list, like that of any email.
+- Fixed: unselecting a conversation of which only some emails were selected made its circle slide in from the side.
 - Fixed: opening a long conversation on the phone could freeze the app, the mail list beside it on an unfolded phone too, and switching to another email was slow. Only the messages near the screen are drawn now, not the whole conversation.
 - Fixed: on the phone, a long email in a conversation jumped back to its start while you scrolled it with a finger on its text.
 - Fixed: a long email in a conversation moved away from the line you were reading when a picture further down arrived or you opened a quote, on the computer and the tablet.

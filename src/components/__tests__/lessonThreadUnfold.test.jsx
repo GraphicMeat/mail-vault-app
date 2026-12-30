@@ -67,6 +67,11 @@ describe('the lessons\' thread unfolds in the list', () => {
     expect(L().openId).toBe('tip:3');
     expect(items()[2].getAttribute('aria-current')).toBe('true');
     expect(items()[0].getAttribute('aria-current')).toBeNull();
+    // The marked row spans the list as a mail does; only its text steps in, border or not.
+    expect(items()[2].className).toContain('border-l-2');
+    expect(items()[2].className).toContain('pl-[38px]');
+    expect(items()[0].className).toContain('pl-10');
+    for (const row of items()) expect(row.className).not.toMatch(/\bml-/);
   });
 
   it('opening the thread unfolds it at its oldest unread lesson', () => {
