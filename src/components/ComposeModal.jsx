@@ -1288,13 +1288,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               // The person's own words: never the signature, or it is rewritten too.
               getDraftText={() => (editorRef.current?.state ? writtenText(editorRef.current) : bodyText)}
               onResult={(actionId, text) => {
-                // Through the editor's own chain, not the `content` prop —
-                // RichTextEditor's external-sync effect applies that with
-                // `addToHistory: false` (it exists for spellcheck/minimize
-                // restores), which would make Ctrl+Z unable to bring back
-                // whatever this action just replaced. Falls back to the prop
-                // path only if the editor has not mounted yet, where there
-                // is nothing to undo either way.
+                // Through the editor's own chain, not the `content` prop: that one is applied
+                // with `addToHistory: false`, and Ctrl+Z must bring back what this replaced.
                 const editor = editorRef.current;
                 // The answer took a while: focus is offered, not taken.
                 if (editor?.chain) {
