@@ -1,0 +1,154 @@
+{
+  "slug": "focus",
+  "summary": "A focus session covers MailVault for a set time and holds its notifications, so email cannot distract you.",
+  "for": "You want to work on something else without looking at your email.",
+  "plan": "Premium",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "timer",
+    "pomodoro",
+    "do not disturb",
+    "concentrate",
+    "lock mailvault",
+    "pause notifications",
+    "quiet time",
+    "block email"
+  ],
+  "tasks": [
+    {
+      "id": "start",
+      "title": "Start a session",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "At the bottom of the sidebar, select {focus.title}. On the phone, select the three lines at the top first.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{sidebar.folderTabs}\"], [data-testid=focus-button] >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=focus-button], [data-testid=focus-preset-25] >> nth=-1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose how long. For another time, type 1 to 480 minutes beside {focus.custom}.",
+          "do": [
+            {
+              "selector": "[data-testid=focus-preset-45]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=focus-preset-45]",
+          "markAt": "above"
+        },
+        {
+          "text": "Choose a {focus.scene}, the picture you see while the timer runs.",
+          "do": [
+            {
+              "selector": "[data-testid=focus-scene-sea]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=focus-scene-sea]",
+          "markAt": "above"
+        },
+        {
+          "text": "Select {bulk.ops.start}.",
+          "mark": "[data-testid=focus-start]",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-testid=focus-start]",
+      "shot": {
+        "id": "start",
+        "alt": "The Focus session window with the choices of time and scene, and the Start button",
+        "clip": [
+          250,
+          110,
+          500,
+          420
+        ]
+      },
+      "after": "MailVault is covered until the time is up. Your other apps work as usual."
+    },
+    {
+      "id": "stop",
+      "title": "Stop before the end",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Under the timer, select {focus.unlockEarly}.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{sidebar.folderTabs}\"], [data-testid=focus-button] >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=focus-button], [data-testid=focus-preset-25] >> nth=-1",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=focus-start]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=focus-unlock-early]"
+        },
+        {
+          "text": "Select {focus.unlockAnyway}. To stay in the session, select {focus.keepGoing}."
+        }
+      ],
+      "expect": "[data-testid=focus-unlock-early]",
+      "shot": {
+        "id": "lock",
+        "alt": "MailVault covered by the timer and a picture of a small farm, with the link Unlock early",
+        "clip": [
+          200,
+          0,
+          600,
+          640
+        ]
+      }
+    }
+  ],
+  "notes": [
+    "MailVault keeps checking for email during the session. When it ends, the notifications arrive. More than three come as one.",
+    "If you close MailVault, the timer keeps running. MailVault is still covered when you open it again.",
+    "If you quit MailVault during the session, the notifications that waited come when the session is over and MailVault is open again.",
+    "The phone also holds new-email notifications while MailVault is closed. You get them the next time it checks after the session.",
+    "A focus session does not change the Focus or Do Not Disturb mode of your device."
+  ],
+  "settings": [],
+  "problems": [
+    [
+      "{focus.upsell}",
+      "Select {common.upgrade}, or start the free trial. See [Get Premium](premium)."
+    ],
+    [
+      "{focus.lockedTitle}",
+      "A session is running. Wait for the timer or select {focus.unlockEarly}."
+    ]
+  ],
+  "related": [
+    "notifications",
+    "snooze",
+    "privacy",
+    "premium"
+  ],
+  "evidence": [
+    "src/components/FocusTimerButton.jsx: 15, 25, 45, 60 or 1 to 480 minutes; starting needs Premium, on the phone from mobile.premium.status",
+    "src/components/FocusLock.jsx: no close button, Unlock early asks first",
+    "src/stores/focusStore.js: endsAt is saved, held notifications are not; more than three become one; resume after a restart",
+    "src-mobile-engine/src/focus.rs and background.rs collect: the phone posts nothing during a session and announces it on the next run",
+    "src/data/premiumFeatures.js: focus-session"
+  ]
+}

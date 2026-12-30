@@ -1,0 +1,252 @@
+{
+  "slug": "appearance",
+  "summary": "Choose the colors, the text and the layout of MailVault.",
+  "for": "You want MailVault to be easier to read or to match your screen.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "dark mode",
+    "light mode",
+    "theme",
+    "color",
+    "font",
+    "text size",
+    "zoom",
+    "layout",
+    "density",
+    "app icon"
+  ],
+  "tasks": [
+    {
+      "id": "colors",
+      "title": "Choose colors and text size",
+      "route": "profile=regular&settings=appearance&tier=regular",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.appearance.appearance}."
+        },
+        {
+          "text": "Under {settings.appearance.theme}, choose {settings.section.system}, {settings.colors.light} or {settings.colors.dark}. {settings.section.system} follows your device.",
+          "mark": "[role=radiogroup][aria-label=\"{settings.appearance.theme}\"]",
+          "markAt": "above"
+        },
+        {
+          "text": "Under {settings.colors.palette}, select a color.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{settings.colors.teal}\"]",
+              "action": "click"
+            }
+          ],
+          "mark": ".regular-palette-swatches",
+          "markAt": "above"
+        },
+        {
+          "text": "Under {settings.text.size}, choose a size.",
+          "mark": "[role=radiogroup][aria-label=\"{settings.text.size}\"]",
+          "markAt": "above"
+        }
+      ],
+      "expect": "button[aria-label=\"{settings.colors.teal}\"][aria-pressed=true]",
+      "shot": {
+        "id": "colors",
+        "alt": "The Appearance page with the theme, the color palette, the text size and the language",
+        "clip": [
+          290,
+          30,
+          690,
+          560
+        ]
+      },
+      "after": "To mix your own colors, turn on {settings.mode.showAdvanced} and choose {settings.colors.custom} under {settings.colors.palette}."
+    },
+    {
+      "id": "sidebar",
+      "title": "Arrange the sidebar",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Select the three dots at the top of the sidebar. On the phone, select the three lines at the top first.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{sidebar.folderTabs}\"], [data-testid=mailbox-title] >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=sidebar-more] >> visible=true",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {sidebar.customize.open}.",
+          "do": [
+            {
+              "selector": "[data-testid=sidebar-more-menu] :is(button,[role=menuitem]) >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose whether the shortcuts sit above or below your accounts.",
+          "mark": ".sidebar-edit-position >> nth=0 >> css=label >> nth=1",
+          "markAt": "above"
+        },
+        {
+          "text": "To hide an item, select the eye beside it. To show it again, select the eye once more.",
+          "mark": ".sidebar-edit-eye >> nth=0"
+        },
+        {
+          "text": "To move an account, drag it by its handle or use its arrows.",
+          "mark": ".sidebar-edit-arrows >> nth=0"
+        },
+        {
+          "text": "Select {common.done}."
+        }
+      ],
+      "expect": "[data-testid=sidebar-edit-panel]",
+      "shot": {
+        "id": "sidebar",
+        "alt": "The sidebar while it is being arranged, with an eye beside each item and arrows beside each account",
+        "clip": [
+          0,
+          0,
+          500,
+          640
+        ]
+      }
+    },
+    {
+      "id": "rows",
+      "title": "Change the message rows",
+      "route": "settings=appearance&section=message-list&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.appearance.appearance} > {settings.appearance.section.messageList}."
+        },
+        {
+          "text": "Under {workspace.listDensity}, choose {workspace.sidebarDensityCompact} to see more rows at once.",
+          "do": [
+            {
+              "selector": "[data-testid=appearance-layout-section] .settings-segments >> nth=0 >> button >> nth=1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Under {listPreview.title}, choose how much of the text each row shows.",
+          "do": [
+            {
+              "selector": "[data-testid=list-preview-lines] [role=radio] >> nth=2",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "expect": "[data-testid=list-preview-lines] [role=radio][aria-checked=true] >> nth=0"
+    },
+    {
+      "id": "font",
+      "title": "Change the font",
+      "route": "settings=appearance&section=text",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.appearance.appearance} > {settings.appearance.section.text}."
+        },
+        {
+          "text": "Under {settings.text.font}, select a font.",
+          "do": [
+            {
+              "selector": "[data-testid^=font-] >> nth=1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "For a font that is not listed, select {settings.text.moreFonts} and choose one."
+        }
+      ],
+      "expect": "[data-testid^=font-][aria-pressed=true]",
+      "after": "MailVault downloads extra fonts from Google or GitHub, which see your IP address. On the computer, {settings.text.localFonts} lists the fonts you already have."
+    }
+  ],
+  "settings": [
+    [
+      "{settings.icons.title}",
+      "{settings.appearance.section.colors}",
+      "Changes the color of the MailVault icon"
+    ],
+    [
+      "{settings.appearance.emailViewerTheme}",
+      "{settings.appearance.section.colors}",
+      "Shows emails light or dark, whatever the app uses"
+    ],
+    [
+      "{workspace.readingPane}",
+      "{settings.appearance.section.window}",
+      "Puts the open email beside the list or below it"
+    ],
+    [
+      "{workspace.sidebarFolders}",
+      "{settings.appearance.section.sidebar}",
+      "Decides where your folders appear"
+    ],
+    [
+      "{workspace.accountMarks}",
+      "{settings.appearance.section.messageList}",
+      "Shows which account an email belongs to"
+    ],
+    [
+      "{settings.appearance.threadMode}",
+      "{settings.appearance.section.reading}",
+      "Groups replies or shows each email on its own row"
+    ],
+    [
+      "{settings.appearance.dateFormat}",
+      "{settings.appearance.section.dateTime}",
+      "Changes how dates look in the list"
+    ]
+  ],
+  "notes": [
+    "The table lists tabs of {settings.appearance.appearance}. You see them after you turn on {settings.mode.showAdvanced}.",
+    "A narrow phone has no {workspace.readingPane} setting. An email opens over the list there.",
+    "A pinned app icon can keep its old color."
+  ],
+  "problems": [
+    [
+      "{settings.icons.error}",
+      "Choose the icon again."
+    ],
+    [
+      "{workspace.sidebarFoldersNeedsList}",
+      "Under {workspace.sidebarAccounts}, choose {workspace.sidebarAccountsList}."
+    ]
+  ],
+  "related": [
+    "quick-actions",
+    "message-list",
+    "accounts-and-folders",
+    "settings"
+  ],
+  "evidence": [
+    "src/stores/themeStore.js THEME_MODES system/light/dark and PALETTES, both apps",
+    "src/components/settings/views/RegularViews.jsx: theme, palette, text size, language without advanced; Custom only on the full page",
+    "src/components/sidebar/SidebarCustomize.jsx: menu, eyes, arrows, position; same panel on the phone",
+    "src/components/settings/views/WorkspaceView.jsx: rows of Window, Sidebar and Message list",
+    "src/components/settings/TextSettings.jsx:73 local fonts are not offered on the phone",
+    "src/components/settings/settingsManifest.js ON_PHONE and NOT_ON_PHONE",
+    "src/mobile/appIcon.js: the phone switches its home screen icon"
+  ]
+}

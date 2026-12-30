@@ -1,0 +1,216 @@
+{
+  "slug": "templates",
+  "summary": "A template is a text you save once and put in any email. Quick replies are short answers MailVault suggests.",
+  "for": "You write the same answer again and again, such as opening hours or a thank you.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "canned response",
+    "saved reply",
+    "standard text",
+    "quick reply",
+    "email template",
+    "snippet",
+    "boilerplate",
+    "mail merge name",
+    "automatic text"
+  ],
+  "tasks": [
+    {
+      "id": "use",
+      "title": "Use a template",
+      "steps": [
+        {
+          "text": "Write or answer an email. Add the receiver first, so MailVault can fill in the name."
+        },
+        {
+          "text": "Put the cursor where the text goes."
+        },
+        {
+          "text": "Select the dotted book icon under the text, beside the paperclip."
+        },
+        {
+          "text": "Select the template."
+        }
+      ],
+      "after": "You can change the text before you send."
+    },
+    {
+      "id": "save",
+      "title": "Save an email as a template",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Write the text in a new email.",
+          "do": [
+            {
+              "selector": ":is(.sidebar-compose > button, .compact-compose) >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": ".compose-editor .ProseMirror",
+              "action": "fill",
+              "value": "Thank you. I will answer tomorrow."
+            }
+          ]
+        },
+        {
+          "text": "Select the dotted book icon, then {compose.saveTemplate}.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-templates-btn]",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=compose-template-save-as]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=compose-templates-btn]",
+          "markAt": "above"
+        },
+        {
+          "text": "Type a name and select {common.save}.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-template-name]",
+              "action": "fill",
+              "value": "Thanks"
+            }
+          ],
+          "mark": "[data-testid=compose-template-save]",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-testid=compose-template-save]:enabled",
+      "shot": {
+        "id": "save",
+        "alt": "An email with the templates menu open and a name typed for the new template",
+        "clip": [
+          50,
+          260,
+          620,
+          370
+        ]
+      },
+      "after": "A template is plain text: bold words, links and pictures are not kept. It includes your signature if you do not delete it first."
+    },
+    {
+      "id": "manage",
+      "title": "Write or change templates",
+      "route": "settings=templates&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Then open {settings.tab.templates}."
+        },
+        {
+          "text": "Select {settings.templates.addTemplate}. To change one, select the pen beside it.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-templates] button:has-text(\"{settings.templates.addTemplate}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type a name and the text.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-templates] input",
+              "action": "fill",
+              "value": "Thanks"
+            },
+            {
+              "selector": "[data-testid=settings-templates] textarea",
+              "action": "fill",
+              "value": "Thank you for your email. I will answer tomorrow."
+            }
+          ],
+          "mark": "[data-testid=settings-templates] input",
+          "markAt": "middle"
+        },
+        {
+          "text": "To add a name or date that MailVault fills in, put the cursor there and select a field below the text.",
+          "mark": "[data-testid=template-fill-in-fields] button >> nth=0",
+          "markAt": "above"
+        },
+        {
+          "text": "Select {common.save}."
+        }
+      ],
+      "expect": "[data-testid=template-fill-in-fields]",
+      "shot": {
+        "id": "manage",
+        "alt": "A new template with a name, a text, and fields for the receiver's name, your name and the date",
+        "clip": [
+          281,
+          32,
+          703,
+          576
+        ]
+      },
+      "table": {
+        "head": [
+          "Field",
+          "MailVault fills in"
+        ],
+        "rows": [
+          [
+            "`first name`, `name`, `email`",
+            "The first receiver. Without a name, the start of the address."
+          ],
+          [
+            "`my name`",
+            "Your name, from the account you send with."
+          ],
+          [
+            "`date`",
+            "Today's date"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "quick",
+      "title": "Send a quick reply",
+      "steps": [
+        {
+          "text": "Open an email from a person. Under the newest message are one to three short answers."
+        },
+        {
+          "text": "Select an answer. MailVault opens a reply with this text."
+        },
+        {
+          "text": "Change it if you like, and send it."
+        }
+      ],
+      "after": "Newsletters and other automatic email get no answers. To hide the answers for a conversation, select the × beside them. With [AI](ai-writing) on, the answers fit the email better."
+    }
+  ],
+  "notes": [
+    "A field that has no value stays in the text with its curly brackets. Look for them before you send.",
+    "To answer with a template in one step, add {quickActions.action.replyTemplate} to your [quick actions](quick-actions).",
+    "Templates stay on this device. The [phone setup](phone-setup) QR code and {settings.copySettings.title} copy them to another one."
+  ],
+  "related": [
+    "compose",
+    "quick-actions",
+    "ai-writing",
+    "signatures"
+  ],
+  "evidence": [
+    "src/components/ComposeModal.jsx insertTemplate, handleSaveTemplate: at the cursor; saves bodyText, plain, signature included",
+    "src/components/settings/views/TemplatesView.jsx: name, body, fields",
+    "src/utils/templateFields.js: fields, fallback to the address, no value stays literal",
+    "src/components/email/QuickReplyChips.jsx: opens a reply, never sends; dismissed per conversation",
+    "src/components/settings/settingsManifest.js REGULAR_PAGES: Templates is an advanced page",
+    "src-core/src/transfer: templates are part of phone setup and copy settings",
+    "src/data/premiumFeatures.js: not listed, so free"
+  ]
+}

@@ -1,0 +1,219 @@
+{
+  "slug": "phone-setup",
+  "summary": "Copy your accounts and settings from MailVault on your computer to your phone with a QR code.",
+  "for": "You use MailVault on a computer and want the same accounts on your phone, without typing every password.",
+  "plan": "Free on the computer",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "qr code",
+    "scan",
+    "pair",
+    "mobile app",
+    "iphone",
+    "android",
+    "sync settings",
+    "new computer",
+    "transfer accounts",
+    "import from computer"
+  ],
+  "tasks": [
+    {
+      "id": "show",
+      "title": "Show the code on the computer",
+      "route": "settings=devices&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.accounts.tabDevices}."
+        },
+        {
+          "text": "Under {settings.phoneSetup.title}, select {settings.phoneSetup.show}",
+          "mark": ".settings-section:has-text(\"{settings.phoneSetup.title}\") button",
+          "markAt": "text"
+        },
+        {
+          "text": "Choose a password of at least 12 characters and type it twice."
+        },
+        {
+          "text": "Select {settings.phoneSetup.generate}. Leave the code on the screen."
+        }
+      ],
+      "expect": ".settings-section:has-text(\"{settings.phoneSetup.title}\") button",
+      "shot": {
+        "id": "show",
+        "alt": "The Devices page in the settings, with the button that shows the QR code for the phone",
+        "clip": [
+          290,
+          30,
+          690,
+          580
+        ]
+      },
+      "after": "The code disappears after about five minutes. To show it again, type a password again."
+    },
+    {
+      "id": "scan",
+      "title": "Scan the code with the phone",
+      "route": "profile=empty",
+      "devices": [
+        "phone"
+      ],
+      "steps": [
+        {
+          "text": "Install MailVault on the phone and open it. Start the free trial, or log in under {gate.haveOne}"
+        },
+        {
+          "text": "Select {mobile.import.entry}. If the phone already has an account, you find it in {settings.section.settings} > {settings.accounts.tabDevices}.",
+          "mark": "button:has-text(\"{mobile.import.entry}\")",
+          "markAt": "text"
+        },
+        {
+          "text": "Select {mobile.import.scan} and allow the camera."
+        },
+        {
+          "text": "Hold the camera on the code until every part is read."
+        },
+        {
+          "text": "Type the password you chose on the computer."
+        },
+        {
+          "text": "Select {mobile.import.import}. The phone lists the accounts it added."
+        }
+      ],
+      "expect": "button:has-text(\"{mobile.import.entry}\")",
+      "shot": {
+        "id": "scan",
+        "alt": "The first screen of the phone app, with the button Import from computer"
+      },
+      "after": "The phone then downloads the email from your mail server."
+    },
+    {
+      "id": "settings",
+      "title": "Copy only your settings",
+      "route": "settings=devices&thread=none",
+      "intro": "This works between any two devices, in both directions. The code holds no accounts and no mail passwords. Add your accounts on both devices first.",
+      "steps": [
+        {
+          "text": "On the device with the right settings, open {settings.section.settings} > {settings.accounts.tabDevices}."
+        },
+        {
+          "text": "Under {settings.copySettings.title}, select {settings.copySettings.show}",
+          "do": [
+            {
+              "selector": ".settings-section:has-text(\"{settings.copySettings.title}\") button >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose a password of at least 12 characters, type it twice, then select {settings.phoneSetup.generate}.",
+          "do": [
+            {
+              "selector": "#phone-qr-password",
+              "action": "fill",
+              "value": "correct horse"
+            },
+            {
+              "selector": "#phone-qr-confirm",
+              "action": "fill",
+              "value": "correct horse"
+            },
+            {
+              "selector": ".account-transfer-window button:text-is(\"{settings.phoneSetup.generate}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "On the other device, open the same page and select {settings.copySettings.scan}"
+        },
+        {
+          "text": "Scan the code and type the password."
+        },
+        {
+          "text": "Choose what to copy, then select {settings.copySettings.copy}."
+        }
+      ],
+      "expect": "img[alt=\"{settings.copySettings.qrAlt}\"]",
+      "shot": {
+        "id": "settings",
+        "alt": "A QR code with the settings of this device, and the steps for the other device",
+        "clip": [
+          240,
+          0,
+          520,
+          640
+        ]
+      }
+    },
+    {
+      "id": "computer",
+      "title": "Move accounts to another computer",
+      "route": "settings=devices&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.accounts.tabDevices}. Under {settings.transfer.title}, select {settings.transfer.export} This works on the phone too."
+        },
+        {
+          "text": "Choose a password and save the file."
+        },
+        {
+          "text": "On the other computer, open the same page and select {settings.transfer.import} Choose the file and type its password."
+        }
+      ],
+      "expect": ".settings-section:has-text(\"{settings.transfer.title}\") button >> nth=1",
+      "after": "The file holds your mail passwords. Delete it when you are done."
+    }
+  ],
+  "notes": [
+    "Scan again at any time to add new accounts. The settings on the phone are then replaced by the ones from the computer.",
+    "The code holds no email. Email that is only in the vault of your computer stays there.",
+    "Notifications stay as they are on the phone, because the phone asks you for permission itself.",
+    "If the set-up code would be too large, the computer lists what it left out. A code with only settings is then not shown.",
+    "Anyone who has the code and the password can read your email. Do not send a photo of it."
+  ],
+  "problems": [
+    [
+      "{mobile.import.badPassword}",
+      "Type the password you chose for this code, not a mail password."
+    ],
+    [
+      "{mobile.import.cameraDenied}",
+      "Select {mobile.import.openSettings}, allow the camera, then scan again."
+    ],
+    [
+      "{mobile.import.notOurs}",
+      "Scan the code under {settings.phoneSetup.title}, not the one for settings only."
+    ],
+    [
+      "{settings.phoneSetup.skip.noSecret}",
+      "Sign in to that account again on the computer, then show a new code."
+    ]
+  ],
+  "related": [
+    "add-account",
+    "premium",
+    "vault-and-offline",
+    "notifications"
+  ],
+  "evidence": [
+    "src/components/transfer/PhoneQrModal.jsx: password, parts, hidden after 5 minutes or 8 seconds a part",
+    "src/components/settings/AccountTransfer.jsx, views/AccountTransferView.jsx: the phone has Import from computer, settings codes both ways and Export, no Import of a file",
+    "src/ui/mail/MobileImport.jsx, src/mobile/ImportFromDesktop.jsx: the steps on the phone; also in onboarding, on the empty screen and in Add account",
+    "src/components/SubscriptionGate.jsx: the phone app opens only with a plan or trial, before any import",
+    "src-mobile-engine/src/transfer.rs: settings applied on every import, notifications never turned on, no email in the code",
+    "src/components/transfer/SettingsScanModal.jsx, src/services/workflows/copySettings.js: choose the parts, accounts matched by address",
+    "src-mobile-engine/src/transfer_export.rs: the phone exports the same file as the computer"
+  ]
+}

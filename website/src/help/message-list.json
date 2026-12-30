@@ -1,0 +1,159 @@
+{
+  "slug": "message-list",
+  "summary": "The message list shows the email in a folder, newest first. You can shorten it, jump to a month, or group it by sender.",
+  "for": "You want to know what the signs on a row mean, or find your way in a long folder.",
+  "plan": "Free",
+  "platforms": ["Mac", "Windows", "Linux", "iPhone", "Android"],
+  "aliases": ["inbox", "blue dot", "unread only", "filter", "sort", "timeline", "scroll to date", "group by sender", "compact list", "preview text"],
+  "tasks": [
+    {
+      "id": "row",
+      "title": "Read the signs on a row",
+      "route": "thread=none",
+      "steps": [],
+      "expect": "[data-testid=email-row]",
+      "shot": {
+        "id": "rows",
+        "alt": "Five rows of the message list with unread dots, a conversation count, a tag and a warning sign",
+        "before": [{ "selector": "[data-testid=follow-up-dismiss]", "action": "click" }],
+        "clip": [256, 0, 420, 520]
+      },
+      "table": {
+        "head": ["Sign", "Meaning"],
+        "rows": [
+          ["Blue dot", "You have not read it."],
+          ["Number beside the name", "How many emails are in the [conversation](conversations)."],
+          ["Paperclip", "It has an [attachment](attachments)."],
+          ["Star", "You starred it."],
+          ["Colored label", "A [tag](tags)."],
+          ["Shield, triangle or yellow arrow", "A [warning about the sender or a link](sender-checks). Select it to read why."],
+          ["Cloud or drive", "[Where the email is kept](vault-and-offline)."],
+          ["Three dots", "The actions for this email."]
+        ]
+      }
+    },
+    {
+      "id": "filter",
+      "title": "Show only some email",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Above the list, select the icon with three sliders.",
+          "do": [{ "selector": "button[aria-label=\"{desk.filtersAndView}\"]", "action": "click" }]
+        },
+        {
+          "text": "Turn on {views.filter.unread}, {views.filter.starred} or {desk.withAttachments}.",
+          "do": [{ "selector": "dialog.desk-sheet [role=switch] >> nth=0", "action": "click" }],
+          "mark": "dialog.desk-sheet [role=switch] >> nth=0",
+          "markAt": "middle"
+        },
+        {
+          "text": "Select the button at the bottom. It says how many emails you will see.",
+          "mark": "dialog.desk-sheet .desk-primary",
+          "markAt": "above"
+        }
+      ],
+      "expect": "dialog.desk-sheet [role=switch][aria-checked=true]",
+      "shot": {
+        "id": "filter",
+        "alt": "The Filters and view panel with Unread turned on and a button that says how many emails it shows",
+        "clip": [500, 0, 500, 640]
+      },
+      "after": "Each filter then has a label above the list. Select the label to turn the filter off."
+    },
+    {
+      "id": "timeline",
+      "title": "Jump to a date",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Above the list, select the icon with three sliders.",
+          "do": [
+            { "selector": "[data-testid=follow-up-dismiss]", "action": "click" },
+            { "selector": "button[aria-label=\"{desk.filtersAndView}\"]", "action": "click" }
+          ]
+        },
+        {
+          "text": "Turn on {list.timeline}, then select the button at the bottom.",
+          "do": [
+            { "selector": "dialog.desk-sheet [role=switch]:has-text(\"{list.timeline}\")", "action": "click" },
+            { "selector": "dialog.desk-sheet .desk-primary", "action": "click" }
+          ]
+        },
+        {
+          "text": "Select a year or a dot in the line beside the list, or drag along it."
+        }
+      ],
+      "expect": "[data-testid=date-scrubber-rail]",
+      "shot": {
+        "id": "timeline",
+        "alt": "The message list with a line of years and months along its left side",
+        "clip": [256, 0, 420, 600]
+      },
+      "after": "MailVault loads older email first when needed, so a far month takes longer. A folder with email from one month only shows no line."
+    },
+    {
+      "id": "sender",
+      "title": "Group the list by sender",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Above the list, select the icon with three sliders.",
+          "do": [{ "selector": "button[aria-label=\"{desk.filtersAndView}\"]", "action": "click" }]
+        },
+        {
+          "text": "Select {desk.view}, then {workspace.senders}.",
+          "do": [
+            { "selector": "dialog.desk-sheet button.desk-row:not([role=switch]) >> nth=1", "action": "click" },
+            { "selector": "dialog.desk-sheet button.desk-row >> nth=1", "action": "click" }
+          ]
+        },
+        {
+          "text": "Select the button at the bottom, then a sender.",
+          "do": [{ "selector": "dialog.desk-sheet .desk-primary", "action": "click" }]
+        }
+      ],
+      "expect": ".desk-active button:has-text(\"{workspace.senders}\")",
+      "after": "To go back to dates, select the label {workspace.senders} above the list."
+    },
+    {
+      "id": "rows",
+      "title": "Fit more email on the screen",
+      "route": "settings=appearance&section=message-list&thread=none",
+      "steps": [
+        { "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}." },
+        { "text": "Open {settings.appearance.appearance} > {settings.appearance.section.messageList}." },
+        {
+          "text": "Under {workspace.listDensity}, choose {workspace.sidebarDensityCompact}.",
+          "do": [{ "selector": ":is(label,[role=radio]):has-text(\"{workspace.sidebarDensityCompact}\") >> nth=0", "action": "click" }]
+        },
+        {
+          "text": "Under {listPreview.title}, choose {listPreview.off} to hide the start of each email's text.",
+          "do": [{ "selector": ":is(label,[role=radio]):has-text(\"{listPreview.off}\") >> nth=0", "action": "click" }]
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "The filters look only at email the list has loaded. Scroll down to load older email, or [search](search) the whole folder.",
+    "The filters for stars and attachments turn off when you open another folder. {views.filter.unread} stays on.",
+    "To check for new email now, select the circular arrow. On the phone, you can also pull the list down.",
+    "Preview text appears after the search index has read the email."
+  ],
+  "settings": [
+    ["{workspace.messageRows}", "{settings.section.settings} > {settings.appearance.appearance} > {settings.appearance.section.messageList}", "Sender and subject on two lines or on one"],
+    ["{workspace.accountMarks}", "Same place", "Shows the account of each row in a list with several accounts"]
+  ],
+  "related": ["search", "views", "conversations", "select-and-bulk"],
+  "evidence": [
+    "src/ui/aria/MailCell.jsx, src/ui/workspace/MailGrid.jsx: dot, count, paperclip, star, tags, alerts, storage icon, three dots; the same row on the computer and the phone",
+    "src/ui/mail/ListTools.jsx FilterSheet, ActiveFilters: the switches, the count on the button, the labels above the list",
+    "src/ui/mail/ListTools.jsx useListFilters: starred and attachments reset with the folder; src/stores/slices/uiSlice.js unreadOnly stays",
+    "src/components/email/MailboxSummary.jsx formatListCount: the unread filter covers loaded email only",
+    "src/components/email/DateScrubber.jsx loadUntil, src/components/EmailList.jsx showScrubber: loads older pages; needs two months",
+    "src/components/EmailList.jsx handleTouchMove: pull to refresh",
+    "src/stores/settingsStore.js: listPreviewLines, listTimelineVisible, emailListGrouping",
+    "src/components/settings/settingsManifest.js: section message-list is advanced; its settings are ON_PHONE",
+    "src/data/premiumFeatures.js: nothing of the list is listed"
+  ]
+}

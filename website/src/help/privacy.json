@@ -1,0 +1,185 @@
+{
+  "slug": "privacy",
+  "summary": "Privacy mode hides names and addresses on your screen. Network Activity lists every connection MailVault makes.",
+  "for": "You share your screen, work in public or take a screenshot. Or you want to see what MailVault sends over the internet.",
+  "plan": "Privacy mode is Premium. Network Activity is free.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "hide names",
+    "blur screen",
+    "screen sharing",
+    "screenshot",
+    "hide email addresses",
+    "connections",
+    "network log",
+    "what data is sent",
+    "privacy screen"
+  ],
+  "tasks": [
+    {
+      "id": "hide",
+      "title": "Hide names on your screen",
+      "route": "thread=launch",
+      "devices": [
+        "computer"
+      ],
+      "intro": "Premium. Turning it off never needs Premium.",
+      "steps": [
+        {
+          "text": "At the bottom of the sidebar, select the shield. On the phone, select the three lines at the top first.",
+          "do": [
+            {
+              "selector": "[data-testid=privacy-button]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=privacy-button]"
+        },
+        {
+          "text": "Check the screen before you share it."
+        },
+        {
+          "text": "To show everything again, select the shield once more."
+        }
+      ],
+      "expect": "[data-testid=privacy-button][aria-pressed=true]",
+      "after": "Privacy mode stays on after a restart, until you turn it off.",
+      "table": {
+        "head": [
+          "Hidden",
+          "Not hidden"
+        ],
+        "rows": [
+          [
+            "Names of senders and recipients",
+            "Names in the text that are not in your contacts"
+          ],
+          [
+            "Email addresses and names of your contacts in the text",
+            "Subjects and the rest of the text"
+          ],
+          [
+            "Phone numbers and postal addresses",
+            "Text inside images and attachments"
+          ],
+          [
+            "Account pictures",
+            "Sender logos"
+          ]
+        ]
+      },
+      "shot": {
+        "id": "on",
+        "alt": "The email list and an open email with privacy mode on: names and addresses are unreadable, subjects are not",
+        "clip": [
+          0,
+          60,
+          675,
+          535
+        ]
+      }
+    },
+    {
+      "id": "peek",
+      "title": "Look at the hidden text for a moment",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "Hold the Option key on a Mac, or the Alt key on Windows and Linux."
+        },
+        {
+          "text": "Release the key. The names are hidden again."
+        }
+      ],
+      "after": "Computer only. On the phone, turn privacy mode off to read a name."
+    },
+    {
+      "id": "network",
+      "title": "See what MailVault connects to",
+      "route": "settings=network-activity",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.tab.privacySecurity} > {settings.tab.networkActivity}."
+        },
+        {
+          "text": "Choose a period and an account. Each line shows the time, the server, the reason and how much was sent."
+        },
+        {
+          "text": "To keep a copy, select {netActivity.copy}."
+        }
+      ],
+      "after": "The list stays on this device. Read {netActivity.notShown.title} on the same page for its limits."
+    }
+  ],
+  "notes": [
+    "While privacy mode is on, new email notifications on the computer say {privacy.notificationTitle} and nothing else.",
+    "On the phone, these notifications leave out the sender and the text.",
+    "Text copied with {netActivity.copy} contains the real addresses, also in privacy mode. Read it before you send it to someone.",
+    "Images in an email do not appear one by one in the network list. The page shows how many loaded. You can [stop images from loading](trackers-and-images).",
+    "If you hid the bar at the bottom of the sidebar, start privacy mode with the keyboard."
+  ],
+  "settings": [
+    [
+      "{netActivity.retention}",
+      "{settings.section.settings} > {settings.tab.privacySecurity} > {settings.tab.networkActivity}",
+      "How long the list is kept. 7 days by default. A shorter time deletes older lines at once. Advanced setting."
+    ]
+  ],
+  "shortcuts": [
+    [
+      "Command+Shift+P",
+      "Privacy mode on or off (Mac)"
+    ],
+    [
+      "Ctrl+Shift+P",
+      "Privacy mode on or off (Windows, Linux)"
+    ]
+  ],
+  "problems": [
+    [
+      "{privacy.upsellTitle}",
+      "Your plan does not include privacy mode. Network Activity works without Premium."
+    ],
+    [
+      "{privacy.sourceBlocked}",
+      "The source always contains real addresses. Turn privacy mode off, then open it again."
+    ],
+    [
+      "{privacy.windowBlocked}",
+      "Turn privacy mode off, or read the email in the main window."
+    ],
+    [
+      "{netActivity.loadFailed}",
+      "Restart MailVault and open the page again."
+    ],
+    [
+      "{netActivity.retentionFailed}",
+      "Restart MailVault, then choose the period again."
+    ]
+  ],
+  "related": [
+    "trackers-and-images",
+    "sender-checks",
+    "link-safety"
+  ],
+  "evidence": [
+    "Start is Premium, stop is not: src/stores/privacyStore.js setEnabled, src/data/premiumFeatures.js privacy-mode",
+    "Shield button: data-testid privacy-button in the sidebar's bottom bar",
+    "Shortcut: src/utils/defaultShortcuts.js togglePrivacyMode",
+    "Notification without content on the computer: src/stores/focusStore.js mailPresentation",
+    "Phone notifications read only notificationPreview: src-mobile-engine/src/settings.rs notification_preview",
+    "Network list and its limits: netActivity.notShown.* and the network activity page in settings",
+    "Advanced page: src/components/settings/settingsManifest.js"
+  ]
+}

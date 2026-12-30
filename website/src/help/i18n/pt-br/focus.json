@@ -1,0 +1,22 @@
+{
+ "A focus session covers MailVault for a set time and holds its notifications, so email cannot distract you.": "Uma sessão de foco cobre o MailVault por um tempo definido e segura as notificações, para que o e-mail não distraia você.",
+ "You want to work on something else without looking at your email.": "Você quer se dedicar a outra coisa sem olhar o e-mail.",
+ "At the bottom of the sidebar, select {focus.title}. On the phone, select the three lines at the top first.": "Na parte de baixo da barra lateral, selecione {focus.title}. No celular, selecione antes as três linhas no alto da tela.",
+ "Choose how long. For another time, type 1 to 480 minutes beside {focus.custom}.": "Escolha a duração. Para outro tempo, digite de 1 a 480 minutos ao lado de {focus.custom}.",
+ "Choose a {focus.scene}, the picture you see while the timer runs.": "Em {focus.scene}, escolha a imagem que você vê enquanto o tempo corre.",
+ "Select {bulk.ops.start}.": "Selecione {bulk.ops.start}.",
+ "The Focus session window with the choices of time and scene, and the Start button": "A janela Sessão de foco com as opções de tempo e de cena e o botão Início",
+ "Start a session": "Iniciar uma sessão",
+ "MailVault is covered until the time is up. Your other apps work as usual.": "O MailVault fica coberto até o tempo acabar. Seus outros apps funcionam normalmente.",
+ "Under the timer, select {focus.unlockEarly}.": "Abaixo do cronômetro, selecione {focus.unlockEarly}.",
+ "Select {focus.unlockAnyway}. To stay in the session, select {focus.keepGoing}.": "Selecione {focus.unlockAnyway}. Para continuar na sessão, selecione {focus.keepGoing}.",
+ "MailVault covered by the timer and a picture of a small farm, with the link Unlock early": "O MailVault coberto pelo cronômetro e pela imagem de um pequeno sítio, com o link Desbloquear antes",
+ "Stop before the end": "Parar antes do fim",
+ "MailVault keeps checking for email during the session. When it ends, the notifications arrive. More than three come as one.": "O MailVault continua verificando os e-mails durante a sessão. Quando ela termina, as notificações chegam. Se forem mais de três, vêm em uma só.",
+ "If you close MailVault, the timer keeps running. MailVault is still covered when you open it again.": "Se você fechar o MailVault, o tempo continua correndo. Ao abri-lo de novo, ele ainda está coberto.",
+ "If you quit MailVault during the session, the notifications that waited come when the session is over and MailVault is open again.": "Se você fechar o MailVault durante a sessão, as notificações em espera chegam quando a sessão terminar e o MailVault estiver aberto de novo.",
+ "The phone also holds new-email notifications while MailVault is closed. You get them the next time it checks after the session.": "O celular também segura as notificações de novos e-mails com o MailVault fechado. Você as recebe na primeira verificação depois da sessão.",
+ "A focus session does not change the Focus or Do Not Disturb mode of your device.": "Uma sessão de foco não altera o modo Foco ou Não Perturbe do seu dispositivo.",
+ "Select {common.upgrade}, or start the free trial. See [Get Premium](premium).": "Selecione {common.upgrade} ou comece o teste grátis. Veja [Assinar o Premium](premium).",
+ "A session is running. Wait for the timer or select {focus.unlockEarly}.": "Há uma sessão em andamento. Espere o tempo acabar ou selecione {focus.unlockEarly}."
+}

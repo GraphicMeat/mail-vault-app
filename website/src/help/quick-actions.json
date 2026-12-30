@@ -1,0 +1,265 @@
+{
+  "slug": "quick-actions",
+  "summary": "Choose which buttons MailVault shows for an email, their order, and what a swipe does.",
+  "for": "You use the same two or three actions all day, and you want them first.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "toolbar",
+    "customize buttons",
+    "wheel",
+    "radial menu",
+    "swipe left",
+    "swipe right",
+    "gestures",
+    "three dots",
+    "context menu",
+    "rearrange buttons"
+  ],
+  "tasks": [
+    {
+      "id": "add",
+      "title": "Add, remove or move a button",
+      "route": "settings=appearance&section=quick-actions&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.appearance.appearance} > {quickActions.title}."
+        },
+        {
+          "text": "Choose the place: {quickActions.surface.row}, {quickActions.surface.selection} or {quickActions.surface.reader}.",
+          "do": [
+            {
+              "selector": ":is(button,[role=tab],[role=radio]):has-text(\"{quickActions.surface.row}\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "To add a button, select the plus, then the action.",
+          "do": [
+            {
+              "selector": ".quick-actions-add-button",
+              "action": "click"
+            },
+            {
+              "selector": "[data-action=delete]",
+              "action": "click"
+            }
+          ],
+          "mark": ".quick-actions-add-button"
+        },
+        {
+          "text": "To remove a button, select the × beside its name."
+        },
+        {
+          "text": "To move a button, drag it to its new place.",
+          "mark": "[data-entry=archive]",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-entry=delete]",
+      "shot": {
+        "id": "add",
+        "alt": "The buttons of the message rows in the settings, each with a handle and a ×, and a plus to add one",
+        "before": [
+          {
+            "selector": "[data-entry=exportEml]",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ],
+        "clip": [
+          290,
+          30,
+          690,
+          580
+        ]
+      },
+      "after": "The change works at once in the list and in the open email.",
+      "table": {
+        "head": [
+          "Place",
+          "Where you see the buttons"
+        ],
+        "rows": [
+          [
+            "{quickActions.surface.row}",
+            "On each row of the list, behind the three dots"
+          ],
+          [
+            "{quickActions.surface.selection}",
+            "In the bar that appears when you [select emails](select-and-bulk)"
+          ],
+          [
+            "{quickActions.surface.reader}",
+            "Above the text of the open email"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "swipe",
+      "title": "Change what a swipe does",
+      "route": "settings=mail-preferences&section=behavior&label=settings.behavior.swipe.left",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.navigation.mailPreferences} > {generalSettings.behavior} and find {settings.behavior.swipe.title}."
+        },
+        {
+          "text": "Under {settings.behavior.swipe.left}, choose an action.",
+          "do": [
+            {
+              "selector": "[data-testid=swipe-left-select]",
+              "action": "click"
+            },
+            {
+              "selector": "[role=option]:has-text(\"{snooze.action}\")",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=swipe-left-select]",
+          "markAt": "above"
+        },
+        {
+          "text": "Under {settings.behavior.swipe.right}, choose another one.",
+          "mark": "[data-testid=swipe-right-select]",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-testid=swipe-left-select]:has-text(\"{snooze.action}\")",
+      "shot": {
+        "id": "swipe",
+        "alt": "The swipe settings with Snooze for a swipe to the left and Mark read or unread for a swipe to the right",
+        "clip": [
+          290,
+          30,
+          690,
+          580
+        ]
+      },
+      "after": "At first, a swipe to the left archives on the computer and deletes on the phone. On the computer, swipe over a row with two fingers on the trackpad. On the phone, swipe the row with one finger."
+    },
+    {
+      "id": "layout",
+      "title": "Choose a wheel, a menu or buttons",
+      "route": "settings=appearance&section=quick-actions&thread=none",
+      "steps": [
+        {
+          "text": "Open the same page and choose the place.",
+          "do": [
+            {
+              "selector": ":is(button,[role=tab],[role=radio]):has-text(\"{quickActions.surface.row}\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Under {quickActions.layout}, choose a form.",
+          "do": [
+            {
+              "selector": ".quick-actions-mode-tiles :is(label,[role=radio],button):has-text(\"{quickActions.layout.menu}\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "table": {
+        "head": [
+          "Choice",
+          "What you get"
+        ],
+        "rows": [
+          [
+            "{quickActions.layout.inline}",
+            "The buttons side by side"
+          ],
+          [
+            "{quickActions.layout.menu}",
+            "A list under the three dots"
+          ],
+          [
+            "{quickActions.layout.radial}",
+            "A wheel around the pointer. The rows start with this."
+          ],
+          [
+            "{quickActions.layout.favoriteMenu}",
+            "One button that is always there, and a menu for the rest"
+          ]
+        ]
+      },
+      "after": "With {quickActions.sameLook}, all three places get the same form and colors."
+    },
+    {
+      "id": "set",
+      "title": "Copy the buttons of another app",
+      "route": "settings=appearance&section=quick-actions&thread=none",
+      "steps": [
+        {
+          "text": "Open the same page."
+        },
+        {
+          "text": "Under {quickActions.presets}, select the app you know, such as {quickActions.preset.gmail} or {quickActions.preset.outlook}.",
+          "do": [
+            {
+              "selector": "button:has-text(\"{quickActions.preset.gmail}\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "after": "This replaces the buttons in all three places. To go back, select {quickActions.preset.mailvault}."
+    }
+  ],
+  "notes": [
+    "An action that an email cannot use is hidden or gray. For example, {unsubscribe.action} needs a sender that offers it.",
+    "Most phones are too narrow for the wheel and for buttons on the rows. They show a list under the three dots.",
+    "You can open the actions of a row without the three dots. On the computer, use the right mouse button on the row. On the phone, hold a finger on it.",
+    "To give one folder its own buttons, open that folder first. Then choose {quickActions.scope.current} at the bottom of the page.",
+    "A saved folder or a tag can be a button too. See [Tag an email](tags)."
+  ],
+  "settings": [
+    [
+      "{settings.behavior.swipe.enabled}",
+      "{settings.section.settings} > {settings.navigation.mailPreferences} > {generalSettings.behavior}",
+      "Turns swipes on or off. On the phone it is called {mobile.prefs.swipeRows}."
+    ],
+    [
+      "{quickActions.palette}",
+      "{settings.section.settings} > {settings.appearance.appearance} > {quickActions.title}",
+      "One color for all actions, or a color for each."
+    ],
+    [
+      "{common.resetToDefault}",
+      "Same place",
+      "Puts back the first buttons of the place you are changing."
+    ]
+  ],
+  "related": [
+    "select-and-bulk",
+    "keyboard-shortcuts",
+    "move-archive-delete",
+    "snooze"
+  ],
+  "evidence": [
+    "src/components/settings/views/QuickActionsEditorView.jsx: the places, plus, ×, drag, layout, scope; the same on the phone (settingsManifest.js ON_PHONE quickActions.*)",
+    "src/ui/workspace/Drag.jsx ActionOrder: drag and drop of the buttons",
+    "src/components/settings/views/BehaviorView.jsx, SwipeBackdrop.jsx SWIPE_ACTION_LABELS: swipe actions; src/hooks/useRowSwipe.js, src/ui/workspace/MailGrid.jsx",
+    "src/stores/settingsStore.js swipeLeftAction archive; src/mobile/prefs.js delete",
+    "src/components/QuickActionsWheel.jsx radialFits: the wheel needs 420 x 430; RowQuickActions.jsx drawnConfig: no inline row on a narrow list",
+    "src/ui/workspace/MailGrid.jsx: contextmenu and createLongPress open the actions",
+    "src/utils/quickActionPresets.js applyQuickActionPreset: every place at once",
+    "src/components/settings/settingsManifest.js REGULAR_SECTIONS: Quick actions and Behavior are advanced",
+    "src/data/premiumFeatures.js: not listed"
+  ]
+}

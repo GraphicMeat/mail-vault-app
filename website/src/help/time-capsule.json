@@ -1,0 +1,173 @@
+{
+  "slug": "time-capsule",
+  "summary": "See which of your saved emails were in each folder on an earlier day.",
+  "for": "You want to know what was in your mailbox on a past day, or when an email moved to another folder.",
+  "plan": "Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux"
+  ],
+  "aliases": [
+    "snapshot",
+    "history",
+    "past date",
+    "earlier version",
+    "point in time",
+    "timeline",
+    "old mailbox",
+    "what changed"
+  ],
+  "tasks": [
+    {
+      "id": "take",
+      "title": "Save a list for today",
+      "intro": "A snapshot is a list of the email saved on this computer, folder by folder. It is not a copy of the email.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced} at the bottom left."
+        },
+        {
+          "text": "Select {settings.tab.timeCapsule}. If you have several accounts, select one at the top."
+        },
+        {
+          "text": "Select {timeCapsule.takeSnapshot}. The new list appears below with its date and time.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-content] button:has-text(\"{timeCapsule.takeSnapshot}\")",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=settings-content] button:has-text(\"{timeCapsule.takeSnapshot}\")"
+        }
+      ],
+      "after": "Each account has its own snapshots. MailVault keeps them until you delete them.",
+      "route": "settings=time-capsule&thread=none",
+      "devices": [
+        "computer"
+      ]
+    },
+    {
+      "id": "look",
+      "title": "Look at a past day",
+      "steps": [
+        {
+          "text": "In {settings.tab.timeCapsule}, select a date in the list.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-content] button:has-text(\"{timeCapsule.takeSnapshot}\")",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=settings-content] [role=button][tabindex=\"0\"] >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select a folder on the left. The number beside it is how many emails it had.",
+          "do": [
+            {
+              "selector": ".snapshot-folders button >> nth=0",
+              "action": "click"
+            }
+          ],
+          "mark": ".snapshot-folders button >> nth=0 >> text=/^INBOX/i",
+          "markAt": "after"
+        },
+        {
+          "text": "Select an email to read it. You can also open its attachments."
+        },
+        {
+          "text": "Select the arrow at the top to go back."
+        }
+      ],
+      "after": "You can only read here. You cannot reply, move or delete.",
+      "route": "settings=time-capsule&thread=none",
+      "expect": ".snapshot-browser",
+      "devices": [
+        "computer"
+      ],
+      "shot": {
+        "id": "look",
+        "alt": "A snapshot of a past day with its folders on the left and the emails of the inbox",
+        "clip": [
+          275,
+          36,
+          705,
+          540
+        ]
+      }
+    },
+    {
+      "id": "schedule",
+      "title": "Choose when snapshots are made",
+      "intro": "At first, MailVault makes one after every completed backup.",
+      "steps": [
+        {
+          "text": "In {settings.tab.timeCapsule}, select {settingsPage.settings} at the top right.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-content] button:has-text(\"{timeCapsule.takeSnapshot}\")",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=settings-content] [role=button][tabindex=\"0\"] >> nth=0",
+              "action": "waitFor"
+            },
+            {
+              "selector": "button[title=\"{settingsPage.settings}\"] >> visible=true >> nth=-1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "To stop automatic snapshots, turn off {settings.timeCapsule.enableAutomaticSnapshots}."
+        },
+        {
+          "text": "Or choose under {settings.timeCapsule.snapshotFrequency}: {settings.timeCapsule.afterEveryBackup}, {settings.timeCapsule.daily} or {settings.timeCapsule.weekly}.",
+          "do": [
+            {
+              "selector": "label:has(input[name=snapshotCadence]) >> nth=1",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "after": "{settings.timeCapsule.daily} and {settings.timeCapsule.weekly} still wait for a backup. On a day without a [backup](backup) there is no snapshot.",
+      "route": "settings=time-capsule&thread=none",
+      "devices": [
+        "computer"
+      ]
+    }
+  ],
+  "notes": [
+    "Time Capsule does not bring email back. For that, see [Restore or move email](restore).",
+    "An email opens only while its copy is still in the same folder on this computer. Otherwise the list shows a number instead of a subject.",
+    "Email that was only on the mail server that day is not in the list.",
+    "To delete a snapshot, point at it, select the bin and confirm. Your email stays."
+  ],
+  "problems": [
+    [
+      "{timeCapsule.emailNotFoundLocalStorage}",
+      "The copy is gone or was moved. Use [search](search) to find the email."
+    ],
+    [
+      "{timeCapsule.noSnapshotsYet}",
+      "Select {timeCapsule.takeSnapshot}, or make a backup."
+    ]
+  ],
+  "related": [
+    "restore",
+    "backup",
+    "vault-and-offline",
+    "premium"
+  ],
+  "evidence": [
+    "src-daemon/src/snapshot.rs create_snapshot_from_maildir: folder, uid, flags and size of each file in the vault, no subject and no body; no limit on the number of snapshots",
+    "src/components/TimeCapsule.jsx: Premium, read-only viewer, attachments, UID when no copy is found",
+    "src-core/src/backup_schedule.rs: a snapshot after a completed backup, Premium, by cadence",
+    "src/stores/settingsStore.js: snapshotAutoEnabled true, snapshotCadence after_every_backup",
+    "src/components/settings/settingsManifest.js: time-capsule is advanced, and a notice on the phone"
+  ]
+}

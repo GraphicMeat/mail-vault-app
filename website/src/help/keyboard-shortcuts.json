@@ -1,0 +1,374 @@
+{
+  "slug": "keyboard-shortcuts",
+  "summary": "Read, sort and write email with the keyboard. You can change most shortcuts.",
+  "for": "You go through a lot of email and want to keep your hands on the keyboard.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux"
+  ],
+  "aliases": [
+    "hotkeys",
+    "keys",
+    "keyboard",
+    "shortcut list",
+    "rebind",
+    "command",
+    "control",
+    "zoom"
+  ],
+  "tasks": [
+    {
+      "id": "list",
+      "title": "See your shortcuts",
+      "route": "thread=none",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "Press `?` outside a text field. The list shows the keys you use now.",
+          "do": [
+            {
+              "selector": "[data-testid=mailbox-title]",
+              "action": "click"
+            },
+            {
+              "selector": "body",
+              "action": "press",
+              "value": "?"
+            }
+          ]
+        },
+        {
+          "text": "Press `Esc` to close the list."
+        }
+      ],
+      "expect": "[data-testid=shortcuts-modal]",
+      "shot": {
+        "id": "list",
+        "alt": "The list of keyboard shortcuts, grouped by navigation, actions, selection and app",
+        "clip": [
+          180,
+          30,
+          640,
+          580
+        ]
+      }
+    },
+    {
+      "id": "move",
+      "title": "Move around",
+      "steps": [],
+      "intro": "Where two keys are listed, press the second key right after the first.",
+      "table": {
+        "head": [
+          "Action",
+          "Keys"
+        ],
+        "rows": [
+          [
+            "{settings.shortcuts.nextEmail}",
+            "`j`"
+          ],
+          [
+            "{settings.shortcuts.previousEmail}",
+            "`k`"
+          ],
+          [
+            "{settings.shortcuts.goInbox}",
+            "`g` then `i`"
+          ],
+          [
+            "{settings.shortcuts.goSent}",
+            "`g` then `s`"
+          ],
+          [
+            "{settings.shortcuts.goDrafts}",
+            "`g` then `d`"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "act",
+      "title": "Act on an email",
+      "steps": [],
+      "table": {
+        "head": [
+          "Action",
+          "Keys"
+        ],
+        "rows": [
+          [
+            "{sidebar.compose}",
+            "`c`"
+          ],
+          [
+            "{chat.bubble.reply}",
+            "`r`"
+          ],
+          [
+            "{settings.shortcuts.replyAll}",
+            "`a`"
+          ],
+          [
+            "{settings.shortcuts.forward}",
+            "`f`"
+          ],
+          [
+            "{common.archive}: keep it in your vault",
+            "`e`"
+          ],
+          [
+            "{settings.shortcuts.toggleStar}",
+            "`s`"
+          ],
+          [
+            "{rowMenu.moveFolder}",
+            "`m`"
+          ],
+          [
+            "{snooze.action}",
+            "`b`"
+          ],
+          [
+            "{common.delete}",
+            "`#`, `Delete` or `Backspace`"
+          ],
+          [
+            "{settings.shortcuts.undo}",
+            "`Cmd+Z` on a Mac, `Ctrl+Z` on Windows and Linux"
+          ]
+        ]
+      },
+      "after": "Moving, snoozing and deleting apply to the [emails you selected](select-and-bulk). With none selected, they apply to the open email."
+    },
+    {
+      "id": "select",
+      "title": "Select emails",
+      "steps": [],
+      "table": {
+        "head": [
+          "Action",
+          "Mac",
+          "Windows and Linux"
+        ],
+        "rows": [
+          [
+            "{settings.shortcuts.selectDeselect}",
+            "`x`",
+            "`x`"
+          ],
+          [
+            "{notes.selectAll}",
+            "`Cmd+A`",
+            "`Ctrl+A`"
+          ],
+          [
+            "{notes.deselectAll}",
+            "`Cmd+D`",
+            "`Ctrl+D`"
+          ],
+          [
+            "{settings.shortcuts.clearSelectionClose}",
+            "`Esc`",
+            "`Esc`"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "app",
+      "title": "Use the app",
+      "steps": [],
+      "table": {
+        "head": [
+          "Action",
+          "Mac",
+          "Windows and Linux"
+        ],
+        "rows": [
+          [
+            "{search.search}",
+            "`/`",
+            "`/`"
+          ],
+          [
+            "{settings.shortcuts.showShortcuts}",
+            "`?` or `Cmd+/`",
+            "`?`"
+          ],
+          [
+            "{settings.shortcuts.openSettings}",
+            "`Cmd+,`",
+            "`Ctrl+,`"
+          ],
+          [
+            "{privacy.title}",
+            "`Cmd+Shift+P`",
+            "`Ctrl+Shift+P`"
+          ],
+          [
+            "Make everything larger",
+            "`Cmd+=`",
+            "`Ctrl+=`"
+          ],
+          [
+            "Make everything smaller",
+            "`Cmd+-`",
+            "`Ctrl+-`"
+          ],
+          [
+            "Return to the normal size",
+            "`Cmd+0`",
+            "`Ctrl+0`"
+          ],
+          [
+            "Quit MailVault",
+            "`Cmd+Q`",
+            "`Ctrl+Q`, Linux only"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "write",
+      "title": "Write an email",
+      "steps": [],
+      "table": {
+        "head": [
+          "Action",
+          "Mac",
+          "Windows and Linux"
+        ],
+        "rows": [
+          [
+            "Send, from the address or subject field",
+            "`Shift+Enter`",
+            "`Shift+Enter`"
+          ],
+          [
+            "Bold",
+            "`Cmd+B`",
+            "`Ctrl+B`"
+          ],
+          [
+            "Italic",
+            "`Cmd+I`",
+            "`Ctrl+I`"
+          ],
+          [
+            "Underline",
+            "`Cmd+U`",
+            "`Ctrl+U`"
+          ],
+          [
+            "{editor.strikethrough}",
+            "`Cmd+Shift+S`",
+            "`Ctrl+Shift+S`"
+          ],
+          [
+            "{editor.numberedList}",
+            "`Cmd+Shift+7`",
+            "`Ctrl+Shift+7`"
+          ],
+          [
+            "{editor.bulletList}",
+            "`Cmd+Shift+8`",
+            "`Ctrl+Shift+8`"
+          ],
+          [
+            "{editor.undo}",
+            "`Cmd+Z`",
+            "`Ctrl+Z`"
+          ],
+          [
+            "{editor.redo}",
+            "`Cmd+Shift+Z`",
+            "`Ctrl+Shift+Z`"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "change",
+      "title": "Change a shortcut",
+      "route": "settings=mail-preferences&section=shortcuts&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.navigation.mailPreferences} > {shortcuts.keyboardShortcuts}."
+        },
+        {
+          "text": "Select the key beside an action.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-shortcuts] button.font-mono >> nth=0",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=settings-shortcuts] button.font-mono >> nth=0"
+        },
+        {
+          "text": "Press the new key. For two keys, press the second one right away. `Esc` cancels.",
+          "do": [
+            {
+              "selector": "body",
+              "action": "press",
+              "value": "n"
+            }
+          ]
+        }
+      ],
+      "expect": "[data-testid=settings-shortcuts] button[aria-label^=\"{common.resetToDefault}\"]",
+      "shot": {
+        "id": "change",
+        "alt": "The keyboard shortcuts in the settings, with the new key beside the first action",
+        "clip": [
+          290,
+          30,
+          690,
+          560
+        ]
+      },
+      "after": "To undo a change, select the round arrow beside it. {settings.shortcuts.resetAllDefaults} brings back every key."
+    }
+  ],
+  "notes": [
+    "You can change only the shortcuts on that settings page. The keys for writing, size and quitting are fixed.",
+    "While you type in a field, single letters write text.",
+    "If the keys do nothing, turn on {settings.shortcuts.enableKeyboardShortcuts} on that settings page.",
+    "Most of these keys also work on a phone or tablet with a keyboard. There too, `?` shows the list.",
+    "Turning on {privacy.title} needs [Premium](premium)."
+  ],
+  "problems": [
+    [
+      "{settings.shortcuts.duplicate}",
+      "Two actions have the same key. Give one of them another key."
+    ]
+  ],
+  "related": [
+    "select-and-bulk",
+    "quick-actions",
+    "get-around",
+    "settings"
+  ],
+  "evidence": [
+    "src/utils/defaultShortcuts.js DEFAULT_SHORTCUTS: every default key",
+    "src/hooks/useKeyboardShortcuts.js: 500 ms for a second key, ctrlAsMeta off a Mac, off while typing",
+    "src/hooks/app/useAppShortcuts.js: what each action does, picked emails first",
+    "src-tauri/src/menu.rs: Mac Cmd+/, Cmd+0, Cmd+=, Cmd+-; Linux Ctrl+Q",
+    "src/utils/zoomShortcut.js: Ctrl keys for zoom on Windows and Linux",
+    "src/components/ComposeModal.jsx:1161 Shift+Enter sends from an input field only",
+    "src/utils/editorHtml.js: StarterKit and Underline with their stock keys",
+    "src/components/settings/ShortcutsSettings.jsx: change, cancel, reset, duplicate",
+    "src/mobile/featureParity.js shortcuts: the same keys with a phone or tablet keyboard, without Archive"
+  ]
+}

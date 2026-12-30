@@ -1,0 +1,165 @@
+{
+  "slug": "bookmarks",
+  "summary": "A bookmark keeps an email on the edge of the screen, so you can open it again from anywhere in MailVault.",
+  "for": "You need an email several times today, for example an address or a booking, and do not want to search for it.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "bookmark",
+    "keep open",
+    "pin an email",
+    "bubble",
+    "floating email",
+    "come back later",
+    "keep at hand",
+    "sticky",
+    "dock"
+  ],
+  "tasks": [
+    {
+      "id": "add",
+      "title": "Bookmark an email",
+      "route": "thread=launch",
+      "steps": [
+        {
+          "text": "Open the email."
+        },
+        {
+          "text": "For a conversation, select the bookmark at the top, {keep.addThread}.",
+          "do": [
+            {
+              "selector": "[data-testid=keep-toggle] >> nth=0",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=keep-toggle] >> nth=0"
+        },
+        {
+          "text": "For a single email, select the bookmark above its text. If you do not see it, select the three dots, then {keep.add}."
+        }
+      ],
+      "expect": "[data-testid=keep-bubble]",
+      "shot": {
+        "id": "add",
+        "alt": "An open conversation with the bookmark at the top turned on, and a bubble with its subject at the right edge",
+        "clip": [
+          400,
+          0,
+          600,
+          640
+        ]
+      },
+      "after": "A bubble with the subject appears at the edge of the screen. It stays there when you open another folder and when you restart MailVault."
+    },
+    {
+      "id": "open",
+      "title": "Open a bookmarked email",
+      "route": "thread=launch",
+      "steps": [
+        {
+          "text": "Find the bubble at the edge of the screen.",
+          "do": [
+            {
+              "selector": "[data-testid=keep-toggle] >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=keep-toggle] ~ button >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select it. The email opens.",
+          "mark": "[data-testid=keep-bubble]"
+        },
+        {
+          "text": "If the bubble shows a number, it holds several emails from one sender. Select it, then the email you want."
+        }
+      ],
+      "expect": "[data-testid=keep-bubble]",
+      "shot": {
+        "id": "open",
+        "alt": "The list of emails with a bubble at the right edge that shows the subject and the sender of one email",
+        "before": [
+          {
+            "selector": "[data-testid=keep-bubble]",
+            "action": "hover"
+          }
+        ],
+        "clip": [
+          400,
+          0,
+          600,
+          640
+        ]
+      },
+      "after": "Opening an email does not remove its bookmark."
+    },
+    {
+      "id": "remove",
+      "title": "Remove a bookmark",
+      "route": "thread=launch",
+      "steps": [
+        {
+          "text": "Select the × on the bubble. On the computer, it shows when you point at the bubble.",
+          "do": [
+            {
+              "selector": "[data-testid=keep-toggle] >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=keep-bubble]",
+              "action": "hover"
+            },
+            {
+              "selector": "[data-testid=keep-bubble-close]",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "expect": "[data-testid=keep-toggle][aria-pressed=false]",
+      "after": "The email stays where it is. The × on a bubble with a number removes all its bookmarks. To remove one, open the bubble and select the × beside that email."
+    },
+    {
+      "id": "move",
+      "title": "Move the bubbles",
+      "steps": [
+        {
+          "text": "On the computer, drag the small dots above the bubbles. On the phone, drag any bubble."
+        },
+        {
+          "text": "Let go at the left or right side, at the height you like."
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "You can keep 20 bookmarks. When you add one more, the oldest goes away.",
+    "Bookmarks stay on this device. Your mail server and your other devices do not see them. To mark an email on every device, use the star.",
+    "When you [set up a new phone](phone-setup), it gets a copy of your bookmarks.",
+    "To get an email back at a set time, [snooze it](snooze)."
+  ],
+  "related": [
+    "snooze",
+    "tags",
+    "notes",
+    "quick-actions"
+  ],
+  "evidence": [
+    "src/components/email/KeepButton.jsx, ReaderHeaderTools.jsx: the bookmark in the header; src/utils/quickActionCatalog.js: keep in the first buttons of the open email",
+    "src/components/keep/KeepDockView.jsx: a bubble per sender, count, ×, the grip, a finger drags any bubble",
+    "src/styles/keep.css: the × shows on hover, always without a pointer",
+    "src/shared/keep.js: MAX_KEPT 20, the oldest drops; opening never removes",
+    "src/stores/keepStore.js: survives a restart, per device; src/mobile/featureParity.js keep: on the phone too",
+    "src/services/workflows/transferAccounts.js phoneOwnData: bookmarks go to a new phone",
+    "src/data/premiumFeatures.js: not listed"
+  ]
+}

@@ -95,7 +95,7 @@
               "action": "click"
             },
             {
-              "selector": "button:has-text(\"Compare with the server\") >> nth=0",
+              "selector": "button:has-text(\"{settings.backup.account.verifyBackupCoverage}\") >> nth=0",
               "action": "click"
             }
           ]

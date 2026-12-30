@@ -1,0 +1,22 @@
+{
+ "A focus session covers MailVault for a set time and holds its notifications, so email cannot distract you.": "집중 세션은 정한 시간 동안 MailVault를 가리고 알림을 멈춰, 메일 때문에 방해받지 않게 합니다.",
+ "You want to work on something else without looking at your email.": "메일을 보지 않고 다른 일을 하고 싶을 때.",
+ "At the bottom of the sidebar, select {focus.title}. On the phone, select the three lines at the top first.": "사이드바 맨 아래에서 {focus.title}을 누르세요. 휴대폰에서는 먼저 맨 위의 줄 세 개를 누르세요.",
+ "Choose how long. For another time, type 1 to 480 minutes beside {focus.custom}.": "시간을 고르세요. 다른 시간을 원하면 {focus.custom} 옆에 1~480분을 입력하세요.",
+ "Choose a {focus.scene}, the picture you see while the timer runs.": "{focus.scene}을 고르세요. 타이머가 도는 동안 보이는 그림입니다.",
+ "Select {bulk.ops.start}.": "{bulk.ops.start}을 누르세요.",
+ "The Focus session window with the choices of time and scene, and the Start button": "시간과 배경을 고르는 집중 세션 창. 시작 버튼이 있음",
+ "Start a session": "세션 시작하기",
+ "MailVault is covered until the time is up. Your other apps work as usual.": "시간이 끝날 때까지 MailVault가 가려집니다. 다른 앱은 평소처럼 쓸 수 있습니다.",
+ "Under the timer, select {focus.unlockEarly}.": "타이머 아래의 {focus.unlockEarly}를 누르세요.",
+ "Select {focus.unlockAnyway}. To stay in the session, select {focus.keepGoing}.": "{focus.unlockAnyway}를 누르세요. 세션을 이어 가려면 {focus.keepGoing}를 누르세요.",
+ "MailVault covered by the timer and a picture of a small farm, with the link Unlock early": "타이머와 작은 농장 그림으로 가려진 MailVault. 일찍 잠금 해제 링크가 있음",
+ "Stop before the end": "끝나기 전에 멈추기",
+ "MailVault keeps checking for email during the session. When it ends, the notifications arrive. More than three come as one.": "세션 중에도 MailVault는 메일을 계속 확인합니다. 세션이 끝나면 알림이 도착합니다. 세 개가 넘으면 하나로 모아 알립니다.",
+ "If you close MailVault, the timer keeps running. MailVault is still covered when you open it again.": "MailVault를 닫아도 타이머는 계속됩니다. 다시 열어도 MailVault는 가려져 있습니다.",
+ "If you quit MailVault during the session, the notifications that waited come when the session is over and MailVault is open again.": "세션 중에 MailVault를 종료하면, 기다리던 알림은 세션이 끝나고 MailVault를 다시 열었을 때 옵니다.",
+ "The phone also holds new-email notifications while MailVault is closed. You get them the next time it checks after the session.": "휴대폰에서는 MailVault가 닫혀 있을 때도 새 메일 알림을 멈춥니다. 세션이 끝난 뒤 다음에 메일을 확인할 때 알림이 옵니다.",
+ "A focus session does not change the Focus or Do Not Disturb mode of your device.": "집중 세션은 기기의 집중 모드나 방해 금지 모드를 바꾸지 않습니다.",
+ "Select {common.upgrade}, or start the free trial. See [Get Premium](premium).": "{common.upgrade}를 누르거나 무료 체험을 시작하세요. [프리미엄 이용하기](premium)를 참고하세요.",
+ "A session is running. Wait for the timer or select {focus.unlockEarly}.": "세션이 진행 중입니다. 타이머를 기다리거나 {focus.unlockEarly}를 누르세요."
+}

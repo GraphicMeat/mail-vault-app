@@ -143,7 +143,7 @@ fi
 
 # The release commit's own file list does not name these, so they go in here.
 git -C "$ROOT" add -- 'website/*/index.html' website/premium website/sitemap.xml
-[[ ! -d "$ROOT/website/help" ]] || git -C "$ROOT" add -A -- website/help
+[[ ! -d "$ROOT/website/help" ]] || git -C "$ROOT" add -A -- website/help 'website/*/help/*'
 if [[ -n "$PENDING_PAGES" ]]; then
   while IFS= read -r page; do
     [[ -n "$page" ]] || continue

@@ -1,0 +1,215 @@
+{
+  "slug": "ai-writing",
+  "summary": "MailVault can ask an AI model to shorten your email, change its tone or draft a reply. You choose the model.",
+  "for": "You want a second version of what you wrote. You decide which AI sees your text.",
+  "plan": "Free. An AI service you connect may charge you.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "artificial intelligence",
+    "rewrite",
+    "change tone",
+    "shorten text",
+    "ChatGPT",
+    "Ollama",
+    "Apple Intelligence",
+    "summarize email",
+    "draft answer",
+    "local model"
+  ],
+  "tasks": [
+    {
+      "id": "setup",
+      "title": "Turn on AI",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Then open {settings.tab.aiProviders}."
+        },
+        {
+          "text": "Turn on {ai.settings.enable}."
+        },
+        {
+          "text": "Under {ai.settings.provider}, choose the AI. On a Mac, {ai.settings.providerAppleFm} needs no other setup in MailVault."
+        },
+        {
+          "text": "For {ai.settings.providerEndpoint}, enter the {ai.settings.endpointUrl} and the {ai.settings.endpointModel}. If the service gave you a key, enter it under {ai.settings.endpointKey} and select {common.save}."
+        },
+        {
+          "text": "Select {ai.settings.checkStatus}."
+        }
+      ],
+      "after": "AI is off until you do this. On Windows, Linux and the phone, use {ai.settings.providerEndpoint}."
+    },
+    {
+      "id": "rewrite",
+      "title": "Rewrite your email",
+      "route": "settings=ai-providers&thread=none",
+      "steps": [
+        {
+          "text": "Write your email first.",
+          "do": [
+            {
+              "selector": "[data-testid=ai-settings-enable]",
+              "action": "click"
+            },
+            {
+              "selector": ".settings-section button[aria-haspopup=listbox] >> visible=true >> nth=0",
+              "action": "click",
+              "only": "computer"
+            },
+            {
+              "selector": "[role=option]:has-text(\"{ai.settings.providerEndpoint}\")",
+              "action": "click",
+              "only": "computer"
+            },
+            {
+              "selector": "input[aria-label=\"{ai.settings.endpointUrl}\"]",
+              "action": "fill",
+              "value": "https://ai.example.com/v1"
+            },
+            {
+              "selector": "input[aria-label=\"{ai.settings.endpointModel}\"]",
+              "action": "fill",
+              "value": "writer"
+            },
+            {
+              "selector": "[aria-label=\"{common.close}\"] >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": ":is(.sidebar-compose > button, .compact-compose) >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": ".compose-editor .ProseMirror",
+              "action": "fill",
+              "value": "Hi Nell, I got the plates and they are fine. We can print on Friday."
+            }
+          ]
+        },
+        {
+          "text": "Above the text, select {ai.actions.shorten}. Or select {ai.actions.tone} and then a tone, such as {ai.actions.tone.friendly}.",
+          "do": [
+            {
+              "selector": "[data-testid=ai-compose-actions] >> text={ai.actions.tone} >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "text={ai.actions.tone.friendly}",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "MailVault shows the exact text and where it goes. Select {compose.send} to send it to the AI. This does not send your email.",
+          "mark": "[data-testid=ai-preview-confirm]",
+          "markAt": "above"
+        },
+        {
+          "text": "Read the new text before you send the email."
+        }
+      ],
+      "expect": "[data-testid=ai-preview-confirm]",
+      "shot": {
+        "id": "review",
+        "alt": "The question Review before sending, with the address of the AI, the text it gets and the buttons Cancel and Send",
+        "clip": [
+          240,
+          120,
+          520,
+          400
+        ]
+      },
+      "after": "The new text replaces what you wrote. Your signature and pictures stay, formatting is lost. To go back, select the undo arrow above the text."
+    },
+    {
+      "id": "reply",
+      "title": "Draft a reply",
+      "steps": [
+        {
+          "text": "Open the email and select {emailActionBar.reply}."
+        },
+        {
+          "text": "Leave the text empty and select {ai.actions.draftReply} above it."
+        },
+        {
+          "text": "Check the text MailVault shows, then select {compose.send}."
+        },
+        {
+          "text": "Change the draft until it says what you mean, then send it."
+        }
+      ],
+      "after": "The draft goes above your signature. If you already wrote something, it goes below that. The undo arrow above the text takes it out."
+    },
+    {
+      "id": "summary",
+      "title": "Summarize an email",
+      "steps": [
+        {
+          "text": "Open the email and select {ai.actions.summarize} under it."
+        },
+        {
+          "text": "Check the text MailVault shows, then select {compose.send}."
+        },
+        {
+          "text": "Read the summary. To answer with it, select {ai.actions.useInReply}."
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Gmail emails only go to an AI on the same device. This can be Apple Intelligence or an address on this computer, such as Ollama.",
+    "With AI on, the short answers under an email can also come from the AI. MailVault asks for them when you open the email, without a review.",
+    "An AI can be wrong. Check names, dates and amounts."
+  ],
+  "settings": [
+    [
+      "{ai.settings.skipPreview}",
+      "{settings.section.settings} > {settings.tab.aiProviders}",
+      "Work without the review. MailVault still shows it the first time you use an address."
+    ]
+  ],
+  "problems": [
+    [
+      "{ai.actions.disabledUnavailable}",
+      "Open {settings.section.settings} > {settings.tab.aiProviders} and select {ai.settings.checkStatus}. On Windows and Linux, choose {ai.settings.providerEndpoint}."
+    ],
+    [
+      "{ai.actions.generateFailed}",
+      "Check the address, the model and the key in {settings.section.settings} > {settings.tab.aiProviders}."
+    ],
+    [
+      "{ai.settings.status.unreachable}",
+      "Check the address, and that the AI server is running."
+    ],
+    [
+      "{ai.settings.status.notAi}",
+      "Enter the address of the AI server, not of its website."
+    ],
+    [
+      "{ai.googleMailOnDeviceOnly}",
+      "Use an AI on this device for this email."
+    ]
+  ],
+  "related": [
+    "compose",
+    "templates",
+    "signatures",
+    "tags"
+  ],
+  "evidence": [
+    "src/components/ai/AiComposeActions.jsx: the actions, and which show in a reply",
+    "src/components/ai/AiContextPreview.jsx: review with text and destination",
+    "src/components/ComposeModal.jsx onResult: the result replaces the whole draft",
+    "src/components/settings/AiProvidersSettings.jsx: providers per platform, status messages",
+    "src/preview/storage.js: the phone has the endpoint only",
+    "src-daemon/src/ai_gate.rs: Gmail only to AI on the device",
+    "src/utils/quickReplies.js: quick replies from the AI",
+    "src/data/premiumFeatures.js: AI is not listed, so it is free"
+  ]
+}

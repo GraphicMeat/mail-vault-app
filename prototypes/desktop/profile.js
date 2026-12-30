@@ -120,8 +120,10 @@ export const freshInstall = {
   ...(profile === 'limit' ? { billingEmail: studio.email } : {}),
   ...(profile === 'delay' ? { sendDelay: 10, undoSendDelay: 10, undoSendEnabled: true } : {}),
   ...(globalThis.__MV_BILLING__ ? { billingProfile: globalThis.__MV_BILLING__ } : {}),
+  // The help pages (scripts/help-shots.mjs) show what a new installation does.
+  ...(globalThis.__MV_HELP__ ? { threadSortOrder: 'oldest-first', holdExternalContent: !!globalThis.__MV_PHONE__ } : {}),
   // Only the installation profile uses the native phone's one-tap delete default.
-  confirmBeforeDelete: !(regular && globalThis.__MV_PHONE__),
+  confirmBeforeDelete: !((regular || globalThis.__MV_HELP__) && globalThis.__MV_PHONE__),
 };
 if (profile === 'media') {
   freshInstall.holdExternalContent = true;

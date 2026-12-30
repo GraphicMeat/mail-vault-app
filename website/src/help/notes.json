@@ -1,0 +1,187 @@
+{
+  "slug": "notes",
+  "summary": "Notes to Self gathers every email you send to your own address on one board.",
+  "for": "You email yourself links, photos and reminders, and they get lost in your inbox.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "note to self",
+    "email myself",
+    "reminder",
+    "memo",
+    "board",
+    "todo",
+    "to do list",
+    "save a link"
+  ],
+  "tasks": [
+    {
+      "id": "write",
+      "title": "Write a note",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Select {sidebar.compose}. On the phone, it is the pencil at the top.",
+          "do": [
+            {
+              "selector": ":is(.sidebar-compose > button, .compact-compose) >> visible=true >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type your own email address as the recipient. Add nobody else.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-to]",
+              "action": "fill",
+              "value": "rowan@primecut.studio"
+            },
+            {
+              "selector": "[data-testid=compose-to]",
+              "action": "press",
+              "value": "Tab"
+            }
+          ]
+        },
+        {
+          "text": "Type a subject. To file the note under a heading of your own, start with a tag, such as `#Recipes`.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-subject]",
+              "action": "fill",
+              "value": "#Recipes Apple cake"
+            }
+          ]
+        },
+        {
+          "text": "Add text, a link or a file, then select {compose.send}."
+        }
+      ],
+      "expect": "[data-testid=compose-send]",
+      "after": "You can also write the note in any other email app. On the computer, an email to another of your accounts in MailVault counts too."
+    },
+    {
+      "id": "read",
+      "title": "Read your notes",
+      "route": "page=notes&thread=none",
+      "steps": [
+        {
+          "text": "In the sidebar, select {notes.title}. On the phone, select the three lines at the top first."
+        },
+        {
+          "text": "Select a note to open it.",
+          "mark": "[data-testid=note-card] [data-testid=note-subject] >> nth=0",
+          "markAt": "middle"
+        },
+        {
+          "text": "To find a note, type a word in {notes.filter}."
+        }
+      ],
+      "expect": "[data-testid=note-card]",
+      "shot": {
+        "id": "board",
+        "alt": "The Notes to Self board with columns for a tag, links and files",
+        "clip": [
+          258,
+          0,
+          742,
+          480
+        ]
+      },
+      "table": {
+        "head": [
+          "Column",
+          "Which notes"
+        ],
+        "rows": [
+          [
+            "Your own tag",
+            "The subject has a tag, such as `#Recipes`"
+          ],
+          [
+            "{notes.column.links}",
+            "The subject or the start of the text has a link, and nothing is attached"
+          ],
+          [
+            "{notes.column.files}",
+            "A file is attached, but no picture"
+          ],
+          [
+            "{notes.column.photos}",
+            "A picture is attached"
+          ],
+          [
+            "{notes.column.notes}",
+            "Everything else"
+          ]
+        ]
+      },
+      "after": "With several accounts, select an account's name above the board to show or hide its notes."
+    },
+    {
+      "id": "done",
+      "title": "Finish, star or delete a note",
+      "route": "page=notes&thread=none",
+      "steps": [
+        {
+          "text": "To finish a note, select the check mark on it. The note leaves the board, and the email stays.",
+          "do": [
+            {
+              "selector": "[data-testid=note-done] >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "To keep a note at the top of its column, select the star."
+        },
+        {
+          "text": "To delete a note, select the bin and confirm. This deletes the email from the mail server."
+        }
+      ],
+      "expect": "text=\"{undo.noteDone}\"",
+      "after": "After you finish or delete a note, {undo.action} appears for a moment."
+    }
+  ],
+  "notes": [
+    "A finished note gets the [tag](tags) Done. To bring it back later, find the email and remove that tag.",
+    "An email you also send to someone else is not a note.",
+    "On the computer, the board shows mail that MailVault has downloaded and added to the search index. If you turned the index off, turn on {settings.mode.showAdvanced}, open {settings.tab.storage} and select {settings.searchIndex.build}.",
+    "On the phone, the board shows notes from the period the phone keeps."
+  ],
+  "problems": [
+    [
+      "{notes.empty}",
+      "Send an email to one of the addresses shown below this text, then select {notes.refresh}."
+    ],
+    [
+      "{notes.folderNotLoaded}",
+      "Open the folder that holds the email once, then go back to {notes.title}."
+    ],
+    [
+      "{notes.deletePartial}",
+      "Open the other folder and delete the email there."
+    ]
+  ],
+  "related": [
+    "tags",
+    "compose",
+    "bookmarks",
+    "search"
+  ],
+  "evidence": [
+    "src-core/src/notes_to_self.rs is_note_to_self: sender and every recipient are your own addresses, over all accounts; classify: tag, photos, files, links, notes in that order",
+    "src/stores/notesStore.js boardColumns: starred first; markDone: tag Done with undo; deleteCard: every copy on the server, with undo",
+    "src-daemon/src/handlers/notes.rs list: from the search index; none when it is off (search_index.rs notes_candidates)",
+    "src-mobile-engine/src/notes.rs: the phone reads its own message list, no index",
+    "src/components/notes/NotesBoard.jsx: filter, accounts, reader",
+    "src/data/premiumFeatures.js: notes not listed, so free"
+  ]
+}

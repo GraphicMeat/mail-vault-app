@@ -1,0 +1,172 @@
+{
+  "slug": "signatures",
+  "summary": "A signature is the text at the end of every email you send, such as your name and phone number.",
+  "for": "You do not want to type your name and contact details in each email.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "sign off",
+    "email footer",
+    "logo in email",
+    "html signature",
+    "signature image",
+    "signature font",
+    "contact details",
+    "change signature",
+    "remove signature"
+  ],
+  "tasks": [
+    {
+      "id": "add",
+      "title": "Add a signature",
+      "route": "settings=accounts&section=profile&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.accounts}, select the account, then {settings.accounts.sectionProfile}."
+        },
+        {
+          "text": "Go down to {settings.accounts.signatureContent} and type your signature.",
+          "do": [
+            {
+              "selector": ".settings-section .ProseMirror",
+              "action": "fill",
+              "value": "Rowan Marsh"
+            }
+          ],
+          "mark": ".settings-section .ProseMirror",
+          "markAt": "middle"
+        },
+        {
+          "text": "To change the look, select the words and use the buttons above. {settings.accounts.signatureFontDefault} opens the list of fonts."
+        }
+      ],
+      "expect": ".settings-section .ProseMirror:has-text(\"Rowan Marsh\")",
+      "shot": {
+        "id": "add",
+        "alt": "The signature field in the account settings, with a name typed in it and the buttons for fonts and formatting",
+        "before": [
+          {
+            "selector": ".settings-section .ProseMirror",
+            "action": "blur"
+          },
+          {
+            "selector": ".settings-section .ProseMirror",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ],
+        "clip": [
+          280,
+          32,
+          705,
+          576
+        ]
+      },
+      "after": "MailVault saves while you type. Your first signature turns itself on. Do the same for each account."
+    },
+    {
+      "id": "picture",
+      "title": "Add a logo",
+      "steps": [
+        {
+          "text": "In the signature, put the cursor where the logo goes."
+        },
+        {
+          "text": "Select the picture icon with a plus above the text. Choose a PNG or JPEG file."
+        },
+        {
+          "text": "To change the size, select the picture and drag a corner."
+        },
+        {
+          "text": "If MailVault offers to scale the picture, accept it. The file gets smaller and stays sharp."
+        }
+      ],
+      "after": "The picture is sent with every email, so keep it small. The line under the field tells you the size.",
+      "table": {
+        "head": [
+          "Size of all pictures",
+          "MailVault says"
+        ],
+        "rows": [
+          [
+            "Under 100 KB",
+            "Good"
+          ],
+          [
+            "100 to 200 KB",
+            "OK, but slower for the receiver"
+          ],
+          [
+            "Over 200 KB",
+            "Too large"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "alias",
+      "title": "Use another signature for one address",
+      "intro": "An alias is a second address that an account can send from.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.tab.accounts}, select the account, then {settings.accounts.sectionAliases}."
+        },
+        {
+          "text": "Under the address, select {settings.accounts.aliases.signatureOwn}. Then type the signature."
+        }
+      ],
+      "after": "When you change the sender in an email, MailVault changes the signature too."
+    },
+    {
+      "id": "off",
+      "title": "Leave the signature out",
+      "steps": [
+        {
+          "text": "For one email: delete the signature in the email before you send it."
+        },
+        {
+          "text": "For every email: open {settings.accounts.sectionProfile} of the account. At {settings.accounts.enableSignature}, select {views.tristate.no}."
+        }
+      ],
+      "after": "Your text stays saved, so you can turn it on again later."
+    }
+  ],
+  "notes": [
+    "In a reply, the signature is under your text and above the original email.",
+    "If the receiver does not have your font, their mail app shows a similar one.",
+    "If you have a finished signature as HTML, select {settings.accounts.signatureViewCode} and paste it.",
+    "The [phone setup](phone-setup) QR code copies your signatures. If pictures do not fit in the code, add them on the phone."
+  ],
+  "settings": [
+    [
+      "{settings.appearance.signatureDisplay}",
+      "{settings.section.settings} > {settings.appearance.appearance} > {settings.appearance.section.reading}",
+      "Shows, folds or hides the signatures in email you read. An advanced setting: turn on {settings.mode.showAdvanced}."
+    ]
+  ],
+  "related": [
+    "compose",
+    "templates",
+    "accounts-and-folders",
+    "phone-setup"
+  ],
+  "evidence": [
+    "src/components/settings/AccountSettings.jsx persistAccountSettings: autosave; first content turns it on",
+    "src/components/settings/SignatureEditor.jsx: font menu, Rendered / Code; the same editor on the phone",
+    "src/utils/signatureImages.js: 100 KB and 200 KB grades",
+    "src/components/RichTextEditor.jsx imageTools, src/components/ImageScaleDialog.jsx: picture button, corner handles, 3x offer",
+    "src/components/settings/AliasesSection.jsx AliasSignature; src/utils/sendAsSuggestions.js composeSignature",
+    "src/utils/signatureCaret.js swapSignature: signature follows the sender",
+    "src/components/settings/settingsManifest.js REGULAR_SECTIONS: Profile is regular, Aliases and Reading advanced",
+    "src-core/src/transfer/phone/settings.rs LeftOut: signature pictures are left out when they do not fit",
+    "src/data/premiumFeatures.js: signatures not listed, so free"
+  ]
+}

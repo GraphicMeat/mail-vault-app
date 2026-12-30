@@ -1,0 +1,251 @@
+{
+  "slug": "get-around",
+  "summary": "MailVault has three parts: accounts in the sidebar, a list of emails, and the open email.",
+  "for": "You are new to MailVault and want to know where things are.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "getting started",
+    "tour",
+    "sidebar",
+    "where is",
+    "menu",
+    "folders",
+    "buttons",
+    "icons",
+    "lessons",
+    "daily tips"
+  ],
+  "tasks": [
+    {
+      "id": "open",
+      "title": "Open an account and a folder",
+      "route": "profile=regular&thread=none",
+      "steps": [
+        {
+          "text": "On the phone, first select the three lines at the top left. The accounts open."
+        },
+        {
+          "text": "Select an account. {sidebar.allInboxes} shows the email of every account in one list."
+        },
+        {
+          "text": "Select a folder in the row above the list.",
+          "do": [
+            {
+              "selector": ".folder-tab >> nth=1",
+              "action": "click"
+            }
+          ],
+          "mark": ".folder-tab >> nth=1",
+          "markAt": "above"
+        },
+        {
+          "text": "For all other folders of one account, select the three dots at the end of that row."
+        }
+      ],
+      "expect": ".folder-tab[aria-current=true] >> nth=0",
+      "shot": {
+        "id": "open",
+        "alt": "The accounts in the sidebar, and the list of emails under a row of folders with Sent open",
+        "clip": [
+          0,
+          0,
+          690,
+          560
+        ]
+      },
+      "after": "{sidebar.allInboxes} appears when you have two accounts or more. In it you see only the folders that accounts share, such as Sent and Trash."
+    },
+    {
+      "id": "read",
+      "title": "Open an email",
+      "route": "profile=regular&thread=none",
+      "steps": [
+        {
+          "text": "Select an email in the list.",
+          "do": [
+            {
+              "selector": ".ios-row:has-text(\"Brine\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {emailActionBar.reply}, or the three dots for all other actions."
+        },
+        {
+          "text": "To close the email, select the cross. On the phone you can also swipe to the right.",
+          "do": [
+            {
+              "selector": "[data-testid=close-viewer] >> visible=true",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "expect": ".ios-row:has-text(\"Brine\") >> nth=0",
+      "after": "On the computer, the email opens beside the list. On the phone, it fills the screen."
+    },
+    {
+      "id": "buttons",
+      "title": "Learn the buttons",
+      "steps": [],
+      "intro": "These buttons have no words on them.",
+      "table": {
+        "head": [
+          "Button",
+          "What it does"
+        ],
+        "rows": [
+          [
+            "Pencil",
+            "Starts a new email. On the computer it says {sidebar.compose}."
+          ],
+          [
+            "Round arrows",
+            "Look for new email now"
+          ],
+          [
+            "Gear",
+            "Opens {settings.section.settings}"
+          ],
+          [
+            "Tick box",
+            "[Select several emails](select-and-bulk)"
+          ],
+          [
+            "Magnifier",
+            "[Search your email](search)"
+          ],
+          [
+            "Sliders",
+            "Filters for the list, and the choice between list and chat"
+          ],
+          [
+            "Line under the list",
+            "Explains the small icon on each email, which shows [where it is kept](vault-and-offline)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "sidebar",
+      "title": "Choose what the sidebar shows",
+      "route": "profile=regular&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "intro": "Views, contacts, notes, scheduled email and insights are hidden at first.",
+      "steps": [
+        {
+          "text": "At the top of the sidebar, select the three dots.",
+          "do": [
+            {
+              "selector": "[data-testid=sidebar-more]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {sidebar.customize.open}",
+          "do": [
+            {
+              "selector": "[data-testid=sidebar-more-menu] button >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select the eye beside an item to show it or hide it.",
+          "do": [
+            {
+              "selector": ".sidebar-edit-eye >> nth=4",
+              "action": "click"
+            }
+          ],
+          "mark": ".sidebar-edit-eye >> nth=4"
+        },
+        {
+          "text": "Drag an account to change the order."
+        },
+        {
+          "text": "Select {common.done}.",
+          "mark": "[data-testid=sidebar-edit-bar] button",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-testid=sidebar-edit-bar]",
+      "shot": {
+        "id": "sidebar",
+        "alt": "The sidebar while you change it, with an eye beside every item",
+        "clip": [
+          0,
+          0,
+          560,
+          600
+        ]
+      }
+    },
+    {
+      "id": "lessons",
+      "title": "Take the short lessons",
+      "route": "profile=regular&settings=help&thread=none",
+      "intro": "A new installation puts one lesson a day in your inbox, from the day after you add an account.",
+      "steps": [
+        {
+          "text": "To see every lesson at once, open {settings.section.settings} > {settings.tab.help}."
+        },
+        {
+          "text": "Under {settings.lessons.title}, select one. It opens like an email.",
+          "do": [
+            {
+              "selector": "[data-testid=lesson-row] >> nth=1",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "after": "For a few questions that set up MailVault for you, select {tips.quizLink} under the lessons."
+    }
+  ],
+  "notes": [
+    "If you closed the welcome tour before you added an account, MailVault offers to continue it: {onboarding.resumeContinue}.",
+    "To change the language, open {settings.section.settings} and search for {settings.tab.language}.",
+    "On the computer, the button at the top right of the sidebar makes the sidebar narrow."
+  ],
+  "settings": [
+    [
+      "{workspace.sidebarFolders}",
+      "{settings.section.settings} > {settings.appearance.appearance} > {settings.appearance.section.sidebar}",
+      "Folders above the list, or under each account. An advanced setting: turn on {settings.mode.showAdvanced} to see it."
+    ],
+    [
+      "{tips.setting.label}",
+      "{settings.section.settings} > {settings.mode.mail}",
+      "Turn the daily lessons on or off"
+    ]
+  ],
+  "related": [
+    "message-list",
+    "accounts-and-folders",
+    "settings",
+    "keyboard-shortcuts"
+  ],
+  "evidence": [
+    "src/stores/settingsStore.js: a new install has sidebarFolders tabs, sidebarHidden NEW_INSTALL_SIDEBAR_HIDDEN (src/utils/sidebarCustomize.js)",
+    "src/components/FolderTabs.jsx: folders above the list, the three dots only for one account",
+    "src/utils/sidebarSelection.js showAllInboxesRow: from two accounts",
+    "src/ui/workspace/ResponsiveNavigation.jsx: the phone toolbar and drawer",
+    "src/preview/swipeBack.js: an open email leaves with a swipe from anywhere in it",
+    "src/components/sidebar/SidebarCustomize.jsx: More menu and the eyes, a sheet on the phone",
+    "src/data/tips.js, src-core/src/lifecycle_mail.rs, src-mobile-engine/src/lifecycle.rs: one lesson a day from the day after the start; 25 on the computer, 21 on the phone",
+    "src/components/settings/LessonsCard.jsx: the list of lessons and the quiz",
+    "src/components/onboarding/OnboardingResumePrompt.jsx: offered only while there is no account"
+  ]
+}

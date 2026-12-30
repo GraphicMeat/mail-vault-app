@@ -1,0 +1,269 @@
+{
+  "slug": "records-archive",
+  "summary": "Keep the email in your backup folder for a set number of years, with a log that shows any change.",
+  "for": "You must show years later that an email is still what it was, for example to a tax office or a customer.",
+  "plan": "Premium. If Premium ends, the periods and the check keep working.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux"
+  ],
+  "aliases": [
+    "retention",
+    "legal hold",
+    "audit",
+    "tax",
+    "invoices",
+    "tamper",
+    "proof",
+    "evidence",
+    "archive mode",
+    "recovery code"
+  ],
+  "tasks": [
+    {
+      "id": "start",
+      "title": "Start a records archive",
+      "intro": "You need a [backup folder](backup), best on an external drive. Each account has its own archive.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced} at the bottom left.",
+          "do": [
+            {
+              "selector": "button:has-text(\"{settings.backup.config.chooseFolder}\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {settings.tab.backup} > {settings.backup.backupSchedule} and find the account.",
+          "do": [
+            {
+              "selector": "text=\"{settings.backup.backupSchedule}\" >> nth=-1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Turn on {settings.backup.mode.archive}. Backups then only add to the folder. This computer keeps no copy, so the folder holds the only one.",
+          "do": [
+            {
+              "selector": "[data-testid=backup-mode-archive] >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Under {records.title}, turn on {records.keep}.",
+          "do": [
+            {
+              "selector": "[data-testid=records-keep] >> nth=0",
+              "action": "waitFor"
+            }
+          ],
+          "mark": "[data-testid=records-keep] >> nth=0"
+        },
+        {
+          "text": "Print the recovery code, or store it away from this computer and the drive. It is shown only once."
+        },
+        {
+          "text": "Type the last four characters of the code and select {records.enableDo}."
+        }
+      ],
+      "after": "MailVault adds the email already in the folder to the log. Every later backup adds new email. While the drive is away, backups wait for it.",
+      "route": "settings=backup&section=config&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "shot": {
+        "id": "start",
+        "alt": "The records archive of an account in the backup schedule, with the switch to keep records",
+        "clip": [
+          290,
+          36,
+          690,
+          540
+        ],
+        "before": [
+          {
+            "selector": "[data-testid=backup-report] >> nth=0",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ]
+      }
+    },
+    {
+      "id": "years",
+      "title": "Set how long email is kept",
+      "steps": [
+        {
+          "text": "In {records.title}, type a number under {records.years}."
+        },
+        {
+          "text": "For a folder with its own period, choose it under {records.folderYears}, select {contacts.review.add} and type the years."
+        },
+        {
+          "text": "In a dispute or an audit, turn on {records.hold} and type a reason. Then select {records.holdDo}."
+        }
+      ],
+      "after": "The time counts from the end of the year of the email. Until it ends, MailVault refuses to delete the email from the archive. After that, nothing goes by itself. What you select then is deleted from the folder for good."
+    },
+    {
+      "id": "check",
+      "title": "Check that nothing changed",
+      "steps": [
+        {
+          "text": "In {records.title}, type the recovery code beside {records.check}. It is optional, and the check then also tests the seals of the log.",
+          "do": [
+            {
+              "selector": "button:has-text(\"{settings.backup.config.chooseFolder}\") >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "text=\"{settings.backup.backupSchedule}\" >> nth=-1",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=backup-mode-archive] >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=records-keep] >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=records-code-typed]",
+              "action": "fill",
+              "value": "7KQ2"
+            },
+            {
+              "selector": "[data-testid=records-code-done]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {records.check}. MailVault reads every email in the folder and compares it with the log.",
+          "do": [
+            {
+              "selector": "[data-testid=records-check]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=records-check]"
+        },
+        {
+          "text": "To keep the result, select {settings.backup.report.save}.",
+          "do": [
+            {
+              "selector": "[data-testid=records-report]",
+              "action": "waitFor"
+            }
+          ]
+        },
+        {
+          "text": "To read what happened to the archive, select {records.log.show}.",
+          "do": [
+            {
+              "selector": "[data-testid=records-log]",
+              "action": "waitFor"
+            }
+          ]
+        }
+      ],
+      "after": "The check also runs once a month, after a backup. It names changed and missing email, but it cannot bring it back.",
+      "route": "settings=backup&section=config&thread=none",
+      "expect": "[data-testid=records-verdict]",
+      "devices": [
+        "computer"
+      ],
+      "shot": {
+        "id": "check",
+        "alt": "The result of a check: nothing is wrong, with buttons to check again and to save a report",
+        "clip": [
+          290,
+          36,
+          690,
+          540
+        ],
+        "before": [
+          {
+            "selector": "[data-testid=records-verdict]",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ]
+      }
+    },
+    {
+      "id": "export",
+      "title": "Export emails for an auditor",
+      "steps": [
+        {
+          "text": "In {records.title}, select {records.export.open}."
+        },
+        {
+          "text": "Choose dates, words or folders, then select {records.export.find}."
+        },
+        {
+          "text": "Clear the boxes of emails that do not belong."
+        },
+        {
+          "text": "Select the export button and choose a folder."
+        }
+      ],
+      "after": "You get a ZIP with the emails, a list of their fingerprints and the last check report. The files in it are not encrypted."
+    }
+  ],
+  "notes": [
+    "MailVault does not say which period applies to you, and the archive is not a certificate. Ask your tax adviser or lawyer.",
+    "Anyone who controls the computer or the drive can still delete files. The check shows it. Keep a second copy of the drive.",
+    "An email deleted on the mail server before the first backup is not in the archive.",
+    "Email on the phone cannot be archived this way. The phone app has no backup folder."
+  ],
+  "settings": [
+    [
+      "{records.passwordDo}",
+      "{settings.section.settings} > {settings.tab.backup} > {settings.backup.backupSchedule} > {records.title}",
+      "Encrypts each email in the folder and the log. You cannot turn it off later. If you lose both the password and the recovery code, nobody can open the archive."
+    ],
+    [
+      "{records.stamping}",
+      "Same place",
+      "A time service confirms the log once a day. It gets a fingerprint, no email, name or address."
+    ]
+  ],
+  "problems": [
+    [
+      "{settings.backup.mode.needsFolder}",
+      "Choose a backup folder first."
+    ],
+    [
+      "{records.lockedHint}",
+      "Type the password or the recovery code under {records.unlock}."
+    ],
+    [
+      "{records.unsettled}",
+      "Select {common.continue} below the message."
+    ],
+    [
+      "{records.report.logBad}",
+      "Save the report. Compare the drive with your second copy."
+    ]
+  ],
+  "related": [
+    "backup",
+    "restore",
+    "encryption",
+    "premium"
+  ],
+  "evidence": [
+    "src/components/settings/records/RecordsArchive.jsx: canStart needs Premium and archive mode; an archive that exists keeps its controls",
+    "src/components/settings/BackupMode.jsx: archive mode needs a backup folder; BackupAccountCard.jsx shows it for Premium",
+    "src-core/src/records/mod.rs Kept::until: end of the year of the email plus the period; a kept period only grows",
+    "src-core/src/records/mod.rs refusal: hold, then period; expired mail only listed",
+    "src/components/settings/records/RecordsDialogs.jsx: code shown once, last four characters",
+    "src-core/src/records/check.rs, seal.rs: files compared by SHA-256, seals checked only with the code",
+    "src-core/src/records/export.rs: an email that does not fit its log line is refused",
+    "src/components/settings/settingsManifest.js: backup is a notice on the phone"
+  ]
+}

@@ -1,0 +1,214 @@
+{
+  "slug": "insights-and-explorer",
+  "summary": "Insights counts who writes to you and when. Explorer sorts one folder into groups by sender or date.",
+  "for": "You want to know who sends you the most email, or find old email by its sender or month.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "statistics",
+    "stats",
+    "who emails me most",
+    "top senders",
+    "group by sender",
+    "sort by sender",
+    "sort by date",
+    "busy days",
+    "email activity",
+    "folder tree"
+  ],
+  "tasks": [
+    {
+      "id": "senders",
+      "title": "See who writes to you most",
+      "route": "page=insights&thread=none",
+      "steps": [
+        {
+          "text": "In the sidebar, select {insights.title}. On the phone, select the three lines at the top first."
+        },
+        {
+          "text": "Choose the account and the {insights.range}. {insights.title} shows one account at a time."
+        },
+        {
+          "text": "Below the map, set {insights.chart.sortSenders} to {insights.chart.sortCount}. The phone shows the list without the map.",
+          "do": [
+            {
+              "selector": ".insights-sender-list .insights-chart-tools button",
+              "action": "click"
+            },
+            {
+              "selector": "[role=option] >> nth=1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select a sender to see their email.",
+          "mark": ".insights-sender-rows button >> nth=0",
+          "markAt": "middle"
+        }
+      ],
+      "expect": ".insights-sender-rows button:has-text(\"Nell Okafor\")",
+      "shot": {
+        "id": "senders",
+        "alt": "The list of senders in Insights, sorted by the number of messages",
+        "before": [
+          {
+            "selector": ".insights-sender-rows li >> nth=5",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ],
+        "clip": [
+          258,
+          0,
+          742,
+          640
+        ]
+      },
+      "after": "To leave out newsletters and alerts, select {insights.hideAutomated} at the top."
+    },
+    {
+      "id": "days",
+      "title": "See your busy days",
+      "route": "page=insights&thread=none",
+      "steps": [
+        {
+          "text": "In {insights.title}, select {insights.activity}.",
+          "do": [
+            {
+              "selector": "[data-testid=insights-tab-activity]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Look at the calendar. A darker day has more email."
+        },
+        {
+          "text": "Select a day to see its email."
+        }
+      ],
+      "expect": ".insights-calendar",
+      "after": "Set {insights.direction} to {insights.chart.sent} to see the email you sent. {insights.timeline} shows each sender over time."
+    },
+    {
+      "id": "explorer",
+      "title": "Group a folder by sender",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Open the folder. Above the list, select the sliders icon.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{desk.filtersAndView}\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {desk.view}, then {explorer.name}.",
+          "do": [
+            {
+              "selector": "dialog.desk-sheet .desk-row >> nth=4",
+              "action": "click"
+            },
+            {
+              "selector": "dialog.desk-sheet .desk-row >> nth=2",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select the blue button to go back to the list.",
+          "do": [
+            {
+              "selector": "dialog.desk-sheet .desk-primary",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Above the groups, select the three dots.",
+          "do": [
+            {
+              "selector": "[data-testid=explorer-options]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=explorer-options]"
+        },
+        {
+          "text": "Set {explorer.browseBy} to {explorer.sender}.",
+          "do": [
+            {
+              "selector": "[data-testid=explorer-grouping]",
+              "action": "click"
+            },
+            {
+              "selector": "[role=option] >> nth=1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select a sender to see their email.",
+          "mark": "[data-testid=explorer-group-open] >> nth=2 >> .ios-unread-count"
+        }
+      ],
+      "expect": "[data-testid=explorer-view][data-grouping=sender] [data-testid=explorer-group-open]",
+      "shot": {
+        "id": "explorer",
+        "alt": "A folder in Explorer with one group for each sender, and the choice Browse by set to Sender",
+        "clip": [
+          258,
+          0,
+          742,
+          560
+        ]
+      },
+      "after": "Tick a group to select all its email at once, for example to [move or delete it](move-archive-delete). To go back to the normal list, choose {explorer.list} in step 2."
+    }
+  ],
+  "notes": [
+    "{insights.title} counts the email MailVault knows on this device. The numbers can be lower than on your mail server.",
+    "Trash, junk and drafts are not counted.",
+    "Groups in {explorer.name} hold the email that is loaded. If there is more, {explorer.loadMore} appears at the bottom.",
+    "{explorer.name} stays on for every folder until you switch back."
+  ],
+  "problems": [
+    [
+      "{insights.noMail}",
+      "Choose a longer {insights.range} or another account."
+    ],
+    [
+      "{insights.failed}",
+      "Select {insights.refresh}."
+    ],
+    [
+      "{insights.partial}",
+      "Open the folders you need so that MailVault loads them, then select {insights.refresh}."
+    ]
+  ],
+  "related": [
+    "contacts",
+    "unsubscribe",
+    "search",
+    "select-and-bulk"
+  ],
+  "evidence": [
+    "src/components/insights/InsightsPage.jsx: one account, range, direction, three tabs",
+    "src/components/insights/SenderMap.jsx: the map is drawn from 480 px width, so the phone has the list",
+    "src-core/src/insights_model.rs: drafts, trash and junk excluded; automated senders",
+    "src-mobile-engine/src/insights.rs: same model over the headers of the phone's window",
+    "src-daemon/src/handlers/insights.rs: header cache and vault, no account type check",
+    "src/components/ExplorerView.jsx: groups from loaded email, options behind the three dots",
+    "src/ui/mail/ListTools.jsx: Filters and view > View > Explorer, applied by the main button",
+    "src/stores/settingsStore.js emailListView: one saved choice for all folders",
+    "src/data/premiumFeatures.js: neither is listed, so free"
+  ]
+}

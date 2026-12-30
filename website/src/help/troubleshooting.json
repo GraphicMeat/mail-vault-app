@@ -1,0 +1,224 @@
+{
+  "slug": "troubleshooting",
+  "summary": "Find out why email does not arrive or send, and tell the developer when something is wrong.",
+  "for": "MailVault shows a warning, does not get new email, or does something you did not expect.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "error",
+    "not working",
+    "no new email",
+    "cannot connect",
+    "offline",
+    "password missing",
+    "log",
+    "bug",
+    "support",
+    "contact",
+    "update",
+    "crash",
+    "keychain"
+  ],
+  "tasks": [
+    {
+      "id": "connect",
+      "title": "Fix an account that does not connect",
+      "intro": "The sidebar then shows a warning under the account. On the phone, select the three lines at the top left to see it.",
+      "steps": [
+        {
+          "text": "Read the warning. For more, select {sidebar.details}."
+        },
+        {
+          "text": "Select the action beside it: {common.retry}, {sidebar.enterPassword} or {sidebar.reconnect}."
+        },
+        {
+          "text": "If the warning stays, look for it in this table."
+        }
+      ],
+      "table": {
+        "head": [
+          "You see",
+          "Do this"
+        ],
+        "rows": [
+          [
+            "{sidebar.passwordMissing}",
+            "Type the password again. iCloud, Yahoo and AOL need an [app password](add-account)."
+          ],
+          [
+            "{sidebar.signInRequired}",
+            "Sign in again on the page of Google or Microsoft."
+          ],
+          [
+            "{sidebar.conn.auth}",
+            "Check the password on the website of your email provider first."
+          ],
+          [
+            "{sidebar.conn.throttled}",
+            "Your email comes back by itself. Large Gmail downloads can take several days."
+          ],
+          [
+            "No answer from the mail server",
+            "Turn off the VPN for a moment, or try another network."
+          ],
+          [
+            "{sidebar.conn.tls}",
+            "Correct it in {settings.section.settings} > {settings.tab.accounts} > {settings.accounts.sectionConnection}."
+          ]
+        ]
+      }
+    },
+    {
+      "id": "waiting",
+      "title": "Finish an action that is stuck",
+      "route": "settings=daemon&thread=none",
+      "devices": [
+        "computer"
+      ],
+      "intro": "A delete, a move or a read mark waits when the mail server does not answer. MailVault tries again by itself.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Select {settings.tab.diagnostics}."
+        },
+        {
+          "text": "Find {settings.pendingActions.title}."
+        },
+        {
+          "text": "Select {settings.pendingActions.retryNow}, or cancel an action that never succeeds."
+        }
+      ],
+      "expect": "button:has-text(\"{settings.pendingActions.retryNow}\")"
+    },
+    {
+      "id": "report",
+      "title": "Report a bug",
+      "route": "settings=help&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.help}."
+        },
+        {
+          "text": "Select {settings.help.reportBug2}.",
+          "do": [
+            {
+              "selector": "button:has-text(\"{settings.help.reportBug2}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {sidebar.compose} beside {bugReport.emailDeveloper}. Only the developer reads it.",
+          "mark": "[data-testid=bug-option-email] button",
+          "markAt": "above"
+        },
+        {
+          "text": "Write what you did, what you expected and what happened. Then send it."
+        }
+      ],
+      "expect": "[data-testid=bug-option-email]",
+      "shot": {
+        "id": "report",
+        "alt": "The window Report a bug or suggest a feature, with five ways to get help",
+        "clip": [
+          230,
+          0,
+          540,
+          640
+        ]
+      },
+      "after": "{bugReport.reportGithub} is public. Do not put private data or a log there."
+    },
+    {
+      "id": "log",
+      "title": "Copy the log",
+      "route": "settings=logs&thread=none",
+      "intro": "The log says what MailVault did. The developer may ask for it.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Select {settings.tab.diagnostics} > {settings.tab.logs}."
+        },
+        {
+          "text": "Do again what went wrong, then select {settings.logs.refresh}."
+        },
+        {
+          "text": "Select {viewer.copy} and paste the log in your email. On the computer you can also select {common.export}."
+        }
+      ],
+      "expect": "button:has-text(\"{settings.logs.refresh}\")",
+      "after": "{settings.logs.verbosity.standard} hides email addresses and subjects. {settings.logs.verbosity.verbose} shows them. Choose it only when the developer asks."
+    },
+    {
+      "id": "update",
+      "title": "Update MailVault",
+      "steps": [],
+      "intro": "A newer version may already have the fix.",
+      "table": {
+        "head": [
+          "Your device",
+          "Where to look"
+        ],
+        "rows": [
+          [
+            "Mac",
+            "The MailVault menu at the top of the screen > {menu.check_updates}"
+          ],
+          [
+            "Windows",
+            "The MailVault icon beside the clock > {menu.check_updates}"
+          ],
+          [
+            "Linux",
+            "{menu.file_submenu} > {menu.check_updates}"
+          ],
+          [
+            "iPhone, Android, Mac App Store",
+            "The app store updates MailVault"
+          ]
+        ]
+      }
+    }
+  ],
+  "notes": [
+    "Close MailVault completely and open it again. This starts the part that gets your email again too, unless {settings.daemon.alwaysOn.label} is on.",
+    "If only search misses an email, see [Search your email](search)."
+  ],
+  "problems": [
+    [
+      "{offlineBanner.title}",
+      "Connect to the internet. You can go on reading saved email."
+    ],
+    [
+      "{keychainGate.title}",
+      "Mac only. Select {keychainGate.unlock}, type the password of your Mac and choose Always Allow."
+    ],
+    [
+      "{spellcheck.spellcheckNeedsDictionary}",
+      "Linux only. Install a dictionary with the command in that window, then restart MailVault."
+    ],
+    [
+      "{update.failedInstallUpdate}",
+      "Download the new version from the MailVault website and install it."
+    ]
+  ],
+  "related": [
+    "add-account",
+    "settings",
+    "vault-and-offline",
+    "notifications"
+  ],
+  "evidence": [
+    "src/components/Sidebar.jsx ConnectionErrorCard: the warnings and their actions; the phone shows the same sidebar in its drawer",
+    "src/utils/connectionError.js STATUS_BY_CODE",
+    "src/components/settings/PendingActionsSettings.jsx; settingsManifest.js MOBILE_PAGE_LABELS.daemon: the phone page name",
+    "src/components/BugReportDialog.jsx, src/components/settings/HelpSettings.jsx",
+    "src/components/settings/LogsSettings.jsx: last 500 lines; no export on the phone",
+    "src-tauri/src/menu.rs, src-tauri/src/tray.rs: Check for Updates in the app menu (Mac), the tray (Windows, Linux) and File (Linux); not in the App Store build",
+    "src/components/SpellcheckHelpDialog.jsx, src/i18n/locales/en.json keychainGate"
+  ]
+}

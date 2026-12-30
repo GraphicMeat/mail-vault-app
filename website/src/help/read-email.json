@@ -1,0 +1,264 @@
+{
+  "slug": "read-email",
+  "summary": "Open an email, see who it went to, and change how it looks: beside or below the list, larger, light or dark.",
+  "for": "You want to read comfortably, or see the details that a normal view leaves out.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "open email",
+    "reading pane",
+    "text size",
+    "bigger text",
+    "zoom",
+    "dark mode email",
+    "view source",
+    "headers",
+    "print",
+    "mark as read",
+    "new window",
+    "recipients"
+  ],
+  "tasks": [
+    {
+      "id": "open",
+      "title": "Open an email",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Select the email in the list. On the phone, it fills the screen.",
+          "do": [
+            {
+              "selector": "[data-testid=email-row]:has-text(\"Sunday lunch\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "To see everyone it went to, select the small arrow beside the date.",
+          "do": [
+            {
+              "selector": "[data-testid=header-toggle] >> nth=0",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=header-toggle] >> nth=0",
+          "markAt": "above"
+        },
+        {
+          "text": "Select an action, such as {emailActionBar.reply}. The three dots show the rest.",
+          "mark": "[data-mail-reader] .quick-actions-trigger >> nth=0",
+          "markAt": "above"
+        },
+        {
+          "text": "Select the × at the top to close the email."
+        }
+      ],
+      "expect": "[data-testid=header-toggle][aria-expanded=true]",
+      "shot": {
+        "id": "open",
+        "alt": "An open email with its subject, sender, recipients, actions and text",
+        "clip": [
+          256,
+          0,
+          744,
+          640
+        ],
+        "before": [
+          {
+            "selector": "[data-testid=header-toggle] >> nth=0",
+            "action": "click"
+          }
+        ]
+      },
+      "after": "The colored line under the subject says [where the email is kept](vault-and-offline)."
+    },
+    {
+      "id": "theme",
+      "title": "Switch one email to light or dark",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "In the open email, select the three dots.",
+          "do": [
+            {
+              "selector": "[data-testid=email-row]:has-text(\"Sunday lunch\") >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-mail-reader] .quick-actions-trigger >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {emailActionBar.dark} or {emailActionBar.light}.",
+          "mark": "[role=menuitem]:is([aria-label=\"{emailActionBar.dark}\"], [aria-label=\"{emailActionBar.light}\"])",
+          "markAt": "middle"
+        }
+      ],
+      "expect": "[role=menuitem]:is([aria-label=\"{emailActionBar.dark}\"], [aria-label=\"{emailActionBar.light}\"])",
+      "shot": {
+        "id": "menu",
+        "alt": "The menu of the open email, with actions such as Export, Source and Dark",
+        "before": [
+          {
+            "selector": "[role=menuitem]:is([aria-label=\"{emailActionBar.dark}\"], [aria-label=\"{emailActionBar.light}\"])",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ],
+        "clip": [
+          500,
+          0,
+          500,
+          640
+        ]
+      },
+      "after": "To set this for every email, use {settings.appearance.emailViewerTheme} in the settings below."
+    },
+    {
+      "id": "size",
+      "title": "Make text larger",
+      "route": "settings=appearance&section=text&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.appearance.appearance}."
+        },
+        {
+          "text": "Under {settings.text.size}, choose a size. It changes the whole app."
+        }
+      ],
+      "expect": "text=\"{settings.text.size}\"",
+      "after": "On the computer, you can also use `Ctrl` with `+`, `-` or `0`. On a Mac, use `Cmd`."
+    },
+    {
+      "id": "pane",
+      "title": "Move the open email below the list",
+      "devices": [
+        "computer"
+      ],
+      "route": "settings=appearance&section=window&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.appearance.appearance} > {settings.appearance.section.window}."
+        },
+        {
+          "text": "Under {workspace.readingPane}, choose {workspace.belowList}.",
+          "do": [
+            {
+              "selector": "[role=radio]:has-text(\"{workspace.belowList}\") >> visible=true",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "expect": "[role=radio]:has-text(\"{workspace.belowList}\")",
+      "after": "To change the size of the two parts, drag the line between them. To read in a separate window, select the three dots, then {common.open}."
+    },
+    {
+      "id": "source",
+      "title": "See the original source",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "In the open email, select the three dots.",
+          "do": [
+            {
+              "selector": "[data-testid=email-row]:has-text(\"Sunday lunch\") >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-mail-reader] .quick-actions-trigger >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {emailActionBar.source}. You see the text that the mail server sent, with every technical line.",
+          "do": [
+            {
+              "selector": "[role=menuitem][aria-label=\"{emailActionBar.source}\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Do the same again to go back."
+        }
+      ],
+      "expect": "[data-mail-reader]:has-text(\"MIME-Version\")"
+    }
+  ],
+  "notes": [
+    "MailVault cannot print. [Export the email](export), then print it from another app.",
+    "An email is marked as read three seconds after you open it. You can change that below.",
+    "Signatures and quoted text may be folded. Select the small button to see them.",
+    "Pictures from the internet may be held back. See [trackers and images](trackers-and-images).",
+    "Separate windows are on the computer only."
+  ],
+  "settings": [
+    [
+      "{settings.appearance.emailViewerTheme}",
+      "{settings.section.settings} > {settings.appearance.appearance} > {settings.appearance.section.colors}",
+      "Light, dark or like the app, for every email. Advanced."
+    ],
+    [
+      "{settings.behavior.markEmailsRead}",
+      "{settings.section.settings} > {settings.navigation.mailPreferences} > {generalSettings.behavior}",
+      "When an open email counts as read. Advanced."
+    ],
+    [
+      "{settings.appearance.signatureDisplay}",
+      "{settings.section.settings} > {settings.appearance.appearance} > {settings.appearance.section.reading}",
+      "Show or fold signatures. Advanced."
+    ]
+  ],
+  "shortcuts": [
+    [
+      "J",
+      "Open the next email"
+    ],
+    [
+      "K",
+      "Open the previous email"
+    ],
+    [
+      "Esc",
+      "Close the email"
+    ]
+  ],
+  "problems": [
+    [
+      "{viewer.couldnTLoadMessage}",
+      "Connect to the internet and select {viewer.tryAgain}."
+    ],
+    [
+      "{viewer.messageRemovedElsewhere}",
+      "The email was deleted or moved in another app. Look in the trash or [search](search) for it."
+    ]
+  ],
+  "related": [
+    "conversations",
+    "attachments",
+    "sender-checks",
+    "keyboard-shortcuts"
+  ],
+  "evidence": [
+    "src/components/EmailViewer.jsx: header toggle, custody band, action bar, theme override per email, open in window (not on the phone)",
+    "src/utils/quickActions.js reader entries: open, source, theme in the three dots menu",
+    "src/preview/transport.js maildir_read_raw_source to mobile.message.raw: the source works on the phone",
+    "src-tauri/src/zoom.rs, src/utils/zoomShortcut.js: window zoom with Cmd or Ctrl; not on the phone (src/preview/shell.js)",
+    "src/components/settings/settingsManifest.js: text size is in the regular settings; reading pane, viewer theme, mark as read and signatures are advanced",
+    "src/stores/settingsStore.js markAsReadMode delay, 3 seconds",
+    "No print command anywhere in src, src-tauri or src-tauri-mobile",
+    "src/utils/defaultShortcuts.js: j, k, Escape"
+  ]
+}

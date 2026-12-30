@@ -187,7 +187,7 @@
           "text": "Select {desk.hideFromInbox}.",
           "do": [
             {
-              "selector": "button:has-text(\"Hide from inbox\")",
+              "selector": "button:has-text(\"{desk.hideFromInbox}\")",
               "action": "click"
             }
           ]

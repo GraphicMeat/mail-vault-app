@@ -1,0 +1,155 @@
+{
+  "slug": "undo",
+  "summary": "You can take back a delete, a move or a snooze. If you turn on a delay, you can also take back an email you sent.",
+  "for": "You deleted the wrong email, or saw a mistake right after you sent one.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "unsend",
+    "recall email",
+    "take back",
+    "undelete",
+    "go back",
+    "shake",
+    "cancel sending",
+    "reverse",
+    "Cmd+Z"
+  ],
+  "tasks": [
+    {
+      "id": "action",
+      "title": "Undo a delete, move or snooze",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Delete, move or snooze an email. A line appears at the bottom.",
+          "do": [
+            {
+              "selector": ".quick-actions-trigger >> nth=1",
+              "action": "click"
+            },
+            {
+              "selector": "[role=menuitem][aria-label=\"{snooze.action}\"], [role=menuitem]:has-text(\"{snooze.action}\") >> nth=0",
+              "action": "press",
+              "value": "Enter"
+            },
+            {
+              "selector": "[data-testid=snooze-preset-tomorrow]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Within 8 seconds, select {undo.action} in that line.",
+          "mark": "[data-testid=undo-toast-button]",
+          "markAt": "above"
+        }
+      ],
+      "expect": "[data-testid=undo-toast-button]",
+      "shot": {
+        "id": "action",
+        "alt": "The inbox with a line at the bottom that says one message was snoozed, and an Undo button",
+        "clip": [
+          256,
+          300,
+          600,
+          340
+        ]
+      },
+      "after": "On the computer you can also press the keys below, even after the line is gone. This works until your next action."
+    },
+    {
+      "id": "shake",
+      "title": "Undo by shaking the phone",
+      "devices": [
+        "phone"
+      ],
+      "steps": [
+        {
+          "text": "While the line shows, shake the phone."
+        },
+        {
+          "text": "MailVault asks first. Select {undo.action}."
+        }
+      ]
+    },
+    {
+      "id": "delay",
+      "title": "Turn on undo for sent emails",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.mode.mail}. If {settings.mode.showAdvanced} is on, open {settings.navigation.mailPreferences} > {generalSettings.behavior}."
+        },
+        {
+          "text": "Under {settings.behavior.sendDelay}, choose a time from 15 seconds to 5 minutes."
+        }
+      ],
+      "after": "This is off at first, so emails go out immediately. With a delay, every email waits that long."
+    },
+    {
+      "id": "send",
+      "title": "Take back an email you sent",
+      "steps": [
+        {
+          "text": "After you send, a line at the bottom counts down."
+        },
+        {
+          "text": "Before it ends, select {undoSend.undo}. The email opens again."
+        },
+        {
+          "text": "Correct it and send it, or close it."
+        }
+      ],
+      "after": "When the time is over, the email is gone. No mail app can take it back from the receiver."
+    }
+  ],
+  "notes": [
+    "MailVault remembers one action. The next action replaces it.",
+    "If you delete an email from Trash, it is gone for good. The line then has no {undo.action}.",
+    "You can also undo marking as read and starring.",
+    "On the computer, moves in Outlook accounts on Microsoft Graph cannot be undone. On the phone, a delete or move becomes final sooner if you leave MailVault or delete or move another email.",
+    "If you quit MailVault on the computer during the delay, the email goes out when you open MailVault again. The phone sends it even if you close MailVault."
+  ],
+  "shortcuts": [
+    [
+      "Cmd+Z",
+      "Undo the last action (Mac)"
+    ],
+    [
+      "Ctrl+Z",
+      "Undo the last action (Windows, Linux)"
+    ]
+  ],
+  "problems": [
+    [
+      "{mobile.undoSend.tooLate}",
+      "The delay was over. Write to the receiver again. A longer {settings.behavior.sendDelay} gives you more time."
+    ],
+    [
+      "{mobile.undoSend.saveFailed}",
+      "MailVault could not save the email, so it goes out. Make space on the phone."
+    ]
+  ],
+  "related": [
+    "move-archive-delete",
+    "send-later",
+    "snooze",
+    "compose"
+  ],
+  "evidence": [
+    "src/components/UndoToast.jsx, src/stores/slices/undoSlice.js UNDO_TOAST_MS: 8 seconds, one action",
+    "src/services/workflows/messageMutations.js setDeleteUndo, applyFlagToTargets, moveEmails: what can be undone, no undo for Graph moves",
+    "src/hooks/app/useAppShortcuts.js undo: the keys",
+    "src/preview/workspace.js hold: the phone waits before it deletes or moves",
+    "src/preview/shake.js: shaking asks first",
+    "src/components/settings/views/BehaviorView.jsx SEND_DELAY_OPTIONS: off, 15 seconds to 5 minutes",
+    "src/stores/slices/composeSlice.js holdSend: the delayed email is held in the open app",
+    "src/preview/compose.js submit, takeBack: the phone outbox holds it"
+  ]
+}

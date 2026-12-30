@@ -36,7 +36,7 @@
           "text": "Select {snooze.action}.",
           "do": [
             {
-              "selector": "[role=menuitem][aria-label=Snooze], [role=menuitem]:has-text(\"Snooze\") >> nth=0",
+              "selector": "[role=menuitem][aria-label=\"{snooze.action}\"], [role=menuitem]:has-text(\"{snooze.action}\") >> nth=0",
               "action": "press",
               "value": "Enter"
             }
@@ -94,7 +94,7 @@
           "text": "Above the list, select the tick box icon.",
           "do": [
             {
-              "selector": "button[aria-label=\"Select messages\"]",
+              "selector": "button[aria-label=\"{desk.selectMessages}\"]",
               "action": "click"
             }
           ]

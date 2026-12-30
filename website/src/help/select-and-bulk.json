@@ -1,0 +1,337 @@
+{
+  "slug": "select-and-bulk",
+  "summary": "Select several emails, then mark, move, archive or delete them together.",
+  "for": "You have many emails to deal with, and you do not want to open the menu of each one.",
+  "plan": "Free. Archiving and deleting from the server in one step is Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "multi select",
+    "select all",
+    "bulk delete",
+    "mass delete",
+    "batch",
+    "checkbox",
+    "delete all emails from one sender",
+    "delete old emails",
+    "mark all as read"
+  ],
+  "tasks": [
+    {
+      "id": "rows",
+      "title": "Select emails one by one",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Above the list, select the tick box icon.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{desk.selectMessages}\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select each email. Select it again to leave it out.",
+          "do": [
+            {
+              "selector": ".ios-row >> nth=1",
+              "action": "click"
+            },
+            {
+              "selector": ".ios-row >> nth=2",
+              "action": "click"
+            }
+          ],
+          "mark": ".ios-row >> nth=1 >> .ios-check",
+          "markAt": "above"
+        },
+        {
+          "text": "In the bar of actions, select what to do. The three dots hold more actions.",
+          "mark": "[data-testid=selection-action-bar] button >> nth=0",
+          "markAt": "above"
+        },
+        {
+          "text": "To stop, select the × in the bar, then {common.done} above the list."
+        }
+      ],
+      "expect": "[data-testid=selection-action-bar] .quick-actions-trigger",
+      "shot": {
+        "id": "rows",
+        "alt": "Two emails selected in the list, and the bar at the bottom with the number of emails and the actions",
+        "clip": [
+          95,
+          0,
+          585,
+          640
+        ]
+      },
+      "after": "On the computer, hold Shift and select a second email to select every email between the two."
+    },
+    {
+      "id": "all",
+      "title": "Select every email shown",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Above the list, select the tick box icon.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{desk.selectMessages}\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select the first button above the list. It says how many emails it selects.",
+          "do": [
+            {
+              "selector": ".desk-edit-bar button >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose an action in the bar."
+        }
+      ],
+      "expect": "[data-testid=selection-action-bar]",
+      "after": "A large folder may show only part of its email. To choose which emails are shown first, [search](search) or use the filters."
+    },
+    {
+      "id": "sender",
+      "title": "Select by sender",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Above the list, select the icon with the sliders, then {desk.view}.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{desk.filtersAndView}\"]",
+              "action": "click"
+            },
+            {
+              "selector": "dialog.desk-sheet .desk-row >> nth=4",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {workspace.senders}, then the blue button.",
+          "do": [
+            {
+              "selector": "dialog.desk-sheet .desk-row >> nth=1",
+              "action": "click"
+            },
+            {
+              "selector": "dialog.desk-sheet .desk-primary",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Above the list, select the tick box icon.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{desk.selectMessages}\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Tick a sender to select all the emails shown from that sender.",
+          "do": [
+            {
+              "selector": ".desk-sender-selection input >> nth=1",
+              "action": "click"
+            }
+          ],
+          "mark": ".desk-sender-selection label >> nth=1",
+          "markAt": "above"
+        },
+        {
+          "text": "Choose an action in the bar."
+        }
+      ],
+      "expect": "[data-testid=selection-action-bar]",
+      "shot": {
+        "id": "sender",
+        "alt": "The list grouped by sender with a tick box beside each sender, one of them ticked",
+        "clip": [
+          95,
+          0,
+          585,
+          640
+        ]
+      },
+      "after": "To see the normal list again, select the × on {workspace.senders} above the list."
+    },
+    {
+      "id": "date",
+      "title": "Select by date",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Above the list, select the tick box icon.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{desk.selectMessages}\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {desk.byDate}.",
+          "do": [
+            {
+              "selector": ".desk-edit-bar button >> nth=1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select one or more years. {desk.recent} and {search.dateRange} offer shorter periods.",
+          "do": [
+            {
+              "selector": "dialog.desk-sheet .desk-date-years button >> nth=0",
+              "action": "click"
+            }
+          ],
+          "mark": "dialog.desk-sheet .desk-date-years button >> nth=0",
+          "markAt": "above"
+        },
+        {
+          "text": "Select the blue button. It says how many emails it selects.",
+          "mark": "dialog.desk-sheet .desk-primary",
+          "markAt": "above"
+        },
+        {
+          "text": "Choose an action in the bar."
+        }
+      ],
+      "expect": "dialog.desk-sheet .desk-date-years button[aria-pressed=true]",
+      "shot": {
+        "id": "date",
+        "alt": "The Select by date panel with a button for each year, one year chosen, and the number of emails",
+        "clip": [
+          500,
+          0,
+          500,
+          640
+        ]
+      }
+    },
+    {
+      "id": "folder",
+      "title": "Change a whole folder",
+      "intro": "Computer only. This also reaches email the list does not show yet.",
+      "devices": [
+        "computer"
+      ],
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Open the folder. Do not use {sidebar.allInboxes} for this."
+        },
+        {
+          "text": "Above the list, select the tick box icon.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{desk.selectMessages}\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {desk.byDate}, then {bulk.ops.bulkEmailOperations}.",
+          "do": [
+            {
+              "selector": ".desk-edit-bar button >> nth=1",
+              "action": "click"
+            },
+            {
+              "selector": "dialog.desk-sheet .desk-load-all",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose a year, a period or {bulk.ops.all}, then {common.next}.",
+          "do": [
+            {
+              "selector": "[role=dialog] button:text-is(\"{bulk.ops.all}\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose what to do, then confirm."
+        }
+      ],
+      "expect": "[role=dialog] button:has-text(\"{common.next}\"):not([disabled])",
+      "after": "You can close the window and keep working. MailVault shows the progress."
+    }
+  ],
+  "notes": [
+    "A selected conversation counts every email in it. The bar shows both numbers.",
+    "{rowMenu.moveFolder} works only when all the emails belong to one account.",
+    "An action that cannot be used on every selected email stays gray.",
+    "Most phones show only one or two actions in the bar. The rest are under the three dots."
+  ],
+  "settings": [
+    [
+      "{quickActions.surface.selection}",
+      "{settings.section.settings} > {settings.appearance.appearance} > {quickActions.title}",
+      "The actions in the bar and their order. Advanced setting: turn on {settings.mode.showAdvanced}."
+    ]
+  ],
+  "shortcuts": [
+    [
+      "X",
+      "Select the open email"
+    ],
+    [
+      "⌘ A",
+      "Select every email shown. Ctrl A on Windows and Linux."
+    ],
+    [
+      "⌘ D",
+      "Clear the selection. Ctrl D on Windows and Linux."
+    ]
+  ],
+  "problems": [
+    [
+      "{bulk.ops.nothingFoundRange}",
+      "Choose another period, or open the folder first so its list can load."
+    ],
+    [
+      "{bulk.ops.chooseBackupFolderFirst}",
+      "[Set up a backup folder](backup), then choose this action again."
+    ],
+    [
+      "{desk.noEmailsMatchTheseDates}",
+      "Choose other dates. In the same panel, {explorer.loadMore} brings in older email."
+    ]
+  ],
+  "related": [
+    "move-archive-delete",
+    "cleanup",
+    "quick-actions",
+    "tags"
+  ],
+  "evidence": [
+    "src/ui/mail/ListActions.jsx DeskSelect, ListEditBar: tick box icon, Select shown, By date, Done",
+    "src/hooks/emailList/useShiftSelect.js: Shift selects the rows between",
+    "src/ui/mail/ListTools.jsx modes; src/ui/mail/SenderSelection.jsx: tick a sender",
+    "src/ui/mail/DateSelection.jsx: years, recent, date range over the emails shown; onBulk is null on the phone (EmailList.jsx)",
+    "src/components/BulkOperationsModal.jsx: reads the whole cached folder except in All Inboxes; PREMIUM_ACTIONS archive_and_delete, archive_backup_delete",
+    "src/utils/quickActionAvailability.js: moveTarget needs one account; the selection bar disables, never hides",
+    "src/stores/slices/selectionSlice.js getSelectionSummary: emails and conversations",
+    "src/hooks/app/useAppShortcuts.js, src/utils/defaultShortcuts.js: x, Meta+a, Meta+d; useKeyboardShortcuts.js ctrlAsMeta"
+  ]
+}

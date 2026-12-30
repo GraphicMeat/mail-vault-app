@@ -1,0 +1,203 @@
+{
+  "slug": "export",
+  "summary": "Save an email or a whole conversation as a picture, a web page or an email file.",
+  "for": "You want to send an email to someone, keep it outside MailVault, or show it without names and addresses.",
+  "plan": "The email file (.eml) is free. The picture and the web page are Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "save email",
+    "screenshot",
+    "png",
+    "html",
+    "eml",
+    "save as file",
+    "share",
+    "image",
+    "redact",
+    "hide names"
+  ],
+  "tasks": [
+    {
+      "id": "picture",
+      "title": "Save an email as a picture or web page",
+      "intro": "Premium.",
+      "steps": [
+        {
+          "text": "On the email's row, select {quickActions.title} (the three dots).",
+          "do": [
+            {
+              "selector": ".quick-actions-trigger >> nth=1",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {common.export}.",
+          "do": [
+            {
+              "selector": "[role=menuitem][aria-label=\"{common.export}\"], [role=menuitem]:text-is(\"{common.export}\"), [role=menuitem]:has(:text-is(\"{common.export}\")) >> nth=0",
+              "action": "press",
+              "value": "Enter"
+            }
+          ]
+        },
+        {
+          "text": "Choose {export.dialog.formatImageLabel} for a picture, or {export.dialog.formatHtmlLabel} for one file that opens in any browser."
+        },
+        {
+          "text": "Choose what goes in. {export.dialog.mirrorRemoteContent} downloads the pictures, so the file also works without internet."
+        },
+        {
+          "text": "Select {common.export} and choose a place. On the phone, the share sheet opens instead."
+        }
+      ],
+      "after": "Downloading pictures can tell the sender that the email was opened. Turn off {export.dialog.mirrorRemoteContent} to avoid that.",
+      "route": "thread=none",
+      "expect": "[role=radiogroup]:has(input[name=mv-export-format])"
+    },
+    {
+      "id": "conversation",
+      "title": "Save a whole conversation",
+      "intro": "Premium.",
+      "steps": [
+        {
+          "text": "Open the conversation.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{desk.threadOptions}\"]",
+              "action": "waitFor"
+            }
+          ]
+        },
+        {
+          "text": "At the top, select {desk.threadOptions} (the three dots), then {email.thread.exportThread}.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"{desk.threadOptions}\"]",
+              "action": "click"
+            },
+            {
+              "selector": "text=\"{email.thread.exportThread}\"",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "For a picture, choose {export.dialog.layoutSingleLabel} or {export.dialog.layoutSeparateLabel}. {export.dialog.formatHtmlLabel} puts all emails in one file."
+        },
+        {
+          "text": "Select {common.export}."
+        }
+      ],
+      "route": "thread=launch",
+      "expect": "input[name=mv-export-layout] >> nth=0"
+    },
+    {
+      "id": "eml",
+      "title": "Save the original email file",
+      "intro": "Free. The email must be in your vault. If it is not, [save it there](vault-and-offline) first.",
+      "steps": [
+        {
+          "text": "On the email's row, select {quickActions.title} (the three dots)."
+        },
+        {
+          "text": "Select {rowMenu.exportEml} and choose a place. On the phone, the share sheet opens instead."
+        }
+      ],
+      "after": "The .eml file is the exact email with its attachments. Other mail apps can open it. For several emails, select them and use the same choice in the bar."
+    },
+    {
+      "id": "redact",
+      "title": "Hide names and addresses",
+      "intro": "Premium. For the picture and the web page.",
+      "steps": [
+        {
+          "text": "In the export window, turn on {export.dialog.redactLabel}.",
+          "do": [
+            {
+              "selector": ".quick-actions-trigger >> nth=1",
+              "action": "click"
+            },
+            {
+              "selector": "[role=menuitem][aria-label=\"{common.export}\"], [role=menuitem]:text-is(\"{common.export}\"), [role=menuitem]:has(:text-is(\"{common.export}\")) >> nth=0",
+              "action": "press",
+              "value": "Enter"
+            },
+            {
+              "selector": "[role=radiogroup]:has(input[name=mv-export-format])",
+              "action": "waitFor"
+            },
+            {
+              "selector": "[role=radiogroup]:has(input[name=mv-export-format]) ~ * label:has-text(\"{export.dialog.redactLabel}\") input",
+              "action": "press",
+              "value": "Space"
+            }
+          ],
+          "mark": "[role=radiogroup]:has(input[name=mv-export-format]) ~ * label:has-text(\"{export.dialog.redactLabel}\") input",
+          "markAt": "above"
+        },
+        {
+          "text": "For a picture, choose {export.dialog.redactStyleBlur} or {export.dialog.redactStyleBar}.",
+          "do": [
+            {
+              "selector": "label:has(input[name=mv-export-redact-style][value=bar])",
+              "action": "click"
+            }
+          ],
+          "mark": "label:has(input[name=mv-export-redact-style][value=bar])"
+        },
+        {
+          "text": "Read the preview from top to bottom before you save. MailVault can miss something."
+        }
+      ],
+      "after": "MailVault looks for names, email addresses, phone numbers and postal addresses. It does not look inside pictures or attachments.",
+      "route": "thread=none",
+      "expect": "label:has(input[name=mv-export-redact-style])",
+      "shot": {
+        "id": "redact",
+        "alt": "The export window with names and addresses hidden, and the choice between blur and black bars",
+        "clip": [
+          36,
+          36,
+          928,
+          570
+        ]
+      }
+    }
+  ],
+  "notes": [
+    "{export.social.formatLabel} makes a picture of one email with a colored background, for posting. There you can also select single words to hide them.",
+    "Attachments are saved beside a picture, as files of their own.",
+    "To save everything at once, see [Back up your email](backup)."
+  ],
+  "problems": [
+    [
+      "{export.dialog.messageCouldExported}",
+      "Open the email once with an internet connection. Then try again."
+    ],
+    [
+      "{selection.exportNothing}",
+      "Scroll until the selected emails are visible, then export again."
+    ]
+  ],
+  "related": [
+    "attachments",
+    "read-email",
+    "backup",
+    "privacy"
+  ],
+  "evidence": [
+    "src/components/export/ExportFormatTabs.jsx, ExportFilesPanel.jsx: formats, choices, defaults in useExportOptions.js",
+    "src/stores/exportStore.js openExport: Premium, else the samples",
+    "src/services/workflows/exportEml.js: only mail in the vault, original bytes, no Premium check",
+    "src/services/export/exportSaver.js ARIA_PHONE: share sheet, attachments beside a picture are reported unwritten",
+    "src/components/email/ThreadView.jsx exportThread",
+    "src/components/export/SocialExportPanel.jsx: words to hide; shown on the phone too"
+  ]
+}

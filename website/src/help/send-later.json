@@ -1,0 +1,229 @@
+{
+  "slug": "send-later",
+  "summary": "Write an email now and let MailVault send it later. You can pick a date, a time and a time zone.",
+  "for": "You write in the evening and want the email to arrive in the morning. Or the receiver lives in another time zone.",
+  "plan": "A wait of up to 5 minutes is free. A longer wait or a set time is Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "schedule email",
+    "scheduled send",
+    "delay sending",
+    "timed email",
+    "send tomorrow",
+    "time zone",
+    "delivery time",
+    "outbox"
+  ],
+  "tasks": [
+    {
+      "id": "at",
+      "title": "Send at a date and time",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Write the email and add the receiver.",
+          "do": [
+            {
+              "selector": ":is(.sidebar-compose > button, .compact-compose) >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=compose-to]",
+              "action": "fill",
+              "value": "nell@smokehouse.design,"
+            },
+            {
+              "selector": "[data-testid=compose-subject]",
+              "action": "fill",
+              "value": "Proofs for Friday"
+            },
+            {
+              "selector": ".compose-editor .ProseMirror",
+              "action": "fill",
+              "value": "Hi Nell, the proofs are ready."
+            }
+          ]
+        },
+        {
+          "text": "Select the small arrow beside {compose.send}.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-schedule-toggle]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {compose.later.tabAt}.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-later-tab-at]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=compose-later-tab-at]",
+          "markAt": "above"
+        },
+        {
+          "text": "Enter the date and time, or select {scheduled.picker.presetTomorrow}.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-schedule-preset-tomorrow]",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=compose-schedule-time]",
+          "markAt": "middle"
+        },
+        {
+          "text": "Check the time zone. MailVault can suggest the zone of the receiver.",
+          "mark": ":is([data-testid=compose-schedule-tz] svg, [data-testid=compose-schedule-tz] + svg, [data-testid=compose-schedule-tz] ~ button svg, *:has(> [data-testid=compose-schedule-tz]) svg.lucide-chevron-down) >> visible=true >> nth=0",
+          "markAt": "middle"
+        },
+        {
+          "text": "Select {scheduled.compose.submit}. This only sets the time."
+        },
+        {
+          "text": "Select {compose.scheduleSend}. The email now waits."
+        }
+      ],
+      "expect": "[data-testid=compose-schedule-submit]",
+      "shot": {
+        "id": "at",
+        "alt": "The Send later panel with a date and time, a time zone, two suggested times and the Schedule button",
+        "clip": [
+          440,
+          120,
+          560,
+          440
+        ]
+      },
+      "after": "To send right away instead, select the cross beside the planned time before step 7."
+    },
+    {
+      "id": "in",
+      "title": "Send after a short wait",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Write the email and select the small arrow beside {compose.send}.",
+          "do": [
+            {
+              "selector": ":is(.sidebar-compose > button, .compact-compose) >> visible=true >> nth=0",
+              "action": "click"
+            },
+            {
+              "selector": "[data-testid=compose-to]",
+              "action": "fill",
+              "value": "nell@smokehouse.design,"
+            },
+            {
+              "selector": "[data-testid=compose-subject]",
+              "action": "fill",
+              "value": "Proofs for Friday"
+            },
+            {
+              "selector": ".compose-editor .ProseMirror",
+              "action": "fill",
+              "value": "Hi Nell, the proofs are ready."
+            },
+            {
+              "selector": "[data-testid=compose-schedule-toggle]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {compose.later.tabIn}.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-later-tab-in]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select one of the times, or enter hours and minutes. The longest wait is 24 hours.",
+          "do": [
+            {
+              "selector": "[data-testid=compose-later-chip-5]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {scheduled.compose.submit}, then {compose.scheduleSend}."
+        }
+      ],
+      "expect": "[data-testid=compose-schedule-submit]"
+    },
+    {
+      "id": "manage",
+      "title": "Change or cancel a scheduled email",
+      "steps": [
+        {
+          "text": "In the sidebar, select {scheduled.sidebar.label}."
+        },
+        {
+          "text": "To change the text, select the email. The old version stays scheduled until you schedule the new one."
+        },
+        {
+          "text": "To change only the time, select the clock beside it."
+        },
+        {
+          "text": "To cancel it, select the cross. To send it now, select the paper plane."
+        }
+      ],
+      "after": "Without Premium you can still send or cancel what waits here, but not change it."
+    }
+  ],
+  "notes": [
+    "On the computer, MailVault sends while it is closed only if {settings.daemon.alwaysOn.label} is on. If not, the email goes out when you next open MailVault.",
+    "On the phone, you can plan at most 24 hours ahead. For a later time, use the computer.",
+    "The phone sends when it next lets MailVault run, so the email can go out late.",
+    "A scheduled email waits on this device only. You do not see it on your other devices or in other mail apps."
+  ],
+  "settings": [
+    [
+      "{settings.daemon.alwaysOn.label}",
+      "{settings.section.settings} > {settings.tab.diagnostics} > {settings.tab.daemon}",
+      "Send while MailVault is closed. Computer only, and an advanced setting: turn on {settings.mode.showAdvanced} to see it."
+    ]
+  ],
+  "problems": [
+    [
+      "{scheduled.picker.pastTime}",
+      "Choose a later time. Check the time zone too."
+    ],
+    [
+      "{outbox.mayNotHaveSent}",
+      "The connection broke while sending. Look in the Sent folder before you send it again."
+    ],
+    [
+      "{scheduled.errors.accountGone}",
+      "Add the account again, or cancel the email."
+    ]
+  ],
+  "related": [
+    "undo",
+    "compose",
+    "follow-up",
+    "snooze"
+  ],
+  "evidence": [
+    "src/components/scheduled/SendLater.jsx: the two tabs, the times, arming only",
+    "src/components/scheduled/SchedulePicker.jsx: presets, time zone suggestion, past time",
+    "src/components/scheduled/ScheduledFolderModal.jsx: edit, reschedule, cancel, send now",
+    "src-core/src/send/schedule.rs: free up to 5 minutes",
+    "src-daemon/src/scheduled_send_worker.rs: sending in the background",
+    "src-mobile-engine/src/compose.rs schedule_check: 24 hour limit on the phone",
+    "src-mobile-engine/src/outbox.rs: the phone holds the email",
+    "src/data/premiumFeatures.js: scheduled send is Premium"
+  ]
+}
