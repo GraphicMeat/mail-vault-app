@@ -3,6 +3,7 @@ import { Check, MousePointer2, Sparkles, Undo2 } from 'lucide-react';
 import '../../styles/tips.css';
 import { useLifecycleStore } from '../../stores/lifecycleStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { shortcutText } from '../../utils/shortcutParts';
 import { storeSells } from '../../utils/buildFlags';
 import { PremiumOffer } from '../PremiumOffer';
 import { useT } from '../../i18n/index.js';
@@ -92,7 +93,7 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
                     </span>
                   )}
                   {(refusal || option.hintKey) && (
-                    <span className={`text-xs text-mail-text-muted${group.columns ? ' order-last basis-full' : ''}`}>{refusal ? t(refusal) : t(option.hintKey, hintVars)}</span>
+                    <span className={`text-xs text-mail-text-muted${group.columns ? ' order-last basis-full' : ''}`}>{refusal ? t(refusal) : shortcutText(t(option.hintKey, hintVars))}</span>
                   )}
                   {on && <Check size={15} aria-hidden="true" className="ml-auto self-center shrink-0 text-mail-accent-text" />}
                 </span>

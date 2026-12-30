@@ -25,7 +25,7 @@ describe('ReplyToAlertIcon', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('renders an AlertTriangle button when mismatch is provided', () => {
+  it('shows the mark the legend and its dialog show', () => {
     render(
       <ReplyToAlertIcon
         mismatch={{ fromDomain: 'bank.com', replyToAddress: 'x@evil.ru', replyToDomain: 'evil.ru' }}
@@ -33,7 +33,7 @@ describe('ReplyToAlertIcon', () => {
     );
     const button = screen.getByRole('button');
     expect(button).toBeTruthy();
-    expect(button.querySelector('[data-icon="AlertTriangle"]')).toBeTruthy();
+    expect(button.querySelector('[data-icon="CornerUpLeft"]')).toBeTruthy();
   });
 
   it('opens modal with domain details on click', () => {

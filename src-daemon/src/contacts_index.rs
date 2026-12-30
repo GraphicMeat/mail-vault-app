@@ -117,6 +117,8 @@ pub struct ContactsState {
     inner: Mutex<InnerState>,
     data_dir: PathBuf,
     db: Mutex<Option<Arc<mailvault_core::custody::SharedConn>>>,
+    /// The address book as last read, for a keystroke that finds the custody database busy.
+    pub(crate) book: Mutex<mailvault_core::people::seen::Book>,
 }
 #[cfg(test)]
 static FLUSH_GATES: crate::test_gates::Gates<PathBuf> = crate::test_gates::Gates::new();
@@ -145,6 +147,7 @@ impl ContactsState {
             }),
             data_dir,
             db: Mutex::new(None),
+            book: Mutex::default(),
         })
     }
 

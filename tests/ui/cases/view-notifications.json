@@ -1,7 +1,7 @@
 {
   "title": "A saved view is kept from notifying",
   "covers": {
-    "src/components/settings/NotificationSettings.jsx": "1-6fee6777322b604a3e91",
+    "src/components/settings/NotificationSettings.jsx": "1-892a35047932c3e7480d",
     "setting/notifyPolicy.views.title": "settings=mail-preferences&section=notifications"
   },
   "desktop": {

@@ -172,7 +172,7 @@ export function AiComposeActions({ actions = Object.keys(ACTIONS), accountIds = 
                 {t(cfg.labelKey)}
               </button>
               {toneOpenFor === actionId && (
-                <div className="absolute z-10 mt-1 flex flex-col gap-0.5 rounded-md border border-mail-border bg-mail-bg p-1 shadow-lg">
+                <div className="absolute z-50 mt-1 flex flex-col gap-0.5 rounded-md border border-mail-border bg-mail-bg p-1 shadow-lg">
                   {cfg.tones.map(tone => (
                     <button
                       key={tone}

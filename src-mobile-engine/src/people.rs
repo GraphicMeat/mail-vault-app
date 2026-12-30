@@ -78,12 +78,17 @@ fn open_conn(engine: &Engine) -> Result<Connection, RpcError> {
     Ok(conn)
 }
 
-pub(crate) fn with<T>(engine: &Engine, f: impl FnOnce(&Connection) -> Result<T, RpcError>) -> Result<T, RpcError> {
+fn with<T>(engine: &Engine, f: impl FnOnce(&Connection) -> Result<T, RpcError>) -> Result<T, RpcError> {
     let mut conn = crate::db::lock(&engine.shared().people.conn);
     if conn.is_none() {
         *conn = Some(open_conn(engine)?);
     }
     f(conn.as_ref().expect("opened above"))
+}
+
+/// The address book's addresses for the compose pickers (`contacts::offered`).
+pub(crate) fn book(engine: &Engine) -> Result<mailvault_core::people::seen::Book, RpcError> {
+    with(engine, |c| mailvault_core::people::seen::book(c).map_err(internal))
 }
 
 fn card(c: &Connection, id: &str) -> Result<Value, RpcError> {

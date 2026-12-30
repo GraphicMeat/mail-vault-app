@@ -24,9 +24,9 @@ describe('settings defaults', () => {
     expect(current.sidebarHidden.links).toBe(false);
   });
 
-  it('a Mac starts on Apple Intelligence, everything else on the local model', async () => {
+  it('a Mac starts on Apple Intelligence, everything else on an endpoint, as nothing downloads a local model', async () => {
     expect((await loadOn('MacIntel')).DEFAULT_AI_SETTINGS.provider).toBe('appleFm');
-    expect((await loadOn('Win32')).DEFAULT_AI_SETTINGS.provider).toBe('localGguf');
+    expect((await loadOn('Win32')).DEFAULT_AI_SETTINGS.provider).toBe('endpoint');
   });
 
   it('moves a Mac that never turned AI on to Apple Intelligence, and nothing else', async () => {
@@ -35,8 +35,13 @@ describe('settings defaults', () => {
     const mac = await loadOn('MacIntel');
     expect(mac.migrateSettings(off, 7).aiSettings.provider).toBe('appleFm');
     expect(mac.migrateSettings(on, 7).aiSettings.provider).toBe('localGguf');
-    expect(mac.migrateSettings(off, 8).aiSettings.provider).toBe('localGguf');
-    expect((await loadOn('Win32')).migrateSettings(off, 7).aiSettings.provider).toBe('localGguf');
+    expect(mac.migrateSettings(off, 24).aiSettings.provider).toBe('appleFm');
+    expect(mac.migrateSettings(off, 25).aiSettings.provider).toBe('localGguf');
+    const win = await loadOn('Win32');
+    expect(win.migrateSettings(off, 24).aiSettings.provider).toBe('endpoint');
+    // Auto Tags use the provider while AI is off: a saved address must not start getting mail.
+    const address = { aiSettings: { ...off.aiSettings, endpointUrl: 'https://api.x.io/v1' } };
+    expect(win.migrateSettings(address, 24).aiSettings.provider).toBe('localGguf');
   });
 
   it('a fresh install plays Glass; an older blob without a sound stays silent', async () => {

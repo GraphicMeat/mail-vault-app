@@ -221,7 +221,7 @@ export function ContactsPickerButton({ value, onChange, fieldName, boostAccountI
                     <p className="text-[11px] text-mail-text-muted truncate"><Private kind="email">{c.address}</Private></p>
                   </div>
                   <span className="text-[10px] text-mail-text-muted flex-shrink-0">
-                    {tab === 'popular' ? `×${c.count}` : ''}
+                    {tab === 'popular' && c.count > 0 ? `×${c.count}` : ''}
                   </span>
                 </button>
               ))

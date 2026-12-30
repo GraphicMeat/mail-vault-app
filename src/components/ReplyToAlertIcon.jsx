@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { AlertTriangle, CornerUpLeft } from 'lucide-react';
+import { CornerUpLeft } from 'lucide-react';
 import { Dialog } from './ui/Dialog';
 import { useT } from '../i18n/index.js';
 import { Private } from './privacy/Private';
@@ -42,7 +42,7 @@ export function ReplyToAlertIcon({ mismatch, size = 14 }) {
         aria-label={title}
         title={title}
       >
-        <AlertTriangle size={size} />
+        <CornerUpLeft size={size} />
       </button>
       <Dialog
         open={showModal}

@@ -2055,6 +2055,30 @@ describe('the related set marks the open message’s thread', () => {
   });
 });
 
+describe('Download attachments beside a search', () => {
+  it.each([
+    ['typed', { searchQuery: 'invoice has:attachment' }, true],
+    ['picked in the filters', { searchQuery: 'invoice', searchFilters: { hasAttachments: true } }, true],
+    ['not asked for', { searchQuery: 'invoice attachment' }, false],
+  ])('for a filter %s', async (_name, asked, offered) => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSearchStore } = await import('../../stores/searchStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const search = useSearchStore.getState();
+    const previous = { ...search };
+    useMailStore.setState({ sortedEmails: makeEmails(2), activeMailbox: 'INBOX', activeAccountId: 'acc1' });
+    try {
+      Object.assign(search, { searchActive: true, searchResults: makeEmails(1), ...asked });
+      const { container } = render(React.createElement(EmailList.type));
+      expect(!!container.querySelector('[data-testid="view-download-attachments"]')).toBe(offered);
+    } finally {
+      cleanup();
+      for (const key of Object.keys(search)) delete search[key];
+      Object.assign(search, previous);
+    }
+  });
+});
+
 describe('Explorer search conversation scope', () => {
   it('keeps loaded conversation members while search narrows the browsed emails', async () => {
     const { useMailStore } = await import('../../stores/mailStore');
@@ -2905,6 +2929,27 @@ describe('a view\'s timeline downloads a month or a year', () => {
     const { container } = await mount({ def: null });
     expect(container.querySelector('[data-testid="list-month-header"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="view-month-download"]')).toBeNull();
+  });
+
+  it('starts the month band under a pinned reminder, not over it', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useFollowUpStore } = await import('../../stores/followUpStore');
+    const { accounts } = useMailStore.getState();
+    const { rows } = useFollowUpStore.getState();
+    useMailStore.setState({ accounts: [{ id: 'acc1', email: 'me@x.test' }] });
+    useFollowUpStore.setState({ rows: [{ id: 'f1', accountId: 'acc1', state: 'due', remindAt: 1, sentMailbox: 'Sent', sentUid: 7, subject: 'Quote?' }] });
+    try {
+      const { container } = await mount({ def: null });
+      const pin = container.querySelector('[data-testid="follow-up-pinned"]');
+      // The timeline covers the whole of the box it sits in.
+      const overlay = container.querySelector('.pointer-events-none.absolute.inset-0.z-10');
+      expect(pin).not.toBeNull();
+      expect(overlay.parentElement.contains(pin)).toBe(false);
+      expect(overlay.parentElement.contains(container.querySelector('[data-testid="list-month-header"]'))).toBe(true);
+    } finally {
+      useMailStore.setState({ accounts });
+      useFollowUpStore.setState({ rows });
+    }
   });
 
   it('downloads one month through the view, narrowed to that month, into the picked folder', async () => {

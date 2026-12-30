@@ -7,14 +7,6 @@
     "route": "settings=ai-providers",
     "steps": [
       {
-        "selector": "[data-testid=settings-content] button[aria-haspopup=listbox] >> visible=true",
-        "action": "click"
-      },
-      {
-        "selector": "[role=option]:has-text(\"Custom endpoint\")",
-        "action": "click"
-      },
-      {
         "selector": "[aria-label=\"Endpoint URL\"]",
         "action": "fill",
         "value": "https://offline.example/v1"
@@ -32,14 +24,6 @@
   "mobile": {
     "route": "settings=ai-providers",
     "steps": [
-      {
-        "selector": "[data-testid=settings-content] button[aria-haspopup=listbox] >> visible=true",
-        "action": "click"
-      },
-      {
-        "selector": "[role=option]:has-text(\"Custom endpoint\")",
-        "action": "click"
-      },
       {
         "selector": "[aria-label=\"Endpoint URL\"]",
         "action": "fill",
