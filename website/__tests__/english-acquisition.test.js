@@ -447,7 +447,8 @@ describe('English acquisition journey', () => {
     link.addEventListener('click',e=>e.preventDefault());
     link.click();
     expect(w.navigator.sendBeacon).toHaveBeenCalledExactlyOnceWith('/api/metrics/e','download_click');
-    expect(gm).toHaveBeenLastCalledWith('download_action', {page_version:'homepage-en-20261002',platform:'mac',destination:'file'});
+    expect(gm).toHaveBeenCalledWith('download_action', {page_version:'homepage-en-20261002',platform:'mac',destination:'file'});
+    expect(gm).toHaveBeenLastCalledWith('installer_request', {platform:'mac'});
     expect(gm.mock.calls.filter(([name]) => name === 'download_action')).toHaveLength(1);
   });
   it('rejects an unexpected release download destination', async()=>{

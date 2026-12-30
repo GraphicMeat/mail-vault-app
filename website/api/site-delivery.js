@@ -66,21 +66,24 @@ function boot(arm, tag, event, source) {
 
 const tracker = /<script defer(?:="")? src="\/gm\.js[^"]*"[^>]*>\s*<\/script>/;
 const charset = /<meta charset=[^>]+>/i;
+function bluePaths(html,file) {
+  // Serve B at the requested path. Its own assets stay under /b/.
+  if (file === 'b/index.html' || file === 'b/install.html') {
+    html = html.replace(/(src|poster|href)="(?=(?:providers\/|[\w.-]+\.(?:webp|png|js|css)\b))/g, '$1="/b/')
+      .replace('srcset="inbox-small.webp 984w, inbox.webp', 'srcset="/b/inbox-small.webp 984w, /b/inbox.webp')
+      .replaceAll('href="install.html?', 'href="/thank-you.html?');
+  }
+  html = html.replace(/(<(?:a|form)\b[^>]*?\s(?:href|action)=")\/b\//g, '$1/');
+  return html.replaceAll('href="/install.html', 'href="/thank-you.html');
+}
+
 function prepare(html, file, arm, track = true, source) {
   if (!tracker.test(html) || !charset.test(html) || html.includes('window.mvHomeTest')) {
     throw Error('Unexpected experiment markup in ' + file);
   }
   const tag = track ? experiment.tags[arm === 'a' ? 0 : 1] : null;
   const event = billing.test(file) ? (file.endsWith('success.html') ? 'checkout_return' : null) : 'experiment_view';
-  if (arm === 'b') {
-    // Serve B at the requested path. Its own assets stay under /b/.
-    if (file === 'b/index.html' || file === 'b/install.html') {
-      html = html.replace(/(src|poster|href)="(?=(?:providers\/|[\w.-]+\.(?:webp|png|js|css)\b))/g, '$1="/b/')
-        .replace('srcset="inbox-small.webp 984w, inbox.webp', 'srcset="/b/inbox-small.webp 984w, /b/inbox.webp')
-        .replaceAll('href="install.html?', 'href="/thank-you.html?');
-    }
-    html = html.replace(/(<a\b[^>]*?\shref=")\/b\//g, '$1/');
-  }
+  if (arm === 'b') html = bluePaths(html,file);
   const args = [arm,tag,event,source || null].map(x=>JSON.stringify(x)).join(',');
   return html.replace(charset, m => m + '<script>(' + boot + ')(' + args + ')</script>')
     .replace(tracker, '$&<script>if(window.mvHomeTest)document.currentScript.previousElementSibling.dataset.tag=window.mvHomeTest</script>')
@@ -147,4 +150,4 @@ function delivery(tracker, root = '/var/www/mailvaultapp') {
   };
 }
 
-module.exports = { routes, allocate, prepare, delivery };
+module.exports = { bluePaths, routes, allocate, prepare, delivery };

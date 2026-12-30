@@ -94,3 +94,19 @@ it('keeps the active language, article and editorial variant when switching lang
   expect(picker.find('a[hreflang="zh-Hans"]').attr('href')).toBe('/b/zh/guides/backup-email-linux.html');
   expect(picker.find('a[hreflang=en]').attr('href')).toBe('/b/guides/backup-email-linux.html');
 });
+
+import { publish } from '../../scripts/publish-blue.mjs';
+it.each(['index.html','de/pricing.html','fr/blog.html','thank-you.html'])('publishes %s at the canonical URL', file => {
+  const read = path => readFileSync('website/'+path,'utf8');
+  const source = file === 'thank-you.html' ? 'install.html' : file;
+  const html = ['index.html','install.html'].includes(source) ? read('b/'+source) : render(source,file.slice(0,2));
+  const $ = load(publish(html,'b/'+source,read(file)));
+  expect($('html[data-live-blue]')).toHaveLength(1);
+  expect($('script[data-tag="blue-live-v1"][data-attribution]')).toHaveLength(1);
+  expect($('a[href^="/b/"],form[action^="/b/"]')).toHaveLength(0);
+  expect($('link[rel="alternate"][hreflang]').length).toBeGreaterThan(1);
+  expect($('meta[name=robots]').attr('content')).toBe(load(read(file))('meta[name=robots]').attr('content'));
+  if (file === 'index.html' || file.includes('pricing')) {
+    expect($('form[data-web-checkout] input[name=home_test]').first().val()).toBe('blue-live-v1');
+  }
+});

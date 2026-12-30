@@ -3,11 +3,13 @@ const end = Date.parse('2026-12-22T18:52:00Z');
 const previousStart = Date.parse('2026-12-16T06:43:30Z');
 const start = Date.parse('2026-12-16T15:07:00Z');
 const counterKey = 'site-coast-v3-assignments';
+const rollout = 'blue-live-v1';
 const tags = ['site-coast-v3-a', 'site-coast-v3-b'];
 const clientTags = ['site-coast-v2-a', 'site-coast-v2-b'];
 const previousTags = ['home-coast-v1-a', 'home-coast-v1-b'];
 
 function checkoutTag(value, now = Date.now()) {
+  if (value === rollout && now >= end) return rollout;
   return now >= start && now < end && tags.includes(value) ? value : null;
 }
 
@@ -20,7 +22,7 @@ async function recordOutcome(db, event) {
   const metadata = checkout ? obj.metadata : details?.metadata;
   const tag = metadata?.home_test;
   const sub = obj.subscription || details?.subscription;
-  if (!sub || ![...tags,...clientTags,...previousTags].includes(tag)) return;
+  if (!sub || ![rollout,...tags,...clientTags,...previousTags].includes(tag)) return;
   if (checkout ? metadata.source !== 'web' :
       event.type !== 'invoice.paid' || !(obj.amount_paid > 0) || obj.paid_out_of_band) return;
   await db.execute(
@@ -33,7 +35,7 @@ async function recordOutcome(db, event) {
 const funnel = `WITH sessions AS (
   SELECT tag, session_id,
     MIN(CASE WHEN name='experiment_view' OR
-      (tag LIKE 'site-coast-v3-%' AND (type='pageview' OR name IN ('installer_request','web_checkout_start'))
+      ((tag LIKE 'site-coast-v3-%' OR tag='${rollout}') AND (type='pageview' OR name IN ('installer_request','web_checkout_start'))
        AND COALESCE(path,'') NOT LIKE '%/billing-%') THEN ts END) AS seen,
     MAX(CASE WHEN name='installer_request' THEN ts END) AS installer,
     MAX(CASE WHEN name='web_checkout_start' THEN ts END) AS checkout
@@ -87,6 +89,9 @@ function deliveryReport(events, diagnostics) {
 async function report(events, db) {
   const [outcomes] = await db.execute(
     'SELECT tag, SUM(activated) AS activations, SUM(paid) AS payments FROM home_test_outcomes GROUP BY tag');
+  const since = Math.max(end, Date.now() - 30 * 86400000);
+  const current = events.prepare(funnel).all(rollout, rollout, since, Date.now() + 1).find(r => r.tag === rollout);
+  const premium = outcomes.find(r => r.tag === rollout);
   const assignments = JSON.parse(events.prepare('SELECT val FROM meta WHERE key=?').get(counterKey)?.val || '{}');
   const liveStart = assignments.started || start;
   const coverage = events.prepare(`WITH activity AS (
@@ -110,7 +115,14 @@ async function report(events, db) {
   article{background:#edf6ff;padding:14px;border-radius:12px;font-size:14px}article:last-child{background:#143f86;color:white}
   b{display:block;font-size:26px}h2{margin:2em 0 .4em}summary{cursor:pointer;padding:8px 0}
   @media(max-width:600px){td,th{padding:9px 5px;font-size:13px}h1{font-size:25px}th:first-child{position:sticky;left:0;background:#f3f8ff}}
-  </style><a href="/_analytics">Meatlytics</a><h1>MailVault sitewide test</h1>
+  </style><a href="/_analytics">Meatlytics</a><h1>MailVault · Blue</h1>
+  <h2>Live site · last 30 days</h2>
+  <section><article><b>${current?.exposed || 0}</b>Sessions</article>
+  <article><b>${current?.downloads || 0}</b>Installer requests</article>
+  <article><b>${current?.checkouts || 0}</b>Checkout starts</article>
+  <article><b>${current?.exposed ? (100 * (current.downloads || 0) / current.exposed).toFixed(2)+'%' : '—'}</b>Download rate</article></section>
+  <p>Since rollout, Stripe has confirmed <strong>${Number(premium?.activations || 0)}</strong> web activations including trials and <strong>${Number(premium?.payments || 0)}</strong> paid subscriptions. Each subscription counts once.</p>
+  <h2>Completed A/B test</h2>
   <p>All nine languages · 50/50 · ${new Date(liveStart).toUTCString()} to ${new Date(end).toUTCString()}</p>
   <h2>Download performance</h2>
   ${table(tags, liveStart)}
@@ -134,4 +146,4 @@ async function report(events, db) {
   <p>Premium counts distinct web subscriptions from tagged checkouts. Stripe confirms activation and the first positive payment separately. Paid counts can grow after trials end. In-app purchases and refunds are excluded from this calculation. Blocked analytics can reduce the denominator.</p>`;
 }
 
-module.exports = { counterKey, start, end, tags, checkoutTag, recordOutcome, report };
+module.exports = { rollout, counterKey, start, end, tags, checkoutTag, recordOutcome, report };
