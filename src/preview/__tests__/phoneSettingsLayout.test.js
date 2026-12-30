@@ -58,3 +58,12 @@ it('keeps what follows the rows of a card off its bottom edge', () => {
   document.body.innerHTML = '<section><div class="setting-row"></div></section><section><div class="setting-row"></div><button></button></section>';
   expect([...document.querySelectorAll('section')].map((el) => el.matches(rule[1]))).toEqual([true, false]);
 });
+
+// A notice that stays (a finished restore) lay over the last button of a page, out of reach at the end of the scroll.
+it('lets the last row of a page scroll clear of a notice', () => {
+  const room = 'calc(var(--phone-bottom) + var(--toast-dock-height, 0px))';
+  const page = read('src/preview/phone.css').match(/& \.settings-content\.overflow-y-auto \{([^}]*)\}/)?.[1];
+  expect(page).toContain(`padding-bottom: ${room}`);
+  expect(page).toContain(`scroll-padding-bottom: ${room}`);
+  expect(read('src/ui/workspace/mobile-settings.css')).toContain('.settings-section-body { padding-bottom: calc(24px + var(--phone-bottom, 0px) + var(--toast-dock-height, 0px)); }');
+});
