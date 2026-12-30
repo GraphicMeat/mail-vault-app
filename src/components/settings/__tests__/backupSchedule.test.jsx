@@ -125,4 +125,18 @@ describe('BackupSchedule - the Back up all panel', () => {
     expect(allButton().disabled).toBe(false);
     expect(allButton().textContent).toContain('Back up all accounts now');
   });
+
+  it('answers the common questions about the backup folder', () => {
+    render(<BackupSchedule />);
+    const rows = [...screen.getByTestId('backup-questions').querySelectorAll('details')];
+    expect(rows.map(r => r.querySelector('summary').textContent)).toEqual([
+      'Can I disconnect the drive for a long time?',
+      'Does an email I delete in Gmail stay here?',
+      'Can I free up space on this computer?',
+      'Can I open the saved emails without MailVault?',
+    ]);
+    // Names the buttons by the labels they carry now.
+    expect(rows[1].textContent).toContain('“Delete everywhere” and “Delete from backup”');
+    expect(rows[2].textContent).toContain('“Where your mail is stored”');
+  });
 });

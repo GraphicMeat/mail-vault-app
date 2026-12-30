@@ -552,6 +552,8 @@ mod jmap {
         let kept = |s: &Arc<DaemonState>| mailvault_core::backup::coverage_of(&common::vault_root(s).unwrap(), "acct1", None);
         let kept_after_check = kept(&s).expect("the card reads the check's counts, without a run");
         assert_eq!((kept_after_check.emails, kept_after_check.vault, kept_after_check.complete), (3, 0, true));
+        let unique = kept_after_check.unique.expect("an email in two mailboxes has one id");
+        assert_eq!((unique.emails, unique.vault, unique.entries), (2, 0, 3));
 
         let (_v, s) = st();
         let _run = claim_run(&s, "acct1").unwrap();

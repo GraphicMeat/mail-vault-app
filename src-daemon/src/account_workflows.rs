@@ -2824,7 +2824,8 @@ mod tests {
             let before_credentials = rig.stored("a");
             let done = workflow_done(&rig);
             let _drain = credentials::TestTaskDrain(done);
-            let mut pause = credentials::TestWritePause::arm_with_timeout(1000);
+            // Far past the reply deadline: on a busy machine the write must not give up first.
+            let mut pause = credentials::TestWritePause::arm_with_timeout(5_000);
             if !cancel {
                 TEST_REPLY_MS.store(300, std::sync::atomic::Ordering::SeqCst);
             }
