@@ -1,0 +1,11 @@
+# The actions are pinned to commits (tests/unit/appBoundary.test.js); one pull request a month
+# brings them all up to date.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
