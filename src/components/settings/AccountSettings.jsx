@@ -36,9 +36,12 @@ import { DesktopViewEnv } from './DesktopViewEnv';
 import { useNarrow } from '../../ui/workspace/useNarrow';
 import { AccountListView, AccountDetailView, AccountProfileView, AccountConnectionView, AccountAdvancedView, ACCOUNT_SECTIONS } from './views/AccountsView';
 import { OutlookImapHelp } from '../OutlookImapHelp';
+import { errorKey } from '../../mobile/errors';
 
 // The daemon's answer when Outlook.com will not serve the mailbox over IMAP.
 const IMAP_REFUSED = 'errors.transportSwitchImapRefused';
+// The phone's sign-in sheet: the engine's words for a refusal speak of a password.
+const nativeSignInError = (t, code) => t(['AUTH_FAILED', 'INVALID', 'INTERNAL'].includes(code) ? 'account.oauthSignInFailed' : errorKey(code));
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useAccountImages } from '../../hooks/useAccountImages';
 
@@ -51,7 +54,7 @@ const ACCOUNT_VIEWS = ['groups'];
 export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAccountId, initialSection = 'profile', onSectionChange, sections = null, footer = null }) {
   const t = useT();
   const pa = usePrivateAttr();
-  const { removeAccount, activeAccountId, activeMailbox, connectionStatus, connectionError, connectionErrorType, activateAccount } = useAccountStore();
+  const { removeAccount, activeAccountId, activeMailbox, connectionStatus, connectionError, connectionErrorType, activateAccount, nativeReconnect, nativeSwitchToImap } = useAccountStore();
   const {
     signatures,
     setSignature,
@@ -166,11 +169,11 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
   // an unapplied pick when another account is selected.
   const isGoogleOAuth = selectedAccount?.authType === 'oauth2' && selectedAccount?.oauth2Provider === 'google';
   useEffect(() => {
-    if (!isGoogleOAuth || googleClients) return undefined;
+    if (nativeReconnect || !isGoogleOAuth || googleClients) return undefined;
     let live = true;
     loadGoogleClients().then(clients => { if (live) setGoogleClients(clients); });
     return () => { live = false; };
-  }, [isGoogleOAuth, googleClients]);
+  }, [isGoogleOAuth, googleClients, nativeReconnect]);
   useEffect(() => { setGoogleClientPick(null); setTransportPick(null); setTransportError(null); }, [selectedAccountId]);
   const isMicrosoftOAuth = selectedAccount?.authType === 'oauth2' && (selectedAccount?.oauth2Provider || 'microsoft') === 'microsoft';
 
@@ -354,7 +357,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
   // must never move an account between apps (a refresh token only works with
   // the app that issued it, and the move changes what Google shows).
   const handleEyeClick = () => {
-    if (!isGoogleOAuth || oauthReconnecting) return;
+    if (nativeReconnect || !isGoogleOAuth || oauthReconnecting) return;
     const now = Date.now();
     const clicks = eyeClicks.current;
     clicks.count = now - clicks.at > 1500 ? 1 : clicks.count + 1;
@@ -370,6 +373,11 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
     setOauthReconnecting(true);
 
     try {
+      if (nativeReconnect) {
+        const result = await nativeReconnect(selectedAccountId);
+        if (!result.ok && result.code !== 'CANCELLED') alert(nativeSignInError(t, result.code));
+        return;
+      }
       const account = accounts.find(a => a.id === selectedAccountId);
       const provider = account?.oauth2Provider || 'microsoft';
       const useGraph = account?.oauth2Transport === 'graph';
@@ -434,6 +442,13 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
     setTransportSwitching(true);
     setTransportError(null);
     try {
+      if (nativeSwitchToImap) {
+        const result = await nativeSwitchToImap(account.id);
+        if (result.ok) setTransportRefusal(account.id, null);
+        else if (result.imapDisabled) throw new Error(IMAP_REFUSED);
+        else if (result.code !== 'CANCELLED') setTransportError(nativeSignInError(t, result.code));
+        return;
+      }
       const { authUrl, state } = await getOAuth2AuthUrl(
         account.email, 'microsoft', account.oauth2CustomClientId, account.oauth2TenantId, next === 'graph',
       );
@@ -692,9 +707,10 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
       onReconnect={() => handleOAuth2Reconnect()} reconnecting={oauthReconnecting}
       oauthExtra={<>
         {/* Microsoft Graph or IMAP, switched in place */}
-        {isMicrosoftOAuth && transportSwitch}
+        {/* The phone goes from Graph to IMAP only. */}
+        {isMicrosoftOAuth && (!nativeSwitchToImap || selectedAccount.oauth2Transport === 'graph') && transportSwitch}
         {/* Which Google app this account signs in through */}
-        {isGoogleOAuth && googleClientSwitch}
+        {isGoogleOAuth && !nativeReconnect && googleClientSwitch}
       </>}
       editingPassword={editingPassword}
       onEditPassword={editing => {

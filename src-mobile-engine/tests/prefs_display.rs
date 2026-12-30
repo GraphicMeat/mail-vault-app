@@ -33,6 +33,7 @@ fn imap(email: &str) -> PhoneAccount {
         smtp_port: Some(587),
         smtp_security: Some("starttls".into()),
         jmap_url: None,
+        login: None,
         password: Some("secret-1".into()),
         refresh: None,
         client_id: None,

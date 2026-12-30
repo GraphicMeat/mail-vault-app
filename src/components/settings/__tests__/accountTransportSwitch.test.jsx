@@ -181,3 +181,46 @@ describe('a switch Outlook refused over IMAP', () => {
     expect(help()).toBeNull();
   });
 });
+
+// The phone signs in through the engine, which keeps the grants: no address to open, no code to exchange.
+describe('on the phone', () => {
+  const native = (extra = {}) => ({ nativeReconnect: vi.fn(async () => ({ ok: true })), nativeSwitchToImap: vi.fn(async () => ({ ok: true })), ...extra });
+  afterEach(() => useMailStore.setState({ nativeReconnect: undefined, nativeSwitchToImap: undefined }));
+  const toImap = () => { fireEvent.change(select(), { target: { value: 'imap' } }); fireEvent.click(switchButton()); };
+
+  it('switches from Graph to IMAP through the engine', async () => {
+    const calls = native();
+    useMailStore.setState(calls);
+    open(msAccount());
+    toImap();
+    await waitFor(() => expect(calls.nativeSwitchToImap).toHaveBeenCalledWith('m1'));
+    expect(mockGetOAuth2AuthUrl).not.toHaveBeenCalled();
+    expect(mockSwitch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ ok: false, code: 'CHANGES_WAITING' }, 'errors.transportSwitchPending'],
+    [{ ok: false, code: 'HOST_UNREACHABLE', imapDisabled: true }, 'errors.transportSwitchImapRefused'],
+    [{ ok: false, code: 'AUTH_FAILED' }, 'account.oauthSignInFailed'],
+  ])('says why it did not: %o', async (reply, key) => {
+    useMailStore.setState(native({ nativeSwitchToImap: async () => reply }));
+    open(msAccount());
+    toImap();
+    expect((await screen.findByRole('alert')).textContent).toBe(t(key));
+  });
+
+  it('offers no way back to Graph', () => {
+    useMailStore.setState(native());
+    open(msAccount({ oauth2Transport: 'imap' }));
+    expect(screen.queryByTestId('ms-transport-section')).toBeNull();
+  });
+
+  it('reconnects through the engine', async () => {
+    const calls = native();
+    useMailStore.setState(calls);
+    open(msAccount());
+    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.reconnect') }));
+    await waitFor(() => expect(calls.nativeReconnect).toHaveBeenCalledWith('m1'));
+    expect(mockGetOAuth2AuthUrl).not.toHaveBeenCalled();
+  });
+});

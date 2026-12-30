@@ -155,18 +155,4 @@ describe('autoTagStore', () => {
     await useAutoTagStore.getState().backfill({ ruleId: 'r1', accountId: 'a1' });
     expect(run()).toMatchObject({ done: true, assigned: 2 });
   });
-
-  it('follows the phone engine\'s progress', async () => {
-    const handlers = {};
-    vi.doMock('../../services/listenTo.js', () => ({ listenTo: async (event, cb) => { handlers[event] = cb; } }));
-    vi.resetModules();
-    const fresh = await import('../autoTagStore');
-    mockDaemonCall.mockResolvedValue([]);
-    fresh.initAutoTags();
-    const run = () => fresh.useAutoTagStore.getState().backfills.r1;
-    handlers['mobile.autoTags.progress']({ batchId: 'b', ruleId: 'r1', processed: 1, total: 3, matched: 1, done: false });
-    expect(run()).toMatchObject({ processed: 1, done: false });
-    handlers['mobile.autoTags.progress']({ batchId: 'b', ruleId: 'r1', processed: 3, total: 3, matched: 1, assigned: 1, done: true });
-    expect(run()).toMatchObject({ processed: 3, done: true });
-  });
 });

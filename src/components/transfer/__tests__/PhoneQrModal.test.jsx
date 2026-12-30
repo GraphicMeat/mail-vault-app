@@ -103,14 +103,14 @@ it('names the accounts left out and why', async () => {
     { email: 'locked@x.test', reason: 'no-secret' },
     { email: 'own@x.test', reason: 'custom-oauth-client' },
     { email: 'yahoo@x.test', reason: 'unsupported-provider' },
-    { email: 'login@x.test', reason: 'jmap-login' },
+    { email: 'bridge@x.test', reason: 'local-server' },
     { email: 'odd@x.test', reason: 'invalid' },
   ] });
   expect(screen.getByText(t('settings.phoneSetup.skippedTitle'))).toBeTruthy();
-  for (const email of ['locked@x.test', 'own@x.test', 'yahoo@x.test', 'login@x.test', 'odd@x.test']) {
+  for (const email of ['locked@x.test', 'own@x.test', 'yahoo@x.test', 'bridge@x.test', 'odd@x.test']) {
     expect(screen.getByText(email)).toBeTruthy();
   }
-  for (const key of ['noSecret', 'customOauthClient', 'unsupportedProvider', 'jmapLogin', 'invalid']) {
+  for (const key of ['noSecret', 'customOauthClient', 'unsupportedProvider', 'localServer', 'invalid']) {
     expect(screen.getByText(t(`settings.phoneSetup.skip.${key}`))).toBeTruthy();
   }
 });

@@ -55,6 +55,9 @@ pub fn desktop_account(id: &str, a: &PhoneAccount) -> Value {
             put("jmapSessionUrl", json!(url));
             put("jmapAuth", json!(if a.auth == PhoneAuth::Bearer { "bearer" } else { "basic" }));
             put("imapHost", json!(url_host(url)));
+            if let Some(login) = &a.login {
+                put("jmapUsername", json!(login));
+            }
         }
     }
     match a.auth {
@@ -128,6 +131,7 @@ mod tests {
             smtp_port: None,
             smtp_security: None,
             jmap_url: None,
+            login: None,
             password: None,
             refresh: None,
             client_id: None,
@@ -172,6 +176,7 @@ mod tests {
         let mut basic = base("b@host.example", PhoneKind::Jmap, PhoneAuth::Password);
         basic.jmap_url = Some("https://host.example/jmap".into());
         basic.password = Some("pw".into());
+        basic.login = Some("bee".into());
         vec![imap, none, gmail, graph, jmap, basic]
     }
 
