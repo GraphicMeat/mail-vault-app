@@ -1,7 +1,7 @@
 {
   "title": "Quiet hours of one account show their start and end",
   "covers": {
-    "src/components/settings/views/NotificationsView.jsx": "27-cc42f42843bfbaed2e85"
+    "src/components/settings/views/NotificationsView.jsx": "29-e430906e04a136d46495"
   },
   "desktop": {
     "route": "settings=mail-preferences&section=notifications",

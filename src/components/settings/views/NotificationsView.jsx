@@ -8,7 +8,9 @@
 // on or off), or null. `accounts`: `[{ id, name, color, initial, config: { enabled, folders,
 // quietHours }, folderOptions: [{ path, label }] }]`, with `onAccountEnabled(id, next)`,
 // `onAccountFolders(id, folders)`, `onAccountQuietHours(id, quietHours)` and `onAccountExpand(id)`
-// (an app that loads an account's folders on demand). Priority senders: `importantSenders`
+// (an app that loads an account's folders on demand). `views`: `[{ id, name, icon, place }]`, the
+// saved views and where each notifies (settingsStore.js `VIEW_NOTIFY_PLACES`), with
+// `onViewPlace(id, place)`; no views, no section. Priority senders: `importantSenders`
 // (`[{ match, throughQuietHours }]`), `onAddSender(match)`, `onRemoveSender(match)`,
 // `onSenderThroughQuietHours(match, through)`. Optional sections: `decisionLog` (`{ decisions,
 // onRefresh, onClear }`), `backup` (`{ onSuccess, onFailure, setOnSuccess, setOnFailure }`),
@@ -17,10 +19,11 @@
 // names the desktop or the dock (`enableLabel`, `enableHint`, `soundHint`, `badgeHint`,
 // `badgeDescription`, null to leave it out).
 import React, { useState } from 'react';
-import { Bell, ChevronUp, ChevronDown, HardDrive, Mail, Volume2, Star, History, Trash2 } from 'lucide-react';
+import { Bell, Tag, ChevronUp, ChevronDown, HardDrive, Mail, Volume2, Star, History, Trash2 } from 'lucide-react';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { useT, useViewEnv } from './viewContext';
 import { AccountAvatar } from '../../ui/AccountAvatar';
+import { ViewIcon } from '../../ViewIcon';
 
 // The decision log's label for each reason the daemon's policy answers
 // (src-core/src/notify_policy.rs REASONS), plus notify()'s own fallback.
@@ -36,12 +39,19 @@ const REASON_I18N_KEY = {
   'already-announced': 'notifyPolicy.reason.alreadyAnnounced',
   'policy-unavailable': 'notifyPolicy.reason.policyUnavailable',
 };
+// Where a view's mail notifies, in the order offered.
+const VIEW_PLACES = [
+  ['both', 'notifyPolicy.views.both'], ['desktop', 'notifyPolicy.views.desktop'],
+  ['mobile', 'notifyPolicy.views.mobile'], ['none', 'notifyPolicy.views.none'],
+];
+
 const reasonI18nKey = (reason) => REASON_I18N_KEY[reason] || reason;
 
 export const DEFAULT_QUIET_HOURS = { enabled: false, start: '22:00', end: '07:00' };
 
 export function NotificationsView({ enabled, onEnabled, enabledBusy = false, showPreview, onShowPreview, sound = null,
   accounts, onAccountEnabled, onAccountFolders, onAccountQuietHours, onAccountExpand,
+  views = [], onViewPlace,
   importantSenders, onAddSender, onRemoveSender, onSenderThroughQuietHours,
   decisionLog = null, backup = null, badge = null, notice = null, copy = {} }) {
   const t = useT();
@@ -273,6 +283,30 @@ export function NotificationsView({ enabled, onEnabled, enabledBusy = false, sho
 
         </div>
       </div>
+
+      {views.length > 0 && <div className="settings-section" data-testid="settings-notification-views">
+        <h4 className="font-semibold text-mail-text mb-4 flex items-center gap-2">
+          <Tag size={18} className="text-mail-accent-text" />
+          {t('notifyPolicy.views.title')}
+        </h4>
+        <p className="text-sm text-mail-text-muted mb-4">{t('notifyPolicy.views.hint')}</p>
+        <div className="space-y-2">
+          {views.map(view => (
+            <div key={view.id} className="flex items-center gap-3 px-3 py-2 rounded-lg border border-mail-border">
+              <ViewIcon icon={view.icon} size={16} />
+              <span className="flex-1 min-w-0 text-sm font-medium text-mail-text truncate">{view.name}</span>
+              <select
+                aria-label={`${t('notifyPolicy.views.title')}: ${view.name}`}
+                value={view.place}
+                onChange={(e) => onViewPlace(view.id, e.target.value)}
+                className="flex-shrink-0 px-3 py-2 bg-mail-bg border border-mail-border rounded-lg text-sm text-mail-text cursor-pointer"
+              >
+                {VIEW_PLACES.map(([place, key]) => <option key={place} value={place}>{t(key)}</option>)}
+              </select>
+            </div>
+          ))}
+        </div>
+      </div>}
 
       {/* Priority senders */}
       <div className="settings-section" data-testid="settings-notification-allowlist">

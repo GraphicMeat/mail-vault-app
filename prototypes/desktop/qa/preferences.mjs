@@ -775,6 +775,10 @@ async function run(device, section) {
           return 'notificationSettings.importantSenders';
         },
       );
+      await check(211, 'Kept a saved view silent everywhere and checked the choice after reload.', async () => {
+        await choose(test('settings-notification-views').locator('button[aria-haspopup="listbox"]').first(), 'None');
+        return 'viewNotifications';
+      });
       await check(80, 'Refreshed and cleared the notification decisions log.', async () => {
         const log = test('settings-notification-decision-log');
         await role('button', 'Refresh', log).click();

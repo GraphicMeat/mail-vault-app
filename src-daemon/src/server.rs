@@ -4084,6 +4084,56 @@ mod tests {
                 "same two-UId delivery cannot claim another banner");
         }
 
+        /// Mail of a view that notifies on the phone alone, or nowhere, raises no banner here and
+        /// does not count in the banner of the mail beside it. A Focus session does not keep it for later.
+        #[tokio::test]
+        async fn mail_of_a_view_silent_on_the_computer_raises_no_banner() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            for (label, place, senders, focus) in [
+                ("mixed", "mobile", ["ann@x.test", "pay@bills.test"], false),
+                ("alone", "none", ["pay@bills.test", "due@bills.test"], false),
+                ("focus", "mobile", ["pay@bills.test", "due@bills.test"], true),
+                ("here", "desktop", ["ann@x.test", "pay@bills.test"], false),
+            ] {
+                let _env = CredentialsEnv::capture();
+                let dir = tempfile::tempdir().unwrap();
+                let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+                let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+                mailvault_core::app_db::with(&state.app_dir, |conn| mailvault_core::app_db::views::save(conn,
+                    &serde_json::from_value(json!({"id":"bills","name":"Bills","icon":"tag","position":0,
+                        "builtin":null,"def":{"senders":["bills.test"]}})).unwrap())).unwrap();
+                let ends_at = if focus { mailvault_core::clock::now_ms() + 600_000 } else { 0 };
+                mailvault_core::settings_doc::SettingsDoc::shared(&state.app_dir).patch(&json!({
+                    "mailvault-settings":{"state":{"viewNotifications":{"bills":place}}},
+                    "mailvault-focus":{"state":{"endsAt":ends_at}},
+                }), None).unwrap();
+                let account = bind_account(&state, &server);
+                seed_refresh_imap(&state, account).await;
+                let since = state.sync_engine.change_gen();
+                for (uid, from) in [(2, senders[0]), (3, senders[1])] {
+                    let raw = format!("From: {from}\r\nTo: user@example.com\r\nSubject: Mail {uid}\r\nDate: Thu, 01 Jan 2026 12:01:00 +0000\r\nMessage-ID: <view-{uid}@outside.test>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nBody.\r\n");
+                    server.mutate(|rows| {
+                        rows.find_mut("INBOX").unwrap().add(mock_imap::state::Message::new(uid, raw).with_modseq(uid as u64));
+                    });
+                }
+                let accepted = boxed_request(&state, req("sync.refresh", json!({
+                    "requestId":label,"accountId":"acc1","mailbox":"INBOX","reason":"manual",
+                }))).await;
+                assert!(accepted.error.is_none(), "{label}");
+                assert_eq!(terminal_refresh(&state, label).await["status"], json!("complete"));
+                let reply = boxed_request(&state, req("sync.events", json!({"since":since,"timeoutMs":1000}))).await.result.unwrap();
+                let notice = &reply["notifications"][0];
+                let told = (notice["banner"].as_bool().unwrap(), notice["reason"].as_str().unwrap(), notice["uids"].as_array().unwrap().len());
+                assert_eq!(told, match label {
+                    "mixed" => (true, "delivered-default", 1),
+                    "here" => (true, "delivered-default", 2),
+                    _ => (false, "view-muted", 2),
+                }, "{label}: {reply:?}");
+                if label == "mixed" { assert_eq!(notice["target"]["uid"], json!(2)); }
+            }
+        }
+
         #[tokio::test]
         async fn s4_real_alias_sender_and_sent_mailbox_suppress_only_their_banners() {
             let _env_lock = crate::credentials::test_env_lock().lock()
