@@ -2410,7 +2410,7 @@
   "settings.backup.config.change": "Modifier",
   "settings.backup.config.chooseExternalBackupDirectory": "Choisir le dossier de sauvegarde externe",
   "settings.backup.config.chooseFolder": "Choisir un dossier",
-  "settings.backup.config.driveDisconnectedCatchesUp": "Si le disque est déconnecté, les sauvegardes continuent uniquement dans la copie de travail de l'app, et la deuxième copie se met à jour, dans les deux sens, dès que le disque est de retour.",
+  "settings.backup.config.driveDisconnectedCatchesUp": "Si le disque est déconnecté, les sauvegardes attendent. À son retour, la prochaine sauvegarde remet les deux copies à jour l'une avec l'autre.",
   "settings.backup.config.maildirAppOnly": "{{defaultBackupPath}}/Maildir (app uniquement)",
   "settings.backup.config.needsReauthorization": "Réautorisation nécessaire",
   "settings.backup.config.oneCopyOnlyChooseExternal": "Une seule copie. Tout réside dans le dossier de données de l'app : désinstallez MailVault, effacez les données de l'app ou perdez ce Mac et l'archive part avec. Choisissez un dossier externe pour ajouter une deuxième copie sur un disque que vous contrôlez.",

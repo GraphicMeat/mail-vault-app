@@ -2410,7 +2410,7 @@
   "settings.backup.config.change": "Ändern",
   "settings.backup.config.chooseExternalBackupDirectory": "Externen Sicherungsordner wählen",
   "settings.backup.config.chooseFolder": "Ordner wählen",
-  "settings.backup.config.driveDisconnectedCatchesUp": "Ist die Festplatte getrennt, laufen die Sicherungen allein in die Arbeitskopie der App, und die Zweitkopie holt, in beide Richtungen, auf, sobald die Festplatte wieder da ist.",
+  "settings.backup.config.driveDisconnectedCatchesUp": "Ist die Festplatte getrennt, warten die Sicherungen. Ist sie wieder da, gleicht die nächste Sicherung beide Kopien miteinander ab.",
   "settings.backup.config.maildirAppOnly": "{{defaultBackupPath}}/Maildir (nur App)",
   "settings.backup.config.needsReauthorization": "Neue Freigabe nötig",
   "settings.backup.config.oneCopyOnlyChooseExternal": "Nur eine Kopie. Alles liegt im Datenordner der App: Deinstallieren Sie MailVault, löschen Sie die App-Daten oder verlieren Sie diesen Mac, und das Archiv ist mit weg. Wählen Sie einen externen Ordner für eine zweite Kopie auf einer Festplatte, die Sie kontrollieren.",
