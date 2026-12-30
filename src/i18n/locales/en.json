@@ -5947,5 +5947,19 @@
   "errors.backupFolderFull": "The backup folder has no space left.",
   "errors.backupFolderReadOnly": "MailVault is not allowed to write to the backup folder.",
   "errors.backupFolderSilent": "The backup folder stopped answering.",
-  "errors.backupCopyFailed": "The copy to the backup folder failed."
+  "errors.backupCopyFailed": "The copy to the backup folder failed.",
+  "settings.backup.mode.title": "What this backup keeps",
+  "settings.backup.mode.next": "A change applies from the next backup.",
+  "settings.backup.mode.allMail": "Only All Mail",
+  "settings.backup.mode.allMailHint": "Gmail keeps every email once in All Mail. The label folders are left out, so no email is stored twice.",
+  "settings.backup.mode.junk": "Spam and Bin too",
+  "settings.backup.mode.junkHint": "All Mail leaves these two out.",
+  "settings.backup.mode.archive": "Archive mode",
+  "settings.backup.mode.archiveHint": "Each email goes straight to your backup folder. MailVault never deletes an email there, also when you delete it here or on the server. This computer gets no archived copy.",
+  "settings.backup.mode.needsFolder": "Archive mode needs a backup folder.",
+  "settings.backup.mode.freeUp": "Free space on this computer",
+  "settings.backup.mode.freeUpHint": "After each backup, MailVault reads the archived copies in your backup folder. Where a copy is exactly the same, it removes the one on this computer and opens that email from the server. Emails that are no longer on the server stay here too.",
+  "settings.backup.mode.hoards": "{{mode}} downloads every email to this computer again. Choose another download mode to keep the space free.",
+  "errors.backupArchiveNeedsFolder": "Archive mode needs a backup folder. Choose one in Backup Settings.",
+  "errors.backupArchiveOther": "Another device numbered the emails in this backup folder differently. Choose another backup folder for this account."
 }

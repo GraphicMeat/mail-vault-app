@@ -5947,5 +5947,19 @@
   "errors.backupFolderFull": "备份文件夹空间不足。",
   "errors.backupFolderReadOnly": "MailVault 无权写入备份文件夹。",
   "errors.backupFolderSilent": "备份文件夹停止响应。",
-  "errors.backupCopyFailed": "复制到备份文件夹失败。"
+  "errors.backupCopyFailed": "复制到备份文件夹失败。",
+  "settings.backup.mode.title": "此备份保留的内容",
+  "settings.backup.mode.next": "更改从下次备份开始生效。",
+  "settings.backup.mode.allMail": "仅“所有邮件”",
+  "settings.backup.mode.allMailHint": "Gmail 在“所有邮件”中将每封邮件保存一次。标签文件夹会被略过，因此不会重复存储邮件。",
+  "settings.backup.mode.junk": "包括垃圾邮件和已删除邮件",
+  "settings.backup.mode.junkHint": "“所有邮件”不包含这两个文件夹。",
+  "settings.backup.mode.archive": "归档模式",
+  "settings.backup.mode.archiveHint": "每封邮件直接保存到备份文件夹。即使您在此处或服务器上删除邮件，MailVault 也不会删除备份文件夹中的邮件。此电脑不保留归档副本。",
+  "settings.backup.mode.needsFolder": "归档模式需要备份文件夹。",
+  "settings.backup.mode.freeUp": "释放此电脑的空间",
+  "settings.backup.mode.freeUpHint": "每次备份后，MailVault 会读取备份文件夹中的归档副本。如果副本完全相同，就移除此电脑上的副本，并从服务器打开该邮件。服务器上已没有的邮件也会保留在此电脑上。",
+  "settings.backup.mode.hoards": "{{mode}} 会将所有邮件重新下载到此电脑。请选择其他下载模式以保持空间可用。",
+  "errors.backupArchiveNeedsFolder": "归档模式需要备份文件夹。请在备份设置中选择。",
+  "errors.backupArchiveOther": "另一台电脑对此备份文件夹中的邮件使用了不同的编号。请为此账户选择其他备份文件夹。"
 }

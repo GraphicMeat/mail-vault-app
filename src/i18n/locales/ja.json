@@ -5947,5 +5947,19 @@
   "errors.backupFolderFull": "バックアップフォルダに空き容量がありません。",
   "errors.backupFolderReadOnly": "MailVault にはバックアップフォルダへの書き込み権限がありません。",
   "errors.backupFolderSilent": "バックアップフォルダが応答しなくなりました。",
-  "errors.backupCopyFailed": "バックアップフォルダへのコピーに失敗しました。"
+  "errors.backupCopyFailed": "バックアップフォルダへのコピーに失敗しました。",
+  "settings.backup.mode.title": "このバックアップが保存するもの",
+  "settings.backup.mode.next": "変更は次回のバックアップから適用されます。",
+  "settings.backup.mode.allMail": "「すべてのメール」のみ",
+  "settings.backup.mode.allMailHint": "Gmail は各メールを「すべてのメール」に 1 回だけ保存します。ラベルのフォルダは除外されるため、同じメールが二重に保存されません。",
+  "settings.backup.mode.junk": "迷惑メールとゴミ箱も含める",
+  "settings.backup.mode.junkHint": "この 2 つは「すべてのメール」に含まれません。",
+  "settings.backup.mode.archive": "アーカイブモード",
+  "settings.backup.mode.archiveHint": "各メールはバックアップフォルダに直接保存されます。ここやサーバーで削除しても、MailVault がバックアップフォルダのメールを削除することはありません。このコンピュータにはアーカイブのコピーを残しません。",
+  "settings.backup.mode.needsFolder": "アーカイブモードにはバックアップフォルダが必要です。",
+  "settings.backup.mode.freeUp": "このコンピュータの空き容量を増やす",
+  "settings.backup.mode.freeUpHint": "バックアップのたびに、MailVault はバックアップフォルダのコピーを読み取ります。内容が完全に同じであれば、このコンピュータのコピーを削除し、そのメールはサーバーから開きます。サーバーにないメールはここにも残ります。",
+  "settings.backup.mode.hoards": "{{mode}} はすべてのメールをこのコンピュータに再びダウンロードします。空き容量を保つには、別のダウンロードモードを選んでください。",
+  "errors.backupArchiveNeedsFolder": "アーカイブモードにはバックアップフォルダが必要です。バックアップ設定で選択してください。",
+  "errors.backupArchiveOther": "このバックアップフォルダのメールには、別のコンピュータが異なる番号を付けています。このアカウントには別のバックアップフォルダを選択してください。"
 }

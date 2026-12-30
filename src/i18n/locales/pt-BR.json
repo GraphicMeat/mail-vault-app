@@ -5947,5 +5947,19 @@
   "errors.backupFolderFull": "Não há mais espaço na pasta de backup.",
   "errors.backupFolderReadOnly": "O MailVault não tem permissão para gravar na pasta de backup.",
   "errors.backupFolderSilent": "A pasta de backup parou de responder.",
-  "errors.backupCopyFailed": "A cópia para a pasta de backup falhou."
+  "errors.backupCopyFailed": "A cópia para a pasta de backup falhou.",
+  "settings.backup.mode.title": "O que este backup guarda",
+  "settings.backup.mode.next": "Uma alteração vale a partir do próximo backup.",
+  "settings.backup.mode.allMail": "Somente Todos os e-mails",
+  "settings.backup.mode.allMailHint": "O Gmail guarda cada e-mail uma vez em Todos os e-mails. As pastas de marcadores ficam de fora, então nenhum e-mail é salvo duas vezes.",
+  "settings.backup.mode.junk": "Spam e Lixeira também",
+  "settings.backup.mode.junkHint": "Todos os e-mails não inclui essas duas.",
+  "settings.backup.mode.archive": "Modo arquivo",
+  "settings.backup.mode.archiveHint": "Cada e-mail vai direto para sua pasta de backup. O MailVault nunca exclui um e-mail de lá, mesmo que você o exclua aqui ou no servidor. Este computador não recebe cópia arquivada.",
+  "settings.backup.mode.needsFolder": "O modo arquivo precisa de uma pasta de backup.",
+  "settings.backup.mode.freeUp": "Liberar espaço neste computador",
+  "settings.backup.mode.freeUpHint": "Depois de cada backup, o MailVault lê as cópias arquivadas na sua pasta de backup. Quando uma cópia é exatamente igual, ele remove a deste computador e abre o e-mail pelo servidor. Os e-mails que não estão mais no servidor também ficam aqui.",
+  "settings.backup.mode.hoards": "O {{mode}} baixa todos os e-mails de novo para este computador. Escolha outro modo de download para manter o espaço livre.",
+  "errors.backupArchiveNeedsFolder": "O modo arquivo precisa de uma pasta de backup. Escolha uma em Configurações de backup.",
+  "errors.backupArchiveOther": "Outro computador numerou de forma diferente os e-mails desta pasta de backup. Escolha outra pasta de backup para esta conta."
 }

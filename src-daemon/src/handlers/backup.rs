@@ -12,7 +12,9 @@ use crate::handlers::common;
 use crate::handlers::vault_flags as vault_flags_handler;
 use crate::ipc::{self, RpcResponse};
 use crate::state::DaemonState;
-use mailvault_core::backup::{self, BackupProgress, BackupRunContext};
+use mailvault_core::backup::{self, BackupPlan, BackupProgress, BackupRunContext};
+use mailvault_core::backup_schedule;
+use mailvault_core::settings_doc::SettingsDoc;
 use mailvault_core::transfer_limits::BackgroundLimit;
 use mailvault_core::vault_flags::{Applied, FlagChange};
 use serde_json::Value;
@@ -166,6 +168,7 @@ pub(crate) async fn backup_run_account(
             mailbox_concurrency,
             1,
             None,
+            None,
             provider(),
         )
         .await;
@@ -174,6 +177,19 @@ pub(crate) async fn backup_run_account(
     Ok(serde_json::json!({"runId": account_id}))
 }
 
+
+/// What the account's settings say its backup keeps.
+async fn saved_plan(state: &Arc<DaemonState>, account_id: &str) -> Result<BackupPlan, String> {
+    let (path, id) = (state.app_dir.clone(), account_id.to_string());
+    common::blocking(move || {
+        let doc = SettingsDoc::shared(&path).get(None).map_err(|e| e.catalog_key().to_string())?;
+        if doc.recovered.is_some() {
+            return Err("errors.settingsNotLoaded".to_string());
+        }
+        Ok(doc.app_state().map(|settings| backup_schedule::backup_plan(settings, &id)).transpose()?.unwrap_or_default())
+    })
+    .await?
+}
 
 /// One context builder and provider dispatch for legacy and scheduled work.
 /// Authorization remains the shell's concern; native lifecycle passes no path
@@ -190,6 +206,7 @@ fn run_context(
     cancel: Arc<AtomicBool>,
     on_progress: Arc<dyn Fn(BackupProgress) + Send + Sync>,
     pulse: Arc<dyn Fn() + Send + Sync>,
+    plan: BackupPlan,
 ) -> Result<BackupRunContext, String> {
     // Core's two archive calls now consume this already-resolved typed config.
     let account_json = account_json.unwrap_or_default();
@@ -223,6 +240,15 @@ fn run_context(
             })?;
             crate::custody::pause(held);
             Ok(behind)
+        })
+    };
+
+    let custody_forget = {
+        let (state, account_id) = (Arc::clone(state), account_id.clone());
+        Arc::new(move |mailbox: &str, uids: Vec<u32>| {
+            if let Err(e) = crate::custody::with_conn(&state, |c| mailvault_core::custody::entries::remove(c, &account_id, mailbox, &uids)) {
+                tracing::warn!("backup: {}: entries of freed copies stay: {}", mailbox, e);
+            }
         })
     };
 
@@ -262,6 +288,8 @@ fn run_context(
         apply_flags,
         custody_behind,
         limit,
+        plan,
+        custody_forget,
         watch: Default::default(),
     })
 }
@@ -320,6 +348,8 @@ pub(crate) async fn run_claimed(
     mailbox_concurrency: usize,
     message_concurrency: usize,
     correlation: Option<(String, String)>,
+    // `None`: the settings are read here.
+    plan: Option<BackupPlan>,
     runner: Provider,
 ) -> JoinedBackup {
     let terminal = Arc::new(std::sync::Mutex::new(None));
@@ -362,7 +392,11 @@ pub(crate) async fn run_claimed(
             }
         })
     };
-    let ctx = match run_context(
+    let plan = match plan {
+        Some(plan) => Ok(plan),
+        None => saved_plan(&state, &account_id).await,
+    };
+    let ctx = match plan.and_then(|plan| run_context(
         &state,
         account_id.clone(),
         account,
@@ -374,7 +408,8 @@ pub(crate) async fn run_claimed(
         guard.cancel(),
         on_progress.clone(),
         pulse,
-    ) {
+        plan,
+    )) {
         Ok(ctx) => ctx,
         Err(error) => {
             on_progress(failed_frame(&account_id, error.clone()));
@@ -476,8 +511,9 @@ pub(crate) async fn backup_status(state: &Arc<DaemonState>, params: Value) -> Re
     let root = common::vault_root(state)?;
     let mirror_path = mirror_root.as_deref().map(Path::new);
 
+    let plan = saved_plan(state, &account_id).await?;
     let mut status =
-        backup::get_backup_status(&state.imap_pool, &account_id, &account, &root, mirror_path, external_status.clone(), external_error)
+        backup::get_backup_status(&state.imap_pool, &account_id, &account, &root, mirror_path, external_status.clone(), external_error, &plan)
             .await?;
 
     // The account's card shows these counts. A run keeps its own, and a backup

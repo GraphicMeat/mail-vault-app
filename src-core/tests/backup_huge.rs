@@ -1,13 +1,14 @@
 //! What keeps a backup of a huge mailbox short: a message under several Gmail
 //! labels is downloaded once, several messages go in one request, a run that
 //! was cut short goes on from the list it had, and a copy of the wrong size is
-//! made good.
+//! made good. And what an account may set instead of a full copy: All Mail
+//! alone, or an archive that lives in the backup folder.
 
 mod common;
 
 use common::{config_for, eml, pool};
 use mailvault_core::archive::{ArchiveCtx, ArchiveSinks};
-use mailvault_core::backup::{self, BackupResult, BackupRunContext};
+use mailvault_core::backup::{self, BackupPlan, BackupResult, BackupRunContext};
 use mailvault_core::maildir::{mirror_cur, mirror_filename};
 use mailvault_core::transfer_limits::{Allowance, BackgroundLimit, Clock};
 use mailvault_core::vault_registry::VaultRegistry;
@@ -27,12 +28,14 @@ struct Rig {
     app: tempfile::TempDir,
     folders: usize,
     messages: usize,
+    plan: BackupPlan,
+    forgotten: Arc<std::sync::Mutex<Vec<u32>>>,
 }
 
 impl Rig {
     fn new(scenario: Scenario) -> Self {
         let dir = || tempfile::tempdir().unwrap();
-        Rig { server: MockImap::start(scenario), vault: dir(), mirror: None, app: dir(), folders: 1, messages: 5 }
+        Rig { server: MockImap::start(scenario), vault: dir(), mirror: None, app: dir(), folders: 1, messages: 5, plan: BackupPlan::default(), forgotten: Arc::default() }
     }
 
     fn at_once(mut self, folders: usize, messages: usize) -> Self {
@@ -45,6 +48,10 @@ impl Rig {
     }
 
     async fn run_with(&self, limit: Option<BackgroundLimit>) -> BackupResult {
+        self.try_run(limit).await.expect("the run itself does not error")
+    }
+
+    async fn try_run(&self, limit: Option<BackgroundLimit>) -> Result<BackupResult, String> {
         let account = config_for(&self.server);
         let archive_ctx = Arc::new(ArchiveCtx {
             root: self.vault.path().into(),
@@ -70,8 +77,13 @@ impl Rig {
             apply_flags: Arc::new(|_, _| Ok(Default::default())),
             custody_behind: Arc::new(|_, _| Ok(Default::default())),
             limit,
+            plan: self.plan.clone(),
+            custody_forget: {
+                let forgotten = Arc::clone(&self.forgotten);
+                Arc::new(move |_, uids| forgotten.lock().unwrap().extend(uids))
+            },
         };
-        backup::run_imap_account(ctx).await.expect("the run itself does not error")
+        backup::run_imap_account(ctx).await
     }
 
     fn cur(&self, mailbox: &str) -> PathBuf {
@@ -390,4 +402,267 @@ async fn big_messages_wait_for_the_small_ones() {
     let rig = Rig::new(Scenario::new().mailbox(inbox)).at_once(1, 1);
     assert_eq!(rig.run().await.emails_backed_up, 6);
     assert_eq!(rig.downloads(), ["5", "4", "2", "1", "6", "3"]);
+}
+
+// ── What the account is set to keep ─────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread")]
+async fn labels_are_copied_from_an_all_mail_the_vault_already_holds() {
+    // A vault from before lists were kept: All Mail is full, no label is.
+    let rig = Rig::new(labelled(7)).at_once(3, 5);
+    for uid in 1..=7 {
+        write(rig.cur(ALL_MAIL), uid, &raw_of(&rig.server, ALL_MAIL, uid));
+    }
+    let result = rig.run().await;
+    assert_eq!((result.errors, rig.vault("INBOX").len(), rig.vault("Work").len()), (0, 7, 7), "{:?}", result.error_message);
+    assert!(rig.downloads().is_empty(), "{:?}", rig.downloads());
+
+    // And with its list, when a new label appears.
+    rig.server.mutate(|state| {
+        let mut later = state.mailboxes.iter().find(|m| m.name == "Work").unwrap().clone();
+        later.name = "A later label".into();
+        state.mailboxes.insert(0, later);
+    });
+    rig.run().await;
+    assert_eq!(rig.vault("A later label").len(), 7);
+    assert!(rig.downloads().is_empty(), "{:?}", rig.downloads());
+}
+
+fn with_junk() -> Scenario {
+    labelled(3)
+        .gmail_message(GmailMsg::new(eml("Offer", "a@b.c", "text")).labels(&["\\Spam"]))
+        .gmail_message(GmailMsg::new(eml("Gone", "a@b.c", "text")).labels(&["\\Trash"]))
+}
+
+/// The folders under `root` that hold a message.
+fn folders_with_mail(root: PathBuf) -> Vec<String> {
+    let mut found: Vec<String> = walkdir::WalkDir::new(&root)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "eml"))
+        .map(|e| e.path().parent().unwrap().parent().unwrap().strip_prefix(&root).unwrap().to_string_lossy().into_owned())
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_mail_only_keeps_each_email_once() {
+    for (junk, folders) in [(false, vec!["[Gmail]/All Mail"]), (true, vec!["[Gmail]/All Mail", "[Gmail]/Spam", "[Gmail]/Trash"])] {
+        let mut rig = Rig::new(with_junk()).at_once(3, 5);
+        rig.mirror = Some(tempfile::tempdir().unwrap());
+        rig.plan = BackupPlan { only_all_mail: true, junk, ..Default::default() };
+        let result = rig.run().await;
+        assert_eq!((result.errors, result.emails_backed_up), (0, 2 + folders.len()), "{:?}", result.error_message);
+        assert_eq!(folders_with_mail(rig.mirror.as_ref().unwrap().path().join("user@example.com")), folders);
+        assert_eq!(rig.vault(ALL_MAIL).len(), 3, "the computer has a copy too");
+        assert!(rig.vault("INBOX").is_empty());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_an_all_mail_folder_every_folder_is_kept() {
+    let mut rig = Rig::new(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)).mailbox(synthetic_mailbox("Sent", 2)));
+    rig.plan = BackupPlan { only_all_mail: true, ..Default::default() };
+    assert_eq!(rig.run().await.emails_backed_up, 4);
+}
+
+fn archive(scenario: Scenario) -> Rig {
+    let mut rig = Rig::new(scenario).at_once(3, 5);
+    rig.mirror = Some(tempfile::tempdir().unwrap());
+    rig.plan = BackupPlan { only_all_mail: true, archive: true, ..Default::default() };
+    rig
+}
+
+impl Rig {
+    /// Every message file of the account in the vault.
+    fn on_this_computer(&self) -> Vec<String> {
+        folders_with_mail(self.vault.path().join("Maildir/acct"))
+    }
+
+    fn drive(&self, mailbox: &str) -> Vec<Vec<u8>> {
+        files(self.mirror_cur(mailbox)).into_values().collect()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_archive_lives_in_the_backup_folder_alone_as_plain_eml() {
+    let rig = archive(labelled(7));
+    let result = rig.run().await;
+    assert_eq!((result.errors, result.emails_backed_up), (0, 7), "{:?}", result.error_message);
+    assert_eq!(rig.on_this_computer(), Vec::<String>::new());
+    // What the server sent, byte for byte, in files any mail app opens.
+    let names: Vec<String> = files(rig.mirror_cur(ALL_MAIL)).into_keys().collect();
+    assert!(names.iter().all(|n| n.ends_with("AS.eml")), "{names:?}");
+    let mut sent: Vec<_> = (1..=7).map(|uid| raw_of(&rig.server, ALL_MAIL, uid)).collect();
+    let mut kept = rig.drive(ALL_MAIL);
+    sent.sort();
+    kept.sort();
+    assert_eq!(kept, sent);
+    let changing: Vec<String> = rig.server.commands().into_iter().filter(|c| [" STORE ", "EXPUNGE", " MOVE ", " APPEND "].iter().any(|verb| c.contains(verb))).collect();
+    assert!(changing.is_empty(), "the server is only read: {changing:?}");
+
+    let coverage = backup::coverage_of(rig.vault.path(), "acct", Some(0)).unwrap();
+    assert_eq!((coverage.archive, coverage.emails, coverage.copied, coverage.complete), (true, 7, Some(7), true));
+}
+
+/// A year in a drawer: the lists are old, mail came and mail was deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_folder_unplugged_for_a_year_goes_on_with_the_new_mail_alone() {
+    for archived in [true, false] {
+        let mut rig = archive(labelled(5));
+        if !archived {
+            rig.plan = BackupPlan::default();
+        }
+        rig.run().await;
+        let downloads = rig.downloads().len();
+        let before = files(rig.mirror_cur(ALL_MAIL));
+        let list = rig.cur(ALL_MAIL).with_file_name(".backup-list.json");
+        let mut kept: serde_json::Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+        for at in ["listed", "since"] {
+            kept[at] = (kept[at].as_i64().unwrap() - 366 * 24 * 60 * 60 * 1000).into();
+        }
+        std::fs::write(&list, kept.to_string()).unwrap();
+        rig.server.mutate(|state| {
+            for mailbox in &mut state.mailboxes {
+                mailbox.messages.retain(|m| m.uid != 2);
+                mailbox.highest_modseq += 100;
+            }
+            state.add_gmail_message(GmailMsg::new(eml("A year later", "a@b.c", "text")));
+        });
+
+        let result = rig.run().await;
+        assert_eq!((result.errors, result.emails_backed_up), (0, 1), "{:?}", result.error_message);
+        assert_eq!(rig.downloads().len(), downloads + 1);
+        let after = files(rig.mirror_cur(ALL_MAIL));
+        assert_eq!(after.len(), 6);
+        assert!(before.iter().all(|(name, raw)| after.get(name) == Some(raw)), "mail deleted on the server stays, and nothing was rewritten");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_archive_goes_on_from_another_computer() {
+    let mut rig = archive(labelled(5));
+    rig.run().await;
+    let downloads = rig.downloads().len();
+    rig.vault = tempfile::tempdir().unwrap();
+    rig.app = tempfile::tempdir().unwrap();
+    let result = rig.run().await;
+    assert_eq!((result.errors, result.emails_backed_up, rig.downloads().len()), (0, 0, downloads), "{:?}", result.error_message);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_the_server_numbered_anew_never_mixes_with_the_old_archive() {
+    let rig = archive(labelled(4));
+    rig.run().await;
+    let before = files(rig.mirror_cur(ALL_MAIL));
+    rig.server.mutate(|state| {
+        let all = state.mailboxes.iter_mut().find(|m| m.name == ALL_MAIL).unwrap();
+        all.uid_validity += 1;
+        all.messages[0].raw = eml("Another message", "a@b.c", "text").into_bytes();
+    });
+    let result = rig.run().await;
+    assert_eq!((result.errors, result.emails_backed_up), (0, 4), "{:?}", result.error_message);
+    assert_eq!(rig.drive(ALL_MAIL)[0], raw_of(&rig.server, ALL_MAIL, 1));
+    assert_eq!(files(rig.mirror_cur("[Gmail]/All Mail (1)")), before, "the old files are set aside, not lost");
+    rig.run().await;
+    assert_eq!(files(rig.mirror_cur("[Gmail]/All Mail (1)")), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_deleted_from_an_archive() {
+    let rig = archive(labelled(3));
+    rig.run().await;
+    let drive = rig.mirror.as_ref().unwrap().path();
+    let purge = |root, status| backup::purge_uids(rig.app.path(), root, Some(status), "user@example.com", ALL_MAIL, &[1, 2]).unwrap();
+    assert_eq!(purge(Some(drive), "ready").removed, 0);
+    // Asked for while the drive was away: the next run drops the request.
+    assert_eq!(purge(None, "unavailable").queued, 2);
+    rig.run().await;
+    assert_eq!(rig.drive(ALL_MAIL).len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_archive_without_its_backup_folder_downloads_nothing() {
+    let mut rig = archive(labelled(3));
+    let drive = rig.mirror.take().unwrap();
+    assert_eq!(rig.try_run(None).await.err().unwrap(), "errors.backupArchiveNeedsFolder");
+    // Configured, and gone.
+    rig.mirror = Some(drive);
+    std::fs::remove_dir_all(rig.mirror.as_ref().unwrap().path()).unwrap();
+    assert!(rig.try_run(None).await.is_err());
+    assert!(rig.downloads().is_empty());
+    assert!(!rig.mirror.as_ref().unwrap().path().exists(), "the folder of an unplugged drive is never made");
+    assert!(rig.on_this_computer().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_archive_copy_is_downloaded_again_and_an_unknown_one_left_alone() {
+    let rig = archive(labelled(3));
+    let raw = raw_of(&rig.server, ALL_MAIL, 1);
+    write(rig.mirror_cur(ALL_MAIL), 1, &raw[..raw.len() - 9]);
+    let other = b"Message-ID: <other@x>\r\n\r\nthe only copy".to_vec();
+    write(rig.mirror_cur(ALL_MAIL), 2, &other);
+    let result = rig.run().await;
+    assert_eq!(result.errors, 0, "{:?}", result.error_message);
+    let mut kept = rig.drive(ALL_MAIL);
+    let mut expected = vec![raw, other, raw_of(&rig.server, ALL_MAIL, 3)];
+    kept.sort();
+    expected.sort();
+    assert_eq!(kept, expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn space_is_freed_only_where_the_archive_holds_the_same_bytes() {
+    let mut rig = archive(labelled(4));
+    // A full copy first: the vault and the backup folder hold every label.
+    rig.plan = BackupPlan::default();
+    rig.run().await;
+    let inbox = rig.vault("INBOX");
+    assert_eq!(rig.on_this_computer().len(), 3);
+    let named = |uid: u32, dir: PathBuf| files(dir).into_keys().find(|n| n.starts_with(&format!("{uid}:"))).unwrap();
+    // The Inbox copy of 1 is damaged on the drive: All Mail's still proves it.
+    std::fs::write(rig.mirror_cur("INBOX").join(named(1, rig.mirror_cur("INBOX"))), b"broken").unwrap();
+    // 2 is another message on this computer: nothing on the drive proves it.
+    let odd = rig.cur("Work").join(named(2, rig.cur("Work")));
+    std::fs::write(&odd, b"only here").unwrap();
+    // 3 left the server: the copy that shows it in the app stays.
+    rig.server.mutate(|state| state.mailboxes.iter_mut().for_each(|m| m.messages.retain(|m| m.uid != 3)));
+
+    // Archive alone frees nothing.
+    rig.plan = BackupPlan { only_all_mail: true, archive: true, ..Default::default() };
+    rig.run().await;
+    assert_eq!(rig.vault("INBOX"), inbox);
+
+    rig.plan.free_up = true;
+    let result = rig.run().await;
+    assert_eq!(result.errors, 0, "{:?}", result.error_message);
+    let left = |mailbox: &str| rig.vault(mailbox).keys().map(|n| n[..1].to_string()).collect::<Vec<_>>();
+    assert_eq!((left("INBOX"), left("Work"), left(ALL_MAIL)), (vec!["3".to_string()], vec!["2".into(), "3".into()], vec!["3".into()]));
+    assert_eq!(rig.forgotten.lock().unwrap().len(), 8);
+
+    // Back to a full copy: this computer is filled from the drive.
+    let downloads = rig.downloads().len();
+    rig.plan = BackupPlan::default();
+    rig.run().await;
+    assert_eq!(rig.vault(ALL_MAIL).len(), 4);
+    assert_eq!(rig.downloads().len(), downloads);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_copy_sets_the_backup_folders_old_numbering_aside_too() {
+    let mut rig = Rig::new(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
+    rig.mirror = Some(tempfile::tempdir().unwrap());
+    let vault = rig.cur("INBOX").parent().unwrap().to_path_buf();
+    mailvault_core::maildir::write_generation(&vault, 1).unwrap();
+    rig.run().await;
+    // The vault followed the server to a new numbering: 1 is another message.
+    mailvault_core::maildir::write_generation(&vault, 2).unwrap();
+    std::fs::remove_dir_all(rig.cur("INBOX")).unwrap();
+    write(rig.cur("INBOX"), 1, b"Message-ID: <new@x>\r\n\r\nnew one");
+    let before = files(rig.mirror_cur("INBOX"));
+    rig.run().await;
+    assert_eq!(files(rig.mirror_cur("INBOX (1)")), before);
+    assert_eq!(rig.vault("INBOX").len(), 2, "the old 1 did not come back");
 }

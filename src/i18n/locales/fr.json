@@ -5947,5 +5947,19 @@
   "errors.backupFolderFull": "Le dossier de sauvegarde n'a plus d'espace.",
   "errors.backupFolderReadOnly": "MailVault n'est pas autorisé à écrire dans le dossier de sauvegarde.",
   "errors.backupFolderSilent": "Le dossier de sauvegarde ne répondait plus.",
-  "errors.backupCopyFailed": "La copie vers le dossier de sauvegarde a échoué."
+  "errors.backupCopyFailed": "La copie vers le dossier de sauvegarde a échoué.",
+  "settings.backup.mode.title": "Ce que cette sauvegarde conserve",
+  "settings.backup.mode.next": "Un changement s'applique dès la prochaine sauvegarde.",
+  "settings.backup.mode.allMail": "Tous les messages uniquement",
+  "settings.backup.mode.allMailHint": "Gmail garde chaque e-mail une seule fois dans Tous les messages. Les dossiers de libellés sont ignorés, aucun e-mail n'est donc enregistré deux fois.",
+  "settings.backup.mode.junk": "Spam et Corbeille aussi",
+  "settings.backup.mode.junkHint": "Tous les messages ne les contient pas.",
+  "settings.backup.mode.archive": "Mode archive",
+  "settings.backup.mode.archiveHint": "Chaque e-mail va directement dans votre dossier de sauvegarde. MailVault n'y supprime jamais un e-mail, même si vous le supprimez ici ou sur le serveur. Cet ordinateur ne reçoit pas de copie archivée.",
+  "settings.backup.mode.needsFolder": "Le mode archive a besoin d'un dossier de sauvegarde.",
+  "settings.backup.mode.freeUp": "Libérer de l'espace sur cet ordinateur",
+  "settings.backup.mode.freeUpHint": "Après chaque sauvegarde, MailVault relit les copies archivées de votre dossier de sauvegarde. Si une copie est exactement identique, il supprime celle de cet ordinateur et ouvre l'e-mail depuis le serveur. Les e-mails qui ne sont plus sur le serveur restent aussi ici.",
+  "settings.backup.mode.hoards": "{{mode}} télécharge à nouveau chaque e-mail sur cet ordinateur. Choisissez un autre mode de téléchargement pour garder l'espace libre.",
+  "errors.backupArchiveNeedsFolder": "Le mode archive a besoin d'un dossier de sauvegarde. Choisissez-en un dans Paramètres de sauvegarde.",
+  "errors.backupArchiveOther": "Un autre ordinateur a numéroté autrement les e-mails de ce dossier de sauvegarde. Choisissez un autre dossier de sauvegarde pour ce compte."
 }

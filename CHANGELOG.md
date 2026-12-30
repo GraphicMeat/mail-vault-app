@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- New: Archive mode for a backup, under Settings > Backup > the account (Premium, needs a backup folder). Each email goes straight to the backup folder and this computer keeps no copy. MailVault never deletes anything there: an email you or somebody else deletes on the server stays in the archive. The mail on the server is only read. Unplug the drive for as long as you like; the next backup looks at what the drive holds and downloads only what is missing.
+- New: an archive can free space on this computer. MailVault removes its own copy of an email only after it has read the one in the backup folder back and found it identical.
+- New: for Gmail, a backup can save only All Mail, where every email is once, and leave out the folders of your labels. Spam and Bin, which All Mail does not hold, can be added.
+- Fixed: a Gmail account whose emails were already saved from All Mail downloaded them again for a label that was not backed up yet. They are now copied.
+- Fixed: a backup folder could be left with half an email when the drive was unplugged in the middle of writing it, for Outlook and Fastmail accounts. The file now appears only when it is complete.
+- Fixed: when a mail server numbered a folder anew, old and new emails could be mixed up in the backup folder. The old files are now set aside in a folder of their own; none is deleted.
 - Fixed: opening a long conversation on the phone could freeze the app, the mail list beside it on an unfolded phone too, and switching to another email was slow. Only the messages near the screen are drawn now, not the whole conversation.
 - Fixed: on the phone, a long email in a conversation jumped back to its start while you scrolled it with a finger on its text.
 - Fixed: a long email in a conversation moved away from the line you were reading when a picture further down arrived or you opened a quote, on the computer and the tablet.

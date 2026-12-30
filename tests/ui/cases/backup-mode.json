@@ -1,0 +1,55 @@
+{
+  "title": "Choosing to back up only All Mail, with Spam and Bin; a phone says backup is on the desktop",
+  "covers": {
+    "src/components/settings/BackupAccountCard.jsx": "8-5dd03385fa2bddbea7cc",
+    "src/components/settings/BackupMode.jsx": "3-bf61b831d9d1480a1d1f"
+  },
+  "desktop": {
+    "route": "settings=backup&section=schedule&thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=backup-mode-allMail] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=backup-mode-junk] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=backup-mode-junk] >> nth=0",
+      "state": "attribute",
+      "name": "data-selected",
+      "value": "true"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "button[aria-label=\"Settings\"]:visible >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=open-settings] >> visible=true",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      },
+      {
+        "selector": ".settings-window button:has-text(\"Backup & Restore\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "text=Backup & Restore is available in MailVault on desktop",
+      "state": "visible"
+    }
+  }
+}

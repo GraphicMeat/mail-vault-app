@@ -91,14 +91,15 @@ export function BackupLanes({ safe, coverage, vaultCount, live, checking, folder
   const all = safe && t('settings.backup.status.all');
   return (
     <div className="space-y-4">
-      <Lane testId="backup-lane-vault" title={t('settings.backup.status.vault')} where={t('settings.backup.status.vaultWhere')}
+      {/* An archive lives in the backup folder alone. */}
+      {!coverage?.archive && <Lane testId="backup-lane-vault" title={t('settings.backup.status.vault')} where={t('settings.backup.status.vaultWhere')}
         done={inVault} total={total}
         note={uncounted || (complete && (left > 0 ? plural('left', left) : all))}
-        tone={safe ? 'success' : null} />
+        tone={safe ? 'success' : null} />}
       {coverage?.copied != null ? (
         <Lane testId="backup-lane-folder" title={t('settings.backup.status.folder')} where={folderPath && <Private>{folderPath}</Private>}
           done={coverage.copied} total={total}
-          note={[left > 0 && plural('follow', left), missing > 0 && plural('lacks', missing)].filter(Boolean).join(' ')
+          note={[left > 0 && plural(coverage.archive ? 'left' : 'follow', left), missing > 0 && plural('lacks', missing)].filter(Boolean).join(' ')
             || uncounted || (complete && all)}
           tone={missing > 0 ? 'warning' : safe ? 'success' : null} />
       ) : (

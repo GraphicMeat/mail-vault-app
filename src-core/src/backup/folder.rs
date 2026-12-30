@@ -10,7 +10,8 @@
 //!   takes lanes away for the rest of the run (`Lanes::narrow`).
 //! - **Each Gmail message once.** A message shows up in every label's folder
 //!   and in All Mail under one X-GM-MSGID. It is downloaded for the first
-//!   folder and copied from the vault for the others (`Gmail`).
+//!   folder and copied from the vault for the others (`Gmail`). What the
+//!   vault holds is known before the first folder starts (`know_gmail`).
 //! - **The folder's list is kept** (`FolderList`). A run cut short goes on
 //!   downloading from it at once, while the server is asked what changed since
 //!   (`list_backup_changes`). A whole listing comes once a week.
@@ -89,10 +90,16 @@ impl Shared {
     }
 }
 
-/// A copy in the vault: its folder and uid, and whether this run wrote it.
-type Copy = (Arc<str>, u32, bool);
+/// A saved copy.
+#[derive(Clone)]
+enum Copy {
+    /// In the vault: its folder and uid, and whether this run wrote it.
+    Vault(Arc<str>, u32, bool),
+    /// In the archive, written by this run.
+    Archive(PathBuf),
+}
 
-/// Gmail's message ids: where the vault holds one, and which are on their way.
+/// Gmail's message ids: where a copy of one is, and which are on their way.
 #[derive(Default)]
 struct Gmail {
     saved: HashMap<u64, Copy>,
@@ -163,7 +170,7 @@ impl Drop for Lane {
 /// renames and goes with the folder.
 const LIST_FILE: &str = ".backup-list.json";
 
-#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[derive(Clone, serde::Serialize, serde::Deserialize, Default)]
 struct FolderList {
     validity: Option<u32>,
     /// The backup location the comparisons were made against.
@@ -262,6 +269,8 @@ struct Done {
     /// The folder is another one than the list these came from.
     recreated: Vec<Want>,
     validity: Option<u32>,
+    /// The archive cannot be written: the run ends.
+    broken: Option<String>,
 }
 
 /// The provider wants fewer requests, not no more today.
@@ -270,15 +279,115 @@ fn asks_to_slow_down(error: &str) -> bool {
     error.contains("throttled") || error.contains("too many")
 }
 
+/// Notes which Gmail messages the vault holds, in every folder, before the
+/// first one starts. All Mail comes last, so an account that has it but lacks
+/// a label used to download the label's messages again. An All Mail kept
+/// before there were lists is listed here.
+pub(super) async fn know_gmail(ctx: &BackupRunContext, shared: &Shared, folders: &[&imap::MailboxInfo]) {
+    for folder in folders {
+        if ctx.cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let mailbox = folder.path.as_str();
+        let dir = crate::message_store::mailbox_dir(&ctx.archive_ctx.root, &ctx.account_id, mailbox);
+        let at = dir.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            let held = scan_cur_uids(&crate::message_store::maildir_messages_dir(&at)).unwrap_or_default();
+            (FolderList::load(&at), held)
+        });
+        let Ok((kept, held)) = read.await else { continue };
+        if held.is_empty() {
+            continue;
+        }
+        (ctx.pulse)();
+        let kept = match kept {
+            None if abd_cmds::has_attr(&folder.flags, "All") => match list(ctx, mailbox, None).await {
+                Ok((listing, _)) => {
+                    let now = now_ms();
+                    let list = kept_list(ctx, listing.validity, listing.modseq, now, now, &listing.rows, &HashMap::new());
+                    save_list(ctx, &dir, list.clone()).await;
+                    list
+                }
+                // Its own turn lists it again, and says why it cannot.
+                Err(e) => {
+                    warn!("backup: {}: not listed ahead: {}", mailbox, e);
+                    continue;
+                }
+            },
+            kept => kept.unwrap_or_default(),
+        };
+        let here: Arc<str> = mailbox.into();
+        let mut gmail = lock(&shared.gmail);
+        for &(uid, _, gm, _) in kept.rows.iter().filter(|r| r.2 != 0 && held.contains(&r.0)) {
+            gmail.saved.entry(gm).or_insert_with(|| Copy::Vault(Arc::clone(&here), uid, false));
+        }
+    }
+}
+
+/// Frees this computer of what the archive holds (`plan::free`), folder by
+/// folder. `covered`: the folders this run backed up, whose lists are fresh.
+pub(super) async fn free_up(ctx: &BackupRunContext, folders: &[&imap::MailboxInfo], covered: impl Fn(&imap::MailboxInfo) -> bool) -> Result<(), String> {
+    let everything = folders.iter().find(|f| abd_cmds::has_attr(&f.flags, "All"));
+    let elsewhere: plan::ByGmailId = match everything {
+        Some(all) => {
+            let dir = crate::message_store::mailbox_dir(&ctx.archive_ctx.root, &ctx.account_id, &all.path);
+            let cur = ctx.mirror_root.as_deref().map(|root| crate::maildir::mirror_cur(Path::new(root), &ctx.account.email, &all.path)).transpose()?;
+            ctx.on_drive("freeing space", move |_| {
+                let files = cur.map(|cur| crate::maildir::mirror_file_map(&cur)).unwrap_or_default();
+                let rows = FolderList::load(&dir).unwrap_or_default().rows;
+                rows.iter().filter(|r| r.2 != 0).filter_map(|r| Some((r.2, files.get(&r.0)?.clone()))).collect()
+            })
+            .await?
+            .unwrap_or_default()
+        }
+        None => HashMap::new(),
+    };
+    for folder in folders {
+        if ctx.cancel.load(Ordering::Relaxed) || ctx.drive_stuck() {
+            break;
+        }
+        let mailbox = folder.path.as_str();
+        let (root, account, name) = (ctx.archive_ctx.root.clone(), ctx.account_id.clone(), mailbox.to_string());
+        let (kept, any) = tokio::task::spawn_blocking(move || {
+            let any = !crate::message_store::archived_paths(&root, &account, &name).is_empty();
+            (FolderList::load(&crate::message_store::mailbox_dir(&root, &account, &name)), any)
+        })
+        .await
+        .map_err(|e| format!("folder listing panicked: {e}"))?;
+        if !any {
+            continue;
+        }
+        let rows = match kept {
+            Some(kept) if covered(folder) => kept.backup_rows(),
+            kept => match list(ctx, mailbox, kept.as_ref()).await {
+                Ok((listing, _)) => listing.rows,
+                Err(e) => {
+                    warn!("backup: {}: not listed, nothing freed: {}", mailbox, e);
+                    continue;
+                }
+            },
+        };
+        let on_server = rows.into_iter().map(|r| (r.uid, r.gm_msgid.and_then(|gm| elsewhere.get(&gm).cloned()))).collect();
+        let freed = plan::free(ctx, mailbox, on_server).await?;
+        info!("backup: {}: {} copies freed on this computer", mailbox, freed);
+    }
+    Ok(())
+}
+
 pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &str, out: &mut ImapFolderOutcome) -> Result<(), String> {
     let archive = &ctx.archive_ctx;
     let dir = crate::message_store::mailbox_dir(&archive.root, &ctx.account_id, mailbox);
-    let held = Arc::new(uids_after_presync(ctx, mailbox).await?);
+    let mut held = uids_after_presync(ctx, mailbox).await?;
     if ctx.cancel.load(Ordering::Relaxed) {
         return Ok(());
     }
     let list_dir = dir.clone();
-    let kept = tokio::task::spawn_blocking(move || FolderList::load(&list_dir)).await.map_err(|e| format!("folder list panicked: {e}"))?;
+    let mut kept = tokio::task::spawn_blocking(move || FolderList::load(&list_dir)).await.map_err(|e| format!("folder list panicked: {e}"))?;
+    if ctx.plan.archive {
+        let noted = plan::archive_numbering(ctx, mailbox).await?;
+        kept = kept.filter(|k| noted.is_none() || k.validity == noted);
+    }
+    let known = kept.as_ref().and_then(|k| k.validity);
     let now = now_ms();
     let mut compared = kept.as_ref().map(|k| k.compared(ctx.mirror_root.as_deref(), now)).unwrap_or_default();
     let since = kept.as_ref().filter(|_| !compared.is_empty()).map_or(now, |k| k.since);
@@ -289,12 +398,6 @@ pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &
     let mut modseq = kept.as_ref().and_then(|k| k.modseq);
     let mut listed_at = kept.as_ref().map_or(now, |k| k.listed);
     if let Some(kept) = kept.as_ref().filter(|k| k.validity.is_some()) {
-        let here: Arc<str> = mailbox.into();
-        let mut gmail = lock(&shared.gmail);
-        for &(uid, _, gm, _) in kept.rows.iter().filter(|r| r.2 != 0 && held.contains(&r.0)) {
-            gmail.saved.entry(gm).or_insert_with(|| (Arc::clone(&here), uid, false));
-        }
-        drop(gmail);
         queue = in_order(kept.backup_rows().iter().filter(|r| !held.contains(&r.uid)));
     }
     if !queue.is_empty() {
@@ -341,6 +444,19 @@ pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &
                         compared.clear();
                     }
                     validity = valid;
+                    if ctx.plan.archive {
+                        match plan::archive_numbered(ctx, mailbox, known, valid).await {
+                            Ok(false) => {}
+                            Ok(true) => {
+                                held.clear();
+                                settled.clear();
+                            }
+                            Err(e) => {
+                                broken = Some(e);
+                                break;
+                            }
+                        }
+                    }
                     queue = in_order(
                         rows.iter().filter(|r| !held.contains(&r.uid) && !settled.contains(&r.uid) && !in_flight.contains_key(&r.uid)),
                     );
@@ -355,11 +471,14 @@ pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &
                         .filter(|r| changed.as_ref().is_none_or(|changed| changed.contains(&r.uid)))
                         .map(|r| (r.uid, r.flags.clone()))
                         .collect();
-                    let to_compare = held_rows(shared, mailbox, &rows, &held, &compared);
-                    let here: HashSet<u32> = held.union(&settled).copied().collect();
-                    if let Err(e) = catch_up_flags(ctx, mailbox, catch_up_changes(&flags, &here)).await {
-                        broken = Some(e);
-                        break;
+                    let to_compare = held_rows(shared, ctx.plan.archive, mailbox, &rows, &held, &compared);
+                    // An archive keeps a message as it came.
+                    if !ctx.plan.archive {
+                        let here: HashSet<u32> = held.union(&settled).copied().collect();
+                        if let Err(e) = catch_up_flags(ctx, mailbox, catch_up_changes(&flags, &here)).await {
+                            broken = Some(e);
+                            break;
+                        }
                     }
                     if changed.is_none() {
                         listed_at = now;
@@ -391,6 +510,11 @@ pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &
                         break;
                     }
                 };
+                if done.broken.is_some() {
+                    broken = done.broken;
+                    count_saved(ctx, mailbox, done.saved, &mut in_flight, &mut compared, &mut entries, out);
+                    break;
+                }
                 settled.extend(done.saved.iter().map(|s| s.0));
                 count_saved(ctx, mailbox, done.saved, &mut in_flight, &mut compared, &mut entries, out);
                 for uid in done.left {
@@ -483,6 +607,9 @@ pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &
             }
         };
         out.bandwidth_limited |= done.limited;
+        if let Some(why) = done.broken {
+            broken.get_or_insert(why);
+        }
         count_saved(ctx, mailbox, done.saved, &mut in_flight, &mut compared, &mut entries, out);
         for (_, error) in done.failed {
             out.errors += 1;
@@ -601,13 +728,13 @@ async fn look(ctx: BackupRunContext, shared: Arc<Shared>, mailbox: String, kept:
 
 /// Notes which Gmail messages the vault holds in this folder, and returns the
 /// copies whose size was not compared yet.
-fn held_rows(shared: &Shared, mailbox: &str, rows: &[BackupRow], held: &HashSet<u32>, compared: &HashMap<u32, u32>) -> Vec<(u32, u32)> {
+fn held_rows(shared: &Shared, archive: bool, mailbox: &str, rows: &[BackupRow], held: &HashSet<u32>, compared: &HashMap<u32, u32>) -> Vec<(u32, u32)> {
     let here: Arc<str> = mailbox.into();
     let mut gmail = lock(&shared.gmail);
     let mut to_compare = Vec::new();
     for row in rows.iter().filter(|r| held.contains(&r.uid)) {
-        if let Some(gm) = row.gm_msgid {
-            gmail.saved.entry(gm).or_insert_with(|| (Arc::clone(&here), row.uid, false));
+        if let Some(gm) = row.gm_msgid.filter(|_| !archive) {
+            gmail.saved.entry(gm).or_insert_with(|| Copy::Vault(Arc::clone(&here), row.uid, false));
         }
         if row.size > 0 && compared.get(&row.uid) != Some(&row.size) {
             to_compare.push((row.uid, row.size));
@@ -695,8 +822,14 @@ async fn compare_sizes(ctx: &BackupRunContext, mailbox: &str, rows: Vec<(u32, u3
     let dir = crate::message_store::mailbox_dir(&ctx.archive_ctx.root, &ctx.account_id, mailbox);
     let mirror = ctx.live_mirror().map(|root| Ok::<_, String>((PathBuf::from(root), crate::maildir::mirror_cur(Path::new(root), &ctx.account.email, mailbox)?))).transpose()?;
     let (run, name) = (ctx.clone(), mailbox.to_string());
+    let archive = ctx.plan.archive;
     ctx.on_drive("size check", move |steps| {
-        let vault = crate::message_store::raw_paths_at(&dir);
+        // An archive is its own first copy.
+        let (vault, mirror) = match mirror {
+            Some((_, cur)) if archive => (crate::maildir::mirror_file_map(&cur), None),
+            _ if archive => return Default::default(),
+            mirror => (crate::message_store::raw_paths_at(&dir), mirror),
+        };
         let copies = mirror.as_ref().map(|(_, dir)| crate::maildir::mirror_file_map(dir)).unwrap_or_default();
         let size_of = |path: &Path| std::fs::metadata(path).ok().map(|m| m.len());
         let (mut good, mut damaged) = (Vec::new(), Vec::new());
@@ -762,7 +895,9 @@ async fn save_list(ctx: &BackupRunContext, dir: &Path, list: FolderList) {
 
 /// Written as the run goes: an app that quits after hours keeps them.
 async fn append_entries(ctx: &BackupRunContext, mailbox: &str, entries: &mut Vec<serde_json::Value>) {
-    if entries.is_empty() {
+    // An entry says that this computer has the message.
+    if entries.is_empty() || ctx.plan.archive {
+        entries.clear();
         return;
     }
     let json = serde_json::Value::Array(std::mem::take(entries)).to_string();
@@ -809,6 +944,9 @@ async fn request(
         tokio::time::sleep(Duration::from_secs(SLOW_DRIVE_PAUSE_SECS)).await;
     }
     for (want, source) in copy {
+        if done.broken.is_some() {
+            break;
+        }
         match read_copy(&ctx, &want, source).await {
             Some(raw) => {
                 let flags = want.flags.clone();
@@ -828,7 +966,7 @@ async fn request(
     let claimed = fetch.clone();
     let mut groups = if fetch.is_empty() { Vec::new() } else { vec![fetch] };
     while let Some(group) = groups.pop() {
-        if ctx.cancel.load(Ordering::Relaxed) {
+        if ctx.cancel.load(Ordering::Relaxed) || done.broken.is_some() {
             done.again.extend(group);
             continue;
         }
@@ -860,6 +998,9 @@ async fn request(
         };
         let mut bodies: HashMap<u32, Body> = bodies.into_iter().map(|b| (b.0, b)).collect();
         for want in group {
+            if done.broken.is_some() {
+                break;
+            }
             let Some((_, raw, flags)) = bodies.remove(&want.uid) else {
                 done.gone.push(want.uid);
                 continue;
@@ -876,16 +1017,28 @@ async fn request(
     done
 }
 
-/// The message as another label's folder holds it, when it is whole.
-async fn read_copy(ctx: &BackupRunContext, want: &Want, (mailbox, uid, ours): Copy) -> Option<Vec<u8>> {
-    let (archive, account) = (Arc::clone(&ctx.archive_ctx), ctx.account_id.clone());
-    let raw = tokio::task::spawn_blocking(move || {
-        let path = archive.registry.resolve(&archive.root, &account, &mailbox, uid)??;
+/// The message as another folder holds it, when it is whole.
+async fn read_copy(ctx: &BackupRunContext, want: &Want, copy: Copy) -> Option<Vec<u8>> {
+    let (mailbox, uid, ours) = match copy {
+        Copy::Archive(path) => return ctx.on_drive("message read", move |_| std::fs::read(path).ok()).await.ok()??,
+        Copy::Vault(mailbox, uid, ours) => (mailbox, uid, ours),
+    };
+    let raw = read_vault(ctx, &mailbox, uid).await.ok()??;
+    (ours || raw.len() == want.size as usize).then_some(raw)
+}
+
+async fn read_vault(ctx: &BackupRunContext, mailbox: &str, uid: u32) -> Result<Option<Vec<u8>>, String> {
+    let (archive, account, name) = (Arc::clone(&ctx.archive_ctx), ctx.account_id.clone(), mailbox.to_string());
+    tokio::task::spawn_blocking(move || {
+        // A verified folder answers from its listing.
+        let path = match archive.registry.resolve(&archive.root, &account, &name, uid) {
+            Some(path) => path?,
+            None => crate::message_store::raw_path(&archive.root, &account, &name, uid)?,
+        };
         crate::message_store::read_path(&path).ok()
     })
     .await
-    .ok()??;
-    (ours || raw.len() == want.size as usize).then_some(raw)
+    .map_err(|e| format!("reading UID {uid} panicked: {e}"))
 }
 
 async fn bodies(ctx: &BackupRunContext, mailbox: &str, validity: Option<u32>, group: &[Want]) -> Result<Vec<Body>, String> {
@@ -907,16 +1060,10 @@ async fn bodies(ctx: &BackupRunContext, mailbox: &str, validity: Option<u32>, gr
 
 /// A body whose length is the server's size is whole. One of another length is
 /// asked for once more: the same length again means the server is wrong about
-/// the size, which some are. `None`: the vault's copy is as good as it gets.
+/// the size, which some are. `None`: the copy that is here is as good as it gets.
 async fn settle_size(ctx: &BackupRunContext, shared: &Shared, mailbox: &str, validity: Option<u32>, want: &Want, raw: Vec<u8>) -> Result<Option<(Vec<u8>, bool)>, String> {
     if want.damaged {
-        let (archive, account, name, uid) = (Arc::clone(&ctx.archive_ctx), ctx.account_id.clone(), mailbox.to_string(), want.uid);
-        let held = tokio::task::spawn_blocking(move || {
-            let path = crate::message_store::raw_path(&archive.root, &account, &name, uid)?;
-            crate::message_store::read_path(&path).ok()
-        })
-        .await
-        .map_err(|e| format!("reading UID {uid} panicked: {e}"))?;
+        let held = if ctx.plan.archive { plan::read_archived(ctx, mailbox, want.uid).await? } else { read_vault(ctx, mailbox, want.uid).await? };
         if let Some(held) = held {
             if held.len() == raw.len() {
                 shared.wrong_sizes.fetch_add(1, Ordering::Relaxed);
@@ -948,6 +1095,18 @@ async fn settle_size(ctx: &BackupRunContext, shared: &Shared, mailbox: &str, val
 
 async fn store(ctx: &BackupRunContext, shared: &Shared, mailbox: &str, want: &Want, raw: Vec<u8>, flags: Vec<String>, sized: bool, done: &mut Done) {
     let uid = want.uid;
+    if ctx.plan.archive {
+        match plan::store_archived(ctx, mailbox, uid, raw, &crate::vault_flags::store_flags(&flags), want.damaged).await {
+            Ok(path) => {
+                if want.gm != 0 {
+                    lock(&shared.gmail).saved.insert(want.gm, Copy::Archive(path));
+                }
+                done.saved.push((uid, serde_json::Value::Null, sized));
+            }
+            Err(e) => done.broken = Some(e),
+        }
+        return;
+    }
     let stored = async {
         let mirror = ctx.live_mirror().map(|root| Ok::<_, String>((PathBuf::from(root), crate::maildir::mirror_cur(Path::new(root), &ctx.account.email, mailbox)?))).transpose()?;
         let (raw, flags, entry) = tokio::task::spawn_blocking(move || {
@@ -970,7 +1129,7 @@ async fn store(ctx: &BackupRunContext, shared: &Shared, mailbox: &str, want: &Wa
                 ctx.not_copied(mailbox, uid, why.as_ref().and_then(|w| w.as_str()).unwrap_or(DRIVE_STUCK));
             }
             if want.gm != 0 {
-                lock(&shared.gmail).saved.insert(want.gm, (mailbox.into(), uid, true));
+                lock(&shared.gmail).saved.insert(want.gm, Copy::Vault(mailbox.into(), uid, true));
             }
             done.saved.push((uid, entry, sized));
         }

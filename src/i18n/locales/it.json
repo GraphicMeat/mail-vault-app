@@ -5947,5 +5947,19 @@
   "errors.backupFolderFull": "Nella cartella di backup non c'è più spazio.",
   "errors.backupFolderReadOnly": "MailVault non può scrivere nella cartella di backup.",
   "errors.backupFolderSilent": "La cartella di backup ha smesso di rispondere.",
-  "errors.backupCopyFailed": "La copia nella cartella di backup non è riuscita."
+  "errors.backupCopyFailed": "La copia nella cartella di backup non è riuscita.",
+  "settings.backup.mode.title": "Cosa conserva questo backup",
+  "settings.backup.mode.next": "Una modifica vale dal prossimo backup.",
+  "settings.backup.mode.allMail": "Solo Tutti i messaggi",
+  "settings.backup.mode.allMailHint": "Gmail conserva ogni email una volta in Tutti i messaggi. Le cartelle delle etichette vengono escluse, così nessuna email è salvata due volte.",
+  "settings.backup.mode.junk": "Anche Spam e Cestino",
+  "settings.backup.mode.junkHint": "Tutti i messaggi non li comprende.",
+  "settings.backup.mode.archive": "Modalità archivio",
+  "settings.backup.mode.archiveHint": "Ogni email va direttamente nella tua cartella di backup. MailVault non elimina mai un'email da lì, anche se la elimini qui o sul server. Questo computer non riceve una copia archiviata.",
+  "settings.backup.mode.needsFolder": "La modalità archivio richiede una cartella di backup.",
+  "settings.backup.mode.freeUp": "Libera spazio su questo computer",
+  "settings.backup.mode.freeUpHint": "Dopo ogni backup, MailVault legge le copie archiviate nella tua cartella di backup. Se una copia è esattamente uguale, rimuove quella su questo computer e apre l'email dal server. Le email che non sono più sul server restano anche qui.",
+  "settings.backup.mode.hoards": "{{mode}} scarica di nuovo ogni email su questo computer. Scegli un'altra modalità di download per mantenere libero lo spazio.",
+  "errors.backupArchiveNeedsFolder": "La modalità archivio richiede una cartella di backup. Scegline una in Impostazioni backup.",
+  "errors.backupArchiveOther": "Un altro computer ha numerato in modo diverso le email in questa cartella di backup. Scegli un'altra cartella di backup per questo account."
 }

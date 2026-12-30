@@ -5947,5 +5947,19 @@
   "errors.backupFolderFull": "백업 폴더에 남은 공간이 없습니다.",
   "errors.backupFolderReadOnly": "MailVault에 백업 폴더 쓰기 권한이 없습니다.",
   "errors.backupFolderSilent": "백업 폴더가 응답을 멈췄습니다.",
-  "errors.backupCopyFailed": "백업 폴더로 복사하지 못했습니다."
+  "errors.backupCopyFailed": "백업 폴더로 복사하지 못했습니다.",
+  "settings.backup.mode.title": "이 백업이 보관하는 항목",
+  "settings.backup.mode.next": "변경 사항은 다음 백업부터 적용됩니다.",
+  "settings.backup.mode.allMail": "전체보관함만",
+  "settings.backup.mode.allMailHint": "Gmail은 모든 이메일을 전체보관함에 한 번만 보관합니다. 라벨 폴더는 제외되므로 같은 이메일이 두 번 저장되지 않습니다.",
+  "settings.backup.mode.junk": "스팸함과 휴지통도 포함",
+  "settings.backup.mode.junkHint": "전체보관함에는 이 두 곳이 포함되지 않습니다.",
+  "settings.backup.mode.archive": "아카이브 모드",
+  "settings.backup.mode.archiveHint": "각 이메일은 백업 폴더로 바로 저장됩니다. 여기나 서버에서 삭제해도 MailVault는 백업 폴더의 이메일을 삭제하지 않습니다. 이 컴퓨터에는 아카이브 사본을 남기지 않습니다.",
+  "settings.backup.mode.needsFolder": "아카이브 모드에는 백업 폴더가 필요합니다.",
+  "settings.backup.mode.freeUp": "이 컴퓨터의 공간 확보",
+  "settings.backup.mode.freeUpHint": "백업할 때마다 MailVault가 백업 폴더의 사본을 읽습니다. 사본이 완전히 같으면 이 컴퓨터의 사본을 제거하고 해당 이메일은 서버에서 엽니다. 서버에 더 이상 없는 이메일은 여기에도 남습니다.",
+  "settings.backup.mode.hoards": "{{mode}}는 모든 이메일을 이 컴퓨터에 다시 다운로드합니다. 공간을 비워 두려면 다른 다운로드 모드를 선택하세요.",
+  "errors.backupArchiveNeedsFolder": "아카이브 모드에는 백업 폴더가 필요합니다. 백업 설정에서 선택하세요.",
+  "errors.backupArchiveOther": "다른 컴퓨터가 이 백업 폴더의 이메일에 다른 번호를 매겼습니다. 이 계정에는 다른 백업 폴더를 선택하세요."
 }

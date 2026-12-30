@@ -5947,5 +5947,19 @@
   "errors.backupFolderFull": "No queda espacio en la carpeta de respaldo.",
   "errors.backupFolderReadOnly": "MailVault no tiene permiso para escribir en la carpeta de respaldo.",
   "errors.backupFolderSilent": "La carpeta de respaldo dejó de responder.",
-  "errors.backupCopyFailed": "Falló la copia a la carpeta de respaldo."
+  "errors.backupCopyFailed": "Falló la copia a la carpeta de respaldo.",
+  "settings.backup.mode.title": "Qué conserva esta copia",
+  "settings.backup.mode.next": "Los cambios se aplican a partir de la próxima copia.",
+  "settings.backup.mode.allMail": "Solo Todos",
+  "settings.backup.mode.allMailHint": "Gmail guarda cada correo una vez en Todos. Las carpetas de etiquetas se omiten, así ningún correo se guarda dos veces.",
+  "settings.backup.mode.junk": "También Spam y Papelera",
+  "settings.backup.mode.junkHint": "Todos no incluye estas dos.",
+  "settings.backup.mode.archive": "Modo archivo",
+  "settings.backup.mode.archiveHint": "Cada correo va directo a tu carpeta de respaldo. MailVault nunca elimina un correo de allí, aunque lo elimines aquí o en el servidor. Este equipo no recibe una copia archivada.",
+  "settings.backup.mode.needsFolder": "El modo archivo necesita una carpeta de respaldo.",
+  "settings.backup.mode.freeUp": "Liberar espacio en este equipo",
+  "settings.backup.mode.freeUpHint": "Después de cada copia, MailVault lee las copias archivadas de tu carpeta de respaldo. Si una copia es exactamente igual, elimina la de este equipo y abre ese correo desde el servidor. Los correos que ya no están en el servidor también se quedan aquí.",
+  "settings.backup.mode.hoards": "{{mode}} vuelve a descargar todos los correos en este equipo. Elige otro modo de descarga para mantener el espacio libre.",
+  "errors.backupArchiveNeedsFolder": "El modo archivo necesita una carpeta de respaldo. Elige una en Ajustes de copia.",
+  "errors.backupArchiveOther": "Otro equipo numeró de otra forma los correos de esta carpeta de respaldo. Elige otra carpeta de respaldo para esta cuenta."
 }
