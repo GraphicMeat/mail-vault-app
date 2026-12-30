@@ -911,6 +911,14 @@ test(
   [149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159],
   'auto-tags',
   async ({ c, body, tid, click, txt, input, blur, record, mock, reload, rpc, until, wait, scene, ready }) => {
+    // A rule can allow a remote provider only once there is an address to allow.
+    await scene('settings=ai-providers');
+    await ready();
+    await tid('ai-settings-enable').click();
+    await input('Endpoint URL').fill('https://review.example/v1');
+    await blur();
+    await scene('settings=auto-tags');
+    await ready();
     await click('New rule');
     await input('Name').fill('Filtered proofs');
     await input('Rule, in plain English').fill('Find campaign proof artwork');
