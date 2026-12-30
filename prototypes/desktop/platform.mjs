@@ -110,6 +110,11 @@ export default {
           'const [showAccountModal, setShowAccountModal] = useState(false)',
           "const [showAccountModal, setShowAccountModal] = useState(()=>new URLSearchParams(location.search).get('action')==='add')",
         ],
+        // `?action=broken-compose`: compose's file is missing, as after an update under a running app.
+        [
+          "const ComposeModal = lazy(() => import(",
+          "const ComposeModal = lazy(() => new URLSearchParams(location.search).get('action')==='broken-compose' ? Promise.reject(new Error('Failed to fetch dynamically imported module')) : import(",
+        ],
         [
           '  useAppShortcuts({',
           `  const previewStarted = React.useRef(false);

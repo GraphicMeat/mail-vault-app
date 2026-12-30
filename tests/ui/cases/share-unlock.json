@@ -1,0 +1,32 @@
+{
+  "title": "Open the free days for a star or a share from Premium",
+  "covers": {
+    "src/components/ShareUnlockModal.jsx": "14-2ca8ba17dbb7bede66c1"
+  },
+  "desktop": {
+    "route": "settings=billing&profile=free",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"star & share\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=dialog] :text-is(\"Share on LinkedIn\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=billing&profile=free",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"star & share\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=dialog] :text-is(\"Share on LinkedIn\")",
+      "state": "visible"
+    }
+  }
+}
