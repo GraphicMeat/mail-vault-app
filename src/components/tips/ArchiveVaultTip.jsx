@@ -229,7 +229,7 @@ function ExampleRow({ state, from, made, testId = 'tip-state-row' }) {
   const density = useSettingsStore((s) => s.listDensity);
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const sample = from
-    ? { sender: partyDisplayName(getRowParties(from)[0]) || '', parties: getRowParties(from), subject: displayText(from.subject, '(No subject)'), date: from.date }
+    ? { sender: partyDisplayName(getRowParties(from)[0]) || '', parties: getRowParties(from), subject: displayText(from.subject, t('common.noSubject')), date: from.date }
     : made ?? FICTIONAL[state.tone]();
   const height = listRowHeight(compact, previewLines, density);
   const dense = density === 'compact';

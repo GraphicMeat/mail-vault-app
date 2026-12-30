@@ -58,6 +58,7 @@ export function UndoSendToast({ onUndo }) {
       {visible && (
         <ToastShell
           position="bottom-center"
+          brief
           data-testid="undo-send-toast"
           className="flex items-center gap-3 px-5 py-3 min-w-[320px] max-w-[480px]"
         >

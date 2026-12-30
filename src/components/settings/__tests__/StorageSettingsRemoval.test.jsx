@@ -53,8 +53,8 @@ afterEach(() => {
 
 async function confirmClear() {
   render(<StorageSettings accounts={[]} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Empty the vault' }));
-  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Empty the vault' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Erase everything on this device' }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Erase everything on this device' }));
   try {
     await waitFor(() => expect(data.list).toHaveBeenCalledTimes(1));
   } catch {

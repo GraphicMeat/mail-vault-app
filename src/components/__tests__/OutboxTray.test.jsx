@@ -142,3 +142,11 @@ it('says how a send is going in the app\'s language', async () => {
     expect(document.body.textContent).not.toMatch(/Sending|Failed/);
   } finally { await setLocale('en'); }
 });
+
+it('says Could not send and keeps the server text behind Details', () => {
+  useMailStore.setState({ outboxItems: [item('SMTP send failed: 454 4.7.0 STARTTLS not available')] });
+  render(<OutboxTray onRestoreDraft={vi.fn()} />);
+  expect(screen.getByText(t('outbox.couldNotSend'))).toBeTruthy();
+  const raw = screen.getByText(/STARTTLS/).closest('details');
+  expect(raw.open).toBe(false);
+});

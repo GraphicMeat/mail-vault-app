@@ -68,16 +68,16 @@ const ACTION_STYLES = () => ({
 const CONFIRM_COPY = () => ({
   delete: {
     title: tr('rowMenu.deleteServer2'),
-    lead: (n) => `Remove ${formatCount(n)} emails from the server.`,
+    lead: (n) => tr('bulk.ops.deleteLead', { total: formatCount(n) }),
     detail: (n, inVault, options) => vaultClause(n, inVault, options),
     confirmLabel: tr('rowMenu.deleteServer'),
   },
   archive_and_delete: {
     title: tr('bulk.ops.archiveThenDeleteServer'),
-    lead: (n) => `Copy ${formatCount(n)} emails into your vault, then remove them from the server.`,
+    lead: (n) => tr('bulk.ops.archiveDeleteLead', { total: formatCount(n) }),
     // True of the run, not a reassurance: BulkOperationManager archives,
     // verifies, and deletes only the uids that came back verified.
-    detail: () => 'Each email is verified in your vault before it leaves the server. Anything that fails to copy stays on the server.',
+    detail: () => tr('bulk.ops.archiveDeleteDetail'),
     confirmLabel: tr('bulk.ops.archiveDelete2'),
   },
   archive_backup_delete: {
@@ -90,7 +90,7 @@ const CONFIRM_COPY = () => ({
   },
   delete_everywhere: {
     title: tr('rowMenu.deleteEverywhere2'),
-    lead: (n) => `Remove ${formatCount(n)} emails from the server, your vault, and your backup drive.`,
+    lead: (n) => tr('bulk.ops.deleteEverywhereLead', { total: formatCount(n) }),
     detail: () => withArchiveNote(tr('bulk.ops.deleteEverywhereDetail')),
     confirmLabel: tr('rowMenu.deleteEverywhere'),
   },

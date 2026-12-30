@@ -98,6 +98,8 @@ export function NotificationSettings({ accounts }) {
           enableLabel: t('mobile.settings.notifyToggle'),
           enableHint: t('mobile.settings.notifyHint'),
           soundHint: t('mobile.chime.hint'),
+          badgeHint: t('mobile.settings.badgeHint'),
+          badgeDescription: null,
         } : undefined}
         enabled={notificationSettings.enabled} onEnabled={setNotificationEnabled}
         showPreview={notificationSettings.showPreview} onShowPreview={setNotificationShowPreview}

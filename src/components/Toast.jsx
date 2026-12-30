@@ -35,6 +35,7 @@ export function Toast({ message, type = 'error', duration = 5000, onClose }) {
   return (
     <ToastShell
       position="bottom-center"
+      brief
       role={type === 'error' ? 'alert' : 'status'}
       bare
       className={`flex items-center gap-3 px-4 py-3 border rounded-xl ${colorClass}`}

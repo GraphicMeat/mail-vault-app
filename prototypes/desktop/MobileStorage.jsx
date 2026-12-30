@@ -360,7 +360,7 @@ import { MobileDanger } from './MobileDanger';
 import { ConfirmDialog } from '../../src/components/ConfirmDialog';
 import { clearOfflineCache } from './mobileOffline.js';
 
-export default function DemoStorage({ accounts, onUpgrade }) {
+export default function DemoStorage({ accounts, onUpgrade, deletedEmails }) {
   const t = useT();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -383,6 +383,7 @@ export default function DemoStorage({ accounts, onUpgrade }) {
   }
   return (
     <PhoneStorage accounts={accounts} onUpgrade={onUpgrade}>
+      {deletedEmails}
       <DesktopNoticeCard feature={t('settings.storage.advancedCustomStorageFolder')} icon={Folder} />
       <DesktopNoticeCard feature={t('settings.storage.formatLabel')} icon={Database} />
       <DesktopNoticeCard feature={t('settings.storage.autoCleanupHeading')} icon={Clock} />

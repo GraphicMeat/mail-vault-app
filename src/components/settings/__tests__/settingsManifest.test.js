@@ -43,12 +43,12 @@ describe('settings manifest', () => {
     expect(mobileSearchPages.filter((p) => !onPhone(MOBILE_PAGES[p.id]) && (p.keywords || !onPhoneNotice(MOBILE_PAGES[p.id])))).toEqual([]);
     expect(mobileSearchPages.filter((p) => p.keywords && !onPhone(MOBILE_SETTINGS[p.settingKey || p.labelKey]))).toEqual([]);
     expect(mobileSearchPages.filter((p) => onPhoneNotice(MOBILE_PAGES[p.id])).map((p) => p.id).sort())
-      .toEqual(['backup', 'cleanup', 'migration', 'time-capsule']);
+      .toEqual(['backup', 'cleanup', 'daemon', 'migration', 'time-capsule']);
   });
 
-  it('a desktop-notice page is in the phone navigation, not a phone feature, and its settings are desktop features', () => {
+  it('a desktop-notice page is not a phone feature, and its settings are desktop features', () => {
     const notice = Object.keys(MOBILE_PAGES).filter((id) => MOBILE_PAGES[id] === DESKTOP_NOTICE).sort();
-    expect(notice).toEqual(['backup', 'cleanup', 'migration', 'time-capsule']);
+    expect(notice).toEqual(['backup', 'cleanup', 'daemon', 'migration', 'time-capsule']);
     for (const id of notice) {
       expect(onPhone(MOBILE_PAGES[id]), id).toBe(false);
     }

@@ -169,7 +169,7 @@ export function UpdateModal({ updateInfo, onClose }) {
       } catch (err) {
         // Sparkle handles the UI from here — if it fails, show error
         setState('error');
-        setErrorMsg(typeof err === 'string' ? err : err?.message || 'Sparkle update failed');
+        setErrorMsg(typeof err === 'string' ? err : err?.message || t('update.failed'));
         return;
       }
       onClose();
@@ -184,7 +184,7 @@ export function UpdateModal({ updateInfo, onClose }) {
       // App auto-restarts on success — this line may not execute
     } catch (err) {
       setState('error');
-      setErrorMsg(typeof err === 'string' ? err : err?.message || 'Update failed');
+      setErrorMsg(typeof err === 'string' ? err : err?.message || t('update.failed'));
     }
   };
 

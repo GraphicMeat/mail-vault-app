@@ -42,6 +42,8 @@ const ALLOWLIST = new Set([
   // upsell / explainer / empty-state / error headings — not settings
   'settings.ai.aiFeaturesRequirePremium', 'settings.ai.howEmailCleanupWorks',
   'settings.cleanup.classifyingEmails', 'settings.cleanup.emailCleanupPremiumFeature', 'settings.cleanup.noClassificationsYet',
+  // rows of the migration's summary
+  'settings.migration.source', 'settings.migration.destination',
   'settings.timeCapsule.howTimeCapsuleWorks', 'settings.timeCapsule.timeCapsuleRequiresPremium',
   'settings.tracking.beforeAfter', 'settings.tracking.mail', 'settings.tracking.trackerBlockingPremiumFeature',
   'settings.tracking.whatOnePixelTellsSender', 'settings.tracking.whatTrackingPixelLooksLike',
@@ -57,7 +59,7 @@ const ALLOWLIST = new Set([
   // the emailed sign-in code's field, a step of Sign in to Premium, not a setting
   'settings.billing.code',
   'settings.migration.reviewMigration', 'settings.migration.selectAll', 'common.premiumFeature',
-  'settings.security.howWorks', 'common.noAccountsConfigured', 'settings.storage.security',
+  'settings.security.howWorks', 'sidebar.connectionProblem', 'common.noAccountsConfigured',
   // section headings already covered by their child settings / sectionKey
   'settings.accounts.accountSettings', 'settings.accounts.authentication', 'settings.appearance.dateAndTime',
   'settings.accounts.groupExisting', // options inside the indexed Group setting

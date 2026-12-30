@@ -60,6 +60,9 @@ describe('Settings opened from a lesson at an Advanced page', () => {
     expect(sessionLine()).toBeTruthy();
     fireEvent.click(nav().getByRole('button', { name: 'Accounts' }));
     expect(sessionLine()).toBeTruthy();
+    // Billing has nothing advanced to announce.
+    fireEvent.click(nav().getByRole('button', { name: 'Billing' }));
+    expect(sessionLine()).toBeNull();
     expect(nav().getByRole('button', { name: /Views/ })).toBeTruthy();
     expect(useSettingsStore.getState().settingsAdvanced).toBe(false);
   });

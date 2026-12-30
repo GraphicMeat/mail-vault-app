@@ -1,0 +1,32 @@
+{
+  "title": "Open the ways to earn Premium by sharing from Billing",
+  "covers": {
+    "src/components/ShareUnlockModal.jsx": "14-6d1512d317f8cb179581"
+  },
+  "desktop": {
+    "route": "profile=free&settings=billing",
+    "steps": [
+      {
+        "selector": "button:has-text(\"nlock\"):has(svg.lucide-gift) >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "text=\"Share on LinkedIn\"",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "profile=free&settings=billing",
+    "steps": [
+      {
+        "selector": "button:has-text(\"nlock\"):has(svg.lucide-gift) >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "text=\"Share on LinkedIn\"",
+      "state": "visible"
+    }
+  }
+}

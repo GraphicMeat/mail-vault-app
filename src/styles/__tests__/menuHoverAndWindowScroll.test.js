@@ -83,6 +83,11 @@ describe('what floats over an open mail', () => {
     expect(css).toMatch(/\n[^\n]*\[data-minimized-stack\] \{\s*right: 1\.5rem;\s*bottom: calc\(1\.5rem \+ var\(--toast-dock-height, 0px\)\)/);
   });
 
+  it('gives a notice that stays its room in the reader and in Settings, not a brief one', () => {
+    expect(css).toMatch(/:where\(body:has\(\[data-toast-dock='bottom'\] > :not\(\[data-brief\]\):not\(:empty\)\)\) :is\(\[data-mail-reader\], \.settings-content\) \{\s*padding-bottom: calc\(var\(--toast-dock-height, 0px\) \+ 1\.5rem\)/);
+    for (const file of ['Toast', 'UndoSendToast']) expect(readFileSync(`src/components/${file}.jsx`, 'utf8'), file).toMatch(/<ToastShell[^>]*\bbrief\b/);
+  });
+
   it('takes its room from the reader, not from what the mail holds', () => {
     expect(css).toMatch(/:has\(\[data-testid='selection-action-bar'\]\) \[data-mail-reader\] \{\s*padding-bottom: calc\(var\(--toast-dock-height, 0px\) \+ 1\.5rem\)/);
     expect(css).toMatch(/:has\(\[data-minimized-stack\]:not\(\[data-raised\]\)\) \[data-mail-reader\] \{\s*padding-bottom: calc\(var\(--toast-dock-height, 0px\) \+ var\(--minimized-height, 0px\) \+ 1\.5rem\)/);

@@ -1,0 +1,32 @@
+{
+  "title": "Erase everything on this device asks first and says what stays",
+  "covers": {
+    "src/components/settings/StorageSettings.jsx": "33-903130536470f2bf4a99"
+  },
+  "desktop": {
+    "route": "settings=storage",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Erase everything on this device\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alertdialog]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=storage",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Remove all accounts\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alertdialog], dialog[open]",
+      "state": "visible"
+    }
+  }
+}

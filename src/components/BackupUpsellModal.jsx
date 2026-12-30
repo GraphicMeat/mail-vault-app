@@ -1,6 +1,9 @@
-import { useId } from 'react';
+import { useEffect, useId } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useBackupStore } from '../stores/backupStore';
+import { useSettingsStore } from '../stores/settingsStore';
+import { ensurePremiumPricing } from '../hooks/usePremiumPricing.js';
+import { premiumOffer } from '../utils/pricing';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { Z } from './ui/layers';
@@ -17,6 +20,10 @@ export default function BackupUpsellModal({ onUpgrade }) {
   const t = useT();
   const upsell = useBackupStore((s) => s.backupUpsell);
   const clear = useBackupStore((s) => s.clearBackupUpsell);
+
+  const pricing = useSettingsStore((s) => s.premiumPricing);
+  useEffect(() => { if (upsell) ensurePremiumPricing(); }, [upsell]);
+  const { trialDays } = premiumOffer(pricing);
 
   const titleId = useId();
 
@@ -54,7 +61,7 @@ export default function BackupUpsellModal({ onUpgrade }) {
 
         <div className="flex flex-col gap-2">
           <Button variant="primary" size="lg" onClick={startTrial} fullWidth>
-            {t('backup.upsell.start14DayFreeTrial')}
+            {trialDays ? t('backup.upsell.start14DayFreeTrial', { days: trialDays }) : t('onboarding.ctaPlans')}
           </Button>
           <Button variant="ghost" size="sm" onClick={clear} fullWidth data-autofocus>
             {t('backup.upsell.maybeLater')}

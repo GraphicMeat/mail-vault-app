@@ -323,7 +323,7 @@ function SnapshotBrowser({ accountId }) {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className={`text-sm truncate flex-1 ${isHydrated ? 'font-medium text-mail-text' : 'text-mail-text-muted italic'}`}>
-                          {email.subject ? <Private kind="text">{email.subject}</Private> : (isHydrated ? '(No subject)' : t('timeCapsule.uid', { email: email.uid }))}
+                          {email.subject ? <Private kind="text">{email.subject}</Private> : (isHydrated ? t('common.noSubject') : t('timeCapsule.uid', { email: email.uid }))}
                         </span>
                         {hasAttach && <Paperclip size={12} className="text-mail-text-muted shrink-0" />}
                         {email.date && <span className="text-[11px] text-mail-text-muted shrink-0">{formatTcEmailDate(email.date)}</span>}
@@ -371,7 +371,7 @@ function SnapshotViewer({ email, loading, accountId, mailbox }) {
 
       {/* Email header */}
       <div className="px-6 py-4 border-b border-mail-border shrink-0 max-h-[35vh] overflow-y-auto break-words">
-        <h3 className="text-lg font-semibold text-mail-text mb-2"><Private kind="text">{email.subject || '(No subject)'}</Private></h3>
+        <h3 className="text-lg font-semibold text-mail-text mb-2"><Private kind="text">{email.subject || t('common.noSubject')}</Private></h3>
         <div className="text-sm text-mail-text-muted space-y-0.5">
           <p><span className="text-mail-text-muted font-medium w-12 inline-block">{t('common.from')}</span> <span className="text-mail-text"><Private kind="name">{from}</Private></span></p>
           {to && <p><span className="text-mail-text-muted font-medium w-12 inline-block">{t('common.to')}</span> <span className="text-mail-text"><Private kind="name">{to}</Private></span></p>}

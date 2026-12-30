@@ -53,6 +53,8 @@ export function OutboxTray({ onRestoreDraft }) {
           const isSending = item.status === 'sending';
           // A JMAP code reads in the app's words (tErr); anything else as before.
           const errorText = item.error ? tErr(item.error) : item.error;
+          // What only the server's own words say goes behind Details.
+          const raw = isError && !isUncertain && errorText && errorText === (item.error?.message ?? String(item.error)) ? errorText : null;
 
           return (
             <motion.div
@@ -85,8 +87,14 @@ export function OutboxTray({ onRestoreDraft }) {
                   {isSent && t('list.sent')}
                   {isUncertain && <span className="block font-medium">{t('outbox.mayNotHaveSent')}</span>}
                   {isUncertain && t('outbox.mayNotHaveSentDetail')}
-                  {isError && !isUncertain && (errorText || t('scheduled.row.failedGeneric'))}
+                  {isError && !isUncertain && (raw || !errorText ? t('outbox.couldNotSend') : errorText)}
                 </p>
+                {raw && (
+                  <details className="text-[11px] mt-0.5 text-mail-text-muted">
+                    <summary className="cursor-pointer">{t('settings.accounts.technicalDetails')}</summary>
+                    <p className="break-words max-h-32 overflow-y-auto select-text">{raw}</p>
+                  </details>
+                )}
               </div>
               {isSending && (
                 <button

@@ -57,8 +57,7 @@ describe('Regular settings', () => {
     expect(more.textContent).toMatch(/Sidebar, Message list/);
     fireEvent.click(more);
     expect(useSettingsStore.getState().settingsAdvanced).toBe(true);
-    const views = nav().getByRole('button', { name: /Views/ });
-    expect(within(views).getByText(t('settings.mode.advancedTag'))).toBeTruthy();
+    expect(nav().getByRole('button', { name: /Views/ })).toBeTruthy();
     // It stays on Appearance, now the full page.
     expect(screen.getByTestId('settings-content').dataset.page).toBe('appearance');
     expect(screen.getByRole('tab', { name: 'Sidebar', exact: true })).toBeTruthy();
@@ -211,15 +210,18 @@ describe('Regular settings', () => {
     expect(screen.getByRole('tab', { name: t('settings.appearance.section.colors'), exact: true }).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('names an Advanced page by its name alone, its tag the description', () => {
+  it('tags the few expert pages only, by their name alone, the tag their description', () => {
     useSettingsStore.setState({ settingsAdvanced: true });
     render(<SettingsPage onClose={() => {}} />);
-    const views = nav().queryByRole('button', { name: 'Views' });
-    expect(views).toBeTruthy();
+    const tagged = [...document.querySelectorAll('.settings-nav-item')].filter(item => item.querySelector('.settings-adv-tag'));
+    expect(tagged.length).toBeGreaterThan(0);
+    expect(tagged.length).toBeLessThan(4);
+    expect(nav().getByRole('button', { name: 'Views' }).getAttribute('aria-describedby')).toBeNull();
+    const views = tagged[0];
     const tag = document.getElementById(views.getAttribute('aria-describedby'));
     expect(tag?.textContent).toBe(t('settings.mode.advancedTag'));
     expect(tag.getAttribute('aria-hidden')).toBe('true');
-    expect(views.querySelector('.settings-nav-label').textContent).toBe('Views');
+    expect(views.querySelector('.settings-nav-label').textContent).not.toMatch(t('settings.mode.advancedTag'));
   });
 
   it('describes each Advanced result by a tag of its own, in the sidebar and the narrow window alike', () => {

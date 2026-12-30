@@ -262,7 +262,7 @@ export async function clickSettingsNav(label) {
   const host = {
     Behavior: 'Mail preferences', Notifications: 'Mail preferences', 'Keyboard Shortcuts': 'Mail preferences',
     Security: 'Privacy & security', 'Tracker Blocking': 'Privacy & security', Encryption: 'Privacy & security',
-    'Data Usage': 'Storage', 'Background Daemon': 'Diagnostics', Logs: 'Diagnostics', Language: 'Mail preferences',
+    'Data Usage': 'Storage', 'Background helper': 'Diagnostics', Logs: 'Diagnostics', Language: 'Mail preferences',
   }[destination];
   if (host && !(await navigate(host))) return false;
   return navigate(destination);
