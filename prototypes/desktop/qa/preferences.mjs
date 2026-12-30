@@ -696,33 +696,30 @@ async function run(device, section) {
         77,
         'Previewed Ping and checked the browser audio output for a nonzero signal.',
         async () => {
+          // The page keeps the peak itself: asked for later, a short sound is already over.
           await c.evaluate(() => {
             const connect = AudioNode.prototype.connect;
-            window.meters = [];
+            window.peak = 0;
             AudioNode.prototype.connect = function (destination, ...args) {
               if (destination === this.context.destination) {
                 const meter = this.context.createAnalyser();
                 meter.fftSize = 32768;
                 connect.call(this, meter);
-                window.meters.push(meter);
+                const samples = new Float32Array(meter.fftSize);
+                const timer = setInterval(() => {
+                  meter.getFloatTimeDomainData(samples);
+                  window.peak = samples.reduce((max, x) => Math.max(max, Math.abs(x)), window.peak);
+                }, 50);
+                setTimeout(() => clearInterval(timer), 3000);
               }
               return connect.call(this, destination, ...args);
             };
           });
           await button('Preview sound').click();
-          // The sound starts when the browser gets to it, later on a busy machine.
           let level = 0;
           for (let i = 0; i < 30 && !(level > 0.01); i++) {
             await wait(100);
-            level = await c.evaluate(() =>
-            Math.max(
-              ...window.meters.map((m) => {
-                const samples = new Float32Array(m.fftSize);
-                m.getFloatTimeDomainData(samples);
-                return samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
-              }),
-            ),
-          );
+            level = await c.evaluate(() => window.peak);
           }
           assert(level > 0.01, 'Silent audio preview');
         },
