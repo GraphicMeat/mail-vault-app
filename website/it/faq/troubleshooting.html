@@ -60,7 +60,7 @@
       "name": "Quali sono i limiti di banda di Gmail, e che cosa succede quando un backup li raggiunge?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Google limita la quantità di dati di posta che un singolo account Gmail o Google Workspace può trasferire al giorno. Via IMAP i limiti sono 2500 MB scaricati al giorno e 500 MB caricati al giorno. I download via POP sono limitati a 1250 MB al giorno. Il client web di Gmail ha limiti propri: 750 MB all'ora e 1250 MB al giorno in download, 300 MB all'ora e 1500 MB al giorno in upload (l'upload comprende SMTP). Tutti i client di un utente condividono lo stesso budget giornaliero, quindi Apple Mail, il tuo telefono e MailVault attingono allo stesso serbatoio. Se superi un limite, l'account viene sospeso temporaneamente — di norma per 1 ora, ma fino a 24 ore. Questi limiti valgono per tutte le edizioni di Google Workspace e Google può cambiarli senza preavviso. Un primo backup di una casella più grande di 2,5 GB richiederà quindi più di un giorno. MailVault riconosce la risposta di limite raggiunto, interrompe il ciclo in modo pulito invece di martellare il server, e ti dice che cosa è successo. Riavvia il backup quando la sospensione è finita e riprenderà da dove si era fermato, perché i messaggi già salvati in locale vengono saltati."
+        "text": "Google limita quanta posta un account può scaricare in un giorno. Tramite IMAP, che MailVault usa, sono circa 2.500 MB al giorno per tutte le tue app insieme. Oltre quel limite, Google blocca l'account per un periodo da 1 a 24 ore. MailVault mette in pausa il backup e te lo dice. Un backup automatico riprova ogni ora. Un backup manuale lo riavvii tu. Entrambi riprendono da dove si erano fermati, quindi una casella grande richiede diversi giorni. Google elenca i limiti attuali."
       }
     },
     {
@@ -68,7 +68,7 @@
       "name": "Perché su Linux il correttore ortografico non sottolinea niente?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Perché non è installato nessun dizionario ortografico. Su macOS e Windows lo fornisce il sistema; su Linux il dizionario arriva dalla tua distribuzione, e un'installazione desktop minima spesso non ne ha nessuno. MailVault controlla l'ortografia tramite WebKitGTK, che cerca le parole attraverso enchant e hunspell, quindi può sottolineare solo quando è presente un dizionario hunspell. Installane uno per la tua lingua e riavvia MailVault: su Debian, Ubuntu o Mint esegui sudo apt install hunspell-en-us; su Fedora sudo dnf install hunspell-en; su Arch o Manjaro sudo pacman -S hunspell-en_us; su openSUSE sudo zypper install myspell-en_US. Sostituisci il codice della lingua con il tuo — hunspell-de-de, hunspell-fr e così via — e MailVault sceglierà il dizionario che corrisponde alla lingua del tuo sistema. Il pulsante del correttore nella barra degli strumenti del messaggio ti dice in quale dei due casi ti trovi: attiva e disattiva le sottolineature quando c'è un dizionario, e apre queste istruzioni quando non ce n'è nessuno. Il pacchetto snap non può vedere i dizionari installati sul sistema host perché ha un confinamento stretto, quindi ne porta uno proprio; se segnala che non ce n'è nessuno, usa invece il pacchetto .deb."
+        "text": "Sul tuo computer non c'è un dizionario ortografico. Installane uno per la tua lingua e riavvia MailVault. Per l'inglese: Debian, Ubuntu, Mint: sudo apt install hunspell-en-us Fedora: sudo dnf install hunspell-en Arch, Manjaro: sudo pacman -S hunspell-en_us openSUSE: sudo zypper install myspell-en_US La versione Snap non può usare questi dizionari e ha i propri. Se segnala che non ce ne sono, installa la versione .deb."
       }
     },
     {
@@ -76,7 +76,7 @@
       "name": "Ho aggiunto una cartella sul server — quando la mostra MailVault?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault conserva su disco una copia dell'elenco delle cartelle, così le cartelle compaiono subito quando apri un account, e aggiorna l'elenco dal server al massimo una volta ogni dieci minuti. Se crei, rinomini o elimini una cartella nella webmail o in un altro client, MailVault rileva la modifica alla successiva apertura dell'account o quando fai clic su una cartella nella barra laterale, dopo che sono trascorsi dieci minuti — quindi una nuova cartella compare di norma entro dieci minuti. Riavviare l'app non la rende più veloce, perché l'elenco memorizzato è sul disco e sopravvive al riavvio. Il pulsante Aggiorna ricarica i messaggi della cartella che stai leggendo; l'elenco delle cartelle segue il proprio controllo ogni dieci minuti. Le sottocartelle non richiedono configurazione: MailVault disegna la gerarchia dai percorsi segnalati dal server, così una nuova sottocartella compare sotto la cartella madre e le cartelle degli account che non stai guardando vengono aggiornate in background secondo lo stesso programma."
+        "text": "Entro dieci minuti. MailVault chiede al server l'elenco delle cartelle al massimo una volta ogni dieci minuti. Passato quel tempo, seleziona una cartella qualsiasi e compare quella nuova. Aggiorna scarica le nuove email, non le nuove cartelle, e riavviare non serve."
       }
     },
     {
@@ -84,7 +84,7 @@
       "name": "MailVault dice “Nessuna connessione a internet”, ma la mia connessione funziona. Perché?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Quando una connessione a un server di posta non riesce in un modo che fa pensare alla rete, MailVault controlla da solo internet e mostra Nessuna connessione a internet solo se non risponde nulla. La tua posta resta leggibile da questo computer, la sincronizzazione in background si mette in pausa e il banner sparisce da solo appena il controllo riesce. Prima il controllo interrogava tre server DNS pubblici solo sulla porta DNS, che molte reti aziendali, VPN e provider internet bloccano. Ora prova quei server anche sulla porta 443 e i tuoi server di posta, e basta che uno risponda perché tu sia online; i server di posta su questo computer o sulla tua rete locale, come Proton Mail Bridge, sono esclusi. Se internet funziona ma un firewall o una VPN blocca la porta usata da un server di posta, MailVault non dice che internet non c'è: indica il server e la porta che non hanno risposto, per esempio imap.example.com, porta 993, così il tuo reparto IT può consentirla. Qualunque cosa dica il banner, aprire o eliminare un messaggio funziona comunque."
+        "text": "MailVault ha provato diversi server, compresi i tuoi server di posta, e nessuno ha risposto. Una rete aziendale o una VPN può bloccarli. Seleziona Controlla di nuovo o prova un'altra rete. Le email salvate si aprono comunque. Se è bloccato un solo server di posta, MailVault indica il server e la porta. Comunica entrambi a chi gestisce la tua rete."
       }
     },
     {
@@ -92,7 +92,7 @@
       "name": "MailVault dice che Outlook ha rifiutato IMAP (“User is authenticated but not connected”). Come lo risolvo?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Outlook.com, Hotmail e Live.com hanno un’impostazione web, Consenti a dispositivi e app di usare IMAP. Se è disattivata, Microsoft accetta il tuo accesso e l’autorizzazione IMAP richiesta da MailVault, poi il suo server IMAP rifiuta la connessione con User is authenticated but not connected. La password è giusta e MailVault funziona. Per risolvere, apri Outlook sul web, vai su Impostazioni, Posta, Inoltro e IMAP, attiva Consenti a dispositivi e app di usare IMAP in POP e IMAP e fai clic su Salva. Il link diretto è https://outlook.live.com/mail/options/mail/forwarding. Poi riprova in MailVault. Conta per un account Outlook.com che si collega tramite IMAP, che è l’impostazione predefinita: uno aggiunto con Connetti tramite su IMAP, o uno passato da Microsoft Graph a IMAP in Impostazioni, Account, Connessione. Un cambio rifiutato non modifica nulla e l’account resta su Microsoft Graph. Gli account su Microsoft Graph non richiedono questa impostazione."
+        "text": "La tua password è giusta, ma IMAP è disattivato in Outlook.com. Il server allora risponde: User is authenticated but not connected. Apri Inoltro e IMAP in Outlook sul web, con l'accesso allo stesso account. Attiva Consenti a dispositivi e app di usare IMAP e salva. In MailVault, accedi di nuovo. Oppure scegli Microsoft Graph sotto Connetti tramite. Non ha bisogno di questa impostazione."
       }
     }
   ]
@@ -140,6 +140,7 @@
 <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=5">
 <link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Vai al contenuto</a>
@@ -188,7 +189,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Argomenti di aiuto</summary><nav aria-label="Argomenti del centro assistenza"><a href="/it/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Aiuto di MailVault</a><a href="/it/faq/getting-started.html">Per iniziare</a><a href="/it/faq/storage-and-vault.html">Archiviazione e il tuo vault</a><a href="/it/faq/providers.html">Provider di posta</a><a href="/it/faq/backup-and-restore.html">Backup e ripristino</a><a href="/it/faq/explorer-and-insights.html">Explorer e Statistiche</a><a href="/it/faq/scheduled-send.html">Invio programmato</a><a href="/it/faq/premium.html">Gratuito e Premium</a><a href="/it/faq/your-questions.html">Le tue domande</a><a href="/it/faq/troubleshooting.html" aria-current="page">Risoluzione dei problemi</a><a href="/it/docs.html#guides" class="mv-help-divider">Guide pratiche</a><a href="/it/docs.html#articles">Articoli</a><a href="/it/features.html">Riferimento delle funzioni</a><a href="/changelog.html">Note di rilascio</a></nav><div class="mv-help-version"><div>Versione <span translate="no">2.25.0</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Argomenti di aiuto</summary><nav aria-label="Argomenti del centro assistenza"><a href="/it/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Aiuto di MailVault</a><a href="/it/faq/getting-started.html">Per iniziare</a><a href="/it/faq/storage-and-vault.html">Archiviazione e il tuo vault</a><a href="/it/faq/providers.html">Provider di posta</a><a href="/it/faq/backup-and-restore.html">Backup e ripristino</a><a href="/it/faq/explorer-and-insights.html">Explorer e Statistiche</a><a href="/it/faq/scheduled-send.html">Invio programmato</a><a href="/it/faq/premium.html">Gratuito e Premium</a><a href="/it/faq/your-questions.html">Le tue domande</a><a href="/it/faq/troubleshooting.html" aria-current="page">Risoluzione dei problemi</a><a href="/it/docs.html#guides" class="mv-help-divider">Guide pratiche</a><a href="/it/docs.html#articles">Articoli</a><a href="/it/features.html">Riferimento delle funzioni</a><a href="/changelog.html">Note di rilascio</a></nav><div class="mv-help-version"><div>Versione <span translate="no">2.28.2</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main hp-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="Percorso di navigazione" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -202,141 +203,46 @@
       </nav>
 
       <h1 class="text-4xl font-bold mb-2">Risoluzione dei problemi</h1><!-- help-intro:start --><form class="mv-help-search" action="/it/docs.html" method="get" role="search"><label for="help-q">Cerca nella documentazione, nelle FAQ e negli articoli</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="Cerca in tutte le guide e risposte" required><button type="submit">Ricerca</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>In questa pagina</summary><ul><li><a href="#help-section-1">Quali sono i limiti di banda di Gmail, e che cosa succede quando un backup li raggiunge?</a></li><li><a href="#help-section-2">Perché su Linux il correttore ortografico non sottolinea niente?</a></li><li><a href="#help-section-3">Ho aggiunto una cartella sul server — quando la mostra MailVault?</a></li><li><a href="#help-section-4">MailVault dice “Nessuna connessione a internet”, ma la mia connessione funziona. Perché?</a></li><li><a href="#help-section-5">MailVault dice che Outlook ha rifiutato IMAP (“User is authenticated but not connected”). Come lo risolvo?</a></li></ul></details><!-- help-contents:end -->
-      <p class="text-slate-500 dark:text-slate-400 mb-10">Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux, una cartella aggiunta sul server che non compare ancora e Outlook.com che rifiuta IMAP.</p>
+      <p class="hp-summary">Correzioni per i problemi più frequenti: il limite giornaliero di larghezza di banda di Gmail, il controllo ortografico che non sottolinea nulla su Linux, una cartella aggiunta sul server che non compare ancora e Outlook.com che rifiuta IMAP.</p>
 
-      <div class="space-y-4">
+      <div class="hp-faq">
 
-        <article id="gmail-bandwidth-limits" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">Quali sono i limiti di banda di Gmail, e che cosa succede quando un backup li raggiunge?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                Google limita la quantità di dati di posta che un singolo account Gmail o Google Workspace può trasferire al giorno. I limiti valgono per l'account, non per l'app — Apple Mail, il tuo telefono e MailVault attingono tutti allo stesso budget giornaliero.
-              </p>
-              <div class="scroll-x overflow-x-auto">
-                <table class="w-full text-sm border border-slate-200 dark:border-slate-700 rounded-lg">
-                  <thead class="bg-slate-50 dark:bg-slate-900/50">
-                    <tr>
-                      <th class="text-left font-semibold px-3 py-2 border-b border-slate-200 dark:border-slate-700">Metodo di accesso</th>
-                      <th class="text-left font-semibold px-3 py-2 border-b border-slate-200 dark:border-slate-700">Limite di download</th>
-                      <th class="text-left font-semibold px-3 py-2 border-b border-slate-200 dark:border-slate-700">Limite di caricamento</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50"><strong>IMAP</strong> (quello che usa MailVault)</td>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">2500 MB / giorno</td>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">500 MB / giorno</td>
-                    </tr>
-                    <tr>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">POP</td>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">1250 MB / giorno</td>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">—</td>
-                    </tr>
-                    <tr>
-                      <td class="px-3 py-2">Client web di Gmail</td>
-                      <td class="px-3 py-2">750 MB / ora, 1250 MB / giorno</td>
-                      <td class="px-3 py-2">300 MB / ora, 1500 MB / giorno</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <p>
-                Se superi un limite, Google sospende temporaneamente l'account: <strong>di solito per circa 1 ora, ma può durare fino a 24 ore</strong>. I limiti sono gli stessi su tutte le edizioni di Google Workspace e Google può cambiarli senza preavviso — per i numeri aggiornati guarda la <a href="https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits" target="_blank" rel="noopener" class="text-primary-500 hover:underline">documentazione di Google sui limiti di banda</a>.
-              </p>
-              <p>
-                <strong>Che cosa significa per un primo backup.</strong> Una casella di posta più grande di circa 2,5 GB non può essere scaricata in un solo giorno via IMAP — nessun client può farlo, è un tetto imposto dal server. Aspettati che un archivio grande richieda diversi giorni.
-              </p>
-              <p>
-                <strong>Che cosa fa MailVault.</strong> Riconosce la risposta di limite raggiunto, interrompe il ciclo in modo pulito invece di riprovare e allungare il blocco, e ti dice che il limite giornaliero è stato raggiunto. Riavvia il backup quando la sospensione è finita e riprende da dove si era fermato — i messaggi già salvati in locale vengono saltati, quindi non si scarica nulla due volte. Tutto quello che è già su disco resta leggibile e ricercabile mentre aspetti.
-              </p>
-            </div>
+        <article id="gmail-bandwidth-limits" class="hp-task mv-anchor">
+          <h2 id="help-section-1">Quali sono i limiti di banda di Gmail, e che cosa succede quando un backup li raggiunge?</h2>
+          <p>Google limita quanta posta un account può scaricare in un giorno. Tramite IMAP, che MailVault usa, sono circa 2.500 MB al giorno per tutte le tue app insieme. Oltre quel limite, Google blocca l'account per un periodo da 1 a 24 ore.</p>
+          <p>MailVault mette in pausa il backup e te lo dice. Un backup automatico riprova ogni ora. Un backup manuale lo riavvii tu. Entrambi riprendono da dove si erano fermati, quindi una casella grande richiede diversi giorni. Google elenca i <a href="https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits" target="_blank" rel="noopener">limiti attuali</a>.</p>
+          <p class="hp-more">Passo dopo passo: <a href="/it/help/backup.html">Fai il backup della posta</a></p>
         </article>
 
-        <article id="linux-spellcheck-dictionary" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">Perché su Linux il correttore ortografico non sottolinea niente?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                Perché sulla macchina non c'è nessun dizionario ortografico. macOS e Windows ne includono uno con il sistema; su Linux il dizionario arriva dalla tua distribuzione, e un'installazione desktop minima spesso non ne ha nessuno. MailVault controlla l'ortografia tramite WebKitGTK, che cerca le parole attraverso enchant e hunspell — quindi può sottolineare solo quando è installato un dizionario hunspell.
-              </p>
-              <p>
-                <strong>Il pulsante nella barra degli strumenti del messaggio ti dice in quale dei due casi ti trovi.</strong> Con un dizionario presente attiva e disattiva le sottolineature, e MailVault ricorda l'impostazione. Senza dizionario apre queste stesse istruzioni, invece di fingere di essere un interruttore.
-              </p>
-              <p><strong>Installa un dizionario per la tua lingua:</strong></p>
-              <div class="space-y-2 font-mono text-sm">
-                <div><span class="text-slate-500 dark:text-slate-500">Debian, Ubuntu, Mint</span><br><code>sudo apt install hunspell-en-us</code></div>
-                <div><span class="text-slate-500 dark:text-slate-500">Fedora</span><br><code>sudo dnf install hunspell-en</code></div>
-                <div><span class="text-slate-500 dark:text-slate-500">Arch, Manjaro</span><br><code>sudo pacman -S hunspell-en_us</code></div>
-                <div><span class="text-slate-500 dark:text-slate-500">openSUSE</span><br><code>sudo zypper install myspell-en_US</code></div>
-              </div>
-              <p>
-                Sostituisci il codice della lingua con il tuo — <code>hunspell-de-de</code>, <code>hunspell-fr</code> e così via. Puoi installarne diversi; MailVault controlla con quello che corrisponde alla lingua del tuo sistema, e con tutti se nessuno corrisponde. <strong>Poi riavvia MailVault</strong> — il correttore viene configurato all'avvio dell'app.
-              </p>
-              <p>
-                <strong>La build snap è un caso a parte.</strong> Uno snap strettamente confinato non vede i dizionari installati sull'host, quindi porta con sé la propria copia. Se lo snap segnala che non c'è nessun dizionario, installa invece il pacchetto .deb — quello usa i dizionari già presenti sul tuo sistema.
-              </p>
-            </div>
+        <article id="linux-spellcheck-dictionary" class="hp-task mv-anchor">
+          <h2 id="help-section-2">Perché su Linux il correttore ortografico non sottolinea niente?</h2>
+          <p>Sul tuo computer non c'è un dizionario ortografico. Installane uno per la tua lingua e riavvia MailVault. Per l'inglese:</p>
+          <ul class="hp-notes"><li><strong>Debian, Ubuntu, Mint:</strong> <code>sudo apt install hunspell-en-us</code></li><li><strong>Fedora:</strong> <code>sudo dnf install hunspell-en</code></li><li><strong>Arch, Manjaro:</strong> <code>sudo pacman -S hunspell-en_us</code></li><li><strong>openSUSE:</strong> <code>sudo zypper install myspell-en_US</code></li></ul>
+          <p>La versione Snap non può usare questi dizionari e ha i propri. Se segnala che non ce ne sono, installa la versione .deb.</p>
         </article>
 
-        <article id="folder-list-refresh" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">Ho aggiunto una cartella sul server &mdash; quando la mostra MailVault?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                <strong>Entro dieci minuti.</strong> MailVault conserva su disco una copia dell'elenco delle cartelle, così la barra laterale si riempie appena apri un account, e rilegge l'elenco dal server al massimo una volta ogni dieci minuti. Crea, rinomina o elimina una cartella nella webmail o in un altro client email e MailVault rileverà la modifica alla successiva apertura dell'account o quando fai clic su una cartella nella barra laterale &mdash; dopo che sono trascorsi dieci minuti.
-              </p>
-              <p>
-                <strong>Riavviare non accelera nulla.</strong> L'elenco memorizzato è sul disco, non in memoria, quindi resta dopo la chiusura e la riapertura. Aspettare dieci minuti e poi fare clic su una cartella è il modo più rapido per vedere una modifica appena fatta.
-              </p>
-              <p>
-                <strong>Il pulsante Aggiorna riguarda i messaggi, non le cartelle.</strong> Ricarica la posta della cartella che stai leggendo. L'elenco delle cartelle segue il proprio controllo ogni dieci minuti, quindi una cartella nuova può restare nascosta per qualche minuto dopo un aggiornamento.
-              </p>
-              <p>
-                <strong>Le sottocartelle non richiedono configurazione.</strong> MailVault costruisce l'albero dai percorsi segnalati dal server, quindi una nuova sottocartella compare sotto la sua cartella madre con il nome e la posizione corretti. Gli account che non stai leggendo vengono aggiornati in background secondo lo stesso programma, un paio alla volta, così passando a uno di essi raramente vedrai un elenco non aggiornato.
-              </p>
-            </div>
+        <article id="folder-list-refresh" class="hp-task mv-anchor">
+          <h2 id="help-section-3">Ho aggiunto una cartella sul server &mdash; quando la mostra MailVault?</h2>
+          <p>Entro dieci minuti. MailVault chiede al server l'elenco delle cartelle al massimo una volta ogni dieci minuti. Passato quel tempo, seleziona una cartella qualsiasi e compare quella nuova. Aggiorna scarica le nuove email, non le nuove cartelle, e riavviare non serve.</p>
         </article>
 
-        <article id="no-internet-connection" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">MailVault dice “Nessuna connessione a internet”, ma la mia connessione funziona. Perché?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                <strong>Cosa fa comparire il banner.</strong> Quando una connessione a un server di posta non riesce in un modo che fa pensare alla rete, MailVault controlla da solo internet e mostra <strong>Nessuna connessione a internet</strong> solo se non risponde nulla. Finché il banner è visibile, la tua posta è ancora lì: MailVault mostra ciò che è già salvato su questo computer, mette in pausa la sincronizzazione in background e toglie il banner da solo appena il controllo riesce. <strong>Controlla di nuovo</strong> esegue subito il controllo.
-              </p>
-              <p>
-                <strong>Ora controlla anche i tuoi server di posta.</strong> Prima il controllo interrogava tre server DNS pubblici solo sulla porta DNS. Molte reti aziendali, VPN e provider internet bloccano quella porta, quindi su quelle reti il banner compariva mentre tutto il resto funzionava. Ora prova quei server anche sulla porta 443, quella dei siti web sicuri, e in più i tuoi server di posta: basta che uno risponda perché tu sia online. I server di posta su questo computer o sulla tua rete locale, come Proton Mail Bridge, sono esclusi, perché rispondono anche quando internet non c'è. Ogni connessione del controllo è elencata in Impostazioni &rarr; Privacy e sicurezza &rarr; Attività di rete.
-              </p>
-              <p>
-                <strong>Una porta bloccata si presenta diversamente.</strong> Se internet funziona ma un firewall o una VPN blocca la porta usata da un server di posta, MailVault non dice che internet non c'è. Indica il server e la porta che non hanno risposto, per esempio “Nessuna risposta da imap.example.com, porta 993”, e dice che un firewall o una VPN potrebbe bloccarla. Aggiungendo un account che non riesce a connettersi vedi lo stesso messaggio. Passa quel nome di server e quella porta al tuo reparto IT perché la consenta, oppure prova un'altra rete.
-              </p>
-              <p>
-                <strong>Nulla di ciò che chiedi viene bloccato.</strong> Qualunque cosa dica il banner, aprire o eliminare un messaggio funziona comunque, perché una diagnosi sbagliata non deve mai chiuderti fuori dalla tua posta.
-              </p>
-            </div>
+        <article id="no-internet-connection" class="hp-task mv-anchor">
+          <h2 id="help-section-4">MailVault dice “Nessuna connessione a internet”, ma la mia connessione funziona. Perché?</h2>
+          <p>MailVault ha provato diversi server, compresi i tuoi server di posta, e nessuno ha risposto. Una rete aziendale o una VPN può bloccarli. Seleziona <strong>Controlla di nuovo</strong> o prova un'altra rete. Le email salvate si aprono comunque.</p>
+          <p>Se è bloccato un solo server di posta, MailVault indica il server e la porta. Comunica entrambi a chi gestisce la tua rete.</p>
+          <p class="hp-more">Passo dopo passo: <a href="/it/help/troubleshooting.html">Risolvi un problema</a></p>
         </article>
 
-        <article id="outlook-imap-not-connected" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">MailVault dice che Outlook ha rifiutato IMAP (“User is authenticated but not connected”). Come lo risolvo?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                <strong>Che cosa significa.</strong> Outlook.com, Hotmail e Live.com hanno un’impostazione web, <strong>Consenti a dispositivi e app di usare IMAP</strong>. Se è disattivata, Microsoft accetta il tuo accesso e l’autorizzazione IMAP richiesta da MailVault, poi il suo server IMAP rifiuta la connessione con questo messaggio: <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">User is authenticated but not connected.</code> La password è giusta e MailVault funziona: attivando l’impostazione il problema si risolve subito.
-              </p>
-              <p>
-                <strong>Quando succede.</strong> Solo quando un account Outlook.com si collega tramite IMAP, che è l’impostazione predefinita: quando ne aggiungi uno con <strong>Connetti tramite</strong> su <strong>IMAP</strong>, oppure quando ne passi uno da Microsoft Graph a IMAP in <strong>Impostazioni &rarr; Account &rarr; Connessione &rarr; Connetti tramite</strong> con <strong>Cambia e accedi di nuovo</strong>. Un cambio rifiutato non modifica nulla: l’account resta su Microsoft Graph e MailVault mostra questi passaggi e un link all’impostazione.
-              </p>
-              <p class="font-medium text-slate-700 dark:text-slate-300">Attivare IMAP in Outlook.com:</p>
-              <ol class="list-decimal list-inside space-y-2">
-                <li>Apri <a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Outlook sul web &rarr; Impostazioni &rarr; Posta &rarr; Inoltro e IMAP</a> con lo stesso account Microsoft.</li>
-                <li>In <strong>POP e IMAP</strong>, attiva <strong>Consenti a dispositivi e app di usare IMAP</strong>.</li>
-                <li>Fai clic su <strong>Salva</strong>.</li>
-                <li>Tornato in MailVault, aggiungi di nuovo l’account oppure scegli ancora <strong>Cambia e accedi di nuovo</strong>.</li>
-              </ol>
-              <figure>
+        <article id="outlook-imap-not-connected" class="hp-task mv-anchor">
+          <h2 id="help-section-5">MailVault dice che Outlook ha rifiutato IMAP (“User is authenticated but not connected”). Come lo risolvo?</h2>
+          <p>La tua password è giusta, ma IMAP è disattivato in Outlook.com. Il server allora risponde: User is authenticated but not connected.</p>
+          <ol class="hp-steps"><li><p>Apri <a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener">Inoltro e IMAP</a> in Outlook sul web, con l'accesso allo stesso account.</p></li><li><p>Attiva <strong>Consenti a dispositivi e app di usare IMAP</strong> e salva.</p></li><li><p>In MailVault, accedi di nuovo.</p></li></ol>
+          <figure>
                 <a data-help-image="" aria-haspopup="dialog" href="/assets/help/outlook-imap-setting.webp"><img src="/assets/help/outlook-imap-setting.webp" alt="Impostazioni di Outlook.com, sezione POP e IMAP, con Consenti a dispositivi e app di usare IMAP attivato" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1210" height="250" loading="lazy" decoding="async"></a>
                 <figcaption class="text-sm mt-2">L’impostazione in Outlook.com, attivata.</figcaption>
               </figure>
-              <p>
-                <strong>Microsoft Graph non richiede questa impostazione.</strong> Un account Outlook.com collegato tramite Microsoft Graph non la usa. Se preferisci Graph, scegli <strong>Microsoft Graph</strong> in Connetti tramite e puoi lasciarla disattivata.
-              </p>
-            </div>
+          <p>Oppure scegli Microsoft Graph sotto <strong>Connetti tramite</strong>. Non ha bisogno di questa impostazione.</p>
+          <p class="hp-more">Passo dopo passo: <a href="/it/help/add-account.html">Aggiungi un account email</a></p>
         </article>
 
       </div>
@@ -358,7 +264,7 @@
         </div>
       </div>
     </div>
-  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>Versione <span translate="no">2.25.0</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
+  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>Versione <span translate="no">2.28.2</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Una creazione di Graphic Meat</p><h2 id="studio-title">Conosci le persone dietro MailVault.</h2><p>Siamo Graphic Meat, uno studio indipendente che crea software utile dal 2013. MailVault è uno dei nostri prodotti. Vieni a conoscerci e scopri a cos'altro stiamo lavorando.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Conosci Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visita Graphic Meat, lo studio dietro MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Altro da Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Trasforma le tue foto in un libro pronto per la stampa.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>Uno spazio di lavoro locale per note e codice.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Sposta la tua email presso un nuovo provider.</span></a></div></div></aside><footer class="mv-footer">

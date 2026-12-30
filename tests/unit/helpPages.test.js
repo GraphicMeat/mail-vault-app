@@ -37,6 +37,8 @@ describe('help pages', () => {
   it('links the help from the help center, the sitemap and llms.txt', () => {
     const file = f => readFileSync(`website/${f}`, 'utf8');
     expect(file('docs.html')).toContain('href="/help/"');
+    // The deploy writes docs.html again with this script.
+    expect(readFileSync('scripts/build-help-center.mjs', 'utf8')).toContain('href="/help/"');
     expect(file('sitemap.xml')).toContain('<loc>https://mailvaultapp.com/help/</loc>');
     expect(file('llms.txt')).toContain('https://mailvaultapp.com/help/');
   });

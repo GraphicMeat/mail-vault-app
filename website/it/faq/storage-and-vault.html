@@ -60,7 +60,7 @@
       "name": "Dove vengono conservate le mie email?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Per impostazione predefinita, la tua cassaforte è una cartella di file .eml standard organizzati in formato Maildir — sul tuo computer — un file per email, senza bisogno di un database. Su macOS MailVault è eseguito in una sandbox, quindi la cartella è ~/Library/Containers/com.mailvault.app/Data/Library/Application Support/com.mailvault.app/ anziché ~/Library/Application Support. Su Linux è ~/.local/share/com.mailvault.app/ per il pacchetto .deb, oppure ~/snap/mailvault/current/.local/share/com.mailvault.app/ per lo Snap. ~/Library è nascosta nel Finder e Spotlight non la indicizza, perciò cercare com.mailvault.app sull'unità non dà risultati: nel Finder premi Shift + Command + G e digita ~/Library, oppure tieni premuto Option mentre apri il menu Vai del Finder, o premi Command + J nella cartella Inizio e seleziona Mostra cartella Libreria. MailVault mostra anche la cartella utilizzata in Impostazioni, Backup e ripristino, Impostazioni backup, Dove viene conservata la posta. MailVault non carica l’archivio sui propri server. Il provider continua a gestire la sincronizzazione della posta, mentre cartelle sincronizzate nel cloud e provider IA remoti opzionali coinvolgono servizi che scegli tu. Poiché .eml è un formato email ampiamente supportato, le tue email possono essere aperte con Apple Mail, Thunderbird, Outlook o altre app compatibili con EML — non sei mai vincolato a MailVault."
+        "text": "In una cartella sul tuo disco, con un file .eml per ogni email. MailVault non carica mai la tua cassaforte sui propri server. La cartella predefinita è: Mac: ~/Library/Containers/com.mailvault.app/Data/Library/Application Support/com.mailvault.app/ Windows: %LOCALAPPDATA%\\com.mailvault.app\\ Linux, .deb: ~/.local/share/com.mailvault.app/ Linux, Snap: ~/snap/mailvault/current/.local/share/com.mailvault.app/ Sul Mac la cartella Libreria è nascosta. Nel Finder, premi Maiusc + Comando + G e incolla il percorso. Se hai spostato la cassaforte, Impostazioni mostra la cartella in uso, sotto Backup e ripristino."
       }
     },
     {
@@ -68,7 +68,7 @@
       "name": "Quanta della mia posta resta su questo computer?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Impostazioni, Archiviazione, Modalità di download controlla questo, e Impostazioni, Account, Avanzate può assegnare a un account una modalità propria. Su richiesta scarica un messaggio quando lo apri e non lo conserva, e la ricerca nel testo copre solo ciò che è già su questo computer. Tieni i recenti, l'opzione predefinita, conserva gli ultimi 1, 3, 6 o 12 mesi e rimuove da questo computer le copie in cache più vecchie, mentre il server conserva la propria. Solo indice scarica lo stesso periodo, lo indicizza per la ricerca e poi lo rimuove, così aprendo un messaggio vedi subito un'anteprima mentre il messaggio completo si scarica. Collezionista, una modalità Premium, scarica ogni cartella e tutta la cronologia in background e le conserva. Nessuna modalità rimuove mai i backup o la posta archiviata, e un abbonamento Premium scaduto non elimina mai nulla."
+        "text": "Lo scegli in Impostazioni sotto Archiviazione, per tutti gli account o per uno solo. Attiva Mostra impostazioni avanzate per vederlo. Su richiesta scarica un'email quando la apri e non la conserva. Tieni i recenti, la scelta predefinita, conserva gli ultimi 1, 3, 6 o 12 mesi. Solo indice di ricerca ti fa cercare negli stessi mesi, ma poi rimuove le email. Conserva tutto (Collezionista) (Premium) scarica tutte le cartelle e tutti gli anni, e li conserva. Nessuna modalità rimuove i backup o le email nella tua cassaforte."
       }
     },
     {
@@ -76,7 +76,7 @@
       "name": "Che cosa sono i file .eml e Maildir? Perché è importante?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": ".eml (RFC 5322) è il formato standard di Internet per i messaggi email. Nell’archiviazione Maildir, ogni email viene salvata in un file di testo autonomo che le app compatibili con EML possono aprire. Maildir è una struttura di cartelle collaudata per conservare la posta, usata dai server di posta da decenni. Ogni email è un file, quindi non esiste un unico database che possa danneggiarsi. Insieme, .eml + Maildir rendono le tue email durature, portabili e indipendenti da qualsiasi singola applicazione."
+        "text": "Un file .eml è una singola email nel formato standard: testo, intestazioni e allegati insieme. Lo aprono Apple Mail, Thunderbird e molte altre app. Maildir è una struttura di cartelle con un file per ogni email. Così le tue email non restano mai vincolate a MailVault, e un file danneggiato non rovina gli altri."
       }
     },
     {
@@ -84,7 +84,7 @@
       "name": "Posso accedere alle mie email offline?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sì. Una volta sincronizzate, le email sono conservate in locale e puoi leggerle, cercarle e sfogliarle tutte senza connessione a internet. Internet serve solo per sincronizzare le email nuove o per inviare messaggi."
+        "text": "Sì, tutte le email che sono su questo dispositivo. Puoi leggerle e cercarle senza internet. Internet serve per ricevere nuove email, per inviare e per aprire un'email che è ancora solo sul server."
       }
     },
     {
@@ -92,7 +92,7 @@
       "name": "Come vengono gestiti gli allegati?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Gli allegati sono incorporati dentro ogni file .eml come parti MIME — non vengono salvati come file separati. Quando apri un'email, il backend in Rust di MailVault analizza la struttura MIME ed estrae gli allegati al volo. Su qualsiasi allegato puoi usare Apri, Salva con nome o Mostra nella cartella, direttamente dal visualizzatore delle email."
+        "text": "Restano dentro il file .eml della loro email, quindi un'email e i suoi file sono sempre insieme. Dall'email puoi aprire un file o salvarlo."
       }
     },
     {
@@ -100,7 +100,7 @@
       "name": "Posso conservare la mia posta in una cartella diversa da quella predefinita dell'applicazione?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sì. MailVault può spostare il suo archivio di posta — messaggi, cache delle intestazioni, cache degli allegati ed elenchi delle cartelle — in qualsiasi cartella su qualsiasi disco, così un archivio grande può stare su un SSD esterno o su un secondo disco interno invece che sul volume di avvio. Si spostano solo i dati della posta: account, impostazioni e log restano nella cartella dell'app, così l'app riesce sempre ad avviarsi e a dirti se manca il disco. Lo spostamento avviene in sicurezza: MailVault copia tutto nella nuova cartella, verifica che ogni file sia arrivato con la dimensione corretta, passa alla nuova posizione e solo allora elimina gli originali. Uno spostamento interrotto può essere rilanciato e riprende da dove si era fermato. La nuova cartella viene contrassegnata con un file marcatore, così MailVault può riconoscerla in seguito e rifiutare una cartella che appartiene a un altro archivio. Se il disco non è collegato all'avvio, MailVault segnala la cartella come mancante invece di avviare in silenzio un secondo archivio divergente nella posizione predefinita — ricollega il disco, oppure indica di nuovo la cartella all'app. È una cosa diversa dalla posizione di backup esterna: la cartella spostata è l'archivio attivo, una posizione di backup esterna è una copia a freddo in più."
+        "text": "Sì, in qualsiasi cartella su qualsiasi disco. Solo la versione del Mac App Store non può spostarla. MailVault copia tutto, controlla ogni file e solo dopo rimuove gli originali. Se lo spostamento si ferma a metà, le tue email sono ancora al vecchio posto e puoi ricominciare. Se il disco non è collegato, MailVault te lo dice. Non crea una seconda cassaforte. Questa opzione sposta le tue email. Per una seconda copia, usa una cartella di backup."
       }
     },
     {
@@ -108,7 +108,7 @@
       "name": "Che cos'è la posizione di backup esterna (seconda copia)?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault conserva una copia di lavoro della posta salvata nell’archivio di messaggi configurato &mdash; è questa la copia che leggi, cerchi e apri. Una posizione di backup esterna aggiunge una seconda copia indipendente su un'unità scelta da te: un SSD esterno, una condivisione NAS o una cartella sincronizzata. Viene scritta durante i backup contemporaneamente alla copia di lavoro, con la stessa struttura .eml e Maildir, così le app che supportano EML possono leggere i file dei messaggi. L'app non la legge ogni giorno ed è archiviazione fredda: le email eliminate dal server o rimosse da MailVault restano nella copia esterna. Impostala in Impostazioni, sotto Backup, in 'Seconda copia — archiviazione fredda esterna'. Su macOS, MailVault conserva un segnalibro con ambito di sicurezza per la cartella, così l'accesso sopravvive a riavvii e aggiornamenti dell'app; il badge di stato mostra Pronto, Richiede nuova autorizzazione, Non disponibile o Accesso negato, e riautorizzare richiede un solo clic. Se l'unità è scollegata durante un backup, la copia di lavoro riesce comunque e MailVault segnala quanti messaggi non hanno raggiunto la copia esterna; il backup successivo li copia."
+        "text": "Una seconda copia delle tue email su un altro disco, un disco di rete o una cartella sincronizzata. È Premium. MailVault la aggiorna a ogni backup, e qualsiasi app che apre i file .eml può leggerla. Le email che elimini sul server o in MailVault restano in questa copia. Se il disco non è collegato, MailVault lo segnala e recupera al backup successivo. Se Premium finisce, le nuove copie si fermano e tutto quello che è sul disco resta."
       }
     },
     {
@@ -116,7 +116,7 @@
       "name": "Posso cambiare il formato di archiviazione della cassaforte?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sì. Impostazioni &gt; Archiviazione permette di convertire tra i formati di archiviazione Maildir e JMAP. Maildir è quello predefinito, con un file .eml per messaggio. L'archiviazione JMAP conserva i byte originali del messaggio insieme a un record JSON JMAP standard e memorizza una sola volta i messaggi identici presenti in più cartelle. Scegli se conservare i vecchi file a parte o eliminarli dopo la verifica di ogni messaggio. La conversione avviene in background e riprende dopo un riavvio. Questa scelta di archiviazione è indipendente dall'uso di IMAP, Microsoft Graph o JMAP da parte del tuo account."
+        "text": "Sì, in Impostazioni sotto Archiviazione. Attiva prima Mostra impostazioni avanzate. Maildir, la scelta predefinita, conserva un file .eml per ogni email. JMAP conserva l'email originale con un record JSON, e salva una sola volta le email identiche. MailVault converte in background e controlla ogni email. Scegli tu se eliminare i vecchi file. Non importa come si collega il tuo account."
       }
     }
   ]
@@ -164,6 +164,7 @@
 <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=5">
 <link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Vai al contenuto</a>
@@ -212,7 +213,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Argomenti di aiuto</summary><nav aria-label="Argomenti del centro assistenza"><a href="/it/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Aiuto di MailVault</a><a href="/it/faq/getting-started.html">Per iniziare</a><a href="/it/faq/storage-and-vault.html" aria-current="page">Archiviazione e il tuo vault</a><a href="/it/faq/providers.html">Provider di posta</a><a href="/it/faq/backup-and-restore.html">Backup e ripristino</a><a href="/it/faq/explorer-and-insights.html">Explorer e Statistiche</a><a href="/it/faq/scheduled-send.html">Invio programmato</a><a href="/it/faq/premium.html">Gratuito e Premium</a><a href="/it/faq/your-questions.html">Le tue domande</a><a href="/it/faq/troubleshooting.html">Risoluzione dei problemi</a><a href="/it/docs.html#guides" class="mv-help-divider">Guide pratiche</a><a href="/it/docs.html#articles">Articoli</a><a href="/it/features.html">Riferimento delle funzioni</a><a href="/changelog.html">Note di rilascio</a></nav><div class="mv-help-version"><div>Versione <span translate="no">2.25.0</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Argomenti di aiuto</summary><nav aria-label="Argomenti del centro assistenza"><a href="/it/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">Aiuto di MailVault</a><a href="/it/faq/getting-started.html">Per iniziare</a><a href="/it/faq/storage-and-vault.html" aria-current="page">Archiviazione e il tuo vault</a><a href="/it/faq/providers.html">Provider di posta</a><a href="/it/faq/backup-and-restore.html">Backup e ripristino</a><a href="/it/faq/explorer-and-insights.html">Explorer e Statistiche</a><a href="/it/faq/scheduled-send.html">Invio programmato</a><a href="/it/faq/premium.html">Gratuito e Premium</a><a href="/it/faq/your-questions.html">Le tue domande</a><a href="/it/faq/troubleshooting.html">Risoluzione dei problemi</a><a href="/it/docs.html#guides" class="mv-help-divider">Guide pratiche</a><a href="/it/docs.html#articles">Articoli</a><a href="/it/features.html">Riferimento delle funzioni</a><a href="/changelog.html">Note di rilascio</a></nav><div class="mv-help-version"><div>Versione <span translate="no">2.28.2</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main hp-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="Percorso di navigazione" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -226,140 +227,62 @@
       </nav>
 
       <h1 class="text-4xl font-bold mb-2">Archiviazione e il tuo vault</h1><!-- help-intro:start --><form class="mv-help-search" action="/it/docs.html" method="get" role="search"><label for="help-q">Cerca nella documentazione, nelle FAQ e negli articoli</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="Cerca in tutte le guide e risposte" required><button type="submit">Ricerca</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>In questa pagina</summary><ul><li><a href="#help-section-1">Dove vengono conservate le mie email?</a></li><li><a href="#help-section-2">Quanta della mia posta resta su questo computer?</a></li><li><a href="#help-section-3">Che cosa sono i file .eml e Maildir? Perché è importante?</a></li><li><a href="#help-section-4">Posso accedere alle mie email offline?</a></li><li><a href="#help-section-5">Come vengono gestiti gli allegati?</a></li><li><a href="#help-section-6">Posso conservare la mia posta in una cartella diversa da quella predefinita dell'applicazione?</a></li><li><a href="#help-section-7">Che cos'è la posizione di backup esterna (seconda copia)?</a></li><li><a href="#help-section-8">Posso cambiare il formato di archiviazione della cassaforte?</a></li></ul></details><!-- help-contents:end -->
-      <p class="text-slate-500 dark:text-slate-400 mb-10">Dove MailVault conserva la tua posta, le differenze tra l'archiviazione Maildir e JMAP e come spostare o convertire la cassaforte.</p>
+      <p class="hp-summary">Dove MailVault conserva la tua posta, le differenze tra l'archiviazione Maildir e JMAP e come spostare o convertire la cassaforte.</p>
 
-      <div class="space-y-4">
+      <div class="hp-faq">
 
-        <article id="where-are-emails-stored" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">Dove vengono conservate le mie email?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <p class="mb-4">Per impostazione predefinita, la tua cassaforte è una cartella di <a href="https://datatracker.ietf.org/doc/html/rfc5322" target="_blank" rel="noopener" class="text-primary-500 hover:underline">file .eml</a> standard organizzati in formato <a href="https://en.wikipedia.org/wiki/Maildir" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Maildir</a> sul tuo computer &mdash; un file per email, senza bisogno di un database. MailVault non carica l’archivio sui propri server. Il provider continua a gestire la sincronizzazione della posta, mentre cartelle sincronizzate nel cloud e provider IA remoti opzionali coinvolgono servizi che scegli tu. Poiché .eml è un formato email ampiamente supportato, le tue email possono essere aperte con Apple Mail, Thunderbird, Outlook o altre app compatibili con EML — non sei mai vincolato a MailVault.</p>
-
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">La cartella esatta</p>
-              <p class="mb-2">Nella versione macOS isolata in sandbox, l’archivio predefinito si trova nel contenitore dell’app &mdash; non direttamente in <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/Library/Application Support</code>, dove di solito si cerca per prima cosa:</p>
-              <pre class="bg-slate-100 dark:bg-slate-900 rounded-lg p-4 text-sm overflow-x-auto mb-4"><code>~/Library/Containers/com.mailvault.app/Data/Library/Application Support/com.mailvault.app/</code></pre>
-              <p class="mb-4">Su Linux è <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/.local/share/com.mailvault.app/</code> per il pacchetto .deb e <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/snap/mailvault/current/.local/share/com.mailvault.app/</code> per lo Snap.</p>
-              <p class="mb-4">Cercare <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">com.mailvault.app</code> nel disco di solito non trova nulla, ed è normale: <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/Library</code> è nascosta nel Finder e Spotlight non la indicizza. Aprila indicando il percorso.</p>
-
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">Aprire la cartella Libreria nascosta su un Mac</p>
-              <ol class="list-decimal list-inside space-y-2 mb-4">
-                <li><strong>Vai alla cartella.</strong> Nel Finder premi <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">Shift + Command + G</code>, digita <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/Library</code> — oppure incolla il percorso completo qui sopra per arrivare direttamente nel vault — e premi Invio.</li>
-                <li><strong>Il menu Vai.</strong> Nel Finder apri il menu <strong>Vai</strong> e tieni premuto <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">Option</code>: <strong>Libreria</strong> compare nell'elenco finché il tasto resta premuto.</li>
-                <li><strong>Mostrarla per sempre.</strong> Finder &rarr; <strong>Vai</strong> &rarr; <strong>Inizio</strong> (<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">Shift + Command + H</code>), poi premi <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">Command + J</code> e spunta <strong>Mostra cartella Libreria</strong>. Da quel momento resta visibile.</li>
-                <li><strong>Terminale.</strong> Un comando apre il vault nel Finder:</li>
-              </ol>
-              <pre class="bg-slate-100 dark:bg-slate-900 rounded-lg p-4 text-sm overflow-x-auto mb-4"><code>open ~/Library/Containers/com.mailvault.app/Data/Library/Application\ Support/com.mailvault.app</code></pre>
-              <p class="mb-4">MailVault indica anche la cartella che sta effettivamente usando: <strong>Impostazioni &rarr; Backup e ripristino &rarr; Impostazioni backup &rarr; Dove viene conservata la posta</strong>. Se hai spostato il vault su un altro disco, è quello il percorso da aprire — quello sopra è solo il predefinito.</p>
-
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">Struttura delle cartelle:</p>
-              <pre class="bg-slate-100 dark:bg-slate-900 rounded-lg p-4 text-sm overflow-x-auto mb-2"><code>com.mailvault.app/
-├── accounts.json                 ← which address each account folder holds
-└── Maildir/
-    └── 43483205-7efc-4f79-…/     ← one folder per account
-        └── INBOX/
-            ├── local-index.json  ← cached list for fast loading
-            └── cur/
-                ├── 101:2,.eml    ← a message, no flags set
-                └── 102:2,AS.eml  ← archived + seen</code></pre>
-            </div>
+        <article id="where-are-emails-stored" class="hp-task mv-anchor">
+          <h2 id="help-section-1">Dove vengono conservate le mie email?</h2>
+          <p>In una cartella sul tuo disco, con un file .eml per ogni email. MailVault non carica mai la tua cassaforte sui propri server. La cartella predefinita è:</p>
+          <ul class="hp-notes"><li><strong>Mac:</strong> <code>~/Library/Containers/com.mailvault.app/Data/Library/Application Support/com.mailvault.app/</code></li><li><strong>Windows:</strong> <code>%LOCALAPPDATA%\com.mailvault.app\</code></li><li><strong>Linux, .deb:</strong> <code>~/.local/share/com.mailvault.app/</code></li><li><strong>Linux, Snap:</strong> <code>~/snap/mailvault/current/.local/share/com.mailvault.app/</code></li></ul>
+          <p>Sul Mac la cartella Libreria è nascosta. Nel Finder, premi Maiusc + Comando + G e incolla il percorso. Se hai spostato la cassaforte, Impostazioni mostra la cartella in uso, sotto Backup e ripristino.</p>
+          <p class="hp-more">Passo dopo passo: <a href="/it/help/vault-and-offline.html">Tieni le email nella tua cassaforte</a></p>
         </article>
 
-        <article id="download-modes" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">Quanta della mia posta resta su questo computer?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                <strong>Impostazioni &rarr; Archiviazione &rarr; Modalità di download</strong> controlla questo, e <strong>Impostazioni &rarr; Account &rarr; Avanzate</strong> può assegnare a un account una modalità propria.
-              </p>
-              <ul class="list-disc pl-5 space-y-2">
-                <li><strong>Su richiesta</strong> scarica un messaggio quando lo apri e non lo conserva. La ricerca nel testo copre solo ciò che è già su questo computer.</li>
-                <li><strong>Tieni i recenti</strong>, l'opzione predefinita, conserva gli ultimi 1, 3, 6 o 12 mesi e rimuove da questo computer le copie in cache più vecchie, mentre il server conserva la propria.</li>
-                <li><strong>Solo indice</strong> scarica lo stesso periodo, lo indicizza per la ricerca e poi lo rimuove, così aprendo un messaggio vedi subito un'anteprima mentre il messaggio completo si scarica.</li>
-                <li><strong>Collezionista</strong> <em class="align-middle inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 not-italic">Premium</em> scarica ogni cartella e tutta la cronologia in background e le conserva.</li>
-              </ul>
-              <p class="text-sm">
-                Nessuna modalità rimuove mai i backup o la posta archiviata, e un abbonamento Premium scaduto non elimina mai nulla.
-              </p>
-            </div>
+        <article id="download-modes" class="hp-task mv-anchor">
+          <h2 id="help-section-2">Quanta della mia posta resta su questo computer?</h2>
+          <p>Lo scegli in Impostazioni sotto Archiviazione, per tutti gli account o per uno solo. Attiva <strong>Mostra impostazioni avanzate</strong> per vederlo.</p>
+          <ul class="hp-notes"><li><strong>Su richiesta</strong> scarica un'email quando la apri e non la conserva.</li><li><strong>Tieni i recenti</strong>, la scelta predefinita, conserva gli ultimi 1, 3, 6 o 12 mesi.</li><li><strong>Solo indice di ricerca</strong> ti fa cercare negli stessi mesi, ma poi rimuove le email.</li><li><strong>Conserva tutto (Collezionista)</strong> (Premium) scarica tutte le cartelle e tutti gli anni, e li conserva.</li></ul>
+          <p>Nessuna modalità rimuove i backup o le email nella tua cassaforte.</p>
+          <p class="hp-more">Passo dopo passo: <a href="/it/help/vault-and-offline.html">Tieni le email nella tua cassaforte</a></p>
         </article>
 
-        <article id="eml-and-maildir" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">Che cosa sono i file .eml e Maildir? Perché è importante?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <p class="mb-4"><a href="https://datatracker.ietf.org/doc/html/rfc5322" target="_blank" rel="noopener" class="text-primary-500 hover:underline">.eml (RFC 5322)</a> è il formato standard di internet per i messaggi di posta. Nel formato predefinito Maildir, ogni email, con intestazioni, corpo e allegati, viene salvata in un singolo file di testo autonomo. A differenza dei database proprietari, i file .eml possono essere aperti nelle app compatibili con EML, tra cui Apple Mail e Thunderbird, e letti con qualsiasi editor di testo.</p>
-              <p class="mb-4"><a href="https://en.wikipedia.org/wiki/Maildir" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Maildir</a> è una struttura di cartelle collaudata per conservare la posta, usata dai server di posta da decenni. Ogni email è un file, quindi non c'è un unico database che possa corrompersi — se un file si danneggia, il resto del tuo archivio non ne risente. Insieme, .eml + Maildir fanno sì che le tue email siano a prova di futuro, portabili e mai legate a una singola applicazione.</p>
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">Flag nel nome del file:</p>
-              <p>Su macOS e Linux, ogni messaggio Maildir si chiama <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">&lt;uid&gt;:2,&lt;flags&gt;.eml</code>, la denominazione standard di Maildir — i caratteri dopo <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">2,</code> indicano lo stato: <strong>A</strong> = archiviato, <strong>S</strong> = letto, <strong>R</strong> = con risposta, <strong>F</strong> = contrassegnato. Quindi <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">102:2,AS.eml</code> è il messaggio 102, archiviato e letto. Su Windows, MailVault usa <code>;2,</code> al posto di <code>:2,</code>, perché i nomi dei file Windows non possono contenere i due punti.</p>
-            </div>
+        <article id="eml-and-maildir" class="hp-task mv-anchor">
+          <h2 id="help-section-3">Che cosa sono i file .eml e Maildir? Perché è importante?</h2>
+          <p>Un file .eml è una singola email nel formato standard: testo, intestazioni e allegati insieme. Lo aprono Apple Mail, Thunderbird e molte altre app. Maildir è una struttura di cartelle con un file per ogni email.</p>
+          <p>Così le tue email non restano mai vincolate a MailVault, e un file danneggiato non rovina gli altri.</p>
         </article>
 
-        <article id="offline-access" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">Posso accedere alle mie email offline?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              Sì. Una volta sincronizzate, le email sono conservate in locale e puoi leggerle, cercarle e sfogliarle tutte senza connessione a internet. Internet serve solo per sincronizzare le email nuove o per inviare messaggi.
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/it/local-vault-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/it/local-vault-720.webp 720w, /screenshots/it/local-vault-1440.webp 1440w, /screenshots/it/local-vault-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/it/local-vault-light-1440.webp" srcset="/screenshots/it/local-vault-light-720.webp 720w, /screenshots/it/local-vault-light-1440.webp 1440w, /screenshots/it/local-vault-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="Vista locale di MailVault con le email tenute su disco dopo l&#39;eliminazione dal server · MailVault version 2.16.0 it" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 it"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 it</span></a>
-            </figure>
+        <article id="offline-access" class="hp-task mv-anchor">
+          <h2 id="help-section-4">Posso accedere alle mie email offline?</h2>
+          <p>Sì, tutte le email che sono su questo dispositivo. Puoi leggerle e cercarle senza internet. Internet serve per ricevere nuove email, per inviare e per aprire un'email che è ancora solo sul server.</p>
+          <p class="hp-more">Passo dopo passo: <a href="/it/help/vault-and-offline.html">Tieni le email nella tua cassaforte</a></p>
         </article>
 
-        <article id="attachments" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">Come vengono gestiti gli allegati?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              Gli allegati sono incorporati dentro ogni file .eml come parti MIME — non vengono salvati come file separati. Quando apri un'email, il backend in Rust di MailVault analizza la struttura MIME ed estrae gli allegati al volo. Su qualsiasi allegato puoi usare <strong>Apri</strong>, <strong>Salva con nome</strong> o <strong>Mostra nella cartella</strong>, direttamente dal visualizzatore delle email. Gli allegati estratti restano temporaneamente in cache, per riaprirli in fretta.
-            </p>
+        <article id="attachments" class="hp-task mv-anchor">
+          <h2 id="help-section-5">Come vengono gestiti gli allegati?</h2>
+          <p>Restano dentro il file .eml della loro email, quindi un'email e i suoi file sono sempre insieme. Dall'email puoi aprire un file o salvarlo.</p>
+          <p class="hp-more">Passo dopo passo: <a href="/it/help/attachments.html">Apri e salva gli allegati</a></p>
         </article>
 
-        <article id="change-mail-storage-folder" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-6">Posso conservare la mia posta in una cartella diversa da quella predefinita dell'applicazione?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                Sì. Per impostazione predefinita MailVault tiene il suo archivio di posta dentro la cartella Application Support dell'app, sul disco di avvio. Puoi spostare quell'archivio in qualsiasi cartella su qualsiasi disco — un SSD esterno, un secondo disco interno — cosa che conta quando un archivio arriva a decine di gigabyte.
-              </p>
-              <p>
-                <strong>Si spostano solo i dati della posta:</strong> i messaggi, le cache delle intestazioni, la cache degli allegati e gli elenchi delle cartelle. Account, impostazioni e log restano nella cartella dell'app, così MailVault riesce sempre ad avviarsi almeno quel tanto che basta per dirti che manca un disco e chiederti di nuovo la cartella.
-              </p>
-              <p>
-                <strong>Lo spostamento viene verificato prima che si elimini qualsiasi cosa.</strong> MailVault copia tutto nella nuova cartella, controlla che ogni file sia arrivato con la dimensione corretta, passa alla nuova posizione e solo allora rimuove gli originali. Uno spostamento interrotto da uno scollegamento o da un crash lascia intatto l'archivio attuale; rilancialo e riprende invece di ricopiare quello che c'è già.
-              </p>
-              <p>
-                <strong>La cartella viene contrassegnata e riconosciuta.</strong> Un piccolo file marcatore identifica l'archivio, così se più avanti ricolleghi il disco o sposti la cartella a mano puoi indicarla di nuovo a MailVault, e MailVault rifiuterà una cartella che appartiene a un altro archivio o che non contiene posta.
-              </p>
-              <p>
-                <strong>Se il disco non è collegato</strong>, MailVault segnala l'archivio di posta come non disponibile invece di avviare in silenzio un secondo archivio nella posizione predefinita e lasciarti con due copie a metà. Ricollega il disco, oppure seleziona di nuovo la cartella. Puoi anche tornare in qualsiasi momento alla posizione predefinita — la posta resta dov'è finché non la sposti tu.
-              </p>
-              <p class="text-sm">
-                <strong>Non è la stessa cosa di una seconda copia.</strong> Questo cambia dove risiede l'archivio <em>attivo</em>. Una <a href="#external-backup-location" class="text-primary-500 hover:underline">posizione di backup esterna</a> aggiunge una copia a freddo in più, sopra a questo. Usarle entrambe — archivio di posta su un SSD esterno veloce, copia a freddo su un NAS — è una configurazione sensata.
-              </p>
-            </div>
+        <article id="change-mail-storage-folder" class="hp-task mv-anchor">
+          <h2 id="help-section-6">Posso conservare la mia posta in una cartella diversa da quella predefinita dell'applicazione?</h2>
+          <p>Sì, in qualsiasi cartella su qualsiasi disco. Solo la versione del Mac App Store non può spostarla. MailVault copia tutto, controlla ogni file e solo dopo rimuove gli originali. Se lo spostamento si ferma a metà, le tue email sono ancora al vecchio posto e puoi ricominciare.</p>
+          <p>Se il disco non è collegato, MailVault te lo dice. Non crea una seconda cassaforte. Questa opzione sposta le tue email. Per una seconda copia, usa una <a href="/it/faq/storage-and-vault.html#external-backup-location">cartella di backup</a>.</p>
+          <p class="hp-more">Passo dopo passo: <a href="/it/help/vault-and-offline.html">Tieni le email nella tua cassaforte</a></p>
         </article>
 
-        <article id="external-backup-location" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-7">Che cos'è la posizione di backup esterna (seconda copia)?</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                MailVault conserva sempre una <strong>copia di lavoro</strong> della posta nell’archivio di messaggi configurato &mdash; è questa la copia che leggi, cerchi e apri. Una posizione di backup esterna aggiunge una <strong>seconda copia indipendente</strong> su un disco che scegli tu: un SSD esterno, una condivisione NAS o una cartella sincronizzata.
-              </p>
-              <ul class="list-disc pl-5 space-y-2">
-                <li><strong>Scritta insieme alla copia di lavoro.</strong> Durante un backup, ogni messaggio viene salvato in entrambi i luoghi con la stessa struttura <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">.eml</code> + Maildir &mdash; le app compatibili con EML possono quindi aprire i singoli file senza MailVault.</li>
-                <li><strong>Archiviazione a freddo, non un mirror.</strong> Nell'uso quotidiano l'app non la legge mai. Le email eliminate sul server, o rimosse dentro MailVault, restano nella copia esterna.</li>
-                <li><strong>I contrassegni di lettura e scrittura sopravvivono in entrambe le direzioni.</strong> Le copie vengono riconciliate prima di un ciclo, così un messaggio che hai letto resta letto.</li>
-                <li><strong>Indipendente dall'app.</strong> Se quel computer si rompe o se disinstalli MailVault, la cartella esterna resta un archivio di posta completo e autodescritto.</li>
-              </ul>
-              <p>
-                La imposti in <strong>Impostazioni → Backup → “Seconda copia — archiviazione a freddo esterna”</strong> scegliendo una cartella qualsiasi. Su macOS MailVault salva un security-scoped bookmark per quella cartella, così l'accesso sopravvive a riavvii e aggiornamenti dell'app — un percorso grezzo non basterebbe. Un badge di stato mostra <strong>Pronta</strong>, <strong>Serve una nuova autorizzazione</strong>, <strong>Non disponibile</strong> o <strong>Accesso negato</strong>, e riautorizzare richiede un solo clic.
-              </p>
-              <p>
-                Se il disco viene scollegato a metà backup, la copia di lavoro viene comunque completata e MailVault ti dice quanti messaggi non hanno raggiunto la copia esterna. Il ciclo successivo li copia — non si perde nulla, e l'errore non è mai silenzioso.
-              </p>
-              <p>
-                La posizione di backup esterna fa parte di <strong>Premium</strong>. Senza un piano Premium attivo, le copie sul disco vanno in pausa: tutto ciò che è già lì resta, e quando Premium riparte il backup successivo recupera ciò che mancava.
-              </p>
-            </div>
+        <article id="external-backup-location" class="hp-task mv-anchor">
+          <h2 id="help-section-7">Che cos'è la posizione di backup esterna (seconda copia)?</h2>
+          <p>Una seconda copia delle tue email su un altro disco, un disco di rete o una cartella sincronizzata. È Premium. MailVault la aggiorna a ogni backup, e qualsiasi app che apre i file .eml può leggerla.</p>
+          <p>Le email che elimini sul server o in MailVault restano in questa copia. Se il disco non è collegato, MailVault lo segnala e recupera al backup successivo. Se Premium finisce, le nuove copie si fermano e tutto quello che è sul disco resta.</p>
+          <p class="hp-more">Passo dopo passo: <a href="/it/help/backup.html">Fai il backup della posta</a></p>
         </article>
 
-        <article id="jmap-storage" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-8">Posso cambiare il formato di archiviazione della cassaforte?</h2>
-          <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><p>Sì. Impostazioni &gt; Archiviazione permette di convertire tra i formati di archiviazione Maildir e JMAP. Maildir è quello predefinito, con un file .eml per messaggio. L'archiviazione JMAP conserva i byte originali del messaggio insieme a un record JSON JMAP standard e memorizza una sola volta i messaggi identici presenti in più cartelle. Scegli se conservare i vecchi file a parte o eliminarli dopo la verifica di ogni messaggio. La conversione avviene in background e riprende dopo un riavvio. Questa scelta di archiviazione è indipendente dall'uso di IMAP, Microsoft Graph o JMAP da parte del tuo account.</p></div>
+        <article id="jmap-storage" class="hp-task mv-anchor">
+          <h2 id="help-section-8">Posso cambiare il formato di archiviazione della cassaforte?</h2>
+          <p>Sì, in Impostazioni sotto Archiviazione. Attiva prima <strong>Mostra impostazioni avanzate</strong>. <strong>Maildir</strong>, la scelta predefinita, conserva un file .eml per ogni email. <strong>JMAP</strong> conserva l'email originale con un record JSON, e salva una sola volta le email identiche.</p>
+          <p>MailVault converte in background e controlla ogni email. Scegli tu se eliminare i vecchi file. Non importa come si collega il tuo account.</p>
         </article>
 
       </div>
@@ -381,7 +304,7 @@
         </div>
       </div>
     </div>
-  <!-- help-demo:start --><section class="mv-help-demo"><h2>Guarda in MailVault</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/it/manual-backup.webp"><img src="/assets/help-media/it/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="Eseguire il backup di tutti gli account e verificarne il completamento · MailVault version 2.20.0 it" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>Eseguire il backup di tutti gli account e verificarne il completamento</figcaption><video controls playsinline preload="none" poster="/assets/help-media/it/manual-backup.jpg" aria-label="Eseguire il backup di tutti gli account e verificarne il completamento · MailVault version 2.20.0 it" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/it/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/it/manual-backup.vtt" srclang="it" label="Italiano" default></video></figure><details class="mv-help-contents"><summary>Trascrizione del video</summary><p>Avviare il backup di tutti gli account nelle impostazioni di backup. Seguire l’avanzamento fino al completamento del backup.</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>Versione <span translate="no">2.25.0</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
+  <!-- help-demo:start --><section class="mv-help-demo"><h2>Guarda in MailVault</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/it/manual-backup.webp"><img src="/assets/help-media/it/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="Eseguire il backup di tutti gli account e verificarne il completamento · MailVault version 2.20.0 it" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>Eseguire il backup di tutti gli account e verificarne il completamento</figcaption><video controls playsinline preload="none" poster="/assets/help-media/it/manual-backup.jpg" aria-label="Eseguire il backup di tutti gli account e verificarne il completamento · MailVault version 2.20.0 it" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/it/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/it/manual-backup.vtt" srclang="it" label="Italiano" default></video></figure><details class="mv-help-contents"><summary>Trascrizione del video</summary><p>Avviare il backup di tutti gli account nelle impostazioni di backup. Seguire l’avanzamento fino al completamento del backup.</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>Versione <span translate="no">2.28.2</span></div><div>Verificato il <time datetime="2026-10-22">22 ottobre 2026</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Una creazione di Graphic Meat</p><h2 id="studio-title">Conosci le persone dietro MailVault.</h2><p>Siamo Graphic Meat, uno studio indipendente che crea software utile dal 2013. MailVault è uno dei nostri prodotti. Vieni a conoscerci e scopri a cos'altro stiamo lavorando.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Conosci Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="Visita Graphic Meat, lo studio dietro MailVault"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Altro da Graphic Meat</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>Trasforma le tue foto in un libro pronto per la stampa.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>Uno spazio di lavoro locale per note e codice.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>Sposta la tua email presso un nuovo provider.</span></a></div></div></aside><footer class="mv-footer">

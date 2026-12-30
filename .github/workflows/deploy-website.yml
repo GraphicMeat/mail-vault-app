@@ -41,7 +41,7 @@ on:
       - 'scripts/update-demo-preview.mjs'
       - 'scripts/build-help-center.mjs'
       - 'scripts/website-release.mjs'
-      - 'scripts/prepare-home-test.mjs'
+      - 'scripts/publish-blue.mjs'
       - 'scripts/install-site-delivery.sh'
       - 'scripts/build-coast.mjs'
       - 'scripts/coast-topics.mjs'
@@ -137,13 +137,10 @@ jobs:
         # committed website/assets/tailwind.css can never go stale in production.
         run: npx -y tailwindcss@3.4.19 -c website/tailwind.config.js -i website/src/tailwind.css -o website/assets/tailwind.css --minify
 
-      - name: Build parallel editorial site
-        run: npm run build:coast
-
-      - name: Prepare optional Meatlytics homepage test
-        env:
-          MAILVAULT_HOME_TEST: ${{ vars.MAILVAULT_HOME_TEST }}
-        run: node scripts/prepare-home-test.mjs
+      - name: Publish Blue at the original URLs
+        run: |
+          npm run build:coast
+          node scripts/publish-blue.mjs
 
       - name: Version the tracker on all built pages
         # Cloudflare caches /gm.js by URL. Include both experiment arms and the demo.
@@ -156,29 +153,26 @@ jobs:
           const exclude = ['**/{api,src,__tests__,i18n,node_modules}/**'];
           for (const file of fs.globSync('website/**/*.html', { exclude })) {
             const html = fs.readFileSync(file, 'utf8');
-            const updated = html.replace(/(<script\b[^>]*\ssrc=["']\/gm\.js)(?:\?v=[\w.-]+)?(?=["'])/g, '$1?v=' + version);
+            const updated = html.replace(/(<script\b[^>]*\ssrc=["']\/gm\.js)(?:\?v=[\w.-]+)?(?=["'])/g, '$1?v=' + version + '-blue');
             if (updated !== html) fs.writeFileSync(file, updated);
           }
           NODE
 
       - name: Skip the deploy when the built site is unchanged
         # Hash everything that would be shipped (the built website/ tree, this
-        # workflow, the delivery installer, the homepage test switch) and compare
+        # workflow, the delivery installer, the deployment configuration) and compare
         # it with the hash recorded on the server after the last good deploy.
         # Equal = nothing to ship: every step below is skipped and the run stays
         # green. The record lives on the server, so a failed or cancelled deploy
         # never counts as shipped. A manual run always deploys (use it after
         # rotating a secret, which this hash cannot see).
         id: gate
-        env:
-          MAILVAULT_HOME_TEST: ${{ vars.MAILVAULT_HOME_TEST }}
         run: |
           state=$( {
             (cd website && find . -type f \
               -not -path '*/node_modules/*' -not -path '*/__tests__/*' -not -name '*.db*' \
               -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
             sha256sum .github/workflows/deploy-website.yml scripts/install-site-delivery.sh
-            printf 'home-test=%s\n' "$MAILVAULT_HOME_TEST"
           } | sha256sum | cut -c1-64)
           echo "state=$state" >> "$GITHUB_OUTPUT"
           deployed=$(ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \

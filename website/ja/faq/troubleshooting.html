@@ -60,7 +60,7 @@
       "name": "Gmailの帯域制限とは何ですか。バックアップが上限に達するとどうなりますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Googleは、1つのGmailまたはGoogle Workspaceのアカウントが1日に転送できるメールデータの量に上限を設けています。IMAPでは、1日あたりダウンロード2500 MB、アップロード500 MBが上限です。POPのダウンロードは1日あたり1250 MBまでです。Gmailのウェブクライアントには独自の上限があり、ダウンロードは1時間あたり750 MB・1日あたり1250 MB、アップロードは1時間あたり300 MB・1日あたり1500 MBです（アップロードにはSMTPが含まれます）。1人のユーザーのすべてのクライアントが同じ1日分の枠を共有するため、Apple Mail、スマートフォン、MailVaultは同じ枠から使います。上限を超えるとアカウントが一時的に停止され、通常は1時間、長い場合は24時間続きます。この上限はGoogle Workspaceのどのエディションにも適用され、Googleは予告なく変更できます。そのため、2.5 GBを超えるメールボックスの最初のバックアップには1日以上かかります。MailVaultは上限に達した応答を検出し、サーバーに連打せずに実行をきれいに終了して、何が起きたかを知らせます。停止が解除されてからバックアップを再開すると、止まったところから続きます。すでにローカルに保存されたメッセージは読み飛ばされるためです。"
+        "text": "Google は、1 つのアカウントが 1 日にダウンロードできるメールの量を制限しています。MailVault が使う IMAP では、すべてのアプリの合計で 1 日約 2,500 MB です。これを超えると、Google がアカウントを 1 〜 24 時間ブロックします。 MailVault はバックアップを一時停止し、そのことを知らせます。自動バックアップは 1 時間ごとに再試行します。手動のバックアップは、自分でもう一度始めます。どちらも止まったところから続くので、大きなメールボックスでは数日かかります。Google のページで現在の制限を確認できます。"
       }
     },
     {
@@ -68,7 +68,7 @@
       "name": "Linuxでスペルチェックの下線が表示されないのはなぜですか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "スペル辞書がインストールされていないからです。macOSとWindowsではシステムが辞書を提供しますが、Linuxでは辞書はディストリビューションから提供され、最小構成のデスクトップにはないことがよくあります。MailVaultはWebKitGTKを通じてスペルチェックを行い、WebKitGTKはenchantとhunspellを使って単語を調べるため、hunspellの辞書が入ってはじめて下線を引けます。お使いの言語の辞書をインストールしてMailVaultを再起動してください。Debian、Ubuntu、Mintでは sudo apt install hunspell-en-us、Fedoraでは sudo dnf install hunspell-en、ArchやManjaroでは sudo pacman -S hunspell-en_us、openSUSEでは sudo zypper install myspell-en_US を実行します。言語コードはご自身のものに置き換えてください（hunspell-de-de、hunspell-fr など）。MailVaultはシステムの言語に一致する辞書を選びます。メッセージのツールバーにあるスペルチェックのボタンが、どちらの状態かを示します。辞書があるときは下線の表示を切り替え、ないときはこの手順を開きます。snap版は厳格に隔離されているためホストにインストールされた辞書を参照できず、独自の辞書を同梱しています。辞書なしと報告される場合は、代わりに.debパッケージを使ってください。"
+        "text": "コンピュータにスペルチェック用の辞書がありません。使う言語の辞書をインストールし、MailVault を再起動します。英語の場合: Debian, Ubuntu, Mint: sudo apt install hunspell-en-us Fedora: sudo dnf install hunspell-en Arch, Manjaro: sudo pacman -S hunspell-en_us openSUSE: sudo zypper install myspell-en_US Snap 版はこれらの辞書を使えず、独自の辞書を持っています。辞書がないと表示される場合は、.deb 版をインストールします。"
       }
     },
     {
@@ -76,7 +76,7 @@
       "name": "サーバーにフォルダーを追加しました。MailVault にはいつ表示されますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault はフォルダー一覧をディスクに保存するので、アカウントを開くとすぐにフォルダーが表示され、サーバーからの更新は最大でも 10 分に 1 回です。Web メールや別のクライアントでフォルダーを作成、名前変更、削除すると、10 分経過後にそのアカウントを開くかサイドバーのフォルダーをクリックした時点で変更が反映されます。通常、新しいフォルダーは 10 分以内に表示されます。キャッシュ済み一覧はディスクに保存され再起動後も残るため、アプリを再起動しても早くなりません。更新ボタンは読んでいるフォルダーのメールを再読み込みします。フォルダー一覧は独自の 10 分ごとの確認に従います。サブフォルダーの設定は不要です。MailVault はサーバーが報告するパスから階層を作るので、新しいサブフォルダーは親の下に表示され、現在見ていないアカウントのフォルダーも同じ間隔でバックグラウンド更新されます。"
+        "text": "10 分以内です。MailVault がサーバーにフォルダの一覧を問い合わせるのは、多くても 10 分に 1 回です。10 分たってからどれかのフォルダを選ぶと、新しいフォルダが表示されます。「更新」で取得するのは新しいメールで、新しいフォルダではありません。再起動しても早くはなりません。"
       }
     },
     {
@@ -84,7 +84,7 @@
       "name": "MailVault に「インターネットに接続していません」と表示されますが、インターネットは使えます。なぜですか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "メールサーバーへの接続がネットワークの問題を示す形で失敗すると、MailVault は自分でインターネットを確認し、何も応答しない場合にだけ「インターネットに接続していません」と表示します。メールはこのコンピューター上で読めるままで、バックグラウンドの同期は一時停止し、確認が成功すればバナーは自動的に消えます。以前の確認は 3 つの公開 DNS サーバーに DNS ポートでしか問い合わせておらず、このポートは多くの企業ネットワーク、VPN、インターネットプロバイダーでブロックされています。現在はそれらのサーバーにポート 443 でも接続を試み、あなた自身のメールサーバーにも試します。どれか 1 つが応答すればオンラインです。このコンピューターやローカルネットワーク上のメールサーバー (Proton Mail Bridge など) は対象外です。インターネットは使えるのにファイアウォールや VPN が特定のメールサーバーのポートをブロックしている場合、MailVault はインターネットが切れたとは言わず、応答しなかったサーバーとポート (例: imap.example.com のポート 993) を示すので、IT 担当者に許可を依頼できます。バナーの表示にかかわらず、メッセージを開く操作や削除する操作はそのまま実行されます。"
+        "text": "MailVault がいくつかのサーバーとお使いのメールサーバーに接続を試みましたが、どこからも応答がありませんでした。会社のネットワークや VPN がブロックしていることがあります。再確認を選ぶか、別のネットワークを試します。保存したメールは開けます。 ブロックされているメールサーバーが 1 つだけなら、サーバー名とポートが表示されます。両方をネットワークの管理者に伝えてください。"
       }
     },
     {
@@ -92,7 +92,7 @@
       "name": "Outlook が IMAP を拒否したと MailVault に表示されます（「User is authenticated but not connected」）。どうすれば直りますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Outlook.com、Hotmail、Live.com には、デバイスとアプリで IMAP を使用できるようにするという Web 上の設定があります。これがオフだと、Microsoft はサインインと MailVault が求める IMAP の権限を受け入れたうえで、IMAP サーバーが User is authenticated but not connected という応答で接続を拒否します。パスワードは正しく、MailVault も正常に動いています。直すには、Outlook on the web を開き、設定、メール、転送と IMAP の順に進み、POP と IMAP の「デバイスとアプリで IMAP を使用できるようにする」をオンにして、保存をクリックします。直接のリンクは https://outlook.live.com/mail/options/mail/forwarding です。そのあと MailVault でもう一度お試しください。これは、既定である IMAP で接続する Outlook.com アカウント、つまり接続方法を IMAP にして追加したアカウントや、設定のアカウント、接続で Microsoft Graph から IMAP に切り替えたアカウントに関係します。拒否された切り替えでは何も変わらず、アカウントは Microsoft Graph のままです。Microsoft Graph のアカウントにはこの設定は不要です。"
+        "text": "パスワードは正しいのですが、Outlook.com で IMAP がオフになっています。このとき、サーバーは「User is authenticated but not connected.」と応答します。 同じアカウントでサインインし、ウェブ版の Outlook で転送と IMAP を開きます。 デバイスとアプリで IMAP を使用できるようにするをオンにして保存します。 MailVault でもう一度サインインします。 または、接続方法で Microsoft Graph を選びます。この設定は必要ありません。"
       }
     }
   ]
@@ -140,6 +140,7 @@
 <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=5">
 <link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">本文へ移動</a>
@@ -188,7 +189,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>ヘルプのトピック</summary><nav aria-label="ヘルプセンターのトピック"><a href="/ja/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVaultヘルプ</a><a href="/ja/faq/getting-started.html">はじめに</a><a href="/ja/faq/storage-and-vault.html">保存場所と保管庫</a><a href="/ja/faq/providers.html">メールプロバイダ</a><a href="/ja/faq/backup-and-restore.html">バックアップと復元</a><a href="/ja/faq/explorer-and-insights.html">Explorerとメール分析</a><a href="/ja/faq/scheduled-send.html">送信の予約</a><a href="/ja/faq/premium.html">無料版とPremium</a><a href="/ja/faq/your-questions.html">皆さまからのご質問</a><a href="/ja/faq/troubleshooting.html" aria-current="page">トラブルシューティング</a><a href="/ja/docs.html#guides" class="mv-help-divider">実践ガイド</a><a href="/ja/docs.html#articles">記事</a><a href="/ja/features.html">機能リファレンス</a><a href="/changelog.html">リリースノート</a></nav><div class="mv-help-version"><div>バージョン <span translate="no">2.25.0</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>ヘルプのトピック</summary><nav aria-label="ヘルプセンターのトピック"><a href="/ja/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVaultヘルプ</a><a href="/ja/faq/getting-started.html">はじめに</a><a href="/ja/faq/storage-and-vault.html">保存場所と保管庫</a><a href="/ja/faq/providers.html">メールプロバイダ</a><a href="/ja/faq/backup-and-restore.html">バックアップと復元</a><a href="/ja/faq/explorer-and-insights.html">Explorerとメール分析</a><a href="/ja/faq/scheduled-send.html">送信の予約</a><a href="/ja/faq/premium.html">無料版とPremium</a><a href="/ja/faq/your-questions.html">皆さまからのご質問</a><a href="/ja/faq/troubleshooting.html" aria-current="page">トラブルシューティング</a><a href="/ja/docs.html#guides" class="mv-help-divider">実践ガイド</a><a href="/ja/docs.html#articles">記事</a><a href="/ja/features.html">機能リファレンス</a><a href="/changelog.html">リリースノート</a></nav><div class="mv-help-version"><div>バージョン <span translate="no">2.28.2</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main hp-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="パンくずリスト" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -202,141 +203,46 @@
       </nav>
 
       <h1 class="text-4xl font-bold mb-2">トラブルシューティング</h1><!-- help-intro:start --><form class="mv-help-search" action="/ja/docs.html" method="get" role="search"><label for="help-q">ドキュメント、よくある質問、記事を検索</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="すべてのガイドと回答を検索" required><button type="submit">検索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>このページの内容</summary><ul><li><a href="#help-section-1">Gmailの帯域制限とは何ですか。バックアップが上限に達するとどうなりますか？</a></li><li><a href="#help-section-2">Linuxでスペルチェックの下線が表示されないのはなぜですか？</a></li><li><a href="#help-section-3">サーバーにフォルダーを追加しました。MailVault にはいつ表示されますか？</a></li><li><a href="#help-section-4">MailVault に「インターネットに接続していません」と表示されますが、インターネットは使えます。なぜですか？</a></li><li><a href="#help-section-5">Outlook が IMAP を拒否したと MailVault に表示されます（「User is authenticated but not connected」）。どうすれば直りますか？</a></li></ul></details><!-- help-contents:end -->
-      <p class="text-slate-500 dark:text-slate-400 mb-10">多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題、Outlook.com が IMAP を拒否する問題です。</p>
+      <p class="hp-summary">多くの人が直面する問題を修正しました。Gmail の日次帯域幅上限、Linux で何も下線を引かないスペルチェック、サーバーで追加したフォルダーが表示されない問題、Outlook.com が IMAP を拒否する問題です。</p>
 
-      <div class="space-y-4">
+      <div class="hp-faq">
 
-        <article id="gmail-bandwidth-limits" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">Gmailの帯域制限とは何ですか。バックアップが上限に達するとどうなりますか？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                Googleは、1つのGmailまたはGoogle Workspaceのアカウントが1日に転送できるメールデータの量に上限を設けています。上限はアプリではなくアカウントに対するものなので、Apple Mail、スマートフォン、MailVaultはすべて同じ1日分の枠を使います。
-              </p>
-              <div class="scroll-x overflow-x-auto">
-                <table class="w-full text-sm border border-slate-200 dark:border-slate-700 rounded-lg">
-                  <thead class="bg-slate-50 dark:bg-slate-900/50">
-                    <tr>
-                      <th class="text-left font-semibold px-3 py-2 border-b border-slate-200 dark:border-slate-700">アクセス方法</th>
-                      <th class="text-left font-semibold px-3 py-2 border-b border-slate-200 dark:border-slate-700">ダウンロードの上限</th>
-                      <th class="text-left font-semibold px-3 py-2 border-b border-slate-200 dark:border-slate-700">アップロードの上限</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50"><strong>IMAP</strong> （MailVaultが使用）</td>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">2500 MB / 日</td>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">500 MB / 日</td>
-                    </tr>
-                    <tr>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">POP</td>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">1250 MB / 日</td>
-                      <td class="px-3 py-2 border-b border-slate-100 dark:border-slate-700/50">—</td>
-                    </tr>
-                    <tr>
-                      <td class="px-3 py-2">Gmailのウェブクライアント</td>
-                      <td class="px-3 py-2">750 MB / 時、1250 MB / 日</td>
-                      <td class="px-3 py-2">300 MB / 時、1500 MB / 日</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <p>
-                上限を超えるとGoogleはアカウントを一時的に停止します。<strong>通常は1時間ほどですが、24時間続くこともあります</strong>。上限はどのGoogle Workspaceのエディションでも同じで、Googleは予告なく変更できます — 現在の数値は<a href="https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Googleの帯域制限のドキュメント</a>をご覧ください。
-              </p>
-              <p>
-                <strong>最初のバックアップにとって、これが何を意味するか。</strong>およそ2.5 GBを超えるメールボックスは、IMAPで1日のうちにダウンロードしきれません — どのクライアントでも無理で、これはサーバー側の上限です。大きなアーカイブには数日かかると見込んでください。
-              </p>
-              <p>
-                <strong>MailVaultの振る舞い。</strong>上限に達した応答を認識し、より長い締め出しを招く再試行はせずに実行をきれいに停止して、1日の上限に達したことをお知らせします。停止が解けてからバックアップを始め直せば、止まったところから続きます — すでにローカルに保存されたメッセージは飛ばされるので、二度ダウンロードされることはありません。待っている間も、ディスクにあるものはすべて読めますし、検索もできます。
-              </p>
-            </div>
+        <article id="gmail-bandwidth-limits" class="hp-task mv-anchor">
+          <h2 id="help-section-1">Gmailの帯域制限とは何ですか。バックアップが上限に達するとどうなりますか？</h2>
+          <p>Google は、1 つのアカウントが 1 日にダウンロードできるメールの量を制限しています。MailVault が使う IMAP では、すべてのアプリの合計で 1 日約 2,500 MB です。これを超えると、Google がアカウントを 1 〜 24 時間ブロックします。</p>
+          <p>MailVault はバックアップを一時停止し、そのことを知らせます。自動バックアップは 1 時間ごとに再試行します。手動のバックアップは、自分でもう一度始めます。どちらも止まったところから続くので、大きなメールボックスでは数日かかります。Google のページで<a href="https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits" target="_blank" rel="noopener">現在の制限</a>を確認できます。</p>
+          <p class="hp-more">手順: <a href="/ja/help/backup.html">メールをバックアップする</a></p>
         </article>
 
-        <article id="linux-spellcheck-dictionary" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">Linuxでスペルチェックの下線が表示されないのはなぜですか？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                そのマシンにスペル辞書がないからです。macOSとWindowsはシステムに辞書が同梱されていますが、Linuxでは辞書はディストリビューションから提供され、最小構成のデスクトップにはないことがよくあります。MailVaultはWebKitGTKを通じてスペルチェックを行い、WebKitGTKはenchantとhunspellを使って単語を調べます。そのため、hunspellの辞書が入っていないと下線を引けません。
-              </p>
-              <p>
-                <strong>どちらの状態にいるかは、メッセージのツールバーのボタンが教えてくれます。</strong>辞書があれば、下線の表示をオンとオフに切り替え、その設定をMailVaultが覚えます。辞書がなければ、スイッチのふりをする代わりに、この説明そのものを開きます。
-              </p>
-              <p><strong>お使いの言語の辞書をインストールしてください:</strong></p>
-              <div class="space-y-2 font-mono text-sm">
-                <div><span class="text-slate-500 dark:text-slate-500">Debian、Ubuntu、Mint</span><br><code>sudo apt install hunspell-en-us</code></div>
-                <div><span class="text-slate-500 dark:text-slate-500">Fedora</span><br><code>sudo dnf install hunspell-en</code></div>
-                <div><span class="text-slate-500 dark:text-slate-500">Arch、Manjaro</span><br><code>sudo pacman -S hunspell-en_us</code></div>
-                <div><span class="text-slate-500 dark:text-slate-500">openSUSE</span><br><code>sudo zypper install myspell-en_US</code></div>
-              </div>
-              <p>
-                言語のコードはご自分のものに置き換えてください — <code>hunspell-de-de</code>、<code>hunspell-fr</code>などです。複数を入れてもかまいません。MailVaultはシステムの言語に合うものを使って確認し、合うものがなければすべてを使って確認します。<strong>そのあとMailVaultを再起動してください</strong> — スペルチェックはアプリの起動時に設定されます。
-              </p>
-              <p>
-                <strong>snapのビルドは特別な場合です。</strong>厳密に閉じ込められたsnapはホストに入れた辞書を見られないため、自前のコピーを持っています。snapが辞書なしと伝えてきたら、代わりに.debパッケージを入れてください — こちらはシステムにすでにある辞書を使います。
-              </p>
-            </div>
+        <article id="linux-spellcheck-dictionary" class="hp-task mv-anchor">
+          <h2 id="help-section-2">Linuxでスペルチェックの下線が表示されないのはなぜですか？</h2>
+          <p>コンピュータにスペルチェック用の辞書がありません。使う言語の辞書をインストールし、MailVault を再起動します。英語の場合:</p>
+          <ul class="hp-notes"><li><strong>Debian, Ubuntu, Mint:</strong> <code>sudo apt install hunspell-en-us</code></li><li><strong>Fedora:</strong> <code>sudo dnf install hunspell-en</code></li><li><strong>Arch, Manjaro:</strong> <code>sudo pacman -S hunspell-en_us</code></li><li><strong>openSUSE:</strong> <code>sudo zypper install myspell-en_US</code></li></ul>
+          <p>Snap 版はこれらの辞書を使えず、独自の辞書を持っています。辞書がないと表示される場合は、.deb 版をインストールします。</p>
         </article>
 
-        <article id="folder-list-refresh" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">サーバーにフォルダーを追加しました。MailVault にはいつ表示されますか？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                <strong>10 分以内です。</strong> MailVault はフォルダー一覧をディスクに保存するため、アカウントを開くとすぐにサイドバーに表示されます。サーバーからの再読み込みは最大でも 10 分に 1 回です。Web メールや別のメールクライアントでフォルダーを作成、名前変更、削除すると、10 分経過後にそのアカウントを開くかサイドバーのフォルダーをクリックした時点で MailVault が変更を取得します。
-              </p>
-              <p>
-                <strong>再起動しても早まりません。</strong> キャッシュされた一覧はメモリではなくディスクにあるため、終了して再起動しても残ります。10 分待ってから任意のフォルダーをクリックするのが、加えた変更を確認する最も早い方法です。
-              </p>
-              <p>
-                <strong>更新ボタンはフォルダーではなくメール用です。</strong> 読んでいるフォルダーのメールを再読み込みします。フォルダー一覧には独自の 10 分ごとの確認があるため、更新後も数分間は新しいフォルダーが表示されないことがあります。
-              </p>
-              <p>
-                <strong>サブフォルダーの設定は不要です。</strong> MailVault はサーバーが報告するパスからツリーを作るため、新しいサブフォルダーは適切な名前と位置で親フォルダーの下に表示されます。現在読んでいないアカウントも同じ間隔で一度に数件ずつバックグラウンド更新されるため、切り替えた時に古い一覧が出ることはほとんどありません。
-              </p>
-            </div>
+        <article id="folder-list-refresh" class="hp-task mv-anchor">
+          <h2 id="help-section-3">サーバーにフォルダーを追加しました。MailVault にはいつ表示されますか？</h2>
+          <p>10 分以内です。MailVault がサーバーにフォルダの一覧を問い合わせるのは、多くても 10 分に 1 回です。10 分たってからどれかのフォルダを選ぶと、新しいフォルダが表示されます。「更新」で取得するのは新しいメールで、新しいフォルダではありません。再起動しても早くはなりません。</p>
         </article>
 
-        <article id="no-internet-connection" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">MailVault に「インターネットに接続していません」と表示されますが、インターネットは使えます。なぜですか？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                <strong>バナーが出る条件。</strong> メールサーバーへの接続がネットワークの問題を示す形で失敗すると、MailVault は自分でインターネットを確認し、何も応答しない場合にだけ<strong>インターネットに接続していません</strong>と表示します。バナーが出ている間もメールはそこにあります。MailVault はこのコンピューターに保存済みの内容を表示し、バックグラウンドの同期を一時停止して、確認が成功すればバナーを自動的に消します。<strong>再確認</strong>を押すとすぐに確認します。
-              </p>
-              <p>
-                <strong>あなた自身のメールサーバーも確認するようになりました。</strong> 以前の確認は 3 つの公開 DNS サーバーに DNS ポートでしか問い合わせていませんでした。多くの企業ネットワーク、VPN、インターネットプロバイダーはこのポートをブロックしているため、そうしたネットワークでは他はすべて動いているのにバナーが出ていました。現在はそれらのサーバーに、安全なウェブサイトが使うポート 443 でも接続を試み、あなた自身のメールサーバーにも試します。どれか 1 つが応答すればオンラインです。このコンピューターやローカルネットワーク上のメールサーバー (Proton Mail Bridge など) は、インターネットがなくても応答するため対象外です。確認で行う接続はすべて 設定 &rarr; プライバシーとセキュリティ &rarr; ネットワークアクティビティ に表示されます。
-              </p>
-              <p>
-                <strong>ポートのブロックは表示が異なります。</strong> インターネットは使えるのに、ファイアウォールや VPN があるメールサーバーのポートをブロックしている場合、MailVault はインターネットが切れたとは言いません。応答しなかったサーバーとポートを「imap.example.com のポート 993 から応答がありません」のように示し、ファイアウォールや VPN がブロックしている可能性があると伝えます。接続できないアカウントを追加しようとしたときも同じ内容が表示されます。そのサーバー名とポートを IT 担当者に伝えて許可してもらうか、別のネットワークを試してください。
-              </p>
-              <p>
-                <strong>あなたが求めた操作は止められません。</strong> バナーの表示にかかわらず、メッセージを開く操作や削除する操作はそのまま実行されます。判定が間違っていても、自分のメールから締め出されることがあってはならないからです。
-              </p>
-            </div>
+        <article id="no-internet-connection" class="hp-task mv-anchor">
+          <h2 id="help-section-4">MailVault に「インターネットに接続していません」と表示されますが、インターネットは使えます。なぜですか？</h2>
+          <p>MailVault がいくつかのサーバーとお使いのメールサーバーに接続を試みましたが、どこからも応答がありませんでした。会社のネットワークや VPN がブロックしていることがあります。<strong>再確認</strong>を選ぶか、別のネットワークを試します。保存したメールは開けます。</p>
+          <p>ブロックされているメールサーバーが 1 つだけなら、サーバー名とポートが表示されます。両方をネットワークの管理者に伝えてください。</p>
+          <p class="hp-more">手順: <a href="/ja/help/troubleshooting.html">問題を解決する</a></p>
         </article>
 
-        <article id="outlook-imap-not-connected" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">Outlook が IMAP を拒否したと MailVault に表示されます（「User is authenticated but not connected」）。どうすれば直りますか？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                <strong>意味。</strong> Outlook.com、Hotmail、Live.com には<strong>デバイスとアプリで IMAP を使用できるようにする</strong>という Web 上の設定があります。これがオフだと、Microsoft はサインインと MailVault が求める IMAP の権限を受け入れたうえで、IMAP サーバーが次のメッセージで接続を拒否します。<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">User is authenticated but not connected.</code> パスワードは正しく、MailVault も正常に動いています。設定をオンにすればすぐに直ります。
-              </p>
-              <p>
-                <strong>起こる場面。</strong>Outlook.com アカウントを IMAP で接続するとき、つまり既定の動作のときだけです。<strong>接続方法</strong>を<strong>IMAP</strong>にしてアカウントを追加したとき、または<strong>設定 &rarr; アカウント &rarr; 接続 &rarr; 接続方法</strong>で Microsoft Graph から IMAP に<strong>切り替えて再サインイン</strong>したときに起こります。拒否された切り替えでは何も変わりません。アカウントは Microsoft Graph のままで、MailVault はこの手順と設定へのリンクを表示します。
-              </p>
-              <p class="font-medium text-slate-700 dark:text-slate-300">Outlook.com で IMAP をオンにする手順:</p>
-              <ol class="list-decimal list-inside space-y-2">
-                <li>同じ Microsoft アカウントでサインインした状態で、<a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Outlook on the web &rarr; 設定 &rarr; メール &rarr; 転送と IMAP</a> を開きます。</li>
-                <li><strong>POP と IMAP</strong> で<strong>デバイスとアプリで IMAP を使用できるようにする</strong>をオンにします。</li>
-                <li><strong>保存</strong>をクリックします。</li>
-                <li>MailVault に戻り、アカウントをもう一度追加するか、<strong>切り替えて再サインイン</strong>をもう一度選びます。</li>
-              </ol>
-              <figure>
+        <article id="outlook-imap-not-connected" class="hp-task mv-anchor">
+          <h2 id="help-section-5">Outlook が IMAP を拒否したと MailVault に表示されます（「User is authenticated but not connected」）。どうすれば直りますか？</h2>
+          <p>パスワードは正しいのですが、Outlook.com で IMAP がオフになっています。このとき、サーバーは「User is authenticated but not connected.」と応答します。</p>
+          <ol class="hp-steps"><li><p>同じアカウントでサインインし、ウェブ版の Outlook で<a href="https://outlook.live.com/mail/options/mail/forwarding" target="_blank" rel="noopener">転送と IMAP</a> を開きます。</p></li><li><p><strong>デバイスとアプリで IMAP を使用できるようにする</strong>をオンにして保存します。</p></li><li><p>MailVault でもう一度サインインします。</p></li></ol>
+          <figure>
                 <a data-help-image="" aria-haspopup="dialog" href="/assets/help/outlook-imap-setting.webp"><img src="/assets/help/outlook-imap-setting.webp" alt="Outlook.com の設定の POP と IMAP セクションで、デバイスとアプリで IMAP を使用できるようにするがオンになっている画面" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1210" height="250" loading="lazy" decoding="async"></a>
                 <figcaption class="text-sm mt-2">Outlook.com の設定をオンにした状態です。</figcaption>
               </figure>
-              <p>
-                <strong>Microsoft Graph にはこの設定は不要です。</strong>Microsoft Graph で接続した Outlook.com アカウントは、この設定を使いません。Graph のほうがよい場合は、接続方法で<strong>Microsoft Graph</strong>を選べば、オフのままで構いません。
-              </p>
-            </div>
+          <p>または、<strong>接続方法</strong>で Microsoft Graph を選びます。この設定は必要ありません。</p>
+          <p class="hp-more">手順: <a href="/ja/help/add-account.html">メールアカウントを追加する</a></p>
         </article>
 
       </div>
@@ -358,7 +264,7 @@
         </div>
       </div>
     </div>
-  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>バージョン <span translate="no">2.25.0</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
+  <!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>バージョン <span translate="no">2.28.2</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat の作品</p><h2 id="studio-title">MailVault を作る人々をご紹介します。</h2><p>私たちは Graphic Meat です。2013 年から役に立つソフトウェアを作る独立系プロダクトスタジオです。MailVault もその一つです。私たちと、ほかに取り組んでいることをご覧ください。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat について <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="MailVault を制作したスタジオ、Graphic Meat を見る"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat のほかの製品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>写真を印刷用の本にします。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>メモとコードのためのローカルワークスペース。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>メールを新しいプロバイダーへ移します。</span></a></div></div></aside><footer class="mv-footer">

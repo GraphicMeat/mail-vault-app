@@ -22,8 +22,9 @@ html[data-variant=b] .mv-site{
 .mv-site #main :is(h1,h2) [class*="gradient"]{background:none;color:var(--blue);-webkit-text-fill-color:currentColor}
 .mv-site #main :is(.mv-lead,.mv-eyebrow){color:var(--text)}
 .mv-site #main .mv-eyebrow{color:var(--blue);font-weight:600}
-.mv-site :is(.mv-button:not(.mv-secondary),.mv-help-search button,.bg-primary-600,.bg-primary-500){background:var(--blue);color:white;border-radius:10px}
-.mv-site :is(.mv-button:not(.mv-secondary),.mv-help-search button):hover{background:#073d79}
+.mv-site :is(.mv-button:not(.mv-secondary),.mv-help-search button,.hp-search button,.bg-primary-600,.bg-primary-500){background:var(--blue);color:white;border-radius:10px}
+.mv-site :is(.mv-button:not(.mv-secondary),.mv-help-search button,.hp-search button):hover{background:#073d79}
+.mv-site .hp-steps li::before{background:var(--blue)}
 .mv-site .mv-secondary{color:var(--blue);border-color:#acc1db;border-radius:10px}
 .mv-site .mv-plan{border-radius:18px}
 .mv-site .mv-premium{background:linear-gradient(var(--sky),white 360px)}

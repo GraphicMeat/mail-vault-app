@@ -99,7 +99,7 @@ function hub(rel) {
   const resources = rel === 'faq.html'
     ? '<section class="mv-help-group" id="guides"><h2>Practical guides</h2><p><a class="mv-help-row" href="/docs.html#guides">Browse practical guides</a></p></section><section class="mv-help-group" id="articles"><h2>Articles</h2><p><a class="mv-help-row" href="/docs.html#articles">Browse all articles</a></p></section>'
     : `<section class="mv-help-group" id="guides"><span id="backup-guides"></span><h2>Practical guides</h2>${table(entries.filter(e=>e.rel.startsWith('guides/')),'Step-by-step workflows for your mailbox')}</section><section class="mv-help-group" id="articles"><span id="email-client-series"></span><h2>Articles</h2>${table(entries.filter(e=>e.rel.startsWith('blog/')),'Product workflows, comparisons and development notes')}</section>`;
-  return `<nav class="mv-help-breadcrumb" aria-label="Breadcrumb"><a href="/">MailVault</a> / Help center</nav><h1>${heading}</h1><p class="mv-lead">Connect your accounts, keep a local copy and find your way around MailVault. Guides, answers and articles in one place.</p>${search(true)}<div id="help-directory" class="mv-help-directory"><section class="mv-help-group" id="topics"><h2>Find your task</h2>${table(topics,'Start with a topic')}</section><section class="mv-help-group" id="questions"><h2>Quick answers</h2><ul id="mv-faq-index" class="mv-help-questions">${questions.map(q => `<li id="${q.id}" class="mv-help-row mv-faq-q"><a href="${q.rel}">${escape(q.title)}</a></li>`).join('')}</ul></section>${resources}</div>`;
+  return `<nav class="mv-help-breadcrumb" aria-label="Breadcrumb"><a href="/">MailVault</a> / Help center</nav><h1>${heading}</h1><p class="mv-lead">Connect your accounts, keep a local copy and find your way around MailVault. Guides, answers and articles in one place.</p><p>New: <a href="/help/">step-by-step guides with pictures</a> for the computer and the phone.</p>${search(true)}<div id="help-directory" class="mv-help-directory"><section class="mv-help-group" id="topics"><h2>Find your task</h2>${table(topics,'Start with a topic')}</section><section class="mv-help-group" id="questions"><h2>Quick answers</h2><ul id="mv-faq-index" class="mv-help-questions">${questions.map(q => `<li id="${q.id}" class="mv-help-row mv-faq-q"><a href="${q.rel}">${escape(q.title)}</a></li>`).join('')}</ul></section>${resources}</div>`;
 }
 function demo(rel) {
   if (!helpMedia) return '';
@@ -164,7 +164,7 @@ for (const rel of ['docs.html','faq.html','blog.html',...files]) {
   let html = read(rel)
     .replace(/<!-- help-shell:start -->[\s\S]*?<!-- help-main:start -->\s*/g,'')
     .replace(/<!-- help-main:end -->[\s\S]*?<!-- help-shell:end -->/g,'')
-    .replace(/<link rel="stylesheet" href="\/assets\/help-center.css[^>]*>\s*/g,'')
+    .replace(/<link rel="stylesheet" href="\/assets\/help-(?:center|pages).css[^>]*>\s*/g,'')
     .replace(/<script defer src="\/assets\/help-center.js[^>]*><\/script>\s*/g,'')
     .replace(/<dialog class="mv-help-lightbox"[\s\S]*?<\/dialog>\s*/g,'');
   const reviewTime = html.match(/<time\b[^>]*\bdata-article-reviewed\b[^>]*>[^<]*<\/time>/i)?.[0];
@@ -192,9 +192,9 @@ for (const rel of ['docs.html','faq.html','blog.html',...files]) {
     const demonstration = demo(rel);
     const inlineDemo = content.includes('<!-- help-demo-inline -->');
     if (inlineDemo) content = content.replace('<!-- help-demo-inline -->', '<!-- help-demo-inline -->' + demonstration);
-    return `<!-- help-shell:start --><div class="mv-wrap mv-help-layout">${sidebar(rel, versionInfo)}<!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">${content}${inlineDemo ? '' : demonstration}<!-- help-version:start --><footer class="mv-help-review">${versionInfo}</footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->`;
+    return `<!-- help-shell:start --><div class="mv-wrap mv-help-layout">${sidebar(rel, versionInfo)}<!-- help-main:start --><main id="main" class="mv-help-main${rel.startsWith('faq/') ? ' hp-main' : ''}"><div class="mv-help-content">${content}${inlineDemo ? '' : demonstration}<!-- help-version:start --><footer class="mv-help-review">${versionInfo}</footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->`;
   });
-  html = html.replace('</head>','<link rel="stylesheet" href="/assets/help-center.css?v=3">\n</head>');
+  html = html.replace('</head>',`<link rel="stylesheet" href="/assets/help-center.css?v=3">\n${rel.startsWith('faq/') ? '<link rel="stylesheet" href="/assets/help-pages.css?v=2">\n' : ''}</head>`);
   html = html.replace(/<a\b[^>]*href="\/demo\/[^>]*>/g, tag => tag.includes('aria-label=') ? tag : tag.replace(/>$/, ' aria-label="Open the MailVault demo in a new window">'));
   if (isHub && !html.includes('src="/search.js')) html = html.replace('</body>','<script defer src="/search.js?v=1"></script>\n</body>');
   if (isHub) html = html.replace(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g,(block,json) => { try { return JSON.parse(json)['@type'] === 'FAQPage' ? '' : block; } catch { return block; } });

@@ -56,6 +56,7 @@ if (process.env.GRAPHICMEAT_ANALYTICS_URL) {
   });
 }
 const homeTest = require('./home-test');
+const webRevenue = require('./web-revenue');
 const tracker = analytics({
   siteId: 'mailvault',
   // Caddy trusts Cloudflare origin pulls only. X-Forwarded-For identifies the edge.
@@ -1042,7 +1043,7 @@ app.post('/api/billing/checkout-session', checkoutLimiter, requireBilling, async
         successUrl: process.env.BILLING_SUCCESS_URL || 'https://mailvaultapp.com/billing-success.html',
         cancelUrl: process.env.BILLING_CANCEL_URL || 'https://mailvaultapp.com/billing-cancel.html',
         attribution: req.body,
-        checkoutFields: () => tracker.checkout(req, 'stripe', { mode: 'subscription' }),
+        checkoutFields: () => webRevenue.checkoutFields(tracker, req),
       }));
       bumpMetric('checkout_created');
       if (isFormPost(req)) return res.redirect(303, session.url);
@@ -1549,6 +1550,8 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), asyn
         const invoiceSubId = invoice.subscription ?? invoice.parent?.subscription_details?.subscription;
         if (invoiceSubId) {
           await homeTest.recordOutcome(db, event);
+          try { webRevenue.recordInvoice(tracker, event); }
+          catch (error) { console.error('Meatlytics invoice reporting failed', error.name); }
           await db.execute(
             `UPDATE billing_subscriptions SET latest_invoice_status = 'paid', updated_at = NOW()
              WHERE stripe_subscription_id = ?`,

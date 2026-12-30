@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { collect, loadDict, LOCALES } from '../../website/i18n/i18n.mjs';
+import { collect, keyOf, loadDict, LOCALES } from '../../website/i18n/i18n.mjs';
 import { buildIndex } from '../../scripts/build-search-index.mjs';
 
 const ORIGINAL_TOPICS = ['getting-started', 'storage-and-vault', 'providers', 'premium', 'backup-and-restore', 'troubleshooting'];
@@ -18,8 +18,6 @@ const questionsIn = (html) => {
   return (schema.mainEntity || []).map(question => question.name);
 };
 
-const PROVIDER_ANSWER_KEYS = ['70549e28b3f7', '4a4009251ee1', 'edb2a4315dd4',
-  'd4488842e423', '728c8ebce436', '81f908ad95bd', '8cd52f58d6ee'];
 const PROVIDER_ANSWER_INDEXES = [0, 1, 2, 3, 4, 5, 7];
 
 describe('FAQ hub and topic pages', () => {
@@ -58,11 +56,12 @@ describe('FAQ hub and topic pages', () => {
     for (const loc of LOCALES) {
       const translated = faqSchema(readFileSync(`website/${loc.dir}/faq/providers.html`, 'utf8')).mainEntity;
       const dict = loadDict(loc);
-      for (const [position, key] of PROVIDER_ANSWER_KEYS.entries()) {
-        const answer = translated[PROVIDER_ANSWER_INDEXES[position]].acceptedAnswer.text;
+      for (const index of PROVIDER_ANSWER_INDEXES) {
+        const key = keyOf(english[index].acceptedAnswer.text);
+        const answer = translated[index].acceptedAnswer.text;
         expect(dict[key], `${loc.dir}: ${key}`).toBeTruthy();
         expect(answer, `${loc.dir}: ${key}`).toBe(dict[key]);
-        expect(answer, `${loc.dir}: ${key}`).not.toBe(english[PROVIDER_ANSWER_INDEXES[position]].acceptedAnswer.text);
+        expect(answer, `${loc.dir}: ${key}`).not.toBe(english[index].acceptedAnswer.text);
       }
     }
   });
@@ -176,6 +175,18 @@ describe('FAQ hub and topic pages', () => {
     expect(topic('troubleshooting')).toContain('id="no-internet-connection"');
     expect(questionsIn(topic('providers'))).toContain('How do I send from an alias?');
     expect(questionsIn(topic('troubleshooting'))).toContain('MailVault says "No internet connection", but my internet works. Why?');
+  });
+
+  it('answers in short and leaves the steps to the help pages', () => {
+    let steps = 0;
+    for (const t of [...TOPICS, 'explorer-and-insights', 'scheduled-send']) {
+      for (const article of new JSDOM(topic(t)).window.document.querySelectorAll('article[id]')) {
+        steps += article.querySelectorAll('.hp-more a[href^="/help/"]').length;
+        article.querySelectorAll('details, figure').forEach(el => el.remove());
+        expect(article.textContent.split(/\s+/).length, article.id).toBeLessThan(160);
+      }
+    }
+    expect(steps).toBeGreaterThan(40);
   });
 
   it('links the hub to every topic and every topic back to the hub', () => {

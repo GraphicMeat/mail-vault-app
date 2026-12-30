@@ -161,3 +161,33 @@ it('separates activity, qualifying sessions and new view beacons across rollout'
     expect(html).toContain('existing test cookie · A 1 · B 0');
   } finally { db.close(); }
 });
+
+it('links the live website to verified paid invoices without counting trials or other sites', async () => {
+  const {DatabaseSync} = await import('node:sqlite');
+  const revenue = require('../api/web-revenue');
+  const db = new DatabaseSync(':memory:');
+  const tracker = { store:{db}, captureAttribution:()=>({sessionId:'visit',tag:experiment.rollout}),recordSale:vi.fn() };
+  try {
+    const clock = vi.spyOn(Date,'now').mockReturnValue(experiment.end+1);
+    const params = require('../api/web-billing').webSessionParams({
+      attribution:{home_test:experiment.rollout}, checkoutFields:()=>revenue.checkoutFields(tracker,{}),
+      interval:'yearly',trialDays:14,successUrl:'https://mailvaultapp.com/'
+    });
+    clock.mockRestore();
+    const metadata = params.subscription_data.metadata;
+    expect(metadata.home_test).toBe(experiment.rollout);
+    expect(metadata.meatlytics_id).toMatch(/^[a-f0-9]{48}$/);
+    const invoice = {id:'in_1',currency:'eur',amount_paid:0,parent:{subscription_details:{subscription:'sub_1',metadata}}};
+    const event = {type:'invoice.paid',livemode:true,created:123,data:{object:invoice}};
+    revenue.recordInvoice(tracker,event);
+    invoice.amount_paid = 1200;
+    revenue.recordInvoice(tracker,{...event,livemode:false});
+    metadata.home_test = 'other';
+    revenue.recordInvoice(tracker,event);
+    expect(tracker.recordSale).not.toHaveBeenCalled();
+    metadata.home_test = experiment.rollout;
+    revenue.recordInvoice(tracker,event);
+    expect(tracker.recordSale).toHaveBeenCalledWith({orderId:'mailvault:in_1',currency:'EUR',amountMinor:1200,
+      paidAt:123000,attribution:{sessionId:'visit',tag:experiment.rollout}});
+  } finally { vi.restoreAllMocks(); db.close(); }
+});

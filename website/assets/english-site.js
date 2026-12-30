@@ -151,7 +151,8 @@
 
   const sitePath = location.pathname.replace(/^\/b\//, '/');
   const locale = sitePath.match(/^\/(?:de|fr|es|it|ja|ko|zh|pt-br)(?=\/|$)/)?.[0] || '';
-  const siteRoot = (coast && !window.mvDesign ? '/b' : '') + locale;
+  const previewBlue = coast && !html.hasAttribute('data-live-blue') && !window.mvDesign;
+  const siteRoot = (previewBlue ? '/b' : '') + locale;
   function setBilling(period) {
     document.querySelectorAll('[data-billing-panel]').forEach(el => { el.hidden = el.dataset.billingPanel !== period; });
     document.querySelectorAll('[data-premium-cta]').forEach(el => { el.href = siteRoot + '/get-started.html?plan=' + encodeURIComponent(period); });
@@ -206,7 +207,7 @@
     const own = mac ? 'mac' : windows ? 'windows' : linux ? (arm ? 'arm64' : 'amd64') : '';
     if (own) document.querySelectorAll('.mv-nav-download:not(.mv-secondary), .mv-mobile-menu nav a[href*="/get-started.html"]').forEach(link => { link.dataset.download = own; });
     document.querySelectorAll(installers.map(p => '[data-download="' + p + '"]').join()).forEach(link => {
-      link.href = (coast && !window.mvDesign && !locale ? '/b/install.html' : siteRoot + '/thank-you.html') + '?platform=' + link.dataset.download + '&start=1';
+      link.href = (previewBlue && !locale ? '/b/install.html' : siteRoot + '/thank-you.html') + '?platform=' + link.dataset.download + '&start=1';
       link.setAttribute('data-download-page', '');
     });
   }
@@ -225,7 +226,7 @@
       const send = window.mvExperimentEvent || window.gm;
       if (name === 'web_checkout_start') send(name, { page_version: pageVersion, ...properties });
       else window.gm(name, { page_version: pageVersion, ...properties });
-      if (window.mvHomeTest && name === 'download_action' && properties.destination === 'file') {
+      if (name === 'download_action' && properties.destination === 'file') {
         send('installer_request', { platform: properties.platform });
       }
     } catch { /* navigation must not depend on analytics */ }
@@ -309,7 +310,10 @@
     downloadControls.forEach(link => link.addEventListener('click', e => {
       if (link.dataset.acquisitionResult === 'file' || link.target === '_blank') return;
       e.preventDefault();
-      Promise.race([releaseLinks, new Promise(resolve => setTimeout(resolve, 4000))]).then(() => location.assign(link.href));
+      Promise.race([releaseLinks, new Promise(resolve => setTimeout(resolve, 4000))]).then(() => {
+        if (link.dataset.acquisitionResult === 'file') link.click();
+        else location.assign(link.href);
+      });
     }));
     // The thank-you and Windows pages start the installer when reached from a download button.
     if (autoDownload && query.has('start')) {

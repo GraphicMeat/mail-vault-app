@@ -60,7 +60,7 @@
       "name": "MailVaultはどのようにメールをバックアップしますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVaultはIMAP、個人用Outlook.comアカウント向けのMicrosoft Graph、またはJMAPでメールサーバーに接続します。メールを保持するには、必要なメッセージを明示的にアーカイブするか、「すべてのメール（サーバーから取得）」で手動バックアップを実行します。標準のMaildirストレージ形式では、保存したメッセージはコンピュータ上のMaildirフォルダ内の標準的な.emlファイルとなり、EML対応アプリで読めます。オプションのJMAPストレージは、元のバイト列をJSONレコードとともに保持し、同一メッセージの重複を排除します。サーバー上のコピーを削除する前に、アーカイブしたメッセージと添付ファイルを開き、必要なフォルダと期間のメールが含まれていることを確認し、別のバックアップ先にある2つ目のコピーも検証してください。受信トレイやキャッシュにメッセージが表示されるだけでは、アーカイブ済みとは確認できません。"
+        "text": "バックアップでは、プロバイダーからメールをダウンロードし、1 通ずつファイルとしてコンピュータに保存します。Premium では、バックアップフォルダに 2 つ目のコピーを作ることと、自動で実行することもできます。 一覧に表示されていても、メールが保存されているとは限りません。サーバーから何かを削除する前に、バックアップを確認してください。"
       }
     },
     {
@@ -68,7 +68,7 @@
       "name": "メールをアーカイブすると何が起きますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "アーカイブすると、未キャッシュの場合はサーバーからメール全体をダウンロードし、Maildir ストレージではファイル名に A（アーカイブ済み）フラグを付けた .eml ファイルとして保存します。JMAP ストレージでは、このフラグをメッセージのレコードに記録します。 アーカイブしたメールはローカルの表示モードに現れ、バックアップにも含まれます。 自分で明示的に削除しない限り、メールはサーバーに残ります。"
+        "text": "MailVault がメール全体を、コンピュータの保管庫に保存します。サーバーのコピーは、自分で削除するまで残ります。保存したメールは「保管庫」の表示で見られます。"
       }
     },
     {
@@ -76,7 +76,7 @@
       "name": "アーカイブしてサーバーから削除すると何が起きますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Premium の機能であるアーカイブして削除は、3 つの手順を順に実行します。メッセージを .eml ファイルとして保管庫にコピーし、コピーが本当にあることを確認し、そのあとで初めてサーバーから削除します。確認に通らなかったものはサーバーに残ります。処理後、その行には唯一のコピーの状態が表示されます。そのメッセージが残っているのは保管庫だけ、という意味で、バックアップドライブをつないでおく合図でもあります。同じく Premium のアーカイブ・バックアップして削除は、2 つ目のコピーを加えます。各メッセージをバックアップフォルダにもコピーし、両方のコピーを確認して、両方で確認できたものだけをサーバーから削除します。先にバックアップフォルダを選んでおく必要があり、ドライブにアクセスできない場合は何も削除されません。設定 > バックアップと復元 > アーカイブして削除にある 2 つのジョブ（どちらも Premium）は、選んだメッセージではなくアカウント全体に対して同じことを行います。アーカイブ、バックアップしてサーバーから削除は、対象にしたメールを保管庫とバックアップフォルダに保存し、アーカイブしてサーバーから削除は保管庫にだけ保存します。フォルダと期間（すべての期間、今年、昨年、2年より前、または指定した年）、すべてを保存してから削除するか 1 通保存するごとに削除するか、ゴミ箱に移動するかゴミ箱に移動して空にするかを選ぶと、確定する前に削除される内容の概要が表示されます。メールを削除する前にすべてのコピーが確認され、ジョブはバックグラウンドでも再起動後も続き、失敗する代わりに 1 日のダウンロード上限や Gmail 自身の制限が明けるのを待ちます。"
+        "text": "MailVault はメールを 1 通ずつ保管庫に保存し、コピーを確認してから、サーバーから削除します。コピーに問題があったメールは、サーバーに残ります。Premium の機能です。 バックアップフォルダにもコピーを保存し、両方を確認する方法もあります。これも Premium です。削除したあとは手元のコピーしか残らないので、バックアップを取っておいてください。"
       }
     },
     {
@@ -84,7 +84,7 @@
       "name": "サーバーからメールを削除するとどうなりますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "先にアーカイブしたものは保管庫に残り、その後サーバーで何が起きても影響を受けません — それがこの製品の存在理由です。アーカイブしていないものはサーバーのコピーとともに消えます。そのため MailVault は、削除する前にすべてのメッセージの状態を各行に表示します。サーバーにある、保管庫にある、またはその両方です。安全な方法はアーカイブして削除（Premium）で、各メッセージを保管庫にコピーしてそこで検証してから、サーバーから削除します。"
+        "text": "保管庫にあるメールは、そのまま残ります。サーバーにしかないメールは、プロバイダーがゴミ箱を空にすると失われます。メールの保存先は行のアイコンでわかるので、削除する前に確認してください。"
       }
     },
     {
@@ -92,7 +92,7 @@
       "name": "Hotmail の受信トレイがいっぱい、Outlook の受信トレイがいっぱい？ メールをローカルにアーカイブして容量を空けるには",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Outlook.com で IMAP を有効にしたあと、MailVault で「Microsoft でサインイン」を選んで Hotmail または Outlook.com のアカウントを追加します。アカウントの「サーバー」ビューを開き、「メッセージを選択…」を選んで、いちばん古い年を指定し、「次へ」を押して、Premium の機能「アーカイブして削除」を選び、確定します。MailVault は各メールを .eml ファイルとして保管庫にコピーし、コピーを確認してから Outlook.com の元のメールを削除するため、メールはすべて残り、受信トレイの容量が戻ります。確認に通らなかったメールは Outlook.com に残ります。Outlook.com では、削除済みアイテムのフォルダを空にするまで、その中のメールも容量に数えられます。"
+        "text": "Outlook.com の容量がいっぱいになると、新しいメールが届かなくなります。根本的に解決するには、古いメールをコンピュータに保存してから、Outlook.com から削除します。MailVault ならまとめて実行でき、削除の前にコピーを 1 通ずつ確認します。Premium の機能です。 まず Outlook.com で、設定、アカウント、ストレージの順に開いて確認します。OneDrive が容量の大半を使っている場合、メールを削除しても効果はありません。「削除済みアイテム」を空にしてから新しい合計が表示されるまで、最大 24 時間かかることがあります。"
       }
     },
     {
@@ -100,7 +100,7 @@
       "name": "選択したメールをアーカイブしてサーバーから削除するにはどうすればよいですか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "サーバービューを開き、「メッセージを選択…」を選んで年を指定し、「次へ」を押して「アーカイブして削除」または「アーカイブ・バックアップして削除」（どちらもPremium）を選びます。MailVaultは各メールを保管庫（とバックアップフォルダ）にコピーし、すべてのコピーを確認してから、サーバーから削除します。確認に通らなかったメールはサーバーに残ります。"
+        "text": "「メールの一括操作」を使います。年または期間を選び、対象のメールの件数を確かめてから、保存してサーバーから削除する操作を選びます。Premium の機能です。 数年分のメールなら、この方法が手早くできます。アカウント全体の場合は、設定を使います。"
       }
     },
     {
@@ -108,7 +108,7 @@
       "name": "アカウント全体を設定からアーカイブしてサーバーから削除するにはどうすればよいですか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "設定、バックアップと復元、アーカイブして削除を開き、Premiumの2つのジョブのどちらかで「設定」を押します。フォルダと期間、削除するタイミングと方法を選び、概要を確認し、確認のチェックボックスにチェックを入れて「開始」を押します。ジョブはバックグラウンドで実行され、再起動しても続きます。1日の上限やGmailの制限に達したら明けるのを待ち、メールを削除する前にすべてのコピーを確認します。"
+        "text": "設定を開き、詳細設定を表示をオンにします。「バックアップと復元」でアーカイブして削除を開きます。アカウント、フォルダ、期間を選びます。始める前に、削除されるメールの件数が表示されます。Premium の機能です。 処理はバックグラウンドで進み、再起動しても続きます。プロバイダーの 1 日の上限に達すると、待ってから再開します。 すべての手順を画像で見る。"
       }
     },
     {
@@ -116,7 +116,7 @@
       "name": "手順で見る：アーカイブしてサーバーから削除する（スクリーンショット付き）",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "手順を追ったチュートリアルでは、スクリーンショット付きで2つの方法を紹介しています。選択したメールにはサーバービューからのメールの一括操作、アカウント全体には設定、バックアップと復元、アーカイブして削除です。"
+        "text": "方法は 2 つあり、どちらも Premium です。1 年分や決まった期間なら、メールの一括操作が手早くできます。アカウント全体なら、始める前に概要を確認できる設定が向いています。"
       }
     },
     {
@@ -124,7 +124,7 @@
       "name": "バックアップと復元はどのように動作しますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVaultは、すべての.emlファイルと、メールとアカウントをメールアドレスで対応付けるmanifest.jsonを含むZIPアーカイブとしてメールを書き出します。そのためバックアップは、別の環境へそのまま持ち運べます。書き出す対象は、すべてのメールかアーカイブ済みのみかを選べます。読み込みは冪等で、重複は読み飛ばされます。認識できないアカウントのメールがバックアップに含まれている場合、MailVaultがそのアカウントを自動的に作成します。"
+        "text": "メールを 1 つの ZIP ファイルに書き出し、別のコンピュータで読み込めます。すでにあるメールが重複することはありません。アカウントがない場合は MailVault が追加するので、パスワードを入力し直します。読み込むと、MailVault の設定もファイルの設定に置き換わります。 削除したメールを 1 通だけサーバーに戻すこともできます。"
       }
     },
     {
@@ -132,7 +132,7 @@
       "name": "自動バックアップを実行する時刻を選べますか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "はい、Premium で使えます。設定 → バックアップと復元 → バックアップのスケジュールには 4 つの頻度があります。1 時間ごと、1 日 1 回、週 1 回、そして指定した時刻です。「指定した時刻」を選ぶと 24 時間すべてのグリッドが表示されるので、必要な時刻、たとえば 07、12、22 を選びます。MailVault はその各時刻の正時にバックアップし、その間には実行しません。どの頻度もアプリがアイドル状態のときだけ実行されるので、作業中にバックアップが始まることはありません。 指定した時刻は、Time Machine など別のものが独自のスケジュールで使っている外付けドライブ上の保管庫やバックアップミラーのための機能です。そのドライブが空いている時刻を選んでください。選んだ時刻が来たときに MailVault が処理中だった場合、その回は後から埋め合わせずに見送られ、次の実行は次に選んだ時刻になります。"
+        "text": "はい、Premium で選べます。1 時間ごと、毎日、毎週、または選んだ時刻だけにバックアップできます。バックアップは、MailVault を使っていないときに始まります。選んだ時刻に使用中だった場合は、次に選んだ時刻まで待ちます。"
       }
     },
     {
@@ -212,6 +212,7 @@
 <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=5">
 <link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">本文へ移動</a>
@@ -260,7 +261,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>ヘルプのトピック</summary><nav aria-label="ヘルプセンターのトピック"><a href="/ja/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVaultヘルプ</a><a href="/ja/faq/getting-started.html">はじめに</a><a href="/ja/faq/storage-and-vault.html">保存場所と保管庫</a><a href="/ja/faq/providers.html">メールプロバイダ</a><a href="/ja/faq/backup-and-restore.html" aria-current="page">バックアップと復元</a><a href="/ja/faq/explorer-and-insights.html">Explorerとメール分析</a><a href="/ja/faq/scheduled-send.html">送信の予約</a><a href="/ja/faq/premium.html">無料版とPremium</a><a href="/ja/faq/your-questions.html">皆さまからのご質問</a><a href="/ja/faq/troubleshooting.html">トラブルシューティング</a><a href="/ja/docs.html#guides" class="mv-help-divider">実践ガイド</a><a href="/ja/docs.html#articles">記事</a><a href="/ja/features.html">機能リファレンス</a><a href="/changelog.html">リリースノート</a></nav><div class="mv-help-version"><div>バージョン <span translate="no">2.28.2</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>ヘルプのトピック</summary><nav aria-label="ヘルプセンターのトピック"><a href="/ja/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVaultヘルプ</a><a href="/ja/faq/getting-started.html">はじめに</a><a href="/ja/faq/storage-and-vault.html">保存場所と保管庫</a><a href="/ja/faq/providers.html">メールプロバイダ</a><a href="/ja/faq/backup-and-restore.html" aria-current="page">バックアップと復元</a><a href="/ja/faq/explorer-and-insights.html">Explorerとメール分析</a><a href="/ja/faq/scheduled-send.html">送信の予約</a><a href="/ja/faq/premium.html">無料版とPremium</a><a href="/ja/faq/your-questions.html">皆さまからのご質問</a><a href="/ja/faq/troubleshooting.html">トラブルシューティング</a><a href="/ja/docs.html#guides" class="mv-help-divider">実践ガイド</a><a href="/ja/docs.html#articles">記事</a><a href="/ja/features.html">機能リファレンス</a><a href="/changelog.html">リリースノート</a></nav><div class="mv-help-version"><div>バージョン <span translate="no">2.28.2</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main hp-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="パンくずリスト" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -274,57 +275,48 @@
       </nav>
 
       <h1 class="text-4xl font-bold mb-2">バックアップと復元</h1><!-- help-intro:start --><form class="mv-help-search" action="/ja/docs.html" method="get" role="search"><label for="help-q">ドキュメント、よくある質問、記事を検索</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="すべてのガイドと回答を検索" required><button type="submit">検索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>このページの内容</summary><ul><li><a href="#help-section-1">MailVaultはどのようにメールをバックアップしますか？</a></li><li><a href="#help-section-2">メールをアーカイブすると何が起きますか？</a></li><li><a href="#help-section-3">アーカイブしてサーバーから削除すると何が起きますか？</a></li><li><a href="#help-section-4">サーバーからメールを削除するとどうなりますか？</a></li><li><a href="#hotmail-outlook-inbox-full-heading">Hotmail の受信トレイがいっぱい、Outlook の受信トレイがいっぱい？ メールをローカルにアーカイブして容量を空けるには</a></li><li><a href="#archive-delete-selected-emails-heading">選択したメールをアーカイブしてサーバーから削除するにはどうすればよいですか？</a></li><li><a href="#archive-delete-settings-heading">アカウント全体を設定からアーカイブしてサーバーから削除するにはどうすればよいですか？</a></li><li><a href="#archive-delete-tutorial-heading">手順で見る：アーカイブしてサーバーから削除する（スクリーンショット付き）</a></li><li><a href="#help-section-5">バックアップと復元はどのように動作しますか？</a></li><li><a href="#help-section-6">自動バックアップを実行する時刻を選べますか？</a></li><li><a href="#help-section-7">法律で保存が必要なメールは、どう保管すればよいですか？</a></li><li><a href="#help-section-8">保管したメールが変更されていないことを、どう証明できますか？</a></li><li><a href="#help-section-9">バックアップドライブのアーカイブをパスワードで保護できますか？</a></li><li><a href="#help-section-10">保管したメールの一部を監査担当者に渡すには、どうすればよいですか？</a></li></ul></details><!-- help-contents:end -->
-      <p class="text-slate-500 dark:text-slate-400 mb-10">MailVaultがメールをどうアーカイブするのか、アーカイブしてから削除するとサーバー側のコピーはどうなるのか、自動バックアップがいつ実行されるのか、保管庫を書き出して読み戻す方法。</p>
+      <p class="hp-summary">MailVaultがメールをどうアーカイブするのか、アーカイブしてから削除するとサーバー側のコピーはどうなるのか、自動バックアップがいつ実行されるのか、保管庫を書き出して読み戻す方法。</p>
 
-      <div class="space-y-4">
+      <div class="hp-faq">
 
-        <article id="how-does-backup-work" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">MailVaultはどのようにメールをバックアップしますか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              MailVaultはIMAP、個人用Outlook.comアカウント向けのMicrosoft Graph、またはJMAPでメールサーバーに接続します。メールを保持するには、必要なメッセージを明示的にアーカイブするか、「すべてのメール（サーバーから取得）」で手動バックアップを実行します。標準のMaildirストレージ形式では、保存したメッセージはコンピュータ上の<a href="https://en.wikipedia.org/wiki/Maildir" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Maildir</a>フォルダ内の標準的な<a href="https://datatracker.ietf.org/doc/html/rfc5322" target="_blank" rel="noopener" class="text-primary-500 hover:underline">.emlファイル</a>となり、EML対応アプリで読めます。オプションのJMAPストレージは、元のバイト列をJSONレコードとともに保持し、同一メッセージの重複を排除します。サーバー上のコピーを削除する前に、アーカイブしたメッセージと添付ファイルを開き、必要なフォルダと期間のメールが含まれていることを確認し、別のバックアップ先にある2つ目のコピーも検証してください。受信トレイやキャッシュにメッセージが表示されるだけでは、アーカイブ済みとは確認できません。
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/archive-progress-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/archive-progress-720.webp 720w, /screenshots/ja/archive-progress-1440.webp 1440w, /screenshots/ja/archive-progress-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/archive-progress-light-1440.webp" srcset="/screenshots/ja/archive-progress-light-720.webp 720w, /screenshots/ja/archive-progress-light-1440.webp 1440w, /screenshots/ja/archive-progress-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="一括バックアップの進行を示すMailVaultのアーカイブ進捗バー · MailVault version 2.16.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 ja</span></a>
-            </figure>
+        <article id="how-does-backup-work" class="hp-task mv-anchor">
+          <h2 id="help-section-1">MailVaultはどのようにメールをバックアップしますか？</h2>
+          <p>バックアップでは、プロバイダーからメールをダウンロードし、1 通ずつファイルとしてコンピュータに保存します。Premium では、バックアップフォルダに 2 つ目のコピーを作ることと、自動で実行することもできます。</p>
+          <p>一覧に表示されていても、メールが保存されているとは限りません。サーバーから何かを削除する前に、バックアップを確認してください。</p>
+          <p class="hp-more">手順: <a href="/ja/help/backup.html">メールをバックアップする</a></p>
         </article>
 
-        <article id="archive-email" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">メールをアーカイブすると何が起きますか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              アーカイブすると、（まだキャッシュされていなければ）サーバーからメールの全体をダウンロードし、ファイル名に<strong>A</strong>（Archived）のフラグを付けた.emlファイルとしてディスクに保存します。 メールがすでにローカルにキャッシュされている場合、MailVault はその既存のローカルメッセージをアーカイブ済みにします。 アーカイブしたメールは<strong>Vault</strong>の表示に現れ、バックアップにも含まれます。 サーバー側のコピーは、自分で削除するまで手つかずのままです。
-            </p>
+        <article id="archive-email" class="hp-task mv-anchor">
+          <h2 id="help-section-2">メールをアーカイブすると何が起きますか？</h2>
+          <p>MailVault がメール全体を、コンピュータの保管庫に保存します。サーバーのコピーは、自分で削除するまで残ります。保存したメールは「保管庫」の表示で見られます。</p>
+          <p class="hp-more">手順: <a href="/ja/help/vault-and-offline.html">メールを保管庫に保存する</a></p>
         </article>
 
-        <article id="archive-and-delete" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">アーカイブしてサーバーから削除すると何が起きますか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              Premium の機能である<strong>アーカイブして削除</strong>は、3 つの手順を順に実行します。メッセージを .eml ファイルとして保管庫にコピーし、コピーが本当にあることを確認し、そのあとで初めてサーバーから削除します。確認に通らなかったものはサーバーに残ります &mdash; コピーに失敗しても原本を失うことはありません。処理後、その行には<strong>唯一のコピー</strong>と表示されます。そのメッセージが残っているのは保管庫だけ、という意味で、バックアップドライブをつないでおく合図でもあります。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              同じく Premium の<strong>アーカイブ・バックアップして削除</strong>は、2 つ目のコピーを加えます。各メッセージをバックアップフォルダにもコピーし、両方のコピーを確認して、両方で確認できたものだけをサーバーから削除します。先にバックアップフォルダを選んでおく必要があります。ドライブにアクセスできない場合やコピーが一致しない場合、そのメッセージは何も削除されず、結果にはサーバーに残った件数が表示されます。
-            </p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <strong>設定 &rarr; バックアップと復元 &rarr; アーカイブして削除</strong>にある 2 つのジョブ（どちらも Premium）は、選んだメッセージではなくアカウント全体に対して同じことを行います。<strong>アーカイブ、バックアップしてサーバーから削除</strong>は、対象にしたメールを保管庫とバックアップフォルダに保存し、<strong>アーカイブしてサーバーから削除</strong>は保管庫にだけ保存します。フォルダと期間（すべての期間、今年、昨年、2年より前、または指定した年）、すべてを保存してから削除するか 1 通保存するごとに削除するか、ゴミ箱に移動するかゴミ箱に移動して空にするかを選ぶと、確定する前に削除される内容の概要が表示されます。メールを削除する前にすべてのコピーが確認され、ジョブはバックグラウンドでも再起動後も続き、失敗する代わりに 1 日のダウンロード上限や Gmail 自身の制限が明けるのを待ちます。
-            </p>
+        <article id="archive-and-delete" class="hp-task mv-anchor">
+          <h2 id="help-section-3">アーカイブしてサーバーから削除すると何が起きますか？</h2>
+          <p>MailVault はメールを 1 通ずつ保管庫に保存し、コピーを確認してから、サーバーから削除します。コピーに問題があったメールは、サーバーに残ります。Premium の機能です。</p>
+          <p>バックアップフォルダにもコピーを保存し、両方を確認する方法もあります。これも Premium です。削除したあとは手元のコピーしか残らないので、バックアップを取っておいてください。</p>
+          <p class="hp-more">手順: <a href="/ja/help/select-and-bulk.html">たくさんのメールを選択する</a>、<a href="/ja/help/backup.html">メールをバックアップする</a></p>
         </article>
 
-        <article id="delete-from-server" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">サーバーからメールを削除するとどうなりますか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              先にアーカイブしたものは保管庫に残り、その後サーバーで何が起きても影響を受けません — それがこの製品の存在理由です。アーカイブ<em>していない</em>ものはサーバーのコピーとともに消えます。そのため MailVault は、削除する前にすべてのメッセージの状態を各行に表示します。サーバーにある、保管庫にある、またはその両方です。安全な方法は<strong>アーカイブして削除</strong>（Premium）で、各メッセージを保管庫にコピーしてそこで検証してから、サーバーから削除します。
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/state-icons-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/state-icons-720.webp 720w, /screenshots/ja/state-icons-1440.webp 1440w, /screenshots/ja/state-icons-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/state-icons-light-1440.webp" srcset="/screenshots/ja/state-icons-light-720.webp 720w, /screenshots/ja/state-icons-light-1440.webp 1440w, /screenshots/ja/state-icons-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="サーバーのみ、ローカルにアーカイブ済み、ローカルのみの各状態をメッセージごとにアイコンで示すMailVaultの受信トレイ · MailVault version 2.16.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 ja</span></a>
-            </figure>
+        <article id="delete-from-server" class="hp-task mv-anchor">
+          <h2 id="help-section-4">サーバーからメールを削除するとどうなりますか？</h2>
+          <p>保管庫にあるメールは、そのまま残ります。サーバーにしかないメールは、プロバイダーがゴミ箱を空にすると失われます。メールの保存先は行のアイコンでわかるので、削除する前に確認してください。</p>
+          <p class="hp-more">手順: <a href="/ja/help/vault-and-offline.html">メールを保管庫に保存する</a>、<a href="/ja/help/move-archive-delete.html">移動、アーカイブ、削除する</a></p>
         </article>
 
-        <article id="hotmail-outlook-inbox-full" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="hotmail-outlook-inbox-full-heading">Hotmail の受信トレイがいっぱい、Outlook の受信トレイがいっぱい？ メールをローカルにアーカイブして容量を空けるには</h2>
+        <article id="hotmail-outlook-inbox-full" class="hp-task mv-anchor">
+          <h2 id="hotmail-outlook-inbox-full-heading">Hotmail の受信トレイがいっぱい、Outlook の受信トレイがいっぱい？ メールをローカルにアーカイブして容量を空けるには</h2>
+          <p>Outlook.com の容量がいっぱいになると、新しいメールが届かなくなります。根本的に解決するには、古いメールをコンピュータに保存してから、Outlook.com から削除します。MailVault ならまとめて実行でき、削除の前にコピーを 1 通ずつ確認します。Premium の機能です。</p>
+          <p>まず Outlook.com で、設定、アカウント、ストレージの順に開いて確認します。OneDrive が容量の大半を使っている場合、メールを削除しても効果はありません。「削除済みアイテム」を空にしてから新しい合計が表示されるまで、最大 24 時間かかることがあります。</p>
+          <p class="hp-more">手順: <a href="/ja/help/select-and-bulk.html">たくさんのメールを選択する</a></p>
+          <details class="hp-fold"><summary>すべての手順を画像で見る</summary>
 
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Hotmail や Outlook.com で受信トレイがいっぱいと表示されると、容量が空くまで新しいメールを受信できなくなります。削除済みアイテムを空にすれば一時的には楽になります。根本的な解決は、古いメールを自分のコンピューターに移してから Outlook.com から削除することです。メールはすべて手元に残り、容量も戻ります。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">まず容量の行き先を確認します。Outlook.com で <strong>設定 &rarr; アカウント &rarr; ストレージ</strong>を開きます。OneDrive が大半を占めているなら、メールを片付けても効果はありません。メールが大半なら、大きな添付ファイル付きの古いメールが原因であることがほとんどです。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><strong>アーカイブして削除</strong>は Premium の機能で、この移動を 1 回の実行で行います。各メールを .eml ファイルとして保管庫にコピーし、コピーを確認してから、はじめて Outlook.com の元のメールを削除します。スクリーンショットは MailVault の架空のデモ用メールボックスですが、手順は Hotmail や Outlook.com のアカウントでも同じです。</p>
-            <h3 class="text-base font-semibold px-6 pb-2">古い Hotmail / Outlook.com のメールをコンピューターにアーカイブする</h3>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-6 text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p>Hotmail や Outlook.com で受信トレイがいっぱいと表示されると、容量が空くまで新しいメールを受信できなくなります。削除済みアイテムを空にすれば一時的には楽になります。根本的な解決は、古いメールを自分のコンピューターに移してから Outlook.com から削除することです。メールはすべて手元に残り、容量も戻ります。</p>
+            <p>まず容量の行き先を確認します。Outlook.com で <strong>設定 &rarr; アカウント &rarr; ストレージ</strong>を開きます。OneDrive が大半を占めているなら、メールを片付けても効果はありません。メールが大半なら、大きな添付ファイル付きの古いメールが原因であることがほとんどです。</p>
+            <p><strong>アーカイブして削除</strong>は Premium の機能で、この移動を 1 回の実行で行います。各メールを .eml ファイルとして保管庫にコピーし、コピーを確認してから、はじめて Outlook.com の元のメールを削除します。スクリーンショットは MailVault の架空のデモ用メールボックスですが、手順は Hotmail や Outlook.com のアカウントでも同じです。</p>
+            <h3>古い Hotmail / Outlook.com のメールをコンピューターにアーカイブする</h3>
+            <div><ol>
               <li><p><strong>Microsoft でサインイン</strong>で Hotmail または Outlook.com のアカウントを追加します。先に Outlook.com で IMAP を有効にしてください。<a href="/ja/faq/providers.html#add-outlook-hotmail-imap" class="text-blue-600 dark:text-blue-400 hover:underline">手順はこちら</a>。</p></li>
               <li><p>アカウントの<strong>サーバー</strong>ビューを開きます。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-server-list.webp"><img src="/assets/help-media/ja/bulk-archive-delete-server-list.webp" width="1440" height="966" loading="lazy" decoding="async" alt="アーカイブ前のデモアカウントのMailVaultサーバービュー · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
               <li><p>リストのツールバーで<strong>メッセージを選択&hellip;</strong>を選びます。<strong>メールの一括操作</strong>に、アカウント内の年が一覧表示されます。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-bulk-dialog.webp"><img src="/assets/help-media/ja/bulk-archive-delete-bulk-dialog.webp" width="1440" height="966" loading="lazy" decoding="async" alt="年ごとのメール数を一覧表示したメールの一括操作ダイアログ · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
@@ -333,48 +325,33 @@
               <li><p>ダイアログ下部のアクションのボタンを押し、確認の内容を読みます。コピーできなかったメールはサーバーに残ります。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-confirm.webp"><img src="/assets/help-media/ja/bulk-archive-delete-confirm.webp" width="1440" height="966" loading="lazy" decoding="async" alt="アーカイブしてからサーバーから削除するかを尋ねる確認ダイアログ · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
               <li><p><strong>操作が完了しました</strong>と表示されたら、サーバーの件数が減っています。<strong>保管庫</strong>ビューを開くと、メールはそのまま残っています。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-done.webp"><img src="/assets/help-media/ja/bulk-archive-delete-done.webp" width="1440" height="966" loading="lazy" decoding="async" alt="サーバーの件数が減った状態で表示された「操作が完了しました」 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-vault.webp"><img src="/assets/help-media/ja/bulk-archive-delete-vault.webp" width="1440" height="966" loading="lazy" decoding="async" alt="アーカイブしたメールを一覧表示した保管庫ビュー · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
             </ol></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">いちばん古い年から始め、Outlook.com に空きができるまで次の年も同じように繰り返します。コピーの確認に通らなかったメールは Outlook.com に残るので、コピーに失敗してもメールを失うことはありません。Outlook.com では、削除済みアイテムのフォルダを空にするまで、その中のメールも容量に数えられます。新しい合計が表示されるまで最大 24 時間かかることがあると Microsoft は案内しています。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">選んだ年ではなくメールボックス全体を片付けたい場合は、<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">設定 &rarr; バックアップと復元 &rarr; アーカイブして削除</a>を使います。2 つの方法のすべての操作は<a href="#archive-delete-tutorial" class="text-blue-600 dark:text-blue-400 hover:underline">手順を追ったチュートリアル</a>にあり、容量の上限については<a href="/ja/guides/outlook-hotmail-mailbox-full.html" class="text-blue-600 dark:text-blue-400 hover:underline">Outlook.com と Hotmail のメールボックスがいっぱいになったときのガイド</a>で説明しています。</p>
+            <p>いちばん古い年から始め、Outlook.com に空きができるまで次の年も同じように繰り返します。コピーの確認に通らなかったメールは Outlook.com に残るので、コピーに失敗してもメールを失うことはありません。Outlook.com では、削除済みアイテムのフォルダを空にするまで、その中のメールも容量に数えられます。新しい合計が表示されるまで最大 24 時間かかることがあると Microsoft は案内しています。</p>
+            <p>選んだ年ではなくメールボックス全体を片付けたい場合は、<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">設定 &rarr; バックアップと復元 &rarr; アーカイブして削除</a>を使います。2 つの方法のすべての操作は<a href="#archive-delete-tutorial" class="text-blue-600 dark:text-blue-400 hover:underline">手順を追ったチュートリアル</a>にあり、容量の上限については<a href="/ja/guides/outlook-hotmail-mailbox-full.html" class="text-blue-600 dark:text-blue-400 hover:underline">Outlook.com と Hotmail のメールボックスがいっぱいになったときのガイド</a>で説明しています。</p>
+        </details>
         </article>
 
-        <article id="archive-delete-selected-emails" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="archive-delete-selected-emails-heading">選択したメールをアーカイブしてサーバーから削除するにはどうすればよいですか？</h2>
-
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">1つのアカウントのうち、年、期間、選択したグループなど、手で選んだ範囲を片付けたいときは<strong>メールの一括操作</strong>を使います。<strong>サーバー</strong>ビューを開き、<strong>メッセージを選択&hellip;</strong>を選んで年を指定し、<strong>次へ</strong>を押して操作を選びます。以下の2つの方法はどちらもPremiumの機能で、サーバーからメールを削除する前に、すべてのコピーを確認します。</p>
-            <div class="px-6 pb-5"><ul class="list-disc pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
-              <li><strong>アーカイブして削除</strong>は、各メールを保管庫にコピーして確認したあと、サーバーから削除します。その後は、保管庫のコピーが唯一のコピーになります。</li>
-              <li><strong>アーカイブ・バックアップして削除</strong>は、各メールをバックアップフォルダにもコピーし、両方のコピーを確認してからサーバーから削除します。<strong>設定 &rarr; バックアップと復元 &rarr; バックアップ設定</strong>でバックアップフォルダを設定するまでは、「先にバックアップフォルダを選択してください」と表示されて選べません。</li>
-            </ul></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">確認に通らなかったメールはサーバーに残り、結果には残した件数が表示されます。処理が終わると、サーバーの件数は削除した分だけ減り、同じメールが<strong>保管庫</strong>ビューに表示されます。</p>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/ja/bulk-archive-delete.jpg" aria-label="メールの一括操作で、選択したメールをアーカイブしてサーバーから削除する · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/ja/bulk-archive-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/bulk-archive-delete.vtt" srclang="ja" label="日本語" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">サーバービューからアーカイブして削除：年を選んで確定すると、メールは保管庫に残ります。</figcaption></figure>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/ja/bulk-archive-backup-delete.jpg" aria-label="メールの一括操作で、選択したメールをアーカイブ・バックアップしてサーバーから削除する · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/ja/bulk-archive-backup-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/bulk-archive-backup-delete.vtt" srclang="ja" label="日本語" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">アーカイブ・バックアップして削除：同じ流れで、バックアップドライブに2つ目のコピーを残します。</figcaption></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">操作ごとにスクリーンショットで確認したい場合は、<a href="#archive-delete-tutorial" class="text-blue-600 dark:text-blue-400 hover:underline">手順を追ったチュートリアル</a>をご覧ください。選択したメールではなくアカウント全体を片付けたい場合は、<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">設定から行う方法</a>を使います。</p>
+        <article id="archive-delete-selected-emails" class="hp-task mv-anchor">
+          <h2 id="archive-delete-selected-emails-heading">選択したメールをアーカイブしてサーバーから削除するにはどうすればよいですか？</h2>
+          <p>「メールの一括操作」を使います。年または期間を選び、対象のメールの件数を確かめてから、保存してサーバーから削除する操作を選びます。Premium の機能です。</p>
+          <p>数年分のメールなら、この方法が手早くできます。アカウント全体の場合は、<a href="/ja/faq/backup-and-restore.html#archive-delete-settings">設定を使います</a>。</p>
+          <p class="hp-more">手順: <a href="/ja/help/select-and-bulk.html">たくさんのメールを選択する</a></p>
         </article>
 
-        <article id="archive-delete-settings" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="archive-delete-settings-heading">アカウント全体を設定からアーカイブしてサーバーから削除するにはどうすればよいですか？</h2>
-
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><strong>設定 &rarr; バックアップと復元 &rarr; アーカイブして削除</strong>を開きます。アカウント全体を一度に処理するPremiumのジョブが2つあります。<strong>アーカイブ、バックアップしてサーバーから削除</strong>（保管庫とバックアップフォルダ）と、<strong>アーカイブしてサーバーから削除</strong>（保管庫のみ）です。<strong>設定</strong>を押して削除するものを選び、概要を確認し、確認のチェックボックスにチェックを入れて<strong>開始</strong>を押します。</p>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/ja/settings-archive-delete.jpg" aria-label="設定から、アカウント全体をアーカイブしてサーバーから削除する · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/ja/settings-archive-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/settings-archive-delete.vtt" srclang="ja" label="日本語" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">設定でアーカイブしてサーバーから削除：対象の選択、概要、開始。メールはすべて保管庫に残ります。</figcaption></figure>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/ja/settings-archive-backup-delete.jpg" aria-label="設定から、アカウント全体をアーカイブ、バックアップしてサーバーから削除する · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/ja/settings-archive-backup-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/settings-archive-backup-delete.vtt" srclang="ja" label="日本語" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">設定でアーカイブ、バックアップしてサーバーから削除：バックアップフォルダが2つ目のコピーになります。</figcaption></figure>
-            <h3 class="text-base font-semibold px-6 pb-2">メッセージを選択するのではなく、設定を使う理由</h3>
-            <div class="px-6 pb-5"><ul class="list-disc pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
-              <li><strong>アカウント全体を対象にできます。</strong>フォルダ（またはアカウント全体）にチェックを入れ、すべての期間、今年、昨年、2年より前、または選んだ年を指定します。手でメールを選ぶ必要はありません。</li>
-              <li><strong>先に負担が分かります。</strong>概要には、メールの通数とメガバイト数がフォルダ別・年別に表示されます。保管庫やバックアップドライブにすでにある通数、これからダウンロードする分、そして1日のダウンロード上限を設定している場合やGmailの場合は、おおよその所要日数も分かります。</li>
-              <li><strong>リスクを選べます。</strong>すべてダウンロードして確認した後に削除する方法（最も安全）と、メールを1通保存するごとに削除して、ジョブの進行に合わせて容量を空ける方法があります。</li>
-              <li><strong>サーバーからの外し方を選べます。</strong>ゴミ箱に移動するか、ゴミ箱に移動して空にするかを選びます。空にするのは、このジョブが移動したメールだけで、ゴミ箱のそれ以外のメールには触れません。</li>
-              <li><strong>バックグラウンドで実行されます。</strong>進行状況パネルでジョブを見守りながら、MailVaultをそのまま使えます。一時停止、再開、キャンセルができ、再起動してもジョブは続きます。1日の上限やGmailの制限に達しても、失敗にはならず、制限が明けるのを待ちます。</li>
-              <li><strong>メールを削除する前に、すべてのコピーを確認します。</strong>確認に通らなかったメールはサーバーに残り、パネルにその理由が表示されます。</li>
-            </ul></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">知っておくと便利なこと：複数のラベルが付いたメールは、すべてのラベルから削除されます。すでにゴミ箱にあるメールは、保存したうえでゴミ箱に残されます。数年分をさっと片付けるなら、<a href="#archive-delete-selected-emails" class="text-blue-600 dark:text-blue-400 hover:underline">一括操作</a>のほうが早く済みます。メールボックス全体を片付けるなら、設定から行うほうが安全で、細かく制御できます。</p>
+        <article id="archive-delete-settings" class="hp-task mv-anchor">
+          <h2 id="archive-delete-settings-heading">アカウント全体を設定からアーカイブしてサーバーから削除するにはどうすればよいですか？</h2>
+          <p>設定を開き、<strong>詳細設定を表示</strong>をオンにします。「バックアップと復元」で<strong>アーカイブして削除</strong>を開きます。アカウント、フォルダ、期間を選びます。始める前に、削除されるメールの件数が表示されます。Premium の機能です。</p>
+          <p>処理はバックグラウンドで進み、再起動しても続きます。プロバイダーの 1 日の上限に達すると、待ってから再開します。</p>
+          <p><a href="/ja/faq/backup-and-restore.html#archive-delete-tutorial">すべての手順を画像で見る</a>.</p>
         </article>
 
-        <article id="archive-delete-tutorial" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="archive-delete-tutorial-heading">手順で見る：アーカイブしてサーバーから削除する（スクリーンショット付き）</h2>
+        <article id="archive-delete-tutorial" class="hp-task mv-anchor">
+          <h2 id="archive-delete-tutorial-heading">手順で見る：アーカイブしてサーバーから削除する（スクリーンショット付き）</h2>
+          <p>方法は 2 つあり、どちらも Premium です。1 年分や決まった期間なら、<strong>メールの一括操作</strong>が手早くできます。アカウント全体なら、始める前に概要を確認できる<strong>設定</strong>が向いています。</p>
+          <details class="hp-fold"><summary>すべての手順を画像で見る</summary>
 
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">MailVault Premiumが必要です。バックアップ付きのジョブでは、先にバックアップフォルダを設定してください（<strong>設定 &rarr; バックアップと復元 &rarr; バックアップ設定</strong>）。スクリーンショットには、MailVaultの架空のデモ用メールボックスを使っています。</p>
-            <h3 class="text-base font-semibold px-6 pb-2">方法1：メールの一括操作</h3>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-6 text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p>MailVault Premiumが必要です。バックアップ付きのジョブでは、先にバックアップフォルダを設定してください（<strong>設定 &rarr; バックアップと復元 &rarr; バックアップ設定</strong>）。スクリーンショットには、MailVaultの架空のデモ用メールボックスを使っています。</p>
+            <h3>方法1：メールの一括操作</h3>
+            <div><ol>
               <li><p>アカウントの<strong>サーバー</strong>ビューを開きます。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-server-list.webp"><img src="/assets/help-media/ja/bulk-archive-delete-server-list.webp" width="1440" height="966" loading="lazy" decoding="async" alt="アーカイブ前のデモアカウントのMailVaultサーバービュー · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
               <li><p>リストのツールバーで<strong>メッセージを選択&hellip;</strong>を選びます。<strong>メールの一括操作</strong>に、アカウント内の年が一覧表示されます。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-bulk-dialog.webp"><img src="/assets/help-media/ja/bulk-archive-delete-bulk-dialog.webp" width="1440" height="966" loading="lazy" decoding="async" alt="年ごとのメール数を一覧表示したメールの一括操作ダイアログ · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
               <li><p>年を選びます。MailVaultが対象になるメールの通数を表示します。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-year-picked.webp"><img src="/assets/help-media/ja/bulk-archive-delete-year-picked.webp" width="1440" height="966" loading="lazy" decoding="async" alt="1つの年を選び、そのメール数を表示したメールの一括操作 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
@@ -383,8 +360,8 @@
               <li><p>確定します。進行状況はウィンドウの隅に表示されます。ダウンロード、確認（とバックアップ）、削除の順に進みます。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-progress.webp"><img src="/assets/help-media/ja/bulk-archive-delete-progress.webp" width="1440" height="966" loading="lazy" decoding="async" alt="メールをアーカイブ中に表示される進行状況の吹き出し · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
               <li><p><strong>操作が完了しました</strong>と表示されたら、サーバーの件数が減っています。<strong>保管庫</strong>ビューを開くと、メールはそのまま残っています。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-done.webp"><img src="/assets/help-media/ja/bulk-archive-delete-done.webp" width="1440" height="966" loading="lazy" decoding="async" alt="サーバーの件数が減った状態で表示された「操作が完了しました」 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/bulk-archive-delete-vault.webp"><img src="/assets/help-media/ja/bulk-archive-delete-vault.webp" width="1440" height="966" loading="lazy" decoding="async" alt="アーカイブしたメールを一覧表示した保管庫ビュー · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
             </ol></div>
-            <h3 class="text-base font-semibold px-6 pb-2">方法2：設定 &rarr; バックアップと復元 &rarr; アーカイブして削除</h3>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-6 text-slate-600 dark:text-slate-400 leading-relaxed">
+            <h3>方法2：設定 &rarr; バックアップと復元 &rarr; アーカイブして削除</h3>
+            <div><ol>
               <li><p><strong>設定</strong>を開き、<strong>バックアップと復元</strong>を選びます。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/settings-archive-delete-settings.webp"><img src="/assets/help-media/ja/settings-archive-delete-settings.webp" width="1440" height="966" loading="lazy" decoding="async" alt="MailVaultの設定ダイアログを開いた画面 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
               <li><p><strong>アーカイブして削除</strong>タブを開きます。アカウントを選び、<strong>アーカイブ、バックアップしてサーバーから削除</strong>または<strong>アーカイブしてサーバーから削除</strong>の<strong>設定</strong>を押します。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/settings-archive-delete-abd-section.webp"><img src="/assets/help-media/ja/settings-archive-delete-abd-section.webp" width="1440" height="966" loading="lazy" decoding="async" alt="2つのジョブが並ぶ「アーカイブして削除」タブ · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
               <li><p>削除するフォルダ、またはアカウント全体を選びます。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/settings-archive-delete-setup-folders.webp"><img src="/assets/help-media/ja/settings-archive-delete-setup-folders.webp" width="1440" height="966" loading="lazy" decoding="async" alt="チェックボックス付きのフォルダを一覧表示した設定画面 · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
@@ -395,62 +372,53 @@
               <li><p>ジョブはバックグラウンドで実行されます。設定を閉じて、進行状況パネルで見守ります。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/settings-archive-delete-job-running.webp"><img src="/assets/help-media/ja/settings-archive-delete-job-running.webp" width="1440" height="966" loading="lazy" decoding="async" alt="ジョブを実行中と表示された「アーカイブして削除」タブ · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/settings-archive-delete-progress.webp"><img src="/assets/help-media/ja/settings-archive-delete-progress.webp" width="1440" height="966" loading="lazy" decoding="async" alt="ジョブの進行を表示する進行状況パネル · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
               <li><p>パネルに<strong>完了</strong>と表示されたら、<strong>保管庫</strong>ビューでメールを確認し、<strong>サーバー</strong>ビューでメールがなくなったことを確認します。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/settings-archive-delete-job-complete.webp"><img src="/assets/help-media/ja/settings-archive-delete-job-complete.webp" width="1440" height="966" loading="lazy" decoding="async" alt="ジョブが完了したと表示された進行状況パネル · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/settings-archive-delete-vault.webp"><img src="/assets/help-media/ja/settings-archive-delete-vault.webp" width="1440" height="966" loading="lazy" decoding="async" alt="アーカイブしたメールを一覧表示した保管庫ビュー · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/ja/settings-archive-delete-server-after.webp"><img src="/assets/help-media/ja/settings-archive-delete-server-after.webp" width="1440" height="966" loading="lazy" decoding="async" alt="メールがなくなったサーバービュー · MailVault version 2.20.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 ja"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 ja</span></a></figure></li>
             </ol></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">設定から行うと、実行する前に概要を確認でき、細かく制御できます。そのため、アカウント全体にはこちらをおすすめします。1年分だけなら、一括操作のほうが手早く済みます。両方の比較は、<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">設定の記事</a>をご覧ください。</p>
+            <p>設定から行うと、実行する前に概要を確認でき、細かく制御できます。そのため、アカウント全体にはこちらをおすすめします。1年分だけなら、一括操作のほうが手早く済みます。両方の比較は、<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">設定の記事</a>をご覧ください。</p>
+        </details>
         </article>
 
-        <article id="backup-and-restore" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">バックアップと復元はどのように動作しますか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              MailVaultは、すべての.emlファイルと、内部のIDではなくメールアドレスでメールをアカウントに対応付ける<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">manifest.json</code>を含んだZIPアーカイブとして、メールを書き出します。これにより、バックアップは別の環境へ持ち運べます。書き出す対象は<strong>すべてのメール</strong>か<strong>アーカイブ済みのみ</strong>かを選べます。取り込みは冪等です — 同じメールがすでにローカルにあれば、重複しません。まだ設定していないアカウントのメールがバックアップに含まれていれば、MailVaultが自動でそのアカウントを作ります（設定でパスワードを入れ直すだけです）。
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/settings-backup-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/settings-backup-720.webp 720w, /screenshots/ja/settings-backup-1440.webp 1440w, /screenshots/ja/settings-backup-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/settings-backup-light-1440.webp" srcset="/screenshots/ja/settings-backup-light-720.webp 720w, /screenshots/ja/settings-backup-light-1440.webp 1440w, /screenshots/ja/settings-backup-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="ZIPの書き出し、読み込み、ThunderbirdやApple Mail向けのMBOX書き出しを備えたMailVaultのバックアップと復元の設定 · MailVault version 2.16.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 ja</span></a>
-            </figure>
+        <article id="backup-and-restore" class="hp-task mv-anchor">
+          <h2 id="help-section-5">バックアップと復元はどのように動作しますか？</h2>
+          <p>メールを 1 つの ZIP ファイルに書き出し、別のコンピュータで読み込めます。すでにあるメールが重複することはありません。アカウントがない場合は MailVault が追加するので、パスワードを入力し直します。読み込むと、MailVault の設定もファイルの設定に置き換わります。</p>
+          <p>削除したメールを 1 通だけサーバーに戻すこともできます。</p>
+          <p class="hp-more">手順: <a href="/ja/help/restore.html">メールを復元・移行する</a>、<a href="/ja/help/import-mail.html">古いメールを読み込む</a></p>
         </article>
 
-        <article id="backup-at-set-hours" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-6">自動バックアップを実行する時刻を選べますか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              はい、<a href="/ja/pricing.html" class="text-primary-500 hover:underline">Premium</a> で使えます。<strong>設定 &rarr; バックアップと復元 &rarr; バックアップのスケジュール</strong>には 4 つの頻度があります。1 時間ごと、1 日 1 回、週 1 回、そして<strong>指定した時刻</strong>です。「指定した時刻」を選ぶと 24 時間すべてのグリッドが表示されるので、必要な時刻、たとえば 07、12、22 を選びます。MailVault はその各時刻の正時にバックアップし、その間には実行しません。どの頻度もアプリがアイドル状態のときだけ実行されるので、作業中にバックアップが始まることはありません。
-            </p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              指定した時刻は、Time Machine など別のものが独自のスケジュールで使っている外付けドライブ上の保管庫やバックアップミラーのための機能です。そのドライブが空いている時刻を選んでください。選んだ時刻が来たときに MailVault が処理中だった場合、その回は後から埋め合わせずに見送られ、次の実行は次に選んだ時刻になります。
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/premium-backup-hours-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/ja/premium-backup-hours-720.webp 720w, /screenshots/ja/premium-backup-hours-1440.webp 1440w, /screenshots/ja/premium-backup-hours-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/ja/premium-backup-hours-light-1440.webp" srcset="/screenshots/ja/premium-backup-hours-light-720.webp 720w, /screenshots/ja/premium-backup-hours-light-1440.webp 1440w, /screenshots/ja/premium-backup-hours-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault のバックアップのスケジュールを「指定した時刻」にし、24 時間のグリッドで 07、12、22 を選んだ画面 · MailVault version 2.16.0 ja" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 ja</span></a>
-            </figure>
+        <article id="backup-at-set-hours" class="hp-task mv-anchor">
+          <h2 id="help-section-6">自動バックアップを実行する時刻を選べますか？</h2>
+          <p>はい、Premium で選べます。1 時間ごと、毎日、毎週、または選んだ時刻だけにバックアップできます。バックアップは、MailVault を使っていないときに始まります。選んだ時刻に使用中だった場合は、次に選んだ時刻まで待ちます。</p>
+          <p class="hp-more">手順: <a href="/ja/help/backup.html">メールをバックアップする</a></p>
         </article>
 
-        <article id="records-archive" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-7">法律で保存が必要なメールは、どう保管すればよいですか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">2027 年 1 月に予定している次のバージョンから、MailVault はアカウントごとに<strong>証明付きアーカイブ</strong>を作れます。バックアップフォルダに保存したメールはすべて記録に 1 行が加わり、決めた期間が終わるまで削除できなくなります。バックアップフォルダ、パソコン、<a href="/ja/pricing.html" class="text-primary-500 hover:underline">Premium</a> が必要です。</p>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed"><li><strong>設定 → バックアップと復元</strong>を開き、<strong>詳細設定を表示</strong>をオンにして、<strong>バックアップのスケジュール</strong>を選びます。</li><li>アカウントを開き、<strong>アーカイブモード</strong>をオンにしてから、<strong>記録を残す</strong>をオンにします。</li><li>リカバリーコードを印刷し、最後の 4 文字を入力して、<strong>記録を始める</strong>を押します。</li><li><strong>メールの保存期間（年）</strong>に年数を入れます。必要な期間は税理士に確認してください。</li></ol></div>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-settings-light-1440.webp"><picture><img src="/screenshots/ja/records-settings-light-1440.webp" srcset="/screenshots/ja/records-settings-light-720.webp 720w, /screenshots/ja/records-settings-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="838" loading="lazy" decoding="async" alt="あるアカウントの証明付きアーカイブの設定。記録はオン、期間は 10 年、削除の凍結もオン · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">MailVault は、どの法律や規格についても認証を受けていません。最初のバックアップより前にサーバーで削除されたメールは、アーカイブにありません。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/ja/blog/tamper-evident-email-archive.html" class="text-primary-500 hover:underline">設定の全手順（画面付き）</a></p>
+        <article id="records-archive" class="hp-task mv-anchor">
+          <h2 id="help-section-7">法律で保存が必要なメールは、どう保管すればよいですか？</h2>
+            <p>2027 年 1 月に予定している次のバージョンから、MailVault はアカウントごとに<strong>証明付きアーカイブ</strong>を作れます。バックアップフォルダに保存したメールはすべて記録に 1 行が加わり、決めた期間が終わるまで削除できなくなります。バックアップフォルダ、パソコン、<a href="/ja/pricing.html" class="text-primary-500 hover:underline">Premium</a> が必要です。</p>
+            <div><ol><li><strong>設定 → バックアップと復元</strong>を開き、<strong>詳細設定を表示</strong>をオンにして、<strong>バックアップのスケジュール</strong>を選びます。</li><li>アカウントを開き、<strong>アーカイブモード</strong>をオンにしてから、<strong>記録を残す</strong>をオンにします。</li><li>リカバリーコードを印刷し、最後の 4 文字を入力して、<strong>記録を始める</strong>を押します。</li><li><strong>メールの保存期間（年）</strong>に年数を入れます。必要な期間は税理士に確認してください。</li></ol></div>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-settings-light-1440.webp"><picture><img src="/screenshots/ja/records-settings-light-1440.webp" srcset="/screenshots/ja/records-settings-light-720.webp 720w, /screenshots/ja/records-settings-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="838" loading="lazy" decoding="async" alt="あるアカウントの証明付きアーカイブの設定。記録はオン、期間は 10 年、削除の凍結もオン · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
+            <p>MailVault は、どの法律や規格についても認証を受けていません。最初のバックアップより前にサーバーで削除されたメールは、アーカイブにありません。</p>
+            <p><a href="/ja/blog/tamper-evident-email-archive.html" class="text-primary-500 hover:underline">設定の全手順（画面付き）</a></p>
         </article>
 
-        <article id="prove-archive-unchanged" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-8">保管したメールが変更されていないことを、どう証明できますか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">次のバージョンで加わる証明付きアーカイブで、<strong>アーカイブを検査</strong>を押します。MailVault はドライブ上のメールをすべて読み、指紋を記録と比べます。変更された、欠けている、または追加されたファイルが示されます。検査は月に一度、自動でも行われます。<strong>レポートを保存</strong>で、結果をファイルに残せます。</p>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-check-light-1440.webp"><picture><img src="/screenshots/ja/records-check-light-1440.webp" srcset="/screenshots/ja/records-check-light-720.webp 720w, /screenshots/ja/records-check-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="372" loading="lazy" decoding="async" alt="アーカイブの検査。すべてのメールに変更なしという結果 · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">最も強い証明には、リカバリーコードを入力します。MailVault は記録の封印も検査します。1 日に一度の外部タイムスタンプは任意です。パソコンの全権限を持つ人はそれでもファイルを削除できますが、検査でわかります。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/ja/blog/tamper-evident-email-archive.html#check" class="text-primary-500 hover:underline">検査で見つかるもの（画面付き）</a></p>
+        <article id="prove-archive-unchanged" class="hp-task mv-anchor">
+          <h2 id="help-section-8">保管したメールが変更されていないことを、どう証明できますか？</h2>
+            <p>次のバージョンで加わる証明付きアーカイブで、<strong>アーカイブを検査</strong>を押します。MailVault はドライブ上のメールをすべて読み、指紋を記録と比べます。変更された、欠けている、または追加されたファイルが示されます。検査は月に一度、自動でも行われます。<strong>レポートを保存</strong>で、結果をファイルに残せます。</p>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-check-light-1440.webp"><picture><img src="/screenshots/ja/records-check-light-1440.webp" srcset="/screenshots/ja/records-check-light-720.webp 720w, /screenshots/ja/records-check-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="372" loading="lazy" decoding="async" alt="アーカイブの検査。すべてのメールに変更なしという結果 · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
+            <p>最も強い証明には、リカバリーコードを入力します。MailVault は記録の封印も検査します。1 日に一度の外部タイムスタンプは任意です。パソコンの全権限を持つ人はそれでもファイルを削除できますが、検査でわかります。</p>
+            <p><a href="/ja/blog/tamper-evident-email-archive.html#check" class="text-primary-500 hover:underline">検査で見つかるもの（画面付き）</a></p>
         </article>
 
-        <article id="encrypt-records-archive" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-9">バックアップドライブのアーカイブをパスワードで保護できますか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">はい。次のバージョンから、証明付きアーカイブのあるアカウントで使えます。<strong>パスワードを設定</strong>を押すと、メールは 1 通ずつ別々の OpenPGP ファイルとして暗号化され、記録も暗号化されます。バックアップは何も尋ねずに続きます。メールの一覧、書き出し、復元には、パスワードかリカバリーコードが必要です。</p>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-password-light-1440.webp"><picture><img src="/screenshots/ja/records-password-light-1440.webp" srcset="/screenshots/ja/records-password-light-720.webp 720w, /screenshots/ja/records-password-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1270" loading="lazy" decoding="async" alt="アーカイブを暗号化するウィンドウ。パスワード欄が 2 つとリカバリーコード · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">パスワードもリカバリーコードもなければ、誰もメールを開けません。私たちにも開けません。暗号化はあとからオフにできず、パソコン内のメールと保存した連絡先は対象外です。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/ja/blog/tamper-evident-email-archive.html#password" class="text-primary-500 hover:underline">暗号化されるもの、されないもの</a></p>
+        <article id="encrypt-records-archive" class="hp-task mv-anchor">
+          <h2 id="help-section-9">バックアップドライブのアーカイブをパスワードで保護できますか？</h2>
+            <p>はい。次のバージョンから、証明付きアーカイブのあるアカウントで使えます。<strong>パスワードを設定</strong>を押すと、メールは 1 通ずつ別々の OpenPGP ファイルとして暗号化され、記録も暗号化されます。バックアップは何も尋ねずに続きます。メールの一覧、書き出し、復元には、パスワードかリカバリーコードが必要です。</p>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-password-light-1440.webp"><picture><img src="/screenshots/ja/records-password-light-1440.webp" srcset="/screenshots/ja/records-password-light-720.webp 720w, /screenshots/ja/records-password-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1270" loading="lazy" decoding="async" alt="アーカイブを暗号化するウィンドウ。パスワード欄が 2 つとリカバリーコード · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
+            <p>パスワードもリカバリーコードもなければ、誰もメールを開けません。私たちにも開けません。暗号化はあとからオフにできず、パソコン内のメールと保存した連絡先は対象外です。</p>
+            <p><a href="/ja/blog/tamper-evident-email-archive.html#password" class="text-primary-500 hover:underline">暗号化されるもの、されないもの</a></p>
         </article>
 
-        <article id="export-for-auditor" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-10">保管したメールの一部を監査担当者に渡すには、どうすればよいですか？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">次のバージョンで加わる証明付きアーカイブで、<strong>監査用に書き出す</strong>を押します。日付、単語、フォルダを選び、<strong>メールを探す</strong>を押し、不要なもののチェックを外して書き出します。できあがる ZIP には、.eml ファイルのメール、指紋の一覧、最後の検査レポートが入ります。中のファイルは暗号化されていません。</p>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-export-light-1440.webp"><picture><img src="/screenshots/ja/records-export-light-1440.webp" srcset="/screenshots/ja/records-export-light-720.webp 720w, /screenshots/ja/records-export-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1778" loading="lazy" decoding="async" alt="書き出しのウィンドウ。日付、単語、フォルダと、チェックの付いた 62 通のメールの一覧 · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/ja/blog/tamper-evident-email-archive.html#export" class="text-primary-500 hover:underline">書き出しの手順</a></p>
+        <article id="export-for-auditor" class="hp-task mv-anchor">
+          <h2 id="help-section-10">保管したメールの一部を監査担当者に渡すには、どうすればよいですか？</h2>
+            <p>次のバージョンで加わる証明付きアーカイブで、<strong>監査用に書き出す</strong>を押します。日付、単語、フォルダを選び、<strong>メールを探す</strong>を押し、不要なもののチェックを外して書き出します。できあがる ZIP には、.eml ファイルのメール、指紋の一覧、最後の検査レポートが入ります。中のファイルは暗号化されていません。</p>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-export-light-1440.webp"><picture><img src="/screenshots/ja/records-export-light-1440.webp" srcset="/screenshots/ja/records-export-light-720.webp 720w, /screenshots/ja/records-export-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1778" loading="lazy" decoding="async" alt="書き出しのウィンドウ。日付、単語、フォルダと、チェックの付いた 62 通のメールの一覧 · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
+            <p><a href="/ja/blog/tamper-evident-email-archive.html#export" class="text-primary-500 hover:underline">書き出しの手順</a></p>
         </article>
 
       </div>

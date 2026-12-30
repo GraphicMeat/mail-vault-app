@@ -83,14 +83,5 @@
   "00000fe51c64": "<strong>요청 경로.</strong> 신호기만 내보내는 경로는 — <code class=\"px-1 rounded bg-slate-200 dark:bg-slate-800\">/open</code>, <code class=\"px-1 rounded bg-slate-200 dark:bg-slate-800\">/pixel</code>, <code class=\"px-1 rounded bg-slate-200 dark:bg-slate-800\">/wf/open</code> 같은 것들입니다 — 아직 아무도 목록에 올리지 않은 호스트에서 와도 걸러냅니다.",
   "9f0b36d3cf5c": "<strong>전부 로컬에서.</strong> 차단 목록은 앱에 함께 담겨 릴리스마다 갱신됩니다. MailVault는 실행 중에 목록을 받아 오지 않으며 메일의 어떤 부분도 올리지 않습니다. 어떤 픽셀을 막을지 서버에 물어보는 앱이라면 추적기 하나를 다른 추적기로 바꾼 셈이 될 테니까요.",
   "712ed513e87b": "<a href=\"/features.html\" class=\"text-primary-500 hover:text-primary-600 underline\">전체 기능</a>이나 <a href=\"/pricing.html\" class=\"text-primary-500 hover:text-primary-600 underline\">가격</a>을 보고, <a href=\"/faq.html\" class=\"text-primary-500 hover:text-primary-600 underline\">자주 묻는 질문</a>도 읽어 보십시오.",
-  "af4e42c0ed12": "다운로드 한도",
-  "0fa5edab65b1": "업로드 한도",
-  "2e1b284935af": "AI 기반 <span class=\"lamp-text\">메일 정리</span>",
-  "46aa7b51f19e": "<a href=\"https://en.wikipedia.org/wiki/Maildir\" target=\"_blank\" rel=\"noopener\" class=\"text-primary-500 hover:underline\">Maildir</a>은 메일 서버가 수십 년째 써 온, 검증된 메일 저장용 디렉터리 구조입니다. 메일 하나가 파일 하나이므로 손상될 수 있는 단일 데이터베이스가 없습니다 — 파일 하나가 망가져도 나머지 보관본은 영향을 받지 않습니다. .eml과 Maildir을 함께 쓰면 메일이 앞으로도 열리고, 이식 가능하며, 어떤 앱 하나에도 묶이지 않습니다.",
-  "832558cf7a44": "Proton Mail은 메일을 종단 간 암호화하므로 IMAP을 직접 열어 두지 않습니다. MailVault(또는 다른 제3자 메일 클라이언트)에 연결하려면 <a href=\"https://proton.me/mail/bridge\" target=\"_blank\" rel=\"noopener\" class=\"text-primary-500 hover:underline\">Proton Mail Bridge</a>가 필요합니다 — 사용자 컴퓨터에서 돌면서 암호화된 메일함을 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">127.0.0.1</code>의 표준 IMAP/SMTP로 노출해 주는 Proton의 데스크톱 앱입니다. Bridge는 유료 Proton Mail 요금제가 있어야 하며 Proton 무료 등급에서는 쓸 수 없습니다.",
-  "2e089a56554e": "Proton 웹사이트에서 <a href=\"https://proton.me/mail/bridge\" target=\"_blank\" rel=\"noopener\" class=\"text-primary-500 hover:underline\">Proton Mail Bridge</a>를 설치하십시오",
-  "97d03306dcc2": "Bridge가 계정별 <strong>IMAP/SMTP 인증 정보</strong>를 보여 줍니다 — 거기 표시되는 비밀번호는 Bridge가 만들어 준 앱 비밀번호이며, 평소 쓰는 Proton 계정 비밀번호가 <strong>아닙니다</strong>",
-  "41da1639ed80": "IMAP 포트: <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">1143</code>, 보안: <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">STARTTLS</code>",
-  "8c84d1aff414": "Bridge는 자체 서명 TLS 인증서로 로컬 IMAP/SMTP 서버를 보호합니다. MailVault는 로컬(<code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">127.0.0.1</code>) 연결에 대해 이를 자동으로 처리하므로 인증서를 직접 설치할 필요가 없습니다.",
-  "a0e567732861": "첨부파일은 각 .eml 파일 안에 MIME 파트로 들어 있습니다 — 별도 파일로 저장되지 않습니다. 메일을 열면 MailVault의 Rust 백엔드가 MIME 구조를 해석해 그때그때 첨부파일을 꺼냅니다. 메일 뷰어에서 바로 어떤 첨부파일이든 <strong>Open</strong>, <strong>Save As</strong>, <strong>Show in Folder</strong>할 수 있습니다. 꺼낸 첨부파일은 다시 열 때 빠르도록 잠시 캐시됩니다."
+  "2e1b284935af": "AI 기반 <span class=\"lamp-text\">메일 정리</span>"
 }

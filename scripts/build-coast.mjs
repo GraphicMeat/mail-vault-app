@@ -12,7 +12,7 @@ const root = resolve('website');
 const read = file => readFileSync(join(root, file), 'utf8');
 const template = load(read('b/index.html'));
 const languages = template('.mv-language a').map((_, el) => el.attribs.href.split('/')[2] || 'en').get();
-const folders = ['', 'blog', 'guides', 'faq', 'features', 'compare'];
+const folders = ['', 'blog', 'guides', 'faq', 'features', 'compare', 'help'];
 const prefix = lang => lang === 'en' ? '' : lang + '/';
 const base = 'https://mailvaultapp.com';
 const destinations = new Map();

@@ -52,6 +52,5 @@
   "9645291f6ad2": "Painel de leitura depois da exclusão: o próximo e-mail não lido abaixo está aberto",
   "271ba1f06f53": "Depois de excluir um e-mail: selecionar o e-mail não lido anterior",
   "0b84c3284a71": "Preferências de e-mail, Exclusão, com Selecionar o e-mail não lido anterior escolhido e o exemplo",
-  "d053a51233d5": "Painel de leitura depois da exclusão: o e-mail não lido anterior acima está aberto",
-  "2f1a927bc350": "Sim. Escolha em Configurações > Preferências de e-mail > Comportamento > Exclusão, no menu \"Quando um e-mail é excluído\". Não selecionar nada (o padrão) fecha o painel de leitura. Selecionar o próximo e-mail abre o e-mail abaixo do excluído, e Selecionar o e-mail anterior abre o que está acima, e cada uma marca como lido o e-mail que abre. Selecionar o próximo e-mail não lido e Selecionar o e-mail não lido anterior abrem o e-mail não lido mais próximo abaixo ou acima e, quando não resta nenhum e-mail não lido, abre o e-mail mais próximo. Ficar na mesma conta mantém a escolha dentro da conta do e-mail excluído em listas que reúnem várias contas, como Todas as caixas."
+  "d053a51233d5": "Painel de leitura depois da exclusão: o e-mail não lido anterior acima está aberto"
 }

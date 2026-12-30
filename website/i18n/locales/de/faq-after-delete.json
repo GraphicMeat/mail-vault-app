@@ -52,6 +52,5 @@
   "9645291f6ad2": "Lesebereich nach dem Löschen: die nächste ungelesene E-Mail darunter ist geöffnet",
   "271ba1f06f53": "Nach dem Löschen einer E-Mail: vorherige ungelesene E-Mail auswählen",
   "0b84c3284a71": "E-Mail-Einstellungen, Löschen, mit gewählter Option Vorherige ungelesene E-Mail auswählen und ihrem Beispiel",
-  "d053a51233d5": "Lesebereich nach dem Löschen: die vorherige ungelesene E-Mail darüber ist geöffnet",
-  "2f1a927bc350": "Ja. Wähle sie unter Einstellungen > E-Mail-Einstellungen > Verhalten > Löschen im Menü \"Wenn eine E-Mail gelöscht wird\". Nichts auswählen (Standard) schließt den Lesebereich. Nächste E-Mail auswählen öffnet die E-Mail unter der gelöschten, Vorherige E-Mail auswählen die darüber, und jede markiert die geöffnete E-Mail als gelesen. Nächste ungelesene E-Mail auswählen und Vorherige ungelesene E-Mail auswählen öffnen die nächstgelegene ungelesene E-Mail darunter oder darüber, und wenn keine ungelesene mehr da ist, öffnet sich die nächstgelegene E-Mail. Im selben Konto bleiben hält die Auswahl in Listen mit mehreren Konten, etwa Alle Posteingänge, im Konto der gelöschten E-Mail."
+  "d053a51233d5": "Lesebereich nach dem Löschen: die vorherige ungelesene E-Mail darüber ist geöffnet"
 }

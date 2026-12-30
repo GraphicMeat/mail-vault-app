@@ -60,7 +60,7 @@
       "name": "我的邮件存在哪里？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "默认情况下，保险库是电脑上一个文件夹，将标准 .eml 文件按 Maildir 格式整理，每封邮件对应一个文件，无需邮件存储数据库。macOS 上的 MailVault 经过沙盒化，因此文件夹位于 ~/Library/Containers/com.mailvault.app/Data/Library/Application Support/com.mailvault.app/，而不是 ~/Library/Application Support。Linux 的 .deb 包使用 ~/.local/share/com.mailvault.app/，Snap 使用 ~/snap/mailvault/current/.local/share/com.mailvault.app/。~/Library 在 Finder 中隐藏，Spotlight 也不对其建立索引，所以在磁盘上搜索 com.mailvault.app 会找不到。请在 Finder 中按 Shift + Command + G 并输入 ~/Library，或按住 Option 打开“前往”菜单，也可在主文件夹中按 Command + J 并勾选“显示资源库文件夹”。MailVault 也会在“设置 → 备份与恢复 → 备份设置 → 邮件存储位置”中显示实际使用的文件夹。MailVault 不会将保险库上传到自己的服务器。邮件同步仍由提供商处理；云同步文件夹或可选的远程 AI 会涉及您选择的服务。.eml 是广泛支持的邮件格式，因此 Apple Mail、Thunderbird、Outlook 等支持 EML 的应用都可以打开，不会将您锁定在 MailVault 中。"
+        "text": "在你自己硬盘上的一个文件夹中，每封邮件是一个 .eml 文件。MailVault 从不把你的保险库上传到自己的服务器。默认文件夹是： Mac：~/Library/Containers/com.mailvault.app/Data/Library/Application Support/com.mailvault.app/ Windows：%LOCALAPPDATA%\\com.mailvault.app\\ Linux，.deb：~/.local/share/com.mailvault.app/ Linux，Snap：~/snap/mailvault/current/.local/share/com.mailvault.app/ 在 Mac 上，“资源库”文件夹是隐藏的。在访达中按 Shift + Command + G，然后粘贴路径。如果你移动过保险库，可以在设置的“备份与恢复”中看到正在使用的文件夹。"
       }
     },
     {
@@ -68,7 +68,7 @@
       "name": "我的邮件有多少会留在这台电脑上？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "设置、存储、下载模式用于控制，设置、账户、高级还可以为单个账户单独设置模式。按需会在你打开邮件时获取它，并不会保留，全文搜索只覆盖这台电脑上已有的内容。保留近期是默认模式，保留最近 1、3、6 或 12 个月，并从这台电脑上移除更早的缓存副本，服务器上的副本仍会保留。仅索引会下载同一时间段并建立搜索索引，然后将其移除，因此打开邮件时会立即显示预览，同时下载完整邮件。全部保存是 Premium 模式，会在后台下载所有文件夹和全部历史邮件并保留它们。任何模式都不会删除备份和已归档的邮件，Premium 订阅到期后也绝不会删除任何内容。"
+        "text": "你可以在设置的“存储”中选择，应用于所有账户或单个账户。启用显示高级设置后才会显示。 按需：打开邮件时才下载，并且不保留。 保留近期（默认）：保留最近 1、3、6 或 12 个月的邮件。 仅搜索索引：可以搜索同样几个月的邮件，但会再次移除这些邮件。 全部保存（高级版）：下载所有文件夹、所有年份的邮件，并一直保留。 任何模式都不会移除备份或保险库中的邮件。"
       }
     },
     {
@@ -76,7 +76,7 @@
       "name": ".eml 文件和 Maildir 是什么？为什么重要？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": ".eml（RFC 5322）是邮件消息的互联网标准格式。 在 Maildir 存储中，每封邮件都保存为一个独立完整的文本文件，支持 EML 的邮件应用可以打开。 Maildir 是经过验证的邮件存储目录结构，邮件服务器已使用了数十年。 每封邮件一个文件，因此不存在一个一旦损坏就影响全部邮件的数据库。 .eml + Maildir 让邮件长久可用、便于迁移，也不会被绑定在任何单一应用中。"
+        "text": ".eml 文件就是一封标准格式的邮件，正文、邮件头和附件都在一起。Apple Mail、Thunderbird 和许多其他应用都能打开。Maildir 是一种文件夹结构，每封邮件对应一个文件。 所以你的邮件不会被锁定在 MailVault 中，一个文件损坏也不会影响其他文件。"
       }
     },
     {
@@ -84,7 +84,7 @@
       "name": "我可以离线查看邮件吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "可以。邮件同步之后就保存在本地，你不联网也能阅读、搜索和浏览全部邮件。只有同步新邮件或发送邮件时才需要联网。"
+        "text": "可以，这台设备上的每封邮件都能离线查看。没有网络也能阅读和搜索。接收新邮件、发送邮件，以及打开仍然只在服务器上的邮件时，才需要网络。"
       }
     },
     {
@@ -92,7 +92,7 @@
       "name": "附件是怎么处理的？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "附件以 MIME 部件的形式内嵌在每个 .eml 文件里——不会另存为独立文件。打开邮件时，MailVault 的 Rust 后端会解析 MIME 结构并即时提取附件。你可以直接在邮件查看器里对任意附件执行「打开」「另存为」或「在文件夹中显示」。"
+        "text": "附件保存在所属邮件的 .eml 文件中，所以邮件和附件始终在一起。你可以在邮件中打开附件，或把它另外保存。"
       }
     },
     {
@@ -100,7 +100,7 @@
       "name": "我可以把邮件存到默认的应用文件夹以外吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "可以。MailVault 能把它的邮件存储——邮件本身、邮件头缓存、附件缓存和文件夹列表——移到任意磁盘上的任意文件夹，这样大型归档就可以放在外接 SSD 或第二块内置硬盘上，而不必占用启动卷。只有邮件数据会搬走：账户、设置和日志仍留在应用自己的文件夹里，这样应用总能启动，并在磁盘缺失时告诉你。搬移过程是安全的：MailVault 会把全部内容复制到新文件夹，校验每个文件都以正确的大小到达，切换过去，然后才删除原件。被打断的搬移可以再运行一次，并从上次停下的地方继续。新文件夹会被打上一个标记文件，MailVault 之后可以据此识别它，并拒绝属于另一个存储的文件夹。如果启动时磁盘没有连接，MailVault 会报告文件夹缺失，而不是悄悄在默认位置另起一份互相分叉的归档——重新接上磁盘，或者再指一次文件夹。这与外部备份位置是两回事：搬移后的文件夹是实时存储，外部备份位置是额外的冷副本。"
+        "text": "可以，任何硬盘上的任何文件夹都行。只有 Mac App Store 版本不能移动。MailVault 会复制所有内容，检查每个文件，然后才移除原来的文件。如果移动中途停止，你的邮件仍在原来的位置，可以重新开始。 如果硬盘没有连接，MailVault 会告诉你，不会另建一个保险库。这样做是移动你的邮件。如果想要第二份副本，请使用备份文件夹。"
       }
     },
     {
@@ -108,7 +108,7 @@
       "name": "什么是外部备份位置（第二份副本）？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault 在您配置的邮件存储位置保留已保存邮件的工作副本，供您阅读、搜索和打开。 外部备份位置会在你选择的驱动器上增加第二份独立副本：外接 SSD、NAS 共享或同步文件夹。 它会在备份运行时与工作副本同时写入，采用相同的 .eml 和 Maildir 布局，因此支持 EML 的应用可以读取邮件文件。 应用日常不会读取它，它属于冷存储：服务器上删除的邮件，或在 MailVault 中移除的邮件，都会保留在外部副本中。 在“设置 → Backup”中，在“Second copy — external cold storage”下进行设置。 在 macOS 上，MailVault 会为该文件夹存储安全范围书签，使访问能跨重启和应用更新保持有效；状态徽章会显示 Ready、Needs reauthorization、Unavailable 或 Access denied，重新授权只需点击一次。 若备份时驱动器未连接，工作副本仍会成功，MailVault 会报告有多少邮件未能写入外部副本；下一次运行会将它们复制过去。"
+        "text": "它是你邮件的第二份副本，存放在另一块硬盘、网络硬盘或同步文件夹中。需要高级版。MailVault 每次备份时都会写入这里，任何能打开 .eml 文件的应用都能读取。 你在服务器上或在 MailVault 中删除的邮件，仍会留在这份副本中。如果硬盘没有连接，MailVault 会提示你，并在下次备份时补上。高级版到期后，不再复制新邮件，硬盘上已有的内容都会保留。"
       }
     },
     {
@@ -116,7 +116,7 @@
       "name": "可以更改保险库的存储格式吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "可以。在设置 &gt; 存储中可在 Maildir 和 JMAP 存储之间转换。默认的 Maildir 为每封邮件保存一个 .eml 文件。JMAP 存储保留邮件的原始字节和标准 JMAP JSON 记录，对跨文件夹的相同邮件只存储一次。你可以选择将旧文件另行保留，或在每封邮件验证通过后删除旧文件。转换在后台进行，重启后会继续。存储格式的选择与账户使用 IMAP、Microsoft Graph 还是 JMAP 无关。"
+        "text": "可以，在设置的“存储”中更改。请先启用显示高级设置。Maildir（默认）为每封邮件保存一个 .eml 文件。JMAP 保存原始邮件和一条 JSON 记录，相同的邮件只保存一次。 MailVault 会在后台转换，并检查每封邮件。是否删除旧文件由你选择。这与账户的连接方式无关。"
       }
     }
   ]
@@ -164,6 +164,7 @@
 <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=5">
 <link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">跳至内容</a>
@@ -212,7 +213,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>帮助主题</summary><nav aria-label="帮助中心主题"><a href="/zh/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><a href="/zh/faq/getting-started.html">快速上手</a><a href="/zh/faq/storage-and-vault.html" aria-current="page">存储与你的保险库</a><a href="/zh/faq/providers.html">邮件服务商</a><a href="/zh/faq/backup-and-restore.html">备份与恢复</a><a href="/zh/faq/explorer-and-insights.html">Explorer 与 邮件分析</a><a href="/zh/faq/scheduled-send.html">定时发送</a><a href="/zh/faq/premium.html">免费版与 Premium</a><a href="/zh/faq/your-questions.html">你关心的问题</a><a href="/zh/faq/troubleshooting.html">疑难解答</a><a href="/zh/docs.html#guides" class="mv-help-divider">实用指南</a><a href="/zh/docs.html#articles">文章</a><a href="/zh/features.html">功能参考</a><a href="/changelog.html">发行说明</a></nav><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>帮助主题</summary><nav aria-label="帮助中心主题"><a href="/zh/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><a href="/zh/faq/getting-started.html">快速上手</a><a href="/zh/faq/storage-and-vault.html" aria-current="page">存储与你的保险库</a><a href="/zh/faq/providers.html">邮件服务商</a><a href="/zh/faq/backup-and-restore.html">备份与恢复</a><a href="/zh/faq/explorer-and-insights.html">Explorer 与 邮件分析</a><a href="/zh/faq/scheduled-send.html">定时发送</a><a href="/zh/faq/premium.html">免费版与 Premium</a><a href="/zh/faq/your-questions.html">你关心的问题</a><a href="/zh/faq/troubleshooting.html">疑难解答</a><a href="/zh/docs.html#guides" class="mv-help-divider">实用指南</a><a href="/zh/docs.html#articles">文章</a><a href="/zh/features.html">功能参考</a><a href="/changelog.html">发行说明</a></nav><div class="mv-help-version"><div>版本 <span translate="no">2.28.2</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main hp-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="面包屑导航" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -226,140 +227,62 @@
       </nav>
 
       <h1 class="text-4xl font-bold mb-2">存储与你的保险库</h1><!-- help-intro:start --><form class="mv-help-search" action="/zh/docs.html" method="get" role="search"><label for="help-q">搜索文档、常见问题和文章</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="搜索所有指南和解答" required><button type="submit">搜索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>本页内容</summary><ul><li><a href="#help-section-1">我的邮件存在哪里？</a></li><li><a href="#help-section-2">我的邮件有多少会留在这台电脑上？</a></li><li><a href="#help-section-3">.eml 文件和 Maildir 是什么？为什么重要？</a></li><li><a href="#help-section-4">我可以离线查看邮件吗？</a></li><li><a href="#help-section-5">附件是怎么处理的？</a></li><li><a href="#help-section-6">我可以把邮件存到默认的应用文件夹以外吗？</a></li><li><a href="#help-section-7">什么是外部备份位置（第二份副本）？</a></li><li><a href="#help-section-8">可以更改保险库的存储格式吗？</a></li></ul></details><!-- help-contents:end -->
-      <p class="text-slate-500 dark:text-slate-400 mb-10">MailVault 将邮件保存在哪里，Maildir 和 JMAP 存储有何不同，以及如何移动或转换保险库。</p>
+      <p class="hp-summary">MailVault 将邮件保存在哪里，Maildir 和 JMAP 存储有何不同，以及如何移动或转换保险库。</p>
 
-      <div class="space-y-4">
+      <div class="hp-faq">
 
-        <article id="where-are-emails-stored" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">我的邮件存在哪里？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <p class="mb-4">默认情况下，保险库是电脑上一个文件夹，将标准 <a href="https://datatracker.ietf.org/doc/html/rfc5322" target="_blank" rel="noopener" class="text-primary-500 hover:underline">.eml 文件</a>按 <a href="https://en.wikipedia.org/wiki/Maildir" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Maildir</a> 格式整理 &mdash; 每封邮件对应一个文件，无需邮件存储数据库。MailVault 不会将保险库上传到自己的服务器。邮件同步仍由提供商处理；云同步文件夹或可选的远程 AI 会涉及您选择的服务。.eml 是广泛支持的邮件格式，因此 Apple Mail、Thunderbird、Outlook 等支持 EML 的应用都可以打开，不会将您锁定在 MailVault 中。</p>
-
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">确切的文件夹</p>
-              <p class="mb-2">在沙盒化的 macOS 版本中，默认保险库位于应用自己的容器内 &mdash; 而不是大多数人首先查找的 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/Library/Application Support</code> 下：</p>
-              <pre class="bg-slate-100 dark:bg-slate-900 rounded-lg p-4 text-sm overflow-x-auto mb-4"><code>~/Library/Containers/com.mailvault.app/Data/Library/Application Support/com.mailvault.app/</code></pre>
-              <p class="mb-4">在 Linux 上，.deb 包为 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/.local/share/com.mailvault.app/</code>，Snap 为 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/snap/mailvault/current/.local/share/com.mailvault.app/</code>。</p>
-              <p class="mb-4">在硬盘上搜索 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">com.mailvault.app</code> 通常什么也找不到，这是正常的：<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/Library</code> 在 Finder 中是隐藏的，Spotlight 也不会索引它。请改用路径打开。</p>
-
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">在 Mac 上打开隐藏的“资源库”文件夹</p>
-              <ol class="list-decimal list-inside space-y-2 mb-4">
-                <li><strong>前往文件夹。</strong>在 Finder 中按 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">Shift + Command + G</code>，输入 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">~/Library</code> — 或粘贴上面的完整路径直接进入保险库 — 然后按 Return。</li>
-                <li><strong>“前往”菜单。</strong>在 Finder 中打开 <strong>前往</strong> 菜单并按住 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">Option</code>：按住期间列表中会出现 <strong>资源库</strong>。</li>
-                <li><strong>永久显示。</strong>Finder &rarr; <strong>前往</strong> &rarr; <strong>个人</strong>（<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">Shift + Command + H</code>），然后按 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">Command + J</code> 并勾选 <strong>显示“资源库”文件夹</strong>。此后它会一直可见。</li>
-                <li><strong>终端。</strong>一条命令即可在 Finder 中打开保险库：</li>
-              </ol>
-              <pre class="bg-slate-100 dark:bg-slate-900 rounded-lg p-4 text-sm overflow-x-auto mb-4"><code>open ~/Library/Containers/com.mailvault.app/Data/Library/Application\ Support/com.mailvault.app</code></pre>
-              <p class="mb-4">MailVault 也会显示它实际使用的文件夹：<strong>设置 &rarr; 备份与恢复 &rarr; 备份设置 &rarr; 你的邮件存放在哪里</strong>。如果你已把保险库移到别的磁盘，要打开的是那个路径 — 上面的只是默认值。</p>
-
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">目录结构：</p>
-              <pre class="bg-slate-100 dark:bg-slate-900 rounded-lg p-4 text-sm overflow-x-auto mb-2"><code>com.mailvault.app/
-├── accounts.json                 ← which address each account folder holds
-└── Maildir/
-    └── 43483205-7efc-4f79-…/     ← one folder per account
-        └── INBOX/
-            ├── local-index.json  ← cached list for fast loading
-            └── cur/
-                ├── 101:2,.eml    ← a message, no flags set
-                └── 102:2,AS.eml  ← archived + seen</code></pre>
-            </div>
+        <article id="where-are-emails-stored" class="hp-task mv-anchor">
+          <h2 id="help-section-1">我的邮件存在哪里？</h2>
+          <p>在你自己硬盘上的一个文件夹中，每封邮件是一个 .eml 文件。MailVault 从不把你的保险库上传到自己的服务器。默认文件夹是：</p>
+          <ul class="hp-notes"><li><strong>Mac</strong>：<code>~/Library/Containers/com.mailvault.app/Data/Library/Application Support/com.mailvault.app/</code></li><li><strong>Windows</strong>：<code>%LOCALAPPDATA%\com.mailvault.app\</code></li><li><strong>Linux，.deb</strong>：<code>~/.local/share/com.mailvault.app/</code></li><li><strong>Linux，Snap</strong>：<code>~/snap/mailvault/current/.local/share/com.mailvault.app/</code></li></ul>
+          <p>在 Mac 上，“资源库”文件夹是隐藏的。在访达中按 Shift + Command + G，然后粘贴路径。如果你移动过保险库，可以在设置的“备份与恢复”中看到正在使用的文件夹。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/vault-and-offline.html">把邮件保存在保险库中</a></p>
         </article>
 
-        <article id="download-modes" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">我的邮件有多少会留在这台电脑上？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                <strong>设置 &rarr; 存储 &rarr; 下载模式</strong>用于控制，<strong>设置 &rarr; 账户 &rarr; 高级</strong>还可以为单个账户单独设置模式。
-              </p>
-              <ul class="list-disc pl-5 space-y-2">
-                <li><strong>按需</strong>会在你打开邮件时获取它，并不会保留。全文搜索只覆盖这台电脑上已有的内容。</li>
-                <li><strong>保留近期</strong>是默认模式，保留最近 1、3、6 或 12 个月，并从这台电脑上移除更早的缓存副本，服务器上的副本仍会保留。</li>
-                <li><strong>仅索引</strong>会下载同一时间段并建立搜索索引，然后将其移除，因此打开邮件时会立即显示预览，同时下载完整邮件。</li>
-                <li><strong>全部保存</strong> <em class="align-middle inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 not-italic">Premium</em> 会在后台下载所有文件夹和全部历史邮件并保留它们。</li>
-              </ul>
-              <p class="text-sm">
-                任何模式都不会删除备份和已归档的邮件，Premium 订阅到期后也绝不会删除任何内容。
-              </p>
-            </div>
+        <article id="download-modes" class="hp-task mv-anchor">
+          <h2 id="help-section-2">我的邮件有多少会留在这台电脑上？</h2>
+          <p>你可以在设置的“存储”中选择，应用于所有账户或单个账户。启用<strong>显示高级设置</strong>后才会显示。</p>
+          <ul class="hp-notes"><li><strong>按需</strong>：打开邮件时才下载，并且不保留。</li><li><strong>保留近期</strong>（默认）：保留最近 1、3、6 或 12 个月的邮件。</li><li><strong>仅搜索索引</strong>：可以搜索同样几个月的邮件，但会再次移除这些邮件。</li><li><strong>全部保存</strong>（高级版）：下载所有文件夹、所有年份的邮件，并一直保留。</li></ul>
+          <p>任何模式都不会移除备份或保险库中的邮件。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/vault-and-offline.html">把邮件保存在保险库中</a></p>
         </article>
 
-        <article id="eml-and-maildir" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">.eml 文件和 Maildir 是什么？为什么重要？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <p class="mb-4"><a href="https://datatracker.ietf.org/doc/html/rfc5322" target="_blank" rel="noopener" class="text-primary-500 hover:underline">.eml（RFC 5322）</a>是邮件消息的互联网标准格式。 在默认的 Maildir 格式中，每封邮件的标头、正文和附件都存储为一个独立完整的文本文件。与专有数据库不同，.eml 文件可由支持 EML 的邮件应用（包括 Apple Mail 和 Thunderbird）打开，也可用任何文本编辑器阅读。</p>
-              <p class="mb-4"><a href="https://en.wikipedia.org/wiki/Maildir" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Maildir</a> 是一种久经考验的邮件存放目录结构，邮件服务器已经用了几十年。每封邮件就是一个文件，所以不存在一个会整体损坏的数据库 —— 一个文件坏了，归档的其余部分毫发无损。.eml + Maildir 合在一起，意味着你的邮件面向未来、可移植，永远不会被任何单一应用锁住。</p>
-              <p class="mb-2 font-medium text-slate-700 dark:text-slate-300">文件名标记：</p>
-              <p>在 macOS 和 Linux 中，每封 Maildir 邮件命名为 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">&lt;uid&gt;:2,&lt;flags&gt;.eml</code>，采用标准 Maildir 命名方式，<code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">2,</code> 后面的字符表示状态：<strong>A</strong> = 已归档，<strong>S</strong> = 已读，<strong>R</strong> = 已回复，<strong>F</strong> = 已标记。因此 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">102:2,AS.eml</code> 是第102封邮件，已归档且已读。由于 Windows 文件名不能包含冒号，MailVault 在 Windows 中使用 <code>;2,</code> 代替 <code>:2,</code>。</p>
-            </div>
+        <article id="eml-and-maildir" class="hp-task mv-anchor">
+          <h2 id="help-section-3">.eml 文件和 Maildir 是什么？为什么重要？</h2>
+          <p>.eml 文件就是一封标准格式的邮件，正文、邮件头和附件都在一起。Apple Mail、Thunderbird 和许多其他应用都能打开。Maildir 是一种文件夹结构，每封邮件对应一个文件。</p>
+          <p>所以你的邮件不会被锁定在 MailVault 中，一个文件损坏也不会影响其他文件。</p>
         </article>
 
-        <article id="offline-access" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">我可以离线查看邮件吗？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              可以。邮件同步之后就保存在本地，你不联网也能阅读、搜索和浏览全部邮件。只有同步新邮件或发送邮件时才需要联网。
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/local-vault-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/zh/local-vault-720.webp 720w, /screenshots/zh/local-vault-1440.webp 1440w, /screenshots/zh/local-vault-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/zh/local-vault-light-1440.webp" srcset="/screenshots/zh/local-vault-light-720.webp 720w, /screenshots/zh/local-vault-light-1440.webp 1440w, /screenshots/zh/local-vault-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault 本地视图，显示从服务器删除之后仍留在磁盘上的邮件 · MailVault version 2.16.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 zh</span></a>
-            </figure>
+        <article id="offline-access" class="hp-task mv-anchor">
+          <h2 id="help-section-4">我可以离线查看邮件吗？</h2>
+          <p>可以，这台设备上的每封邮件都能离线查看。没有网络也能阅读和搜索。接收新邮件、发送邮件，以及打开仍然只在服务器上的邮件时，才需要网络。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/vault-and-offline.html">把邮件保存在保险库中</a></p>
         </article>
 
-        <article id="attachments" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">附件是怎么处理的？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              附件以 MIME 部件的形式嵌在每个 .eml 文件里 —— 它们不是单独存放的文件。你打开一封邮件时，MailVault 的 Rust 后端会解析 MIME 结构并即时取出附件。你可以直接在邮件查看器里对任何附件执行<strong>打开</strong>、<strong>另存为</strong>或<strong>在文件夹中显示</strong>。取出来的附件会临时缓存，方便再次快速访问。
-            </p>
+        <article id="attachments" class="hp-task mv-anchor">
+          <h2 id="help-section-5">附件是怎么处理的？</h2>
+          <p>附件保存在所属邮件的 .eml 文件中，所以邮件和附件始终在一起。你可以在邮件中打开附件，或把它另外保存。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/attachments.html">打开和保存附件</a></p>
         </article>
 
-        <article id="change-mail-storage-folder" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-6">我可以把邮件存到默认的应用文件夹以外吗？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                可以。默认情况下，MailVault 把邮件存储放在启动磁盘上应用自己的 Application Support 文件夹里。你可以把这个存储移到任意磁盘上的任意文件夹——外接 SSD、第二块内置硬盘——当归档增长到几十 GB 时，这一点就很重要。
-              </p>
-              <p>
-                <strong>只有邮件数据会搬走：</strong>邮件本身、邮件头缓存、附件缓存和文件夹列表。账户、设置和日志留在应用自己的文件夹里，这样 MailVault 总能启动到足以告诉你某块磁盘不见了，并再次向你要那个文件夹。
-              </p>
-              <p>
-                <strong>删除任何东西之前，搬迁会先经过校验。</strong>MailVault 把所有内容复制到新文件夹，核对每个文件都以正确的大小到位，切换过去，然后才删掉原件。搬迁途中断开连接或崩溃，当前的存储不会受损；再跑一次，它会接着来，而不是把已经复制好的重来一遍。
-              </p>
-              <p>
-                <strong>文件夹带有标记，可被识别。</strong>一个小小的标记文件标识着这份存储，所以你之后重新接上磁盘、或者手动挪动了文件夹，都可以把 MailVault 重新指向它；而如果一个文件夹属于另一份存储、或者里面根本没有邮件，MailVault 会拒绝它。
-              </p>
-              <p>
-                <strong>如果磁盘没有连接</strong>，MailVault 会报告邮件存储不可用，而不是悄悄在默认位置另起一份归档，最后留给你两份各半的副本。重新接上磁盘，或者再选一次文件夹。你也可以随时切回默认位置——在你动手搬之前，邮件一直待在原处。
-              </p>
-              <p class="text-sm">
-                <strong>这和第二副本不是一回事。</strong>它改的是<em>当前</em>存储所在的位置。<a href="#external-backup-location" class="text-primary-500 hover:underline">外部备份位置</a>是在它之上再加一份冷副本。两者一起用——邮件存储放在快速的外接 SSD 上，冷副本放在 NAS 上——是个合理的配置。
-              </p>
-            </div>
+        <article id="change-mail-storage-folder" class="hp-task mv-anchor">
+          <h2 id="help-section-6">我可以把邮件存到默认的应用文件夹以外吗？</h2>
+          <p>可以，任何硬盘上的任何文件夹都行。只有 Mac App Store 版本不能移动。MailVault 会复制所有内容，检查每个文件，然后才移除原来的文件。如果移动中途停止，你的邮件仍在原来的位置，可以重新开始。</p>
+          <p>如果硬盘没有连接，MailVault 会告诉你，不会另建一个保险库。这样做是移动你的邮件。如果想要第二份副本，请使用<a href="/zh/faq/storage-and-vault.html#external-backup-location">备份文件夹</a>。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/vault-and-offline.html">把邮件保存在保险库中</a></p>
         </article>
 
-        <article id="external-backup-location" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-7">什么是外部备份位置（第二份副本）？</h2>
-            <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5 space-y-4">
-              <p>
-                MailVault 始终在您配置的邮件存储位置保留邮件的<strong>工作副本</strong>，供您阅读、搜索和打开。 外部备份位置则在你掌控的磁盘上再加一份<strong>独立的第二副本</strong>：一块外接 SSD、一个 NAS 共享目录，或者一个同步文件夹。
-              </p>
-              <ul class="list-disc pl-5 space-y-2">
-                <li><strong>与工作副本同时写入。</strong>备份运行时，每封邮件都会以相同的 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">.eml</code> + Maildir 结构保存到两个位置，因此支持 EML 的应用无需 MailVault 即可打开单独的邮件文件。</li>
-                <li><strong>是冷存储，不是镜像。</strong>应用日常不会去读它。在服务器上删掉的、或者在 MailVault 里移除的邮件，仍然留在这份外部副本里。</li>
-                <li><strong>已读和未读标记双向保留。</strong>每次运行前两份副本会先对账，所以你读过的邮件仍然是已读。</li>
-                <li><strong>独立于应用之外。</strong>就算那台电脑坏了，或者你卸载了 MailVault，那个外部文件夹依然是一份完整的、自我描述的邮件归档。</li>
-              </ul>
-              <p>
-                在<strong>设置 → 备份 →“第二副本——外部冷存储”</strong>里设置，任选一个文件夹。在 macOS 上，MailVault 会为该文件夹保存一个安全作用域书签，这样重启和应用更新之后访问权限依然有效——单纯记一个路径做不到这点。状态标记会显示<strong>就绪</strong>、<strong>需要重新授权</strong>、<strong>不可用</strong>或<strong>访问被拒绝</strong>，重新授权只需点一下。
-              </p>
-              <p>
-                如果备份过程中拔掉了磁盘，工作副本仍会正常完成，MailVault 会报告有多少封邮件没有写入外部副本。下一次运行会把它们补上——不会丢东西，失败也绝不会悄无声息。
-              </p>
-              <p>
-                外部备份位置属于 <strong>Premium</strong>。没有有效的 Premium 方案时，复制到硬盘会暂停：硬盘上已有的内容都会保留，Premium 恢复后，下一次运行会补上遗漏的部分。
-              </p>
-            </div>
+        <article id="external-backup-location" class="hp-task mv-anchor">
+          <h2 id="help-section-7">什么是外部备份位置（第二份副本）？</h2>
+          <p>它是你邮件的第二份副本，存放在另一块硬盘、网络硬盘或同步文件夹中。需要高级版。MailVault 每次备份时都会写入这里，任何能打开 .eml 文件的应用都能读取。</p>
+          <p>你在服务器上或在 MailVault 中删除的邮件，仍会留在这份副本中。如果硬盘没有连接，MailVault 会提示你，并在下次备份时补上。高级版到期后，不再复制新邮件，硬盘上已有的内容都会保留。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/backup.html">备份邮件</a></p>
         </article>
 
-        <article id="jmap-storage" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-8">可以更改保险库的存储格式吗？</h2>
-          <div class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><p>可以。在设置 &gt; 存储中可在 Maildir 和 JMAP 存储之间转换。默认的 Maildir 为每封邮件保存一个 .eml 文件。JMAP 存储保留邮件的原始字节和标准 JMAP JSON 记录，对跨文件夹的相同邮件只存储一次。你可以选择将旧文件另行保留，或在每封邮件验证通过后删除旧文件。转换在后台进行，重启后会继续。存储格式的选择与账户使用 IMAP、Microsoft Graph 还是 JMAP 无关。</p></div>
+        <article id="jmap-storage" class="hp-task mv-anchor">
+          <h2 id="help-section-8">可以更改保险库的存储格式吗？</h2>
+          <p>可以，在设置的“存储”中更改。请先启用<strong>显示高级设置</strong>。<strong>Maildir</strong>（默认）为每封邮件保存一个 .eml 文件。<strong>JMAP</strong> 保存原始邮件和一条 JSON 记录，相同的邮件只保存一次。</p>
+          <p>MailVault 会在后台转换，并检查每封邮件。是否删除旧文件由你选择。这与账户的连接方式无关。</p>
         </article>
 
       </div>
@@ -381,7 +304,7 @@
         </div>
       </div>
     </div>
-  <!-- help-demo:start --><section class="mv-help-demo"><h2>在 MailVault 中查看</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/zh/manual-backup.webp"><img src="/assets/help-media/zh/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="备份所有账户并确认完成 · MailVault version 2.20.0 zh" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>备份所有账户并确认完成</figcaption><video controls playsinline preload="none" poster="/assets/help-media/zh/manual-backup.jpg" aria-label="备份所有账户并确认完成 · MailVault version 2.20.0 zh" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/zh/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/zh/manual-backup.vtt" srclang="zh-Hans" label="简体中文" default></video></figure><details class="mv-help-contents"><summary>视频文字稿</summary><p>在备份设置中开始备份所有账户。 查看进度，直到备份完成。</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>版本 <span translate="no">2.25.0</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
+  <!-- help-demo:start --><section class="mv-help-demo"><h2>在 MailVault 中查看</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/zh/manual-backup.webp"><img src="/assets/help-media/zh/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="备份所有账户并确认完成 · MailVault version 2.20.0 zh" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>备份所有账户并确认完成</figcaption><video controls playsinline preload="none" poster="/assets/help-media/zh/manual-backup.jpg" aria-label="备份所有账户并确认完成 · MailVault version 2.20.0 zh" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/zh/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/zh/manual-backup.vtt" srclang="zh-Hans" label="简体中文" default></video></figure><details class="mv-help-contents"><summary>视频文字稿</summary><p>在备份设置中开始备份所有账户。 查看进度，直到备份完成。</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>版本 <span translate="no">2.28.2</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat 出品</p><h2 id="studio-title">认识 MailVault 背后的人。</h2><p>我们是 Graphic Meat，一家自 2013 年起打造实用软件的独立产品工作室。MailVault 是我们的产品之一。来认识我们，也看看我们还在做什么。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">认识 Graphic Meat <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="访问 MailVault 背后的工作室 Graphic Meat"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat 的其他产品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>把你的照片制作成可印刷的书。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>用于笔记和代码的本地工作区。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>将你的邮件迁移到新的服务商。</span></a></div></div></aside><footer class="mv-footer">
