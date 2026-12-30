@@ -1668,6 +1668,8 @@
   "premium.backupHealth.blurb": "フォルダごとにサーバー・ローカル・外部の件数を表示するので、本当に守られているものが分かります。",
   "premium.backupHealth.title": "バックアップの健全性チェック",
   "premium.externalBackup.blurb": "選んだ外付けドライブやフォルダに、すべてのメールの独立した2つ目のコピーを保存します。サーバーからメールが削除されても残ります。",
+  "premium.recordsArchive.title": "証明付きアーカイブ",
+  "premium.recordsArchive.blurb": "アーカイブしたメールの変更や削除がわかる記録、期間が終わるまで削除しない設定、任意のパスワード、監査向けの書き出し。",
   "premium.externalBackup.title": "別のドライブへのバックアップ",
   "premium.backupSchedule.blurb": "アカウントごとに毎日・毎週・任意のスケジュールを設定でき、実行時刻の指定とフォルダ単位のチェックポイントに対応します。",
   "premium.backupSchedule.title": "スケジュール自動バックアップ",

@@ -43,6 +43,7 @@ This file is the overview. Each area has its own file; read the ones your change
 | [Daemon: send, snooze, follow-up](architecture/daemon-send.md) | Compose send, scheduled send, saved copy moves, snooze, reminders |
 | [Daemon: delete](architecture/daemon-delete.md) | Deleted-mail bin, delete core, delete queue, undo, Archive & delete jobs |
 | [Daemon: vault jobs](architecture/daemon-storage.md) | Backup drive, attachment saves, MBOX, Outlook and Thunderbird import, folder move, message store, format conversion |
+| [Records archive](architecture/records-archive.md) | Log, seal, retention, lock, password and export of an account that keeps records in its backup folder |
 | [Mobile](architecture/mobile.md) | What ships on the phone, crates, seam, layout by device, shell, native plugin, builds |
 | [Mobile: mail features](architecture/mobile-mail.md) | Actions, body, viewer, search, compose, outbox, tags, fields, views, archive, bin, AI |
 | [Mobile: accounts, sign-in, Premium](architecture/mobile-accounts.md) | Graph, JMAP, OAuth, refused passwords, store purchases, entitlement, store verification server |

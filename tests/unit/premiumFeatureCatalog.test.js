@@ -10,7 +10,7 @@ const TAB_IDS = [...settingsSource.matchAll(/\{\s*id:\s*'([a-z-]+)'/g)].map(m =>
 describe('premium feature catalog', () => {
   it('covers every premium feature the product sells', () => {
     expect(PREMIUM_FEATURES.map(f => f.id)).toEqual([
-      'backup-schedule', 'backup-health', 'external-backup', 'cleanup', 'time-capsule',
+      'backup-schedule', 'backup-health', 'external-backup', 'records-archive', 'cleanup', 'time-capsule',
       'tracker-blocking', 'privacy-mode', 'auto-cleanup', 'archive-delete', 'migration', 'mail-import', 'server-change',
       'export-image', 'focus-session', 'scheduled-send', 'follow-up-reminder', 'attachment-reminder',
       'devices', 'attachment-search',
@@ -22,7 +22,7 @@ describe('premium feature catalog', () => {
   // website catalog leaves it out until the version that ships it.
   it('marks features that are not released yet with the version they follow', () => {
     const pending = PREMIUM_FEATURES.filter(f => f.releasedAfter).map(f => [f.id, f.releasedAfter]);
-    expect(pending).toEqual([['mail-import', '2.27.0']]);
+    expect(pending).toEqual([['records-archive', '2.28.2'], ['mail-import', '2.27.0']]);
   });
 
   // A renamed settings tab otherwise leaves an Open button that navigates nowhere.

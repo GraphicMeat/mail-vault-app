@@ -1668,6 +1668,8 @@
   "premium.backupHealth.blurb": "Les comptages serveur, local et externe par dossier, pour voir ce qui est réellement à l'abri.",
   "premium.backupHealth.title": "Suivi de l'état des sauvegardes",
   "premium.externalBackup.blurb": "Une seconde copie indépendante de chaque e-mail sur un disque externe ou un dossier de votre choix, conservée même après la suppression du message sur le serveur.",
+  "premium.recordsArchive.title": "Archive avec preuve",
+  "premium.recordsArchive.blurb": "Un journal qui montre si un e-mail archivé a été modifié ou supprimé, des durées avant lesquelles rien n’est supprimé, un mot de passe facultatif et un export pour l’audit.",
   "premium.externalBackup.title": "Sauvegarde sur un autre disque",
   "premium.backupSchedule.blurb": "Des planifications quotidiennes, hebdomadaires ou sur mesure par compte, avec le choix de l'heure et des points de contrôle par dossier.",
   "premium.backupSchedule.title": "Sauvegardes automatiques planifiées",

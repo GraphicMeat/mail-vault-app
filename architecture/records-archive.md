@@ -1,0 +1,15 @@
+# Records archive
+
+For an account in archive mode (`BackupPlan`, [processes](processes.md)) that turned on **Keep records**: proof that archived mail did not change, how long it is kept, and what was done with it. The logic is `src-core/src/records/`; every promise and its test stand in `docs/records-archive-tests.md`.
+
+**On the backup folder.** `<backup folder>/MailVault records/<email>/log.txt` is only ever added to. A line is a JSON body, a SHA-256 over the line before's hash and this body, and a seal. The seal's key is replaced and overwritten after each line; the recovery code, shown once, is the only way back to the first key. The computer keeps the current key and the log's head outside the backup folder (`drive::use_app_dir`), so a shortened log shows too. A timestamp (RFC 3161, off by default) sends one hash of the newest line to an outside service, at most daily. No app can stop the owner of a computer from changing a file: the archive makes it visible.
+
+**One lock.** `records::drive` is the only way a mail in the backup folder is written, replaced, renamed or deleted, and it asks `Records` first. An account without records gets the plain file operation. `tests/unit/recordsLock.test.js` fails when code changes the backup folder without it. Damaged records keep the lock shut. The lock and the check do not need Premium; only starting and keeping on does.
+
+**What a write costs.** Lines go to disk in batches; an app that is killed loses notes, never mail, and `settle` finds and logs those files on the next run. A hash is of the mail's bytes, not of its file name, so a flag that renames the file changes nothing.
+
+**Retention.** Years per account, with exceptions per folder, counted from the end of the year of the mail. The log holds each change; a shorter period does not apply to mail already kept. A hold stops every deletion. Expired mail is listed and deleted only by the user's own step.
+
+**Password.** Each mail becomes its own PGP/MIME `.eml`, whose encrypted part is the original byte for byte; the log's lines are encrypted as well. The secret key lies beside the mail, locked once with the password and once with the recovery code, so GnuPG opens an archive without MailVault. The public key and the log's key are on the computer: backup, lock and check run without the password; reading, restoring and exporting ask for it. Outside the encryption stand the date, the size, and hashes of the mail and its Message-ID. Mail in the vault on the computer and the contacts file are not encrypted.
+
+**Jobs.** `src-daemon/src/handlers/records.rs`: `settle` (take in what is there, encrypt), `check`, `list`, `export`, `delete` (expired mail only). Each has its own background thread, answers a job id and reports in `records-progress`. A job and a backup of the same account never run together. After a backup, the daemon runs the monthly check and the daily timestamp while the run still holds the folder. The shell (`src-tauri/src/records.rs`) resolves the bookmarks and holds a lease for the job (`Job::Records`, `Job::RecordsExport`). Not on the phone: it has no backup folder.

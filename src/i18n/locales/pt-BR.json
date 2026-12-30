@@ -1668,6 +1668,8 @@
   "premium.backupHealth.blurb": "Contagens no servidor, local e externa por pasta, para você ver o que está mesmo seguro.",
   "premium.backupHealth.title": "Monitoramento dos backups",
   "premium.externalBackup.blurb": "Uma segunda cópia independente de cada e-mail em uma unidade externa ou pasta que você escolher, mantida mesmo depois que o e-mail é apagado do servidor.",
+  "premium.recordsArchive.title": "Arquivo com prova",
+  "premium.recordsArchive.blurb": "Um registro que mostra se um e-mail arquivado foi alterado ou removido, prazos antes dos quais nada é excluído, senha opcional e uma exportação para o auditor.",
   "premium.externalBackup.title": "Backup em outra unidade",
   "premium.backupSchedule.blurb": "Agendamentos diários, semanais ou personalizados por conta, com escolha do horário e checkpoints por pasta.",
   "premium.backupSchedule.title": "Backups automáticos agendados",

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/Button';
 import { SettingRow } from '../../ui/SettingRow';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
@@ -40,7 +40,15 @@ export default function RecordsArchive({ account, canStart, refresh }) {
   const [code, setCode] = useState('');
   const [folder, setFolder] = useState('');
   const [note, setNote] = useState(null);
-  const [run, busy, error] = useCall();
+  const [call, busy, callError] = useCall();
+  const [save, , saveError] = useCall();
+  const error = callError || saveError;
+  // A period saves when its field is left, so by the very click on a button: that button stays on and waits for it.
+  const saving = useRef(Promise.resolve());
+  const run = work => call(async () => { await saving.current; return work(); });
+  const savePeriod = (folder, years) => {
+    saving.current = saving.current.then(() => save(async () => setView(await changeRecords(account, { do: 'period', folder, years }))));
+  };
   const running = useRecordsJobs(s => s[account.id]);
   const job = running || view?.job;
 
@@ -118,11 +126,11 @@ export default function RecordsArchive({ account, canStart, refresh }) {
         </>)}
 
         <SettingRow label={t('records.years')} description={t('records.yearsHint')}>
-          <Years value={view.years || null} label={t('records.years')} testId="records-years" disabled={off} onSave={years => change({ do: 'period', folder: null, years })} />
+          <Years value={view.years || null} label={t('records.years')} testId="records-years" disabled={off} onSave={years => savePeriod(null, years)} />
         </SettingRow>
         {exceptions.map(([name, years]) => (
           <SettingRow key={name} label={decodeImapUtf7(name)}>
-            <Years value={years} label={decodeImapUtf7(name)} disabled={off} onSave={next => change({ do: 'period', folder: name, years: next })} />
+            <Years value={years} label={decodeImapUtf7(name)} disabled={off} onSave={next => savePeriod(name, next)} />
           </SettingRow>
         ))}
         {free.length > 0 && <SettingRow label={t('records.folderYears')} description={t('records.folderYearsHint')}>

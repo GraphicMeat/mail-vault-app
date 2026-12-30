@@ -81,6 +81,18 @@ it('saves a period when the field is left, and a hold only with a reason', async
   expect(await screen.findByText('Nothing is deleted. Reason: Audit 2026')).toBeTruthy();
 });
 
+// Clicking a button leaves the field: a button that a save greyed out would swallow that very click.
+it('keeps the buttons on while a period is saved, and saves it first', async () => {
+  await enabled();
+  const years = screen.getByTestId('records-years');
+  fireEvent.change(years, { target: { value: '10' } });
+  fireEvent.blur(years);
+  expect(screen.getByTestId('records-check').disabled).toBe(false);
+  fireEvent.click(screen.getByTestId('records-check'));
+  expect((await screen.findByTestId('records-verdict')).textContent).toContain('Nothing is wrong: all 2 emails');
+  expect(changes()[1]).toEqual({ do: 'period', folder: null, years: 10 });
+});
+
 it('checks the archive, says the result and saves it as text', async () => {
   await enabled();
   fireEvent.click(screen.getByTestId('records-check'));

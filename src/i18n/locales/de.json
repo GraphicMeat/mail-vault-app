@@ -1668,6 +1668,8 @@
   "premium.backupHealth.blurb": "Server-, lokale und externe Stände je Ordner: So siehst du, was wirklich sicher ist.",
   "premium.backupHealth.title": "Überwachung der Sicherungen",
   "premium.externalBackup.blurb": "Eine zweite, unabhängige Kopie jeder E-Mail auf einem externen Laufwerk oder in einem Ordner deiner Wahl, die auch bleibt, wenn die E-Mail auf dem Server gelöscht wird.",
+  "premium.recordsArchive.title": "Archiv mit Nachweis",
+  "premium.recordsArchive.blurb": "Ein Protokoll zeigt, ob eine archivierte E-Mail geändert oder entfernt wurde. Dazu Fristen, vor denen nichts gelöscht wird, ein Passwort auf Wunsch und ein Export für die Prüfung.",
   "premium.externalBackup.title": "Backup auf ein anderes Laufwerk",
   "premium.backupSchedule.blurb": "Tägliche, wöchentliche oder eigene Zeitpläne je Konto, mit Uhrzeit-Steuerung und Prüfpunkten pro Ordner.",
   "premium.backupSchedule.title": "Geplante automatische Sicherungen",

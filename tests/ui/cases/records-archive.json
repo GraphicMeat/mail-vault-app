@@ -73,7 +73,7 @@
         "action": "click"
       },
       {
-        "selector": "[data-testid=records-ticks] input >> nth=0",
+        "selector": "[data-testid=records-ticks] label >> nth=0",
         "action": "click"
       },
       {

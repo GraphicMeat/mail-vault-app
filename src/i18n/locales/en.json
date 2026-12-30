@@ -1668,6 +1668,8 @@
   "premium.backupHealth.blurb": "Server, local and external counts per folder, so you can see what is actually safe.",
   "premium.backupHealth.title": "Backup health monitoring",
   "premium.externalBackup.blurb": "A second, independent copy of every email on an external drive or folder you choose, kept even after mail is deleted from the server.",
+  "premium.recordsArchive.title": "Records archive",
+  "premium.recordsArchive.blurb": "A log that shows if an archived email was changed or removed, periods before which nothing is deleted, an optional password, and an export for an auditor.",
   "premium.externalBackup.title": "Backup to another drive",
   "premium.backupSchedule.blurb": "Daily, weekly or custom schedules per account, with time-of-day control and folder-level checkpoints.",
   "premium.backupSchedule.title": "Scheduled automatic backups",

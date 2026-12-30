@@ -1668,6 +1668,8 @@
   "premium.backupHealth.blurb": "Recuentos de servidor, local y externo por carpeta, para ver qué está realmente a salvo.",
   "premium.backupHealth.title": "Control del estado de las copias",
   "premium.externalBackup.blurb": "Una segunda copia independiente de cada correo en una unidad externa o carpeta que elijas, que se conserva aunque el correo se borre del servidor.",
+  "premium.recordsArchive.title": "Archivo con prueba",
+  "premium.recordsArchive.blurb": "Un registro que muestra si un correo archivado se modificó o eliminó, plazos antes de los cuales no se elimina nada, contraseña opcional y una exportación para auditores.",
   "premium.externalBackup.title": "Copia en otra unidad",
   "premium.backupSchedule.blurb": "Programaciones diarias, semanales o a medida por cuenta, con control de la hora y puntos de control por carpeta.",
   "premium.backupSchedule.title": "Copias automáticas programadas",

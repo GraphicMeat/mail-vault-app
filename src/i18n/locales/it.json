@@ -1668,6 +1668,8 @@
   "premium.backupHealth.blurb": "Conteggi su server, in locale e in esterno per ogni cartella, così vedi cosa è davvero al sicuro.",
   "premium.backupHealth.title": "Monitoraggio dei backup",
   "premium.externalBackup.blurb": "Una seconda copia indipendente di ogni email su un disco esterno o una cartella a tua scelta, conservata anche dopo che la posta è stata eliminata dal server.",
+  "premium.recordsArchive.title": "Archivio con prova",
+  "premium.recordsArchive.blurb": "Un registro che mostra se un’email archiviata è stata modificata o rimossa, periodi prima dei quali nulla viene eliminato, una password facoltativa e un’esportazione per il revisore.",
   "premium.externalBackup.title": "Backup su un altro disco",
   "premium.backupSchedule.blurb": "Pianificazioni giornaliere, settimanali o su misura per ogni account, con scelta dell'orario e checkpoint per cartella.",
   "premium.backupSchedule.title": "Backup automatici pianificati",
