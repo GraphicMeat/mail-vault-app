@@ -138,19 +138,9 @@ export function ListItem({
             {/* Drawn on the face's own edges (MailVault: account marks), so
                 the checkmark does not move them. */}
             {underlay}
-            {(selectionMode === 'multiple' || checked != null) &&
-              (props['data-partial'] ? (
-                <svg
-                  className="w-6 h-6 shrink-0 ml-4 text-mail-accent-text"
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                >
-                  <circle cx="12" cy="12" r="9" stroke="currentColor" fill="none" strokeWidth="1.5" />
-                  <path d="M8 12H16" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
-                </svg>
-              ) : (
-                <SelectionCheckmark isSelected={checked ?? isSelected} />
-              ))}
+            {(selectionMode === 'multiple' || checked != null) && (
+              <SelectionCheckmark isSelected={checked ?? isSelected} partial={!!props['data-partial']} />
+            )}
             {onLeading && (
               <Button
                 className={'ios-delete ' + leading.className}
@@ -219,19 +209,26 @@ export function ListItem({
   );
 }
 
-function SelectionCheckmark({ isSelected }) {
+// One element in every state, so a change of state never slides it in again.
+function SelectionCheckmark({ isSelected, partial }) {
   const reduce = useReducedMotion();
   return (
     <motion.svg
       aria-hidden="true"
       viewBox="0 0 24 24"
       fill="currentColor"
-      className="w-6 h-6 shrink-0 ml-4"
+      className="ios-check"
       initial={{ x: reduce ? 0 : -40 }}
       animate={{ x: 0 }}
       transition={{ duration: reduce ? 0 : 0.25 }}
     >
-      {!isSelected && (
+      {partial && (
+        <g className="text-mail-accent-text">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" fill="none" strokeWidth="1.5" />
+          <path d="M8 12H16" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
+        </g>
+      )}
+      {!partial && !isSelected && (
         <circle
           r={9}
           cx={12}
@@ -242,7 +239,7 @@ function SelectionCheckmark({ isSelected }) {
           className="text-mail-text-muted"
         />
       )}
-      {isSelected && (
+      {!partial && isSelected && (
         <path
           className="text-mail-accent-text"
           fillRule="evenodd"

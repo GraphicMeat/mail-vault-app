@@ -32,7 +32,7 @@ const path = require('path');
 const analytics = require('meatlytics');
 const { getPool, initDatabase } = require('./database');
 const {
-  findCustomer, findCustomerByLegacyEmail, findSeatHolder, seatRefreshOpen, legacyEmailSignInOpen, legacyEmailSignInExpired, legacyView,
+  findCustomer, findSeatHolder, seatRefreshOpen, signsInByAddressOnly, legacyView,
   adminAuthorized, CUSTOMER_ID_REQUIRED, APP_UPDATE_REQUIRED,
 } = require('./billing-identity');
 const {
@@ -1218,26 +1218,18 @@ app.get('/api/billing/subscription-status', statusLimiter, async (req, res) => {
     const db = getPool();
     let customerRow;
     let legacy = false;
-    let seatOnly = false;
 
     if (!customerId) {
-      // 2.25.0 and older sign in by address; see LAST_EMAIL_SIGNIN_VERSION. Newer apps that
-      // were signed in that way stay signed in through the seat they hold (seatRefreshOpen).
-      const now = Date.now();
-      if (legacyEmailSignInExpired({ appVersion, now })) return res.status(426).json(APP_UPDATE_REQUIRED);
-      if (legacyEmailSignInOpen({ appVersion, register, now })) {
-        legacy = true;
-        customerRow = await findCustomerByLegacyEmail(db, req.query.email);
-      } else if (seatRefreshOpen({ appVersion, register, now })) {
-        legacy = true;
-        seatOnly = true;
-        customerRow = await findSeatHolder(db, req.query.email, clientId);
-      } else {
-        return res.status(400).json(CUSTOMER_ID_REQUIRED);
-      }
+      // A device signed in by address on 2.25.0 or older stays signed in through the seat it
+      // holds. Without one an old app must update: it has no screen for the code.
+      const open = seatRefreshOpen({ appVersion, register, now: Date.now() });
+      if (open) customerRow = await findSeatHolder(db, req.query.email, clientId);
+      if (!customerRow && signsInByAddressOnly(appVersion)) return res.status(426).json(APP_UPDATE_REQUIRED);
+      if (!open) return res.status(400).json(CUSTOMER_ID_REQUIRED);
+      legacy = true;
       customerId = customerRow?.stripe_customer_id || '';
     }
-    // An address sign-in is answered without the Stripe id and never cached under it.
+    // A seat refresh is answered without the Stripe id and never cached under it.
     const reply = (body) => {
       if (legacy) return res.json(legacyView(body));
       setCachedBilling(cacheKey, body);
@@ -1246,7 +1238,7 @@ app.get('/api/billing/subscription-status', statusLimiter, async (req, res) => {
 
     // Check in-memory cache (same customer+client pair within TTL → return cached)
     const cacheKey = `${customerId}::${clientId || ''}`;
-    // Never for an address or seat answer: the cache holds full answers (Stripe id, devices).
+    // Never for a seat refresh: the cache holds full answers (Stripe id, devices).
     if (!register && !legacy) {
       const cached = getCachedBilling(cacheKey);
       if (cached) return res.json(cached);
@@ -1299,27 +1291,23 @@ app.get('/api/billing/subscription-status', statusLimiter, async (req, res) => {
              WHERE billing_customer_id = ? AND client_id = ?`,
             [clientName || null, platform || null, appVersion || null, osVersion || null, customerRow.id, clientId]
           );
-        } else {
+        } else if (!legacy) { // a seat refresh only keeps a seat it holds, never takes one
           // New client — check limit and insert
           const currentActive = await getActiveClients(db, customerRow.id);
           const full = currentActive.length >= CLIENT_LIMIT;
-          if (seatOnly) { /* a seat refresh only keeps a seat it holds, never takes one */ } else if (full && legacy) {
-            // An address sign-in never takes a seat from a signed-in device: no seat for it.
-          } else {
-            if (full) {
-              const oldest = currentActive[currentActive.length - 1];
-              await db.execute(
-                `UPDATE billing_clients SET revoked_at = NOW() WHERE billing_customer_id = ? AND client_id = ?`,
-                [customerRow.id, oldest.client_id]
-              );
-              replacedClient = { clientId: oldest.client_id, clientName: oldest.client_name, platform: oldest.platform, lastSeenAt: oldest.last_seen_at };
-            }
+          if (full) {
+            const oldest = currentActive[currentActive.length - 1];
             await db.execute(
-              `INSERT INTO billing_clients (billing_customer_id, client_id, client_name, platform, app_version, os_version)
-               VALUES (?, ?, ?, ?, ?, ?)`,
-              [customerRow.id, clientId, clientName || null, platform || null, appVersion || null, osVersion || null]
+              `UPDATE billing_clients SET revoked_at = NOW() WHERE billing_customer_id = ? AND client_id = ?`,
+              [customerRow.id, oldest.client_id]
             );
+            replacedClient = { clientId: oldest.client_id, clientName: oldest.client_name, platform: oldest.platform, lastSeenAt: oldest.last_seen_at };
           }
+          await db.execute(
+            `INSERT INTO billing_clients (billing_customer_id, client_id, client_name, platform, app_version, os_version)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [customerRow.id, clientId, clientName || null, platform || null, appVersion || null, osVersion || null]
+          );
         }
       }
     }
