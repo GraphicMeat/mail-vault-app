@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { render } from '../../scripts/build-coast.mjs';
 import { prepare } from '../../scripts/prepare-home-test.mjs';
 
-it.each(['blog.html','features.html','de/features.html','guides.html','faq.html','guides/backup-email-linux.html',
+it.each(['help/index.html','de/help/views.html','blog.html','features.html','de/features.html','guides.html','faq.html','guides/backup-email-linux.html',
   'de/blog.html','ja/faq.html','pricing.html','get-started.html','billing-success.html'])(
   'keeps %s in the editorial site without altering the source', file => {
     const language = file.match(/^(de|ja)\//)?.[1] || 'en';
