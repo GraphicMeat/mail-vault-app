@@ -200,7 +200,13 @@ pub(super) async fn process(
     }
     let out = receipt(&record);
     let away = record.away_until > 0;
-    access.records.lock().unwrap().insert(key, record);
+    let mut records = access.records.lock().unwrap();
+    // Only the latest answer about a run counts.
+    for r in records.values_mut().filter(|r| r.attempt.execution_id == key.execution_id) {
+        r.away_until = 0;
+    }
+    records.insert(key, record);
+    drop(records);
     if away || out["state"] == "accepted" {
         if let Some(i) = ledger
             .queue
@@ -283,18 +289,20 @@ pub(super) async fn root(
         }
         return Err(Some(r.attempt.clone()));
     }
-    // No folder chosen, or its drive is away: the vault alone. The next run
-    // with the drive copies what it missed.
-    let now = state.clock.now_ms();
-    let away = |stamp: &Option<String>| {
-        records.values().any(|r| {
-            r.attempt.execution_id == intent.execution_id && r.away_until > now && r.slot == *stamp
-        })
+    let stamp = match stamp {
+        Ok(None) => return Ok(None),
+        Ok(stamp) => stamp,
+        Err(_) => return Err(None),
     };
-    if stamp.is_ok_and(|stamp| stamp.is_none() || away(&stamp)) {
-        Ok(None)
-    } else {
-        Err(None)
+    // Its drive is away: the vault alone. The next run with the drive copies
+    // what it missed.
+    let now = state.clock.now_ms();
+    let away = records
+        .values()
+        .find(|r| r.attempt.execution_id == intent.execution_id && r.away_until > now);
+    match away {
+        Some(r) if r.slot == stamp => Ok(None),
+        other => Err(other.map(|r| r.attempt.clone())),
     }
 }
 /// A no-start probe may finish after the command loop accepted fresh native
@@ -309,7 +317,7 @@ pub(super) fn newer_authority(
     access.records.lock().unwrap().values().any(|r| {
         r.attempt.execution_id == intent.execution_id
             && r.attempt.run_id == intent.run_id
-            && r.root.is_some()
+            && (r.root.is_some() || r.away_until > state.clock.now_ms())
             && !r.lost
             && r.phase != "uncertain"
             && Some(&r.attempt) != observed.as_ref()

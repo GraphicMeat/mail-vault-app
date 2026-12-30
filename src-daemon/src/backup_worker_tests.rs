@@ -1958,6 +1958,26 @@ async fn backup_access_foreign_status_does_not_reprobe_pending_intent() {
 }
 
 #[tokio::test]
+async fn backup_starts_when_the_drive_is_said_to_be_away_while_the_run_still_decides_to_wait() {
+    let mut r = rig();
+    let stamp = access_slot(&r);
+    let (entered_tx, entered_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    *r.state.backup_worker.pending_access_exit.lock().unwrap() = Some((entered_tx, release_rx));
+    let ack = manual(&r.state, "one", "away-late").await;
+    entered_rx.await.unwrap();
+    let attempt = access_attempt(&r, &ack, "shell");
+    let away = json!({"attempt":attempt,"slotStamp":stamp,"resolution":{"status":"unavailable"}});
+    rpc(&r.state, "backup.attach_access", away).await;
+    release_tx.send(()).unwrap();
+    let c = call(&mut r).await;
+    assert_eq!(c.ctx.mirror_root, None);
+    c.reply.send(Ok(result(1))).ok().unwrap();
+    wait(&r.state, |s| s["requests"]["away-late"]["status"] == "success").await;
+    finish(r).await;
+}
+
+#[tokio::test]
 async fn backup_access_attach_after_pending_decision_keeps_new_authority() {
     let mut r = rig();
     let stamp = access_slot(&r);
