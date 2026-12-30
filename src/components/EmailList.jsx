@@ -97,7 +97,6 @@ function uidDigest(rows) {
 }
 
 export { formatPurgeEverywhereOutcome };
-
 import { formatArchiveBackupDeleteOutcome, formatListCount, MailboxHeaderSummary, MailboxCustodyStatus } from './email/MailboxSummary';
 import { subjectText } from '../i18n/subjectText';
 export { formatArchiveBackupDeleteOutcome, formatListCount, MailboxHeaderSummary, MailboxCustodyStatus };

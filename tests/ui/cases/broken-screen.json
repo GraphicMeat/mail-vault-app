@@ -1,7 +1,7 @@
 {
-  "title": "Compose that cannot load says so by name and offers a reload",
+  "title": "A screen that cannot load says so and offers a reload",
   "covers": {
-    "src/components/ChunkErrorBoundary.jsx": "3-dc775b6c599844db4514"
+    "src/components/ChunkErrorBoundary.jsx": "3-b40650444c84a2a53252"
   },
   "desktop": {
     "route": "thread=none&action=broken-compose",
@@ -12,7 +12,7 @@
       }
     ],
     "expect": {
-      "selector": "[role=alertdialog]:has-text(\"Compose could not open\") button:text-is(\"Reload\")",
+      "selector": "[role=alertdialog]:has-text(\"This part of the app could not open\") button:text-is(\"Reload\")",
       "state": "visible"
     }
   },
@@ -37,7 +37,7 @@
       }
     ],
     "expect": {
-      "selector": "[role=alertdialog]:has-text(\"Compose could not open\") button:text-is(\"Reload\")",
+      "selector": "[role=alertdialog]:has-text(\"This part of the app could not open\") button:text-is(\"Reload\")",
       "state": "visible"
     }
   }
