@@ -75,16 +75,18 @@ fn seen(engine: &Engine) -> Result<Seen, RpcError> {
     engine.shared().read(per_account).map_err(|e| RpcError::Internal(e.to_string()))
 }
 
-/// Contacts marked "Don't suggest": the pickers leave them out, as the daemon's do.
-fn not_suggested(engine: &Engine) -> Result<Vec<String>, RpcError> {
-    engine.shared().read(mailvault_core::people::store::blocked_addresses).map_err(|e| RpcError::Internal(e.to_string()))
+/// Contacts marked "Don't suggest": the pickers leave them out, as the daemon's do. An address
+/// book that cannot be read hides nobody: the pickers still work.
+fn not_suggested(engine: &Engine) -> Vec<String> {
+    crate::people::with(engine, |c| mailvault_core::people::store::blocked_addresses(c).map_err(|e| RpcError::Internal(e.to_string())))
+        .unwrap_or_default()
 }
 
 pub(crate) fn top(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: Params = parse(params)?;
     let limit = p.limit.unwrap_or(50).min(200);
     let seen = seen(engine)?;
-    let all = seen::merge(&seen.0, &[seen.1, not_suggested(engine)?].concat());
+    let all = seen::merge(&seen.0, &[seen.1, not_suggested(engine)].concat());
     Ok(serde_json::to_value(seen::top(&all, p.account_id.as_deref(), limit)).unwrap_or(Value::Null))
 }
 
@@ -119,7 +121,7 @@ pub(crate) fn search(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     let limit = p.limit.unwrap_or(8).min(50);
     let per = scoped(engine, p.account_ids)?;
     let own = engine.shared().read(crate::people::own_in).map_err(|e| RpcError::Internal(e.to_string()))?;
-    let all = seen::merge(&per, &[own, not_suggested(engine)?].concat());
+    let all = seen::merge(&per, &[own, not_suggested(engine)].concat());
     Ok(serde_json::to_value(seen::search(&all, p.query.as_deref().unwrap_or(""), p.boost_account_id.as_deref(), limit)).unwrap_or(Value::Null))
 }
 

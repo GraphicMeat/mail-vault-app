@@ -78,7 +78,7 @@ fn open_conn(engine: &Engine) -> Result<Connection, RpcError> {
     Ok(conn)
 }
 
-fn with<T>(engine: &Engine, f: impl FnOnce(&Connection) -> Result<T, RpcError>) -> Result<T, RpcError> {
+pub(crate) fn with<T>(engine: &Engine, f: impl FnOnce(&Connection) -> Result<T, RpcError>) -> Result<T, RpcError> {
     let mut conn = crate::db::lock(&engine.shared().people.conn);
     if conn.is_none() {
         *conn = Some(open_conn(engine)?);
