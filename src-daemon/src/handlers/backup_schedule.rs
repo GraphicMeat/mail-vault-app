@@ -20,6 +20,8 @@ pub(crate) async fn route(
     if method == "backup.uncopied" {
         return Some(uncopied(state, params, id).await);
     }
+    let worker = Arc::clone(state);
+    let view = move |snapshot: &Snapshot, ids: &[String], now| view(snapshot, ids, now, worker.backup_worker.stopped_at());
     let mut response = route_with_view(state, method, params, id, view).await?;
     if let Some(Value::Object(result)) = response.result.as_mut() {
         let ids: Vec<String> = result
@@ -149,7 +151,7 @@ fn loaded(doc: &SettingsDoc) -> Result<mailvault_core::settings_doc::Snapshot, &
     }
     Ok(snapshot)
 }
-fn view(snapshot: &Snapshot, ids: &[String], now: i64) -> Result<Value, &'static str> {
+fn view(snapshot: &Snapshot, ids: &[String], now: i64, stopped_at: i64) -> Result<Value, &'static str> {
     let settings = snapshot.app_state().ok_or("errors.settingsNotLoaded")?;
     // Fresh system lookup per call. Never persist an offset or assume UTC.
     let zone = policy::local_zone()?;
@@ -164,7 +166,7 @@ fn view(snapshot: &Snapshot, ids: &[String], now: i64) -> Result<Value, &'static
         if config["enabled"] != true {
             continue;
         }
-        match policy::next_in_zone(&settings["backupState"][id], &config, now, &zone) {
+        match policy::next_after_stop(&settings["backupState"][id], &config, now, stopped_at, &zone) {
             Ok(epoch) => {
                 next.insert(id.clone(), json!(epoch));
             }
@@ -427,7 +429,7 @@ mod tests {
                 if snapshot.values[STORE]["state"]["backupGlobalEnabled"] != false {
                     return Err("errors.settingsInvalid");
                 }
-                view(snapshot, ids, now)
+                view(snapshot, ids, now, 0)
             },
         )
         .await
@@ -466,7 +468,7 @@ mod tests {
             if !once.swap(true,std::sync::atomic::Ordering::SeqCst) {
                 SettingsDoc::shared(&path).patch(&json!({STORE:{"state":{"backupState":{"one":{"lastBackupTime":84}},"backupHistory":{"one":[{"success":true,"timestamp":84}]}}}}),None).map_err(|e|e.catalog_key())?;
             }
-            view(snapshot,ids,now)
+            view(snapshot,ids,now,0)
         }).await.unwrap();
         assert!(response.error.is_none(), "{:?}", response.error);
         let accepted = response.result.unwrap();

@@ -642,7 +642,6 @@ fn automatic(state: &Arc<DaemonState>, paused: bool) {
         .get()
         .unwrap()
         .send(Cmd::Facts(Facts {
-            automatic: true,
             paused,
             loading: false,
             last_activity: NOW - 180_000,
@@ -931,6 +930,36 @@ async fn backup_worker_stop_fences_a_delayed_automatic_scan() {
         "late automatic scan recreated stopped intent"
     );
     assert!(r.calls.try_recv().is_err());
+    finish(r).await;
+}
+/// Stop ends the backups that run, wait or are due. The switch stays on, so the
+/// schedule goes on at its next time, and the screen names that time.
+#[tokio::test]
+async fn backup_worker_stop_waits_for_the_next_scheduled_time() {
+    let mut r = rig();
+    enabled(&r.state);
+    patch(&r.state, json!({"backupGlobalConfig":{"interval":"hourly"}}));
+    wake(&r.state);
+    let c = call(&mut r).await;
+    rpc(&r.state, "backup.stop", json!({})).await;
+    let mut out = result(0);
+    out.cancelled = true;
+    c.reply.send(Ok(out)).ok().unwrap();
+    wait(&r.state, |s| s["active"].is_null()).await;
+
+    let next = rpc(&r.state, "backup.schedule.get", json!({})).await["nextEligibleTimes"]["one"].clone();
+    assert_eq!(next, NOW + 3_600_000, "the screen says when it goes on");
+    r.state.clock.set(NOW + 3_599_999);
+    automatic(&r.state, false);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(r.calls.try_recv().is_err(), "a stopped backup started again before its next time");
+
+    r.state.clock.set(NOW + 3_600_000);
+    automatic(&r.state, false);
+    let again = call(&mut r).await;
+    assert_eq!(again.ctx.account_id, "one");
+    again.reply.send(Ok(result(1))).ok().unwrap();
+    wait(&r.state, |s| s["active"].is_null()).await;
     finish(r).await;
 }
 #[tokio::test]
@@ -2710,7 +2739,7 @@ async fn backup_worker_hidden_gap_and_retired_wake_keep_stop_fence() {
         observation("main", "heartbeat", 5, "update", NOW, false),
     )
     .await;
-    assert!(!r.state.backup_worker.facts.lock().unwrap().automatic);
+    assert_eq!(r.state.backup_worker.stopped_at(), NOW, "sensor updates cleared Stop");
     finish(r).await;
 }
 #[tokio::test]
@@ -3022,7 +3051,7 @@ async fn backup_worker_config_removal_cannot_rearm_stop_but_explicit_enable_can(
     )
     .await;
     consumed(&r.state).await;
-    let removed = r.state.backup_worker.facts.lock().unwrap().automatic;
+    let removed = r.state.backup_worker.stopped_at() == 0;
     rpc(
         &r.state,
         "backup.schedule.set",
@@ -3030,7 +3059,7 @@ async fn backup_worker_config_removal_cannot_rearm_stop_but_explicit_enable_can(
     )
     .await;
     consumed(&r.state).await;
-    let disabled = r.state.backup_worker.facts.lock().unwrap().automatic;
+    let disabled = r.state.backup_worker.stopped_at() == 0;
     rpc(
         &r.state,
         "backup.schedule.set",
@@ -3046,7 +3075,7 @@ async fn backup_worker_config_removal_cannot_rearm_stop_but_explicit_enable_can(
         .send(Cmd::Probe { done })
         .unwrap();
     rx.await.unwrap();
-    let enabled = r.state.backup_worker.facts.lock().unwrap().automatic;
+    let enabled = r.state.backup_worker.stopped_at() == 0;
     finish(r).await;
     assert!(!removed, "removing a schedule silently rearmed Stop");
     assert!(!disabled, "disabling a schedule silently rearmed Stop");

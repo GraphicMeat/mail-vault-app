@@ -112,8 +112,7 @@ const NO_SENDERS = { addresses: [], domains: [] };
  * - `autoPreview`: a rule without the remote opt-in is sampled as it is typed (desktop: it runs on
  *   this computer). A remote rule always waits for Preview.
  * - The phone's own words where desktop's name the computer: `intro`, `allowRemoteHint`; a
- *   `notice` under the intro; `ruleNote(rule)` under a rule that cannot run as it is;
- *   `showInboxAction` (the phone keeps a rule's inbox action but its list does not hide mail).
+ *   `notice` under the intro; `ruleNote(rule)` under a rule that cannot run as it is.
  */
 export function AutoTagsView({
   rules, backfills = {}, tags = [], senderOptions = NO_SENDERS, accountOptions = [], accountRows = null, defaultAccountId = '',
@@ -121,7 +120,7 @@ export function AutoTagsView({
   onToggle = (rule) => Promise.resolve(onUpdate(rule.id, { ...formToDraft(ruleToForm(rule)), enabled: !rule.enabled })).catch(() => {}),
   providerFor = (provider) => provider, currentProvider = () => null, errorText = (e) => e?.message || String(e),
   renderRemoteConfirm = () => null, autoPreview = true,
-  intro, allowRemoteHint, notice = null, ruleNote = () => null, showInboxAction = true,
+  intro, allowRemoteHint, notice = null, ruleNote = () => null,
 }) {
   const t = useT();
   const { Private, AccountPicker } = useViewEnv();
@@ -272,7 +271,7 @@ export function AutoTagsView({
         <div className="space-y-3">
           {rules.map(rule => {
             const note = ruleNote(rule);
-            const action = showInboxAction ? inboxActionText(rule) : '';
+            const action = inboxActionText(rule);
             return (
               <div key={rule.id} className="auto-tag-rule flex items-center justify-between p-3 bg-mail-bg rounded-lg">
                 <div className="auto-tag-rule-copy flex-1 min-w-0 mr-3">
@@ -280,7 +279,7 @@ export function AutoTagsView({
                   <div className="text-xs text-mail-text-muted truncate">{rule.instruction}</div>
                   <div className="text-xs text-mail-text-muted mt-0.5">
                     {action}
-                    {rule.allowRemote && (action ? ` · ${t('autoTag.allowRemote')}` : t('autoTag.allowRemote'))}
+                    {rule.allowRemote && ` · ${t('autoTag.allowRemote')}`}
                   </div>
                   {note && <div className="text-xs text-mail-warning mt-0.5" data-testid={`auto-tag-note-${rule.id}`}>{note}</div>}
                 </div>
@@ -334,14 +333,12 @@ export function AutoTagsView({
                       <Button variant="secondary" size="sm" onClick={addTag} disabled={!newTagName.trim()}>{t('autoTag.newTag')}</Button>
                     </div>
                   </SettingsField>
-                  {showInboxAction && (
-                    <SettingsField label={t('autoTag.inboxAction')} hint={t('autoTag.inboxActionHint')}>
-                      <SegmentedControl label={t('autoTag.inboxAction')} value={form.inboxAction}
-                        options={[{ value: 'keep', label: t('autoTag.inboxActionKeep') }, { value: 'hide', label: t('autoTag.inboxActionHide') }]}
-                        onChange={inboxAction => patch({ inboxAction })} />
-                      {form.inboxAction === 'hide' && <p className="settings-editor-summary">{t('autoTag.inboxActionHideHint')}</p>}
-                    </SettingsField>
-                  )}
+                  <SettingsField label={t('autoTag.inboxAction')} hint={t('autoTag.inboxActionHint')}>
+                    <SegmentedControl label={t('autoTag.inboxAction')} value={form.inboxAction}
+                      options={[{ value: 'keep', label: t('autoTag.inboxActionKeep') }, { value: 'hide', label: t('autoTag.inboxActionHide') }]}
+                      onChange={inboxAction => patch({ inboxAction })} />
+                    {form.inboxAction === 'hide' && <p className="settings-editor-summary">{t('autoTag.inboxActionHideHint')}</p>}
+                  </SettingsField>
                   <details className="settings-editor-details">
                     <summary>{t('autoTag.constraints')}</summary>
                     <p className="settings-editor-summary">{t('autoTag.constraintsHint')}</p>
@@ -414,9 +411,7 @@ export function AutoTagsView({
 
                   <div className="settings-editor-preview">
                     <h3>{t('autoTag.resultHeading')}</h3>
-                    <p>{showInboxAction
-                      ? t('autoTag.resultSummary', { tag: tags.find(tag => tag.id === form.tagId)?.name || t('autoTag.tagPlaceholder'), action: inboxActionText(form) })
-                      : t('autoTag.tagHint')}</p>
+                    <p>{t('autoTag.resultSummary', { tag: tags.find(tag => tag.id === form.tagId)?.name || t('autoTag.tagPlaceholder'), action: inboxActionText(form) })}</p>
                     <div className="settings-editor-actions">
                     <Button variant="secondary" size="sm" onClick={runPreview} disabled={previewing || !form.instruction.trim() || !accountId}>
                       <Eye size={14} /> {previewing ? t('autoTag.previewing') : t('autoTag.preview')}

@@ -224,6 +224,21 @@ fn system_zone(
     }
     named_zone(&native_name()?)
 }
+/// `next_in_zone` after a Stop at `stopped_at` (0: none): an account whose
+/// backup was due then waits for the time after it, as if it had run. One due
+/// later keeps its time.
+pub fn next_after_stop(
+    state: &Value,
+    config: &Value,
+    now: i64,
+    stopped_at: i64,
+    zone: &jiff::tz::TimeZone,
+) -> Result<i64, &'static str> {
+    if stopped_at > 0 && next_in_zone(state, config, stopped_at, zone)? <= stopped_at {
+        return next_in_zone(&serde_json::json!({"lastBackupTime": stopped_at}), config, now, zone);
+    }
+    next_in_zone(state, config, now, zone)
+}
 pub fn next_in_zone(
     state: &Value,
     config: &Value,

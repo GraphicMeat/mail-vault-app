@@ -148,7 +148,7 @@ export function SelectionActionBar() {
     } catch (e) {
       console.error("Selection action failed:", e);
       if (report) {
-        useMailStore.setState({ error: t(report, { err: e?.message || e }) });
+        useMailStore.setState({ error: t(report, { err: tErr(e) }) });
       }
     }
   };

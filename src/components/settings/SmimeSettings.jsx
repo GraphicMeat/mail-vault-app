@@ -2,14 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { smimeDistrustIssuer, smimeImportContact, smimeImportIdentity, smimeList, smimeRemoveContact, smimeRemoveIdentity, smimeSetPrefs } from '../../services/smime';
 import { tErr, useT } from '../../i18n/index.js';
 import { smimeError } from '../../utils/smimeErrors.js';
+import { fileBase64 } from '../../utils/keyFiles.js';
 import { SmimeView } from './views/SmimeView';
-
-async function readFile(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(text);
-}
 
 /**
  * Settings > Encryption, S/MIME: the user's certificates (with their keys, in
@@ -47,7 +41,7 @@ export function SmimeSettings() {
   const choose = async (e, then) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (file) then({ name: file.name, file: await readFile(file) });
+    if (file) then({ name: file.name, file: await fileBase64(file) });
   };
   const importOwn = async () => {
     if (await run(() => smimeImportIdentity(picked.file, password))) {
