@@ -4897,7 +4897,7 @@
   "mobile.offline.removeWarning": "Rimuovere definitivamente questi account e i dati locali, incluse bozze e posta non inviata? La posta sul server rimane. Google potrebbe richiedere un nuovo accesso su altri dispositivi.",
   "mobile.searchIndex.imageHint": "Riconosci il testo nelle immagini scaricate sul dispositivo. Richiede l’indicizzazione degli allegati.",
   "mobile.searchIndex.noRecognition": "Il riconoscimento del testo non è disponibile su questo dispositivo.",
-  "mobile.search.partial": "Impossibile cercare in queste cartelle, i risultati possono essere incompleti: {{folders}}",
+  "mobile.search.partial": "Risultati forse incompleti. Non cercato in: {{folders}}",
   "mobile.search.serverWords": "Inserisci una parola per cercare sul server o usa Offline per cercare solo con i filtri.",
   "mobile.offline.window": "Posta conservata offline per {{account}}",
   "mobile.offline.window_1m": "1 mese",

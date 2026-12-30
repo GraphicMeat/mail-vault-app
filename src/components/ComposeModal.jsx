@@ -1308,7 +1308,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
             <div data-testid="compose-attachments" className="px-5 py-3 border-b border-mail-border shrink-0">
               <div className="flex items-center gap-2 mb-2 text-sm text-mail-text-muted">
                 <Paperclip size={14} />
-                <span>{attachments.length} Attachment(s)</span>
+                <span>{t('common.attachmentCountCap', { count: attachments.length })}</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {attachments.map((att, index) => (

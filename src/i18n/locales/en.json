@@ -4897,7 +4897,7 @@
   "mobile.offline.removeWarning": "Remove these accounts and their local data, including drafts and unsent mail? This cannot be undone. Server mail stays. Google may also ask you to sign in again on other devices.",
   "mobile.searchIndex.imageHint": "Recognize text in downloaded images on this device. Requires attachment indexing.",
   "mobile.searchIndex.noRecognition": "Text recognition is unavailable on this device.",
-  "mobile.search.partial": "These folders could not be searched, so results may be incomplete: {{folders}}",
+  "mobile.search.partial": "Results may be incomplete. Not searched: {{folders}}",
   "mobile.search.serverWords": "Enter a word for server search, or use Offline to search by filters alone.",
   "mobile.offline.window": "Mail kept offline for {{account}}",
   "mobile.offline.window_1m": "1 month",

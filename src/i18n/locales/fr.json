@@ -4897,7 +4897,7 @@
   "mobile.offline.removeWarning": "Retirer définitivement ces comptes et leurs données locales, y compris les brouillons et les messages non envoyés ? Le courrier sur le serveur reste intact. Google peut demander une reconnexion sur vos autres appareils.",
   "mobile.searchIndex.imageHint": "Reconnaît le texte des images téléchargées sur cet appareil. Nécessite l’indexation des pièces jointes.",
   "mobile.searchIndex.noRecognition": "La reconnaissance de texte est indisponible sur cet appareil.",
-  "mobile.search.partial": "Impossible de chercher dans ces dossiers, les résultats peuvent être incomplets : {{folders}}",
+  "mobile.search.partial": "Résultats peut-être incomplets. Non parcourus : {{folders}}",
   "mobile.search.serverWords": "Saisissez un mot pour chercher sur le serveur, ou utilisez Hors ligne pour les filtres seuls.",
   "mobile.offline.window": "Courrier gardé hors ligne pour {{account}}",
   "mobile.offline.window_1m": "1 mois",

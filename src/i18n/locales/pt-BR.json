@@ -4897,7 +4897,7 @@
   "mobile.offline.removeWarning": "Remover estas contas e os dados locais, incluindo rascunhos e e-mails não enviados? Não é possível desfazer. O e-mail no servidor fica intacto. O Google pode exigir novo login em outros dispositivos.",
   "mobile.searchIndex.imageHint": "Reconheça texto nas imagens baixadas neste dispositivo. Requer a indexação de anexos.",
   "mobile.searchIndex.noRecognition": "O reconhecimento de texto não está disponível neste dispositivo.",
-  "mobile.search.partial": "Não foi possível pesquisar nestas pastas, então podem faltar resultados: {{folders}}",
+  "mobile.search.partial": "Podem faltar resultados. Sem pesquisar em: {{folders}}",
   "mobile.search.serverWords": "Digite uma palavra para pesquisar no servidor ou use Offline para pesquisar só com filtros.",
   "mobile.offline.window": "E-mails guardados offline para {{account}}",
   "mobile.offline.window_1m": "1 mês",

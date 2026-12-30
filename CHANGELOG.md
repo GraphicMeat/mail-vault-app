@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- Changed: Settings > Storage tells the real state of your vault instead of a green "stored securely" that never changed. When emails cannot be counted it says so, and no longer shows 0.
+- Changed: "Empty the vault" is now "Erase everything on this device". It and Remove account say what happens to the vault, the server and the backup folder.
+- Changed: accounts that are not open show when they were last checked, or that there is a connection problem.
+- Changed: Email Cleanup says when nothing is sorted yet and offers to start. Its Archive button is now "Save and delete from server", because that is what it does.
+- Changed: on the phone, what only the desktop app can do stands on one page, "More on desktop", and the text no longer talks about a dock or a computer. The line under the list says how much mail is on this phone.
+- Changed: plainer names: "Keep everything (Hoarder)", "Search index only" and "Background helper".
+- Changed: search on the phone names the folders it could not search and offers Retry. A long subject shows three lines; tap it for the rest.
+- Changed: Insights says how many of your emails its numbers cover, and a saved view's count says it is unread mail. The daily limit says at what time it ends.
+- Changed: with English chosen, days and months are in English, in the order your region writes them.
+- Changed: messages about import, export and logs open in MailVault's own window. Status messages on the desktop no longer cover Reply or attachments, and a failed send shows the server's words under Details only.
+- Fixed: clearing downloaded mail, deleting mail from a previous server and Move to Spam failed without a word. They now say what went wrong.
+- Fixed: many texts were left in English in the other languages: migration, billing, data usage, logs, bulk operations and more.
+- Fixed: the trial text always said 14 days, also to people who had used their trial.
+- Removed: the custom storage folder in Settings > Storage. It moved nothing. To move your vault, use Settings > Backup & Restore.
 - Fixed: in languages other than English, date and time ranges in search, bulk operations, saved views and quiet hours were labelled "sender" and "recipient" instead of start and end.
 - Fixed: on a slow computer or tablet, a long conversation could open halfway instead of at the newest message.
 - New: Archive mode for a backup, under Settings > Backup > the account (Premium, needs a backup folder). Each email goes straight to the backup folder and this computer keeps no copy. MailVault never deletes anything there: an email you or somebody else deletes on the server stays in the archive. The mail on the server is only read. Unplug the drive for as long as you like; the next backup looks at what the drive holds and downloads only what is missing.

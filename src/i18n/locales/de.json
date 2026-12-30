@@ -4897,7 +4897,7 @@
   "mobile.offline.removeWarning": "Diese Konten samt lokalen Daten, Entwürfen und ungesendeter Post unwiderruflich entfernen? Serverpost bleibt. Google kann auf anderen Geräten eine neue Anmeldung verlangen.",
   "mobile.searchIndex.imageHint": "Text in geladenen Bildern auf diesem Gerät erkennen. Anhänge müssen indiziert sein.",
   "mobile.searchIndex.noRecognition": "Texterkennung ist auf diesem Gerät nicht verfügbar.",
-  "mobile.search.partial": "Diese Ordner konnten nicht durchsucht werden, die Ergebnisse können unvollständig sein: {{folders}}",
+  "mobile.search.partial": "Ergebnisse evtl. unvollständig. Nicht durchsucht: {{folders}}",
   "mobile.search.serverWords": "Für die Serversuche ein Wort eingeben oder offline nur mit Filtern suchen.",
   "mobile.offline.window": "Offline behaltene Mails für {{account}}",
   "mobile.offline.window_1m": "1 Monat",

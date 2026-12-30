@@ -125,6 +125,10 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
     const email = accounts?.length > 1 && accounts.find(account => account.id === accountId)?.email;
     return email ? `${mailboxLabel(folder)} (${email})` : mailboxLabel(folder);
   });
+  // Offline it is every folder: one name and a count, so the results stay on the screen.
+  const failedNames = failedFolders.length > 3
+    ? `${failedFolders[0]} ${t('export.social.linksMore', { count: failedFolders.length - 1 })}`
+    : failedFolders.join(', ');
   const accountMailboxes = useAccountStore(s => s.accountMailboxes);
   const activeMailbox = useAccountStore(s => s.activeMailbox);
   const activeAccountId = useAccountStore(s => s.activeAccountId);
@@ -884,7 +888,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
           {searchError && !isSearching && (
             <div className="mt-1" role="status" data-testid="search-error">
               {SearchControls && <AlertTriangle size={16} aria-hidden="true" />}
-              {t(searchError, { folders: failedFolders.join(', ') })}{' '}
+              {t(searchError, { folders: failedNames })}{' '}
               <button type="button" className="underline underline-offset-2" onClick={() => performSearch({ recordHistory: false })}>{t('common.retry')}</button>
             </div>
           )}

@@ -4897,7 +4897,7 @@
   "mobile.offline.removeWarning": "¿Eliminar estas cuentas, sus datos locales, borradores y correo sin enviar? No se puede deshacer. El correo del servidor se conserva. Google puede pedirte que vuelvas a iniciar sesión en otros dispositivos.",
   "mobile.searchIndex.imageHint": "Reconoce texto de imágenes descargadas en este dispositivo. Requiere indexar adjuntos.",
   "mobile.searchIndex.noRecognition": "El reconocimiento de texto no está disponible en este dispositivo.",
-  "mobile.search.partial": "No se pudo buscar en estas carpetas, así que pueden faltar resultados: {{folders}}",
+  "mobile.search.partial": "Pueden faltar resultados. Sin buscar en: {{folders}}",
   "mobile.search.serverWords": "Escribe una palabra para buscar en el servidor o usa Sin conexión para buscar solo con filtros.",
   "mobile.offline.window": "Correo guardado sin conexión para {{account}}",
   "mobile.offline.window_1m": "1 mes",

@@ -68,7 +68,7 @@ export default {
         "if(Number(trimmed)<0)e.target.value='';\n    const mb = Number(trimmed)<0 ? null : trimmed",
       );
       change(
-        "notice={stats?.paused ? <p className=\"text-xs text-mail-warning pt-3\" role=\"status\">{t('mobile.dataUsage.paused')}</p> : null}",
+        "notice={stats?.paused ? <p className=\"text-xs text-mail-warning pt-3\" role=\"status\">{t('mobile.dataUsage.paused', { time: resetTime })}</p> : null}",
         `notice={shown?.capEnabled && shown.down.limitBytes!=null && shown.today.down>=shown.down.limitBytes
         ? <p role="status" className="text-xs text-mail-warning">Sample background downloads are paused at the daily limit.</p>
         : shown?.warning && <p role="status" className="text-xs text-mail-warning">Daily {shown.warning.direction} usage is {Math.round(shown.warning.fraction*100)}% of the limit.</p>}`,

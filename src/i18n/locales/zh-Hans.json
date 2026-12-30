@@ -4897,7 +4897,7 @@
   "mobile.offline.removeWarning": "移除这些账户及其本地数据（包括草稿和未发送邮件）？此操作无法撤销。服务器上的邮件将保留。Google 可能要求您在其他设备上重新登录。",
   "mobile.searchIndex.imageHint": "在本机识别已下载图片中的文字。需开启附件索引。",
   "mobile.searchIndex.noRecognition": "此设备不支持文字识别。",
-  "mobile.search.partial": "无法搜索以下文件夹，结果可能不完整：{{folders}}",
+  "mobile.search.partial": "结果可能不完整。未搜索：{{folders}}",
   "mobile.search.serverWords": "搜索服务器时请输入关键词。如仅需筛选，请使用离线搜索。",
   "mobile.offline.window": "{{account}} 的离线邮件",
   "mobile.offline.window_1m": "1 个月",
