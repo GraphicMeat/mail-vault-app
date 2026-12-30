@@ -16,6 +16,7 @@ import { LinkAlertIcon } from './LinkAlertIcon';
 import { SenderAlertIcon, getSenderAlertLevel } from './SenderAlertIcon';
 import { t as tr, useT  } from '../i18n/index.js';
 import { Private } from './privacy/Private';
+import { subjectText } from '../i18n/subjectText';
 
 export function ChatTopicsList({ correspondent, topics, onBack, onSelectTopic }) {
   const t = useT();
@@ -113,7 +114,7 @@ const TopicRow = memo(function TopicRow({ topic, onClick }) {
           <h3 className={`text-sm truncate min-w-0 flex items-center gap-1 ${unreadCount > 0 ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
             {(() => { const sa = getSenderAlertLevel(topic.emails); return sa ? <SenderAlertIcon level={sa.level} email={sa.email} size={14} /> : null; })()}
             <LinkAlertIcon level={getLinkAlertLevel(topic.emails)} size={14} alerts={getAlertsForEmails(topic.emails, useMailStore.getState())} />
-            <span className="truncate"><Private kind="text">{topic.subject}</Private></span>
+            <span className="truncate"><Private kind="text">{subjectText(topic.subject)}</Private></span>
           </h3>
 
           {unreadCount > 0 && (

@@ -13,7 +13,7 @@ import {hasPremiumAccess,useSettingsStore} from '../stores/settingsStore';
 /** `kind`: 'files' (the document picker) or 'photos' (the photo picker). */
 export async function pickAttachments(kind){
   const files=await pickFiles(kind);
-  if(files.some(f=>!f.handle))throw new Error('One or more attachments could not be opened.');
+  if(files.some(f=>!f.handle))throw new Error(t('compose.pickFailed'));
   return files.map(f=>({...f,filename:f.name,contentType:f.mime}));
 }
 

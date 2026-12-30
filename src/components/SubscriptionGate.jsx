@@ -48,7 +48,7 @@ export function SubscriptionGate({ children }) {
           <Loader size={22} className="animate-spin" />
         </p>
       ) : (
-        <ChunkErrorBoundary name="Subscription"><Suspense fallback={null}><SubscribeScreen /></Suspense></ChunkErrorBoundary>
+        <ChunkErrorBoundary name={t('common.premium')}><Suspense fallback={null}><SubscribeScreen /></Suspense></ChunkErrorBoundary>
       )}
     </div>
   );

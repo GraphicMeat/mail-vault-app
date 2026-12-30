@@ -12,7 +12,7 @@ export const formatKeybindingDisplay = (keybinding) => {
     return shortcutKeys(keybinding).join(isMac() ? '' : '+');
   }
   if (keybinding.includes(' ')) {
-    return keybinding.split(' ').join(' then ');
+    return keybinding.split(' ').reduce((first, second) => t('settings.shortcuts.sequence', { first, second }));
   }
   if (keybinding === 'Escape') return 'Esc';
   return keybinding;

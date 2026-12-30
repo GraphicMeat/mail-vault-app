@@ -232,7 +232,7 @@ function RowShell({ icon, label, days, done, children }) {
       <div className="shrink-0 text-mail-text">{icon}</div>
       <div className="flex-1 min-w-0">
         <div className="text-sm font-medium text-mail-text">{label}</div>
-        <div className="text-xs text-mail-text-muted">{done ? t('shareUnlock.unlocked') : `+${days} days`}</div>
+        <div className="text-xs text-mail-text-muted">{done ? t('shareUnlock.unlocked') : t('shareUnlock.plusDays', { count: days })}</div>
       </div>
       <div className="shrink-0">{children}</div>
     </div>

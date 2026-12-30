@@ -340,7 +340,7 @@ async function apply(groups,kind,target){
     for(const draftId of drafts)await discardDraft({draftId});
     for(let i=0;i<uids.length;i+=MAX_APPLY){
       const result=await rpc('mobile.actions.apply',{accountId,folder,uids:uids.slice(i,i+MAX_APPLY),kind,...(target?{target}:{})});
-      if(result.skipped?.length)throw new Error('Some messages could not be changed');
+      if(result.skipped?.length)throw new Error(t('errors.someUnchanged'));
     }
   }
 }
@@ -425,9 +425,9 @@ async function act(rows,kind,target,{clearSelection=true}={}){
   const groups=new Map();
   // A draft of this phone's is on no server: it can only be deleted.
   const deleting=kind==='delete'||kind==='purge';
-  if(kind==='move'&&rows.some(r=>r?.draftId))throw new Error('Some messages could not be changed');
+  if(kind==='move'&&rows.some(r=>r?.draftId))throw new Error(t('errors.someUnchanged'));
   for(const row of rows){
-    if(!row)throw new Error('Message is no longer in the list');
+    if(!row)throw new Error(t('errors.notInList'));
     if(row.draftId&&!deleting)continue;
     const { _accountId:accountId,_mailbox:folder,uid}=row;
     const id=JSON.stringify([accountId,folder]);
@@ -666,7 +666,7 @@ export async function connectPhone(){
       await sendWaiting();
       const result = await rpc('mobile.accounts.remove',{accountId});
       await reloadAccounts();
-      if (!result?.removed) throw new Error('Account removal failed');
+      if (!result?.removed) throw new Error(t('settings.accounts.removeFailed'));
     }
   });
   bindSearch();

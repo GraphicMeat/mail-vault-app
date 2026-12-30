@@ -1,0 +1,44 @@
+{
+  "title": "A screen that cannot load says so and offers a reload",
+  "covers": {
+    "src/components/ChunkErrorBoundary.jsx": "3-b40650444c84a2a53252"
+  },
+  "desktop": {
+    "route": "thread=none&action=broken-compose",
+    "steps": [
+      {
+        "selector": ".sidebar-compose button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alertdialog]:has-text(\"This part of the app could not open\") button:text-is(\"Reload\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none&action=broken-compose",
+    "steps": [
+      {
+        "selector": "button[aria-label=Compose]:visible",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "button[aria-label=Compose]:visible, button[title=Compose]:visible, button:has(.lucide-square-pen):visible",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      }
+    ],
+    "expect": {
+      "selector": "[role=alertdialog]:has-text(\"This part of the app could not open\") button:text-is(\"Reload\")",
+      "state": "visible"
+    }
+  }
+}

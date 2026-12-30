@@ -8,7 +8,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-vi.mock('../../i18n/index.js', () => ({ t: (k) => k }));
+vi.mock('../../i18n/index.js', async () => {
+  const en = (await import('../../i18n/locales/en.json')).default;
+  return { t: (k) => en[k] };
+});
 const { oauthSignInFailedMessage } = await import('../graphConfig.js');
 
 const SRC = join(__dirname, '..', '..');

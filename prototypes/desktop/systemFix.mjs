@@ -106,8 +106,8 @@ export default {
         '"Download a ZIP of the messages in your demo vault. Import restores a fictional sample into this browser."',
       );
       change(
-        'The browser demo downloads a JSON sample containing fictional vault messages. The desktop app writes a ZIP; this route never uses native file paths.',
-        'The ZIP contains a message list and copies of the messages saved in your demo vault.',
+        "t('settings.backup.restore.demoExport')",
+        '"The ZIP contains a message list and copies of the messages saved in your demo vault."',
       );
     } else return;
     return code;

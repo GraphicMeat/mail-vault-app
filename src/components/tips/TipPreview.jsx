@@ -13,7 +13,6 @@ import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { getAccountColor, getAccountInitial } from '../../utils/accountAvatar';
 import { getRowParties } from '../../utils/emailParser';
-import { displayText } from '../../utils/bidiText';
 import { cleanPreviewText } from '../../utils/previewText';
 import { isOutgoingMailboxName } from '../../utils/sentFolder';
 import { castRows } from '../../hooks/useQuickActionSamples';
@@ -30,6 +29,7 @@ import { CustomPaletteEditor } from '../settings/views/CustomPaletteEditor';
 import { GroupRowsPreview } from './GroupsSample';
 import { useAccountImages } from '../../hooks/useAccountImages';
 import { firstLetter } from '../../utils/firstLetter';
+import { subjectText } from '../../i18n/subjectText';
 
 // System folders by their special use, as the samples name and draw them.
 const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
@@ -114,7 +114,7 @@ export function useOwnPreviewData() {
       return {
         id: `${index}-${email.uid}`,
         sender: React.createElement(PartyNames, { parties: getRowParties(email) }),
-        subject: React.createElement(Private, { kind: 'text' }, displayText(email.subject, t('common.noSubject'))),
+        subject: React.createElement(Private, { kind: 'text' }, subjectText(email.subject)),
         snippet: snippet ? React.createElement(Private, { kind: 'text' }, snippet) : undefined,
         date: date && !Number.isNaN(date.getTime()) ? date : undefined,
         unread: !email.flags?.includes('\\Seen'),

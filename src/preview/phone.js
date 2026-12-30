@@ -11,7 +11,7 @@ import '../ui/mail/index.css';
 import { watchCameraSide, watchLateSize, watchPhoneViewport } from './phoneViewport';
 import { setDeviceModel, watchDuo } from '../mobile/duo';
 import { watchTapHaptics } from '../mobile/haptics';
-import { pickLocale } from '../mobile/i18n';
+import { loadMobileLocale, pickLocale, t } from '../mobile/i18n';
 import { watchSwipeBack, watchSystemBack } from './swipeBack';
 import { watchLongPress } from './longPress';
 import { watchDoubleClicks } from '../utils/doubleClickGuard';
@@ -72,9 +72,12 @@ async function boot(){
   if(import.meta.env.MV_PERF_GATE==='1')import('./deviceHooks').then(m=>m.runDeviceHooks(new URLSearchParams(location.search),log)).catch(error=>log({error:String(error)}));
   createRoot(document.getElementById('root')).render(React.createElement(AppErrorBoundary,null,React.createElement(App),React.createElement(AppAlerts),React.createElement(ShakeUndo)));
 }
-boot().catch(error=>{
+boot().catch(async error=>{
   console.error('Phone startup failed',error);
+  // The desktop catalog may be what failed; this one stands alone.
+  await loadMobileLocale();
   const splash=document.getElementById('splash');
   splash.querySelector('button').hidden=false;
-  splash.querySelector('h1').textContent='MailVault could not start.';
+  splash.querySelector('button').textContent=t('chunkError.reload');
+  splash.querySelector('h1').textContent=t('chunkError.startFailed');
 });

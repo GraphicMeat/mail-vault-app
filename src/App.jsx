@@ -592,7 +592,7 @@ function App() {
   // (`inert` would drop the focus Settings gives back when it closes).
   const covered = (showSettings && !settingsMinimized) || undefined;
   const settingsLayer = (
-    <ChunkErrorBoundary name="Settings">
+    <ChunkErrorBoundary name={tr('sidebar.settings')}>
     <Suspense fallback={null}>
       <AnimatePresence>
         {settingsMounted && (
@@ -691,7 +691,7 @@ function App() {
             </button>
           </div>}
 
-          <ChunkErrorBoundary name="Add account">
+          <ChunkErrorBoundary name={tr('sidebar.addAccount')}>
           <Suspense fallback={null}>
             <AnimatePresence>
               {showAccountModal && (
@@ -807,19 +807,19 @@ function App() {
       </div>
 
       <div className="contents" aria-hidden={covered}>
-      {insightsOpen && <ChunkErrorBoundary name="Insights"><Suspense fallback={<div className="flex-1 bg-mail-bg" />}>
+      {insightsOpen && <ChunkErrorBoundary name={tr('insights.title')}><Suspense fallback={<div className="flex-1 bg-mail-bg" />}>
         <InsightsPage onClose={closeInsights} onComposeReply={(mode, email) => setComposeState({mode,replyTo:email})} />
       </Suspense></ChunkErrorBoundary>}
-      {notesOpen && <ChunkErrorBoundary name="Notes to Self"><Suspense fallback={<div className="flex-1 bg-mail-bg" />}>
+      {notesOpen && <ChunkErrorBoundary name={tr('notes.title')}><Suspense fallback={<div className="flex-1 bg-mail-bg" />}>
         <NotesBoard onClose={closeNotes} onComposeReply={(mode, email) => setComposeState({mode,replyTo:email})} />
       </Suspense></ChunkErrorBoundary>}
-      {contactsOpen && <ChunkErrorBoundary name="Contacts"><Suspense fallback={<div className="flex-1 bg-mail-bg" />}>
+      {contactsOpen && <ChunkErrorBoundary name={tr('contacts.title')}><Suspense fallback={<div className="flex-1 bg-mail-bg" />}>
         <ContactsView onClose={closeContacts} onOpenMail={openMailFromSidebar} />
       </Suspense></ChunkErrorBoundary>}
       </div>
 
 
-      <ChunkErrorBoundary name="Add account">
+      <ChunkErrorBoundary name={tr('sidebar.addAccount')}>
       <Suspense fallback={null}>
         <AnimatePresence>
           {showAccountModal && (
@@ -835,7 +835,7 @@ function App() {
       </ChunkErrorBoundary>
 
       {/* Active (non-minimized) compose windows */}
-      <ChunkErrorBoundary name="Compose">
+      <ChunkErrorBoundary name={tr('sidebar.compose')}>
       <Suspense fallback={null}>
       <AnimatePresence>
         {composeWindows.filter(w => !w.minimized && !w.detached && canMountCompose(w)).map(w => (
@@ -987,7 +987,7 @@ function App() {
 
       {snoozeKeys && <SnoozePicker keys={snoozeKeys} onClose={() => setSnoozeKeys(null)} />}
 
-      <ChunkErrorBoundary name="Update">
+      <ChunkErrorBoundary name={tr('settings.behavior.updateTrackTitle')}>
       <Suspense fallback={null}>
         <AnimatePresence>
           {updateInfo && (
@@ -1000,7 +1000,7 @@ function App() {
       </Suspense>
       </ChunkErrorBoundary>
 
-      <ChunkErrorBoundary name="Keyboard shortcuts">
+      <ChunkErrorBoundary name={tr('settings.shortcuts.keyboardShortcuts')}>
       <Suspense fallback={null}>
         <AnimatePresence>
           {showShortcutsModal && (

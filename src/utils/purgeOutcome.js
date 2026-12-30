@@ -11,7 +11,7 @@ export function formatPurgeEverywhereOutcome(result) {
   const { deleted = 0, failed = 0, changed = 0, keptLocal = 0, queuedBackup = 0, needsResync = 0, copiesKept = 0, copiesUnchecked = false } = result;
   if (!failed && !changed && !keptLocal && !queuedBackup && !needsResync && !copiesKept && !copiesUnchecked) return null;
 
-  const clauses = [`${deleted} removed.`];
+  const clauses = [t('list.purgeRemoved', { count: deleted })];
   if (failed > 0) {
     clauses.push(t('list.deleteFailedOnServer', { count: failed }));
   }

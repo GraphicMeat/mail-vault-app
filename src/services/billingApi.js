@@ -14,7 +14,9 @@ let _rateLimitedUntil = 0; // timestamp
 class BillingRateLimitError extends Error {
   constructor(retryAfterSec) {
     const mins = Math.ceil(retryAfterSec / 60);
-    super(`Billing checked too often. Try again in ${mins > 1 ? mins + ' minutes' : retryAfterSec + ' seconds'}.`);
+    super(mins > 1
+      ? t('errors.billingRateLimitedMinutes', { count: mins })
+      : t('errors.billingRateLimitedSeconds', { count: retryAfterSec }));
     this.name = 'BillingRateLimitError';
     this.retryAfterMs = retryAfterSec * 1000;
     this.rateLimitedUntil = Date.now() + this.retryAfterMs;
@@ -58,7 +60,7 @@ async function billingFetch(endpoint, { ownLimit = false, ...options } = {}) {
     try { body = await res.json(); } catch {
       throw new Error(t('errors.billingHttp', { status: res.status, endpoint }));
     }
-    const err = new Error(body.message || body.error || `Billing request failed (${res.status}).`);
+    const err = new Error(body.message || body.error || t('errors.billingHttp', { status: res.status, endpoint }));
     err.status = res.status;
     err.code = body.error;
     throw err;

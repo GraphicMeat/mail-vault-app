@@ -1,5 +1,5 @@
 import { sanitizeForExport } from './exportSanitize';
-import { t as tr } from '../../i18n/index.js';
+import { getLocale, t as tr } from '../../i18n/index.js';
 import { EXPORT_CSS, EXPORT_WIDTH_PX, headerCardHtml, provenanceHtml, formatStamp, displayName } from './exportDocument';
 
 // The exported thread runs on almost nothing: <details> does the folding,
@@ -198,10 +198,10 @@ function railHtml(ordered) {
       <span><span class="mv-who">${esc(senderName(o.message.from))}</span><span class="mv-when">${esc(formatStamp(o.message.date))}</span></span>
     </a></li>`).join('\n');
   return `<nav class="mv-rail">
-  <p class="mv-rail-title">${ordered.length} message${ordered.length === 1 ? '' : 's'}</p>
+  <p class="mv-rail-title">${esc(tr('common.messageCount', { count: ordered.length }))}</p>
   <div class="mv-rail-actions">
-    <button type="button" data-mv-all="open">Unfold all</button>
-    <button type="button" data-mv-all="close">Fold all</button>
+    <button type="button" data-mv-all="open">${esc(tr('svc.exportHtml.unfoldAll'))}</button>
+    <button type="button" data-mv-all="close">${esc(tr('svc.exportHtml.foldAll'))}</button>
   </div>
   <ol class="mv-toc">
 ${items}
@@ -220,7 +220,7 @@ export function buildThreadDocument({ messages, bodies, heights, account, mailbo
   const participants = [...new Set(ordered.map(o => senderName(o.message.from)))].join(', ');
 
   return `<!doctype html>
-<html lang="en"><head>
+<html lang="${getLocale()}"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'self' data:">
@@ -233,7 +233,7 @@ ${single ? '' : railHtml(ordered)}
 <header class="mv-thread-head">
   <h1>${esc(threadSubject)}</h1>
   <div class="mv-thread-sub">${esc(participants)}</div>
-  <div class="mv-thread-sub">${ordered.length} message${single ? '' : 's'} &middot; ${esc(first)}${single ? '' : ` &ndash; ${esc(last)}`}</div>
+  <div class="mv-thread-sub">${esc(tr('common.messageCount', { count: ordered.length }))} &middot; ${esc(first)}${single ? '' : ` &ndash; ${esc(last)}`}</div>
 </header>
 ${ordered.map((o, i) => messageBlock(o.message, o.body, o.height, threadSubject, single, `mv-m${i + 1}`, o.atts)).join('\n')}
 ${provenanceHtml({ account, mailbox, messages: ordered.map(o => o.message), stats })}

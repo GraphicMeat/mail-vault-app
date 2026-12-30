@@ -55,7 +55,7 @@ export function LinkSafetyModal({ alert, onOpenAnyway, onCancel }) {
     >
       <div className="p-3 rounded-lg bg-mail-surface border border-mail-border">
         <div className="text-xs text-mail-text-muted mb-1">{t('linkSafety.linkTextSays')}</div>
-        <div className="text-sm font-mono text-mail-text break-all">{alert?.textContent || '(no text)'}</div>
+        <div className="text-sm font-mono text-mail-text break-all">{alert?.textContent || t('alert.link.noText')}</div>
         {textDomain && <div className="text-xs text-mail-success mt-0.5">{textDomain}</div>}
       </div>
 

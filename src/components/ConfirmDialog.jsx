@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
+import { useT } from '../i18n/index.js';
 
 /**
  * Reusable in-app confirmation dialog.
@@ -30,13 +31,16 @@ export function ConfirmDialog({
   onConfirm,
   title,
   description,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel: confirmText,
+  cancelLabel: cancelText,
   destructive = false,
   loading = false,
   portal = false,
   icon,
 }) {
+  const t = useT();
+  const confirmLabel = confirmText ?? t('settings.storage.confirm');
+  const cancelLabel = cancelText ?? t('common.cancel');
   return (
     <Dialog
       open={isOpen}

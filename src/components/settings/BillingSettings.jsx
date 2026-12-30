@@ -258,7 +258,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     : billingProfile.status === 'trialing' ? t('settings.billing.premiumTrial')
     : billingProfile.status === 'past_due' ? t('settings.billing.premiumPastDue')
     : billingProfile.status === 'canceled' ? t('settings.billing.canceled')
-    : billingProfile.status || 'Unknown';
+    : billingProfile.status || t('insights.unknown');
 
   // Load client info once
   useEffect(() => { getClientInfo().then(info => { clientInfoRef.current = info; }); }, []);
@@ -424,7 +424,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       // this lands while they are looking at anything but this tab.
       setSignInNotice(dropped);
       setBillingEmail('');
-      notify('MailVault Premium is no longer active', dropped);
+      notify(t('settings.billing.noLongerActive'), dropped);
       if (!inStore) loadPricing(result.customerEmail || email);
       return;
     }

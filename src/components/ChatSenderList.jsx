@@ -19,6 +19,7 @@ import { viewOwnAddresses } from '../stores/slices/unifiedHelpers';
 import { useT } from '../i18n/index.js';
 import { Private } from './privacy/Private';
 import { MailSourceFilter } from './sidebar/FolderSelector';
+import { subjectText } from '../i18n/subjectText';
 
 const INITIAL_VISIBLE = 50;
 const LOAD_MORE_COUNT = 50;
@@ -168,6 +169,7 @@ export function ChatSenderList({ onSelectSender, onOpenMail }) {
 }
 
 const SenderRow = memo(function SenderRow({ correspondent, onClick }) {
+  const t = useT();
   const avatarColor = getAvatarColor(correspondent.email);
   const initials = getInitials(correspondent.name, correspondent.email);
 
@@ -201,7 +203,7 @@ const SenderRow = memo(function SenderRow({ correspondent, onClick }) {
           <span className="min-w-0 text-sm text-mail-text-muted flex items-center gap-1">
             {(() => { const sa = getSenderAlertLevel(correspondent.emails); return sa ? <SenderAlertIcon level={sa.level} email={sa.email} size={12} /> : null; })()}
             <LinkAlertIcon level={getLinkAlertLevel(correspondent.emails)} size={12} alerts={getAlertsForEmails(correspondent.emails, useMailStore.getState())} />
-            <span className="truncate"><Private kind="text">{correspondent.lastMessage?.subject || 'No messages'}</Private></span>
+            <span className="truncate"><Private kind="text">{correspondent.lastMessage ? subjectText(correspondent.lastMessage.subject) : t('chat.noMessages')}</Private></span>
           </span>
 
           {correspondent.unreadCount > 0 && (

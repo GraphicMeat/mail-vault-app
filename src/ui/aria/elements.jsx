@@ -30,6 +30,7 @@ import {
   TextArea,
 } from 'react-aria-components';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { t } from '../../i18n/index.js';
 
 // React Aria hands no drag handler on: a file dragged over compose has to reach it.
 const Dialog = forwardRef(function DropDialog(props, ref) {
@@ -61,7 +62,7 @@ export const progress = forwardRef(function Progress(
         <ProgressBar
           {...props}
           ref={ref}
-          aria-label={props['aria-label'] || 'Progress'}
+          aria-label={props['aria-label'] || t('common.progress')}
           minValue={Number(min ?? 0)}
           maxValue={Number(max ?? 100)}
           value={Number(value ?? 0)}
@@ -230,7 +231,7 @@ export const select = function ReviewSelect({
           aria-label={
             label ||
             title ||
-            (labelledBy ? undefined : String(current?.children || name || 'Options'))
+            (labelledBy ? undefined : String(current?.children || name || t('common.options')))
           }
           aria-labelledby={labelledBy}
           selectedKey={key}

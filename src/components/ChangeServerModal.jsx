@@ -216,7 +216,7 @@ export default function ChangeServerModal() {
       setFolders(gathered);
       setStep(nextStepAfterVerify(gathered));
     } catch (err) {
-      const message = typeof err === 'string' ? err : err?.message || 'Verification failed';
+      const message = typeof err === 'string' ? err : err?.message || tr('changeServer.verificationFailed');
       setVerifyError(classifyVerifyError(message));
     } finally {
       setBusyLeg(null);

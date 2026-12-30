@@ -65,6 +65,7 @@ import { isBackedUp as isEmailBackedUp } from './email/MessageStateIcon';
 import { applyFlagToKeys, purgeEverywhereReporting } from '../services/workflows/messageMutations';
 import { captureBulkScope } from '../services/bulkSelection.js';
 import { startThreadReadTimer, cancelThreadReadTimers } from '../services/workflows/threadReadTimer';
+import { subjectText } from '../i18n/subjectText';
 
 // The bubble's own document: transparent, tinted per side, no Dark Reader.
 // Exported so the alternative renderer and the parity harness draw this exact
@@ -269,7 +270,7 @@ export function ChatBubbleView({ correspondent, threadId, threadsMap, userEmail,
 
         <div className="flex-1 min-w-0">
           <h2 className="text-sm font-semibold text-mail-text truncate leading-tight">
-            <Private kind="text">{topic.subject}</Private>
+            <Private kind="text">{subjectText(topic.subject)}</Private>
           </h2>
           <p className="text-[11px] text-mail-text-muted truncate leading-tight">
             <Private kind="name">{correspondentName(correspondent)}</Private> &middot; {t('common.messageCount', { count: topic.emails.length })}
@@ -838,7 +839,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
                 )
               ) : (
                 <div className="whitespace-pre-wrap break-words text-sm">
-                  <AddressText text={mergedEmail.text || mergedEmail.textBody || '(No text content)'} accountId={mergedEmail?._accountId} />
+                  <AddressText text={mergedEmail.text || mergedEmail.textBody || t('email.noContent')} accountId={mergedEmail?._accountId} />
                 </div>
               )}
             </div>
@@ -876,7 +877,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
                         fromUser ? 'text-white/60 hover:text-white' : 'text-mail-text-muted hover:text-mail-accent-text'
                       }`}
                     >
-                      {sigExpanded ? '\u25BE Hide signature' : '\u25B8 Show signature'}
+                      {sigExpanded ? `\u25BE ${t('util.iframeQuoteFolding.hideSignature')}` : `\u25B8 ${t('util.iframeQuoteFolding.showSignature')}`}
                     </button>
                     {sigExpanded && (
                       <div className={`mt-1 text-xs whitespace-pre-wrap opacity-60 ${
@@ -898,7 +899,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
                         : 'text-mail-text-muted hover:text-mail-accent-text bg-mail-surface border-mail-border'
                     }`}
                   >
-                    {quotesExpanded ? '\u25BE Hide quoted text' : '\u22EF'}
+                    {quotesExpanded ? `\u25BE ${t('util.iframeQuoteFolding.hideQuotedText')}` : '\u22EF'}
                   </button>
                   {quotesExpanded && (
                     <div className={`mt-1 border-l-2 pl-2 ${
