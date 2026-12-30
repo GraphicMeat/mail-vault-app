@@ -258,7 +258,6 @@
     "setting/settings.security.linkSafetyScanning",
     "setting/settings.shortcuts.enableKeyboardShortcuts",
     "setting/settings.storage.addCleanupRule",
-    "setting/settings.storage.advancedCustomStorageFolder",
     "setting/settings.storage.dangerZone",
     "setting/settings.storage.downloadMode",
     "setting/settings.storage.formatLabel",

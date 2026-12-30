@@ -248,7 +248,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
       </div>
     ) : (
       <div className="py-3 text-sm text-mail-text-muted italic">
-        <AddressText text={email.text || email.textBody || email.snippet || email.subject || 'No content available'} accountId={email?._accountId} readOnly={readOnly} />
+        <AddressText text={email.text || email.textBody || email.snippet || email.subject || t('email.noContent')} accountId={email?._accountId} readOnly={readOnly} />
       </div>
     );
   }
@@ -281,7 +281,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
               className="w-full border-0"
               style={{ minHeight: '100px', display: 'block', maxWidth: '100%' }}
               sandbox="allow-same-origin allow-popups allow-scripts"
-              title={`Email from ${pa(getSenderName(email), 'name')}`}
+              title={t('email.fromTitle', { name: pa(getSenderName(email), 'name') })}
             />
           )}
         </div>
@@ -444,7 +444,7 @@ const ThreadEmailItem = React.memo(function ThreadEmailItem({ email, thread = nu
         setRawError(error);
       } catch (err) {
         console.error('[ThreadEmailItem] Failed to load raw source:', err);
-        setRawError('Could not read this message from the vault.');
+        setRawError(t('email.vaultReadFailed'));
       } finally {
         setLoadingRaw(false);
       }

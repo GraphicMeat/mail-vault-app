@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { pgpListKeys, pgpImportKey, pgpRemoveKey } from '../../services/api';
 import { useT } from '../../i18n/index.js';
 import { pgpErrorKey } from '../../utils/pgpErrors.js';
+import { pgpKeyText } from '../../utils/keyFiles.js';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { EncryptionView } from './views/EncryptionView';
 import { SmimeSettings } from './SmimeSettings';
@@ -49,7 +50,7 @@ export function EncryptionSettings() {
   const pickFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (file) setArmored(await file.text());
+    if (file) setArmored(await pgpKeyText(file));
   };
 
   return (

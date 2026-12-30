@@ -7,7 +7,7 @@ import { useMessageListStore } from "../stores/messageListStore";
 import { useSearchStore } from "../stores/searchStore";
 import { MoveToFolderDropdown } from "./MoveToFolderDropdown";
 import { SnoozePicker } from "./SnoozePicker";
-import { serverDeleteClause, describeReaderDelete, describeVaultRemoval } from "../utils/custodyCopy";
+import { phonePurgeClause, serverDeleteClause, describeReaderDelete, describeVaultRemoval } from "../utils/custodyCopy";
 import { serverDeleteDispositionOf } from "../utils/deleteDisposition";
 import { useTagStore } from '../stores/tagStore';
 import { useMailStore } from "../stores/mailStore";
@@ -148,7 +148,7 @@ export function SelectionActionBar() {
     } catch (e) {
       console.error("Selection action failed:", e);
       if (report) {
-        useMailStore.setState({ error: t(report, { err: e?.message || e }) });
+        useMailStore.setState({ error: t(report, { err: tErr(e) }) });
       }
     }
   };
@@ -344,7 +344,9 @@ export function SelectionActionBar() {
       (email.source === "local-only" || email._origin === "local-only"))),
     everywhere: () => ({
       title: t("rowMenu.deleteEverywhere"),
-      description: withArchiveNote(t("selection.deleteServerVaultBackupDrive", { deleteScope })),
+      description: withArchiveNote(phonePurgeClause()
+        ? t("selection.deleteServer2", { deleteScope, vaultClause: phonePurgeClause() })
+        : t("selection.deleteServerVaultBackupDrive", { deleteScope })),
       confirmLabel: t("rowMenu.deleteEverywhere"),
     }),
     server: () => ({

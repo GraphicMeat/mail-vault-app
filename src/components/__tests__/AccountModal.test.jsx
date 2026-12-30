@@ -798,3 +798,13 @@ describe('AccountModal — going back for another provider', () => {
     expect(password().value).toBe('');
   });
 });
+
+// Proton Mail Bridge listens on the computer it runs on: a phone has nothing to reach at 127.0.0.1.
+describe('AccountModal: Proton Mail Bridge', () => {
+  afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
+  it.each([[false, 1], [true, 0]])('on a phone: %s, tiles: %i', (phone, tiles) => {
+    if (phone) vi.stubEnv('ARIA_PHONE', true);
+    render(<AccountModal onClose={vi.fn()} onSuccess={vi.fn()} />);
+    expect(screen.queryAllByText(/^Proton/)).toHaveLength(tiles);
+  });
+});

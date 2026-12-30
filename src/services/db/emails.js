@@ -548,25 +548,20 @@ export async function getAllLocalEmails(accountId, mailboxes = []) {
   }
 }
 
+/** Rejects when the copy is still there: the caller must not show it as gone. */
 export async function deleteLocalEmail(localId) {
   await initDB();
   const parsed = parseLocalId(localId);
   if (!parsed) {
-    // Silent no-op here reads as "delete succeeded" all the way up to the row.
-    console.warn('[db.js] deleteLocalEmail: unparseable local id', localId);
-    return;
+    throw new Error(`deleteLocalEmail: unparseable local id ${localId}`);
   }
   if (!invoke) return;
 
-  try {
-    await invoke('maildir_delete', {
-      accountId: parsed.accountId,
-      mailbox: parsed.mailbox,
-      uid: parseInt(parsed.uid, 10),
-    });
-  } catch (error) {
-    console.warn('[db.js] Failed to delete email:', error);
-  }
+  await invoke('maildir_delete', {
+    accountId: parsed.accountId,
+    mailbox: parsed.mailbox,
+    uid: parseInt(parsed.uid, 10),
+  });
 }
 
 export async function isEmailSaved(accountId, mailbox, uid) {
@@ -661,23 +656,19 @@ export async function exportEmail(localId, subject) {
 
 // --- Storage usage ---
 
+/** Rejects when the count fails: a zero there reads as lost mail. */
 export async function getStorageUsage() {
   await initDB();
   if (!invoke) return { totalMB: 0, totalBytes: 0, emailCount: 0, emailsSizeMB: 0, headersSizeMB: 0 };
-
-  try {
-    const stats = await invoke('maildir_storage_stats', { accountId: null });
-    return {
-      totalMB: stats.totalMB,
-      totalBytes: stats.totalBytes,
-      emailCount: stats.emailCount,
-      vaultCount: stats.vaultCount,
-      emailsSizeMB: stats.totalMB,
-      headersSizeMB: 0
-    };
-  } catch {
-    return { totalMB: 0, totalBytes: 0, emailCount: 0, emailsSizeMB: 0, headersSizeMB: 0 };
-  }
+  const stats = await invoke('maildir_storage_stats', { accountId: null });
+  return {
+    totalMB: stats.totalMB,
+    totalBytes: stats.totalBytes,
+    emailCount: stats.emailCount,
+    vaultCount: stats.vaultCount,
+    emailsSizeMB: stats.totalMB,
+    headersSizeMB: 0
+  };
 }
 
 // --- Search ---

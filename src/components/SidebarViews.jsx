@@ -4,6 +4,7 @@ import { FolderIcon } from './FolderTree';
 import { useViewStore, viewLabel, viewFolderLabel } from '../stores/viewStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useT } from '../i18n/index.js';
+import { formatCount } from '../utils/formatCount';
 import { ViewIcon } from './ViewIcon';
 import { FoldChevron } from './sidebar/AccountRows';
 import { SectionFold } from './sidebar/SectionFold';
@@ -12,13 +13,16 @@ import { sidebarSelection } from '../utils/sidebarSelection';
 /// A view's or a view folder's badge, per `viewCountMode`: unread in the
 /// accounts' own badge (none at zero), the total in muted digits, or
 /// `unread/total` in the badge (the total alone when nothing is unread).
+/// The unread badge says in its tooltip that it is unread, and of how many: the list shows them all.
 function ViewCount({ mode = 'unread', total, unread, testId }) {
+  const t = useT();
   const cap = n => n > 99 ? '99+' : n;
   if (mode === 'total' || (mode === 'both' && !unread)) {
     return total ? <span className="sidebar-view-count" data-testid={testId}>{total}</span> : null;
   }
   if (!unread) return null;
-  return <span className="sidebar-unread-count" data-testid={testId}>{mode === 'both' ? `${cap(unread)}/${cap(total)}` : cap(unread)}</span>;
+  const says = t('views.unreadOfTotal', { unread: formatCount(unread), total: formatCount(Math.max(total || 0, unread)) });
+  return <span className="sidebar-unread-count" data-testid={testId} title={says}>{mode === 'both' ? `${cap(unread)}/${cap(total)}` : cap(unread)}</span>;
 }
 
 /// Saved views, pinned above the accounts: a view carries its account scope as

@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react';
-import { PREMIUM_FEATURES } from '../../data/premiumFeatures.js';
+import { soldFeatures } from '../../data/premiumFeatures.js';
 import { useT, getLocale } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { Dialog } from '../ui/Dialog';
@@ -36,8 +36,9 @@ export function PremiumGallery() {
   const [index, setIndex] = useState(0);
   const [zoomed, setZoomed] = useState(false);
 
-  const count = PREMIUM_FEATURES.length;
-  const feature = PREMIUM_FEATURES[index];
+  const features = soldFeatures();
+  const count = features.length;
+  const feature = features[index];
   const url = shotUrl(feature.shot, locale);
   const Icon = feature.icon;
 
@@ -52,7 +53,7 @@ export function PremiumGallery() {
           column: a little height, fixed while browsing, so Continue still
           never moves. */}
       <div className="premium-gallery-tiles space-y-1">
-        {PREMIUM_FEATURES.map((f, i) => {
+        {features.map((f, i) => {
           const TileIcon = f.icon;
           const active = i === index;
           return (

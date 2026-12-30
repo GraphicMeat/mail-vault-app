@@ -150,8 +150,8 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
   const premium = (await rpc('mobile.premium.status', {}).catch(() => null))?.premium === true;
   const count = premium ? Math.min(5, Math.max(1, Math.floor(prefs.searchMailboxConcurrency || 3))) : 1;
   const rows = new Map();
-  let errors = 0,
-    sources = 0;
+  const failed = new Map();
+  let sources = 0;
   const newest = () => [...rows.values()].sort((a, b) => b.dateMs - a.dateMs);
   async function collect(target, server) {
     let found = [];
@@ -185,10 +185,11 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
   async function worker(queue, server) {
     if (server ? location === 'local' : location === 'server') return;
     while (active() && queue.length) {
+      const target = queue.shift();
       try {
-        await collect(queue.shift(), server);
+        await collect(target, server);
       } catch {
-        errors++;
+        failed.set(`${target.accountId}|${target.folder}`, target);
       }
     }
   }
@@ -222,7 +223,7 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
   const error =
     location === 'server' && !askable
       ? 'mobile.search.serverWords'
-      : errors
+      : failed.size
         ? sources
           ? 'mobile.search.partial'
           : 'search.allSourcesFailed'
@@ -230,5 +231,5 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
   const sorted = newest();
   // `matched` is what was read, a floor once a folder was cut at the limit.
   const coverage = sorted.length > SEARCH_LIMIT ? { matched: sorted.length, shown: SEARCH_LIMIT } : null;
-  return { rows: sorted.slice(0, SEARCH_LIMIT), error, definition: define(), coverage, closeMatch };
+  return { rows: sorted.slice(0, SEARCH_LIMIT), error, failed: [...failed.values()], definition: define(), coverage, closeMatch };
 }

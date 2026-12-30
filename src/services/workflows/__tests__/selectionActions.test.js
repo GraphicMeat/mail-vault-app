@@ -1856,6 +1856,43 @@ describe('removeLocalEmail keeps the known archived set on a failed read (I-5)',
   });
 });
 
+describe('a vault delete that failed is not shown as done', () => {
+  const archived = () => {
+    primeStore([], []);
+    const rows = [1, 2].map(uid => ({ uid, _accountId: ACCOUNT.id, _mailbox: 'INBOX' }));
+    const ids = () => new Set([1, 2].map(uid => `${ACCOUNT.id}:INBOX:${uid}`));
+    useMailStore.setState({ localEmails: rows, savedEmailIds: ids(), archivedEmailIds: ids() });
+    // The vault is out of reach, so the reads after it answer "unknown".
+    mockGetSavedEmailIds.mockResolvedValue(null);
+    mockGetArchivedEmailIds.mockResolvedValue(null);
+    mockGetLocalEmails.mockResolvedValue(null);
+    return ids();
+  };
+  const refused = new Error('E_VAULT_UNAVAILABLE: Mail storage folder unavailable: the folder is not reachable');
+
+  it('one mail: the caller hears of it, custody and the row stay', async () => {
+    const ids = archived();
+    mockDeleteLocalEmail.mockRejectedValueOnce(refused);
+    await expect(removeLocalEmailWorkflow(1)).rejects.toThrow('E_VAULT_UNAVAILABLE');
+    expect(mockRemoveFromLocalIndex).not.toHaveBeenCalled();
+    expect(useMailStore.getState().archivedEmailIds).toEqual(ids);
+    expect(useMailStore.getState().localEmails.map(e => e.uid)).toEqual([1, 2]);
+  });
+
+  it('many: the other folders are still done, then the caller hears of it', async () => {
+    const ids = archived();
+    useMailStore.setState({ accounts: [ACCOUNT, OTHER_ACCOUNT] });
+    mockSend.mockImplementationOnce(async () => { throw refused; });
+    await expect(removeLocalEmailsWorkflow([
+      { uid: 1, location: { accountId: ACCOUNT.id, mailbox: 'INBOX' } },
+      { uid: 5, location: { accountId: OTHER_ACCOUNT.id, mailbox: 'Sent' } },
+    ])).rejects.toThrow('E_VAULT_UNAVAILABLE');
+    expect(mockSend.mock.calls.filter(([cmd]) => cmd === 'maildir_delete_many')).toHaveLength(2);
+    expect(useMailStore.getState().archivedEmailIds).toEqual(ids);
+    expect(useMailStore.getState().localEmails.map(e => e.uid)).toEqual([1, 2]);
+  });
+});
+
 describe('removeLocalEmail resolves one exact local copy', () => {
   it('uses explicit account and mailbox when raw UIDs collide, and preserves spanning unions', async () => {
     primeStore([], []);

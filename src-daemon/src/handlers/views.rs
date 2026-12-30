@@ -15,7 +15,7 @@ use std::sync::Arc;
 use app_db::views::{self, View, ViewDef};
 use mailvault_core::search_index::query::{newest_page, PageKey, SearchRequest, MAX_LIMIT};
 // What a view asks the index, worked out in core so the phone engine asks the same.
-use mailvault_core::view_eval::{definition, filter_keys, own_addresses, request_for, ViewAccount as Account};
+use mailvault_core::view_eval::{definition, filter_keys, own_addresses, request_for, HidePicks, ViewAccount as Account};
 use std::collections::HashMap;
 
 /// One message a search put on screen.
@@ -391,7 +391,7 @@ fn answer(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Valu
                 .get("viewIds")
                 .map(|ids| serde_json::from_value(ids.clone()).map_err(|e| format!("viewIds: {e}")))
                 .transpose()?;
-            let picks = Picks {
+            let picks = HidePicks {
                 default: picked,
                 by_account: optional_param(params, "viewIdsByAccount")?,
                 by_mailbox: optional_param(params, "viewIdsByMailbox")?,
@@ -1366,48 +1366,6 @@ async fn label_copies(state: &Arc<DaemonState>, account: &Account, asked: &[At])
 /// Uids per custody lock hold in `hidden_members`.
 const HIDDEN_MEMBERS_UNIT: usize = 900;
 
-/// The views picked to hide: `default` everywhere (None is every view), an
-/// account's own pick in place of it in that account, and a folder's own pick
-/// in place of both in that folder. `[]` hides nothing where it applies.
-struct Picks {
-    default: Option<Vec<String>>,
-    by_account: HashMap<String, Vec<String>>,
-    by_mailbox: HashMap<String, HashMap<String, Vec<String>>>,
-}
-
-impl Picks {
-    fn names_anywhere(&self, view: &str) -> bool {
-        let named = |ids: &Vec<String>| ids.iter().any(|id| id == view);
-        self.default.as_ref().is_none_or(named)
-            || self.by_account.values().any(named)
-            || self.by_mailbox.values().flat_map(HashMap::values).any(named)
-    }
-
-    /// The pick that holds in this account's folders that have none of their own.
-    fn in_account(&self, view: &str, account: &str) -> bool {
-        match self.by_account.get(account) {
-            Some(ids) => ids.iter().any(|id| id == view),
-            None => self.default.as_ref().is_none_or(|ids| ids.iter().any(|id| id == view)),
-        }
-    }
-
-    /// Whether `view` can hide anything in `account` at all.
-    fn runs_for(&self, view: &str, account: &str) -> bool {
-        self.in_account(view, account)
-            || self
-                .by_mailbox
-                .get(account)
-                .is_some_and(|boxes| boxes.values().any(|ids| ids.iter().any(|id| id == view)))
-    }
-
-    fn in_mailbox(&self, view: &str, account: &str, mailbox: &str) -> bool {
-        match self.by_mailbox.get(account).and_then(|boxes| boxes.get(mailbox)) {
-            Some(ids) => ids.iter().any(|id| id == view),
-            None => self.in_account(view, account),
-        }
-    }
-}
-
 /// An optional map parameter: absent or null is empty.
 fn optional_param<T: serde::de::DeserializeOwned + Default>(params: &Value, key: &str) -> Result<T, String> {
     match params.get(key) {
@@ -1430,7 +1388,7 @@ fn hidden_members(
     all: &[View],
     accounts: &[Account],
     keys: &HashMap<String, HashMap<String, Vec<String>>>,
-    picks: &Picks,
+    picks: &HidePicks,
 ) -> Result<Value, String> {
     use std::collections::{BTreeMap, BTreeSet};
     let unavailable = || serde_json::json!({ "available": false, "members": {} });

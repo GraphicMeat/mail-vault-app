@@ -83,6 +83,9 @@ export function AccountListView({ accounts, drilldown = false, selectedId, onSel
           {account.oauth && (
             <Shield size={12} className="text-mail-accent-text flex-shrink-0" />
           )}
+          {account.failing && (
+            <AlertCircle size={13} className="text-mail-warning flex-shrink-0" aria-label={t('sidebar.connectionProblem')} />
+          )}
           {account.hidden && (
             <EyeOff size={12} className="text-mail-text-muted flex-shrink-0" />
           )}
@@ -695,7 +698,7 @@ export function AccountAdvancedView({ colors, color, onColor, onResetColor, pict
         </h4>
 
         <p className="text-sm text-mail-text-muted mb-4">
-          {t('settings.accounts.removingDeletesEverythingLocal')}
+          {t('settings.accounts.removeAccountExplanation')}{!import.meta.env.ARIA_PHONE && ` ${t('settings.storage.backupFolderStays')}`}
         </p>
         <Button variant="dangerTint"
           onClick={onRemove}

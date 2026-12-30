@@ -206,6 +206,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   const [removingClientId, setRemovingClientId] = useState(null);
   const [cooldownRemaining, setCooldownRemaining] = useState(0);
   const [pricing, setPricing] = useState(null); // { currency, currencySource, plans: [...] }
+  // The server knows who had the trial already: offered only where it says so.
+  const trialDays = pricing?.plans?.find(p => p.trialEligible && p.trialDays)?.trialDays || null;
   const [pricingLoading, setPricingLoading] = useState(false);
   const [pricingError, setPricingError] = useState(null);
   // Why the last sign-in granted nothing; on open, that a 2.25.0 address sign-in needs the code.
@@ -344,7 +346,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         setShowingCached(false);
 
         if (result.replacedClient) {
-          setReplacedNotice(`Replaced device "${result.replacedClient.clientName || result.replacedClient.clientId}" to make room.`);
+          setReplacedNotice(t('settings.billing.replacedDevice', { device: result.replacedClient.clientName || result.replacedClient.clientId }));
           setTimeout(() => setReplacedNotice(null), 8000);
         }
 
@@ -354,7 +356,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           setRateLimitMsg(e.message);
           setSyncError(null);
         } else {
-          setSyncError(e.message || 'Could not reach billing server.');
+          setSyncError(e.message || t('settings.billing.serverUnreachable'));
           setRateLimitMsg(null);
         }
         const currentProfile = useSettingsStore.getState().billingProfile;
@@ -591,7 +593,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       }
       const { url } = await createPortalSession(customerId, billingEmail);
       await openInBrowser(url);
-    } catch (e) { setSyncError(e.message || 'Could not open billing portal.'); }
+    } catch (e) { setSyncError(e.message || t('settings.billing.portalFailed')); }
   };
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -608,7 +610,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       }
     } catch (e) {
       console.warn('[BillingSettings] Unregister failed during logout:', e.message);
-      warning = 'Could not release the device seat. This device may still count toward your device limit until the subscription syncs.';
+      warning = t('settings.billing.seatNotReleased');
     }
     // Always clear local state regardless of server call success
     void stopSigninWatch();
@@ -633,7 +635,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     try {
       const result = await unregisterBillingClient({ customerId, email: billingEmail, clientId });
       setBillingProfile({ ...billingProfile, ...result });
-    } catch (e) { setSyncError(e.message || 'Could not remove device.'); }
+    } catch (e) { setSyncError(e.message || t('settings.billing.removeDeviceFailed')); }
     finally { setRemovingClientId(null); }
   };
 
@@ -780,10 +782,10 @@ export function BillingSettings({ onNavigate, onReportBug }) {
               <Monitor size={12} />
               <span>{t('settings.billing.up5DevicesPerSubscription')}</span>
             </div>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-mail-accent/10 text-mail-accent-text">
+            {trialDays && <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-mail-accent/10 text-mail-accent-text">
               <Shield size={12} />
-              <span>{t('settings.billing.fourteenDayFreeTrial')}</span>
-            </div>
+              <span>{t('settings.billing.fourteenDayFreeTrial', { days: trialDays })}</span>
+            </div>}
           </div>
         </div>
       )}
@@ -903,8 +905,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           <div>
             <p className="text-xs font-semibold text-mail-text-muted uppercase tracking-wide mb-2">{t('settings.billing.free')}</p>
             <ul className="space-y-2">
-              {[[Mail, 'Read, search, compose emails'], [HardDrive, 'Local email caching & archive'],
-                [Shield, 'Manual backup & export'], [CreditCard, 'Templates, notifications, security']].map(([Icon, text]) => (
+              {[[Mail, t('settings.billing.freeMail')], [HardDrive, t('settings.billing.freeVault')],
+                [Shield, t('settings.billing.freeBackup')], [CreditCard, t('settings.billing.freeRest')]].map(([Icon, text]) => (
                 <li key={text} className="flex items-start gap-2 text-xs text-mail-text">
                   <Icon size={12} className="text-mail-text-muted mt-0.5 flex-shrink-0" />{text}
                 </li>
@@ -914,9 +916,9 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           <div>
             <p className="text-xs font-semibold text-mail-accent-text uppercase tracking-wide mb-2">{t('common.premium')}</p>
             <ul className="space-y-2">
-              {[[Clock, 'Scheduled automatic backups'], [CheckCircle2, 'Backup health & status management'],
-                [ArrowLeftRight, 'Cross-account mailbox migration'], [Trash2, 'Auto-cleanup rules'],
-                [ImageDown, 'Export emails as image or HTML']].map(([Icon, text]) => (
+              {[[Clock, t('premium.backupSchedule.title')], [CheckCircle2, t('premium.backupHealth.title')],
+                [ArrowLeftRight, t('premium.migration.title')], [Trash2, t('premium.autoCleanup.title')],
+                [ImageDown, t('premium.exportImage.title')]].map(([Icon, text]) => (
                 <li key={text} className="flex items-start gap-2 text-xs text-mail-text">
                   <Icon size={12} className="text-mail-accent-text mt-0.5 flex-shrink-0" />{text}
                 </li>
@@ -943,8 +945,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         onClose={() => !logoutLoading && setShowLogoutConfirm(false)}
         onConfirm={handleBillingLogout}
         title={t('settings.billing.signOutPremium')}
-        description="This will release the device seat and lock premium features on this device until you sign in again. Your subscription itself is not affected."
-        confirmLabel="Sign Out"
+        description={t('settings.billing.signOutHint')}
+        confirmLabel={t('settings.billing.signOut')}
         destructive
         loading={logoutLoading}
       />

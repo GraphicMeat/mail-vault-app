@@ -12,6 +12,25 @@
 - Changed: "Blocked" on a contact is now "Don't suggest when writing", which is what it does: the person no longer shows up when you type a recipient. It never stopped their mail.
 - Fixed: Settings > Portable on a Mac let you choose a drive before it said that only the Windows version can be copied to one. It now says so first.
 - Fixed: notifications held back by a Focus session were lost when you quit MailVault. They now arrive when the session is over.
+- Changed: Settings > Storage tells the real state of your vault instead of a green "stored securely" that never changed. When emails cannot be counted it says so, and no longer shows 0.
+- Changed: "Empty the vault" is now "Erase everything on this device". It and Remove account say what happens to the vault, the server and the backup folder.
+- Changed: accounts that are not open show when they were last checked, or that there is a connection problem.
+- Changed: Email Cleanup says when nothing is sorted yet and offers to start. Its Archive button is now "Save and delete from server", because that is what it does.
+- Changed: on the phone, what only the desktop app can do stands on one page, "More on desktop", and the text no longer talks about a dock or a computer. The line under the list says how much mail is on this phone.
+- Changed: plainer names: "Keep everything (Hoarder)", "Search index only" and "Background helper".
+- Changed: search on the phone names the folders it could not search and offers Retry. A long subject shows three lines; tap it for the rest.
+- Changed: Insights says how many of your emails its numbers cover, and a saved view's count says it is unread mail. The daily limit says at what time it ends.
+- Changed: with English chosen, days and months are in English, in the order your region writes them.
+- Changed: messages about import, export and logs open in MailVault's own window. Status messages on the desktop no longer cover Reply or attachments, and a failed send shows the server's words under Details only.
+- Fixed: clearing downloaded mail, deleting mail from a previous server and Move to Spam failed without a word. They now say what went wrong.
+- Fixed: many texts were left in English in the other languages: migration, billing, data usage, logs, bulk operations and more.
+- Fixed: the trial text always said 14 days, also to people who had used their trial.
+- Removed: the custom storage folder in Settings > Storage. It moved nothing. To move your vault, use Settings > Backup & Restore.
+- Fixed: "Stop backup" also stopped every later automatic backup until MailVault was restarted, while the switch still said on. It now ends the backups that are running or waiting, and the next one starts at its scheduled time, which the account's card shows.
+- Fixed: when an email could not be removed from your vault, it left the list as if it was gone. MailVault now says that it failed and keeps the email in the list.
+- Fixed: an OpenPGP key in a binary .gpg or .pgp file could not be imported.
+- Fixed: deleting an email from the server for good said it cannot be undone, although "Deleted emails" keeps a copy for a while. The question now says so.
+- Fixed: messages that named a model download that does not exist, a wrong place in Settings for S/MIME certificates, and "this Mac" on Windows and Linux.
 - New: choose where each saved view notifies: Both, Desktop, Mobile or None, under Settings > Mail preferences > Notifications, on the computer and the phone. Copying your settings to another device takes the choices along.
 - Fixed: an account whose notifications are off, or in its quiet hours, could still notify when a Focus session on the computer ended.
 - Fixed: in languages other than English, date and time ranges in search, bulk operations, saved views and quiet hours were labelled "sender" and "recipient" instead of start and end.
@@ -600,6 +619,13 @@
 - Fixed: on Android, no notification came at the time a snoozed email was due. It now does, though Android can deliver it later while the phone sleeps.
 - Fixed: on the phone, an email back from snooze kept showing its old wake time until the app was started again.
 - Fixed: on the phone, an email can be snoozed on a mail server that allows no Snoozed folder, as on the computer.
+- New: on the phone, an Outlook account can switch from Microsoft Graph to IMAP, under Settings > Accounts > the account > Connection.
+- Fixed: on the phone, an account signed in with Google or Microsoft that asked to be signed in again had no button for it. Reconnect is now under Settings > Accounts > the account > Connection.
+- Fixed: the phone refused a user name that is not an email address when you added an account, also from a computer's QR code. For a JMAP account it ignored the Username you typed.
+- Changed: the phone no longer offers Proton Mail Bridge, which runs on a computer and cannot be reached from a phone. The QR code on the computer now names such an account as left out.
+- Fixed: on the phone, "Hide view mail" ignored the views you picked for one account or one folder.
+- Fixed: on the phone, tags that Auto Tag gives new mail, and its progress over older mail, showed only after the app was opened again.
+- Fixed: the phone said a delete cannot be undone, although Deleted emails keeps a copy for a while. It now says so. The explanation of the vault sign no longer speaks of a disk.
 
 ## [2.28.2] - 2026-12-25
 

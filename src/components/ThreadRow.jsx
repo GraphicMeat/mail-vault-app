@@ -167,7 +167,7 @@ export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelect
       */}
       <div className="flex-1 min-w-[140px] flex items-center gap-2">
         <span data-testid="row-subject" dir="auto" className={`flex-1 min-w-0 truncate ${hasUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
-          <Private kind="text">{displayText(thread.subject, '(No subject)')}</Private>
+          <Private kind="text">{displayText(thread.subject, t('common.noSubject'))}</Private>
         </span>
         <TagChips email={members} />
         {thread.messageCount > 1 && (
@@ -302,7 +302,7 @@ export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, th
         <div className="flex items-center gap-1.5">
           {/* flex-1 min-w-0: same shrink-to-nothing hazard as the row above. */}
           <span data-testid="row-subject" dir="auto" className={`flex-1 min-w-0 truncate text-sm leading-snug ${hasUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
-            <Private kind="text">{displayText(thread.subject, '(No subject)')}</Private>
+            <Private kind="text">{displayText(thread.subject, t('common.noSubject'))}</Private>
           </span>
           <TagChips email={members} />
           {latestEmail.hasAttachments && (

@@ -43,6 +43,12 @@ export default function InsightsPage({onClose,onComposeReply}) {
     setDateError(false);void state.setQuery({range:'custom',...dates});
   };
   const total=result ? result.totals[query.direction] ?? result.totals.both : 0;
+  // "X of Y" only where the server's number is known for every folder.
+  const folders=coverage?.folders || [];
+  const covered=folders.length>0 && folders.every(f=>f.knownServerMessages!=null) && folders.reduce((sum,f)=>{
+    const here=Math.max(f.cachedHeaders || 0,f.vaultHeaders || 0);
+    return {here:sum.here+here,known:sum.known+Math.max(here,f.knownServerMessages)};
+  },{here:0,known:0});
   return <section ref={page} tabIndex={-1} className="insights-page" data-testid="insights-page" data-status={status}
     aria-label={t('insights.title')} onKeyDown={e=>{
       if(e.key!=='Escape')return;
@@ -78,7 +84,7 @@ export default function InsightsPage({onClose,onComposeReply}) {
         {busy && <p role="status">{status==='loading'?t('insights.loading',{count:progress?.loaded || 0}):t('insights.querying')}</p>}
       </div>
       <div className="insights-coverage" data-testid="insights-coverage">
-        <p>{t('insights.coverage')}</p>
+        <p data-testid="insights-coverage-of">{covered ? t('insights.coverageOf',{cached:covered.here.toLocaleString(locale()),known:covered.known.toLocaleString(locale())}) : t('insights.coverage')}</p>
         {coverage?.status==='partial' && <p>{t('insights.partial')}</p>}
         {coverage?.status==='stale' && <p>{t('insights.stale')}</p>}
         <details><summary>{t('insights.coverageDetails')}</summary><p>{t('insights.serverUnknown')}</p>

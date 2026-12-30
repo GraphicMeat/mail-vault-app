@@ -135,7 +135,7 @@ fn jmap_basic_maps_to_password_when_the_login_is_the_address() {
     let acct = json!({ "email": "j@host.example", "password": "pw", "jmapSessionUrl": "https://host.example/jmap", "jmapAuth": "Basic",
         "jmapUsername": "J@HOST.example" });
     let a = one(acct);
-    assert_eq!((a.kind, a.auth), (PhoneKind::Jmap, PhoneAuth::Password));
+    assert_eq!((a.kind, a.auth, a.login.as_deref()), (PhoneKind::Jmap, PhoneAuth::Password, None));
 }
 
 #[test]
@@ -178,10 +178,19 @@ fn a_custom_oauth_client_or_tenant_is_skipped() {
 }
 
 #[test]
-fn jmap_basic_with_a_separate_login_is_skipped() {
+fn jmap_basic_keeps_a_separate_login() {
     let acct = json!({ "email": "me@host.example", "password": "pw", "jmapSessionUrl": "https://host.example/jmap", "jmapAuth": "basic",
         "jmapUsername": "me" });
-    assert_eq!(skip(acct), SkipReason::JmapLogin);
+    assert_eq!(one(acct).login.as_deref(), Some("me"));
+}
+
+#[test]
+fn a_mail_server_on_the_computer_is_skipped() {
+    for host in ["127.0.0.1", "localhost", "::1"] {
+        let mut p = imap_password();
+        p["imapHost"] = json!(host);
+        assert_eq!(skip(p), SkipReason::LocalServer);
+    }
 }
 
 #[test]
@@ -219,7 +228,7 @@ fn skip_reasons_serialize_in_kebab_case() {
     let s = Skipped { email: "a@x.com".into(), reason: SkipReason::CustomOauthClient };
     assert_eq!(serde_json::to_value(&s).unwrap(), json!({ "email": "a@x.com", "reason": "custom-oauth-client" }));
     assert_eq!(serde_json::to_value(SkipReason::NoSecret).unwrap(), json!("no-secret"));
-    assert_eq!(serde_json::to_value(SkipReason::JmapLogin).unwrap(), json!("jmap-login"));
+    assert_eq!(serde_json::to_value(SkipReason::LocalServer).unwrap(), json!("local-server"));
 }
 
 #[test]

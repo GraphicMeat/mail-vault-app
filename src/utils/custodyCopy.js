@@ -9,10 +9,21 @@ import { formatCount } from './formatCount.js';
 // per-message state glyph and the confirmation about that message disagreed.
 //
 // The delete confirmations also used to claim "This cannot be undone" for
-// every server delete. That is only true when no vault copy exists. Deleting
+// every server delete. "Deleted emails" keeps a copy of those for a while, so it
+// is said only when nothing keeps one ("Delete everywhere"). Deleting
 // from a server is a supported, encouraged operation here — over-warning
 // about the safe case teaches people to click through the warning that
 // matters. Say which of the three cases they are in instead.
+
+// On the phone no delete is final at once: mail that leaves the server for good, a purge and the
+// only copy in the vault all stay in Deleted emails for a while (engine `deleted_bin`).
+const onPhone = () => import.meta.env.ARIA_PHONE;
+
+/** What a purge does, in the phone's words; null on the desktop, whose purge keeps no copy. */
+export const phonePurgeClause = () => onPhone() ? `${t('mobile.custody.everyCopyGoes')} ${t('mobile.custody.keptInBin')}` : null;
+
+/** What deleting a message that is nowhere but in the vault does. */
+const onlyCopyClause = () => t(onPhone() ? 'mobile.custody.onlyInVault' : 'viewer.emailOnlyExistsLocalArchive');
 
 /**
  * What a server delete costs, given how many of the messages the vault holds.
@@ -24,6 +35,7 @@ import { formatCount } from './formatCount.js';
  *        take a copy back (Outlook, `stores/slices/putBack.js`), so none is promised
  */
 export function vaultClause(total, inVault, { putBack = true } = {}) {
+  if (inVault < total && onPhone()) return t('mobile.custody.keptInBin');
   if (inVault === 0) {
     return t('custody.noCopyVaultSoCannot');
   }
@@ -34,7 +46,7 @@ export function vaultClause(total, inVault, { putBack = true } = {}) {
       : t('custody.vaultKeepsCopiesPutThem');
   }
   const exposed = total - inVault;
-  return t('custody.themVaultOtherOnlyServer', { inVault: formatCount(inVault), exposed: formatCount(exposed), exposed2: exposed === 1 ? 'exists' : 'exist' });
+  return t('custody.themVaultOtherOnlyServer', { inVault: formatCount(inVault), exposed: formatCount(exposed) });
 }
 
 // The delete rule (owner decision 1) moves a message deleted outside Trash to
@@ -51,7 +63,7 @@ export function vaultClause(total, inVault, { putBack = true } = {}) {
  */
 export function serverDeleteClause(total, inVault, disposition = 'permanent', options) {
   if (disposition === 'trash') return t('custody.deleteMovesToTrash');
-  if (disposition === 'unknown') return t('custody.deleteMovesToTrashOrGone');
+  if (disposition === 'unknown') return t(onPhone() ? 'mobile.custody.trashOrBin' : 'custody.deleteMovesToTrashOrGone');
   return vaultClause(total, inVault, options);
 }
 
@@ -68,7 +80,7 @@ export function describeServerDelete(total, inVault, disposition = 'permanent', 
 /** The confirm for dropping vault copies. When one is the only copy, that is a delete, and it says so. */
 export function describeVaultRemoval(onlyCopy) {
   return onlyCopy
-    ? { title: t('viewer.deleteEmail'), description: t('viewer.emailOnlyExistsLocalArchive'), confirmLabel: t('common.delete') }
+    ? { title: t('viewer.deleteEmail'), description: onlyCopyClause(), confirmLabel: t('common.delete') }
     : { title: t('viewer.unarchiveEmail'), description: t('viewer.cachedCopyRemovedEmailStill'), confirmLabel: t('rowMenu.unarchive') };
 }
 
@@ -82,8 +94,9 @@ export function describeVaultRemoval(onlyCopy) {
  */
 export function describeReaderDelete({ localOnly = false, localFolder = false, archived = false, disposition = 'permanent' } = {}) {
   if (localFolder) return t('viewer.localFolderDeleteToBin');
-  if (localOnly) return t('viewer.emailOnlyExistsLocalArchive');
+  if (localOnly) return onlyCopyClause();
   if (archived) return t('viewer.emailArchivedLocallyDeletingServer');
+  if (onPhone()) return describeServerDelete(1, 0, disposition);
   return disposition === 'permanent' ? t('viewer.emailPermanentlyDeletedServer') : serverDeleteClause(1, 0, disposition);
 }
 
@@ -126,7 +139,7 @@ export function describePurge({ server = false, vault = false, backup = false } 
     title: t('rowMenu.deletePermanently2'),
     // `count` is the raw number — a formatted one selects no plural category
     // and renders the key itself.
-    description: t('custody.purgeNothingLeft', { count: total }),
+    description: phonePurgeClause() ?? t('custody.purgeNothingLeft', { count: total }),
   };
 }
 
@@ -145,6 +158,6 @@ export function describeReaderPurge(scope = {}, total = 1) {
   return {
     label: t('rowMenu.deleteServer'),
     title: t('rowMenu.deletePermanently2'),
-    description: t('custody.purgeNothingLeft', { count: total }),
+    description: phonePurgeClause() ?? t('custody.purgeNothingLeft', { count: total }),
   };
 }

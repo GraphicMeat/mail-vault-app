@@ -223,12 +223,25 @@ fn remove_deletes_rows_and_secret() {
     assert_eq!(list(&e).len(), 1);
 }
 
+/// Desktop's "Email or user name": a server with system users signs in without an address.
+#[test]
+fn a_plain_user_name_signs_in_and_is_listed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (e, _) = engine(tmp.path());
+    let server = good_server();
+    let added = e.rpc("mobile.accounts.add", form(&server, "alice", PW)).unwrap();
+    assert_eq!(added["ok"], true, "{added}");
+    assert_eq!(list(&e)[0]["email"], "alice");
+}
+
 #[test]
 fn invalid_form_is_typed_without_touching_the_network() {
     let tmp = tempfile::tempdir().unwrap();
     let (e, _) = engine(tmp.path());
     for bad in [
         json!({ "email": "no-at-sign", "password": PW, "imapHost": "h", "imapPort": 993, "security": "ssl" }),
+        json!({ "email": "two words", "password": PW, "imapHost": "h", "imapPort": 993, "security": "ssl", "smtpHost": "h" }),
+        json!({ "email": "half@", "password": PW, "imapHost": "h", "imapPort": 993, "security": "ssl", "smtpHost": "h" }),
         json!({ "email": "u@example.test", "password": "", "imapHost": "h", "imapPort": 993, "security": "ssl" }),
         json!({ "email": "u@example.test", "password": PW, "imapHost": " ", "imapPort": 993, "security": "ssl" }),
         json!({ "email": "u@example.test", "password": PW, "imapHost": "h", "imapPort": 0, "security": "ssl" }),

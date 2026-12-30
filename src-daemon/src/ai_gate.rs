@@ -18,7 +18,7 @@ use std::path::Path;
 /// the log carries.
 pub(crate) fn refusal() -> String {
     format!(
-        "{GOOGLE_MAIL_ON_DEVICE_ONLY}: Gmail messages are only processed by on-device AI. Choose Apple Intelligence, the downloaded model, or a local Ollama in Settings."
+        "{GOOGLE_MAIL_ON_DEVICE_ONLY}: Gmail messages are only processed by on-device AI. Choose Apple Intelligence or a local Ollama in Settings."
     )
 }
 

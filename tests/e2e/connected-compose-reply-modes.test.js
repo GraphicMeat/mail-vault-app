@@ -263,7 +263,7 @@ describe('Connected Compose Reply Modes', function () {
     expect((await editorText()) || '').not.toContain('Original html body');
 
     expect(await attachments()).toContain('deck.pdf');
-    expect(await testidText('compose-attachments')).toContain('1 Attachment(s)');
+    expect(await testidText('compose-attachments')).toContain('1 Attachment');
   });
 
   it('closes an untouched Forward without asking to discard', async function () {

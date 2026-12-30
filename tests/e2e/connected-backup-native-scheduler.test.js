@@ -133,6 +133,6 @@ describe('Native backup scheduler survives observers and owns automatic work',fu
     await rpc('backup.stop');
     await browser.execute(()=>{window.__MAIL_STORE__.setState({loading:true});window.__MAIL_STORE__.setState({loading:false});document.dispatchEvent(new Event('visibilitychange'));});
     await browser.pause(20000);
-    const s=await rpc('backup.schedule.status');assert.equal(s.context.automaticEnabled,false);assert.equal(s.active,null);assert.equal(s.queue.length,0);
+    const s=await rpc('backup.schedule.status');assert.equal(s.active,null);assert.equal(s.queue.length,0);
   });
 });

@@ -38,8 +38,9 @@
 //!   rows (plus `accountId` and `folder`), newest first across accounts, [`PAGE`] index hits a page;
 //!   `cursor` is where the page ended (core `PageKey`), null at the end. `available: false` (with `reason: "unavailable"`, no rows) when
 //!   the phone has no search index this run.
-//! - `mobile.views.setHidden {viewIds: [id] | null}` -> `{available, members: {accountId: {folder:
-//!   {uids, unread}}}}`: desktop's Hide view mail (`views.hidden_members`). Every message the
+//! - `mobile.views.setHidden {viewIds: [id] | null, viewIdsByAccount?, viewIdsByMailbox?}` ->
+//!   `{available, members: {accountId: {folder: {uids, unread}}}}`: desktop's Hide view mail
+//!   (`views.hidden_members`), an account's and a folder's own pick included (core `HidePicks`). Every message the
 //!   picked views find is left out of the folder lists (`mobile.messages.page`, flat and threaded)
 //!   until it is called again; `null` (or no index) turns the hide off. The page calls it when the
 //!   pick changes and after each sync, so new mail in a view leaves the list too.
@@ -61,7 +62,7 @@ use crate::db::{Engine, Shared};
 use crate::rpc::{parse, RpcError};
 use mailvault_core::app_db::views::{self as store, View, ViewDef};
 use mailvault_core::search_index::{self, query, text::vault_dir_name};
-use mailvault_core::view_eval::{self, ViewAccount};
+use mailvault_core::view_eval::{self, HidePicks, ViewAccount};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -667,6 +668,10 @@ pub(crate) fn is_hidden(hidden: Option<&Hidden>, account: &str, folder: &str, ui
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SetHiddenParams {
     view_ids: Option<Vec<String>>,
+    #[serde(default)]
+    view_ids_by_account: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    view_ids_by_mailbox: HashMap<String, HashMap<String, Vec<String>>>,
 }
 
 pub(crate) fn set_hidden(engine: &Engine, params: Value) -> Result<Value, RpcError> {
@@ -676,6 +681,7 @@ pub(crate) fn set_hidden(engine: &Engine, params: Value) -> Result<Value, RpcErr
         apply_hide(shared, None);
         return Ok(json!({ "available": true, "members": {} }));
     };
+    let picks = HidePicks { default: Some(ids), by_account: p.view_ids_by_account, by_mailbox: p.view_ids_by_mailbox };
     let accounts = accounts(engine.shared())?;
     let views: Vec<(String, ViewDef, HashMap<String, Vec<String>>)> = shared
         .app_db
@@ -683,7 +689,7 @@ pub(crate) fn set_hidden(engine: &Engine, params: Value) -> Result<Value, RpcErr
             store::ensure_starters(c)?;
             let mut out = Vec::new();
             for v in store::list(c)? {
-                if ids.contains(&v.id) {
+                if picks.names_anywhere(&v.id) {
                     let keys = view_eval::filter_keys(c, &v.def, &accounts)?;
                     out.push((v.id, v.def, keys));
                 }
@@ -697,8 +703,9 @@ pub(crate) fn set_hidden(engine: &Engine, params: Value) -> Result<Value, RpcErr
         by_dir.entry((a.clone(), vault_dir_name(path))).or_default().push(path.clone());
     }
     let mut hidden: Hidden = HashMap::new();
-    for (_, def, keys) in &views {
-        for request in requests(shared, def, &accounts, keys)? {
+    for (view, def, keys) in &views {
+        let picked: Vec<ViewAccount> = accounts.iter().filter(|a| picks.runs_for(view, &a.account_id)).cloned().collect();
+        for request in requests(shared, def, &picked, keys)? {
             let hits = {
                 let guard = search_index::lock(&shared.search.conn);
                 let Some(c) = guard.as_ref() else {
@@ -711,7 +718,9 @@ pub(crate) fn set_hidden(engine: &Engine, params: Value) -> Result<Value, RpcErr
             for (account, dir, uid) in hits {
                 // A name two folders share is ambiguous: neither list hides it.
                 let Some([folder]) = by_dir.get(&(account.clone(), dir)).map(Vec::as_slice) else { continue };
-                hidden.entry((account, folder.clone())).or_default().insert(i64::from(uid));
+                if picks.in_mailbox(view, &account, folder) {
+                    hidden.entry((account, folder.clone())).or_default().insert(i64::from(uid));
+                }
             }
         }
     }

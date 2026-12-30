@@ -309,7 +309,7 @@ describe('Connected Compose Drop Zones', function () {
     await waitForAttachments(['notes.pdf'], 'dropping a PDF on the editor');
 
     expect(await editorImages()).toEqual([]);
-    expect(await testidText('compose-attachments')).toContain('1 Attachment(s)');
+    expect(await testidText('compose-attachments')).toContain('1 Attachment');
     await waitForNoZones('the drop landed');
   });
 

@@ -158,7 +158,7 @@ async function run(device) {
   await group('daemon', [110, 111], async () => {
     // The phone runs its engine in the app: no helper, and no list of the helper's queue.
     if (!desk) {
-      await show('Unfinished server actions is available in MailVault on desktop');
+      await show('Background helper is available in MailVault on desktop');
       assert.equal(await btn('Retry now').count(), 0);
       assert.equal(await sw('Keep running in the background').count(), 0);
       log(110, 'The desktop helper queue is replaced by its desktop notice on this device.', 'unavailable');
@@ -374,7 +374,7 @@ async function run(device) {
       'simulated',
     );
   });
-  await group('storage', [121, 124, 125, 119], async () => {
+  await group('storage', [121, 124, 125], async () => {
     const state = await snapshot();
     const count = desk
       ? state.messages.filter((m) => m.vaultPresent).length
@@ -415,22 +415,6 @@ async function run(device) {
     log(
       124,
       'Recovered one message to the sample server and discarded a second. Verified both outcomes after reload.',
-      'simulated',
-    );
-    if (!desk) {
-      assert.equal(await btn('Choose Studio USB').count(), 0);
-      assert.equal(await btn('Use default').count(), 0);
-      return gate(119, 'Advanced: Custom Storage Folder');
-    }
-    await click('Choose Studio USB');
-    await show('Studio USB / MailVault');
-    await open('storage');
-    await show('Studio USB / MailVault');
-    await click('Use default');
-    await show('Browser storage (default)');
-    log(
-      119,
-      'Selected a simulated folder, verified persistence and switched back to the default.',
       'simulated',
     );
   });
@@ -589,12 +573,12 @@ async function run(device) {
       await local('warmer', 5, 'all');
       await open('storage');
       assert.equal(await c.getByTestId('download-mode').getAttribute('data-mode'), 'onDemand');
-      await selectMode('Index Only', 'indexOnly');
+      await selectMode('Search index only', 'indexOnly');
       assert.equal(await loaded(), 0);
       assert.ok(Number(await accounts.first().getAttribute('data-indexed')) > 0);
       await local('warmer', 5);
       await open('storage');
-      await selectMode('Hoarder', 'hoarder');
+      await selectMode('Keep everything (Hoarder)', 'hoarder');
       await c.locator('[data-mv-download-now]').click();
       await completed();
       assert.equal(await loaded(), all);
@@ -604,12 +588,12 @@ async function run(device) {
       assert.ok((await loaded()) < all);
       log(
         117,
-        'Tried all four modes. On Demand left Server search working, Index Only found body matches with zero full copies, Hoarder downloaded all, and Keep Recent restored the saved year.',
+        'Tried all four modes. On Demand left Server search working, Search index only found body matches with zero full copies, Keep everything downloaded all, and Keep Recent restored the saved year.',
         'simulated',
       );
       return;
     }
-    for (const mode of ['On Demand', 'Index Only', 'Hoarder', 'Keep Recent']) {
+    for (const mode of ['On Demand', 'Search index only', 'Keep everything (Hoarder)', 'Keep Recent']) {
       await radio(mode);
       assert.ok(await c.locator('label').filter({ hasText: mode }).first().locator('input').isChecked());
     }
@@ -637,7 +621,7 @@ async function run(device) {
     ]);
   });
   await group('storage:cleanup', [120], async () => {
-    if (!desk) return gate(120, 'Auto-Cleanup');
+    if (!desk) return gate(120, 'Auto-Cleanup rules for old emails');
     await click('Add Rule');
     await choice('Folder', 'Sent');
     await sw('Older than').fill('7');
@@ -1146,8 +1130,8 @@ async function run(device) {
         'simulated',
       );
     }
-    await click('Empty the vault');
-    await by('button', 'Empty the vault', f).last().click();
+    await click('Erase everything on this device');
+    await by('button', 'Erase everything on this device', f).last().click();
     await emptied();
     log(
       123,

@@ -16,6 +16,7 @@ import { DockSlot } from './ToastDock';
  *
  * @param {'bottom-left'|'bottom-right'|'bottom-center'|'top-right'} [position]
  * @param {boolean} [bare]  skip the card chrome — for a toast that draws its own
+ * @param {boolean} [brief]  goes away by itself (ToastDock)
  */
 const ENTRANCE = {
   'bottom-left': { y: 20 },
@@ -27,6 +28,7 @@ const ENTRANCE = {
 export function ToastShell({
   position = 'bottom-right',
   bare = false,
+  brief = false,
   role = 'status',
   className = '',
   children,
@@ -34,7 +36,7 @@ export function ToastShell({
 }) {
   const from = ENTRANCE[position];
   return (
-    <DockSlot position={position}>
+    <DockSlot position={position} brief={brief}>
       <motion.div
         initial={{ opacity: 0, ...from }}
         animate={{ opacity: 1, y: 0 }}

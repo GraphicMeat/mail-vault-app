@@ -42,12 +42,12 @@
         ]
       },
       {
-        "selector": ".settings-window button:has-text(\"Backup & Restore\") >> nth=0",
+        "selector": ".settings-window button:has-text(\"More on desktop\") >> nth=0",
         "action": "click"
       }
     ],
     "expect": {
-      "selector": "text=Backup & Restore is available in MailVault on desktop",
+      "selector": "[data-testid=desktop-more] li:has-text(\"Backup & Restore\")",
       "state": "visible"
     }
   }

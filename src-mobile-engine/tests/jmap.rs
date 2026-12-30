@@ -289,6 +289,34 @@ impl Fx {
 
 // ── The tests ───────────────────────────────────────────────────────────────
 
+/// Desktop's JMAP "Username": a login other than the address, used for the add and for every
+/// later session.
+#[test]
+fn a_user_name_other_than_the_address_signs_in_and_syncs() {
+    let mut s = scenario(vec![email("e1", "Hello", now_secs() - DAY)]);
+    s.accounts[0].username = "alice".into();
+    s.accounts[0].token = None;
+    let mut f = engine_only(s);
+    let form = |login: Option<&str>| json!({ "kind": "jmap", "email": ME, "password": PASSWORD, "jmapUrl": f.m.session_url(), "jmapUsername": login });
+    let refused = f.add(form(None));
+    assert_eq!(refused["code"], "AUTH_FAILED", "{refused}");
+    let added = f.add(form(Some("alice")));
+    assert_eq!(added["ok"], true, "{added}");
+    f.account = added["account"]["id"].as_str().unwrap().to_string();
+    // Another run of the app: nothing of the add's own session is left.
+    let secrets = Arc::clone(&f.secrets);
+    drop(f.engine);
+    f.engine = Engine::open(f.tmp.path(), &f.tmp.path().join("cache"), secrets as _).unwrap();
+    f.engine.allow_jmap_loopback();
+    let sink = Arc::clone(&f.events);
+    assert!(f.engine.set_event_sink(move |name, payload| {
+        sink.list.lock().unwrap().push((name.to_string(), payload));
+        sink.cv.notify_all();
+    }));
+    f.sync(None);
+    assert!(f.uids("Inbox").contains_key("Hello") || f.uids("INBOX").contains_key("Hello"), "{:?}", f.folders());
+}
+
 #[test]
 fn jmap_add_discovers_and_verifies() {
     let now = now_secs();
