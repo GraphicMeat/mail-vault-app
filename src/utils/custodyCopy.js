@@ -9,7 +9,8 @@ import { formatCount } from './formatCount.js';
 // per-message state glyph and the confirmation about that message disagreed.
 //
 // The delete confirmations also used to claim "This cannot be undone" for
-// every server delete. That is only true when no vault copy exists. Deleting
+// every server delete. "Deleted emails" keeps a copy of those for a while, so it
+// is said only when nothing keeps one ("Delete everywhere"). Deleting
 // from a server is a supported, encouraged operation here — over-warning
 // about the safe case teaches people to click through the warning that
 // matters. Say which of the three cases they are in instead.

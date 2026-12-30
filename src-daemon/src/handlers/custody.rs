@@ -177,16 +177,20 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                     let uid_set: HashSet<u32> = uids.into_iter().collect();
                     // The registry drops the removed uids, and its change hook
                     // nudges the index when anything went.
-                    let removed = with_mailbox_write(&state, &account_id, &mailbox, |root| {
+                    let (removed, kept) = with_mailbox_write(&state, &account_id, &mailbox, |root| {
                         Ok(vault_files::delete_maildir_files(&state.vault_registry, root, &account_id, &mailbox, &uid_set))
                     })?;
                     // Every requested uid is pruned from custody, not only the
-                    // ones a file existed for (inventory-maildir row 13).
-                    let all_uids: Vec<u32> = uid_set.into_iter().collect();
+                    // ones a file existed for (inventory-maildir row 13), less
+                    // the ones the vault still holds.
+                    let all_uids: Vec<u32> = uid_set.difference(&kept).copied().collect();
                     if let Err(e) = daemon_custody::with_conn(&state, |c| entries::remove(c, &account_id, &mailbox, &all_uids)) {
                         warn!("maildir_delete_many: custody prune failed: {}", e);
                     }
                     info!("maildir_delete_many: removed {} files from {}/{}", removed, account_id, mailbox);
+                    if !kept.is_empty() {
+                        return Err(format!("Failed to delete .eml file: {} of {}", kept.len(), uid_set.len()));
+                    }
                     Ok(serde_json::json!({ "removed": removed }))
                 })
                 .await
@@ -898,6 +902,28 @@ mod tests {
         let cur = vault_files::cur_path(v.path(), "acc", "INBOX");
         assert_eq!(fs::read_dir(&cur).unwrap().count(), 0);
         assert_eq!(daemon_custody::with_conn(&s, |c| entries::read(c, "acc", "INBOX")).unwrap(), None);
+    }
+
+    /// A copy that would not go is still in the vault: the caller hears of it,
+    /// and its custody entry stays.
+    #[tokio::test]
+    async fn maildir_delete_many_reports_a_copy_it_could_not_remove() {
+        let (v, s) = st(true);
+        let _ = daemon_custody::open_into(&s);
+        seed_file(v.path(), "acc", "INBOX", 1);
+        // A directory under a message's name: `remove_file` refuses it, for root too.
+        fs::create_dir(vault_files::cur_path(v.path(), "acc", "INBOX").join(format!("2{}.eml", maildir::INFO_PREFIX))).unwrap();
+        daemon_custody::with_conn(&s, |c| {
+            entries::upsert(c, "acc", "INBOX", &[json!({"uid": 1, "flags": []}), json!({"uid": 2, "flags": []})])
+        })
+        .unwrap();
+
+        let r = call(&s, "maildir_delete_many", json!({"accountId": "acc", "mailbox": "INBOX", "uids": [1, 2]})).await;
+        assert!(r.error.is_some(), "a failed removal answered as done");
+
+        let text = daemon_custody::with_conn(&s, |c| entries::read(c, "acc", "INBOX")).unwrap().unwrap();
+        let rows: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert_eq!(rows.iter().map(|r| r["uid"].clone()).collect::<Vec<_>>(), vec![json!(2)]);
     }
 
     /// An undone delete comes back under a new uid: the vault copy, its

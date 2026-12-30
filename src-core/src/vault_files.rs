@@ -78,15 +78,17 @@ pub use crate::maildir::build_maildir_filename;
 /// each call, which is quadratic over a bulk selection. The registry drops
 /// the uids whose files went; a failed removal leaves the disk uncertain, so
 /// the mailbox is invalidated instead. A uid's JMAP record goes too, by one
-/// pass over the record directory (never its blob).
-pub fn delete_maildir_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uids: &HashSet<u32>) -> usize {
+/// pass over the record directory (never its blob). Also returns the uids with
+/// a file that would not go.
+pub fn delete_maildir_files(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uids: &HashSet<u32>) -> (usize, HashSet<u32>) {
     let cur_dir = cur_path(root, account_id, mailbox);
     let records = crate::message_store::mailbox_dir(root, account_id, mailbox).join(crate::message_store::JMAP_DIR);
     let in_cur = fs::read_dir(&cur_dir).into_iter().flatten().flatten().filter_map(|e| Some((vault_filename_uid(&e.file_name().to_string_lossy())?, e.path())));
     let in_records = fs::read_dir(&records).into_iter().flatten().flatten().filter(|e| crate::message_store::is_record_path(&e.path())).filter_map(|e| {
         Some((crate::message_store::record_uid(&e.file_name().to_string_lossy())?, e.path()))
     });
-    delete_candidate_paths(reg,root,account_id,mailbox,in_cur.chain(in_records).filter(|(uid,_)|uids.contains(uid)),None).0.removed
+    let (done, _, kept) = delete_candidate_paths(reg,root,account_id,mailbox,in_cur.chain(in_records).filter(|(uid,_)|uids.contains(uid)),None);
+    (done.removed, kept)
 }
 
 /// Delete exactly the Maildir files `files` names, `(uid, Entry.name)` from a
@@ -117,8 +119,9 @@ pub fn delete_uid_candidates(reg:&VaultRegistry,root:&Path,account:&str,mailbox:
     }).collect::<Result<Vec<_>,String>>()?;
     Ok(delete_candidate_paths(reg,root,account,mailbox,paths.into_iter(),Some(uid)).0)
 }
-/// Also returns the uids with a file removed and none that failed to go.
-fn delete_candidate_paths(reg:&VaultRegistry,root:&Path,account_id:&str,mailbox:&str,paths:impl Iterator<Item=(u32,PathBuf)>,absent:Option<u32>)->(DeleteCandidates,Vec<u32>) {
+/// Also returns the uids with a file removed and none that failed to go, and
+/// those with one that failed.
+fn delete_candidate_paths(reg:&VaultRegistry,root:&Path,account_id:&str,mailbox:&str,paths:impl Iterator<Item=(u32,PathBuf)>,absent:Option<u32>)->(DeleteCandidates,Vec<u32>,HashSet<u32>) {
     let cur_dir=cur_path(root,account_id,mailbox);
     let (mut removed,mut gone,mut failed,mut kept)=(0,Vec::new(),false,HashSet::new());
     for (uid,path) in paths {
@@ -146,7 +149,7 @@ fn delete_candidate_paths(reg:&VaultRegistry,root:&Path,account_id:&str,mailbox:
     if failed {
         reg.invalidate(account_id, mailbox);
     }
-    (DeleteCandidates{removed,failed},whole)
+    (DeleteCandidates{removed,failed},whole,kept)
 }
 
 // ── Store / read / list / delete / set_flags ─────────────────────────────────
@@ -2044,7 +2047,7 @@ mod tests {
         uids.insert(101u32);
         uids.insert(103u32);
 
-        let removed = delete_maildir_files(&reg, tmp.path(), "acct", "INBOX", &uids);
+        let (removed, _) = delete_maildir_files(&reg, tmp.path(), "acct", "INBOX", &uids);
 
         assert_eq!(removed, 2);
         assert!(!cur.join(format!("101{INFO_PREFIX}S")).exists());
@@ -2145,7 +2148,7 @@ mod tests {
 
         let mut uids = HashSet::new();
         uids.insert(7u32);
-        let removed = delete_maildir_files(&reg, root, "acct", "INBOX", &uids);
+        let (removed, _) = delete_maildir_files(&reg, root, "acct", "INBOX", &uids);
         assert_eq!(removed, 1);
         assert!(!cur.join(format!("7{INFO_PREFIX}S.eml")).exists());
         assert!(cur.join(format!("07{INFO_PREFIX}S.eml")).exists(), "leading zero must not be swept as uid 7");
@@ -2572,7 +2575,7 @@ mod tests {
         assert_eq!(sets(&reg, root).0, vec![1, 2, 3]);
 
         let uids: HashSet<u32> = [1, 3, 99].into_iter().collect();
-        assert_eq!(delete_maildir_files(&reg, root, "acct", "INBOX", &uids), 2);
+        assert_eq!(delete_maildir_files(&reg, root, "acct", "INBOX", &uids).0, 2);
         assert_eq!(sets(&reg, root).0, vec![2]);
         assert_eq!(reg.listing_count(), 1);
     }
@@ -3575,7 +3578,7 @@ R0lGODlhAQABAAAAACw=\r\n\
             assert_eq!((cleared.deleted_count, cleared.skipped_archived), (1, 2), "4 goes, the archived and the draft stay");
             assert_eq!(held_bytes(root, 4), None);
 
-            assert_eq!(delete_maildir_files(&reg, root, "acct", "INBOX", &[2, 9].into_iter().collect()), 1);
+            assert_eq!(delete_maildir_files(&reg, root, "acct", "INBOX", &[2, 9].into_iter().collect()).0, 1);
             assert_eq!(held_bytes(root, 2), None);
             assert_eq!(sets(&reg, root), (vec![3], vec![]));
             assert_eq!(storage_stats(root, None).email_count, 1);

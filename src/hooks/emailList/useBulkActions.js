@@ -1,4 +1,4 @@
-import { useT } from '../../i18n/index.js';
+import { tErr, useT } from '../../i18n/index.js';
 import { useEffect, useState } from 'react';
 import { bulkOperationManager } from '../../services/BulkOperationManager';
 import { useMailStore } from '../../stores/mailStore';
@@ -35,7 +35,10 @@ export function useBulkActions({ formatArchiveBackupDeleteOutcome }) {
       // (account, mailbox).
       const rows = loadedRows(state, useSearchStore.getState().searchResults);
       const targets = archivedSelectionKeys(uids, rows, archivedEmailIds, state);
-      try { if (targets.length) await removeLocalEmails(targets); } catch (e) { console.error('Failed to unarchive the selection:', e); }
+      try { if (targets.length) await removeLocalEmails(targets); } catch (e) {
+        console.error('Failed to unarchive the selection:', e);
+        useMailStore.setState({ error: t('list.unarchiveFailed', { err: tErr(e) }) });
+      }
       useMailStore.getState().updateSortedEmails();
       return;
     }

@@ -173,7 +173,7 @@ describe('SelectionActionBar delete confirmation', () => {
     inTrash(false);
     render(<SelectionActionBar />);
     fireEvent.click(quickAction('Delete from server'));
-    expect(screen.getByText(/No copy is in your vault, so this cannot be undone\./)).toBeTruthy();
+    expect(screen.getByText(/No copy is in your vault\. "Deleted emails" keeps one/)).toBeTruthy();
   });
 
   it('promises the vault copy survives when every selected message in Trash is archived', () => {

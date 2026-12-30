@@ -5494,7 +5494,7 @@ mod tests {
     #[test]
     fn sync_locations_does_not_restore_messages_a_bulk_removal_deleted() {
         let (root, _app, reg, cur, ext) = removal_fixture(9, &eml("bulk@x"));
-        assert_eq!(crate::vault_files::delete_maildir_files(&reg, root.path(), "acct", "INBOX", &HashSet::from([9])), 1);
+        assert_eq!(crate::vault_files::delete_maildir_files(&reg, root.path(), "acct", "INBOX", &HashSet::from([9])).0, 1);
         sync_locations(&cur, &ext);
         assert!(crate::vault_eml::find_file_by_uid(&cur, 9).is_none(), "an unarchived copy came back from the backup");
     }

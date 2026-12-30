@@ -203,7 +203,7 @@ describe('AutoTagSettings', () => {
     fireEvent.click(screen.getByText('Preview'));
 
     const results = await screen.findByTestId('auto-tag-preview-results');
-    expect(within(results).getByText(/Turn on Apple Intelligence or download a model/)).toBeTruthy();
+    expect(within(results).getByText(/Turn on Apple Intelligence on a Mac that has it, or allow a remote AI provider/)).toBeTruthy();
     expect(within(results).queryByText(/E_NO_ON_DEVICE/)).toBeNull();
   });
 });
