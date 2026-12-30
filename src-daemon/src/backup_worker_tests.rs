@@ -2217,7 +2217,7 @@ async fn an_archive_run_waits_for_its_drive_and_gets_the_saved_plan() {
     let attempt = access_attempt(&r, &ack, "shell");
     let away = json!({"attempt":attempt,"slotStamp":stamp,"resolution":{"status":"unavailable"}});
     assert_eq!(rpc(&r.state, "backup.attach_access", away).await["safeRelease"], true);
-    assert_eq!(r.state.backup_worker.status()["pendingAccess"][0]["executionId"], ack["executionId"], "still parked");
+    wait(&r.state, |s| s["pendingAccess"][0]["executionId"] == ack["executionId"]).await;
     assert!(tokio::time::timeout(Duration::from_millis(300), r.calls.recv()).await.is_err(), "nothing runs without the drive");
 
     let attempt = access_attempt(&r, &ack, "shell");
