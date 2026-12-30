@@ -1958,6 +1958,26 @@ async fn backup_access_foreign_status_does_not_reprobe_pending_intent() {
 }
 
 #[tokio::test]
+async fn backup_starts_when_the_drive_is_said_to_be_away_while_the_run_still_decides_to_wait() {
+    let mut r = rig();
+    let stamp = access_slot(&r);
+    let (entered_tx, entered_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    *r.state.backup_worker.pending_access_exit.lock().unwrap() = Some((entered_tx, release_rx));
+    let ack = manual(&r.state, "one", "away-late").await;
+    entered_rx.await.unwrap();
+    let attempt = access_attempt(&r, &ack, "shell");
+    let away = json!({"attempt":attempt,"slotStamp":stamp,"resolution":{"status":"unavailable"}});
+    rpc(&r.state, "backup.attach_access", away).await;
+    release_tx.send(()).unwrap();
+    let c = call(&mut r).await;
+    assert_eq!(c.ctx.mirror_root, None);
+    c.reply.send(Ok(result(1))).ok().unwrap();
+    wait(&r.state, |s| s["requests"]["away-late"]["status"] == "success").await;
+    finish(r).await;
+}
+
+#[tokio::test]
 async fn backup_access_attach_after_pending_decision_keeps_new_authority() {
     let mut r = rig();
     let stamp = access_slot(&r);
@@ -2156,7 +2176,39 @@ async fn backup_access_cap_wake_during_pending_probe_is_not_lost() {
 }
 
 #[tokio::test]
-async fn backup_access_unavailable_observations_stay_quiet_and_can_recover() {
+async fn backup_runs_into_the_vault_alone_while_the_drive_is_away_and_uses_it_once_it_is_back() {
+    let mut r = rig();
+    let stamp = access_slot(&r);
+    let parked = |s: &Value| !s["pendingAccess"].as_array().unwrap().is_empty();
+    let ack = manual(&r.state, "one", "away").await;
+    wait(&r.state, parked).await;
+    let attempt = access_attempt(&r, &ack, "shell");
+    let reply = rpc(
+        &r.state,
+        "backup.attach_access",
+        json!({"attempt":attempt,"slotStamp":stamp,"resolution":{"status":"unavailable"}}),
+    )
+    .await;
+    assert_eq!(reply["safeRelease"], true, "there is no folder to hold");
+    let c = call(&mut r).await;
+    assert_eq!(c.ctx.mirror_root, None);
+    c.reply.send(Ok(result(1))).ok().unwrap();
+    wait(&r.state, |s| s["requests"]["away"]["status"] == "success").await;
+
+    // The next run asks for the drive again.
+    let ack = manual(&r.state, "one", "back").await;
+    wait(&r.state, parked).await;
+    let attempt = access_attempt(&r, &ack, "shell");
+    access_attach(&r, &attempt, &stamp, "/native-authorized").await;
+    let c = call(&mut r).await;
+    assert_eq!(c.ctx.mirror_root.as_deref(), Some("/native-authorized"));
+    c.reply.send(Ok(result(1))).ok().unwrap();
+    wait(&r.state, |s| s["requests"]["back"]["status"] == "success").await;
+    finish(r).await;
+}
+
+#[tokio::test]
+async fn backup_access_unknown_observations_stay_quiet_and_can_recover() {
     let mut r = rig();
     let stamp = access_slot(&r);
     let ack = manual(&r.state, "one", "unavailable-fix1").await;
@@ -2185,12 +2237,13 @@ async fn backup_access_unavailable_observations_stay_quiet_and_can_recover() {
     let revision = r.state.backup_worker.status()["revision"].clone();
     let mut events = r.state.events.subscribe();
     let mut attempts = Vec::new();
-    for status in ["unavailable", "unknown"] {
+    // "Unavailable" about a folder that is no longer the chosen one says nothing.
+    for (status, seen) in [("unavailable", "older-choice"), ("unknown", stamp.as_str())] {
         let attempt = access_attempt(&r, &ack, "shell-unavailable");
         let reply = rpc(
             &r.state,
             "backup.attach_access",
-            json!({"attempt":attempt,"slotStamp":stamp,"resolution":{"status":status}}),
+            json!({"attempt":attempt,"slotStamp":seen,"resolution":{"status":status}}),
         )
         .await;
         assert_eq!(reply["state"], "rejected");

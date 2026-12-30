@@ -7,7 +7,13 @@ struct Record {
     root: Option<String>,
     slot: Option<String>,
     lost: bool,
+    /// The app could not open the folder in `slot`: a run may go on without it
+    /// until then (epoch ms).
+    away_until: i64,
 }
+/// Long enough for a run to start, short enough that a drive plugged in
+/// meanwhile is asked for again.
+const AWAY_MS: i64 = 5 * 60_000;
 pub(super) struct State {
     pub(super) incarnation: String,
     records: Mutex<HashMap<Attempt, Record>>,
@@ -146,6 +152,7 @@ pub(super) async fn process(
         root: None,
         slot: None,
         lost: false,
+        away_until: 0,
     };
     match request {
         Request::Status(_) if fence => {
@@ -168,6 +175,14 @@ pub(super) async fn process(
                         record.root = Some(root.clone());
                         record.slot = Some(stamp);
                     }
+                    // Rejected: the app holds nothing that it has to release.
+                    (Ok(Some(stamp)), Resolution::Unavailable)
+                        if Some(&stamp) == attach.slot_stamp.as_ref() =>
+                    {
+                        record.phase = "rejected".into();
+                        record.slot = Some(stamp);
+                        record.away_until = state.clock.now_ms() + AWAY_MS;
+                    }
                     (Ok(None), Resolution::NotConfigured) if attach.slot_stamp.is_none() => {
                         record.phase = "rejected".into();
                     }
@@ -184,8 +199,15 @@ pub(super) async fn process(
         record.phase = "rejected".into();
     }
     let out = receipt(&record);
-    access.records.lock().unwrap().insert(key, record);
-    if out["state"] == "accepted" {
+    let away = record.away_until > 0;
+    let mut records = access.records.lock().unwrap();
+    // Only the latest answer about a run counts.
+    for r in records.values_mut().filter(|r| r.attempt.execution_id == key.execution_id) {
+        r.away_until = 0;
+    }
+    records.insert(key, record);
+    drop(records);
+    if away || out["state"] == "accepted" {
         if let Some(i) = ledger
             .queue
             .iter_mut()
@@ -267,10 +289,20 @@ pub(super) async fn root(
         }
         return Err(Some(r.attempt.clone()));
     }
-    if stamp.is_ok_and(|stamp| stamp.is_none()) {
-        Ok(None)
-    } else {
-        Err(None)
+    let stamp = match stamp {
+        Ok(None) => return Ok(None),
+        Ok(stamp) => stamp,
+        Err(_) => return Err(None),
+    };
+    // Its drive is away: the vault alone. The next run with the drive copies
+    // what it missed.
+    let now = state.clock.now_ms();
+    let away = records
+        .values()
+        .find(|r| r.attempt.execution_id == intent.execution_id && r.away_until > now);
+    match away {
+        Some(r) if r.slot == stamp => Ok(None),
+        other => Err(other.map(|r| r.attempt.clone())),
     }
 }
 /// A no-start probe may finish after the command loop accepted fresh native
@@ -285,7 +317,7 @@ pub(super) fn newer_authority(
     access.records.lock().unwrap().values().any(|r| {
         r.attempt.execution_id == intent.execution_id
             && r.attempt.run_id == intent.run_id
-            && r.root.is_some()
+            && (r.root.is_some() || r.away_until > state.clock.now_ms())
             && !r.lost
             && r.phase != "uncertain"
             && Some(&r.attempt) != observed.as_ref()
