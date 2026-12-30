@@ -24,7 +24,7 @@ it('asks photos or files, and adds what was picked', async () => {
   await waitFor(() => expect(setAttachments).toHaveBeenCalled());
   expect(pickAttachments).toHaveBeenLastCalledWith('photos');
   expect(setAttachments.mock.calls[0][0]([{ filename: 'b' }])).toEqual([{ filename: 'b' }, { filename: 'a.jpg' }]);
-  expect(screen.queryByTestId('compose-attach-menu')).toBeNull();
+  await waitFor(() => expect(screen.queryByTestId('compose-attach-menu')).toBeNull());
 
   fireEvent.click(screen.getByText('clip'));
   fireEvent.click(screen.getByRole('menuitem', { name: t('mobile.compose.pickFiles') }));
