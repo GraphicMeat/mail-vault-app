@@ -11,7 +11,7 @@
   "3c506b8f5784": "Explorer nach Absender. Das Kästchen in einer Zeile wählt alle geladenen E-Mails dieses Absenders im Ordner aus, bereit zum Archivieren oder Löschen.",
   "67a07ac52ad5": "Auf deinem Computer berechnet",
   "2a8e1568c743": "Einblicke liest die Kopfzeilen, die MailVault schon auf deiner Festplatte hat: Absender, Empfänger und Datum, aus den zwischengespeicherten Kopfzeilen der Ordner, die du geöffnet hast, und aus den Nachrichten in deinem Tresor. Für die Diagramme liest es weder Nachrichtentexte noch Anhänge, und nichts wird an MailVault gesendet. Es ist kein MailVault-Konto beteiligt, und die Diagramme funktionieren auch ohne Netzwerk.",
-  "5343aad6a875": "Zwei Aktionen gehen nach außen, und nur, wenn du sie wählst. Öffnest du eine Nachricht aus Einblicke, wird sie auf normalem Weg geladen, was bedeuten kann, dass sie von deinem eigenen Mailserver heruntergeladen wird. Abmelden kontaktiert die Mailingliste, wie oben beschrieben.",
+  "5343aad6a875": "Zwei Aktionen gehen nach außen, und nur, wenn du sie wählst. Öffnest du eine Nachricht aus Einblicke, wird sie auf normalem Weg geladen, was bedeuten kann, dass sie von deinem eigenen Mailserver heruntergeladen wird. Abbestellen kontaktiert die Mailingliste, wie oben beschrieben.",
   "af90cef80988": "Häufige Fragen",
   "2556338664cd": "Ist Einblicke in MailVault kostenlos?",
   "204498307660": "Ja. Einblicke und Explorer gehören zur kostenlosen App, ohne Konto und ohne Anmeldung. Sie kamen mit MailVault 2.13.0.",

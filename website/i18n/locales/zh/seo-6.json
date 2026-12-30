@@ -203,7 +203,7 @@
   "ac28de2f0968": "macOS 11 至 27；Intel 和 Apple Silicon",
   "0c683f4e0f66": "MailVault 和 Thunderbird 原生运行，MailSteward 表示它为 Apple Silicon 做了优化。EagleFiler 目前依赖 Rosetta 2，其开发者预计会在 macOS 28 之前推出原生版本。Mail Archiver X 列出支持 macOS 11 至 27，并提供 Intel 和 Apple Silicon 版本。",
   "528ef2ada85e": "「归档」是稳妥的第一步：它制作副本，不改变服务器上的任何内容。对话框顶部的提示会说明选中的邮件中有多少封已经在保险库里。",
-  "798a01ae8734": "MailVault 针对选中邮件的「选择操作」对话框，当前选中「归档」。「归档」的说明为「复制到保险库。服务器上也会保留。」下方是「取消归档」、「从服务器删除」、「归档并删除」和「全部删除」。",
+  "798a01ae8734": "MailVault 针对选中邮件的「选择操作」对话框，当前选中「归档」。「归档」的说明为「复制到保险库。服务器上也会保留。」下方是「取消归档」、「从服务器删除」、「归档并删除」和「从所有位置删除」。",
   "040dff3bf946": "归档任务完成后的 MailVault 收件箱。右下角的卡片显示「操作已完成」。标题显示该文件夹中有多少封邮件「在你的保险库中」，列表下方的图例解释了「仅在服务器」、「在你的保险库中」、「唯一副本」和「在备份盘上」。",
   "a4905f2d1458": "要查看包括搜索、删除规则和来源在内的逐行完整对比，请参阅 <a href=\"/compare/mailvault-vs-mailstore-home.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault 与 MailStore Home 对比</a>。",
   "c2c5fa092405": "<strong>企业合规</strong>：MailStore Server（付费版）提供集中归档、保留策略、审计记录和法律保留等组织合规所需的功能。MailVault 面向个人和小型企业使用，并不是为企业合规而设计的。",
@@ -212,6 +212,6 @@
   "9031696391ee": "Moth Software 的 Mail Archiver X 是一款付费 Mac 应用，可以从 Apple Mail、Outlook、Thunderbird、Postbox 以及包括 Gmail 和 iCloud 在内的 IMAP 账户归档。它把归档保存在一个带搜索索引的内部数据库中，可以导出为 PDF 和 MBOX，归档可以放在内置或外置硬盘上。厂商也列出了网络存储，但它的手册说标准版需要本地归档。带有服务器组件的 Pro 版增加了多台电脑和多位用户的访问。当前版本为 8.2.4。",
   "740ce470ae4d": "<strong>价格：</strong>五用户入门套装 295 EUR 起（另加增值税），含一年的 Standard Update &amp; Support。最低订购五个用户，一次安装最多支持 2,000 个用户。提供 30 天试用。",
   "ee18c7975f88": "免费；企业版付费",
-  "1f9da82ff4eb": "MailVault 针对选中邮件的「选择操作」对话框，列出「归档」、「取消归档」、「从服务器删除」、「归档并删除」和「全部删除」，并提示保险库中已经有其中一部分邮件。",
+  "1f9da82ff4eb": "MailVault 针对选中邮件的「选择操作」对话框，列出「归档」、「取消归档」、「从服务器删除」、「归档并删除」和「从所有位置删除」，并提示保险库中已经有其中一部分邮件。",
   "af08c21abed1": "会，但有延迟。与某些要等待固定天数的服务商不同，一旦你在 Outlook.com 中手动清空「已删除邮件」和「垃圾邮件」文件夹，这些项目就不再占用你的配额。Microsoft 表示，显示的总量最长可能需要 24 小时才会更新。"
 }
