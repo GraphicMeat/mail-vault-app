@@ -4,7 +4,7 @@ import { useSettingsStore, getAccountInitial, getAccountColor, hasPremiumAccess 
 import { useBackupStore } from '../../stores/backupStore';
 import { formatCount } from '../../utils/formatCount';
 import { useBackupEmail } from '../../hooks/useBackupEmail';
-import { BackupLanes, BackupMissing, BackupRun, backupVerdict, lacking } from './BackupCoverage';
+import { BackupArchived, BackupLanes, BackupMissing, BackupRun, backupVerdict, lacking } from './BackupCoverage';
 import { backupScheduler } from '../../services/backupScheduler';
 import * as api from '../../services/api';
 import { resolveServerAccount } from '../../services/authUtils';
@@ -14,8 +14,11 @@ import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
 import BackupVerificationTree from './BackupVerificationTree';
 import VaultGapRow from './VaultGapRow';
 import { send } from '../../services/transport';
+import { saveBackupReport } from '../../services/backupReport';
+import { useDrivePremiumLocked } from '../../hooks/useBackupsEntitled';
 import {
   Clock,
+  FileText,
   CheckCircle2,
   XCircle,
   AlertCircle,
@@ -88,6 +91,8 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const [backupStatusData, setBackupStatusData] = useState(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [backupStatusError, setBackupStatusError] = useState(null);
+  const [reportNote, setReportNote] = useState(null);
+  const driveLocked = useDrivePremiumLocked();
 
   // Whoever started this run - the schedule, "Back up all", or this card - the
   // card shows it. `done` is the 3s "Complete" tail, not a live run.
@@ -103,6 +108,9 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
     live, pending: pendingNative, queued: isQueued, paused, coverage,
     lastStatus: state.lastStatus, lastBackupTime: state.lastBackupTime, hasFolder: !!folderPath,
   });
+  // Nothing writes to the folder now, and the last run did reach it.
+  const archived = !live && !pendingNative && !isQueued && !!folderPath && !driveLocked
+    && !['failed', 'degraded'].includes(state.lastStatus);
   const nextRun = nativeStatus?.nextEligibleTimes?.[account.id];
 
   // Read again whenever a run ends (or its outcome lands): a run that saved
@@ -160,13 +168,15 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   // Nothing counted since the last backup, or the backup folder is new: count
   // now, once, rather than leave the card without bars until the next run.
   const uncounted = isPaidUser && !!nativeStatus && !live && !pendingNative && !isQueued && !paused
-    && (coverage ? coverage.copied == null && !!folderPath : state.lastBackupTime > 0);
+    && (coverage ? (coverage.copied == null && !!folderPath) || !coverage.unique : state.lastBackupTime > 0);
   const counted = useRef(false);
   useEffect(() => {
+    // A run of an account whose server keeps no list leaves this to a check.
+    if (live) counted.current = false;
     if (!uncounted || counted.current) return;
     counted.current = true;
     compare().catch(e => console.warn('Backup counts unavailable:', e));
-  }, [uncounted]);
+  }, [uncounted, !!live]);
 
   const handleToggle = useCallback(() => {
     const newConfig = { ...config, enabled: !config.enabled };
@@ -206,36 +216,67 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const avatarColor = getAccountColor(accountColors, account);
   const avatarInitial = getAccountInitial(account);
 
+  const check = async () => {
+    setBackupStatusError(null);
+    try {
+      const result = await compare();
+      setBackupStatusData(result);
+      if (!result?.folders?.length && !result?.total_server && !result?.total_app && !result?.total_external) {
+        setBackupStatusError(tr('settings.backup.account.noCoverageDataYet'));
+      }
+      return result;
+    } catch (e) {
+      console.error('Backup status check failed:', e);
+      // The daemon answers with a catalog key, with the folder it is about
+      // after a colon; Tauri rejects with the bare string.
+      const why = String(e?.message || e || '');
+      const [, key, folder] = why.match(/^(errors\.[\w.]+)(?:: (.*))?$/) || [];
+      setBackupStatusError(key ? tr(key, { folder: decodeImapUtf7(folder || '') }) : why || tr('settings.backup.account.couldNotVerifyCoverage'));
+      return null;
+    }
+  };
+
+  // Always from a fresh comparison: a report says how things are now.
+  const saveReport = async () => {
+    setReportNote(null);
+    const data = await check();
+    if (!data) return;
+    try {
+      const saved = await saveBackupReport({ account, data, folderPath, driveLocked, lastBackupTime: state.lastBackupTime });
+      if (saved) setReportNote('settings.backup.report.saved');
+    } catch (e) {
+      console.error('Backup report not saved:', e);
+      setReportNote('settings.backup.report.failed');
+    }
+  };
+  const reportButton = (
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" data-testid="backup-report" onClick={saveReport} disabled={loadingStatus}
+        className="text-xs text-mail-accent-text hover:underline flex items-center gap-1">
+        <FileText size={10} /> {tr('settings.backup.report.save')}
+      </button>
+      {reportNote && <span role="status" className="text-xs text-mail-text-muted">{tr(reportNote)}</span>}
+    </div>
+  );
+
   const verificationSection = (
     <div className="pt-3 border-t border-mail-border">
       {backupStatusData ? (
-        <BackupVerificationTree data={backupStatusData} onHide={() => setBackupStatusData(null)} />
+        <div className="space-y-2">
+          <BackupVerificationTree data={backupStatusData} onHide={() => setBackupStatusData(null)} />
+          {reportButton}
+        </div>
       ) : (
         <div className="space-y-2">
           <button
-            onClick={async () => {
-              setBackupStatusError(null);
-              try {
-                const result = await compare();
-                setBackupStatusData(result);
-                if (!result?.folders?.length && !result?.total_server && !result?.total_app && !result?.total_external) {
-                  setBackupStatusError('No backup coverage data is available for this account yet.');
-                }
-              } catch (e) {
-                console.error('Backup status check failed:', e);
-                // The daemon answers with a catalog key, with the folder it is about
-                // after a colon; Tauri rejects with the bare string.
-                const why = String(e?.message || e || '');
-                const [, key, folder] = why.match(/^(errors\.[\w.]+)(?:: (.*))?$/) || [];
-                setBackupStatusError(key ? tr(key, { folder: decodeImapUtf7(folder || '') }) : why || 'Could not verify backup coverage for this account.');
-              }
-            }}
+            onClick={check}
             disabled={loadingStatus}
             className="text-xs text-mail-accent-text hover:underline flex items-center gap-1"
           >
             {loadingStatus ? <Loader size={10} className="animate-spin" /> : <Shield size={10} />}
             {loadingStatus ? tr('settings.daemon.checking') : tr('settings.backup.account.verifyBackupCoverage')}
           </button>
+          {reportButton}
           {backupStatusError && (
             <div className="text-xs text-mail-warning">
               {backupStatusError}
@@ -280,7 +321,8 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   // missing, what runs now, and when it ran last.
   const statusContent = (
     <div className="space-y-4 pt-3 border-t border-mail-border">
-      <BackupLanes safe={verdict.key === 'safe'} coverage={coverage} vaultCount={vault?.count} live={!!live} checking={loadingStatus} folderPath={folderPath} onChooseFolder={onChooseFolder} />
+      {archived && <BackupArchived coverage={coverage} />}
+      <BackupLanes safe={['safe', 'labels'].includes(verdict.key)} coverage={coverage} vaultCount={vault?.count} live={!!live} checking={loadingStatus} folderPath={folderPath} onChooseFolder={onChooseFolder} />
       <BackupMissing accountId={account.id} coverage={coverage} live={!!live} />
       {uncertainNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.uncertain')}</div>}
       {lastRunNotice}
@@ -313,7 +355,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
 
       <div className="flex flex-wrap gap-x-6 gap-y-1 pt-3 border-t border-mail-border text-xs text-mail-text-muted">
         {state.lastBackupTime > 0 && <span>{t('settings.backup.status.last', { time: formatTimestamp(state.lastBackupTime) })}</span>}
-        {!live && nextRun > 0 && (
+        {!live && !paused && nextRun > 0 && (
           <span>{nextRun > Date.now() ? t('settings.backup.status.next', { time: formatTimestamp(nextRun) }) : t('settings.backup.status.nextDue')}</span>
         )}
         <span>{t('settings.backup.status.size', { size: formatSize(vault?.bytes) })}</span>

@@ -366,8 +366,10 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
   const backupCoverage = () => Object.fromEntries(ACCOUNT_IDS.map(id => {
     const rows = messages.filter(row => row.accountId === id && row.serverPresent);
     const vault = rows.filter(row => row.vaultPresent).length;
-    return [id, { emails: rows.length, vault, copied: externalBackupPath ? vault : null, complete: true }];
+    return [id, { emails: rows.length, vault, copied: externalBackupPath ? vault : null, complete: true, unique: uniqueOf(rows.length, vault) }];
   }));
+  // No sample message is in two folders.
+  const uniqueOf = (emails, vault) => ({ emails, vault, copied: externalBackupPath ? vault : null, checked: vault, entries: emails, entries_vault: vault, as_of: now() });
   const backupView = () => ({ coverage: backupCoverage(), accessIncarnation: 'demo-backup', owner: 'daemon', automaticOwner: 'daemon', ready: true, version: settingsVersion, revision: backupRevision, config: clone(settings['mailvault-settings']?.state || {}), queue: [], active: null, pendingAccess: [], requests: clone(backupRequests), lastOutcomes: clone(backupOutcomes), nextEligibleTimes: {} });
   const listeners = new Map();
   const journal = [];
@@ -1696,7 +1698,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
           const folderBacked = backedRows.filter(row => row.mailbox === path);
           return { path, name: path.split('/').pop(), server_count: folderServer.length, app_count: folderBacked.length, app_have: folderBacked.length, external_count: externalBackupPath ? folderBacked.length : 0, external_have: externalBackupPath ? folderBacked.length : 0, children: [] };
         });
-        return { folders, total_server: serverRows.length, total_app: backedRows.length, total_external: externalBackupPath ? backedRows.length : 0, total_app_have: backedRows.length, total_external_have: externalBackupPath ? backedRows.length : 0, exact: true, external_available: !!externalBackupPath, status: 'idle', copied: backedRows.length, total: serverRows.length, simulated: true };
+        return { folders, total_server: serverRows.length, total_app: backedRows.length, total_external: externalBackupPath ? backedRows.length : 0, total_app_have: backedRows.length, total_external_have: externalBackupPath ? backedRows.length : 0, exact: true, unique: uniqueOf(serverRows.length, backedRows.length), external_available: !!externalBackupPath, status: 'idle', copied: backedRows.length, total: serverRows.length, simulated: true };
       }
       case 'backup_verify': return { folders: [], total_server: 0, total_app: messages.filter(row => row.vaultPresent).length, total_external: 0, external_available: false, simulated: true };
       case 'backup_cancel': return { cancelled: true, simulated: true };

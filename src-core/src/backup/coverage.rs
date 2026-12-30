@@ -4,7 +4,7 @@
 //! runs too, so a failed copy stays counted until a later run writes it.
 
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Beside the account's folders in the vault: it moves and goes with them.
 const FILE: &str = ".backup-coverage.json";
@@ -28,6 +28,78 @@ pub(super) struct Coverage {
     /// How many folders the account has.
     #[serde(default)]
     pub of_folders: usize,
+    /// The same, each email once. `None`: not every folder could tell.
+    #[serde(default)]
+    pub unique: Option<Unique>,
+}
+
+/// Each email of the server counted once, whatever labels or folders it is in.
+/// The folder numbers above count it again in each.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
+pub struct Unique {
+    pub emails: usize,
+    /// Of `emails`, in the vault under at least one of its folders.
+    pub vault: usize,
+    /// Of `emails`, in the backup folder. `None`: there is none.
+    pub copied: Option<usize>,
+    /// Of `emails`, with a vault copy whose size was compared with the server's.
+    pub checked: usize,
+    /// Every folder's emails added up, and how many of those the vault holds.
+    pub entries: usize,
+    pub entries_vault: usize,
+    /// When the folder asked longest ago said what it has (epoch ms).
+    pub as_of: i64,
+}
+
+/// One email as a folder lists it: its uid, its id over all folders (`None`:
+/// the server gives none) and whether its vault copy's size was compared.
+pub(super) type Entry = (u32, Option<u64>, bool);
+
+const IN_VAULT: u8 = 1;
+const IN_FOLDER: u8 = 2;
+const CHECKED: u8 = 4;
+
+/// Adds folders up to a `Unique`.
+#[derive(Default)]
+pub(super) struct Tally {
+    seen: HashMap<u64, u8>,
+    /// Emails without an id: each is its own.
+    alone: Vec<u8>,
+    entries_vault: usize,
+}
+
+impl Tally {
+    pub fn add(&mut self, entry: Entry, vault: bool, copied: bool) {
+        let (_, id, checked) = entry;
+        let marks = u8::from(vault) * IN_VAULT | u8::from(copied) * IN_FOLDER | u8::from(vault && checked) * CHECKED;
+        self.entries_vault += usize::from(vault);
+        match id {
+            Some(id) => *self.seen.entry(id).or_default() |= marks,
+            None => self.alone.push(marks),
+        }
+    }
+
+    /// `None` when only some emails have an id: one without could be the same
+    /// as one with, and the count would be wrong.
+    pub fn count(&self, entries: usize, backup_folder: bool, as_of: i64) -> Option<Unique> {
+        if !self.seen.is_empty() && !self.alone.is_empty() {
+            return None;
+        }
+        let of = |mark: u8| self.seen.values().chain(&self.alone).filter(|m| *m & mark != 0).count();
+        Some(Unique {
+            emails: self.seen.len() + self.alone.len(),
+            vault: of(IN_VAULT),
+            copied: backup_folder.then(|| of(IN_FOLDER)),
+            checked: of(CHECKED),
+            entries,
+            entries_vault: self.entries_vault,
+            as_of,
+        })
+    }
+
+    fn in_vault(self) -> HashSet<u64> {
+        self.seen.into_iter().filter(|(_, marks)| marks & IN_VAULT != 0).map(|(id, _)| id).collect()
+    }
 }
 
 /// The totals the app shows.
@@ -40,6 +112,9 @@ pub struct CoverageTotals {
     pub copied: Option<usize>,
     /// Every folder of the account is counted.
     pub complete: bool,
+    /// Each email once. `None`: not known yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unique: Option<Unique>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
 }
@@ -71,7 +146,43 @@ impl Coverage {
             vault,
             copied: self.mirror.as_ref().map(|_| vault.saturating_sub(uncopied)),
             complete: self.of_folders > 0 && self.folders.len() >= self.of_folders,
+            unique: self.unique.clone().map(|u| Unique { copied: u.copied.filter(|_| self.mirror.is_some()), ..u }),
             why: self.why.clone().filter(|_| uncopied > 0),
+        }
+    }
+
+    /// Counts each email once from the lists the runs keep: `held` gives the
+    /// uids a folder has in the vault. Leaves `None` when a folder has no list
+    /// (Graph and JMAP keep none). Returns the ids the vault holds.
+    pub fn count_unique(&mut self, root: &Path, account_id: &str, held: impl Fn(&str) -> HashSet<u32>) -> HashSet<u64> {
+        self.unique = None;
+        if self.of_folders == 0 || self.folders.len() < self.of_folders {
+            return HashSet::new();
+        }
+        let (mut tally, mut entries, mut as_of) = (Tally::default(), 0, i64::MAX);
+        for (mailbox, folder) in &self.folders {
+            let dir = crate::message_store::mailbox_dir(root, account_id, mailbox);
+            let Some((asked, listed)) = super::folder::listed(&dir) else { return HashSet::new() };
+            let held = held(mailbox);
+            entries += listed.len();
+            as_of = as_of.min(asked);
+            for entry in listed {
+                let vault = held.contains(&entry.0);
+                tally.add(entry, vault, vault && !folder.uncopied.contains(&entry.0));
+            }
+        }
+        self.unique = tally.count(entries, self.mirror.is_some(), as_of);
+        tally.in_vault()
+    }
+
+    /// One more email entry is in the vault; `new`: under no other folder yet.
+    /// Never past the total: mail that arrived since is counted at the end.
+    pub fn one_more(&mut self, new: bool, copied: bool) {
+        let Some(unique) = &mut self.unique else { return };
+        unique.entries_vault = (unique.entries_vault + 1).min(unique.entries);
+        if new {
+            unique.vault = (unique.vault + 1).min(unique.emails);
+            unique.copied = unique.copied.map(|n| (n + usize::from(copied)).min(unique.emails));
         }
     }
 

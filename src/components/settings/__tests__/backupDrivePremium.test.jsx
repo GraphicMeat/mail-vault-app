@@ -116,7 +116,7 @@ describe('Backup verification', () => {
     const text = show(PREMIUM);
     expect(text).toContain('1,000 of 1,000 emails on the server are in your vault.');
     expect(text).toContain('985 of 1,000 are in your backup folder.');
-    expect(text).toContain('80 more emails are kept that the server no longer has.');
+    expect(text).toContain('80 more copies are kept of emails that are no longer in that folder on the server.');
     expect(text).toContain('1,000 +80');
     expect(text).not.toContain('%');
     expect(text).not.toContain(t('settings.backup.verify.approx'));

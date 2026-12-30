@@ -131,6 +131,7 @@ export default function VaultGapRow({ account }) {
       <p className="text-xs text-mail-text-muted">
         {months ? t('settings.backup.vaultGap.hintRecent', { count: months }) : t('settings.backup.vaultGap.hint')}
       </p>
+      <p className="text-xs text-mail-text-muted">{t('settings.backup.vaultGap.backupAll')}</p>
 
       {state === 'loading' && <p className="text-xs text-mail-text-muted">{t('settings.daemon.checking')}</p>}
       {state === 'byDesign' && <p className="text-xs text-mail-text-muted">{t('settings.backup.vaultGap.byDesign')}</p>}

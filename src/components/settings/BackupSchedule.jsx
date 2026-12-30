@@ -229,6 +229,21 @@ export default function BackupSchedule({ initialAccountId, onUpgrade, onChooseFo
           </p>
         </div>
       )}
+
+      <div className="settings-section" data-testid="backup-questions">
+        <h4 className="font-semibold text-mail-text">{t('settings.backup.questions.title')}</h4>
+        {['unplug', 'deleted', 'space', 'open'].map(q => (
+          <details key={q} className="settings-editor-details">
+            <summary>{t(`settings.backup.questions.${q}`)}</summary>
+            <p className="text-sm text-mail-text-muted">
+              {t(`settings.backup.questions.${q}Answer`, {
+                everywhere: t('rowMenu.deleteEverywhere'), backup: t('rowMenu.deleteBackup'),
+                where: t('settings.mailLocation.whereMailStored'), settings: t('settings.backup.backupSettings'),
+              })}
+            </p>
+          </details>
+        ))}
+      </div>
     </div>
   );
 }

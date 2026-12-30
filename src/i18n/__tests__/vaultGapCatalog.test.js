@@ -23,7 +23,7 @@ const DAEMON_CODES = ['E_ACCOUNT_NOT_FOUND', 'E_HEADER_CACHE_UNAVAILABLE', 'E_VA
 // noneRecent / hintRecent: under Keep Recent the lines name the window in months.
 const PLURALS = ['count', 'atLeast', 'failed', 'noneRecent', 'hintRecent'];
 const ROW_KEYS = [
-  'title', 'hint', 'partial', 'none', 'byDesign', 'countFailed', 'save', 'saveFailed', 'progress', 'joined',
+  'title', 'hint', 'partial', 'none', 'byDesign', 'countFailed', 'save', 'saveFailed', 'progress', 'joined', 'backupAll',
   ...PLURALS.flatMap((k) => [`${k}_one`, `${k}_other`]),
 ].map((k) => `settings.backup.vaultGap.${k}`);
 const NEW_KEYS = [...DAEMON_CODES.map((c) => `errors.${c}`), ...ROW_KEYS];
