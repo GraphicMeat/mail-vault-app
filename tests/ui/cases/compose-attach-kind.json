@@ -1,0 +1,33 @@
+{
+  "title": "The phone's paperclip asks photos or files; the computer opens its file dialog",
+  "covers": {
+    "src/components/compose/PhoneAttachMenu.jsx": "3-b9628de7c3e67b13d542"
+  },
+  "desktop": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "button[title=\"Attach files\"]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "button[title=\"Attach files\"]:focus",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "button[title=\"Attach files\"]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-attach-menu]",
+      "state": "text",
+      "value": "PhotosFiles"
+    }
+  }
+}

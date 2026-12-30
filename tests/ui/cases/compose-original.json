@@ -1,7 +1,7 @@
 {
   "title": "Hide the original beside a reply; a phone shows it on request",
   "covers": {
-    "src/components/ComposeModal.jsx": "55-f982a82373cec0e02013"
+    "src/components/ComposeModal.jsx": "55-b2aa923922b6a95a8b01"
   },
   "desktop": {
     "route": "thread=launch",

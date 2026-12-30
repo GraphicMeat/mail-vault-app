@@ -175,12 +175,11 @@ export default {
         '$1' + JSON.stringify(hints[locale]),
       ]);
     if (!code.includes('import.meta.env.ARIA_PHONE')) return;
-    if (file === 'src/App.jsx' || file === 'src/ui/workspace/screens.jsx' || file.startsWith('src/components/') || file.startsWith('src/ui/mail/')) {
+    if (file === 'src/App.jsx' || file === 'src/ui/workspace/screens.jsx' || file === 'src/utils/scheduledTime.js' || file.startsWith('src/components/') || file.startsWith('src/ui/mail/')) {
       // The demo provides compose and Focus eligibility through its own
       // transport and billing profile. It has no mobile engine.
       if (file.endsWith('useComposeSend.js') || file.endsWith('FocusTimerButton.jsx')) return;
       return code
-        .replace('if (!import.meta.env.ARIA_PHONE) return fileInputRef', 'if (true) return fileInputRef')
         .replace(
           'if (import.meta.env.ARIA_PHONE) {',
           file.endsWith('ExportModal.jsx') ? 'if (false) {' : 'if (import.meta.env.ARIA_PHONE) {',

@@ -1,0 +1,50 @@
+{
+  "title": "Send later: a time the phone cannot keep is refused at the field; the computer takes it",
+  "covers": {
+    "src/components/scheduled/SchedulePicker.jsx": "3-6172e43aa03e0f8e8f1c"
+  },
+  "desktop": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-schedule-toggle]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-later-tab-at]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-schedule-panel] input[type=datetime-local]",
+        "action": "fill",
+        "value": "2099-01-05T08:00"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-schedule-submit]:enabled",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-schedule-toggle]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-later-tab-at]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-schedule-panel] input[type=datetime-local]",
+        "action": "fill",
+        "value": "2099-01-05T08:00"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-schedule-far-error]",
+      "state": "visible"
+    }
+  }
+}
