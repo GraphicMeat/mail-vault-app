@@ -17,6 +17,7 @@
 //! it first (`tests/unit/recordsLock.test.js`).
 
 pub mod check;
+pub mod drive;
 pub mod export;
 pub mod keys;
 pub mod seal;
@@ -91,8 +92,10 @@ pub enum Event {
     Repaired { old: String, #[serde(flatten)] mail: Mail },
     /// The file was encrypted. The message in it is the same.
     Encrypted { #[serde(flatten)] mail: Mail },
-    /// The server renumbered the folder, and its mail stands under another name.
+    /// The folder, with the folders in it, stands under another name.
     Moved { folder: String, to: String },
+    /// One mail has another number, or stands in another folder.
+    Renamed { folder: String, uid: u32, to: String, to_uid: u32 },
     Deleted { folder: String, uid: u32, sha256: String },
     /// Somebody asked to delete a mail that is still to be kept.
     Refused { folder: String, uid: u32 },
@@ -180,6 +183,14 @@ static WRITE: Mutex<()> = Mutex::new(());
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
     WRITE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+type Played = HashMap<String, (u64, std::sync::Arc<Records>)>;
+
+/// Per archive: the length of its log when it was read, and what it says.
+fn played() -> std::sync::MutexGuard<'static, Played> {
+    static PLAYED: std::sync::OnceLock<Mutex<Played>> = std::sync::OnceLock::new();
+    PLAYED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn random_hex(bytes: usize) -> String {
@@ -361,6 +372,18 @@ impl Archive {
         Ok(parse(&text, self.log_key(self.state().as_ref())?.as_ref()))
     }
 
+    /// The log played back. Kept in memory and brought up to date by every line this app writes:
+    /// a deletion asks for it each time.
+    pub fn records(&self) -> Result<std::sync::Arc<Records>, String> {
+        let len = fs::metadata(self.dir.join(LOG)).map_err(|_| E_FILES)?.len();
+        if let Some((_, records)) = played().get(&self.meta.archive).filter(|(known, _)| *known == len) {
+            return Ok(records.clone());
+        }
+        let records = std::sync::Arc::new(Records::of(&self.read()?));
+        played().insert(self.meta.archive.clone(), (len, records.clone()));
+        Ok(records)
+    }
+
     // ── Writing ──────────────────────────────────────────────────────────────
 
     /// Add one line per event, on disk when this returns.
@@ -454,6 +477,7 @@ impl Archive {
             out.push('\n');
         }
         let at = now_text();
+        let mut lines = Vec::with_capacity(events.len());
         for event in events {
             let body = serde_json::to_string(&Body { n: state.n + 1, at: at.clone(), event: event.clone() }).map_err(|e| e.to_string())?;
             let hash = hash_line(&state.hash, &body);
@@ -465,17 +489,24 @@ impl Archive {
             out.push('\n');
             key = seal::next(&key);
             (state.n, state.hash) = (state.n + 1, hash);
+            lines.push(Line { n: state.n, at: at.clone(), event: event.clone(), hash: state.hash.clone(), seal: String::new() });
         }
         state.seal_key = seal::encode(&key);
-        let append = || -> std::io::Result<()> {
+        let append = || -> std::io::Result<u64> {
             let mut file = fs::OpenOptions::new().create(true).append(true).open(self.dir.join(LOG))?;
+            let before = file.metadata()?.len();
             file.write_all(out.as_bytes())?;
             match file.sync_all() {
-                Err(e) if crate::backup::sync_unsupported(&e) => Ok(()),
-                other => other,
+                Err(e) if !crate::backup::sync_unsupported(&e) => Err(e),
+                _ => Ok(before),
             }
         };
-        append().map_err(|e| crate::fsx::io_failure("records", &e))?;
+        let before = append().map_err(|e| crate::fsx::io_failure("records", &e))?;
+        if let Some((len, records)) = played().get_mut(&self.meta.archive).filter(|(len, _)| *len == before) {
+            let records = std::sync::Arc::make_mut(records);
+            lines.iter().for_each(|line| records.play(line));
+            *len += out.len() as u64;
+        }
         self.save_state(state)
     }
 
@@ -690,7 +721,7 @@ pub enum Refusal {
 }
 
 /// The log played back: what the archive holds and the rules on it.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Records {
     pub kept: HashMap<(String, u32), Kept>,
     /// The account's period, and the folders that have their own.
@@ -714,6 +745,13 @@ impl Records {
         self.folder_years.get(folder).copied().unwrap_or(self.years)
     }
 
+    fn rename(&mut self, folder: &str, uid: u32, to: &str, to_uid: u32) {
+        if let Some(mut kept) = self.kept.remove(&(folder.to_string(), uid)) {
+            (kept.mail.folder, kept.mail.uid) = (to.to_string(), to_uid);
+            self.kept.insert((to.to_string(), to_uid), kept);
+        }
+    }
+
     fn play(&mut self, line: &Line) {
         match &line.event {
             Event::Saved { mail } | Event::Found { mail } | Event::Repaired { mail, .. } | Event::Encrypted { mail } => {
@@ -734,17 +772,15 @@ impl Records {
                 self.kept.remove(&(folder.clone(), *uid));
             }
             Event::Moved { folder, to } => {
-                let moved: Vec<_> = self.kept.keys().filter(|(f, _)| f == folder).cloned().collect();
-                for key in moved {
-                    if let Some(mut kept) = self.kept.remove(&key) {
-                        kept.mail.folder = to.clone();
-                        self.kept.insert((to.clone(), key.1), kept);
-                    }
+                let under = |f: &str| f.strip_prefix(folder.as_str()).filter(|rest| rest.is_empty() || rest.starts_with('/')).map(|rest| format!("{to}{rest}"));
+                let moved: Vec<_> = self.kept.keys().filter_map(|(f, uid)| Some((f.clone(), *uid, under(f)?))).collect();
+                for (from, uid, to) in moved {
+                    self.rename(&from, uid, &to, uid);
                 }
-                if let Some(years) = self.folder_years.get(folder).copied() {
-                    self.folder_years.insert(to.clone(), years);
-                }
+                let periods: Vec<_> = self.folder_years.iter().filter_map(|(f, years)| Some((under(f)?, *years))).collect();
+                self.folder_years.extend(periods);
             }
+            Event::Renamed { folder, uid, to, to_uid } => self.rename(folder, *uid, to, *to_uid),
             // A longer period covers the mail already here; a shorter one only what comes after.
             Event::Period { folder, years } => {
                 match (folder, years) {
@@ -791,14 +827,14 @@ pub fn today() -> chrono::NaiveDate {
 /// The lock, asked before any file in the backup folder is deleted. Loaded once for a batch.
 /// `Err` when the account keeps records that cannot be read: then nothing may be deleted.
 pub struct Guard {
-    archive: Option<(Archive, Records)>,
+    archive: Option<(Archive, std::sync::Arc<Records>)>,
 }
 
 impl Guard {
     pub fn load(app_dir: &Path, root: &Path, email: &str) -> Result<Guard, String> {
         let archive = match Archive::find(app_dir, root, email)? {
             Some(archive) => {
-                let records = Records::of(&archive.read()?);
+                let records = archive.records()?;
                 Some((archive, records))
             }
             None => None,

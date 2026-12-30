@@ -6,8 +6,8 @@
 //! without MailVault (`READ ME.txt` says how).
 //!
 //! An encrypted mail is an ordinary PGP/MIME `.eml` whose encrypted part is the whole original
-//! message, byte for byte. Outside it stand only the date, the original's size and its hash, which
-//! the backup needs to compare a copy without the password.
+//! message, byte for byte. Outside it stand only the date, the original's size, and hashes of it and
+//! of its Message-ID, which the backup needs to compare a copy without the password.
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
@@ -23,6 +23,8 @@ pub const E_PASSWORD: &str = "E_RECORDS_PASSWORD: The password does not open thi
 const MARK: &str = "X-MailVault-Archive";
 const SIZE: &str = "X-MailVault-Size";
 const HASH: &str = "X-MailVault-SHA256";
+/// The hash of the Message-ID: a folder move compares it, and the id itself names the sender's server.
+const ID: &str = "X-MailVault-ID-SHA256";
 
 fn failed(code: &str, detail: impl std::fmt::Display) -> String {
     tracing::debug!("[records] {code}: {detail}");
@@ -118,9 +120,10 @@ impl Lock {
         let hash = sha256(raw);
         let date = mailparse::parse_headers(raw).ok().and_then(|(h, _)| h.iter().find(|h| h.get_key().eq_ignore_ascii_case("Date")).map(|h| h.get_value()));
         let date = date.filter(|d| !d.contains(['\r', '\n'])).map(|d| format!("Date: {d}\r\n")).unwrap_or_default();
+        let id = crate::maildir::message_id_in(raw).map(|id| format!("{ID}: {}\r\n", sha256(id.as_bytes()))).unwrap_or_default();
         let boundary = format!("mailvault-{}", &hash[..24]);
         Ok(format!(
-            "{MARK}: 1\r\n{SIZE}: {}\r\n{HASH}: {hash}\r\n{date}Subject: Encrypted mail in a MailVault archive\r\nMIME-Version: 1.0\r\n\
+            "{MARK}: 1\r\n{SIZE}: {}\r\n{HASH}: {hash}\r\n{id}{date}Subject: Encrypted mail in a MailVault archive\r\nMIME-Version: 1.0\r\n\
              Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=\"{boundary}\"\r\n\r\n\
              --{boundary}\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n\r\n\
              --{boundary}\r\nContent-Type: application/octet-stream; name=\"mail.asc\"\r\n\r\n{}\r\n--{boundary}--\r\n",
@@ -140,6 +143,8 @@ impl Lock {
 pub struct Outside {
     pub size: u64,
     pub sha256: String,
+    /// Of the Message-ID, when it has one.
+    pub id_sha256: Option<String>,
 }
 
 /// `None` when `raw` is not a mail [`Lock::wrap`] made. Reads the first headers only.
@@ -148,7 +153,7 @@ pub fn outside(raw: &[u8]) -> Option<Outside> {
     let mut lines = head.split("\r\n");
     let mut value = |name: &str| lines.next()?.strip_prefix(name)?.strip_prefix(": ");
     value(MARK)?;
-    Some(Outside { size: value(SIZE)?.parse().ok()?, sha256: value(HASH)?.to_string() })
+    Some(Outside { size: value(SIZE)?.parse().ok()?, sha256: value(HASH)?.to_string(), id_sha256: value(ID).map(str::to_string) })
 }
 
 /// The original message, byte for byte. Refused when it is not the one the file says it is.
@@ -170,15 +175,15 @@ pub fn unwrap_secret(armored: &str, key: &StoredKey) -> Result<Vec<u8>, String> 
 mod tests {
     use super::*;
 
-    const MAIL: &[u8] = b"Date: Tue, 1 Dec 2026 10:00:00 +0000\nSubject: Rechnung \xe4\r\n\r\nbare\nline and \x00\xff bytes, no end";
+    const MAIL: &[u8] = b"Date: Tue, 1 Dec 2026 10:00:00 +0000\nMessage-ID: <rechnung@x.test>\nSubject: Rechnung \xe4\r\n\r\nbare\nline and \x00\xff bytes, no end";
 
     #[test]
     fn a_mail_comes_out_as_it_went_in_with_the_password_or_the_code() {
         let pair = generate("a@x.test", "geheim", "CODE").unwrap();
         let lock = Lock::new(&pair.public).unwrap();
         let file = lock.wrap(MAIL).unwrap();
-        assert_eq!(outside(&file).unwrap(), Outside { size: MAIL.len() as u64, sha256: sha256(MAIL) });
-        assert!(!String::from_utf8_lossy(&file).contains("Rechnung"));
+        assert_eq!(outside(&file).unwrap(), Outside { size: MAIL.len() as u64, sha256: sha256(MAIL), id_sha256: Some(sha256(b"rechnung@x.test")) });
+        assert!(!String::from_utf8_lossy(&file).to_lowercase().contains("rechnung"));
         assert!(crate::pgp::is_encrypted(&file), "mail programs take it for PGP mail");
 
         let key = unlock(&pair.by_password, "geheim").unwrap();

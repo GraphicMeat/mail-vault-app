@@ -1,0 +1,353 @@
+//! Where a backup meets the records archive: every write, replacement and rename of a mail in the
+//! backup folder goes through here. An account without records gets the plain file operation and
+//! nothing else.
+//!
+//! What was written is noted in memory and goes to the log in batches: a line per mail, each on
+//! disk before the next, would make a USB stick crawl. An app that is stopped in between loses at
+//! most one batch of notes, never mail; [`settle`] finds those files and logs them.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+use super::{check, folder_name, keys, seal::sha256, Archive, Event, Mail, E_FILES};
+use crate::maildir;
+use crate::pgp::StoredKey;
+
+/// Notes per write of the log.
+const BATCH: usize = 100;
+
+/// Where this computer keeps its half of each archive.
+pub fn app_dir() -> PathBuf {
+    if let Some(dir) = APP_DIR.get() {
+        return dir.clone();
+    }
+    #[cfg(test)]
+    return std::env::temp_dir().join(format!("mailvault-records-test-{}", std::process::id()));
+    #[cfg(not(test))]
+    crate::paths::app_data_dir().unwrap_or_default()
+}
+
+static APP_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Another place than the app's own folder, for a test process. The first call counts.
+pub fn use_app_dir(dir: &Path) {
+    let _ = APP_DIR.set(dir.to_path_buf());
+}
+
+fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An account's archive on a drive that is being written to.
+struct Place {
+    archive: Archive,
+    lock: Option<keys::Lock>,
+    keeping: bool,
+    notes: Mutex<Vec<Event>>,
+}
+
+impl Place {
+    /// `<root>/<email>/<folder>/cur/<file>` as the log names it.
+    fn key(&self, path: &Path) -> Option<(String, u32)> {
+        let uid = maildir::mirror_filename_uid(path.file_name()?.to_str()?)?;
+        let folder = check::folder_of(&self.archive.root.join(&self.archive.email), path.parent()?)?;
+        Some((folder, uid))
+    }
+
+    fn note(&self, events: impl IntoIterator<Item = Event>) -> Result<(), String> {
+        let mut notes = guard(&self.notes);
+        notes.extend(events);
+        if notes.len() < BATCH {
+            return Ok(());
+        }
+        self.archive.append(&notes)?;
+        notes.clear();
+        Ok(())
+    }
+
+    fn flush(&self) -> Result<(), String> {
+        let mut notes = guard(&self.notes);
+        self.archive.append(&notes)?;
+        notes.clear();
+        Ok(())
+    }
+
+    /// The hash the log has for a mail, its unwritten notes included.
+    fn logged(&self, key: &(String, u32)) -> Result<Option<String>, String> {
+        self.flush()?;
+        Ok(self.archive.records()?.kept.get(key).map(|k| k.mail.sha256.clone()))
+    }
+
+    fn write(&self, dst: &Path, raw: &[u8]) -> Result<Option<Mail>, String> {
+        let file = self.lock.as_ref().map(|lock| lock.wrap(raw)).transpose()?;
+        crate::backup::write_durable(dst, file.as_deref().unwrap_or(raw)).map_err(|e| e.to_string())?;
+        Ok(self.key(dst).map(|(folder, uid)| Archive::describe(&folder, uid, raw, file.as_deref())))
+    }
+}
+
+type Places = HashMap<PathBuf, Option<Arc<Place>>>;
+
+/// The archive each `cur` folder belongs to, so a write does not look for one every time.
+fn places() -> MutexGuard<'static, Places> {
+    static PLACES: OnceLock<Mutex<Places>> = OnceLock::new();
+    guard(PLACES.get_or_init(Default::default))
+}
+
+/// Look again: before a run (another drive can stand under the same path), and after an archive
+/// was made or changed.
+pub fn forget() {
+    if let Err(e) = flush() {
+        tracing::warn!("[records] notes not written: {e}");
+    }
+    places().clear();
+}
+
+/// Every note to its log.
+pub fn flush() -> Result<(), String> {
+    let open: Vec<Arc<Place>> = places().values().flatten().cloned().collect();
+    open.iter().map(|place| place.flush()).fold(Ok(()), Result::and)
+}
+
+fn place(folder: &Path) -> Result<Option<Arc<Place>>, String> {
+    if let Some(known) = places().get(folder) {
+        return Ok(known.clone());
+    }
+    let mut found = None;
+    for dir in folder.ancestors() {
+        let (Some(root), Some(email)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str())) else { continue };
+        if !super::exists(root, email) {
+            continue;
+        }
+        let open = places().values().flatten().find(|p| p.archive.root == root && p.archive.email == email).cloned();
+        found = match open {
+            Some(place) => Some(place),
+            None => {
+                let archive = Archive::find(&app_dir(), root, email)?.ok_or(E_FILES)?;
+                let (lock, keeping) = (archive.mail_lock()?, archive.records()?.keeping);
+                Some(Arc::new(Place { archive, lock, keeping, notes: Mutex::default() }))
+            }
+        };
+        break;
+    }
+    // A second thread may have opened it meanwhile: one of them holds the notes.
+    let mut places = places();
+    if let Some(ours) = &found {
+        let other = places.values().flatten().find(|p| p.archive.root == ours.archive.root && p.archive.email == ours.archive.email).cloned();
+        found = other.or(found);
+    }
+    Ok(places.entry(folder.to_path_buf()).or_insert(found).clone())
+}
+
+fn place_of(path: &Path) -> Result<Option<Arc<Place>>, String> {
+    place(path.parent().ok_or(E_FILES)?)
+}
+
+/// Write a mail into the backup folder, encrypted when its archive has a password. Whole or not at
+/// all. `plain` is how an account without records writes it.
+pub fn put(dst: &Path, raw: &[u8], plain: impl FnOnce(&Path, &[u8]) -> std::io::Result<()>) -> Result<(), String> {
+    let Some(place) = place_of(dst)? else { return plain(dst, raw).map_err(|e| e.to_string()) };
+    let mail = place.write(dst, raw)?;
+    if place.keeping { place.note(mail.map(|mail| Event::Saved { mail })) } else { Ok(()) }
+}
+
+/// Write a mail again whose copy `old` is damaged. In an archive only the mail that was logged may
+/// take its place; for anything else `old` is set aside beside the folder, never lost.
+pub fn put_again(old: &Path, dst: &Path, raw: &[u8]) -> Result<(), String> {
+    let remove_old = || if old == dst { Ok(()) } else { std::fs::remove_file(old).map_err(|e| e.to_string()) };
+    let Some(place) = place_of(dst)? else {
+        crate::fsx::write_atomic(dst, raw).map_err(|e| e.to_string())?;
+        let _ = remove_old();
+        return Ok(());
+    };
+    let key = place.key(old).ok_or(E_FILES)?;
+    let was = std::fs::read(old).map(|raw| sha256(&raw)).unwrap_or_default();
+    match place.logged(&key)? {
+        Some(hash) if hash == sha256(raw) => {
+            let mail = place.write(dst, raw)?;
+            remove_old()?;
+            place.note(mail.map(|mail| Event::Repaired { old: was, mail }))
+        }
+        _ => {
+            let mailbox = old.parent().and_then(Path::parent).ok_or(E_FILES)?;
+            let aside = mailbox.join(maildir::ORPHAN_DIR);
+            std::fs::create_dir_all(&aside).map_err(|e| e.to_string())?;
+            let to = maildir::free_orphan_path(&aside, &old.file_name().unwrap_or_default().to_string_lossy());
+            std::fs::rename(old, &to).map_err(|e| e.to_string())?;
+            renamed(old, &to)?;
+            put(dst, raw, crate::fsx::write_atomic)
+        }
+    }
+}
+
+/// A mail's file moved to another number or folder.
+pub fn renamed(from: &Path, to: &Path) -> Result<(), String> {
+    let Some(place) = place_of(from)? else { return Ok(()) };
+    let (Some((folder, uid)), Some((to, to_uid))) = (place.key(from), place.key(to)) else { return Ok(()) };
+    if (&folder, uid) == (&to, to_uid) {
+        return Ok(());
+    }
+    place.note([Event::Renamed { folder, uid, to, to_uid }])
+}
+
+/// A mail folder (the one that holds `cur`) moved, with the folders in it.
+pub fn folder_moved(from: &Path, to: &Path) -> Result<(), String> {
+    // `from` is gone from the drive by now; its archive is found from its name.
+    let Some(place) = place(from)? else { return Ok(()) };
+    let base = place.archive.root.join(&place.archive.email);
+    let name = |path: &Path| path.strip_prefix(&base).ok().map(|p| folder_name(&p.to_string_lossy()));
+    let (Some(folder), Some(to)) = (name(from), name(to)) else { return Ok(()) };
+    place.note([Event::Moved { folder, to }])?;
+    place.flush()
+}
+
+// ── Reading a copy ───────────────────────────────────────────────────────────
+
+/// The hash of the mail a file holds, encrypted or not.
+pub fn mail_hash(file: &[u8]) -> String {
+    keys::outside(file).map_or_else(|| sha256(file), |o| o.sha256)
+}
+
+fn outside(path: &Path) -> Option<keys::Outside> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    std::fs::File::open(path).ok()?.take(1024).read_to_end(&mut head).ok()?;
+    keys::outside(&head)
+}
+
+/// The size of the mail in `path`, encrypted or not. `expected` is asked first: only a file of
+/// another size is opened.
+pub fn mail_size(path: &Path, expected: u64) -> Option<u64> {
+    let len = std::fs::metadata(path).ok()?.len();
+    if len == expected {
+        return Some(len);
+    }
+    Some(outside(path).map_or(len, |o| o.size))
+}
+
+pub fn is_encrypted(path: &Path) -> bool {
+    outside(path).is_some()
+}
+
+/// Whether the mail in `path` has this Message-ID (`maildir::read_message_id`'s form).
+pub fn has_id(path: &Path, id: &str) -> bool {
+    match outside(path) {
+        Some(outside) => outside.id_sha256.as_deref() == Some(sha256(id.as_bytes()).as_str()),
+        None => maildir::read_message_id(path).as_deref() == Some(id),
+    }
+}
+
+fn open_keys() -> MutexGuard<'static, HashMap<String, StoredKey>> {
+    static KEYS: OnceLock<Mutex<HashMap<String, StoredKey>>> = OnceLock::new();
+    guard(KEYS.get_or_init(Default::default))
+}
+
+/// Mail of this archive opens until [`lock_all`] or the app ends.
+pub fn keep_open(archive: &Archive, key: StoredKey) {
+    open_keys().insert(archive.archive_id().to_string(), key);
+}
+
+pub fn open_key(archive: &Archive) -> Option<StoredKey> {
+    open_keys().get(archive.archive_id()).cloned()
+}
+
+pub fn lock_all() {
+    open_keys().clear();
+}
+
+/// The mail a file from the backup folder holds. `None`: encrypted, and its archive is not open.
+pub fn open(file: Vec<u8>) -> Option<Vec<u8>> {
+    if keys::outside(&file).is_none() {
+        return Some(file);
+    }
+    let keys: Vec<StoredKey> = open_keys().values().cloned().collect();
+    keys.iter().find_map(|key| keys::unwrap(&file, key).ok())
+}
+
+// ── After a run ──────────────────────────────────────────────────────────────
+
+/// Bring the log and the drive together: files the log does not know are logged, and mail that is
+/// still readable in an archive with a password is encrypted. `step(done, total)` answers whether
+/// to go on. How many mails the archive holds then.
+pub fn settle(root: &Path, email: &str, mut step: impl FnMut(usize, usize) -> bool) -> Result<usize, String> {
+    let handle = crate::mirror_mutation::MirrorRoot::resolve(root)?;
+    forget();
+    let Some(archive) = Archive::find(&app_dir(), handle.path(), email)? else { return Ok(0) };
+    let records = archive.records()?;
+    let lock = archive.mail_lock()?;
+    let on_drive = check::files_on_drive(&handle.path().join(email)).map_err(|e| format!("records: {e}"))?;
+    let mut gone: HashMap<String, (String, u32)> = records.kept.iter().filter(|(key, _)| !on_drive.contains_key(*key)).map(|(key, k)| (k.mail.sha256.clone(), key.clone())).collect();
+    let mut work: Vec<_> = on_drive
+        .into_iter()
+        .filter(|(key, _)| match records.kept.get(key) {
+            None => records.keeping,
+            Some(kept) => lock.is_some() && kept.mail.stored.is_none(),
+        })
+        .collect();
+    work.sort();
+    let total = work.len();
+    let mut events = Vec::new();
+    for (done, ((folder, uid), paths)) in work.into_iter().enumerate() {
+        if !step(done, total) {
+            break;
+        }
+        let known = records.kept.get(&(folder.clone(), uid));
+        for path in paths {
+            // One file each time: whoever waits for the drive gets a turn between two.
+            handle.mutate(|_| {
+                if let (Some(kept), Some(lock)) = (known, &lock) {
+                    return match archive.encrypt_file(lock, &kept.mail, &path) {
+                        // The check names a changed file; it stays as it is.
+                        Err(e) if e == check::E_CHANGED => Ok(()),
+                        other => other.map(|_| ()),
+                    };
+                }
+                let raw = std::fs::read(&path).map_err(|e| format!("records: {e}"))?;
+                let mail = match (keys::outside(&raw), &lock) {
+                    (Some(outside), _) => Mail { sha256: outside.sha256, size: outside.size, stored: Some(sha256(&raw)), ..Archive::describe(&folder, uid, &raw, None) },
+                    (None, Some(lock)) => {
+                        let file = lock.wrap(&raw)?;
+                        crate::backup::write_durable(&path, &file).map_err(|e| crate::fsx::io_failure("records", &e))?;
+                        Archive::describe(&folder, uid, &raw, Some(&file))
+                    }
+                    (None, None) => Archive::describe(&folder, uid, &raw, None),
+                };
+                if let Some((from, old_uid)) = gone.remove(&mail.sha256) {
+                    events.push(Event::Renamed { folder: from, uid: old_uid, to: folder.clone(), to_uid: uid });
+                    if records.kept.values().any(|k| k.mail.sha256 == mail.sha256 && k.mail.stored != mail.stored) {
+                        events.push(Event::Encrypted { mail });
+                    }
+                } else {
+                    events.push(Event::Found { mail });
+                }
+                Ok(())
+            })?;
+        }
+        if events.len() >= BATCH {
+            archive.append(&events)?;
+            events.clear();
+        }
+    }
+    archive.append(&events)?;
+    Ok(archive.records()?.kept.len())
+}
+
+/// How many mails still wait to be encrypted, for a screen.
+pub fn plain_left(archive: &Archive) -> Result<usize, String> {
+    Ok(if archive.has_password() { archive.records()?.kept.values().filter(|k| k.mail.stored.is_none()).count() } else { 0 })
+}
+
+// ── Deleting ─────────────────────────────────────────────────────────────────
+
+/// Which of `uids` may be deleted from `mailbox`, written to the log before the files go. The rest
+/// is still to be kept, or the archive cannot be read: then nothing may be deleted.
+pub fn may_delete(root: &Path, email: &str, mailbox: &str, uids: &[u32]) -> Result<HashSet<u32>, String> {
+    if !super::exists(root, email) {
+        return Ok(uids.iter().copied().collect());
+    }
+    flush()?;
+    let guard = super::Guard::load(&app_dir(), root, email)?;
+    let (refused, free): (Vec<u32>, Vec<u32>) = uids.iter().partition(|uid| guard.refuses(mailbox, **uid).is_some());
+    guard.note(mailbox, &free, &refused)?;
+    Ok(free.into_iter().collect())
+}

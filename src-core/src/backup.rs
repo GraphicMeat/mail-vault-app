@@ -3828,7 +3828,7 @@ pub(crate) fn sync_unsupported(e: &std::io::Error) -> bool {
         || e.raw_os_error() == Some(25) // ENOTTY
 }
 
-fn write_durable(dst: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_durable(dst: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = dst

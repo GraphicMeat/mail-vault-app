@@ -73,6 +73,15 @@ impl Report {
     }
 }
 
+/// The folder a file directory belongs to, as the log names it: `<mail root>/<folder>/cur`, or
+/// `<folder>/orphaned` for mail the backup set aside.
+pub fn folder_of(mail_root: &Path, dir: &Path) -> Option<String> {
+    let name = dir.file_name()?;
+    let mailbox = if name == "cur" { dir.parent()? } else if name == crate::maildir::ORPHAN_DIR { dir } else { return None };
+    let folder = mailbox.strip_prefix(mail_root).ok()?;
+    Some(folder.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+}
+
 /// Every mail file under the account's folder on the drive, by folder and uid.
 pub fn files_on_drive(mail_root: &Path) -> std::io::Result<HashMap<(String, u32), Vec<PathBuf>>> {
     let mut files: HashMap<(String, u32), Vec<PathBuf>> = HashMap::new();
@@ -83,11 +92,10 @@ pub fn files_on_drive(mail_root: &Path) -> std::io::Result<HashMap<(String, u32)
         let entry = entry?;
         let path = entry.path();
         let (Some(name), Some(cur)) = (path.file_name().and_then(|n| n.to_str()), path.parent()) else { continue };
-        if !entry.file_type().is_file() || name.starts_with('.') || cur.file_name() != Some("cur".as_ref()) {
+        if !entry.file_type().is_file() || name.starts_with('.') {
             continue;
         }
-        let Some(folder) = cur.parent().and_then(|m| m.strip_prefix(mail_root).ok()) else { continue };
-        let folder = folder.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let Some(folder) = folder_of(mail_root, cur) else { continue };
         if let Some(uid) = crate::maildir::mirror_filename_uid(name) {
             files.entry((folder, uid)).or_default().push(path.to_path_buf());
         }
