@@ -135,5 +135,17 @@
   "a562a59215c3": "O primeiro backup pode passar um tempo comparando antes de copiar algo. Ele está lendo a lista de arquivos do disco, não baixando tudo de novo.",
   "a5e7a262ac3d": "Tenha uma cópia dos seus e-mails que pode ficar na gaveta.",
   "13e0582b9018": "Configurações do armazenamento de backup com uma pasta em um disco externo, marcada como pronta",
-  "06541aea9f6b": "Cartão de backup de uma conta com a mensagem Arquivo completo e barras cheias para o cofre e a pasta de backup"
+  "06541aea9f6b": "Cartão de backup de uma conta com a mensagem Arquivo completo e barras cheias para o cofre e a pasta de backup",
+  "4741cbde6912": "A partir da próxima versão, o <strong>modo arquivo</strong> é a exceção. Em uma conta que o usa, o MailVault nunca exclui um e-mail da pasta de backup, nem mesmo com <strong>Excluir em todo lugar</strong>.",
+  "3165e36d5213": "A próxima versão do MailVault, prevista para janeiro de 2027, traz o <strong>Modo arquivo</strong>, um recurso Premium para uma conta com pasta de backup. Cada e-mail vai então direto para o disco, e o seu Mac não recebe cópia arquivada.",
+  "190e61431208": "Ative também <strong>Liberar espaço neste computador</strong> e o MailVault limpa o que já está lá. Depois de cada backup, ele lê as cópias na pasta de backup e remove a do seu Mac só quando as duas são exatamente iguais. Os e-mails que não estão mais no servidor continuam também no seu Mac.",
+  "ede1e74c0952": "O modo de download <strong>Acumulador</strong> traz todos os e-mails de volta para o seu Mac. Escolha outro.",
+  "646b4cea6371": "Forma 3, a partir da próxima versão: o modo arquivo",
+  "150dcdab1319": "Os dois botões na próxima versão. Eles ficam no cartão da conta, em Configurações → Backup e restauração → Agendamento de backup.",
+  "57fbdac178b3": "Quatro coisas para saber antes de ativar:",
+  "25386b87ff0b": "Um e-mail cuja cópia foi removida abre a partir do servidor, então é preciso conexão.",
+  "da8f3d5d0de6": "Enquanto o disco está fora, o modo arquivo espera. O que chega e é apagado de vez nesse tempo não é salvo.",
+  "d94562d13e8a": "No Gmail, ele salva cada e-mail uma vez só, a partir de “Todos os e-mails”. Spam e lixeira ficam de fora, a menos que você os ative.",
+  "49ea13db67e4": "Modo arquivo e Liberar espaço neste computador, os dois ativados para uma conta",
+  "dc9abc36de2f": "<strong>O modo arquivo espera.</strong> Esta configuração, nova na próxima versão, não guarda cópia arquivada neste computador. Os backups dela esperam o disco, e o que chega e é apagado de vez nesse tempo não é salvo."
 }

@@ -135,5 +135,17 @@
   "a562a59215c3": "Der erste Lauf kann eine Weile vergleichen, bevor er etwas kopiert. Er liest dabei die Liste der Dateien auf dem Laufwerk und lädt sie nicht noch einmal herunter.",
   "a5e7a262ac3d": "Behalte eine Kopie deiner E-Mails, die in der Schublade liegen darf.",
   "13e0582b9018": "Einstellungen zum Sicherungsspeicher mit einem Ordner auf einem externen Laufwerk, als bereit markiert",
-  "06541aea9f6b": "Sicherungskarte eines Kontos mit der Meldung, dass das Archiv vollständig ist, und vollen Balken für Tresor und Sicherungsordner"
+  "06541aea9f6b": "Sicherungskarte eines Kontos mit der Meldung, dass das Archiv vollständig ist, und vollen Balken für Tresor und Sicherungsordner",
+  "4741cbde6912": "Ab der nächsten Version ist der <strong>Archivmodus</strong> die Ausnahme. Bei einem Konto, das ihn nutzt, löscht MailVault im Sicherungsordner nie eine E-Mail, auch nicht mit <strong>Überall löschen</strong>.",
+  "3165e36d5213": "Die nächste MailVault-Version, geplant für Januar 2027, bringt den <strong>Archivmodus</strong>, eine Premium-Funktion für ein Konto mit Sicherungsordner. Jede E-Mail geht dann direkt auf das Laufwerk, und dein Mac bekommt keine Archivkopie.",
+  "190e61431208": "Schalte auch <strong>Speicherplatz auf diesem Computer freigeben</strong> ein, dann räumt MailVault auf, was schon da ist. Nach jeder Sicherung liest es die Kopien im Sicherungsordner und entfernt die auf deinem Mac nur dort, wo beide genau gleich sind. E-Mails, die nicht mehr auf dem Server sind, bleiben auch auf deinem Mac.",
+  "ede1e74c0952": "Der Download-Modus <strong>Sammler</strong> holt jede E-Mail wieder auf deinen Mac. Wähle einen anderen.",
+  "646b4cea6371": "Weg 3, ab der nächsten Version: der Archivmodus",
+  "150dcdab1319": "Beide Schalter in der nächsten Version. Sie stehen auf der Karte des Kontos unter Einstellungen → Sichern &amp; Wiederherstellen → Sicherungszeitplan.",
+  "57fbdac178b3": "Vier Dinge solltest du wissen, bevor du ihn einschaltest:",
+  "25386b87ff0b": "Eine E-Mail, deren Kopie entfernt wurde, öffnet sich vom Server. Dafür brauchst du eine Verbindung.",
+  "da8f3d5d0de6": "Solange das Laufwerk weg ist, wartet der Archivmodus. Was in dieser Zeit ankommt und endgültig gelöscht wird, ist nicht gespeichert.",
+  "d94562d13e8a": "Bei Gmail speichert er jede E-Mail einmal, aus „Alle Nachrichten“. Spam und Papierkorb bleiben außen vor, wenn du sie nicht einschaltest.",
+  "49ea13db67e4": "Archivmodus und Speicherplatz auf diesem Computer freigeben, beide für ein Konto eingeschaltet",
+  "dc9abc36de2f": "<strong>Der Archivmodus wartet.</strong> Diese Einstellung, neu in der nächsten Version, behält keine Archivkopie auf diesem Computer. Ihre Sicherungen warten auf das Laufwerk, und was in dieser Zeit ankommt und endgültig gelöscht wird, ist nicht gespeichert."
 }
