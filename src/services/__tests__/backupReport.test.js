@@ -43,6 +43,18 @@ describe('the backup report', () => {
     expect(report).not.toContain('Archive complete');
   });
 
+  it('calls an archive complete by its backup folder, and leaves this computer out', () => {
+    const report = text({ archive: true, unique: { ...unique, vault: unique.emails, copied: unique.emails } });
+    expect(report).toContain('Archive complete');
+    expect(report).not.toMatch(/^.*In your vault/m);
+  });
+
+  it('says nothing of an archive whose drive is away', () => {
+    const report = text({ archive: true, external_available: false, unique: { ...unique, vault: 0, copied: null } });
+    expect(report).toContain('The backup folder could not be read');
+    expect(report).not.toContain('Archive complete');
+  });
+
   it('lists the emails the backup folder lacks', () => {
     const report = text({}, { missing: { count: 3, emails: [{ mailbox: 'INBOX', uid: 7, subject: 'Invoice', from: { address: 'shop@mock.test' }, date: null }] } });
     expect(report).toContain('shop@mock.test | Invoice | INBOX');

@@ -141,3 +141,16 @@ fn fixed_process_zone_uses_the_live_native_provider() {
         }
     }
 }
+
+#[test]
+fn an_account_keeps_a_full_copy_unless_its_mode_says_otherwise() {
+    use mailvault_core::backup::BackupPlan;
+    let settings = json!({"backupModes": {"a": {"onlyAllMail": true, "archive": true}, "b": null, "c": {"archive": "yes"}}});
+    let plan = |id| mailvault_core::backup_schedule::backup_plan(&settings, id);
+    assert_eq!(plan("a"), Ok(BackupPlan { only_all_mail: true, archive: true, ..Default::default() }));
+    assert_eq!((plan("b"), plan("d")), (Ok(BackupPlan::default()), Ok(BackupPlan::default())));
+    assert!(plan("c").is_err(), "never a full copy by accident");
+    let patch = |mode| mailvault_core::backup_schedule::validate_patch(&json!({"backupModes": {"a": mode}}));
+    assert!(patch(json!({"onlyAllMail": true, "junk": false, "archive": null, "freeUp": true})).is_ok() && patch(Value::Null).is_ok());
+    assert!(patch(json!({"archive": 1})).is_err() && patch(json!({"other": true})).is_err() && patch(json!([])).is_err());
+}
