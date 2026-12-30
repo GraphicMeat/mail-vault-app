@@ -114,6 +114,8 @@
   "mobile.premium.title",
   "mobile.premium.web.code",
   "mobile.settings.notifications",
+  "notifyPolicy.views.desktop",
+  "notifyPolicy.views.mobile",
   "mobile.settings.offline",
   "mobile.settings.version",
   "netActivity.account",

@@ -164,8 +164,8 @@ pub(crate) fn reorder(engine: &Engine, params: Value) -> Result<Value, RpcError>
 
 /// Every account on the phone as a view runs over it: its address and the addresses it sends as
 /// (its own for "to me" / "not from me"), and its folders by special use (`\Trash`, ...).
-fn accounts(engine: &Engine) -> Result<Vec<ViewAccount>, RpcError> {
-    engine
+fn accounts(shared: &Shared) -> Result<Vec<ViewAccount>, RpcError> {
+    shared
         .read(|c| {
             let rows: Vec<(String, String)> = {
                 let mut st = c.prepare_cached("SELECT id, email FROM accounts ORDER BY id")?;
@@ -241,8 +241,7 @@ fn index_keys(shared: &Shared, account: &str, keys: &[String]) -> Result<Vec<Str
 }
 
 /// The view's requests (`view_eval::batches`) with every key in the index's spelling.
-fn requests(engine: &Engine, def: &ViewDef, accounts: &[ViewAccount], keys: &HashMap<String, Vec<String>>) -> Result<Vec<query::SearchRequest>, RpcError> {
-    let shared = engine.shared();
+fn requests(shared: &Shared, def: &ViewDef, accounts: &[ViewAccount], keys: &HashMap<String, Vec<String>>) -> Result<Vec<query::SearchRequest>, RpcError> {
     let mut index: HashMap<String, Vec<String>> = HashMap::with_capacity(keys.len());
     for (account, list) in keys {
         index.insert(account.clone(), index_keys(shared, account, list)?);
@@ -324,7 +323,7 @@ fn narrowed(def: &ViewDef, accounts: &[ViewAccount], folder: Option<&Folder>) ->
 
 pub(crate) fn evaluate(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let shared = engine.shared();
-    let accounts = accounts(engine)?;
+    let accounts = accounts(engine.shared())?;
     let (def, keys) = prepared(engine, &params, &accounts)?;
     let folder: Option<Folder> = match params.get("folder") {
         None | Some(Value::Null) => None,
@@ -332,7 +331,7 @@ pub(crate) fn evaluate(engine: &Engine, params: Value) -> Result<Value, RpcError
     };
     let mut requests_all = Vec::new();
     for (def, on) in narrowed(&def, &accounts, folder.as_ref()) {
-        requests_all.extend(requests(engine, &def, &on, &keys)?);
+        requests_all.extend(requests(shared, &def, &on, &keys)?);
     }
     let requests = requests_all;
     let after = query::PageKey::from_param(&params);
@@ -360,7 +359,7 @@ pub(crate) fn evaluate(engine: &Engine, params: Value) -> Result<Value, RpcError
 
 pub(crate) fn counts(engine: &Engine, _: Value) -> Result<Value, RpcError> {
     let shared = engine.shared();
-    let accounts = accounts(engine)?;
+    let accounts = accounts(engine.shared())?;
     let views = listed(shared)?;
     // Every message the view finds, and the unread among them (desktop's `viewCountMode` badge).
     let mut counts = serde_json::Map::new();
@@ -368,7 +367,7 @@ pub(crate) fn counts(engine: &Engine, _: Value) -> Result<Value, RpcError> {
     for view in &views {
         let keys = shared.app_db.with(|c| view_eval::filter_keys(c, &view.def, &accounts)).map_err(internal)?;
         let (mut total, mut unseen) = (0u64, 0u64);
-        for request in requests(engine, &view.def, &accounts, &keys)? {
+        for request in requests(shared, &view.def, &accounts, &keys)? {
             match count_of(shared, &request)? {
                 Some((all, new)) => (total, unseen) = (total + all, unseen + new),
                 // Zero would be a claim about the mail: no index, no counts.
@@ -447,13 +446,13 @@ fn unavailable_list(key: &str) -> Value {
 /// else by path; inbox, sent, drafts, archive, junk, trash first, then by name.
 pub(crate) fn folders(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let shared = engine.shared();
-    let accounts = accounts(engine)?;
+    let accounts = accounts(engine.shared())?;
     let (def, keys) = prepared(engine, &params, &accounts)?;
     let with_unread = params.get("unread").and_then(Value::as_bool) == Some(true);
     let by_dir = dir_paths(engine)?;
     // key -> (role, (first account's position, its path), count, unread, targets)
     let mut groups: HashMap<String, (Option<&'static str>, (usize, String), u64, u64, Folder)> = HashMap::new();
-    for request in requests(engine, &def, &accounts, &keys)? {
+    for request in requests(shared, &def, &accounts, &keys)? {
         let counted = {
             let guard = search_index::lock(&shared.search.conn);
             let Some(c) = guard.as_ref() else { return Ok(unavailable_list("folders")) };
@@ -500,7 +499,7 @@ pub(crate) fn folders(engine: &Engine, params: Value) -> Result<Value, RpcError>
 /// account in the view's scope. The phone's index keeps no display names: `name` is mostly empty.
 pub(crate) fn senders(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let shared = engine.shared();
-    let accounts = accounts(engine)?;
+    let accounts = accounts(engine.shared())?;
     let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(30).min(100) as usize;
     let (def, keys) = prepared(engine, &params, &accounts)?;
     let open = ViewDef { senders: Vec::new(), exclude_senders: Vec::new(), ..def };
@@ -510,7 +509,7 @@ pub(crate) fn senders(engine: &Engine, params: Value) -> Result<Value, RpcError>
         .flat_map(view_eval::own_addresses)
         .collect();
     let mut merged: std::collections::BTreeMap<String, (String, u64)> = std::collections::BTreeMap::new();
-    for request in requests(engine, &open, &accounts, &keys)? {
+    for request in requests(shared, &open, &accounts, &keys)? {
         let counted = {
             let guard = search_index::lock(&shared.search.conn);
             let Some(c) = guard.as_ref() else { return Ok(unavailable_list("senders")) };
@@ -547,26 +546,49 @@ pub(crate) fn holding(engine: &Engine, params: Value) -> Result<Value, RpcError>
     let p: HoldingParams = parse(params)?;
     let shared = engine.shared();
     let unavailable = |reason: &str| Ok(json!({ "available": false, "reason": reason, "viewIds": [] }));
-    let accounts: Vec<ViewAccount> = accounts(engine)?.into_iter().filter(|a| a.account_id == p.account_id).collect();
+    let accounts: Vec<ViewAccount> = accounts(engine.shared())?.into_iter().filter(|a| a.account_id == p.account_id).collect();
     let Some(page) = page_of(shared, &view_eval::one_message(&p.account_id, &p.folder, p.uid))? else { return unavailable("unavailable") };
     let Some(hit) = page.hits.first() else { return unavailable("notIndexed") };
-    let mut ids = Vec::new();
-    for view in listed(shared)? {
-        if !view.def.mailboxes.is_empty() && !view.def.mailboxes.contains(&p.folder) {
+    let views = listed(shared)?;
+    let Some(mut held) = held_by(shared, &accounts, &p.folder, &[p.uid], &views)? else { return unavailable("unavailable") };
+    let ids = held.remove(&p.uid).unwrap_or_default();
+    Ok(json!({ "available": true, "viewIds": ids, "messageId": hit.message_id }))
+}
+
+/// Which of `views` hold each of `uids` of `folder` (`accounts`: its account alone), in their
+/// order; `None` without an index.
+fn held_by(shared: &Shared, accounts: &[ViewAccount], folder: &str, uids: &[u32], views: &[View]) -> Result<Option<HashMap<u32, Vec<String>>>, RpcError> {
+    let mut held: HashMap<u32, Vec<String>> = HashMap::new();
+    for view in views {
+        if !view.def.mailboxes.is_empty() && !view.def.mailboxes.iter().any(|m| m == folder) {
             continue;
         }
-        let keys = shared.app_db.with(|c| view_eval::filter_keys(c, &view.def, &accounts)).map_err(internal)?;
-        for request in requests(engine, &view.def, &accounts, &keys)? {
-            let one = query::SearchRequest { mailboxes: Some(vec![p.folder.clone()]), uid: Some(p.uid), ..request };
-            let guard = search_index::lock(&shared.search.conn);
-            let Some(c) = guard.as_ref() else { return unavailable("unavailable") };
-            if !query::member_keys(c, &one).map_err(internal)?.is_empty() {
-                ids.push(view.id);
-                break;
+        let keys = shared.app_db.with(|c| view_eval::filter_keys(c, &view.def, accounts)).map_err(internal)?;
+        let requests = requests(shared, &view.def, accounts, &keys)?;
+        for uid in uids {
+            for request in &requests {
+                let one = query::SearchRequest { mailboxes: Some(vec![folder.to_string()]), uid: Some(*uid), ..request.clone() };
+                let guard = search_index::lock(&shared.search.conn);
+                let Some(c) = guard.as_ref() else { return Ok(None) };
+                if !query::member_keys(c, &one).map_err(internal)?.is_empty() {
+                    held.entry(*uid).or_default().push(view.id.clone());
+                    break;
+                }
             }
         }
     }
-    Ok(json!({ "available": true, "viewIds": ids, "messageId": hit.message_id }))
+    Ok(Some(held))
+}
+
+/// Which of the views named `ids` hold each of `uids`, for the background run's policy
+/// (background.rs). Nothing without an index.
+pub(crate) fn holding_among(shared: &Shared, account: &str, folder: &str, uids: &[u32], ids: &[Value]) -> Result<HashMap<u32, Vec<String>>, RpcError> {
+    let views: Vec<View> = listed(shared)?.into_iter().filter(|v| ids.iter().any(|id| id == &json!(v.id))).collect();
+    if views.is_empty() || uids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let accounts: Vec<ViewAccount> = accounts(shared)?.into_iter().filter(|a| a.account_id == account).collect();
+    Ok(held_by(shared, &accounts, folder, uids, &views)?.unwrap_or_default())
 }
 
 /// `mobile.views.pickerMembers {}` -> `{available, members: {viewId: {accountId: {folder:
@@ -574,7 +596,7 @@ pub(crate) fn holding(engine: &Engine, params: Value) -> Result<Value, RpcError>
 /// messages, as the folder lists show them. A view with none listed is left out.
 pub(crate) fn picker_members(engine: &Engine, _: Value) -> Result<Value, RpcError> {
     let shared = engine.shared();
-    let accounts = accounts(engine)?;
+    let accounts = accounts(engine.shared())?;
     let views: Vec<(String, ViewDef, HashMap<String, Vec<String>>)> = shared
         .app_db
         .with(|c| {
@@ -592,7 +614,7 @@ pub(crate) fn picker_members(engine: &Engine, _: Value) -> Result<Value, RpcErro
     let mut found: Vec<(String, std::collections::BTreeMap<(String, String), std::collections::BTreeSet<i64>>)> = Vec::new();
     for (id, def, keys) in &views {
         let mut per_view = std::collections::BTreeMap::new();
-        for request in requests(engine, def, &accounts, keys)? {
+        for request in requests(shared, def, &accounts, keys)? {
             let hits = {
                 let guard = search_index::lock(&shared.search.conn);
                 let Some(c) = guard.as_ref() else { return Ok(json!({ "available": false, "members": {} })) };
@@ -660,7 +682,7 @@ pub(crate) fn set_hidden(engine: &Engine, params: Value) -> Result<Value, RpcErr
         return Ok(json!({ "available": true, "members": {} }));
     };
     let picks = HidePicks { default: Some(ids), by_account: p.view_ids_by_account, by_mailbox: p.view_ids_by_mailbox };
-    let accounts = accounts(engine)?;
+    let accounts = accounts(engine.shared())?;
     let views: Vec<(String, ViewDef, HashMap<String, Vec<String>>)> = shared
         .app_db
         .with(|c| {
@@ -683,7 +705,7 @@ pub(crate) fn set_hidden(engine: &Engine, params: Value) -> Result<Value, RpcErr
     let mut hidden: Hidden = HashMap::new();
     for (view, def, keys) in &views {
         let picked: Vec<ViewAccount> = accounts.iter().filter(|a| picks.runs_for(view, &a.account_id)).cloned().collect();
-        for request in requests(engine, def, &picked, keys)? {
+        for request in requests(shared, def, &picked, keys)? {
             let hits = {
                 let guard = search_index::lock(&shared.search.conn);
                 let Some(c) = guard.as_ref() else {

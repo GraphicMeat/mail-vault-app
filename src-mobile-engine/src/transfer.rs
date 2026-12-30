@@ -682,6 +682,7 @@ const SHARED_FROM_DESKTOP: &[(&str, Shape)] = &[
     ("socialExport", Shape::Object),
     ("listTimelineVisible", Shape::Bool),
     ("viewOverrides", Shape::Object),
+    ("viewNotifications", Shape::Object),
     ("insightsPreferences", Shape::Object),
     ("threadReaderLayout", Shape::Text),
     ("emailRowHighlight", Shape::Text),

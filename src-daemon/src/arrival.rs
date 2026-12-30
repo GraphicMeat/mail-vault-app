@@ -6,10 +6,10 @@
 use crate::state::DaemonState;
 use crate::sync_engine::ChangeRecord;
 use crate::sync_observation::SourceKey;
-use mailvault_core::{accounts_doc, arrival, custody::cache, notify_policy, settings_doc, verification_code};
+use mailvault_core::{accounts_doc, app_db::{self, views}, arrival, view_eval, custody::cache, notify_policy, settings_doc, verification_code};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub(crate) fn source_ref(source: &SourceKey) -> Option<String> {
@@ -39,6 +39,29 @@ fn own_addresses(settings: Option<&Value>, account: &Value, account_id: &str) ->
     addresses
 }
 
+/// Which of the `muted` views hold each of `headers`, new mail of `account`'s `mailbox`. A lookup
+/// that fails holds nothing: the mail notifies.
+fn views_holding(state: &DaemonState, account_id: &str, email: &str, own: &[String],
+    mailbox: &str, headers: &[Value], muted: &[Value]) -> HashMap<u32, Vec<String>> {
+    let mut account = view_eval::ViewAccount {
+        account_id: account_id.to_owned(), address: email.to_owned(), aliases: own.to_vec(),
+        ..Default::default()
+    };
+    if let Some(listing) = crate::handlers::mail_search::cached_folder_listing(state, account_id) {
+        account.fill_from_listing(&listing);
+    }
+    app_db::with(&state.app_dir, |conn| {
+        views::list(conn)?.into_iter().filter(|view| muted.contains(&json!(view.id))).map(|view| {
+            let keys = view_eval::filter_keys(conn, &view.def, std::slice::from_ref(&account))?;
+            Ok((view.id, view.def, keys))
+        }).collect::<Result<Vec<_>, String>>()
+    }).and_then(|views| view_eval::views_of_headers(&account, mailbox, headers, &views,
+        mailvault_core::clock::now_secs())).unwrap_or_else(|error| {
+            eprintln!("[notify] views of new mail: {error}");
+            HashMap::new()
+        })
+}
+
 fn prepare_one(state: &DaemonState, change: &ChangeRecord,
     code_eligible: bool, wake_reference: Option<&str>) -> Option<Prepared> {
     let source = change.source.as_ref()?;
@@ -65,6 +88,43 @@ fn prepare_one_under_lease(state: &DaemonState, change: &ChangeRecord,
         if *uid > 0 && unique.insert(*uid) { uids.push(*uid); }
     }
     if uids.is_empty() { return None; }
+    let settings = settings_doc::SettingsDoc::shared(&state.app_dir).read().ok();
+    let saved = settings.as_deref().and_then(mailvault_core::settings_doc::app_state);
+    let own = own_addresses(settings.as_deref(), &account, &source.account_id);
+    let focus_until = settings.as_deref().and_then(|document| document.get("mailvault-focus"))
+        .and_then(|root| root.get("state")).and_then(|state| state.get("endsAt"))
+        .and_then(Value::as_i64).unwrap_or(0);
+    let focus_held = focus_until > mailvault_core::clock::now_ms();
+    let policy = notify_policy::policy_from_state(saved);
+    let minutes = notify_policy::local_minutes_now();
+    // What Focus holds is shown when the session ends, so only what would notify without it is held.
+    let decide = |from: &str, view_ids: Option<&Vec<String>>| {
+        let context = notify_policy::Ctx {
+            account_id: Some(source.account_id.clone()), folder: Some(json!(source.mailbox)),
+            from: from.to_owned(), domain: from.split_once('@').map_or("", |(_, domain)| domain).to_owned(),
+            view_ids: view_ids.map(|ids| ids.iter().map(|id| json!(id)).collect()), focus_held: false,
+        };
+        let decision = notify_policy::decide(&context, &policy, minutes);
+        if focus_held && decision.deliver {
+            return notify_policy::decide(&notify_policy::Ctx { focus_held, ..context }, &policy, minutes);
+        }
+        decision
+    };
+    // Mail in a view silent on this computer leaves the batch; a batch of nothing else is muted. A
+    // snooze that wakes was asked for, whatever view its mail is in.
+    let muted = policy["mutedViewIds"].as_array().cloned().unwrap_or_default();
+    let mut held = HashMap::new();
+    if !muted.is_empty() && wake_reference.is_none() {
+        let headers = crate::custody::with_conn(state, |conn|
+            cache::load_by_uids(conn, &source.account_id, &source.mailbox, &uids)).unwrap_or_default();
+        held = views_holding(state, &source.account_id, &account_email, &own, &source.mailbox, &headers, &muted);
+        let loud: Vec<u32> = uids.iter().copied().filter(|uid| held.get(uid).is_none_or(|views| {
+            let row = headers.iter().find(|row| row.get("uid").and_then(Value::as_u64) == Some(u64::from(*uid)))
+                .and_then(arrival::preview);
+            decide(row.as_ref().map_or("", |row| row.from_address.as_str()), Some(views)).reason != notify_policy::VIEW_MUTED
+        })).collect();
+        if !loud.is_empty() { uids = loud; }
+    }
     let preview_uid = if source.graph { *uids.first()? } else { *uids.iter().max()? };
     let header = crate::custody::with_conn(state, |conn| {
         if cache::native_identity(conn, &source.account_id, &source.mailbox)?.as_ref() != Some(owner) {
@@ -74,31 +134,18 @@ fn prepare_one_under_lease(state: &DaemonState, change: &ChangeRecord,
             .into_iter().find(|row| row.get("uid").and_then(Value::as_u64) == Some(u64::from(preview_uid))))
     }).ok()?;
     let preview = header.as_ref().and_then(arrival::preview);
-    let settings = settings_doc::SettingsDoc::shared(&state.app_dir).read().ok();
-    let saved = settings.as_deref().and_then(mailvault_core::settings_doc::app_state);
     let notification = saved.and_then(|state| state.get("notificationSettings"));
     let show_preview = notification.and_then(|value| value.get("showPreview"))
         .and_then(Value::as_bool).unwrap_or(true);
     let sound = arrival::normalized_sound(notification.and_then(|value| value.get("sound"))
         .and_then(Value::as_str));
-    let own = own_addresses(settings.as_deref(), &account, &source.account_id);
     let sent = account.get("sentFolderOverride").and_then(Value::as_str);
     let special_sent = header.as_ref().and_then(|row| row.get("_specialUse"))
         .and_then(Value::as_str) == Some("\\Sent");
     let banner_allowed = arrival::banner_allowed(uids.len(), &source.mailbox, sent, special_sent,
         preview.as_ref().map_or("", |row| row.from_address.as_str()), &own);
-    let focus_until = settings.as_deref().and_then(|document| document.get("mailvault-focus"))
-        .and_then(|root| root.get("state")).and_then(|state| state.get("endsAt"))
-        .and_then(Value::as_i64).unwrap_or(0);
-    let focus_held = focus_until > mailvault_core::clock::now_ms();
     let from = preview.as_ref().map_or("", |row| row.from_address.as_str());
-    let context = notify_policy::Ctx {
-        account_id: Some(source.account_id.clone()), folder: Some(json!(source.mailbox)),
-        from: from.to_owned(), domain: from.split_once('@').map_or("", |(_, domain)| domain).to_owned(),
-        view_ids: None, focus_held,
-    };
-    let decision = notify_policy::decide(&context, &notify_policy::policy_from_state(saved),
-        notify_policy::local_minutes_now());
+    let decision = decide(from, held.get(&preview_uid));
     let allowed_by_policy = decision.deliver || decision.reason == notify_policy::FOCUS_HOLD;
     let subject = preview.as_ref().and_then(|row| row.subject.as_deref()).unwrap_or("");
     let snippet = preview.as_ref().and_then(|row| row.snippet.as_deref()).unwrap_or("");

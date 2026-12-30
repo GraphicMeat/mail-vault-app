@@ -249,6 +249,41 @@ pub fn holding(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, Vec<
     Some(SearchRequest { mailboxes: Some(vec![mailbox.to_string()]), uid: Some(uid), ..request })
 }
 
+/// Which of `views` (each with its [`filter_keys`]) hold each of `headers`, rows of `account`'s
+/// `mailbox` as the header cache keeps them: uid to view ids. Answered from an index of these rows
+/// alone, for mail that arrived a moment ago and that the real index has not read yet. The rows
+/// carry no body, so words match in the preview line at most.
+pub fn views_of_headers(
+    account: &ViewAccount,
+    mailbox: &str,
+    headers: &[Value],
+    views: &[(String, ViewDef, HashMap<String, Vec<String>>)],
+    now: i64,
+) -> Result<HashMap<u32, Vec<String>>, String> {
+    use crate::search_index::{db, query, reconcile::listed_row, writer};
+    let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
+    db::ensure_schema(&conn).map_err(|e| e.to_string())?;
+    let mut uids = Vec::new();
+    for header in headers {
+        let Some(uid) = header.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok()) else { continue };
+        let (mut doc, _, letters) = listed_row(uid, header);
+        doc.body_text = header.get("snippet").and_then(Value::as_str).unwrap_or("").to_string();
+        let flags: Vec<String> = letters.chars().map(String::from).collect();
+        writer::index_doc(&conn, &account.account_id, mailbox, uid, &doc, &flags)?;
+        uids.push(uid);
+    }
+    let mut out: HashMap<u32, Vec<String>> = HashMap::new();
+    for (id, def, keys) in views {
+        for uid in &uids {
+            let Some(request) = holding(def, account, keys, now, mailbox, *uid) else { continue };
+            if !query::member_keys(&conn, &request)?.is_empty() {
+                out.entry(*uid).or_default().push(id.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The request for the message itself, whatever the views say: is it indexed, and what is it.
 pub fn one_message(account_id: &str, mailbox: &str, uid: u32) -> SearchRequest {
     SearchRequest { account_id: account_id.into(), mailboxes: Some(vec![mailbox.into()]), uid: Some(uid), limit: Some(1), ..SearchRequest::default() }
@@ -361,6 +396,25 @@ mod tests {
         let got = batches(&mine, &accounts, &HashMap::new(), 0);
         assert_eq!(got.iter().map(|(r, _)| r.account_ids.clone()).collect::<Vec<_>>(), vec![vec!["a".to_string()], vec!["c".to_string()]]);
         assert_eq!(in_scope(&mine, &accounts).count(), 2);
+    }
+
+    #[test]
+    fn views_of_headers_finds_mail_no_index_holds() {
+        let headers = [
+            json!({"uid": 7, "subject": "Invoice", "from": {"address": "pay@bills.test"}, "to": [{"address": "me@x.test"}], "flags": [], "messageId": "<7@x>"}),
+            json!({"uid": 8, "subject": "Hello", "from": {"address": "ann@x.test"}, "flags": ["\\Seen"], "snippet": "about the invoice"}),
+        ];
+        let view = |id: &str, def: Value| (id.to_string(), serde_json::from_value::<ViewDef>(def).unwrap(), HashMap::new());
+        let views = [
+            view("bills", json!({"senders": ["bills.test"]})),
+            view("unread", json!({"unread": true})),
+            view("words", json!({"query": "invoice"})),
+            view("work", json!({"mailboxes": ["Work"]})),
+            view("other", json!({"accounts": ["b"]})),
+        ];
+        let got = views_of_headers(&account("a", "me@x.test"), "INBOX", &headers, &views, 1_800_000_000).unwrap();
+        assert_eq!(got[&7], vec!["bills", "unread", "words"]);
+        assert_eq!(got[&8], vec!["words"]);
     }
 
     #[test]

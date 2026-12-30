@@ -70,6 +70,8 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "read_file_base64",
     "read_logs",
     "read_settings_json",
+    "records_call",
+    "records_start",
     "redraw_titlebar",
     "save_attachment_to",
     "send_notification",

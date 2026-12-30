@@ -21,7 +21,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const SENDER_MAPS = ['signatures', 'displayNames', 'sendAsAddresses', 'aliases', 'dismissedAliases'];
 const LOOK_MAPS = [...PER_ACCOUNT_MAPS.filter(key => !SENDER_MAPS.includes(key)), 'folderIconColors', 'accountGroupColors', 'accountGroupIcons', 'notificationSettings'];
 // Settings that name saved views by id.
-const VIEW_SETTINGS = ['hideViewMailViews', 'viewOverrides'];
+const VIEW_MAPS = ['viewOverrides', 'viewNotifications'];
+const VIEW_SETTINGS = ['hideViewMailViews', ...VIEW_MAPS];
 
 /** Only what this device keeps, and never whether notifications are on: the system asks for that. */
 async function portable(appSettings) {
@@ -190,8 +191,8 @@ export async function applySettingsCode(bundle, { chosen, accounts }) {
     const viewId = id => report?.viewIds?.[id];
     for (const key of VIEW_SETTINGS) if (!views) delete appSettings[key];
     if (appSettings.hideViewMailViews) appSettings.hideViewMailViews = appSettings.hideViewMailViews.map(viewId).filter(Boolean);
-    if (appSettings.viewOverrides) {
-      appSettings.viewOverrides = { ...s.viewOverrides, ...Object.fromEntries(Object.entries(appSettings.viewOverrides)
+    for (const key of VIEW_MAPS) if (appSettings[key]) {
+      appSettings[key] = { ...s[key], ...Object.fromEntries(Object.entries(appSettings[key])
         .flatMap(([id, value]) => (viewId(id) ? [[viewId(id), value]] : []))) };
     }
   }

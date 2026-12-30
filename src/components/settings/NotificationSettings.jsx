@@ -7,6 +7,8 @@ import { NOTIFICATION_SOUNDS, normalizeNotificationSound } from '../../utils/not
 import { previewNotificationSound } from '../../services/api';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { NotificationsView } from './views/NotificationsView';
+import { useViewStore } from '../../stores/viewStore';
+import { viewLabel } from '../../utils/viewLabel';
 import { useAccountImages } from '../../hooks/useAccountImages';
 
 // The folders an account can notify for (desktop's fixed names).
@@ -27,6 +29,8 @@ export function NotificationSettings({ accounts }) {
     setAccountNotificationEnabled,
     setAccountNotificationFolders,
     setAccountQuietHours,
+    viewNotifications,
+    setViewNotifications,
     addImportantSender,
     removeImportantSender,
     setImportantSenderThroughQuietHours,
@@ -67,6 +71,12 @@ export function NotificationSettings({ accounts }) {
     }
   };
 
+  const views = useViewStore(state => state.views);
+  const loadViews = useViewStore(state => state.loadViews);
+  useEffect(() => {
+    loadViews?.().catch(error => console.warn('[notifications] could not load the views:', error?.message || error));
+  }, [loadViews]);
+
   const accountImages = useAccountImages(accounts);
   const shownAccounts = getOrderedAccounts(accounts).filter(a => !isAccountHidden(a.id)).map(account => {
     const name = getDisplayName(account.id) || account.email;
@@ -97,6 +107,8 @@ export function NotificationSettings({ accounts }) {
         } : null}
         accounts={shownAccounts} onAccountEnabled={setAccountNotificationEnabled}
         onAccountFolders={setAccountNotificationFolders} onAccountQuietHours={setAccountQuietHours}
+        views={views.map(view => ({ id: view.id, icon: view.icon, name: viewLabel(view, t), place: viewNotifications?.[view.id] || 'both' }))}
+        onViewPlace={setViewNotifications}
         importantSenders={notificationSettings.importantSenders || []} onAddSender={addImportantSender}
         onRemoveSender={removeImportantSender} onSenderThroughQuietHours={setImportantSenderThroughQuietHours}
         decisionLog={{ decisions, onRefresh: refreshDecisions, onClear: () => { clearNotificationDecisions(); refreshDecisions(); } }}
