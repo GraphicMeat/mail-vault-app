@@ -16,6 +16,7 @@
 // resent on its own, only by the user's Retry, or dropped by Discard.
 
 import { useSettingsStore } from '../settingsStore';
+import { t } from '../../i18n/index.js';
 
 let _outboxSeq = 0;
 // The waits before a send the network stopped is tried again, then it shows as an error.
@@ -137,7 +138,7 @@ export const createComposeSlice = (set, get) => ({
         setTimeout(() => get()._runOutbox(id, tries + 1), RETRY_WAITS_MS[tries]);
         return;
       }
-      const msg = (err && (err.message || err.toString())) || 'Failed to send';
+      const msg = (err && (err.message || err.toString())) || t('scheduled.row.failedGeneric');
       // The daemon's `mayHaveSent`: the server may have the message, so the
       // bubble never resends on its own (Retry or Discard is the user's call).
       const status = err?.mayHaveSent === true ? 'uncertain' : 'error';

@@ -80,7 +80,7 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
   const finishing = allCounted && lastPhase;
 
   const PhaseIcon = PHASE_ICONS[currentPhase] || HardDrive;
-  const phaseLabel = finishing ? t('bulk.progress.finishing') : PHASE_LABELS()[currentPhase] || 'Processing';
+  const phaseLabel = finishing ? t('bulk.progress.finishing') : PHASE_LABELS()[currentPhase] || t('common.processing');
 
   // Thousands of messages leave the server here, and until now the whole
   // operation was silent to a screen reader — the bar is the only report it
@@ -244,7 +244,7 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
 
             {(errors > 0 || (!isDelete && isError && operation?.lastError)) && (
               <div className="mt-2 text-xs text-mail-danger">
-                {operation?.lastError ? tErr(operation.lastError) : `${errors} email(s) failed`}
+                {operation?.lastError ? tErr(operation.lastError) : t('settings.migration.emailsFailedCount', { count: errors })}
               </div>
             )}
           </div>

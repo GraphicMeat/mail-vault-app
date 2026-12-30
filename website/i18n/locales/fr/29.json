@@ -16,7 +16,7 @@
   "54aa903da5ad": "<strong>Chaque copie est vérifiée avant le retrait d'un e-mail.</strong> Les e-mails qui échouent à la vérification restent sur le serveur, et le panneau en indique la raison.",
   "a2fce17ee687": "À savoir : les e-mails ayant plusieurs libellés sont retirés de tous, et les e-mails déjà dans la corbeille sont enregistrés puis laissés dans la corbeille. Pour un nettoyage rapide de quelques années, la <a href=\"#archive-delete-selected-emails\" class=\"text-blue-600 dark:text-blue-400 hover:underline\">voie groupée</a> est plus rapide. Pour une boîte mail entière, les Paramètres sont le moyen le plus sûr et le plus maîtrisable.",
   "bfab9aa64bd7": "Vous avez besoin de MailVault Premium. Pour les variantes avec sauvegarde, définissez d'abord un dossier de sauvegarde (<strong>Paramètres &rarr; Sauvegarde et restauration &rarr; Paramètres de sauvegarde</strong>). Les captures d'écran utilisent la boîte mail de démonstration fictive de MailVault.",
-  "7bd4ab9a9cc2": "Votre abonnement Premium est actif. Revenez dans l’app MailVault, ouvrez Réglages → Facturation et actualisez l’état de l’abonnement pour l’activer.",
+  "7bd4ab9a9cc2": "Votre abonnement Premium est actif. Revenez dans l’app MailVault, ouvrez Paramètres → Facturation et actualisez l’état de l’abonnement pour l’activer.",
   "c69755df502c": "Bienvenue dans MailVault Premium - MailVault",
   "2608ccfb8867": "Paiement reçu",
   "dfe211eeae8b": "C’est fait. Bienvenue dans MailVault Premium.",
@@ -31,12 +31,12 @@
   "9f861aed7538": "Nous n’avons pas pu préparer le lien d’activation. Rechargez cette page et réessayez, ou connectez-vous avec votre e-mail ci-dessous.",
   "4eeb57a14bb4": "Ce lien d’activation n’est plus disponible. Connectez-vous avec l’adresse e-mail utilisée pour payer, comme indiqué ci-dessous.",
   "9f60c6b34901": "Ou connectez-vous avec votre e-mail",
-  "c377d49816ab": "Dans MailVault, ouvrez Réglages → Facturation et connectez-vous avec l’adresse e-mail utilisée pour payer. Jusqu’à 5 appareils sont inclus.",
-  "8a1ad40aafe7": "Votre reçu vous est envoyé par Stripe. Gérez ou résiliez votre abonnement à tout moment dans Réglages → Facturation.",
+  "c377d49816ab": "Dans MailVault, ouvrez Paramètres → Facturation et connectez-vous avec l’adresse e-mail utilisée pour payer. Jusqu’à 5 appareils sont inclus.",
+  "8a1ad40aafe7": "Votre reçu vous est envoyé par Stripe. Gérez ou résiliez votre abonnement à tout moment dans Paramètres → Facturation.",
   "a1db3a807034": "Démarrer l’essai gratuit",
   "3b5dae7d54c8": "S’abonner au mois",
   "870d96e8723b": "Le paiement n’a pas pu démarrer. Veuillez réessayer dans un instant.",
   "6c2b30b62c5f": "Payez sur le site, puis téléchargez MailVault et ouvrez-le depuis la page suivante : Premium s’active tout seul. Résiliation possible à tout moment pendant l’essai.",
-  "01d82e2e5173": "Vous préférez télécharger d’abord ? Choisissez votre formule dans Réglages → Facturation",
-  "7f652bbe01e2": "Choisissez « Démarrer l’essai gratuit » sur cette page, saisissez votre e-mail et votre carte au paiement, puis téléchargez MailVault et ouvrez-le depuis la page suivante. Vous pouvez aussi télécharger d’abord, ouvrir Réglages → Facturation et choisir Annuel. L’essai de 14 jours concerne votre premier abonnement annuel ; si vous vous êtes déjà abonné avec la même adresse e-mail, l’essai est ignoré et l’abonnement annuel est facturé immédiatement."
+  "01d82e2e5173": "Vous préférez télécharger d’abord ? Choisissez votre formule dans Paramètres → Facturation",
+  "7f652bbe01e2": "Choisissez « Démarrer l’essai gratuit » sur cette page, saisissez votre e-mail et votre carte au paiement, puis téléchargez MailVault et ouvrez-le depuis la page suivante. Vous pouvez aussi télécharger d’abord, ouvrir Paramètres → Facturation et choisir Annuel. L’essai de 14 jours concerne votre premier abonnement annuel ; si vous vous êtes déjà abonné avec la même adresse e-mail, l’essai est ignoré et l’abonnement annuel est facturé immédiatement."
 }

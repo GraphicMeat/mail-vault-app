@@ -770,7 +770,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
     <AccountListView
       accounts={orderedAccounts.map(account => ({
         id: account.id, email: account.email, initial: getAccountInitial(account, getDisplayName(account.id)),
-        name: getDisplayName(account.id) || account.name || account.email?.split('@')[0] || 'Unknown',
+        name: getDisplayName(account.id) || account.name || account.email?.split('@')[0] || t('insights.unknown'),
         color: getAccountColor(accountColors, account), image: accountImages[account.id] || null, hidden: !!hiddenAccounts[account.id],
         oauth: account.authType === 'oauth2', group: accountGroups[account.id] || null,
         failing: !hiddenAccounts[account.id] && !!failingAccounts?.[account.id],

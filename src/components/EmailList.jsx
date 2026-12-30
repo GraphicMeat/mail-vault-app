@@ -89,8 +89,8 @@ const EMPTY_SET = Object.freeze(new Set());
 const ROW_HEIGHT_DEFAULT = listRowHeight(false);
 
 export { formatPurgeEverywhereOutcome };
-
 import { formatArchiveBackupDeleteOutcome, formatListCount, MailboxHeaderSummary, MailboxCustodyStatus } from './email/MailboxSummary';
+import { subjectText } from '../i18n/subjectText';
 export { formatArchiveBackupDeleteOutcome, formatListCount, MailboxHeaderSummary, MailboxCustodyStatus };
 
 export { confirmationReturnTarget } from '../hooks/emailList/useRowMenuState';
@@ -880,7 +880,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                             : ''
                         } ${focusedRow?.type === 'topic' && focusedRow?.topicKey === item.topicKey ? 'ring-2 ring-mail-accent ring-inset' : ''}`}
                       >
-                        {GroupCell ? <GroupCell title={pa(item.topic.originalSubject || t('common.noSubject'))}
+                        {GroupCell ? <GroupCell title={pa(subjectText(item.topic.originalSubject))}
                           detail={pa(cleanPreviewText(item.topic.emails[0]?.previewText || item.topic.emails[0]?.snippet || '') || t('common.emailCount', { count: item.topic.emails.length }))}
                           date={item.topic.lastDate} messages={item.topic.emails} unread={item.topic.unreadCount}
                           expanded={expandedTopics.has(item.topicKey)} /> : <>
@@ -888,7 +888,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                           <div className={`text-sm truncate flex items-center gap-1 ${item.topic.unreadCount > 0 ? 'font-semibold text-mail-text' : 'text-mail-text-muted'}`}>
                             {(() => { const sa = getSenderAlertLevel(item.topic.emails); return sa ? <SenderAlertIcon level={sa.level} email={sa.email} size={13} /> : null; })()}
                             <LinkAlertIcon level={getLinkAlertLevel(item.topic.emails)} size={13} alerts={getAlertsForEmails(item.topic.emails, useMailStore.getState())} />
-                            <Private kind="text">{item.topic.originalSubject || t('common.noSubject')}</Private>
+                            <Private kind="text">{subjectText(item.topic.originalSubject)}</Private>
                           </div>
                           <div className="text-xs text-mail-text-muted truncate mt-0.5">
                             {item.topic.participants

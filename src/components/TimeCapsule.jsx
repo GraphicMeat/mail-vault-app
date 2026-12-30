@@ -75,7 +75,7 @@ export function TimeCapsuleView({ accountId, onDetailChange, onUpgrade }) {
           </Button>
           <span className="text-sm font-medium text-mail-text truncate">
             {page === 'viewer'
-              ? <Private kind="text">{store.viewerEmail?.subject || 'Email'}</Private>
+              ? <Private kind="text">{store.viewerEmail?.subject || t('settings.cleanup.emailFallback')}</Private>
               : tr('timeCapsule.snapshot', { formatSnapshotDate: formatSnapshotDate(store.activeSnapshot?.timestamp) })}
           </span>
           {page === 'browser' && (

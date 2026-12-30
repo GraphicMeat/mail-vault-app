@@ -7,7 +7,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { useThemeStore } from '../stores/themeStore';
 import { isComposeMessage } from '../services/composeWindow';
 import { createBytesSender, keepPictures } from '../utils/heavyData';
-import { setLocale, tErr } from '../i18n/index.js';
+import { setLocale, t, tErr } from '../i18n/index.js';
 import { startPrivacySync } from '../utils/privacy/privacySync';
 import { PrivacyDictionaryHost } from './privacy/PrivacyDictionaryHost';
 
@@ -28,6 +28,8 @@ const waitForHydration = (store) => {
 
 // This intentionally mounts no App shell. App owns schedulers, session disk
 // state, and settings persistence; this window receives one initialized draft.
+const timedOut = () => new Error(t('compose.windowTimedOut'));
+
 export function ComposeWindow() {
   const [initialization, setInitialization] = useState(null);
   const [activated, setActivated] = useState(false);
@@ -66,7 +68,7 @@ export function ComposeWindow() {
       if (item.isOperation) operationPending.current = false;
       method(value);
     };
-    const timeout = timeoutMs == null ? null : setTimeout(() => settle(reject, new Error('Compose window request timed out')), timeoutMs);
+    const timeout = timeoutMs == null ? null : setTimeout(() => settle(reject, timedOut()), timeoutMs);
     const packed = bytesSender.current.pack(payload);
     pending.current.set(requestId, {
       timeout, isOperation,

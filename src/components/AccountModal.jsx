@@ -855,7 +855,7 @@ export function AccountModal({ onClose, onSuccess }) {
                           });
                         }}
                       >
-                        {providerConfig.helpLabel || 'Learn more'} &rarr;
+                        {providerConfig.helpLabel || t('common.learnMore')} &rarr;
                       </button>
                     )}
                   </div>

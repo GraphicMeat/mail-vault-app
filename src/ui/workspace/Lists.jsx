@@ -20,6 +20,7 @@ import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { getSenderName } from '../../utils/emailParser';
 import { ReorderListView as PointerReorder } from '../../components/settings/views/ReorderListView.jsx?baseline';
 import './lists.css';
+import { subjectText } from '../../i18n/subjectText';
 
 
 export const FolderCollection = function FolderCollection({
@@ -137,7 +138,7 @@ export const SenderCollection = function SenderCollection({ items, label, virtua
               item.type === 'sender'
                 ? pa(item.sender.senderName || item.sender.senderEmail, 'name')
                 : item.type === 'topic'
-                  ? pa(item.topic.originalSubject || '—')
+                  ? pa(subjectText(item.topic.originalSubject))
                   : pa(getSenderName(item.email), 'name');
             const key = virtualizer.options.getItemKey(index);
             return (

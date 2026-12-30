@@ -717,7 +717,7 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
     const headerOnly = () => {
       const headerEmail = selectedRow();
       if (!headerEmail) {
-        publish({ error: decodeImapUtf7(`Failed to load email (UID ${realUid}, ${mailbox}): ${detail}`) });
+        publish({ error: decodeImapUtf7(t('errors.loadEmailFailed', { uid: realUid, mailbox, detail })) });
         return;
       }
       publish({

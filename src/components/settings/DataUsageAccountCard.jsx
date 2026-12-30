@@ -7,9 +7,6 @@ import { DesktopViewEnv } from './DesktopViewEnv';
 import { DataUsageAccountCardView } from './views/DataUsageView';
 import { useAccountImage } from '../../hooks/useAccountImages';
 
-// How a limit that is the provider's default is marked (English, as it always was here).
-const PROVIDER_DEFAULT = ' (provider default)';
-
 function bytesToMbInput(bytes) {
   return bytes == null ? '' : String(Math.round(bytes / (1024 * 1024)));
 }
@@ -60,7 +57,7 @@ const DataUsageAccountCard = forwardRef(function DataUsageAccountCard({ account,
     <DesktopViewEnv>
     <DataUsageAccountCardView ref={ref} account={account} avatarColor={avatarColor} avatarInitial={avatarInitial} avatarImage={avatarImage}
       stats={stats} loading={loading} unavailable={unavailable} highlighted={highlighted}
-      downLimit={downLimit} upLimit={upLimit} defaultSuffix={PROVIDER_DEFAULT}
+      downLimit={downLimit} upLimit={upLimit} defaultSuffix={` ${t('settings.dataUsage.providerDefault')}`}
       warnEnabled={warnEnabled} capEnabled={capEnabled}
       onWarn={next => setTransferLimit(account.id, { warnEnabled: next })}
       onCap={next => setTransferLimit(account.id, { capEnabled: next })}

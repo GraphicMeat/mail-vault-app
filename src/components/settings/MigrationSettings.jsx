@@ -518,7 +518,7 @@ export default function MigrationSettings({ onUpgrade }) {
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-mail-text-muted">{t('settings.migration.emails')}</span>
                     <span className="text-mail-text">
-                      {isCounting ? t('settings.migration.emailsCounting', { totalEmails: formatCount(totalEmails) }) : `~${formatCount(totalEmails)} emails`}
+                      {isCounting ? t('settings.migration.emailsCounting', { totalEmails: formatCount(totalEmails) }) : t('settings.migration.emailsApprox', { totalEmails: formatCount(totalEmails) })}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
@@ -837,7 +837,7 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
             }
             else if (folder.status === 'failed') { Icon = XCircle; iconClass = 'text-mail-danger'; }
 
-            const folderName = decodeImapUtf7(folder.source_path || folder.name || folder.dest_path) || 'Unknown';
+            const folderName = decodeImapUtf7(folder.source_path || folder.name || folder.dest_path) || t('insights.unknown');
 
             return (
               <div key={i} className="flex items-center gap-2 text-sm py-1">

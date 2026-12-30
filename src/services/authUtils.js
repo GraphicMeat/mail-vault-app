@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.js';
+
 // OAuth2 access tokens are the daemon's (src-daemon/src/oauth_tokens.rs): it
 // refreshes them when due and puts the account's own token into every
 // request. What is left here is the sign-in's half (the fields a finished
@@ -37,8 +39,6 @@ export function hasValidCredentials(account) {
   if (account.authType !== 'oauth2') return false;
   return !!account.oauth2AccessToken;
 }
-
-const CREDENTIALS_UNAVAILABLE = 'Credentials unavailable: retry keychain access or re-enter in Settings > Accounts';
 
 /**
  * Resolve an account whose credentials the daemon can sign in with.
@@ -93,7 +93,7 @@ export async function resolveServerAccount(accountId, storeAccount) {
       ? 'keychain_account_missing'
       : 'missing_credentials';
     console.warn(`[authUtils] resolveServerAccount failed for ${accountId}: reason=${reason}, source=${source}`);
-    return { ok: false, reason, message: CREDENTIALS_UNAVAILABLE };
+    return { ok: false, reason, message: t('errors.credentialsUnavailable') };
   }
 
   return { ok: true, account, source };

@@ -13,6 +13,7 @@ import {
 } from 'react-aria-components';
 import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 import { useViewportShift } from '../../hooks/useViewportShift';
+import { useT } from '../../i18n/index.js';
 
 
 // The caller provides screen coordinates (including context-menu clicks).
@@ -34,6 +35,7 @@ export const Popover = forwardRef(function Panel(
       },
       ref,
     ) {
+      const t = useT();
       const node = useRef(null);
       // On the phone every menu is a bottom sheet with finger-sized rows, never a box at the tap
       // (`sheet={false}`: a panel drawn at its spot, the quick actions wheel). A picker under a field
@@ -99,7 +101,7 @@ export const Popover = forwardRef(function Panel(
             data-capture-exclude=""
           >
             <Dialog
-              aria-label={rest['aria-label'] || rest.title || 'Options'}
+              aria-label={rest['aria-label'] || rest.title || t('common.options')}
               className="review-panel-content"
             >
               {role === 'menu' ? (
@@ -168,12 +170,13 @@ function flatten(children, prefix = '') {
 
 // Keep non-menu content (palette, date picker, headings) outside the menu.
 const Actions = forwardRef(function Actions({ children, role, onKeyDown, onClick, ...props }, ref) {
+  const t = useT();
   const items = flatten(children);
   const isAction = (i) => i.type === MenuItem || i.props?.role?.startsWith('menuitem');
   const actions = items.filter(isAction);
   const first = items.findIndex(isAction);
   const controls = items.filter((i) => !isAction(i) && i.props?.role !== 'separator');
-  const label = props['aria-label'] || 'Options';
+  const label = props['aria-label'] || t('common.options');
   const radios = actions.filter((i) => i.props.role === 'menuitemradio');
   const checked = actions.filter((i) => i.props['aria-checked']);
   const menu = (

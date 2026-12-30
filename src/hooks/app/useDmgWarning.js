@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { t } from '../../i18n/index.js';
 
 export function useDmgWarning() {
   // Check if running from DMG and warn user
@@ -9,7 +10,7 @@ export function useDmgWarning() {
       invoke('check_running_from_dmg')
         .then(isFromDmg => {
           if (isFromDmg) {
-            setDmgWarning('Running from disk image. For best experience, please move MailVault to your Applications folder.');
+            setDmgWarning(t('app.runningFromDiskImage'));
           }
         })
         .catch(e => console.warn('[App] Could not check DMG status:', e));

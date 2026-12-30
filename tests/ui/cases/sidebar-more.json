@@ -1,7 +1,8 @@
 {
   "title": "Customize the sidebar from its More menu",
   "covers": {
-    "src/components/sidebar/SidebarCustomize.jsx": "20-c7bdea66de8d859c1aff"
+    "src/components/sidebar/SidebarCustomize.jsx": "20-c7bdea66de8d859c1aff",
+    "src/ui/aria/panels.jsx": "9-3df78afa6cbd1a7d0343"
   },
   "desktop": {
     "route": "thread=none",

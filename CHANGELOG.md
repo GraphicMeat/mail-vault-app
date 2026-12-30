@@ -638,6 +638,9 @@
 - Fixed: on the phone, "Hide view mail" ignored the views you picked for one account or one folder.
 - Fixed: on the phone, tags that Auto Tag gives new mail, and its progress over older mail, showed only after the app was opened again.
 - Fixed: the phone said a delete cannot be undone, although Deleted emails keeps a copy for a while. It now says so. The explanation of the vault sign no longer speaks of a disk.
+- Fixed: in languages other than English, some text was still in English: error messages, export and backup progress, the senders page, storage, billing and migration settings, keyboard shortcuts, "(No subject)" and more. It is now in the app's language.
+- Fixed: labels that read wrong in translations: "Unsubscribe" said "log out" in German, the Start button for bulk jobs was a noun in Spanish, French, Italian and Portuguese, "Delete everywhere" said "delete all" in Chinese, and the same thing had two names in many places. German now says "du" everywhere.
+- Fixed: suggested quick replies noticed a question about a time only in English. They now do in every language of the app.
 
 ## [2.28.2] - 2026-12-25
 

@@ -25,6 +25,7 @@ import { withArchivedState } from '../../utils/quickActionFacts';
 import { displayText } from '../../utils/bidiText';
 import { Sheet } from './Sheet';
 import { listScope, useDeleteShortcut } from './VisibleMail';
+import { subjectText } from '../../i18n/subjectText';
 
 function keyOf(row) {
   return selectionKey(row, useMailStore.getState());
@@ -282,7 +283,7 @@ export function ThreadHeader({
         </div>
       )}
       <h1>
-        <Private kind="text">{thread.subject}</Private>
+        <Private kind="text">{subjectText(thread.subject)}</Private>
       </h1>
       <p>{locations(rows)}</p>
       {choosing && outside > 0 && (

@@ -1,3 +1,5 @@
+import { t } from '../../i18n/index.js';
+
 // ── ChangeServerModal pure helpers — unit tested in isolation from React/store. ──
 
 /**
@@ -26,7 +28,7 @@ export function deriveSuggestion(current, detected) {
  * @returns {{leg: 'imap'|'smtp'|'general', text: string}}
  */
 export function classifyVerifyError(message) {
-  const msg = message || 'Something went wrong';
+  const msg = message || t('mobile.attachment.error.internal');
   if (msg.startsWith('IMAP:')) return { leg: 'imap', text: msg.slice('IMAP:'.length).trim() };
   if (msg.startsWith('SMTP:')) return { leg: 'smtp', text: msg.slice('SMTP:'.length).trim() };
   return { leg: 'general', text: msg };

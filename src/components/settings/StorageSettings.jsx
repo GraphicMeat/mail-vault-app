@@ -477,7 +477,7 @@ function DesktopStorage({ accounts, onUpgrade, deletedEmails = null }) {
                         {rule.account === 'all' ? t('contacts.allAccounts') : rule.account}
                       </span>
                       <span className="text-mail-text-muted whitespace-nowrap">
-                        {'>'} {rule.age} {rule.unit}
+                        {'>'} {t(rule.unit === 'months' ? 'settings.storage.monthsDuration' : 'deletedBin.days', { count: rule.age })}
                       </span>
                       <span className={`text-xs px-1.5 py-0.5 rounded whitespace-nowrap ${
                         rule.action === 'delete'
