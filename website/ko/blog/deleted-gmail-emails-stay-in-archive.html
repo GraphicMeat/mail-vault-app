@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gmail에서 메일을 삭제해도 보관한 메일은 남아 있나요? - MailVault Blog</title>
+  <meta name="description" content="네, MailVault가 백업한 뒤라면 남습니다. 삭제 방식마다 보관함과 백업 드라이브가 어떻게 되는지, 모든 사본을 지우는 것은 무엇인지 설명합니다.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://mailvaultapp.com/ko/blog/deleted-gmail-emails-stay-in-archive.html">
+  <meta name="theme-color" content="#6366f1">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://mailvaultapp.com/ko/blog/deleted-gmail-emails-stay-in-archive.html">
+  <meta property="og:title" content="Gmail에서 메일을 삭제해도 보관한 메일은 남아 있나요?">
+  <meta property="og:description" content="네, MailVault가 백업한 뒤라면 남습니다. 삭제 방식마다 보관함과 백업 드라이브가 어떻게 되는지, 모든 사본을 지우는 것은 무엇인지 설명합니다.">
+  <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta property="og:image:alt" content="MailVault: 빠른 검색. 비공개 메일. 영원히 내 것.">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="MailVault">
+  <meta property="og:locale" content="ko_KR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Gmail에서 메일을 삭제해도 보관한 메일은 남아 있나요?">
+  <meta name="twitter:description" content="네, MailVault가 백업한 뒤라면 남습니다. 삭제 방식마다 보관함과 백업 드라이브가 어떻게 되는지, 모든 사본을 지우는 것은 무엇인지 설명합니다.">
+  <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta name="twitter:image:alt" content="MailVault: 빠른 검색. 비공개 메일. 영원히 내 것.">
+  <meta name="twitter:site" content="@GraphicMeat">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tailwind.css?v=11">
+  <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
+  <link rel="stylesheet" href="/assets/english-content.css?v=5">
+  <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://mailvaultapp.com/blog/deleted-gmail-emails-stay-in-archive.html">
+  <link rel="alternate" hreflang="de" href="https://mailvaultapp.com/de/blog/deleted-gmail-emails-stay-in-archive.html">
+  <link rel="alternate" hreflang="fr" href="https://mailvaultapp.com/fr/blog/deleted-gmail-emails-stay-in-archive.html">
+  <link rel="alternate" hreflang="es" href="https://mailvaultapp.com/es/blog/deleted-gmail-emails-stay-in-archive.html">
+  <link rel="alternate" hreflang="it" href="https://mailvaultapp.com/it/blog/deleted-gmail-emails-stay-in-archive.html">
+  <link rel="alternate" hreflang="ja" href="https://mailvaultapp.com/ja/blog/deleted-gmail-emails-stay-in-archive.html">
+  <link rel="alternate" hreflang="ko" href="https://mailvaultapp.com/ko/blog/deleted-gmail-emails-stay-in-archive.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://mailvaultapp.com/zh/blog/deleted-gmail-emails-stay-in-archive.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/blog/deleted-gmail-emails-stay-in-archive.html">
+  <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/blog/deleted-gmail-emails-stay-in-archive.html">
+  <!-- /i18n:alternates -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "Gmail에서 메일을 삭제해도 보관한 메일은 남아 있나요?",
+  "description": "네, MailVault가 백업한 뒤라면 남습니다. 삭제 방식마다 보관함과 백업 드라이브가 어떻게 되는지, 모든 사본을 지우는 것은 무엇인지 설명합니다.",
+  "datePublished": "2026-12-30",
+  "author": {
+    "@type": "Organization",
+    "name": "MailVault"
+  },
+  "mainEntityOfPage": "https://mailvaultapp.com/ko/blog/deleted-gmail-emails-stay-in-archive.html"
+}
+  </script>
+<link rel="stylesheet" href="/assets/help-center.css?v=3">
+</head>
+<body class="mv-site mv-content-page"><a class="mv-skip" href="#main">본문으로 건너뛰기</a>
+  <header class="mv-header">
+    <div class="mv-wrap mv-nav">
+      <div class="mv-brand-family"><a class="mv-brand" href="/ko/" aria-label="MailVault 홈"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat 제공</a></div>
+      <nav class="mv-navlinks" aria-label="기본 탐색"><a href="/ko/features.html">기능</a><a href="/ko/pricing.html">가격</a><a href="/ko/faq.html">FAQ</a></nav>
+      <div class="mv-navtools">
+<div class="mv-nav-social"><a class="mv-social" href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener" aria-label="GitHub에서 MailVault에 Star 주기" title="GitHub에서 MailVault에 Star 주기"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span class="mv-social-count" data-github-stars hidden></span></a><button type="button" class="mv-social mv-love" data-vote aria-pressed="false" aria-label="MailVault에 하트 보내기" title="MailVault에 하트 보내기"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.3-9.5C1.5 7.4 3.8 4 7.2 4c2.1 0 3.8 1.1 4.8 2.8C13 5.1 14.7 4 16.8 4c3.4 0 5.7 3.4 4.5 7-1.7 4.9-9.3 9.5-9.3 9.5Z"/></svg><span class="mv-social-count" data-vote-count hidden></span></button></div>
+        <details class="mv-language" translate="no"><summary aria-label="언어 선택"><span class="mv-language-name">한국어</span><span class="mv-language-code" aria-hidden="true">KO</span></summary><ul>
+          <li><a data-i18n-abs href="/blog/deleted-gmail-emails-stay-in-archive.html" lang="en" hreflang="en" translate="no">English</a></li>
+          <li><a data-i18n-abs href="/de/blog/deleted-gmail-emails-stay-in-archive.html" lang="de" hreflang="de" translate="no">Deutsch</a></li>
+          <li><a data-i18n-abs href="/fr/blog/deleted-gmail-emails-stay-in-archive.html" lang="fr" hreflang="fr" translate="no">Français</a></li>
+          <li><a data-i18n-abs href="/es/blog/deleted-gmail-emails-stay-in-archive.html" lang="es" hreflang="es" translate="no">Español</a></li>
+          <li><a data-i18n-abs href="/it/blog/deleted-gmail-emails-stay-in-archive.html" lang="it" hreflang="it" translate="no">Italiano</a></li>
+          <li><a data-i18n-abs href="/ja/blog/deleted-gmail-emails-stay-in-archive.html" lang="ja" hreflang="ja" translate="no">日本語</a></li>
+          <li><a data-i18n-abs href="/ko/blog/deleted-gmail-emails-stay-in-archive.html" lang="ko" hreflang="ko" translate="no" aria-current="page">한국어</a></li>
+          <li><a data-i18n-abs href="/zh/blog/deleted-gmail-emails-stay-in-archive.html" lang="zh-Hans" hreflang="zh-Hans" translate="no">简体中文</a></li>
+          <li><a data-i18n-abs href="/pt-br/blog/deleted-gmail-emails-stay-in-archive.html" lang="pt-BR" hreflang="pt-BR" translate="no">Português (Brasil)</a></li>
+        </ul></details>
+        <button class="mv-theme" aria-label="색상 테마 전환" title="색상 테마 전환">◐</button><a class="mv-button mv-secondary mv-nav-download" href="/demo/?lang=ko" target="_blank" rel="noopener" aria-label="새 창에서 MailVault 데모 열기">데모</a><a class="mv-button mv-nav-download" href="/ko/get-started.html?plan=free">다운로드</a>
+        <details class="mv-mobile-menu"><summary><svg class="mv-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="mv-menu-label">메뉴</span></summary><nav aria-label="모바일 탐색"><a href="/ko/features.html">기능</a><a href="/ko/pricing.html">가격</a><a href="/ko/faq.html">FAQ</a><a href="/demo/?lang=ko" target="_blank" rel="noopener" aria-label="새 창에서 MailVault 데모 열기">데모 사용해 보기</a><a href="/ko/get-started.html?plan=free">무료 다운로드</a>
+<button type="button" class="mv-theme mv-menu-theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg><span>색상 테마 전환</span></button></nav></details>
+      </div>
+    </div>
+    <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>
+  </header>
+
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>도움말 주제</summary><nav aria-label="도움말 센터 주제"><a href="/ko/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 도움말</a><a href="/ko/faq/getting-started.html">시작하기</a><a href="/ko/faq/storage-and-vault.html">저장소와 볼트</a><a href="/ko/faq/providers.html">이메일 제공업체</a><a href="/ko/faq/backup-and-restore.html">백업과 복원</a><a href="/ko/faq/explorer-and-insights.html">Explorer와 메일 분석</a><a href="/ko/faq/scheduled-send.html">예약 발송</a><a href="/ko/faq/premium.html">무료와 Premium</a><a href="/ko/faq/your-questions.html">여러분의 질문</a><a href="/ko/faq/troubleshooting.html">문제 해결</a><a href="/ko/docs.html#guides" class="mv-help-divider">실용 가이드</a><a href="/ko/docs.html#articles">글</a><a href="/ko/features.html">기능 안내</a><a href="/changelog.html">릴리스 노트</a></nav><div class="mv-help-version"><div>버전 <span translate="no">2.28.2</span></div><div>검토일 <time datetime="2026-12-30">2026년 12월 30일</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content"><div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+<a href="/ko/blog.html" class="inline-flex items-center gap-1 text-sm text-primary-500 mb-8">← 블로그로 돌아가기</a>
+<article><header class="mb-8"><h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">Gmail에서 메일을 삭제해도 보관한 메일은 남아 있나요?</h1>
+<p class="mv-lead">네, 백업된 뒤라면 남습니다. 웹이든 휴대폰이든 Gmail에서 메일을 삭제해도 보관함의 사본과 백업 드라이브의 사본은 지워지지 않습니다.</p><!-- help-intro:start --><form class="mv-help-search" action="/ko/docs.html" method="get" role="search"><label for="help-q">문서, 자주 묻는 질문 및 글 검색</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="모든 가이드와 답변 검색" required><button type="submit">검색</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>이 페이지의 내용</summary><ul><li><a href="#deletes">삭제 방식별 결과</a></li><li><a href="#three">보관처리, 동기화, 백업은 서로 다릅니다</a></li><li><a href="#try">직접 확인해 보세요</a></li><li><a href="#gap">알아 두어야 할 빈틈</a></li><li><a href="#cleanup">가득 찬 메일함에도 쓸 수 있나요?</a></li></ul></details><!-- help-contents:end --></header>
+<div class="prose prose-slate dark:prose-invert max-w-none space-y-5 text-slate-700 dark:text-slate-300 leading-relaxed">
+<p>검토일: <time datetime="2026-12-30" data-article-reviewed="">2026년 12월 30일</time>.</p>
+<p>예외는 MailVault가 저장한 적이 없는 메일입니다. 목록에 보인다고 해서 사본이 있다는 증거는 아닙니다. 앱이 제목만 불러왔을 수 있습니다.</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/archive-only-in-vault-light-1440.webp"><picture><img src="/screenshots/ko/archive-only-in-vault-light-1440.webp" srcset="/screenshots/ko/archive-only-in-vault-light-720.webp 720w, /screenshots/ko/archive-only-in-vault-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="349" loading="lazy" decoding="async" alt="열린 메일에 보관함과 백업 드라이브에 있으며 다른 사람이 서버 사본을 삭제했다는 안내가 표시됨 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>이 메일은 서버에서 삭제되었습니다. MailVault가 그 사실을 알려 주며, 아직 사본 두 개를 가지고 있습니다.</figcaption></figure>
+<h2 id="deletes">삭제 방식별 결과</h2>
+<div style="overflow-x:auto"><table class="mv-help-table" style="min-width:540px"><caption>그 뒤 사본이 있는 곳</caption><thead><tr><th scope="col">하는 일</th><th scope="col">메일 서버</th><th scope="col">Vault</th><th scope="col">백업 드라이브</th></tr></thead><tbody><tr><td>Gmail에서 삭제(웹 또는 휴대폰)</td><td>휴지통으로 이동, 30일 후 사라짐</td><td>백업했다면 남음</td><td>백업했다면 남음</td></tr><tr><td>MailVault의 <strong>서버에서 삭제</strong></td><td>휴지통으로 이동</td><td>남음</td><td>남음</td></tr><tr><td><strong>보관함에서 삭제</strong></td><td>아직 있었다면 남음</td><td>삭제됨</td><td>남음</td></tr><tr><td><strong>백업에서 삭제</strong></td><td>아직 있었다면 남음</td><td>남음</td><td>삭제됨</td></tr><tr><td><strong>모든 곳에서 삭제</strong></td><td>휴지통을 거치지 않고 삭제됨</td><td>삭제됨</td><td>삭제됨</td></tr></tbody></table></div>
+<p><strong>모든 곳에서 삭제</strong>는 말 그대로이며 되돌릴 수 없습니다. 그때 드라이브가 분리되어 있으면 MailVault가 삭제를 기록해 두었다가 드라이브가 다시 연결되면 사본을 지웁니다.</p>
+<h2 id="three">보관처리, 동기화, 백업은 서로 다릅니다</h2>
+<p>일반 메일 앱은 <strong>동기화</strong>합니다. 서버에 있는 것을 보여 주므로, 서버에서 메일이 사라지면 앱에서도 사라집니다. Gmail의 <strong>보관처리</strong> 버튼은 메일을 받은편지함에서만 빼냅니다. 메일은 전체보관함에, 즉 Google의 컴퓨터에 남아 있습니다.</p>
+<p>MailVault의 <strong>백업</strong>은 별도의 파일입니다. 그때부터는 서버에서 삭제해도 영향을 받지 않습니다.</p>
+<h2 id="try">직접 확인해 보세요</h2>
+<ol class="list-decimal pl-6 space-y-2">
+<li>자신에게 테스트 메일을 보냅니다.</li>
+<li><strong>설정 → 백업 및 복원</strong>을 열고, 왼쪽 아래에서 <strong>고급 설정 표시</strong>를 켠 다음, <strong>백업 일정</strong> 탭을 선택합니다.</li>
+<li>계정에서 <strong>지금 백업</strong>을 누릅니다.</li>
+<li>Gmail에서 그 메일을 삭제한 뒤 휴지통에서도 지웁니다.</li>
+<li>MailVault에서 검색합니다. 메일은 그대로 있고 네트워크가 꺼져 있어도 열립니다.</li>
+</ol>
+<p>같은 카드의 <strong>서버와 비교</strong>는 서버의 그 폴더에 더 이상 없는 메일의 사본을 몇 개 보관하고 있는지 알려 줍니다. 이 숫자는 오류가 아닙니다. 보관이 제 역할을 하고 있다는 뜻입니다.</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/archive-compare-server-light-1440.webp"><picture><img src="/screenshots/ko/archive-compare-server-light-1440.webp" srcset="/screenshots/ko/archive-compare-server-light-720.webp 720w, /screenshots/ko/archive-compare-server-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="554" loading="lazy" decoding="async" alt="한 계정과 서버의 비교. 서버에서 사라진 메일의 사본 14개가 더 보관되어 있음 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>서버의 모든 메일이 두 곳에 있고, 서버에서 사라진 메일의 사본 14개도 보관되어 있습니다.</figcaption></figure>
+<p><strong>화면 안내:</strong> 2027년 1월로 예정된 다음 MailVault 버전의 미리보기이며 메일은 예시입니다. 버전 2.28에는 <strong>보관 완료</strong> 메시지와 두 막대가 아직 없습니다. 거기서는 대신 <strong>백업 범위 확인</strong>을 누르세요. <strong>서버와 비교</strong>의 이전 이름입니다.</p>
+<h2 id="gap">알아 두어야 할 빈틈</h2>
+<p>Gmail은 휴지통의 메일을 <a href="https://support.google.com/mail/answer/7401" target="_blank" rel="noopener">30일 후</a> 완전히 삭제합니다. 백업은 휴지통을 포함한 모든 폴더를 다루므로, 오늘 삭제한 메일도 다음 주 백업에 들어갑니다. 두 백업 사이에 도착했다가 완전히 삭제된 메일은 들어가지 않습니다. 자주 삭제한다면 적어도 한 달에 한 번은 백업하세요.</p>
+<h2 id="cleanup">가득 찬 메일함에도 쓸 수 있나요?</h2>
+<p>네. Premium 기능인 <strong>보관 후 삭제</strong>는 메일을 하나씩 저장하고, 사본을 확인한 뒤에야 서버에서 삭제합니다. 그 뒤에는 보관함의 사본이 유일할 수 있으니 드라이브에 하나 더 두세요. 그 드라이브도 <a href="/ko/blog/unplug-email-backup-drive.html">1년 동안 분리해 둘 수 있습니다</a>.</p>
+<div class="mt-8 p-6 rounded-xl bg-slate-50 border border-slate-200">
+<p class="font-semibold text-slate-900 mb-3">서버에 더 이상 없어도 메일을 간직하세요.</p>
+<p class="text-sm mb-4">MailVault에서 이 작업 흐름을 사용해 볼 수 있습니다. macOS, Windows, Linux를 지원합니다.</p>
+<div class="flex flex-wrap gap-3">
+<a class="mv-button mv-blog-cta mv-blog-cta-primary" href="/ko/get-started.html?plan=free" data-acquisition-event="blog_cta" data-acquisition-placement="deleted-gmail-emails-stay-in-archive" data-acquisition-destination="download">MailVault 무료 다운로드</a>
+<a class="mv-button mv-secondary mv-blog-cta mv-blog-cta-secondary" href="/demo/?lang=ko" target="_blank" rel="noopener" data-acquisition-event="blog_cta" data-acquisition-placement="deleted-gmail-emails-stay-in-archive" data-acquisition-destination="demo" aria-label="새 창에서 MailVault 데모 열기">데모 살펴보기 ↗</a>
+</div>
+</div>
+</div></article></div><!-- help-demo:start --><section class="mv-help-demo"><h2>MailVault에서 보기</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/ko/manual-backup.webp"><img src="/assets/help-media/ko/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="모든 계정을 백업하고 완료 확인 · MailVault version 2.20.0 ko" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>모든 계정을 백업하고 완료 확인</figcaption><video controls playsinline preload="none" poster="/assets/help-media/ko/manual-backup.jpg" aria-label="모든 계정을 백업하고 완료 확인 · MailVault version 2.20.0 ko" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/ko/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ko/manual-backup.vtt" srclang="ko" label="한국어" default></video></figure><details class="mv-help-contents"><summary>동영상 대본</summary><p>백업 설정에서 모든 계정의 백업을 시작합니다. 백업이 끝날 때까지 진행 상황을 확인합니다.</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>버전 <span translate="no">2.28.2</span></div><div>검토일 <time datetime="2026-12-30">2026년 12월 30일</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
+  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat가 만들었습니다</p><h2 id="studio-title">MailVault를 만든 사람들을 만나 보세요.</h2><p>저희는 2013년부터 유용한 소프트웨어를 만드는 독립 제품 스튜디오 Graphic Meat입니다.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat 알아보기 ↗</a></div></div></aside>
+  <footer class="mv-footer"><div class="mv-wrap"><div class="mv-footer-top"><div><a class="mv-brand" href="/ko/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a><p>메일을 읽고, 메일을 보관하세요.</p></div><nav aria-label="MailVault 살펴보기"><a href="/ko/use-cases.html">사용 사례</a><a href="/ko/blog.html">블로그</a><a href="/changelog.html">새로운 소식</a><a href="/ko/faq.html">FAQ</a><a href="/ko/docs.html">도움말</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub의 코드 ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a></nav></div><div class="mv-footer-bottom"><p>© 2026 MailVault. 제작: <a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat</a>.</p><div><a href="/privacy.html">개인정보</a><a href="/terms.html">약관</a></div></div></div></footer>
+<dialog class="mv-lightbox" aria-label="제품 스크린샷"><button type="button" class="mv-button mv-secondary" data-close-image>스크린샷 닫기</button><img src="/screenshots/ko/thread-view-1440.webp" alt="MailVault 받은편지함 · MailVault version 2.16.0" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0">
+<p>
+</p>
+</dialog>
+  <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
+  <script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="제품 스크린샷"><button type="button">스크린샷 닫기</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
+</body>
+</html>

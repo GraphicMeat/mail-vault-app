@@ -159,9 +159,9 @@ describe('EmailActionBar — labels name the next action', () => {
     expect(handlers.onToggleRead).toHaveBeenCalledWith(expect.objectContaining({ uid: 1 }), true);
   });
 
-  it('offers "Unarchive" for an archived email', () => {
+  it('offers "Remove from vault" for an archived email', () => {
     renderBar({ isArchived: true });
-    expect(action('Unarchive')).toBeTruthy();
+    expect(action('Remove from vault')).toBeTruthy();
   });
 
   it('offers "Light" while the email renders dark', () => {
@@ -175,7 +175,7 @@ describe('EmailActionBar — labels name the next action', () => {
     const glyph = Icon => render(<Icon size={15} />, { container: document.createElement('div') })
       .container.querySelector('svg').innerHTML;
     renderBar({ isArchived: true, emailThemeDark: true });
-    expect(action('Unarchive').querySelector('svg').innerHTML).toBe(glyph(ArchiveRestore));
+    expect(action('Remove from vault').querySelector('svg').innerHTML).toBe(glyph(ArchiveRestore));
     expect(action('Light').querySelector('svg').innerHTML).toBe(glyph(Sun));
     cleanup();
     renderBar({ emailThemeDark: false });
@@ -229,7 +229,7 @@ describe('EmailActionBar — context rules', () => {
 
   it('keeps Unarchive reachable for an archived local-only email', () => {
     renderBar({ isLocalOnly: true, isArchived: true });
-    expect(labels()).toContain('Unarchive');
+    expect(labels()).toContain('Remove from vault');
   });
 
   it('honours the disabled map', () => {
@@ -492,14 +492,14 @@ describe('EmailActionBar — a message in a folder kept on this computer', () =>
   it('hides move, spam, snooze, unarchive and delete everywhere, and keeps star, read, delete and export', () => {
     renderIn(LOCAL);
     const shown = labels();
-    for (const gone of ['Move', 'Move to Junk', 'Snooze', 'Unarchive', 'Archive', 'Delete everywhere']) expect(shown).not.toContain(gone);
+    for (const gone of ['Move', 'Move to Junk', 'Snooze', 'Remove from vault', 'Archive', 'Delete everywhere']) expect(shown).not.toContain(gone);
     for (const kept of ['Star', 'Mark unread', 'Delete', 'Export']) expect(shown).toContain(kept);
   });
 
   it('control: the same message in a server folder is offered all of them', () => {
     renderIn('INBOX');
     const shown = labels();
-    for (const offered of ['Move', 'Move to Junk', 'Snooze', 'Unarchive', 'Delete everywhere', 'Star', 'Delete']) expect(shown).toContain(offered);
+    for (const offered of ['Move', 'Move to Junk', 'Snooze', 'Remove from vault', 'Delete everywhere', 'Star', 'Delete']) expect(shown).toContain(offered);
   });
 });
 

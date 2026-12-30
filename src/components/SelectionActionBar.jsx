@@ -7,7 +7,7 @@ import { useMessageListStore } from "../stores/messageListStore";
 import { useSearchStore } from "../stores/searchStore";
 import { MoveToFolderDropdown } from "./MoveToFolderDropdown";
 import { SnoozePicker } from "./SnoozePicker";
-import { serverDeleteClause, describeReaderDelete } from "../utils/custodyCopy";
+import { serverDeleteClause, describeReaderDelete, describeVaultRemoval } from "../utils/custodyCopy";
 import { serverDeleteDispositionOf } from "../utils/deleteDisposition";
 import { useTagStore } from '../stores/tagStore';
 import { useMailStore } from "../stores/mailStore";
@@ -338,15 +338,9 @@ export function SelectionActionBar() {
   // What each confirm says, by the button that raised it.
   const serverLabel = localFolder ? t("common.delete") : t("rowMenu.deleteServer");
   const confirmCopy = {
-    unarchive: () => ({
-      title: t("viewer.unarchiveEmail"),
-      description: selectedRows.some((email) =>
-          isRowArchived(email, useMailStore.getState()) &&
-          (email.source === "local-only" || email._origin === "local-only"))
-        ? t("viewer.emailOnlyExistsLocalArchive")
-        : t("viewer.cachedCopyRemovedEmailStill"),
-      confirmLabel: t("rowMenu.unarchive"),
-    }),
+    unarchive: () => describeVaultRemoval(selectedRows.some((email) =>
+      isRowArchived(email, useMailStore.getState()) &&
+      (email.source === "local-only" || email._origin === "local-only"))),
     everywhere: () => ({
       title: t("rowMenu.deleteEverywhere"),
       description: t("selection.deleteServerVaultBackupDrive", { deleteScope }),

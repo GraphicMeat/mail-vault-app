@@ -348,7 +348,7 @@ describe('FullViewEmailModal actions', () => {
       accounts: [ACCOUNT_A], activeAccountId: ACCOUNT_A.id, activeMailbox: 'INBOX', unifiedInbox: false, mailboxScope: null,
       archivedEmailIds: new Set([`${ACCOUNT_A.id}:INBOX:81`]),
     });
-    expect(screen.getByTestId('reader-action-archive').textContent).toBe('Unarchive');
+    expect(screen.getByTestId('reader-action-archive').textContent).toBe('Remove from vault');
   });
 
   it('hides server mutation actions for insight read-only and local-only messages', () => {

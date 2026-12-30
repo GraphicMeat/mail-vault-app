@@ -60,6 +60,11 @@ describe('describeMessageState', () => {
     });
   }
 
+  it('says a downloaded message is on this device, though not kept in the vault', () => {
+    expect(describeMessageState({ ...server, isLocal: true }).detail).toBe('Downloaded to this device, but not kept in your vault yet.');
+    expect(describeMessageState(server).detail).toBe('Not saved to your vault yet.');
+  });
+
   it('never renders the only-copy tone for a vault row with no proof on it', () => {
     // The whole point: gold is a claim that needs proof, and the proof rides
     // on the message (see stores/slices/custody.js). Completeness of the

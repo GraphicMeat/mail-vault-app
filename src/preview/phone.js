@@ -11,6 +11,7 @@ import '../ui/mail/index.css';
 import { watchCameraSide, watchLateSize, watchPhoneViewport } from './phoneViewport';
 import { setDeviceModel, watchDuo } from '../mobile/duo';
 import { watchTapHaptics } from '../mobile/haptics';
+import { pickLocale } from '../mobile/i18n';
 import { watchSwipeBack, watchSystemBack } from './swipeBack';
 import { watchLongPress } from './longPress';
 import { watchDoubleClicks } from '../utils/doubleClickGuard';
@@ -43,7 +44,7 @@ async function boot(){
   daemonCall('mobile.ping').then(ping => log({ ping }), () => log({ error: 'ping' }));
   const saved=await hydratePhone();
   const {setLocale}=await import('../i18n/index.js');
-  await setLocale(saved.language||navigator.language.split('-')[0]);
+  await setLocale(saved.language||pickLocale(navigator.languages));
   await import('../services/workflows/bindStoreActions');
   const {connectPhone}=await import('./workspace');
   log({ startup: 'workspace' });
