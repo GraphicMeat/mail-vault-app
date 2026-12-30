@@ -51,7 +51,7 @@
       }
     ],
     "expect": {
-      "selector": ".settings-section:has-text(\"skips Trash and cannot be undone\") p:has-text(\"Emails deleted everywhere are gone at once\")",
+      "selector": ".settings-section:has-text(\"without going through Trash\") p:text-is(\"Deleted emails in Settings keeps a copy for a while, in case you need it back.\")",
       "state": "visible"
     }
   }
