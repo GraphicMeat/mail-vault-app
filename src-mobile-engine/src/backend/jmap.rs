@@ -1147,6 +1147,28 @@ impl Backend for JmapBackend<'_> {
         Ok(got.list.iter().find(|e| e["id"].as_str() == Some(handle)).map(|e| to_header(e, 0)))
     }
 
+    /// As the daemon's `ensure_snoozed_mailbox` (jmap_bridge.rs): role=snoozed, else one named
+    /// "Snoozed", else a new top-level one.
+    fn ensure_snoozed(&mut self) -> Result<String, Fail> {
+        let name = mailvault_core::app_db::snooze::SNOOZED_MAILBOX;
+        let boxes = self.mailboxes(true)?;
+        if let Some(m) = boxes.iter().find(|m| has_role(m, "snoozed")).or_else(|| boxes.iter().find(|m| m.name.eq_ignore_ascii_case(name))) {
+            return Ok(m.id.clone());
+        }
+        let made = self.call(async |c| c.mailbox_set(json!({ "create": { "snoozed": { "name": name, "parentId": null, "isSubscribed": true } } })).await)?;
+        if let Some(id) = made["created"]["snoozed"]["id"].as_str() {
+            return Ok(id.to_string());
+        }
+        let why = made["notCreated"]["snoozed"]["type"].as_str().unwrap_or("serverFail");
+        Err(Fail::Code(Code::Invalid, format!("{} {why}", mailvault_core::imap::SNOOZE_FOLDER_REFUSED)))
+    }
+
+    fn unsee_found(&mut self, _folder: &str, handle: &str) -> Result<(), Fail> {
+        let patches = vec![(handle.to_string(), vec![("$seen".to_string(), false)])];
+        self.call(async |c| c.set_keywords(&patches).await)?;
+        Ok(())
+    }
+
     fn move_found(&mut self, from: &str, handle: &str, to: &str) -> Result<(), Fail> {
         let source = self.mailbox_id(from)?;
         let dest = self.mailbox_id(to)?;

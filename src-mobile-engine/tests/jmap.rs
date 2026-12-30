@@ -932,3 +932,49 @@ fn jmap_mail_read_elsewhere_in_a_closed_folder_is_read_here() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+// ── Snooze ──────────────────────────────────────────────────────────────────
+
+impl Fx {
+    fn snooze(&self, subject: &str, wake_at: i64) -> Value {
+        let uid = self.uids("INBOX")[subject];
+        let v = self.rpc("mobile.snooze.create", json!({ "accountId": self.account, "folder": "INBOX", "uids": [uid], "wakeAt": wake_at }));
+        assert_eq!(v["snoozed"], 1, "{v}");
+        self.wait_pending_empty();
+        v["rows"][0].clone()
+    }
+
+    fn snoozed_folder(&self) -> Option<String> {
+        self.m.read(|s| s.accounts[ACC].mailboxes.values().find(|m| m.name == "Snoozed").map(|m| m.id.clone()))
+    }
+}
+
+#[test]
+fn a_jmap_message_snoozes_into_the_snoozed_folder_and_wakes_unread() {
+    let now = now_secs();
+    let mut seen = email("e1", "Later", now - 3600);
+    seen.keywords = vec!["$seen".into()];
+    let f = setup(scenario(vec![seen, email("e2", "Other", now - 7200)]));
+    f.sync(None);
+
+    let row = f.snooze("Later", (now + DAY) * 1000);
+    let folder = f.snoozed_folder().expect("the Snoozed folder is made");
+    assert_eq!(row["snoozedMailbox"], folder.as_str());
+    assert_eq!(f.mailboxes_of("e1"), [folder.clone()]);
+    assert!(!f.uids("INBOX").contains_key("Later"));
+    assert!(f.folders().iter().any(|x| x["path"] == folder.as_str()), "the folder is listed");
+
+    // The next one uses the same folder.
+    f.snooze("Other", (now + DAY) * 1000);
+    assert_eq!(f.mailboxes_of("e2"), [folder.clone()]);
+    assert_eq!(f.m.read(|s| s.accounts[ACC].mailboxes.values().filter(|m| m.name == "Snoozed").count()), 1);
+
+    let from = f.events.len();
+    rusqlite::Connection::open(f.tmp.path().join("core").join("app.db")).unwrap().execute("UPDATE snoozes SET wake_at = 1 WHERE id = ?1", [row["id"].as_str().unwrap()]).unwrap();
+    f.engine.background_fetch(WAIT).unwrap();
+    f.events.wait(from, "woken", |n, v| n == "mobile.snooze.woken" && v["id"] == row["id"]);
+    assert_eq!(f.mailboxes_of("e1"), ["mb-inbox"]);
+    assert!(!f.email("e1").unwrap().keywords.contains("$seen"), "back unread");
+    f.sync(None);
+    assert!(f.uids("INBOX").contains_key("Later"));
+}

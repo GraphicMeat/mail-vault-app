@@ -3,5 +3,6 @@
 # method name (src-tauri-mobile/src/android.rs, src-tauri-mobile/src/store.rs).
 -keep class com.mailvault.mvnative.BackgroundFetchWorker { *; }
 -keep class com.mailvault.mvnative.Notifier { *; }
+-keep class com.mailvault.mvnative.SnoozeReminders { *; }
 -keep class com.mailvault.mvnative.Store { *; }
 -keepclasseswithmembernames class * { native <methods>; }

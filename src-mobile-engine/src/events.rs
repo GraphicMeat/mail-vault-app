@@ -51,6 +51,9 @@ pub const PREMIUM_SIGNIN_CODE: &str = "mobile.premium.signinCode";
 /// listed in "Follow up" (`mobile.followup.list`) until dismissed.
 pub const FOLLOWUP_DUE: &str = "mobile.followup.due";
 
+/// `{id, accountId}`: a snooze ended (its message is back, or was moved elsewhere meanwhile).
+pub const SNOOZE_WOKEN: &str = "mobile.snooze.woken";
+
 /// `{accountId, direction: "download"|"upload", percent}`: the account's transfer today reached
 /// the warning share of its daily limit (Settings > Data usage, "Warn when nearing daily limit");
 /// at most once per account and UTC day (`usage.rs`).
@@ -86,6 +89,7 @@ pub const EVENTS: &[&str] = &[
     PREMIUM_CHANGED,
     PREMIUM_SIGNIN_CODE,
     SEND_RESULT,
+    SNOOZE_WOKEN,
     SYNC_STATE,
     TAGS_ASSIGNED,
     USAGE_WARNING,

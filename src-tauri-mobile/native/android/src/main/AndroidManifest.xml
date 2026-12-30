@@ -2,4 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The network's state for the offline download (BackgroundFetchWorker.reportNetwork). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application>
+        <!-- The alarm at a snoozed message's time (SnoozeReminders.kt). -->
+        <receiver android:name=".SnoozeAlarm" android:exported="false" />
+    </application>
 </manifest>

@@ -415,6 +415,10 @@ pub(crate) trait Backend: Send {
     fn ensure_snoozed(&mut self) -> Result<String, Fail> {
         Err(Fail::unsupported("Snooze"))
     }
+    /// Marks the message [`Backend::find_message_id`] found in `folder` unread.
+    fn unsee_found(&mut self, _folder: &str, _handle: &str) -> Result<(), Fail> {
+        Err(Fail::unsupported("marking a found message unread"))
+    }
     /// Creates the folder `path` (a full path, the account's delimiter between levels).
     fn create_folder(&mut self, _path: &str) -> Result<(), Fail> {
         Err(Fail::unsupported("creating a folder"))

@@ -583,6 +583,11 @@
 - Fixed: such an email also lost its "only copy" mark in All Inboxes.
 - Fixed: in chat view, pointing at a message widened its bubble, wrapped its text anew and pushed the messages below it down. Its actions now lie over the chat, just above the bubble, and stay in sight when the top of a long message is scrolled away. After a click on a message they go when the pointer leaves.
 - Fixed: a tag picker opened before your tags had loaded stayed shut. It now shows them as soon as they arrive.
+- Fixed: on the phone, snooze did not work for Fastmail and other JMAP accounts. It now does, as on the computer.
+- Fixed: on the phone, "Snooze" as a swipe action was not kept, and came over from the computer as "Nothing".
+- Fixed: on Android, no notification came at the time a snoozed email was due. It now does, though Android can deliver it later while the phone sleeps.
+- Fixed: on the phone, an email back from snooze kept showing its old wake time until the app was started again.
+- Fixed: on the phone, an email can be snoozed on a mail server that allows no Snoozed folder, as on the computer.
 
 ## [2.28.2] - 2026-12-25
 

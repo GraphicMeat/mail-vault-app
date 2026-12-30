@@ -150,8 +150,6 @@ export const THREAD_ORDERS = ['oldest-first', 'newest-first'];
 /** Whether the list shows conversations (`threadMode` grouped or expandable). */
 export const threadedList = (prefs) => (prefs || PREF_DEFAULTS).threadMode !== 'flat';
 
-/** What a swipe may do on the phone (the engine's SWIPES). */
-export const SWIPE_ACTIONS = ['toggleRead', 'delete', 'flag', 'move', 'none'];
 export const THEMES = ['system', 'light', 'dark'];
 export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue', 'custom'];
 /** Desktop's `TEXT_SCALES` (src/utils/appFont.js; a test keeps them equal). */
