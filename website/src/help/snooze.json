@@ -1,0 +1,176 @@
+{
+  "slug": "snooze",
+  "summary": "Snooze takes an email out of your inbox and brings it back, unread, when you choose.",
+  "for": "You cannot answer an email now, and you do not want to forget it or keep looking at it.",
+  "plan": "Free",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "remind me later",
+    "postpone",
+    "hide until",
+    "defer"
+  ],
+  "tasks": [
+    {
+      "id": "one",
+      "title": "Snooze one email",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "On the email's row, select {quickActions.title} (the three dots).",
+          "do": [
+            {
+              "selector": ".quick-actions-trigger >> nth=1",
+              "action": "click"
+            }
+          ],
+          "mark": ".quick-actions-trigger >> nth=1"
+        },
+        {
+          "text": "Select {snooze.action}.",
+          "do": [
+            {
+              "selector": "[role=menuitem][aria-label=Snooze], [role=menuitem]:has-text(\"Snooze\") >> nth=0",
+              "action": "press",
+              "value": "Enter"
+            }
+          ]
+        },
+        {
+          "text": "Select a time. For any other time, select {snooze.preset.custom}.",
+          "mark": "[data-testid=snooze-preset-tomorrow]",
+          "markAt": "middle"
+        }
+      ],
+      "expect": "[data-testid=snooze-preset-tomorrow]",
+      "shot": {
+        "id": "times",
+        "alt": "The Snooze until list with five choices, each with the day and time the email comes back",
+        "clip": [
+          256,
+          0,
+          520,
+          640
+        ]
+      },
+      "after": "The email leaves the list. To bring it straight back, select {undo.action} in the line at the bottom.",
+      "table": {
+        "head": [
+          "Choice",
+          "Comes back"
+        ],
+        "rows": [
+          [
+            "{snooze.preset.laterToday}",
+            "At 18:00. After 15:00, in three hours. Not offered after 21:00."
+          ],
+          [
+            "{snooze.preset.tomorrow}",
+            "Tomorrow at 08:00"
+          ],
+          [
+            "{snooze.preset.weekend}",
+            "Saturday at 08:00. Offered Monday to Friday."
+          ],
+          [
+            "{snooze.preset.nextWeek}",
+            "Monday at 08:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "several",
+      "title": "Snooze several emails",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Above the list, select the tick box icon.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"Select messages\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select the emails."
+        },
+        {
+          "text": "In the bar of actions, select {snooze.action}. If you do not see it, open the bar's menu first."
+        },
+        {
+          "text": "Select a time."
+        }
+      ],
+      "after": "On the computer you can also select the emails and press `B`."
+    },
+    {
+      "id": "early",
+      "title": "Bring an email back early",
+      "steps": [
+        {
+          "text": "Open the Snoozed folder of the account. Each email there shows when it comes back."
+        },
+        {
+          "text": "Move the email to the inbox. It keeps the read or unread mark it has."
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "The email moves to a Snoozed folder on your mail server, so it leaves the inbox on your other devices too.",
+    "Some mail servers refuse a Snoozed folder. MailVault then hides the email on this device only. Other mail apps still show it in the inbox.",
+    "Outlook accounts connected through Microsoft Graph cannot snooze.",
+    "On the computer, email comes back while MailVault is closed only if {settings.daemon.alwaysOn.label} is on. If not, it comes back when you open MailVault.",
+    "The phone moves the email back when it next lets MailVault run. With notifications on, it also reminds you. Android can be up to an hour late."
+  ],
+  "settings": [
+    [
+      "{settings.behavior.swipe.left}, {settings.behavior.swipe.right}",
+      "{settings.section.settings} > {settings.navigation.mailPreferences} > {generalSettings.behavior}",
+      "Snooze with a swipe on the row. An advanced setting: turn on {settings.mode.showAdvanced} to see it."
+    ],
+    [
+      "{quickActions.title}",
+      "{settings.section.settings} > {settings.appearance.appearance} > {quickActions.title}",
+      "Put a Snooze button in the open email. Also an advanced setting."
+    ]
+  ],
+  "shortcuts": [
+    [
+      "B",
+      "Snooze the selected or open email"
+    ]
+  ],
+  "problems": [
+    [
+      "{snooze.offline}",
+      "Connect to the internet, then snooze again."
+    ],
+    [
+      "{snooze.unavailable}",
+      "The email is only in your vault, has no message ID, or is in an Outlook account on Microsoft Graph."
+    ]
+  ],
+  "related": [
+    "send-later",
+    "follow-up",
+    "quick-actions",
+    "undo"
+  ],
+  "evidence": [
+    "src/utils/snoozePresets.js: the times and when each is offered",
+    "src/services/workflows/snooze.js: canSnooze, FOLDER_REFUSED, connection needed",
+    "src-mobile-engine/src/snooze.rs: the phone needs the folder; notification and wake",
+    "src-daemon/src/snooze_worker.rs: waking while the app is closed",
+    "src/data/premiumFeatures.js: snooze is not listed, so it is free",
+    "CHANGELOG.md [2.17.0]: first release"
+  ]
+}

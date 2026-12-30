@@ -1,0 +1,310 @@
+{
+  "slug": "vault-and-offline",
+  "summary": "Keep your own copy of an email in your vault, and choose how much email you can read offline.",
+  "for": "You want to keep an email even if it disappears from your mail server, or read without internet.",
+  "plan": "Free. Downloading all your email ahead is Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "archive",
+    "unarchive",
+    "save email",
+    "offline",
+    "download email",
+    "cloud icon",
+    "row icons",
+    "where are my emails stored",
+    "only copy",
+    "hoarder"
+  ],
+  "tasks": [
+    {
+      "id": "one",
+      "title": "Save an email to your vault",
+      "intro": "Email in your vault is kept until you remove it. Email that is only on this device is a download. MailVault may remove it.",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "On the email's row, select {quickActions.title} (the three dots).",
+          "do": [
+            {
+              "selector": ".ios-row:has-text(\"Sunday lunch\") .quick-actions-trigger >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {common.archive}. The email also stays on the mail server.",
+          "do": [
+            {
+              "selector": "[role=menuitem][aria-label=Archive], [role=menuitem]:has-text(\"Archive\") >> nth=0",
+              "action": "press",
+              "value": "Enter"
+            }
+          ]
+        }
+      ],
+      "expect": ".ios-row:has-text(\"Sunday lunch\") [data-testid=msg-state-icon][data-state^=archived]",
+      "after": "This is not the Archive folder of your mail server. The email stays in the folder it is in."
+    },
+    {
+      "id": "folder",
+      "title": "Save a whole folder",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Open the folder you want to save."
+        },
+        {
+          "text": "Above the list, select the tick box icon.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"Select messages\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select the first button above the list. It selects every email shown and says how many.",
+          "do": [
+            {
+              "selector": ".desk-edit-bar button >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "In the bar of actions, select the three dots.",
+          "do": [
+            {
+              "selector": "[data-testid=selection-action-bar] button[aria-label=\"Quick actions\"]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {common.archive}.",
+          "mark": "[role=menuitem][aria-label=\"Archive selected\"]",
+          "markAt": "middle"
+        }
+      ],
+      "expect": "[role=menuitem][aria-label=\"Archive selected\"]",
+      "shot": {
+        "id": "folder",
+        "alt": "Every email in the list selected, and the menu of actions with Archive",
+        "clip": [
+          257,
+          0,
+          743,
+          560
+        ]
+      },
+      "after": "A large folder may show only part of its email. On the computer, select {desk.byDate} in step 3, then {bulk.ops.bulkEmailOperations}. Choose {bulk.ops.all}, {common.next} and {common.archive}. To save every folder, [back up the account](backup)."
+    },
+    {
+      "id": "icons",
+      "title": "See where an email is kept",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Look at the small icon on the email's row."
+        },
+        {
+          "text": "For the meaning of each icon, select the line under the list. It counts the email in your vault.",
+          "do": [
+            {
+              "selector": ".desk-storage",
+              "action": "click"
+            }
+          ]
+        }
+      ],
+      "expect": "dialog.desk-sheet .desk-information",
+      "shot": {
+        "id": "icons",
+        "alt": "The Message locations list, with the icons for server only, in your vault, only copy and backup drive",
+        "clip": [
+          400,
+          0,
+          600,
+          500
+        ]
+      },
+      "table": {
+        "head": [
+          "Icon",
+          "Meaning"
+        ],
+        "rows": [
+          [
+            "Cloud",
+            "{list.serverOnly}: not in your vault. It may still be downloaded on this device."
+          ],
+          [
+            "Drive",
+            "{list.vault}: your copy is kept."
+          ],
+          [
+            "Crossed-out cloud",
+            "{list.onlyCopy}: the mail server no longer has it."
+          ],
+          [
+            "Dot on the icon",
+            "Filled: also on your backup drive. Hollow: the drive could not be checked. Computer only."
+          ]
+        ]
+      }
+    },
+    {
+      "id": "offline",
+      "title": "Choose how much to read offline",
+      "route": "settings=storage",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.storage}. If you do not see it, turn on {settings.mode.showAdvanced} first."
+        },
+        {
+          "text": "Under {settings.storage.downloadMode}, choose how much to download.",
+          "do": [
+            {
+              "selector": "[data-testid=download-mode] label:has-text(\"Keep Recent\")",
+              "action": "click"
+            }
+          ],
+          "mark": "[data-testid=download-mode] label:has-text(\"Keep Recent\")",
+          "markAt": "above"
+        },
+        {
+          "text": "Choose how many months to keep. On the phone, choose this for each account.",
+          "do": [
+            {
+              "selector": "label:has-text(\"6 mo\") >> nth=0",
+              "action": "click"
+            }
+          ],
+          "mark": "label:has-text(\"6 mo\") >> nth=0",
+          "markAt": "above"
+        }
+      ],
+      "expect": "label[data-selected]:has-text(\"6 mo\")",
+      "shot": {
+        "id": "offline",
+        "alt": "The Storage settings with the download mode Keep Recent and a period of six months",
+        "before": [
+          {
+            "selector": "text=\"Download mode\"",
+            "action": "scrollIntoViewIfNeeded"
+          }
+        ],
+        "clip": [
+          290,
+          30,
+          690,
+          580
+        ]
+      },
+      "table": {
+        "head": [
+          "Choice",
+          "What you can read offline"
+        ],
+        "rows": [
+          [
+            "{settings.storage.modeOnDemand}",
+            "Nothing is downloaded ahead"
+          ],
+          [
+            "{settings.storage.modeKeepRecent}",
+            "Email from the last months. The start setting, with three months."
+          ],
+          [
+            "{settings.storage.modeIndexOnly}",
+            "Nothing, but search still finds words in recent email"
+          ],
+          [
+            "{settings.storage.modeHoarder}",
+            "Every folder and all dates. Premium."
+          ]
+        ]
+      }
+    },
+    {
+      "id": "files",
+      "title": "Find the files",
+      "intro": "Computer only. On the phone, the files stay inside the app.",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} > {settings.tab.backup}. If you see tabs at the top, select {settings.backup.backupSettings}."
+        },
+        {
+          "text": "Under {settings.mailLocation.whereMailStored}, select {common.openFolder}."
+        }
+      ],
+      "after": "To use another folder, select {settings.storage.moveMailAnotherFolder}. The Mac App Store version cannot move it."
+    }
+  ],
+  "notes": [
+    "{rowMenu.unarchive}, in the same menu as {common.archive}, deletes the copy in your vault. The email on the mail server stays.",
+    "If the mail server no longer has the email, MailVault asks {viewer.deleteEmail} first. On the computer it is then lost, unless you have a backup.",
+    "On the phone, an only copy you remove goes to {deletedBin.title} for a while first.",
+    "The phone and the computer each have their own vault. Saving an email on one does not save it on the other.",
+    "Removing an account from MailVault also deletes its email from the vault on that device."
+  ],
+  "settings": [
+    [
+      "{settings.storage.downloadMode}",
+      "{settings.section.settings} > {settings.tab.storage}",
+      "How much email is downloaded on this device"
+    ],
+    [
+      "{settings.storage.clearCache}",
+      "Same place",
+      "Removes downloads, not email in your vault. Computer only."
+    ],
+    [
+      "{mobile.offline.clear}",
+      "Same place",
+      "Removes downloads, not email in your vault. Phone only."
+    ]
+  ],
+  "problems": [
+    [
+      "{settings.storage.folderNotAvailable}",
+      "Connect the drive that holds your mail. If the folder moved, select {settings.mailLocation.useExistingFolder}."
+    ],
+    [
+      "{bulk.save.archiveQueued}",
+      "Leave it. The phone saves the email when the mail server answers."
+    ],
+    [
+      "{mobile.offline.lowData}",
+      "Turn off Low Data Mode on iPhone or Data Saver on Android, or wait for another network."
+    ]
+  ],
+  "related": [
+    "backup",
+    "restore",
+    "move-archive-delete",
+    "search"
+  ],
+  "evidence": [
+    "src/components/email/MessageStateIcon.jsx: describeMessageState, the icons, the dot, the downloaded wording",
+    "src/components/email/stateLegend.jsx: LEGEND_ENTRIES, the list behind the line under the emails",
+    "src/utils/quickActionCatalog.js: Archive and Remove from vault on the row and the selection",
+    "src/components/BulkOperationsModal.jsx: reads the whole folder; Archive keeps the server copy and is free",
+    "src/components/settings/DownloadModeControl.jsx, src/ui/mail/MobileStorage.jsx: modes and periods, per account on the phone",
+    "src/stores/settingsStore.js: fetchMode keepRecent and 3 months by default; src-mobile-engine/src/offline.rs DEFAULT_WINDOW 3m",
+    "src/services/workflows/messageMutations.js removeLocalEmails: no deleted-email copy on the computer",
+    "src-mobile-engine/src/archive.rs: the phone's own vault, never aged out; drop_kept puts an only copy in the bin",
+    "src/preview/transport.js: archive_emails and vault_uid_sets go to mobile.archive.*",
+    "src-daemon/src/handlers/vault_files.rs maildir_clear_cache: vault files survive",
+    "src/components/settings/MailStorageLocation.jsx: Open Folder, move, read-only in the Mac App Store build",
+    "src/components/settings/settingsManifest.js REGULAR_PAGES: Storage needs advanced settings",
+    "src/data/premiumFeatures.js: hoarder"
+  ]
+}
