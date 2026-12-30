@@ -104,6 +104,16 @@ fn with_no_choice_saved_the_build_picks_its_own_feed() {
     assert_eq!(update_feed_override(Some("beta"), "2.12.0"), None);
 }
 
+// The rolling nightly has no Windows feed on most days. Without the second
+// address a Windows nightly would never be offered the next stable release.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn a_nightly_without_a_feed_falls_back_to_the_stable_one() {
+    let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let stable = conf["plugins"]["updater"]["endpoints"][0].as_str().unwrap();
+    assert_eq!(NIGHTLY_ENDPOINTS, [NIGHTLY_LATEST_JSON_URL, stable]);
+}
+
 #[test]
 fn save_attachment_to_creates_missing_parent_directories() {
     use base64::Engine;

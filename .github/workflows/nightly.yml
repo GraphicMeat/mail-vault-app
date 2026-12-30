@@ -25,8 +25,8 @@ concurrency:
   group: nightly
   cancel-in-progress: false
 
-# Windows nightlies are disabled for now: no build-windows job, no latest.json
-# on the rolling tag. Re-add the job and the publish steps (git history) to bring them back.
+# No Windows build here, and no latest.json on the rolling tag: a Windows
+# nightly is made by hand with nightly-windows.yml.
 jobs:
   check:
     runs-on: ubuntu-24.04

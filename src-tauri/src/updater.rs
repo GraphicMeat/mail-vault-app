@@ -62,6 +62,15 @@ pub(crate) const NIGHTLY_APPCAST_URL: &str =
 pub(crate) const NIGHTLY_LATEST_JSON_URL: &str =
     "https://github.com/GraphicMeat/mail-vault-app/releases/download/nightly/latest.json";
 
+/// What a build on the nightly track asks, in order. The plugin moves on when
+/// an address answers 404, which the nightly one does while there is no Windows
+/// nightly; the last one is the stable endpoint in tauri.conf.json.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) const NIGHTLY_ENDPOINTS: [&str; 2] = [
+    NIGHTLY_LATEST_JSON_URL,
+    "https://github.com/GraphicMeat/mail-vault-app/releases/latest/download/latest.json",
+];
+
 /// Sparkle feed override for the chosen update track. `None` = use the
 /// stable feed from Info.plist. With no saved choice a nightly build follows
 /// the nightly feed and a stable build the stable one.
@@ -231,7 +240,7 @@ pub(crate) async fn check_for_updates(handle: tauri::AppHandle, show_no_update: 
         )
     {
         info!("Update track: nightly");
-        builder = match builder.endpoints(vec![NIGHTLY_LATEST_JSON_URL.parse().expect("static URL")]) {
+        builder = match builder.endpoints(NIGHTLY_ENDPOINTS.iter().map(|url| url.parse().expect("static URL")).collect()) {
             Ok(b) => b,
             Err(e) => {
                 error!("Failed to set the nightly update endpoint: {}", e);
