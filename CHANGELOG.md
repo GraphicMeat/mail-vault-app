@@ -8,6 +8,7 @@
 - Fixed: a Gmail account whose emails were already saved from All Mail downloaded them again for a label that was not backed up yet. They are now copied.
 - Fixed: a backup folder could be left with half an email when the drive was unplugged in the middle of writing it, for Outlook and Fastmail accounts. The file now appears only when it is complete.
 - Fixed: when a mail server numbered a folder anew, old and new emails could be mixed up in the backup folder. The old files are now set aside in a folder of their own; none is deleted.
+- Fixed: on Windows, a nightly build was not offered the next release, because it only looked for newer nightlies. It now looks at both.
 - Fixed: an email with two DKIM signatures could show "DKIM fail" and a warning although the sender's own signature was valid. It happened when another signature, such as a mailing service's, came first and failed.
 - Fixed: a phone set to Brazilian Portuguese or Chinese started in English, with dates in its own language. MailVault now starts in the language of the phone when it has it.
 - Changed: "Unarchive" is now "Remove from vault", because that is what it does: it deletes the copy in your vault. When that is the only copy, MailVault asks "Delete email?" and says it cannot be undone.
