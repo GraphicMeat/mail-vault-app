@@ -164,7 +164,7 @@ for (const rel of ['docs.html','faq.html','blog.html',...files]) {
   let html = read(rel)
     .replace(/<!-- help-shell:start -->[\s\S]*?<!-- help-main:start -->\s*/g,'')
     .replace(/<!-- help-main:end -->[\s\S]*?<!-- help-shell:end -->/g,'')
-    .replace(/<link rel="stylesheet" href="\/assets\/help-center.css[^>]*>\s*/g,'')
+    .replace(/<link rel="stylesheet" href="\/assets\/help-(?:center|pages).css[^>]*>\s*/g,'')
     .replace(/<script defer src="\/assets\/help-center.js[^>]*><\/script>\s*/g,'')
     .replace(/<dialog class="mv-help-lightbox"[\s\S]*?<\/dialog>\s*/g,'');
   const reviewTime = html.match(/<time\b[^>]*\bdata-article-reviewed\b[^>]*>[^<]*<\/time>/i)?.[0];
@@ -192,9 +192,9 @@ for (const rel of ['docs.html','faq.html','blog.html',...files]) {
     const demonstration = demo(rel);
     const inlineDemo = content.includes('<!-- help-demo-inline -->');
     if (inlineDemo) content = content.replace('<!-- help-demo-inline -->', '<!-- help-demo-inline -->' + demonstration);
-    return `<!-- help-shell:start --><div class="mv-wrap mv-help-layout">${sidebar(rel, versionInfo)}<!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">${content}${inlineDemo ? '' : demonstration}<!-- help-version:start --><footer class="mv-help-review">${versionInfo}</footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->`;
+    return `<!-- help-shell:start --><div class="mv-wrap mv-help-layout">${sidebar(rel, versionInfo)}<!-- help-main:start --><main id="main" class="mv-help-main${rel.startsWith('faq/') ? ' hp-main' : ''}"><div class="mv-help-content">${content}${inlineDemo ? '' : demonstration}<!-- help-version:start --><footer class="mv-help-review">${versionInfo}</footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->`;
   });
-  html = html.replace('</head>','<link rel="stylesheet" href="/assets/help-center.css?v=3">\n</head>');
+  html = html.replace('</head>',`<link rel="stylesheet" href="/assets/help-center.css?v=3">\n${rel.startsWith('faq/') ? '<link rel="stylesheet" href="/assets/help-pages.css?v=2">\n' : ''}</head>`);
   html = html.replace(/<a\b[^>]*href="\/demo\/[^>]*>/g, tag => tag.includes('aria-label=') ? tag : tag.replace(/>$/, ' aria-label="Open the MailVault demo in a new window">'));
   if (isHub && !html.includes('src="/search.js')) html = html.replace('</body>','<script defer src="/search.js?v=1"></script>\n</body>');
   if (isHub) html = html.replace(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g,(block,json) => { try { return JSON.parse(json)['@type'] === 'FAQPage' ? '' : block; } catch { return block; } });

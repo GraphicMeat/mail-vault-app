@@ -3,15 +3,6 @@
   "7e28f4edb996": "메일함의 특정 시점 스냅샷을 보여주는 MailVault의 타임캡슐",
   "fe81d78bb9d1": "메시지가 그려지기 전에 추적 픽셀을 걷어내는 MailVault의 메일 추적기 차단 기능",
   "57f5f5efbc59": "메뉴",
-  "010d9e26d6c5": "Linux에서는 .deb 패키지의 경우 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">~/.local/share/com.mailvault.app/</code>, Snap의 경우 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">~/snap/mailvault/current/.local/share/com.mailvault.app/</code>입니다.",
-  "356e14401653": "드라이브에서 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">com.mailvault.app</code>을 검색해도 대개 아무것도 나오지 않으며, 이는 정상입니다: <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">~/Library</code>는 Finder에서 숨겨져 있고 Spotlight도 색인하지 않습니다. 대신 경로로 여십시오.",
-  "b89341a8825e": "<strong>폴더로 이동.</strong> Finder에서 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">Shift + Command + G</code>를 누르고 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">~/Library</code>를 입력한 다음 — 위의 전체 경로를 붙여 넣으면 볼트로 바로 이동합니다 — Return을 누릅니다.",
-  "848578cb55eb": "<strong>이동 메뉴.</strong> Finder에서 <strong>이동</strong> 메뉴를 열고 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">Option</code>을 누르고 있으면 키를 누르는 동안 <strong>라이브러리</strong>가 목록에 나타납니다.",
-  "0a4459ab3378": "<strong>계속 표시하기.</strong> Finder &rarr; <strong>이동</strong> &rarr; <strong>홈</strong>(<code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">Shift + Command + H</code>)으로 간 다음 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">Command + J</code>를 누르고 <strong>라이브러리 폴더 보기</strong>를 선택합니다. 그 뒤로는 계속 보입니다.",
-  "961be36ed6c8": "<strong>터미널.</strong> 명령 하나로 볼트를 Finder에서 엽니다:",
-  "78ceb0998f53": "정확한 폴더",
-  "055879937934": "Mac에서 숨겨진 라이브러리 폴더 열기",
-  "d5719b8508e0": "MailVault는 실제로 사용 중인 폴더도 알려줍니다: <strong>설정 &rarr; 백업 및 복원 &rarr; 백업 설정 &rarr; 메일 저장 위치</strong>. 볼트를 다른 드라이브로 옮겼다면 그 경로를 열어야 합니다 — 위의 경로는 기본값일 뿐입니다.",
   "11af1fc3f6fb": "자동 백업이 실행되는 시각을 정할 수 있나요?",
   "93b89198c9ce": "MailVault가 메일을 어떻게 보관하는지, 보관한 뒤 삭제하면 서버 사본이 어떻게 되는지, 자동 백업이 언제 실행되는지, 볼트를 내보내고 다시 가져오는 방법.",
   "700411c4f346": "MailVault 백업 일정을 “지정한 시각에”로 설정하고 24시간 그리드에서 07, 12, 22를 선택한 화면",
@@ -60,10 +51,5 @@
   "38e249ad838a": "기능 카테고리",
   "ccd871533488": "Premium 연간 요금제를 선택했습니다: <span data-mv-price=\"{yearly}/년\">$25/년</span>. 처음 연간 구독하는 분에게는 14일 체험이 제공됩니다. 다운로드한 뒤 앱에서 시작하세요.",
   "4e6487a3dc9b": "PhotoBooks 앱",
-  "b6b09a14395e": "<strong>10분 안에 표시됩니다.</strong> MailVault는 폴더 목록 사본을 디스크에 보관하므로 계정을 열면 사이드바가 바로 채워지고, 서버의 목록은 최대 10분에 한 번만 다시 읽습니다. 웹메일이나 다른 메일 클라이언트에서 폴더를 만들고, 이름을 바꾸거나 삭제하면, 10분이 지난 뒤 해당 계정을 열거나 사이드바의 폴더를 클릭할 때 MailVault가 변경을 반영합니다.",
-  "b16d04f0dabf": "<strong>재시작해도 빨라지지 않습니다.</strong> 캐시된 목록은 메모리가 아니라 디스크에 있으므로 앱을 종료했다 다시 열어도 남습니다. 10분을 기다린 뒤 아무 폴더나 클릭하는 것이 방금 한 변경을 가장 빨리 확인하는 방법입니다.",
-  "95e83c155727": "<strong>새로 고침 버튼은 폴더가 아니라 메시지를 위한 기능입니다.</strong> 현재 읽고 있는 폴더의 메일을 다시 불러옵니다. 폴더 목록은 자체 10분 검사 주기로 실행되므로 새 폴더는 새로 고침 후에도 몇 분간 숨겨져 있을 수 있습니다.",
-  "30236d91b5e7": "<strong>하위 폴더는 설정이 필요 없습니다.</strong> MailVault는 서버가 보고한 경로로 트리를 구성하므로, 새 하위 폴더는 올바른 이름과 위치로 상위 폴더 아래에 나타납니다. 현재 보고 있지 않은 계정도 같은 일정에 백그라운드에서 몇 개씩 새로 고쳐지므로 전환할 때 오래된 목록이 보이는 일은 드뭅니다.",
-  "16b15e4b4a79": "서버에 폴더를 추가했는데 MailVault에는 언제 표시되나요?",
-  "55c799a3cc66": "MailVault는 폴더 목록 사본을 디스크에 보관하므로 계정을 열면 폴더가 바로 나타나며, 서버에서 목록을 최대 10분에 한 번 새로 고칩니다. 웹메일이나 다른 클라이언트에서 폴더를 만들고, 이름을 바꾸거나 삭제하면 10분이 지난 뒤 해당 계정을 열거나 사이드바의 폴더를 클릭할 때 변경을 반영합니다. 그래서 새 폴더는 보통 10분 안에 나타납니다. 캐시 목록은 디스크에 저장되어 재시작 후에도 남으므로 앱을 다시 시작해도 더 빨라지지 않습니다. 새로 고침 버튼은 현재 읽고 있는 폴더의 메시지를 다시 불러오며, 폴더 목록은 별도의 10분 검사 주기를 따릅니다. 하위 폴더는 설정이 필요 없습니다. MailVault는 서버가 보고한 경로로 계층을 만들기 때문에 새 하위 폴더가 상위 폴더 아래에 나타나며, 보고 있지 않은 계정의 폴더도 같은 일정에 백그라운드에서 새로 고쳐집니다."
+  "16b15e4b4a79": "서버에 폴더를 추가했는데 MailVault에는 언제 표시되나요?"
 }

@@ -3,15 +3,6 @@
   "7e28f4edb996": "MailVault 的 时间胶囊 显示某个邮箱在某一时间点的快照",
   "fe81d78bb9d1": "MailVault 邮件跟踪拦截功能，在邮件渲染之前剥掉其中的跟踪像素",
   "57f5f5efbc59": "菜单",
-  "010d9e26d6c5": "在 Linux 上，.deb 包为 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">~/.local/share/com.mailvault.app/</code>，Snap 为 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">~/snap/mailvault/current/.local/share/com.mailvault.app/</code>。",
-  "356e14401653": "在硬盘上搜索 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">com.mailvault.app</code> 通常什么也找不到，这是正常的：<code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">~/Library</code> 在 Finder 中是隐藏的，Spotlight 也不会索引它。请改用路径打开。",
-  "b89341a8825e": "<strong>前往文件夹。</strong>在 Finder 中按 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">Shift + Command + G</code>，输入 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">~/Library</code> — 或粘贴上面的完整路径直接进入保险库 — 然后按 Return。",
-  "848578cb55eb": "<strong>“前往”菜单。</strong>在 Finder 中打开 <strong>前往</strong> 菜单并按住 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">Option</code>：按住期间列表中会出现 <strong>资源库</strong>。",
-  "0a4459ab3378": "<strong>永久显示。</strong>Finder &rarr; <strong>前往</strong> &rarr; <strong>个人</strong>（<code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">Shift + Command + H</code>），然后按 <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">Command + J</code> 并勾选 <strong>显示“资源库”文件夹</strong>。此后它会一直可见。",
-  "961be36ed6c8": "<strong>终端。</strong>一条命令即可在 Finder 中打开保险库：",
-  "78ceb0998f53": "确切的文件夹",
-  "055879937934": "在 Mac 上打开隐藏的“资源库”文件夹",
-  "d5719b8508e0": "MailVault 也会显示它实际使用的文件夹：<strong>设置 &rarr; 备份与恢复 &rarr; 备份设置 &rarr; 你的邮件存放在哪里</strong>。如果你已把保险库移到别的磁盘，要打开的是那个路径 — 上面的只是默认值。",
   "11af1fc3f6fb": "可以指定自动备份在哪些时间运行吗？",
   "93b89198c9ce": "MailVault 如何归档邮件、先归档再删除会对服务器上的副本做什么、自动备份在什么时候运行，以及如何导出并重新导入你的保险库。",
   "700411c4f346": "MailVault 备份计划设置为“在指定时间”，并在 24 小时网格中选择了 07、12 和 22",
@@ -60,10 +51,5 @@
   "c6d7211ee632": "查看全部 9 项功能",
   "38e249ad838a": "功能类别",
   "ccd871533488": "你已选择 Premium 年付：<span data-mv-price=\"{yearly}/年\">$25/年</span>，首次订阅年付可享 14 天试用。下载后请在应用中开通。",
-  "b6b09a14395e": "<strong>十分钟内。</strong>MailVault 会将文件夹列表保存在磁盘上，因此你一打开账户，侧边栏就会显示内容；它最多每十分钟从服务器重新读取一次列表。你在网页邮箱或其他邮件客户端中新建、重命名或删除文件夹后，十分钟过去后，下一次打开该账户或点击侧边栏中的文件夹时，MailVault 就会获取这一变化。",
-  "b16d04f0dabf": "<strong>重启不会让它更快。</strong>缓存的列表保存在磁盘上，不在内存中，因此退出再打开后仍会保留。等满十分钟后点击任意文件夹，是看到刚刚修改内容的最快方式。",
-  "95e83c155727": "<strong>刷新按钮针对的是邮件，不是文件夹。</strong>它会重新加载你正在阅读的文件夹中的邮件。文件夹列表按自己的十分钟周期检查，所以刷新后新建的文件夹仍可能隐藏几分钟。",
-  "30236d91b5e7": "<strong>子文件夹无需设置。</strong>MailVault 根据服务器报告的路径建立树状结构，因此新的子文件夹会以正确的名称和位置显示在其父文件夹下。你当前没有阅读的账户也按相同的计划在后台更新，每次处理几个，因此切换过去时很少会看到过时的列表。",
-  "16b15e4b4a79": "我在服务器上新建了文件夹 — MailVault 多久会显示它？",
-  "55c799a3cc66": "MailVault 会将文件夹列表保存在磁盘上，所以你打开账户时文件夹会立即出现；它最多每十分钟从服务器更新一次列表。你在网页邮箱或其他客户端中新建、重命名或删除文件夹后，十分钟过去后，下一次打开该账户或点击侧边栏中的文件夹时，MailVault 就会获取这一变化，因此新文件夹通常会在十分钟内出现。重启应用不会更快，因为缓存列表保存在磁盘上，重启后仍在。刷新按钮会重新加载你正在阅读的文件夹中的邮件；文件夹列表按自己的十分钟周期更新。子文件夹无需设置：MailVault 根据服务器报告的路径绘制层级结构，因此新的子文件夹会显示在其父文件夹下；你当前没有查看的账户的文件夹也会按同一计划在后台更新。"
+  "16b15e4b4a79": "我在服务器上新建了文件夹 — MailVault 多久会显示它？"
 }

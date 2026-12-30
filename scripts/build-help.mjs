@@ -163,7 +163,7 @@ function shell({ file, title, description, slug, content }) {
     .replaceAll('/faq/scheduled-send.html', to)
     .replace(/(<a href="[^"]*\/faq\.html") aria-current="true"/g, '$1');
   const after = source.slice(source.indexOf('<!-- help-shell:end -->') + '<!-- help-shell:end -->'.length);
-  return `${head}<link rel="stylesheet" href="/assets/help-pages.css?v=1">\n${before}<div class="mv-wrap mv-help-layout">${sidebar(slug)}<main id="main" class="mv-help-main hp-main">${content}</main></div>${after}`;
+  return `${head}${before}<div class="mv-wrap mv-help-layout">${sidebar(slug)}<main id="main" class="mv-help-main hp-main">${content}</main></div>${after}`;
 }
 
 const forVersion = () => `<p class="hp-version">${say('These steps and pictures are for MailVault VERSION. An older version can look different.').replace('VERSION', loadHelp().map.nextVersion)}</p>`;

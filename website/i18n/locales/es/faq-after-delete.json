@@ -52,6 +52,5 @@
   "9645291f6ad2": "Panel de lectura tras eliminar: el siguiente correo sin leer de debajo está abierto",
   "271ba1f06f53": "Tras eliminar un correo: seleccionar el correo no leído anterior",
   "0b84c3284a71": "Preferencias de correo, Eliminar, con «Seleccionar el correo no leído anterior» elegido y su ejemplo",
-  "d053a51233d5": "Panel de lectura tras eliminar: el correo sin leer anterior de arriba está abierto",
-  "2f1a927bc350": "Sí. Elígelo en Ajustes > Preferencias de correo > Comportamiento > Eliminar, en el menú \"Cuando se elimina un correo\". No seleccionar nada (predeterminado) cierra el panel de lectura. Seleccionar el siguiente correo abre el correo de debajo del eliminado y Seleccionar el correo anterior abre el de arriba, y cada una marca como leído el correo que abre. Seleccionar el siguiente correo no leído y Seleccionar el correo no leído anterior abren el correo sin leer más cercano por debajo o por arriba, y cuando ya no queda ninguno sin leer se abre el correo más cercano. Permanecer en la misma cuenta mantiene la elección dentro de la cuenta del correo eliminado en las listas que abarcan varias cuentas, como Todas las bandejas."
+  "d053a51233d5": "Panel de lectura tras eliminar: el correo sin leer anterior de arriba está abierto"
 }

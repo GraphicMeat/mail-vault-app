@@ -1,6 +1,4 @@
 {
-  "21f943d44c69": "백그라운드에서 계속 실행할 수 있다면 열어 둘 필요가 없습니다. 예약 이메일은 MailVault의 백그라운드 도우미가 발송합니다. 설정 &rsaquo; <strong>진단</strong> &rsaquo; <strong>백그라운드 데몬</strong>에서 <strong>백그라운드에서 계속 실행</strong>을 켜면 도우미가 앱을 종료한 뒤에도 계속 실행되고 로그인할 때 시작되므로, 앱이 닫혀 있어도 이메일이 제시간에 발송됩니다.",
-  "6c5fe8620902": "백그라운드에서 계속 실행할 수 있다면 열어 둘 필요가 없습니다. 예약 이메일은 MailVault의 백그라운드 도우미가 발송합니다. 설정 › 진단 › 백그라운드 데몬에서 백그라운드에서 계속 실행을 켜면 도우미가 앱을 종료한 뒤에도 계속 실행되고 로그인할 때 시작되므로, 앱이 닫혀 있어도 이메일이 제시간에 발송됩니다. 이 설정이 꺼져 있거나 사용 중인 MailVault가 백그라운드에서 계속 실행될 수 없으면, 예약한 이메일은 다음에 MailVault를 열 때 발송됩니다. 어느 경우인지는 예약됨 폴더에 표시되며, 설정으로 가는 링크도 있습니다.",
   "fc9a7c52d616": "빠진 언급을 알고 계십니까? <a href=\"mailto:prime@graphicmeat.com\" class=\"text-primary-500 hover:text-primary-600\">알려 주십시오.</a>",
   "e3e522ffdf93": "macOS, Windows, Linux용 MailVault 다운로드: 봉투가 컨베이어 벨트를 타고 소포를 Mac, Windows PC, Linux 컴퓨터로 옮기는 모습",
   "48c682c1aa96": "Windows용 MailVault는 새로 나온 프로그램이라 SmartScreen이 아직 알아보지 못할 수 있습니다. <a href=\"/windows-download.html\">Windows가 경고를 표시하는 이유와 파일을 확인하는 방법</a>.",
@@ -33,12 +31,5 @@
   "4c8e335eac9f": "<svg class=\"w-5 h-5 text-amber-500 mt-0.5 shrink-0\" fill=\"currentColor\" viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z\" clip-rule=\"evenodd\"/></svg> <span class=\"text-slate-700 dark:text-slate-300\"><strong>모두 보관</strong> <span class=\"align-middle inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400\">Premium</span>: 최근 기간만이 아니라 모든 폴더와 전체 기록을 백그라운드에서 다운로드해 이 컴퓨터에 보관하는 다운로드 모드입니다</span>",
   "7f9bb36583b5": "14개 기능 모두 보기",
   "0fed852ca4ff": "모두 보관",
-  "243d708b71a7": "모든 폴더와 전체 기록을 백그라운드에서 다운로드해 이 컴퓨터에 보관합니다.",
-  "9e30d2ebdfa2": "<strong>설정 &rarr; 저장소 &rarr; 다운로드 모드</strong>에서 정하며, <strong>설정 &rarr; 계정 &rarr; 고급</strong>에서 계정마다 다른 모드를 지정할 수도 있습니다.",
-  "02fb6df8c96f": "<strong>필요할 때</strong>는 메시지를 열 때 가져오고 보관하지 않습니다. 전체 텍스트 검색은 이미 이 컴퓨터에 있는 것만 대상으로 합니다.",
-  "dcb7b0f44415": "<strong>최근 메일 보관</strong>은 기본 모드로, 최근 1, 3, 6, 12개월을 보관하고 그보다 오래된 캐시 사본은 이 컴퓨터에서 삭제하며 서버에는 사본이 남습니다.",
-  "90c295f9d82d": "<strong>색인만</strong>은 같은 기간을 다운로드해 검색용으로 색인한 뒤 삭제하므로, 메시지를 열면 전체 메시지가 다운로드되는 동안 바로 미리보기가 표시됩니다.",
-  "a80eb578bf52": "<strong>모두 보관</strong> <em class=\"align-middle inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 not-italic\">Premium</em>은 모든 폴더와 전체 기록을 백그라운드에서 다운로드해 보관합니다.",
-  "441c9d845eac": "어떤 모드도 백업과 보관 처리된 메일을 삭제하지 않으며, Premium 구독이 만료되어도 아무것도 삭제되지 않습니다.",
-  "1d744195691f": "설정, 저장소, 다운로드 모드에서 정하며, 설정, 계정, 고급에서 계정마다 다른 모드를 지정할 수도 있습니다. 필요할 때는 메시지를 열 때 가져오고 보관하지 않으며, 전체 텍스트 검색은 이미 이 컴퓨터에 있는 것만 대상으로 합니다. 최근 메일 보관은 기본 모드로, 최근 1, 3, 6, 12개월을 보관하고 그보다 오래된 캐시 사본은 이 컴퓨터에서 삭제하며 서버에는 사본이 남습니다. 색인만은 같은 기간을 다운로드해 검색용으로 색인한 뒤 삭제하므로, 메시지를 열면 전체 메시지가 다운로드되는 동안 바로 미리보기가 표시됩니다. 모두 보관은 Premium 모드로, 모든 폴더와 전체 기록을 백그라운드에서 다운로드해 보관합니다. 어떤 모드도 백업과 보관 처리된 메일을 삭제하지 않으며, Premium 구독이 만료되어도 아무것도 삭제되지 않습니다."
+  "243d708b71a7": "모든 폴더와 전체 기록을 백그라운드에서 다운로드해 이 컴퓨터에 보관합니다."
 }

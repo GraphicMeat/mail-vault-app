@@ -52,6 +52,5 @@
   "9645291f6ad2": "Volet de lecture après la suppression : l’e-mail non lu suivant, situé en dessous, est ouvert",
   "271ba1f06f53": "Après la suppression d’un e-mail : sélectionner l’e-mail non lu précédent",
   "0b84c3284a71": "Préférences de messagerie, Suppression, avec « Sélectionner l'e-mail non lu précédent » choisi et son exemple",
-  "d053a51233d5": "Volet de lecture après la suppression : l’e-mail non lu précédent, situé au-dessus, est ouvert",
-  "2f1a927bc350": "Oui. Choisissez-le dans Paramètres > Préférences de messagerie > Comportement > Suppression, dans le menu \"Quand un e-mail est supprimé\". Ne rien sélectionner (par défaut) ferme le volet de lecture. Sélectionner l'e-mail suivant ouvre l'e-mail situé sous celui qui a été supprimé, et Sélectionner l'e-mail précédent ouvre celui du dessus ; chacune marque comme lu l'e-mail qu'elle ouvre. Sélectionner l'e-mail non lu suivant et Sélectionner l'e-mail non lu précédent ouvrent l'e-mail non lu le plus proche en dessous ou au-dessus, et quand il ne reste aucun e-mail non lu, l'e-mail le plus proche s'ouvre. Rester dans le même compte garde le choix dans le compte de l'e-mail supprimé, dans les listes qui couvrent plusieurs comptes, comme Toutes les boîtes."
+  "d053a51233d5": "Volet de lecture après la suppression : l’e-mail non lu précédent, situé au-dessus, est ouvert"
 }

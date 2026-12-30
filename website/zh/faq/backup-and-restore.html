@@ -60,7 +60,7 @@
       "name": "MailVault 如何备份邮件？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault 通过 IMAP、适用于个人 Outlook.com 账户的 Microsoft Graph 或 JMAP 连接邮件服务器。要保留邮件，请明确归档所需的邮件，或使用“全部邮件（从服务器下载）”执行手动备份。在默认的 Maildir 存储格式中，保存的邮件是电脑上 Maildir 文件夹中的标准 .eml 文件，可由支持 EML 的应用读取。可选的 JMAP 存储将原始字节与 JSON 记录一起保留，并对相同邮件去重。删除服务器副本前，请打开已归档的邮件和附件，确认包含预期的文件夹和日期范围，并验证独立备份位置中的第二份副本。邮件出现在收件箱或缓存中，并不代表它已归档。"
+        "text": "备份会从服务商下载邮件，并把每封邮件作为文件保存在你的电脑上。有高级版时，还可以在备份文件夹中再存一份，并自动运行。 在列表中看到一封邮件，不代表它已经保存。在服务器上删除任何内容之前，请先检查备份。"
       }
     },
     {
@@ -68,7 +68,7 @@
       "name": "归档一封邮件时会发生什么？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "归档会从服务器下载完整邮件（如果尚未缓存），在 Maildir 存储中将其保存为文件名带有 A（已归档）标记的 .eml 文件。JMAP 存储则将该标记写入邮件记录。 已归档的邮件会出现在「本地」视图模式中，并纳入备份。 除非你明确删除，邮件仍会留在服务器上。"
+        "text": "MailVault 会把完整的邮件保存到你电脑上的保险库。服务器上的邮件会保留，直到你自己删除它。已保存的邮件可以在“保险库”视图中找到。"
       }
     },
     {
@@ -76,7 +76,7 @@
       "name": "归档并从服务器删除时会发生什么？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "「归档并删除」是一项 Premium 功能，按顺序执行三步：把邮件以 .eml 文件复制进你的保险库，检查副本确实存在，然后才从服务器删除。任何没有通过检查的邮件都会留在服务器上。完成后，这一行会显示唯一副本状态 — 你的保险库是这封邮件仅存的地方，这也是在提醒你接好备份盘。「归档、备份并删除」同样是 Premium 功能，它会再多做一份副本：把每封邮件也复制到你的备份文件夹，检查两份副本，只从服务器移除两份都确认无误的邮件。使用前需要先选择备份文件夹；如果无法访问备份盘，就不会删除任何邮件。「设置 > 备份与恢复 > 归档并删除」中的两项任务（均为 Premium）对整个账户做同样的事，而不只是选中的邮件：「归档、备份并从服务器删除」把你划定范围的邮件保存到保险库和备份文件夹，「归档并从服务器删除」则只保存到保险库。你可以选择文件夹和日期（所有日期、今年、去年、2 年以前，或你挑选的年份），选择在全部保存完毕后再删除还是每保存一封就删除一封，以及是移到废纸篓还是移到废纸篓并清空；确认之前，会有一份摘要列出将被移除的内容。每封邮件在移除前都会先检查副本，任务会在后台持续运行，重启后也会继续，遇到你的每日下载限额或 Gmail 自身的限制时会等待，而不是直接失败。"
+        "text": "MailVault 会把每封邮件保存到保险库，检查副本，然后才从服务器删除。如果某个副本没有通过检查，那封邮件会留在服务器上。需要高级版。 还有一个选项，同样需要高级版：在备份文件夹中也保存一份，并检查两份副本。之后只剩下你自己的副本，所以请做好备份。"
       }
     },
     {
@@ -84,7 +84,7 @@
       "name": "如果我从服务器删除邮件会怎样？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "你先归档的任何邮件都会留在你的保险库里，不受服务器之后任何操作的影响 — 这正是这个产品存在的意义。你没有归档的邮件会随服务器副本一起消失，所以在你删除之前，MailVault 会在每封邮件自己那一行显示它的状态：在服务器上、在你的保险库中，或者两处都有。稳妥的做法是使用归档并删除（Premium），它会把每封邮件复制进你的保险库并在那里核验，然后才从服务器移除。"
+        "text": "保险库中的邮件会保留。只在服务器上的邮件，等服务商清空废纸篓后就没有了。每一行上的图标会显示邮件保存在哪里，删除前请先看一下。"
       }
     },
     {
@@ -92,7 +92,7 @@
       "name": "Hotmail 收件箱已满或 Outlook 收件箱已满？如何把邮件归档到本地来释放空间？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "先在 Outlook.com 中开启 IMAP，再在 MailVault 中用“使用 Microsoft 账户登录”添加你的 Hotmail 或 Outlook.com 账户。打开该账户的服务器视图，选择“选择邮件…”，选中最早的年份，点“下一步”，选择 Premium 功能“归档并删除”，然后确认。MailVault 把每封邮件作为 .eml 文件复制到你的保管库，检查副本，之后才删除 Outlook.com 里的原件，所以每封邮件都保留下来，收件箱的空间也回来了。没有通过检查的邮件会留在 Outlook.com。在你清空“已删除邮件”文件夹之前，Outlook.com 仍把其中的邮件计入你的存储空间。"
+        "text": "Outlook.com 存满后，你就收不到新邮件了。长久的办法是把旧邮件保存到电脑上，再从 Outlook.com 删除。MailVault 可以一次完成这两步，并先检查每个副本。需要高级版。 请先在 Outlook.com 中依次打开“设置”“账户”“存储”查看。如果大部分空间被 OneDrive 占用，删除邮件没有帮助。清空“已删除邮件”后，最多可能要 24 小时才会显示新的用量。"
       }
     },
     {
@@ -100,7 +100,7 @@
       "name": "如何从服务器归档并删除选中的邮件？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "打开服务器视图，选择“选择邮件…”，挑选一个年份，点“下一步”，再选择“归档并删除”或“归档、备份并删除”（两者均为 Premium）。MailVault 会把每封邮件复制进你的保险库（以及备份文件夹），检查每一份副本，然后从服务器移除。没有通过检查的邮件会留在服务器上。"
+        "text": "使用“邮件批量操作”。选择一个年份或一段日期，查看有多少封邮件，然后选择保存这些邮件并从服务器删除。需要高级版。 要处理几年的邮件，这是最快的方法。要处理整个账户，请使用设置。"
       }
     },
     {
@@ -108,7 +108,7 @@
       "name": "如何在设置中归档并删除整个账户？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "打开设置，进入“备份与恢复”下的“归档并删除”，在两项 Premium 任务之一上点“设置”。选择文件夹和日期、删除的时机和方式，阅读摘要，勾选确认项，再点“开始”。任务在后台运行，重启后仍会继续，遇到你设置的每日限额或 Gmail 的限制会等待，并且在移除任何邮件之前检查每一份副本。"
+        "text": "打开设置，启用显示高级设置。在“备份与恢复”中打开归档并删除。选择账户、文件夹和日期。开始之前，你会看到将删除多少封邮件。需要高级版。 任务在后台运行，重新启动后也会继续。达到服务商的每日限额时，它会等待。 查看每一步的图片说明。"
       }
     },
     {
@@ -116,7 +116,7 @@
       "name": "分步说明：从服务器归档并删除，附截图",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "分步教程用截图介绍了两种方式：针对选中邮件，在服务器视图中使用邮件批量操作；针对整个账户，使用设置中“备份与恢复”下的“归档并删除”。"
+        "text": "有两种方法，都需要高级版。邮件批量操作适合快速处理一个年份或一段日期。设置更适合处理整个账户，因为开始之前可以看到摘要。"
       }
     },
     {
@@ -124,7 +124,7 @@
       "name": "备份和恢复是怎么工作的？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "MailVault 会把你的邮件导出为一个 ZIP 归档，里面是所有 .eml 文件，外加一个 manifest.json，它按邮箱地址把邮件映射到账户，因此备份可以在不同的安装之间通用。你可以导出全部邮件，也可以只导出已归档的邮件。导入是幂等的——重复的会被跳过。如果备份里包含无法识别的账户的邮件，MailVault 会自动创建该账户。"
+        "text": "你可以把邮件导出为一个 ZIP 文件，再导入另一台电脑。已有的邮件不会重复添加。如果缺少某个账户，MailVault 会添加它，你需要重新输入密码。导入还会用文件中的设置替换 MailVault 的设置。 你也可以把单封已删除的邮件放回服务器。"
       }
     },
     {
@@ -132,7 +132,7 @@
       "name": "可以指定自动备份在哪些时间运行吗？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "可以，需要 Premium。设置 → 备份与恢复 → 备份计划提供四种频率：每小时、每天一次、每周一次，以及在指定时间。选择“在指定时间”后会出现 24 小时的时间网格；点选你需要的时刻，例如 07、12 和 22，MailVault 就会在每个整点执行备份，其余时间不会运行。所有频率都只在应用空闲时运行，因此备份不会在你使用时突然开始。 指定时间适合放在外置硬盘上的保险库或备份副本，尤其是这块盘已经被别的程序按自己的计划占用时，最常见的就是 Time Machine：请选择这块盘空闲的时间。如果所选时刻到来时 MailVault 正忙，这一次会被跳过，不会事后补做，下一次执行是下一个所选时刻。"
+        "text": "可以，需要高级版。你可以每小时、每天、每周备份，或只在你选择的时间备份。MailVault 会在你没有使用它时开始。如果到了选定的时间它正忙，就会等到下一个选定的时间。"
       }
     },
     {
@@ -212,6 +212,7 @@
 <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=5">
 <link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">跳至内容</a>
@@ -260,7 +261,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>帮助主题</summary><nav aria-label="帮助中心主题"><a href="/zh/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><a href="/zh/faq/getting-started.html">快速上手</a><a href="/zh/faq/storage-and-vault.html">存储与你的保险库</a><a href="/zh/faq/providers.html">邮件服务商</a><a href="/zh/faq/backup-and-restore.html" aria-current="page">备份与恢复</a><a href="/zh/faq/explorer-and-insights.html">Explorer 与 邮件分析</a><a href="/zh/faq/scheduled-send.html">定时发送</a><a href="/zh/faq/premium.html">免费版与 Premium</a><a href="/zh/faq/your-questions.html">你关心的问题</a><a href="/zh/faq/troubleshooting.html">疑难解答</a><a href="/zh/docs.html#guides" class="mv-help-divider">实用指南</a><a href="/zh/docs.html#articles">文章</a><a href="/zh/features.html">功能参考</a><a href="/changelog.html">发行说明</a></nav><div class="mv-help-version"><div>版本 <span translate="no">2.28.2</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>帮助主题</summary><nav aria-label="帮助中心主题"><a href="/zh/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><a href="/zh/faq/getting-started.html">快速上手</a><a href="/zh/faq/storage-and-vault.html">存储与你的保险库</a><a href="/zh/faq/providers.html">邮件服务商</a><a href="/zh/faq/backup-and-restore.html" aria-current="page">备份与恢复</a><a href="/zh/faq/explorer-and-insights.html">Explorer 与 邮件分析</a><a href="/zh/faq/scheduled-send.html">定时发送</a><a href="/zh/faq/premium.html">免费版与 Premium</a><a href="/zh/faq/your-questions.html">你关心的问题</a><a href="/zh/faq/troubleshooting.html">疑难解答</a><a href="/zh/docs.html#guides" class="mv-help-divider">实用指南</a><a href="/zh/docs.html#articles">文章</a><a href="/zh/features.html">功能参考</a><a href="/changelog.html">发行说明</a></nav><div class="mv-help-version"><div>版本 <span translate="no">2.28.2</span></div><div>审核日期 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main hp-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="面包屑导航" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -274,57 +275,48 @@
       </nav>
 
       <h1 class="text-4xl font-bold mb-2">备份与恢复</h1><!-- help-intro:start --><form class="mv-help-search" action="/zh/docs.html" method="get" role="search"><label for="help-q">搜索文档、常见问题和文章</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="搜索所有指南和解答" required><button type="submit">搜索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>本页内容</summary><ul><li><a href="#help-section-1">MailVault 如何备份邮件？</a></li><li><a href="#help-section-2">归档一封邮件时会发生什么？</a></li><li><a href="#help-section-3">归档并从服务器删除时会发生什么？</a></li><li><a href="#help-section-4">如果我从服务器删除邮件会怎样？</a></li><li><a href="#hotmail-outlook-inbox-full-heading">Hotmail 收件箱已满或 Outlook 收件箱已满？如何把邮件归档到本地来释放空间？</a></li><li><a href="#archive-delete-selected-emails-heading">如何从服务器归档并删除选中的邮件？</a></li><li><a href="#archive-delete-settings-heading">如何在设置中归档并删除整个账户？</a></li><li><a href="#archive-delete-tutorial-heading">分步说明：从服务器归档并删除，附截图</a></li><li><a href="#help-section-5">备份和恢复是怎么工作的？</a></li><li><a href="#help-section-6">可以指定自动备份在哪些时间运行吗？</a></li><li><a href="#help-section-7">依法必须保存的邮件，该怎么保管？</a></li><li><a href="#help-section-8">怎样证明归档的邮件没有被改动过？</a></li><li><a href="#help-section-9">可以用密码保护备份硬盘上的归档吗？</a></li><li><a href="#help-section-10">怎样把部分归档邮件交给审计人员？</a></li></ul></details><!-- help-contents:end -->
-      <p class="text-slate-500 dark:text-slate-400 mb-10">MailVault 如何归档邮件、先归档再删除会对服务器上的副本做什么、自动备份在什么时候运行，以及如何导出并重新导入你的保险库。</p>
+      <p class="hp-summary">MailVault 如何归档邮件、先归档再删除会对服务器上的副本做什么、自动备份在什么时候运行，以及如何导出并重新导入你的保险库。</p>
 
-      <div class="space-y-4">
+      <div class="hp-faq">
 
-        <article id="how-does-backup-work" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">MailVault 如何备份邮件？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              MailVault 通过 IMAP、适用于个人 Outlook.com 账户的 Microsoft Graph 或 JMAP 连接邮件服务器。要保留邮件，请明确归档所需的邮件，或使用“全部邮件（从服务器下载）”执行手动备份。在默认的 Maildir 存储格式中，保存的邮件是电脑上 <a href="https://en.wikipedia.org/wiki/Maildir" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Maildir</a> 文件夹中的标准 <a href="https://datatracker.ietf.org/doc/html/rfc5322" target="_blank" rel="noopener" class="text-primary-500 hover:underline">.eml 文件</a>，可由支持 EML 的应用读取。可选的 JMAP 存储将原始字节与 JSON 记录一起保留，并对相同邮件去重。删除服务器副本前，请打开已归档的邮件和附件，确认包含预期的文件夹和日期范围，并验证独立备份位置中的第二份副本。邮件出现在收件箱或缓存中，并不代表它已归档。
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/archive-progress-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/zh/archive-progress-720.webp 720w, /screenshots/zh/archive-progress-1440.webp 1440w, /screenshots/zh/archive-progress-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/zh/archive-progress-light-1440.webp" srcset="/screenshots/zh/archive-progress-light-720.webp 720w, /screenshots/zh/archive-progress-light-1440.webp 1440w, /screenshots/zh/archive-progress-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault 归档进度条，显示批量邮件备份正在进行 · MailVault version 2.16.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 zh</span></a>
-            </figure>
+        <article id="how-does-backup-work" class="hp-task mv-anchor">
+          <h2 id="help-section-1">MailVault 如何备份邮件？</h2>
+          <p>备份会从服务商下载邮件，并把每封邮件作为文件保存在你的电脑上。有高级版时，还可以在备份文件夹中再存一份，并自动运行。</p>
+          <p>在列表中看到一封邮件，不代表它已经保存。在服务器上删除任何内容之前，请先检查备份。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/backup.html">备份邮件</a></p>
         </article>
 
-        <article id="archive-email" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">归档一封邮件时会发生什么？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              归档会从你的服务器下载完整邮件（如果尚未缓存），并把它存成磁盘上的一个 .eml 文件，文件名里带 <strong>A</strong>（已归档）标记。 如果邮件已缓存在本地，MailVault 会将现有本地邮件标记为已归档。 归档过的邮件会出现在<strong>保险库</strong>视图中，并被纳入备份。 在你自己动手删除之前，服务器上那份不会被碰。
-            </p>
+        <article id="archive-email" class="hp-task mv-anchor">
+          <h2 id="help-section-2">归档一封邮件时会发生什么？</h2>
+          <p>MailVault 会把完整的邮件保存到你电脑上的保险库。服务器上的邮件会保留，直到你自己删除它。已保存的邮件可以在“保险库”视图中找到。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/vault-and-offline.html">把邮件保存在保险库中</a></p>
         </article>
 
-        <article id="archive-and-delete" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">归档并从服务器删除时会发生什么？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <strong>归档并删除</strong>是一项 Premium 功能，按顺序执行三步：把邮件以 .eml 文件复制进你的保险库，检查副本确实存在，然后才从服务器删除。任何没有通过检查的邮件都会留在服务器上 &mdash; 复制失败永远不会让你失去原件。完成后，这一行会显示<strong>你唯一的副本</strong>：保险库是这封邮件仅存的地方，这也是在提醒你接好备份盘。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <strong>归档、备份并删除</strong>同样是 Premium 功能，它会再多做一份副本：把每封邮件也复制到你的备份文件夹，检查两份副本，只从服务器移除两份都确认无误的邮件。使用前需要先选择备份文件夹。如果无法访问备份盘，或者某份副本不一致，相应的邮件就一封也不会删除，结果会告诉你有多少封留在了服务器上。
-            </p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <strong>设置 &rarr; 备份与恢复 &rarr; 归档并删除</strong>中的两项任务（均为 Premium）对整个账户做同样的事，而不只是选中的邮件。<strong>归档、备份并从服务器删除</strong>把你划定范围的邮件保存到保险库和备份文件夹，<strong>归档并从服务器删除</strong>则只保存到保险库。你可以选择文件夹和日期（所有日期、今年、去年、2 年以前，或你挑选的年份），选择在全部保存完毕后再删除还是每保存一封就删除一封，以及是移到废纸篓还是移到废纸篓并清空；确认之前，会有一份摘要列出将被移除的内容。每封邮件在移除前都会先检查副本，任务会在后台持续运行，重启后也会继续，遇到你的每日下载限额或 Gmail 自身的限制时会等待，而不是直接失败。
-            </p>
+        <article id="archive-and-delete" class="hp-task mv-anchor">
+          <h2 id="help-section-3">归档并从服务器删除时会发生什么？</h2>
+          <p>MailVault 会把每封邮件保存到保险库，检查副本，然后才从服务器删除。如果某个副本没有通过检查，那封邮件会留在服务器上。需要高级版。</p>
+          <p>还有一个选项，同样需要高级版：在备份文件夹中也保存一份，并检查两份副本。之后只剩下你自己的副本，所以请做好备份。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/select-and-bulk.html">选择多封邮件</a>、<a href="/zh/help/backup.html">备份邮件</a></p>
         </article>
 
-        <article id="delete-from-server" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">如果我从服务器删除邮件会怎样？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              你先归档的任何邮件都会留在你的保险库里，不受服务器之后任何操作的影响 &mdash; 这正是这个产品存在的意义。你<em>没有</em>归档的邮件会随服务器副本一起消失，所以在你删除之前，MailVault 会在每封邮件自己那一行显示它的状态：在服务器上、在你的保险库中，或者两处都有。稳妥的做法是使用<strong>归档并删除</strong>（Premium），它会把每封邮件复制进你的保险库并在那里核验，然后才从服务器移除。
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/state-icons-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/zh/state-icons-720.webp 720w, /screenshots/zh/state-icons-1440.webp 1440w, /screenshots/zh/state-icons-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/zh/state-icons-light-1440.webp" srcset="/screenshots/zh/state-icons-light-720.webp 720w, /screenshots/zh/state-icons-light-1440.webp 1440w, /screenshots/zh/state-icons-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault 收件箱，逐封显示仅在服务器、已归档到本地、仅在本地的状态图标 · MailVault version 2.16.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 zh</span></a>
-            </figure>
+        <article id="delete-from-server" class="hp-task mv-anchor">
+          <h2 id="help-section-4">如果我从服务器删除邮件会怎样？</h2>
+          <p>保险库中的邮件会保留。只在服务器上的邮件，等服务商清空废纸篓后就没有了。每一行上的图标会显示邮件保存在哪里，删除前请先看一下。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/vault-and-offline.html">把邮件保存在保险库中</a>、<a href="/zh/help/move-archive-delete.html">移动、归档或删除</a></p>
         </article>
 
-        <article id="hotmail-outlook-inbox-full" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="hotmail-outlook-inbox-full-heading">Hotmail 收件箱已满或 Outlook 收件箱已满？如何把邮件归档到本地来释放空间？</h2>
+        <article id="hotmail-outlook-inbox-full" class="hp-task mv-anchor">
+          <h2 id="hotmail-outlook-inbox-full-heading">Hotmail 收件箱已满或 Outlook 收件箱已满？如何把邮件归档到本地来释放空间？</h2>
+          <p>Outlook.com 存满后，你就收不到新邮件了。长久的办法是把旧邮件保存到电脑上，再从 Outlook.com 删除。MailVault 可以一次完成这两步，并先检查每个副本。需要高级版。</p>
+          <p>请先在 Outlook.com 中依次打开“设置”“账户”“存储”查看。如果大部分空间被 OneDrive 占用，删除邮件没有帮助。清空“已删除邮件”后，最多可能要 24 小时才会显示新的用量。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/select-and-bulk.html">选择多封邮件</a></p>
+          <details class="hp-fold"><summary>查看每一步的图片说明</summary>
 
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">当 Hotmail 或 Outlook.com 提示收件箱已满时，在腾出空间之前你将收不到新邮件。清空“已删除邮件”只能管一阵子。长久的办法是把旧邮件移到你自己的电脑上，再从 Outlook.com 删除：每封邮件都保留下来，空间也回来了。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">先看空间用在了哪里：在 Outlook.com 中打开<strong>设置 &rarr; 帐户 &rarr; 存储</strong>。如果大部分被 OneDrive 占用，清理邮件帮不上忙。如果是邮件，原因通常是带大附件的旧邮件。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><strong>归档并删除</strong>是 Premium 功能，一次运行就能完成这次转移：它把每封邮件作为 .eml 文件复制到你的保管库，检查副本，之后才删除 Outlook.com 里的原件。截图使用的是 MailVault 的虚构演示邮箱，Hotmail 或 Outlook.com 账户的步骤相同。</p>
-            <h3 class="text-base font-semibold px-6 pb-2">把旧的 Hotmail 或 Outlook.com 邮件归档到你的电脑</h3>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-6 text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p>当 Hotmail 或 Outlook.com 提示收件箱已满时，在腾出空间之前你将收不到新邮件。清空“已删除邮件”只能管一阵子。长久的办法是把旧邮件移到你自己的电脑上，再从 Outlook.com 删除：每封邮件都保留下来，空间也回来了。</p>
+            <p>先看空间用在了哪里：在 Outlook.com 中打开<strong>设置 &rarr; 帐户 &rarr; 存储</strong>。如果大部分被 OneDrive 占用，清理邮件帮不上忙。如果是邮件，原因通常是带大附件的旧邮件。</p>
+            <p><strong>归档并删除</strong>是 Premium 功能，一次运行就能完成这次转移：它把每封邮件作为 .eml 文件复制到你的保管库，检查副本，之后才删除 Outlook.com 里的原件。截图使用的是 MailVault 的虚构演示邮箱，Hotmail 或 Outlook.com 账户的步骤相同。</p>
+            <h3>把旧的 Hotmail 或 Outlook.com 邮件归档到你的电脑</h3>
+            <div><ol>
               <li><p>用<strong>使用 Microsoft 账户登录</strong>添加你的 Hotmail 或 Outlook.com 账户。请先在 Outlook.com 中开启 IMAP：<a href="/zh/faq/providers.html#add-outlook-hotmail-imap" class="text-blue-600 dark:text-blue-400 hover:underline">查看方法</a>。</p></li>
               <li><p>打开该账户的<strong>服务器</strong>视图。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-server-list.webp"><img src="/assets/help-media/zh/bulk-archive-delete-server-list.webp" width="1440" height="966" loading="lazy" decoding="async" alt="归档前的 MailVault 演示账户服务器视图 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
               <li><p>在列表工具栏中选择<strong>选择邮件…</strong>。<strong>邮件批量操作</strong>会列出该账户中的各个年份。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-bulk-dialog.webp"><img src="/assets/help-media/zh/bulk-archive-delete-bulk-dialog.webp" width="1440" height="966" loading="lazy" decoding="async" alt="邮件批量操作对话框，列出各个年份及其邮件数量 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
@@ -333,48 +325,33 @@
               <li><p>点击对话框底部的操作按钮，然后阅读确认内容。复制失败的邮件会保留在服务器上。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-confirm.webp"><img src="/assets/help-media/zh/bulk-archive-delete-confirm.webp" width="1440" height="966" loading="lazy" decoding="async" alt="先归档、再从服务器删除的确认对话框 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
               <li><p>出现<strong>操作已完成</strong>后，服务器上的邮件数已经减少。打开 <strong>Vault</strong> 视图：这些邮件仍然都在。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-done.webp"><img src="/assets/help-media/zh/bulk-archive-delete-done.webp" width="1440" height="966" loading="lazy" decoding="async" alt="操作已完成，服务器上的邮件数已减少 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-vault.webp"><img src="/assets/help-media/zh/bulk-archive-delete-vault.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Vault 视图，列出已归档的邮件 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
             </ol></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">从最早的年份开始，再对后面的年份重复，直到 Outlook.com 重新有空间。没有通过副本检查的邮件会留在 Outlook.com，所以复制失败不会让你丢任何一封邮件。在你清空“已删除邮件”文件夹之前，Outlook.com 仍把其中的邮件计入你的存储空间，Microsoft 表示新的总量最长可能要 24 小时才会显示。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">如果想清理整个邮箱而不是选中的几个年份，请使用<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">设置 &rarr; 备份与恢复 &rarr; 归档并删除</a>。两种方式的每一步点击都在<a href="#archive-delete-tutorial" class="text-blue-600 dark:text-blue-400 hover:underline">分步教程</a>里，存储上限则在<a href="/zh/guides/outlook-hotmail-mailbox-full.html" class="text-blue-600 dark:text-blue-400 hover:underline">Outlook.com 和 Hotmail 邮箱已满指南</a>中说明。</p>
+            <p>从最早的年份开始，再对后面的年份重复，直到 Outlook.com 重新有空间。没有通过副本检查的邮件会留在 Outlook.com，所以复制失败不会让你丢任何一封邮件。在你清空“已删除邮件”文件夹之前，Outlook.com 仍把其中的邮件计入你的存储空间，Microsoft 表示新的总量最长可能要 24 小时才会显示。</p>
+            <p>如果想清理整个邮箱而不是选中的几个年份，请使用<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">设置 &rarr; 备份与恢复 &rarr; 归档并删除</a>。两种方式的每一步点击都在<a href="#archive-delete-tutorial" class="text-blue-600 dark:text-blue-400 hover:underline">分步教程</a>里，存储上限则在<a href="/zh/guides/outlook-hotmail-mailbox-full.html" class="text-blue-600 dark:text-blue-400 hover:underline">Outlook.com 和 Hotmail 邮箱已满指南</a>中说明。</p>
+        </details>
         </article>
 
-        <article id="archive-delete-selected-emails" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="archive-delete-selected-emails-heading">如何从服务器归档并删除选中的邮件？</h2>
-
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">想清理一个账户里手工挑选的一部分邮件时，请使用<strong>邮件批量操作</strong>：某一年、某个日期范围，或你自己选中的一组邮件。打开<strong>服务器</strong>视图，选择<strong>选择邮件…</strong>，挑选一个年份，点<strong>下一步</strong>，再选择操作。下面两种方式都是 Premium 功能，并且都会在任何邮件离开服务器之前检查每一份副本。</p>
-            <div class="px-6 pb-5"><ul class="list-disc pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
-              <li><strong>归档并删除</strong>会把每封邮件复制进你的保险库，在保险库里核验，然后才从服务器移除。之后，保险库里的这份就是唯一的副本。</li>
-              <li><strong>归档、备份并删除</strong>还会把每封邮件复制到你的备份文件夹，两份副本都核验通过后才从服务器移除。在<strong>设置 &rarr; 备份与恢复 &rarr; 备份设置</strong>中设好备份文件夹之前，它会保持灰色，并显示“请先选择备份文件夹”。</li>
-            </ul></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">没有通过检查的邮件会留在服务器上，结果中会告诉你保留了多少封。任务完成后，服务器上的邮件数会减去已移除的部分，而这些邮件会列在 <strong>Vault</strong> 视图中。</p>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/zh/bulk-archive-delete.jpg" aria-label="用邮件批量操作从服务器归档并删除选中的邮件 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/zh/bulk-archive-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/zh/bulk-archive-delete.vtt" srclang="zh-Hans" label="简体中文" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">在服务器视图中归档并删除：选择一个年份，确认，邮件就保存在 Vault 中。</figcaption></figure>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/zh/bulk-archive-backup-delete.jpg" aria-label="用邮件批量操作从服务器归档、备份并删除选中的邮件 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/zh/bulk-archive-backup-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/zh/bulk-archive-backup-delete.vtt" srclang="zh-Hans" label="简体中文" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">归档、备份并删除：流程相同，另在备份驱动器上多留一份副本。</figcaption></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">想看每一步点击的截图？请参阅<a href="#archive-delete-tutorial" class="text-blue-600 dark:text-blue-400 hover:underline">分步教程</a>。如果要清理整个账户而不是选中的邮件，请使用<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">设置中的方式</a>。</p>
+        <article id="archive-delete-selected-emails" class="hp-task mv-anchor">
+          <h2 id="archive-delete-selected-emails-heading">如何从服务器归档并删除选中的邮件？</h2>
+          <p>使用“邮件批量操作”。选择一个年份或一段日期，查看有多少封邮件，然后选择保存这些邮件并从服务器删除。需要高级版。</p>
+          <p>要处理几年的邮件，这是最快的方法。要处理整个账户，请<a href="/zh/faq/backup-and-restore.html#archive-delete-settings">使用设置</a>。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/select-and-bulk.html">选择多封邮件</a></p>
         </article>
 
-        <article id="archive-delete-settings" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="archive-delete-settings-heading">如何在设置中归档并删除整个账户？</h2>
-
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">打开<strong>设置 &rarr; 备份与恢复 &rarr; 归档并删除</strong>。这里有两项 Premium 任务，每次针对一个完整账户：<strong>归档、备份并从服务器删除</strong>（保险库和备份文件夹）与<strong>归档并从服务器删除</strong>（仅保险库）。点<strong>设置</strong>，选择要移除的内容，阅读摘要，勾选确认项，再点<strong>开始</strong>。</p>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/zh/settings-archive-delete.jpg" aria-label="在设置中从服务器归档并删除整个账户 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/zh/settings-archive-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/zh/settings-archive-delete.vtt" srclang="zh-Hans" label="简体中文" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">在设置中归档并从服务器删除：范围、摘要、开始，所有邮件都保存在 Vault 中。</figcaption></figure>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/zh/settings-archive-backup-delete.jpg" aria-label="在设置中从服务器归档、备份并删除整个账户 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/zh/settings-archive-backup-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/zh/settings-archive-backup-delete.vtt" srclang="zh-Hans" label="简体中文" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">在设置中归档、备份并从服务器删除，以备份文件夹作为第二份副本。</figcaption></figure>
-            <h3 class="text-base font-semibold px-6 pb-2">为什么用设置，而不是选择邮件</h3>
-            <div class="px-6 pb-5"><ul class="list-disc pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
-              <li><strong>它针对整个账户。</strong>勾选文件夹（或整个账户），再选择所有日期、今年、去年、2 年以前，或你挑选的年份。无需手动逐封选择。</li>
-              <li><strong>先看清代价。</strong>摘要会按文件夹和年份列出有多少封邮件、多少兆字节，其中有多少已经在你的保险库或备份驱动器上，还剩多少需要下载；如果你设置了每日下载限额或使用 Gmail，还会给出大约需要几天。</li>
-              <li><strong>风险由你选择。</strong>可以在全部下载并核验完毕后再删除（最安全），也可以每保存一封就删除一封，随任务进行腾出空间。</li>
-              <li><strong>由你决定邮件如何离开服务器。</strong>移到废纸篓，或移到废纸篓并清空。清空时只会移除此任务移入的邮件，废纸篓里的其他内容不会被触碰。</li>
-              <li><strong>它在后台运行。</strong>任务进行时，你可以继续使用 MailVault，进度面板会跟踪任务。你可以暂停、继续或取消；重启后任务仍会接着运行；遇到你设置的每日限额或 Gmail 的限制时，它会等待而不是失败。</li>
-              <li><strong>移除任何邮件之前，每一份副本都会被检查。</strong>没有通过检查的邮件会留在服务器上，面板会列出原因。</li>
-            </ul></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">须知：带有多个标签的邮件会从所有标签中移除；已经在废纸篓中的邮件会先保存，然后仍留在废纸篓中。如果只是快速清理几年的邮件，<a href="#archive-delete-selected-emails" class="text-blue-600 dark:text-blue-400 hover:underline">批量方式</a>更快。如果要处理整个邮箱，在设置中操作更安全，也更容易掌控。</p>
+        <article id="archive-delete-settings" class="hp-task mv-anchor">
+          <h2 id="archive-delete-settings-heading">如何在设置中归档并删除整个账户？</h2>
+          <p>打开设置，启用<strong>显示高级设置</strong>。在“备份与恢复”中打开<strong>归档并删除</strong>。选择账户、文件夹和日期。开始之前，你会看到将删除多少封邮件。需要高级版。</p>
+          <p>任务在后台运行，重新启动后也会继续。达到服务商的每日限额时，它会等待。</p>
+          <p><a href="/zh/faq/backup-and-restore.html#archive-delete-tutorial">查看每一步的图片说明</a>.</p>
         </article>
 
-        <article id="archive-delete-tutorial" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="archive-delete-tutorial-heading">分步说明：从服务器归档并删除，附截图</h2>
+        <article id="archive-delete-tutorial" class="hp-task mv-anchor">
+          <h2 id="archive-delete-tutorial-heading">分步说明：从服务器归档并删除，附截图</h2>
+          <p>有两种方法，都需要高级版。<strong>邮件批量操作</strong>适合快速处理一个年份或一段日期。<strong>设置</strong>更适合处理整个账户，因为开始之前可以看到摘要。</p>
+          <details class="hp-fold"><summary>查看每一步的图片说明</summary>
 
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">你需要 MailVault Premium。如果要用带备份的方式，请先设好备份文件夹（<strong>设置 &rarr; 备份与恢复 &rarr; 备份设置</strong>）。截图使用的是 MailVault 的虚构演示邮箱。</p>
-            <h3 class="text-base font-semibold px-6 pb-2">方式一：邮件批量操作</h3>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-6 text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p>你需要 MailVault Premium。如果要用带备份的方式，请先设好备份文件夹（<strong>设置 &rarr; 备份与恢复 &rarr; 备份设置</strong>）。截图使用的是 MailVault 的虚构演示邮箱。</p>
+            <h3>方式一：邮件批量操作</h3>
+            <div><ol>
               <li><p>打开该账户的<strong>服务器</strong>视图。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-server-list.webp"><img src="/assets/help-media/zh/bulk-archive-delete-server-list.webp" width="1440" height="966" loading="lazy" decoding="async" alt="归档前的 MailVault 演示账户服务器视图 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
               <li><p>在列表工具栏中选择<strong>选择邮件…</strong>。<strong>邮件批量操作</strong>会列出该账户中的各个年份。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-bulk-dialog.webp"><img src="/assets/help-media/zh/bulk-archive-delete-bulk-dialog.webp" width="1440" height="966" loading="lazy" decoding="async" alt="邮件批量操作对话框，列出各个年份及其邮件数量 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
               <li><p>挑选一个年份。MailVault 会显示选中了多少封邮件。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-year-picked.webp"><img src="/assets/help-media/zh/bulk-archive-delete-year-picked.webp" width="1440" height="966" loading="lazy" decoding="async" alt="邮件批量操作中已选中一个年份，并显示其邮件数量 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
@@ -383,8 +360,8 @@
               <li><p>确认。进度显示在窗口一角：下载、核验（以及备份），然后删除。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-progress.webp"><img src="/assets/help-media/zh/bulk-archive-delete-progress.webp" width="1440" height="966" loading="lazy" decoding="async" alt="邮件归档过程中的进度气泡 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
               <li><p>出现<strong>操作已完成</strong>后，服务器上的邮件数已经减少。打开 <strong>Vault</strong> 视图：这些邮件仍然都在。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-done.webp"><img src="/assets/help-media/zh/bulk-archive-delete-done.webp" width="1440" height="966" loading="lazy" decoding="async" alt="操作已完成，服务器上的邮件数已减少 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/bulk-archive-delete-vault.webp"><img src="/assets/help-media/zh/bulk-archive-delete-vault.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Vault 视图，列出已归档的邮件 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
             </ol></div>
-            <h3 class="text-base font-semibold px-6 pb-2">方式二：设置 &rarr; 备份与恢复 &rarr; 归档并删除</h3>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-6 text-slate-600 dark:text-slate-400 leading-relaxed">
+            <h3>方式二：设置 &rarr; 备份与恢复 &rarr; 归档并删除</h3>
+            <div><ol>
               <li><p>打开<strong>设置</strong>，选择<strong>备份与恢复</strong>。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/settings-archive-delete-settings.webp"><img src="/assets/help-media/zh/settings-archive-delete-settings.webp" width="1440" height="966" loading="lazy" decoding="async" alt="已打开的 MailVault 设置对话框 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
               <li><p>打开<strong>归档并删除</strong>标签页。选择账户，然后在<strong>归档、备份并从服务器删除</strong>或<strong>归档并从服务器删除</strong>上点<strong>设置</strong>。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/settings-archive-delete-abd-section.webp"><img src="/assets/help-media/zh/settings-archive-delete-abd-section.webp" width="1440" height="966" loading="lazy" decoding="async" alt="归档并删除标签页，显示两项任务 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
               <li><p>选择要清理的文件夹，或选择整个账户。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/settings-archive-delete-setup-folders.webp"><img src="/assets/help-media/zh/settings-archive-delete-setup-folders.webp" width="1440" height="966" loading="lazy" decoding="async" alt="设置界面，用复选框列出各个文件夹 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
@@ -395,62 +372,53 @@
               <li><p>任务在后台运行。关闭设置，通过进度面板跟踪进展。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/settings-archive-delete-job-running.webp"><img src="/assets/help-media/zh/settings-archive-delete-job-running.webp" width="1440" height="966" loading="lazy" decoding="async" alt="归档并删除标签页，提示有任务正在运行 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/settings-archive-delete-progress.webp"><img src="/assets/help-media/zh/settings-archive-delete-progress.webp" width="1440" height="966" loading="lazy" decoding="async" alt="跟踪任务的进度面板 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
               <li><p>面板显示<strong>已完成</strong>后，打开 <strong>Vault</strong> 视图查看这些邮件，再打开<strong>服务器</strong>视图确认它们已经不在了。</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/settings-archive-delete-job-complete.webp"><img src="/assets/help-media/zh/settings-archive-delete-job-complete.webp" width="1440" height="966" loading="lazy" decoding="async" alt="进度面板显示任务已完成 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/settings-archive-delete-vault.webp"><img src="/assets/help-media/zh/settings-archive-delete-vault.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Vault 视图，列出已归档的邮件 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/zh/settings-archive-delete-server-after.webp"><img src="/assets/help-media/zh/settings-archive-delete-server-after.webp" width="1440" height="966" loading="lazy" decoding="async" alt="服务器视图，邮件已被移除 · MailVault version 2.20.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 zh"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 zh</span></a></figure></li>
             </ol></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">设置里的控制更细，并且在你确认之前会先给出摘要，所以我们建议整个账户都用它。如果只处理某一年，批量方式更快。两种方式的对比请见<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">设置一文</a>。</p>
+            <p>设置里的控制更细，并且在你确认之前会先给出摘要，所以我们建议整个账户都用它。如果只处理某一年，批量方式更快。两种方式的对比请见<a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">设置一文</a>。</p>
+        </details>
         </article>
 
-        <article id="backup-and-restore" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">备份和恢复是怎么工作的？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              MailVault 把你的邮件导出成一个 ZIP 压缩包，里面是全部 .eml 文件，外加一份 <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">manifest.json</code>，它按邮箱地址（而不是内部 ID）把邮件对应到账户，所以备份在不同的安装之间是可移植的。你可以选择导出<strong>全部邮件</strong>或<strong>仅已归档的</strong>。导入是幂等的——如果某封邮件本地已经有了，就不会重复一份。如果备份里含有你还没设置过的账户的邮件，MailVault 会自动创建这个账户（你只需在设置里重新输入密码）。
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/settings-backup-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/zh/settings-backup-720.webp 720w, /screenshots/zh/settings-backup-1440.webp 1440w, /screenshots/zh/settings-backup-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/zh/settings-backup-light-1440.webp" srcset="/screenshots/zh/settings-backup-light-720.webp 720w, /screenshots/zh/settings-backup-light-1440.webp 1440w, /screenshots/zh/settings-backup-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault 备份与恢复设置，包含 ZIP 导出、导入，以及面向 Thunderbird 或 Apple Mail 的 MBOX 导出 · MailVault version 2.16.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 zh</span></a>
-            </figure>
+        <article id="backup-and-restore" class="hp-task mv-anchor">
+          <h2 id="help-section-5">备份和恢复是怎么工作的？</h2>
+          <p>你可以把邮件导出为一个 ZIP 文件，再导入另一台电脑。已有的邮件不会重复添加。如果缺少某个账户，MailVault 会添加它，你需要重新输入密码。导入还会用文件中的设置替换 MailVault 的设置。</p>
+          <p>你也可以把单封已删除的邮件放回服务器。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/restore.html">恢复或迁移邮件</a>、<a href="/zh/help/import-mail.html">导入旧邮件</a></p>
         </article>
 
-        <article id="backup-at-set-hours" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-6">可以指定自动备份在哪些时间运行吗？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              可以，需要 <a href="/zh/pricing.html" class="text-primary-500 hover:underline">Premium</a>。<strong>设置 &rarr; 备份与恢复 &rarr; 备份计划</strong>提供四种频率：每小时、每天一次、每周一次，以及<strong>在指定时间</strong>。选择“在指定时间”后会出现 24 小时的时间网格；点选你需要的时刻，例如 07、12 和 22，MailVault 就会在每个整点执行备份，其余时间不会运行。所有频率都只在应用空闲时运行，因此备份不会在你使用时突然开始。
-            </p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              指定时间适合放在外置硬盘上的保险库或备份副本，尤其是这块盘已经被别的程序按自己的计划占用时，最常见的就是 Time Machine：请选择这块盘空闲的时间。如果所选时刻到来时 MailVault 正忙，这一次会被跳过，不会事后补做，下一次执行是下一个所选时刻。
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/premium-backup-hours-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/zh/premium-backup-hours-720.webp 720w, /screenshots/zh/premium-backup-hours-1440.webp 1440w, /screenshots/zh/premium-backup-hours-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/zh/premium-backup-hours-light-1440.webp" srcset="/screenshots/zh/premium-backup-hours-light-720.webp 720w, /screenshots/zh/premium-backup-hours-light-1440.webp 1440w, /screenshots/zh/premium-backup-hours-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault 备份计划设置为“在指定时间”，并在 24 小时网格中选择了 07、12 和 22 · MailVault version 2.16.0 zh" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 zh</span></a>
-            </figure>
+        <article id="backup-at-set-hours" class="hp-task mv-anchor">
+          <h2 id="help-section-6">可以指定自动备份在哪些时间运行吗？</h2>
+          <p>可以，需要高级版。你可以每小时、每天、每周备份，或只在你选择的时间备份。MailVault 会在你没有使用它时开始。如果到了选定的时间它正忙，就会等到下一个选定的时间。</p>
+          <p class="hp-more">分步说明： <a href="/zh/help/backup.html">备份邮件</a></p>
         </article>
 
-        <article id="records-archive" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-7">依法必须保存的邮件，该怎么保管？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">从计划于 2027 年 1 月推出的下一版起，MailVault 可以为账户保留一份<strong>可证明的归档</strong>：保存到备份文件夹的每封邮件都会在日志中记下一行，并在你设定的年限结束之前禁止删除。你需要一个备份文件夹、一台电脑和 <a href="/zh/pricing.html" class="text-primary-500 hover:underline">Premium</a>。</p>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed"><li>打开<strong>设置 → 备份与恢复</strong>，启用<strong>显示高级设置</strong>，然后选择<strong>备份计划</strong>。</li><li>打开该账户，启用<strong>归档模式</strong>，再打开<strong>保留日志</strong>。</li><li>打印恢复代码，输入最后四个字符，然后按<strong>开始记录</strong>。</li><li>在<strong>邮件保存年数</strong>中填写年数。适用的年限请咨询你的税务顾问。</li></ol></div>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/records-settings-light-1440.webp"><picture><img src="/screenshots/zh/records-settings-light-1440.webp" srcset="/screenshots/zh/records-settings-light-720.webp 720w, /screenshots/zh/records-settings-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="838" loading="lazy" decoding="async" alt="某个账户的可证明归档设置：日志已打开，年限为 10 年，并已启用依法冻结 · MailVault version 2.28.2 zh" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 zh</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">MailVault 没有获得任何法律或标准的认证；在第一次备份之前就从服务器上删除的邮件，不在归档里。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/zh/blog/tamper-evident-email-archive.html" class="text-primary-500 hover:underline">完整设置步骤（附截图）</a></p>
+        <article id="records-archive" class="hp-task mv-anchor">
+          <h2 id="help-section-7">依法必须保存的邮件，该怎么保管？</h2>
+            <p>从计划于 2027 年 1 月推出的下一版起，MailVault 可以为账户保留一份<strong>可证明的归档</strong>：保存到备份文件夹的每封邮件都会在日志中记下一行，并在你设定的年限结束之前禁止删除。你需要一个备份文件夹、一台电脑和 <a href="/zh/pricing.html" class="text-primary-500 hover:underline">Premium</a>。</p>
+            <div><ol><li>打开<strong>设置 → 备份与恢复</strong>，启用<strong>显示高级设置</strong>，然后选择<strong>备份计划</strong>。</li><li>打开该账户，启用<strong>归档模式</strong>，再打开<strong>保留日志</strong>。</li><li>打印恢复代码，输入最后四个字符，然后按<strong>开始记录</strong>。</li><li>在<strong>邮件保存年数</strong>中填写年数。适用的年限请咨询你的税务顾问。</li></ol></div>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/records-settings-light-1440.webp"><picture><img src="/screenshots/zh/records-settings-light-1440.webp" srcset="/screenshots/zh/records-settings-light-720.webp 720w, /screenshots/zh/records-settings-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="838" loading="lazy" decoding="async" alt="某个账户的可证明归档设置：日志已打开，年限为 10 年，并已启用依法冻结 · MailVault version 2.28.2 zh" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 zh</span></a></figure>
+            <p>MailVault 没有获得任何法律或标准的认证；在第一次备份之前就从服务器上删除的邮件，不在归档里。</p>
+            <p><a href="/zh/blog/tamper-evident-email-archive.html" class="text-primary-500 hover:underline">完整设置步骤（附截图）</a></p>
         </article>
 
-        <article id="prove-archive-unchanged" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-8">怎样证明归档的邮件没有被改动过？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">在下一版新增的可证明的归档中，按<strong>检查归档</strong>。MailVault 会读取硬盘上的每封邮件，并把它的指纹与日志比对。被改动、缺少或多出来的文件都会被指出。检查也会每月自动运行一次，<strong>保存报告</strong>可以把结果保存成文件。</p>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/records-check-light-1440.webp"><picture><img src="/screenshots/zh/records-check-light-1440.webp" srcset="/screenshots/zh/records-check-light-720.webp 720w, /screenshots/zh/records-check-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="372" loading="lazy" decoding="async" alt="检查归档的结果：所有邮件均未改动 · MailVault version 2.28.2 zh" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 zh</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">需要最有力的证明时，请输入恢复代码：MailVault 还会检查日志的封印。每天一次的外部时间戳是可选的。拥有电脑全部权限的人仍然可以删除文件，但检查会显示出来。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/zh/blog/tamper-evident-email-archive.html#check" class="text-primary-500 hover:underline">检查能发现什么（附截图）</a></p>
+        <article id="prove-archive-unchanged" class="hp-task mv-anchor">
+          <h2 id="help-section-8">怎样证明归档的邮件没有被改动过？</h2>
+            <p>在下一版新增的可证明的归档中，按<strong>检查归档</strong>。MailVault 会读取硬盘上的每封邮件，并把它的指纹与日志比对。被改动、缺少或多出来的文件都会被指出。检查也会每月自动运行一次，<strong>保存报告</strong>可以把结果保存成文件。</p>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/records-check-light-1440.webp"><picture><img src="/screenshots/zh/records-check-light-1440.webp" srcset="/screenshots/zh/records-check-light-720.webp 720w, /screenshots/zh/records-check-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="372" loading="lazy" decoding="async" alt="检查归档的结果：所有邮件均未改动 · MailVault version 2.28.2 zh" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 zh</span></a></figure>
+            <p>需要最有力的证明时，请输入恢复代码：MailVault 还会检查日志的封印。每天一次的外部时间戳是可选的。拥有电脑全部权限的人仍然可以删除文件，但检查会显示出来。</p>
+            <p><a href="/zh/blog/tamper-evident-email-archive.html#check" class="text-primary-500 hover:underline">检查能发现什么（附截图）</a></p>
         </article>
 
-        <article id="encrypt-records-archive" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-9">可以用密码保护备份硬盘上的归档吗？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">可以，从下一版起，适用于设有可证明的归档的账户。按<strong>设置密码</strong>后，每封邮件都会加密成单独的 OpenPGP 文件，日志也一样。备份会继续进行，不会询问；列出、导出或恢复邮件时需要密码或恢复代码。</p>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/records-password-light-1440.webp"><picture><img src="/screenshots/zh/records-password-light-1440.webp" srcset="/screenshots/zh/records-password-light-720.webp 720w, /screenshots/zh/records-password-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1270" loading="lazy" decoding="async" alt="加密归档的窗口，有两个密码框和恢复代码 · MailVault version 2.28.2 zh" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 zh</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">没有密码，也没有恢复代码，谁都无法再打开这些邮件，我们也不行。加密之后无法关闭，而且不包括你电脑上的邮件和已保存的联系人。</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/zh/blog/tamper-evident-email-archive.html#password" class="text-primary-500 hover:underline">哪些会加密，哪些不会</a></p>
+        <article id="encrypt-records-archive" class="hp-task mv-anchor">
+          <h2 id="help-section-9">可以用密码保护备份硬盘上的归档吗？</h2>
+            <p>可以，从下一版起，适用于设有可证明的归档的账户。按<strong>设置密码</strong>后，每封邮件都会加密成单独的 OpenPGP 文件，日志也一样。备份会继续进行，不会询问；列出、导出或恢复邮件时需要密码或恢复代码。</p>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/records-password-light-1440.webp"><picture><img src="/screenshots/zh/records-password-light-1440.webp" srcset="/screenshots/zh/records-password-light-720.webp 720w, /screenshots/zh/records-password-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1270" loading="lazy" decoding="async" alt="加密归档的窗口，有两个密码框和恢复代码 · MailVault version 2.28.2 zh" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 zh</span></a></figure>
+            <p>没有密码，也没有恢复代码，谁都无法再打开这些邮件，我们也不行。加密之后无法关闭，而且不包括你电脑上的邮件和已保存的联系人。</p>
+            <p><a href="/zh/blog/tamper-evident-email-archive.html#password" class="text-primary-500 hover:underline">哪些会加密，哪些不会</a></p>
         </article>
 
-        <article id="export-for-auditor" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-10">怎样把部分归档邮件交给审计人员？</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">在下一版新增的可证明的归档中，按<strong>导出供审计使用</strong>。选择日期、词语或文件夹，按<strong>查找邮件</strong>，取消勾选不相关的邮件，然后导出。你会得到一个 ZIP，里面有 .eml 格式的邮件、指纹列表和最近一次检查报告。其中的文件没有加密。</p>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/records-export-light-1440.webp"><picture><img src="/screenshots/zh/records-export-light-1440.webp" srcset="/screenshots/zh/records-export-light-720.webp 720w, /screenshots/zh/records-export-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1778" loading="lazy" decoding="async" alt="导出窗口，包含日期、词语、文件夹以及已勾选的 62 封邮件列表 · MailVault version 2.28.2 zh" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 zh</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/zh/blog/tamper-evident-email-archive.html#export" class="text-primary-500 hover:underline">导出的具体步骤</a></p>
+        <article id="export-for-auditor" class="hp-task mv-anchor">
+          <h2 id="help-section-10">怎样把部分归档邮件交给审计人员？</h2>
+            <p>在下一版新增的可证明的归档中，按<strong>导出供审计使用</strong>。选择日期、词语或文件夹，按<strong>查找邮件</strong>，取消勾选不相关的邮件，然后导出。你会得到一个 ZIP，里面有 .eml 格式的邮件、指纹列表和最近一次检查报告。其中的文件没有加密。</p>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/records-export-light-1440.webp"><picture><img src="/screenshots/zh/records-export-light-1440.webp" srcset="/screenshots/zh/records-export-light-720.webp 720w, /screenshots/zh/records-export-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1778" loading="lazy" decoding="async" alt="导出窗口，包含日期、词语、文件夹以及已勾选的 62 封邮件列表 · MailVault version 2.28.2 zh" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 zh</span></a></figure>
+            <p><a href="/zh/blog/tamper-evident-email-archive.html#export" class="text-primary-500 hover:underline">导出的具体步骤</a></p>
         </article>
 
       </div>

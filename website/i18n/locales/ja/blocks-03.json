@@ -83,14 +83,5 @@
   "00000fe51c64": "<strong>要求のパス。</strong>ビーコンしか返さないパス — <code class=\"px-1 rounded bg-slate-200 dark:bg-slate-800\">/open</code>、<code class=\"px-1 rounded bg-slate-200 dark:bg-slate-800\">/pixel</code>、<code class=\"px-1 rounded bg-slate-200 dark:bg-slate-800\">/wf/open</code> — は、まだ誰も記録していないホストからでも印が付きます。",
   "9f0b36d3cf5c": "<strong>すべてローカルで。</strong>ブロックリストはアプリに同梱され、リリースのたびに更新されます。MailVaultが実行時に一覧を取りにいくことはなく、メールの一部たりともアップロードしません。どのピクセルをブロックすべきかをサーバーに尋ねるアプリは、1つのトラッカーを別のトラッカーに置き換えただけになってしまいます。",
   "712ed513e87b": "<a href=\"/features.html\" class=\"text-primary-500 hover:text-primary-600 underline\">すべての機能</a>や<a href=\"/pricing.html\" class=\"text-primary-500 hover:text-primary-600 underline\">料金</a>をご覧いただくか、<a href=\"/faq.html\" class=\"text-primary-500 hover:text-primary-600 underline\">よくある質問</a>をお読みください。",
-  "af4e42c0ed12": "ダウンロードの上限",
-  "0fa5edab65b1": "アップロードの上限",
-  "2e1b284935af": "AIによる<span class=\"lamp-text\">メールクリーンアップ</span>",
-  "46aa7b51f19e": "<a href=\"https://en.wikipedia.org/wiki/Maildir\" target=\"_blank\" rel=\"noopener\" class=\"text-primary-500 hover:underline\">Maildir</a>は、メールサーバーが何十年も使ってきた、実績のあるメール保存のディレクトリ構造です。メール1通が1ファイルなので、壊れうる単一のデータベースがありません — 1つのファイルが傷んでも、アーカイブの残りは影響を受けません。.emlとMaildirを合わせることで、メールは将来にわたって読め、持ち運べ、どの単一のアプリケーションにも縛られません。",
-  "832558cf7a44": "Proton Mailはメールを端から端まで暗号化するため、IMAPを直接には公開していません。MailVault（やほかの第三者のメールクライアント）につなぐには<a href=\"https://proton.me/mail/bridge\" target=\"_blank\" rel=\"noopener\" class=\"text-primary-500 hover:underline\">Proton Mail Bridge</a>が必要です — Protonが提供するデスクトップアプリで、自分のコンピューター上で動き、暗号化されたメールボックスを<code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">127.0.0.1</code>の標準的なIMAPとSMTPとして見せます。Bridgeには有料のProton Mailのプランが必要で、Protonの無料の枠では使えません。",
-  "2e089a56554e": "Protonのウェブサイトから<a href=\"https://proton.me/mail/bridge\" target=\"_blank\" rel=\"noopener\" class=\"text-primary-500 hover:underline\">Proton Mail Bridge</a>をインストールします",
-  "97d03306dcc2": "Bridgeはアカウントごとの<strong>IMAP／SMTPの認証情報</strong>を表示します — 表示されるパスワードはBridgeが生成したアプリパスワードで、いつものProtonのアカウントのパスワードでは<strong>ありません</strong>",
-  "41da1639ed80": "IMAPのポート: <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">1143</code>、セキュリティ: <code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">STARTTLS</code>",
-  "8c84d1aff414": "Bridgeは、自身のローカルのIMAPとSMTPのサーバーを自己署名のTLS証明書で保護します。MailVaultはローカル（<code class=\"bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm\">127.0.0.1</code>）の接続についてこれを自動で扱うので、証明書を手でインストールする必要はありません。",
-  "a0e567732861": "添付ファイルは、それぞれの.emlファイルの中にMIMEのパートとして埋め込まれています — 別々のファイルとして保存されるのではありません。メールを開くと、MailVaultのRustのバックエンドがMIMEの構造を解析し、その場で添付ファイルを取り出します。メールの表示から直接、どの添付ファイルでも<strong>Open</strong>、<strong>Save As</strong>、<strong>Show in Folder</strong>ができます。取り出した添付ファイルは、すぐに開き直せるよう一時的にキャッシュされます。"
+  "2e1b284935af": "AIによる<span class=\"lamp-text\">メールクリーンアップ</span>"
 }

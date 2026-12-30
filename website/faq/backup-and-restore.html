@@ -51,124 +51,124 @@
   </style>
 
   <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "FAQPage",
-    "mainEntity": [
-      {
-        "@type": "Question",
-        "name": "How does MailVault back up emails?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "MailVault connects to your email server over IMAP, Microsoft Graph for personal Outlook.com accounts, or JMAP. To retain mail, explicitly archive the messages you need or run a manual backup with All emails (download from server). In the default Maildir storage format, saved messages are standard .eml files in Maildir folders on your computer, readable by apps that support EML. Optional JMAP storage keeps the original bytes with JSON records and deduplicates identical messages. Before deleting server copies, open the archived messages and attachments, confirm the expected folders and date range are present, and verify a second copy in a separate backup location. A message appearing in the inbox or cache does not prove it has been archived."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "What happens when I archive an email?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Archiving downloads the full email from your server (if not already cached) and stores it as a .eml file on disk with the A (Archived) flag in the filename in Maildir storage. JMAP storage records that flag in the message record. Archived emails appear in the Local view mode and are included in backups. The email remains on your server unless you explicitly delete it."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "What happens when I archive and delete from server?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Archive & Delete, a Premium feature, runs three steps in order: it copies the message into your vault as an .eml file, checks that the copy is really there, and only then deletes it from the server. Anything that fails the check stays on the server. Afterwards the row shows the only-copy state — your vault is the one place that message still exists, which is also the cue to keep a backup drive attached. Archive, Back up & Delete, also Premium, adds a second copy: it copies each message to your backup folder as well, checks both copies, and removes from the server only what both confirm. It needs a backup folder chosen first; if the drive cannot be reached, nothing is deleted. Two jobs in Settings > Backup & Restore > Archive & delete, both Premium, do the same for a whole account instead of selected messages: Archive, back up & delete from server saves the mail you scope to your vault and your backup folder, and Archive & delete from server saves it to your vault only. You choose the folders and the dates (all dates, this year, last year, older than 2 years, or the years you pick), whether to delete after everything is saved or as each email is saved, and whether to move to Trash or move to Trash and empty it, and a summary shows what will be removed before you confirm. Every copy is checked before an email is removed, the job keeps running in the background and after a restart, and it waits for your daily download limit or for Gmail's own limits instead of failing."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "What happens if I delete emails from the server?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Anything you archived first stays in your vault, untouched by what the server does afterwards — that is the whole point of the product. Anything you did not archive is gone with the server copy, so MailVault shows the state of every message on its own row before you delete: on the server, in your vault, or both. The safe route is Archive & Delete (Premium), which copies each message into your vault and verifies it there before removing it from the server."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "Hotmail inbox full or Outlook inbox full? How do I archive emails locally to free up space?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Add your Hotmail or Outlook.com account to MailVault with Sign in with Microsoft, after turning on IMAP in Outlook.com. Open the Server view of the account, choose Select messages, pick the oldest years, press Next and choose Archive & Delete, a Premium feature, then confirm. MailVault copies each email into your vault as an .eml file, checks the copy and only then deletes the original from Outlook.com, so you keep every message and the space in your inbox comes back. Anything that fails the check stays in Outlook.com. Outlook.com counts mail in Deleted Items against your storage until you empty that folder."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "How do I archive and delete selected emails from the server?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Open the Server view, choose Select messages, pick a year, press Next and choose Archive & Delete or Archive, Back up & Delete (both Premium). MailVault copies each email into your vault (and your backup folder), checks every copy, then removes it from the server. Anything that fails the check stays on the server."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "How do I archive and delete a whole account from Settings?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Open Settings, Backup & Restore, Archive & delete and press Set up on one of the two Premium jobs. Choose the folders and dates, when and how to delete, read the summary, tick the confirmation and press Start. The job runs in the background, survives a restart, waits for your daily limit or Gmail's limits and checks every copy before an email is removed."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "Step by step: archive and delete from the server, with screenshots",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "The step-by-step tutorial shows both ways with screenshots: Bulk Email Operations from the Server view for selected emails, and Settings, Backup & Restore, Archive & delete for a whole account."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "How does backup and restore work?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "MailVault exports your emails as a ZIP archive containing all .eml files plus a manifest.json that maps emails to accounts by email address, making backups portable across installations. You can export all emails or archived only. Importing is idempotent — duplicates are skipped. If a backup contains emails for an unrecognized account, MailVault creates it automatically."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "Can I choose the hours automatic backups run?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Yes, with Premium. Settings then Backup & Restore then Backup Schedule offers four frequencies: every hour, once a day, once a week, and At set hours. Choose At set hours and a grid of all 24 hours appears; tap the ones you want, say 07, 12 and 22, and MailVault backs up on the hour at each of them and never in between. Every frequency runs only while the app is idle, so a backup never starts under your hands. Set hours are for a vault or backup mirror on an external drive that something else already uses on its own schedule, Time Machine most often: pick the hours that drive is free. A selected hour that comes round while MailVault is busy is skipped rather than caught up later, so the next selected hour is the next attempt."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "How do I keep an archive of email I must keep by law?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "From the next version, planned for January 2027, MailVault can keep a Records archive for an account: every email saved to the backup folder gets a line in a log, and is locked until the end of the period you set. It needs a backup folder, a computer and Premium. Open Settings → Backup & Restore, turn on Show advanced settings and choose Backup Schedule. Open the account, turn on Archive mode, then Keep records. Print the recovery code, type its last four characters and press Start keeping records. Enter the years under Keep emails for (years). Ask your tax adviser which period applies to you. MailVault is not certified for any law or standard, and mail that was deleted on the server before the first backup is not in the archive."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "How can I prove that an archived email was not changed?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "With a records archive, coming in the next version, press Check archive. MailVault reads every email on the drive and compares its fingerprint with the log. A changed, missing or added file is named. The check also runs by itself once a month, and Save a report keeps the result as a file. Enter the recovery code for the strongest proof: MailVault then also tests the seals of the log. An outside timestamp, once a day, is optional. A person with full rights on the computer can still delete files, but the check shows it."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "Can I protect the archive on my backup drive with a password?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Yes, from the next version on, for an account with a records archive. Press Set a password. Each email is then encrypted as its own OpenPGP file, and so is the log. Backups go on without asking; you need the password or the recovery code to list, export or restore emails. Without the password and the recovery code nobody can open the emails again, not even we. Encryption cannot be switched off later, and it does not cover the mail on your computer or the saved contacts."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "How do I give an auditor some of my archived emails?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "In a records archive, coming in the next version, press Export for an auditor. Choose dates, words or folders, press Find emails, untick what does not belong and export. You get a ZIP with the emails as .eml files, a list with their fingerprints and the last check report. The files in it are not encrypted."
-        }
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "How does MailVault back up emails?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "A backup downloads email from your provider and saves each one as a file on your computer. With Premium, it can also write a second copy to a backup folder and run by itself. Seeing an email in the list does not mean it is saved. Check the backup before you delete anything on the server."
       }
-    ]
-  }
+    },
+    {
+      "@type": "Question",
+      "name": "What happens when I archive an email?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "MailVault saves the whole email in your vault, on your computer. The copy on the server stays until you delete it yourself. You find the saved emails in the Vault view."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What happens when I archive and delete from server?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "MailVault saves each email in your vault, checks the copy, and only then deletes it from the server. If a copy fails the check, that email stays on the server. This is Premium. A second choice, also Premium, saves a copy in your backup folder too and checks both. Afterwards your copy is the only one, so keep a backup."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What happens if I delete emails from the server?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Email that is in your vault stays there. Email that is only on the server is gone once your provider empties the Trash. The icon on each row shows where an email is kept, so look before you delete."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Hotmail inbox full or Outlook inbox full? How do I archive emails locally to free up space?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "When Outlook.com is full, you stop getting new email. The lasting fix is to save old email on your computer and then delete it from Outlook.com. MailVault does both in one run and checks each copy first. This is Premium. First look in Outlook.com, under Settings, then Account, then Storage. If OneDrive uses most of the space, deleting email does not help. After you empty Deleted Items, the new total can take up to 24 hours to show."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I archive and delete selected emails from the server?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Use Bulk Email Operations. You choose a year or a range of dates, see how many emails that is, and choose to save them and delete them from the server. This is Premium. It is the quick way for a few years of email. For a whole account, use Settings."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I archive and delete a whole account from Settings?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Open Settings and turn on Show advanced settings. Under Backup & Restore, open Archive & delete. Choose the account, the folders and the dates. You see how many emails will go before you start. This is Premium. The job runs in the background, also after a restart. It waits when your provider’s daily limit is reached. See every step with pictures."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Step by step: archive and delete from the server, with screenshots",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "There are two ways, and both are Premium. Bulk Email Operations is quick for one year or a range of dates. Settings is better for a whole account, because you see a summary before you start."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How does backup and restore work?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "You can export your email as one ZIP file and import it on another computer. Emails that are already there are not added twice. If an account is missing, MailVault adds it and you type its password again. The import also replaces the settings of MailVault with the ones in the file. You can also put a single deleted email back on the server."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I choose the hours automatic backups run?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, with Premium. You can back up every hour, every day, every week, or only at the hours you choose. MailVault starts when you are not using it. If it is busy at a chosen hour, it waits for the next chosen hour."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I keep an archive of email I must keep by law?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "From the next version, planned for January 2027, MailVault can keep a Records archive for an account: every email saved to the backup folder gets a line in a log, and is locked until the end of the period you set. It needs a backup folder, a computer and Premium. Open Settings → Backup & Restore, turn on Show advanced settings and choose Backup Schedule. Open the account, turn on Archive mode, then Keep records. Print the recovery code, type its last four characters and press Start keeping records. Enter the years under Keep emails for (years). Ask your tax adviser which period applies to you. MailVault is not certified for any law or standard, and mail that was deleted on the server before the first backup is not in the archive."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How can I prove that an archived email was not changed?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "With a records archive, coming in the next version, press Check archive. MailVault reads every email on the drive and compares its fingerprint with the log. A changed, missing or added file is named. The check also runs by itself once a month, and Save a report keeps the result as a file. Enter the recovery code for the strongest proof: MailVault then also tests the seals of the log. An outside timestamp, once a day, is optional. A person with full rights on the computer can still delete files, but the check shows it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I protect the archive on my backup drive with a password?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, from the next version on, for an account with a records archive. Press Set a password. Each email is then encrypted as its own OpenPGP file, and so is the log. Backups go on without asking; you need the password or the recovery code to list, export or restore emails. Without the password and the recovery code nobody can open the emails again, not even we. Encryption cannot be switched off later, and it does not cover the mail on your computer or the saved contacts."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I give an auditor some of my archived emails?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "In a records archive, coming in the next version, press Export for an auditor. Choose dates, words or folders, press Find emails, untick what does not belong and export. You get a ZIP with the emails as .eml files, a list with their fingerprints and the last check report. The files in it are not encrypted."
+      }
+    }
+  ]
+}
   </script>
 
   <script type="application/ld+json">
@@ -212,6 +212,7 @@
 <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
 <link rel="stylesheet" href="/assets/english-content.css?v=5">
 <link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=2">
 </head>
 
 <body class="mv-site mv-content-page"><a class="mv-skip" href="#main">Skip to content</a>
@@ -260,7 +261,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Help topics</summary><nav aria-label="Help center topics"><a href="/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault help</a><a href="/faq/getting-started.html">Getting Started</a><a href="/faq/storage-and-vault.html">Storage and Your Vault</a><a href="/faq/providers.html">Email Providers</a><a href="/faq/backup-and-restore.html" aria-current="page">Backup and Restore</a><a href="/faq/explorer-and-insights.html">Explorer and Insights</a><a href="/faq/scheduled-send.html">Scheduled Send</a><a href="/faq/premium.html">Free and Premium</a><a href="/faq/your-questions.html">Your questions</a><a href="/faq/troubleshooting.html">Troubleshooting</a><a href="/docs.html#guides" class="mv-help-divider">Practical guides</a><a href="/docs.html#articles">Articles</a><a href="/features.html">Feature reference</a><a href="/changelog.html">Release notes</a></nav><div class="mv-help-version"><div>Version <span translate="no">2.28.2</span></div><div>Reviewed <time datetime="2026-10-22">22 October 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>Help topics</summary><nav aria-label="Help center topics"><a href="/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault help</a><a href="/faq/getting-started.html">Getting Started</a><a href="/faq/storage-and-vault.html">Storage and Your Vault</a><a href="/faq/providers.html">Email Providers</a><a href="/faq/backup-and-restore.html" aria-current="page">Backup and Restore</a><a href="/faq/explorer-and-insights.html">Explorer and Insights</a><a href="/faq/scheduled-send.html">Scheduled Send</a><a href="/faq/premium.html">Free and Premium</a><a href="/faq/your-questions.html">Your questions</a><a href="/faq/troubleshooting.html">Troubleshooting</a><a href="/docs.html#guides" class="mv-help-divider">Practical guides</a><a href="/docs.html#articles">Articles</a><a href="/features.html">Feature reference</a><a href="/changelog.html">Release notes</a></nav><div class="mv-help-version"><div>Version <span translate="no">2.28.2</span></div><div>Reviewed <time datetime="2026-10-22">22 October 2026</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main hp-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="Breadcrumb" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -274,57 +275,48 @@
       </nav>
 
       <h1 class="text-4xl font-bold mb-2">Backup and Restore</h1><!-- help-intro:start --><form class="mv-help-search" action="/docs.html" method="get" role="search"><label for="help-q">Search documentation, FAQ and articles</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="Search every guide and answer" required><button type="submit">Search</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>On this page</summary><ul><li><a href="#help-section-1">How does MailVault back up emails?</a></li><li><a href="#help-section-2">What happens when I archive an email?</a></li><li><a href="#help-section-3">What happens when I archive and delete from server?</a></li><li><a href="#help-section-4">What happens if I delete emails from the server?</a></li><li><a href="#hotmail-outlook-inbox-full-heading">Hotmail inbox full or Outlook inbox full? How do I archive emails locally to free up space?</a></li><li><a href="#archive-delete-selected-emails-heading">How do I archive and delete selected emails from the server?</a></li><li><a href="#archive-delete-settings-heading">How do I archive and delete a whole account from Settings?</a></li><li><a href="#archive-delete-tutorial-heading">Step by step: archive and delete from the server, with screenshots</a></li><li><a href="#help-section-5">How does backup and restore work?</a></li><li><a href="#help-section-6">Can I choose the hours automatic backups run?</a></li><li><a href="#help-section-7">How do I keep an archive of email I must keep by law?</a></li><li><a href="#help-section-8">How can I prove that an archived email was not changed?</a></li><li><a href="#help-section-9">Can I protect the archive on my backup drive with a password?</a></li><li><a href="#help-section-10">How do I give an auditor some of my archived emails?</a></li></ul></details><!-- help-contents:end -->
-      <p class="text-slate-500 dark:text-slate-400 mb-10">How MailVault archives mail, what archiving then deleting does to the server copy, when automatic backups run, and how to export and re-import your vault.</p>
+      <p class="hp-summary">How MailVault archives mail, what archiving then deleting does to the server copy, when automatic backups run, and how to export and re-import your vault.</p>
 
-      <div class="space-y-4">
+      <div class="hp-faq">
 
-        <article id="how-does-backup-work" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-1">How does MailVault back up emails?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              MailVault connects to your email server over IMAP, Microsoft Graph for personal Outlook.com accounts, or JMAP. To retain mail, explicitly archive the messages you need or run a manual backup with All emails (download from server). In the default Maildir storage format, saved messages are standard <a href="https://datatracker.ietf.org/doc/html/rfc5322" target="_blank" rel="noopener" class="text-primary-500 hover:underline">.eml files</a> in <a href="https://en.wikipedia.org/wiki/Maildir" target="_blank" rel="noopener" class="text-primary-500 hover:underline">Maildir</a> folders on your computer, readable by apps that support EML. Optional JMAP storage keeps the original bytes with JSON records and deduplicates identical messages. Before deleting server copies, open the archived messages and attachments, confirm the expected folders and date range are present, and verify a second copy in a separate backup location. A message appearing in the inbox or cache does not prove it has been archived.
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/archive-progress-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/archive-progress-720.webp 720w, /screenshots/archive-progress-1440.webp 1440w, /screenshots/archive-progress-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/archive-progress-light-1440.webp" srcset="/screenshots/archive-progress-light-720.webp 720w, /screenshots/archive-progress-light-1440.webp 1440w, /screenshots/archive-progress-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault archive progress bar showing bulk email backup in progress · MailVault version 2.16.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 en</span></a>
-            </figure>
+        <article id="how-does-backup-work" class="hp-task mv-anchor">
+          <h2 id="help-section-1">How does MailVault back up emails?</h2>
+          <p>A backup downloads email from your provider and saves each one as a file on your computer. With Premium, it can also write a second copy to a backup folder and run by itself.</p>
+          <p>Seeing an email in the list does not mean it is saved. Check the backup before you delete anything on the server.</p>
+          <p class="hp-more">Step by step: <a href="/help/backup.html">Back up your email</a></p>
         </article>
 
-        <article id="archive-email" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-2">What happens when I archive an email?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              Archiving downloads the full email from your server (if not already cached) and stores it as a .eml file on disk with the <strong>A</strong> (Archived) flag in the filename. If the email was already cached locally, MailVault marks the existing local message as archived. Archived emails appear under the <strong>Vault</strong> view and are included in backups. The server copy is untouched until you delete it yourself.
-            </p>
+        <article id="archive-email" class="hp-task mv-anchor">
+          <h2 id="help-section-2">What happens when I archive an email?</h2>
+          <p>MailVault saves the whole email in your vault, on your computer. The copy on the server stays until you delete it yourself. You find the saved emails in the Vault view.</p>
+          <p class="hp-more">Step by step: <a href="/help/vault-and-offline.html">Keep email in your vault</a></p>
         </article>
 
-        <article id="archive-and-delete" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-3">What happens when I archive and delete from server?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <strong>Archive &amp; Delete</strong>, a Premium feature, runs three steps in order: it copies the message into your vault as an .eml file, checks that the copy is really there, and only then deletes it from the server. Anything that fails the check stays on the server &mdash; a failed copy never costs you the original. Afterwards the row shows <strong>your only copy</strong>: the vault is the one place that message still exists, which is also the cue to keep a backup drive attached.</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              <strong>Archive, Back up &amp; Delete</strong>, also Premium, adds a second copy: it copies each message to your backup folder as well, checks both copies, and removes from the server only what both confirm. It needs a backup folder chosen first. If the drive cannot be reached, or a copy does not match, nothing is deleted for those messages and the result tells you how many stayed on the server.
-            </p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              Two jobs in <strong>Settings &rarr; Backup &amp; Restore &rarr; Archive &amp; delete</strong>, both Premium, do the same for a whole account instead of selected messages. <strong>Archive, back up &amp; delete from server</strong> saves the mail you scope to your vault and your backup folder, and <strong>Archive &amp; delete from server</strong> saves it to your vault only. You choose the folders and the dates (all dates, this year, last year, older than 2 years, or the years you pick), whether to delete after everything is saved or as each email is saved, and whether to move to Trash or move to Trash and empty it, and a summary shows what will be removed before you confirm. Every copy is checked before an email is removed, the job keeps running in the background and after a restart, and it waits for your daily download limit or for Gmail&rsquo;s own limits instead of failing.
-            </p>
+        <article id="archive-and-delete" class="hp-task mv-anchor">
+          <h2 id="help-section-3">What happens when I archive and delete from server?</h2>
+          <p>MailVault saves each email in your vault, checks the copy, and only then deletes it from the server. If a copy fails the check, that email stays on the server. This is Premium.</p>
+          <p>A second choice, also Premium, saves a copy in your backup folder too and checks both. Afterwards your copy is the only one, so keep a backup.</p>
+          <p class="hp-more">Step by step: <a href="/help/select-and-bulk.html">Select many emails</a>, <a href="/help/backup.html">Back up your email</a></p>
         </article>
 
-        <article id="delete-from-server" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-4">What happens if I delete emails from the server?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              Anything you archived first stays in your vault, untouched by what the server does afterwards — that is the whole point of the product. Anything you did <em>not</em> archive is gone with the server copy, so MailVault shows the state of every message on its own row before you delete: on the server, in your vault, or both. The safe route is <strong>Archive &amp; Delete</strong> (Premium), which copies each message into your vault and verifies it there before removing it from the server.
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/state-icons-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/state-icons-720.webp 720w, /screenshots/state-icons-1440.webp 1440w, /screenshots/state-icons-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/state-icons-light-1440.webp" srcset="/screenshots/state-icons-light-720.webp 720w, /screenshots/state-icons-light-1440.webp 1440w, /screenshots/state-icons-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault inbox showing per-message state icons for server-only, archived locally, and local-only emails · MailVault version 2.16.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 en</span></a>
-            </figure>
+        <article id="delete-from-server" class="hp-task mv-anchor">
+          <h2 id="help-section-4">What happens if I delete emails from the server?</h2>
+          <p>Email that is in your vault stays there. Email that is only on the server is gone once your provider empties the Trash. The icon on each row shows where an email is kept, so look before you delete.</p>
+          <p class="hp-more">Step by step: <a href="/help/vault-and-offline.html">Keep email in your vault</a>, <a href="/help/move-archive-delete.html">Move, archive or delete</a></p>
         </article>
 
-        <article id="hotmail-outlook-inbox-full" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="hotmail-outlook-inbox-full-heading">Hotmail inbox full or Outlook inbox full? How do I archive emails locally to free up space?</h2>
+        <article id="hotmail-outlook-inbox-full" class="hp-task mv-anchor">
+          <h2 id="hotmail-outlook-inbox-full-heading">Hotmail inbox full or Outlook inbox full? How do I archive emails locally to free up space?</h2>
+          <p>When Outlook.com is full, you stop getting new email. The lasting fix is to save old email on your computer and then delete it from Outlook.com. MailVault does both in one run and checks each copy first. This is Premium.</p>
+          <p>First look in Outlook.com, under Settings, then Account, then Storage. If OneDrive uses most of the space, deleting email does not help. After you empty Deleted Items, the new total can take up to 24 hours to show.</p>
+          <p class="hp-more">Step by step: <a href="/help/select-and-bulk.html">Select many emails</a></p>
+          <details class="hp-fold"><summary>See every step with pictures</summary>
 
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">When Hotmail or Outlook.com says your inbox is full, you stop receiving new mail until space is freed. Emptying Deleted Items helps for a while. The lasting fix is to move old mail onto your own computer and then delete it from Outlook.com, so you keep every message and the space comes back.</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">First check where the space went: in Outlook.com open <strong>Settings &rarr; Account &rarr; Storage</strong>. If OneDrive holds most of it, clearing mail will not help. If it is Mail, old emails with large attachments are usually the cause.</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><strong>Archive &amp; Delete</strong>, a Premium feature, does the move in one run: it copies each email into your vault as an .eml file, checks the copy, and only then deletes the original from Outlook.com. The screenshots use MailVault&rsquo;s fictional demo mailbox, and the steps are the same for a Hotmail or Outlook.com account.</p>
-            <h3 class="text-base font-semibold px-6 pb-2">Archive old Hotmail or Outlook.com mail to your computer</h3>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-6 text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p>When Hotmail or Outlook.com says your inbox is full, you stop receiving new mail until space is freed. Emptying Deleted Items helps for a while. The lasting fix is to move old mail onto your own computer and then delete it from Outlook.com, so you keep every message and the space comes back.</p>
+            <p>First check where the space went: in Outlook.com open <strong>Settings &rarr; Account &rarr; Storage</strong>. If OneDrive holds most of it, clearing mail will not help. If it is Mail, old emails with large attachments are usually the cause.</p>
+            <p><strong>Archive &amp; Delete</strong>, a Premium feature, does the move in one run: it copies each email into your vault as an .eml file, checks the copy, and only then deletes the original from Outlook.com. The screenshots use MailVault&rsquo;s fictional demo mailbox, and the steps are the same for a Hotmail or Outlook.com account.</p>
+            <h3>Archive old Hotmail or Outlook.com mail to your computer</h3>
+            <div><ol>
               <li><p>Add your Hotmail or Outlook.com account with <strong>Sign in with Microsoft</strong>. Turn on IMAP in Outlook.com first: <a href="/faq/providers.html#add-outlook-hotmail-imap" class="text-blue-600 dark:text-blue-400 hover:underline">see how</a>.</p></li>
               <li><p>Open the <strong>Server</strong> view of the account.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-server-list.webp"><img src="/assets/help-media/en/bulk-archive-delete-server-list.webp" width="1440" height="966" loading="lazy" decoding="async" alt="MailVault Server view of the demo account before archiving · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
               <li><p>Choose <strong>Select messages&hellip;</strong> in the list toolbar. <strong>Bulk Email Operations</strong> lists the years in the account.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-bulk-dialog.webp"><img src="/assets/help-media/en/bulk-archive-delete-bulk-dialog.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Bulk Email Operations dialog listing the years with their email counts · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
@@ -333,48 +325,33 @@
               <li><p>Press the action button at the bottom of the dialog, then read the confirmation. Anything that fails to copy stays on the server.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-confirm.webp"><img src="/assets/help-media/en/bulk-archive-delete-confirm.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Confirmation asking to archive, then delete from the server · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
               <li><p>When it says <strong>Operation Complete</strong>, the Server count has dropped. Open the <strong>Vault</strong> view: the emails are still there.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-done.webp"><img src="/assets/help-media/en/bulk-archive-delete-done.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Operation Complete with the Server count reduced · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-vault.webp"><img src="/assets/help-media/en/bulk-archive-delete-vault.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Vault view listing the archived emails · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
             </ol></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Start with the oldest years, then repeat for the next ones until Outlook.com has room again. Anything that fails the copy check stays in Outlook.com, so a failed copy never costs you an email. Outlook.com counts mail in Deleted Items against your storage until you empty that folder, and Microsoft says the new total can take up to 24 hours to show.</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">To clear a whole mailbox instead of selected years, use <a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">Settings &rarr; Backup &amp; Restore &rarr; Archive &amp; delete</a>. Every click of both ways is in the <a href="#archive-delete-tutorial" class="text-blue-600 dark:text-blue-400 hover:underline">step-by-step tutorial</a>, and the <a href="/guides/outlook-hotmail-mailbox-full.html" class="text-blue-600 dark:text-blue-400 hover:underline">Outlook.com and Hotmail mailbox full guide</a> covers the storage limits.</p>
+            <p>Start with the oldest years, then repeat for the next ones until Outlook.com has room again. Anything that fails the copy check stays in Outlook.com, so a failed copy never costs you an email. Outlook.com counts mail in Deleted Items against your storage until you empty that folder, and Microsoft says the new total can take up to 24 hours to show.</p>
+            <p>To clear a whole mailbox instead of selected years, use <a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">Settings &rarr; Backup &amp; Restore &rarr; Archive &amp; delete</a>. Every click of both ways is in the <a href="#archive-delete-tutorial" class="text-blue-600 dark:text-blue-400 hover:underline">step-by-step tutorial</a>, and the <a href="/guides/outlook-hotmail-mailbox-full.html" class="text-blue-600 dark:text-blue-400 hover:underline">Outlook.com and Hotmail mailbox full guide</a> covers the storage limits.</p>
+        </details>
         </article>
 
-        <article id="archive-delete-selected-emails" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="archive-delete-selected-emails-heading">How do I archive and delete selected emails from the server?</h2>
-
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Use <strong>Bulk Email Operations</strong> when you want to clear a hand-picked slice of one account: a year, a date range or a group you selected. Open the <strong>Server</strong> view, choose <strong>Select messages&hellip;</strong>, pick a year, press <strong>Next</strong> and choose an action. Both routes below are Premium, and both check every copy before anything leaves the server.</p>
-            <div class="px-6 pb-5"><ul class="list-disc pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
-              <li><strong>Archive &amp; Delete</strong> copies each email into your vault, verifies it there, then removes it from the server. Your vault holds the only copy afterwards.</li>
-              <li><strong>Archive, Back up &amp; Delete</strong> also copies each email to your backup folder and checks both copies before removing it from the server. It stays greyed out with &ldquo;Choose a backup folder first&rdquo; until a backup folder is set in <strong>Settings &rarr; Backup &amp; Restore &rarr; Backup Settings</strong>.</li>
-            </ul></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Anything that fails the check stays on the server, and the result tells you how many emails were kept. When the run is done the Server count drops by what was removed, and the same emails are listed in the <strong>Vault</strong> view.</p>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/en/bulk-archive-delete.jpg" aria-label="Archive and delete selected emails from the server with Bulk Email Operations · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/en/bulk-archive-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/en/bulk-archive-delete.vtt" srclang="en" label="English" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">Archive &amp; Delete from the Server view: select a year, confirm, and the Vault keeps the emails.</figcaption></figure>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/en/bulk-archive-backup-delete.jpg" aria-label="Archive, back up and delete selected emails from the server with Bulk Email Operations · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/en/bulk-archive-backup-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/en/bulk-archive-backup-delete.vtt" srclang="en" label="English" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">Archive, Back up &amp; Delete: the same flow with a second copy on your backup drive.</figcaption></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Want every click with a screenshot? See the <a href="#archive-delete-tutorial" class="text-blue-600 dark:text-blue-400 hover:underline">step-by-step tutorial</a>. To clear a whole account instead of a selection, use the <a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">Settings route</a>.</p>
+        <article id="archive-delete-selected-emails" class="hp-task mv-anchor">
+          <h2 id="archive-delete-selected-emails-heading">How do I archive and delete selected emails from the server?</h2>
+          <p>Use Bulk Email Operations. You choose a year or a range of dates, see how many emails that is, and choose to save them and delete them from the server. This is Premium.</p>
+          <p>It is the quick way for a few years of email. For a whole account, <a href="/faq/backup-and-restore.html#archive-delete-settings">use Settings</a>.</p>
+          <p class="hp-more">Step by step: <a href="/help/select-and-bulk.html">Select many emails</a></p>
         </article>
 
-        <article id="archive-delete-settings" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="archive-delete-settings-heading">How do I archive and delete a whole account from Settings?</h2>
-
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Open <strong>Settings &rarr; Backup &amp; Restore &rarr; Archive &amp; delete</strong>. Two Premium jobs work on a whole account at a time: <strong>Archive, back up &amp; delete from server</strong> (vault and backup folder) and <strong>Archive &amp; delete from server</strong> (vault only). Press <strong>Set up</strong>, choose what to remove, read the summary, tick the confirmation and press <strong>Start</strong>.</p>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/en/settings-archive-delete.jpg" aria-label="Archive and delete a whole account from the server in Settings · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/en/settings-archive-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/en/settings-archive-delete.vtt" srclang="en" label="English" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">Archive &amp; delete from server in Settings: scope, summary, start, and the Vault keeps everything.</figcaption></figure>
-            <figure class="px-6 pb-5"><video controls="" playsinline="" preload="none" poster="/assets/help-media/en/settings-archive-backup-delete.jpg" aria-label="Archive, back up and delete a whole account from the server in Settings · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><source src="/assets/help-media/en/settings-archive-backup-delete.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/en/settings-archive-backup-delete.vtt" srclang="en" label="English" default=""></video><figcaption class="mt-2 text-sm text-slate-500 dark:text-slate-400">Archive, back up &amp; delete from server in Settings, with the backup folder as the second copy.</figcaption></figure>
-            <h3 class="text-base font-semibold px-6 pb-2">Why use Settings instead of selecting messages</h3>
-            <div class="px-6 pb-5"><ul class="list-disc pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed">
-              <li><strong>It scopes the whole account.</strong> Tick folders (or the whole account) and choose all dates, this year, last year, older than 2 years, or the years you pick. Nothing to select by hand.</li>
-              <li><strong>You see the cost first.</strong> The summary lists how many emails and how many megabytes, by folder and by year, how many are already in your vault or on your backup drive, what is left to download and, when you set a daily download limit or use Gmail, about how many days it will take.</li>
-              <li><strong>You choose the risk.</strong> Delete after everything is downloaded and checked (safest), or as each email is saved to free space as the job goes.</li>
-              <li><strong>You choose how it leaves the server.</strong> Move to Trash, or move to Trash and empty it. Emptying removes only the emails this job moved and leaves the rest of Trash alone.</li>
-              <li><strong>It runs in the background.</strong> Keep using MailVault while a progress panel follows the job. You can pause, resume or cancel, the job keeps running after a restart, and it waits for your daily limit or Gmail&rsquo;s limits instead of failing.</li>
-              <li><strong>Every copy is checked before an email is removed.</strong> Emails that fail the check stay on the server, and the panel lists why.</li>
-            </ul></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Good to know: emails with several labels are removed from all of them, and emails already in Trash are saved and left in Trash. For a quick clean-up of a few years, the <a href="#archive-delete-selected-emails" class="text-blue-600 dark:text-blue-400 hover:underline">bulk route</a> is faster. For a whole mailbox, Settings is the safer, more controllable way.</p>
+        <article id="archive-delete-settings" class="hp-task mv-anchor">
+          <h2 id="archive-delete-settings-heading">How do I archive and delete a whole account from Settings?</h2>
+          <p>Open Settings and turn on <strong>Show advanced settings</strong>. Under Backup &amp; Restore, open <strong>Archive &amp; delete</strong>. Choose the account, the folders and the dates. You see how many emails will go before you start. This is Premium.</p>
+          <p>The job runs in the background, also after a restart. It waits when your provider’s daily limit is reached.</p>
+          <p><a href="/faq/backup-and-restore.html#archive-delete-tutorial">See every step with pictures</a>.</p>
         </article>
 
-        <article id="archive-delete-tutorial" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="archive-delete-tutorial-heading">Step by step: archive and delete from the server, with screenshots</h2>
+        <article id="archive-delete-tutorial" class="hp-task mv-anchor">
+          <h2 id="archive-delete-tutorial-heading">Step by step: archive and delete from the server, with screenshots</h2>
+          <p>There are two ways, and both are Premium. <strong>Bulk Email Operations</strong> is quick for one year or a range of dates. <strong>Settings</strong> is better for a whole account, because you see a summary before you start.</p>
+          <details class="hp-fold"><summary>See every step with pictures</summary>
 
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">You need MailVault Premium. For the backup variants, set a backup folder first (<strong>Settings &rarr; Backup &amp; Restore &rarr; Backup Settings</strong>). The screenshots use MailVault&rsquo;s fictional demo mailbox.</p>
-            <h3 class="text-base font-semibold px-6 pb-2">Way 1: Bulk Email Operations</h3>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-6 text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p>You need MailVault Premium. For the backup variants, set a backup folder first (<strong>Settings &rarr; Backup &amp; Restore &rarr; Backup Settings</strong>). The screenshots use MailVault&rsquo;s fictional demo mailbox.</p>
+            <h3>Way 1: Bulk Email Operations</h3>
+            <div><ol>
               <li><p>Open the <strong>Server</strong> view of the account.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-server-list.webp"><img src="/assets/help-media/en/bulk-archive-delete-server-list.webp" width="1440" height="966" loading="lazy" decoding="async" alt="MailVault Server view of the demo account before archiving · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
               <li><p>Choose <strong>Select messages&hellip;</strong> in the list toolbar. <strong>Bulk Email Operations</strong> lists the years in the account.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-bulk-dialog.webp"><img src="/assets/help-media/en/bulk-archive-delete-bulk-dialog.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Bulk Email Operations dialog listing the years with their email counts · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
               <li><p>Pick a year. MailVault shows how many emails it selects.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-year-picked.webp"><img src="/assets/help-media/en/bulk-archive-delete-year-picked.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Bulk Email Operations with one year picked and its email count shown · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
@@ -383,8 +360,8 @@
               <li><p>Confirm. Progress runs in the corner of the window: downloading, verifying (and backing up), then deleting.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-progress.webp"><img src="/assets/help-media/en/bulk-archive-delete-progress.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Progress bubble while emails are archived · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
               <li><p>When it says <strong>Operation Complete</strong>, the Server count has dropped. Open the <strong>Vault</strong> view: the emails are still there.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-done.webp"><img src="/assets/help-media/en/bulk-archive-delete-done.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Operation Complete with the Server count reduced · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/bulk-archive-delete-vault.webp"><img src="/assets/help-media/en/bulk-archive-delete-vault.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Vault view listing the archived emails · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
             </ol></div>
-            <h3 class="text-base font-semibold px-6 pb-2">Way 2: Settings &rarr; Backup &amp; Restore &rarr; Archive &amp; delete</h3>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-6 text-slate-600 dark:text-slate-400 leading-relaxed">
+            <h3>Way 2: Settings &rarr; Backup &amp; Restore &rarr; Archive &amp; delete</h3>
+            <div><ol>
               <li><p>Open <strong>Settings</strong> and choose <strong>Backup &amp; Restore</strong>.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/settings-archive-delete-settings.webp"><img src="/assets/help-media/en/settings-archive-delete-settings.webp" width="1440" height="966" loading="lazy" decoding="async" alt="MailVault Settings dialog open · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
               <li><p>Open the <strong>Archive &amp; delete</strong> tab. Choose the account, then press <strong>Set up</strong> on <strong>Archive, back up &amp; delete from server</strong> or on <strong>Archive &amp; delete from server</strong>.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/settings-archive-delete-abd-section.webp"><img src="/assets/help-media/en/settings-archive-delete-abd-section.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Archive and delete tab with both jobs · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
               <li><p>Choose the folders to clear, or the whole account.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/settings-archive-delete-setup-folders.webp"><img src="/assets/help-media/en/settings-archive-delete-setup-folders.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Setup screen listing folders with checkboxes · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
@@ -395,62 +372,53 @@
               <li><p>The job runs in the background. Close Settings and follow the progress panel.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/settings-archive-delete-job-running.webp"><img src="/assets/help-media/en/settings-archive-delete-job-running.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Archive and delete tab saying a job is running · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/settings-archive-delete-progress.webp"><img src="/assets/help-media/en/settings-archive-delete-progress.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Progress panel following the job · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
               <li><p>When the panel says <strong>Finished</strong>, open the <strong>Vault</strong> view to see the emails, and the <strong>Server</strong> view to see that they are gone.</p><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/settings-archive-delete-job-complete.webp"><img src="/assets/help-media/en/settings-archive-delete-job-complete.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Progress panel saying the job finished · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/settings-archive-delete-vault.webp"><img src="/assets/help-media/en/settings-archive-delete-vault.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Vault view listing the archived emails · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure><figure class="mt-3"><a data-help-image="" aria-haspopup="dialog" href="/assets/help-media/en/settings-archive-delete-server-after.webp"><img src="/assets/help-media/en/settings-archive-delete-server-after.webp" width="1440" height="966" loading="lazy" decoding="async" alt="Server view with the emails removed · MailVault version 2.20.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture" title="MailVault version 2.20.0 en"><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.20.0 en</span></a></figure></li>
             </ol></div>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Settings has more control and a summary before you commit, which is why we recommend it for whole accounts. The bulk route is quicker for one year. Compare both in the <a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">Settings article</a>.</p>
+            <p>Settings has more control and a summary before you commit, which is why we recommend it for whole accounts. The bulk route is quicker for one year. Compare both in the <a href="#archive-delete-settings" class="text-blue-600 dark:text-blue-400 hover:underline">Settings article</a>.</p>
+        </details>
         </article>
 
-        <article id="backup-and-restore" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-5">How does backup and restore work?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              MailVault exports your emails as a ZIP archive containing all .eml files plus a <code class="bg-slate-100 dark:bg-slate-900 px-1.5 py-0.5 rounded text-sm">manifest.json</code> that maps emails to accounts by email address (not internal IDs), making backups portable across different installations. You can choose to export <strong>all emails</strong> or <strong>archived only</strong>. Importing is idempotent — if an email already exists locally, it won't be duplicated. If a backup contains emails for an account you haven't set up yet, MailVault creates it automatically (you just re-enter the password in Settings).
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/settings-backup-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/settings-backup-720.webp 720w, /screenshots/settings-backup-1440.webp 1440w, /screenshots/settings-backup-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/settings-backup-light-1440.webp" srcset="/screenshots/settings-backup-light-720.webp 720w, /screenshots/settings-backup-light-1440.webp 1440w, /screenshots/settings-backup-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault backup and restore settings with ZIP export, import, and MBOX export for Thunderbird or Apple Mail · MailVault version 2.16.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 en</span></a>
-            </figure>
+        <article id="backup-and-restore" class="hp-task mv-anchor">
+          <h2 id="help-section-5">How does backup and restore work?</h2>
+          <p>You can export your email as one ZIP file and import it on another computer. Emails that are already there are not added twice. If an account is missing, MailVault adds it and you type its password again. The import also replaces the settings of MailVault with the ones in the file.</p>
+          <p>You can also put a single deleted email back on the server.</p>
+          <p class="hp-more">Step by step: <a href="/help/restore.html">Restore or move email</a>, <a href="/help/import-mail.html">Import old email</a></p>
         </article>
 
-        <article id="backup-at-set-hours" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-6">Can I choose the hours automatic backups run?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              Yes, with <a href="/pricing.html" class="text-primary-500 hover:underline">Premium</a>. <strong>Settings &rarr; Backup &amp; Restore &rarr; Backup Schedule</strong> offers four frequencies: every hour, once a day, once a week, and <strong>At set hours</strong>. Choose At set hours and a grid of all 24 hours appears; tap the ones you want, say 07, 12 and 22, and MailVault backs up on the hour at each of them and never in between. Every frequency runs only while the app is idle, so a backup never starts under your hands.
-            </p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">
-              Set hours are meant for a vault or backup mirror on an external drive that something else already uses on its own schedule, Time Machine most often: pick the hours that drive is free. A selected hour that comes round while MailVault is busy is skipped rather than caught up later, so the next selected hour is the next attempt.
-            </p>
-            <figure class="px-6 pb-5">
-              <a data-help-image="" aria-haspopup="dialog" href="/screenshots/premium-backup-hours-light-2880.webp"><picture><source data-shot-dark="" media="(prefers-color-scheme: dark)" srcset="/screenshots/premium-backup-hours-720.webp 720w, /screenshots/premium-backup-hours-1440.webp 1440w, /screenshots/premium-backup-hours-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px"><img src="/screenshots/premium-backup-hours-light-1440.webp" srcset="/screenshots/premium-backup-hours-light-720.webp 720w, /screenshots/premium-backup-hours-light-1440.webp 1440w, /screenshots/premium-backup-hours-light-2880.webp 2880w" sizes="(max-width: 768px) 100vw, 640px" alt="MailVault backup schedule set to At set hours, with 07, 12 and 22 picked in the 24-hour grid · MailVault version 2.16.0 en" class="rounded-lg shadow border border-slate-200 dark:border-slate-700 w-full" width="1440" height="928" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 en</span></a>
-            </figure>
+        <article id="backup-at-set-hours" class="hp-task mv-anchor">
+          <h2 id="help-section-6">Can I choose the hours automatic backups run?</h2>
+          <p>Yes, with Premium. You can back up every hour, every day, every week, or only at the hours you choose. MailVault starts when you are not using it. If it is busy at a chosen hour, it waits for the next chosen hour.</p>
+          <p class="hp-more">Step by step: <a href="/help/backup.html">Back up your email</a></p>
         </article>
 
-        <article id="records-archive" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-7">How do I keep an archive of email I must keep by law?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">From the next version, planned for January 2027, MailVault can keep a <strong>Records archive</strong> for an account: every email saved to the backup folder gets a line in a log, and is locked until the end of the period you set. It needs a backup folder, a computer and <a href="/pricing.html" class="text-primary-500 hover:underline">Premium</a>.</p>
-            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed"><li>Open <strong>Settings → Backup &amp; Restore</strong>, turn on <strong>Show advanced settings</strong> and choose <strong>Backup Schedule</strong>.</li><li>Open the account, turn on <strong>Archive mode</strong>, then <strong>Keep records</strong>.</li><li>Print the recovery code, type its last four characters and press <strong>Start keeping records</strong>.</li><li>Enter the years under <strong>Keep emails for (years)</strong>. Ask your tax adviser which period applies to you.</li></ol></div>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/records-settings-light-1440.webp"><picture><img src="/screenshots/records-settings-light-1440.webp" srcset="/screenshots/records-settings-light-720.webp 720w, /screenshots/records-settings-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="838" loading="lazy" decoding="async" alt="Records archive settings for one account, with Keep records on, a period of 10 years and a legal hold · MailVault version 2.28.2 en" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 en</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">MailVault is not certified for any law or standard, and mail that was deleted on the server before the first backup is not in the archive.</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/blog/tamper-evident-email-archive.html" class="text-primary-500 hover:underline">The whole setup with screenshots</a></p>
+        <article id="records-archive" class="hp-task mv-anchor">
+          <h2 id="help-section-7">How do I keep an archive of email I must keep by law?</h2>
+            <p>From the next version, planned for January 2027, MailVault can keep a <strong>Records archive</strong> for an account: every email saved to the backup folder gets a line in a log, and is locked until the end of the period you set. It needs a backup folder, a computer and <a href="/pricing.html" class="text-primary-500 hover:underline">Premium</a>.</p>
+            <div><ol><li>Open <strong>Settings → Backup &amp; Restore</strong>, turn on <strong>Show advanced settings</strong> and choose <strong>Backup Schedule</strong>.</li><li>Open the account, turn on <strong>Archive mode</strong>, then <strong>Keep records</strong>.</li><li>Print the recovery code, type its last four characters and press <strong>Start keeping records</strong>.</li><li>Enter the years under <strong>Keep emails for (years)</strong>. Ask your tax adviser which period applies to you.</li></ol></div>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/records-settings-light-1440.webp"><picture><img src="/screenshots/records-settings-light-1440.webp" srcset="/screenshots/records-settings-light-720.webp 720w, /screenshots/records-settings-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="838" loading="lazy" decoding="async" alt="Records archive settings for one account, with Keep records on, a period of 10 years and a legal hold · MailVault version 2.28.2 en" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 en</span></a></figure>
+            <p>MailVault is not certified for any law or standard, and mail that was deleted on the server before the first backup is not in the archive.</p>
+            <p><a href="/blog/tamper-evident-email-archive.html" class="text-primary-500 hover:underline">The whole setup with screenshots</a></p>
         </article>
 
-        <article id="prove-archive-unchanged" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-8">How can I prove that an archived email was not changed?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">With a records archive, coming in the next version, press <strong>Check archive</strong>. MailVault reads every email on the drive and compares its fingerprint with the log. A changed, missing or added file is named. The check also runs by itself once a month, and <strong>Save a report</strong> keeps the result as a file.</p>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/records-check-light-1440.webp"><picture><img src="/screenshots/records-check-light-1440.webp" srcset="/screenshots/records-check-light-720.webp 720w, /screenshots/records-check-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="372" loading="lazy" decoding="async" alt="Check archive with the result that all emails are unchanged · MailVault version 2.28.2 en" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 en</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Enter the recovery code for the strongest proof: MailVault then also tests the seals of the log. An outside timestamp, once a day, is optional. A person with full rights on the computer can still delete files, but the check shows it.</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/blog/tamper-evident-email-archive.html#check" class="text-primary-500 hover:underline">What the check finds, with screenshots</a></p>
+        <article id="prove-archive-unchanged" class="hp-task mv-anchor">
+          <h2 id="help-section-8">How can I prove that an archived email was not changed?</h2>
+            <p>With a records archive, coming in the next version, press <strong>Check archive</strong>. MailVault reads every email on the drive and compares its fingerprint with the log. A changed, missing or added file is named. The check also runs by itself once a month, and <strong>Save a report</strong> keeps the result as a file.</p>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/records-check-light-1440.webp"><picture><img src="/screenshots/records-check-light-1440.webp" srcset="/screenshots/records-check-light-720.webp 720w, /screenshots/records-check-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="372" loading="lazy" decoding="async" alt="Check archive with the result that all emails are unchanged · MailVault version 2.28.2 en" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 en</span></a></figure>
+            <p>Enter the recovery code for the strongest proof: MailVault then also tests the seals of the log. An outside timestamp, once a day, is optional. A person with full rights on the computer can still delete files, but the check shows it.</p>
+            <p><a href="/blog/tamper-evident-email-archive.html#check" class="text-primary-500 hover:underline">What the check finds, with screenshots</a></p>
         </article>
 
-        <article id="encrypt-records-archive" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-9">Can I protect the archive on my backup drive with a password?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Yes, from the next version on, for an account with a records archive. Press <strong>Set a password</strong>. Each email is then encrypted as its own OpenPGP file, and so is the log. Backups go on without asking; you need the password or the recovery code to list, export or restore emails.</p>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/records-password-light-1440.webp"><picture><img src="/screenshots/records-password-light-1440.webp" srcset="/screenshots/records-password-light-720.webp 720w, /screenshots/records-password-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1270" loading="lazy" decoding="async" alt="Window for encrypting the archive, with two password fields and the recovery code · MailVault version 2.28.2 en" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 en</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">Without the password and the recovery code nobody can open the emails again, not even we. Encryption cannot be switched off later, and it does not cover the mail on your computer or the saved contacts.</p>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/blog/tamper-evident-email-archive.html#password" class="text-primary-500 hover:underline">What is encrypted and what is not</a></p>
+        <article id="encrypt-records-archive" class="hp-task mv-anchor">
+          <h2 id="help-section-9">Can I protect the archive on my backup drive with a password?</h2>
+            <p>Yes, from the next version on, for an account with a records archive. Press <strong>Set a password</strong>. Each email is then encrypted as its own OpenPGP file, and so is the log. Backups go on without asking; you need the password or the recovery code to list, export or restore emails.</p>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/records-password-light-1440.webp"><picture><img src="/screenshots/records-password-light-1440.webp" srcset="/screenshots/records-password-light-720.webp 720w, /screenshots/records-password-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1270" loading="lazy" decoding="async" alt="Window for encrypting the archive, with two password fields and the recovery code · MailVault version 2.28.2 en" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 en</span></a></figure>
+            <p>Without the password and the recovery code nobody can open the emails again, not even we. Encryption cannot be switched off later, and it does not cover the mail on your computer or the saved contacts.</p>
+            <p><a href="/blog/tamper-evident-email-archive.html#password" class="text-primary-500 hover:underline">What is encrypted and what is not</a></p>
         </article>
 
-        <article id="export-for-auditor" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
-          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-10">How do I give an auditor some of my archived emails?</h2>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">In a records archive, coming in the next version, press <strong>Export for an auditor</strong>. Choose dates, words or folders, press <strong>Find emails</strong>, untick what does not belong and export. You get a ZIP with the emails as .eml files, a list with their fingerprints and the last check report. The files in it are not encrypted.</p>
-            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/records-export-light-1440.webp"><picture><img src="/screenshots/records-export-light-1440.webp" srcset="/screenshots/records-export-light-720.webp 720w, /screenshots/records-export-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1778" loading="lazy" decoding="async" alt="Export window with dates, words, folders and a ticked list of 62 emails · MailVault version 2.28.2 en" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 en</span></a></figure>
-            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/blog/tamper-evident-email-archive.html#export" class="text-primary-500 hover:underline">The export step by step</a></p>
+        <article id="export-for-auditor" class="hp-task mv-anchor">
+          <h2 id="help-section-10">How do I give an auditor some of my archived emails?</h2>
+            <p>In a records archive, coming in the next version, press <strong>Export for an auditor</strong>. Choose dates, words or folders, press <strong>Find emails</strong>, untick what does not belong and export. You get a ZIP with the emails as .eml files, a list with their fingerprints and the last check report. The files in it are not encrypted.</p>
+            <figure><a data-help-image="" aria-haspopup="dialog" href="/screenshots/records-export-light-1440.webp"><picture><img src="/screenshots/records-export-light-1440.webp" srcset="/screenshots/records-export-light-720.webp 720w, /screenshots/records-export-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1778" loading="lazy" decoding="async" alt="Export window with dates, words, folders and a ticked list of 62 emails · MailVault version 2.28.2 en" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 en"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 en</span></a></figure>
+            <p><a href="/blog/tamper-evident-email-archive.html#export" class="text-primary-500 hover:underline">The export step by step</a></p>
         </article>
 
       </div>

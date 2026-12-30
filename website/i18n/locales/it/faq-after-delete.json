@@ -52,6 +52,5 @@
   "9645291f6ad2": "Riquadro di lettura dopo l’eliminazione: è aperta l’email non letta successiva, più in basso",
   "271ba1f06f53": "Dopo aver eliminato un’email: Seleziona l'email non letta precedente",
   "0b84c3284a71": "Preferenze di posta, Eliminazione, con l’opzione Seleziona l'email non letta precedente selezionata, con il suo esempio",
-  "d053a51233d5": "Riquadro di lettura dopo l’eliminazione: è aperta l’email non letta precedente, più in alto",
-  "2f1a927bc350": "Sì. Scegli come in Impostazioni > Preferenze di posta > Comportamento > Eliminazione, nel menu \"Quando un'email viene eliminata\". Non selezionare nulla (predefinito) chiude il riquadro di lettura. Seleziona l'email successiva apre l’email sotto quella eliminata e Seleziona l'email precedente apre quella sopra, e ognuna segna come letta l’email che apre. Seleziona l'email non letta successiva e Seleziona l'email non letta precedente aprono l’email non letta più vicina sotto o sopra e, se non ne resta nessuna, si apre l’email più vicina. Resta nello stesso account mantiene la scelta nell’account dell’email eliminata negli elenchi che riuniscono più account, come Tutte le caselle."
+  "d053a51233d5": "Riquadro di lettura dopo l’eliminazione: è aperta l’email non letta precedente, più in alto"
 }

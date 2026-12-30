@@ -100,14 +100,15 @@ if [[ -f "$ROOT/scripts/apply-release-pending.mjs" ]]; then
   echo "  website release-pending copy and pricing catalog → applied for $NEW"
 fi
 
-# The help pages are live (`liveFrom` in website/src/help/map.json): build them again from their source.
-echo "  website/help            → $(cd "$ROOT" && node scripts/build-help.mjs "$NEW")"
-
 # ── Homepage JSON-LD and the locale pages built from it ──
 # Locale homepages copy these two values, and a test compares them byte for byte.
 sed -i '' 's/"softwareVersion": *"[^"]*"/"softwareVersion": "'"$NEW"'"/; s/"datePublished": *"[^"]*"/"datePublished": "'"$TODAY"'"/' "$ROOT/website/index.html"
 cp "$ROOT/website/index.html" "$ROOT/index.html"
 node "$ROOT/website/i18n/i18n.mjs" build
+
+# The help pages are live (`liveFrom` in website/src/help/map.json): build them again from their source,
+# after the FAQ pages whose header and footer they take.
+echo "  website/help            → $(cd "$ROOT" && node scripts/build-help.mjs "$NEW")"
 
 # ── Verify all files are consistent ──
 ERRORS=0
