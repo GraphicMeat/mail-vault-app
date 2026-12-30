@@ -449,6 +449,8 @@
   "common.folderCount_one": "{{count}} dossier",
   "common.folderCount_other": "{{count}} dossiers",
   "common.from": "De",
+  "common.rangeFrom": "Début",
+  "common.rangeTo": "Fin",
   "common.messageCount_one": "{{count}} message",
   "common.messageCount_other": "{{count}} messages",
   "common.maximize": "Agrandir",

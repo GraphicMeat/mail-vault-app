@@ -449,6 +449,8 @@
   "common.folderCount_one": "{{count}} 个文件夹",
   "common.folderCount_other": "{{count}} 个文件夹",
   "common.from": "发件人",
+  "common.rangeFrom": "开始",
+  "common.rangeTo": "结束",
   "common.messageCount_one": "{{count}} 条消息",
   "common.messageCount_other": "{{count}} 条消息",
   "common.maximize": "最大化",

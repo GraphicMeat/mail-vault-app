@@ -157,8 +157,8 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
           </div>
         </div>
         <div className="flex justify-between mt-1 text-[10px] text-mail-text-muted">
-          <span>{t('common.from')}</span>
-          <span>{t('common.to')}</span>
+          <span>{t('common.rangeFrom')}</span>
+          <span>{t('common.rangeTo')}</span>
         </div>
       </div>}
 

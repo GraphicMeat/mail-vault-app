@@ -449,6 +449,8 @@
   "common.folderCount_one": "{{count}} cartella",
   "common.folderCount_other": "{{count}} cartelle",
   "common.from": "Da",
+  "common.rangeFrom": "Inizio",
+  "common.rangeTo": "Fine",
   "common.messageCount_one": "{{count}} messaggio",
   "common.messageCount_other": "{{count}} messaggi",
   "common.maximize": "Ingrandisci",

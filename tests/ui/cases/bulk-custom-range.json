@@ -1,0 +1,47 @@
+{
+  "title": "Bulk selection offers a date range with a start and an end",
+  "covers": {
+    "src/components/BulkOperationsModal.jsx": "15-427595ed7f36dc67d874"
+  },
+  "desktop": {
+    "route": "panel=dates",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Bulk Email Operations\")",
+        "action": "click"
+      },
+      {
+        "selector": "button:has-text(\"Custom Range\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "button[aria-label=\"To\"]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "panel=dates",
+    "steps": [
+      {
+        "selector": "dialog.desk-sheet >> text=\"Date range\"",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet input[type=date] >> nth=0",
+        "action": "fill",
+        "value": "2020-01-01"
+      },
+      {
+        "selector": "dialog.desk-sheet input[type=date] >> nth=1",
+        "action": "fill",
+        "value": "2020-12-31"
+      }
+    ],
+    "expect": {
+      "selector": "dialog.desk-sheet input[type=date] >> nth=1",
+      "state": "value",
+      "value": "2020-12-31"
+    }
+  }
+}

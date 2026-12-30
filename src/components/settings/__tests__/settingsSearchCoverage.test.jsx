@@ -84,7 +84,7 @@ const ALLOWLIST = new Set([
   'settings.storage.account', 'settings.storage.action', 'settings.storage.olderThan',
   'settings.accounts.aliases.addName', // the add-alias row's optional name, found as settings.accounts.aliases.addAddress
   // generic reused strings, too generic to be a distinguishing search result
-  'settings.appearance.custom', 'common.from', 'common.folder', 'workspace.selectMessage',
+  'settings.appearance.custom', 'common.from', 'common.rangeFrom', 'common.folder', 'workspace.selectMessage',
   'premium.list.included', 'premium.list.locked', 'premium.list.title',
   'settings.accounts.preferences', // SettingsTabs group aria-label, not a setting
   'settings.accounts.accounts', // the account list's own name (a list that does not reorder), not a setting
@@ -113,7 +113,7 @@ const ALLOWLIST = new Set([
   // ViewPreviewView.jsx, shared with the phone since it moved out of
   // components/ViewEditor.jsx): they describe one saved view, not the app; the
   // Views page itself is indexed (views.section, views.new, views.showTimeline)
-  'views.name', 'views.icon', 'views.senderRules.clearKeptOut', 'views.filter.within', 'common.to',
+  'views.name', 'views.icon', 'views.senderRules.clearKeptOut', 'views.filter.within', 'common.rangeTo',
   'views.filter.accounts', 'views.filter.group', 'views.filter.sort', 'views.filter.direction', 'views.filter.op',
   'views.filter.query', 'views.filter.sender', 'views.filter.recipient', 'views.filter.notRecipient', 'views.filter.tags', 'views.preview.title',
 ]);

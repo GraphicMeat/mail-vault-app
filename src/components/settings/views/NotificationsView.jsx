@@ -241,18 +241,18 @@ export function NotificationsView({ enabled, onEnabled, enabledBusy = false, sho
                               </div>
                               {acctConfig.quietHours?.enabled && (
                                 <div className="flex items-center gap-2 mt-2">
-                                  <span className="text-xs text-mail-text-muted">{t('common.from')}</span>
+                                  <span className="text-xs text-mail-text-muted">{t('common.rangeFrom')}</span>
                                   <input
                                     type="time"
-                                    aria-label={`${t('notifyPolicy.quietHours.title')}: ${t('common.from')}`}
+                                    aria-label={`${t('notifyPolicy.quietHours.title')}: ${t('common.rangeFrom')}`}
                                     value={acctConfig.quietHours?.start || DEFAULT_QUIET_HOURS.start}
                                     onChange={(e) => onAccountQuietHours(account.id, { ...acctConfig.quietHours, start: e.target.value })}
                                     className="px-2 py-1 bg-mail-bg border border-mail-border rounded text-sm text-mail-text"
                                   />
-                                  <span className="text-xs text-mail-text-muted">{t('common.to')}</span>
+                                  <span className="text-xs text-mail-text-muted">{t('common.rangeTo')}</span>
                                   <input
                                     type="time"
-                                    aria-label={`${t('notifyPolicy.quietHours.title')}: ${t('common.to')}`}
+                                    aria-label={`${t('notifyPolicy.quietHours.title')}: ${t('common.rangeTo')}`}
                                     value={acctConfig.quietHours?.end || DEFAULT_QUIET_HOURS.end}
                                     onChange={(e) => onAccountQuietHours(account.id, { ...acctConfig.quietHours, end: e.target.value })}
                                     className="px-2 py-1 bg-mail-bg border border-mail-border rounded text-sm text-mail-text"

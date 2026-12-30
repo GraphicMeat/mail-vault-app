@@ -64,6 +64,7 @@ const workflowPages = {
     'blog/how-to-check-email-backup.html',
     'blog/leave-email-provider-safely.html',
     'blog/open-email-archive-without-mailvault.html',
+    'blog/tamper-evident-email-archive.html',
     'blog/unplug-email-backup-drive.html',
     'blog/local-email-storage-vs-cloud-email.html',
     'blog/private-email-archive-for-mac.html',

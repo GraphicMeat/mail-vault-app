@@ -449,6 +449,8 @@
   "common.folderCount_one": "{{count}} carpeta",
   "common.folderCount_other": "{{count}} carpetas",
   "common.from": "De",
+  "common.rangeFrom": "Desde",
+  "common.rangeTo": "Hasta",
   "common.messageCount_one": "{{count}} mensaje",
   "common.messageCount_other": "{{count}} mensajes",
   "common.maximize": "Maximizar",

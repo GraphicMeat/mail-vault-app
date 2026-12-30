@@ -449,6 +449,8 @@
   "common.folderCount_one": "{{count}} pasta",
   "common.folderCount_other": "{{count}} pastas",
   "common.from": "De",
+  "common.rangeFrom": "Início",
+  "common.rangeTo": "Fim",
   "common.messageCount_one": "{{count}} mensagem",
   "common.messageCount_other": "{{count}} mensagens",
   "common.maximize": "Maximizar",

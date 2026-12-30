@@ -31,9 +31,9 @@ describe('FAQ hub and topic pages', () => {
     const all = ORIGINAL_TOPICS.flatMap(t => questionsIn(topic(t)));
     // 23 from the original single-page FAQ, plus later answers including
     // iCloud, adding an Outlook.com account over IMAP, the phone set-up and the Hotmail / Outlook
-    // inbox-full and what-opens-after-delete answers, across the six original topics; new topics have separate coverage below.
-    expect(all.length).toBe(44);
-    expect(new Set(all).size).toBe(44);
+    // inbox-full and what-opens-after-delete answers and the four on the records archive, across the six original topics; new topics have separate coverage below.
+    expect(all.length).toBe(48);
+    expect(new Set(all).size).toBe(48);
   });
 
   it('parses every FAQ JSON-LD block in every locale', () => {

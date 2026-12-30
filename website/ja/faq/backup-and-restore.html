@@ -134,6 +134,38 @@
         "@type": "Answer",
         "text": "はい、Premium で使えます。設定 → バックアップと復元 → バックアップのスケジュールには 4 つの頻度があります。1 時間ごと、1 日 1 回、週 1 回、そして指定した時刻です。「指定した時刻」を選ぶと 24 時間すべてのグリッドが表示されるので、必要な時刻、たとえば 07、12、22 を選びます。MailVault はその各時刻の正時にバックアップし、その間には実行しません。どの頻度もアプリがアイドル状態のときだけ実行されるので、作業中にバックアップが始まることはありません。 指定した時刻は、Time Machine など別のものが独自のスケジュールで使っている外付けドライブ上の保管庫やバックアップミラーのための機能です。そのドライブが空いている時刻を選んでください。選んだ時刻が来たときに MailVault が処理中だった場合、その回は後から埋め合わせずに見送られ、次の実行は次に選んだ時刻になります。"
       }
+    },
+    {
+      "@type": "Question",
+      "name": "法律で保存が必要なメールは、どう保管すればよいですか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "2027 年 1 月に予定している次のバージョンから、MailVault はアカウントごとに証明付きアーカイブを作れます。バックアップフォルダに保存したメールはすべて記録に 1 行が加わり、決めた期間が終わるまで削除できなくなります。バックアップフォルダ、パソコン、Premium が必要です。設定 → バックアップと復元を開き、詳細設定を表示をオンにして、バックアップのスケジュールを選びます。アカウントを開き、アーカイブモードをオンにしてから、記録を残すをオンにします。リカバリーコードを印刷し、最後の 4 文字を入力して、記録を始めるを押します。メールの保存期間（年）に年数を入れます。必要な期間は税理士に確認してください。MailVault は、どの法律や規格についても認証を受けていません。最初のバックアップより前にサーバーで削除されたメールは、アーカイブにありません。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "保管したメールが変更されていないことを、どう証明できますか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "次のバージョンで加わる証明付きアーカイブで、アーカイブを検査を押します。MailVault はドライブ上のメールをすべて読み、指紋を記録と比べます。変更された、欠けている、または追加されたファイルが示されます。検査は月に一度、自動でも行われます。レポートを保存で、結果をファイルに残せます。最も強い証明には、リカバリーコードを入力します。MailVault は記録の封印も検査します。1 日に一度の外部タイムスタンプは任意です。パソコンの全権限を持つ人はそれでもファイルを削除できますが、検査でわかります。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "バックアップドライブのアーカイブをパスワードで保護できますか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "はい。次のバージョンから、証明付きアーカイブのあるアカウントで使えます。パスワードを設定を押すと、メールは 1 通ずつ別々の OpenPGP ファイルとして暗号化され、記録も暗号化されます。バックアップは何も尋ねずに続きます。メールの一覧、書き出し、復元には、パスワードかリカバリーコードが必要です。パスワードもリカバリーコードもなければ、誰もメールを開けません。私たちにも開けません。暗号化はあとからオフにできず、パソコン内のメールと保存した連絡先は対象外です。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "保管したメールの一部を監査担当者に渡すには、どうすればよいですか？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "次のバージョンで加わる証明付きアーカイブで、監査用に書き出すを押します。日付、単語、フォルダを選び、メールを探すを押し、不要なもののチェックを外して書き出します。できあがる ZIP には、.eml ファイルのメール、指紋の一覧、最後の検査レポートが入ります。中のファイルは暗号化されていません。"
+      }
     }
   ]
 }
@@ -228,7 +260,7 @@
 <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
 
   <!-- Content -->
-  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>ヘルプのトピック</summary><nav aria-label="ヘルプセンターのトピック"><a href="/ja/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVaultヘルプ</a><a href="/ja/faq/getting-started.html">はじめに</a><a href="/ja/faq/storage-and-vault.html">保存場所と保管庫</a><a href="/ja/faq/providers.html">メールプロバイダ</a><a href="/ja/faq/backup-and-restore.html" aria-current="page">バックアップと復元</a><a href="/ja/faq/explorer-and-insights.html">Explorerとメール分析</a><a href="/ja/faq/scheduled-send.html">送信の予約</a><a href="/ja/faq/premium.html">無料版とPremium</a><a href="/ja/faq/your-questions.html">皆さまからのご質問</a><a href="/ja/faq/troubleshooting.html">トラブルシューティング</a><a href="/ja/docs.html#guides" class="mv-help-divider">実践ガイド</a><a href="/ja/docs.html#articles">記事</a><a href="/ja/features.html">機能リファレンス</a><a href="/changelog.html">リリースノート</a></nav><div class="mv-help-version"><div>バージョン <span translate="no">2.25.0</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>ヘルプのトピック</summary><nav aria-label="ヘルプセンターのトピック"><a href="/ja/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVaultヘルプ</a><a href="/ja/faq/getting-started.html">はじめに</a><a href="/ja/faq/storage-and-vault.html">保存場所と保管庫</a><a href="/ja/faq/providers.html">メールプロバイダ</a><a href="/ja/faq/backup-and-restore.html" aria-current="page">バックアップと復元</a><a href="/ja/faq/explorer-and-insights.html">Explorerとメール分析</a><a href="/ja/faq/scheduled-send.html">送信の予約</a><a href="/ja/faq/premium.html">無料版とPremium</a><a href="/ja/faq/your-questions.html">皆さまからのご質問</a><a href="/ja/faq/troubleshooting.html">トラブルシューティング</a><a href="/ja/docs.html#guides" class="mv-help-divider">実践ガイド</a><a href="/ja/docs.html#articles">記事</a><a href="/ja/features.html">機能リファレンス</a><a href="/changelog.html">リリースノート</a></nav><div class="mv-help-version"><div>バージョン <span translate="no">2.28.2</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content">
     <div class="mv-wrap mv-directory">
 
       <nav aria-label="パンくずリスト" class="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -241,7 +273,7 @@
         </ol>
       </nav>
 
-      <h1 class="text-4xl font-bold mb-2">バックアップと復元</h1><!-- help-intro:start --><form class="mv-help-search" action="/ja/docs.html" method="get" role="search"><label for="help-q">ドキュメント、よくある質問、記事を検索</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="すべてのガイドと回答を検索" required><button type="submit">検索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>このページの内容</summary><ul><li><a href="#help-section-1">MailVaultはどのようにメールをバックアップしますか？</a></li><li><a href="#help-section-2">メールをアーカイブすると何が起きますか？</a></li><li><a href="#help-section-3">アーカイブしてサーバーから削除すると何が起きますか？</a></li><li><a href="#help-section-4">サーバーからメールを削除するとどうなりますか？</a></li><li><a href="#hotmail-outlook-inbox-full-heading">Hotmail の受信トレイがいっぱい、Outlook の受信トレイがいっぱい？ メールをローカルにアーカイブして容量を空けるには</a></li><li><a href="#archive-delete-selected-emails-heading">選択したメールをアーカイブしてサーバーから削除するにはどうすればよいですか？</a></li><li><a href="#archive-delete-settings-heading">アカウント全体を設定からアーカイブしてサーバーから削除するにはどうすればよいですか？</a></li><li><a href="#archive-delete-tutorial-heading">手順で見る：アーカイブしてサーバーから削除する（スクリーンショット付き）</a></li><li><a href="#help-section-5">バックアップと復元はどのように動作しますか？</a></li><li><a href="#help-section-6">自動バックアップを実行する時刻を選べますか？</a></li></ul></details><!-- help-contents:end -->
+      <h1 class="text-4xl font-bold mb-2">バックアップと復元</h1><!-- help-intro:start --><form class="mv-help-search" action="/ja/docs.html" method="get" role="search"><label for="help-q">ドキュメント、よくある質問、記事を検索</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="すべてのガイドと回答を検索" required><button type="submit">検索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>このページの内容</summary><ul><li><a href="#help-section-1">MailVaultはどのようにメールをバックアップしますか？</a></li><li><a href="#help-section-2">メールをアーカイブすると何が起きますか？</a></li><li><a href="#help-section-3">アーカイブしてサーバーから削除すると何が起きますか？</a></li><li><a href="#help-section-4">サーバーからメールを削除するとどうなりますか？</a></li><li><a href="#hotmail-outlook-inbox-full-heading">Hotmail の受信トレイがいっぱい、Outlook の受信トレイがいっぱい？ メールをローカルにアーカイブして容量を空けるには</a></li><li><a href="#archive-delete-selected-emails-heading">選択したメールをアーカイブしてサーバーから削除するにはどうすればよいですか？</a></li><li><a href="#archive-delete-settings-heading">アカウント全体を設定からアーカイブしてサーバーから削除するにはどうすればよいですか？</a></li><li><a href="#archive-delete-tutorial-heading">手順で見る：アーカイブしてサーバーから削除する（スクリーンショット付き）</a></li><li><a href="#help-section-5">バックアップと復元はどのように動作しますか？</a></li><li><a href="#help-section-6">自動バックアップを実行する時刻を選べますか？</a></li><li><a href="#help-section-7">法律で保存が必要なメールは、どう保管すればよいですか？</a></li><li><a href="#help-section-8">保管したメールが変更されていないことを、どう証明できますか？</a></li><li><a href="#help-section-9">バックアップドライブのアーカイブをパスワードで保護できますか？</a></li><li><a href="#help-section-10">保管したメールの一部を監査担当者に渡すには、どうすればよいですか？</a></li></ul></details><!-- help-contents:end -->
       <p class="text-slate-500 dark:text-slate-400 mb-10">MailVaultがメールをどうアーカイブするのか、アーカイブしてから削除するとサーバー側のコピーはどうなるのか、自動バックアップがいつ実行されるのか、保管庫を書き出して読み戻す方法。</p>
 
       <div class="space-y-4">
@@ -389,6 +421,38 @@
             </figure>
         </article>
 
+        <article id="records-archive" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-7">法律で保存が必要なメールは、どう保管すればよいですか？</h2>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">2027 年 1 月に予定している次のバージョンから、MailVault はアカウントごとに<strong>証明付きアーカイブ</strong>を作れます。バックアップフォルダに保存したメールはすべて記録に 1 行が加わり、決めた期間が終わるまで削除できなくなります。バックアップフォルダ、パソコン、<a href="/ja/pricing.html" class="text-primary-500 hover:underline">Premium</a> が必要です。</p>
+            <div class="px-6 pb-5"><ol class="list-decimal pl-6 space-y-2 text-slate-600 dark:text-slate-400 leading-relaxed"><li><strong>設定 → バックアップと復元</strong>を開き、<strong>詳細設定を表示</strong>をオンにして、<strong>バックアップのスケジュール</strong>を選びます。</li><li>アカウントを開き、<strong>アーカイブモード</strong>をオンにしてから、<strong>記録を残す</strong>をオンにします。</li><li>リカバリーコードを印刷し、最後の 4 文字を入力して、<strong>記録を始める</strong>を押します。</li><li><strong>メールの保存期間（年）</strong>に年数を入れます。必要な期間は税理士に確認してください。</li></ol></div>
+            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-settings-light-1440.webp"><picture><img src="/screenshots/ja/records-settings-light-1440.webp" srcset="/screenshots/ja/records-settings-light-720.webp 720w, /screenshots/ja/records-settings-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="838" loading="lazy" decoding="async" alt="あるアカウントの証明付きアーカイブの設定。記録はオン、期間は 10 年、削除の凍結もオン · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">MailVault は、どの法律や規格についても認証を受けていません。最初のバックアップより前にサーバーで削除されたメールは、アーカイブにありません。</p>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/ja/blog/tamper-evident-email-archive.html" class="text-primary-500 hover:underline">設定の全手順（画面付き）</a></p>
+        </article>
+
+        <article id="prove-archive-unchanged" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-8">保管したメールが変更されていないことを、どう証明できますか？</h2>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">次のバージョンで加わる証明付きアーカイブで、<strong>アーカイブを検査</strong>を押します。MailVault はドライブ上のメールをすべて読み、指紋を記録と比べます。変更された、欠けている、または追加されたファイルが示されます。検査は月に一度、自動でも行われます。<strong>レポートを保存</strong>で、結果をファイルに残せます。</p>
+            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-check-light-1440.webp"><picture><img src="/screenshots/ja/records-check-light-1440.webp" srcset="/screenshots/ja/records-check-light-720.webp 720w, /screenshots/ja/records-check-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="372" loading="lazy" decoding="async" alt="アーカイブの検査。すべてのメールに変更なしという結果 · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">最も強い証明には、リカバリーコードを入力します。MailVault は記録の封印も検査します。1 日に一度の外部タイムスタンプは任意です。パソコンの全権限を持つ人はそれでもファイルを削除できますが、検査でわかります。</p>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/ja/blog/tamper-evident-email-archive.html#check" class="text-primary-500 hover:underline">検査で見つかるもの（画面付き）</a></p>
+        </article>
+
+        <article id="encrypt-records-archive" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-9">バックアップドライブのアーカイブをパスワードで保護できますか？</h2>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">はい。次のバージョンから、証明付きアーカイブのあるアカウントで使えます。<strong>パスワードを設定</strong>を押すと、メールは 1 通ずつ別々の OpenPGP ファイルとして暗号化され、記録も暗号化されます。バックアップは何も尋ねずに続きます。メールの一覧、書き出し、復元には、パスワードかリカバリーコードが必要です。</p>
+            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-password-light-1440.webp"><picture><img src="/screenshots/ja/records-password-light-1440.webp" srcset="/screenshots/ja/records-password-light-720.webp 720w, /screenshots/ja/records-password-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1270" loading="lazy" decoding="async" alt="アーカイブを暗号化するウィンドウ。パスワード欄が 2 つとリカバリーコード · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">パスワードもリカバリーコードもなければ、誰もメールを開けません。私たちにも開けません。暗号化はあとからオフにできず、パソコン内のメールと保存した連絡先は対象外です。</p>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/ja/blog/tamper-evident-email-archive.html#password" class="text-primary-500 hover:underline">暗号化されるもの、されないもの</a></p>
+        </article>
+
+        <article id="export-for-auditor" class="mv-anchor rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+          <h2 class="text-lg font-semibold px-6 pt-6 pb-2" id="help-section-10">保管したメールの一部を監査担当者に渡すには、どうすればよいですか？</h2>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5">次のバージョンで加わる証明付きアーカイブで、<strong>監査用に書き出す</strong>を押します。日付、単語、フォルダを選び、<strong>メールを探す</strong>を押し、不要なもののチェックを外して書き出します。できあがる ZIP には、.eml ファイルのメール、指紋の一覧、最後の検査レポートが入ります。中のファイルは暗号化されていません。</p>
+            <figure class="px-6 pb-5"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ja/records-export-light-1440.webp"><picture><img src="/screenshots/ja/records-export-light-1440.webp" srcset="/screenshots/ja/records-export-light-720.webp 720w, /screenshots/ja/records-export-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1778" loading="lazy" decoding="async" alt="書き出しのウィンドウ。日付、単語、フォルダと、チェックの付いた 62 通のメールの一覧 · MailVault version 2.28.2 ja" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ja"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ja</span></a></figure>
+            <p class="text-slate-600 dark:text-slate-400 leading-relaxed px-6 pb-5"><a href="/ja/blog/tamper-evident-email-archive.html#export" class="text-primary-500 hover:underline">書き出しの手順</a></p>
+        </article>
+
       </div>
 
       <p class="mt-12 text-sm">
@@ -408,7 +472,7 @@
         </div>
       </div>
     </div>
-  <!-- help-demo:start --><section class="mv-help-demo"><h2>MailVaultで確認する</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/ja/manual-backup.webp"><img src="/assets/help-media/ja/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="すべてのアカウントをバックアップして完了を確認する · MailVault version 2.20.0 ja" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>すべてのアカウントをバックアップして完了を確認する</figcaption><video controls playsinline preload="none" poster="/assets/help-media/ja/manual-backup.jpg" aria-label="すべてのアカウントをバックアップして完了を確認する · MailVault version 2.20.0 ja" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/ja/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/manual-backup.vtt" srclang="ja" label="日本語" default></video></figure><details class="mv-help-contents"><summary>動画の文字起こし</summary><p>バックアップ設定ですべてのアカウントのバックアップを開始します。 バックアップが完了するまで進行状況を確認します。</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>バージョン <span translate="no">2.25.0</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
+  <!-- help-demo:start --><section class="mv-help-demo"><h2>MailVaultで確認する</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/ja/manual-backup.webp"><img src="/assets/help-media/ja/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="すべてのアカウントをバックアップして完了を確認する · MailVault version 2.20.0 ja" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>すべてのアカウントをバックアップして完了を確認する</figcaption><video controls playsinline preload="none" poster="/assets/help-media/ja/manual-backup.jpg" aria-label="すべてのアカウントをバックアップして完了を確認する · MailVault version 2.20.0 ja" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/ja/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ja/manual-backup.vtt" srclang="ja" label="日本語" default></video></figure><details class="mv-help-contents"><summary>動画の文字起こし</summary><p>バックアップ設定ですべてのアカウントのバックアップを開始します。 バックアップが完了するまで進行状況を確認します。</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>バージョン <span translate="no">2.28.2</span></div><div>確認日 <time datetime="2026-10-22">2026年10月22日</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
 
   <!-- Footer -->
   <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat の作品</p><h2 id="studio-title">MailVault を作る人々をご紹介します。</h2><p>私たちは Graphic Meat です。2013 年から役に立つソフトウェアを作る独立系プロダクトスタジオです。MailVault もその一つです。私たちと、ほかに取り組んでいることをご覧ください。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat について <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="MailVault を制作したスタジオ、Graphic Meat を見る"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat のほかの製品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>写真を印刷用の本にします。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>メモとコードのためのローカルワークスペース。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>メールを新しいプロバイダーへ移します。</span></a></div></div></aside><footer class="mv-footer">

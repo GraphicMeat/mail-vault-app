@@ -605,13 +605,13 @@ export function ViewEditorView({
       </label>
       {!within && <>
         <label>
-          {t('common.from')}
-          <input type="date" data-testid="view-date-from" value={dateFrom} aria-label={t('common.from')}
+          {t('common.rangeFrom')}
+          <input type="date" data-testid="view-date-from" value={dateFrom} aria-label={t('common.rangeFrom')}
             onChange={event => setDateFrom(event.target.value)} />
         </label>
         <label>
-          {t('common.to')}
-          <input type="date" data-testid="view-date-to" value={dateTo} aria-label={t('common.to')}
+          {t('common.rangeTo')}
+          <input type="date" data-testid="view-date-to" value={dateTo} aria-label={t('common.rangeTo')}
             onChange={event => setDateTo(event.target.value)} />
         </label>
       </>}

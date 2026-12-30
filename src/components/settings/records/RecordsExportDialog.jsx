@@ -46,8 +46,8 @@ export function RecordsExportDialog({ account, folders, report, progress, onClos
           {t('records.export.do', { count: rows ? ticked.size : 0, n: formatCount(rows ? ticked.size : 0) })}
         </Button>
       </div>}>
-      <SettingRow label={t('common.from')}><input type="date" value={filter.from} onChange={e => set({ from: e.target.value })} className="settings-input" /></SettingRow>
-      <SettingRow label={t('common.to')}><input type="date" value={filter.to} onChange={e => set({ to: e.target.value })} className="settings-input" /></SettingRow>
+      <SettingRow label={t('common.rangeFrom')}><input type="date" value={filter.from} onChange={e => set({ from: e.target.value })} className="settings-input" /></SettingRow>
+      <SettingRow label={t('common.rangeTo')}><input type="date" value={filter.to} onChange={e => set({ to: e.target.value })} className="settings-input" /></SettingRow>
       <SettingRow label={t('records.export.words')} description={t('records.export.wordsHint')}>
         <input value={filter.words} onChange={e => set({ words: e.target.value })} className="settings-input" data-testid="records-words" />
       </SettingRow>

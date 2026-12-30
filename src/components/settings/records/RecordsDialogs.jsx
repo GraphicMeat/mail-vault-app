@@ -61,7 +61,7 @@ export function RecoveryCodeDialog({ kind, needsSecret, onDone, onClose }) {
       </>}
       {needsSecret && <SettingRow label={t('records.secret')}><Field type="password" value={password} onChange={e => setPassword(e.target.value)} /></SettingRow>}
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-mail-border p-3">
-        <code data-testid="records-code" className="flex-1 select-text break-all text-sm text-mail-text">{code}</code>
+        <code data-testid="records-code" className="flex-1 select-text break-words text-sm text-mail-text">{code}</code>
         <Button size="sm" disabled={!code} onClick={() => run(async () => { await navigator.clipboard.writeText(code); setCopied(true); })}>
           {t(copied ? 'contacts.action.copied' : 'viewer.copy')}
         </Button>

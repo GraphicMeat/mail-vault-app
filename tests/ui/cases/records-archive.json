@@ -3,8 +3,8 @@
   "covers": {
     "src/components/settings/records/RecordsArchive.jsx": "44-5a1fd452d0e72a049b5c",
     "src/components/settings/records/RecordsDialogs.jsx": "29-707f26e073fb8d6c0b90",
-    "src/components/settings/records/RecordsExportDialog.jsx": "12-cef87f7c358f0df9ae0b",
-    "src/components/settings/records/RecordsLogDialog.jsx": "8-574204a7ca50d306e96d"
+    "src/components/settings/records/RecordsExportDialog.jsx": "12-40e598308efd953cf2f8",
+    "src/components/settings/records/RecordsLogDialog.jsx": "8-e02318c999ef3c42de6f"
   },
   "desktop": {
     "route": "settings=backup&section=config&thread=none",

@@ -449,6 +449,8 @@
   "common.folderCount_one": "{{count}} folder",
   "common.folderCount_other": "{{count}} folders",
   "common.from": "From",
+  "common.rangeFrom": "From",
+  "common.rangeTo": "To",
   "common.messageCount_one": "{{count}} message",
   "common.messageCount_other": "{{count}} messages",
   "common.maximize": "Maximize",

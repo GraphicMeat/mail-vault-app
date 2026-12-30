@@ -647,7 +647,7 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
                 {selectedRange?.type === 'custom' && (
                   <div className="flex items-center gap-2 flex-wrap">
                     <input
-                      type="date" aria-label={t('common.from')}
+                      type="date" aria-label={t('common.rangeFrom')}
                       value={customFrom}
                       onChange={(e) => setCustomFrom(e.target.value)}
                       className="px-2 py-1.5 text-sm bg-mail-surface border border-mail-border rounded-lg
@@ -655,7 +655,7 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
                     />
                     <span className="text-mail-text-muted text-sm">{t('bulk.ops.to')}</span>
                     <input
-                      type="date" aria-label={t('common.to')}
+                      type="date" aria-label={t('common.rangeTo')}
                       value={customTo}
                       onChange={(e) => setCustomTo(e.target.value)}
                       className="px-2 py-1.5 text-sm bg-mail-surface border border-mail-border rounded-lg

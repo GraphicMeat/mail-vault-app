@@ -449,6 +449,8 @@
   "common.folderCount_one": "{{count}} 個のフォルダー",
   "common.folderCount_other": "{{count}} 個のフォルダー",
   "common.from": "送信者",
+  "common.rangeFrom": "開始",
+  "common.rangeTo": "終了",
   "common.messageCount_one": "メッセージ {{count}} 件",
   "common.messageCount_other": "メッセージ {{count}} 件",
   "common.maximize": "最大化",

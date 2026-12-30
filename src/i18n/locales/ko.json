@@ -449,6 +449,8 @@
   "common.folderCount_one": "폴더 {{count}}개",
   "common.folderCount_other": "폴더 {{count}}개",
   "common.from": "보낸 사람",
+  "common.rangeFrom": "시작",
+  "common.rangeTo": "끝",
   "common.messageCount_one": "메시지 {{count}}건",
   "common.messageCount_other": "메시지 {{count}}건",
   "common.maximize": "최대화",

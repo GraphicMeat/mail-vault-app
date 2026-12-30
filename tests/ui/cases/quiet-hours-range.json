@@ -1,0 +1,40 @@
+{
+  "title": "Quiet hours of one account show their start and end",
+  "covers": {
+    "src/components/settings/views/NotificationsView.jsx": "27-cc42f42843bfbaed2e85"
+  },
+  "desktop": {
+    "route": "settings=mail-preferences&section=notifications",
+    "steps": [
+      {
+        "selector": "button[title=\"Configure folders\"] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "label:has([aria-label=\"Quiet hours\"]) >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[aria-label*=\"Quiet hours: To\"] >> nth=0",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=mail-preferences&section=notifications",
+    "steps": [
+      {
+        "selector": "button[title=\"Configure folders\"] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "label:has([aria-label=\"Quiet hours\"]) >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[aria-label*=\"Quiet hours: To\"] >> nth=0",
+      "state": "visible"
+    }
+  }
+}

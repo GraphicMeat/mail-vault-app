@@ -250,6 +250,20 @@
         "/screenshots/archive-only-in-vault",
         "/screenshots/archive-two-copies"
       ]
+    },
+    {
+      "version": "2.28.2",
+      "captureCommit": "24168afd8",
+      "evidence": "Captured 2026-12-30 in all nine languages from the demo build of main at 24168afd8 plus the label fixes of the commit that adds these files (package version 2.28.2, unreleased changes for the next version included), with fictional mail, a sample recovery code and a sample check result. The articles say that the screens preview the next version.",
+      "assets": [
+        "/screenshots/records-check",
+        "/screenshots/records-check-changed",
+        "/screenshots/records-code",
+        "/screenshots/records-export",
+        "/screenshots/records-log",
+        "/screenshots/records-password",
+        "/screenshots/records-settings"
+      ]
     }
   ]
 }

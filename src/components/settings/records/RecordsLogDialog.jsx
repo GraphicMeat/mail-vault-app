@@ -65,15 +65,15 @@ export function RecordsLogDialog({ account, onClose }) {
           <option value="">{t('records.log.all')}</option>
           {Object.keys(EVENT_GROUPS).map(key => <option key={key} value={key}>{t(`records.log.group.${key}`)}</option>)}
         </select>
-        <input type="date" aria-label={t('common.from')} value={from} onChange={e => setFrom(e.target.value)} className="settings-input !w-auto" />
-        <input type="date" aria-label={t('common.to')} value={to} onChange={e => setTo(e.target.value)} className="settings-input !w-auto" />
+        <input type="date" aria-label={t('common.rangeFrom')} value={from} onChange={e => setFrom(e.target.value)} className="settings-input !w-auto" />
+        <input type="date" aria-label={t('common.rangeTo')} value={to} onChange={e => setTo(e.target.value)} className="settings-input !w-auto" />
       </div>
       <div className="max-h-96 overflow-y-auto rounded-lg border border-mail-border" data-testid="records-log-rows">
         {!log.rows.length && !busy && <p className="p-3 text-xs text-mail-text-muted">{t('records.log.none')}</p>}
         {log.rows.map(row => (
           <div key={row.n} className="flex flex-wrap gap-x-3 gap-y-0.5 border-b border-mail-border p-2 text-xs last:border-b-0">
             <span className="w-12 tabular-nums text-mail-text-muted">{row.n}</span>
-            <span className="w-36 text-mail-text-muted">{formatDateTime(row.at)}</span>
+            <span className="w-44 text-mail-text-muted">{formatDateTime(row.at)}</span>
             <span className="font-medium text-mail-text">{t(`records.log.event.${row.event}`)}</span>
             <span className="min-w-0 break-words text-mail-text">{logDetail(row, t)}</span>
           </div>

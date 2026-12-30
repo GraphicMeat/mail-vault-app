@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: in languages other than English, date and time ranges in search, bulk operations, saved views and quiet hours were labelled "sender" and "recipient" instead of start and end.
 - Fixed: on a slow computer or tablet, a long conversation could open halfway instead of at the newest message.
 - New: Archive mode for a backup, under Settings > Backup > the account (Premium, needs a backup folder). Each email goes straight to the backup folder and this computer keeps no copy. MailVault never deletes anything there: an email you or somebody else deletes on the server stays in the archive. The mail on the server is only read. Unplug the drive for as long as you like; the next backup looks at what the drive holds and downloads only what is missing.
 - New: an archive can free space on this computer. MailVault removes its own copy of an email only after it has read the one in the backup folder back and found it identical.

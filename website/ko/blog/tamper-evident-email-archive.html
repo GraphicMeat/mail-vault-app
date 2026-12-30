@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ko" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>바뀌지 않았음을 증명할 수 있는 이메일 아카이브 만들기 - MailVault Blog</title>
+  <meta name="description" content="변경 사항이 드러나는 이메일 아카이브를 만드세요. 보관 기간, 기록, 매월 검사, 비밀번호, 감사용 내보내기를 화면과 함께 설명합니다.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://mailvaultapp.com/ko/blog/tamper-evident-email-archive.html">
+  <meta name="theme-color" content="#6366f1">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://mailvaultapp.com/ko/blog/tamper-evident-email-archive.html">
+  <meta property="og:title" content="바뀌지 않았음을 증명할 수 있는 이메일 아카이브 만들기">
+  <meta property="og:description" content="변경 사항이 드러나는 이메일 아카이브를 만드세요. 보관 기간, 기록, 매월 검사, 비밀번호, 감사용 내보내기를 화면과 함께 설명합니다.">
+  <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta property="og:image:alt" content="MailVault: 빠른 검색. 비공개 메일. 영원히 내 것.">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="MailVault">
+  <meta property="og:locale" content="ko_KR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="바뀌지 않았음을 증명할 수 있는 이메일 아카이브 만들기">
+  <meta name="twitter:description" content="변경 사항이 드러나는 이메일 아카이브를 만드세요. 보관 기간, 기록, 매월 검사, 비밀번호, 감사용 내보내기를 화면과 함께 설명합니다.">
+  <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta name="twitter:image:alt" content="MailVault: 빠른 검색. 비공개 메일. 영원히 내 것.">
+  <meta name="twitter:site" content="@GraphicMeat">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tailwind.css?v=11">
+  <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
+  <link rel="stylesheet" href="/assets/english-content.css?v=5">
+  <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://mailvaultapp.com/blog/tamper-evident-email-archive.html">
+  <link rel="alternate" hreflang="de" href="https://mailvaultapp.com/de/blog/tamper-evident-email-archive.html">
+  <link rel="alternate" hreflang="fr" href="https://mailvaultapp.com/fr/blog/tamper-evident-email-archive.html">
+  <link rel="alternate" hreflang="es" href="https://mailvaultapp.com/es/blog/tamper-evident-email-archive.html">
+  <link rel="alternate" hreflang="it" href="https://mailvaultapp.com/it/blog/tamper-evident-email-archive.html">
+  <link rel="alternate" hreflang="ja" href="https://mailvaultapp.com/ja/blog/tamper-evident-email-archive.html">
+  <link rel="alternate" hreflang="ko" href="https://mailvaultapp.com/ko/blog/tamper-evident-email-archive.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://mailvaultapp.com/zh/blog/tamper-evident-email-archive.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/blog/tamper-evident-email-archive.html">
+  <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/blog/tamper-evident-email-archive.html">
+  <!-- /i18n:alternates -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "바뀌지 않았음을 증명할 수 있는 이메일 아카이브 만들기",
+  "description": "변경 사항이 드러나는 이메일 아카이브를 만드세요. 보관 기간, 기록, 매월 검사, 비밀번호, 감사용 내보내기를 화면과 함께 설명합니다.",
+  "datePublished": "2026-12-30",
+  "author": {
+    "@type": "Organization",
+    "name": "MailVault"
+  },
+  "mainEntityOfPage": "https://mailvaultapp.com/ko/blog/tamper-evident-email-archive.html"
+}
+  </script>
+<link rel="stylesheet" href="/assets/help-center.css?v=3">
+</head>
+<body class="mv-site mv-content-page"><a class="mv-skip" href="#main">본문으로 건너뛰기</a>
+  <header class="mv-header">
+    <div class="mv-wrap mv-nav">
+      <div class="mv-brand-family"><a class="mv-brand" href="/ko/" aria-label="MailVault 홈"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat 제공</a></div>
+      <nav class="mv-navlinks" aria-label="기본 탐색"><a href="/ko/features.html">기능</a><a href="/ko/pricing.html">가격</a><a href="/ko/faq.html">FAQ</a></nav>
+      <div class="mv-navtools">
+<div class="mv-nav-social"><a class="mv-social" href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener" aria-label="GitHub에서 MailVault에 Star 주기" title="GitHub에서 MailVault에 Star 주기"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span class="mv-social-count" data-github-stars hidden></span></a><button type="button" class="mv-social mv-love" data-vote aria-pressed="false" aria-label="MailVault에 하트 보내기" title="MailVault에 하트 보내기"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.3-9.5C1.5 7.4 3.8 4 7.2 4c2.1 0 3.8 1.1 4.8 2.8C13 5.1 14.7 4 16.8 4c3.4 0 5.7 3.4 4.5 7-1.7 4.9-9.3 9.5-9.3 9.5Z"/></svg><span class="mv-social-count" data-vote-count hidden></span></button></div>
+        <details class="mv-language" translate="no"><summary aria-label="언어 선택"><span class="mv-language-name">한국어</span><span class="mv-language-code" aria-hidden="true">KO</span></summary><ul>
+          <li><a data-i18n-abs href="/blog/tamper-evident-email-archive.html" lang="en" hreflang="en" translate="no">English</a></li>
+          <li><a data-i18n-abs href="/de/blog/tamper-evident-email-archive.html" lang="de" hreflang="de" translate="no">Deutsch</a></li>
+          <li><a data-i18n-abs href="/fr/blog/tamper-evident-email-archive.html" lang="fr" hreflang="fr" translate="no">Français</a></li>
+          <li><a data-i18n-abs href="/es/blog/tamper-evident-email-archive.html" lang="es" hreflang="es" translate="no">Español</a></li>
+          <li><a data-i18n-abs href="/it/blog/tamper-evident-email-archive.html" lang="it" hreflang="it" translate="no">Italiano</a></li>
+          <li><a data-i18n-abs href="/ja/blog/tamper-evident-email-archive.html" lang="ja" hreflang="ja" translate="no">日本語</a></li>
+          <li><a data-i18n-abs href="/ko/blog/tamper-evident-email-archive.html" lang="ko" hreflang="ko" translate="no" aria-current="page">한국어</a></li>
+          <li><a data-i18n-abs href="/zh/blog/tamper-evident-email-archive.html" lang="zh-Hans" hreflang="zh-Hans" translate="no">简体中文</a></li>
+          <li><a data-i18n-abs href="/pt-br/blog/tamper-evident-email-archive.html" lang="pt-BR" hreflang="pt-BR" translate="no">Português (Brasil)</a></li>
+        </ul></details>
+        <button class="mv-theme" aria-label="색상 테마 전환" title="색상 테마 전환">◐</button><a class="mv-button mv-secondary mv-nav-download" href="/demo/?lang=ko" target="_blank" rel="noopener" aria-label="새 창에서 MailVault 데모 열기">데모</a><a class="mv-button mv-nav-download" href="/ko/get-started.html?plan=free">다운로드</a>
+        <details class="mv-mobile-menu"><summary><svg class="mv-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="mv-menu-label">메뉴</span></summary><nav aria-label="모바일 탐색"><a href="/ko/features.html">기능</a><a href="/ko/pricing.html">가격</a><a href="/ko/faq.html">FAQ</a><a href="/demo/?lang=ko" target="_blank" rel="noopener" aria-label="새 창에서 MailVault 데모 열기">데모 사용해 보기</a><a href="/ko/get-started.html?plan=free">무료 다운로드</a>
+<button type="button" class="mv-theme mv-menu-theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg><span>색상 테마 전환</span></button></nav></details>
+      </div>
+    </div>
+    <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>
+  </header>
+
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>도움말 주제</summary><nav aria-label="도움말 센터 주제"><a href="/ko/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 도움말</a><a href="/ko/faq/getting-started.html">시작하기</a><a href="/ko/faq/storage-and-vault.html">저장소와 볼트</a><a href="/ko/faq/providers.html">이메일 제공업체</a><a href="/ko/faq/backup-and-restore.html">백업과 복원</a><a href="/ko/faq/explorer-and-insights.html">Explorer와 메일 분석</a><a href="/ko/faq/scheduled-send.html">예약 발송</a><a href="/ko/faq/premium.html">무료와 Premium</a><a href="/ko/faq/your-questions.html">여러분의 질문</a><a href="/ko/faq/troubleshooting.html">문제 해결</a><a href="/ko/docs.html#guides" class="mv-help-divider">실용 가이드</a><a href="/ko/docs.html#articles">글</a><a href="/ko/features.html">기능 안내</a><a href="/changelog.html">릴리스 노트</a></nav><div class="mv-help-version"><div>버전 <span translate="no">2.28.2</span></div><div>검토일 <time datetime="2026-12-30">2026년 12월 30일</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content"><div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+<a href="/ko/blog.html" class="inline-flex items-center gap-1 text-sm text-primary-500 mb-8">← 블로그로 돌아가기</a>
+<article><header class="mb-8"><h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">바뀌지 않았음을 증명할 수 있는 이메일 아카이브 만들기</h1>
+<p class="mv-lead">아카이브 옆에 모든 이메일의 지문을 적은 기록을 두고 파일을 그 기록과 비교하세요. 다음 버전부터 MailVault가 두 가지를 모두 합니다. 보관 기간은 직접 정하고, 바뀌거나 없어진 이메일은 이름으로 알려 줍니다.</p><!-- help-intro:start --><form class="mv-help-search" action="/ko/docs.html" method="get" role="search"><label for="help-q">문서, 자주 묻는 질문 및 글 검색</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="모든 가이드와 답변 검색" required><button type="submit">검색</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>이 페이지의 내용</summary><ul><li><a href="#what">증명 가능한 아카이브란</a></li><li><a href="#need">필요한 것</a></li><li><a href="#set-up">다섯 단계로 설정하기</a></li><li><a href="#period">이메일 보관 기간 정하기</a></li><li><a href="#check">바뀐 것이 없는지 검사하기</a></li><li><a href="#log">기록 읽기</a></li><li><a href="#password">비밀번호로 아카이브 암호화하기</a></li><li><a href="#export">감사용으로 이메일 내보내기</a></li><li><a href="#limits">할 수 없는 것</a></li><li><a href="#routine">1년에 10분이면 되는 점검</a></li></ul></details><!-- help-contents:end --></header>
+<div class="prose prose-slate dark:prose-invert max-w-none space-y-5 text-slate-700 dark:text-slate-300 leading-relaxed">
+<p>검토일: <time datetime="2026-12-30" data-article-reviewed="">2026년 12월 30일</time>.</p>
+<p>청구서, 주문, 이메일로 한 합의. 어떤 메일은 몇 년 뒤에 세무서, 고객, 법원에 보여 줘야 합니다. 그때의 질문은 이메일이 있느냐가 아닌 경우가 많습니다. 도착한 날과 내용이 똑같으냐입니다.</p>
+<p>파일이 가득한 폴더만으로는 그 질문에 답할 수 없습니다. 2027년 1월로 예정된 MailVault의 다음 버전은 답할 수 있습니다. <strong>증명 가능한 아카이브</strong>가 추가되기 때문입니다. 이 페이지에서는 설정 방법과 각 부분의 역할을 설명합니다.</p>
+<h2 id="what">증명 가능한 아카이브란</h2>
+<p>평소의 MailVault 백업 폴더 옆에 기록이 하나 더 있는 것입니다. 이메일이 저장될 때마다 파일의 지문이 적힌 줄이 기록에 추가됩니다. 지문은 내용으로 계산한 짧은 코드입니다. 이메일에서 한 글자만 바꿔도 더는 맞지 않습니다.</p>
+<p>각 줄에는 앞줄의 지문도 들어 있습니다. 누군가 줄을 바꾸거나 빼면 빈틈이 생기고 검사에서 드러납니다. MailVault는 줄을 추가하기만 합니다.</p>
+<p>이메일은 일반 .eml 파일 그대로이므로 <a href="/ko/blog/open-email-archive-without-mailvault.html">다른 메일 앱에서도 열 수 있습니다</a>. 암호화를 선택한 경우는 예외입니다.</p>
+<h2 id="need">필요한 것</h2>
+<ul class="list-disc pl-6 space-y-2">
+<li>컴퓨터용 MailVault: macOS, Windows 또는 Linux. 휴대폰에서는 증명 가능한 아카이브를 설정할 수 없습니다.</li>
+<li><a href="/ko/pricing.html">Premium</a>. 나중에 Premium이 끝나도 삭제 방지와 검사는 계속 작동합니다.</li>
+<li>백업 폴더. 외장 드라이브가 가장 좋습니다.</li>
+</ul>
+<h2 id="set-up">다섯 단계로 설정하기</h2>
+<ol class="list-decimal pl-6 space-y-2">
+<li><strong>설정 → 백업 및 복원</strong>을 엽니다. 왼쪽 아래의 <strong>고급 설정 표시</strong>를 켠 다음 <strong>백업 일정</strong> 탭을 선택합니다.</li>
+<li>계정을 열고 <strong>아카이브 모드</strong>를 켭니다. 그때부터 백업은 폴더에 이메일을 추가하기만 합니다.</li>
+<li><strong>증명 가능한 아카이브</strong>에서 <strong>기록 남기기</strong>를 켭니다.</li>
+<li>MailVault가 복구 코드를 한 번만 보여 줍니다. 인쇄해서 컴퓨터와 드라이브에서 떨어진 곳에 보관하세요. 마지막 네 글자를 입력하고 <strong>기록 시작</strong>을 누릅니다.</li>
+<li>백업을 한 번 실행합니다. 이미 폴더에 있던 이메일도 전부터 있었다는 표시와 함께 기록에 한 줄씩 추가됩니다.</li>
+</ol>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/records-code-light-1440.webp"><picture><img src="/screenshots/ko/records-code-light-1440.webp" srcset="/screenshots/ko/records-code-light-720.webp 720w, /screenshots/ko/records-code-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="908" loading="lazy" decoding="async" alt="복구 코드와 마지막 네 글자 입력란이 있는 창 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>복구 코드는 나중에 기록이 진짜임을 증명하고, 비밀번호를 잃어버렸을 때 암호화된 아카이브를 엽니다.</figcaption></figure>
+<h2 id="period">이메일 보관 기간 정하기</h2>
+<p><strong>이메일 보관 기간(년)</strong>에 숫자를 입력합니다. 기간은 이메일을 보낸 해의 끝부터 셉니다. 10년이면 2026년 3월의 메일은 2036년 말까지 보관됩니다. 그때까지 MailVault는 아카이브에서 삭제하기를 거부하고, 거부한 사실을 기록에 남깁니다.</p>
+<ul class="list-disc pl-6 space-y-2">
+<li>더 긴 기간은 아카이브의 모든 메일에 적용됩니다. 더 짧은 기간은 새 메일에만 적용됩니다.</li>
+<li>폴더마다 다른 기간을 정할 수 있습니다. 예를 들어 계약서는 더 길게 둘 수 있습니다.</li>
+<li>MailVault는 숫자를 제안하지 않습니다. 필요한 기간은 국가와 업종에 따라 다르므로 세무사나 변호사에게 물어보세요.</li>
+<li>기간이 끝나도 아무것도 삭제되지 않습니다. MailVault가 해당 이메일을 목록으로 보여 주고, 지워도 되는 것은 직접 선택합니다.</li>
+</ul>
+<p>분쟁이나 감사가 있을 때는 <strong>삭제 금지</strong>를 켜고 이유를 입력하세요. 기간과 관계없이 이 아카이브의 모든 삭제를 막습니다.</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/records-settings-light-1440.webp"><picture><img src="/screenshots/ko/records-settings-light-1440.webp" srcset="/screenshots/ko/records-settings-light-720.webp 720w, /screenshots/ko/records-settings-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="838" loading="lazy" decoding="async" alt="한 계정의 증명 가능한 아카이브 설정. 기록이 켜져 있고 기간은 10년, 삭제 금지도 켜져 있음 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>이 예에서는 모든 이메일을 10년간 보관하며, 세무 조사로 인한 삭제 금지가 모든 삭제를 막고 있습니다.</figcaption></figure>
+<h2 id="check">바뀐 것이 없는지 검사하기</h2>
+<p><strong>아카이브 검사</strong>는 드라이브의 모든 이메일을 읽고 기록과 비교합니다. 한 달에 한 번, 백업 후에 자동으로도 실행됩니다. 다음과 같이 나오면 정상입니다:</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/records-check-light-1440.webp"><picture><img src="/screenshots/ko/records-check-light-1440.webp" srcset="/screenshots/ko/records-check-light-720.webp 720w, /screenshots/ko/records-check-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="372" loading="lazy" decoding="async" alt="아카이브 검사에서 모든 이메일이 그대로라는 결과 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>좋은 결과입니다. 모든 파일이 기록의 줄과 맞고 빠진 줄이 없습니다.</figcaption></figure>
+<p>파일이 바뀌었거나, 없어졌거나, 다른 사람이 넣어 둔 것이면 검사가 이를 알리고 어떤 파일인지 보여 줍니다. 아래 화면에서는 이메일 하나를 일부러 바꾸었습니다:</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/records-check-changed-light-1440.webp"><picture><img src="/screenshots/ko/records-check-changed-light-1440.webp" srcset="/screenshots/ko/records-check-changed-light-720.webp 720w, /screenshots/ko/records-check-changed-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="372" loading="lazy" decoding="async" alt="아카이브 검사에서 이메일 하나가 바뀌었다고 빨간색으로 표시 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>바뀐 이메일이 하나만 있어도 드러납니다. 어떤 이메일인지는 보고서 저장으로 확인할 수 있습니다.</figcaption></figure>
+<p>가장 강한 증명이 필요하면 검사 전에 복구 코드를 입력하세요. 그러면 MailVault가 기록의 봉인도 검사합니다. 봉인은 코드 없이는 나중에 누구도 만들 수 없습니다. <strong>보고서 저장</strong>을 누르면 결과를 인쇄하거나 보낼 수 있는 파일로 저장합니다.</p>
+<p>외부 증인을 더할 수도 있습니다. <strong>외부 타임스탬프</strong>를 켜면 타임스탬프 서비스인 DigiCert가 하루에 한 번 기록이 그 형태로 있었음을 확인해 줍니다. 이 서비스는 지문만 받으며 이메일, 이름, 주소는 받지 않습니다.</p>
+<h2 id="log">기록 읽기</h2>
+<p><strong>기록 보기</strong>에는 아카이브에 일어난 일이 나옵니다. 저장된 이메일, 이동한 폴더, 실행된 삭제와 거부된 삭제, 검사, 내보내기, 바뀐 설정입니다. 종류와 날짜로 거르거나 <strong>기록을 CSV로 저장</strong>으로 표로 남길 수 있습니다.</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/records-log-light-1440.webp"><picture><img src="/screenshots/ko/records-log-light-1440.webp" srcset="/screenshots/ko/records-log-light-720.webp 720w, /screenshots/ko/records-log-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1372" loading="lazy" decoding="async" alt="최신 줄이 맨 위에 있는 아카이브 기록, 필터와 날짜 입력란 두 개 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>최신순입니다. 줄을 바꾸거나 없애는 버튼은 없습니다.</figcaption></figure>
+<h2 id="password">비밀번호로 아카이브 암호화하기</h2>
+<p>드라이브는 잃어버리거나 도난당할 수 있습니다. <strong>비밀번호 설정</strong>을 누르면 MailVault가 이메일을 하나씩 별도의 파일로 암호화하고 기록도 암호화합니다. 이미 드라이브에 있는 이메일도 암호화됩니다.</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/records-password-light-1440.webp"><picture><img src="/screenshots/ko/records-password-light-1440.webp" srcset="/screenshots/ko/records-password-light-720.webp 720w, /screenshots/ko/records-password-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1270" loading="lazy" decoding="async" alt="아카이브 암호화 창, 비밀번호 입력란 두 개와 복구 코드 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>비밀번호나 복구 코드가 없으면 누구도 이메일을 열 수 없습니다. MailVault도 열 수 없습니다.</figcaption></figure>
+<ul class="list-disc pl-6 space-y-2">
+<li>백업은 비밀번호를 묻지 않고 계속됩니다. 이메일을 목록으로 보거나 내보내거나 복원할 때 비밀번호가 필요합니다.</li>
+<li>형식은 OpenPGP입니다. 비밀번호나 코드가 있으면 GnuPG 같은 무료 프로그램으로도 파일을 열 수 있습니다.</li>
+<li>암호화는 나중에 끌 수 없습니다. 비밀번호는 바꿀 수 있습니다.</li>
+<li>컴퓨터에 있는 이메일 사본과 저장된 연락처는 이것으로 암호화되지 않습니다. 컴퓨터의 디스크 암호화를 사용하세요.</li>
+</ul>
+<h2 id="export">감사용으로 이메일 내보내기</h2>
+<p>감사 담당자에게 필요한 것은 이메일 일부이지 전부가 아닙니다. <strong>감사용 내보내기</strong>를 누르고 날짜, 단어 또는 폴더를 고른 뒤 <strong>이메일 찾기</strong>를 누릅니다. 필요 없는 항목의 선택을 해제하고 내보내세요.</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/records-export-light-1440.webp"><picture><img src="/screenshots/ko/records-export-light-1440.webp" srcset="/screenshots/ko/records-export-light-720.webp 720w, /screenshots/ko/records-export-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="1778" loading="lazy" decoding="async" alt="날짜, 단어, 폴더와 선택된 이메일 62통의 목록이 있는 내보내기 창 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>보낸 사람, 받는 사람, 제목에서 찾습니다.</figcaption></figure>
+<p>ZIP 파일 하나를 받게 됩니다. 이메일은 .eml 파일로 들어 있고, 지문 목록과 마지막 검사 보고서가 함께 있습니다. 안의 파일은 암호화되어 있지 않으니 안전한 방법으로 보내세요. 기록의 줄과 더는 맞지 않는 이메일은 정상인 것처럼 내보내지 않습니다.</p>
+<h2 id="limits">할 수 없는 것</h2>
+<ul class="list-disc pl-6 space-y-2">
+<li><strong>모든 사람을 막을 수는 없습니다.</strong> 컴퓨터의 모든 권한을 가진 사람은 여전히 파일을 삭제하거나 드라이브를 포맷할 수 있습니다. 검사는 무언가 없어졌음을 보여 주지만 되돌려 주지는 않습니다. 드라이브의 두 번째 사본을 두세요.</li>
+<li><strong>본 적 없는 것은 저장할 수 없습니다.</strong> 첫 백업 전에 서버에서 삭제된 이메일은 아카이브에 없습니다.</li>
+<li><strong>드라이브를 기다립니다.</strong> 드라이브가 연결되어 있지 않은 동안에는 새로 보관되는 것이 없습니다.</li>
+<li><strong>인증서가 아닙니다.</strong> MailVault는 어떤 법률이나 표준에 대해서도 인증받지 않았습니다. 규정은 소프트웨어 외의 것도 요구하는 경우가 많습니다. 예를 들어 사무실의 업무 방식을 적은 문서입니다. 이 아카이브로 충분한지 전문가에게 물어보세요.</li>
+</ul>
+<h2 id="routine">1년에 10분이면 되는 점검</h2>
+<ol class="list-decimal pl-6 space-y-2">
+<li>복구 코드를 입력하고 <strong>아카이브 검사</strong>를 실행한 뒤 보고서를 드라이브와 다른 곳에 보관합니다.</li>
+<li>드라이브에서 오래된 이메일 세 통을 열어 봅니다.</li>
+<li>보관 기간이 지난 이메일 목록을 보고 결정합니다.</li>
+<li>인쇄한 복구 코드가 둔 자리에 그대로 있는지 확인합니다.</li>
+</ol>
+<p>개별 질문에 대한 짧은 답은 FAQ에 있습니다: <a href="/ko/faq/backup-and-restore.html#records-archive">증명 가능한 아카이브 설정</a>, <a href="/ko/faq/backup-and-restore.html#prove-archive-unchanged">이메일이 바뀌지 않았음을 증명</a>, <a href="/ko/faq/backup-and-restore.html#encrypt-records-archive">암호화</a>, <a href="/ko/faq/backup-and-restore.html#export-for-auditor">감사용 내보내기</a>.</p>
+<p><strong>화면 안내:</strong> 2027년 1월로 예정된 다음 MailVault 버전의 미리보기이며 메일과 복구 코드는 예시입니다.</p>
+<div class="mt-8 p-6 rounded-xl bg-slate-50 border border-slate-200">
+<p class="font-semibold text-slate-900 mb-3">백업 폴더부터 시작하세요. 기록은 나중에 켜도 됩니다.</p>
+<p class="text-sm mb-4">MailVault에서 이 작업 흐름을 사용해 볼 수 있습니다. macOS, Windows, Linux를 지원합니다.</p>
+<div class="flex flex-wrap gap-3">
+<a class="mv-button mv-blog-cta mv-blog-cta-primary" href="/ko/get-started.html?plan=free" data-acquisition-event="blog_cta" data-acquisition-placement="tamper-evident-email-archive" data-acquisition-destination="download">MailVault 무료 다운로드</a>
+<a class="mv-button mv-secondary mv-blog-cta mv-blog-cta-secondary" href="/demo/?lang=ko" target="_blank" rel="noopener" data-acquisition-event="blog_cta" data-acquisition-placement="tamper-evident-email-archive" data-acquisition-destination="demo" aria-label="새 창에서 MailVault 데모 열기">데모 살펴보기 ↗</a>
+</div>
+</div>
+</div></article></div><!-- help-demo:start --><section class="mv-help-demo"><h2>MailVault에서 보기</h2><figure class="mv-help-media"><a data-help-image aria-haspopup="dialog" href="/assets/help-media/ko/manual-backup.webp"><img src="/assets/help-media/ko/manual-backup.webp" width="1440" height="1056" loading="lazy" alt="모든 계정을 백업하고 완료 확인 · MailVault version 2.20.0 ko" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"></a><figcaption>모든 계정을 백업하고 완료 확인</figcaption><video controls playsinline preload="none" poster="/assets/help-media/ko/manual-backup.jpg" aria-label="모든 계정을 백업하고 완료 확인 · MailVault version 2.20.0 ko" data-mailvault-version="2.20.0" data-mailvault-version-kind="capture"><source src="/assets/help-media/ko/manual-backup.mp4" type="video/mp4"><track kind="captions" src="/assets/help-media/ko/manual-backup.vtt" srclang="ko" label="한국어" default></video></figure><details class="mv-help-contents"><summary>동영상 대본</summary><p>백업 설정에서 모든 계정의 백업을 시작합니다. 백업이 끝날 때까지 진행 상황을 확인합니다.</p></details></section><!-- help-demo:end --><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>버전 <span translate="no">2.28.2</span></div><div>검토일 <time datetime="2026-12-30">2026년 12월 30일</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
+  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat가 만들었습니다</p><h2 id="studio-title">MailVault를 만든 사람들을 만나 보세요.</h2><p>저희는 2013년부터 유용한 소프트웨어를 만드는 독립 제품 스튜디오 Graphic Meat입니다.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat 알아보기 ↗</a></div></div></aside>
+  <footer class="mv-footer"><div class="mv-wrap"><div class="mv-footer-top"><div><a class="mv-brand" href="/ko/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a><p>메일을 읽고, 메일을 보관하세요.</p></div><nav aria-label="MailVault 살펴보기"><a href="/ko/use-cases.html">사용 사례</a><a href="/ko/blog.html">블로그</a><a href="/changelog.html">새로운 소식</a><a href="/ko/faq.html">FAQ</a><a href="/ko/docs.html">도움말</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub의 코드 ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a></nav></div><div class="mv-footer-bottom"><p>© 2026 MailVault. 제작: <a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat</a>.</p><div><a href="/privacy.html">개인정보</a><a href="/terms.html">약관</a></div></div></div></footer>
+<dialog class="mv-lightbox" aria-label="제품 스크린샷"><button type="button" class="mv-button mv-secondary" data-close-image>스크린샷 닫기</button><img src="/screenshots/ko/thread-view-1440.webp" alt="MailVault 받은편지함 · MailVault version 2.16.0" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0">
+<p>
+</p>
+</dialog>
+  <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
+  <script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="제품 스크린샷"><button type="button">스크린샷 닫기</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
+</body>
+</html>
