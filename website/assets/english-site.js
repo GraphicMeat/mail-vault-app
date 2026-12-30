@@ -154,7 +154,7 @@
   const siteRoot = (coast && !window.mvDesign ? '/b' : '') + locale;
   function setBilling(period) {
     document.querySelectorAll('[data-billing-panel]').forEach(el => { el.hidden = el.dataset.billingPanel !== period; });
-    document.querySelectorAll('[data-premium-cta]').forEach(el => { el.href = siteRoot + '/get-started.html?plan=' + period; });
+    document.querySelectorAll('[data-premium-cta]').forEach(el => { el.href = siteRoot + '/get-started.html?plan=' + encodeURIComponent(period); });
   }
   document.querySelectorAll('input[name="billing"]').forEach(input => input.addEventListener('change', () => { if (input.checked) setBilling(input.value); }));
   const checked = document.querySelector('input[name="billing"]:checked');
@@ -524,7 +524,7 @@
     const returnedHere = (location.hash === '#download' ? 'final' : 'hero') === placement;
     if (mobile && returned && returnedHere) {
       if (returned === 'sent') sendLinkDone(form);
-      else if (sendLinkCopy[returned]) { openSendLink(form); status.textContent = sendLinkCopy[returned](); }
+      else if (Object.hasOwn(sendLinkCopy, returned)) { openSendLink(form); status.textContent = sendLinkCopy[returned](); }
     }
     form.addEventListener('submit', async e => {
       e.preventDefault();

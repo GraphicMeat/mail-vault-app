@@ -209,6 +209,9 @@ jobs:
     needs: gate
     if: needs.gate.outputs.changed == 'true'
     runs-on: ubuntu-24.04
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
@@ -221,8 +224,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: rust-imap-${{ hashFiles('Cargo.lock') }}
-          restore-keys: rust-imap-
+          # No restore-keys: an older lock's build stays in target beside the new one, and
+          # with debug info the two filled the disk (ld died with a bus error).
+          key: rust-imap-2-${{ hashFiles('Cargo.lock') }}
       # mailvault-core pulls async-native-tls, which on Linux binds the system
       # OpenSSL through pkg-config. mailvault-daemon pulls keyring, which on
       # Linux binds libdbus/libsecret through pkg-config too (Phase 5 moved

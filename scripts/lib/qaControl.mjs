@@ -17,6 +17,7 @@ export function controlServer(commands, token) {
       && given.length === secret.length && timingSafeEqual(given, secret);
   };
   return createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
     const refuse = (status, error) => { res.statusCode = status; res.end(JSON.stringify({ error })); };
     if (!allowed(req)) { refuse(403, 'Not allowed'); return; }
     let body = '';

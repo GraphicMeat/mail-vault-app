@@ -241,3 +241,20 @@ describe('admin key', () => {
     expect(src).not.toMatch(/!== process\.env\.ADMIN_KEY/);
   });
 });
+
+describe('what a stranger can post', () => {
+  const src = readFileSync(new URL('../api/server.js', import.meta.url), 'utf8');
+
+  // The pattern takes time that grows with the square of the length: 64 KB of "!." held the server.
+  it('an address longer than any real one is refused before the pattern reads it', () => {
+    const isValidEmail = new Function(`${src.match(/function isValidEmail\(email\) \{[\s\S]*?\n\}/)[0]}; return isValidEmail;`)();
+    expect(isValidEmail('ann@example.com')).toBe(true);
+    expect(isValidEmail(`ann@${'e'.repeat(300)}.com`)).toBe(false);
+    expect(isValidEmail(undefined)).toBe(false);
+    expect(isValidEmail(['ann@example.com'])).toBe(false);
+  });
+
+  it('an error text is never answered as a page', () => {
+    expect(src).not.toMatch(/\.send\(`[^`]*\.message/);
+  });
+});

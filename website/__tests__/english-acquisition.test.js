@@ -309,6 +309,8 @@ describe('English acquisition journey', () => {
       expect(doc.getElementById('send-link-final').hidden).toBe(true);
       expect(doc.querySelector('[data-send-link-done="final"]').hidden).toBe(false);
       expect(doc.querySelector('[data-send-link-done="hero"]').hidden).toBe(true);
+      // Only the page's own answers are looked up, never what every object has.
+      expect(page('index.html', '?send_link=constructor', undefined, {userAgent:phone}).doc.body.textContent).not.toContain('[object Object]');
       const limited = page('index.html', '?send_link=limited', undefined, {userAgent:phone}).doc;
       expect(limited.getElementById('send-link-hero').hidden).toBe(false);
       expect(limited.querySelector('#send-link-hero [data-send-link-status]').textContent).toContain('Too many tries');

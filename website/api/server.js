@@ -1491,7 +1491,7 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), asyn
     event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET);
   } catch (err) {
     console.error('Webhook signature verification failed:', err.message);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
+    return res.status(400).json({ error: `Webhook Error: ${err.message}` });
   }
 
   const db = getPool();
@@ -1623,8 +1623,9 @@ function hashIP(ip) {
 }
 
 function isValidEmail(email) {
-  const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return re.test(email);
+  // Length first: the pattern's time grows with its square.
+  if (typeof email !== 'string' || email.length > 254) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 // ===========================================

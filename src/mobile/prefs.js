@@ -294,12 +294,7 @@ export function htmlToText(html) {
   const withBreaks = String(html)
     .replace(/<\s*br\s*\/?>/gi, '\n')
     .replace(/<\/\s*(p|div|li|tr|h[1-6])\s*>/gi, '\n');
-  let text;
-  if (typeof DOMParser === 'function') {
-    text = new DOMParser().parseFromString(withBreaks, 'text/html').body.textContent || '';
-  } else {
-    text = withBreaks.replace(/<[^>]*>/g, '');
-  }
+  const text = new DOMParser().parseFromString(withBreaks, 'text/html').body.textContent || '';
   return text.replace(/ /g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
