@@ -1,0 +1,281 @@
+{
+  "slug": "tags",
+  "summary": "A tag is a label you put on an email. Tags stay in MailVault on this device. Your mail server never sees them.",
+  "for": "You want to mark email your own way, such as \"Receipts\" or \"To pay\", without moving it to a folder.",
+  "plan": "Free, and so are automatic tags. An AI service you connect may charge you.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "label",
+    "labels",
+    "category",
+    "color label",
+    "keyword",
+    "mark email",
+    "auto tag",
+    "automatic label",
+    "organize email"
+  ],
+  "tasks": [
+    {
+      "id": "setup",
+      "title": "Set up a tag",
+      "intro": "Do this once for each tag. It puts the tag in the menu of every email.",
+      "route": "settings=appearance&section=quick-actions&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}."
+        },
+        {
+          "text": "Open {settings.appearance.appearance} > {quickActions.title}, then {quickActions.surface.row}.",
+          "do": [
+            {
+              "selector": ":is(button,[role=tab],[role=radio]):has-text(\"Message rows\") >> nth=0",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select the plus.",
+          "do": [
+            {
+              "selector": "button[aria-label=\"Add action\"]",
+              "action": "click"
+            }
+          ],
+          "mark": "button[aria-label=\"Add action\"]"
+        },
+        {
+          "text": "Select {quickActions.action.tag}.",
+          "do": [
+            {
+              "selector": "[data-action=tag]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select a tag, or type a new name and select {quickActions.param.createLabel}.",
+          "mark": ".quick-actions-picker-list button:has-text(\"Proofs\")",
+          "markAt": "middle"
+        }
+      ],
+      "expect": "button:has-text(\"Create tag\")",
+      "shot": {
+        "id": "setup",
+        "alt": "The list of tags to choose from, with a field and button to create a new tag",
+        "clip": [
+          281,
+          32,
+          703,
+          576
+        ]
+      },
+      "after": "For a button in the open email, choose {quickActions.surface.reader} in step 2 instead."
+    },
+    {
+      "id": "tag",
+      "title": "Tag an email",
+      "steps": [
+        {
+          "text": "On the email's row, select {quickActions.title} (the three dots)."
+        },
+        {
+          "text": "Select the tag's name. The tag appears on the row."
+        }
+      ],
+      "after": "To take a tag off, select the × on it, on the row or in the open email."
+    },
+    {
+      "id": "several",
+      "title": "Tag several emails",
+      "steps": [
+        {
+          "text": "Once, set up the tag as above, but choose {quickActions.surface.selection} in step 2."
+        },
+        {
+          "text": "Above the list, select the tick box icon."
+        },
+        {
+          "text": "Select the emails."
+        },
+        {
+          "text": "In the bar of actions, select the tag. If you do not see it, open the bar's menu first."
+        }
+      ]
+    },
+    {
+      "id": "find",
+      "title": "Find email by tag",
+      "route": "panel=search&thread=none",
+      "steps": [
+        {
+          "text": "Select the magnifier, then {quickActions.localLabels} under the search field.",
+          "do": [
+            {
+              "selector": "[data-testid=search-tags-button]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select one or more tags.",
+          "do": [
+            {
+              "selector": "dialog.desk-sheet button:has-text(\"Proofs\")",
+              "action": "click"
+            }
+          ],
+          "mark": "dialog.desk-sheet button:has-text(\"Proofs\")",
+          "markAt": "middle"
+        },
+        {
+          "text": "Select {common.done}.",
+          "mark": "dialog.desk-sheet .desk-primary"
+        }
+      ],
+      "expect": "dialog.desk-sheet .desk-primary",
+      "shot": {
+        "id": "find",
+        "alt": "The Tags panel in search with three tags, one of them chosen, and the Done button",
+        "clip": [
+          500,
+          0,
+          500,
+          640
+        ]
+      },
+      "after": "You can also type `tag:Receipts`. To keep the result in the sidebar, [save it as a view](views)."
+    },
+    {
+      "id": "auto",
+      "title": "Tag email automatically",
+      "intro": "AI reads your rule and checks each new email. It sees the sender, subject, folder and whether there is a file, never the text.",
+      "route": "settings=auto-tags&thread=none",
+      "steps": [
+        {
+          "text": "Open {settings.section.settings} and turn on {settings.mode.showAdvanced}. Open {autoTag.tabLabel} and select {autoTag.newRule}.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-auto-tags] button:has-text(\"New rule\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type a {autoTag.name}. Under {autoTag.instruction}, describe the email, such as \"Receipts from online stores\".",
+          "do": [
+            {
+              "selector": ".settings-editor-field input[type=text] >> nth=0",
+              "action": "fill",
+              "value": "Receipts"
+            },
+            {
+              "selector": "[data-testid=settings-auto-tags] textarea >> nth=0",
+              "action": "fill",
+              "value": "Receipts from online stores"
+            }
+          ]
+        },
+        {
+          "text": "Choose a {autoTag.tag}, or create one.",
+          "do": [
+            {
+              "selector": ".review-combo input >> nth=0",
+              "action": "fill",
+              "value": "Receipts"
+            },
+            {
+              "selector": ".review-combo input >> nth=0",
+              "action": "press",
+              "value": "ArrowDown"
+            },
+            {
+              "selector": ".review-combo input >> nth=0",
+              "action": "press",
+              "value": "Enter"
+            },
+            {
+              "selector": ".review-combo input >> nth=0",
+              "action": "blur"
+            }
+          ]
+        },
+        {
+          "text": "To keep this email out of the inbox, select {autoTag.inboxActionHide}. It stays in search and views.",
+          "do": [
+            {
+              "selector": "text=\"Hide from Inbox\"",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select {common.save}.",
+          "do": [
+            {
+              "selector": "[data-testid=settings-auto-tags] button:has-text(\"Save\")",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Turn on the switch of the new rule. New rules start switched off."
+        }
+      ],
+      "expect": ".auto-tag-rule:has-text(\"Receipts from online stores\")",
+      "after": "To tag email you already have, open the rule and select {autoTag.backfill}. It checks the last 200 emails of one account."
+    }
+  ],
+  "notes": [
+    "Tags do not sync. A set-up code copies them to a [new phone](phone-setup), but may leave out tags on older email.",
+    "{settings.copySettings.title} copies tag names and rules, not which emails have them.",
+    "To delete a tag from every email, select the × beside it at the bottom of {autoTag.tabLabel}. MailVault does not ask first.",
+    "Automatic tags on a Mac can use Apple Intelligence. Windows, Linux and phones need [your own AI service](ai-writing) and {autoTag.allowRemote}.",
+    "MailVault never sends Gmail email to a remote AI service, so automatic tags do not work for Gmail on the phone."
+  ],
+  "settings": [
+    [
+      "{autoTag.allowRemote}",
+      "{settings.section.settings} > {autoTag.tabLabel} > the rule > {autoTag.advanced}",
+      "Lets the rule use the AI service you connected. Off by default."
+    ]
+  ],
+  "problems": [
+    [
+      "{selection.tagFailed}",
+      "Select the emails and the tag again."
+    ],
+    [
+      "{ai.noOnDeviceModel}",
+      "Connect an AI service in {settings.section.settings} > {settings.tab.aiProviders}, then turn on {autoTag.allowRemote}."
+    ],
+    [
+      "{ai.googleMailOnDeviceOnly}",
+      "Use Apple Intelligence on a Mac, or an AI service that runs on this computer. Or tag by hand."
+    ]
+  ],
+  "related": [
+    "views",
+    "search",
+    "quick-actions",
+    "select-and-bulk",
+    "ai-writing"
+  ],
+  "evidence": [
+    "src-core/src/app_db/tags.rs: tags live in the local database, never an IMAP keyword or server category; same for IMAP, Graph and JMAP",
+    "src-mobile-engine/src/tags.rs: the phone uses the same store",
+    "src/data/premiumFeatures.js: neither tags nor auto tags listed; no Premium check in tags or auto_tags code",
+    "src/components/settings/views/QuickActionsEditorView.jsx, src/utils/quickActions.js: a tag is applied through a quick action; no default tag action",
+    "src/components/settings/views/AutoTagsView.jsx: rule fields, off by default, backfill of 200, tag delete without confirmation",
+    "src/stores/autoTagStore.js hiddenTagIds, src/utils/autoTagInboxFilter.js: hide from Inbox, on both devices",
+    "src-daemon/src/ai_gate.rs: Gmail only with on-device AI; phone: mobile.ai.googleNote",
+    "src-core/src/transfer/phone/tags.rs: newest assignments that fit; src-core/src/transfer/app_config.rs TagDef: names only",
+    "src/components/settings/settingsManifest.js REGULAR_PAGES: Quick actions and Auto Tags are advanced pages"
+  ]
+}

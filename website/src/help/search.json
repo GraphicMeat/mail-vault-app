@@ -1,0 +1,257 @@
+{
+  "slug": "search",
+  "summary": "Find an email by a word, a sender, a date, a folder or a tag.",
+  "for": "You need one email out of thousands, and you remember a word, a person or roughly when.",
+  "plan": "Free. Searching inside attachments, and several mailboxes at once, is Premium.",
+  "platforms": [
+    "Mac",
+    "Windows",
+    "Linux",
+    "iPhone",
+    "Android"
+  ],
+  "aliases": [
+    "find",
+    "look up",
+    "lost email",
+    "search operators",
+    "filter"
+  ],
+  "tasks": [
+    {
+      "id": "find",
+      "title": "Find an email",
+      "route": "thread=none",
+      "steps": [
+        {
+          "text": "Above the message list, select the magnifier. On the computer you can press `/`.",
+          "do": [
+            {
+              "selector": "[data-testid=mail-search-toggle]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Type a word. Results appear while you type.",
+          "do": [
+            {
+              "selector": "[data-testid=mail-search-input]",
+              "action": "fill",
+              "value": "invoice"
+            },
+            {
+              "selector": "[data-testid=mail-search-input]",
+              "action": "blur"
+            }
+          ],
+          "mark": "[data-testid=mail-search-input]"
+        },
+        {
+          "text": "Too many results? Type another word.",
+          "mark": "[data-testid=search-count]"
+        },
+        {
+          "text": "Select an email to open it. To leave search, go back to the results and select {common.cancel}."
+        }
+      ],
+      "expect": "[data-testid=search-count]",
+      "shot": {
+        "id": "results",
+        "alt": "Search results for the word invoice, with the number of matches under the search field",
+        "clip": [
+          0,
+          0,
+          690,
+          600
+        ]
+      }
+    },
+    {
+      "id": "filters",
+      "title": "Narrow with filters",
+      "route": "panel=search",
+      "steps": [
+        {
+          "text": "Under the search field, select {search.toolsFilters}.",
+          "do": [
+            {
+              "selector": "[data-testid=search-filters-toggle]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Choose a folder, a sender, a date, or {search.hasAttachments}. The results change at once.",
+          "mark": "text=\"Date range\"",
+          "markAt": "middle"
+        },
+        {
+          "text": "To see the results, select {search.search}. To start again, select {search.clearAllFilters}.",
+          "mark": "text=\"Clear all filters\"",
+          "markAt": "text"
+        }
+      ],
+      "expect": "text=\"Date range\"",
+      "shot": {
+        "id": "filters",
+        "alt": "The Search Filters panel with mail location, folder, sender, date range, attachments and stars",
+        "clip": [
+          500,
+          0,
+          500,
+          640
+        ]
+      }
+    },
+    {
+      "id": "tags",
+      "title": "Search by tag",
+      "route": "panel=search",
+      "steps": [
+        {
+          "text": "Under the search field, select {quickActions.localLabels}.",
+          "do": [
+            {
+              "selector": "[data-testid=search-tags-button]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "Select one or more tags, then {common.done}."
+        }
+      ]
+    },
+    {
+      "id": "again",
+      "title": "Repeat a search",
+      "route": "panel=search",
+      "steps": [
+        {
+          "text": "Under the search field, select {desk.recent}, then the search.",
+          "do": [
+            {
+              "selector": "[data-testid=search-history-button]",
+              "action": "click"
+            }
+          ]
+        },
+        {
+          "text": "To keep a search in the sidebar, select {views.saveSearchShort} instead. See [Make a view](views)."
+        }
+      ]
+    },
+    {
+      "id": "operators",
+      "title": "Type a precise search",
+      "intro": "Type these in the search field. You can combine them.",
+      "steps": [],
+      "table": {
+        "head": [
+          "Type",
+          "Finds"
+        ],
+        "rows": [
+          [
+            "`from:ana`",
+            "Email from this name or address"
+          ],
+          [
+            "`to:rowan`",
+            "Email to this name or address"
+          ],
+          [
+            "`subject:invoice`",
+            "These words in the subject"
+          ],
+          [
+            "`in:sent`",
+            "Email in one folder. `in:anywhere` is all folders."
+          ],
+          [
+            "`has:attachment`",
+            "Email with a file"
+          ],
+          [
+            "`is:unread` `is:starred`",
+            "Email not read yet, or starred"
+          ],
+          [
+            "`after:2026-01-31`",
+            "On this date or later"
+          ],
+          [
+            "`before:2026-03-01`",
+            "Before this date"
+          ],
+          [
+            "`tag:Proofs`",
+            "Email with this tag"
+          ],
+          [
+            "`-newsletter`",
+            "Leaves out email with this word"
+          ]
+        ]
+      }
+    }
+  ],
+  "notes": [
+    "A search looks in all folders until you choose one.",
+    "Words match in any order. Put them in quotes to find them side by side.",
+    "Search also works offline, in the email saved on this device."
+  ],
+  "settings": [
+    [
+      "{settings.searchIndex.bodies}",
+      "{settings.section.settings} > {settings.tab.storage} > {settings.searchIndex.title}",
+      "Finds words inside emails. On by default. If you do not see {settings.tab.storage}, turn on {settings.mode.showAdvanced}."
+    ],
+    [
+      "{settings.searchIndex.attachments}",
+      "Same place",
+      "Finds words in PDF, Word, Excel and PowerPoint files. Not in PDF files on the phone. Premium."
+    ],
+    [
+      "{settings.searchIndex.imageText}",
+      "Same place",
+      "Finds words in scans and photos. Premium, Mac and iPhone only."
+    ],
+    [
+      "{settings.searchIndex.concurrency}",
+      "Same place",
+      "Premium searches up to five at once. Free searches one at a time."
+    ]
+  ],
+  "shortcuts": [
+    [
+      "/",
+      "Open search"
+    ]
+  ],
+  "problems": [
+    [
+      "{search.fallback.off}",
+      "Open {settings.section.settings} > {settings.tab.storage} > {settings.searchIndex.title}. Select {settings.searchIndex.build}."
+    ],
+    [
+      "{search.allSourcesFailed}",
+      "Check the connection, then search again."
+    ]
+  ],
+  "related": [
+    "views",
+    "tags",
+    "vault-and-offline",
+    "keyboard-shortcuts"
+  ],
+  "evidence": [
+    "src/ui/mail/SearchTools.jsx: the four buttons, recent searches and operators",
+    "src/utils/defaultShortcuts.js: focusSearch is /",
+    "src/data/premiumFeatures.js: attachment-search, fast-multi-folder-search",
+    "src/stores/settingsStore.js: searchIndexBodies is on by default",
+    "src/i18n/locales/en.json: search.operators.*, settings.searchIndex.*",
+    "CHANGELOG.md [Unreleased]: all folders by default, any order, buttons under the field"
+  ]
+}

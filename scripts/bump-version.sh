@@ -100,6 +100,9 @@ if [[ -f "$ROOT/scripts/apply-release-pending.mjs" ]]; then
   echo "  website release-pending copy and pricing catalog → applied for $NEW"
 fi
 
+# The help pages describe the version named in website/src/help/map.json: build them once it is out.
+echo "  website/help            → $(cd "$ROOT" && node scripts/build-help.mjs "$NEW")"
+
 # ── Homepage JSON-LD and the locale pages built from it ──
 # Locale homepages copy these two values, and a test compares them byte for byte.
 sed -i '' 's/"softwareVersion": *"[^"]*"/"softwareVersion": "'"$NEW"'"/; s/"datePublished": *"[^"]*"/"datePublished": "'"$TODAY"'"/' "$ROOT/website/index.html"
@@ -140,6 +143,7 @@ fi
 
 # The release commit's own file list does not name these, so they go in here.
 git -C "$ROOT" add -- 'website/*/index.html' website/premium website/sitemap.xml
+[[ ! -d "$ROOT/website/help" ]] || git -C "$ROOT" add -A -- website/help
 if [[ -n "$PENDING_PAGES" ]]; then
   while IFS= read -r page; do
     [[ -n "$page" ]] || continue

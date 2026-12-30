@@ -135,4 +135,15 @@ describe('website/release-pending.json', () => {
       }
     }
   });
+
+  // The pricing catalog is generated; the list on the home page variant is written by hand.
+  it('adds every waiting Premium feature to the home page list at its release', () => {
+    const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+    const { entries } = JSON.parse(readFileSync('website/release-pending.json', 'utf8'));
+    const waiting = [...readFileSync('src/data/premiumFeatures.js', 'utf8').matchAll(/\{ id: '([^']+)'.*releasedAfter: '([^']+)'/g)]
+      .filter(([, , after]) => !versionGreater(version, after));
+    for (const [, id, after] of waiting) {
+      expect(entries.find((e) => e.file === 'b/index.html' && e.replace.includes(`#premium-${id}"`))?.after, id).toBe(after);
+    }
+  });
 });
