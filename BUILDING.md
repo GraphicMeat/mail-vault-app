@@ -177,6 +177,10 @@ Generate `.p12` exports from Keychain Access → My Certificates → right-click
 - **Bundle id collision**. The MAS build keeps `com.mailvault.app` for keychain compatibility with the Developer ID build — installing both side-by-side on the same Mac will cause keychain prompts.
 
 
+### Windows nightly (by hand)
+
+`gh workflow run nightly-windows.yml --ref main` builds and signs `main` for Windows and replaces the installer on the `nightly-windows` prerelease. It has no schedule and no update feed: an installed copy updates to the next stable release.
+
 ### iPhone nightly (TestFlight)
 
 `.github/workflows/nightly-testflight.yml` builds `main` once a night when it changed (when GitHub has no free Mac, `scripts/nightly-retry.sh` starts it again, up to 12 tries; the macOS nightly does the same), and by hand with `gh workflow run nightly-testflight.yml --ref main` (`-f upload=false` builds and signs only). It needs the app record for `com.mailvault.app` in App Store Connect and these secrets: `APPLE_TEAM_ID`, `ASC_API_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (a key with the Admin role; Apple signs in its cloud, so there is no certificate to store) and the Google OAuth client. It builds with the newest released Xcode on GitHub's `xcode-27` image: the iPhone Duo gives its whole screen only to apps built with the iOS 27.1 SDK or later, and `scripts/mobile-release.sh` refuses an older one. The build carries the next patch version, and its build number is the UTC date and time (`YYYYMMDDHHMM`), as in every iPhone build. Once a version is on sale, Apple refuses nightlies of it until the bump reaches `main`.

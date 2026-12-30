@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on Windows, a nightly build was not offered the next release, because it only looked for newer nightlies. It now looks at both.
 - Fixed: an email with two DKIM signatures could show "DKIM fail" and a warning although the sender's own signature was valid. It happened when another signature, such as a mailing service's, came first and failed.
 - Fixed: a phone set to Brazilian Portuguese or Chinese started in English, with dates in its own language. MailVault now starts in the language of the phone when it has it.
 - Changed: "Unarchive" is now "Remove from vault", because that is what it does: it deletes the copy in your vault. When that is the only copy, MailVault asks "Delete email?" and says it cannot be undone.
@@ -77,8 +78,8 @@
 - New: the backup screen explains its numbers, and answers common questions: disconnecting the drive for a long time, mail you delete in Gmail, freeing up space, and opening the saved emails without MailVault.
 - Fixed: "Paused" at the daily download limit stayed on the backup screen while the backup was already running again.
 - Fixed: Backup Settings said that emails deleted in MailVault always stay in the backup folder. "Delete everywhere" and "Delete from backup" do remove them, and the page now says so.
-- Fixed: Backup Settings said that backups go on while the backup drive is disconnected. They wait until it is back, and the page now says so.
-- Changed: the backup screen says that a download mode such as the last 6 months does not limit backups, and what to do when a backup waits for a disconnected drive.
+- Fixed: backups stopped while the backup drive was disconnected. They now go on to this computer alone, and the next backup with the drive copies what it lacks.
+- Changed: the backup screen says that a download mode such as the last 6 months does not limit backups.
 - Fixed: a backup paused at a download limit could show for a moment as running, about once a minute, while you were away from the computer.
 - Fixed: the backup settings no longer offer "Archived emails only". The choice did nothing: a backup has always saved every email in every folder, and still does. The page now says so.
 - Fixed: on the phone, an Excel, Word or PowerPoint file could get a second extension, such as "costs.xlsx.xls", when you opened, shared or attached it. It now keeps its name.
