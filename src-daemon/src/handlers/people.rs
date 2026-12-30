@@ -33,6 +33,12 @@ pub(crate) async fn blocking_db<T: Send + 'static>(
         .map_err(|e| format!("task join error: {e}"))?
 }
 
+/// Contacts marked "Don't suggest". A vault that cannot be read hides nobody:
+/// the pickers still work.
+async fn not_suggested(state: &Arc<DaemonState>) -> Vec<String> {
+    blocking_db(state, |c| store::blocked_addresses(c).map_err(|e| e.to_string())).await.unwrap_or_default()
+}
+
 /// The addresses `people.messages` reads: a saved contact's, or one unsaved sender's.
 fn message_addresses(c: &rusqlite::Connection, id: Option<&str>, address: Option<&str>) -> Result<Vec<String>, String> {
     match (id, address) {
@@ -157,16 +163,18 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         }
         "people.contacts.top" => {
             let (ids, own, acct, limit) = (strings(&p, "accountIds"), own(&p), opt_str(&p, "accountId"), num(&p, "limit", 50).min(200));
+            let hidden = [own, not_suggested(state).await].concat();
             seen_contacts(state, ids).await.and_then(|per| {
-                let all = seen::merge(&per, &own);
+                let all = seen::merge(&per, &hidden);
                 serde_json::to_value(seen::top(&all, acct.as_deref(), limit)).map_err(|e| e.to_string())
             })
         }
         "people.contacts.search" => {
             let (ids, own, limit) = (strings(&p, "accountIds"), own(&p), num(&p, "limit", 8).min(50));
             let (q, boost) = (opt_str(&p, "query").unwrap_or_default(), opt_str(&p, "boostAccountId"));
+            let hidden = [own, not_suggested(state).await].concat();
             seen_contacts(state, ids).await.and_then(|per| {
-                let all = seen::merge(&per, &own);
+                let all = seen::merge(&per, &hidden);
                 serde_json::to_value(seen::search(&all, &q, boost.as_deref(), limit)).map_err(|e| e.to_string())
             })
         }
@@ -329,6 +337,22 @@ mod tests {
         assert_eq!(v["result"]["popular"][0]["count"], 2);
         let v = call(&state, "people.contacts.top", json!({"accountIds": ["a1", "a2"], "ownAddresses": own})).await;
         assert_eq!(addresses(&v["result"]["latest"]), ["cy@c.io", "anna@x.io", "bo@b.io"], "{v}");
+    }
+
+    #[tokio::test]
+    async fn a_contact_marked_not_to_suggest_leaves_both_pickers() {
+        let (_d, state) = state(true);
+        save(&state, "a1", "INBOX", json!([mail(1, "2026-10-18T09:00:00Z", ("Anna Smith", "anna@x.io"), ("", "me@h.io"))])).await;
+        let made = call(&state, "people.create", json!({"displayName": "Anna", "emails": ["anna@x.io"]})).await;
+        let id = made["result"]["id"].as_str().unwrap().to_string();
+        for (blocked, expected) in [(true, vec![]), (false, vec!["anna@x.io".to_string()])] {
+            call(&state, "people.update", json!({"id": id, "patch": {"blocked": blocked}})).await;
+            let params = json!({"accountIds": ["a1"], "ownAddresses": ["me@h.io"], "query": "ann"});
+            let v = call(&state, "people.contacts.search", params.clone()).await;
+            assert_eq!(addresses(&v["result"]), expected, "{v}");
+            let v = call(&state, "people.contacts.top", params).await;
+            assert_eq!(addresses(&v["result"]["latest"]), expected, "{v}");
+        }
     }
 
     #[tokio::test]

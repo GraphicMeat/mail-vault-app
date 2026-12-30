@@ -44,7 +44,18 @@ function PortablePage({ onUpgrade }) {
   useEffect(() => { usePortableStore.getState().refresh(); }, []);
 
   if (status.portable) return <RunningPortable status={status} />;
+  // Said before anyone picks a drive, types a password or pays for it.
+  if (status.supported === false) return <PortableUnsupported />;
   return isPremium ? <PortableWizard /> : <PortableUpsell onUpgrade={onUpgrade} />;
+}
+
+function PortableUnsupported() {
+  const t = useT();
+  return (
+    <SettingsCard data-testid="portable-unsupported" icon={HardDrive} title={t('portable.title')}>
+      <p className="text-sm text-mail-text-muted max-w-xl">{t('portable.unsupportedBuild')}</p>
+    </SettingsCard>
+  );
 }
 
 function PortableUpsell({ onUpgrade }) {

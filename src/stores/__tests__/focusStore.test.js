@@ -228,6 +228,43 @@ describe('rehydration', () => {
   });
 });
 
+describe('quitting during a session', () => {
+  const relaunch = async (endsAt) => {
+    await notify('Ada', 'Hello', undefined, { accountId: 'a1', mailbox: 'INBOX', uid: 7 });
+    const saved = JSON.parse(mem.store['mailvault-focus']);
+    saved.state.endsAt = endsAt;
+    useFocusStore.setState({ endsAt: null, held: [] });
+    mem.store['mailvault-focus'] = JSON.stringify(saved);
+    await useFocusStore.persist.rehydrate();
+  };
+
+  it('still delivers what was held when the session ends after the relaunch', async () => {
+    useFocusStore.getState().start(1);
+    await relaunch(T0 + 30_000);
+    expect(sendNotification).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(sendNotification.mock.calls.map(c => c[0])).toEqual(['Focus session complete', 'Ada']);
+  });
+
+  it('delivers it without a congratulation when the session ended while the app was shut', async () => {
+    useFocusStore.getState().start(1);
+    await relaunch(T0 - 30_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(sendNotification.mock.calls.map(c => c[0])).toEqual(['Ada']);
+    expect(JSON.parse(mem.store['mailvault-focus']).state.held).toEqual([]);
+  });
+
+  it('is left to the main window: a compose window sends nothing', async () => {
+    useFocusStore.getState().start(1);
+    vi.stubGlobal('window', { location: { search: '?compose=1' } });
+    await relaunch(T0 - 30_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(sendNotification).not.toHaveBeenCalled();
+    expect(useFocusStore.getState().held).toHaveLength(1);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('notify() with a mail-arrival context', () => {
   // A caller that hands notify() no ctx at all (billing, backup, focus's own
   // banners) is untouched by the policy — that's the whole point of it being

@@ -123,7 +123,21 @@ describe('TrackerAlertIcon', () => {
     fireEvent.click(screen.getByRole('button'));
     expect(screen.queryByText('Turn on blocking')).toBeNull();
     expect(screen.queryByText('See how blocking works')).toBeNull();
-    expect(screen.getByText(/removed a tracking pixel/i)).toBeTruthy();
+    expect(screen.getByText(/removes a tracking pixel/i)).toBeTruthy();
+  });
+
+  it('never claims the pixel loaded: a list row may be unopened', () => {
+    render(<TrackerAlertIcon info={ONE} blocked={false} />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByText(/Opening the email loads it/)).toBeTruthy();
+  });
+
+  it('says the pixel is held back while external content is', () => {
+    useSettingsStore.setState({ holdExternalContent: true });
+    render(<TrackerAlertIcon info={ONE} blocked={false} />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByText(/holds it back/)).toBeTruthy();
+    useSettingsStore.setState({ holdExternalContent: false });
   });
 
   it('opens the feature page from the upsell button', () => {

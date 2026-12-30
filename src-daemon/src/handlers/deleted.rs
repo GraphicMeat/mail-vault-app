@@ -301,7 +301,19 @@ pub(crate) async fn capture_stamped(
                         .await
                         .map_err(CaptureFailure::read)?
                     }
-                    _ => return Err(CaptureFailure::Fetch("errors.bulkGraphDeleteUnsupported".into())),
+                    mailvault_core::bulk_worker::Identity::Graph { ids } => {
+                        let id = ids.get(&uid).ok_or_else(|| CaptureFailure::Fetch("errors.bulkIdentityUncertain".into()))?;
+                        let token = config.access_token.as_deref().ok_or_else(|| CaptureFailure::Fetch("errors.bulkAccountUnavailable".into()))?;
+                        let client = mailvault_core::graph::GraphClient::new(token).for_account(&config.email);
+                        match crate::handlers::graph::retry_throttled(|| client.get_mime_content(id), |e: &String| crate::handlers::graph::throttle_of(e)).await {
+                            // `$value` carries no read or star state, and a
+                            // Graph copy never goes back to its server.
+                            Ok(raw) => Some((raw, Vec::new())),
+                            Err(e) if e.contains("failed (404)") => None,
+                            Err(e) => return Err(CaptureFailure::read(e)),
+                        }
+                    }
+                    _ => return Err(CaptureFailure::Fetch("errors.bulkIdentityUncertain".into())),
                 };
                 match fetched {
                     Some((raw, flags)) => (Some(raw), Some(flags)),

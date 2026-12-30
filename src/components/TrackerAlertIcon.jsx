@@ -16,6 +16,7 @@ import { t, useT  } from '../i18n/index.js';
 function TrackerDialogBody({ info, trackers, blocked, isPremium, onOpenFeaturePage }) {
   const t = useT();
   const priceBlurb = usePremiumPriceBlurb();
+  const held = useSettingsStore(s => s.holdExternalContent);
   const count = info.count;
   const vendors = info.vendors || [];
 
@@ -24,7 +25,7 @@ function TrackerDialogBody({ info, trackers, blocked, isPremium, onOpenFeaturePa
       <p className="text-sm text-mail-text-muted">
         {blocked
           ? t('alert.tracker.removed', { count })
-          : t('alert.tracker.loaded', { count })}
+          : held ? t('alert.tracker.held', { count }) : t('alert.tracker.loaded', { count })}
       </p>
 
       <div className="space-y-2 max-h-[45vh] overflow-y-auto">
@@ -68,8 +69,10 @@ function TrackerDialogBody({ info, trackers, blocked, isPremium, onOpenFeaturePa
  * The tracking glyph, on the same line as the domain-mismatch warnings.
  *
  * It says one of two things, never both:
- *   Eye    — this message tracks you, and the beacon fired.
- *   EyeOff — this message tracked you, and MailVault stripped it before render.
+ *   Eye    — this message carries a tracker.
+ *   EyeOff — this message carries one, and MailVault strips it before render.
+ * A row does not know whether its message was ever opened, or what blocking
+ * was set to then, so the dialog says what opening does, never what happened.
  *
  * `info` is the persisted summary `{ count, vendors }`; `trackers` is the full
  * per-beacon list when the body has been scanned this session (the dialog

@@ -1,7 +1,34 @@
 import { create } from 'zustand';
 import { daemonCall } from '../services/daemonClient';
-import { zonedTimeToEpoch, resolveSuggestedTz } from '../utils/scheduledTime';
+import { zonedTimeToEpoch, wallClockAt, resolveSuggestedTz } from '../utils/scheduledTime';
 import { listenTo } from '../services/listenTo.js';
+
+// A send still inside its undo window is also queued with the daemon, due a little after the
+// window ends: MailVault quit or crashed meanwhile, it still goes out. While this app runs it
+// takes the row back and sends the message itself. `held`: the rows of this run, never listed.
+const HELD_MARGIN_MS = 60_000;
+const held = new Set();
+// Row id -> the draft that message was written as, to remove once the daemon has sent it.
+const KEPT_DRAFTS = 'mailvault-held-sends';
+function keptDrafts(change) {
+  try {
+    const all = JSON.parse(localStorage.getItem(KEPT_DRAFTS) || '{}');
+    if (change) { change(all); localStorage.setItem(KEPT_DRAFTS, JSON.stringify(all)); }
+    return all;
+  } catch { return {}; }
+}
+async function cleanSentDrafts(rows) {
+  const drafts = keptDrafts();
+  for (const [id, draft] of Object.entries(drafts)) {
+    if (held.has(id)) continue;
+    const status = rows.find(r => r.id === id)?.status;
+    if (status === 'sent') {
+      const { cleanupDraftFor } = await import('../services/localDrafts');
+      if (!await cleanupDraftFor(draft).then(() => true, () => false)) continue;
+    } else if (status !== 'cancelled') continue;
+    keptDrafts(all => { delete all[id]; });
+  }
+}
 
 // Rows from `scheduled.*` (src-daemon/src/handlers/scheduled.rs). Modeled on
 // tagStore.js: one flat list, refetched on mount, patched in place from the
@@ -18,8 +45,10 @@ export const useScheduledStore = create((set, get) => ({
   rows: [],
 
   loadRows: async () => {
-    const rows = await daemonCall('scheduled.list', {});
-    set({ rows: Array.isArray(rows) ? rows : [] });
+    const answer = await daemonCall('scheduled.list', {});
+    const rows = Array.isArray(answer) ? answer : [];
+    set({ rows: rows.filter(r => !held.has(r.id)) });
+    void cleanSentDrafts(rows);
     return get().rows;
   },
 
@@ -31,6 +60,29 @@ export const useScheduledStore = create((set, get) => ({
     set(state => ({
       rows: state.rows.map(r => (r.id === payload.id ? { ...r, status: payload.status } : r)),
     }));
+    if (payload.status === 'sent' && !held.has(payload.id)) void cleanSentDrafts(get().rows);
+  },
+
+  /// Queue a send that waits `delay` seconds in its undo window; answers its row's id.
+  /// The wall clock is UTC, which has no hour that comes twice.
+  hold: async (fields, delay, draft) => {
+    const localTime = wallClockAt(Date.now() + delay * 1000 + HELD_MARGIN_MS + 59_999, 'UTC');
+    const row = await daemonCall('scheduled.create', { ...fields, localTime, tz: 'UTC', fireAt: zonedTimeToEpoch(localTime, 'UTC') });
+    held.add(row.id);
+    if (draft?._draftId) keptDrafts(all => { all[row.id] = draft; });
+    return row.id;
+  },
+
+  /// Take a held send back from the daemon. False: it is already sending it, or has.
+  release: async (id) => {
+    const taken = await daemonCall('scheduled.cancel', { id }).then(() => true, (err) => {
+      if (String(err?.message || err).includes('E_SCHEDULED_NOT_EDITABLE')) return false;
+      throw err;
+    });
+    held.delete(id);
+    if (taken) keptDrafts(all => { delete all[id]; });
+    else get().loadRows().catch(() => {});
+    return taken;
   },
 
   create: async ({ accountId, account, email, localTime, tz, fireAt, sentMailbox, remindDays, ownAddresses }) => {

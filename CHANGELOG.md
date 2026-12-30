@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Fixed: an email waiting for "Delayed send" was lost, without a word, when you quit MailVault before the delay ran out. It is now kept and goes out when you open MailVault again, on the computer and the phone.
+- Fixed: AI actions in a message you write replaced everything, your signature and pictures too. Shorten and Change tone now rewrite only your own text and keep the pictures; Draft reply, Summarize and Action items are added under what you wrote.
+- Fixed: "Run All Now" for auto-cleanup rules asked nothing. It now says how many emails match and waits for your yes. The text about the rules says where deleted mail goes: to Trash on the server.
+- Fixed: Email Cleanup, "Delete from server" and "Archive and delete" ended in an error on Outlook accounts after you confirmed. They now work, and a copy is kept in Deleted emails first.
+- Fixed: in dark mode, the chat view could show white text on a white bubble.
+- Fixed: "Open in new window" on a plain-text email in a conversation did nothing, and embedded pictures were missing from the window.
+- Fixed: the note about a tracking pixel said it had loaded, even for an email you never opened or whose external content was held back. It now says what opening the email does, or that MailVault holds the pixel back.
+- Changed: "Blocked" on a contact is now "Don't suggest when writing", which is what it does: the person no longer shows up when you type a recipient. It never stopped their mail.
+- Fixed: Settings > Portable on a Mac let you choose a drive before it said that only the Windows version can be copied to one. It now says so first.
+- Fixed: notifications held back by a Focus session were lost when you quit MailVault. They now arrive when the session is over.
 - New: choose where each saved view notifies: Both, Desktop, Mobile or None, under Settings > Mail preferences > Notifications, on the computer and the phone. Copying your settings to another device takes the choices along.
 - Fixed: an account whose notifications are off, or in its quiet hours, could still notify when a Focus session on the computer ended.
 - Fixed: in languages other than English, date and time ranges in search, bulk operations, saved views and quiet hours were labelled "sender" and "recipient" instead of start and end.

@@ -545,7 +545,7 @@ where
 
 /// The seconds Graph asked a throttled call to wait (`(429:retry_after=N)`),
 /// `None` for any other error.
-fn throttle_of(error: &str) -> Option<u64> {
+pub(crate) fn throttle_of(error: &str) -> Option<u64> {
     GraphClient::is_rate_limited(error).then(|| mailvault_core::sync_core::throttle::retry_after_from(error).unwrap_or(5))
 }
 
@@ -562,7 +562,7 @@ async fn throttle_pause(secs: u64) {
 
 /// `attempt` again after a throttle (`throttled` reads the wait out of its
 /// error), up to `THROTTLE_TRIES` tries; any other answer is final.
-async fn retry_throttled<T, E, F, Fut>(mut attempt: F, throttled: impl Fn(&E) -> Option<u64>) -> Result<T, E>
+pub(crate) async fn retry_throttled<T, E, F, Fut>(mut attempt: F, throttled: impl Fn(&E) -> Option<u64>) -> Result<T, E>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, E>>,

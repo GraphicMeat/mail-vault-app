@@ -57,7 +57,7 @@ pub(crate) fn credentials_reply(store: &SealedStore) -> Value {
 
 fn status_json(store: Option<&SealedStore>) -> Value {
     let (Some(root), Some(store)) = (mailvault_core::paths::portable_root(), store) else {
-        return json!({"portable": false});
+        return json!({"portable": false, "supported": this_app_payload().is_ok()});
     };
     json!({
         "portable": true,

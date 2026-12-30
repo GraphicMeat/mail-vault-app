@@ -58,6 +58,15 @@ async function fillWizard({ passphrase = 'correct horse battery', confirm = pass
 }
 
 describe('PortableSettings', () => {
+  it.each([['a subscriber', PREMIUM], ['a free user', null]])('says a build that cannot be copied is not supported, before anything else, to %s', async (_who, billingProfile) => {
+    replies['portable.status'] = { portable: false, supported: false };
+    useSettingsStore.setState({ billingProfile });
+    render(<PortableSettings onUpgrade={() => {}} />);
+    expect(await screen.findByTestId('portable-unsupported')).toBeTruthy();
+    expect(screen.queryByTestId('portable-choose-drive')).toBeNull();
+    expect(screen.queryByTestId('portable-upsell')).toBeNull();
+  });
+
   it('shows a free user the upsell instead of the wizard', async () => {
     useSettingsStore.setState({ billingProfile: null });
     render(<PortableSettings onUpgrade={() => {}} />);

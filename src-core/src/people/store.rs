@@ -176,6 +176,17 @@ pub fn get_card(conn: &Connection, id: &str) -> Result<Option<Card>, String> {
 
 pub fn card_addresses(card: &Card) -> Vec<String> { card.emails.iter().map(|e| e.address.clone()).collect() }
 
+/// Every address of a contact marked `blocked`: the compose pickers never
+/// offer one. Their mail is not touched by the mark.
+pub fn blocked_addresses(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    conn.prepare_cached(
+        "SELECT ra.address FROM person p JOIN person_link l ON l.person_id=p.id \
+         JOIN record_address ra ON ra.record_id=l.record_id WHERE p.blocked=1 AND p.deleted_ms IS NULL",
+    )?
+    .query_map([], |r| r.get(0))?
+    .collect()
+}
+
 pub fn find_person_by_address(conn: &Connection, address: &str) -> Result<Option<String>, String> {
     let Some(a) = normalize(address) else { return Ok(None) };
     conn.query_row(

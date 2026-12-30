@@ -135,6 +135,11 @@ export function buildChatBubbleDocument({ bodyHtml, fromUser, theme, palette, in
     `;
 }
 
+// The bubble's document is a light one on a transparent canvas. In dark mode the
+// frame element inherits the app's dark scheme, and a browser paints an opaque
+// white canvas under a frame whose scheme differs from its document's.
+const FRAME_SCHEME = { colorScheme: 'light' };
+
 // The iframe's own intrinsic width: an <iframe> with no width attribute is 300 CSS
 // px wide, and `w-full` resolves against that.
 export const BUBBLE_FRAME_WIDTH = 300;
@@ -831,7 +836,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
                     ref={iframeRef}
                     srcDoc={iframeHtmlContent}
                     className="w-full border-0 rounded"
-                    style={{ minHeight: '100px', maxHeight: '400px' }}
+                    style={{ ...FRAME_SCHEME, minHeight: '100px', maxHeight: '400px' }}
                     sandbox="allow-same-origin allow-popups allow-scripts"
                     title={t('chat.bubble.emailContent')}
                   />
@@ -852,7 +857,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
                   ref={iframeRef}
                   srcDoc={iframeHtmlContent}
                   className="w-full border-0"
-                  style={{ minHeight: '50px', maxHeight: '400px' }}
+                  style={{ ...FRAME_SCHEME, minHeight: '50px', maxHeight: '400px' }}
                   sandbox="allow-same-origin allow-popups allow-scripts"
                   title={t('chat.bubble.emailContent')}
                 />

@@ -6,6 +6,9 @@ vi.mock('../../services/daemonClient', () => ({
   DaemonError: class DaemonError extends Error {},
 }));
 
+const cleanupDraftFor = vi.fn();
+vi.mock('../../services/localDrafts', () => ({ cleanupDraftFor: (...args) => cleanupDraftFor(...args) }));
+
 const { useScheduledStore, scheduledPendingCount } = await import('../scheduledStore');
 const { zonedTimeToEpoch } = await import('../../utils/scheduledTime');
 
@@ -171,5 +174,50 @@ describe('scheduledPendingCount', () => {
     expect(scheduledPendingCount(rows)).toBe(3);
     expect(scheduledPendingCount([{ ...ROW, status: 'uncertain' }])).toBe(1);
     expect(scheduledPendingCount([])).toBe(0);
+  });
+});
+
+// A send in its undo window is the daemon's too, so a quit does not lose it.
+describe('a held send', () => {
+  const store = () => useScheduledStore.getState();
+  const DRAFT = { _draftId: 'd1', _draftRevision: 3 };
+  let kept;
+  beforeEach(() => {
+    kept = {};
+    vi.stubGlobal('localStorage', { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } });
+    cleanupDraftFor.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('is due after the window has ended, and is not listed while this app holds it', async () => {
+    mockDaemonCall.mockResolvedValueOnce({ ...ROW, id: 'h1' });
+    expect(await store().hold({ accountId: 'a1' }, 300, DRAFT)).toBe('h1');
+    const [method, params] = mockDaemonCall.mock.calls[0];
+    expect(method).toBe('scheduled.create');
+    expect(params.fireAt - Date.now()).toBeGreaterThan(350_000);
+    expect(params.fireAt - Date.now()).toBeLessThan(425_000);
+    expect(zonedTimeToEpoch(params.localTime, params.tz)).toBe(params.fireAt);
+    mockDaemonCall.mockResolvedValueOnce([ROW, { ...ROW, id: 'h1' }]);
+    expect((await store().loadRows()).map(r => r.id)).toEqual(['r1']);
+  });
+
+  it('comes back to the app, unless the daemon is already sending it', async () => {
+    mockDaemonCall.mockResolvedValueOnce({ ...ROW, id: 'h2' }).mockResolvedValueOnce(null);
+    await store().hold({}, 5, DRAFT);
+    expect(await store().release('h2')).toBe(true);
+    expect(JSON.parse(kept['mailvault-held-sends'])).toEqual({});
+    mockDaemonCall.mockRejectedValueOnce(new Error('E_SCHEDULED_NOT_EDITABLE: already being sent')).mockResolvedValue([]);
+    expect(await store().release('h2')).toBe(false);
+    mockDaemonCall.mockRejectedValueOnce(new Error('daemon gone'));
+    await expect(store().release('h2')).rejects.toThrow('daemon gone');
+  });
+
+  it('removes the draft once the daemon has sent it after a quit, and not before', async () => {
+    kept['mailvault-held-sends'] = JSON.stringify({ q1: DRAFT });
+    mockDaemonCall.mockResolvedValueOnce([{ ...ROW, id: 'q1' }]);
+    await store().loadRows();
+    expect(cleanupDraftFor).not.toHaveBeenCalled();
+    store().applyEvent({ id: 'q1', status: 'sent' });
+    await vi.waitFor(() => expect(JSON.parse(kept['mailvault-held-sends'])).toEqual({}));
+    expect(cleanupDraftFor).toHaveBeenCalledExactlyOnceWith(DRAFT);
   });
 });

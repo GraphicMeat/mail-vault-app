@@ -38,13 +38,19 @@ export const createComposeSlice = (set, get) => ({
       get()._startOutbox(composeState, sendFn);
       return;
     }
-    get().holdSend({ composeState, delay, sendFn, onDue: () => get()._startOutbox(composeState, sendFn) });
+    // The daemon keeps a copy too, for a quit inside the window; Undo takes it back first.
+    sendFn.hold?.(delay);
+    const takeBack = sendFn.release && (async () => {
+      const ours = await sendFn.release().catch(err => { console.warn('[compose] undo: the daemon still holds the send:', err); return true; });
+      return ours ? composeState : null;
+    });
+    get().holdSend({ composeState, delay, sendFn, takeBack, onDue: () => get()._startOutbox(composeState, sendFn) });
   },
 
   /// Offers Undo for `delay` seconds, then runs `onDue`. Each timer is for the entry it was made
   /// for: a second send queued inside the first one's window used to replace a single slot, and
   /// the first timer then sent the second email while the first never went. `takeBack`: for a
-  /// message already handed over (the phone's outbox); it resolves to what Undo reopens, or null.
+  /// message already handed over (the phone's outbox, or the daemon's copy); it resolves to what Undo reopens, or null.
   holdSend: ({ composeState, delay, onDue, ...entry }) => {
     _pendingSeq += 1;
     const id = _pendingSeq;
