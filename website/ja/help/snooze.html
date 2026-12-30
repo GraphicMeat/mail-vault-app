@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ja" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>メールをスヌーズする | MailVaultヘルプ</title>
+  <meta name="description" content="スヌーズすると、メールが受信トレイから消え、選んだ時刻に未読で戻ってきます。">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://mailvaultapp.com/ja/help/snooze.html">
+  <meta name="theme-color" content="#6366f1">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mailvaultapp.com/ja/help/snooze.html">
+  <meta property="og:title" content="メールをスヌーズする | MailVaultヘルプ">
+  <meta property="og:description" content="スヌーズすると、メールが受信トレイから消え、選んだ時刻に未読で戻ってきます。">
+  <meta property="og:image:alt" content="MailVault：すばやい検索。プライベートなメール。手元に残る。macOS・Windows・Linux 向けに無料。アプリのプレビュー付き。">
+  <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="MailVault">
+  <meta property="og:locale" content="ja_JP">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="メールをスヌーズする | MailVaultヘルプ">
+  <meta name="twitter:description" content="スヌーズすると、メールが受信トレイから消え、選んだ時刻に未読で戻ってきます。">
+  <meta name="twitter:image:alt" content="MailVault：すばやい検索。プライベートなメール。手元に残る。macOS・Windows・Linux 向けに無料。アプリのプレビュー付き。">
+  <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta name="twitter:site" content="@GraphicMeat">
+
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+
+  <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tailwind.css?v=11">
+
+  <style>
+    .glass {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .dark .glass {
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    /* The banner nav is fixed, so a #question link would land under it. */
+    .mv-anchor { scroll-margin-top: 8rem; }
+  </style>
+
+    <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://mailvaultapp.com/help/snooze.html">
+  <link rel="alternate" hreflang="de" href="https://mailvaultapp.com/de/help/snooze.html">
+  <link rel="alternate" hreflang="fr" href="https://mailvaultapp.com/fr/help/snooze.html">
+  <link rel="alternate" hreflang="es" href="https://mailvaultapp.com/es/help/snooze.html">
+  <link rel="alternate" hreflang="it" href="https://mailvaultapp.com/it/help/snooze.html">
+  <link rel="alternate" hreflang="ja" href="https://mailvaultapp.com/ja/help/snooze.html">
+  <link rel="alternate" hreflang="ko" href="https://mailvaultapp.com/ko/help/snooze.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://mailvaultapp.com/zh/help/snooze.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/help/snooze.html">
+  <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/help/snooze.html">
+  <!-- /i18n:alternates -->
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
+<link rel="stylesheet" href="/assets/english-content.css?v=5">
+<link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=1">
+</head>
+
+<body class="mv-site mv-content-page"><a class="mv-skip" href="#main">本文へ移動</a>
+
+  <!-- Navigation -->
+  <header class="mv-header">
+<div class="mv-wrap mv-nav">
+<div class="mv-brand-family"><a class="mv-brand" href="/ja/" aria-label="MailVault ホーム"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat による</a></div>
+<nav class="mv-navlinks" aria-label="メインナビゲーション"><a href="/ja/features.html">機能</a><a href="/ja/pricing.html">料金</a><a href="/ja/faq.html">FAQ</a>
+</nav>
+<div class="mv-navtools">
+<div class="mv-nav-social"><a class="mv-social" href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener" aria-label="GitHub で MailVault にスターを付ける" title="GitHub で MailVault にスターを付ける"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span class="mv-social-count" data-github-stars hidden></span></a><button type="button" class="mv-social mv-love" data-vote aria-pressed="false" aria-label="MailVault にハートを送る" title="MailVault にハートを送る"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.3-9.5C1.5 7.4 3.8 4 7.2 4c2.1 0 3.8 1.1 4.8 2.8C13 5.1 14.7 4 16.8 4c3.4 0 5.7 3.4 4.5 7-1.7 4.9-9.3 9.5-9.3 9.5Z"/></svg><span class="mv-social-count" data-vote-count hidden></span></button></div>
+<details class="mv-language" translate="no">
+<summary aria-label="言語を選択"><svg class="mv-language-globe" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="mv-language-name">日本語</span><span class="mv-language-code" aria-hidden="true">JA</span><svg class="mv-language-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+</summary>
+<ul>
+<li><a data-i18n-abs href="/help/snooze.html" lang="en" hreflang="en" translate="no"><span class="mv-language-flag" aria-hidden="true">🇬🇧</span><span>English</span></a>
+</li>
+<li><a data-i18n-abs href="/de/help/snooze.html" lang="de" hreflang="de" translate="no"><span class="mv-language-flag" aria-hidden="true">🇩🇪</span><span>Deutsch</span></a>
+</li>
+<li><a data-i18n-abs href="/fr/help/snooze.html" lang="fr" hreflang="fr" translate="no"><span class="mv-language-flag" aria-hidden="true">🇫🇷</span><span>Français</span></a>
+</li>
+<li><a data-i18n-abs href="/es/help/snooze.html" lang="es" hreflang="es" translate="no"><span class="mv-language-flag" aria-hidden="true">🇪🇸</span><span>Español</span></a>
+</li>
+<li><a data-i18n-abs href="/it/help/snooze.html" lang="it" hreflang="it" translate="no"><span class="mv-language-flag" aria-hidden="true">🇮🇹</span><span>Italiano</span></a>
+</li>
+<li><a data-i18n-abs href="/ja/help/snooze.html" lang="ja" hreflang="ja" translate="no" aria-current="page"><span class="mv-language-flag" aria-hidden="true">🇯🇵</span><span>日本語</span></a>
+</li>
+<li><a data-i18n-abs href="/ko/help/snooze.html" lang="ko" hreflang="ko" translate="no"><span class="mv-language-flag" aria-hidden="true">🇰🇷</span><span>한국어</span></a>
+</li>
+<li><a data-i18n-abs href="/zh/help/snooze.html" lang="zh-Hans" hreflang="zh-Hans" translate="no"><span class="mv-language-flag" aria-hidden="true">🇨🇳</span><span>简体中文</span></a>
+</li>
+<li><a data-i18n-abs href="/pt-br/help/snooze.html" lang="pt-BR" hreflang="pt-BR" translate="no"><span class="mv-language-flag" aria-hidden="true">🇧🇷</span><span>Português (Brasil)</span></a>
+</li>
+</ul>
+</details>
+<button class="mv-theme" aria-label="カラーテーマを切り替える" title="カラーテーマを切り替える"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg></button>
+<a class="mv-button mv-secondary mv-nav-download" href="/demo/?lang=ja" target="_blank" rel="noopener" aria-label="新しいウィンドウでMailVaultのデモを開く">デモ</a><a class="mv-button mv-nav-download" href="/ja/get-started.html?plan=free">ダウンロード</a>
+<details class="mv-mobile-menu">
+<summary><svg class="mv-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="mv-menu-label">メニュー</span></summary>
+<nav aria-label="モバイルナビゲーション"><a href="/ja/features.html">機能</a><a href="/ja/pricing.html">料金</a><a href="/ja/faq.html">FAQ</a><a href="/demo/?lang=ja" target="_blank" rel="noopener" aria-label="新しいウィンドウでMailVaultのデモを開く">デモを試す</a><a href="/ja/get-started.html?plan=free">無料でダウンロード</a>
+<button type="button" class="mv-theme mv-menu-theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg><span>カラーテーマを切り替える</span></button></nav>
+</details>
+</div>
+</div>
+<svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
+
+  <!-- Content -->
+  <div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar hp-side" open><summary>すべてのヘルプ項目</summary><nav aria-label="ヘルプの項目"><a href="/ja/help/" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVaultヘルプ</a><details><summary>はじめに</summary><a href="/ja/help/add-account.html">メールアカウントを追加する</a><a href="/ja/help/get-around.html">画面の見方を知る</a><a href="/ja/help/phone-setup.html">スマートフォンを設定する</a><a href="/ja/help/import-mail.html">古いメールを読み込む</a><a href="/ja/help/premium.html">Premiumを利用する</a></details><details><summary>メールを読む</summary><a href="/ja/help/message-list.html">メッセージ一覧を使う</a><a href="/ja/help/conversations.html">会話を読む</a><a href="/ja/help/chat-view.html">メールをチャットのように読む</a><a href="/ja/help/read-email.html">1 通のメールを読む</a><a href="/ja/help/attachments.html">添付ファイルを開く・保存する</a><a href="/ja/help/accounts-and-folders.html">アカウントとフォルダを管理する</a><a href="/ja/help/notifications.html">通知を選ぶ</a></details><details><summary>書く・送る</summary><a href="/ja/help/compose.html">メールを書く</a><a href="/ja/help/signatures.html">署名を追加する</a><a href="/ja/help/templates.html">返信文を使い回す</a><a href="/ja/help/ai-writing.html">AI で書き直す</a><a href="/ja/help/send-later.html">メールを後で送信する</a><a href="/ja/help/follow-up.html">返信がないときに知らせてもらう</a><a href="/ja/help/undo.html">操作を取り消す</a></details><details open><summary>探す・整理する</summary><a href="/ja/help/search.html">メールを検索する</a><a href="/ja/help/views.html">ビューを作る</a><a href="/ja/help/tags.html">メールにタグを付ける</a><a href="/ja/help/custom-fields.html">自分用のフィールドを追加する</a><a href="/ja/help/snooze.html" aria-current="page">メールをスヌーズする</a><a href="/ja/help/bookmarks.html">メールを手元に置いておく</a><a href="/ja/help/select-and-bulk.html">たくさんのメールを選択する</a><a href="/ja/help/move-archive-delete.html">移動、アーカイブ、削除する</a><a href="/ja/help/quick-actions.html">ボタンとスワイプを変える</a><a href="/ja/help/unsubscribe.html">配信を停止する</a><a href="/ja/help/cleanup.html">古いメールを片付ける</a></details><details><summary>メールを保管する</summary><a href="/ja/help/vault-and-offline.html">メールを保管庫に保存する</a><a href="/ja/help/backup.html">メールをバックアップする</a><a href="/ja/help/restore.html">メールを復元・移行する</a><a href="/ja/help/records-archive.html">証明付きアーカイブを残す</a><a href="/ja/help/time-capsule.html">過去の日のメールを見る</a><a href="/ja/help/portable-drive.html">ドライブから使う</a><a href="/ja/help/export.html">メールを書き出す</a></details><details><summary>安全とプライバシー</summary><a href="/ja/help/encryption.html">メールを暗号化・署名する</a><a href="/ja/help/sender-checks.html">送信者を確かめる</a><a href="/ja/help/link-safety.html">開く前にリンクを確かめる</a><a href="/ja/help/trackers-and-images.html">トラッカーと画像をブロックする</a><a href="/ja/help/privacy.html">画面の情報を隠す</a></details><details><summary>連絡先と全体の把握</summary><a href="/ja/help/contacts.html">連絡先を管理する</a><a href="/ja/help/insights-and-explorer.html">誰からのメールが多いかを見る</a><a href="/ja/help/notes.html">自分宛てにメモを書く</a><a href="/ja/help/focus.html">集中セッションを始める</a></details><details><summary>カスタマイズと問題の解決</summary><a href="/ja/help/appearance.html">見た目を変える</a><a href="/ja/help/keyboard-shortcuts.html">キーボードで操作する</a><a href="/ja/help/settings.html">設定を調べる</a><a href="/ja/help/troubleshooting.html">問題を解決する</a></details></nav></details><main id="main" class="mv-help-main hp-main"><nav class="mv-help-breadcrumb" aria-label="パンくずリスト"><a href="/ja/help/">ヘルプ</a> / 探す・整理する</nav>
+<h1>メールをスヌーズする</h1>
+<p class="hp-summary">スヌーズすると、メールが受信トレイから消え、選んだ時刻に未読で戻ってきます。</p>
+<dl class="hp-facts"><div><dt>こんなときに</dt><dd>今は返信できないけれど、忘れたくもなく、ずっと目に入るのも避けたいとき。</dd></div><div><dt>料金</dt><dd>無料. スマートフォンアプリと Mac App Store 版には、Premium またはその無料トライアルが必要です。</dd></div><div><dt>対応環境</dt><dd>Mac, Windows, Linux, iPhone, Android</dd></div></dl>
+<p class="hp-version">手順と画像は MailVault 2.29.0 のものです。古いバージョンでは表示が異なることがあります。</p>
+<nav class="hp-contents" aria-label="このページの内容"><ul><li><a href="#one">1 通のメールをスヌーズする</a></li><li><a href="#several">複数のメールをスヌーズする</a></li><li><a href="#early">早めに戻す</a></li></ul></nav>
+<section class="hp-task" id="one"><h2>1 通のメールをスヌーズする</h2><ol class="hp-steps"><li><span>メールの行の<b data-app-label="quickActions.title">クイックアクション</b>（3 つの点）を選びます。</span></li><li><span><b data-app-label="snooze.action">スヌーズ</b>を選びます。</span></li><li><span>時刻を選びます。ほかの日時にするには<b data-app-label="snooze.preset.custom">日時を選択</b>を選びます。</span></li></ol><p class="hp-after">メールが一覧から消えます。すぐに戻すには、下の行の<b data-app-label="undo.action">取り消す</b>を選びます。</p><figure class="hp-figure"><div><a class="hp-shot hp-computer" data-help-image aria-haspopup="dialog" href="/assets/help/ja/snooze/times-computer-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/ja/snooze/times-computer-dark.webp"><img src="/assets/help/ja/snooze/times-computer-light.webp" width="1040" height="1280" loading="lazy" decoding="async" alt="スヌーズの一覧。5 つの選択肢に、メールが戻る曜日と時刻が付いている, コンピュータの画面 · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a><a class="hp-shot hp-phone" data-help-image aria-haspopup="dialog" href="/assets/help/ja/snooze/times-phone-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/ja/snooze/times-phone-dark.webp"><img src="/assets/help/ja/snooze/times-phone-light.webp" width="786" height="1701" loading="lazy" decoding="async" alt="スヌーズの一覧。5 つの選択肢に、メールが戻る曜日と時刻が付いている, スマートフォンの画面 · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a></div><figcaption>コンピュータとスマートフォンの画面です。 番号は手順の番号です。 <span translate="no">MailVault version 2.29.0</span></figcaption></figure><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">項目</th><th scope="col">戻る日時</th></tr></thead><tbody><tr><td><b data-app-label="snooze.preset.laterToday">今日の後ほど</b></td><td>18:00。15:00 以降は 3 時間後。21:00 以降は表示されません。</td></tr><tr><td><b data-app-label="snooze.preset.tomorrow">明日</b></td><td>明日の 08:00</td></tr><tr><td><b data-app-label="snooze.preset.weekend">今週末</b></td><td>土曜日の 08:00。月曜日から金曜日に表示されます。</td></tr><tr><td><b data-app-label="snooze.preset.nextWeek">来週</b></td><td>月曜日の 08:00</td></tr></tbody></table></div></section>
+<section class="hp-task" id="several"><h2>複数のメールをスヌーズする</h2><ol class="hp-steps"><li><span>一覧の上のチェックボックスのアイコンを選びます。</span></li><li><span>メールを選びます。</span></li><li><span>操作のバーで<b data-app-label="snooze.action">スヌーズ</b>を選びます。見えないときは、先にバーのメニューを開きます。</span></li><li><span>時刻を選びます。</span></li></ol><p class="hp-after">コンピュータでは、メールを選択して<code translate="no">B</code>キーを押してもかまいません。</p></section>
+<section class="hp-task" id="early"><h2>早めに戻す</h2><ol class="hp-steps"><li><span>アカウントの「Snoozed」フォルダを開きます。各メールに、戻る日時が表示されています。</span></li><li><span>メールを受信トレイへ移します。既読・未読は今のままです。</span></li></ol></section>
+<section class="hp-task" id="good-to-know"><h2>知っておきたいこと</h2><ul class="hp-notes"><li>メールはメールサーバーの「Snoozed」フォルダに移るので、ほかのデバイスの受信トレイからも消えます。</li><li>「Snoozed」フォルダを作れないメールサーバーもあります。その場合、このデバイスでだけメールが隠れ、ほかのメールアプリでは受信トレイに表示されたままです。</li><li>Microsoft Graph で接続した Outlook アカウントでは、スヌーズを使えません。</li><li>コンピュータでは、<b data-app-label="settings.daemon.alwaysOn.label">バックグラウンドで動作を継続</b>がオンのときだけ、MailVault を閉じていてもメールが戻ります。オフのときは、MailVault を開いたときに戻ります。</li><li>スマートフォンでは、次に MailVault が動いたときにメールが戻ります。通知がオンなら、お知らせも届きます。Android では最大 1 時間ほど遅れることがあります。</li></ul></section>
+<section class="hp-task" id="problems"><h2>問題を解決する</h2><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">MailVault の表示</th><th scope="col">対処方法</th></tr></thead><tbody><tr><td><b data-app-label="snooze.offline">スヌーズにはメールサーバーへの接続が必要です。オンラインになってから再度お試しください。</b></td><td>インターネットに接続してから、もう一度スヌーズします。</td></tr><tr><td><b data-app-label="snooze.unavailable">これらのメッセージはスヌーズできません。</b></td><td>メールが保管庫にしかないか、メッセージ ID がないか、Microsoft Graph の Outlook アカウントにあります。</td></tr></tbody></table></div></section>
+<section class="hp-task" id="settings"><h2>設定項目</h2><div class="hp-scroll"><table class="hp-table hp-stack"><thead><tr><th scope="col">設定</th><th scope="col">場所</th><th scope="col">できること</th></tr></thead><tbody><tr><td><b data-app-label="settings.behavior.swipe.left">左にスワイプ</b>, <b data-app-label="settings.behavior.swipe.right">右にスワイプ</b></td><td><b data-app-label="settings.section.settings">設定</b> &gt; <b data-app-label="settings.navigation.mailPreferences">メールの設定</b> &gt; <b data-app-label="generalSettings.behavior">動作</b></td><td>行をスワイプしてスヌーズします。詳細設定なので、<b data-app-label="settings.mode.showAdvanced">詳細設定を表示</b>をオンにすると表示されます。</td></tr><tr><td><b data-app-label="quickActions.title">クイックアクション</b></td><td><b data-app-label="settings.section.settings">設定</b> &gt; <b data-app-label="settings.appearance.appearance">外観</b> &gt; <b data-app-label="quickActions.title">クイックアクション</b></td><td>開いたメールにスヌーズのボタンを置きます。これも詳細設定です。</td></tr></tbody></table></div></section>
+<section class="hp-task" id="shortcuts"><h2>キーボード</h2><p><kbd>B</kbd> 選択したメールまたは開いているメールをスヌーズする</p></section>
+<nav class="hp-related" aria-label="関連ページ"><h2>次のページ</h2><ul><li><a href="/ja/help/send-later.html">メールを後で送信する</a></li><li><a href="/ja/help/follow-up.html">返信がないときに知らせてもらう</a></li><li><a href="/ja/help/quick-actions.html">ボタンとスワイプを変える</a></li><li><a href="/ja/help/undo.html">操作を取り消す</a></li></ul></nav></main></div>
+
+  <!-- Footer -->
+  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat の作品</p><h2 id="studio-title">MailVault を作る人々をご紹介します。</h2><p>私たちは Graphic Meat です。2013 年から役に立つソフトウェアを作る独立系プロダクトスタジオです。MailVault もその一つです。私たちと、ほかに取り組んでいることをご覧ください。</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat について <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="MailVault を制作したスタジオ、Graphic Meat を見る"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat のほかの製品</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks <span aria-hidden="true">↗</span></strong><span>写真を印刷用の本にします。</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>メモとコードのためのローカルワークスペース。</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>メールを新しいプロバイダーへ移します。</span></a></div></div></aside><footer class="mv-footer">
+<div class="mv-wrap">
+<div class="mv-footer-top">
+<div><a class="mv-brand" href="/ja/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
+<p>メールを読む。メールを残す。</p>
+</div>
+<nav aria-label="MailVault を見る"><a href="/ja/use-cases.html">利用例</a><a href="/ja/blog.html">ブログ</a><a href="/changelog.html">新着情報</a><a href="/ja/mentioned-in.html">掲載情報</a><a href="/ja/faq.html">FAQ</a><a href="/ja/docs.html">ヘルプ</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub のコード ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">コミュニティ ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">チームに連絡 ↗</a>
+</nav>
+</div>
+<div class="mv-footer-bottom">
+<p>© 2026 MailVault. 制作： <a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat</a>.</p>
+<div><a href="/privacy.html">プライバシー</a><a href="/terms.html">利用規約</a>
+</div>
+</div>
+</div>
+</footer>
+
+
+  <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="製品スクリーンショット"><button type="button">スクリーンショットを閉じる</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
+</body>
+</html>

@@ -166,6 +166,8 @@ function shell({ file, title, description, slug, content }) {
   return `${head}<link rel="stylesheet" href="/assets/help-pages.css?v=1">\n${before}<div class="mv-wrap mv-help-layout">${sidebar(slug)}<main id="main" class="mv-help-main hp-main">${content}</main></div>${after}`;
 }
 
+const forVersion = () => `<p class="hp-version">${say('These steps and pictures are for MailVault VERSION. An older version can look different.').replace('VERSION', loadHelp().map.nextVersion)}</p>`;
+
 /** `dir` is a language's folder on the website; none is English. */
 export function renderPage(page, dir = '') {
   if (dir !== null) speak(dir);
@@ -175,6 +177,7 @@ export function renderPage(page, dir = '') {
 <h1>${escape(say(spot.title))}</h1>
 <p class="hp-summary">${rich(page.summary)}</p>
 <dl class="hp-facts"><div><dt>${say('Use it when')}</dt><dd>${rich(page.for)}</dd></div><div><dt>${say('Price')}</dt><dd>${rich(page.plan)}${page.platforms.includes('iPhone') ? `${/[.。]$/.test(say(page.plan)) ? '' : '.'} ${say('The phone app and the Mac App Store version need Premium or its free trial.')}` : ''}</dd></div><div><dt>${say('Works on')}</dt><dd>${page.platforms.join(', ')}</dd></div></dl>
+${forVersion()}
 ${contents}
 ${page.tasks.map(t => task(page, t)).join('\n')}
 ${page.notes?.length ? `<section class="hp-task" id="good-to-know"><h2>${say('Good to know')}</h2><ul class="hp-notes">${page.notes.map(n => `<li>${rich(n)}</li>`).join('')}</ul></section>` : ''}
@@ -191,6 +194,7 @@ export function renderHub(dir = '') {
   const words = p => [p.title, p.line, ...(loadHelp().pages.find(q => q.slug === p.slug)?.aliases || [])].map(say).join(' ').toLowerCase();
   const row = p => `<li data-k="${escape(words(p))}">${link(p.slug)}<small>${escape(say(p.line))}</small></li>`;
   const content = `<h1>${say('What do you want to do?')}</h1>${search()}
+${forVersion()}
 <p class="hp-none" role="status" hidden>${say('No help page has these words. Press Enter to search every article.')}</p>
 <section class="hp-hub hp-top"><h2>${say('Most used')}</h2><ul>${map.top.map(slug => row(place(slug).page)).join('')}</ul></section>
 <div class="hp-sections">${map.sections.map(s => `<section class="hp-hub"><h2>${escape(say(s.title))}</h2><ul>${s.pages.map(row).join('')}</ul></section>`).join('')}</div>`;
@@ -198,15 +202,15 @@ export function renderHub(dir = '') {
     .replace('</body>', '<script defer src="/assets/help-pages.js?v=1"></script>\n</body>');
 }
 
-/** Has the version these pages describe been reached? */
-export function isDue(version, next = loadHelp().map.nextVersion) {
+/** May the pages be on the website at this version? */
+export function isDue(version, next = loadHelp().map.liveFrom) {
   const [a, b] = [version, next].map(v => v.split('.').map(Number));
   const i = a.findIndex((n, at) => n !== b[at]);
   return i < 0 || a[i] > b[i];
 }
 
 /**
- * node scripts/build-help.mjs <version>    writes website/help/ if that version has the features (bump-version.sh)
+ * node scripts/build-help.mjs <version>    writes website/help/ from `liveFrom` in map.json on (bump-version.sh)
  * node scripts/build-help.mjs --preview <dir>    writes the pages to look at them before the release
  */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -214,7 +218,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const dir = first === '--preview' ? folder : 'website';
   if (!dir || !first) throw Error('usage: build-help.mjs <version> | --preview <dir>');
   if (first !== '--preview' && !isDue(first)) {
-    console.log(`Help pages wait for ${loadHelp().map.nextVersion}.`);
+    console.log(`Help pages wait for ${loadHelp().map.liveFrom}.`);
   } else {
     // website/help and website/<locale>/help; a preview keeps the same shape below its folder.
     const only = process.env.HELP_LANGS?.split(',');

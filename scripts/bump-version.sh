@@ -100,7 +100,7 @@ if [[ -f "$ROOT/scripts/apply-release-pending.mjs" ]]; then
   echo "  website release-pending copy and pricing catalog → applied for $NEW"
 fi
 
-# The help pages describe the version named in website/src/help/map.json: build them once it is out.
+# The help pages are live (`liveFrom` in website/src/help/map.json): build them again from their source.
 echo "  website/help            → $(cd "$ROOT" && node scripts/build-help.mjs "$NEW")"
 
 # ── Homepage JSON-LD and the locale pages built from it ──

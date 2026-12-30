@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>키보드로 사용하기 | MailVault 도움말</title>
+  <meta name="description" content="키보드로 메일을 읽고, 정리하고, 쓰세요. 단축키는 대부분 바꿀 수 있습니다.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://mailvaultapp.com/ko/help/keyboard-shortcuts.html">
+  <meta name="theme-color" content="#6366f1">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mailvaultapp.com/ko/help/keyboard-shortcuts.html">
+  <meta property="og:title" content="키보드로 사용하기 | MailVault 도움말">
+  <meta property="og:description" content="키보드로 메일을 읽고, 정리하고, 쓰세요. 단축키는 대부분 바꿀 수 있습니다.">
+  <meta property="og:image:alt" content="MailVault: 빠른 검색. 비공개 메일. 영원히 내 것. macOS, Windows, Linux에서 무료이며 앱 미리 보기를 담았습니다.">
+  <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="MailVault">
+  <meta property="og:locale" content="ko_KR">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="키보드로 사용하기 | MailVault 도움말">
+  <meta name="twitter:description" content="키보드로 메일을 읽고, 정리하고, 쓰세요. 단축키는 대부분 바꿀 수 있습니다.">
+  <meta name="twitter:image:alt" content="MailVault: 빠른 검색. 비공개 메일. 영원히 내 것. macOS, Windows, Linux에서 무료이며 앱 미리 보기를 담았습니다.">
+  <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta name="twitter:site" content="@GraphicMeat">
+
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+
+  <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tailwind.css?v=11">
+
+  <style>
+    .glass {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .dark .glass {
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    /* The banner nav is fixed, so a #question link would land under it. */
+    .mv-anchor { scroll-margin-top: 8rem; }
+  </style>
+
+    <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://mailvaultapp.com/help/keyboard-shortcuts.html">
+  <link rel="alternate" hreflang="de" href="https://mailvaultapp.com/de/help/keyboard-shortcuts.html">
+  <link rel="alternate" hreflang="fr" href="https://mailvaultapp.com/fr/help/keyboard-shortcuts.html">
+  <link rel="alternate" hreflang="es" href="https://mailvaultapp.com/es/help/keyboard-shortcuts.html">
+  <link rel="alternate" hreflang="it" href="https://mailvaultapp.com/it/help/keyboard-shortcuts.html">
+  <link rel="alternate" hreflang="ja" href="https://mailvaultapp.com/ja/help/keyboard-shortcuts.html">
+  <link rel="alternate" hreflang="ko" href="https://mailvaultapp.com/ko/help/keyboard-shortcuts.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://mailvaultapp.com/zh/help/keyboard-shortcuts.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/help/keyboard-shortcuts.html">
+  <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/help/keyboard-shortcuts.html">
+  <!-- /i18n:alternates -->
+<link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
+<link rel="stylesheet" href="/assets/english-content.css?v=5">
+<link rel="stylesheet" href="/assets/help-center.css?v=3">
+<link rel="stylesheet" href="/assets/help-pages.css?v=1">
+</head>
+
+<body class="mv-site mv-content-page"><a class="mv-skip" href="#main">본문으로 건너뛰기</a>
+
+  <!-- Navigation -->
+  <header class="mv-header">
+<div class="mv-wrap mv-nav">
+<div class="mv-brand-family"><a class="mv-brand" href="/ko/" aria-label="MailVault 홈"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat 제공</a></div>
+<nav class="mv-navlinks" aria-label="기본 탐색"><a href="/ko/features.html">기능</a><a href="/ko/pricing.html">가격</a><a href="/ko/faq.html">FAQ</a>
+</nav>
+<div class="mv-navtools">
+<div class="mv-nav-social"><a class="mv-social" href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener" aria-label="GitHub에서 MailVault에 Star 주기" title="GitHub에서 MailVault에 Star 주기"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span class="mv-social-count" data-github-stars hidden></span></a><button type="button" class="mv-social mv-love" data-vote aria-pressed="false" aria-label="MailVault에 하트 보내기" title="MailVault에 하트 보내기"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.3-9.5C1.5 7.4 3.8 4 7.2 4c2.1 0 3.8 1.1 4.8 2.8C13 5.1 14.7 4 16.8 4c3.4 0 5.7 3.4 4.5 7-1.7 4.9-9.3 9.5-9.3 9.5Z"/></svg><span class="mv-social-count" data-vote-count hidden></span></button></div>
+<details class="mv-language" translate="no">
+<summary aria-label="언어 선택"><svg class="mv-language-globe" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="mv-language-name">한국어</span><span class="mv-language-code" aria-hidden="true">KO</span><svg class="mv-language-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+</summary>
+<ul>
+<li><a data-i18n-abs href="/help/keyboard-shortcuts.html" lang="en" hreflang="en" translate="no"><span class="mv-language-flag" aria-hidden="true">🇬🇧</span><span>English</span></a>
+</li>
+<li><a data-i18n-abs href="/de/help/keyboard-shortcuts.html" lang="de" hreflang="de" translate="no"><span class="mv-language-flag" aria-hidden="true">🇩🇪</span><span>Deutsch</span></a>
+</li>
+<li><a data-i18n-abs href="/fr/help/keyboard-shortcuts.html" lang="fr" hreflang="fr" translate="no"><span class="mv-language-flag" aria-hidden="true">🇫🇷</span><span>Français</span></a>
+</li>
+<li><a data-i18n-abs href="/es/help/keyboard-shortcuts.html" lang="es" hreflang="es" translate="no"><span class="mv-language-flag" aria-hidden="true">🇪🇸</span><span>Español</span></a>
+</li>
+<li><a data-i18n-abs href="/it/help/keyboard-shortcuts.html" lang="it" hreflang="it" translate="no"><span class="mv-language-flag" aria-hidden="true">🇮🇹</span><span>Italiano</span></a>
+</li>
+<li><a data-i18n-abs href="/ja/help/keyboard-shortcuts.html" lang="ja" hreflang="ja" translate="no"><span class="mv-language-flag" aria-hidden="true">🇯🇵</span><span>日本語</span></a>
+</li>
+<li><a data-i18n-abs href="/ko/help/keyboard-shortcuts.html" lang="ko" hreflang="ko" translate="no" aria-current="page"><span class="mv-language-flag" aria-hidden="true">🇰🇷</span><span>한국어</span></a>
+</li>
+<li><a data-i18n-abs href="/zh/help/keyboard-shortcuts.html" lang="zh-Hans" hreflang="zh-Hans" translate="no"><span class="mv-language-flag" aria-hidden="true">🇨🇳</span><span>简体中文</span></a>
+</li>
+<li><a data-i18n-abs href="/pt-br/help/keyboard-shortcuts.html" lang="pt-BR" hreflang="pt-BR" translate="no"><span class="mv-language-flag" aria-hidden="true">🇧🇷</span><span>Português (Brasil)</span></a>
+</li>
+</ul>
+</details>
+<button class="mv-theme" aria-label="색상 테마 전환" title="색상 테마 전환"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg></button>
+<a class="mv-button mv-secondary mv-nav-download" href="/demo/?lang=ko" target="_blank" rel="noopener" aria-label="새 창에서 MailVault 데모 열기">데모</a><a class="mv-button mv-nav-download" href="/ko/get-started.html?plan=free">다운로드</a>
+<details class="mv-mobile-menu">
+<summary><svg class="mv-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="mv-menu-label">메뉴</span></summary>
+<nav aria-label="모바일 탐색"><a href="/ko/features.html">기능</a><a href="/ko/pricing.html">가격</a><a href="/ko/faq.html">FAQ</a><a href="/demo/?lang=ko" target="_blank" rel="noopener" aria-label="새 창에서 MailVault 데모 열기">데모 사용해 보기</a><a href="/ko/get-started.html?plan=free">무료 다운로드</a>
+<button type="button" class="mv-theme mv-menu-theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg><span>색상 테마 전환</span></button></nav>
+</details>
+</div>
+</div>
+<svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></header>
+
+  <!-- Content -->
+  <div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar hp-side" open><summary>모든 도움말 주제</summary><nav aria-label="도움말 주제"><a href="/ko/help/" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 도움말</a><details><summary>시작하기</summary><a href="/ko/help/add-account.html">이메일 계정 추가하기</a><a href="/ko/help/get-around.html">화면 둘러보기</a><a href="/ko/help/phone-setup.html">휴대폰 설정하기</a><a href="/ko/help/import-mail.html">예전 메일 가져오기</a><a href="/ko/help/premium.html">프리미엄 이용하기</a></details><details><summary>메일 읽기</summary><a href="/ko/help/message-list.html">메시지 목록 사용하기</a><a href="/ko/help/conversations.html">대화 읽기</a><a href="/ko/help/chat-view.html">메일을 채팅처럼 읽기</a><a href="/ko/help/read-email.html">메일 한 통 읽기</a><a href="/ko/help/attachments.html">첨부파일 열고 저장하기</a><a href="/ko/help/accounts-and-folders.html">계정과 폴더 관리하기</a><a href="/ko/help/notifications.html">알림 설정하기</a></details><details><summary>쓰고 보내기</summary><a href="/ko/help/compose.html">메일 쓰기</a><a href="/ko/help/signatures.html">서명 추가하기</a><a href="/ko/help/templates.html">같은 답장 다시 쓰기</a><a href="/ko/help/ai-writing.html">AI로 고쳐 쓰기</a><a href="/ko/help/send-later.html">메일 나중에 보내기</a><a href="/ko/help/follow-up.html">답장이 없을 때 알림 받기</a><a href="/ko/help/undo.html">작업 되돌리기</a></details><details><summary>찾고 정리하기</summary><a href="/ko/help/search.html">메일 검색하기</a><a href="/ko/help/views.html">보기 만들기</a><a href="/ko/help/tags.html">메일에 태그 붙이기</a><a href="/ko/help/custom-fields.html">나만의 필드 추가하기</a><a href="/ko/help/snooze.html">메일에 다시 알림 설정하기</a><a href="/ko/help/bookmarks.html">메일을 가까이에 두기</a><a href="/ko/help/select-and-bulk.html">여러 메일 선택하기</a><a href="/ko/help/move-archive-delete.html">이동, 보관, 삭제하기</a><a href="/ko/help/quick-actions.html">버튼과 스와이프 바꾸기</a><a href="/ko/help/unsubscribe.html">뉴스레터 구독 취소하기</a><a href="/ko/help/cleanup.html">오래된 메일 정리하기</a></details><details><summary>메일 간직하기</summary><a href="/ko/help/vault-and-offline.html">보관함에 메일 보관하기</a><a href="/ko/help/backup.html">메일 백업하기</a><a href="/ko/help/restore.html">메일 복원하거나 옮기기</a><a href="/ko/help/records-archive.html">증명 가능한 아카이브 만들기</a><a href="/ko/help/time-capsule.html">지난 날짜의 메일함 보기</a><a href="/ko/help/portable-drive.html">드라이브에서 실행하기</a><a href="/ko/help/export.html">메일 내보내기</a></details><details><summary>안전과 개인정보</summary><a href="/ko/help/encryption.html">메일 암호화하고 서명하기</a><a href="/ko/help/sender-checks.html">누가 보냈는지 확인하기</a><a href="/ko/help/link-safety.html">링크 먼저 확인하기</a><a href="/ko/help/trackers-and-images.html">추적기와 이미지 차단하기</a><a href="/ko/help/privacy.html">화면의 개인정보 가리기</a></details><details><summary>사람과 현황</summary><a href="/ko/help/contacts.html">연락처 관리하기</a><a href="/ko/help/insights-and-explorer.html">받은편지함을 채우는 사람 알아보기</a><a href="/ko/help/notes.html">나에게 메모 쓰기</a><a href="/ko/help/focus.html">집중 세션 시작하기</a></details><details open><summary>맞춤 설정과 문제 해결</summary><a href="/ko/help/appearance.html">화면 모양 바꾸기</a><a href="/ko/help/keyboard-shortcuts.html" aria-current="page">키보드로 사용하기</a><a href="/ko/help/settings.html">설정 찾아보기</a><a href="/ko/help/troubleshooting.html">문제 해결하기</a></details></nav></details><main id="main" class="mv-help-main hp-main"><nav class="mv-help-breadcrumb" aria-label="현재 위치"><a href="/ko/help/">도움말</a> / 맞춤 설정과 문제 해결</nav>
+<h1>키보드로 사용하기</h1>
+<p class="hp-summary">키보드로 메일을 읽고, 정리하고, 쓰세요. 단축키는 대부분 바꿀 수 있습니다.</p>
+<dl class="hp-facts"><div><dt>이럴 때 쓰세요</dt><dd>메일이 많아서 키보드에서 손을 떼지 않고 처리하고 싶을 때.</dd></div><div><dt>가격</dt><dd>무료</dd></div><div><dt>지원 기기</dt><dd>Mac, Windows, Linux</dd></div></dl>
+<p class="hp-version">이 단계와 그림은 MailVault 2.29.0 기준입니다. 이전 버전에서는 다르게 보일 수 있습니다.</p>
+<nav class="hp-contents" aria-label="이 페이지의 내용"><ul><li><a href="#list">단축키 보기</a></li><li><a href="#move">이동하기</a></li><li><a href="#act">메일에 작업하기</a></li><li><a href="#select">메일 선택하기</a></li><li><a href="#app">앱 사용하기</a></li><li><a href="#write">메일 쓰기</a></li><li><a href="#change">단축키 바꾸기</a></li></ul></nav>
+<section class="hp-task" id="list"><h2>단축키 보기</h2><ol class="hp-steps"><li><span>글 입력 칸 밖에서 <code translate="no">?</code>를 누르세요. 지금 쓰는 키의 목록이 나옵니다.</span></li><li><span><code translate="no">Esc</code>를 누르면 목록이 닫힙니다.</span></li></ol><figure class="hp-figure hp-single"><div><a class="hp-shot hp-computer" data-help-image aria-haspopup="dialog" href="/assets/help/ko/keyboard-shortcuts/list-computer-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/ko/keyboard-shortcuts/list-computer-dark.webp"><img src="/assets/help/ko/keyboard-shortcuts/list-computer-light.webp" width="1280" height="1160" loading="lazy" decoding="async" alt="키보드 단축키 목록. 이동, 작업, 선택, 앱으로 나뉘어 있음, 컴퓨터 · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a></div><figcaption>컴퓨터에서. <span translate="no">MailVault version 2.29.0</span></figcaption></figure></section>
+<section class="hp-task" id="move"><h2>이동하기</h2><p>키가 두 개 적혀 있으면 첫 번째 키를 누른 직후에 두 번째 키를 누르세요.</p><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">작업</th><th scope="col">키</th></tr></thead><tbody><tr><td><b data-app-label="settings.shortcuts.nextEmail">다음 메일</b></td><td><code translate="no">j</code></td></tr><tr><td><b data-app-label="settings.shortcuts.previousEmail">이전 메일</b></td><td><code translate="no">k</code></td></tr><tr><td><b data-app-label="settings.shortcuts.goInbox">받은편지함으로 이동</b></td><td><code translate="no">g</code> 다음 <code translate="no">i</code></td></tr><tr><td><b data-app-label="settings.shortcuts.goSent">보낸편지함으로 이동</b></td><td><code translate="no">g</code> 다음 <code translate="no">s</code></td></tr><tr><td><b data-app-label="settings.shortcuts.goDrafts">임시보관함으로 이동</b></td><td><code translate="no">g</code> 다음 <code translate="no">d</code></td></tr></tbody></table></div></section>
+<section class="hp-task" id="act"><h2>메일에 작업하기</h2><p class="hp-after">이동, 다시 알림, 삭제는 <a href="/ko/help/select-and-bulk.html">선택한 메일</a>에 적용됩니다. 선택한 메일이 없으면 열린 메일에 적용됩니다.</p><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">작업</th><th scope="col">키</th></tr></thead><tbody><tr><td><b data-app-label="sidebar.compose">새 메일</b></td><td><code translate="no">c</code></td></tr><tr><td><b data-app-label="chat.bubble.reply">답장</b></td><td><code translate="no">r</code></td></tr><tr><td><b data-app-label="settings.shortcuts.replyAll">전체 답장</b></td><td><code translate="no">a</code></td></tr><tr><td><b data-app-label="settings.shortcuts.forward">전달</b></td><td><code translate="no">f</code></td></tr><tr><td><b data-app-label="common.archive">보관</b>: 보관함에 간직합니다</td><td><code translate="no">e</code></td></tr><tr><td><b data-app-label="settings.shortcuts.toggleStar">별표 표시 / 해제</b></td><td><code translate="no">s</code></td></tr><tr><td><b data-app-label="rowMenu.moveFolder">폴더로 이동</b></td><td><code translate="no">m</code></td></tr><tr><td><b data-app-label="snooze.action">다시 알림</b></td><td><code translate="no">b</code></td></tr><tr><td><b data-app-label="common.delete">삭제</b></td><td><code translate="no">#</code>, <code translate="no">Delete</code> 또는 <code translate="no">Backspace</code></td></tr><tr><td><b data-app-label="settings.shortcuts.undo">마지막 작업 실행 취소</b></td><td>Mac은 <code translate="no">Cmd+Z</code>, Windows와 Linux는 <code translate="no">Ctrl+Z</code></td></tr></tbody></table></div></section>
+<section class="hp-task" id="select"><h2>메일 선택하기</h2><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">작업</th><th scope="col">Mac</th><th scope="col">Windows와 Linux</th></tr></thead><tbody><tr><td><b data-app-label="settings.shortcuts.selectDeselect">선택 / 선택 해제</b></td><td><code translate="no">x</code></td><td><code translate="no">x</code></td></tr><tr><td><b data-app-label="notes.selectAll">모두 선택</b></td><td><code translate="no">Cmd+A</code></td><td><code translate="no">Ctrl+A</code></td></tr><tr><td><b data-app-label="notes.deselectAll">모두 선택 해제</b></td><td><code translate="no">Cmd+D</code></td><td><code translate="no">Ctrl+D</code></td></tr><tr><td><b data-app-label="settings.shortcuts.clearSelectionClose">선택 해제 / 닫기</b></td><td><code translate="no">Esc</code></td><td><code translate="no">Esc</code></td></tr></tbody></table></div></section>
+<section class="hp-task" id="app"><h2>앱 사용하기</h2><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">작업</th><th scope="col">Mac</th><th scope="col">Windows와 Linux</th></tr></thead><tbody><tr><td><b data-app-label="search.search">검색</b></td><td><code translate="no">/</code></td><td><code translate="no">/</code></td></tr><tr><td><b data-app-label="settings.shortcuts.showShortcuts">단축키 보기</b></td><td><code translate="no">?</code> 또는 <code translate="no">Cmd+/</code></td><td><code translate="no">?</code></td></tr><tr><td><b data-app-label="settings.shortcuts.openSettings">설정 열기</b></td><td><code translate="no">Cmd+,</code></td><td><code translate="no">Ctrl+,</code></td></tr><tr><td><b data-app-label="privacy.title">개인정보 보호 모드</b></td><td><code translate="no">Cmd+Shift+P</code></td><td><code translate="no">Ctrl+Shift+P</code></td></tr><tr><td>전체를 크게</td><td><code translate="no">Cmd+=</code></td><td><code translate="no">Ctrl+=</code></td></tr><tr><td>전체를 작게</td><td><code translate="no">Cmd+-</code></td><td><code translate="no">Ctrl+-</code></td></tr><tr><td>원래 크기로</td><td><code translate="no">Cmd+0</code></td><td><code translate="no">Ctrl+0</code></td></tr><tr><td>MailVault 종료</td><td><code translate="no">Cmd+Q</code></td><td><code translate="no">Ctrl+Q</code>, Linux 전용</td></tr></tbody></table></div></section>
+<section class="hp-task" id="write"><h2>메일 쓰기</h2><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">작업</th><th scope="col">Mac</th><th scope="col">Windows와 Linux</th></tr></thead><tbody><tr><td>주소 칸이나 제목 칸에서 보내기</td><td><code translate="no">Shift+Enter</code></td><td><code translate="no">Shift+Enter</code></td></tr><tr><td>굵게</td><td><code translate="no">Cmd+B</code></td><td><code translate="no">Ctrl+B</code></td></tr><tr><td>기울임꼴</td><td><code translate="no">Cmd+I</code></td><td><code translate="no">Ctrl+I</code></td></tr><tr><td>밑줄</td><td><code translate="no">Cmd+U</code></td><td><code translate="no">Ctrl+U</code></td></tr><tr><td><b data-app-label="editor.strikethrough">취소선</b></td><td><code translate="no">Cmd+Shift+S</code></td><td><code translate="no">Ctrl+Shift+S</code></td></tr><tr><td><b data-app-label="editor.numberedList">번호 매기기 목록</b></td><td><code translate="no">Cmd+Shift+7</code></td><td><code translate="no">Ctrl+Shift+7</code></td></tr><tr><td><b data-app-label="editor.bulletList">글머리 기호 목록</b></td><td><code translate="no">Cmd+Shift+8</code></td><td><code translate="no">Ctrl+Shift+8</code></td></tr><tr><td><b data-app-label="editor.undo">실행 취소</b></td><td><code translate="no">Cmd+Z</code></td><td><code translate="no">Ctrl+Z</code></td></tr><tr><td><b data-app-label="editor.redo">다시 실행</b></td><td><code translate="no">Cmd+Shift+Z</code></td><td><code translate="no">Ctrl+Shift+Z</code></td></tr></tbody></table></div></section>
+<section class="hp-task" id="change"><h2>단축키 바꾸기</h2><ol class="hp-steps"><li><span><b data-app-label="settings.section.settings">설정</b>을 열고 <b data-app-label="settings.mode.showAdvanced">고급 설정 표시</b>를 켜세요.</span></li><li><span><b data-app-label="settings.navigation.mailPreferences">메일 환경설정</b> &gt; <b data-app-label="shortcuts.keyboardShortcuts">키보드 단축키</b>를 여세요.</span></li><li><span>작업 옆의 키를 누르세요.</span></li><li><span>새 키를 누르세요. 키 두 개를 쓰려면 두 번째 키를 바로 이어서 누르세요. <code translate="no">Esc</code>를 누르면 취소됩니다.</span></li></ol><p class="hp-after">바꾼 키를 되돌리려면 옆의 둥근 화살표를 누르세요. <b data-app-label="settings.shortcuts.resetAllDefaults">모두 기본값으로</b> 버튼은 모든 키를 처음 상태로 되돌립니다.</p><figure class="hp-figure hp-single"><div><a class="hp-shot hp-computer" data-help-image aria-haspopup="dialog" href="/assets/help/ko/keyboard-shortcuts/change-computer-light.webp"><picture><source data-shot-dark media="(prefers-color-scheme: dark)" srcset="/assets/help/ko/keyboard-shortcuts/change-computer-dark.webp"><img src="/assets/help/ko/keyboard-shortcuts/change-computer-light.webp" width="1380" height="1120" loading="lazy" decoding="async" alt="설정의 키보드 단축키. 첫 번째 작업 옆에 새 키가 있음, 컴퓨터 · MailVault version 2.29.0" title="MailVault version 2.29.0" data-mailvault-version="2.29.0" data-mailvault-version-kind="capture"></picture></a></div><figcaption>컴퓨터에서. 번호는 단계 번호와 같습니다. <span translate="no">MailVault version 2.29.0</span></figcaption></figure></section>
+<section class="hp-task" id="good-to-know"><h2>알아 두세요</h2><ul class="hp-notes"><li>그 설정 페이지에 있는 단축키만 바꿀 수 있습니다. 글쓰기, 크기 조절, 종료 키는 고정되어 있습니다.</li><li>입력 칸에 글을 쓰는 동안 글자 키는 글자로 입력됩니다.</li><li>키를 눌러도 반응이 없으면 그 설정 페이지에서 <b data-app-label="settings.shortcuts.enableKeyboardShortcuts">키보드 단축키 사용</b>을 켜세요.</li><li>키보드를 연결한 휴대폰이나 태블릿에서도 대부분의 키를 쓸 수 있습니다. 거기서도 <code translate="no">?</code>를 누르면 목록이 나옵니다.</li><li><b data-app-label="privacy.title">개인정보 보호 모드</b>를 켜려면 <a href="/ko/help/premium.html">프리미엄</a>이 필요합니다.</li></ul></section>
+<section class="hp-task" id="problems"><h2>문제 해결하기</h2><div class="hp-scroll"><table class="hp-table"><thead><tr><th scope="col">MailVault의 메시지</th><th scope="col">이렇게 하세요</th></tr></thead><tbody><tr><td><b data-app-label="settings.shortcuts.duplicate">중복</b></td><td>두 작업의 키가 같습니다. 하나에 다른 키를 지정하세요.</td></tr></tbody></table></div></section>
+
+
+<nav class="hp-related" aria-label="관련 페이지"><h2>다음</h2><ul><li><a href="/ko/help/select-and-bulk.html">여러 메일 선택하기</a></li><li><a href="/ko/help/quick-actions.html">버튼과 스와이프 바꾸기</a></li><li><a href="/ko/help/get-around.html">화면 둘러보기</a></li><li><a href="/ko/help/settings.html">설정 찾아보기</a></li></ul></nav></main></div>
+
+  <!-- Footer -->
+  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat가 만들었습니다</p><h2 id="studio-title">MailVault를 만든 사람들을 만나 보세요.</h2><p>Graphic Meat는 2013년부터 유용한 소프트웨어를 만드는 독립 제품 스튜디오입니다. MailVault도 그중 하나입니다. 저희를 만나고 다른 작업도 살펴보세요.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat 만나기 <span aria-hidden="true">↗</span></a></div><a class="mv-studio-mark" href="https://graphicmeat.com" target="_blank" rel="noopener" aria-label="MailVault를 만든 스튜디오 Graphic Meat 방문"><img src="/graphicmeat-logo.webp" width="512" height="512" loading="lazy" alt="Graphic Meat"></a></div><div class="mv-wrap mv-studio-products"><h3>Graphic Meat의 다른 제품</h3><div class="mv-studio-product-links"><a href="https://graphicmeat.com/photobooks" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/photobooks/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>PhotoBooks 앱 <span aria-hidden="true">↗</span></strong><span>사진을 인쇄 준비가 된 책으로 만드세요.</span></a><a href="https://graphicmeat.com/meatpad" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/meatpad/images/icon.png" width="48" height="48" loading="lazy" alt=""><strong>MeatPad <span aria-hidden="true">↗</span></strong><span>메모와 코드를 위한 로컬 작업 공간입니다.</span></a><a href="https://graphicmeat.com/mailmule" target="_blank" rel="noopener"><img class="mv-product-icon" src="https://graphicmeat.com/assets/mailmule/icon.svg" width="48" height="48" loading="lazy" alt=""><strong>MailMule <span aria-hidden="true">↗</span></strong><span>이메일을 새 제공업체로 옮기세요.</span></a></div></div></aside><footer class="mv-footer">
+<div class="mv-wrap">
+<div class="mv-footer-top">
+<div><a class="mv-brand" href="/ko/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a>
+<p>메일을 읽고, 메일을 보관하세요.</p>
+</div>
+<nav aria-label="MailVault 살펴보기"><a href="/ko/use-cases.html">사용 사례</a><a href="/ko/blog.html">블로그</a><a href="/changelog.html">새로운 소식</a><a href="/ko/mentioned-in.html">언급</a><a href="/ko/faq.html">FAQ</a><a href="/ko/docs.html">도움말</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub의 코드 ↗</a><a href="https://github.com/GraphicMeat/mail-vault-app/discussions" target="_blank" rel="noopener">커뮤니티 ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a><a href="https://graphicmeat.com/contact" target="_blank" rel="noopener">팀에 문의하기 ↗</a>
+</nav>
+</div>
+<div class="mv-footer-bottom">
+<p>© 2026 MailVault. 제작: <a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat</a>.</p>
+<div><a href="/privacy.html">개인정보</a><a href="/terms.html">약관</a>
+</div>
+</div>
+</div>
+</footer>
+
+
+  <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
+<script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="제품 스크린샷"><button type="button">스크린샷 닫기</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
+</body>
+</html>
