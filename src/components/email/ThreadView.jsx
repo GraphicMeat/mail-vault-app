@@ -890,7 +890,13 @@ export function ThreadView({ thread, onComposeReply: composeReply, readOnly = fa
   const flows = useNarrow() && document.documentElement.dataset.shell === 'mobile';
   const readerRef = useRef(null);
   const [listTop, setListTop] = useState(0); // where the list starts in the reader's own scroll
+  const touched = useRef(null);
+  const placed = useRef({ top: 0, height: 0 }); // where the page last put itself, not the user
   const virtualizer = useMeasuredVirtualizer({
+    scrollToFn: (offset, { adjustments = 0, behavior }, { scrollElement }) => {
+      scrollElement?.scrollTo?.({ top: offset + adjustments, behavior });
+      if (scrollElement) placed.current = { top: scrollElement.scrollTop, height: scrollElement.scrollHeight };
+    },
     count: sortedEmails.length,
     getItemKey: index => emailKey(sortedEmails[index]),
     getScrollElement: () => (flows ? readerRef : scrollContainerRef).current,
@@ -931,35 +937,46 @@ export function ThreadView({ thread, onComposeReply: composeReply, readOnly = fa
         virtualizer.measureElement(node);
       });
     }
-    const index = sortedEmails.findIndex(email => emailKey(email) === openKey);
-    if (index >= 0 && !flows) virtualizer.scrollToIndex(index, { align: 'start' });
+    if (needsFullReset && !flows) touched.current = null;
   }, [threadId, threadSortOrder, measurementLayout, openKey, virtualizer, flows]);
-  // There the reader itself goes to the open message. Again after each render, as rows are measured
-  // and bodies come in, until the user touches it or scrolls it: a finger that starts on the
+  // The page goes to the open message. Again after each render, as rows are measured, bodies and
+  // older messages come in, until the user touches it or scrolls it: a finger or a wheel on the
   // mail's own frame reaches this page as nothing but the scroll.
-  const touched = useRef(null);
-  const placed = useRef({ top: 0, height: 0 });
   const place = `${threadId} ${openKey} ${threadSortOrder}`;
   // Only what grows above the screen moves the page. The message being read starts above it too: an
   // image arriving further down in it, or its quote unfolding, threw the reader off their line.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, { scrollOffset }) =>
-    item.end <= scrollOffset && (!flows || touched.current === place);
+    item.end <= scrollOffset && touched.current === place;
+  const opened = useRef({ place: null, index: -1, start: 0 });
   useLayoutEffect(() => {
-    const reader = readerRef.current;
-    if (!flows || !reader) return;
-    const top = scrollContainerRef.current.getBoundingClientRect().top - reader.getBoundingClientRect().top + reader.scrollTop;
-    if (Math.abs(top - listTop) >= 1) { setListTop(top); return; }
-    if (touched.current === place || choosing || readerLayout === 'split') return;
+    const scroller = (flows ? readerRef : scrollContainerRef).current;
+    if (!scroller) return;
+    if (flows) {
+      const top = scrollContainerRef.current.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      if (Math.abs(top - listTop) >= 1) { setListTop(top); return; }
+    }
     const index = sortedEmails.findIndex(email => emailKey(email) === openKey);
+    const was = opened.current;
+    const start = virtualizer.measurementsCache?.[index]?.start ?? 0;
+    opened.current = { place, index, start };
+    if (index < 0) return;
+    if (touched.current === place) {
+      // Older messages that came in above leave the reader on the line they are at.
+      if (was.place === place && was.index >= 0 && was.index !== index && scroller.scrollTop >= was.start) {
+        scroller.scrollTop += start - was.start;
+      }
+      return;
+    }
+    if (flows && (choosing || readerLayout === 'split')) return;
     // The first message opens with the header above it.
     const to = index > 0 ? virtualizer.getOffsetForIndex(index, 'start')?.[0] : 0;
-    if (index < 0 || to === undefined) return;
-    if (Math.abs(reader.scrollTop - to) >= 1) reader.scrollTop = to;
-    placed.current = { top: reader.scrollTop, height: reader.scrollHeight };
+    if (to === undefined) return;
+    if (Math.abs(scroller.scrollTop - to) >= 1) scroller.scrollTop = to;
+    placed.current = { top: scroller.scrollTop, height: scroller.scrollHeight };
   });
   const touch = () => { touched.current = place; };
   const scrolled = ({ target: reader }) => {
-    if (reader !== readerRef.current) return;
+    if (reader !== (flows ? readerRef : scrollContainerRef).current) return;
     const { top, height } = placed.current;
     placed.current.height = reader.scrollHeight;
     // A page that changed its height moved itself; the browser's own correction is off below.
@@ -1036,7 +1053,7 @@ export function ThreadView({ thread, onComposeReply: composeReply, readOnly = fa
       )}
       <div className={`thread-reader-content flex-1 min-h-0 min-w-0 ${readerLayout === 'split' ? 'thread-reader-split' : 'flex flex-col'}`}>
       {/* Thread emails — virtualized */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 w-full" style={{ contain: 'inline-size' }}>
+      <div ref={scrollContainerRef} onScroll={scrolled} className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 w-full" style={{ contain: 'inline-size' }}>
         <div style={{ height: virtualizer.getTotalSize() + 'px', position: 'relative', width: '100%' }}>
           {virtualizer.getVirtualItems().map((vr) => {
             const email = sortedEmails[vr.index];

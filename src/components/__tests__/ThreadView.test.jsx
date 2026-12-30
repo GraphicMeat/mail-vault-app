@@ -3,11 +3,18 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import '../../services/workflows/bindStoreActions';
-const { scrollToIndex, bodies, offsetOf } = vi.hoisted(() => ({ scrollToIndex: vi.fn(), bodies: new Map(), offsetOf: { index: () => 0 } }));
-vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
-  scrollToIndex, getOffsetForIndex: index => [offsetOf.index(index), 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
-  getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({ index, key: options.getItemKey(index), start: index * 72 })),
-}) }));
+const { bodies, offsetOf } = vi.hoisted(() => ({ bodies: new Map(), offsetOf: { index: index => index * 72 } }));
+const list = () => document.querySelector('.thread-reader .overflow-y-auto');
+// One virtualizer for the life of the reader, as the real hook gives.
+vi.mock('@tanstack/react-virtual', async () => {
+  const { useRef } = await import('react');
+  return { useVirtualizer: options => Object.assign(useRef({
+    getOffsetForIndex: index => [offsetOf.index(index), 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
+  }).current, {
+    measurementsCache: Array.from({ length: options.count }, (_, index) => ({ start: offsetOf.index(index) })),
+    getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({ index, key: options.getItemKey(index), start: index * 72 })),
+  }) };
+});
 vi.mock('../../hooks/useChatBodyLoader', async () => {
   const { emailKey } = await import('../../stores/slices/unifiedHelpers');
   return { emailKey, useChatBodyLoader: () => ({ bodiesMapRef: { current: bodies }, registerListener: () => () => {} }) };
@@ -29,10 +36,10 @@ describe('thread reader layouts', () => {
   it('opens the newest full message identity and follows changes to sort order', () => {
     useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
     render(<ThreadView thread={thread} />);
-    expect(scrollToIndex).toHaveBeenLastCalledWith(1, { align: 'start' });
+    expect(list().scrollTop).toBe(1 * 72);
     expect(screen.getAllByTestId('header-toggle').map(node => node.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
     act(() => useSettingsStore.setState({ threadSortOrder: 'newest-first' }));
-    expect(scrollToIndex).toHaveBeenLastCalledWith(0, { align: 'start' });
+    expect(list().scrollTop).toBe(0 * 72);
     expect(screen.getAllByTestId('header-toggle').map(node => node.getAttribute('aria-expanded'))).toEqual(['true', 'false']);
   });
   it('saves the layout and selects a different message in split view', () => {
@@ -144,7 +151,7 @@ describe('thread anchor (Go to mailbox)', () => {
     useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
     render(<ThreadView thread={thread} openEmailKey={older} />);
     expect(expandedFlags()).toEqual(['true', 'false']);
-    expect(scrollToIndex).toHaveBeenLastCalledWith(0, { align: 'start' });
+    expect(list().scrollTop).toBe(0 * 72);
   });
 
   it('moves to another message of the same open thread when the anchor changes', () => {
@@ -152,7 +159,27 @@ describe('thread anchor (Go to mailbox)', () => {
     const { rerender } = render(<ThreadView thread={thread} openEmailKey={older} />);
     rerender(<ThreadView thread={thread} openEmailKey={newest} />);
     expect(expandedFlags()).toEqual(['false', 'true']);
-    expect(scrollToIndex).toHaveBeenLastCalledWith(1, { align: 'start' });
+    expect(list().scrollTop).toBe(1 * 72);
+  });
+
+  // The list has a page of a long conversation; the older messages come a moment later, above it.
+  const earlier = { uid: 3, _mailbox: 'INBOX', date: '2026-08-01', from: { name: 'First', address: 'f@example.com' }, to: [], subject: 'First' };
+
+  it('goes with the open message when older ones come in above it', () => {
+    useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
+    const { rerender } = render(<ThreadView thread={thread} />);
+    expect(list().scrollTop).toBe(1 * 72);
+    rerender(<ThreadView thread={{ ...thread, emails: [earlier, ...emails] }} />);
+    expect(list().scrollTop).toBe(2 * 72);
+  });
+
+  it('keeps the line being read when older ones come in above it', () => {
+    useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
+    const { rerender } = render(<ThreadView thread={thread} />);
+    list().scrollTop = 72 + 300;
+    fireEvent.scroll(list());
+    rerender(<ThreadView thread={{ ...thread, emails: [earlier, ...emails] }} />);
+    expect(list().scrollTop).toBe(72 + 300 + 72);
   });
 
   it('lands on the anchor when the mounted view is reused for another thread', () => {
@@ -160,7 +187,7 @@ describe('thread anchor (Go to mailbox)', () => {
     const { rerender } = render(<ThreadView thread={thread} />);
     rerender(<ThreadView thread={other} openEmailKey="|INBOX|21" />);
     expect(expandedFlags()).toEqual(['true', 'false']);
-    expect(scrollToIndex).toHaveBeenLastCalledWith(0, { align: 'start' });
+    expect(list().scrollTop).toBe(0 * 72);
   });
 
   it('keeps the message open when the anchor is cleared, and ignores one the thread lacks', () => {
@@ -191,11 +218,12 @@ describe('a thread that scrolls as one', () => {
       const top = index === undefined ? 0 : heights.top + index * heights.row - (outer()?.scrollTop || 0);
       return { top, bottom: top + heights.row, height: heights.row, left: 0, right: 0, width: 0 };
     });
+    const flat = offsetOf.index;
     offsetOf.index = index => heights.top + index * heights.row;
     const root = document.documentElement;
     root.dataset.shell = 'mobile';
     root.dataset.fold = 'closed';
-    return () => { at.mockRestore(); delete root.dataset.shell; delete root.dataset.fold; };
+    return () => { offsetOf.index = flat; at.mockRestore(); delete root.dataset.shell; delete root.dataset.fold; };
   }
 
   it('comes up at the newest message, and stays there as the rows are measured', () => {

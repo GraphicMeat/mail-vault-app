@@ -21,7 +21,7 @@ const { mockUpdateEmailFlags, mockGetLocalEmailLight } = vi.hoisted(() => ({
 }));
 
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
-  scrollToIndex: vi.fn(), measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 400,
+  getOffsetForIndex: index => [index * 72, 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 400,
   getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({
     index, key: options.getItemKey ? options.getItemKey(index) : index, start: index * 72,
   })),

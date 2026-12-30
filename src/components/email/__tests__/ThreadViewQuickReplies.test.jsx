@@ -12,9 +12,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import '../../../services/workflows/bindStoreActions';
 
-const { scrollToIndex, bodies } = vi.hoisted(() => ({ scrollToIndex: vi.fn(), bodies: new Map() }));
+const { bodies } = vi.hoisted(() => ({ bodies: new Map() }));
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
-  scrollToIndex, measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
+  getOffsetForIndex: index => [index * 72, 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
   getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({ index, key: options.getItemKey(index), start: index * 72 })),
 }) }));
 vi.mock('../../../hooks/useChatBodyLoader', async () => {
