@@ -11,7 +11,7 @@ export function publish(html, file, original) {
   const tracker = html.match(/<script\b[^>]*src="\/gm\.js[^"]*"[^>]*>\s*<\/script>/)?.[0];
   if (!tracker) throw Error('Missing Meatlytics on '+file);
   const page = delivery.bluePaths(html.replace(tracker,''), file)
-    .replace(/<meta charset=[^>]+>/i, charset => charset + tracker)
+    .replace(/<meta charset=[^>]+>/i, charset => charset + tracker + '<meta name="color-scheme" content="light only">')
     .replace(/<meta\b[^>]*(?:name="(?:robots|description|twitter:[^"]+)"|property="og:[^"]+")[^>]*>/gi,'')
     .replace('</head>', () => metadata.join('\n') + '\n</head>')
     .replace('data-variant="b"', 'data-variant="b" data-live-blue')

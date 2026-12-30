@@ -105,6 +105,8 @@ it.each(['index.html','de/pricing.html','fr/blog.html','thank-you.html'])('publi
   expect($('script[data-tag="blue-live-v1"][data-attribution]')).toHaveLength(1);
   expect($('a[href^="/b/"],form[action^="/b/"]')).toHaveLength(0);
   expect($('link[rel="alternate"][hreflang]').length).toBeGreaterThan(1);
+  // Safari's Adaptive Dark Mode recolours a page that does not say this, and leaves the light pictures.
+  expect($('meta[name="color-scheme"]').attr('content')).toBe('light only');
   expect($('meta[name=robots]').attr('content')).toBe(load(read(file))('meta[name=robots]').attr('content'));
   if (file === 'index.html' || file.includes('pricing')) {
     expect($('form[data-web-checkout] input[name=home_test]').first().val()).toBe('blue-live-v1');
