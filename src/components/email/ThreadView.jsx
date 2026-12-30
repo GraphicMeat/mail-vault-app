@@ -931,25 +931,27 @@ export function ThreadView({ thread, onComposeReply: composeReply, readOnly = fa
         virtualizer.measureElement(node);
       });
     }
-    const index = sortedEmails.findIndex(email => emailKey(email) === openKey);
-    if (index >= 0 && !flows) virtualizer.scrollToIndex(index, { align: 'start' });
-  }, [threadId, threadSortOrder, measurementLayout, openKey, virtualizer, flows]);
-  // There the reader itself goes to the open message. Again after each render, as rows are measured
-  // and bodies come in, until the user touches it or scrolls it: a finger that starts on the
-  // mail's own frame reaches this page as nothing but the scroll.
+  }, [threadId, measurementLayout, virtualizer]);
+  // What scrolls goes to the open message. Again after each render, as rows are measured and bodies
+  // come in, until the user touches it or scrolls it: a finger that starts on the mail's own frame
+  // reaches this page as nothing but the scroll. `scrollToIndex` gives up when a slow device has
+  // not drawn the rows it scrolled past yet, which left a long thread open halfway.
   const touched = useRef(null);
   const placed = useRef({ top: 0, height: 0 });
-  const place = `${threadId} ${openKey} ${threadSortOrder}`;
+  const place = `${threadId} ${openKey} ${threadSortOrder} ${flows ? '' : measurementLayout}`;
   // Only what grows above the screen moves the page. The message being read starts above it too: an
   // image arriving further down in it, or its quote unfolding, threw the reader off their line.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, { scrollOffset }) =>
-    item.end <= scrollOffset && (!flows || touched.current === place);
+    item.end <= scrollOffset && touched.current === place;
   useLayoutEffect(() => {
-    const reader = readerRef.current;
-    if (!flows || !reader) return;
-    const top = scrollContainerRef.current.getBoundingClientRect().top - reader.getBoundingClientRect().top + reader.scrollTop;
-    if (Math.abs(top - listTop) >= 1) { setListTop(top); return; }
-    if (touched.current === place || choosing || readerLayout === 'split') return;
+    const reader = (flows ? readerRef : scrollContainerRef).current;
+    if (!reader) return;
+    if (flows) {
+      const top = scrollContainerRef.current.getBoundingClientRect().top - reader.getBoundingClientRect().top + reader.scrollTop;
+      if (Math.abs(top - listTop) >= 1) { setListTop(top); return; }
+      if (choosing || readerLayout === 'split') return;
+    }
+    if (touched.current === place) return;
     const index = sortedEmails.findIndex(email => emailKey(email) === openKey);
     // The first message opens with the header above it.
     const to = index > 0 ? virtualizer.getOffsetForIndex(index, 'start')?.[0] : 0;
@@ -959,7 +961,7 @@ export function ThreadView({ thread, onComposeReply: composeReply, readOnly = fa
   });
   const touch = () => { touched.current = place; };
   const scrolled = ({ target: reader }) => {
-    if (reader !== readerRef.current) return;
+    if (reader !== (flows ? readerRef : scrollContainerRef).current) return;
     const { top, height } = placed.current;
     placed.current.height = reader.scrollHeight;
     // A page that changed its height moved itself; the browser's own correction is off below.
@@ -1036,7 +1038,7 @@ export function ThreadView({ thread, onComposeReply: composeReply, readOnly = fa
       )}
       <div className={`thread-reader-content flex-1 min-h-0 min-w-0 ${readerLayout === 'split' ? 'thread-reader-split' : 'flex flex-col'}`}>
       {/* Thread emails — virtualized */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 w-full" style={{ contain: 'inline-size' }}>
+      <div ref={scrollContainerRef} onScroll={scrolled} className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 w-full" style={{ contain: 'inline-size' }}>
         <div style={{ height: virtualizer.getTotalSize() + 'px', position: 'relative', width: '100%' }}>
           {virtualizer.getVirtualItems().map((vr) => {
             const email = sortedEmails[vr.index];

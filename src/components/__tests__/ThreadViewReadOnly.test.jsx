@@ -11,15 +11,14 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import '../../services/workflows/bindStoreActions';
 
-const { scrollToIndex, bodies, timers, opener, mutations } = vi.hoisted(() => ({
-  scrollToIndex: vi.fn(),
+const { bodies, timers, opener, mutations } = vi.hoisted(() => ({
   bodies: new Map(),
   timers: { startThreadReadTimer: vi.fn(async () => {}), stopThreadReadTimer: vi.fn(() => false), forgetThreadReadTimer: vi.fn() },
   opener: { registerActiveReply: vi.fn(), openCompose: vi.fn() },
   mutations: { applyFlagToKeys: vi.fn(), purgeEverywhereReporting: vi.fn() },
 }));
 vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
-  scrollToIndex, measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
+  getOffsetForIndex: index => [index * 72, 'start'], measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 144,
   getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({ index, key: options.getItemKey(index), start: index * 72 })),
 }) }));
 vi.mock('../../hooks/useChatBodyLoader', async () => {
@@ -142,7 +141,7 @@ describe('ThreadView readOnly', () => {
   it('opens the message the host names instead of the newest', () => {
     render(<ThreadView thread={thread} readOnly openEmailKey="|INBOX|7" />);
     expect(expandedFlags()).toEqual(['true', 'false']);
-    expect(scrollToIndex).toHaveBeenLastCalledWith(0, { align: 'start' });
+    expect(document.querySelector('.thread-reader .overflow-y-auto').scrollTop).toBe(0);
   });
 
   it('renders the body in the theme the host pins, over the email theme setting', () => {
