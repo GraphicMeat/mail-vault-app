@@ -1,0 +1,40 @@
+{
+  "title": "Change server without Premium says so, and Upgrade opens Billing",
+  "covers": {
+    "src/components/ChangeServerModal.jsx": "24-c6940dec109e43e71af7"
+  },
+  "desktop": {
+    "route": "profile=free&settings=accounts&section=connection",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] button:text-is(\"Change server\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=change-server-upsell] button:text-is(\"Upgrade\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=billing-lifecycle-toggle]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "profile=free&settings=accounts&section=connection",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] button:text-is(\"Change server\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=change-server-upsell] button:text-is(\"Upgrade\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=billing-lifecycle-toggle]",
+      "state": "visible"
+    }
+  }
+}

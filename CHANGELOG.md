@@ -15,6 +15,7 @@
 - Fixed: on the phone, sorting contacts did nothing, and Notes to Self missed what you sent from one of your accounts to another.
 - Fixed: on the phone, Settings showed notification rows that do nothing there, and an AI provider choice with one provider.
 - Fixed: on the phone, a folder's unread number could stay one too high after you read an email while MailVault checked for new mail.
+- Changed: "Change server" now needs Premium, as the Premium list has always said. An upload to the new server that is already running can be finished without it.
 - Fixed: an email waiting for "Delayed send" was lost, without a word, when you quit MailVault before the delay ran out. It is now kept and goes out when you open MailVault again.
 - Fixed: AI actions in a message you write replaced everything, your signature and pictures too. Shorten and Change tone now rewrite only your own text and keep the pictures; Draft reply, Summarize and Action items are added under what you wrote.
 - Fixed: "Run All Now" for auto-cleanup rules asked nothing. It now says how many emails match and waits for your yes. The text about the rules says where deleted mail goes: to Trash on the server.

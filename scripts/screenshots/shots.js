@@ -1431,9 +1431,6 @@ describe('MailVault marketing screenshots', function () {
       await browser.pause(500);
       await clickByText(L('settings.tab.accounts'));
       await browser.pause(500);
-      // Unlike the rest of this section, Change Server has no entitlement gate
-      // today — the modal opens for every user. This shot proves the guided
-      // flow renders; it is not evidence of an unlock.
       // Accounts grew sub-tabs and opens on Profile; Change Server lives in
       // Connection, so the old single click looked at a page that no longer
       // holds it.

@@ -4,7 +4,7 @@ import { Server, Loader2, CheckCircle2, AlertTriangle, UploadCloud, Minus } from
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { Z } from './ui/layers';
-import { useSettingsStore } from '../stores/settingsStore.js';
+import { hasPremiumAccess, useSettingsStore } from '../stores/settingsStore.js';
 import { useMailStore } from '../stores/mailStore.js';
 import { restoreManager } from '../services/restoreManager.js';
 import { gatherLocalFolders } from '../services/restoreDetection.js';
@@ -18,10 +18,34 @@ import { T } from '../i18n/T.jsx';
 import { isJmapAccount, jmapSessionHost } from '../services/providerKind.js';
 import { JmapFields, EMPTY_JMAP, jmapReady } from './account/JmapFields';
 import { HOST_KEYBOARD } from './ui/field.js';
+import { PremiumFeaturesLink } from './PremiumFeaturesLink';
 
 const inputClass = 'w-full px-3 py-2 bg-mail-bg border border-mail-border rounded-lg text-sm text-mail-text placeholder-mail-text-muted focus:outline-none focus:border-mail-accent';
 
-export default function ChangeServerModal() {
+/** Premium. A change once open, or an upload already running, is never cut off when a plan ends. */
+export default function ChangeServerModal({ onUpgrade }) {
+  const t = useT();
+  const accountId = useSettingsStore((s) => s.changeServerAccountId);
+  const close = useSettingsStore((s) => s.closeChangeServer);
+  const allowed = useSettingsStore((s) => hasPremiumAccess(s.billingProfile) || s.activeRestore?.account_id === s.changeServerAccountId);
+  const canChange = useMailStore((s) => s.accounts.some((a) => a.id === accountId && a.authType !== 'oauth2'));
+  const openedFor = useRef(null);
+  if (!accountId || allowed) openedFor.current = accountId;
+  if (!accountId || !canChange) return null;
+  if (openedFor.current === accountId) return <ChangeServerDialog />;
+  return (
+    <Dialog open onClose={close} portal z={Z.alert} size="sm" title={t('settings.accounts.changeServer')}
+      icon={<Server size={20} className="text-mail-accent-text" />} data-testid="change-server-upsell">
+      <p className="text-sm text-mail-text-muted">{t('premium.serverChange.blurb')}</p>
+      <div className="flex flex-col gap-2">
+        <Button variant="primary" size="lg" fullWidth onClick={() => { close(); onUpgrade?.(); }}>{t('common.upgrade')}</Button>
+        <PremiumFeaturesLink className="self-center mt-1" />
+      </div>
+    </Dialog>
+  );
+}
+
+function ChangeServerDialog() {
   const t = useT();
   const accountId = useSettingsStore((s) => s.changeServerAccountId);
   const closeChangeServer = useSettingsStore((s) => s.closeChangeServer);
