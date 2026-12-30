@@ -110,3 +110,15 @@ it.each(['index.html','de/pricing.html','fr/blog.html','thank-you.html'])('publi
     expect($('form[data-web-checkout] input[name=home_test]').first().val()).toBe('blue-live-v1');
   }
 });
+
+it.each([['en','','Help'],['de','de/','Hilfe'],['fr','fr/','Aide'],['it','it/','Guida'],['es','es/','Ayuda'],['ja','ja/','ヘルプ'],['ko','ko/','도움말'],['zh','zh/','帮助'],['pt-br','pt-br/','Ajuda']])(
+  'links the step-by-step help from the %s header', (language, dir, label) => {
+    const help = load(render(dir+'help/views.html',language))('#links a[href="/b/'+dir+'help/"]');
+    expect(help.text()).toBe(label);
+    expect(help.attr('aria-current')).toBeTruthy();
+    expect(load(render(dir+'faq.html',language))('#links a[href="/b/'+dir+'help/"]').attr('aria-current')).toBeUndefined();
+  });
+
+it('links the step-by-step help from the English home header', () => {
+  expect(load(readFileSync('website/b/index.html','utf8'))('#links a[href="/b/help/"]').text()).toBe('Help');
+});
