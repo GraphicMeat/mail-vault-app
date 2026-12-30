@@ -42,6 +42,18 @@ describe('workflow tokens', () => {
   });
 });
 
+describe('GitHub Actions', () => {
+  // A tag can be moved to other code; a commit id cannot. dependabot.yml proposes the newer ones.
+  it('are pinned to a commit, with the version beside it', () => {
+    for (const file of readdirSync('.github/workflows')) {
+      for (const [line, ref] of read(`.github/workflows/${file}`).matchAll(/^[ #]*(?:- )?uses: +(?!\.\/)(.*)$/gm)) {
+        expect(ref, `${file}: ${line.trim()}`).toMatch(/^[\w./-]+@[0-9a-f]{40} # \S+$/);
+      }
+    }
+    expect(read('.github/dependabot.yml')).toMatch(/package-ecosystem: github-actions/);
+  });
+});
+
 describe('the website API', () => {
   it('serves files only where it lies beside the site, not on the server, where its parent holds its database', () => {
     const src = read('website/api/server.js');

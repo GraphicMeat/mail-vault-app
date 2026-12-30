@@ -62,7 +62,7 @@ jobs:
       number: ${{ steps.version.outputs.number }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Take the version from the tag
         id: version
@@ -102,7 +102,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # The image also holds betas and release candidates. One can hide behind a plain name, so links are followed.
       - name: Select the newest Xcode
@@ -118,7 +118,7 @@ jobs:
         run: bash scripts/ci-apple-key.sh
 
       - name: Install Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: 'npm'
@@ -130,7 +130,7 @@ jobs:
         run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios && rustup default stable
 
       - name: Cache Rust dependencies
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -153,7 +153,7 @@ jobs:
           { echo "path=$path"; echo "build=${build%.ipa}"; } | tee -a "$GITHUB_OUTPUT"
 
       - name: Keep the .ipa
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: mailvault-ios-${{ needs.version.outputs.version }}
           path: ${{ steps.ipa.outputs.path }}
@@ -183,7 +183,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Stamp the TestFlight version
         if: inputs.testflight
@@ -219,7 +219,7 @@ jobs:
           security list-keychains -d user -s "$keychain" login.keychain-db
 
       - name: Install Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: 'npm'
@@ -238,7 +238,7 @@ jobs:
 
       - name: Cache Rust dependencies
         id: cargo
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -275,7 +275,7 @@ jobs:
       # Also after a failed signing: both daemons take over half an hour to compile.
       - name: Keep the Rust cache
         if: ${{ !cancelled() && steps.cargo.outputs.cache-matched-key != steps.cargo.outputs.cache-primary-key }}
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -286,7 +286,7 @@ jobs:
       # A run's files are public here; a TestFlight build has no need for one.
       - name: Keep the .pkg
         if: ${{ !inputs.testflight }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: mailvault-mas-${{ needs.version.outputs.version }}
           path: ${{ steps.pkg.outputs.path }}

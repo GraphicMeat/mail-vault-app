@@ -121,6 +121,25 @@ try {
       size: getComputedStyle(from).fontSize === getComputedStyle(sender).fontSize };
   });
   assert.ok(Math.abs(place.x) <= 2 && Math.abs(place.y) <= 4 && Math.abs(place.arrow) <= 5 && Math.abs(place.arrowY) <= 2 && place.size, JSON.stringify(place));
+  // The open lesson's mark is as wide as a mail's, and picking mail moves no text: the circle stands
+  // where the unread dot was, in line with the lessons.
+  await arrow.tap();
+  await members.first().waitFor();
+  const wideAs = (locator) => locator.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right]; });
+  assert.deepEqual(await wideAs(members.first()), await wideAs(page.locator('.ios-face').first()), 'a lesson row spans the list');
+  await arrow.tap();
+  await members.first().waitFor({ state: 'detached' });
+  const textAt = () => page.locator('.ios-row').first().getByTestId('row-sender').evaluate((el) => el.getBoundingClientRect().left);
+  const before = await textAt();
+  await page.locator('.desk-list-tools button[aria-label="Select messages"]').tap();
+  const circle = page.locator('.ios-face > .ios-check').first();
+  await circle.waitFor();
+  await page.waitForTimeout(400);
+  assert.equal(await textAt(), before, 'picking mail moves its text');
+  assert.ok(await circle.evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right; }) <= before + 1, 'the circle is clear of the text');
+  await shot('inbox-selecting');
+  await page.locator('.desk-edit-bar button:has-text("Done")').tap();
+  await circle.waitFor({ state: 'detached' });
   // Swiped away as a mail is: the swipe opens Delete, a full one deletes. Real touches.
   const cdp = await page.context().newCDPSession(page);
   const swipe = async (target, by) => {

@@ -8,6 +8,9 @@
 - Fixed: a Gmail account whose emails were already saved from All Mail downloaded them again for a label that was not backed up yet. They are now copied.
 - Fixed: a backup folder could be left with half an email when the drive was unplugged in the middle of writing it, for Outlook and Fastmail accounts. The file now appears only when it is complete.
 - Fixed: when a mail server numbered a folder anew, old and new emails could be mixed up in the backup folder. The old files are now set aside in a folder of their own; none is deleted.
+- Changed: while you select mail, the circle stands where the unread dot was, so the text no longer moves to the right and more of it fits. Emails under an open conversation also step in less.
+- Fixed: the highlight of an open MailVault lesson now spans the whole list, like that of any email.
+- Fixed: unselecting a conversation of which only some emails were selected made its circle slide in from the side.
 - Fixed: opening a long conversation on the phone could freeze the app, the mail list beside it on an unfolded phone too, and switching to another email was slow. Only the messages near the screen are drawn now, not the whole conversation.
 - Fixed: on the phone, a long email in a conversation jumped back to its start while you scrolled it with a finger on its text.
 - Fixed: a long email in a conversation moved away from the line you were reading when a picture further down arrived or you opened a quote, on the computer and the tablet.
