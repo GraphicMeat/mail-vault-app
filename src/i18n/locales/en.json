@@ -2425,7 +2425,7 @@
   "settings.backup.config.structure": "Structure:",
   "settings.backup.config.unavailable": "Unavailable",
   "settings.backup.config.verifying": "Verifying...",
-  "settings.backup.config.workingCopyPlusExternalCopy": "MailVault always keeps its working copy in the app's own storage: that is what you read, search and open in the app. An external folder adds a <0>second, independent copy</0> on a drive you control. It is written at the same time as the working copy, never read by the app day to day, and kept for the long term: emails deleted on the server or in MailVault stay there.",
+  "settings.backup.config.workingCopyPlusExternalCopy": "MailVault always keeps its working copy in the app's own storage: that is what you read, search and open in the app. An external folder adds a <0>second, independent copy</0> on a drive you control. It is written at the same time as the working copy, never read by the app day to day, and kept for the long term: emails deleted on the server stay there. In MailVault, only “Delete everywhere” and “Delete from backup” remove them from it.",
   "settings.backup.restore.addEmailAccountFirstImported": "Add an email account first: an imported MBOX has to land in one.",
   "settings.backup.restore.chooseLocation": "Choose a location",
   "settings.backup.restore.couldReadBackupFilePick": "Could not read that backup file. Pick the .zip MailVault wrote: nothing in your vault was changed.\n\nDetails: ",

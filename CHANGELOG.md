@@ -68,6 +68,7 @@
 - New: Save a report, on the backup screen: a text file with what is saved, what is missing, and each folder's numbers, from a fresh comparison with the server.
 - New: the backup screen explains its numbers, and answers common questions: disconnecting the drive for a long time, mail you delete in Gmail, freeing up space, and opening the saved emails without MailVault.
 - Fixed: "Paused" at the daily download limit stayed on the backup screen while the backup was already running again.
+- Fixed: Backup Settings said that emails deleted in MailVault always stay in the backup folder. "Delete everywhere" and "Delete from backup" do remove them, and the page now says so.
 - Changed: the backup screen says that a download mode such as the last 6 months does not limit backups, and what to do when a backup waits for a disconnected drive.
 - Fixed: a backup paused at a download limit could show for a moment as running, about once a minute, while you were away from the computer.
 - Fixed: the backup settings no longer offer "Archived emails only". The choice did nothing: a backup has always saved every email in every folder, and still does. The page now says so.

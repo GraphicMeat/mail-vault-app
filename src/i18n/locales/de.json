@@ -2422,7 +2422,7 @@
   "settings.backup.config.structure": "Struktur:",
   "settings.backup.config.unavailable": "Nicht verfügbar",
   "settings.backup.config.verifying": "Wird geprüft …",
-  "settings.backup.config.workingCopyPlusExternalCopy": "MailVault behält seine Arbeitskopie immer im eigenen Speicher der App: Das ist, was Sie lesen, durchsuchen und öffnen. Ein externer Ordner fügt eine <0>zweite, unabhängige Kopie</0> auf einer Festplatte hinzu, die Sie kontrollieren. Sie wird zugleich mit der Arbeitskopie geschrieben, im Alltag nie von der App gelesen und langfristig aufbewahrt: E-Mails, die auf dem Server oder in MailVault gelöscht wurden, bleiben dort.",
+  "settings.backup.config.workingCopyPlusExternalCopy": "MailVault behält seine Arbeitskopie immer im eigenen Speicher der App: Das ist, was Sie lesen, durchsuchen und öffnen. Ein externer Ordner fügt eine <0>zweite, unabhängige Kopie</0> auf einer Festplatte hinzu, die Sie kontrollieren. Sie wird zugleich mit der Arbeitskopie geschrieben, im Alltag nie von der App gelesen und langfristig aufbewahrt: E-Mails, die auf dem Server gelöscht wurden, bleiben dort. In MailVault entfernen nur „Überall löschen“ und „Aus der Sicherung löschen“ sie daraus.",
   "settings.backup.restore.addEmailAccountFirstImported": "Füge zuerst ein E-Mail-Konto hinzu: Ein importiertes MBOX muss irgendwo landen.",
   "settings.backup.restore.chooseLocation": "Ort wählen",
   "settings.backup.restore.couldReadBackupFilePick": "Diese Sicherungsdatei ließ sich nicht lesen. Wähl die .zip, die MailVault geschrieben hat: Im Tresor wurde nichts verändert.\n\nDetails: ",

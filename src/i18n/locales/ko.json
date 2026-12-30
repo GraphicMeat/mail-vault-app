@@ -2422,7 +2422,7 @@
   "settings.backup.config.structure": "구조:",
   "settings.backup.config.unavailable": "사용할 수 없음",
   "settings.backup.config.verifying": "확인 중…",
-  "settings.backup.config.workingCopyPlusExternalCopy": "MailVault는 작업용 사본을 항상 앱 자체 저장소에 둡니다. 여러분이 읽고 검색하고 여는 것이 바로 이것입니다. 외부 폴더를 지정하면 직접 관리하는 드라이브에 <0>독립된 두 번째 사본</0>이 추가됩니다. 작업용 사본과 동시에 기록되고, 평소에는 앱이 읽지 않으며, 장기간 보관됩니다. 서버나 MailVault에서 삭제한 메일도 거기에 남습니다.",
+  "settings.backup.config.workingCopyPlusExternalCopy": "MailVault는 작업용 사본을 항상 앱 자체 저장소에 둡니다. 여러분이 읽고 검색하고 여는 것이 바로 이것입니다. 외부 폴더를 지정하면 직접 관리하는 드라이브에 <0>독립된 두 번째 사본</0>이 추가됩니다. 작업용 사본과 동시에 기록되고, 평소에는 앱이 읽지 않으며, 장기간 보관됩니다. 서버에서 삭제한 메일도 거기에 남습니다. MailVault에서는 “모든 곳에서 삭제”와 “백업에서 삭제”만 이 사본을 삭제합니다.",
   "settings.backup.restore.addEmailAccountFirstImported": "먼저 이메일 계정을 추가하세요. 가져온 MBOX가 들어갈 곳이 필요합니다.",
   "settings.backup.restore.chooseLocation": "위치 선택",
   "settings.backup.restore.couldReadBackupFilePick": "해당 백업 파일을 읽을 수 없습니다. MailVault가 만든 .zip을 선택하세요. 보관함은 변경되지 않았습니다.\n\n세부 정보: ",

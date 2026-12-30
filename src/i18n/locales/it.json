@@ -2422,7 +2422,7 @@
   "settings.backup.config.structure": "Struttura:",
   "settings.backup.config.unavailable": "Non disponibile",
   "settings.backup.config.verifying": "Verifica…",
-  "settings.backup.config.workingCopyPlusExternalCopy": "MailVault tiene sempre la sua copia di lavoro nell'archivio dell'app: è quello che leggi, cerchi e apri. Una cartella esterna aggiunge una <0>seconda copia indipendente</0> su un disco che controlli tu. Viene scritta insieme alla copia di lavoro, non è mai letta dall'app nell'uso quotidiano ed è conservata a lungo termine: le e-mail eliminate dal server o da MailVault restano lì.",
+  "settings.backup.config.workingCopyPlusExternalCopy": "MailVault tiene sempre la sua copia di lavoro nell'archivio dell'app: è quello che leggi, cerchi e apri. Una cartella esterna aggiunge una <0>seconda copia indipendente</0> su un disco che controlli tu. Viene scritta insieme alla copia di lavoro, non è mai letta dall'app nell'uso quotidiano ed è conservata a lungo termine: le e-mail eliminate dal server restano lì. In MailVault solo «Elimina ovunque» e «Elimina dal backup» le rimuovono.",
   "settings.backup.restore.addEmailAccountFirstImported": "Aggiungi prima un account email: un MBOX importato deve finire in uno.",
   "settings.backup.restore.chooseLocation": "Scegli una posizione",
   "settings.backup.restore.couldReadBackupFilePick": "Impossibile leggere quel file di backup. Scegli lo .zip scritto da MailVault: nulla è stato modificato nella cassaforte.\n\nDettagli: ",
