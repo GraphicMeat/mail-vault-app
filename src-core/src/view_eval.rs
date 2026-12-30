@@ -289,6 +289,48 @@ pub fn one_message(account_id: &str, mailbox: &str, uid: u32) -> SearchRequest {
     SearchRequest { account_id: account_id.into(), mailboxes: Some(vec![mailbox.into()]), uid: Some(uid), limit: Some(1), ..SearchRequest::default() }
 }
 
+/// The views picked to hide: `default` everywhere (None is every view), an
+/// account's own pick in place of it in that account, and a folder's own pick
+/// in place of both in that folder. `[]` hides nothing where it applies.
+pub struct HidePicks {
+    pub default: Option<Vec<String>>,
+    pub by_account: HashMap<String, Vec<String>>,
+    pub by_mailbox: HashMap<String, HashMap<String, Vec<String>>>,
+}
+
+impl HidePicks {
+    pub fn names_anywhere(&self, view: &str) -> bool {
+        let named = |ids: &Vec<String>| ids.iter().any(|id| id == view);
+        self.default.as_ref().is_none_or(named)
+            || self.by_account.values().any(named)
+            || self.by_mailbox.values().flat_map(HashMap::values).any(named)
+    }
+
+    /// The pick that holds in this account's folders that have none of their own.
+    fn in_account(&self, view: &str, account: &str) -> bool {
+        match self.by_account.get(account) {
+            Some(ids) => ids.iter().any(|id| id == view),
+            None => self.default.as_ref().is_none_or(|ids| ids.iter().any(|id| id == view)),
+        }
+    }
+
+    /// Whether `view` can hide anything in `account` at all.
+    pub fn runs_for(&self, view: &str, account: &str) -> bool {
+        self.in_account(view, account)
+            || self
+                .by_mailbox
+                .get(account)
+                .is_some_and(|boxes| boxes.values().any(|ids| ids.iter().any(|id| id == view)))
+    }
+
+    pub fn in_mailbox(&self, view: &str, account: &str, mailbox: &str) -> bool {
+        match self.by_mailbox.get(account).and_then(|boxes| boxes.get(mailbox)) {
+            Some(ids) => ids.iter().any(|id| id == view),
+            None => self.in_account(view, account),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

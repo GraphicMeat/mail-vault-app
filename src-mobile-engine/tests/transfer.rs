@@ -32,6 +32,7 @@ fn account(email: &str, kind: PhoneKind, auth: PhoneAuth) -> PhoneAccount {
         smtp_port: None,
         smtp_security: None,
         jmap_url: None,
+        login: None,
         password: None,
         refresh: None,
         client_id: None,
@@ -239,7 +240,9 @@ fn an_oauth_account_carries_its_refresh_token_and_client_id() {
 fn a_jmap_account_keeps_its_session_url_and_auth() {
     let tmp = tempfile::tempdir().unwrap();
     let (e, secrets) = engine(tmp.path());
-    let reply = import(&e, &code(PW, vec![jmap("t@fastmail.test", PhoneAuth::Bearer), jmap("b@fastmail.test", PhoneAuth::Password)]), PW);
+    let mut named = jmap("b@fastmail.test", PhoneAuth::Password);
+    named.login = Some("bee".into());
+    let reply = import(&e, &code(PW, vec![jmap("t@fastmail.test", PhoneAuth::Bearer), named]), PW);
     assert_eq!(reply["imported"], json!(["t@fastmail.test", "b@fastmail.test"]), "{reply}");
 
     let t = row(tmp.path(), "t@fastmail.test");

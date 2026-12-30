@@ -514,8 +514,8 @@ pub(crate) fn reauth(engine: &Engine, params: Value) -> Result<Value, RpcError> 
 /// `mobile.accounts.switchTransport {accountId}` -> `{flowId, url}`: desktop's Graph to IMAP
 /// switch (its banner, Settings > Accounts > Connection) for a Microsoft account on Graph. A
 /// sign-in with Microsoft's IMAP and SMTP scopes, then `mobile.oauth.finish` moves the account to
-/// IMAP in place ([`switch_to_imap`]). Refused while the account has changes waiting to reach the
-/// server: they name messages by the Graph numbering the switch drops.
+/// IMAP in place ([`switch_to_imap`]). `{ok: false, code: "CHANGES_WAITING"}` while the account has
+/// changes waiting to reach the server: they name messages by the Graph numbering the switch drops.
 pub(crate) fn switch_transport(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: ReauthParams = parse(params)?;
     let acct = load_account(engine.shared(), &p.account_id).map_err(internal)?.ok_or_else(|| RpcError::Invalid("unknown account".into()))?;
@@ -523,7 +523,7 @@ pub(crate) fn switch_transport(engine: &Engine, params: Value) -> Result<Value, 
         return Err(RpcError::Invalid("only a Microsoft account on Graph switches to IMAP".into()));
     }
     if crate::actions::has_pending(engine.shared(), Some(&p.account_id)) {
-        return Err(RpcError::Invalid("changes are still waiting to reach the server".into()));
+        return Ok(json!({ "ok": false, "code": "CHANGES_WAITING", "message": "changes are still waiting to reach the server" }));
     }
     start_with(engine.shared(), Provider::Microsoft, Some(acct.email), Some(p.account_id), true)
 }

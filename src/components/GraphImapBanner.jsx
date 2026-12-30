@@ -28,10 +28,10 @@ export function GraphImapBanner({ onSwitch }) {
           key={account.id}
           data-testid="graph-imap-banner"
           role="status"
-          className="flex items-start gap-3 px-4 py-3 bg-mail-accent/10 border-b border-mail-accent/30"
+          className="flex flex-wrap items-start justify-end gap-3 px-4 py-3 bg-mail-accent/10 border-b border-mail-accent/30"
         >
           <Info size={16} className="text-mail-accent flex-shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 basis-60 min-w-0">
             <p className="text-sm text-mail-text font-medium truncate">{t('graphImapBanner.title', { email: account.email })}</p>
             <p className="text-xs text-mail-text-muted mt-0.5">{t('graphImapBanner.body')}</p>
           </div>

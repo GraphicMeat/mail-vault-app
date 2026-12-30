@@ -316,6 +316,34 @@ fn hide_view_mail_leaves_the_picked_views_messages_out_of_the_folder_list() {
     assert_eq!(listed(&page(false)), [1, 2, 3], "off: everything again");
 }
 
+/// The account and folder picks of the hide page: a folder's own pick replaces its account's, which
+/// replaces the one for everything.
+#[test]
+fn hide_view_mail_follows_an_accounts_and_a_folders_own_pick() {
+    let (_tmp, e) = seeded(
+        &[("a", "imap"), ("b", "imap")],
+        &[("a", "INBOX", None), ("a", "Work", None), ("b", "INBOX", None)],
+        &[
+            ("a", "INBOX", 1, "Starred", "x@example.test", 1, true, true, false, "<1@x>"),
+            ("a", "Work", 2, "Starred work", "x@example.test", 2, true, true, false, "<2@x>"),
+            ("b", "INBOX", 3, "Starred b", "x@example.test", 3, true, true, false, "<3@x>"),
+        ],
+    );
+    let held = |params: Value| {
+        let r = e.rpc("mobile.views.setHidden", params).unwrap();
+        let members = r["members"].as_object().unwrap().clone();
+        members.iter().flat_map(|(a, f)| f.as_object().unwrap().keys().map(move |f| format!("{a}/{f}"))).collect::<Vec<_>>()
+    };
+    let star = "builtin-starred";
+    assert_eq!(held(json!({ "viewIds": [star], "viewIdsByAccount": { "a": [] } })), ["b/INBOX"]);
+    assert_eq!(held(json!({ "viewIds": [], "viewIdsByAccount": { "a": [star] } })), ["a/INBOX", "a/Work"]);
+    assert_eq!(held(json!({ "viewIds": [], "viewIdsByMailbox": { "a": { "Work": [star] } } })), ["a/Work"]);
+    assert_eq!(
+        held(json!({ "viewIds": [star], "viewIdsByAccount": { "b": [] }, "viewIdsByMailbox": { "a": { "INBOX": [] } } })),
+        ["a/Work"]
+    );
+}
+
 /// Hide view mail reaches All Inboxes too: every account's inbox leaves the picked views' mail
 /// out, flat and threaded, with the total counting what is left.
 #[test]

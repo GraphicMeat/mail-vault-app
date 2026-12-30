@@ -100,6 +100,7 @@ pub(crate) fn imap_config(account: &AccountRow, cred: &Credential) -> Value {
         // (`basic`) or the token (`bearer`).
         v["jmapSessionUrl"] = json!(account.jmap_url);
         v["jmapAuth"] = json!(if account.auth == "bearer" { "bearer" } else { "basic" });
+        v["jmapUsername"] = json!(account.login);
     }
     if let Some(host) = &account.smtp_host {
         v["smtpHost"] = json!(host);

@@ -44,7 +44,7 @@ fn read_rows(engine: &Engine) -> Result<Vec<(String, PhoneAccount)>, RpcError> {
         .read(|c| {
             let mut st = c.prepare(&format!(
                 "SELECT id, email, display_name, kind, auth, imap_host, imap_port, security, smtp_host, smtp_port, smtp_security,
-                        provider, jmap_url, color, {hidden}
+                        provider, jmap_url, color, {hidden}, login
                  FROM accounts ORDER BY {LIST_ORDER}",
                 hidden = crate::account_settings::HIDDEN_SQL.replace("{account}", "accounts.id")
             ))?;
@@ -75,6 +75,7 @@ fn read_rows(engine: &Engine) -> Result<Vec<(String, PhoneAccount)>, RpcError> {
                         smtp_port: if imap { r.get::<_, Option<i64>>(9)?.map(|p| p as u16) } else { None },
                         smtp_security: if imap { r.get(10)? } else { None },
                         jmap_url: r.get(12)?,
+                        login: r.get(15)?,
                         password: None,
                         refresh: None,
                         client_id: None,

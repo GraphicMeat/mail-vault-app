@@ -45,7 +45,7 @@ function SkipReason({ reason }) {
     case 'no-secret': return t('settings.phoneSetup.skip.noSecret');
     case 'unsupported-provider': return t('settings.phoneSetup.skip.unsupportedProvider');
     case 'custom-oauth-client': return t('settings.phoneSetup.skip.customOauthClient');
-    case 'jmap-login': return t('settings.phoneSetup.skip.jmapLogin');
+    case 'local-server': return t('settings.phoneSetup.skip.localServer');
     default: return t('settings.phoneSetup.skip.invalid');
   }
 }

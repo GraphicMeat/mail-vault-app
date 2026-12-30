@@ -607,6 +607,13 @@
 - Fixed: on Android, no notification came at the time a snoozed email was due. It now does, though Android can deliver it later while the phone sleeps.
 - Fixed: on the phone, an email back from snooze kept showing its old wake time until the app was started again.
 - Fixed: on the phone, an email can be snoozed on a mail server that allows no Snoozed folder, as on the computer.
+- New: on the phone, an Outlook account can switch from Microsoft Graph to IMAP, under Settings > Accounts > the account > Connection.
+- Fixed: on the phone, an account signed in with Google or Microsoft that asked to be signed in again had no button for it. Reconnect is now under Settings > Accounts > the account > Connection.
+- Fixed: the phone refused a user name that is not an email address when you added an account, also from a computer's QR code. For a JMAP account it ignored the Username you typed.
+- Changed: the phone no longer offers Proton Mail Bridge, which runs on a computer and cannot be reached from a phone. The QR code on the computer now names such an account as left out.
+- Fixed: on the phone, "Hide view mail" ignored the views you picked for one account or one folder.
+- Fixed: on the phone, tags that Auto Tag gives new mail, and its progress over older mail, showed only after the app was opened again.
+- Fixed: the phone said a delete cannot be undone, although Deleted emails keeps a copy for a while. It now says so. The explanation of the vault sign no longer speaks of a disk.
 
 ## [2.28.2] - 2026-12-25
 

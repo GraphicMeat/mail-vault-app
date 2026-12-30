@@ -23,6 +23,9 @@ import { SettingRow } from '../../ui/SettingRow';
 import { AfterDeletePreviewView } from './PreviewViews';
 import { useT } from './viewContext';
 
+// The phone keeps a copy of everything deleted for a while (Deleted emails).
+const onPhone = () => import.meta.env.ARIA_PHONE;
+
 const AFTER_DELETE_HINTS = {
   none: 'settings.behavior.afterDeleteNothingHint',
   next: 'settings.behavior.afterDeleteNextHint',
@@ -354,8 +357,8 @@ export function BehaviorView({ values, onChange, rows = BEHAVIOR_ROWS, swipeActi
           </select>
           <p className="text-xs text-mail-text-muted mt-1">
             {deleteAction === 'everywhere'
-              ? t('settings.behavior.deleteActionEverywhereHint')
-              : t('custody.deleteMovesToTrashOrGone')}
+              ? (onPhone() ? `${t('mobile.settings.deleteEverywhereHint')} ${t('mobile.custody.keptInBin')}` : t('settings.behavior.deleteActionEverywhereHint'))
+              : t(onPhone() ? 'mobile.custody.trashOrBin' : 'custody.deleteMovesToTrashOrGone')}
           </p>
         </div>
 
@@ -398,7 +401,7 @@ export function BehaviorView({ values, onChange, rows = BEHAVIOR_ROWS, swipeActi
           </select>
           {!confirmDeleteEverywhere && (
             <p className="text-xs text-mail-text-muted mt-1">
-              {t('settings.behavior.confirmDeleteEverywhereSkipHint')}
+              {t(onPhone() ? 'mobile.custody.keptInBin' : 'settings.behavior.confirmDeleteEverywhereSkipHint')}
             </p>
           )}
         </div>
