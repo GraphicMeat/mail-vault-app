@@ -7,7 +7,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { Z } from './ui/layers';
-import { useT } from '../i18n/index.js';
+import { tErr, useT } from '../i18n/index.js';
 
 /**
  * One confirm for every delete verb — the row menu's and the thread view's.
@@ -56,7 +56,7 @@ export function DeleteConfirmModal({ pending, onClose }) {
         console.error('[DeleteConfirmModal] delete failed:', err);
         // Plain `error`: resolveErrorToastProps defaults an unmatched
         // message to the error-styled toast (utils/errorToast.js).
-        useMailStore.setState({ error: t('list.deleteFailed', { err: err?.message || err }) });
+        useMailStore.setState({ error: t('list.deleteFailed', { err: tErr(err) }) });
       });
   };
 

@@ -738,7 +738,7 @@ describe('BulkOperationsModal', () => {
       expect(screen.getByText('Delete from server?', { selector: 'h2' })).toBeTruthy();
       expect(screen.getByText(/Remove 3 emails from the server\./)).toBeTruthy();
       // None of the three fixtures is archived, so the vault clause is the permanent one.
-      expect(screen.getByText('No copy is in your vault, so this cannot be undone.')).toBeTruthy();
+      expect(screen.getByText('No copy is in your vault. "Deleted emails" keeps one for a short time, then it is gone for good.')).toBeTruthy();
       expect(screen.queryByText(/every copy that can be proved/i)).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete from server' }));
@@ -771,7 +771,7 @@ describe('BulkOperationsModal', () => {
     it('none archived: warns the deletion is permanent, does not say "kept"', async () => {
       // archivedEmailIds is empty by default (cleared in beforeEach).
       await openToStep2();
-      expect(screen.getByText('Remove from the server. No copy is in your vault, so this is permanent.')).toBeTruthy();
+      expect(screen.getByText('Remove from the server. No copy is in your vault; "Deleted emails" keeps one for a short time.')).toBeTruthy();
       expect(screen.queryByText(/kept/)).toBeNull();
     });
 

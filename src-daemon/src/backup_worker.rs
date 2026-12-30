@@ -51,6 +51,9 @@ pub(crate) struct BackupState {
     // blocking work drained; retain real admission until process termination.
     uncertain: Mutex<Vec<adapter::BackupRunGuard>>,
     epoch: AtomicU64,
+    /// When Stop was last pressed (0: never, or the schedule was switched on
+    /// since). See `policy::next_after_stop`.
+    stopped_at: AtomicI64,
     progress: AtomicI64,
     execution: Mutex<Option<String>>,
     facts: Mutex<Facts>,
@@ -96,6 +99,9 @@ impl BackupState {
             .values()
             .any(|t| Arc::ptr_eq(t, token))
     }
+    pub(crate) fn stopped_at(&self) -> i64 {
+        self.stopped_at.load(SeqCst)
+    }
     pub(crate) fn status(&self) -> Value {
         let mut view = self.view.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let Some(run) = view["active"]["runId"].as_str() {
@@ -120,7 +126,7 @@ impl BackupState {
             view["accessIncarnation"] = json!(self.access.incarnation);
             view["accessReceipts"] = self.access.receipts();
             let facts = self.facts.lock().unwrap_or_else(|p| p.into_inner());
-            view["context"] = json!({"automaticEnabled":facts.automatic,"paused":facts.paused,"loading":facts.loading,"lastActivityAt":facts.last_activity});
+            view["context"] = json!({"paused":facts.paused,"loading":facts.loading,"lastActivityAt":facts.last_activity});
             view
         }
     }
@@ -166,6 +172,8 @@ struct Outcome {
 struct Ledger {
     #[serde(default)]
     epoch: u64,
+    #[serde(default)]
+    stopped_at: i64,
     revision: u64,
     queue: Vec<Intent>,
     active: Option<Intent>,
@@ -201,7 +209,6 @@ fn outcome_view(out: &Outcome) -> Value {
 }
 #[derive(Clone)]
 struct Facts {
-    automatic: bool,
     paused: bool,
     loading: bool,
     last_activity: i64,
@@ -209,7 +216,6 @@ struct Facts {
 impl Default for Facts {
     fn default() -> Self {
         Self {
-            automatic: true,
             paused: false,
             loading: false,
             last_activity: 0,
@@ -470,8 +476,7 @@ fn refresh_context(state: &Arc<DaemonState>) {
 }
 fn automatic_ready(state: &Arc<DaemonState>) -> bool {
     let f = state.backup_worker.facts.lock().unwrap();
-    f.automatic
-        && !f.paused
+    !f.paused
         && !f.loading
         && state.clock.now_ms().saturating_sub(f.last_activity) >= 180_000
 }
@@ -501,9 +506,6 @@ async fn interrupt_paused(state: &Arc<DaemonState>, ledger: &mut Ledger) {
 fn next_queued_deadline(state: &Arc<DaemonState>, ledger: &Ledger) -> Option<tokio::time::Instant> {
     let now = state.clock.now_ms();
     let f = state.backup_worker.facts.lock().unwrap().clone();
-    if !f.automatic {
-        return None;
-    }
     let mut deadlines = vec![];
     if let Some(at) = state.backup_worker.context.lock().unwrap().deadline(now) {
         deadlines.push(at);
@@ -537,6 +539,8 @@ async fn worker_loop(state: Arc<DaemonState>, mut rx: UnboundedReceiver<Cmd>, se
         }
     };
     state.backup_worker.epoch.store(ledger.epoch, SeqCst);
+    // `fetch_max`: a Stop that came before this read is the later one.
+    state.backup_worker.stopped_at.fetch_max(ledger.stopped_at, SeqCst);
     if snapshots::recover(&mut ledger) {
         if publish(&state, &mut ledger).await.is_err() {
             return;
@@ -644,7 +648,9 @@ async fn worker_loop(state: Arc<DaemonState>, mut rx: UnboundedReceiver<Cmd>, se
             }
             Cmd::ConfigChanged { rearm } => {
                 if rearm {
-                    state.backup_worker.facts.lock().unwrap().automatic = true;
+                    state.backup_worker.stopped_at.store(0, SeqCst);
+                    ledger.stopped_at = 0;
+                    let _ = publish(&state, &mut ledger).await;
                 }
                 scan = true;
             }
@@ -775,11 +781,11 @@ async fn worker_loop(state: Arc<DaemonState>, mut rx: UnboundedReceiver<Cmd>, se
                 // Fence every admission preceding this command, including a
                 // Manual consumed after the RPC's immediate sideband epoch.
                 state.backup_worker.epoch.fetch_add(1, SeqCst);
-                state.backup_worker.facts.lock().unwrap().automatic = false;
                 for token in state.backup_worker.controls.lock().unwrap().values() {
                     token.store(true, SeqCst);
                 }
                 let mut next = ledger.clone();
+                next.stopped_at = state.backup_worker.stopped_at.load(SeqCst);
                 for i in next.active.iter_mut().chain(next.queue.iter_mut()) {
                     i.cancel_requested = true;
                     if i.stage != "uncertain" {
@@ -1016,8 +1022,7 @@ fn loaded_settings(path: &Path) -> Result<Value, String> {
 }
 fn scan_automatic(state: &Arc<DaemonState>) {
     let facts = state.backup_worker.facts.lock().unwrap().clone();
-    if !facts.automatic
-        || facts.paused
+    if facts.paused
         || facts.loading
         || state.clock.now_ms().saturating_sub(facts.last_activity) < 180_000
     {
@@ -1030,6 +1035,7 @@ fn scan_automatic(state: &Arc<DaemonState>) {
     tokio::spawn(async move {
         let path = state.app_dir.clone();
         let now = state.clock.now_ms();
+        let stopped_at = state.backup_worker.stopped_at();
         let due = common::blocking(move || -> Result<Vec<String>, String> {
             let settings = loaded_settings(&path)?;
             let ids = crate::handlers::insights::configured_account_ids(&path)?;
@@ -1038,10 +1044,11 @@ fn scan_automatic(state: &Arc<DaemonState>) {
                 .into_iter()
                 .filter(|id| {
                     policy::scheduled(&settings, id, now)
-                        && policy::next_in_zone(
+                        && policy::next_after_stop(
                             &settings["backupState"][id],
                             &policy::schedule_for(&settings, id),
                             now,
+                            stopped_at,
                             &zone,
                         )
                         .is_ok_and(|at| now >= at)
@@ -1081,8 +1088,7 @@ async fn pump(state: &Arc<DaemonState>, ledger: &mut Ledger, services: &Services
     };
     let eligible = ledger.queue.iter().position(|i| {
         if !i.manual
-            && (!facts.automatic
-                || facts.paused
+            && (facts.paused
                 || facts.loading
                 || now.saturating_sub(facts.last_activity) < 180_000)
         {
@@ -1263,8 +1269,7 @@ async fn run_intent(state: &Arc<DaemonState>, intent: &Intent, services: Service
     };
     let facts = state.backup_worker.facts.lock().unwrap().clone();
     if !intent.manual
-        && (!facts.automatic
-            || facts.paused
+        && (facts.paused
             || facts.loading
             || state.clock.now_ms().saturating_sub(facts.last_activity) < 180_000
             || !policy::scheduled(&fresh, &intent.account_id, state.clock.now_ms()))
@@ -1276,10 +1281,11 @@ async fn run_intent(state: &Arc<DaemonState>, intent: &Intent, services: Service
         let due = policy::local_zone()
             .ok()
             .and_then(|zone| {
-                policy::next_in_zone(
+                policy::next_after_stop(
                     &fresh["backupState"][&intent.account_id],
                     &policy::schedule_for(&fresh, &intent.account_id),
                     state.clock.now_ms(),
+                    state.backup_worker.stopped_at(),
                     &zone,
                 )
                 .ok()
@@ -1822,7 +1828,7 @@ pub(crate) async fn route(
         }
         "backup.stop" => {
             state.backup_worker.epoch.fetch_add(1, SeqCst);
-            state.backup_worker.facts.lock().unwrap().automatic = false;
+            state.backup_worker.stopped_at.store(state.clock.now_ms(), SeqCst);
             for token in state.backup_worker.controls.lock().unwrap().values() {
                 token.store(true, SeqCst);
             }

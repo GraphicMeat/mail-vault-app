@@ -7,9 +7,9 @@ import { vaultClause, describeServerDelete, describePurge, describeReaderPurge, 
 // regress is saying "permanent" when a copy survives, or the reverse.
 
 describe('vaultClause', () => {
-  it('calls a delete permanent only when nothing is in the vault', () => {
-    expect(vaultClause(1, 0)).toMatch(/cannot be undone/);
-    expect(vaultClause(9, 0)).toMatch(/cannot be undone/);
+  it('says that Deleted emails keeps a copy for a while when nothing is in the vault', () => {
+    expect(vaultClause(1, 0)).toMatch(/Deleted emails.*gone for good/);
+    expect(vaultClause(9, 0)).not.toMatch(/cannot be undone/);
   });
 
   it('never calls it permanent when every message has a vault copy', () => {
@@ -33,12 +33,7 @@ describe('vaultClause', () => {
     const s = vaultClause(10, 4);
     expect(s).toContain('4');
     expect(s).toContain('6');
-    expect(s).toMatch(/only on the server/);
-  });
-
-  it('agrees in number on a mixed selection with one exposed message', () => {
-    expect(vaultClause(5, 4)).toMatch(/1 exists only on the server/);
-    expect(vaultClause(5, 3)).toMatch(/2 exist only on the server/);
+    expect(s).toMatch(/Deleted emails/);
   });
 
   it('treats an over-count as full custody rather than falling into the mixed branch', () => {
@@ -52,7 +47,7 @@ describe('vaultClause', () => {
 describe('describeServerDelete', () => {
   it('leads with the action and count, then the custody clause', () => {
     expect(describeServerDelete(1, 0)).toBe(
-      'This email leaves the server. No copy is in your vault, so this cannot be undone.',
+      'This email leaves the server. No copy is in your vault. "Deleted emails" keeps one for a short time, then it is gone for good.',
     );
     expect(describeServerDelete(2, 2)).toMatch(/^These 2 emails leave the server\./);
   });

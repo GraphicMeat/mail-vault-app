@@ -93,6 +93,15 @@ describe('EncryptionSettings', () => {
     await waitFor(() => expect(screen.getByRole('textbox').value).toBe(ARMORED));
   });
 
+  it('reads a picked binary key file as the same key in text form', async () => {
+    render(<EncryptionSettings />);
+    await screen.findByTestId('pgp-no-keys');
+    const bytes = new Uint8Array([0xc5, 0x58, 0x04, 0x00, 0xff, 0xfe]);
+    fireEvent.change(screen.getByTestId('pgp-file-input'), { target: { files: [new File([bytes], 'bob.gpg')] } });
+    await waitFor(() => expect(screen.getByRole('textbox').value)
+      .toBe('-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nxVgEAP/+\n-----END PGP PRIVATE KEY BLOCK-----'));
+  });
+
   it('cannot import an empty key', async () => {
     render(<EncryptionSettings />);
     await screen.findByTestId('pgp-no-keys');

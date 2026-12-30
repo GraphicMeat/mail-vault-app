@@ -365,6 +365,20 @@ mod tests {
         format!("From: Ann <ann@x.test>\r\nTo: bob@x.test\r\nSubject: Inline\r\nContent-Type: text/plain\r\n\r\n{armored}\r\n").into_bytes()
     }
 
+    /// A binary key file (`gpg --export-secret-keys` with no `--armor`) reaches
+    /// here as the app wraps it: one base64 line, no checksum
+    /// (`src/utils/pgpKeyFile.js`).
+    #[test]
+    fn a_binary_key_file_in_the_apps_plain_armor_is_a_key() {
+        use base64::Engine;
+        use pgp::ser::Serialize;
+        let key = keypair("Bob <bob@x.test>", Some("pw"));
+        let body = base64::engine::general_purpose::STANDARD.encode(key.to_bytes().unwrap());
+        let text = format!("-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n{body}\n-----END PGP PRIVATE KEY BLOCK-----");
+        let info = validate(&StoredKey { armored: text, passphrase: "pw".into() }).unwrap();
+        assert_eq!(info.fingerprint, fingerprint(&key));
+    }
+
     #[test]
     fn pgp_mime_decrypts_to_a_message_whose_parts_parse_normally() {
         let key = keypair("Bob <bob@x.test>", None);

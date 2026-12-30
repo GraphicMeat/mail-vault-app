@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Fixed: "Stop backup" also stopped every later automatic backup until MailVault was restarted, while the switch still said on. It now ends the backups that are running or waiting, and the next one starts at its scheduled time, which the account's card shows.
+- Fixed: when an email could not be removed from your vault, it left the list as if it was gone. MailVault now says that it failed and keeps the email in the list.
+- Fixed: an OpenPGP key in a binary .gpg or .pgp file could not be imported.
+- Fixed: deleting an email from the server for good said it cannot be undone, although "Deleted emails" keeps a copy for a while. The question now says so.
+- Fixed: messages that named a model download that does not exist, a wrong place in Settings for S/MIME certificates, and "this Mac" on Windows and Linux.
 - Fixed: in languages other than English, date and time ranges in search, bulk operations, saved views and quiet hours were labelled "sender" and "recipient" instead of start and end.
 - Fixed: on a slow computer or tablet, a long conversation could open halfway instead of at the newest message.
 - New: Archive mode for a backup, under Settings > Backup > the account (Premium, needs a backup folder). Each email goes straight to the backup folder and this computer keeps no copy. MailVault never deletes anything there: an email you or somebody else deletes on the server stays in the archive. The mail on the server is only read. Unplug the drive for as long as you like; the next backup looks at what the drive holds and downloads only what is missing.
