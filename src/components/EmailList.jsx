@@ -97,6 +97,7 @@ function uidDigest(rows) {
 export { formatPurgeEverywhereOutcome };
 
 import { formatArchiveBackupDeleteOutcome, formatListCount, MailboxHeaderSummary, MailboxCustodyStatus } from './email/MailboxSummary';
+import { subjectText } from '../i18n/subjectText';
 export { formatArchiveBackupDeleteOutcome, formatListCount, MailboxHeaderSummary, MailboxCustodyStatus };
 
 export { confirmationReturnTarget } from '../hooks/emailList/useRowMenuState';
@@ -875,7 +876,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                             : ''
                         } ${focusedRow?.type === 'topic' && focusedRow?.topicKey === item.topicKey ? 'ring-2 ring-mail-accent ring-inset' : ''}`}
                       >
-                        {GroupCell ? <GroupCell title={pa(item.topic.originalSubject || t('common.noSubject'))}
+                        {GroupCell ? <GroupCell title={pa(subjectText(item.topic.originalSubject))}
                           detail={pa(cleanPreviewText(item.topic.emails[0]?.previewText || item.topic.emails[0]?.snippet || '') || t('common.emailCount', { count: item.topic.emails.length }))}
                           date={item.topic.lastDate} messages={item.topic.emails} unread={item.topic.unreadCount}
                           expanded={expandedTopics.has(item.topicKey)} /> : <>
@@ -883,14 +884,14 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                           <div className={`text-sm truncate flex items-center gap-1 ${item.topic.unreadCount > 0 ? 'font-semibold text-mail-text' : 'text-mail-text-muted'}`}>
                             {(() => { const sa = getSenderAlertLevel(item.topic.emails); return sa ? <SenderAlertIcon level={sa.level} email={sa.email} size={13} /> : null; })()}
                             <LinkAlertIcon level={getLinkAlertLevel(item.topic.emails)} size={13} alerts={getAlertsForEmails(item.topic.emails, useMailStore.getState())} />
-                            <Private kind="text">{item.topic.originalSubject || '(No subject)'}</Private>
+                            <Private kind="text">{subjectText(item.topic.originalSubject)}</Private>
                           </div>
                           <div className="text-xs text-mail-text-muted truncate mt-0.5">
                             {item.topic.participants
                               .filter(p => p !== item.sender.senderEmail)
                               .map(p => pa(p.split('@')[0], 'name'))
                               .join(', ')
-                              || 'No other participants'
+                              || t('list.noOtherParticipants')
                             }
                             <span> · {t('common.emailCount', { count: item.topic.emails.length })}</span>
                           </div>
@@ -1005,7 +1006,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                           {t('list.fromToLine', { from: pa(getSenderName(item.email), 'name'), to: pa(item.email.to?.[0]?.address || '', 'email') })}
                         </div>
                         <div className="text-sm text-mail-text whitespace-pre-wrap">
-                          <Private kind="text">{item.email.text || item.email.textBody || item.email.snippet || item.email.subject || 'No content available'}</Private>
+                          <Private kind="text">{item.email.text || item.email.textBody || item.email.snippet || item.email.subject || t('common.noContent')}</Private>
                         </div>
                       </div>
                     )}

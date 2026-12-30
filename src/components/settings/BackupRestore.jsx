@@ -177,14 +177,17 @@ export default function BackupRestore({ onUpgrade }) {
 
       setTimeout(() => {
         useMailStore.getState().dismissExportProgress();
-        let msg = `Backup restored. ${result.emailCount} email(s) from ${result.accountCount} account(s) are now in your vault.`;
+        let msg = t('settings.backup.restore.restored', {
+          emails: t('common.emailCount', { count: result.emailCount }),
+          accounts: t('common.accountCount', { count: result.accountCount }),
+        });
         if (result.newAccounts.length > 0) {
-          msg += `\n\nThese accounts were recreated and still need their passwords, under Settings \u203a Accounts:\n\u2022 ${result.newAccounts.map(a => a.email).join('\n\u2022 ')}`;
+          msg += `\n\n${t('settings.backup.restore.needPasswords')}\n\u2022 ${result.newAccounts.map(a => a.email).join('\n\u2022 ')}`;
         }
         if (isDemo) {
-          alert(msg + '\n\nThis browser demo keeps the sample in this session; no native file was read.');
+          alert(`${msg}\n\n${t('settings.backup.restore.demoSession')}`);
         } else {
-          alert(msg + '\n\nMailVault reloads when you close this.');
+          alert(`${msg}\n\n${t('settings.backup.restore.reloadsOnClose')}`);
           window.location.reload();
         }
       }, 1500);
@@ -362,7 +365,7 @@ export default function BackupRestore({ onUpgrade }) {
       // several), else the one it was pointed at.
       const filed = (result.folders || []).filter(f => f.imported > 0).map(f => f.mailbox);
       const targetMailbox = filed.length ? filed.join(', ') : (result.mailbox || options.mailbox || 'INBOX');
-      const account = targetAccount?.email || 'your account';
+      const account = targetAccount?.email || t('settings.backup.restore.yourAccount');
       setTimeout(() => {
         useMailStore.getState().dismissExportProgress();
         let message = newFolder
@@ -371,7 +374,7 @@ export default function BackupRestore({ onUpgrade }) {
         if (result.skippedCount > 0) message += `\n\n${t('settings.backup.restore.mboxSkippedAlreadyInFolder', { skipped: result.skippedCount })}`;
         // Messages the daemon could not write (a folder the disk refuses, a full disk).
         if (result.failedCount > 0) message += `\n\n${t('settings.backup.restore.mboxFailedToImport', { failed: result.failedCount })}`;
-        if (isDemo) alert(`${message}\n\nThis browser demo keeps the sample in this session; no native file was read.`);
+        if (isDemo) alert(`${message}\n\n${t('settings.backup.restore.demoSession')}`);
         else { alert(message); if (!newFolder) window.location.reload(); }
       }, 1500);
     } catch (error) {
@@ -483,7 +486,7 @@ export default function BackupRestore({ onUpgrade }) {
         // This asked "Which emails would you like to export?" and then offered
         // one button and Cancel. A question with a single answer is not a
         // choice — say what the export contains instead.
-        description={isDemo ? 'The browser demo downloads a JSON sample containing fictional vault messages. The desktop app writes a ZIP; this route never uses native file paths.' : 'The .zip holds everything in your vault, plus your accounts and settings. Mail that only exists on the server is not included.'}
+        description={isDemo ? t('settings.backup.restore.demoExport') : t('settings.backup.restore.zipHolds')}
       >
         <div className="flex flex-col gap-3">
           <Button variant="primary" size="lg" onClick={() => doExport(true)} fullWidth className="py-3 text-left justify-start">

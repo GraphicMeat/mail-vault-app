@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { useSenderInsights } from '../hooks/useSenderInsights';
 import { formatDateOnly } from '../utils/dateFormat';
+import { useT } from '../i18n/index.js';
 import { Private } from './privacy/Private';
 
 // `masked`: the value names people (subjects, account addresses).
@@ -15,6 +16,7 @@ function StatRow({ label, value, masked = false }) {
 }
 
 export function SenderInsightsPanel({ senderEmail, email = null }) {
+  const t = useT();
   const insights = useSenderInsights(senderEmail, email);
 
   if (!insights) return null;
@@ -38,26 +40,26 @@ export function SenderInsightsPanel({ senderEmail, email = null }) {
            style={{ backgroundColor: 'color-mix(in srgb, var(--mail-surface) 60%, transparent)' }}>
         <div className="space-y-0.5">
           <StatRow
-            label="Emails exchanged"
-            value={`${totalReceived} received, ${totalSent} sent (${total})`}
+            label={t('senderInsights.exchanged')}
+            value={t('senderInsights.exchangedCounts', { received: totalReceived, sent: totalSent, total })}
           />
           {firstDate && (
-            <StatRow label="First contact" value={formatDate(firstDate)} />
+            <StatRow label={t('mobile.sender.firstContact')} value={formatDate(firstDate)} />
           )}
           {lastDate && (
-            <StatRow label="Last contact" value={formatDate(lastDate)} />
+            <StatRow label={t('contacts.sort.last')} value={formatDate(lastDate)} />
           )}
-          <StatRow label="Frequency" value={frequency} />
+          <StatRow label={t('mobile.sender.frequency')} value={frequency} />
           {topSubjects.length > 0 && (
             <StatRow
-              label="Common topics"
+              label={t('senderInsights.topics')}
               value={topSubjects.join(', ')}
               masked
             />
           )}
           {accountsUsed.length >= 2 && (
             <StatRow
-              label="Via accounts"
+              label={t('mobile.sender.seenIn')}
               value={accountsUsed.join(', ')}
               masked
             />

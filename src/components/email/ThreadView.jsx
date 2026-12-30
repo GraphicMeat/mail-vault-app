@@ -247,7 +247,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
       </div>
     ) : (
       <div className="py-3 text-sm text-mail-text-muted italic">
-        <AddressText text={email.text || email.textBody || email.snippet || email.subject || 'No content available'} accountId={email?._accountId} readOnly={readOnly} />
+        <AddressText text={email.text || email.textBody || email.snippet || email.subject || t('common.noContent')} accountId={email?._accountId} readOnly={readOnly} />
       </div>
     );
   }
@@ -280,7 +280,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
               className="w-full border-0"
               style={{ minHeight: '100px', display: 'block', maxWidth: '100%' }}
               sandbox="allow-same-origin allow-popups allow-scripts"
-              title={`Email from ${pa(getSenderName(email), 'name')}`}
+              title={t('viewer.emailFrom', { name: pa(getSenderName(email), 'name') })}
             />
           )}
         </div>
@@ -293,7 +293,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
             color: emailColors.text,
           }}
         >
-          <AddressText text={bodyWithoutSig || 'No content'} accountId={email?._accountId} readOnly={readOnly} />
+          <AddressText text={bodyWithoutSig || t('common.noContent')} accountId={email?._accountId} readOnly={readOnly} />
           {signature && signatureDisplay !== 'always-hide' && (
             showSigInline
               ? (
@@ -307,7 +307,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
                     onClick={() => setSigExpanded(prev => !prev)}
                     className="block mt-2 text-xs text-mail-text-muted hover:text-mail-accent-text cursor-pointer select-none"
                   >
-                    {sigExpanded ? '\u25BE Hide signature' : '\u25B8 Show signature'}
+                    {sigExpanded ? `\u25BE ${t('util.iframeQuoteFolding.hideSignature')}` : `\u25B8 ${t('util.iframeQuoteFolding.showSignature')}`}
                   </button>
                   {sigExpanded && (
                     <div className="mt-1 text-mail-text-muted text-xs whitespace-pre-wrap opacity-60">
@@ -323,7 +323,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
                 onClick={() => setQuotesExpanded(prev => !prev)}
                 className="block mt-2 text-xs text-mail-text-muted hover:text-mail-accent-text bg-mail-surface border border-mail-border rounded px-2 py-0.5 cursor-pointer select-none"
               >
-                {quotesExpanded ? '\u25BE Hide quoted text' : '\u22EF'}
+                {quotesExpanded ? `\u25BE ${t('util.iframeQuoteFolding.hideQuotedText')}` : '\u22EF'}
               </button>
               {quotesExpanded && (
                 <div className="mt-1 text-mail-text-muted border-l-2 border-mail-border pl-3">
@@ -443,7 +443,7 @@ const ThreadEmailItem = React.memo(function ThreadEmailItem({ email, thread = nu
         setRawError(error);
       } catch (err) {
         console.error('[ThreadEmailItem] Failed to load raw source:', err);
-        setRawError('Could not read this message from the vault.');
+        setRawError(t('viewer.sourceUnreadable'));
       } finally {
         setLoadingRaw(false);
       }
@@ -547,7 +547,7 @@ const ThreadEmailItem = React.memo(function ThreadEmailItem({ email, thread = nu
               // An unscanned body is not handed to it (it would load every image):
               // it takes the file:// window below, whose CSP refuses remote images.
               if (altRenderer?.openWindow && popupScan.scanned) {
-                void Promise.resolve(altRenderer.openWindow({ html: popupBody, dark: emailDarkMode, title: email.subject || 'Email' })).catch(() => {});
+                void Promise.resolve(altRenderer.openWindow({ html: popupBody, dark: emailDarkMode, title: email.subject || t('settings.cleanup.emailFallback') })).catch(() => {});
                 return;
               }
               // file:// popup inherits no CSP; DR needs the meta's nonce to run.
@@ -558,7 +558,7 @@ const ThreadEmailItem = React.memo(function ThreadEmailItem({ email, thread = nu
                 extraHead: `${emailDarkMode ? getDarkReaderInlineScripts({ palette, nonce: popupNonce, inline: true }) : ''}${refusalHead(popupScan)}`,
                 nonce: popupNonce,
               });
-              invoke('open_email_window', { html: popupHtml, title: email.subject || 'Email' });
+              invoke('open_email_window', { html: popupHtml, title: email.subject || t('settings.cleanup.emailFallback') });
             }}
             onViewSource={toggleRawSource}
             onToggleEmailTheme={() => setEmailThemeOverride(emailDarkMode ? 'light' : 'dark')}

@@ -201,16 +201,16 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         setManualStatus('idle');
       } else if (result.status === 'degraded') {
         setManualStatus('degraded');
-        setManualError(result.message || 'Backed up locally, but external backup failed for some emails.');
+        setManualError(result.message || t('settings.backup.account.externalFailedSome'));
         setTimeout(() => setManualStatus('idle'), 5000);
       } else {
         setManualStatus('error');
-        setManualError(result.message || 'Backup failed');
+        setManualError(result.message || t('settings.backup.account.backupFailed'));
       }
     } catch (err) {
       console.error('Manual backup failed:', err);
       setManualStatus('error');
-      setManualError(err.message || 'Backup failed');
+      setManualError(err.message || t('settings.backup.account.backupFailed'));
     } finally {
       setRunningManual(false);
     }
@@ -387,7 +387,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                     <CheckCircle2 size={12} /> {t('settings.backup.account.success')}
                   </span>
                 ) : entry.success && entry.externalCopyOk === false ? (
-                  <span className="text-mail-warning flex items-center gap-1" title={entry.externalCopyError ? tErr(entry.externalCopyError) : 'External copy failed'}>
+                  <span className="text-mail-warning flex items-center gap-1" title={entry.externalCopyError ? tErr(entry.externalCopyError) : t('settings.backup.account.externalCopyFailed')}>
                     <AlertCircle size={12} /> {t('settings.backup.account.partial')}
                   </span>
                 ) : (
@@ -438,7 +438,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
           </div>
         </div>
         {isPaidUser && !globalEnabled ? (
-          <div aria-label={`Enable backup schedule for ${pa(account.email, 'email')}`}>
+          <div aria-label={`${t('settings.backup.schedule.automaticBackup')}: ${pa(account.email, 'email')}`}>
             <ToggleSwitch label={`${t('settings.backup.schedule.automaticBackup')}: ${pa(account.email, 'email')}`} active={config.enabled} onClick={handleToggle} />
           </div>
         ) : !isPaidUser && upsellBackupShown && onUpgrade ? (

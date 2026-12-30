@@ -25,7 +25,6 @@ import { useT, t as translate } from '../../i18n/index.js';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { buildThreads, getRowParties } from '../../utils/emailParser';
-import { displayText } from '../../utils/bidiText';
 import { cleanPreviewText } from '../../utils/previewText';
 import { formatDateTime, formatEmailDate } from '../../utils/dateFormat';
 import { listRowGround } from '../../utils/listRowGround';
@@ -36,6 +35,7 @@ import { FolderPanelBody } from '../FolderTabs';
 import { withLocalFolders } from '../../services/workflows/mailboxTree';
 import { SAMPLE_FICTION, fold, senderOf, subjectOf } from './ArchiveVaultTip';
 import { AccountAvatar } from '../ui/AccountAvatar';
+import { subjectText } from '../../i18n/subjectText';
 
 const ROWS = 3;
 
@@ -290,7 +290,7 @@ export function Reader({ open, toolbar = null, height, lines = 4, focus = false,
 export function openOf(email) {
   const snippet = cleanPreviewText(email.previewText || email.snippet);
   return {
-    subject: React.createElement(Private, { kind: 'text' }, displayText(email.subject, '(No subject)')),
+    subject: React.createElement(Private, { kind: 'text' }, subjectText(email.subject)),
     sender: React.createElement(PartyNames, { parties: getRowParties(email) }),
     date: email.date ? formatDateTime(email.date) : '',
     snippet: snippet ? React.createElement(Private, { kind: 'text' }, snippet) : null,

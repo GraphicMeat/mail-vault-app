@@ -6,6 +6,7 @@ import { forgetAccount } from '../../stores/unreadCounts';
 import { dismissAccountFollowUps } from '../../stores/followUpStore';
 import { unwatchAccount } from '../syncService';
 import { invalidateRestoreDescriptors as _invalidateRestore, clearGraphIdMap as _clearGraphIdMap } from '../cacheManager';
+import { t } from '../../i18n/index.js';
 
 
 // ── removeAccount workflow ──
@@ -55,7 +56,7 @@ export async function removeAccount(accountId) {
         console.log('[removeAccount] Billing client unregistered successfully');
       } catch (e) {
         console.warn('[removeAccount] Failed to unregister billing client:', e.message);
-        billingLogoutWarning = 'Could not release the Premium device seat. This device may still count toward your device limit until the subscription syncs.';
+        billingLogoutWarning = t('settings.billing.seatNotReleased');
       }
     }
     settings.clearBillingProfile();

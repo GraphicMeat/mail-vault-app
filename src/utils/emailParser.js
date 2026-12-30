@@ -13,6 +13,7 @@ import { formatTime, formatDateOnly, formatDateLong, formatWeekdayShort } from '
 import { t as tr } from '../i18n/index.js';
 import { ownAddressSet, isOwnAddress } from './ownAddresses.js';
 import { textPartText } from './previewText.js';
+import { NO_SUBJECT } from './noSubject.js';
 import { firstLetter } from './firstLetter.js';
 
 /**
@@ -106,7 +107,7 @@ export function groupByCorrespondent(emails, userEmail) {
     const emailDate = new Date(email.date || email.internalDate || 0);
     if (!group.lastMessage || emailDate > new Date(group.lastMessage.date)) {
       group.lastMessage = {
-        subject: email.subject || '(No subject)',
+        subject: email.subject || NO_SUBJECT,
         preview: getPreview(email),
         date: email.date || email.internalDate
       };
@@ -269,7 +270,7 @@ export function getPreview(email, maxLength = 50) {
  */
 const _normalizeSubjectCache = new Map();
 export function normalizeSubject(subject) {
-  if (!subject) return '(No subject)';
+  if (!subject) return NO_SUBJECT;
   const cached = _normalizeSubjectCache.get(subject);
   if (cached !== undefined) return cached;
 
@@ -280,7 +281,7 @@ export function normalizeSubject(subject) {
     prev = result;
     result = result.replace(prefix, '').trim();
   } while (result !== prev);
-  const normalized = result || '(No subject)';
+  const normalized = result || NO_SUBJECT;
 
   // Cap cache size to avoid unbounded growth
   if (_normalizeSubjectCache.size > 50000) _normalizeSubjectCache.clear();
@@ -300,7 +301,7 @@ export function groupByTopic(emails) {
     if (!topics.has(normalizedSubject)) {
       topics.set(normalizedSubject, {
         subject: normalizedSubject,
-        originalSubject: email.subject || '(No subject)',
+        originalSubject: email.subject || NO_SUBJECT,
         emails: [],
         dateRange: { start: null, end: null }
       });
@@ -393,7 +394,7 @@ export function groupBySender(emails, userEmail) {
         // threads from one sender can normalise to the same subject.
         topicId: thread.threadId,
         subject: normalizeSubject(thread.subject),
-        originalSubject: thread.subject || topicEmails[0]?.subject || '(No subject)',
+        originalSubject: thread.subject || topicEmails[0]?.subject || NO_SUBJECT,
         emails: topicEmails,
         participants: Array.from(participants),
         lastDate,
@@ -456,7 +457,7 @@ export function groupBySender(emails, userEmail) {
           // subject is already the topic's identity within the sender.
           topicId: normSubj,
           subject: normSubj,
-          originalSubject: email.subject || '(No subject)',
+          originalSubject: email.subject || NO_SUBJECT,
           emails: [],
           participants: new Set(),
           lastDate: null,
@@ -812,7 +813,7 @@ export function buildThreads(emails, { subjectFallback = true } = {}) {
     threads.set(threadId, {
       threadId,
       subject,
-      originalSubject: firstEmail.subject || '(No subject)',
+      originalSubject: firstEmail.subject || NO_SUBJECT,
       emails: threadEmails,
       lastDate,
       lastEmail,

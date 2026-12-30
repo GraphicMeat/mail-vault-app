@@ -79,7 +79,7 @@ export function ExportUpsellModal({ open, onClose, onUpgrade }) {
               {sample.kind === 'image' ? (
                 <img
                   src={`data:image/png;base64,${sample.file.base64}`}
-                  alt={`${sample.label} sample`}
+                  alt={t('export.upsell.sampleAlt', { label: sample.label })}
                   className="w-full h-44 object-cover object-top rounded bg-white"
                 />
               ) : (

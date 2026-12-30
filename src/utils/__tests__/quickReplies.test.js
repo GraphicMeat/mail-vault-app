@@ -72,6 +72,20 @@ describe('threadShape / tier1Starters — one case per thread shape', () => {
     expect(tier1Starters(email)).toEqual(["That works for me", "That doesn't work for me", 'Can we find another time?']);
   });
 
+  it.each([
+    ['de', 'Passt es dir am Dienstag um 15 Uhr?', 'Hast du heute die Rechnung geschickt?'],
+    ['es', '¿Te viene bien el miércoles a las 15:00?', '¿Enviaste hoy la factura?'],
+    ['fr', 'Mardi à 15h vous convient ?', 'Avez-vous envoyé la facture aujourd’hui ?'],
+    ['it', 'Ti va bene martedì alle 15:00?', 'Hai inviato la fattura oggi?'],
+    ['pt-BR', 'Terça-feira às 15:00 funciona para você?', 'Você enviou a fatura hoje?'],
+    ['ja', '火曜日の15時はご都合いかがですか？', '請求書は今日送りましたか？'],
+    ['ko', '화요일 3시에 만날 수 있을까요?', '오늘 청구서를 보내셨나요?'],
+    ['zh-Hans', '星期二下午3点方便吗？', '今天发送账单了吗？'],
+  ])('tells a proposed time from a question in %s', (_locale, time, question) => {
+    expect(threadShape({ subject: '', text: time })).toBe('proposedTime');
+    expect(threadShape({ subject: '', text: question })).toBe('question');
+  });
+
   it('reads a plain question', () => {
     const email = { subject: 'Quick one', text: 'Did you send the invoice?' };
     expect(threadShape(email)).toBe('question');

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { getAccountCacheEmails } from '../stores/mailStore';
 import { useSearchStore } from '../stores/searchStore';
+import { t } from '../i18n/index.js';
 import { emailKey } from '../stores/slices/unifiedHelpers';
 
 /**
@@ -19,11 +20,11 @@ function normalizeEmail(raw) {
  * Format a frequency string from total count and date range in months.
  */
 function formatFrequency(total, firstDate, lastDate) {
-  if (!firstDate || !lastDate || total <= 1) return '<1/month';
+  if (!firstDate || !lastDate || total <= 1) return t('mobile.sender.lessThanMonthly');
   const months = Math.max(1, (lastDate - firstDate) / (1000 * 60 * 60 * 24 * 30.44));
   const perMonth = total / months;
-  if (perMonth < 1) return '<1/month';
-  return `~${Math.round(perMonth)}/month`;
+  if (perMonth < 1) return t('mobile.sender.lessThanMonthly');
+  return t('mobile.sender.perMonth', { n: Math.round(perMonth) });
 }
 
 /**

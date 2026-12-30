@@ -271,5 +271,7 @@
   "settings.copySettings.part.contacts_one",
   "settings.copySettings.part.contacts_other",
   "records.log.group.runs",
-  "records.password"
+  "records.password",
+  "common.accountCount_one",
+  "common.options"
 ]

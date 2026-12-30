@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useMailStore } from './mailStore';
 import { useSettingsStore, hasPremiumAccess } from './settingsStore';
+import { t } from '../i18n/index.js';
 
 // One dialog, four entry points. Each surface hands over the messages it means
 // and nothing else; the dialog and the upsell mount once in App.
@@ -18,7 +19,7 @@ function describeTarget({ messages, account, mailbox, social, files }) {
   const found = accounts.find(a => a.id === accountId);
   return {
     messages,
-    account: account || found?.email || accountId || 'Unknown account',
+    account: account || found?.email || accountId || t('export.unknownAccount'),
     mailbox: mailbox || first._mailbox || activeMailbox || 'INBOX',
     ...(social ? { social } : {}),
     ...(files ? { files } : {}),

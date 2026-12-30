@@ -13,7 +13,7 @@ export const formatKeybindingDisplay = (keybinding) => {
     return shortcutParts(keybinding).map(p => modMap[p] || p).join('');
   }
   if (keybinding.includes(' ')) {
-    return keybinding.split(' ').join(' then ');
+    return keybinding.split(' ').reduce((first, second) => t('settings.shortcuts.sequence', { first, second }));
   }
   if (keybinding === 'Escape') return 'Esc';
   return keybinding;
@@ -202,7 +202,7 @@ export function ShortcutsSettings({ active = true }) {
                           </span>
                           <div className="flex items-center gap-2">
                             {duplicate && (
-                              <span className="text-xs text-mail-warning" title={`Also bound to "${SHORTCUT_ACTION_LABELS[duplicate]}"`}>
+                              <span className="text-xs text-mail-warning" title={t('settings.shortcuts.alsoBoundTo', { action: SHORTCUT_ACTION_LABELS[duplicate] })}>
                                 {t('settings.shortcuts.duplicate')}
                               </span>
                             )}

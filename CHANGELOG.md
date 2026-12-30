@@ -590,6 +590,8 @@
 - Fixed: on Android, no notification came at the time a snoozed email was due. It now does, though Android can deliver it later while the phone sleeps.
 - Fixed: on the phone, an email back from snooze kept showing its old wake time until the app was started again.
 - Fixed: on the phone, an email can be snoozed on a mail server that allows no Snoozed folder, as on the computer.
+- Fixed: in languages other than English, some text was still in English: error messages, export and backup progress, the senders page, storage, billing and migration settings, keyboard shortcuts, "(No subject)" and more. It is now in the app's language.
+- Fixed: suggested quick replies noticed a question about a time only in English. They now do in every language of the app.
 
 ## [2.28.2] - 2026-12-25
 

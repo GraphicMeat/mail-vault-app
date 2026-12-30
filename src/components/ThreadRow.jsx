@@ -1,5 +1,4 @@
 import React, { useMemo } from 'react';
-import { displayText } from '../utils/bidiText';
 import { getRowParties, threadCustodyEmail, threadRowMembers } from '../utils/emailParser';
 import { isOutgoingRow } from '../utils/sentFolder';
 import { listRowGround } from '../utils/listRowGround';
@@ -26,6 +25,7 @@ import {
 } from 'lucide-react';
 import { t as tr, useT  } from '../i18n/index.js';
 import { Private } from './privacy/Private';
+import { subjectText } from '../i18n/subjectText';
 
 // The unfold control (expandable thread mode). It sits in the row gutter's
 // disclosure slot, which only an unfolding list reserves. The lessons' thread
@@ -167,7 +167,7 @@ export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelect
       */}
       <div className="flex-1 min-w-[140px] flex items-center gap-2">
         <span data-testid="row-subject" dir="auto" className={`flex-1 min-w-0 truncate ${hasUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
-          <Private kind="text">{displayText(thread.subject, '(No subject)')}</Private>
+          <Private kind="text">{subjectText(thread.subject)}</Private>
         </span>
         <TagChips email={members} />
         {thread.messageCount > 1 && (
@@ -302,7 +302,7 @@ export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, th
         <div className="flex items-center gap-1.5">
           {/* flex-1 min-w-0: same shrink-to-nothing hazard as the row above. */}
           <span data-testid="row-subject" dir="auto" className={`flex-1 min-w-0 truncate text-sm leading-snug ${hasUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
-            <Private kind="text">{displayText(thread.subject, '(No subject)')}</Private>
+            <Private kind="text">{subjectText(thread.subject)}</Private>
           </span>
           <TagChips email={members} />
           {latestEmail.hasAttachments && (

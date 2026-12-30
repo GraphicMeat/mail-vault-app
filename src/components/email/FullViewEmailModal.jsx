@@ -220,7 +220,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   // click handler already knows what to do with.
   const fullKey = emailScopeKey(email, useMailStore.getState());
   const fullBody = useMemo(
-    () => replaceCidUrls(email.html || plainTextBodyHtml(email.text || email.textBody || '(No content)'), email.attachments),
+    () => replaceCidUrls(email.html || plainTextBodyHtml(email.text || email.textBody || t('common.noContent')), email.attachments),
     [email],
   );
   // Flagged links are marked here as in every other reader: without the link
@@ -301,7 +301,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
         <div className="flex items-center justify-between px-4 py-3 border-b border-mail-border bg-mail-bg shrink-0">
           <div className="flex-1 min-w-0 mr-4">
             <h2 className="font-semibold text-mail-text truncate text-lg">
-              <Private kind="text">{email.subject || '(No subject)'}</Private>
+              <Private kind="text">{email.subject || t('common.noSubject')}</Private>
             </h2>
           </div>
           <Button variant="ghost" icon onClick={close} aria-label={t('common.close')} className="flex-shrink-0">

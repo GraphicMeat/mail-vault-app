@@ -258,7 +258,7 @@ export default function MigrationSettings({ onUpgrade }) {
       try {
         await api.removeMigratedEmails(activeMigration);
       } catch (err) {
-        setCancelRemoveError(err.message || 'Removal failed. Some emails may remain at the destination.');
+        setCancelRemoveError(err.message || t('settings.migration.removalFailed'));
         setCancelRemoving(false);
         return; // Keep dialog open so user sees the error
       }
@@ -509,8 +509,8 @@ export default function MigrationSettings({ onUpgrade }) {
 
                 {/* Summary card */}
                 <div className="bg-mail-surface rounded-lg p-4 space-y-3 mb-4">
-                  <SummaryRow label="Source" account={sourceAccount} accountColors={accountColors} />
-                  <SummaryRow label="Destination" account={destAccount} accountColors={accountColors} />
+                  <SummaryRow label={t('settings.migration.source')} account={sourceAccount} accountColors={accountColors} />
+                  <SummaryRow label={t('settings.migration.destination')} account={destAccount} accountColors={accountColors} />
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-mail-text-muted">{t('settings.migration.folders')}</span>
                     <span className="text-mail-text">{t('common.folderCount', { count: selectedMappings.length })}</span>
@@ -518,7 +518,7 @@ export default function MigrationSettings({ onUpgrade }) {
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-mail-text-muted">{t('settings.migration.emails')}</span>
                     <span className="text-mail-text">
-                      {isCounting ? t('settings.migration.emailsCounting', { totalEmails: formatCount(totalEmails) }) : `~${formatCount(totalEmails)} emails`}
+                      {isCounting ? t('settings.migration.emailsCounting', { totalEmails: formatCount(totalEmails) }) : t('settings.migration.emailsApprox', { totalEmails: formatCount(totalEmails) })}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
@@ -837,7 +837,7 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
             }
             else if (folder.status === 'failed') { Icon = XCircle; iconClass = 'text-mail-danger'; }
 
-            const folderName = decodeImapUtf7(folder.source_path || folder.name || folder.dest_path) || 'Unknown';
+            const folderName = decodeImapUtf7(folder.source_path || folder.name || folder.dest_path) || t('insights.unknown');
 
             return (
               <div key={i} className="flex items-center gap-2 text-sm py-1">
@@ -889,7 +889,7 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
           size="sm"
           panelBg="bg-mail-surface"
           title={t('settings.migration.cancelMigration')}
-          description="Migration will stop. Choose what to do with emails already copied to the destination."
+          description={t('settings.migration.stopExplained')}
           footer={
             <div className="flex items-center gap-2 w-full">
               <Button variant="secondary" size="sm" onClick={() => onConfirmCancel('keep')}>{t('settings.migration.keepEmails')}</Button>

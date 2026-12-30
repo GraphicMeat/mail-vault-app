@@ -88,14 +88,34 @@ export function boundedThreadText(messages) {
 // ponytail: regex heuristics, not NLP — good enough to pick a shape, not to
 // understand the email. A model (Tier 2) does better; this is what ships
 // with zero setup and no network.
-const TIME_RE = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|\d{1,2}(:\d{2})?\s?(am|pm))\b/i;
-const TIME_CONTEXT_RE = /\b(work for you|available|free at|free on|how about|does .* work|meet(ing)?|call at|schedule)\b/i;
+//
+// Days, clock times and meeting words in the nine app languages, tried whatever
+// the app speaks: mail comes in more languages than that. `\b` is ASCII-only in
+// JS, so word edges are spelled out; Chinese, Japanese and Korean have none.
+const words = (list, bare) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.join('|')})(?![\\p{L}\\p{N}])|${bare}`, 'iu');
+const TIME_RE = words([
+  'monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|\\d{1,2}(?::\\d{2})?\\s?(?:am|pm)',
+  '(?:mon|diens|donners|frei|sams|sonn)tags?|mittwochs?|morgen|übermorgen|heute|\\d{1,2}(?:[:.]\\d{2})?\\s?uhr',
+  'lunes|martes|miércoles|jueves|viernes|sábado|domingo|mañana|hoy',
+  'lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain|aujourd[\'’]hui|\\d{1,2}\\s?h(?:\\d{2})?',
+  'lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica|domani|oggi',
+  '(?:segunda|terça|quarta|quinta|sexta)(?:-feira)?|amanhã|hoje',
+  '\\d{1,2}:\\d{2}',
+], '[月火水木金土日]曜|明日|今日|\\d{1,2}\\s?時|[월화수목금토일]요일|내일|오늘|\\d{1,2}\\s?시|(?:星期|周)[一二三四五六日天]|明天|今天|\\d{1,2}\\s?[点點]');
+const TIME_CONTEXT_RE = words([
+  'work for you|available|free at|free on|how about|does .* work|meet(?:ing)?|call at|schedule',
+  'passt|treffen|termin|besprechung|telefonieren|verfügbar|hast du zeit|haben sie zeit|zeit für',
+  'te viene bien|le viene bien|reunión|reunirnos|quedamos|vernos|disponible|llamada|cita',
+  'vous convient|te convient|réunion|rendez-vous|se voir|appel',
+  'ti va bene|le va bene|riunione|incontro|incontrarci|vederci|disponibile|chiamata|appuntamento',
+  'funciona para|reunião|encontro|nos encontrar|disponível|ligação|horário',
+], '都合|会議|打ち合わせ|ミーティング|お会い|空いて|회의|미팅|만날|만나|괜찮으|가능하|시간 되|会议|开会|见面|有空|方便');
 
 /** One of the three thread shapes Tier 1 (and the Tier 2 prompt) reasons about. */
 export function threadShape(email) {
   const text = `${email?.subject || ''}\n${plainTextOf(email)}`;
   if (TIME_RE.test(text) && TIME_CONTEXT_RE.test(text)) return 'proposedTime';
-  if (text.includes('?')) return 'question';
+  if (/[?？]/.test(text)) return 'question';
   return 'request';
 }
 

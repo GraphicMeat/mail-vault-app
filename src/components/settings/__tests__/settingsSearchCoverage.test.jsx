@@ -56,6 +56,8 @@ const ALLOWLIST = new Set([
   'settings.accounts.resizeAccountList',
   // the emailed sign-in code's field, a step of Sign in to Premium, not a setting
   'settings.billing.code',
+  // the migration wizard's step names
+  'settings.migration.source', 'settings.migration.destination',
   'settings.migration.reviewMigration', 'settings.migration.selectAll', 'common.premiumFeature',
   'settings.security.howWorks', 'common.noAccountsConfigured', 'settings.storage.security',
   // section headings already covered by their child settings / sectionKey

@@ -11,7 +11,7 @@ import {useSettingsStore} from '../stores/settingsStore';
 
 export async function pickAttachments(){
   const files=await pickFiles('files');
-  if(files.some(f=>!f.handle))throw new Error('One or more attachments could not be opened.');
+  if(files.some(f=>!f.handle))throw new Error(t('compose.pickFailed'));
   return files.map(f=>({...f,filename:f.name,contentType:f.mime}));
 }
 

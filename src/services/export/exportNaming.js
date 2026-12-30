@@ -12,11 +12,11 @@ export function safeSegment(text, max = 120) {
     .trim()
     .slice(0, max)
     .trim();
-  return cleaned || 'Untitled';
+  return cleaned || t('svc.exportNaming.untitled');
 }
 
 function senderLabel(from) {
-  return safeSegment(displayName(from) || 'Unknown sender', 60);
+  return safeSegment(displayName(from) || t('svc.exportDocument.unknownSender'), 60);
 }
 
 const pad = (n) => String(n).padStart(2, '0');

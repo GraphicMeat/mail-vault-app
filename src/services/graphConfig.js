@@ -44,8 +44,8 @@ export function microsoftImapFields(account) {
  *  account's transport, never its domain: Outlook.com can be added over IMAP. */
 export function oauthSignInFailedMessage(account) {
   return isGraphAccount(account)
-    ? 'This Outlook account uses Graph API. Please reconnect with Microsoft in Settings to fix authentication.'
-    : 'OAuth2 authentication failed. Please reconnect your account in Settings.';
+    ? t('errors.graphReconnect')
+    : t('errors.oauthReconnect');
 }
 
 // ── Folder keys ───────────────────────────────────────────────────────────

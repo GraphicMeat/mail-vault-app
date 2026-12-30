@@ -869,14 +869,14 @@ export async function loadEmails({ rereadFlags = false } = {}) {
       ({ errorType, errorMessage } = oauthState);
     } else if (error.message?.includes('authenticated but not connected') || error.message?.includes('Command Error. 12')) {
       errorType = 'outlookOAuth';
-      errorMessage = 'Microsoft IMAP connection failed. This is a known Microsoft server issue affecting personal Outlook.com accounts with OAuth2. See FAQ for details.';
+      errorMessage = t('errors.outlookImapBroken');
     } else if (error.message?.includes('XOAUTH2 auth failed')) {
       errorType = 'oauthExpired';
       const { oauthSignInFailedMessage } = await import('../graphConfig');
       errorMessage = oauthSignInFailedMessage(get().accounts.find(a => a.id === get().activeAccountId));
     } else if (error.message?.includes('password') || error.message?.includes('authentication') || error.message?.includes('No password') || error.message?.includes('Login failed') || error.message?.includes('auth failed')) {
       errorType = 'passwordMissing';
-      errorMessage = 'Authentication failed. Please check your password in Settings.';
+      errorMessage = t('errors.checkPassword');
     } else if (error.message?.includes('network') || error.message?.includes('timeout') || error.message?.includes('ENOTFOUND') || error.message?.includes('ECONNREFUSED') || error.message?.includes('Server unreachable')) {
       errorType = 'offline';
       errorMessage = error.message;
@@ -1192,7 +1192,7 @@ export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbo
       errorType = 'offline';
     } else if (error.message?.includes('401') || error.message?.includes('Unauthorized')) {
       errorType = 'passwordMissing';
-      errorMessage = 'Authentication failed. Your token may have expired. Please re-authenticate in Settings.';
+      errorMessage = t('errors.tokenExpired');
     }
 
     if (!isStale()) {

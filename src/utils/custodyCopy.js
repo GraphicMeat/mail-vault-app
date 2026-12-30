@@ -34,7 +34,7 @@ export function vaultClause(total, inVault, { putBack = true } = {}) {
       : t('custody.vaultKeepsCopiesPutThem');
   }
   const exposed = total - inVault;
-  return t('custody.themVaultOtherOnlyServer', { inVault: formatCount(inVault), exposed: formatCount(exposed), exposed2: exposed === 1 ? 'exists' : 'exist' });
+  return t('custody.someOnlyOnServer', { count: exposed, inVault: formatCount(inVault), exposed: formatCount(exposed) });
 }
 
 // The delete rule (owner decision 1) moves a message deleted outside Trash to

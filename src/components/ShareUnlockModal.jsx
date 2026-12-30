@@ -176,7 +176,7 @@ export default function ShareUnlockModal({ onSubscribe }) {
             />
             <SocialRow
               icon={<XLogo />}
-              label="Share on X"
+              label={t('shareUnlock.shareOnX')}
               days={REWARD_DAYS.x}
               done={!!shareGrant?.x}
               revealed={revealed.x}
@@ -185,7 +185,7 @@ export default function ShareUnlockModal({ onSubscribe }) {
             />
             <SocialRow
               icon={<LinkedInLogo />}
-              label="Share on LinkedIn"
+              label={t('shareUnlock.shareOnLinkedin')}
               days={REWARD_DAYS.linkedin}
               done={!!shareGrant?.linkedin}
               revealed={revealed.linkedin}
@@ -232,7 +232,7 @@ function RowShell({ icon, label, days, done, children }) {
       <div className="shrink-0 text-mail-text">{icon}</div>
       <div className="flex-1 min-w-0">
         <div className="text-sm font-medium text-mail-text">{label}</div>
-        <div className="text-xs text-mail-text-muted">{done ? t('shareUnlock.unlocked') : `+${days} days`}</div>
+        <div className="text-xs text-mail-text-muted">{done ? t('shareUnlock.unlocked') : t('shareUnlock.plusDays', { count: days })}</div>
       </div>
       <div className="shrink-0">{children}</div>
     </div>
@@ -265,7 +265,7 @@ function GithubRow({ done, gh, onStart, onOpenRepo, onRecheck }) {
   }
   return (
     <div>
-      <RowShell icon={<Github size={20} />} label="Star on GitHub" days={REWARD_DAYS.github} done={done}>
+      <RowShell icon={<Github size={20} />} label={t('shareUnlock.starOnGithub')} days={REWARD_DAYS.github} done={done}>
         {control}
       </RowShell>
       {gh.error && (

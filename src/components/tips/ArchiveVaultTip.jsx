@@ -18,6 +18,7 @@ import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { Button } from '../ui/Button';
 import { MailSourceSwitch } from '../sidebar/FolderSelector';
+import { subjectText } from '../../i18n/subjectText';
 
 // The three places a message can be, as describeMessageState names them
 // (its `tone`), each on its own solid tint (DESIGN.md, The Solid Tint Rule).
@@ -229,7 +230,7 @@ function ExampleRow({ state, from, made, testId = 'tip-state-row' }) {
   const density = useSettingsStore((s) => s.listDensity);
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const sample = from
-    ? { sender: partyDisplayName(getRowParties(from)[0]) || '', parties: getRowParties(from), subject: displayText(from.subject, '(No subject)'), date: from.date }
+    ? { sender: partyDisplayName(getRowParties(from)[0]) || '', parties: getRowParties(from), subject: subjectText(from.subject), date: from.date }
     : made ?? FICTIONAL[state.tone]();
   const height = listRowHeight(compact, previewLines, density);
   const dense = density === 'compact';

@@ -41,7 +41,7 @@ export function FolderStrip({ className, children, ...props }) {
     <Root {...props} className={'folder-strip ' + (mobile ? className : '')}>
       {step(true, ChevronLeft)}
       <Toolbar
-        aria-label={props['aria-label'] || 'Folders'}
+        aria-label={props['aria-label'] || t('sidebar.folders')}
         ref={ref}
         className={mobile ? 'folder-rail' : className}
       >

@@ -37,7 +37,7 @@ export function LogsSettings() {
       setLogs(logContent);
     } catch (error) {
       console.error('Failed to load logs:', error);
-      setLogs('Failed to load logs: ' + error);
+      setLogs(t('settings.logs.failedLoadLogs') + error);
     } finally {
       setLoadingLogs(false);
     }
@@ -59,7 +59,7 @@ export function LogsSettings() {
       console.log('clear_logs result:', result);
       // Reload logs after clearing
       await loadLogs();
-      alert(result || 'Log cleared.');
+      alert(t('settings.logs.cleared'));
     } catch (error) {
       console.error('Failed to clear logs:', error);
       const errorMsg = typeof error === 'string' ? error : (error.message || JSON.stringify(error));
@@ -73,7 +73,7 @@ export function LogsSettings() {
 
   return (
     <DesktopViewEnv>
-    <LogsView level={logVerbosity} onLevel={changeVerbosity} text={logs} emptyText={'No logs available'}
+    <LogsView level={logVerbosity} onLevel={changeVerbosity} text={logs} emptyText={t('settings.logs.empty')}
       loading={loadingLogs} unavailable={!invoke} busy={loadingLogs}
       onRefresh={loadLogs} refreshDisabled={!invoke} clearDisabled={!invoke} onClear={() => setAskingClear(true)}
       copied={logsCopied}

@@ -1182,7 +1182,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
                 connectionStatus: 'error',
                 connectionError: offline
                   ? t('svc.activateAccount.noInternetConnectionShowingWhat')
-                  : (syncResult?.error || 'The server refused the sync. Nothing in your vault changed.'),
+                  : (syncResult?.error || t('errors.syncRefused')),
                 connectionErrorType: offline ? 'offline' : 'serverError',
                 // What the daemon found the failure to be (dns, refused,
                 // blocked_or_timeout, tls, auth, throttled): the sidebar
@@ -1466,14 +1466,14 @@ export async function activateAccount(accountId, mailbox, options = {}) {
         ({ errorType, errorMessage } = oauthState);
       } else if (error.message?.includes('authenticated but not connected') || error.message?.includes('Command Error. 12')) {
         errorType = 'outlookOAuth';
-        errorMessage = 'Microsoft IMAP connection failed. This is a known Microsoft server issue affecting personal Outlook.com accounts with OAuth2. See FAQ for details.';
+        errorMessage = t('errors.outlookImapBroken');
       } else if (error.message?.includes('XOAUTH2 auth failed')) {
         errorType = 'oauthExpired';
         const { oauthSignInFailedMessage } = await import('../graphConfig');
         errorMessage = oauthSignInFailedMessage(account);
       } else if (error.message?.includes('password') || error.message?.includes('authentication') || error.message?.includes('No password') || error.message?.includes('Login failed') || error.message?.includes('auth failed')) {
         errorType = 'passwordMissing';
-        errorMessage = 'Authentication failed. Please check your password in Settings.';
+        errorMessage = t('errors.checkPassword');
       } else if (error.message?.includes('network') || error.message?.includes('timeout') || error.message?.includes('ENOTFOUND') || error.message?.includes('ECONNREFUSED') || error.message?.includes('Server unreachable')) {
         errorType = 'offline';
         errorMessage = error.message;

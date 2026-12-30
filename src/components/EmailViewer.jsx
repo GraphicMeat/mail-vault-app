@@ -288,7 +288,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       } catch (err) {
         if (request !== rawRequest.current) return;
         console.error('[EmailViewer] Failed to load raw source:', err);
-        setRawError('Could not read this message from the vault.');
+        setRawError(t('viewer.sourceUnreadable'));
       } finally {
         if (request === rawRequest.current) setLoadingRaw(false);
       }
@@ -691,7 +691,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     // An unscanned body is not handed to it (it would load every image): it
     // takes the file:// window below, whose CSP refuses remote images.
     if (altRenderer?.openWindow && popupScan.scanned) {
-      void Promise.resolve(altRenderer.openWindow({ html: popupBody, dark: emailDarkMode, title: selectedEmail.subject || 'Email' })).catch(() => {});
+      void Promise.resolve(altRenderer.openWindow({ html: popupBody, dark: emailDarkMode, title: selectedEmail.subject || t('settings.cleanup.emailFallback') })).catch(() => {});
       return;
     }
     // The popup loads from file:// and inherits no CSP, so its meta
@@ -704,7 +704,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       extraHead: `${emailDarkMode ? getDarkReaderInlineScripts({ palette, nonce: popupNonce, inline: true }) : ''}${refusalHead(popupScan)}`,
       nonce: popupNonce,
     });
-    invoke('open_email_window', { html: popupHtml, title: selectedEmail.subject || 'Email' });
+    invoke('open_email_window', { html: popupHtml, title: selectedEmail.subject || t('settings.cleanup.emailFallback') });
   };
   // A list row (double click, right-click) opens this message in a window
   // through the same function. The latest closure, under a stable entry.
@@ -1000,7 +1000,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                 color: emailColors.text,
               }}
             >
-              <AddressText text={selectedEmail.text || (selectedEmail._bodyLoading ? '' : 'No content')} accountId={selectedEmail?._accountId} />
+              <AddressText text={selectedEmail.text || (selectedEmail._bodyLoading ? '' : t('common.noContent'))} accountId={selectedEmail?._accountId} />
             </div>
           )}
         </div>

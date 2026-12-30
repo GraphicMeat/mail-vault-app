@@ -5,10 +5,12 @@ import * as api from '../../services/api';
 import DataUsageAccountCard from './DataUsageAccountCard';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { DataUsageView } from './views/DataUsageView';
+import { useT } from '../../i18n/index.js';
 
 const REFRESH_MS = 30_000;
 
 export default function DataUsageSettings({ initialAccountId }) {
+  const t = useT();
   const cardRefs = useRef({});
   const [highlightedId, setHighlightedId] = useState(null);
   const [stats, setStats] = useState(null); // { [accountId]: { days, today, week, month, year } }
@@ -26,7 +28,7 @@ export default function DataUsageSettings({ initialAccountId }) {
     setLoading(true);
     api.getTransferStats()
       .then(res => { setStats(res?.accounts || {}); setError(null); })
-      .catch(e => setError(typeof e === 'string' ? e : e.message || 'Could not load transfer stats'))
+      .catch(e => setError(typeof e === 'string' ? e : e.message || t('settings.dataUsage.loadFailed')))
       .finally(() => setLoading(false));
   }, []);
 

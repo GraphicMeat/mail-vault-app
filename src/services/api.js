@@ -17,7 +17,7 @@ async function tauriInvoke(command, args = {}) {
     return await transportSend(command, args);
   } catch (error) {
     throw new ApiError(
-      typeof error === 'string' ? error : error.message || 'Unknown error',
+      typeof error === 'string' ? error : error.message || t('mobile.attachment.error.internal'),
       0
     );
   }
@@ -413,7 +413,7 @@ async function invokeSend(command, args) {
   try {
     result = await transportSend(command, args);
   } catch (error) {
-    const message = typeof error === 'string' ? error : error?.message || 'Unknown error';
+    const message = typeof error === 'string' ? error : error?.message || t('mobile.attachment.error.internal');
     const failed = new ApiError(message, 0);
     if (error?.code === 'DAEMON_UNAVAILABLE') failed.mayHaveSent = true;
     throw failed;

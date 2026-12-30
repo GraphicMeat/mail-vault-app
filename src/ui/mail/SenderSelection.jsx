@@ -2,6 +2,7 @@ import React from 'react';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n/index.js';
 import { deskText } from './translate.js';
+import { subjectText } from '../../i18n/subjectText';
 
 // Keep the disclosure separate so a sender or a topic can still be opened
 // and its individual messages inspected during selection.
@@ -17,9 +18,9 @@ export function SenderSelection({ item, editing, eligible, selected, keyOf, chan
   const messages = group.filter((message) => eligible.has(keyOf(message)));
   const checked = messages.filter((message) => selected.has(keyOf(message))).length;
   const title = item.email
-    ? pa(item.email.subject)
+    ? pa(subjectText(item.email.subject))
     : item.topic
-      ? pa(item.topic.originalSubject)
+      ? pa(subjectText(item.topic.originalSubject))
       : pa(item.sender.senderName || item.sender.senderEmail, 'name');
   return (
     <div className="desk-sender-selection">
