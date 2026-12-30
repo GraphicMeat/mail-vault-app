@@ -2410,7 +2410,7 @@
   "settings.backup.config.change": "変更",
   "settings.backup.config.chooseExternalBackupDirectory": "外部バックアップ先を選択",
   "settings.backup.config.chooseFolder": "フォルダを選択",
-  "settings.backup.config.driveDisconnectedCatchesUp": "ドライブが外れている間、バックアップはアプリの作業用コピーだけに書き込まれ、ドライブが戻った時点で第二のコピーが双方向で追いつきます。",
+  "settings.backup.config.driveDisconnectedCatchesUp": "ドライブが外れている間、バックアップは待機します。ドライブが戻ると、次のバックアップで両方のコピーが互いに最新の状態になります。",
   "settings.backup.config.maildirAppOnly": "{{defaultBackupPath}}/Maildir（アプリ専用）",
   "settings.backup.config.needsReauthorization": "再認可が必要です",
   "settings.backup.config.oneCopyOnlyChooseExternal": "コピーは1つだけです。すべてがアプリのデータフォルダーにあります。MailVault をアンインストールしたり、アプリのデータを消したり、この Mac を失えば、アーカイブも一緒に失われます。自分で管理するドライブに第二のコピーを追加するには、外部フォルダーを選んでください。",

@@ -23,6 +23,7 @@
 - Security: an email can no longer send its own reading area or window to another page, or show a page inside itself. Links in an email opened in its own window now open in your browser, and the file behind that window, which can hold a decrypted email, is deleted when you close it.
 - Security: sending a reply with a pasted picture no longer loads the pictures of the quoted email, such as a tracking pixel.
 - Security: on Android, your mail is no longer part of Google's cloud backup or of a copy to a new phone. To move accounts, use Import from computer or Export accounts.
+- Security: on Linux, the library behind notifications and the keyring is updated, so another program can no longer cut MailVault off from the desktop or use up its memory.
 - Fixed: archiving an email could end with "Archived with 1 error(s)". It happened when the mail server had closed a connection that MailVault was still holding on to. Archiving now asks again on a new connection, and what the server still does not answer for is queued and archived as soon as it does, also after a restart. An email that is no longer on the server just leaves the list. On the computer and the phone.
 - Fixed: other actions failed for the same reason: making, renaming or deleting a folder, undoing a delete, recovering a deleted email, ending a snooze, searching the server and opening a folder. They now check the connection first and open a new one when it is dead.
 - Fixed: the same for Outlook and Fastmail accounts, on the computer and the phone. When the connection was lost, archiving, moving, deleting, marking, folder changes and opening mail ended in an error. They now ask again, and nothing is done twice. A connection that goes silent no longer keeps an Outlook action waiting for ever.
@@ -75,6 +76,7 @@
 - New: the backup screen explains its numbers, and answers common questions: disconnecting the drive for a long time, mail you delete in Gmail, freeing up space, and opening the saved emails without MailVault.
 - Fixed: "Paused" at the daily download limit stayed on the backup screen while the backup was already running again.
 - Fixed: Backup Settings said that emails deleted in MailVault always stay in the backup folder. "Delete everywhere" and "Delete from backup" do remove them, and the page now says so.
+- Fixed: Backup Settings said that backups go on while the backup drive is disconnected. They wait until it is back, and the page now says so.
 - Changed: the backup screen says that a download mode such as the last 6 months does not limit backups, and what to do when a backup waits for a disconnected drive.
 - Fixed: a backup paused at a download limit could show for a moment as running, about once a minute, while you were away from the computer.
 - Fixed: the backup settings no longer offer "Archived emails only". The choice did nothing: a backup has always saved every email in every folder, and still does. The page now says so.

@@ -2410,7 +2410,7 @@
   "settings.backup.config.change": "변경",
   "settings.backup.config.chooseExternalBackupDirectory": "외부 백업 폴더 선택",
   "settings.backup.config.chooseFolder": "폴더 선택",
-  "settings.backup.config.driveDisconnectedCatchesUp": "드라이브가 분리되어 있으면 백업은 앱의 작업용 사본에만 기록되고, 드라이브가 다시 연결되면 두 번째 사본이 양방향으로 따라잡습니다.",
+  "settings.backup.config.driveDisconnectedCatchesUp": "드라이브가 분리되어 있으면 백업은 대기합니다. 드라이브가 다시 연결되면 다음 백업이 두 사본을 서로 맞춥니다.",
   "settings.backup.config.maildirAppOnly": "{{defaultBackupPath}}/Maildir (앱 전용)",
   "settings.backup.config.needsReauthorization": "다시 승인해야 합니다",
   "settings.backup.config.oneCopyOnlyChooseExternal": "사본이 하나뿐입니다. 모든 것이 앱 데이터 폴더에 있어, MailVault를 삭제하거나 앱 데이터를 지우거나 이 Mac을 잃으면 보관함도 함께 사라집니다. 직접 관리하는 드라이브에 두 번째 사본을 두려면 외부 폴더를 선택하세요.",

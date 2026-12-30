@@ -55,12 +55,6 @@ fn dark_open(html: String) -> Duration {
     within(Duration::from_secs(120), move || RenderDoc::open(&html, opts, None).is_ok()).1
 }
 
-/// The fastest of three dark opens: a runner that stalls one of them (another
-/// job, a page-in) does not make the mail look bigger than it is.
-fn best_dark_open(html: &str) -> Duration {
-    (0..3).map(|_| dark_open(html.to_string())).min().unwrap()
-}
-
 /// The least a small open counts for in a growth ratio. A tiny open is mostly
 /// noise, and a ratio over it measures the noise.
 const MIN_SMALL_OPEN: Duration = Duration::from_millis(250);
@@ -73,15 +67,26 @@ const MIN_SMALL_OPEN: Duration = Duration::from_millis(250);
 /// x1.2. With the walk budget lifted, twice the rules and chain cost x3.5 or
 /// did not finish in 120 s.
 ///
-/// A ratio of two dark opens on one machine, each the best of three, not a
+/// A ratio of two dark opens on one machine, each the best of its rounds, not a
 /// budget against a light open: a slow runner is slow at both sizes. Blitz
 /// 0.3.0-beta.4 opened these mails 2.3 to 4.3 times faster in light mode
 /// while the dark pass stayed as it was, and `dark < 4 * light + 2 s` then
 /// failed on CI runners with nothing growing faster than before.
 fn assert_dark_grows_at_most(max: f64, mail: impl Fn(usize) -> String, small: usize, large: usize) {
-    let at_small = best_dark_open(&mail(small));
-    let at_large = best_dark_open(&mail(large));
-    let grew = at_large.as_secs_f64() / at_small.max(MIN_SMALL_OPEN).as_secs_f64();
+    let (small_mail, large_mail) = (mail(small), mail(large));
+    let (mut at_small, mut at_large, mut grew) = (Duration::MAX, Duration::MAX, f64::MAX);
+    // The sizes take turns, so a slow spell of the runner hits both, and a growth over the
+    // bound after three rounds is measured again: a macOS runner once spent every large open
+    // in one (x3.9 for a pass that is x2.0 up to 160,000 properties). A pass that does grow
+    // too fast stays over the bound however often it is measured.
+    for round in 1..=10 {
+        at_small = at_small.min(dark_open(small_mail.clone()));
+        at_large = at_large.min(dark_open(large_mail.clone()));
+        grew = at_large.as_secs_f64() / at_small.max(MIN_SMALL_OPEN).as_secs_f64();
+        if round >= 3 && grew < max {
+            break;
+        }
+    }
     eprintln!("dark {small}: {at_small:?}, {large}: {at_large:?}, x{grew:.2}");
     assert!(grew < max, "dark grew x{grew:.2} (bound x{max}) from {small} to {large}: {at_small:?} -> {at_large:?}");
 }

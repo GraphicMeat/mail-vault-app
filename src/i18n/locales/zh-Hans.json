@@ -2410,7 +2410,7 @@
   "settings.backup.config.change": "更改",
   "settings.backup.config.chooseExternalBackupDirectory": "选择外部备份目录",
   "settings.backup.config.chooseFolder": "选择文件夹",
-  "settings.backup.config.driveDisconnectedCatchesUp": "如果磁盘断开，备份会只写入应用的工作副本；磁盘再次接上时，第二份副本会双向补齐。",
+  "settings.backup.config.driveDisconnectedCatchesUp": "磁盘断开时，备份会等待。磁盘再次接上后，下一次备份会让两份副本彼此补齐。",
   "settings.backup.config.maildirAppOnly": "{{defaultBackupPath}}/Maildir（仅本应用）",
   "settings.backup.config.needsReauthorization": "需要重新授权",
   "settings.backup.config.oneCopyOnlyChooseExternal": "只有一份副本。所有内容都在应用数据文件夹中：卸载 MailVault、清除应用数据或丢失这台 Mac，存档也会随之消失。选择一个外部文件夹，即可在你自己掌控的磁盘上再存一份。",
