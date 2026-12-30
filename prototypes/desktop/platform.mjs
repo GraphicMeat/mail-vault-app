@@ -78,6 +78,12 @@ export default {
         // The gallery shows the free app's screens: only `?channel=store&gate=1` locks as a store build does.
         ['storeLocks = () => ', 'storeLocks = () => globalThis.__MV_GATE__ && '],
       );
+    // Shortcut keys, the badge and Apple's AI model follow the simulated system.
+    if (file === 'src/utils/shortcutParts.js')
+      return patch(code, file, [
+        /export const isMac = [^;]+;/,
+        "export const isMac = () => globalThis.__MV_PLATFORM__ === 'mac';",
+      ]);
     if (file === 'src/components/settings/WorkspaceSettings.jsx')
       code = patch(code, file, ['&& IS_LINUX', "&& globalThis.__MV_PLATFORM__==='linux'"]);
     if (file === 'src/components/settings/BehaviorSettings.jsx')

@@ -1,7 +1,7 @@
 //! `people.*` RPCs: contacts. Thin wrappers over `mailvault_core::people`;
 //! every database call runs on a blocking thread through `custody::with_conn`.
 use super::common::done;
-use super::people_scan::{all_proposals, all_senders, all_totals, review_candidates, seen_contacts};
+use super::people_scan::{all_proposals, all_senders, all_totals, offered_contacts, review_candidates, seen_contacts};
 use crate::ipc::RpcResponse;
 use crate::state::DaemonState;
 use mailvault_core::people::{correspondence as corr, journal, merge, message_addr, seen, senders, store, suggest};
@@ -157,16 +157,14 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         }
         "people.contacts.top" => {
             let (ids, own, acct, limit) = (strings(&p, "accountIds"), own(&p), opt_str(&p, "accountId"), num(&p, "limit", 50).min(200));
-            seen_contacts(state, ids).await.and_then(|per| {
-                let all = seen::merge(&per, &own);
+            offered_contacts(state, ids, &own).await.and_then(|all| {
                 serde_json::to_value(seen::top(&all, acct.as_deref(), limit)).map_err(|e| e.to_string())
             })
         }
         "people.contacts.search" => {
             let (ids, own, limit) = (strings(&p, "accountIds"), own(&p), num(&p, "limit", 8).min(50));
             let (q, boost) = (opt_str(&p, "query").unwrap_or_default(), opt_str(&p, "boostAccountId"));
-            seen_contacts(state, ids).await.and_then(|per| {
-                let all = seen::merge(&per, &own);
+            offered_contacts(state, ids, &own).await.and_then(|all| {
                 serde_json::to_value(seen::search(&all, &q, boost.as_deref(), limit)).map_err(|e| e.to_string())
             })
         }
@@ -329,6 +327,26 @@ mod tests {
         assert_eq!(v["result"]["popular"][0]["count"], 2);
         let v = call(&state, "people.contacts.top", json!({"accountIds": ["a1", "a2"], "ownAddresses": own})).await;
         assert_eq!(addresses(&v["result"]["latest"]), ["cy@c.io", "anna@x.io", "bo@b.io"], "{v}");
+    }
+
+    #[tokio::test]
+    async fn a_contact_added_by_hand_is_offered_and_a_blocked_or_deleted_one_is_not() {
+        let (_d, state) = state(true);
+        save(&state, "a1", "INBOX", json!([mail(1, "2026-10-18T09:00:00Z", ("Anna Smith", "anna@x.io"), ("", "me@h.io"))])).await;
+        for (name, email) in [("Annika New", "annika@n.io"), ("Ann Gone", "gone@n.io"), ("Ann Blocked", "blocked@n.io")] {
+            let v = call(&state, "people.create", json!({"displayName": name, "emails": [email]})).await;
+            assert!(v.get("error").is_none(), "{v}");
+        }
+        crate::custody::with_conn(&state, |c| {
+            c.execute("UPDATE person SET deleted_ms=1 WHERE display_name='Ann Gone'", []).map_err(|e| e.to_string())?;
+            c.execute("UPDATE person SET blocked=1 WHERE display_name='Ann Blocked'", []).map_err(|e| e.to_string())
+        })
+        .unwrap();
+        let ask = json!({"accountIds": ["a1"], "ownAddresses": ["me@h.io"], "query": "ann", "accountId": "a1"});
+        let v = call(&state, "people.contacts.search", ask.clone()).await;
+        assert_eq!(addresses(&v["result"]), ["anna@x.io", "annika@n.io"], "{v}");
+        let v = call(&state, "people.contacts.top", ask).await;
+        assert_eq!(addresses(&v["result"]["latest"]), ["anna@x.io", "annika@n.io"], "{v}");
     }
 
     #[tokio::test]

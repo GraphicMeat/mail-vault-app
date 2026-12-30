@@ -4,7 +4,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { t as tr, useT  } from '../i18n/index.js';
-import { shortcutParts } from '../utils/shortcutParts';
+import { shortcutKeys } from '../utils/shortcutParts';
 
 /** Each shortcut action's name, as this list and lesson 14 show it. */
 export const ACTION_LABELS = () => ({
@@ -52,19 +52,13 @@ const CATEGORIES = () => ([
   },
 ]);
 
-/** Map modifier names to display symbols */
-function formatModifier(mod) {
-  const map = { Meta: '\u2318', Ctrl: '\u2303', Alt: '\u2325', Shift: '\u21E7' };
-  return map[mod] || mod;
-}
-
 /** Parse a keybinding string into displayable key badges */
 export function parseKeybinding(keybinding) {
   if (!keybinding) return [];
 
   // Modifier combo like "Meta+,"
   if (keybinding.includes('+')) {
-    return shortcutParts(keybinding).map(p => formatModifier(p));
+    return shortcutKeys(keybinding);
   }
 
   // Multi-key sequence like "g i"

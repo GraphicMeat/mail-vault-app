@@ -1,7 +1,8 @@
 //! `mobile.contacts.top {accountId?, limit?}`: desktop's contacts picker lists (ContactsPicker.jsx,
 //! the daemon's `people.contacts.top`) over the mail the phone holds. Every address seen: senders
 //! of mail outside the Sent folders and recipients of mail in them, one count per message, merged
-//! across accounts by the core's `people::seen` (the user's own addresses left out).
+//! across accounts by the core's `people::seen` (the user's own addresses left out), then the
+//! address book's contacts.
 //!
 //! -> `{latest: [contact..], popular: [contact..]}`, each `{address, name, count, lastSeen,
 //! accountIds}`; `accountId` keeps the contacts that account saw (none = every account).
@@ -75,11 +76,20 @@ fn seen(engine: &Engine) -> Result<Seen, RpcError> {
     engine.shared().read(per_account).map_err(|e| RpcError::Internal(e.to_string()))
 }
 
+/// The addresses mail holds, then the address book's, as the daemon's `offered_contacts`.
+fn offered(engine: &Engine, per: &[(String, Vec<Entry>)], own: &[String]) -> Vec<seen::Contact> {
+    let mut all = seen::merge(per, own);
+    if let Ok(book) = crate::people::book(engine) {
+        seen::add_book(&mut all, &book, own);
+    }
+    all
+}
+
 pub(crate) fn top(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: Params = parse(params)?;
     let limit = p.limit.unwrap_or(50).min(200);
-    let seen = seen(engine)?;
-    let all = seen::merge(&seen.0, &seen.1);
+    let (per, own) = seen(engine)?;
+    let all = offered(engine, &per, &own);
     Ok(serde_json::to_value(seen::top(&all, p.account_id.as_deref(), limit)).unwrap_or(Value::Null))
 }
 
@@ -114,7 +124,7 @@ pub(crate) fn search(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     let limit = p.limit.unwrap_or(8).min(50);
     let per = scoped(engine, p.account_ids)?;
     let own = engine.shared().read(crate::people::own_in).map_err(|e| RpcError::Internal(e.to_string()))?;
-    let all = seen::merge(&per, &own);
+    let all = offered(engine, &per, &own);
     Ok(serde_json::to_value(seen::search(&all, p.query.as_deref().unwrap_or(""), p.boost_account_id.as_deref(), limit)).unwrap_or(Value::Null))
 }
 
@@ -330,5 +340,11 @@ mod tests {
         let one = e.rpc("mobile.contacts.top", json!({ "accountId": "a2", "limit": 5 })).unwrap();
         assert_eq!(one["latest"].as_array().unwrap().len(), 1, "{one}");
         assert_eq!(one["latest"][0]["accountIds"], json!(["a2"]));
+
+        e.rpc("mobile.people.create", json!({ "displayName": "Adam New", "emails": ["adam@example.test"] })).unwrap();
+        let one = e.rpc("mobile.contacts.top", json!({ "accountId": "a2" })).unwrap();
+        assert_eq!(one["latest"][1]["address"], "adam@example.test", "{one}");
+        let found = e.rpc("mobile.people.contacts.search", json!({ "query": "ad" })).unwrap();
+        assert_eq!(found[1]["name"], "Adam New", "{found}");
     }
 }

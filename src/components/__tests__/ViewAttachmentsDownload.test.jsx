@@ -29,7 +29,7 @@ vi.mock('../../stores/viewStore', () => ({
   viewLabel: view => view.name,
 }));
 
-const { ViewAttachmentsDownload } = await import('../ViewAttachmentsDownload');
+const { ViewAttachmentsDownload, useTimelineDownload } = await import('../ViewAttachmentsDownload');
 const { useAttachmentExports } = await import('../../services/attachmentExport');
 
 // The folder picker, answered through the live bridge like the app's.
@@ -133,6 +133,29 @@ describe('downloading a view’s attachments', () => {
     expect(dialogCalls()).toHaveLength(1);
     expect(dialogCalls()[0][1].options).toMatchObject({ directory: true, defaultPath: '/Users/me/Downloads' });
     expect(exportAttachments.mock.calls[0][1]).toBe('/Users/me/Picked/Invoices - email.attachments.folderName');
+  });
+
+  it('a list that closes takes the timer of its message with it', async () => {
+    const Timeline = () => {
+      const { download, outcome } = useTimelineDownload(view({}));
+      return <button onClick={() => download({ y: 2026, m: 9 })}>{outcome ? 'saved' : 'month'}</button>;
+    };
+    for (const [ui, start, said] of [
+      [<Timeline />, () => screen.getByText('month'), () => screen.getByText('saved')],
+      [<ViewAttachmentsDownload view={view({ withinDays: 400 })} />, () => screen.getByTestId('view-download-attachments'), () => screen.getByText(/views.download.done/)],
+    ]) {
+      const set = vi.spyOn(globalThis, 'setTimeout');
+      const clear = vi.spyOn(globalThis, 'clearTimeout');
+      const { unmount } = render(ui);
+      fireEvent.click(start());
+      await waitFor(said);
+      await waitFor(() => expect(set.mock.calls.some(call => call[1] === 6000)).toBe(true));
+      const timer = set.mock.results[set.mock.calls.findIndex(call => call[1] === 6000)].value;
+      unmount();
+      expect(clear.mock.calls.some(([id]) => id === timer)).toBe(true);
+      set.mockRestore();
+      clear.mockRestore();
+    }
   });
 
   it('a cancelled folder picker saves nothing', async () => {

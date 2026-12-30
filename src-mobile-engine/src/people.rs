@@ -86,6 +86,11 @@ fn with<T>(engine: &Engine, f: impl FnOnce(&Connection) -> Result<T, RpcError>) 
     f(conn.as_ref().expect("opened above"))
 }
 
+/// The address book's addresses for the compose pickers (`contacts::offered`).
+pub(crate) fn book(engine: &Engine) -> Result<Vec<mailvault_core::people::seen::Entry>, RpcError> {
+    with(engine, |c| mailvault_core::people::seen::book(c).map_err(internal))
+}
+
 fn card(c: &Connection, id: &str) -> Result<Value, RpcError> {
     let card = store::get_card(c, id).map_err(refused)?.ok_or_else(|| RpcError::Invalid("no such person".into()))?;
     serde_json::to_value(card).map_err(internal)

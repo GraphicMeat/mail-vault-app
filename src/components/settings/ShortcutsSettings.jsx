@@ -3,14 +3,13 @@ import { useSettingsStore, DEFAULT_SHORTCUTS } from '../../stores/settingsStore'
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { Keyboard, ChevronUp, ChevronDown, RotateCcw } from 'lucide-react';
 import { t, useT  } from '../../i18n/index.js';
-import { shortcutParts } from '../../utils/shortcutParts';
+import { isMac, shortcutKeys } from '../../utils/shortcutParts';
 
 // Format keybinding for display
 export const formatKeybindingDisplay = (keybinding) => {
   if (!keybinding) return '-';
-  const modMap = { Meta: '\u2318', Ctrl: '\u2303', Alt: '\u2325', Shift: '\u21E7' };
   if (keybinding.includes('+')) {
-    return shortcutParts(keybinding).map(p => modMap[p] || p).join('');
+    return shortcutKeys(keybinding).join(isMac() ? '' : '+');
   }
   if (keybinding.includes(' ')) {
     return keybinding.split(' ').reduce((first, second) => t('settings.shortcuts.sequence', { first, second }));
