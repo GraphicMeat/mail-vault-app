@@ -11,9 +11,10 @@ import { X, Minus, Settings, ChevronLeft, ChevronRight, Search, Maximize2 } from
 import {
   allTabs, settingsHosts, settingSearchGroups, settingsSections, footerTabs, tabsById, hostOf,
   searchPages, mobileSearchPages, searchSettings, settingText, landOnSetting,
-  regularSections, regularFooterTabs, isAdvancedPage, isAdvancedResult, needsAdvanced, REGULAR_SECTIONS, MOBILE_PAGES,
+  regularSections, regularFooterTabs, isAdvancedPage, isAdvancedResult, needsAdvanced, REGULAR_SECTIONS, MOBILE_PAGES, onPhone,
+  desktopMoreTab, desktopMoreFeatures, phoneSections, phoneFooter,
 } from './settings/settingsManifest';
-import { DesktopNoticeView } from './settings/views/DesktopNoticeView';
+import { DesktopMoreView, DesktopNoticeView } from './settings/views/DesktopNoticeView';
 import { AdvancedPeekBanner, AdvancedTag, AdvancedToggle, MoreInAdvanced } from './settings/views/RegularViews';
 import { RegularAppearance, RegularBackup, RegularMail } from './settings/regular/RegularSettings';
 import { DesktopViewEnv } from './settings/DesktopViewEnv';
@@ -58,11 +59,12 @@ export { allTabs, settingsHosts, settingSearchGroups };
 // Tabs that show account pills and config sub-views
 const accountPillTabIds = new Set(['cleanup', 'time-capsule']);
 const sections = settingsSections;
+const EXPERT_PAGES = new Set(['ai-providers', 'portable', 'diagnostics']);
 
 // Language is a tab of Mail preferences (General) now; its old page id and Appearance's old
 // `language` section both lead there.
 const normalizeTab = tab => tab === 'general' ? 'appearance' : tab === 'language' ? 'mail-preferences' : tab === 'ai' ? 'cleanup'
-  : settingsHosts[tab]?.pages[0] || tab;
+  : settingsHosts[tab]?.pages.find(id => !import.meta.env.ARIA_PHONE || onPhone(MOBILE_PAGES[id])) || tab;
 
 export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettingsCode, onScanSettingsCode, onExportAccounts, onImportAccounts, onReportBug, onLessonAction, initialTab, initialAccountId, initialSection,
   initialPeek = false, initialSessionAdvanced = false, initialFromList = false, initialLabelKey = null, minimized = false, onMinimize, onDetach, onNavigationLabelChange }) {
@@ -97,7 +99,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettin
   // Appearance's old `language` section is Mail preferences' Language tab; Regular has Language on
   // its Appearance page.
   const languageWanted = initialTab === 'language' || (initialTab === 'appearance' && initialSection === 'language');
-  const knownInitialTab = allTabs.some(tab => tab.id === resolvedInitialTab) ? resolvedInitialTab : 'appearance';
+  const knownInitialTab = allTabs.some(tab => tab.id === resolvedInitialTab) || (import.meta.env.ARIA_PHONE && resolvedInitialTab === desktopMoreTab.id) ? resolvedInitialTab : 'appearance';
   // An account's backup (the sidebar's backup status) opens on that account's schedule.
   const initialPageSection = initialSection || (knownInitialTab === 'backup' && initialAccountId ? 'schedule' : null);
   // `initialPeek`: a peek handed over by a Settings window it was detached from (an Advanced
@@ -214,8 +216,10 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettin
   const desktopNotice = import.meta.env.ARIA_PHONE && typeof MOBILE_PAGES[activeTab] === 'string';
   const hasAccountPills = !desktopNotice && accountPillTabIds.has(activeTab);
   const hasConfigSubView = hasAccountPills;
-  const currentTab = allTabs.find(t => t.id === activeTab);
+  const currentTab = activeTab === desktopMoreTab.id ? desktopMoreTab : allTabs.find(t => t.id === activeTab);
   const host = hostOf[activeTab];
+  // On the phone a host shows the pages the phone has; one left needs no tabs.
+  const hostPages = host?.pages.filter(id => !import.meta.env.ARIA_PHONE || onPhone(MOBILE_PAGES[id])) || [];
   const pageTab = host || currentTab;
   const sectionKey = activeTab === 'appearance'
     ? { colors: 'settings.appearance.section.colors', text: 'settings.appearance.section.text', window: 'settings.appearance.section.window', sidebar: 'settings.appearance.section.sidebar', 'message-list': 'settings.appearance.section.messageList', reading: 'settings.appearance.section.reading', 'date-time': 'settings.appearance.section.dateTime', 'quick-actions': 'quickActions.title' }[appearanceSection]
@@ -284,7 +288,8 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettin
   );
 
   // An Advanced page's tag describes its item rather than joining its name.
-  const tagged = tab => tierAdvanced && isAdvancedPage(tab.id);
+  // Only the expert pages: on nearly every page it meant nothing.
+  const tagged = tab => tierAdvanced && EXPERT_PAGES.has(tab.id);
   const renderNavItem = tab => {
     const tagId = titleId + '-adv-' + tab.id;
     return (
@@ -303,8 +308,10 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettin
     );
   };
   const renderOption = tab => <option key={tab.id} value={tab.id}>{t(tab.labelKey)}</option>;
-  const navSections = tierAdvanced ? sections : regularSections;
-  const navFooter = tierAdvanced ? footerTabs : regularFooterTabs;
+  const tierSections = tierAdvanced ? sections : regularSections;
+  const tierFooter = tierAdvanced ? footerTabs : regularFooterTabs;
+  const navSections = import.meta.env.ARIA_PHONE ? phoneSections(tierSections) : tierSections;
+  const navFooter = import.meta.env.ARIA_PHONE ? phoneFooter(tierFooter) : tierFooter;
   // A peek is at a page the narrow window's picker does not list: listed while it is open (not
   // pickable), so picking any listed page, the first one too, leaves it.
   const pickedPage = host?.id || activeTab;
@@ -367,8 +374,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettin
       )}
 
       {activeTab === 'storage' && (<>
-        <StorageSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} />
-        <DeletedEmailsSettings />
+        <StorageSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} deletedEmails={<DeletedEmailsSettings />} />
       </>)}
 
       {activeTab === 'data-usage' && (
@@ -581,7 +587,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettin
           {/* Settings may open before the saved tier is read: once Advanced, never a banner. */}
           {peek && !tierAdvanced && <AdvancedPeekBanner onKeep={enableAdvanced} />}
           {/* Advanced for this visit only (a lesson's link): said at the top, Keep makes it stay. */}
-          {sessionAdvanced && !settingsAdvanced && <AdvancedPeekBanner onKeep={enableAdvanced} messageKey="settings.mode.sessionBanner" />}
+          {sessionAdvanced && !settingsAdvanced && activeTab !== 'billing' && <AdvancedPeekBanner onKeep={enableAdvanced} messageKey="settings.mode.sessionBanner" />}
 
           {/* Content Area */}
           <div key={`${host?.id || activeTab}-${subView || 'main'}-${advanced ? 'full' : 'regular'}`} ref={contentRef} tabIndex={-1} data-testid="settings-content" data-page={activeTab} className={`settings-content flex-1 min-h-0 min-w-0 ${activeTab === 'accounts' || (hasAccountPills && subView !== 'config') ? 'overflow-hidden' : 'overflow-y-auto'}`}>
@@ -594,8 +600,10 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettin
               // The page a link opened may be the one that is gone: Back leads to the index now.
               setEntry(null);
             } } : null}>
-            {desktopNotice ? <DesktopNoticeView feature={t(currentTab.labelKey)} icon={currentTab.icon} /> : regularContent || (host ? (
-              <SettingsTabs tabs={host.pages.map(id => ({ id, label: t(tabsById[id].labelKey) }))} value={activeTab}
+            {desktopNotice ? <DesktopNoticeView feature={t(currentTab.labelKey)} icon={currentTab.icon} />
+              : activeTab === desktopMoreTab.id ? <DesktopMoreView title={t(desktopMoreTab.labelKey)} features={desktopMoreFeatures} />
+              : regularContent || (hostPages.length > 1 ? (
+              <SettingsTabs tabs={hostPages.map(id => ({ id, label: t(tabsById[id].labelKey) }))} value={activeTab}
                 onChange={id => phone ? setActiveTab(id) : leave(() => switchTab(id, peek))} label={t(host.labelKey)}>{pageContent}</SettingsTabs>
             ) : pageContent)}
             </SettingsDrilldown.Provider>

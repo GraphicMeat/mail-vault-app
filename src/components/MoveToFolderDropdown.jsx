@@ -162,7 +162,7 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
       closePicker();
     } catch (err) {
       console.error('Move failed:', err);
-      setError(err.message || 'Failed to move emails');
+      setError(err.message || t('moveTo.failed'));
       setMoving(false);
     }
   };

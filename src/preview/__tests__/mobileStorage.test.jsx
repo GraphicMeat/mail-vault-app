@@ -124,8 +124,8 @@ it('changes engine settings and route-specific controls, including per-account w
   expect(offline.accounts.map((a) => a.window)).toEqual(['1m', '3m']);
   for (const [mode, name] of [
     ['onDemand', 'On Demand'],
-    ['indexOnly', 'Index Only'],
-    ['hoarder', 'Hoarder'],
+    ['indexOnly', 'Search index only'],
+    ['hoarder', 'Keep everything (Hoarder)'],
     ['keepRecent', 'Keep Recent'],
   ]) {
     await click(screen.getByRole('radio', { name }));
@@ -161,7 +161,7 @@ it('uses the engine entitlement and capability, including without native OCR', a
   expect(screen.getByTestId('search-index-image-text').disabled).toBe(true);
   expect(screen.getByTestId('search-mailbox-concurrency').value).toBe('1');
   expect(screen.getByTestId('search-mailbox-concurrency').disabled).toBe(true);
-  await click(screen.getByRole('radio', { name: 'Hoarder' }));
+  await click(screen.getByRole('radio', { name: 'Keep everything (Hoarder)' }));
   await click(screen.getByTestId('search-index-attachments'));
   expect(upgrade).toHaveBeenCalledTimes(2);
   expect(prefs.fetchMode).toBe('keepRecent');

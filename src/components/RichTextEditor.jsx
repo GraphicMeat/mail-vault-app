@@ -300,7 +300,7 @@ async function insertImageFiles(editor, files, pos, options) {
  * `namedPictures`: the parent keeps big pictures by name (utils/heavyData.js); without it `onUpdate`
  * hands over their bytes. The document always holds the bytes, so what is copied out of it is whole.
  */
-export function RichTextEditor({ content, onUpdate, placeholder = 'Write your message...', editorRef, onFiles, placeCaret, imageTools = false, autoGrow = false, namedPictures = false }) {
+export function RichTextEditor({ content, onUpdate, placeholder = t('compose.writeMessage'), editorRef, onFiles, placeCaret, imageTools = false, autoGrow = false, namedPictures = false }) {
   const t = useT();
   const [scaleOfferState, setScaleOffer] = useState(null);
   const pictures = useRef([]);

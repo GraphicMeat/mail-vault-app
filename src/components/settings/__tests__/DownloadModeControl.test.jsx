@@ -14,7 +14,7 @@ import en from '../../../i18n/locales/en.json';
 
 const PREMIUM = { hasSubscription: true, status: 'active', premiumAccess: true };
 const radio = (name) => screen.getByRole('radio', { name });
-const hoarder = () => radio(new RegExp(t('settings.storage.modeHoarder')));
+const hoarder = () => radio(/^Keep everything/);
 
 beforeEach(() => {
   useSettingsStore.setState({
@@ -203,7 +203,7 @@ describe('Hoarder explained (Part C)', () => {
 describe('Clear Cache copy (Part C)', () => {
   it('says Clear Cache also removes mail Hoarder downloaded, and archived mail is kept', () => {
     const text = en['settings.storage.removesAllCachedEmlFiles'];
-    expect(text).toMatch(/Hoarder/);
+    expect(text).toMatch(/“Keep everything”/);
     expect(text).toMatch(/Archived emails are preserved/);
     expect(text).not.toMatch(/\u2014/);
   });

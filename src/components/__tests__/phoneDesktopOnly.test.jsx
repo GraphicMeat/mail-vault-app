@@ -6,7 +6,7 @@
 // answer; on desktop each is unchanged.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { setLocale, t } from '../../i18n/index.js';
 import '../../services/workflows/bindStoreActions';
 
@@ -101,7 +101,6 @@ describe('Storage on the phone', () => {
     expect(await screen.findByTestId('mobile-danger')).toBeTruthy();
     expect(await screen.findByTestId('download-mode')).toBeTruthy();
     expect(calls).toContain('mobile.search.status');
-    for (const key of ['settings.storage.autoCleanupHeading', 'settings.storage.formatLabel']) expect(screen.getByText(notice(t(key)))).toBeTruthy();
     expect(screen.queryByTestId('settings-auto-cleanup')).toBeNull();
     expect(sent(/^(cleanup|search_index_|storage_format_)/)).toEqual([]);
   });
@@ -245,11 +244,22 @@ describe('Settings > Devices', () => {
 });
 
 describe('Settings > Daemon and Logs on the phone', () => {
-  it('pending server actions say they are on desktop, and the delete queue is never asked', async () => {
+  it('names every desktop-only feature on one page, and no other page holds only a notice', async () => {
+    phone();
+    render(<SettingsPage initialTab="desktop-more" onClose={() => {}} />);
+    await settle();
+    const page = within(screen.getByTestId('desktop-more'));
+    for (const key of ['settings.tab.migration', 'settings.tab.cleanup', 'settings.tab.daemon', 'settings.storage.autoCleanupHeading', 'settings.storage.formatLabel']) expect(page.getByText(t(key))).toBeTruthy();
+    const nav = within(screen.getByRole('navigation', { name: 'Settings' }));
+    expect(nav.getByText(t('settings.desktopMore.title'))).toBeTruthy();
+    for (const key of ['settings.tab.migration', 'settings.tab.cleanup']) expect(nav.queryByText(t(key))).toBeNull();
+  });
+
+  it('the helper page says it is on desktop, and the delete queue is never asked', async () => {
     phone();
     render(<SettingsPage initialTab="daemon" onClose={() => {}} />);
     await settle();
-    expect(screen.getByText(notice(t('settings.pendingActions.title')))).toBeTruthy();
+    expect(screen.getByText(notice(t('settings.tab.daemon')))).toBeTruthy();
     expect(screen.queryByText(t('settings.daemon.alwaysOn.label'))).toBeNull();
     expect(sent(/^(delete_queue|autostart)/)).toEqual([]);
   });

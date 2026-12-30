@@ -113,6 +113,8 @@ export function NotificationSettings({ accounts }) {
           enableLabel: t('mobile.settings.notifyToggle'),
           enableHint: t('mobile.settings.notifyHint'),
           soundHint: t('mobile.chime.hint'),
+          badgeHint: t('mobile.settings.badgeHint'),
+          badgeDescription: null,
         } : undefined}
         enabled={notificationSettings.enabled} onEnabled={setNotificationEnabled}
         showPreview={notificationSettings.showPreview} onShowPreview={setNotificationShowPreview}
@@ -127,7 +129,7 @@ export function NotificationSettings({ accounts }) {
         importantSenders={notificationSettings.importantSenders || []} onAddSender={addImportantSender}
         onRemoveSender={removeImportantSender} onSenderThroughQuietHours={setImportantSenderThroughQuietHours}
         decisionLog={{ decisions, onRefresh: refreshDecisions, onClear: () => { clearNotificationDecisions(); refreshDecisions(); } }}
-        backup={{ onSuccess: backupNotifyOnSuccess, onFailure: backupNotifyOnFailure, setOnSuccess: setBackupNotifyOnSuccess, setOnFailure: setBackupNotifyOnFailure }}
+        backup={import.meta.env.ARIA_PHONE ? null : { onSuccess: backupNotifyOnSuccess, onFailure: backupNotifyOnFailure, setOnSuccess: setBackupNotifyOnSuccess, setOnFailure: setBackupNotifyOnFailure }}
         // Only the Mac's dock and a phone's app icon show a number.
         badge={import.meta.env.ARIA_PHONE || isMac() ? { enabled: badgeEnabled, mode: badgeMode, onEnabled: setBadgeEnabled, onMode: setBadgeMode } : null} />
     </DesktopViewEnv>

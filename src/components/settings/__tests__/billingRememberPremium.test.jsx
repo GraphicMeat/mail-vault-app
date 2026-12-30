@@ -93,7 +93,7 @@ describe('Billing tab: suggests the last Premium address', () => {
     useSettingsStore.getState().setBillingProfile(PREMIUM);
     render(<BillingSettings />);
     fireEvent.click(await screen.findByText(t('settings.billing.signOutPremiumDevice')));
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign Out' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(useSettingsStore.getState().billingEmail).toBe(''));
     expect(selector().textContent).toContain(PAID);
     expect(selector().textContent).not.toContain(FIRST);

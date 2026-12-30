@@ -104,7 +104,7 @@ const MAPPED = `signatures displayNames accountColors accountImages hiddenAccoun
   accountGroupList accountGroupColors accountGroupIcons collapsedAccountGroups`.split(/\s+/);
 // Not the phone's to keep: desktop windows, helper, vault, backup, updater and migration, and what
 // a launch works out again (counts, sessions, the engine's own Premium state).
-const NOT_KEPT = `localStoragePath storageConfigured cacheLimitMB localCacheDurationMonths fetchModes fetchModePremium
+const NOT_KEPT = `cacheLimitMB localCacheDurationMonths fetchModes fetchModePremium
   accountListWidth transportRefusals graphImapNoticeDismissed lastMailboxPerAccount graphFolderKeysAdopted
   graphFolderKeysAdoptedFromListing composeContextSplit composeSize settingsWindowSize closeToTray composeOpenMode
   lastRefreshTime updateTrack daemonAlwaysOn localeEpoch emailRenderer blitzGpu showMenuBar sidebarCollapsed

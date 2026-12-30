@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { t as translate } from '../../i18n/index.js';
 import { useAccountStore } from '../../stores/accountStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import * as api from '../../services/api';
@@ -26,7 +27,7 @@ export default function DataUsageSettings({ initialAccountId }) {
     setLoading(true);
     api.getTransferStats()
       .then(res => { setStats(res?.accounts || {}); setError(null); })
-      .catch(e => setError(typeof e === 'string' ? e : e.message || 'Could not load transfer stats'))
+      .catch(e => setError(typeof e === 'string' ? e : e.message || translate('settings.dataUsage.loadFailed')))
       .finally(() => setLoading(false));
   }, []);
 

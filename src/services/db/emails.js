@@ -656,23 +656,19 @@ export async function exportEmail(localId, subject) {
 
 // --- Storage usage ---
 
+/** Rejects when the count fails: a zero there reads as lost mail. */
 export async function getStorageUsage() {
   await initDB();
   if (!invoke) return { totalMB: 0, totalBytes: 0, emailCount: 0, emailsSizeMB: 0, headersSizeMB: 0 };
-
-  try {
-    const stats = await invoke('maildir_storage_stats', { accountId: null });
-    return {
-      totalMB: stats.totalMB,
-      totalBytes: stats.totalBytes,
-      emailCount: stats.emailCount,
-      vaultCount: stats.vaultCount,
-      emailsSizeMB: stats.totalMB,
-      headersSizeMB: 0
-    };
-  } catch {
-    return { totalMB: 0, totalBytes: 0, emailCount: 0, emailsSizeMB: 0, headersSizeMB: 0 };
-  }
+  const stats = await invoke('maildir_storage_stats', { accountId: null });
+  return {
+    totalMB: stats.totalMB,
+    totalBytes: stats.totalBytes,
+    emailCount: stats.emailCount,
+    vaultCount: stats.vaultCount,
+    emailsSizeMB: stats.totalMB,
+    headersSizeMB: 0
+  };
 }
 
 // --- Search ---

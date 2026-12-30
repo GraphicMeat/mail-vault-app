@@ -16,14 +16,14 @@ function normalizeEmail(raw) {
 }
 
 /**
- * Format a frequency string from total count and date range in months.
+ * Emails a month from a total and its date range; 0 is less than one.
  */
 function formatFrequency(total, firstDate, lastDate) {
-  if (!firstDate || !lastDate || total <= 1) return '<1/month';
+  if (!firstDate || !lastDate || total <= 1) return 0;
   const months = Math.max(1, (lastDate - firstDate) / (1000 * 60 * 60 * 24 * 30.44));
   const perMonth = total / months;
-  if (perMonth < 1) return '<1/month';
-  return `~${Math.round(perMonth)}/month`;
+  if (perMonth < 1) return 0;
+  return Math.round(perMonth);
 }
 
 /**

@@ -8,7 +8,7 @@
 // folders and newest messages, masked as the list masks them. The app icons
 // are the icon pictures Settings offers.
 import React, { useEffect, useMemo } from 'react';
-import { useT } from '../../i18n/index.js';
+import { t, useT } from '../../i18n/index.js';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { getAccountColor, getAccountInitial } from '../../utils/accountAvatar';
@@ -114,7 +114,7 @@ export function useOwnPreviewData() {
       return {
         id: `${index}-${email.uid}`,
         sender: React.createElement(PartyNames, { parties: getRowParties(email) }),
-        subject: React.createElement(Private, { kind: 'text' }, displayText(email.subject, '(No subject)')),
+        subject: React.createElement(Private, { kind: 'text' }, displayText(email.subject, t('common.noSubject'))),
         snippet: snippet ? React.createElement(Private, { kind: 'text' }, snippet) : undefined,
         date: date && !Number.isNaN(date.getTime()) ? date : undefined,
         unread: !email.flags?.includes('\\Seen'),

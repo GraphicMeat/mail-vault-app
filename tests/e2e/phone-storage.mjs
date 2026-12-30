@@ -132,8 +132,8 @@ async function exercise(browser, url, width, height) {
     assert.deepEqual((await trace()).windows, { a1: '1m' });
     for (const [name, value] of [
       ['On Demand', 'onDemand'],
-      ['Index Only', 'indexOnly'],
-      ['Hoarder', 'hoarder'],
+      ['Search index only', 'indexOnly'],
+      ['Keep everything (Hoarder)', 'hoarder'],
       ['Keep Recent', 'keepRecent'],
     ]) {
       await card.getByText(name, { exact: true }).click();

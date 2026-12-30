@@ -3,6 +3,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 import { useAccountStore } from '../../stores/accountStore';
 import { useSettingsStore, ACCOUNT_LIST_MIN_WIDTH, AVATAR_COLORS, getAccountInitial, getAccountColor, hasPremiumAccess } from '../../stores/settingsStore';
+import { getSyncStatus } from '../../services/syncService';
+import { formatDateTime } from '../../utils/dateFormat';
 import { getOAuth2AuthUrl, exchangeOAuth2Code, ensureSentMailbox, fetchMailboxes } from '../../services/api';
 import { withOAuth2Exchange } from '../../services/authUtils';
 import { microsoftImapFields } from '../../services/graphConfig';
@@ -54,7 +56,7 @@ const ACCOUNT_VIEWS = ['groups'];
 export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAccountId, initialSection = 'profile', onSectionChange, sections = null, footer = null }) {
   const t = useT();
   const pa = usePrivateAttr();
-  const { removeAccount, activeAccountId, activeMailbox, connectionStatus, connectionError, connectionErrorType, activateAccount, nativeReconnect, nativeSwitchToImap } = useAccountStore();
+  const { removeAccount, activeAccountId, activeMailbox, connectionStatus, connectionError, connectionErrorType, activateAccount, nativeReconnect, nativeSwitchToImap, failingAccounts } = useAccountStore();
   const {
     signatures,
     setSignature,
@@ -133,13 +135,24 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
   const selectedIsJmap = isJmapAccount(selectedAccount);
   const jmapToken = selectedIsJmap && selectedAccount?.jmapAuth === 'bearer';
   const isActiveAccount = selectedAccountId === activeAccountId;
-  const hasConnectionError = isActiveAccount && connectionStatus === 'error';
-  const needsSignIn = hasConnectionError && ['passwordMissing', 'oauthExpired'].includes(connectionErrorType);
+  // What the background checks know of an account that is not the open one.
+  const [checked, setChecked] = useState({});
+  useEffect(() => {
+    if (!selectedAccountId || import.meta.env.ARIA_PHONE) return undefined;
+    let alive = true;
+    getSyncStatus(selectedAccountId).then(status => { if (alive) setChecked({ id: selectedAccountId, at: status?.last_sync, failed: status?.status === 'Error' }); }, () => {});
+    return () => { alive = false; };
+  }, [selectedAccountId]);
+  const background = checked.id === selectedAccountId ? checked : {};
+  const failsInBackground = !isActiveAccount && (!!failingAccounts?.[selectedAccountId] || !!background.failed);
+  const hasConnectionError = failsInBackground || (isActiveAccount && connectionStatus === 'error');
+  const needsSignIn = hasConnectionError && !failsInBackground && ['passwordMissing', 'oauthExpired'].includes(connectionErrorType);
   const needsPassword = needsSignIn && selectedAccount?.authType !== 'oauth2';
   const isHidden = !!hiddenAccounts[selectedAccountId];
   const statusLabel = isHidden ? t('settings.accounts.accountHidden')
     : needsPassword ? (jmapToken ? t('account.jmapTokenAttention') : t('settings.accounts.passwordRequired'))
     : needsSignIn ? t('settings.accounts.reconnectRequired')
+    : failsInBackground ? t('settings.accounts.connectionFailed')
     : hasConnectionError ? t(connectionErrorType === 'offline' ? 'sidebar.noInternet'
       : connectionErrorType === 'timeout' ? 'sidebar.timedOut'
       : connectionErrorType === 'outlookOAuth' ? 'sidebar.microsoftIssue'
@@ -147,7 +160,8 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
     : isActiveAccount && connectionStatus === 'connected' ? t('settings.accounts.connected')
     : isActiveAccount && connectionStatus === 'connecting' ? t('sidebar.connecting')
     : isActiveAccount ? t('settings.accounts.disconnected')
-    : t('settings.accounts.inactiveStatus');
+    : background.at ? t('settings.accounts.lastChecked', { time: formatDateTime(background.at * 1000) })
+    : t(import.meta.env.ARIA_PHONE ? 'settings.accounts.noKnownProblem' : 'settings.accounts.inactiveStatus');
   const invoke = window.__TAURI__?.core?.invoke;
 
   const changeSection = value => {
@@ -321,7 +335,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
     setSentUsing(null);
     try {
       const path = await ensureSentMailbox(selectedAccount);
-      if (!path) throw new Error('Server returned empty path');
+      if (!path) throw new Error(t('settings.accounts.sentFolderNoPath'));
       const updated = { ...selectedAccount, sentFolderOverride: path };
       const { patchAccount, saveMailboxes } = await import('../../services/db');
       await patchAccount(selectedAccountId, { sentFolderOverride: path });
@@ -698,7 +712,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
     <AliasesSection account={selectedAccount} displayName={accountDisplayName} />
   ) : section === 'connection' ? (
     <AccountConnectionView key={selectedAccountId}
-      errorDetails={hasConnectionError ? connectionError : null}
+      errorDetails={hasConnectionError && !failsInBackground ? connectionError : null}
       auth={{
         oauth: selectedAccount.authType === 'oauth2',
         provider: selectedAccount.oauth2Provider === 'google' ? 'Google' : 'Microsoft',
@@ -759,6 +773,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
         name: getDisplayName(account.id) || account.name || account.email?.split('@')[0] || 'Unknown',
         color: getAccountColor(accountColors, account), image: accountImages[account.id] || null, hidden: !!hiddenAccounts[account.id],
         oauth: account.authType === 'oauth2', group: accountGroups[account.id] || null,
+        failing: !hiddenAccounts[account.id] && !!failingAccounts?.[account.id],
       }))}
       drilldown={!!navigation}
       selectedId={navigation ? null : selectedAccountId} onSelect={id => {
@@ -832,7 +847,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
           description={
             <div className="space-y-2" data-testid="account-remove-confirm">
               <p className="text-mail-text font-medium break-words">{t('settings.accounts.sureRemoveAccount', { email: pa(selectedAccount.email, 'email') })}</p>
-              <p>{t('settings.accounts.removeAccountExplanation')}</p>
+              <p>{t('settings.accounts.removeAccountExplanation')}{!import.meta.env.ARIA_PHONE && ` ${t('settings.storage.backupFolderStays')}`}</p>
               {lastPremiumAccount && <p className="text-mail-warning">{t('settings.accounts.lastAccountRemovingWillAlso')}</p>}
               {canRevokeGoogle && <p data-testid="account-remove-revokes-google">{t('settings.accounts.removeEndsGoogleAccess')}</p>}
               {removeError && <p role="alert" className="text-mail-danger">{t(removeError)}</p>}

@@ -37,6 +37,7 @@ import { t as tr, t, tErr, useT } from '../../i18n/index.js';
 import { captureSelectionSnapshot } from '../../services/headerIdentity';
 import { normalizeMessageId } from '../../utils/replyPolicy';
 import { Private } from '../privacy/Private';
+import { mailboxLabel } from '../../utils/imapUtf7';
 import { formatCount } from '../../utils/formatCount';
 
 const DEFAULT_CATEGORIES = [
@@ -54,7 +55,7 @@ const CATEGORY_LABELS = () => ({
   'spam-likely': tr('settings.cleanup.spam'),
 });
 
-const ACTION_LABELS = () => ({ keep: tr('settings.migration.keep'), archive: tr('common.archive'), 'delete-from-server': tr('common.delete'), review: tr('settings.ai.review') });
+const ACTION_LABELS = () => ({ keep: tr('settings.migration.keep'), archive: tr('settings.cleanup.archiveAction'), 'delete-from-server': tr('common.delete'), review: tr('settings.ai.review') });
 const ACTIONS = ['keep', 'archive', 'delete-from-server', 'review'];
 
 // ── Dropdowns ─────────────────────────────────────────────────────────────
@@ -195,7 +196,7 @@ const CleanupRow = React.memo(function CleanupRow({
             <span className="text-[11px] text-mail-text-muted shrink-0">{formatEmailDate(item.date)}</span>
           )}
         </div>
-        <p className="text-xs text-mail-text-muted truncate"><Private kind="text">{item.subject || '(No subject)'}</Private></p>
+        <p className="text-xs text-mail-text-muted truncate"><Private kind="text">{item.subject || t('common.noSubject')}</Private></p>
       </div>
       <CategoryDropdown current={c.category} categories={allCategories} onChange={(cat) => onCorrectCategory(item, cat)} />
       <ActionDropdown current={c.action} onChange={(act) => onCorrectAction(item, act)} />
@@ -238,6 +239,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [resultsLoading, setResultsLoading] = useState(false);
   const [classStatus, setClassStatus] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [activeCategory, setActiveCategory] = useState('all');
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [previewItem, setPreviewItem] = useState(null);
@@ -257,6 +259,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
     // Phase 1: summary + status (fast, renders cards immediately)
     setSummaryLoading(true);
     setResultsLoading(true);
+    setLoadError(null);
     try {
       const [s, cs] = await Promise.all([
         classificationService.getSummary(activeAccountId),
@@ -264,7 +267,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
       ]);
       setSummary(s);
       setClassStatus(cs);
-    } catch {}
+    } catch (e) { setLoadError(tErr(e)); }
     setSummaryLoading(false);
     // Phase 2: full results list (may be large)
     try {
@@ -273,7 +276,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
         ? r
         : Object.entries(r).map(([messageId, c]) => ({ messageId, classification: c }));
       setResults(list);
-    } catch {}
+    } catch (e) { setLoadError(tErr(e)); }
     setResultsLoading(false);
   }, [activeAccountId]);
 
@@ -303,7 +306,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
     if (!activeAccountId) return;
     if (prevCategoriesRef.current !== customCategories) {
       prevCategoriesRef.current = customCategories;
-      setClassStatus({ status: t('settings.cleanup.running'), classified: 0, total: 0, skipped_by_rules: 0 });
+      setClassStatus({ status: 'Running', classified: 0, total: 0, skipped_by_rules: 0 });
       classificationService.run(activeAccountId).catch(() => {});
     }
   }, [activeAccountId, customCategories]);
@@ -335,8 +338,12 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
 
   const handleClassifyNow = async () => {
     if (!activeAccountId) return;
-    setClassStatus({ status: t('settings.cleanup.running'), classified: 0, total: 0, skipped_by_rules: 0 });
-    try { await classificationService.run(activeAccountId); } catch {}
+    setLoadError(null);
+    setClassStatus({ status: 'Running', classified: 0, total: 0, skipped_by_rules: 0 });
+    try { await classificationService.run(activeAccountId); } catch (e) {
+      setClassStatus(null);
+      setLoadError(tErr(e));
+    }
   };
 
   const openPreview = async (item) => {
@@ -484,6 +491,13 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
 
   // ── Content sections ──────────────────────────────────────────────────
 
+  const sortNow = (
+    <>
+      {loadError && <p role="alert" className="text-sm text-mail-danger max-w-sm mt-3">{t('settings.cleanup.loadFailed', { err: loadError })}</p>}
+      <Button variant="primary" size="sm" className="mt-4" onClick={handleClassifyNow}>{t('settings.cleanup.sortNow')}</Button>
+    </>
+  );
+
   let content;
 
   if (!isPremium) {
@@ -533,6 +547,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
         <p className="text-sm text-mail-text-muted max-w-sm">
           {t('settings.cleanup.emailsAutomaticallyClassifiedTheyArrive')}
         </p>
+        {sortNow}
       </div>
     );
   } else if (previewItem) {
@@ -553,7 +568,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
       <div className="flex flex-col h-full overflow-hidden">
         {/* Email header */}
         <div className="px-6 py-4 border-b border-mail-border shrink-0">
-          <h3 className="text-lg font-semibold text-mail-text mb-2"><Private kind="text">{email.subject || previewItem.subject || '(No subject)'}</Private></h3>
+          <h3 className="text-lg font-semibold text-mail-text mb-2"><Private kind="text">{email.subject || previewItem.subject || t('common.noSubject')}</Private></h3>
           <div className="text-sm text-mail-text-muted space-y-0.5">
             <p><span className="font-medium w-12 inline-block">{t('common.from')}</span> <span className="text-mail-text"><Private kind="name">{from}</Private></span></p>
             {to && <p><span className="font-medium w-12 inline-block">{t('common.to')}</span> <span className="text-mail-text"><Private kind="name">{to}</Private></span></p>}
@@ -562,7 +577,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
           <div className="flex items-center gap-2 mt-3">
             <CategoryDropdown current={c.category} categories={allCategories} onChange={(cat) => handleCorrectCategory(previewItem, cat)} />
             <ActionDropdown current={c.action} onChange={(act) => handleCorrectAction(previewItem, act)} />
-            <span className="text-[11px] text-mail-text-muted">{Math.round((c.confidence || 0) * 100)}% confidence</span>
+            <span className="text-[11px] text-mail-text-muted">{t('settings.cleanup.percentConfidence', { pct: Math.round((c.confidence || 0) * 100) })}</span>
           </div>
         </div>
 
@@ -608,6 +623,16 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
             </div>
           </div>
         )}
+      </div>
+    );
+  } else if (mailboxTotal === 0 && !resultsLoading && !isClassifying) {
+    // Sorted mail in other folders only: three zeros and "Select All (0)" said nothing.
+    content = (
+      <div data-testid="cleanup-empty" className="flex flex-col items-center justify-center h-full px-8 text-center">
+        <Sparkles className="w-10 h-10 text-mail-text-muted mb-4" />
+        <h3 className="font-semibold text-base mb-2">{t('settings.cleanup.nothingSorted', { folder: mailboxLabel(activeMailbox || 'INBOX') })}</h3>
+        <p className="text-sm text-mail-text-muted max-w-sm">{t('settings.cleanup.nothingSortedHint')}</p>
+        {sortNow}
       </div>
     );
   } else {
@@ -814,7 +839,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
         description={bulkAction === 'delete'
           ? t('settings.cleanup.willDeleteFromServer', { count: selectedIds.size })
           : t('settings.cleanup.willArchiveThenDelete', { count: selectedIds.size })}
-        confirmLabel={bulkAction === 'delete' ? t('common.delete') : t('common.archive')}
+        confirmLabel={bulkAction === 'delete' ? t('common.delete') : t('settings.cleanup.archiveAction')}
         cancelLabel={t('common.cancel')}
       />
     </div>

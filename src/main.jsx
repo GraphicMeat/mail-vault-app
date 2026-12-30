@@ -22,6 +22,7 @@ import './ui/mail/index.css';
 import './features/blitz';
 import { WindowCaption } from './components/WindowCaption';
 // Last-resort boundary: error text and stack in development builds only.
+import { AppAlerts, installAlerts } from './components/ui/AppAlerts';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 
 const isComposeWindow = new URLSearchParams(window.location.search).has('compose');
@@ -220,6 +221,7 @@ function SplashDismisser({ children }) {
   return children;
 }
 
+installAlerts();
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     {/* Outside the error boundary: a crashed page must still be movable and closable. */}
@@ -234,6 +236,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <React.Suspense fallback={null}>{isComposeWindow ? <ComposeWindow /> : isOriginalWindow ? <OriginalMessageWindow />
             : isSettingsWindow ? <SettingsWindow /> : isExportWindow ? <ExportWindow /> : <App />}</React.Suspense>
         </SplashDismisser>
+        <AppAlerts />
       </MotionConfig>
     </AppErrorBoundary>
   </React.StrictMode>

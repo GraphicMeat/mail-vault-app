@@ -19,10 +19,15 @@ beforeEach(()=>{
 afterEach(cleanup);
 it('shows local coverage and distinct received/sent totals with unknown-date access',()=>{
   render(<InsightsPage onClose={()=>{}}/>);
-  expect(screen.getByText(t('insights.coverage'))).toBeTruthy();expect(screen.getByText(t('insights.partial'))).toBeTruthy();
+  expect(screen.getByTestId('insights-coverage-of').textContent).toBe(t('insights.coverageOf',{cached:'2',known:'700'}));expect(screen.getByText(t('insights.partial'))).toBeTruthy();
   expect(screen.getByTestId('insights-counts').textContent).toBe(t('insights.counts',{received:2,sent:1}));
   fireEvent.click(screen.getByRole('button',{name:t('insights.unknownDates',{count:1})}));
   expect(actions.loadMessages).toHaveBeenCalledWith({startDate:null,endDate:null});
+});
+it('gives no "X of Y" while a folder\'s server count is unknown',()=>{
+  useInsightsStore.setState({coverage:{status:'ready',folders:[{accountId:'a',mailbox:'INBOX',cachedHeaders:2,knownServerMessages:700},{accountId:'a',mailbox:'Sent',cachedHeaders:1,knownServerMessages:null}]}});
+  render(<InsightsPage onClose={()=>{}}/>);
+  expect(screen.getByTestId('insights-coverage-of').textContent).toBe(t('insights.coverage'));
 });
 it('limits the account filter to real single-account choices',()=>{
   render(<InsightsPage onClose={()=>{}}/>);

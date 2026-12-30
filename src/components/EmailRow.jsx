@@ -374,7 +374,7 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
       */}
       <div className="flex-1 min-w-[120px] flex items-center gap-2">
         <span data-testid="row-subject" dir="auto" className={`flex-1 min-w-0 truncate ${isUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
-          <Private kind="text">{displayText(email.subject, '(No subject)')}</Private>
+          <Private kind="text">{displayText(email.subject, t('common.noSubject'))}</Private>
         </span>
         <TagChips email={email} />
         <AttachmentGlyph email={email} size={14} />
@@ -479,7 +479,7 @@ export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, emai
         <div className="flex items-center gap-1.5">
           {/* flex-1 min-w-0: same shrink-to-nothing hazard as the row above. */}
           <span data-testid="row-subject" dir="auto" className={`flex-1 min-w-0 truncate text-sm leading-snug ${isUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
-            <Private kind="text">{displayText(email.subject, '(No subject)')}</Private>
+            <Private kind="text">{displayText(email.subject, t('common.noSubject'))}</Private>
           </span>
           <TagChips email={email} />
           <AttachmentGlyph email={email} size={12} />

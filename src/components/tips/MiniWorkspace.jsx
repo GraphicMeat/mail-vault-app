@@ -290,7 +290,7 @@ export function Reader({ open, toolbar = null, height, lines = 4, focus = false,
 export function openOf(email) {
   const snippet = cleanPreviewText(email.previewText || email.snippet);
   return {
-    subject: React.createElement(Private, { kind: 'text' }, displayText(email.subject, '(No subject)')),
+    subject: React.createElement(Private, { kind: 'text' }, displayText(email.subject, translate('common.noSubject'))),
     sender: React.createElement(PartyNames, { parties: getRowParties(email) }),
     date: email.date ? formatDateTime(email.date) : '',
     snippet: snippet ? React.createElement(Private, { kind: 'text' }, snippet) : null,

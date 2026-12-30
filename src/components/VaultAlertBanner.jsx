@@ -87,7 +87,7 @@ export function VaultAlertBanner() {
       }
       setVaultStatus(await api.vaultAdopt(selected));
     } catch (e) {
-      setError(typeof e === 'string' ? e : e.message || 'Could not open that folder');
+      setError(typeof e === 'string' ? e : e.message || t('vaultAlert.openFailed'));
     } finally {
       setBusy(false);
     }
