@@ -156,6 +156,29 @@ pub fn parse_dkim_signature(dkim_signature: &str, auth: &str) -> Option<DkimSign
     (out.algorithm.is_some() || out.domain.is_some() || out.selector.is_some()).then_some(out)
 }
 
+/// `domain` is `parent` or a subdomain of it; `parent` has a dot, so a bare TLD covers nothing.
+fn covers(parent: &str, domain: &str) -> bool {
+    parent.contains('.') && (domain == parent || domain.ends_with(&format!(".{parent}")))
+}
+
+/// The DKIM pass signed by the sender's own domain, as its result text and its
+/// signer. A mail can carry several signatures (the brand's and its mailer's),
+/// in any order, and one valid signature is enough (RFC 6376, 6.1).
+fn own_dkim_pass<'a>(auth: &'a str, from_domain: &str) -> Option<(&'a str, String)> {
+    auth.split(';').find_map(|result| {
+        let mut words = result.split_whitespace();
+        if !words.next()?.eq_ignore_ascii_case("dkim=pass") {
+            return None;
+        }
+        let signer = words.find_map(|w| {
+            let (k, v) = w.split_once('=')?;
+            matches!(k.to_ascii_lowercase().as_str(), "header.d" | "header.i")
+                .then(|| v.rsplit('@').next().unwrap_or(v).trim_end_matches('.').to_ascii_lowercase())
+        })?;
+        covers(&signer, from_domain).then_some((result, signer))
+    })
+}
+
 /// `^[^\s@]+@[^\s@]+\.[^\s@]+$`: one `@`, no whitespace, and a dot with
 /// something on both sides after it.
 pub(crate) fn looks_like_address(s: &str) -> bool {
@@ -215,8 +238,8 @@ fn params(pairs: &[(&str, Option<&str>)]) -> Value {
 /// `dkimSignature`).
 pub fn verify_sender(message: &Value) -> Verdict {
     let auth_header = text(message.get("authenticationResults")).unwrap_or("");
-    let auth = parse_auth_results(auth_header);
-    let dkim = parse_dkim_signature(text(message.get("dkimSignature")).unwrap_or(""), auth_header);
+    let mut auth = parse_auth_results(auth_header);
+    let mut dkim = parse_dkim_signature(text(message.get("dkimSignature")).unwrap_or(""), auth_header);
     let none = |auth: AuthResults, dkim| Verdict { status: "none", tooltip: vec![], issues: vec![], auth, dkim };
 
     let from = match message.get("from") {
@@ -226,6 +249,14 @@ pub fn verify_sender(message: &Value) -> Verdict {
     let raw_address = text(from.get("address"));
     let from_address = js_trim(&raw_address.unwrap_or("").to_lowercase()).to_string();
     let from_domain = domain_of(&from_address);
+    if let Some((result, signer)) = own_dkim_pass(auth_header, &from_domain) {
+        auth.dkim = Some("pass".into());
+        // The header kept may be the other signature's: show the one that passed.
+        let kept = dkim.as_ref().and_then(|d| d.domain.as_deref());
+        if !kept.is_some_and(|d| covers(d, &from_domain)) {
+            dkim = parse_dkim_signature("", result).map(|d| DkimSignature { domain: Some(signer), ..d });
+        }
+    }
     let mut issues: Vec<Issue> = Vec::new();
 
     // Layer 0: a display name that is another address, or another domain.
@@ -343,6 +374,28 @@ mod tests {
         assert_eq!(r.spf.as_deref(), Some("fail"));
         assert_eq!(r.dkim.as_deref(), Some("pass"));
         assert_eq!(r.dmarc, None);
+    }
+
+    #[test]
+    fn a_pass_by_the_senders_own_domain_beats_another_signatures_fail() {
+        let check = |results: &str| {
+            verify_sender(&json!({
+                "from": {"address": "news@mail.brand.test"},
+                "dkimSignature": "a=rsa-sha1; d=mailer.example; s=m1",
+                "authenticationResults": format!("mx; spf=pass; {results}"),
+            }))
+        };
+        for signer in ["header.d=brand.test header.s=k1", "header.i=@Brand.test header.s=k1", "header.i=mail.brand.test header.s=k1"] {
+            let v = check(&format!("dkim=fail header.d=mailer.example; dkim=pass {signer}; dmarc=pass header.from=brand.test"));
+            assert_eq!((v.status, v.auth.dkim.as_deref()), ("verified", Some("pass")), "{signer}");
+            // The key shown is that of the signature that passed.
+            assert_eq!(v.dkim.unwrap().selector.as_deref(), Some("k1"), "{signer}");
+        }
+        // Somebody else's pass does not cover the sender's own failed signature.
+        for signer in ["header.d=mailer.example", "header.d=notbrand.test", "header.d=test", "header.d=evil.mail.brand.test", ""] {
+            let v = check(&format!("dkim=fail header.d=brand.test; dkim=pass {signer}"));
+            assert_eq!((v.status, v.auth.dkim.as_deref()), ("danger", Some("fail")), "{signer}");
+        }
     }
 
     #[test]
