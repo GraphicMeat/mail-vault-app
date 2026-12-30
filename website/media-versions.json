@@ -240,12 +240,13 @@
     {
       "version": "2.28.2",
       "captureCommit": "3999bb555",
-      "evidence": "Captured 2026-12-30 in all nine languages from the demo build of main at 3999bb555, archive-backup-folder again at deb2898e8 (package version 2.28.2, unreleased changes for the next version included), with fictional mail, sample numbers and a sample backup folder path. The articles say that the screens preview the next version.",
+      "evidence": "Captured 2026-12-30 in all nine languages from the demo build of main at 3999bb555, archive-backup-folder again at deb2898e8, archive-mode at 80cc4aab1 (package version 2.28.2, unreleased changes for the next version included), with fictional mail, sample numbers and a sample backup folder path. The articles say that the screens preview the next version.",
       "assets": [
         "/screenshots/archive-backup-folder",
         "/screenshots/archive-compare-server",
         "/screenshots/archive-download-mode",
         "/screenshots/archive-message-format",
+        "/screenshots/archive-mode",
         "/screenshots/archive-only-in-vault",
         "/screenshots/archive-two-copies"
       ]

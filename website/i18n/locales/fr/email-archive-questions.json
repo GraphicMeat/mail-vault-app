@@ -135,5 +135,17 @@
   "a562a59215c3": "La première sauvegarde peut comparer un moment avant de copier quoi que ce soit. Elle lit la liste des fichiers du disque, elle ne les télécharge pas à nouveau.",
   "a5e7a262ac3d": "Gardez une copie de vos e-mails qui peut dormir dans un tiroir.",
   "13e0582b9018": "Réglages du stockage de sauvegarde avec un dossier sur un disque externe, marqué prêt",
-  "06541aea9f6b": "Carte de sauvegarde d’un compte avec le message Archive complète et des barres pleines pour le coffre et le dossier de sauvegarde"
+  "06541aea9f6b": "Carte de sauvegarde d’un compte avec le message Archive complète et des barres pleines pour le coffre et le dossier de sauvegarde",
+  "4741cbde6912": "À partir de la prochaine version, le <strong>mode archive</strong> fait exception. Pour un compte qui l’utilise, MailVault ne supprime jamais un e-mail du dossier de sauvegarde, pas même avec <strong>Supprimer partout</strong>.",
+  "3165e36d5213": "La prochaine version de MailVault, prévue pour janvier 2027, ajoute le <strong>Mode archive</strong>, une fonction Premium pour un compte qui a un dossier de sauvegarde. Chaque e-mail va alors directement sur le disque, et votre Mac ne reçoit pas de copie archivée.",
+  "190e61431208": "Activez aussi <strong>Libérer de l'espace sur cet ordinateur</strong>, et MailVault fait le ménage dans ce qui est déjà là. Après chaque sauvegarde, il lit les copies du dossier de sauvegarde et ne retire celle de votre Mac que si les deux sont exactement identiques. Les e-mails qui ne sont plus sur le serveur restent aussi sur votre Mac.",
+  "ede1e74c0952": "Le mode de téléchargement <strong>Collectionneur</strong> ramène tous les e-mails sur votre Mac. Choisissez-en un autre.",
+  "646b4cea6371": "Méthode 3, à partir de la prochaine version : le mode archive",
+  "150dcdab1319": "Les deux réglages dans la prochaine version. Ils sont sur la carte du compte, sous Réglages → Sauvegarde et restauration → Planning des sauvegardes.",
+  "57fbdac178b3": "Quatre choses à savoir avant de l’activer :",
+  "25386b87ff0b": "Un e-mail dont la copie a été retirée s’ouvre depuis le serveur : il faut une connexion.",
+  "da8f3d5d0de6": "Tant que le disque n’est pas là, le mode archive attend. Ce qui arrive et est supprimé pour de bon pendant ce temps n’est pas enregistré.",
+  "d94562d13e8a": "Avec Gmail, il enregistre chaque e-mail une seule fois, depuis « Tous les messages ». Le spam et la corbeille sont laissés de côté, sauf si vous les activez.",
+  "49ea13db67e4": "Mode archive et Libérer de l’espace sur cet ordinateur, tous deux activés pour un compte",
+  "dc9abc36de2f": "<strong>Le mode archive attend.</strong> Ce réglage, nouveau dans la prochaine version, ne garde pas de copie archivée sur cet ordinateur. Ses sauvegardes attendent le disque, et ce qui arrive puis est supprimé pour de bon pendant ce temps n’est pas enregistré."
 }

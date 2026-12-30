@@ -135,5 +135,17 @@
   "a562a59215c3": "Il primo backup può passare un po’ di tempo a confrontare prima di copiare qualcosa. Sta leggendo l’elenco dei file sul disco, non li sta scaricando di nuovo.",
   "a5e7a262ac3d": "Tieni una copia della tua posta che può stare in un cassetto.",
   "13e0582b9018": "Impostazioni dello spazio di backup con una cartella su un disco esterno, segnata come pronta",
-  "06541aea9f6b": "Scheda di backup di un account con il messaggio Archivio completo e barre piene per la cassaforte e la cartella di backup"
+  "06541aea9f6b": "Scheda di backup di un account con il messaggio Archivio completo e barre piene per la cassaforte e la cartella di backup",
+  "4741cbde6912": "Dalla prossima versione, la <strong>modalità archivio</strong> fa eccezione. Per un account che la usa, MailVault non elimina mai un’email dalla cartella di backup, nemmeno con <strong>Elimina ovunque</strong>.",
+  "3165e36d5213": "La prossima versione di MailVault, prevista per gennaio 2027, aggiunge la <strong>Modalità archivio</strong>, una funzione Premium per un account con una cartella di backup. Ogni email va allora direttamente sul disco, e il tuo Mac non riceve una copia archiviata.",
+  "190e61431208": "Attiva anche <strong>Libera spazio su questo computer</strong> e MailVault sgombera ciò che c’è già. Dopo ogni backup legge le copie nella cartella di backup e toglie quella sul tuo Mac solo dove le due sono esattamente uguali. Le email che non sono più sul server restano anche sul tuo Mac.",
+  "ede1e74c0952": "La modalità di download <strong>Collezionista</strong> riporta ogni email sul tuo Mac. Scegline un’altra.",
+  "646b4cea6371": "Modo 3, dalla prossima versione: la modalità archivio",
+  "150dcdab1319": "I due interruttori nella prossima versione. Sono sulla scheda dell’account, in Impostazioni → Backup e ripristino → Pianificazione backup.",
+  "57fbdac178b3": "Quattro cose da sapere prima di attivarla:",
+  "25386b87ff0b": "Un’email la cui copia è stata tolta si apre dal server, quindi serve una connessione.",
+  "da8f3d5d0de6": "Mentre il disco non c’è, la modalità archivio aspetta. Ciò che arriva e viene eliminato per sempre in quel periodo non è salvato.",
+  "d94562d13e8a": "Con Gmail salva ogni email una volta sola, da «Tutti i messaggi». Spam e cestino restano fuori, se non li attivi.",
+  "49ea13db67e4": "Modalità archivio e Libera spazio su questo computer, entrambe attive per un account",
+  "dc9abc36de2f": "<strong>La modalità archivio aspetta.</strong> Questa impostazione, nuova nella prossima versione, non tiene una copia archiviata su questo computer. I suoi backup aspettano il disco, e ciò che arriva e viene eliminato per sempre in quel periodo non è salvato."
 }

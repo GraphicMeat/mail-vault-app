@@ -88,7 +88,7 @@
   <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>帮助主题</summary><nav aria-label="帮助中心主题"><a href="/zh/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 帮助</a><a href="/zh/faq/getting-started.html">快速上手</a><a href="/zh/faq/storage-and-vault.html">存储与你的保险库</a><a href="/zh/faq/providers.html">邮件服务商</a><a href="/zh/faq/backup-and-restore.html">备份与恢复</a><a href="/zh/faq/explorer-and-insights.html">Explorer 与 邮件分析</a><a href="/zh/faq/scheduled-send.html">定时发送</a><a href="/zh/faq/premium.html">免费版与 Premium</a><a href="/zh/faq/your-questions.html">你关心的问题</a><a href="/zh/faq/troubleshooting.html">疑难解答</a><a href="/zh/docs.html#guides" class="mv-help-divider">实用指南</a><a href="/zh/docs.html#articles">文章</a><a href="/zh/features.html">功能参考</a><a href="/changelog.html">发行说明</a></nav><div class="mv-help-version"><div>版本 <span translate="no">2.28.2</span></div><div>审核日期 <time datetime="2026-12-30">2026年12月30日</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content"><div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
 <a href="/zh/blog.html" class="inline-flex items-center gap-1 text-sm text-primary-500 mb-8">← 返回博客</a>
 <article><header class="mb-8"><h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">能在不丢失邮件归档的情况下为 Mac 腾出空间吗？</h1>
-<p class="mv-lead">能，前提是交给 MailVault 来做，并且事先已有一份检查过的第二副本。不要在“访达”里删除保险库文件夹中的文件：MailVault 看到的是文件缺失，而不是你的决定，下次备份会把它们补回来。</p><!-- help-intro:start --><form class="mv-help-search" action="/zh/docs.html" method="get" role="search"><label for="help-q">搜索文档、常见问题和文章</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="搜索所有指南和解答" required><button type="submit">搜索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>本页内容</summary><ul><li><a href="#bigger">为什么归档比邮箱还大</a></li><li><a href="#once">方法一：相同的邮件只存一次</a></li><li><a href="#move">方法二：把保险库移到另一块硬盘</a></li><li><a href="#cache">清除缓存的邮件会做什么、不会做什么</a></li><li><a href="#check">删除任何东西之前先检查</a></li><li><a href="#short">简短总结</a></li></ul></details><!-- help-contents:end --></header>
+<p class="mv-lead">能，前提是交给 MailVault 来做，并且事先已有一份检查过的第二副本。不要在“访达”里删除保险库文件夹中的文件：MailVault 看到的是文件缺失，而不是你的决定，下次备份会把它们补回来。</p><!-- help-intro:start --><form class="mv-help-search" action="/zh/docs.html" method="get" role="search"><label for="help-q">搜索文档、常见问题和文章</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="搜索所有指南和解答" required><button type="submit">搜索</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>本页内容</summary><ul><li><a href="#bigger">为什么归档比邮箱还大</a></li><li><a href="#once">方法一：相同的邮件只存一次</a></li><li><a href="#move">方法二：把保险库移到另一块硬盘</a></li><li><a href="#archive-mode">方法三，从下一版起：归档模式</a></li><li><a href="#cache">清除缓存的邮件会做什么、不会做什么</a></li><li><a href="#check">删除任何东西之前先检查</a></li><li><a href="#short">简短总结</a></li></ul></details><!-- help-contents:end --></header>
 <div class="prose prose-slate dark:prose-invert max-w-none space-y-5 text-slate-700 dark:text-slate-300 leading-relaxed">
 <p>审阅日期：<time datetime="2026-12-30" data-article-reviewed="">2026年12月30日</time>。</p>
 <h2 id="bigger">为什么归档比邮箱还大</h2>
@@ -106,6 +106,17 @@
 <h2 id="move">方法二：把保险库移到另一块硬盘</h2>
 <p>在<strong>设置 → 备份与恢复</strong>中，<strong>将邮件移动到其他文件夹</strong>会搬走整个保险库，例如移到外置 SSD。MailVault 会复制全部内容，检查每个文件，切换过去，最后才删除原文件。</p>
 <p>代价是：那块硬盘没接上时，MailVault 就没有保险库可读。这适合一直放在桌上的硬盘，不适合要收进抽屉的硬盘。</p>
+<h2 id="archive-mode">方法三，从下一版起：归档模式</h2>
+<p>MailVault 的下一版计划于 2027 年 1 月推出，新增<strong>归档模式</strong>，这是一项 Premium 功能，适用于设有备份文件夹的账户。每封邮件会直接存到硬盘，你的 Mac 上不再保存归档副本。</p>
+<p>同时打开<strong>释放此电脑的空间</strong>，MailVault 还会清理已有的内容。每次备份后，它会读取备份文件夹中的副本，只有两份完全相同时才移除 Mac 上的那份。服务器上已经没有的邮件，也会继续留在你的 Mac 上。</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/zh/archive-mode-light-1440.webp"><picture><img src="/screenshots/zh/archive-mode-light-1440.webp" srcset="/screenshots/zh/archive-mode-light-720.webp 720w, /screenshots/zh/archive-mode-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="993" loading="lazy" decoding="async" alt="归档模式和释放此电脑的空间，两者都已为一个账户打开 · MailVault version 2.28.2 zh" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 zh"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 zh</span></a><figcaption>下一版中的两个开关，位于设置 → 备份与恢复 → 备份计划中的账户卡片上。</figcaption></figure>
+<p>打开之前，请先了解四件事：</p>
+<ul class="list-disc pl-6 space-y-2">
+<li>Mac 上的副本被移除后，邮件会从服务器打开，所以需要联网。</li>
+<li>下载模式<strong>全部保存</strong>会把每封邮件重新下载到你的 Mac。请选择其他模式。</li>
+<li>硬盘不在时，归档模式会等待。这期间收到又被彻底删除的邮件不会保存。</li>
+<li>对于 Gmail，它只从“所有邮件”中把每封邮件保存一次。垃圾邮件和已删除邮件不包括在内，除非你打开它们。</li>
+</ul>
 <h2 id="cache">清除缓存的邮件会做什么、不会做什么</h2>
 <p><strong>清除缓存的邮件</strong>删除的是工作副本，也就是为了快速打开而下载的邮件。你归档的邮件和备份保存的邮件都会保留。因此完整备份之后，它腾出的空间很少。这是有意的设计。</p>
 <p>同一页面上的<strong>下载模式</strong>决定有多少近期邮件随时可读。它不限制备份：备份会保存每一封邮件，无论多旧。</p>

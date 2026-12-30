@@ -96,6 +96,7 @@
 <h2 id="deletes">削除の種類ごとの結果</h2>
 <div style="overflow-x:auto"><table class="mv-help-table" style="min-width:540px"><caption>操作の後、コピーがある場所</caption><thead><tr><th scope="col">操作</th><th scope="col">メールサーバー</th><th scope="col">Vault</th><th scope="col">バックアップドライブ</th></tr></thead><tbody><tr><td>Gmail で削除（Web・スマートフォン）</td><td>ゴミ箱へ移動、30 日後に消える</td><td>バックアップ済みなら残る</td><td>バックアップ済みなら残る</td></tr><tr><td>MailVault の<strong>サーバーから削除</strong></td><td>ゴミ箱へ移動</td><td>残る</td><td>残る</td></tr><tr><td><strong>保管庫から削除</strong></td><td>まだあった場合は残る</td><td>消える</td><td>残る</td></tr><tr><td><strong>バックアップから削除</strong></td><td>まだあった場合は残る</td><td>残る</td><td>消える</td></tr><tr><td><strong>すべてから削除</strong></td><td>ゴミ箱を通らずに消える</td><td>消える</td><td>消える</td></tr></tbody></table></div>
 <p><strong>すべてから削除</strong>は文字どおりの意味で、取り消せません。そのときドライブが外れていれば、MailVault は削除を記録し、ドライブがつながったときにコピーを消します。</p>
+<p>次のバージョンからは、<strong>アーカイブモード</strong>が例外になります。このモードを使うアカウントでは、<strong>すべてから削除</strong>を選んでも、MailVault がバックアップフォルダのメールを削除することはありません。</p>
 <h2 id="three">アーカイブ、同期、バックアップは別のもの</h2>
 <p>普通のメールアプリは<strong>同期</strong>します。サーバーにあるものを表示するので、サーバーから消えたメールはアプリからも消えます。Gmail の<strong>アーカイブ</strong>ボタンは、メールを受信トレイから外すだけです。メールは「すべてのメール」に残り、Google のコンピューター上にあります。</p>
 <p>MailVault の<strong>バックアップ</strong>は別のファイルです。保存した後は、サーバーで削除しても影響を受けません。</p>
