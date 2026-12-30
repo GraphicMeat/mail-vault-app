@@ -252,15 +252,15 @@ fn days_since(at: &str) -> i64 {
 /// The daily timestamp and the monthly check, while the run still holds the backup folder. The
 /// answer is what the run reports as its failure: an archive that was changed.
 pub(crate) async fn after_run(root: Option<String>, email: String, cancel: Arc<AtomicBool>, pulse: Arc<dyn Fn() + Send + Sync>) -> Option<String> {
-    let of = Of { account_id: String::new(), email, mirror_root: root.map(PathBuf::from) };
-    let looked = of.clone();
-    let (archive, records) = blocking(move || {
-        let archive = Archive::find(&drive::app_dir(), &looked.root().ok()?, &looked.email).ok()??;
+    // The run's last frame is out: without a backup folder nothing may keep the account claimed.
+    let of = Of { account_id: String::new(), email, mirror_root: Some(PathBuf::from(root?)) };
+    let look = blocking(move || {
+        let archive = Archive::find(&drive::app_dir(), &of.root().ok()?, &of.email).ok()??;
         let records = archive.records().ok()?;
         Some((archive, records))
-    })
-    .await
-    .ok()??;
+    });
+    // A drive that stopped answering ends the wait, not the account's backups.
+    let (archive, records) = tokio::time::timeout(Duration::from_secs(60), look).await.ok()?.ok()??;
     let archive = Arc::new(archive);
     let last_line = records.last.as_ref().map_or(0, |l| l.0);
     let stamp_due = records.stamped.as_ref().is_none_or(|(line, at)| *line < last_line && days_since(at) >= STAMP_EVERY_DAYS);
