@@ -217,7 +217,7 @@ fn disk_view(mailbox_dir: &Path) -> Result<DiskView, String> {
     Ok(DiskView { highest, canonical: space.held })
 }
 
-fn persist(path: &Path, ledger: &Ledger) -> Result<(), String> {
+pub(crate) fn persist(path: &Path, ledger: &Ledger) -> Result<(), String> {
     let saved = |e: &dyn std::fmt::Display| format!("Outlook uid ledger {} could not be saved: {}", path.display(), e);
     let bytes = serde_json::to_vec(ledger).map_err(|e| saved(&e))?;
     if let Some(dir) = path.parent() {

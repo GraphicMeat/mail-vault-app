@@ -49,6 +49,7 @@ const RUST_READS = {
   backupGlobalEnabled: 'boolean',
   backupGlobalConfig: 'object',
   backupSchedules: 'object',
+  backupModes: 'object',
   backupMailboxConcurrency: 'number',
   backupNotifyOnSuccess: 'boolean',
   backupNotifyOnFailure: 'boolean',

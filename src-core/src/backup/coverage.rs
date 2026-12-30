@@ -28,6 +28,10 @@ pub(super) struct Coverage {
     /// How many folders the account has.
     #[serde(default)]
     pub of_folders: usize,
+    /// The emails are in the backup folder alone (`BackupPlan::archive`):
+    /// `FolderCopies::vault` counts that one.
+    #[serde(default)]
+    archive: bool,
     /// The same, each email once. `None`: not every folder could tell.
     #[serde(default)]
     pub unique: Option<Unique>,
@@ -110,6 +114,8 @@ pub struct CoverageTotals {
     pub vault: usize,
     /// In the backup folder. `None`: there is none.
     pub copied: Option<usize>,
+    /// The backup folder is the only place: `vault` is `copied`.
+    pub archive: bool,
     /// Every folder of the account is counted.
     pub complete: bool,
     /// Each email once. `None`: not known yet.
@@ -121,8 +127,10 @@ pub struct CoverageTotals {
 
 impl Coverage {
     /// What the last run left, for a run against `mirror`.
-    pub fn load(root: &Path, account_id: &str, mirror: Option<&str>) -> Self {
-        let mut kept = read(root, account_id).unwrap_or_default();
+    pub fn load(root: &Path, account_id: &str, mirror: Option<&str>, archive: bool) -> Self {
+        // Numbers of the other kind count something else.
+        let mut kept = read(root, account_id).filter(|kept| kept.archive == archive).unwrap_or_default();
+        kept.archive = archive;
         match mirror {
             // Nothing is missing from a backup folder nobody has.
             None => {
@@ -130,7 +138,7 @@ impl Coverage {
                 kept.folders.values_mut().for_each(|f| f.uncopied.clear());
             }
             // Another folder: nothing is known about what it holds.
-            Some(_) if kept.mirror.as_deref() != mirror => kept = Self::default(),
+            Some(_) if kept.mirror.as_deref() != mirror => kept = Self { archive, ..Default::default() },
             Some(_) => {}
         }
         kept.mirror = mirror.map(str::to_string);
@@ -145,6 +153,7 @@ impl Coverage {
             emails: vault + left,
             vault,
             copied: self.mirror.as_ref().map(|_| vault.saturating_sub(uncopied)),
+            archive: self.archive,
             complete: self.of_folders > 0 && self.folders.len() >= self.of_folders,
             unique: self.unique.clone().map(|u| Unique { copied: u.copied.filter(|_| self.mirror.is_some()), ..u }),
             why: self.why.clone().filter(|_| uncopied > 0),

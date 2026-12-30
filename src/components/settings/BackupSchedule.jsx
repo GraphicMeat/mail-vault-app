@@ -238,6 +238,7 @@ export default function BackupSchedule({ initialAccountId, onUpgrade, onChooseFo
             <p className="text-sm text-mail-text-muted">
               {t(`settings.backup.questions.${q}Answer`, {
                 everywhere: t('rowMenu.deleteEverywhere'), backup: t('rowMenu.deleteBackup'),
+                archive: t('settings.backup.mode.archive'), freeUp: t('settings.backup.mode.freeUp'),
                 where: t('settings.mailLocation.whereMailStored'), settings: t('settings.backup.backupSettings'),
               })}
             </p>

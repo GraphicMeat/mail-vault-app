@@ -40,6 +40,8 @@ async fn full_backup_fetches_on_background_with_all_priority_leases_held() {
         mirror_root: None,
         cancel: Arc::new(AtomicBool::new(false)),
         watch: Default::default(),
+        plan: Default::default(),
+        custody_forget: Arc::new(|_, _| {}),
         skip_folders: 0,
         mailbox_concurrency: 1,
         message_concurrency: 5,

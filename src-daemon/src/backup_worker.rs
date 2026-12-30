@@ -1295,6 +1295,9 @@ async fn run_intent(state: &Arc<DaemonState>, intent: &Intent, services: Service
             ..Default::default()
         });
     }
+    let Ok(plan) = policy::backup_plan(&fresh, &intent.account_id) else {
+        return RunExit::Pending("pending_settings".into());
+    };
     let _ = state.backup_worker.tx.get().unwrap().send(Cmd::Running {
         run: intent.run_id.clone(),
         execution: intent.execution_id.clone(),
@@ -1314,6 +1317,7 @@ async fn run_intent(state: &Arc<DaemonState>, intent: &Intent, services: Service
             policy::mailbox_concurrency(&fresh, state.clock.now_ms()),
             policy::message_concurrency(&fresh, state.clock.now_ms()),
             Some((intent.run_id.clone(), intent.execution_id.clone())),
+            Some(plan),
             services.provider,
         )
         .await,

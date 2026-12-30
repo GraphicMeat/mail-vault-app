@@ -66,6 +66,8 @@ async fn run_with(
         mirror_root: None,
         cancel: cancel.clone(),
         watch: Default::default(),
+        plan: Default::default(),
+        custody_forget: Arc::new(|_, _| {}),
         skip_folders: 0,
         mailbox_concurrency: 1,
         message_concurrency: 5,
@@ -115,7 +117,7 @@ async fn flags_go_in_batches_and_each_batch_is_progress() {
     let held = FLAG_BATCH + 1;
     let (calls, pulses, _) = run(held as u32, held, false).await;
     assert_eq!(calls.iter().map(|c| c.0).collect::<Vec<_>>(), vec![FLAG_BATCH, 1]);
-    assert_eq!(pulses, 1 + held.div_ceil(CUSTODY_PAGE) + 2 + held, "the listing, each page compared, each batch written, each size looked at");
+    assert_eq!(pulses, 2 + held.div_ceil(CUSTODY_PAGE) + 2 + held, "the look at what is held, the listing, each page compared, each batch written, each size looked at");
 }
 
 #[tokio::test(flavor = "multi_thread")]

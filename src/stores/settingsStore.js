@@ -977,6 +977,10 @@ export const useSettingsStore = create(
       // Shape: { [accountId]: { enabled: bool, interval: 'hourly'|'daily'|'weekly', hourlyInterval: 2, timeOfDay: '03:00', dayOfWeek: 1, folders: string[]|null } }
       // folders: null = all folders, string[] = specific folder paths
 
+      // What an account's backup keeps, and where (src-core backup::BackupPlan). Missing entry = a full copy.
+      // Shape: { [accountId]: { onlyAllMail, junk, archive, freeUp } }
+      backupModes: {},
+
       // Per-account daily transfer limits — read by the daemon from disk
       // (src-core/src/transfer_limits.rs). capEnabled = "Pause background
       // downloads at daily limit": backup, Hoarder and download-ahead stop for
@@ -1090,6 +1094,10 @@ export const useSettingsStore = create(
         backupSchedules: { ...state.backupSchedules, [accountId]: config }
       })),
 
+      setBackupMode: (accountId, patch) => set(state => ({
+        backupModes: { ...state.backupModes, [accountId]: { ...state.backupModes?.[accountId], ...patch } }
+      })),
+
       setTransferHoverEnabled: (enabled) => set({ transferHoverEnabled: !!enabled }),
 
       // Per-account transfer limit actions
@@ -1102,7 +1110,8 @@ export const useSettingsStore = create(
 
       removeBackupSchedule: (accountId) => set(state => {
         const { [accountId]: _, ...rest } = state.backupSchedules;
-        return { backupSchedules: rest };
+        const { [accountId]: _mode, ...backupModes } = state.backupModes || {};
+        return { backupSchedules: rest, backupModes };
       }),
 
       setBackupNotifyOnSuccess: (val) => set({ backupNotifyOnSuccess: val }),

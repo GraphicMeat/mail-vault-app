@@ -83,6 +83,8 @@ impl Run {
             mirror_root: Some(self.mirror.to_string_lossy().into_owned()),
             cancel,
             watch: Default::default(),
+        plan: Default::default(),
+        custody_forget: Arc::new(|_, _| {}),
             skip_folders: 0,
             mailbox_concurrency: 1,
             message_concurrency: 5,

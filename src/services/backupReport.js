@@ -17,7 +17,9 @@ export function backupReportText({ account, data, folderPath, driveLocked, lastB
 
   const result = () => {
     if (!unique) return say('unknown');
-    if (unique.vault < unique.emails) return plural('settings.backup.report.notInVault', unique.emails - unique.vault);
+    // An archive is in the backup folder alone.
+    if (!data.archive && unique.vault < unique.emails) return plural('settings.backup.report.notInVault', unique.emails - unique.vault);
+    if (!hasFolder && data.archive) return say('folderNotRead');
     if (!hasFolder) return plural('settings.backup.report.vaultOnly', unique.emails);
     if (unique.copied < unique.emails) return plural('settings.backup.report.notInFolder', unique.emails - unique.copied);
     return plural('settings.backup.status.archived', unique.emails);
@@ -36,7 +38,7 @@ export function backupReportText({ account, data, folderPath, driveLocked, lastB
     lines.push(
       say('emails'),
       row(t('settings.backup.verify.server'), formatCount(unique.emails)),
-      row(t('settings.backup.status.vault'), formatCount(unique.vault)),
+      ...(data.archive ? [] : [row(t('settings.backup.status.vault'), formatCount(unique.vault))]),
       ...(hasFolder ? [row(t('settings.backup.status.folder'), formatCount(unique.copied))] : []),
       row(say('checked'), formatCount(unique.checked)),
       '',
@@ -48,7 +50,7 @@ export function backupReportText({ account, data, folderPath, driveLocked, lastB
     const place = (label, have, held) => `${label} ${formatCount(have)}${held > have ? ` +${formatCount(held - have)}` : ''}`;
     lines.push(row(mailboxLabel(f.name) || decodeImapUtf7(f.path), [
       `${t('settings.backup.verify.server')} ${formatCount(f.server_count)}`,
-      place(t('settings.backup.status.vault'), f.app_have, f.app_count),
+      ...(data.archive ? [] : [place(t('settings.backup.status.vault'), f.app_have, f.app_count)]),
       ...(hasFolder ? [place(t('settings.backup.status.folder'), f.external_have, f.external_count)] : []),
     ].join(', ')));
   }

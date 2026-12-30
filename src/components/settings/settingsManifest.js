@@ -404,7 +404,7 @@ export const settingSearchGroups = [
     ['settings.backup.config.storageLabel', 'backup storage where folder drive second copy external scope what back up all emails'],
   ] },
   { id: 'backup', section: 'schedule', sectionKey: 'settings.backup.backupSchedule', settings: [
-    ['settings.backup.schedule.automaticBackup', 'automatic backup schedule enable questions unplug disconnect drive year free up space open eml without mailvault'],
+    ['settings.backup.schedule.automaticBackup', 'automatic backup schedule enable archive mode gmail all mail only once questions unplug disconnect drive year free up space open eml without mailvault'],
     ['settings.backup.schedule.backupFrequency', 'backup frequency how often hourly daily weekly'],
     ['settings.backup.schedule.pickHours', 'backup hours pick specific times set hours schedule'],
     ['settings.backup.schedule.mailboxConcurrency', 'backup mailboxes processed at once concurrency speed performance'],
