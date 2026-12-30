@@ -76,7 +76,12 @@ html[data-shell=mobile]:not([data-compact-workspace]) #root {
 html[data-shell=mobile] .settings-window {
   padding: var(--safe-top, env(safe-area-inset-top)) var(--form-right) 0 var(--form-left);
   border: 0;
-  & :is(.settings-content.overflow-y-auto, .settings-navigation) { padding-bottom: var(--phone-bottom); }
+  & .settings-navigation { padding-bottom: var(--phone-bottom); }
+  /* A notice can stay until it is closed: the last button scrolls clear of it. */
+  & .settings-content.overflow-y-auto {
+    padding-bottom: calc(var(--phone-bottom) + var(--toast-dock-height, 0px));
+    scroll-padding-bottom: calc(var(--phone-bottom) + var(--toast-dock-height, 0px));
+  }
 }
 
 /* Cover even the unsafe regions with an opaque surface. Only the controls

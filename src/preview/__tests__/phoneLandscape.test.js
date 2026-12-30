@@ -74,15 +74,15 @@ it('draws the list and the open email down to the bottom edge, their scroll clea
   expect(css).toMatch(/--form-right: max\(var\(--phone-right\), var\(--fold-clear, 0px\), var\(--camera-right, 0px\)\)/);
   // Only where the page scrolls: an account page scrolls inside it (overflow-hidden), and its
   // own scrollers clear the home bar (the device, 12-19: a strip under Accounts).
-  expect(css).toMatch(/\.settings-window \{[^}]*& :is\(\.settings-content\.overflow-y-auto, \.settings-navigation\) \{ padding-bottom: var\(--phone-bottom\)/);
+  expect(css).toMatch(/\.settings-window \{[^}]*& \.settings-navigation \{ padding-bottom: var\(--phone-bottom\)[\s\S]*?& \.settings-content\.overflow-y-auto \{\s*padding-bottom: calc\(var\(--phone-bottom\) \+/);
   const settings = readFileSync(resolve('src/ui/workspace/mobile-settings.css'), 'utf8');
   for (const scroller of [
     // After the form rule (24px), which would otherwise win: Groups' last row sat under the home bar.
-    /\.settings-form:not\(\.settings-form \.settings-form\)[\s\S]*& \.settings-content \.account-settings-page > \.settings-tabbed-page > \.settings-section-body \{ padding-bottom: calc\(24px \+ var\(--phone-bottom, 0px\)\); \}/,
+    /\.settings-form:not\(\.settings-form \.settings-form\)[\s\S]*& \.settings-content \.account-settings-page > \.settings-tabbed-page > \.settings-section-body \{ padding-bottom: calc\(24px \+ var\(--phone-bottom, 0px\) \+ var\(--toast-dock-height, 0px\)\); \}/,
     // Cleanup's list, not its box: the box's p-6 left a strip under the list.
-    /\[class~='p-6'\]:has\(> \[data-testid='cleanup-summary'\]\) \{\s*padding-bottom: 0;\s*& > \.overflow-y-auto \{ padding-bottom: calc\(24px \+ var\(--phone-bottom, 0px\)\); \}/,
-    /\.account-settings-page\[data-view='accounts'\] \.account-settings-layout \{[^}]*overflow-y: auto;[^}]*padding-bottom: var\(--phone-bottom, 0px\)/,
-    /\.account-settings-page\[data-view='directory'\] \{\s*overflow-y: auto;\s*padding-bottom: var\(--phone-bottom, 0px\)/,
+    /\[class~='p-6'\]:has\(> \[data-testid='cleanup-summary'\]\) \{\s*padding-bottom: 0;\s*& > \.overflow-y-auto \{ padding-bottom: calc\(24px \+ var\(--phone-bottom, 0px\) \+ var\(--toast-dock-height, 0px\)\); \}/,
+    /\.account-settings-page\[data-view='accounts'\] \.account-settings-layout \{[^}]*overflow-y: auto;[^}]*padding-bottom: calc\(var\(--phone-bottom, 0px\) \+ var\(--toast-dock-height, 0px\)\)/,
+    /\.account-settings-page\[data-view='directory'\] \{\s*overflow-y: auto;\s*padding-bottom: calc\(var\(--phone-bottom, 0px\) \+ var\(--toast-dock-height, 0px\)\)/,
   ]) expect(settings).toMatch(scroller);
 });
 
