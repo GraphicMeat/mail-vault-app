@@ -226,7 +226,8 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
   const priceBlurb = usePremiumPriceBlurb();
   const selectedAccountId = useAccountStore(s => s.activeAccountId);
   const activeAccountId = accountId || selectedAccountId;
-  const activeMailbox = useAccountStore(s => s.activeMailbox);
+  // All Inboxes ('UNIFIED') is no folder of the account: its Inbox then.
+  const activeMailbox = useAccountStore(s => (s.activeMailbox === 'UNIFIED' ? 'INBOX' : s.activeMailbox));
   const billingProfile = useSettingsStore(s => s.billingProfile);
   const customCategories = useSettingsStore(s => s.customCategories);
   const isPremium = hasPremiumAccess(billingProfile);

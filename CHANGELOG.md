@@ -6,6 +6,7 @@
 - Fixed: on the phone, once a mail server had refused a password, "Retry" never asked the server again, so the account got no new mail until the password was typed again.
 - Fixed: Settings > Accounts said "Mail could not connect" with "Retry" when the account needed a password or a new sign-in. It now says so and leads there.
 - Fixed: on the phone, a Google or Outlook account whose sign-in was no longer stored failed on every check. It now asks you to sign in again.
+- Fixed: with All Inboxes open, Email Cleanup listed nothing and said "No emails in UNIFIED are sorted yet". It now shows the chosen account's Inbox.
 - Fixed: a saved view listed every email of a conversation as a row of its own. It now shows one row per conversation with its count, like the inbox, on the computer and the phone. Unfold or open it to see the whole conversation, your own replies too. The view's number still counts only the emails it finds.
 - Fixed: an email you wrote could show up many times in search and views, once for each time its draft was saved, and those copies did not open. Only the draft shows now, and once sent only the sent email. Copies already in your search go away by themselves when MailVault starts.
 - Fixed: on Gmail, and on every account whose drafts folder is not called "Drafts", a saved draft was missing from Drafts. A draft saved before this is still found by search, and moves to Drafts the next time it is saved.

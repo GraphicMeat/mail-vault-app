@@ -188,6 +188,15 @@ describe('Cleanup account reads', () => {
     const confirmation = screen.getByRole('alertdialog', { name: 'Save emails and delete them from the server?' });
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Save and delete from server', exact: true }));
   };
+
+  // All Inboxes is no folder of the account: nothing was ever listed ("No emails in UNIFIED are sorted yet").
+  it('lists the Inbox and acts on it while All Inboxes is open', async () => {
+    useMailStore.setState({ activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedFolder: 'INBOX' });
+    await archiveSelected();
+    await waitFor(() => expect(bulkOperationManager.start).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: expect.objectContaining({ mailbox: 'INBOX', keys: [42] }) })));
+  });
+
   const uncertain = 'Message identity is uncertain. Refresh the folder before trying again.';
 
   // The daemon refuses a uid it cannot tie to a message, and a folder the server
