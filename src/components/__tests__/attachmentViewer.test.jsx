@@ -130,6 +130,115 @@ describe('zoom', () => {
   });
 });
 
+describe('fit to window', () => {
+  // A window with real sizes, and a stage that answers where the scroll puts it.
+  let win;
+  let resized;
+  let spies;
+  beforeEach(() => {
+    win = { width: 1032, height: 832, scrollTop: 0 };
+    const isViewport = (el) => el.dataset?.testid === 'attachment-viewer-viewport';
+    spies = [
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function w() { return isViewport(this) ? win.width : 0; }),
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function h() { return isViewport(this) ? win.height : 0; }),
+      vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(() => win.scrollTop),
+      vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation((v) => { win.scrollTop = v; }),
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box() {
+        const top = this.dataset?.testid === 'attachment-viewer-stage' ? 16 - win.scrollTop : 0;
+        return { left: 0, top, width: 0, height: 0, right: 0, bottom: top };
+      }),
+    ];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb) { resized = cb; }
+      observe() {}
+      disconnect() {}
+    });
+  });
+  afterEach(() => { spies.forEach((s) => s.mockRestore()); vi.unstubAllGlobals(); });
+
+  const openPdf = async (sizes) => {
+    const doc = fakeDoc(sizes.map(() => ['Text']));
+    const getPage = doc.getPage;
+    doc.getPage = async (n) => ({
+      ...(await getPage(n)),
+      getViewport: ({ scale: s }) => ({ width: sizes[n - 1][0] * s, height: sizes[n - 1][1] * s, scale: s }),
+    });
+    pdf.open = vi.fn(async () => ({ doc, TextLayer: FakeTextLayer, destroy: vi.fn() }));
+    render(<AttachmentViewer kind="pdf" base64={PDF_B64} mime="application/pdf" alt="book.pdf" />);
+    await screen.findAllByTestId('attachment-pdf-page');
+    await act(async () => {});
+  };
+  const pageWidths = () => screen.getAllByTestId('attachment-pdf-page').map((p) => parseFloat(p.style.width));
+
+  it('fits the widest page of a PDF, not the first', async () => {
+    await openPdf([[400, 600], [800, 600], [400, 600]]);
+    await waitFor(() => expect(pageWidths()).toEqual([500, 1000, 500]));
+    fireEvent.click(screen.getByTestId('attachment-viewer-zoom-in'));
+    fireEvent.click(screen.getByTestId('attachment-viewer-fit'));
+    expect(Math.max(...pageWidths())).toBe(1000);
+    expect(screen.getByTestId('attachment-viewer-percent').textContent).toBe('125%');
+  });
+
+  it('fits again when the window changes size, until the reader zooms', async () => {
+    await openPdf([[400, 600], [800, 600]]);
+    win.width = 632;
+    act(() => resized());
+    expect(scale()).toBeCloseTo(0.75);
+    fireEvent.click(screen.getByTestId('attachment-viewer-zoom-in'));
+    win.width = 1032;
+    act(() => resized());
+    expect(scale()).toBeCloseTo(0.9375);
+  });
+
+  it('keeps the place in the document when it fits', async () => {
+    await openPdf([[800, 600], [800, 600]]);
+    expect(win.scrollTop).toBe(0);
+    win.scrollTop = 1000;
+    win.width = 632; // 125% -> 75%
+    act(() => resized());
+    expect(win.scrollTop).toBeCloseTo(600);
+  });
+
+  it('fits a picture that needs less than 10%, and does not grow it on zoom out', () => {
+    renderImage();
+    loadImage(20000, 1000);
+    expect(scale()).toBeCloseTo(0.05);
+    fireEvent.click(screen.getByTestId('attachment-viewer-zoom-out'));
+    expect(scale()).toBeCloseTo(0.05);
+  });
+
+  it('fits a picture that loads the moment it is shown', () => {
+    // A small file is decoded before React's passive effects run.
+    const load = ({ target }) => {
+      Object.defineProperty(target, 'naturalWidth', { value: 2000, configurable: true });
+      Object.defineProperty(target, 'naturalHeight', { value: 100, configurable: true });
+      target.dispatchEvent(new Event('load'));
+    };
+    function LoadsAtOnce({ children }) {
+      const ref = React.useRef(null);
+      React.useLayoutEffect(() => { load({ target: ref.current.querySelector('img') }); }, []);
+      return <div ref={ref}>{children}</div>;
+    }
+    render(<LoadsAtOnce><AttachmentViewer kind="image" base64={PNG_B64} mime="image/png" alt="photo.png" /></LoadsAtOnce>);
+    expect(scale()).toBeCloseTo(0.5);
+  });
+
+  it('keeps room for the scroll bar of a PDF, so the bar never changes the fit', async () => {
+    await openPdf([[800, 600]]);
+    expect(screen.getByTestId('attachment-viewer-viewport').className).toContain('[scrollbar-gutter:stable]');
+  });
+
+  it('forgets the zoom point of a step that changed nothing', () => {
+    renderImage();
+    loadImage(20000, 1000);
+    fireEvent.click(screen.getByTestId('attachment-viewer-zoom-out')); // already the smallest
+    win.scrollTop = 100;
+    fireEvent.click(screen.getByTestId('attachment-viewer-zoom-in'));
+    // The centre of the window (416) stays: (416 - 16 + 100) * 1.25 + 16 - 416.
+    expect(win.scrollTop).toBeCloseTo(225);
+  });
+});
+
 describe('hand tool', () => {
   const fakeScroll = (el) => {
     const pos = { left: 0, top: 0 };

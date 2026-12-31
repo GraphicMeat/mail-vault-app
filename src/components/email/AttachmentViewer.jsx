@@ -45,7 +45,6 @@ const COARSE_PIXELS = 4_000_000;
 const OCR_MAX_PIXELS = 8_000_000;
 const RERENDER_DELAY = 150;
 
-const clampScale = (s) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
 const pct = (v) => `${+(v * 100).toFixed(4)}%`;
 
 export function base64ToBytes(base64) {
@@ -399,23 +398,29 @@ export function AttachmentViewer({
   const cleanBase64 = useMemo(() => (base64 ? getCleanBase64(base64) : null), [base64]);
 
   // ---- zoom ----
-  const contentSize = kind === 'pdf' ? pdf?.sizes?.[0] : natural;
+  // Pages differ in size (a cover, then spreads): the widest one has to fit.
+  const contentSize = useMemo(() => (kind === 'pdf'
+    ? pdf?.sizes?.reduce((widest, size) => (size.width > widest.width ? size : widest))
+    : natural), [kind, pdf, natural]);
   const fitScale = useCallback(() => {
     const vp = viewportRef.current;
     if (!vp || !contentSize?.width || !contentSize?.height) return 1;
     const w = vp.clientWidth - PAD * 2;
     const h = vp.clientHeight - PAD * 2;
     if (w <= 0 || h <= 0) return 1;
-    return clampScale(kind === 'pdf'
+    return kind === 'pdf'
       ? Math.min(2, w / contentSize.width)
-      : Math.min(1, w / contentSize.width, h / contentSize.height));
+      : Math.min(1, w / contentSize.width, h / contentSize.height);
   }, [contentSize, kind]);
 
   const setScale = useCallback((next, anchor) => {
-    const clamped = clampScale(next);
+    // Content that fits only below MIN_SCALE can still be zoomed out to its fit.
+    const clamped = Math.min(MAX_SCALE, Math.max(Math.min(MIN_SCALE, fitScale()), next));
     const stage = stageRef.current;
     const vp = viewportRef.current;
-    if (stage && vp) {
+    if (clamped === committedScale.current) {
+      pendingAnchor.current = null; // nothing will move, so nothing would use it up
+    } else if (stage && vp) {
       const vpRect = vp.getBoundingClientRect();
       const clientX = anchor?.clientX ?? vpRect.left + vp.clientWidth / 2;
       const clientY = anchor?.clientY ?? vpRect.top + vp.clientHeight / 2;
@@ -435,7 +440,7 @@ export function AttachmentViewer({
     }
     scaleRef.current = clamped;
     setScaleState(clamped);
-  }, []);
+  }, [fitScale]);
 
   const zoomBy = useCallback((factor, anchor) => {
     userZoomed.current = true;
@@ -444,11 +449,11 @@ export function AttachmentViewer({
   const fit = useCallback(() => {
     userZoomed.current = false;
     pendingAnchor.current = null;
-    const s = fitScale();
-    scaleRef.current = s;
-    setScaleState(s);
-    setRenderScale(s);
-  }, [fitScale]);
+    // The line at the top of the window stays there.
+    const top = viewportRef.current?.getBoundingClientRect().top ?? 0;
+    setScale(fitScale(), { clientY: top + PAD });
+    setRenderScale(scaleRef.current);
+  }, [fitScale, setScale]);
   const actualSize = useCallback(() => {
     userZoomed.current = true;
     setScale(1);
@@ -669,7 +674,8 @@ export function AttachmentViewer({
     return null;
   };
 
-  useEffect(() => {
+  // Layout effect: a small picture can load before a passive one runs, which would wipe its size.
+  useLayoutEffect(() => {
     ocrRequested.current = new Set();
     setImageLines([]);
     setNatural(null);
@@ -820,7 +826,7 @@ export function AttachmentViewer({
       <div className="relative flex-1 min-h-0">
         <div
           ref={viewportRef}
-          className="attachment-viewer-viewport absolute inset-0 overflow-auto bg-mail-surface"
+          className={`attachment-viewer-viewport absolute inset-0 overflow-auto bg-mail-surface ${kind === 'pdf' ? '[scrollbar-gutter:stable]' : ''}`}
           data-testid="attachment-viewer-viewport"
           data-tool={effectiveTool}
           data-panning={panning || undefined}
