@@ -35,6 +35,12 @@ it('pins no smaller button on a foldable', () => {
   expect(buttons).toEqual([]);
 });
 
+// The ring is placed against its button. Left static, the reader's Close on an open foldable spread it
+// over the whole page: a finger on the list closed the mail.
+it('leaves no button of a foldable unpositioned', () => {
+  expect(read('src/styles/fold.css')).not.toMatch(/position: static/);
+});
+
 // Chevron, storage icon and Actions stand at the end of a row, two lines apart by 25pt: their rings
 // overlapped, and the last one painted took its neighbour's tap.
 it('gives the buttons of a list row targets that do not meet', () => {

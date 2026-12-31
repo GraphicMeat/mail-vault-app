@@ -229,7 +229,9 @@
   min-height: 44px;
 }
 :root[data-fold] [data-mail-reader] [data-fold-slot=rail-bottom-2] {
-  position: static;
+  /* Never static: its touch ring (touch.css) would then cover the whole page, the list too. */
+  position: relative;
+  inset: auto;
   width: 44px;
   height: 44px;
   background: transparent;

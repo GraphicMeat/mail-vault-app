@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on the open iPhone Duo, the list beside an open email did not scroll or take a tap: the first touch closed the email instead.
 - Fixed: on the phone, a notice that stays, such as a finished restore, could cover the last button of a settings page. The page now scrolls clear of it.
 - Fixed: on the phone, moving a folder always failed, and so did deleting a folder that is already in Trash. Both now work, and MailVault asks before it deletes one for good.
 - New: on the phone, folders of Outlook and Fastmail accounts can be created, renamed, moved and deleted.

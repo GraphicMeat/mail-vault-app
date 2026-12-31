@@ -1,6 +1,7 @@
 // npm run test:e2e:phone : a long conversation on the phone. Only the messages near the screen are
 // drawn (all of them held up the page, an open foldable's list beside it too), and a mail stays where
-// a finger scrolled it: the page used to put itself back on the open message.
+// a finger scrolled it: the page used to put itself back on the open message. A list beside it takes
+// the finger: the reader's Close once lay over all of it, and a touch there closed the mail.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { servePhone } from './phoneServer.js';
@@ -60,6 +61,28 @@ try {
     if (Math.abs(opened) > 2) failures.push(`${name}: the open message is ${opened}px from the top`);
     if (scrolled - start < 300) failures.push(`${name}: the finger did not scroll the mail (${start} to ${scrolled})`);
     if (Math.abs(after - scrolled) > 2) failures.push(`${name}: the mail went from ${scrolled} to ${after} by itself`);
+    const list = page.locator('[data-mail-list] .overflow-y-auto').first();
+    if (await list.isVisible()) {
+      const { x: left, width } = await list.boundingBox();
+      const finger = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: left + width / 2, y }] });
+      await finger('touchStart', size.height * 0.7);
+      for (let step = 1; step <= 10; step++) await finger('touchMove', size.height * (0.7 - 0.03 * step));
+      await finger('touchEnd');
+      await page.waitForTimeout(500);
+      const moved = await list.evaluate((el) => el.scrollTop);
+      if (moved < 100) failures.push(`${name}: the list did not follow the finger (${moved})`);
+      if (!await reader.isVisible()) failures.push(`${name}: a finger on the list closed the conversation`);
+      await list.evaluate((el) => { el.scrollTop = 0; });
+      await page.waitForTimeout(300);
+      // From the conversation, then from a single mail.
+      for (const subject of ['Message 3', 'Message 5']) {
+        const row = page.getByTestId('email-row').filter({ hasText: subject }).first();
+        const at = await row.boundingBox();
+        await page.touchscreen.tap(at.x + at.width / 3, at.y + at.height / 2);
+        await page.locator('[data-mail-reader]').getByText(subject).first().waitFor({ timeout: 3000 })
+          .catch(() => failures.push(`${name}: a tap on ${subject} did not open it`));
+      }
+    }
     if (process.env.MV_SHOTS) await page.screenshot({ path: `${process.env.MV_SHOTS}/phone-thread-${name}.png` });
     await page.close();
   };
