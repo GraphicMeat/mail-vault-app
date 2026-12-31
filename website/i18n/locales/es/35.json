@@ -156,8 +156,5 @@
   "4b1db073dc4a": "Importación de PST, OLM y Thunderbird con Premium; importación de MBOX; sin Exchange",
   "f92016dd6fc1": "<strong>Importación de PST y Exchange</strong>: si tienes archivos PST de Outlook o necesitas archivar directamente desde un servidor Exchange, MailStore admite esos orígenes gratis. MailVault importa archivos PST solo con Premium, y se conecta por IMAP o Microsoft Graph en lugar de archivar directamente desde un servidor Exchange.",
   "f26bbd24f584": "Si necesitas funciones de cumplimiento normativo para una empresa, lee <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">alternativas a MailStore Server</a>. Si tu correo antiguo está en archivos PST, MailVault Premium importa su correo, y MailStore Home en Windows los lee gratis. Para archivar correo personal en un Mac, MailVault cumple, y la app básica es gratuita.",
-  "af5cd88ef23b": "Si usas MailVault en el móvil, configúralo escaneando el código que aparece en tu ordenador. Tus grupos vienen contigo: el orden, las cuentas, el color, el emoji y cuáles están plegados.",
-  "a59b01f71503": "Todo lo de Gratis, más estas 22 funciones. Selecciona una para ver cómo funciona.",
-  "ccb73661aa3d": "Las 22 funciones Premium ↓",
-  "d7c6667a0f51": "Las mismas 22 funciones que verás en la bienvenida de la app. Abre una función para explorarla."
+  "af5cd88ef23b": "Si usas MailVault en el móvil, configúralo escaneando el código que aparece en tu ordenador. Tus grupos vienen contigo: el orden, las cuentas, el color, el emoji y cuáles están plegados."
 }

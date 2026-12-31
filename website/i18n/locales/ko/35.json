@@ -156,8 +156,5 @@
   "4b1db073dc4a": "PST·OLM·Thunderbird 가져오기는 Premium, MBOX 가져오기 지원, Exchange 미지원",
   "f92016dd6fc1": "<strong>PST 및 Exchange 가져오기</strong>: Outlook PST 파일이 있거나 Exchange 서버에서 직접 보관해야 한다면, MailStore는 이 원본들을 무료로 지원합니다. MailVault는 PST 파일을 Premium에서만 가져오며, Exchange 서버에서 직접 보관하는 대신 IMAP 또는 Microsoft Graph로 연결합니다.",
   "f26bbd24f584": "기업용 규정 준수 기능이 필요하다면 <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 대안</a>을 읽어 보십시오. 오래된 메일이 PST 파일에 있다면 MailVault Premium이 그 메일을 가져오고, Windows의 MailStore Home은 무료로 읽습니다. Mac에서 개인 메일을 보관하는 용도라면 MailVault로 충분하며, 기본 앱은 무료입니다.",
-  "af5cd88ef23b": "휴대폰에서도 MailVault를 쓴다면, 컴퓨터에 나오는 코드를 스캔해서 설정하세요. 그룹도 함께 넘어옵니다. 순서, 소속 계정, 색상, 이모지, 어떤 그룹을 접어 두었는지까지요.",
-  "a59b01f71503": "무료의 모든 기능에 더해 아래 22가지 기능. 하나를 골라 작동 방식을 보십시오.",
-  "ccb73661aa3d": "Premium 기능 22개 전체 ↓",
-  "d7c6667a0f51": "앱 온보딩에서 보는 것과 같은 22가지 기능입니다. 기능을 열어 살펴보십시오."
+  "af5cd88ef23b": "휴대폰에서도 MailVault를 쓴다면, 컴퓨터에 나오는 코드를 스캔해서 설정하세요. 그룹도 함께 넘어옵니다. 순서, 소속 계정, 색상, 이모지, 어떤 그룹을 접어 두었는지까지요."
 }

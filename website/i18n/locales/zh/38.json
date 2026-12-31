@@ -54,5 +54,13 @@
   "31082e6d976c": "Google 限制一个账户每天可以下载的邮件量。MailVault 使用 IMAP，这种方式下所有应用加起来每天大约 2,500 MB。超过后，Google 会封锁账户 1 到 24 小时。 MailVault 会暂停备份并告诉你。自动备份每小时重试一次。手动备份需要你自己重新开始。两者都会从停下的地方继续，所以较大的邮箱需要好几天。Google 列出了当前限制。",
   "6b49c0201bc3": "你的电脑上没有拼写词典。请安装你所用语言的词典，然后重新启动 MailVault。英语词典的安装命令： Debian、Ubuntu、Mint：sudo apt install hunspell-en-us Fedora：sudo dnf install hunspell-en Arch、Manjaro：sudo pacman -S hunspell-en_us openSUSE：sudo zypper install myspell-en_US Snap 版本不能使用这些词典，它有自带的词典。如果它提示没有词典，请安装 .deb 版本。",
   "2bad6516f68f": "MailVault 尝试了多个服务器，也尝试了你的邮件服务器，但都没有响应。公司网络或 VPN 可能会拦截它们。点击重新检查，或换一个网络试试。已保存的邮件仍能打开。 如果只有一个邮件服务器被拦截，MailVault 会显示服务器名称和端口。请把这两项告诉管理网络的人。",
-  "25b968ded1ac": "你的密码是正确的，但 Outlook.com 中没有开启 IMAP。这时服务器会回复：User is authenticated but not connected. 用同一个账户登录网页版 Outlook，打开转发和 IMAP。 开启允许设备和应用使用 IMAP，然后保存。 在 MailVault 中重新登录。 或者在连接方式中选择 Microsoft Graph，它不需要这项设置。"
+  "25b968ded1ac": "你的密码是正确的，但 Outlook.com 中没有开启 IMAP。这时服务器会回复：User is authenticated but not connected. 用同一个账户登录网页版 Outlook，打开转发和 IMAP。 开启允许设备和应用使用 IMAP，然后保存。 在 MailVault 中重新登录。 或者在连接方式中选择 Microsoft Graph，它不需要这项设置。",
+  "3d3481711e68": "<strong>只有在可证明的归档中，它才会锁定邮件。</strong>使用 Premium 时，处于归档模式的账户可以为备份文件夹保留日志。这样 MailVault 不会在期限之前删除其中的任何内容，检查时会逐一指出被改动或缺失的邮件。拥有电脑全部权限的人仍然可以删除文件。在德国，这对税务记录很重要：联邦税务顾问公会<a href=\"https://www.bstbk.de/downloads/bstbk/steuerrecht-und-rechnungslegung/fachinfos/BStBK_FAQ_allgemein_digitale_Aufbewahrung_end.pdf\" target=\"_blank\" rel=\"noopener\">指出，仅以普通文件保存是不够的</a>，还需要其他保护措施。请向税务顾问确认你需要哪些措施。",
+  "9e1f59063e40": "<strong>只有在可证明的归档中，它才会计算保存期限。</strong>你可以在那里为账户和单个文件夹设置年数。MailVault 不会建议期限。期限结束后，邮件会列出来，在你确认之前不会删除任何内容。如果不使用这种归档，请不要对存有记录的邮箱使用清理规则。",
+  "f534bab7b61f": "<strong>只有设置了密码，它才会加密保存的文件。</strong>可证明的归档可以设置密码：备份文件夹中的每封邮件都会成为单独的加密文件。保存在电脑上的邮件不会加密。它们可能包含健康数据。请为电脑和备份硬盘开启 FileVault 或 BitLocker 等磁盘加密，并为每个人设置单独的登录账户。",
+  "d8b6fd9c0e1d": "包含免费版的全部功能，另加这 23 项功能。选择一项，看看它如何运作。",
+  "1b4741602fde": "全部 23 项 Premium 功能 ↓",
+  "771f5c0c8277": "与应用新手引导中相同的 23 项功能。打开一项功能来了解它。",
+  "e28afd7d430d": "可证明的归档",
+  "3d6d14df5764": "日志可显示归档邮件是否被改动或移除；期限之前不删除任何内容；可选密码；可为审计人员导出。"
 }

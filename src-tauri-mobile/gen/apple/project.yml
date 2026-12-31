@@ -63,8 +63,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 2.28.2
-        CFBundleVersion: "2280200"
+        CFBundleShortVersionString: 2.29.0
+        CFBundleVersion: "2290000"
         ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: mailvault-mobile_iOS/mailvault-mobile_iOS.entitlements

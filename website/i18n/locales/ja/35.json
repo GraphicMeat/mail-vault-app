@@ -156,8 +156,5 @@
   "4b1db073dc4a": "PST・OLM・ThunderbirdのインポートはPremium。MBOXインポートに対応。Exchangeは非対応",
   "f92016dd6fc1": "<strong>PSTとExchangeの読み込み</strong>：OutlookのPSTファイルがある場合や、Exchangeサーバーから直接アーカイブする必要がある場合、MailStoreはこれらの取り込み元に無料で対応しています。MailVaultがPSTファイルを読み込めるのはPremiumのみで、Exchangeサーバーから直接アーカイブする代わりに、IMAPまたはMicrosoft Graphで接続します。",
   "f26bbd24f584": "企業向けのコンプライアンス機能が必要な場合は、<a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Serverの代替</a>をご覧ください。古いメールがPSTファイルにある場合、MailVault Premiumならそのメールを読み込めます。WindowsのMailStore Homeなら無料で読み込めます。Macでの個人のメールのアーカイブなら、MailVaultで足ります。基本のアプリは無料です。",
-  "af5cd88ef23b": "スマートフォンでも MailVault を使っているなら、パソコンに表示されるコードを読み取って設定してください。グループもそのまま引き継がれます。順番、メンバー、色、絵文字、どれを折りたたんでいるかまで。",
-  "a59b01f71503": "無料版のすべてに加えて、次の 22 の機能。選ぶと仕組みを確認できます。",
-  "ccb73661aa3d": "Premium の全 22 機能 ↓",
-  "d7c6667a0f51": "アプリのオンボーディングにあるのと同じ 22 の機能です。機能を開いて詳しく見てください。"
+  "af5cd88ef23b": "スマートフォンでも MailVault を使っているなら、パソコンに表示されるコードを読み取って設定してください。グループもそのまま引き継がれます。順番、メンバー、色、絵文字、どれを折りたたんでいるかまで。"
 }
