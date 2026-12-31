@@ -807,6 +807,11 @@ fn with_ready_index<T>(
     }
 }
 
+/// `query::hits_at`, or why the index cannot answer.
+pub(crate) fn hits_at(st: &SearchIndexState, account: &str, messages: &[(String, u32)]) -> Result<Result<Vec<core::query::SearchHit>, &'static str>, String> {
+    with_ready_index(st, |conn| core::query::hits_at(conn, account, messages))
+}
+
 /// How many indexed messages there are, over every account: the `N` the
 /// view builder weighs a word's document frequency against.
 pub(crate) fn total_docs(st: &SearchIndexState) -> Result<Result<u64, &'static str>, String> {

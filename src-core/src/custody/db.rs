@@ -122,6 +122,18 @@ CREATE INDEX IF NOT EXISTS message_addr_addr ON message_addr(address, sort_ms DE
 pub const ROW_IDENTITY_CURSOR_HEADER_CACHE: &str = "row_identity_cursor.header_cache";
 pub const ROW_IDENTITY_CURSOR_VAULT_ENTRIES: &str = "row_identity_cursor.vault_entries";
 
+/// Looks a cached header up by its own Message-ID, and by the message it
+/// answers (`cache::conversations`). Indexes only, made outside
+/// `schema_version` on purpose: an older app reads and writes the file with
+/// them, and a new version number would lock it out of its own store.
+fn thread_indexes() -> String {
+    use super::cache::{MESSAGE_ID_SQL, REPLY_TO_SQL};
+    format!(
+        "CREATE INDEX IF NOT EXISTS header_cache_message_id ON header_cache(account_id, {MESSAGE_ID_SQL});
+         CREATE INDEX IF NOT EXISTS header_cache_reply_to ON header_cache(account_id, {REPLY_TO_SQL});"
+    )
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// Not a database this build can read. The file is left as it is: its
@@ -211,6 +223,7 @@ fn migrate(conn: &Connection) -> Result<(), OpenError> {
         ))
         .map_err(sql)?;
     }
+    conn.execute_batch(&thread_indexes()).map_err(sql)?;
     Ok(())
 }
 

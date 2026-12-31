@@ -6,6 +6,7 @@
 import { buildThreads } from '../../utils/emailParser';
 import { mergesSentIntoThreads } from '../../utils/sentFolder';
 import { selectionKey, resolveEmailLocation } from './unifiedHelpers';
+import { registeredContainers } from '../messageRows';
 import { promoteOpenEmail, refreshSelectedThread } from './readerThread';
 import { useSettingsStore } from '../settingsStore';
 import { useViewHideStore } from '../viewHideStore';
@@ -215,7 +216,11 @@ export const createSelectionSlice = (set, get) => ({
     // threads the same way. Not getThreads(): its memo
     // key carries neither account nor mailbox, and a count is not worth
     // trusting to that.
-    const threads = buildThreads(mergesSentIntoThreads(get()) ? get().getChatEmails() : sortedEmails);
+    // A saved view threads its own rows, which no list of this store holds.
+    const found = registeredContainers().find(container => container.name === 'searchRows');
+    const view = found?.store.getState();
+    const threads = buildThreads(view?.searchActive && view.searchThreadRows ? found.rows(view)
+      : mergesSentIntoThreads(get()) ? get().getChatEmails() : sortedEmails);
     // `sortedEmails` is the paginated render window; the selection is not
     // bound to it — the bulk modal resolves a date range against the whole
     // sidecar cache (BulkOperationsModal's `cachedRows`), so it can select

@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useSelectionStore } from "../stores/selectionStore";
 import { useMessageListStore } from "../stores/messageListStore";
 import { useSearchStore } from "../stores/searchStore";
+import { searchedRows } from "../stores/searchRows";
 import { MoveToFolderDropdown } from "./MoveToFolderDropdown";
 import { SnoozePicker } from "./SnoozePicker";
 import { phonePurgeClause, serverDeleteClause, describeReaderDelete, describeVaultRemoval } from "../utils/custodyCopy";
@@ -46,7 +47,7 @@ function loadedRows() {
     ...(s.emails || []),
     ...(s.localEmails || []),
     ...(s.sentEmails || []),
-    ...(useSearchStore.getState().searchResults || []),
+    ...searchedRows(useSearchStore.getState()),
   ];
 }
 
@@ -77,7 +78,7 @@ export function SelectionActionBar() {
   // read the selection as unresolvable and greyed out mark read/unread,
   // delete from server and delete everywhere over a selection the user had
   // just made.
-  const searchResults = useSearchStore((s) => s.searchResults);
+  const searchResults = useSearchStore(searchedRows);
   const backupScan = useBackupScan();
 
   // Which confirm was requested ('server', 'everywhere' or 'unarchive'), as

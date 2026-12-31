@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { buildThreads, reconcileThreads } from '../../utils/emailParser';
 
-export function useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint, searchActive, activeViewId, viewMode, threadMode, emailRowHighlight, syncSelectedThread }) {
+export function useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint, foundRows, viewMode, threadMode, emailRowHighlight, syncSelectedThread }) {
   // Deferred threading — buildThreads(17k+) is too slow for synchronous render.
   // Show flat list instantly, then compute threads in background and re-render.
   const threadCache = useRef({ fingerprint: '', threads: new Map() });
@@ -11,10 +11,10 @@ export function useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint
   useEffect(() => {
     // Flat mode still builds threads when the marking mode needs them: they
     // answer "which rows are siblings", never "which rows group".
-    // Not inside a saved view either: its rows are not the folder's, and the
+    // Not over a search's hits, nor a view still running (`foundRows`): the
     // folder's threads must not re-read (add to, drop from) a thread opened
-    // there. While the view runs, the list shows its loading state anyway.
-    if (isExplorer || !mergedEmails || searchActive || activeViewId || (threadMode === 'flat' && emailRowHighlight !== 'selection')) {
+    // there. A view that has its rows is threaded over them.
+    if (isExplorer || !mergedEmails || foundRows || (threadMode === 'flat' && emailRowHighlight !== 'selection')) {
       setDeferredThreads(null);
       return;
     }
@@ -42,7 +42,7 @@ export function useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint
     }, 0);
 
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [isExplorer, mergedEmails, threadFingerprint, searchActive, activeViewId, viewMode, threadMode, emailRowHighlight, syncSelectedThread]);
+  }, [isExplorer, mergedEmails, threadFingerprint, foundRows, viewMode, threadMode, emailRowHighlight, syncSelectedThread]);
 
   // Mail that came into the list is not in its rows until the threads are built again.
   const threadsBehind = !!deferredThreads && (threadCache.current.emails?.length ?? 0) < (mergedEmails?.length ?? 0);

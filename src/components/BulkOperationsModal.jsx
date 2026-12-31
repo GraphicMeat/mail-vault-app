@@ -6,6 +6,7 @@ import { X, Archive, ArchiveRestore, Trash2, ArrowRight, ArrowLeft, AlertTriangl
 import { useMessageListStore } from '../stores/messageListStore';
 import { useMailStore } from '../stores/mailStore';
 import { useSearchStore } from '../stores/searchStore';
+import { searchedRows } from '../stores/searchRows';
 import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import * as db from '../services/db';
 import { vaultClause } from '../utils/custodyCopy';
@@ -141,7 +142,7 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
   const serverEmails = useMessageListStore(s => s.emails);
   const localEmails = useMessageListStore(s => s.localEmails);
   const sentEmails = useMessageListStore(s => s.sentEmails);
-  const searchResults = useSearchStore(s => s.searchResults);
+  const searchResults = useSearchStore(searchedRows);
   const activeAccountId = useMessageListStore(s => s.activeAccountId);
   const activeMailbox = useMessageListStore(s => s.activeMailbox);
   const viewMode = useMessageListStore(s => s.viewMode);

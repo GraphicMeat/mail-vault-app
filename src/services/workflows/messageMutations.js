@@ -159,8 +159,8 @@ export async function reloadListInView() {
 // better copy wherever both exist, and the maps built from these pools keep
 // either the first or the last entry depending on the site.
 async function _searchRows() {
-  const { useSearchStore } = await import('../../stores/searchStore');
-  return useSearchStore.getState().searchResults || [];
+  const [{ useSearchStore }, { searchedRows }] = await Promise.all([import('../../stores/searchStore'), import('../../stores/searchRows')]);
+  return searchedRows(useSearchStore.getState());
 }
 
 // One message as the custody store keeps it. `local_index_append` upserts by

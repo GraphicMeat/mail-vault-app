@@ -75,7 +75,7 @@ export function useThreadedDisplay({ displayEmails, searchActive, deferredThread
           // part of what you unfold, as in classic rows.
           const ordered = threadSortOrder === 'newest-first' ? [...thread.emails].reverse() : thread.emails;
           for (const email of ordered) {
-            if (visibleOnly && !email._fromSentFolder && !freshByKey.has(emailKey(email))) continue;
+            if (visibleOnly && !email._fromSentFolder && !email._contextOnly && !freshByKey.has(emailKey(email))) continue;
             rows.push({ type: 'thread-member', email, threadId: thread.threadId });
           }
         }

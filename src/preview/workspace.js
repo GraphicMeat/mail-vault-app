@@ -3,6 +3,7 @@ import { oauthSignIn, cancelOAuth } from '../mobile/oauth';
 import {useMailStore as mail} from '../stores/mailStore';
 import {useSettingsStore as settings} from '../stores/settingsStore';
 import {useSearchStore as search} from '../stores/searchStore';
+import {searchedRows} from '../stores/searchRows';
 import {emailKey,emailScopeKey,selectionKey,vaultKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
 import {deriveArchivedUnion,setArchivedGroup} from '../stores/slices/messageListSlice';
 import {hydrateInlineImages} from '../services/attachmentUtils';
@@ -41,7 +42,7 @@ const current=mail.getState;
 const set=mail.setState;
 const fail=error=>set({error:error.message||String(error),loading:false,loadingMore:false});
 const keyOf=row=>selectionKey(row,current());
-const allRows=()=>[...current().emails,...current().localEmails,...current().sentEmails,...search.getState().searchResults];
+const allRows=()=>[...current().emails,...current().localEmails,...current().sentEmails,...searchedRows(search.getState())];
 // The open message too: one opened by its place (Insights, Notes to Self) is in no list.
 const lookup=key=>[...allRows(),current().selectedEmail].find(row=>row&&keyOf(row)===String(key));
 // `asked`: when the server was asked for the folders on screen; 0 = not yet (they were just opened).
@@ -68,7 +69,7 @@ async function loadArchived(pairs){
 // The ids of the folders on screen: the list's, the Sent mail threaded with it, a search's or a view's.
 function archivedOnScreen(){
   const pairs=new Map(pages.map(p=>[JSON.stringify([p.account.id,p.folder]),[p.account.id,p.folder]]));
-  for(const r of [...current().sentEmails,...search.getState().searchResults])pairs.set(JSON.stringify([r._accountId,r._mailbox]),[r._accountId,r._mailbox]);
+  for(const r of [...current().sentEmails,...searchedRows(search.getState())])pairs.set(JSON.stringify([r._accountId,r._mailbox]),[r._accountId,r._mailbox]);
   return [...pairs.values()];
 }
 function showArchived(){
@@ -518,7 +519,7 @@ async function selectEmail(key,source,mailbox,location,clicked){
   }
 }
 function bindSearch(){
-  search.subscribe((next,prev)=>{if(next.searchResults!==prev.searchResults)void showFound(next.searchResults)});
+  search.subscribe((next,prev)=>{if(next.searchResults!==prev.searchResults||next.searchThreadRows!==prev.searchThreadRows)void showFound(searchedRows(next))});
   const {clearSearch:clear,performSearch:desktop}=search.getState();
   // The search asking servers now. A new one, or a cancel, ends its folder searches at once.
   let asking=null;

@@ -415,6 +415,16 @@ it('views.evaluate names the messages waiting for their Undo', async () => {
   ids.forEach(id => hidden.delete(id));
 });
 
+it('views.evaluate brings the rest of the conversations of a saved view\'s rows', async () => {
+  rpc.mockResolvedValueOnce({ available: true, rows: [{ accountId: 'a', folder: 'INBOX', uid: 3, dateMs: 1 }, { accountId: 'a', folder: 'Sent', uid: 3, dateMs: 1 }], total: 2, cursor: null });
+  rpc.mockResolvedValueOnce({ rows: [{ accountId: 'a', folder: 'Sent', uid: 5, dateMs: 2, messageId: '<m@x>', references: ['<r@x>'] }, { accountId: 'a', folder: 'INBOX', uid: 7, dateMs: 2 }] });
+  hidden.add(rowId('a', 'INBOX', 7));
+  const reply = await daemonCall('views.evaluate', { viewId: 'v', accounts: [{ accountId: 'a', address: 'me@x' }] });
+  hidden.delete(rowId('a', 'INBOX', 7));
+  expect(rpc).toHaveBeenLastCalledWith('mobile.views.conversations', { messages: { a: { INBOX: [3], Sent: [3] } } });
+  expect(reply.threadRows).toEqual([expect.objectContaining({ _accountId: 'a', _accountEmail: 'me@x', _mailbox: 'Sent', uid: 5, references: ['<r@x>'] })]);
+});
+
 it('views.evaluate passes a sidebar folder\'s targets on to narrow the view', async () => {
   rpc.mockResolvedValueOnce({ available: true, rows: [], total: 0, cursor: null });
   await daemonCall('views.evaluate', { viewId: 'v', accounts: [{ accountId: 'a', address: 'me@x' }], folder: { a: 'Trash' } });

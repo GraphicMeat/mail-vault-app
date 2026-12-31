@@ -111,6 +111,40 @@ fn the_starters_are_there_once_and_the_list_round_trips() {
     assert!(e.rpc("mobile.views.save", json!({ "view": { "id": "v2", "name": "  ", "icon": "tag", "position": 0, "builtin": null, "def": {} } })).is_err());
 }
 
+/// The list's threads in a view: your reply in Sent, a mail the view does not find, no Trash.
+#[test]
+fn a_views_conversations_reach_into_other_folders() {
+    let (_tmp, e) = seeded_then(
+        &[("a", "imap"), ("b", "imap")],
+        &[("a", "INBOX", None), ("a", "Sent", Some("\\Sent")), ("a", "All", None), ("a", "Trash", Some("\\Trash")), ("b", "INBOX", None)],
+        &[
+            ("a", "INBOX", 1, "Audit", "vida@vmi.test", 5, true, false, false, "<ask@x>"),
+            ("a", "Sent", 1, "Re: Audit", "a@example.test", 4, true, false, false, "<mine@x>"),
+            ("a", "All", 8, "Re: Audit", "a@example.test", 4, true, false, false, "<mine@x>"),
+            ("a", "All", 9, "Audit", "vida@vmi.test", 5, true, false, false, "<ask@x>"),
+            ("a", "INBOX", 2, "Re: Audit", "else@other.test", 3, false, false, false, "<answer@x>"),
+            ("a", "Trash", 3, "Re: Audit", "vida@vmi.test", 2, true, false, false, "<binned@x>"),
+            ("a", "INBOX", 4, "Audit", "vida@vmi.test", 1, true, false, false, "<alone@x>"),
+            ("b", "INBOX", 5, "Re: Audit", "vida@vmi.test", 1, true, false, false, "<theirs@x>"),
+        ],
+        |c| {
+            for (id, refs) in [("<mine@x>", r#"["<ask@x>"]"#), ("<answer@x>", r#"["<ask@x>","<mine@x>"]"#), ("<binned@x>", r#"["<ask@x>"]"#), ("<theirs@x>", r#"["<ask@x>"]"#)] {
+                c.execute("UPDATE messages SET thread_json = '{\"references\":' || ?2 || '}' WHERE message_id = ?1", (id, refs)).unwrap();
+            }
+        },
+    );
+    let mates = |messages: Value| {
+        let r = e.rpc("mobile.views.conversations", json!({ "messages": messages })).unwrap();
+        let mut at: Vec<(String, i64)> = r["rows"].as_array().unwrap().iter().map(|r| (r["folder"].as_str().unwrap().into(), r["uid"].as_i64().unwrap())).collect();
+        at.sort();
+        at
+    };
+    let at = |f: &str, u: i64| (f.to_string(), u);
+    assert_eq!(mates(json!({ "a": { "INBOX": [1, 4] } })), [at("INBOX", 2), at("Sent", 1)]);
+    assert_eq!(mates(json!({ "a": { "INBOX": [2] } })), [at("INBOX", 1), at("Sent", 1)]);
+    assert_eq!(mates(json!({ "a": { "INBOX": [4] } })), []);
+}
+
 #[test]
 fn without_premium_a_fourth_view_of_your_own_is_refused_but_an_edit_is_not() {
     let (_tmp, e) = sample();

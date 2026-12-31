@@ -179,13 +179,14 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
     /// through the same snapshot and the same `finalize`: custody glyphs, backup
     /// state and the copy-per-message rules are all in there, and a second
     /// render path would have to re-derive every one of them.
-    showRows: (allRows) => {
+    /// `threadRows`: the rest of their conversations (`searchThreadRows`).
+    showRows: (allRows, threadRows = null) => {
       const mail = useMailStore.getState();
       // The index reads the vault, and a message deleted this session keeps its
       // vault copy until a sync prunes it (or for good, when archived). The
       // tombstones the delete wrote are what the mail list already hides it by.
       const tombstones = mail.deleteTombstones;
-      const kept = tombstones?.size ? allRows.filter(row => !tombstones.has(emailKey(row))) : allRows;
+      const present = rows => (tombstones?.size && rows ? rows.filter(row => !tombstones.has(emailKey(row))) : rows);
       const searchSnapshot = {
         backedUpKeys: mail.backedUpKeys,
         backedUpScopes: mail.backedUpScopes,
@@ -212,7 +213,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         searchDurationMs: null,
         searchSearched: null,
         searchLaneMs: null,
-        ...searchRows.showRows(kept, searchSnapshot),
+        ...searchRows.showRows(present(allRows), searchSnapshot, present(threadRows)),
       });
     },
 
@@ -345,6 +346,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         searchGeneration: runGeneration,
         activeSearchId: null,
         searchViewDefinition: null,
+        searchThreadRows: null,
         lastSequence: 0,
         searchSnapshot,
         searchLive: !recordHistory,
@@ -498,10 +500,10 @@ const stamped = row => !!((row?._accountId || row?._srcAccountId) && row._mailbo
 registerRows({
   name: 'searchRows',
   store: useSearchStore,
-  fields: ['searchResults', 'indexedSearchRows', 'searchRowsOutsideIndex'],
+  fields: ['searchResults', 'indexedSearchRows', 'searchRowsOutsideIndex', 'searchThreadRows'],
   rank: 50,
-  rows: state => state.searchResults.filter(stamped),
-  held: state => state.searchResults.filter(stamped),
+  rows: state => searchRows.heldRows(state.searchResults, state.searchThreadRows).filter(stamped),
+  held: state => searchRows.heldRows(state.searchResults, state.searchThreadRows).filter(stamped),
   mapRows: (state, ctx) => searchRows.mapRows(state, row => {
     const key = stamped(row) ? ctx.hit(row) : null;
     return key === null ? row : ctx.mapRow(row, key);

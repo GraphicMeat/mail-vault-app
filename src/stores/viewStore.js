@@ -501,7 +501,7 @@ export const useViewStore = create((set, get) => ({
       moreCursor: reply.cursor ?? null,
       ...(typeof reply.total === 'number' && !targets && !unreadOnly() ? { counts: { ...state.counts, [id]: reply.total } } : {}),
     }));
-    useSearchStore.getState().showRows(rows);
+    useSearchStore.getState().showRows(rows, reply.threadRows || []);
     if (writing) void writing.then(() => (mine === runGeneration ? get().refreshOpenView() : false));
     // The badge beside every view is only true as of its last count, and
     // opening one is the moment a person looks at them.
@@ -532,8 +532,8 @@ export const useViewStore = create((set, get) => ({
       const writing = vaultWrites();
       if (writing) await writing;
       if (!current()) return false;
-      const shown = useSearchStore.getState().searchResults;
-      const found = [];
+      const { searchResults: shown, searchThreadRows: shownThreads } = useSearchStore.getState();
+      const [found, threadRows] = [[], []];
       let reply;
       // The daemon answers a run in pages, however many rows it is asked for.
       do {
@@ -549,6 +549,7 @@ export const useViewStore = create((set, get) => ({
         }
         if (!current() || !reply?.available) return false;
         found.push(...(reply.rows || []));
+        threadRows.push(...(reply.threadRows || []));
       } while (reply.cursor && reply.rows?.length && found.length < listed());
       const rows = withKeptRows(found);
       await loadGroupValues(get().views.find(saved => saved.id === id)?.def, rows);
@@ -557,7 +558,8 @@ export const useViewStore = create((set, get) => ({
       totalGuessed = false;
       set({ foundTotal: reply.total ?? rows.length, moreCursor: reply.cursor ?? null, activeFolderKey });
       // A flag set while this ran is newer than the answer.
-      useSearchStore.getState().showRows(rebaseFlags(shown, useSearchStore.getState().searchResults, rows, useMailStore.getState()));
+      const [now, mail] = [useSearchStore.getState(), useMailStore.getState()];
+      now.showRows(rebaseFlags(shown, now.searchResults, rows, mail), rebaseFlags(shownThreads, now.searchThreadRows, threadRows, mail));
       return true;
     } finally {
       if (run === refreshRun && get().refiltering) set({ refiltering: false });
@@ -581,11 +583,13 @@ export const useViewStore = create((set, get) => ({
       if (!current() || !reply?.available) return false;
       await loadGroupValues(get().views.find(saved => saved.id === id)?.def, reply.rows || []);
       if (!current()) return false;
-      const listed = useSearchStore.getState().searchResults;
+      const { searchResults: listed, searchThreadRows } = useSearchStore.getState();
       const known = new Set(listed.map(emailKey));
       const next = (reply.rows || []).filter(row => !known.has(emailKey(row)));
       set({ moreCursor: reply.cursor ?? null, foundTotal: reply.total ?? get().foundTotal });
-      if (next.length) useSearchStore.getState().showRows([...listed, ...next]);
+      if (next.length) {
+        useSearchStore.getState().showRows([...listed, ...next], [...(searchThreadRows || []), ...(reply.threadRows || [])]);
+      }
       return true;
     } catch (error) {
       console.warn('[views] could not load more of the view:', error?.message || error);

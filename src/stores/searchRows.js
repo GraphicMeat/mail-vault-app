@@ -15,6 +15,16 @@ import { normalizeMessageId } from '../utils/emailParser';
 import { isBackedUp } from '../components/email/MessageStateIcon';
 import { annotateRowAlerts } from '../services/rowVerdicts';
 
+const messageKey = row => {
+  const mid = normalizeMessageId(row.messageId);
+  return mid ? `${row._accountId || row._srcAccountId || ''}|${mid}` : null;
+};
+// The same lists give the same array: the list's threads are kept by its identity.
+const memoOne = make => {
+  let last = null;
+  return (a, b) => (last && last.a === a && last.b === b ? last : (last = { a, b, made: make(a, b) })).made;
+};
+
 // Merge incremental daemon rows without losing the existing custody/location
 // preference rules.
 export function finalize(allResults, scan = {}) {
@@ -48,8 +58,7 @@ export function finalize(allResults, scan = {}) {
   const vouched = (e) => isBackedUp(e, scan) === true;
   let unkeyed = 0;
   const perMessage = dedupe(perCopy, e => {
-    const mid = normalizeMessageId(e.messageId);
-    return mid ? `${e._accountId || e._srcAccountId || ''}|${mid}` : `#${unkeyed++}`;
+    return messageKey(e) ?? `#${unkeyed++}`;
   }, (e, existing) => (vouched(e) !== vouched(existing)
     ? vouched(e)
     : e._mailbox === preferMailbox && existing._mailbox !== preferMailbox));
@@ -76,6 +85,9 @@ export const emptyRows = () => ({
   indexedSearchRows: {},
   searchRowsOutsideIndex: [],
   excludedSearchCopies: new Set(),
+  // The rest of the conversations a saved view's rows belong to (your replies, mail the view does
+  // not find), or null when no view is listed. Context: threaded with the rows, never listed or counted.
+  searchThreadRows: null,
 });
 
 const poolRows = ({ indexedSearchRows, searchRowsOutsideIndex }) => [
@@ -89,13 +101,23 @@ function project(state, pools) {
 }
 
 /// Rows the app did not search for (a saved view's result): one pool, no index lane.
-export function showRows(rows, snapshot) {
+export function showRows(rows, snapshot, threadRows = null) {
+  const searchResults = finalize(rows, snapshot);
+  const listed = new Set(searchResults.flatMap(row => [emailKey(row), messageKey(row)]));
   return {
     ...emptyRows(),
     searchRowsOutsideIndex: rows,
-    searchResults: finalize(rows, snapshot),
+    searchResults,
+    searchThreadRows: threadRows && finalize(threadRows, snapshot)
+      .filter(row => !listed.has(emailKey(row)) && !(messageKey(row) && listed.has(messageKey(row))))
+      .map(row => (row._contextOnly ? row : { ...row, _contextOnly: true })),
   };
 }
+
+/// Every row a saved view or a search can act on: its hits, and the mail threaded with them.
+export const heldRows = memoOne((searchResults, searchThreadRows) =>
+  (searchThreadRows?.length ? [...searchResults, ...searchThreadRows] : searchResults || []));
+export const searchedRows = state => heldRows(state.searchResults, state.searchThreadRows);
 
 /// One frame of a running search. `replaceAccountId` is the index lane's
 /// answer for that account, replacing what it delivered before.
@@ -124,12 +146,14 @@ export function mapRows(state, mapRow) {
     return next;
   });
   const searchResults = map(state.searchResults);
+  const searchThreadRows = state.searchThreadRows && map(state.searchThreadRows);
   if (!changed) return null;
   return {
     searchResults,
     indexedSearchRows: Object.fromEntries(Object.entries(state.indexedSearchRows)
       .map(([accountId, rows]) => [accountId, map(rows)])),
     searchRowsOutsideIndex: map(state.searchRowsOutsideIndex),
+    searchThreadRows,
   };
 }
 
@@ -137,7 +161,7 @@ export function mapRows(state, mapRow) {
 /// (the vault still holds a deleted message) stays out. `keys` are `emailKey`s.
 export function dropCopies(state, keys) {
   const copyKeys = new Set(keys);
-  const removed = [...poolRows(state), ...state.searchResults]
+  const removed = [...poolRows(state), ...state.searchResults, ...(state.searchThreadRows || [])]
     .filter(row => copyKeys.has(emailKey(row)))
     .map(emailKey);
   if (!removed.length) return null;
@@ -150,5 +174,6 @@ export function dropCopies(state, keys) {
   // A listed row no pool carries (the pools only ever lose rows here) is kept.
   const represented = new Set([...Object.values(indexedSearchRows).flat(), ...searchRowsOutsideIndex].map(emailKey));
   searchRowsOutsideIndex.push(...state.searchResults.filter(row => keep(row) && !represented.has(emailKey(row))));
-  return project(state, { indexedSearchRows, searchRowsOutsideIndex, excludedSearchCopies });
+  return { ...project(state, { indexedSearchRows, searchRowsOutsideIndex, excludedSearchCopies }),
+    searchThreadRows: state.searchThreadRows?.filter(keep) ?? null };
 }

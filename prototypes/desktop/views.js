@@ -317,6 +317,19 @@ function sorted(rows, def) {
   );
 }
 
+// The rest of the conversations of `hits`, as the daemon's `threadRows`.
+function conversationsOf(hits, rows) {
+  const chain = (m) => [m.messageId, m.inReplyTo, ...(m.references || [])].filter(Boolean);
+  const listed = new Set(hits.map((m) => m.messageId));
+  const ids = new Set(hits.flatMap((m) => [m.accountId + m.messageId, ...chain(m).map((id) => m.accountId + id)]));
+  return rows.filter(
+    (m) =>
+      !listed.has(m.messageId) &&
+      !['Trash', 'Junk', 'Spam', 'Drafts'].includes(m.mailbox) &&
+      chain(m).some((id) => ids.has(m.accountId + id)),
+  );
+}
+
 export function withViews(backend) {
   const rpc = (method, params = {}) => backend.invoke('daemon_rpc', { method, params });
   return {
@@ -408,6 +421,7 @@ export function withViews(backend) {
           available: true,
           total: hits.length,
           rows: hits.slice(0, p.limit ?? 500),
+          threadRows: conversationsOf(hits, rows),
           ...(p.members && {
             members: hits.map(({ accountId, mailbox, uid, messageId, source }) => ({
               accountId,

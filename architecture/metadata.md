@@ -195,9 +195,19 @@ there, never below zero.
 
 A view made later joins every pick that names one (`hideNewView`, viewStore.js); an empty pick stays empty.
 
-An accepted limit: during a search or inside a view, Explorer's conversation
-grouping draws a hit's siblings from the folder's (hidden) list, so a sibling
-a view holds that is not itself a hit drops out of the conversation there.
+An accepted limit: during a search, Explorer's conversation grouping draws a
+hit's siblings from the folder's (hidden) list, so a sibling a view holds that
+is not itself a hit drops out of the conversation there.
+
+**Threads in a view.** A view's list is threaded like a folder's. `views.evaluate`
+answers `threadRows` beside its page: the rest of each row's conversation
+(`custody::cache::conversations`: what it answers and what answers it, by header
+id, over two indexes on `header_cache`), from any folder but Trash, Spam and
+Drafts. The phone asks its engine once per listing (`mobile.views.conversations`).
+They live in `searchStore.searchThreadRows`, each marked `_contextOnly`: threaded
+with the rows and readable, never listed, counted, ticked by the thread's row or
+acted on by it (`threadRowMembers`). `searchThreadRows` is null over a search,
+whose hits stay flat.
 
 **View builder.** The reader offers an email's distinctive words, to add to a
 view or make one from. The daemon ranks them: `views.keywords` takes the text

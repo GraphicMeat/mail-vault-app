@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::sync::Arc;
 
 use app_db::views::{self, View, ViewDef};
-use mailvault_core::search_index::query::{newest_page, PageKey, SearchRequest, MAX_LIMIT};
+use mailvault_core::search_index::query::{newest_page, PageKey, SearchHit, SearchPage, SearchRequest, MAX_LIMIT};
 // What a view asks the index, worked out in core so the phone engine asks the same.
 use mailvault_core::view_eval::{definition, filter_keys, own_addresses, request_for, HidePicks, ViewAccount as Account};
 use std::collections::HashMap;
@@ -1772,6 +1772,7 @@ fn evaluate(
     let order: HashMap<(String, String, u32), usize> =
         hits.iter().enumerate().map(|(n, (_, hit))| ((hit.account_id.clone(), hit.vault_dir.clone(), hit.uid), n)).collect();
     let mut rows: Vec<Value> = Vec::new();
+    let mut thread_rows: Vec<Value> = Vec::new();
     for (at, (_, group)) in batches.iter().enumerate() {
         for account in group {
             let hits: Vec<_> = hits.iter().filter(|(of, hit)| *of == at && hit.account_id == account.account_id).map(|(_, hit)| hit.clone()).collect();
@@ -1779,29 +1780,14 @@ fn evaluate(
             if hits.is_empty() {
                 continue;
             }
-            let mut page = crate::search_index::assemble_rows(&mailvault_core::search_index::query::SearchPage {
-                hits,
-                total: 0,
-                needles: needles[at].clone(),
-            });
             // The same custody proof search reads: an archived copy the
             // server no longer holds is "local only" here too, not a row
             // that still offers to delete itself from the server.
             let custody = crate::custody::read_account_entries(state, &account.account_id)
-            .map(crate::handlers::mail_search::custody_by_vault_uid)
-            .unwrap_or_default();
-            for row in &mut page {
-                let vault_dir = row.get("vaultDir").and_then(Value::as_str).unwrap_or("").to_owned();
-                crate::handlers::mail_search::stamp_local_row(
-                    row,
-                    &account.account_id,
-                    &vault_dir,
-                    &account.known_mailboxes,
-                    false,
-                    &custody,
-                );
-            }
-            overlay_current_flags(state, &account.account_id, &mut page);
+                .map(crate::handlers::mail_search::custody_by_vault_uid)
+                .unwrap_or_default();
+            let mut page = rows_of(state, account, &custody, hits, needles[at].clone());
+            thread_rows.extend(rows_of(state, account, &custody, thread_mates(state, account, &mut page), Vec::new()));
             rows.append(&mut page);
         }
     }
@@ -1811,7 +1797,82 @@ fn evaluate(
         order.get(&(text(row, "_accountId"), text(row, "vaultDir"), uid)).copied().unwrap_or(usize::MAX)
     });
     let total: u64 = totals.iter().sum();
-    Ok(serde_json::json!({ "available": true, "rows": rows, "total": total, "cursor": end }))
+    Ok(serde_json::json!({ "available": true, "rows": rows, "threadRows": thread_rows, "total": total, "cursor": end }))
+}
+
+/// Hits of one account as the list's rows.
+fn rows_of(
+    state: &DaemonState,
+    account: &Account,
+    custody: &HashMap<(String, u32), Value>,
+    hits: Vec<SearchHit>,
+    needles: Vec<String>,
+) -> Vec<Value> {
+    let mut page = crate::search_index::assemble_rows(&SearchPage { hits, total: 0, needles });
+    for row in &mut page {
+        let vault_dir = row.get("vaultDir").and_then(Value::as_str).unwrap_or("").to_owned();
+        crate::handlers::mail_search::stamp_local_row(row, &account.account_id, &vault_dir, &account.known_mailboxes, false, custody);
+    }
+    overlay_current_flags(state, &account.account_id, &mut page);
+    page
+}
+
+/// The rest of the conversations `page` holds mail of (your replies, mail the
+/// view does not find), one copy a message, the Inbox's or Sent's first; none
+/// from the bin, junk or drafts. The rows of `page` take on the headers the list
+/// threads by, which the index does not keep. Without the header cache the
+/// rows stay as they are: a view lists its mail either way.
+fn thread_mates(state: &DaemonState, account: &Account, page: &mut [Value]) -> Vec<SearchHit> {
+    use mailvault_core::custody::cache;
+    let key_of = |row: &Value| Some((row.get("_mailbox")?.as_str()?.to_owned(), u32::try_from(row.get("uid")?.as_u64()?).ok()?));
+    let seeds: Vec<(String, u32, Option<String>)> = page
+        .iter()
+        .filter_map(|row| key_of(row).map(|(mailbox, uid)| (mailbox, uid, row.get("messageId").and_then(Value::as_str).map(str::to_owned))))
+        .collect();
+    let skip = ["\\Trash", "\\Junk", "\\Drafts"].iter().filter_map(|role| account.special_use.get(*role).cloned()).collect();
+    let (own, mut mates) = match crate::custody::with_conn(state, |conn| cache::conversations(conn, &account.account_id, &seeds, &skip)) {
+        Ok(found) => found,
+        Err(error) => {
+            tracing::warn!("views: could not read the conversations of {}: {error}", account.account_id);
+            return Vec::new();
+        }
+    };
+    let own: HashMap<(String, u32), cache::Threaded> = own.into_iter().map(|row| ((row.mailbox.clone(), row.uid), row)).collect();
+    for row in page.iter_mut() {
+        if let (Some(headers), Some(object)) = (key_of(row).and_then(|key| own.get(&key)), row.as_object_mut()) {
+            object.insert("references".into(), headers.references.clone().into());
+            object.insert("inReplyTo".into(), headers.in_reply_to.clone().into());
+        }
+    }
+    let mut listed: std::collections::HashSet<String> =
+        seeds.iter().filter_map(|(_, _, id)| id.as_deref().and_then(cache::message_id_key)).collect();
+    mates.sort_by_key(|mate| match role_of(&mate.mailbox, account) {
+        Some("inbox") => 0,
+        Some("sent") => 1,
+        _ => 2,
+    });
+    mates.retain(|mate| account.known_mailboxes.contains(&mate.mailbox) && mate.message_id.as_ref().is_none_or(|id| listed.insert(id.clone())));
+    let headers: HashMap<(String, u32), cache::Threaded> = mates
+        .into_iter()
+        .map(|mate| ((mailvault_core::search_index::text::vault_dir_name(&mate.mailbox), mate.uid), mate))
+        .collect();
+    let places: Vec<(String, u32)> = headers.keys().cloned().collect();
+    let hits = crate::search_index::hits_at(&state.search_index, &account.account_id, &places).ok().and_then(Result::ok).unwrap_or_default();
+    hits.into_iter()
+        .filter_map(|mut hit| {
+            let mate = headers.get(&(hit.vault_dir.clone(), hit.uid))?;
+            // A uid the folder gave to another message since is not this one.
+            if hit.message_id.as_deref().and_then(cache::message_id_key) != mate.message_id {
+                return None;
+            }
+            let mut row: Value = serde_json::from_str(&hit.row_json).ok()?;
+            let object = row.as_object_mut()?;
+            object.insert("references".into(), mate.references.clone().into());
+            object.insert("inReplyTo".into(), mate.in_reply_to.clone().into());
+            hit.row_json = row.to_string();
+            Some(hit)
+        })
+        .collect()
 }
 
 /// `views.senders`: the senders of what the view finds with its sender rules
@@ -1913,6 +1974,51 @@ mod tests {
     /// read state changes, so the index row keeps the flags it was indexed
     /// with. The server's flags (the header cache, patched by every read-state
     /// writer) are what such a row must show.
+    /// A view's mail reads as its conversations, as All Inboxes does: the
+    /// reply in Sent, which the view does not find, comes beside the rows.
+    #[tokio::test]
+    async fn a_view_answers_the_rest_of_its_conversations_beside_its_rows() {
+        let s = st();
+        index(&s);
+        {
+            let guard = lock(&s.search_index.db);
+            let conn = guard.as_ref().unwrap();
+            for (uid, dir, id, from) in [(9, "Sent", "<mine@x.test>", "me@x.test"), (8, "Trash", "<bin@x.test>", "me@x.test")] {
+                conn.execute(
+                    "INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc,
+                       from_addr_lc, from_name_lc, subject_lc, addrs_lc, has_attachments, body_state, row_json)
+                     VALUES ('a',?1,?2,?2 || ':2,S',0,0,?3,1788825601,?4,'me','re','ann@x.test',0,1,?5)",
+                    rusqlite::params![dir, uid, id, from, json!({ "uid": uid, "subject": "Re", "messageId": id, "from": { "address": from } }).to_string()],
+                )
+                .unwrap();
+            }
+        }
+        crate::custody::with_conn(&s, |c| {
+            for (mailbox, uid, header) in [
+                ("INBOX", 1, json!({ "uid": 1, "messageId": "<one@x.test>" })),
+                ("INBOX", 3, json!({ "uid": 3, "messageId": "<three@x.test>", "inReplyTo": "<mine@x.test>", "references": ["<one@x.test>", "<mine@x.test>"] })),
+                ("Sent", 9, json!({ "uid": 9, "messageId": "<mine@x.test>", "inReplyTo": "<one@x.test>", "flags": ["\\Seen"] })),
+                ("Trash", 8, json!({ "uid": 8, "messageId": "<bin@x.test>", "inReplyTo": "<one@x.test>" })),
+            ] {
+                c.execute("INSERT INTO header_cache VALUES ('a', ?1, ?2, 1, 1, ?3)", rusqlite::params![mailbox, uid, header.to_string()])
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let accounts = json!([{ "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX", "Sent", "Trash"], "specialUse": { "\\Sent": "Sent", "\\Trash": "Trash" } }]);
+        let out = call(&s, "views.evaluate", json!({ "def": { "senders": ["ann@x.test"] }, "accounts": accounts })).await;
+        assert_eq!(out["total"], 3, "the thread adds nothing to the count: {out}");
+        let mates = out["threadRows"].as_array().unwrap();
+        assert_eq!(mates.len(), 1, "{mates:?}");
+        assert_eq!((mates[0]["_mailbox"].as_str(), mates[0]["uid"].as_u64(), mates[0]["inReplyTo"].as_str()), (Some("Sent"), Some(9), Some("<one@x.test>")));
+        let three = out["rows"].as_array().unwrap().iter().find(|row| row["uid"] == 3).unwrap();
+        assert_eq!(three["references"], json!(["<one@x.test>", "<mine@x.test>"]));
+        // The whole view holds the reply itself: a row, not a mate.
+        let all = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts })).await;
+        assert!(all["threadRows"].as_array().unwrap().iter().all(|row| row["uid"] != 9), "{all}");
+    }
+
     #[tokio::test]
     async fn a_row_with_no_vault_copy_shows_the_server_flags_not_the_indexed_ones() {
         let s = st();
