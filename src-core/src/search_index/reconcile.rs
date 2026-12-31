@@ -65,7 +65,8 @@ pub type ParseFn<'a> = &'a (dyn Fn(&[u8], u32, &str) -> Option<IndexDoc> + Sync)
 /// What the server listing (the header cache, as last synced) says about the
 /// uids of one folder whose files are gone: uid -> the Message-ID it lists
 /// (`None` when it has none), for each uid it still lists. A uid absent from
-/// the map is not on the server. `Err` = unknown this pass: nothing is removed.
+/// the map is not on the server. `Err` = unknown this pass: nothing is removed
+/// but copies of our own (`is_own_copy`), which no server ever listed.
 /// Called with no index guard held, at most once per folder per pass, and only
 /// when a file is missing.
 pub type ServerListing<'a> = &'a dyn Fn(&[u32]) -> Result<HashMap<u32, Option<String>>, String>;
@@ -168,6 +169,12 @@ const REREAD: i64 = -1;
 /// file evicted after a `forget_file` is still marked evicted.
 pub(super) const EVICTED: i64 = -2;
 
+/// A draft or sent copy the app wrote under a uid of its own: on no server,
+/// and its flags say eviction never took its file (`remove_cache_copy`).
+fn is_own_copy(uid: u32, flags: &str) -> bool {
+    uid >= crate::maildir::LOCAL_UID_BASE && flags.contains(['A', 'D'])
+}
+
 /// `filename` without the archived flag letter, the rest untouched (the
 /// extension after the flags is lowercase).
 fn without_archived(filename: &str) -> String {
@@ -179,7 +186,7 @@ fn without_archived(filename: &str) -> String {
 
 /// `(account_id, vault_dir)` for every `Maildir/<account>/<dir>` holding a
 /// `cur` directory. Depth one only: the nested `maildir/…` custody dirs have
-/// no `cur`. No `Maildir` yet is an empty vault; any other read error is `Err`,
+/// no `cur`; the drafts' preparation folder is left out. No `Maildir` yet is an empty vault; any other read error is `Err`,
 /// never a shorter list: pruning against one would drop folders still on disk.
 pub fn list_vault_dirs(maildir_root: &Path) -> Result<Vec<(String, String)>, String> {
     let accounts = match subdirs(maildir_root) {
@@ -190,7 +197,7 @@ pub fn list_vault_dirs(maildir_root: &Path) -> Result<Vec<(String, String)>, Str
     for account in accounts {
         let account_path = maildir_root.join(&account);
         for dir in subdirs(&account_path).map_err(|e| format!("list {}: {e}", account_path.display()))? {
-            if matches!(message_store::has_message_dir(&account_path.join(&dir)), Ok(true)) {
+            if dir != crate::drafts::PREPARED && matches!(message_store::has_message_dir(&account_path.join(&dir)), Ok(true)) {
                 out.push((account.clone(), dir));
             }
         }
@@ -304,19 +311,25 @@ pub fn reconcile_mailbox_guarded(
     if !gone.is_empty() {
         let uids: Vec<u32> = gone.iter().map(|(uid, _)| **uid).collect();
         // No guard is held: the daemon's listing locks another store. A
-        // listing that could not be read removes nothing: the next pass decides.
-        if let Ok(listed) = server(&uids) {
-            for (uid, row) in gone {
-                let kept = listed.get(uid).is_some_and(|id| crate::maildir::same_message_ids(row.message_id.as_deref(), id.as_deref()));
-                if !kept {
+        // listing that could not be read removes only copies of our own: the
+        // next pass decides about the rest.
+        let listed = server(&uids).ok();
+        for (uid, row) in gone {
+            let Some(listed) = &listed else {
+                if is_own_copy(*uid, &row.flags) {
                     ops.push((row.id, Op::Remove));
-                    continue;
                 }
-                stats.kept += 1;
-                // Marked once; again only when a bodies-on toggle made it pending.
-                if row.mtime_ns != EVICTED || row.body_state == BODY_PENDING {
-                    ops.push((row.id, Op::Keep { filename: without_archived(&row.filename), flags: row.flags.replace('A', "") }));
-                }
+                continue;
+            };
+            let kept = listed.get(uid).is_some_and(|id| crate::maildir::same_message_ids(row.message_id.as_deref(), id.as_deref()));
+            if !kept {
+                ops.push((row.id, Op::Remove));
+                continue;
+            }
+            stats.kept += 1;
+            // Marked once; again only when a bodies-on toggle made it pending.
+            if row.mtime_ns != EVICTED || row.body_state == BODY_PENDING {
+                ops.push((row.id, Op::Keep { filename: without_archived(&row.filename), flags: row.flags.replace('A', "") }));
             }
         }
     }
@@ -2402,6 +2415,38 @@ mod tests {
 
         let s = run_listed(&v, ATT, &parse_with_part, &no_listing);
         assert_eq!((s.removed, s.removed_keys.len()), (1, 1), "the next readable listing decides");
+    }
+
+    /// A copy this app wrote under a uid of its own (a draft's last revision, a
+    /// kept sent copy) was never on a server: its row goes with its file even
+    /// when no listing can be read. Gmail has no "Drafts" folder, so none ever could.
+    #[test]
+    fn a_gone_copy_of_our_own_is_removed_without_a_server_listing() {
+        let v = vault();
+        let own = crate::maildir::LOCAL_UID_BASE + 9;
+        for (uid, flags) in [(own, "ADS"), (own + 1, "AS"), (own + 2, "ADS"), (own + 3, "S"), (7, "ADS")] {
+            put(&v, "a1", "INBOX", &format!("{uid}{INFO_PREFIX}{flags}.eml"), &eml_id(&format!("<{uid}@x.test>"), "Draft", "aardvark"));
+        }
+        run_listed(&v, ON, &fake_parse, &no_listing);
+        for (uid, flags) in [(own, "ADS"), (own + 1, "AS"), (own + 3, "S"), (7, "ADS")] {
+            std::fs::remove_file(v.root.join(format!("Maildir/a1/INBOX/cur/{uid}{INFO_PREFIX}{flags}.eml"))).unwrap();
+        }
+        let broken = |_: &[u32]| -> Result<HashMap<u32, Option<String>>, String> { Err("no complete listing of this folder".into()) };
+        let s = run_listed(&v, ON, &fake_parse, &broken);
+        assert_eq!(s.removed, 2);
+        assert!(row_id(&v, own).is_none() && row_id(&v, own + 1).is_none());
+        assert!(row_id(&v, own + 2).is_some(), "the draft still on disk stays");
+        assert!(row_id(&v, own + 3).is_some(), "a cache copy may be an evicted server message");
+        assert!(row_id(&v, 7).is_some(), "a server uid waits for the listing");
+    }
+
+    /// The folder a draft save prepares its bytes in holds no mail to list.
+    #[test]
+    fn the_draft_preparation_folder_is_no_vault_folder() {
+        let v = vault();
+        put(&v, "a1", "INBOX", &format!("1{INFO_PREFIX}.eml"), &eml("One", "aardvark"));
+        put(&v, "a1", crate::drafts::PREPARED, &format!("2{INFO_PREFIX}S.eml"), &eml("Two", "aardvark"));
+        assert_eq!(list_vault_dirs(&v.root.join("Maildir")).unwrap(), vec![("a1".to_string(), "INBOX".to_string())]);
     }
 
     /// Uids restart after a UIDVALIDITY change: the listing's uid 2 can be a

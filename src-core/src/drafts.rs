@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 pub const FLAGS: [&str; 3] = ["archived", "seen", "draft"];
+/// The vault folder a save prepares its bytes in: never mail to list or search.
+pub const PREPARED: &str = ".mailvault-draft-prepared";
 fn text_or_blank<'de, D: serde::Deserializer<'de>>(value: D) -> Result<String, D::Error> {
     Ok(Option::<String>::deserialize(value)?.unwrap_or_default())
 }
@@ -277,6 +279,8 @@ impl Record {
         }
     }
 }
+/// Where a draft goes while the account's folder list names no Drafts folder.
+pub const FALLBACK_MAILBOX: &str = "Drafts";
 /// Entire nested SPECIAL-USE search precedes the case-insensitive name search.
 pub fn drafts_mailbox(boxes: &Value) -> String {
     fn find(boxes: &Value, role: bool) -> Option<String> {
@@ -302,7 +306,7 @@ pub fn drafts_mailbox(boxes: &Value) -> String {
     }
     find(boxes, true)
         .or_else(|| find(boxes, false))
-        .unwrap_or_else(|| "Drafts".into())
+        .unwrap_or_else(|| FALLBACK_MAILBOX.into())
 }
 /// The `eml` a reopened draft is shown from: the parsed message, plus
 /// `draftRecipients`, the To/Cc/Bcc text exactly as it was typed when the

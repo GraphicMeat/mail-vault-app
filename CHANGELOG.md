@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: an email you wrote could show up many times in search and views, once for each time its draft was saved, and those copies did not open. Only the draft shows now, and once sent only the sent email. Copies already in your search go away by themselves when MailVault starts.
+- Fixed: on Gmail, and on every account whose drafts folder is not called "Drafts", a saved draft was missing from Drafts. A draft saved before this is still found by search, and moves to Drafts the next time it is saved.
 - Fixed: on the open iPhone Duo, the list beside an open email did not scroll or take a tap: the first touch closed the email instead.
 - Fixed: on the phone, a notice that stays, such as a finished restore, could cover the last button of a settings page. The page now scrolls clear of it.
 - Fixed: on the phone, moving a folder always failed, and so did deleting a folder that is already in Trash. Both now work, and MailVault asks before it deletes one for good.

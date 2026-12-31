@@ -15,7 +15,7 @@ use mailvault_core::{
         drafts as db,
     },
     custody::{cache, entries},
-    drafts::{self, Copy, Intent, Location, Record, Save},
+    drafts::{self, Copy, Intent, Location, Record, Save, PREPARED},
     message_store, smtp, vault_files,
 };
 use serde_json::{json, Value};
@@ -24,7 +24,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc, LazyLock, Mutex, Weak},
 };
-const PREPARED: &str = ".mailvault-draft-prepared";
 /// Superseded copies a draft may leave behind while they refuse to retire.
 /// Newer words keep landing up to here; past it every retirement has failed
 /// in a row, and adding another copy per typing pause would fill the disk.
@@ -101,12 +100,18 @@ fn account(
     serde_json::from_value(json!({"email":email,"imapHost":r["imapHost"].as_str().unwrap_or(""),"name":name,"fromEmail":if from.is_empty(){email}else{from}})).map_err(|e|e.to_string())
 }
 fn mailbox(s: &DaemonState, id: &str) -> Result<String, String> {
-    let boxes = custody::with_conn(s, |c| cache::load_mailboxes(c, id))?;
-    let value = boxes
-        .map(|v| serde_json::from_str(&v).map_err(|e| format!("draft mailbox cache: {e}")))
-        .transpose()?
-        .unwrap_or(json!([]));
-    Ok(drafts::drafts_mailbox(&value))
+    let raw = custody::with_conn(s, |c| cache::load_mailboxes(c, id))?;
+    let stored = raw.as_deref().and_then(mailvault_core::mailbox_policy::parse_cache_entry).unwrap_or_default();
+    let list = stored.mailboxes.filter(|l| !l.is_empty()).or(stored.last_known_good).unwrap_or_default();
+    Ok(drafts::drafts_mailbox(&Value::Array(list)))
+}
+/// A draft stays in the folder that holds it, except the fallback one: Gmail
+/// has no "Drafts", so a draft there moves to the account's own folder.
+fn destination(s: &DaemonState, account: &str, held: Option<&str>) -> Result<String, String> {
+    match held {
+        Some(folder) if folder != drafts::FALLBACK_MAILBOX => Ok(folder.into()),
+        _ => mailbox(s, account),
+    }
 }
 fn scheduled(s: &DaemonState, l: &Location) -> Result<bool, String> {
     app_db::with(&s.app_dir, |c| {
@@ -954,19 +959,12 @@ fn save(s: &Arc<DaemonState>, mut request: Save, fetched: Fetched) -> Result<Val
     resolve_attachments(s, &mut request, &fetched)?;
     let fingerprint = request.content_hash();
     let raw = smtp::build_local_draft_mime(&config, &request.outgoing()?)?;
-    let prepared_mailbox = match &initial.current {
-        Some(c) if c.identity.scope.account_id == request.account_id => {
-            c.identity.scope.mailbox.clone()
-        }
-        None if request
-            .previous_identity
-            .as_ref()
-            .is_some_and(|l| l.account_id == request.account_id) =>
-        {
-            request.previous_identity.as_ref().unwrap().mailbox.clone()
-        }
-        _ => mailbox(s, &request.account_id)?,
+    let held = match &initial.current {
+        Some(c) => Some(c.location()),
+        None => request.previous_identity.clone(),
     };
+    let held = held.filter(|l| l.account_id == request.account_id);
+    let prepared_mailbox = destination(s, &request.account_id, held.as_ref().map(|l| l.mailbox.as_str()))?;
     let stage_ready = prepare_copy(
         s,
         &request.account_id,
@@ -1047,12 +1045,8 @@ fn save(s: &Arc<DaemonState>, mut request: Save, fetched: Fetched) -> Result<Val
             tracing::warn!("[drafts] current copy unreadable; saving past it");
         }
     }
-    let target_mailbox = match &r.current {
-        Some(c) if c.identity.scope.account_id == request.account_id => {
-            c.identity.scope.mailbox.clone()
-        }
-        _ => mailbox(s, &request.account_id)?,
-    };
+    let held = r.current.as_ref().map(Copy::location).filter(|l| l.account_id == request.account_id);
+    let target_mailbox = destination(s, &request.account_id, held.as_ref().map(|l| l.mailbox.as_str()))?;
     if target_mailbox == PREPARED {
         return Err("reserved draft preparation mailbox".into());
     }

@@ -93,6 +93,10 @@ pub fn respell_for_platform(name: &str) -> String {
 /// files skip this range.
 pub const IMPORT_UID_BASE: u32 = 0xC000_0000;
 
+/// No uid this app gives a copy of its own (`vault_files::free_local_uid`, the
+/// clock in seconds) lies below this; a server's uids stay far under it.
+pub const LOCAL_UID_BASE: u32 = 1_500_000_000;
+
 /// The uid a vault filename carries, by `find_by_uid`'s exact rule: the name
 /// starts with the canonical decimal uid and an info separator (`:`, or `;`
 /// on Windows — either spelling parses on every platform). `u32::parse` alone

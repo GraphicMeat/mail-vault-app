@@ -1560,9 +1560,57 @@ async fn drafts_malformed_or_absent_native_account_never_replaces_last_good_cont
     }
 }
 
+/// The folder list as the app stores it.
+fn store_folders(s: &DaemonState, list: Value) {
+    let stored = json!({"mailboxes": list, "fetchedAt": 1, "lastKnownGoodMailboxes": list, "lastKnownGoodAt": 1});
+    custody::with_conn(s, |c| cache::save_mailboxes(c, "one", &stored.to_string())).unwrap();
+}
+
+#[tokio::test]
+async fn drafts_are_kept_in_the_folder_the_stored_list_calls_drafts() {
+    let h = Harness::new();
+    store_folders(&h.s, json!([{"path":"INBOX"},{"path":"[Gmail]/Juodraščiai","specialUse":"\\Drafts"}]));
+    assert_eq!(saved(&h.s, req("gmail", 1, "first")).await["mailbox"], "[Gmail]/Juodraščiai");
+}
+
+#[tokio::test]
+async fn drafts_saved_under_the_fallback_name_move_to_the_accounts_folder() {
+    let h = Harness::new();
+    let first = saved(&h.s, req("misfiled", 1, "first")).await;
+    assert_eq!(first["mailbox"], "Drafts");
+    store_folders(&h.s, json!([{"path":"[Gmail]/Drafts","specialUse":"\\Drafts"}]));
+    let second = saved(&h.s, req("misfiled", 2, "second")).await;
+    assert_eq!((&second["mailbox"], &second["cleanup"]), (&json!("[Gmail]/Drafts"), &json!("complete")));
+    assert!(message_store::list(&h.s.data_dir, "one", "Drafts").unwrap().is_empty());
+}
+
+/// Every revision is a new file; search found each one that ever was, because
+/// a folder no server lists kept the rows of its gone files.
+#[tokio::test]
+async fn drafts_leave_one_search_hit_however_often_saved_and_none_once_sent() {
+    use mailvault_core::search_index::{db as index_db, lock, reconcile::IndexConfig};
+    let h = Harness::new();
+    let st = &h.s.search_index;
+    *lock(&st.db) = Some(index_db::open(&h.s.data_dir).unwrap());
+    let hits = || -> i64 {
+        let config = IndexConfig { bodies: true, attachments: false, image_text: false };
+        let gen = st.operation_generation.load(std::sync::atomic::Ordering::SeqCst);
+        let swept = crate::search_index::sweep(st, &h.s.data_dir.join("Maildir"), config, None, gen);
+        assert!(swept.success, "{:?}", swept.error);
+        lock(&st.db).as_ref().unwrap().query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap()
+    };
+    for revision in 1..=3 {
+        saved(&h.s, req("searched", revision, &format!("words {revision}"))).await;
+        assert_eq!(hits(), 1, "revision {revision}");
+    }
+    rpc(&h.s, "drafts.discard", json!({"draftId":"searched","throughRevision":3})).await.unwrap();
+    assert_eq!(hits(), 0);
+}
+
 #[tokio::test]
 async fn drafts_current_mailbox_stays_fixed_when_native_cached_role_changes() {
     let h = Harness::new();
+    store_folders(&h.s, json!([{"path":"OldDrafts","specialUse":"\\Drafts"}]));
     let first = saved(&h.s, req("fixed-mailbox", 1, "first")).await;
     custody::with_conn(&h.s, |c| {
         cache::save_mailboxes(

@@ -1385,6 +1385,9 @@ pub fn reopen(st: &SearchIndexState) {
 /// A vault writer changed `mailbox`: reconcile that folder soon. A channel
 /// send, so a writer never waits on the index.
 pub fn nudge(st: &SearchIndexState, account_id: &str, mailbox: &str) {
+    if mailbox == mailvault_core::drafts::PREPARED {
+        return;
+    }
     send(st, Signal::Nudge { account_id: account_id.into(), vault_dir: core::text::vault_dir_name(mailbox) });
 }
 
