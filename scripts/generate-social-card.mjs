@@ -1,36 +1,37 @@
-// Render the site's code-defined social card. SHARP_MODULE may point to a bundled
-// sharp installation; otherwise the script uses a locally installed sharp package.
-import { createRequire } from 'node:module';
+// Render the link preview card in the website's blue design, with its own fonts and pictures.
+import { chromium } from 'playwright';
 import { readFileSync, copyFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-const require = createRequire(import.meta.url);
-const sharp = require(process.env.SHARP_MODULE || 'sharp');
 const root = resolve(import.meta.dirname, '..');
-const icon = await sharp(readFileSync(resolve(root, 'website/icon-128.webp'))).png().toBuffer();
-const app = await sharp(readFileSync(resolve(root, 'website/screenshots/thread-view-light-1440.webp'))).resize(730).png().toBuffer();
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-<defs><radialGradient id="stage" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#2a2d2b"/><stop offset="1" stop-color="#121313"/></radialGradient><clipPath id="app"><rect x="648" y="122" width="730" height="471" rx="12"/></clipPath></defs>
-<rect width="1200" height="630" fill="#fafaf8"/>
-<rect x="622" y="96" width="640" height="523" rx="24" fill="url(#stage)"/>
-<image href="data:image/png;base64,${icon.toString('base64')}" x="64" y="52" width="48" height="48"/>
-<g font-family="Arial, Helvetica, sans-serif">
-<text x="1150" y="79" text-anchor="end" font-size="20" fill="#575b69">A Graphic Meat creation</text>
-<text x="126" y="85" font-size="31" font-weight="700" fill="#20212c">MailVault</text>
-<g font-size="72" font-weight="700" letter-spacing="-2" fill="#20212c">
-<text x="64" y="208">Fast search.</text>
-<text x="64" y="290">Private mail.</text>
-<text x="64" y="372" fill="#4f46df">Yours to keep.</text>
-</g>
-<text x="66" y="436" font-size="25" fill="#575b69">Saved on your computer. No ads, no account.</text>
-<text x="66" y="542" font-size="24" font-weight="700" fill="#20212c">Free for macOS, Windows &amp; Linux</text>
-<text x="66" y="581" font-size="21" fill="#575b69">mailvaultapp.com</text>
-</g>
-<image href="data:image/png;base64,${app.toString('base64')}" x="648" y="122" width="730" height="471" clip-path="url(#app)"/>
-<g transform="translate(0 108) scale(0.833333 0.6)"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="#4f46df" stroke-width="1.5" vector-effect="non-scaling-stroke"/></g>
-</svg>`;
-await sharp(Buffer.from(svg)).png().toFile(resolve(root,'website/assets/og-mailvault-en-v3.png'));
+const data = (path, type) => `data:${type};base64,${readFileSync(resolve(root, 'website', path)).toString('base64')}`;
+const html = `<!doctype html><style>
+@font-face{font-family:Source;src:url(${data('b/mv-roman.ttf', 'font/ttf')})}
+@font-face{font-family:Source;src:url(${data('b/mv-italic.ttf', 'font/ttf')});font-style:italic}
+@font-face{font-family:Inter;src:url(${data('assets/fonts/inter-var-latin.woff2', 'font/woff2')});font-weight:100 900}
+*{box-sizing:border-box;margin:0}
+body{position:relative;width:1200px;height:630px;overflow:hidden;background:#fff;color:#112b50;font-family:Inter;text-align:center}
+.coast{position:absolute;inset:0;background:url(${data('b/coast.webp', 'image/webp')}) center bottom/1300px auto no-repeat;mask-image:linear-gradient(transparent 12%,#000 32%)}
+.brand,h1,p{position:relative}
+.brand{display:flex;justify-content:center;align-items:center;gap:12px;padding-top:30px;font-size:34px;font-weight:700;letter-spacing:-.03em}
+.brand img{width:50px}
+.brand span span,em{color:#0956a9}
+h1{margin-top:14px;font:400 84px/1.02 Source;letter-spacing:-.04em}
+p{margin-top:18px;font-size:27px;font-weight:600;letter-spacing:-.015em}
+.app{position:absolute;left:220px;top:366px;width:760px;border-radius:14px;box-shadow:0 22px 56px -15px #12386f73,0 3px 14px #112b5033}
+</style><div class="coast"></div>
+<div class="brand"><img src="${data('b/mailvault-icon-blue.png', 'image/png')}"><span><span>Mail</span>Vault</span></div>
+<h1>Fast search. Private mail.<br><em>Yours to keep.</em></h1>
+<p>Free for macOS, Windows &amp; Linux</p>
+<img class="app" src="${data('b/inbox.webp', 'image/webp')}">`;
+const card = resolve(root, 'website/assets/og-mailvault-blue.png');
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+await page.setContent(html);
+await page.evaluate(() => document.fonts.ready);
+await page.screenshot({ path: card });
+await browser.close();
 // Keep historical URLs current for existing links and crawlers that retain them.
-for (const legacyPath of ['website/og-image.png', 'og-image.png']) {
-  copyFileSync(resolve(root, 'website/assets/og-mailvault-en-v3.png'), resolve(root, legacyPath));
+for (const legacyPath of ['website/assets/og-mailvault-en-v3.png', 'website/og-image.png', 'og-image.png']) {
+  copyFileSync(card, resolve(root, legacyPath));
 }
-console.log('Generated website/assets/og-mailvault-en-v3.png (1200 × 630)');
+console.log('Generated website/assets/og-mailvault-blue.png (1200 × 630)');

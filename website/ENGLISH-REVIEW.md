@@ -87,10 +87,9 @@ Graphic Meat's stepped line motif appears in indigo beneath the English header
 and at the homepage pricing boundary. The studio credit near the footer uses the
 existing Graphic Meat logo and red line. The header links to the parent studio.
 
-English pages reference `/assets/og-mailvault-en-v3.png` (1200×630), while existing
-localized pages retain their previous share asset. Regenerate the code-defined
-card with `node scripts/generate-social-card.mjs`; set SHARP_MODULE to a bundled
-sharp installation if sharp is not installed locally. The preview server rewrites
+All pages reference `/assets/og-mailvault-blue.png` (1200×630). Regenerate the
+code-defined card with `node scripts/generate-social-card.mjs` (CHROMIUM_PATH
+points to a browser when Playwright has none of its own). The preview server rewrites
 only the new image's origin to its LAN address, so unapproved previews do not fetch
 an unavailable asset from production. The public production URLs remain in source.
 
