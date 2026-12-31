@@ -211,7 +211,9 @@ function DesktopStorage({ accounts, onUpgrade, deletedEmails = null }) {
   }, [cleanupRules]);
 
   useEffect(() => {
-    api.vaultGetStatus().then(setVaultStatus, () => setVaultUnknown(true));
+    let alive = true;
+    api.vaultGetStatus().then((status) => { if (alive) setVaultStatus(status); }, () => { if (alive) setVaultUnknown(true); });
+    return () => { alive = false; };
   }, [setVaultStatus]);
 
   const refreshUsage = async () => {
