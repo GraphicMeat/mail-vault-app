@@ -1,5 +1,6 @@
 // A saved view grouped by recipient: one list, with a heading per address its mail was sent to.
 import { compareNames } from './collation.js';
+import { threadRowMembers } from './emailParser.js';
 
 /** `ViewDef.group` values that group by recipient: addresses A to Z, or newest mail first. */
 export const RECIPIENT_GROUPINGS = ['recipient', 'recipient:recent'];
@@ -39,7 +40,7 @@ export function groupByRecipient(rows, { filter, recent = false } = {}) {
   for (const row of rows) {
     // An unfolded thread's messages stay under their thread.
     if (row.type !== 'thread-member' || !group) {
-      const emails = row.thread?.emails || [row.email];
+      const emails = row.thread ? threadRowMembers(row.thread.emails) : [row.email];
       const address = emails.map(email => recipientOf(email, filter)).find(Boolean) || '';
       if (!groups.has(address)) groups.set(address, { address, rows: [] });
       group = groups.get(address);

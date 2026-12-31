@@ -38,6 +38,10 @@
 //!   rows (plus `accountId` and `folder`), newest first across accounts, [`PAGE`] index hits a page;
 //!   `cursor` is where the page ended (core `PageKey`), null at the end. `available: false` (with `reason: "unavailable"`, no rows) when
 //!   the phone has no search index this run.
+//! - `mobile.views.conversations {messages: {accountId: {folder: [uid]}}}` -> `{rows}`: the rest of
+//!   the conversations of a view's rows, for the list's threads (desktop's `threadRows` of
+//!   `views.evaluate`): the mail they answer and are answered by in any folder but Trash, Junk and
+//!   Drafts (your replies in Sent too), in the same row shape, none of `messages`.
 //! - `mobile.views.setHidden {viewIds: [id] | null, viewIdsByAccount?, viewIdsByMailbox?}` ->
 //!   `{available, members: {accountId: {folder: {uids, unread}}}}`: desktop's Hide view mail
 //!   (`views.hidden_members`), an account's and a folder's own pick included (core `HidePicks`). Every message the
@@ -355,6 +359,40 @@ pub(crate) fn evaluate(engine: &Engine, params: Value) -> Result<Value, RpcError
     let rows = crate::search::join_back(engine, &folders, &page)?;
     let total: usize = totals.iter().sum();
     Ok(json!({ "available": true, "rows": rows, "total": total, "cursor": end }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConversationsParams {
+    /// `{accountId: {folder: [uid]}}`
+    messages: HashMap<String, HashMap<String, Vec<i64>>>,
+}
+
+/// `mobile.views.conversations`: see the module's API. One read of each account's ids, so it is
+/// asked once for a listing and not per page of it.
+pub(crate) fn conversations(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: ConversationsParams = parse(params)?;
+    let shared = engine.shared();
+    let accounts = accounts(shared)?;
+    let rows = shared
+        .read(|c| {
+            let mut out = Vec::new();
+            for account in &accounts {
+                let Some(folders) = p.messages.get(&account.account_id) else { continue };
+                let seeds: HashSet<(String, i64)> = folders.iter().flat_map(|(folder, uids)| uids.iter().map(|uid| (folder.clone(), *uid))).collect();
+                let special = |use_: &str| account.special_use.get(use_).map(String::as_str);
+                let skip: HashSet<&str> = ["\\Trash", "\\Junk", "\\Drafts"].into_iter().filter_map(special).collect();
+                for (folder, uid) in crate::threads::mates(c, &account.account_id, &seeds, special("\\Sent"), &skip)? {
+                    let Some(mut row) = crate::threads::row_of(c, &account.account_id, &folder, uid)? else { continue };
+                    row["accountId"] = json!(account.account_id);
+                    row["folder"] = json!(folder);
+                    out.push(row);
+                }
+            }
+            Ok(out)
+        })
+        .map_err(internal)?;
+    Ok(json!({ "rows": rows }))
 }
 
 pub(crate) fn counts(engine: &Engine, _: Value) -> Result<Value, RpcError> {

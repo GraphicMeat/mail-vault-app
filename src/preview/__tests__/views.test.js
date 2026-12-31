@@ -20,7 +20,7 @@ it('maps paged view results to selectable messages with account and folder ident
   const result = await daemonCall('views.evaluate', { viewId: 'v', accounts: [{ accountId: 'a', address: 'a@example.org' }] });
   expect(result.rows.map(r => r._mailbox)).toEqual(['INBOX', 'Sent']);
   expect(result.rows[1]).toMatchObject({ _accountId: 'a', from: { address: 'x@example.org' } });
-  expect(rpc).toHaveBeenLastCalledWith('mobile.views.evaluate', { viewId: 'v', cursor: [1] });
+  expect(rpc).toHaveBeenCalledWith('mobile.views.evaluate', { viewId: 'v', cursor: [1] });
 });
 
 it('keeps unread badges separate from totals', async () => {

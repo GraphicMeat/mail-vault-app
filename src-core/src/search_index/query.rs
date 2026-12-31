@@ -274,6 +274,41 @@ pub struct NoteCandidate {
     pub attachments: Vec<NoteAttachment>,
 }
 
+/// The indexed rows of these messages of one account (`(vault_dir, uid)`), as
+/// hits: what a list row is assembled from. One the index has not read is left out.
+pub fn hits_at(conn: &rusqlite::Connection, account: &str, messages: &[(String, u32)]) -> Result<Vec<SearchHit>, String> {
+    let mut st = conn
+        .prepare_cached(
+            "SELECT filename, flags, message_id, row_json, snippet, date_utc, id FROM messages WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3",
+        )
+        .map_err(|e| e.to_string())?;
+    let mut hits = Vec::with_capacity(messages.len());
+    for (vault_dir, uid) in messages {
+        let found = st.query_row(rusqlite::params![account, vault_dir, uid], |r| {
+            Ok(SearchHit {
+                account_id: account.to_owned(),
+                vault_dir: vault_dir.clone(),
+                uid: *uid,
+                filename: crate::message_store::flags_name(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?),
+                message_id: r.get(2)?,
+                row_json: r.get(3)?,
+                snippet: r.get(4)?,
+                date_utc: r.get(5)?,
+                row_id: r.get(6)?,
+                body_matched: false,
+                attach_matched: false,
+                seen: None,
+            })
+        });
+        match found {
+            Ok(hit) => hits.push(hit),
+            Err(rusqlite::Error::QueryReturnedNoRows) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(hits)
+}
+
 /// Every message any of `own` (normalized identities) sent, across every
 /// account this index holds. Narrows on `from_addr_lc` and a non-empty
 /// `to_lc` only — the index has no column to filter recipients by identity,

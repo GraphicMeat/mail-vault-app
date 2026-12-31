@@ -356,6 +356,44 @@ impl Ids {
     }
 }
 
+/// Most messages answered beside one listing's own.
+const MAX_MATES: usize = 2000;
+
+/// The rest of the conversations of `seeds` (`(folder, uid)`), from any folder but `skip`, as
+/// `(folder, uid)`: joined by the Message-IDs they name, never by subject. One copy of a message,
+/// the Inbox's or `sent`'s first, and none of a message that is a seed.
+pub(crate) fn mates(c: &Connection, account: &str, seeds: &HashSet<(String, i64)>, sent: Option<&str>, skip: &HashSet<&str>) -> rusqlite::Result<Vec<(String, i64)>> {
+    let mut st = c.prepare_cached(
+        "SELECT folder, uid, message_id, thread_json FROM messages
+         WHERE account_id = ?1 AND COALESCE(local_deleted, 0) = 0 AND out_of_window_ms IS NULL",
+    )?;
+    let mut ids = Ids { index: HashMap::new(), names: Vec::new(), parent: Vec::new() };
+    // (its own id, any id of its chain, where)
+    let mut all: Vec<(Option<usize>, usize, (String, i64))> = Vec::new();
+    let mut rows = st.query([account])?;
+    while let Some(r) = rows.next()? {
+        let at: (String, i64) = (r.get(0)?, r.get(1)?);
+        if skip.contains(at.0.as_str()) && !seeds.contains(&at) {
+            continue;
+        }
+        let own = normalize_id(&r.get::<_, Option<String>>(2)?.unwrap_or_default());
+        let ancestry: Ancestry = serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default();
+        let own = own.map(|id| ids.add(&id));
+        let chain = id_list(ancestry.references.iter().map(String::as_str).chain(ancestry.in_reply_to.as_deref()));
+        let mut chain: Vec<usize> = chain.iter().map(|id| ids.add(id)).collect();
+        chain.extend(own);
+        let Some(&first) = chain.first() else { continue };
+        chain.iter().for_each(|&id| ids.union(first, id));
+        all.push((own, first, at));
+    }
+    let (mine, mut rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|(_, _, at)| seeds.contains(at));
+    let mut listed: HashSet<usize> = mine.iter().filter_map(|(own, ..)| *own).collect();
+    let wanted: HashSet<usize> = mine.iter().map(|&(_, id, _)| ids.find(id)).collect();
+    rest.retain(|&(_, id, _)| wanted.contains(&ids.find(id)));
+    rest.sort_by_key(|(_, _, (folder, _))| !(folder.eq_ignore_ascii_case("INBOX") || Some(folder.as_str()) == sent));
+    Ok(rest.into_iter().filter(|(own, ..)| own.is_none_or(|id| listed.insert(id))).map(|(.., at)| at).take(MAX_MATES).collect())
+}
+
 /// The conversations of `rows`, newest head first, each oldest message first.
 fn group(rows: Vec<Row>) -> Vec<Thread> {
     let mut ids = Ids { index: HashMap::new(), names: Vec::new(), parent: Vec::new() };

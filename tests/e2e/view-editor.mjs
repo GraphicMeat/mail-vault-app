@@ -152,6 +152,20 @@ try {
       assert.ok(await or.locator('button').evaluate((b) => b === document.activeElement), 'the OR has no keyboard focus');
       assert.ok(await tip.isVisible(), 'no explanation on focus');
     });
+
+    // A view listed the mails of a conversation as rows of their own, and your reply not at all.
+    await check(at('a view shows a conversation as one row that unfolds to your reply'), async () => {
+      await page.goto(new URL('index.html', base).href);
+      const view = page.getByTestId('view-row-demo-invoices');
+      if (phone) await page.getByRole('button', { name: 'Folders', exact: true }).click();
+      await view.click();
+      await page.getByTestId('mailbox-title').filter({ hasText: 'Invoices' }).waitFor();
+      const thread = page.locator('[data-thread-count="2"]', { hasText: 'Invoice 0119' }).first();
+      await thread.waitFor();
+      await thread.getByTestId('thread-expand').click();
+      await page.locator('[data-member]', { hasText: 'To: Dario Vella' }).waitFor();
+      await shot('view-thread');
+    });
     await page.close();
   }
 } finally {

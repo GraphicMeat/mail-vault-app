@@ -87,6 +87,16 @@ export async function sentHeaders(accounts,accountMailboxes){
   return pages.flat();
 }
 
+// The rest of the conversations of a view's rows: the list threads them. Without them each row stands alone.
+async function conversationsOf(rows){
+  const messages={};
+  for(const r of rows)((messages[r._accountId]??={})[r._mailbox]??=[]).push(r.uid);
+  const owners=new Map(rows.map(r=>[r._accountId,{id:r._accountId,email:r._accountEmail}]));
+  let reply;
+  try{reply=await rpc('mobile.views.conversations',{messages})}catch{/* the rows are what was asked for */}
+  return (reply?.rows||[]).filter(r=>!hidden.has(rowId(r.accountId,r.folder,r.uid))).map(r=>header(r,owners.get(r.accountId),r.folder));
+}
+
 // The engine rejects desktop-only fields. Project each request before it
 // crosses the bridge. In particular never forward a desktop account object.
 // The shared view store expects one result set. Follow the engine's per-account
@@ -118,7 +128,9 @@ async function evaluateView({accounts=[],viewId,def,limit,members,folder,onlyUnr
   }while(page.cursor && rows.length<windowSize);
   // The editor's preview wants the first few and never the page after them.
   if(!viewId && limit)rows.splice(limit);
-  return {available:true,total:page.total-waiting,cursor:page.cursor??null,[members?'members':'rows']:rows};
+  const reply={available:true,total:page.total-waiting,cursor:page.cursor??null,[members?'members':'rows']:rows};
+  if(!members&&viewId&&rows.length)reply.threadRows=await conversationsOf(rows);
+  return reply;
 }
 
 // ── The phone bridge ────────────────────────────────────────────────────────

@@ -806,7 +806,7 @@ export function buildThreads(emails, { subjectFallback = true } = {}) {
     }
 
     // Count unread
-    const unreadCount = threadEmails.filter(e => !e.flags?.includes('\\Seen')).length;
+    const unreadCount = threadEmails.filter(e => !e._contextOnly && !e.flags?.includes('\\Seen')).length;
 
     const subject = normalizeSubject(firstEmail.subject);
 
@@ -870,11 +870,14 @@ export function updateThreads(existingThreads, newEmails, removedUids, allEmails
  * got no reply — keeps them: they are all the row has to act on, and they are
  * exactly what it renders.
  *
+ * A saved view's threads hold mail the view does not find (`_contextOnly`,
+ * searchRows.js): shown with the conversation, never acted on by its row.
+ *
  * @param {Array} emails - a thread's messages
  * @returns {Array} the subset the row represents in the current folder
  */
 export function threadRowMembers(emails) {
-  const inFolder = (emails || []).filter(e => !e._fromSentFolder);
+  const inFolder = (emails || []).filter(e => !e._fromSentFolder && !e._contextOnly);
   return inFolder.length ? inFolder : (emails || []);
 }
 
@@ -887,7 +890,7 @@ export function threadRowMembers(emails) {
  */
 export function threadCustodyEmail(thread) {
   const last = thread?.lastEmail;
-  if (!last || !last._fromSentFolder) return last || null;
+  if (!last || !(last._fromSentFolder || last._contextOnly)) return last || null;
   const members = threadRowMembers(thread.emails);
   if (!members.length || members.includes(last)) return last;
   return members.reduce((a, b) => (new Date(b.date) >= new Date(a.date) ? b : a));

@@ -21,6 +21,7 @@ import { SenderRows } from './SenderRows';
 import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
+import { searchedRows } from '../stores/searchRows';
 import { parseSearchQuery } from '../utils/searchQuery';
 import { useSettingsStore, getAccountInitial, getAccountColor, hashColor, normalizeListPreviewLines } from '../stores/settingsStore';
 import { rowStamp, groupBySender, getSenderName, filterUnread, isUnread, threadRowMembers } from '../utils/emailParser';
@@ -161,7 +162,9 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const hits = useSearchStore(s => s.searchResults);
   const { extra, setExtra, sortedEmails, searchResults } =
     useListFilters(loadedMessages, hits, activeAccountId, activeMailbox, activeViewId);
-
+  // A saved view's rows and the rest of their conversations, threaded as a folder's; null over a search.
+  const viewPool = useSearchStore(s => (s.searchActive && s.searchThreadRows && !viewLoading ? searchedRows(s) : null));
+  const foundRows = !viewPool && (searchActive || !!activeViewId);
   const searchRun = useSearchStore(s => s.activeSearchId);
   // Picked in the filters or typed (`has:attachment`).
   const attachmentFilter = useSearchStore(s => !!s.searchFilters?.hasAttachments);
@@ -432,7 +435,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       return next;
     });
   }, []);
-  useEffect(() => { setExpandedThreads(new Set()); }, [activeMailbox, activeAccountId, viewMode, threadMode]);
+  useEffect(() => { setExpandedThreads(new Set()); }, [activeMailbox, activeAccountId, activeViewId, viewMode, threadMode]);
   // Expandable mode: opening a conversation (click or tap) also unfolds it.
   // Only the chevron folds it back.
   const openThread = useCallback((thread) => {
@@ -446,8 +449,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const mergedEmails = useMemo(
     // Explorer search narrows the groups, while its reader retains all loaded
     // conversation members. A search hit alone is not a complete thread pool.
-    () => searchActive && !isExplorer ? null : (mergesSent ? getChatEmails() : sortedEmails),
-    [isExplorer, searchActive, getChatEmails, sortedEmails, sentEmails, mergesSent]
+    () => viewPool || (searchActive && !isExplorer ? null : (mergesSent ? getChatEmails() : sortedEmails)),
+    [viewPool, isExplorer, searchActive, getChatEmails, sortedEmails, sentEmails, mergesSent]
   );
   // The `_accountId` stamps belong in the key. `threadedDisplay` matches cached
   // threads to rows by `accountId:uid`, and entering unified inbox swaps the
@@ -467,7 +470,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     [mergedEmails, flagSeq, viewMode, archivedSize, alertCount, activeAccountId, activeMailbox]
   );
 
-  const { threadCache, deferredThreads, setDeferredThreads, threadsBehind } = useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint, searchActive, activeViewId, viewMode, threadMode, emailRowHighlight, syncSelectedThread });
+  const { threadCache, deferredThreads, setDeferredThreads, threadsBehind } = useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint, foundRows, viewMode, threadMode, emailRowHighlight, syncSelectedThread });
 
   // Deferred sender grouping computation
   useEffect(() => {
@@ -502,7 +505,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [isExplorer, searchActive, displayEmails, sentEmails, emailListGrouping, archivedSize, userAddress, mergesSent, activeMailbox, alertCount, unreadOnly, unreadKeep, selectedEmailId, extra]);
 
-  const { displayRowCache, emailKey, threadedDisplay: dateRows } = useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder, visibleOnly: !!ReviewMailList });
+  const { displayRowCache, emailKey, threadedDisplay: dateRows } = useThreadedDisplay({ displayEmails, searchActive: foundRows, deferredThreads, expandedThreads, threadMode, threadSortOrder, visibleOnly: !!ReviewMailList });
 
   const recipientGroups = useRecipientGroups(activeView?.def, dateRows, !isExplorer && emailListGrouping !== 'sender');
   const threadedDisplay = recipientGroups?.rows || dateRows;
@@ -1143,7 +1146,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                     stamp={rowStamp(item.email)}
                     // The thread rows' disclosure column, reserved on every
                     // row of an unfolding list so the text lines up.
-                    threadSlot={threadMode === 'expandable' && !searchActive}
+                    threadSlot={threadMode === 'expandable' && !foundRows}
                     showTime={!!recipientGroups}
                   />
                 </div>

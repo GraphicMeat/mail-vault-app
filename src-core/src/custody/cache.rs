@@ -483,6 +483,110 @@ pub fn load_by_uids(conn: &Connection, account: &str, mailbox: &str, uids: &[u32
     Ok(rows.into_iter().filter_map(|(_, _, s)| serde_json::from_str(&s).ok()).collect())
 }
 
+/// A cached header's Message-ID and the id it answers, without brackets
+/// (`message_id_key`). `custody::db` indexes these very expressions: SQLite
+/// uses an expression index only for the same text.
+pub(crate) const MESSAGE_ID_SQL: &str = "CASE WHEN json_valid(header_json) THEN trim(json_extract(header_json,'$.messageId'),'<> ') END";
+pub(crate) const REPLY_TO_SQL: &str = "CASE WHEN json_valid(header_json) THEN trim(json_extract(header_json,'$.inReplyTo'),'<> ') END";
+
+/// Most ids read from one message's References: its root and its nearest
+/// ancestors. The header is the sender's to write.
+const MAX_REFERENCES: usize = 50;
+/// Most messages one `conversations` read adds to the ones asked about.
+const MAX_CONVERSATION_ROWS: usize = 2000;
+
+/// One cached message as a conversation names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Threaded {
+    pub mailbox: String,
+    pub uid: u32,
+    /// Without brackets (`message_id_key`).
+    pub message_id: Option<String>,
+    /// The headers as cached, for a row that does not carry them.
+    pub in_reply_to: Option<String>,
+    pub references: Vec<String>,
+}
+
+impl Threaded {
+    fn ids(&self) -> impl Iterator<Item = String> + '_ {
+        let named = self.references.iter().map(String::as_str).chain(self.in_reply_to.as_deref());
+        self.message_id.clone().into_iter().chain(named.flat_map(str::split_whitespace).filter_map(message_id_key))
+    }
+}
+
+fn threaded_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Threaded> {
+    let references: Option<Value> = r.get::<_, Option<String>>(3)?.and_then(|text| serde_json::from_str(&text).ok());
+    let mut references: Vec<String> = match references {
+        Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).flat_map(str::split_whitespace).map(str::to_owned).collect(),
+        Some(Value::String(text)) => text.split_whitespace().map(str::to_owned).collect(),
+        _ => Vec::new(),
+    };
+    if references.len() > MAX_REFERENCES {
+        references.drain(1..references.len() - (MAX_REFERENCES - 1));
+    }
+    Ok(Threaded {
+        mailbox: r.get(0)?,
+        uid: r.get(1)?,
+        message_id: r.get::<_, Option<String>>(2)?.filter(|id| !id.is_empty()),
+        in_reply_to: r.get(4)?,
+        references,
+    })
+}
+
+/// The conversations of `seeds` (`(mailbox, uid, Message-ID)`), from the header
+/// cache of one account: what it caches of each seed, and every other cached
+/// message its headers tie to one, outside the folders of `skip`. Followed both
+/// ways (what a message names, and what answers it) until nothing is added;
+/// copies of one message in several folders all come back.
+pub fn conversations(
+    conn: &Connection,
+    account: &str,
+    seeds: &[(String, u32, Option<String>)],
+    skip: &HashSet<String>,
+) -> Result<(Vec<Threaded>, Vec<Threaded>), String> {
+    let select = format!("SELECT mailbox_path, uid, {MESSAGE_ID_SQL}, json_quote(json_extract(header_json,'$.references')), json_extract(header_json,'$.inReplyTo') FROM header_cache");
+    let mut own = Vec::with_capacity(seeds.len());
+    let mut known: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<(String, u32)> = HashSet::new();
+    {
+        let mut st = conn
+            .prepare_cached(&format!("{select} WHERE account_id=?1 AND mailbox_path=?2 AND uid=?3 AND json_valid(header_json)"))
+            .map_err(err)?;
+        for (mailbox, uid, message_id) in seeds {
+            seen.insert((mailbox.clone(), *uid));
+            known.extend(message_id.as_deref().and_then(message_id_key));
+            for row in st.query_map(params![account, mailbox, uid], threaded_row).map_err(err)? {
+                let row = row.map_err(err)?;
+                known.extend(row.ids());
+                own.push(row);
+            }
+        }
+    }
+    let mut mates: Vec<Threaded> = Vec::new();
+    let mut ask: Vec<String> = known.iter().cloned().collect();
+    while !ask.is_empty() && mates.len() < MAX_CONVERSATION_ROWS {
+        let mut next = Vec::new();
+        for chunk in ask.chunks(UID_CHUNK) {
+            let marks = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
+            for named_by in [MESSAGE_ID_SQL, REPLY_TO_SQL] {
+                let mut st = conn.prepare_cached(&format!("{select} WHERE account_id=? AND {named_by} IN ({marks})")).map_err(err)?;
+                let args = std::iter::once(account).chain(chunk.iter().map(String::as_str));
+                for row in st.query_map(params_from_iter(args), threaded_row).map_err(err)? {
+                    let row = row.map_err(err)?;
+                    if skip.contains(&row.mailbox) || !seen.insert((row.mailbox.clone(), row.uid)) {
+                        continue;
+                    }
+                    next.extend(row.ids().filter(|id| known.insert(id.clone())));
+                    mates.push(row);
+                }
+            }
+        }
+        ask = next;
+    }
+    mates.truncate(MAX_CONVERSATION_ROWS);
+    Ok((own, mates))
+}
+
 /// Exactly one current cached UID for a persisted Message-ID. A local
 /// snooze's stored UID is only a hint: the server may have reissued it while
 /// the message itself is still named by Message-ID. Read at most two UIDs to
@@ -2097,6 +2201,42 @@ mod tests {
 
     fn utc(y: i32, m: u32, d: u32, h: u32) -> i64 {
         Utc.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap().timestamp_millis()
+    }
+
+    /// The saved views' threads: a message asked about brings what it answers
+    /// and what answers it, from any folder but the skipped ones.
+    #[test]
+    fn conversations_follow_the_headers_both_ways() {
+        let (_t, c) = store();
+        put(&c, "a", "INBOX", 1, 1, json!({"uid": 1, "messageId": "<ask@x>"}));
+        put(&c, "a", "Sent", 1, 2, json!({"uid": 1, "messageId": "<mine@x>", "inReplyTo": "<ask@x>", "references": ["<ask@x>"]}));
+        put(&c, "a", "INBOX", 2, 3, json!({"uid": 2, "messageId": "<answer@x>", "inReplyTo": "<mine@x>", "references": ["<ask@x>", "<mine@x>"]}));
+        put(&c, "a", "Trash", 7, 3, json!({"uid": 7, "messageId": "<bin@x>", "inReplyTo": "<ask@x>"}));
+        put(&c, "a", "INBOX", 3, 4, json!({"uid": 3, "messageId": "<other@x>"}));
+        put(&c, "b", "INBOX", 9, 4, json!({"uid": 9, "messageId": "<theirs@x>", "inReplyTo": "<ask@x>"}));
+        c.execute("INSERT INTO header_cache VALUES ('a','INBOX',99,1,1,'not json')", []).unwrap();
+        let skip = HashSet::from(["Trash".to_string()]);
+        let of = |seeds: &[(&str, u32, Option<&str>)]| {
+            let seeds: Vec<_> = seeds.iter().map(|(m, u, id)| (m.to_string(), *u, id.map(str::to_owned))).collect();
+            let (own, mates) = conversations(&c, "a", &seeds, &skip).unwrap();
+            let mut mates: Vec<_> = mates.into_iter().map(|m| (m.mailbox, m.uid)).collect();
+            mates.sort();
+            (own, mates)
+        };
+        let at = |m: &str, u: u32| (m.to_string(), u);
+        let (own, mates) = of(&[("INBOX", 2, None)]);
+        assert_eq!(own[0].references, ["<ask@x>", "<mine@x>"]);
+        assert_eq!(own[0].in_reply_to.as_deref(), Some("<mine@x>"));
+        assert_eq!(mates, [at("INBOX", 1), at("Sent", 1)]);
+        assert_eq!(of(&[("INBOX", 1, None)]).1, [at("INBOX", 2), at("Sent", 1)], "from the oldest down");
+        assert_eq!(of(&[("INBOX", 3, None)]).1, [], "a message on its own");
+        assert_eq!(of(&[("Kept", 5, Some("<ask@x>"))]).1.len(), 3, "a vault copy with no cached header, by its Message-ID");
+        for by in [MESSAGE_ID_SQL, REPLY_TO_SQL] {
+            let plan: String = c
+                .query_row(&format!("EXPLAIN QUERY PLAN SELECT uid FROM header_cache WHERE account_id='a' AND {by} IN ('x','y')"), [], |r| r.get(3))
+                .unwrap();
+            assert!(plan.contains("header_cache_message_id") || plan.contains("header_cache_reply_to"), "reads the whole cache: {plan}");
+        }
     }
 
     /// Every page of one folder, the way the follow-up worker reads it.

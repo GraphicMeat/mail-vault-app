@@ -5,6 +5,7 @@ import { useMailStore } from '../../stores/mailStore';
 import { captureBulkScope } from '../../services/bulkSelection.js';
 import { archivedSelectionKeys, loadedRows } from '../../utils/quickActionFacts';
 import { useSearchStore } from '../../stores/searchStore';
+import { searchedRows } from '../../stores/searchRows';
 import { bulkDeleteFromServer, purgeEverywhereReporting } from '../../services/workflows/messageMutations';
 import { formatPurgeEverywhereOutcome } from '../../utils/purgeOutcome';
 
@@ -33,7 +34,7 @@ export function useBulkActions({ formatArchiveBackupDeleteOutcome }) {
       // bar's rule: a key's own row, or the open folder's uids for a bare
       // key. One call for the run: one vault delete and one re-read per
       // (account, mailbox).
-      const rows = loadedRows(state, useSearchStore.getState().searchResults);
+      const rows = loadedRows(state, searchedRows(useSearchStore.getState()));
       const targets = archivedSelectionKeys(uids, rows, archivedEmailIds, state);
       try { if (targets.length) await removeLocalEmails(targets); } catch (e) {
         console.error('Failed to unarchive the selection:', e);
