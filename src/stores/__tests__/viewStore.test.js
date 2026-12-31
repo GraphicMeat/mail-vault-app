@@ -731,6 +731,32 @@ describe('how many views a plan keeps', () => {
     expect(reply.ok).toBe(true);
     expect(harness.daemonCall.mock.calls.map(([method]) => method)).toContain('views.save');
   });
+
+  // Picked by id, so a view made after the pick was left out of it, and its mail stayed in the
+  // inboxes that hide every other view's.
+  it('hides a new view\'s mail wherever views are already hidden', async () => {
+    harness.daemonCall.mockResolvedValue([]);
+    useSettingsStore.setState({
+      hideViewMail: true, hideViewMailViews: ['v1'],
+      hideViewMailByAccount: { 'acct-1': ['v2'], 'acct-2': [] },
+      hideViewMailByMailbox: { 'acct-1': { INBOX: ['v1'], Work: [] } },
+    });
+    await useViewStore.getState().createView({ ...MINE, id: 'v9' }, true);
+    expect(useSettingsStore.getState()).toMatchObject({
+      hideViewMailViews: ['v1', 'v9'],
+      hideViewMailByAccount: { 'acct-1': ['v2', 'v9'], 'acct-2': [] },
+      hideViewMailByMailbox: { 'acct-1': { INBOX: ['v1', 'v9'], Work: [] } },
+    });
+  });
+
+  it('leaves the hide alone when no view is picked, or every view is', async () => {
+    harness.daemonCall.mockResolvedValue([]);
+    for (const pick of [null, []]) {
+      useSettingsStore.setState({ hideViewMail: true, hideViewMailViews: pick });
+      await useViewStore.getState().createView({ ...MINE, id: 'v9' }, true);
+      expect(useSettingsStore.getState().hideViewMailViews).toEqual(pick);
+    }
+  });
 });
 
 describe('the builder preview', () => {

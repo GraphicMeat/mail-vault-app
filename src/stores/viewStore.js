@@ -689,6 +689,7 @@ export const useViewStore = create((set, get) => ({
     const views = await get().loadViews().catch(() => get().views);
     if (viewLimitReached(views, premium)) return { ok: false, reason: 'limit' };
     const saved = await get().saveView(view);
+    hideNewView(view.id);
     return { ok: true, view: saved };
   },
 
@@ -936,6 +937,21 @@ const hideViewMailByAccount = () => {
 const nothingPicked = () => hideViewMailViews()?.length === 0
   && !Object.values(hideViewMailByAccount()).some(ids => ids?.length)
   && !Object.values(hideViewMailByMailbox()).some(boxes => Object.values(boxes || {}).some(ids => ids?.length));
+
+/// Picks name views by id, so a view made later would be in none and its mail
+/// would stay in the lists that hide the others'. It joins every pick that
+/// hides something; an empty pick hides nothing on purpose, and none at all is
+/// every view already.
+const hideNewView = id => {
+  const join = pick => (Array.isArray(pick) ? (pick.length ? [...new Set([...pick, id])] : pick)
+    : pick && typeof pick === 'object' ? Object.fromEntries(Object.entries(pick).map(([key, value]) => [key, join(value)]))
+      : pick);
+  useSettingsStore.setState?.(({ hideViewMailViews, hideViewMailByAccount, hideViewMailByMailbox }) => ({
+    hideViewMailViews: join(hideViewMailViews),
+    hideViewMailByAccount: join(hideViewMailByAccount),
+    hideViewMailByMailbox: join(hideViewMailByMailbox),
+  }));
+};
 
 /// Which messages the saved views hold, for the lists that leave them out
 /// (`useViewHideStore`). Only asked while `hideViewMail` is on; off, the
