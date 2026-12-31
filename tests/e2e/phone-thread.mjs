@@ -68,8 +68,10 @@ try {
       await finger('touchStart', size.height * 0.7);
       for (let step = 1; step <= 10; step++) await finger('touchMove', size.height * (0.7 - 0.03 * step));
       await finger('touchEnd');
-      await page.waitForTimeout(500);
-      const moved = await list.evaluate((el) => el.scrollTop);
+      // Until it stands still: on a slow machine it glides on past the reset below, and the taps miss their rows.
+      const at = () => list.evaluate((el) => el.scrollTop);
+      for (let was = NaN; was !== await at(); await page.waitForTimeout(300)) was = await at();
+      const moved = await at();
       if (moved < 100) failures.push(`${name}: the list did not follow the finger (${moved})`);
       if (!await reader.isVisible()) failures.push(`${name}: a finger on the list closed the conversation`);
       await list.evaluate((el) => { el.scrollTop = 0; });
@@ -77,8 +79,8 @@ try {
       // From the conversation, then from a single mail.
       for (const subject of ['Message 3', 'Message 5']) {
         const row = page.getByTestId('email-row').filter({ hasText: subject }).first();
-        const at = await row.boundingBox();
-        await page.touchscreen.tap(at.x + at.width / 3, at.y + at.height / 2);
+        const spot = await row.boundingBox();
+        await page.touchscreen.tap(spot.x + spot.width / 3, spot.y + spot.height / 2);
         await page.locator('[data-mail-reader]').getByText(subject).first().waitFor({ timeout: 3000 })
           .catch(() => failures.push(`${name}: a tap on ${subject} did not open it`));
       }
