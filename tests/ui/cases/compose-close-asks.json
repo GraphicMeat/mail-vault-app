@@ -1,7 +1,7 @@
 {
   "title": "Closing a minimized compose asks before it goes, and Cancel keeps it",
   "covers": {
-    "src/App.jsx": "51-78adb02b24989382bb07",
+    "src/App.jsx": "52-0d82b12ffc81188a8e43",
     "src/components/ComposeWindow.jsx": "1-dede865b8c1addd836c8",
     "src/components/compose/DiscardDialog.jsx": "4-7313c4d383a8865f642c"
   },

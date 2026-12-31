@@ -439,6 +439,20 @@ fn an_expiring_token_is_refreshed_once_for_parallel_callers() {
     f.assert_no_secret_leaked(&[]);
 }
 
+/// Tokens gone from the phone (a restored backup, a cleared keychain): only a new sign-in helps, so
+/// the account asks for one. It used to answer AUTH_FAILED on every check, for good.
+#[test]
+fn an_account_whose_tokens_are_gone_asks_for_a_new_sign_in() {
+    let _port = port();
+    let f = setup();
+    let id = f.sign_in();
+    assert_eq!(f.sync(&id)["state"], "idle");
+    f.secrets.delete(&id).unwrap();
+    let end = f.sync(&id);
+    assert_eq!((end["state"].clone(), end["code"].clone()), (json!("error"), json!("NEEDS_AUTH")), "{end}");
+    assert_eq!(f.needs_auth(&id), 1);
+}
+
 #[test]
 fn a_revoked_refresh_token_marks_the_account_and_stops() {
     let _port = port();

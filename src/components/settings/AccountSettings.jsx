@@ -56,7 +56,7 @@ const ACCOUNT_VIEWS = ['groups'];
 export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAccountId, initialSection = 'profile', onSectionChange, sections = null, footer = null }) {
   const t = useT();
   const pa = usePrivateAttr();
-  const { removeAccount, activeAccountId, activeMailbox, connectionStatus, connectionError, connectionErrorType, activateAccount, nativeReconnect, nativeSwitchToImap, failingAccounts } = useAccountStore();
+  const { removeAccount, activeAccountId, activeMailbox, connectionStatus, connectionError, connectionErrorType, connectionErrorCode, activateAccount, nativeReconnect, nativeSwitchToImap, failingAccounts } = useAccountStore();
   const {
     signatures,
     setSignature,
@@ -146,16 +146,19 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
   const background = checked.id === selectedAccountId ? checked : {};
   const failsInBackground = !isActiveAccount && (!!failingAccounts?.[selectedAccountId] || !!background.failed);
   const hasConnectionError = failsInBackground || (isActiveAccount && connectionStatus === 'error');
-  const needsSignIn = hasConnectionError && !failsInBackground && ['passwordMissing', 'oauthExpired'].includes(connectionErrorType);
+  // An account that is not open brings its own reason on the phone (watchConnection); the desktop's is a plain mark.
+  const failure = isActiveAccount ? { type: connectionErrorType, code: connectionErrorCode, message: connectionError }
+    : failingAccounts?.[selectedAccountId] || {};
+  const needsSignIn = hasConnectionError && (['passwordMissing', 'oauthExpired'].includes(failure.type)
+    || (failure.type === 'serverError' && failure.code === 'auth'));
   const needsPassword = needsSignIn && selectedAccount?.authType !== 'oauth2';
   const isHidden = !!hiddenAccounts[selectedAccountId];
   const statusLabel = isHidden ? t('settings.accounts.accountHidden')
     : needsPassword ? (jmapToken ? t('account.jmapTokenAttention') : t('settings.accounts.passwordRequired'))
     : needsSignIn ? t('settings.accounts.reconnectRequired')
-    : failsInBackground ? t('settings.accounts.connectionFailed')
-    : hasConnectionError ? t(connectionErrorType === 'offline' ? 'sidebar.noInternet'
-      : connectionErrorType === 'timeout' ? 'sidebar.timedOut'
-      : connectionErrorType === 'outlookOAuth' ? 'sidebar.microsoftIssue'
+    : hasConnectionError ? t(failure.type === 'offline' ? 'sidebar.noInternet'
+      : failure.type === 'timeout' ? 'sidebar.timedOut'
+      : failure.type === 'outlookOAuth' ? 'sidebar.microsoftIssue'
       : 'settings.accounts.connectionFailed')
     : isActiveAccount && connectionStatus === 'connected' ? t('settings.accounts.connected')
     : isActiveAccount && connectionStatus === 'connecting' ? t('sidebar.connecting')
@@ -712,7 +715,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
     <AliasesSection account={selectedAccount} displayName={accountDisplayName} />
   ) : section === 'connection' ? (
     <AccountConnectionView key={selectedAccountId}
-      errorDetails={hasConnectionError && !failsInBackground ? connectionError : null}
+      errorDetails={hasConnectionError ? failure.message : null}
       auth={{
         oauth: selectedAccount.authType === 'oauth2',
         provider: selectedAccount.oauth2Provider === 'google' ? 'Google' : 'Microsoft',

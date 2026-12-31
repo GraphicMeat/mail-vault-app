@@ -559,6 +559,11 @@ export function syncSpinner(engine=phone){
 }
 // A failed pass's code as the desktop's connectionErrorType and connectionErrorCode (Sidebar's notice).
 const FAILURES={AUTH_FAILED:['serverError','auth'],TLS_FAILED:['serverError','tls'],NEEDS_AUTH:['oauthExpired',null],TIMEOUT:['timeout',null]};
+// INVALID is any failure the engine cannot name; its own text is the account form's ("check the details").
+const failureOf=code=>{
+  const [type,errorCode]=navigator.onLine===false?['offline',null]:FAILURES[code]||['serverError',null];
+  return {type,code:errorCode,message:t(errorKey(code==='INVALID'?'INTERNAL':code))};
+};
 /** Keeps the open account's connection fields, which the account row, its notice and Settings read,
  *  in step with the engine's sync reports. Returns a stop. */
 export function watchConnection(engine=phone){
@@ -571,10 +576,15 @@ export function watchConnection(engine=phone){
     const code=codeOf(accounts.find(a=>a.id===id),sync);
     // The others show it on their rows: All Inboxes has no open account to say it for.
     const was=current().failingAccounts;
-    set({failingAccounts:Object.fromEntries(accounts.filter(a=>codeOf(a,syncState[a.id])||(was[a.id]&&syncState[a.id]?.state==='syncing')).map(a=>[a.id,true]))});
+    // With the reason (the desktop's are plain marks): `held` heals only by hand, `at` names the report.
+    set({failingAccounts:Object.fromEntries(accounts.flatMap(a=>{
+      const why=codeOf(a,syncState[a.id]);
+      if(why)return [[a.id,{...failureOf(why),held:!!(a.needsAuth||a.authRefused),at:(syncState[a.id]?.state==='syncing'?was[a.id]?.at:syncState[a.id]?.at)||0}]];
+      return was[a.id]&&syncState[a.id]?.state==='syncing'?[[a.id,was[a.id]]]:[];
+    }))});
     if(code){
-      const [type,errorCode]=navigator.onLine===false?['offline',null]:FAILURES[code]||['serverError',null];
-      set({connectionStatus:'error',connectionErrorType:type,connectionErrorCode:errorCode,connectionError:t(errorKey(code))});
+      const {type,code:errorCode,message}=failureOf(code);
+      set({connectionStatus:'error',connectionErrorType:type,connectionErrorCode:errorCode,connectionError:message});
     // A pass running after a failure keeps the notice until it ends.
     }else if(opened||sync?.state!=='syncing'||current().connectionStatus!=='error')set({connectionStatus:'connected',connectionErrorType:null,connectionErrorCode:null,connectionError:null});
   };
@@ -613,6 +623,13 @@ export async function connectPhone(){
   async function sync(){
     try{await refreshPages();await refresh()}catch(error){fail(error)}
   }
+  // Retry on one account. The engine asks a server that refused its password only through a call of
+  // its own (src-mobile-engine/src/hold.rs), and the account may not be the one on screen.
+  async function retry(accountId){
+    if(phone.getState().accounts.find(a=>a.id===accountId)?.authRefused)await phone.getState().retrySignIn(accountId);
+    else if(pages.some(p=>p.account.id===accountId))await sync();
+    else await rpc('mobile.sync.refresh',{accountId}).catch(fail);
+  }
   // The engine queues the pass and answers at once: the icon follows its sync reports.
   // The account as the engine has it after a new sign-in; the one on screen stays.
   const signedIn=async run=>{
@@ -627,11 +644,11 @@ export async function connectPhone(){
   for(const name of ['saveEmailsLocally','removeLocalEmail','removeLocalEmails'])set({[name]:thenShowArchived(current()[name])});
   // A phone has no backup drive to ask about.
   set({backupConfigured:false,refreshBackedUpUids:async()=>{}});
-  set({init:async()=>{},activateAccount:(id,path,{_backgroundRefresh:retry}={})=>retry?sync():navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
+  set({init:async()=>{},activateAccount:(id,path,{_backgroundRefresh}={})=>_backgroundRefresh?retry(id):navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
     loadSubtree:(id,root)=>navigate(id,root,false,null,false,{root,paths:selectableUnder(root,current().accountMailboxes[id])}),
     setUnifiedInbox:(enabled,group)=>navigate(active(),'INBOX',enabled,group),
     switchUnifiedFolder:path=>navigate(active(),path,true,current().unifiedGroup),
-    loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:refreshNow,refreshAllAccounts:sync,
+    loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:refreshNow,refreshAllAccounts:({accountId}={})=>accountId?retry(accountId):sync(),
     selectThread:(...args)=>{openThread(...args);void completeThread()},
     selectEmail,_cancelSelection:cancel,markSelectedAsRead:()=>setFlag(selected(),'seen'),markSelectedAsUnread:()=>setFlag(selected(),'unseen'),
     setSelectedFlagged:on=>setFlag(selected(),on?'flag':'unflag'),toggleFlagged:key=>setFlag([lookup(key)],lookup(key)?.flagged?'unflag':'flag'),

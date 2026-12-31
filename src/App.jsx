@@ -62,6 +62,7 @@ import { ViewsReindexNotice } from './components/ViewsReindexNotice';
 import { JobProgressChips } from './components/JobProgressChips';
 import { OfflineBanner } from './components/OfflineBanner';
 import { GraphImapBanner } from './components/GraphImapBanner';
+import { ConnectionAlert } from './components/ConnectionAlert';
 import { BugReportDialog } from './components/BugReportDialog';
 import { FocusLock } from './components/FocusLock';
 import { PrivacyDictionaryHost } from './components/privacy/PrivacyDictionaryHost';
@@ -714,13 +715,14 @@ function App() {
     <div className="h-screen bg-mail-bg flex flex-col overflow-clip">
       {/* Storage folder unreachable — blocks sync, so it sits above everything */}
       {/* On macOS the traffic lights float over this window's top-left corner;
-          app-banners keeps a banner's text clear of them. */}
-      <div className="app-banners">
+          app-banners keeps a banner's text clear of them; the slot, clear of a foldable's rail. */}
+      <div className="app-banners" data-fold-slot="pane">
       <VaultAlertBanner />
       <PortableDriveBanner />
       {/* No internet. Below the vault banner: an unplugged drive is the worse
           problem, and only one of the two is the user's to fix right now. */}
       <OfflineBanner />
+      <ConnectionAlert quiet={!!composeState} onOpenAccounts={(accountId, section) => openSettings({ tab: 'accounts', accountId, section })} />
       {/* Outlook accounts still on Graph: IMAP works now and is the better way. */}
       <GraphImapBanner onSwitch={(accountId) => openSettings({ tab: 'accounts', accountId, section: 'connection' })} />
       </div>

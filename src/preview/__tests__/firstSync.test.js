@@ -121,6 +121,30 @@ it('asks the server again when a failed connection is retried', async () => {
   expect(refreshed).toEqual([{ accountId: 'a1', folder: 'INBOX' }]);
 });
 
+// The engine asks a server that refused the password no more until the user's Retry, which has a call
+// of its own: a plain refresh answered "refused" from the phone itself, for good.
+it('lets a refused password through once when its account is retried', async () => {
+  page = { rows: [], synced: true };
+  await reloadAccounts('a1');
+  const retrySignIn = vi.fn(async () => ({ ok: true }));
+  const real = phone.getState();
+  phone.setState({ accounts: [{ id: 'a1', authRefused: true }], retrySignIn });
+  refreshed = [];
+  await mail.getState().activateAccount('a1', 'INBOX', { _backgroundRefresh: true });
+  await mail.getState().refreshAllAccounts({ accountId: 'a1' });
+  expect(retrySignIn.mock.calls).toEqual([['a1'], ['a1']]);
+  expect(refreshed).toEqual([]);
+  phone.setState({ accounts: real.accounts, retrySignIn: real.retrySignIn });
+});
+
+it('retries the account that failed, not only the folders on screen', async () => {
+  page = { rows: [], synced: true };
+  await reloadAccounts('a1');
+  refreshed = [];
+  await mail.getState().refreshAllAccounts({ accountId: 'elsewhere' });
+  expect(refreshed).toEqual([{ accountId: 'elsewhere' }]);
+});
+
 // The folder list was read once, as the account was added: before its first pass had asked the
 // server for it. The drawer showed no folder of that account until the app was started again.
 it('lists the folders of a new account once its first pass has them', async () => {

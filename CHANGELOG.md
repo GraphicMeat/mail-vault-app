@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- New: on the phone, MailVault tells you when an account gets no new mail: a message names the account and the reason, with a button to sign in again, enter the password or try again. A line above your mail stays until it works. Before, only the hidden sidebar and Settings said so.
+- Fixed: on the phone, once a mail server had refused a password, "Retry" never asked the server again, so the account got no new mail until the password was typed again.
+- Fixed: Settings > Accounts said "Mail could not connect" with "Retry" when the account needed a password or a new sign-in. It now says so and leads there.
+- Fixed: on the phone, a Google or Outlook account whose sign-in was no longer stored failed on every check. It now asks you to sign in again.
 - Fixed: an email you wrote could show up many times in search and views, once for each time its draft was saved, and those copies did not open. Only the draft shows now, and once sent only the sent email. Copies already in your search go away by themselves when MailVault starts.
 - Fixed: on Gmail, and on every account whose drafts folder is not called "Drafts", a saved draft was missing from Drafts. A draft saved before this is still found by search, and moves to Drafts the next time it is saved.
 - Fixed: with "Hide view mail" on for the views you picked, a view made afterwards was not hidden, so its mail stayed in All Inboxes and the other folders and was counted there. A new view is now hidden wherever others already are, on the computer and the phone. For a view you already have, pick it once under Filters and view > Hide from inbox.

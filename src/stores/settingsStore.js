@@ -524,6 +524,8 @@ export const useSettingsStore = create(
       // Outlook accounts on Graph whose "IMAP works now" banner the user
       // dismissed for good { [accountId]: true }.
       graphImapNoticeDismissed: {},
+      // When the phone last asked about an account that gets no mail { [accountId]: ms } (ConnectionAlert).
+      connectionAlertsShownAt: {},
       // Accounts switched off on the Notes to Self board { [accountId]: true }.
       // The off set, so an account added later starts on.
       notesHiddenAccounts: {},
@@ -1448,6 +1450,9 @@ export const useSettingsStore = create(
       dismissGraphImapNotice: (accountId) => set(state => ({
         graphImapNoticeDismissed: { ...state.graphImapNoticeDismissed, [accountId]: true },
       })),
+      markConnectionAlertsShown: (ids, at = Date.now()) => set(state => ({
+        connectionAlertsShownAt: { ...state.connectionAlertsShownAt, ...Object.fromEntries(ids.map(id => [id, at])) },
+      })),
       setTransportRefusal: (accountId, key) => set(state => {
         const { [accountId]: _, ...rest } = state.transportRefusals || {};
         return { transportRefusals: key ? { ...rest, [accountId]: key } : rest };
@@ -1932,6 +1937,7 @@ export const useSettingsStore = create(
           hiddenAccounts: {},
           transportRefusals: {},
           graphImapNoticeDismissed: {},
+          connectionAlertsShownAt: {},
           notesHiddenAccounts: {},
           lastMailboxPerAccount: {},
           signatures: {},

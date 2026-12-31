@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 import { useMailStore } from '../../stores/mailStore';
 import { watchConnection } from '../workspace';
+import { t } from '../../i18n';
 
 vi.mock('../../mobile/transport', () => ({ daemonCall: vi.fn(), listen: vi.fn(), takeNotificationTap: vi.fn(), DaemonError: Error }));
 
@@ -66,12 +67,30 @@ it('knows of a sign-in or password refused before the app was closed', () => {
 
 it('knows every account that could not be reached, for All Inboxes', () => {
   report('b', 'error', 'TIMEOUT');
-  expect(mail().failingAccounts).toEqual({ b: true });
+  // With the reason: Settings and the alert say it for an account that is not the open one.
+  expect(mail().failingAccounts).toMatchObject({ b: { type: 'timeout', code: null, held: false } });
   // The next try keeps the mark until it ends.
   report('b', 'syncing');
-  expect(mail().failingAccounts).toEqual({ b: true });
+  expect(mail().failingAccounts).toMatchObject({ b: { type: 'timeout' } });
   report('b', 'idle');
   expect(mail().failingAccounts).toEqual({});
   engine.setState({ accounts: [{ id: 'a', needsAuth: true }, { id: 'b' }] });
-  expect(mail().failingAccounts).toEqual({ a: true });
+  expect(mail().failingAccounts).toMatchObject({ a: { type: 'oauthExpired', held: true } });
+});
+
+// INVALID is what the engine calls any failure it cannot name; its form text asks to check details.
+it('does not blame the account for a failure the engine cannot name', () => {
+  report('a', 'error', 'INVALID');
+  expect(mail().connectionError).toBe(t('mobile.error.INTERNAL'));
+});
+
+// Retry waits for the next answer: a refused account's running try is not one.
+it('keeps the report of a refused account while its retry runs', () => {
+  const state = (state, at) => engine.setState({ syncState: { a: { state, code: state === 'error' ? 'AUTH_FAILED' : null, at } } });
+  engine.setState({ accounts: [{ id: 'a', authRefused: true }] });
+  state('error', 5);
+  state('syncing', 6);
+  expect(mail().failingAccounts.a.at).toBe(5);
+  state('error', 7);
+  expect(mail().failingAccounts.a.at).toBe(7);
 });
