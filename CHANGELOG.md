@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: with "Hide view mail" on for the views you picked, a view made afterwards was not hidden, so its mail stayed in All Inboxes and the other folders and was counted there. A new view is now hidden wherever others already are, on the computer and the phone. For a view you already have, pick it once under Filters and view > Hide from inbox.
 - Fixed: on the open iPhone Duo, the list beside an open email did not scroll or take a tap: the first touch closed the email instead.
 - Fixed: on the phone, a notice that stays, such as a finished restore, could cover the last button of a settings page. The page now scrolls clear of it.
 - Fixed: on the phone, moving a folder always failed, and so did deleting a folder that is already in Trash. Both now work, and MailVault asks before it deletes one for good.

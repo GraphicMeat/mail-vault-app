@@ -193,6 +193,8 @@ the daemon's hidden count, derived for display only; store `totalEmails` stays
 the server's. A closed folder's badge is STATUS unseen less the views' unread
 there, never below zero.
 
+A view made later joins every pick that names one (`hideNewView`, viewStore.js); an empty pick stays empty.
+
 An accepted limit: during a search or inside a view, Explorer's conversation
 grouping draws a hit's siblings from the folder's (hidden) list, so a sibling
 a view holds that is not itself a hit drops out of the conversation there.
