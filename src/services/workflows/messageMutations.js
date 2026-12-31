@@ -159,7 +159,9 @@ export async function reloadListInView() {
 // better copy wherever both exist, and the maps built from these pools keep
 // either the first or the last entry depending on the site.
 async function _searchRows() {
-  const [{ useSearchStore }, { searchedRows }] = await Promise.all([import('../../stores/searchStore'), import('../../stores/searchRows')]);
+  // One after the other: searchStore loads searchRows itself, and two loads at once gave Vitest a half-loaded one.
+  const { useSearchStore } = await import('../../stores/searchStore');
+  const { searchedRows } = await import('../../stores/searchRows');
   return searchedRows(useSearchStore.getState());
 }
 
