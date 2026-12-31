@@ -247,6 +247,8 @@ async function swipeBack(page, x, y, { midway, mail = false, reach = 0.6 } = {})
     await page.locator('[data-mail-list] [data-testid="email-row"]').first().waitFor();
   } else await page.locator('.swipe-back-hint[data-ready]').waitFor();
   await midway?.();
+  // Lifted within 100ms of its last move a finger is a flick, which goes back from anywhere.
+  if (reach < 1 / 3) await page.waitForTimeout(150);
   await send('touchEnd');
   await cdp.detach();
 }
