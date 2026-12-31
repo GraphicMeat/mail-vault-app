@@ -92,11 +92,6 @@ export const mobileComparison = {
     'Compare On Demand, Keep Recent, Search index only and Keep everything. Check the offline count and search results after each change.',
     'src/ui/mail/MobileStorage.jsx · src-mobile-engine/src/offline.rs',
   ],
-  119: [
-    'Desktop only',
-    'Desktop can move the vault to a folder or USB drive. Mobile stores downloaded mail inside the app container. Use per-account time ranges or Clear offline mail to control space on this device.',
-    'src/components/settings/settingsManifest.js · src/ui/mail/MobileStorage.jsx',
-  ],
   120: [
     'Desktop only',
     'The desktop cleanup service runs rules for moving, archiving or deleting old mail. Mobile supports manual mail actions and has no cleanup service.',

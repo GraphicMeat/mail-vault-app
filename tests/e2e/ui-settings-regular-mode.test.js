@@ -185,7 +185,7 @@ describe('Settings: Regular mode', function () {
     assert.equal(await advancedOn(), false);
   });
 
-  it('keeps Advanced on from the peek banner: the full menu, Views tagged Advanced', async function () {
+  it('keeps Advanced on from the peek banner: the full menu, only its expert pages tagged Advanced', async function () {
     await openFirstSwipeResult();
     await wait(async () => (await banner()) !== null, 'Opening an Advanced result showed no peek banner');
     const kept = await browser.execute((sel, label) => {
@@ -201,8 +201,9 @@ describe('Settings: Regular mode', function () {
     const views = L('views.section');
     await wait(async () => ((await menuNames()) || []).includes(views), `The full menu has no ${views}`);
     assert.ok((await menuNames()).length > REGULAR_MENU.length, `The full menu is no longer than Regular's: ${JSON.stringify(await menuNames())}`);
+    const expert = L('settings.tab.diagnostics');
     const tag = await browser.execute((nav, name) => {
-      const item = [...document.querySelectorAll(`${nav} .settings-nav-pages .settings-nav-item`)]
+      const item = [...document.querySelectorAll(`${nav} .settings-nav-item`)]
         .find((el) => el.querySelector('.settings-nav-label')?.textContent.trim() === name);
       if (!item) return null;
       const own = item.querySelector('.settings-adv-tag');
@@ -212,16 +213,16 @@ describe('Settings: Regular mode', function () {
         hidden: own?.getAttribute('aria-hidden') || null,
         describedByTag: !!own && !!described && described.split(/\s+/).includes(own.id),
       };
-    }, NAV, views);
-    assert.ok(tag, `No ${views} item with a .settings-nav-label`);
-    assert.equal(tag.tag, L('settings.mode.advancedTag'), `${views} does not carry the Advanced tag`);
+    }, NAV, expert);
+    assert.ok(tag, `No ${expert} item with a .settings-nav-label`);
+    assert.equal(tag.tag, L('settings.mode.advancedTag'), `${expert} does not carry the Advanced tag`);
     assert.equal(tag.hidden, 'true', 'The Advanced tag is not aria-hidden');
-    assert.equal(tag.describedByTag, true, `${views} is not aria-describedby its Advanced tag`);
-    // A Regular page carries no tag in Advanced.
-    const appearanceTagged = await browser.execute((nav, name) => [...document.querySelectorAll(`${nav} .settings-nav-item`)]
-      .some((el) => el.querySelector('.settings-nav-label')?.textContent.trim() === name && !!el.querySelector('.settings-adv-tag')),
-    NAV, L('settings.appearance.appearance'));
-    assert.equal(appearanceTagged, false, 'Appearance (a Regular page) carries the Advanced tag');
+    assert.equal(tag.describedByTag, true, `${expert} is not aria-describedby its Advanced tag`);
+    // Any other page carries no tag, Advanced or not.
+    const otherTagged = await browser.execute((nav, names) => [...document.querySelectorAll(`${nav} .settings-nav-item`)]
+      .some((el) => names.includes(el.querySelector('.settings-nav-label')?.textContent.trim()) && !!el.querySelector('.settings-adv-tag')),
+    NAV, [L('settings.appearance.appearance'), views]);
+    assert.equal(otherTagged, false, 'Appearance or Views carries the Advanced tag');
   });
 
   it('turns Advanced off again, and Settings closed and reopened is still Regular', async function () {

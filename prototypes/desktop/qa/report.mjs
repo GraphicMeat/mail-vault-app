@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { catalog, layouts, registry } from '../../../tests/ui/inventory.mjs';
 import assert from 'node:assert/strict';
-import { mobileReason } from '../mobileComparison.js';
+import { mobileComparison, mobileReason } from '../mobileComparison.js';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(process.argv[2] || join(here, '../.cache/review'));
 const directory = resolve(process.argv[3] || tmpdir());
@@ -79,7 +79,7 @@ writeFileSync(
 );
 const quote = (v) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
 const comparison = rows.filter((r) => mobileReason(r.id)).map((row) => ({ ...row, ...mobileReason(row.id) }));
-assert.equal(comparison.length, 43, 'Review the mobile comparison when platform support changes');
+assert.equal(comparison.length, Object.keys(mobileComparison).length, 'mobileComparison.js names a setting the catalog lacks');
 for (const row of comparison) {
   for (const cell of row.cells.slice(1)) {
     if (['failed', 'partial'].includes(cell.status)) continue;
