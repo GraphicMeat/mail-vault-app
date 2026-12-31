@@ -39,15 +39,15 @@ describe.each(slugs)('email archive question: %s', (slug) => {
   });
 });
 
-it('says what happens while the drive is away, in 2.28 and in the next version', () => {
+it('says what happens while the drive is away, in 2.28 and in 2.29', () => {
   const text = read('blog', slugs[0]).querySelector('article').textContent.replace(/\s+/g, ' ');
   expect(text).toContain('Version 2.28 waits.');
-  expect(text).toContain('The next version goes on without the drive.');
+  expect(text).toContain('Version 2.29 goes on without the drive.');
 });
 
-it('describes archive mode as coming with the next version', () => {
+it('describes archive mode as new in 2.29', () => {
   const text = (slug) => read('blog', slug).querySelector('article').textContent.replace(/\s+/g, ' ');
-  expect(text(slugs[2])).toContain('Way 3, from the next version: archive mode');
+  expect(text(slugs[2])).toContain('Way 3, from version 2.29: archive mode');
   expect(text(slugs[0])).toContain('Archive mode waits.');
-  expect(text(slugs[1])).toContain('From the next version on, archive mode is the exception.');
+  expect(text(slugs[1])).toContain('From version 2.29 on, archive mode is the exception.');
 });

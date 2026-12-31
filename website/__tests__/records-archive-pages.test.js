@@ -35,8 +35,8 @@ describe.each(scopes)('records archive %s', (name, file, pick) => {
     }
   });
 
-  it('says that it comes with the next version', () => {
-    for (const el of pick(read(file))) expect(flat(el)).toMatch(/next (MailVault )?version/);
+  it('no longer says that it is still to come', () => {
+    for (const el of pick(read(file))) expect(flat(el)).not.toMatch(/next (MailVault )?version|planned for/);
   });
 });
 

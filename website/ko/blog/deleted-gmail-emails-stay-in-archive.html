@@ -96,7 +96,7 @@
 <h2 id="deletes">삭제 방식별 결과</h2>
 <div style="overflow-x:auto"><table class="mv-help-table" style="min-width:540px"><caption>그 뒤 사본이 있는 곳</caption><thead><tr><th scope="col">하는 일</th><th scope="col">메일 서버</th><th scope="col">Vault</th><th scope="col">백업 드라이브</th></tr></thead><tbody><tr><td>Gmail에서 삭제(웹 또는 휴대폰)</td><td>휴지통으로 이동, 30일 후 사라짐</td><td>백업했다면 남음</td><td>백업했다면 남음</td></tr><tr><td>MailVault의 <strong>서버에서 삭제</strong></td><td>휴지통으로 이동</td><td>남음</td><td>남음</td></tr><tr><td><strong>보관함에서 삭제</strong></td><td>아직 있었다면 남음</td><td>삭제됨</td><td>남음</td></tr><tr><td><strong>백업에서 삭제</strong></td><td>아직 있었다면 남음</td><td>남음</td><td>삭제됨</td></tr><tr><td><strong>모든 곳에서 삭제</strong></td><td>휴지통을 거치지 않고 삭제됨</td><td>삭제됨</td><td>삭제됨</td></tr></tbody></table></div>
 <p><strong>모든 곳에서 삭제</strong>는 말 그대로이며 되돌릴 수 없습니다. 그때 드라이브가 분리되어 있으면 MailVault가 삭제를 기록해 두었다가 드라이브가 다시 연결되면 사본을 지웁니다.</p>
-<p>다음 버전부터 <strong>아카이브 모드</strong>는 예외입니다. 이 모드를 쓰는 계정에서는 <strong>모든 곳에서 삭제</strong>를 선택해도 MailVault가 백업 폴더의 메일을 삭제하지 않습니다.</p>
+<p>버전 2.29부터 <strong>아카이브 모드</strong>는 예외입니다. 이 모드를 쓰는 계정에서는 <strong>모든 곳에서 삭제</strong>를 선택해도 MailVault가 백업 폴더의 메일을 삭제하지 않습니다.</p>
 <h2 id="three">보관처리, 동기화, 백업은 서로 다릅니다</h2>
 <p>일반 메일 앱은 <strong>동기화</strong>합니다. 서버에 있는 것을 보여 주므로, 서버에서 메일이 사라지면 앱에서도 사라집니다. Gmail의 <strong>보관처리</strong> 버튼은 메일을 받은편지함에서만 빼냅니다. 메일은 전체보관함에, 즉 Google의 컴퓨터에 남아 있습니다.</p>
 <p>MailVault의 <strong>백업</strong>은 별도의 파일입니다. 그때부터는 서버에서 삭제해도 영향을 받지 않습니다.</p>
@@ -110,7 +110,7 @@
 </ol>
 <p>같은 카드의 <strong>서버와 비교</strong>는 서버의 그 폴더에 더 이상 없는 메일의 사본을 몇 개 보관하고 있는지 알려 줍니다. 이 숫자는 오류가 아닙니다. 보관이 제 역할을 하고 있다는 뜻입니다.</p>
 <figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/archive-compare-server-light-1440.webp"><picture><img src="/screenshots/ko/archive-compare-server-light-1440.webp" srcset="/screenshots/ko/archive-compare-server-light-720.webp 720w, /screenshots/ko/archive-compare-server-light-1440.webp 1440w" sizes="(max-width: 760px) 92vw, 720px" width="1440" height="554" loading="lazy" decoding="async" alt="한 계정과 서버의 비교. 서버에서 사라진 메일의 사본 14개가 더 보관되어 있음 · MailVault version 2.28.2 ko" data-mailvault-version="2.28.2" data-mailvault-version-kind="capture" title="MailVault version 2.28.2 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.28.2 ko</span></a><figcaption>서버의 모든 메일이 두 곳에 있고, 서버에서 사라진 메일의 사본 14개도 보관되어 있습니다.</figcaption></figure>
-<p><strong>화면 안내:</strong> 2027년 1월로 예정된 다음 MailVault 버전의 미리보기이며 메일은 예시입니다. 버전 2.28에는 <strong>보관 완료</strong> 메시지와 두 막대가 아직 없습니다. 거기서는 대신 <strong>백업 범위 확인</strong>을 누르세요. <strong>서버와 비교</strong>의 이전 이름입니다.</p>
+<p><strong>화면 안내:</strong> MailVault 2.29의 화면이며 메일은 예시입니다. 버전 2.28에는 <strong>보관 완료</strong> 메시지와 두 막대가 아직 없습니다. 거기서는 대신 <strong>백업 범위 확인</strong>을 누르세요. <strong>서버와 비교</strong>의 이전 이름입니다.</p>
 <h2 id="gap">알아 두어야 할 빈틈</h2>
 <p>Gmail은 휴지통의 메일을 <a href="https://support.google.com/mail/answer/7401" target="_blank" rel="noopener">30일 후</a> 완전히 삭제합니다. 백업은 휴지통을 포함한 모든 폴더를 다루므로, 오늘 삭제한 메일도 다음 주 백업에 들어갑니다. 두 백업 사이에 도착했다가 완전히 삭제된 메일은 들어가지 않습니다. 자주 삭제한다면 적어도 한 달에 한 번은 백업하세요.</p>
 <h2 id="cleanup">가득 찬 메일함에도 쓸 수 있나요?</h2>
