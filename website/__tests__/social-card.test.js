@@ -19,3 +19,12 @@ describe('link preview picture', () => {
     }
   });
 });
+
+it('the two recoloured blog drawings are fetched again, not taken from a cache', () => {
+  for (const page of ['email-stuck-in-the-past', 'inbox-zero-keep-one-senders-emails-in-a-view']) {
+    const html = readFileSync(`website/blog/${page}.html`, 'utf8');
+    const urls = html.match(new RegExp(`assets/blog/${page}-(?:og|hero)[^"\\s,]*`, 'g'));
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.filter(url => !url.endsWith('?v=blue'))).toEqual([]);
+  }
+});

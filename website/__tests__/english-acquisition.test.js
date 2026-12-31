@@ -556,7 +556,7 @@ describe('English acquisition journey', () => {
       for(const image of doc.querySelectorAll('img[srcset]')) {
         for(const entry of image.srcset.split(',')) {
           const src=entry.trim().split(/\s+/)[0];
-          if(!src.startsWith('/demo/')) expect(existsSync(resolve(root,'.'+src)), `${file}: ${src}`).toBe(true);
+          if(!src.startsWith('/demo/')) expect(existsSync(resolve(root,'.'+src.split('?')[0])), `${file}: ${src}`).toBe(true);
         }
       }
     }
