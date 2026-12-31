@@ -8,6 +8,7 @@ import { watchAppIcon } from '../../src/utils/appIcon';
 import { demoBackend } from '../../src/demo/runtime';
 import { buildThreads } from '../../src/utils/emailParser';
 import { WorkspaceZoom } from '../../src/components/ui/primitives.js';
+import { t } from '../../src/i18n';
 import './desktop.css';
 import '../../src/ui/mail/index.css';
 
@@ -114,6 +115,14 @@ export function DemoShell({ children }) {
         // Every load refills the list, so it is emptied each time.
         if (s.sortedEmails.length) useMailStore.setState({ emails: [], sortedEmails: [], olderOnServer: true });
         return;
+      }
+      // `?failing=1`: another account's password was refused (preview/workspace.js watchConnection).
+      if (query.get('failing') === '1' && !Object.keys(s.failingAccounts).length) {
+        const account = s.accounts.find((a) => a.email === 'accounts@primecut.studio');
+        if (account && account.id !== s.activeAccountId)
+          useMailStore.setState({
+            failingAccounts: { [account.id]: { type: 'serverError', code: 'auth', held: true, at: 1, message: t('mobile.error.AUTH_FAILED') } },
+          });
       }
       if (started.current || !s.unifiedInbox || !s.sortedEmails.length || s.activeMailbox !== 'UNIFIED')
         return;

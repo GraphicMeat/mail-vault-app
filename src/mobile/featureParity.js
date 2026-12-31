@@ -150,7 +150,7 @@ export const FEATURES = Object.freeze({
   },
   offline: {
     status: 'on', title: 'Offline and sync status',
-    desktop: C('OfflineBanner.jsx'),
+    desktop: C('OfflineBanner.jsx', 'ConnectionAlert.jsx'),
   },
   onboarding: {
     status: 'on', title: 'First-run tour',

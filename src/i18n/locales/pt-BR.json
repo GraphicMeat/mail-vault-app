@@ -3743,6 +3743,7 @@
   "graphImapBanner.body": "O IMAP agora funciona com Outlook.com e Hotmail e oferece uma experiência melhor que o Microsoft Graph. Troque nas Configurações; seus e-mails salvos continuam onde estão.",
   "graphImapBanner.dismiss": "Não mostrar novamente",
   "graphImapBanner.switch": "Mudar para IMAP",
+  "connectionAlert.title": "Novos e-mails não estão chegando",
   "graphImapBanner.title": "{{email}} agora pode se conectar por IMAP",
   "deletedBin.title": "E-mails excluídos",
   "deletedBin.intro": "Os e-mails que você exclui ficam um tempo neste dispositivo, fora de vista, para que você possa recuperá-los. Depois do prazo abaixo, são removidos de vez.",

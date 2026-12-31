@@ -1,5 +1,5 @@
 {
-  "title": "Email Cleanup with nothing sorted offers to sort now; a phone shows a notice and goes back to its list of settings",
+  "title": "Email Cleanup lists the Inbox while All Inboxes is open, and an email can be ticked; a phone shows a notice and goes back to its list of settings",
   "covers": {
     "src/components/settings/CleanupSettings.jsx": "26-f5552b69ced4faa9b85d"
   },
@@ -7,13 +7,13 @@
     "route": "settings=cleanup",
     "steps": [
       {
-        "selector": "[data-testid=cleanup-empty] button",
+        "selector": "[data-testid=settings-content] .review-check >> nth=0",
         "action": "click"
       }
     ],
     "expect": {
-      "selector": "[data-testid=cleanup-summary]",
-      "state": "visible"
+      "selector": "[data-testid=settings-content] input[type=checkbox] >> nth=0",
+      "state": "checked"
     }
   },
   "mobile": {

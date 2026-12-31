@@ -3747,6 +3747,7 @@
   "graphImapBanner.body": "IMAP now works with Outlook.com and Hotmail and gives a better experience than Microsoft Graph. Switch in Settings; your saved mail stays.",
   "graphImapBanner.dismiss": "Don't show again",
   "graphImapBanner.switch": "Switch to IMAP",
+  "connectionAlert.title": "New mail is not arriving",
   "graphImapBanner.title": "{{email}} can connect over IMAP now",
   "deletedBin.title": "Deleted emails",
   "deletedBin.intro": "Emails you delete are kept on this device for a while, out of sight, so you can bring them back. After the time below they are removed for good.",

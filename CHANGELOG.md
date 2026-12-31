@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- New: on the phone, MailVault tells you when an account gets no new mail: a message names the account and the reason, with a button to sign in again, enter the password or try again. A line above your mail stays until it works. Before, only the hidden sidebar and Settings said so.
+- Fixed: on the phone, once a mail server had refused a password, "Retry" never asked the server again, so the account got no new mail until the password was typed again.
+- Fixed: Settings > Accounts said "Mail could not connect" with "Retry" when the account needed a password or a new sign-in. It now says so and leads there.
+- Fixed: on the phone, a Google or Outlook account whose sign-in was no longer stored failed on every check. It now asks you to sign in again.
+- Fixed: with All Inboxes open, Email Cleanup listed nothing and said "No emails in UNIFIED are sorted yet". It now shows the chosen account's Inbox.
 - Fixed: a saved view listed every email of a conversation as a row of its own. It now shows one row per conversation with its count, like the inbox, on the computer and the phone. Unfold or open it to see the whole conversation, your own replies too. The view's number still counts only the emails it finds.
 
 ## [2.29.0] - 2026-12-31

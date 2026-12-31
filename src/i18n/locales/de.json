@@ -3743,6 +3743,7 @@
   "graphImapBanner.body": "IMAP funktioniert jetzt mit Outlook.com und Hotmail und bietet ein besseres Erlebnis als Microsoft Graph. Wechsle in den Einstellungen; deine gespeicherten E-Mails bleiben erhalten.",
   "graphImapBanner.dismiss": "Nicht mehr anzeigen",
   "graphImapBanner.switch": "Zu IMAP wechseln",
+  "connectionAlert.title": "Neue E-Mails kommen nicht an",
   "graphImapBanner.title": "{{email}} kann jetzt über IMAP verbunden werden",
   "deletedBin.title": "Gelöschte E-Mails",
   "deletedBin.intro": "Gelöschte E-Mails bleiben eine Zeit lang unsichtbar auf diesem Gerät, damit du sie zurückholen kannst. Nach der unten gewählten Zeit werden sie endgültig entfernt.",

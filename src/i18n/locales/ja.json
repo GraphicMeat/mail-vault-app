@@ -3743,6 +3743,7 @@
   "graphImapBanner.body": "IMAP が Outlook.com と Hotmail で使えるようになり、Microsoft Graph より快適です。設定で切り替えられます。保存済みのメールはそのまま残ります。",
   "graphImapBanner.dismiss": "今後は表示しない",
   "graphImapBanner.switch": "IMAP に切り替える",
+  "connectionAlert.title": "新しいメールが届いていません",
   "graphImapBanner.title": "{{email}} は IMAP で接続できるようになりました",
   "deletedBin.title": "削除したメール",
   "deletedBin.intro": "削除したメールは、元に戻せるようにしばらくの間このデバイスに非表示で保管されます。下で選んだ期間を過ぎると完全に削除されます。",

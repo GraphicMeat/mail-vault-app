@@ -1,0 +1,48 @@
+{
+  "title": "An account that gets no mail says so, and leads to its password",
+  "covers": {
+    "src/components/ConnectionAlert.jsx": "6-8a96ec89ed316a8fafc9"
+  },
+  "desktop": {
+    "route": "failing=1&thread=none",
+    "steps": [
+      {
+        "selector": "[role=dialog] button[aria-label=Close]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=connection-alert] button",
+        "action": "click"
+      },
+      {
+        "selector": "[role=dialog] button:text-is(\"Enter password\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-page]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "failing=1&thread=none",
+    "steps": [
+      {
+        "selector": "[role=dialog] button[aria-label=Close]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=connection-alert] button",
+        "action": "click"
+      },
+      {
+        "selector": "[role=dialog] button:text-is(\"Enter password\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-page]",
+      "state": "visible"
+    }
+  }
+}

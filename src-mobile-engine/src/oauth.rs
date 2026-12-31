@@ -261,8 +261,7 @@ fn token(shared: &Shared, account: &str, refused: Option<&str>) -> Result<String
         return Err(Fail::auth());
     }
     let cred = match shared.read_secret(account, "the account's credentials", "an OAuth sign-in") {
-        Ok(Some(s)) => Credential::parse(&s),
-        Ok(None) => return Err(Fail::Code(Code::AuthFailed, "no secret stored for the account".into())),
+        Ok(s) => s.map(|s| Credential::parse(&s)).unwrap_or_default(),
         Err(e) => return Err(Fail::Code(Code::Invalid, format!("secret store: {e}"))),
     };
     let Some(refresh) = cred.refresh.clone().filter(|r| !r.is_empty()) else {

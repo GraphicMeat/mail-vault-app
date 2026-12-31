@@ -3743,6 +3743,7 @@
   "graphImapBanner.body": "IMAP 现已支持 Outlook.com 和 Hotmail，体验比 Microsoft Graph 更好。可在设置中切换，已保存的邮件会保留。",
   "graphImapBanner.dismiss": "不再显示",
   "graphImapBanner.switch": "切换到 IMAP",
+  "connectionAlert.title": "收不到新邮件",
   "graphImapBanner.title": "{{email}} 现在可以通过 IMAP 连接",
   "deletedBin.title": "已删除的邮件",
   "deletedBin.intro": "你删除的邮件会在这台设备上隐藏保存一段时间，以便找回。超过下方设置的时间后，将被永久删除。",
