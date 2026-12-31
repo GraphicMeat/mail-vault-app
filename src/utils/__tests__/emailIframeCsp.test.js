@@ -106,6 +106,14 @@ describe('what a mail body cannot do to its frame', () => {
     }
   });
 
+  it.each(docs)('%s: the mail\'s own <link> does nothing, so it cannot connect to the sender before a click', (_name, build) => {
+    for (const link of ['<link rel="preconnect" href="https://evil.test">', '<LINK/rel=dns-prefetch href="//evil.test">', '<link\nhref="https://evil.test/x" rel="&#112;refetch">']) {
+      const body = new DOMParser().parseFromString(build(`<p>a</p>${link}<p>b</p>`), 'text/html').body;
+      expect(body.querySelector('link')).toBeNull();
+      expect(body.textContent).toContain('b');
+    }
+  });
+
   it('text about meta tags is left as written', () => {
     expect(buildEmailIframeHtml({ bodyHtml: '<p>&lt;meta&gt; <metadata>x</metadata></p>' })).toContain('&lt;meta&gt; <metadata>x</metadata>');
   });

@@ -48,7 +48,7 @@ import { recordTrackerSummary, recordLinkAlert } from '../services/rowVerdicts';
 import { LinkSafetyModal } from './LinkSafetyModal';
 import { LockedNotice, ProtectionBadge, isLockedMail } from './email/PgpStatus';
 import { getEmailColors, getChatLinkColors } from '../utils/mailChrome';
-import { MAIL_FRAME_RULES, disarmMeta, neutralizeEmailDarkScheme, keepImageProportions, emailScriptNonce, PRIVACY_FRAME_HEAD, PRIVACY_HTML_ATTR } from '../utils/emailIframeTemplate';
+import { MAIL_FRAME_RULES, disarmHeadTags, neutralizeEmailDarkScheme, keepImageProportions, emailScriptNonce, PRIVACY_FRAME_HEAD, PRIVACY_HTML_ATTR } from '../utils/emailIframeTemplate';
 import { attachImageGestures } from '../utils/emailImageGestures';
 import { useAltBodyRenderer } from './email/bodyRendererRegistry';
 import { useEmailLinks, useFrameLinks } from '../hooks/useEmailLinks';
@@ -131,7 +131,7 @@ export function buildChatBubbleDocument({ bodyHtml, fromUser, theme, palette, in
           </style>
           ${privacy ? PRIVACY_FRAME_HEAD : ''}
         </head>
-        <body>${keepImageProportions(neutralizeEmailDarkScheme(disarmMeta(bodyHtml)))}${getQuoteFoldingScript(nonce)}${getSignatureFoldingScript(signatureDisplay, nonce)}</body>
+        <body>${keepImageProportions(neutralizeEmailDarkScheme(disarmHeadTags(bodyHtml)))}${getQuoteFoldingScript(nonce)}${getSignatureFoldingScript(signatureDisplay, nonce)}</body>
       </html>
     `;
 }

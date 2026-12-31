@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: a hidden tag in an email could open a connection to the sender's server as soon as you read it, even with external content held back. MailVault now switches these tags off.
 - Fixed: "Fit to window" in the attachment preview measured only the first page of a PDF, so wider pages after a narrow cover ran off the side. The widest page now fits. Very large pictures fit too, and fitting or resizing the window keeps your place in the document.
 - New: on the phone, MailVault tells you when an account gets no new mail: a message names the account and the reason, with a button to sign in again, enter the password or try again. A line above your mail stays until it works. Before, only the hidden sidebar and Settings said so.
 - Fixed: on the phone, once a mail server had refused a password, "Retry" never asked the server again, so the account got no new mail until the password was typed again.

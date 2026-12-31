@@ -201,9 +201,11 @@ export const PRIVACY_FRAME_HEAD = `<style id="${PRIVACY_GATE_ID}">${PRIVACY_GATE
 export const MAIL_FRAME_RULES = `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">`;
 
 // No CSP stops a document from sending itself elsewhere, and a <meta http-equiv="refresh"> works in
-// a body too. The start tag becomes another void element that shows nothing, so the markup around
-// it parses as before.
-export const disarmMeta = (html) => (html ? html.replace(/<meta(?=[\s/>])/gi, '<param') : html);
+// a body too. Nor does one stop a <link rel="preconnect"> from reaching the sender as soon as the
+// mail shows, external content held or not; the app's own policy refuses a mail's stylesheets anyway.
+// The start tag becomes another void element that shows nothing, so the markup around it parses as
+// before.
+export const disarmHeadTags = (html) => (html ? html.replace(/<(?:meta|link)(?=[\s/>])/gi, '<param') : html);
 
 // Build a complete HTML document for an email iframe.
 //
@@ -243,7 +245,7 @@ export function buildEmailIframeHtml({ bodyHtml, themeTag = 'light', extraHead =
   // paints black on black, rendered dark it leaves Dark Reader nothing light to
   // invert.
   const body = keepWordsWhole(keepImageProportions(neutralizeEmailDarkScheme(
-    themeTag === 'dark' ? flattenNearWhiteBackgrounds(stripInlineColorImportant(disarmMeta(bodyHtml))) : disarmMeta(bodyHtml)
+    themeTag === 'dark' ? flattenNearWhiteBackgrounds(stripInlineColorImportant(disarmHeadTags(bodyHtml))) : disarmHeadTags(bodyHtml)
   )));
 
   // The CSP <meta> is the FIRST element in <head> so it governs everything that
