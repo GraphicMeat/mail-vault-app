@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.29.0] - 2026-12-31
+
 - Fixed: an email you wrote could show up many times in search and views, once for each time its draft was saved, and those copies did not open. Only the draft shows now, and once sent only the sent email. Copies already in your search go away by themselves when MailVault starts.
 - Fixed: on Gmail, and on every account whose drafts folder is not called "Drafts", a saved draft was missing from Drafts. A draft saved before this is still found by search, and moves to Drafts the next time it is saved.
 - Fixed: with "Hide view mail" on for the views you picked, a view made afterwards was not hidden, so its mail stayed in All Inboxes and the other folders and was counted there. A new view is now hidden wherever others already are, on the computer and the phone. For a view you already have, pick it once under Filters and view > Hide from inbox.

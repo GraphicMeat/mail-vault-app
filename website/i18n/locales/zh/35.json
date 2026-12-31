@@ -156,8 +156,5 @@
   "4b1db073dc4a": "Premium 支持 PST、OLM 和 Thunderbird 导入；支持 MBOX 导入；不支持 Exchange",
   "f92016dd6fc1": "<strong>PST 和 Exchange 导入</strong>：如果你有 Outlook 的 PST 文件，或需要直接从 Exchange 服务器归档，MailStore 可免费支持这些来源。MailVault 只有在 Premium 下才能导入 PST 文件，并通过 IMAP 或 Microsoft Graph 连接，而不是直接从 Exchange 服务器归档。",
   "f26bbd24f584": "如果你需要面向企业的合规功能，请阅读<a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 替代方案</a>。如果你的旧邮件在 PST 文件里，MailVault Premium 可以导入其中的邮件，Windows 上的 MailStore Home 则可免费读取。在 Mac 上做个人邮件归档，MailVault 就能胜任，而且核心应用是免费的。",
-  "af5cd88ef23b": "如果你在手机上使用 MailVault，扫描电脑上的二维码就能设置好。你的分组也会一起过去：顺序、成员、颜色、emoji，以及哪些是折叠的。",
-  "a59b01f71503": "包含免费版的全部功能，另加这 22 项功能。选择一项，看看它如何运作。",
-  "ccb73661aa3d": "全部 22 项 Premium 功能 ↓",
-  "d7c6667a0f51": "与应用新手引导中相同的 22 项功能。打开一项功能来了解它。"
+  "af5cd88ef23b": "如果你在手机上使用 MailVault，扫描电脑上的二维码就能设置好。你的分组也会一起过去：顺序、成员、颜色、emoji，以及哪些是折叠的。"
 }
