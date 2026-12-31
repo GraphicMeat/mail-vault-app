@@ -554,9 +554,10 @@ mod tests {
         assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
-    /// Other tests record into the global ring in parallel: pick ours by port.
-    fn events_on(port: u16) -> Vec<NetEvent> {
-        snapshot().into_iter().filter(|e| e.port == port && e.host == "127.0.0.1").collect()
+    /// Other tests record into the global ring in parallel: pick ours by port, and by the time we
+    /// got it (`since`), because the system hands out a port again once its test let it go.
+    fn events_on(port: u16, since: u64) -> Vec<NetEvent> {
+        snapshot().into_iter().filter(|e| e.port == port && e.host == "127.0.0.1" && e.at_ms >= since).collect()
     }
 
     #[test]
@@ -653,6 +654,7 @@ mod tests {
     async fn a_sent_request_is_recorded_with_host_port_and_purpose() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        let since = now_ms();
         tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut buf = [0u8; 4096];
@@ -665,7 +667,7 @@ mod tests {
             .await
             .unwrap();
         assert!(resp.status().is_success());
-        let events = events_on(port);
+        let events = events_on(port, since);
         assert_eq!(events.len(), 1, "{events:?}");
         let e = &events[0];
         assert_eq!(e.result, "ok");
@@ -679,31 +681,32 @@ mod tests {
     }
 
     /// A loopback server answering one request with an empty 200.
-    async fn serve_once() -> u16 {
+    async fn serve_once() -> (u16, u64) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        let since = now_ms();
         tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut buf = [0u8; 4096];
             let _ = sock.read(&mut buf).await;
             sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await.unwrap();
         });
-        port
+        (port, since)
     }
 
     /// The account an RPC names reaches every event recorded under it: a
     /// request, one the shell measures, and a lookup built in scope.
     #[tokio::test]
     async fn an_account_scope_names_the_account_on_requests_and_lookups() {
-        let port = serve_once().await;
+        let (port, since) = serve_once().await;
         let client = http_client("open message", Some(Duration::from_secs(5)));
         let sent = client.send(client.get(format!("http://127.0.0.1:{port}/")));
         with_account("scoped@example.test".into(), sent).await.unwrap();
-        let events = events_on(port);
+        let events = events_on(port, since);
         assert_eq!(events.len(), 1, "{events:?}");
         assert_eq!(events[0].account.as_deref(), Some("scoped@example.test"));
 
-        let port = serve_once().await;
+        let (port, _) = serve_once().await;
         let measured = measure("export", reqwest::Client::new().get(format!("http://127.0.0.1:{port}/")));
         let (_, ev) = with_account("measured@example.test".into(), measured).await;
         assert_eq!(ev.expect("sent").account.as_deref(), Some("measured@example.test"));
@@ -717,11 +720,11 @@ mod tests {
     /// future: each client's own account wins over whatever scope sends it.
     #[tokio::test]
     async fn a_clients_own_account_wins_over_the_scope() {
-        let port = serve_once().await;
+        let (port, since) = serve_once().await;
         let client = http_client("sync", Some(Duration::from_secs(5))).for_account("source@example.test");
         let sent = client.send(client.get(format!("http://127.0.0.1:{port}/")));
         with_account("dest@example.test".into(), sent).await.unwrap();
-        assert_eq!(events_on(port)[0].account.as_deref(), Some("source@example.test"));
+        assert_eq!(events_on(port, since)[0].account.as_deref(), Some("source@example.test"));
     }
 
     /// The shell's own requests are never an account's, whatever scope the
@@ -739,13 +742,19 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_connection_is_recorded_without_the_url_and_still_errors() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        // Bound and not listening: it refuses, and no other test gets the port meanwhile.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let since = now_ms();
+        // Another test had this port before.
+        let mut earlier = ev("connectivity check", port);
+        earlier.host = "127.0.0.1".into();
+        record(earlier);
         let client = http_client("export", Some(Duration::from_secs(5)));
         let out = client.send(client.get(format!("http://127.0.0.1:{port}/secret?token=abc"))).await;
         assert!(out.is_err());
-        let events = events_on(port);
+        let events = events_on(port, since);
         assert_eq!(events.len(), 1, "{events:?}");
         let e = &events[0];
         assert_ne!(e.result, "ok");
