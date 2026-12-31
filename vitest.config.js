@@ -8,6 +8,9 @@ export default defineConfig({
     testTimeout: 60000,
     hookTimeout: 60000,
     setupFiles: ['./vitest.setup.js'],
+    // Straight to the terminal. Vitest passes each line on without waiting for the answer, and on a
+    // busy machine a file that closed first failed a run in which every test had passed.
+    disableConsoleIntercept: true,
     // tests/integration/** drives the mock IMAP server through imapflow —
     // hermetic but needs a cargo build, so it runs as its own tier:
     // `npm run test:integration`.
