@@ -261,7 +261,7 @@ export function register({ test, mock }) {
   test(
     19,
     'panel=search',
-    'Saved the Proofs search as a view. Verified exactly the same two message IDs before and after saving.',
+    'Saved the Proofs search as a view. The two matching messages are one conversation, so the view shows one row with its count.',
     async (ctx) => {
       await proofs(ctx);
       const { list, c, tid, $ } = ctx;
@@ -271,7 +271,8 @@ export function register({ test, mock }) {
       await tid('save-view-name').fill('Review proofs');
       await tid('save-view-form').locator('[type=submit]').click();
       await $('.mail-list').getByText('Review proofs', { exact: true }).first().waitFor();
-      assert.deepEqual(await ids(), ['201', '203']);
+      assert.deepEqual(await ids(), ['201']);
+      assert.equal(await list.first().getAttribute('data-thread-count'), '3');
     },
   );
   test(
