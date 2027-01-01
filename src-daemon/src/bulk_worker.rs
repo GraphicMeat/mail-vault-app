@@ -3858,6 +3858,48 @@ mod tests {
             assert_eq!(indexed(1),!named,"the proved copy's row goes when the delete names it");
         }
     }
+    /// Mail archived or deleted elsewhere since this Mac last read the folder:
+    /// deleted everywhere, its copies go too. `label`: the Inbox row is stale and
+    /// All Mail holds the message. `file`: the Inbox has it and the vault a file,
+    /// in an unstamped folder, of an All Mail copy the server no longer lists.
+    #[tokio::test(flavor="multi_thread")]
+    async fn bulk_purge_takes_the_copies_of_a_message_that_left_a_folder() {
+        let _env=crate::credentials::test_env_lock().lock().unwrap_or_else(|e|e.into_inner());
+        for case in ["label","file"] {
+            let dir=tempfile::tempdir().unwrap();let state=DaemonState::for_test(dir.path().into(),dir.path().into(),true);
+            seed_gmail_account(&state);
+            let provider=MockImap::start(Scenario::gmail().gmail_message(mock_imap::state::GmailMsg::new(numbered(1)).labels(&["\\Inbox"])));
+            let cfg=purge_credentials(&state,&provider);
+            let uid=if case=="label" {1} else {9};
+            if case=="label" {
+                provider.mutate(|s|s.expunge("INBOX",&[1]));
+                let owner=mailvault_core::imap::NativeHeaderIdentity::new(&cfg,"acc","INBOX",Some(1));
+                crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::save_headers(c,"acc","INBOX",&json!({"nativeIdentity":owner,"nativeExpectedIdentity":null,"uidValidity":1,
+                    "emails":[{"uid":1,"messageId":"<m1@test>","internalDate":"2026-01-01T12:00:00+00:00","size":numbered(1).len()}]}).to_string())).unwrap();
+            } else {
+                seed_vault_copy(&state,GMAIL_ALL,uid,&numbered(1),"m1@test");
+                let _=std::fs::remove_file(mailvault_core::message_store::mailbox_dir(dir.path(),"acc",GMAIL_ALL).join(mailvault_core::maildir::GENERATION_FILE));
+            }
+            index_rows(&state,&[("INBOX",1,"<m1@test>"),(GMAIL_ALL,uid,"<m1@test>")]);
+            let row=json!({"from":{"address":"a@example.test"},"subject":"n1","messageId":"<m1@test>","date":"Wed, 09 Dec 2026 10:00:00 +0000"}).to_string();
+            mailvault_core::search_index::lock(&state.search_index.db).as_ref().unwrap().execute("UPDATE messages SET row_json=?1",[row]).unwrap();
+            let out=handle_request_for_test(&state,"views.copies",json!({"accounts":[{"accountId":"acc","address":"a@example.test","knownMailboxes":["INBOX",GMAIL_ALL]}],
+                "messages":[{"accountId":"acc","mailbox":"INBOX","uid":1,"messageId":"<m1@test>"}]})).await.result.unwrap();
+            assert_eq!((out["copies"].as_array().unwrap().len(),&out["unproved"]),(1,&json!(0)),"{case}: {out}");
+            // As the app does: the message first, then the copies.
+            let first=run_purge_rpc(&state,"left-first",folder_scope(&cfg,"INBOX",&[1],true)).await;
+            // The file it left for the next run is not told: the app takes the named copies off.
+            assert_eq!(first["result"]["deleted"],json!(1),"{case}: {first}");
+            if case=="label" { assert_eq!(first["worker"]["purgeTargets"][0]["alreadyGone"],json!(true),"{first}"); }
+            let mut scope=spanning_scope(&[(GMAIL_ALL,uid,1)]);
+            scope["targetHints"][0]["nativeIdentity"]=out["copies"][0]["nativeIdentity"].clone();
+            let second=run_purge_rpc(&state,"left-copies",scope).await;
+            std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+            assert_eq!(second["result"]["failed"],json!(0),"{case}: {second}");
+            assert!(!held_here(&state,GMAIL_ALL,uid).0,"{case}: {second}");
+            assert!(provider.state().find(GMAIL_ALL).unwrap().messages.is_empty(),"{case}: {second}");
+        }
+    }
     /// SEC8. A copy is deleted in the generation it was proved in: the folder
     /// was made anew since (its uid names another message with the same
     /// Message-ID), so the delete is refused.

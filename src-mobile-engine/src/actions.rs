@@ -151,9 +151,6 @@ struct Arg {
     /// ([`proved_copies`]). One that does not is left where it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     copies: Vec<CopyOf>,
-    /// A `purge`: how many possible copies were left out for want of an id to prove them by.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    unproved: u32,
     /// A `restore`: the bin row it puts back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bin_id: Option<String>,
@@ -175,6 +172,14 @@ struct CopyOf {
     of_validity: Option<i64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     by_id: bool,
+    /// On a server with such ids, `of_uid`'s as the phone knew it: a copy no sync has read the id
+    /// of yet is asked about at replay, which fills `id`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    has_ids: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    of_id: Option<String>,
+    #[serde(skip)]
+    id: Option<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -279,17 +284,17 @@ type Applied = (Option<i64>, usize, Vec<u32>);
 /// ([`other_copies`]), each folder an action of its own, after the message's. A copy its headers
 /// alone name stays listed until it is proved: the sender wrote those.
 pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
-    let (copies, unproved) = match parse::<ApplyParams>(params.clone()) {
+    let copies = match parse::<ApplyParams>(params.clone()) {
         Ok(p) if Kind::parse(&p.kind) == Some(Kind::Purge) => other_copies(engine.shared(), &p).map_err(internal)?,
-        _ => (Vec::new(), 0),
+        _ => Vec::new(),
     };
     let account = params["accountId"].clone();
-    let out = apply_in_folder(engine, params, &[], unproved)?;
+    let out = apply_in_folder(engine, params, &[])?;
     let mut unqueued = 0;
     for (folder, copies) in copies {
         for copies in copies.chunks(MAX_UIDS) {
             let uids: Vec<u32> = copies.iter().map(|c| c.uid).collect();
-            if let Err(e) = apply_in_folder(engine, json!({ "accountId": account, "folder": folder, "uids": uids, "kind": "purge" }), copies, 0) {
+            if let Err(e) = apply_in_folder(engine, json!({ "accountId": account, "folder": folder, "uids": uids, "kind": "purge" }), copies) {
                 engine.shared().log(&format!("[actions] purge: copies in another folder were not queued: {e:?}"));
                 unqueued += uids.len() as u32;
             }
@@ -305,11 +310,11 @@ pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
 /// What may be the server's copies of these messages in the account's other folders, by folder: the
 /// same Message-ID, sender, subject and date. The sender writes them all, so they only nominate a
 /// copy. Where the server has an id of its own for a message (Gmail), the ids decide: equal ones
-/// prove the copy, unequal ones another message, and a missing one leaves it unproved (counted
-/// second). Elsewhere it is deleted once its body is the message's ([`proved_copies`]). A JMAP
-/// message is one row whatever its mailboxes, so another row is another message.
-fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<(Vec<(String, Vec<CopyOf>)>, u32), crate::db::EngineError> {
-    let nothing = Ok((Vec::new(), 0));
+/// prove the copy, unequal ones another message, and a missing one is asked for at replay. Elsewhere
+/// it is deleted once its body is the message's ([`proved_copies`]). A JMAP message is one row
+/// whatever its mailboxes, so another row is another message.
+fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<Vec<(String, Vec<CopyOf>)>, crate::db::EngineError> {
+    let nothing = Ok(Vec::new());
     let Some(folder) = sync::folder_path(shared, &p.account_id, &p.folder)? else { return nothing };
     let Some(row) = crate::accounts::load_account(shared, &p.account_id)? else { return nothing };
     if row.kind == "jmap" {
@@ -317,7 +322,6 @@ fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<(Vec<(String, Vec<Co
     }
     let google = crate::ai::is_google(&row);
     let mut by_folder: std::collections::BTreeMap<String, Vec<CopyOf>> = std::collections::BTreeMap::new();
-    let mut unproved = HashSet::new();
     type Found = (String, u32, u32, Option<String>, Option<String>, Option<i64>);
     let rows: Vec<Found> = shared.read(|c| {
         let mut st = c.prepare(&format!(
@@ -334,24 +338,20 @@ fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<(Vec<(String, Vec<Co
         rows
     })?;
     for (at, uid, of_uid, id, of_id, validity) in rows {
-        let by_id = match (id, of_id) {
-            (Some(a), Some(b)) if a == b => true,
-            (Some(_), Some(_)) => continue,
-            (None, None) if !google => false,
-            _ => {
-                unproved.insert((at, uid));
-                continue;
-            }
+        let by_id = match (&id, &of_id) {
+            (Some(a), Some(b)) if a != b => continue,
+            (Some(_), Some(_)) => true,
+            _ => false,
         };
+        let has_ids = google || id.is_some() || of_id.is_some();
         // A message only the phone holds is in no generation of the server's.
         let of_validity = validity.filter(|_| of_uid < crate::archive::BASE);
-        by_folder.entry(at).or_default().push(CopyOf { uid, of_folder: folder.clone(), of_uid, of_validity, by_id });
+        by_folder.entry(at).or_default().push(CopyOf { uid, of_folder: folder.clone(), of_uid, of_validity, by_id, has_ids, of_id, id: None });
     }
-    let unproved = unproved.iter().filter(|(at, uid)| !by_folder.get(at).is_some_and(|c| c.iter().any(|c| c.uid == *uid))).count();
-    Ok((by_folder.into_iter().collect(), unproved as u32))
+    Ok(by_folder.into_iter().collect())
 }
 
-fn apply_in_folder(engine: &Engine, params: Value, copies: &[CopyOf], unproved: u32) -> Result<Value, RpcError> {
+fn apply_in_folder(engine: &Engine, params: Value, copies: &[CopyOf]) -> Result<Value, RpcError> {
     let p: ApplyParams = parse(params)?;
     let kind = Kind::parse(&p.kind)
         .filter(|k| *k != Kind::Answered)
@@ -423,7 +423,7 @@ fn apply_in_folder(engine: &Engine, params: Value, copies: &[CopyOf], unproved: 
             }
             let uids_json = serde_json::to_string(&kept).unwrap_or_default();
             let list = sync::uid_list(&kept);
-            let arg = serde_json::to_string(&Arg { target: target.clone(), uid_validity: validity, copies: copies.to_vec(), unproved, ..Arg::default() }).unwrap_or_default();
+            let arg = serde_json::to_string(&Arg { target: target.clone(), uid_validity: validity, copies: copies.to_vec(), ..Arg::default() }).unwrap_or_default();
             c.execute(
                 "INSERT INTO pending_actions (account_id, folder, uids_json, kind, arg, state, attempts, created_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'queued', 0, ?6)",
@@ -1160,7 +1160,9 @@ fn run_action(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Jou
         (std::borrow::Cow::Borrowed(a), None)
     };
     let of_copies = !a.arg.copies.is_empty();
-    let Proved { a, gone: lost, kept: others, unproved } = proved_copies(shared, account, a.into_owned());
+    let mut a = a.into_owned();
+    read_copy_ids(backend, &folder, &mut a)?;
+    let Proved { a, gone: lost, kept: others, unproved } = proved_copies(shared, account, a);
     // Copies that left with their message (Gmail's labels) are done, not lost.
     if of_copies && a.uids.is_empty() {
         return Ok(Outcome::Done { gone: lost, remap: None, kept: others, unproved });
@@ -1198,6 +1200,25 @@ fn run_action(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Jou
     })
 }
 
+/// The server's own ids (Gmail) of the possible copies no sync had read one for. The message's own
+/// delete went first and took its labels with it: a copy listed still is another message, or the
+/// message itself where only a label of it was deleted.
+fn read_copy_ids(backend: &mut dyn Backend, folder: &FolderRow, a: &mut Journaled) -> Result<(), Fail> {
+    if a.uids.is_empty() || !a.arg.copies.iter().any(|c| c.has_ids && !c.by_id) {
+        return Ok(());
+    }
+    let ids = match backend.message_ids(folder, &a.uids) {
+        Ok(ids) => ids,
+        // The server said no (the folder went, or is another one now): the delete itself finds out.
+        Err(Fail::Code(Code::Invalid, _)) => return Ok(()),
+        Err(f) => return Err(f),
+    };
+    for c in a.arg.copies.iter_mut().filter(|c| !c.by_id) {
+        c.id = ids.iter().find(|(uid, _)| *uid == c.uid).map(|(_, id)| id.clone());
+    }
+    Ok(())
+}
+
 /// A purge of copies after [`proved_copies`]: what is left to delete, the uids the server no longer
 /// has, and those left where they are, with how many of them may be copies all the same.
 struct Proved {
@@ -1214,7 +1235,7 @@ struct Proved {
 /// reused uid finds another message's row. Without both there is no proof, and an empty body is
 /// every empty message's: the copy stays (and the bin row made for it goes).
 fn proved_copies(shared: &Shared, account: &str, mut a: Journaled) -> Proved {
-    let (mut gone, mut kept, mut unproved) = (Vec::new(), Vec::new(), a.arg.unproved);
+    let (mut gone, mut kept, mut unproved) = (Vec::new(), Vec::new(), 0);
     if a.arg.copies.is_empty() {
         return Proved { a, gone, kept, unproved };
     }
@@ -1234,11 +1255,18 @@ fn proved_copies(shared: &Shared, account: &str, mut a: Journaled) -> Proved {
         // Of another message only when every body it was compared with is another.
         let (mut same, mut other) = (false, true);
         for c in a.arg.copies.iter().filter(|c| c.uid == uid) {
+            // The server's ids decide where both are known, whatever the bodies say.
+            if let (Some(id), Some(of_id)) = (&c.id, &c.of_id) {
+                same |= id == of_id;
+                continue;
+            }
             let of = || crate::bin::bytes_of(shared, account, &c.of_folder, c.of_validity, c.of_uid).and_then(|(_, raw)| raw);
             same |= c.by_id;
             match (raw.as_deref(), if same { None } else { of() }) {
                 (Some(raw), Some(of)) => {
-                    same |= same_body(raw, &of);
+                    // A mail sent on again has the body but other Received lines: where the
+                    // server would tell the two apart, the whole files must be one.
+                    same |= same_body(raw, &of) && (!c.has_ids || *raw == of[..]);
                     other &= body_of(raw) != body_of(&of);
                 }
                 _ => other = false,

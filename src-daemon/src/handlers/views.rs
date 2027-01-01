@@ -1044,9 +1044,11 @@ fn twins_of(state: &Arc<DaemonState>, accounts: &[Account], messages: &[Message]
     Ok(out)
 }
 
-/// How long `proved_copies` may download bodies to compare. A copy it has not
-/// reached by then is unproved.
+/// How long `proved_copies` may download bodies to compare, with
+/// `COPY_PROOF_EACH` more for every possible copy. One it has not reached by
+/// then is unproved.
 const COPY_PROOF_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+const COPY_PROOF_EACH: std::time::Duration = std::time::Duration::from_secs(1);
 
 type At = (String, String, u32);
 
@@ -1054,8 +1056,9 @@ type At = (String, String, u32);
 enum ProvedBy {
     /// The provider names a message with one id wherever it is: that alone
     /// decides. Two ids are two messages, whatever their bodies say (anyone who
-    /// got a mail can send it again byte for byte), and one it does not name is
-    /// unproved.
+    /// got a mail can send it again byte for byte). One that left its folder has
+    /// no id to read any more: what the server stamped on it decides
+    /// (`compare_receipts`).
     Id,
     /// No such id (plain IMAP, Graph): both bodies are read and compared (the
     /// headers above them may differ: the Sent copy and the Inbox's of mail to
@@ -1069,7 +1072,7 @@ enum ProvedBy {
 /// another generation than the caller or the header cache read, is unproved:
 /// those come second. A twin seen to be another message is neither.
 async fn proved_copies(state: &Arc<DaemonState>, twins: Vec<Twin>) -> (Vec<Twin>, std::collections::HashSet<At>) {
-    let deadline = tokio::time::Instant::now() + COPY_PROOF_BUDGET;
+    let deadline = tokio::time::Instant::now() + COPY_PROOF_BUDGET + COPY_PROOF_EACH * twins.len() as u32;
     let mut configs: HashMap<String, Option<crate::imap::ImapConfig>> = HashMap::new();
     for twin in &twins {
         if !configs.contains_key(&twin.account_id) {
@@ -1089,8 +1092,10 @@ async fn proved_copies(state: &Arc<DaemonState>, twins: Vec<Twin>) -> (Vec<Twin>
         let config = configs.get(&twin.account_id).and_then(Option::as_ref);
         let verdict = match proved_by(state, &twin.account_id, config) {
             ProvedBy::Id => match (ids.get(&one), ids.get(&two)) {
-                (Some(a), Some(b)) if a.id == b.id => Verdict::Same(a.generation, b.generation),
-                (Some(_), Some(_)) => Verdict::Other,
+                (Some(Seen { id: Some(a), generation, .. }), Some(Seen { id: Some(b), generation: copy, .. })) if a == b => Verdict::Same(*generation, *copy),
+                (Some(Seen { id: Some(_), .. }), Some(Seen { id: Some(_), .. })) => Verdict::Other,
+                // One of them left its folder, and its id with it.
+                (Some(a), Some(b)) => tokio::time::timeout_at(deadline, compare_receipts(state, config, (&one, a), (&two, b), &twin.message_id)).await.unwrap_or(Verdict::Unknown),
                 _ => Verdict::Unknown,
             },
             ProvedBy::Body => tokio::time::timeout_at(deadline, compare_bodies(state, config, &one, &two, &twin.message_id)).await.unwrap_or(Verdict::Unknown),
@@ -1111,7 +1116,7 @@ async fn proved_copies(state: &Arc<DaemonState>, twins: Vec<Twin>) -> (Vec<Twin>
             twin.member.native_identity = serde_json::to_value(identity).ok();
             twin.member.identity_pending = false;
         }
-        twin.member.jmap_id = ids.get(&two).and_then(|seen| seen.id.strip_prefix("jmap:")).map(str::to_owned);
+        twin.member.jmap_id = ids.get(&two).and_then(|seen| seen.id.as_deref()?.strip_prefix("jmap:")).map(str::to_owned);
         named.insert(two);
         out.push(twin);
     }
@@ -1148,9 +1153,32 @@ enum Verdict {
 /// Two messages by their bodies. Two empty ones say nothing.
 async fn compare_bodies(state: &Arc<DaemonState>, config: Option<&crate::imap::ImapConfig>, a: &At, b: &At, message_id: &str) -> Verdict {
     use mailvault_core::maildir::{body_of, same_body};
-    let Some((one, of)) = body_at(state, config, a, message_id).await else { return Verdict::Unknown };
-    let Some((two, copy)) = body_at(state, config, b, message_id).await else { return Verdict::Unknown };
+    let Some((one, of)) = body_at(state, config, a, message_id, None).await else { return Verdict::Unknown };
+    let Some((two, copy)) = body_at(state, config, b, message_id, None).await else { return Verdict::Unknown };
     match same_body(&one, &two) {
+        true => Verdict::Same(of, copy),
+        false if body_of(&one) == body_of(&two) => Verdict::Unknown,
+        false => Verdict::Other,
+    }
+}
+
+/// Two Gmail messages, one of which left its folder (archived or deleted
+/// elsewhere, its row or file still here), by what the server wrote on them and
+/// no sender can: the moment it received them, in the size it did, which are
+/// one in every label. Where a row does not say, the whole files: the Received
+/// lines are in them, so a mail sent on again is another file.
+async fn compare_receipts(state: &Arc<DaemonState>, config: Option<&crate::imap::ImapConfig>, (a, seen_a): (&At, &Seen), (b, seen_b): (&At, &Seen), message_id: &str) -> Verdict {
+    use mailvault_core::maildir::{body_of, same_body};
+    let (of, copy) = (seen_a.generation, seen_b.generation);
+    if let (Some(one), Some(two)) = (seen_a.receipt, seen_b.receipt) {
+        return if one == two { Verdict::Same(of, copy) } else { Verdict::Other };
+    }
+    let Some((one, one_in)) = body_at(state, config, a, message_id, of).await else { return Verdict::Unknown };
+    let Some((two, two_in)) = body_at(state, config, b, message_id, copy).await else { return Verdict::Unknown };
+    if (one_in, two_in) != (of, copy) {
+        return Verdict::Unknown;
+    }
+    match same_body(&one, &two) && one == two {
         true => Verdict::Same(of, copy),
         false if body_of(&one) == body_of(&two) => Verdict::Unknown,
         false => Verdict::Other,
@@ -1159,8 +1187,10 @@ async fn compare_bodies(state: &Arc<DaemonState>, config: Option<&crate::imap::I
 
 /// The bytes of the message `message_id` at `at`, with the generation they
 /// belong to: the vault's file when its folder's stamp is the header cache's
-/// generation, else the server's.
-async fn body_at(state: &Arc<DaemonState>, config: Option<&crate::imap::ImapConfig>, at: &At, message_id: &str) -> Option<(Vec<u8>, Option<u32>)> {
+/// generation, else the server's. A folder with no stamp is taken to be of the
+/// cache's, else of `listed`, the one the server just answered in: the file says
+/// which message it is, and the delete proves it again.
+async fn body_at(state: &Arc<DaemonState>, config: Option<&crate::imap::ImapConfig>, at: &At, message_id: &str, listed: Option<u32>) -> Option<(Vec<u8>, Option<u32>)> {
     use mailvault_core::imap::{abd_cmds, Transport};
     use mailvault_core::maildir;
     let transport = config.map(|c| c.transport());
@@ -1184,9 +1214,16 @@ async fn body_at(state: &Arc<DaemonState>, config: Option<&crate::imap::ImapConf
         if transport == Some(Transport::Graph) {
             return Some((raw, None));
         }
+        let stamp = stamp.or(cached).or(listed);
         if stamp.is_some() && (cached.is_none() || cached == stamp) {
             return Some((raw, stamp));
         }
+    }
+    if transport == Some(Transport::Graph) {
+        let ids = crate::handlers::archive::graph_ids_of(state, &at.0, &at.1, &[at.2], None).await.ok()?;
+        let client = mailvault_core::graph::GraphClient::new(config?.access_token.as_deref()?).for_account(&config?.email);
+        let raw = client.get_mime_content(ids.get(&at.2)?).await.ok()?;
+        return is_it(&raw).then_some((raw, None));
     }
     let config = config.filter(|_| transport == Some(Transport::Imap))?;
     let read = state.imap_pool.run_read(config, true, |mut session| {
@@ -1206,11 +1243,15 @@ async fn body_at(state: &Arc<DaemonState>, config: Option<&crate::imap::ImapConf
     read.await.ok().flatten()
 }
 
-/// The id the provider gives a message in every folder it is in, and the
-/// generation of the folder it was read in.
+/// What the provider says of a message in one folder.
 struct Seen {
-    id: String,
+    /// The id it has in every folder it is in. None: Gmail no longer lists it
+    /// in this one.
+    id: Option<String>,
+    /// The generation of the folder it was read in.
     generation: Option<u32>,
+    /// When Gmail received it (Unix seconds) and its size there.
+    receipt: Option<(i64, u64)>,
 }
 
 /// Each message's provider id, where it has one: JMAP's email id as the header
@@ -1226,10 +1267,28 @@ async fn provider_ids(state: &Arc<DaemonState>, twins: &[Twin], configs: &HashMa
     let mut out = HashMap::new();
     for ((account_id, mailbox), uids) in folders {
         let uids: Vec<u32> = uids.into_iter().collect();
-        let mut name = |uid: u32, id: String, generation: Option<u32>| out.insert((account_id.clone(), mailbox.clone(), uid), Seen { id, generation });
+        let mut name = |uid: u32, seen: Seen| out.insert((account_id.clone(), mailbox.clone(), uid), seen);
         if crate::handlers::vault_flags::shares_flags_across_folders(state, &account_id) {
-            match gmail_ids(state, &account_id, &mailbox, &uids).await {
-                Ok((generation, ids)) => ids.into_iter().for_each(|(uid, id)| { name(uid, format!("gmail:{id}"), generation); }),
+            let mut listed = listed_on_server(state, &account_id, &mailbox, &uids).await;
+            if listed.is_err() {
+                listed = listed_on_server(state, &account_id, &mailbox, &uids).await;
+            }
+            match listed {
+                Ok((generation, rows)) => {
+                    let mut left: std::collections::HashSet<u32> = uids.iter().copied().collect();
+                    for row in rows {
+                        left.remove(&row.uid);
+                        let Some(id) = row.gm_msgid else { continue };
+                        let receipt = row.internal_ms.filter(|_| row.size > 0).map(|ms| (ms.div_euclid(1000), u64::from(row.size)));
+                        name(row.uid, Seen { id: Some(format!("gmail:{id}")), generation, receipt });
+                    }
+                    if !left.is_empty() && generation.is_some() {
+                        let mut receipts = cached_receipts(state, &account_id, &mailbox, generation, &left.iter().copied().collect::<Vec<_>>());
+                        for uid in left {
+                            name(uid, Seen { id: None, generation, receipt: receipts.remove(&uid) });
+                        }
+                    }
+                }
                 Err(e) => tracing::info!("views: Gmail's ids in {mailbox} were not read: {e}"),
             }
             continue;
@@ -1242,16 +1301,29 @@ async fn provider_ids(state: &Arc<DaemonState>, twins: &[Twin], configs: &HashMa
         for row in rows {
             let uid = row.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok());
             if let (Some(uid), Some(id)) = (uid, row.get("_jmapId").and_then(Value::as_str).filter(|id| !id.is_empty())) {
-                name(uid, format!("jmap:{id}"), owner.as_ref().and_then(|o| o.uid_validity));
+                name(uid, Seen { id: Some(format!("jmap:{id}")), generation: owner.as_ref().and_then(|o| o.uid_validity), receipt: None });
             }
         }
     }
     out
 }
 
-async fn gmail_ids(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32]) -> Result<(Option<u32>, Vec<(u32, u64)>), String> {
-    let (generation, rows) = listed_on_server(state, account_id, mailbox, uids).await?;
-    Ok((generation, rows.into_iter().filter_map(|row| Some((row.uid, row.gm_msgid?))).collect()))
+/// `Seen::receipt` of `uids` as the header cache holds it, if it read the folder
+/// in `generation`.
+fn cached_receipts(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, generation: Option<u32>, uids: &[u32]) -> HashMap<u32, (i64, u64)> {
+    use mailvault_core::custody::cache;
+    let rows = crate::custody::with_conn(state, |c| match cache::native_identity(c, account_id, mailbox)? {
+        Some(owner) if owner.uid_validity == generation => cache::load_by_uids(c, account_id, mailbox, uids),
+        _ => Ok(Vec::new()),
+    });
+    rows.unwrap_or_default()
+        .iter()
+        .filter_map(|row| {
+            let uid = u32::try_from(row.get("uid")?.as_u64()?).ok()?;
+            let at = chrono::DateTime::parse_from_rfc3339(row.get("internalDate")?.as_str()?).ok()?;
+            Some((uid, (at.timestamp(), row.get("size")?.as_u64().filter(|size| *size > 0)?)))
+        })
+        .collect()
 }
 
 /// Which of `uids` the IMAP server lists in `mailbox` now, in which generation.
@@ -1261,7 +1333,8 @@ pub(crate) async fn listed_on_server(state: &Arc<DaemonState>, account_id: &str,
         return Err("not an IMAP account".into());
     }
     let gmail = crate::handlers::vault_flags::shares_flags_across_folders(state, account_id);
-    let read = state.imap_pool.run_read(&config, false, |mut session| {
+    // A delete waits for it: ahead of a running sync.
+    let read = state.imap_pool.run_read(&config, true, |mut session| {
         let (mailbox, uids) = (mailbox.to_owned(), uids.to_vec());
         async move {
             let (mut generation, mut rows) = (None, Vec::new());
@@ -3031,6 +3104,89 @@ mod tests {
             assert_eq!(crate::search_index::rows_reply(&s.search_index, "a", "Work", &[9]).len(), usize::from(stays), "{case}");
             let held = crate::custody::with_conn(&s, |c| mailvault_core::custody::cache::load_by_uids(c, "a", "Work", &[9])).unwrap();
             assert_eq!(held.len(), usize::from(stays), "{case}");
+        }
+    }
+
+    /// Gmail cannot name a message that left a folder: archived elsewhere, its
+    /// Inbox row and file are still here. The copy is the same message all the
+    /// same when the two were received at one moment in one size, or are the
+    /// same file byte for byte, its Received lines too (a mail sent on again has
+    /// others). Deleting 50 such mails kept 42 copies.
+    #[tokio::test(flavor = "multi_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_gmail_copy_of_a_message_that_left_its_folder_is_proved() {
+        use mock_imap::state::GmailMsg;
+        const RECEIVED: &str = "2026-01-01T12:00:00+00:00";
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let size = one("hello").len();
+        let sent_on = format!("Received: elsewhere\r\n{}", one("hello"));
+        // The Inbox row's moment and size, the Inbox's file and its stamp; what Work holds: copies, unproved.
+        for (case, row, file, stamp, work, want, unproved) in [
+            ("row alone", Some((RECEIVED, size)), None, None, one("hello"), vec!["Work"], 0),
+            ("row of another size", Some((RECEIVED, size + 1)), None, None, one("hello"), vec![], 0),
+            ("row of another moment", Some(("2026-01-01T12:00:01+00:00", size)), None, None, one("hello"), vec![], 0),
+            ("file", None, Some(one("hello")), Some(1), one("hello"), vec!["Work"], 0),
+            ("file with no stamp", None, Some(one("hello")), None, one("hello"), vec!["Work"], 0),
+            ("file, another body", None, Some(one("hello")), Some(1), one("other"), vec![], 0),
+            ("file, sent on again", None, Some(one("hello")), Some(1), sent_on, vec![], 1),
+            ("nothing to go by", None, None, None, one("hello"), vec![], 1),
+        ] {
+            for original_left in [true, false] {
+                let (left, live) = if original_left { ("INBOX", "Work") } else { ("Work", "INBOX") };
+                let s = st();
+                // The label exists, and its uid 1 is no longer in it.
+                let server = mock_imap::MockImap::start(
+                    mock_imap::Scenario::gmail()
+                        .gmail_message(GmailMsg::new(one("unrelated")).labels(&[if original_left { "\\Inbox" } else { "Work" }]))
+                        .gmail_message(GmailMsg::new(work.clone()).labels(&[if original_left { "Work" } else { "\\Inbox" }])),
+                );
+                server.mutate(|m| m.expunge(left, &[1]));
+                let config = twins_at(&s, &server, "imap.gmail.com", &[("INBOX", 1), ("Work", 1)]);
+                if let Some((at, size)) = row {
+                    let identity = mailvault_core::imap::NativeHeaderIdentity::new(&config, "a", left, Some(1));
+                    crate::custody::with_conn(&s, |c| mailvault_core::custody::cache::save_headers(c, "a", left, &json!({ "uidValidity": 1, "nativeIdentity": identity, "nativeExpectedIdentity": null,
+                        "emails": [{ "uid": 1, "messageId": "<one@x.test>", "internalDate": at, "size": size }] }).to_string())).unwrap();
+                }
+                if let Some(raw) = &file {
+                    vault_copy(&s, left, 1, raw, 1);
+                    if stamp.is_none() {
+                        let cur = mailvault_core::vault_files::cur_path(&s.data_dir, "a", left);
+                        std::fs::remove_file(cur.parent().unwrap().join(mailvault_core::maildir::GENERATION_FILE)).unwrap();
+                    }
+                }
+                let (found, out) = copies_of_one(&s, &["INBOX", "Work"]).await;
+                std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+                let case = format!("{case}, {left} left, {live} live: {out}");
+                assert_eq!(found, want, "{case}");
+                // A header row alone that the server no longer has goes (`drop_absent`).
+                if original_left || file.is_some() {
+                    assert_eq!(out["unproved"], unproved, "{case}");
+                }
+            }
+        }
+    }
+
+    /// An Outlook copy the vault does not hold is read from the server to be
+    /// compared, as an IMAP one is.
+    #[tokio::test(flavor = "multi_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn an_outlook_copy_the_vault_does_not_hold_is_read_to_be_compared() {
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        for (body, want, unproved) in [("hello", vec!["Work"], 0), ("the real one", vec![], 0)] {
+            let _graph = crate::handlers::graph::test_graph_mock_with(vec![(200, one(body))]);
+            let s = st();
+            let server = mock_imap::MockImap::start(mock_imap::Scenario::new());
+            twins_at(&s, &server, "outlook.office365.com", &[("INBOX", 1), ("Work", 1)]);
+            let account = json!({ "email": "me@x.test", "imapHost": "outlook.office365.com", "authType": "oauth2", "oauth2Transport": "graph", "oauth2AccessToken": "test-token" });
+            std::fs::write(s.app_dir.join("credentials.json"), json!({ "a": account.to_string() }).to_string()).unwrap();
+            vault_copy(&s, "INBOX", 1, &one("hello"), 1);
+            let ledger = mailvault_core::graph_ledger::ledger_path(&mailvault_core::header_cache::sidecar_dir(&s.data_dir, "a", "Work"), false);
+            std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+            std::fs::write(&ledger, json!({ "1": "graph-A" }).to_string()).unwrap();
+            let (found, out) = copies_of_one(&s, &["INBOX", "Work"]).await;
+            std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+            assert_eq!(found, want, "{out}");
+            assert_eq!(out["unproved"], unproved, "{out}");
         }
     }
 

@@ -658,22 +658,28 @@ fn a_purge_on_gmail_goes_by_its_message_ids() {
     assert_eq!(dropped, 0, "a label that went with the message is no failure to tell of");
 }
 
-/// A Gmail row whose id no sync has read yet proves nothing: the copy stays, and is told.
+/// A Gmail row whose id no sync has read yet is asked about when the delete goes out. Archived
+/// elsewhere, the message left the Inbox the phone still lists it in: its All Mail copy is the
+/// same message and goes. A replica, sent again byte for byte, is not one: it stays, and nothing
+/// is told, for it is no copy.
 #[test]
-fn a_gmail_copy_without_its_id_is_kept_and_told() {
-    use mock_imap::state::GmailMsg;
+fn a_gmail_copy_without_its_id_is_asked_about() {
+    use mock_imap::state::{GmailMsg, GMAIL_ALL_MAIL};
     let at = (now_ms() / DAY - 2) * DAY;
     let raw = String::from_utf8(msg_at(1, "m1", at).raw).unwrap();
     let gmail = |labels: &[&str]| GmailMsg::new(raw.clone()).labels(labels).internal_ms(at);
     let server = MockImap::start(Scenario::gmail().gmail_message(gmail(&["\\Inbox"])).gmail_message(gmail(&["Bank"])));
     let f = setup(&server);
-    f.sync(None);
-    f.sync(Some("Bank"));
-    f.db().execute("UPDATE messages SET gm_msgid = NULL WHERE folder = 'Bank'", []).unwrap();
+    for folder in [None, Some("Bank"), Some(GMAIL_ALL_MAIL)] {
+        f.sync(folder);
+    }
+    server.mutate(|s| s.expunge("INBOX", &[1]));
+    f.db().execute("UPDATE messages SET gm_msgid = NULL WHERE folder <> 'INBOX'", []).unwrap();
     f.apply("purge", "INBOX", &[1], None);
     f.wait_pending_empty();
     assert_eq!((left(&server, "Bank"), f.uids("Bank")), (vec![1], vec![1]));
-    told_kept(&f, 1);
+    assert_eq!(left(&server, GMAIL_ALL_MAIL), vec![2], "the message goes, the replica stays");
+    told_kept(&f, 0);
 }
 
 /// The message's own delete was queued, its copies' was not (the disk was full, say): they stay,

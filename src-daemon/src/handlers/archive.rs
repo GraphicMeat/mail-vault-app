@@ -329,7 +329,7 @@ async fn bulk_delete_jmap_bound(
 /// The provider ids of `uids` of a Graph folder, from its ledger. With an
 /// `identity` they must still be the ones the run was started on, and a uid the
 /// ledger does not know is never a licence to delete.
-async fn graph_ids_of(
+pub(crate) async fn graph_ids_of(
     state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32],
     identity: Option<&mailvault_core::bulk_worker::Identity>,
 ) -> Result<std::collections::HashMap<u32, String>, String> {

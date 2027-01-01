@@ -3569,7 +3569,8 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   // is journalled only then: a replay must never take it on its own.
   const proved = copies.filter(({ of }) => {
     const outcome = outcomes.get(originalTargetId(of));
-    return outcome?.proof && !outcome.refused && !outcome.skipped;
+    // Already gone: archived elsewhere, say, its copy still in All Mail.
+    return outcome?.alreadyGone || (outcome?.proof && !outcome.refused && !outcome.skipped);
   }).map(({ hint }) => hint);
   if (proved.length) {
     await owe(proved);

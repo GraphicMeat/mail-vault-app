@@ -153,6 +153,16 @@ it('leaves a copy alone when the message it is of was not proved', async () => {
   expect(mockQueueOp.mock.calls.map(([op]) => op.mailbox)).toEqual(['INBOX.Spam']);
   expect(useMailStore.getState().deleteTombstones.size).toBe(0);
 });
+it('takes the copies of a message that had already left its folder', async () => {
+  views.otherCopies.mockResolvedValue({ rows: [copyOf(1)], unproved: 0 });
+  native.start.mockImplementationOnce(async ({ scope }) => {
+    const run = outcome(scope);
+    for (const { target } of run.outcomes) Object.assign(target, { alreadyGone: true, skipped: true, proof: null });
+    return run;
+  });
+  await purgeEverywhere([k(1)]);
+  expect(native.start.mock.calls.map(([op]) => op.scope.keys)).toEqual([[k(1)], [k(40, 'All')]]);
+});
 it('never takes a copy that names another message, or no message of the purge', async () => {
   views.otherCopies.mockResolvedValue({ unproved: 0, rows: [
     { ...copyOf(1), messageId: 'other@mock' },
