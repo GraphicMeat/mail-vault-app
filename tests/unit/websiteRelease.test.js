@@ -121,7 +121,9 @@ describe('static cache policy', () => {
   });
 
   it('keeps deployment retention and cache policy coupled to the workflow', () => {
-    const workflow = readFileSync('.github/workflows/deploy-website.yml', 'utf8');
+    // The Caddy half of the deploy runs as root from deploy/mailvault-standup.sh.
+    const workflow = readFileSync('.github/workflows/deploy-website.yml', 'utf8')
+      + readFileSync('deploy/mailvault-standup.sh', 'utf8');
     expect(workflow).toContain("--exclude='demo/assets/'");
     expect(workflow).toContain('Cache-Control \\\"public, max-age=604800, immutable\\\"');
     expect(workflow).toContain('Cache-Control \\\"no-cache\\\"');
@@ -135,8 +137,10 @@ describe('static cache policy', () => {
 const hasAwk = (() => { try { execFileSync('awk', ['BEGIN{}']); return true; } catch { return false; } })();
 
 describe.skipIf(!hasAwk)('Caddy 404 patch', () => {
+  // The step is root-only, so it lives in the root-installed standup script.
   const workflow = readFileSync('.github/workflows/deploy-website.yml', 'utf8');
-  const stepMatch = workflow.match(/- name: Ensure Caddy returns 404 for missing pages[\s\S]*?\n {10}SCRIPT\n/);
+  const standup = readFileSync('deploy/mailvault-standup.sh', 'utf8');
+  const stepMatch = standup.match(/# --- step: Ensure Caddy returns 404 for missing pages[\s\S]*?\n# --- end step\n/);
   const stepText = stepMatch ? stepMatch[0] : '';
   const snipMatch = stepText.match(/^\s*SNIP=(\S+)$/m);
   const snip = snipMatch ? snipMatch[1] : null;
@@ -276,6 +280,36 @@ it('keeps the homepage demo handoff source strings in the corpus', () => {
   }
 });
 
+// 2027-01-01: the deploy used to log in as root with a key kept in GitHub, so one
+// leaked secret or poisoned action owned the whole box.
+describe('deploy privileges', () => {
+  const workflow = readFileSync('.github/workflows/deploy-website.yml', 'utf8');
+  const standup = readFileSync('deploy/mailvault-standup.sh', 'utf8');
+
+  it('logs in as deploy-mv, never as a user taken from a secret', () => {
+    expect(workflow).not.toContain('secrets.DEPLOY_USER');
+    const targets = workflow.match(/\S+@\$\{\{ secrets\.DEPLOY_HOST \}\}/g) || [];
+    expect(targets.length).toBeGreaterThan(5);
+    for (const t of targets) expect(t).toBe('deploy-mv@${{ secrets.DEPLOY_HOST }}');
+  });
+
+  it('asks for root only through the standup script and its fixed subcommands', () => {
+    // apt-get is sudo on the GitHub runner itself, not on the box.
+    const sudo = workflow.split('\n').filter((l) => /\bsudo\b/.test(l) && !l.trim().startsWith('#') && !l.includes('apt-get'));
+    expect(sudo.length).toBeGreaterThan(0);
+    for (const l of sudo) expect(l).toMatch(/sudo -n \/usr\/local\/sbin\/mailvault-standup( (prepare|deploy))?'/);
+    const used = [...workflow.matchAll(/\$STANDUP (\S+?)"/g)].map((m) => m[1]);
+    expect(new Set(used)).toEqual(new Set(['probe-get', 'probe-poison', 'probe-clear']));
+    for (const sub of ['prepare', 'deploy', ...used]) expect(standup).toMatch(new RegExp(`^\\s+${sub}\\)`, 'm'));
+  });
+
+  it('never sources or executes what the deploy user staged', () => {
+    expect(standup).not.toMatch(/^\s*(source|\.)\s+"?\$SRC/m);
+    expect(standup).not.toMatch(/bash\s+"?\$SRC/);
+    expect(standup).toContain('--no-links');
+  });
+});
+
 // The probe mints a real Stripe customer, and Stripe's "New customers" figure keeps
 // counting it after the delete. Runs the step's own script against stubbed ssh and curl.
 const hasProbeTools = (() => {
@@ -291,9 +325,9 @@ describe.skipIf(!hasProbeTools)('checkout heal probe gate', () => {
   const SSH = `#!/bin/bash
 cmd="\${!#}"
 case "$cmd" in
-  mysql*SELECT*) if [ -f "$STUB/minted" ]; then echo cus_healed; fi ;;
-  mysql*) : ;;
-  *) bash -c "\${cmd//\\/etc\\/mailvault-api/$STUB}" ;;
+  *mailvault-standup\\ probe-get) if [ -f "$STUB/minted" ]; then echo cus_healed; fi ;;
+  *mailvault-standup\\ probe-*) : ;;
+  *) bash -c "\${cmd//\\/var\\/lib\\/mailvault-deploy/$STUB}" ;;
 esac
 `;
   const CURL = `#!/bin/bash

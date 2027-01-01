@@ -2,16 +2,21 @@ name: Deploy Website
 
 # Deploys website/ static + website/api/ Node service to Hetzner sda-prod.
 #
-# Triggers on push to main affecting website/. Splits writes:
-#   - Static HTML/assets → /var/www/mailvaultapp (Caddy file_server)
-#   - Node API source    → /opt/mailvault-api (runs as mailvault-api.service)
-#   - CI-managed secrets → /etc/mailvault-api/secrets.env
+# Triggers on push to main affecting website/. The workflow logs in as the
+# unprivileged user deploy-mv, never as root:
+#   - Static HTML/assets → /var/www/mailvaultapp (owned by deploy-mv, Caddy file_server)
+#   - Node API source    → staged in /srv/mailvault-src/api
+#   - CI-managed secrets → staged in /srv/mailvault-src/.deploy-env
+# Everything that needs root (copy the API to /opt/mailvault-api, install
+# /etc/mailvault-api/secrets.env, Caddy snippets, npm ci, service restart, the
+# heal probe's SQL) is done by /usr/local/sbin/mailvault-standup through sudo.
+# Its source is deploy/mailvault-standup.sh; root installs it by hand, and the
+# deploy stops early when the installed copy differs from this commit's.
 # Server-local DB config in /etc/mailvault-api/.env is NEVER touched.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
-#   DEPLOY_SSH_KEY            Private key authorized on Hetzner (matches an /root/.ssh/authorized_keys entry)
+#   DEPLOY_MV_SSH_KEY         Private key (base64) authorized for deploy-mv on Hetzner
 #   DEPLOY_HOST               178.104.231.107
-#   DEPLOY_USER               root
 #   DEPLOY_KNOWN_HOSTS        Output of: ssh-keyscan -t ed25519,rsa 178.104.231.107
 #   STRIPE_SECRET_KEY
 #   STRIPE_WEBHOOK_SECRET
@@ -42,7 +47,7 @@ on:
       - 'scripts/build-help-center.mjs'
       - 'scripts/website-release.mjs'
       - 'scripts/publish-blue.mjs'
-      - 'scripts/install-site-delivery.sh'
+      - 'deploy/mailvault-standup.sh'
       - 'scripts/build-coast.mjs'
       - 'scripts/coast-topics.mjs'
       - 'scripts/coast-features.mjs'
@@ -111,7 +116,7 @@ jobs:
       - name: Set up SSH
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.DEPLOY_SSH_KEY }}" | base64 -d > ~/.ssh/deploy_key
+          echo "${{ secrets.DEPLOY_MV_SSH_KEY }}" | base64 -d > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
@@ -172,12 +177,12 @@ jobs:
             (cd website && find . -type f \
               -not -path '*/node_modules/*' -not -path '*/__tests__/*' -not -name '*.db*' \
               -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
-            sha256sum .github/workflows/deploy-website.yml scripts/install-site-delivery.sh
+            sha256sum .github/workflows/deploy-website.yml deploy/mailvault-standup.sh
           } | sha256sum | cut -c1-64)
           echo "state=$state" >> "$GITHUB_OUTPUT"
           deployed=$(ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            'cat /etc/mailvault-api/site-deploy.sha256 2>/dev/null || true')
+            deploy-mv@${{ secrets.DEPLOY_HOST }} \
+            'cat /var/lib/mailvault-deploy/site-deploy.sha256 2>/dev/null || true')
           if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$deployed" = "$state" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Built site is identical to the deployed one ($state): nothing to deploy"
@@ -185,22 +190,32 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check the root script on the box matches this commit
+        if: steps.gate.outputs.changed == 'true'
+        run: |
+          scp -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
+            deploy/mailvault-standup.sh \
+            deploy-mv@${{ secrets.DEPLOY_HOST }}:/srv/mailvault-src/mailvault-standup.sh
+          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
+            deploy-mv@${{ secrets.DEPLOY_HOST }} \
+            'sudo -n /usr/local/sbin/mailvault-standup prepare'
+
       - name: Sync demo assets and retain active chunks
         if: steps.gate.outputs.changed == 'true'
         run: |
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
+            deploy-mv@${{ secrets.DEPLOY_HOST }} \
             'mkdir -p /var/www/mailvaultapp/demo/assets'
           find website/demo/assets -type f -printf '%f\n' | sort > /tmp/mailvault-demo-assets.manifest
           scp -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
             -p /tmp/mailvault-demo-assets.manifest \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/tmp/mailvault-demo-assets.manifest
+            deploy-mv@${{ secrets.DEPLOY_HOST }}:/tmp/mailvault-demo-assets.manifest
           rsync -avz \
             -e "ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts" \
             ./website/demo/assets/ \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/var/www/mailvaultapp/demo/assets/
+            deploy-mv@${{ secrets.DEPLOY_HOST }}:/var/www/mailvaultapp/demo/assets/
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s <<'SCRIPT'
+            deploy-mv@${{ secrets.DEPLOY_HOST }} bash -s <<'SCRIPT'
           set -e
           ASSET_DIR=/var/www/mailvaultapp/demo/assets
           MANIFEST=/tmp/mailvault-demo-assets.manifest
@@ -252,7 +267,7 @@ jobs:
             --exclude='.env*' \
             -e "ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts" \
             ./website/ \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/var/www/mailvaultapp/
+            deploy-mv@${{ secrets.DEPLOY_HOST }}:/var/www/mailvaultapp/
 
       - name: Rsync API source (excluding node_modules, .env, data.db)
         if: steps.gate.outputs.changed == 'true'
@@ -270,7 +285,7 @@ jobs:
             --exclude='analytics.db.payments.key' \
             -e "ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts" \
             ./website/api/ \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/opt/mailvault-api/
+            deploy-mv@${{ secrets.DEPLOY_HOST }}:/srv/mailvault-src/api/
 
       - name: Write CI-managed secrets.env atomically
         if: steps.gate.outputs.changed == 'true'
@@ -319,161 +334,23 @@ jobs:
           EOF
           chmod 600 /tmp/secrets.env
 
-          # scp to server, install with correct perms
+          # Stage it for mailvault-standup, which filters it (never sources it)
+          # and installs /etc/mailvault-api/secrets.env as root.
           scp -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
             /tmp/secrets.env \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/tmp/secrets.env.new
-
-          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            'install -m 640 -o root -g mailvault /tmp/secrets.env.new /etc/mailvault-api/secrets.env && rm -f /tmp/secrets.env.new'
+            deploy-mv@${{ secrets.DEPLOY_HOST }}:/srv/mailvault-src/.deploy-env
 
           rm -f /tmp/secrets.env
 
-      - name: Ensure Caddy routes meatlytics paths to the API
+      - name: Install as root through mailvault-standup
         if: steps.gate.outputs.changed == 'true'
         run: |
+          # Secrets, API copy, the Caddy snippets, npm ci, restart and health
+          # check: see deploy/mailvault-standup.sh. Nothing uploaded above is
+          # run as root; sudo allows this one script and nothing else.
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s <<'SCRIPT'
-          set -e
-          CF=/etc/caddy/Caddyfile
-          # Idempotent: the mailvaultapp block only proxies /api/*; meatlytics
-          # paths must reach the Node app too, ahead of the static catch-all.
-          # /gm/* (not enumerated subpaths) so new assets like /gm/world.svg
-          # don't fall through to the static index.html catch-all.
-          grep -qF '@gm path /gm.js /gm-overlay.js /gm/*' "$CF" && exit 0
-          cp "$CF" "$CF.bak-$(date +%Y%m%d-%H%M%S)"
-          awk '
-            /^[[:space:]]*@gm path / {
-              print "    @gm path /gm.js /gm-overlay.js /gm/* /_analytics /_analytics/*"
-              matched=1
-              next
-            }
-            /handle \/api\/\* \{/ && !matched && !done {
-              print "    @gm path /gm.js /gm-overlay.js /gm/* /_analytics /_analytics/*"
-              print "    handle @gm {"
-              print "        reverse_proxy 127.0.0.1:3001 {"
-              print "            header_up X-Real-IP {remote}"
-              print "        }"
-              print "    }"
-              done=1
-            }
-            { print }' "$CF" > /tmp/Caddyfile.new
-          caddy validate --config /tmp/Caddyfile.new --adapter caddyfile
-          install -m 644 /tmp/Caddyfile.new "$CF"
-          rm -f /tmp/Caddyfile.new
-          systemctl reload caddy
-          SCRIPT
-
-      - name: Ensure Caddy serves immutable demo assets and fresh HTML
-        if: steps.gate.outputs.changed == 'true'
-        run: |
-          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s <<'SCRIPT'
-          set -e
-          CF=/etc/caddy/Caddyfile
-          grep -qF '# mailvault-demo-cache-policy' "$CF" || {
-            cp "$CF" "$CF.bak-$(date +%Y%m%d-%H%M%S)"
-            awk '
-              /handle \/api\/\* \{/ && !done {
-                print "    # mailvault-demo-cache-policy"
-                print "    @demo_assets path /demo/assets/*"
-                print "    header @demo_assets Cache-Control \"public, max-age=604800, immutable\""
-                print "    @demo_html path /demo /demo/ /demo/index.html /"
-                print "    header @demo_html Cache-Control \"no-cache\""
-                print "    @site_html path_regexp html \\.html$"
-                print "    header @site_html Cache-Control \"no-cache\""
-                print "    @locale_roots path /de /de/ /fr /fr/ /es /es/ /it /it/ /ja /ja/ /ko /ko/ /zh /zh/ /pt-br /pt-br/"
-                print "    header @locale_roots Cache-Control \"no-cache\""
-                print "    encode zstd gzip"
-                done=1
-              }
-              { print }' "$CF" > /tmp/Caddyfile.new
-            caddy validate --config /tmp/Caddyfile.new --adapter caddyfile
-            install -m 644 /tmp/Caddyfile.new "$CF"
-            rm -f /tmp/Caddyfile.new
-            systemctl reload caddy
-          }
-          SCRIPT
-
-      - name: Ensure Caddy returns 404 for missing pages
-        if: steps.gate.outputs.changed == 'true'
-        run: |
-          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s <<'SCRIPT'
-          set -e
-          CF=/etc/caddy/Caddyfile
-          SNIP=/etc/caddy/mailvault-404.caddy
-          NEW=$(mktemp)
-          # Missing pages used to fall back to the homepage with 200: a soft 404
-          # on every mistyped URL. Try the file, the folder's index and the
-          # extensionless .html, then let a real 404 reach handle_errors.
-          cat > "$NEW" <<'CADDY'
-          # Merged into the comparison guide on 2026-12-13, all languages.
-          @mergedPost path_regexp merged ^(/(?:de|fr|es|it|ja|ko|zh|pt-br))?/blog/mailstore-alternatives-for-email-archiving(?:\.html)?$
-          redir @mergedPost {re.merged.1}/guides/mailstore-alternatives-compared.html permanent
-          handle_errors 404 {
-              # The error route skips the site's header block: repeat it.
-              header {
-                  Strict-Transport-Security "max-age=31536000; includeSubDomains"
-                  X-Content-Type-Options nosniff
-                  Referrer-Policy no-referrer
-                  -Server
-              }
-              root * /var/www/mailvaultapp
-              @locale path_regexp locale ^/(de|fr|es|it|ja|ko|zh|pt-br)/
-              handle @locale {
-                  rewrite * /{re.locale.1}/404.html
-                  file_server
-              }
-              handle {
-                  rewrite * /404.html
-                  file_server
-              }
-          }
-          CADDY
-          if grep -qF "import $SNIP" "$CF" && cmp -s "$NEW" "$SNIP"; then rm -f "$NEW"; exit 0; fi
-          STAMP=$(date +%Y%m%d-%H%M%S)
-          cp "$CF" "$CF.bak-$STAMP"
-          if [ -f "$SNIP" ]; then cp "$SNIP" "$SNIP.bak-$STAMP"; fi
-          trap 'cp "$CF.bak-$STAMP" "$CF"; if [ -f "$SNIP.bak-$STAMP" ]; then cp "$SNIP.bak-$STAMP" "$SNIP"; else rm -f "$SNIP"; fi; rm -f "$CF.new" "$NEW"' ERR
-          install -m 644 "$NEW" "$SNIP"
-          if grep -qF "import $SNIP" "$CF"; then
-            cp "$CF" "$CF.new"
-          else
-            awk '
-              index($0, "try_files {path} {path}.html {path}/ /index.html") && !t { sub(/try_files .*/, "try_files {path} {path}.html {path}/"); t=1 }
-              /handle \/api\/\* \{/ && !done { print "    import /etc/caddy/mailvault-404.caddy"; done=1 }
-              { print }
-              END { if (!t || !done) exit 1 }' "$CF" > "$CF.new"
-          fi
-          caddy validate --config "$CF.new" --adapter caddyfile
-          install -m 644 "$CF.new" "$CF"
-          rm -f "$CF.new" "$NEW"
-          systemctl reload caddy
-          SCRIPT
-
-      - name: Install deps + restart service
-        if: steps.gate.outputs.changed == 'true'
-        run: |
-          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            'set -e
-             cd /opt/mailvault-api
-             chown -R mailvault:mailvault /opt/mailvault-api
-             # Only npm ci if package-lock changed (faster deploys)
-             npm ci --omit=dev
-             systemctl restart mailvault-api
-             sleep 3
-             systemctl is-active mailvault-api
-             # Smoke test
-             curl -sS -f --max-time 10 http://127.0.0.1:3001/api/health | head -1'
-
-      - name: Route eligible MailVault pages to the server experiment
-        if: steps.gate.outputs.changed == 'true'
-        run: |
-          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s < scripts/install-site-delivery.sh
+            deploy-mv@${{ secrets.DEPLOY_HOST }} \
+            'sudo -n /usr/local/sbin/mailvault-standup deploy'
 
       - name: Verify via Cloudflare (public)
         if: steps.gate.outputs.changed == 'true'
@@ -540,17 +417,14 @@ jobs:
           # service, this workflow or the Stripe key changed since it last passed.
           # The record of that is on the server, not in the push range: a cancelled
           # or failed deploy must not swallow the change. To force a run, delete it.
-          MARKER=/etc/mailvault-api/heal-probe.sha256
+          MARKER=/var/lib/mailvault-deploy/heal-probe.sha256
           HEAL_EMAIL=heal-probe-c4d1@example.com
-          POISON=cus_000healprobe000
-          run_sql() {
-            ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-              ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-              "mysql -N -e \"$1\""
-          }
+          POISON=cus_000healprobe000   # also fixed in deploy/mailvault-standup.sh
+          # The probe's SQL runs as root on the box through fixed subcommands.
+          STANDUP='sudo -n /usr/local/sbin/mailvault-standup'
           on_server() {
             ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-              ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} "$1"
+              deploy-mv@${{ secrets.DEPLOY_HOST }} "$1"
           }
 
           api=$(git rev-parse HEAD:website/api)
@@ -562,12 +436,11 @@ jobs:
           fi
 
           # A run that died mid-probe left its minted customer behind: drop it first.
-          leftover=$(run_sql "SELECT stripe_customer_id FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'")
+          leftover=$(on_server "$STANDUP probe-get")
           if [ -n "$leftover" ] && [ "$leftover" != "$POISON" ]; then
             curl -sS -X DELETE "https://api.stripe.com/v1/customers/$leftover" -u "$STRIPE_SECRET_KEY:" > /dev/null
           fi
-          run_sql "DELETE FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'"
-          run_sql "INSERT INTO mailvault_website.billing_customers (email, stripe_customer_id) VALUES ('$HEAL_EMAIL', '$POISON')"
+          on_server "$STANDUP probe-poison"
 
           body=$(curl -sS --max-time 25 -X POST https://mailvaultapp.com/api/billing/checkout-session \
             -H 'Content-Type: application/json' \
@@ -579,7 +452,7 @@ jobs:
           esac
           # Checkout never answers with the customer id (a typed address proves
           # nothing), so read the repointed id from the row itself.
-          healed=$(run_sql "SELECT stripe_customer_id FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'")
+          healed=$(on_server "$STANDUP probe-get")
           if [ -z "$healed" ] || [ "$healed" = "$POISON" ]; then
             echo "::error::heal probe: customer row was not repointed (row=$healed)"
             exit 1
@@ -588,15 +461,15 @@ jobs:
 
           # No residue: drop the minted Stripe customer and the probe row.
           curl -sS -X DELETE "https://api.stripe.com/v1/customers/$healed" -u "$STRIPE_SECRET_KEY:" > /dev/null
-          run_sql "DELETE FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'"
+          on_server "$STANDUP probe-clear"
           on_server "echo $state > $MARKER"
 
       - name: Record the deployed site hash
         if: steps.gate.outputs.changed == 'true'
         run: |
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
-            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
-            'echo ${{ steps.gate.outputs.state }} > /etc/mailvault-api/site-deploy.sha256'
+            deploy-mv@${{ secrets.DEPLOY_HOST }} \
+            'echo ${{ steps.gate.outputs.state }} > /var/lib/mailvault-deploy/site-deploy.sha256'
 
       - name: Clean up SSH key
         if: always()

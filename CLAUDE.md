@@ -103,7 +103,7 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - Every page carries the Meatlytics tag exactly like its siblings (`<script defer src="/gm.js?…" data-site="mailvault" data-tag="…">`, copy it from a neighbouring page); `english-acquisition.test.js` checks it. New trackable CTAs follow the existing `data-acquisition-*` attributes.
 - Structured data (JSON-LD) claims such as platforms, features, and prices must match the page they sit on. `softwareVersion` and `datePublished` belong to the release tooling.
 - A page served at arbitrary URLs (the 404 page) uses root-absolute URLs only, and is `noindex` with no canonical.
-- Missing URLs return a real 404 through the Caddy step in `.github/workflows/deploy-website.yml`; a new locale needs its `404.html` and a place in that step's locale list (a test enforces both).
+- Missing URLs return a real 404 through the Caddy 404 step in `deploy/mailvault-standup.sh` (the root half of the deploy; root reinstalls it on the box after every change, and the deploy stops until then); a new locale needs its `404.html` and a place in that step's locale list (a test enforces both).
 
 ## Maintenance Standard
 
