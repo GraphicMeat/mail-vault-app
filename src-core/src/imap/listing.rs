@@ -112,6 +112,12 @@ pub async fn resolve_trash_path(session: &mut ImapSession) -> Result<Option<Stri
     Ok(find_role_mailbox(&role_entries(&names), "trash", TRASH_CANDIDATES))
 }
 
+/// The folder a non-permanent `delete_email_in` moves to, created when the
+/// account has none.
+pub async fn ensure_trash_path(session: &mut ImapSession) -> Result<String, String> {
+    Ok(ensure_role_mailbox(session, "trash", "Trash", TRASH_CANDIDATES).await?)
+}
+
 pub(super) async fn ensure_role_mailbox(
     session: &mut ImapSession,
     attr_substring: &str,

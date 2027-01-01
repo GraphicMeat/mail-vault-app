@@ -66,7 +66,7 @@ const MOVED = [
   // `restore.rs` (kept as byte-identical copies through Task 4.7's
   // no-cutover phase) are deleted outright, not just emptied.
   'start_migration', 'cancel_migration', 'pause_migration', 'resume_migration',
-  'get_migration_state', 'clear_migration_state_cmd', 'count_migration_folders',
+  'get_migration_state', 'clear_migration_state_cmd', 'count_migration_folders', 'remove_migrated_emails',
   'get_folder_mappings', 'start_restore', 'cancel_restore', 'count_local_folder',
 ];
 

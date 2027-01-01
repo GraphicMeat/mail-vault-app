@@ -419,6 +419,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
     if ((incoming && typeof incoming === 'object' && 'schemaVersion' in incoming) || activeBulk || (pendingOperation && typeof pendingOperation === 'object' && 'schemaVersion' in pendingOperation)) throw new Error('errors.bulkOwned');
   };
   let migrationState = null;
+  let migratedCopies = [];
   const timeCapsules = new Map();
   const capsuleInitialized = new Set();
   let snapshotSeq = 0;
@@ -1641,6 +1642,13 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
       case 'save_pending_operation': allowLegacyPendingWrite(args.operation); pendingOperation = args.operation || null; return null;
       case 'clear_pending_operation': allowLegacyPendingWrite(); pendingOperation = null; return null;
       case 'get_migration_state': return migrationState;
+      case 'remove_migrated_emails': {
+        const removed = migratedCopies.length;
+        messages = messages.filter(row => !migratedCopies.includes(row));
+        migratedCopies = [];
+        migrationState = null;
+        return { removed, left: 0, simulated: true };
+      }
       case 'clear_migration_state_cmd': migrationState = null; return null;
       case 'maildir_migrate_json_to_eml': case 'maildir_migrate_email_dirs': return { migrated: 0, skipped: 0, simulated: true };
       case 'maildir_repair_generation': return { repaired: false, simulated: true };
@@ -2041,6 +2049,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
         const mappings = Array.isArray(args.folderMappings) && args.folderMappings.length ? args.folderMappings : [{ source_path: 'INBOX', dest_path: 'INBOX' }];
         let nextUid = Math.max(0, ...messages.filter(row => row.accountId === destinationId).map(row => Number(row.uid) || 0)) + 1;
         const folders = [];
+        migratedCopies = [];
         let totalEmails = 0; let migratedEmails = 0; let skippedEmails = 0;
         for (const mapping of mappings) {
           const sourcePath = mapping.source_path || mapping.source || 'INBOX';
@@ -2058,6 +2067,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
             const copied = makeMessage({ accountId: destinationId, mailbox: destPath, uid: nextUid++, from: clone(sourceRow.from), to: clone(sourceRow.to), cc: clone(sourceRow.cc), bcc: clone(sourceRow.bcc), subject: sourceRow.subject, text: sourceRow.text, htmlContent: sourceRow.html, vault: true, server: true, attachments: clone(sourceRow.attachments || []), threadId: sourceRow.threadId, inReplyTo: sourceRow.inReplyTo, references: clone(sourceRow.references || []), messageId: sourceRow.messageId }, sessionNow);
             Object.assign(copied, { date: sourceRow.date, internalDate: sourceRow.internalDate || sourceRow.date, flags: [...(sourceRow.flags || [])], vaultFlags: [...new Set(['archived', ...(sourceRow.vaultFlags || []).filter(flag => flag !== 'archived')])], rawSource: sourceRow.rawSource, rawSourceBase64: sourceRow.rawSourceBase64 });
             messages.push(copied);
+            migratedCopies.push(copied);
             migrated += 1; migratedEmails += 1;
           }
           folders.push({ source_path: sourcePath, dest_path: destPath, total: sourceRows.length, done: sourceRows.length, migrated, skipped, failed: 0, status: 'completed' });

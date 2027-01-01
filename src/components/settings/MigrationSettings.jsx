@@ -220,7 +220,7 @@ export default function MigrationSettings({ onUpgrade }) {
     } finally {
       setStarting(false);
     }
-  }, [sourceAccount, destAccount, selectedMappings]);
+  }, [sourceAccount, destAccount, selectedMappings, includeLocalArchive]);
 
   const handlePause = useCallback(async () => {
     console.log('[migration] handlePause called, invoking api.pauseMigration()');
@@ -246,29 +246,37 @@ export default function MigrationSettings({ onUpgrade }) {
 
   const handleCancel = useCallback(async (choice) => {
     console.log('[migration] handleCancel called with choice:', choice);
-    try {
-      await api.cancelMigration();
-      console.log('[migration] cancelMigration() succeeded');
-    } catch (e) {
-      console.error('[migration] Cancel failed:', e);
-      setError(t('settings.migration.failedCancelMigration') + (e.message || e));
-    }
     if (choice === 'remove') {
       setCancelRemoving(true);
+      setCancelRemoveError(null);
       try {
-        await api.removeMigratedEmails(activeMigration);
+        // Stops the run itself, then waits for it: cancelling here as well would race it.
+        const dest = accounts.find(a => a.email === activeMigration?.dest_email);
+        if (!dest) {
+          await api.cancelMigration();
+          throw new Error(t('settings.migration.removalFailed'));
+        }
+        await api.removeMigratedEmails(dest, getTransport(dest));
       } catch (err) {
         setCancelRemoveError(err.message || t('settings.migration.removalFailed'));
         setCancelRemoving(false);
         return; // Keep dialog open so user sees the error
       }
       setCancelRemoving(false);
+    } else {
+      try {
+        await api.cancelMigration();
+        console.log('[migration] cancelMigration() succeeded');
+      } catch (e) {
+        console.error('[migration] Cancel failed:', e);
+        setError(t('settings.migration.failedCancelMigration') + (e.message || e));
+      }
     }
     await api.clearMigrationState();
     useSettingsStore.getState().clearActiveMigration();
     useSettingsStore.getState().clearIncompleteMigration();
     setShowCancelConfirm(false);
-  }, [activeMigration]);
+  }, [activeMigration, accounts]);
 
   const handleResume = useCallback(async (srcAccount, dstAccount) => {
     setError(null);
@@ -303,8 +311,9 @@ export default function MigrationSettings({ onUpgrade }) {
     : true;
 
   // Determine view: progress, completion, or wizard
-  const isRunning = activeMigration && (activeMigration.status === 'running' || activeMigration.status === 'paused');
-  const isCompleted = activeMigration && (activeMigration.status === 'completed' || activeMigration.status === 'failed' || activeMigration.status === 'cancelled');
+  // The cancel dialog lives in the progress view: it stays while the removal it started runs, or failed.
+  const isRunning = activeMigration && (activeMigration.status === 'running' || activeMigration.status === 'paused' || showCancelConfirm);
+  const isCompleted = activeMigration && !isRunning && (activeMigration.status === 'completed' || activeMigration.status === 'failed' || activeMigration.status === 'cancelled');
 
   // ---- Premium gate ----
   const mainContent = (
@@ -381,7 +390,7 @@ export default function MigrationSettings({ onUpgrade }) {
           onCancel={() => { setShowCancelConfirm(true); setCancelRemoveError(null); }}
           showCancelConfirm={showCancelConfirm}
           onConfirmCancel={handleCancel}
-          onCancelCancel={() => setShowCancelConfirm(false)}
+          onCancelCancel={() => { if (!cancelRemoving) setShowCancelConfirm(false); }}
           cancelRemoving={cancelRemoving}
           cancelRemoveError={cancelRemoveError}
         />
@@ -892,7 +901,7 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
           description={t('settings.migration.cancelHint')}
           footer={
             <div className="flex items-center gap-2 w-full">
-              <Button variant="secondary" size="sm" onClick={() => onConfirmCancel('keep')}>{t('settings.migration.keepEmails')}</Button>
+              <Button variant="secondary" size="sm" onClick={() => onConfirmCancel('keep')} disabled={cancelRemoving}>{t('settings.migration.keepEmails')}</Button>
               <Button
                 variant="danger"
                 size="sm"

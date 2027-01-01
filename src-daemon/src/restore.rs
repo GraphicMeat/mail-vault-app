@@ -43,6 +43,8 @@ pub struct LocalMsg {
     pub uid: u32,
     pub imap_flags: String, // e.g. "\\Seen \\Flagged", possibly empty
     pub path: PathBuf,
+    /// Kept in the vault, not only downloaded.
+    pub archived: bool,
 }
 
 /// Parse Maildir flags from a filename in EITHER format and return a
@@ -105,6 +107,7 @@ pub fn list_messages_in_dir(mailbox_dir: &std::path::Path) -> Vec<LocalMsg> {
             uid,
             imap_flags: parse_local_flags(&name),
             path,
+            archived: mailvault_core::maildir::carries_archived(&name),
         });
     }
     msgs.sort_by_key(|m| m.uid);

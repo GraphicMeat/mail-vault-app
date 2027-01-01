@@ -302,6 +302,11 @@ pub(crate) fn cancel_kind(state: &Arc<DaemonState>, kind: &'static str) -> usize
     }
 }
 
+/// Whether a run of `kind` is registered: its guard drops when it ends.
+pub(crate) fn is_running(state: &Arc<DaemonState>, kind: &'static str) -> bool {
+    state.run_tokens.lock().unwrap_or_else(|p| p.into_inner()).get(kind).is_some_and(|tokens| !tokens.is_empty())
+}
+
 /// Sets the pause flag on every currently-registered token under `kind` that
 /// has one, and wakes any waiter. Only "migration" is ever registered with a
 /// pause token; a kind without one (archive, bulk_delete, restore) simply has

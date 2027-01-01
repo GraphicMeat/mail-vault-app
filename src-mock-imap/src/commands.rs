@@ -1066,6 +1066,24 @@ fn do_append(cmd: &Command, state: &mut ServerState) -> Response {
     let flags = next_group(&mut args);
     let date = if args.trim_start().starts_with('"') { next_arg(&mut args) } else { None };
 
+    // Gmail files mail it already holds as one more label on that message, and
+    // everything it takes in also in All Mail.
+    let mut gm_msgid = None;
+    if state.gmail {
+        let held = state.mailboxes.iter().filter(|mb| mb.is_all_mail()).flat_map(|mb| &mb.messages).find(|m| m.raw == cmd.literal);
+        gm_msgid = held.and_then(|m| m.gm_msgid);
+        if gm_msgid.is_none() {
+            let id = state.next_gm_msgid;
+            state.next_gm_msgid += 1;
+            gm_msgid = Some(id);
+            if let Some(all) = state.mailboxes.iter_mut().find(|mb| mb.is_all_mail() && !mb.name.eq_ignore_ascii_case(&name)) {
+                let mut copy = Message::exact(all.uid_next, cmd.literal.clone());
+                copy.gm_msgid = Some(id);
+                all.add(copy);
+            }
+        }
+    }
+
     let Some(mb) = state.find_mut(&name) else {
         return Response::no("[TRYCREATE] Mailbox does not exist");
     };
@@ -1073,6 +1091,7 @@ fn do_append(cmd: &Command, state: &mut ServerState) -> Response {
     let validity = mb.uid_validity;
     let modseq = mb.highest_modseq + 1;
     let mut msg = Message::exact(uid, cmd.literal.clone());
+    msg.gm_msgid = gm_msgid;
     // A real server keeps what APPEND was given: a migrated message arriving
     // unread and unflagged is the whole point of sending the flag list.
     if let Some(f) = flags {

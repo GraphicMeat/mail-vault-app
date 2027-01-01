@@ -352,6 +352,7 @@ export const RPC_METHODS = Object.freeze([
   "premium.status",
   "premium.verify",
   "read_pending_operation",
+  "remove_migrated_emails",
   "render.close",
   "render.fold",
   "render.fonts",

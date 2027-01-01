@@ -213,6 +213,7 @@ describe('daemon-owned commands', () => {
       'pause_migration',
       'prefetch_attachments',
       'read_pending_operation',
+      'remove_migrated_emails',
       'resolve_email_settings',
       'resume_migration',
       'save_email_cache', 'save_mailbox_cache', 'save_pending_operation',

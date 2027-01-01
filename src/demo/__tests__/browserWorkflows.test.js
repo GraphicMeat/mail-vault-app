@@ -141,6 +141,8 @@ describe('browser demo workflow contracts', () => {
     expect(result).toMatchObject({ status: 'completed', migrated_emails: expect.any(Number) });
     expect(result.folders[0]).toMatchObject({ source_path: 'INBOX', dest_path: 'Imported', status: 'completed' });
     expect((await backend.invoke('imap_get_emails', { account: destination, mailbox: 'Imported' })).emails.length).toBe(result.migrated_emails);
+    expect(await backend.invoke('remove_migrated_emails', { destAccount: JSON.stringify(destination) })).toMatchObject({ removed: result.migrated_emails, left: 0 });
+    expect((await backend.invoke('imap_get_emails', { account: destination, mailbox: 'Imported' })).emails).toHaveLength(0);
   });
 
   it('restores selected local-only messages to the simulated server', async () => {

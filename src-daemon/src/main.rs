@@ -73,6 +73,7 @@ mod mutation_retry_tests;
 mod mbox_upload;
 mod mbox_upload_job;
 mod migration;
+mod migration_copies;
 mod netgate;
 #[cfg(test)]
 mod oauth_mock_tests;

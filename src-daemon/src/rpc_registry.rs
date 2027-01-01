@@ -668,6 +668,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("premium.verify", Domain::Premium, ONE_ROW),
     row("read_pending_operation", Domain::Journal, ONE_ROW),
     #[cfg(feature = "blitz-render")]
+    row("remove_migrated_emails", Domain::Migration, LEGACY),
     row("render.close", Domain::Blitz, RENDER_QUICK),
     #[cfg(feature = "blitz-render")]
     row("render.fold", Domain::Blitz, RENDER_FRAME),

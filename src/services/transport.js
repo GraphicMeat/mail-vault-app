@@ -227,7 +227,7 @@ export const DAEMON_OWNED = new Set([
   // tokens). api.js's 11 exports already route through tauriInvoke -> this
   // module's send(), so no JS call-site change was needed beyond this set.
   'start_migration', 'cancel_migration', 'pause_migration', 'resume_migration',
-  'get_migration_state', 'clear_migration_state_cmd', 'count_migration_folders',
+  'get_migration_state', 'clear_migration_state_cmd', 'count_migration_folders', 'remove_migrated_emails',
   'get_folder_mappings', 'start_restore', 'cancel_restore', 'count_local_folder',
   // Task 5.4a: the IMAP read-path (list mailboxes, page/search/status, fetch
   // headers/body). Six of these ten also run inside sync_engine.rs today

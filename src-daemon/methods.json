@@ -351,6 +351,7 @@
   {"name": "premium.status", "replySecs": 30},
   {"name": "premium.verify", "replySecs": 30},
   {"name": "read_pending_operation", "replySecs": 30},
+  {"name": "remove_migrated_emails", "replySecs": null},
   {"name": "render.close", "replySecs": 3},
   {"name": "render.fold", "replySecs": 6},
   {"name": "render.fonts", "replySecs": 3},

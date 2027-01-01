@@ -19,7 +19,7 @@ use crate::net_activity::{NetEvent, Protocol};
 use crate::transfer_stats::CountingStream;
 
 pub use parts::{fetch_parts, fetch_parts_many, fetch_section, fetch_section_range, fetch_selected_section_range, parts_of, PartInfo};
-pub use listing::{find_role_mailbox, resolve_trash_path, TRASH_CANDIDATES};
+pub use listing::{ensure_trash_path, find_role_mailbox, resolve_trash_path, TRASH_CANDIDATES};
 use listing::{ensure_role_mailbox, list_names, RoleMailboxError};
 pub use pool::{ImapPool, ImapSession, ImapTransport};
 

@@ -679,7 +679,7 @@ export const PHONE={
 // storage and window machinery, which the engine replaces with its own.
 export const DESKTOP_ONLY=[
   /^abd\./,/^backup/,/^bulk/,/_bulk_delete$/,/^portable\./,/^render\./,/^snapshot\./,/^daemon\./,/^maildir_/,
-  /^vault_/,/migration/,/^storage_format_/,/^storage_reclaim_space$/,/^custody/,/^(load|save|delete)_(email|mailbox)_cache/,
+  /^vault_/,/migrat(ion|ed)/,/^storage_format_/,/^storage_reclaim_space$/,/^custody/,/^(load|save|delete)_(email|mailbox)_cache/,
   /^load_email_cache/,/^clear_email_cache$/,/^list_cached_uids$/,/^local_index_/,/^graph_/,/^imap_/,/^smtp_/,/^oauth2_/,
   /^op_journal_/,/_pending_operation$/,/^folder_move\./,/^(export|import)_backup$/,/^mbox_/,/^import_mbox$/,
   /^export_mbox_all$/,/^mail_import_/,/^search_index_/,/^fonts\.installed$/,/^keychain\./,/^policy\.vault_mailboxes$/,/^pipeline\./,

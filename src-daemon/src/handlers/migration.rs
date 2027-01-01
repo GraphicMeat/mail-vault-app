@@ -11,7 +11,8 @@
 
 use crate::handlers::common::{self, cancel_kind, pause_kind, resume_kind, str_arg, RunGuard};
 use crate::ipc::{self, RpcResponse};
-use crate::migration::{self, FolderMapping};
+use crate::migration::{self, FolderMapping, Side};
+use crate::migration_copies;
 use crate::state::DaemonState;
 use mailvault_core::imap::ImapConfig;
 use serde_json::Value;
@@ -66,6 +67,7 @@ fn spawn_migration(
     source_account_json: String,
     dest_account_json: String,
     folder_mappings: Vec<FolderMapping>,
+    vault_account: Option<String>,
 ) -> Result<(), String> {
     let owner = state.account_lifecycle.try_unscoped_operation().map_err(|_| "errors.keychainBusy".to_owned())?;
     let guard = RunGuard::register_with_pause(state, "migration");
@@ -91,6 +93,7 @@ fn spawn_migration(
             source_account_json,
             dest_account_json,
             folder_mappings,
+            vault_account,
             cancel,
             pause,
             notify,
@@ -111,14 +114,24 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let source_transport = req!(str_arg(&id, params, "sourceTransport"));
             let dest_transport = req!(str_arg(&id, params, "destTransport"));
             let folder_mappings = req!(parse_folder_mappings(&id, params));
-            // Parsed for API compatibility only: the app-side command never
-            // threaded this into run_migration's arguments either -- a
-            // pre-existing no-op this port does not fix or introduce
-            // (verified against commands.rs's start_migration body).
-            let _include_local_archive = params.get("includeLocalArchive").and_then(Value::as_bool).unwrap_or(false);
+            let vault_account = if params.get("includeLocalArchive").and_then(Value::as_bool).unwrap_or(false) {
+                let source_id = serde_json::from_str::<Value>(&source_account).ok().and_then(|a| a["id"].as_str().map(str::to_owned));
+                match source_id.filter(|a| mailvault_core::vault_files::is_plain_account_id(a)) {
+                    Some(account_id) => Some(account_id),
+                    None => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "sourceAccount names no vault account")),
+                }
+            } else {
+                None
+            };
             let source_config = req!(parse_imap_config(&id, &source_account, "source"));
             let dest_config = req!(parse_imap_config(&id, &dest_account, "dest"));
 
+            // A new run's record starts empty, unless another run still writes it.
+            if !common::is_running(state, "migration") {
+                if let Err(error) = migration_copies::forget(&state.app_dir) {
+                    return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, error));
+                }
+            }
             if let Err(error) = spawn_migration(
                 state,
                 source_config,
@@ -128,6 +141,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 source_account,
                 dest_account,
                 folder_mappings,
+                vault_account,
             ) { return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, error)); }
             RpcResponse::success(id, Value::Null)
         }
@@ -155,6 +169,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e)),
             };
 
+            let vault_account = loaded.vault_account;
             let remaining: Vec<FolderMapping> = loaded.folder_mappings.into_iter().filter(|f| f.status != "completed").collect();
 
             if let Err(error) = spawn_migration(
@@ -166,8 +181,37 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 source_account,
                 dest_account,
                 remaining,
+                vault_account,
             ) { return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, error)); }
             RpcResponse::success(id, Value::Null)
+        }
+        // Stops the run and moves the copies it made to the destination's
+        // Trash: `{removed, left}`. The checkpoint goes only when nothing is left.
+        "remove_migrated_emails" => {
+            let dest_account = req!(str_arg(&id, params, "destAccount"));
+            let dest_transport = req!(str_arg(&id, params, "destTransport"));
+            let dest = Side::new(req!(parse_imap_config(&id, &dest_account, "dest")), &dest_transport);
+            let Ok(_owner) = state.account_lifecycle.try_unscoped_operation() else {
+                return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy"));
+            };
+            // Read before the cancel, which ends the run's checkpoint.
+            let expected = match migration::load_migration_state(&state.app_dir) {
+                Ok(Some(run)) if run.dest_email.eq_ignore_ascii_case(&dest.email) => run.migrated_emails,
+                _ => 0,
+            };
+            cancel_kind(state, "migration");
+            // The message in hand lands first, and is recorded.
+            while common::is_running(state, "migration") {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            let cleared = match migration_copies::remove(state, &dest, expected).await {
+                Ok(done) if done.left == 0 => migration::clear_migration_state(&state.app_dir).map(|()| done),
+                done => done,
+            };
+            match cleared {
+                Ok(done) => RpcResponse::success(id, serde_json::to_value(done).unwrap_or_default()),
+                Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
+            }
         }
         "get_migration_state" => {
             let app_dir = state.app_dir.clone();
@@ -179,7 +223,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         }
         "clear_migration_state_cmd" => {
             let app_dir = state.app_dir.clone();
-            let result = common::blocking(move || migration::clear_migration_state(&app_dir)).await.and_then(|r| r);
+            let result = common::blocking(move || migration::clear_migration_state(&app_dir).and_then(|()| migration_copies::forget(&app_dir))).await.and_then(|r| r);
             match result {
                 Ok(()) => RpcResponse::success(id, serde_json::json!({"cleared": true})),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
@@ -696,6 +740,7 @@ mod tests {
             failed_emails: 0,
             started_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
+            vault_account: None,
         };
         migration::save_migration_state(a.path(), &seed).unwrap();
 
@@ -736,6 +781,7 @@ mod tests {
             status: "completed".to_string(), folder_mappings: Vec::new(), total_emails: 0,
             migrated_emails: 0, skipped_emails: 0, failed_emails: 0,
             started_at: "t".to_string(), updated_at: "t".to_string(),
+            vault_account: None,
         };
         migration::save_migration_state(&s.app_dir, &ms).unwrap();
 
@@ -782,5 +828,193 @@ mod tests {
             .collect();
         assert!(paths.iter().any(|p| p == "INBOX"), "{paths:?}");
         assert!(paths.iter().any(|p| p == "Projects"), "{paths:?}");
+    }
+
+    // ── remove_migrated_emails ─────────────────────────────────────────────
+
+    fn inbox_mapping() -> Value {
+        json!([{
+            "source_path": "INBOX", "dest_path": "INBOX", "source_special_use": null, "dest_folder_id": null,
+            "email_count": 0, "status": "pending", "migrated": 0, "skipped": 0, "failed": 0,
+        }])
+    }
+
+    async fn start(s: &Arc<DaemonState>, source: &str, dest: &str, include_vault: bool) {
+        let started = call(s, "start_migration", json!({
+            "sourceAccount": source, "destAccount": dest, "sourceTransport": "imap", "destTransport": "imap",
+            "folderMappings": inbox_mapping(), "includeLocalArchive": include_vault,
+        })).await;
+        assert!(started.error.is_none(), "{:?}", started.error);
+    }
+
+    async fn migrate_all(s: &Arc<DaemonState>, source: &str, dest: &str, include_vault: bool) {
+        start(s, source, dest, include_vault).await;
+        assert!(wait_for(|| !common::is_running(s, "migration"), Duration::from_secs(20)).await, "the run never ended");
+    }
+
+    async fn remove(s: &Arc<DaemonState>, dest: &str) -> Value {
+        let resp = call(s, "remove_migrated_emails", json!({"destAccount": dest, "destTransport": "imap"})).await;
+        assert!(resp.error.is_none(), "{:?}", resp.error);
+        resp.result.unwrap()
+    }
+
+    fn uids(server: &MockImap, mailbox: &str) -> Vec<u32> {
+        server.state().find(mailbox).map(|mb| mb.messages.iter().map(|m| m.uid).collect()).unwrap_or_default()
+    }
+
+    fn dest_with(uids: &[u32]) -> Scenario {
+        Scenario::new().mailbox(inbox_with(uids)).mailbox(Mailbox::new("Trash").with_attrs(&["\\Trash"]))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn remove_moves_only_the_runs_own_copies_to_trash() {
+        let (_v, a, s) = st(true);
+        let source = MockImap::start(Scenario::new().mailbox(inbox_with(&[1, 2, 3])));
+        // Message 1 is at both ends already; 9 is the destination's own.
+        let dest = MockImap::start(dest_with(&[1, 9]));
+        let (src, dst) = (account_json(&source, "s@example.com"), account_json(&dest, "d@example.com"));
+        migrate_all(&s, &src, &dst, false).await;
+        assert_eq!(uids(&dest, "INBOX").len(), 4);
+
+        assert_eq!(remove(&s, &dst).await, json!({"removed": 2, "left": 0}));
+
+        assert_eq!(uids(&dest, "INBOX"), [1, 9]);
+        assert_eq!(uids(&dest, "Trash").len(), 2);
+        assert_eq!(uids(&source, "INBOX"), [1, 2, 3], "the source keeps its mail");
+        assert!(migration::load_migration_state(a.path()).unwrap().is_none());
+        assert_eq!(remove(&s, &dst).await, json!({"removed": 0, "left": 0}), "the record is gone with the copies");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn remove_stops_a_running_migration_first() {
+        let (_v, _a, s) = st(true);
+        let source = MockImap::start(
+            Scenario::new()
+                .mailbox(inbox_with(&(1..=20).collect::<Vec<_>>()))
+                .fault(Trigger::on("FETCH"), Action::Delay(Duration::from_millis(150))),
+        );
+        let dest = MockImap::start(dest_with(&[]));
+        let (src, dst) = (account_json(&source, "s@example.com"), account_json(&dest, "d@example.com"));
+        start(&s, &src, &dst, false).await;
+        assert!(wait_for(|| uids(&dest, "INBOX").len() >= 2, Duration::from_secs(15)).await);
+
+        let done = remove(&s, &dst).await;
+
+        assert_eq!(done["left"], json!(0));
+        assert!(uids(&dest, "INBOX").is_empty());
+        let trashed = uids(&dest, "Trash").len();
+        assert!(done["removed"] == json!(trashed) && trashed < 20, "{done} {trashed}");
+        assert!(!common::is_running(&s, "migration"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn remove_touches_nothing_it_cannot_name() {
+        // Rebuilt folder: the recorded uids name other messages now.
+        let (_v, _a, s) = st(true);
+        let source = MockImap::start(Scenario::new().mailbox(inbox_with(&[1, 2])));
+        let src = account_json(&source, "s@example.com");
+        let dest = MockImap::start(dest_with(&[]));
+        let dst = account_json(&dest, "d@example.com");
+        migrate_all(&s, &src, &dst, false).await;
+        dest.mutate(|state| state.find_mut("INBOX").unwrap().uid_validity += 1);
+        assert_eq!(remove(&s, &dst).await, json!({"removed": 0, "left": 2}));
+        assert_eq!(uids(&dest, "INBOX").len(), 2);
+
+        // Another account: the record is not its own.
+        let other = MockImap::start(dest_with(&[1, 2]));
+        assert_eq!(remove(&s, &account_json(&other, "other@example.com")).await, json!({"removed": 0, "left": 0}));
+        assert_eq!(uids(&other, "INBOX"), [1, 2]);
+
+        // A server that names no uid for an APPEND.
+        let plain = MockImap::start(dest_with(&[]).without_cap("UIDPLUS"));
+        let dst = account_json(&plain, "p@example.com");
+        migrate_all(&s, &src, &dst, false).await;
+        assert_eq!(remove(&s, &dst).await, json!({"removed": 0, "left": 2}));
+        assert_eq!(uids(&plain, "INBOX").len(), 2);
+    }
+
+    /// Gmail files mail it already holds under the new label as the same
+    /// message: that one was there before and stays.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn remove_on_gmail_leaves_the_message_that_was_archived_there_before() {
+        let (_v, _a, s) = st(true);
+        let source = MockImap::start(Scenario::new().mailbox(inbox_with(&[1, 2])));
+        let held = inbox_with(&[1]).messages[0].raw.clone();
+        let dest = MockImap::start(
+            Scenario::gmail().gmail_message(mock_imap::GmailMsg::new(held)).mailbox(Mailbox::new("[Gmail]/Trash").with_attrs(&["\\Trash"])),
+        );
+        let dst = account_json(&dest, "d@gmail.example");
+        migrate_all(&s, &account_json(&source, "s@example.com"), &dst, false).await;
+        assert_eq!((uids(&dest, "INBOX").len(), uids(&dest, "[Gmail]/All Mail").len()), (2, 2));
+
+        assert_eq!(remove(&s, &dst).await, json!({"removed": 1, "left": 1}));
+
+        assert_eq!(uids(&dest, "[Gmail]/All Mail"), [1], "the older message stays");
+        assert_eq!(uids(&dest, "[Gmail]/Trash").len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn remove_reports_copies_of_a_run_that_kept_no_record() {
+        let (_v, a, s) = st(true);
+        let source = MockImap::start(Scenario::new().mailbox(inbox_with(&[1, 2])));
+        let dest = MockImap::start(dest_with(&[]));
+        let dst = account_json(&dest, "d@example.com");
+        migrate_all(&s, &account_json(&source, "s@example.com"), &dst, false).await;
+        migration_copies::forget(a.path()).unwrap();
+        assert_eq!(remove(&s, &dst).await, json!({"removed": 0, "left": 2}));
+    }
+
+    // ── includeLocalArchive ────────────────────────────────────────────────
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn vault_mail_the_server_lost_goes_along_when_asked() {
+        let (v, _a, s) = st(true);
+        let source = MockImap::start(Scenario::new().mailbox(inbox_with(&[1, 2])));
+        // Kept: 1 (on the server too), 7 and 8 (gone there; 8 has no
+        // Message-ID). Only downloaded: 9.
+        let dir = mailvault_core::message_store::mailbox_dir(v.path(), "a", "INBOX").join("cur");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |uid: u32| inbox_with(&[uid]).messages[0].raw.clone();
+        std::fs::write(dir.join("1:2,AS.eml"), file(1)).unwrap();
+        std::fs::write(dir.join("7:2,AS.eml"), file(7)).unwrap();
+        std::fs::write(dir.join("8:2,A.eml"), "From: a@example.com\r\nSubject: no id\r\n\r\nx\r\n").unwrap();
+        std::fs::write(dir.join("9:2,S.eml"), file(9)).unwrap();
+        let mut src: Value = serde_json::from_str(&account_json(&source, "s@example.com")).unwrap();
+        src["id"] = json!("a");
+        let src = src.to_string();
+
+        let without = MockImap::start(dest_with(&[]));
+        migrate_all(&s, &src, &account_json(&without, "w@example.com"), false).await;
+        assert_eq!(uids(&without, "INBOX").len(), 2);
+
+        let dest = MockImap::start(dest_with(&[]));
+        let dst = account_json(&dest, "d@example.com");
+        migrate_all(&s, &src, &dst, true).await;
+        let state = dest.state();
+        let got = &state.find("INBOX").unwrap().messages;
+        let subjects: Vec<bool> = ["msg 1", "msg 2", "msg 7", "no id"]
+            .iter()
+            .map(|subject| got.iter().any(|m| String::from_utf8_lossy(&m.raw).contains(&format!("Subject: {subject}\r\n"))))
+            .collect();
+        assert_eq!((got.len(), subjects), (4, vec![true; 4]));
+        assert!(got.iter().any(|m| String::from_utf8_lossy(&m.raw).contains("msg 7") && m.flags.iter().any(|f| f == "\\Seen")));
+        drop(state);
+        let run = migration::load_migration_state(&s.app_dir).unwrap().unwrap();
+        assert_eq!((run.migrated_emails, run.skipped_emails, run.failed_emails, run.total_emails), (4, 0, 0, 2));
+        assert_eq!(run.vault_account.as_deref(), Some("a"), "a resume takes the vault along too");
+
+        assert_eq!(remove(&s, &dst).await, json!({"removed": 4, "left": 0}));
+        assert!(dir.join("7:2,AS.eml").exists(), "the vault keeps its files");
+    }
+
+    #[tokio::test]
+    async fn vault_mail_needs_an_account_id_that_names_one() {
+        let (_v, _a, s) = st(true);
+        let account = |id: &str| json!({"id": id, "email": "s@example.com", "imapHost": "127.0.0.1"}).to_string();
+        let resp = call(&s, "start_migration", json!({
+            "sourceAccount": account("../b"), "destAccount": account("b"), "sourceTransport": "imap", "destTransport": "imap",
+            "folderMappings": inbox_mapping(), "includeLocalArchive": true,
+        })).await;
+        assert_eq!(resp.error.unwrap().code, ipc::INVALID_PARAMS);
     }
 }

@@ -10,6 +10,9 @@
 - Fixed: Settings > Accounts said "Mail could not connect" with "Retry" when the account needed a password or a new sign-in. It now says so and leads there.
 - Fixed: on the phone, a Google or Outlook account whose sign-in was no longer stored failed on every check. It now asks you to sign in again.
 - Fixed: with All Inboxes open, Email Cleanup listed nothing and said "No emails in UNIFIED are sorted yet". It now shows the chosen account's Inbox.
+- Fixed: stopping a migration with "Remove emails" stopped it but left every copied email at the destination. The copies it made now move to that account's Trash. Mail that was there before is never touched, and MailVault says so when a copy had to stay.
+- Fixed: "Include emails from your vault" in a migration did nothing. Emails your vault keeps and the old server no longer has now go along, each in its folder.
+- Fixed: "Resume" on the notice of an unfinished migration only opened Settings. It now resumes the migration.
 - Fixed: a saved view listed every email of a conversation as a row of its own. It now shows one row per conversation with its count, like the inbox, on the computer and the phone. Unfold or open it to see the whole conversation, your own replies too. The view's number still counts only the emails it finds.
 
 ## [2.29.0] - 2026-12-31

@@ -10,6 +10,7 @@ use crate::graph::{GraphClient, MoveOutcome};
 use crate::imap::pool::PooledSessionGuard;
 use crate::imap::{self, ImapConfig, ImapSession, MailboxInfo};
 use crate::jmap_sessions::{AccountJmap, Mailboxes};
+use crate::migration_copies;
 use crate::state::DaemonState;
 use mailvault_core::jmap::client::received_at_of;
 use mailvault_core::jmap::headers::{flags_to_keywords, keywords_to_flags};
@@ -78,6 +79,9 @@ pub struct MigrationState {
     pub failed_emails: u32,
     pub started_at: String,
     pub updated_at: String,
+    /// The source account whose vault copies go along, for a resume.
+    #[serde(default)]
+    pub vault_account: Option<String>,
 }
 
 // Cancel/pause/notify tokens: `handlers::common::RunGuard`, registered under
@@ -448,6 +452,7 @@ async fn jmap_source_items(state: &Arc<DaemonState>, config: &ImapConfig, mailbo
             message_id: e["messageId"][0].as_str().and_then(message_id_value_key),
             sender: e["from"][0]["email"].as_str().unwrap_or("unknown").to_string(),
             subject: e["subject"].as_str().unwrap_or_default().to_string(),
+            vault_file: None,
         })
         .collect())
 }
@@ -561,7 +566,7 @@ impl Side {
         Side { config, transport, email }
     }
 
-    fn graph(&self) -> Result<GraphClient, String> {
+    pub(crate) fn graph(&self) -> Result<GraphClient, String> {
         let token = self.config.access_token.as_deref().ok_or_else(|| format!("No access token for {}", self.email))?;
         Ok(GraphClient::new(token).for_account(&self.email))
     }
@@ -579,13 +584,15 @@ pub(crate) struct SourceItem {
     pub message_id: Option<String>,
     pub sender: String,
     pub subject: String,
+    /// Read from the vault, not from the source server.
+    pub vault_file: Option<crate::restore::LocalMsg>,
 }
 
-/// What the destination said about a write: the uid (APPENDUID) or id it
+/// What the destination said about a write: UIDVALIDITY and uid (APPENDUID) or the id it
 /// gave the message, or nothing (an IMAP server without UIDPLUS).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum WriteAck {
-    Uid(u32),
+    Uid { validity: u32, uid: u32 },
     Id(String),
     Unconfirmed,
 }
@@ -661,6 +668,8 @@ pub(crate) struct ProgressTick<'a> {
 pub(crate) trait CopySink: Send {
     fn progress(&mut self, tick: ProgressTick<'_>);
     fn checkpoint(&mut self, status: &str, folders: &[FolderMapping], totals: &Totals);
+    /// The destination wrote a message into `folder`.
+    fn written(&mut self, _folder: &FolderMapping, _ack: &WriteAck) {}
 }
 
 /// Make `m`'s destination folder, recording its JMAP or Graph id.
@@ -761,6 +770,7 @@ pub(crate) async fn list_source_items(ctx: &CopyCtx<'_>, src_path: &str, src_fol
                         message_id: msg.internet_message_id.as_deref().and_then(message_id_value_key),
                         sender: msg.from.as_ref().and_then(|f| f.email_address.address.clone()).unwrap_or_else(|| "unknown".to_string()),
                         subject: msg.subject.clone().unwrap_or_default(),
+                        vault_file: None,
                     });
                 }
                 match next_link {
@@ -798,6 +808,11 @@ pub(crate) async fn copy_one(
     }
     let (state, source, dest) = (ctx.state, ctx.source, ctx.dest);
     let (raw, flags, date) = match source.transport.as_str() {
+        _ if item.vault_file.is_some() => {
+            let file = item.vault_file.as_ref().ok_or("No vault file")?;
+            let raw = tokio::fs::read(&file.path).await.map_err(|e| format!("Vault file of {} unreadable: {}", file.uid, e))?;
+            (raw, file.imap_flags.split_whitespace().map(str::to_string).collect(), None)
+        }
         "imap" => fetch_imap_message(state, &source.config, ctx.lane, src_path, item.key).await?,
         "jmap" => {
             let id = item.remote_id.as_deref().ok_or("No JMAP email id")?;
@@ -856,7 +871,7 @@ pub(crate) async fn copy_one(
                 Err(_) => state.imap_pool.discard(&dest.config, guard).await,
             }
             match appended? {
-                Some((_, uid)) => WriteAck::Uid(uid),
+                Some((validity, uid)) => WriteAck::Uid { validity, uid },
                 None => WriteAck::Unconfirmed,
             }
         }
@@ -930,12 +945,15 @@ fn folder_tick<'a>(
 /// five times, a cancel ends the wait); any other failure is tried once more
 /// after 2s, except a provider bandwidth limit, which ends the folder. A
 /// message that still fails is one failed message, never the run. The
-/// folder's counts and status land in `folders[idx]` at the end.
+/// folder's counts and status land in `folders[idx]` at the end. With
+/// `vault_account`, the mail that account's vault keeps for the folder and the
+/// server no longer lists is copied after the server's.
 pub(crate) async fn copy_folder(
     ctx: &mut CopyCtx<'_>,
     folders: &mut [FolderMapping],
     idx: usize,
     totals: &mut Totals,
+    vault_account: Option<&str>,
     sink: &mut dyn CopySink,
 ) -> FolderOutcome {
     let mut out = FolderOutcome::default();
@@ -957,7 +975,7 @@ pub(crate) async fn copy_folder(
     if !dest_ids.is_empty() {
         info!("[migration] Found {} existing messages in dest '{}' for dedup", dest_ids.len(), dst_path);
     }
-    let items = match list_source_items(ctx, &src_path, None).await {
+    let mut items = match list_source_items(ctx, &src_path, None).await {
         Ok(items) => items,
         Err(e) => {
             warn!("[migration] Failed to list source folder {}: {}", src_path, e);
@@ -966,14 +984,40 @@ pub(crate) async fn copy_folder(
         }
     };
     out.started = true;
-    let folder_total = items.len() as u32;
+    let mut folder_total = items.len() as u32;
     folders[idx].email_count = folder_total;
     let dest_folder_id = folders[idx].dest_folder_id.clone();
 
-    for item in &items {
+    // What the vault's files are compared with once the server's mail is over.
+    let mut copied_ids = HashSet::new();
+    let mut copied_fingerprints = HashSet::new();
+    let mut vault_account = vault_account;
+    let mut next = 0;
+
+    loop {
         if ctx.cancel.load(Ordering::Relaxed) {
             break;
         }
+        if next == items.len() {
+            let Some(account) = vault_account.take() else { break };
+            let known = copied_ids.union(&dest_ids).cloned().collect();
+            match vault_only_items(ctx, account, &src_path, known, std::mem::take(&mut copied_fingerprints)).await {
+                Ok(more) => {
+                    folder_total += more.len() as u32;
+                    totals.total += more.len() as u32;
+                    folders[idx].email_count = folder_total;
+                    items.extend(more);
+                }
+                Err(e) => {
+                    warn!("[migration] Vault mail of {} could not be listed: {}", src_path, e);
+                    out.failed += 1;
+                    totals.failed += 1;
+                }
+            }
+            continue;
+        }
+        let item = &items[next];
+        next += 1;
         // Pause: finish the message in hand, then park. The checkpoint
         // carries this folder's live counters, which `folders` only gets
         // when the folder ends.
@@ -997,12 +1041,17 @@ pub(crate) async fn copy_folder(
         .await;
 
         let (sender, subject, status) = match &result {
-            Ok(CopyOutcome::Present { sender, subject, .. }) => {
+            Ok(CopyOutcome::Present { sender, subject, message_id, fingerprint }) => {
+                copied_ids.extend(message_id.clone());
+                copied_fingerprints.insert(*fingerprint);
                 out.skipped += 1;
                 totals.skipped += 1;
                 (sender.as_str(), subject.as_str(), "skipped")
             }
-            Ok(CopyOutcome::Written { sender, subject, .. }) => {
+            Ok(CopyOutcome::Written { ack, sender, subject, message_id, fingerprint }) => {
+                sink.written(&folders[idx], ack);
+                copied_ids.extend(message_id.clone());
+                copied_fingerprints.insert(*fingerprint);
                 out.migrated += 1;
                 totals.migrated += 1;
                 (sender.as_str(), subject.as_str(), "ok")
@@ -1011,7 +1060,9 @@ pub(crate) async fn copy_folder(
                 warn!("migration: email {} failed, skipping: {}", item.key, e);
                 out.failed += 1;
                 totals.failed += 1;
-                folders[idx].failed_uids.push(item.key);
+                if item.vault_file.is_none() {
+                    folders[idx].failed_uids.push(item.key);
+                }
                 if imap::is_bandwidth_limited(e) {
                     warn!("[migration] Email {} hit provider bandwidth limit, aborting run", item.key);
                     out.bandwidth_hit = true;
@@ -1041,6 +1092,54 @@ pub(crate) async fn copy_folder(
     }
     .to_string();
     out
+}
+
+/// The mail `account`'s vault keeps for the source folder `src_path` that
+/// neither `known_ids` (bracketed Message-IDs) nor, for mail without one,
+/// `known_fingerprints` name, by uid. Only kept mail: a download that lingers
+/// after its message was deleted stays behind.
+async fn vault_only_items(
+    ctx: &CopyCtx<'_>,
+    account: &str,
+    src_path: &str,
+    mut known_ids: HashSet<String>,
+    mut known_fingerprints: HashSet<u64>,
+) -> Result<Vec<SourceItem>, String> {
+    // The vault files a Graph folder under its storage key ("Sent"), which is
+    // not the name a migration shows ("Sent Items").
+    let mailbox = if ctx.source.transport == "graph" {
+        let folders = ctx.source.graph()?.list_folders().await?;
+        folders.into_iter().find(|f| f.migration_path() == src_path).map_or_else(|| src_path.to_string(), |f| f.storage_key)
+    } else {
+        src_path.to_string()
+    };
+    let (state, account) = (Arc::clone(ctx.state), account.to_string());
+    crate::handlers::common::blocking(move || {
+        let mut items = Vec::new();
+        for file in crate::restore::list_local_messages(&state, &account, &mailbox)?.into_iter().filter(|m| m.archived) {
+            let head = read_head(&file.path).unwrap_or_default();
+            let message_id = extract_message_id(&head).and_then(|v| message_id_value_key(&v));
+            let new = match &message_id {
+                Some(id) => known_ids.insert(id.clone()),
+                // An unreadable file counts as new, so its copy reports the failure.
+                None => std::fs::read(&file.path).map_or(true, |raw| known_fingerprints.insert(mailvault_core::folder_move::fingerprint(&raw))),
+            };
+            if new {
+                let (sender, subject) = extract_sender_subject(&head);
+                items.push(SourceItem { key: file.uid, message_id, sender, subject, vault_file: Some(file), ..Default::default() });
+            }
+        }
+        Ok(items)
+    })
+    .await?
+}
+
+/// The part of a message file `extract_message_id` looks at.
+fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    std::fs::File::open(path)?.take(8192).read_to_end(&mut head)?;
+    Ok(head)
 }
 
 // ── Interruptible sleep & helpers ─────────────────────────────────────────────
@@ -1106,6 +1205,8 @@ struct MigrationSink<'a> {
     dest_account_json: String,
     started_at: String,
     start: std::time::Instant,
+    vault_account: Option<String>,
+    gmail: Option<migration_copies::GmailMark>,
 }
 
 impl MigrationSink<'_> {
@@ -1126,6 +1227,7 @@ impl MigrationSink<'_> {
             failed_emails: totals.failed,
             started_at: self.started_at.clone(),
             updated_at: chrono::Utc::now().to_rfc3339(),
+            vault_account: self.vault_account.clone(),
         }
     }
 }
@@ -1162,6 +1264,10 @@ impl CopySink for MigrationSink<'_> {
     fn checkpoint(&mut self, status: &str, folders: &[FolderMapping], totals: &Totals) {
         let _ = save_migration_state(&self.state.app_dir, &self.snapshot(status, folders, totals));
     }
+
+    fn written(&mut self, folder: &FolderMapping, ack: &WriteAck) {
+        migration_copies::record(&self.state.app_dir, self.dest, folder, ack, self.gmail);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1174,6 +1280,7 @@ pub async fn run_migration(
     source_account_json: String,
     dest_account_json: String,
     mut folder_mappings: Vec<FolderMapping>,
+    vault_account: Option<String>,
     cancel: Arc<AtomicBool>,
     pause: Arc<AtomicBool>,
     notify: Arc<tokio::sync::Notify>,
@@ -1200,6 +1307,8 @@ pub async fn run_migration(
         dest_account_json,
         started_at: chrono::Utc::now().to_rfc3339(),
         start: std::time::Instant::now(),
+        gmail: migration_copies::gmail_mark(&state, &dest).await,
+        vault_account: vault_account.clone(),
     };
     // Total email count across all folders
     let mut totals = Totals { total: folder_mappings.iter().map(|f| f.email_count).sum(), ..Default::default() };
@@ -1270,7 +1379,7 @@ pub async fn run_migration(
             continue;
         }
 
-        let done = copy_folder(&mut ctx, &mut folder_mappings, folder_idx, &mut totals, &mut sink).await;
+        let done = copy_folder(&mut ctx, &mut folder_mappings, folder_idx, &mut totals, vault_account.as_deref(), &mut sink).await;
         if !done.started {
             continue;
         }
@@ -1573,6 +1682,7 @@ mod tests {
             "{}".to_string(),
             "{}".to_string(),
             mappings,
+            None,
             Arc::new(AtomicBool::new(false)),
             Arc::new(AtomicBool::new(false)),
             Arc::new(tokio::sync::Notify::new()),
@@ -1665,6 +1775,14 @@ mod tests {
         assert_eq!((done.skipped_emails, done.failed_emails), (1, 0), "{done:?}");
         let labels = m.read(|st| st.email("acc1", "w1").map(|e| e.mailbox_ids.clone()).unwrap_or_default());
         assert_eq!(labels, support::set(&["mb-inbox", "mb-work"]), "relabelled into the destination, Work kept");
+
+        // Taking the run back moves its own copy to Trash and nothing else.
+        let in_trash = |m: &MockJmap| m.read(|st| st.account("acc1").emails.values().filter(|e| e.mailbox_ids.contains("mb-trash")).count());
+        let before = m.read(|st| st.account("acc1").emails.len());
+        let removed = migration_copies::remove(&s, &Side::new(support::config(&m, port), "imap"), done.migrated_emails).await.unwrap();
+        assert_eq!((removed.removed, removed.left, in_trash(&m)), (1, 0, 1));
+        assert_eq!(m.read(|st| st.account("acc1").emails.len()), before, "nothing destroyed");
+        assert!(m.read(|st| st.email("acc1", "w1").is_some_and(|e| e.mailbox_ids.contains("mb-work") && !e.mailbox_ids.contains("mb-trash"))));
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1859,6 +1977,7 @@ mod tests {
             [
                 "id", "source_email", "dest_email", "source_transport", "dest_transport", "source_account_json", "dest_account_json", "status",
                 "folder_mappings", "total_emails", "migrated_emails", "skipped_emails", "failed_emails", "started_at", "updated_at",
+                "vault_account",
             ]
         );
     }
@@ -1983,7 +2102,7 @@ mod tests {
         let mut totals = Totals::default();
         let mut ticks = Ticks(Vec::new());
 
-        let out = copy_folder(&mut ctx, &mut folders, 0, &mut totals, &mut ticks).await;
+        let out = copy_folder(&mut ctx, &mut folders, 0, &mut totals, None, &mut ticks).await;
 
         assert_eq!((out.migrated, out.failed, totals.migrated), (1, 0, 1), "{:?}", ticks.0);
         assert_eq!(folders[0].dest_folder_id.as_deref(), Some("fld-archive"));

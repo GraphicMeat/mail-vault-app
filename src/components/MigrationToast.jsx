@@ -1,9 +1,10 @@
 import { Button } from './ui/Button';
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { ToastShell } from './ui/ToastShell';
 import { CheckCircle2, Loader2, AlertTriangle } from 'lucide-react';
 import { useSettingsStore } from '../stores/settingsStore.js';
+import { useMailStore } from '../stores/mailStore.js';
 import * as api from '../services/api.js';
 import { t, useT  } from '../i18n/index.js';
 
@@ -54,13 +55,15 @@ export function MigrationToast({ showSettings, onOpenSettings }) {
     const { migrated_emails, total_emails, folder_mappings, source_email, dest_email, source_transport, dest_transport } = incompleteMigration;
     const currentFolder = folder_mappings?.find(f => f.status !== 'completed')?.source_path || 'INBOX';
 
+    const accountOf = (email) => useMailStore.getState().accounts.find(a => a.email === email) || { email };
+
     // Resume calls resumeMigration() API directly per UI-SPEC contract
     const handleResume = async (e) => {
       e.stopPropagation();
       try {
         await api.resumeMigration(
-          incompleteMigration.source_config || { email: source_email },
-          incompleteMigration.dest_config || { email: dest_email },
+          accountOf(source_email),
+          accountOf(dest_email),
           source_transport || 'imap',
           dest_transport || 'imap'
         );
@@ -90,13 +93,12 @@ export function MigrationToast({ showSettings, onOpenSettings }) {
       setRemoving(true);
       setRemoveError(null);
       try {
-        await api.removeMigratedEmails(incompleteMigration);
+        await api.removeMigratedEmails(accountOf(dest_email), dest_transport || 'imap');
         useSettingsStore.getState().clearIncompleteMigration();
         setShowDiscardDialog(false);
       } catch (err) {
-        // Per CONTEXT.md: "If removal fails, keep the emails and show error (no data loss)"
+        // The dialog stays with the error: remove again, or keep what is left.
         setRemoveError(err.message || t('settings.migration.removalFailed'));
-        useSettingsStore.getState().clearIncompleteMigration();
       } finally {
         setRemoving(false);
       }
@@ -114,7 +116,7 @@ export function MigrationToast({ showSettings, onOpenSettings }) {
                 <p className="text-xs text-mail-danger">{removeError}</p>
               )}
               <div className="flex items-center gap-2">
-                <Button variant="secondary" size="xs" className="text-xs" onClick={handleDiscardKeep}>{t('migration.toast.keepEmails')}</Button>
+                <Button variant="secondary" size="xs" className="text-xs" onClick={handleDiscardKeep} disabled={removing}>{t('migration.toast.keepEmails')}</Button>
                 <Button variant="danger" size="xs" className="text-xs" onClick={handleDiscardRemove} disabled={removing}>
                   {removing && <Loader2 size={10} className="animate-spin" />}
                   {t('migration.toast.removeEmails')}

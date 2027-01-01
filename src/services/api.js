@@ -1093,21 +1093,17 @@ export async function countMigrationFolders(sourceAccount, sourceTransport, fold
   });
 }
 
-export async function removeMigratedEmails(incompleteMigration) {
-  // Best-effort removal of migrated emails from destination.
-  // Since we don't have individual UIDs of successfully migrated emails
-  // stored in the frontend state, we cancel the migration (which stops
-  // any in-progress work) and then clear state.
-  // If removal fails, we surface the error so the UI can inform the user.
-  const errors = [];
+/**
+ * Stops the migration into `destAccount` and moves the copies it made there to
+ * that account's Trash; mail that was there before is never touched. Throws
+ * when any copy stays.
+ */
+export async function removeMigratedEmails(destAccount, destTransport) {
+  let result;
   try {
-    await tauriInvoke('cancel_migration');
+    result = await tauriInvoke('remove_migrated_emails', { destAccount: JSON.stringify(destAccount), destTransport });
   } catch (e) {
-    errors.push(e.toString());
+    throw new Error(t('errors.removalPartiallyFailed', { errors: e?.message || String(e) }));
   }
-  // Always clear state regardless of removal success
-  await clearMigrationState();
-  if (errors.length > 0) {
-    throw new Error(t('errors.removalPartiallyFailed', { errors: errors.join('; ') }));
-  }
+  if (result.left > 0) throw new Error(t('settings.migration.removalFailed'));
 }
