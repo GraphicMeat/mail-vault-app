@@ -307,6 +307,13 @@ describe('deploy privileges', () => {
     expect(standup).not.toMatch(/^\s*(source|\.)\s+"?\$SRC/m);
     expect(standup).not.toMatch(/bash\s+"?\$SRC/);
     expect(standup).toContain('--no-links');
+    // deploy-mv owns the staging tree and can swap any name in it for a symlink,
+    // so root must only ever read it with deploy-mv's own rights.
+    const staged = standup.split('\n').filter((l) => l.includes('"$SRC/')
+      && !/^\s*(#|local |\|\| \{)/.test(l));
+    expect(staged.length).toBeGreaterThan(1);
+    for (const l of staged) expect(l, l).toContain('as_deploy ');
+    expect(standup).not.toContain('/tmp/Caddyfile.new');
   });
 });
 

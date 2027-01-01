@@ -26,18 +26,25 @@ SRC=/srv/mailvault-src
 API_DIR=/opt/mailvault-api
 ENV_DIR=/etc/mailvault-api
 APP_USER=mailvault
+DEPLOY_USER=deploy-mv
 HEAL_EMAIL=heal-probe-c4d1@example.com
 POISON=cus_000healprobe000
 TABLE=mailvault_website.billing_customers
 
 [[ $EUID -eq 0 ]] || { echo "run through sudo" >&2; exit 1; }
 
+# Root never opens a path under $SRC itself: deploy-mv owns that tree and could
+# swap any name in it for a symlink to a root-only file. Everything staged is
+# read with deploy-mv's own rights (as_deploy), so a swapped link reaches only
+# what deploy-mv could already read.
+as_deploy() { runuser -u "$DEPLOY_USER" -- "$@"; }
+
 # Secrets arrive in a file deploy-mv writes. It is filtered line by line and
 # never sourced: a `source` of a deploy-user-writable file is code execution as root.
 install_secrets() {
-    local in="$SRC/.deploy-env" out
-    [[ -f "$in" && ! -L "$in" ]] || { echo "!! $in missing: the workflow uploads it before calling deploy" >&2; exit 1; }
-    out=$(mktemp)
+    local in="$SRC/.deploy-env" raw out
+    raw=$(mktemp); out=$(mktemp)
+    as_deploy cat "$in" > "$raw" || { rm -f "$raw" "$out"; echo "!! $in missing: the workflow uploads it before calling deploy" >&2; exit 1; }
     {
         echo "# CI-managed: overwritten by GitHub Actions on every deploy"
         echo "# DO NOT edit by hand"
@@ -52,26 +59,34 @@ install_secrets() {
                 EARLY_BIRD_EXCLUDE_CUSTOMERS)
                     printf '%s\n' "$line" ;;
             esac
-        done < "$in"
+        done < "$raw"
     } > "$out"
+    rm -f "$raw"
     grep -q '^STRIPE_SECRET_KEY=.' "$out" || { rm -f "$out"; echo "!! staged env has no STRIPE_SECRET_KEY: refusing to replace secrets.env" >&2; exit 1; }
     install -m 640 -o root -g "$APP_USER" "$out" "$ENV_DIR/secrets.env"
     rm -f "$out"
-    shred -u "$in" 2>/dev/null || rm -f "$in"
+    as_deploy rm -f "$in"
     echo "==> secrets.env installed"
 }
 
-# Copy the staged API into place. --no-links: a staged symlink must never be
-# able to point root's copy (or the chown below) at another file.
+# Copy the staged API into place without root touching either side: deploy-mv
+# reads the staging tree, the app user unpacks it into a private directory and
+# then syncs it over its own code. A hostile staging tree can therefore do no
+# more than the app user can, and never makes root read or write for it.
 sync_api() {
-    [[ -f "$SRC/api/server.js" && -f "$SRC/api/package-lock.json" ]] || { echo "!! $SRC/api is not a staged API" >&2; exit 1; }
-    rsync -r --times --perms --delete --no-links --no-owner --no-group --chmod=D755,F644 \
+    local incoming="$API_DIR.incoming"
+    rm -rf -- "$incoming"
+    install -d -o "$APP_USER" -g "$APP_USER" -m 700 "$incoming"
+    as_deploy tar -C "$SRC/api" -cf - . | runuser -u "$APP_USER" -- tar -C "$incoming" -xf - --no-same-owner --no-same-permissions
+    runuser -u "$APP_USER" -- test -f "$incoming/server.js" -a -f "$incoming/package-lock.json" \
+        || { rm -rf -- "$incoming"; echo "!! $SRC/api is not a staged API" >&2; exit 1; }
+    runuser -u "$APP_USER" -- rsync -r --times --delete --no-links --chmod=D755,F644 \
         --exclude='__tests__/' --exclude='node_modules/' --exclude='.npm/' --exclude='.env*' \
         --exclude='data.db' --exclude='data.db-shm' --exclude='data.db-wal' \
         --exclude='analytics.db' --exclude='analytics.db-shm' --exclude='analytics.db-wal' \
         --exclude='analytics.db.payments.key' \
-        "$SRC/api/" "$API_DIR/"
-    chown -hR "$APP_USER:$APP_USER" "$API_DIR"
+        "$incoming/" "$API_DIR/"
+    rm -rf -- "$incoming"
     echo "==> API synced to $API_DIR"
 }
 
@@ -120,10 +135,10 @@ awk '
     print "    }"
     done=1
   }
-  { print }' "$CF" > /tmp/Caddyfile.new
-caddy validate --config /tmp/Caddyfile.new --adapter caddyfile
-install -m 644 /tmp/Caddyfile.new "$CF"
-rm -f /tmp/Caddyfile.new
+  { print }' "$CF" > "$CF.new"
+caddy validate --config "$CF.new" --adapter caddyfile
+install -m 644 "$CF.new" "$CF"
+rm -f "$CF.new"
 systemctl reload caddy
 SCRIPT
 }
@@ -148,10 +163,10 @@ grep -qF '# mailvault-demo-cache-policy' "$CF" || {
       print "    encode zstd gzip"
       done=1
     }
-    { print }' "$CF" > /tmp/Caddyfile.new
-  caddy validate --config /tmp/Caddyfile.new --adapter caddyfile
-  install -m 644 /tmp/Caddyfile.new "$CF"
-  rm -f /tmp/Caddyfile.new
+    { print }' "$CF" > "$CF.new"
+  caddy validate --config "$CF.new" --adapter caddyfile
+  install -m 644 "$CF.new" "$CF"
+  rm -f "$CF.new"
   systemctl reload caddy
 }
 SCRIPT
@@ -271,7 +286,7 @@ case "${1:-}" in
     prepare)
         # The workflow stages the repo's copy of this file; a difference means
         # the box runs an older root script than the commit expects.
-        if ! cmp -s "$SRC/mailvault-standup.sh" "$0"; then
+        if ! as_deploy cat "$SRC/mailvault-standup.sh" | cmp -s - "$0"; then
             echo "!! /usr/local/sbin/mailvault-standup differs from deploy/mailvault-standup.sh in this commit." >&2
             echo "   Install it as root first (see the header of that file), then re-run the deploy." >&2
             exit 1
