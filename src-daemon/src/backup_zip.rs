@@ -383,7 +383,7 @@ fn write_zip(
 
 /// What became of a ZIP entry under its own number.
 enum Wrote {
-    Yes,
+    Yes(std::path::PathBuf),
     /// A message has the number already, this one or another.
     Taken,
 }
@@ -616,6 +616,23 @@ pub fn import(
             }
         }
 
+        let sink = match sinks.entry(safe_account_id.clone()) {
+            std::collections::hash_map::Entry::Occupied(sink) => sink.into_mut(),
+            std::collections::hash_map::Entry::Vacant(free) => match ImportSink::new(state, &safe_account_id) {
+                Ok(sink) => free.insert(sink),
+                Err(e) => {
+                    warn!("import_backup: the vault cannot be read, stopping the import: {e}");
+                    complete = false;
+                    break;
+                }
+            },
+        };
+        // The vault may hold it under another number.
+        if sink.holds(&safe_mailbox, &safe_mailbox, &content, Dedupe::Vault) {
+            skipped_count += 1;
+            continue;
+        }
+
         // Decision 10: the gate is re-acquired here, inside the loop, once
         // per file, never once around the whole extraction. A refusal
         // (e.g. the vault closing mid-import for a move) stops the loop
@@ -666,7 +683,7 @@ pub fn import(
             if let Some(uid) = uid {
                 state.vault_registry.upsert(&safe_account_id, &safe_mailbox, uid, &dest_path);
             }
-            Ok(Wrote::Yes)
+            Ok(Wrote::Yes(dest_path))
         }) {
             Ok(w) => w,
             Err(e) => {
@@ -680,15 +697,14 @@ pub fn import(
         // server that numbered the folder anew, gives it to another message.
         // That one comes in under a number of its own.
         let wrote = match wrote {
-            Wrote::Yes => true,
+            Wrote::Yes(path) => {
+                sink.wrote(&safe_mailbox, &safe_mailbox, &content, path);
+                true
+            }
             Wrote::Taken => {
-                let sink = match sinks.entry(safe_account_id.clone()) {
-                    std::collections::hash_map::Entry::Occupied(sink) => sink.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(free) => free.insert(ImportSink::new(state, &safe_account_id)?),
-                };
                 state.zip_intents.mark_effect(&attempt.id);
                 had_effect = true;
-                match sink.put(&safe_mailbox, &safe_mailbox, &content, &message_store::flags_in_name(&filename_owned), Dedupe::Body) {
+                match sink.put(&safe_mailbox, &safe_mailbox, &content, &message_store::flags_in_name(&filename_owned), Dedupe::Vault) {
                     Put::Imported => true,
                     Put::Skipped => {
                         skipped_count += 1;
@@ -1379,6 +1395,42 @@ mod tests {
             assert_eq!(import_fixture(&s, zip_path, existing(), |_, _| {}).unwrap().skipped_count, 2);
             assert_eq!(held(), expected);
         }
+    }
+
+    fn import_over(vault: &[(u32, &str)], zipped: &[(u32, &str)], cached: Option<Value>) -> (ImportResult, Vec<(u32, String)>) {
+        use mailvault_core::message_store;
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        let mail = |id: &str| format!("Message-ID: <{id}@x>\r\nDate: Thu, 01 Jan 2026 12:00:00 +0000\r\nSubject: {id}\r\n\r\n{id}").into_bytes();
+        let (v, s) = state(true);
+        for (uid, id) in vault { seed_file(v.path(), "acct-known", "INBOX", *uid, &["A"], &mail(id)); }
+        if let Some(headers) = cached {
+            let _ = crate::custody::open_into(&s);
+            crate::custody::with_conn(&s, |c| mailvault_core::custody::cache::save_headers(c, "acct-known", "INBOX", &headers.to_string())).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let entries: Vec<(String, Vec<u8>)> = zipped.iter().map(|(uid, id)| (format!("mailvault-backup/emails/known@test.com/INBOX/{uid}{p}A.eml"), mail(id))).collect();
+        let refs: Vec<(&str, &[u8])> = entries.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+        let zip_path = build_zip(dir.path(), "in.zip", &refs, &manifest_for(vec![BackupAccount { email: "known@test.com".into(), imap_server: None, smtp_server: None }]));
+        let existing = vec![AccountsJsonEntry { id: "acct-known".into(), email: Some("known@test.com".into()), imap_server: None, smtp_server: None, created_at: None }];
+        let result = import_fixture(&s, zip_path, existing, |_, _| {}).unwrap();
+        let mut held: Vec<_> = message_store::uid_message_ids(v.path(), "acct-known", "INBOX").unwrap().into_iter().map(|(uid, id)| (uid, id.unwrap())).collect();
+        held.sort();
+        (result, held)
+    }
+
+    #[test]
+    fn a_backup_zip_does_not_double_mail_the_vault_holds_under_another_number() {
+        let (result, held) = import_over(&[(5, "one")], &[(9, "one"), (10, "two"), (11, "two")], None);
+        assert_eq!((result.email_count, result.skipped_count), (1, 2));
+        assert_eq!(held, [(5, "one@x".to_string()), (10, "two@x".to_string())]);
+    }
+
+    #[test]
+    fn a_backup_zip_brings_in_mail_only_the_server_lists() {
+        let headers = serde_json::json!({"uidValidity":1,"totalEmails":1,"emails":[{"uid":8,"messageId":"<zipped@x>","subject":"zipped","date":"2026-01-01T12:00:00Z","internalDate":"2026-01-01T12:00:00Z"}]});
+        let (result, held) = import_over(&[(5, "held")], &[(5, "zipped")], Some(headers));
+        assert_eq!((result.email_count, result.skipped_count), (1, 0));
+        assert!(held.iter().any(|(_, id)| id == "zipped@x"));
     }
 
     #[test]

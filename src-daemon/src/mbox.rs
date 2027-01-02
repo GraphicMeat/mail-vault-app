@@ -462,6 +462,50 @@ impl Dest {
     }
 }
 
+impl Dest {
+    /// Whether the folder already holds the message, by the rule `dedupe`.
+    /// Its copies are listed once per folder, on the first question.
+    fn holds(&mut self, account_dir: &Path, head: &import_rehome::Head, raw: &[u8], dedupe: Dedupe) -> bool {
+        if let Some(id) = &head.id {
+            let copies = self.known.get_or_insert_with(|| folder_message_ids(&account_dir.join(&self.dir))).get(id);
+            return match dedupe {
+                // A copy in the folder decides by its content; with none, the
+                // server's header decides by Subject and Date.
+                Dedupe::Body | Dedupe::Vault => match copies {
+                    Some(paths) => {
+                        let body = import_rehome::body_of(raw);
+                        paths.iter().any(|p| import_rehome::same_as_copy(head, &body, p))
+                    }
+                    None => dedupe == Dedupe::Body && self.server.lists_same(head),
+                },
+                Dedupe::Header => copies.is_some_and(|paths| paths.iter().any(|p| same_head(head, p))) || self.server.lists_same(head),
+            };
+        }
+        // No Message-ID (a chat, a draft, a hand-made message): the same
+        // message is a copy here that has none either, with the same
+        // Subject and Date and the very same body, or a server row
+        // without one at the same Subject and Date. So a re-run skips it,
+        // and two that share a Subject and Date but not a body both land.
+        let copies = self.no_id.get_or_insert_with(|| folder_copies_without_id(&account_dir.join(&self.dir)));
+        let copies = copies.get(&(head.subject.clone(), head.date_secs));
+        // A backup ZIP holds the vault's very files.
+        if dedupe == Dedupe::Vault {
+            return copies.is_some_and(|paths| paths.iter().any(|p| std::fs::read(p).is_ok_and(|held| held == raw)));
+        }
+        let body = import_rehome::body_of(raw);
+        copies.is_some_and(|paths| paths.iter().any(|p| same_without_id(&body, p))) || self.server.lists_same(head)
+    }
+
+    /// The message of `head` is at `path` from now on.
+    fn wrote(&mut self, head: import_rehome::Head, path: PathBuf) {
+        match (head.id, self.known.as_mut(), self.no_id.as_mut()) {
+            (Some(id), Some(known), _) => known.entry(id).or_default().push(path),
+            (None, _, Some(no_id)) => no_id.entry((head.subject, head.date_secs)).or_default().push(path),
+            _ => {}
+        }
+    }
+}
+
 /// How the sink knows a message the folder already holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Dedupe {
@@ -469,11 +513,14 @@ pub(crate) enum Dedupe {
     /// copy with the same Message-ID decides by Subject and body
     /// (`same_as_copy`); with none, the header cache by Subject and Date.
     Body,
+    /// As `Body`, by the vault's own copies alone (a backup ZIP): mail only
+    /// the server lists is not in the vault, and is what a backup is for.
+    Vault,
     /// Bytes rebuilt from a non-MIME store (PST, OST, OLM), which never equal
     /// another copy: a vault copy OR a header cache row with the same
     /// Message-ID, Subject and Date is the same message.
     ///
-    /// A message without a Message-ID, under either: a copy in the folder
+    /// A message without a Message-ID, under `Body` and this: a copy in the folder
     /// without one, with the same Subject and Date and the very same body,
     /// or a header cache row without one at the same Subject and Date.
     Header,
@@ -558,16 +605,33 @@ impl ImportSink {
         (self.imported, self.skipped, self.failed)
     }
 
+    /// One destination per vault dir, never per name: two names that
+    /// share a dir must share its uid allocator.
+    fn dest(&mut self, mailbox: &str, dir: &str) -> usize {
+        let (state, account_dir, account_id) = (&self.state, &self.account_dir, &self.account_id);
+        *self.by_dir.entry(dir.to_string()).or_insert_with(|| {
+            self.dests.push(Dest::open(state, account_dir, account_id, mailbox.to_string(), dir.to_string()));
+            self.dests.len() - 1
+        })
+    }
+
+    /// Whether the folder already holds `raw`, for a caller that writes under
+    /// a name of its own and says so with `wrote`.
+    pub(crate) fn holds(&mut self, mailbox: &str, dir: &str, raw: &[u8], dedupe: Dedupe) -> bool {
+        let i = self.dest(mailbox, dir);
+        self.dests[i].holds(&self.account_dir, &import_rehome::head_of(raw), raw, dedupe)
+    }
+
+    pub(crate) fn wrote(&mut self, mailbox: &str, dir: &str, raw: &[u8], path: PathBuf) {
+        let i = self.dest(mailbox, dir);
+        self.dests[i].wrote(import_rehome::head_of(raw), path);
+    }
+
     /// Hands one message to the folder `mailbox` (vault dir `dir`, a
     /// `vault_dir_name` output) with `flags`.
     pub(crate) fn put(&mut self, mailbox: &str, dir: &str, raw: &[u8], flags: &[String], dedupe: Dedupe) -> Put {
-        let (state, account_dir, account_id) = (&self.state, &self.account_dir, &self.account_id);
-        // One destination per vault dir, never per name: two names that
-        // share a dir must share its uid allocator.
-        let i = *self.by_dir.entry(dir.to_string()).or_insert_with(|| {
-            self.dests.push(Dest::open(state, account_dir, account_id, mailbox.to_string(), dir.to_string()));
-            self.dests.len() - 1
-        });
+        let i = self.dest(mailbox, dir);
+        let (state, account_dir) = (&self.state, &self.account_dir);
         let d = &mut self.dests[i];
         // A folder that already refused a write is not tried again.
         if d.broken {
@@ -579,40 +643,10 @@ impl ImportSink {
         // same file imported again, not a duplicate inside the file, not mail
         // the server lists there. Each folder answers for itself.
         let head = import_rehome::head_of(raw);
-        if let Some(id) = &head.id {
-            let copies = d.known.get_or_insert_with(|| folder_message_ids(&account_dir.join(&d.dir)));
-            let same = match dedupe {
-                // A copy in the folder decides by its content; with none, the
-                // server's header decides by Subject and Date.
-                Dedupe::Body => {
-                    let body = import_rehome::body_of(raw);
-                    match copies.get(id) {
-                        Some(paths) => paths.iter().any(|p| import_rehome::same_as_copy(&head, &body, p)),
-                        None => d.server.lists_same(&head),
-                    }
-                }
-                Dedupe::Header => copies.get(id).is_some_and(|paths| paths.iter().any(|p| same_head(&head, p))) || d.server.lists_same(&head),
-            };
-            if same {
-                d.skipped += 1;
-                self.skipped += 1;
-                return Put::Skipped;
-            }
-        } else {
-            // No Message-ID (a chat, a draft, a hand-made message): the same
-            // message is a copy here that has none either, with the same
-            // Subject and Date and the very same body, or a server row
-            // without one at the same Subject and Date. So a re-run skips it,
-            // and two that share a Subject and Date but not a body both land.
-            let copies = d.no_id.get_or_insert_with(|| folder_copies_without_id(&account_dir.join(&d.dir)));
-            let body = import_rehome::body_of(raw);
-            let same = copies.get(&(head.subject.clone(), head.date_secs)).is_some_and(|paths| paths.iter().any(|p| same_without_id(&body, p)))
-                || d.server.lists_same(&head);
-            if same {
-                d.skipped += 1;
-                self.skipped += 1;
-                return Put::Skipped;
-            }
+        if d.holds(account_dir, &head, raw, dedupe) {
+            d.skipped += 1;
+            self.skipped += 1;
+            return Put::Skipped;
         }
 
         let (root, safe_account_id, require_marker) = (&self.root, &self.safe_account_id, self.require_marker);
@@ -688,11 +722,7 @@ impl ImportSink {
             Ok(Ok(dest)) => {
                 d.imported += 1;
                 self.imported += 1;
-                match (head.id, d.known.as_mut(), d.no_id.as_mut()) {
-                    (Some(id), Some(known), _) => known.entry(id).or_default().push(dest),
-                    (None, _, Some(no_id)) => no_id.entry((head.subject, head.date_secs)).or_default().push(dest),
-                    _ => {}
-                }
+                d.wrote(head, dest);
                 Put::Imported
             }
             // This folder cannot take a message (a name the file system
