@@ -55,6 +55,7 @@
 - Fixed: Manage Subscription could not reach a second subscription bought on the website with the same address. If MailVault asks for it, sign in again with the code we email you.
 - Fixed: after you paid for Premium from the app, nothing said how to turn it on. Billing now tells you to sign in with the code we email you.
 - Fixed: the app could promise a free trial to someone who already had one.
+- Fixed: the progress bar of a bulk delete or archive ran to the end and started over for every step, so it jumped back and forth. It now fills once, from the first step to the last.
 
 ## [2.29.0] - 2026-12-31
 

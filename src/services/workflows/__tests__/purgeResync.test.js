@@ -281,3 +281,10 @@ it('sends a reader delete of an All Inboxes vault search hit to the worker', asy
     expect.objectContaining({ accountId: ACCOUNT.id, mailbox: 'INBOX', uid: 31871, messageId: 'm31871@mock' }),
   ]);
 });
+
+// The corner panel already said the run was done: a second run must not start its bar over.
+it('runs the retry after a resync outside the corner panel', async () => {
+  mockGetEmailHeadersMeta.mockResolvedValue({ uidValidity: 1, nativeIdentity: identity });
+  await purgeEverywhere([k(1), k(2)]);
+  expect(native.start.mock.calls.map(([run]) => !!run.panel)).toEqual([true, false]);
+});

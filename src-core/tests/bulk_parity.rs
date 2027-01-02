@@ -321,6 +321,25 @@ fn prepared_checkpoint_rejects_old_revision_and_attempt_before_write() {
     );
 }
 
+/// Live archive counts and checkpoints feed one bar: neither takes it back.
+#[test]
+fn live_counts_and_checkpoints_never_move_the_bar_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut owner = Coordinator::load(dir.path());
+    let scope = Scope { account_id: Some("a".into()), mailbox: Some("INBOX".into()), spans: false, keys: (1..=6).map(|n| json!(n)).collect(), target_hints: vec![] };
+    let intent = FrozenIntent::freeze(Action::ArchiveAndDelete, scope, &["a".into()], &[]);
+    owner.claim_attempt(dir.path(), "owned", "A", intent.clone()).unwrap();
+    let mut work = mailvault_core::bulk_worker::Workflow::new(intent);
+    work.phase = "archive".into();
+    work.status = "archiving".into();
+    owner.checkpoint(dir.path(), "owned", &work).unwrap();
+    // All six downloaded is the first of three steps.
+    assert_eq!(owner.progress("owned", 6, 0).unwrap()["completed"], 2);
+    assert_eq!(owner.progress("owned", 3, 0).unwrap()["completed"], 2, "a late count");
+    assert_eq!(owner.checkpoint(dir.path(), "owned", &work).unwrap()["completed"], 2, "nothing stored yet");
+    assert_eq!(owner.status(dir.path()).unwrap()["active"]["completed"], 2);
+}
+
 #[test]
 fn prepared_checkpoint_failure_keeps_committed_state_and_durable_restart_proof() {
     let dir = tempfile::tempdir().unwrap();

@@ -107,8 +107,9 @@ async function reprove(accountId, mailbox, hints, rowOf) {
  * more over the rows that came back proved. Returns the operation to judge: the
  * first one untouched when nothing was retried, else the two merged, with each
  * retried outcome filed under its ORIGINAL hint, which is what the caller keys on.
+ * The corner panel already showed the run as done, so the retry stays out of it.
  */
-export async function retryAfterResync(operation, scope, onProgress, panel, rowOf) {
+export async function retryAfterResync(operation, scope, onProgress, rowOf) {
   const stale = (operation?.outcomes || []).filter((outcome) => waitsForResync(outcome, rowOf));
   if (!stale.length) return operation;
   const groups = new Map();
@@ -144,7 +145,6 @@ export async function retryAfterResync(operation, scope, onProgress, panel, rowO
     type: 'delete_everywhere',
     scope: { ...scope, keys, targetHints: proved.map(({ fresh }) => fresh) },
     onProgress,
-    panel,
   });
 
   const byFresh = new Map((retry.outcomes || []).map((o) => [originalTargetId(o.hint), o.target]));
