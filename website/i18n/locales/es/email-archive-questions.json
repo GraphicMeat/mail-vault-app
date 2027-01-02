@@ -139,7 +139,7 @@
   "cd13a865233b": "A partir de la versión 2.29, el <strong>modo archivo</strong> es la excepción. En una cuenta que lo usa, MailVault nunca elimina un correo de la carpeta de copia, ni siquiera con <strong>Eliminar en todas partes</strong>.",
   "4a6107d3a880": "MailVault 2.29 añade el <strong>Modo archivo</strong>, una función Premium para una cuenta con carpeta de copia. Cada correo va entonces directo al disco, y tu Mac no recibe copia archivada.",
   "190e61431208": "Activa también <strong>Liberar espacio en este equipo</strong> y MailVault despeja lo que ya hay. Después de cada copia lee los correos de la carpeta de copia y quita el de tu Mac solo cuando los dos son exactamente iguales. El correo que ya no está en el servidor se queda también en tu Mac.",
-  "ede1e74c0952": "El modo de descarga <strong>Acumulador</strong> trae de vuelta todos los correos a tu Mac. Elige otro.",
+  "23563a84ae18": "El modo de descarga <strong>Guardar todo (Acumulador)</strong> trae de vuelta todos los correos a tu Mac. Elige otro.",
   "1adde1a6421e": "Forma 3, desde la versión 2.29: el modo archivo",
   "f93e54cc082a": "Los dos interruptores en la versión 2.29. Están en la tarjeta de la cuenta, en Ajustes → Copia y restauración → Programación de copias.",
   "57fbdac178b3": "Cuatro cosas que debes saber antes de activarlo:",

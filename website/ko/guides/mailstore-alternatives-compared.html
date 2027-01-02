@@ -82,7 +82,7 @@
       "name": "어떤 MailStore 대안이 PST 파일을 읽을 수 있습니까?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "여기 나온 도구 중에서는 Open Archiver가 PST 파일을 가져오며, MailStore Home과 MailStore Server도 PST를 보관합니다. MailVault, Mail-Archiver, ImportExportTools NG를 붙인 Thunderbird, Piler 무료판은 PST 가져오기를 밝히고 있지 않습니다."
+        "text": "여기 나온 도구 중에서는 Open Archiver가 PST 파일을 가져오며, MailStore Home과 MailStore Server도 PST를 보관합니다. MailVault는 Premium에서 PST 파일의 메일을 가져옵니다. Mail-Archiver, ImportExportTools NG를 붙인 Thunderbird, Piler 무료판은 PST 가져오기를 밝히고 있지 않습니다."
       }
     },
     {
@@ -256,7 +256,7 @@
                   <td class="py-3 pr-4">로컬 보관본을 갖춘 메일 앱을 원하는 개인</td>
                   <td class="py-3 pr-4">macOS, Windows, Linux</td>
                   <td class="py-3 pr-4">무료. Premium $4/월 또는 $25/년(얼리 액세스 가격)</td>
-                  <td class="py-3">미지원</td>
+                  <td class="py-3">Premium에서 계정별로, 인증 없음</td>
                 </tr>
                 <tr class="border-b border-slate-200 dark:border-slate-700">
                   <td class="py-3 pr-4">Mail Archiver X</td>
@@ -318,7 +318,7 @@
             MailVault는 macOS, Windows, Linux용 무료 메일 앱으로, 고른 메일의 사본을 컴퓨터의 <a href="/ko/features/local-vault.html" class="text-primary-500 hover:text-primary-600 underline">로컬 볼트</a>에 Maildir 방식 폴더 안의 일반 <code>.eml</code> 파일로 간직합니다. Gmail, Microsoft 365, Outlook.com, 모든 IMAP 계정에 연결하고, Google Takeout 내보내기 같은 MBOX 파일을 가져오며, 가지고 있는 모든 것을 로컬 인덱스로 오프라인에서 검색합니다. 수동 백업은 무료이고 무제한입니다. 보관과 서버에서 삭제는 따로 하면 무료이고, 서버 사본을 지우기 전에 사본을 하나하나 확인하는 한 번에 하는 보관 후 삭제는 Premium입니다. 이 파일 구조 설명은 기본 Maildir 형식을 기준으로 합니다. 설정 → 저장소에서는 원본 메시지 바이트를 JSON 레코드와 함께 보관하고 동일한 메시지의 중복을 제거하는 JMAP 저장소도 선택할 수 있습니다.</p>
 
           <p>
-            <strong>제한:</strong> PST 가져오기, Outlook이나 Thunderbird 프로필 가져오기, 여러 사용자를 위한 공유 보관본, 보존 정책이나 소송 보존(legal hold)이 없습니다. 첨부 파일 검색, 예약 백업, 정리 규칙은 Premium입니다.
+            <strong>제한:</strong> 여러 사용자를 위한 공유 보관본이 없고, 법이나 표준에 대한 인증도 없습니다. PST·OLM 파일과 Thunderbird 프로필 가져오기, 보존 기간과 소송 보존이 있는 기록 아카이브, 첨부 파일 검색, 예약 백업, 정리 규칙은 Premium입니다.
           </p>
 
           <figure class="pt-2">
@@ -407,8 +407,8 @@
 
           <ol class="list-decimal pl-6 space-y-2">
             <li><strong>보관본은 누구를 위한 것입니까?</strong> 한 사람의 메일은 데스크톱의 일입니다. 여러 사람의 메일을 다른 누군가가 검색한다면 서버의 일입니다.</li>
-            <li><strong>보존 규칙, 소송 보존, 감사 로그가 필요합니까?</strong> 그렇다면 Piler, MailStore Server, 또는 제공업체 자체 도구를 보십시오. 여기 나온 데스크톱 선택지는 이런 기능을 하지 않습니다.</li>
-            <li><strong>오래된 메일은 어디에 있습니까?</strong> PST 파일이라면 MailStore Home이나 Open Archiver가 맞습니다. MBOX 파일과 IMAP 계정은 여기 나온 거의 모든 도구와 함께 쓸 수 있습니다.</li>
+            <li><strong>보존 규칙, 소송 보존, 감사 로그가 필요합니까?</strong> 회사라면 Piler, MailStore Server, 또는 제공업체 자체 도구를 보십시오. 한 사람의 계정이라면 MailVault Premium이 보존 기간, 소송 보존, 기록이 있는 기록 아카이브를 제공합니다. 다만 인증은 없습니다.</li>
+            <li><strong>오래된 메일은 어디에 있습니까?</strong> PST 파일이라면 MailStore Home, Open Archiver, MailVault Premium이 맞습니다. MBOX 파일과 IMAP 계정은 여기 나온 거의 모든 도구와 함께 쓸 수 있습니다.</li>
             <li><strong>결국 어떤 형식으로 남기고 싶습니까?</strong> 도구 없이도 10년 뒤에 열 수 있는 일반 파일을 원한다면, <code>.eml</code>처럼 메시지마다 파일 하나인 형식을 고르십시오.</li>
           </ol>
 
@@ -450,7 +450,7 @@
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">어떤 MailStore 대안이 PST 파일을 읽을 수 있습니까?</p>
-            <p>여기 나온 도구 중에서는 Open Archiver가 PST 파일을 가져오며, MailStore Home과 MailStore Server도 PST를 보관합니다. MailVault, Mail-Archiver, ImportExportTools NG를 붙인 Thunderbird, Piler 무료판은 PST 가져오기를 밝히고 있지 않습니다.</p>
+            <p>여기 나온 도구 중에서는 Open Archiver가 PST 파일을 가져오며, MailStore Home과 MailStore Server도 PST를 보관합니다. MailVault는 Premium에서 PST 파일의 메일을 가져옵니다. Mail-Archiver, ImportExportTools NG를 붙인 Thunderbird, Piler 무료판은 PST 가져오기를 밝히고 있지 않습니다.</p>
           </div>
 
           <div class="pt-2">

@@ -139,7 +139,7 @@
   "cd13a865233b": "Dalla versione 2.29, la <strong>modalità archivio</strong> fa eccezione. Per un account che la usa, MailVault non elimina mai un’email dalla cartella di backup, nemmeno con <strong>Elimina ovunque</strong>.",
   "4a6107d3a880": "MailVault 2.29 aggiunge la <strong>Modalità archivio</strong>, una funzione Premium per un account con una cartella di backup. Ogni email va allora direttamente sul disco, e il tuo Mac non riceve una copia archiviata.",
   "190e61431208": "Attiva anche <strong>Libera spazio su questo computer</strong> e MailVault sgombera ciò che c’è già. Dopo ogni backup legge le copie nella cartella di backup e toglie quella sul tuo Mac solo dove le due sono esattamente uguali. Le email che non sono più sul server restano anche sul tuo Mac.",
-  "ede1e74c0952": "La modalità di download <strong>Collezionista</strong> riporta ogni email sul tuo Mac. Scegline un’altra.",
+  "23563a84ae18": "La modalità di download <strong>Conserva tutto (Collezionista)</strong> riporta ogni email sul tuo Mac. Scegline un’altra.",
   "1adde1a6421e": "Modo 3, dalla versione 2.29: la modalità archivio",
   "f93e54cc082a": "I due interruttori nella versione 2.29. Sono sulla scheda dell’account, in Impostazioni → Backup e ripristino → Pianificazione backup.",
   "57fbdac178b3": "Quattro cose da sapere prima di attivarla:",

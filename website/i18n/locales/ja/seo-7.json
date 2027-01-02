@@ -108,7 +108,7 @@
   "04afd2d47228": "<strong>Microsoft 365 が取り込み元として明記されている。</strong>Microsoft 365 のアカウントは OAuth2 でサインインし、個人の Outlook.com、Hotmail、Live.com のアカウントは Microsoft Graph 経由で接続します。MailStore Home の製品ページには Outlook.com と Exchange Server 2003〜2019 が載っていますが、Microsoft 365 は載っていません。",
   "55eaf0d9fb97": "MailVault では、アーカイブは <code>.eml</code> ファイルのフォルダです。設定のバックアップと復元で、その場所が表示され、ファイルマネージャーで開くことも、別のドライブに移すこともできます。外付けドライブや NAS の共有フォルダに 2 つ目のコピーを加えることもでき、バックアップを実行するたびに書き出されます。",
   "b89f5678f039": "Mac や Linux を使っていて、どこでも開けるプレーンなファイルとしてアーカイブを持ちたく、Gmail、Microsoft 365、Outlook.com、IMAP を使い、メールを読み、検索し、残すのを 1 つのアプリで済ませたいなら、<strong>MailVault を選んでください</strong>。",
-  "f6d1bee380f0": "会社に保持ポリシー、訴訟ホールド、監査ログが必要なら、<strong>どちらも選ばないでください</strong>。それはサーバーの領分です。",
+  "b25fda330f7a": "会社で全員分をまとめる中央のアーカイブ（保持ポリシー、訴訟ホールド、監査ログ付き）が必要なら、<strong>どちらも選ばないでください</strong>。それはサーバーの領分です。",
   "301143e5fa9f": "Windows で PST ファイルがあるなら、まず MailStore Home を試してください。Mac や Linux なら、あるいはプレーンなファイルが欲しいなら、<a href=\"/get-started.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault を無料でダウンロード</a>し、1 つのアカウントを接続して古い 1 年分をアーカイブし、どう動くかを確かめてください。<a href=\"/features/archive-and-delete.html\" class=\"text-primary-500 hover:text-primary-600 underline\">アーカイブして削除のページ</a>で、何が無料で何が Premium かがわかります。",
   "6a9301ad1833": "MailVault を <a href=\"/compare/mailvault-vs-thunderbird.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Thunderbird</a> や <a href=\"/compare/mailvault-vs-apple-mail.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Apple Mail</a> と比べたり、<a href=\"/features/search.html\" class=\"text-primary-500 hover:text-primary-600 underline\">ローカル検索</a>について読んだりもしてください。",
   "24b3c679778e": "MailStore Home の代わり：MailVault との比較 | MailVault",

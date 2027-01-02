@@ -108,7 +108,7 @@
   "04afd2d47228": "<strong>Microsoft 365 是明确列出的来源。</strong>Microsoft 365 账户通过 OAuth2 登录，个人 Outlook.com、Hotmail 和 Live.com 账户通过 Microsoft Graph 连接。MailStore Home 的产品页面列出了 Outlook.com 和 Exchange Server 2003 至 2019，但没有 Microsoft 365。",
   "55eaf0d9fb97": "在 MailVault 中，归档是一个装有 <code>.eml</code> 文件的文件夹。设置、备份与恢复 会显示它的位置，在文件管理器中打开它，还可以把它移到另一块硬盘。你可以在外置硬盘或 NAS 共享上添加第二份副本，在每次备份运行时写入。",
   "b89f5678f039": "<strong>选择 MailVault</strong>，如果你在 Mac 或 Linux 上，希望归档是在任何地方都能打开的普通文件，使用 Gmail、Microsoft 365、Outlook.com 或 IMAP，并且想要一个能阅读、搜索和保存邮件的应用。",
-  "f6d1bee380f0": "<strong>两者都不选</strong>，如果你的公司需要保留策略、法律保留或审计日志。那是服务器的领域。",
+  "b25fda330f7a": "<strong>两者都不选</strong>，如果你的公司需要一个供所有人使用的中央归档，并带有保留策略、法律保留或审计日志。那是服务器的领域。",
   "301143e5fa9f": "如果你在 Windows 上并且有 PST 文件，先试试 MailStore Home。如果你在 Mac 或 Linux 上，或者你想要普通文件，请<a href=\"/get-started.html\" class=\"text-primary-500 hover:text-primary-600 underline\">免费下载 MailVault</a>，连接一个账户，归档较早的某一年，看看它如何运作。<a href=\"/features/archive-and-delete.html\" class=\"text-primary-500 hover:text-primary-600 underline\">归档并删除页面</a>说明了哪些免费、哪些属于 Premium。",
   "6a9301ad1833": "还可以把 MailVault 与 <a href=\"/compare/mailvault-vs-thunderbird.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Thunderbird</a> 和 <a href=\"/compare/mailvault-vs-apple-mail.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Apple Mail</a> 做比较，或者了解<a href=\"/features/search.html\" class=\"text-primary-500 hover:text-primary-600 underline\">本地搜索</a>。",
   "24b3c679778e": "MailStore Home 替代方案：MailVault 对比如何 | MailVault",

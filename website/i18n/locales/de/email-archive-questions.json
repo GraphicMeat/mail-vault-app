@@ -139,7 +139,7 @@
   "cd13a865233b": "Ab Version 2.29 ist der <strong>Archivmodus</strong> die Ausnahme. Bei einem Konto, das ihn nutzt, löscht MailVault im Sicherungsordner nie eine E-Mail, auch nicht mit <strong>Überall löschen</strong>.",
   "4a6107d3a880": "MailVault 2.29 bringt den <strong>Archivmodus</strong>, eine Premium-Funktion für ein Konto mit Sicherungsordner. Jede E-Mail geht dann direkt auf das Laufwerk, und dein Mac bekommt keine Archivkopie.",
   "190e61431208": "Schalte auch <strong>Speicherplatz auf diesem Computer freigeben</strong> ein, dann räumt MailVault auf, was schon da ist. Nach jeder Sicherung liest es die Kopien im Sicherungsordner und entfernt die auf deinem Mac nur dort, wo beide genau gleich sind. E-Mails, die nicht mehr auf dem Server sind, bleiben auch auf deinem Mac.",
-  "ede1e74c0952": "Der Download-Modus <strong>Sammler</strong> holt jede E-Mail wieder auf deinen Mac. Wähle einen anderen.",
+  "23563a84ae18": "Der Download-Modus <strong>Alles behalten (Sammler)</strong> holt jede E-Mail wieder auf deinen Mac. Wähle einen anderen.",
   "1adde1a6421e": "Weg 3, ab Version 2.29: der Archivmodus",
   "f93e54cc082a": "Beide Schalter in Version 2.29. Sie stehen auf der Karte des Kontos unter Einstellungen → Sichern &amp; Wiederherstellen → Sicherungszeitplan.",
   "57fbdac178b3": "Vier Dinge solltest du wissen, bevor du ihn einschaltest:",

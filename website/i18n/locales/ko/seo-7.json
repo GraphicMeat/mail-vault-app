@@ -108,7 +108,7 @@
   "04afd2d47228": "<strong>Microsoft 365가 명시된 원본입니다.</strong> Microsoft 365 계정은 OAuth2로 로그인하고, 개인 Outlook.com, Hotmail, Live.com 계정은 Microsoft Graph로 연결됩니다. MailStore Home 제품 페이지에는 Outlook.com과 Exchange Server 2003~2019는 나와 있지만 Microsoft 365는 없습니다.",
   "55eaf0d9fb97": "MailVault에서 보관본은 <code>.eml</code> 파일이 든 폴더입니다. 설정, 백업 및 복원에서 위치를 보여 주고, 파일 관리자로 열며, 다른 드라이브로 옮길 수 있습니다. 외장 드라이브나 NAS 공유 폴더에 두 번째 사본을 추가할 수 있으며, 백업을 실행할 때마다 기록됩니다.",
   "b89f5678f039": "Mac이나 Linux를 쓰고, 어디서든 열 수 있는 일반 파일로 보관본을 원하고, Gmail, Microsoft 365, Outlook.com, IMAP을 쓰며, 메일을 읽고 검색하고 간직하는 앱 하나를 원한다면 <strong>MailVault를 고르십시오</strong>.",
-  "f6d1bee380f0": "회사에 보존 정책, 소송 보존, 감사 로그가 필요하다면 <strong>둘 다 고르지 마십시오</strong>. 그것은 서버의 영역입니다.",
+  "b25fda330f7a": "회사에 보존 정책, 소송 보존, 감사 로그를 갖춘 전 직원용 중앙 보관본이 필요하다면 <strong>둘 다 고르지 마십시오</strong>. 그것은 서버의 영역입니다.",
   "301143e5fa9f": "Windows에서 PST 파일이 있다면 MailStore Home부터 써 보십시오. Mac이나 Linux를 쓰거나 일반 파일을 원한다면, <a href=\"/get-started.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailVault를 무료로 다운로드</a>하고, 계정 하나를 연결하고, 오래된 한 해를 보관해 작동 방식을 보십시오. 무엇이 무료이고 무엇이 Premium인지는 <a href=\"/features/archive-and-delete.html\" class=\"text-primary-500 hover:text-primary-600 underline\">보관 후 삭제 페이지</a>에 있습니다.",
   "6a9301ad1833": "MailVault를 <a href=\"/compare/mailvault-vs-thunderbird.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Thunderbird</a>, <a href=\"/compare/mailvault-vs-apple-mail.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Apple Mail</a>과도 비교해 보거나, <a href=\"/features/search.html\" class=\"text-primary-500 hover:text-primary-600 underline\">로컬 검색</a>에 관해 읽어 보십시오.",
   "24b3c679778e": "MailStore Home 대안: MailVault와 비교 | MailVault",

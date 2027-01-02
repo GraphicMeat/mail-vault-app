@@ -139,7 +139,7 @@
   "cd13a865233b": "À partir de la version 2.29, le <strong>mode archive</strong> fait exception. Pour un compte qui l’utilise, MailVault ne supprime jamais un e-mail du dossier de sauvegarde, pas même avec <strong>Supprimer partout</strong>.",
   "4a6107d3a880": "MailVault 2.29 ajoute le <strong>Mode archive</strong>, une fonction Premium pour un compte qui a un dossier de sauvegarde. Chaque e-mail va alors directement sur le disque, et votre Mac ne reçoit pas de copie archivée.",
   "190e61431208": "Activez aussi <strong>Libérer de l'espace sur cet ordinateur</strong>, et MailVault fait le ménage dans ce qui est déjà là. Après chaque sauvegarde, il lit les copies du dossier de sauvegarde et ne retire celle de votre Mac que si les deux sont exactement identiques. Les e-mails qui ne sont plus sur le serveur restent aussi sur votre Mac.",
-  "ede1e74c0952": "Le mode de téléchargement <strong>Collectionneur</strong> ramène tous les e-mails sur votre Mac. Choisissez-en un autre.",
+  "23563a84ae18": "Le mode de téléchargement <strong>Tout garder (Collectionneur)</strong> ramène tous les e-mails sur votre Mac. Choisissez-en un autre.",
   "1adde1a6421e": "Méthode 3, à partir de la version 2.29 : le mode archive",
   "f93e54cc082a": "Les deux réglages dans la version 2.29. Ils sont sur la carte du compte, sous Paramètres → Sauvegarde et restauration → Planning des sauvegardes.",
   "57fbdac178b3": "Quatre choses à savoir avant de l’activer :",

@@ -82,7 +82,7 @@
       "name": "PST ファイルを読める MailStore の代わりはどれですか？",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "ここにあるツールのうち、Open Archiver は PST ファイルを取り込め、MailStore Home と MailStore Server も PST をアーカイブできます。MailVault、Mail-Archiver、Thunderbird と ImportExportTools NG、Piler の無料版には PST の取り込みの記載がありません。"
+        "text": "ここにあるツールのうち、Open Archiver は PST ファイルを取り込め、MailStore Home と MailStore Server も PST をアーカイブできます。MailVault は Premium で PST の中のメールを読み込めます。Mail-Archiver、Thunderbird と ImportExportTools NG、Piler の無料版には PST の取り込みの記載がありません。"
       }
     },
     {
@@ -256,7 +256,7 @@
                   <td class="py-3 pr-4">ローカルのアーカイブを持つメールアプリが欲しい個人</td>
                   <td class="py-3 pr-4">macOS、Windows、Linux</td>
                   <td class="py-3 pr-4">無料。Premium は $4/月または $25/年（早期アクセス価格）</td>
-                  <td class="py-3">非対応</td>
+                  <td class="py-3">Premium で、アカウントごと。認証はなし</td>
                 </tr>
                 <tr class="border-b border-slate-200 dark:border-slate-700">
                   <td class="py-3 pr-4">Mail Archiver X</td>
@@ -318,7 +318,7 @@
             MailVault は、選んだメールのコピーを Maildir 形式のフォルダにプレーンな <code>.eml</code> ファイルとして、コンピュータ上の<a href="/ja/features/local-vault.html" class="text-primary-500 hover:text-primary-600 underline">ローカルの保管庫</a>に保管する、macOS・Windows・Linux 向けの無料のメールアプリです。Gmail、Microsoft 365、Outlook.com、あらゆる IMAP のアカウントに接続し、Google Takeout の書き出しなどの MBOX ファイルを読み込み、持っているすべてをローカルのインデックスでオフラインで検索します。手動バックアップは無料で無制限です。アーカイブとサーバーから削除は別々のステップとしてなら無料で、各コピーを確認してからサーバーのコピーを削除するワンステップのアーカイブして削除は Premium です。 このファイル構成の説明は、標準のMaildir形式を対象としています。設定 → ストレージではJMAPストレージも選択でき、元のメッセージのバイト列をJSONレコードとともに保持し、同一メッセージの重複を排除します。</p>
 
           <p>
-            <strong>制限：</strong>PST の読み込み、Outlook や Thunderbird のプロファイルの読み込み、複数ユーザーでの共有アーカイブ、保持ポリシーや訴訟ホールドはありません。添付ファイル検索、スケジュールバックアップ、整理ルールは Premium です。
+            <strong>制限：</strong>複数ユーザーでの共有アーカイブはなく、法律や規格の認証も受けていません。PST・OLM ファイルと Thunderbird プロファイルの読み込み、保存期間と訴訟ホールドのある証明付きアーカイブ、添付ファイル検索、スケジュールバックアップ、整理ルールは Premium です。
           </p>
 
           <figure class="pt-2">
@@ -407,8 +407,8 @@
 
           <ol class="list-decimal pl-6 space-y-2">
             <li><strong>アーカイブは誰のためのものか？</strong>1 人のメールはデスクトップの仕事です。多くの人のメールを、ほかの誰かが検索するならサーバーの仕事です。</li>
-            <li><strong>保持ルール、訴訟ホールド、監査ログが必要か？</strong>必要なら、Piler、MailStore Server、またはプロバイダー自身のツールを見てください。ここにあるデスクトップの選択肢ではできません。</li>
-            <li><strong>古いメールはどこにあるか？</strong>PST ファイルなら MailStore Home か Open Archiver です。MBOX ファイルと IMAP のアカウントは、ここにあるほぼすべてで使えます。</li>
+            <li><strong>保持ルール、訴訟ホールド、監査ログが必要か？</strong>会社で使うなら、Piler、MailStore Server、またはプロバイダー自身のツールを見てください。1 人分のアカウントなら、MailVault Premium で保存期間、訴訟ホールド、記録のある証明付きアーカイブを作れます。ただし認証は受けていません。</li>
+            <li><strong>古いメールはどこにあるか？</strong>PST ファイルなら MailStore Home、Open Archiver、MailVault Premium のいずれかです。MBOX ファイルと IMAP のアカウントは、ここにあるほぼすべてで使えます。</li>
             <li><strong>最終的にどんな形式で手元に残したいか？</strong>10 年後にツールなしで開けるプレーンなファイルが欲しいなら、<code>.eml</code> のような 1 通につき 1 ファイルの形式を選んでください。</li>
           </ol>
 
@@ -450,7 +450,7 @@
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">PST ファイルを読める MailStore の代わりはどれですか？</p>
-            <p>ここにあるツールのうち、Open Archiver は PST ファイルを取り込め、MailStore Home と MailStore Server も PST をアーカイブできます。MailVault、Mail-Archiver、Thunderbird と ImportExportTools NG、Piler の無料版には PST の取り込みの記載がありません。</p>
+            <p>ここにあるツールのうち、Open Archiver は PST ファイルを取り込め、MailStore Home と MailStore Server も PST をアーカイブできます。MailVault は Premium で PST の中のメールを読み込めます。Mail-Archiver、Thunderbird と ImportExportTools NG、Piler の無料版には PST の取り込みの記載がありません。</p>
           </div>
 
           <div class="pt-2">

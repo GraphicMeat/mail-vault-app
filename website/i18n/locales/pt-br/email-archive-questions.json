@@ -139,7 +139,7 @@
   "cd13a865233b": "A partir da versão 2.29, o <strong>modo arquivo</strong> é a exceção. Em uma conta que o usa, o MailVault nunca exclui um e-mail da pasta de backup, nem mesmo com <strong>Excluir em todo lugar</strong>.",
   "4a6107d3a880": "O MailVault 2.29 traz o <strong>Modo arquivo</strong>, um recurso Premium para uma conta com pasta de backup. Cada e-mail vai então direto para o disco, e o seu Mac não recebe cópia arquivada.",
   "190e61431208": "Ative também <strong>Liberar espaço neste computador</strong> e o MailVault limpa o que já está lá. Depois de cada backup, ele lê as cópias na pasta de backup e remove a do seu Mac só quando as duas são exatamente iguais. Os e-mails que não estão mais no servidor continuam também no seu Mac.",
-  "ede1e74c0952": "O modo de download <strong>Acumulador</strong> traz todos os e-mails de volta para o seu Mac. Escolha outro.",
+  "23563a84ae18": "O modo de download <strong>Guardar tudo (Acumulador)</strong> traz todos os e-mails de volta para o seu Mac. Escolha outro.",
   "1adde1a6421e": "Forma 3, a partir da versão 2.29: o modo arquivo",
   "f93e54cc082a": "Os dois botões na versão 2.29. Eles ficam no cartão da conta, em Configurações → Backup e restauração → Agendamento de backup.",
   "57fbdac178b3": "Quatro coisas para saber antes de ativar:",

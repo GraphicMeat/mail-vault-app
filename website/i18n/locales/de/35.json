@@ -51,7 +51,7 @@
   "001d13579edf": "PST-Dateien importieren",
   "de89923a5b4e": "Outlook- oder Thunderbird-Profile importieren",
   "6ae658ef81e0": "Es kann die Archivdateien von MailStore nicht direkt öffnen.",
-  "8874a9441ff3": "Es hat kein gemeinsames Archiv für mehrere Personen, keine Aufbewahrungsrichtlinien und keinen Legal Hold. Für ein Unternehmen sieh dir MailStore Server oder ein Compliance-Archiv an.",
+  "98188edaf8aa": "Es hat kein gemeinsames Archiv für mehrere Personen und keine Zertifizierung für ein Gesetz oder eine Norm. Aufbewahrungsfristen und Legal Hold gibt es nur im Archiv mit Nachweis (Premium), für jedes Konto einzeln. Für ein Unternehmen sieh dir MailStore Server oder ein Compliance-Archiv an.",
   "96163135e9f1": "Anhangsuche, geplante Sicherungen und Aufräumregeln sind Premium.",
   "5ed2a3f3da3f": "Lass MailStore Home installiert, bis der Umzug abgeschlossen ist. Lösche sein Archiv nicht.",
   "24f7659d36fe": "Verbinde deine Konten in MailVault und archiviere, was noch auf dem Server liegt.",

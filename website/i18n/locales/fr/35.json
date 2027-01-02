@@ -51,7 +51,7 @@
   "001d13579edf": "Importer des fichiers PST",
   "de89923a5b4e": "Importer des profils Outlook ou Thunderbird",
   "6ae658ef81e0": "Il ne peut pas ouvrir directement les fichiers d'archive de MailStore.",
-  "8874a9441ff3": "Il n'a pas d'archive partagée pour plusieurs personnes, pas de politiques de conservation ni de gel juridique. Pour une entreprise, regardez MailStore Server ou une archive de conformité.",
+  "98188edaf8aa": "Il n'a pas d'archive partagée pour plusieurs personnes, ni de certification pour une loi ou une norme. Les durées de conservation et le gel juridique n'existent que dans l'archive avec preuve (Premium), un compte à la fois. Pour une entreprise, regardez MailStore Server ou une archive de conformité.",
   "96163135e9f1": "La recherche dans les pièces jointes, les sauvegardes planifiées et les règles de nettoyage sont Premium.",
   "5ed2a3f3da3f": "Gardez MailStore Home installé jusqu'à la fin du passage. Ne supprimez pas son archive.",
   "24f7659d36fe": "Connectez vos comptes dans MailVault et archivez ce qui est encore sur le serveur.",
