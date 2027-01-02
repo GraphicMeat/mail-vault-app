@@ -2056,6 +2056,12 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
           const destPath = mapping.dest_path || mapping.destination || sourcePath;
           const sourceRows = messages.filter(row => row.accountId === sourceId && row.mailbox === sourcePath && (args.includeLocalArchive ? (row.serverPresent || row.vaultPresent) : row.serverPresent));
           let migrated = 0; let skipped = 0;
+          // The review page's `?migration=partial`: this folder's copy stops.
+          if (args.refusedFolder && sourcePath === args.refusedFolder) {
+            totalEmails += sourceRows.length;
+            folders.push({ source_path: sourcePath, dest_path: destPath, total: sourceRows.length, done: 0, migrated, skipped, failed: 0, status: 'failed' });
+            continue;
+          }
           if (!accountMailboxes(destinationId).some(folder => folder.path === destPath)) {
             if (!accountMailboxAdds.has(destinationId)) accountMailboxAdds.set(destinationId, []);
             accountMailboxAdds.get(destinationId).push({ path: destPath, name: destPath.split('/').pop(), delimiter: '/', flags: [] });
@@ -2072,13 +2078,14 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
           }
           folders.push({ source_path: sourcePath, dest_path: destPath, total: sourceRows.length, done: sourceRows.length, migrated, skipped, failed: 0, status: 'completed' });
         }
-        migrationState = { status: 'completed', progress: 1, source_email: source.email || ACCOUNTS.find(row => row.id === sourceId)?.email, dest_email: destination.email || ACCOUNTS.find(row => row.id === destinationId)?.email, total_folders: mappings.length, migrated_folders: mappings.length, total_emails: totalEmails, migrated_emails: migratedEmails, skipped_emails: skippedEmails, failed_emails: 0, elapsed_seconds: 1, folders, simulated: true };
+        const failed = folders.filter(folder => folder.status === 'failed').length;
+        migrationState = { status: failed ? 'failed' : 'completed', progress: 1, source_email: source.email || ACCOUNTS.find(row => row.id === sourceId)?.email, dest_email: destination.email || ACCOUNTS.find(row => row.id === destinationId)?.email, total_folders: mappings.length, migrated_folders: mappings.length - failed, total_emails: totalEmails, migrated_emails: migratedEmails, skipped_emails: skippedEmails, failed_emails: 0, elapsed_seconds: 1, folders, simulated: true };
         emit('migration-progress', migrationState); emit('demo:state', { type: 'migration' });
         return migrationState;
       }
       case 'cancel_migration': migrationState = { ...(migrationState || {}), status: 'cancelled', simulated: true }; emit('migration-progress', migrationState); return migrationState;
       case 'pause_migration': migrationState = { ...(migrationState || {}), status: 'paused', simulated: true }; emit('migration-progress', migrationState); return migrationState;
-      case 'resume_migration': migrationState = { ...(migrationState || {}), status: 'completed', progress: 1, simulated: true }; emit('migration-progress', migrationState); return migrationState;
+      case 'resume_migration': migrationState = { ...(migrationState || {}), status: 'completed', progress: 1, ...(migrationState?.folders ? { folders: migrationState.folders.map(folder => ({ ...folder, status: 'completed' })) } : {}), simulated: true }; emit('migration-progress', migrationState); return migrationState;
       case 'count_migration_folders': {
         const source = typeof args.sourceAccount === 'string' ? JSON.parse(args.sourceAccount) : (args.sourceAccount || {});
         const sourceId = source.id || source.accountId || ACCOUNT_IDS[0];

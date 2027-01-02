@@ -7,6 +7,10 @@ import { settingsCode } from './settingsCode.js';
 import { enhanceCollections } from './collections.js';
 export * from '../../src/demo/aria/backend.js';
 
+// `?migration=partial`: a migration copies every folder but one.
+const partialMigration = () =>
+  new URLSearchParams(globalThis.location?.search).get('migration') === 'partial';
+
 export function createDemoBackend(options) {
   const backend = withViews(withSettings(enhanceCollections(create(options))));
   let defaultMail = false;
@@ -46,6 +50,10 @@ export function createDemoBackend(options) {
         method === 'accounts_switch_transport'
       )
         return accountPatch(backend, method, params);
+      if (method === 'start_migration' && partialMigration()) {
+        const run = { ...params, refusedFolder: 'Clients/Skewer' };
+        return backend.invoke(command, rpc ? { ...args, params: run } : run);
+      }
       if (method === 'mobile_default_mail_settings') return void defaultMailSettings++;
       if (method === 'oauth2_google_clients') return { mailvault: true, default: 'thunderbird' };
       if (method === 'gravatar') return demoPicture(params.email);

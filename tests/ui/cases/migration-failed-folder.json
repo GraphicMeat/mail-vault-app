@@ -1,0 +1,80 @@
+{
+  "title": "A migration that left a folder behind names it, and Retry finishes the run; a phone says migration is on the desktop",
+  "covers": {
+    "src/components/settings/MigrationSettings.jsx": "27-5332dbd7e1f94df71a91"
+  },
+  "desktop": {
+    "route": "settings=migration&migration=partial&thread=none",
+    "steps": [
+      {
+        "selector": ".settings-window div:has(> h4:text-is(\"Select source account\")) button:has-text(\"rowan@primecut.studio\")",
+        "action": "click"
+      },
+      {
+        "selector": ".settings-window button:text-is(\"Next\")",
+        "action": "click"
+      },
+      {
+        "selector": ".settings-window div:has(> h4:text-is(\"Select destination account\")) button:has-text(\"rowan.marsh@gmail.com\")",
+        "action": "click"
+      },
+      {
+        "selector": ".settings-window button:text-is(\"Next\")",
+        "action": "click"
+      },
+      {
+        "selector": ".settings-window div:has(> h4:text-is(\"Select folders to migrate\")) >> text=\"Select All\"",
+        "action": "click"
+      },
+      {
+        "selector": ".settings-window button:text-is(\"Next\")",
+        "action": "click"
+      },
+      {
+        "selector": ".settings-window button:text-is(\"Start Migration\")",
+        "action": "click"
+      },
+      {
+        "selector": ".settings-window p:text-is(\"These folders are not fully copied:\") + ul li:only-child:text-is(\"Clients/Skewer\")",
+        "action": "click"
+      },
+      {
+        "selector": ".settings-window button:text-is(\"Retry\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".settings-window h4:text-is(\"Migration Complete\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "button[aria-label=\"Settings\"]:visible >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=open-settings] >> visible=true",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      },
+      {
+        "selector": ".settings-window button:has-text(\"More on desktop\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=desktop-more] li:has-text(\"Migration\")",
+      "state": "visible"
+    }
+  }
+}

@@ -21,6 +21,8 @@ export async function fetchPricing() {
         monthlyEquivalent: '€2.08',
         trialEligible: true,
         trialDays: 7,
+        // Nobody known asks on Free: the trial is named, not promised (website/api/server.js).
+        ...(globalThis.__MV_PROFILE__ === 'free' ? { trialForNew: true } : {}),
       },
       { planId: 'demo-month', interval: 'month', amount: 400, formattedAmount: '€4' },
     ],

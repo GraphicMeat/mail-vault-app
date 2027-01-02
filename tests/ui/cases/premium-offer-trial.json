@@ -1,0 +1,32 @@
+{
+  "title": "The Premium offer in a lesson names the trial as one for new customers while nobody knows the buyer",
+  "covers": {
+    "src/components/PremiumOffer.jsx": "3-d7f66d70e7024e29763d"
+  },
+  "desktop": {
+    "route": "profile=free&settings=help",
+    "steps": [
+      {
+        "selector": "[data-testid=lesson-row]:has-text(\"Search inside your attachments\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=lifecycle-offer] [data-testid=lifecycle-plan-yearly]:has-text(\"Yearly\"):has-text(\"7 days free for new customers\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "profile=free&settings=help",
+    "steps": [
+      {
+        "selector": "[data-testid=lesson-row]:has-text(\"Search inside your attachments\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=lifecycle-offer] [data-testid=lifecycle-plan-yearly]:has-text(\"Yearly\"):has-text(\"7 days free for new customers\")",
+      "state": "visible"
+    }
+  }
+}
