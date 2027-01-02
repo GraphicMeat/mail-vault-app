@@ -11,6 +11,8 @@ pub struct Index {
     rebuilding: bool = false
     deleting: bool = false
     was_on: bool = true
+    /// What the daemon was last told to hold: it keeps that only as long as it runs.
+    told: str = ""
     /// Counts what came meanwhile: an older answer never replaces a newer event.
     seq: u64 = 0
 }
@@ -20,6 +22,15 @@ fn healthy(info: std.json.Value) -> bool { is(info, "available") && text_of(info
 fn State.load_index(mut s: State, mut d: frame.Desk) {
     s.index.seq += 1
     d.call(.Storage, "index.status.${s.index.seq}", client.Method.SEARCH_INDEX_STATUS, "{}")
+}
+/// Today's `effectiveSearchIndexConfig`: the switches, gated by plan and platform. Until it is told, the daemon indexes nothing.
+fn State.push_index(mut s: State, mut d: frame.Desk) {
+    if d.read_only || !d.settings_read { return }
+    let attachments = d.flag("searchIndexAttachments", true) && d.premium
+    let config = "{\"config\":{\"enabled\":${index_on(d)},\"bodies\":${d.flag("searchIndexBodies", true)},\"attachments\":$attachments,\"imageText\":${attachments && d.mac && d.flag("searchIndexImageText", true)}}}"
+    if s.index.told == config { return }
+    s.index.told = config.clone()
+    d.call(.Storage, "index.config", client.Method.SEARCH_INDEX_CONFIGURE, config)
 }
 fn State.on_index(mut s: State, move m: IndexMsg, mut d: frame.Desk) {
     match move m {
@@ -58,6 +69,7 @@ fn State.delete_index(mut s: State, mut d: frame.Desk) {
 }
 fn State.answer_index(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
     match tag {
+        "index.config" => if move r is .Err(_) { s.index.told = ""; d.after(.Storage, "index.push", 1000) }
         "index.rebuild" => {
             s.index.rebuilding = false
             match move r {

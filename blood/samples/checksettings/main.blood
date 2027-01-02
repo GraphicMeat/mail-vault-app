@@ -4,7 +4,7 @@ namespace checksettings
 
 const ANSWERS: str = "checker/data/answers.json"
 
-pub struct App { s: settings.State = settings.State {}, d: frame.Desk, last: str = "", sheet: bool = false }
+pub struct App { s: settings.State = settings.State { shell_there: true }, d: frame.Desk, last: str = "", sheet: bool = false }
 
 fn draw(a: App, mut v: ui.View<settings.Msg>) {
     let ground = v.style(ui.Style { bg: looks.paint(a.d.c.bg) })

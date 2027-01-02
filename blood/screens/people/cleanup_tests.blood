@@ -147,3 +147,119 @@ test "a mail is looked at on the page: from this device, else from the server, a
         assert s.cleanup.open is .None
     }
 }
+
+const RULES: str = "[{\"id\":\"r1\",\"type\":\"sender-action\",\"pattern\":{\"fromDomain\":\"example.com\"},\"category\":\"newsletter\",\"action\":\"archive\",\"confidence\":0.9}]"
+fn in_settings(mut s: State, mut d: frame.Desk) {
+    d.premium = true
+    d.settings_read = true
+    s.hear(.Said(.PageShown { page: "cleanup", spot: "config" }), mut d)
+    assert s.cleanup.config
+    let (rules, stats) = (tag_of(d, client.Method.LEARNING_RULES), tag_of(d, client.Method.LEARNING_STATS))
+    answered(mut s, mut d, rules, RULES)
+    answered(mut s, mut d, stats, "{\"rulesCount\":1,\"correctionsCount\":2,\"totalClassified\":10,\"accuracyRate\":0.8}")
+    d.orders = []
+}
+fn learned(mut s: State, mut d: frame.Desk, m: RMsg) { s.on(.Cleanup(.Rules(m.clone())), mut d) }
+
+test "a category of one's own is added and removed, and its rule has the mail sorted again" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        in_settings(mut s, mut d)
+        learned(mut s, mut d, .Name("  Travel "))
+        learned(mut s, mut d, .WithRule)
+        learned(mut s, mut d, .Field { key: "newDomain", value: "booking.example.com" })
+        learned(mut s, mut d, .Add)
+        assert d.pref("customCategories").encode() == "[\"Travel\"]"
+        let save = tag_of(d, client.Method.LEARNING_SAVE_RULE)
+        let asked = calls(mut d)
+        assert times(asked, "learning.save_rule") == 1
+        for c in asked { if c.starts_with("learning.save_rule ") { assert c.contains("\"category\":\"travel\"") && c.contains("\"fromDomain\":\"booking.example.com\"") && c.contains("\"action\":\"review\"") } }
+        answered(mut s, mut d, save, "{\"saved\":true}")
+        assert times(calls(mut d), "classification.reclassify_all") == 1
+        assert s.cleanup.rules.name == "" && !s.cleanup.rules.with_rule
+        learned(mut s, mut d, .Remove("Travel"))
+        assert d.pref("customCategories").encode() == "[]"
+    }
+}
+test "a learned rule is changed and deleted, and a refused one says why" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        in_settings(mut s, mut d)
+        learned(mut s, mut d, .Open("r1"))
+        learned(mut s, mut d, .Field { key: "fromDomain", value: "gmail.com" })
+        learned(mut s, mut d, .Save)
+        let save = tag_of(d, client.Method.LEARNING_SAVE_RULE)
+        let asked = calls(mut d)
+        assert asked[0].contains("\"fromDomain\":\"gmail.com\"") && asked[0].contains("\"confidence\":0.9") && asked[0].contains("\"category\":\"newsletter\"")
+        answered(mut s, mut d, save, "{\"saved\":false,\"errorKey\":\"errors.daemonUnavailable\"}")
+        assert s.cleanup.rules.error != "" && s.cleanup.rules.editing == "r1"
+        learned(mut s, mut d, .Delete("r1"))
+        let gone = tag_of(d, client.Method.LEARNING_DELETE_RULE)
+        answered(mut s, mut d, gone, "{\"deleted\":true}")
+        assert s.cleanup.rules.list.len() == 0
+    }
+}
+test "rules are exported to Downloads and imported from a file" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.downloads = "/made/up/Downloads"
+        d.now = words.When { at: 1799056800, offset: 0 }
+        let s = State {}
+        in_settings(mut s, mut d)
+        learned(mut s, mut d, .Export)
+        answered(mut s, mut d, tag_of(d, client.Method.LEARNING_EXPORT), "{\"json\":\"{}\"}")
+        let wrote = ""
+        for o in d.take() { if o is .WriteFile { path, .. } { wrote = path.clone() } }
+        assert wrote == "/made/up/Downloads/mailvault-rules-2027-01-04.json"
+        learned(mut s, mut d, .Import)
+        s.hear(.Files { tag: "clean.import", paths: ["/made/up/rules.json"] }, mut d)
+        let read = ""
+        for o in d.take() { if o is .ReadFile { path, .. } { read = path.clone() } }
+        assert read == "/made/up/rules.json"
+        s.hear(.File { tag: "clean.import", bytes: .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("{\"version\":1,\"rules\":[]}").view_of().to_vec())) }, mut d)
+        answered(mut s, mut d, tag_of(d, client.Method.LEARNING_IMPORT), "{\"valid\":true,\"imported\":1}")
+        assert times(calls(mut d), "learning.rules") == 1
+        s.hear(.File { tag: "clean.import", bytes: .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("nope").view_of().to_vec())) }, mut d)
+        assert s.cleanup.rules.error != "" && times(calls(mut d), "learning.import") == 0
+    }
+}
+
+struct Shown { s: State, d: frame.Desk }
+fn draw_rules(t: Shown, mut v: ui.View<KMsg>) { cleanup_view(t.s, mut v, t.d) }
+/// Every letter is as wide as half its size, in one line.
+struct Plain {}
+fn Plain.box(t: Plain, font: ui.Font, len: u32) -> ui.engine.GlyphMetrics { ui.engine.GlyphMetrics { w: font.size_pt * 0.5 * len.to_f32(), h: if font.line_height > 0.0 { font.line_height } else { font.size_pt * 1.5 }, base: font.size_pt } }
+impl ui.engine.TextSystem for Plain {
+    fn line(t: Plain, font: ui.Font, _bytes: Vec<u8>, _at: u32, len: u32) -> ui.engine.GlyphMetrics { t.box(font, len) }
+    fn wrap(t: Plain, font: ui.Font, _bytes: Vec<u8>, _at: u32, len: u32, _width: f32) -> ui.engine.GlyphMetrics { t.box(font, len) }
+    fn empty(t: Plain, font: ui.Font) -> ui.engine.GlyphMetrics { t.box(font, 0) }
+}
+/// The page once it is drawn: which of these parts it holds.
+fn drawn(move s: State, move d: frame.Desk) -> Vec<str> {
+    let w = ui.Scene.open<KMsg>(4096, 1180.0, 900.0)
+    w.prefer(.Instant)
+    let t = Shown { s: move s, d: move d }
+    let sh = ui.Window.headless(.Light)
+    for _ in 0..2u64 { w.now_ns += 400_000_000; w.invalidate(); let _ = w.step_with(t, mut sh, Plain {}, draw_rules) }
+    let out: Vec<str> = []
+    for key in ["locked", "how", "learned", "own", "rules", "new-rule", "edit"] { for id in w.slab.shown.id { if w.slab.shown.find(id.child(key)) is .Some(_) { out.push(key.clone()); break } } }
+    out
+}
+test "Cleanup's settings are drawn with their rules and categories, and locked without Premium" {
+    provide { std.sys.Host } {
+        for premium in [false, true] {
+            let d = desk_for_test()?
+            let s = State {}
+            in_settings(mut s, mut d)
+            d.premium = premium
+            d.set(.People, "customCategories", std.json.Value.parse("[\"Travel\"]")?)
+            s.cleanup.rules.editing = "r1"
+            s.cleanup.rules.with_rule = true
+            let seen = drawn(s, d)
+            for key in ["how", "learned", "own", "rules", "new-rule", "edit"] { assert seen.contains(key) == premium }
+            assert seen.contains("locked") != premium
+        }
+    }
+}

@@ -22,6 +22,8 @@ pub enum KMsg {
     Scroll(f32)
     Upgrade
     Everything
+    /// In Cleanup's own settings.
+    Rules(RMsg)
 }
 
 @derive(std.Json) struct Verdict { category: Option<str>, action: Option<str>, confidence: Option<f64> }
@@ -62,6 +64,9 @@ pub struct Cleanup {
     pub open: Option<Opened> = .None
     /// The page is on the screen.
     pub seen: bool = false
+    /// Its own settings are shown in its place: the header of the window holds the button.
+    pub config: bool = false
+    pub rules: Rules = Rules {}
     /// The mail of an account is sorted once by itself when there is nothing yet.
     started: str = ""
     customs: str = ""
@@ -113,6 +118,12 @@ pub fn Cleanup.page(mut s: Cleanup, mut d: frame.Desk, on: bool) {
     s.customs = d.pref("customCategories").encode()
     s.load(mut d)
     if !was { d.after(.People, "clean.poll", POLL_MS) }
+}
+/// Today's sub-view: the window says "config" to open it and "main" to leave it; leaving the page does too.
+pub fn Cleanup.choose_view(mut s: Cleanup, mut d: frame.Desk, page: str, spot: str) {
+    if page != "cleanup" || spot == "main" { s.config = false }
+    else if spot == "config" { s.config = true }
+    if s.config { s.close_mail(mut d); s.rules.load(mut d) }
 }
 /// With other categories of one's own the mail is sorted again.
 pub fn Cleanup.settings(mut s: Cleanup, mut d: frame.Desk) {
@@ -181,6 +192,7 @@ pub fn Cleanup.on(mut s: Cleanup, move m: KMsg, mut d: frame.Desk) {
         .Scroll(dy) => s.at = scrolled(s.at, dy, s.shown(d, s.category).len(), LETTER_H, list_high(d))
         .Upgrade => d.say(.Premium { feature: "cleanup" })
         .Everything => d.orders.push(.Link { url: "https://mailvaultapp.com/features.html#premium" })
+        .Rules(x) => s.rules.on(move x, mut d)
     }
 }
 fn sort_menu(mut d: frame.Desk, key: str, name: str, at: ui.Id, of: [(str, str)], chosen: str) {
@@ -207,6 +219,7 @@ pub fn Cleanup.busy(s: Cleanup) -> bool { s.proving != "" || s.run is .Some(_) }
 
 pub fn Cleanup.chose(mut s: Cleanup, mut d: frame.Desk, what: str, id: str) {
     match what {
+        "clean-rule-action" => s.rules.on(.Field { key: "action", value: id.clone() }, mut d)
         "clean-category" => {
             let .Some(i) = s.find(s.changing) else { return }
             let x = s.letters[i]
@@ -225,7 +238,8 @@ pub fn Cleanup.answer(mut s: Cleanup, mut d: frame.Desk, what: str, move result:
     let (kind, n) = split_tag(what)
     if kind == "bulk" { s.bulk_answer(mut d, n, result); return }
     if kind == "mail" { s.mail_answer(mut d, n, result); return }
-    if kind == "learnt" { return }
+    if kind == "learnt" || kind == "reclassified" { return }
+    if has(["rules", "stats", "saved", "added", "deleted", "exported", "imported"], kind) { s.rules.answer(mut d, kind, n, result); return }
     if kind == "run" {
         // It may or may not have started: the status is read, and it is not asked again by itself.
         if result is .Err(e) { s.error = err_text(d, e) }

@@ -15,7 +15,8 @@ pub fn cleanup_view(s: State, mut v: ui.View<KMsg>, d: frame.Desk) {
     let has_any = p.total > 0
     let style = v.style(ui.Style { clip_children: true })
     v.col("page", ui.Box { w: .Fill, h: looks.pt(sheet_high(d)), style }) { mut v =>
-        if !d.premium {
+        if p.config { v.scope("rules", |move m: RMsg| -> KMsg { .Rules(move m) }) { mut v => rules_view(p.rules, mut v, d) } }
+        else if !d.premium {
             middle_of(mut v, d) { mut v =>
                 looks.icon(mut v, "lock", looks.ICON_LOCK, 40.0, c.muted)
                 gap(mut v, "a", 16.0)

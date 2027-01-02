@@ -174,7 +174,10 @@ fn State.fresh(mut s: State, mut d: frame.Desk) {
 
 /// `desk.premium`: the kept billing profile, a share reward, or what the daemon says.
 fn State.premium_from(mut _s: State, daemon: bool, mut d: frame.Desk) {
+    let was = d.premium
     d.premium = daemon || premium_access(d.pref("billingProfile"), d.pref("shareGrant"), d.now.at)
+    // What is held back without it has to hear when it comes or goes.
+    if d.premium != was { d.say(.SettingsChanged) }
 }
 
 fn State.said(mut s: State, move say: frame.Say, mut d: frame.Desk) {

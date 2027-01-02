@@ -37,13 +37,15 @@ fn State.mail_regular(s: State, d: frame.Desk) -> Page {
     let notify = Item { form: .Beside, ..notify_item(d) }
     let delay = formed(send_delay(d), .Beside)
     let items: Vec<Item> = [notify]
-    if d.mac && read_bool(d, "notificationSettings.enabled", true) {
+    if d.mac && s.shell_there && read_bool(d, "notificationSettings.enabled", true) {
         let more: Vec<Bit> = [s.sound_button(d, 17.0)]
         for line in s.sound_failed(d) { more.push(gap(8.0)); more.push(line.clone()) }
         items.push(Item { more, ..sound_item(d) })
     }
     items.push(delay)
-    Page { cards: [card("mail", items), s.mail_app_card(d), tips_card(d)] }
+    let cards: Vec<Card> = [card("mail", items), s.mail_app_card(d)]
+    if s.shell_there { cards.push(tips_card(d)) }
+    Page { cards }
 }
 
 const SWIPES: [(str, str); 7] = [("archive", "common.archive"), ("delete", "common.delete"), ("toggleRead", "settings.behavior.swipe.toggleRead"), ("star", "settings.behavior.swipe.star"), ("snooze", "snooze.action"), ("move", "rowMenu.moveFolder"), ("none", "settings.behavior.swipe.none")]
@@ -83,12 +85,13 @@ fn attachments_card(d: frame.Desk) -> Card {
     Card { title: t(d, "email.original.attachments"), icon: looks.ICON_PAPERCLIP.clone(), ..card("attachments", items) }
 }
 
-fn compose_card(d: frame.Desk) -> Card {
+/// A second window to write in is the shell's; how the reply is split is Blood's too.
+fn compose_card(d: frame.Desk, windows: bool) -> Card {
     let mode = Item { id: "settings.behavior.composeOpen.title", control: .Segments { of: opts(d, [("app", "settings.behavior.composeOpen.app"), ("window", "settings.behavior.composeOpen.window")]), chosen: read_text(d, "composeOpenMode", "app") }, set: "composeOpenMode", form: .Bare }
     Card {
-        title: t(d, "settings.behavior.composeOpen.title"), icon: looks.ICON_PEN_SQUARE.clone(), intro: t(d, "settings.behavior.composeOpen.description"), also: "settings.behavior.composeOpen.title"
+        title: t(d, "settings.behavior.composeOpen.title"), icon: looks.ICON_PEN_SQUARE.clone(), intro: if windows { t(d, "settings.behavior.composeOpen.description") } else { "" }, also: "settings.behavior.composeOpen.title"
         more: [gap(16.0), push(Btn { disabled: d.pref("composeContextSplit").is_null(), ..btn("compose.reset", t(d, "settings.behavior.composeOpen.resetLayout")) })]
-        ..card("compose", [mode])
+        ..card("compose", if windows { [mode] } else { [] })
     }
 }
 
@@ -176,12 +179,12 @@ fn State.behavior_page(s: State, d: frame.Desk) -> Page {
     if !d.mac { cards.push(card("tray", [formed(toggle(d, "settings.behavior.closeToTray", "settings.behavior.closeToTrayDesc", "closeToTray", false), .Beside)])) }
     cards.push(sync_card(d))
     cards.push(attachments_card(d))
-    cards.push(compose_card(d))
+    cards.push(compose_card(d, s.shell_there))
     cards.push(Card { title: t(d, "settings.behavior.sending"), icon: looks.ICON_SEND_HORIZONTAL.clone(), intro: t(d, "settings.behavior.configureSendBehaviorUndoOptions"), ..card("sending", [formed(send_delay(d), .BigStacked)]) })
     cards.push(read_card(d))
     cards.push(swipe_card(d))
     cards.push(deleting_card(d))
-    cards.push(tips_card(d))
+    if s.shell_there { cards.push(tips_card(d)) }
     if d.mac || std.os.windows() {
         let track = read_text(d, "updateTrack", "stable")
         let choice = Item { form: .Stacked, note: t(d, if track == "nightly" { "settings.behavior.updateTrackNightlyHint" } else { "settings.behavior.updateTrackStableHint" }), ..select(d, "settings.behavior.updateTrackLabel", "updateTrack", "stable", opts(d, [("stable", "settings.behavior.updateTrackStable"), ("nightly", "settings.behavior.updateTrackNightly")])) }

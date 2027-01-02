@@ -101,7 +101,7 @@ pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
             .MailChanged => { if std.mem.replace(mut s.own_change, false) { return }; s.codes.gone(); s.notes.changed(mut d); if s.cleanup.seen { s.cleanup.load(mut d) } }
             .PlaceChanged => if s.cleanup.seen { s.cleanup.load(mut d) }
             .RowsChanged => { s.codes.gone(); s.notes.changed(mut d) }
-            .PageShown { page, .. } => { s.cleanup.page(mut d, page == "cleanup"); match page { "auto-tags" => s.tags.load(mut d), "unsubscribe" => s.unsub.load(mut d), _ => {} } }
+            .PageShown { page, spot } => { s.cleanup.page(mut d, page == "cleanup"); s.cleanup.choose_view(mut d, page, spot); match page { "auto-tags" => s.tags.load(mut d), "unsubscribe" => s.unsub.load(mut d), _ => {} } }
             _ => {}
         }
         .Answer { tag, result } => s.answer(mut d, tag, move result, high)
@@ -142,8 +142,8 @@ pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
         }
         .Web { slot, text } => if slot == preview_slot() { s.cleanup.web(mut d, text) }
         .Secret { slot, what } => if slot == frame.Who.People.slots() { s.ai.secret(mut d, move what) }
-        .Files { tag, paths } => if tag.starts_with("contacts.") { s.contacts.files(mut d, tag[9..tag.len()], paths.view_of()) }
-        .File { tag, bytes } => if tag.starts_with("contacts.") { s.contacts.file(mut d, move bytes) } else if tag == "insights.zone" { s.insights.file(move bytes) }
+        .Files { tag, paths } => if tag.starts_with("contacts.") { s.contacts.files(mut d, tag[9..tag.len()], paths.view_of()) } else if tag == "clean.import" && paths.len() > 0 { d.orders.push(.ReadFile { who: .People, tag: "clean.import", path: paths[0].clone() }) }
+        .File { tag, bytes } => if tag.starts_with("contacts.") { s.contacts.file(mut d, move bytes) } else if tag == "insights.zone" { s.insights.file(move bytes) } else if tag == "clean.import" { s.cleanup.rules.file(mut d, move bytes) }
         _ => {}
     }
     s.follow(mut d)

@@ -45,6 +45,8 @@ fn abd_tab(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
     }
     let ready = text_of(drive_of(d), "status") == "ready"
     for copy in [true, false] {
+        // A job that copies to the drive is started by the shell, which holds its folder.
+        if copy && !s.shell_there { continue }
         let edge = if copy && s.abd.pointed { c.ring } else { c.line }
         let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(edge), pad: ui.Insets.all(21.0) })
         v.col(if copy { "copy" } else { "keep" }, ui.Box { gap: 8.0, style }) { mut v =>
@@ -52,7 +54,7 @@ fn abd_tab(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
             v.col("body", ui.Box { gap: 12.0 }) { mut v =>
                 para(mut v, "what", w.t(if copy { "settings.backup.abd.backupCard.desc" } else { "settings.backup.abd.archiveCard.desc" }), c.muted, 14.0)
                 if copy && !ready { para(mut v, "first", w.t("settings.backup.abd.needsBackupFolder"), c.warning, 12.0) }
-                if !copy {
+                if !copy && s.shell_there {
                     v.row("only", ui.Box { gap: 10.4, align: .Center, min_h: 24.0 }) { mut v =>
                         line(mut v, "note", w.t("settings.backup.abd.onlyCopyNote"), c.muted, 12.0)
                         text_link(mut v, c, "other", w.t("settings.backup.abd.useBackupInstead"), 12.0, .Abd(.UseCopy))

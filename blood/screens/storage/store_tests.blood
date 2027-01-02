@@ -271,3 +271,44 @@ test "a cleanup by hand goes through the shell, so that the run has the backup f
         }
     }
 }
+
+/// What the daemon was told the index should hold, by a screen that was never opened.
+fn configured(mut s: State, mut d: frame.Desk, move h: frame.Heard) -> Vec<str> {
+    d.orders = []
+    s.hear(move h, mut d)
+    for o in d.take() { if o is .After { tag, .. } { if tag == "index.push" { s.hear(.After { tag: tag.clone() }, mut d) } } else if o is .Call { method, params, .. } { if method.name() == client.Method.SEARCH_INDEX_CONFIGURE.name() { d.call(.Storage, "index.config", method, params) } } }
+    sent(d, client.Method.SEARCH_INDEX_CONFIGURE)
+}
+test "the daemon is told what the index should hold, once for each change and again when it comes back" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.settings_read = true; d.mac = true; d.premium = false
+        let s = State {}
+        assert configured(mut s, mut d, .Fresh) == ["{\"config\":{\"enabled\":true,\"bodies\":true,\"attachments\":false,\"imageText\":false}}"]
+        assert configured(mut s, mut d, .Said(.SettingsChanged)).is_empty()
+        d.premium = true
+        assert configured(mut s, mut d, .Said(.SettingsChanged)) == ["{\"config\":{\"enabled\":true,\"bodies\":true,\"attachments\":true,\"imageText\":true}}"]
+        d.set(.Storage, "searchIndexBodies", jbool(false))
+        assert configured(mut s, mut d, .Said(.SettingsChanged)) == ["{\"config\":{\"enabled\":true,\"bodies\":false,\"attachments\":true,\"imageText\":true}}"]
+        assert configured(mut s, mut d, .Fresh).len() == 1
+        // Text in pictures is read on a Mac alone.
+        d.mac = false
+        assert configured(mut s, mut d, .Said(.SettingsChanged))[0].contains("\"imageText\":false")
+    }
+}
+test "an index setting the daemon did not take is told again, and a reader tells it nothing" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.settings_read = true
+        let s = State {}
+        assert configured(mut s, mut d, .Fresh).len() == 1
+        d.orders = []
+        s.hear(.Answer { tag: "index.config", result: .Err(.Lost) }, mut d)
+        assert d.orders.len() == 1
+        assert configured(mut s, mut d, .After { tag: "index.push" }).len() == 1
+        d.read_only = true
+        assert configured(mut s, mut d, .Fresh).is_empty()
+        d.read_only = false; d.settings_read = false
+        assert configured(mut s, mut d, .Fresh).is_empty()
+    }
+}

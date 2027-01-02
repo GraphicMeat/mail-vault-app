@@ -92,3 +92,53 @@ test "what only a shell can do is not sent, and says so" {
         }
     }
 }
+
+test "without the shell's parts no folder is offered to choose, move or forget: it can only be opened" {
+    provide { std.sys.Host } {
+        for there in [false, true] {
+            for drive in ["null", "{\"status\":\"ready\",\"displayPath\":\"/made/up/drive\"}"] {
+                let d = desk_for_test()?
+                d.advanced = true
+                if drive != "null" { d.set(.Storage, "externalBackupLocation", parse(drive)) }
+                let s = State { shell_there: there }
+                s.hear(.Said(.PageShown { page: "backup", spot: "" }), mut d)
+                s.tab = 0
+                ok(mut s, mut d, "store.vault", "{\"status\":\"default\",\"displayPath\":\"/made/up\",\"isCustom\":true}")
+                let x = window(move s, move d, .Page { id: "backup" })
+                assert x.at("vault") is .Some(_)
+                for key in ["move", "adopt", "reset"] { assert (x.at(key) is .Some(_)) == there }
+                // With nothing chosen there is nothing to say about a drive.
+                assert (x.at("drive") is .Some(_)) == (there || drive != "null")
+                for key in ["choose", "forget"] { assert (x.at(key) is .Some(_)) == (there && (key == "choose" || drive != "null")) }
+            }
+        }
+    }
+}
+
+test "without the shell's parts only today is told of, so no other period is offered" {
+    provide { std.sys.Host } {
+        for there in [false, true] {
+            let d = desk_for_test()?
+            d.advanced = true
+            let s = State { shell_there: there }
+            s.hear(.Said(.PageShown { page: "data-usage", spot: "" }), mut d)
+            let x = window(move s, move d, .Page { id: "data-usage" })
+            assert x.at("totals") is .Some(_) && (x.at("period") is .Some(_)) == there
+        }
+    }
+}
+
+test "without the shell's parts no copy-to-drive job is offered: it could not be started" {
+    provide { std.sys.Host } {
+        for there in [false, true] {
+            let d = desk_for_test()?
+            d.advanced = true
+            let s = State { shell_there: there }
+            s.hear(.Said(.PageShown { page: "backup", spot: "" }), mut d)
+            s.tab = 2
+            let x = window(move s, move d, .Page { id: "backup" })
+            assert x.at("keep") is .Some(_)
+            for key in ["first", "other"] { assert (x.at(key) is .Some(_)) == there }
+        }
+    }
+}
