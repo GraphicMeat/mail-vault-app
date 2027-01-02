@@ -39,8 +39,7 @@ custom palette), `fonts` and `fontshere` (the two font lists).
   entry of the side list; the reading kept here has none.
 
 ## Wanted from the base
-- An order that plays one of the Mac's sounds: until then "Preview sound" says that it couldn't be played.
-- An order that looks for an update: until then "Check for updates now" does nothing.
+- An order that plays one of the Mac's sounds: until then the new-mail sound and "Preview sound" are not shown.
 - One place for a Mac's whole lines of text: `controls`, `layers` and a method of `Desk` instead of `whole` in each screen.
 - The faces of a downloaded font: they lie in `<data_dir>/fonts`, those of Google as woff2. To draw each name of a list
   in its own face, a screen would have to add faces while the program runs, as the program does for the chosen font.

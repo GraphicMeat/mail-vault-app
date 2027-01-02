@@ -29,6 +29,8 @@ pub enum Msg {
     Advanced { on: bool }
     /// From "more in Advanced" and the banner over a peek.
     Keep
+    /// The header's button to a page's own settings, and back from them.
+    Config { on: bool }
     Change { id: str, value: str }
     /// Opens the list of a select; `node` is its face.
     Open { id: str, node: ui.Id }
@@ -46,8 +48,12 @@ pub struct Pulled { pub list: str, pub from: u64, pub to: u64 }
 
 pub struct State {
     pub open: bool = false
+    /// The parts of today's shell that Blood lacks (its QR and transfer dialogs, a sound, daily tips, a second window to write in) are there: only the checker says so.
+    pub shell_there: bool = false
     pub minimized: bool = false
     pub page: str = "appearance"
+    /// Cleanup's own settings are shown in its place: the header's button opens them.
+    pub config: bool = false
     pub appearance: str = "colors"
     pub prefs: str = "behavior"
     pub account_tab: str = "profile"
@@ -97,6 +103,17 @@ pub struct State {
 
 fn State.tier(s: State, d: frame.Desk) -> bool { d.flag("settingsAdvanced", false) }
 fn State.advanced(s: State, d: frame.Desk) -> bool { s.tier(d) || s.peek }
+/// Whether a page is listed: one on which nothing would work is not.
+fn State.offers(s: State, page: str) -> bool { s.shell_there || page != "devices" }
+/// What the search finds of what is there.
+fn State.found(s: State, d: frame.Desk) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for at in search(d.words, s.query) {
+        let e = ENTRIES[at]
+        if s.offers(e.page) && (s.shell_there || (e.label != "settings.notifications.newEmailSound" && e.label != "settings.notifications.previewSound" && e.label != "tips.setting.label")) { out.push(at) }
+    }
+    out
+}
 
 /// The section of the page that is open, or "".
 fn State.section(s: State) -> str {
@@ -114,7 +131,7 @@ fn State.go(mut s: State, page: str, section: str, mut d: frame.Desk) {
     for i in 0..HOSTS.len() {
         if HOSTS[i].id == want { let pages = host_pages(want); if pages.len() > 0 { want = pages[0].clone() } }
     }
-    if want != "backup" && tab(want) is .None { want = "appearance" }
+    if (want != "backup" && tab(want) is .None) || !s.offers(want) { want = "appearance" }
     let language = page == "language"
     // Regular has Language on its Appearance page.
     if language && regular && !s.peek {
@@ -124,11 +141,15 @@ fn State.go(mut s: State, page: str, section: str, mut d: frame.Desk) {
         if language { s.prefs = "language" }
     }
     s.set_section(want, section)
+    s.config = false
+    if want == "cleanup" && s.open { s.show_config(section == "config") }
     s.landed = ""
     s.menu = ""
     s.binding = .None
     s.shown(mut d)
 }
+/// Which of Cleanup's two views is shown; its owner is told by the next `tell`.
+fn State.show_config(mut s: State, on: bool) { s.config = on; s.spot = if on { "config" } else { "main" } }
 /// What the page that is now open has to ask the daemon.
 fn State.shown(mut s: State, mut d: frame.Desk) {
     if !s.open { return }
@@ -186,6 +207,7 @@ fn State.close(mut s: State, mut d: frame.Desk) {
     s.binding = .None
     s.query = ""
     s.landed = ""
+    s.config = false
     s.acc.leave()
     s.own_rest(mut d)
     s.own = OwnView {}
@@ -236,6 +258,7 @@ fn State.did(mut s: State, move m: Msg, mut d: frame.Desk) {
             // Off on a page only Advanced has: the first Regular page, never an empty pane.
             if !on && is_advanced_page(s.page) { s.go("appearance", "", mut d) }
         }
+        .Config { on } => s.show_config(on)
         .Keep => { d.set(.Settings, "settingsAdvanced", jbool(true)); s.peek = false }
         .Change { id, value } => s.change(id, value, mut d)
         .Open { id, node } => if s.list_of(id, d) is .Some(list) {
@@ -273,7 +296,7 @@ fn State.list_of(s: State, id: str, d: frame.Desk) -> Option<Listed> {
         "nav.page" => {
             let of: Vec<Opt> = []
             let tier = s.tier(d)
-            for i in 0..(if tier { ADVANCED_NAV.len() } else { REGULAR_NAV.len() }) { let n = if tier { ADVANCED_NAV[i].clone() } else { REGULAR_NAV[i].clone() }; of.push(opt(n.id, t(d, n.label))) }
+            for i in 0..(if tier { ADVANCED_NAV.len() } else { REGULAR_NAV.len() }) { let n = if tier { ADVANCED_NAV[i].clone() } else { REGULAR_NAV[i].clone() }; if s.offers(n.id) { of.push(opt(n.id, t(d, n.label))) } }
             .Some(Listed { name: t(d, "settingsPage.settings"), of, chosen: if host_of(s.page) != "" { host_of(s.page) } else { s.page.clone() } })
         }
         "report.lang" => { let of: Vec<Opt> = []; for l in words.LANGS { of.push(opt(l.code(), l.native_name())) }; .Some(Listed { name: t(d, "settings.language.report.language"), of, chosen: if s.report.lang == "" { language_of(d) } else { s.report.lang.clone() } }) }

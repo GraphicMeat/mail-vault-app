@@ -8,14 +8,14 @@
 | Shared controls | done | Lists open through the shared `layers`. |
 | Appearance | part | The font picker is whole as far as choosing, downloading and removing go, and the program draws in the chosen one at once: the app's own families and those of the computer. A downloaded one ("google:", "nerd:") is stored, but the app keeps its own font (README, "Wanted from the base"). The lists show names in the app's own face, so "Preview" is left out. The custom palette has its editor, and the program colors by it at once. A color's well shows it and is typed beside, the system's color picker doesn't open. The app icon is stored, and the program sets it. |
 | Quick actions editor | done | |
-| Behaviour | part | On a Mac "Check for updates now" does nothing yet: there is no order for it. Default mail app and login item ask the system through the desk; what a Mac answers was not seen. |
+| Behaviour | part | The switch for daily tips and the choice of a second window to write in are not shown: Blood has neither. Default mail app and login item ask the system through the desk; what a Mac answers was not seen. |
 | Fields | done | |
-| Notifications | part | The list of decisions is filled by the program: each notice of new mail and each due reminder, with the daemon's reason. While only reading just those the daemon tells everybody. A message has no sound of its own yet, "Preview sound" on a Mac says that it couldn't be played, and a press on it opens no mail. |
+| Notifications | part | The list of decisions is filled by the program: each notice of new mail and each due reminder, with the daemon's reason. While only reading just those the daemon tells everybody. A message has no sound of its own yet, so neither the sound nor "Preview sound" is shown, and a press on it opens no mail. |
 | Shortcuts | done | |
 | Language | done | |
 | Accounts | part | A password that was turned down is asked for on the tab Connection. Signing in again with the provider starts from its head and from Connection (`Say.SignInAgain`); choosing another Google app there, or Graph instead of IMAP, is not built. No real sign-in was made. Built: the signature's editor with its bar, links, pictures, faces (downloaded ones and "More fonts…" too) and markup; smaller chosen pictures; Gravatar; the list's width; private mode. |
 | Groups | done | |
-| Devices | part | The page is as today. Its dialogs (QR code, transfer file) aren't built: they need the secrets of all accounts, which this screen may not hold, and the phone is out of the plan. |
+| Devices | no | Not listed, and search does not find it. Its dialogs (QR code, transfer file) aren't built: they need the secrets of all accounts, which this screen may not hold, and the phone is out of the plan. |
 | Security | done | The pictures of the examples are read from `assets/pictures/safety`; until they are there a plain box stands in their place. |
 | Tracking | done | |
 | Encryption | done | |

@@ -44,4 +44,5 @@ Sparkle's window, and the start after it is Blood again.
 Choosing, moving or resetting the vault folder and the backup folder needs a security-scoped bookmark, which a program with inherited
 rights cannot make: Blood does not do it, today's interface does. Folders chosen there open in Blood.
 
-Lessons and tips, the 3D focus scenes and the AI Cleanup page are not in Blood. What each screen lacks is in `blood/screens/*/ROWS.md`.
+Lessons and tips and the 3D focus scenes are not in Blood. A setting or button that can have no effect there is not shown
+(`blood/screens/settings/EFFECTS.md`). What each screen lacks is in `blood/screens/*/ROWS.md`.

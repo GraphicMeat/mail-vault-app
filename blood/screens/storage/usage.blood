@@ -195,7 +195,7 @@ fn account_usage(mut v: ui.View<Msg>, s: State, d: frame.Desk, a: frame.Account)
         let names: Vec<controls.Choice> = []
         for p in PERIODS { let (_, key) = p; names.push(controls.Choice { label: w.t(key) }) }
         let who = a.id.clone()
-        controls.segmented(mut v, c, "period", w.t("settings.dataUsage.period.day"), names, at_period, { p => .Usage(.Period { account: who.clone(), pick: Pick { at: p.at } }) })
+        if s.shell_there { controls.segmented(mut v, c, "period", w.t("settings.dataUsage.period.day"), names, at_period, { p => .Usage(.Period { account: who.clone(), pick: Pick { at: p.at } }) }) }
         v.col("totals", ui.Box { gap: 12.0 }) { mut v =>
             if none { v.col("none", ui.Box { pad: sides(0.0, 12.0) }) { mut v => para(mut v, "text", w.t("settings.dataUsage.unavailable"), c.muted, 14.0) } }
             else {

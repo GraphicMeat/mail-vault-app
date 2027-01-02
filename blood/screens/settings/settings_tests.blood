@@ -61,6 +61,7 @@ test "a Mac's sound is chosen on both pages, and one that can't be played says s
         let d = desk_of()?
         d.mac = true
         let s = at("mail-preferences", mut d)
+        s.shell_there = true
         s.on(.Section { id: "notifications" }, mut d)
         s.on(.Change { id: "notify.sound", value: "Ping" }, mut d)
         assert read_text(d, "notificationSettings.sound", "") == "Ping"
@@ -138,6 +139,7 @@ test "every searchable row of the ported pages is on its page" {
             let e = ENTRIES[i]
             if e.words == "" || (e.page != "security" && e.page != "appearance" && e.page != "mail-preferences") { continue }
             let s = at(e.page, mut d)
+            s.shell_there = true
             s.set_section(e.page, e.section)
             s.land(e.label, mut d)
             if s.page_model(d) is .Some(p) { if !p.has(e.label) { missing.push("${e.section}:${e.label}") } }
@@ -302,5 +304,75 @@ test "a certificate goes out of the list it stands in, and an issuer for its own
             s.on(.Press { id: id.clone() }, mut d)
             assert calls(mut d) == [if id == "issuer.remove.1" { "${method.name()} {\"fingerprint\":\"ff\",\"domain\":\"example.com\"}" } else { "${method.name()} {\"fingerprint\":\"ff\"}" }]
         }
+    }
+}
+
+test "without the shell's parts there is no Devices page: not by name, not in search" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        assert at("devices", mut d).page == "appearance"
+        let s = at("appearance", mut d)
+        s.query = "transfer"
+        for i in s.found(d) { assert ENTRIES[i].page != "devices" }
+        s.shell_there = true
+        assert s.found(d).find_index { i => ENTRIES[i].page == "devices" } is .Some(_)
+        s.on(.Page { id: "devices" }, mut d)
+        assert s.page == "devices"
+    }
+}
+test "without the shell's parts there is no switch for daily tips, which are not shown" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        for regular in [false, true] {
+            let s = at("mail-preferences", mut d)
+            if regular { d.set(.Settings, "settingsAdvanced", jbool(false)) }
+            assert page_of(s, d).item("tips.setting.label") is .None
+            s.query = "tip"
+            for i in s.found(d) { assert ENTRIES[i].label != "tips.setting.label" }
+            s.shell_there = true
+            assert page_of(s, d).item("tips.setting.label") is .Some(_)
+        }
+    }
+}
+test "without the shell's parts no sound is offered and no second window to write in" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.mac = true
+        let preview = t(d, "settings.notifications.previewSound")
+        for regular in [false, true] {
+            let s = at("mail-preferences", mut d)
+            if regular { d.set(.Settings, "settingsAdvanced", jbool(false)) }
+            assert !page_of(s, d).text().contains(preview)
+            if !regular { s.on(.Section { id: "notifications" }, mut d); assert !page_of(s, d).text().contains(preview); s.on(.Section { id: "behavior" }, mut d) }
+            assert page_of(s, d).item("settings.behavior.composeOpen.title") is .None
+            s.shell_there = true
+            if !regular { assert page_of(s, d).item("settings.behavior.composeOpen.title") is .Some(_) }
+        }
+    }
+}
+
+fn shown(mut d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in d.take() { if o is .Say(x) { if x is .PageShown { page, spot } { out.push("$page $spot") } } }
+    out
+}
+test "Cleanup has its settings behind the header's button, and the search goes there" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "settingsAdvanced", jbool(true))
+        let s = State {}
+        s.hear(.Said(.Settings { page: "cleanup", spot: "" }), mut d)
+        assert !s.config
+        let _ = d.take()
+        s.on(.Config { on: true }, mut d)
+        assert shown(mut d) == ["cleanup config"] && s.title(d) == "Email Cleanup Settings"
+        s.on(.Config { on: false }, mut d)
+        assert shown(mut d) == ["cleanup main"] && s.title(d) == "Email Cleanup"
+        s.on(.Config { on: true }, mut d)
+        s.on(.Page { id: "security" }, mut d)
+        assert !s.config
+        let _ = d.take()
+        s.on(.Result { at: search(d.words, "custom categories")[0] }, mut d)
+        assert s.config && shown(mut d).contains("cleanup config")
     }
 }

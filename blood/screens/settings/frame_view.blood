@@ -117,7 +117,7 @@ fn nav<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, 
     let section = ""
     for i in 0..(if tier { ADVANCED_NAV.len() } else { REGULAR_NAV.len() }) {
         let n = if tier { ADVANCED_NAV[i].clone() } else { REGULAR_NAV[i].clone() }
-        if n.section == "" { continue }
+        if n.section == "" || !s.offers(n.id) { continue }
         if n.section != section {
             section = n.section.clone()
             controls.nav_heading(mut v, d.c, "h.${section}", d.words.t(section))
@@ -161,7 +161,7 @@ fn tag<M>(mut v: ui.View<M>, c: looks.Colors, label: str) {
 
 fn results<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, send: |move Msg| -> M) {
     let c = d.c
-    let found = search(d.words, s.query)
+    let found = s.found(d)
     let n = found.len()
     controls.nav_heading(mut v, c, "count", d.words.tv("settings.navigation.results", [("count", .Count(n.to_i64()))]))
     let tier = s.tier(d)
@@ -224,7 +224,8 @@ fn State.title(s: State, d: frame.Desk) -> str {
     if !s.advanced(d) && s.page == "mail-preferences" { return d.words.t("settings.mode.mail") }
     let host = host_of(s.page)
     let id: str = if host != "" { host } else { s.page.clone() }
-    if entry_of(id) is .Some(def) { d.words.t(def.label) } else { "" }
+    let name: str = if entry_of(id) is .Some(def) { d.words.t(def.label) } else { "" }
+    if s.config { d.words.tv("settingsPage.tabSettings", [("tab", .Text(name))]) } else { name }
 }
 
 /// Where the person is, for the bubble: the page and its section.
@@ -333,16 +334,23 @@ fn header<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Des
     let def = tab(s.page)
     let about = if s.advanced(d) && host == "" { if def is .Some(t) { t.about.clone() } else { "" } } else { "" }
     v.row("header", ui.Box { w: looks.pt(w), h: looks.pt(if about != "" { if d.mac { 74.0 } else { 74.5 } } else { 71.0 }), gap: 12.0, align: .Center, justify: .SpaceBetween, style: pad }) { mut v =>
+        if s.config { head_button(mut v, c, "back", looks.ICON_CHEVRON_LEFT, d.words.t("common.back"), send(.Config { on: false })) }
         v.col("title", ui.Box { w: .Fill, gap: if about != "" { 3.0 } else { 0.0 } }) { mut v =>
             controls.text_line(mut v, "label", s.title(d), c.ink, 20.0, 28.0, looks.TITLE, .Fill)
             v.describe_heading()
             if about != "" { controls.text_line(mut v, "about", d.words.t(about), c.muted, 13.0, lined(d.mac, 19.5), looks.REGULAR) }
         }
-        v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+        v.row("buttons", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            own_settings(mut v, s, d, send)
             if d.stand != .Own { head_button(mut v, c, "minimize", looks.ICON_MINUS, d.words.t("settingsPage.minimize"), send(.Minimize)) }
             head_button(mut v, c, "close", looks.ICON_X, d.words.t("common.close"), send(.Close))
         }
     }
+}
+/// Cleanup keeps its settings behind the page's own button, as in today's header.
+fn own_settings<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, send: |move Msg| -> M) {
+    if s.page != "cleanup" || s.config { return }
+    controls.button(mut v, d.c, "own-settings", d.words.t("settingsPage.settings"), controls.Button { kind: .Secondary, size: .Sm, icon: looks.ICON_SETTINGS, ground: .Some(d.c.bg) }, send(.Config { on: true }))
 }
 
 /// An icon button of the header: as `controls.icon_button`, with today's larger icon.
@@ -478,7 +486,9 @@ fn narrow_head<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: fram
             controls.text_line(mut v, "label", advanced, c.ink, 13.0, lined(d.mac, 19.5), looks.REGULAR)
             controls.switch(mut v, c, "advanced", advanced, tier, send(.Advanced { on: !tier }), controls.State { ground: .Some(c.bg) })
         }
-        v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+        v.row("buttons", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            if s.config { head_button(mut v, c, "back", looks.ICON_CHEVRON_LEFT, d.words.t("common.back"), send(.Config { on: false })) }
+            own_settings(mut v, s, d, send)
             if d.stand != .Own { head_button(mut v, c, "minimize", looks.ICON_MINUS, d.words.t("settingsPage.minimize"), send(.Minimize)) }
             head_button(mut v, c, "close", looks.ICON_X, d.words.t("common.close"), send(.Close))
         }

@@ -382,3 +382,17 @@ test "a password the keychain refused is told once, steps aside for the locks, a
         assert !s.says_refused() && taken(mut d) == ["call keychain.retry {}", "call accounts {}"]
     }
 }
+
+fn told(mut d: frame.Desk) -> u64 { let n = 0u64; for o in d.take() { if o is .Say(x) { if x == .SettingsChanged { n += 1 } } }; n }
+test "Premium coming or going is told to the other screens, and only then" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.premium_from(true, mut d)
+        assert d.premium && told(mut d) == 1
+        s.premium_from(true, mut d)
+        assert told(mut d) == 0
+        s.premium_from(false, mut d)
+        assert !d.premium && told(mut d) == 1
+    }
+}

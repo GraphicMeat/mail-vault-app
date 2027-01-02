@@ -163,7 +163,7 @@ fn State.notifications_page(s: State, d: frame.Desk) -> Page {
     if on {
         items.push(formed(toggle(d, "settings.notifications.showEmailPreview", "settings.notifications.showSenderSubjectNotifications", "notificationSettings.showPreview", true), .Big))
         // The sound of today is a Mac's; elsewhere the system makes its own.
-        if d.mac {
+        if d.mac && s.shell_there {
             let choice = Item { id: "notify.sound", ..formed(sound_item(d), .Bare) }
             let line: Vec<Bit> = [row_of(Lay { gap: 8.0, align: .Center }, [set(choice), s.sound_button(d, 16.0)])]
             let sound = Item { help: t(d, "settings.notifications.newEmailSoundHint"), set: "", control: .Drawn { of: line }, more: s.sound_failed(d), ..formed(sound_item(d), .BigStacked) }

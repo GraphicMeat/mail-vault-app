@@ -1,0 +1,171 @@
+/// Cleanup's own settings: today's `AISettings.jsx`. The rules learnt from corrections, which the daemon keeps by
+/// account, and the person's own categories.
+namespace people
+
+@derive(Eq)
+pub enum RMsg {
+    /// Opens a rule to change it, or shuts it.
+    Open(str)
+    /// A typed field: of the open rule, the new category's name, or of its rule.
+    Field { key: str, value: str }
+    Name(str)
+    ActionAt(ui.Id)
+    Save
+    Delete(str)
+    Export
+    Import
+    Dismiss
+    Remove(str)
+    WithRule
+    Add
+    Upgrade
+    Everything
+}
+
+pub struct Rules {
+    pub account: str = ""
+    pub list: Vec<std.json.Value> = []
+    /// `learning.stats`; nothing until it answered.
+    pub stats: std.json.Value = .Null
+    pub error: str = ""
+    pub editing: str = ""
+    form: std.Map<str, str> = std.Map.new()
+    pub name: str = ""
+    pub with_rule: bool = false
+    fresh: std.Map<str, str> = std.Map.new()
+    serial: u64 = 0
+}
+const PATTERN: [str; 4] = ["fromDomain", "fromAddress", "subjectContains", "bodyContains"]
+const NEW_PATTERN: [(str, str); 3] = [("newDomain", "fromDomain"), ("newAddress", "fromAddress"), ("newSubject", "subjectContains")]
+
+pub fn field_of(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+/// `v` with `key` set, its other fields kept.
+fn set_in(v: std.json.Value, key: str, to: str) -> std.json.Value {
+    let parts: Vec<(str, str)> = []
+    let found = false
+    if v is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            if k == key { found = true; parts.push((k.clone(), to.clone())) } else { parts.push((k.clone(), field_of(v, k).encode())) }
+        }
+    }
+    if !found { parts.push((key.clone(), to.clone())) }
+    std.json.Value.parse(obj(parts.view_of())) ?? .Null
+}
+fn Rules.account_obj(r: Rules) -> str { obj([("accountId", j(r.account))]) }
+pub fn Rules.load(mut r: Rules, mut d: frame.Desk) {
+    let account = cleanup_account(d)
+    if account != r.account { r.list = []; r.stats = .Null; r.editing = ""; r.error = ""; r.account = account }
+    if r.account == "" || !d.premium { return }
+    r.serial += 1
+    d.call(.People, "clean.rules.${r.serial}", client.Method.LEARNING_RULES, r.account_obj())
+    d.call(.People, "clean.stats.${r.serial}", client.Method.LEARNING_STATS, r.account_obj())
+}
+fn Rules.rule(r: Rules, id: str) -> Option<std.json.Value> {
+    for x in r.list { if text_of(x, "id") == id { return .Some(x.clone()) } }
+    .None
+}
+fn Rules.typed(r: Rules, key: str) -> str { r.form.get(key) ?? "" }
+fn Rules.new_typed(r: Rules, key: str) -> str { r.fresh.get(key) ?? "" }
+fn Rules.save_rule(r: Rules, mut d: frame.Desk, tag: str, rule: str) { d.call(.People, "clean.$tag", client.Method.LEARNING_SAVE_RULE, obj([("accountId", j(r.account)), ("rule", rule.clone())])) }
+/// The categories of one's own, as they are kept.
+pub fn own_categories(d: frame.Desk) -> Vec<str> {
+    let all = d.pref("customCategories")
+    let out: Vec<str> = []
+    for i in 0..all.len() { let x = (all.at(i) ?? .Null).as_str() ?? ""; if x != "" { out.push(x.clone()) } }
+    out
+}
+fn keep_categories(mut d: frame.Desk, of: Vec<str>) { d.set(.People, "customCategories", std.json.Value.parse(js(of.view_of())) ?? .Null) }
+
+pub fn Rules.on(mut r: Rules, move m: RMsg, mut d: frame.Desk) {
+    match move m {
+        .Open(id) => {
+            if r.editing == id { r.editing = ""; return }
+            let .Some(x) = r.rule(id) else { return }
+            r.editing = id.clone()
+            r.form = std.Map.new()
+            let pattern = field_of(x, "pattern")
+            for k in PATTERN { r.form.insert(k.clone(), text_of(pattern, k)) }
+            for k in ["category", "action"] { r.form.insert(k.clone(), text_of(x, k)) }
+        }
+        .Field { key, value } => if key.starts_with("new") { r.fresh.insert(key.clone(), value.clone()) } else { r.form.insert(key.clone(), value.clone()) }
+        .Name(text) => r.name = text.clone()
+        .ActionAt(at) => {
+            let of: Vec<(str, str)> = [("keep", d.words.t("settings.ai.keep")), ("archive", d.words.t("common.archive")), ("delete-from-server", d.words.t("common.delete")), ("review", d.words.t("settings.ai.review"))]
+            menu(mut d, "clean-rule-action", d.words.t("settings.ai.action"), at, of.view_of(), r.typed("action"))
+        }
+        .Save => {
+            let .Some(x) = r.rule(r.editing) else { return }
+            let pattern: Vec<(str, str)> = []
+            for k in PATTERN { let v = r.typed(k); if v != "" { pattern.push((k.clone(), j(v))) } }
+            let rule = set_in(x, "pattern", obj(pattern.view_of()))
+            for k in ["category", "action"] { let v = r.typed(k); if v != "" { rule = set_in(rule, k, j(v)) } }
+            r.save_rule(mut d, "saved", rule.encode())
+        }
+        .Delete(id) => d.call(.People, "clean.deleted.$id", client.Method.LEARNING_DELETE_RULE, obj([("accountId", j(r.account)), ("ruleId", j(id))]))
+        .Export => if r.account != "" { d.call(.People, "clean.exported", client.Method.LEARNING_EXPORT, r.account_obj()) }
+        .Import => d.orders.push(.PickFiles { who: .People, tag: "clean.import", folders: false, many: false, kinds: [".json"] })
+        .Dismiss => r.error = ""
+        .Remove(name) => { let out: Vec<str> = []; for x in own_categories(d) { if x != name { out.push(x.clone()) } }; keep_categories(mut d, out) }
+        .WithRule => r.with_rule = !r.with_rule
+        .Add => r.add(mut d)
+        .Upgrade => d.say(.Premium { feature: "cleanup" })
+        .Everything => d.orders.push(.Link { url: "https://mailvaultapp.com/features.html#premium" })
+    }
+}
+/// The name joins the categories; with a sender or a subject beside it, a rule sorts such mail into it.
+fn Rules.add(mut r: Rules, mut d: frame.Desk) {
+    let name = std.text.trim(r.name).clone()
+    if name == "" { return }
+    let all = own_categories(d)
+    if !all.contains(name) { all.push(name.clone()); keep_categories(mut d, all) }
+    let pattern: Vec<(str, str)> = []
+    for (key, field) in NEW_PATTERN { let v = r.new_typed(key); if v != "" { pattern.push((field.clone(), j(v))) } }
+    if !pattern.is_empty() && r.account != "" {
+        let now = d.now.at
+        let made = "${day_name(now / 86400)}T${two(now % 86400 / 3600)}:${two(now % 3600 / 60)}:${two(now % 60)}.000Z"
+        r.save_rule(mut d, "added", obj([("id", j("r-${now * 1000}")), ("type", j("sender-action")), ("pattern", obj(pattern.view_of())), ("category", j(name.lower())), ("action", j("review")), ("confidence", "0.95"), ("source", j("manual")), ("createdAt", j(made))]))
+    }
+    r.name = ""; r.with_rule = false; r.fresh = std.Map.new()
+}
+/// What the daemon refused, in the words it names.
+fn refusal(d: frame.Desk, v: std.json.Value) -> str {
+    let key = text_of(v, "errorKey")
+    let of = field_of(v, "errorParams")
+    let domain = text_of(of, "domain")
+    if key == "" { "" } else if domain != "" { d.words.tv(key, [("domain", .Text(domain.clone()))]) } else { d.words.t(key) }
+}
+pub fn Rules.answer(mut r: Rules, mut d: frame.Desk, kind: str, n: str, move result: Result<str, client.CallError>) {
+    let v = match result { .Ok(text) => std.json.Value.parse(text) ?? std.json.Value.Null, .Err(_) => std.json.Value.Null }
+    let failed = result is .Err(_)
+    match kind {
+        "rules" => if n == "${r.serial}" { r.list = []; for i in 0..v.len() { r.list.push(v.at(i) ?? .Null) } }
+        "stats" => if n == "${r.serial}" { r.stats = v }
+        "saved" | "added" => {
+            if failed { return }
+            if field_of(v, "saved").as_bool() == .Some(false) { r.error = refusal(d, v); return }
+            if kind == "saved" { r.editing = "" } else { d.call(.People, "clean.reclassified", client.Method.CLASSIFICATION_RECLASSIFY_ALL, r.account_obj()) }
+            r.load(mut d)
+        }
+        "deleted" => if !failed { let out: Vec<std.json.Value> = []; for x in r.list { if text_of(x, "id") != n { out.push(x.clone()) } }; r.list = out }
+        "exported" => {
+            let text = text_of(v, "json")
+            if failed || d.downloads == "" { r.error = d.words.t("settings.ai.exportRulesFailed"); return }
+            d.orders.push(.WriteFile { path: "${d.downloads}/mailvault-rules-${day_name(d.now.at / 86400)}.json", bytes: std.bytes.Bytes.from_vec(std.bytes.of_str(text).view_of().to_vec()) })
+        }
+        "imported" => {
+            if failed { r.error = d.words.t("settings.ai.importRulesFailed"); return }
+            r.error = refusal(d, v)
+            if field_of(v, "valid").as_bool() == .Some(true) { r.load(mut d) }
+        }
+        _ => {}
+    }
+}
+/// The picked rules file: read here, checked and added by the daemon.
+pub fn Rules.file(mut r: Rules, mut d: frame.Desk, move bytes: Option<std.bytes.Bytes>) {
+    let .Some(b) = move bytes else { r.error = d.words.t("settings.ai.importRulesFailed"); return }
+    let text = b.to_str() catch { _ => "" }
+    let data: std.json.Value = .Null
+    try { data = std.json.Value.parse(text)? } catch { e => { r.error = d.words.tv("svc.ruleExporter.parseError", [("e", .Text("$e"))]); return } }
+    d.call(.People, "clean.imported", client.Method.LEARNING_IMPORT, obj([("accountId", j(r.account)), ("data", data.encode())]))
+}

@@ -222,9 +222,12 @@ fn vault_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
         }
         v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             small_btn(mut v, c, "show", w.t("common.openFolder"), looks.ICON_EXTERNAL_LINK, c.surface, .Place(.Show), busy || missing || vault_path(s) == "")
-            small_btn(mut v, c, "move", w.t("settings.storage.moveMailAnotherFolder"), looks.ICON_FOLDER_OPEN, c.surface, .Place(.Move), busy, p.busy == "move")
-            small_btn(mut v, c, "adopt", w.t("settings.mailLocation.useExistingFolder"), "", c.surface, .Place(.Adopt), busy)
-            if custom { quiet_btn(mut v, c, "reset", w.t("common.resetToDefault"), c.surface, .Place(.AskReset), busy) }
+            // Only today's shell holds the leave for a folder outside the sandbox.
+            if s.shell_there {
+                small_btn(mut v, c, "move", w.t("settings.storage.moveMailAnotherFolder"), looks.ICON_FOLDER_OPEN, c.surface, .Place(.Move), busy, p.busy == "move")
+                small_btn(mut v, c, "adopt", w.t("settings.mailLocation.useExistingFolder"), "", c.surface, .Place(.Adopt), busy)
+                if custom { quiet_btn(mut v, c, "reset", w.t("common.resetToDefault"), c.surface, .Place(.AskReset), busy) }
+            }
         }
         if missing {
             let why = text_of(at, "lastError")
@@ -263,6 +266,7 @@ fn drive_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
     let w = d.words
     let drive = drive_of(d)
     let state = text_of(drive, "status")
+    if !s.shell_there && drive.is_null() { return }
     card(mut v, c, "drive", looks.ICON_HARD_DRIVE, w.t("settings.backup.config.scopeStorageHeading"), 16.0) { mut v =>
         para(mut v, "about", w.t("settings.backup.config.scopeIntro"), c.muted, 14.0)
         let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), pad: ui.Insets.all(12.0) })
@@ -277,7 +281,7 @@ fn drive_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
             space(mut v, "g2", 8.0)
             para(mut v, "hint", w.t("settings.backup.config.storageHint"), c.muted, 12.0)
             space(mut v, "g3", 8.0)
-            if !d.premium { drive_locked(mut v, d, drive); return }
+            if !d.premium { drive_locked(mut v, d, drive, s.shell_there); return }
             drive_row(mut v, s, d, drive)
             if state == "ready" {
                 space(mut v, "g4", 8.0)
@@ -310,8 +314,10 @@ fn drive_row(mut v: ui.View<Msg>, s: State, d: frame.Desk, drive: std.json.Value
     v.row("row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         path_box(mut v, c, "path", if set { text_of(drive, "displayPath") } else if own != "" { w.tv("settings.backup.config.maildirAppOnly", [("defaultBackupPath", .Text(own))]) } else { w.t(if s.store.vault.is_null() && !s.store.vault_unknown { "chat.bubble.loading" } else { "settings.backup.config.unavailable" }) }, w.t("settings.backup.config.storageLabel"))
         if drive_folder(s, d) != "" { small_btn(mut v, c, "show", w.t("common.openFolder"), looks.ICON_EXTERNAL_LINK, c.surface, .Place(.ShowDrive)) }
-        small_btn(mut v, c, "choose", w.t(if set { "settings.backup.config.change" } else { "settings.backup.config.chooseFolder" }), "", c.surface, .Place(.Choose))
-        if set { quiet_btn(mut v, c, "forget", w.t("common.reset"), c.surface, .Place(.ForgetDrive)) }
+        if s.shell_there {
+            small_btn(mut v, c, "choose", w.t(if set { "settings.backup.config.change" } else { "settings.backup.config.chooseFolder" }), "", c.surface, .Place(.Choose))
+            if set { quiet_btn(mut v, c, "forget", w.t("common.reset"), c.surface, .Place(.ForgetDrive)) }
+        }
     }
     if set {
         space(mut v, "over-state", 8.0)
@@ -319,7 +325,7 @@ fn drive_row(mut v: ui.View<Msg>, s: State, d: frame.Desk, drive: std.json.Value
             if p.checking { pill(mut v, "checking", w.t("settings.backup.config.verifying"), c.muted, c.surface, true); return }
             let (rgb, bg) = match state { "ready" => (c.success, c.success_tint), "needs_reauth" => (c.warning, c.warning_tint), _ => (c.danger, c.danger_tint) }
             pill(mut v, "is", match state { "ready" => w.t("settings.backup.config.ready"), "needs_reauth" => w.t("settings.backup.config.needsReauthorization"), "unavailable" => w.t("settings.backup.config.unavailable"), "invalid" => w.t("settings.backup.config.accessDenied"), _ => state.clone() }, rgb, bg)
-            if state == "needs_reauth" { v.row("again-in", ui.Box { w: .Hug, pad: sides(8.0, 0.0) }) { mut v => text_link(mut v, c, "again", w.t("settings.backup.config.reauthorize"), 12.0, .Place(.Choose)) } }
+            if state == "needs_reauth" && s.shell_there { v.row("again-in", ui.Box { w: .Hug, pad: sides(8.0, 0.0) }) { mut v => text_link(mut v, c, "again", w.t("settings.backup.config.reauthorize"), 12.0, .Place(.Choose)) } }
         }
         v.describe_live_polite()
     }
@@ -338,7 +344,7 @@ pub fn text_link(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, size
     v.on_click(move msg)
 }
 /// Without Premium: what the drive would be, or, with one set, that its copies are paused and stay. It can always be removed.
-fn drive_locked(mut v: ui.View<Msg>, d: frame.Desk, drive: std.json.Value) {
+fn drive_locked(mut v: ui.View<Msg>, d: frame.Desk, drive: std.json.Value, removes: bool) {
     let c = d.c
     let w = d.words
     let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(13.0) })
@@ -352,7 +358,7 @@ fn drive_locked(mut v: ui.View<Msg>, d: frame.Desk, drive: std.json.Value) {
         } else {
             v.row("row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 line(mut v, "path", text_of(drive, "displayPath"), c.ink, 12.0, looks.MONO, .Fill)
-                quiet_btn(mut v, c, "forget", w.t("settings.backup.config.removeExternalBackupLocation"), c.bg, .Place(.ForgetDrive), false, 24.0)
+                if removes { quiet_btn(mut v, c, "forget", w.t("settings.backup.config.removeExternalBackupLocation"), c.bg, .Place(.ForgetDrive), false, 24.0) }
             }
             para(mut v, "about", w.t("settings.backup.config.externalPausedFree"), c.muted, 12.0)
         }

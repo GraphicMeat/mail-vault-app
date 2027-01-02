@@ -154,6 +154,9 @@ fn State.event(mut s: State, topic: client.Topic, p: std.json.Value, mut d: fram
 }
 /// The daemon is there, or there again: what this screen shows may be old.
 fn State.fresh(mut s: State, mut d: frame.Desk) {
+    // Told after every screen has heard of the start: whether there is Premium is another's to say.
+    s.index.told = ""
+    d.after(.Storage, "index.push", 0)
     s.abd_fresh(mut d)
     s.load_jobs(mut d)
     s.load_banners(mut d)
@@ -169,6 +172,7 @@ fn State.fresh(mut s: State, mut d: frame.Desk) {
 }
 fn State.due(mut s: State, tag: str, mut d: frame.Desk) {
     match tag {
+        "index.push" => s.push_index(mut d)
         "clean.forget" => s.clean.result = ""
         "clean.poll" => if s.clean.running { d.call(.Storage, "clean.status", client.Method.CLEANUP_STATUS, "{}") }
         "usage.dark" => { s.usage.lit = ""; s.point = "" }
@@ -181,6 +185,7 @@ fn State.due(mut s: State, tag: str, mut d: frame.Desk) {
 fn State.said(mut s: State, move say: frame.Say, mut d: frame.Desk) {
     match move say {
         .PageShown { page, spot } => if page == "" { s.save_years(mut d); s.commit(mut d); s.leave_port(mut d); s.page = ""; s.mig_card(mut d) } else if frame.page_owner(page) is .Storage { if page == "backup" && spot != "" { s.tab = tab_of(spot); s.point_at(spot, mut d) }; if page == "time-capsule" { s.leave_port(mut d); s.page = page.clone(); s.open_caps(mut d, spot); s.mig_card(mut d) } else { s.open(page, mut d) }; if page == "data-usage" && spot != "" { s.light(spot, mut d) } } else { s.leave_port(mut d); s.page = ""; s.mig_card(mut d) }
+        .SettingsChanged => s.push_index(mut d)
         .Backup { account } => d.say(.Settings { page: "backup", spot: "schedule:$account" })
         .Restore { account } => s.ask_restore(account, mut d)
         .PlaceChanged => s.rest_look(mut d)
