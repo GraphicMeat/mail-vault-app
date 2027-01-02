@@ -4543,6 +4543,7 @@
   "settings.billing.thisDeviceParen": "（此设备）",
   "settings.billing.unknownDevice": "未知设备",
   "settings.billing.replacedDevice": "已替换设备“{{device}}”以腾出名额。",
+  "settings.billing.alreadySubscribed": "此地址已有高级版，因此没有扣款。请用我们通过邮件发送的验证码登录。",
   "settings.billing.noLongerActive": "MailVault 高级版已失效",
   "settings.billing.portalFailed": "无法打开账单门户。",
   "settings.billing.seatNotReleased": "无法释放设备名额。在订阅同步之前，此设备可能仍计入你的设备上限。",

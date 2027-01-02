@@ -152,7 +152,8 @@ export async function createPortalSession(customerId, email) {
 
 /**
  * Fetch subscription status + optionally register the current client in one call.
- * Pass register: true to combine status check + client registration (saves a round trip).
+ * `register: true` takes a seat for this device, so only right after a sign-in: a refresh that
+ * registered could bring back a device the user removed.
  */
 export async function fetchSubscriptionStatus({ customerId, email, clientId, register, clientName, platform, appVersion, osVersion }) {
   if (import.meta.env.ARIA_PHONE) return (await import('../preview/billing')).fetchSubscriptionStatus();
@@ -160,13 +161,11 @@ export async function fetchSubscriptionStatus({ customerId, email, clientId, reg
   if (customerId) params.set('customerId', customerId);
   else if (email) params.set('email', email);
   if (clientId) params.set('clientId', clientId);
-  if (register) {
-    params.set('register', '1');
-    if (clientName) params.set('clientName', clientName);
-    if (platform) params.set('platform', platform);
-    if (appVersion) params.set('appVersion', appVersion);
-    if (osVersion) params.set('osVersion', osVersion);
-  }
+  if (register) params.set('register', '1');
+  if (clientName) params.set('clientName', clientName);
+  if (platform) params.set('platform', platform);
+  if (appVersion) params.set('appVersion', appVersion);
+  if (osVersion) params.set('osVersion', osVersion);
   return billingFetch(`/api/billing/subscription-status?${params.toString()}`);
 }
 

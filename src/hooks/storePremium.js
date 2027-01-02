@@ -3,6 +3,8 @@
 // src-daemon/src/handlers/premium.rs); the phone's own way is preview/billing.js.
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
 import { hasPremiumAccess, useSettingsStore as settings } from '../stores/settingsStore';
+import { notify } from '../stores/focusStore';
+import { t } from '../i18n/index.js';
 import { fetchSubscriptionStatus, getClientInfo } from '../services/billingApi';
 import { storeProfile } from '../services/storeBilling';
 
@@ -54,6 +56,30 @@ export async function refreshWebsitePlan() {
 export async function checkPremium() {
   if (import.meta.env.ARIA_PHONE) return (await import('../preview/billing')).refreshPremium();
   await Promise.all([refreshStorePremium({ now: true }), refreshWebsitePlan()]);
+}
+
+/**
+ * The website build: the plan asked again from the start and on a return to the app, as it can end
+ * without Billing ever being opened. Offline changes nothing. The Mac App Store build asks in
+ * `watchStorePremium`, the phone in its engine.
+ */
+export function watchWebsitePlan() {
+  if (IS_APPSTORE_BUILD || import.meta.env.ARIA_PHONE) return () => {};
+  let askedAt = 0;
+  const ask = async () => {
+    if (!settings.persist.hasHydrated() || Date.now() - askedAt < EVERY) return;
+    askedAt = Date.now();
+    const had = hasPremiumAccess(settings.getState().billingProfile);
+    await refreshWebsitePlan();
+    if (had && !hasPremiumAccess(settings.getState().billingProfile)) {
+      notify(t('settings.billing.noLongerActive'), t('settings.billing.premiumAccessEndedDevice2'));
+    }
+  };
+  const onFocus = () => { void ask(); };
+  window.addEventListener('focus', onFocus);
+  const off = settings.persist.onFinishHydration(onFocus);
+  onFocus();
+  return () => { window.removeEventListener('focus', onFocus); off(); };
 }
 
 /** From the app's start: Premium as the store has it, each renewal, and again on a return. */

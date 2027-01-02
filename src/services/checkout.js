@@ -10,7 +10,8 @@ import { t } from '../i18n/index.js';
  * Check Status that follows the purchase finds it.
  *
  * Never throws: `{ ok: true }` or `{ ok: false, error }` with a message a
- * person can read, or at worst a bare API code the caller words itself.
+ * person can read, or at worst a bare API code the caller words itself. `code: 'already_subscribed'`:
+ * nothing was sold, this address has a running subscription to sign in to.
  */
 export async function startCheckout({ email, planId }) {
   const address = String(email || '').trim().toLowerCase();
@@ -23,6 +24,6 @@ export async function startCheckout({ email, planId }) {
     useSettingsStore.getState().noteCheckoutOpened();
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: e?.message || t('svc.checkout.failed') };
+    return { ok: false, code: e?.code, error: e?.message || t('svc.checkout.failed') };
   }
 }

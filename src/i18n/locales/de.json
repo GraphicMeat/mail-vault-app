@@ -4543,6 +4543,7 @@
   "settings.billing.thisDeviceParen": "(dieses Gerät)",
   "settings.billing.unknownDevice": "Unbekanntes Gerät",
   "settings.billing.replacedDevice": "Gerät „{{device}}“ wurde ersetzt, um Platz zu schaffen.",
+  "settings.billing.alreadySubscribed": "Diese Adresse hat bereits Premium, es wurde nichts berechnet. Melde dich mit dem Code an, den wir dir per E-Mail senden.",
   "settings.billing.noLongerActive": "MailVault Premium ist nicht mehr aktiv",
   "settings.billing.portalFailed": "Das Abrechnungsportal konnte nicht geöffnet werden.",
   "settings.billing.seatNotReleased": "Der Geräteplatz konnte nicht freigegeben werden. Dieses Gerät zählt möglicherweise weiter zu deinem Limit, bis das Abo synchronisiert ist.",
