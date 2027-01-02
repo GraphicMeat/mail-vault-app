@@ -316,7 +316,7 @@ The shell does no mail work: the daemon owns the network, the vault and every lo
 - Target triple: `x86_64-pc-windows-msvc`.
 - The daemon sidecar must be named `mailvault-daemon-x86_64-pc-windows-msvc.exe` in `src-tauri/binaries/` — Tauri appends the target triple to the `externalBin` name itself.
 - Bundle target is `nsis` (see `tauri.conf.json`'s `bundle.targets`).
-- Releases build and sign the installer in `.github/workflows/build-windows.yml` (Azure signing through `scripts/windows-sign-setup.ps1`; `certificateThumbprint` stays `null` in `tauri.conf.json`). CI tests only the `mailvault-render` crate on Windows.
+- Releases build and sign the installer in `.github/workflows/build-windows.yml` (Azure signing through `scripts/windows-sign-setup.ps1`; `certificateThumbprint` stays `null` in `tauri.conf.json`).
 - A vault written on macOS or Linux uses `:` in its `.eml` filenames (colon is valid on those filesystems) and **cannot be opened on Windows at all**, where `:` is an illegal filename character. Copying a vault across is a one-way trip from Windows to unix, never the other way.
 - Cross-compiling from macOS to check Windows compiles (proves compilation only, nothing about runtime behavior):
   ```bash

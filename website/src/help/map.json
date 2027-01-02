@@ -67,7 +67,7 @@
       { "slug": "appearance", "title": "Change how it looks", "line": "Colors, text size and layout", "features": ["folderLayout"] },
       { "slug": "keyboard-shortcuts", "title": "Use the keyboard", "line": "Every shortcut, and how to change it", "features": ["shortcuts"] },
       { "slug": "settings", "title": "Look up a setting", "line": "All settings in one table", "features": ["settings"] },
-      { "slug": "troubleshooting", "title": "Fix a problem", "line": "Common messages, logs and bug reports", "features": ["bugReport", "desktopShell", "blitz"] }
+      { "slug": "troubleshooting", "title": "Fix a problem", "line": "Common messages, logs and bug reports", "features": ["bugReport", "desktopShell"] }
     ] }
   ]
 }
