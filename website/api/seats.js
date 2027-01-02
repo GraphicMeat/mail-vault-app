@@ -56,6 +56,8 @@ async function claimSeat(pool, billingCustomerId, client, now = Date.now()) {
     const signedIn = !!customer?.signin_at && now - Number(customer.signin_at) < SIGNIN_NOTE_MS;
     if (seat && !seat.revoked_at) {
       await touchSeat(conn, billingCustomerId, client);
+      // Used up too, or a device removed earlier could come back on this one's sign-in.
+      await conn.execute('UPDATE billing_customers SET signin_at = NULL WHERE id = ?', [billingCustomerId]);
     } else if (!seat || signedIn) {
       const active = await getActiveClients(conn, billingCustomerId);
       if (active.length >= CLIENT_LIMIT) {

@@ -52,6 +52,12 @@ describe('GET /api/billing/pricing body', () => {
     expect(body('gbp').plans.map((p) => p.formattedAmount)).toEqual(['£3.50', '£21']);
   });
 
+  it('says that the trial is for new customers when nobody known asked', () => {
+    const plan = (trialForNew) => pricing.pricingBody(pricing.resolvePricing('usd'), { trialDays: 14, trialEligible: true, trialForNew }).plans[1];
+    expect(plan(true)).toMatchObject({ trialEligible: true, trialForNew: true });
+    expect(plan(false)).not.toHaveProperty('trialForNew');
+  });
+
   it('gives adaptive-currency visitors the EUR base, standard price included', () => {
     const b = body(undefined, 'JP');
     expect(b).toMatchObject({ currency: 'eur', pricingMode: 'adaptive', presentmentCurrency: 'jpy' });

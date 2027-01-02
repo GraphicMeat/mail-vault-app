@@ -13,11 +13,42 @@ const CUSTOMER_ID_REQUIRED = {
   message: 'Sign in with the code we email you. If this keeps happening, update MailVault.',
 };
 
-/** The customer row for `customerId`, or undefined. Never looks a customer up by email. */
+// What an app holds as `customerId` is the Stripe customer id, or for some a key made here (signinKey).
+const PROVEN = /^key_[a-f0-9]{48}$/;
+
+/**
+ * The customer row for `customerId`, or undefined. Never looks a customer up by email. `proven`: the
+ * key was given for a mail that was read, so its holder owns the address.
+ */
 async function findCustomer(db, customerId) {
   if (typeof customerId !== 'string' || !customerId) return undefined;
+  if (PROVEN.test(customerId)) {
+    const [rows] = await db.execute('SELECT * FROM billing_customers WHERE proven_key = ?', [customerId]);
+    return rows[0] && { ...rows[0], proven: true };
+  }
   const [rows] = await db.execute('SELECT * FROM billing_customers WHERE stripe_customer_id = ?', [customerId]);
   return rows[0];
+}
+
+/**
+ * What to hand the app that just proved this customer's address by mail: the Stripe customer id. Where a
+ * website buyer got that id without proving the address, and another purchase hangs on the row, it is a
+ * key of its own, as only the owner may manage that purchase (portalCustomer). Never fails the sign-in.
+ */
+async function signinKey(db, stripeCustomerId) {
+  try {
+    const read = async () => (await db.execute(
+      'SELECT id, proven_key FROM billing_customers c WHERE stripe_customer_id = ? AND key_from_checkout = 1 '
+      + 'AND EXISTS (SELECT 1 FROM billing_customer_aliases a WHERE a.billing_customer_id = c.id)', [stripeCustomerId]))[0][0];
+    const row = await read();
+    if (!row) return stripeCustomerId;
+    if (row.proven_key) return row.proven_key;
+    await db.execute('UPDATE billing_customers SET proven_key = ? WHERE id = ? AND proven_key IS NULL', [`key_${crypto.randomBytes(24).toString('hex')}`, row.id]);
+    return (await read())?.proven_key || stripeCustomerId;
+  } catch (err) {
+    console.error('[billing] sign-in key not made:', err.code || err.message);
+    return stripeCustomerId;
+  }
 }
 
 // The last desktop release without the code sign-in screen. It names itself by address alone,
@@ -89,6 +120,6 @@ function adminAuthorized(provided, expected) {
 }
 
 module.exports = {
-  findCustomer, findSeatHolder, seatRefreshOpen, signsInByAddressOnly, legacyView, LAST_EMAIL_SIGNIN_VERSION, LEGACY_EMAIL_SIGNIN_UNTIL,
+  findCustomer, signinKey, findSeatHolder, seatRefreshOpen, signsInByAddressOnly, legacyView, LAST_EMAIL_SIGNIN_VERSION, LEGACY_EMAIL_SIGNIN_UNTIL,
   adminAuthorized, CUSTOMER_ID_REQUIRED, APP_UPDATE_REQUIRED,
 };

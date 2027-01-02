@@ -85,7 +85,7 @@ function formatAmount(amount, currency) {
 }
 
 /** The JSON body of GET /api/billing/pricing for a resolved price. */
-function pricingBody(resolved, { trialDays, trialEligible }) {
+function pricingBody(resolved, { trialDays, trialEligible, trialForNew }) {
   const displayCur = resolved.currency;
   const savingsPercent = resolved.monthly > 0
     ? Math.round((1 - (resolved.yearly / 12) / resolved.monthly) * 100)
@@ -116,6 +116,8 @@ function pricingBody(resolved, { trialDays, trialEligible }) {
         savingsPercent,
         trialDays,
         trialEligible,
+        // Nobody known asked: the trial is for new customers, not promised to this one.
+        ...(trialForNew ? { trialForNew } : {}),
       },
     ],
     // Standard price after early access, in the same currency as the plans.

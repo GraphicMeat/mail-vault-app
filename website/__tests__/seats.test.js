@@ -82,6 +82,16 @@ describe('device seats', () => {
     expect(pool.ids()).toEqual(['a', 'c', 'd', 'e', 'f']);
   });
 
+  it('the sign-in of a device that still has its seat does not bring a removed one back', async () => {
+    const pool = fakePool();
+    for (const id of ['a', 'b']) await claim(pool, id);
+    pool.seats[1].revoked_at = clock;
+    await noteSignin(pool, 'cus_1', clock);
+    await claim(pool, 'a');
+    await claim(pool, 'b');
+    expect(pool.ids()).toEqual(['a']);
+  });
+
   it('an old sign-in does not count', async () => {
     const pool = fakePool();
     await claim(pool, 'a');
