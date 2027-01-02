@@ -248,7 +248,9 @@ export function ScheduledFolderModal({ onClose, onEdit, onOpenSettings }) {
                 {/* One scheduled before the subject was kept with it has none to show. */}
                 {subject != null && <div className="text-xs text-mail-text truncate"><Private kind="text">{subject.trim() || t('common.noSubject')}</Private></div>}
                 <div className="text-xs text-mail-text-muted">
-                  {pa(accountEmail(row.accountId), 'email')}, {formatWallClock(row.localTime, getLocale())} ({row.tz})
+                  {pa(accountEmail(row.accountId), 'email')}
+                  {/* The phone lists a message that waits for no time of its own (`scheduledMs` null). */}
+                  {row.scheduledMs !== null && `, ${formatWallClock(row.localTime, getLocale())} (${row.tz})`}
                 </div>
               </>
             );
@@ -268,7 +270,7 @@ export function ScheduledFolderModal({ onClose, onEdit, onOpenSettings }) {
                   )}
                   <RowActions row={row} onReschedule={startReschedule} onCancel={handleCancel} onSendNow={handleSendNow} />
                 </div>
-                {row.status === 'failed' && (
+                {(row.status === 'failed' || row.status === 'queued' && row.lastError) && (
                   <div className="flex items-center gap-1 text-xs text-mail-danger">
                     <AlertTriangle size={12} />
                     {row.lastError ? tErr(row.lastError) : t('scheduled.row.failedGeneric')}
