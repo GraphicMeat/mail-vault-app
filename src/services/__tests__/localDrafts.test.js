@@ -397,7 +397,7 @@ describe('scheduledEmlToInitialData', () => {
   /// a Drafts copy, and ask to discard) until something actually changes.
   it('opens pristine: the baseline is exactly what it opens with', () => {
     const data = scheduledEmlToInitialData({ row, eml });
-    expect(data._baseline).toEqual({ to: data.to, subject: data.subject, body: data.body });
+    expect(data._baseline).toEqual({ to: data.to, cc: data.cc, bcc: data.bcc, subject: data.subject, body: data.body });
     expect(data.attachments.every(att => att.isFromOriginal)).toBe(true);
   });
 });
