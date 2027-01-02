@@ -522,9 +522,11 @@ const REGEN_SUFFIX: &str = ".regen";
 pub struct GenerationRepair {
     /// False when the stamp already matched — the hot path, one small file read.
     pub ran: bool,
-    /// Files re-keyed to the uid the current generation gives their Message-ID.
+    /// Files re-keyed to the uid the current generation gives their Message-ID,
+    /// or saved mail it does not list to a local one of the import range.
     pub rebound: Vec<(u32, u32)>,
-    /// Old uids moved to `orphaned/` — no Message-ID, or none the server has.
+    /// Old uids moved to `orphaned/`: cached copies the server does not list,
+    /// and second copies.
     pub orphaned: Vec<u32>,
     /// Files an earlier repair set aside that this one could bind after all.
     pub recovered: Vec<u32>,
@@ -928,6 +930,12 @@ pub fn set_aside_copy(mailbox_dir: &Path, name: &str, raw: &[u8]) -> Result<Path
     Ok(path)
 }
 
+/// Whether two vault files hold one message, by the rule imports go by.
+fn same_message(a: &Path, b: &Path) -> bool {
+    use crate::import_rehome::{body_of, head_of, same_as_copy};
+    fs::read(a).is_ok_and(|raw| same_as_copy(&head_of(&raw), &body_of(&raw), b))
+}
+
 /// Re-key a mailbox's vault files onto the current UID generation.
 ///
 /// `id_to_uid` maps normalized Message-ID → the uid the *current* generation
@@ -943,12 +951,16 @@ pub fn set_aside_copy(mailbox_dir: &Path, name: &str, raw: &[u8]) -> Result<Path
 ///
 /// What happens to a file the map cannot place depends on what the stamp says:
 ///
-/// - stamp present and different - a reissue. Its uid means nothing now, so the
-///   file goes to `orphaned/`.
+/// - stamp present and different - a reissue. Its uid means nothing now. Saved
+///   mail (`A`) stays in the folder as local mail, under a number of the import
+///   range: kept under its old one, it would answer for whatever the server
+///   gives that number to next. A plain cached copy, or a second copy of a
+///   message that is placed, goes to `orphaned/`.
 /// - stamp absent - a mailbox nobody has stamped yet, adopted as it stands. The
 ///   file keeps its uid, unless the current generation has given that uid to
 ///   another message (or it is `protected`), which is the one case where
-///   keeping it would answer "uid N is archived" about the wrong mail.
+///   keeping it would answer "uid N is archived" about the wrong mail: then as
+///   above.
 ///
 /// No-ops when the recorded generation already matches, so this is cheap to
 /// call on every mailbox load. Works on Maildir files only: a mailbox that may
@@ -989,6 +1001,9 @@ pub(crate) fn repair_generation(
     // number.
     let mut claimed: HashSet<u32> = protected.clone();
     let mut plan: Vec<(PathBuf, String, u32, Option<u32>)> = Vec::new();
+    // The files of each new uid's Message-ID, for telling a second copy.
+    let mut placed: HashMap<u32, Vec<PathBuf>> = HashMap::new();
+    let mut keep_local: Vec<(PathBuf, String, u32, Option<u32>)> = Vec::new();
     // Every uid the current generation hands out. When adopting, this is what
     // separates "the server gave this number to a different message" (a real
     // collision, set the file aside) from "nobody is using this number" (mail
@@ -1023,9 +1038,11 @@ pub(crate) fn repair_generation(
             report.kept += 1;
             continue;
         }
-        let new_uid = read_message_id(&entry.path())
-            .and_then(|id| id_to_uid.get(&id).copied())
-            .filter(|u| claimed.insert(*u));
+        let wanted = read_message_id(&entry.path()).and_then(|id| id_to_uid.get(&id).copied());
+        let new_uid = wanted.filter(|u| claimed.insert(*u));
+        if let Some(uid) = new_uid {
+            placed.entry(uid).or_default().push(entry.path());
+        }
         // Adopting a never-stamped mailbox: nothing binds this file, and no
         // one else wants its number, so it stays. `claimed.insert` both asks
         // whether the uid is free (protected uids and rebind targets are
@@ -1034,7 +1051,34 @@ pub(crate) fn repair_generation(
             report.kept += 1;
             continue;
         }
+        if new_uid.is_none() && carries_archived(&name) {
+            keep_local.push((entry.path(), name, old_uid, wanted));
+            continue;
+        }
         plan.push((entry.path(), name, old_uid, new_uid));
+    }
+
+    // ── Plan: saved mail the server's numbering has no place for stays ──
+    let mut next_local = match crate::import_rehome::next_free_import_uid(mailbox_dir) {
+        Ok(next) => next,
+        // The numbers an unreadable ledger took are not known: nothing is
+        // renamed, and the next load tries again.
+        Err(e) if !keep_local.is_empty() => {
+            warn!("repair_generation: {:?}: {}", mailbox_dir, e);
+            report.errors += 1;
+            return report;
+        }
+        Err(_) => None,
+    };
+    for (path, name, old_uid, wanted) in keep_local {
+        let same_id = wanted.map(|uid| placed.entry(uid).or_default());
+        let twin = same_id.as_ref().is_some_and(|others| others.iter().any(|other| same_message(&path, other)));
+        let local = next_local.filter(|_| !twin);
+        if let Some(uid) = local {
+            next_local = uid.checked_add(1);
+            same_id.into_iter().for_each(|others| others.push(path.clone()));
+        }
+        plan.push((path, name, old_uid, local));
     }
 
     // ── Plan: files an earlier repair set aside get another chance ──
@@ -1132,6 +1176,9 @@ pub(crate) fn repair_generation(
         warn!("repair_generation: {}", e);
         report.errors += 1;
     }
+    // Written against the old numbers: the next pass has to look at the whole
+    // folder, where the server may list the local mail again.
+    let _ = fs::remove_file(mailbox_dir.join(crate::import_rehome::DONE_FILE));
 
     info!(
         "repair_generation: {:?} → UIDVALIDITY {} — {} rebound, {} recovered, {} kept, {} orphaned, {} errors",
@@ -1579,6 +1626,37 @@ mod tests {
         assert_eq!(orphan_stats(&mailbox).count, 0);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saved_mail_the_renumbered_server_does_not_list_stays_in_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mailbox = tmp.path().join("INBOX");
+        let cur = mailbox.join("cur");
+        fs::create_dir_all(&cur).unwrap();
+        let put = |uid: u32, flags: &str, id: &str, body: &str| fs::write(cur.join(format!("{uid}{INFO_PREFIX}{flags}.eml")), eml(id, body)).unwrap();
+        put(1, "A", "gone@x", "gone");
+        put(2, "AS", "here@x", "letter");
+        put(3, "S", "cached@x", "cached");
+        put(4, "A", "here@x", "letter"); // a second copy of 2
+        put(5, "A", "here@x", "another text");
+        write_generation(&mailbox, 1).unwrap();
+        fs::write(mailbox.join(crate::import_rehome::DONE_FILE), "5").unwrap();
+        // The server gives old 1's number to new mail.
+        let ids: HashMap<String, u32> = [("here@x".to_string(), 9), ("new@x".to_string(), 1)].into_iter().collect();
+
+        let r = repair_generation(&mailbox, 2, &ids, &HashSet::new());
+
+        let bodies: Vec<String> = fs::read_dir(&cur).unwrap().flatten().map(|e| fs::read_to_string(e.path()).unwrap()).collect();
+        for body in ["\r\n\r\ngone", "letter", "another text"] {
+            assert_eq!(bodies.iter().filter(|b| b.contains(body)).count(), 1, "{body}");
+        }
+        assert_eq!((bodies.len(), r.orphaned.len(), r.errors), (3, 2, 0), "{r:?}");
+        let local = r.rebound.iter().find(|(old, _)| *old == 1).unwrap().1;
+        assert!(local >= IMPORT_UID_BASE && cur.join(format!("{local}{INFO_PREFIX}A.eml")).exists());
+        assert!(!mailbox.join(crate::import_rehome::DONE_FILE).exists());
+        // The next renumbering leaves it alone.
+        assert!(repair_generation(&mailbox, 3, &ids, &HashSet::new()).rebound.iter().all(|(old, _)| *old != local));
     }
 
     #[test]

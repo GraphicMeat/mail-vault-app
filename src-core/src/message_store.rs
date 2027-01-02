@@ -4616,12 +4616,12 @@ mod tests {
 
         let r = repair_generation(&mailbox, 2, &id_to_uid, &HashSet::new());
         assert_eq!(r.demoted, 2);
-        assert_eq!(r.rebound, vec![(5, 50)]);
-        assert_eq!(r.orphaned, vec![6]);
+        let local = import_uid_floor();
+        assert_eq!(r.rebound.iter().copied().collect::<HashSet<_>>(), HashSet::from([(5, 50), (6, local)]));
+        assert!(r.orphaned.is_empty());
         assert!(!mailbox.join("jmap").join("5.json").exists() && !mailbox.join("jmap").join("6.json").exists());
         assert!(mailbox.join("cur").join(format!("50{INFO_PREFIX}A.eml")).is_file());
-        let orphaned: Vec<String> = fs::read_dir(mailbox.join(maildir::ORPHAN_DIR)).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        assert_eq!(orphaned, vec![format!("6{INFO_PREFIX}A.eml")], "orphaned/ stays .eml");
+        assert!(mailbox.join("cur").join(format!("{local}{INFO_PREFIX}A.eml")).is_file(), "saved mail stays in the folder");
     }
 
     /// A JMAP mailbox whose stamp already matches is not touched: no record

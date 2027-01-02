@@ -494,7 +494,12 @@ pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &
                             }
                         }
                     }
-                    if !ctx.plan.archive {
+                    if !ctx.plan.archive && rows.is_empty() && keep_numbering(&dir, known, valid) {
+                        // Said once: the list saved below carries the new numbering.
+                        if known != valid && !held.is_empty() {
+                            out.unlisted = Some(format!("{mailbox} is empty on the mail server, which numbered it anew. Your saved emails stay in your vault"));
+                        }
+                    } else if !ctx.plan.archive {
                         match follow_numbering(ctx, mailbox, &dir, known, valid, &rows).await {
                             Ok(false) => {}
                             Ok(true) => {
@@ -763,6 +768,23 @@ async fn day_is_spent(ctx: &BackupRunContext, shared: &Shared, messages: usize) 
         return false;
     }
     tokio::task::spawn_blocking(move || limit.check()).await.is_ok_and(|spent| spent.is_some())
+}
+
+/// Whether an empty folder is numbered otherwise than the vault's copies of it
+/// (`listed`: as in `follow_numbering`). They wait as they are, noted as of
+/// their own numbering, for a list they can be matched with.
+fn keep_numbering(dir: &Path, listed: Option<u32>, now: Option<u32>) -> bool {
+    let noted = crate::maildir::read_generation(dir);
+    let (Some(was), Some(now)) = (noted.or(listed), now) else { return false };
+    if was == now {
+        return false;
+    }
+    if noted.is_none() {
+        if let Err(e) = crate::maildir::write_generation(dir, was) {
+            warn!("backup: {:?}: numbering not noted: {}", dir, e);
+        }
+    }
+    true
 }
 
 /// The vault's copies follow a folder the server numbered anew, and so do the

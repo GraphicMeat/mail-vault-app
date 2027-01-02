@@ -717,11 +717,11 @@ async fn a_folder_the_server_numbered_anew_is_backed_up_and_the_old_mail_stays()
     for stamped in [true, false] {
         let (rig, result, old) = numbered_anew(stamped, false).await;
         assert!(result.success && result.errors == 0, "{:?}", result.error_message);
-        let now = vec![raw_of(&rig.server, "Projects", 1), old[0].clone()];
+        // The two the server dropped stay as local mail, past every number it gives.
+        let now = vec![raw_of(&rig.server, "Projects", 1), old[0].clone(), old[1].clone(), old[2].clone()];
         assert_eq!(rig.vault("Projects").into_values().collect::<Vec<_>>(), now, "stamped {stamped}");
         assert_eq!(files(rig.mirror_cur("Projects")).into_values().collect::<Vec<_>>(), now);
-        let aside = files(rig.cur("Projects").parent().unwrap().join("orphaned"));
-        assert_eq!(aside.into_values().collect::<Vec<_>>(), old[1..]);
+        assert!(files(rig.cur("Projects").parent().unwrap().join("orphaned")).is_empty());
         assert_eq!(files(rig.mirror_cur("Projects (1)")).into_values().collect::<Vec<_>>(), old);
 
         let downloads = rig.downloads().len();
@@ -736,4 +736,39 @@ async fn a_folder_numbered_anew_that_cannot_be_followed_is_named_as_failed() {
     assert_eq!(result.errors, 1, "{:?}", result.error_message);
     assert!(result.error_message.unwrap().starts_with("Projects was not backed up"));
     assert_eq!(rig.vault("Projects").into_values().collect::<Vec<_>>(), old);
+}
+
+/// The mail host was moved: the folder is new and still empty, then half full.
+/// The vault has the only copies of the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_emptied_and_renumbered_folder_keeps_its_mail_in_the_vault_folder() {
+    for stamped in [true, false] {
+        let mut rig = Rig::new(Scenario::new().mailbox(synthetic_mailbox("Projects", 3)).mailbox(synthetic_mailbox("INBOX", 1)));
+        rig.mirror = Some(tempfile::tempdir().unwrap());
+        let folder = rig.cur("Projects").parent().unwrap().to_path_buf();
+        if stamped {
+            write_generation(&folder, 1).unwrap();
+        }
+        rig.run().await;
+        let old = rig.vault("Projects");
+        let second = raw_of(&rig.server, "Projects", 2);
+        rig.server.mutate(|state| {
+            state.mailboxes[0].uid_validity = 2;
+            state.mailboxes[0].messages.clear();
+        });
+
+        let result = rig.run().await;
+        assert!(result.error_message.unwrap().starts_with("Projects is empty on the mail server"));
+        assert_eq!(rig.vault("Projects"), old, "stamped {stamped}");
+        assert_eq!(rig.run().await.errors, 0, "said once");
+        assert_eq!(rig.vault("Projects"), old);
+
+        rig.server.mutate(|state| state.mailboxes[0].messages = vec![Message::exact(1, second.clone())]);
+        assert_eq!(rig.run().await.errors, 0);
+        let now = rig.vault("Projects");
+        assert_eq!(now.keys().next().unwrap().chars().next(), Some('1'), "{:?}", now.keys());
+        assert_eq!(now.values().next(), Some(&second), "the one the server lists has its number");
+        let bytes = |files: &BTreeMap<String, Vec<u8>>| files.values().cloned().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!((now.len(), bytes(&now)), (3, bytes(&old)));
+    }
 }

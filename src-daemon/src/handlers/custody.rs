@@ -594,14 +594,16 @@ fn rehome_pass(state: &Arc<DaemonState>, stamp: &AccountStamp, mailbox: &str, op
             return Ok(None);
         }
     }
-    let stamped = import_rehome::read_stamp(&dir);
-    if let (true, Some(Some(seen))) = (open, stamped) {
+    let before = import_rehome::read_stamp(&dir);
+    if let (true, Some(Some(seen))) = (open, before) {
         let high = daemon_custody::with_conn(state, |c| cache::highest_uid(c, account_id, mailbox))?;
         if high.is_none_or(|high| high <= seen) {
             return Ok(None);
         }
     }
     repair_generation_for(state, stamp, mailbox)?;
+    // A repair drops the stamp of the old numbers.
+    let stamped = import_rehome::read_stamp(&dir);
     let (cached_uv, cached_total) = daemon_custody::with_conn(state, |c| cache::sync_meta(c, account_id, mailbox)).unwrap_or((None, None));
     let Some(uid_validity) = cached_uv else { return Ok(None) };
     if maildir::read_generation(&dir) != Some(uid_validity) {
@@ -866,6 +868,38 @@ mod tests {
         assert_eq!(fs::read_dir(cur.parent().unwrap().join("orphaned")).unwrap().count(), 1, "2 left the server and is kept");
         let entry = daemon_custody::with_conn(&s, |c| entries::get(c, "acc", "INBOX", 7)).unwrap();
         assert_eq!(entry.unwrap()["subject"], "one");
+    }
+
+    /// The server numbered the folder anew and lists half of it: saved mail it
+    /// lacks stays in the folder with its custody entry.
+    #[test]
+    fn saved_mail_missing_from_a_renumbered_folder_stays_in_it() {
+        let (v, s) = st(true);
+        let _ = daemon_custody::open_into(&s);
+        let cur = vault_files::cur_path(v.path(), "acc", "INBOX");
+        fs::create_dir_all(&cur).unwrap();
+        for uid in [1, 2] {
+            fs::write(cur.join(vault_files::build_maildir_filename(uid, &["archived".to_string()])), format!("Message-ID: <m{uid}@x>\r\n\r\nbody")).unwrap();
+        }
+        maildir::write_generation(cur.parent().unwrap(), 1).unwrap();
+        fs::write(cur.parent().unwrap().join(import_rehome::DONE_FILE), b"2").unwrap();
+        daemon_custody::with_conn(&s, |c| entries::upsert(c, "acc", "INBOX", &[json!({"uid": 2, "source": "server", "subject": "two"})])).unwrap();
+        let list = |emails: Value| {
+            let headers = json!({"uidValidity": 2, "totalEmails": emails.as_array().unwrap().len(), "emails": emails});
+            daemon_custody::with_conn(&s, |c| cache::save_headers(c, "acc", "INBOX", &headers.to_string())).unwrap();
+        };
+        let held = || s.vault_registry.uid_sets(v.path(), "acc", "INBOX").unwrap().1;
+
+        list(json!([]));
+        rehome_imports_for(&s, "acc", "INBOX").unwrap();
+        assert_eq!(held(), [1, 2], "an empty list tells nothing");
+
+        list(json!([{"uid": 1, "messageId": "<m1@x>"}]));
+        rehome_imports_for(&s, "acc", "INBOX").unwrap();
+        let local = maildir::IMPORT_UID_BASE;
+        assert_eq!(held(), [1, local]);
+        let entry = daemon_custody::with_conn(&s, |c| entries::get(c, "acc", "INBOX", local)).unwrap();
+        assert_eq!(entry.unwrap()["subject"], "two");
     }
 
     /// A stale uid whose file stays (a JMAP record holds it too) keeps its
