@@ -27,7 +27,7 @@ build carries both; Settings, Appearance has the switch, in both. Everything beh
 
 Only today's interface has the updater (Sparkle). Blood asks the daemon once a day, and when told to, what the update feed offers
 (`app.release_offer`). "Update now" writes `blood updates` as the choice and opens MailVault: today's interface starts this once, opens
-Sparkle's window, and the start after it is Blood again.
+Sparkle's window, and the start after it is Blood again, also when the window was closed without installing.
 
 ## Keeping it in step
 
