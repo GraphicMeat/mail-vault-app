@@ -48,8 +48,6 @@ mod app_icon;
 mod autostart;
 mod backup;
 mod cleanup;
-#[cfg(feature = "blitz-render")]
-mod blitz_tiles;
 mod commands;
 mod daemon_channel;
 mod dropped_files;
@@ -268,9 +266,6 @@ fn main() {
 
     #[cfg(any(target_os = "linux", windows))]
     let builder = builder.manage(PendingUpdate::default());
-
-    #[cfg(feature = "blitz-render")]
-    let builder = blitz_tiles::register(builder);
 
     let app = builder
         .invoke_handler(tauri::generate_handler![

@@ -111,9 +111,6 @@ pub struct DaemonState {
     pub shutdown: Arc<tokio::sync::Notify>,
     /// Broadcast bus for `channel.open` connections; any module can `emit` into it.
     pub events: crate::events::EventBus,
-    /// The Blitz render worker's supervisor (`render.*`); the worker process is spawned lazily.
-    #[cfg(feature = "blitz-render")]
-    pub blitz: Arc<crate::blitz::RenderPool>,
     pub search_index: Arc<crate::search_index::SearchIndexState>,
     /// What the vault holds, answered from `<app_dir>/vault_registry.db`
     /// (architecture.md "Reads come from the database"). Every vault writer

@@ -104,15 +104,13 @@ mock-imap = { path = "../src-mock-imap" }
 
 [features]
 aria-preview = []
-default = ["custom-protocol", "sparkle", "blitz-render"]
+default = ["custom-protocol", "sparkle"]
 custom-protocol = ["tauri/custom-protocol"]
 webdriver = ["tauri-plugin-webdriver-automation"]
 # Developer ID / non-MAS macOS builds use Sparkle for auto-updates.
 sparkle = ["dep:tauri-plugin-sparkle-updater"]
 # Mac App Store build: drops Sparkle, sells Premium through StoreKit (mac_store.rs, build.rs).
 appstore = []
-# Blitz reader tiles: the `mvrender://` scheme (blitz_tiles.rs). Off = module absent.
-blitz-render = []
 
 [profile.release]
 panic = "abort"

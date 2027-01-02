@@ -1,7 +1,7 @@
 /**
  * Build what the e2e suite runs, on any OS: the frontend with VITE_E2E=1, the
  * debug daemon staged as the app's sidecar (a stale staged one would be copied
- * over the fresh build; its email renderer is optimized, see e2e-cargo.toml), and
+ * over the fresh build; its dependencies are optimized, see e2e-cargo.toml), and
  * the app with the webdriver feature.
  */
 import { execSync } from 'node:child_process';

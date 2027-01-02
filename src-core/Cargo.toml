@@ -21,8 +21,7 @@ sha2 = "0.10"
 # The seals of a records archive's log (src/records/seal.rs).
 hmac = "0.12"
 regex = "1"
-# The body scan (src/body_scan): an HTML document parsed the way the webview's DOMParser does. Same
-# version blitz-html already pulls in through src-render, so the workspace builds one copy.
+# The body scan (src/body_scan): an HTML document parsed the way the webview's DOMParser does.
 html5ever = "0.40"
 # NFKC for the one-time code detector (src/verification_code.rs), as the app's JS read it.
 unicode-normalization = "0.1"

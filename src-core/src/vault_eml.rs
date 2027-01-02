@@ -1084,8 +1084,7 @@ iVBORw0KGgo=\r\n\
             ("; charset=iso-8859-13", "quoted-printable", qp(&one_byte).into_bytes()),
             ("; charset=ISO-8859-13", "base64", b64(&one_byte).into_bytes()),
             ("; charset=\"windows-1257\"", "8bit", one_byte.clone()),
-            // No usable label: a bare U+FFFD per byte is invisible in Blitz, so the
-            // letters vanish. UTF-8 bytes read as UTF-8, then the body's own <meta>.
+            // No usable label: a bare U+FFFD per byte tells the reader nothing. UTF-8 bytes read as UTF-8, then the body's own <meta>.
             ("", "8bit", utf8.clone()),
             ("", "quoted-printable", qp(&utf8).into_bytes()),
             ("", "base64", b64(&utf8).into_bytes()),

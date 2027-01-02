@@ -69,8 +69,6 @@ pub(crate) enum Domain {
     Ai,
     ReleaseNotes,
     Fonts,
-    #[cfg(feature = "blitz-render")]
-    Blitz,
     NetActivity,
     Aliases,
     AliasStore,
@@ -284,22 +282,6 @@ const MIGRATION_CONTROL: Budget = secs(30);
 /// Task 4.8, decision 8: a live IMAP LIST plus, when either side is Graph, an
 /// HTTP list_folders call, bounded but genuinely network-bound.
 const FOLDER_MAPPINGS: Budget = secs(120);
-
-/// The render family: just above the daemon's own (open 8s; tile, textRuns and
-/// fold 4s), so the daemon's `render_unavailable` arrives first. The GPU probe
-/// (adapter, shader compile, one frame) has its own 15s cap. Everything else in
-/// the family is quick. Only with the `blitz-render` feature; the app gives
-/// these none without it.
-#[cfg(feature = "blitz-render")]
-const RENDER_OPEN: Budget = secs(10);
-#[cfg(feature = "blitz-render")]
-const RENDER_FRAME: Budget = secs(6);
-#[cfg(feature = "blitz-render")]
-const RENDER_IMAGE: Budget = secs(30);
-#[cfg(feature = "blitz-render")]
-const RENDER_GPU_STATUS: Budget = secs(20);
-#[cfg(feature = "blitz-render")]
-const RENDER_QUICK: Budget = secs(3);
 
 impl Method {
     const fn strict(self) -> Self {
@@ -667,29 +649,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("premium.status", Domain::Premium, ONE_ROW),
     row("premium.verify", Domain::Premium, ONE_ROW),
     row("read_pending_operation", Domain::Journal, ONE_ROW),
-    #[cfg(feature = "blitz-render")]
     row("remove_migrated_emails", Domain::Migration, LEGACY),
-    row("render.close", Domain::Blitz, RENDER_QUICK),
-    #[cfg(feature = "blitz-render")]
-    row("render.fold", Domain::Blitz, RENDER_FRAME),
-    #[cfg(feature = "blitz-render")]
-    row("render.fonts", Domain::Blitz, RENDER_QUICK),
-    #[cfg(feature = "blitz-render")]
-    row("render.gpuStatus", Domain::Blitz, RENDER_GPU_STATUS),
-    #[cfg(feature = "blitz-render")]
-    row("render.hit", Domain::Blitz, RENDER_QUICK),
-    #[cfg(feature = "blitz-render")]
-    row("render.image", Domain::Blitz, RENDER_IMAGE),
-    #[cfg(feature = "blitz-render")]
-    row("render.inspect", Domain::Blitz, RENDER_FRAME),
-    #[cfg(feature = "blitz-render")]
-    row("render.open", Domain::Blitz, RENDER_OPEN).foreground(),
-    #[cfg(feature = "blitz-render")]
-    row("render.serialize", Domain::Blitz, RENDER_QUICK),
-    #[cfg(feature = "blitz-render")]
-    row("render.textRuns", Domain::Blitz, RENDER_FRAME).foreground(),
-    #[cfg(feature = "blitz-render")]
-    row("render.tile", Domain::Blitz, RENDER_FRAME).foreground(),
     row("resolve_email_settings", Domain::Dns, LEGACY),
     row("resume_migration", Domain::Migration, MIGRATION_CONTROL),
     row("save_email_cache", Domain::Cache, ONE_ROW),
@@ -927,11 +887,6 @@ mod tests {
         "ocr_recognize_lines",
     ];
 
-    /// `blitz::is_foreground` before the table (oracle); only rows that exist
-    /// when the `blitz-render` feature is on.
-    #[cfg(feature = "blitz-render")]
-    const OLD_BLITZ_FOREGROUND: &[&str] = &["render.open", "render.tile", "render.textRuns"];
-
     /// The `mail_dir_ok` prefix gate in `server::route_request` before the table (oracle).
     fn old_mail_dir_gate(method: &str) -> bool {
         (method.starts_with("sync.") && method != "sync.refresh_status")
@@ -941,10 +896,6 @@ mod tests {
     }
 
     fn old_foreground(name: &str) -> bool {
-        #[cfg(feature = "blitz-render")]
-        if OLD_BLITZ_FOREGROUND.contains(&name) {
-            return true;
-        }
         OLD_FOREGROUND.contains(&name)
     }
 
@@ -1024,8 +975,6 @@ mod tests {
         (Domain::Ai, &["src/handlers/ai.rs"]),
         (Domain::ReleaseNotes, &["src/handlers/release_notes.rs"]),
         (Domain::Fonts, &["src/handlers/fonts.rs"]),
-        #[cfg(feature = "blitz-render")]
-        (Domain::Blitz, &["src/blitz/routes.rs"]),
         (Domain::NetActivity, &["src/handlers/net_activity.rs"]),
         (Domain::Aliases, &["src/handlers/aliases.rs"]),
         (Domain::AliasStore, &["src/handlers/alias_store.rs"]),
@@ -1247,15 +1196,13 @@ mod tests {
         sorted.sort();
         sorted.dedup();
         assert_eq!(names_in_json, sorted, "methods.json must be sorted without duplicates");
-        // The blitz rows exist only with the feature; the list always carries them.
-        let json: Vec<(String, Budget)> = json.into_iter().filter(|(n, _)| cfg!(feature = "blitz-render") || !n.starts_with("render.")).collect();
         let table: Vec<(String, Budget)> = METHODS.iter().map(|m| (m.name.to_owned(), m.reply)).collect();
         if json != table {
             let want: Vec<String> = METHODS.iter().map(|m| {
                 let secs = match m.reply { Budget::Secs(s) => s.to_string(), Budget::Unbounded => "null".into() };
                 format!("  {{\"name\": \"{}\", \"replySecs\": {secs}}}", m.name)
             }).collect();
-            panic!("methods.json differs from METHODS; with the blitz-render feature on, it should read:\n[\n{}\n]", want.join(",\n"));
+            panic!("methods.json differs from METHODS; it should read:\n[\n{}\n]", want.join(",\n"));
         }
     }
 
@@ -1301,10 +1248,6 @@ mod tests {
             assert!(lookup(old).is_some_and(|m| m.foreground), "old foreground method missing from the table: {old}");
         }
         assert!(!is_foreground("not.a_method"));
-        #[cfg(feature = "blitz-render")]
-        for m in METHODS.iter().filter(|m| m.name.starts_with("render.")) {
-            assert_eq!(m.foreground, crate::blitz::is_foreground(m.name), "blitz::is_foreground: {}", m.name);
-        }
     }
 
     #[test]

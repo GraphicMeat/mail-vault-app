@@ -425,8 +425,6 @@ async fn route_domain(
         Domain::Ai => crate::handlers::ai::route(state, method, params, id).await,
         Domain::ReleaseNotes => crate::handlers::release_notes::route(state, method, params, id).await,
         Domain::Fonts => crate::handlers::fonts::route(state, method, params, id).await,
-        #[cfg(feature = "blitz-render")]
-        Domain::Blitz => crate::blitz::routes::route(state, method, params, id).await,
         Domain::NetActivity => crate::handlers::net_activity::route(state, method, params, id).await,
         Domain::Aliases => crate::handlers::aliases::route(state, method, params, id).await,
         Domain::AliasStore => crate::handlers::alias_store::route(state, method, params, id).await,
@@ -620,10 +618,6 @@ async fn route_chain(state: &Arc<DaemonState>, req: RpcRequest, id: Value) -> Rp
         return resp;
     }
     if let Some(resp) = crate::handlers::fonts::route(state, &req.method, &req.params, id.clone()).await {
-        return resp;
-    }
-    #[cfg(feature = "blitz-render")]
-    if let Some(resp) = crate::blitz::routes::route(state, &req.method, &req.params, id.clone()).await {
         return resp;
     }
     if let Some(resp) = crate::handlers::net_activity::route(state, &req.method, &req.params, id.clone()).await {

@@ -11,8 +11,6 @@ mod auth;
 mod auto_tag_worker;
 mod backup_worker;
 mod backup_zip;
-#[cfg(feature = "blitz-render")]
-mod blitz;
 mod bulk_worker;
 mod recent_actions;
 mod arrival;
@@ -372,43 +370,7 @@ fn extract_pdf_subprocess_main() -> i32 {
     }
 }
 
-/// Debug-only test hook for the render worker: hang or die on the sentinels
-/// so the host's timeout and crash paths are testable. No-op in release. The
-/// crash is an abort, not a panic: the worker catches panics per document.
-#[cfg(all(feature = "blitz-render", debug_assertions))]
-fn render_test_hook(html: &str) {
-    if html == blitz::HANG_SENTINEL {
-        loop {
-            std::thread::park();
-        }
-    }
-    if html == blitz::PANIC_SENTINEL {
-        std::process::abort();
-    }
-}
-#[cfg(all(feature = "blitz-render", not(debug_assertions)))]
-fn render_test_hook(_: &str) {}
-
 fn main() {
-    // The Blitz render worker: no runtime, no logging, no network. stdin/stdout only.
-    #[cfg(feature = "blitz-render")]
-    if std::env::args().nth(1).as_deref() == Some("--render-worker") {
-        mailvault_render::raster::want_gpu(std::env::args().any(|a| a == "--gpu"));
-        let stdin = std::io::BufReader::new(std::io::stdin());
-        let stdout = std::io::LineWriter::new(std::io::stdout());
-        let code = match mailvault_render::worker::run(stdin, stdout, render_test_hook) {
-            Ok(()) => 0,
-            Err(_) => 1,
-        };
-        std::process::exit(code);
-    }
-    // Settings' GPU check: ask for an adapter, paint one frame, print the answer.
-    // A process of its own, so a driver that crashes takes nothing with it.
-    #[cfg(feature = "blitz-render")]
-    if std::env::args().nth(1).as_deref() == Some("--render-gpu-probe") {
-        println!("{}", serde_json::to_string(&mailvault_render::raster::probe()).unwrap_or_default());
-        std::process::exit(0);
-    }
     // Before any runtime or logging exists: this process only extracts one PDF.
     #[cfg(not(target_os = "macos"))]
     if std::env::args().nth(1).as_deref() == Some("--extract-pdf") {
@@ -625,17 +587,6 @@ async fn daemon_main() {
     sync_eng.attach_custody_db(Arc::clone(&custody.db));
     search_index_state.attach_custody_db(Arc::clone(&custody.db));
     contacts.attach_db(Arc::clone(&custody.db));
-    #[cfg(feature = "blitz-render")]
-    let blitz = {
-        let pool = Arc::new(blitz::RenderPool::new(|| {
-            blitz::RenderHost::new(
-                events.clone(),
-                blitz::WorkerCommand::current_exe().expect("current_exe"),
-            )
-        }));
-        blitz::spawn_reaper(Arc::clone(&pool));
-        pool
-    };
     mailvault_core::records::drive::use_app_dir(&data_dir);
     let state = Arc::new(state::DaemonState {
         recent: Default::default(),
@@ -663,8 +614,6 @@ async fn daemon_main() {
         net,
         shutdown: Arc::new(tokio::sync::Notify::new()),
         events,
-        #[cfg(feature = "blitz-render")]
-        blitz,
         search_index: Arc::clone(&search_index_state),
         vault_registry,
         search_runs: std::sync::Mutex::new(std::collections::HashMap::new()),

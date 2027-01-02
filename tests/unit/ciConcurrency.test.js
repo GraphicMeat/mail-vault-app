@@ -31,7 +31,7 @@ describe('CI concurrency', () => {
   });
 
   it('gates every test job on the change check', () => {
-    for (const job of ['ui-check', 'ui-coverage', 'ui-report', 'unit-integration', 'imap-mock', 'render-crate', 'blitz-removable', 'e2e']) {
+    for (const job of ['ui-check', 'ui-coverage', 'ui-report', 'unit-integration', 'imap-mock', 'e2e']) {
       const body = workflow.match(new RegExp(`^  ${job}:\\n((?: {4}.*\\n|\\n)+)`, 'm'))?.[1] ?? '';
       expect(body, job).toMatch(/needs\.gate\.outputs\.changed == 'true'/);
     }

@@ -44,7 +44,6 @@
     "portable-create-progress",
     "portable-status",
     "records-progress",
-    "render-updated",
     "restore-progress",
     "scheduled-send",
     "search-index-progress",

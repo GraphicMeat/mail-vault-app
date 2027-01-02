@@ -27,11 +27,8 @@ pub(crate) const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
 /// the reason for each value sits beside its row in
 /// `src-daemon/src/rpc_registry.rs`, so a new method cannot reach the app
 /// without one. A name the table does not list (a retired or unknown method)
-/// gets none. The render family exists only with `blitz-render`.
+/// gets none.
 pub(crate) fn reply_timeout(method: &str) -> Option<std::time::Duration> {
-    if !cfg!(feature = "blitz-render") && method.starts_with("render.") {
-        return None;
-    }
     static BUDGETS: std::sync::OnceLock<std::collections::HashMap<String, Option<std::time::Duration>>> =
         std::sync::OnceLock::new();
     BUDGETS
@@ -244,8 +241,6 @@ pub(crate) async fn daemon_rpc(
     mut params: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     if method == "backup.context" { params = backup::surface_params(window.label(), params)?; }
-    #[cfg(feature = "blitz-render")]
-    crate::blitz_tiles::stamp_owner(window.label(), &method, &mut params);
     let fast_token = webview_rpc_token(
         &method,
         daemon_channel::is_connected(),

@@ -212,7 +212,7 @@ fn remote_counts_what_a_frame_would_fetch() {
         // Never leaves the machine.
         (r#"<img src="cid:logo"><img src="data:image/png;base64,AA"><img src="blob:x">"#, 0),
         (r#"<div style="background:url(data:image/png;base64,AA)">x</div>"#, 0),
-        // The app's CSP and the Blitz worker refuse these whatever the answer, so a click brings nothing.
+        // The app's CSP refuses these whatever the answer, so a click brings nothing.
         (r#"<img src="http://a.test/x.png">"#, 0),
         (r#"<img src="//a.test/x.png">"#, 0),
         (r#"<link rel="stylesheet" href="https://a.test/s.css">"#, 0),

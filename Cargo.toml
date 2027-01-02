@@ -10,7 +10,6 @@ members = [
     "src-mock-jmap",
     "vendor/imap-proto",
     "vendor/outlook-pst",
-    "src-render", # blitz-render
 ]
 resolver = "2"
 # A bare root `cargo build` / `cargo test` builds the desktop crates only. The mobile crates are
@@ -23,7 +22,6 @@ default-members = [
     "src-mock-jmap",
     "vendor/imap-proto",
     "vendor/outlook-pst",
-    "src-render", # blitz-render
 ]
 
 # imap-proto 0.16.6 with three MailVault patches (see vendor/imap-proto/src/parser):
@@ -34,7 +32,3 @@ default-members = [
 imap-proto = { path = "vendor/imap-proto" }
 # iOS camera preview fills the window and follows rotation (see the vendored README).
 tauri-plugin-barcode-scanner = { path = "vendor/tauri-plugin-barcode-scanner" }
-blitz-dom = { path = "src-render/vendor/blitz-dom" } # blitz-render
-string_cache = { path = "src-render/vendor/string_cache" } # blitz-render
-anyrender_vello_cpu = { path = "src-render/vendor/anyrender_vello_cpu" } # blitz-render
-taffy = { path = "src-render/vendor/taffy" } # blitz-render

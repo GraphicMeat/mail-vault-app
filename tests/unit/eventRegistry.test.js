@@ -224,7 +224,6 @@ const NOT_EVENT_NAMES = ['running', 'cancelled', 'completed'];
  */
 const FORWARDING = [
   'src/components/settings/PendingActionsSettings.jsx: listen(name', // ['a', 'b'].map(name => listen(name
-  'src/features/blitz/surfaces/docRegistry.js: listen(', // the registry's own listen(), not Tauri's
   'src/hooks/useEmailScheduler.js: listen(name', // for (const [name, handler] of [['notify', …]])
   'src/services/accountPolicy.js: listen(name',
   'src/services/attachmentExport.js: listen(event', // runDaemonJob('x', …)

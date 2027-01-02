@@ -43,7 +43,6 @@ fn daemon_main_builds_the_state_then_runs_the_steps_around_the_socket() {
             "net.spawn_watchdog()",
             "credentials::install_events(",
             "mailvault_core::net_activity::subscribe(",
-            "blitz::spawn_reaper(",
             "state::DaemonState {",
             "state.idle.set_daemon(&state)",
             "state.sync_engine.set_daemon(&state)",
@@ -61,7 +60,6 @@ fn daemon_main_builds_the_state_then_runs_the_steps_around_the_socket() {
 const STARTED_INLINE: &[(&str, &str)] = &[
     ("net.spawn_watchdog()", "NetGate's watchdog, part of the state"),
     ("NetLog::start(", "the network activity log, part of the state"),
-    ("blitz::spawn_reaper(", "the render pool's reaper, part of the state"),
     ("tokio::spawn(async move {", "the signal handler that runs the shutdown"),
     ("tokio::task::spawn_blocking(", "the shutdown's job pauses, inside the signal handler"),
     ("server::spawn_on_own_thread(", "the socket itself"),

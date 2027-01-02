@@ -274,7 +274,7 @@ fn shape_reason(dom: &Dom, img: dom::Id, texts: &Texts) -> Option<String> {
     None
 }
 
-/// In a stylesheet, what the app's CSP and the Blitz worker refuse whatever the user answers.
+/// In a stylesheet, what the app's CSP refuses whatever the user answers.
 static CSS_REFUSED: LazyLock<Regex> = LazyLock::new(|| compile_i(r"@font-face\s*\{[^}]*\}|@import[^;]*;?"));
 static CSS_HTTPS_URL: LazyLock<Regex> = LazyLock::new(|| compile_i(r#"url\(\s*['"]?\s*https:"#));
 
@@ -289,9 +289,8 @@ fn css_remote(css: &str) -> usize {
 /// What a frame of this body would fetch from elsewhere if let: the references
 /// behind "Load external content", so the reader offers it only when a click
 /// brings something in. https images and CSS backgrounds are all that can load:
-/// the app's CSP refuses plain http, stylesheets, fonts, media and frames, and
-/// the Blitz worker fetches images only. Counting is not the block. A reference
-/// this misses still does not load (the frame's CSP, `allowRemote` on Blitz).
+/// the app's CSP refuses plain http, stylesheets, fonts, media and frames. Counting is not the block. A reference
+/// this misses still does not load (the frame's CSP).
 fn count_remote(dom: &Dom) -> usize {
     let mut found = 0;
     for id in dom.elements() {

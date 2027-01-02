@@ -140,14 +140,6 @@ impl DaemonState {
         // (or one shared dir) as `app_dir`, and one file under two roots wipes.
         let registry_dir = tempfile::tempdir().expect("registry tempdir").keep();
         let vault_registry = open_vault_registry(&registry_dir, &mail_dir, &search_index);
-        // The worker process is spawned on the first call, so no reaper runs in tests.
-        #[cfg(feature = "blitz-render")]
-        let blitz = Arc::new(crate::blitz::RenderPool::new(|| {
-            crate::blitz::RenderHost::new(
-                events.clone(),
-                crate::blitz::WorkerCommand::current_exe().expect("current_exe"),
-            )
-        }));
         let state = Arc::new(DaemonState {
             recent: Default::default(),
             net,
@@ -177,8 +169,6 @@ impl DaemonState {
             vault_registry,
             search_runs: std::sync::Mutex::new(std::collections::HashMap::new()),
             events,
-            #[cfg(feature = "blitz-render")]
-            blitz,
             prefetch_lock: std::sync::Mutex::new(()),
             prefetch_high_water: std::sync::Mutex::new(Vec::new()),
             journal: std::sync::Mutex::new(()),

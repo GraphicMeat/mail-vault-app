@@ -24,7 +24,7 @@ const schemas=phone?[]:['acl-manifests','capabilities','desktop-schema','macOS-s
 .map(name=>'src-tauri/gen/schemas/'+name+'.json').filter(path=>existsSync(path)).map(path=>[path,readFileSync(path)]);
 try {
 run('cargo',[...common,...(phone?['mailvault-mobile','--lib','--features','tauri/custom-protocol','--target','aarch64-apple-ios-sim']:
-['mailvault','--no-default-features','--features','custom-protocol,blitz-render,aria-preview'])],
+['mailvault','--no-default-features','--features','custom-protocol,aria-preview'])],
 {...cargoEnv,TAURI_CONFIG:JSON.stringify(config)});
 } finally {
   for(const [path,data] of schemas)if(!existsSync(path)||!readFileSync(path).equals(data))writeFileSync(path,data);

@@ -119,16 +119,6 @@ const desktopShell = new Set([
   'src/components/SettingsWindow.jsx',
   'src/components/OriginalMessageWindow.jsx',
   'src/components/export/ExportWindow.jsx',
-  // Desktop-only optional GPU renderer. The mobile app uses WebView.
-  ...[
-    'text/TextLayer',
-    'menu/BodyContextMenu',
-    'BlitzTiles',
-    'FailureBubble',
-    'BlitzBody',
-    'GpuRow',
-    'SettingsRow',
-  ].map((name) => 'src/features/blitz/' + name + '.jsx'),
 ]);
 // The store's plans are also the Mac App Store build's, which this check does not build.
 const phoneShell = new Set(['src/ui/mail/MobileDefaultMail.jsx', 'src/components/billing/StorePlans.jsx']);

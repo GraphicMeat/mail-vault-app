@@ -167,10 +167,6 @@ fn reply_timeout_answers_every_methods_json_row_with_its_budget() {
     let mut bounded = 0;
     for row in &rows {
         let name = row["name"].as_str().unwrap();
-        // The render family answers only with `blitz-render` (`reply_timeout`).
-        if !cfg!(feature = "blitz-render") && name.starts_with("render.") {
-            continue;
-        }
         let want = match row.get("replySecs").unwrap_or_else(|| panic!("{name}: no replySecs")) {
             serde_json::Value::Null => None,
             v => Some(std::time::Duration::from_secs(v.as_u64().unwrap())),
@@ -195,23 +191,6 @@ fn reply_timeout_outlasts_the_native_observation_deadlines() {
     assert_eq!(crate::reply_timeout("folders.status"), Some(std::time::Duration::from_secs(125)));
     for method in ["pipeline.focus", "pipeline.status"] {
         assert_eq!(crate::reply_timeout(method), Some(std::time::Duration::from_secs(30)));
-    }
-}
-
-/// Just above the daemon's own render budgets, so its `render_unavailable`
-/// arrives first.
-#[cfg(feature = "blitz-render")]
-#[test]
-fn reply_timeout_bounds_the_render_family() {
-    use std::time::Duration;
-    assert_eq!(crate::reply_timeout("render.open"), Some(Duration::from_secs(10)));
-    assert_eq!(crate::reply_timeout("render.gpuStatus"), Some(Duration::from_secs(20)));
-    assert_eq!(crate::reply_timeout("render.image"), Some(Duration::from_secs(30)));
-    for m in ["render.tile", "render.textRuns", "render.inspect", "render.fold"] {
-        assert_eq!(crate::reply_timeout(m), Some(Duration::from_secs(6)), "{m}");
-    }
-    for m in ["render.hit", "render.close", "render.fonts", "render.serialize"] {
-        assert_eq!(crate::reply_timeout(m), Some(Duration::from_secs(3)), "{m}");
     }
 }
 

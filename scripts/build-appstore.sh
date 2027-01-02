@@ -177,13 +177,12 @@ export TAURI_APPLE_SIGNING_IDENTITY="$APP_SIGNING_IDENTITY"
 #   - --no-default-features drops the `sparkle` feature so tauri-plugin-sparkle-updater
 #     never enters the Cargo graph.
 #   - `appstore` builds in the StoreKit code (macos/StoreBridge.swift).
-#   - `blitz-render` adds the mvrender tile scheme (off by default in Settings).
 #   - The appstore overlay config strips Sparkle.framework and the dmg target.
 export VITE_MV_APPSTORE=1
 npx tauri build ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} \
     --config src-tauri/tauri.appstore.conf.json \
     --config "{\"bundle\":{\"macOS\":{\"bundleVersion\":\"${BUNDLE_VERSION:-$VERSION}\"}}}" \
-    --features custom-protocol,appstore,blitz-render \
+    --features custom-protocol,appstore \
     -- --no-default-features
 
 # Paths
