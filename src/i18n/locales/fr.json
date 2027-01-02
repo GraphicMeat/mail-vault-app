@@ -4927,6 +4927,7 @@
   "mobile.offline.removeAccounts": "Retirer tous les comptes",
   "mobile.offline.clearWarning": "Effacer les copies hors ligne et réindexer les en-têtes ? Les comptes et le courrier sur le serveur restent intacts. Choisissez Télécharger maintenant pour reprendre.",
   "mobile.offline.removeWarning": "Retirer définitivement ces comptes et leurs données locales, y compris les brouillons et les messages non envoyés ? Le courrier sur le serveur reste intact. Google peut demander une reconnexion sur vos autres appareils.",
+  "mobile.accounts.removeUnsent": "Les brouillons et les messages non envoyés de ce compte sur cet appareil sont aussi supprimés.",
   "mobile.searchIndex.imageHint": "Reconnaît le texte des images téléchargées sur cet appareil. Nécessite l’indexation des pièces jointes.",
   "mobile.searchIndex.noRecognition": "La reconnaissance de texte est indisponible sur cet appareil.",
   "mobile.search.partial": "Résultats peut-être incomplets. Non parcourus : {{folders}}",

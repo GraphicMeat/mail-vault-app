@@ -850,7 +850,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAcco
           description={
             <div className="space-y-2" data-testid="account-remove-confirm">
               <p className="text-mail-text font-medium break-words">{t('settings.accounts.sureRemoveAccount', { email: pa(selectedAccount.email, 'email') })}</p>
-              <p>{t('settings.accounts.removeAccountExplanation')}{!import.meta.env.ARIA_PHONE && ` ${t('settings.storage.backupFolderStays')}`}</p>
+              <p>{t('settings.accounts.removeAccountExplanation')}{` ${t(import.meta.env.ARIA_PHONE ? 'mobile.accounts.removeUnsent' : 'settings.storage.backupFolderStays')}`}</p>
               {lastPremiumAccount && <p className="text-mail-warning">{t('settings.accounts.lastAccountRemovingWillAlso')}</p>}
               {canRevokeGoogle && <p data-testid="account-remove-revokes-google">{t('settings.accounts.removeEndsGoogleAccess')}</p>}
               {removeError && <p role="alert" className="text-mail-danger">{t(removeError)}</p>}

@@ -4927,6 +4927,7 @@
   "mobile.offline.removeAccounts": "Remover todas as contas",
   "mobile.offline.clearWarning": "Remover as cópias offline e recriar o índice pelos cabeçalhos? As contas e os e-mails no servidor serão mantidos. Escolha Baixar agora para retomar.",
   "mobile.offline.removeWarning": "Remover estas contas e os dados locais, incluindo rascunhos e e-mails não enviados? Não é possível desfazer. O e-mail no servidor fica intacto. O Google pode exigir novo login em outros dispositivos.",
+  "mobile.accounts.removeUnsent": "Os rascunhos e e-mails não enviados desta conta neste dispositivo também são excluídos.",
   "mobile.searchIndex.imageHint": "Reconheça texto nas imagens baixadas neste dispositivo. Requer a indexação de anexos.",
   "mobile.searchIndex.noRecognition": "O reconhecimento de texto não está disponível neste dispositivo.",
   "mobile.search.partial": "Podem faltar resultados. Sem pesquisar em: {{folders}}",

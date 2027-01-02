@@ -4927,6 +4927,7 @@
   "mobile.offline.removeAccounts": "すべてのアカウントを削除",
   "mobile.offline.clearWarning": "オフラインのコピーを消去し、ヘッダーから索引を再作成しますか？アカウントとサーバー上のメールは残ります。「今すぐダウンロード」で再開できます。",
   "mobile.offline.removeWarning": "これらのアカウントと、下書きや未送信メールを含むローカルデータを削除しますか？元に戻せません。サーバー上のメールは残ります。他の端末で Google への再ログインが必要になる場合があります。",
+  "mobile.accounts.removeUnsent": "このアカウントの、このデバイスにある下書きと未送信メールも削除されます。",
   "mobile.searchIndex.imageHint": "端末にダウンロードした画像の文字を認識します。添付ファイルの索引作成が必要です。",
   "mobile.searchIndex.noRecognition": "この端末では文字認識を利用できません。",
   "mobile.search.partial": "結果が不完全な場合があります。未検索: {{folders}}",
