@@ -1398,3 +1398,10 @@ fn an_accounts_data_limits_are_carried() {
     let limits = one(a).settings.clone().unwrap().data_limits.unwrap();
     assert_eq!((limits.cap_enabled, limits.warn_enabled, limits.daily_down_limit_bytes, limits.daily_up_limit_bytes), (Some(true), None, Some(5), None));
 }
+
+#[test]
+fn a_key_from_a_mailed_sign_in_goes_to_the_phone() {
+    let key = format!("cus_key_{}", "a".repeat(48));
+    let got = PhoneBilling::from_desktop(Some(&json!({ "customerId": key, "email": "payer@example.com" }))).unwrap();
+    assert_eq!(got.customer_id, Some(key));
+}

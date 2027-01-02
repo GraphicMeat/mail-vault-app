@@ -661,12 +661,12 @@ describe('a customer with several subscriptions', () => {
     expect(await identity.signinKey(db, 'cus_1')).toBe('cus_1'); // nothing to keep apart yet
     db.state.aliases.push({ stripe_customer_id: 'cus_2', billing_customer_id: 5 });
     const key = await identity.signinKey(db, 'cus_1');
-    expect(key).toMatch(/^key_/);
+    expect(key).toMatch(/^cus_key_[a-f0-9]{48}$/);
     expect(await identity.signinKey(db, 'cus_1')).toBe(key);
     const open = async (id) => web.portalCustomer({ db, stripe, customer: await identity.findCustomer(db, id) });
     expect(await open(key)).toBe('cus_2');
     await expect(open('cus_1')).rejects.toMatchObject({ code: 'verification_required' });
-    expect(await identity.findCustomer(db, `key_${'0'.repeat(48)}`)).toBeUndefined();
+    expect(await identity.findCustomer(db, `cus_key_${'0'.repeat(48)}`)).toBeUndefined();
   });
 });
 
@@ -749,13 +749,38 @@ describe('a checkout in the app, for a typed address', () => {
     expect(await buy(db, stripe)).toEqual(sold);
     expect(db.state.customers).toMatchObject([{ email: 'buyer@example.com', stripe_customer_id: 'cus_new' }]);
     // Paid. Its events can come in any order, and at once.
-    await Promise.all([1, 2].map(() => web.ensureBillingCustomer(db, stripe, 'cus_made1', 'buyer@example.com')));
+    stripe.all.set('sub_app', plan('sub_app', 'cus_made1', 'active', 30));
+    await Promise.all([1, 2].map(() => web.ensureBillingCustomer(db, stripe, 'cus_made1', 'buyer@example.com', 'sub_app')));
     expect(db.state.customers).toHaveLength(2);
     expect(db.state.aliases).toEqual([]);
     const [old, mine] = db.state.customers;
     expect(mine).toMatchObject({ email: 'buyer@example.com', stripe_customer_id: 'cus_made1', trial_used: 1 });
     expect(old.stripe_customer_id).toBe('cus_new');
     expect(web.addressOf(old)).toBeNull();
+  });
+
+  it('the address stays while the first payment has not gone through, and moves when it has', async () => {
+    const before = row({ key_from_checkout: 1, app_customer_id: 'cus_made1' });
+    const db = fakeDb({ customers: [{ ...before }] });
+    const stripe = stripeWith();
+    stripe.customers.retrieve = async (id) => ({ id, email: before.email });
+    const event = async (status) => {
+      const sub = plan('sub_app', 'cus_made1', status, 30);
+      if (status) stripe.all.set(sub.id, sub); else stripe.all.clear();
+      await web.ensureBillingCustomer(db, stripe, 'cus_made1', '', sub.id);
+      await web.syncSubscription({ db, stripe, id: sub.id, event: sub });
+    };
+    for (const status of ['incomplete', 'incomplete_expired', null]) {
+      await event(status);
+      expect(db.state).toMatchObject({ customers: [before], aliases: [], subs: [] });
+    }
+    await event('incomplete');
+    const session = checkoutSession({ customer: 'cus_made1', subscription: 'sub_app', customer_details: { email: before.email }, metadata: {} });
+    expect(await web.applyCheckoutCompleted({ db, stripe, session, log: quiet })).toBeNull();
+    expect(db.state.customers).toEqual([before]);
+    await event('active');
+    expect(db.state.customers).toMatchObject([{ id: 5, stripe_customer_id: 'cus_1' }, { email: before.email, stripe_customer_id: 'cus_made1' }]);
+    expect(db.state.subs).toMatchObject([{ stripe_subscription_id: 'sub_app', billing_customer_id: db.state.customers[1].id }]);
   });
 });
 
@@ -775,7 +800,7 @@ describe('server wiring', () => {
 
   it('builds the customer from the webhook, subscription events included', () => {
     expect(server).toMatch(/applyCheckoutCompleted\(\{ db, stripe, session/);
-    expect(server).toMatch(/ensureBillingCustomer\(db, stripe, sub\.customer/);
+    expect(server).toMatch(/ensureBillingCustomer\(db, stripe, sub\.customer, '', sub\.id\)/);
   });
 
   it('serves the mint and the redeem on rate-limited routes', () => {

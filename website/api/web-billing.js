@@ -126,8 +126,12 @@ async function findBillingCustomer(db, stripeCustomerId) {
  * take over its portal and its webhook updates. A second Stripe customer with
  * the same email becomes an alias of the existing row instead (its
  * subscriptions attach to that row; the row keeps its owner).
+ *
+ * The one exception is the customer an app checkout was opened on (app_customer_id): the address moves
+ * to it, but only once `subscriptionId` runs. Stripe makes the subscription before the first payment, so
+ * until then the answer is null, and the event of the payment moves it.
  */
-async function ensureBillingCustomer(db, stripe, stripeCustomerId, emailHint) {
+async function ensureBillingCustomer(db, stripe, stripeCustomerId, emailHint, subscriptionId) {
   if (!stripeCustomerId) return null;
   const known = await findBillingCustomer(db, stripeCustomerId);
   if (known) return known;
@@ -139,6 +143,7 @@ async function ensureBillingCustomer(db, stripe, stripeCustomerId, emailHint) {
   const [sameEmail] = await db.execute('SELECT * FROM billing_customers WHERE email = ?', [email]);
   if (sameEmail.length > 0) {
     if (sameEmail[0].app_customer_id === stripeCustomerId) {
+      if (!await isRunning(stripe, subscriptionId)) return null;
       await moveAddress(db, sameEmail[0], stripeCustomerId);
       return findBillingCustomer(db, stripeCustomerId);
     }
@@ -153,6 +158,16 @@ async function ensureBillingCustomer(db, stripe, stripeCustomerId, emailHint) {
   }
   return (await findBillingCustomer(db, stripeCustomerId))
     || (await db.execute('SELECT * FROM billing_customers WHERE email = ?', [email]))[0][0] || null;
+}
+
+/** Whether Stripe has this subscription on trial or paid for, now: an event tells only of its own moment. */
+async function isRunning(stripe, subscriptionId) {
+  try {
+    return LIVE.has((await stripe.subscriptions.retrieve(subscriptionId)).status);
+  } catch (err) {
+    if (err.code !== 'resource_missing') throw err;
+    return false;
+  }
 }
 
 /**
@@ -361,7 +376,9 @@ async function endTrial(stripe, sub) {
 async function applyCheckoutCompleted({ db, stripe, session, log = console }) {
   if (session.mode !== 'subscription' || !session.subscription) return null;
   const hint = session.customer_email || session.customer_details?.email;
-  const customer = await ensureBillingCustomer(db, stripe, session.customer, hint);
+  const customer = await ensureBillingCustomer(db, stripe, session.customer, hint, session.subscription);
+  // An app checkout whose first payment is still open: the event of the payment goes on from here.
+  if (!customer && session.metadata?.source !== 'web') return null;
   if (!customer) throw new Error(`checkout session ${session.id} has no email for customer ${session.customer}`);
 
   let sub = await syncSubscription({ db, stripe, id: session.subscription });
