@@ -959,7 +959,7 @@ mod tests {
         }
         // The move after it landed with its answer lost: the message is in the folder.
         let _g = test_graph_mock_with(vec![made, (0, String::new()), gone(), hits(json!([{"id": "m9"}]))]);
-        assert_eq!(crate::migration::migrate_email_to_graph(mime, &client(), "f2", false).await.unwrap(), "m9");
+        assert_eq!(crate::migration::migrate_email_to_graph(mime, &client(), "f2", false, false, &mut Default::default()).await.unwrap(), "m9");
     }
 
     #[tokio::test]

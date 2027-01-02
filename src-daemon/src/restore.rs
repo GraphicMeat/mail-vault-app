@@ -188,14 +188,14 @@ pub async fn run_restore(
     let mut tasks = tokio::task::JoinSet::new();
     for (folder, msgs) in per_folder {
         let state = Arc::clone(&state);
-        let account = account.clone();
+        let (account, account_id) = (account.clone(), account_id.clone());
         let cancel = Arc::clone(&cancel);
         let permit = Arc::clone(&permit);
         let owner = owner.clone();
         tasks.spawn(async move {
             let _owner = owner;
             let _permit = permit.acquire_owned().await.map_err(|e| e.to_string())?;
-            let counts = restore_folder(&state, &account, &folder, &msgs, &cancel).await;
+            let counts = restore_folder(&state, &account_id, account, &folder, &msgs, &cancel).await;
             Ok::<_, String>((folder, counts))
         });
     }
@@ -224,18 +224,22 @@ pub async fn run_restore(
 
 async fn restore_folder(
     state: &Arc<DaemonState>,
-    account: &ImapConfig,
+    account_id: &str,
+    mut account: ImapConfig,
     folder: &str,
     msgs: &[LocalMsg],
     cancel: &AtomicBool,
 ) -> (u32, u32, u32) {
     if cancel.load(Ordering::Relaxed) { return (0, 0, 0); }
+    // A long restore outlives a token.
+    if let Some(fresh) = migration::renewed_config(state, account_id, &account, false).await {
+        account = fresh;
+    }
     if account.uses_jmap() {
-        return restore_folder_jmap(state, account, folder, msgs, cancel).await;
+        return restore_folder_jmap(state, account_id, account, folder, msgs, cancel).await;
     }
     let pool = &state.imap_pool;
-    let open = || imap::pool::retry_once_on_dead_socket(|_| open_dest(pool, account, folder));
-    let mut dest = match open().await {
+    let mut dest = match open_dest(state, account_id, &mut account, folder).await {
         Ok(d) => Some(d),
         Err(e) => {
             warn!("[restore] {} cannot be written, skipping folder: {}", folder, e);
@@ -257,7 +261,7 @@ async fn restore_folder(
         let mut sent = false;
         loop {
             if dest.is_none() {
-                match open().await {
+                match open_dest(state, account_id, &mut account, folder).await {
                     Ok(d) => dest = Some(d),
                     Err(e) => {
                         warn!("[restore] lost {} and could not reconnect: {}", folder, e);
@@ -266,7 +270,7 @@ async fn restore_folder(
                     }
                 }
             }
-            let Some((guard, dest_ids)) = dest.as_mut() else { break };
+            let Some(Dest { guard, folder, ids: dest_ids }) = dest.as_mut() else { break };
             if mid.as_ref().is_some_and(|mid| dest_ids.contains(mid)) {
                 if sent { uploaded += 1 } else { skipped += 1 }
                 break;
@@ -292,27 +296,52 @@ async fn restore_folder(
             sent = true;
         }
     }
-    if let Some((guard, _)) = dest {
-        pool.return_priority(account, guard).await;
+    if let Some(Dest { guard, .. }) = dest {
+        pool.return_priority(&account, guard).await;
     }
     (uploaded, skipped, failed)
 }
 
-/// A connection for writing to `folder`, which exists after this, and the
-/// Message-IDs the folder holds.
-async fn open_dest(pool: &imap::ImapPool, account: &ImapConfig, folder: &str) -> Result<(imap::pool::PooledSessionGuard, std::collections::HashSet<String>), String> {
-    let mut guard = pool.get_priority(account).await?;
-    if let Err(e) = migration::ensure_dest_folder_imap(&mut guard.session, folder).await {
-        if !imap::pool::is_connection_lost(&e) {
-            pool.return_priority(account, guard).await;
+/// A connection for writing to `folder`, the path it has on this server
+/// (`migration::ensure_dest_folder_imap`), and the Message-IDs it holds.
+struct Dest {
+    guard: imap::pool::PooledSessionGuard,
+    folder: String,
+    ids: std::collections::HashSet<String>,
+}
+
+/// `try_open_dest`, once more on a dead socket, and once more with a new
+/// token when the sign-in is refused. A folder that does not list is an
+/// error: taken as empty, all it holds would be uploaded again.
+async fn open_dest(state: &Arc<DaemonState>, account_id: &str, account: &mut ImapConfig, folder: &str) -> Result<Dest, String> {
+    let pool = &state.imap_pool;
+    let opened = imap::pool::retry_once_on_dead_socket(|_| try_open_dest(pool, account, folder)).await;
+    if let Err(e) = &opened {
+        if migration::is_sign_in_refused(e) {
+            if let Some(fresh) = migration::renewed_config(state, account_id, account, true).await {
+                *account = fresh;
+                return try_open_dest(pool, account, folder).await;
+            }
         }
-        return Err(e);
     }
-    let ids = match migration::fetch_dest_message_ids_imap(&mut guard.session, folder).await {
-        Err(e) if imap::pool::is_connection_lost(&e) => return Err(e),
-        ids => ids.unwrap_or_default(),
-    };
-    Ok((guard, ids))
+    opened
+}
+
+async fn try_open_dest(pool: &imap::ImapPool, account: &ImapConfig, folder: &str) -> Result<Dest, String> {
+    let mut guard = pool.get_priority(account).await?;
+    let opened = async {
+        let folder = migration::ensure_dest_folder_imap(&mut guard.session, folder).await?;
+        let ids = migration::fetch_dest_message_ids_imap(&mut guard.session, &folder).await?;
+        Ok((folder, ids))
+    }
+    .await;
+    match opened {
+        Ok((folder, ids)) => Ok(Dest { guard, folder, ids }),
+        Err(e) => {
+            pool.discard(account, guard).await;
+            Err(e)
+        }
+    }
 }
 
 /// `restore_folder` for a JMAP account: the mailbox at `folder` (made with
@@ -325,12 +354,13 @@ async fn open_dest(pool: &imap::ImapPool, account: &ImapConfig, folder: &str) ->
 /// folder lists it. Each new id is this daemon's own, so the sync never announces it.
 async fn restore_folder_jmap(
     state: &Arc<DaemonState>,
-    account: &ImapConfig,
+    account_id: &str,
+    mut account: ImapConfig,
     folder: &str,
     msgs: &[LocalMsg],
     cancel: &AtomicBool,
 ) -> (u32, u32, u32) {
-    let made = match state.jmap.get(account).await {
+    let made = match state.jmap.get(&account).await {
         Ok(acct) => migration::ensure_dest_folder_jmap(&acct, folder).await.map(|id| (acct, id)),
         Err(e) => Err(e),
     };
@@ -350,7 +380,14 @@ async fn restore_folder_jmap(
         };
         let keywords = flags_to_keywords(msg.imap_flags.split_whitespace());
         let received_at = received_at_of(&raw);
-        match state.jmap.import_raw(account, &raw, &mailbox_id, &keywords, received_at.as_deref()).await {
+        let mut imported = state.jmap.import_raw(&account, &raw, &mailbox_id, &keywords, received_at.as_deref()).await;
+        if imported.as_ref().is_err_and(|e| migration::is_sign_in_refused(&e.to_string())) {
+            if let Some(fresh) = migration::renewed_config(state, account_id, &account, true).await {
+                account = fresh;
+                imported = state.jmap.import_raw(&account, &raw, &mailbox_id, &keywords, received_at.as_deref()).await;
+            }
+        }
+        match imported {
             Ok(ImportResult::Created(_)) => uploaded += 1,
             // The server holds it already, maybe only in another mailbox: that
             // copy gets this folder's label, and the message counts as present.

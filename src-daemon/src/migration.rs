@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -172,23 +173,45 @@ pub fn build_folder_mappings(
 
 // ── Destination folder creation ─────────────────────────────────────────────
 
-/// Ensure an IMAP destination folder exists (CREATE, ignore "already exists").
+/// Ensure an IMAP destination folder exists. Returns the path it has: a host
+/// that keeps every folder under `INBOX.` refuses `Work`, and gets `INBOX.Work`
+/// (as `ensure_role_mailbox` does for Trash and the like).
 pub async fn ensure_dest_folder_imap(
     session: &mut ImapSession,
     folder_path: &str,
-) -> Result<(), String> {
-    match session.create(folder_path).await {
-        Ok(_) => {
-            info!("[migration] Created IMAP folder: {}", folder_path);
+) -> Result<String, String> {
+    let refused = match create_or_exists(session, folder_path).await {
+        Ok(()) => return Ok(folder_path.to_string()),
+        Err(e) if !e.starts_with(REFUSED) => return Err(format!("CREATE {} failed: {}", folder_path, e)),
+        Err(e) => format!("CREATE {} failed: {}", folder_path, e),
+    };
+    let inbox = imap::list_mailboxes(session).await?.into_iter().find(|b| b.path.eq_ignore_ascii_case("INBOX"));
+    let Some(delimiter) = inbox.and_then(|b| b.delimiter).filter(|d| !d.is_empty()) else { return Err(refused) };
+    let prefix = format!("INBOX{delimiter}");
+    if folder_path.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(&prefix)) {
+        return Err(refused);
+    }
+    let nested = format!("{prefix}{folder_path}");
+    create_or_exists(session, &nested).await.map_err(|e| format!("{refused}; CREATE {nested} failed: {e}"))?;
+    Ok(nested)
+}
+
+/// How async-imap words a tagged NO.
+const REFUSED: &str = "no response: ";
+
+async fn create_or_exists(session: &mut ImapSession, path: &str) -> Result<(), String> {
+    match session.create(path).await {
+        Ok(()) => {
+            info!("[migration] Created IMAP folder: {}", path);
             Ok(())
         }
         Err(e) => {
-            let err_str = format!("{}", e);
-            let lower = err_str.to_lowercase();
-            if lower.contains("alreadyexists") || lower.contains("already exists") || lower.contains("mailbox already exists") {
+            let text = e.to_string();
+            let lower = text.to_lowercase();
+            if lower.contains("alreadyexists") || lower.contains("already exists") {
                 Ok(())
             } else {
-                Err(format!("CREATE {} failed: {}", folder_path, err_str))
+                Err(text)
             }
         }
     }
@@ -230,14 +253,18 @@ pub async fn ensure_dest_folder_graph(
 // ── Source Message-ID fetching (for dedup) ──────────────────────────────────
 
 /// Fetch all Message-IDs from an IMAP mailbox for deduplication, bracketed
-/// (`message_id_key`).
+/// (`message_id_key`). A listing short of the folder's count is an error:
+/// taken as whole, it would have mail the folder holds written again.
 pub async fn fetch_dest_message_ids_imap(
     session: &mut ImapSession,
     mailbox: &str,
 ) -> Result<HashSet<String>, String> {
     use futures::StreamExt;
 
-    let _mbox = imap::select_mailbox(session, mailbox).await?;
+    let exists = imap::select_mailbox(session, mailbox).await?.exists;
+    if exists == 0 {
+        return Ok(HashSet::new());
+    }
 
     let fetch_stream = session
         .uid_fetch("1:*", "BODY.PEEK[HEADER.FIELDS (Message-ID)]")
@@ -248,8 +275,11 @@ pub async fn fetch_dest_message_ids_imap(
         .collect::<Vec<_>>()
         .await
         .into_iter()
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("UID FETCH Message-ID failed: {}", e))?;
+    if (fetches.len() as u32) < exists {
+        return Err(format!("{} listed {} of {} messages", mailbox, fetches.len(), exists));
+    }
 
     Ok(fetches.iter().filter_map(|f| f.header()).filter_map(message_id_key).collect())
 }
@@ -304,35 +334,54 @@ pub fn extract_message_id(mime_bytes: &[u8]) -> Option<String> {
 
 // ── Single-email migration helpers ──────────────────────────────────────────
 
-/// Migrate a single email to a Graph destination (from raw MIME).
-/// Creates a draft from MIME, moves it to the target folder, sets read status.
-/// Returns the message's id in the destination folder.
-pub async fn migrate_email_to_graph(
+/// How far a Graph write got, kept across its retries: what landed is never
+/// made a second time.
+#[derive(Default)]
+pub(crate) struct GraphWrite {
+    /// Made in Drafts, not in its folder yet.
+    draft: Option<String>,
+    /// In the destination folder.
+    filed: Option<String>,
+    /// `filed` as `copy_one`'s answer, for a message only its marks failed on.
+    done: Option<CopyOutcome>,
+}
+
+/// Migrate a single email to a Graph destination (from raw MIME): a draft
+/// from the MIME, moved to the target folder, then its read mark and star.
+/// Returns the message's id in the destination folder. Called again with the
+/// same `write`, it goes on from the step that failed.
+pub(crate) async fn migrate_email_to_graph(
     source_mime: &[u8],
     client: &GraphClient,
     dest_folder_id: &str,
     is_read: bool,
+    is_flagged: bool,
+    write: &mut GraphWrite,
 ) -> Result<String, String> {
-    // Create message from MIME (lands in Drafts)
-    let draft_id = client.create_message_from_mime(source_mime).await?;
-
-    // Move to destination folder
-    let final_id = match client.move_message_outcome(&draft_id, dest_folder_id).await? {
-        MoveOutcome::Moved(id) => id,
-        // Moved with its answer lost: the copy just made is in the folder under a new id.
-        MoveOutcome::Gone => {
-            let message_id = mailvault_core::maildir::message_id_in(source_mime).ok_or("Graph move_message failed (404) ErrorItemNotFound")?;
-            let hits = client.find_by_internet_message_id(dest_folder_id, &format!("<{message_id}>")).await?;
-            hits.into_iter().next_back().ok_or("Graph move_message failed (404) ErrorItemNotFound")?
+    let id = match &write.filed {
+        Some(id) => id.clone(),
+        None => {
+            let draft = match &write.draft {
+                Some(id) => id.clone(),
+                None => write.draft.insert(client.create_message_from_mime(source_mime).await?).clone(),
+            };
+            let id = match client.move_message_outcome(&draft, dest_folder_id).await? {
+                MoveOutcome::Moved(id) => id,
+                // Moved with its answer lost: the copy just made is in the folder under a new id.
+                MoveOutcome::Gone => {
+                    let message_id = mailvault_core::maildir::message_id_in(source_mime).ok_or("Graph move_message failed (404) ErrorItemNotFound")?;
+                    let hits = client.find_by_internet_message_id(dest_folder_id, &format!("<{message_id}>")).await?;
+                    hits.into_iter().next_back().ok_or("Graph move_message failed (404) ErrorItemNotFound")?
+                }
+            };
+            write.draft = None;
+            write.filed.insert(id).clone()
         }
     };
-
-    // Set read status
-    if is_read {
-        client.set_read_status(&final_id, true).await?;
+    if is_read || is_flagged {
+        client.set_marks(&id, is_read, is_flagged).await?;
     }
-
-    Ok(final_id)
+    Ok(id)
 }
 
 // ── JMAP (either side) ──────────────────────────────────────────────────────
@@ -449,6 +498,7 @@ async fn jmap_source_items(state: &Arc<DaemonState>, config: &ImapConfig, mailbo
             key: i as u32,
             remote_id: Some(id.clone()),
             is_read: keywords_to_flags(&e["keywords"]).iter().any(|f| f == "\\Seen"),
+            is_flagged: false,
             message_id: e["messageId"][0].as_str().and_then(message_id_value_key),
             sender: e["from"][0]["email"].as_str().unwrap_or("unknown").to_string(),
             subject: e["subject"].as_str().unwrap_or_default().to_string(),
@@ -553,6 +603,7 @@ async fn checkin(state: &Arc<DaemonState>, config: &ImapConfig, lane: Lane, guar
 
 /// One account of a copy: its config, the transport it really speaks
 /// (`effective_transport`) and its address.
+#[derive(Clone)]
 pub(crate) struct Side {
     pub config: ImapConfig,
     pub transport: String,
@@ -581,6 +632,7 @@ pub(crate) struct SourceItem {
     pub key: u32,
     pub remote_id: Option<String>,
     pub is_read: bool,
+    pub is_flagged: bool,
     pub message_id: Option<String>,
     pub sender: String,
     pub subject: String,
@@ -609,8 +661,11 @@ pub(crate) enum CopyOutcome {
 /// What a copy runs with. `cancel`/`pause`/`notify` are the run's tokens.
 pub(crate) struct CopyCtx<'a> {
     pub state: &'a Arc<DaemonState>,
-    pub source: &'a Side,
-    pub dest: &'a Side,
+    pub source: Cow<'a, Side>,
+    pub dest: Cow<'a, Side>,
+    /// The accounts the sides' tokens are renewed from; empty for a caller
+    /// that renews them itself.
+    pub accounts: [Option<String>; 2],
     pub lane: Lane,
     pub cancel: &'a AtomicBool,
     pub pause: &'a AtomicBool,
@@ -622,6 +677,35 @@ pub(crate) struct CopyCtx<'a> {
     pub seen_fingerprints: Option<&'a HashSet<u64>>,
 }
 
+/// `config` with the access token the daemon has for `account_id` now, when
+/// that is another one. `refused`: the one held was turned down, so it is not
+/// handed out again.
+pub(crate) async fn renewed_config(state: &Arc<DaemonState>, account_id: &str, config: &ImapConfig, refused: bool) -> Option<ImapConfig> {
+    let held = config.access_token.as_deref()?;
+    if refused {
+        state.tokens.rejected(account_id, held);
+    }
+    let fresh = crate::folder_move_job::quiet_config(state, account_id).await.ok()?.access_token;
+    fresh.filter(|token| token != held).map(|token| ImapConfig { access_token: Some(token), ..config.clone() })
+}
+
+impl CopyCtx<'_> {
+    /// Take the accounts' tokens as they are now: a run outlives a token.
+    /// `refused`: the ones held were turned down, so they are not handed out
+    /// again. True when either side got another one.
+    async fn renew(&mut self, refused: bool) -> bool {
+        let mut renewed = false;
+        for (side, account) in [&mut self.source, &mut self.dest].into_iter().zip(&self.accounts) {
+            let Some(account) = account else { continue };
+            if let Some(fresh) = renewed_config(self.state, account, &side.config, refused).await {
+                side.to_mut().config = fresh;
+                renewed = true;
+            }
+        }
+        renewed
+    }
+}
+
 /// A run's message counts across its folders.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Totals {
@@ -631,16 +715,16 @@ pub(crate) struct Totals {
     pub failed: u32,
 }
 
-/// One folder of a copy. `started`: the destination folder was there and the
-/// source listed, so the folder's counts and status mean something.
+/// One folder of a copy.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FolderOutcome {
     pub migrated: u32,
     pub skipped: u32,
     pub failed: u32,
-    pub bandwidth_hit: bool,
+    /// No further message can go through (the provider's daily limit, a
+    /// sign-in refused for good): the run ends here.
+    pub stop: bool,
     pub cancelled: bool,
-    pub started: bool,
 }
 
 impl FolderOutcome {
@@ -668,20 +752,22 @@ pub(crate) struct ProgressTick<'a> {
 pub(crate) trait CopySink: Send {
     fn progress(&mut self, tick: ProgressTick<'_>);
     fn checkpoint(&mut self, status: &str, folders: &[FolderMapping], totals: &Totals);
-    /// The destination wrote a message into `folder`.
-    fn written(&mut self, _folder: &FolderMapping, _ack: &WriteAck) {}
+    /// The destination wrote a message into `folder`, or may have
+    /// (`Unconfirmed`). `fingerprint`: the content of mail without a Message-ID.
+    fn written(&mut self, _folder: &FolderMapping, _ack: &WriteAck, _fingerprint: Option<u64>) {}
 }
 
 /// Make `m`'s destination folder, recording its JMAP or Graph id.
 pub(crate) async fn ensure_dest_folder(ctx: &mut CopyCtx<'_>, m: &mut FolderMapping) -> Result<(), String> {
-    let dest = ctx.dest;
+    let dest = &ctx.dest;
     match dest.transport.as_str() {
         "imap" => {
             let mut guard = checkout(ctx.state, &dest.config, ctx.lane).await?;
             let made = ensure_dest_folder_imap(&mut guard.session, &m.dest_path).await;
             guard.last_selected = None;
             checkin(ctx.state, &dest.config, ctx.lane, guard).await;
-            made
+            m.dest_path = made?;
+            Ok(())
         }
         "jmap" => {
             let acct = ctx.state.jmap.get(&dest.config).await.map_err(|e| e.to_string())?;
@@ -700,7 +786,7 @@ pub(crate) async fn ensure_dest_folder(ctx: &mut CopyCtx<'_>, m: &mut FolderMapp
 /// Every Message-ID the destination folder holds, bracketed
 /// (`message_id_value_key`). A failed listing is an error, never an empty set.
 pub(crate) async fn fetch_dest_ids(ctx: &CopyCtx<'_>, m: &FolderMapping) -> Result<HashSet<String>, String> {
-    let dest = ctx.dest;
+    let dest = &ctx.dest;
     let ids = match (dest.transport.as_str(), m.dest_folder_id.as_deref()) {
         ("imap", _) => {
             let mut guard = checkout(ctx.state, &dest.config, ctx.lane).await?;
@@ -729,7 +815,7 @@ pub(crate) async fn fetch_dest_ids(ctx: &CopyCtx<'_>, m: &FolderMapping) -> Resu
 /// The source folder's messages, oldest first. A Graph folder is addressed by
 /// `src_folder_id` when the caller has it, else looked up by display name.
 pub(crate) async fn list_source_items(ctx: &CopyCtx<'_>, src_path: &str, src_folder_id: Option<&str>) -> Result<Vec<SourceItem>, String> {
-    let source = ctx.source;
+    let source = &ctx.source;
     match source.transport.as_str() {
         "imap" => {
             let mut guard = checkout(ctx.state, &source.config, ctx.lane).await?;
@@ -767,6 +853,7 @@ pub(crate) async fn list_source_items(ctx: &CopyCtx<'_>, src_path: &str, src_fol
                         key: items.len() as u32,
                         remote_id: Some(msg.id.clone()),
                         is_read: msg.is_read.unwrap_or(false),
+                        is_flagged: msg.flag.as_ref().and_then(|f| f.flag_status.as_deref()) == Some("flagged"),
                         message_id: msg.internet_message_id.as_deref().and_then(message_id_value_key),
                         sender: msg.from.as_ref().and_then(|f| f.email_address.address.clone()).unwrap_or_else(|| "unknown".to_string()),
                         subject: msg.subject.clone().unwrap_or_default(),
@@ -802,11 +889,12 @@ pub(crate) async fn copy_one(
     item: &SourceItem,
     dest_ids: &HashSet<String>,
     read: &mut Option<(String, String)>,
+    graph: &mut GraphWrite,
 ) -> Result<CopyOutcome, String> {
     if let Some(id) = item.message_id.as_ref().filter(|id| dest_ids.contains(*id)) {
         return Ok(CopyOutcome::Present { message_id: Some(id.clone()), fingerprint: 0, sender: item.sender.clone(), subject: item.subject.clone() });
     }
-    let (state, source, dest) = (ctx.state, ctx.source, ctx.dest);
+    let (state, source, dest) = (ctx.state, &*ctx.source, &*ctx.dest);
     let (raw, flags, date) = match source.transport.as_str() {
         _ if item.vault_file.is_some() => {
             let file = item.vault_file.as_ref().ok_or("No vault file")?;
@@ -821,7 +909,8 @@ pub(crate) async fn copy_one(
         "graph" => {
             let gid = item.remote_id.as_deref().ok_or("No Graph message ID")?;
             let raw = source.graph()?.get_mime_content(gid).await?;
-            (raw, if item.is_read { vec!["\\Seen".to_string()] } else { Vec::new() }, None)
+            let marks = [(item.is_read, "\\Seen"), (item.is_flagged, "\\Flagged")];
+            (raw, marks.into_iter().filter(|(on, _)| *on).map(|(_, f)| f.to_string()).collect(), None)
         }
         other => return Err(format!("Unsupported transport combination: {} -> {}", other, dest.transport)),
     };
@@ -870,25 +959,79 @@ pub(crate) async fn copy_one(
                 }
                 Err(_) => state.imap_pool.discard(&dest.config, guard).await,
             }
-            match appended? {
-                Some((validity, uid)) => WriteAck::Uid { validity, uid },
-                None => WriteAck::Unconfirmed,
+            match appended {
+                Ok(Some((validity, uid))) => WriteAck::Uid { validity, uid },
+                Ok(None) => WriteAck::Unconfirmed,
+                Err(e) if e.contains(REFUSED) || e.contains("bad response: ") => return Err(e),
+                Err(e) => landed_copy(ctx, dst_path, message_id.as_deref(), e).await?,
             }
         }
         "graph" => {
             let folder_id = dest_folder_id.ok_or("No destination Graph folder ID")?;
             let is_read = flags.iter().any(|f| f.eq_ignore_ascii_case("\\Seen"));
-            WriteAck::Id(migrate_email_to_graph(&raw, &dest.graph()?, folder_id, is_read).await?)
+            let is_flagged = flags.iter().any(|f| f.eq_ignore_ascii_case("\\Flagged"));
+            match migrate_email_to_graph(&raw, &dest.graph()?, folder_id, is_read, is_flagged, graph).await {
+                Ok(id) => WriteAck::Id(id),
+                Err(e) => {
+                    graph.done = graph.filed.clone().map(|id| CopyOutcome::Written { ack: WriteAck::Id(id), message_id, fingerprint, sender, subject });
+                    return Err(e);
+                }
+            }
         }
         other => return Err(format!("Unsupported transport combination: {} -> {}", source.transport, other)),
     };
     Ok(CopyOutcome::Written { ack, message_id, fingerprint, sender, subject })
 }
 
+/// An APPEND whose answer never came: the destination may hold the message or
+/// not, and nothing it writes next will say.
+const APPEND_UNKNOWN: &str = "The server did not say whether it kept the message";
+
+/// The waits before each look for a message whose APPEND got no answer.
+const LANDED_WAITS: [std::time::Duration; 2] = [std::time::Duration::from_secs(1), std::time::Duration::from_secs(4)];
+
+/// Look in `folder` for the message whose APPEND ended in `error` with no
+/// answer. Found: its uid. Not there after a lost connection: `error`, and the
+/// caller may write it again. Anything else is `APPEND_UNKNOWN`: a silent
+/// server may still be storing it.
+async fn landed_copy(ctx: &CopyCtx<'_>, folder: &str, message_id: Option<&str>, error: String) -> Result<WriteAck, String> {
+    let unknown = |why: &str| Err(format!("{APPEND_UNKNOWN}: {error} ({why})"));
+    let Some(message_id) = message_id else { return unknown("no Message-ID to look for") };
+    for wait in LANDED_WAITS {
+        tokio::time::sleep(wait).await;
+        let looked = async {
+            let mut guard = checkout(ctx.state, &ctx.dest.config, ctx.lane).await?;
+            let found = async {
+                let validity = imap::select_mailbox(&mut guard.session, folder).await?.uid_validity;
+                Ok::<_, String>((validity, imap::message_id_uids(&mut guard.session, message_id).await?.into_iter().max()))
+            }
+            .await;
+            match &found {
+                Ok(_) => {
+                    guard.last_selected = Some(folder.to_string());
+                    checkin(ctx.state, &ctx.dest.config, ctx.lane, guard).await;
+                }
+                Err(_) => ctx.state.imap_pool.discard(&ctx.dest.config, guard).await,
+            }
+            found
+        }
+        .await;
+        match looked {
+            Ok((Some(validity), Some(uid))) => return Ok(WriteAck::Uid { validity, uid }),
+            Ok((None, Some(_))) => return Ok(WriteAck::Unconfirmed),
+            Ok((_, None)) => {}
+            Err(e) => return unknown(&e),
+        }
+    }
+    if imap::pool::is_connection_lost(&error) { Err(error) } else { unknown("not in the folder yet") }
+}
+
 /// `copy_one` with the engine's retries. A Graph 429 waits as Graph asks (up
 /// to five times; `on_rate_limit` hears each wait in seconds), and a cancel
 /// ends the wait; any other failure is tried once more after 2s, except a
-/// provider bandwidth limit, which comes back at once.
+/// provider bandwidth limit, a refused sign-in and a write that may have landed
+/// (`APPEND_UNKNOWN`), which come back at once. A Graph message that is in its
+/// folder is written, whatever became of its marks.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn copy_with_retries(
     ctx: &CopyCtx<'_>,
@@ -901,8 +1044,9 @@ pub(crate) async fn copy_with_retries(
     on_rate_limit: &mut (dyn FnMut(u64) + Send),
 ) -> Result<CopyOutcome, String> {
     let (mut rate_retries, mut retried) = (0u32, false);
-    loop {
-        match copy_one(ctx, src_path, dst_path, dest_folder_id, item, dest_ids, read).await {
+    let mut graph = GraphWrite::default();
+    let failed = loop {
+        match copy_one(ctx, src_path, dst_path, dest_folder_id, item, dest_ids, read, &mut graph).await {
             Ok(done) => return Ok(done),
             Err(e) if GraphClient::is_rate_limited(&e) && rate_retries < 5 => {
                 rate_retries += 1;
@@ -913,17 +1057,33 @@ pub(crate) async fn copy_with_retries(
                 // once: only a cancel gives it up, and never as written.
                 let woken = interruptible_sleep(std::time::Duration::from_secs(wait_secs), ctx.cancel, ctx.notify).await;
                 if woken && ctx.cancel.load(Ordering::Relaxed) {
-                    return Err("Cancelled during rate-limit wait".to_string());
+                    break "Cancelled during rate-limit wait".to_string();
                 }
             }
-            Err(e) if !retried && !imap::is_bandwidth_limited(&e) => {
+            Err(e) if !retried && !imap::is_bandwidth_limited(&e) && !is_sign_in_refused(&e) && !e.starts_with(APPEND_UNKNOWN) => {
                 warn!("[migration] Email {} failed (attempt 1): {}, retrying in 2s", item.key, e);
                 retried = true;
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             }
-            Err(e) => return Err(e),
+            Err(e) => break e,
+        }
+    };
+    if let Some(done) = graph.done {
+        warn!("[migration] Email {} copied without its read mark or star: {}", item.key, failed);
+        return Ok(done);
+    }
+    // A draft that never reached its folder is not left in the user's Drafts.
+    if let (Some(draft), Ok(client)) = (graph.draft, ctx.dest.graph()) {
+        if let Err(e) = client.delete_message(&draft).await {
+            warn!("[migration] Draft of email {} left in Drafts: {}", item.key, e);
         }
     }
+    Err(failed)
+}
+
+/// A sign-in refused, as IMAP, Graph and JMAP word it.
+pub(crate) fn is_sign_in_refused(e: &str) -> bool {
+    crate::hoarder_worker::is_sign_in_failure(e) || GraphClient::is_token_expired(e) || e.contains("E_JMAP_AUTH:")
 }
 
 /// A tick inside folder `folder`.
@@ -939,12 +1099,23 @@ fn folder_tick<'a>(
     ProgressTick { status, folder: Some(folder), folder_progress, folders, totals, log, rate_limited_for }
 }
 
+/// Make folder `m` at the destination and list both sides: the Message-IDs the
+/// destination holds and the source's messages.
+async fn open_folder(ctx: &mut CopyCtx<'_>, m: &mut FolderMapping) -> Result<(HashSet<String>, Vec<SourceItem>), String> {
+    ensure_dest_folder(ctx, m).await?;
+    let dest_ids = fetch_dest_ids(ctx, m).await.map_err(|e| format!("destination not listed: {e}"))?;
+    let items = list_source_items(ctx, &m.source_path, None).await.map_err(|e| format!("source not listed: {e}"))?;
+    Ok((dest_ids, items))
+}
+
 /// Copy folder `idx` of `folders`: make the destination folder, list what it
 /// holds and what the source holds, then copy each message, honouring
 /// cancel and pause between messages. A Graph 429 waits as Graph asks (up to
 /// five times, a cancel ends the wait); any other failure is tried once more
 /// after 2s, except a provider bandwidth limit, which ends the folder. A
-/// message that still fails is one failed message, never the run. The
+/// message that still fails is one failed message, never the run, and leaves the
+/// folder "failed", so a resume takes it up again. A refused sign-in reads the
+/// accounts' tokens again; refused once more, it ends the run. The
 /// folder's counts and status land in `folders[idx]` at the end. With
 /// `vault_account`, the mail that account's vault keeps for the folder and the
 /// server no longer lists is copied after the server's.
@@ -959,33 +1130,30 @@ pub(crate) async fn copy_folder(
     let mut out = FolderOutcome::default();
     folders[idx].status = "in_progress".to_string();
     let src_path = folders[idx].source_path.clone();
-    let dst_path = folders[idx].dest_path.clone();
-    info!("[migration] Processing folder: {} -> {}", src_path, dst_path);
+    info!("[migration] Processing folder: {} -> {}", src_path, folders[idx].dest_path);
     sink.progress(folder_tick("running", &src_path, Some("0/0".to_string()), folders, totals, None, None));
 
-    if let Err(e) = ensure_dest_folder(ctx, &mut folders[idx]).await {
-        warn!("[migration] Failed to create dest folder {}: {}", dst_path, e);
-        folders[idx].status = "failed".to_string();
-        return out;
+    ctx.renew(false).await;
+    let mut opened = open_folder(ctx, &mut folders[idx]).await;
+    if let Err(e) = &opened {
+        warn!("[migration] Folder {} not opened (attempt 1): {}", src_path, e);
+        ctx.renew(is_sign_in_refused(e)).await;
+        interruptible_sleep(std::time::Duration::from_secs(2), ctx.cancel, ctx.notify).await;
+        opened = open_folder(ctx, &mut folders[idx]).await;
     }
-    let dest_ids = fetch_dest_ids(ctx, &folders[idx]).await.unwrap_or_else(|e| {
-        warn!("[migration] Failed to fetch dest Message-IDs for {}: {}", dst_path, e);
-        HashSet::new()
-    });
-    if !dest_ids.is_empty() {
-        info!("[migration] Found {} existing messages in dest '{}' for dedup", dest_ids.len(), dst_path);
-    }
-    let mut items = match list_source_items(ctx, &src_path, None).await {
-        Ok(items) => items,
+    let (dest_ids, mut items) = match opened {
+        Ok(opened) => opened,
         Err(e) => {
-            warn!("[migration] Failed to list source folder {}: {}", src_path, e);
+            warn!("[migration] Folder {} not copied: {}", src_path, e);
             folders[idx].status = "failed".to_string();
             return out;
         }
     };
-    out.started = true;
+    let dst_path = folders[idx].dest_path.clone();
     let mut folder_total = items.len() as u32;
+    totals.total = (totals.total + folder_total).saturating_sub(folders[idx].email_count);
     folders[idx].email_count = folder_total;
+    folders[idx].failed_uids.clear();
     let dest_folder_id = folders[idx].dest_folder_id.clone();
 
     // What the vault's files are compared with once the server's mail is over.
@@ -1035,10 +1203,22 @@ pub(crate) async fn copy_folder(
             sink.checkpoint("running", &snapshot, totals);
         }
         let mut read = None;
-        let result = copy_with_retries(ctx, &src_path, &dst_path, dest_folder_id.as_deref(), item, &dest_ids, &mut read, &mut |wait_secs| {
-            sink.progress(folder_tick("rate_limited", &src_path, Some(out.progress(folder_total)), folders, totals, None, Some(wait_secs)));
-        })
-        .await;
+        let mut renewed = false;
+        let result = loop {
+            let result = copy_with_retries(ctx, &src_path, &dst_path, dest_folder_id.as_deref(), item, &dest_ids, &mut read, &mut |wait_secs| {
+                sink.progress(folder_tick("rate_limited", &src_path, Some(out.progress(folder_total)), folders, totals, None, Some(wait_secs)));
+            })
+            .await;
+            if !result.as_ref().is_err_and(|e| is_sign_in_refused(e)) {
+                break result;
+            }
+            if renewed || !ctx.renew(true).await {
+                warn!("[migration] Sign-in refused, ending the run");
+                out.stop = true;
+                break result;
+            }
+            renewed = true;
+        };
 
         let (sender, subject, status) = match &result {
             Ok(CopyOutcome::Present { sender, subject, message_id, fingerprint }) => {
@@ -1049,7 +1229,7 @@ pub(crate) async fn copy_folder(
                 (sender.as_str(), subject.as_str(), "skipped")
             }
             Ok(CopyOutcome::Written { ack, sender, subject, message_id, fingerprint }) => {
-                sink.written(&folders[idx], ack);
+                sink.written(&folders[idx], ack, message_id.is_none().then_some(*fingerprint));
                 copied_ids.extend(message_id.clone());
                 copied_fingerprints.insert(*fingerprint);
                 out.migrated += 1;
@@ -1065,7 +1245,10 @@ pub(crate) async fn copy_folder(
                 }
                 if imap::is_bandwidth_limited(e) {
                     warn!("[migration] Email {} hit provider bandwidth limit, aborting run", item.key);
-                    out.bandwidth_hit = true;
+                    out.stop = true;
+                }
+                if e.starts_with(APPEND_UNKNOWN) {
+                    sink.written(&folders[idx], &WriteAck::Unconfirmed, None);
                 }
                 // What the message's own bytes said, when they were read.
                 match &read {
@@ -1075,7 +1258,7 @@ pub(crate) async fn copy_folder(
             }
         };
         sink.progress(folder_tick("running", &src_path, Some(out.progress(folder_total)), folders, totals, Some((sender, subject, status)), None));
-        if out.bandwidth_hit {
+        if out.stop {
             break;
         }
     }
@@ -1085,7 +1268,7 @@ pub(crate) async fn copy_folder(
     (m.migrated, m.skipped, m.failed) = (out.migrated, out.skipped, out.failed);
     m.status = if out.cancelled {
         "cancelled"
-    } else if out.bandwidth_hit || (out.failed > 0 && out.migrated == 0) {
+    } else if out.stop || out.failed > 0 {
         "failed"
     } else {
         "completed"
@@ -1265,8 +1448,8 @@ impl CopySink for MigrationSink<'_> {
         let _ = save_migration_state(&self.state.app_dir, &self.snapshot(status, folders, totals));
     }
 
-    fn written(&mut self, folder: &FolderMapping, ack: &WriteAck) {
-        migration_copies::record(&self.state.app_dir, self.dest, folder, ack, self.gmail);
+    fn written(&mut self, folder: &FolderMapping, ack: &WriteAck, fingerprint: Option<u64>) {
+        migration_copies::record(&self.state.app_dir, self.dest, folder, ack, self.gmail, fingerprint);
     }
 }
 
@@ -1312,10 +1495,18 @@ pub async fn run_migration(
     };
     // Total email count across all folders
     let mut totals = Totals { total: folder_mappings.iter().map(|f| f.email_count).sum(), ..Default::default() };
+    // Mail without a Message-ID that an earlier, stopped run of this migration
+    // wrote, by destination folder: the destination's listing cannot name it.
+    let written = migration_copies::fingerprints(&state.app_dir, &dest);
+    let account_of = |json: &str| serde_json::from_str::<Value>(json).ok().and_then(|a| a["id"].as_str().map(str::to_string));
+    let accounts = [account_of(&sink.source_account_json), account_of(&sink.dest_account_json)];
+    // On disk before the first folder, so a run cut off at any point is found again.
+    sink.checkpoint("running", &folder_mappings, &totals);
     let mut ctx = CopyCtx {
         state: &state,
-        source: &source,
-        dest: &dest,
+        source: Cow::Borrowed(&source),
+        dest: Cow::Borrowed(&dest),
+        accounts,
         lane: Lane::Priority,
         cancel: &cancel,
         pause: &pause,
@@ -1336,11 +1527,6 @@ pub async fn run_migration(
             }
         }
     }
-
-    // Set when the IMAP server reports a daily bandwidth suspension (Gmail:
-    // 2500 MB/day down, 500 MB/day APPEND up), abort the run instead of
-    // failing every remaining email against a suspended account.
-    let mut bandwidth_hit = false;
 
     for folder_idx in 0..folder_mappings.len() {
         info!("[migration] Folder loop iteration {}/{}, cancel={}, pause={}", folder_idx + 1, folder_mappings.len(), cancel.load(Ordering::Relaxed), pause.load(Ordering::Relaxed));
@@ -1379,23 +1565,22 @@ pub async fn run_migration(
             continue;
         }
 
+        ctx.seen_fingerprints = written.get(&folder_mappings[folder_idx].source_path);
         let done = copy_folder(&mut ctx, &mut folder_mappings, folder_idx, &mut totals, vault_account.as_deref(), &mut sink).await;
-        if !done.started {
-            continue;
-        }
         // Save checkpoint after each folder
         sink.checkpoint("running", &folder_mappings, &totals);
-        info!("migration: folder '{}' completed, saved checkpoint", folder_mappings[folder_idx].source_path);
-        if done.bandwidth_hit {
-            bandwidth_hit = true;
-            warn!("[migration] Provider bandwidth limit reached, stopping run; re-run after the limit resets (usually within 1 hour, up to 24 hours)");
+        info!("migration: folder '{}' {}, saved checkpoint", folder_mappings[folder_idx].source_path, folder_mappings[folder_idx].status);
+        // Gmail's daily limits (2500 MB down, 500 MB up), or a sign-in refused
+        // for good: stop instead of failing every remaining email.
+        if done.stop {
             break;
         }
     }
 
     let final_status = if cancel.load(Ordering::Relaxed) {
         "cancelled"
-    } else if bandwidth_hit || (totals.failed > 0 && totals.migrated == 0) {
+    } else if folder_mappings.iter().any(|f| f.status != "completed") {
+        // A folder left out or a message not copied: never "completed".
         "failed"
     } else {
         "completed"
@@ -1887,7 +2072,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_failed_append_records_the_uid_in_failed_uids_and_the_run_completes() {
+    async fn a_failed_append_records_the_uid_in_failed_uids_and_the_run_goes_on_but_is_not_completed() {
         let (_v, _a, s) = st();
         let source = MockImap::start(mock_imap::Scenario::new().mailbox(inbox_of(&[1, 2, 3])));
         let dest = empty_dest(mock_imap::Scenario::new().fault(
@@ -1897,10 +2082,10 @@ mod tests {
 
         let done = migrate(&s, &imap_config(&source, "source@example.com"), &imap_config(&dest, "dest@example.com"), vec![mapping("INBOX", "INBOX")]).await;
 
-        assert_eq!(done.status, "completed");
+        assert_eq!(done.status, "failed");
         assert_eq!((done.migrated_emails, done.skipped_emails, done.failed_emails), (2, 0, 1));
         assert_eq!(done.folder_mappings[0].failed_uids, vec![2]);
-        assert_eq!(done.folder_mappings[0].status, "completed");
+        assert_eq!(done.folder_mappings[0].status, "failed", "a resume takes it up again");
         assert_eq!(dest.state().find("INBOX").unwrap().messages.len(), 2);
     }
 
@@ -2019,9 +2204,9 @@ mod tests {
 
         assert_eq!((done.migrated_emails, done.failed_emails), (2, 1), "{done:?}");
         assert_eq!(done.folder_mappings[0].failed_uids, vec![2]);
-        assert_eq!(done.status, "completed");
+        assert_eq!(done.status, "failed");
         let last = progress_events(&mut rx).pop().expect("a final event");
-        assert_eq!((last["status"].as_str(), last["current_folder"].as_str()), (Some("completed"), None));
+        assert_eq!((last["status"].as_str(), last["current_folder"].as_str()), (Some("failed"), None));
     }
 
     /// Deliberate change of the copy engine: a source folder that cannot be
@@ -2044,9 +2229,9 @@ mod tests {
 
         let statuses: Vec<&str> = done.folder_mappings.iter().map(|f| f.status.as_str()).collect();
         assert_eq!(statuses, ["failed", "completed"]);
-        assert_eq!((done.status.as_str(), done.migrated_emails, done.failed_emails), ("completed", 2, 0));
+        assert_eq!((done.status.as_str(), done.migrated_emails, done.failed_emails), ("failed", 2, 0));
         let last = progress_events(&mut rx).pop().expect("a final event");
-        assert_eq!((last["status"].as_str(), last["current_folder"].as_str()), (Some("completed"), None));
+        assert_eq!((last["status"].as_str(), last["current_folder"].as_str()), (Some("failed"), None));
     }
 
     /// Every tick a copy reported: status, the rate-limit wait, the log status.
@@ -2089,8 +2274,9 @@ mod tests {
         notify.notify_one();
         let mut ctx = CopyCtx {
             state: &s,
-            source: &src,
-            dest: &dest,
+            source: Cow::Borrowed(&src),
+            dest: Cow::Borrowed(&dest),
+            accounts: [None, None],
             lane: Lane::Priority,
             cancel: &cancel,
             pause: &pause,
@@ -2228,8 +2414,9 @@ mod tests {
         let (cancel, pause, notify) = (AtomicBool::new(false), AtomicBool::new(false), tokio::sync::Notify::new());
         let ctx = CopyCtx {
             state: &s,
-            source: &src,
-            dest: &dest,
+            source: Cow::Borrowed(&src),
+            dest: Cow::Borrowed(&dest),
+            accounts: [None, None],
             lane: Lane::Priority,
             cancel: &cancel,
             pause: &pause,
@@ -2268,5 +2455,181 @@ mod tests {
             .collect();
         assert_eq!(id.as_deref(), Ok("fld-child"), "{requests:?}");
         assert_eq!(requests, ["POST /me/mailFolders/fld-archive/childFolders", "GET /me/mailFolders/fld-archive/childFolders"]);
+    }
+
+    // ── Judge 2027-01-02 ───────────────────────────────────────────────────
+
+    fn count(server: &MockImap, folder: &str) -> usize {
+        server.state().find(folder).map_or(0, |m| m.messages.len())
+    }
+
+    fn graph_dest(token: &str) -> ImapConfig {
+        serde_json::from_value(json!({"email": "d@example.com", "imapHost": "outlook.office365.com", "oauth2AccessToken": token})).unwrap()
+    }
+
+    fn graph_requests() -> Vec<String> {
+        crate::handlers::graph::test_graph_requests().iter().map(|r| format!("{} {}", r.method, r.path)).collect()
+    }
+
+    fn made(id: &str) -> (u16, String) {
+        (201, json!({"id": id}).to_string())
+    }
+
+    /// Outlook refuses the marks for a moment: they are asked for again, and the copy is made once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_graph_copy_is_made_once_however_often_its_marks_are_refused() {
+        let _g = crate::handlers::graph::test_graph_mock_with(vec![made("draft1"), made("copy1"), (429, "{}".into()), (200, "{}".into())]);
+        let (_v, _a, s) = st();
+        let mut inbox = Mailbox::new("INBOX");
+        inbox.add(mock_imap::Message::new(1, support::raw("m1", "first")).with_flags(&["\\Seen", "\\Flagged"]));
+        let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox));
+        let (source, dest) = (Side::new(imap_config(&src, "s@example.com"), "imap"), Side::new(graph_dest("tok"), "graph"));
+        let (c, p, n) = (AtomicBool::new(false), AtomicBool::new(false), tokio::sync::Notify::new());
+        let ctx = CopyCtx {
+            state: &s, source: Cow::Borrowed(&source), dest: Cow::Borrowed(&dest), accounts: [None, None], lane: Lane::Priority,
+            cancel: &c, pause: &p, notify: &n, graph_folder_cache: HashMap::new(), seen_fingerprints: None,
+        };
+        // A stored wake-up ends Graph's 30 s wait early, as a pause would.
+        n.notify_one();
+        let item = SourceItem { key: 1, ..Default::default() };
+        let out = copy_with_retries(&ctx, "INBOX", "INBOX", Some("fld"), &item, &HashSet::new(), &mut None, &mut |_| {}).await;
+        assert!(matches!(&out, Ok(CopyOutcome::Written { ack: WriteAck::Id(id), .. }) if id == "copy1"), "{out:?}");
+        assert_eq!(graph_requests(), ["POST /me/messages", "POST /me/messages/draft1/move", "PATCH /me/messages/copy1", "PATCH /me/messages/copy1"]);
+        let marks: Value = serde_json::from_str(&crate::handlers::graph::test_graph_requests()[3].body).unwrap();
+        assert_eq!(marks, json!({"isRead": true, "flag": {"flagStatus": "flagged"}}));
+    }
+
+    /// A folder that cannot be made copies nothing: the run says so, and the folder can be tried again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_folder_that_was_not_copied_never_ends_as_completed() {
+        let (_v, a, s) = st();
+        let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox_of(&[1])).mailbox(mailbox_of("Work", &[4])));
+        let dst = empty_dest(mock_imap::Scenario::new()
+            .fault(mock_imap::Trigger::with("CREATE", "Work"), mock_imap::Action::RefuseWith("NO".into(), "[CANNOT] Invalid mailbox name".into())));
+        let run = migrate(&s, &imap_config(&src, "s@example.com"), &imap_config(&dst, "d@example.com"), vec![mapping("INBOX", "INBOX"), mapping("Work", "Work")]).await;
+        let saved = load_migration_state(a.path()).unwrap().unwrap();
+        assert_eq!((run.status.as_str(), saved.status.as_str()), ("failed", "failed"));
+        assert_eq!(saved.folder_mappings.iter().map(|f| f.status.as_str()).collect::<Vec<_>>(), ["completed", "failed"]);
+    }
+
+    /// A host whose folders live under "INBOX." (cPanel, Courier), run as the app is offered it, twice.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn custom_folders_reach_a_host_that_keeps_them_under_inbox() {
+        let (_v, _a, s) = st();
+        let src = MockImap::start(mock_imap::Scenario::new().mailbox(Mailbox::new("INBOX")).mailbox(mailbox_of("Work", &[4])));
+        let dst = empty_dest(mock_imap::Scenario::new().inbox_namespace("."));
+        let (sc, dc) = (imap_config(&src, "s@example.com"), imap_config(&dst, "d@example.com"));
+        let maps = get_folder_mappings(&s, &sc, &dc, "imap", "imap").await.unwrap();
+        let first = migrate(&s, &sc, &dc, maps.clone()).await;
+        let again = migrate(&s, &sc, &dc, maps).await;
+        assert_eq!((first.status.as_str(), again.status.as_str(), again.skipped_emails), ("completed", "completed", 1));
+        assert_eq!(count(&dst, "INBOX.Work"), 1);
+    }
+
+    /// The destination's listing breaks off: what it holds is never copied again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mail_the_destination_holds_is_not_copied_again_when_its_listing_fails() {
+        for every in [false, true] {
+            let (_v, _a, s) = st();
+            let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox_of(&[1, 2])));
+            let trigger = if every { mock_imap::Trigger::on("FETCH") } else { mock_imap::Trigger::nth("FETCH", 1) };
+            let dst = MockImap::start(mock_imap::Scenario::new().mailbox(inbox_of(&[1, 2])).fault(trigger, mock_imap::Action::DropConnection));
+            let run = migrate(&s, &imap_config(&src, "s@example.com"), &imap_config(&dst, "d@example.com"), vec![mapping("INBOX", "INBOX")]).await;
+            assert_eq!(count(&dst, "INBOX"), 2, "every={every}");
+            assert_eq!(run.status, if every { "failed" } else { "completed" });
+        }
+    }
+
+    /// The APPEND landed and its answer did not: the copy is found, never written twice, and "Remove emails" takes it back.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_append_whose_answer_is_lost_is_written_once_and_can_be_removed() {
+        let (_v, _a, s) = st();
+        let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox_of(&[1, 2])));
+        let dst = empty_dest(mock_imap::Scenario::new().mailbox(Mailbox::new("Trash").with_attrs(&["\\Trash"]))
+            .fault(mock_imap::Trigger::nth("APPEND", 1), mock_imap::Action::TruncateResponse(0)));
+        let dc = imap_config(&dst, "d@example.com");
+        let run = migrate(&s, &imap_config(&src, "s@example.com"), &dc, vec![mapping("INBOX", "INBOX")]).await;
+        assert_eq!((run.status.as_str(), run.migrated_emails, count(&dst, "INBOX")), ("completed", 2, 2));
+        let removal = crate::migration_copies::remove(&s, &Side::new(dc, "imap"), run.migrated_emails).await.unwrap();
+        assert_eq!((removal.removed, removal.left, count(&dst, "INBOX")), (2, 0, 0));
+    }
+
+    /// Mail without a Message-ID cannot be looked for: it is not written again, and "Remove emails" says one may be left.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_write_nobody_can_confirm_counts_as_failed_and_as_left() {
+        let (_v, _a, s) = st();
+        let mut inbox = Mailbox::new("INBOX");
+        inbox.add(mock_imap::Message::new(1, "From: a@example.com\r\nSubject: no id\r\n\r\nbody\r\n".to_string()));
+        let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox));
+        let dst = empty_dest(mock_imap::Scenario::new().fault(mock_imap::Trigger::nth("APPEND", 1), mock_imap::Action::TruncateResponse(0)));
+        let dc = imap_config(&dst, "d@example.com");
+        let run = migrate(&s, &imap_config(&src, "s@example.com"), &dc, vec![mapping("INBOX", "INBOX")]).await;
+        assert_eq!((run.status.as_str(), run.failed_emails, count(&dst, "INBOX")), ("failed", 1, 1));
+        let removal = crate::migration_copies::remove(&s, &Side::new(dc, "imap"), run.migrated_emails).await.unwrap();
+        assert_eq!((removal.removed, removal.left), (0, 1));
+    }
+
+    /// A folder tried again after one refused message: mail without a Message-ID that is over already stays single.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_second_try_of_a_folder_writes_only_what_is_missing() {
+        let (_v, _a, s) = st();
+        let mut inbox = inbox_of(&[2]);
+        inbox.add(mock_imap::Message::new(3, "From: a@example.com\r\nSubject: no id\r\n\r\nbody\r\n".to_string()));
+        let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox));
+        // The first APPEND and its retry.
+        let refuse = || mock_imap::Action::RefuseWith("NO".into(), "[CANNOT] refused".into());
+        let dst = empty_dest(mock_imap::Scenario::new().fault(mock_imap::Trigger::nth("APPEND", 1), refuse()).fault(mock_imap::Trigger::nth("APPEND", 2), refuse()));
+        let (sc, dc) = (imap_config(&src, "s@example.com"), imap_config(&dst, "d@example.com"));
+        let first = migrate(&s, &sc, &dc, vec![mapping("INBOX", "INBOX")]).await;
+        assert_eq!((first.status.as_str(), first.migrated_emails, first.failed_emails), ("failed", 1, 1));
+        let again = migrate(&s, &sc, &dc, first.folder_mappings).await;
+        assert_eq!((again.status.as_str(), again.migrated_emails, again.skipped_emails), ("completed", 1, 1));
+        assert_eq!(count(&dst, "INBOX"), 2);
+    }
+
+    /// The Graph token ends in the middle of a run, as every token does after an hour: the daemon's new one
+    /// carries the run on, and without one the run stops and says it is not done.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_token_that_ends_mid_run_is_renewed_or_ends_the_run() {
+        for renewed in [true, false] {
+            let gone = || (401, json!({"error": {"code": "InvalidAuthenticationToken"}}).to_string());
+            let list = || (200, json!({"value": []}).to_string());
+            let folder = (201, json!({"id": "fld", "displayName": "Box", "totalItemCount": 0, "unreadItemCount": 0, "childFolderCount": 0}).to_string());
+            let _g = crate::handlers::graph::test_graph_mock_with(vec![
+                list(), (200, json!({"responses": []}).to_string()), folder, list(), made("d1"), made("c1"), gone(), made("d2"), made("c2"), made("d3"), made("c3"),
+            ]);
+            let (_v, _a, s) = st();
+            let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox_of(&[1, 2, 3])));
+            s.raw_messages.accounts.lock().unwrap().insert("dst".into(), graph_dest("old"));
+            let (held, pause) = (Arc::clone(&s), src.pause_command_nth("FETCH", 2));
+            let config = imap_config(&src, "s@example.com");
+            let run = tokio::spawn(async move {
+                run_migration(held, config, graph_dest("old"), "imap".into(), "graph".into(), "{}".into(), json!({"id": "dst"}).to_string(),
+                    vec![mapping("INBOX", "Box")], None, Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(tokio::sync::Notify::new())).await.unwrap()
+            });
+            assert!(pause.entered(std::time::Duration::from_secs(20)));
+            if renewed {
+                s.raw_messages.accounts.lock().unwrap().insert("dst".into(), graph_dest("new"));
+            }
+            drop(pause);
+            let run = run.await.unwrap();
+            let want = if renewed { ("completed", 3, 0) } else { ("failed", 1, 1) };
+            assert_eq!((run.status.as_str(), run.migrated_emails, run.failed_emails), want);
+            assert_eq!(graph_requests().len(), if renewed { 11 } else { 7 }, "no further message against a refused sign-in");
+        }
+    }
+
+    /// The total grows with what each folder lists, so progress is never 100% while folders wait.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_total_is_what_the_folders_hold() {
+        let (_v, _a, s) = st();
+        let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox_of(&[1, 2])).mailbox(mailbox_of("Work", &[4])));
+        let dst = empty_dest(mock_imap::Scenario::new());
+        // The app's own count of Work, one too many.
+        let work = FolderMapping { email_count: 2, ..mapping("Work", "Work") };
+        let mut rx = s.events.subscribe();
+        let run = migrate(&s, &imap_config(&src, "s@example.com"), &imap_config(&dst, "d@example.com"), vec![mapping("INBOX", "INBOX"), work]).await;
+        assert_eq!(progress_events(&mut rx)[1]["total_emails"], 4);
+        assert_eq!(run.total_emails, 3);
     }
 }
