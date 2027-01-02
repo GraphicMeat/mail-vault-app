@@ -259,11 +259,16 @@ pub async fn fetch_dest_message_ids_imap(
     session: &mut ImapSession,
     mailbox: &str,
 ) -> Result<HashSet<String>, String> {
+    Ok(list_message_ids_imap(session, mailbox).await?.into_iter().map(|(_, id)| id).collect())
+}
+
+/// Every message of `mailbox` that has a Message-ID, by uid.
+async fn list_message_ids_imap(session: &mut ImapSession, mailbox: &str) -> Result<Vec<(Option<u32>, String)>, String> {
     use futures::StreamExt;
 
     let exists = imap::select_mailbox(session, mailbox).await?.exists;
     if exists == 0 {
-        return Ok(HashSet::new());
+        return Ok(Vec::new());
     }
 
     let fetch_stream = session
@@ -281,7 +286,7 @@ pub async fn fetch_dest_message_ids_imap(
         return Err(format!("{} listed {} of {} messages", mailbox, fetches.len(), exists));
     }
 
-    Ok(fetches.iter().filter_map(|f| f.header()).filter_map(message_id_key).collect())
+    Ok(fetches.iter().filter_map(|f| Some((f.uid, message_id_key(f.header()?)?))).collect())
 }
 
 // ── Message-ID extraction from raw MIME ──────────────────────────────────────
@@ -495,6 +500,7 @@ async fn jmap_source_items(state: &Arc<DaemonState>, config: &ImapConfig, mailbo
         .filter_map(|id| by_id.get(id).map(|e| (id, e)))
         .enumerate()
         .map(|(i, (id, e))| SourceItem {
+            shared_id: false,
             key: i as u32,
             remote_id: Some(id.clone()),
             is_read: keywords_to_flags(&e["keywords"]).iter().any(|f| f == "\\Seen"),
@@ -636,8 +642,19 @@ pub(crate) struct SourceItem {
     pub message_id: Option<String>,
     pub sender: String,
     pub subject: String,
+    /// Another message of the folder has this Message-ID: only the content
+    /// says which of them the destination holds.
+    pub shared_id: bool,
     /// Read from the vault, not from the source server.
     pub vault_file: Option<crate::restore::LocalMsg>,
+}
+
+/// What a message's own bytes said, once read.
+pub(crate) struct ReadMail {
+    sender: String,
+    subject: String,
+    /// The content fingerprint of a message without a Message-ID.
+    pub no_id: Option<u64>,
 }
 
 /// What the destination said about a write: UIDVALIDITY and uid (APPENDUID) or the id it
@@ -819,17 +836,25 @@ pub(crate) async fn list_source_items(ctx: &CopyCtx<'_>, src_path: &str, src_fol
     match source.transport.as_str() {
         "imap" => {
             let mut guard = checkout(ctx.state, &source.config, ctx.lane).await?;
-            let uids = imap::search_all_uids(&mut guard.session, src_path, false).await;
-            match &uids {
+            let listed = async {
+                let uids = imap::search_all_uids(&mut guard.session, src_path, false).await?;
+                let ids = if uids.is_empty() { Vec::new() } else { list_message_ids_imap(&mut guard.session, src_path).await? };
+                Ok::<_, String>((uids, ids))
+            }
+            .await;
+            match &listed {
                 Ok(_) => {
                     guard.last_selected = Some(src_path.to_string());
                     checkin(ctx.state, &source.config, ctx.lane, guard).await;
                 }
                 Err(_) => ctx.state.imap_pool.discard(&source.config, guard).await,
             }
-            Ok(uids?.into_iter().map(|uid| SourceItem { key: uid, ..Default::default() }).collect())
+            let (uids, ids) = listed?;
+            let shared = shared_ids(ids.iter().map(|(_, id)| id));
+            let shared: HashSet<u32> = ids.iter().filter(|(_, id)| shared.contains(id)).filter_map(|(uid, _)| *uid).collect();
+            Ok(uids.into_iter().map(|uid| SourceItem { key: uid, shared_id: shared.contains(&uid), ..Default::default() }).collect())
         }
-        "jmap" => jmap_source_items(ctx.state, &source.config, src_path).await,
+        "jmap" => jmap_source_items(ctx.state, &source.config, src_path).await.map(mark_shared),
         _ if source.config.access_token.is_none() => Ok(Vec::new()),
         _ => {
             let client = source.graph()?;
@@ -857,6 +882,7 @@ pub(crate) async fn list_source_items(ctx: &CopyCtx<'_>, src_path: &str, src_fol
                         message_id: msg.internet_message_id.as_deref().and_then(message_id_value_key),
                         sender: msg.from.as_ref().and_then(|f| f.email_address.address.clone()).unwrap_or_else(|| "unknown".to_string()),
                         subject: msg.subject.clone().unwrap_or_default(),
+                        shared_id: false,
                         vault_file: None,
                     });
                 }
@@ -865,9 +891,87 @@ pub(crate) async fn list_source_items(ctx: &CopyCtx<'_>, src_path: &str, src_fol
                     _ => break,
                 }
             }
-            Ok(items)
+            Ok(mark_shared(items))
         }
     }
+}
+
+/// The ids that occur more than once in `ids`.
+fn shared_ids<'a>(ids: impl Iterator<Item = &'a String>) -> HashSet<String> {
+    let mut met = HashSet::new();
+    ids.filter(|id| !met.insert(*id)).cloned().collect()
+}
+
+fn mark_shared(mut items: Vec<SourceItem>) -> Vec<SourceItem> {
+    let shared = shared_ids(items.iter().filter_map(|i| i.message_id.as_ref()));
+    for item in &mut items {
+        item.shared_id = item.message_id.as_ref().is_some_and(|id| shared.contains(id));
+    }
+    items
+}
+
+/// Whether two raw messages are one mail: the headers and the body the vault
+/// compares, so a server that respells line ends still matches.
+fn same_mail(a: &[u8], b: &[u8]) -> bool {
+    use mailvault_core::import_rehome::{body_of, head_of};
+    head_of(a) == head_of(b) && body_of(a) == body_of(b)
+}
+
+/// How many of a folder's newest messages are read for one without a Message-ID.
+const NEWEST: usize = 5;
+
+/// The copy of `raw` in the destination's IMAP folder: UIDVALIDITY and uid.
+/// With `by_content` false its Message-ID names it; else a message with that
+/// id, or without one the newest in the folder, has to be the same mail.
+async fn find_copy_imap(ctx: &CopyCtx<'_>, folder: &str, raw: &[u8], message_id: Option<&str>, by_content: bool) -> Result<Option<(Option<u32>, u32)>, String> {
+    let mut guard = checkout(ctx.state, &ctx.dest.config, ctx.lane).await?;
+    let found = async {
+        let session = &mut guard.session;
+        let validity = imap::select_mailbox(session, folder).await?.uid_validity;
+        let mut uids = match message_id {
+            Some(id) => imap::message_id_uids(session, id).await?,
+            None => imap::search_all_uids(session, folder, false).await?,
+        };
+        if by_content {
+            if message_id.is_none() {
+                uids.drain(..uids.len().saturating_sub(NEWEST));
+            }
+            let mut same = Vec::new();
+            for uid in uids {
+                let bodies = imap::abd_cmds::fetch_bodies(session, folder, &[uid], validity).await?;
+                same.extend(bodies.iter().filter(|(_, held, _)| same_mail(held, raw)).map(|(uid, ..)| *uid));
+            }
+            uids = same;
+        }
+        Ok::<_, String>(uids.into_iter().max().map(|uid| (validity, uid)))
+    }
+    .await;
+    match &found {
+        Ok(_) => {
+            guard.last_selected = Some(folder.to_string());
+            checkin(ctx.state, &ctx.dest.config, ctx.lane, guard).await;
+        }
+        Err(_) => ctx.state.imap_pool.discard(&ctx.dest.config, guard).await,
+    }
+    found
+}
+
+/// `import_raw` for a message whose Message-ID another message of the folder
+/// has too: only the same content counts as already there.
+async fn import_shared_id(ctx: &CopyCtx<'_>, raw: &[u8], mailbox_id: &str, keywords: &[String], received_at: Option<&str>) -> Result<ImportResult, JmapError> {
+    let config = &ctx.dest.config;
+    let acct = ctx.state.jmap.get(config).await?;
+    for existing_id in acct.client.message_id_copies(mailbox_id, raw).await? {
+        if same_mail(&fetch_jmap_message(ctx.state, config, &existing_id).await?.0, raw) {
+            return Ok(ImportResult::AlreadyExists { existing_id });
+        }
+    }
+    let blob_id = acct.client.upload(raw).await?;
+    let result = acct.client.import(&blob_id, &[mailbox_id.to_string()], keywords, received_at).await?;
+    if let ImportResult::Created(made) = &result {
+        ctx.state.jmap.note_own(config, &made.id);
+    }
+    Ok(result)
 }
 
 /// One message, any source to any destination. The source gives the raw
@@ -878,9 +982,11 @@ pub(crate) async fn list_source_items(ctx: &CopyCtx<'_>, src_path: &str, src_fol
 /// writes it: IMAP APPEND with the flags and date, JMAP `import_raw` with the
 /// flags as keywords and the date as `receivedAt` (it asks the server about
 /// the Message-ID again, and the sync never announces what it imports),
-/// Graph draft-and-move with the read state. A session whose command failed
-/// is dropped, never pooled again. `read` gets the sender and subject once
-/// the source's bytes are in, for a log line of a write that then failed.
+/// Graph draft-and-move with the read state. An item whose Message-ID another
+/// message of its folder shares is `Present` only when its content is there
+/// (not at Graph, which does not give a message back as it took it). A session whose command failed
+/// is dropped, never pooled again. `read` gets what the source's bytes say
+/// once they are in, for a write that then failed.
 pub(crate) async fn copy_one(
     ctx: &CopyCtx<'_>,
     src_path: &str,
@@ -888,10 +994,11 @@ pub(crate) async fn copy_one(
     dest_folder_id: Option<&str>,
     item: &SourceItem,
     dest_ids: &HashSet<String>,
-    read: &mut Option<(String, String)>,
+    read: &mut Option<ReadMail>,
     graph: &mut GraphWrite,
 ) -> Result<CopyOutcome, String> {
-    if let Some(id) = item.message_id.as_ref().filter(|id| dest_ids.contains(*id)) {
+    let by_content = item.shared_id && ctx.dest.transport != "graph";
+    if let Some(id) = item.message_id.as_ref().filter(|id| !by_content && dest_ids.contains(*id)) {
         return Ok(CopyOutcome::Present { message_id: Some(id.clone()), fingerprint: 0, sender: item.sender.clone(), subject: item.subject.clone() });
     }
     let (state, source, dest) = (ctx.state, &*ctx.source, &*ctx.dest);
@@ -915,10 +1022,13 @@ pub(crate) async fn copy_one(
         other => return Err(format!("Unsupported transport combination: {} -> {}", other, dest.transport)),
     };
     let (sender, subject) = extract_sender_subject(&raw);
-    *read = Some((sender.clone(), subject.clone()));
     let message_id = extract_message_id(&raw).and_then(|v| message_id_value_key(&v));
     let fingerprint = mailvault_core::folder_move::fingerprint(&raw);
+    *read = Some(ReadMail { sender: sender.clone(), subject: subject.clone(), no_id: message_id.is_none().then_some(fingerprint) });
     let present = match &message_id {
+        Some(id) if by_content => {
+            dest.transport == "imap" && dest_ids.contains(id) && find_copy_imap(ctx, dst_path, &raw, Some(id), true).await?.is_some()
+        }
         Some(id) => dest_ids.contains(id),
         None => ctx.seen_fingerprints.is_some_and(|seen| seen.contains(&fingerprint)),
     };
@@ -932,11 +1042,12 @@ pub(crate) async fn copy_one(
             let received_at = date
                 .map(|d| d.with_timezone(&chrono::Utc).format("%Y-%m-%dT%H:%M:%SZ").to_string())
                 .or_else(|| received_at_of(&raw));
-            let imported = state
-                .jmap
-                .import_raw(&dest.config, &raw, mailbox_id, &keywords, received_at.as_deref())
-                .await
-                .map_err(|e| e.to_string())?;
+            let imported = if by_content {
+                import_shared_id(ctx, &raw, mailbox_id, &keywords, received_at.as_deref()).await
+            } else {
+                state.jmap.import_raw(&dest.config, &raw, mailbox_id, &keywords, received_at.as_deref()).await
+            }
+            .map_err(|e| e.to_string())?;
             match imported {
                 ImportResult::Created(made) => WriteAck::Id(made.id),
                 // Present on the server, maybe only in another mailbox: that
@@ -963,7 +1074,7 @@ pub(crate) async fn copy_one(
                 Ok(Some((validity, uid))) => WriteAck::Uid { validity, uid },
                 Ok(None) => WriteAck::Unconfirmed,
                 Err(e) if e.contains(REFUSED) || e.contains("bad response: ") => return Err(e),
-                Err(e) => landed_copy(ctx, dst_path, message_id.as_deref(), e).await?,
+                Err(e) => landed_copy(ctx, dst_path, &raw, message_id.as_deref(), by_content, e).await?,
             }
         }
         "graph" => {
@@ -985,45 +1096,29 @@ pub(crate) async fn copy_one(
 
 /// An APPEND whose answer never came: the destination may hold the message or
 /// not, and nothing it writes next will say.
-const APPEND_UNKNOWN: &str = "The server did not say whether it kept the message";
+pub(crate) const APPEND_UNKNOWN: &str = "The server did not say whether it kept the message";
 
 /// The waits before each look for a message whose APPEND got no answer.
 const LANDED_WAITS: [std::time::Duration; 2] = [std::time::Duration::from_secs(1), std::time::Duration::from_secs(4)];
 
 /// Look in `folder` for the message whose APPEND ended in `error` with no
-/// answer. Found: its uid. Not there after a lost connection: `error`, and the
-/// caller may write it again. Anything else is `APPEND_UNKNOWN`: a silent
-/// server may still be storing it.
-async fn landed_copy(ctx: &CopyCtx<'_>, folder: &str, message_id: Option<&str>, error: String) -> Result<WriteAck, String> {
+/// answer, by its content when it has no Message-ID or shares it. Found: its
+/// uid. Not there after a lost connection: `error`, and the caller may write
+/// it again. Anything else is `APPEND_UNKNOWN`: a silent server may still be
+/// storing it.
+async fn landed_copy(ctx: &CopyCtx<'_>, folder: &str, raw: &[u8], message_id: Option<&str>, shared_id: bool, error: String) -> Result<WriteAck, String> {
     let unknown = |why: &str| Err(format!("{APPEND_UNKNOWN}: {error} ({why})"));
-    let Some(message_id) = message_id else { return unknown("no Message-ID to look for") };
     for wait in LANDED_WAITS {
         tokio::time::sleep(wait).await;
-        let looked = async {
-            let mut guard = checkout(ctx.state, &ctx.dest.config, ctx.lane).await?;
-            let found = async {
-                let validity = imap::select_mailbox(&mut guard.session, folder).await?.uid_validity;
-                Ok::<_, String>((validity, imap::message_id_uids(&mut guard.session, message_id).await?.into_iter().max()))
-            }
-            .await;
-            match &found {
-                Ok(_) => {
-                    guard.last_selected = Some(folder.to_string());
-                    checkin(ctx.state, &ctx.dest.config, ctx.lane, guard).await;
-                }
-                Err(_) => ctx.state.imap_pool.discard(&ctx.dest.config, guard).await,
-            }
-            found
-        }
-        .await;
-        match looked {
-            Ok((Some(validity), Some(uid))) => return Ok(WriteAck::Uid { validity, uid }),
-            Ok((None, Some(_))) => return Ok(WriteAck::Unconfirmed),
-            Ok((_, None)) => {}
+        match find_copy_imap(ctx, folder, raw, message_id, shared_id || message_id.is_none()).await {
+            Ok(Some((Some(validity), uid))) => return Ok(WriteAck::Uid { validity, uid }),
+            Ok(Some((None, _))) => return Ok(WriteAck::Unconfirmed),
+            Ok(None) => {}
             Err(e) => return unknown(&e),
         }
     }
-    if imap::pool::is_connection_lost(&error) { Err(error) } else { unknown("not in the folder yet") }
+    // Without a Message-ID a server that altered the message reads as not there.
+    if message_id.is_some() && imap::pool::is_connection_lost(&error) { Err(error) } else { unknown("not in the folder yet") }
 }
 
 /// `copy_one` with the engine's retries. A Graph 429 waits as Graph asks (up
@@ -1040,7 +1135,7 @@ pub(crate) async fn copy_with_retries(
     dest_folder_id: Option<&str>,
     item: &SourceItem,
     dest_ids: &HashSet<String>,
-    read: &mut Option<(String, String)>,
+    read: &mut Option<ReadMail>,
     on_rate_limit: &mut (dyn FnMut(u64) + Send),
 ) -> Result<CopyOutcome, String> {
     let (mut rate_retries, mut retried) = (0u32, false);
@@ -1252,7 +1347,7 @@ pub(crate) async fn copy_folder(
                 }
                 // What the message's own bytes said, when they were read.
                 match &read {
-                    Some((sender, subject)) => (sender.as_str(), subject.as_str(), "failed"),
+                    Some(read) => (read.sender.as_str(), read.subject.as_str(), "failed"),
                     None => (item.sender.as_str(), item.subject.as_str(), "failed"),
                 }
             }
@@ -2554,19 +2649,32 @@ mod tests {
         assert_eq!((removal.removed, removal.left, count(&dst, "INBOX")), (2, 0, 0));
     }
 
-    /// Mail without a Message-ID cannot be looked for: it is not written again, and "Remove emails" says one may be left.
+    /// The write got no answer and the folder would not say either: the mail is not written again, and "Remove emails" says one may be left.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_write_nobody_can_confirm_counts_as_failed_and_as_left() {
         let (_v, _a, s) = st();
         let mut inbox = Mailbox::new("INBOX");
         inbox.add(mock_imap::Message::new(1, "From: a@example.com\r\nSubject: no id\r\n\r\nbody\r\n".to_string()));
         let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox));
-        let dst = empty_dest(mock_imap::Scenario::new().fault(mock_imap::Trigger::nth("APPEND", 1), mock_imap::Action::TruncateResponse(0)));
+        let dst = empty_dest(mock_imap::Scenario::new().fault(mock_imap::Trigger::nth("APPEND", 1), mock_imap::Action::TruncateResponse(0))
+            .fault(mock_imap::Trigger::nth("FETCH", 1), mock_imap::Action::RefuseWith("NO".into(), "busy".into())));
         let dc = imap_config(&dst, "d@example.com");
         let run = migrate(&s, &imap_config(&src, "s@example.com"), &dc, vec![mapping("INBOX", "INBOX")]).await;
         assert_eq!((run.status.as_str(), run.failed_emails, count(&dst, "INBOX")), ("failed", 1, 1));
         let removal = crate::migration_copies::remove(&s, &Side::new(dc, "imap"), run.migrated_emails).await.unwrap();
         assert_eq!((removal.removed, removal.left), (0, 1));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mail_without_an_id_whose_append_answer_was_lost_is_found_and_not_written_again() {
+        let (_v, _a, s) = st();
+        let mut inbox = Mailbox::new("INBOX");
+        inbox.add(mock_imap::Message::new(1, "From: a@example.com\r\nSubject: no id\r\n\r\nbody\r\n".to_string()));
+        let src = MockImap::start(mock_imap::Scenario::new().mailbox(inbox));
+        let dst = empty_dest(mock_imap::Scenario::new().fault(mock_imap::Trigger::nth("APPEND", 1), mock_imap::Action::TruncateResponse(0)));
+        let (sc, dc) = (imap_config(&src, "s@example.com"), imap_config(&dst, "d@example.com"));
+        let run = migrate(&s, &sc, &dc, vec![mapping("INBOX", "INBOX")]).await;
+        assert_eq!((run.status.as_str(), count(&dst, "INBOX")), ("completed", 1));
     }
 
     /// A folder tried again after one refused message: mail without a Message-ID that is over already stays single.

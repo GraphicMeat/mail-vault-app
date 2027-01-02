@@ -856,6 +856,19 @@ fn ctx<'a>(state: &'a Arc<DaemonState>, sides: &'a Sides, job: &'a Job, seen: Op
     }
 }
 
+/// Whether `run`'s destination is the source root or lies under it, as the
+/// server named it: a server with a folder prefix puts a top-level folder
+/// under INBOX, and two accounts can be one mailbox. The copies would go to
+/// Trash with the source.
+fn into_source(sides: &Sides, same: bool, run: &FolderRun, root: &str, src_d: Option<&str>, dest_d: Option<&str>) -> bool {
+    let (src, dst) = sides;
+    if run.src_id.is_some() && run.src_id == run.mapping.dest_folder_id {
+        return true;
+    }
+    let one_mailbox = same || (src.email.eq_ignore_ascii_case(&dst.email) && src.config.host.eq_ignore_ascii_case(&dst.config.host));
+    one_mailbox && fm::lies_in(&run.mapping.dest_path, fm::Side { delimiter: dest_d, kind: kind_of(dst) }, root, fm::Side { delimiter: src_d, kind: kind_of(src) })
+}
+
 struct Runner {
     state: Arc<DaemonState>,
     job: Arc<Job>,
@@ -939,6 +952,7 @@ impl Runner {
         }
 
         let src_d = flatten(&src.tree).into_iter().find(|m| m.path == root).and_then(|m| m.delimiter.clone()).filter(|d| !d.is_empty());
+        let dest_d = flatten(&dst.tree).into_iter().find_map(|m| m.delimiter.clone().filter(|d| !d.is_empty()));
         let src_folder_id = self.file.source_folder_id.clone().or_else(|| src.ids.get(&root).cloned());
 
         // Same account, free destination: one native rename.
@@ -996,6 +1010,9 @@ impl Runner {
                 graph_cache = ctx.graph_folder_cache;
                 made
             };
+            if made.is_ok() && into_source(&sides, same, &run, &root, src_d.as_deref(), dest_d.as_deref()) {
+                return End::failed(fm::PlanError::IntoItself.code().to_string());
+            }
             if made.is_ok() && !dest_paths.contains(&item.dest_path) {
                 self.file.folders_created += 1;
             }
@@ -1095,6 +1112,9 @@ impl Runner {
         // A cancel up to here keeps the source; from here on the move is done.
         if self.cancelled() {
             return End::partial(KEPT_CANCELLED);
+        }
+        if runs.iter().any(|run| into_source(&sides, same, run, &root, src_d.as_deref(), dest_d.as_deref())) {
+            return End::failed(fm::PlanError::IntoItself.code().to_string());
         }
         self.emit(true, RETIRING);
         if let Err(kept) = self.retire(&sides.0, &fresh.tree, &root, src_d.as_deref(), src_folder_id.as_deref()).await {
@@ -1244,8 +1264,13 @@ impl Runner {
                     self.touched.insert(run.mapping.dest_path.clone());
                     (Outcome::Copied { acked: *ack != WriteAck::Unconfirmed }, message_id.clone(), *fingerprint)
                 }
-                Err(_) => {
+                Err(e) => {
                     f.failed += 1;
+                    // Maybe there, and no Message-ID to find it by: a resume
+                    // does not write it again, and never calls it verified.
+                    if let Some(print) = read.as_ref().and_then(|r| r.no_id).filter(|_| e.starts_with(migration::APPEND_UNKNOWN)) {
+                        f.unconfirmed.push(fm::done_key(None, print));
+                    }
                     (Outcome::Failed, None, 0)
                 }
             };
@@ -2087,6 +2112,97 @@ mod tests {
         control(&rig, "folder_move.resume", &job).await;
         let last = until_done(&mut rig.rx).await.pop().unwrap();
         assert_eq!((last["state"].clone(), last["copied"].clone()), (json!(DONE), json!(5)));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_move_to_the_top_level_of_a_server_with_an_inbox_prefix_leaves_the_folder() {
+        let src = Scenario::new().inbox_namespace(".")
+            .mailbox(folder("INBOX", &[]))
+            .mailbox(Mailbox::new("INBOX.Trash").with_attrs(&["\\HasNoChildren", "\\Trash"]))
+            .mailbox(folder("INBOX.Clients", &[raw("c1", "one"), raw("c2", "two")]));
+        let mut rig = rig(src, dest());
+        start(&rig, json!({"sourceAccountId": "src", "sourcePath": "INBOX.Clients", "destAccountId": "src", "destPath": null})).await;
+        let last = until_done(&mut rig.rx).await.pop().unwrap();
+        assert_eq!(last["error"], json!("E_FOLDER_MOVE_INTO_ITSELF"));
+        assert_eq!(subjects(&rig.src, "INBOX.Clients"), ["one", "two"]);
+    }
+
+    /// No folder tells the prefix beforehand (the Trash is not named as one):
+    /// only the server's refusal and the folder it then makes show it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_folder_the_server_makes_at_the_source_itself_is_never_moved_to_trash() {
+        let src = Scenario::new().inbox_namespace(".")
+            .mailbox(folder("INBOX", &[]))
+            .mailbox(Mailbox::new("Shared").with_attrs(&["\\HasNoChildren"]))
+            .mailbox(Mailbox::new("INBOX.Trash").with_attrs(&["\\HasNoChildren", "\\Trash"]))
+            .mailbox(folder("INBOX.Clients", &[raw("c1", "one"), raw("c2", "two")]))
+            .fault(Trigger::nth("RENAME", 1), Action::RefuseWith("NO".into(), "[CANNOT] Mailbox name should probably be prefixed with: INBOX.".into()));
+        let mut rig = rig(src, dest());
+        start(&rig, json!({"sourceAccountId": "src", "sourcePath": "INBOX.Clients", "destAccountId": "src", "destPath": null})).await;
+        let last = until_done(&mut rig.rx).await.pop().unwrap();
+        assert_eq!((last["state"].as_str(), last["error"].as_str()), (Some(FAILED), Some("E_FOLDER_MOVE_INTO_ITSELF")));
+        assert_eq!(subjects(&rig.src, "INBOX.Clients"), ["one", "two"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lost_answer_for_the_second_of_one_message_id_is_not_taken_for_the_first() {
+        let src = Scenario::new().mailbox(folder("INBOX", &[])).mailbox(trash()).mailbox(folder("Clients", &[raw("same", "first"), raw("same", "second")]));
+        let mut rig = rig(src, dest().fault(Trigger::nth("APPEND", 2), Action::DropConnection));
+        start(&rig, move_params("dst", None)).await;
+        let last = until_done(&mut rig.rx).await.pop().unwrap();
+        assert_eq!(last["state"], json!(DONE), "{last}");
+        assert_eq!(subjects(&rig.dst, "Clients"), ["first", "second"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_resume_copies_the_second_of_one_message_id_the_first_run_did_not() {
+        let src = Scenario::new().mailbox(folder("INBOX", &[])).mailbox(trash()).mailbox(folder("Clients", &[raw("same", "first"), raw("same", "second")]));
+        let refuse = || Action::RefuseWith("NO".into(), "[LIMIT] try later".into());
+        let mut rig = rig(src, dest().fault(Trigger::nth("APPEND", 2), refuse()).fault(Trigger::nth("APPEND", 3), refuse()));
+        let job = start(&rig, move_params("dst", None)).await;
+        assert_eq!(until_done(&mut rig.rx).await.pop().unwrap()["state"], json!(PARTIAL));
+        control(&rig, "folder_move.resume", &job).await;
+        let last = until_done(&mut rig.rx).await.pop().unwrap();
+        assert_eq!(last["state"], json!(DONE), "{last}");
+        assert_eq!(subjects(&rig.dst, "Clients"), ["first", "second"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mail_without_an_id_whose_append_answer_was_lost_is_written_once() {
+        let src = Scenario::new().mailbox(folder("INBOX", &[])).mailbox(trash()).mailbox(folder("Clients", &[idless("chat")]));
+        let mut rig = rig(src, dest().fault(Trigger::nth("APPEND", 1), Action::TruncateResponse(0)));
+        start(&rig, move_params("dst", None)).await;
+        let last = until_done(&mut rig.rx).await.pop().unwrap();
+        assert_eq!(last["state"], json!(DONE), "{last}");
+        assert_eq!(subjects(&rig.dst, "Clients"), ["chat"]);
+    }
+
+    /// The write landed and the look for it failed too: nothing says so, the
+    /// message is not written again and the source stays.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mail_without_an_id_that_may_be_there_is_not_written_again_by_a_resume() {
+        let src = Scenario::new().mailbox(folder("INBOX", &[])).mailbox(trash()).mailbox(folder("Clients", &[idless("chat")]));
+        let refuse = || Action::RefuseWith("NO".into(), "busy".into());
+        let mut rig = rig(src, dest().fault(Trigger::nth("APPEND", 1), Action::TruncateResponse(0)).fault(Trigger::nth("FETCH", 1), refuse()));
+        let job = start(&rig, move_params("dst", None)).await;
+        assert_eq!(until_done(&mut rig.rx).await.pop().unwrap()["state"], json!(PARTIAL));
+        control(&rig, "folder_move.resume", &job).await;
+        assert_eq!(until_done(&mut rig.rx).await.pop().unwrap()["state"], json!(PARTIAL));
+        assert_eq!(subjects(&rig.dst, "Clients"), ["chat"]);
+        assert_eq!(subjects(&rig.src, "Clients"), ["chat"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn both_messages_of_one_message_id_reach_a_jmap_account() {
+        let src = Scenario::new().mailbox(folder("INBOX", &[])).mailbox(trash()).mailbox(folder("Clients", &[raw("same", "first"), raw("same", "second")]));
+        let mut rig = rig(src, dest());
+        let m = mock_jmap::MockJmap::start(support::scenario());
+        let (_trap, port) = support::imap_trap();
+        rig.s.raw_messages.accounts.lock().unwrap().insert("dst".into(), support::config(&m, port));
+        start(&rig, json!({"sourceAccountId": "src", "sourcePath": "Clients", "destAccountId": "dst", "destPath": "Work"})).await;
+        assert_eq!(until_done(&mut rig.rx).await.pop().unwrap()["state"], json!(DONE));
+        let made = support::mailbox_named(&m, Some("Work"), "Clients").unwrap();
+        assert_eq!(support::emails_in(&m, &made).len(), 2);
     }
 
     /// Two source messages share a Message-ID with different content: the

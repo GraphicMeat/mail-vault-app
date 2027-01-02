@@ -144,6 +144,33 @@ fn delimiter_of(m: &MailboxInfo) -> Option<&str> {
     m.delimiter.as_deref().filter(|d| !d.is_empty())
 }
 
+/// The INBOX of a server that keeps every folder under it (`INBOX.Trash`,
+/// nothing beside INBOX): its top level is INBOX, a name without the prefix
+/// is refused there.
+fn inbox_root<'a>(flat: &[&'a MailboxInfo]) -> Option<&'a MailboxInfo> {
+    let inbox = flat.iter().copied().find(|m| m.path.eq_ignore_ascii_case("INBOX"))?;
+    let prefix = format!("INBOX{}", delimiter_of(inbox)?);
+    let under = |m: &MailboxInfo| m.path.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(&prefix));
+    let mut others = flat.iter().filter(|m| !m.path.eq_ignore_ascii_case("INBOX")).peekable();
+    let has_special = flat.iter().any(|m| under(m) && m.special_use.is_some());
+    (others.peek().is_some() && others.all(|m| under(m)) && has_special).then_some(inbox)
+}
+
+/// Whether `path` is `root` or lies under it, as two spellings of one
+/// mailbox's folders: each split at its own delimiter, IMAP names decoded,
+/// case ignored.
+pub fn lies_in(path: &str, side: Side, root: &str, root_side: Side) -> bool {
+    let segments = |path: &str, side: Side| -> Vec<String> {
+        let split: Vec<&str> = match side.delimiter.filter(|d| !d.is_empty()) {
+            Some(d) => path.split(d).collect(),
+            None => vec![path],
+        };
+        let name = |s: &str| if side.kind == Kind::Imap { crate::imap::utf7_decode(s) } else { None };
+        split.into_iter().map(|s| name(s).unwrap_or_else(|| s.to_string()).to_lowercase()).collect()
+    };
+    segments(path, side).starts_with(&segments(root, root_side))
+}
+
 /// What moving `root` (with every folder under it) to `target` creates.
 /// `source_tree` and `dest_tree` are the two accounts' listings (the same
 /// one when `same_account`). A Graph folder with children is refused.
@@ -182,6 +209,10 @@ pub fn plan(
             let node = dest_flat.iter().find(|m| &m.path == parent).ok_or(PlanError::NotFound)?;
             // A Graph folder whose own name holds a `/` still takes children.
             (Some(parent.as_str()), delimiter_of(node).or((dest_kind == Kind::Graph).then_some("/")))
+        }
+        Target::TopLevel if dest_kind == Kind::Imap && inbox_root(&dest_flat).is_some() => {
+            let inbox = inbox_root(&dest_flat);
+            (inbox.map(|m| m.path.as_str()), inbox.and_then(delimiter_of))
         }
         Target::TopLevel => (None, dest_flat.iter().find_map(|m| delimiter_of(m)).or((dest_kind != Kind::Imap).then_some("/"))),
     };
@@ -387,6 +418,36 @@ mod tests {
         }
         assert!(!is_reserved("Clients", None, None));
         assert!(!is_reserved("INBOX/Clients", None, None), "a folder under INBOX is a custom folder");
+    }
+
+    #[test]
+    fn the_top_level_of_a_server_with_an_inbox_prefix_is_its_inbox() {
+        let boxes = |names: &[&str]| -> Vec<MailboxInfo> {
+            names
+                .iter()
+                .map(|n| MailboxInfo {
+                    delimiter: Some(".".into()),
+                    special_use: n.ends_with("Trash").then(|| "\\Trash".to_string()),
+                    ..mailbox(n, false, &[])
+                })
+                .collect()
+        };
+        let top = |tree: &[MailboxInfo], root| plan(tree, root, tree, &Target::TopLevel, true, Kind::Imap, Kind::Imap);
+        let prefixed = boxes(&["INBOX", "INBOX.Trash", "INBOX.Clients", "INBOX.Clients.Old"]);
+        assert_eq!(top(&prefixed, "INBOX.Clients"), Err(PlanError::IntoItself));
+        assert_eq!(top(&prefixed, "INBOX.Clients.Old").unwrap().fast_rename.as_deref(), Some("INBOX.Old"));
+        let open = boxes(&["INBOX", "Trash", "INBOX.Clients"]);
+        assert_eq!(top(&open, "INBOX.Clients").unwrap().fast_rename.as_deref(), Some("Clients"), "folders beside INBOX: a real top level");
+    }
+
+    #[test]
+    fn one_folder_spelled_two_ways_lies_in_itself() {
+        let dot = Side { delimiter: Some("."), kind: Kind::Imap };
+        let slash = Side { delimiter: Some("/"), kind: Kind::Jmap };
+        assert!(lies_in("inbox.clients", dot, "INBOX.Clients", dot));
+        assert!(lies_in("Büro/Old", slash, "B&APw-ro", dot));
+        assert!(!lies_in("INBOX.ClientsX", dot, "INBOX.Clients", dot));
+        assert!(!lies_in("INBOX", dot, "INBOX.Clients", dot));
     }
 
     #[test]

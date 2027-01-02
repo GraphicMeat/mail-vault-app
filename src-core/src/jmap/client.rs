@@ -835,6 +835,18 @@ impl JmapClient {
 
     /// [`JmapClient::find_message_id_in`] for a bare Message-ID (`maildir::normalize_message_id`).
     pub async fn find_message_id(&self, mailbox_id: &str, wanted: &str) -> Result<Option<String>, JmapError> {
+        Ok(self.copies_of(mailbox_id, wanted).await?.into_iter().next())
+    }
+
+    /// Every email in `mailbox_id` whose Message-ID is `raw`'s, exactly.
+    pub async fn message_id_copies(&self, mailbox_id: &str, raw: &[u8]) -> Result<Vec<String>, JmapError> {
+        match crate::maildir::message_id_in(raw) {
+            Some(wanted) => self.copies_of(mailbox_id, &wanted).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
+    async fn copies_of(&self, mailbox_id: &str, wanted: &str) -> Result<Vec<String>, JmapError> {
         let r = self
             .method(
                 "Email/query",
@@ -843,15 +855,16 @@ impl JmapClient {
             .await?;
         let hits = strings(&r["ids"]);
         if hits.is_empty() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let got = self.get_emails(&hits, &["id", "messageId"]).await?;
         Ok(got
             .list
             .iter()
-            .find(|e| strings(&e["messageId"]).iter().any(|m| crate::maildir::normalize_message_id(m) == wanted))
-            .and_then(|e| e["id"].as_str())
-            .map(str::to_string))
+            .filter(|e| strings(&e["messageId"]).iter().any(|m| crate::maildir::normalize_message_id(m) == wanted))
+            .filter_map(|e| e["id"].as_str())
+            .map(str::to_string)
+            .collect())
     }
 
     /// Every email id in `mailbox_id`, newest first: `query_mailbox`
