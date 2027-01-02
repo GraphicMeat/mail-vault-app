@@ -46,6 +46,11 @@ describe('pricing page Premium catalog', () => {
     expect(pricing.match(/\b(\d+) (?:Premium )?features\b/g).every((s) => s.startsWith(String(n)))).toBe(true);
   });
 
+  it('states that count on the published homepage too', () => {
+    const counts = [...readFileSync('website/b/index.html', 'utf8').matchAll(/plus (\d+) features|all (\d+) Premium features/g)].map((m) => Number(m[1] || m[2]));
+    expect(counts).toEqual([released.length, released.length]);
+  });
+
   it('has every catalog title and blurb translated in every locale', () => {
     for (const f of released) {
       for (const k of [f.titleKey, f.blurbKey]) {
