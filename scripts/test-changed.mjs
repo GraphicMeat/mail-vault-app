@@ -24,7 +24,7 @@ const RUN_ALL = /^(package(-lock)?\.json|vitest\.(config|setup)\.js)$/;
 const READS_DISK = 'readFileSync|readdirSync|globSync|readFile\\(|fs\\.promises|execSync|spawnSync';
 const TESTS = ['*.test.js', '*.test.jsx', '*.test.mjs', '*.test.ts', '*.test.tsx'];
 // Suites with their own config and runner (vitest.config.js excludes them).
-const OTHER_SUITES = /^(tests\/(e2e|integration)\/|src-core\/tests\/fixtures\/gen\/|docs\/archive\/)/;
+const OTHER_SUITES = /^(tests\/(e2e|integration)\/|src-core\/tests\/fixtures\/gen\/|docs\/archive\/|blood\/)/;
 
 /** `'all'` when a changed file alters the test setup, else `'related'`. */
 export function mode(changed) {

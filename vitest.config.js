@@ -17,7 +17,7 @@ export default defineConfig({
     // The frozen backup capture generator imports its original coordinator.
     // Run only from its documented capture commit; ordinary tests verify bytes.
     // Other checkouts and archived source snapshots are not active tests.
-    exclude: ['src-core/tests/fixtures/gen/backup-schedule-cases.test.js', 'tests/e2e/**', 'tests/integration/**', 'docs/archive/**', '**/node_modules/**', '**/.claude/**', '**/.worktrees/**'],
+    exclude: ['src-core/tests/fixtures/gen/backup-schedule-cases.test.js', 'tests/e2e/**', 'tests/integration/**', 'docs/archive/**', 'blood/**', '**/node_modules/**', '**/.claude/**', '**/.worktrees/**'],
     environmentMatchGlobs: [
       ['src/components/**', 'jsdom'],
     ],
