@@ -44,10 +44,23 @@ pub(crate) fn hand_over_to_blood() {
         let program = program();
         if choice::hands_over(&data, program.is_some()) {
             if let Some(program) = program {
+                open_vault_folder(&data);
                 let why = std::process::Command::new(program).exec();
                 eprintln!("Blood does not start: {why}");
             }
             let _ = choice::choose(&data, false);
+        }
+    }
+}
+
+/// Mail kept in a folder the person chose: the sandbox opens it only for a process that opened its bookmark. Blood and its
+/// daemon are this process and its child, so what is opened here stays open for them (seen in a signed app); Blood opens none.
+#[cfg(target_os = "macos")]
+fn open_vault_folder(data: &std::path::Path) {
+    use crate::external_location::{get_external_location, resolve_external_location, SLOT_VAULT};
+    if get_external_location(data, SLOT_VAULT).status != "not_configured" {
+        if let Err(why) = resolve_external_location(data, SLOT_VAULT) {
+            eprintln!("The mail storage folder does not open: {why}");
         }
     }
 }

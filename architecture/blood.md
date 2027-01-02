@@ -9,6 +9,9 @@ build carries both; Settings, Appearance has the switch, in both. Everything beh
   replaces its own process with `Contents/MacOS/mailvault-blood` (`exec`): no window, lock or daemon exists yet, so there is one Dock icon and never two interfaces.
 - The choice is the file `interface` in the app's data folder (`src-core/src/interface.rs`): `blood`, or `blood starting` until Blood has drawn its first picture.
   A start that finds `blood starting` opens today's interface and clears the choice: a Blood that cannot open a window never locks anyone out.
+- Mail storage in a chosen folder: MailVault opens its bookmark before it hands over. The access stays with the process, so Blood and its
+  daemon have it; neither opens a bookmark itself. Blood cannot make a lasting one (`inherit` allows no such right), so choosing
+  a folder that is to stay stays with today's interface.
 - Back: Blood clears the choice, ends its daemon, and opens MailVault again (`macparts_reopen`).
 - The switch shows only where Blood can run (`program()`): an installed copy, Apple silicon, macOS 15 or newer, not the App Store build, not a portable one.
   Other copies do not contain the program.
