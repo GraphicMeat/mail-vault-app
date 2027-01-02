@@ -259,3 +259,16 @@ it('says nothing of the background helper on the phone, which has none', () => {
   expect(screen.queryByTestId('scheduled-background-card')).toBeNull();
   vi.unstubAllEnvs();
 });
+
+it('a waiting message says why it waits, and names no time when none was picked', () => {
+  const lastError = { message: 'sign in again' };
+  state.rows = [row('held', 'queued', { scheduledMs: null, lastError }), row('later', 'queued', { scheduledMs: 1, lastError }), row('desktop', 'queued', { lastError: '' })];
+  render(<ScheduledFolderModal onClose={() => {}} />);
+  const text = id => screen.getByTestId(`scheduled-row-${id}`).textContent;
+  expect(text('held')).toContain('tErr:sign in again');
+  expect(text('held')).not.toContain('2026');
+  expect(text('later')).toContain('tErr:sign in again');
+  expect(text('later')).toContain('2026');
+  expect(text('desktop')).toContain('2026');
+  expect(text('desktop')).not.toContain('tErr');
+});

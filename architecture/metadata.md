@@ -72,6 +72,11 @@ the same shape the search's index lane produces, so the list renders them with
 no second path. The app never evaluates a view itself: a set difference against
 a partly loaded list is a guess, not a view.
 
+`date_from` and `date_to` are the first and last local second of the picked days.
+Up to 2.29 a picked day was kept as its UTC midnight (or its last UTC second,
+from a search): `date_window`, and its copy `viewWindow` in `src/utils/viewRange.js`,
+read such a bound as that whole local day.
+
 Accounts whose requests are equal but for the account run as one statement
 (`SearchRequest::account_ids`): every FTS probe is uncorrelated and scans the
 whole index, so a statement per account paid for the same match once per

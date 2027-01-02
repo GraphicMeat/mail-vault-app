@@ -100,8 +100,6 @@ enum MvBackground {
   static let processingEarliest: TimeInterval = 60 * 60
   /// Kept short of what iOS grants on leaving the front (~30 s), so posting fits.
   static let continueBudgetMs: UInt32 = 20_000
-  /// The run on leaving the front, while it lasts (main thread only).
-  private static var continuing: UIBackgroundTaskIdentifier = .invalid
   /// The notification center holds its delegate weakly.
   static let taps = TapDelegate()
   private static var registered = false
@@ -246,9 +244,11 @@ enum MvBackground {
 
   /// The app left the front: the time iOS grants to finish work is spent on one run, so a sync
   /// in flight completes and new mail is downloaded before the app is suspended. Also with background
-  /// runs off: a message may be on its way out (the run ends at once when nothing is). Main thread.
+  /// runs off: a message may be on its way out (the run ends at once when nothing is). Each leave asks
+  /// for its own time: the run of an earlier one may end before a message sent since is out. Main thread.
   static func continueInBackground() {
-    guard continuing == .invalid else { return }
+    // Set and read on the main thread.
+    var task: UIBackgroundTaskIdentifier = .invalid
     let ended = NSLock()
     var over = false
     // Ends the grant once, whichever of the run and the expiration gets there first.
@@ -259,17 +259,16 @@ enum MvBackground {
       ended.unlock()
       guard first else { return }
       let release = {
-        UIApplication.shared.endBackgroundTask(continuing)
-        continuing = .invalid
+        UIApplication.shared.endBackgroundTask(task)
       }
       // The expiration handler runs on the main thread and must end the grant before returning.
       if Thread.isMainThread { release() } else { DispatchQueue.main.async(execute: release) }
     }
-    continuing = UIApplication.shared.beginBackgroundTask(withName: "mv-continue") {
+    task = UIApplication.shared.beginBackgroundTask(withName: "mv-continue") {
       mv_background_stop()
       end()
     }
-    guard continuing != .invalid else { return }
+    guard task != .invalid else { return }
     DispatchQueue.global(qos: .utility).async {
       guard let reply = fetch(budgetMs: continueBudgetMs, leaving: true) else {
         end()

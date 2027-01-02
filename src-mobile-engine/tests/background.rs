@@ -839,6 +839,19 @@ fn a_message_that_failed_offline_goes_when_the_network_returns() {
     f.wait_state(&id, "sent", Duration::from_secs(4));
 }
 
+/// The port of a server that says nothing and hangs up after three seconds, each time.
+fn slow_smtp() -> u16 {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for conn in silent.incoming() {
+            std::thread::sleep(Duration::from_secs(3));
+            drop(conn);
+        }
+    });
+    port
+}
+
 /// The run on leaving the front lasts as long as a send on the wire: iOS suspends the app when it ends.
 #[test]
 fn a_run_waits_for_the_send_in_flight() {
@@ -846,17 +859,47 @@ fn a_run_waits_for_the_send_in_flight() {
     let f = fx();
     let account = f.add(&server, "u@example.test");
     f.download(false);
-    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    f.db().execute("UPDATE accounts SET smtp_port = ?1", [silent.local_addr().unwrap().port()]).unwrap();
-    std::thread::spawn(move || {
-        let (conn, _) = silent.accept().unwrap();
-        std::thread::sleep(Duration::from_secs(3));
-        drop(conn);
-    });
+    f.db().execute("UPDATE accounts SET smtp_port = ?1", [slow_smtp()]).unwrap();
     let id = f.send(&account, "Slow");
     f.wait_state(&id, "sending", BUDGET);
     f.engine.background_fetch(Duration::from_secs(15)).unwrap();
     assert_ne!(f.outbox_state(&id).as_deref(), Some("sending"), "the run ended with the send on the wire");
+}
+
+/// The user came back, sent a message and left again while the run of the first leave still goes.
+#[test]
+fn a_message_sent_during_a_run_is_waited_for() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![])));
+    let f = fx();
+    let account = f.add(&server, "u@example.test");
+    f.download(false);
+    let port = slow_smtp();
+    let to_port = |port: u16| f.db().execute("UPDATE accounts SET smtp_port = ?1", [port]).unwrap();
+    let slow = || {
+        to_port(port);
+        let id = f.send(&account, "Slow");
+        f.wait_state(&id, "sending", BUDGET);
+        id
+    };
+    let first = slow();
+    std::thread::scope(|s| {
+        let run = s.spawn(|| f.engine.background_fetch(Duration::from_secs(20)).unwrap());
+        std::thread::sleep(Duration::from_millis(500));
+        // The second leave's own run.
+        f.engine.background_fetch(Duration::from_secs(20)).unwrap();
+        assert_ne!(f.outbox_state(&first).as_deref(), Some("sending"), "the second run ended with a send on the wire");
+        run.join().unwrap();
+    });
+    let second = slow();
+    std::thread::scope(|s| {
+        let run = s.spawn(|| f.engine.background_fetch(Duration::from_secs(20)).unwrap());
+        std::thread::sleep(Duration::from_millis(500));
+        let other = f.add(&server, "v@example.test");
+        let late = f.send(&other, "Sent during the run");
+        run.join().unwrap();
+        assert_ne!(f.outbox_state(&second).as_deref(), Some("sending"));
+        assert_eq!(f.outbox_state(&late).as_deref(), Some("sent"), "the run ended before the later message was out");
+    });
 }
 
 /// Send Delay, then home: the message falls due inside the run and goes out in it.

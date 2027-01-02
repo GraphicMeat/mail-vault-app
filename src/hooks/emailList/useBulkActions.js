@@ -75,16 +75,16 @@ export function useBulkActions({ formatArchiveBackupDeleteOutcome }) {
         }
       }
 
-      // Only delete_everywhere and archive_backup_delete populate `result`
-      // (BulkOperationManager.js) — null for every other action type, so this is a
-      // no-op for them. The two shapes differ, so each has its own formatter.
+      // The archives that delete count what they kept on the server; delete
+      // everywhere counts other things. Each shape has its own formatter, which
+      // answers null when there is nothing to say.
       const opResult = bulkOperationManager.operation?.result;
       const skipped = bulkOperationManager.operation?.skipped || 0;
       const skippedLocal = bulkOperationManager.operation?.skippedLocal || 0;
       // What the manager refused (no one folder to run it in, or a folder no
       // server holds) is said, not dropped.
       const outcomeMessage = [
-        action === 'archive_backup_delete' ? formatArchiveBackupDeleteOutcome(opResult) : formatPurgeEverywhereOutcome(opResult),
+        action === 'archive_and_delete' || action === 'archive_backup_delete' ? formatArchiveBackupDeleteOutcome(opResult) : formatPurgeEverywhereOutcome(opResult),
         skipped > 0 ? t('bulk.result.skippedNoFolder', { count: skipped }) : null,
         skippedLocal > 0 ? t('bulk.result.skippedLocalFolder', { count: skippedLocal }) : null,
       ].filter(Boolean).join(' ') || null;

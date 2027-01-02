@@ -2,6 +2,8 @@
 /// `app_db::views::{range_bounds, date_window}` in src-core, which is what the
 /// daemon filters by; this copy only decides what the download button offers.
 
+import { dayEndSeconds, dayStartSeconds, savedDay } from './localDay.js';
+
 /// Calendar ranges, resolved when the view runs — "last month" in October is
 /// September, not whatever month the view was saved in.
 export const CALENDAR_RANGES = ['thisMonth', 'lastMonth', 'thisYear', 'lastYear'];
@@ -28,7 +30,10 @@ export function viewWindow(def, now = new Date()) {
   const ranged = def?.range && rangeBounds(def.range, now);
   if (ranged) return ranged;
   if (def?.withinDays) return { from: Math.floor(now.getTime() / 1000) - def.withinDays * 86_400, to: null };
-  return { from: def?.dateFrom ?? null, to: def?.dateTo ?? null };
+  const { dateFrom = null, dateTo = null } = def || {};
+  const fromDay = dateFrom && savedDay(dateFrom);
+  const toDay = dateTo && savedDay(dateTo, true);
+  return { from: fromDay ? dayStartSeconds(fromDay) : dateFrom, to: toDay ? dayEndSeconds(toDay) : dateTo };
 }
 
 /// What "Download attachments" offers for a view. A window that touches

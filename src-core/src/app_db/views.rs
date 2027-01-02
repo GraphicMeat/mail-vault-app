@@ -179,7 +179,23 @@ pub fn date_window(def: &ViewDef, now: i64) -> (Option<i64>, Option<i64>) {
     if let Some(days) = def.within_days {
         return (Some(now - days * 86_400), None);
     }
-    (def.date_from, def.date_to)
+    // Up to 2.29 a picked day was kept as its UTC midnight, or its last UTC second from a search:
+    // that calendar day, whole, here (`savedDay` in src/utils/localDay.js).
+    const DAY: i64 = 86_400;
+    let from = def.date_from.map(|s| if s % DAY == 0 { local_day(s, &chrono::Local).map_or(s, |d| d.0) } else { s });
+    let to = def.date_to.map(|s| if s % DAY == 0 || s % DAY == DAY - 1 { local_day(s, &chrono::Local).map_or(s, |d| d.1) } else { s });
+    (from, to)
+}
+
+/// The first and last second in `tz` of the calendar day that UTC second `s` falls on.
+fn local_day<Tz: chrono::TimeZone>(s: i64, tz: &Tz) -> Option<(i64, i64)> {
+    let day = chrono::DateTime::from_timestamp(s, 0)?.date_naive();
+    // A midnight a DST jump skips: the hour after, as in `range_bounds`.
+    let start = |day: chrono::NaiveDate| {
+        let at = |hour| tz.from_local_datetime(&day.and_hms_opt(hour, 0, 0)?).earliest();
+        at(0).or_else(|| at(1)).map(|t| t.timestamp())
+    };
+    Some((start(day)?, start(day.succ_opt()?)? - 1))
 }
 
 pub fn list(conn: &Connection) -> Result<Vec<View>, String> {
@@ -333,6 +349,22 @@ mod tests {
         // Local time: the bounds sit within a day of the UTC year edges.
         assert!((from.unwrap() - ts(2025, 1, 1)).abs() <= 86_400, "{from:?}");
         assert!((to.unwrap() - ts(2026, 1, 1)).abs() <= 86_400, "{to:?}");
+    }
+
+    #[test]
+    fn a_day_kept_as_a_utc_midnight_is_that_whole_day_here() {
+        let new_york = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+        let tokyo = chrono::FixedOffset::east_opt(9 * 3600).unwrap();
+        for (tz, shift) in [(new_york, 5 * 3600), (tokyo, -9 * 3600)] {
+            let whole = Some((ts(2026, 1, 31) + shift, ts(2026, 2, 1) + shift - 1));
+            assert_eq!(local_day(ts(2026, 1, 31), &tz), whole);
+            assert_eq!(local_day(ts(2026, 2, 1) - 1, &tz), whole);
+        }
+        // Wherever this runs: both kinds of a kept last day end the same, and a moment inside a day stays.
+        let to = |s| date_window(&ViewDef { date_to: Some(s), ..ViewDef::default() }, 0).1.unwrap();
+        assert_eq!(to(ts(2026, 1, 31)), to(ts(2026, 2, 1) - 1));
+        assert_eq!(to(ts(2026, 1, 31)), local_day(ts(2026, 1, 31), &chrono::Local).unwrap().1);
+        assert_eq!(to(ts(2026, 1, 31) + 5), ts(2026, 1, 31) + 5);
     }
 
     fn conn() -> Connection {

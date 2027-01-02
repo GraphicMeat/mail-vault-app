@@ -34,6 +34,7 @@ export function OutboxTray({ onRestoreDraft }) {
   const retryOutbox = useComposeStore(s => s.retryOutbox);
   const dismissOutbox = useComposeStore(s => s.dismissOutbox);
   const cancelOutbox = useComposeStore(s => s.cancelOutbox);
+  const editOutbox = useComposeStore(s => s.editOutbox);
 
   if (!items || items.length === 0) return null;
 
@@ -144,11 +145,11 @@ export function OutboxTray({ onRestoreDraft }) {
                     </button>
                   ) : (
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       // The phone's outbox opens its own message, whole.
                       if (item.edit) { void item.edit(); return; }
-                      dismissOutbox(item.id);
-                      if (onRestoreDraft && item.composeState) onRestoreDraft(item.composeState);
+                      const composeState = await editOutbox(item.id);
+                      if (composeState) onRestoreDraft?.(composeState);
                     }}
                     className="flex items-center gap-1 px-2 py-1 text-xs font-medium
                                text-mail-text-muted hover:bg-mail-surface-hover rounded-md transition-colors"

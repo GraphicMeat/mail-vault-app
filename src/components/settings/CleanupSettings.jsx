@@ -36,6 +36,7 @@ import { senderLine } from '../../utils/emailParser';
 import { t as tr, t, tErr, useT } from '../../i18n/index.js';
 import { captureSelectionSnapshot } from '../../services/headerIdentity';
 import { normalizeMessageId } from '../../utils/replyPolicy';
+import { formatArchiveBackupDeleteOutcome } from '../email/MailboxSummary';
 import { Private } from '../privacy/Private';
 import { mailboxLabel } from '../../utils/imapUtf7';
 import { formatCount } from '../../utils/formatCount';
@@ -429,7 +430,9 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
             if (targetHints.length < picked.length) setBulkError(tErr('errors.bulkIdentityUncertain'));
             setBulkRunning(false);
             setBulkProgress(null);
-            if (op.status === 'complete' && op.errors) setBulkError(t('bulk.result.keptDeleteFailed', { count: op.errors }));
+            const kept = op.status === 'complete' && (formatArchiveBackupDeleteOutcome(op.result)
+              || (op.errors ? t('bulk.result.keptDeleteFailed', { count: op.errors }) : null));
+            if (kept) setBulkError(kept);
             else setSelectedIds(new Set());
             load();
           }

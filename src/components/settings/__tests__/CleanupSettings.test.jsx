@@ -230,6 +230,20 @@ it('says what the server kept, and leaves it picked', async () => {
   expect(await screen.findByRole('button', { name: 'Delete (1)' })).toBeTruthy();
 });
 
+it('says an archived copy that failed its check kept the email on the server', async () => {
+  // The worker counts no error for it.
+  bulkOperationManager.start.mockImplementation(async ({ onProgress }) =>
+    onProgress({ status: 'complete', total: 1, completed: 0, errors: 0, result: { removed: 0, keptNotArchived: 1 } }));
+  render(<CleanupView />);
+  await screen.findByText(item.subject);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save and delete from server (1)' }));
+  const confirm = screen.queryByRole('alertdialog');
+  if (confirm) fireEvent.click(within(confirm).getAllByRole('button').at(-1));
+  expect((await screen.findByRole('alert')).textContent).toContain('kept on the server because it could not be verified in your vault');
+  expect(await screen.findByRole('button', { name: 'Save and delete from server (1)' })).toBeTruthy();
+});
+
 describe('Cleanup with nothing to show', () => {
   it('says so and offers to sort, instead of three zeros', async () => {
     classification.getSummary.mockResolvedValue({ total: 3 });
