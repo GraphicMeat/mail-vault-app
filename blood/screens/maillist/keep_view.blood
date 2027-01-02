@@ -1,0 +1,283 @@
+/// The dock of kept emails as it stands over the window: `KeepDockView.jsx` and `styles/keep.css`.
+/// Everything is placed by its own figures: a panel reaches past its pill, and a dock too high for the window breaks into columns.
+namespace maillist
+
+const GRIP_H: f32 = 14.0
+const GRIP_W: f32 = 28.0
+const PILL_H: f32 = 51.0
+const PILL_MAX: f32 = 280.0
+/// A pill without its words: its edges, the sign and the room round it, and the X.
+const PILL_REST: f32 = 86.0
+const KEEP_GAP: f32 = 8.0
+const EDGE: f32 = 12.0
+const PANEL_GAP: f32 = 6.0
+const HEAD_H: f32 = 36.0
+const ROW_H: f32 = 36.0
+
+fn wide(mut v: ui.View<Msg>, text: str, size: f32, weight: u8) -> f32 { v.measure_text(text, ui.Font { face: weight, explicit_face: true, size_pt: size }) }
+fn noted(d: frame.Desk, subject: str) -> str { d.veil(.Text, if subject.is_empty() { d.words.t("common.noSubject") } else { subject }) }
+fn called(d: frame.Desk, name: str, address: str) -> str { d.veil(.Name, if name.is_empty() { address } else { name }) }
+
+struct Face { title: str, detail: str, w: f32 }
+struct Panel { w: f32, h: f32, rows: f32 }
+/// Where the grip and each pill stand, and the box round all of them.
+struct Laid { grip: ui.Rect, pills: Vec<ui.Rect>, all: ui.Rect }
+
+fn moved(r: ui.Rect, dx: f32, dy: f32) -> ui.Rect { ui.Rect { x: r.x + dx, y: r.y + dy, w: r.w, h: r.h } }
+/// Down the side it is on, from its top; what would pass the foot begins another column towards the middle.
+fn lay(d: frame.Desk, faces: [Face], by: (f32, f32)) -> Laid {
+    let (left, top) = dock_of(d)
+    let (vw, vh) = (d.size.w, d.size.h)
+    let from = std.num.max(top * vh, 0.0)
+    let most = vh - from - FOOT_CLEAR
+    // The grip is item 0, the pill of stack n item n + 1.
+    let columns: Vec<Vec<u64>> = [[0u64]]
+    let low = GRIP_H
+    for i in 0..faces.len() {
+        if low + KEEP_GAP + PILL_H > most && !columns[columns.len() - 1].is_empty() { columns.push([]); low = -KEEP_GAP }
+        columns[columns.len() - 1].push(i + 1)
+        low += KEEP_GAP + PILL_H
+    }
+    let grip = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let pills: Vec<ui.Rect> = [ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } for _ in faces]
+    let edge = if left { EDGE } else { vw - EDGE }
+    let (x0, x1, y1): (f32, f32, f32) = (vw, 0.0, from)
+    for column in columns {
+        let cw: f32 = GRIP_W
+        for item in column { if item > 0 { cw = std.num.max(cw, faces[item - 1].w) } }
+        let start = if left { edge } else { edge - cw }
+        let y = from
+        for item in column {
+            let r = if item == 0 { ui.Rect { x: start + (cw - GRIP_W) / 2.0, y, w: GRIP_W, h: GRIP_H } }
+                else { let w = faces[item - 1].w; ui.Rect { x: if left { edge } else { edge - w }, y, w, h: PILL_H } }
+            if item == 0 { grip = r } else { pills[item - 1] = r }
+            y += r.h + KEEP_GAP
+        }
+        x0 = std.num.min(x0, start); x1 = std.num.max(x1, start + cw); y1 = std.num.max(y1, y - KEEP_GAP)
+        edge = if left { start + cw + KEEP_GAP } else { start - KEEP_GAP }
+    }
+    let (dx, dy) = by
+    Laid { grip: moved(grip, dx, dy), pills: [moved(r, dx, dy) for r in pills], all: ui.Rect { x: x0 + dx, y: from + dy, w: x1 - x0, h: y1 - from } }
+}
+
+/// A box of this size at this point of the window, which takes no pointer by itself.
+fn at_box(mut v: ui.View<Msg>, x: f32, y: f32) -> ui.Box {
+    let pad = ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }
+    ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad }) }
+}
+
+fn draw_keep(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let stacks = stacks_of(d)
+    if stacks.is_empty() { return }
+    let c = d.c
+    let w = d.words
+    let (left, _) = dock_of(d)
+    let open = s.keep.panel(d)
+    let room = std.num.min(PILL_MAX, d.size.w - 2.0 * EDGE)
+    let faces: Vec<Face> = []
+    for x in stacks {
+        let name = called(d, x.name, x.address)
+        let subject = noted(d, x.items[0].subject)
+        let (title, detail) = if x.items.len() > 1 { (name, subject) } else { (subject, name) }
+        let words = std.num.max(wide(mut v, title, 12.0, looks.MEDIUM), wide(mut v, detail, 10.0, looks.REGULAR))
+        faces.push(Face { title, detail, w: std.num.min(words.ceil() + PILL_REST, room) })
+    }
+    let laid = lay(d, faces, (s.keep.by_x, s.keep.by_y))
+    v.stack("keep-dock", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // A press beside a panel that is held open shuts it. It goes no further: Blood can't watch a press and let it through.
+        if !open.is_empty() && stacks.any(|x| x.key == open) && s.keep.open_one() == open {
+            let all = at_box(mut v, 0.0, 0.0)
+            v.col("beside", all) { mut v => v.col("ground", ui.Box { w: .Fill, h: .Fill }) { mut _v => {} }; v.on_input_masked(ui.InputMask.of(.Down)) { move _e => .Send(.Kept(.Fold)) } }
+        }
+        if !open.is_empty() || stacks.any(|x| s.keep.peeking(x.key)) { v.key(.Escape, ui.Mods {}, .Kept(.Fold)) }
+        // Where the dock stands, for whoever measures it.
+        let frame_at = at_box(mut v, laid.all.x, laid.all.y)
+        v.col("frame-at", frame_at) { mut v =>
+            v.rect("frame", ui.Box { w: looks.pt(laid.all.w), h: looks.pt(laid.all.h) })
+            v.describe_label(w.t("keep.dock"))
+        }
+        draw_grip(s, mut v, d, laid)
+        // The one with the panel comes last: it lies over the others.
+        let order: Vec<u64> = [i for i in 0..stacks.len() if stacks[i].key != open]
+        for i in 0..stacks.len() { if stacks[i].key == open { order.push(i) } }
+        for i in order {
+            let x = stacks[i]
+            let pill = laid.pills[i]
+            let face = faces[i]
+            let shows = x.key == open
+            let panel: Option<Panel> = if shows { .Some(panel_of(mut v, d, x)) } else { .None }
+            // The stack's box holds its pill and its panel, and the gap between them: the pointer stays in the stack.
+            let over = if panel is .Some(p) { below(d, pill, p) } else { pill }
+            let beside = if panel is .Some(p) { ui.Rect { x: if left { pill.x + 1.0 } else { pill.x + pill.w - 1.0 - p.w }, y: over.y, w: p.w, h: p.h } } else { pill }
+            let hx = std.num.min(pill.x, beside.x)
+            let hw = std.num.max(pill.x + pill.w, beside.x + beside.w) - hx
+            let hy = std.num.min(pill.y, beside.y)
+            let hh = std.num.max(pill.y + pill.h, beside.y + beside.h) - hy
+            let place = at_box(mut v, hx, hy)
+            let key = x.key.clone()
+            let entered = s.keep.over == x.key
+            let slot = "stack ${x.key}"
+            v.col(slot, place) { mut v =>
+                v.stack("hears", ui.Box { w: looks.pt(hw), h: looks.pt(hh) }) { mut v =>
+                    // The pointer stays in the stack on its way from the pill into the panel.
+                    if panel is .Some(p) {
+                        let from = if over.y < pill.y { over.y + p.h } else { pill.y + pill.h }
+                        v.col("gap-at", ui.Box { pad: side(pill.x - hx, 0.0, from - hy - 1.0) }) { mut v => v.col("gap", ui.Box { w: looks.pt(pill.w), h: looks.pt(PANEL_GAP + 1.0) }) { mut _v => {} } }
+                    }
+                    v.col("pill-at", ui.Box { pad: side(pill.x - hx, 0.0, pill.y - hy) }) { mut v => draw_held(s, mut v, d, x, face, shows) }
+                    if panel is .Some(p) {
+                        v.col("panel-at", ui.Box { pad: side(beside.x - hx, 0.0, beside.y - hy) }) { mut v => draw_panel(s, mut v, d, x, p) }
+                    }
+                }
+                v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e =>
+                    match e.kind {
+                        .Move => if entered { .Pass } else { .Send(.Kept(.Over { key: key.clone() })) }
+                        .Leave => .Send(.Kept(.Away { key: key.clone() }))
+                        _ => .Pass
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Under its pill; above it where under would pass the foot and there is room above.
+fn below(d: frame.Desk, pill: ui.Rect, p: Panel) -> ui.Rect {
+    let flip = pill.y + pill.h + PANEL_GAP + p.h > d.size.h - FOOT_CLEAR && pill.y - PANEL_GAP - p.h >= 0.0
+    // CSS places it by the pill's box inside its edge.
+    let y = if flip { pill.y + 1.0 - PANEL_GAP - p.h } else { pill.y + pill.h - 1.0 + PANEL_GAP }
+    ui.Rect { x: pill.x, y, w: p.w, h: p.h }
+}
+fn panel_of(mut v: ui.View<Msg>, d: frame.Desk, x: Stack) -> Panel {
+    let widest: f32 = wide(mut v, called(d, x.name, x.address), 16.0, looks.SEMIBOLD) + wide(mut v, "${x.items.len()}", 16.0, looks.REGULAR) + 48.0
+    for k in x.items { widest = std.num.max(widest, wide(mut v, noted(d, k.subject), 16.0, looks.REGULAR) + 46.0) }
+    let rows = std.num.min(x.items.len().to_f32() * ROW_H, std.num.min(d.size.h * 0.52, 270.0))
+    // Edges and room inside, 7 on each side.
+    let w = std.num.min(std.num.max(widest.ceil() + 14.0, 200.0), std.num.min(PILL_MAX, d.size.w - 2.0 * EDGE))
+    Panel { w, h: 14.0 + HEAD_H + rows, rows }
+}
+
+fn draw_grip(s: State, mut v: ui.View<Msg>, d: frame.Desk, laid: Laid) {
+    let c = d.c
+    let place = at_box(mut v, laid.grip.x, laid.grip.y)
+    let name = d.words.t("keep.move")
+    let all = laid.all
+    let by = (s.keep.by_x, s.keep.by_y)
+    v.col("grip-at", place) { mut v =>
+        let me = v.scope_id().child("grip")
+        let face = v.style(ui.Style { radius: 7.0 })
+        v.row("grip", ui.Box { w: looks.pt(GRIP_W), h: looks.pt(GRIP_H), style: face }) { mut v =>
+            // Three dots, six points from middle to middle.
+            let dot = v.style(ui.Style { bg: looks.paint(c.muted), radius: 1.35 })
+            v.col("dots", ui.Box { w: .Hug, h: .Hug, pad: side(6.65, 0.0, 5.65) }) { mut v =>
+                v.row("row", ui.Box { w: .Hug, h: looks.pt(2.7), gap: 3.3 }) { mut v => for i in 0..3u64 { v.rect("dot $i", ui.Box { w: looks.pt(2.7), h: looks.pt(2.7), style: dot }) } }
+            }
+            v.decorative()
+        }
+        // Where the dock was before this drag.
+        let at = ui.Rect { x: all.x - by.0, y: all.y - by.1, w: all.w, h: all.h }
+        v.on_drag(|e| .Some(.Kept(.Drag { kind: e.kind, dx: e.dx, dy: e.dy, x: at.x, y: at.y, w: at.w, h: at.h })))
+        for (key, arrow) in [(ui.KeyIn.Left, Arrow.Left), (.Right, .Right), (.Up, .Up), (.Down, .Down)] { v.on_key(key, ui.Mods {}, .Kept(.Nudge { key: arrow, high: at.h })) }
+        v.describe_label(name)
+        layers.tip(mut v, d.over, me, name, |move x| .Layer(x))
+    }
+}
+
+/// Said right after a control: it tells the stack that the keyboard is on it, and shows its tooltip (`tip` "" for none),
+/// which `layers.tip` can't beside that: a node hears with one handler.
+fn keep_hears(mut v: ui.View<Msg>, d: frame.Desk, key: str, id: ui.Id, tip: str) {
+    let (key, tip) = (key.clone(), tip.clone())
+    let here = false
+    for t in d.over.tips { if t.id == id && !t.leaving { here = true } }
+    let hushed = d.over.hushed == id
+    v.on_input_masked(ui.InputMask.of(.Move).with(.Leave).with(.Focus).with(.Blur)) { move e =>
+        match e.kind {
+            .Move => if tip.is_empty() || here || hushed { .Pass } else { .Send(.Layer(.TipAt { id, text: tip.clone(), by_keys: false })) }
+            .Leave => if tip.is_empty() || !here && !hushed { .Pass } else { .Send(.Layer(.TipOut { id })) }
+            .Focus => .Send(.Kept(.Focus { key: key.clone(), id, tip: tip.clone() }))
+            .Blur => .Send(.Kept(.Blur { id }))
+            _ => .Pass
+        }
+    }
+}
+
+/// A round X: `.keep-x`, 28 wide. `shown` false keeps its place and leaves its sign out until the keyboard is on it.
+fn keep_x(mut v: ui.View<Msg>, d: frame.Desk, key: str, name: str, stack: str, shown: bool, move msg: Msg) {
+    let c = d.c
+    let face = v.style(ui.Style { radius: 14.0, hover_bg: looks.paint(c.hover), pressed_bg: looks.paint(c.hover) })
+    let me = v.scope_id().child(key)
+    v.row(key, ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), align: .Center, justify: .Center, style: face }) { mut v =>
+        if shown { controls.text_line(mut v, "x", "\u{00d7}", c.muted, 18.0, 18.0, looks.REGULAR) }
+    }
+    v.on_click(move msg)
+    v.describe_label(name)
+    keep_hears(mut v, d, stack, me, name)
+}
+
+fn draw_held(s: State, mut v: ui.View<Msg>, d: frame.Desk, x: Stack, face: Face, shows: bool) {
+    let c = d.c
+    let group = x.items.len() > 1
+    let hovered = s.keep.over == x.key
+    let bg = if hovered { c.hover } else { c.surface }
+    let style = v.style(ui.Style { bg: looks.paint(bg), hover_bg: looks.paint(bg), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, shadow_blur: 3.0, shadow_dy: 2.0, shadow_alpha: 0.18 })
+    v.row("keep-stack", ui.Box { w: looks.pt(face.w), h: looks.pt(PILL_H), align: .Center, style }) { mut v =>
+        let clear = v.style(ui.Style { radius: looks.CORNER })
+        let me = v.scope_id().child("bubble")
+        v.row("bubble", ui.Box { w: looks.pt(face.w - 34.0), h: looks.pt(PILL_H - 2.0), gap: 8.0, align: .Center, pad: side(13.0, 4.0), style: clear }) { mut v =>
+            // Six points higher than the disc, for the count on its shoulder.
+            v.stack("icon", ui.Box { w: looks.pt(28.0), h: looks.pt(40.0) }) { mut v =>
+                let disc = v.style(ui.Style { bg: looks.paint(if group { c.fill } else { c.tint }), radius: 14.0 })
+                v.col("disc-at", ui.Box { pad: side(0.0, 0.0, 6.0) }) { mut v =>
+                    v.row("disc", ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), align: .Center, justify: .Center, style: disc }) { mut v => looks.icon(mut v, "i", looks.ICON_BOOKMARK, 14.0, if group { 0xffffff } else { c.accent }) }
+                }
+                if group {
+                    let n = "${x.items.len()}"
+                    let bw = std.num.max(18.0, wide(mut v, n, 10.0, looks.BOLD_TAB) + 10.0)
+                    let ring = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.fill), radius: 9.0 })
+                    let over = v.style(ui.Style { overlay: true, blocks_input: false, pad: side(35.0 - bw, 0.0) })
+                    v.col("count-at", ui.Box { w: .Fill, h: .Fill, style: over }) { mut v =>
+                        v.row("count", ui.Box { w: looks.pt(bw), h: looks.pt(18.0), align: .Center, justify: .Center, style: ring }) { mut v => controls.text_line(mut v, "n", n, c.fill, 10.0, 10.0, looks.BOLD_TAB) }
+                    }
+                }
+            }
+            v.col("text", ui.Box { w: looks.pt(face.w - PILL_REST) }) { mut v =>
+                controls.text_line(mut v, "title", face.title, c.ink, 12.0, 18.0, looks.MEDIUM, .Fill)
+                controls.text_line(mut v, "detail", face.detail, c.muted, 10.0, 15.0, looks.REGULAR, .Fill)
+            }
+        }
+        v.on_click(.Kept(.Pill { key: x.key.clone() }))
+        v.describe_label(d.words.tv("keep.stack", [("name", .Text(d.veil(.Name, if x.name.is_empty() { x.address } else { x.name }))), ("count", .Count(x.items.len().to_i64()))]))
+        if group && shows { v.describe(ui.EXPANDED, "") }
+        // One alone says its whole subject, past the pill's ellipsis.
+        keep_hears(mut v, d, x.key, me, if group { "" } else { noted(d, x.items[0].subject) })
+        let mine = v.scope_id().child("close")
+        keep_x(mut v, d, "close", d.words.t("keep.closeStack"), x.key, hovered || s.keep.focus == .Some(mine), .Kept(.Close { key: x.key.clone() }))
+    }
+}
+
+fn draw_panel(s: State, mut v: ui.View<Msg>, d: frame.Desk, x: Stack, p: Panel) {
+    let c = d.c
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), hover_bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER_CARD, shadow_blur: 3.0, shadow_dy: 2.0, shadow_alpha: 0.3 })
+    v.col("keep-panel", ui.Box { w: looks.pt(p.w), h: looks.pt(p.h), pad: side(7.0, 7.0, 7.0, 7.0), style }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: looks.pt(HEAD_H), gap: 6.0, align: .Center, pad: side(4.0, 4.0, 2.0, 6.0) }) { mut v =>
+            controls.text_line(mut v, "name", called(d, x.name, x.address), c.ink, 16.0, 24.0, looks.SEMIBOLD, .Fill)
+            controls.text_line(mut v, "count", "${x.items.len()}", c.muted, 16.0, 24.0, looks.REGULAR_TAB)
+            keep_x(mut v, d, "close", d.words.t("keep.closeStack"), x.key, true, .Kept(.Close { key: x.key.clone() }))
+        }
+        v.scroll("rows", ui.Box { w: .Fill, h: looks.pt(p.rows) }) { mut v =>
+            for k in x.items {
+                let id = k.id()
+                v.row("row $id", ui.Box { w: .Fill, h: looks.pt(ROW_H), gap: 2.0, align: .Center }) { mut v =>
+                    let face = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.tint), pressed_bg: looks.paint(c.tint) })
+                    let me = v.scope_id().child("open")
+                    v.row("open", ui.Box { w: looks.pt(p.w - 44.0), h: looks.pt(ROW_H), align: .Center, pad: side(8.0, 8.0), style: face }) { mut v =>
+                        controls.text_line(mut v, "t", noted(d, k.subject), c.ink, 16.0, 24.0, looks.REGULAR, .Fill)
+                    }
+                    v.on_click(.Kept(.Open { id: id.clone() }))
+                    keep_hears(mut v, d, x.key, me, "")
+                    keep_x(mut v, d, "remove", d.words.t("keep.remove"), x.key, true, .Kept(.Remove { id: id.clone() }))
+                }
+            }
+        }
+    }
+}

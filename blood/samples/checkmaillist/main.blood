@@ -101,6 +101,22 @@ fn Page.serve(mut p: Page, m: frame.Made) {
 }
 fn Page.does(mut p: Page, m: frame.Made, move msg: maillist.Msg) { p.s.on(move msg, mut p.d); p.serve(m) }
 
+/// The kept mails of `screens/maillist/scenes.mjs`.
+fn held(n: u64, name: str, address: str, subject: str, account: str = "1") -> str {
+    "{\"accountId\":\"7f7d5d80-4bd3-4f67-9a1a-1d1c0010000$account\",\"mailbox\":\"INBOX\",\"uid\":$n,\"keptAt\":${1799000000000u64 - n * 1000},\"messageId\":null,\"subject\":\"$subject\",\"sender\":{\"name\":\"$name\",\"address\":\"$address\"}}"
+}
+fn keep(mut p: Page, side: str, top: str) {
+    let all = [
+        held(1, "Ada Byrne", "ada@print.example", "Proofs for the spring catalogue"),
+        held(2, "Northwind Travel", "trips@northwind.example", "Your booking to Lisbon"),
+        held(3, "Northwind Travel", "trips@northwind.example", "Seat change on the way back", "2"),
+        held(4, "Northwind Travel", "trips@northwind.example", ""),
+        held(5, "", "billing@studio-supplies.example", "Invoice 2041 for the paper, the ink and the two replacement blades you asked about"),
+        "{\"accountId\":\"removed-account\",\"mailbox\":\"INBOX\",\"uid\":6,\"keptAt\":1,\"subject\":\"Not shown\"}",
+    ]
+    let _ = p.d.prefs.insert("mailvault-keep/items", std.json.Value.parse("[${std.text.join(all.to_vec(), ",")}]") ?? .Null)
+    let _ = p.d.prefs.insert("mailvault-keep/dock", std.json.Value.parse("{\"side\":\"$side\",\"top\":$top}") ?? .Null)
+}
 fn set(mut p: Page, k: str, v: str) { let _ = p.d.prefs.insert("mailvault-settings/$k", std.json.Value.parse(v) ?? .Null) }
 /// Brings the page into the state a scene is about.
 fn Page.reach(mut p: Page, m: frame.Made, key: str) {
@@ -108,6 +124,8 @@ fn Page.reach(mut p: Page, m: frame.Made, key: str) {
         "list.preview0.rest" => set(mut p, "listPreviewLines", "0"), "list.preview1.rest" => set(mut p, "listPreviewLines", "1")
         "list.dense.rest" => set(mut p, "listDensity", "\"compact\""), "list.flat.rest" => set(mut p, "threadMode", "\"flat\"")
         "list.sender.rest" | "list.sender.open" => set(mut p, "emailListGrouping", "\"sender\""), "list.timeline.rest" => set(mut p, "listTimelineVisible", "true")
+        "keep.dock.rest" | "keep.dock.hover" | "keep.dock.peek" | "keep.dock.row" | "keep.dock.open" => keep(mut p, "right", "0.6")
+        "keep.dock.left" => keep(mut p, "left", "0.1"), "keep.dock.flip" => keep(mut p, "right", "0.72")
         "list.bar.rest" => set(mut p, "accountRowMarks", "{\"tint\":false,\"bar\":true,\"sidebar\":false}")
         _ => ()
     }
@@ -129,6 +147,9 @@ fn Page.reach(mut p: Page, m: frame.Made, key: str) {
         "sheet.filters.rest" | "list.all.filters" => p.does(m, .Filters)
         "list.unread.rest" => { p.does(m, .Filters); p.does(m, .Draft(.Unread)); p.does(m, .Draft(.Apply)) }
         "list.sender.open" => p.does(m, .Press { line: 0 })
+        "keep.dock.hover" => p.does(m, .Kept(.Over { key: "ada@print.example" }))
+        "keep.dock.peek" | "keep.dock.row" => p.does(m, .Kept(.Over { key: "trips@northwind.example" }))
+        "keep.dock.open" | "keep.dock.left" | "keep.dock.flip" => p.does(m, .Kept(.Pill { key: "trips@northwind.example" }))
         _ => ()
     }
 }
@@ -174,8 +195,17 @@ fn write(today: str, to: str, calls: str, dark: bool, pictures: str, mac: bool)
             let _ = w.step_host_with(p, mut sh, draw)
             let at: f32 = match key { "list.all.hover" | "list.select.two" => 417.0, "list.all.open" => 165.0, "list.swipe.rest" => 373.0, _ => 0.0 }
             if pass == 1 && at > 0.0 { w.input_with(mut p, .Move { x: 200.0, y: at }, draw, on) }
+            if pass == 1 && key == "keep.dock.row" { w.input_with(mut p, .Move { x: 1250.0, y: 555.0 }, draw, on) }
         }
-        if checker.find(w, node_of(key)) is .Some(n) { parts.push(plain_faces(checker.read(mut w, sh, dark, key, n))) }
+        // The sheet's scope is no node of its own: the dock is found under it.
+        let dock = ui.key("root").child("maillist-sheet").child("keep-dock")
+        let node = if key.starts_with("keep.") { w.slab.shown.find(dock) } else { checker.find(w, node_of(key)) }
+        if node is .Some(n) {
+            let part = plain_faces(checker.read(mut w, sh, dark, key, n))
+            // The dock is read with the whole window it lies in, then told from where today's box of it begins.
+            if key.starts_with("keep.") { if w.slab.shown.find(dock.child("frame-at").child("frame")) is .Some(f) { let at = w.slab.shown.presented[f]; part.w = at.w; part.h = at.h; for x in mut part.draws { x.at.x -= at.x; x.at.y -= at.y } } }
+            parts.push(move part)
+        }
         if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
         // Its calls are those of "list.all.menu", as today reads both in one scene.
         if key != "wheel.row.rest" { asked.push("${std.json.encode(key)}:[${std.text.join([call_text(c) for c in p.calls], ",")}]") }

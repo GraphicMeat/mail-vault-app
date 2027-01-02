@@ -93,6 +93,15 @@ for (const key of Object.keys(today)) {
   today[key].draws = untabbed(ticks(mixed(seen(today[key].draws))), today[key]);
   ours[key].draws = untabbed(ticks(seen(ours[key].draws)), ours[key]).map(d => (d.kind === 'text' && d.size === 19 && d.weight === 650 ? { ...d, weight: 600 } : d));
 }
+// The dock is read in ours with the whole window it lies in, so what lies under it is told by today's; and today's bookmark
+// is a drawing without a name.
+for (const key of Object.keys(today)) if (key.startsWith('keep.') && ours[key]) {
+  ours[key].under = today[key].under;
+  ours[key].draws = ours[key].draws.map(d => (d.kind === 'box' && d.ground === today[key].under && !d.border ? null : d)).filter(Boolean);
+  today[key].draws = today[key].draws.map(d => (d.kind === 'drawing' && d.w === 14 ? { kind: 'icon', name: 'bookmark', color: d.colors[0], x: d.x, y: d.y, w: d.w, h: d.h } : d));
+}
+// The grip's dots are a repeating gradient in today's, and three round boxes in ours.
+for (const key of Object.keys(today)) if (key.startsWith('keep.')) today[key].draws = today[key].draws.flatMap(d => (d.gradient?.startsWith('radial') ? [0, 1, 2].map(i => ({ kind: 'box', x: d.x + 0.65 + 6 * i, y: d.y + 1.65, w: 2.7, h: 2.7, ground: '#' + d.gradient.match(/rgb\((\d+), (\d+), (\d+)\)/).slice(1).map(n => (+n).toString(16).padStart(2, '0')).join(''), corner: 1.35 })) : [d]));
 for (const key of Object.keys(today)) if (ours[key]) { ours[key].draws = system(today[key].draws, unmarked(ours[key].draws)); today[key].draws = texts(today[key].draws, ours[key].draws); }
 // The wheel: today cuts each wedge out of a whole box with a ring of its color in it, ours are one drawing. Alike when that has
 // the color of every ring (at 0.4 over the ground where it is off) and there is nothing else to compare.

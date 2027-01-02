@@ -488,12 +488,26 @@ fn State.keep(mut s: State, mails: [Target], on: bool, mut d: frame.Desk) {
     if !d.settings_read { s.fail(mut d, "errors.daemonUnavailable", "", 1); return }
     let had = d.pref("items", "mailvault-keep")
     let list: Vec<str> = []
-    if on { for t in mails {
-        let id = if t.id.is_empty() { "null" } else { js(t.id) }
-        list.push("{${in_folder(t.key.account, t.key.mailbox)},\"uid\":${t.key.uid},\"messageId\":$id,\"subject\":${js(t.subject)},\"sender\":{\"name\":\"\",\"address\":${js(t.from)}},\"keptAt\":${d.now.at * 1000}}")
-    } }
+    if on { list.push(s.keep_entry(mails, d)) }
     for i in 0..had.len() { let one = had.at(i) ?? .Null; if !kept_among(mails, one) && list.len() < 20 { list.push(one.encode()) } }
     d.set(.List, "items", std.json.Value.parse("[${std.text.join(list, ",")}]") ?? .Null, "mailvault-keep")
+}
+/// One entry for all of them (`useKeepToggle.js`). The first is the mail the bubble opens. A conversation stands
+/// under its first mail's subject, and under the person of its newest mail in the open folder.
+fn State.keep_entry(s: State, mails: [Target], d: frame.Desk) -> str {
+    let anchor = mails[0]
+    let folder = if d.mail is .Some(k) { (k.account.clone(), k.mailbox.clone()) } else { (anchor.key.account.clone(), anchor.key.mailbox.clone()) }
+    let (subject, name, address) = (anchor.subject.clone(), "", anchor.from.clone())
+    let (first, last) = (std.i64.MAX, std.i64.MIN)
+    for t in mails {
+        let l = if s.load.book.find(name_of(t.key)) is .Some(i) { s.load.book.letters[i].mail } else { let .Some(r) = d.rows.find_index({ r => r.key == t.key }) else { continue }; d.rows[r].mail }
+        let at = if s.load.book.find(name_of(t.key)) is .Some(i) { s.load.book.letters[i].at } else { 0 }
+        if mails.len() > 1 && at < first { first = at; subject = bare_subject(l.subject.clone() ?? "") }
+        let inside = t.key.account == folder.0 && t.key.mailbox == folder.1
+        if (inside || mails.len() == 1) && at >= last && l.from is .Some(p) { last = at; name = p.name.clone() ?? ""; address = p.address.clone() ?? "" }
+    }
+    let id = if anchor.id.is_empty() { "null" } else { js(anchor.id) }
+    "{${in_folder(anchor.key.account, anchor.key.mailbox)},\"uid\":${anchor.key.uid},\"messageId\":$id,\"subject\":${js(subject)},\"sender\":{\"name\":${js(name)},\"address\":${js(address)}},\"keptAt\":${d.now.at * 1000}}"
 }
 
 // ---- What came of it ----

@@ -1,0 +1,161 @@
+/// The dock of kept emails: `shared/keep.js` and `KeepDockView.jsx`.
+namespace maillist
+
+fn held(account: str, uid: u64, kept_at: i64, name: str, address: str, subject: str) -> str {
+    "{\"accountId\":\"$account\",\"mailbox\":\"INBOX\",\"uid\":$uid,\"messageId\":\"<m$uid@example.com>\",\"subject\":\"$subject\",\"sender\":{\"name\":\"$name\",\"address\":\"$address\"},\"keptAt\":$kept_at}"
+}
+fn keeping(items: str, dock: str = "{\"side\":\"right\",\"top\":0.6}") -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse("{\"mailvault-keep\":{\"state\":{\"items\":[$items],\"dock\":$dock}}}")?
+}
+/// Ada once, Bo twice (newest kept first), and one of an account that is gone.
+fn docked() -> Hall needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let h = hall()?
+    h.d.take_settings(keeping("${held("a", 2, 10, "Bo", "bo@example.com", "Old one")},${held("a", 1, 30, "Ada", "ada@example.com", "Proofs")},${held("b", 4, 20, "Bo", "BO@example.com", "New one")},${held("gone", 7, 99, "Cy", "cy@example.com", "x")}")?)
+    h
+}
+fn subjects(d: frame.Desk) -> str { std.text.join([t.items[0].subject.clone() for t in stacks_of(d)], "|") }
+fn held_uids(d: frame.Desk) -> str { std.text.join(["${k.uid}" for k in kept_items(d)], " ") }
+fn Hall.kept(mut h: Hall, move what: KeepDo) { h.on(.Kept(what)) }
+
+fn Hall.drag(mut h: Hall, kind: ui.DragKind, dx: f32, dy: f32) { h.kept(.Drag { kind, dx, dy, x: 1148.0, y: 540.0, w: 280.0, h: 132.0 }) }
+
+test "only well-formed kept mails count, each once and twenty at most" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let many = std.text.join([held("a", n, 1, "", "x@example.com", "s") for n in 1u64..26], ",")
+        h.d.take_settings(keeping("{\"accountId\":\"a\",\"uid\":3},${held("a", 0, 1, "", "", "")},${held("a", 1, 1, "", "", "first")},${held("a", 1, 2, "", "", "again")},$many")?)
+        let all = kept_items(h.d)
+        assert all.len() == 20 && all[0].subject == "first"
+    }
+}
+test "one stack for each sender, newest kept first; mail of a removed account is left out" {
+    provide { std.sys.Host } {
+        let h = docked()?
+        assert subjects(h.d) == "Proofs|New one"
+        let all = stacks_of(h.d)
+        assert all[1].items.len() == 2 && all[1].name == "Bo"
+        assert h.s.fills(h.d, .Hud)
+    }
+}
+test "the dock starts at the right, and where it was once put by itself counts as never moved" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert dock_of(h.d) == (false, 0.6)
+        h.d.take_settings(keeping("", "{\"side\":\"right\",\"top\":0.4}")?)
+        assert dock_of(h.d) == (false, 0.6)
+        h.d.take_settings(keeping("", "{\"side\":\"left\",\"top\":0.25}")?)
+        assert dock_of(h.d) == (true, 0.25)
+        h.d.take_settings(keeping("", "{\"side\":\"up\",\"top\":0.25}")?)
+        assert dock_of(h.d) == (false, 0.6)
+    }
+}
+test "one alone opens at a press and stays kept" {
+    provide { std.sys.Host } {
+        let h = docked()?
+        h.kept(.Pill { key: "ada@example.com" })
+        assert h.d.mail == .Some(frame.Key { account: "a", mailbox: "INBOX", uid: 1 })
+        assert h.d.place == .Folder { account: "a", mailbox: "INBOX" } && h.d.screen == .Mail
+        assert h.count("settings.patch") == 0
+    }
+}
+test "a group opens its panel at a press and shuts it at the next; a row opens and shuts" {
+    provide { std.sys.Host } {
+        let h = docked()?
+        h.kept(.Pill { key: "bo@example.com" })
+        assert h.s.keep.panel(h.d) == "bo@example.com" && h.d.mail is .None
+        h.kept(.Pill { key: "bo@example.com" })
+        assert h.s.keep.panel(h.d) == ""
+        h.kept(.Pill { key: "bo@example.com" })
+        h.kept(.Open { id: "a|INBOX|2" })
+        assert h.s.keep.panel(h.d) == "" && h.d.mail == .Some(frame.Key { account: "a", mailbox: "INBOX", uid: 2 })
+    }
+}
+test "the pointer shows a group's panel, but not beside one that is held open" {
+    provide { std.sys.Host } {
+        let h = docked()?
+        h.kept(.Over { key: "bo@example.com" })
+        assert h.s.keep.panel(h.d) == "bo@example.com"
+        h.kept(.Away { key: "bo@example.com" })
+        assert h.s.keep.panel(h.d) == ""
+        h.kept(.Pill { key: "bo@example.com" })
+        h.kept(.Over { key: "ada@example.com" })
+        assert h.s.keep.panel(h.d) == "bo@example.com"
+        h.kept(.Fold)
+        assert h.s.keep.panel(h.d) == ""
+    }
+}
+test "one mail is taken out of its stack, a whole stack only where its accounts are" {
+    provide { std.sys.Host } {
+        let h = docked()?
+        h.kept(.Remove { id: "a|INBOX|2" })
+        assert held_uids(h.d) == "1 4 7" && h.count("settings.patch") == 1
+        h.d.take_settings(keeping("${held("a", 1, 1, "Cy", "cy@example.com", "here")},${held("gone", 7, 2, "Cy", "cy@example.com", "there")}")?)
+        h.kept(.Close { key: "cy@example.com" })
+        assert held_uids(h.d) == "7" && !h.s.fills(h.d, .Hud)
+    }
+}
+test "a stack that is gone does not come back open" {
+    provide { std.sys.Host } {
+        let h = docked()?
+        h.kept(.Pill { key: "bo@example.com" })
+        h.kept(.Close { key: "bo@example.com" })
+        h.d.take_settings(keeping("${held("a", 2, 1, "Bo", "bo@example.com", "s")},${held("a", 3, 2, "Bo", "bo@example.com", "t")}")?)
+        assert h.s.keep.panel(h.d) == ""
+    }
+}
+test "a drag drops the dock on the nearer side, above the foot; a press without one moves nothing" {
+    provide { std.sys.Host } {
+        let h = docked()?
+        h.drag(.Start, 0.0, 0.0)
+        h.drag(.End, 0.0, 0.0)
+        assert h.count("settings.patch") == 0
+        h.drag(.Move, -900.0, 500.0)
+        h.drag(.End, -900.0, 500.0)
+        // 900 high: (900 - 132 - 72) / 900 is the lowest top.
+        let (left, top) = dock_of(h.d)
+        assert left && (top - 696.0 / 900.0).abs() < 0.0001 && h.count("settings.patch") == 1
+    }
+}
+test "the arrows nudge the dock by a twentieth and change its side" {
+    provide { std.sys.Host } {
+        let h = docked()?
+        h.kept(.Nudge { key: .Left, high: 132.0 })
+        h.kept(.Nudge { key: .Up, high: 132.0 })
+        let (left, top) = dock_of(h.d)
+        assert left && (top - 0.55).abs() < 0.0001
+        for _ in 0..20u64 { h.kept(.Nudge { key: .Down, high: 132.0 }) }
+        assert (dock_of(h.d).1 - 696.0 / 900.0).abs() < 0.0001
+    }
+}
+test "one kept elsewhere is found by its Message-ID, and its place written" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let one = held("a", 5, 1, "Ada", "ada@example.com", "Far")
+        h.d.take_settings(keeping("${one[0..one.len() - 1]},\"elsewhere\":true}")?)
+        h.kept(.Pill { key: "ada@example.com" })
+        assert h.d.mail is .None && h.count("imap_find_message_id") == 1
+        let _ = h.tell("imap_find_message_id", .Ok("{\"found\":[{\"mailbox\":\"Old\",\"uid\":31}]}"))
+        assert h.d.mail == .Some(frame.Key { account: "a", mailbox: "Old", uid: 31 })
+        assert kept_items(h.d)[0].mailbox == "Old" && !kept_items(h.d)[0].elsewhere
+    }
+}
+test "one kept elsewhere that is nowhere here says so" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let one = held("a", 5, 1, "Ada", "ada@example.com", "Far")
+        h.d.take_settings(keeping("${one[0..one.len() - 1]},\"elsewhere\":true}")?)
+        h.kept(.Pill { key: "ada@example.com" })
+        let _ = h.tell("imap_find_message_id", .Ok("{\"found\":[]}"))
+        assert h.d.mail is .None && h.toast("list:error|Email not found")
+    }
+}
+test "a kept conversation is one item on its first mail, under its subject without the answer marks" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.take_settings(keeping("${held("a", 2, 1, "", "x@example.com", "before")}")?)
+        h.does(.Keep, [3, 2, 1])
+        let all = kept_items(h.d)
+        assert all.len() == 1 && all[0].uid == 3
+        assert all[0].address == "ana@example.com" && all[0].subject == "Mail 1"
+    }
+}
