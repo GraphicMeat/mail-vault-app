@@ -312,7 +312,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
 
   // Shared request logic — used by both sign-in and refresh paths
   // `fresh`: a sign-in with a customer id a code just proved. The code is spent, so no
-  // cooldown or refresh already on its way may swallow it.
+  // cooldown or refresh already on its way may swallow it, and only it takes a device seat.
   const billingRequest = useCallback(async ({ email, customerId, manual = false, fresh = false }) => {
     if (!email && !customerId) return;
 
@@ -333,7 +333,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         const result = await fetchSubscriptionStatus({
           customerId, email,
           clientId: clientInfo.clientId,
-          register: true,
+          register: fresh,
           clientName: clientInfo.clientName,
           platform: clientInfo.platform,
           appVersion: clientInfo.appVersion,
@@ -563,7 +563,10 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     setCheckoutError(null);
     setCheckoutLoading(planId);
     const result = await startCheckout({ email: selectedEmail, planId });
-    if (!result.ok) setCheckoutError(result.error);
+    if (result.code === 'already_subscribed') {
+      void handleSignIn(selectedEmail);
+      setSignInNotice(t('settings.billing.alreadySubscribed'));
+    } else if (!result.ok) setCheckoutError(result.error);
     setCheckoutLoading(null);
   };
 

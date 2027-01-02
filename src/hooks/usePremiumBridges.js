@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { watchStorePremium } from './storePremium';
+import { watchStorePremium, watchWebsitePlan } from './storePremium';
 import { announceActivation, startActivationBridge } from '../services/billingActivation';
 import { refreshAddressSignIn } from '../services/workflows/billingSeat';
 
@@ -8,6 +8,9 @@ export function usePremiumBridges() {
   // A 2.25.0 address sign-in stays signed in through its device seat (billingSeat.js); once
   // per launch, so its Premium also ends when the plan does.
   useEffect(() => { void refreshAddressSignIn().catch(() => {}); }, []);
+
+  // A website plan can end, or this computer be removed from it.
+  useEffect(() => watchWebsitePlan(), []);
 
   // Premium from the Mac App Store (no other build has one).
   useEffect(() => {

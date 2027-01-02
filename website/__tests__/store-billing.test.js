@@ -122,21 +122,21 @@ function fakeDb() {
       const q = sql.replace(/\s+/g, ' ').trim();
       calls.push([q, p]);
       if (failWhen && failWhen(q)) throw Object.assign(new Error('db down'), { code: 'ECONNREFUSED' });
-      if (q === 'SELECT id, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until FROM store_subscriptions WHERE platform = ? AND (original_id = ? OR latest_token = ?) ORDER BY expires_at DESC LIMIT 1') {
+      if (q === 'SELECT id, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, purchased_at, updated_at FROM store_subscriptions WHERE platform = ? AND (original_id = ? OR latest_token = ?) ORDER BY expires_at DESC LIMIT 1') {
         const r = subs.filter((s) => s.platform === p[0] && (s.original_id === p[1] || s.latest_token === p[2]))
           .sort((a, b) => b.expires_at - a.expires_at)[0];
         return [r ? [pub(r)] : [], []];
       }
-      if (q === 'INSERT IGNORE INTO store_subscriptions (platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)') {
+      if (q === 'INSERT IGNORE INTO store_subscriptions (platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, purchased_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)') {
         if (subs.some((s) => s.platform === p[0] && s.original_id === p[1])) return [{ affectedRows: 0 }, []];
-        const [platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, updated_at] = p;
-        subs.push({ id: nextId++, platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, updated_at });
+        const [platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, purchased_at, updated_at] = p;
+        subs.push({ id: nextId++, platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, purchased_at, updated_at });
         return [{ affectedRows: 1, insertId: nextId - 1 }, []];
       }
-      if (q === 'UPDATE store_subscriptions SET install_id = ?, product_id = ?, expires_at = ?, status = ?, environment = ?, latest_token = ?, account_id = ?, trial = ?, auto_renew = ?, grace_until = ?, updated_at = ? WHERE id = ?') {
-        const r = subs.find((s) => s.id === p[11]);
+      if (q === 'UPDATE store_subscriptions SET install_id = ?, product_id = ?, expires_at = ?, status = ?, environment = ?, latest_token = ?, account_id = ?, trial = ?, auto_renew = ?, grace_until = ?, purchased_at = ?, updated_at = ? WHERE id = ?') {
+        const r = subs.find((s) => s.id === p[12]);
         if (!r) return [{ affectedRows: 0 }, []];
-        [r.install_id, r.product_id, r.expires_at, r.status, r.environment, r.latest_token, r.account_id, r.trial, r.auto_renew, r.grace_until, r.updated_at] = p;
+        [r.install_id, r.product_id, r.expires_at, r.status, r.environment, r.latest_token, r.account_id, r.trial, r.auto_renew, r.grace_until, r.purchased_at, r.updated_at] = p;
         return [{ affectedRows: 1 }, []];
       }
       if (q === 'INSERT INTO store_subscription_installs (subscription_id, install_id, last_seen_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE last_seen_at = VALUES(last_seen_at)') {
@@ -449,6 +449,46 @@ describe('POST /api/billing/store/apple/verify', () => {
     expect(db.subs).toHaveLength(1);
     expect(db.subs[0]).toMatchObject({ status: 'active', expires_at: NOW + 25 * DAY });
     expect(await appleVerify(billing, month2)).toMatchObject([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
+  });
+
+  // Apple keeps originalTransactionId when the same plan group is bought again.
+  describe('a month bought after a refunded year', () => {
+    const year = (over = {}) => tx({ productId: YEARLY, purchaseDate: NOW - 5 * DAY, expiresDate: NOW + 360 * DAY, ...over });
+    const refundedYear = () => year({ signedDate: NOW - 1000, revocationDate: NOW - 2000, revocationReason: 0 });
+    const month = () => tx({ transactionId: '2000000112', purchaseDate: NOW + 1, expiresDate: NOW + 30 * DAY });
+    const bought = async () => {
+      const s = setup();
+      await appleVerify(s.billing, jws(year()));
+      await s.billing.appleNotification({ signedPayload: notification('REFUND', refundedYear()) });
+      expect(s.db.subs[0].status).toBe('refunded');
+      return s;
+    };
+
+    it('gives Premium, although it ends sooner', async () => {
+      const { billing, db } = await bought();
+      expect(await appleVerify(billing, jws(month()))).toMatchObject([200, { entitled: true, expiresMs: NOW + 30 * DAY }]);
+      expect(db.subs[0]).toMatchObject({ status: 'active', product_id: MONTHLY });
+    });
+
+    it('gives it on a row an older server wrote too', async () => {
+      const { billing, db } = await bought();
+      Object.assign(db.subs[0], { purchased_at: null, updated_at: NOW - 1000 });
+      expect(await appleVerify(billing, jws(month()))).toMatchObject([200, { entitled: true }]);
+    });
+
+    it("the year's receipts neither end it nor bring the year back", async () => {
+      const { billing, db } = await bought();
+      await appleVerify(billing, jws(month()));
+      expect(await appleVerify(billing, jws(refundedYear()))).toEqual([403, { error: 'revoked' }]);
+      await appleVerify(billing, jws(year()));
+      await billing.appleNotification({ signedPayload: notification('REFUND', refundedYear()) });
+      expect(db.subs[0]).toMatchObject({ status: 'active', product_id: MONTHLY, expires_at: NOW + 30 * DAY });
+    });
+
+    it('the receipt from before the refund still gives nothing', async () => {
+      const { billing } = await bought();
+      expect((await appleVerify(billing, jws(year())))[1]).not.toMatchObject({ entitled: true });
+    });
   });
 
   it('a revocation of the latest period still revokes the row', async () => {

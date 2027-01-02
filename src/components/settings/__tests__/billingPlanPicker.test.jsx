@@ -32,10 +32,11 @@ vi.mock('../../../services/billingApi', () => ({
   isBillingRateLimited: () => false,
   getBillingRateLimitedUntil: () => 0,
   BillingRateLimitError: class BillingRateLimitError extends Error {},
+  signinStart: vi.fn().mockResolvedValue({ ref: 'r1' }),
 }));
 vi.mock('../../../services/checkout', () => ({ startCheckout: vi.fn() }));
 
-const { fetchPricing } = await import('../../../services/billingApi');
+const { fetchPricing, signinStart } = await import('../../../services/billingApi');
 const { startCheckout } = await import('../../../services/checkout');
 const { useSettingsStore } = await import('../../../stores/settingsStore');
 const { useMailStore } = await import('../../../stores/mailStore');
@@ -82,6 +83,17 @@ describe('Billing plan picker', () => {
     await screen.findByTestId('billing-checkout');
     await waitFor(() => expect(screen.getByRole('radio', { name: new RegExp(t('settings.billing.monthly')) }).checked).toBe(true));
     expect(useSettingsStore.getState().billingPlanChoice).toBeNull();
+  });
+
+  it('leads an address that already has a subscription to sign-in, not to a second purchase', async () => {
+    startCheckout.mockResolvedValue({ ok: false, code: 'already_subscribed', error: 'server words' });
+    render(<BillingSettings />);
+    const cta = await screen.findByTestId('billing-checkout');
+    await waitFor(() => expect(cta.disabled).toBe(false));
+    fireEvent.click(cta);
+    expect(await screen.findByText(t('settings.billing.alreadySubscribed'))).toBeTruthy();
+    await waitFor(() => expect(signinStart).toHaveBeenCalledWith('first@example.com', 'en', expect.anything()));
+    expect(screen.queryByText('server words')).toBeNull();
   });
 
   it('shows why a checkout did not open', async () => {

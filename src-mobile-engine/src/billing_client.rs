@@ -200,7 +200,7 @@ fn status_call(customer_id: &str, client_id: &str, register: Option<&ClientInfo>
 
 /// `GET /api/billing/subscription-status?customerId&clientId[&register=1&platform&appVersion&osVersion&clientName]`.
 /// `client_id` is this install's id. `register` only on the first status call after a verified
-/// sign-in code: the server's register path takes a revoked client back with no limit check.
+/// sign-in code: it takes a device seat.
 /// Never by email (anyone can type one).
 pub(crate) fn web_status(customer_id: &str, client_id: &str, register: Option<&ClientInfo>) -> Result<WebAnswer, Fail> {
     let r = status_call(customer_id, client_id, register)?;

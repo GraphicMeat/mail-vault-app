@@ -62,7 +62,7 @@ describe('2.25.0 and older: an address is no sign-in', () => {
     const body = statusRoute();
     const update = body.indexOf('if (!customerRow && signsInByAddressOnly(appVersion)) return res.status(426).json(APP_UPDATE_REQUIRED);');
     expect(update).toBeGreaterThan(body.indexOf('findSeatHolder('));
-    expect(body.indexOf('billing_subscriptions')).toBeGreaterThan(update);
+    expect(body.indexOf('currentSubscription(')).toBeGreaterThan(update);
   });
 
   it('no code looks a billing customer up by address alone', () => {
@@ -176,7 +176,8 @@ describe('seat refresh: a device signed in by address stays signed in', () => {
     expect(gate).toBeGreaterThan(0);
     expect(lookup).toBeGreaterThan(gate);
     expect(body.slice(gate, gate + 400)).toMatch(/legacy = true;/);
-    expect(body).toMatch(/\} else if \(!legacy\) \{[\s\S]*INSERT INTO billing_clients/);
+    expect(body).toMatch(/if \(register === '1' && premiumAccess && !legacy\) replacedClient = await claimSeat\(/);
+    expect(body.match(/claimSeat\(/g)).toHaveLength(1);
   });
 });
 

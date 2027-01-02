@@ -240,14 +240,30 @@ function verifyAppleJws(token, roots, now, signedAtOf = (p) => p.signedDate) {
  *   'notice'   a store notification with an explicit status
  *   'reversal' Apple REFUND_REVERSED: the only thing that lifts a refund at the same expiry
  * The latest expiry wins. A refund or revocation always lands.
+ *
+ * After a refund the store may sell a shorter plan under the same id (Apple keeps
+ * originalTransactionId): a purchase made later than the refunded one is taken whole, although it
+ * ends sooner. From then on the refunded transaction's own receipts and notices are an older
+ * purchase, and only a reversal of the refund counts.
  */
+const olderPurchase = (at, row) => !!at && !!row.purchasedAt && at < row.purchasedAt;
+
 function mergeState(row, inc, authority) {
   if (!row) return { ...inc };
   const next = { ...row, installId: row.installId || inc.installId || null, accountId: row.accountId || inc.accountId || null };
   const plan = () => ({
     expiresMs: inc.expiresMs, status: inc.status, productId: inc.productId, environment: inc.environment,
     trial: inc.trial ?? null, autoRenew: inc.autoRenew ?? null, graceUntil: inc.graceUntil ?? null,
+    purchasedAt: inc.purchasedAt ?? null,
   });
+  if (authority !== 'reversal' && olderPurchase(inc.purchasedAt, row)) return next;
+  // A row from an older server does not say when its purchase was made: later than the refund was written.
+  if (TERMINAL.has(row.status) && !TERMINAL.has(inc.status) && authority !== 'reversal'
+    && inc.purchasedAt > (row.purchasedAt ?? row.updatedAt ?? Infinity)) {
+    Object.assign(next, plan());
+    if (inc.latestToken) next.latestToken = inc.latestToken;
+    return next;
+  }
   if (authority === 'current' && !(TERMINAL.has(row.status) && inc.expiresMs <= row.expiresMs)) {
     Object.assign(next, plan());
     if (inc.latestToken) next.latestToken = inc.latestToken;
@@ -258,6 +274,7 @@ function mergeState(row, inc, authority) {
     if (inc.latestToken) next.latestToken = inc.latestToken;
     return next;
   }
+  if (inc.expiresMs === row.expiresMs) next.purchasedAt = row.purchasedAt ?? inc.purchasedAt ?? null;
   if (TERMINAL.has(inc.status)) {
     next.status = inc.status;
   } else if (inc.expiresMs === row.expiresMs) {
@@ -312,7 +329,7 @@ function createStoreBilling({
   // TINYINT NULL and back: null is "the store has not said".
   const flag = (v) => (v == null ? null : !!v);
   const bit = (v) => (v == null ? null : Number(!!v));
-  const details = (st) => [st.accountId ?? null, bit(st.trial), bit(st.autoRenew), st.graceUntil ?? null];
+  const details = (st) => [st.accountId ?? null, bit(st.trial), bit(st.autoRenew), st.graceUntil ?? null, st.purchasedAt ?? null];
 
   async function accountBy(column, value) {
     const [rows] = await getDb().execute(`SELECT id, purchase_id, install_id FROM store_accounts WHERE ${column} = ?`, [value]);
@@ -337,7 +354,7 @@ function createStoreBilling({
 
   async function findRow(platform, id) {
     const [rows] = await getDb().execute(
-      'SELECT id, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until FROM store_subscriptions WHERE platform = ? AND (original_id = ? OR latest_token = ?) ORDER BY expires_at DESC LIMIT 1',
+      'SELECT id, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, purchased_at, updated_at FROM store_subscriptions WHERE platform = ? AND (original_id = ? OR latest_token = ?) ORDER BY expires_at DESC LIMIT 1',
       [platform, id, id],
     );
     if (!rows.length) return null;
@@ -347,6 +364,7 @@ function createStoreBilling({
       expiresMs: Number(r.expires_at), status: r.status, environment: r.environment, latestToken: r.latest_token,
       accountId: r.account_id ?? null, trial: flag(r.trial), autoRenew: flag(r.auto_renew),
       graceUntil: r.grace_until == null ? null : Number(r.grace_until),
+      purchasedAt: r.purchased_at == null ? null : Number(r.purchased_at), updatedAt: Number(r.updated_at),
     };
   }
 
@@ -362,7 +380,7 @@ function createStoreBilling({
     if (!row) {
       const s = { ...inc };
       const [res] = await getDb().execute(
-        'INSERT IGNORE INTO store_subscriptions (platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT IGNORE INTO store_subscriptions (platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, purchased_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [platform, originalId, s.installId || null, s.productId, s.expiresMs, s.status, s.environment, s.latestToken || null, ...details(s), at],
       );
       if (res.affectedRows) return { ...s, id: res.insertId };
@@ -370,11 +388,11 @@ function createStoreBilling({
       return record(platform, originalId, [originalId, ...lookupIds], inc, authority, attempt + 1);
     }
     const next = mergeState(row, inc, authority);
-    const changed = ['installId', 'productId', 'expiresMs', 'status', 'environment', 'latestToken', 'accountId', 'trial', 'autoRenew', 'graceUntil']
+    const changed = ['installId', 'productId', 'expiresMs', 'status', 'environment', 'latestToken', 'accountId', 'trial', 'autoRenew', 'graceUntil', 'purchasedAt']
       .some((k) => (next[k] ?? null) !== (row[k] ?? null));
     if (changed) {
       await getDb().execute(
-        'UPDATE store_subscriptions SET install_id = ?, product_id = ?, expires_at = ?, status = ?, environment = ?, latest_token = ?, account_id = ?, trial = ?, auto_renew = ?, grace_until = ?, updated_at = ? WHERE id = ?',
+        'UPDATE store_subscriptions SET install_id = ?, product_id = ?, expires_at = ?, status = ?, environment = ?, latest_token = ?, account_id = ?, trial = ?, auto_renew = ?, grace_until = ?, purchased_at = ?, updated_at = ? WHERE id = ?',
         [next.installId || null, next.productId, next.expiresMs, next.status, next.environment, next.latestToken || null, ...details(next), at, row.id],
       );
     }
@@ -520,6 +538,7 @@ function createStoreBilling({
     trial: t.offerType === 1 && t.offerDiscountType === 'FREE_TRIAL',
     autoRenew: renewal && renewal.autoRenewStatus !== undefined ? renewal.autoRenewStatus === 1 : null,
     graceUntil: renewal && Number.isFinite(renewal.gracePeriodExpiresDate) ? renewal.gracePeriodExpiresDate : null,
+    purchasedAt: Number.isFinite(t.purchaseDate) ? t.purchaseDate : null,
   });
 
   function appleVerify(body) {
@@ -538,7 +557,7 @@ function createStoreBilling({
       // whether Apple sets revocationDate on the monthly transaction a yearly upgrade replaced.
       if (t.revocationDate) {
         const row = await findRow('apple', t.originalTransactionId);
-        if (!row || t.expiresDate >= row.expiresMs) {
+        if (!row || (!olderPurchase(t.purchaseDate, row) && t.expiresDate >= row.expiresMs)) {
           await record('apple', t.originalTransactionId, [t.originalTransactionId], appleState(t), 'receipt');
         }
         throw refuse('revoked');
@@ -619,7 +638,7 @@ function createStoreBilling({
           const [status, authority] = appleNoticeStatus(n.notificationType, n.subtype, t, renewal);
           // A refund of an earlier period never ends a later paid one (ruling R-A1, as in verify).
           const row = TERMINAL.has(status) ? await findRow('apple', t.originalTransactionId) : null;
-          if (!row || t.expiresDate >= row.expiresMs) {
+          if (!row || (!olderPurchase(t.purchaseDate, row) && t.expiresDate >= row.expiresMs)) {
             await record('apple', t.originalTransactionId, [t.originalTransactionId], appleState(t, status, { account: await accountOf(t.appAccountToken), renewal }), authority);
           }
         }
@@ -758,6 +777,7 @@ function createStoreBilling({
       trial: !!(line.offerPhase && line.offerPhase.freeTrial),
       autoRenew: line.autoRenewingPlan ? line.autoRenewingPlan.autoRenewEnabled === true : null,
       graceUntil: null,
+      purchasedAt: Date.parse(sub.startTime) || null,
       expiresMs,
       status: GOOGLE_STATES[sub.subscriptionState] || 'expired',
       productId,
