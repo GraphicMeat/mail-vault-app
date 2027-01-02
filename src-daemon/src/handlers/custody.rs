@@ -660,6 +660,15 @@ fn rehome_pass(state: &Arc<DaemonState>, stamp: &AccountStamp, mailbox: &str, op
             if !touched.is_empty() || part.errors > 0 {
                 state.vault_registry.invalidate(account_id, mailbox);
             }
+            // The entry of a local copy goes with its file.
+            let local = |uid: &u32| message_store::is_import_uid(*uid);
+            let moved: Vec<(u32, u32)> = part.moved.iter().filter(|(from, _)| local(from)).copied().collect();
+            let aside: Vec<u32> = part.set_aside.iter().filter(|uid| local(uid)).copied().collect();
+            if !moved.is_empty() || !aside.is_empty() {
+                if let Err(e) = daemon_custody::with_conn(state, |c| entries::remap(c, account_id, mailbox, &moved, &aside)) {
+                    warn!("import rehome {account_id}/{mailbox}: custody remap failed: {e}");
+                }
+            }
             // An attachment saved from the import under U would open for the
             // server's own message U.
             if !touched.is_empty() {
@@ -687,7 +696,7 @@ fn rehome_pass(state: &Arc<DaemonState>, stamp: &AccountStamp, mailbox: &str, op
         crate::search_index::sweep_soon(&state.search_index);
     }
     info!(
-        "import rehome {}/{}: {} compared, {} moved into the import range, {} set aside, {} skipped, {} errors",
+        "import rehome {}/{}: {} compared, {} moved, {} set aside, {} skipped, {} errors",
         account_id, mailbox, plan.compared, report.moved.len(), report.set_aside.len(), report.skipped, report.errors,
     );
     Ok(Some(report))
@@ -899,6 +908,35 @@ mod tests {
         let local = maildir::IMPORT_UID_BASE;
         assert_eq!(held(), [1, local]);
         let entry = daemon_custody::with_conn(&s, |c| entries::get(c, "acc", "INBOX", local)).unwrap();
+        assert_eq!(entry.unwrap()["subject"], "two");
+    }
+
+    #[test]
+    fn saved_mail_the_server_lists_again_later_stays_saved() {
+        let (v, s) = st(true);
+        let _ = daemon_custody::open_into(&s);
+        let cur = vault_files::cur_path(v.path(), "acc", "INBOX");
+        fs::create_dir_all(&cur).unwrap();
+        for uid in [1, 2] {
+            fs::write(cur.join(vault_files::build_maildir_filename(uid, &["archived".to_string()])), format!("Message-ID: <m{uid}@x>\r\nSubject: s{uid}\r\nDate: Thu, 01 Jan 2026 12:00:00 +0000\r\n\r\nbody")).unwrap();
+        }
+        maildir::write_generation(cur.parent().unwrap(), 1).unwrap();
+        let list = |n: u32| {
+            let emails: Vec<Value> = (1..=n).map(|u| json!({"uid": u, "messageId": format!("<m{u}@x>"), "subject": format!("s{u}"), "date": "2026-01-01T12:00:00Z"})).collect();
+            let headers = json!({"uidValidity": 2, "totalEmails": n, "emails": emails});
+            daemon_custody::with_conn(&s, |c| cache::save_headers(c, "acc", "INBOX", &headers.to_string())).unwrap();
+        };
+        daemon_custody::with_conn(&s, |c| entries::upsert(c, "acc", "INBOX", &[json!({"uid": 2, "source": "server", "subject": "two"})])).unwrap();
+        let held = || fs::read_dir(&cur).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>();
+        list(1);
+        rehome_imports_for(&s, "acc", "INBOX").unwrap();
+        assert_eq!(held().len(), 2);
+        list(2);
+        rehome_imports_for(&s, "acc", "INBOX").unwrap();
+        let held: HashSet<String> = held().into_iter().map(|name| name.to_string_lossy().into_owned()).collect();
+        let saved = |uid| vault_files::build_maildir_filename(uid, &["archived".to_string()]);
+        assert_eq!(held, HashSet::from([saved(1), saved(2)]), "under the server's numbers");
+        let entry = daemon_custody::with_conn(&s, |c| entries::get(c, "acc", "INBOX", 2)).unwrap();
         assert_eq!(entry.unwrap()["subject"], "two");
     }
 

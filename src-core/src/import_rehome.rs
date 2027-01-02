@@ -10,14 +10,16 @@
 //! - its Message-ID is the one the server lists under U: a real copy, left;
 //! - the server does not list it at all: moved into the import range;
 //! - the server lists it under another uid V (a copy of server mail the old
-//!   importer brought in): set aside in `orphaned/` when it is the same
-//!   message as V (`same_message`), else moved into the import range. An
+//!   importer brought in): when it is the same message as V (`same_message`)
+//!   it becomes the vault's copy at V, or is set aside in `orphaned/` when the
+//!   vault has one there already; else it moves into the import range. An
 //!   Outlook (Graph) folder leaves it where it is.
 //!
 //! The same pass also looks at the import range itself: an import copy of a
 //! message the server now lists (an mbox imported into the folder, then
-//! uploaded to the server, whose copy sits at its server uid) is set aside by
-//! the same rule, so the folder lists that message once. Graph leaves it too.
+//! uploaded to the server; saved mail a renumbered folder did not list for a
+//! while) goes to the server's uid, or aside, by the same rule, so the folder
+//! lists that message once and it stays saved. Graph leaves it too.
 //!
 //! Nothing is deleted. Every move and set-aside goes into the folder's ledger,
 //! which `replay` applies to the backup folder too: the backup's pre-sync copies
@@ -30,6 +32,7 @@ use crate::records::drive;
 use mailparse::MailHeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -145,10 +148,10 @@ pub struct ServerView {
     /// Every uid a Message-ID is listed under, in row order: a folder can hold
     /// two messages sharing one (a list copy, a message filed again).
     by_id: HashMap<String, Vec<u32>>,
-    /// Subject and Date of the dated rows with no Message-ID: all a message
-    /// without one (a Takeout chat or draft) can be matched by. Kept apart so
-    /// the rehome plan, which keys files by the server's id, never sees them.
-    no_id: HashSet<(String, i64)>,
+    /// Uid and size of the dated rows with no Message-ID, by Subject and Date:
+    /// all a message without one (a Takeout chat or draft) can be matched by.
+    /// Kept apart: the rehome of server uids keys files by the server's id.
+    no_id: HashMap<(String, i64), Vec<(u32, Option<u64>)>>,
 }
 
 impl ServerView {
@@ -176,7 +179,7 @@ impl ServerView {
             let subject = subject_key(text("subject").unwrap_or(""));
             if id.is_empty() {
                 if let Some(date) = date_secs {
-                    view.no_id.insert((subject, date));
+                    view.no_id.entry((subject, date)).or_default().push((uid, row.get("size").and_then(Value::as_u64)));
                 }
                 continue;
             }
@@ -190,7 +193,7 @@ impl ServerView {
 
     /// Rows held: what the view costs in memory.
     pub fn rows(&self) -> usize {
-        self.by_uid.len() + self.no_id.len()
+        self.by_uid.len() + self.no_id.values().map(Vec::len).sum::<usize>()
     }
 
     /// Whether the server lists a message with `head`'s Message-ID, Subject
@@ -202,7 +205,7 @@ impl ServerView {
     pub fn lists_same(&self, head: &Head) -> bool {
         match &head.id {
             Some(_) => !self.uids_of(head).is_empty(),
-            None => head.date_secs.is_some_and(|date| self.no_id.contains(&(head.subject.clone(), date))),
+            None => head.date_secs.is_some_and(|date| self.no_id.contains_key(&(head.subject.clone(), date))),
         }
     }
 
@@ -228,12 +231,25 @@ pub struct Planned {
     /// The file's exact name in `cur/`.
     pub name: String,
     pub uid: u32,
+    /// Empty for a message without one.
     pub message_id: String,
+    pub twin: Option<Twin>,
+}
+
+/// The server's copy of a planned file's message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Twin {
+    pub uid: u32,
+    /// The vault holds a copy there and its content was compared; else only
+    /// what the server lists was.
+    pub compared: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct Plan {
     pub to_import: Vec<Planned>,
+    /// Copies of mail the server lists under `twin`: to that uid while the
+    /// vault holds nothing there, else aside.
     pub set_aside: Vec<Planned>,
     /// Archived files at a uid the server lists, whose Message-ID was compared.
     pub compared: u32,
@@ -272,6 +288,7 @@ pub fn plan_above(mailbox_dir: &Path, server: &ServerView, is_graph: bool, prote
     // its shared blob) is never one to rename. Its uid still counts as taken
     // (`next_import_uid`, `carry_out`'s target check).
     let files = message_store::maildir_paths_at(mailbox_dir);
+    let held = Held::new(mailbox_dir, &files);
     let mut uids: Vec<u32> = files.keys().copied().filter(|u| *u > above && !message_store::is_import_uid(*u) && !protected.contains(u)).collect();
     uids.sort_unstable();
     let mut confirmed = 0u32;
@@ -295,7 +312,7 @@ pub fn plan_above(mailbox_dir: &Path, server: &ServerView, is_graph: bool, prote
             continue;
         }
         plan.mismatched += 1;
-        let planned = Planned { name, uid, message_id: id };
+        let mut planned = Planned { name, uid, message_id: id, twin: None };
         match listed_at {
             None => plan.to_import.push(planned),
             Some(v) => {
@@ -303,7 +320,8 @@ pub fn plan_above(mailbox_dir: &Path, server: &ServerView, is_graph: bool, prote
                 if is_graph {
                     continue;
                 }
-                if same_message(path, &head, v, server, &files) {
+                if !protected.contains(&v) && same_message(path, &head, v, server, &held) {
+                    planned.twin = Some(Twin { uid: v, compared: held.at(v).is_some() });
                     plan.set_aside.push(planned);
                 } else {
                     plan.to_import.push(planned);
@@ -311,7 +329,7 @@ pub fn plan_above(mailbox_dir: &Path, server: &ServerView, is_graph: bool, prote
             }
         }
     }
-    plan.set_aside.extend(import_twins(server, is_graph, protected, &files));
+    plan.set_aside.extend(import_twins(server, is_graph, protected, &held));
     if plan.compared >= FENCE_MIN && confirmed == 0 {
         plan.to_import.clear();
         plan.set_aside.clear();
@@ -320,55 +338,107 @@ pub fn plan_above(mailbox_dir: &Path, server: &ServerView, is_graph: bool, prote
     plan
 }
 
-/// The import copies (archived, at an import-range uid, with a Message-ID)
-/// of a message the server lists: the same message as one of the rows under
-/// its Message-ID, by `same_message`. They are what an upload of an imported
-/// mbox leaves behind beside the server's own copy. Never counted by the
-/// fence, which judges files at server uids only; a Graph folder keeps them.
-fn import_twins(server: &ServerView, is_graph: bool, protected: &HashSet<u32>, files: &HashMap<u32, PathBuf>) -> Vec<Planned> {
+/// The vault's copies by uid, a JMAP record's blob before a Maildir file. The
+/// records are read on the first question, which few folders ask.
+struct Held<'a> {
+    mailbox_dir: &'a Path,
+    files: &'a HashMap<u32, PathBuf>,
+    records: OnceCell<HashMap<u32, PathBuf>>,
+}
+
+impl<'a> Held<'a> {
+    fn new(mailbox_dir: &'a Path, files: &'a HashMap<u32, PathBuf>) -> Self {
+        Held { mailbox_dir, files, records: OnceCell::new() }
+    }
+
+    fn at(&self, uid: u32) -> Option<&PathBuf> {
+        self.records.get_or_init(|| message_store::record_blobs_at(self.mailbox_dir)).get(&uid).or_else(|| self.files.get(&uid))
+    }
+}
+
+/// The import copies (archived, at an import-range uid) of a message the
+/// server lists: the same message as one of the rows under its Message-ID, by
+/// `same_message`, or for one without an id, a row without one (`idless_twin`).
+/// They are what an upload of an imported mbox leaves behind beside the
+/// server's own copy, and saved mail a renumbered folder lists again. Never
+/// counted by the fence, which judges files at server uids only; a Graph
+/// folder keeps them.
+fn import_twins(server: &ServerView, is_graph: bool, protected: &HashSet<u32>, held: &Held) -> Vec<Planned> {
     if is_graph {
         return Vec::new();
     }
-    let mut uids: Vec<u32> = files.keys().copied().filter(|u| message_store::is_import_uid(*u) && !protected.contains(u)).collect();
+    let mut uids: Vec<u32> = held.files.keys().copied().filter(|u| message_store::is_import_uid(*u) && !protected.contains(u)).collect();
     uids.sort_unstable();
     let mut out = Vec::new();
     for uid in uids {
-        let path = &files[&uid];
+        let path = &held.files[&uid];
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if !maildir::carries_archived(&name) {
             continue;
         }
         let Some(head) = read_head(path) else { continue };
-        let Some(id) = head.id.clone() else { continue };
-        let twins = server.uids_of(&head);
-        if twins.iter().any(|v| same_message(path, &head, *v, server, files)) {
-            out.push(Planned { name, uid, message_id: id });
+        let twin = match head.id {
+            Some(_) => {
+                let mut twins = server.uids_of(&head);
+                // A copy the vault holds already before a free uid.
+                twins.sort_by_key(|v| held.at(*v).is_none());
+                twins.into_iter().find(|v| !protected.contains(v) && same_message(path, &head, *v, server, held))
+            }
+            None => idless_twin(path, &head, server, protected, held),
+        };
+        if twin.is_some() {
+            let twin = twin.map(|uid| Twin { uid, compared: held.at(uid).is_some() });
+            out.push(Planned { name, uid, message_id: head.id.unwrap_or_default(), twin });
         }
     }
     out
+}
+
+/// The uid of the server's copy of a message without a Message-ID: a row at
+/// its Subject and Date whose vault copy has the same content, or with no
+/// vault copy there, whose size is the file's to the byte.
+fn idless_twin(path: &Path, head: &Head, server: &ServerView, protected: &HashSet<u32>, held: &Held) -> Option<u32> {
+    let rows = server.no_id.get(&(head.subject.clone(), head.date_secs?))?;
+    let size = fs::metadata(path).ok()?.len();
+    let mut body = None;
+    let mut free = None;
+    for (v, listed) in rows.iter().filter(|(v, _)| !protected.contains(v)) {
+        let Some(copy) = held.at(*v) else {
+            free = free.or_else(|| (*listed == Some(size)).then_some(*v));
+            continue;
+        };
+        if read_head(copy).as_ref() != Some(head) {
+            continue;
+        }
+        let body = body.get_or_insert_with(|| fs::read(path).map(|raw| body_of(&raw)).ok());
+        if body.is_some() && *body == fs::read(copy).ok().map(|raw| body_of(&raw)) {
+            return Some(*v);
+        }
+    }
+    free
 }
 
 /// A plan of the import copies alone (`import_twins`), for a folder whose
 /// server-range files were sorted for good by an earlier pass.
 pub fn plan_import_twins(mailbox_dir: &Path, server: &ServerView, is_graph: bool, protected: &HashSet<u32>) -> Plan {
     let files = message_store::maildir_paths_at(mailbox_dir);
-    Plan { set_aside: import_twins(server, is_graph, protected, &files), ..Default::default() }
+    Plan { set_aside: import_twins(server, is_graph, protected, &Held::new(mailbox_dir, &files)), ..Default::default() }
 }
 
 /// Whether the file at `path` is the message the server lists under `v`:
 /// same Message-ID (the caller's lookup), same Subject, same content. The
-/// content is compared with the vault's own copy at `v` when it holds one
-/// with that Message-ID.
+/// content is compared with the vault's own copy at `v`; another message
+/// there never counts.
 ///
-/// Without such a copy only the server's header is known, so Subject and
+/// Without a copy only the server's header is known, so Subject and
 /// Date stand in for the content: two messages sharing a Message-ID, a
 /// Subject and a Date but not a body read as the same one. Telling them apart
 /// would take downloading V.
-fn same_message(path: &Path, head: &Head, v: u32, server: &ServerView, files: &HashMap<u32, PathBuf>) -> bool {
-    if let Some(copy) = files.get(&v).filter(|c| read_head(c).is_some_and(|c| c.id == head.id)) {
-        return fs::read(path).is_ok_and(|raw| same_as_copy(head, &body_of(&raw), copy));
+fn same_message(path: &Path, head: &Head, v: u32, server: &ServerView, held: &Held) -> bool {
+    match held.at(v) {
+        Some(copy) => fs::read(path).is_ok_and(|raw| same_as_copy(head, &body_of(&raw), copy)),
+        None => server.row_matches(v, head),
     }
-    server.row_matches(v, head)
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -394,12 +464,14 @@ impl Report {
 }
 
 /// One step of a pass, as `record` wrote it into the ledger: the file `name`
-/// at `uid` moves to the import-range uid `to`, or with `to` empty is set aside.
+/// at `uid` moves to `to`, or with `to` empty is set aside. `twin`: the uid of
+/// the copy that stays in its place, and has to be saved first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub name: String,
     pub uid: u32,
     pub to: Option<u32>,
+    pub twin: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -457,12 +529,30 @@ pub fn record(mailbox_dir: &Path, plan: &Plan) -> Result<(Vec<Step>, u32), Strin
             let to = next.ok_or("The import uid range is full")?;
             next = to.checked_add(1);
             ledger.push(LedgerEntry { from: p.uid, to: Some(to), message_id: p.message_id.clone() });
-            steps.push(Step { name: p.name.clone(), uid: p.uid, to: Some(to) });
+            steps.push(Step { name: p.name.clone(), uid: p.uid, to: Some(to), twin: None });
         }
     }
-    for p in &asides {
-        ledger.push(LedgerEntry { from: p.uid, to: None, message_id: p.message_id.clone() });
-        steps.push(Step { name: p.name.clone(), uid: p.uid, to: None });
+    if !asides.is_empty() {
+        let mut held = message_store::raw_paths_at(mailbox_dir);
+        moves.iter().for_each(|p| _ = held.remove(&p.uid));
+        for p in &asides {
+            let Some(twin) = p.twin else { continue };
+            let src = cur.join(&p.name);
+            let to = match held.get(&twin.uid) {
+                // Came since the plan, or is an earlier step's.
+                Some(copy) if !twin.compared && !same_body(&src, copy) => continue,
+                Some(_) => None,
+                None => {
+                    held.insert(twin.uid, src);
+                    Some(twin.uid)
+                }
+            };
+            ledger.push(LedgerEntry { from: p.uid, to, message_id: p.message_id.clone() });
+            steps.push(Step { name: p.name.clone(), uid: p.uid, to, twin: Some(twin.uid) });
+        }
+        if steps.is_empty() {
+            return Ok((steps, skipped));
+        }
     }
     let json = serde_json::to_vec(&ledger).map_err(|e| e.to_string())?;
     crate::fsx::write_atomic(&mailbox_dir.join(LEDGER_FILE), &json).map_err(|e| format!("Failed to write {LEDGER_FILE}: {e}"))?;
@@ -498,27 +588,39 @@ pub(crate) fn next_free_import_uid(mailbox_dir: &Path) -> Result<Option<u32>, St
 pub fn carry_out(mailbox_dir: &Path, steps: &[Step]) -> Report {
     let mut report = Report::default();
     let cur = message_store::maildir_messages_dir(mailbox_dir);
-    // Read once per call, and only when it moves anything.
-    let mut taken: Option<HashSet<u32>> = None;
+    // Read once per call, and only when a step asks.
+    let mut held: Option<HashMap<u32, PathBuf>> = None;
     for step in steps {
         let src = cur.join(&step.name);
         if !src.is_file() {
             report.skipped += 1;
             continue;
         }
-        let target = step.to.filter(|to| !taken.get_or_insert_with(|| message_store::raw_paths_at(mailbox_dir).into_keys().collect()).contains(to));
+        let held = held.get_or_insert_with(|| message_store::raw_paths_at(mailbox_dir));
+        let target = step.to.filter(|to| !held.contains_key(to));
+        if let (None, Some(twin)) = (target, step.twin) {
+            // The copy that stays was fetched since `record`, or deleted.
+            if held.get(&twin).is_none_or(|copy| step.to.is_some() && !same_body(&src, copy)) {
+                report.skipped += 1;
+                continue;
+            }
+            if let Err(e) = save_copy(mailbox_dir, held, twin) {
+                warn!("import_rehome: {} not set aside: {}", step.name, e);
+                report.errors += 1;
+                continue;
+            }
+        }
         let result = match target {
             Some(to) => fs::rename(&src, cur.join(maildir::with_uid(&step.name, to))).map_err(|e| e.to_string()),
             None => set_aside(mailbox_dir, &src, &step.name),
         };
         match result {
             Ok(()) => {
+                held.remove(&step.uid);
                 move_decrypted(mailbox_dir, step.uid, target);
                 match target {
                     Some(to) => {
-                        if let Some(taken) = taken.as_mut() {
-                            taken.insert(to);
-                        }
+                        held.insert(to, cur.join(maildir::with_uid(&step.name, to)));
                         report.moved.push((step.uid, to));
                     }
                     None => report.set_aside.push(step.uid),
@@ -531,6 +633,29 @@ pub fn carry_out(mailbox_dir: &Path, steps: &[Step]) -> Report {
         }
     }
     report
+}
+
+fn same_body(a: &Path, b: &Path) -> bool {
+    matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if body_of(&a) == body_of(&b))
+}
+
+/// The vault's copy at `uid` is saved mail from here on, if it was only a
+/// cached one: a saved copy of the same message is about to go.
+fn save_copy(mailbox_dir: &Path, held: &mut HashMap<u32, PathBuf>, uid: u32) -> Result<(), String> {
+    let path = match held.get(&uid) {
+        Some(path) if path.file_name().is_some_and(|n| maildir::vault_filename_uid(&n.to_string_lossy()) == Some(uid)) => path.clone(),
+        // A blob: its record has the flags.
+        _ => message_store::held_path(mailbox_dir, uid).ok_or("the copy that stays is gone")?,
+    };
+    let archived = |flags: &[String]| flags.iter().any(|f| f == "archived");
+    let renamed = message_store::set_flags_at(&path, uid, |flags| {
+        let add = (!archived(flags)).then(|| "archived".to_string());
+        flags.iter().cloned().chain(add).collect()
+    })?;
+    if let Some(name) = renamed.filter(|_| !message_store::is_record_path(&path)) {
+        held.insert(uid, path.with_file_name(name));
+    }
+    Ok(())
 }
 
 /// One past every import-range uid in `cur/` and in the ledger (moved to, or
@@ -638,7 +763,15 @@ fn replay_into(mailbox_dir: &Path, cur: &Path, files: &mut HashMap<u32, PathBuf>
     let mut changed = false;
     for entry in ledger {
         let Some(path) = files.get(&entry.from).cloned() else { continue };
-        if !drive::has_id(&path, &entry.message_id) {
+        // Without a Message-ID the number names it: one of the import range is
+        // never given out twice.
+        let idless = entry.message_id.is_empty() && message_store::is_import_uid(entry.from);
+        if !idless && !drive::has_id(&path, &entry.message_id) {
+            continue;
+        }
+        // Another message took the server's number since: a local copy stays.
+        let taken = entry.to.filter(|to| message_store::is_import_uid(entry.from) && !message_store::is_import_uid(*to)).and_then(|to| files.get(&to));
+        if taken.is_some_and(|other| !drive::is_encrypted(&path) && !drive::is_encrypted(other) && !same_body(&path, other)) {
             continue;
         }
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -823,6 +956,7 @@ mod tests {
         let (_, r) = run(t.path(), &server, false);
         assert_eq!(r.set_aside, vec![5]);
         assert_eq!(cur_uids(t.path()), vec![9]);
+        assert!(t.path().join("cur").join(name(9, "AS")).is_file(), "the cached copy takes over being saved");
         assert!(t.path().join(ORPHAN_DIR).join(name(5, "A")).is_file(), "set aside, still on disk");
     }
 
@@ -853,8 +987,8 @@ mod tests {
             row(22, "<enc@x>", "Grüße", DATE),
         ]);
         let (_, r) = run(t.path(), &server, false);
-        assert_eq!(r.set_aside, vec![5, 7]);
-        assert_eq!(r.moved, vec![(6, IMPORT_UID_BASE)], "a different Date is a different message");
+        assert!(r.set_aside.is_empty());
+        assert_eq!(r.moved, vec![(6, IMPORT_UID_BASE), (5, 20), (7, 22)], "a different Date is a different message");
     }
 
     #[test]
@@ -921,6 +1055,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         put(t.path(), 5, "A", &eml("<import@x>", "Old", DATE, "", "body"));
         put(t.path(), 6, "A", &eml("<dup@x>", "Hi", DATE, "", "body"));
+        put(t.path(), 20, "A", &eml("<dup@x>", "Hi", DATE, "", "body"));
         let dec = t.path().join(DECRYPTED_DIR);
         fs::create_dir_all(&dec).unwrap();
         fs::write(dec.join("5.eml"), "plain 5").unwrap();
@@ -1043,11 +1178,73 @@ mod tests {
         put(t.path(), B + 2, "A", &eml("<n@x>", "Second", DATE, "", "body"));
         let server = view(&[row(7, "<m@x>", "Hi", DATE), row(8, "<late@x>", "Hi", DATE), row(10, "<n@x>", "First", DATE), row(11, "<n@x>", "Second", DATE)]);
         let (_, r) = run(t.path(), &server, false);
-        assert_eq!(r.set_aside, vec![B, B + 2], "another Date is another message; the second row under <n@x> is this one");
-        assert_eq!(cur_uids(t.path()), vec![B + 1]);
+        assert_eq!(r.moved, vec![(B, 7), (B + 2, 11)], "another Date is another message; the second row under <n@x> is this one");
+        assert_eq!(cur_uids(t.path()), vec![7, 11, B + 1]);
     }
 
-    /// Left: an import copy with no Message-ID (nothing keys it to a row), one
+    /// Saved mail a renumbered folder did not list stays saved when the server
+    /// lists it again: under the server's number, or by the copy cached there.
+    /// A second copy goes aside, and another message's file is never touched.
+    #[test]
+    fn a_local_copy_takes_the_servers_number_and_stays_saved() {
+        let t = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        for (i, id) in ["<free@x>", "<free@x>", "<cached@x>", "<taken@x>"].iter().enumerate() {
+            for dir in [t.path(), mirror.path()] {
+                put(dir, B + i as u32, "AF", &eml(id, "Hi", DATE, "", "body"));
+            }
+        }
+        put(t.path(), 8, "S", &eml("<cached@x>", "Hi", DATE, "", "body"));
+        put(t.path(), 9, "S", &eml("<other@x>", "Hi", DATE, "", "body"));
+        let server = view(&[row(7, "<free@x>", "Hi", DATE), row(8, "<cached@x>", "Hi", DATE), row(9, "<taken@x>", "Hi", DATE)]);
+        let (_, r) = run(t.path(), &server, false);
+        assert_eq!((r.moved, r.set_aside, r.errors), (vec![(B, 7)], vec![B + 1, B + 2], 0));
+        for kept in [name(7, "AF"), name(8, "AS"), name(9, "S"), name(B + 3, "AF")] {
+            assert!(t.path().join("cur").join(&kept).is_file(), "{kept}");
+        }
+        replay(t.path(), mirror.path());
+        assert_eq!(cur_uids(mirror.path()), vec![7, B + 3]);
+        assert!(run(t.path(), &server, false).0.set_aside.is_empty(), "done once");
+    }
+
+    /// The server's number was taken between two steps of a pass by a message
+    /// that is not the one the header promised: the local copy stays, and no
+    /// replay of the ledger sets it aside.
+    #[test]
+    fn a_local_copy_stays_when_its_number_is_taken_by_another_body() {
+        let t = tempfile::tempdir().unwrap();
+        put(t.path(), B, "A", &eml("<m@x>", "Hi", DATE, "", "body"));
+        let p = plan(t.path(), &view(&[row(7, "<m@x>", "Hi", DATE)]), false, &HashSet::new());
+        let (steps, _) = record(t.path(), &p).unwrap();
+        put(t.path(), 7, "S", &eml("<m@x>", "Hi", DATE, "", "another body"));
+        let r = carry_out(t.path(), &steps);
+        assert_eq!((r.skipped, r.moved.len(), r.set_aside.len()), (1, 0, 0));
+        replay(t.path(), tempfile::tempdir().unwrap().path());
+        assert_eq!(cur_uids(t.path()), vec![7, B]);
+    }
+
+    /// Without a Message-ID the content decides, or the size to the byte where
+    /// the vault has no copy. Two that differ in content only stay two.
+    #[test]
+    fn a_local_copy_without_an_id_is_matched_by_content_or_size() {
+        let t = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        let cron = |body: &str| format!("Subject: cron\r\nDate: {DATE}\r\n\r\n{body}\r\n");
+        for (i, body) in ["held", "listed", "only here"].iter().enumerate() {
+            put(t.path(), B + i as u32, "A", &cron(body));
+            put(mirror.path(), B + i as u32, "A", &cron(body));
+        }
+        put(t.path(), 5, "A", &cron("held"));
+        let listed = |uid: u32, body: &str| json!({"uid": uid, "subject": "cron", "messageDate": DATE, "size": cron(body).len()});
+        let server = view(&[listed(5, "held"), listed(6, "listed"), listed(7, "a longer body")]);
+        let (_, r) = run(t.path(), &server, false);
+        assert_eq!((r.moved, r.set_aside), (vec![(B + 1, 6)], vec![B]));
+        assert_eq!(cur_uids(t.path()), vec![5, 6, B + 2]);
+        replay(t.path(), mirror.path());
+        assert_eq!(cur_uids(mirror.path()), vec![6, B + 2], "the backup folder follows");
+    }
+
+    /// Left: an import copy with no Message-ID whose row names no size, one
     /// without the archived flag, a protected uid, one no row lists, and any
     /// on a Graph folder.
     #[test]
@@ -1129,6 +1326,9 @@ mod tests {
             for i in 0..3 {
                 let id = format!("<twin{i}@x>");
                 put(dir, B + i, "A", &eml(&id, "Twin", DATE, "", "twin"));
+                if i > 0 {
+                    put(dir, 20 + i, "S", &eml(&id, "Twin", DATE, "", "twin"));
+                }
                 rows.push(row(20 + i, &id, "Twin", DATE));
             }
             view(&rows)
@@ -1170,7 +1370,7 @@ mod tests {
         put(t.path(), 5, "A", &eml("<old@x>", "Old", DATE, "", "imported"));
         let p = plan(t.path(), &view(&[row(5, "<s@x>", "S", DATE)]), false, &HashSet::new());
         let (steps, _) = record(t.path(), &p).unwrap();
-        assert_eq!(steps, vec![Step { name: name(5, "A"), uid: 5, to: Some(B) }]);
+        assert_eq!(steps, vec![Step { name: name(5, "A"), uid: 5, to: Some(B), twin: None }]);
         put(t.path(), B, "AF", &eml("<new@x>", "New", DATE, "", "another writer's"));
         let r = carry_out(t.path(), &steps);
         assert_eq!((r.moved.len(), r.set_aside.clone()), (0, vec![5]));
@@ -1185,6 +1385,7 @@ mod tests {
     fn a_set_aside_import_uid_is_never_handed_out_again() {
         let t = tempfile::tempdir().unwrap();
         put(t.path(), B, "A", &eml("<m@x>", "Hi", DATE, "", "body"));
+        put(t.path(), 9, "A", &eml("<m@x>", "Hi", DATE, "", "body"));
         run(t.path(), &view(&[row(9, "<m@x>", "Hi", DATE)]), false);
         assert_eq!(highest_recorded_import_uid(t.path()), Some(B));
         put(t.path(), 5, "A", &eml("<old@x>", "Old", DATE, "", "imported"));

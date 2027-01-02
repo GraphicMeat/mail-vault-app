@@ -2481,6 +2481,13 @@ fn add_record_blobs(map: &mut HashMap<u32, PathBuf>, mailbox_dir: &Path) {
     }
 }
 
+/// `raw_paths_at` of the JMAP records alone: each uid's blob.
+pub(crate) fn record_blobs_at(mailbox_dir: &Path) -> HashMap<u32, PathBuf> {
+    let mut map = HashMap::new();
+    add_record_blobs(&mut map, mailbox_dir);
+    map
+}
+
 /// `raw_paths_at` of the Maildir message directory alone: for a pass that
 /// renames or sets aside Maildir files by name (the import rehome), which a
 /// blob must never reach.
