@@ -118,6 +118,10 @@ pub(crate) struct Fields {
     #[serde(deserialize_with = "nullable")]
     pub(crate) references: String,
     pub(crate) attachments: Vec<Attached>,
+    /// A draft's forwarded parts with no file yet, as the page names them (and where each came from):
+    /// the reopened draft gets them from the original again. Nothing here reads them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unfetched: Vec<Value>,
     /// What the page started the message as (`new`, `reply`, `replyAll`, `forward`), so a
     /// reopened draft keeps its title. Not used for sending.
     #[serde(deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]

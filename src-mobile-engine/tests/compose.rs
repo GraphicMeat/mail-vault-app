@@ -698,7 +698,7 @@ fn drafts_save_and_reload_with_handles() {
         .engine
         .rpc(
             "mobile.drafts.save",
-            json!({ "id": id, "accountId": f.account, "to": "rcpt@example.test", "subject": "Draft two", "text": "More written", "html": "<b>More</b> written", "mode": "forward", "attachments": [{ "handle": handle }] }),
+            json!({ "id": id, "accountId": f.account, "to": "rcpt@example.test", "subject": "Draft two", "text": "More written", "html": "<b>More</b> written", "mode": "forward", "attachments": [{ "handle": handle }], "unfetched": [{ "filename": "late.pdf", "source": { "uid": 7 } }] }),
         )
         .unwrap();
     assert_eq!(again["id"], id.as_str(), "saving with an id updates that draft");
@@ -717,6 +717,7 @@ fn drafts_save_and_reload_with_handles() {
     assert_eq!(d["mode"], "forward", "a reopened draft keeps what it was started as: {d}");
     assert_eq!(d["attachments"][0]["handle"], handle.as_str(), "{d}");
     assert_eq!(d["attachments"][0]["name"], "plan.pdf");
+    assert_eq!(d["unfetched"], json!([{ "filename": "late.pdf", "source": { "uid": 7 } }]), "a forwarded part still to be had: {d}");
     assert_eq!(d["attachments"][0]["size"], 14);
     assert_eq!(d["attachments"][0]["mime"], "application/pdf");
 
