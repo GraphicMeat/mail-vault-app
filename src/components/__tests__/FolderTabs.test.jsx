@@ -175,7 +175,7 @@ describe('FolderTabs', () => {
   it('shows the unified folders in All Inboxes and switches them', () => {
     useMailStore.setState({ unifiedInbox: true, unifiedFolder: 'INBOX', accounts: [...accounts, { id: 'b', name: 'B', email: 'b@example.com' }] });
     render(<FolderTabs />);
-    expect(chipNames()).toEqual([t('sidebar.inbox'), t('list.sent'), t('sidebar.drafts'), t('mobile.folder.junk'), t('settings.storage.trash'), t('common.archive')]);
+    expect(chipNames()).toEqual([t('sidebar.inbox'), t('list.sent'), t('sidebar.drafts'), t('mobile.folder.junk'), t('settings.storage.trash'), t('common.archiveFolder')]);
     expect(chips()[0].getAttribute('aria-current')).toBe('true');
     expect(screen.queryByRole('button', { name: t('sidebar.allFolders') })).toBeNull();
     fireEvent.click(chips()[1]);

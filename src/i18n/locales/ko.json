@@ -438,6 +438,7 @@
   "chunkError.title": "앱의 이 부분을 열 수 없습니다",
   "chunkError.startFailed": "MailVault를 시작할 수 없습니다.",
   "common.archive": "보관",
+  "common.archiveFolder": "보관함",
   "common.attachmentCountCap_one": "첨부파일 {{count}}개",
   "common.attachmentCountCap_other": "첨부파일 {{count}}개",
   "common.attachmentCount_one": "첨부파일 {{count}}개",

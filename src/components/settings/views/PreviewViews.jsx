@@ -137,7 +137,7 @@ const FOLDER_SAMPLE = [
   [Inbox, 'sidebar.inbox', { path: 'INBOX' }],
   [Send, 'list.sent', { path: 'Sent', specialUse: '\\Sent' }],
   [FileText, 'sidebar.drafts', { path: 'Drafts', specialUse: '\\Drafts' }],
-  [Archive, 'common.archive', { path: 'Archive', specialUse: '\\Archive' }],
+  [Archive, 'common.archiveFolder', { path: 'Archive', specialUse: '\\Archive' }],
 ];
 
 /**
@@ -169,7 +169,7 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
       </div>
       <div>
         <span className="preview-pane-label">{t('sidebar.folders')}</span>
-        {[[Inbox, 'sidebar.inbox'], [Archive, 'common.archive'], [Send, 'list.sent']].map(([Icon, key]) =>
+        {[[Inbox, 'sidebar.inbox'], [Archive, 'common.archiveFolder'], [Send, 'list.sent']].map(([Icon, key]) =>
           <span key={key} className="sidebar-folder-row flex items-center gap-2 px-2 py-1.5 mb-1"><Icon size={16} /><span className="text-sm truncate">{t(key)}</span></span>)}
       </div>
     </div>;
@@ -184,7 +184,7 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
     </div>;
   } else if (setting === 'viewFolderMode') {
     // An open view and the folders under it: none when folded behind the chevron, the Inbox alone, or all of them.
-    const folders = value === 'all' ? [[Inbox, 'sidebar.inbox'], [Send, 'list.sent'], [Archive, 'common.archive']] : value === 'inbox' ? [[Inbox, 'sidebar.inbox']] : [];
+    const folders = value === 'all' ? [[Inbox, 'sidebar.inbox'], [Send, 'list.sent'], [Archive, 'common.archiveFolder']] : value === 'inbox' ? [[Inbox, 'sidebar.inbox']] : [];
     content = <div className="sidebar-views-preview" aria-hidden="true">
       <span className="sidebar-view-line is-active">
         <span className="sidebar-view-row is-active"><Users size={14} /><span className="sidebar-view-name">{t('workspace.groupRowsSample')}</span></span>
@@ -226,7 +226,7 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
   } else if (setting === 'sidebarStyle') {
     content = <div className={`preview-navigation ${value === 'tagcloud' ? 'preview-navigation-bubbles' : ''}`}>
       <div><span className="preview-pane-label">{t('workspace.accounts')}</span><span className="preview-nav-item preview-nav-active"><span className="preview-account-initial">P</span>Prime Cut Studio</span><span className="preview-nav-item"><span className="preview-account-initial">R</span>Rowan Marsh</span></div>
-      <div className="preview-folder-navigation"><span className="preview-pane-label">{t('sidebar.folders')}</span><span className="preview-nav-item preview-nav-active"><Inbox aria-hidden="true" size={13} />{t('sidebar.inbox')}</span><span className="preview-nav-item"><Archive aria-hidden="true" size={13} />{t('common.archive')}</span><span className="preview-nav-item"><Send aria-hidden="true" size={13} />{t('list.sent')}</span></div>
+      <div className="preview-folder-navigation"><span className="preview-pane-label">{t('sidebar.folders')}</span><span className="preview-nav-item preview-nav-active"><Inbox aria-hidden="true" size={13} />{t('sidebar.inbox')}</span><span className="preview-nav-item"><Archive aria-hidden="true" size={13} />{t('common.archiveFolder')}</span><span className="preview-nav-item"><Send aria-hidden="true" size={13} />{t('list.sent')}</span></div>
     </div>;
   } else if (setting === 'folderIconStyle') {
     // A few folders drawn as the sidebar and the phone's drawer draw them, in the chosen look.

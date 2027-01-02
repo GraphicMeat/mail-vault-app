@@ -62,7 +62,7 @@ export const WELL_KNOWN = {
   drafts:       { specialUse: '\\Drafts',  labelKey: 'sidebar.drafts' },
   deleteditems: { specialUse: '\\Trash',   labelKey: 'settings.storage.trash' },
   junkemail:    { specialUse: '\\Junk',    labelKey: 'svc.graphConfig.junk' },
-  archive:      { specialUse: '\\Archive', labelKey: 'common.archive' },
+  archive:      { specialUse: '\\Archive', labelKey: 'common.archiveFolder' },
 };
 
 /** The storage key of a Graph folder object; a listing from an older binary

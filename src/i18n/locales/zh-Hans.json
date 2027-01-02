@@ -438,6 +438,7 @@
   "chunkError.title": "应用的这一部分无法打开",
   "chunkError.startFailed": "MailVault 无法启动。",
   "common.archive": "归档",
+  "common.archiveFolder": "归档",
   "common.attachmentCountCap_one": "{{count}} 个附件",
   "common.attachmentCountCap_other": "{{count}} 个附件",
   "common.attachmentCount_one": "{{count}} 个附件",

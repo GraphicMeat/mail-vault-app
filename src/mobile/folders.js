@@ -13,7 +13,7 @@ const SPECIAL_KEYS = {
   '\\inbox': 'sidebar.inbox',
   '\\drafts': 'sidebar.drafts',
   '\\sent': 'mobile.folder.sent',
-  '\\archive': 'common.archive',
+  '\\archive': 'common.archiveFolder',
   '\\junk': 'mobile.folder.junk',
   '\\trash': 'mobile.folder.trash',
 };

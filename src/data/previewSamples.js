@@ -29,7 +29,7 @@ export const PREVIEW_FOLDERS = Object.freeze([
   { id: 'sent', key: 'list.sent', pinned: true },
   { id: 'drafts', key: 'sidebar.drafts', quiet: true },
   { id: 'invoices', name: 'Invoices', quiet: true },
-  { id: 'archive', key: 'common.archive', quiet: true },
+  { id: 'archive', key: 'common.archiveFolder', quiet: true },
 ]);
 export const PREVIEW_MESSAGES = Object.freeze([
   { sender: 'Rack & Rind', subjectKey: 'preview.row1.subject', unread: true },

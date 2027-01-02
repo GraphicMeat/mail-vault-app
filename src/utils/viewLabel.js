@@ -20,7 +20,7 @@ export const VIEW_FOLDER_ROLE_LABELS = {
   inbox: 'sidebar.inbox',
   sent: 'list.sent',
   drafts: 'sidebar.drafts',
-  archive: 'common.archive',
+  archive: 'common.archiveFolder',
   junk: 'mobile.folder.junk',
   trash: 'settings.storage.trash',
 };

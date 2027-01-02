@@ -438,6 +438,7 @@
   "chunkError.title": "Não foi possível abrir esta parte do app",
   "chunkError.startFailed": "O MailVault não pôde iniciar.",
   "common.archive": "Arquivar",
+  "common.archiveFolder": "Arquivo",
   "common.attachmentCountCap_one": "{{count}} anexo",
   "common.attachmentCountCap_other": "{{count}} anexos",
   "common.attachmentCount_one": "{{count}} anexo",

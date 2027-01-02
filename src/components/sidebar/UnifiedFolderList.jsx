@@ -15,7 +15,7 @@ export const UNIFIED_FOLDERS = () => ([
   { id: 'Drafts', name: tr('sidebar.drafts'), icon: File, specialUse: '\\Drafts' },
   { id: 'Junk', name: tr('mobile.folder.junk'), icon: ShieldAlert, specialUse: '\\Junk' },
   { id: 'Trash', name: tr('settings.storage.trash'), icon: Trash2, specialUse: '\\Trash' },
-  { id: 'Archive', name: tr('common.archive'), icon: Archive, specialUse: '\\Archive' },
+  { id: 'Archive', name: tr('common.archiveFolder'), icon: Archive, specialUse: '\\Archive' },
 ]);
 
 /** The shown name of a store's `unifiedFolder`. */

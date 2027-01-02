@@ -61,11 +61,18 @@ describe('UnifiedFolderList with a view open', () => {
 describe('UnifiedFolderList in another language', () => {
   afterEach(() => setLocale('en'));
 
-  it.each([['list.sent', 'Sent'], ['sidebar.drafts', 'Drafts'], ['settings.storage.trash', 'Trash'], ['common.archive', 'Archive']])(
+  it.each([['list.sent', 'Sent'], ['sidebar.drafts', 'Drafts'], ['settings.storage.trash', 'Trash'], ['common.archiveFolder', 'Archive']])(
     '%s opens the folder by its canonical id', async (key, id) => {
       await setLocale('de');
       render(<UnifiedFolderList />);
       fireEvent.click(screen.getByRole('button', { name: t(key) }));
       expect(switchUnifiedFolder).toHaveBeenCalledWith(id);
     });
+
+  // The button that files mail away and the folder it goes to are two words in German.
+  it('names the folder Archiv, not by the action', async () => {
+    await setLocale('de');
+    render(<UnifiedFolderList />);
+    expect(screen.getByRole('button', { name: 'Archiv' })).toBeTruthy();
+  });
 });

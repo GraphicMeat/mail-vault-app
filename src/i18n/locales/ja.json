@@ -438,6 +438,7 @@
   "chunkError.title": "アプリのこの部分を開けませんでした",
   "chunkError.startFailed": "MailVault を起動できませんでした。",
   "common.archive": "アーカイブ",
+  "common.archiveFolder": "アーカイブ",
   "common.attachmentCountCap_one": "添付ファイル {{count}} 件",
   "common.attachmentCountCap_other": "添付ファイル {{count}} 件",
   "common.attachmentCount_one": "添付ファイル {{count}} 件",
