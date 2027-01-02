@@ -138,6 +138,10 @@ async function ensureBillingCustomer(db, stripe, stripeCustomerId, emailHint) {
 
   const [sameEmail] = await db.execute('SELECT * FROM billing_customers WHERE email = ?', [email]);
   if (sameEmail.length > 0) {
+    if (sameEmail[0].app_customer_id === stripeCustomerId) {
+      await moveAddress(db, sameEmail[0], stripeCustomerId);
+      return findBillingCustomer(db, stripeCustomerId);
+    }
     await db.execute('INSERT IGNORE INTO billing_customer_aliases (stripe_customer_id, billing_customer_id) VALUES (?, ?)', [stripeCustomerId, sameEmail[0].id]);
     return sameEmail[0];
   }
@@ -149,6 +153,26 @@ async function ensureBillingCustomer(db, stripe, stripeCustomerId, emailHint) {
   }
   return (await findBillingCustomer(db, stripeCustomerId))
     || (await db.execute('SELECT * FROM billing_customers WHERE email = ?', [email]))[0][0] || null;
+}
+
+/**
+ * An app checkout was paid on a new customer (appCheckoutCustomer): that one takes the address over, and
+ * the old row keeps its subscriptions and devices under its own id. Two events can come at once: the
+ * second finds the move made.
+ */
+async function moveAddress(pool, { id, email }, stripeCustomerId) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [moved] = await conn.execute('UPDATE billing_customers SET email = ?, app_customer_id = NULL WHERE id = ? AND app_customer_id = ?', [`${DETACHED}${id}`, id, stripeCustomerId]);
+    if (moved.affectedRows) await conn.execute('INSERT INTO billing_customers (email, stripe_customer_id, trial_used) VALUES (?, ?, 1)', [email, stripeCustomerId]);
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 // Upsert a subscription from a Stripe object into the database.
@@ -230,19 +254,19 @@ async function endRefundedPeriod({ db, stripe, charge }) {
   if (!refunded || !id) return false;
   const sub = await syncSubscription({ db, stripe, id });
   const end = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
-  if (!end || !(invoice.lines?.data || []).some((line) => line.period?.end >= end)) return false;
+  if (!end || !(invoice.lines?.data || []).some((line) => line.period?.end === end)) return false;
   await db.execute('UPDATE billing_subscriptions SET refunded_until = ? WHERE stripe_subscription_id = ?', [new Date(end * 1000), id]);
   return true;
 }
 
 /**
  * The Stripe customer an app checkout for a typed address sells to, and whether the yearly trial is
- * still theirs: `{customerId, applyTrial}`, or `{alreadySubscribed: true}`.
+ * still theirs: `{customerId, applyTrial, moves?}`, or `{alreadySubscribed: true}`.
  *
  * A row whose key (its Stripe customer id) went to whoever paid on the website (`key_from_checkout`) was
  * never proven to be this address's: a stranger may hold it, and with it the billing portal. A purchase
- * in the app is then made on a new customer, which takes the address over; the old row keeps its
- * subscriptions and devices under its own id.
+ * in the app is then made on a new customer (`moves`), which takes the address over once it is paid
+ * (moveAddress): a checkout only opened changes nothing.
  */
 async function appCheckoutCustomer({ pool, stripe, email }) {
   const [[row]] = await pool.execute('SELECT * FROM billing_customers WHERE email = ?', [email]);
@@ -269,43 +293,41 @@ async function appCheckoutCustomer({ pool, stripe, email }) {
   const applyTrial = !row.trial_used && subs.length === 0;
   if (!row.key_from_checkout) return { customerId: row.stripe_customer_id, applyTrial };
 
-  const customer = await stripe.customers.create({ email });
-  const conn = await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-    await conn.execute('UPDATE billing_customers SET email = ? WHERE id = ?', [`${DETACHED}${row.id}`, row.id]);
-    await conn.execute('INSERT INTO billing_customers (email, stripe_customer_id, trial_used) VALUES (?, ?, ?)', [email, customer.id, !applyTrial]);
-    await conn.commit();
-  } catch (err) {
-    await conn.rollback().catch(() => {});
-    throw err;
-  } finally {
-    conn.release();
+  let customerId = row.app_customer_id;
+  if (!customerId) {
+    await pool.execute('UPDATE billing_customers SET app_customer_id = ? WHERE id = ? AND app_customer_id IS NULL', [(await stripe.customers.create({ email })).id, row.id]);
+    // Two checkouts opened at once share the one that was noted first.
+    customerId = (await pool.execute('SELECT app_customer_id FROM billing_customers WHERE id = ?', [row.id]))[0][0].app_customer_id;
   }
-  return { customerId: customer.id, applyTrial };
+  return { customerId, applyTrial, moves: true };
 }
 
-// The address of a row that lost it (appCheckoutCustomer): no address, and never answered as one.
+// The address of a row that lost it (moveAddress): no address, and never answered as one.
 const DETACHED = 'detached:';
 const addressOf = (row) => (row.email.startsWith(DETACHED) ? null : row.email);
 
 /**
  * The Stripe customer whose portal to open. A second purchase on the website sits on a customer of its
- * own (an alias), so the first that still renews is opened; once that one is canceled, the next. Not for
- * a row whose key went to a website buyer: an alias is then someone else's invoices, for all we know.
+ * own (an alias), so the first that still renews is opened; once that one is canceled, the next. Where a
+ * website buyer holds the row's Stripe id, only a proven key (signinKey) reaches the aliases, which are
+ * someone else's invoices for all we know; any other is asked to sign in when the plan is there.
  */
 async function portalCustomer({ db, stripe, customer }) {
   const own = customer.stripe_customer_id;
-  if (customer.key_from_checkout) return own;
   const [aliases] = await db.execute('SELECT stripe_customer_id FROM billing_customer_aliases WHERE billing_customer_id = ?', [customer.id]);
   if (!aliases.length) return own;
   for (const id of [own, ...aliases.map((a) => a.stripe_customer_id)]) {
     try {
       const { data } = await stripe.subscriptions.list({ customer: id, limit: 10 });
-      if (data.some((s) => LIVE.has(s.status) && !s.cancel_at_period_end && !s.cancel_at)) return id;
+      if (!data.some((s) => LIVE.has(s.status) && !s.cancel_at_period_end && !s.cancel_at)) continue;
     } catch (err) {
       if (err.code !== 'resource_missing') throw err;
+      continue;
     }
+    if (id !== own && customer.key_from_checkout && !customer.proven) {
+      throw new ActivationError('verification_required', 409, 'To manage this subscription, sign out of Premium and sign in again with the code we email you.');
+    }
+    return id;
   }
   return own;
 }
@@ -487,19 +509,19 @@ async function mintSigninToken({ db, email, request, ttlMs, now = Date.now }) {
 
 /**
  * Spends a token. Returns who paid, or null when the token is unknown, expired
- * or already used. The single UPDATE is the lock: only one caller sees
+ * or already used. `byMail`: the token came in a sign-in mail, which proves the address. The single UPDATE is the lock: only one caller sees
  * affectedRows 1.
  */
 async function redeemActivationToken({ db, token, now = Date.now }) {
   const hash = await spendToken({ db, token, now });
   if (!hash) return null;
   const [rows] = await db.execute(
-    `SELECT bc.stripe_customer_id, bc.email FROM billing_activation_tokens t
+    `SELECT bc.stripe_customer_id, bc.email, t.stripe_session_id FROM billing_activation_tokens t
      JOIN billing_customers bc ON bc.id = t.billing_customer_id WHERE t.token_hash = ?`,
     [hash]
   );
   if (rows.length === 0) return null;
-  return { customerId: rows[0].stripe_customer_id, customerEmail: addressOf(rows[0]) };
+  return { customerId: rows[0].stripe_customer_id, customerEmail: addressOf(rows[0]), byMail: rows[0].stripe_session_id.startsWith('signin:') };
 }
 
 async function spendToken({ db, token, now }) {

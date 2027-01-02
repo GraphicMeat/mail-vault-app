@@ -30,7 +30,7 @@
  "Open {settings.section.settings} > {settings.tab.billing}.": "打开{settings.section.settings} > {settings.tab.billing}。",
  "Choose {settings.billing.yearly} or {settings.billing.monthly}.": "选择{settings.billing.yearly}或{settings.billing.monthly}。",
  "Select the button under the plans. The payment page opens in your browser.": "点击方案下方的按钮。付款页面会在浏览器中打开。",
- "Pay there, then go back to MailVault. Premium turns on by itself.": "在那里付款，然后回到 MailVault。高级版会自动启用。",
+ "Pay there, then go back to MailVault and select {settings.billing.signPremium}. The email MailVault sends you turns Premium on.": "在那里付款，然后回到 MailVault，点击{settings.billing.signPremium}。MailVault 发给你的邮件会启用高级版。",
  "You pay on the website, not in the app. For the Mac App Store version, use the steps for the phone.": "付款在网站上进行，而不是在应用中。Mac App Store 版本请按照手机的步骤操作。",
  "The website price is 25 US dollars a year or 4 a month while MailVault is in early access. Your first yearly plan starts with 14 free days. The monthly plan has no trial.": "在 MailVault 抢先体验期间，网站价格为每年 25 美元或每月 4 美元。首次购买年度方案有 14 天免费试用。月度方案没有试用。",
  "Open MailVault. Without a plan, it opens on {mobile.premium.plans}.": "打开 MailVault。没有订阅时，会先显示{mobile.premium.plans}。",

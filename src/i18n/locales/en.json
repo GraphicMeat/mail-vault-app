@@ -4563,6 +4563,8 @@
   "settings.billing.unknownDevice": "Unknown device",
   "settings.billing.replacedDevice": "Replaced device “{{device}}” to make room.",
   "settings.billing.alreadySubscribed": "This address already has Premium, so nothing was charged. Sign in with the code we email you.",
+  "settings.billing.trialNewCustomers": "{{days}} days free for new customers",
+  "settings.billing.paidSignIn": "Paid in the browser? Select Sign In to Premium. We email a code to the address you paid with, and it turns Premium on here.",
   "settings.billing.noLongerActive": "MailVault Premium is no longer active",
   "settings.billing.serverUnreachable": "Could not reach billing server.",
   "settings.billing.portalFailed": "Could not open billing portal.",

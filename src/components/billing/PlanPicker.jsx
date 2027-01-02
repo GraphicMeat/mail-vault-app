@@ -10,9 +10,12 @@ export function defaultPlanId(plans) {
   return (list.find((p) => p.interval === 'year') || list[0])?.planId ?? null;
 }
 
-/** "Start Free Trial" on a trial-eligible yearly plan, "Upgrade" on anything else. */
+/**
+ * "Start Free Trial" on a trial-eligible yearly plan, "Upgrade" on anything else. `trialForNew`: the server
+ * does not know who asks, so the trial is named as one for new customers and not promised.
+ */
 export function planCtaLabel(plan) {
-  return plan?.interval === 'year' && plan.trialEligible && plan.trialDays
+  return plan?.interval === 'year' && plan.trialEligible && plan.trialDays && !plan.trialForNew
     ? tr('settings.billing.startFreeTrial')
     : tr('common.upgrade');
 }
@@ -44,7 +47,7 @@ export function PlanPicker({ plans, selectedId, onSelect, name = 'plan', label }
               <span className="block text-sm font-semibold text-mail-text">{yearly ? t('settings.billing.yearly') : t('settings.billing.monthly')}</span>
               <span className="block text-xs text-mail-text-muted">
                 {yearly && plan.monthlyEquivalent
-                  ? (trial
+                  ? (trial && plan.trialForNew ? t('settings.billing.trialNewCustomers', { days: plan.trialDays }) : trial
                     ? t('settings.billing.daysFreeThenMonth', { yearlyPlan: plan.trialDays, yearlyPlan2: plan.monthlyEquivalent })
                     : `~${t('lifecycle.freeNudge.offer.perMonth', { price: plan.monthlyEquivalent })}`)
                   : t('settings.billing.cancelAnytime')}

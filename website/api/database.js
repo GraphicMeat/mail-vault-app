@@ -229,8 +229,11 @@ async function initDatabase() {
   // signin_at: the last proven sign-in, until a device seat used it (seats.js), epoch milliseconds.
   // key_from_checkout: the customer id went to a website buyer, who never proved the address.
   // trial_used: had the yearly trial under an older row of the same address (web-billing.js).
+  // proven_key: what a sign-in by mail gets instead of an id a website buyer holds (billing-identity.js).
+  // app_customer_id: the Stripe customer an app checkout was opened on; the address moves to it once paid.
   await addColumns(db, 'billing_customers', {
     signin_at: 'BIGINT NULL', key_from_checkout: 'TINYINT NOT NULL DEFAULT 0', trial_used: 'TINYINT NOT NULL DEFAULT 0',
+    proven_key: 'VARCHAR(64) NULL', app_customer_id: 'VARCHAR(255) NULL',
   });
   // The end of a period that was refunded in full: it grants nothing (web-billing.js).
   await addColumns(db, 'billing_subscriptions', { refunded_until: 'DATETIME NULL' });

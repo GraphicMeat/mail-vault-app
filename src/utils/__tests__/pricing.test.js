@@ -119,7 +119,7 @@ describe('premiumOffer', () => {
   it('quotes each plan beside the standard price it undercuts, with the discount', () => {
     expect(premiumOffer(gbp)).toEqual({
       limited: true,
-      trialDays: 14,
+      trialDays: 14, trialForNew: false,
       yearly: { planId: 'yearly', price: '£21', standard: '£33', off: 36 },
       monthly: { planId: 'monthly', price: '£3.50', standard: '£5', off: 30 },
     });
@@ -139,10 +139,10 @@ describe('premiumOffer', () => {
     expect(offer.monthly).toEqual({ planId: 'monthly', price: '£5', standard: null, off: 0 });
   });
 
-  it('a cached answer from before the standard price was kept quotes the plan prices alone, trial assumed', () => {
+  it('a cached answer from before the standard price was kept quotes the plan prices alone, trial named but not promised', () => {
     const offer = premiumOffer({ currency: 'eur', monthly: 400, yearly: 2500, pricingMode: 'manual' });
     expect(offer).toEqual({
-      limited: true, trialDays: 14,
+      limited: true, trialDays: 14, trialForNew: true,
       yearly: { planId: 'yearly', price: '€25', standard: null, off: 0 },
       monthly: { planId: 'monthly', price: '€4', standard: null, off: 0 },
     });

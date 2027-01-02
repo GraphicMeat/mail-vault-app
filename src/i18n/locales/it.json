@@ -4553,6 +4553,8 @@
   "settings.billing.unknownDevice": "Dispositivo sconosciuto",
   "settings.billing.replacedDevice": "Il dispositivo “{{device}}” è stato sostituito per fare spazio.",
   "settings.billing.alreadySubscribed": "Questo indirizzo ha già Premium, quindi non è stato addebitato nulla. Accedi con il codice che ti inviamo via email.",
+  "settings.billing.trialNewCustomers": "{{days}} giorni gratis per i nuovi clienti",
+  "settings.billing.paidSignIn": "Hai pagato nel browser? Seleziona «Accedi a Premium». Inviamo un codice all'indirizzo con cui hai pagato, e con quello Premium si attiva qui.",
   "settings.billing.noLongerActive": "MailVault Premium non è più attivo",
   "settings.billing.portalFailed": "Impossibile aprire il portale di fatturazione.",
   "settings.billing.seatNotReleased": "Impossibile liberare il posto del dispositivo. Potrebbe contare ancora nel limite finché l'abbonamento non si sincronizza.",

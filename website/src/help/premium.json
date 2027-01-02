@@ -91,7 +91,7 @@
           "text": "Select the button under the plans. The payment page opens in your browser."
         },
         {
-          "text": "Pay there, then go back to MailVault. Premium turns on by itself."
+          "text": "Pay there, then go back to MailVault and select {settings.billing.signPremium}. The email MailVault sends you turns Premium on."
         }
       ],
       "after": "The website price is 25 US dollars a year or 4 a month while MailVault is in early access. Your first yearly plan starts with 14 free days. The monthly plan has no trial."

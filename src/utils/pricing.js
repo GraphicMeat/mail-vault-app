@@ -96,6 +96,7 @@ export function pricingRecord(response) {
     yearly: yearly.amount,
     pricingMode: response.pricingMode || null,
     trialDays: yearly.trialEligible && yearly.trialDays ? yearly.trialDays : 0,
+    ...(yearly.trialForNew ? { trialForNew: true } : {}),
     ...(response.standard?.monthly && response.standard?.yearly
       ? { standardMonthly: response.standard.monthly, standardYearly: response.standard.yearly }
       : {}),
@@ -133,6 +134,8 @@ export function premiumOffer(record) {
   return {
     limited: !known || yearly.off > 0 || monthly.off > 0,
     trialDays: r.trialDays ?? DEFAULT_TRIAL_DAYS,
+    // Named, not promised: nobody knows yet whether this buyer had it.
+    trialForNew: !!r.trialForNew || r.trialDays == null,
     yearly,
     monthly,
   };

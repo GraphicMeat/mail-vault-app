@@ -23,7 +23,7 @@ export default function BackupUpsellModal({ onUpgrade }) {
 
   const pricing = useSettingsStore((s) => s.premiumPricing);
   useEffect(() => { if (upsell) ensurePremiumPricing(); }, [upsell]);
-  const { trialDays } = premiumOffer(pricing);
+  const { trialDays, trialForNew } = premiumOffer(pricing);
 
   const titleId = useId();
 
@@ -61,7 +61,7 @@ export default function BackupUpsellModal({ onUpgrade }) {
 
         <div className="flex flex-col gap-2">
           <Button variant="primary" size="lg" onClick={startTrial} fullWidth>
-            {trialDays ? t('backup.upsell.start14DayFreeTrial', { days: trialDays }) : t('onboarding.ctaPlans')}
+            {trialDays && !trialForNew ? t('backup.upsell.start14DayFreeTrial', { days: trialDays }) : t('onboarding.ctaPlans')}
           </Button>
           <Button variant="ghost" size="sm" onClick={clear} fullWidth data-autofocus>
             {t('backup.upsell.maybeLater')}

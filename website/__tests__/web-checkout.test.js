@@ -85,10 +85,10 @@ function fakeDb({ customers = [], subs = [], aliases = [] } = {}) {
         if (t) t.used_at = usedAt;
         return [{ affectedRows: t ? 1 : 0 }, undefined];
       }
-      if (/^SELECT bc\.stripe_customer_id, bc\.email FROM billing_activation_tokens t JOIN billing_customers bc ON bc\.id = t\.billing_customer_id WHERE t\.token_hash = \?/.test(sql)) {
+      if (/^SELECT bc\.stripe_customer_id, bc\.email, t\.stripe_session_id FROM billing_activation_tokens t JOIN billing_customers bc ON bc\.id = t\.billing_customer_id WHERE t\.token_hash = \?/.test(sql)) {
         const t = state.tokens.find((x) => x.token_hash === params[0]);
         const c = t && state.customers.find((x) => x.id === t.billing_customer_id);
-        return [c ? [{ stripe_customer_id: c.stripe_customer_id, email: c.email }] : [], []];
+        return [c ? [{ stripe_customer_id: c.stripe_customer_id, email: c.email, stripe_session_id: t.stripe_session_id }] : [], []];
       }
       if (/^SELECT stripe_session_id FROM billing_activation_tokens WHERE token_hash = \?/.test(sql)) {
         return [state.tokens.filter((x) => x.token_hash === params[0]), []];
@@ -99,15 +99,31 @@ function fakeDb({ customers = [], subs = [], aliases = [] } = {}) {
       if (/^SELECT stripe_customer_id FROM billing_customer_aliases WHERE billing_customer_id = \?/.test(sql)) {
         return [state.aliases.filter((a) => a.billing_customer_id === params[0]), []];
       }
-      if (sql === 'INSERT INTO billing_customers (email, stripe_customer_id, trial_used) VALUES (?, ?, ?)') {
+      if (sql === 'INSERT INTO billing_customers (email, stripe_customer_id, trial_used) VALUES (?, ?, 1)') {
         if (state.customers.some((c) => c.email === params[0])) throw Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY' });
-        state.customers.push({ id: state.nextId++, email: params[0], stripe_customer_id: params[1], trial_used: params[2] });
+        state.customers.push({ id: state.nextId++, email: params[0], stripe_customer_id: params[1], trial_used: 1 });
         return [{ affectedRows: 1 }, undefined];
       }
-      if (sql === 'UPDATE billing_customers SET email = ? WHERE id = ?') {
-        state.customers.find((c) => c.id === params[1]).email = params[0];
-        return [{ affectedRows: 1 }, undefined];
+      if (sql === 'UPDATE billing_customers SET email = ?, app_customer_id = NULL WHERE id = ? AND app_customer_id = ?') {
+        const c = state.customers.find((x) => x.id === params[1] && x.app_customer_id === params[2]);
+        if (c) Object.assign(c, { email: params[0], app_customer_id: null });
+        return [{ affectedRows: c ? 1 : 0 }, undefined];
       }
+      if (sql === 'UPDATE billing_customers SET app_customer_id = ? WHERE id = ? AND app_customer_id IS NULL') {
+        const c = state.customers.find((x) => x.id === params[1] && !x.app_customer_id);
+        if (c) c.app_customer_id = params[0];
+        return [{ affectedRows: c ? 1 : 0 }, undefined];
+      }
+      if (sql === 'SELECT app_customer_id FROM billing_customers WHERE id = ?') return [state.customers.filter((c) => c.id === params[0]), []];
+      if (/^SELECT id, proven_key FROM billing_customers c WHERE stripe_customer_id = \? AND key_from_checkout = 1 AND EXISTS/.test(sql)) {
+        return [state.customers.filter((c) => c.stripe_customer_id === params[0] && c.key_from_checkout && state.aliases.some((a) => a.billing_customer_id === c.id)).map((c) => ({ ...c })), []];
+      }
+      if (sql === 'UPDATE billing_customers SET proven_key = ? WHERE id = ? AND proven_key IS NULL') {
+        const c = state.customers.find((x) => x.id === params[1] && !x.proven_key);
+        if (c) c.proven_key = params[0];
+        return [{ affectedRows: c ? 1 : 0 }, undefined];
+      }
+      if (sql === 'SELECT * FROM billing_customers WHERE proven_key = ?') return [state.customers.filter((c) => c.proven_key === params[0]), []];
       if (sql === 'UPDATE billing_customers SET key_from_checkout = 1 WHERE id = ?') {
         state.customers.find((c) => c.id === params[0]).key_from_checkout = 1;
         return [{ affectedRows: 1 }, undefined];
@@ -384,7 +400,7 @@ describe('mintActivationToken', () => {
     expect(JSON.stringify(db.state.tokens)).not.toContain(first);
     // A resend leaves the first mail's link working: it may be the only mail that arrives.
     const spend = (token, now) => web.redeemActivationToken({ db, token, now: () => now });
-    expect(await spend(first, NOW)).toEqual({ customerId: 'cus_5', customerEmail: 'buyer@example.com' });
+    expect(await spend(first, NOW)).toEqual({ customerId: 'cus_5', customerEmail: 'buyer@example.com', byMail: true });
     expect(await spend(first, NOW)).toBeNull();
     expect(await spend(second, NOW + 600_001)).toBeNull();
     expect(await mintSignin('nobody@example.com')).toBeNull();
@@ -472,7 +488,7 @@ describe('mintActivationToken for an email that already has a billing row', () =
   it('still mints for the payer who owns the row', async () => {
     const db = fakeDb({ customers: [{ id: 5, email: 'buyer@example.com', stripe_customer_id: 'cus_new' }] });
     const { token } = await mint(db);
-    expect(await web.redeemActivationToken({ db, token, now: () => NOW })).toEqual({ customerId: 'cus_new', customerEmail: 'buyer@example.com' });
+    expect(await web.redeemActivationToken({ db, token, now: () => NOW })).toEqual({ customerId: 'cus_new', customerEmail: 'buyer@example.com', byMail: false });
   });
 });
 
@@ -485,7 +501,7 @@ describe('redeemActivationToken', () => {
 
   it('returns who paid, once', async () => {
     const { db, token } = await minted();
-    expect(await web.redeemActivationToken({ db, token, now: () => NOW + 1000 })).toEqual({ customerId: 'cus_new', customerEmail: 'buyer@example.com' });
+    expect(await web.redeemActivationToken({ db, token, now: () => NOW + 1000 })).toEqual({ customerId: 'cus_new', customerEmail: 'buyer@example.com', byMail: false });
     expect(await web.redeemActivationToken({ db, token, now: () => NOW + 2000 })).toBeNull();
   });
 
@@ -635,7 +651,22 @@ describe('a customer with several subscriptions', () => {
     first.cancel_at_period_end = true;
     expect(await open()).toBe('cus_2');
     // a stranger who paid on the website for this address must not see what others bought for it
-    expect(await open(row({ key_from_checkout: 1 }))).toBe('cus_1');
+    await expect(open(row({ key_from_checkout: 1 }))).rejects.toMatchObject({ code: 'verification_required', status: 409 });
+  });
+
+  it('a website buyer who came back manages the new plan after a sign-in by mail, and nobody else does', async () => {
+    const identity = require('../api/billing-identity.js');
+    const db = fakeDb({ customers: [row({ key_from_checkout: 1 })], aliases: [] });
+    const stripe = stripeWith({ subs: [plan('sub_1', 'cus_1', 'canceled', -1), plan('sub_2', 'cus_2', 'active', 30)] });
+    expect(await identity.signinKey(db, 'cus_1')).toBe('cus_1'); // nothing to keep apart yet
+    db.state.aliases.push({ stripe_customer_id: 'cus_2', billing_customer_id: 5 });
+    const key = await identity.signinKey(db, 'cus_1');
+    expect(key).toMatch(/^key_/);
+    expect(await identity.signinKey(db, 'cus_1')).toBe(key);
+    const open = async (id) => web.portalCustomer({ db, stripe, customer: await identity.findCustomer(db, id) });
+    expect(await open(key)).toBe('cus_2');
+    await expect(open('cus_1')).rejects.toMatchObject({ code: 'verification_required' });
+    expect(await identity.findCustomer(db, `key_${'0'.repeat(48)}`)).toBeUndefined();
   });
 });
 
@@ -667,6 +698,7 @@ describe('a refund', () => {
   it.each([
     ['in part', { refunded: false }],
     ['of an earlier period', { invoice: { subscription: 'sub_1', lines: { data: [{ period: { end: sec(Date.now() - DAY) } }] } } }],
+    ['of a longer plan the customer has since left', { invoice: { subscription: 'sub_1', lines: { data: [{ period: { end: sec(Date.now() + 700 * DAY) } }] } } }],
     ['of something that is no subscription', { invoice: null }],
   ])('%s changes nothing', async (_, charge) => {
     const r = await refund(charge);
@@ -704,17 +736,24 @@ describe('a checkout in the app, for a typed address', () => {
     expect(await buy(gone.db, gone.stripe)).toEqual({ customerId: 'cus_1', applyTrial: false });
   });
 
-  it('never sells on a customer whose key a website buyer holds: the address moves to a new one', async () => {
+  it('never sells on a customer whose key a website buyer holds: once paid, the address moves to a new one', async () => {
     const db = fakeDb();
     const stranger = subscription({ customer: 'cus_new' });
     const token = await web.mintActivationToken({ db, stripe: fakeStripe({ sub: stranger }), sessionId: SESSION, now: () => NOW, log: quiet });
     const held = await web.redeemActivationToken({ db, token: token.token, now: () => NOW });
     const stripe = stripeWith({ subs: [plan('sub_new', 'cus_new', 'canceled', -1)] });
     const sold = await buy(db, stripe);
-    expect(sold).toEqual({ customerId: 'cus_made1', applyTrial: false });
+    expect(sold).toEqual({ customerId: 'cus_made1', applyTrial: false, moves: true });
     expect(sold.customerId).not.toBe(held.customerId);
+    // Only looked at, twice: the address stays where its plan may come back.
+    expect(await buy(db, stripe)).toEqual(sold);
+    expect(db.state.customers).toMatchObject([{ email: 'buyer@example.com', stripe_customer_id: 'cus_new' }]);
+    // Paid. Its events can come in any order, and at once.
+    await Promise.all([1, 2].map(() => web.ensureBillingCustomer(db, stripe, 'cus_made1', 'buyer@example.com')));
+    expect(db.state.customers).toHaveLength(2);
+    expect(db.state.aliases).toEqual([]);
     const [old, mine] = db.state.customers;
-    expect(mine).toMatchObject({ email: 'buyer@example.com', stripe_customer_id: 'cus_made1', trial_used: true });
+    expect(mine).toMatchObject({ email: 'buyer@example.com', stripe_customer_id: 'cus_made1', trial_used: 1 });
     expect(old.stripe_customer_id).toBe('cus_new');
     expect(web.addressOf(old)).toBeNull();
   });
@@ -750,10 +789,11 @@ describe('server wiring', () => {
     expect(server).toMatch(/status\(409\)\.json\(\{\s*error: 'already_subscribed',\s*message: '/);
   });
 
-  it('pricing does not read the typed address, and checkout does not say whether it had a trial', () => {
+  it('pricing does not read the typed address, and checkout says trial only where Stripe gives one', () => {
     const start = server.indexOf("app.get('/api/billing/pricing'");
     expect(server.slice(start, server.indexOf('\napp.', start + 1))).not.toMatch(/email/);
-    expect(server).toMatch(/res\.json\(\{ url: session\.url, trialApplied: interval === 'yearly' \}\)/);
+    expect(server).toMatch(/const trialApplied = buyer\.applyTrial && interval === 'yearly';\s*if \(trialApplied\) \{\s*sessionParams\.subscription_data/);
+    expect(server).toMatch(/res\.json\(\{ url: session\.url, trialApplied \}\)/);
   });
 
   it('counts every rate limit per visitor, and never limits Stripe', () => {

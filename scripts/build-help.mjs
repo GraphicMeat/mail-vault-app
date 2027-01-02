@@ -182,7 +182,8 @@ export function renderPage(page, dir = '') {
   const content = `<nav class="mv-help-breadcrumb" aria-label="${say('Breadcrumb')}"><a href="${tongue.prefix}/help/">${say('Help')}</a> / ${escape(say(section.title))}</nav>
 <h1>${escape(say(spot.title))}</h1>
 <p class="hp-summary">${rich(page.summary)}</p>${!STORES_LIVE && page.slug === 'phone-setup' ? `
-<p><strong>${say('The phone app is coming soon.')}</strong> ${say('It is not in the App Store or on Google Play yet. This page shows how it works once you have it.')}</p>` : ''}
+<p><strong>${say('The phone app is coming soon.')}</strong> ${say('It is not in the App Store or on Google Play yet. This page shows how it works once you have it.')}</p>` : ''}${!STORES_LIVE && page.slug === 'premium' ? `
+<p><strong>${say('The phone apps and the Mac App Store version are coming soon.')}</strong> ${say('What this page says about them is how it works once you have them.')}</p>` : ''}
 <dl class="hp-facts"><div><dt>${say('Use it when')}</dt><dd>${rich(page.for)}</dd></div><div><dt>${say('Price')}</dt><dd>${rich(page.plan)}${STORES_LIVE && page.platforms.includes('iPhone') ? `${/[.。]$/.test(say(page.plan)) ? '' : '.'} ${say('The phone app and the Mac App Store version need Premium or its free trial.')}` : ''}</dd></div><div><dt>${say('Works on')}</dt><dd>${worksOn(page)}</dd></div></dl>
 ${forVersion()}
 ${contents}

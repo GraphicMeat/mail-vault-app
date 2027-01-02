@@ -30,7 +30,7 @@
  "Open {settings.section.settings} > {settings.tab.billing}.": "{settings.section.settings} > {settings.tab.billing}를 여세요.",
  "Choose {settings.billing.yearly} or {settings.billing.monthly}.": "{settings.billing.yearly}과 {settings.billing.monthly} 중에서 고르세요.",
  "Select the button under the plans. The payment page opens in your browser.": "요금제 아래의 버튼을 누르세요. 결제 페이지가 브라우저에서 열립니다.",
- "Pay there, then go back to MailVault. Premium turns on by itself.": "그곳에서 결제하고 MailVault로 돌아오세요. 프리미엄이 저절로 켜집니다.",
+ "Pay there, then go back to MailVault and select {settings.billing.signPremium}. The email MailVault sends you turns Premium on.": "그곳에서 결제하고 MailVault로 돌아와 {settings.billing.signPremium}을 누르세요. MailVault가 보낸 메일로 프리미엄이 켜집니다.",
  "You pay on the website, not in the app. For the Mac App Store version, use the steps for the phone.": "결제는 앱이 아니라 웹사이트에서 합니다. Mac App Store 버전은 휴대폰 단계를 따르세요.",
  "The website price is 25 US dollars a year or 4 a month while MailVault is in early access. Your first yearly plan starts with 14 free days. The monthly plan has no trial.": "MailVault가 얼리 액세스인 동안 웹사이트 가격은 연 25달러 또는 월 4달러(미국 달러)입니다. 첫 연간 요금제는 14일 무료로 시작합니다. 월간 요금제에는 체험이 없습니다.",
  "Open MailVault. Without a plan, it opens on {mobile.premium.plans}.": "MailVault를 여세요. 요금제가 없으면 {mobile.premium.plans} 화면이 열립니다.",

@@ -32,7 +32,7 @@ const path = require('path');
 const analytics = require('meatlytics');
 const { getPool, initDatabase, keepTrying } = require('./database');
 const {
-  findCustomer, findSeatHolder, seatRefreshOpen, signsInByAddressOnly, legacyView,
+  findCustomer, signinKey, findSeatHolder, seatRefreshOpen, signsInByAddressOnly, legacyView,
   adminAuthorized, CUSTOMER_ID_REQUIRED, APP_UPDATE_REQUIRED,
 } = require('./billing-identity');
 const { CLIENT_LIMIT, getActiveClients, noteSignin, touchSeat, claimSeat } = require('./seats');
@@ -707,7 +707,7 @@ app.post('/api/billing/signin/verify', signinVerifyLimiter, async (req, res) => 
     const out = await signinCode.verify({ email, code, requestIds, requestId });
     if (out.customerId) {
       await noteSignin(getPool(), out.customerId);
-      return res.json({ customerId: out.customerId });
+      return res.json({ customerId: await signinKey(getPool(), out.customerId) });
     }
     const [status, body] = SIGNIN_RESPONSES[out.error];
     return res.status(status).json(body);
@@ -731,7 +731,10 @@ app.post('/api/billing/signin/approve', signinVerifyLimiter, async (req, res) =>
 app.post('/api/billing/signin/wait', signinWaitLimiter, async (req, res) => {
   try {
     const out = await signinCode.wait(req.body || {});
-    if (out.customerId) await noteSignin(getPool(), out.customerId);
+    if (out.customerId) {
+      await noteSignin(getPool(), out.customerId);
+      out.customerId = await signinKey(getPool(), out.customerId);
+    }
     return res.json(out);
   } catch (err) {
     console.error('[billing/signin/wait]', err.message);
@@ -999,12 +1002,16 @@ app.get('/api/billing/pricing', statusLimiter, async (req, res) => {
 
   // Determine trial eligibility: one free yearly trial per customer, never used before
   let trialEligible = true; // default for unknown/new users
+  let trialForNew = true;   // nobody known asked: the trial is for a new customer, not promised to this one
   try {
     const customer = await findCustomer(getPool(), customerId);
-    if (customer) trialEligible = !customer.trial_used && !(await hasCustomerEverSubscribed(getPool(), customer.id));
+    if (customer) {
+      trialEligible = !customer.trial_used && !(await hasCustomerEverSubscribed(getPool(), customer.id));
+      trialForNew = false;
+    }
   } catch { /* non-fatal — default to eligible */ }
 
-  res.json(pricingBody(resolved, { trialDays: TRIAL_DAYS, trialEligible }));
+  res.json(pricingBody(resolved, { trialDays: TRIAL_DAYS, trialEligible, trialForNew }));
 });
 
 // POST /api/billing/checkout-session
@@ -1076,7 +1083,8 @@ app.post('/api/billing/checkout-session', checkoutLimiter, requireBilling, async
       // from yearly sessions is the enforcement.
       allow_promotion_codes: interval === 'monthly',
     };
-    if (buyer.applyTrial && interval === 'yearly') {
+    const trialApplied = buyer.applyTrial && interval === 'yearly';
+    if (trialApplied) {
       sessionParams.subscription_data = { trial_period_days: TRIAL_DAYS };
     }
 
@@ -1091,7 +1099,7 @@ app.post('/api/billing/checkout-session', checkoutLimiter, requireBilling, async
       // mint a fresh customer, repoint the row, retry once.
       if (error.code !== 'resource_missing' || error.param !== 'customer') throw error;
       const customer = await stripe.customers.create({ email: email.toLowerCase() });
-      await db.execute('UPDATE billing_customers SET stripe_customer_id = ? WHERE email = ?', [customer.id, email.toLowerCase()]);
+      await db.execute(`UPDATE billing_customers SET ${buyer.moves ? 'app_customer_id' : 'stripe_customer_id'} = ? WHERE email = ?`, [customer.id, email.toLowerCase()]);
       console.warn(`[billing/checkout-session] replaced missing customer ${customerId} with ${customer.id}`);
       customerId = customer.id;
       sessionParams.customer = customer.id;
@@ -1101,8 +1109,8 @@ app.post('/api/billing/checkout-session', checkoutLimiter, requireBilling, async
     bumpMetric('checkout_created');
     // Never the customer id: the address alone named it, and the id is what proves who a
     // billing user is. The app gets it from the emailed sign-in code or the activation token.
-    // trialApplied says what the plan offers, not whether this address had its trial.
-    res.json({ url: session.url, trialApplied: interval === 'yearly' });
+    // trialApplied tells no more than the Stripe page behind the url does.
+    res.json({ url: session.url, trialApplied });
   } catch (error) {
     console.error('[billing/checkout-session]', error.message);
     if (isFormPost(req)) return res.redirect(303, '/pricing.html?checkout=failed');
@@ -1147,7 +1155,8 @@ app.post('/api/billing/activate', mutationLimiter, requireBilling, async (req, r
     const who = await redeemActivationToken({ db: getPool(), token: req.body.token });
     if (!who) return res.status(410).json({ error: 'invalid_token', message: 'This activation link was already used or has expired.' });
     await noteSignin(getPool(), who.customerId);
-    res.json(who);
+    const customerId = who.byMail ? await signinKey(getPool(), who.customerId) : who.customerId;
+    res.json({ customerId, customerEmail: who.customerEmail });
   } catch (error) {
     console.error('[billing/activate]', error.message);
     res.status(500).json({ error: 'activation_failed', message: 'Could not activate. Please try again.' });
@@ -1170,6 +1179,7 @@ app.post('/api/billing/portal-session', checkoutLimiter, requireBilling, async (
 
     res.json({ url: session.url });
   } catch (error) {
+    if (error instanceof ActivationError) return res.status(error.status).json({ error: error.code, message: error.message });
     console.error('[billing/portal-session]', error.message);
     // A stored customer id Stripe doesn't recognize has no portal to show —
     // that's "no billing account", not a server fault.
@@ -1219,7 +1229,7 @@ app.get('/api/billing/subscription-status', statusLimiter, async (req, res) => {
     if (!customerRow) customerRow = await findCustomer(db, customerId);
 
     const noSubBase = {
-      customerId: customerRow?.stripe_customer_id || null,
+      customerId: customerRow ? customerId : null,
       customerEmail: customerRow ? addressOf(customerRow) : null,
       hasSubscription: false, status: null, priceId: null, interval: null,
       currentPeriodEnd: null, cancelAtPeriodEnd: false, premiumAccess: false,
@@ -1245,7 +1255,7 @@ app.get('/api/billing/subscription-status', statusLimiter, async (req, res) => {
     const clientInList = clientId ? activeClients.some(c => c.client_id === clientId) : false;
 
     const result = {
-      customerId: customerRow.stripe_customer_id,
+      customerId,
       customerEmail: addressOf(customerRow),
       hasSubscription: true,
       status: sub.status,
@@ -1299,7 +1309,7 @@ app.post('/api/billing/register-client', mutationLimiter, requireBilling, async 
     const activeClients = await getActiveClients(db, customerRow.id);
 
     res.json({
-      customerId: customerRow.stripe_customer_id,
+      customerId,
       customerEmail: addressOf(customerRow),
       hasSubscription: true,
       status: sub.status,
@@ -1349,7 +1359,7 @@ app.post('/api/billing/unregister-client', mutationLimiter, requireBilling, asyn
     const activeClients = await getActiveClients(db, customerRow.id);
 
     res.json({
-      customerId: customerRow.stripe_customer_id,
+      customerId,
       customerEmail: addressOf(customerRow),
       clientLimit: CLIENT_LIMIT,
       activeClientCount: activeClients.length,

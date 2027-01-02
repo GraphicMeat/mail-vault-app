@@ -30,7 +30,7 @@
  "Open {settings.section.settings} > {settings.tab.billing}.": "Ouvrez {settings.section.settings} > {settings.tab.billing}.",
  "Choose {settings.billing.yearly} or {settings.billing.monthly}.": "Choisissez {settings.billing.yearly} ou {settings.billing.monthly}.",
  "Select the button under the plans. The payment page opens in your browser.": "Sélectionnez le bouton sous les formules. La page de paiement s'ouvre dans votre navigateur.",
- "Pay there, then go back to MailVault. Premium turns on by itself.": "Payez sur cette page, puis revenez à MailVault. Premium s'active tout seul.",
+ "Pay there, then go back to MailVault and select {settings.billing.signPremium}. The email MailVault sends you turns Premium on.": "Payez sur cette page, revenez à MailVault et sélectionnez {settings.billing.signPremium}. L'e-mail que MailVault vous envoie active Premium.",
  "You pay on the website, not in the app. For the Mac App Store version, use the steps for the phone.": "Vous payez sur le site web, pas dans l'app. Pour la version du Mac App Store, suivez les étapes du téléphone.",
  "The website price is 25 US dollars a year or 4 a month while MailVault is in early access. Your first yearly plan starts with 14 free days. The monthly plan has no trial.": "Le prix sur le site est de 25 dollars américains par an ou de 4 par mois tant que MailVault est en accès anticipé. Votre premier abonnement annuel commence par 14 jours gratuits. L'abonnement mensuel n'a pas d'essai.",
  "Open MailVault. Without a plan, it opens on {mobile.premium.plans}.": "Ouvrez MailVault. Sans abonnement, il s'ouvre sur {mobile.premium.plans}.",
