@@ -57,6 +57,8 @@ pub enum Msg {
     Pin { id: str }, Unpin { id: str }
     /// The same of a note from MailVault.
     Note { id: str }, NoNote { id: str }
+    /// The dock of kept emails.
+    Kept(KeepDo)
     /// What an earlier start left: go on, or drop it.
     Resume, Discard
 }
@@ -70,6 +72,7 @@ pub enum Draft { Unread, Starred, Files, Place(Where), Sender(bool), Explorer, T
 pub struct State {
     pub deeds: Deeds = Deeds {}
     pub runs: Runs = Runs {}
+    pub keep: Dock = Dock {}
     pub load: Load = Load {}
     // What is on show.
     pub filter: Filter = Filter {}
@@ -227,6 +230,7 @@ pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
         .Warn { line, of } => s.warn_about(line, of, mut d)
         .Run(what) => s.on_card(what, mut d)
         .Retry => d.say(.Refresh { account: "" })
+        .Kept(what) => s.keep_dock(move what, mut d)
     }
     s.flush(mut d)
 }
@@ -277,6 +281,7 @@ fn State.answer(mut s: State, tag: str, move result: Result<str, client.CallErro
     if tag.starts_with("deed:") { let rest = tag[5..tag.len()].clone(); s.deeds.hear(rest, move result); return }
     if tag.starts_with("run:") { let rest = tag[4..tag.len()].clone(); s.runs.hear(rest, result); return }
     if tag.starts_with("pin:") { let rest = tag[4..tag.len()].clone(); if s.pins.hear(rest, result) { s.fail(mut d, "errors.daemonUnavailable", "", 1) }; s.announce(mut d); return }
+    if tag.starts_with("kept:") { let id = tag[5..tag.len()].clone(); s.found_kept(id, result, mut d); return }
     if tag.starts_with("here:") { s.arrived(tag, result, mut d); return }
     if tag.starts_with("eml:") || tag.starts_with("grab:") { s.saves_answer(tag, result, mut d); return }
     if tag.starts_with("put:") || tag.starts_with("see:") { s.backs_answer(tag, result, mut d); return }
@@ -321,6 +326,7 @@ fn State.later(mut s: State, tag: str, mut d: frame.Desk) {
     match tag {
         "deeds" => s.deeds.tick()
         "runs" => s.runs.ask()
+        "keep:left" => s.keep_left()
         "first" => s.load.look_again()
         "older" => s.page_again(d)
         "fill" => s.fill_on(d)
@@ -490,13 +496,13 @@ pub fn State.moving(s: State) -> bool { s.swipe.at.moving() || s.swipe.back.movi
 fn State.moving_wheel(s: State) -> bool { if s.wheel is .Some(w) { w.shown.moving() } else { false } }
 
 /// True when this screen has something to show there; the program asks before it makes room.
-pub fn State.fills(s: State, _d: frame.Desk, spot: frame.Spot) -> bool { spot is .Main || spot is .Hud && (s.draft.open || s.wheel is .Some(_)) }
+pub fn State.fills(s: State, d: frame.Desk, spot: frame.Spot) -> bool { spot is .Main || spot is .Hud && (s.draft.open || s.wheel is .Some(_) || !stacks_of(d).is_empty()) }
 
 /// Fills a spot. `hole` draws what belongs to another screen.
 pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
     match spot {
         .Main => draw_list(s, mut v, d, send, hole)
-        .Hud => if s.fills(d, .Hud) { v.scope("maillist-sheet", |move m: Msg| -> M { send(move m) }) { mut v => if s.draft.open { draw_sheet(s, mut v, d) }; draw_wheel(s, mut v, d) } }
+        .Hud => if s.fills(d, .Hud) { v.scope("maillist-sheet", |move m: Msg| -> M { send(move m) }) { mut v => draw_keep(s, mut v, d); if s.draft.open { draw_sheet(s, mut v, d) }; draw_wheel(s, mut v, d) } }
         .Dialog { key } => v.scope("maillist-dialog", |move m: Msg| -> M { send(move m) }) { mut v => draw_dialog(s, mut v, d, key) }
         .Toast { key } => if key == "list:run" { v.scope("maillist-run", |move m: Msg| -> M { send(move m) }) { mut v => draw_run(s, mut v, d) } } else if key == "list:left" { v.scope("maillist-left", |move m: Msg| -> M { send(move m) }) { mut v => draw_left(s, mut v, d) } } else if key == "list:bulk" { v.scope("maillist-bubble", |move m: Msg| -> M { send(move m) }) { mut v => draw_bubble(s, mut v, d) } } else if key == "list:selection" { v.scope("maillist-bar", |move m: Msg| -> M { send(move m) }) { mut v => draw_bar(s, mut v, d) } }
         _ => ()

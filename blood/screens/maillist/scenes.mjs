@@ -6,6 +6,20 @@ const row = n => page => page.locator('[data-testid=email-row]').nth(n).click();
 const sheet = name => ({ at: 'dialog.desk-sheet', fresh: true, act: async page => { await click(label('Filters and view'))(page); await page.click(`dialog.desk-sheet .desk-row:has-text("${name}")`); await page.mouse.move(900, 450); } });
 const set = (settings, rest = {}) => ({ at: list, settings, ...rest });
 
+// Kept emails of the made-up accounts: one alone, three of one sender, one with a long subject, one of an account that is gone.
+const account = n => `7f7d5d80-4bd3-4f67-9a1a-1d1c0010000${n}`;
+const held = (n, uid, name, address, subject, accountId = account(1)) => ({ accountId, mailbox: 'INBOX', uid, keptAt: 1799000000000 - n * 1000, messageId: null, subject, sender: { name, address } });
+const kept = [
+  held(1, 1, 'Ada Byrne', 'ada@print.example', 'Proofs for the spring catalogue'),
+  held(2, 2, 'Northwind Travel', 'trips@northwind.example', 'Your booking to Lisbon'),
+  held(3, 3, 'Northwind Travel', 'trips@northwind.example', 'Seat change on the way back', account(2)),
+  held(4, 4, 'Northwind Travel', 'trips@northwind.example', ''),
+  held(5, 5, '', 'billing@studio-supplies.example', 'Invoice 2041 for the paper, the ink and the two replacement blades you asked about'),
+  held(6, 6, 'Gone Person', 'gone@old.example', 'Not shown', 'removed-account'),
+];
+const dock = (more, act, at = '[data-testid=keep-dock]') => ({ at, settings: { keep: { items: kept, dock: { side: 'right', top: 0.6 }, ...more } }, act });
+const pill = n => page => page.locator('[data-testid=keep-bubble]').nth(n);
+
 export const scenes = {
   'list.all.rest': { at: list },
   'list.all.hover': { at: list, act: page => page.locator('[data-testid=email-row]').nth(2).hover() },
@@ -32,4 +46,11 @@ export const scenes = {
   'list.sender.open': { at: list, act: page => page.locator('[data-testid=sender-group-row]').first().click() },
   'list.timeline.rest': set({ listTimelineVisible: true }),
   'list.bar.rest': set({ accountRowMarks: { tint: false, bar: true, sidebar: false } }),
+  'keep.dock.rest': dock(),
+  'keep.dock.hover': dock({}, page => pill(0)(page).hover()),
+  'keep.dock.peek': dock({}, page => pill(1)(page).hover()),
+  'keep.dock.row': dock({}, async page => { await pill(1)(page).hover(); await page.locator('[data-testid=keep-row]').nth(1).hover(); }),
+  'keep.dock.open': dock({}, async page => { await pill(1)(page).click(); await page.mouse.move(700, 100); }),
+  'keep.dock.left': dock({ dock: { side: 'left', top: 0.1 } }, async page => { await pill(1)(page).click(); await page.mouse.move(700, 100); }),
+  'keep.dock.flip': dock({ dock: { side: 'right', top: 0.72 } }, async page => { await pill(1)(page).click(); await page.mouse.move(700, 100); }),
 };

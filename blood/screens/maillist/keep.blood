@@ -1,0 +1,249 @@
+/// Kept emails (bookmarks): the rules of `shared/keep.js` and `stores/keepStore.js`, and what the dock does with them.
+/// They are a store of their own beside the settings, `mailvault-keep`.
+namespace maillist
+
+const KEEP_STORE: str = "mailvault-keep"
+const KEPT_MAX: u64 = 20
+const DOCK_TOP: f32 = 0.6
+const TOP_LEAST: f32 = 0.04
+const NUDGE_MOST: f32 = 0.85
+const NUDGE_BY: f32 = 0.05
+/// What the dock leaves free below itself; a phone has its toolbar there.
+const FOOT_CLEAR: f32 = 72.0
+
+pub struct Held {
+    pub account: str
+    pub mailbox: str
+    pub uid: u64
+    pub message_id: str
+    pub subject: str
+    pub name: str
+    pub address: str
+    pub kept_at: f64
+    /// Kept on another device: its place here is found by its Message-ID.
+    pub elsewhere: bool
+    /// Its place in the stored list.
+    at: u64
+}
+pub fn Held.id(k: Held) -> str { "${k.account}|${k.mailbox}|${k.uid}" }
+/// The stack it joins: its sender, address first.
+fn Held.sender_key(k: Held) -> str { (if !k.address.is_empty() { k.address } else if !k.name.is_empty() { k.name } else { k.id() }).lower() }
+
+/// The well-formed part of the stored list, in its order: the file is not trusted.
+pub fn kept_items(d: frame.Desk) -> Vec<Held> {
+    let all = d.pref("items", KEEP_STORE)
+    let out: Vec<Held> = []
+    let seen = std.Set.new<str>()
+    if !all.is_array() { return out }
+    for i in 0..all.len() {
+        let one = all.at(i) ?? .Null
+        let (account, mailbox, uid) = (word_in(one, "accountId"), word_in(one, "mailbox"), number_in(one, "uid"))
+        let .Some(kept_at) = (one.get("keptAt") ?? .Null).as_f64() else { continue }
+        if account.is_empty() || mailbox.is_empty() || uid == 0 { continue }
+        let sender = one.get("sender") ?? .Null
+        let k = Held {
+            account, mailbox, uid, message_id: word_in(one, "messageId"), subject: word_in(one, "subject")
+            name: word_in(sender, "name"), address: word_in(sender, "address"), kept_at
+            elsewhere: (one.get("elsewhere") ?? .Null).as_bool() == .Some(true), at: i
+        }
+        if !seen.insert(k.id()) { continue }
+        out.push(move k)
+        if out.len() == KEPT_MAX { break }
+    }
+    out
+}
+
+/// One pill of the dock: the kept mails of one sender, newest kept first.
+pub struct Stack { pub key: str, pub name: str, pub address: str, pub items: Vec<Held> }
+/// Mail of an account that is gone stays out of the dock and its counts.
+pub fn stacks_of(d: frame.Desk) -> Vec<Stack> {
+    let live: Vec<str> = [a.id.clone() for a in d.accounts]
+    let all = kept_items(d)
+    all.sort_by(|a, b| b.kept_at.to_i64().cmp(a.kept_at.to_i64()))
+    let out: Vec<Stack> = []
+    for k in move all {
+        if !live.contains(k.account) { continue }
+        let key = k.sender_key()
+        match out.find_index({ s => s.key == key }) {
+            .Some(i) => out[i].items.push(move k)
+            .None => out.push(Stack { key, name: k.name.clone(), address: k.address.clone(), items: [move k] })
+        }
+    }
+    out
+}
+
+/// Whether the dock stands at the left, and its top in parts of the window's height.
+pub fn dock_of(d: frame.Desk) -> (bool, f32) {
+    let dock = d.pref("dock", KEEP_STORE)
+    let side = word_in(dock, "side")
+    let top = (dock.get("top") ?? .Null).as_f64() ?? -1.0
+    let valid = (side == "left" || side == "right") && top >= 0.0 && top <= 1.0
+    // Where it started before: a dock there was never moved.
+    if !valid || side == "right" && top == 0.4 { return (false, DOCK_TOP) }
+    (side == "left", top.to_f32())
+}
+/// The lowest top at which a dock of this height still clears the foot.
+fn lowest_top(high: f32, window: f32) -> f32 { std.num.max(TOP_LEAST, (window - high - FOOT_CLEAR) / window) }
+
+/// What the dock holds open, and how far it is being dragged.
+pub struct Dock {
+    /// The stack whose panel was pressed open.
+    open: str = ""
+    /// The stack the pointer or the keyboard shows a panel for.
+    peek: str = ""
+    /// The stack the pointer is on.
+    pub over: str = ""
+    /// The control of the dock that has the keyboard.
+    pub focus: Option<ui.Id> = .None
+    pub by_x: f32 = 0.0
+    pub by_y: f32 = 0.0
+}
+pub fn Dock.open_one(k: Dock) -> str { k.open.clone() }
+pub fn Dock.peeking(k: Dock, key: str) -> bool { k.peek == key }
+/// The stack whose panel shows: "" for none. One held open keeps its panel alone, and one mail has none.
+pub fn Dock.panel(k: Dock, d: frame.Desk) -> str {
+    for s in stacks_of(d) {
+        if s.items.len() < 2 { continue }
+        if s.key == k.open { return s.key.clone() }
+    }
+    let held = stacks_of(d).any(|s| s.key == k.open)
+    for s in stacks_of(d) { if !held && s.items.len() > 1 && s.key == k.peek { return s.key.clone() } }
+    ""
+}
+fn Dock.fold(mut k: Dock) { k.open = ""; k.peek = "" }
+
+@derive(Eq, Show)
+pub enum KeepDo {
+    /// A pill was pressed.
+    Pill { key: str }
+    /// The pointer came to a stack, or left it.
+    Over { key: str }
+    Away { key: str }
+    /// The keyboard came to a control of a stack, which may have a tooltip, or left it.
+    Focus { key: str, id: ui.Id, tip: str }
+    Blur { id: ui.Id }
+    Open { id: str }
+    Remove { id: str }
+    Close { key: str }
+    Fold
+    /// The grip, with the dock's place as it was drawn.
+    Drag { kind: ui.DragKind, dx: f32, dy: f32, x: f32, y: f32, w: f32, h: f32 }
+    Nudge { key: Arrow, high: f32 }
+}
+@derive(Copy, Eq, Show)
+pub enum Arrow { Left, Right, Up, Down }
+
+fn State.keep_dock(mut s: State, move what: KeepDo, mut d: frame.Desk) {
+    // A stack that went meanwhile is not open, and does not come back open.
+    if !stacks_of(d).any(|x| x.key == s.keep.open) { s.keep.open = "" }
+    match move what {
+        .Pill { key } => {
+            let all = stacks_of(d)
+            let Option.Some(i) = all.find_index({ x => x.key == key }) else { return }
+            if all[i].items.len() < 2 { s.keep.fold(); s.open_kept(all[i].items[0].id(), mut d) }
+            // Shut by a press it loses the look of the resting pointer too, which would hold it open.
+            else if s.keep.open == key { s.keep.fold() }
+            else { s.keep.open = move key }
+        }
+        .Over { key } => { s.keep.over = key.clone(); s.keep.peek = move key }
+        .Away { key } => { if s.keep.over == key { s.keep.over = "" }; if s.keep.peek == key { s.keep.peek = "" } }
+        .Focus { key, id, tip } => {
+            s.keep.focus = .Some(id)
+            // A press gives the keyboard too: only without the pointer is it a look.
+            if s.keep.over != key { s.keep.peek = move key; if !tip.is_empty() { d.act(.TipAt { id, text: move tip, by_keys: true }) } }
+        }
+        .Blur { id } => {
+            if s.keep.focus == .Some(id) { s.keep.focus = .None }
+            d.act(.TipOut { id })
+            // The next control of the dock says so right after this one.
+            d.after(.List, "keep:left", 1)
+        }
+        .Open { id } => { s.keep.fold(); s.open_kept(id, mut d) }
+        .Remove { id } => s.drop_kept([id], mut d)
+        .Close { key } => {
+            s.keep.fold()
+            for x in stacks_of(d) { if x.key == key { s.drop_kept([k.id() for k in x.items], mut d) } }
+        }
+        .Fold => s.keep.fold()
+        .Drag { kind, dx, dy, x, y, w, h } => match kind {
+            .Start => { s.keep.by_x = 0.0; s.keep.by_y = 0.0 }
+            .Move => { s.keep.by_x = dx; s.keep.by_y = dy }
+            .Cancel => { s.keep.by_x = 0.0; s.keep.by_y = 0.0 }
+            .End => {
+                // A press on the grip must not re-snap a dock that has grown taller than its room.
+                if s.keep.by_x == 0.0 && s.keep.by_y == 0.0 { return }
+                s.keep.by_x = 0.0; s.keep.by_y = 0.0
+                let top = std.num.min(std.num.max((y + dy) / d.size.h, TOP_LEAST), lowest_top(h, d.size.h))
+                s.move_dock(x + dx + w / 2.0 < d.size.w / 2.0, top, mut d)
+            }
+        }
+        .Nudge { key, high } => {
+            let (left, top) = dock_of(d)
+            let most = std.num.min(NUDGE_MOST, lowest_top(high, d.size.h))
+            let up = std.num.min(std.num.max(top - NUDGE_BY, TOP_LEAST), most)
+            let down = std.num.min(std.num.max(top + NUDGE_BY, TOP_LEAST), most)
+            let (l, t) = match key { .Left => (true, top), .Right => (false, top), .Up => (left, up), .Down => (left, down) }
+            if l != left || t != top { s.move_dock(l, t, mut d) }
+        }
+    }
+}
+/// The keyboard left a control of the dock and came to no other: what it showed goes.
+fn State.keep_left(mut s: State) { if s.keep.focus is .None && s.keep.over.is_empty() { s.keep.peek = "" } }
+
+fn State.move_dock(mut _s: State, left: bool, top: f32, mut d: frame.Desk) {
+    let side = if left { "left" } else { "right" }
+    d.set(.List, "dock", std.json.Value.parse("{\"side\":\"$side\",\"top\":$top}") ?? .Null, KEEP_STORE)
+}
+/// The stored list without these; what else an entry holds stays as it is.
+fn State.drop_kept(mut _s: State, ids: [str], mut d: frame.Desk) {
+    let had = d.pref("items", KEEP_STORE)
+    let left: Vec<str> = []
+    for k in kept_items(d) { if !ids.any(|id| id == k.id()) { left.push((had.at(k.at) ?? .Null).encode()) } }
+    d.set(.List, "items", std.json.Value.parse("[${std.text.join(left, ",")}]") ?? .Null, KEEP_STORE)
+}
+/// Opening never takes it out of the dock.
+fn State.open_kept(mut s: State, id: str, mut d: frame.Desk) {
+    let all = kept_items(d)
+    let Option.Some(i) = all.find_index({ k => k.id() == id }) else { return }
+    let k = all[i]
+    if k.elsewhere {
+        let account = d.login(k.account)
+        d.call(.List, "kept:$id", client.Method.IMAP_FIND_MESSAGE_ID, "{\"account\":$account,\"messageId\":${std.json.encode(k.message_id)},\"stopOnFirst\":false}")
+        return
+    }
+    s.show_held(frame.Key { account: k.account.clone(), mailbox: k.mailbox.clone(), uid: k.uid }, mut d)
+}
+fn State.show_held(mut s: State, move key: frame.Key, mut d: frame.Desk) {
+    let paged = d.screen != .Mail
+    d.screen = .Mail
+    let place: frame.Place = .Folder { account: key.account.clone(), mailbox: key.mailbox.clone() }
+    // The folder on show stays as it is: reading it again would empty the list the mail is in.
+    if d.place != place { s.go(move place, mut d) } else if paged { d.say(.PlaceChanged) }
+    s.open_mail(move key, mut d)
+}
+/// Where the daemon found one that was kept elsewhere: the entry takes the place it has here.
+fn State.found_kept(mut s: State, id: str, result: Result<str, client.CallError>, mut d: frame.Desk) {
+    let .Ok(text) = result else { return }
+    let all = kept_items(d)
+    let Option.Some(i) = all.find_index({ k => k.id() == id }) else { return }
+    let k = all[i]
+    let found = (std.json.Value.parse(text) ?? .Null).get("found") ?? .Null
+    let place = found.at(0) ?? .Null
+    for i in 0..found.len() { let one = found.at(i) ?? .Null; if word_in(one, "mailbox") == k.mailbox { place = one; break } }
+    let (mailbox, uid) = (word_in(place, "mailbox"), number_in(place, "uid"))
+    if mailbox.is_empty() || uid == 0 {
+        d.toast(layers.Toast { key: "list:error", kind: .Error, text: d.words.t("timeCapsule.emailNotFoundLocalStorage"), close: true, life_ms: layers.TOAST_MS })
+        return
+    }
+    let had = d.pref("items", KEEP_STORE)
+    let here = "${k.account}|$mailbox|$uid"
+    let doubled = here != id && kept_items(d).any(|o| o.id() == here)
+    let list: Vec<str> = []
+    for o in kept_items(d) {
+        let one = had.at(o.at) ?? .Null
+        if o.id() != id { list.push(one.encode()) }
+        else if !doubled { list.push("{${in_folder(o.account, mailbox)},\"uid\":$uid,\"messageId\":${js(o.message_id)},\"subject\":${js(o.subject)},\"sender\":{\"name\":${js(o.name)},\"address\":${js(o.address)}},\"keptAt\":${(one.get("keptAt") ?? .Null).encode()}}") }
+    }
+    d.set(.List, "items", std.json.Value.parse("[${std.text.join(list, ",")}]") ?? .Null, KEEP_STORE)
+    s.show_held(frame.Key { account: k.account.clone(), mailbox, uid }, mut d)
+}

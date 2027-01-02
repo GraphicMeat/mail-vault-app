@@ -38,6 +38,15 @@ Wanted differences: bulk steps and dates are pages of the sheet; the offer to re
 
 Texts without a key: when nobody knows whether a deed was done, the row has a sign and the toast is `errors.daemonUnavailable`. Better words would be "Not sure yet whether this was done. Checking with the server."
 
+## The dock of kept emails
+
+`keep.blood` (the rules of `src/shared/keep.js` and the store's behaviour) and `keep_view.blood` (`KeepDockView.jsx`). It fills `.Hud` while something is kept. Where it differs from today:
+
+- A press beside a panel that is held open shuts it and goes no further: Blood can't watch a press and let it through.
+- Dragging is by the grip only; today a finger also drags a pill (not needed on a Mac).
+- The 120 ms fade of hover colors isn't built.
+- A panel opened by the keyboard is tested; tabbing out of the dock by a real Tab is not.
+
 ## Reads
 
 Two calls that do **not** only read stay refused while only reading: `vault_uid_sets` (`handlers/vault_files.rs:275`) may repair the vault's folder first, and `views.picker_members` (`handlers/views.rs:414`) writes the first views. Without them the signs for the vault and the numbers of the views are missing. `lifecycle.sync`, for the notes, is refused too.

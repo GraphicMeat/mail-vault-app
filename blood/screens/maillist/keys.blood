@@ -25,7 +25,7 @@ fn State.key(mut s: State, key: Key, mut d: frame.Desk) {
         .All => s.tick_all(mut d)
         .None => { s.picking = false; s.untick(mut d) }
         .Undo => { let _ = s.deeds.take_back() }
-        .Escape => if s.draft.open { s.change_sheet(.Close, mut d) } else if s.picking || !s.ticked.is_empty() { s.picking = false; s.untick(mut d) } else if d.mail is .Some(_) { d.mail = .None; d.say(.MailChanged) }
+        .Escape => if !s.draft.open && !s.keep.panel(d).is_empty() { s.keep.fold() } else if s.draft.open { s.change_sheet(.Close, mut d) } else if s.picking || !s.ticked.is_empty() { s.picking = false; s.untick(mut d) } else if d.mail is .Some(_) { d.mail = .None; d.say(.MailChanged) }
         .Inbox => s.go_to("inbox", mut d)
         .Sent => s.go_to("sent", mut d)
         .Drafts => s.go_to("drafts", mut d)

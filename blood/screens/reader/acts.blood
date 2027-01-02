@@ -61,6 +61,7 @@ pub fn State.act(mut s: State, mut d: frame.Desk, i: u64, act: Act, with: str, a
         }
         .Light => { s.mails[i].night = .Some(false); s.pages(mut d) }
         .Dark => { s.mails[i].night = .Some(true); s.pages(mut d) }
+        .Keep | .Unkeep => if act.deed() is .Some(deed) { d.say(.Do { deed, mails: if s.thread.contains(key) { s.led_by(key) } else { [key] } }) }
         _ => if act.deed() is .Some(deed) { d.say(.Do { deed, mails: [key] }) }
     }
 }
@@ -221,9 +222,21 @@ fn State.choose(mut s: State, mut d: frame.Desk, on: bool) {
 /// The ticked ones of this conversation, and how many are picked elsewhere.
 pub fn State.ticks(s: State, d: frame.Desk) -> Vec<frame.Key> { let out: Vec<frame.Key> = []; for k in s.thread { if d.picked.contains(k) { out.push(k.clone()) } }; out }
 pub fn State.outside(s: State, d: frame.Desk) -> u64 { d.picked.len() - s.ticks(d).len() }
+/// The header keeps the whole conversation, which opens on its newest mail in the open folder.
 fn State.keep_thread(mut s: State, mut d: frame.Desk) {
-    let mails: Vec<frame.Key> = if s.thread.len() > 1 { s.thread.clone() } else if wanted(d) is .Some(k) { [k] } else { return }
-    d.say(.Do { deed: if kept(d, mails[0]) { .Unkeep } else { .Keep }, mails })
+    let mails: Vec<frame.Key> = if s.thread.len() > 1 {
+        let here = s.in_folder(d)
+        let from = if here.is_empty() { s.thread.clone() } else { here }
+        s.led_by(from[newest(d, from)].clone())
+    } else if wanted(d) is .Some(k) { [k] } else { return }
+    let on = mails.any(|k| kept(d, k))
+    d.say(.Do { deed: if on { .Unkeep } else { .Keep }, mails })
+}
+/// A conversation is kept as one: all its mails, the one the bubble opens first.
+fn State.led_by(s: State, first: frame.Key) -> Vec<frame.Key> {
+    let out: Vec<frame.Key> = [first.clone()]
+    for k in s.thread { if k != first { out.push(k.clone()) } }
+    out
 }
 
 // ---- Keys ----

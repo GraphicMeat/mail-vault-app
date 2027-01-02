@@ -1,0 +1,101 @@
+/// The dock under the pointer and the keyboard, as the window routes them.
+namespace maillist
+
+fn Long.look(mut p: Long, mut w: ui.Scene<Msg>, mut sh: ui.Window) { p.h.s.settle(mut w, p.h.d); w.invalidate(); let _ = w.step_with(p, mut sh, ui.OutlineText {}, both) }
+fn Long.point(mut p: Long, mut w: ui.Scene<Msg>, mut sh: ui.Window, input: ui.Input) {
+    w.input_with(mut p, input, both, |mut p, move m, move cmds| { p.h.on(move m); cmds })
+    // What the input began is over when the next picture stands.
+    p.look(mut w, mut sh)
+    p.look(mut w, mut sh)
+}
+fn part_id(name: str) -> ui.Id { ui.key("root").child("hud").child("maillist-sheet").child("keep-dock").child(name) }
+fn open_panel(p: Long) -> str { p.h.s.keep.panel(p.h.d) }
+fn on_dock() -> Long needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let p = Long { h: docked()? }
+    p.h.d.size = ui.Size { w: 1440.0, h: 900.0 }
+    p
+}
+// Ada's pill is at 562 to 613 of the height, Bo's at 621 to 672; Bo's panel begins at 677.
+const ADA: f32 = 587.0
+const BO: f32 = 646.0
+
+test "the pointer shows a group's panel, keeps it on the way into it and takes it along when it leaves" {
+    provide { std.sys.Host } {
+        let p = on_dock()?
+        let (w, sh) = window()
+        p.look(mut w, mut sh)
+        p.point(mut w, mut sh, .Move { x: 1360.0, y: BO })
+        assert open_panel(p) == "bo@example.com"
+        p.point(mut w, mut sh, .Move { x: 1400.0, y: 674.5 })
+        p.point(mut w, mut sh, .Move { x: 1380.0, y: 730.0 })
+        assert open_panel(p) == "bo@example.com"
+        p.point(mut w, mut sh, .Move { x: 600.0, y: 200.0 })
+        assert open_panel(p) == ""
+    }
+}
+test "a press holds the panel open, a press beside shuts it and goes no further" {
+    provide { std.sys.Host } {
+        let p = on_dock()?
+        let (w, sh) = window()
+        p.look(mut w, mut sh)
+        p.point(mut w, mut sh, .Down { x: 1360.0, y: BO })
+        p.point(mut w, mut sh, .Up { x: 1360.0, y: BO })
+        p.point(mut w, mut sh, .Move { x: 600.0, y: 200.0 })
+        assert open_panel(p) == "bo@example.com"
+        p.point(mut w, mut sh, .Down { x: 200.0, y: 200.0 })
+        p.point(mut w, mut sh, .Up { x: 200.0, y: 200.0 })
+        assert open_panel(p) == "" && p.h.d.mail is .None
+    }
+}
+test "Escape shuts the panel" {
+    provide { std.sys.Host } {
+        let p = on_dock()?
+        let (w, sh) = window()
+        p.h.kept(.Pill { key: "bo@example.com" })
+        p.look(mut w, mut sh)
+        p.point(mut w, mut sh, .Key { key: .Escape })
+        assert open_panel(p) == ""
+    }
+}
+test "a press on one alone opens it, and a press on a row of a panel its mail" {
+    provide { std.sys.Host } {
+        let p = on_dock()?
+        let (w, sh) = window()
+        p.look(mut w, mut sh)
+        p.point(mut w, mut sh, .Down { x: 1360.0, y: ADA })
+        p.point(mut w, mut sh, .Up { x: 1360.0, y: ADA })
+        assert p.h.d.mail == .Some(frame.Key { account: "a", mailbox: "INBOX", uid: 1 })
+        p.point(mut w, mut sh, .Move { x: 1360.0, y: BO })
+        // The first row, under the head: Bo's newest.
+        p.point(mut w, mut sh, .Move { x: 1300.0, y: 732.0 })
+        p.point(mut w, mut sh, .Down { x: 1300.0, y: 732.0 })
+        p.point(mut w, mut sh, .Up { x: 1300.0, y: 732.0 })
+        assert p.h.d.mail == .Some(frame.Key { account: "b", mailbox: "INBOX", uid: 4 })
+    }
+}
+test "the keyboard on a group's pill shows its panel, and it stays while the keyboard is inside" {
+    provide { std.sys.Host } {
+        let p = on_dock()?
+        let (w, sh) = window()
+        p.look(mut w, mut sh)
+        p.point(mut w, mut sh, .Focus { id: part_id("stack bo@example.com").child("hears").child("pill-at").child("keep-stack").child("bubble") })
+        assert open_panel(p) == "bo@example.com"
+        p.point(mut w, mut sh, .Key { key: .Tab })
+        p.h.hear(.After { tag: "keep:left" })
+        assert open_panel(p) == "bo@example.com"
+    }
+}
+test "the grip drags the dock to the other side" {
+    provide { std.sys.Host } {
+        let p = on_dock()?
+        let (w, sh) = window()
+        p.look(mut w, mut sh)
+        let Option.Some(i) = w.slab.shown.find(part_id("grip-at").child("grip")) else { assert false; return }
+        let r = w.slab.shown.presented[i]
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+        p.point(mut w, mut sh, .Down { x, y })
+        p.point(mut w, mut sh, .Move { x: 100.0, y: 100.0 })
+        p.point(mut w, mut sh, .Up { x: 100.0, y: 100.0 })
+        assert dock_of(p.h.d).0 && dock_of(p.h.d).1 < 0.2
+    }
+}

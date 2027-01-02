@@ -47,10 +47,9 @@ fn State.thread_head(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
                 tap(mut v, "options", ui.Box { w: .Hug, h: looks.pt(34.0) }, Face { hover: .Some(c.hover), pad: insets(8.0, 0.0, 8.0, 0.0) }, w.t("desk.threadOptions"), .ThreadMenu { at: id }) { mut v => icon_of(mut v, "icon", looks.ICON_MORE_HORIZONTAL, 19.0, c.muted, c.muted) }
                 hint(mut v, d, id, w.t("desk.threadOptions"))
                 v.row("tools", ui.Box { w: .Hug }) { mut v =>
-                    let kept_all = true
-                    for k in s.thread { if !kept(d, k) { kept_all = false } }
-                    let name = w.t(if kept_all { "quickActions.unkeep" } else { "quickActions.keep" })
-                    controls.icon_button_with(mut v, c, "keep", if kept_all { looks.ICON_BOOKMARK_CHECK } else { looks.ICON_BOOKMARK_PLUS }, name, .Sm, .KeepThread, controls.State { on: kept_all }) { mut v, id => hint(mut v, d, id, name) }
+                    let kept_any = s.thread.any(|k| kept(d, k))
+                    let name = w.t(if kept_any { "keep.remove" } else { "keep.addThread" })
+                    controls.icon_button_with(mut v, c, "keep", if kept_any { looks.ICON_BOOKMARK_CHECK } else { looks.ICON_BOOKMARK_PLUS }, name, .Sm, .KeepThread, controls.State { on: kept_any }) { mut v, id => hint(mut v, d, id, name) }
                     controls.icon_button(mut v, c, "close", looks.ICON_X, w.t("common.close"), .Sm, .Close)
                 }
             }

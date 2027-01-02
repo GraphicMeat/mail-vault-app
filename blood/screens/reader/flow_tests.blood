@@ -368,6 +368,21 @@ test "ticking in a conversation is the list's own picking, says what is picked o
         assert b.says().is_empty() && !b.s.choosing && b.d.picked.len() == 3
     }
 }
+test "a conversation is kept as one: the bubble's mail goes first, and any of them kept counts for the header" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(1)
+        // Of the header: the newest of the open folder opens it.
+        b.on(.KeepThread)
+        assert b.says() == [frame.Say.Do { deed: .Keep, mails: [at_uid(3), at_uid(1)] }].to_vec()
+        // Of one mail in it: that mail opens it.
+        b.on(.Act { serial: b.s.mails[b.s.find(at_uid(1)) ?? 0].serial, act: .Keep, with: "", at: ui.NO_KEY })
+        assert b.says() == [frame.Say.Do { deed: .Keep, mails: [at_uid(1), at_uid(3)] }].to_vec()
+        b.d.take_settings(std.json.Value.parse("{\"mailvault-keep\":{\"state\":{\"items\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":1,\"keptAt\":1}]}}}")?)
+        b.on(.KeepThread)
+        assert b.says() == [frame.Say.Do { deed: .Unkeep, mails: [at_uid(3), at_uid(1)] }].to_vec()
+    }
+}
 test "the mails held are not without end" {
     provide { std.sys.Host } {
         let b = bench()?
