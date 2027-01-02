@@ -212,7 +212,7 @@ export default function MigrationSettings({ onUpgrade }) {
       await api.startMigration(
         sourceAccount, destAccount,
         getTransport(sourceAccount), getTransport(destAccount),
-        selectedMappings,
+        selectedMappings.map(m => ({ ...m, email_count: folderCounts?.[m.source_path]?.count ?? m.email_count ?? 0 })),
         includeLocalArchive
       );
     } catch (err) {
@@ -220,7 +220,7 @@ export default function MigrationSettings({ onUpgrade }) {
     } finally {
       setStarting(false);
     }
-  }, [sourceAccount, destAccount, selectedMappings, includeLocalArchive]);
+  }, [sourceAccount, destAccount, selectedMappings, includeLocalArchive, folderCounts]);
 
   const handlePause = useCallback(async () => {
     console.log('[migration] handlePause called, invoking api.pauseMigration()');
@@ -297,6 +297,8 @@ export default function MigrationSettings({ onUpgrade }) {
       setActiveAccount(destAcc.id);
     }
     useSettingsStore.getState().clearActiveMigration();
+    // What was not copied stays on offer.
+    migrationManager.checkForIncompleteMigration();
     setStep(1);
     setSourceAccount(null);
     setDestAccount(null);
@@ -312,7 +314,7 @@ export default function MigrationSettings({ onUpgrade }) {
 
   // Determine view: progress, completion, or wizard
   // The cancel dialog lives in the progress view: it stays while the removal it started runs, or failed.
-  const isRunning = activeMigration && (activeMigration.status === 'running' || activeMigration.status === 'paused' || showCancelConfirm);
+  const isRunning = activeMigration && (['running', 'paused', 'rate_limited'].includes(activeMigration.status) || showCancelConfirm);
   const isCompleted = activeMigration && !isRunning && (activeMigration.status === 'completed' || activeMigration.status === 'failed' || activeMigration.status === 'cancelled');
 
   // ---- Premium gate ----
@@ -333,7 +335,7 @@ export default function MigrationSettings({ onUpgrade }) {
             <AlertCircle size={20} className="text-mail-warning mt-0.5 flex-shrink-0" />
             <div className="flex-1">
               <p className="text-sm text-mail-text mb-3">
-                {t('settings.migration.incompleteFoldersCompleted', { completed: incompleteMigration.completed_folders || 0, total: incompleteMigration.total_folders || 0 })}
+                {t('settings.migration.incompleteFoldersCompleted', { completed: (incompleteMigration.folder_mappings || []).filter(f => f.status === 'completed').length, total: incompleteMigration.folder_mappings?.length || 0 })}
               </p>
               {showDiscardConfirm ? (
                 <div className="bg-mail-surface rounded-lg p-3">
@@ -395,7 +397,7 @@ export default function MigrationSettings({ onUpgrade }) {
           cancelRemoveError={cancelRemoveError}
         />
       ) : isCompleted ? (
-        <CompletionView migration={activeMigration} onDone={handleDone} />
+        <CompletionView migration={activeMigration} accounts={accounts} onRetry={handleResume} onDone={handleDone} />
       ) : (
         <>
           {/* Wizard */}
@@ -535,6 +537,13 @@ export default function MigrationSettings({ onUpgrade }) {
                     <span className="text-mail-text">{t('settings.migration.approxMinutes', { etaMinutes })}</span>
                   </div>
                 </div>
+
+                {getTransport(destAccount) === 'graph' && (
+                  <div className="bg-mail-warning/10 border border-mail-warning/30 rounded-lg p-3 mb-4 flex items-start gap-2">
+                    <AlertCircle size={16} className="text-mail-warning mt-0.5 flex-shrink-0" />
+                    <p className="text-sm text-mail-text">{t('settings.migration.outlookShowsDrafts')}</p>
+                  </div>
+                )}
 
                 {/* Include local archive option */}
                 <div className="bg-mail-surface rounded-lg p-3 mb-4">
@@ -767,12 +776,12 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
     return () => clearTimeout(t);
   }, [isPausing]);
 
-  const totalEmails = (migration.migrated_emails || 0) + (migration.skipped_emails || 0) + (migration.failed_emails || 0);
-  const totalTarget = migration.total_emails || totalEmails || 1;
-  const percent = Math.min(100, Math.round((migration.migrated_emails / Math.max(totalTarget, 1)) * 100));
+  const handled = (migration.migrated_emails || 0) + (migration.skipped_emails || 0) + (migration.failed_emails || 0);
+  const totalTarget = Math.max(migration.total_emails || 0, handled);
+  const percent = migration.total_emails ? Math.min(100, Math.round((handled / totalTarget) * 100)) : 0;
   const elapsedSecs = migration.elapsed_seconds || 0;
-  const etaMinutes = migration.migrated_emails > 0
-    ? Math.ceil((totalTarget - migration.migrated_emails) * (elapsedSecs / Math.max(migration.migrated_emails, 1)) / 60)
+  const etaMinutes = handled > 0 && migration.total_emails
+    ? Math.ceil((totalTarget - handled) * (elapsedSecs / handled) / 60)
     : null;
 
   return (
@@ -807,7 +816,7 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
         </div>
         <div className="flex items-center justify-between mt-1">
           <span className="text-xs text-mail-text-muted">
-            {t('settings.migration.emailsProgressPercent', { migrated: migration.migrated_emails, totalTarget, percent })}
+            {t('settings.migration.emailsProgressPercent', { migrated: handled, totalTarget, percent })}
           </span>
           {etaMinutes != null && (
             <span className="text-xs text-mail-text-muted">
@@ -854,10 +863,10 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
                 <span className="flex-1 text-mail-text truncate">{folderName}</span>
                 <span className="text-xs text-mail-text-muted">
                   {folder.status === 'in_progress'
-                    ? `${folder.done || 0}/${folder.total || 0}`
+                    ? migration.folder_progress || `0/${folder.email_count || 0}`
                     : folder.status === 'failed'
                       ? t('settings.migration.failed2', { folder: folder.failed || 0 })
-                      : `${folder.total || folder.email_count || 0}`}
+                      : `${folder.email_count || 0}`}
                 </span>
                 {folder.skipped > 0 && (
                   <span className="text-xs text-mail-text-muted">{t('settings.migration.duplicatesSkippedParen', { count: folder.skipped })}</span>
@@ -929,10 +938,14 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
   );
 }
 
-function CompletionView({ migration, onDone }) {
+function CompletionView({ migration, accounts, onRetry, onDone }) {
   const t = useT();
   const isFailed = migration.status === 'failed';
   const isCancelled = migration.status === 'cancelled';
+  const notCopied = isFailed ? (migration.folders || []).filter(f => f.status !== 'completed') : [];
+  const copiedSome = migration.migrated_emails > 0 || migration.skipped_emails > 0;
+  const source = accounts.find(a => a.email === migration.source_email);
+  const dest = accounts.find(a => a.email === migration.dest_email);
 
   return (
     <div className="flex flex-col items-center justify-center py-12">
@@ -942,10 +955,10 @@ function CompletionView({ migration, onDone }) {
         <CheckCircle2 size={48} className="text-mail-success mb-4" />
       )}
       <h4 className="text-base font-semibold text-mail-text mb-2">
-        {isFailed ? t('settings.migration.migrationFailed') : isCancelled ? t('settings.migration.migrationCancelled') : t('settings.migration.migrationComplete')}
+        {isFailed ? t(copiedSome ? 'settings.migration.notEverythingCopied' : 'settings.migration.migrationFailed') : isCancelled ? t('settings.migration.migrationCancelled') : t('settings.migration.migrationComplete')}
       </h4>
       <p className="text-sm text-mail-text-muted mb-1">
-        {t('settings.migration.emailsMigratedAcrossFolders', { emails: migration.migrated_emails, folders: migration.folders?.length || 0, duration: formatDuration(migration.elapsed_seconds) })}
+        {t('settings.migration.emailsMigratedAcrossFolders', { emails: migration.migrated_emails, folders: (migration.folders?.length || 0) - notCopied.length, duration: formatDuration(migration.elapsed_seconds) })}
       </p>
       {migration.skipped_emails > 0 && (
         <p className="text-xs text-mail-text-muted">{t('settings.migration.duplicatesSkipped', { count: migration.skipped_emails })}</p>
@@ -953,12 +966,25 @@ function CompletionView({ migration, onDone }) {
       {migration.failed_emails > 0 && (
         <p className="text-xs text-mail-danger">{t('settings.migration.emailsFailed', { count: migration.failed_emails })}</p>
       )}
-      <button
-        onClick={onDone}
-        className="bg-mail-accent-fill text-white rounded-lg px-4 py-2 text-sm font-semibold mt-6"
-      >
-        {t('common.done')}
-      </button>
+      {notCopied.length > 0 && (
+        <div className="mt-4 max-h-48 overflow-y-auto">
+          <p className="text-sm text-mail-text mb-1">{t('settings.migration.foldersNotCopied')}</p>
+          <ul className="text-sm text-mail-text-muted">
+            {notCopied.map(f => <li key={f.source_path}>{decodeImapUtf7(f.source_path)}</li>)}
+          </ul>
+        </div>
+      )}
+      <div className="flex items-center gap-3 mt-6">
+        {notCopied.length > 0 && source && dest && (
+          <Button variant="secondary" onClick={() => onRetry(source, dest)}>{t('common.retry')}</Button>
+        )}
+        <button
+          onClick={onDone}
+          className="bg-mail-accent-fill text-white rounded-lg px-4 py-2 text-sm font-semibold"
+        >
+          {t('common.done')}
+        </button>
+      </div>
     </div>
   );
 }

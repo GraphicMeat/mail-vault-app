@@ -2,7 +2,7 @@ import { Button } from './ui/Button';
 import React, { useState, useEffect } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { ToastShell } from './ui/ToastShell';
-import { CheckCircle2, Loader2, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, Loader2, AlertTriangle, X } from 'lucide-react';
 import { useSettingsStore } from '../stores/settingsStore.js';
 import { useMailStore } from '../stores/mailStore.js';
 import * as api from '../services/api.js';
@@ -45,7 +45,7 @@ export function MigrationToast({ showSettings, onOpenSettings }) {
 
   // Recovery state
   const isRecovery = !activeMigration && incompleteMigration && !showSettings;
-  const isActive = activeMigration && !showSettings && !dismissed;
+  const isActive = activeMigration && activeMigration.status !== 'cancelled' && !showSettings && !dismissed;
   const showToast = isRecovery || isActive;
 
   if (!showToast) return null;
@@ -155,6 +155,15 @@ export function MigrationToast({ showSettings, onOpenSettings }) {
           <div className="flex items-center gap-2">
             <CheckCircle2 size={16} className="text-mail-success flex-shrink-0" />
             <span className="text-sm font-semibold text-mail-text">{t('migration.toast.migrationComplete')}</span>
+          </div>
+        ) : status === 'failed' ? (
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={16} className="text-mail-warning flex-shrink-0" />
+            <span className="text-sm font-semibold text-mail-text flex-1">{t('settings.migration.notEverythingCopied')}</span>
+            <button type="button" aria-label={t('common.close')} className="text-mail-text-muted hover:text-mail-text"
+              onClick={(e) => { e.stopPropagation(); setDismissed(true); }}>
+              <X size={14} />
+            </button>
           </div>
         ) : status === 'paused' ? (
           <div className="flex items-center gap-2">

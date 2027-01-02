@@ -18,6 +18,7 @@ const { useSettingsStore } = await import('../../../stores/settingsStore.js');
 const { useMailStore } = await import('../../../stores/mailStore.js');
 const { default: MigrationSettings } = await import('../MigrationSettings');
 const { MigrationToast } = await import('../../MigrationToast.jsx');
+const { migrationManager } = await import('../../../services/migrationManager.js');
 const { setLocale } = await import('../../../i18n/index.js');
 
 afterEach(async () => { cleanup(); await setLocale('en'); });
@@ -93,4 +94,71 @@ it('resumes from the notice with the whole account, not just its address', async
   const [, params] = send.mock.calls.find(([method]) => method === 'resume_migration');
   expect([JSON.parse(params.sourceAccount).id, JSON.parse(params.destAccount).id]).toEqual(['j', 'i']);
   expect(openSettings).not.toHaveBeenCalled();
+});
+
+const ended = { ...running, status: 'failed', total_emails: 7, migrated_emails: 5, skipped_emails: 0, failed_emails: 0, elapsed_seconds: 60,
+  folders: [{ source_path: 'INBOX', status: 'completed', email_count: 5 }, { source_path: 'Work', status: 'failed', failed: 0 }] };
+
+it('names the folders a migration did not copy, and tries them again', async () => {
+  send.mockReset().mockImplementation(() => Promise.resolve(null));
+  useMailStore.setState({ accounts });
+  useSettingsStore.setState({ activeMigration: ended, incompleteMigration: null });
+  render(<MigrationSettings />);
+  expect(screen.getByText('Not everything was copied')).toBeTruthy();
+  expect(screen.getByText('Work')).toBeTruthy();
+  expect(screen.queryByText('INBOX')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(send.mock.calls.map(([method]) => method)).toContain('resume_migration'));
+});
+
+it('the toast of a migration that stopped short says so and can be closed', () => {
+  useSettingsStore.setState({ activeMigration: ended, incompleteMigration: null });
+  render(<MigrationToast showSettings={false} onOpenSettings={() => {}} />);
+  expect(screen.getByText('Not everything was copied')).toBeTruthy();
+  expect(document.body.querySelector('.animate-spin')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByText('Not everything was copied')).toBeNull();
+});
+
+it('offers a migration that is not done at the next start, and counts its folders', async () => {
+  const saved = { ...ended, status: 'paused', folder_mappings: ended.folders };
+  send.mockReset().mockImplementation((method) => Promise.resolve(method === 'get_migration_state' ? saved : null));
+  useMailStore.setState({ accounts });
+  for (const status of ['paused', 'failed', 'running', 'completed']) {
+    saved.status = status;
+    useSettingsStore.setState({ activeMigration: null, incompleteMigration: null });
+    await migrationManager.checkForIncompleteMigration();
+    expect(!!useSettingsStore.getState().incompleteMigration, status).toBe(['paused', 'failed'].includes(status));
+  }
+  useSettingsStore.setState({ incompleteMigration: saved });
+  render(<MigrationSettings />);
+  expect(screen.getByText(/1 of 2 folders completed/)).toBeTruthy();
+});
+
+it('shows how far a run is, and of what', () => {
+  useSettingsStore.setState({ incompleteMigration: null, activeMigration: { ...running, total_emails: 1000, migrated_emails: 9, skipped_emails: 1, failed_emails: 0, elapsed_seconds: 60, current_folder: 'INBOX',
+    folder_progress: '10/900', folders: [{ source_path: 'INBOX', status: 'in_progress', email_count: 900 }, { source_path: 'Work', status: 'pending', email_count: 100 }] } });
+  const { container } = render(<MigrationSettings />);
+  expect(container.textContent).toContain('10/1000 emails (1%)');
+  expect(screen.getByText('10/900')).toBeTruthy();
+  expect(screen.getByText('ETA: ~99 min')).toBeTruthy();
+});
+
+it('warns about drafts before copying to Outlook, and sends the counted totals', async () => {
+  const outlook = { id: 'o', email: 'leia@outlook.test', oauth2Transport: 'graph' };
+  send.mockReset().mockImplementation((method) => Promise.resolve(method === 'get_folder_mappings' ? [{ source_path: 'INBOX', dest_path: 'INBOX', email_count: 0 }] : null));
+  useMailStore.setState({ accounts: [accounts[1], outlook] });
+  useSettingsStore.setState({ activeMigration: null, incompleteMigration: null });
+  render(<MigrationSettings />);
+  const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  fireEvent.click(screen.getByRole('button', { name: /luke@mock/ }));
+  next();
+  await screen.findByText(/select destination account/i);
+  next();
+  await screen.findByText('INBOX');
+  act(() => useSettingsStore.getState().setMigrationFolderCount('INBOX', 12, false));
+  next();
+  expect(await screen.findByText(/Outlook marks emails copied this way as drafts/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Start Migration' }));
+  await waitFor(() => expect(send.mock.calls.find(([method]) => method === 'start_migration')?.[1].folderMappings[0].email_count).toBe(12));
 });
