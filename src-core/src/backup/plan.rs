@@ -153,6 +153,40 @@ fn set_aside(mailbox: &Path, why: &str) -> Result<(), String> {
     drive::files_moved(&mailbox.join("cur"), &free)
 }
 
+/// The account goes over another transport from now on, and its archive's
+/// numbers mean nothing there. The archive starts afresh, as for a folder the
+/// server numbered anew: what each numbered folder holds is set aside under
+/// another name. `false`: the backup folder holds no archive of the account.
+pub(super) fn start_afresh(root: &Path, email: &str) -> Result<bool, String> {
+    let handle = MirrorRoot::resolve(root)?;
+    let root = handle.path();
+    if !is_archive(root, email) {
+        return Ok(false);
+    }
+    let account = marker(root, email)?;
+    let numbers = |mailbox: &Path| {
+        let ledger = |jmap| graph_ledger::ledger_path(mailbox, jmap);
+        [mailbox.join(crate::maildir::GENERATION_FILE), ledger(false), ledger(true)].into_iter().filter(|file| file.exists()).collect::<Vec<_>>()
+    };
+    let mut mailboxes = Vec::new();
+    for entry in walkdir::WalkDir::new(account.parent().unwrap_or(root)).min_depth(1) {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_type().is_dir() && !numbers(entry.path()).is_empty() {
+            mailboxes.push(entry.into_path());
+        }
+    }
+    for mailbox in mailboxes {
+        mutate_at(root, &mailbox, |mailbox| {
+            if holds_files(&mailbox.join("cur")) {
+                set_aside(mailbox, "old")?;
+            }
+            // Last: a folder cut short here is found again by them.
+            numbers(mailbox).iter().try_for_each(std::fs::remove_file).map_err(|e| e.to_string())
+        })?;
+    }
+    Ok(true)
+}
+
 fn ledger_name(ctx: &BackupRunContext) -> Option<bool> {
     match ctx.account.transport() {
         crate::imap::Transport::Imap => None,

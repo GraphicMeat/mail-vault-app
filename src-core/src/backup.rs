@@ -2645,6 +2645,11 @@ pub fn presync_folder(reg: &VaultRegistry, root: &Path, account_id: &str, email:
     vault_uids_after_presync_at(reg, account_id, mailbox, &cur, Some(mirror_root), Some(&mirror), &Steps::UNWATCHED).map(|_| ())
 }
 
+/// `plan::start_afresh`, for a Graph/IMAP switch.
+pub fn start_archive_afresh(root: &Path, email: &str) -> Result<bool, String> {
+    plan::start_afresh(root, email).map_err(|e| plan::in_words(&e))
+}
+
 /// The folder's rehome ledger replayed onto its backup folder now, rather
 /// than at the next backup run's pre-sync.
 pub fn replay_folder(root: &Path, account_id: &str, email: &str, mailbox: &str, mirror_root: &Path) -> Result<(), String> {
