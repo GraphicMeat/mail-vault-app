@@ -2,9 +2,10 @@
 //! backup folder goes through here. An account without records gets the plain file operation and
 //! nothing else.
 //!
-//! What was written is noted in memory and goes to the log in batches: a line per mail, each on
-//! disk before the next, would make a USB stick crawl. An app that is stopped in between loses at
-//! most one batch of notes, never mail; [`settle`] finds those files and logs them.
+//! In a run, what was written is noted in memory and goes to the log in batches: a line per mail,
+//! each on disk before the next, would make a USB stick crawl. An app that is stopped in between
+//! loses at most one batch of notes, never mail; [`settle`] finds those files and logs them. Outside
+//! a run each mail is logged at once, and a mark on this computer asks the next run to settle.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -44,7 +45,16 @@ struct Place {
     archive: Archive,
     lock: Option<keys::Lock>,
     keeping: bool,
-    notes: Mutex<Vec<Event>>,
+    /// Opened inside a run: the log says so itself, and an unended run is settled.
+    in_run: bool,
+    notes: Mutex<Notes>,
+}
+
+#[derive(Default)]
+struct Notes {
+    events: Vec<Event>,
+    /// Notes wait for a whole batch. Never outside a run, nor once [`forget`] let go of the place.
+    batch: bool,
 }
 
 impl Place {
@@ -57,19 +67,20 @@ impl Place {
 
     fn note(&self, events: impl IntoIterator<Item = Event>) -> Result<(), String> {
         let mut notes = guard(&self.notes);
-        notes.extend(events);
-        if notes.len() < BATCH {
+        notes.events.extend(events);
+        if notes.batch && notes.events.len() < BATCH {
             return Ok(());
         }
-        self.archive.append(&notes)?;
-        notes.clear();
-        Ok(())
+        self.write_notes(&mut notes)
     }
 
     fn flush(&self) -> Result<(), String> {
-        let mut notes = guard(&self.notes);
-        self.archive.append(&notes)?;
-        notes.clear();
+        self.write_notes(&mut guard(&self.notes))
+    }
+
+    fn write_notes(&self, notes: &mut Notes) -> Result<(), String> {
+        self.archive.append(&notes.events)?;
+        notes.events.clear();
         Ok(())
     }
 
@@ -80,13 +91,16 @@ impl Place {
     }
 
     fn write(&self, dst: &Path, raw: &[u8]) -> Result<Option<Mail>, String> {
+        if self.keeping && !self.in_run {
+            self.archive.mark_unsettled()?;
+        }
         let file = self.lock.as_ref().map(|lock| lock.wrap(raw)).transpose()?;
         crate::backup::write_durable(dst, file.as_deref().unwrap_or(raw)).map_err(|e| e.to_string())?;
         Ok(self.key(dst).map(|(folder, uid)| Archive::describe(&folder, uid, raw, file.as_deref())))
     }
 }
 
-/// A place [`forget`] let go of while a write still held it: its notes go to the log as well.
+/// What [`forget`] could not write is tried once more.
 impl Drop for Place {
     fn drop(&mut self) {
         if let Err(e) = self.flush() {
@@ -107,11 +121,20 @@ fn places() -> MutexGuard<'static, Places> {
 /// was made or changed.
 pub fn forget(email: &str) {
     let mut all = places();
-    let (gone, kept): (Vec<_>, Vec<_>) = all.drain().partition(|(_, place)| place.as_ref().is_none_or(|p| p.archive.email == email));
-    all.extend(kept);
-    drop(all);
-    // Outside the lock: the last one to let go writes the notes.
-    drop(gone);
+    // Under the lock, so nobody opens the archive again before its notes are in the log. A write
+    // that still holds the place logs at once from here on.
+    all.retain(|_, place| {
+        let Some(place) = place.as_ref() else { return false };
+        if place.archive.email != email {
+            return true;
+        }
+        let mut notes = guard(&place.notes);
+        notes.batch = false;
+        if let Err(e) = place.write_notes(&mut notes) {
+            tracing::warn!("[records] notes not written: {e}");
+        }
+        false
+    });
 }
 
 /// Every note to its log.
@@ -135,8 +158,9 @@ fn place(folder: &Path) -> Result<Option<Arc<Place>>, String> {
             Some(place) => Some(place),
             None => {
                 let archive = Archive::find(&app_dir(), root, email)?.ok_or(E_FILES)?;
-                let (lock, keeping) = (archive.mail_lock()?, archive.records()?.keeping);
-                Some(Arc::new(Place { archive, lock, keeping, notes: Mutex::default() }))
+                let (lock, records) = (archive.mail_lock()?, archive.records()?);
+                let notes = Mutex::new(Notes { events: Vec::new(), batch: records.run_open });
+                Some(Arc::new(Place { archive, lock, keeping: records.keeping, in_run: records.run_open, notes }))
             }
         };
         break;
@@ -322,11 +346,12 @@ pub fn begin(root: &Path, email: &str, step: impl FnMut(usize, usize) -> bool) -
     let Some(archive) = Archive::find(&app_dir(), handle.path(), email)? else { return Ok(false) };
     archive.mail_lock()?;
     let records = archive.records()?;
-    if records.run_open || (records.keeping && !records.settled) || plain_left(&archive)? > 0 {
+    if records.run_open || archive.is_unsettled() || (records.keeping && !records.settled) || plain_left(&archive)? > 0 {
         settle(root, email, step)?;
     }
     if records.keeping {
         archive.append(&[Event::RunStarted {}])?;
+        forget(email);
     }
     Ok(records.keeping)
 }
@@ -336,9 +361,12 @@ pub fn end(root: &Path, email: &str, saved: usize, failed: usize, why: Option<&s
     let handle = crate::mirror_mutation::MirrorRoot::resolve(root)?;
     flush()?;
     let Some(archive) = Archive::find(&app_dir(), handle.path(), email)? else { return Ok(()) };
+    forget(email);
     let ended = Event::RunEnded { ok: why.is_none() && failed == 0, saved, failed };
     let why = why.map(|why| Event::Failed { folder: String::new(), uid: None, why: why.to_string() });
-    archive.append(&why.into_iter().chain([ended]).collect::<Vec<_>>())
+    archive.append(&why.into_iter().chain([ended]).collect::<Vec<_>>())?;
+    forget(email);
+    Ok(())
 }
 
 // ── The log and the drive ──────────────────────────────────────────────────────────────
@@ -352,6 +380,8 @@ pub fn settle(root: &Path, email: &str, mut step: impl FnMut(usize, usize) -> bo
     let Some(archive) = Archive::find(&app_dir(), handle.path(), email)? else { return Ok(0) };
     let records = archive.records()?;
     let lock = archive.mail_lock()?;
+    // A look that is stopped is asked for again by the next run.
+    archive.mark_unsettled()?;
     let on_drive = check::files_on_drive(&handle.path().join(email)).map_err(|e| format!("records: {e}"))?;
     let mut gone: HashMap<String, (String, u32)> = records.kept.iter().filter(|(key, _)| !on_drive.contains_key(*key)).map(|(key, k)| (k.mail.sha256.clone(), key.clone())).collect();
     let mut work: Vec<_> = on_drive
@@ -411,6 +441,9 @@ pub fn settle(root: &Path, email: &str, mut step: impl FnMut(usize, usize) -> bo
     let records = archive.records()?;
     if finished && records.keeping && !records.settled {
         archive.append(&[Event::Complete {}])?;
+    }
+    if finished {
+        archive.clear_unsettled();
     }
     Ok(records.kept.len())
 }
@@ -482,4 +515,29 @@ pub fn may_delete(root: &Path, email: &str, mailbox: &str, uids: &[u32], never: 
     let free = if never { Vec::new() } else { free };
     guard.note(mailbox, &free, &refused)?;
     Ok(free.into_iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder renamed right after `forget` asks the log which mail it holds.
+    #[test]
+    fn a_forgotten_place_has_its_notes_in_the_log_whoever_still_holds_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (email, root) = ("forgotten@x.test", tmp.path());
+        let archive = Archive::create(&app_dir(), root, email, &super::super::seal::new_code()).unwrap();
+        begin(root, email, |_, _| true).unwrap();
+        let path = |uid| root.join(email).join("INBOX/cur").join(maildir::mirror_filename(uid, &[]));
+        std::fs::create_dir_all(path(1).parent().unwrap()).unwrap();
+        put(&path(1), b"Subject: one\r\n\r\n", crate::fsx::write_atomic).unwrap();
+        let writing = place_of(&path(1)).unwrap().unwrap();
+        let logged = || archive.records().unwrap().kept.len();
+        assert_eq!(logged(), 0, "a run notes in batches");
+
+        forget(email);
+        assert_eq!(logged(), 1);
+        writing.note([Event::Saved { mail: Archive::describe("INBOX", 2, b"two", None) }]).unwrap();
+        assert_eq!(logged(), 2, "a write that still held the place");
+    }
 }

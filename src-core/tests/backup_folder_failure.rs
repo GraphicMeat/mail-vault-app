@@ -67,7 +67,7 @@ async fn run(server: &MockImap, root: &Path) -> (Result<BackupResult, String>, V
         on_progress: Arc::new(move |p| sink.lock().unwrap().push(p)),
         pulse: Arc::new(|| {}),
         apply_flags: Arc::new(|_, _| Ok(Default::default())),
-        custody_behind: Arc::new(|_, _| Ok(Default::default())),
+        custody_behind: Arc::new(|_, _| Ok(Default::default())), follow_numbering: Arc::new(|_, _| Ok(())),
         limit: None,
     };
     let result = backup::run_imap_account(ctx).await;

@@ -372,6 +372,42 @@ pub(crate) fn failed_connection_test(error: &str, code: Option<&str>, host: &str
     })
 }
 
+/// Writes an export under a name of its own beside `dest` and puts it in place
+/// when it is whole, so a full disk or a crash never costs the file it was to
+/// replace. Where nothing else may be made beside `dest` (a sandbox grants the
+/// picked file alone), it is written in place.
+pub(crate) fn write_export<T>(dest: &std::path::Path, write: impl FnOnce(&mut std::fs::File) -> Result<T, String>) -> Result<T, String> {
+    let failed = |e: std::io::Error| format!("Failed to write {}: {e}", dest.display());
+    let mut name = std::ffi::OsString::from(".");
+    name.push(dest.file_name().unwrap_or_default());
+    name.push(".part");
+    let part = dest.with_file_name(name);
+    let Ok(mut file) = std::fs::File::create(&part) else {
+        return write(&mut std::fs::File::create(dest).map_err(failed)?);
+    };
+    let done = write(&mut file).and_then(|done| file.sync_all().map(|()| done).map_err(failed));
+    drop(file);
+    let done = done.and_then(|done| std::fs::rename(&part, dest).map(|()| done).map_err(failed));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done
+}
+
+/// The bytes of a message an export listed (`message_store::info_files_at`).
+/// `None`: it was deleted since. A flag change meanwhile renamed it.
+pub(crate) fn read_listed(mailbox_dir: &std::path::Path, name: &str, path: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
+    use mailvault_core::message_store::{info_files_at, uid_in_name};
+    match std::fs::read(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let uid = uid_in_name(name);
+            let now = info_files_at(mailbox_dir).find(|(other, _)| other == name || (uid.is_some() && uid_in_name(other) == uid));
+            now.map(|(_, path)| std::fs::read(path)).transpose()
+        }
+        read => read.map(Some),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

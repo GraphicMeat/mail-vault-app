@@ -6,7 +6,7 @@ For an account in archive mode (`BackupPlan`, [processes](processes.md)) that tu
 
 **One lock.** `records::drive` is the only way a mail in the backup folder is written, replaced, renamed or deleted, and it asks `Records` first. An account without records gets the plain file operation. `tests/unit/recordsLock.test.js` fails when code changes the backup folder without it. Damaged records keep the lock shut. The lock and the check do not need Premium; only starting and keeping on does.
 
-**What a write costs.** Lines go to disk in batches; an app that is killed loses notes, never mail, and `settle` finds and logs those files on the next run. A hash is of the mail's bytes, not of its file name, so a flag that renames the file changes nothing.
+**What a write costs.** In a run, lines go to disk in batches; an app that is killed loses notes, never mail, and `settle` finds and logs those files on the next run. Outside a run each mail is logged at once, and a mark beside the computer's key (`<archive>.unsettled`) asks the next run to settle too. `drive::forget` writes an archive's notes before anyone can open it again. A hash is of the mail's bytes, not of its file name, so a flag that renames the file changes nothing.
 
 **Retention.** Years per account, with exceptions per folder, counted from the end of the year of the mail. The log holds each change; a shorter period does not apply to mail already kept. A hold stops every deletion. Expired mail is listed and deleted only by the user's own step.
 

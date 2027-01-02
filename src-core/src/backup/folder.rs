@@ -494,6 +494,29 @@ pub(super) async fn run(ctx: &BackupRunContext, shared: &Arc<Shared>, mailbox: &
                             }
                         }
                     }
+                    if !ctx.plan.archive {
+                        match follow_numbering(ctx, mailbox, &dir, known, valid, &rows).await {
+                            Ok(false) => {}
+                            Ok(true) => {
+                                settled.clear();
+                                match uids_after_presync(ctx, mailbox).await {
+                                    Ok(uids) => held = uids,
+                                    Err(e) => {
+                                        broken = Some(e);
+                                        break;
+                                    }
+                                }
+                            }
+                            // By uid alone, other messages would pass for these.
+                            Err(e) => {
+                                warn!("backup: {}: numbered anew, not followed: {}", mailbox, e);
+                                out.unlisted = Some(format!("{mailbox} was not backed up: the mail server numbered its emails anew and your saved copies could not be matched to them ({e})"));
+                                tell = None;
+                                queue.clear();
+                                continue;
+                            }
+                        }
+                    }
                     queue = in_order(
                         rows.iter().filter(|r| !held.contains(&r.uid) && !settled.contains(&r.uid) && !in_flight.contains_key(&r.uid)),
                     );
@@ -740,6 +763,40 @@ async fn day_is_spent(ctx: &BackupRunContext, shared: &Shared, messages: usize) 
         return false;
     }
     tokio::task::spawn_blocking(move || limit.check()).await.is_ok_and(|spent| spent.is_some())
+}
+
+/// The vault's copies follow a folder the server numbered anew, and so do the
+/// backup folder's. `listed`: the numbering of the last run's list, for a
+/// folder the app never opened. `true`: the uids here may be others now.
+async fn follow_numbering(ctx: &BackupRunContext, mailbox: &str, dir: &Path, listed: Option<u32>, now: Option<u32>, rows: &[BackupRow]) -> Result<bool, String> {
+    let (Some(was), Some(now)) = (crate::maildir::read_generation(dir).or(listed), now) else { return Ok(false) };
+    if was == now {
+        return Ok(false);
+    }
+    info!("backup: {}: numbered anew by the server ({} to {}), matching the copies", mailbox, was, now);
+    let uids: Arc<Vec<u32>> = Arc::new(rows.iter().map(|r| r.uid).collect());
+    let (validity, found) = ctx
+        .archive_ctx
+        .pool
+        .run_read(&ctx.account, false, |mut session| {
+            let (path, uids) = (mailbox.to_string(), Arc::clone(&uids));
+            async move {
+                let got = imap::bounded("Message-IDs", LIST_WAIT, abd_cmds::message_ids_in_generation(&mut session, &path, &uids)).await?;
+                Ok((got, session, Some(path)))
+            }
+        })
+        .await?;
+    if validity != Some(now) {
+        return Err(VALIDITY_CHANGED.to_string());
+    }
+    let ids = found.into_iter().filter_map(|(uid, id)| Some((id?, uid))).collect();
+    let (follow, name) = (Arc::clone(&ctx.follow_numbering), mailbox.to_string());
+    tokio::task::spawn_blocking(move || follow(&name, &Renumbered { was, now, ids })).await.map_err(|e| format!("numbering panicked: {e}"))??;
+    if let Some(root) = ctx.live_mirror().map(PathBuf::from) {
+        let cur = crate::maildir::mirror_cur(&root, &ctx.account.email, mailbox)?;
+        ctx.on_drive("numbering", move |_| plan::settle_generation(&root, &cur, Some(was), now)).await?.transpose()?;
+    }
+    Ok(true)
 }
 
 // ── Listing and comparing, beside the download ──────────────────────────────
@@ -1131,8 +1188,7 @@ async fn settle_size(ctx: &BackupRunContext, shared: &Shared, mailbox: &str, val
             // the only copy of another message.
             let id = crate::maildir::message_id_in(&raw);
             if sealed.is_none() && !raw.starts_with(&held) && (id.is_none() || id != crate::maildir::message_id_in(&held)) {
-                warn!("backup: {}: UID {} holds another message, left alone", mailbox, want.uid);
-                return Ok(None);
+                return Err(format!("An email in {mailbox} was not saved: another email is saved under its number ({})", want.uid));
             }
         }
     }

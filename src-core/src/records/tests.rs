@@ -1,9 +1,9 @@
 use super::export::Filter;
 use super::*;
 
-const EMAIL: &str = "a@x.test";
-
 struct Fixture {
+    /// Its own for each test: `drive` keeps the archives it writes to by address.
+    email: String,
     _tmp: tempfile::TempDir,
     app: PathBuf,
     root: PathBuf,
@@ -14,21 +14,23 @@ fn fixture() -> Fixture {
     let tmp = tempfile::tempdir().unwrap();
     let (app, root) = (tmp.path().join("app"), tmp.path().join("drive"));
     fs::create_dir_all(&root).unwrap();
-    Fixture { app, root, code: seal::new_code(), _tmp: tmp }
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let email = format!("a{}@x.test", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    Fixture { email, app, root, code: seal::new_code(), _tmp: tmp }
 }
 
 impl Fixture {
     fn create(&self) -> Archive {
-        Archive::create(&self.app, &self.root, EMAIL, &self.code).unwrap()
+        Archive::create(&self.app, &self.root, &self.email, &self.code).unwrap()
     }
     fn open(&self) -> Archive {
-        Archive::find(&self.app, &self.root, EMAIL).unwrap().unwrap()
+        Archive::find(&self.app, &self.root, &self.email).unwrap().unwrap()
     }
     fn log(&self) -> PathBuf {
-        self.root.join(DIR).join(EMAIL).join(LOG)
+        self.root.join(DIR).join(&self.email).join(LOG)
     }
     fn path(&self, folder: &str, uid: u32) -> PathBuf {
-        self.root.join(EMAIL).join(folder).join("cur").join(crate::maildir::mirror_filename(uid, &["seen".into()]))
+        self.root.join(&self.email).join(folder).join("cur").join(crate::maildir::mirror_filename(uid, &["seen".into()]))
     }
     fn put(&self, folder: &str, uid: u32, raw: &[u8]) -> Mail {
         let path = self.path(folder, uid);
@@ -60,10 +62,10 @@ fn edit(path: &Path, change: impl FnOnce(String) -> String) {
 #[test]
 fn an_untouched_archive_proves_everything_and_the_code_proves_the_seals() {
     let f = fixture();
-    assert!(!exists(&f.root, EMAIL) && Archive::find(&f.app, &f.root, EMAIL).unwrap().is_none());
+    assert!(!exists(&f.root, &f.email) && Archive::find(&f.app, &f.root, &f.email).unwrap().is_none());
     f.three();
-    assert!(exists(&f.root, EMAIL));
-    assert_eq!(Archive::create(&f.app, &f.root, EMAIL, &f.code).err().unwrap(), E_EXISTS);
+    assert!(exists(&f.root, &f.email));
+    assert_eq!(Archive::create(&f.app, &f.root, &f.email, &f.code).err().unwrap(), E_EXISTS);
 
     let report = f.check(false);
     assert!(report.ok(), "{report:?}");
@@ -94,7 +96,7 @@ fn each_way_to_tamper_with_a_file_is_named() {
 fn flags_rename_a_file_and_change_nothing() {
     let f = fixture();
     f.three();
-    fs::rename(f.path("INBOX", 1), f.root.join(EMAIL).join("INBOX/cur").join(crate::maildir::mirror_filename(1, &[]))).unwrap();
+    fs::rename(f.path("INBOX", 1), f.root.join(&f.email).join("INBOX/cur").join(crate::maildir::mirror_filename(1, &[]))).unwrap();
     assert!(f.check(false).ok());
 }
 
@@ -227,13 +229,13 @@ fn the_lock_stays_shut_when_the_records_are_damaged() {
     f.three();
     assert!(Guard::load(&f.app, &f.root, "other@x.test").unwrap().refuses("INBOX", 1).is_none());
     for name in [META, LOG] {
-        let path = f.root.join(DIR).join(EMAIL).join(name);
+        let path = f.root.join(DIR).join(&f.email).join(name);
         let text = fs::read(&path).unwrap();
         fs::remove_file(&path).unwrap();
-        assert!(Guard::load(&f.app, &f.root, EMAIL).is_err(), "{name}");
+        assert!(Guard::load(&f.app, &f.root, &f.email).is_err(), "{name}");
         fs::write(&path, text).unwrap();
     }
-    assert!(Guard::load(&f.app, &f.root, EMAIL).is_ok());
+    assert!(Guard::load(&f.app, &f.root, &f.email).is_ok());
 }
 
 #[test]
@@ -241,7 +243,7 @@ fn a_moved_folder_takes_its_mail_and_period_along() {
     let f = fixture();
     let archive = f.three();
     archive.append(&[Event::Period { folder: Some("INBOX".into()), years: Some(20) }, Event::Moved { folder: "INBOX".into(), to: "INBOX (7)".into() }]).unwrap();
-    fs::rename(f.root.join(EMAIL).join("INBOX"), f.root.join(EMAIL).join("INBOX (7)")).unwrap();
+    fs::rename(f.root.join(&f.email).join("INBOX"), f.root.join(&f.email).join("INBOX (7)")).unwrap();
     assert!(f.check(false).ok());
     assert!(Records::of(&archive.read().unwrap()).refuses("INBOX (7)", 3, today()).is_some());
 }
@@ -327,8 +329,8 @@ fn a_key_somebody_else_put_on_the_drive_is_not_used() {
     let mut archive = f.three();
     archive.set_password("geheim", &seal::new_code()).unwrap();
     let mine = archive.meta.public_key.clone().unwrap();
-    let other = keys::generate(EMAIL, "x", "y").unwrap().public;
-    edit(&f.root.join(DIR).join(EMAIL).join(META), |t| t.replace(&serde_json::to_string(&mine).unwrap(), &serde_json::to_string(&other).unwrap()));
+    let other = keys::generate(&f.email, "x", "y").unwrap().public;
+    edit(&f.root.join(DIR).join(&f.email).join(META), |t| t.replace(&serde_json::to_string(&mine).unwrap(), &serde_json::to_string(&other).unwrap()));
     assert_eq!(f.open().mail_lock().err().unwrap(), E_FILES);
 }
 
@@ -381,10 +383,10 @@ fn an_export_refuses_a_changed_mail() {
 
 /// An account whose records the backup itself finds, as in the app.
 fn on_drive() -> Fixture {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap().join("drive");
-    fs::create_dir_all(&root).unwrap();
-    Fixture { app: drive::app_dir(), root, code: seal::new_code(), _tmp: tmp }
+    let mut f = fixture();
+    f.root = f.root.canonicalize().unwrap();
+    f.app = drive::app_dir();
+    f
 }
 
 fn put_plain(path: &Path, raw: &[u8]) {
@@ -397,13 +399,13 @@ fn what_a_backup_writes_is_logged_and_proved_with_and_without_a_password() {
     let f = on_drive();
     // Without records: the file and nothing else.
     put_plain(&f.path("INBOX", 1), &mail(1, 2019));
-    assert!(!exists(&f.root, EMAIL));
+    assert!(!exists(&f.root, &f.email));
 
     f.create();
-    assert!(drive::begin(&f.root, EMAIL, |_, _| true).unwrap());
+    assert!(drive::begin(&f.root, &f.email, |_, _| true).unwrap());
     put_plain(&f.path("INBOX", 2), &mail(2, 2020));
     put_plain(&f.path("Sent/2020", 7), &mail(7, 2020));
-    drive::end(&f.root, EMAIL, 2, 0, None).unwrap();
+    drive::end(&f.root, &f.email, 2, 0, None).unwrap();
     let records = f.open().records().unwrap();
     let found = |folder: &str, uid| records.kept.get(&(folder.to_string(), uid)).map(|k| k.found);
     assert_eq!((found("INBOX", 1), found("INBOX", 2), found("Sent/2020", 7)), (Some(true), Some(false), Some(false)));
@@ -413,9 +415,9 @@ fn what_a_backup_writes_is_logged_and_proved_with_and_without_a_password() {
     // A password: old mail is encrypted when the next run begins, new mail as it is written.
     let code = seal::new_code();
     f.open().set_password("geheim", &code).unwrap();
-    drive::begin(&f.root, EMAIL, |_, _| true).unwrap();
+    drive::begin(&f.root, &f.email, |_, _| true).unwrap();
     put_plain(&f.path("INBOX", 3), &mail(3, 2021));
-    drive::end(&f.root, EMAIL, 1, 0, None).unwrap();
+    drive::end(&f.root, &f.email, 1, 0, None).unwrap();
     for (folder, uid) in [("INBOX", 1), ("INBOX", 2), ("Sent/2020", 7), ("INBOX", 3)] {
         let path = f.path(folder, uid);
         let year = [2019, 2020, 2021].into_iter().find(|y| drive::mail_hash(&fs::read(&path).unwrap()) == sha256(&mail(uid, *y))).unwrap();
@@ -443,16 +445,45 @@ fn what_a_backup_writes_is_logged_and_proved_with_and_without_a_password() {
 fn a_backup_that_was_killed_is_made_good_by_the_next() {
     let f = on_drive();
     f.create();
-    drive::begin(&f.root, EMAIL, |_, _| true).unwrap();
+    drive::begin(&f.root, &f.email, |_, _| true).unwrap();
     // Written, and the app was gone before the log heard of it.
     let path = f.path("INBOX", 4);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, mail(4, 2022)).unwrap();
     assert!(!f.check(false).ok());
-    drive::begin(&f.root, EMAIL, |_, _| true).unwrap();
-    drive::end(&f.root, EMAIL, 0, 0, None).unwrap();
+    drive::begin(&f.root, &f.email, |_, _| true).unwrap();
+    drive::end(&f.root, &f.email, 0, 0, None).unwrap();
     assert!(f.check(true).ok());
     assert!(f.open().records().unwrap().kept.contains_key(&("INBOX".to_string(), 4)));
+}
+
+#[test]
+fn a_mail_copied_outside_a_run_is_in_the_log_at_once() {
+    let f = on_drive();
+    f.create();
+    put_plain(&f.path("INBOX", 1), &mail(1, 2026));
+    let report = f.check(false);
+    assert!(report.ok(), "{report:?}");
+}
+
+#[test]
+fn a_copy_outside_a_run_that_was_killed_is_made_good_by_the_next_run() {
+    let f = on_drive();
+    let archive = f.create();
+    drive::settle(&f.root, &f.email, |_, _| true).unwrap();
+    assert!(archive.records().unwrap().settled);
+    put_plain(&f.path("INBOX", 1), &mail(1, 2026));
+    // The next one was written, and the app was gone before the log heard of it.
+    f.put("INBOX", 2, &mail(2, 2026));
+    drive::begin(&f.root, &f.email, |_, _| true).unwrap();
+    drive::end(&f.root, &f.email, 0, 0, None).unwrap();
+    assert!(f.check(false).ok());
+
+    // Nothing was written since: a file somebody slips in stays a stranger.
+    f.put("INBOX", 3, b"slipped in");
+    drive::begin(&f.root, &f.email, |_, _| true).unwrap();
+    drive::end(&f.root, &f.email, 0, 0, None).unwrap();
+    assert_eq!(f.check(false).unknown.len(), 1);
 }
 
 #[test]
@@ -488,7 +519,7 @@ fn the_log_follows_every_rename() {
     let to = f.path("Work", 9);
     fs::rename(f.path("Work", 1), &to).unwrap();
     drive::renamed(&f.path("Work", 1), &to).unwrap();
-    let base = f.root.join(EMAIL);
+    let base = f.root.join(&f.email);
     fs::rename(base.join("Work"), base.join("Job")).unwrap();
     drive::folder_moved(&base.join("Work"), &base.join("Job")).unwrap();
     let mut held: Vec<_> = archive.records().unwrap().kept.keys().cloned().collect();
@@ -498,7 +529,7 @@ fn the_log_follows_every_rename() {
 
     // Renamed with nobody telling: the next look finds the same mail under the new name.
     fs::rename(f.path("Workshop", 3), f.path("Workshop", 4)).unwrap();
-    drive::settle(&f.root, EMAIL, |_, _| true).unwrap();
+    drive::settle(&f.root, &f.email, |_, _| true).unwrap();
     let report = f.check(true);
     assert!(report.ok(), "{report:?}");
 }
@@ -511,7 +542,7 @@ fn the_lock_answers_every_deletion_and_writes_it_down() {
     let this_year = today().year();
     put_plain(&f.path("INBOX", 2), &mail(2, this_year));
     let may = |uids: &[u32], never| {
-        let mut may: Vec<u32> = drive::may_delete(&f.root, EMAIL, "INBOX", uids, never).unwrap().into_iter().collect();
+        let mut may: Vec<u32> = drive::may_delete(&f.root, &f.email, "INBOX", uids, never).unwrap().into_iter().collect();
         may.sort();
         may
     };
@@ -522,6 +553,6 @@ fn the_lock_answers_every_deletion_and_writes_it_down() {
     assert_eq!(may(&[1, 2], false), [1]);
     let refused = archive.read().unwrap().lines.iter().filter(|l| matches!(l.event, Event::Refused { .. })).count();
     assert_eq!(refused, 3);
-    fs::write(f.root.join(DIR).join(EMAIL).join(META), b"{").unwrap();
-    assert_eq!(drive::may_delete(&f.root, EMAIL, "INBOX", &[2], false).unwrap_err(), E_FILES);
+    fs::write(f.root.join(DIR).join(&f.email).join(META), b"{").unwrap();
+    assert_eq!(drive::may_delete(&f.root, &f.email, "INBOX", &[2], false).unwrap_err(), E_FILES);
 }

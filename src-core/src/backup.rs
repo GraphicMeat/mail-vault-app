@@ -375,6 +375,15 @@ impl RunCounters {
 /// - `account_id`/`account`: the existing archive implementation receives
 ///   the resolved typed config. `account_json` is a retained compatibility
 ///   field for older context builders and is not read by these runners.
+/// What `BackupRunContext::follow_numbering` goes by.
+pub struct Renumbered {
+    /// The numbering of the vault's copies.
+    pub was: u32,
+    pub now: u32,
+    /// Every message of the folder on the server: Message-ID to uid.
+    pub ids: std::collections::HashMap<String, u32>,
+}
+
 #[derive(Clone)]
 pub struct BackupRunContext {
     pub account_id: String,
@@ -412,6 +421,11 @@ pub struct BackupRunContext {
     /// The uids of these changes whose custody entry says something else:
     /// `custody::entries::flags_behind`, one hold of the store per call.
     pub custody_behind: Arc<dyn Fn(&str, &[FlagChange]) -> Result<HashSet<u32>, String> + Send + Sync>,
+    /// The server numbered a mailbox anew: files the vault's copies under their
+    /// new uids and sets aside what it no longer has
+    /// (`message_store::repair_generation`), custody with them. `Ok` only when
+    /// the vault's folder is numbered by `Renumbered::now` afterwards.
+    pub follow_numbering: Arc<dyn Fn(&str, &Renumbered) -> Result<(), String> + Send + Sync>,
     /// The user's daily download limit for this account, or `None` to run
     /// without one. A backup is background work: it looks at the allowance
     /// before it lists anything and every `check_every` messages after, and
@@ -2631,6 +2645,11 @@ pub fn presync_folder(reg: &VaultRegistry, root: &Path, account_id: &str, email:
     vault_uids_after_presync_at(reg, account_id, mailbox, &cur, Some(mirror_root), Some(&mirror), &Steps::UNWATCHED).map(|_| ())
 }
 
+/// `plan::start_afresh`, for a Graph/IMAP switch.
+pub fn start_archive_afresh(root: &Path, email: &str) -> Result<bool, String> {
+    plan::start_afresh(root, email).map_err(|e| plan::in_words(&e))
+}
+
 /// The folder's rehome ledger replayed onto its backup folder now, rather
 /// than at the next backup run's pre-sync.
 pub fn replay_folder(root: &Path, account_id: &str, email: &str, mailbox: &str, mirror_root: &Path) -> Result<(), String> {
@@ -4027,7 +4046,7 @@ mod tests {
             mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
             skip_folders: 0, mailbox_concurrency: 1, message_concurrency: 5, limit: None, watch: Default::default(),
             plan: Default::default(), custody_forget: Arc::new(|_, _| {}),
-            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())),
+            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())), follow_numbering: Arc::new(|_, _| Ok(())),
             archive_ctx: Arc::new(ArchiveCtx {
                 root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
                 gate: Arc::new(|work| work()), registry: Arc::new(VaultRegistry::open(app.path(), vault.path())),
@@ -4083,7 +4102,7 @@ mod tests {
             mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
             skip_folders: 0, mailbox_concurrency: 1, message_concurrency: 5, limit: None, watch: Default::default(),
             plan: Default::default(), custody_forget: Arc::new(|_, _| {}),
-            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())),
+            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())), follow_numbering: Arc::new(|_, _| Ok(())),
             archive_ctx: Arc::new(ArchiveCtx {
                 root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
                 gate: Arc::new(|work| work()), registry: Arc::new(VaultRegistry::open(app.path(), vault.path())),
@@ -4207,7 +4226,7 @@ mod tests {
             watch: Arc::new(RunWatch { patience, ..Default::default() }),
             plan: Default::default(), custody_forget: Arc::new(|_, _| {}),
             on_progress: Arc::new(move |p| sink.lock().unwrap().push(p)), pulse: Arc::new(|| {}),
-            apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())),
+            apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())), follow_numbering: Arc::new(|_, _| Ok(())),
             archive_ctx: Arc::new(ArchiveCtx {
                 root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
                 gate: Arc::new(|work| work()), registry: Arc::new(VaultRegistry::open(app.path(), vault.path())),

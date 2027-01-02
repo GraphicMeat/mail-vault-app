@@ -169,6 +169,7 @@ it('incomplete ZIP import does not publish metadata or settings and never repeat
   expect(fsFiles[ACCOUNTS_PATH]).toBe(before);
   expect(settingsWrites).not.toHaveBeenCalled();
   expect(window.alert.mock.calls[0][0]).toMatch(/incomplete/i);
+  expect(window.alert.mock.calls[0][0]).not.toContain('nothing in your vault');
 });
 
 it('incomplete existing-account-only ZIP still blocks settings and success', async () => {
@@ -184,6 +185,7 @@ it('incomplete existing-account-only ZIP still blocks settings and success', asy
   expect(sendMock.mock.calls.filter(([cmd]) => cmd === 'accounts.put')).toHaveLength(0);
   expect(settingsWrites).not.toHaveBeenCalled();
   expect(window.alert.mock.calls[0][0]).toMatch(/incomplete/i);
+  expect(window.alert.mock.calls[0][0]).not.toContain('nothing in your vault');
 });
 
 it('complete existing-account-only ZIP restores settings without metadata completion', async () => {
@@ -237,4 +239,25 @@ it('says how many MBOX messages the folder already had', async () => {
   const msg = window.alert.mock.calls.map((c) => c[0]).join('\n');
   expect(msg).toContain('2 email(s) are now in your vault');
   expect(msg).toContain('3 email(s) were already in this folder and were skipped.');
+});
+
+it('a ZIP import says how many emails were already here', async () => {
+  sendMock.mockImplementation((cmd, args) => cmd === 'import_backup'
+    ? Promise.resolve({ emailCount: 1, accountCount: 1, newAccounts: [], settingsJson: null, skippedCount: 4, complete: true, importIntentId: 'finished' })
+    : sendDefault(cmd, args));
+  render(<BackupRestore />);
+  fireEvent.click(screen.getByRole('button', { name: /Import Backup/i }));
+  await waitFor(() => expect(window.alert).toHaveBeenCalled(), { timeout: 3000 });
+  expect(window.alert.mock.calls[0][0]).toContain('4 email(s) were already in your vault');
+});
+
+it.each([['export_backup', /Export Backup/i], ['export_mbox_all', /Export MBOX/i]])('%s says what could not be read', async (method, button) => {
+  sendMock.mockImplementation((cmd, args) => cmd === method
+    ? Promise.resolve({ emailCount: 5, accountCount: 1, failedCount: 2 })
+    : sendDefault(cmd, args));
+  render(<BackupRestore />);
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  if (method === 'export_backup') fireEvent.click(await screen.findByRole('button', { name: /Choose a location/i }));
+  await waitFor(() => expect(window.alert).toHaveBeenCalled(), { timeout: 3000 });
+  expect(window.alert.mock.calls[0][0]).toContain('2 email(s) or folder(s) could not be read and are not in the file.');
 });

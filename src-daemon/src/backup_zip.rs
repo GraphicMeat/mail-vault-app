@@ -34,6 +34,7 @@
 //! a file effect may already have occurred.
 
 use crate::handlers::common;
+use crate::mbox::{Dedupe, ImportSink, Put};
 use crate::account_lifecycle::{AccountStamp, ImportTargetReservation, ImportTargetStamp, OperationPermit};
 use crate::account_workflows::AccountWriteScope;
 use crate::state::DaemonState;
@@ -77,6 +78,9 @@ pub struct ExportResult {
     pub email_count: u32,
     #[serde(rename = "accountCount")]
     pub account_count: u32,
+    /// Messages and folders that could not be read: not in the file.
+    #[serde(rename = "failedCount")]
+    pub failed_count: u32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -96,6 +100,9 @@ pub struct ImportResult {
     pub settings_json: Option<String>,
     #[serde(rename = "importIntentId")]
     pub import_intent_id: String,
+    /// Messages the account already had: not written again.
+    #[serde(rename = "skippedCount")]
+    pub skipped_count: u32,
     pub complete: bool,
 }
 
@@ -222,17 +229,31 @@ pub fn export(
 
     let maildir_base = root.join("Maildir");
 
-    let file = std::fs::File::create(&dest_path).map_err(|e| format!("Failed to create ZIP file: {}", e))?;
+    let result = common::write_export(&dest_path, |file| write_zip(file, &maildir_base, &id_to_email, manifest_accounts, settings, archived_only, emit))?;
+    info!("Backup exported: {} emails from {} accounts to {}, {} not readable", result.email_count, result.account_count, dest_path.display(), result.failed_count);
+    Ok(result)
+}
+
+fn write_zip(
+    file: &mut std::fs::File,
+    maildir_base: &std::path::Path,
+    id_to_email: &HashMap<String, String>,
+    manifest_accounts: Vec<BackupAccount>,
+    settings: Option<Value>,
+    archived_only: bool,
+    emit: impl Fn(&str, Value),
+) -> Result<ExportResult, String> {
     let mut zip = zip::ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
     let mut email_count: u32 = 0;
     let mut account_count: u32 = 0;
+    let mut failed_count: u32 = 0;
 
     // Count total files first for progress tracking.
     let mut total_files: u32 = 0;
     if maildir_base.exists() {
-        if let Ok(account_dirs) = std::fs::read_dir(&maildir_base) {
+        if let Ok(account_dirs) = std::fs::read_dir(maildir_base) {
             for account_dir in account_dirs.flatten() {
                 if !account_dir.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
                     continue;
@@ -270,7 +291,8 @@ pub fn export(
     );
 
     if maildir_base.exists() {
-        if let Ok(account_dirs) = std::fs::read_dir(&maildir_base) {
+        let account_dirs = std::fs::read_dir(maildir_base).map_err(|e| format!("Failed to read the mail folder: {e}"))?;
+        {
             for account_dir in account_dirs.flatten() {
                 if !account_dir.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
                     continue;
@@ -286,7 +308,9 @@ pub fn export(
 
                 let mut account_has_emails = false;
 
-                if let Ok(mailbox_dirs) = std::fs::read_dir(account_dir.path()) {
+                let mailbox_dirs = std::fs::read_dir(account_dir.path());
+                failed_count += u32::from(mailbox_dirs.is_err());
+                if let Ok(mailbox_dirs) = mailbox_dirs {
                     for mailbox_dir in mailbox_dirs.flatten() {
                         if !mailbox_dir.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
                             continue;
@@ -305,10 +329,12 @@ pub fn export(
 
                             let zip_path = format!("mailvault-backup/emails/{}/{}/{}", email_addr, mailbox_name, filename);
 
-                            let content = match std::fs::read(&path) {
-                                Ok(c) => c,
+                            let content = match common::read_listed(&mailbox_dir.path(), &filename, &path) {
+                                Ok(Some(c)) => c,
+                                Ok(None) => continue,
                                 Err(e) => {
                                     warn!("Failed to read {}: {}", path.display(), e);
+                                    failed_count += 1;
                                     continue;
                                 }
                             };
@@ -352,9 +378,14 @@ pub fn export(
         serde_json::json!({"total": total_files, "completed": email_count, "active": false}),
     );
 
-    info!("Backup exported: {} emails from {} accounts to {}", email_count, account_count, dest_path.display());
+    Ok(ExportResult { email_count, account_count, failed_count })
+}
 
-    Ok(ExportResult { email_count, account_count })
+/// What became of a ZIP entry under its own number.
+enum Wrote {
+    Yes,
+    /// A message has the number already, this one or another.
+    Taken,
 }
 
 /// A path segment that is empty or only dots (`.`, `..`, `...`) is a
@@ -488,6 +519,10 @@ pub fn import(
 
     let mut complete = true;
     let mut had_effect = false;
+    let mut skipped_count: u32 = 0;
+    let mut listed = std::collections::HashSet::new();
+    // Per account, for mail whose number another message has here.
+    let mut sinks = HashMap::<String, ImportSink>::new();
     for i in 0..archive.len() {
         let mut entry = match archive.by_index(i) {
             Ok(entry) => entry,
@@ -574,6 +609,13 @@ pub fn import(
         // this platform's own info separator before it ever touches disk.
         let filename_owned = mailvault_core::maildir::respell_for_platform(filename);
 
+        // One listing per folder, outside its lock (a registry listing takes it).
+        if listed.insert((safe_account_id.clone(), safe_mailbox.clone())) {
+            if let Ok(root) = common::vault_root(state) {
+                state.vault_registry.files(&root, &safe_account_id, &safe_mailbox);
+            }
+        }
+
         // Decision 10: the gate is re-acquired here, inside the loop, once
         // per file, never once around the whole extraction. A refusal
         // (e.g. the vault closing mid-import for a move) stops the loop
@@ -594,17 +636,22 @@ pub fn import(
             complete = false;
             break;
         }};
-        let wrote = match common::with_mailbox_write(state, &safe_account_id, &safe_mailbox, |root| -> Result<bool, String> {
+        let wrote = match common::with_mailbox_write(state, &safe_account_id, &safe_mailbox, |root| -> Result<Wrote, String> {
             // The directory named as is: `safe_mailbox` keeps a `.` or `..`
             // that `message_store::mailbox_dir` would rename.
             let folder = message_store::mailbox_dir_at(&root.join("Maildir"), &safe_account_id, &safe_mailbox);
             message_store::create_messages_dir_at(&folder).map_err(|e| format!("Failed to create directory: {}", e))?;
             let dest_path = message_store::entry_path_at(&folder, &filename_owned);
-            if dest_path.exists() {
-                info!("Skipping existing file: {:?}", dest_path);
-                return Ok(false);
-            }
             let uid = message_store::uid_in_name(&filename_owned);
+            // The registry answers where it holds the folder, else the disk.
+            let held = |uid| match state.vault_registry.known(&safe_account_id, &safe_mailbox, uid) {
+                Some(row) => row.is_some(),
+                None => message_store::named_uids_at(&folder).any(|named| named == uid),
+            };
+            let taken = dest_path.exists() || uid.is_some_and(held);
+            if taken {
+                return Ok(Wrote::Taken);
+            }
             #[cfg(test)]
             import_write_pause(state);
             state.zip_intents.mark_effect(&attempt.id);
@@ -619,7 +666,7 @@ pub fn import(
             if let Some(uid) = uid {
                 state.vault_registry.upsert(&safe_account_id, &safe_mailbox, uid, &dest_path);
             }
-            Ok(true)
+            Ok(Wrote::Yes)
         }) {
             Ok(w) => w,
             Err(e) => {
@@ -629,6 +676,32 @@ pub fn import(
             }
         };
 
+        // The number is only ever this vault's: another computer's import, or a
+        // server that numbered the folder anew, gives it to another message.
+        // That one comes in under a number of its own.
+        let wrote = match wrote {
+            Wrote::Yes => true,
+            Wrote::Taken => {
+                let sink = match sinks.entry(safe_account_id.clone()) {
+                    std::collections::hash_map::Entry::Occupied(sink) => sink.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(free) => free.insert(ImportSink::new(state, &safe_account_id)?),
+                };
+                state.zip_intents.mark_effect(&attempt.id);
+                had_effect = true;
+                match sink.put(&safe_mailbox, &safe_mailbox, &content, &message_store::flags_in_name(&filename_owned), Dedupe::Body) {
+                    Put::Imported => true,
+                    Put::Skipped => {
+                        skipped_count += 1;
+                        false
+                    }
+                    Put::Failed | Put::Stop => {
+                        warn!("import_backup: a message could not be written, stopping the import early");
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+        };
         if wrote {
             email_count += 1;
             emit(
@@ -660,6 +733,7 @@ pub fn import(
         new_accounts,
         settings_json,
         import_intent_id: attempt.id.clone(),
+        skipped_count,
         complete,
     })
 }
@@ -1267,10 +1341,62 @@ mod tests {
             &manifest_for(vec![BackupAccount { email: "known@test.com".into(), imap_server: None, smtp_server: None }]),
         );
         let existing = vec![AccountsJsonEntry { id: "acct-known".into(), email: Some("known@test.com".into()), imap_server: None, smtp_server: None, created_at: None }];
-        seed_file(v.path(), "acct-known", "INBOX", 1, &["A"], b"already there");
+        seed_file(v.path(), "acct-known", "INBOX", 1, &["A"], b"body");
 
         let result = import_fixture(&s, zip_path, existing, |_, _| {}).unwrap();
-        assert_eq!(result.email_count, 0, "an existing file is skipped, not overwritten or double-counted");
+        assert_eq!((result.email_count, result.skipped_count), (0, 1), "an existing file is skipped, not overwritten or double-counted");
+    }
+
+    /// Two computers that each imported an MBOX number their first message
+    /// alike, and a server that numbers a folder anew does the same.
+    #[test]
+    fn import_gives_another_message_under_a_taken_number_one_of_its_own() {
+        use mailvault_core::message_store;
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        let mail = |id: &str| format!("Message-ID: <{id}@x>\r\nSubject: {id}\r\n\r\n{id}").into_bytes();
+        for zipped in [format!("5{p}A.eml"), format!("5{p}AS.eml")] {
+            let (v, s) = state(true);
+            seed_file(v.path(), "acct-known", "INBOX", 5, &["A"], &mail("held"));
+            let dir = tempfile::tempdir().unwrap();
+            let (here, other) = (mail("held"), mail("zipped"));
+            let zip_path = build_zip(
+                dir.path(),
+                "in.zip",
+                &[
+                    (format!("mailvault-backup/emails/known@test.com/INBOX/{zipped}").as_str(), other.as_slice()),
+                    (format!("mailvault-backup/emails/known@test.com/INBOX/5{p}AF.eml").as_str(), here.as_slice()),
+                ],
+                &manifest_for(vec![BackupAccount { email: "known@test.com".into(), imap_server: None, smtp_server: None }]),
+            );
+            let existing = || vec![AccountsJsonEntry { id: "acct-known".into(), email: Some("known@test.com".into()), imap_server: None, smtp_server: None, created_at: None }];
+            let held = || message_store::uid_message_ids(v.path(), "acct-known", "INBOX").unwrap().into_iter().map(|(uid, id)| (uid, id.unwrap())).collect::<std::collections::BTreeMap<_, _>>();
+            let expected = [(5, "held@x".to_string()), (mailvault_core::maildir::IMPORT_UID_BASE, "zipped@x".to_string())].into();
+
+            let result = import_fixture(&s, zip_path.clone(), existing(), |_, _| {}).unwrap();
+            assert_eq!((result.email_count, result.skipped_count, result.complete), (1, 1, true));
+            assert_eq!(held(), expected);
+            // The same file again finds both.
+            assert_eq!(import_fixture(&s, zip_path, existing(), |_, _| {}).unwrap().skipped_count, 2);
+            assert_eq!(held(), expected);
+        }
+    }
+
+    #[test]
+    fn an_export_counts_what_it_could_not_read_and_a_failed_one_keeps_the_old_file() {
+        let (v, s) = state(true);
+        seed_file(v.path(), "acct1", "INBOX", 1, &["A"], b"one");
+        // A directory where a message should be: it cannot be read.
+        std::fs::create_dir(mailvault_core::vault_files::cur_path(v.path(), "acct1", "INBOX").join(mailvault_core::vault_files::build_maildir_filename(2, &["A".to_string()]))).unwrap();
+        let entries = vec![AccountsJsonEntry { id: "acct1".into(), email: Some("a@test.com".into()), imap_server: None, smtp_server: None, created_at: None }];
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.zip");
+        let result = export(&s, dest.clone(), &entries, vec![], None, false, |_, _| {}).unwrap();
+        assert_eq!((result.email_count, result.failed_count), (1, 1));
+
+        let whole = std::fs::read(&dest).unwrap();
+        common::write_export(&dest, |file| { file.write_all(b"half").unwrap(); Err::<(), _>("the disk is full".to_string()) }).unwrap_err();
+        assert_eq!(std::fs::read(&dest).unwrap(), whole);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing half written is left");
     }
 
     /// Task 7: a JMAP vault's ZIP export holds `.eml` entries named by each

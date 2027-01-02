@@ -12,6 +12,7 @@ A person who audits the archive asks for each promise and its proof. This table 
 | Complete: a mail from an IMAP, Microsoft or JMAP server is kept byte for byte | src-core/tests/records_proof.rs | imap_mail_is_archived_byte_for_byte, outlook_mail_is_archived_byte_for_byte, jmap_mail_is_archived_byte_for_byte |
 | Complete: each mail a backup writes has its line in the log | src-core/src/records/tests.rs | what_a_backup_writes_is_logged_and_proved_with_and_without_a_password |
 | Complete: a run that was killed is made good by the next one | src-core/src/records/tests.rs | a_backup_that_was_killed_is_made_good_by_the_next, a_write_the_power_cut_loses_nothing_and_is_no_fault |
+| Complete: mail copied outside a run is in the log at once, also when the app is killed between the two | src-core/src/records/tests.rs | a_mail_copied_outside_a_run_is_in_the_log_at_once, a_copy_outside_a_run_that_was_killed_is_made_good_by_the_next_run |
 | Restorable: a restored account holds the same mail | src-core/tests/records_proof.rs | a_restored_account_holds_the_same_mail |
 | Unchanged: an untouched archive passes the check | src-core/src/records/tests.rs | an_untouched_archive_proves_everything_and_the_code_proves_the_seals |
 | Unchanged: a changed, missing, swapped or added file is named | src-core/src/records/tests.rs | each_way_to_tamper_with_a_file_is_named |
@@ -25,6 +26,7 @@ A person who audits the archive asks for each promise and its proof. This table 
 | Log: an outside timestamp is checked against its line | src-core/src/records/stamp.rs | a_services_answer_is_checked_against_the_line_it_is_about |
 | Log: a timestamp service that fails harms nothing | src-daemon/src/handlers/records_tests.rs | a_service_that_answers_nonsense_leaves_the_log_alone |
 | Log: folder renames and moves are written down | src-core/src/records/tests.rs | the_log_follows_every_rename, a_moved_folder_takes_its_mail_and_period_along |
+| Log: a folder rename beside a settings change misses no mail | src-core/src/records/drive.rs | a_forgotten_place_has_its_notes_in_the_log_whoever_still_holds_it |
 | Retention: a period ends with the year and never gets shorter for mail already kept | src-core/src/records/tests.rs | a_period_runs_to_the_end_of_the_year_and_never_gets_shorter_for_mail_already_here |
 | Retention: a hold stops every deletion | src-core/src/records/tests.rs | a_hold_stops_everything_whatever_the_period |
 | Retention: only expired mail can be deleted, and not during a hold | src-daemon/src/handlers/records_tests.rs | only_expired_mail_is_deleted_and_never_during_a_hold |

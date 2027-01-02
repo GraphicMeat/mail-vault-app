@@ -2118,7 +2118,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
         const uid = Math.max(0, ...messages.filter(row => row.accountId === target).map(row => row.uid)) + 1;
         messages.push(makeMessage({ accountId: target, mailbox: 'Archive', uid, from: plain({ name: 'MailVault demo', address: 'demo@mailvault.demo' }), subject: 'Imported sample archive', text: 'This fictional message was restored from the browser demo backup.', vault: true, server: false }, sessionNow));
         emit('import-progress', { total: 1, completed: 1, active: false }); emit('demo:state', { type: 'import' });
-        return { success: true, emailCount: 1, accountCount: 1, newAccounts: [], simulated: true };
+        return { success: true, emailCount: 1, accountCount: 1, newAccounts: [], complete: true, simulated: true };
       }
       case 'export_mbox_all': {
         const rows = messages.filter(row => row.vaultPresent);

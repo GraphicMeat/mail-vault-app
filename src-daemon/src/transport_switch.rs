@@ -256,10 +256,16 @@ async fn retire_blocking(state: &Arc<DaemonState>, scope: &Scope, listing: Optio
 /// With a backup folder, each vault folder is pre-synced with it first, as a
 /// backup run does: a message only the mirror still holds comes into the
 /// vault and is re-filed with the rest, else the mirror would copy it back
-/// under its old number. The re-file is replayed onto the mirror at once.
+/// under its old number. The re-file is replayed onto the mirror at once. An
+/// archive is no mirror: it lives in the backup folder alone, so nothing of it
+/// comes here, and it starts afresh there.
 pub(crate) fn retire(state: &Arc<DaemonState>, scope: &Scope, listing: Option<&Listing>) -> Result<Retired, String> {
     let account_id = scope.account_id.as_str();
     let stamp = state.account_lifecycle.capture(account_id).map_err(|_| "errors.keychainBusy".to_owned())?;
+    let mirror = match scope.mirror.as_deref() {
+        Some(root) if mailvault_core::backup::start_archive_afresh(root, &scope.email)? => None,
+        mirror => mirror,
+    };
     let dirs = vault_dirs(state, account_id)?;
     let cached = daemon_custody::with_conn(state, |c| cached_mailboxes(c, account_id)).unwrap_or_default();
     // The folder each vault directory holds: custody, classifications, the
@@ -277,7 +283,7 @@ pub(crate) fn retire(state: &Arc<DaemonState>, scope: &Scope, listing: Option<&L
     let mut report = Retired::default();
     for name in &names {
         let dir = dir_of.get(name.as_str()).copied();
-        if let (Some(mirror), Some(_)) = (&scope.mirror, dir) {
+        if let (Some(mirror), Some(_)) = (mirror, dir) {
             let root = vault_root(state)?;
             if let Err(e) = mailvault_core::backup::presync_folder(&state.vault_registry, &root, account_id, &scope.email, name, mirror) {
                 warn!("[transport] {account_id}/{name}: backup folder not pre-synced: {e}");
@@ -310,7 +316,7 @@ pub(crate) fn retire(state: &Arc<DaemonState>, scope: &Scope, listing: Option<&L
                 if let Err(e) = daemon_custody::with_conn(state, |c| entries::remap(c, account_id, name, &r.moved, &[])) {
                     warn!("[transport] {account_id}/{name}: custody remap failed: {e}");
                 }
-                if let Some(mirror) = &scope.mirror {
+                if let Some(mirror) = mirror {
                     let replayed = vault_root(state).and_then(|root| mailvault_core::backup::replay_folder(&root, account_id, &scope.email, name, mirror));
                     if let Err(e) = replayed {
                         warn!("[transport] {account_id}/{name}: backup folder not re-filed yet, the next backup does it: {e}");
@@ -434,6 +440,32 @@ mod tests {
         assert_eq!(maildir::read_generation(&message_store::mailbox_dir(root, "acc", "INBOX")), Some(42));
         let cached = daemon_custody::with_conn(&state, |c| cache::load_headers(c, "acc", "INBOX", None, cache::HeaderOrder::Arrival)).unwrap();
         assert!(cached.as_deref().is_none_or(|rows| !rows.contains("a@x")), "cached rows of the Graph numbering are dropped: {cached:?}");
+    }
+
+    /// An account in archive mode keeps its mail in the backup folder alone.
+    #[test]
+    fn a_switch_leaves_an_archive_in_the_backup_folder() {
+        let (vault, state) = st();
+        put(vault.path(), "INBOX", 1, "a@x");
+        let drive = tempfile::tempdir().unwrap();
+        let account = drive.path().join("me@outlook.com");
+        let inbox = account.join("INBOX");
+        fs::create_dir_all(inbox.join("cur")).unwrap();
+        fs::write(account.join(".mailvault-archive.json"), b"{}").unwrap();
+        fs::write(inbox.join(graph_ledger::LEDGER_FILE), r#"{"1":"g-a","2":"g-b"}"#).unwrap();
+        for (uid, id) in [(1, "a@x"), (2, "b@x")] {
+            fs::write(inbox.join("cur").join(message_store::entry_name(uid, &[])), eml(id)).unwrap();
+        }
+        let listing: Listing = [("INBOX".to_string(), Listed { uid_validity: Some(42), ids: [("a@x".to_string(), 2), ("b@x".to_string(), 1)].into() })].into();
+        let scope = Scope { account_id: "acc".into(), email: "me@outlook.com".into(), mirror: Some(drive.path().to_path_buf()) };
+
+        for _ in 0..2 {
+            retire(&state, &scope, Some(&listing)).unwrap();
+            assert_eq!(held(vault.path(), "INBOX"), [(2, "a@x".to_string())].into(), "nothing of the archive came to this computer");
+            // No Graph number is left to pass for one of the server's.
+            assert!(!inbox.join("cur").exists() && !inbox.join(graph_ledger::LEDGER_FILE).exists());
+            assert_eq!(maildir::mirror_file_map(&account.join("INBOX (old)/cur")).len(), 2, "and nothing of it is gone");
+        }
     }
 
     #[test]

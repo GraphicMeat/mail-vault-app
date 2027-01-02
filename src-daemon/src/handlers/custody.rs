@@ -404,33 +404,75 @@ pub(crate) fn repair_generation_for(state: &Arc<DaemonState>, stamp: &AccountSta
         };
         #[cfg(test)] p2_pause(&state.app_dir, "maildir_repair_generation");
         let _permit = state.account_lifecycle.try_commit(std::slice::from_ref(stamp)).map_err(|_| "errors.keychainBusy".to_owned())?;
-        let report = message_store::repair_generation(&mailbox_dir, uid_validity, &id_to_uid, &protected);
-        // A JMAP vault's folder holding Maildir files after a repair that
-        // turned its records back into files: Settings offers to convert them
-        // again (`message_store::LEFTOVER_KEY`). Not after a demotion a damaged
-        // record stopped (`demoted` stays 0): that repair runs again on every
-        // load, and would offer the folder again each time.
-        if report.demoted > 0
-            && message_store::vault_format(root) == message_store::Format::Jmap
-            && message_store::uids_in_format_at(&mailbox_dir, message_store::Format::Maildir).is_ok_and(|left| !left.is_empty())
-        {
-            if let Err(e) = message_store::set_leftover(root, true) {
-                warn!("maildir_repair_generation: {}/{}: the leftover hint was not written: {}", account_id, mailbox, e);
-            }
-        }
-        // Files were renamed or set aside wholesale, or a rename failed
-        // part way: the next read relists the folder. The change hook
-        // nudges the index.
-        if !report.rebound.is_empty() || !report.orphaned.is_empty() || !report.recovered.is_empty() || report.errors > 0 || report.demoted > 0 {
-            state.vault_registry.invalidate(account_id, mailbox);
-        }
-        if !report.rebound.is_empty() || !report.orphaned.is_empty() {
-            if let Err(e) = daemon_custody::with_conn(state, |c| entries::remap(c, account_id, mailbox, &report.rebound, &report.orphaned)) {
-                warn!("maildir_repair_generation: custody remap failed: {}", e);
-            }
-        }
-        Ok(report)
+        Ok(rekey(state, account_id, mailbox, root, uid_validity, &id_to_uid, &protected))
     })
+}
+
+/// The server numbered the folder anew and a backup saw it first
+/// (`BackupRunContext::follow_numbering`). Header rows of the old numbering go
+/// before anything is renamed: by them, the next read of the folder would file
+/// the copies back.
+pub(crate) fn follow_numbering(state: &Arc<DaemonState>, stamp: &AccountStamp, mailbox: &str, new: &mailvault_core::backup::Renumbered) -> Result<(), String> {
+    let account_id = stamp.id();
+    let cached = daemon_custody::with_conn(state, |c| cache::sync_meta(c, account_id, mailbox))?.0;
+    if cached.is_some_and(|cached| cached != new.now) {
+        let _permit = state.account_lifecycle.try_commit(std::slice::from_ref(stamp)).map_err(|_| "errors.keychainBusy".to_owned())?;
+        daemon_custody::with_conn(state, |c| cache::clear_headers(c, Some(account_id), Some(mailbox)))?;
+        crate::classification::forget_mailbox(&state.app_dir, account_id, mailbox);
+    }
+    with_mailbox_write(state, account_id, mailbox, |root| {
+        let mailbox_dir = message_store::mailbox_dir(root, account_id, mailbox);
+        if maildir::read_generation(&mailbox_dir).is_none() {
+            maildir::write_generation(&mailbox_dir, new.was)?;
+        }
+        let protected = daemon_custody::with_conn(state, |c| entries::local_uids(c, account_id, mailbox))?;
+        let _permit = state.account_lifecycle.try_commit(std::slice::from_ref(stamp)).map_err(|_| "errors.keychainBusy".to_owned())?;
+        let report = rekey(state, account_id, mailbox, root, new.now, &new.ids, &protected);
+        if report.errors > 0 || maildir::read_generation(&mailbox_dir) != Some(new.now) {
+            return Err("some files could not be renamed".to_string());
+        }
+        Ok(())
+    })
+}
+
+/// `message_store::repair_generation`, the registry and custody with it. Under
+/// the mailbox lock.
+fn rekey(
+    state: &Arc<DaemonState>,
+    account_id: &str,
+    mailbox: &str,
+    root: &std::path::Path,
+    uid_validity: u32,
+    id_to_uid: &std::collections::HashMap<String, u32>,
+    protected: &HashSet<u32>,
+) -> maildir::GenerationRepair {
+    let mailbox_dir = message_store::mailbox_dir(root, account_id, mailbox);
+    let report = message_store::repair_generation(&mailbox_dir, uid_validity, id_to_uid, protected);
+    // A JMAP vault's folder holding Maildir files after a repair that
+    // turned its records back into files: Settings offers to convert them
+    // again (`message_store::LEFTOVER_KEY`). Not after a demotion a damaged
+    // record stopped (`demoted` stays 0): that repair runs again on every
+    // load, and would offer the folder again each time.
+    if report.demoted > 0
+        && message_store::vault_format(root) == message_store::Format::Jmap
+        && message_store::uids_in_format_at(&mailbox_dir, message_store::Format::Maildir).is_ok_and(|left| !left.is_empty())
+    {
+        if let Err(e) = message_store::set_leftover(root, true) {
+            warn!("maildir_repair_generation: {}/{}: the leftover hint was not written: {}", account_id, mailbox, e);
+        }
+    }
+    // Files were renamed or set aside wholesale, or a rename failed
+    // part way: the next read relists the folder. The change hook
+    // nudges the index.
+    if !report.rebound.is_empty() || !report.orphaned.is_empty() || !report.recovered.is_empty() || report.errors > 0 || report.demoted > 0 {
+        state.vault_registry.invalidate(account_id, mailbox);
+    }
+    if !report.rebound.is_empty() || !report.orphaned.is_empty() {
+        if let Err(e) = daemon_custody::with_conn(state, |c| entries::remap(c, account_id, mailbox, &report.rebound, &report.orphaned)) {
+            warn!("maildir_repair_generation: custody remap failed: {}", e);
+        }
+    }
+    report
 }
 
 /// Renames a pass carries out per hold of the mailbox lock: a read of the
@@ -797,6 +839,33 @@ mod tests {
             assert_eq!(left, expect, "total={total} generation={generation}");
             assert_eq!(removed, 7 - expect.len(), "total={total} generation={generation}");
         }
+    }
+
+    /// A backup saw the new numbering before the app listed the folder: the next
+    /// read of the folder must not file the copies back by the old header rows.
+    #[test]
+    fn copies_a_backup_filed_under_new_numbers_stay_there() {
+        let (v, s) = st(true);
+        let _ = daemon_custody::open_into(&s);
+        let headers = json!({"uidValidity":1,"totalEmails":2,"emails":[{"uid":1,"messageId":"<m1@x>"},{"uid":2,"messageId":"<m2@x>"}]});
+        daemon_custody::with_conn(&s, |c| cache::save_headers(c, "acc", "INBOX", &headers.to_string())).unwrap();
+        let cur = vault_files::cur_path(v.path(), "acc", "INBOX");
+        fs::create_dir_all(&cur).unwrap();
+        for uid in [1, 2] {
+            fs::write(cur.join(vault_files::build_maildir_filename(uid, &[])), format!("Message-ID: <m{uid}@x>\r\n\r\nbody")).unwrap();
+        }
+        daemon_custody::with_conn(&s, |c| entries::upsert(c, "acc", "INBOX", &[json!({"uid": 1, "source": "server", "subject": "one"})])).unwrap();
+        let stamp = s.account_lifecycle.capture("acc").unwrap();
+        let new = mailvault_core::backup::Renumbered { was: 1, now: 2, ids: [("m1@x".to_string(), 7)].into() };
+
+        follow_numbering(&s, &stamp, "INBOX", &new).unwrap();
+        repair_generation_for(&s, &stamp, "INBOX").unwrap();
+
+        let held: Vec<_> = fs::read_dir(&cur).unwrap().flatten().filter_map(|e| maildir::vault_filename_uid(&e.file_name().to_string_lossy())).collect();
+        assert_eq!(held, [7]);
+        assert_eq!(fs::read_dir(cur.parent().unwrap().join("orphaned")).unwrap().count(), 1, "2 left the server and is kept");
+        let entry = daemon_custody::with_conn(&s, |c| entries::get(c, "acc", "INBOX", 7)).unwrap();
+        assert_eq!(entry.unwrap()["subject"], "one");
     }
 
     /// A stale uid whose file stays (a JMAP record holds it too) keeps its

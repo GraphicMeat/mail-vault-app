@@ -29,6 +29,8 @@ const DIALOG_KEYS = [
   'settings.backup.restore.mboxUploadStartOver',
   // Modes 2 and 3: the messages the daemon could not write (`failedCount`).
   'settings.backup.restore.mboxFailedToImport',
+  // The file was not read to its end (`complete: false`).
+  'settings.backup.restore.mboxImportStopped',
 ];
 const CHIP_KEYS = [
   'mboxUpload.actionFailed', 'mboxUpload.counts', 'mboxUpload.etaHours', 'mboxUpload.etaMinutes',
