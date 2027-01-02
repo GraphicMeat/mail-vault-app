@@ -34,7 +34,7 @@
 //! a file effect may already have occurred.
 
 use crate::handlers::common;
-use crate::mbox::{Dedupe, ImportSink, Put};
+use crate::mbox::{Dedupe, Found, ImportSink, Put};
 use crate::account_lifecycle::{AccountStamp, ImportTargetReservation, ImportTargetStamp, OperationPermit};
 use crate::account_workflows::AccountWriteScope;
 use crate::state::DaemonState;
@@ -384,7 +384,8 @@ fn write_zip(
 /// What became of a ZIP entry under its own number.
 enum Wrote {
     Yes(std::path::PathBuf),
-    /// A message has the number already, this one or another.
+    /// A message has the number already, this one or another, or the vault has
+    /// a cached copy of this one, to be saved.
     Taken,
 }
 
@@ -627,8 +628,9 @@ pub fn import(
                 }
             },
         };
-        // The vault may hold it under another number.
-        if sink.holds(&safe_mailbox, &safe_mailbox, &content, Dedupe::Vault) {
+        // The vault may hold it under another number, saved or only cached.
+        let found = sink.find(&safe_mailbox, &safe_mailbox, &content, Dedupe::Vault);
+        if found == Some(Found::Kept) {
             skipped_count += 1;
             continue;
         }
@@ -665,7 +667,7 @@ pub fn import(
                 Some(row) => row.is_some(),
                 None => message_store::named_uids_at(&folder).any(|named| named == uid),
             };
-            let taken = dest_path.exists() || uid.is_some_and(held);
+            let taken = found.is_some() || dest_path.exists() || uid.is_some_and(held);
             if taken {
                 return Ok(Wrote::Taken);
             }
@@ -1423,6 +1425,32 @@ mod tests {
         let (result, held) = import_over(&[(5, "one")], &[(9, "one"), (10, "two"), (11, "two")], None);
         assert_eq!((result.email_count, result.skipped_count), (1, 2));
         assert_eq!(held, [(5, "one@x".to_string()), (10, "two@x".to_string())]);
+    }
+
+    /// A cached copy goes when the server drops the message, so it is not "in
+    /// your vault": it becomes the saved one, in either vault format.
+    #[test]
+    fn a_zip_saves_the_message_the_vault_only_has_a_cached_copy_of() {
+        use mailvault_core::message_store::{self, Format};
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        for (format, zip_uid, id) in [(Format::Maildir, 5, "Message-ID: <one@x>\r\n"), (Format::Maildir, 9, ""), (Format::Jmap, 5, ""), (Format::Jmap, 9, "Message-ID: <one@x>\r\n")] {
+            let mail = format!("{id}Date: Thu, 01 Jan 2026 12:00:00 +0000\r\nSubject: one\r\n\r\none").into_bytes();
+            let (v, s) = state(true);
+            message_store::set_vault_format(v.path(), format).unwrap();
+            message_store::write(v.path(), "acct-known", "INBOX", 5, &mail, &["seen".to_string()]).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let name = format!("mailvault-backup/emails/known@test.com/INBOX/{zip_uid}{p}A.eml");
+            let zip = || build_zip(dir.path(), "in.zip", &[(name.as_str(), mail.as_slice())], &manifest_for(vec![BackupAccount { email: "known@test.com".into(), imap_server: None, smtp_server: None }]));
+            let existing = || vec![AccountsJsonEntry { id: "acct-known".into(), email: Some("known@test.com".into()), imap_server: None, smtp_server: None, created_at: None }];
+
+            let first = import_fixture(&s, zip(), existing(), |_, _| {}).unwrap();
+            assert_eq!((first.email_count, first.skipped_count, first.complete), (1, 0, true), "{format:?} {zip_uid}");
+            let held = message_store::list(v.path(), "acct-known", "INBOX").unwrap();
+            assert_eq!(held.iter().map(|e| e.uid).collect::<Vec<_>>(), [5]);
+            assert!(["archived", "seen"].iter().all(|flag| held[0].flags.iter().any(|f| f == flag)), "{:?}", held[0].flags);
+            assert_eq!(s.vault_registry.uid_sets(v.path(), "acct-known", "INBOX"), Some((vec![5], vec![5])));
+            assert_eq!(import_fixture(&s, zip(), existing(), |_, _| {}).unwrap().skipped_count, 1, "then it is there");
+        }
     }
 
     #[test]

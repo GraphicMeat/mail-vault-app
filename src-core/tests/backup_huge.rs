@@ -772,3 +772,24 @@ async fn an_emptied_and_renumbered_folder_keeps_its_mail_in_the_vault_folder() {
         assert_eq!((now.len(), bytes(&now)), (3, bytes(&old)));
     }
 }
+
+/// Saved mail without a Message-ID cannot be told from new mail by the list:
+/// the local copy of it stays one, however often the folder is renumbered.
+#[tokio::test(flavor = "multi_thread")]
+async fn renumberings_do_not_pile_up_saved_mail_without_a_message_id() {
+    let idless = b"From: a@b.c\r\nSubject: cron\r\nDate: Thu, 01 Jan 2026 12:00:00 +0000\r\n\r\nno id\r\n".to_vec();
+    let rig = Rig::new(Scenario::new().mailbox(synthetic_mailbox("Projects", 2)).mailbox(synthetic_mailbox("INBOX", 1)));
+    rig.server.mutate(|s| s.mailboxes[0].messages.push(Message::exact(3, idless.clone())));
+    write_generation(rig.cur("Projects").parent().unwrap(), 1).unwrap();
+    rig.run().await;
+    for validity in 2..=4 {
+        rig.server.mutate(|s| {
+            s.mailboxes[0].uid_validity = validity;
+            s.mailboxes[0].messages.iter_mut().for_each(|m| m.uid += 10);
+        });
+        assert_eq!(rig.run().await.errors, 0);
+        let held = rig.vault("Projects");
+        // The server's copy and one local one, which the next folder open sets aside.
+        assert_eq!((held.len(), held.values().filter(|raw| **raw == idless).count()), (4, 2), "{:?}", held.keys());
+    }
+}

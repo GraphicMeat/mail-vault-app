@@ -14,7 +14,10 @@ const CUSTOMER_ID_REQUIRED = {
 };
 
 // What an app holds as `customerId` is the Stripe customer id, or for some a key made here (signinKey).
-const PROVEN = /^key_[a-f0-9]{48}$/;
+// It starts with cus_ like a Stripe id because the apps check for that (the phone transfer drops anything
+// else). Stripe's own ids have no second underscore, and this one never goes to Stripe: every call there
+// takes its id from the row.
+const PROVEN = /^cus_key_[a-f0-9]{48}$/;
 
 /**
  * The customer row for `customerId`, or undefined. Never looks a customer up by email. `proven`: the
@@ -43,7 +46,7 @@ async function signinKey(db, stripeCustomerId) {
     const row = await read();
     if (!row) return stripeCustomerId;
     if (row.proven_key) return row.proven_key;
-    await db.execute('UPDATE billing_customers SET proven_key = ? WHERE id = ? AND proven_key IS NULL', [`key_${crypto.randomBytes(24).toString('hex')}`, row.id]);
+    await db.execute('UPDATE billing_customers SET proven_key = ? WHERE id = ? AND proven_key IS NULL', [`cus_key_${crypto.randomBytes(24).toString('hex')}`, row.id]);
     return (await read())?.proven_key || stripeCustomerId;
   } catch (err) {
     console.error('[billing] sign-in key not made:', err.code || err.message);

@@ -930,10 +930,13 @@ pub fn set_aside_copy(mailbox_dir: &Path, name: &str, raw: &[u8]) -> Result<Path
     Ok(path)
 }
 
-/// Whether two vault files hold one message, by the rule imports go by.
+/// Whether two vault files hold one message, by the rule imports go by: for
+/// files whose Message-IDs (or lack of one) the caller compared.
 fn same_message(a: &Path, b: &Path) -> bool {
-    use crate::import_rehome::{body_of, head_of, same_as_copy};
-    fs::read(a).is_ok_and(|raw| same_as_copy(&head_of(&raw), &body_of(&raw), b))
+    use crate::import_rehome::{body_of, read_head};
+    let body = |path: &Path| fs::read(path).ok().map(|raw| body_of(&raw));
+    read_head(a).zip(read_head(b)).is_some_and(|(a, b)| a.id == b.id && a.subject == b.subject)
+        && body(a).is_some_and(|content| body(b) == Some(content))
 }
 
 /// Re-key a mailbox's vault files onto the current UID generation.
@@ -1018,7 +1021,11 @@ pub(crate) fn repair_generation(
             return report;
         }
     };
-    for entry in entries.flatten() {
+    // Saved copies first: of two with one Message-ID the saved one is placed.
+    let mut entries: Vec<fs::DirEntry> = entries.flatten().collect();
+    entries.sort_by_cached_key(|e| !carries_archived(&e.file_name().to_string_lossy()));
+    let mut imports: Vec<PathBuf> = Vec::new();
+    for entry in entries {
         if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
             continue;
         }
@@ -1035,6 +1042,9 @@ pub(crate) fn repair_generation(
         // An import is local mail, never the server's: a new UIDVALIDITY says
         // nothing about it.
         if protected.contains(&old_uid) || old_uid >= IMPORT_UID_BASE {
+            if old_uid >= IMPORT_UID_BASE && carries_archived(&name) {
+                imports.push(entry.path());
+            }
             report.kept += 1;
             continue;
         }
@@ -1070,13 +1080,27 @@ pub(crate) fn repair_generation(
         }
         Err(_) => None,
     };
+    // The folder's local copies by header: a second one of the same message
+    // (kept at an earlier renumbering, downloaded again since) goes aside.
+    // Their headers are read only when there is something to compare.
+    let mut local_copies: HashMap<(Option<String>, String, Option<i64>), Vec<PathBuf>> = HashMap::new();
+    let key_of = |path: &Path| crate::import_rehome::read_head(path).map(|h| (h.id, h.subject, h.date_secs));
+    if !keep_local.is_empty() {
+        for path in imports {
+            if let Some(key) = key_of(&path) {
+                local_copies.entry(key).or_default().push(path);
+            }
+        }
+    }
     for (path, name, old_uid, wanted) in keep_local {
-        let same_id = wanted.map(|uid| placed.entry(uid).or_default());
-        let twin = same_id.as_ref().is_some_and(|others| others.iter().any(|other| same_message(&path, other)));
+        let same_id = wanted.and_then(|uid| placed.get(&uid));
+        let key = key_of(&path);
+        let locals = key.as_ref().and_then(|key| local_copies.get(key));
+        let twin = same_id.iter().flat_map(|others| others.iter()).chain(locals.into_iter().flatten()).any(|other| same_message(&path, other));
         let local = next_local.filter(|_| !twin);
         if let Some(uid) = local {
             next_local = uid.checked_add(1);
-            same_id.into_iter().for_each(|others| others.push(path.clone()));
+            key.into_iter().for_each(|key| local_copies.entry(key).or_default().push(path.clone()));
         }
         plan.push((path, name, old_uid, local));
     }
@@ -1689,6 +1713,23 @@ mod tests {
         assert!(cur.join(format!("+7{INFO_PREFIX}S.eml")).exists());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Of two files with one Message-ID the saved one gets the server's number.
+    #[test]
+    fn a_renumbered_folder_places_the_saved_copy_before_a_cached_one() {
+        for (saved, cached) in [(1, 2), (2, 1)] {
+            let dir = tempfile::tempdir().unwrap();
+            let mailbox = dir.path().join("INBOX");
+            let cur = mailbox.join("cur");
+            fs::create_dir_all(&cur).unwrap();
+            fs::write(cur.join(format!("{saved}{INFO_PREFIX}AS.eml")), eml("dupe@host.test", "one")).unwrap();
+            fs::write(cur.join(format!("{cached}{INFO_PREFIX}S.eml")), eml("dupe@host.test", "one")).unwrap();
+            write_generation(&mailbox, 1).unwrap();
+            repair_generation(&mailbox, 2, &HashMap::from([("dupe@host.test".to_string(), 4)]), &HashSet::new());
+            let names: Vec<_> = fs::read_dir(&cur).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            assert_eq!(names, [format!("4{INFO_PREFIX}AS.eml")]);
+        }
     }
 
     #[test]

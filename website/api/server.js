@@ -1436,7 +1436,7 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), asyn
         // A web checkout has no customer row yet: this event can beat checkout.session.completed.
         // Premium_access is computed from the period end, not forced FALSE, on deletion.
         const sub = event.data.object;
-        await ensureBillingCustomer(db, stripe, sub.customer, '');
+        await ensureBillingCustomer(db, stripe, sub.customer, '', sub.id);
         await syncSubscription({ db, stripe, id: sub.id, event: sub });
         break;
       }
