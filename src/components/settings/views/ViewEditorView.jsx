@@ -17,7 +17,7 @@ import { SettingRow } from '../../ui/SettingRow';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { addGroup, addTyped, dropItem, parseGroups, parseSenders, removeGroup, removeLast, removeWord, serializeGroups, serializeQuery } from '../../../utils/queryGroups';
 import { CALENDAR_RANGES } from '../../../utils/viewRange';
-import { dayEndSeconds, dayStartSeconds, localDay } from '../../../utils/localDay';
+import { dayEndSeconds, dayStartSeconds, localDay, savedDay } from '../../../utils/localDay';
 // The drag ghost reuses the reorder list's preview style.
 import '../../../styles/account-settings-navigation.css';
 
@@ -69,8 +69,8 @@ const DIRECTIONS = ['desc', 'asc'];
 
 /// A stored unix second as the `YYYY-MM-DD` a date input wants, and back.
 /// An untouched date keeps its second: a view can start or end inside a day.
-const toDateInput = seconds => (seconds ? localDay(new Date(seconds * 1000)) : '');
-const fromDateInput = (text, was, seconds) => (text === toDateInput(was) ? was ?? null : seconds(text));
+const toDateInput = (seconds, end = false) => (seconds ? savedDay(seconds, end) || localDay(new Date(seconds * 1000)) : '');
+const fromDateInput = (text, was, end = false) => (text === toDateInput(was, end) ? was ?? null : (end ? dayEndSeconds : dayStartSeconds)(text));
 /// The drop target under a pointer: a word (`w:g:i`), a group (`g:g`) or the
 /// OR button (`new`).
 /// Only inside `root`: the query and the senders are two fields of the same
@@ -330,7 +330,7 @@ export function ViewEditorView({
   /// One choice: a calendar range name, a number of days, or '' for any time.
   const [within, setWithin] = useState(def.range || (def.withinDays ? String(def.withinDays) : ''));
   const [dateFrom, setDateFrom] = useState(toDateInput(def.dateFrom));
-  const [dateTo, setDateTo] = useState(toDateInput(def.dateTo));
+  const [dateTo, setDateTo] = useState(toDateInput(def.dateTo, true));
   const [chosenTags, setChosenTags] = useState(def.tags || []);
   // The sender rules the reader's view builder saves: this form only lets a
   // person undo them, so a view that never had any keeps none of these keys.
@@ -399,8 +399,8 @@ export function ViewEditorView({
     ...(def.excludeMessages ? { excludeMessages: keptOut } : {}),
     range: CALENDAR_RANGES.includes(within) ? within : null,
     withinDays: within && !CALENDAR_RANGES.includes(within) ? Number(within) : null,
-    dateFrom: within ? null : fromDateInput(dateFrom, def.dateFrom, dayStartSeconds),
-    dateTo: within ? null : fromDateInput(dateTo, def.dateTo, dayEndSeconds),
+    dateFrom: within ? null : fromDateInput(dateFrom, def.dateFrom),
+    dateTo: within ? null : fromDateInput(dateTo, def.dateTo, true),
     tags: chosenTags,
     // A field nobody touched is not a filter — an empty value still means
     // "any" — but `isSet`/`isEmpty` are filters that carry no value.

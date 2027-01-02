@@ -192,6 +192,17 @@ describe('editing a saved view', () => {
     expect(screen.getByTestId('view-within').value).toBe('lastMonth');
   });
 
+  it('a day an older version kept as its UTC midnight still shows as that day', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    onTestFinished(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+    const at = (text) => Date.parse(text) / 1000;
+    const kept = { dateFrom: at('2026-01-05T00:00:00Z'), dateTo: at('2026-01-31T00:00:00Z') };
+    render(<ViewEditor view={{ ...MINE, def: { ...MINE.def, ...kept } }} onClose={() => {}} />);
+    expect(screen.getByTestId('view-date-from').value).toBe('2026-01-05');
+    expect(screen.getByTestId('view-date-to').value).toBe('2026-01-31');
+  });
+
   it('the dates are the days of this computer: the last one counts whole, an untouched one is kept as it was', () => {
     const zone = process.env.TZ;
     process.env.TZ = 'America/New_York';

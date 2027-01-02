@@ -31,6 +31,21 @@ describe('view date windows', () => {
 describe('what the download button offers', () => {
   const now = at(2026, 9, 25);
 
+  it.each([['America/New_York', '-05:00'], ['Asia/Tokyo', '+09:00']])('a day kept as its UTC midnight is that whole day in %s', (tz, offset) => {
+    const zone = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      const at = (text) => Date.parse(text) / 1000;
+      const whole = { from: at(`2026-01-05T00:00:00${offset}`), to: at(`2026-01-31T23:59:59${offset}`) };
+      expect(viewWindow({ dateFrom: at('2026-01-05T00:00:00Z'), dateTo: at('2026-01-31T00:00:00Z') })).toEqual(whole);
+      expect(viewWindow({ dateFrom: at('2026-01-05T00:00:00Z'), dateTo: at('2026-01-31T23:59:59Z') })).toEqual(whole);
+      expect(viewWindow({ dateFrom: whole.from, dateTo: whole.to })).toEqual(whole);
+      expect(viewWindow({ dateFrom: 5, dateTo: 7 })).toEqual({ from: 5, to: 7 });
+    } finally {
+      if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
+  });
+
   it('a rolling window across two months offers all of it, this month, or the last one', () => {
     const def = { withinDays: 30, hasAttachments: true };
     const [all, later, earlier] = downloadChoices(def, now);
@@ -80,7 +95,7 @@ describe('one month or one year of a view, from its timeline', () => {
     const from = Math.floor(now.getTime() / 1000) - 30 * 86_400;
     const august = periodDef(def, 2026, 8, now);
     expect(august).toMatchObject({ range: null, withinDays: null, dateFrom: from, dateTo: sec(2026, 9, 1) - 1 });
-    const year = periodDef({ dateFrom: sec(2025, 6, 1), dateTo: sec(2025, 8, 1) }, 2025, null, now);
-    expect(year).toMatchObject({ dateFrom: sec(2025, 6, 1), dateTo: sec(2025, 8, 1) });
+    const year = periodDef({ dateFrom: sec(2025, 6, 1), dateTo: sec(2025, 8, 1) - 1 }, 2025, null, now);
+    expect(year).toMatchObject({ dateFrom: sec(2025, 6, 1), dateTo: sec(2025, 8, 1) - 1 });
   });
 });
