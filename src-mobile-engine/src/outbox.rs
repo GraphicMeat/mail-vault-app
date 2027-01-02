@@ -29,8 +29,11 @@
 //! section is `state = 'queued' AND scheduled_ms > now`. `reschedule` moves both (the delay checked
 //! again, Premium included), Retry is "send now" (it clears both), Discard is "cancel". The worker
 //! never looks at Premium: a lapse after scheduling cancels nothing. A background run sends the
-//! rows that are due ([`due_accounts`], [`Outbox::wake_for_run`], [`Outbox::wait_rounds`]), and
-//! while a scheduled row waits the engine asks the OS for background runs ([`has_scheduled`]).
+//! rows that are due or fall due inside its budget, and waits for them and for one on the wire
+//! ([`to_send`], [`Outbox::wake_for_run`], [`Outbox::wait_for`]), and while a scheduled row waits
+//! the engine asks the OS for background runs ([`has_scheduled`]). Coming to the front or a
+//! network change looks at the rows again ([`Outbox::resume`]): the worker's clock stands still
+//! while the phone sleeps.
 //! `lastError` and an event's `reason` are codes, never core's text.
 //!
 //! Picked files: `<cache>/out/<dir>/` is deleted once no draft and no unsent outbox row names it
@@ -225,16 +228,24 @@ fn logged<T>(shared: &Shared, what: &str, r: Result<T, EngineError>, default: T)
 
 /// `mobile.outbox.list` -> `[{id, accountId, to, subject, state, lastError, scheduledMs, notBeforeMs}]`,
 /// oldest first: every row not sent yet (`queued`, `sending`, `failed`, `uncertain`).
+/// A `queued` row of an account the worker leaves alone ([`sendable_sql`]) has that as its `lastError`:
+/// `NEEDS_AUTH` or `AUTH_FAILED`.
 /// `scheduledMs` is the send time the user picked (null when not scheduled), `notBeforeMs` the
 /// earliest time the worker takes the row (0: at once). A row is scheduled while `queued` with
 /// `scheduledMs` still to come.
 pub(crate) fn list(engine: &Engine, _: Value) -> Result<Value, RpcError> {
     let rows = engine
         .read(|c| {
-            let mut st = c.prepare_cached(
-                "SELECT id, account_id, draft_json, state, last_error, scheduled_ms, not_before_ms
-                 FROM outbox WHERE state != 'sent' ORDER BY created_ms, id",
-            )?;
+            let mut st = c.prepare_cached(&format!(
+                "SELECT id, account_id, draft_json, state,
+                        CASE WHEN state != 'queued' THEN last_error
+                             WHEN EXISTS (SELECT 1 FROM accounts a WHERE a.id = o.account_id AND a.needs_auth != 0) THEN 'NEEDS_AUTH'
+                             WHEN {} THEN last_error
+                             ELSE 'AUTH_FAILED' END,
+                        scheduled_ms, not_before_ms
+                 FROM outbox o WHERE state != 'sent' ORDER BY created_ms, id",
+                crate::hold::NOT_HELD_SQL.replace("{account}", "o.account_id")
+            ))?;
             let rows = st
                 .query_map([], |r| {
                     let f = Fields::read(&r.get::<_, String>(2)?);
@@ -466,6 +477,8 @@ pub(crate) fn to_draft(engine: &Engine, params: Value) -> Result<Value, RpcError
 
 struct Retry {
     at: Instant,
+    /// When the attempt failed (unix ms).
+    failed_ms: i64,
     /// Failures in a row for this account.
     failures: u32,
 }
@@ -474,6 +487,10 @@ struct State {
     started: bool,
     stop: bool,
     kicked: bool,
+    /// [`Outbox::resume`] was called since the last round.
+    resumed: bool,
+    /// A round is running.
+    busy: bool,
     retry: HashMap<String, Retry>,
     base: Duration,
     cap: Duration,
@@ -501,6 +518,8 @@ impl Outbox {
                     started: false,
                     stop: false,
                     kicked: false,
+                    resumed: false,
+                    busy: false,
                     retry: HashMap::new(),
                     base: RETRY.base,
                     cap: RETRY.cap,
@@ -518,12 +537,11 @@ impl Outbox {
         self.wake_all(shared, account.as_slice());
     }
 
-    /// [`Outbox::wake`] for each of `accounts`, in one go. Answers the rounds the worker had
-    /// finished, read under the same lock that forgave their backoff.
-    fn wake_all(&self, shared: &Arc<Shared>, accounts: &[&str]) -> u64 {
+    /// [`Outbox::wake`] for each of `accounts`, in one go.
+    fn wake_all(&self, shared: &Arc<Shared>, accounts: &[&str]) {
         let mut st = lock(&self.queue.state);
         if st.stop {
-            return st.rounds;
+            return;
         }
         if !st.started {
             let (queue, sh) = (Arc::clone(&self.queue), Arc::clone(shared));
@@ -531,7 +549,7 @@ impl Outbox {
                 Ok(_) => st.started = true,
                 Err(e) => {
                     shared.log(&format!("[outbox] worker: {e}"));
-                    return st.rounds;
+                    return;
                 }
             }
         }
@@ -540,31 +558,44 @@ impl Outbox {
         }
         st.kicked = true;
         self.queue.cv.notify_all();
-        st.rounds
     }
 
-    /// A background run: the worker takes `accounts`' due rows now (their backoff forgiven).
-    /// Answers the mark to hand to [`Outbox::wait_rounds`].
-    pub(crate) fn wake_for_run(&self, shared: &Arc<Shared>, accounts: &[String]) -> u64 {
-        let refs: Vec<&str> = accounts.iter().map(String::as_str).collect();
-        self.wake_all(shared, &refs)
-    }
-
-    /// Waits until the worker has tried every row that was due when [`Outbox::wake_for_run`]
-    /// answered `mark`, or `until`. Two rounds: the one running at the wake may have read the
-    /// rows (and the backoff) before it, the next one started after it. False on `until` (or a
-    /// stop); the worker goes on either way.
-    pub(crate) fn wait_rounds(&self, mark: u64, until: Instant) -> bool {
+    /// The app came to the front, or the network changed: the worker reads the clock and the rows
+    /// again, and a wait after a failure to reach the server ends ([`end_waits`]). Starts no worker:
+    /// without one nothing waits.
+    pub(crate) fn resume(&self) {
         let mut st = lock(&self.queue.state);
+        st.kicked = true;
+        st.resumed = true;
+        self.queue.cv.notify_all();
+    }
+
+    /// A background run: the worker takes the rows that are due now (their accounts' backoff forgiven).
+    pub(crate) fn wake_for_run(&self, shared: &Arc<Shared>) {
+        let due = queued_accounts(shared, compose::now_ms());
+        self.wake_all(shared, &due.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+
+    /// Waits until each of `rows` ([`to_send`]) has had an attempt and its round has ended (the copy
+    /// is in Sent), or `until`. A row behind a failed one waits out its account's backoff, not
+    /// here. False on `until` (or a stop); the worker goes on either way.
+    pub(crate) fn wait_for(&self, shared: &Shared, rows: &[ToSend], until: Instant) -> bool {
         loop {
-            if st.rounds >= mark.saturating_add(2) {
+            let (rounds, busy, backing_off) = {
+                let st = lock(&self.queue.state);
+                (st.rounds, st.busy, st.retry.keys().cloned().collect::<Vec<_>>())
+            };
+            if !busy && !rows.iter().any(|r| r.waits(shared, &backing_off)) {
                 return true;
             }
-            let now = Instant::now();
-            if st.stop || now >= until {
-                return false;
+            let mut st = lock(&self.queue.state);
+            while st.rounds == rounds {
+                let now = Instant::now();
+                if st.stop || now >= until {
+                    return false;
+                }
+                st = self.queue.cv.wait_timeout(st, until - now).unwrap_or_else(|p| p.into_inner()).0;
             }
-            st = self.queue.cv.wait_timeout(st, until - now).unwrap_or_else(|p| p.into_inner()).0;
         }
     }
 
@@ -592,9 +623,75 @@ fn sendable_sql(select: &str) -> String {
     )
 }
 
-/// Accounts with rows the worker would send now (`now_ms`): what a background run waits for.
-pub(crate) fn due_accounts(shared: &Shared, now_ms: i64) -> Vec<String> {
-    queued_accounts(shared, now_ms)
+/// A row a background run waits for, as it was when the run began.
+pub(crate) struct ToSend {
+    id: String,
+    account: String,
+    state: String,
+    attempts: i64,
+}
+
+impl ToSend {
+    /// Still on the wire, or still without its attempt (an account in `backing_off` makes none now).
+    fn waits(&self, shared: &Shared, backing_off: &[String]) -> bool {
+        let sending = OutboxState::Sending.as_str();
+        let now: Option<(String, i64)> = shared
+            .read(|c| {
+                let sql = format!("{} AND o.id = ?1 UNION ALL SELECT state, attempts FROM outbox WHERE id = ?1 AND state = ?2", sendable_sql("SELECT state, attempts"));
+                c.prepare_cached(&sql)?.query_row((&self.id, sending), |r| Ok((r.get(0)?, r.get(1)?))).optional()
+            })
+            .unwrap_or(None);
+        match now {
+            Some((state, _)) if state == sending => true,
+            Some((_, attempts)) => self.state != sending && attempts == self.attempts && !backing_off.contains(&self.account),
+            None => false,
+        }
+    }
+}
+
+/// What a background run that ends at `by_ms` waits for: the rows the worker may take by then, and
+/// those on the wire.
+pub(crate) fn to_send(shared: &Shared, by_ms: i64) -> Vec<ToSend> {
+    const COLUMNS: &str = "SELECT id, account_id, state, attempts";
+    shared
+        .read(|c| {
+            let mut st = c.prepare_cached(&format!(
+                "{} AND o.not_before_ms <= ?1 UNION ALL {COLUMNS} FROM outbox WHERE state = ?2",
+                sendable_sql(COLUMNS)
+            ))?;
+            let rows = st
+                .query_map((by_ms, OutboxState::Sending.as_str()), |r| {
+                    Ok(ToSend { id: r.get(0)?, account: r.get(1)?, state: r.get(2)?, attempts: r.get(3)? })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap_or_else(|e| {
+            shared.log(&format!("[outbox] read: {e}"));
+            Vec::new()
+        })
+}
+
+/// [`Outbox::resume`]: ends the waits after a failure to reach the server. Not one younger than
+/// six first waits: a phone reports its network again and again, and each time would dial.
+fn end_waits(queue: &Queue, shared: &Shared, now_ms: i64) {
+    let before = {
+        let mut st = lock(&queue.state);
+        let before = now_ms - st.base.as_millis() as i64 * 6;
+        st.retry.retain(|_, r| r.failed_ms > before);
+        before
+    };
+    let codes = [Code::HostUnreachable, Code::Timeout, Code::TlsFailed].map(|c| c.as_str());
+    let ended = shared.write(|c| {
+        c.execute(
+            "UPDATE outbox SET not_before_ms = COALESCE(scheduled_ms, 0)
+             WHERE state = 'queued' AND not_before_ms > ?1 AND updated_ms <= ?2 AND last_error IN (?3, ?4, ?5)",
+            (now_ms, before, codes[0], codes[1], codes[2]),
+        )
+    });
+    if let Err(e) = ended {
+        shared.log(&format!("[outbox] ending the waits: {e}"));
+    }
 }
 
 /// Accounts with queued rows whose `not_before_ms` has come (`now_ms`), oldest row first.
@@ -628,15 +725,20 @@ fn next_not_before(shared: &Shared, now_ms: i64) -> Option<i64> {
 fn run(queue: Arc<Queue>, shared: Arc<Shared>) {
     sync::background_qos();
     loop {
-        {
+        let resumed = {
             let mut st = lock(&queue.state);
             if st.stop {
                 return;
             }
             st.kicked = false;
-        }
+            st.busy = true;
+            std::mem::take(&mut st.resumed)
+        };
         let now = Instant::now();
         let now_ms = compose::now_ms();
+        if resumed {
+            end_waits(&queue, &shared, now_ms);
+        }
         // A row whose wait is still to come wakes the worker when it is up.
         let mut next: Option<Instant> =
             next_not_before(&shared, now_ms).map(|at| now + Duration::from_millis(u64::try_from(at - now_ms).unwrap_or(0)));
@@ -669,11 +771,15 @@ fn run(queue: Arc<Queue>, shared: Arc<Shared>) {
             } else {
                 let failures = st.retry.get(account).map_or(0, |r| r.failures).saturating_add(1);
                 let delay = policy.next_delay(failures);
-                st.retry.insert(account.clone(), Retry { at: Instant::now() + delay, failures });
+                st.retry.insert(account.clone(), Retry { at: Instant::now() + delay, failed_ms: compose::now_ms(), failures });
             }
         }
-        // A background run waits on this (`wait_rounds`).
-        lock(&queue.state).rounds += 1;
+        // A background run waits on this (`wait_for`).
+        {
+            let mut st = lock(&queue.state);
+            st.rounds += 1;
+            st.busy = false;
+        }
         queue.cv.notify_all();
         if !ready.is_empty() {
             continue;

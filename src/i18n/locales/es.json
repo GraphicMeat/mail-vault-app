@@ -4934,6 +4934,7 @@
   "mobile.offline.removeAccounts": "Eliminar todas las cuentas",
   "mobile.offline.clearWarning": "¿Borrar copias sin conexión y rehacer el índice con los encabezados? Se conservan las cuentas y el correo del servidor. Se pausa hasta que elijas Descargar ahora.",
   "mobile.offline.removeWarning": "¿Eliminar estas cuentas, sus datos locales, borradores y correo sin enviar? No se puede deshacer. El correo del servidor se conserva. Google puede pedirte que vuelvas a iniciar sesión en otros dispositivos.",
+  "mobile.accounts.removeUnsent": "También se eliminan los borradores y el correo sin enviar de esta cuenta en este dispositivo.",
   "mobile.searchIndex.imageHint": "Reconoce texto de imágenes descargadas en este dispositivo. Requiere indexar adjuntos.",
   "mobile.searchIndex.noRecognition": "El reconocimiento de texto no está disponible en este dispositivo.",
   "mobile.search.partial": "Pueden faltar resultados. Sin buscar en: {{folders}}",

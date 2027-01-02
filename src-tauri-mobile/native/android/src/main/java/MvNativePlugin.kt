@@ -407,7 +407,7 @@ class MvNativePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     // The app is out of sight: a run soon finishes the sync it was in and downloads new mail
-    // (`BackgroundFetchWorker.catchUp`; nothing when the engine wants no background runs).
+    // (`BackgroundFetchWorker.catchUp`).
     override fun onStop(activity: AppCompatActivity) {
         try {
             BackgroundFetchWorker.catchUp(activity)

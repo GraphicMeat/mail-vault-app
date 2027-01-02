@@ -106,7 +106,6 @@ class BackgroundFetchWorker(context: Context, params: WorkerParameters) : Worker
             val work = WorkManager.getInstance(context.applicationContext)
             if (!enabled) {
                 work.cancelUniqueWork(NAME)
-                work.cancelUniqueWork(CATCH_UP)
                 work.cancelUniqueWork(OFFLINE)
                 return
             }
@@ -145,9 +144,11 @@ class BackgroundFetchWorker(context: Context, params: WorkerParameters) : Worker
                 .enqueueUniqueWork(OFFLINE, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
 
-        /** The app left the front: one run soon, with network (kept if one is already queued). */
+        /**
+         * The app left the front: one run soon, with network (kept if one is already queued). Also
+         * with background runs off: a message may still have to go out.
+         */
         fun catchUp(context: Context) {
-            if (!enabled) return
             val request = OneTimeWorkRequestBuilder<BackgroundFetchWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()

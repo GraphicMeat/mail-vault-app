@@ -59,7 +59,7 @@ beforeAll(async () => {
       if (method === 'mobile.messages.thread') return { rows: rows.filter(r => r.uid === params.uid && params.folder === 'Sent').map(r => ({ ...r, folder: 'Sent' })) };
       if (method === 'mobile.actions.apply') applied.push([params.kind, params.folder, params.uids]);
       if (method === 'mobile.actions.apply' && ['delete', 'move'].includes(params.kind)) {
-        if (fail) return { skipped: params.uids };
+        if (fail === true || fail === params.accountId) return { skipped: params.uids };
         rows = rows.filter(r => params.accountId !== r.accountId || !params.uids.includes(r.uid));
         return { queued: params.uids.length, skipped: [] };
       }
@@ -500,4 +500,18 @@ it('says the app was left once the delete is handed over, not after the list is 
   expect(applied).toEqual([['delete', 'INBOX', [2]]]);
   hidden.mockRestore();
   answer();
+});
+
+it('deletes in the other accounts when one of them no longer has its message', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  rows.push(row(3, false, 'g1'));
+  await reloadAccounts();
+  fail = 'a1';
+  mail.setState({ error: null });
+  current().setSelection([key(3), key(3, 'g1')], current().emails);
+  await current().deleteSelectedFromServer();
+  await toastEnds();
+  expect(applied).toHaveLength(2);
+  expect(current().sortedEmails.map(e => e._accountId + ':' + e.uid)).not.toContain('g1:3');
+  expect(current().error).toBe('Some messages could not be changed');
 });

@@ -58,3 +58,12 @@ it('accounts for the extra account list level when opening settings search resul
   expect(destinationDepth('accounts', 'groups', true)).toBe(1);
   expect(destinationDepth('accounts', null, false)).toBe(0);
 });
+
+it('says that removing an account on the phone deletes its drafts and unsent mail', () => {
+  vi.stubEnv('ARIA_PHONE', 'true');
+  useMailStore.setState({ accounts: [{ id: 'one', name: 'Studio', email: 'studio@example.test' }], activeAccountId: 'one' });
+  render(<AccountSettings accounts={[{ id: 'one', name: 'Studio', email: 'studio@example.test' }]} initialAccountId="one" initialSection="advanced" />);
+  fireEvent.click(screen.getByRole('button', { name: /Remove/ }));
+  expect(screen.getByTestId('account-remove-confirm').textContent).toContain('Drafts and unsent mail');
+  vi.unstubAllEnvs();
+});

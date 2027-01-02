@@ -4934,6 +4934,7 @@
   "mobile.offline.removeAccounts": "移除所有账户",
   "mobile.offline.clearWarning": "移除离线副本并用邮件头重建索引？账户和服务器上的邮件将保留。选择“立即下载”后才会恢复下载。",
   "mobile.offline.removeWarning": "移除这些账户及其本地数据（包括草稿和未发送邮件）？此操作无法撤销。服务器上的邮件将保留。Google 可能要求你在其他设备上重新登录。",
+  "mobile.accounts.removeUnsent": "此账户在此设备上的草稿和未发送邮件也会被删除。",
   "mobile.searchIndex.imageHint": "在本机识别已下载图片中的文字。需开启附件索引。",
   "mobile.searchIndex.noRecognition": "此设备不支持文字识别。",
   "mobile.search.partial": "结果可能不完整。未搜索：{{folders}}",

@@ -4934,6 +4934,7 @@
   "mobile.offline.removeAccounts": "Remove all accounts",
   "mobile.offline.clearWarning": "Remove offline copies and rebuild the index from headers? Accounts and server mail stay. Downloads pause until you choose Download now.",
   "mobile.offline.removeWarning": "Remove these accounts and their local data, including drafts and unsent mail? This cannot be undone. Server mail stays. Google may also ask you to sign in again on other devices.",
+  "mobile.accounts.removeUnsent": "Drafts and unsent mail of this account on this device are deleted too.",
   "mobile.searchIndex.imageHint": "Recognize text in downloaded images on this device. Requires attachment indexing.",
   "mobile.searchIndex.noRecognition": "Text recognition is unavailable on this device.",
   "mobile.search.partial": "Results may be incomplete. Not searched: {{folders}}",

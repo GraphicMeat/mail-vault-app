@@ -214,6 +214,24 @@ it('saves the draft of a forward, with the file once per compose', async () => {
   expect(rpc.mock.calls.filter(([m]) => m === 'mobile.compose.prepare')).toHaveLength(2);
 });
 
+it('keeps a forwarded file it could not get yet in the draft, for the reopened one to send', async () => {
+  engine({ downloads: false });
+  await saveDraft({ draftId: 'd4', revision: 1, accountId: 'a', fromAddress: '', snapshot: { to: '', text: 'x', attachments: [part] } });
+  const saved = rpc.mock.calls.find(([m]) => m === 'mobile.drafts.save')[1];
+  expect(saved.attachments).toEqual([]);
+  const reopened = await composeData(saved);
+  engine();
+  await submit({ ...snapshot, _draftId: 'd5', attachments: reopened.attachments }, account);
+  expect(sent().attachments).toEqual([{ handle: 'out/ab/invoice.pdf', name: 'invoice.pdf', size: 6, mime: 'application/pdf' }]);
+});
+
+it('names an attachment whose file is gone from the saved draft', async () => {
+  rpc.mockResolvedValue({ id: 'drf_1', missing: ['out/ab/plan.pdf'] });
+  const attachments = [{ handle: 'out/ab/plan.pdf', filename: 'plan.pdf', size: 3, contentType: 'application/pdf' }];
+  expect(await saveDraft({ draftId: 'd6', revision: 1, accountId: 'a', fromAddress: '', snapshot: { text: 'x', attachments } }))
+    .toMatchObject({ omittedAttachments: ['plan.pdf'] });
+});
+
 // ── A tapped attachment ──
 describe('a tapped attachment', () => {
   const at = { accountId: 'a', mailbox: 'INBOX', uid: 7 };

@@ -588,6 +588,8 @@ impl Engine {
         if (!was && downloads_allowed(self.shared())) || (!expensive && !constrained) {
             self.offline_wake();
         }
+        // A message that could not be sent without a network goes now.
+        self.outbox().resume();
         // A permanent delete held for the network (`bin::Captured::Held`) may go now.
         if !was && downloads_allowed(self.shared()) {
             self.replay().retry_all(self.shared());

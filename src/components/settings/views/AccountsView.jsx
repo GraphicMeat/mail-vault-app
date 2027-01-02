@@ -698,7 +698,7 @@ export function AccountAdvancedView({ colors, color, onColor, onResetColor, pict
         </h4>
 
         <p className="text-sm text-mail-text-muted mb-4">
-          {t('settings.accounts.removeAccountExplanation')}{!import.meta.env.ARIA_PHONE && ` ${t('settings.storage.backupFolderStays')}`}
+          {t('settings.accounts.removeAccountExplanation')}{` ${t(import.meta.env.ARIA_PHONE ? 'mobile.accounts.removeUnsent' : 'settings.storage.backupFolderStays')}`}
         </p>
         <Button variant="dangerTint"
           onClick={onRemove}

@@ -336,14 +336,18 @@ function afterDelete(rows){
     useViewStore.getState().messagesLeft(listed-search.getState().searchResults.length);
   }
 }
+// A refusal keeps none of the rest from being done: it is thrown once everything was tried.
 async function apply(groups,kind,target){
+  let refused=null;
+  const attempt=run=>run().catch(error=>{refused??=error});
   for(const {accountId,folder,uids,drafts} of groups){
-    for(const draftId of drafts)await discardDraft({draftId});
-    for(let i=0;i<uids.length;i+=MAX_APPLY){
+    for(const draftId of drafts)await attempt(()=>discardDraft({draftId}));
+    for(let i=0;i<uids.length;i+=MAX_APPLY)await attempt(async()=>{
       const result=await rpc('mobile.actions.apply',{accountId,folder,uids:uids.slice(i,i+MAX_APPLY),kind,...(target?{target}:{})});
       if(result.skipped?.length)throw new Error(t('errors.someUnchanged'));
-    }
+    });
   }
+  if(refused)throw refused;
 }
 // A delete or move waits here while its Undo toast shows, its rows (waiting.js) already off the list:
 // in the other folder a message has another uid, so once sent there is nothing to take back. One at

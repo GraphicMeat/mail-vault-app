@@ -745,6 +745,23 @@ impl Fx {
         r["id"].as_str().unwrap().to_string()
     }
 
+    /// A send for now; its outbox row id.
+    fn send(&self, account: &str, subject: &str) -> String {
+        self.schedule(account, subject, 0)
+    }
+
+    fn wait(&self, budget: Duration, what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + budget;
+        while !done() {
+            assert!(Instant::now() < deadline, "never: {what}");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+
+    fn wait_state(&self, id: &str, state: &str, budget: Duration) {
+        self.wait(budget, state, || self.outbox_state(id).as_deref() == Some(state));
+    }
+
     /// Moves row `id`'s time to `at_ms` behind the engine's back (the worker is not woken). The round
     /// that queueing the row woke ends first: on a busy machine it read the moved time and sent.
     fn move_time(&self, id: &str, at_ms: i64) {
@@ -791,6 +808,67 @@ fn background_run_sends_due_rows_even_with_notifications_off() {
     f.engine.background_fetch(BUDGET).unwrap();
     assert_eq!(f.outbox_state(&later).as_deref(), Some("queued"));
     assert_eq!(server.sent_messages().len(), 1);
+}
+
+/// Opening the app sends a message whose time passed while the phone slept (the worker's clock stood still).
+#[test]
+fn an_overdue_scheduled_message_goes_when_the_app_comes_back() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![])));
+    let f = fx();
+    let account = f.add(&server, "u@example.test");
+    let id = f.schedule(&account, "Overdue", now_ms() + 4 * MIN);
+    f.move_time(&id, now_ms() - 60 * MIN);
+    f.engine.rpc("mobile.app.state", json!({ "foreground": true, "accountId": account })).unwrap();
+    f.wait_state(&id, "sent", Duration::from_secs(10));
+}
+
+/// The network is back: a message that waits out a long backoff goes at once.
+#[test]
+fn a_message_that_failed_offline_goes_when_the_network_returns() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![])));
+    let f = fx();
+    f.engine.set_outbox_backoff(Duration::from_millis(100), Duration::from_secs(120));
+    let account = f.add(&server, "u@example.test");
+    f.db().execute("UPDATE accounts SET smtp_port = 1", []).unwrap();
+    let id = f.send(&account, "Offline");
+    // 0.1 s doubling: after the eighth failure the next attempt is more than 10 s away.
+    f.wait(BUDGET, "eight failures", || f.db().query_row("SELECT attempts FROM outbox WHERE id = ?1", [&id], |r| r.get::<_, i64>(0)).unwrap() >= 8);
+    f.db().execute("UPDATE accounts SET smtp_port = ?1", [server.smtp_port()]).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    f.engine.set_network(false, false);
+    f.wait_state(&id, "sent", Duration::from_secs(4));
+}
+
+/// The run on leaving the front lasts as long as a send on the wire: iOS suspends the app when it ends.
+#[test]
+fn a_run_waits_for_the_send_in_flight() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![])));
+    let f = fx();
+    let account = f.add(&server, "u@example.test");
+    f.download(false);
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    f.db().execute("UPDATE accounts SET smtp_port = ?1", [silent.local_addr().unwrap().port()]).unwrap();
+    std::thread::spawn(move || {
+        let (conn, _) = silent.accept().unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        drop(conn);
+    });
+    let id = f.send(&account, "Slow");
+    f.wait_state(&id, "sending", BUDGET);
+    f.engine.background_fetch(Duration::from_secs(15)).unwrap();
+    assert_ne!(f.outbox_state(&id).as_deref(), Some("sending"), "the run ended with the send on the wire");
+}
+
+/// Send Delay, then home: the message falls due inside the run and goes out in it.
+#[test]
+fn a_run_sends_what_falls_due_inside_its_budget() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![])));
+    let f = fx();
+    let account = f.add(&server, "u@example.test");
+    f.download(false);
+    let id = f.schedule(&account, "Delayed", now_ms() + 2_000);
+    f.engine.background_fetch(Duration::from_secs(15)).unwrap();
+    assert_eq!(f.outbox_state(&id).as_deref(), Some("sent"));
 }
 
 #[test]

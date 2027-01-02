@@ -4934,6 +4934,7 @@
   "mobile.offline.removeAccounts": "Alle Konten entfernen",
   "mobile.offline.clearWarning": "Offline-Kopien entfernen und den Index aus Kopfzeilen neu erstellen? Konten und Serverpost bleiben. Downloads pausieren bis „Jetzt herunterladen“.",
   "mobile.offline.removeWarning": "Diese Konten samt lokalen Daten, Entwürfen und ungesendeter Post unwiderruflich entfernen? Serverpost bleibt. Google kann auf anderen Geräten eine neue Anmeldung verlangen.",
+  "mobile.accounts.removeUnsent": "Auch Entwürfe und ungesendete Post dieses Kontos auf diesem Gerät werden gelöscht.",
   "mobile.searchIndex.imageHint": "Text in geladenen Bildern auf diesem Gerät erkennen. Anhänge müssen indiziert sein.",
   "mobile.searchIndex.noRecognition": "Texterkennung ist auf diesem Gerät nicht verfügbar.",
   "mobile.search.partial": "Ergebnisse evtl. unvollständig. Nicht durchsucht: {{folders}}",

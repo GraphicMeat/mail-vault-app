@@ -100,17 +100,18 @@ async function partFile(draftId,{accountId,mailbox,uid,attachmentIndex}){
   return known[section]||null;
 }
 /** `snapshot` with a phone file for each forwarded part. One that cannot be had is named and stops
- *  a send; a draft is saved without it. */
+ *  a send; a draft keeps where it came from (`unfetched`), and is asked for it again. */
 async function withFiles(snapshot,draftId,{required}){
-  const attachments=[];
+  const attachments=[],unfetched=[];
   for(const a of snapshot.attachments||[]){
     const source=a.source||a._source;
     if(a.handle||!source){attachments.push(a);continue}
     const file=await partFile(draftId,source).catch(()=>null);
     if(file)attachments.push({...a,handle:file.handle,size:file.size});
     else if(required)throw new Error(t('errors.composeAttachmentUnavailable',{filename:a.filename||''}));
+    else unfetched.push({filename:a.filename,contentType:a.contentType,source});
   }
-  return {...snapshot,attachments};
+  return {...snapshot,attachments,unfetched};
 }
 
 export async function checkCompose(input,{isCurrent=()=>true}={}){
@@ -274,7 +275,8 @@ export async function composeData(message){
   return {to:d.to,cc:d.cc,bcc:d.bcc,subject:d.subject,body:body||escapeHtml(d.text||'').replace(/\r?\n/g,'<br>'),
     ...(quotedHtml&&{_quotedHtml:quotedHtml,_contextHtml:quotedHtml,_forward:forward,...(forward&&{_showContext:true})}),
     inReplyTo:d.inReplyTo,references:d.references,
-    attachments:(d.attachments||[]).map(a=>({...a,filename:a.name,contentType:a.mime})),
+    attachments:[...(d.attachments||[]).map(a=>({...a,filename:a.name,contentType:a.mime})),
+      ...(d.unfetched||[]).map(({source,...a})=>({...a,_source:source}))],
     _accountId:d.accountId,_fromAddress:d.from||'',...(d.smime&&{_smime:d.smime})};
 }
 /** A scheduled message as Compose opens it for editing (desktop: `scheduledEmlToInitialData`). It
@@ -299,14 +301,16 @@ export async function saveDraft({draftId,revision,accountId,fromAddress,snapshot
   const attached=await withFiles(snapshot,draftId,{required:false});
   const save=async()=>{
     const {html,files}=await withPictureFiles(snapshot.html);
-    return daemonCall('mobile.drafts.save',{id:engineId(draftId),accountId,from:fromAddress,...withPictures(fields(attached,snapshot.text,html),files)});
+    return daemonCall('mobile.drafts.save',{id:engineId(draftId),accountId,from:fromAddress,...withPictures(fields(attached,snapshot.text,html),files),
+      ...(attached.unfetched.length&&{unfetched:attached.unfetched})});
   };
   let result=await save();
   // A picture taken out and put back: its file went with the draft that did not have it.
   if(result.missing?.length&&dropPictureFiles(result.missing))result=await save();
   ids.set(draftId,result.id);
   composeChanged();
-  return {draftId,revision,disposition:'saved',accountId};
+  const gone=attached.attachments.filter(a=>result.missing?.includes(a.handle)).map(a=>a.filename||a.name);
+  return {draftId,revision,disposition:'saved',accountId,...(gone.length&&{omittedAttachments:gone})};
 }
 export async function discardDraft({draftId}){
   const id=engineId(draftId);

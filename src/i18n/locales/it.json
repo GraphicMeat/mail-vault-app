@@ -4934,6 +4934,7 @@
   "mobile.offline.removeAccounts": "Rimuovi tutti gli account",
   "mobile.offline.clearWarning": "Rimuovere le copie offline e ricreare l’indice dalle intestazioni? Account e posta sul server restano intatti. Scegli Scarica ora per riprendere.",
   "mobile.offline.removeWarning": "Rimuovere definitivamente questi account e i dati locali, incluse bozze e posta non inviata? La posta sul server rimane. Google potrebbe richiedere un nuovo accesso su altri dispositivi.",
+  "mobile.accounts.removeUnsent": "Vengono eliminate anche le bozze e la posta non inviata di questo account su questo dispositivo.",
   "mobile.searchIndex.imageHint": "Riconosci il testo nelle immagini scaricate sul dispositivo. Richiede l’indicizzazione degli allegati.",
   "mobile.searchIndex.noRecognition": "Il riconoscimento del testo non è disponibile su questo dispositivo.",
   "mobile.search.partial": "Risultati forse incompleti. Non cercato in: {{folders}}",
