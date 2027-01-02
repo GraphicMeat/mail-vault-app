@@ -3776,6 +3776,8 @@
   "undo.deleted_one": "{{count}} 件をゴミ箱に移動しました",
   "undo.deleted_other": "{{count}} 件をゴミ箱に移動しました",
   "undo.failed": "取り消しに失敗しました: {{err}}",
+  "undo.notPutBack_one": "{{count}} 件のメールを戻せませんでした。",
+  "undo.notPutBack_other": "{{count}} 件のメールを戻せませんでした。",
   "undo.markedRead_one": "{{count}} 件を既読にしました",
   "undo.markedRead_other": "{{count}} 件を既読にしました",
   "undo.markedUnread_one": "{{count}} 件を未読にしました",

@@ -3776,6 +3776,8 @@
   "undo.deleted_one": "{{count}} messaggio spostato nel Cestino",
   "undo.deleted_other": "{{count}} messaggi spostati nel Cestino",
   "undo.failed": "Annullamento non riuscito: {{err}}",
+  "undo.notPutBack_one": "{{count}} email non è stata rimessa al suo posto.",
+  "undo.notPutBack_other": "{{count}} email non sono state rimesse al loro posto.",
   "undo.markedRead_one": "{{count}} messaggio segnato come letto",
   "undo.markedRead_other": "{{count}} messaggi segnati come letti",
   "undo.markedUnread_one": "{{count}} messaggio segnato come non letto",

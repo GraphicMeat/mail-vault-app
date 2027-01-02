@@ -3776,6 +3776,8 @@
   "undo.deleted_one": "{{count}} mensagem movida para a Lixeira",
   "undo.deleted_other": "{{count}} mensagens movidas para a Lixeira",
   "undo.failed": "Falha ao desfazer: {{err}}",
+  "undo.notPutBack_one": "Não foi possível devolver {{count}} e-mail.",
+  "undo.notPutBack_other": "Não foi possível devolver {{count}} e-mails.",
   "undo.markedRead_one": "{{count}} mensagem marcada como lida",
   "undo.markedRead_other": "{{count}} mensagens marcadas como lidas",
   "undo.markedUnread_one": "{{count}} mensagem marcada como não lida",

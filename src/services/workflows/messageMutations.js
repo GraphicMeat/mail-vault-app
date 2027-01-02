@@ -1053,11 +1053,9 @@ const SELECTION_DELETE = Object.freeze({
   // nothing queued. (A queued delete is always submitted: the daemon's gate
   // holds its send.)
   offline: 'all',
-  // A refusal nothing will retry (Graph, or one the queue refused for good)
+  // A refusal nothing will retry (Graph, local-only, or one the queue refused for good)
   // puts its row back and says so in the store error; the call does not throw.
   onFailure: 'report',
-  // A local-only delete that fails is warned and stays hidden.
-  onLocalFailure: 'keep',
   // One prune per (account, folder), one list reload, then the surviving vault
   // copies come back; the undo slot is always written.
   reconcile: 'batch',
@@ -1078,7 +1076,6 @@ const ONE_DELETE = Object.freeze({
   // A failure nothing will retry (Graph, local-only, refused for good) puts the
   // row back — and the open thread, and reloads the folder — then throws.
   onFailure: 'throw',
-  onLocalFailure: 'throw',
   // applyServerRemoval per message; the undo slot only when something was
   // deleted, and not under `skipRefresh`.
   reconcile: 'each',
@@ -1466,7 +1463,8 @@ async function _sendGraphDeletes(ctxs, { how, waitsOffline, state }) {
     // Each entry's id names it to its own clear (another delete can share its arg).
     const id = await db.queueOp(entry);
     if (offline) {
-      for (const c of owed) answers.set(c.tombstone, { offline: true });
+      // Not written down, nothing will ever send it: the delete did not happen.
+      for (const c of owed) answers.set(c.tombstone, id == null ? { error: new Error(tr('errors.daemonUnavailable')) } : { offline: true });
       return;
     }
     for (let i = 0; i < owed.length; i += GRAPH_DELETE_CHUNK) {
@@ -1479,7 +1477,7 @@ async function _sendGraphDeletes(ctxs, { how, waitsOffline, state }) {
         reply = await _withQuietRetries(() => api.graphDeleteMessages(account, { accountId, mailbox, items }));
       } catch (error) {
         const reason = error?.message || String(error);
-        for (const c of chunk) answers.set(c.tombstone, { failed: reason });
+        for (const c of chunk) answers.set(c.tombstone, id == null ? { error } : { failed: reason });
         continue;
       }
       const done = new Set((reply?.done || []).map(Number));
@@ -1491,7 +1489,8 @@ async function _sendGraphDeletes(ctxs, { how, waitsOffline, state }) {
           answers.set(c.tombstone, { landed: true });
         } else {
           // Not named as done: not done, whatever else the reply says.
-          answers.set(c.tombstone, { failed: String(why.get(Number(c.uid)) || 'errors.flagNotConfirmed') });
+          const reason = String(why.get(Number(c.uid)) || 'errors.flagNotConfirmed');
+          answers.set(c.tombstone, id == null ? { error: new Error(tErr(reason)) } : { failed: reason });
         }
       }
       if (landed.length) await db.clearOps({ id, ...entry, uids: landed });
@@ -1578,13 +1577,8 @@ async function _sendDirect(c, { how, waitsOffline, invoke }) {
   const { uid, accountId, mailbox, account } = c;
   if (c.localOnly) {
     if (invoke) {
-      try {
-        await _deleteLocalOnly({ accountId, mailbox, uid });
-        await send('local_index_remove', { accountId, mailbox, uid });
-      } catch (err) {
-        if (how.onLocalFailure === 'throw') throw err;
-        console.warn(`${how.tag} Local-only delete failed for UID ${uid}:`, err);
-      }
+      await _deleteLocalOnly({ accountId, mailbox, uid });
+      await send('local_index_remove', { accountId, mailbox, uid });
     }
     return LOCAL;
   }
@@ -1865,6 +1859,8 @@ function _putBack(useMailStore, hidden, { accountId, mailbox, tombstone }, { reo
   const ts = new Set(get().deleteTombstones);
   ts.delete(tombstone);
   useMailStore.setState({ deleteTombstones: ts });
+  // A vault-only row was hidden by its tombstone alone (`localEmails` keeps it).
+  get().updateSortedEmails();
   if (!reopen) return;
   const { threadUpdate } = hidden;
   const cur = get();
@@ -2061,6 +2057,7 @@ async function _restoreFromTrash(outcomes) {
   // A row this undo could not put back (another view is on screen now), or a
   // message whose new uid the server did not name, is repainted by a reload.
   let reload = back.length < outcomes.length;
+  let left = 0;
   const moved = new Set();
   // JMAP rows whose label came back under the uid they had: the ledger keeps
   // every uid it issued, so nothing was retired and nothing is re-keyed.
@@ -2114,7 +2111,7 @@ async function _restoreFromTrash(outcomes) {
       // a catalog key.
       throw new Error(String(res.failed[0]?.error || 'deletedBin.recoverFailed'));
     }
-    if (res?.failed?.length) console.warn('[undo] Some messages did not come back:', res.failed);
+    left = res?.failed?.length || 0;
   } catch (error) {
     // Only what did not move comes back out; what did is on the server again.
     const failed = back.filter(r => !moved.has(_targetId(r)));
@@ -2139,6 +2136,16 @@ async function _restoreFromTrash(outcomes) {
       _forgetBinned(outcomes.filter(o => moved.has(_targetId(o))).map(o => o.binId).filter(Boolean));
     }
   }
+  await _reportNotPutBack(left);
+}
+
+// Some of the messages came back and some did not: one warning says how many.
+// After the reload, which clears the banner.
+async function _reportNotPutBack(count) {
+  if (!count) return;
+  const { useMailStore } = await import('./boundStore');
+  const message = tr('undo.notPutBack', { count });
+  useMailStore.setState({ error: message, errorType: 'warning', errorTypeFor: message });
 }
 
 // ── The deleted-mail bin (daemon `deleted.*`) ──
@@ -2182,6 +2189,7 @@ export async function recoverFromBin(ids, target = 'server') {
     const key = res.failed[0]?.error;
     throw new Error(tr(typeof key === 'string' && key.startsWith('deletedBin.') ? key : 'deletedBin.recoverFailed'));
   }
+  await _reportNotPutBack(res?.failed?.length);
   return res;
 }
 
@@ -2213,6 +2221,7 @@ export async function putBackOnServer(items) {
     const known = typeof key === 'string' && (key.startsWith('putBack.') || key.startsWith('deletedBin.') || key.startsWith('errors.'));
     throw new Error(tr(known ? key : 'putBack.failed'));
   }
+  await _reportNotPutBack(res?.failed?.length);
   return res;
 }
 
@@ -2628,12 +2637,14 @@ function _flagRow(row, map) {
 // own flag, which is our star. \Answered and keywords have no equivalent, so
 // they are dropped with a line rather than sent as something else.
 export async function _setFlagOnServer(account, accountId, mailbox, uid, flags, action, row = null) {
-  if (isGraphAccount(account)) {
+  // The phone engine sends a flag for every kind of account itself.
+  if (!import.meta.env.ARIA_PHONE && isGraphAccount(account)) {
     // The row's own `_graphId` first (cacheManager's ladder), then the map.
     const graphId = await resolveGraphMessageId(accountId, mailbox, uid, { row, account });
     if (!graphId) {
-      console.warn('[setFlagOnServer] No Graph message ID for UID', uid);
-      return;
+      // Nothing was sent: thrown, so the change stays owed (replayOps gives up
+      // on it after a day, by `noGraphId`).
+      throw Object.assign(new Error(tr('errors.noGraphIdForUid', { uid })), { noGraphId: true });
     }
     const on = action === 'add';
     if (flags.includes('\\Seen')) await api.graphSetRead(account, graphId, on);
@@ -2911,7 +2922,10 @@ async function _sendFlagGroups(groups) {
   const failed = [];
   for (const g of groups) {
     // The phone engine takes a change offline and queues it itself; there is no journal here to replay.
-    if (!import.meta.env.ARIA_PHONE && !useConnectivityStore.getState().online) continue;
+    if (!import.meta.env.ARIA_PHONE && !useConnectivityStore.getState().online) {
+      if (!g.journalled) failed.push({ count: g.uids.length, error: new Error('errors.daemonUnavailable'), journalled: false });
+      continue;
+    }
     const { account, accountId, mailbox, uids, rows, arg } = g;
     if (g.graph) {
       const landedAt = new Set();
@@ -3107,7 +3121,7 @@ export async function applyFlagToTargets(targets, flag, on, { undoable = true, d
       // has lost, an Insights note).
       if (t.serverless || t.emailObj?.source === 'local-only' || t.emailObj?._localStaged
         || isLocalMailbox(state.localFolders, t.accountId, t.mailbox)) continue;
-      const graph = isGraphAccount(t.account);
+      const graph = !import.meta.env.ARIA_PHONE && isGraphAccount(t.account);
       // An import-range uid: a local-only mbox import re-filed into a server
       // folder after a Graph to IMAP switch. No server holds it, and Outlook
       // answers BAD for the whole set it is in. Its vault copy is the change.
@@ -3984,7 +3998,16 @@ export async function bulkDeleteFromServer(scope) {
   const lift = new Set(targets.map(_targetId).filter(id => !owedIds.has(id)));
   store.setState({ deleteTombstones: new Set([...store.getState().deleteTombstones].filter(id => !lift.has(id))) });
   await store.getState().loadEmails();
-  if (failure && !journal.length) throw failure;
+  // A Graph row is in no journal, so nothing sends it again: what the server
+  // kept is said here.
+  const graph = targets.filter(target => isGraphAccount(live.accounts?.find(a => a.id === target.accountId)));
+  if (failure && (graph.length || !journal.length)) throw failure;
+  const kept = clean || run?.status === 'cancelled' ? 0
+    : Math.min(graph.length, run?.deleted ? graph.filter(target => !removed.has(_targetId(target))).length : run?.errors || graph.length);
+  if (kept) {
+    const message = tr('bulk.result.keptDeleteFailed', { count: kept });
+    store.setState({ error: message, errorType: 'warning', errorTypeFor: message });
+  }
   return run;
 }
 
@@ -4137,6 +4160,8 @@ export async function moveEmails(keys, targetMailbox) {
       journalId = await db.queueOp({ op: 'move', accountId: group.accountId, mailbox: group.mailbox, uids: group.uids, arg: { target: targetMailbox } });
       journalled = journalId != null;
       if (!useConnectivityStore.getState().online) {
+        // Not written down, nothing will ever send it: the move did not happen.
+        if (!journalled) throw new Error(tr('errors.daemonUnavailable'));
         console.log(`[moveEmails] offline — ${group.mailbox} → ${targetMailbox} journalled, replayOps will finish it`);
         records.push(record(null, { deferred: true, journalId }));
         doneGroups.push(group);
@@ -4313,6 +4338,8 @@ function _liftTombstones(useMailStore, { accountId, from, srcUids }) {
 
 async function _undoMove(records) {
   const { useMailStore } = await import('./boundStore');
+  let left = 0;
+  let missed = null;
   // A throw on the second record must still repaint what the first one moved.
   try {
     for (const r of records) {
@@ -4325,13 +4352,13 @@ async function _undoMove(records) {
         continue;
       }
       const dst = r.dstUids ?? await _resolveDestinationUids(r.account, r.to, r.messageIds);
-      // Bare: runUndo already says "Undo failed: {{err}}" around whatever this
-      // throws, and saying it twice reads as a bug.
-      if (!dst.length) throw new Error(r.to);
+      left += Math.max(0, r.srcUids.length - dst.length);
+      if (!dst.length) { missed = r.to; continue; }
       // The saved copy of one that was listed elsewhere goes back to that listing.
-      if (r.shownIn && dst.length === r.srcUids.length) {
-        await api.moveEmails(r.account, dst, r.to, r.from, undefined, { mailbox: r.shownIn, uids: r.srcUids });
-      } else await api.moveEmails(r.account, dst, r.to, r.from);
+      const res = r.shownIn && dst.length === r.srcUids.length
+        ? await api.moveEmails(r.account, dst, r.to, r.from, undefined, { mailbox: r.shownIn, uids: r.srcUids })
+        : await api.moveEmails(r.account, dst, r.to, r.from);
+      left += res?.missing?.length || 0;
       // A JMAP message keeps its id, so its uid, through a move: it is back
       // under the uid the move retired.
       // So is the vault's copy of a message that was in another folder.
@@ -4340,6 +4367,10 @@ async function _undoMove(records) {
   } finally {
     await reloadListInView();
   }
+  // Bare: runUndo already says "Undo failed: {{err}}" around whatever this
+  // throws, and saying it twice reads as a bug.
+  if (missed && left === records.reduce((n, r) => n + r.srcUids.length, 0)) throw new Error(missed);
+  await _reportNotPutBack(left);
 }
 
 // What a server with no UIDPLUS never told us: which uids the copies got. The
@@ -4385,6 +4416,7 @@ async function _graphMoveGroup(state, account, group, targetMailbox, { online = 
   const entry = { op: 'move', accountId, mailbox, uids, arg };
   const journalId = await db.queueOp(entry);
   if (journalId != null) onJournalled?.();
+  else if (!online) throw new Error(tr('errors.daemonUnavailable'));
   if (!online) return { deferred: true, journalId, arg, group, failed: [] };
 
   const res = await api.graphMoveEmails(account, messageIds, targetFolderId, { uids, sourceMailbox: mailbox, targetMailbox });

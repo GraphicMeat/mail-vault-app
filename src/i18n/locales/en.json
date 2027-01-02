@@ -3780,6 +3780,8 @@
   "undo.deleted_one": "Moved {{count}} message to Trash",
   "undo.deleted_other": "Moved {{count}} messages to Trash",
   "undo.failed": "Undo failed: {{err}}",
+  "undo.notPutBack_one": "{{count}} email could not be put back.",
+  "undo.notPutBack_other": "{{count}} emails could not be put back.",
   "undo.markedRead_one": "Marked {{count}} message as read",
   "undo.markedRead_other": "Marked {{count}} messages as read",
   "undo.markedUnread_one": "Marked {{count}} message as unread",

@@ -3776,6 +3776,8 @@
   "undo.deleted_one": "{{count}} Nachricht in den Papierkorb verschoben",
   "undo.deleted_other": "{{count}} Nachrichten in den Papierkorb verschoben",
   "undo.failed": "Rückgängig fehlgeschlagen: {{err}}",
+  "undo.notPutBack_one": "{{count}} E-Mail konnte nicht zurückgelegt werden.",
+  "undo.notPutBack_other": "{{count}} E-Mails konnten nicht zurückgelegt werden.",
   "undo.markedRead_one": "{{count}} Nachricht als gelesen markiert",
   "undo.markedRead_other": "{{count}} Nachrichten als gelesen markiert",
   "undo.markedUnread_one": "{{count}} Nachricht als ungelesen markiert",

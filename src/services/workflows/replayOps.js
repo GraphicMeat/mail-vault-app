@@ -265,6 +265,12 @@ export async function replayOps({ reason = 'launch' } = {}) {
         answered.push(uid);
       } catch (e) {
         const message = String(e?.message || e);
+        // As for a Graph delete or move: no id for a day, and it names nothing.
+        if (e?.noGraphId && Date.now() - (Number(entry.at) || 0) >= GRAPH_NO_ID_GRACE_MS) {
+          log(`[replayOps] Graph ${op} ${mailbox} uid ${uid}: no Graph id, dropped`);
+          answered.push(uid);
+          continue;
+        }
         failed++;
         errors.push(`${op} ${mailbox}/${uid}: ${message}`);
         log(`[replayOps] ${account.email} ${op} ${mailbox} uid ${uid} failed:`, message);
