@@ -264,6 +264,8 @@ async function initDatabase() {
   // said yet), Premium until then although a payment failed.
   await addColumns(db, 'store_subscriptions', {
     'account_id': 'INT NULL', 'trial': 'TINYINT NULL', 'auto_renew': 'TINYINT NULL', 'grace_until': 'BIGINT NULL',
+    // When the transaction the row stands on was bought (NULL: written by an older server).
+    'purchased_at': 'BIGINT NULL',
   });
 
   // Installs a store subscription serves (restore on a new phone joins the set). store-billing.js
