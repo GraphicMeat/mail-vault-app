@@ -138,8 +138,10 @@ export function plainTextBodyHtml(text) {
  *
  * Returns `stop` synchronously so a React cleanup can detach without awaiting,
  * and `ready` for tests and anyone who needs the first drain to have landed.
+ * A link that starts the app comes before the daemon answers: until the first
+ * success a failure is tried again after each of `startDelays`, then reported.
  */
-export function startMailtoBridge({ invoke, listen, onError: reportError }) {
+export function startMailtoBridge({ invoke, listen, onError: reportError, startDelays = [] }) {
   const owner = { active: true };
   bridgeOwner = owner;
   let unlisten = null;
@@ -152,12 +154,21 @@ export function startMailtoBridge({ invoke, listen, onError: reportError }) {
     if (!current()) return;
     await deliver(owner);
   });
+  let waits = [...startDelays];
+  const drainAtStart = async () => {
+    try { await drain(); waits = []; } catch (error) {
+      if (!current() || !waits.length) throw error;
+      console.warn('[mailto] not ready yet, trying again:', error?.message || error);
+      await new Promise(done => setTimeout(done, waits.shift()));
+      return drainAtStart();
+    }
+  };
   const report = error => { if (current()) (reportError || onError)?.(error); };
-  const ready = Promise.resolve().then(() => listen('mailto-open', () => drain().catch(report)))
+  const ready = Promise.resolve().then(() => listen('mailto-open', () => drainAtStart().catch(report)))
     .then(fn => {
       if (!current()) fn();
       else unlisten = fn;
-    }).then(() => current() ? drain() : undefined);
+    }).then(() => current() ? drainAtStart() : undefined);
   // Keep rejection observable to the owner while preventing unhandled loss.
   void ready.catch(report);
   return { ready, retry: () => drain().catch(report), stop: () => {

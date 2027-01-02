@@ -16,7 +16,7 @@ export function useNativeBridges({ setMailtoError, openSettings, setShowShortcut
       import('@tauri-apps/api/core'),
       import('@tauri-apps/api/event'),
     ]).then(([{ invoke }, { listen }]) => {
-      const bridge = startMailtoBridge({ invoke, listen, onError: () => { if (active) setMailtoError(true); } });
+      const bridge = startMailtoBridge({ invoke, listen, startDelays: [300, 700, 1500, 3000, 5000], onError: () => { if (active) setMailtoError(true); } });
       void bridge.ready.catch(() => { if (active) setMailtoError(true); });
       // Unmounted while the imports were in flight — same guard the listeners
       // below use, or the bridge outlives the component that owns it.

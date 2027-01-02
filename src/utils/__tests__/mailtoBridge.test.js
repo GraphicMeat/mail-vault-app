@@ -159,6 +159,16 @@ it('retains failed ordered occurrences and retries without retaking lost shell U
   expect(errors).toEqual(['compose.preparationUnavailable']);
   bridge.stop();
 });
+it('a link that starts the app waits for the daemon and opens by itself', async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(['mailto:cold@example.test']).mockResolvedValue([]);
+  preparationIO.failure = true;
+  const errors = [];
+  const bridge = startMailtoBridge({ invoke, listen: async () => () => {}, onError: e => errors.push(e.message), startDelays: [0, 0] });
+  await bridge.ready;
+  expect(opened.map(d => d.to)).toEqual(['cold@example.test']);
+  expect(errors).toEqual([]);
+  bridge.stop();
+});
 it('fences a native reply when the opener changes and delivers on explicit retry', async () => {
   let release; preparationIO.gate = new Promise(r => { release = r; });
   const old = [];
