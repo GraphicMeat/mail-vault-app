@@ -1,0 +1,257 @@
+/// Files that leave the list for a folder of the person: mails as they came (.eml), and the attachments of a view or a search.
+/// A file counts as saved only when it was read back or the daemon said so.
+namespace maillist
+
+/// A mail on its way into a file.
+pub struct Out { pub key: frame.Key, pub name: str, pub path: str = "", pub size: u64 = 0, pub stand: OutStand = .Waits }
+@derive(Copy, Eq) pub enum OutStand { Waits, Reads, Writes, Done, Failed }
+/// Attachments of a view, a search or one month being saved: one at a time.
+pub struct Grab { pub view: str, pub period: str, pub def: str, pub folder: str, pub leaf: str, pub job: str = "", pub done: u64 = 0, pub total: u64 = 0, pub runs: bool = false }
+/// What came of it, until it goes by itself.
+pub struct Told { pub view: str, pub period: str, pub text: str, pub dir: str = "", pub bad: bool = false }
+
+pub struct Saves {
+    pub outs: Vec<Out> = []
+    pub grab: Option<Grab> = .None
+    pub told: Option<Told> = .None
+    jobs: u64 = 0
+    pub calls: Vec<Call> = []
+}
+const TOLD_MS: u64 = 6000
+
+// ---- .eml ----
+
+/// A name files may have on every system; "" when nothing is left of it.
+pub fn safe_name(text: str, most: u64) -> str {
+    let name = text.clone()
+    for code in 0..32u32 { name = name.replace(std.text.from_scalar(code), " ") }
+    for bad in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"] { name = name.replace(bad, "-") }
+    let (out, n): (str, u64) = ("", 0)
+    for c in std.text.join(words_in(name), " ").chars() { if n >= most { break }; out.push_char(c); n += 1 }
+    out.trim_bytes { b => b == '.' || b == '-' || b == ' ' }.clone()
+}
+/// "2026-12-30 0915 - Ann - Lunch.eml", as `singleName`.
+fn eml_name(l: Letter, offset: i64) -> str {
+    let at = floor_div(l.at, 1000) + offset
+    let minute = floor_mod(at, 86_400) / 60
+    let parts: Vec<str> = ["${day_text(at)} ${two_digits(minute / 60)}${two_digits(minute % 60)}"]
+    let from = if l.mail.from is .Some(p) { safe_name(shown_name(p), 60) } else { "" }
+    for x in [move from, safe_name(l.subject(), 60)] { if !x.is_empty() { parts.push(x.clone()) } }
+    std.text.join(parts, " - ")
+}
+/// Asks where the mails of `about` that lie in the vault shall go.
+fn State.save_files(mut s: State, mut d: frame.Desk) {
+    for o in s.saves.outs { if o.stand is .Reads | .Writes { return } }
+    s.saves.outs = []
+    let names: Vec<str> = []
+    for i in s.found_about() {
+        let l = s.load.book.letters[i]
+        if !s.load.book.in_vault(l) { continue }
+        let stem = eml_name(l, d.now.offset)
+        let (name, n) = (stem.clone(), 2u64)
+        while names.contains(name.lower()) { name = "$stem ($n)"; n += 1 }
+        names.push(name.lower())
+        s.saves.outs.push(Out { key: l.key.clone(), name: "$name.eml" })
+    }
+    if s.saves.outs.is_empty() { s.fail(mut d, "export.dialog.exportFailed", "errors.noRawSource", 1); return }
+    if s.saves.outs.len() == 1 { d.orders.push(.PickSave { who: .List, tag: "eml", name: s.saves.outs[0].name.clone() }) }
+    else { d.orders.push(.PickFiles { who: .List, tag: "emls", folders: true, many: false, kinds: [] }) }
+}
+fn State.out_to(mut s: State, path: str, folder: bool) {
+    for i in 0..s.saves.outs.len() {
+        s.saves.outs[i].path = if folder { "$path/${s.saves.outs[i].name}" } else { path.clone() }
+        s.saves.outs[i].stand = .Reads
+        let k = s.saves.outs[i].key
+        s.saves.calls.push(Call { tag: "eml:$i", method: client.Method.MAILDIR_READ_RAW_SOURCE, params: "{${in_folder(k.account, k.mailbox)},\"uid\":${k.uid}}" })
+    }
+}
+/// The mail as it came: written, then read back, as an order to write says nothing when it fails.
+fn State.out_read(mut s: State, i: u64, result: Result<str, client.CallError>, mut d: frame.Desk) {
+    if i >= s.saves.outs.len() || !(s.saves.outs[i].stand is .Reads) { return }
+    s.saves.outs[i].stand = .Failed
+    if result is .Ok(text) {
+        let coded = std.json.Value.parse(text) ?? .Null
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str((coded.as_str() ?? "").replace("\n", "").replace("\r", "")).view_of(), .Standard) catch { _ => [] }
+        if !bytes.is_empty() {
+            s.saves.outs[i].stand = .Writes
+            s.saves.outs[i].size = bytes.len()
+            let path = s.saves.outs[i].path
+            d.orders.push(.WriteFile { path: path.clone(), bytes: std.bytes.Bytes.from_vec(move bytes) })
+            d.orders.push(.ReadFile { who: .List, tag: "eml:$i", path: path.clone() })
+        }
+    }
+    s.outs_over(mut d)
+}
+fn State.out_back(mut s: State, i: u64, size: Option<u64>, mut d: frame.Desk) {
+    if i >= s.saves.outs.len() || !(s.saves.outs[i].stand is .Writes) { return }
+    s.saves.outs[i].stand = if size == .Some(s.saves.outs[i].size) { .Done } else { .Failed }
+    s.outs_over(mut d)
+}
+/// When the last is through: names those that aren't there.
+fn State.outs_over(mut s: State, mut d: frame.Desk) {
+    let bad: Vec<str> = []
+    for o in s.saves.outs { match o.stand { .Waits | .Reads | .Writes => return, .Failed => bad.push(o.name.clone()), .Done => () } }
+    s.saves.outs = []
+    if !bad.is_empty() { s.fail(mut d, "export.dialog.exportFailed", std.text.join(bad, ", "), bad.len()) }
+}
+
+// ---- Attachments ----
+
+/// Seconds since 1970 when this month began here; months count from year 0 as `month_of` does.
+fn month_start(month: i64, offset: i64) -> i64 { days_of(floor_div(month, 12), floor_mod(month, 12) + 1, 1) * 86_400 - offset }
+fn whole_of(v: std.json.Value, key: str) -> Option<i64> { (v.get(key) ?? .Null).as_i64() }
+fn span(now: words.When, from: i64, to: i64) -> (Option<i64>, Option<i64>) { (.Some(month_start(from, now.offset)), .Some(month_start(to, now.offset) - 1)) }
+/// From when to when a view looks: `viewWindow`. A named range goes before the last days, those before dates.
+pub fn view_window(def: std.json.Value, now: words.When) -> (Option<i64>, Option<i64>) {
+    let month = month_of(now.at * 1000, now.offset) ?? 0
+    let year = floor_div(month, 12) * 12
+    match word_in(def, "range") {
+        "thisMonth" => return span(now, month, month + 1), "lastMonth" => return span(now, month - 1, month)
+        "thisYear" => return span(now, year, year + 12), "lastYear" => return span(now, year - 12, year), _ => ()
+    }
+    if whole_of(def, "withinDays") is .Some(n) { if n > 0 { return (.Some(now.at - n * 86_400), .None) } }
+    (whole_of(def, "dateFrom"), whole_of(def, "dateTo"))
+}
+/// The two months, earlier and later, a view reaches over: then the person is asked which. `downloadChoices`.
+pub fn two_months(def: std.json.Value, now: words.When) -> Option<(i64, i64)> {
+    let (.Some(from), to) = view_window(def, now) else { return .None }
+    let first = month_of(from * 1000, now.offset) ?? 0
+    let last = month_of(std.num.min(to ?? now.at, now.at) * 1000, now.offset) ?? 0
+    if last - first == 1 { .Some((first, last)) } else { .None }
+}
+/// The view narrowed to these months, never wider than it is: `periodDef`.
+pub fn period_def(def: std.json.Value, first: i64, count: i64, now: words.When) -> str {
+    let (from, to) = view_window(def, now)
+    let (low, high) = (month_start(first, now.offset), month_start(first + count, now.offset) - 1)
+    let out = def.clone()
+    for (key, text) in [("range", "null"), ("withinDays", "null"), ("dateFrom", "${std.num.max(low, from ?? low)}"), ("dateTo", "${std.num.min(high, to ?? high)}")] { out = with_key(out, key, text) }
+    out.encode()
+}
+/// What the daemon wants to know of the folder a view is narrowed to: its path by account. "" for the whole view.
+pub fn view_folder(d: frame.Desk, account: str, mailbox: str) -> str {
+    if mailbox.is_empty() { return "" }
+    if !account.is_empty() { return "{${js(account)}:${js(mailbox)}}" }
+    let out: Vec<str> = []
+    for a in d.accounts { for f in folders_of(d, a.id) {
+        let use = (f.use.clone() ?? "").replace("\\", "").lower()
+        if use == mailbox.lower() || f.path.lower() == mailbox.lower() { out.push("${js(a.id)}:${js(f.path)}"); break }
+    } }
+    "{${std.text.join(out, ",")}}"
+}
+
+/// The definition of the view on show, once the daemon told it.
+pub fn State.view_def(s: State, d: frame.Desk) -> Option<std.json.Value> {
+    let .View { id, .. } = d.place else { return .None }
+    for i in 0..s.load.defs.len() { let one = s.load.defs.at(i) ?? .Null; if word_in(one, "id") == id { return .Some(one.get("def") ?? .Null) } }
+    .None
+}
+/// What the download stands for here; none where nothing filters on attachments.
+pub fn State.grabs(s: State, d: frame.Desk) -> Option<str> {
+    if s.view_def(d) is .Some(def) { if truthy(def.get("hasAttachments") ?? .Null) { if d.place is .View { id, .. } { return .Some(id.clone()) } } }
+    if d.place is .Search && s.filter.files && !s.order.is_empty() { .Some("search") } else { .None }
+}
+/// The button over the list: a view over two months asks which.
+fn State.grab(mut s: State, x: f32, y: f32, mut d: frame.Desk) {
+    if s.saves.grab is .Some(_) || s.grabs(d) is .None { return }
+    let .Some(def) = s.view_def(d) else { s.grab_part(0, 0, mut d); return }
+    let .Some((first, last)) = two_months(def, d.now) else { s.grab_part(0, 0, mut d); return }
+    let acts: Vec<Act> = [
+        Act { id: "save:0:0", action: "save", label: d.words.t("views.download.all"), icon: looks.ICON_FOLDER_DOWN, tint: d.c.accent }
+        Act { id: "save:$last:1", action: "save", label: month_words(d, last), icon: looks.ICON_CALENDAR_RANGE, tint: d.c.accent }
+        Act { id: "save:$first:1", action: "save", label: month_words(d, first), icon: looks.ICON_CALENDAR_RANGE, tint: d.c.accent }
+    ]
+    if !wheel_fits(d.size) { d.open("list:save", d.words.t("views.download.title"), .Point { x, y }, .Menu { items: [layers.Item { id: a.id.clone(), label: a.label.clone(), icon: a.icon.clone() } for a in acts] }); return }
+    s.wheel = .Some(wheel_of(acts, Quick { form: .Wheel, wants: [] }, SMALL_W, x, y + 6.0 + SMALL_W / 2.0, d.size))
+}
+fn month_words(d: frame.Desk, month: i64) -> str { d.words.month_year(floor_div(month, 12), (floor_mod(month, 12) + 1).to_u64()) }
+/// Asks for the folder. `count` months from `first` on; 0 is all of it.
+fn State.grab_part(mut s: State, first: i64, count: i64, mut d: frame.Desk) {
+    if s.saves.grab is .Some(_) { return }
+    let .Some(view) = s.grabs(d) else { return }
+    let period = match count { 0 => "", 12 => "${floor_div(first, 12)}", _ => month_words(d, first) }
+    let (def, folder) = if d.place is .View { account, mailbox, .. } { (if count == 0 { (s.view_def(d) ?? .Null).encode() } else { period_def(s.view_def(d) ?? .Null, first, count, d.now) }, view_folder(d, account, mailbox)) } else { ("", "") }
+    let title = if d.place is .Search { d.words.t("list.searchResults") } else { title_of(d, d.place) }
+    let name = safe_name(if period.is_empty() { title } else { "$title $period" }, 60)
+    let files = d.words.t("email.attachments.folderName")
+    s.saves.told = .None
+    s.saves.grab = .Some(Grab { view, period: if count == 0 { "" } else { "$first:$count" }, def, folder, leaf: if name.is_empty() { files } else { "$name - $files" } })
+    d.orders.push(.PickFiles { who: .List, tag: "grab", folders: true, many: false, kinds: [] })
+}
+/// The person chose a folder, or none.
+fn State.grab_to(mut s: State, paths: [str], mut d: frame.Desk) {
+    if s.saves.grab is .Some(g) { if g.runs { return } } else { return }
+    let .Some(g) = std.mem.replace(mut s.saves.grab, .None) else { return }
+    if paths.len() == 0 { return }
+    s.saves.jobs += 1
+    let job = "list-${d.now.at}-${s.saves.jobs}"
+    let to = "\"destDir\":${js("${paths[0]}/${g.leaf}")},\"jobId\":${js(job)}"
+    let what = if g.view == "search" {
+        let of: Vec<str> = []
+        for i in s.order { let k = s.load.book.letters[i].key; of.push("{${in_folder(k.account, k.mailbox)},\"uid\":${k.uid}}") }
+        "\"messages\":[${std.text.join(of, ",")}]"
+    } else { "\"def\":${g.def},\"accounts\":${view_accounts(d, "")}${if g.folder.is_empty() { "" } else { ",\"folder\":${g.folder}" }}" }
+    s.saves.calls.push(Call { tag: "grab:$job", method: client.Method.VIEWS_EXPORT_ATTACHMENTS, params: "{$what,$to}" })
+    g.job = move job
+    g.runs = true
+    s.saves.grab = .Some(move g)
+}
+/// The daemon only says here that it began; how it ends comes as an event.
+fn State.grab_began(mut s: State, job: str, result: Result<str, client.CallError>, mut d: frame.Desk) {
+    let .Some(g) = s.saves.grab else { return }
+    if g.job != job { return }
+    // It may have begun although its answer is lost: then its events tell, or the new connection ends the wait.
+    if result is .Err(e) { if !unsure(e) { s.grab_over(.None, mut d) } }
+}
+fn State.grab_event(mut s: State, payload: str, mut d: frame.Desk) {
+    let v = std.json.Value.parse(payload) ?? .Null
+    if s.saves.grab is .Some(g) { if !g.runs || word_in(v, "jobId") != g.job { return } } else { return }
+    if !word_in(v, "error").is_empty() { s.grab_over(.None, mut d); return }
+    if (v.get("finished") ?? .Null).as_bool() ?? false { s.grab_over(.Some(v.get("result") ?? .Null), mut d); return }
+    let .Some(g) = std.mem.replace(mut s.saves.grab, .None) else { return }
+    g.done = number_in(v, "done")
+    g.total = number_in(v, "total")
+    s.saves.grab = .Some(move g)
+}
+/// How it ended; none when it failed, or when nobody can say: it is never begun again by itself.
+fn State.grab_over(mut s: State, result: Option<std.json.Value>, mut d: frame.Desk) {
+    let .Some(g) = std.mem.replace(mut s.saves.grab, .None) else { return }
+    let w = d.words
+    let told = Told { view: g.view.clone(), period: g.period.clone(), text: w.t("email.attachments.failedDownload"), bad: true }
+    if result is .Some(r) {
+        let (files, missed) = (number_in(r, "files"), number_in(r, "skipped"))
+        let parts: Vec<str> = []
+        // Mail the vault never stored may have had some: then "none" would be a guess.
+        if files > 0 { told.dir = word_in(r, "dir"); parts.push(if g.period.is_empty() { w.tv("views.download.done", [("count", .Count(files.to_i64()))]) } else { w.tv("email.attachments.savedTo", [("folder", .Text(d.veil(.Filename, last_part(told.dir))))]) }) }
+        else if missed == 0 { parts.push(if g.period.is_empty() { w.t("views.download.none") } else { w.tv("views.download.noneIn", [("period", .Text(period_words(d, g.period)))]) }) }
+        if missed > 0 { parts.push(w.tv("views.download.skipped", [("count", .Count(missed.to_i64()))])) }
+        told.text = std.text.join(parts, " · ")
+        told.bad = false
+        if g.period.is_empty() && !told.dir.is_empty() { d.orders.push(.Reveal { path: told.dir.clone() }) }
+    }
+    s.saves.told = .Some(move told)
+    d.after(.List, "told", TOLD_MS)
+}
+/// A new connection: the last word of a job from before it can't come any more.
+fn State.grab_lost(mut s: State, mut d: frame.Desk) { if s.saves.grab is .Some(g) { if g.runs { s.grab_over(.None, mut d) } } }
+fn last_part(path: str) -> str { let out: str = ""; for p in path.replace("\\", "/").split("/") { if !p.is_empty() { out = p.clone() } }; out }
+fn period_words(d: frame.Desk, period: str) -> str {
+    let parts = period.split(":")
+    if parts.len() < 2 { return "" }
+    let first = parts[0].parse_i64() ?? 0
+    if parts[1] == "12" { "${floor_div(first, 12)}" } else { month_words(d, first) }
+}
+fn State.save_pressed(mut s: State, id: str, mut d: frame.Desk) {
+    let parts = id.split(":")
+    if parts.len() == 3 { s.grab_part(parts[1].parse_i64() ?? 0, parts[2].parse_i64() ?? 0, mut d) }
+}
+fn State.saves_answer(mut s: State, tag: str, result: Result<str, client.CallError>, mut d: frame.Desk) {
+    if tag.starts_with("eml:") { s.out_read(tag[4..tag.len()].parse_u64() ?? 0, result, mut d) }
+    else if tag.starts_with("grab:") { s.grab_began(tag[5..tag.len()], result, mut d) }
+}
+fn State.saves_paths(mut s: State, tag: str, paths: [str], mut d: frame.Desk) {
+    match tag {
+        "eml" | "emls" => if paths.len() > 0 { s.out_to(paths[0], tag == "emls") } else { s.saves.outs = [] }
+        "grab" => s.grab_to(paths, mut d)
+        _ => ()
+    }
+}

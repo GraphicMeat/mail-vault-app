@@ -1,0 +1,217 @@
+/// The lists of the editor: what the index offers under a field (today's `TypeaheadChipsView.jsx`), and the closed choices.
+namespace find
+
+pub struct Offer { pub value: str, pub label: str, pub detail: str = "", pub count: Option<u64> = .None, pub color: str = "" }
+/// The list under the field "word", "sender" or "tag".
+pub struct Listed {
+    pub field: str = ""
+    pub open: bool = false
+    pub of: Vec<Offer> = []
+    pub at: Option<u64> = .None
+    /// The text being looked up, how far its pages got, and whether there are more.
+    pub text: str = ""
+    pub offset: u64 = 0
+    pub done: bool = true
+    pub busy: bool = false
+    pub scroll: f64 = 0.0
+}
+const TERM_PAGE: u64 = 20
+/// The list moves by itself, so that its end is known before it is reached.
+pub const OFFER_H: f64 = 31.5
+const OFFERS_ROOM: f64 = 232.0
+const NEAR_END: f64 = 24.0
+fn most(n: u64) -> f64 { std.num.max(n.to_f64() * OFFER_H - OFFERS_ROOM, 0.0) }
+pub fn moved_by(scroll: f64, dy: f32, n: u64) -> f64 { std.num.max(std.num.min(scroll - dy.to_f64(), most(n)), 0.0) }
+/// As little as brings this option into view.
+pub fn brought(scroll: f64, i: u64) -> f64 { let top = i.to_f64() * OFFER_H; std.num.min(std.num.max(scroll, top + OFFER_H - OFFERS_ROOM), top) }
+fn State.list_wheel(mut s: State, dy: f32, mut d: frame.Desk) {
+    let n = s.offers(s.page.words.field).len()
+    s.page.words.scroll = moved_by(s.page.words.scroll, dy, n)
+    if s.page.words.scroll >= most(n) - NEAR_END { s.list_ask(mut d) }
+}
+
+pub fn State.offers(s: State, field: str) -> Vec<Offer> {
+    if !s.page.words.open || s.page.words.field != field { return [] }
+    if field != "tag" { return [Offer { value: o.value.clone(), label: o.label.clone(), detail: o.detail.clone(), count: o.count, color: "" } for o in s.page.words.of] }
+    let out: Vec<Offer> = []
+    let Some(f) = s.page.editing else { return out }
+    let needle = low(std.text.trim(s.page.words.text))
+    for t in s.known { if !f.tags.contains(t.id) && std.text.contains(low(t.name), needle) { out.push(Offer { value: t.id.clone(), label: t.name.clone(), color: t.color.clone() }) } }
+    out
+}
+/// The one Enter takes: for a tag the first, as soon as something is typed.
+pub fn State.offer_at(s: State, field: str) -> Option<u64> {
+    if s.page.words.field != field || !s.page.words.open { return .None }
+    if s.page.words.at is .Some(i) { return .Some(i) }
+    if field == "tag" && std.text.trim(s.page.words.text) != "" { .Some(0) } else { .None }
+}
+fn State.list_focus(mut s: State, field: str, d: frame.Desk) {
+    if s.page.words.field == field { s.page.words.open = true; return }
+    s.page.words = Listed { field: field.clone(), open: true }
+}
+fn State.list_typed(mut s: State, field: str, text: str, mut d: frame.Desk) {
+    let same = s.page.words.field == field
+    let old = std.mem.replace(mut s.page.words, Listed {})
+    s.page.words = Listed { field: field.clone(), open: true, of: if same { old.of.clone() } else { [] }, text: std.text.trim(text).clone() }
+    if field == "tag" { return }
+    let t = s.page.words.text.clone()
+    // Text with an operator is a box being written, not a word being looked up.
+    if t.len() < (if field == "word" { 2u64 } else { 1 }) || has_operator(t) || std.text.contains(t, ",") { s.page.words.of = []; return }
+    s.page.words.done = false
+    d.after(.Find, "ed-suggest:$field:$t", 120)
+}
+pub fn State.list_ask(mut s: State, mut d: frame.Desk) {
+    if s.page.words.busy || s.page.words.done || s.page.words.text == "" { return }
+    let Some(f) = s.page.editing else { return }
+    s.page.words.busy = true
+    let accounts = if f.accounts.is_empty() { [a.id.clone() for a in d.accounts] } else { f.accounts.clone() }
+    let (text, offset) = (s.page.words.text.clone(), s.page.words.offset)
+    let what = "\"prefix\":${std.json.encode(text)},\"accounts\":${json_list(accounts)}"
+    if s.page.words.field == "sender" { d.call(.Find, "ed-sender:0:$text", client.Method.VIEWS_SUGGEST_SENDERS, "{$what,\"limit\":8}") }
+    else { d.call(.Find, "ed-word:$offset:$text", client.Method.VIEWS_SUGGEST_TERMS, "{$what,\"offset\":$offset,\"limit\":$TERM_PAGE}") }
+}
+pub fn State.list_answer(mut s: State, tag: str, reply: std.json.Value) {
+    let people = s.page.words.field == "sender"
+    if tag != "ed-${s.page.words.field}:${s.page.words.offset}:${s.page.words.text}" { return }
+    let first = s.page.words.offset == 0
+    if first { s.page.words.of = []; s.page.words.at = .None; s.page.words.scroll = 0.0 }
+    s.page.words.busy = false
+    s.page.words.offset += reply.len()
+    s.page.words.done = people || reply.len() < TERM_PAGE
+    for i in 0..reply.len() {
+        let one = reply.at(i) ?? .Null
+        let value = str_of(at_key(one, if people { "address" } else { "term" }))
+        let name = str_of(at_key(one, "name"))
+        let known = false
+        for o in s.page.words.of { if o.value == value { known = true } }
+        let count: Option<u64> = if at_key(one, "count").as_f64() is .Some(n) { .Some(n.to_u64()) } else { .None }
+        if !known { s.page.words.of.push(Offer { value: value.clone(), label: if people && name != "" { name.clone() } else { value.clone() }, detail: if people && name != "" { value } else { "" }, count }) }
+    }
+}
+fn State.list_arrow(mut s: State, field: str, by: i64, mut d: frame.Desk) {
+    if s.page.words.field != field { s.page.words = Listed { field: field.clone() } }
+    s.page.words.open = true
+    let n = s.offers(field).len()
+    if n == 0 { return }
+    let now = s.offer_at(field)
+    if by > 0 {
+        s.page.words.at = .Some(if now is .Some(i) { std.num.min(i + 1, n - 1) } else { 0 })
+        if now == .Some(n - 1) { s.list_ask(mut d) }
+    } else if now is .Some(i) { s.page.words.at = if i > 0 { .Some(i - 1) } else if field == "tag" { .Some(0) } else { .None } }
+    if s.page.words.at is .Some(i) { s.page.words.scroll = brought(s.page.words.scroll, i) }
+}
+fn State.list_pick(mut s: State, field: str, i: u64, mut d: frame.Desk) {
+    let all = s.offers(field)
+    if i >= all.len() { return }
+    let value = all[i].value.clone()
+    if s.page.editing is .Some(f) {
+        let next = f.clone()
+        match field {
+            "tag" => toggle(mut next.tags, value)
+            "sender" => { next.senders = add_typed(f.senders, value); next.sender = "" }
+            _ => { next.groups = add_typed(f.groups, value); next.word = "" }
+        }
+        s.page.editing = .Some(move next)
+    }
+    s.page.words = Listed { field: field.clone() }
+}
+/// The field lost the keyboard: what is typed in it is a word now. A press on the list came first.
+pub fn State.list_away(mut s: State, field: str, mut d: frame.Desk) {
+    if s.page.words.field == field { s.page.words.open = false; s.page.words.at = .None }
+    if field != "tag" && s.page.editing is .Some(f) && std.text.trim(if field == "sender" { f.sender } else { f.word }) != "" { s.on_page(.AddWords(field == "sender"), mut d) }
+}
+/// What is typed in, with its list under it.
+fn offered(s: State, mut v: ui.View<Msg>, d: frame.Desk, field: str, name: str, hint: str, value: str, room: ui.Sizing) {
+    let c = d.c
+    let all = s.offers(field)
+    let at = s.offer_at(field)
+    v.col("field-$field", ui.Box { w: room }) { mut v =>
+        plain_field(mut v, d, "ed-$field", name, hint, value, .Fill, |move t| -> Msg { match field { "sender" => .SenderWord(t), "tag" => .TagText(t), _ => .Word(t) } }) { mut v =>
+            v.on_input_masked(ui.InputMask.of(.Focus).with(.Blur)) { move e => match e.kind { .Focus => .Send(.ListFocus(field.clone())), .Blur => .Send(.ListAway(field.clone())), _ => .Pass } }
+            if at is .Some(i) && i < all.len() { v.on_key(.Enter, ui.Mods {}, .ListPick(field.clone(), i)); v.on_key(.Tab, ui.Mods {}, .ListPick(field.clone(), i)) }
+            else if field != "tag" { v.on_key(.Enter, ui.Mods {}, .AddWords(field == "sender")) }
+            v.on_key(.Down, ui.Mods {}, .ListArrow(field.clone(), 1))
+            v.on_key(.Up, ui.Mods {}, .ListArrow(field.clone(), -1))
+            if !all.is_empty() { v.on_key(.Escape, ui.Mods {}, .ListShut) }
+            if value == "" { v.on_key(.Backspace, ui.Mods {}, if field == "tag" { .RubTag } else { .RubWord(field == "sender") }) }
+            v.describe(if all.is_empty() { 0 } else { ui.EXPANDED }, "")
+        }
+        if !all.is_empty() { under_field(mut v, d, all.len(), s.page.words.scroll, |dy| .ListWheel(dy)) { mut v, i =>
+            let (label, detail) = if field == "sender" { (d.veil(.Name, all[i].label), d.veil(.Email, all[i].detail)) } else { (all[i].label.clone(), "") }
+            tap(mut v, "o$i", label, Look { bg: if at == .Some(i) { .Some(c.hover) } else { .None }, over: .Some(c.hover), corner: 6.0, w: .Fill, h: looks.pt(whole(d, 31.5)), gap: 8.0, pad: side(8.0, 8.0) }, .ListPick(field.clone(), i)) { mut v =>
+                if all[i].color != "" { let dot = v.style(ui.Style { corners: .Circle, bg: looks.paint(rgb_of(all[i].color, c.muted)) }); v.rect("dot", ui.Box { w: looks.pt(8.0), h: looks.pt(8.0), style: dot }) }
+                line(mut v, "t", label, c.ink, 13.0, whole(d, 19.5), looks.REGULAR, if detail == "" { .Fill } else { .Hug })
+                if detail != "" { line(mut v, "d", detail, c.muted, 12.0, 18.0, looks.REGULAR, .Fill) }
+                if all[i].count is .Some(n) { line(mut v, "n", "$n", c.muted, 12.0, 18.0, looks.REGULAR_TAB) }
+            }
+            if at == .Some(i) { v.describe(ui.SELECTED, "") }
+        } }
+    }
+}
+/// "#62d8ae" as a color.
+fn rgb_of(text: str, other: u32) -> u32 {
+    if text.len() != 7 { return other }
+    let out: u32 = 0
+    let hex = low(text)
+    for i in 1..7u64 { let b = hex.byte(i); out = out * 16 + (if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= '0' && b <= '9' { b - '0' } else { return other }).to_u32() }
+    out
+}
+
+// ---- The closed choices ----
+
+/// What the choice offers, and what it is now: "within", "group", "sort", "direction", "op:<field>", "value:<field>".
+pub fn State.choices_of(s: State, which: str, d: frame.Desk) -> (Vec<(str, str)>, str) {
+    let w = d.words
+    let Some(f) = s.page.editing else { return ([], "") }
+    let out: Vec<(str, str)> = []
+    match which {
+        "within" => { out.push(("", w.t("views.within.any"))); for key in ["7", "30", "90", "365", "thisMonth", "lastMonth", "thisYear", "lastYear"] { out.push((key.clone(), w.t("views.within.$key"))) }; return (out, f.within.clone()) }
+        "group" => {
+            for (key, name) in [("", "none"), ("sender", "sender"), ("recipient", "recipient"), ("recipient:recent", "recipientRecent"), ("date", "date")] { out.push((key.clone(), w.t("views.group.$name"))) }
+            for x in s.fields { out.push(("field:${x.id}", x.name.clone())) }
+            return (out, f.group.clone())
+        }
+        "sort" => { for key in ["date", "sender", "subject"] { out.push((key.clone(), w.t("views.sort.$key"))) }; return (out, f.sort.clone()) }
+        "direction" => { for key in ["desc", "asc"] { out.push((key.clone(), w.t("views.direction.$key"))) }; return (out, f.direction.clone()) }
+        _ => {}
+    }
+    let op = std.text.starts_with(which, "op:")
+    let id = if op { which[3..].clone() } else { which[6..].clone() }
+    let now = f.filter_of(id)
+    let schema = s.schema_of(id)
+    if op {
+        for key in ["is", "isNot", "isSet", "isEmpty"] { out.push((key.clone(), w.t("views.op.$key"))) }
+        if str_of(at_key(schema, "kind")) == "date" { for key in ["before", "after"] { out.push((key.clone(), w.t("views.op.$key"))) } }
+        return (out, now.op.clone())
+    }
+    out.push(("", w.t("views.tristate.any")))
+    let of = at_key(schema, "options")
+    for i in 0..of.len() { let o = of.at(i) ?? .Null; out.push((str_of(at_key(o, "id")), str_of(at_key(o, "label")))) }
+    (out, now.value.clone())
+}
+pub fn State.schema_of(s: State, id: str) -> std.json.Value { for i in 0..s.explorer.options_of.len() { let one = s.explorer.options_of.at(i) ?? .Null; if str_of(at_key(one, "id")) == id { return one } }; .Null }
+fn State.open_list(mut s: State, which: str, node: ui.Id, mut d: frame.Desk) {
+    let (all, chosen) = s.choices_of(which, d)
+    d.open("find:ed:$which", "", .Node(node), .Select { of: [layers.Choice { id: x.0.clone(), label: x.1.clone() } for x in all], chosen })
+}
+fn State.list_chosen(mut s: State, which: str, id: str, mut d: frame.Desk) {
+    if s.page.editing is .Some(f) {
+        let next = f.clone()
+        match which {
+            "within" => next.within = id.clone()
+            "group" => next.group = id.clone()
+            "sort" => next.sort = id.clone()
+            "direction" => next.direction = id.clone()
+            _ => if std.text.starts_with(which, "op:") { next.set_filter(FieldFilter { op: id.clone(), ..f.filter_of(which[3..].clone()) }) } else { next.set_filter(FieldFilter { value: id.clone(), ..f.filter_of(which[6..].clone()) }) }
+        }
+        s.page.editing = .Some(move next)
+    }
+    s.look_again(mut d)
+}
+fn choice(s: State, mut v: ui.View<Msg>, d: frame.Desk, which: str, name: str, off: bool = false) {
+    let (all, chosen) = s.choices_of(which, d)
+    let text = chosen.clone()
+    for x in all { if x.0 == chosen { text = x.1.clone() } }
+    let node = controls.press_of(v.scope_id().child(which))
+    controls.select_face(mut v, d.c, which, name, text, .Small, .OpenList(which.clone(), node), controls.State { disabled: off })
+}

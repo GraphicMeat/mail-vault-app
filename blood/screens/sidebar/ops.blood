@@ -1,0 +1,441 @@
+/// Menus, dialogs and the folder changes behind them: new, rename, delete. A change is sent once and never again by
+/// itself; when its answer is lost, the person is told it is not known, and the folders are read again.
+namespace sidebar
+
+@derive(Eq, Show, Copy)
+pub enum Change { Create, Rename, Trash, Forever, Local }
+
+/// One change on its way. It holds no password: those are asked for at the moment they are sent and dropped.
+pub struct Pending {
+    pub change: Change
+    pub account: str
+    pub path: str
+    /// The path it gets.
+    pub to: str = ""
+    /// For a delete: the folder and everything under it.
+    pub paths: Vec<str> = []
+    /// Which opening of the name dialog waits for it.
+    pub turn: u64 = 0
+}
+
+pub struct Ops {
+    pub pending: Option<Pending> = .None
+    /// The server's step is done; the vault follows, then the folders are read again.
+    pub step: u64 = 0
+}
+pub fn Ops.busy(o: Ops) -> bool { o.pending is .Some(_) }
+
+// ---- What the folders say about a name ----
+
+pub fn delimiter_of(boxes: Vec<Mailbox>) -> str {
+    for b in boxes { if !b.local && !b.delim.is_empty() { return b.delim.clone() } }
+    "/"
+}
+pub fn trash_of(boxes: Vec<Mailbox>) -> str {
+    for b in boxes { if !b.local && b.role == "\\Trash" { return b.path.clone() } }
+    ""
+}
+pub fn under(path: str, root: str, d: str) -> bool { path == root || path.starts_with("$root$d") }
+
+/// A typed name as the server's leaf; `.None` when it cannot be one.
+pub fn leaf_of(name: str, d: str) -> Option<str> {
+    let t = name.trim()
+    if t.is_empty() || t.contains(d) || t.contains("\r") || t.contains("\n") { return .None }
+    .Some(encode_utf7(t))
+}
+/// Whether a folder of this computer has others under it, which go with it.
+pub fn has_local_under(boxes: Vec<Mailbox>, path: str) -> bool {
+    (boxes.find_index { x => x.local && x.path != path && (x.parent == path || under(x.path, path, "/")) }) is .Some(_)
+}
+pub fn is_locked(b: Mailbox) -> bool { is_inbox(b.path) || !b.role.is_empty() }
+
+fn find_box(s: State, account: str, path: str) -> Option<Mailbox> {
+    for b in s.loaded.boxes_of(account) { if b.path == path { return .Some(b.clone()) } }
+    .None
+}
+priv fn words_name(words: words.Words, key: str, name: str) -> str { words.tv(key, [("name", .Text(name.clone()))]) }
+
+// ---- Menus ----
+
+/// Where the More menu hangs: under its button, or beside it in the rail.
+pub fn more_node(s: State, d: frame.Desk) -> ui.Id { if d.collapsed() { s.bars.at("more").child("hit").child("face") } else { s.bars.at("header").child("more-anchor").child("a") } }
+
+/// Customize always; Fold all where there is something to fold; and what the bottom bar holds while it is hidden.
+pub fn more_menu(_s: State, mut d: frame.Desk, at: layers.At) {
+    let w = d.words
+    let l = layout(d)
+    let items: Vec<layers.Item> = [
+        layers.Item { id: "customize", label: w.t("sidebar.customize.open"), icon: looks.ICON_SLIDERS_HORIZONTAL }
+    ]
+    if !d.collapsed() {
+        items.push(layers.Item { id: "fold", label: w.t("sidebar.foldAll"), icon: looks.ICON_CHEVRONS_DOWN_UP })
+        items.push(layers.Item { id: "unfold", label: w.t("sidebar.unfoldAll"), icon: looks.ICON_CHEVRONS_UP_DOWN })
+    }
+    if !l.footer {
+        items.push(layers.Item { id: "focus", label: w.t("sidebar.menu.startFocus"), icon: looks.ICON_TIMER })
+        items.push(layers.Item { id: "privacy", label: w.t("privacy.title"), icon: looks.ICON_SHIELD, ticked: d.private_mode })
+    }
+    if l.hides("links") {
+        items.push(layers.Item { id: "bug", label: w.t("sidebar.reportABug"), icon: looks.ICON_BUG })
+        items.push(layers.Item { id: "gift", label: w.t("sidebar.referAFriend"), icon: looks.ICON_GIFT })
+        items.push(layers.Item { id: "discord", label: w.t("bugReport.joinDiscord"), icon: looks.ICON_BRAND_2 })
+        items.push(layers.Item { id: "x", label: w.t("bugReport.followX"), icon: looks.ICON_BRAND_0 })
+    }
+    d.open("sidebar:more", w.t("sidebar.more"), at, .Menu { items })
+}
+
+/// The right click menu of a folder: drawn here, for today's grid of colour swatches.
+pub fn folder_menu(mut s: State, mut d: frame.Desk, account: str, path: str, x: f32, y: f32) {
+    let .Some(b) = find_box(s, account, path) else { return }
+    s.target_account = account.clone()
+    s.target_path = path.clone()
+    d.open("sidebar:menu", label(b.name), .Point { x, y }, .Panel { w: menu_w(folder_entries(s, d)) + 34.0 })
+}
+
+priv struct Entry { id: str, label: str, icon: str, danger: bool, off: bool }
+
+priv fn folder_entries(s: State, d: frame.Desk) -> Vec<Entry> {
+    let w = d.words
+    let account = s.target_account
+    let path = s.target_path
+    let .Some(b) = find_box(s, account, path) else { return [] }
+    let boxes = s.loaded.boxes_of(account)
+    let filling = s.importing.contains(account) || s.importing.contains("")
+    if b.local { return [Entry { id: "local", label: w.t(if has_local_under(boxes, path) { "sidebar.deleteLocalFolderTree" } else { "sidebar.deleteLocalFolder" }), icon: looks.ICON_TRASH_2, danger: true, off: filling }] }
+    let pinned = strings(d.pref("pinnedFolders").get(account) ?? .Null).contains(path)
+    let trash = trash_of(boxes)
+    let forever = !trash.is_empty() && under(path, trash, delimiter_of(boxes))
+    let locked_box = is_locked(b)
+    let out: Vec<Entry> = [Entry { id: "pin", label: w.t(if pinned { "sidebar.unpinFolder" } else { "sidebar.pinFolder" }), icon: if pinned { looks.ICON_PIN_OFF } else { looks.ICON_PIN }, danger: false, off: false }]
+    // Changes go to the account on screen; another one's folder is only pinned and colored.
+    if account != s.current(d) { return out }
+    out.push(Entry { id: "sub", label: w.t("sidebar.newSubfolder"), icon: looks.ICON_FOLDER_PLUS, danger: false, off: false })
+    out.push(Entry { id: "rename", label: w.t("sidebar.renameFolder"), icon: looks.ICON_PENCIL, danger: false, off: locked_box })
+    if !locked_box { out.push(Entry { id: "move", label: w.t("sidebar.moveFolder"), icon: looks.ICON_FOLDER_INPUT, danger: false, off: filling }) }
+    out.push(Entry { id: "delete", label: w.t(if forever { "sidebar.deleteFolderForever" } else { "sidebar.deleteFolder" }), icon: looks.ICON_TRASH_2, danger: true, off: locked_box })
+    out
+}
+
+/// As wide as the longest line asks, and never narrower than today's. It is asked for before anything is drawn, so the
+/// letters are counted, not measured.
+priv fn menu_w(entries: Vec<Entry>) -> f32 {
+    let w: f32 = 158.0
+    for e in entries {
+        let n: u64 = 0
+        for _c in e.label.chars() { n += 1 }
+        w = std.num.max(w, n.to_f32() * 7.2 + 46.0)
+    }
+    w
+}
+priv fn entry_id(menu: ui.Id, i: u64) -> ui.Id { menu.child("entry").index(i).child("hit") }
+
+pub fn draw_folder_menu(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let entries = folder_entries(s, d)
+    let key = "${s.target_account}|${s.target_path}"
+    let chosen = words_by(d.pref("folderIconColors")).lookup(key) ?? ""
+    let w = menu_w(entries)
+    v.col("menu-box", ui.Box { w: pt(w), h: .Hug }) { mut v =>
+    v.col("folder-menu", ui.Box { w: pt(w), h: .Hug }) { mut v =>
+            let menu = v.scope_id()
+            let on: Vec<u64> = []
+            for i in 0..entries.len() { if !entries[i].off { on.push(i) } }
+            // The arrows come in at the ends and go round.
+            if !on.is_empty() {
+                v.key(.Down, ui.Mods {}, .Aim { at: entry_id(menu, on[0]) })
+                v.key(.Up, ui.Mods {}, .Aim { at: entry_id(menu, on[on.len() - 1]) })
+            }
+            for i in 0..entries.len() {
+                let e = entries[i]
+                let ink = if e.danger { c.danger } else { c.ink }
+                let shown = if e.off { looks.mix(ink, c.bg, 50) } else { ink }
+                v.col_at("entry", i, ui.Box { h: pt(37.0), pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 1.0 } }) { mut v =>
+                    let style = ground(mut v, c, false, 8.0)
+                    v.stack("hit", ui.Box { w: pt(w), h: pt(36.0), style }) { mut v =>
+                        v.describe_label(e.label)
+                        if !e.off {
+                            v.on_click(.MenuPick { id: e.id.clone() })
+                            let n = on.find_index { k => k == i } ?? 0
+                            v.on_key(.Down, ui.Mods {}, .Aim { at: entry_id(menu, on[(n + 1) % on.len()]) })
+                            v.on_key(.Up, ui.Mods {}, .Aim { at: entry_id(menu, on[(n + on.len() - 1) % on.len()]) })
+                        }
+                        glyph(mut v, "i", e.icon, 12.0, 11.0, 14.0, shown)
+                        word(mut v, "n", e.label, 34.0, 7.5, w - 40.0, 21.0, 14.0, looks.REGULAR, shown)
+                    }
+                }
+            }
+            let line = v.style(ui.Style { bg: looks.paint(c.line) })
+            v.rect("line", ui.Box { w: pt(w), h: pt(1.0), style: line })
+            v.stack("colors", ui.Box { w: pt(w), h: pt(115.0) }) { mut v =>
+                word(mut v, "t", d.words.t("sidebar.folderIconColor"), 12.0, 13.5, w - 24.0, 18.0, 12.0, looks.REGULAR, c.muted)
+                for i in 0..PALETTE.len() {
+                    let hex = color_hex(PALETTE[i])
+                    let on = chosen == hex
+                    let x = 12.0 + (i % 6).to_f32() * 23.0
+                    let y = 38.0 + (i / 6).to_f32() * 23.0
+                    let name = "${d.words.t("sidebar.folderIconColor")}: $hex"
+                    v.col_at("swatch", i, spot(x, y, 16.0, 16.0)) { mut v =>
+                        let round = v.style(ui.Style { radius: 8.0, bg: looks.paint(PALETTE[i]), border_w: if on { 2.0 } else { 0.0 }, border: looks.paint(c.ink) })
+                        v.stack("hit", ui.Box { w: pt(16.0), h: pt(16.0), style: round }) { mut v =>
+                            v.describe_label(name)
+                            if on { v.describe(ui.SELECTED, "") }
+                            v.on_click(.MenuPick { id: "color:$hex" })
+                        }
+                    }
+                }
+                let plain = d.words.t("sidebar.folderIconColorDefault")
+                v.col("default", spot(12.0, 87.5, w - 24.0, 18.0)) { mut v =>
+                    v.stack("hit", ui.Box { w: pt(w - 24.0), h: pt(18.0) }) { mut v =>
+                        v.describe_label(plain)
+                        v.on_click(.MenuPick { id: "color:" })
+                        word(mut v, "n", plain, 0.0, 0.0, w - 24.0, 18.0, 12.0, looks.REGULAR, c.accent)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn menu_pick(mut s: State, mut d: frame.Desk, id: str) {
+    d.shut("sidebar:menu")
+    let account = s.target_account.clone()
+    let path = s.target_path.clone()
+    if id.starts_with("color:") { set_color(mut d, account, path, id[6..id.len()]); return }
+    match id {
+        "pin" => {
+            let on = strings(d.pref("pinnedFolders").get(account) ?? .Null).contains(path)
+            store_list(mut d, "pinnedFolders", account, path, !on)
+        }
+        "sub" => start_create(mut s, mut d, account, path)
+        "rename" => start_rename(mut s, mut d, account, path)
+        "move" => start_move(mut s, mut d, account, path)
+        "delete" => ask_delete(mut s, mut d, false)
+        "local" => ask_delete(mut s, mut d, true)
+        _ => {}
+    }
+}
+
+pub fn account_menu(mut s: State, mut d: frame.Desk, id: str, x: f32, y: f32) {
+    let .Some(i) = account_at(d, id) else { return }
+    s.target_account = id.clone()
+    let items: Vec<layers.Item> = [layers.Item { id: "copy", label: d.words.t("contacts.action.copy"), icon: looks.ICON_COPY }]
+    d.open("sidebar:account", d.accounts[i].email, .Point { x, y }, .Menu { items })
+}
+
+// ---- The name dialog ----
+
+fn name_dialog(mut s: State, mut d: frame.Desk, title: str) {
+    s.name_bad = ""
+    s.name_turn += 1
+    d.dialog(layers.Dialog { key: "sidebar:name", title: title.clone(), size: .Sm, body: true })
+    s.type_in(mut d, "name")
+}
+
+pub fn start_create(mut s: State, mut d: frame.Desk, account: str, parent: str) {
+    s.naming = .Some(.Create { account: account.clone(), parent: parent.clone() })
+    s.draft = ""
+    name_dialog(mut s, mut d, d.words.t("sidebar.folderCreateTitle"))
+}
+
+fn start_rename(mut s: State, mut d: frame.Desk, account: str, path: str) {
+    let .Some(b) = find_box(s, account, path) else { return }
+    s.naming = .Some(.Rename { account: account.clone(), path: path.clone() })
+    s.draft = label(b.name)
+    name_dialog(mut s, mut d, d.words.t("sidebar.folderRenameTitle"))
+}
+
+fn tell(mut d: frame.Desk, key: str, text: str, bad: bool) {
+    d.toast(layers.Toast { key: "sidebar:$key", text: text.clone(), kind: .Plain, life_ms: layers.TOAST_MS, side: .Left, close: bad })
+}
+
+pub fn name_done(mut s: State, mut d: frame.Desk) {
+    if s.ops.busy() { return }
+    let .Some(naming) = s.naming else { return }
+    let (account, parent) = match naming {
+        .Create { account, parent } => (account.clone(), parent.clone())
+        .Rename { account, path } => {
+            let d_ = delimiter_of(s.loaded.boxes_of(account))
+            let parts = path.split(d_)
+            let flat = if find_box(s, account, path) is .Some(b) { b.delim.is_empty() } else { false }
+            let keep = if parts.len() > 1 && !flat { path[0..path.len() - parts[parts.len() - 1].len() - d_.len()].clone() } else { "" }
+            (account.clone(), keep)
+        }
+    }
+    let delim = delimiter_of(s.loaded.boxes_of(account))
+    let .Some(typed) = leaf_of(s.draft, delim) else {
+        s.name_bad = d.words.tv("errors.folderNameInvalid", [("delimiter", .Text(delim))])
+        return
+    }
+    let leaf = typed
+    // Outlook names folders as they are typed; a mail server wants them spelled in its own letters.
+    if on_graph(s.loaded.boxes_of(account)) { leaf = s.draft.trim().clone() }
+    let to = if parent.is_empty() { leaf } else { "$parent$delim$leaf" }
+    let turn = s.name_turn
+    let pending = match naming {
+        .Create { .. } => Pending { change: .Create, account, path: to.clone(), to, paths: [parent], turn }
+        .Rename { path, .. } => {
+            if to == path { close_name(mut s, mut d); return }
+            Pending { change: .Rename, account, path: path.clone(), to, turn }
+        }
+    }
+    s.name_bad = ""
+    begin(mut s, mut d, pending)
+}
+
+fn close_name(mut s: State, mut d: frame.Desk) { s.naming = .None; s.name_bad = ""; d.shut("sidebar:name") }
+
+// ---- Delete ----
+
+fn ask_delete(mut s: State, mut d: frame.Desk, local: bool) {
+    let account = s.target_account.clone()
+    let .Some(b) = find_box(s, account, s.target_path) else { return }
+    let w = d.words
+    let boxes = s.loaded.boxes_of(account)
+    let trash = trash_of(boxes)
+    let forever = !trash.is_empty() && under(b.path, trash, delimiter_of(boxes))
+    if !local && !forever {
+        // Moving to Trash asks nothing: it can be moved back.
+        start_delete(mut s, mut d, .Trash)
+        return
+    }
+    let title = if local { w.t("sidebar.deleteLocalFolderTitle") } else { w.t("sidebar.deleteFolderForever") }
+    let text = words_name(w, if !local { "sidebar.deleteFolderConfirm" } else if has_local_under(boxes, b.path) { "sidebar.deleteLocalFolderTreeConfirm" } else { "sidebar.deleteLocalFolderConfirm" }, label(if local { b.path } else { b.name }))
+    d.dialog(layers.confirm("sidebar:delete", title, text, w.t("common.delete"), w.t("common.cancel"), true))
+}
+
+fn start_delete(mut s: State, mut d: frame.Desk, change: Change) {
+    if s.ops.busy() { return }
+    let account = s.target_account.clone()
+    let path = s.target_path.clone()
+    let boxes = s.loaded.boxes_of(account)
+    let delim = delimiter_of(boxes)
+    if change == .Local {
+        s.ops.pending = .Some(Pending { change, account: account.clone(), path: path.clone() })
+        d.call(.Sidebar, "op:server", client.Method.DELETE_LOCAL_FOLDER, std.json.encode(LocalDelete { accountId: account, name: path }))
+        return
+    }
+    let trash = trash_of(boxes)
+    if trash.is_empty() { tell(mut d, "no-trash", d.words.t("errors.noTrashFolder"), true); return }
+    let paths: Vec<str> = [path.clone()]
+    for b in boxes { if !b.local && b.path != path && !b.delim.is_empty() && under(b.path, path, delim) { paths.push(b.path.clone()) } }
+    let parts = path.split(delim)
+    let flat = if find_box(s, account, path) is .Some(b) { b.delim.is_empty() } else { false }
+    // Outlook lists a folder with the separator in its own name with "_" for it once it lies under another.
+    let to = "$trash$delim${if flat { path.replace(delim, "_") } else { parts[parts.len() - 1].clone() }}"
+    begin(mut s, mut d, Pending { change, account, path, to, paths })
+}
+
+// ---- Choices from menus and dialogs ----
+
+fn store_list(mut d: frame.Desk, key: str, account: str, path: str, add: bool) {
+    let saved = d.pref(key)
+    let all: Map<str, Vec<str>> = Map.new()
+    if saved is .Object { keys, .. } {
+        for i in 0..keys.len() { let k = keys.get(i); all.insert(k.clone(), strings(saved.get(k) ?? .Null)) }
+    }
+    let had = all.lookup(account) ?? []
+    let next: Vec<str> = []
+    for p in had { if p != path { next.push(p.clone()) } }
+    if add { next.push(path.clone()) }
+    if next.is_empty() { let _ = all.remove(account) } else { all.insert(account.clone(), next) }
+    d.set(.Sidebar, key, std.json.Value.parse(std.json.encode(all)) ?? .Null)
+}
+
+fn set_color(mut d: frame.Desk, account: str, path: str, hex: str) {
+    let all = words_by(d.pref("folderIconColors"))
+    let key = "$account|$path"
+    let next: Map<str, str> = Map.new()
+    all.for_each { k, val => if k != key { next.insert(k.clone(), val.clone()) } }
+    if !hex.is_empty() { next.insert(key, hex.clone()) }
+    d.set(.Sidebar, "folderIconColors", std.json.Value.parse(std.json.encode(next)) ?? .Null)
+}
+
+pub fn on_layer(mut s: State, mut d: frame.Desk, move did: layers.Did) {
+    match move did {
+        .Chose { key, id } => {
+            if key == "sidebar:more" {
+                match id {
+                    // The rail has no room to edit in.
+                    "customize" => { if d.collapsed() { d.set(.Sidebar, "sidebarCollapsed", .Bool(false)) }; s.editing = true }
+                    "fold" => fold_all(mut s, mut d, true)
+                    "unfold" => fold_all(mut s, mut d, false)
+                    "focus" => d.say(.FocusSession)
+                    "privacy" => cover(mut d)
+                    "bug" => d.say(.BugReport)
+                    "gift" => d.say(.Settings { page: "billing", spot: "refer" })
+                    "discord" => d.orders.push(.Link { url: DISCORD_URL })
+                    "x" => d.orders.push(.Link { url: X_URL })
+                    _ => {}
+                }
+            } else if key == "sidebar:account" && id == "copy" {
+                if account_at(d, s.target_account) is .Some(i) { d.orders.push(.Copy { text: d.accounts[i].email.clone() }) }
+            } else if key == "sidebar:delete" && id == "confirm" {
+                d.shut("sidebar:delete")
+                let local = if find_box(s, s.target_account, s.target_path) is .Some(b) { b.local } else { false }
+                start_delete(mut s, mut d, if local { .Local } else { .Forever })
+            }
+        }
+        .Closed { key } => { if key == "sidebar:name" { s.naming = .None }; if key == "sidebar:move" { s.mv = Move {} } }
+        _ => {}
+    }
+}
+
+/// Privacy mode on or off. Turning it on is Premium; off it always goes.
+pub fn cover(mut d: frame.Desk) {
+    if !d.private_mode && !d.premium { d.say(.Premium { feature: "privacy-mode" }); return }
+    d.private_mode = !d.private_mode
+    d.set(.Sidebar, "enabled", .Bool(d.private_mode), "mailvault-privacy")
+}
+
+fn fold_all(mut s: State, mut d: frame.Desk, on: bool) {
+    let ids: Vec<str> = []
+    let groups = words_by(d.pref("accountGroups"))
+    for i in shown_accounts(d) { ids.push(d.accounts[i].id.clone()) }
+    if shows_unified(d, layout(d)) { ids.push("__unified") }
+    let closed: Map<str, bool> = Map.new()
+    for i in shown_accounts(d) {
+        let g = groups.lookup(d.accounts[i].id) ?? ""
+        if !g.is_empty() && !closed.contains(g) { ids.push("__group:$g"); closed.insert(g.clone(), true) }
+    }
+    let tree = layout(d).folders == "tree"
+    let next = flags_by(d.pref("foldedAccounts"))
+    for id in ids { next = with_folded(next, id, on, tree) }
+    d.set(.Sidebar, "foldedAccounts", std.json.Value.parse(std.json.encode(next)) ?? .Null)
+    let groups_value = if on { closed } else { Map.new() }
+    d.set(.Sidebar, "collapsedAccountGroups", std.json.Value.parse(std.json.encode(groups_value)) ?? .Null)
+    let _ = s.editing
+}
+
+pub fn op_event(mut s: State, mut d: frame.Desk, topic: client.Topic, payload: str) {
+    if topic == .FolderMoveProgress { move_event(mut s, mut d, payload) }
+    if topic == .BackupScheduleChanged { s.take_schedule(std.json.Value.parse(payload) ?? .Null) }
+    if topic == .BackupProgress { s.take_backed_up(std.json.Value.parse(payload) ?? .Null) }
+    if topic == .MboxImportProgress || topic == .MailImportProgress { s.note_import(topic == .MailImportProgress, std.json.Value.parse(payload) ?? .Null) }
+}
+pub fn op_after(mut _s: State, mut _d: frame.Desk, _tag: str) {}
+
+// ---- What lies over the sidebar ----
+
+pub fn draw_panel(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: str) {
+    if key == "sidebar:switcher" { draw_chooser(s, mut v, d) }
+    else if key == "sidebar:allfolders" { draw_all_folders(s, mut v, d) }
+    else if key == "sidebar:menu" { draw_folder_menu(s, mut v, d) }
+}
+
+pub fn draw_dialog(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: str) {
+    if key == "sidebar:move" { draw_move(s, mut v, d); return }
+    if key == "sidebar:trouble" { draw_trouble(s, mut v, d); return }
+    if key != "sidebar:name" { return }
+    v.col("name-box", ui.Box { h: .Hug, gap: 24.0 }) { mut v =>
+        v.col("typed", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+            name_field(mut v, d.c, d.words.t("sidebar.folderName"), s.draft, 334.0, .NameDone) { move text => Msg.TypedName { text: text.clone() } }
+            if !s.name_bad.is_empty() { controls.text_block(mut v, "bad", s.name_bad, d.c.danger, 12.0, 16.0, looks.REGULAR) }
+        }
+        // The two buttons share the width, as today.
+        let yes = if s.naming is .Some(.Rename { .. }) { d.words.t("common.rename") } else { d.words.t("common.create") }
+        v.row("buttons", ui.Box { h: pt(38.0), gap: 12.0 }) { mut v =>
+            v.col("cancel-box", ui.Box { w: .Fill }) { mut v => controls.button(mut v, d.c, "cancel", d.words.t("common.cancel"), controls.Button { kind: .Secondary, size: .Md, wide: true }, .NameCancel) }
+            v.col("ok-box", ui.Box { w: .Fill }) { mut v => controls.button(mut v, d.c, "ok", yes, controls.Button { kind: .Primary, size: .Md, high: .Some(38.0), wide: true, disabled: s.draft.trim().is_empty() || s.ops.busy() }, .NameDone) }
+        }
+    }
+}

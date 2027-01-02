@@ -1,0 +1,185 @@
+/// Parts of a Mac window that Blood's UI lacks. Give each call the window's handle
+/// (`Runner.window_handle`), from the thread that runs the window. Take the events with `next`
+/// after every turn of the loop.
+namespace macparts
+
+pub extern service Mac {
+    /// Keeps the window buttons with the first one's left edge at `left` and their middle `middle` points from the top.
+    fn hold_lights(host: u64, left: f64, middle: f64) = "macparts_hold_lights"
+    /// Lets the window be drawn at each step while its edge is dragged or its green button pressed.
+    fn follow_edges(host: u64) = "macparts_follow_edges"
+    /// Brings the window before the others of this program and gives it the keyboard.
+    fn raise(host: u64) = "macparts_raise"
+    /// With the main window: puts the program's items into the menus, and names them; again when the language changes.
+    /// `words`: an item's name and its text in turn, a NUL after each. An item, and a click in the Dock, send `.Menu`.
+    fn app_menu(host: u64, words: [u8]) = "macparts_app_menu"
+    /// 1: this window has the keyboard.
+    fn in_front(host: u64) -> u32 = "macparts_in_front"
+    /// Sends `.Dark` and `.Motion` at once and after every change.
+    fn watch_looks(host: u64) = "macparts_watch_looks"
+    /// Sends `.Over` and `.Drop` for files dragged onto the window.
+    fn accept_drops(host: u64) = "macparts_accept_drops"
+    /// Call once before the first drag, so the button press is seen.
+    fn drag_ready(host: u64) = "macparts_drag_ready"
+    /// Call while the left button is down. `name` empty: drags the file itself; otherwise a promised copy
+    /// called `name`. 0: not started. Ends with `.DragEnd`.
+    fn drag_file(host: u64, path: [u8], name: [u8]) -> u32 = "macparts_drag_file"
+    fn password_open(host: u64, slot: u32) = "macparts_password_open"
+    /// The slot and what clips it, in points from the top left. Call after each layout.
+    fn password_place(host: u64, slot: u32, x: f64, y: f64, w: f64, h: f64, cx: f64, cy: f64, cw: f64, ch: f64, visible: u32) = "macparts_password_place"
+    fn password_focus(host: u64, slot: u32) = "macparts_password_focus"
+    /// The text's length; it is copied only when `out` is large enough.
+    fn password_read(host: u64, slot: u32, mut out: [u8]) -> u64 = "macparts_password_read"
+    fn password_close(host: u64, slot: u32) = "macparts_password_close"
+    fn picture_bytes(bytes: [u8], side: u32, mut size: [u32], mut out: [u8]) -> u64 = "macparts_picture"
+    /// Opens a file with the program at `with`, or its own when that is empty. 0: can't. 1: `.Answer` with this ticket follows.
+    fn open(host: u64, ticket: u64, path: [u8], with: [u8]) -> u32 = "macparts_open"
+    fn programs_bytes(path: [u8], mut out: [u8]) -> u64 = "macparts_programs"
+    /// Call before the first window is made, or the link that started the program is lost.
+    fn links_ready() = "macparts_links_ready"
+    /// Sends `.Link` to this window from now on.
+    fn links_to(host: u64) = "macparts_links_to"
+    /// Whether mail links open here (1) and whether this program can ask for that (2), added up.
+    fn mail_app() -> u32 = "macparts_mail_app"
+    /// Asks the system for it. 0: can't. 1: `.Answer` follows, twice at times: the first counts.
+    fn mail_app_make(host: u64, ticket: u64) -> u32 = "macparts_mail_app_make"
+    /// Sends `.Press` for each press of the left button in this window, whoever takes it, until `on` is 0. One window at a time.
+    fn watch_presses(host: u64, on: u32) = "macparts_watch_presses"
+    fn login_bytes(set: u32, mut why_len: [u64], mut out: [u8]) -> u32 = "macparts_login_item"
+    /// The Dock's picture while the program runs, from a picture file. 0: not a picture.
+    fn app_icon(bytes: [u8]) -> u32 = "macparts_app_icon"
+    /// Unmounts the drive that holds `path`. 0: not one that can be taken out. 1: `.Answer` follows.
+    /// Opens this app anew, beside this process, which ends next. 1: the system did it.
+    fn reopen() -> u32 = "macparts_reopen"
+    fn eject(host: u64, ticket: u64, path: [u8]) -> u32 = "macparts_eject"
+    fn next_bytes(host: u64, mut out: [u8]) -> u64 = "macparts_next"
+}
+
+pub enum Event {
+    Dark { dark: bool }
+    Motion { reduced: bool }
+    /// An item of `app_menu` was chosen, or the app was opened again ("reopen").
+    Menu { item: str }
+    /// A drag with files came onto the window, or left it.
+    Over { inside: bool }
+    Drop { paths: Vec<str> }
+    /// What the other side did with the file: 0 nothing, 1 copied.
+    DragEnd { operation: u64 }
+    /// A promised copy was written where it was let go, or could not be.
+    Promised { ok: bool }
+    PasswordChanged { slot: u32 }
+    PasswordSubmit { slot: u32 }
+    PasswordCancel { slot: u32 }
+    /// Whole points from the top left of the window.
+    Press { x: i64, y: i64 }
+    /// A link of this program's kind was pressed somewhere.
+    Link { url: str }
+    /// What came of `open`, `mail_app_make` or `eject`; `why` is the system's own sentence, or "".
+    Answer { ticket: u64, ok: bool, why: str }
+}
+
+/// The fields of one event, which are sent with a NUL between them.
+fn fields(bytes: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let from = 0u64
+    for i in 0..bytes.len() {
+        if bytes[i] == 0u8 {
+            out.push(std.text.from_utf8_lossy(bytes[from..i]))
+            from = i + 1
+        }
+    }
+    out.push(std.text.from_utf8_lossy(bytes[from..bytes.len()]))
+    out
+}
+
+pub fn parse(bytes: [u8]) -> Option<macparts.Event> {
+    let f = fields(bytes)
+    if f.len() < 2 { return .None }
+    match f[0] {
+        "appearance" => .Some(.Dark { dark: f[1] == "dark" })
+        "motion" => .Some(.Motion { reduced: f[1] == "reduced" })
+        "menu" => .Some(.Menu { item: f[1].clone() })
+        "over" => .Some(.Over { inside: f[1] == "in" })
+        "drop" => {
+            let paths: Vec<str> = []
+            for i in 1..f.len() { paths.push(f[i].clone()) }
+            .Some(.Drop { paths })
+        }
+        "dragend" => .Some(.DragEnd { operation: std.text.parse_u64(f[1]) catch { _ => 0u64 } })
+        "promised" => .Some(.Promised { ok: f[1] == "ok" })
+        "press" => if f.len() < 3 { .None } else { .Some(.Press { x: f[1].parse_i64() catch { _ => return .None }, y: f[2].parse_i64() catch { _ => return .None } }) }
+        "link" => .Some(.Link { url: f[1].clone() })
+        "answer" => if f.len() < 4 { .None } else { .Some(.Answer { ticket: std.text.parse_u64(f[1]) catch { _ => 0u64 }, ok: f[2] == "ok", why: f[3].clone() }) }
+        "password" => {
+            if f.len() < 3 { return .None }
+            let slot = (std.text.parse_u64(f[1]) catch { _ => 0u64 }).to_u32()
+            match f[2] {
+                "changed" => .Some(.PasswordChanged { slot })
+                "submit" => .Some(.PasswordSubmit { slot })
+                "cancel" => .Some(.PasswordCancel { slot })
+                _ => .None
+            }
+        }
+        _ => .None
+    }
+}
+
+/// The next waiting event of this window.
+pub fn next(host: u64) -> Option<macparts.Event> needs { macparts.Mac } {
+    let small = [0u8; 4096]
+    let n = macparts.Mac.next_bytes(host, mut small)
+    if n == 0 { return .None }
+    if n <= 4096 { return macparts.parse(small[0..n]) }
+    let big: Vec<u8> = []
+    for _ in 0..n { big.push(0u8) }
+    let got = macparts.Mac.next_bytes(host, mut big)
+    macparts.parse(big[0..got])
+}
+
+pub struct Program { pub name: str, pub path: str }
+fn pairs(bytes: [u8]) -> Vec<macparts.Program> {
+    let f = fields(bytes)
+    let out: Vec<macparts.Program> = []
+    let i = 0u64
+    while i + 1 < f.len() { out.push(macparts.Program { name: f[i].clone(), path: f[i + 1].clone() }); i += 2 }
+    out
+}
+/// The programs that open this file, its own first.
+pub fn programs(path: [u8]) -> Vec<macparts.Program> needs { macparts.Mac } {
+    let out = zeros(65536)
+    let n = macparts.Mac.programs_bytes(path, mut out)
+    if n == 0 || n > 65536 { return [] }
+    macparts.pairs(out[0..n])
+}
+
+@derive(Eq, Show)
+pub enum Login { Off, On, Approval, NotBundled }
+/// Whether this app opens at login, after changing it when `set` says so, and why the system refused the change.
+pub fn login_item(set: Option<bool>) -> (macparts.Login, str) needs { macparts.Mac } {
+    let n = [0u64; 1]
+    let why = [0u8; 1024]
+    let now: macparts.Login = match macparts.Mac.login_bytes(match set { .None => 0, .Some(true) => 1, .Some(false) => 2 }, mut n, mut why) { 0 => .Off, 1 => .On, 2 => .Approval, _ => .NotBundled }
+    (now, std.text.from_utf8_lossy(why[0..n[0]]))
+}
+
+/// Straight-alpha sRGB, four bytes for each pixel.
+pub struct Pixels { pub w: u64, pub h: u64, pub rgba: Vec<u8> }
+/// The pixels of a picture file (PNG, JPEG, WebP, ..), made no larger than `side` pixels wide and high.
+pub fn picture(bytes: [u8], side: u32) -> Option<macparts.Pixels> needs { macparts.Mac } {
+    let size = [0u32; 2]
+    let rgba = zeros(side.to_u64() * side.to_u64() * 4)
+    let n = macparts.Mac.picture_bytes(bytes, side, mut size, mut rgba)
+    if n == 0 { return .None }
+    rgba.truncate(n)
+    .Some(macparts.Pixels { w: size[0].to_u64(), h: size[1].to_u64(), rgba })
+}
+
+/// What is typed in the password field. The caller's copy is the only one that can be dropped early.
+pub fn password(host: u64, slot: u32) -> str needs { macparts.Mac } {
+    let buf = [0u8; 1024]
+    let n = macparts.Mac.password_read(host, slot, mut buf)
+    let text = if n == 0 || n > 1024 { "" } else { std.text.from_utf8_lossy(buf[0..n]) }
+    for i in 0..1024 { buf[i] = 0u8 }
+    text
+}
+fn zeros(n: u64) -> Vec<u8> { let out: Vec<u8> = Vec.with_capacity(n); for _ in 0..n { out.push(0u8) }; out }

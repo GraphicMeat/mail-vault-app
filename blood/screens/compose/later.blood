@@ -1,0 +1,245 @@
+/// "Send at": hands the mail to the daemon, which sends it. Ported from composeSend.js (`scheduleCompose`).
+///
+/// The window stays open until the daemon is known to hold the mail. When the answer is lost, its list is read before
+/// anything is asked again, so one click never makes two rows.
+namespace compose
+
+@derive(Copy, Eq, Show)
+pub enum LaterStep {
+    Idle
+    /// An edited mail moved to another account: its old row goes first.
+    Cancelling
+    Writing
+    /// The answer was lost: looking whether the row is there.
+    Looking
+}
+@derive(Eq, Show)
+pub enum LaterNews {
+    Done
+    /// What an earlier click may have left with the daemon is gone: the mail can go another way.
+    Clear
+    Trouble { key: str }
+}
+
+pub struct Later {
+    pub no: u64
+    pub step: LaterStep = .Idle
+    pub mail: Option<Mail> = .None
+    pub local: str = "", pub tz: str = "", pub at: i64 = 0
+    /// The row that is edited in place.
+    pub row: str = ""
+    /// The rows that were there before the click.
+    priv before: Vec<str> = []
+    /// The times earlier clicks asked for: only a row with one of them can be ours.
+    priv times: Vec<str> = []
+    /// What those clicks were for: the account, the people and the subject can be others by now.
+    priv tried: Vec<Mail> = []
+    /// Only looking for such a row, to take it back.
+    priv clearing: bool = false
+    priv looks: u64 = 0
+    /// A click before this one may have made a row: looked for before another is made.
+    priv maybe: bool = false
+    /// Nothing found makes it, as the person clicked again.
+    priv again: bool = false
+    /// When the first of these clicks was, for a next run.
+    since: i64 = 0
+    /// The daemon doesn't let the row be changed: its list says whether it has left or was cancelled.
+    priv barred: bool = false
+    /// The row that was edited takes no edits any more: the window lets go of it.
+    pub loose: bool = false
+}
+const LOOK_MS: u64 = 5_000
+/// No limit of its own in the daemon's list, so after this its list is read.
+const LATER_QUIET: u64 = 30_000
+
+fn Later.tag(l: Later, what: str) -> str { "later:${l.no}:$what" }
+pub fn Later.busy(l: Later) -> bool { l.step != .Idle }
+
+/// `row`: the scheduled mail that is edited, and the account it belongs to. `known`: the ids of all rows known now.
+pub fn Later.start(mut l: Later, move mail: Mail, local: str, tz: str, fire_at: i64, row: str, row_account: str, known: Vec<str>, mut out: Vec<Out>) {
+    if l.busy() { return }
+    let head = mail.head()
+    l.mail = .Some(move mail)
+    l.local = local.clone(); l.tz = tz.clone(); l.at = fire_at
+    l.looks = 0
+    l.barred = false
+    if !l.maybe { l.before = known.clone(); l.times = []; l.tried = []; l.since = 0 }
+    l.again = l.maybe
+    l.times.push(local.clone())
+    l.tried.push(move head)
+    let account = if l.mail is .Some(m) { m.account.clone() } else { "" }
+    l.row = if row != "" && row_account == account { row.clone() } else { "" }
+    if row != "" && l.row == "" {
+        l.cancel(row, mut out)
+        return
+    }
+    if l.maybe { l.look(mut out) } else { l.write(mut out) }
+}
+fn Later.write(mut l: Later, mut out: Vec<Out>) {
+    let .Some(m) = l.mail else { return }
+    l.step = .Writing
+    if l.row != "" {
+        out.push(.Call { tag: l.tag("write"), method: client.Method.SCHEDULED_UPDATE, params: "{\"id\":${std.json.encode(l.row)}${m.schedule_rest(l.local, l.tz, l.at)}}" })
+    } else {
+        l.maybe = true
+        out.push(.Call { tag: l.tag("write"), method: client.Method.SCHEDULED_CREATE, params: m.schedule(l.local, l.tz, l.at) })
+    }
+    out.push(.After { tag: l.tag("quiet"), ms: LATER_QUIET })
+}
+/// Before the mail goes out at once: a row an earlier click may have made would send it a second time. False when there is none.
+pub fn Later.clear(mut l: Later, mut out: Vec<Out>) -> bool {
+    if l.busy() || !l.maybe { return false }
+    l.looks = 0
+    l.clearing = true
+    l.look(mut out)
+    true
+}
+fn Later.cancel(mut l: Later, row: str, mut out: Vec<Out>) {
+    l.step = .Cancelling
+    out.push(.Call { tag: l.tag("cancel"), method: client.Method.SCHEDULED_CANCEL, params: "{\"id\":${std.json.encode(row)}}" })
+}
+fn Later.look(mut l: Later, mut out: Vec<Out>) {
+    l.step = .Looking
+    out.push(.Call { tag: l.tag("look"), method: client.Method.SCHEDULED_LIST, params: "{}" })
+    out.push(.After { tag: l.tag("quietlook:${l.looks}"), ms: LATER_QUIET })
+}
+/// Copies that clicks without an answer may have left: the mail was discarded, so none of them may go.
+fn Later.strays(l: Later) -> Vec<Stray> {
+    let out: Vec<Stray> = []
+    if l.maybe { for n in 0..l.tried.len() { out.push(Stray { id: "", mail: l.tried[n].clone(), time: l.times[n].clone(), tz: "", before: l.before.clone() }) } }
+    out
+}
+fn Later.end(mut l: Later, move n: LaterNews) -> Option<LaterNews> {
+    l.step = .Idle
+    l.clearing = false
+    if !(n is .Trouble { .. }) { l.maybe = false }
+    .Some(move n)
+}
+
+pub fn Later.heard(mut l: Later, what: str, told: Result<str, client.CallError>, mut out: Vec<Out>) -> Option<LaterNews> {
+    let v: std.json.Value = .Null
+    if told is .Ok(text) { v = std.json.Value.parse(text) ?? .Null }
+    match what {
+        "cancel" => {
+            if l.step != .Cancelling { return .None }
+            if l.clearing {
+                if told is .Ok(_) { return l.end(.Clear) }
+                return if why(told).contains(NOT_EDITABLE) { l.gone_out() } else { l.end(.Trouble { key: why(told) }) }
+            }
+            // Cancelling a cancelled row is harmless, so after a loss the person just clicks again.
+            if told is .Ok(_) { if l.maybe { l.look(mut out) } else { l.write(mut out) }; return .None }
+            l.end(.Trouble { key: why(told) })
+        }
+        "write" => {
+            if l.step != .Writing { return .None }
+            if text_at(v, "id") != "" { return l.end(.Done) }
+            if l.row != "" && why(told).contains(NOT_EDITABLE) { l.barred = true; l.looks = 0; l.look(mut out); return .None }
+            if told is .Err(.Refused { .. }) || told is .Err(.Unavailable { .. }) || told is .Err(.Outdated) || told is .Err(.NotAllowed) {
+                // A row that wasn't written over is still there, and goes at its time.
+                if l.row == "" { l.maybe = false }
+                return l.end(.Trouble { key: why(told) })
+            }
+            l.looks = 0
+            l.look(mut out)
+            .None
+        }
+        "look" => {
+            if l.step != .Looking { return .None }
+            let .Some(m) = l.mail else { return .None }
+            l.looks += 1
+            if l.clearing {
+                if v.is_array() {
+                    if find_made(v, l.tried, l.before, l.times) is .Some(row) {
+                        if text_at(row, "status") != "queued" { return l.gone_out() }
+                        l.cancel(text_at(row, "id"), mut out)
+                        return .None
+                    }
+                    if l.looks >= 2 { return l.end(.Clear) }
+                }
+            } else if l.barred {
+                if v.is_array() {
+                    match status_of(v, l.row) {
+                        "sending" | "sent" | "uncertain" => { l.loose = true; return l.gone_out() }
+                        // Nobody sends it any more: this mail gets a row of its own.
+                        "" | "cancelled" => { l.loose = true; l.barred = false; l.row = ""; l.write(mut out); return .None }
+                        _ => return l.end(.Trouble { key: "errors.$NOT_EDITABLE" })
+                    }
+                }
+            } else if v.is_array() {
+                if l.row != "" {
+                    for n in 0..v.len() {
+                        let row = v.at(n) ?? .Null
+                        if text_at(row, "id") == l.row && text_at(row, "localTime") == l.local && text_at(row, "tz") == l.tz && same_mail(row, m) { return l.end(.Done) }
+                    }
+                } else if find_made(v, l.tried, l.before, l.times) is .Some(row) {
+                    // Made for another account: it can't be written over from this one.
+                    if text_at(row, "accountId") != m.account { l.cancel(text_at(row, "id"), mut out); return .None }
+                    if text_at(row, "localTime") == l.local && text_at(row, "tz") == l.tz && same_mail(row, m) { return l.end(.Done) }
+                    // Made by an earlier click with other words or another time: written over, never beside it.
+                    l.row = text_at(row, "id")
+                    l.write(mut out)
+                    return .None
+                } else if l.again && told is .Ok(_) {
+                    l.again = false
+                    l.write(mut out)
+                    return .None
+                } else if l.looks >= 2 && told is .Ok(_) {
+                    // Looked twice: it isn't there. The person's next click looks once more, and then makes it.
+                    return l.end(.Trouble { key: "errors.daemonUnavailable" })
+                }
+            }
+            if l.looks >= 4 { return l.end(.Trouble { key: "errors.daemonUnavailable" }) }
+            out.push(.After { tag: l.tag("lookagain"), ms: LOOK_MS })
+            .None
+        }
+        _ => .None
+    }
+}
+/// The daemon sends that row, or has: sending the mail as well is for the person to decide.
+fn Later.gone_out(mut l: Later) -> Option<LaterNews> { l.maybe = false; l.end(.Trouble { key: "errors.$NOT_EDITABLE" }) }
+pub fn Later.due(mut l: Later, what: str, mut out: Vec<Out>) -> Option<LaterNews> {
+    if what == "lookagain" && l.step == .Looking { l.look(mut out) }
+    // A late answer is ignored from here on; the list decides.
+    if what == "quiet" && l.step == .Writing { l.looks = 0; l.look(mut out) }
+    if what == "quietlook:${l.looks}" && l.step == .Looking { return l.heard("look", .Err(.Lost), mut out) }
+    .None
+}
+/// How this row stands; "" when it isn't there.
+fn status_of(rows: std.json.Value, id: str) -> str {
+    for n in 0..rows.len() { let row = rows.at(n) ?? .Null; if text_at(row, "id") == id { return text_at(row, "status") } }
+    ""
+}
+@derive(std.Json)
+struct Head { account: str = "", to: str = "", subject: str = "" }
+fn Head.mail(h: Head) -> Mail { Mail { account: h.account.clone(), email_json: "{\"to\":${std.json.encode(h.to)}${field("subject", h.subject)}}" } }
+/// A click whose row may be there without this program knowing: looked for by the next run.
+/// `through`: the draft's number that was clicked on; `newer`: it was written on since. `tried`: what older clicks were for.
+@derive(std.Json)
+pub struct Click { draft: str = "", through: u64 = 0, account: str = "", to: str = "", subject: str = "", times: Vec<str> = [], since: i64 = 0, row: str = "", looks: u64 = 0, newer: bool = false, tried: Vec<Head> = [] }
+fn Later.note(l: Later, draft: str, issued: u64) -> Option<Click> {
+    if !l.maybe && l.step != .Writing && l.step != .Looking { return .None }
+    let .Some(m) = l.mail else { return .None }
+    let tried: Vec<Head> = []
+    for t in l.tried { let e = std.json.Value.parse(t.email_json) ?? .Null; tried.push(Head { account: t.account.clone(), to: text_at(e, "to"), subject: text_at(e, "subject") }) }
+    .Some(Click { draft: draft.clone(), through: m.through, newer: issued > m.through, tried: move tried, account: m.account.clone(), to: m.to.clone(), subject: m.subject.clone(), times: l.times.clone(), since: l.since, row: l.row.clone() })
+}
+/// The row of that click, and whether it holds the draft's newest words.
+fn Click.found(x: Click, rows: std.json.Value) -> Option<(std.json.Value, bool)> {
+    let older: Vec<str> = []
+    for n in 0..rows.len() { let row = rows.at(n) ?? .Null; if if x.row != "" { text_at(row, "id") != x.row } else { (at(row, "createdAt").as_i64() ?? 0) < x.since } { older.push(text_at(row, "id")) } }
+    let m = Head { account: x.account.clone(), to: x.to.clone(), subject: x.subject.clone() }
+    if find_made(rows, [m.mail()], older, x.times) is .Some(row) { return .Some((row, !x.newer)) }
+    let tried: Vec<Mail> = [h.mail() for h in x.tried]
+    if find_made(rows, tried, older, x.times) is .Some(row) { return .Some((row, false)) }
+    .None
+}
+/// A row that wasn't there before, of this account and waiting: one this window made.
+fn find_made(rows: std.json.Value, of: Vec<Mail>, before: Vec<str>, times: Vec<str>) -> Option<std.json.Value> {
+    for n in 0..rows.len() {
+        let row = rows.at(n) ?? .Null
+        if before.contains(text_at(row, "id")) || !times.contains(text_at(row, "localTime")) { continue }
+        if text_at(row, "status") != "queued" && text_at(row, "status") != "sending" && text_at(row, "status") != "sent" && text_at(row, "status") != "uncertain" { continue }
+        for m in of { if text_at(row, "accountId") == m.account && same_mail(row, m) { return .Some(row) } }
+    }
+    .None
+}

@@ -1,0 +1,292 @@
+/// What the parts of the sidebar work out before they draw.
+namespace sidebar
+
+priv fn words_here() -> words.Words needs { std.sys.Fs } fails { words.LoadError } {
+    words.Words.load(if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }, .En)?
+}
+
+/// Four accounts: one without a group, two in Work, one in Home.
+priv fn full_desk() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let d = frame.desk(words_here()?)
+    d.read_only = false
+    d.connected = true
+    for (id, name) in [("a", "Zoë"), ("b", "Bo"), ("c", "Cy"), ("h", "Hal")] { d.accounts.push(frame.Account { id: id.clone(), email: "$id@example.com", name: name.clone() }) }
+    d.prefs.insert("mailvault-settings/accountGroups", std.json.Value.parse("{\"b\":\"Work\",\"c\":\"Work\",\"h\":\"Home\"}")?)
+    d
+}
+priv fn pref(mut d: frame.Desk, key: str, json: str) fails { std.json.Bad } { d.prefs.insert("mailvault-settings/$key", std.json.Value.parse(json)?) }
+priv fn order(d: frame.Desk) -> str {
+    let out = ""
+    for x in strings(d.pref("accountOrder")) { out.push(x) }
+    out
+}
+priv fn near(a: f32, b: f32) -> bool { a - b < 0.01 && b - a < 0.01 }
+
+test "the thumb is as long as the part in sight, and reaches the end with the content" {
+    assert((Bar { view: 400.0, content: 400.0, top: 0.0 }).thumb() == .None)
+    assert((Bar { view: 400.0, content: 800.0, top: 0.0 }).thumb() == .Some((0.0, 200.0)))
+    assert((Bar { view: 400.0, content: 800.0, top: 400.0 }).thumb() == .Some((200.0, 200.0)))
+    assert((Bar { view: 400.0, content: 90000.0, top: 0.0 }).thumb() == .Some((0.0, 24.0)))
+    assert(near((Bar { view: 400.0, content: 800.0, top: 0.0 }).dragged(100.0), 200.0))
+}
+
+test "the rail gives the folders at most half, in whole squares" {
+    assert(rail_split(320.0, true) == (160.0, 160.0))
+    assert(rail_split(350.0, true) == (160.0, 160.0))
+    assert(rail_split(300.0, true) == (160.0, 120.0))
+    assert(rail_split(310.0, false) == (280.0, 0.0))
+    assert(rail_split(10.0, true) == (40.0, 40.0))
+}
+
+test "rows give way in a low window and stop at their least" {
+    assert(near(measures(true, 900.0).row_h, 29.05))
+    assert(near(measures(true, 500.0).row_h, 28.0))
+    assert(near(measures(true, 2000.0).row_h, 37.0))
+    assert(measures(true, 800.0).gap < measures(true, 900.0).gap)
+    assert(near(measures(false, 500.0).row_h, 40.0))
+    // WebKit cuts a line to whole points on a Mac, so an account's two lines make a row of 48.
+    assert(near(measures(false, 500.0, true).account_h, 48.0))
+    assert(near(measures(false, 500.0, false).account_h, 49.73))
+}
+
+test "a Mac's rail and its account list stand where WebKit puts them" {
+    // 40 for the window buttons, the button of 40, 4 under it.
+    assert(near(rail_top(true), 84.0) && near(rail_top(false), 48.0))
+    // Lines of 17 and 14 there, 17.55 and 14.85 elsewhere.
+    assert(near(seat_h(false, false, true), 48.0) && near(seat_h(false, true, true), 61.0))
+    assert(near(seat_h(false, false, false), 48.39) && near(seat_h(false, true, false), 63.24))
+    assert(near(seat_h(true, false, true), 46.0))
+}
+
+test "a failure is named the way the core names it" {
+    for (text, code) in [
+        ("io error: Connection refused (os error 111)", "refused"), ("dns resolve failed: no such host", "dns"), ("connect timed out", "blocked")
+        ("invalid peer certificate: Expired", "tls"), ("a1 NO [AUTHENTICATIONFAILED] Invalid credentials", "auth"), ("NO too many simultaneous connections", "throttled")
+        ("network is unreachable", "offline"), ("password missing", "password"), ("login: NO timeout", ""), ("something else", "")
+    ] { assert(failure_code(text) == code) }
+}
+
+test "a failure keeps the time it began, and an answer that is fine ends it" {
+    let bad = "{\"status\":\"Error\",\"last_error\":\"Connection refused\"}"
+    let .Some(first) = health_of(bad, 100, .None) else { assert(false); return }
+    assert(first.link == .Failed && first.code == "refused" && first.since == 100)
+    let .Some(later) = health_of(bad, 160, .Some(first)) else { assert(false); return }
+    assert(later.since == 100)
+    assert(health_of("{\"status\":\"Idle\"}", 170, .Some(later)) == .Some(Health {}))
+    assert(health_of("{\"status\":\"Unknown\"}", 170, .None) == .None)
+    assert(health_of("nonsense", 170, .None) == .None)
+}
+
+test "a short hiccup says nothing, and Retry is quiet until the next answer" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        d.now.at = 1000
+        s.take_health(mut d, "a", "{\"status\":\"Error\",\"last_error\":\"Connection refused\"}")
+        assert(s.notice(d, "a") == .None)
+        d.now.at = 1003
+        assert(s.notice(d, "a") is .Some(_))
+        s.on(.TryAgain { id: "a" }, mut d)
+        assert(s.notice(d, "a") == .None)
+        assert(s.health(d, "b").link == .Fine)
+    }
+}
+
+test "privacy mode hides letters and figures and nothing else" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        assert(shown_name(d, d.accounts[1]) == "Bo")
+        d.private_mode = true
+        assert(shown_name(d, d.accounts[1]) == "xx")
+    }
+}
+
+test "a search finds without accents and by a parent's name" {
+    assert(plain_text("Éléphant Ångström") == "elephant angstrom")
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        let one = Mailbox { path: "Projets/Été", name: "Été", delim: "/" }
+        s.loaded.boxes.insert("a", [Mailbox { path: "Projets", name: "Projets", delim: "/" }, one])
+        let found = found_lines(s, d, "a", "projets ete")
+        assert(found.len() == 1 && found[0].text == "Projets \u{203a} Été")
+        assert(found_lines(s, d, "a", "nothing").is_empty())
+    }
+}
+
+test "chips fill a row before they start the next, and a long one stands alone" {
+    let rows = tag_rows([100.0, 100.0, 60.0, 231.0, 20.0], 231.0)
+    assert(rows.len() == 4)
+    assert(rows[0].len() == 2 && rows[1].len() == 1 && rows[2].len() == 1 && rows[3].len() == 1)
+}
+
+test "the switcher's menu finds by name or address, and its arrows go round" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        pref(mut d, "collapsedAccountGroups", "{\"Work\":true}")?
+        let s = State {}
+        // All Inboxes, Zoë, Work (shut), Home, Hal.
+        assert(seats(s, d).len() == 5)
+        s.find_account = "c@EXAMPLE"
+        let found = seats(s, d)
+        assert(found.len() == 2 && found[1] == .Person { at: 2 })
+        assert(s.pick_chooser(d) == .Some(.GroupInbox { name: "Work" }))
+        s.step_chooser(d, 1); s.step_chooser(d, 1)
+        assert(s.pick_chooser(d) == .Some(.Pick { id: "c" }))
+        s.step_chooser(d, 1)
+        assert(s.pick_chooser(d) == .Some(.AddAccount))
+        s.step_chooser(d, 1)
+        assert(s.chooser_at == .Some(0))
+    }
+}
+
+test "an account is dragged inside its own group only" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        s.drag_row(mut d, "b", false, 20.0, false)
+        assert(s.drop_by(d) == 0)
+        s.drag_row(mut d, "b", false, 30.0, false)
+        assert(s.drop_by(d) == 1)
+        s.drag_row(mut d, "b", false, 500.0, true)
+        assert(order(d) == "acbh")
+        assert(s.dragged is .None)
+    }
+}
+
+test "a group is dragged past another group, and the loose accounts stay first" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        s.drag_row(mut d, "Home", true, -60.0, false)
+        assert(s.drop_by(d) == 0)
+        s.drag_row(mut d, "Home", true, -900.0, true)
+        assert(order(d) == "ahbc")
+        move_group(mut d, "Work", 1)
+        assert(order(d) == "ahbc")
+    }
+}
+
+test "a drag counts a neighbor from its middle on" {
+    assert(places_past([40.0, 100.0], 19.0) == 0)
+    assert(places_past([40.0, 100.0], 21.0) == 1)
+    assert(places_past([40.0, 100.0], -95.0) == -2)
+    assert(places_past([40.0], 900.0) == 1)
+}
+
+test "the folders' own part keeps room for the accounts and is kept once it is let go" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        d.size = ui.Size { w: 1200.0, h: 900.0 }
+        let s = State {}
+        let start = s.folders_high(d)
+        s.resize_folders(mut d, -50.0, false)
+        assert(near(s.folders_high(d), start + 50.0))
+        assert(d.pref("sidebarFolderHeight") == .Null)
+        s.resize_folders(mut d, 5000.0, true)
+        assert(d.number("sidebarFolderHeight", 0.0) == 96.0)
+    }
+}
+
+test "a view's folder leads to one account's folder, or to its key across several" {
+    let .Some(f) = try { .Some(std.json.decode<ViewFolders>("{\"available\":true,\"folders\":[{\"key\":\"inbox\",\"role\":\"inbox\",\"count\":3,\"targets\":{\"a\":\"INBOX\",\"b\":\"INBOX\"}},{\"key\":\"x\",\"name\":\"X\",\"count\":1,\"targets\":{\"a\":\"X\"}}]}")?) } catch { _ => .None } else { assert(false); return }
+    let of = f.folders ?? []
+    assert(of.len() == 2)
+    assert(view_folder_place("v", of[0]) == .View { id: "v", account: "", mailbox: "inbox" })
+    assert(view_folder_place("v", of[1]) == .View { id: "v", account: "a", mailbox: "X" })
+    assert(view_tally(3, 120, "both") == "3/99+")
+    assert(view_tally(0, 120, "both") == "120")
+    assert(view_tally(0, 120, "unread") == "")
+}
+
+/// How many things the menu that was just opened lists.
+priv fn listed_items(mut d: frame.Desk) -> u64 {
+    let n: u64 = 0
+    for o in d.take() { if o is .Open { pop, .. } { if pop is .Menu { items } { n = items.len() } } }
+    n
+}
+
+test "the More menu holds the bottom bar's buttons only while the bar is hidden" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        pref(mut d, "sidebarFooter", "true")?
+        s.on(.More, mut d)
+        assert(listed_items(mut d) == 3)
+        pref(mut d, "sidebarFooter", "false")?
+        pref(mut d, "sidebarHidden", "{\"links\":true}")?
+        s.on(.More, mut d)
+        assert(listed_items(mut d) == 9)
+    }
+}
+
+test "the folder tabs hug their chips, and scroll only when they don't fit" {
+    let few: Vec<f32> = [70.0, 60.0]
+    assert(track(few, 419.0, true, 50.0, .None) == Track { x: 8.0, w: 138.0, off: 0.0, most: 0.0 })
+    let many: Vec<f32> = [100.0, 100.0, 100.0, 100.0, 100.0]
+    let t = track(many, 419.0, false, 0.0, .None)
+    assert(t == Track { x: 38.0, w: 343.0, off: 0.0, most: 171.0 })
+    assert(track(many, 419.0, true, 0.0, .None).w == 311.0)
+    assert(near(t.to(t.step()), 171.0))
+    assert(near(t.to(0.0 - t.step()), 0.0))
+}
+
+test "the open folder tab is brought in sight by no more than it needs" {
+    let many: Vec<f32> = [100.0, 100.0, 100.0, 100.0, 100.0]
+    assert(near(track(many, 419.0, false, 0.0, .Some(0)).off, 0.0))
+    assert(near(track(many, 419.0, false, 0.0, .Some(3)).off, 66.0))
+    assert(near(track(many, 419.0, false, 171.0, .Some(1)).off, 105.0))
+    assert(near(track(many, 419.0, false, 0.0, .Some(4)).off, 168.0))
+}
+
+test "two folders that read the same are told apart by their parents" {
+    let got = picker_labels([Mailbox { path: "Work/Bills", name: "Bills" }, Mailbox { path: "Home/Bills", name: "Bills" }, Mailbox { path: "Sent", name: "Sent" }])
+    assert(got[0] == "Work \u{203a} Bills")
+    assert(got[1] == "Home \u{203a} Bills")
+    assert(got[2] == "Sent")
+}
+
+test "a running backup says whose it is, how far it is and who waits" {
+    let s = State {}
+    s.take_schedule(std.json.Value.parse("{\"active\":{\"accountId\":\"a\",\"executionId\":\"e1\"},\"queue\":[{\"accountId\":\"b\"},{\"accountId\":\"c\",\"hold\":{\"reason\":\"limit\"}}]}")?)
+    assert(s.backup == .Some(Running { account: "a", run: "e1", waiting: 1 }))
+    s.take_backed_up(std.json.Value.parse("{\"account_id\":\"a\",\"executionId\":\"old\",\"total_folders\":9,\"done_folders\":9}")?)
+    assert(s.backup == .Some(Running { account: "a", run: "e1", waiting: 1 }))
+    s.take_backed_up(std.json.Value.parse("{\"account_id\":\"a\",\"executionId\":\"e1\",\"total_folders\":8,\"done_folders\":2}")?)
+    if s.backup is .Some(r) { assert(near(r.part(), 0.25)) }
+    // The next word about the same run keeps how far it is; a run that ended takes the line away.
+    s.take_schedule(std.json.Value.parse("{\"active\":{\"accountId\":\"a\",\"executionId\":\"e1\"}}")?)
+    if s.backup is .Some(r) { assert(r.total == 8 && r.waiting == 1) } else { assert(false) }
+    s.take_schedule(std.json.Value.parse("{\"active\":null,\"queue\":[]}")?)
+    assert(s.backup is .None)
+}
+
+test "a narrow window folds the sidebar, and a wide one opens it only when it folded by itself" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        d.size.w = 1200.0
+        s.follow_width(mut d)
+        assert(!d.collapsed())
+        d.size.w = 800.0
+        s.follow_width(mut d)
+        assert(d.collapsed())
+        d.size.w = 1000.0
+        s.follow_width(mut d)
+        assert(!d.collapsed())
+        // Opened by hand in a narrow window it stays open, and folded by hand it stays folded.
+        d.size.w = 800.0
+        s.follow_width(mut d)
+        s.on(.Collapse, mut d)
+        assert(!d.collapsed())
+        s.follow_width(mut d)
+        assert(!d.collapsed())
+        d.size.w = 1000.0
+        s.follow_width(mut d)
+        s.on(.Collapse, mut d)
+        assert(d.collapsed())
+        d.size.w = 1100.0
+        s.follow_width(mut d)
+        assert(d.collapsed())
+    }
+}

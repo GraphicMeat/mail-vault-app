@@ -1,0 +1,83 @@
+namespace settings
+
+fn names(of: Surface) -> str { let out: Vec<str> = []; for e in of.entries { out.push(e.id.clone()) }; std.text.join(out, " ") }
+
+test "what is not stored is how the app starts" {
+    let q = quick_of(.Null)
+    assert q.preset("") == "mailvault" && q.of[0].mode == "radial" && q.of[1].limit == 3 && q.of[2].favorite == "reply"
+    assert quick_of(q.json()).json().encode() == q.json().encode()
+}
+test "wrong entries go, old tags are kept, and the favorite is one that does no harm" {
+    let q = quick_of(json("{\"defaults\":{\"row\":{\"mode\":\"spin\",\"favoriteId\":\"gone\",\"entries\":[{\"action\":\"delete\"},{\"action\":\"fly\"},{\"action\":\"delete\"},{\"action\":\"tag\",\"params\":{\"labelId\":\"t1\"}},{\"action\":\"star\",\"color\":\"#ABC\"},{\"id\":\"divider:2\",\"action\":\"divider\"}]}}}"))
+    assert names(q.of[0]) == "delete tag:t1 star divider:2" && q.of[0].mode == "radial" && q.of[0].favorite == "tag:t1" && q.of[0].entries[2].color == "#aabbcc"
+}
+test "a new action joins its group in order, a mark goes last" {
+    let of = starts("reply archive snooze delete")
+    assert names(Surface { entries: inserted(of, Offer { id: "move", action: "move" }), ..preset("")[0].clone() }) == "reply archive move snooze delete"
+    assert names(Surface { entries: inserted(of, Offer { id: "star", action: "star" }), ..preset("")[0].clone() }) == "reply star archive snooze delete"
+    assert names(Surface { entries: inserted(of, Offer { id: "export", action: "export" }), ..preset("")[0].clone() }) == "reply archive snooze delete export"
+    let mark = new_mark([Offer { id: "spacer:1", action: "spacer" }], "spacer")
+    assert mark.id == "spacer:2" && inserted(of, mark)[4].id == "spacer:2"
+}
+test "a view stores only where it differs, and follows All views in the rest" {
+    let q = quick_of(.Null)
+    let one = q.shown("here", 0)
+    one.mode = "menu"
+    q.put("here", 0, one)
+    assert (q.json().get("overrides") ?? .Null).encode() == "{\"here\":{\"row\":{\"mode\":\"menu\"}}}"
+    let all = q.shown("", 0)
+    all.palette = "neutral"
+    q.put("", 0, all)
+    assert q.shown("here", 0).palette == "neutral" && q.shown("here", 0).mode == "menu"
+    q.inherit("here", 0)
+    assert q.shown("here", 0) == q.shown("", 0) && q.own.len() == 0
+}
+test "linked looks go to all three surfaces, and a set unlinks them" {
+    let q = quick_of(.Null)
+    q.link("", true, 2)
+    assert q.of[0].mode == "inline"
+    let one = q.shown("", 1)
+    one.palette = "custom"
+    q.style("", 1, one)
+    assert q.of[0].palette == "custom" && q.of[2].palette == "custom" && q.of[1].limit == 3
+    q.take_preset("", "gmail")
+    assert q.preset("") == "gmail" && !q.linked && q.of[1].display == "icon-only"
+    q.reset(0)
+    assert q.of[0].mode == "radial" && q.preset("") == ""
+}
+test "a chip let go on another takes its place, and beside all it stays" {
+    let of: Vec<(f32, f32, f32)> = [(0.0, 0.0, 90.0), (96.0, 0.0, 50.0), (0.0, 1.0, 70.0)]
+    assert over(of, 0, 100.0, 10.0, 30.0, 6.0) == 1 && over(of, 1, -90.0, 46.0, 30.0, 6.0) == 2 && over(of, 0, 400.0, 10.0, 30.0, 6.0) == 0
+}
+test "the page writes the order, the added and the removed action" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("appearance", mut d)
+        s.on(.Section { id: "quick-actions" }, mut d)
+        s.on(.Press { id: "quick.preset.outlook" }, mut d)
+        s.on(.Drag { list: "quick", from: 0, by: 1, done: false }, mut d)
+        assert names(quick_read(d).of[0]) == "delete star unstar"
+        s.on(.Drag { list: "quick", from: 0, by: 1, done: true }, mut d)
+        s.on(.Press { id: "quick.pick.reply" }, mut d)
+        s.on(.Press { id: "quick.remove.2" }, mut d)
+        assert names(quick_read(d).of[0]) == "reply star unstar"
+        s.on(.Press { id: "quick.pick.move" }, mut d)
+        s.on(.Press { id: "quick.with.Work" }, mut d)
+        let all = quick_read(d).of[0].entries
+        assert all.len() == 4 && all[3].id == "move:a1:Work" && json(all[3].params).encode() == "{\"mailbox\":\"Work\",\"accountId\":\"a1\"}"
+    }
+}
+test "an edit at the current view leaves All views alone" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.place = .Folder { account: "a1", mailbox: "Archive" }
+        let s = at("appearance", mut d)
+        s.on(.Section { id: "quick-actions" }, mut d)
+        s.on(.Press { id: "=quick.scope=current" }, mut d)
+        s.on(.Press { id: "=quick.mode=menu" }, mut d)
+        let q = quick_read(d)
+        assert q.of[0].mode == "radial" && q.own.len() == 1 && q.own[0].key == "[\"archive\",\"a1\",\"Archive\",\"list\",\"all\",null]"
+        s.on(.Press { id: "quick.inherit" }, mut d)
+        assert quick_read(d).own.len() == 0
+    }
+}

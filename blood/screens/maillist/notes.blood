@@ -1,0 +1,85 @@
+/// MailVault's own notes about Premium, pinned over the inbox of the first account: `lifecycleStore.js`, `LifecyclePinnedRows.jsx`.
+/// The daemon says which are due and remembers them; the reader shows their page (`Say.Page`). They aren't mail.
+/// The daily lessons are never asked for: nothing could show them, and the daemon counts one it gave out as sent.
+namespace maillist
+
+pub struct Note { pub id: str, pub kind: str, pub at: i64, pub seen: bool }
+pub struct Notes {
+    pub all: Vec<Note> = []
+    /// What the daemon was told last.
+    told: str = ""
+    /// Opened or dismissed here: an older answer doesn't undo it.
+    seen: Vec<str> = []
+    gone: Vec<str> = []
+}
+const NOTES: [(str, str); 4] = [("trial-ending", "trialEnding"), ("checkout-left", "checkoutLeft"), ("plan-ended", "planEnded"), ("free-nudge", "freeNudge")]
+/// How its texts are called; "" for a kind of a newer daemon, which isn't shown.
+fn note_name(kind: str) -> str { for (k, name) in NOTES { if k == kind { return name.clone() } }; "" }
+
+/// The facts the daemon decides on, and nothing else of the settings: never the address of the billing account.
+fn note_facts(d: frame.Desk) -> str {
+    let p = d.pref("billingProfile")
+    let bill = "null"
+    if p.is_object() { bill = "{${std.text.join(["${js(key)}:${(p.get(key) ?? .Null).encode()}" for key in ["premiumAccess", "hasSubscription", "status", "currentPeriodEnd"]], ",")}}" }
+    "{\"billingNotes\":${d.flag("lifecycleMessages", true)},\"tips\":false,\"tipsStartedAt\":null,\"tipsReady\":0,\"onboardingComplete\":${d.flag("onboardingComplete", false)},\"lifecycleCheckoutAt\":${d.pref("lifecycleCheckoutAt").encode()},\"signedIn\":${!d.text("billingEmail", "").is_empty()},\"billingProfile\":$bill}"
+}
+/// Asks what is due: at a new connection (`anew`), and when one of the facts changed.
+fn State.ask_notes(mut s: State, anew: bool, mut d: frame.Desk) {
+    if d.read_only { return }
+    let facts = note_facts(d)
+    if !anew && facts == s.notes.told { return }
+    s.notes.told = facts.clone()
+    d.call(.List, "notes", client.Method.LIFECYCLE_SYNC, "{\"state\":$facts}")
+}
+fn Notes.hear(mut n: Notes, result: Result<str, client.CallError>) {
+    // Without an answer what is shown stays, and the next change of a fact asks again.
+    let .Ok(text) = result else { n.told = ""; return }
+    let rows = (std.json.Value.parse(text) ?? .Null).get("rows") ?? .Null
+    if !rows.is_array() { return }
+    n.all = []
+    for i in 0..rows.len() {
+        let one = rows.at(i) ?? .Null
+        let id = word_in(one, "id")
+        if id.is_empty() || note_name(word_in(one, "kind")).is_empty() || n.gone.contains(id) { continue }
+        n.all.push(Note { seen: ((one.get("seen") ?? .Null).as_bool() ?? false) || n.seen.contains(id), id, kind: word_in(one, "kind"), at: number_in(one, "atMs").to_i64() })
+    }
+}
+/// The account on top of the sidebar; its inbox is where the notes lie.
+fn top_account(d: frame.Desk) -> str {
+    for id in strings(d.pref("accountOrder")) { for a in d.accounts { if a.id == id && shown_account(d, id) { return id.clone() } } }
+    for a in d.accounts { if shown_account(d, a.id) { return a.id.clone() } }
+    ""
+}
+pub fn State.noted(s: State, d: frame.Desk) -> Vec<Note> {
+    if s.notes.all.is_empty() || !d.flag("lifecycleMessages", true) { return [] }
+    let top = top_account(d)
+    let here = match d.place { .AllInboxes => true, .Group { id } => in_scope(d, id).contains(top), .Folder { account, mailbox } => mailbox == "INBOX" && account == top, _ => false }
+    if !here { return [] }
+    [Note { id: n.id.clone(), kind: n.kind.clone(), at: n.at, seen: n.seen } for n in s.notes.all]
+}
+fn State.open_note(mut s: State, id: str, mut d: frame.Desk) {
+    for n in mut s.notes.all {
+        if n.id != id { continue }
+        // The reader shows one thing: the open mail gives way first.
+        if d.mail is .Some(_) { d.mail = .None; d.say(.MailChanged) }
+        d.say(.Page { key: n.kind.clone(), at: n.at })
+        if n.seen || d.read_only { return }
+        n.seen = true
+        s.notes.seen.push(id.clone())
+        d.call(.List, "note:seen", client.Method.LIFECYCLE_MARK_SEEN, "{\"id\":${js(id)}}")
+        return
+    }
+}
+fn State.drop_note(mut s: State, id: str, mut d: frame.Desk) {
+    if d.read_only { return }
+    s.notes.all.retain { n => n.id != id }
+    s.notes.gone.push(id.clone())
+    d.call(.List, "note:gone", client.Method.LIFECYCLE_DISMISS, "{\"id\":${js(id)}}")
+}
+fn draw_notes(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let w = d.words
+    for n in s.noted(d) {
+        let subject = w.t("lifecycle.${note_name(n.kind)}.subject")
+        pin_row(mut v, d, PinRow { key: "note ${n.id}", icon: looks.ICON_SPARKLES, who: w.t("lifecycle.from"), when: pin_date(d, n.at), subject: subject.clone(), unread: !n.seen, open: false, off: w.t("lifecycle.dismiss"), label: "${w.t("lifecycle.from")}: $subject" }, .Note { id: n.id.clone() }, .NoNote { id: n.id.clone() })
+    }
+}

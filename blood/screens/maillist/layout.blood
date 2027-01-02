@@ -1,0 +1,62 @@
+/// How the open place is laid out: as a list, by sender or in the explorer, with the months beside it or not. A saved view has
+/// its own, which never touches the settings for all places: `viewStore.js` effectiveViewConfig. `find` reads the same.
+namespace maillist
+
+@derive(Copy, Eq, Show)
+pub struct Layout { pub explorer: bool, pub sender: bool, pub months: bool }
+
+fn usual_layout(d: frame.Desk) -> Layout {
+    Layout { explorer: d.text("emailListView", "list") == "explorer", sender: d.text("emailListGrouping", "chronological") == "sender", months: d.flag("listTimelineVisible", false) }
+}
+fn by_address(group: str) -> bool { group == "recipient" || group == "recipient:recent" }
+/// How a view shows when nothing was changed for it.
+fn saved_layout(d: frame.Desk, def: std.json.Value) -> Layout {
+    let (all, group) = (usual_layout(d), word_in(def, "group"))
+    Layout { explorer: if group.is_empty() { all.explorer } else { !by_address(group) }, sender: all.sender && !by_address(group), months: (def.get("showTimeline") ?? .Null).as_bool() ?? false }
+}
+/// A change that was made against another definition no longer counts.
+fn stamp_of(def: std.json.Value) -> str { let group = word_in(def, "group"); "[${if group.is_empty() { "null" } else { js(group) }},${(def.get("showTimeline") ?? .Null).as_bool() ?? false}]" }
+/// What was changed for this view, `.Null` without.
+fn changes_of(d: frame.Desk, id: str, def: std.json.Value) -> std.json.Value {
+    let own = d.pref("viewOverrides").get(id) ?? .Null
+    if word_in(own, "stamp") == stamp_of(def) { own } else { .Null }
+}
+pub fn State.layout(s: State, d: frame.Desk) -> Layout {
+    let .View { id, .. } = d.place else { return usual_layout(d) }
+    let .Some(def) = s.view_def(d) else { return usual_layout(d) }
+    let (out, own) = (saved_layout(d, def), changes_of(d, id, def))
+    match word_in(own, "listView") { "list" => out.explorer = false, "explorer" => out.explorer = true, _ => () }
+    match word_in(own, "listGrouping") { "sender" => out.sender = true, "chronological" => out.sender = false, _ => () }
+    if (own.get("timeline") ?? .Null).as_bool() is .Some(on) { out.months = on }
+    out
+}
+/// The view is laid out otherwise than it was saved, be it only by what the explorer groups by.
+pub fn State.laid_otherwise(s: State, d: frame.Desk) -> bool {
+    let .View { id, .. } = d.place else { return false }
+    let .Some(def) = s.view_def(d) else { return false }
+    let (by, group) = (word_in(changes_of(d, id, def), "grouping"), word_in(def, "group"))
+    s.layout(d) != saved_layout(d, def) || !by.is_empty() && by != group
+}
+/// Keeps what is other than now; a view's own beside the view.
+fn State.lay(s: State, to: Layout, mut d: frame.Desk) {
+    let now = s.layout(d)
+    if to == now { return }
+    let (view, order, months) = (if to.explorer { "\"explorer\"" } else { "\"list\"" }, if to.sender { "\"sender\"" } else { "\"chronological\"" }, "${to.months}")
+    if d.place is .View { id, .. } {
+        // What the view is saved as isn't known yet, so neither is what would differ from it.
+        let .Some(def) = s.view_def(d) else { return }
+        let (saved, own) = (saved_layout(d, def), with_key(changes_of(d, id, def), "stamp", js(stamp_of(def))))
+        if to.explorer != now.explorer { own = with_key(own, "listView", if to.explorer == saved.explorer { "" } else { view }) }
+        if to.sender != now.sender { own = with_key(own, "listGrouping", if to.sender == saved.sender { "" } else { order }) }
+        if to.months != now.months { own = with_key(own, "timeline", if to.months == saved.months { "" } else { months }) }
+        d.set(.List, "viewOverrides", with_key(d.pref("viewOverrides"), id, if own.len() > 1 { own.encode() } else { "" }))
+        return
+    }
+    if to.sender != now.sender { put(mut d, "emailListGrouping", order) }
+    if to.explorer != now.explorer { put(mut d, "emailListView", view) }
+    if to.months != now.months { put(mut d, "listTimelineVisible", months) }
+}
+fn State.lay_as_saved(s: State, mut d: frame.Desk) { let _ = s; if d.place is .View { id, .. } { d.set(.List, "viewOverrides", with_key(d.pref("viewOverrides"), id, "")) } }
+
+fn State.by_sender(s: State, d: frame.Desk) -> bool { !(d.place is .Search) && s.layout(d).sender && s.recipients(d) is .None }
+fn State.with_months(s: State, d: frame.Desk) -> bool { let l = s.layout(d); l.months && !l.sender && !(d.place is .Search) && s.recipients(d) is .None }

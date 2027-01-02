@@ -1,0 +1,203 @@
+/// The schedule and the records archive, with the connection lost before, during and after each call.
+namespace storage
+
+const OPEN_VIEW: str = "{\"on\":true,\"keeping\":true,\"available\":true,\"settled\":true,\"years\":6,\"folders\":[\"INBOX\",\"Sent\"],\"folderYears\":{},\"expired\":2}"
+fn shell_sent(mut s: State, command: str, method: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in s.take_shell() { if a.command == command && (method == "" || place_of(a.params, "\"$method\"") is .Some(_)) { out.push(a.params.clone()) } }
+    out
+}
+fn archive_desk() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let d = desk_for_test()?
+    d.set(.Storage, "backupModes", parse("{\"a1\":{\"archive\":true}}"))
+    d.orders = []
+    d
+}
+fn rec_state(mut d: frame.Desk, view: str) -> State {
+    let s = State { shell_there: true }
+    s.page = "backup"; s.tab = 1
+    s.take_records("a1", parse(view), mut d)
+    let _ = s.take_shell()
+    d.orders = []
+    s
+}
+test "a backup whose start got no answer is asked again with the same id, never as a second one" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State { shell_there: true }
+            s.page = "backup"; s.tab = 1
+            s.on(.Sched(.Run { account: "a1" }), mut d)
+            s.on(.Sched(.Run { account: "a1" }), mut d)
+            let first = sent(d, client.Method.BACKUP_RUN_NOW)
+            assert first.len() == 1
+            bad(mut s, mut d, "sched.run.a1", dropped(k))
+            assert unsure_of(s, "a1") && sent(d, client.Method.BACKUP_RUN_NOW).is_empty() && sent(d, client.Method.BACKUP_SCHEDULE_GET).len() == 1
+            s.on(.Sched(.Run { account: "a1" }), mut d)
+            assert sent(d, client.Method.BACKUP_RUN_NOW).is_empty()
+            s.hear(.Fresh, mut d)
+            let again = sent(d, client.Method.BACKUP_RUN_NOW)
+            assert again.len() == 1 && again[0] == first[0]
+            ok(mut s, mut d, "sched.run.a1", "{}")
+            assert !unsure_of(s, "a1")
+        }
+    }
+}
+test "a lost stop says so, frees the button and reads how things stand" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State { shell_there: true }
+            s.on(.Sched(.Stop), mut d)
+            s.on(.Sched(.Stop), mut d)
+            assert sent(d, client.Method.BACKUP_STOP).len() == 1 && s.sched.stopping
+            bad(mut s, mut d, "sched.stop", dropped(k))
+            let seen = false
+            for o in d.orders { if o is .Toast(t) { seen = t.text.starts_with(UNKNOWN) == (k > 0) } }
+            assert seen && !s.sched.stopping && sent(d, client.Method.BACKUP_SCHEDULE_GET).len() == 1
+        }
+    }
+}
+test "a comparison that gets no answer shows that, and none is shown as saved" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State { shell_there: true }
+            s.on(.Sched(.Compare { account: "a1" }), mut d)
+            s.on(.Sched(.Compare { account: "a1" }), mut d)
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == 1
+            ok(mut s, mut d, "sched.keys", "{\"credentials\":{\"a1\":\"{}\"}}")
+            assert shell_sent(mut s, "backup_status", "").len() == 1
+            bad(mut s, mut d, "sched.compared", dropped(k))
+            let card = s.card_of("a1")
+            assert card.tree.is_null() && card.tree_error != "" && !compares(s, "a1")
+        }
+    }
+}
+test "saving what the vault lacks: a lost answer is unknown and the count is read again" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            d.premium = false
+            let s = State { shell_there: true }
+            s.page = "backup"; s.tab = 1
+            let card = s.card_of("a1"); card.policy_asked = true; card.policy = parse("{\"fetch\":{\"vaultHoldsCopies\":true}}"); s.put_card("a1", move card)
+            s.on(.Sched(.GapSave { account: "a1" }), mut d)
+            s.on(.Sched(.GapSave { account: "a1" }), mut d)
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == 1
+            ok(mut s, mut d, "sched.gapkeys.a1", "{\"credentials\":{\"a1\":\"{}\"}}")
+            assert sent(d, client.Method.VAULT_GAP_SAVE).len() == 1
+            bad(mut s, mut d, "sched.gapsave.a1", dropped(k))
+            let after = s.card_of("a1")
+            assert !after.gap.running && after.gap.end_error.starts_with(UNKNOWN) == (k > 0) && after.gap.end_error != ""
+            assert sent(d, client.Method.VAULT_GAP_COUNT).len() == (if k > 0 { 1 } else { 0 })
+        }
+    }
+}
+test "records start only with the code typed, and a lost answer starts nothing twice" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = archive_desk()?
+            let s = rec_state(mut d, "{\"on\":false,\"available\":true}")
+            s.on(.Rec(.Keep { account: "b2" }), mut d)
+            assert s.sched.records.kind == ""
+            s.on(.Rec(.Keep { account: "a1" }), mut d)
+            assert s.sched.records.kind == "enable"
+            s.on(.Rec(.Press { id: "go" }), mut d)
+            ok(mut s, mut d, "rec.code", "\"AAAA-BBBB-CC2D\"")
+            for wrong in ["", "BBBB", "CC2"] { s.on(.Rec(.Typed { text: wrong.clone() }), mut d); s.on(.Rec(.Press { id: "go" }), mut d) }
+            assert shell_sent(mut s, "records_call", "backup.records.change").is_empty()
+            s.on(.Rec(.Typed { text: " cc2d " }), mut d)
+            s.on(.Rec(.Press { id: "go" }), mut d)
+            s.on(.Rec(.Press { id: "go" }), mut d)
+            s.on(.Rec(.Press { id: "" }), mut d)
+            assert shell_sent(mut s, "records_call", "backup.records.change").len() == 1
+            bad(mut s, mut d, "rec.change.dialog-settle.a1", dropped(k))
+            assert s.sched.records.kind == "enable" && s.sched.records.error.starts_with(UNKNOWN) == (k > 0) && s.sched.records.error != ""
+            let after = s.take_shell()
+            for a in after { assert a.command != "records_start" && place_of(a.params, "backup.records.change") is .None }
+            assert after.len() == (if k > 0 { 1 } else { 0 })
+        }
+    }
+}
+test "kept mail past its time goes only where ticked, and after a lost answer nothing is ticked" {
+    provide { std.sys.Host } {
+        for k in 0..4u64 {
+            let d = archive_desk()?
+            let s = rec_state(mut d, OPEN_VIEW)
+            s.on(.Rec(.Dialog { account: "a1", kind: "expired" }), mut d)
+            s.on(.Rec(.Press { id: "go" }), mut d)
+            ok(mut s, mut d, "rec.expired", "{\"rows\":[{\"line\":3,\"folder\":\"INBOX\"},{\"line\":9,\"folder\":\"Sent\"}]}")
+            assert s.sched.records.ticked.is_empty()
+            s.on(.Rec(.Press { id: "go" }), mut d)
+            assert shell_sent(mut s, "records_start", "").is_empty()
+            s.on(.Rec(.Tick { line: 9 }), mut d)
+            s.on(.Rec(.Press { id: "go" }), mut d)
+            s.on(.Rec(.Tick { line: 3 }), mut d)
+            s.on(.Rec(.Press { id: "go" }), mut d)
+            let out = shell_sent(mut s, "records_start", "")
+            assert out.len() == 1 && place_of(out[0], "\"lines\":[9]") is .Some(_) && place_of(out[0], "\"kind\":\"delete\"") is .Some(_)
+            let id = s.sched.records.jobs[0].id.clone()
+            // The last way: the connection went while the job ran, so its end was told to nobody.
+            if k == 3 { ok(mut s, mut d, "rec.start.$id", "{}"); s.hear(.Fresh, mut d) } else { bad(mut s, mut d, "rec.start.$id", dropped(k)) }
+            let r = s.sched.records
+            assert r.kind == "expired" && r.jobs.is_empty() && r.ticked.is_empty() && r.rows is .None && !r.busy
+            assert r.error.starts_with(UNKNOWN) == (k > 0) && r.error != ""
+            let asks = s.take_shell()
+            let listed = 0u64
+            for a in asks { assert a.command != "records_start"; if place_of(a.params, "backup.records.expired") is .Some(_) { listed += 1 } }
+            assert listed == 1
+            s.on(.Rec(.Press { id: "go" }), mut d)
+            assert s.take_shell().is_empty()
+        }
+    }
+}
+test "a period and a hold: a lost answer is shown and the records are read again" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 { for hold in [false, true] {
+            let d = archive_desk()?
+            let s = rec_state(mut d, OPEN_VIEW)
+            if hold {
+                s.on(.Rec(.Hold { account: "a1" }), mut d)
+                s.on(.Rec(.StartHold { account: "a1" }), mut d)
+                assert s.take_shell().is_empty()
+                s.on(.Rec(.Reason { account: "a1", text: "Case 7" }), mut d)
+                s.on(.Rec(.StartHold { account: "a1" }), mut d)
+            } else {
+                s.on(.Rec(.Years { account: "a1", folder: "", text: "7x" }), mut d)
+                assert s.take_shell().is_empty()
+                s.on(.Rec(.SaveYears), mut d)
+            }
+            assert shell_sent(mut s, "records_call", "backup.records.change").len() == 1
+            bad(mut s, mut d, if hold { "rec.change.hold.a1" } else { "rec.change.-.a1" }, dropped(k))
+            let r = s.rec("a1")
+            assert r.error.starts_with(UNKNOWN) == (k > 0) && r.error != "" && !r.busy && r.holding == hold
+            assert shell_sent(mut s, "records_call", "backup.records.get").len() == (if k > 0 { 1 } else { 0 })
+        } }
+    }
+}
+test "the same period again changes nothing" {
+    provide { std.sys.Host } {
+        let d = archive_desk()?
+        let s = rec_state(mut d, OPEN_VIEW)
+        s.on(.Rec(.Years { account: "a1", folder: "", text: "6" }), mut d)
+        s.on(.Rec(.SaveYears), mut d)
+        assert s.take_shell().is_empty()
+    }
+}
+test "passwords: too short, unequal and none" {
+    provide { std.sys.Host } {
+        let d = archive_desk()?
+        for (a, b, fits) in [("1234567", "1234567", false), ("12345678", "12345679", false), ("\u{e4}234567", "\u{e4}234567", false), ("12345678", "12345678", true)] {
+            let s = rec_state(mut d, OPEN_VIEW)
+            s.on(.Rec(.Dialog { account: "a1", kind: "password" }), mut d)
+            ok(mut s, mut d, "rec.code", "\"AAAA-CC2D\"")
+            s.on(.Rec(.Typed { text: "CC2D" }), mut d)
+            s.on(.Rec(.Press { id: "go" }), mut d)
+            s.hear(.Secret { slot: secret_slot(1), what: .Text(a.clone()) }, mut d)
+            s.hear(.Secret { slot: secret_slot(2), what: .Text(b.clone()) }, mut d)
+            assert s.sched.records.fits == fits && shell_sent(mut s, "records_call", "backup.records.change").len() == (if fits { 1 } else { 0 })
+            assert s.sched.records.texts.is_empty()
+        }
+    }
+}

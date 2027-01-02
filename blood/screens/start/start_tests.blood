@@ -1,0 +1,382 @@
+namespace start
+
+fn desk() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let here = if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }
+    let d = frame.desk(words.Words.load(here, .En)?)
+    d.now = words.When { at: 1_800_000_000, offset: 0 }
+    d.connected = true
+    d
+}
+fn value(text: str) -> std.json.Value { std.json.Value.parse(text) catch { _ => { std.json.Value.Null } } }
+fn pref(mut d: frame.Desk, key: str, text: str) { d.prefs.insert("mailvault-settings/$key", value(text)) }
+/// The orders as short lines; takes them off the desk.
+fn taken(mut d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in move d.take() {
+        match move o {
+            .Call { tag, params, .. } => out.push("call $tag $params")
+            .After { tag, .. } => out.push("after $tag")
+            .SecretRead { slot } => out.push("read $slot")
+            .SecretOpen { slot, .. } => out.push("open $slot")
+            .SecretClose { slot } => out.push("close $slot")
+            .Link { url } => out.push("link $url")
+            _ => out.push("other")
+        }
+    }
+    out
+}
+fn has(lines: Vec<str>, start: str) -> bool {
+    for l in lines { if l.starts_with(start) { return true } }
+    false
+}
+fn press(mut s: State, mut d: frame.Desk, move p: Press) { s.on(.Press(move p), mut d) }
+fn type_in(mut s: State, mut d: frame.Desk, f: Field, text: str) { s.on(.Typed { field: f, text: text.clone() }, mut d) }
+fn answer(mut s: State, mut d: frame.Desk, tag: str, move r: Result<str, client.CallError>) { s.hear(.Answer { tag: tag.clone(), result: move r }, mut d) }
+fn heard(mut s: State, mut d: frame.Desk, slot: u32, text: str) { s.hear(.Secret { slot, what: .Text(text.clone()) }, mut d) }
+
+test "an address tells its provider, and the security moves only a default port" {
+    assert provider_of("ana@GMail.com") == .Some(0)
+    assert provider_of("ana@example.com") is .None
+    assert provider_of("no-at-sign") is .None
+    assert port_after("993", 1) == "143" && port_after("143", 0) == "993" && port_after("2000", 1) == "2000"
+    assert session_host("https://jmap.example.com/x") == "jmap.example.com"
+    assert session_host("http://jmap.example.com/x") == "" && session_host("jmap.example.com") == ""
+}
+
+test "a failed connection is said by its code, else by its words, never as it came" {
+    assert failure("dns", "x", "h").first == "errors.conn.problem.serverNameCouldFound"
+    assert failure("blocked_or_timeout", "x", "").first == "errors.conn.problem.serverDidAnswerTime"
+    assert failure("other", "NO AUTHENTICATIONFAILED", "h").first == "errors.conn.problem.serverRejectedEmailAddressPassword"
+    assert failure("", "authenticated but not connected", "h").outlook
+    assert failure("", "something odd from a server", "h").first == "errors.conn.couldConnectMailServerCheck"
+    assert failure("", "errors.duplicateAccount", "").first == "errors.duplicateAccount"
+}
+
+test "Premium: a running reward, the server's word, or a state that still pays" {
+    let now: i64 = 1_800_000_000
+    let none = value("null")
+    assert !premium_access(none, none, now)
+    assert premium_access(none, value("{\"expiresAt\":1800000001000}"), now)
+    assert premium_access(value("{\"hasSubscription\":true,\"status\":\"active\"}"), none, now)
+    assert !premium_access(value("{\"hasSubscription\":true,\"status\":\"active\",\"premiumAccess\":false}"), none, now)
+    assert premium_access(value("{\"hasSubscription\":true,\"status\":\"canceled\",\"currentPeriodEnd\":\"2030-01-01T00:00:00Z\"}"), none, now)
+    assert !premium_access(value("{\"hasSubscription\":true,\"status\":\"canceled\",\"currentPeriodEnd\":\"2020-01-01\"}"), none, now)
+    assert day_of("1970-01-02") == .Some(86400)
+}
+
+test "the five minutes after a report, and the changelog's lines" {
+    assert cooldown(0.0, 100) == 0
+    assert cooldown(100000.0, 130) == 270000
+    assert cooldown(900000.0, 100) == 300000
+    assert countdown(270000) == "4:30" && countdown(1) == "0:01"
+    assert notes_lines("### Added\n\n- **Tags** on mail\nplain") == [.Head { text: "Added", big: false }, .Space, .Item { text: "**Tags** on mail" }, .Plain { text: "plain" }]
+    assert percent("a b&c") == "a%20b%26c"
+}
+
+test "a first start runs the tour, and skipping it is remembered" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.hear(.Fresh, mut d)
+        assert s.first is .Some(_)
+        let asked = taken(mut d)
+        assert has(asked, "call accounts {}") && has(asked, "call keychain")
+        press(mut s, mut d, .Continue)
+        press(mut s, mut d, .SkipTour)
+        assert s.first is .None
+        assert d.text("onboardingSkippedAt", "") == "storage" && d.flag("onboardingComplete", false)
+    }
+}
+
+test "adding an account: the password is read when pressed, sent once, and the tour ends" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.hear(.Fresh, mut d)
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Provider { at: 3 })
+        assert has(taken(mut d), "open 801")
+        type_in(mut s, mut d, .Email, "ana@icloud.com")
+        press(mut s, mut d, .Submit)
+        let read = taken(mut d)
+        assert read == ["read 801"]
+        heard(mut s, mut d, SECRET_ACCOUNT, "made-up")
+        let sent = taken(mut d)
+        assert sent.len() == 1 && sent[0].starts_with("call add.save:") && sent[0].contains("\"imapHost\":\"imap.mail.me.com\"")
+        // A second press while it runs sends nothing.
+        press(mut s, mut d, .Submit)
+        assert taken(mut d).len() == 0
+        let n = s.serial
+        answer(mut s, mut d, "add.save:$n", .Ok("{\"ok\":true,\"connectionCheck\":{\"host\":\"imap.mail.me.com\",\"messageCount\":3,\"fromAddress\":\"ana@icloud.com\"}}"))
+        assert s.add.busy == .Done
+        s.hear(.After { tag: "add.close:$n" }, mut d)
+        assert !s.adding && s.first is .None && s.shown == .Celebrate { account: false }
+        assert d.flag("onboardingComplete", false)
+    }
+}
+
+test "a lost answer is looked up, never sent again by itself, and never shown as done when unknown" {
+    provide { std.sys.Host } {
+        for why in [client.CallError.Lost, client.CallError.TimedOut { secs: 5 }] {
+            let d = desk()?
+            let s = State {}
+            press(mut s, mut d, .AddFirst)
+            press(mut s, mut d, .Custom)
+            type_in(mut s, mut d, .Email, "ana@example.com")
+            press(mut s, mut d, .Submit)
+            heard(mut s, mut d, SECRET_ACCOUNT, "made-up")
+            let _ = taken(mut d)
+            let n = s.serial
+            answer(mut s, mut d, "add.save:$n", .Err(why.clone()))
+            let after = taken(mut d)
+            assert after == ["call add.check:$n {}"]
+            answer(mut s, mut d, "add.check:$n", .Ok("{\"accounts\":[],\"version\":1}"))
+            assert s.add.busy == .Idle && s.add.added is .None && s.add.error is .Some(_)
+            assert taken(mut d).len() == 0
+        }
+        // Found there after all: done.
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Custom)
+        type_in(mut s, mut d, .Email, "ana@example.com")
+        press(mut s, mut d, .Submit)
+        heard(mut s, mut d, SECRET_ACCOUNT, "made-up")
+        let n = s.serial
+        answer(mut s, mut d, "add.save:$n", .Err(.Lost))
+        answer(mut s, mut d, "add.check:$n", .Ok("{\"accounts\":[{\"id\":\"${s.add.id}\"}],\"version\":2}"))
+        assert s.add.busy == .Done
+    }
+}
+
+test "not reaching the daemon says so and keeps the form" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Custom)
+        type_in(mut s, mut d, .Email, "ana@example.com")
+        press(mut s, mut d, .Submit)
+        heard(mut s, mut d, SECRET_ACCOUNT, "made-up")
+        let _ = taken(mut d)
+        let n = s.serial
+        answer(mut s, mut d, "add.save:$n", .Err(.Unavailable { why: .NotRunning }))
+        assert s.adding && s.add.busy == .Idle && s.add.error is .Some(_) && taken(mut d).len() == 0
+    }
+}
+
+test "a closed form's answers are dropped, and a typed form asks before it closes" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Custom)
+        type_in(mut s, mut d, .Email, "ana@example.com")
+        let n = s.serial
+        press(mut s, mut d, .AddClose)
+        assert s.adding && s.add.discard
+        press(mut s, mut d, .Discard)
+        assert !s.adding
+        answer(mut s, mut d, "add.save:$n", .Ok("{\"ok\":true}"))
+        assert !s.adding && s.shown == .None
+    }
+}
+
+test "finding the settings tries the guesses one by one" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Custom)
+        type_in(mut s, mut d, .Email, "ana@example.com")
+        press(mut s, mut d, .Detect)
+        heard(mut s, mut d, SECRET_ACCOUNT, "made-up")
+        let n = s.serial
+        assert has(taken(mut d), "call add.resolve:$n {\"domain\":\"example.com\"}")
+        answer(mut s, mut d, "add.resolve:$n", .Ok("{}"))
+        for _i in 0..3 {
+            assert taken(mut d) == ["read 801"]
+            heard(mut s, mut d, SECRET_ACCOUNT, "made-up")
+            assert has(taken(mut d), "call add.probe:$n")
+            answer(mut s, mut d, "add.probe:$n", .Ok("{\"success\":false}"))
+        }
+        assert s.add.busy == .Idle && s.add.manual && s.add.imap_host == "imap.example.com" && s.add.error is .Some(_)
+    }
+}
+
+test "signing in with the provider opens the browser and adds without a password" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Provider { at: 0 })
+        type_in(mut s, mut d, .Email, "ana@gmail.com")
+        let _ = taken(mut d)
+        press(mut s, mut d, .OAuth)
+        let n = s.serial
+        assert has(taken(mut d), "call oauth.url:$n")
+        answer(mut s, mut d, "oauth.url:$n", .Ok("{\"authUrl\":\"https://example.com/auth\",\"state\":\"s1\"}"))
+        let next = taken(mut d)
+        assert next[0] == "link https://example.com/auth" && next[1].starts_with("call oauth.exchange:$n")
+        answer(mut s, mut d, "oauth.exchange:$n", .Ok("{\"accessToken\":\"t\",\"refreshToken\":\"r\",\"expiresAt\":5,\"clientId\":\"c\",\"emailMatches\":true}"))
+        let sent = taken(mut d)
+        assert sent.len() == 1 && sent[0].contains("\"authType\":\"oauth2\"") && sent[0].contains("\"password\":\"\"")
+    }
+}
+
+const ACCOUNTS: str = "{\"version\":1,\"accounts\":[{\"id\":\"a\",\"email\":\"ana@example.com\",\"authType\":\"password\",\"imapHost\":\"imap.old.example\",\"imapPort\":993,\"smtpHost\":\"smtp.old.example\",\"smtpPort\":587},{\"id\":\"g\",\"email\":\"bo@example.com\",\"authType\":\"oauth2\",\"oauth2Transport\":\"graph\"}]}"
+
+test "a plan picked in the note arrives in billing chosen, and only once" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        pref(mut d, "billingPlanChoice", "\"monthly\"")
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert s.bill.chosen == "monthly" && d.text("billingPlanChoice", "") == ""
+        s.on(.Press(.PlanPick { id: "yearly" }), mut d)
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert s.bill.chosen == "yearly"
+    }
+}
+
+test "changing the server is Premium's, compares what was there, and is not sent twice" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        answer(mut s, mut d, "accounts", .Ok(ACCOUNTS))
+        pref(mut d, "changeServerAccountId", "\"a\"")
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert !s.serving && s.shown == .ServerPremium
+        pref(mut d, "changeServerAccountId", "\"a\"")
+        pref(mut d, "billingProfile", "{\"hasSubscription\":true,\"premiumAccess\":true}")
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert s.serving && d.premium
+        let _ = taken(mut d)
+        type_in(mut s, mut d, .ImapHost, "imap.new.example")
+        press(mut s, mut d, .ServerSave)
+        assert taken(mut d).len() == 0
+        s.hear(.Secret { slot: SECRET_SERVER, what: .Changed }, mut d)
+        press(mut s, mut d, .ServerSave)
+        heard(mut s, mut d, SECRET_SERVER, "made-up")
+        let sent = taken(mut d)
+        assert sent.len() == 2 && sent[0] == "read 802" && sent[1].contains("\"imapHost\":\"imap.new.example\"") && sent[1].contains("\"expected\":{\"fields\":{") && sent[1].contains("imap.old.example")
+        press(mut s, mut d, .ServerSave)
+        assert taken(mut d).len() == 0
+        let n = s.serial
+        answer(mut s, mut d, "server.save:$n", .Err(.Lost))
+        // Only a look: nothing is written again.
+        assert taken(mut d) == ["call accounts {}"]
+        assert s.serving && s.server.step == 1 && s.server.error != ""
+    }
+}
+
+test "the keychain card stays until the keychain opens" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.hear(.Event { topic: .KeychainStatus, payload: "{\"blocked\":true,\"reason\":\"timeout\"}" }, mut d)
+        assert s.keychain is .Some(_)
+        let _ = taken(mut d)
+        s.pressed_beside(mut d)
+        s.pressed_beside(mut d)
+        assert taken(mut d).len() == 0
+        s.pressed_beside(mut d)
+        assert has(taken(mut d), "call keychain.retry")
+        press(mut s, mut d, .Unlock)
+        assert taken(mut d).len() == 0
+        answer(mut s, mut d, "keychain.retry", .Err(.Lost))
+        assert s.keychain is .Some(_)
+        press(mut s, mut d, .Unlock)
+        answer(mut s, mut d, "keychain.retry", .Ok("{\"ok\":true}"))
+        assert s.keychain is .None
+    }
+}
+
+test "a locked drive takes its passphrase once and says when it is wrong" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        answer(mut s, mut d, "portable", .Ok("{\"portable\":true,\"locked\":true}"))
+        assert s.sealed is .Some(_) && has(taken(mut d), "open 803")
+        press(mut s, mut d, .Unseal)
+        heard(mut s, mut d, SECRET_PASSPHRASE, "made-up")
+        assert has(taken(mut d), "read 803")
+        answer(mut s, mut d, "unseal", .Err(.Refused { code: -1, message: "E_PORTABLE_PASSPHRASE" }))
+        if s.sealed is .Some(l) { assert !l.busy && l.error == "portable.passwordWrong" }
+        assert taken(mut d) == ["call portable {}"]
+        answer(mut s, mut d, "portable", .Ok("{\"portable\":true,\"locked\":false,\"disconnected\":true}"))
+        assert s.sealed is .None && s.drive_gone
+    }
+}
+
+test "what others ask for opens it, and banners go when dismissed" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.hear(.Said(.BugReport), mut d)
+        assert s.shown == .Bug && s.fills(d, .Over)
+        press(mut s, mut d, .Email)
+        assert s.shown == .None
+        answer(mut s, mut d, "accounts", .Ok(ACCOUNTS))
+        assert s.fills(d, .Banner) && s.graph_accounts(d).len() == 1
+        press(mut s, mut d, .DismissGraph { account: "g" })
+        assert s.graph_accounts(d).len() == 0 && !s.fills(d, .Banner)
+        press(mut s, mut d, .Retry)
+        answer(mut s, mut d, "probe.net", .Ok("{\"online\":false}"))
+        assert s.fills(d, .Banner) && s.offline
+    }
+}
+
+test "an update skipped or put off is not offered again, unless asked for" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.offer_update("2.40.0", "2.29.0", false, mut d)
+        press(mut s, mut d, .Skip)
+        s.offer_update("2.40.0", "2.29.0", false, mut d)
+        assert s.shown == .None
+        s.offer_update("2.40.0", "2.29.0", true, mut d)
+        assert s.shown is .Update { .. }
+    }
+}
+
+test "a login that is no address keeps the address it sends from" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Custom)
+        type_in(mut s, mut d, .Email, "ana")
+        type_in(mut s, mut d, .From, "ana@example.com")
+        let _ = taken(mut d)
+        let n = s.serial
+        s.hear(.After { tag: "add.close:$n" }, mut d)
+        let sent = taken(mut d)
+        assert has(sent, "call alias ") && !s.adding
+    }
+}
+
+test "a share adds five days once for each place" {
+    let one = share_after(value("null"), "x", 1000)
+    assert (one.get("expiresAt") ?? .Null).as_f64() == .Some(433000000.0)
+    let two = share_after(one, "linkedin", 1000)
+    assert (two.get("expiresAt") ?? .Null).as_f64() == .Some(865000000.0) && (two.get("x") ?? .Null).as_bool() == .Some(true)
+}
+
+test "a password the keychain refused is told once, steps aside for the locks, and a good read takes it back" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.keychain_read("denied")
+        assert s.fills(d, .Over)
+        s.hear(.Event { topic: .KeychainStatus, payload: "{\"blocked\":true}" }, mut d)
+        assert !s.says_refused()
+        s.keychain = .None
+        s.keychain_read("granted")
+        assert !s.says_refused()
+        s.keychain_read("timed_out")
+        let _ = taken(mut d)
+        press(mut s, mut d, .RefusedRetry)
+        assert !s.says_refused() && taken(mut d) == ["call keychain.retry {}", "call accounts {}"]
+    }
+}

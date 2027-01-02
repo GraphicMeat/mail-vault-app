@@ -1,0 +1,417 @@
+/// Archive & delete: jobs of the daemon that save mail here and then take it off the server. The daemon owns each job and
+/// goes on when everything here is closed. This file asks, and mirrors what it reports (`abd-progress`, `abd-preview`).
+/// The steps a job needs the backup drive for go through the shell, which holds the leave for that folder.
+namespace storage
+
+const KEEP: str = "archive_delete"
+const COPY: str = "archive_backup_delete"
+const DATES: [(str, str); 5] = [("all", "datesAll"), ("this_year", "datesThisYear"), ("last_year", "datesLastYear"), ("older_than_2", "datesOlder"), ("years", "datesChoose")]
+const WHENS: [str; 2] = ["after_all", "as_saved"]
+const HOWS: [str; 2] = ["move_to_trash", "move_to_trash_and_empty"]
+/// How often a job that waits for its drive has the shell look for it.
+const DRIVE_MS: u64 = 30_000
+/// How long a changed choice waits for the next one before the dry run is asked again.
+const SUM_MS: u64 = 250
+
+@derive(Eq, Show)
+pub enum AbdMsg {
+    Accounts(ui.Id), SetUp { copy: bool }, UseCopy, Upgrade, Show, Back
+    Retry, Folder(u64), All, Dates(Pick), Year(i64), When(Pick), How(Pick), Confirm, Start
+    Minimize, Restore, Pause, Resume, AskCancel, KeepRunning, Cancel, Close, Kept
+    /// The small job is held by its grip; it takes the whole corner along.
+    Grip { held: bool }, Lift { by: f64 }
+}
+
+pub struct Abd {
+    account: str = ""
+    /// The kind of job being set up: `KEEP`, `COPY`, or "".
+    setup: str = ""
+    /// Whose Set up was pressed without Premium.
+    upsell: str = ""
+    pointed: bool = false
+    // The setup.
+    preview: str = ""
+    listing: str = ""
+    folder: str = ""
+    listed: f64 = 0.0
+    list_error: str = ""
+    /// Nothing until the first dry run has named the folders.
+    ticked: Option<Vec<str>> = .None
+    dates: u64 = 0
+    years: Vec<i64> = []
+    timing: u64 = 0
+    how: u64 = 0
+    summary: std.json.Value = .Null
+    /// Goes up with each choice; an answer to an older one counts for nothing, and the tick goes.
+    serial: u64 = 0
+    summed: u64 = 0
+    sum_error: str = ""
+    confirmed: bool = false
+    starting: bool = false
+    start_error: str = ""
+    expired: bool = false
+    runs: u64 = 0
+    // The jobs: the newest frame of each account.
+    jobs: Vec<std.json.Value> = []
+    /// Whose job the panel shows, and whether it is small.
+    shown: str = ""
+    small: bool = false
+    /// The layer that is open for it.
+    layer: str = ""
+    asking: bool = false
+    kept: bool = false
+    /// "pause", "resume", "cancel" or "dismiss" while the daemon hasn't answered.
+    busy: str = ""
+    act_error: str = ""
+    /// Counts the questions for the list, and the jobs that were known when the newest went out: one of them that the
+    /// daemon doesn't name is gone, put away by another window or with its account.
+    lists: u64 = 0
+    listed_jobs: Vec<str> = []
+    polling: bool = false
+    grip: bool = false
+}
+fn job_of(a: Abd, account: str) -> std.json.Value { for j in a.jobs { if text_of(j, "accountId") == account { return j.clone() } }; .Null }
+fn is_over(j: std.json.Value) -> bool { is(j, "finished") }
+fn goes_on(j: std.json.Value) -> bool { j.is_object() && !is_over(j) }
+fn state_of(j: std.json.Value) -> str { text_of(at(j, "status"), "state") }
+fn waits_for_drive(j: std.json.Value) -> bool { goes_on(j) && text_of(j, "mode") == COPY && state_of(j) == "paused" && text_of(at(j, "status"), "reason") == "drive_unavailable" }
+/// The account this page is about.
+fn abd_account(s: State, d: frame.Desk) -> Option<frame.Account> {
+    let all = shown_accounts(d)
+    for i in 0..all.len() { if all[i].id == s.abd.account { return .Some(frame.Account { id: all[i].id.clone(), email: all[i].email.clone(), name: all[i].name.clone() }) } }
+    if all.is_empty() { .None } else { .Some(frame.Account { id: all[0].id.clone(), email: all[0].email.clone(), name: all[0].name.clone() }) }
+}
+
+// ---- The jobs ----
+
+/// After a start or a new connection: what the daemon is at. A job with a drive gets it handed over again.
+fn State.abd_fresh(mut s: State, mut d: frame.Desk) { s.abd_ask(true, mut d); if s.zone is .None { d.orders.push(.ReadFile { who: .Storage, tag: "zone", path: "/etc/localtime" }) } }
+fn State.abd_ask(mut s: State, hand: bool, mut d: frame.Desk) {
+    s.abd.lists += 1; s.abd.listed_jobs = []
+    for j in s.abd.jobs { s.abd.listed_jobs.push(text_of(j, "jobId")) }
+    d.call(.Storage, "abd.status.${s.abd.lists}${if hand { ".hand" } else { "" }}", client.Method.ABD_STATUS, "{}")
+}
+fn State.attach(mut s: State, account: str, then: str, mut d: frame.Desk) { s.ask_shell(mut d, "abd.attach$then", "abd_attach", obj([("accountId", js(account))])) }
+fn State.take_frame(mut s: State, j: std.json.Value, mut d: frame.Desk) {
+    let who = text_of(j, "accountId")
+    if who == "" { return }
+    let held = job_of(s.abd, who)
+    if held.is_object() {
+        // An answer may come after a newer event, and a job that ended never lives again.
+        if num_of(j, "updatedMs") < num_of(held, "updatedMs") { return }
+        if text_of(held, "jobId") == text_of(j, "jobId") && is_over(held) && !is_over(j) { return }
+    }
+    let rest: Vec<std.json.Value> = []
+    for old in s.abd.jobs { if text_of(old, "accountId") != who { rest.push(old.clone()) } }
+    rest.push(j.clone())
+    s.abd.jobs = rest
+    if !is_over(j) && s.abd.shown == "" { s.abd.shown = who.clone(); s.abd.small = true }
+    else if is_over(j) && goes_on(held) && s.abd.shown == who { s.abd.small = false }
+    if is_over(j) && s.abd.shown == who { s.abd.asking = false }
+    // A start nobody had an answer to: the job is there.
+    if goes_on(j) && s.abd.setup != "" && s.abd.start_error != "" && abd_account(s, d) is .Some(a) { if a.id == who { s.leave_setup() } }
+    s.show_job(mut d)
+}
+fn State.drop_job(mut s: State, who: str, mut d: frame.Desk) {
+    let rest: Vec<std.json.Value> = []
+    for old in s.abd.jobs { if text_of(old, "accountId") != who { rest.push(old.clone()) } }
+    s.abd.jobs = rest
+    if s.abd.shown == who {
+        // Another account's job may wait for hours: it takes the corner, small.
+        s.abd.shown = ""; s.abd.small = true; s.abd.asking = false; s.abd.act_error = ""; s.abd.kept = false
+        for j in s.abd.jobs { if !is_over(j) && s.abd.shown == "" { s.abd.shown = text_of(j, "accountId") } }
+    }
+    s.show_job(mut d)
+}
+/// Opens or shuts the layers to fit, and looks for the drive while a job waits for it.
+fn State.show_job(mut s: State, mut d: frame.Desk) {
+    let want = if s.abd.shown == "" || job_of(s.abd, s.abd.shown).is_null() { "" } else if s.abd.small { "storage:abd-pill" } else { "storage:abd" }
+    if want != s.abd.layer {
+        if s.abd.layer != "" { d.shut(s.abd.layer) }
+        if want != "" {
+            let j = job_of(s.abd, s.abd.shown)
+            d.toast(layers.Toast { key: want.clone(), kind: .Own, text: status_text(s, d, j), title: d.words.tv("abd.panel.title", [("account", .Text(""))]), side: .Right, way: .Some(if s.abd.small { motions.BUBBLE } else { motions.BULK }) })
+        }
+        s.abd.layer = want.clone()
+    }
+    let waiting = false
+    for j in s.abd.jobs { if waits_for_drive(j) { waiting = true } }
+    if waiting && !s.abd.polling { s.abd.polling = true; d.after(.Storage, "abd.drive", DRIVE_MS) }
+}
+fn State.look_for_drive(mut s: State, mut d: frame.Desk) {
+    s.abd.polling = false
+    let who: Vec<str> = []
+    for j in s.abd.jobs { if waits_for_drive(j) { who.push(text_of(j, "accountId")) } }
+    for w in who { s.attach(w, "", mut d) }
+    if !who.is_empty() { s.abd.polling = true; d.after(.Storage, "abd.drive", DRIVE_MS) }
+}
+fn State.steer(mut s: State, what: str, mut d: frame.Desk) {
+    if s.abd.busy != "" || s.abd.shown == "" { return }
+    s.abd.busy = what.clone(); s.abd.act_error = ""; s.abd.asking = false
+    let who = obj([("accountId", js(s.abd.shown))])
+    match what {
+        "pause" => d.call(.Storage, "abd.act.pause.${s.abd.shown}", client.Method.ABD_PAUSE, who)
+        "cancel" => d.call(.Storage, "abd.act.cancel.${s.abd.shown}", client.Method.ABD_CANCEL, who)
+        "dismiss" => d.call(.Storage, "abd.act.dismiss.${s.abd.shown}", client.Method.ABD_DISMISS, who)
+        // What held it may be the drive: that is put right first, and it is no harm when nothing was wrong.
+        _ => if text_of(job_of(s.abd, s.abd.shown), "mode") == COPY { s.attach(s.abd.shown.clone(), ".resume.${s.abd.shown}", mut d) } else { d.call(.Storage, "abd.act.resume.${s.abd.shown}", client.Method.ABD_RESUME, who) }
+    }
+}
+
+// ---- Setting one up ----
+
+fn State.leave_setup(mut s: State) {
+    s.abd.setup = ""; s.abd.preview = ""; s.abd.summary = .Null; s.abd.ticked = .None; s.abd.confirmed = false; s.abd.starting = false; s.abd.start_error = ""; s.abd.serial += 1
+}
+/// The daemon reads the folders once; every dry run after that comes from its memory.
+fn State.begin_preview(mut s: State, mut d: frame.Desk) {
+    let .Some(a) = abd_account(s, d) else { return }
+    s.abd.runs += 1
+    s.abd.preview = "abd-preview-${d.now.at}-${s.abd.runs}"
+    s.abd.listing = "listing"; s.abd.folder = ""; s.abd.listed = 0.0; s.abd.list_error = ""
+    s.abd.summary = .Null; s.abd.ticked = .None; s.abd.confirmed = false; s.abd.sum_error = ""; s.abd.start_error = ""; s.abd.expired = false
+    s.abd.serial += 1
+    d.call(.Storage, "abd.preview.${s.abd.runs}", client.Method.ABD_PREVIEW, obj([("accountId", js(a.id)), ("previewId", js(s.abd.preview))]))
+}
+fn State.preview_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    if s.abd.setup == "" || text_of(p, "previewId") != s.abd.preview { return }
+    let was = s.abd.listing.clone()
+    if text_of(p, "state") != "" { s.abd.listing = text_of(p, "state") }
+    if has(p, "folder") { s.abd.folder = text_of(p, "folder") }
+    if has(p, "listed") { s.abd.listed = num_of(p, "listed") }
+    s.abd.list_error = if has(p, "error") { told(d, text_of(p, "error")) } else { "" }
+    if s.abd.listing == "ready" && was != "ready" { s.summarize(mut d) }
+}
+/// What was chosen, as the daemon wants it.
+fn State.abd_params(s: State, d: frame.Desk, account: str) -> Vec<(str, str)> {
+    let folders = if s.abd.ticked is .Some(t) { t.clone() } else { [] }
+    folders.sort()
+    let bounds: Vec<str> = []
+    let year = s.this_year(d)
+    // A year is one here: the daemon doesn't know this computer's clock, so it gets each year's two ends.
+    for y in 1970..year + 2 { bounds.push("{\"year\":$y,\"startMs\":${s.year_start(d, y) * 1000},\"endMs\":${s.year_start(d, y + 1) * 1000}}") }
+    let choice = DATES[s.abd.dates].0
+    let dates = match choice {
+        "this_year" => "{\"kind\":\"range\",\"sinceMs\":${s.year_start(d, year) * 1000},\"beforeMs\":null}"
+        "last_year" => "{\"kind\":\"years\",\"years\":[${year - 1}]}"
+        "older_than_2" => "{\"kind\":\"range\",\"sinceMs\":null,\"beforeMs\":${s.year_start(d, year - 2) * 1000}}"
+        "years" => { let of: Vec<str> = []; let sorted = s.abd.years.clone(); sorted.sort(); for y in sorted { of.push("$y") }; "{\"kind\":\"years\",\"years\":[${std.text.join(of, ",")}]}" }
+        _ => "{\"kind\":\"all\"}"
+    }
+    [("accountId", js(account)), ("previewId", js(s.abd.preview)), ("mode", js(s.abd.setup)), ("folders", jlist(folders)), ("dates", dates), ("dateChoice", js(choice)), ("yearBounds", "[${std.text.join(bounds, ",")}]"), ("deleteMode", js(HOWS[s.abd.how]))]
+}
+fn State.summarize(mut s: State, mut d: frame.Desk) {
+    let .Some(a) = abd_account(s, d) else { return }
+    if s.abd.listing != "ready" { return }
+    let of = s.abd_params(d, a.id)
+    let tag = "abd.sum.${s.abd.serial}"
+    if s.abd.setup == COPY { s.ask_shell(mut d, tag, "abd_summarize", obj([("params", obj(of))])) } else { d.call(.Storage, tag, client.Method.ABD_SUMMARIZE, obj(of)) }
+}
+/// Another choice is another job: the tick answered the old one.
+fn State.chose(mut s: State, mut d: frame.Desk) {
+    s.abd.serial += 1; s.abd.confirmed = false
+    d.after(.Storage, "abd.sum.${s.abd.serial}", SUM_MS)
+}
+fn sum_count(sum: std.json.Value) -> f64 { let t = at(sum, "total"); if has(t, "uniqueMessages") { num_of(t, "uniqueMessages") } else { num_of(t, "count") } }
+fn can_start(s: State, d: frame.Desk) -> bool {
+    let busy = if abd_account(s, d) is .Some(a) { goes_on(job_of(s.abd, a.id)) } else { true }
+    s.abd.confirmed && is(s.abd.summary, "canDelete") && sum_count(s.abd.summary) > 0.0 && s.abd.summed == s.abd.serial && !s.abd.starting && !busy
+}
+fn State.start_job(mut s: State, mut d: frame.Desk) {
+    if !can_start(s, d) { return }
+    let .Some(a) = abd_account(s, d) else { return }
+    s.abd.start_error = ""; s.abd.expired = false
+    if !d.premium { s.abd.start_error = d.words.t("errors.abdPremiumRequired"); return }
+    s.abd.starting = true
+    let of = s.abd_params(d, a.id)
+    of.push(("timing", js(WHENS[s.abd.timing]))); of.push(("confirmed", "true"))
+    if s.abd.setup == COPY { s.ask_shell(mut d, "abd.start.${a.id}", "abd_start", obj([("params", obj(of))])) } else { d.call(.Storage, "abd.start.${a.id}", client.Method.ABD_START, obj(of)) }
+}
+
+fn State.open_abd(mut s: State, mut d: frame.Desk) { s.abd_ask(false, mut d); s.abd.upsell = "" }
+fn State.on_abd(mut s: State, move m: AbdMsg, mut d: frame.Desk) {
+    match move m {
+        .Grip { held } => s.abd.grip = held
+        .Lift { by } => d.set(.Storage, "bubblesLift", jnum((d.number("bubblesLift", 0.0) + by).max(0.0).min(1.0)))
+        .Accounts(at) => {
+            let of: Vec<layers.Choice> = []
+            for a in shown_accounts(d) { of.push(account_choice(d, a)) }
+            let chosen = if abd_account(s, d) is .Some(a) { a.id.clone() } else { "" }
+            d.open("storage:abd-account", d.words.t("settings.backup.abd.account"), .Node(at), .Combo { of: move of, chosen, none: d.words.t("common.noMatches"), foot: .None })
+        }
+        .SetUp { copy } => {
+            let mode = if copy { COPY } else { KEEP }
+            let .Some(a) = abd_account(s, d) else { return }
+            if goes_on(job_of(s.abd, a.id)) || copy && text_of(drive_of(d), "status") != "ready" { return }
+            if !d.premium { s.abd.upsell = mode.clone(); return }
+            s.abd.upsell = ""; s.abd.setup = mode.clone(); s.abd.dates = 0; s.abd.years = []; s.abd.timing = 0; s.abd.how = 0
+            s.begin_preview(mut d)
+        }
+        .UseCopy => s.abd.pointed = true
+        .Upgrade => d.say(.Premium { feature: "abd" })
+        .Show => if abd_account(s, d) is .Some(a) { s.abd.shown = a.id.clone(); s.abd.small = false; s.show_job(mut d) }
+        .Back => s.leave_setup()
+        .Retry => s.begin_preview(mut d)
+        .Folder(i) => {
+            let path = text_of(at(s.abd.summary, "folders").at(i) ?? .Null, "path")
+            if s.abd.ticked is .Some(t) { let next: Vec<str> = []; let had = false; for p in t { if p == path { had = true } else { next.push(p.clone()) } }; if !had { next.push(path) }; s.abd.ticked = .Some(next); s.chose(mut d) }
+        }
+        .All => {
+            let of = items(at(s.abd.summary, "folders"))
+            let all: Vec<str> = []
+            for f in of { all.push(text_of(f, "path")) }
+            s.abd.ticked = .Some(if every_ticked(s) { [] } else { all })
+            s.chose(mut d)
+        }
+        .Dates(p) => { p.follow(mut d); if p.at != s.abd.dates { s.abd.dates = p.at; s.chose(mut d) } }
+        .Year(y) => { let next: Vec<i64> = []; let had = false; for x in s.abd.years { if x == y { had = true } else { next.push(x) } }; if !had { next.push(y) }; s.abd.years = next; s.chose(mut d) }
+        // When to delete isn't part of the dry run, and the tick says what is deleted: it stays, as today.
+        .When(p) => { p.follow(mut d); s.abd.timing = p.at }
+        .How(p) => { p.follow(mut d); if p.at == 1 && !can_empty(s) { return }; if p.at != s.abd.how { s.abd.how = p.at; s.chose(mut d) } }
+        .Confirm => s.abd.confirmed = !s.abd.confirmed
+        .Start => s.start_job(mut d)
+        .Minimize => { s.abd.small = true; s.abd.asking = false; s.show_job(mut d) }
+        .Restore => { s.abd.small = false; s.show_job(mut d) }
+        .Pause => s.steer("pause", mut d)
+        .Resume => s.steer("resume", mut d)
+        .AskCancel => s.abd.asking = true
+        .KeepRunning => s.abd.asking = false
+        .Cancel => if s.abd.asking { s.steer("cancel", mut d) }
+        .Close => if is_over(job_of(s.abd, s.abd.shown)) { s.steer("dismiss", mut d) }
+        .Kept => s.abd.kept = !s.abd.kept
+    }
+}
+fn account_choice(d: frame.Desk, a: frame.Account) -> layers.Choice { let email = d.veil(.Email, a.email); layers.Choice { id: a.id.clone(), label: if a.name == "" || a.name == a.email { email } else { "${d.veil(.Name, a.name)} \u{b7} $email" } } }
+fn every_ticked(s: State) -> bool {
+    let .Some(t) = s.abd.ticked else { return false }
+    let of = items(at(s.abd.summary, "folders"))
+    for f in of { if !t.contains(text_of(f, "path")) { return false } }
+    !of.is_empty()
+}
+fn can_empty(s: State) -> bool { !(at(s.abd.summary, "canEmpty").as_bool() == .Some(false)) }
+
+fn State.answer_abd(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    if tag.starts_with("abd.status") {
+        if move r is .Ok(text) {
+            let hand: Vec<str> = []
+            let all = at(parse(text), "jobs")
+            if all.is_array() && (tag == "abd.status.${s.abd.lists}" || tag == "abd.status.${s.abd.lists}.hand") {
+                let gone: Vec<str> = []
+                for j in s.abd.jobs { let there = false; for x in items(all) { if text_of(x, "accountId") == text_of(j, "accountId") { there = true } }; if !there && one_of(text_of(j, "jobId"), s.abd.listed_jobs) { gone.push(text_of(j, "accountId")) } }
+                for who in gone { s.drop_job(who, mut d) }
+            }
+            for j in items(all) { s.take_frame(j, mut d); if goes_on(j) && text_of(j, "mode") == COPY { hand.push(text_of(j, "accountId")) } }
+            if tag.ends_with(".hand") { for who in hand { s.attach(who, "", mut d) } }
+        }
+        return
+    }
+    // The corner may show another job by now: each answer carries whose it is.
+    if tag.starts_with("abd.attach.resume.") { let who = tail(tag, 18); d.call(.Storage, "abd.act.resume.$who", client.Method.ABD_RESUME, obj([("accountId", js(who))])); return }
+    if tag.starts_with("abd.preview.") {
+        if tag != "abd.preview.${s.abd.runs}" || s.abd.setup == "" { return }
+        if move r is .Err(e) { s.abd.listing = "failed"; s.abd.list_error = failed(d, e) }
+        return
+    }
+    if tag.starts_with("abd.sum.") {
+        if tag != "abd.sum.${s.abd.serial}" || s.abd.setup == "" { return }
+        match move r {
+            .Ok(text) => {
+                let v = parse(text)
+                if !v.is_object() { s.abd.sum_error = failed(d, .Unreadable); return }
+                s.abd.summary = v
+                s.abd.summed = s.abd.serial
+                s.abd.sum_error = ""
+                if s.abd.ticked is .None {
+                    let all: Vec<str> = []
+                    for f in items(at(s.abd.summary, "folders")) { all.push(text_of(f, "path")) }
+                    s.abd.ticked = .Some(all)
+                    // The first dry run named no folders: it was asked to learn them.
+                    s.chose(mut d)
+                }
+            }
+            .Err(e) => s.abd.sum_error = failed(d, e)
+        }
+        return
+    }
+    if tag.starts_with("abd.start.") {
+        let who = tail(tag, 10)
+        s.abd.starting = false
+        match move r {
+            .Ok(_) => {
+                // The result of the job before goes; the panel waits for the first word of the new one.
+                if is_over(job_of(s.abd, who)) { s.drop_job(who, mut d) }
+                s.leave_setup()
+                s.abd.shown = who.clone(); s.abd.small = false
+                s.show_job(mut d)
+            }
+            .Err(e) => {
+                // With no answer the job may be running: what the daemon says next settles it.
+                s.abd.confirmed = s.abd.confirmed && !unsure(e)
+                s.abd.expired = e.key().contains("E_ABD_PREVIEW_EXPIRED")
+                s.abd.start_error = failed(d, e)
+            }
+        }
+        s.abd_ask(false, mut d)
+        return
+    }
+    if tag.starts_with("abd.act.") {
+        let rest = tail(tag, 8)
+        let .Some(i) = place_of(rest, ".") else { return }
+        let (what, who) = (rest[..i].clone(), tail(rest, i + 1))
+        if s.abd.busy != what { return }
+        s.abd.busy = ""
+        match move r {
+            .Ok(text) => {
+                if what == "dismiss" { s.drop_job(who, mut d); return }
+                let now = at(parse(text), "status")
+                let held = job_of(s.abd, who)
+                if now.is_object() && goes_on(held) { let j = with(held, "status", .Some(now)); s.take_frame(j, mut d) }
+            }
+            .Err(e) => { if who == s.abd.shown { s.abd.act_error = failed(d, e) }; if unsure(e) { s.abd_ask(false, mut d) } }
+        }
+    }
+}
+
+const WAITS: [str; 5] = ["daily_limit", "provider_limit", "throttled", "offline", "keychain"]
+const PAUSES: [str; 5] = ["user", "sign_in_needed", "drive_unavailable", "vault_unavailable", "account_missing"]
+const KEPTS: [str; 10] = ["download_failed", "vault_mismatch", "vault_missing", "mirror_mismatch", "mirror_missing", "server_changed", "no_all_mail_copy", "already_in_trash", "not_emptied", "cannot_delete"]
+/// How a job stands, in one line.
+fn status_text(s: State, d: frame.Desk, j: std.json.Value) -> str {
+    let w = d.words
+    let now = at(j, "status")
+    let why = text_of(now, "reason")
+    match text_of(now, "state") {
+        "planning" => w.t("abd.status.planning")
+        "waiting" => if one_of(why, WAITS) { w.tv("abd.wait.$why", [("time", .Text(s.until(d, num_of(now, "untilMs"))))]) } else { w.t("abd.status.running") }
+        "paused" => w.t("abd.pause.${if one_of(why, PAUSES) { why } else { "user" }}")
+        "completed" => w.t("abd.status.completed")
+        "cancelled" => w.t("abd.status.cancelled")
+        "failed" => w.tv("abd.status.failed", [("error", .Text(if text_of(j, "error") != "" { text_of(j, "error") } else { text_of(now, "error") }))])
+        _ => w.t("abd.status.running")
+    }
+}
+/// When a wait ends: a time today, with its date on another day.
+fn State.until(s: State, d: frame.Desk, ms: f64) -> str {
+    if ms <= 0.0 { return "" }
+    let at = (ms / 1000.0).floor().to_i64()
+    let when = s.when(d, at)
+    if (at + when.offset).div_floor(86400) == (d.now.at + d.now.offset).div_floor(86400) { d.words.time(when, prefs_of(d)) } else { d.words.date_time(when, prefs_of(d)) }
+}
+/// One number for the small form: every mail that can go has to be checked here, lie on the drive and leave the server.
+fn pill_part(j: std.json.Value) -> u64 {
+    let n = at(j, "counts")
+    let all = (num_of(n, "scoped") - num_of(n, "kept")).max(0.0)
+    if all == 0.0 { return if is_over(j) && text_of(j, "outcome") == "completed" { 100 } else { 0 } }
+    let done = num_of(n, "vaultVerified").min(all) + num_of(n, "deleted").min(all)
+    let steps: f64 = 2.0
+    if text_of(j, "mode") == COPY { done += num_of(n, "onDrive").min(all); steps = 3.0 }
+    (100.0 * done / (all * steps)).floor().min(100.0).to_u64()
+}
+fn kept_of(j: std.json.Value) -> Vec<(str, f64)> {
+    let of: Vec<(str, f64)> = []
+    let all = at(at(j, "counts"), "keptByReason")
+    for why in KEPTS { if num_of(all, why) > 0.0 { of.push((why.clone(), num_of(all, why))) } }
+    if all is .Object { keys, .. } { for i in 0..keys.len() { let k = keys.get(i).clone(); if !one_of(k, KEPTS) && num_of(all, k) > 0.0 { let n = num_of(all, k); of.push((k, n)) } } }
+    for i in 1..of.len() { let k = i; while k > 0 && (of[k].1 > of[k - 1].1 || of[k].1 == of[k - 1].1 && of[k].0 < of[k - 1].0) { let (a, b) = (of[k].clone(), of[k - 1].clone()); of[k] = b; of[k - 1] = a; k -= 1 } }
+    of
+}

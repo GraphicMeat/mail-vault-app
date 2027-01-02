@@ -1,0 +1,134 @@
+/// Days and clocks without a zone library: what scheduledTime.js and sendPlan.js reckon.
+/// A zone is the file the system itself keeps for it (/usr/share/zoneinfo), read by `Zone.read`.
+namespace compose
+
+/// Days since 1970 of a date, and back.
+pub fn days_of(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = y.div_floor(400)
+    let yoe = y - era * 400
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+pub fn date_of(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468
+    let era = z.div_floor(146097)
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe + era * 400 + (if month <= 2 { 1 } else { 0 }), month, doy - (153 * mp + 2) / 5 + 1)
+}
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+/// "2026-09-30T14:05" in UTC of a time in milliseconds.
+pub fn utc_minute(ms: i64) -> str {
+    let minutes = ms.div_floor(60_000)
+    let days = minutes.div_floor(1440)
+    let (y, m, d) = date_of(days)
+    let rest = minutes - days * 1440
+    "$y-${two(m)}-${two(d)}T${two(rest / 60)}:${two(rest % 60)}"
+}
+/// The same, read as UTC; 0 for what isn't a date and time.
+pub fn utc_ms(local: str) -> i64 { if read_minute(local) is .Some(minutes) { minutes * 60_000 } else { 0 } }
+/// Minutes since 1970 of "2026-09-30T14:05". None when it isn't one.
+pub fn read_minute(local: str) -> Option<i64> {
+    if local.len() != 16 { return .None }
+    let n: Vec<i64> = []
+    for (a, b) in [(0u64, 4u64), (5, 7), (8, 10), (11, 13), (14, 16)] {
+        n.push(std.num.parse_i64(local[a..b]) ?? -1)
+    }
+    if n[0] < 0 || n[1] < 1 || n[1] > 12 || n[2] < 1 || n[2] > days_in(n[0], n[1]) || n[3] < 0 || n[3] > 23 || n[4] < 0 || n[4] > 59 { return .None }
+    .Some(days_of(n[0], n[1], n[2]) * 1440 + n[3] * 60 + n[4])
+}
+pub fn days_in(year: i64, month: i64) -> i64 {
+    let (y, m) = if month == 12 { (year + 1, 1i64) } else { (year, month + 1) }
+    days_of(y, m, 1) - days_of(year, month, 1)
+}
+
+/// The changes of a zone's clock: from `at` (seconds) on it is `offset` seconds east of UTC.
+pub struct Zone { pub name: str, pub first: i64 = 0, pub at: Vec<i64> = [], pub offset: Vec<i64> = [], pub short: Vec<str> = [] }
+
+/// Reads a zone file (RFC 8536). The rule at its end, for years past its list, is followed only as far as the list goes:
+/// the files of today's systems list the changes up to 2037.
+pub fn Zone.read(name: str, file: [u8]) -> Option<Zone> {
+    let n = file.len()
+    if n < 44 || file[0] != 84 || file[1] != 90 || file[2] != 105 || file[3] != 102 { return .None }
+    let start: u64 = 0
+    let wide: u64 = 4
+    if file[4] >= 50 {
+        // Version 2 and up: the same again with longer numbers, after the first part.
+        let c = counts(file, 0)
+        start = 44 + c[3] * 5 + c[4] * 6 + c[5] + c[2] * 8 + c[1] + c[0]
+        wide = 8
+        if start + 44 > n { return .None }
+    }
+    let c = counts(file, start)
+    let (times, types, chars) = (c[3], c[4], c[5])
+    let body = start + 44
+    let kinds = body + times * wide + times
+    let names = kinds + types * 6
+    if types == 0 || names + chars > n { return .None }
+    let z = Zone { name: name.clone() }
+    z.first = signed(file, kinds, 4)
+    for i in 0..times {
+        let kind = file[body + times * wide + i].to_u64()
+        if kind >= types { return .None }
+        z.at.push(signed(file, body + i * wide, wide))
+        z.offset.push(signed(file, kinds + kind * 6, 4))
+        let from = names + file[kinds + kind * 6 + 5].to_u64()
+        let word = ""
+        while from < names + chars && file[from] != 0 { if file[from] < 128 { word.push_byte(file[from]) }; from += 1 }
+        z.short.push(word)
+    }
+    .Some(z)
+}
+fn counts(file: [u8], at: u64) -> Vec<u64> { [signed(file, at + 20, 4).to_u64(), signed(file, at + 24, 4).to_u64(), signed(file, at + 28, 4).to_u64(), signed(file, at + 32, 4).to_u64(), signed(file, at + 36, 4).to_u64(), signed(file, at + 40, 4).to_u64()] }
+fn signed(file: [u8], at: u64, bytes: u64) -> i64 {
+    let x: i64 = if file[at] >= 128 { -1 } else { 0 }
+    for i in 0..bytes { x = x * 256 + file[at + i].to_i64() }
+    x
+}
+fn Zone.nth(z: Zone, secs: i64) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..z.at.len() { if z.at[i] <= secs { found = .Some(i) } else { break } }
+    found
+}
+/// Seconds east of UTC at this moment.
+pub fn Zone.offset_at(z: Zone, secs: i64) -> i64 { if z.nth(secs) is .Some(i) { z.offset[i] } else { z.first } }
+/// What a clock in the zone shows, as "2026-09-30T14:05".
+pub fn Zone.clock(z: Zone, ms: i64) -> str { utc_minute(ms + z.offset_at(ms.div_floor(1000)) * 1000) }
+/// The moment a clock in the zone shows `local`. An hour that a change of the clock skips gives the one after it.
+pub fn Zone.moment(z: Zone, local: str) -> i64 {
+    let guess = utc_ms(local)
+    let first = z.offset_at(guess.div_floor(1000)) * 1000
+    guess - z.offset_at((guess - first).div_floor(1000)) * 1000
+}
+/// "+02:00"
+pub fn offset_text(secs: i64) -> str {
+    let minutes = secs / 60
+    let abs = if minutes < 0 { -minutes } else { minutes }
+    "${if minutes < 0 { "-" } else { "+" }}${two(abs / 60)}:${two(abs % 60)}"
+}
+/// "America/New_York" is New York to people.
+pub fn city(zone: str) -> str {
+    let parts = std.text.split(zone, "/")
+    std.text.replace(parts[parts.len() - 1], "_", " ").clone()
+}
+fn plus_days(day: str, n: i64) -> str { let (y, m, d) = date_of(utc_ms("${day}T00:00").div_floor(86_400_000) + n); "$y-${two(m)}-${two(d)}" }
+pub fn Zone.tomorrow(z: Zone, now: i64) -> str { "${plus_days(z.clock(now)[0..10], 1)}T08:00" }
+pub fn Zone.monday(z: Zone, now: i64) -> str {
+    let today = z.clock(now)[0..10].clone()
+    // 1 January 1970 was a Thursday; Sunday is 0.
+    let weekday = (utc_ms("${today}T00:00").div_floor(86_400_000) + 4).rem_floor(7)
+    let ahead = (8 - weekday) % 7
+    "${plus_days(today, if ahead == 0 { 7 } else { ahead })}T08:00"
+}
+
+/// Hours and minutes as minutes, never more than a day.
+pub const FREE_MINUTES: u64 = 5
+pub const MOST_MINUTES: u64 = 1440
+pub fn clamp_delay(hours: u64, minutes: u64, most: u64) -> u64 { let all = hours * 60 + minutes; if all > most { most } else { all } }
+/// When Send is pressed.
+@derive(Copy, Eq, Show)
+pub enum Plan { Now, In { minutes: u64 }, At }

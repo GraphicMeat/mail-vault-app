@@ -1,0 +1,198 @@
+/// Backups, MBOX files and other programs' mail, with the connection lost at each step.
+namespace storage
+
+const DONE_ZIP: str = "{\"emailCount\":12,\"accountCount\":1,\"complete\":true,\"newAccounts\":[{\"id\":\"n1\",\"email\":\"new@example.com\",\"imapHost\":null}],\"importIntentId\":\"i9\",\"settingsJson\":\"{\\\"settings\\\":\\\"{\\\\\\\"state\\\\\\\":{\\\\\\\"language\\\\\\\":\\\\\\\"en\\\\\\\"}}\\\"}\"}"
+fn file(mut s: State, mut d: frame.Desk, tag: str, path: str) { d.orders = []; s.hear(.Files { tag: tag.clone(), paths: if path == "" { [] } else { [path.clone()] } }, mut d) }
+fn note_of(d: frame.Desk) -> str { let out = ""; for o in d.orders { if o is .Ask(q) { if q.key == NOTE { out = q.text.clone() } } }; out }
+/// The note after the card's last moment.
+fn told_later(mut s: State, mut d: frame.Desk) -> str { d.orders = []; s.hear(.After { tag: "carry.over.${s.carry.serial}" }, mut d); note_of(d) }
+fn mbox_ready(mut s: State, mut d: frame.Desk, probe: str) {
+    file(mut s, mut d, "carry.mbox-in", "/made/a.mbox")
+    let n = s.carry.box.serial
+    ok(mut s, mut d, "carry.probe.$n", probe)
+    ok(mut s, mut d, "carry.folders.$n", "\"{\\\"mailboxes\\\":[{\\\"path\\\":\\\"INBOX\\\"},{\\\"path\\\":\\\"All\\\",\\\"flags\\\":[\\\"Extension(\\\\\\\"\\\\\\\\\\\\\\\\All\\\\\\\")\\\"]},{\\\"path\\\":\\\"Root\\\",\\\"noselect\\\":true}]}\"")
+    assert s.carry.box.ready() && s.carry.box.folders.len() == 2
+    d.orders = []
+}
+
+test "an export whose end is unknown says so, and a closed dialog writes nothing" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 { for what in ["zip-out", "mbox-out"] {
+            let d = desk_for_test()?
+            let s = State {}
+            s.on(.Carry(if what == "zip-out" { .Where } else { .MboxOut }), mut d)
+            file(mut s, mut d, "carry.$what", "")
+            assert calls_of(d) == 0 && s.carry.kind == ""
+            file(mut s, mut d, "carry.$what", "/made/out")
+            if what == "zip-out" {
+                ok(mut s, mut d, "carry.settings", "{\"values\":{\"mailvault-settings\":{\"state\":{\"language\":\"en\"}}}}")
+                ok(mut s, mut d, "carry.accounts", "{\"accounts\":[{\"id\":\"a1\",\"email\":\"ana@example.com\",\"imapHost\":\"mail.example.com\",\"oauth2RefreshToken\":\"x\"}]}")
+                let p = parse(sent(d, client.Method.EXPORT_BACKUP)[0])
+                // Nothing but the address and its servers goes along, and the settings as they are kept.
+                assert is(p, "archivedOnly") && text_of(p, "accountsJson") == "[{\"email\":\"ana@example.com\",\"imapHost\":\"mail.example.com\"}]" && text_of(parse(text_of(p, "settingsJson")), "settings").contains("language")
+            }
+            // All mail goes into an MBOX, not only what is archived.
+            else { let p = parse(sent(d, client.Method.EXPORT_MBOX_ALL)[0]); assert (p.get("archivedOnly") ?? .Null).as_bool() == .Some(false) }
+            s.on(.Carry(.ZipIn), mut d)
+            s.on(.Carry(.MboxOut), mut d)
+            assert !asked(d, ZIP)
+            for o in d.orders { assert !(o is .PickFiles { .. }) && !(o is .PickSave { .. }) }
+            bad(mut s, mut d, "carry.$what", dropped(k))
+            assert s.carry.kind == "" && note_of(d).contains(UNKNOWN) == (k > 0) && note_of(d).contains("Could not write") == (k == 0)
+        } }
+    }
+}
+test "a backup that was read but not surely is never said to have changed nothing" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            file(mut s, mut d, "carry.zip-in", "/made/b.zip")
+            assert sent(d, client.Method.IMPORT_BACKUP).len() == 1
+            bad(mut s, mut d, "carry.zip-in", dropped(k))
+            assert note_of(d).contains("nothing in your vault was changed") == (k == 0) && note_of(d).contains(UNKNOWN) == (k > 0)
+            d.orders = []
+            s.hear(.Layer(.Closed { key: NOTE }), mut d)
+            assert said(d, .FoldersChanged) == (k > 0)
+            // The mail is in, the accounts may not be.
+            file(mut s, mut d, "carry.zip-in", "/made/b.zip")
+            ok(mut s, mut d, "carry.zip-in", DONE_ZIP)
+            let p = parse(sent(d, client.Method.ACCOUNTS_PUT)[0])
+            assert text_of(p, "importIntentId") == "i9" && is(p, "ifAbsent") && items(at(p, "entries")).len() == 1
+            bad(mut s, mut d, "carry.enter", dropped(k))
+            assert sent(d, client.Method.SETTINGS_REPLACE).is_empty() && note_of(d).contains("incomplete") && note_of(d).contains(UNKNOWN) == (k > 0) && !note_of(d).contains("nothing in your vault")
+        }
+        for wrong in ["{\"complete\":false,\"newAccounts\":[]}", "{\"complete\":true}", "{\"complete\":true,\"newAccounts\":[{\"id\":\"n1\"}]}"] {
+            let d = desk_for_test()?
+            let s = State {}
+            file(mut s, mut d, "carry.zip-in", "/made/b.zip")
+            ok(mut s, mut d, "carry.zip-in", wrong)
+            assert sent(d, client.Method.ACCOUNTS_PUT).is_empty() && note_of(d).contains("incomplete")
+        }
+    }
+}
+test "a whole backup brings its accounts, then its settings, and then says what came" {
+    provide { std.sys.Host } {
+        for lost in [false, true] {
+            let d = desk_for_test()?
+            let s = State {}
+            file(mut s, mut d, "carry.zip-in", "/made/b.zip")
+            ok(mut s, mut d, "carry.zip-in", DONE_ZIP)
+            ok(mut s, mut d, "carry.enter", "{\"changed\":[\"n1\"]}")
+            assert at(at(at(parse(sent(d, client.Method.SETTINGS_REPLACE)[0]), "values"), "mailvault-settings"), "state").is_object()
+            if lost { bad(mut s, mut d, "carry.restored", dropped(1)) } else { ok(mut s, mut d, "carry.restored", "{}") }
+            let note = told_later(mut s, mut d)
+            assert note.contains("12 emails from 1 account") && note.contains("new@example.com") && note.contains(UNKNOWN) == lost && s.carry.kind == ""
+        }
+        // Another set of accounts than was sent: not done.
+        let d = desk_for_test()?
+        let s = State {}
+        file(mut s, mut d, "carry.zip-in", "/made/b.zip")
+        ok(mut s, mut d, "carry.zip-in", DONE_ZIP)
+        ok(mut s, mut d, "carry.enter", "{\"changed\":[\"other\"]}")
+        assert sent(d, client.Method.SETTINGS_REPLACE).is_empty() && note_of(d).contains("incomplete")
+    }
+}
+test "an MBOX file goes where it was told, and labels need a known folder list" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        mbox_ready(mut s, mut d, "{\"hasLabels\":true,\"foldersKnown\":true,\"bytes\":9}")
+        assert s.carry.box.folder == "All"
+        s.on(.Carry(.Go), mut d)
+        assert sent(d, client.Method.IMPORT_MBOX)[0] == "{\"sourcePath\":\"/made/a.mbox\",\"accountId\":\"a1\",\"mode\":\"local\",\"mailbox\":\"All\",\"useLabels\":true,\"fallbackMailbox\":\"All\"}"
+        event(mut s, mut d, .MboxImportProgress, "{\"total\":0,\"completed\":3,\"active\":true,\"bytesDone\":5,\"bytesTotal\":10}")
+        assert num_of(s.carry.told, "completed") == 3.0
+        ok(mut s, mut d, "carry.mbox-in", "{\"emailCount\":3,\"skippedCount\":2,\"failedCount\":1,\"folders\":[{\"mailbox\":\"INBOX\",\"imported\":3},{\"mailbox\":\"All\",\"imported\":0}]}")
+        let note = told_later(mut s, mut d)
+        assert note.contains("ana@example.com / INBOX.") && note.contains("2 email(s) were already") && note.contains("1 email(s) could not")
+        mbox_ready(mut s, mut d, "{\"hasLabels\":true,\"foldersKnown\":false,\"bytes\":9}")
+        assert s.carry.box.folder == "INBOX"
+        s.on(.Carry(.Mode { to: "folder" }), mut d)
+        s.on(.Carry(.Go), mut d)
+        assert sent(d, client.Method.IMPORT_MBOX)[0] == "{\"sourcePath\":\"/made/a.mbox\",\"accountId\":\"a1\",\"mode\":\"folder\"}"
+        ok(mut s, mut d, "carry.mbox-in", "{\"emailCount\":3,\"folder\":{\"name\":\"a\"}}")
+        assert said(d, .Go { place: .Folder { account: "a1", mailbox: "a" } })
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            mbox_ready(mut s, mut d, "{}")
+            s.on(.Carry(.Go), mut d)
+            bad(mut s, mut d, "carry.mbox-in", dropped(k))
+            assert note_of(d).contains(UNKNOWN) == (k > 0) && note_of(d) != "" && s.carry.kind == ""
+        }
+    }
+}
+test "an upload starts once, is resumed or begun again by choice, and its unknown start is looked up" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 { for way in ["go", "resume", "over"] {
+            let d = desk_for_test()?
+            let s = State {}
+            mbox_ready(mut s, mut d, "{\"bytes\":9}")
+            s.on(.Carry(.Mode { to: "server" }), mut d)
+            d.orders = []
+            s.on(.Carry(.Go), mut d)
+            s.on(.Carry(.Go), mut d)
+            assert sent(d, client.Method.IMPORT_MBOX).len() == 1
+            let tag = "carry.upload"
+            if way != "go" {
+                bad(mut s, mut d, tag, .Refused { code: -1, message: "E_MBOX_UPLOAD_RESUMABLE:j7" })
+                assert s.carry.box.job == "j7" && !s.carry.box.busy
+                d.orders = []
+                s.on(.Carry(.Go), mut d)
+                assert calls_of(d) == 0
+                s.on(.Carry(if way == "resume" { .Resume } else { .Over }), mut d)
+                tag = "carry.${if way == "resume" { "resume" } else { "discard" }}"
+                assert (if way == "resume" { sent(d, client.Method.MBOX_UPLOAD_RESUME)[0] } else { sent(d, client.Method.MBOX_UPLOAD_DISCARD)[0] }).contains("j7")
+            }
+            bad(mut s, mut d, tag, dropped(k))
+            // Not surely discarded: nothing is begun again.
+            assert sent(d, client.Method.IMPORT_MBOX).is_empty() && !s.carry.box.open && note_of(d).contains(UNKNOWN) == (k > 0)
+            assert sent(d, client.Method.MBOX_UPLOAD_STATUS).len() == (if k > 0 { 1 } else { 0 })
+        } }
+        let d = desk_for_test()?
+        let s = State {}
+        s.sched.accounts = [parse("{\"id\":\"a1\",\"oauth2Transport\":\"graph\"}")]
+        mbox_ready(mut s, mut d, "{\"bytes\":9}")
+        s.on(.Carry(.Mode { to: "server" }), mut d)
+        assert s.carry.box.mode == "local"
+    }
+}
+test "Outlook and Thunderbird: a source that may not be read is picked, and a start goes out once" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.on(.Carry(.Other), mut d)
+            assert sent(d, client.Method.MAIL_IMPORT_DISCOVER).len() == 1
+            ok(mut s, mut d, "carry.src.found.${s.carry.src.serial}", "{\"candidates\":[{\"path\":\"/made/Profile\",\"kind\":\"thunderbirdProfile\"}]}")
+            s.on(.Carry(.Found { at: 0 }), mut d)
+            bad(mut s, mut d, "carry.src.scan.${s.carry.src.serial}", .Refused { code: -1, message: "E_MAIL_IMPORT_ACCESS_DENIED: no" })
+            assert s.carry.src.step == "source" && s.carry.src.error == "" && d.orders.len() == 1
+            if d.orders[0] is .PickFiles { folders, .. } { assert folders } else { assert false }
+            file(mut s, mut d, "carry.src.pick", "/made/Profile")
+            bad(mut s, mut d, "carry.src.scan.${s.carry.src.serial}", dropped(k))
+            assert s.carry.src.error != "" && s.carry.src.step == "source"
+            file(mut s, mut d, "carry.src.pick", "/made/Profile")
+            ok(mut s, mut d, "carry.src.scan.${s.carry.src.serial}", "{\"kind\":\"thunderbirdProfile\",\"total\":4,\"folders\":[{}],\"accounts\":[{\"id\":\"x\",\"label\":\"X\"},{\"id\":\"y\",\"label\":\"Y\"}]}")
+            d.orders = []
+            s.on(.Carry(.Start), mut d)
+            assert calls_of(d) == 0
+            ok(mut s, mut d, "carry.src.folders.a1", "{\"mailboxes\":[{\"path\":\"Inbox\"},{\"path\":\"Kept\",\"local\":true}]}")
+            assert s.carry.src.folders.len() == 1
+            s.on(.Carry(.Tick { id: "x" }), mut d)
+            s.on(.Carry(.Start), mut d)
+            s.on(.Carry(.Start), mut d)
+            s.on(.Carry(.Leave), mut d)
+            let all = sent(d, client.Method.MAIL_IMPORT_START)
+            assert all.len() == 1 && all[0] == "{\"sourcePath\":\"/made/Profile\",\"accountId\":\"a1\",\"mode\":\"local\",\"fallbackMailbox\":\"Inbox\",\"sourceAccounts\":[\"y\"]}"
+            bad(mut s, mut d, "carry.src.start", dropped(k))
+            assert s.carry.src.open && s.carry.src.error.contains(UNKNOWN) == (k > 0) && sent(d, client.Method.MAIL_IMPORT_STATUS).len() == (if k > 0 { 1 } else { 0 })
+        }
+        let d = desk_for_test()?
+        d.premium = false
+        let s = State {}
+        s.on(.Carry(.Other), mut d)
+        assert said(d, .Premium { feature: "mail-import" }) && calls_of(d) == 0
+    }
+}

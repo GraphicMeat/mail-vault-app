@@ -1,0 +1,104 @@
+/// Files: none is left behind when the mail goes, pictures that are dropped go into the text, and a look at one first.
+namespace compose
+
+fn Rig.read(mut r: Rig, text: Option<str>) {
+    let tags = std.mem.replace(mut r.reads, [])
+    for tag in tags { r.hear(.File { tag: tag.clone(), bytes: if text is .Some(t) { .Some(std.bytes.Bytes.from_vec(std.bytes.of_str(t))) } else { .None } }) }
+}
+fn Rig.last(r: Rig, name: str) -> str { let out = ""; for c in r.calls { if c.starts_with("$name ") { out = c.clone() } }; out }
+
+test "Send while a file is still being read: it goes once, with the file" {
+    provide { std.sys.Host } {
+        for page in [false, true] {
+            let r = rig(page)?
+            r.written(); if page { r.typed("<p>Words</p>") }
+            r.hear(.Files { tag: "attach:${r.s.windows[0].no}", paths: ["/home/a/plan.txt", "/home/a/b.txt"] })
+            r.on(.Send); r.on(.Send)
+            assert r.post.handed == 0 && r.s.windows.len() == 1 && r.s.windows[0].going == .Words
+            // What is dropped now comes too late.
+            r.hear(.Files { tag: "drop", paths: ["/home/a/late.txt"] }); assert r.reads.len() == 2
+            r.read(.Some("hi"))
+            assert r.post.handed == 1 && std.text.contains(r.last("compose.send"), "plan.txt") && std.text.contains(r.last("compose.send"), "b.txt")
+        }
+    }
+}
+test "a file that can't be read stops the mail, and says which" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written(); r.hear(.Files { tag: "attach:${r.s.windows[0].no}", paths: ["/home/a/plan.txt"] }); r.on(.Send)
+        r.read(.None)
+        assert r.post.handed == 0 && r.s.windows[0].going == .No && std.text.contains(r.s.windows[0].error, "plan.txt")
+        // The person knows now: the next press sends what is there.
+        r.on(.Send); assert r.post.handed == 1
+    }
+}
+test "keep as draft waits for the files too" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written(); r.hear(.Files { tag: "attach:${r.s.windows[0].no}", paths: ["/home/a/plan.txt"] })
+        r.on(.Close); r.dialog(r.dialogs[0].clone(), "keep")
+        assert r.s.windows.len() == 1
+        r.read(.Some("hi"))
+        assert r.s.windows.is_empty() && std.text.contains(r.last("drafts.save"), "plan.txt")
+    }
+}
+test "a dropped picture goes to the caret, a dropped paper and a picked picture are files" {
+    provide { std.sys.Host } {
+        let r = rig(true)?
+        r.written()
+        r.hear(.Files { tag: "drop", paths: ["/home/a/cat.PNG", "/home/a/plan.pdf"] }); r.read(.Some("hi"))
+        let puts = 0u64; for e in r.evals { if e == "editor.run('image',{src:\"data:image/png;base64,aGk=\",name:\"cat.PNG\"})" { puts += 1 } }
+        assert puts == 1 && r.s.windows[0].files.len() == 1 && r.s.windows[0].files[0].name == "plan.pdf"
+        r.hear(.Files { tag: "attach:${r.s.windows[0].no}", paths: ["/home/a/cat.png"] }); r.read(.Some("hi"))
+        assert r.s.windows[0].files.len() == 2
+        // Without a page there is no caret.
+        let q = rig()?; q.written(); q.hear(.Files { tag: "drop", paths: ["/home/a/cat.png"] }); q.read(.Some("hi"))
+        assert q.s.windows[0].files.len() == 1
+    }
+}
+test "a look at a picture, at a file of the forwarded mail, and at one that isn't there" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written()
+        r.s.windows[0].files = [Part { name: "cat.png", kind: "image/png", content: "aGk=" }, Part { name: "a.pdf", kind: "application/octet-stream", source: "{\"accountId\":\"a1\",\"mailbox\":\"INBOX\",\"uid\":5,\"attachmentIndex\":2}" }, Part { name: "a.txt", kind: "text/plain", content: "aGk=" }]
+        assert r.s.windows[0].files[0].can_look() && r.s.windows[0].files[1].looks_like() == "application/pdf" && !r.s.windows[0].files[2].can_look()
+        r.on(.LookAt { at: 0 }); assert (if r.s.look is .Some(l) { l.ready && l.name == "cat.png" } else { false })
+        r.on(.LookZoom { by: 1 }); r.on(.LookZoom { by: 1 }); assert (if r.s.look is .Some(l) { ZOOMS[l.zoom] == 150 } else { false })
+        r.on(.LookShut); assert r.s.look is .None
+        // Its answer is late: another look was begun meanwhile, or none.
+        r.silent = "maildir_read_attachment"; r.on(.LookAt { at: 1 }); let old = r.s.look_asked
+        r.on(.LookShut); r.hear(.Answer { tag: "look:$old", result: .Ok("\"aGk=\"") }); assert r.s.look is .None
+        r.on(.LookAt { at: 0 }); r.hear(.Answer { tag: "look:$old", result: .Ok("\"bm8=\"") }); assert (if r.s.look is .Some(l) { l.kind == "image/png" } else { false })
+        r.on(.LookShut); r.silent = ""; r.cut = "maildir_read_attachment"; r.on(.LookAt { at: 1 }); assert (if r.s.look is .Some(l) { l.failed } else { false })
+        assert r.s.windows[0].files.len() == 3
+    }
+}
+test "the page of a look runs nothing and loads nothing" {
+    let page = look_page("image/png", "aGk=\n\"><script>x()</script>")
+    assert !std.text.contains(page, "<script") && std.text.contains(page, "default-src 'none'") && !std.text.contains(page, "script-src")
+}
+test "the card over a link: open only what the web and mail know, edit fills the form" {
+    provide { std.sys.Host } {
+        let r = rig(true)?
+        r.written()
+        let slot = r.s.slot(r.s.windows[0].no)
+        for (href, good) in [("https://example.com", true), ("MAILTO:a@example.com", true), ("file:///etc", false), ("javascript:x()", false)] {
+            r.s.hear(.Web { slot, text: card_says(href, "open") }, mut r.d)
+            let out = false
+            for o in move r.d.take() { if move o is .Link { url } { out = url == href } }
+            assert out == good
+        }
+        r.hear(.Web { slot, text: card_says("https://example.com", "editLink") })
+        assert r.s.popup == .Link && r.s.link == ("here", "https://example.com")
+        let told = false; for e in r.evals { if e.starts_with("editor.run('words',{") && std.text.contains(e, "\"editor.link.open\":\"Open link\"") { told = true } }
+        assert told
+    }
+}
+test "why the daemon couldn't make the mail is said in the app's words" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        assert unmade(d, "E_COMPOSE_BUILD: no certificate") == d.words.tv("errors.composeBuildOutgoingMime", [("error", .Text("no certificate"))])
+        assert std.text.contains(unmade(d, "E_COMPOSE_STAGE: disk full"), "disk full") && unmade(d, "") == ""
+    }
+}
+fn card_says(href: str, kind: str) -> str { "{\"kind\":\"message\",\"body\":{\"type\":\"$kind\",\"href\":${std.json.encode(href)},\"text\":\"here\"}}" }

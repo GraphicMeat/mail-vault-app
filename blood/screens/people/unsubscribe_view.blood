@@ -1,0 +1,239 @@
+/// The Unsubscribe page as drawn: today's `UnsubscribeView.jsx`.
+namespace people
+
+const CELL_X: f32 = 8.0
+const SCOPES_WIDE: u64 = 64
+
+pub fn unsubscribe_view(s: State, mut v: ui.View<UMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.unsub
+    let shown = p.shown_senders()
+    let past = p.shown_history()
+    settings_page(mut v, d, w.t("unsubscribe.tabLabel"), 48.0) { mut v =>
+        page_part(mut v, c, "subscriptions", w.t("unsubscribe.subscriptions"), w.t("unsubscribe.intro")) { mut v =>
+            if d.accounts.len() > 1 { strip(s, mut v, d); gap(mut v, "under-scope", 16.0) }
+            let failed = 0u64
+            for i in 0..p.failed.len() {
+                if p.scope != "" && p.scope != p.failed[i].0 { continue }
+                if failed > 0 { gap(mut v, "between-$i", 4.0) }
+                failed += 1
+                controls.text_block(mut v, "failed-$i", w.tv("unsubscribe.accountLoadFailed", [("account", .Text(account_email(d, p.failed[i].0))), ("error", .Text(p.failed[i].1.clone()))]), c.danger, 14.0, 20.0, looks.REGULAR)
+                v.describe_live_polite()
+            }
+            if failed > 0 { gap(mut v, "under-failed", 12.0) }
+            if shown.len() > 0 { senders_table(s, shown.view_of(), mut v, d) }
+            else if p.loading() { line(mut v, "loading", w.t("unsubscribe.loading"), c.muted, 14.0); v.describe_live_polite() }
+            else if failed == 0 { line(mut v, "empty", w.t("unsubscribe.empty"), c.muted, 14.0) }
+        }
+        page_part(mut v, c, "past", w.t("unsubscribe.history"), "") { mut v =>
+            if past.len() > 0 { past_table(s, past.view_of(), mut v, d) }
+            else if !p.loading() { line(mut v, "nohistory", w.t("unsubscribe.historyEmpty"), c.muted, 14.0) }
+        }
+    }
+}
+/// An account of the scope is still asked.
+fn Unsub.loading(s: Unsub) -> bool { if s.scope == "" { s.waiting.len() > 0 } else { has(s.waiting.view_of(), s.scope) } }
+
+/// All accounts and each of them, a radio group. Blood scrolls nothing sideways: the wheel brings the next one in,
+/// and the chosen one is always in view.
+fn strip(s: State, mut v: ui.View<UMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.unsub
+    let n = std.num.min(d.accounts.len() + 1, SCOPES_WIDE)
+    let ids: Vec<str> = [""]
+    let names: Vec<str> = [w.t("unsubscribe.allAccounts")]
+    for a in d.accounts { ids.push(a.id.clone()); names.push(d.veil(.Email, a.email)) }
+    let counts: Vec<str> = []
+    let sizes: Vec<f32> = []
+    let at = 0u64
+    for i in 0..n {
+        let many = 0i64
+        for x in p.senders { if i == 0 || (x.account ?? "") == ids[i] { many += 1 } }
+        counts.push(w.count(many))
+        if ids[i] == p.scope { at = i }
+        let mark: f32 = if p.state_of(ids[i], i == 0) == "" { wide(mut v, counts[i], 11.0, looks.MEDIUM_TAB) + 12.5 } else { 12.0 }
+        sizes.push(18.0 + wide(mut v, names[i], 13.0, looks.MEDIUM) + 5.0 + mark + if i > 0 { 13.0 } else { 0.0 })
+    }
+    let room = inside(d) - 8.0
+    // The first one in view: as far left as shows the whole chosen one.
+    let from = at
+    let used = sizes[at]
+    while from > 0 && used + 2.0 + sizes[from - 1] <= room { from -= 1; used += 2.0 + sizes[from] }
+    if p.strip is .Some(k) { from = std.num.min(k, n - 1) }
+    let (rest, last) = (0.0f32, n)
+    while last > 0 && rest + sizes[last - 1] <= room { last -= 1; rest += sizes[last] + 2.0 }
+    let base = v.scope_id().child("scope")
+    let face = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(3.0), clip_children: true })
+    v.row("scope", ui.Box { w: .Fill, h: looks.pt(34.0), gap: 2.0, style: face }) { mut v =>
+        v.describe_label(w.t("unsubscribe.scope"))
+        for i in from..n {
+            let on = i == at
+            let label = if i == 0 { names[0].clone() } else { names[i].clone() }
+            let style = v.style(ui.Style {
+                radius: looks.CORNER_MENU_ITEM, border_w: if on { 1.0 } else { 0.0 }, pad: ui.Insets.xy(9.0, 0.0)
+                border: if on { looks.paint(looks.mix(c.fill, 0xffffff, 30)) } else { .None }
+                bg: if on { looks.paint(c.fill) } else { .None }, hover_bg: looks.paint(if on { c.fill } else { c.hover })
+            })
+            v.row_ix(i, ui.Box { w: looks.pt(sizes[i]), h: looks.pt(28.0), gap: 5.0, align: .Center, style }) { mut v =>
+                v.on_click(.Scope { account: ids[i].clone(), focus: .None })
+                v.describe_label("$label, ${counts[i]}")
+                v.describe_radio(on)
+                let keys: [(ui.KeyIn, u64); 6] = [(.Right, (i + 1) % n), (.Down, (i + 1) % n), (.Left, (i + n - 1) % n), (.Up, (i + n - 1) % n), (.Home, 0), (.End, n - 1)]
+                for (k, to) in keys { v.on_key(k, ui.Mods {}, .Scope { account: ids[to].clone(), focus: .Some(base.index(to)) }) }
+                if i > 0 { dot(mut v, "dot", account_color(d, d.accounts[i - 1]), 8.0) }
+                controls.text_line(mut v, "label", label, if on { 0xffffff } else { c.muted }, 13.0, whole(d, 17.55), looks.MEDIUM)
+                let state = p.state_of(ids[i], i == 0)
+                if state == "loading" { controls.spinner(mut v, "busy", w.t("unsubscribe.loading"), 12.0, if on { 0xffffff } else { c.muted }, d.calm) }
+                else if state == "error" { looks.icon(mut v, "bad", looks.ICON_ALERT_CIRCLE, 12.0, if on { 0xffffff } else { c.danger }) }
+                else {
+                    let pill = v.style(ui.Style { radius: 8.0, bg: looks.paint(if on { looks.mix(c.fill, 0xffffff, 20) } else { looks.mix(c.bg, c.ring, 10) }) })
+                    v.row("count", ui.Box { w: looks.pt(wide(mut v, counts[i], 11.0, looks.MEDIUM_TAB) + 12.5), h: looks.pt(16.0), align: .Center, justify: .Center, style: pill }) { mut v =>
+                        controls.text_line(mut v, "n", counts[i], if on { 0xffffff } else { c.accent }, 11.0, 16.0, looks.MEDIUM_TAB)
+                    }
+                }
+            }
+        }
+        v.on_input_masked(ui.InputMask.of(.Wheel)) { move e =>
+            match e.kind {
+                .Wheel { dx, dy, .. } => {
+                    let by = if dx.abs() > dy.abs() { dx } else { dy }
+                    let to = if by < 0.0 { std.num.min(from + 1, last) } else { from.saturating_sub(1) }
+                    if by == 0.0 || to == from || (by < 0.0 && from >= last) { .Pass } else { .Send(.Strip(to)) }
+                }
+                _ => .Pass
+            }
+        }
+    }
+}
+/// "" when its senders are there; `all` stands for every account.
+fn Unsub.state_of(s: Unsub, id: str, all: bool) -> str {
+    if all { return if s.waiting.len() > 0 { "loading" } else { "" } }
+    if has(s.waiting.view_of(), id) { return "loading" }
+    for x in s.failed { if x.0 == id { return "error" } }
+    ""
+}
+
+fn head_cells(mut v: ui.View<UMsg>, d: frame.Desk, key: str, keys: [str], widths: [f32]) {
+    v.row(key, ui.Box { w: .Fill, h: looks.pt(32.0), align: .Center }) { mut v =>
+        for i in 0..keys.len() {
+            v.row_ix(i, ui.Box { w: looks.pt(widths[i]), pad: ui.Insets.xy(CELL_X, 0.0) }) { mut v => line(mut v, "name", d.words.t(keys[i]), d.c.ink, 14.0, looks.MEDIUM) }
+        }
+    }
+}
+fn how(d: frame.Desk, method: str) -> str { d.words.t(if method == "one-click" { "unsubscribe.methodOneClick" } else if method == "browser" { "unsubscribe.methodLink" } else { "unsubscribe.methodEmail" }) }
+
+const HEADS: [str; 4] = ["unsubscribe.colSender", "unsubscribe.colMessages", "unsubscribe.colLast", "unsubscribe.colMethod"]
+fn senders_table(s: State, shown: [u64], mut v: ui.View<UMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.unsub
+    // The sender gets what the others leave: each of them is as wide as its heading or what stands in it.
+    let widths: Vec<f32> = [0.0]
+    for i in 1..4u64 { widths.push(wide(mut v, w.t(HEADS[i]), 14.0, looks.MEDIUM) + 16.0) }
+    for method in ["one-click", "browser", "mail"] {
+        for i in shown { if how(d, p.senders[i].method ?? "") == how(d, method) { widths[3] = std.num.max(widths[3], wide(mut v, how(d, method), 12.0) + 32.0); break } }
+    }
+    let action = wide(mut v, w.t("unsubscribe.action"), 14.0, looks.MEDIUM) + 62.0
+    widths[0] = std.num.max(120.0, inside(d) - widths[1] - widths[2] - widths[3] - action)
+    v.col("senders", ui.Box { w: .Fill }) { mut v =>
+        head_cells(mut v, d, "head", HEADS, widths.view_of())
+        let row_h = sender_row_high(p, d)
+        let high = std.num.min(SENDERS_HIGH, shown.len().to_f32() * row_h - 1.0)
+        v.col("list", ui.Box { w: .Fill, h: looks.pt(high) }) { mut v =>
+            rows(mut v, "rows", shown.len(), row_h, p.at, high, { dy => UMsg.ScrollSenders(dy) }) { mut v, i =>
+                v.col("line", ui.Box { w: .Fill }) { mut v =>
+                    sender_row(s, p.senders[shown[i]], widths.view_of(), mut v, d)
+                    if i + 1 < shown.len() { rule(mut v, "under", c) }
+                }
+            }
+        }
+    }
+}
+fn sender_row(s: State, x: Subscription, widths: [f32], mut v: ui.View<UMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let account = (x.account ?? "").clone()
+    let named = (x.name ?? "") != ""
+    let label = d.veil(.Name, if named { (x.name ?? "").clone() } else { x.address.clone() })
+    let all = s.unsub.scope == "" && d.accounts.len() > 1
+    v.row("row", ui.Box { w: .Fill, h: looks.pt(sender_row_high(s.unsub, d) - 1.0), align: .Center }) { mut v =>
+        let room = widths[0] - 2.0 * CELL_X
+        v.col("who", ui.Box { w: looks.pt(widths[0]), pad: ui.Insets.xy(CELL_X, 0.0) }) { mut v =>
+            let under = v.style(ui.Style { radius: looks.CORNER_SMALL })
+            let own = std.num.min(room, wide(mut v, label, 14.0, looks.MEDIUM) + 0.5)
+            v.row("name", ui.Box { w: looks.pt(own), h: looks.pt(20.0), style: under }) { mut v =>
+                v.on_click(.Search { account: account.clone(), address: x.address.clone() })
+                v.describe_label(w.tv("unsubscribe.showMail", [("sender", .Text(label.clone()))]))
+                line(mut v, "text", label, c.accent, 14.0, looks.MEDIUM, .Fill)
+            }
+            if named || all {
+                v.row("under", ui.Box { w: .Fill, h: looks.pt(16.0), gap: 8.0, align: .Center }) { mut v =>
+                    let email = account_email(d, account)
+                    let beside = if all { std.num.min(room / 2.0, wide(mut v, email, 12.0) + 12.5) } else { 0.0 }
+                    if named {
+                        let address = d.veil(.Email, x.address)
+                        line(mut v, "address", address, c.muted, 12.0, looks.REGULAR, looks.pt(std.num.min(wide(mut v, address, 12.0) + 0.5, room - if all { beside + 8.0 } else { 0.0 })))
+                    }
+                    if all {
+                        v.row("account", ui.Box { w: looks.pt(beside), gap: 4.0, align: .Center }) { mut v =>
+                            for a in d.accounts { if a.id == account { dot(mut v, "dot", account_color(d, a), 8.0) } }
+                            line(mut v, "email", email, c.muted, 12.0, looks.REGULAR, .Fill)
+                        }
+                    }
+                }
+            }
+        }
+        v.row("count", ui.Box { w: looks.pt(widths[1]), pad: ui.Insets.xy(CELL_X, 0.0) }) { mut v => line(mut v, "n", w.count((x.count ?? 0).to_i64()), c.ink, 14.0, looks.REGULAR_TAB) }
+        v.col("last", ui.Box { w: looks.pt(widths[2]), pad: ui.Insets.xy(CELL_X, 0.0) }) { mut v =>
+            if seconds_in(x.last) is .Some(at) { note(mut v, d, "text", w.date_time(words.When { at, offset: d.now.offset }, date_prefs(d)), c.muted) }
+        }
+        v.row("method", ui.Box { w: looks.pt(widths[3]), pad: ui.Insets { left: CELL_X, right: CELL_X, top: if std.os.macos() { 1.0 } else { 0.0 }, bottom: 0.0 } }) { mut v =>
+            let pill = v.style(ui.Style { radius: 9.5, bg: looks.paint(looks.mix(c.surface, c.ring, 10)), pad: ui.Insets.xy(8.0, 0.0) })
+            v.row("pill", ui.Box { w: .Hug, h: looks.pt(19.0), align: .Center, style: pill }) { mut v => line(mut v, "text", how(d, x.method ?? ""), c.accent, 12.0) }
+        }
+        v.row("act", ui.Box { w: .Fill, justify: .End, pad: ui.Insets.xy(CELL_X, 0.0) }) { mut v =>
+            controls.button(mut v, c, "go", w.t("unsubscribe.action"), controls.Button { kind: .Secondary, size: .Sm, icon: looks.ICON_MAIL_X, disabled: s.unsub.busy }, .Ask { account: account.clone(), address: x.address.clone() })
+        }
+    }
+}
+
+const PAST: [str; 4] = ["unsubscribe.colSender", "unsubscribe.colAccount", "unsubscribe.colDate", "unsubscribe.colStatus"]
+fn ended(d: frame.Desk, x: Attempt) -> str {
+    let status = x.status ?? ""
+    d.words.t(if status == "ok" { "common.done" } else if status == "failed" { "unsubscribe.statusFailed" } else { "unsubscribe.statusOpened" })
+}
+fn past_cells(s: State, x: Attempt, d: frame.Desk) -> [str; 4] {
+    let date = if seconds_in(x.at) is .Some(at) { d.words.date_time(words.When { at, offset: d.now.offset }, date_prefs(d)) } else { "" }
+    [d.veil(.Email, x.address), account_email(d, x.account ?? ""), date, "${how(d, x.method ?? "")} · ${ended(d, x)}"]
+}
+fn past_table(s: State, past: [u64], mut v: ui.View<UMsg>, d: frame.Desk) {
+    let c = d.c
+    let p = s.unsub
+    // Each column takes its share by the widest in it, of the first rows where there are many.
+    let widths: Vec<f32> = []
+    for k in 0..4u64 { widths.push(wide(mut v, d.words.t(PAST[k]), 14.0, looks.MEDIUM) + 16.0) }
+    for i in 0..std.num.min(past.len(), 40u64) {
+        let cells = past_cells(s, p.history[past[i]], d)
+        for k in 0..4u64 { widths[k] = std.num.max(widths[k], wide(mut v, cells[k], if k == 0 { 14.0 } else { 12.0 }) + 16.0) }
+    }
+    let all = widths[0] + widths[1] + widths[2] + widths[3]
+    for k in 0..4u64 { widths[k] = widths[k] * inside(d) / all }
+    v.col("history", ui.Box { w: .Fill }) { mut v =>
+        head_cells(mut v, d, "head", PAST, widths.view_of())
+        let high = std.num.min(PAST_HIGH, past.len().to_f32() * PAST_ROW - 1.0)
+        v.col("list", ui.Box { w: .Fill, h: looks.pt(high) }) { mut v =>
+            rows(mut v, "rows", past.len(), PAST_ROW, p.history_at, high, { dy => UMsg.ScrollHistory(dy) }) { mut v, i =>
+                let x = p.history[past[i]]
+                let cells = past_cells(s, x, d)
+                v.row("row", ui.Box { w: .Fill, h: looks.pt(PAST_ROW - 1.0), align: .Center }) { mut v =>
+                    for k in 0..4u64 {
+                        let size: f32 = if k == 0 { 14.0 } else { 12.0 }
+                        v.row_ix(k, ui.Box { w: looks.pt(widths[k]), pad: ui.Insets.xy(CELL_X, 0.0) }) { mut v =>
+                            if k < 3 { line(mut v, "text", cells[k], if k == 1 || k == 2 { c.muted } else { c.ink }, size, looks.REGULAR, .Fill) }
+                            else { line(mut v, "how", how(d, x.method ?? ""), c.ink, 12.0); line(mut v, "dot", " · ", c.ink, 12.0); line(mut v, "end", ended(d, x), c.ink, 12.0) }
+                        }
+                    }
+                }
+                if i + 1 < past.len() { rule(mut v, "under", c) }
+            }
+        }
+    }
+}

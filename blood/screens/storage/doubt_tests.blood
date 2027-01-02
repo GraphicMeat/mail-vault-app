@@ -1,0 +1,217 @@
+/// Runs nobody here began, or lost sight of: the daemon lets a second migration, restore, copy, export or move start
+/// beside the first, so this screen must not.
+namespace storage
+
+/// What the daemon's file says: `folder_mappings` where the events say `folders`.
+fn file_of(status: str) -> str { "{\"source_email\":\"ana@example.com\",\"dest_email\":\"ben@example.com\",\"status\":\"$status\",\"migrated_emails\":1,\"total_emails\":4,\"started_at\":\"t1\",\"folder_mappings\":[{\"source_path\":\"INBOX\",\"dest_path\":\"INBOX\"}]}" }
+
+test "a migration in the daemon's file is shown, and none starts beside it" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Fresh, mut d)
+        ok(mut s, mut d, "mig.found", file_of("running"))
+        assert s.mig.runs() && s.mig.shown && items(at(s.mig.active, "folders")).len() == 1
+        s.mig.source = "a1"; s.mig.dest = "b2"; s.mig.step = 4
+        d.orders = []
+        s.on(.Mig(.Next), mut d)
+        assert calls_of(d) == 0
+        // Each word of its own keeps it, and only silence shows that a killed daemon left "running" behind.
+        let old = s.mig.quiet
+        event(mut s, mut d, .MigrationProgress, run_of("running"))
+        s.hear(.After { tag: "mig.quiet.$old" }, mut d)
+        assert s.mig.runs()
+    }
+}
+test "a migration that a killed daemon left behind can be taken up, not begun again" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Fresh, mut d)
+        ok(mut s, mut d, "mig.found", file_of("running"))
+        s.hear(.After { tag: "mig.quiet.${s.mig.quiet}" }, mut d)
+        assert !s.mig.runs() && s.mig.found.is_object() && s.mig.error == ""
+        // Ended while the connection was away: the end is in the file, and it is the same run.
+        let t = State {}
+        event(mut t, mut d, .MigrationProgress, run_of("running"))
+        t.hear(.Fresh, mut d)
+        ok(mut t, mut d, "mig.found", file_of("completed"))
+        assert !t.mig.runs() && t.mig.status() == "completed" && t.mig.error == ""
+    }
+}
+test "after a lost start the next one asks whether one runs: that one goes on, else a new one starts" {
+    provide { std.sys.Host } {
+        for (answer, method, goes) in [("{\"paused\":0}", "start_migration", true), ("{\"paused\":1}", "resume_migration", true), ("{}", "", false), ("", "", false)] {
+            let d = desk_for_test()?
+            let s = State {}
+            mig_ready(mut s, mut d)
+            s.on(.Mig(.Next), mut d)
+            ok(mut s, mut d, "mig.keys", KEYS)
+            bad(mut s, mut d, "mig.start", .Lost)
+            s.on(.Mig(.Back), mut d)
+            ok(mut s, mut d, "mig.keys", KEYS)
+            ok(mut s, mut d, tag_of(d, client.Method.GET_FOLDER_MAPPINGS), MAPS)
+            ok(mut s, mut d, "mig.keys", KEYS)
+            s.on(.Mig(.Next), mut d)
+            assert s.mig.step == 4
+            d.orders = []
+            s.on(.Mig(.Next), mut d)
+            assert sent(d, client.Method.PAUSE_MIGRATION).len() == 1 && sent(d, client.Method.CREDENTIALS_GET).is_empty()
+            if answer == "" { bad(mut s, mut d, "mig.probe", .Lost) } else { ok(mut s, mut d, "mig.probe", answer) }
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == if goes { 1 } else { 0 }
+            if !goes { assert s.mig.error.contains(UNKNOWN) && s.mig.doubt && s.mig.busy == ""; continue }
+            ok(mut s, mut d, "mig.keys", KEYS)
+            assert sent(d, client.Method.START_MIGRATION).len() == (if method == "start_migration" { 1 } else { 0 }) && sent(d, client.Method.RESUME_MIGRATION).len() == (if method == "resume_migration" { 1 } else { 0 })
+        }
+    }
+}
+test "after a lost start of a restore the next one first makes sure that none runs" {
+    provide { std.sys.Host } {
+        for (answer, goes) in [("{\"cancelled\":0}", true), ("{\"cancelled\":1}", false), ("{}", false), ("", false)] {
+            let d = desk_for_test()?
+            let s = State {}
+            rest_ready(mut s, mut d)
+            s.on(.Rest(.Start), mut d)
+            ok(mut s, mut d, "rest.keys", REST_KEYS)
+            bad(mut s, mut d, "rest.start", .Lost)
+            s.on(.Rest(.NotNow), mut d)
+            rest_ready(mut s, mut d)
+            s.on(.Rest(.Start), mut d); s.on(.Rest(.Start), mut d)
+            assert sent(d, client.Method.CANCEL_RESTORE).len() == 1 && sent(d, client.Method.CREDENTIALS_GET).is_empty()
+            if answer == "" { bad(mut s, mut d, "rest.probe", .Lost) } else { ok(mut s, mut d, "rest.probe", answer) }
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == (if goes { 1 } else { 0 }) && s.rest.busy == goes && s.rest.doubt != goes && s.rest.error.contains(UNKNOWN) != goes
+        }
+    }
+}
+test "a job that the daemon no longer names goes, one that began since the question stays" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.take_frame(frame_of(5, "running", false), mut d)
+        d.orders = []
+        s.hear(.Fresh, mut d)
+        let tag = tag_of(d, client.Method.ABD_STATUS)
+        bad(mut s, mut d, tag, .Lost)
+        assert job_of(s.abd, "a1").is_object()
+        ok(mut s, mut d, tag, "{}")
+        assert job_of(s.abd, "a1").is_object()
+        ok(mut s, mut d, tag, "{\"jobs\":[]}")
+        assert job_of(s.abd, "a1").is_null()
+        let t = State {}
+        t.hear(.Fresh, mut d)
+        let tag = tag_of(d, client.Method.ABD_STATUS)
+        t.take_frame(frame_of(5, "running", false), mut d)
+        ok(mut t, mut d, tag, "{\"jobs\":[]}")
+        assert job_of(t.abd, "a1").is_object()
+    }
+}
+test "another's export or import is shown, blocks a second one, and is over when it says so or falls silent" {
+    provide { std.sys.Host } {
+        for (topic, kind) in [(client.Topic.ExportProgress, "zip-out"), (.ImportProgress, "zip-in"), (.MboxExportProgress, "mbox-out"), (.MboxImportProgress, "mbox-in")] { for quiet in [false, true] {
+            let d = desk_for_test()?
+            let s = State {}
+            event(mut s, mut d, topic, "{\"active\":true,\"completed\":1,\"total\":4}")
+            assert s.carry.kind == kind && s.carry.loose
+            d.orders = []
+            s.on(.Carry(.ZipIn), mut d); s.on(.Carry(.MboxOut), mut d)
+            for o in d.orders { assert !(o is .PickFiles { .. }) && !(o is .PickSave { .. }) }
+            if quiet { s.hear(.After { tag: "carry.quiet" }, mut d); assert s.carry.kind == ""; continue }
+            d.orders = []
+            event(mut s, mut d, topic, "{\"active\":false,\"completed\":4,\"total\":4}")
+            assert s.carry.over && said(d, .FoldersChanged) == kind.ends_with("-in")
+            assert told_later(mut s, mut d) == "" && s.carry.kind == ""
+        } }
+    }
+}
+test "a portable copy that may go on holds the next one back until it is silent" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = ready_port(mut d)
+        s.on(.Port(.Create), mut d)
+        type_in(mut s, mut d, ["correct horse 1", "correct horse 1"])
+        bad(mut s, mut d, "port.create", .Lost)
+        s.port.fits = true
+        assert s.port.loose && !port_ready(s.port)
+        event(mut s, mut d, .PortableCreateProgress, "{\"phase\":\"copy\",\"done\":1,\"total\":4}")
+        d.orders = []
+        s.hear(.After { tag: "port.quiet" }, mut d)
+        // What is there now is read before anything is offered again.
+        assert !s.port.loose && s.port.progress.is_null() && sent(d, client.Method.PORTABLE_ESTIMATE).len() == 1
+    }
+}
+test "a move of the vault that nobody answers, or that another window began, lets no second one start" {
+    provide { std.sys.Host } {
+        for mine in [true, false] {
+            let d = desk_for_test()?
+            let s = State { shell_there: true }
+            if mine {
+                s.hear(.Files { tag: "place.pick.move", paths: ["/x"] }, mut d)
+                ok(mut s, mut d, "place.inspect", "{\"kind\":\"empty\",\"writable\":true}")
+                assert shell_sent(mut s, "vault_move_to", "").len() == 1
+                bad(mut s, mut d, "place.move", .Lost)
+                assert s.place.error.starts_with(UNKNOWN)
+            }
+            event(mut s, mut d, .VaultMoveProgress, "{\"phase\":\"copying\",\"copied\":1,\"total\":9}")
+            d.orders = []
+            s.on(.Place(.Move), mut d); s.on(.Place(.AskReset), mut d); s.on(.Place(.Adopt), mut d)
+            assert d.orders.is_empty() && num_of(s.place.progress, "copied") == 1.0
+            s.hear(.After { tag: "place.quiet" }, mut d)
+            assert s.place.busy == "" && s.place.notice == "" && sent(d, client.Method.VAULT_GET_STATUS).len() == 1
+        }
+    }
+}
+test "an import that a new daemon doesn't know isn't dropped in silence, and a list adds what no event told" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        event(mut s, mut d, .MailImportProgress, "{\"jobId\":\"i1\",\"accountId\":\"a1\",\"active\":true,\"completed\":3,\"total\":9}")
+        s.hear(.Fresh, mut d)
+        ok(mut s, mut d, "jobs.imports", "{\"jobs\":[]}")
+        assert s.jobs.imports.len() == 1 && import_face(s.jobs.imports[0]) == "lost"
+        s.on(.Job(.DismissImport { id: "i1" }), mut d)
+        assert s.jobs.imports.is_empty()
+        s.hear(.Fresh, mut d)
+        event(mut s, mut d, .MboxImportProgress, UP)
+        ok(mut s, mut d, "jobs.uploads", "{\"jobs\":[${UP.replace("\"u1\"", "\"u2\"")},${UP.replace("\"uploadedCount\":3", "\"uploadedCount\":1")}]}")
+        assert s.jobs.uploads.len() == 2 && num_of(s.jobs.uploads[0], "uploadedCount") == 3.0
+    }
+}
+test "a conversion that another window began is shown, not begun again" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Format(.Convert), mut d)
+        event(mut s, mut d, .FormatMigrationProgress, "{\"jobId\":\"f1\",\"state\":\"running\",\"active\":true,\"done\":1,\"total\":3}")
+        assert shut(d, "storage:convert")
+        d.orders = []
+        s.hear(.Layer(.Chose { key: "storage:convert", id: "start" }), mut d)
+        assert sent(d, client.Method.STORAGE_FORMAT_CONVERT).is_empty()
+    }
+}
+test "an answer that can't be read isn't taken for done" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Bin(.ToVault { id: "d1" }), mut d)
+        ok(mut s, mut d, "bin.act", "{}")
+        assert s.bin.error.starts_with(UNKNOWN)
+        ok(mut s, mut d, "store.purge", "{}")
+        assert s.store.old_error.starts_with(UNKNOWN)
+        ok(mut s, mut d, "store.clear", "{}")
+        assert sent(d, client.Method.CLEAR_EMAIL_CACHE).is_empty()
+    }
+}
+test "a list of snapshots that arrives while one is open isn't lost" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.open("time-capsule", mut d)
+        s.caps.account = "a1"
+        d.orders = []
+        s.load_caps(mut d)
+        let tag = tag_of(d, client.Method.SNAPSHOT_LIST)
+        s.caps.serial += 1
+        ok(mut s, mut d, tag, "[{\"filename\":\"x\"}]")
+        assert !s.caps.loading && s.caps.list.len() == 1
+    }
+}

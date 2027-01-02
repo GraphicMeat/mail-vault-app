@@ -1,0 +1,51 @@
+/// The daemon is told that a window is here, and asked for the folder that is opened.
+namespace maillist
+
+
+test "where no window has told the daemon of itself this one does, after a second look" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert h.tell("sync.refresh_status", .Ok("{\"contextRevision\":0}"))
+        assert h.count("sync.context") == 0 && h.timers.contains("here")
+        h.hear(.After { tag: "here" })
+        assert h.tell("sync.refresh_status", .Ok("{\"contextRevision\":0}"))
+        assert h.params("sync.context").contains("\"phase\":\"start\"")
+        // A new connection: the daemon may be another one. It isn't a start of this program any more.
+        h.open = []
+        h.hear(.Fresh)
+        assert h.tell("sync.refresh_status", .Ok("{\"contextRevision\":0}"))
+        h.hear(.After { tag: "here" })
+        assert h.tell("sync.refresh_status", .Ok("{\"contextRevision\":0}"))
+        assert h.params("sync.context").contains("\"phase\":\"resume\"")
+    }
+}
+test "MailVault's own word stands, and who only reads says nothing" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert h.tell("sync.refresh_status", .Ok("{\"contextRevision\":0}"))
+        h.hear(.After { tag: "here" })
+        assert h.tell("sync.refresh_status", .Ok("{\"contextRevision\":4}"))
+        assert h.count("sync.context") == 0
+        let r = Hall { d: page_desk()? }
+        r.d.read_only = true
+        r.hear(.Fresh)
+        r.say(.Go { place: .Folder { account: "a", mailbox: "Old" } })
+        assert r.count("sync.refresh_status") == 0 && r.count("sync.now") == 0
+    }
+}
+test "a folder that is opened is asked for from the server, and not twice in a moment" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let _ = h.d.logins.insert("a", "{\"id\":\"a\",\"email\":\"a@example.com\",\"imapHost\":\"h\",\"password\":\"secret\"}")
+        h.say(.Go { place: .Folder { account: "a", mailbox: "Old" } })
+        let asked = h.params("sync.now")
+        assert asked.contains("\"mailbox\":\"Old\"") && !asked.contains("secret")
+        let n = h.count("sync.now")
+        h.say(.Go { place: .AllInboxes })
+        h.say(.Go { place: .Folder { account: "a", mailbox: "Old" } })
+        assert h.count("sync.now") == n
+        // Refresh asks for the folder that is open.
+        h.say(.Refresh { account: "" })
+        assert h.params("sync.refresh").contains("\"accountId\":\"a\",\"mailbox\":\"Old\"")
+    }
+}

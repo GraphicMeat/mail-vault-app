@@ -6283,5 +6283,8 @@
   "senderInsights.accounts": "A través de las cuentas",
   "share.onX": "Compartir en X",
   "share.onLinkedIn": "Compartir en LinkedIn",
-  "share.starGithub": "Dar una estrella en GitHub"
+  "share.starGithub": "Dar una estrella en GitHub",
+  "settings.blood.title": "Usar la interfaz Blood (beta)",
+  "settings.blood.hint": "El mismo correo y el mismo aspecto, dibujados por un motor nuevo. MailVault se reinicia al cambiar. Si Blood no puede iniciarse, vuelve la interfaz actual.",
+  "settings.blood.error": "No se pudo cambiar. Inténtalo de nuevo."
 }

@@ -1,0 +1,243 @@
+/// screens/compose in the states of `screens/compose/scenes.mjs`, told what today's made-up daemon told today's app.
+/// Start it in the repo: `checkcompose light /tmp/ours.json [/tmp/folder for pictures] [/tmp/calls.json] [one key]`
+namespace checkcompose
+
+@derive(Eq, Show)
+pub enum Say { Compose(compose.Msg), Layer(layers.Act) }
+pub struct Page {
+    d: frame.Desk, s: compose.State = compose.State {}, made: frame.Made
+    calls: Vec<str> = []
+    /// The settings page alone instead of the window.
+    page: bool = false
+    pauses: Vec<str> = []
+    /// What `scheduled.list` says.
+    rows: str = "[]"
+}
+
+fn Page.hear(mut p: Page, move h: frame.Heard) { p.s.hear(move h, mut p.d); p.run() }
+fn Page.on(mut p: Page, move m: compose.Msg) { p.s.on(move m, mut p.d); p.run() }
+/// Carries out what is asked. Waits end at once, but those that send.
+fn Page.run(mut p: Page) {
+    let cmds = ui.Cmds.new<Say>()
+    for _ in 0..50u64 {
+        let orders = p.d.take()
+        if orders.is_empty() { return }
+        for o in move orders {
+            match move o {
+                .Call { tag, method, params, .. } => {
+                    p.calls.push("${method.name()} $params")
+                    let told: Result<str, client.CallError> = if p.answer(method.name(), params) is .Some(text) { .Ok(text) } else { .Err(.Unavailable { why: .Closed }) }
+                    p.s.hear(.Answer { tag, result: told }, mut p.d)
+                }
+                .After { tag, .. } => if std.text.ends_with(tag, ":pause") { if !p.pauses.contains(tag) { p.pauses.push(tag.clone()) } } else if !std.text.starts_with(tag, "out:") && tag != "tick" && tag != "minute" && !std.text.ends_with(tag, ":again") { p.s.hear(.After { tag }, mut p.d) }
+                .ReadFile { tag, .. } => p.s.hear(.File { tag, bytes: .None }, mut p.d)
+                .Ask(x) => p.d.over.ask(move x, mut cmds, |move a| .Layer(a))
+                .Toast(x) => p.d.over.toast(move x, mut cmds, |move a| .Layer(a))
+                .Open { key, name, at, pop } => p.d.over.open(key, name, at, move pop, mut cmds, |move a| .Layer(a))
+                .Shut { key } => p.d.over.close(key, mut cmds)
+                _ => {}
+            }
+        }
+    }
+}
+fn jv(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+fn at_key(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+/// The daemon repeats numbers of the question, which are made anew each time.
+fn Page.answer(p: Page, method: str, params: str) -> Option<str> {
+    let q = jv(params)
+    let id = at_key(q, "draftId").encode()
+    match method {
+        "compose.check" => {
+            let kind = if at_key(q, "to").as_str() == .Some("") { "\"kind\":\"invalid\",\"key\":\"compose.pleaseEnterLeastOneRecipient\",\"args\":{}" } else if std.text.contains(params, "is attached") { "\"kind\":\"confirm_attachment\"" } else { "\"kind\":\"ready\",\"route\":{\"delay\":null}" }
+            .Some("{\"requestId\":${at_key(q, "requestId").encode()},\"settingsVersion\":${at_key(q, "expectedSettingsVersion").encode()},\"draftId\":$id,\"revision\":${at_key(q, "revision").encode()},$kind}")
+        }
+        "settings.get" => .Some("{\"version\":7,\"values\":{}}")
+        "drafts.save" => .Some("{\"draftId\":$id,\"disposition\":\"saved\",\"revision\":${at_key(q, "revision").encode()},\"current\":{\"identity\":{\"accountId\":${at_key(at_key(q, "snapshot"), "accountId").encode()},\"mailbox\":\"Drafts\",\"uid\":1}}}")
+        "compose.reply_context" => if at_key(q, "mode").as_str() == .Some("forward") { .Some("{\"accountId\":${at_key(q, "accountId").encode()},\"to\":\"\",\"cc\":\"\",\"subject\":\"Fwd: Sunday lunch at ours\",\"quotedHtml\":\"<p>x</p>\",\"contextHtml\":\"<p>x</p>\"}") } else { p.made.answer(method, params) }
+        "scheduled.list" => .Some(p.rows.clone())
+        "scheduled.create" => .Some("{\"id\":\"s1\",\"status\":\"queued\"}")
+        "smime.check" => .Some("{\"canSign\":false,\"canEncrypt\":false,\"missing\":[]}")
+        _ => p.made.answer(method, params)
+    }
+}
+
+const PEOPLE: str = "Kim Lee <kim@example.com>, sam@example.com, "
+fn Page.write(mut p: Page, body: str) {
+    p.on(.New)
+    p.on(.Type { line: .To, text: PEOPLE })
+    p.on(.Subject { text: "The new knives" })
+    p.body(body)
+}
+/// What the web editor would have said.
+fn Page.body(mut p: Page, text: str) {
+    let n = p.s.windows.len() - 1
+    p.s.windows[n].html = "<p>$text</p>"
+    p.s.windows[n].typed.push("body")
+    p.s.windows[n].state = jv("{\"canUndo\":true}")
+}
+fn Page.answer_to(mut p: Page, kind: frame.Write) {
+    p.hear(.Said(.Write { kind, mail: .Some(frame.Key { account: "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004", mailbox: "INBOX", uid: 401 }), to: "", text: "" }))
+}
+fn Page.files(mut p: Page) {
+    for (name, size) in [("prices.txt", 36u64), ("hours.txt", 36u64)] {
+        p.hear(.File { tag: "file:${p.s.windows[0].no}:$name", bytes: .Some(std.bytes.Bytes.from_vec(Vec.filled(size, 65u8))) })
+    }
+}
+fn set(mut d: frame.Desk, key: str, json: str) { d.set(.Compose, key, jv(json)); let _ = d.take() }
+const ROWS: str = "[{\"id\": \"s1\", \"accountId\": \"7f7d5d80-4bd3-4f67-9a1a-1d1c00100001\", \"mailbox\": \"Scheduled\", \"uid\": 1, \"status\": \"queued\", \"localTime\": \"2027-01-05T09:00\", \"tz\": \"UTC\", \"envelope\": \"{\\\"to\\\": \\\"Kim Lee <kim@example.com>, sam@example.com, \\\", \\\"subject\\\": \\\"The new knives\\\"}\"}, {\"id\": \"s2\", \"accountId\": \"7f7d5d80-4bd3-4f67-9a1a-1d1c00100001\", \"mailbox\": \"Scheduled\", \"uid\": 2, \"status\": \"failed\", \"localTime\": \"2027-01-06T09:00\", \"tz\": \"UTC\", \"envelope\": \"{\\\"to\\\": \\\"ann@example.com\\\", \\\"subject\\\": \\\"\\\"}\", \"lastError\": \"E_SCHEDULED_NOT_EDITABLE: no\"}, {\"id\": \"s3\", \"accountId\": \"7f7d5d80-4bd3-4f67-9a1a-1d1c00100001\", \"mailbox\": \"Scheduled\", \"uid\": 3, \"status\": \"uncertain\", \"localTime\": \"2027-01-07T09:00\", \"tz\": \"UTC\", \"envelope\": \"{\\\"to\\\": \\\"bo@example.com\\\", \\\"subject\\\": \\\"Opening hours\\\"}\"}, {\"id\": \"s4\", \"accountId\": \"7f7d5d80-4bd3-4f67-9a1a-1d1c00100001\", \"mailbox\": \"Scheduled\", \"uid\": 4, \"status\": \"sending\", \"localTime\": \"2027-01-08T09:00\", \"tz\": \"UTC\", \"envelope\": \"{\\\"to\\\": \\\"\\\", \\\"subject\\\": \\\"Price list\\\"}\"}]"
+const TWO: str = "[{\"id\":\"t1\",\"name\":\"Thanks\",\"body\":\"Thank you for your order, {first name}.\",\"createdAt\":1},{\"id\":\"t2\",\"name\":\"Opening hours\",\"body\":\"We are open from nine to five, Tuesday to Saturday, and on the first Sunday of the month.\",\"createdAt\":2}]"
+
+/// The state a key shows, and the part of it to read.
+fn Page.open(mut p: Page, key: str) -> ui.Id {
+    let root = ui.key("root").child("compose")
+    let card = root.child("window").child("card")
+    let panel = root.child("over").child("place").child("panel")
+    match key {
+        "compose.window.new" => { p.on(.New); card }
+        "compose.window.written" => { p.write("The new knives are here."); card }
+        "compose.window.copies" => {
+            p.write("The new knives are here.")
+            p.on(.Type { line: .Cc, text: "not an address, " })
+            p.on(.Type { line: .Bcc, text: "ann@example.com, bo@example.com, cy@example.com, di@example.com, ed@example.com, flo@example.com, " })
+            card
+        }
+        "compose.window.signed" => { set(mut p.d, "signatures", "{\"7f7d5d80-4bd3-4f67-9a1a-1d1c00100001\":{\"enabled\":true,\"text\":\"Rowan\\nPrime Cut Studio\",\"html\":\"\"}}"); p.on(.New); card }
+        "compose.window.files" => { p.write("The new knives are here."); p.files(); card }
+        "compose.reply.original" => { p.answer_to(.Reply); card }
+        "compose.reply.quarter" => { set(mut p.d, "composeContextSplit", "0.25"); p.answer_to(.Reply); card }
+        "compose.reply.alone" => { set(mut p.d, "composeContextVisible", "false"); p.answer_to(.Reply); card }
+        "compose.forward.original" => { p.answer_to(.Forward); card }
+        "compose.from.open" => { p.on(.New); p.on(.Open { popup: .From }); panel.child("sides").child("list") }
+        "compose.contacts.found" => { p.on(.New); p.s.focus = .Some(.To); p.on(.Came { line: .To }); p.on(.Type { line: .To, text: "jo" }); card.child("sides").child("main").child("scroll").child("people").child("to") }
+        "compose.contacts.picker" => { p.on(.New); p.on(.Open { popup: .People { line: .To } }); panel }
+        "compose.footer.templates" => { set(mut p.d, "emailTemplates", TWO); p.on(.New); p.on(.Open { popup: .Templates }); panel }
+        "compose.footer.notemplates" => { set(mut p.d, "emailTemplates", "[]"); p.on(.New); p.on(.Open { popup: .Templates }); panel }
+        "compose.footer.savetemplate" => { set(mut p.d, "emailTemplates", TWO); p.on(.New); p.on(.Open { popup: .Templates }); p.on(.NameIt); panel }
+        "compose.footer.remind" => { p.on(.New); p.on(.Open { popup: .Remind }); panel }
+        "compose.footer.reminded" => { p.on(.New); p.on(.Open { popup: .Remind }); p.on(.Remind { days: 3 }); card.child("sides").child("main").child("foot") }
+        "compose.later.in" => { p.on(.New); p.on(.Open { popup: .Later }); p.on(.Delay { minutes: 180 }); panel }
+        "compose.later.at" => { p.on(.New); p.on(.Open { popup: .Later }); p.on(.LaterTab { at_time: true }); p.on(.At { local: "2027-01-05T08:00" }); panel }
+        "compose.later.armed" => { p.on(.New); p.on(.Open { popup: .Later }); p.on(.Delay { minutes: 60 }); p.on(.Arm); card.child("sides").child("main").child("foot") }
+        "compose.ask.discard" => { p.write("The new knives are here."); p.on(.Close); ui.key("panel") }
+        "compose.ask.attachment" => { p.write("The price list is attached."); p.on(.Send); ui.key("panel") }
+        "compose.error.nobody" => { p.on(.New); p.on(.Send); card }
+        "compose.dock.two" => { p.write("The new knives are here."); p.on(.Minimize); p.on(.New); p.on(.Subject { text: "Another one" }); p.on(.Minimize); root.child("corner").child("list") }
+        "compose.undo.toast" => { set(mut p.d, "sendDelay", "30"); p.write("The new knives are here."); p.on(.Send); p.d.now.at += 6; ui.key("root").child("layers.toasts").child("slot.compose:undo").child("card").child("compose").child("undo") }
+        "compose.templates.list" => { set(mut p.d, "emailTemplates", TWO); p.page = true; ui.key("root").child("at").child("compose").child("templates") }
+        "compose.templates.edit" => { set(mut p.d, "emailTemplates", TWO); p.page = true; p.on(.Page(.Edit { at: 0, to: ui.NO_KEY })); ui.key("root").child("at").child("compose").child("templates") }
+        "compose.templates.none" => { set(mut p.d, "emailTemplates", "[]"); p.page = true; ui.key("root").child("at").child("compose").child("templates") }
+        "compose.scheduled.none" => { p.on(.Scheduled); ui.key("panel") }
+        "compose.scheduled.rows" => { p.rows = ROWS; p.on(.Scheduled); ui.key("panel") }
+        _ => ui.key("")
+    }
+}
+/// The pause after typing, once the hands rest.
+fn Page.rest(mut p: Page) {
+    let tags = p.pauses.clone()
+    p.pauses = []
+    for tag in tags { p.s.hear(.After { tag: tag.clone() }, mut p.d); p.run() }
+}
+const KEYS: [str; 30] = [
+    "compose.window.new", "compose.window.written", "compose.window.copies", "compose.window.signed", "compose.window.files"
+    "compose.reply.original", "compose.reply.quarter", "compose.reply.alone", "compose.forward.original", "compose.from.open"
+    "compose.contacts.found", "compose.contacts.picker", "compose.footer.templates", "compose.footer.notemplates", "compose.footer.savetemplate"
+    "compose.footer.remind", "compose.footer.reminded", "compose.later.in", "compose.later.at", "compose.later.armed"
+    "compose.ask.discard", "compose.ask.attachment", "compose.error.nobody", "compose.dock.two", "compose.undo.toast"
+    "compose.templates.list", "compose.templates.edit", "compose.templates.none", "compose.scheduled.none", "compose.scheduled.rows"
+]
+
+pub fn draw(p: Page, mut v: ui.View<Say>) {
+    let ground = v.style(ui.Style { bg: looks.paint(p.d.c.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        if p.page { v.col("at", ui.Box { w: looks.pt(796.0 + 10.0 - p.d.bar()) }) { mut v => p.s.draw(mut v, p.d, .Page { id: "templates" }, |move m| .Compose(move m), |mut _v, _s| {}) }; return }
+        layers.host(mut v, p.d.c, p.d.over, |move a| .Layer(a)) { mut v, part =>
+            let spot: Option<frame.Spot> = match part {
+                .Hud => .Some(.Hud), .Dialog(key) => .Some(.Dialog { key: key.clone() }), .Toast(key) => .Some(.Toast { key: key.clone() })
+                _ => .None
+            }
+            if spot is .Some(at) { p.s.draw(mut v, p.d, at, |move m| .Compose(move m), |mut _v, _s| {}) }
+        }
+    }
+}
+fn on(mut p: Page, move m: Say, move cmds: ui.Cmds<Say>) -> ui.Cmds<Say> {
+    match move m { .Compose(x) => p.on(move x), .Layer(a) => { let _ = p.d.over.on(move a, mut cmds, |move a| .Layer(a)) } }
+    cmds
+}
+fn desk(words: words.Words, made: frame.Made, dark: bool, mac: bool) -> frame.Desk {
+    let d = frame.desk(words)
+    d.mac = mac
+    d.premium = true
+    d.look.mode = if dark { .Dark } else { .Light }
+    d.follow()
+    d.size = ui.Size { w: 1440.0, h: 900.0 }
+    d.now = words.When { at: 1_799_056_800, offset: 0 }
+    d.take_settings(at_key(jv(made.answer("settings.get", "{}") ?? "{}"), "values"))
+    let list = jv(made.answer("accounts.list", "{}") ?? "[]")
+    let of = if list.is_array() { list.clone() } else { at_key(list, "accounts") }
+    for i in 0..of.len() {
+        let one = of.at(i) ?? .Null
+        d.accounts.push(frame.Account { id: (at_key(one, "id").as_str() ?? "").clone(), email: (at_key(one, "email").as_str() ?? "").clone(), name: (at_key(one, "name").as_str() ?? "").clone() })
+        // Made up, as today's list of calls has it.
+        let id = (at_key(one, "id").as_str() ?? "").clone()
+        let _ = d.logins.insert(id.clone(), "{${one.encode()[1..one.encode().len() - 1]},\"password\":\"(secret)\"}")
+        if made.answer("load_mailbox_cache", "{\"accountId\":${std.json.encode(id)}}") is .Some(told) { let all: client.Folders = std.json.decode<client.Folders>(jv(told).as_str() ?? told) catch { _ => { continue } }; let _ = d.folders.insert(move id, move all.mailboxes) }
+    }
+    d
+}
+
+fn write(mode: str, to: str, pictures: str, calls: str, only: str, mac: bool) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let dark = mode == "dark"
+    let words = words.Words.load("packages/words/assets", .En, "en-GB")?
+    let parts: Vec<checker.Part> = []
+    let actions: Vec<str> = []
+    let sh = checker.open("assets", dark)
+    for key in KEYS {
+        if only != "" && !std.text.starts_with(key, only) { continue }
+        let made = frame.made(std.sys.Fs.read_text("checker/data/answers.json")?)?
+        made.more(std.sys.Fs.read_text("screens/compose/today/answers.json")?)?
+        let p = Page { d: desk(words, made, dark, mac), made: move made }
+        p.hear(.Fresh)
+        p.calls = []
+        let id = p.open(key)
+        p.rest()
+        let fake = checker.Fake {}
+        for c in p.calls { let parts = std.text.split_once(c, " ") ?? continue; let _ = fake.ask(parts.before, parts.after) }
+        actions.push(fake.taken(key))
+        let w = ui.Scene.open<Say>(2048, 1440.0, 900.0)
+        w.prefer(.Instant)
+        for pass in 0..8u64 {
+            let aim = match key {
+                "compose.window.new" | "compose.window.signed" | "compose.contacts.found" | "compose.forward.original" => compose.input_id(.To)
+                "compose.window.copies" | "compose.window.files" => ui.key("root").child("compose").child("window").child("card").child("sides").child("main").child("scroll").child("people").child("subject").child("it")
+                "compose.templates.edit" => ui.key("root").child("at").child("compose").child("templates").child("body").child("all").child("form").child("name").child("box").child("it")
+                _ => ui.NO_KEY
+            }
+            if pass == 3 && w.slab.shown.find(aim) is .Some(f) {
+                let r = w.slab.shown.presented[f]
+                let (x, y) = (r.x + r.w - 4.0, r.y + r.h / 2.0)
+                w.input_with(mut p, .Down { x, y }, draw, on)
+                w.input_with(mut p, .Up { x, y }, draw, on)
+                w.input_with(mut p, .Move { x: 2.0, y: 2.0 }, draw, on)
+            }
+            w.now_ns += 400_000_000
+            p.d.over.settle(mut w)
+            p.s.settle(mut w, p.d)
+            w.invalidate()
+            let _ = w.step_host_with(p, mut sh, draw)
+        }
+        let node: Option<u64> = w.slab.shown.find(id)
+        if id == ui.key("panel") { node = checker.find(w, "panel") }
+        if node is .Some(n) { parts.push(checker.read(mut w, sh, dark, key, n)) }
+        if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
+    }
+    std.sys.write_text(to, checker.lines(parts))?
+    if calls != "" { std.sys.write_text(calls, checker.call_lines(actions))? }
+}
+
+fn arg(i: u64) -> str needs { std.sys.Env } { std.sys.Env.arg(i) ?? "" }
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(arg(0), arg(1), arg(2), arg(3), arg(4), std.sys.Env.var("MAC") is .Some(_)) catch { _ => { return 1 } }
+        0
+    }
+}

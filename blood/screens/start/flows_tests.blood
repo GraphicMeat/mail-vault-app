@@ -1,0 +1,484 @@
+/// The ways through the dialogs, as the person goes them.
+namespace start
+
+const OWN: str = "{\"version\":1,\"accounts\":[{\"id\":\"a\",\"email\":\"ana@example.com\",\"authType\":\"password\",\"imapHost\":\"imap.old.example\",\"imapPort\":993,\"smtpHost\":\"smtp.old.example\",\"smtpPort\":587},{\"id\":\"b\",\"email\":\"Ana@example.com\",\"authType\":\"password\",\"imapHost\":\"imap.other.example\"},{\"id\":\"j\",\"email\":\"jo@example.com\",\"jmapSessionUrl\":\"https://jmap.example.com/s\",\"jmapAuth\":\"basic\",\"jmapUsername\":\"jo\",\"imapHost\":\"jmap.example.com\"}]}"
+fn changing(mut s: State, mut d: frame.Desk, id: str) {
+    pref(mut d, "billingProfile", "{\"hasSubscription\":true,\"premiumAccess\":true}")
+    d.premium = true
+    answer(mut s, mut d, "accounts", .Ok(OWN))
+    s.hear(.Said(.ChangeServer { account: id.clone() }), mut d)
+    s.hear(.Secret { slot: SECRET_SERVER, what: .Changed }, mut d)
+}
+fn saved(mut s: State, mut d: frame.Desk) {
+    press(mut s, mut d, .ServerSave)
+    heard(mut s, mut d, SECRET_SERVER, "made-up")
+    answer(mut s, mut d, "server.save:${s.serial}", .Ok("{\"ok\":true}"))
+}
+
+const MAKERS: str = "{\"accounts\":[{\"id\":\"g\",\"email\":\"ana@example.com\",\"authType\":\"oauth2\",\"oauth2Provider\":\"google\",\"oauth2ClientId\":\"ours\"},{\"id\":\"m\",\"email\":\"bo@example.com\",\"authType\":\"oauth2\",\"oauth2Provider\":\"microsoft\",\"oauth2Transport\":\"graph\",\"oauth2TenantId\":\"t\"},{\"id\":\"p\",\"email\":\"cy@example.com\",\"authType\":\"password\"}]}"
+test "an account signs in again through the app it has, and its tokens are changed with that app's name" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        answer(mut s, mut d, "accounts", .Ok(MAKERS))
+        let _ = taken(mut d)
+        s.hear(.Said(.SignInAgain { account: "p" }), mut d)
+        assert taken(mut d).is_empty() && d.signing == ""
+        s.hear(.Said(.SignInAgain { account: "g" }), mut d)
+        // Pressed twice it runs once.
+        s.hear(.Said(.SignInAgain { account: "g" }), mut d)
+        assert d.signing == "g" && taken(mut d) == ["call again.clients:1 {}"]
+        answer(mut s, mut d, "again.clients:1", .Ok("{\"thunderbirdClientId\":\"theirs\",\"mailvaultClientId\":\"ours\"}"))
+        assert taken(mut d) == ["call again.url:1 {\"email\":\"ana@example.com\",\"provider\":\"google\",\"useGraph\":false,\"googleClient\":\"mailvault\"}"]
+        answer(mut s, mut d, "again.url:1", .Ok("{\"authUrl\":\"https://example.com/in\",\"state\":\"s1\"}"))
+        assert has(taken(mut d), "call again.exchange:1 {\"state\":\"s1\"}")
+        answer(mut s, mut d, "again.exchange:1", .Ok("{\"accessToken\":\"new\",\"refreshToken\":\"more\",\"expiresAt\":5,\"clientId\":\"ours\"}"))
+        let save = taken(mut d)
+        assert save.len() == 1 && save[0].starts_with("call again.save:1 {\"patch\":{\"id\":\"g\",\"fields\":{\"oauth2AccessToken\":\"new\",\"oauth2RefreshToken\":\"more\",\"oauth2ExpiresAt\":5,\"oauth2ClientId\":\"ours\"},\"expected\":{\"fields\":{\"email\":\"ana@example.com\"")
+        assert save[0].contains("\"absent\":[\"imapHost\",\"oauth2Transport\",\"oauth2CustomClientId\",\"oauth2TenantId\"]")
+        answer(mut s, mut d, "again.save:1", .Ok("{\"accepted\":[\"g\"],\"skipped\":{}}"))
+        assert d.signing == ""
+    }
+}
+test "a sign-in again that fails says so and can be tried once more" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        answer(mut s, mut d, "accounts", .Ok(MAKERS))
+        s.hear(.Said(.SignInAgain { account: "m" }), mut d)
+        assert has(taken(mut d), "call again.url:1 {\"email\":\"bo@example.com\",\"provider\":\"microsoft\",\"useGraph\":true,\"tenantId\":\"t\"}")
+        answer(mut s, mut d, "again.url:1", .Err(.Lost))
+        let told = false
+        for o in d.take() { if o is .Toast(t) { told = t.text.contains(d.words.t("account.oauthSignInFailed")) } }
+        assert told && d.signing == ""
+        s.hear(.Said(.SignInAgain { account: "m" }), mut d)
+        answer(mut s, mut d, "again.url:1", .Ok("{\"authUrl\":\"https://example.com/old\"}"))
+        assert d.signing == "m" && !has(taken(mut d), "call again.exchange:2 {\"state\":\"\"}")
+    }
+}
+
+test "the domain's settings fill the form, or warn that it still names the old server" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        changing(mut s, mut d, "a")
+        assert has(taken(mut d), "call server.resolve:${s.serial} {\"domain\":\"example.com\"}")
+        answer(mut s, mut d, "server.resolve:${s.serial}", .Ok("{\"imapHost\":\"IMAP.old.example\",\"smtpHost\":\"smtp.old.example \"}"))
+        assert s.server.same && s.server.note == "changeServer.domainSDnsStillPoints" && s.server.imap_host == "imap.old.example"
+        press(mut s, mut d, .ServerClose)
+        changing(mut s, mut d, "a")
+        answer(mut s, mut d, "server.resolve:${s.serial}", .Ok("{\"imapHost\":\"imap.new.example\",\"imapPort\":143,\"smtpHost\":\"smtp.new.example\"}"))
+        assert !s.server.same && s.server.imap_host == "imap.new.example" && s.server.imap_port == "143" && s.server.smtp_port == "587"
+    }
+}
+
+test "a server another account of the address has is refused before the password is read" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        changing(mut s, mut d, "a")
+        type_in(mut s, mut d, .ImapHost, "IMAP.other.example")
+        let _ = taken(mut d)
+        press(mut s, mut d, .ServerSave)
+        assert taken(mut d).len() == 0 && s.server.error == d.words.t("errors.duplicateAccount")
+    }
+}
+
+test "a found JMAP server off the domain waits for its tick, and an emptied login is taken out" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        changing(mut s, mut d, "j")
+        answer(mut s, mut d, "server.resolve:${s.serial}", .Ok("{\"jmapSessionUrl\":\"https://mail.host.example/s\",\"jmapHost\":\"mail.host.example\",\"jmapNeedsHostConfirmation\":true}"))
+        assert s.server.unsure == "mail.host.example" && !s.server.ready()
+        press(mut s, mut d, .ConfirmHost)
+        type_in(mut s, mut d, .JmapUser, "")
+        assert s.server.ready()
+        let _ = taken(mut d)
+        press(mut s, mut d, .ServerSave)
+        heard(mut s, mut d, SECRET_SERVER, "made-up")
+        let sent = taken(mut d)
+        assert sent[1].contains("\"unset\":[\"jmapUsername\"]") && sent[1].contains("\"imapHost\":\"mail.host.example\"")
+    }
+}
+
+test "mail that is only here is offered to the new server, and goes up even when the dialog is closed" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        changing(mut s, mut d, "a")
+        let _ = taken(mut d)
+        saved(mut s, mut d)
+        let n = s.serial
+        let asked = taken(mut d)
+        assert has(asked, "call server.count.0:$n {\"accountId\":\"a\",\"mailbox\":\"INBOX\"}") && has(asked, "call server.count.1:$n")
+        answer(mut s, mut d, "server.count.1:$n", .Ok("3"))
+        assert s.server.step == 1 && s.server.busy
+        answer(mut s, mut d, "server.count.0:$n", .Err(.Lost))
+        assert s.server.step == 2 && s.server.total() == 3 && s.server.folders.len() == 1
+        press(mut s, mut d, .ServerRestore)
+        assert s.server.step == 3
+        press(mut s, mut d, .ServerClose)
+        let _ = taken(mut d)
+        answer(mut s, mut d, "upload.keys", .Ok("{\"credentials\":{\"a\":\"{}\"}}"))
+        assert taken(mut d) == ["call upload.start {\"account\":\"{}\",\"accountId\":\"a\",\"folders\":[\"Sent\"],\"mailboxConcurrency\":3}"]
+    }
+}
+
+test "without mail here the domain is looked at right away, and skipping the upload does the same" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        changing(mut s, mut d, "a")
+        saved(mut s, mut d)
+        for i in 0..2u64 { answer(mut s, mut d, "server.count.$i:${s.serial}", .Ok("0")) }
+        assert s.server.step == 3 && s.server.checking && has(taken(mut d), "call server.dns:${s.serial}")
+        answer(mut s, mut d, "server.dns:${s.serial}", .Ok("{\"warnings\":[]}"))
+        assert !s.server.checking && !s.server.check_failed
+        press(mut s, mut d, .ServerClose)
+        changing(mut s, mut d, "a")
+        saved(mut s, mut d)
+        for i in 0..2u64 { answer(mut s, mut d, "server.count.$i:${s.serial}", .Ok("1")) }
+        assert s.server.step == 2
+        press(mut s, mut d, .ServerSkip)
+        assert s.serving && s.server.step == 3
+    }
+}
+
+test "JMAP signs in with the password unless a token is chosen, and a typed address is asked about again" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Provider { at: 7 })
+        assert s.add.jmap && s.add.jmap_token && !s.add.jmap_open()
+        press(mut s, mut d, .AddBack)
+        press(mut s, mut d, .Custom)
+        press(mut s, mut d, .Manual)
+        press(mut s, mut d, .Choose { what: .Protocol, at: 0 })
+        assert s.add.jmap && !s.add.jmap_token && s.add.jmap_open()
+        type_in(mut s, mut d, .Email, "ana@example.com")
+        s.add.busy = .Detecting
+        answer(mut s, mut d, "add.resolve:${s.serial}", .Ok("{\"jmapSessionUrl\":\"https://other.example/s\",\"jmapHost\":\"other.example\",\"jmapNeedsHostConfirmation\":true}"))
+        assert s.add.jmap_unsure == "other.example" && !s.add.ready() && !s.add.jmap_open()
+        press(mut s, mut d, .ConfirmHost)
+        assert s.add.ready()
+        type_in(mut s, mut d, .JmapUrl, "https://own.example/s")
+        assert !s.add.jmap_confirmed && s.add.jmap_unsure == ""
+    }
+}
+
+test "an account added later is welcomed with its own picture" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Custom)
+        s.hear(.After { tag: "add.close:${s.serial}" }, mut d)
+        assert s.shown == .Celebrate { account: true }
+    }
+}
+
+test "Google's own client is a choice only where this build has one" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        for (said, there) in [("{\"mailvault\":false,\"default\":\"mailvault\"}", false), ("{\"mailvault\":true,\"default\":\"mailvault\"}", true)] {
+            let s = State {}
+            press(mut s, mut d, .AddFirst)
+            answer(mut s, mut d, "oauth.clients:${s.serial}", .Ok(said.clone()))
+            assert s.add.google_choice == there && s.add.google == (if there { 1 } else { 0 })
+        }
+    }
+}
+
+test "sharing counts once the person says it was done, and the star is proven by GitHub" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .Share)
+        press(mut s, mut d, .ShareOn { at: 2 })
+        assert has(taken(mut d), "link https://www.linkedin.com/") && s.sharing.linkedin && !d.premium
+        press(mut s, mut d, .ShareClaim { at: 2 })
+        assert d.premium && (d.pref("shareGrant").get("linkedin") ?? .Null).as_bool() == .Some(true)
+        press(mut s, mut d, .ShareOn { at: 0 })
+        assert s.sharing.error == d.words.t("shareUnlock.desktopAppRequired")
+        s.shell_there = true
+        press(mut s, mut d, .ShareOn { at: 0 })
+        assert s.take_shell()[0].command == "github_device_start"
+        let _ = taken(mut d)
+        answer(mut s, mut d, "star.start", .Ok("{\"userCode\":\"AB-12\",\"verificationUri\":\"https://example.com/device\",\"deviceCode\":\"dev\",\"interval\":5}"))
+        assert s.sharing.stage == .Awaiting && has(taken(mut d), "link https://example.com/device")
+        let wait = s.sharing.wait.clone()
+        s.hear(.After { tag: "star.poll:0" }, mut d)
+        assert s.take_shell().len() == 0
+        s.hear(.After { tag: wait }, mut d)
+        assert s.take_shell()[0].params == "{\"deviceCode\":\"dev\"}"
+        answer(mut s, mut d, "star.look", .Ok("{\"status\":\"authorized\",\"accessToken\":\"tok\"}"))
+        answer(mut s, mut d, "star.check", .Ok("false"))
+        assert s.sharing.stage == .NeedsStar
+        press(mut s, mut d, .StarAgain)
+        answer(mut s, mut d, "star.check", .Ok("true"))
+        assert (d.pref("shareGrant").get("github") ?? .Null).as_bool() == .Some(true)
+    }
+}
+
+test "an update comes in by the shell and can't be closed meanwhile; without one its page opens" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.offer_update("2.40.0", "2.29.0", true, mut d)
+        let _ = taken(mut d)
+        press(mut s, mut d, .UpdateNow)
+        assert has(taken(mut d), "link ") && s.shown == .None
+        s.shell_there = true
+        s.offer_update("2.40.0", "2.29.0", true, mut d)
+        press(mut s, mut d, .UpdateNow)
+        press(mut s, mut d, .Close)
+        assert s.shown == .Update && s.news.step == .Loading { percent: 0 }
+        s.update_loading(100)
+        assert s.news.step == .Installing
+        answer(mut s, mut d, "update.install", .Err(.Refused { code: -1, message: "os error 30" }))
+        assert s.news.step == .Failed { why: "os error 30" }
+        press(mut s, mut d, .Close)
+        assert s.shown == .None
+    }
+}
+
+test "a nightly's note gives way to its commits, and several releases carry their names" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.offer_update("2.40.0-nightly.2", "2.40.0-nightly.1", true, mut d, "Nightly build of abc.")
+        assert has(taken(mut d), "call notes {\"from\":\"2.40.0-nightly.1\",\"to\":\"2.40.0-nightly.2\",\"includePrereleases\":true}")
+        answer(mut s, mut d, "commits", .Ok("{\"total\":3,\"url\":\"https://example.com/c\",\"commits\":[{\"sha\":\"0123456789\",\"subject\":\"One\"}]}"))
+        assert s.news.notes == "" && s.news.more == 2 && s.news.commits[0].sha == "0123456"
+        answer(mut s, mut d, "notes", .Ok("[{\"version\":\"2\",\"body\":\"- b\"},{\"version\":\"1\",\"body\":\"- a\"}]"))
+        assert s.news.notes == "## v2\n- b\n## v1\n- a"
+    }
+}
+
+test "the offer to go on is closed for good only when its box was ticked" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.hear(.Fresh, mut d)
+        answer(mut s, mut d, "accounts", .Ok("{\"accounts\":[],\"version\":1}"))
+        press(mut s, mut d, .SkipTour)
+        assert s.resume_card(d) && s.welcome(d)
+        let other = State { loaded: true }
+        press(mut other, mut d, .ResumeLater)
+        assert !d.flag("onboardingResumeDismissed", false) && !other.resume_card(d)
+        press(mut s, mut d, .ResumeNever)
+        assert !d.flag("onboardingResumeDismissed", false)
+        press(mut s, mut d, .ResumeLater)
+        assert d.flag("onboardingResumeDismissed", false) && !s.resume_card(d)
+    }
+}
+
+test "the tour waits while the mail is moved, and keeping everything is Premium's" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State { shell_there: true }
+        s.hear(.Fresh, mut d)
+        press(mut s, mut d, .Continue)
+        assert has(taken(mut d), "call home.vault")
+        press(mut s, mut d, .Home(.Mode { at: 3 }))
+        assert s.home.upsell && mode_now(d) == 1
+        press(mut s, mut d, .Home(.Mode { at: 2 }))
+        assert d.text("fetchMode", "") == "indexOnly" && !s.home.upsell
+        press(mut s, mut d, .Home(.Move))
+        s.hear(.Files { tag: "home.move", paths: ["/made/up"] }, mut d)
+        assert s.take_shell()[0].command == "vault_inspect_folder"
+        press(mut s, mut d, .Continue)
+        press(mut s, mut d, .SkipTour)
+        if s.first is .Some(f) { assert f.at == 1 } else { assert false }
+        answer(mut s, mut d, "home.inspect", .Ok("{\"writable\":true,\"kind\":\"empty\"}"))
+        assert s.take_shell()[0].command == "vault_move_to"
+        answer(mut s, mut d, "home.moved", .Ok("{\"filesCopied\":4,\"sourceRemoved\":true}"))
+        assert s.home.busy == "" && s.home.notice != ""
+        press(mut s, mut d, .Continue)
+        if s.first is .Some(f) { assert f.at == 2 } else { assert false }
+    }
+}
+
+test "the daemon's heartbeat tells of a lost network and of its return" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.hear(.After { tag: "beat" }, mut d)
+        for o in d.orders { if o is .After { ms, .. } { assert ms == 30000 } }
+        let asked = taken(mut d)
+        assert has(asked, "call beat {}") && has(asked, "after beat")
+        answer(mut s, mut d, "beat", .Ok("{\"online\":false}"))
+        assert s.offline && s.fills(d, .Banner)
+        answer(mut s, mut d, "beat", .Ok("{\"online\":true}"))
+        assert !s.offline
+    }
+}
+
+test "the chest waits only before the accounts are known, and opens when the keychain does" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        pref(mut d, "onboardingComplete", "true")
+        let s = State {}
+        s.hear(.Event { topic: .KeychainStatus, payload: "{\"blocked\":true}" }, mut d)
+        assert s.door == .Shut
+        s.hear(.Event { topic: .KeychainStatus, payload: "{\"blocked\":false}" }, mut d)
+        assert s.door == .Open && has(taken(mut d), "after door")
+        s.hear(.After { tag: "door" }, mut d)
+        assert s.door == .Away
+        answer(mut s, mut d, "accounts", .Ok(OWN))
+        s.hear(.Event { topic: .KeychainStatus, payload: "{\"blocked\":true}" }, mut d)
+        assert s.door == .Away && s.keychain is .Some(_)
+    }
+}
+
+test "the plan's lines say when a trial ends, when it renews and that the payment is late" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        d.premium = true
+        let trial = plan_lines(value("{\"status\":\"trialing\",\"currentPeriodEnd\":\"2027-01-15T00:00:00Z\"}"), d)
+        assert trial.len() == 1 && trial[0].0 == .Trial && trial[0].1.contains("2027")
+        let late = plan_lines(value("{\"status\":\"past_due\",\"currentPeriodEnd\":\"2027-01-15T00:00:00Z\",\"cancelAtPeriodEnd\":true}"), d)
+        assert late.len() == 2 && late[0].0 == .Until && late[1].0 == .Late
+        assert plan_lines(value("null"), d).len() == 0
+        assert instant("2027-01-04T09:59:50.5Z") == .Some(1799056790)
+        assert slug("backupHealth") == "backup-health" && session_host("https://Jmap.Example.com:8443/x") == "jmap.example.com"
+    }
+}
+
+test "signing out of Premium forgets it here and says that the seat stays taken" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        pref(mut d, "billingProfile", "{\"hasSubscription\":true,\"premiumAccess\":true,\"customerId\":\"made-up\"}")
+        pref(mut d, "billingEmail", "\"ana@example.com\"")
+        d.premium = true
+        press(mut s, mut d, .SignOut)
+        assert s.shown == .SignOut && d.premium
+        press(mut s, mut d, .SignedOut)
+        assert s.shown == .None && !d.premium && !signed_in(d)
+        let warned = false
+        for o in d.take() { if o is .Toast(t) { warned = t.text == d.words.t("settings.billing.seatNotReleased") } }
+        assert warned
+    }
+}
+
+test "the choice of a list and a file's dialog come back to the form that asked" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .AddFirst)
+        press(mut s, mut d, .Custom)
+        press(mut s, mut d, .Manual)
+        s.hear(.Layer(.Chose { key: "start:security", id: "1" }), mut d)
+        assert s.add.security == 1 && s.add.imap_port == "143"
+    }
+}
+
+fn ended(at: i64, manual: bool, mails: u64, rest: str = "") -> str { "{\"intent\":{\"accountId\":\"a\",\"manual\":$manual},\"status\":\"success\",\"at\":$at,\"applied\":true,\"result\":{\"success\":true,\"errors\":0,\"emails_backed_up\":$mails$rest}}" }
+fn backups(mut s: State, mut d: frame.Desk, outcomes: str, rest: str = "\"active\":null,\"queue\":[],\"pendingAccess\":[]") {
+    s.hear(.Event { topic: .BackupScheduleChanged, payload: "{\"lastOutcomes\":[$outcomes],$rest}" }, mut d)
+}
+test "after the first backup a person started the automatic ones are offered, once; later the sharing, once a week" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        d.read_only = false
+        let s = State {}
+        // What ended before the start is old news.
+        answer(mut s, mut d, "backups", .Ok("{\"lastOutcomes\":[${ended(100, true, 5)}],\"active\":null,\"queue\":[]}"))
+        assert s.shown == .None
+        // Another account still runs: one offer for both.
+        backups(mut s, mut d, "${ended(200, true, 3)},${ended(100, true, 5)}", "\"active\":{\"accountId\":\"b\"},\"queue\":[]")
+        assert s.shown == .None
+        backups(mut s, mut d, "${ended(300, false, 4)},${ended(200, true, 3)}")
+        assert s.shown == .Upsell { mails: 7 } && d.flag("upsellBackupShown", false)
+        press(mut s, mut d, .Close)
+        backups(mut s, mut d, "${ended(300, false, 4)}")
+        assert s.shown == .None
+        backups(mut s, mut d, ended(400, true, 2))
+        assert s.shown == .Share { mails: 2 }
+        press(mut s, mut d, .Close)
+        backups(mut s, mut d, ended(500, true, 2))
+        assert s.shown == .None
+        d.now.at += 8 * 86_400
+        backups(mut s, mut d, ended(600, false, 1))
+        assert s.shown == .Share { mails: 1 }
+    }
+}
+test "nothing is offered after a backup with errors, to someone who pays, over an open dialog, or while only reading" {
+    provide { std.sys.Host } {
+        for k in 0..5 {
+            let d = desk()?
+            d.read_only = k == 2
+            let s = State {}
+            answer(mut s, mut d, "backups", .Ok("{\"lastOutcomes\":[]}"))
+            if k == 1 { pref(mut d, "billingProfile", "{\"hasSubscription\":true,\"premiumAccess\":true}") }
+            if k == 3 { s.hear(.Said(.BugReport), mut d) }
+            let was = s.shown
+            backups(mut s, mut d, ended(200, true, 3, if k == 0 { ",\"external_copy_ok\":false" } else { "" }))
+            if k < 4 { assert s.shown == was && !d.flag("upsellBackupShown", false) } else { assert s.shown == .Upsell { mails: 3 } }
+        }
+    }
+}
+/// The letter on the desk; "" for none.
+fn letter(mut d: frame.Desk) -> (str, str) { for o in d.take() { if o is .Say(.Write { to, text, .. }) { return (to.clone(), text.clone()) } }; ("", "") }
+fn log_path(mut d: frame.Desk) -> str { for o in d.take() { if o is .ReadFile { who: .Start, path, .. } { return path.clone() } }; "" }
+test "the letter about a bug has versions, provider and the end of the log without an address" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        d.place = .Folder { account: "o", mailbox: "INBOX" }
+        let s = State {}
+        answer(mut s, mut d, "accounts", .Ok("{\"accounts\":[{\"id\":\"a\",\"email\":\"ana@example.com\"},{\"id\":\"o\",\"email\":\"ana@example.net\",\"oauth2Provider\":\"google\"}]}"))
+        s.hear(.Said(.BugReport), mut d)
+        let _ = d.take()
+        press(mut s, mut d, .Email)
+        assert s.shown == .None && has(taken(mut d), "call bug.status {}")
+        answer(mut s, mut d, "bug.status", .Ok("{\"version\":\"2.29.0\",\"data_dir\":\"/made-up\"}"))
+        assert log_path(mut d) == "/made-up/logs/daemon.log.2027-01-15"
+        // Just after midnight there is none of today.
+        s.hear(.File { tag: "bug.log", bytes: .None }, mut d)
+        assert log_path(mut d) == "/made-up/logs/daemon.log.2027-01-14"
+        s.hear(.File { tag: "bug.log", bytes: .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("sync <ana@example.net> ok\nsent to Bo@example.com\n"))) }, mut d)
+        let (to, text) = letter(mut d)
+        assert to == "mailto:prime@graphicmeat.com?subject=%5BBug%20Report%5D%20MailVault%20Blood%20v${frame.PROGRAM}"
+        assert text.contains("App version: MailVault Blood ${frame.PROGRAM}<br>Helper version: 2.29.0<br>") && text.contains("Accounts: 2<br>Active provider: google<br>")
+        assert text.ends_with("<p>sync &lt;(address 1)&gt; ok<br>sent to (address 2)</p>") && !text.contains("example.net")
+    }
+}
+test "without the helper or its log the letter opens all the same" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        press(mut s, mut d, .Email)
+        answer(mut s, mut d, "bug.status", .Err(.Lost))
+        let (to, text) = letter(mut d)
+        assert to != "" && text.contains("Helper version: unknown") && !text.contains("Logs")
+        press(mut s, mut d, .Email)
+        answer(mut s, mut d, "bug.status", .Ok("{\"version\":\"2.29.0\",\"data_dir\":\"/made-up\"}"))
+        for _ in 0..2u64 { assert log_path(mut d) != ""; s.hear(.File { tag: "bug.log", bytes: .None }, mut d) }
+        assert letter(mut d).0 != ""
+    }
+}
+test "no address of a log is left, and the same one keeps its number" {
+    assert masked("a@example.com, \"b.c+d@mail.example.org\" A@EXAMPLE.com.") == "(address 1), \"(address 2)\" (address 1)."
+    assert masked("jürgen@exämple.de o'neil@example.com x@localhost") == "(address 1) (address 2) (address 3)"
+    assert masked("no address @ all, <gmail#1a2b> @") == "no address @ all, <gmail#1a2b> @" && masked("") == ""
+    let long: Vec<str> = ["line $i" for i in 0..300]
+    let text = report("", 1, "", std.text.join(long, "\n"))
+    assert text.contains("line 299") && text.contains("line 100<br>") && !text.contains("line 99<br>")
+}
+
+test "a folder is shown by the system, and the page says when it can't be" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let s = State {}
+        s.home.vault = value("{\"displayPath\":\"/made-up/vault\"}")
+        press(mut s, mut d, .Home(.Show))
+        assert d.take()[0] is .OpenFile { who: .Start, path, .. } && path == "/made-up/vault"
+        s.hear(.System { tag: "home.show", what: .Done { ok: true, why: "" } }, mut d)
+        assert s.home.error == ""
+        s.hear(.System { tag: "home.show", what: .Done { ok: false, why: "No such folder." } }, mut d)
+        assert s.home.error != ""
+    }
+}

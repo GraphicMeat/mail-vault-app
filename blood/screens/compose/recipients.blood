@@ -1,0 +1,217 @@
+/// To, Cc and Bcc. Each field is one line of text, as the daemon and the drafts know it: what stands before the last
+/// comma are addresses, shown as chips; what comes after it is being typed. Ported from shared/recipientTokens.js.
+namespace compose
+
+/// Cuts at every comma, semicolon and line end that isn't inside a quoted name or angle brackets. The last piece is what
+/// follows the last of them.
+fn cut(text: str) -> Vec<str> {
+    let b = std.bytes.of_str(text)
+    let out: Vec<str> = []
+    let (from, i) = (0u64, 0u64)
+    let quoted = false
+    let angle = false
+    while i < b.len() {
+        let c = b[i]
+        if c == 92 && quoted { i += 2; continue }
+        if c == 34 { quoted = !quoted } else if c == 60 && !quoted { angle = true } else if c == 62 && !quoted { angle = false }
+        if (c == 44 || c == 59 || c == 10 || c == 13) && !quoted && !angle { out.push(text[from..i].clone()); from = i + 1 }
+        i += 1
+    }
+    out.push(text[from..b.len()].clone())
+    out
+}
+fn blank(c: u8) -> bool { c == 32 || (c >= 9 && c <= 13) }
+
+/// One pasted piece as the address it stands for.
+fn clean(token: str) -> str {
+    let t = trim(token)
+    if lower(t).starts_with("mailto:") { t = t[7..t.len()].clone() }
+    if index_of(t, "?") is .Some(i) {
+        let rest = t[i + 1..t.len()]
+        if index_of(rest, "=") is .Some(e) {
+            let word = e > 0
+            for c in std.bytes.of_str(rest[0..e]) { if !((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 45) { word = false } }
+            if word { t = t[0..i].clone() }
+        }
+    }
+    t = trim(percent(t))
+    if t.starts_with("<") && t.ends_with(">") && !std.text.contains(t[1..t.len() - 1], "<") { trim(t[1..t.len() - 1]) } else { t }
+}
+/// "%40" is "@"; a text that isn't written so stays as it is.
+pub fn percent(t: str) -> str {
+    if !std.text.contains(t, "%") { return t.clone() }
+    let b = std.bytes.of_str(t)
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == 37 {
+            if i + 2 >= b.len() { return t.clone() }
+            let (x, y) = (digit(b[i + 1]), digit(b[i + 2]))
+            if x > 15 || y > 15 { return t.clone() }
+            out.push((x * 16 + y).to_u8())
+            i += 3
+        } else { out.push(b[i]); i += 1 }
+    }
+    std.bytes.Bytes.from_vec(move out).to_str() ?? t.clone()
+}
+fn digit(c: u8) -> u64 { if c >= 48 && c <= 57 { c.to_u64() - 48 } else if c >= 97 && c <= 102 { c.to_u64() - 87 } else if c >= 65 && c <= 70 { c.to_u64() - 55 } else { 99 } }
+
+/// The part in angle brackets at the end, or all of it.
+fn inner(token: str) -> str {
+    let t = trim(token)
+    if t.ends_with(">") { if last_index_of(t, "<") is .Some(i) { return trim(t[i + 1..t.len() - 1]) } }
+    t
+}
+fn is_address(t: str, dot: bool) -> bool {
+    let at: Option<u64> = .None
+    let b = std.bytes.of_str(t)
+    for i in 0..b.len() {
+        let c = b[i]
+        if blank(c) || c == 60 || c == 62 || c == 34 || c == 44 || c == 59 { return false }
+        if c == 64 { if at is .Some(_) { return false }; at = .Some(i) }
+    }
+    let .Some(i) = at else { return false }
+    if i == 0 || i + 1 >= b.len() { return false }
+    if !dot { return true }
+    let last = last_index_of(t, ".") ?? 0
+    last > i + 1 && last + 1 < b.len()
+}
+/// The bare address of a chip in small letters; "" when it holds none.
+pub fn address_of(token: str) -> str { let t = inner(token); if is_address(t, false) { lower(t) } else { "" } }
+pub fn is_valid(token: str) -> bool { is_address(inner(token), true) }
+fn who(token: str) -> str { let a = address_of(token); if a == "" { lower(token) } else { a } }
+
+/// What a paste or a typed comma commits: cut, cleaned, each address once.
+pub fn read_addresses(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Vec<str> = []
+    for piece in cut(without_query(text)) {
+        for token in words_of(piece) {
+            let t = clean(token)
+            if t == "" || seen.contains(who(t)) { continue }
+            seen.push(who(t))
+            out.push(t)
+        }
+    }
+    out
+}
+/// Blanks part addresses only between bare ones: "John Doe" stays whole.
+fn words_of(piece: str) -> Vec<str> {
+    let t = trim(piece)
+    if std.text.contains(t, "\"") || std.text.contains(t, "<") || std.text.contains(t, ">") { return [t] }
+    let parts: Vec<str> = []
+    for w in std.text.split(std.text.replace(t, "\t", " "), " ") { if w != "" { parts.push(w.clone()) } }
+    for w in parts { if !std.text.contains(w, "@") { return [t] } }
+    if parts.len() > 1 { parts } else { [t] }
+}
+/// A `mailto:` link's own commas and semicolons part nothing.
+fn without_query(text: str) -> str {
+    let out = ""
+    let rest = text.clone()
+    while index_of(lower(rest), "mailto:") is .Some(i) {
+        let b = std.bytes.of_str(rest)
+        let j = i
+        while j < b.len() && !blank(b[j]) && b[j] != 63 { j += 1 }
+        out.push(rest[0..j])
+        while j < b.len() && !blank(b[j]) { j += 1 }
+        rest = rest[j..rest.len()].clone()
+    }
+    out.push(rest)
+    out
+}
+
+/// A field as its chips and the text being typed.
+pub fn split_field(value: str) -> (Vec<str>, str) {
+    let all = cut(value)
+    let chips: Vec<str> = []
+    for i in 0..all.len() - 1 { let t = trim(all[i]); if t != "" { chips.push(t) } }
+    (chips, std.text.trim_start(all[all.len() - 1]).clone())
+}
+/// All of a field's entries, the open one too.
+pub fn all_of(value: str) -> Vec<str> { let out: Vec<str> = []; for x in cut(value) { let t = trim(x); if t != "" { out.push(t) } }; out }
+pub fn join_field(chips: Vec<str>) -> str { let out = ""; for c in chips { out.push(c); out.push(", ") }; out }
+/// Puts `text` behind what is there; an address that is there already is left out.
+pub fn add_to(value: str, text: str) -> str {
+    let list = all_of(value)
+    let seen = [who(t) for t in list]
+    for t in read_addresses(text) { if !seen.contains(who(t)) { seen.push(who(t)); list.push(t.clone()) } }
+    join_field(list)
+}
+/// A paste: a `mailto:` link can carry Cc and Bcc.
+pub struct Pasted { pub to: Vec<str> = [], pub cc: Vec<str> = [], pub bcc: Vec<str> = [] }
+pub fn read_paste(text: str) -> Pasted {
+    let (to, cc, bcc) = (text.clone(), "", "")
+    let rest = text.clone()
+    while index_of(lower(rest), "mailto:") is .Some(i) {
+        let b = std.bytes.of_str(rest)
+        let j = i
+        while j < b.len() && !blank(b[j]) { j += 1 }
+        let link = rest[i..j].clone()
+        if index_of(link, "?") is .Some(q) {
+            for pair in std.text.split(link[q + 1..link.len()].clone(), "&") {
+                let .Some(e) = index_of(pair, "=") else { continue }
+                let value = percent(pair[e + 1..pair.len()].clone())
+                match lower(percent(pair[0..e].clone())) {
+                    "to" => { to.push("\n"); to.push(value) }
+                    "cc" => { cc.push(value); cc.push("\n") }
+                    "bcc" => { bcc.push(value); bcc.push("\n") }
+                    _ => {}
+                }
+            }
+        }
+        rest = rest[j..rest.len()].clone()
+    }
+    Pasted { to: read_addresses(to), cc: read_addresses(cc), bcc: read_addresses(bcc) }
+}
+/// Name and address of a chip: the name is shown, the address is its tip.
+pub fn shown(token: str) -> (str, str) {
+    let t = trim(token)
+    let at: Option<u64> = if t.ends_with(">") { last_index_of(t, "<") } else { .None }
+    let .Some(i) = at else { return (token.clone(), if address_of(token) == "" { "" } else { t }) }
+    let address = trim(t[i + 1..t.len() - 1])
+    let name = trim(t[0..i])
+    if name.len() > 1 && name.starts_with("\"") && name.ends_with("\"") { name = std.text.replace(std.text.replace(name[1..name.len() - 1].clone(), "\\\"", "\""), "\\\\", "\\").clone() }
+    (if name != "" { name } else if address != "" { address.clone() } else { token.clone() }, address)
+}
+/// Chip `n` as the person rewrote it; nothing written takes it away.
+pub fn rewritten(value: str, n: u64, text: str) -> str {
+    let (chips, open) = split_field(value)
+    let out: Vec<str> = []
+    for i in 0..chips.len() {
+        if i != n { out.push(chips[i].clone()); continue }
+        for t in read_addresses(text) {
+            let twice = false
+            for j in 0..chips.len() { if j != n && who(chips[j]) == who(t) { twice = true } }
+            if !twice { out.push(t.clone()) }
+        }
+    }
+    "${join_field(out)}$open"
+}
+pub fn without(value: str, gone: Vec<u64>) -> str {
+    let (chips, open) = split_field(value)
+    let out: Vec<str> = []
+    for i in 0..chips.len() { if !gone.contains(i) { out.push(chips[i].clone()) } }
+    "${join_field(out)}$open"
+}
+/// The chip with this one's address goes, whatever name it has.
+pub fn without_token(value: str, token: str) -> str {
+    let (chips, open) = split_field(value)
+    for i in 0..chips.len() { if who(chips[i]) == who(token) { return without(value, [i]) } }
+    if trim(open) != "" && who(trim(open)) == who(token) { join_field(chips) } else { value.clone() }
+}
+/// The name and address as they go into a field: a name with a comma needs quotes.
+pub fn written(name: str, address: str) -> str {
+    if trim(name) == "" || lower(name) == lower(address) { return address.clone() }
+    let odd = false
+    for c in std.bytes.of_str(name) { if c == 44 || c == 59 || c == 34 || c == 60 || c == 62 || c == 64 || c == 40 || c == 41 || c == 58 || c == 92 { odd = true } }
+    if odd { "\"${std.text.replace(std.text.replace(name, "\\", "\\\\"), "\"", "\\\"")}\" <$address>" } else { "$name <$address>" }
+}
+/// The first person of a field, for the fields of a template and the zone of a set time: (name, address).
+pub fn first_person(value: str) -> Option<(str, str)> {
+    for t in all_of(value) {
+        if address_of(t) != "" { let (name, address) = shown(t); return .Some((if lower(name) == lower(address) { "" } else { name }, address)) }
+    }
+    .None
+}
+/// One step in a list of `most + 1`, kept inside it.
+fn step(at: u64, by: i64, most: u64) -> u64 { let to = at.to_i64() + by; if to < 0 { 0 } else if to > most.to_i64() { most } else { to.to_u64() } }

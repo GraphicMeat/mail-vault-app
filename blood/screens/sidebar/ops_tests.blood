@@ -1,0 +1,310 @@
+namespace sidebar
+
+const ACC: str = "a1"
+
+priv fn a_desk() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let d = frame.desk(words.Words.load(if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }, .En)?)
+    d.read_only = false
+    d.accounts.push(frame.Account { id: ACC, email: "one@example.com", name: "One" })
+    d.place = .Folder { account: ACC, mailbox: "Work/Old" }
+    d
+}
+
+priv fn mail_box(path: str, use: str = "") -> Mailbox {
+    let parts = path.split("/")
+    Mailbox { path: path.clone(), name: parts[parts.len() - 1].clone(), delim: "/", role: use.clone() }
+}
+
+priv fn a_state() -> State {
+    let s = State {}
+    let boxes: Vec<Mailbox> = [mail_box("INBOX"), mail_box("Work"), mail_box("Work/Old"), mail_box("Trash", "\\Trash"), mail_box("Trash/Gone")]
+    s.loaded.boxes.insert("a1", move boxes)
+    s.active = ACC
+    s
+}
+
+/// The methods called since the last look.
+priv fn called(mut d: frame.Desk) -> str {
+    let out = ""
+    for o in d.take() { if o is .Call { method, .. } { out.push("${method.name()} ") } }
+    out
+}
+
+priv fn toasted(mut d: frame.Desk) -> bool {
+    let n = false
+    for o in d.take() { if o is .Toast(_) { n = true } }
+    n
+}
+
+priv fn listed(ids: Vec<str>) -> str {
+    let out = ""
+    for x in ids { out.push("$x;") }
+    out
+}
+
+priv fn creds() -> str { "{\"credentials\":{\"a1\":\"{}\"}}" }
+
+test "a rename that was lost is not sent again, and the folders are read from the server" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        start_rename(mut s, mut d, ACC, "Work/Old")
+        let _ = d.take()
+        s.draft = "New"
+        name_done(mut s, mut d)
+        assert(called(mut d) == "credentials.get ")
+        op_answer(mut s, mut d, "creds:change", .Ok(creds()))
+        assert(called(mut d) == "imap_rename_mailbox ")
+        op_answer(mut s, mut d, "op:server", .Err(.Lost))
+        let orders = d.take()
+        let toast = false
+        let again = false
+        let moved = false
+        for o in orders {
+            if o is .Toast(_) { toast = true }
+            if o is .Call { method, .. } { if method.name() == "imap_rename_mailbox" { again = true } }
+            if o is .Say(_) { moved = true }
+        }
+        // The dialog still holds the name and says why.
+        assert(!toast && !again && !moved && !s.ops.busy())
+        assert(!s.name_bad.is_empty() && s.draft == "New" && s.naming is .Some(_))
+    }
+}
+
+test "a delete that timed out is not sent again and is not shown as done" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        s.target_account = ACC
+        s.target_path = "Trash/Gone"
+        start_delete(mut s, mut d, .Forever)
+        let _ = d.take()
+        op_answer(mut s, mut d, "creds:change", .Ok(creds()))
+        assert(called(mut d) == "imap_delete_mailbox ")
+        op_answer(mut s, mut d, "op:server", .Err(.TimedOut { secs: 5 }))
+        let calls = ""
+        let said = false
+        for o in d.take() {
+            if o is .Call { method, .. } { calls.push("${method.name()} ") }
+            if o is .Say(_) { said = true }
+        }
+        assert(calls == "credentials.get " && !said)
+    }
+}
+
+test "a rename carries the vault after the server, then follows the open folder" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        s.naming = .Some(.Rename { account: ACC, path: "Work/Old" })
+        s.draft = "New"
+        name_done(mut s, mut d)
+        let _ = d.take()
+        op_answer(mut s, mut d, "creds:change", .Ok(creds()))
+        let _ = d.take()
+        op_answer(mut s, mut d, "op:server", .Ok("{}"))
+        assert(called(mut d) == "vault_rename_mailbox ")
+        op_answer(mut s, mut d, "op:vault", .Ok("{}"))
+        let to = ""
+        for o in d.take() { if o is .Say(what) { if what is .Go { place } { if place is .Folder { mailbox, .. } { to = mailbox.clone() } } } }
+        assert(to == "Work/New")
+    }
+}
+
+test "a move is confirmed only with a plan, and a lost start asks the daemon instead of starting again" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        start_move(mut s, mut d, ACC, "Work/Old")
+        let _ = d.take()
+        confirm_move(mut s, mut d)
+        assert(called(mut d) == "")
+        pick_target(mut s, mut d, "")
+        assert(called(mut d) == "folder_move.plan ")
+        confirm_move(mut s, mut d)
+        assert(called(mut d) == "")
+        move_answer(mut s, mut d, "move:plan:${s.mv.asked}", .Ok("{\"cached\":true,\"fastRename\":true}"))
+        confirm_move(mut s, mut d)
+        assert(called(mut d) == "folder_move.start ")
+        confirm_move(mut s, mut d)
+        assert(called(mut d) == "")
+        move_answer(mut s, mut d, "move:start", .Err(.Lost))
+        assert(called(mut d) == "folder_move.status ")
+    }
+}
+
+test "an old plan answer does not count, and a refused plan cannot be confirmed" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        start_move(mut s, mut d, ACC, "Work/Old")
+        pick_target(mut s, mut d, "Work")
+        pick_target(mut s, mut d, "INBOX")
+        move_answer(mut s, mut d, "move:plan:${s.mv.asked - 1}", .Ok("{\"cached\":true}"))
+        assert(s.mv.plan is .Asking)
+        move_answer(mut s, mut d, "move:plan:${s.mv.asked}", .Ok("{\"refusal\":\"E_FOLDER_MOVE_INTO_ITSELF\"}"))
+        let _ = d.take()
+        confirm_move(mut s, mut d)
+        assert(called(mut d) == "")
+    }
+}
+
+test "what the daemon says about a move never reaches the person as its own text" {
+    assert(move_error("E_FOLDER_MOVE_RUNNING: job-1") == "errors.E_FOLDER_MOVE_RUNNING")
+    assert(move_error("E_FOLDER_MOVE_ODD") == "folderMove.failed")
+    assert(move_error("imap said no: secret") == "folderMove.failed")
+    assert(move_error("errors.keychainBusy") == "errors.keychainBusy")
+}
+
+test "a job's card follows its events and a discard takes it away" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        move_event(mut s, mut d, "{\"jobId\":\"j\",\"state\":\"copying\",\"active\":true,\"total\":9,\"copied\":1}")
+        move_event(mut s, mut d, "{\"jobId\":\"j\",\"state\":\"copying\",\"active\":true,\"total\":9,\"copied\":4}")
+        assert(s.jobs.len() == 1 && s.jobs[0].copied == 4 && face(s.jobs[0]) == "running")
+        assert(called(mut d) == "")
+        move_event(mut s, mut d, "{\"jobId\":\"j\",\"state\":\"stopped\",\"active\":false}")
+        assert(face(s.jobs[0]) == "stopped")
+        act_on_job(mut s, mut d, "j", "discard")
+        assert(called(mut d) == "folder_move.discard ")
+        move_answer(mut s, mut d, "move:act:discard:j", .Ok("{\"discarded\":true}"))
+        assert(s.jobs.is_empty())
+    }
+}
+
+test "an account moves one step among the shown ones and hidden ones keep their place" {
+    let full: Vec<str> = ["a", "hidden", "b", "c"]
+    let shown: Vec<str> = ["a", "b", "c"]
+    assert(listed(moved(full, shown, "b", -1)) == "b;hidden;a;c;")
+    assert(listed(moved(full, shown, "c", 1)) == "a;hidden;b;c;")
+    assert(listed(moved(full, shown, "zz", 1)) == "a;hidden;b;c;")
+}
+
+test "a refused name stays in its dialog, and one that went through closes it" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        start_create(mut s, mut d, ACC, "Work")
+        s.draft = "a/b"
+        name_done(mut s, mut d)
+        assert(!s.name_bad.is_empty() && !s.ops.busy())
+        s.on(.TypedName { text: "Old" }, mut d)
+        assert(s.name_bad.is_empty())
+        name_done(mut s, mut d)
+        op_answer(mut s, mut d, "creds:change", .Ok(creds()))
+        op_answer(mut s, mut d, "op:server", .Err(.Refused { code: 0, message: "CREATE Work/Old failed: no response: [ALREADYEXISTS]" }))
+        assert(s.name_bad == d.words.t("errors.folderExists") && s.naming is .Some(_))
+        name_done(mut s, mut d)
+        op_answer(mut s, mut d, "creds:change", .Ok(creds()))
+        op_answer(mut s, mut d, "op:server", .Ok("{}"))
+        assert(s.naming is .None)
+    }
+}
+
+/// An Outlook account: its folders have ids.
+priv fn outlook() -> State {
+    let s = a_state()
+    let boxes: Vec<Mailbox> = []
+    for b in s.loaded.boxes_of(ACC) { let one = b.clone(); one.graph = "id:${b.path}"; boxes.push(one) }
+    boxes.push(Mailbox { path: "Trash/Gone/Deep", name: "Deep", delim: "/", graph: "id:Trash/Gone/Deep" })
+    s.loaded.boxes.insert("a1", move boxes)
+    s
+}
+priv fn graph_creds() -> str { "{\"credentials\":{\"a1\":\"{\\\"oauth2AccessToken\\\":\\\"made up\\\"}\"}}" }
+priv fn sent(mut d: frame.Desk) -> str {
+    let out = ""
+    for o in d.take() { if o is .Call { method, params, .. } { if method.name().starts_with("graph_") { out.push("${method.name()} $params") } } }
+    out
+}
+
+test "an Outlook folder is changed by its id" {
+    provide { std.sys.Host } {
+        let s = outlook()
+        let d = a_desk()?
+        start_create(mut s, mut d, ACC, "Work")
+        s.draft = "Café"
+        name_done(mut s, mut d)
+        op_answer(mut s, mut d, "creds:change", .Ok(graph_creds()))
+        assert(sent(mut d) == "graph_create_folder {\"accessToken\":\"made up\",\"displayName\":\"Café\",\"parentFolderId\":\"id:Work\"}")
+        op_answer(mut s, mut d, "op:server", .Ok("{}"))
+        s.target_account = ACC
+        s.target_path = "Work/Old"
+        start_delete(mut s, mut d, .Trash)
+        op_answer(mut s, mut d, "creds:change", .Ok(graph_creds()))
+        assert(sent(mut d) == "graph_move_folder {\"accessToken\":\"made up\",\"folderId\":\"id:Work/Old\",\"destinationId\":\"deleteditems\"}")
+    }
+}
+
+test "an Outlook folder in the Trash goes after the ones inside it" {
+    provide { std.sys.Host } {
+        let s = outlook()
+        let d = a_desk()?
+        s.target_account = ACC
+        s.target_path = "Trash/Gone"
+        start_delete(mut s, mut d, .Forever)
+        op_answer(mut s, mut d, "creds:change", .Ok(graph_creds()))
+        assert(sent(mut d).contains("id:Trash/Gone/Deep"))
+        op_answer(mut s, mut d, "op:server", .Ok("null"))
+        op_answer(mut s, mut d, "creds:change", .Ok(graph_creds()))
+        assert(sent(mut d).contains("\"id:Trash/Gone\""))
+        op_answer(mut s, mut d, "op:server", .Ok("null"))
+        assert(!s.ops.busy())
+    }
+}
+
+test "another account's folder is only pinned and colored, and an import holds back what would pull a folder away" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        s.target_account = ACC
+        s.target_path = "Work/Old"
+        let all = folder_entries(s, d)
+        assert(all.len() == 5 && !all[3].off)
+        s.note_import(true, std.json.Value.parse("{\"accountId\":\"a1\",\"active\":true}")?)
+        assert(folder_entries(s, d)[3].off)
+        s.note_import(true, std.json.Value.parse("{\"accountId\":\"a1\",\"active\":false}")?)
+        assert(!folder_entries(s, d)[3].off)
+        d.accounts.push(frame.Account { id: "b2", email: "two@example.com", name: "Two" })
+        s.active = "b2"
+        let few = folder_entries(s, d)
+        assert(few.len() == 1 && few[0].id == "pin")
+    }
+}
+
+test "a refused delete of a folder on this computer says why in today's words" {
+    provide { std.sys.Host } {
+        let d = a_desk()?
+        assert(why_local(d.words, .Refused { code: 0, message: "E_BIN_CAPTURE: /home/x" }) == d.words.t("errors.E_BIN_CAPTURE"))
+        assert(why_local(d.words, .Lost) == d.words.t("errors.localFolderDeleteFailed"))
+    }
+}
+
+test "a new account's folders are listed from the server, and read again after that; who only reads asks no server" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        let _ = d.logins.insert(ACC.clone(), "{\"id\":\"a1\"}")
+        s.hear(.Fresh, mut d)
+        assert(called(mut d).contains("mailboxes.load "))
+        s.hear(.Answer { tag: "op:reload:$ACC", result: .Ok("{}") }, mut d)
+        assert(called(mut d) == "load_mailbox_cache list_local_folders ")
+        d.read_only = true
+        s.hear(.Fresh, mut d)
+        assert(!called(mut d).contains("mailboxes.load "))
+    }
+}
+test "a rename goes from the old name to the new one" {
+    provide { std.sys.Host } {
+        let s = a_state()
+        let d = a_desk()?
+        start_rename(mut s, mut d, ACC, "Work/Old")
+        s.draft = "New"
+        name_done(mut s, mut d)
+        let _ = d.take()
+        op_answer(mut s, mut d, "creds:change", .Ok(creds()))
+        let asked = ""
+        for o in d.take() { if o is .Call { method, params, .. } { if method.name() == "imap_rename_mailbox" { asked = params.clone() } } }
+        assert(asked.contains("\"from\":\"Work/Old\"") && asked.contains("\"to\":\"Work/New\""))
+    }
+}

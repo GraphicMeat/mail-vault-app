@@ -1,0 +1,191 @@
+/// Mails joined into conversations, and the rows of the list: today's `utils/emailParser.js` (`buildThreads`), `useThreadedDisplay`
+/// and `dateBuckets.js`. Free of drawing. Mail is named by its place in the list of letters.
+namespace maillist
+
+pub struct Thread {
+    /// The Message-ID of its first mail, or a name made of the key.
+    pub id: str
+    /// Oldest first.
+    pub mails: Vec<u64>
+    /// Without its "Re:"; "" when it has none.
+    pub subject: str
+    /// The newest mail's time.
+    pub at: i64
+}
+
+/// One subject joins two conversations only within this time.
+const NEAR_MS: i64 = 30 * 24 * 3600 * 1000
+
+/// A set of ids joined one by one.
+struct Joined { ids: std.Map<str, u64>, parent: Vec<u64>, below: Vec<bool>, mail: Vec<Option<u64>>, name: Vec<str> }
+fn Joined.add(mut j: Joined, id: str) -> u64 {
+    if j.ids.get_cloned_str(id) is .Some(n) { return n }
+    let n = j.parent.len()
+    let _ = j.ids.insert(id.clone(), n)
+    j.parent.push(n)
+    j.below.push(false)
+    j.mail.push(.None)
+    j.name.push(id.clone())
+    n
+}
+fn Joined.root(mut j: Joined, at: u64) -> u64 {
+    let root = at
+    while j.parent[root] != root { root = j.parent[root] }
+    let cur = at
+    while j.parent[cur] != root { let next = j.parent[cur]; j.parent[cur] = root; cur = next }
+    root
+}
+fn Joined.join(mut j: Joined, a: u64, b: u64) {
+    let (x, y) = (j.root(a), j.root(b))
+    if x != y { j.parent[y] = x }
+}
+
+/// The conversations among these mails, in no order that means something.
+pub fn threads(all: [Letter], pool: [u64]) -> Vec<Thread> {
+    let j = Joined { ids: std.Map.with_capacity<str, u64>(pool.len()), parent: [], below: [], mail: [], name: [] }
+    // Each mail's oldest named ancestor, and whether it names any.
+    let first: Vec<u64> = Vec.with_capacity<u64>(pool.len())
+    let alone: Vec<bool> = Vec.with_capacity<bool>(pool.len())
+    for at in pool {
+        let l = all[at]
+        let own = bare_id(l.id())
+        let own = if own.is_empty() { "uid-${l.name}" } else { own }
+        let chain: Vec<str> = []
+        if l.mail.references is .Some(refs) { for r in refs { if r != own && !chain.contains(r) { chain.push(r.clone()) } } }
+        if l.mail.parent is .Some(p) { for w in p.split(" ") { let id = bare_id(w); if !id.is_empty() && id != own && !chain.contains(id) { chain.push(id) } } }
+        alone.push(chain.is_empty())
+        chain.push(own)
+        let top = j.add(chain[0])
+        first.push(top)
+        let n = top
+        for i in 1..chain.len() {
+            n = j.add(chain[i])
+            j.below[n] = true
+            j.join(top, n)
+        }
+        if j.mail[n] is .None { j.mail[n] = .Some(at) }
+    }
+    // A conversation is named after the one id nobody calls an answer; ties go to the oldest mail, then to the smaller id.
+    let named: Vec<Option<u64>> = [.None for _ in 0..j.parent.len()]
+    for strict in [true, false] {
+        for n in 0..j.parent.len() {
+            let root = j.root(n)
+            if strict && j.below[n] { continue }
+            if !strict && named[root] is .Some(best) && !j.below[best] { continue }
+            let better = match named[root] { .None => true, .Some(best) => {
+                let (a, b) = (age(all, j.mail[n]), age(all, j.mail[best]))
+                a < b || (a == b && j.name[n] < j.name[best])
+            } }
+            if better { named[root] = .Some(n) }
+        }
+    }
+    let groups: Vec<(u64, Vec<u64>, bool)> = []
+    let group_of: Vec<Option<u64>> = [.None for _ in 0..j.parent.len()]
+    for i in 0..pool.len() {
+        let root = j.root(first[i])
+        if group_of[root] is .Some(g) { groups[g].1.push(pool[i]); groups[g].2 = false }
+        else {
+            group_of[root] = .Some(groups.len())
+            groups.push((root, [pool[i]], alone[i]))
+        }
+    }
+    // By subject: only a single answer that names no mail, and only to mail near it in time.
+    let out: Vec<Thread> = []
+    let orphans: Vec<(str, u64)> = []
+    let by_subject: std.Map<str, Vec<u64>> = std.Map.new<str, Vec<u64>>()
+    for (root, mails, lonely) in move groups {
+        let id = if named[root] is .Some(n) { j.name[n].clone() } else { j.name[root].clone() }
+        if lonely && mails.len() == 1 && reply_like(all[mails[0]].subject()) { orphans.push((id, mails[0])); continue }
+        out.push(Thread { id, mails: move mails, subject: "", at: 0 })
+    }
+    // Only the subjects that are looked for: to note them all costs more than the rest together.
+    for (_, at) in orphans { let _ = by_subject.insert(subject_key(all[at]), []) }
+    if !orphans.is_empty() { for t in 0..out.len() { note_subject(mut by_subject, all[out[t].mails[0]], t) } }
+    orphans.sort_by_key(|o| all[o.1].at)
+    for (id, at) in move orphans {
+        let best: Option<u64> = .None
+        let gap = NEAR_MS + 1
+        if by_subject.get_view_str(subject_key(all[at])) is .Some(places) {
+            for t in places { for m in out[t].mails {
+                let away = std.num.max(all[m].at - all[at].at, all[at].at - all[m].at)
+                if away < gap { gap = away; best = .Some(t) }
+            } }
+        }
+        if best is .Some(t) { out[t].mails.push(at) } else {
+            note_subject(mut by_subject, all[at], out.len())
+            out.push(Thread { id, mails: [at], subject: "", at: 0 })
+        }
+    }
+    for t in mut out {
+        t.mails.sort_by_key(|m| all[m].at)
+        t.subject = bare_subject(all[t.mails[0]].subject())
+        t.at = all[t.mails[t.mails.len() - 1]].at
+    }
+    out
+}
+fn age(all: [Letter], mail: Option<u64>) -> i64 { if mail is .Some(m) { all[m].at } else { std.i64.MAX } }
+fn subject_key(l: Letter) -> str { "${l.key.account}\n${bare_subject(l.subject())}" }
+fn note_subject(mut by: std.Map<str, Vec<u64>>, l: Letter, at: u64) {
+    let key = subject_key(l)
+    let .Some(had) = by.get_cloned_str(key) else { return }
+    had.push(at)
+    let _ = by.insert(key, had)
+}
+
+/// What one line of the list is.
+pub enum Line {
+    Mail { at: u64 }
+    Talk { at: u64 }
+    /// A mail of the unfolded conversation over it.
+    Member { at: u64, talk: u64 }
+    Sender { at: u64 }
+    Topic { sender: u64, at: u64 }
+    SenderMail { at: u64, sender: u64, topic: u64 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Unfold { Never, Flat, Members { newest_first: bool } }
+
+/// The conversations that have a mail on show, newest first, each followed by its mails where it is unfolded.
+pub fn lines(all: [Letter], talks: [Thread], shown: std.Set<u64>, open: [str], how: Unfold) -> Vec<Line> {
+    let order: Vec<u64> = [t for t in 0..talks.len() if any_of(talks[t].mails, shown)]
+    order.sort_by_key(|t| 0 - talks[t].at)
+    let out: Vec<Line> = Vec.with_capacity<Line>(order.len())
+    for t in order {
+        let mails = talks[t].mails
+        if mails.len() == 1 { out.push(.Mail { at: mails[0] }); continue }
+        out.push(.Talk { at: t })
+        let .Members { newest_first } = how else { continue }
+        if !among(open, talks[t].id) { continue }
+        for i in 0..mails.len() {
+            let m = mails[if newest_first { mails.len() - 1 - i } else { i }]
+            if all[m].sent || shown.contains(m) { out.push(.Member { at: m, talk: t }) }
+        }
+    }
+    out
+}
+/// The mails a conversation's row stands for: never the copies out of Sent, unless there is nothing else.
+pub fn members(all: [Letter], t: Thread) -> Vec<u64> {
+    let own: Vec<u64> = [m for m in t.mails if !all[m].sent]
+    if own.is_empty() { t.mails.clone() } else { own }
+}
+
+/// A month of the list: its first line and how many lines it has.
+@derive(Copy, Eq, Show)
+pub struct Month { pub month: i64, pub first: u64, pub rows: u64 }
+/// Newest first. A mail without a date, or out of order, counts to the month it stands in.
+pub fn months(all: [Letter], talks: [Thread], list: [Line], offset: i64) -> Vec<Month> {
+    let out: Vec<Month> = []
+    let leading: u64 = 0
+    for i in 0..list.len() {
+        let at = match list[i] { .Mail { at } => all[at].at, .Talk { at } => talks[at].at, _ => continue }
+        let last = out.len()
+        if month_of(at, offset) is .Some(m) {
+            if last == 0 || m < out[last - 1].month { out.push(Month { month: m, first: if last == 0 { 0 } else { i }, rows: if last == 0 { leading } else { 0 } }) }
+        }
+        let last = out.len()
+        if last > 0 { out[last - 1].rows += 1 } else { leading += 1 }
+    }
+    out
+}
+fn any_of(mails: [u64], shown: std.Set<u64>) -> bool { for m in mails { if shown.contains(m) { return true } }; false }

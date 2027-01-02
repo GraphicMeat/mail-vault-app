@@ -1,0 +1,362 @@
+/// Saved views: the word boxes (today's `queryGroups.js`), a view made from a search (`viewDefFromSearch.js`)
+/// and the editor's form.
+namespace find
+
+pub const MAX_FREE_VIEWS: u64 = 3
+
+// ---- Word boxes: OR between boxes, AND inside one ----
+
+fn clean(word: str) -> str {
+    let bare = std.text.replace(std.text.replace(word, "(", " "), ")", " ")
+    let parts: Vec<str> = []
+    for p in std.text.split(bare, " ") { if std.text.trim(p) != "" { parts.push(std.text.trim(p).clone()) } }
+    join(parts, " ")
+}
+fn words_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for piece in std.text.split(std.text.replace(text, ",", "&&"), "&&") {
+        let w = clean(piece.clone())
+        if w != "" && !out.contains(w) { out.push(move w) }
+    }
+    out
+}
+fn has_operator(text: str) -> bool { std.text.contains(text, "&&") || std.text.contains(text, "||") }
+fn tidy(move groups: Vec<Vec<str>>) -> Vec<Vec<str>> {
+    let kept: Vec<Vec<str>> = []
+    for g in move groups { if !g.is_empty() { kept.push(move g) } }
+    if kept.is_empty() { kept.push([]) }
+    kept
+}
+pub fn parse_groups(query: str) -> Vec<Vec<str>> {
+    let text = std.text.trim(query).clone()
+    // Saved before groups existed: the spaces were the ANDs.
+    if !has_operator(text) {
+        let one: Vec<str> = []
+        for p in std.text.split(text, " ") {
+            let w = std.text.trim(p).clone()
+            if w != "" && !one.contains(w) { one.push(move w) }
+        }
+        return [move one]
+    }
+    let groups: Vec<Vec<str>> = []
+    for part in std.text.split(text, "||") { groups.push(words_of(part.clone())) }
+    tidy(move groups)
+}
+/// A sender filter: without operators it is one name, spaces and commas and all.
+pub fn parse_sender_groups(text: str) -> Vec<Vec<str>> {
+    if has_operator(text) { return parse_groups(text) }
+    let name = std.text.trim(text).clone()
+    if name == "" { [[]] } else { [[move name]] }
+}
+pub fn serialize_groups(groups: Vec<Vec<str>>) -> str {
+    let parts: Vec<str> = []
+    for i in 0..groups.len() { if !groups[i].is_empty() { parts.push(join(groups[i], " && ")) } }
+    join(parts, " || ")
+}
+/// One phrase alone carries a trailing `||`, or it would be read back as separate words.
+pub fn serialize_query(groups: Vec<Vec<str>>) -> str {
+    let text = serialize_groups(groups)
+    if !has_operator(text) && std.text.contains(text, " ") { "$text ||" } else { text }
+}
+/// Typed text joins the last box; each `||` in it starts a new one.
+pub fn add_typed(groups: Vec<Vec<str>>, text: str) -> Vec<Vec<str>> {
+    let out = copy_groups(groups)
+    let first = true
+    for part in std.text.split(text, "||") {
+        let words = words_of(part.clone())
+        if first {
+            let last = out.len() - 1
+            for w in move words { if !out[last].contains(w) { out[last].push(move w) } }
+            first = false
+        } else { out.push(move words) }
+    }
+    out
+}
+pub fn copy_groups(of: Vec<Vec<str>>) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    for i in 0..of.len() { out.push(of[i].clone()) }
+    if out.is_empty() { out.push([]) }
+    out
+}
+/// The OR adds an empty box, never a second one.
+pub fn add_group(mut groups: Vec<Vec<str>>) {
+    if groups.is_empty() || !groups[groups.len() - 1].is_empty() { groups.push([]) }
+}
+pub fn remove_word(groups: Vec<Vec<str>>, g: u64, i: u64) -> Vec<Vec<str>> {
+    let next = copy_groups(groups)
+    if g >= next.len() || i >= next[g].len() { return next }
+    let _ = next[g].remove(i) catch { _ => "" }
+    if next.len() > 1 && next[g].is_empty() { return tidy(move next) }
+    next
+}
+pub fn remove_group(groups: Vec<Vec<str>>, g: u64) -> Vec<Vec<str>> {
+    let next = copy_groups(groups)
+    if g < next.len() { let _ = next.remove(g) catch { _ => [] } }
+    tidy(move next)
+}
+/// Backspace in an empty field: the last word goes, else the empty box an OR left.
+pub fn remove_last(groups: Vec<Vec<str>>) -> Vec<Vec<str>> {
+    let g = groups.len() - 1
+    if !groups[g].is_empty() { remove_word(groups, g, groups[g].len() - 1) } else { remove_group(groups, g) }
+}
+
+/// What is carried over the boxes: a word (`i` its place), or the OR (-1).
+@derive(Copy, Eq, Show)
+pub struct Item { pub g: u64, pub i: i64 }
+/// Where it is let go: a box, before its word `i` (-1 for its end), or the OR for a box of its own.
+@derive(Copy, Eq, Show)
+pub enum Target { Box { g: u64, i: i64 }, New }
+/// The OR let go on a word splits its box there; a word on the OR gets a box of its own.
+pub fn drop_item(groups: Vec<Vec<str>>, item: Item, to: Target) -> Vec<Vec<str>> {
+    let next = copy_groups(groups)
+    if item.i < 0 {
+        if to is .Box { g, i } && i > 0 && g < next.len() {
+            let out: Vec<Vec<str>> = []
+            for at in 0..next.len() {
+                if at != g { out.push(next[at].clone()); continue }
+                let (one, two): (Vec<str>, Vec<str>) = ([], [])
+                for k in 0..next[at].len() { if k < i.to_u64() { one.push(next[at][k].clone()) } else { two.push(next[at][k].clone()) } }
+                out.push(move one)
+                out.push(move two)
+            }
+            return out
+        }
+        add_group(mut next)
+        return next
+    }
+    let (from, k) = (item.g, item.i.to_u64())
+    if from >= next.len() || k >= next[from].len() { return next }
+    let word = next[from][k].clone()
+    match to {
+        .New => { next[from] = without(next[from], k); next.push([move word]) }
+        .Box { g, i } => {
+            if g >= next.len() || g == from && (i < 0 || i == item.i) { return next }
+            if g == from {
+                let out: Vec<str> = []
+                for n in 0..next[g].len() { if n == i.to_u64() { out.push(word.clone()) }; if n != k { out.push(next[g][n].clone()) } }
+                next[g] = move out
+            } else {
+                next[from] = without(next[from], k)
+                if !next[g].contains(word) {
+                    let out: Vec<str> = []
+                    for n in 0..next[g].len() { if n.to_i64() == i { out.push(word.clone()) }; out.push(next[g][n].clone()) }
+                    if i < 0 || i >= next[g].len().to_i64() { out.push(move word) }
+                    next[g] = move out
+                }
+            }
+        }
+    }
+    tidy(move next)
+}
+fn without(of: Vec<str>, k: u64) -> Vec<str> { let out: Vec<str> = []; for n in 0..of.len() { if n != k { out.push(of[n].clone()) } }; out }
+
+// ---- The editor ----
+
+/// Any, yes, no.
+@derive(Copy, Eq, Show)
+pub enum Tri { Any, Yes, No }
+fn tri_of(v: std.json.Value) -> Tri { match v { .Bool(b) => if b { .Yes } else { .No }, _ => .Any } }
+fn tri_json(t: Tri) -> str { match t { .Any => "null", .Yes => "true", .No => "false" } }
+
+/// What a custom field must hold: `op` is, isNot, isSet, isEmpty, before or after.
+pub struct FieldFilter { pub id: str, pub op: str = "is", pub value: str = "" }
+pub fn valueless(op: str) -> bool { op == "isSet" || op == "isEmpty" }
+
+/// A view's parts as the editor holds them. `keys` and `held` carry what was stored, so the parts this
+/// form doesn't offer survive an edit.
+pub struct Form {
+    pub id: str = ""
+    pub name: str = ""
+    pub icon: str = "tag"
+    pub builtin: str = ""
+    pub position: i64 = 0
+    pub groups: Vec<Vec<str>> = []
+    pub word: str = ""
+    pub senders: Vec<Vec<str>> = []
+    pub sender: str = ""
+    pub to: str = ""
+    pub exclude_to: str = ""
+    pub unread: Tri = .Any
+    pub starred: Tri = .Any
+    pub answered: Tri = .Any
+    pub attachments: bool = false
+    pub to_me: bool = false
+    pub not_from_me: bool = false
+    pub accounts: Vec<str> = []
+    /// A calendar range name, a number of days, or "" for any time.
+    pub within: str = ""
+    pub date_from: str = ""
+    pub date_to: str = ""
+    pub tags: Vec<str> = []
+    pub group: str = ""
+    pub sort: str = "date"
+    pub direction: str = "desc"
+    pub timeline: bool = false
+    /// What a saved search or the reader's builder put in; here it can only be taken out.
+    pub subject: str = ""
+    pub terms: Vec<str> = []
+    /// Allowed senders, blocked senders, blocked recipients.
+    pub rules: Vec<Vec<str>> = [[], [], []]
+    pub kept_out: Vec<str> = []
+    pub fields: Vec<FieldFilter> = []
+    /// A day as it is typed, until it is one.
+    pub from_typed: str = ""
+    pub to_typed: str = ""
+    pub keys: Vec<str> = []
+    pub held: std.Map<str, str> = std.Map.new()
+}
+fn str_of(v: std.json.Value) -> str { match v.as_str() { .Some(s) => s.clone(), .None => "" } }
+fn strings(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..v.len() { out.push(str_of(v.at(i) ?? .Null)) }
+    out
+}
+fn day_of_value(v: std.json.Value) -> str {
+    let Some(secs) = v.as_f64() else { return "" }
+    let whole = secs.to_i64()
+    day_text(whole / 86400)
+}
+/// A view as `views.list` gives it.
+pub fn form_of(view: std.json.Value) -> Form {
+    let def = at_key(view, "def")
+    let keys: Vec<str> = []
+    let held: std.Map<str, str> = std.Map.new()
+    if def is .Object { keys: names, .. } {
+        for i in 0..names.len() {
+            let key = names.get(i).clone()
+            held.insert(key.clone(), at_key(def, key).encode())
+            keys.push(move key)
+        }
+    }
+    let days = at_key(def, "withinDays")
+    let within = if !at_key(def, "range").is_null() { str_of(at_key(def, "range")) } else if days.is_null() { "" } else { days.encode() }
+    let word = at_key(view, "icon")
+    Form {
+        id: str_of(at_key(view, "id")), name: str_of(at_key(view, "name"))
+        icon: if word.is_null() { "tag" } else { str_of(word) }
+        builtin: str_of(at_key(view, "builtin"))
+        position: (at_key(view, "position").as_f64() ?? 0.0).to_i64()
+        groups: parse_groups(str_of(at_key(def, "query"))), senders: parse_sender_groups(str_of(at_key(def, "sender")))
+        to: str_of(at_key(def, "to")), exclude_to: str_of(at_key(def, "excludeTo"))
+        unread: tri_of(at_key(def, "unread")), starred: tri_of(at_key(def, "starred")), answered: tri_of(at_key(def, "answered"))
+        attachments: at_key(def, "hasAttachments").as_bool() ?? false
+        to_me: at_key(def, "toMe").as_bool() ?? false, not_from_me: at_key(def, "notFromMe").as_bool() ?? false
+        accounts: strings(at_key(def, "accounts")), within
+        date_from: day_of_value(at_key(def, "dateFrom")), date_to: day_of_value(at_key(def, "dateTo"))
+        tags: strings(at_key(def, "tags")), group: str_of(at_key(def, "group"))
+        sort: if at_key(def, "sort").is_null() { "date" } else { str_of(at_key(def, "sort")) }
+        direction: if at_key(def, "direction").is_null() { "desc" } else { str_of(at_key(def, "direction")) }
+        timeline: at_key(def, "showTimeline").as_bool() ?? false
+        subject: str_of(at_key(def, "subject")), terms: strings(at_key(def, "excludeTerms")), kept_out: strings(at_key(def, "excludeMessages"))
+        rules: [strings(at_key(def, "senders")), strings(at_key(def, "excludeSenders")), strings(at_key(def, "excludeRecipients"))]
+        fields: field_filters(at_key(def, "fields"))
+        keys, held
+    }
+}
+fn field_filters(v: std.json.Value) -> Vec<FieldFilter> {
+    let out: Vec<FieldFilter> = []
+    for i in 0..v.len() { let one = v.at(i) ?? .Null; let op = str_of(at_key(one, "op")); out.push(FieldFilter { id: str_of(at_key(one, "fieldId")), op: if op == "" { "is" } else { op }, value: str_of(at_key(one, "value")) }) }
+    out
+}
+pub fn Form.filter_of(f: Form, id: str) -> FieldFilter { for x in f.fields { if x.id == id { return x.clone() } }; FieldFilter { id: id.clone() } }
+pub fn Form.set_filter(mut f: Form, move to: FieldFilter) {
+    for i in 0..f.fields.len() { if f.fields[i].id == to.id { f.fields[i] = move to; return } }
+    f.fields.push(move to)
+}
+const RULE_KEYS: [str; 3] = ["senders", "excludeSenders", "excludeRecipients"]
+fn Form.put(mut f: Form, key: str, move value: str) {
+    if !f.keys.contains(key) { f.keys.push(key.clone()) }
+    f.held.insert(key.clone(), move value)
+}
+/// The definition the form says now, over what was stored. Typed but not added words count.
+pub fn Form.def_json(f: Form) -> str {
+    let out = Form { keys: f.keys.clone() }
+    for i in 0..f.keys.len() {
+        let key = f.keys[i].clone()
+        let value = f.held.get(key) ?? "null"
+        out.held.insert(move key, value.clone())
+    }
+    let calendar: Vec<str> = ["today", "thisWeek", "thisMonth", "thisYear", "lastMonth", "lastWeek", "yesterday", "lastYear"]
+    let named = calendar.contains(f.within)
+    out.put("accounts", json_list(f.accounts))
+    out.put("query", std.json.encode(serialize_query(add_typed(f.groups, f.word))))
+    out.put("sender", quoted_or_null(serialize_groups(add_typed(f.senders, f.sender))))
+    out.put("unread", tri_json(f.unread))
+    out.put("starred", tri_json(f.starred))
+    out.put("answered", tri_json(f.answered))
+    out.put("hasAttachments", "${f.attachments}")
+    out.put("toMe", "${f.to_me}")
+    out.put("notFromMe", "${f.not_from_me}")
+    if f.keys.contains("to") || std.text.trim(f.to) != "" { out.put("to", quoted_or_null(std.text.trim(f.to).clone())) }
+    if f.keys.contains("excludeTo") || std.text.trim(f.exclude_to) != "" { out.put("excludeTo", quoted_or_null(std.text.trim(f.exclude_to).clone())) }
+    out.put("range", if named { std.json.encode(f.within) } else { "null" })
+    out.put("withinDays", if f.within != "" && !named { f.within.clone() } else { "null" })
+    out.put("dateFrom", if f.within != "" { "null" } else { epoch(f.date_from, false) })
+    out.put("dateTo", if f.within != "" { "null" } else { epoch(f.date_to, false) })
+    out.put("tags", json_list(f.tags))
+    out.put("group", quoted_or_null(f.group))
+    out.put("sort", std.json.encode(f.sort))
+    out.put("direction", std.json.encode(f.direction))
+    out.put("showTimeline", "${f.timeline}")
+    if f.keys.contains("subject") { out.put("subject", quoted_or_null(f.subject)) }
+    if f.keys.contains("excludeTerms") { out.put("excludeTerms", json_list(f.terms)) }
+    for i in 0..3u64 { if f.keys.contains(RULE_KEYS[i]) { out.put(RULE_KEYS[i], json_list(f.rules[i])) } }
+    if f.keys.contains("excludeMessages") { out.put("excludeMessages", json_list(f.kept_out)) }
+    // A field nobody filled in is no filter; set and empty are filters without a value.
+    let filters: Vec<str> = []
+    for x in f.fields {
+        if valueless(x.op) { filters.push("{\"fieldId\":${std.json.encode(x.id)},\"op\":${std.json.encode(x.op)}}") }
+        else if x.value != "" { filters.push("{\"fieldId\":${std.json.encode(x.id)},\"op\":${std.json.encode(x.op)},\"value\":${std.json.encode(x.value)}}") }
+    }
+    out.put("fields", "[${join(filters, ",")}]")
+    let parts: Vec<str> = []
+    for i in 0..out.keys.len() {
+        let value = out.held.get(out.keys[i]) ?? "null"
+        parts.push("${std.json.encode(out.keys[i])}:$value")
+    }
+    "{${join(parts, ",")}}"
+}
+/// The view as `views.save` takes it.
+pub fn Form.view_json(f: Form) -> str {
+    let builtin = quoted_or_null(f.builtin)
+    "{\"id\":${std.json.encode(f.id)},\"name\":${quoted_or_null(std.text.trim(f.name).clone())},\"icon\":${std.json.encode(f.icon)},\"position\":${f.position},\"builtin\":$builtin,\"def\":${f.def_json()}}"
+}
+/// A starter carries no name of its own; a view someone made needs one.
+pub fn Form.can_save(f: Form) -> bool { std.text.trim(f.name) != "" || f.builtin != "" }
+/// A part that changed: its name, and for a phrase what it was and is.
+pub struct Change { pub label: str, pub phrase: bool = false, pub before: str = "", pub after: str = "" }
+const PARTS: [(str, str); 24] = [
+    ("query", "views.filter.query"), ("sender", "views.filter.sender"), ("subject", "compose.subject"), ("to", "views.filter.recipient"), ("excludeTo", "views.filter.notRecipient"), ("excludeTerms", "views.filter.query")
+    ("unread", "views.filter.unread"), ("starred", "views.filter.starred"), ("answered", "views.filter.answered"), ("hasAttachments", "views.filter.attachments"), ("toMe", "views.filter.toMe"), ("notFromMe", "views.filter.notFromMe")
+    ("accounts", "views.filter.accounts"), ("range", "views.filter.within"), ("withinDays", "views.filter.within"), ("dateFrom", "views.filter.within"), ("dateTo", "views.filter.within"), ("tags", "views.filter.tags")
+    ("senders", "views.senderRules.title"), ("fields", "views.filter.fields"), ("group", "views.filter.group"), ("sort", "views.filter.sort"), ("direction", "views.filter.direction"), ("showTimeline", "views.showTimeline")
+]
+/// What leaving would lose: how this form differs from how it opened. Words typed and not added count.
+pub fn Form.changes(f: Form, opened: Form) -> Vec<Change> {
+    let out: Vec<Change> = []
+    let (name, was) = (std.text.trim(f.name).clone(), std.text.trim(opened.name).clone())
+    if name != was { out.push(Change { label: "views.name", phrase: true, before: was, after: name }) }
+    if f.icon != opened.icon { out.push(Change { label: "views.icon" }) }
+    let (now, then) = (jv(f.def_json()), jv(opened.def_json()))
+    for (key, label) in PARTS {
+        let (a, b) = (at_key(now, key), at_key(then, key))
+        let differs = a.encode() != b.encode()
+        if key == "senders" { for more in ["excludeSenders", "excludeRecipients", "excludeMessages"] { if at_key(now, more).encode() != at_key(then, more).encode() { differs = true } } }
+        if !differs { continue }
+        if key == "query" || key == "sender" { out.push(Change { label: label.clone(), phrase: true, before: str_of(b), after: str_of(a) }); continue }
+        let told = false
+        for x in out { if x.label == label && !x.phrase { told = true } }
+        if !told { out.push(Change { label: label.clone() }) }
+    }
+    out
+}
+
+/// Views a person made: every view but the starters.
+pub fn user_views(views: Vec<client.SavedView>) -> u64 {
+    let n: u64 = 0
+    for i in 0..views.len() {
+        let starter = match views[i].builtin { .Some(b) => b != "", .None => false }
+        if !starter { n += 1 }
+    }
+    n
+}

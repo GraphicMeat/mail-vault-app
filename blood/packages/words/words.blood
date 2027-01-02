@@ -1,0 +1,267 @@
+/// MailVault's nine languages: its catalogs, `t()` with today's plural and `{{name}}` rules, marked
+/// parts of a sentence, and which language to start in.
+namespace words
+
+@derive(Copy, Eq)
+pub enum Lang { En, Es, Fr, It, De, PtBr, Ja, Ko, ZhHans }
+
+/// In the order Settings lists them.
+pub const LANGS: [Lang; 9] = [.En, .Es, .Fr, .It, .De, .PtBr, .Ja, .Ko, .ZhHans]
+priv const CODES: [str; 9] = ["en", "es", "fr", "it", "de", "pt-BR", "ja", "ko", "zh-Hans"]
+priv const NATIVE: [str; 9] = ["English", "Español", "Français", "Italiano", "Deutsch", "Português (Brasil)", "日本語", "한국어", "简体中文"]
+priv const ENGLISH: [str; 9] = ["English", "Spanish", "French", "Italian", "German", "Portuguese (Brazil)", "Japanese", "Korean", "Chinese (Simplified)"]
+priv const FLAGS: [str; 9] = ["🇬🇧", "🇪🇸", "🇫🇷", "🇮🇹", "🇩🇪", "🇧🇷", "🇯🇵", "🇰🇷", "🇨🇳"]
+
+pub fn Lang.index(l: Lang) -> u64 {
+    match l { .En => 0, .Es => 1, .Fr => 2, .It => 3, .De => 4, .PtBr => 5, .Ja => 6, .Ko => 7, .ZhHans => 8 }
+}
+/// The code of its catalog file, and what Settings saves.
+pub fn Lang.code(l: Lang) -> str { CODES[l.index()] }
+pub fn Lang.native_name(l: Lang) -> str { NATIVE[l.index()] }
+pub fn Lang.english_name(l: Lang) -> str { ENGLISH[l.index()] }
+pub fn Lang.flag(l: Lang) -> str { FLAGS[l.index()] }
+
+pub fn Lang.of(code: str) -> Option<Lang> {
+    for i in 0..CODES.len() { if CODES[i] == code { return .Some(LANGS[i]) } }
+    .None
+}
+
+/// The first of the computer's languages there is a catalog for (`pt-*` reads Brazilian, `zh-*`
+/// Simplified), else English. `pickLocale` of today's phone.
+pub fn pick(languages: [str]) -> Lang {
+    for tag in languages {
+        let base = tag_parts(tag).0
+        if base == "pt" { return .PtBr }
+        if base == "zh" { return .ZhHans }
+        if Lang.of(base) is .Some(l) { return l }
+    }
+    .En
+}
+
+/// The saved setting when it is one of the nine, else the computer's list. An empty list gives
+/// today's desktop, which starts in English until a language is picked.
+pub fn choose(saved: str, computer: [str]) -> Lang { Lang.of(saved) ?? pick(computer) }
+
+/// The list `defaults read -g AppleLanguages` prints.
+pub fn from_apple(output: str) -> Vec<str> {
+    let list: Vec<str> = []
+    for line in output.split("\n") {
+        let tag = line.trim().replace("\"", "").replace(",", "")
+        if !tag.is_empty() && tag != "(" && tag != ")" { list.push(tag) }
+    }
+    list
+}
+
+/// The computer's languages, best first. Reads only: macOS's own list, else the variables a Linux
+/// session sets.
+pub fn computer_languages() -> Vec<str> needs { std.sys.Env, std.sys.Process } {
+    let apple = std.sys.Command { program: "/usr/bin/defaults", args: ["read", "-g", "AppleLanguages"], cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: 2_000_000_000 }
+    let output = try { std.sys.Process.run(apple)?.stdout } catch { _ => "" }
+    let list = from_apple(output)
+    if !list.is_empty() { return list }
+    for name in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        let value = std.sys.Env.var(name) ?? ""
+        for tag in value.split(":") { if !tag.is_empty() { list.push(tag.clone()) } }
+    }
+    list
+}
+
+/// What fills a `{{name}}`. Only a `.Count` named `count` picks a plural form.
+pub enum Var {
+    Text(str)
+    Count(i64)
+}
+
+/// The CLDR category of a whole number, as `Intl.PluralRules` picks it in the nine languages.
+pub fn plural(l: Lang, count: i64) -> str {
+    let n = if count < 0 { 0 - count } else { count }
+    let million = n != 0 && n % 1000000 == 0
+    match l {
+        .En | .De => if n == 1 { "one" } else { "other" },
+        .Es | .It => if n == 1 { "one" } else if million { "many" } else { "other" },
+        .Fr | .PtBr => if n <= 1 { "one" } else if million { "many" } else { "other" },
+        .Ja | .Ko | .ZhHans => "other",
+    }
+}
+
+pub enum LoadError {
+    Read { path: str }
+    Damaged { path: str }
+}
+
+priv fn read_json<T: std.Json>(path: str) -> T needs { std.sys.Fs } fails { LoadError } {
+    let text = std.sys.Fs.read_text(path) catch { _ => fail .Read { path: path.clone() } }
+    std.json.decode<T>(text) catch { _ => fail .Damaged { path: path.clone() } }
+}
+
+priv fn catalog(dir: str, l: Lang) -> std.Map<str, str> needs { std.sys.Fs } fails { LoadError } {
+    read_json<std.Map<str, str>>("$dir/words/${l.code()}.json")?
+}
+
+/// The language on screen: its catalog, English behind it, and how it writes dates and numbers.
+pub struct Words {
+    pub lang: Lang,
+    priv english: std.Map<str, str>,
+    /// Empty while the language is English.
+    priv chosen: std.Map<str, str>,
+    priv written: Written,
+    priv system: str,
+}
+
+/// Reads English and `lang` from the program's assets folder `dir`. `system` is the computer's
+/// first language tag ("" when unknown): English dates follow its region.
+pub fn Words.load(dir: str, lang: Lang, system: str = "") -> Words needs { std.sys.Fs } fails { LoadError } {
+    let english = catalog(dir, .En)?
+    let chosen: std.Map<str, str> = std.Map.new<str, str>()
+    if !(lang is .En) { chosen = catalog(dir, lang)? }
+    let written = read_written(dir, lang, system)?
+    Words { lang, english, chosen, written, system: system.clone() }
+}
+
+/// Changes the language in place. On a failure nothing changes.
+pub fn Words.switch(mut w: Words, dir: str, lang: Lang) needs { std.sys.Fs } fails { LoadError } {
+    let chosen: std.Map<str, str> = std.Map.new<str, str>()
+    if !(lang is .En) { chosen = catalog(dir, lang)? }
+    let written = read_written(dir, lang, w.system)?
+    w.chosen = chosen
+    w.written = written
+    w.lang = lang
+}
+
+/// The computer's language as a browser names it ("en-GB"); the app's where the computer's is unknown.
+pub fn Words.tag(w: Words) -> str {
+    let (language, script, area) = tag_parts(w.system)
+    if language.is_empty() || language == "c" || language == "posix" { return w.lang.code() }
+    std.text.join([part.clone() for part in [language, script, area] if !part.is_empty()], "-")
+}
+
+/// The chosen language's string for `key`, else English's.
+priv fn Words.find(w: Words, key: str) -> Option<view str> {
+    if w.chosen.get_view_str(key) is .Some(s) { return .Some(s) }
+    w.english.get_view_str(key)
+}
+
+/// The string for `key` before its slots are filled: with a count, the plural form, then
+/// `_other`, each from the language before English. A key in neither comes back as itself.
+fn Words.lookup(w: Words, key: str, count: Option<i64>) -> str {
+    if count is .Some(n) {
+        if w.find("${key}_${plural(w.lang, n)}") is .Some(s) { return s.to_owned() }
+        if w.find("${key}_other") is .Some(s) { return s.to_owned() }
+    }
+    if w.find(key) is .Some(s) { return s.to_owned() }
+    key.clone()
+}
+
+pub fn Words.t(w: Words, key: str) -> str { w.lookup(key, .None) }
+
+/// `t(key, vars)`.
+pub fn Words.tv(w: Words, key: str, vars: [(str, Var)]) -> str {
+    let count: Option<i64> = .None
+    for (name, value) in vars {
+        if name == "count" && value is .Count(n) { count = .Some(n) }
+    }
+    fill(w.lookup(key, count), vars)
+}
+
+priv fn word_byte(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+}
+
+/// Puts each var where `{{name}}` stands. A name nobody gave stays as it is.
+pub fn fill(template: str, vars: [(str, Var)]) -> str {
+    let bytes = std.bytes.of_str(template)
+    let out = ""
+    let done: u64 = 0
+    let i: u64 = 0
+    while i + 4 < bytes.len() {
+        if bytes[i] != 123 || bytes[i + 1] != 123 { i += 1; continue }
+        let end = i + 2
+        while end < bytes.len() && word_byte(bytes[end]) { end += 1 }
+        if end == i + 2 || end + 1 >= bytes.len() || bytes[end] != 125 || bytes[end + 1] != 125 { i += 1; continue }
+        let name: view str = template[i + 2..end]
+        for (key, value) in vars {
+            if key == name {
+                out.push(template[done..i])
+                match value {
+                    .Text(s) => out.push(s),
+                    .Count(n) => out.push("$n"),
+                }
+                done = end + 2
+                break
+            }
+        }
+        i = end + 2
+    }
+    if done == 0 { return template.clone() }
+    out.push(template[done..template.len()])
+    out
+}
+
+/// What a marked part of a sentence is. `Slot` is for the caller's own element.
+@derive(Copy, Eq)
+pub enum Mark { Plain, Bold, Link, Slot }
+
+/// One stretch of a sentence in one look. `slot` is the number of the `<0>…</0>` it came from.
+pub struct Run {
+    pub text: str,
+    pub mark: Mark,
+    pub slot: Option<u64>,
+}
+
+/// Splits `<0>…</0>` out of a sentence, as `T.jsx` does: slot N looks like `marks[N]`, plain when
+/// there is none. Tags do not nest; one without its end stays as text.
+pub fn runs(text: str, marks: [Mark]) -> Vec<Run> {
+    let bytes = std.bytes.of_str(text)
+    let out: Vec<Run> = []
+    let done: u64 = 0
+    let i: u64 = 0
+    while i + 2 < bytes.len() {
+        if bytes[i] != 60 || bytes[i + 1] < 48 || bytes[i + 1] > 57 || bytes[i + 2] != 62 { i += 1; continue }
+        // The first `</N>` with the same digit ends it.
+        let end = i + 3
+        while end + 4 <= bytes.len() && !(bytes[end] == 60 && bytes[end + 1] == 47 && bytes[end + 2] == bytes[i + 1] && bytes[end + 3] == 62) { end += 1 }
+        if end + 4 > bytes.len() { i += 1; continue }
+        if i > done { out.push(Run { text: text[done..i].clone(), mark: .Plain, slot: .None }) }
+        let slot = (bytes[i + 1] - 48).to_u64()
+        let mark: Mark = if slot < marks.len() { marks[slot] } else { .Plain }
+        out.push(Run { text: text[i + 3..end].clone(), mark, slot: .Some(slot) })
+        done = end + 4
+        i = done
+    }
+    if done < text.len() { out.push(Run { text: text[done..text.len()].clone(), mark: .Plain, slot: .None }) }
+    out
+}
+
+/// A sentence with marked parts, ready to draw.
+pub fn Words.rich(w: Words, key: str, vars: [(str, Var)], marks: [Mark]) -> Vec<Run> {
+    runs(w.tv(key, vars), marks)
+}
+
+/// A language tag or a POSIX locale name as (language, script, region).
+fn tag_parts(tag: str) -> (str, str, str) {
+    let clean = tag.replace("_", "-")
+    let language = ""
+    let script = ""
+    let area = ""
+    let first = true
+    for piece in clean.split("-") {
+        // "de_DE.UTF-8" and "ca_ES@valencia" end their last part early.
+        let part = piece[0..cut(piece)].clone()
+        if first {
+            language = std.text.ascii_lower_str(part)
+            first = false
+        } else if part.len() == 4 && script.is_empty() && area.is_empty() {
+            script = part.clone()
+        } else if (part.len() == 2 || part.len() == 3) && area.is_empty() {
+            area = std.text.ascii_upper_str(part)
+        }
+        if part.len() < piece.len() { break }
+    }
+    (language, script, area)
+}
+
+priv fn cut(piece: str) -> u64 {
+    let bytes = std.bytes.of_str(piece)
+    for i in 0..bytes.len() { if bytes[i] == 46 || bytes[i] == 64 { return i } }
+    bytes.len()
+}

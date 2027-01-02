@@ -1,0 +1,103 @@
+/// Ported from today's emailParser.threading, .groupBySender, .rowRange and dateBuckets tests.
+namespace maillist
+
+const DAY: i64 = 86_400_000
+fn letter(uid: u64, id: str, subject: str, at: i64, refs: str = "", parent: str = "", account: str = "a") -> Letter fails { std.json.Bad } {
+    let text = "{\"uid\":$uid,\"messageId\":${std.json.encode(id)},\"subject\":${std.json.encode(subject)},\"references\":${std.json.encode(refs)},\"inReplyTo\":${std.json.encode(parent)},\"from\":{\"name\":\"\",\"address\":\"forms@example.com\"},\"to\":[{\"address\":\"me@example.com\"}]}"
+    let l = letter_of(std.json.decode<Raw>(text)?, account, "INBOX")
+    l.at = at * DAY
+    l
+}
+/// Each conversation's mails by uid, the newest conversation first.
+fn sets(all: [Letter]) -> Vec<str> {
+    let t = threads(all, [i for i in 0..all.len()])
+    t.sort_by_key(|x| 0 - x.at)
+    [std.text.join(["${all[m].key.uid}" for m in x.mails], "+") for x in t]
+}
+
+test "automatic mail with the same subject stays apart" {
+    assert sets([letter(1, "<a@x>", "Digest", 1)?, letter(2, "<b@x>", "Digest", 2)?]) == ["2", "1"]
+    assert sets([letter(1, "", "", 1)?, letter(2, "", "", 2)?]) == ["2", "1"]
+}
+test "an answer that names no mail joins the mail with its subject, if it is near" {
+    assert sets([letter(1, "<a@x>", "Plans", 1)?, letter(2, "", "Re: Plans", 3)?]) == ["1+2"]
+    assert sets([letter(1, "<a@x>", "Contract", 1000)?, letter(2, "", "Fw: contract", 1)?]) == ["1", "2"]
+    assert sets([letter(1, "", "Re: Plans", 1)?, letter(2, "", "Re: Plans", 90)?]) == ["2", "1"]
+    assert sets([letter(1, "", "Plans", 1)?, letter(2, "", "Re: Plans", 2, "", "", "b")?]) == ["2", "1"]
+    assert sets([letter(1, "<a@x>", "Plans", 1)?, letter(2, "<b@x>", "Plans", 60)?, letter(3, "", "Re: Plans", 59)?]) == ["3+2", "1"]
+}
+test "references join whatever the subject" { assert sets([letter(1, "<a@x>", "One", 1)?, letter(2, "<b@x>", "Other", 2, "<a@x>")?]) == ["1+2"] }
+test "an answer to an answer to an answer is one conversation, named after its first mail" {
+    let all = [letter(3, "<c@x>", "Re: Hi", 3, "<b@x>", "<b@x>")?, letter(1, "<a@x>", "Hi", 1)?, letter(2, "<b@x>", "Re: Hi", 2, "<a@x>", "<a@x>")?]
+    assert sets(all) == ["1+2+3"]
+    assert threads(all, [0, 1, 2])[0].id == "a@x" && threads(all, [2, 0, 1])[0].id == "a@x"
+}
+test "the mail between may be missing" { assert sets([letter(1, "<a@x>", "Hi", 1)?, letter(3, "<c@x>", "Re: Hi", 3, "<a@x> <b@x>")?, letter(4, "<d@x>", "Re: Hi", 4, "", "<b@x>")?]) == ["1+3+4"] }
+test "mails that name each other in a circle end" { assert sets([letter(1, "<a@x>", "Hi", 1, "", "<b@x>")?, letter(2, "<b@x>", "Hi", 2, "", "<a@x>")?]) == ["1+2"] }
+test "brackets and folded headers make no difference" {
+    assert sets([letter(1, "a@x", "Hi", 1)?, letter(2, "<b@x>", "Re: Hi", 2, "<a@x>\r\n\t<c@x>")?]) == ["1+2"]
+    assert sets([letter(1, "<a@x>", "One", 1, "<r1@x>")?, letter(2, "<b@x>", "Two", 2, "<r2@x>")?]) == ["2", "1"]
+}
+test "mail without an id is told apart by folder" {
+    let (a, b) = (letter(7, "", "One", 1)?, letter(7, "", "Two", 2)?)
+    b.key.mailbox = "Sent"; b.name = name_of(b.key); b.sent = true
+    assert sets([a, b]) == ["7", "7"]
+}
+test "prefixes of a subject go, however many" {
+    assert bare_subject("Re: Fwd: RE[2]: Fw:  Plans ") == "Plans" && bare_subject("Regards") == "Regards" && bare_subject("Re:") == ""
+    assert reply_like("fwd: x") && !reply_like("Report: x")
+}
+test "a row stands for its own folder's mail, not for the copies out of Sent" {
+    let all = [letter(1, "<a@x>", "Hi", 1)?, letter(2, "<b@x>", "Re: Hi", 2, "<a@x>")?]
+    all[1].sent = true
+    let t = threads(all, [0, 1])
+    assert members(all, t[0]) == [0]
+    all[0].sent = true
+    assert members(all, t[0]) == [0, 1]
+}
+test "lines: newest conversation first, its mails under it when unfolded" {
+    let all = [letter(1, "<a@x>", "Hi", 1)?, letter(2, "<b@x>", "Re: Hi", 5, "<a@x>")?, letter(3, "<c@x>", "Alone", 3)?]
+    let t = threads(all, [0, 1, 2])
+    let shown = std.Set.new<u64>()
+    for i in 0..3u64 { let _ = shown.insert(i) }
+    assert lines_told(all, t, shown, [], .Members { newest_first: false }) == "talk(2) mail2 "
+    assert lines_told(all, t, shown, ["a@x"], .Members { newest_first: false }) == "talk(2) member0 member1 mail2 "
+    assert lines_told(all, t, shown, ["a@x"], .Members { newest_first: true }) == "talk(2) member1 member0 mail2 "
+    assert lines_told(all, t, shown, ["a@x"], .Never) == "talk(2) mail2 "
+}
+fn lines_told(all: [Letter], t: [Thread], shown: std.Set<u64>, open: [str], how: Unfold) -> str {
+    let out = ""
+    for l in lines(all, t, shown, open, how) {
+        let one = match l { .Mail { at } => "mail$at ", .Talk { at } => "talk(${t[at].mails.len()}) ", .Member { at, .. } => "member$at ", _ => "?" }
+        out = "$out$one"
+    }
+    out
+}
+test "months run down the list; what has no date counts to the month it stands in" {
+    let all = [letter(1, "<a@x>", "One", 0)?, letter(2, "<b@x>", "Two", 20_000)?, letter(3, "<c@x>", "Three", 19_999)?, letter(4, "<d@x>", "Four", 19_900)?]
+    let list: Vec<Line> = [.Mail { at: 0 }, .Mail { at: 1 }, .Mail { at: 2 }, .Mail { at: 3 }]
+    let m = months(all, [], list, 0)
+    assert m.len() == 2 && m[0].first == 0 && m[0].rows == 3 && m[1].first == 3 && m[1].rows == 1
+}
+test "by sender: yours counts to whom you wrote, and each conversation is a topic" {
+    let all = [letter(1, "<a@x>", "Hi", 1)?, letter(2, "<b@x>", "Hi", 2)?, letter(3, "<c@x>", "Re: Hi", 3, "<b@x>")?]
+    all[2].mail.from = .Some(client.Person { name: .Some("Me"), address: .Some("M.E+list@gmail.com") })
+    all[2].to = [client.Person { name: .Some("Forms"), address: .Some("forms@example.com") }]
+    let s = senders(all, [0, 1, 2], [identity("me@gmail.com")], |m| m == 0)
+    assert s.len() == 1 && s[0].topics.len() == 2 && s[0].count == 3 && s[0].unread == 1 && s[0].topics[0].id == "b@x" && s[0].topics[1].id == "a@x"
+    assert sender_lines(s, "forms@example.com", ["b@x"]).len() == 5 && sender_lines(s, "", []).len() == 1
+}
+test "a page with a row that can't be read keeps the others" {
+    let p = page_of(std.json.encode("{\"emails\":[{\"uid\":1},{\"uid\":\"x\"},{\"uid\":3,\"to\":null}],\"totalEmails\":9,\"totalCached\":3}"))
+    assert p.mails.len() == 2 && p.bad == 1 && p.total == 9 && p.cached == 3 && p.found
+    assert !page_of("null").found && page_of("[]").found
+}
+test "names and previews as a row shows them" {
+    assert clean_preview("Tom &amp; Ann\n  say\u{200b} hi&nbsp;") == "Tom & Ann say hi"
+    assert shown_name(client.Person { name: .Some("\"Ann Lee\""), address: .Some("ann@example.com") }) == "Ann Lee"
+    assert shown_name(client.Person { name: .Some("ann@example.com"), address: .Some("ann.lee@example.com") }) == "ann.lee"
+    assert outgoing("[Gmail]/Sent Mail", "") && !outgoing("Sentinel", "") && outgoing("X", "\\Drafts") && outgoing("INBOX.Sent", "")
+}
+test "dates: both forms mail comes with" {
+    assert ms_of("2026-12-30T11:15:00.065Z") == 1798629300065 && ms_of("Wed, 30 Dec 2026 13:15:00 +0200") == 1798629300000 && ms_of("soon") == 0
+}

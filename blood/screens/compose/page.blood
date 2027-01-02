@@ -1,0 +1,290 @@
+/// The editor's page in its web view (packages/editorpage), the page of the original beside it, and files that come in.
+namespace compose
+
+/// The program reads it once. A packed program has it in its assets: see README, "Wanted from the base".
+const PAGE: str = "packages/editorpage/dist/editor.html"
+const PAGE_TOO: str = "assets/editor.html"
+/// The ids the page repeats: the words after a change, and those that Send waits for.
+const KEEP_ID: u64 = 1
+const SEND_ID: u64 = 2
+const DEATHS: u64 = 3
+
+/// The editor's web view of a window; the one after it is the original's.
+pub fn State.slot(_s: State, no: u64) -> u32 { frame.Who.Compose.slots() + ((no % 50) * 2).to_u32() }
+
+fn State.eval(mut s: State, n: u64, js: str, mut d: frame.Desk) { if s.windows[n].page { d.web(.Eval { slot: s.slot(s.windows[n].no), js: js.clone() }) } }
+
+/// Starts the page of a window, unless it runs already.
+fn State.open_page(mut s: State, n: u64, mut d: frame.Desk) {
+    let no = s.windows[n].no
+    if s.windows[n].page || s.page == "" { return }
+    d.web(.Open { slot: s.slot(no), flags: 2, w: 860.0, h: 300.0, ground: d.c.bg })
+    d.web(.Load { slot: s.slot(no), html: s.page.clone() })
+    s.show_original(n, mut d)
+}
+/// To the other window. A page can't change windows: it ends here, and a new one gets the words there.
+fn State.cross(mut s: State, n: u64, mut d: frame.Desk) {
+    s.shut_popup()
+    s.windows[n].crosses = false
+    s.close_page(s.windows[n].no, mut d)
+    s.windows[n].page = false
+    s.windows[n].inside = !s.windows[n].inside
+    s.open_page(n, mut d)
+}
+fn State.close_page(mut s: State, no: u64, mut d: frame.Desk) { let slot = s.slot(no); d.web(.Close { slot }); d.web(.Close { slot: slot + 1 }) }
+
+fn theme(d: frame.Desk) -> str {
+    let c = d.c
+    "editor.theme({scheme:'${if d.dark() { "dark" } else { "light" }}',bg:'${looks.hex(c.bg)}',text:'${looks.hex(c.ink)}',textMuted:'${looks.hex(c.muted)}',border:'${looks.hex(c.line)}',accent:'${looks.hex(c.ring)}',surfaceHover:'${looks.hex(c.hover)}',danger:'${looks.hex(c.danger)}'})"
+}
+/// What the page's own menus say, in the app's words.
+const PAGE_WORDS: [str; 17] = ["editor.slash.label", "editor.slash.emoji", "editor.slash.emojiHint", "editor.slash.bulletList", "editor.slash.bulletListHint", "editor.slash.numberedList", "editor.slash.numberedListHint", "editor.slash.quote", "editor.slash.quoteHint", "editor.slash.codeBlock", "editor.slash.codeBlockHint", "editor.slash.divider", "editor.slash.dividerHint", "editor.link.open", "editor.link.edit", "editor.link.remove", "editor.link.removeWithText"]
+fn page_words(d: frame.Desk) -> str {
+    let out = ""
+    for key in PAGE_WORDS { if out != "" { out.push(",") }; out.push("${std.json.encode(key)}:${std.json.encode(d.words.t(key))}") }
+    "editor.run('words',{$out})"
+}
+/// Hands the page the words as they are here.
+fn State.set_page(mut s: State, n: u64, mut d: frame.Desk) { let html = std.json.encode(s.windows[n].html); s.eval(n, "editor.set($html)", mut d) }
+
+fn State.heard_page(mut s: State, slot: u32, text: str, mut d: frame.Desk) {
+    let at_n: Option<u64> = .None
+    for i in 0..s.windows.len() { if s.slot(s.windows[i].no) == slot { at_n = .Some(i) } else if s.slot(s.windows[i].no) + 1 == slot { s.heard_original(i, text, mut d); return } }
+    let n = at_n ?? return
+    let v = std.json.Value.parse(text) ?? .Null
+    if text_at(v, "kind") == "link" { d.orders.push(.Link { url: text_at(v, "url") }); return }
+    // Its process died: a new page gets the words as they are here, and what it was asked is asked no more.
+    if text_at(v, "kind") == "gone" { s.windows[n].page = false; s.windows[n].behind = false; s.windows[n].more = false
+        s.windows[n].deaths += 1
+        if s.windows[n].crosses { s.cross(n, mut d); return }
+        // One that dies each time would be loaded for ever: Retry loads it once more.
+        if s.windows[n].deaths > DEATHS { s.windows[n].error = d.words.t("compose.preparationUnavailable"); s.windows[n].again = true } else { s.open_page(n, mut d) }
+        // The words that were typed last are gone with it.
+        if s.windows[n].keeping { s.not_kept(n, mut d) }
+        return
+    }
+    if text_at(v, "kind") != "message" { return }
+    // The body is JSON, or text that holds it.
+    let b = at(v, "body")
+    if b.as_str() is .Some(inner) { b = std.json.Value.parse(inner) ?? .Null }
+    match text_at(b, "type") {
+        "ready" => {
+            s.windows[n].page = true
+            s.eval(n, theme(d), mut d)
+            s.eval(n, page_words(d), mut d)
+            s.eval(n, "editor.run('placeholder',{text:${std.json.encode(d.words.t("compose.writeMessage"))}})", mut d)
+            s.eval(n, "editor.run('spellcheck',{on:${d.flag("spellcheckEnabled", true)}})", mut d)
+            s.set_page(n, mut d)
+            let answer = s.windows[n].mode == .Reply || s.windows[n].mode == .ReplyAll
+            if answer { d.web(.Focus { slot, on: true }) }
+            s.eval(n, if answer { "editor.run('caretToBody')" } else { "editor.run('caretToBody',{focus:false})" }, mut d)
+            let waiting = std.mem.replace(mut s.windows[n].insert, "")
+            if waiting != "" { s.eval(n, waiting, mut d) }
+        }
+        "change" => {
+            s.windows[n].touch("body")
+            s.windows[n].error = ""
+            s.windows[n].deaths = 0
+            // One question at a time: the answer to the last one asks again if more came meanwhile.
+            if s.windows[n].behind { s.windows[n].more = true } else { s.windows[n].behind = true; s.eval(n, "editor.get($KEEP_ID)", mut d) }
+            if s.check(s.windows[n].no) is .Some(c) { if s.windows[n].going == .No { s.checks[c].drop() } }
+        }
+        "html" => s.take_words(n, count_at(b, "id"), text_at(b, "html"), mut d)
+        "state" => s.windows[n].state = b
+        // The card over a link, in the page.
+        "open" => { let to = text_at(b, "href"); let low = lower(to); if low.starts_with("https:") || low.starts_with("http:") || low.starts_with("mailto:") { d.orders.push(.Link { url: to }) } }
+        "editLink" => { s.shut_popup(); s.open_popup(n, .Link, mut d); s.link = (text_at(b, "text"), text_at(b, "href")) }
+        "escape" => s.in_window(n, .Beside, mut d)
+        _ => {}
+    }
+}
+fn State.take_words(mut s: State, n: u64, id: u64, html: str, mut d: frame.Desk) {
+    // Once it is checked the words are fixed: what is sent is what was checked.
+    if s.windows[n].going == .Checked || s.windows[n].going == .Files { return }
+    let new = html != s.windows[n].html
+    s.windows[n].html = html.clone()
+    if id == KEEP_ID {
+        s.windows[n].behind = false
+        if s.windows[n].more { s.windows[n].more = false; s.windows[n].behind = true; s.eval(n, "editor.get($KEEP_ID)", mut d) }
+    }
+    if new { s.touch_draft(n, mut d) }
+    if s.windows[n].crosses && !s.windows[n].behind { s.cross(n, mut d) }
+    if s.windows[n].keeping && !s.windows[n].behind { let no = s.windows[n].no; s.save(n, mut d); s.draft_moved(no, mut d); return }
+    if id == SEND_ID && s.windows[n].going == .Words { s.check_words(n, mut d) }
+}
+fn State.touch_draft(mut s: State, n: u64, mut d: frame.Desk) {
+    let outs: Vec<Out> = []
+    if s.draft(s.windows[n].no) is .Some(i) { s.drafts[i].touched(mut outs) }
+    put(mut d, move outs)
+}
+
+/// The bar over the text. The web view gets the keyboard back first, as the press took it.
+fn State.tool(mut s: State, n: u64, name: str, mut d: frame.Desk) {
+    if !s.windows[n].page { return }
+    d.web(.Focus { slot: s.slot(s.windows[n].no), on: true })
+    s.eval(n, "editor.run(${std.json.encode(name)})", mut d)
+}
+fn State.link_done(mut s: State, n: u64, mut d: frame.Desk) {
+    let (text, to) = (s.link.0.clone(), s.link.1.clone())
+    s.shut_popup()
+    d.web(.Focus { slot: s.slot(s.windows[n].no), on: true })
+    s.eval(n, if trim(to) == "" { "editor.run('unlink')" } else { "editor.run('link',{href:${std.json.encode(trim(to))}${if text != "" { field("text", text) } else { "" }}})" }, mut d)
+}
+
+/// Puts words into the page in one step, so that one Undo takes them out again.
+/// `place`: "caret", "end" of what the person wrote, or "own", in place of it. The signature stays, and so do pictures.
+fn insertion(html: str, place: str) -> str { "editor.run('insert',{html:${std.json.encode(html)},at:'$place'})" }
+/// Where the signature begins: `<p></p><p>--</p>`, or its line alone.
+pub fn signature_at(html: str) -> u64 {
+    for mark in ["<p></p><p>--</p>", "<p><br></p><p>--</p>", "<p>--</p>"] { if index_of(html, mark) is .Some(i) { return i } }
+    html.len()
+}
+fn State.put_in(mut s: State, n: u64, html: str, place: str, mut d: frame.Desk) {
+    if s.windows[n].page {
+        d.web(.Focus { slot: s.slot(s.windows[n].no), on: true })
+        s.eval(n, insertion(html, place), mut d)
+        return
+    }
+    // No page, no caret: at the end of what was written.
+    let old = s.windows[n].html.clone()
+    let i = signature_at(old)
+    s.windows[n].html = "${if place == "own" { "" } else { old[0..i].clone() }}$html${old[i..old.len()]}"
+    s.changed(n, mut d)
+}
+
+// ---- Templates ----
+
+pub fn prefs(d: frame.Desk) -> words.DatePrefs {
+    let time = d.text("timeFormat", "auto")
+    words.DatePrefs { date: d.text("dateFormat", "auto"), custom: d.text("customDateFormat", ""), time: if time == "24h" || time == "24" { .H24 } else if time == "12h" || time == "12" { .H12 } else { .Auto } }
+}
+fn State.insert_template(mut s: State, n: u64, which: u64, mut d: frame.Desk) {
+    s.shut_popup()
+    let all = templates(d)
+    if which >= all.len() { return }
+    let o = own_of(d, s.windows[n].account)
+    let (name, address) = first_person(s.windows[n].to) ?? ("", "")
+    let filling = Filling { name, address, mine: o.sender_name(s.windows[n].sends_as(o)), date: d.words.date_only(d.now, d.now, prefs(d), true) }
+    s.put_in(n, to_html(filled(all[which].body, filling)), "caret", mut d)
+}
+fn State.keep_template(mut s: State, n: u64, mut d: frame.Desk) {
+    let name = trim(s.naming ?? "")
+    if name == "" { return }
+    add_template(name, to_text(s.windows[n].html), s.id(d), mut d)
+    s.shut_popup()
+}
+
+// ---- The original ----
+
+/// Nothing in it may run or call home: the page's own policy forbids all but its styles and pictures it brings along.
+fn original_page(html: str, dark: bool, d: frame.Desk) -> str {
+    let (bg, ink): (str, str) = if dark { (looks.hex(d.c.bg), looks.hex(d.c.ink)) } else { ("#ffffff", "#1a1a1a") }
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><style>html{color-scheme:${if dark { "dark" } else { "light" }}}body{margin:16px;font:14px/1.6 -apple-system,system-ui,sans-serif;background:$bg;color:$ink;overflow-wrap:anywhere}img{max-width:100%}</style></head><body>$html</body></html>"
+}
+fn State.show_original(mut s: State, n: u64, mut d: frame.Desk) {
+    if s.windows[n].beside == "" || s.page == "" { return }
+    let slot = s.slot(s.windows[n].no) + 1
+    let dark = s.windows[n].dark ?? d.dark()
+    d.web(.Open { slot, flags: 0, w: 400.0, h: 500.0, ground: if dark { d.c.bg } else { 0xffffff } })
+    d.web(.Load { slot, html: original_page(s.windows[n].beside, dark, d) })
+}
+fn State.heard_original(mut s: State, n: u64, text: str, mut d: frame.Desk) {
+    let v = std.json.Value.parse(text) ?? .Null
+    if text_at(v, "kind") == "gone" { s.windows[n].deaths += 1; if s.windows[n].deaths <= DEATHS { s.show_original(n, mut d) }; return }
+    if text_at(v, "kind") == "link" && flag_at(v, "click") { d.orders.push(.Link { url: text_at(v, "url") }) }
+}
+
+// ---- Files ----
+
+fn State.take_files(mut s: State, tag: str, move paths: Vec<str>, mut d: frame.Desk) {
+    let drop = tag == "drop"
+    let n: u64 = if drop { s.front() ?? return } else { let (part, no, _) = cut_tag(tag); if part != "attach" { return }; s.window(no) ?? return }
+    // What is checked or sent is fixed; a drop then is for nobody.
+    if s.windows[n].going != .No || s.windows[n].keeping || s.windows[n].ready != .Yes || s.look is .Some(_) { return }
+    for p in paths {
+        // A picture that is dropped goes into the text, as in today's editor; one that is picked is a file.
+        let part = if drop && s.windows[n].page && kind_of(p).starts_with("image/") { "picture" } else { "file" }
+        s.windows[n].reading += 1
+        d.orders.push(.ReadFile { who: .Compose, tag: "$part:${s.windows[n].no}:$p", path: p.clone() })
+    }
+}
+fn State.take_file(mut s: State, tag: str, move bytes: Option<std.bytes.Bytes>, mut d: frame.Desk) {
+    let (part, no, what) = cut_tag(tag)
+    match part {
+        "zonefile" => { s.zones.take(what, bytes, mut d); s.follow_zone(mut d); s.move_rows(mut d) }
+        "left" => s.take_left(bytes, mut d)
+        "page" => {
+            if bytes is .Some(b) { s.page = (b.to_str() ?? "").clone(); if s.front() is .Some(n) { s.open_page(n, mut d) } }
+            else if what == "" { d.orders.push(.ReadFile { who: .Compose, tag: "page:0:too", path: PAGE_TOO }) }
+        }
+        "file" | "picture" => {
+            let n = s.window(no) ?? return
+            s.windows[n].reading = s.windows[n].reading.saturating_sub(1)
+            let name = what[(if last_index_of(what, "/") is .Some(i) { i + 1 } else { 0 })..what.len()].clone()
+            if bytes is .Some(b) {
+                let size = b.len()
+                if part == "picture" {
+                    d.web(.Focus { slot: s.slot(no), on: true })
+                    s.eval(n, "editor.run('image',{src:${std.json.encode("data:${kind_of(name)};base64,${std.enc.base64_str(b.view_of(), .Standard)}")},name:${std.json.encode(name)}})", mut d)
+                    // It is in the words only once the page has told them.
+                    s.windows[n].behind = true
+                    s.eval(n, "editor.get($KEEP_ID)", mut d)
+                    s.files_read(n, mut d)
+                    return
+                }
+                s.windows[n].files.push(Part { name: name.clone(), kind: kind_of(name), bytes: size, content: std.enc.base64_str(b.view_of(), .Standard) })
+                s.changed(n, mut d)
+                s.files_read(n, mut d)
+            } else { s.windows[n].then = .Nothing; s.windows[n].keeping = false; s.windows[n].going = .No; s.windows[n].error = d.words.tv("errors.composeAttachmentUnavailable", [("filename", .Text(name))]) }
+        }
+        _ => {}
+    }
+}
+/// All files are here: what the person asked for meanwhile happens now.
+fn State.files_read(mut s: State, n: u64, mut d: frame.Desk) {
+    if s.windows[n].reading > 0 { return }
+    let then = s.windows[n].then
+    s.windows[n].then = .Nothing
+    match then {
+        .Nothing => {}
+        .Send => { s.windows[n].going = .No; s.send(n, mut d) }
+        .Keep => s.keep(n, mut d)
+    }
+}
+/// What a mail program calls a file, by the end of its name.
+pub fn kind_of(name: str) -> str {
+    let end = if last_index_of(name, ".") is .Some(i) { lower(name[i + 1..name.len()].clone()) } else { "" }
+    match end.clone() {
+        "pdf" => "application/pdf", "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "svg" => "image/svg+xml", "heic" => "image/heic"
+        "txt" | "log" => "text/plain", "csv" => "text/csv", "html" | "htm" => "text/html", "ics" => "text/calendar", "vcf" => "text/vcard", "json" => "application/json", "xml" => "application/xml"
+        "zip" => "application/zip", "doc" => "application/msword", "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xls" => "application/vnd.ms-excel", "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "ppt" => "application/vnd.ms-powerpoint", "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "mp3" => "audio/mpeg", "wav" => "audio/wav", "mp4" => "video/mp4", "mov" => "video/quicktime", "eml" => "message/rfc822"
+        _ => "application/octet-stream"
+    }
+}
+
+fn written_date(d: frame.Desk, iso: str) -> str {
+    let at = iso_secs(iso) ?? return iso.clone()
+    d.words.date_time(words.When { at, offset: d.now.offset }, prefs(d))
+}
+/// "2027-01-04T10:00:00Z", with an offset or none, in seconds.
+pub fn iso_secs(iso: str) -> Option<i64> {
+    if iso.len() < 16 { return .None }
+    let minutes = read_minute(iso[0..16]) ?? return .None
+    let secs = if iso.len() >= 19 { std.num.parse_i64(iso[17..19]) ?? 0 } else { 0 }
+    let end = iso[iso.len() - 6..iso.len()]
+    let away: i64 = if (end.starts_with("+") || end.starts_with("-")) && end[3..4] == ":" { ((std.num.parse_i64(end[1..3]) ?? 0) * 60 + (std.num.parse_i64(end[4..6]) ?? 0)) * (if end.starts_with("-") { -60 } else { 60 }) } else { 0 }
+    .Some(minutes * 60 + secs - away)
+}
+/// Pictures that the body names by their Content-ID, written into it: the page loads nothing from elsewhere.
+fn with_pictures(html: str, files: std.json.Value) -> str {
+    let out = html.clone()
+    for i in 0..files.len() {
+        let f = files.at(i) ?? .Null
+        let id = bare(text_at(f, "contentId"))
+        if id != "" && text_at(f, "content") != "" { out = std.text.replace(out, "cid:$id", "data:${text_at(f, "contentType")};base64,${text_at(f, "content")}").clone() }
+    }
+    out
+}

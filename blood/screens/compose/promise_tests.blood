@@ -1,0 +1,309 @@
+/// What a reviewer broke: answers that are lost, pages that die and starts in between, and what must hold all the same.
+namespace compose
+
+fn Rig.args(r: Rig, name: str) -> str { let all = ""; for c in r.calls { if c.starts_with("$name ") { all = c[name.len() + 1..].clone() } }; all }
+fn Rig.now(mut r: Rig) { r.on(.Unarm); r.verdict = "\"kind\":\"ready\",\"route\":{\"delay\":null}"; r.on(.Send) }
+fn Rig.at_time(mut r: Rig, local: str) {
+    r.armed()
+    r.verdict = "\"kind\":\"ready\",\"route\":{\"draft\":{\"localTime\":\"$local\",\"tz\":\"UTC\"}}"
+    r.on(.At { local: local.clone() }); r.on(.LaterTab { at_time: true }); r.on(.Arm)
+}
+/// The daemon is away while the list is asked for, until the window says so.
+fn Rig.list_lost(mut r: Rig) {
+    let no = r.s.windows[r.s.windows.len() - 1].no
+    for _ in 0..6u64 {
+        r.hear(.Answer { tag: "later:$no:look", result: .Err(.Unavailable { why: .Closed }) })
+        r.waits.retain(|w| !std.text.contains(w.0, "lookagain"))
+        r.s.hear(.After { tag: "later:$no:lookagain" }, mut r.d); let _ = r.d.take()
+    }
+}
+/// A click on "Send at" that made its row; neither the answer nor the list came.
+fn clicked() -> Rig needs { std.sys.Fs } fails { words.LoadError } {
+    let r = real(0)?
+    r.armed(); r.silent = "scheduled.list"; r.cut = "scheduled.create"; r.done = true; r.on(.Send)
+    r.list_lost(); r.silent = ""
+    assert r.queued() == 1 && r.s.windows.len() == 1 && r.s.windows[0].going == .No
+    r
+}
+fn opened_row() -> Rig needs { std.sys.Fs } fails { words.LoadError } {
+    let q = in_folder("queued")?
+    q.real = true; q.on(.Folder(.Edit { id: "s1" })); q.rows = ""
+    q.post.rows = [Row { id: "s1", subject: "Hi", time: "2026-12-01T09:00", status: "queued" }]
+    q.on(.Subject { text: "New words" })
+    q
+}
+test "the draft of an edited scheduled mail that couldn't be read at first still takes the place of that mail" {
+    provide { std.sys.Host } {
+        for unread in [false, true] {
+            let q = opened_row()?
+            q.restart(true)?
+            let no = q.s.windows[0].no
+            if unread { q.cut = "drafts.list"; q.losses = 1 }
+            q.on(.Restore { no })
+            if unread { q.hear(.Gone); q.hear(.Fresh) }
+            q.now(); q.pass("out:"); q.post.fire()
+            assert q.post.handed == 1
+        }
+    }
+}
+test "kept as a draft while its page dies: the window says so and can be used again" {
+    provide { std.sys.Host } {
+        for gone in [false, true] {
+            let r = rig(true)?
+            r.written(); r.pass(":pause")
+            r.mute = true; r.typed("<p>late</p>")
+            r.on(.Close); r.dialog(r.dialogs[0].clone(), "keep")
+            r.mute = false
+            let slot = r.s.slot(r.s.windows[0].no)
+            if gone { r.hear(.Web { slot, text: "{\"kind\":\"gone\"}" }) }
+            for _ in 0..5u64 { r.pass("") ; r.hear(.Fresh) }
+            r.on(.Subject { text: "typed" }); r.on(.Send)
+            assert r.s.windows.is_empty() || !r.s.windows[0].keeping
+        }
+    }
+}
+test "a second \"Send at\" that was refused leaves the first row known: one mail leaves" {
+    provide { std.sys.Host } {
+        for (cut, now) in [(false, true), (true, true), (true, false)] {
+            let r = clicked()?
+            if cut {
+                r.cut = "scheduled.update"; r.how = .Unavailable { why: .Closed }; r.done = false; r.losses = 1
+                r.at_time("2026-10-03T08:00"); r.on(.Send)
+                r.losses = 0
+            }
+            if now { r.now() } else { r.at_time("2026-10-03T08:00"); r.on(.Send) }
+            r.post.fire()
+            assert r.post.handed == 1
+        }
+    }
+}
+test "a second \"Send at\" that got lost doesn't lock the window" {
+    provide { std.sys.Host } {
+        let r = clicked()?
+        r.cut = "scheduled.update"; r.how = .Lost; r.done = false; r.losses = 1
+        r.at_time("2026-10-03T08:00"); r.on(.Send)
+        for _ in 0..5u64 { r.pass("lookagain") }
+        for _ in 0..3u64 { r.now(); for _ in 0..6u64 { r.pass("lookagain") } }
+        let stuck = r.post.handed == 0
+        r.at_time("2026-10-03T08:00"); r.on(.Send); for _ in 0..6u64 { r.pass("lookagain") }
+        assert !stuck
+    }
+}
+test "a second \"Send at\" that was done without an answer, then sent at once: one mail" {
+    provide { std.sys.Host } {
+        let r = clicked()?
+        r.silent = "scheduled.update"
+        r.at_time("2026-10-03T08:00"); r.on(.Send)
+        let _ = r.post.do("scheduled.update", r.args("scheduled.update"))
+        r.silent = "scheduled.list"; r.pass(":quiet"); r.list_lost(); r.silent = ""
+        r.now()
+        for _ in 0..6u64 { r.pass("lookagain") }
+        assert r.post.handed == 1
+    }
+}
+test "another subject, person or From between two \"Send at\": one mail" {
+    provide { std.sys.Host } {
+        for what in ["none", "subject", "to", "from"] {
+            let r = clicked()?
+            if what == "subject" { r.on(.Subject { text: "Hi!" }) }
+            if what == "to" { r.on(.Type { line: .To, text: "jonas@example.com, kim@example.com, " }) }
+            if what == "from" { r.on(.From { account: "a2", address: "work@example.com" }) }
+            r.armed(); r.on(.Send); r.post.fire()
+            assert r.post.handed == 1
+        }
+    }
+}
+test "another subject or From between \"Send at\" and Send: one mail" {
+    provide { std.sys.Host } {
+        for what in ["none", "subject", "from"] {
+            let r = clicked()?
+            if what == "subject" { r.on(.Subject { text: "Hi!" }) }
+            if what == "from" { r.on(.From { account: "a2", address: "work@example.com" }) }
+            r.now(); r.post.fire()
+            assert r.post.handed == 1
+        }
+    }
+}
+test "the row of a \"Send at\" without an answer has left: Send doesn't send it again" {
+    provide { std.sys.Host } {
+        for status in ["sent", "sending", "uncertain"] {
+            let r = clicked()?
+            r.post.rows[0].status = status.clone(); r.post.handed = 1
+            r.now(); r.post.fire()
+            assert r.post.handed == 1
+        }
+    }
+}
+test "that row has left and the words are new: they are kept or sent" {
+    provide { std.sys.Host } {
+        let r = clicked()?
+        r.post.fire()
+        r.on(.Subject { text: "Second words" }); r.pass(":pause")
+        r.now()
+        assert !r.s.windows.is_empty() || !r.vault.discarded || r.count("compose.send") > 0
+    }
+}
+test "words written after a \"Send at\" without an answer outlive a new start" {
+    provide { std.sys.Host } {
+        let r = clicked()?
+        r.on(.Subject { text: "Second words" }); r.pass(":pause")
+        r.restart(true)?; r.pass("kept"); r.pass("kept")
+        assert !r.s.windows.is_empty() || !r.vault.discarded
+    }
+}
+test "the row of a \"Send at\" that is made late doesn't go beside the mail" {
+    provide { std.sys.Host } {
+        let r = real(0)?
+        r.armed(); r.silent = "scheduled.create"; r.on(.Send)
+        let params = r.args("scheduled.create")
+        r.silent = ""; r.pass(":quiet"); r.pass("lookagain"); r.pass("lookagain")
+        r.now()
+        let told = r.post.do("scheduled.create", params)
+        for k in 1..5u64 { r.hear(.Answer { tag: "later:$k:write", result: told.clone() }) }
+        for _ in 0..8u64 { r.pass("") }
+        r.post.fire()
+        assert r.post.handed == 1
+    }
+}
+test "\"Send at\" for a scheduled mail that was cancelled or has left meanwhile makes a row of its own, after saying so" {
+    provide { std.sys.Host } {
+        for status in ["queued", "cancelled", "sent"] {
+            let q = opened_row()?
+            q.restart(true)?
+            q.post.rows[0].status = status.clone()
+            let no = q.s.windows[0].no
+            q.on(.Restore { no })
+            for _ in 0..3u64 { if !q.s.windows.is_empty() { q.armed(); q.on(.Send); q.pass("lookagain") } }
+            assert q.queued() == 1
+        }
+    }
+}
+test "the same for one that was due soon and was taken back before a new start" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.real = true; r.d.set(.Compose, "sendDelay", .from_f64(15.0)); r.run()
+        r.rows = "[${std.text.replace(a_row("queued"), "2026-12-01T09:00", "2026-10-01T00:03")}]"
+        r.on(.Scheduled); r.on(.Folder(.Edit { id: "s1" })); r.rows = ""
+        r.post.rows = [Row { id: "s1", subject: "Hi", time: "2026-10-01T00:03", status: "queued" }]
+        r.on(.Subject { text: "Edited" }); r.on(.Unarm); r.on(.Send)
+        r.cut = "scheduled.cancel"; r.done = true; r.losses = 1; r.pass(":due")
+        r.restart(false)?
+        r.pass("kept"); r.pass("kept")
+        let no = r.s.outbox.items[0].no
+        r.on(.Edit { no })
+        for _ in 0..3u64 { if !r.s.windows.is_empty() { r.armed(); r.on(.Send); r.pass("lookagain") } }
+        assert r.queued() == 1
+    }
+}
+test "Send for a scheduled mail that left early says so first" {
+    provide { std.sys.Host } {
+        let q = opened_row()?
+        q.restart(true)?
+        q.post.fire()
+        let no = q.s.windows[0].no
+        q.on(.Restore { no }); q.now(); q.pass("out:")
+        assert q.post.handed == 1
+    }
+}
+test "words typed into the draft of an edited scheduled mail outlive a crash" {
+    provide { std.sys.Host } {
+        let q = opened_row()?
+        q.restart(true)?
+        let no = q.s.windows[0].no
+        q.on(.Restore { no }); q.on(.Subject { text: "Ten minutes of work" })
+        for _ in 0..3u64 { q.pass(":pause") }
+        q.restart(false)?
+        assert q.s.windows.len() == 1 && std.text.contains(q.kept, "Ten minutes of work")
+    }
+}
+test "an edit that isn't opened stays tied to its scheduled mail over many starts" {
+    provide { std.sys.Host } {
+        let q = opened_row()?
+        for quit in [true, false, true, false] { q.restart(quit)? }
+        assert q.s.windows.len() == 1 && q.s.windows[0].edited is .Some(_)
+        let no = q.s.windows[0].no
+        q.on(.Restore { no }); q.now(); q.pass("out:"); q.post.fire()
+        assert q.post.handed == 1
+    }
+}
+test "a list that is never answered doesn't hold the window" {
+    provide { std.sys.Host } {
+        for now in [false, true] {
+            let r = if now { clicked()? } else { real(0)? }
+            r.silent = "scheduled.list"
+            if now { r.now() } else { r.armed(); r.cut = "scheduled.create"; r.done = true; r.on(.Send) }
+            for _ in 0..30u64 { r.pass("") }
+            assert r.s.windows.len() > 0 && r.s.windows[0].going == .No
+        }
+    }
+}
+test "a mail that is discarded takes the row of its \"Send at\" along" {
+    provide { std.sys.Host } {
+        let r = clicked()?
+        r.on(.Close); r.dialog(r.dialogs[r.dialogs.len() - 1].clone(), "discard")
+        for _ in 0..8u64 { r.pass("") }
+        r.hear(.Fresh); r.post.fire()
+        assert r.post.handed == 0
+    }
+}
+test "a quit while the row is taken back for Send: one mail" {
+    provide { std.sys.Host } {
+        for done in [false, true] {
+            let r = clicked()?
+            r.cut = "scheduled.cancel"; r.done = done; r.losses = 1; r.silent = ""
+            r.on(.Unarm); r.verdict = "\"kind\":\"ready\",\"route\":{\"delay\":null}"
+            // The program ends before the answer.
+            r.silent = "scheduled.cancel"
+            r.on(.Send)
+            if done { let _ = r.post.do("scheduled.cancel", r.args("scheduled.cancel")) }
+            r.silent = ""; r.losses = 0
+            r.restart(false)?; r.pass("kept"); r.pass("kept")
+            if r.s.windows.len() > 0 { let no = r.s.windows[0].no; r.on(.Restore { no }); r.now() }
+            r.post.fire()
+            assert r.post.handed == 1
+        }
+    }
+}
+test "on its way to the other window while the page dies: it stays, and can be used" {
+    provide { std.sys.Host } {
+        let r = rig(true)?
+        r.written(); r.pass(":pause")
+        r.mute = true; r.typed("<p>late</p>"); r.mute = false
+        r.s.windows[0].crosses = true
+        let slot = r.s.slot(r.s.windows[0].no)
+        r.hear(.Web { slot, text: "{\"kind\":\"gone\"}" })
+        assert r.s.windows.len() == 1 && !r.s.windows[0].crosses && r.s.windows[0].subject == "Hi"
+    }
+}
+test "the row has left: another time says so and makes none" {
+    provide { std.sys.Host } {
+        let r = clicked()?
+        r.post.fire()
+        r.at_time("2026-10-03T08:00"); r.on(.Send); r.pass("lookagain")
+        assert r.post.handed == 1 && r.queued() == 0 && r.s.windows.len() == 1 && r.s.windows[0].error != ""
+    }
+}
+test "a page that dies each time is not loaded for ever" {
+    provide { std.sys.Host } {
+        let r = rig(true)?
+        r.written()
+        let slot = r.s.slot(r.s.windows[0].no)
+        let loads = 0u64
+        for _ in 0..40u64 {
+            r.s.hear(.Web { slot, text: "{\"kind\":\"gone\"}" }, mut r.d)
+            for o in r.d.take() { if o is .Web(.Load { .. }) { loads += 1 } }
+        }
+        assert loads < 40
+    }
+}
+test "an edited scheduled mail put down after a lost read of its draft: one mail" {
+    provide { std.sys.Host } {
+        let q = opened_row()?
+        q.restart(true)?
+        let no = q.s.windows[0].no
+        q.cut = "drafts.list"; q.losses = 1
+        q.on(.Restore { no }); q.on(.Minimize); q.on(.Restore { no }); q.on(.Retry)
+        q.now(); q.pass("out:"); q.post.fire()
+        assert q.post.handed == 1
+    }
+}

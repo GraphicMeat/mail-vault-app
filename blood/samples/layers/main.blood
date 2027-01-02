@@ -1,0 +1,70 @@
+/// A window with a button for each layer; a right click opens a menu too.
+/// Start it with the folder of fonts: `layersample <repo>/assets [state] [light|dark] [palette 0 to 8]`.
+/// With a state, such as `menu.sub`, the window shows only that one, open, where the measured one was.
+/// LAYERS_LOG=1 prints a line for each draw and for what was done.
+namespace layersample
+
+/// `ui.app.run`, with the layers settled right before each draw.
+fn show(assets: str, move g: layers.Gallery, log: bool) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+    let r = ui.app.Runner.open<ui.app.Main, layers.Say>()
+    defer r.close()
+    for (face, file) in looks.FACES { r.font(face, std.path.join(assets, file)) }
+    let opened = false
+    let asked = g.state == ""
+    let clean = true
+    defer { if !clean { r.abort_turn() } }
+    while !r.should_exit() {
+        clean = false
+        r.sh.clear()
+        r.sh.window_with(ui.app.MAIN, "Layers", ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.Size { w: 1440.0, h: 900.0 } }
+            theme: if g.dark { .Dark } else { .Light }
+        })
+        // A single state opens by itself, once.
+        if !asked { r.sh.every("open", std.time.millis(200), .Show(g.state.clone())) }
+        r.reconcile_windows()
+        if !opened { if !r.is_open(ui.app.MAIN) { clean = true; return 2u8 }; opened = true }
+        let pump = r.begin_pre_shell()
+        loop {
+            match move pump {
+                .Done => {
+                    if r.is_post_route() { break }
+                    if r.check_quit_after_step() { clean = true; return 0u8 }
+                    let quit = r.maybe_queue_quit()
+                    if !(quit is .Done) { pump = move quit; continue }
+                    r.reconcile_wakes()
+                    r.begin_post_route()
+                    pump = r.poll_and_begin_route()
+                }
+                .Draw { slot } => {
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        g.over.settle(mut lw.session.scene)
+                        g.draw(mut lw.session.scene.draft)
+                        if log { std.sys.Stdio.eprintln("${lw.session.scene.now_ns / 1_000_000} draw ${g.over.moving()}") }
+                    }
+                    pump = r.after_draw()
+                }
+                .On { slot, msg } => {
+                    if msg is .Show(_) { asked = true }
+                    if log { std.sys.Stdio.eprintln("$msg") }
+                    let sink = r.begin_on_any(slot)
+                    g.on(move msg, mut sink, |move m| m)
+                    pump = r.end_on_any(slot, move sink)
+                }
+                .ShellChange { .. } => pump = .Done
+            }
+        }
+        clean = true
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let palette = std.num.parse_u64(std.sys.Env.arg(3) ?? "8") catch { _ => { 8 } }
+        let g = layers.Gallery { state: std.sys.Env.arg(1) ?? "", dark: std.sys.Env.arg(2) == .Some("dark"), palette: std.num.min(palette, 8) }
+        show(std.sys.Env.arg(0) ?? "assets", move g, (std.sys.Env.var("LAYERS_LOG") ?? "") == "1")
+    }
+}

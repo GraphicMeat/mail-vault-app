@@ -1,0 +1,300 @@
+/// The Filters drawer: where mail lies, its folder, who sent it, and when (today's `SearchFilterFieldsView.jsx`, `SearchDateRange.jsx`).
+namespace find
+
+/// The drawer's width inside the group's pad.
+const PICKS_W: f32 = 331.0
+
+fn filters_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let f = s.filters
+    let style = v.style(ui.Style { bg: looks.paint(c.group), radius: 16.0, pad: side(16.0, 16.0, 16.0, 16.0) })
+    v.col("fields", ui.Box { style }) { mut v =>
+        line(mut v, "place", w.t("sidebar.mailSource"), c.ink, 15.0, 21.0)
+        v.spacer("g1", .Fill, looks.pt(6.0))
+        let trough = v.style(ui.Style { bg: looks.paint(c.list), radius: 12.0, pad: side(3.0, 3.0, 3.0, 3.0) })
+        v.row("places", ui.Box { h: looks.pt(48.0), gap: 3.0, style: trough }) { mut v =>
+            let of = [("all", looks.ICON_LAYERS, "search.location.all"), ("server", looks.ICON_CLOUD, "search.location.server"), ("local", looks.ICON_HARD_DRIVE, "search.location.vault")]
+            for i in 0..of.len() {
+                let (id, icon, key) = of[i]
+                let on = f.location == id
+                let rgb = if on { c.accent } else { c.ink }
+                let look = Look { corner: 10.0, w: looks.pt((PICKS_W - 12.0) / 3.0), h: looks.pt(42.0), gap: 6.0, justify: .Center }
+                if on { look.bg = .Some(c.tint) }
+                tap(mut v, id, w.t(key), look, .Location(i)) { mut v => looks.icon(mut v, "i", icon, 16.0, rgb); line(mut v, "t", w.t(key), rgb, 14.0, whole(d, 19.6)) }
+                if on { v.describe(ui.SELECTED, "") }
+            }
+        }
+        v.spacer("g2", .Fill, looks.pt(12.0))
+        folder_field(s, mut v, d)
+        v.spacer("g3", .Fill, looks.pt(11.0))
+        sender_field(s, mut v, d)
+        v.spacer("g4", .Fill, looks.pt(12.0))
+        days_field(s, mut v, d)
+        v.spacer("g5", .Fill, looks.pt(11.0))
+        v.row("flags", ui.Box { h: looks.pt(20.0), gap: 20.0, align: .Center }) { mut v =>
+            tick(mut v, d, "files", f.has_attachments, looks.ICON_PAPERCLIP, w.t("search.hasAttachments"), .Attached)
+            tick(mut v, d, "starred", f.starred, looks.ICON_STAR, w.t("search.starred"), .Starred)
+        }
+        v.spacer("g6", .Fill, looks.pt(12.0))
+        let set = f.location != "all" || f.folder != "all" || f.sender != "" || f.date_from != "" || f.date_to != "" || f.has_attachments || f.starred
+        tap(mut v, "clear", w.t("search.clearAllFilters"), Look { over: .Some(c.bg), corner: looks.CORNER, w: .Fill, h: looks.pt(32.0), justify: .Center }, .ClearFilters) { mut v => line(mut v, "t", w.t("search.clearAllFilters"), if set { c.danger } else { c.muted }, 14.0, 20.0, if set { looks.MEDIUM } else { looks.REGULAR }) }
+    }
+}
+fn tick(mut v: ui.View<Msg>, d: frame.Desk, key: str, on: bool, icon: str, label: str, move msg: Msg) {
+    let c = d.c
+    tap(mut v, key, label, Look { h: looks.pt(20.0), gap: 8.0 }, move msg) { mut v =>
+        let box = v.style(ui.Style { radius: 4.0, bg: if on { looks.paint(c.fill) } else { .Some(ui.Color.clear()) }, border_w: 1.0, border: looks.paint(if on { c.fill } else { c.strong }) })
+        v.row("box", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), align: .Center, justify: .Center, style: box }) { mut v => if on { looks.icon(mut v, "i", looks.ICON_CHECK, 12.0, 0xffffff) } }
+        looks.icon(mut v, "i", icon, 15.0, c.muted)
+        line(mut v, "t", label, c.ink, 14.0, 20.0)
+    }
+    v.describe(if on { ui.CHECKED } else { 0 }, "")
+}
+fn field_label(mut v: ui.View<Msg>, d: frame.Desk, icon: str, text: str) {
+    v.row("label", ui.Box { h: looks.pt(18.0), gap: 4.0, align: .Center }) { mut v => looks.icon(mut v, "i", icon, 15.0, d.c.muted); line(mut v, "t", text, d.c.muted, 14.0, 16.0) }
+    v.spacer("under", .Fill, looks.pt(4.0))
+}
+/// The list under a field, over what follows it.
+fn under_field(mut v: ui.View<Msg>, d: frame.Desk, n: u64, scroll: f64, wheel: |f32| -> Msg, body: |mut ui.View<Msg>, u64| -> ()) {
+    let c = d.c
+    v.col("list-at", ui.Box { h: looks.pt(0.0) }) { mut v =>
+        let over = v.style(ui.Style { overlay: true, blocks_input: false, pad: side(0.0, 0.0, 4.0) })
+        v.col("over", ui.Box { h: .Hug, style: over }) { mut v =>
+            let paper = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: 10.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.18 })
+            v.col("list", ui.Box { pad: side(5.0, 5.0, 5.0, 5.0), style: paper }) { mut v =>
+                let first = std.num.min((scroll / OFFER_H).to_u64(), n)
+                let end = std.num.min(first + (OFFERS_ROOM / OFFER_H).to_u64() + 2, n)
+                v.list("rows", ui.Box { h: looks.pt(std.num.min(n.to_f64() * OFFER_H, OFFERS_ROOM).to_f32()) }, ui.ListAt { first, end, anchor: first, top: (first.to_f64() * OFFER_H - scroll).to_f32(), sticky: .None, count: n }) { mut v => for i in first..end { v.col_ix(i, ui.Box { h: looks.pt(OFFER_H.to_f32()) }) { mut v => body(mut v, i) } } }
+            }
+            v.on_input_masked(ui.InputMask.of(.Wheel)) { move e => match e.kind { .Wheel { dy, .. } => .Send(wheel(dy)), _ => .Pass } }
+        }
+    }
+}
+fn framed(mut v: ui.View<Msg>, d: frame.Desk, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let c = d.c
+    let box = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: side(3.0, 3.0, 3.0, 3.0) })
+    v.col(key, ui.Box { min_h: 44.0, gap: 6.0, justify: .Center, style: box }) { mut v => body(mut v) }
+}
+
+fn folder_field(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let now = bare_folder(s.filters.folder)
+    let shown = now.clone()
+    for (id, label) in s.folder_choices(d) { if id == now { shown = label.clone() } }
+    v.col("folder", ui.Box {}) { mut v =>
+        field_label(mut v, d, looks.ICON_FOLDER, w.t("common.folder"))
+        framed(mut v, d, "box") { mut v =>
+            v.row("line", ui.Box { h: looks.pt(36.0), align: .Center }) { mut v =>
+            bare(mut v, "find-folder", w.t("common.folder"), shown, s.picks.folder, Entry { bg: c.bg, ink: c.ink, hint: c.ink, ring: c.accent, size: 14.0 }, ui.Style { pad: side(9.0, 9.0) }, looks.pt(PICKS_W - 31.0), 36.0, |move t| .FolderText(t))
+            v.on_input_masked(ui.InputMask.of(.Focus)) { move _e => .Send(.FolderOpen(true)) }
+            v.on_input_masked(ui.InputMask.of(.Blur)) { move _e => .Send(.FolderOpen(false)) }
+            v.on_key(.Down, ui.Mods {}, .FolderArrow(1))
+            v.on_key(.Up, ui.Mods {}, .FolderArrow(-1))
+            v.on_key(.Enter, ui.Mods {}, if s.picks.folder_open { .FolderEnter } else { .RunNow })
+            if s.picks.folder_open { v.on_key(.Escape, ui.Mods {}, .FolderOpen(false)) }
+            looks.icon(mut v, "i", looks.ICON_CHEVRON_DOWN, 16.0, c.muted)
+            }
+        }
+        let found = s.folders_found(d)
+        if s.picks.folder_open && !found.is_empty() {
+            under_field(mut v, d, found.len(), s.picks.folder_scroll, |dy| .FolderWheel(dy)) { mut v, i => option(mut v, d, i, found[i].1, "", i == s.picks.folder_at, 6.0, side(8.0, 8.0, 6.0, 6.0), 0.0, .Folder(found[i].0.clone())) }
+        } else if found.is_empty() { v.row("none", ui.Box { pad: side(12.0, 12.0, 8.0) }) { mut v => line(mut v, "t", w.t("common.noMatches"), c.muted, 13.0, whole(d, 19.5)) } }
+        if s.branchable(d) {
+            v.spacer("g", .Fill, looks.pt(6.0))
+            tick_line(mut v, d, "branch", with_branch(s.filters.folder), w.t("search.includeSubfolders"), .Branch)
+        }
+    }
+}
+fn tick_line(mut v: ui.View<Msg>, d: frame.Desk, key: str, on: bool, label: str, move msg: Msg) {
+    let c = d.c
+    tap(mut v, key, label, Look { h: looks.pt(20.0), gap: 6.0 }, move msg) { mut v =>
+        let box = v.style(ui.Style { radius: 4.0, bg: if on { looks.paint(c.fill) } else { .Some(ui.Color.clear()) }, border_w: 1.0, border: looks.paint(if on { c.fill } else { c.strong }) })
+        v.row("box", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), align: .Center, justify: .Center, style: box }) { mut v => if on { looks.icon(mut v, "i", looks.ICON_CHECK, 12.0, 0xffffff) } }
+        line(mut v, "t", label, c.muted, 14.0, 20.0)
+    }
+    v.describe(if on { ui.CHECKED } else { 0 }, "")
+}
+
+fn sender_field(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let kept = s.kept_senders()
+    v.col("sender", ui.Box {}) { mut v =>
+        field_label(mut v, d, looks.ICON_USER, w.t("search.fromSender"))
+        framed(mut v, d, "box") { mut v =>
+            let room = PICKS_W - 8.0
+            let widths: Vec<f32> = []
+            for k in kept { widths.push(std.num.min(wide(mut v, d.veil(.Email, k), 14.0, looks.REGULAR) + 47.0, room)) }
+            // What is typed has at least 120 points, and all that is left of its line.
+            widths.push(120.0)
+            for (from, to) in lines_in(widths, 6.0, room) { v.row("l$from", ui.Box { h: looks.pt(36.0), gap: 6.0, align: .Center }) { mut v => for i in from..to {
+                if i == kept.len() {
+                    bare(mut v, "find-who", w.t("search.fromSender"), if kept.is_empty() { w.t("search.emailName") } else { "" }, s.picks.who, Entry { bg: c.bg, ink: c.ink, hint: 0x9ca3af, ring: c.accent, size: 14.0 }, ui.Style { pad: side(9.0, 9.0) }, .Fill, 36.0, |move t| .WhoText(t))
+                    v.on_key(.Enter, ui.Mods {}, .WhoEnter)
+                    v.on_key(.Down, ui.Mods {}, .WhoArrow(1))
+                    v.on_key(.Up, ui.Mods {}, .WhoArrow(-1))
+                    if s.picks.who == "" { v.on_key(.Backspace, ui.Mods {}, .WhoRub) }
+                    continue
+                }
+                let name = d.veil(.Email, kept[i])
+                let chip = v.style(ui.Style { bg: looks.paint(c.tint), radius: 10.0, pad: side(10.0, 4.0) })
+                v.row_at("who", i, ui.Box { w: looks.pt(widths[i]), h: looks.pt(32.0), gap: 6.0, align: .Center, style: chip }) { mut v =>
+                    line(mut v, "t", name, c.ink, 14.0, 20.0, looks.REGULAR, .Fill)
+                    icon_tap(mut v, "x", w.tv("search.tags.remove", [("tag", .Text(name))]), looks.ICON_X, 11.0, c.muted, 27.0, 27.0, .None, 6.0, .WhoDrop(i))
+                }
+            } } }
+        }
+        let n = s.picks.found.len()
+        if n > 0 { under_field(mut v, d, n, 0.0, |_dy| .FolderWheel(0.0)) { mut v, i => option(mut v, d, i, d.veil(if s.picks.found[i].detail != "" { .Name } else { .Email }, s.picks.found[i].label), d.veil(.Email, s.picks.found[i].detail), s.picks.who_at == .Some(i), 6.0, side(8.0, 8.0, 6.0, 6.0), 0.0, .WhoPick(i)) } }
+    }
+}
+
+fn days_field(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let f = s.filters
+    v.col("days", ui.Box { pad: side(0.0, 0.0, 0.0, 4.0) }) { mut v =>
+        v.row("title", ui.Box { h: looks.pt(32.0), gap: 6.0, align: .Center }) { mut v =>
+            looks.icon(mut v, "i", looks.ICON_CALENDAR_DAYS, 16.0, c.muted)
+            line(mut v, "t", w.t("search.dateRange"), c.muted, 14.0, whole(d, 19.6), looks.REGULAR, .Fill)
+            if f.date_from != "" || f.date_to != "" { tap(mut v, "reset", w.t("common.reset"), Look { h: looks.pt(32.0) }, .ClearDates) { mut v => line(mut v, "t", w.t("common.reset"), c.accent, 14.0, whole(d, 19.6), looks.SEMIBOLD) } }
+        }
+        let sizes: Vec<f32> = []
+        let sum: f32 = 18.0
+        for (key, _) in PERIODS { let one = wide(mut v, w.t(key), 13.0, looks.MEDIUM) + 16.0; sizes.push(one); sum += one }
+        let more = (PICKS_W - sum).max(0.0) / 4.0
+        v.row("periods", ui.Box { gap: 6.0 }) { mut v => for i in 0..PERIODS.len() {
+            let (key, days) = PERIODS[i]
+            let (from, to) = period(d, days)
+            let on = f.date_from == from && f.date_to == to
+            tap(mut v, key, w.t(key), Look { bg: .Some(if on { c.fill } else { c.bg }), edge: if on { .None } else { .Some(c.line) }, over_edge: .Some(c.accent), corner: 10.0, w: looks.pt(sizes[i] + more), h: looks.pt(36.0), justify: .Center }, .Days(days)) { mut v => line(mut v, "t", w.t(key), if on { 0xffffff } else { c.ink }, 13.0, whole(d, 18.2), looks.MEDIUM) }
+            if on { v.describe(ui.SELECTED, "") }
+        } }
+        v.spacer("g", .Fill, looks.pt(10.0))
+        v.row("ends", ui.Box { gap: 6.0 }) { mut v =>
+            day_end(s, mut v, d, 1, w.t("desk.fromDate"), f.date_from)
+            day_end(s, mut v, d, 2, w.t("desk.toDate"), f.date_to)
+        }
+        if s.picks.side != 0 { v.spacer("g2", .Fill, looks.pt(8.0)); calendar(s, mut v, d) }
+    }
+}
+fn day_end(s: State, mut v: ui.View<Msg>, d: frame.Desk, which: u8, label: str, value: str) {
+    let c = d.c
+    let w = d.words
+    let on = s.picks.side == which
+    let text = if value == "" { w.t("views.within.any") } else { day_words(d, value) }
+    let box = v.style(ui.Style { radius: 12.0, border_w: 1.0, border: looks.paint(if on { c.accent } else { c.line }), hover_border: looks.paint(c.accent), bg: looks.paint(if on { c.tint } else { c.bg }), hover_bg: looks.paint(if on { c.tint } else { c.bg }) })
+    v.row("end$which", ui.Box { w: looks.pt((PICKS_W - 6.0) / 2.0), h: looks.pt(if d.mac { 60.0 } else { 61.39 }), align: .Center, style: box }) { mut v =>
+        tap(mut v, "open", "$label, $text", Look { w: .Fill, h: looks.pt(59.39), pad: side(12.0) }, .Side(which)) { mut v => v.col("t", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            line(mut v, "l", label, if on { c.accent } else { c.muted }, 12.0, whole(d, 16.8))
+            line(mut v, "v", text, c.ink, 14.0, whole(d, 19.6), looks.SEMIBOLD, .Fill)
+        } }
+        v.describe(if on { ui.EXPANDED } else { 0 }, "")
+        if value != "" { icon_tap(mut v, "clear", w.tv("desk.clearLabel", [("label", .Text(label.clone()))]), looks.ICON_X, 15.0, c.muted, 30.0, if d.mac { 60.0 } else { 61.39 }, .None, 0.0, .ClearSide(which)) }
+    }
+}
+
+// ---- The month ----
+
+fn mid(day: i64) -> words.When { words.When { at: day * 86400 + 43200, offset: 0 } }
+fn first_of(month: i64) -> i64 { days_of(month / 12, month % 12 + 1, 1) }
+fn month_name(d: frame.Desk, month: i64) -> str { d.words.pattern("MMMM", mid(first_of(month))) ?? "${month % 12 + 1}" }
+/// Opens the list of months, or of years.
+fn State.open_months(mut s: State, node: ui.Id, years: bool, mut d: frame.Desk) {
+    let (lower, upper) = s.day_limits(d)
+    let (year, last) = (s.picks.month / 12, month_of(upper))
+    let least = if lower is .Some(day) { month_of(day) } else { 1900 * 12 }
+    let of: Vec<layers.Choice> = []
+    if years { for i in 0..(last / 12 - least / 12 + 1) { let y = last / 12 - i; of.push(layers.Choice { id: "${y * 12 + s.picks.month % 12}", label: "$y" }) } }
+    else { for m in 0..12i64 { let one = year * 12 + m; if one <= last && one >= least { of.push(layers.Choice { id: "$one", label: month_name(d, one) }) } } }
+    // shortcut: a month that can't be chosen is left out, where today's list shows it off; the shared list has no lines that are off.
+    d.open("find:month", d.words.t(if years { "search.year" } else { "search.month" }), .Node(node), .Select { of, chosen: "${s.picks.month}" })
+}
+fn calendar(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let month = s.picks.month
+    let (lower, upper) = s.day_limits(d)
+    let first_day = w.first_day().to_i64()
+    let start = first_of(month)
+    let after = first_of(month + 1)
+    // 1970-01-01 was a Thursday.
+    let weekday = ((start + 4) % 7 + 7) % 7
+    let lead = (weekday - first_day + 7) % 7
+    let each = (PICKS_W - 14.0) / 7.0
+    let box = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: 14.0, pad: side(7.0, 7.0, 7.0, 7.0) })
+    // As wide as their longest line, as the browser's lists are.
+    let longest: f32 = 0.0
+    for m in 0..12i64 { longest = std.num.max(longest, wide(mut v, month_name(d, m), 15.0, looks.SEMIBOLD)) }
+    v.col("calendar", ui.Box { style: box }) { mut v =>
+        v.row("bar", ui.Box { h: looks.pt(40.0), align: .Center }) { mut v =>
+            picker(mut v, d, "month", w.t("search.month"), month_name(d, month), longest, false)
+            picker(mut v, d, "year", w.t("search.year"), "${month / 12}", wide(mut v, "0000", 15.0, looks.SEMIBOLD), true)
+            v.spacer("gap", .Fill, .Fill)
+            turn_page(mut v, d, "back", looks.ICON_CHEVRON_LEFT, w.t("common.previousMonth"), if lower is .Some(day) { month > month_of(day) } else { month > 1900 * 12 }, .Month(month - 1))
+            turn_page(mut v, d, "on", looks.ICON_CHEVRON_RIGHT, w.t("common.nextMonth"), month < month_of(upper), .Month(month + 1))
+        }
+        v.spacer("over", .Fill, looks.pt(2.0))
+        v.row("names", ui.Box { h: looks.pt(whole(d, 22.8)) }) { mut v => for i in 0..7i64 {
+            // 1970-01-04 was a Sunday.
+            let name = w.pattern("EEEEE", mid(3 + (first_day + i) % 7)) ?? ""
+            v.row_at("n", i.to_u64(), ui.Box { w: looks.pt(each), h: .Fill, align: .Center, justify: .Center }) { mut v => line(mut v, "t", name, c.muted, 12.0, whole(d, 16.8), looks.MEDIUM) }
+        } }
+        v.spacer("under", .Fill, looks.pt(2.0))
+        let weeks = (lead + after - start + 6) / 7
+        for row in 0..weeks {
+            v.spacer("s$row", .Fill, looks.pt(2.0))
+            v.row_at("week", row.to_u64(), ui.Box { h: looks.pt(39.0) }) { mut v => for i in 0..7i64 {
+                let day = start - lead + row * 7 + i
+                day_cell(s, mut v, d, day, each, i, lower, if day < after { upper } else { start - 1000 }, day >= start)
+            } }
+        }
+        v.spacer("below", .Fill, looks.pt(2.0))
+    }
+    v.describe_label(w.t(if s.picks.side == 1 { "desk.fromDate" } else { "desk.toDate" }))
+}
+fn picker(mut v: ui.View<Msg>, d: frame.Desk, key: str, name: str, text: str, room: f32, years: bool) {
+    let me = v.scope_id().child(key)
+    let box = v.style(ui.Style { pad: side(6.0, 4.0, 0.0, 2.0), radius: looks.CORNER })
+    v.row(key, ui.Box { w: looks.pt(room + 28.0), h: looks.pt(40.0), align: .Center, style: box }) { mut v => line(mut v, "t", text, d.c.ink, 15.0, 21.0, looks.SEMIBOLD, .Fill); looks.icon(mut v, "i", looks.ICON_CHEVRON_DOWN, 14.0, d.c.muted) }
+    v.on_click(.PickMonth(me, years))
+    v.describe_label("$name, $text")
+}
+fn turn_page(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, name: str, live: bool, move msg: Msg) {
+    let c = d.c
+    tap_if(mut v, key, name, Look { over: if live { .Some(c.group) } else { .None }, corner: 20.0, w: looks.pt(40.0), h: looks.pt(40.0), justify: .Center }, live, move msg) { mut v => looks.icon(mut v, "i", icon, 18.0, if live { c.ink } else { looks.mix(c.bg, c.ink, 48) }) }
+}
+fn day_cell(s: State, mut v: ui.View<Msg>, d: frame.Desk, day: i64, each: f32, column: i64, lower: Option<i64>, upper: i64, begun: bool) {
+    let c = d.c
+    let (one, two) = s.day_pair()
+    let (from, to) = (parse_day(one) ?? -1_000_000, parse_day(two) ?? -1_000_000)
+    let edge = day == from || day == to
+    let ranged = from > -1_000_000 && to > from && day >= from && day <= to
+    // The days of the months beside this one fill its weeks, and can't be chosen.
+    let live = begun && day <= upper && (if lower is .Some(least) { day >= least } else { true })
+    let today = day == today_of(d)
+    let (_, _, date) = civil(day)
+    let radii = ui.CornerRadii { tl: 0.0, tr: 0.0, br: 0.0, bl: 0.0 }
+    if column == 0 { radii.tl = 20.0; radii.bl = 20.0 }
+    if column == 6 { radii.tr = 20.0; radii.br = 20.0 }
+    v.stack("d$day", ui.Box { w: looks.pt(each), h: looks.pt(39.0) }) { mut v =>
+        if ranged {
+            let band = v.style(ui.Style { bg: looks.paint(if live { c.tint } else { looks.mix(c.bg, c.tint, 48) }), radii: if edge { .None } else { .Some(radii) } })
+            if day == from && column != 6 { v.row("band", WHOLE) { mut v => v.spacer("l", looks.pt(each / 2.0), .Fill); v.rect("r", ui.Box { w: .Fill, h: .Fill, style: band }) } }
+            else if day == to && column != 0 { v.rect("band", ui.Box { w: looks.pt(each / 2.0), h: .Fill, style: band }) }
+            else if !edge { v.rect("band", ui.Box { w: .Fill, h: .Fill, style: band }) }
+        }
+        let clear: Option<ui.Color> = .Some(ui.Color.clear())
+        let face = v.style(ui.Style { radius: 19.5, bg: if edge { looks.paint(c.fill) } else { clear }, hover_bg: if edge { looks.paint(c.fill) } else { clear }, border_w: 2.0, border: clear, hover_border: if live { looks.paint(c.accent) } else { clear } })
+        v.col("day", ui.Box { align: .Center, justify: .Center, style: face, ..WHOLE }) { mut v =>
+            let rgb = if edge { 0xffffff } else if !live { looks.mix(c.bg, c.muted, 48) } else if today { c.accent } else { c.ink }
+            line(mut v, "t", "$date", rgb, 14.0, whole(d, 19.6), if today { looks.BOLD } else { looks.REGULAR })
+            if today { let under = v.style(ui.Style { bg: looks.paint(rgb) }); v.rect("under", ui.Box { w: looks.pt(wide(mut v, "$date", 14.0, looks.BOLD)), h: looks.pt(1.0), style: under }) }
+        }
+        if live { v.on_click(.Day(day_text(day))) }
+        v.describe_label(day_words(d, day_text(day)))
+        v.describe(if !live { ui.DISABLED } else if edge { ui.SELECTED } else { 0 }, "")
+    }
+}

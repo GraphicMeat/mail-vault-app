@@ -1,0 +1,174 @@
+/// Every control in every state, each under the name it has in `measure/today.json`. For the tests here and
+/// for `samples/controls`; the app doesn't draw it.
+namespace controls
+
+/// What a person did to the gallery.
+@derive(Eq, Show)
+pub enum Did {
+    Press(str)
+    Typed { key: str, text: str }
+    Chose { key: str, pick: Pick }
+    Set { key: str, to: f32 }
+    /// A chip went.
+    Dropped { key: str, at: u64 }
+}
+
+pub struct Gallery {
+    pub dark: bool = false
+    pub palette: u64 = 8
+    /// All that was done, the last thing last. The values shown follow from it.
+    pub did: Vec<Did> = []
+}
+
+/// Keeps what the person did, as a program would.
+pub fn Gallery.on<M>(mut g: Gallery, move d: Did, mut cmds: ui.Cmds<M>) {
+    if d is .Chose { pick, .. } { pick.follow(mut cmds) }
+    g.did.push(move d)
+}
+priv fn Gallery.text(g: Gallery, part: str, first: str) -> str {
+    let out = first.clone()
+    for d in g.did { if d is .Typed { key, text } && key == part { out = text.clone() } }
+    out
+}
+
+/// Was it pressed an odd number of times?
+priv fn Gallery.turned(g: Gallery, part: str) -> bool {
+    let out = false
+    for d in g.did { if d is .Press(key) && key == part { out = !out } }
+    out
+}
+
+priv fn Gallery.number(g: Gallery, part: str, first: f32) -> f32 {
+    let out = first
+    for d in g.did { match d { .Set { key, to } if key == part => { out = to }, .Chose { key, pick } if key == part => { out = pick.at.to_f32() }, _ => {} } }
+    out
+}
+
+pub const ALL: [str; 97] = [
+    "button.primary", "button.secondary", "button.danger", "button.subtle", "button.accentTint", "button.dangerTint", "button.ghost", "button.link"
+    "button.primary.disabled", "button.secondary.disabled", "button.danger.disabled", "button.subtle.disabled", "button.accentTint.disabled", "button.dangerTint.disabled", "button.ghost.disabled", "button.link.disabled"
+    "button.primary.xs", "button.secondary.xs", "button.primary.sm", "button.secondary.sm", "button.primary.md", "button.secondary.md", "button.primary.lg", "button.secondary.lg"
+    "button.busy.xs", "button.busy.sm", "button.busy.md", "button.busy.lg", "button.pill"
+    "icon_button.xs", "icon_button.sm", "icon_button.md", "icon_button.desk", "icon_button.desk.open", "icon_button.info"
+    "toolbar_button", "toolbar_button.active", "toolbar_button.disabled", "link", "link.small"
+    "switch.off", "switch.on", "switch.off.disabled", "switch.on.disabled"
+    "field.settings", "field.settings.hint", "field.settings.disabled", "field.form", "field.row", "field.editor"
+    "select.settings", "select.settings.disabled", "select.form", "select.small"
+    "setting_row.plain", "setting_row.help", "setting_row.choice", "setting_row.switch"
+    "checkbox.off", "checkbox.on", "checkbox.mixed", "checkbox.disabled", "checkbox.label"
+    "search_field", "number_field", "text_area.editor", "text_area.form", "combo_box"
+    "segmented", "tabs", "choice_cards", "chips", "pill_choice.off", "pill_choice.on"
+    "slider", "progress_bar.thin", "progress_bar.thick", "progress_ring.known", "progress_ring.unknown", "spinner"
+    "avatar.32", "avatar.36", "avatar.40", "avatar.filled", "avatar.account"
+    "badge.unread", "badge.count", "badge.small", "badge.tag", "badge.accent", "badge.rail", "key_hint.lesson", "key_hint.reader"
+    "section", "section.editor", "section.group", "section.nav"
+]
+
+priv fn kind_of(name: str) -> Kind {
+    match name {
+        "secondary" => .Secondary, "danger" => .Danger, "subtle" => .Subtle, "accentTint" => .AccentTint
+        "dangerTint" => .DangerTint, "ghost" => .Ghost, "link" => .Link, _ => .Primary
+    }
+}
+priv fn size_of(name: str) -> Size { match name { "xs" => .Xs, "md" => .Md, "lg" => .Lg, _ => .Sm } }
+
+priv fn wide(mut v: ui.View<Did>, key: str, w: f32, body: |mut ui.View<Did>| -> ()) {
+    v.col(key, ui.Box { w: looks.pt(w) }) { mut v => body(mut v) }
+}
+
+/// Draws one part. False if there is none of that name.
+pub fn Gallery.draw(g: Gallery, mut v: ui.View<Did>, key: str) -> bool {
+    let c = looks.colors(g.palette, g.dark)
+    let parts = std.text.split(key, ".")
+    let second = if parts.len() > 1 { parts[1].clone() } else { "" }
+    let last = parts[parts.len() - 1].clone()
+    let off = last == "disabled"
+    let hit = Did.Press(key.clone())
+    match parts[0] {
+        "button" => {
+            let named = parts.len() == 3 && !off
+            let label = if second == "busy" { "Saving" } else if second == "pill" { "Try it" } else if named { "Archive" } else { "Save changes" }
+            button(mut v, c, key, label, Button {
+                kind: kind_of(second), size: size_of(last), icon: if named { looks.ICON_ARCHIVE } else { "" }
+                busy: second == "busy", pill: second == "pill", disabled: off
+            }, move hit)
+        }
+        "icon_button" => {
+            let (spot, icon, name) = match second {
+                "xs" => (Spot.Xs, looks.ICON_ARCHIVE, "Archive"), "sm" => (Spot.Sm, looks.ICON_ARCHIVE, "Archive"), "md" => (Spot.Md, looks.ICON_ARCHIVE, "Archive")
+                "desk" => (Spot.Desk, looks.ICON_SETTINGS, "Filters"), _ => (Spot.Info, looks.ICON_INFO, "More")
+            }
+            icon_button(mut v, c, key, icon, name, spot, move hit, State { on: last == "open" })
+        }
+        "toolbar_button" => toolbar_button(mut v, c, key, looks.ICON_ARCHIVE, "Archive", move hit, State { on: last == "active", disabled: off })
+        "link" => if last == "small" {
+            button(mut v, c, key, "Learn more", Button { kind: .Link, size: .Xs }, move hit)
+        } else {
+            link(mut v, c, key, "Learn more", move hit)
+        }
+        "switch" => switch(mut v, c, key, "Sync", (second == "on") != g.turned(key), move hit, State { disabled: off })
+        "field" => {
+            let form: Form = match second { "settings" => .Setting, "form" => .Form, "row" => .Row, _ => .Editor }
+            let name = if second == "form" { "Server" } else { "Name" }
+            let value = g.text(key, if second == "form" { "imap.example.com" } else if last == "hint" { "" } else { "Ona" })
+            v.col(key, ui.Box { w: looks.pt(300.0) }) { mut v =>
+                field(mut v, c, "it", name, "Your name", value, form, |move t| Did.Typed { key: key.clone(), text: move t }, State { disabled: off })
+            }
+        }
+        "select" => {
+            let size: Face = match second { "settings" => .Setting, "form" => .Form, _ => .Small }
+            v.col(key, ui.Box { w: looks.pt(300.0) }) { mut v => select_face(mut v, c, "it", "Every", "Every 5 minutes", size, hit.clone(), State { disabled: off }) }
+        }
+        "setting_row" => {
+            let help = match second {
+                "plain" => ""
+                "choice" => "Mail opens at once, even without a network, and every copy stays on this computer until you say so."
+                _ => "Mail opens at once, even without a network."
+            }
+            if second == "switch" {
+                v.col(key, ui.Box { w: looks.pt(800.0) }) { mut v => switch_row(mut v, c, "it", "Check links", "Warns when a link leads somewhere else.", true, hit.clone()) }
+            } else if second == "choice" {
+                setting_row(mut v, c, key, "Check for new mail", help, 800.0, .Field) { mut v => select_face(mut v, c, "pick", "Check for new mail", "Every 5 minutes", .Small, hit.clone()) }
+            } else {
+                setting_row(mut v, c, key, "Keep mail on this computer", help, 800.0, .Switch) { mut v => switch(mut v, c, "pick", "Keep", true, hit.clone()) }
+            }
+        }
+        "checkbox" => checkbox(mut v, c, key, if second == "label" { "Keep a copy" } else { "Pick" }, second == "label", match second { "off" | "disabled" => .Off, "mixed" => .Mixed, _ => .On }, move hit, State { disabled: off })
+        "search_field" => wide(mut v, key, 300.0) { mut v => search_field(mut v, c, "it", "Search", "Search settings", g.text(key, ""), |move t| Did.Typed { key: key.clone(), text: move t }) }
+        "number_field" => number_field(mut v, c, key, "Hours", g.number(key, 9.0).to_u64(), 0, 23, |n| Did.Set { key: key.clone(), to: n.to_f32() })
+        "text_area" => wide(mut v, key, 300.0) { mut v => text_area_face(mut v, c, "it", "Notes", "", "Two lines", if second == "form" { .Form } else { .Editor }, if second == "form" { 98.0 } else { 74.0 }) }
+        "combo_box" => wide(mut v, key, 300.0) { mut v => combo_box(mut v, c, "it", "Zone", "", g.text(key, "Blue"), |move t| Did.Typed { key: key.clone(), text: move t }, hit.clone()) }
+        "segmented" => segmented(mut v, c, key, "Density", [Choice { label: "Compact" }, Choice { label: "Regular" }, Choice { label: "Wide", disabled: true }], g.number(key, 1.0).to_u64(), |pick| Did.Chose { key: key.clone(), pick })
+        "tabs" => tabs(mut v, c, key, "Pages", [Choice { label: "General" }, Choice { label: "Fields" }], g.number(key, 0.0).to_u64(), |pick| Did.Chose { key: key.clone(), pick })
+        "choice_cards" => choice_cards(mut v, c, key, "Look", [Choice { label: "Blue" }, Choice { label: "Sage" }], g.number(key, 0.0).to_u64(), 440.0, 60.0, |pick| Did.Chose { key: key.clone(), pick }) { mut v, _i =>
+            let ground = v.style(ui.Style { bg: looks.paint(c.bg), radii: .Some(ui.CornerRadii { tl: CORNER_WIDE - 1.0, tr: CORNER_WIDE - 1.0, br: 0.0, bl: 0.0 }) })
+            v.rect("ground", ui.Box { h: looks.pt(60.0), style: ground })
+        }
+        "chips" => chips(mut v, c, key, "Groups", "Add a group", "Remove", ["Work", "Family"], g.text(key, ""), 440.0, |move t| Did.Typed { key: key.clone(), text: move t }, |at| Did.Dropped { key: key.clone(), at })
+        "pill_choice" => pill_choice(mut v, c, key, "Work", 3, second == "on", move hit)
+        "slider" => slider(mut v, c, key, "Width", g.number(key, 40.0), ui.kit.SliderSpec { max: 100.0, step: 1.0 }, 300.0, |to| Did.Set { key: key.clone(), to })
+        "progress_bar" => progress_bar(mut v, c, key, "Copying", 0.4, 300.0, second == "thick")
+        "progress_ring" => progress_ring(mut v, c, key, "Download", if second == "known" { .Some(0.4) } else { .None })
+        "spinner" => spinner(mut v, key, "Busy", 16.0, c.accent)
+        "avatar" => match second {
+            "account" => account_avatar(mut v, key, "Ona", 0x8b5cf6, .None)
+            "filled" => avatar(mut v, c, key, "Ona", 32.0, true)
+            "36" => avatar(mut v, c, key, "Ona", 36.0), "40" => avatar(mut v, c, key, "Ona", 40.0), _ => avatar(mut v, c, key, "Ona", 32.0)
+        }
+        "badge" => match second {
+            "unread" => badge(mut v, c, key, "12", .Unread), "count" => badge(mut v, c, key, "3", .Count), "small" => badge(mut v, c, key, "3", .Small)
+            "tag" => badge(mut v, c, key, "Advanced", .Tag), "accent" => badge(mut v, c, key, "Premium", .Accent), _ => badge(mut v, c, key, "12", .Rail)
+        }
+        "key_hint" => key_hint(mut v, c, key, "J", second == "reader")
+        "section" => wide(mut v, key, 800.0) { mut v => match second {
+            "editor" => editor_section(mut v, c, "it", "Conditions", "What a mail must have.") { _ => }
+            "group" => group_heading(mut v, c, "it", "Text")
+            "nav" => nav_heading(mut v, c, "it", "Mail")
+            _ => section(mut v, c, "it", looks.ICON_SHIELD, "Security") { mut v =>
+                text_line(mut v, "words", "Body", c.ink, 16.0, 24.0, looks.REGULAR)
+            }
+        } }
+        _ => { return false }
+    }
+    true
+}

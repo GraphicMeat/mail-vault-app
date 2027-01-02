@@ -1,0 +1,71 @@
+/// The list by sender: today's `groupBySender`. Free of drawing.
+namespace maillist
+
+pub struct Topic { pub id: str, pub subject: str, pub mails: Vec<u64>, pub unread: u64, pub at: i64 }
+pub struct Sender { pub address: str, pub name: str, pub topics: Vec<Topic>, pub unread: u64, pub count: u64, pub at: i64 }
+
+/// An address as today compares it: small letters, and for Gmail without dots and "+" parts.
+pub fn identity(address: str) -> str {
+    let low = address.trim().lower()
+    let parts: Vec<str> = []
+    for p in low.split("@") { parts.push(p.clone()) }
+    if parts.len() != 2 || !(parts[1] == "gmail.com" || parts[1] == "googlemail.com") { return low }
+    let name = parts[0].clone()
+    for p in parts[0].split("+") { name = p.replace(".", ""); break }
+    "$name@gmail.com"
+}
+
+/// The other side of a mail: who wrote it, or who you wrote to.
+fn other(l: Letter, mine: [str]) -> (str, str) {
+    let from = if l.mail.from is .Some(p) { person(p) } else { client.Person { name: .None, address: .None } }
+    let address = from.address ?? ""
+    if !address.is_empty() && among(mine, identity(address)) {
+        if l.to.is_empty() { return ("", "") }
+        return ((l.to[0].address ?? "").lower(), correspondent(l.to[0]))
+    }
+    (address.lower(), correspondent(from))
+}
+fn correspondent(p: client.Person) -> str { let n = shown_name(p); if n.is_empty() { "Unknown" } else { n } }
+
+/// Newest sender first, each with its conversations newest first and their mails oldest first.
+/// `mine` are your own addresses by `identity`.
+pub fn senders(all: [Letter], pool: [u64], mine: [str], unread: |u64| -> bool) -> Vec<Sender> {
+    let out: Vec<Sender> = []
+    let places: std.Map<str, u64> = std.Map.new<str, u64>()
+    for t in move threads(all, pool) {
+        let (address, name) = other(all[t.mails[0]], mine)
+        for m in t.mails {
+            let (a, n) = other(all[m], mine)
+            if !a.is_empty() && !among(mine, identity(a)) { address = a; name = n; break }
+        }
+        let s = if places.get_cloned_str(address) is .Some(s) { s } else {
+            let _ = places.insert(address.clone(), out.len())
+            out.push(Sender { address: address.clone(), name: name.clone(), topics: [], unread: 0, count: 0, at: 0 })
+            out.len() - 1
+        }
+        if !name.is_empty() && name != before_at(address) { out[s].name = name }
+        let count: u64 = 0
+        for m in t.mails { if !all[m].sent && unread(m) { count += 1 } }
+        out[s].unread += count
+        out[s].count += t.mails.len()
+        if t.at > out[s].at { out[s].at = t.at }
+        out[s].topics.push(Topic { id: t.id.clone(), subject: t.subject.clone(), mails: t.mails.clone(), unread: count, at: t.at })
+    }
+    for s in mut out { s.topics.sort_by_key(|t| 0 - t.at) }
+    out.sort_by_key(|s| 0 - s.at)
+    out
+}
+
+/// The lines of it: one sender is unfolded at most, and any of its conversations.
+pub fn sender_lines(list: [Sender], sender: str, topics: [str]) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for i in 0..list.len() {
+        out.push(.Sender { at: i })
+        if list[i].address != sender || sender.is_empty() { continue }
+        for t in 0..list[i].topics.len() {
+            out.push(.Topic { sender: i, at: t })
+            if among(topics, list[i].topics[t].id) { for m in list[i].topics[t].mails { out.push(.SenderMail { at: m, sender: i, topic: t }) } }
+        }
+    }
+    out
+}

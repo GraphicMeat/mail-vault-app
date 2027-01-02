@@ -1,0 +1,190 @@
+/// The whole sidebar when it is wide: header, Compose, the scrolling places and the bottom bar.
+namespace sidebar
+
+pub fn draw_side(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let l = layout(d)
+    let c = d.c
+    let m = measures(l.compact, d.size.h)
+    let paper = v.style(ui.Style { bg: looks.paint(c.surface) })
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.row("side", ui.Box { w: .Fill, h: .Fill, style: paper }) { mut v =>
+        v.col("sidebar-column", ui.Box { w: pt(WIDE), h: .Fill }) { mut v =>
+            draw_header(s, mut v, d, l)
+            draw_live(s, mut v, d, l)
+            if s.editing { draw_customize(s, mut v, d) }
+            else {
+                draw_compose(mut v, d, l)
+                v.spacer("compose-gap", .Fill, pt(if low(d) { 6.0 } else { 10.0 }))
+                let own_section = l.folders == "separate"
+                pane(s, mut v, c, "places", WIDE, .Fill) { mut v =>
+                    if !l.shortcuts_bottom { draw_shortcuts(s, mut v, d, l, m) }
+                    // Beside a Folders section of their own the account list keeps its distance from the rows above.
+                    if own_section { v.spacer("own-gap", .Fill, pt(if d.mac { 10.0 } else { 9.5 })) }
+                    draw_accounts(s, mut v, d, l, m)
+                    if !own_section && (l.folders == "shared" || l.folders == "pinned" || l.folders == "smart") { folders_part(s, mut v, d, l, m, false) }
+                    if l.shortcuts_bottom { draw_shortcuts(s, mut v, d, l, m) }
+                    v.spacer("end", .Fill, pt(if l.compact { 8.0 } else { 16.0 }))
+                }
+                layers.context(mut v) { px, py => Msg.Aside { x: px, y: py } }
+                if own_section { draw_own_folders(s, mut v, d, l, m) }
+            }
+            // Customizing hides the bottom bar.
+            if !s.editing { draw_footer(s, mut v, d, l) }
+            if (!l.footer || s.editing) && !l.hides("progress") && !progress_on_top(d) && mail_here(s, d).total > 0 {
+                v.rect("fill-line", ui.Box { h: pt(1.0), style: line })
+                v.col("fill-strip", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 8.0 } }) { mut v => draw_emails(s, mut v, d, 18.0, WIDE - 36.0) }
+            }
+        }
+        v.rect("edge", ui.Box { w: pt(1.0), h: .Fill, style: line })
+    }
+}
+
+priv fn folders_part(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures, own: bool) {
+    let group = open_group(d)
+    let plus = unified_open(d) is .None
+    draw_folder_section(s, mut v, d, l, m, own, group, shown_accounts(d), plus)
+}
+
+/// What is left between Compose and the bottom bar, as the last draw had it.
+priv fn State.middle(s: State, d: frame.Desk) -> f32 {
+    if s.bars.of.lookup("places") is .Some(top) { if s.bars.of.lookup("own-folders") is .Some(own) { return top.view + own.view + 12.0 } }
+    std.num.max(200.0, d.size.h - 165.0)
+}
+/// How high the Folders part is: as the person left it, else about a third; with room kept for the accounts.
+pub fn State.folders_high(s: State, d: frame.Desk) -> f32 {
+    let room = s.middle(d)
+    let high = s.high ?? d.number("sidebarFolderHeight", 0.0).to_f32()
+    if high <= 0.0 { high = room * 0.35 }
+    std.num.max(96.0, std.num.min(high, room - 120.0)).round()
+}
+/// The line over it was dragged `by`: down makes it lower. It is kept once it is let go.
+pub fn State.resize_folders(mut s: State, mut d: frame.Desk, by: f32, done: bool) {
+    let from = s.high_from ?? s.folders_high(d)
+    let to = std.num.max(96.0, std.num.min(from - by, s.middle(d) - 120.0)).round()
+    if !done { s.high_from = .Some(from); s.high = .Some(to); return }
+    s.high_from = .None
+    s.high = .None
+    d.set(.Sidebar, "sidebarFolderHeight", std.json.Value.from_f64(to.to_f64()))
+}
+
+/// Folders in a part of their own at the bottom: a line to drag, then the block.
+fn draw_own_folders(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures) {
+    let c = d.c
+    let key = if unified_open(d) is .Some((group, _)) { if group.is_empty() { "__unified" } else { "__group:$group" } } else { s.current(d) }
+    v.stack("edge", ui.Box { h: pt(3.0) }) { mut v =>
+        v.col("grip", spot(12.0, 0.0, 231.0, 3.0)) { mut v =>
+            let held = s.high is .Some(_)
+            let style = v.style(ui.Style { bg: looks.paint(if held { c.muted } else { c.line }), hover_bg: looks.paint(c.muted), radius: 1.0 })
+            v.col("hit", ui.Box { w: pt(231.0), h: pt(3.0), pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 1.0 } }) { mut v => v.rect("line", ui.Box { w: pt(215.0), h: pt(2.0), style }) }
+            v.on_drag { e => match e.kind { .Move => .Some(.FoldersHigh { by: e.dy, done: false }), .End => .Some(.FoldersHigh { by: e.dy, done: true }), _ => .None } }
+            v.on_key(.Up, ui.Mods {}, .FoldersHigh { by: -24.0, done: true })
+            v.on_key(.Down, ui.Mods {}, .FoldersHigh { by: 24.0, done: true })
+            v.describe_label(d.words.t("sidebar.resizeFolders"))
+        }
+    }
+    if is_folded(d, key) { v.col("own-folders", ui.Box { h: .Hug }) { mut v => folders_part(s, mut v, d, l, m, true) } }
+    else { pane(s, mut v, c, "own-folders", WIDE, pt(s.folders_high(d))) { mut v => folders_part(s, mut v, d, l, m, true) } }
+    v.spacer("own-end", .Fill, pt(6.0))
+}
+
+// ---- Shortcuts and views ----
+
+fn draw_shortcuts(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures) {
+    let show_any = !l.hides("scheduled") || !l.hides("insights")
+    let views = !l.hides("views")
+    let c = d.c
+    let heads = views && !show_any && l.hides("notes") && l.hides("contacts")
+    let first: f32 = if !l.compact { 8.0 } else if heads { 18.5 } else { 4.0 }
+    v.spacer("top", .Fill, pt(first))
+    if !l.hides("scheduled") { shortcut(mut v, d, m, 0.0, "scheduled", looks.ICON_CLOCK, d.words.t("scheduled.sidebar.label"), d.place == .Snoozed && d.screen == .Mail, .Scheduled) }
+    if !l.hides("insights") { shortcut(mut v, d, m, 0.0, "insights", looks.ICON_NETWORK, d.words.t("insights.title"), d.screen == .Insights, .Page { screen: .Insights }) }
+    let own = !l.hides("notes") || !l.hides("contacts")
+    if own && show_any { v.spacer("gap-notes", .Fill, pt(2.0)) }
+    if !l.hides("notes") { shortcut(mut v, d, m, m.row_gap, "notes", looks.ICON_STICKY_NOTE, d.words.t("notes.title"), d.screen == .Notes, .Page { screen: .Notes }) }
+    if !l.hides("contacts") { shortcut(mut v, d, m, m.row_gap, "contacts", looks.ICON_USERS, d.words.t("contacts.title"), d.screen == .Contacts, .Page { screen: .Contacts }) }
+    if views {
+        if show_any || own { v.spacer("before-views", .Fill, pt(if l.compact { 12.0 } else { 20.0 })) }
+        draw_views(s, mut v, d, m)
+    }
+    v.spacer("after", .Fill, pt(if views { 6.0 } else { 4.0 }))
+}
+
+priv fn shortcut(mut v: ui.View<Msg>, d: frame.Desk, m: Measures, gap: f32, key: str, icon: str, name: str, on: bool, move msg: Msg) {
+    let c = d.c
+    v.col(key, ui.Box { h: pt(m.row_h + gap), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: gap } }) { mut v =>
+        let style = ground(mut v, c, on, m.radius)
+        v.stack("hit", ui.Box { h: pt(m.row_h), style }) { mut v =>
+            v.describe_label(name)
+            if on { v.describe(ui.SELECTED, "") }
+            v.on_click(move msg)
+            let ink = if on { c.accent } else { c.ink }
+            glyph(mut v, "i", icon, 10.0, (m.row_h - 18.0) / 2.0, 18.0, if on { c.accent } else { c.muted })
+            word(mut v, "n", name, 38.0, (m.row_h - 20.0) / 2.0, 180.0, 20.0, 14.0, looks.MEDIUM, ink)
+        }
+    }
+}
+
+// ---- The bottom bar ----
+
+
+priv fn links_row(mut v: ui.View<Msg>, d: frame.Desk, footer: bool) {
+    let c = d.c
+    v.col("links", ui.Box { h: pt(if footer { 36.0 } else { 51.0 }), pad: ui.Insets { left: 14.0, top: if footer { 0.0 } else { 8.0 }, right: 14.0, bottom: 0.0 } }) { mut v =>
+        let box = v.style(ui.Style { border_w: 1.0, border: looks.paint(c.line), radius: 8.0, pad: ui.Insets { left: 1.0, top: 0.0, right: 1.0, bottom: 0.0 } })
+        let line = v.style(ui.Style { bg: looks.paint(c.line) })
+        v.row("box", ui.Box { w: pt(227.0), h: pt(36.0), align: .Center, style: box }) { mut v =>
+            let items: Vec<(str, str, f32, Msg)> = [
+                (looks.ICON_BUG, d.words.t("sidebar.reportABug"), 15.0, .ReportBug), (looks.ICON_GIFT, d.words.t("sidebar.referAFriend"), 15.0, .ReferFriend)
+                (looks.ICON_BRAND_2, d.words.t("bugReport.joinDiscord"), 15.0, .Discord), (looks.ICON_BRAND_0, d.words.t("bugReport.followX"), 13.0, .XSite)
+            ]
+            for i in 0..items.len() {
+                if i > 0 { v.col_at("sep", i, ui.Box { w: pt(1.0), h: pt(34.0), style: line }) { mut _v => } }
+                v.col_at("link", i, ui.Box { w: .Fill, h: pt(34.0) }) { mut v =>
+                    // The frame cuts its square cells, so only the corners in the frame's own are round.
+                    let (left, right): (f32, f32) = (if i == 0 { 7.0 } else { 0.0 }, if i + 1 == items.len() { 7.0 } else { 0.0 })
+                    let style = v.style(ui.Style { radii: .Some(ui.CornerRadii.new(left, right, right, left)), hover_bg: looks.paint(c.hover) })
+                    v.row("hit", ui.Box { h: pt(34.0), align: .Center, justify: .Center, style }) { mut v =>
+                        v.describe_label(items[i].1)
+                        v.on_click(items[i].3.clone())
+                        looks.icon(mut v, "i", items[i].0, items[i].2, c.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_footer(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout) {
+    let c = d.c
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    let links = !l.hides("links")
+    if !l.footer && !links { return }
+    v.rect("foot-line", ui.Box { h: pt(1.0), style: line })
+    if !l.footer { links_row(mut v, d, false); return }
+    v.stack("session", ui.Box { h: pt(45.0) }) { mut v =>
+        let style = ground(mut v, c, false, 8.0)
+        v.col("focus", spot(12.0, 7.0, 150.0, 32.0)) { mut v =>
+            v.stack("hit", ui.Box { w: pt(150.0), h: pt(32.0), style }) { mut v =>
+                v.describe_label(d.words.t("focus.title"))
+                v.on_click(.FocusSession)
+                glyph(mut v, "i", looks.ICON_TIMER, 10.0, 7.0, 18.0, c.muted)
+                word(mut v, "n", d.words.t("focus.title"), 34.0, 8.0, 110.0, 16.0, 13.0, looks.REGULAR, c.muted)
+            }
+        }
+        tool(mut v, d, "privacy", looks.ICON_SHIELD, d.words.t("privacy.title"), 173.0, 7.0, 32.0, 18.0, if d.private_mode { c.accent } else { c.muted }, .Privacy, d.private_mode)
+        tool(mut v, d, "refresh", looks.ICON_REFRESH_CW, d.words.t("sidebar.refreshEmails"), 209.0, 7.0, 32.0, 18.0, c.muted, .Refresh)
+    }
+    if links { links_row(mut v, d, true) }
+    if !l.hides("progress") && !progress_on_top(d) && mail_here(s, d).total > 0 {
+        v.spacer("foot-gap", .Fill, pt(6.0))
+        draw_emails(s, mut v, d, 22.0, WIDE - 44.0)
+    }
+    if !l.hides("version") {
+        v.col("version", ui.Box { h: pt(20.0), pad: ui.Insets { left: 22.0, top: 3.75, right: 12.0, bottom: 0.0 } }) { mut v =>
+            controls.text_line(mut v, "t", d.words.tv("sidebar.mailvaultVersion", [("version", .Text(frame.VERSION))]), c.muted, 11.0, 16.5, looks.REGULAR)
+        }
+    }
+    v.spacer("foot-end", .Fill, pt(7.5))
+}
+
+

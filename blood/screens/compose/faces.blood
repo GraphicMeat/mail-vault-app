@@ -1,0 +1,116 @@
+/// The small parts that only compose has, and where things stand in its window.
+namespace compose
+
+/// What a press lies on.
+@derive(Copy)
+struct Plate { bg: Option<u32> = .None, hover: Option<u32> = .None, edge: Option<u32> = .None, corner: f32 = looks.CORNER, x: f32 = 0.0, y: f32 = 0.0, w: ui.Sizing = .Hug, h: ui.Sizing = .Hug, gap: f32 = 0.0, justify: ui.Justify = .Start, off: bool = false, fade: u32 = 50 }
+
+fn color_of(c: Option<u32>) -> Option<ui.Color> { if c is .Some(rgb) { looks.paint(rgb) } else { .Some(ui.Color.clear()) } }
+/// What opacity makes of a color on the window. Blood mixes light where a browser mixes values, so it is worked out here.
+fn dim(c: looks.Colors, rgb: u32, off: bool, part: u32 = 50) -> u32 { if off { looks.mix(c.surface, rgb, part) } else { rgb } }
+fn dimmed(c: looks.Colors, rgb: Option<u32>, part: u32) -> Option<u32> { if rgb is .Some(x) { .Some(looks.mix(c.surface, x, part)) } else { .None } }
+/// Black over the window behind, half of each color's value (as `layers` does under a dialog).
+fn shade(c: looks.Colors) -> f32 { 1.0 - ui.Color.from_rgb(looks.mix(c.bg, 0, 50), 1.0).g / ui.Color.from_rgb(c.bg, 1.0).g }
+/// Something to press with a look of its own. `name` is what a screen reader says.
+fn tap(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, look: Plate, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style {
+        bg: color_of(if look.off { dimmed(c, look.bg, look.fade) } else { look.bg }), hover_bg: color_of(if look.off { dimmed(c, look.bg, look.fade) } else if look.hover is .None { look.bg } else { look.hover })
+        border_w: if look.edge is .Some(_) { 1.0 } else { 0.0 }, border: color_of(if look.off { dimmed(c, look.edge, look.fade) } else { look.edge }), pressed_border: looks.paint(c.accent)
+        radius: look.corner, pad: ui.Insets { left: look.x, right: look.x, top: look.y, bottom: look.y }
+    })
+    v.row(key, ui.Box { w: look.w, h: look.h, gap: look.gap, align: .Center, justify: look.justify, style }) { mut v => body(mut v) }
+    v.describe_label(name)
+    if look.off { v.describe(ui.DISABLED, "") } else { v.on_click(move msg) }
+}
+/// A tooltip for what was drawn just before.
+fn hint(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str) { let id = v.scope_id().child(key); layers.tip(mut v, d.over, id, text, |move a| .Layer(a)) }
+fn icon_tap(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, name: str, tip: str, side: f32, size: f32, on: bool, move msg: Msg) {
+    let c = d.c
+    tap(mut v, c, key, name, Plate { bg: if on { .Some(looks.mix(c.surface, c.ring, 15)) } else { .None }, hover: .Some(if on { looks.mix(c.surface, c.ring, 20) } else { c.line }), w: looks.pt(side), h: looks.pt(side), justify: .Center }, move msg) { mut v =>
+        looks.icon(mut v, "icon", icon, size, if on { c.accent } else { c.muted })
+    }
+    if on { v.describe(ui.SELECTED, "") }
+    hint(mut v, d, key, tip)
+}
+fn line(mut v: ui.View<Msg>, key: str, rgb: u32) { let style = v.style(ui.Style { bg: looks.paint(rgb) }); v.rect(key, ui.Box { h: looks.pt(1.0), style }) }
+fn pad(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets { ui.Insets { left, top, right, bottom } }
+fn padded(mut v: ui.View<Msg>, left: f32, top: f32, right: f32, bottom: f32) -> ui.StyleId { v.style(ui.Style { pad: pad(left, top, right, bottom) }) }
+
+/// The ring while the keyboard is on a field: today has it in two blues, and in a form only as the edge (`framed`).
+@derive(Copy)
+struct Ring { w: f32 = 2.0, of_accent: bool = false, framed: bool = false }
+/// A field that shows nothing but its text, and a ring while the keyboard is on it.
+fn entry(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, hint: str, value: str, w: ui.Sizing, h: f32, x: f32, size: f32, corner: f32, send: |move str| -> Msg, ring: Ring = Ring {}) {
+    let clear: Option<ui.Color> = .Some(ui.Color.clear())
+    let color = looks.paint(if value == "" { c.muted } else { c.ink })
+    let style = v.style(ui.Style {
+        color, hover_color: color, pressed_color: color, caret_ink: looks.paint(c.ink), bg: clear, hover_bg: clear, pressed_bg: clear
+        border_w: ring.w, border: if ring.framed { looks.paint(c.line) } else { clear }, hover_border: if ring.framed { looks.paint(c.line) } else { clear }, pressed_border: looks.paint(if ring.of_accent { c.ring } else { c.accent }), radius: corner, pad: pad(x, 0.0, x, 0.0)
+        font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: size }
+    })
+    v.field(key, hint, value, ui.FieldSpec { w, h: looks.pt(h), style }, send)
+    v.describe_label(name)
+}
+
+// ---- Accounts ----
+
+const HASHED: [u32; 8] = [0x8b5cf6, 0xec4899, 0x14b8a6, 0x06b6d4, 0x84cc16, 0x64748b, 0xd946ef, 0xf43f5e]
+pub fn first_letter(t: str, otherwise: str) -> str { let s = trim(t); if s == "" { return otherwise.clone() }; s[0..std.text.decode_char(s, 0).len].upper() }
+/// Two letters for two words.
+pub fn initials(name: str) -> str {
+    let words: Vec<str> = []
+    for w in std.text.split(one_blank(name), " ") { words.push(w.clone()) }
+    if words.len() > 1 { "${first_letter(words[0], "?")}${first_letter(words[1], "?")}" } else { first_letter(name, "?") }
+}
+/// The person's pick, else one made of the address, the same each time.
+pub fn color_for(d: frame.Desk, id: str, email: str) -> u32 {
+    let picked = per_account(d, "accountColors", id).as_str() ?? ""
+    if picked.len() == 7 && picked.starts_with("#") { return hex(picked[1..7]).to_u32() }
+    let hash: i64 = 0
+    for c in std.bytes.of_str(if email != "" { email } else { id }) {
+        hash = (hash * 31 + c.to_i64()).rem_floor(4_294_967_296)
+        if hash >= 2_147_483_648 { hash -= 4_294_967_296 }
+    }
+    HASHED[((if hash < 0 { -hash } else { hash }) % 8).to_u64()]
+}
+fn face_of(mut v: ui.View<Msg>, key: str, d: frame.Desk, o: Own, side: f32, size: f32) {
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(color_for(d, o.id, o.email)) })
+    v.row(key, ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style }) { mut v =>
+        v.decorative()
+        controls.text_line(mut v, "label", initials(if o.name != "" { o.name } else { o.email }), 0xffffff, size, size * 1.5, if size > 10.0 { looks.TITLE } else { looks.BOLD })
+    }
+}
+/// A letter on a tint, for somebody who is no account.
+fn letter(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, side: f32, size: f32) {
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(looks.mix(c.surface, c.ring, 20)) })
+    v.row(key, ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style }) { mut v =>
+        v.decorative()
+        controls.text_line(mut v, "label", text, c.accent, size, size * 1.5, looks.SEMIBOLD)
+    }
+}
+
+// ---- Measures ----
+
+/// The window in the middle, and how wide the original beside it is; 0 when there is no room or nothing to show.
+struct Lay { x: f32, y: f32, w: f32, h: f32, aside: f32 }
+const SPLIT: f32 = 6.0
+/// The line around it; a window of its own has none.
+/// A Mac's web view gives a line of text whole points, so what stands on it is as much lower: 18 for today's 18.9.
+fn whole(d: frame.Desk, line: f32) -> f32 { if d.mac { line.floor() } else { line } }
+fn edge(d: frame.Desk) -> f32 { if d.stand == .Own { 0.0 } else { 1.0 } }
+fn State.lay(s: State, w: Window, d: frame.Desk) -> Lay {
+    // A window of its own is filled; else 16 points stay free on each side.
+    let free: f32 = if d.stand == .Own { 0.0 } else { 32.0 }
+    let (most_w, most_h) = ((d.size.w - free).max(200.0), (d.size.h - free).max(200.0))
+    let kept = d.pref("composeSize")
+    let size = s.places.size ?? ui.Size { w: (at(kept, "width").as_f64() ?? 896.0).to_f32(), h: (at(kept, "height").as_f64() ?? (d.size.h * 0.8).min(700.0).to_f64()).to_f32() }
+    let (wide, high) = if d.stand == .Own { (most_w, most_h) } else { (size.w.max(200.0).min(most_w), size.h.max(200.0).min(most_h)) }
+    let inner = wide - 2.0 * edge(d)
+    let part: f32 = if w.split > 0.0 { w.split.to_f32() } else { 400.0 / inner }
+    let aside = if w.beside == "" || !w.shows || inner < 564.0 { 0.0f32 } else { (inner * part.max(0.1).min(0.9)).round().min(inner - SPLIT - 268.0) }
+    Lay { x: (d.size.w - wide) / 2.0, y: (d.size.h - high) / 2.0, w: wide, h: high, aside }
+}
+
+// Chips as in today's field: text from 12 points on, at most 256 wide, then the cross.
+const CHIP_MORE: f32 = 38.0
+fn chip_w(mut v: ui.View<Msg>, text: str) -> f32 { v.measure_text(text, ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 14.0 }).min(256.0) + CHIP_MORE }

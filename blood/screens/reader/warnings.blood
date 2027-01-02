@@ -1,0 +1,272 @@
+/// What opens about a mail: the four warnings, a flagged link, the sender, and how the sender was checked.
+namespace reader
+
+pub fn Alarm.name(a: Alarm) -> str { match a { .Sender => "alarm", .ReplyTo => "answers", .Link => "links", .Tracker => "tracker" } }
+pub fn alarm_title(d: frame.Desk, m: Mail, a: Alarm) -> str {
+    let w = d.words
+    match a {
+        .Sender => w.t(if m.alert == "red" { "alert.sender.senderImpersonationDetected" } else { "alert.sender.suspiciousSenderName" })
+        .ReplyTo => w.t("alert.replyTo.domainMismatch")
+        .Link => w.t(if m.red_link() { "alert.link.dangerousLinksDetected" } else { "alert.link.suspiciousLinksDetected" })
+        .Tracker => w.tv(if blocking(d) { "alert.tracker.trackingBlocked" } else { "alert.tracker.emailTracks" }, [("count", .Count(m.scan.trackers.to_i64()))])
+    }
+}
+fn State.warn(mut s: State, mut d: frame.Desk, i: u64, what: Alarm) {
+    let m = s.mails[i]
+    let w = d.words
+    s.now_mail = m.serial
+    let icon = match what { .Sender => looks.ICON_SHIELD_ALERT, .ReplyTo => looks.ICON_CORNER_UP_LEFT, .Link => looks.ICON_ALERT_TRIANGLE, .Tracker => if blocking(d) { looks.ICON_EYE_OFF } else { looks.ICON_EYE } }
+    let count: words.Var = .Count(m.scan.trackers.to_i64())
+    let text = match what {
+        .Sender => w.t(if m.alert == "red" { "alert.sender.senderSDisplayNameShows" } else { "alert.sender.senderSDisplayNameLooks" })
+        .ReplyTo => w.t("alert.replyTo.repliesMessageWouldGoDifferent")
+        .Link => ""
+        .Tracker => w.tv(if blocking(d) { "alert.tracker.removed" } else if m.holding(d) { "alert.tracker.held" } else { "alert.tracker.loaded" }, [("count", count)])
+    }
+    let buttons: Vec<layers.Button> = []
+    if what is .Tracker && !blocking(d) { buttons.push(layers.Button { id: "tracking", label: w.t(if d.premium { "alert.tracker.turnBlocking" } else { "alert.tracker.seeHowBlockingWorks" }), kind: .Primary }) }
+    d.dialog(layers.Dialog { key: "reader:${what.name()}", title: alarm_title(d, m, what), icon, text, body: true, buttons: move buttons })
+}
+
+fn card(mut v: ui.View<Msg>, d: frame.Desk, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { bg: looks.paint(d.c.surface), border_w: 1.0, border: looks.paint(d.c.line), radius: looks.CORNER, pad: insets(13.0, 13.0, 13.0, 13.0) })
+    v.col(key, ui.Box { w: .Fill, style }) { mut v => body(mut v) }
+}
+/// A small name over what it names, and a line under it.
+fn claim(mut v: ui.View<Msg>, d: frame.Desk, key: str, name: str, text: str, under: str, rgb: u32) {
+    card(mut v, d, key) { mut v =>
+        controls.text_line(mut v, "name", name, d.c.muted, 12.0, 16.0, looks.REGULAR)
+        gap_h(mut v, "gap", 4.0)
+        controls.text_block(mut v, "text", text, d.c.ink, 14.0, 20.0, looks.MONO)
+        if under != "" { gap_h(mut v, "gap2", 2.0); controls.text_line(mut v, "under", named(d, under), rgb, 12.0, 16.0, looks.REGULAR, .Fill) }
+    }
+}
+fn State.warning(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: str) {
+    let c = d.c
+    let w = d.words
+    if key == "reader:link" {
+        let l = s.ask_link
+        let rgb = if s.ask_link.red { c.danger } else { c.warning }
+        let low = l.says.lower()
+        let said = if low.contains("://") { host_of(low) } else if low.starts_with("www.") { host_of("https://$low") } else { "" }
+        v.col("warning", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+            if l.says != "" || l.why != "" { claim(mut v, d, "says", w.t("linkSafety.linkTextSays"), if l.says == "" { w.t("alert.link.noText") } else { free(s, d, l.says) }, said, c.success) }
+            claim(mut v, d, "goes", w.t("linkSafety.actuallyRedirects"), named(d, l.goes), host_of(l.goes.lower()), rgb)
+        }
+        return
+    }
+    let Option.Some(i) = s.current() else { return }
+    let m = s.mails[i]
+    v.col("warning", ui.Box { w: .Fill, gap: if key == "reader:links" { 12.0 } else { 16.0 } }) { mut v =>
+        match key {
+            "reader:alarm" => {
+                claim(mut v, d, "name", w.t("alert.sender.displayNameShows"), named(d, m.letter.from.name), "", c.muted)
+                claim(mut v, d, "address", w.t("alert.sender.actualSenderAddress"), named(d, m.letter.from.address), domain_of(m.letter.from.address), if m.alert == "red" { c.danger } else { c.warning })
+            }
+            "reader:answers" => {
+                claim(mut v, d, "from", w.t("alert.replyTo.sentDomain"), named(d, domain_of(m.letter.from.address)), "", c.muted)
+                claim(mut v, d, "to", w.t("alert.replyTo.repliesWouldGo"), if m.letter.reply_to.is_empty() { m.other.clone() } else { named(d, m.letter.reply_to[0].address) }, m.other, c.warning)
+            }
+            "reader:links" => v.scroll("all", ui.Box { w: .Fill, max_h: d.size.h * 0.6 }) { mut v => v.col("in", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                for k in 0..m.scan.links.len() {
+                    let l = m.scan.links[k]
+                    let rgb = if l.red { c.danger } else { c.warning }
+                    card(mut v, d, "link$k") { mut v =>
+                        v.row("level", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            looks.icon(mut v, "icon", looks.ICON_ALERT_TRIANGLE, 12.0, rgb)
+                            controls.text_line(mut v, "name", w.t(if l.red { "alert.link.dangerous" } else { "alert.link.suspicious" }), rgb, 12.0, 16.0, looks.MEDIUM)
+                        }
+                        gap_h(mut v, "a", 8.0)
+                        controls.text_line(mut v, "says", w.t("alert.link.linkTextSays"), c.muted, 12.0, 16.0, looks.REGULAR)
+                        gap_h(mut v, "b", 4.0)
+                        controls.text_block(mut v, "text", if l.says == "" { w.t("alert.link.noText") } else { free(s, d, l.says) }, c.ink, 14.0, 20.0, looks.MONO)
+                        gap_h(mut v, "c", 8.0)
+                        controls.text_line(mut v, "goes", w.t("alert.link.actuallyGoes"), c.muted, 12.0, 16.0, looks.REGULAR)
+                        gap_h(mut v, "d", 4.0)
+                        controls.text_block(mut v, "url", named(d, l.goes), c.ink, 14.0, 20.0, looks.MONO)
+                        gap_h(mut v, "e", 4.0)
+                        controls.text_block(mut v, "why", l.why, c.muted, 12.0, 16.0, looks.REGULAR)
+                    }
+                }
+            } }
+            _ => {
+                v.scroll("all", ui.Box { w: .Fill, max_h: d.size.h * 0.45 }) { mut v => v.col("in", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    for k in 0..m.scan.trackers_found.len() {
+                        let (who, why, url) = m.scan.trackers_found[k]
+                        card(mut v, d, "tracker$k") { mut v =>
+                            controls.text_line(mut v, "who", who, c.ink, 14.0, 20.0, looks.MEDIUM, .Fill)
+                            gap_h(mut v, "a", 2.0)
+                            controls.text_block(mut v, "why", why, c.muted, 12.0, 16.0, looks.REGULAR)
+                            gap_h(mut v, "b", 6.0)
+                            controls.text_block(mut v, "url", d.veil(.Email, url), c.muted, 12.0, 16.0, looks.MONO)
+                        }
+                    }
+                } }
+                if !blocking(d) { card(mut v, d, "offer") { mut v =>
+                    controls.text_block(mut v, "title", w.t(if d.premium { "alert.tracker.blockingSwitchedOff" } else { "alert.tracker.trackerBlockingPremiumFeature" }), c.ink, 14.0, 20.0, looks.MEDIUM)
+                    gap_h(mut v, "a", 4.0)
+                    controls.text_block(mut v, "text", w.t(if d.premium { "alert.tracker.turnMailvaultStripsTheseBeacons" } else { "alert.tracker.premiumStripsTheseBeaconsOut" }), c.muted, 12.0, 16.0, looks.REGULAR)
+                } }
+            }
+        }
+    }
+}
+
+// ---- The sender ----
+
+fn State.sender_card(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let Option.Some(i) = s.current() else { return }
+    let c = d.c
+    let w = d.words
+    let m = s.mails[i]
+    let l = m.letter
+    let kept = custody(d, m)
+    let name = named(d, l.from.called(w))
+    v.col("sender", ui.Box { w: .Fill }) { mut v =>
+        controls.text_line(mut v, "title", w.t("email.senderPopover.senderDetails"), c.ink, 12.0, 16.0, looks.SEMIBOLD)
+        gap_h(mut v, "a", 8.0)
+        v.row("who", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            controls.avatar(mut v, c, "face", if d.private_mode { "x" } else { l.from.called(w) }, 32.0, true)
+            v.col("lines", ui.Box { w: .Fill }) { mut v =>
+                if l.from.named() { controls.text_line(mut v, "name", name, c.ink, 14.0, 20.0, looks.SEMIBOLD, .Fill) }
+                // The address is what one writes to.
+                let (text, rgb, size) = if l.from.named() { (named(d, l.from.address), c.muted, 12.0f32) } else { (name, c.ink, 14.0f32) }
+                tap(mut v, "address", ui.Box { w: .Fill }, Face { corner: looks.CORNER_SMALL }, "${w.t("emailActionBar.reply")}: $text", .Act { serial: m.serial, act: .Reply, with: "", at: ui.NO_KEY }) { mut v => line_of(mut v, "text", text, rgb, rgb, size, if size == 12.0 { 16.0 } else { 20.0 }, if size == 12.0 { looks.REGULAR } else { looks.SEMIBOLD }, .Fill) }
+            }
+        }
+        gap_h(mut v, "b", 8.0)
+        v.row("state", ui.Box { w: .Hug, h: looks.pt(24.0), gap: 8.0, align: .Center }) { mut v =>
+            kept_tile(mut v, c, kept, 12.0)
+            s.badge(mut v, d, m)
+        }
+        gap_h(mut v, "c", 8.0)
+        controls.text_block(mut v, "to", w.tv("email.header.to", [("to", .Text(s.people_line(d, l.to)))]), c.muted, 12.0, 16.0, looks.REGULAR)
+        if !l.cc.is_empty() { controls.text_block(mut v, "cc", w.tv("email.header.cc", [("cc", .Text(s.people_line(d, l.cc)))]), c.muted, 12.0, 16.0, looks.REGULAR) }
+        if list_name(l.list_id) != "" { controls.text_block(mut v, "via", w.tv("email.viaList", [("listName", .Text(free(s, d, list_name(l.list_id))))]), c.muted, 12.0, 16.0, looks.REGULAR) }
+    }
+}
+
+/// Opens the details of the check, and asks for the key that signed.
+fn State.proof(mut s: State, mut d: frame.Desk, i: u64, at: ui.Id) {
+    let m = s.mails[i].serial
+    let sign = s.mails[i].verdict.sign.clone()
+    s.now_mail = m
+    d.open("reader:proof", d.words.t("email.header.senderDetails"), .Node(at), .Panel { w: 320.0 })
+    if s.mails[i].signer == "" && s.mails[i].verdict.dkim == "pass" && word_of(sign, "domain") != "" && word_of(sign, "selector") != "" {
+        let email: str = ""
+        for a in d.accounts { if a.id == s.mails[i].key.account { email = a.email.clone() } }
+        d.call(.Reader, "signer:$m", client.Method.DKIM_KEY, "{\"domain\":${quoted(word_of(sign, "domain"))},\"selector\":${quoted(word_of(sign, "selector"))},\"accountEmail\":${quoted(email)}}")
+    }
+}
+fn dot(mut v: ui.View<Msg>, rgb: u32) { let style = v.style(ui.Style { bg: looks.paint(rgb), radius: 4.0 }); v.rect("dot", ui.Box { w: looks.pt(8.0), h: looks.pt(8.0), style }) }
+fn pair(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, text: str) { v.row(key, ui.Box { w: .Fill, gap: 8.0 }) { mut v => controls.text_line(mut v, "name", name, c.muted, 12.0, 16.0, looks.REGULAR, looks.pt(64.0)); controls.text_block(mut v, "text", text, c.ink, 12.0, 16.0, looks.REGULAR) } }
+fn State.proof_card(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let Option.Some(i) = s.current() else { return }
+    let c = d.c
+    let w = d.words
+    let m = s.mails[i]
+    let l = m.letter
+    let p = m.verdict
+    v.col("proof", ui.Box { w: .Fill, pad: insets(8.0, 8.0, 8.0, 8.0), gap: 8.0 }) { mut v =>
+        controls.text_line(mut v, "title", w.t("email.header.senderDetails"), c.ink, 12.0, 16.0, looks.SEMIBOLD)
+        v.col("who", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            pair(mut v, c, "from", w.t("common.from"), if l.from.missing() { w.t("settings.cleanup.unknown") } else { named(d, l.from.address) })
+            if l.from.named() { pair(mut v, c, "name", w.t("email.header.name"), named(d, l.from.name)) }
+        }
+        if !p.issues.is_empty() {
+            hair(mut v, "line", c.line)
+            v.col("issues", ui.Box { w: .Fill, gap: 6.0 }) { mut v => for k in 0..p.issues.len() {
+                let (bad, key, params) = p.issues[k]
+                let rgb = if bad { c.danger } else { c.warning }
+                v.row("issue$k", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v => dot(mut v, rgb); controls.text_block(mut v, "text", free(s, d, said(w, key, params)), rgb, 12.0, 16.0, looks.REGULAR) }
+            } }
+        }
+        if p.spf != "" || p.dkim != "" || p.dmarc != "" {
+            hair(mut v, "line2", c.line)
+            controls.text_line(mut v, "how", w.t("email.header.authentication"), c.ink, 12.0, 16.0, looks.SEMIBOLD)
+            let extra = "${word_of(p.sign, "algorithm")} ${m.signer}".trim()
+            for (key, name, result, more) in [("spf", "email.header.spf", p.spf.clone(), ""), ("dkim", "email.header.dkim", p.dkim.clone(), extra), ("dmarc", "email.header.dmarc", p.dmarc.clone(), "")] {
+                v.row(key, ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                    dot(mut v, match result { "pass" | "bestguesspass" => c.success, "fail" | "softfail" => c.danger, _ => c.muted })
+                    controls.text_line(mut v, "name", w.t(name), c.muted, 12.0, 16.0, looks.REGULAR, looks.pt(48.0))
+                    controls.text_line(mut v, "result", if result == "" { "none" } else { result }, c.ink, 12.0, 16.0, looks.REGULAR)
+                    if more != "" { controls.text_line(mut v, "more", more, c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+                }
+            }
+            if !l.reply_to.is_empty() {
+                let same = domain_of(l.reply_to[0].address) == domain_of(l.from.address)
+                hair(mut v, "line3", c.line)
+                v.row("reply", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                    dot(mut v, if same { c.success } else { c.warning })
+                    controls.text_line(mut v, "name", w.t("email.header.reply"), c.muted, 12.0, 16.0, looks.REGULAR)
+                    controls.text_line(mut v, "text", if same { w.t("email.header.matchesSender") } else { named(d, l.reply_to[0].address) }, c.ink, 12.0, 16.0, looks.REGULAR, .Fill)
+                }
+            }
+        } else if p.issues.is_empty() {
+            hair(mut v, "line4", c.line)
+            controls.text_block(mut v, "none", w.t(if p.status == "unavailable" { "util.senderCheck.senderNotChecked" } else { "email.header.noAuthenticationDataAvailableEmail" }), c.muted, 12.0, 16.0, looks.REGULAR)
+        }
+    }
+}
+
+// ---- What is known of this sender ----
+
+/// Counted from the mail the list holds, and the open mail itself: today's `useSenderInsights`.
+pub struct Known { pub got: u64 = 0, pub sent: u64 = 0, pub first: i64 = 0, pub last: i64 = 0, pub subjects: Vec<str> = [], pub accounts: Vec<str> = [] }
+pub fn known(d: frame.Desk, m: Mail) -> Known {
+    let k = Known {}
+    let want = m.letter.from.address.lower().trim()
+    let counts: Vec<(str, u64)> = []
+    let here = false
+    let all: Vec<(str, str, str, bool)> = []
+    for r in d.rows {
+        if r.key == m.key { here = true }
+        let from = if r.mail.from is .Some(p) { (p.address.clone() ?? "").lower() } else { "" }
+        if from == want { all.push((r.mail.subject.clone() ?? "", r.mail.date.clone() ?? (r.mail.arrived.clone() ?? ""), r.key.account.clone(), true)) }
+        else if r.mail.to is .Some(to) { for p in to { if (p.address.clone() ?? "").lower().trim() == want { all.push((r.mail.subject.clone() ?? "", r.mail.date.clone() ?? (r.mail.arrived.clone() ?? ""), r.key.account.clone(), false)); break } } }
+    }
+    if !here { all.push((m.letter.subject.clone(), m.letter.date.clone(), m.key.account.clone(), true)) }
+    for (subject, date, account, got) in all {
+        if got { k.got += 1 } else { k.sent += 1 }
+        if at_of(date) is .Some(at) { if k.first == 0 || at < k.first { k.first = at }; if at > k.last { k.last = at } }
+        for a in d.accounts { if a.id == account && !k.accounts.contains(a.email) { k.accounts.push(a.email.clone()) } }
+        if subject.trim() == "" { continue }
+        let found = false
+        for c in mut counts { if c.0 == subject.trim() { c.1 += 1; found = true } }
+        if !found { counts.push((subject.trim(), 1)) }
+    }
+    counts.sort_by(|a, b| b.1.cmp(a.1))
+    for (text, _) in counts { if k.subjects.len() < 3 { k.subjects.push(text.clone()) } }
+    k
+}
+/// Mails a month; 0 is less than one.
+pub fn Known.often(k: Known) -> i64 {
+    let n = (k.got + k.sent).to_i64()
+    if n < 2 || k.first == 0 { return 0 }
+    let months = std.num.max((k.last - k.first).to_f64() / (86400.0 * 30.44), 1.0)
+    let each = n.to_f64() / months
+    if each < 1.0 { 0 } else { each.round().to_i64() }
+}
+fn day_of(d: frame.Desk, at: i64) -> str { d.words.date_only(words.When { at, offset: d.now.offset }, d.now, prefs(d), true) }
+fn State.insight_rows(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64) {
+    let c = d.c
+    let w = d.words
+    let k = known(d, s.mails[i])
+    let style = v.style(ui.Style { bg: looks.paint(looks.mix(c.bg, c.surface, 60)), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: insets(13.0, 11.0, 13.0, 11.0) })
+    v.col("in", ui.Box { w: .Fill, pad: insets(16.0, 0.0, 16.0, 8.0) }) { mut v => v.col("panel", ui.Box { w: .Fill, gap: 2.0, style }) { mut v =>
+        let often = k.often()
+        let all: Vec<(str, str)> = [(w.t("senderInsights.exchanged"), w.tv("senderInsights.exchangedValue", [("received", .Count(k.got.to_i64())), ("sent", .Count(k.sent.to_i64())), ("total", .Count((k.got + k.sent).to_i64()))]))]
+        if k.first != 0 { all.push((w.t("mobile.sender.firstContact"), day_of(d, k.first))) }
+        if k.last != 0 { all.push((w.t("senderInsights.lastContact"), day_of(d, k.last))) }
+        all.push((w.t("mobile.sender.frequency"), if often > 0 { w.tv("mobile.sender.perMonth", [("n", .Count(often))]) } else { w.t("mobile.sender.lessThanMonthly") }))
+        if !k.subjects.is_empty() { all.push((w.t("senderInsights.topics"), free(s, d, std.text.join(k.subjects, ", ")))) }
+        if k.accounts.len() > 1 { all.push((w.t("senderInsights.accounts"), named(d, std.text.join(k.accounts, ", ")))) }
+        for r in 0..all.len() {
+            v.row("row$r", ui.Box { w: .Fill, h: looks.pt(20.0), gap: 12.0, align: .Center }) { mut v =>
+                controls.text_line(mut v, "name", all[r].0, c.muted, 12.0, 16.0, looks.REGULAR)
+                v.space()
+                controls.text_line(mut v, "value", all[r].1, c.ink, 12.0, 16.0, looks.REGULAR)
+            }
+        }
+    } }
+}

@@ -1,0 +1,7 @@
+/// Talks to MailVault's daemon: every call, every event, off the window's thread. Knows nothing about windows.
+Package {
+    name: "client"
+    version: "0.1.0"
+    caps: [.Clock, .Fs, .Net]
+    test_caps: [.Clock, .Fs, .Net, .Process, .Scheduler]
+}

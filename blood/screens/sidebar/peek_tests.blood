@@ -1,0 +1,99 @@
+/// The bubble beside an account the pointer rests on: what its mail moved today.
+namespace sidebar
+
+/// What the daemon is asked: method and params, one a line.
+priv fn asks(mut d: frame.Desk) -> str {
+    let out = ""
+    for o in d.take() { if o is .Call { method, params, .. } { out.push("${method.name()} $params\n") } }
+    out
+}
+/// The tags of the timers that were set, each with its time.
+priv fn timers(mut d: frame.Desk) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for o in d.take() { if o is .After { tag, ms, .. } { out.push((tag.clone(), ms)) } }
+    out
+}
+priv fn rings(mut s: State, mut d: frame.Desk, tag: str) { s.hear(.After { tag: tag.clone() }, mut d) }
+/// The pointer rests on the account until its bubble shows.
+priv fn rested(mut s: State, mut d: frame.Desk, id: str) {
+    s.on(.Near { id: id.clone(), x: 260.0, y: 300.0 }, mut d)
+    for (tag, _) in timers(mut d) { rings(mut s, mut d, tag) }
+}
+const MOVED: str = "{\"accounts\":{\"a\":{\"transfer\":{\"today\":{\"down\":2097152,\"up\":1024}}}}}"
+
+test "the bubble shows once the pointer has rested on an account, and asks for today" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        s.on(.Near { id: "a", x: 260.0, y: 300.0 }, mut d)
+        // Moving on inside the row starts nothing again.
+        s.on(.Near { id: "a", x: 260.0, y: 300.0 }, mut d)
+        let set = timers(mut d)
+        assert(set.len() == 1 && set[0].1 == 400 && !s.fills(d, .Hud))
+        rings(mut s, mut d, set[0].0)
+        assert(s.fills(d, .Hud) && asks(mut d) == "policy.accounts {\"accounts\":[{\"id\":\"a\",\"imapHost\":\"\"}]}\n")
+        assert(s.peek.today(d, "a") is .None)
+        s.hear(.Answer { tag: "moved:a", result: .Ok(MOVED) }, mut d)
+        assert(s.peek.today(d, "a") == .Some((2097152, 1024)))
+    }
+}
+
+test "the bubble waits a moment after the pointer left, and stays while the pointer is on it" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        rested(mut s, mut d, "a")
+        let _ = d.take()
+        s.on(.Gone, mut d)
+        let set = timers(mut d)
+        assert(set.len() == 1 && set[0].1 == 220 && s.fills(d, .Hud))
+        s.on(.Stay, mut d)
+        rings(mut s, mut d, set[0].0)
+        assert(s.fills(d, .Hud))
+        s.on(.Gone, mut d)
+        for (tag, _) in timers(mut d) { rings(mut s, mut d, tag) }
+        assert(!s.fills(d, .Hud))
+        // Left before its time was up, it never shows.
+        s.on(.Near { id: "b", x: 260.0, y: 300.0 }, mut d)
+        let soon = timers(mut d)
+        s.on(.Gone, mut d)
+        rings(mut s, mut d, soon[0].0)
+        assert(!s.fills(d, .Hud))
+    }
+}
+
+test "numbers are asked for again after half a minute, and not at all when the person turned the bubble off" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        d.now.at = 1000
+        rested(mut s, mut d, "a")
+        s.hear(.Answer { tag: "moved:a", result: .Ok(MOVED) }, mut d)
+        s.close_peek()
+        let _ = d.take()
+        d.now.at = 1020
+        rested(mut s, mut d, "a")
+        assert(asks(mut d) == "")
+        s.close_peek()
+        d.now.at = 1031
+        rested(mut s, mut d, "a")
+        assert(asks(mut d).starts_with("policy.accounts"))
+        s.close_peek()
+        pref(mut d, "transferHoverEnabled", "false")?
+        s.on(.Near { id: "b", x: 260.0, y: 300.0 }, mut d)
+        assert(timers(mut d).is_empty())
+    }
+}
+
+test "a click on the bubble opens Data usage at that account" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        rested(mut s, mut d, "a")
+        let _ = d.take()
+        s.on(.Usage, mut d)
+        let went = false
+        for o in d.take() { if o is .Say(say) { if say == (frame.Say.Settings { page: "data-usage", spot: "a" }) { went = true } } }
+        assert(went && !s.fills(d, .Hud))
+    }
+}

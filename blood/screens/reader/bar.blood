@@ -1,0 +1,44 @@
+/// The bar with a mail's actions: as many as fit, and a button that has them all.
+namespace reader
+
+const BAR_GAP: f32 = 2.0
+const MORE_W: f32 = 34.0
+
+fn State.bar(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64, room: f32) {
+    let c = d.c
+    let m = s.mails[i]
+    let all = entries(d, s.facts(d, m), s.tags)
+    let display = d.text("actionButtonDisplay", "icon-label")
+    let icons = display != "label-only" && display != "text-only"
+    let labels = display != "icon-only"
+    let widths: Vec<f32> = []
+    for e in all {
+        let text = if labels { wide(mut v, e.label, 12.0, looks.REGULAR) } else { 0.0 }
+        widths.push(18.0 + text + (if icons { 15.0 } else { 0.0 }) + (if icons && labels { 6.0 } else { 0.0 }) + if e.gap is .Line { 9.0 } else { 0.0 })
+    }
+    // The button with all of them is there when they don't fit; today keeps it for the picture of a mail too.
+    let n = fitting(widths, room, BAR_GAP, MORE_W + 10.0)
+    let menu = word_of((d.pref("quickActions").get("defaults") ?? .Null).get("reader") ?? .Null, "mode")
+    if menu == "menu" || menu == "radial" { n = 0 }
+    if menu == "favorite-menu" { n = std.num.min(n, 1) }
+    v.row("bar", ui.Box { w: .Fill, h: looks.pt(32.0), gap: BAR_GAP, align: .Center }) { mut v =>
+        for k in 0..n {
+            let e = all[k]
+            if e.gap is .Room { v.space() }
+            if e.gap is .Line { let style = v.style(ui.Style { bg: looks.paint(c.line) }); v.rect("line$k", ui.Box { w: looks.pt(1.0), h: looks.pt(18.0), style }); gap_w(mut v, "gap$k", 4.0) }
+            let rgb = e.rgb ?? c.muted
+            let key = "act$k"
+            let id = v.scope_id().child(key)
+            tap(mut v, key, ui.Box { w: .Hug, h: looks.pt(32.0), gap: 6.0 }, Face { hover: .Some(looks.mix(c.bg, rgb, 10)), corner: looks.CORNER_MENU_ITEM, pad: insets(9.0, 0.0, 9.0, 0.0) }, e.label, .Act { serial: m.serial, act: e.act, with: e.with.clone(), at: id }) { mut v =>
+                if icons { icon_of(mut v, "icon", e.act.icon(), 15.0, rgb, rgb) }
+                if labels { line_of(mut v, "label", e.label, rgb, rgb, 12.0, lined(d, 16.8), looks.REGULAR) }
+            }
+            if !labels { hint(mut v, d, id, e.label) }
+        }
+        if n < all.len() {
+            let id = v.scope_id().child("more")
+            let name = d.words.t("contacts.scope.email")
+            tap(mut v, "more", ui.Box { w: looks.pt(MORE_W), h: looks.pt(32.0), justify: .Center }, Face { hover: .Some(c.hover), corner: looks.CORNER_MENU_ITEM }, name, .More { serial: m.serial, at: id }) { mut v => icon_of(mut v, "icon", looks.ICON_MORE_HORIZONTAL, 16.0, c.muted, c.ink) }
+        }
+    }
+}

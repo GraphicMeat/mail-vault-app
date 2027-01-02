@@ -1,0 +1,312 @@
+/// The Insights page: today's `InsightsPage.jsx`.
+namespace people
+
+const SIDE: f32 = 256.0
+
+/// The width the page's content has.
+fn room(d: frame.Desk) -> f32 { std.num.max(200.0, d.size.w - SIDE - 48.0) }
+/// The day of `2027-01-04` written out.
+fn day_text(d: frame.Desk, text: str) -> str {
+    if day_of(text) is .Some(n) { date_text(d, n * 86400 + 43200 - d.now.offset) } else { text.clone() }
+}
+fn moment_text(d: frame.Desk, text: str) -> str {
+    if seconds_of(text) is .Some(n) { date_text(d, n) } else { d.words.t("insights.chart.unknownDate") }
+}
+fn count(d: frame.Desk, key: str, name: str, n: u64) -> str { d.words.tv(key, [(name.clone(), .Count(n.to_i64()))]) }
+
+pub fn insights_view<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, send: |move IMsg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    let ground = v.style(ui.Style { bg: looks.paint(d.c.bg) })
+    v.col("insights-page", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        v.scope("insights", |move m: IMsg| -> M { send(move m) }) { mut v => page_head(s, mut v, d) }
+        v.scroll("page", fill_box()) { mut v =>
+            let around = pad(mut v, 24.0, 24.0)
+            v.col("body", ui.Box { w: .Fill, style: around }) { mut v =>
+                v.scope("insights", |move m: IMsg| -> M { send(move m) }) { mut v => body(s, mut v, d) }
+                if s.insights.selection != "" { gap(mut v, "over-matches", 24.0); matches(s.insights, mut v, d, |move m: IMsg| -> M { send(move m) }, |mut v, at| hole(mut v, at)) }
+            }
+        }
+    }
+}
+fn page_head(s: State, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.insights
+    v.describe_label(w.t("insights.title"))
+    v.key(.Escape, ui.Mods {}, if p.hovered != "" { IMsg.Hover("") } else if p.reading != "" { IMsg.CloseReader } else if p.selection != "" { IMsg.CloseMail } else { IMsg.Back })
+    let head = pad(mut v, 24.0, 0.0)
+    v.row("head", ui.Box { w: .Fill, h: looks.pt(66.0), gap: 8.0, align: .Center, style: head }) { mut v =>
+        back_button(mut v, c, w.t("insights.back"), .Back)
+        line(mut v, "title", w.t("insights.title"), c.ink, 20.0, looks.TITLE, .Fill)
+        controls.button(mut v, c, "refresh", w.t("insights.refresh"), controls.Button { kind: .Secondary, size: .Sm, icon: looks.ICON_REFRESH_CW, busy: p.status == .Loading, calm: d.calm }, .Refresh)
+    }
+    rule(mut v, "under", c)
+}
+
+fn body(s: State, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.insights
+    toolbar(p, mut v, d)
+    if p.range == "custom" {
+        gap(mut v, "over-dates", 12.0)
+        v.row("dates", ui.Box { w: .Fill, gap: 12.0, align: .End }) { mut v =>
+            date_part(mut v, d, "start", w.t("insights.start"), p.start, p.bad_dates, { move text => IMsg.Start(text) })
+            date_part(mut v, d, "end", w.t("insights.end"), p.end, p.bad_dates, { move text => IMsg.End(text) })
+            controls.button(mut v, c, "apply", w.t("insights.applyDates"), controls.Button { kind: .Secondary, size: .Sm }, .Apply)
+            if p.bad_dates { line(mut v, "bad", w.t("insights.invalidDates"), c.ink, 14.0); v.describe_live_polite() }
+        }
+    }
+    let total = if p.model is .Some(m) { if p.direction == "sent" { m.totals.sent } else if p.direction == "both" { m.totals.both ?? 0 } else { m.totals.received } } else { 0 }
+    gap(mut v, "over-summary", 24.0)
+    v.col("summary", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+        v.describe_live_polite()
+        if p.model is .Some(m) {
+            controls.text_line(mut v, "total", count(d, "insights.total", "count", total), c.ink, 24.0, 36.0, looks.TITLE)
+            controls.text_line(mut v, "counts", w.tv("insights.counts", [("received", .Count(m.totals.received.to_i64())), ("sent", .Count(m.totals.sent.to_i64()))]), c.muted, 14.0, 21.0, looks.REGULAR)
+        }
+        if p.status == .Loading { controls.text_line(mut v, "loading", count(d, "insights.loading", "count", p.loaded), c.muted, 14.0, 21.0, looks.REGULAR) }
+        if p.status == .Querying { controls.text_line(mut v, "querying", w.t("insights.querying"), c.muted, 14.0, 21.0, looks.REGULAR) }
+    }
+    gap(mut v, "over-coverage", 14.0)
+    coverage(p, mut v, d)
+    gap(mut v, "under-coverage", 22.0)
+    if p.status == .Failed { v.col("error", ui.Box { w: .Fill, pad: ui.Insets.xy(0.0, 12.0) }) { mut v => controls.text_line(mut v, "text", w.t("insights.failed"), c.warning, 14.0, 21.0, looks.REGULAR); v.describe_live_polite() } }
+    let of: Vec<controls.Choice> = []
+    for tab in TABS { of.push(controls.Choice { label: w.t("insights.$tab") }) }
+    v.row("tabsrow", ui.Box { w: .Fill, justify: .Center }) { mut v => controls.tabs(mut v, c, "tabs", w.t("insights.views"), of.view_of(), p.tab) { pick => IMsg.Tab(pick.at) } }
+    gap(mut v, "under-tabs", 18.0)
+    if p.sender != "" {
+        clear_button(mut v, c, d.veil(.Email, p.sender), w.t("insights.clearSender"))
+        gap(mut v, "under-clear", 12.0)
+    }
+    let inert = v.style(ui.Style { opacity: if p.status == .Ready { 1.0 } else { 0.6 } })
+    v.col("content", ui.Box { w: .Fill, style: inert }) { mut v =>
+        if p.model is .Some(m) {
+            if p.tab == 0 { sender_map(p, m, mut v, d) }
+            else if p.tab == 1 { timeline(p, m, mut v, d) }
+            else {
+                calendar(p, m, mut v, d)
+                if p.direction == "both" { gap(mut v, "over-self", 8.0); block(mut v, "self", w.t("insights.selfMail"), c.muted, 12.0) }
+            }
+        }
+        if p.status == .Ready && total == 0 {
+            v.col("empty", ui.Box { w: .Fill, gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 40.0) }) { mut v =>
+                controls.text_line(mut v, "none", w.t("insights.noMail"), c.ink, 18.0, 27.0, looks.SEMIBOLD)
+                v.describe_heading()
+                controls.text_line(mut v, "hint", w.t(if d.accounts.len() > 0 { "insights.noMailHint" } else { "insights.noAccounts" }), c.muted, 12.0, 18.0, looks.REGULAR)
+            }
+        }
+    }
+}
+/// The address that is looked at, and the words that let go of it.
+fn clear_button(mut v: ui.View<IMsg>, c: looks.Colors, address: str, label: str) {
+    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: looks.CORNER, bg: looks.paint(c.hover), hover_bg: looks.paint(c.line) })
+    v.row("clear", ui.Box { w: .Hug, h: looks.pt(32.0), gap: 6.0, align: .Center, style }) { mut v =>
+        v.on_click(.ClearSender)
+        v.describe_label(label)
+        line(mut v, "address", address, c.ink, 14.0, looks.MEDIUM)
+        looks.icon(mut v, "icon", looks.ICON_X, 14.0, c.ink)
+        line(mut v, "label", label, c.ink, 14.0, looks.MEDIUM)
+    }
+}
+/// A day as it is written here, typed as `2027-01-04` or in the order of this place, or picked from a month.
+fn date_part(mut v: ui.View<IMsg>, d: frame.Desk, key: str, label: str, value: str, bad: bool, send: |move str| -> IMsg) {
+    let c = d.c
+    v.col(key, ui.Box { w: looks.pt(112.0), gap: 5.0 }) { mut v =>
+        controls.text_line(mut v, "label", label, c.muted, 12.0, 18.0, looks.REGULAR)
+        let (ink, bg) = (looks.paint(c.muted), looks.paint(c.bg))
+        let edge = v.style(ui.Style { radius: 7.0, border_w: 1.0, border: looks.paint(if bad && !valid_day(typed_day(d, value)) { c.warning } else { c.line }) })
+        let at = v.scope_id().child("box")
+        v.row("box", ui.Box { w: .Fill, h: looks.pt(32.0), align: .Center, style: edge }) { mut v =>
+            let style = v.style(ui.Style {
+                color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink), bg, hover_bg: bg, pressed_bg: bg, radius: 6.0
+                pad: ui.Insets { left: 8.0, right: 0.0, top: 0.0, bottom: 0.0 }, font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 13.0, align: .Left }
+            })
+            v.field("day", "", value, ui.FieldSpec { w: .Fill, h: looks.pt(30.0), style }, send)
+            v.describe_label(label)
+            v.on_key(.Enter, ui.Mods {}, .Apply)
+            bare_icon(mut v, c, "pick", looks.ICON_CALENDAR_DAYS, label, 14.0, c.muted, .Calendar { end: key == "end", at }, false, 4.0)
+            v.rect("edge", ui.Box { w: looks.pt(5.0), h: looks.pt(1.0) })
+        }
+    }
+}
+/// `2027-01-04` as this place writes it in numbers.
+pub fn shown_day(d: frame.Desk, text: str) -> str {
+    if day_of(text) is .Some(n) { let out = d.words.date(.NumericDate, words.When { at: n * 86400 + 43200, offset: 0 }); out } else { text.clone() }
+}
+/// What was typed as `2027-01-04`: either that, or three numbers in the order this place writes them.
+pub fn typed_day(d: frame.Desk, text: str) -> str {
+    let (mine, order) = (numbers(text), numbers(shown_day(d, "2033-11-22")))
+    if mine.len() != 3 || order.len() != 3 { return "" }
+    if mine[0] > 31 { return "${mine[0]}-${two(mine[1])}-${two(mine[2])}" }
+    let (y, m, day) = (0i64, 0i64, 0i64)
+    for i in 0..3u64 { if order[i] == 11 { m = mine[i] } else if order[i] == 22 { day = mine[i] } else { y = if mine[i] < 100 { 2000 + mine[i] } else { mine[i] } } }
+    "$y-${two(m)}-${two(day)}"
+}
+fn numbers(text: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let going = false
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < 48 || b > 57 { going = false; continue }
+        let n = (b - 48).to_i64()
+        if going { let last = out.len() - 1; out[last] = std.num.min(out[last] * 10 + n, 100000) } else { out.push(n); going = true }
+    }
+    out
+}
+
+/// "Name · address", as today's account picker has it.
+fn account_line(d: frame.Desk, a: frame.Account) -> str {
+    let name = account_name(d, a)
+    let email = d.veil(.Email, a.email)
+    if name == a.email { email } else { "${d.veil(.Name, name)} · $email" }
+}
+fn toolbar(p: Insights, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let who = ""
+    for a in d.accounts { if a.id == p.account { who = account_line(d, a) } }
+    v.row("tools", ui.Box { w: .Fill, gap: 12.0, align: .End }) { mut v =>
+        v.col("account", ui.Box { w: looks.pt(320.0), gap: 5.0 }) { mut v =>
+            controls.text_line(mut v, "label", w.t("insights.accounts"), c.muted, 12.0, 18.0, looks.REGULAR)
+            let at = v.scope_id().child("list")
+            let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), hover_bg: looks.paint(c.hover), border_w: 1.0, border: looks.paint(c.line), pressed_border: looks.paint(c.accent), pad: ui.Insets { left: 9.0, right: 13.0, top: 0.0, bottom: 0.0 } })
+            v.row("list", ui.Box { w: .Fill, h: looks.pt(32.0), gap: 7.0, align: .Center, style }) { mut v =>
+                v.on_click(.Account { at })
+                v.on_key(.Down, ui.Mods {}, .Account { at })
+                v.describe_label(w.t("insights.accounts"))
+                v.describe(0, who)
+                line(mut v, "chosen", who, c.ink, 13.0, looks.REGULAR, .Fill)
+                looks.icon(mut v, "icon", looks.ICON_CHEVRON_DOWN, 14.0, c.muted)
+            }
+        }
+        let range = if p.range == "30d" { "insights.range30" } else if p.range == "90d" { "insights.range90" } else if p.range == "12m" { "insights.rangeYear" } else { "insights.custom" }
+        labelled_pick(mut v, d, "range", w.t("insights.range"), w.t(range), { at => IMsg.Range { at } })
+        let dir = if p.direction == "both" { "insights.both" } else if p.direction == "sent" { "insights.chart.sent" } else { "insights.chart.received" }
+        labelled_pick(mut v, d, "direction", w.t("insights.direction"), w.t(dir), { at => IMsg.Direction { at } })
+        v.row("hide", ui.Box { w: .Hug, h: looks.pt(whole(d, 58.5)), gap: 7.0, align: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 16.0, bottom: 0.0 } }) { mut v =>
+            controls.checkbox(mut v, c, "box", w.t("insights.hideAutomated"), false, if p.hide { .On } else { .Off }, .Hide)
+            v.row("words", hug()) { mut v => v.on_click(.Hide); v.decorative(); controls.text_line(mut v, "label", w.t("insights.hideAutomated"), c.muted, 12.0, 18.0, looks.REGULAR) }
+        }
+    }
+}
+fn labelled_pick<M: std.Clone>(mut v: ui.View<M>, d: frame.Desk, key: str, label: str, chosen: str, open: |ui.Id| -> M) {
+    v.col(key, ui.Box { w: .Hug, gap: 5.0 }) { mut v =>
+        controls.text_line(mut v, "label", label, d.c.muted, 12.0, 18.0, looks.REGULAR)
+        face_pick(mut v, d.c, "list", label, chosen, 13.0, whole(d, 35.5), open)
+    }
+}
+
+fn coverage(p: Insights, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let folders: Vec<Folder> = []
+    if p.coverage is .Some(cov) { if cov.folders is .Some(f) { folders = f.clone() } }
+    // "X of Y" only where the server's number is known for every folder.
+    let all = folders.len() > 0
+    let (here, known) = (0u64, 0u64)
+    for f in folders {
+        let mine = std.num.max(f.cached ?? 0, f.vault ?? 0)
+        if f.known is .Some(k) { here += mine; known += std.num.max(mine, k) } else { all = false }
+    }
+    v.col("coverage", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+        covered(mut v, d, "of", if all { w.tv("insights.coverageOf", [("cached", .Count(here.to_i64())), ("known", .Count(known.to_i64()))]) } else { w.t("insights.coverage") }, c.muted)
+        if p.stale { covered(mut v, d, "stale", w.t("insights.stale"), c.muted) }
+        else if p.coverage is .Some(cov) { if cov.status is .Some(st) { if st == "partial" { covered(mut v, d, "partial", w.t("insights.partial"), c.muted) } } }
+        v.row("details", hug(5.0)) { mut v =>
+            v.on_click(.Details)
+            v.describe_label(w.t("insights.coverageDetails"))
+            v.describe(if p.details { ui.EXPANDED } else { 0 }, "")
+            looks.icon(mut v, "icon", if p.details { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 14.0, c.muted)
+            covered(mut v, d, "label", w.t("insights.coverageDetails"), c.muted)
+        }
+        gap(mut v, "under-details", whole(d, 2.6))
+        if p.details {
+            covered(mut v, d, "unknown", w.t("insights.serverUnknown"), c.muted)
+            if p.coverage is .Some(cov) { if cov.updated is .Some(at) { covered(mut v, d, "updated", w.tv("insights.updated", [("date", .Text(moment_text(d, at)))]), c.muted) } }
+            for i in 0..folders.len() {
+                let f = folders[i]
+                let email = ""
+                for a in d.accounts { if a.id == f.account { email = d.veil(.Email, a.email) } }
+                v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
+                    controls.text_line(mut v, "where", "$email · ${f.mailbox}", c.muted, 12.0, whole(d, 19.2), looks.BOLD)
+                    let known = if f.known is .Some(k) { "$k" } else { w.t("insights.unknown") }
+                    covered(mut v, d, "folder", w.tv("insights.coverageFolder", [("cached", .Count((f.cached ?? 0).to_i64())), ("known", .Text(known))]), c.muted)
+                }
+            }
+        }
+        if p.model is .Some(m) {
+            if (m.unknown ?? 0) > 0 { controls.link(mut v, c, "nodate", count(d, "insights.unknownDates", "count", m.unknown ?? 0), .Unknown) }
+            if (m.fallback ?? 0) > 0 { covered(mut v, d, "fallback", count(d, "insights.fallbackDates", "count", m.fallback ?? 0), c.muted) }
+            if (m.uncertain ?? 0) > 0 { covered(mut v, d, "uncertain", count(d, "insights.uncertainIdentity", "count", m.uncertain ?? 0), c.muted) }
+        }
+    }
+}
+
+/// A line of what is covered: 12 points, 19.2 high.
+fn covered(mut v: ui.View<IMsg>, d: frame.Desk, key: str, text: str, rgb: u32) { controls.text_block(mut v, key, text, rgb, 12.0, whole(d, 19.2), looks.REGULAR) }
+
+/// The mail found, and the one that is read beside it.
+fn matches<M: std.Clone + std.Storable>(p: Insights, mut v: ui.View<M>, d: frame.Desk, send: |move IMsg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    let c = d.c
+    let edge = v.style(ui.Style { radius: looks.CORNER, border: looks.paint(c.line), border_w: 1.0, pad: ui.Insets.all(1.0), clip_children: true })
+    let at = p.split(d)
+    v.col("matches", ui.Box { w: .Fill, style: edge }) { mut v =>
+        v.describe_label(d.words.t("insights.matches"))
+        v.scope("insights", |move m: IMsg| -> M { send(move m) }) { mut v => matches_head(p, mut v, d) }
+        if at.under { v.col("panes", ui.Box { w: .Fill }) { mut v => panes(p, mut v, d, at, |move m: IMsg| -> M { send(move m) }, |mut v, spot| hole(mut v, spot)) } }
+        else { v.row("panes", ui.Box { w: .Fill, align: .Start }) { mut v => panes(p, mut v, d, at, |move m: IMsg| -> M { send(move m) }, |mut v, spot| hole(mut v, spot)) } }
+    }
+}
+fn panes<M: std.Clone + std.Storable>(p: Insights, mut v: ui.View<M>, d: frame.Desk, at: Split, send: |move IMsg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    let c = d.c
+    v.scope("insights-found", |move m: IMsg| -> M { send(move m) }) { mut v => v.col("found-list", ui.Box { w: looks.pt(at.list), h: looks.pt(at.list_high) }) { mut v => found_rows(p, mut v, d, at.list_high) } }
+    if p.reading == "" { return }
+    if at.under { rule(mut v, "over-mail", c) } else { let line = v.style(ui.Style { bg: looks.paint(c.line) }); v.rect("line", ui.Box { w: looks.pt(1.0), h: looks.pt(at.mail_high), style: line }) }
+    let wide = if at.under { at.mail } else { at.mail - 1.0 }
+    v.col("insights-reader", ui.Box { w: looks.pt(wide), h: looks.pt(at.mail_high) }) { mut v =>
+        v.scope("insights", |move m: IMsg| -> M { send(move m) }) { mut v =>
+            v.row("close", ui.Box { w: .Fill, h: looks.pt(BESIDE_HEAD), align: .Center, justify: .End, pad: ui.Insets.xy(5.0, 0.0) }) { mut v => controls.button(mut v, c, "close-reader", d.words.t("insights.closeReader"), controls.Button { kind: .Ghost, size: .Sm, icon: looks.ICON_X }, .CloseReader) }
+        }
+        v.col("mail", fill_box()) { mut v => hole(mut v, .Beside { w: wide }) }
+    }
+}
+fn matches_head(p: Insights, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let head = pad(mut v, 14.0, 0.0)
+    v.row("head", ui.Box { w: .Fill, h: looks.pt(70.0), align: .Center, style: head }) { mut v =>
+        v.col("words", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+            controls.text_line(mut v, "title", w.t("insights.matches"), c.ink, 14.0, 21.0, looks.SEMIBOLD)
+            v.describe_heading()
+            controls.text_line(mut v, "count", count(d, "insights.messageCount", "count", p.found.len()), c.muted, 12.0, 18.0, looks.REGULAR)
+            v.describe_live_polite()
+        }
+        bare_icon(mut v, c, "close", looks.ICON_X, w.t("insights.closeMatches"), 16.0, c.muted, .CloseMail, false, 8.0)
+    }
+    rule(mut v, "under", c)
+    if p.searching { controls.text_line(mut v, "searching", w.t("insights.querying"), c.ink, 14.0, 21.0, looks.REGULAR) }
+}
+fn found_rows(p: Insights, mut v: ui.View<IMsg>, d: frame.Desk, high: f32) {
+    let (c, w) = (d.c, d.words.clone())
+    if !p.searching && p.found.len() == 0 { v.row("none", ui.Box { w: .Fill, justify: .Center, pad: ui.Insets.xy(10.0, 40.0) }) { mut v => controls.text_line(mut v, "t", w.t("insights.noMatches"), c.ink, 14.0, 21.0, looks.REGULAR) }; return }
+    let base = v.scope_id().child("found")
+    rows(mut v, "found", p.found.len(), 76.0, p.mail_at, high, { dy => IMsg.ScrollMail(dy) }) { mut v, i =>
+        let m = p.found[i]
+        let own = (m.subject ?? "").clone()
+        let subject = if own != "" { d.veil(.Text, own) } else { w.t("insights.untitled") }
+        let from = if m.from is .Some(f) { let n: str = (f.name ?? (f.address ?? "")).clone(); d.veil(.Name, n) } else { "" }
+        let box = if m.copies.len() > 0 { m.copies[0].mailbox.clone() } else { "" }
+        let when = match seconds_of(m.at ?? "") { .Some(at) => w.date(.MinuteDate, words.When { at, offset: d.now.offset }, .App), .None => w.t("insights.chart.unknownDate") }
+        // WebKit's three lines end a little lower on a Mac.
+        let around = v.style(ui.Style { pad: ui.Insets { left: 14.0, right: 14.0, top: if d.mac { 2.6 } else { 0.0 }, bottom: 0.0 }, hover_bg: looks.paint(c.hover), pressed_bg: looks.paint(c.hover) })
+        v.col("row", ui.Box { w: .Fill, h: looks.pt(75.0), gap: 3.0, justify: .Center, style: around }) { mut v =>
+            v.on_click(.OpenRow { at: i, row: base.index(i).child("row") })
+            v.describe_label("$subject, $from, $when, $box")
+            if m.key == p.reading { v.describe(ui.SELECTED, "") }
+            let last = p.found.len() - 1
+            for (key, to) in [(ui.KeyIn.Down, std.num.min(last, i + 1)), (ui.KeyIn.Up, i.saturating_sub(1)), (ui.KeyIn.Home, 0u64), (ui.KeyIn.End, last)] { v.on_key(key, ui.Mods {}, .WalkMail { to, id: base.index(to).child("row") }) }
+            controls.text_line(mut v, "subject", subject, c.ink, 14.0, 18.0, looks.MEDIUM, .Fill)
+            controls.text_line(mut v, "from", from, c.muted, 12.0, 15.5, looks.REGULAR, .Fill)
+            v.row("place", ui.Box { w: .Fill }) { mut v =>
+                for (key, text) in [("when", when), ("dot", " · "), ("box", box)] { controls.text_line(mut v, key, text, c.muted, 12.0, 15.5, looks.REGULAR) }
+            }
+        }
+        rule(mut v, "line", c)
+    }
+}

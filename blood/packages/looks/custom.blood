@@ -1,0 +1,211 @@
+/// The person's own colors, light and dark, as MailVault's customPalette.js has them: three colors give sixteen, and each
+/// of these can be set by itself. What stands for custody and for a state is never part of it.
+namespace looks
+
+pub const TOKENS: [str; 16] = [
+    "bg", "surface", "surface-hover", "border", "border-strong", "input-bg", "text", "text-muted"
+    "accent", "accent-text", "accent-fill", "accent-hover", "accent-tint", "text-on-tint", "row-selected", "row-related"
+]
+pub const SEEDS: [str; 3] = ["bg", "text", "accent"]
+/// The place of each seed among the tokens.
+priv const SEED_AT: [u64; 3] = [0, 6, 8]
+/// For a dark window, then for a light one.
+priv const FIRST: [[u32; 3]; 2] = [[0x161616, 0xe9e9e6, 0x8c8c84], [0xf2f2f0, 0x202020, 0x6b6b66]]
+
+/// One theme's colors: what they come from, and what was set by itself.
+pub struct Own { pub seed: Vec<u32>, pub over: Vec<Option<u32>> }
+pub fn first_own(dark: bool) -> Own {
+    let over: Vec<Option<u32>> = []
+    for _ in TOKENS { over.push(.None) }
+    Own { seed: FIRST[if dark { 0u64 } else { 1 }].to_vec(), over }
+}
+
+/// `a` moved toward `b` by a part of 1. `mix` counts in hundredths.
+priv fn blend(a: u32, b: u32, part: f64) -> u32 {
+    let out = 0u32
+    for shift in [16u32, 8u32, 0u32] {
+        let (x, y) = (channel(a, shift).to_f64(), channel(b, shift).to_f64())
+        out = out | ((x + (y - x) * part + 0.5).floor().max(0.0).min(255.0).to_u32() << shift)
+    }
+    out
+}
+/// `color` moved toward `target` in small steps until it stands out from `ground` by `least`.
+priv fn toward(color: u32, target: u32, least: f64, ground: u32) -> u32 {
+    let (out, part): (u32, f64) = (color, 0.0)
+    while contrast(out, ground) < least && part < 1.0 { part = (part + 0.04).min(1.0); out = blend(color, target, part) }
+    out
+}
+/// The sixteen from the three. Whether they are dark is read off the ground.
+pub fn derived(seed: [u32]) -> Vec<u32> {
+    let (bg, text, accent) = (seed[0], seed[1], seed[2])
+    let dark = light(bg) < 0.2
+    let surface = if dark { blend(bg, text, 0.04) } else { blend(bg, 0xffffff, 0.7) }
+    let fill = toward(accent, 0, 4.6, 0xffffff)
+    let over = blend(fill, if dark { 0xffffff } else { 0 }, 0.1)
+    if contrast(0xffffff, over) < 4.5 { over = blend(fill, 0, 0.1) }
+    let tint = blend(surface, accent, if dark { 0.18 } else { 0.16 })
+    [
+        bg, surface, blend(surface, text, 0.07), blend(surface, text, 0.13), toward(blend(surface, text, 0.4), text, 3.0, surface)
+        if dark { blend(bg, text, 0.015) } else { surface }, text, toward(blend(text, surface, 0.38), text, 4.5, blend(surface, text, 0.15))
+        toward(accent, if dark { 0xffffff } else { 0 }, 3.0, surface), toward(accent, text, 4.5, surface), fill, over
+        tint, toward(blend(text, tint, 0.15), text, 4.5, tint), blend(surface, text, if dark { 0.12 } else { 0.11 }), blend(surface, text, 0.06)
+    ]
+}
+pub fn Own.tokens(o: Own) -> Vec<u32> {
+    let out = derived(o.seed)
+    for i in 0..TOKENS.len() { if o.over[i] is .Some(rgb) { out[i] = rgb } }
+    out
+}
+pub fn token_at(name: str) -> Option<u64> { TOKENS.find_index { t => t == name } }
+/// Another seed: what was set by itself goes, as all comes from the three again.
+pub fn Own.set_seed(mut o: Own, i: u64, rgb: u32) { o.seed[i] = rgb; for t in 0..o.over.len() { o.over[t] = .None } }
+pub fn Own.set_token(mut o: Own, i: u64, rgb: u32) {
+    o.over[i] = .Some(rgb)
+    for s in 0..SEED_AT.len() { if SEED_AT[s] == i { o.seed[s] = rgb } }
+}
+/// A palette of the app to go on from: all its colors, as they are.
+pub fn own_of(c: Colors) -> Own {
+    let all = [c.bg, c.surface, c.hover, c.line, c.strong, c.input, c.ink, c.muted, c.ring, c.accent, c.fill, c.fill_hover, c.tint, c.on_tint, c.picked, c.related]
+    Own { seed: [c.bg, c.ink, c.ring], over: [.Some(rgb) for rgb in all] }
+}
+/// As the program draws with them: what has its own meaning is that of the default palette.
+pub fn Own.colors(o: Own, dark: bool) -> Colors {
+    let t = o.tokens()
+    Colors {
+        bg: t[0], surface: t[1], hover: t[2], line: t[3], strong: t[4], input: t[5], ink: t[6], muted: t[7], ring: t[8], accent: t[9], fill: t[10], fill_hover: t[11]
+        tint: t[12], on_tint: t[13], picked: t[14], related: t[15], list: if dark { t[0] } else { 0xffffff }, sheet: t[1], group: t[2], ..colors(Choice {}.palette, dark)
+    }
+}
+
+// ---- As it is stored ----
+
+/// `#rrggbb` or `#rgb`, with or without `#`.
+pub fn read_hex(text: str) -> Option<u32> {
+    let s = text.trim()
+    let digits = if s.starts_with("#") { s[1..].clone() } else { s.clone() }
+    if digits.len() != 3 && digits.len() != 6 { return .None }
+    let n: u32 = 0
+    for b in std.bytes.of_str(digits) {
+        let .Some(one) = digit(b) else { return .None }
+        n = if digits.len() == 3 { n * 256 + one * 17 } else { n * 16 + one }
+    }
+    .Some(n)
+}
+priv fn digit(b: u8) -> Option<u32> {
+    if b >= 48 && b <= 57 { .Some((b - 48).to_u32()) } else if b >= 97 && b <= 102 { .Some((b - 87).to_u32()) } else if b >= 65 && b <= 70 { .Some((b - 55).to_u32()) } else { .None }
+}
+priv fn hex_in(v: std.json.Value, key: str) -> Option<u32> { read_hex((v.get(key) ?? .Null).as_str() ?? "") }
+/// One theme of the setting `customPalette`; what is missing or damaged is the first one's.
+pub fn read_own(v: std.json.Value, dark: bool) -> Own {
+    let one = v.get(if dark { "dark" } else { "light" }) ?? .Null
+    let o = first_own(dark)
+    for i in 0..SEEDS.len() { o.seed[i] = hex_in(one.get("seed") ?? .Null, SEEDS[i]) ?? o.seed[i] }
+    for i in 0..TOKENS.len() { o.over[i] = hex_in(one.get("over") ?? .Null, TOKENS[i]) }
+    o
+}
+pub fn Own.json(o: Own) -> str {
+    let (seed, over): (Vec<str>, Vec<str>) = ([], [])
+    for i in 0..SEEDS.len() { seed.push("\"${SEEDS[i]}\":\"${hex(o.seed[i])}\"") }
+    for i in 0..TOKENS.len() { if o.over[i] is .Some(rgb) { over.push("\"${TOKENS[i]}\":\"${hex(rgb)}\"") } }
+    "{\"seed\":{${std.text.join(seed, ",")}},\"over\":{${std.text.join(over, ",")}}}"
+}
+
+// ---- As text ----
+
+pub fn hex_list(tokens: [u32]) -> str { let out: Vec<str> = []; for i in 0..TOKENS.len() { out.push("${TOKENS[i]}: ${hex(tokens[i])}") }; std.text.join(out, "\n") }
+
+/// How many hex digits stand at `at`: six, three or none, if no other follows.
+priv fn run(b: [u8], at: u64) -> u64 {
+    let n: u64 = 0
+    while at + n < b.len() && digit(b[at + n]) is .Some(_) { n += 1 }
+    if n == 6 || n == 3 { n } else { 0 }
+}
+priv fn letter(b: u8) -> bool { (b >= 97 && b <= 122) || (b >= 65 && b <= 90) }
+priv fn blank(b: u8) -> bool { b == 32 || b == 9 || b == 10 || b == 13 }
+/// The pasted colors: lines with names, or a dump of CSS, set these; else up to three are the seeds, and more are all in
+/// their order. False when there is none.
+pub fn Own.paste(mut o: Own, text: str) -> bool {
+    let b = std.bytes.of_str(text)
+    let named = false
+    let all: Vec<u32> = []
+    let i: u64 = 0
+    while i < b.len() {
+        let before = i > 0 && (letter(b[i - 1]) || (b[i - 1] >= 48 && b[i - 1] <= 57) || b[i - 1] == 95)
+        if letter(b[i]) && !before {
+            let end = i
+            while end < b.len() && (letter(b[end]) || b[end] == 45) { end += 1 }
+            let name: str = text[i..end].lower()
+            if name.starts_with("mail-") { name = name[5..].clone() }
+            let at = end
+            while at < b.len() && blank(b[at]) { at += 1 }
+            if at < b.len() && (b[at] == 58 || b[at] == 61) {
+                at += 1
+                while at < b.len() && blank(b[at]) { at += 1 }
+                if at < b.len() && b[at] == 35 { at += 1 }
+                let n = run(b.view_of(), at)
+                if n > 0 && token_at(name) is .Some(t) { if read_hex(text[at..at + n]) is .Some(rgb) { o.set_token(t, rgb); named = true; i = at + n; continue } }
+            }
+        }
+        // By itself a color holds a digit, so that words such as "bad" are none.
+        let hash = b[i] == 35
+        let from = if hash { i + 1 } else { i }
+        let n = run(b.view_of(), from)
+        let counts = false
+        for k in from..from + n { if b[k] >= 48 && b[k] <= 57 { counts = true } }
+        if n > 0 && (hash || (counts && !before)) { if read_hex(text[from..from + n]) is .Some(rgb) { all.push(rgb) }; i = from + n } else { i += 1 }
+    }
+    if named { return true }
+    if all.is_empty() { return false }
+    if all.len() <= 3 { for k in 0..all.len() { o.set_seed(k, all[k]) } }
+    else { for k in 0..std.num.min(all.len(), TOKENS.len()) { o.over[k] = .Some(all[k]) } }
+    true
+}
+
+// ---- What is worth a warning ----
+
+/// "text", "muted", "button", "vault", "server": hard to read, or an accent that looks like custody.
+pub fn warnings(t: [u32], dark: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if contrast(t[6], t[1]) < 4.5 { out.push("text") }
+    if contrast(t[7], t[1]) < 4.5 { out.push("muted") }
+    if contrast(0xffffff, t[10]) < 4.5 { out.push("button") }
+    if apart(t[8], if dark { 0x10b981 } else { 0x065f46 }) < 5.5 { out.push("vault") }
+    if apart(t[8], if dark { 0x3b82f6 } else { 0x1d4ed8 }) < 5.5 { out.push("server") }
+    out
+}
+priv fn linear(rgb: u32, shift: u32) -> f64 { let v = channel(rgb, shift).to_f64() / 255.0; if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) } }
+priv fn bent(t: f64) -> f64 { if t > 0.008856 { std.f64.cbrt(t) } else { 7.787 * t + 16.0 / 116.0 } }
+priv fn far(c: f64) -> f64 { let p = std.f64.pow(c, 7.0); std.f64.sqrt(p / (p + 6103515625.0)) }
+/// The direction of a color on the wheel, in degrees from 0.
+priv fn way(y: f64, x: f64) -> f64 { let h = std.f64.atan2(y, x) * 180.0 / std.f64.PI; if h < 0.0 { h + 360.0 } else { h } }
+priv fn lab(rgb: u32) -> (f64, f64, f64) {
+    let (r, g, b) = (linear(rgb, 16), linear(rgb, 8), linear(rgb, 0))
+    let x = bent((r * 0.4124564 + g * 0.3575761 + b * 0.1804375) / 0.95047)
+    let y = bent(r * 0.2126729 + g * 0.7151522 + b * 0.072175)
+    let z = bent((r * 0.0193339 + g * 0.119192 + b * 0.9503041) / 1.08883)
+    (116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z))
+}
+/// How different two colors look: CIEDE2000.
+pub fn apart(one: u32, other: u32) -> f64 {
+    let (l1, a1, b1) = lab(one)
+    let (l2, a2, b2) = lab(other)
+    let turn = std.f64.PI / 180.0
+    let g = 1.0 + 0.5 * (1.0 - far((std.f64.hypot(a1, b1) + std.f64.hypot(a2, b2)) / 2.0))
+    let (c1, c2) = (std.f64.hypot(a1 * g, b1), std.f64.hypot(a2 * g, b2))
+    let (h1, h2) = (way(b1, a1 * g), way(b2, a2 * g))
+    let plain = c1 * c2 == 0.0
+    let dh = h2 - h1
+    if plain { dh = 0.0 } else if dh > 180.0 { dh -= 360.0 } else if dh < -180.0 { dh += 360.0 }
+    let dark = 2.0 * std.f64.sqrt(c1 * c2) * std.f64.sin(dh / 2.0 * turn)
+    let (ml, mc) = ((l1 + l2) / 2.0, (c1 + c2) / 2.0)
+    let mh = h1 + h2
+    if !plain { mh = if (h1 - h2).abs() <= 180.0 { mh / 2.0 } else if mh < 360.0 { (mh + 360.0) / 2.0 } else { (mh - 360.0) / 2.0 } }
+    let t = 1.0 - 0.17 * std.f64.cos((mh - 30.0) * turn) + 0.24 * std.f64.cos(2.0 * mh * turn) + 0.32 * std.f64.cos((3.0 * mh + 6.0) * turn) - 0.2 * std.f64.cos((4.0 * mh - 63.0) * turn)
+    let off = (mh - 275.0) / 25.0
+    let theta = 30.0 * std.f64.exp(0.0 - off * off)
+    let low = (ml - 50.0) * (ml - 50.0)
+    let (dl, dc) = ((l2 - l1) / (1.0 + 0.015 * low / std.f64.sqrt(20.0 + low)), (c2 - c1) / (1.0 + 0.045 * mc))
+    let dz = dark / (1.0 + 0.015 * mc * t)
+    let bend = 0.0 - std.f64.sin(2.0 * theta * turn) * 2.0 * far(mc)
+    std.f64.sqrt(dl * dl + dc * dc + dz * dz + bend * dc * dz)
+}

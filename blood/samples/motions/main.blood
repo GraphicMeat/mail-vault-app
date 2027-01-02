@@ -1,0 +1,76 @@
+/// A window with each movement in a card and a button that plays it.
+/// Start it with the folder of fonts: `motionsample <repo>/assets`. MOTIONS_LOG=1 prints a line for each draw.
+namespace motionsample
+
+fn draw(s: motioncards.Gallery, mut v: ui.View<motioncards.Say>) {
+    let c = looks.colors(s.palette, s.dark)
+    let ground = v.style(ui.Style { bg: looks.paint(c.bg), pad: ui.Insets.all(16.0) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: ground }) { mut v =>
+        v.row("top", ui.Box { gap: 8.0 }) { mut v =>
+            s.switches(mut v, true)
+        }
+        s.cards(mut v)
+    }
+    motions.keep(mut v, s.moving())
+}
+
+/// `ui.app.run`, with everything that moves settled right before each draw.
+fn show(assets: str, log: bool) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+    let r = ui.app.Runner.open<ui.app.Main, motioncards.Say>()
+    defer r.close()
+    for (face, file) in looks.FACES { r.font(face, std.path.join(assets, file)) }
+    let s = motioncards.Gallery {}
+    let opened = false
+    let clean = true
+    defer { if !clean { r.abort_turn() } }
+    while !r.should_exit() {
+        clean = false
+        r.sh.clear()
+        r.sh.window_with(ui.app.MAIN, "Motions", ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.Size { w: 1030.0, h: 640.0 } }
+            theme: if s.dark { .Dark } else { .Light }
+            motion: if s.reduced { .Reduced } else { .Full }
+        })
+        if s.reduced && s.moving() { r.sh.every("motions", motions.TICK, .Frame) }
+        r.reconcile_windows()
+        if !opened { if !r.is_open(ui.app.MAIN) { clean = true; return 2u8 }; opened = true }
+        let pump = r.begin_pre_shell()
+        loop {
+            match move pump {
+                .Done => {
+                    if r.is_post_route() { break }
+                    if r.check_quit_after_step() { clean = true; return 0u8 }
+                    let quit = r.maybe_queue_quit()
+                    if !(quit is .Done) { pump = move quit; continue }
+                    r.reconcile_wakes()
+                    r.begin_post_route()
+                    pump = r.poll_and_begin_route()
+                }
+                .Draw { slot } => {
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        s.settle(mut lw.session.scene)
+                        draw(s, mut lw.session.scene.draft)
+                        if log { std.sys.Stdio.eprintln("${lw.session.scene.now_ns / 1_000_000} draw ${s.moving()}") }
+                    }
+                    pump = r.after_draw()
+                }
+                .On { slot, msg } => {
+                    let sink = r.begin_on_any(slot)
+                    s.on(msg)
+                    pump = r.end_on_any(slot, move sink)
+                }
+                .ShellChange { .. } => pump = .Done
+            }
+        }
+        clean = true
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        show(std.sys.Env.arg(0) ?? "assets", (std.sys.Env.var("MOTIONS_LOG") ?? "") == "1")
+    }
+}

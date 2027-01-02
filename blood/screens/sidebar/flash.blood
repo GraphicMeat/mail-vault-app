@@ -1,0 +1,32 @@
+/// The open folder's row lights up twice: the unread filter went on there. Today's `folder-flash`.
+namespace sidebar
+
+const FLASH_NS: u64 = 500_000_000
+const FLASH_LIGHT: f32 = 0.35
+
+@derive(Copy)
+pub struct Flash {
+    asked: bool = false
+    /// When the first draw of it was; 0 before.
+    from: u64 = 0
+    /// How strongly the accent lies over the row now.
+    pub light: f32 = 0.0
+}
+pub fn Flash.on(f: Flash) -> bool { f.asked }
+pub fn Flash.start(mut f: Flash) { f = Flash { asked: true } }
+pub fn Flash.settle(mut f: Flash, now: u64, calm: bool) {
+    if !f.asked { return }
+    if f.from == 0 { f.from = now }
+    let gone = now - f.from
+    if calm || gone >= 2 * FLASH_NS { f = Flash {}; return }
+    let part = (gone % FLASH_NS).to_f32() / FLASH_NS.to_f32() * 2.0
+    // Each half of a flash eases in and out.
+    f.light = FLASH_LIGHT * motion.ease_eval(motions.IN_OUT, if part <= 1.0 { part } else { 2.0 - part }).0
+}
+/// Lies over the open row: call it last in the row's stack.
+pub fn flash_over(mut v: ui.View<Msg>, c: looks.Colors, light: f32, radius: f32) {
+    if light <= 0.0 { return }
+    let style = v.style(ui.Style { radius, bg: looks.paint(c.accent, light) })
+    v.rect("flash", ui.Box { w: .Fill, h: .Fill, style })
+    v.decorative()
+}

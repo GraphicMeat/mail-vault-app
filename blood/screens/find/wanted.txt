@@ -1,0 +1,67 @@
+search.* | weight | today asks for 550, which a browser draws with the cut of 600, as ours: the checker reads the number asked for
+search.filters.rest | face | today's sheet falls back to the system's face by accident; ours has the app's
+search.filters.rest | w | the same
+search.filters.rest | x | the same
+search.tags.rest | face | today's sheet falls back to the system's face by accident; ours has the app's
+search.tags.rest | w | the same
+search.tags.rest | x | the same
+search.tags.rest | h | the same
+search.recent.rest | face | the same
+search.recent.rest | w | the same
+search.recent.rest | x | the same
+search.recent.rest | h | the same
+search.help.rest | face | the same
+search.help.rest | w | the same
+search.help.rest | x | the same
+search.help.rest | h | the same
+search.* | shadow | Blood's shadow can't go sideways
+search.* | under | today's checker sees the page under a sheet without the shade, which ours reads with it
+search.empty.rest | y | a field's line is as high as Blood's face asks (22, today 20), so its words begin 1 px higher
+search.empty.rest | h | the same
+search.typed.rest | y | the same
+search.typed.rest | h | the same
+search.results.rest | y | the same
+search.results.rest | h | the same
+search.save.rest | y | the same
+search.save.rest | h | the same
+search.save.rest | x | the same
+search.tags.rest | border_width | 1.5 in today's styles, which a screen with one pixel per point draws as 1
+search.calendar.rest | face | today's sheet falls back to the system's face by accident; ours has the app's
+search.calendar.rest | w | the same
+search.calendar.rest | x | the same
+search.details.rest | y | a field's line is as high as Blood's face asks (22, today 20), so its words begin 1 px higher
+search.details.rest | h | the same
+search.filtered.rest | y | the same
+search.filtered.rest | h | the same
+search.details.rest | name | today turns the small arrow around in its styles; ours is the one that points up
+search.details.rest | x | the same
+search.help.rest | lines | "On or after this date" fits on one line in our narrower face
+search.help.rest | text | the same: other line ends, and the checker joins lines without a space
+search.calendar.rest | extra | month and year are the browser's own lists today, whose words the checker doesn't read
+search.calendar.rest | y | the arrow of an end stands on a whole pixel: 1.01 px lower
+search.filtered.rest | text | the spaces around the dash are thin ones in the browser's words; ours has plain ones
+search.filtered.rest | missing | the second chip has no room and waits behind the dots; the checker still reads its cross
+search.help.rest | y | "On or after this date" fits on one line in our narrower face, so the rows below it stand 18 px higher
+search.details.rest | text | how long the run took, as it happened
+explorer.* | extra | the row half under the footer: today's checker drops its words, ours keeps them
+explorer.*.rest | missing | the icons and lines of rows that lie under the footer: today's checker reads what is scrolled away
+explorer.options.rest | y | the line of a row under the footer, paired with the half-hidden unread pill above it
+explorer.options.rest | w | the line of a row under the footer, paired with the half-hidden unread pill above it
+explorer.options.rest | h | the line of a row under the footer, paired with the half-hidden unread pill above it
+explorer.options.rest | corner | the line of a row under the footer, paired with the half-hidden unread pill above it
+explorer.options.rest | ground | the line of a row under the footer, paired with the half-hidden unread pill above it
+views.*.rest | missing | icon of a control further down the page (today's checker reads icons that are scrolled away), the parts of a browser's day field that ours writes as one hint, and the line of the preview row cut off at its foot
+views.editor.rest | extra | the heading under the fold that our checker already reads
+views.*.rest | x | what stands behind such a word moves with it
+views.whole.rest | text | the same words: the checker joins today's lines without a space; the demo's addresses are made-up ones of example.com in ours; a day field's hint is one text in ours and five in the browser's
+views.whole.rest | y | one more address fits on the first line of accounts, as the made-up ones are shorter
+views.editor.rest | text | the same words: the checker joins today's lines without a space
+builder.*.rest | w | the demo's addresses are made-up ones of example.com in ours; and letters set apart in the small headings, which Blood's text can't do
+builder.*.rest | x | what stands behind such an address moves with it
+builder.*.rest | text | the demo's addresses are made-up ones of example.com in ours
+builder.card.rest | shadow | Blood draws one shadow, and its edge doesn't draw in
+views.*.rest | weight | the same for 650, drawn with the cut of 700
+views.*.rest | w | Chromium sets those heads 2 to 3 % wider than the cut itself; and the made-up addresses are shorter than the demo's
+search.details.rest | face | digits of one width are a face of their own in Blood
+builder.picked.rest | face | the same
+explorer.options.rest | x | the line of a row under the footer, paired with the half-hidden unread pill above it

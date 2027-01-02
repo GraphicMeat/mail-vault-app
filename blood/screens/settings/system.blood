@@ -1,0 +1,86 @@
+/// What the pages read from the daemon: its status, the keys, the network record and the custom fields.
+/// A reply replaces what is shown; a failed call keeps it and says so. Nothing here is sent twice.
+namespace settings
+
+pub struct System {
+    pub status: std.json.Value = .Null
+    /// The answer of `body.info`: how many trackers the daemon knows.
+    pub body: std.json.Value = .Null
+    /// `daemon.status` answered, failed, or not yet.
+    pub helper: Option<bool> = .None
+    pub keys: std.json.Value = .Null
+    pub key_error: str = ""
+    pub key_text: str = ""
+    pub key_busy: bool = false
+    /// `{identities, contacts, issuers, prefs}`.
+    pub certs: std.json.Value = .Null
+    pub cert_error: str = ""
+    pub cert_busy: bool = false
+    /// The file picked to import, and its bytes in base64.
+    pub cert_name: str = ""
+    cert_file: str = ""
+    /// The password fields of the system that are open.
+    secrets: Vec<u32> = []
+    /// The account whose checks are known, and what the daemon says of them.
+    pub synced_for: str = ""
+    pub synced: std.json.Value = .Null
+    /// What is folded open, by its id.
+    pub opened: Vec<str> = []
+    /// The address typed for the senders that always notify.
+    pub sender: str = ""
+    /// The field being typed in that isn't whole yet, and what is in it.
+    pub half_id: str = ""
+    pub half: str = ""
+}
+
+fn System.ask(mut s: System, page: str, section: str, account: str, mut d: frame.Desk) {
+    match page {
+        "appearance" => { if section == "quick-actions" { d.call(.Settings, "quick.tags", client.Method.TAGS_LIST, "{}") } }
+        "daemon" | "logs" => d.call(.Settings, "status", client.Method.DAEMON_STATUS, "{}")
+        "tracking" => if s.body.is_null() { d.call(.Settings, "body", client.Method.BODY_INFO, "{}") }
+        "encryption" => {
+            d.call(.Settings, "certs", client.Method.SMIME_LIST, "{}")
+            d.call(.Settings, "keys", client.Method.PGP_LIST_KEYS, "{}")
+        }
+        _ => {}
+    }
+}
+
+/// Takes a reply of `tag`; false when it is not one of these.
+fn System.answer(mut s: System, tag: str, reply: Option<std.json.Value>, why: str, mut d: frame.Desk) -> bool {
+    if tag.starts_with("synced:") { s.synced_for = tag[7..].clone(); s.synced = match reply { .Some(v) => v.clone(), .None => .Null }; return true }
+    let ok = reply is .Some(_)
+    let v: std.json.Value = match reply { .Some(got) => got.clone(), .None => .Null }
+    match tag {
+        "status" => { s.helper = .Some(ok); if ok { s.status = v.clone() } }
+        "body" => if ok { s.body = v.clone() }
+        "keys" => if ok { s.keys = v.get("keys") ?? .Null; s.key_error = "" } else { s.key_error = pgp_words(d, why) }
+        "key.import" | "key.remove" => {
+            s.key_busy = false
+            if ok {
+                s.keys = v.get("keys") ?? .Null
+                s.key_error = ""
+                if tag == "key.import" { s.key_text = "" }
+            } else {
+                s.key_error = pgp_words(d, why)
+                // A lost reply may still have done it: the list is read again.
+                d.call(.Settings, "keys.again", client.Method.PGP_LIST_KEYS, "{}")
+            }
+        }
+        "keys.again" => if ok { s.keys = v.get("keys") ?? .Null }
+        "certs" | "cert.import" => {
+            s.cert_busy = false
+            if ok {
+                s.certs = v.clone()
+                s.cert_error = ""
+                if tag == "cert.import" { s.cert_name = ""; s.cert_file = "" }
+            } else {
+                s.cert_error = cert_words(d, why)
+                if s.certs.is_null() { s.certs = json("{}") } else { d.call(.Settings, "certs.again", client.Method.SMIME_LIST, "{}") }
+            }
+        }
+        "certs.again" => if ok { s.certs = v.clone() }
+        _ => return false
+    }
+    true
+}

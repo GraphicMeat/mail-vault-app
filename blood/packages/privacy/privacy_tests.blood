@@ -1,0 +1,56 @@
+namespace privacy
+
+const SOME: [str; 4] = ["Jonas Petravičiusxx", "John Smith", "Mark Post", "Amélie Dupont"]
+
+const NOBODY: [str; 0] = []
+
+test "a name is found in every spelling, with its parts and its possessive" {
+    assert mask("Hi John Smith, see Smith later", names(SOME)) == "Hi xxxx xxxxx, see xxxxx later"
+    assert mask("Petravičiusxx / PETRAVIČIUSXX / Petraviciusxx", names(SOME)) == "xxxxxxxxxxxxx / xxxxxxxxxxxxx / xxxxxxxxxxxxx"
+    assert mask("please post this mark on the smith account", names(SOME)) == "please post this mark on the smith account"
+    assert mask("Post it on Monday, Mark", names(SOME)) == "Post it on Monday, Mark"
+    assert mask("Thanks, Mark Post", names(SOME)) == "Thanks, xxxx xxxx"
+    assert mask("Jonasžodis", names(SOME)) == "Jonasžodis"
+    assert mask("John Smith's invoice", names(SOME)) == "xxxx xxxxx'x invoice"
+    assert mask("Ms Smith", names(["Anna Smith-Jones"])) == "Ms xxxxx"
+    assert mask("Mr Smith-Jones", names(["Smith"])) == "Mr xxxxx-xxxxx"
+    assert mask("Hi O’Brien", names(["Pat O'Brien"])) == "Hi x’xxxxx"
+    assert mask("Łukasz wrote", names(["Lukasz Nowak"])) == "xxxxxx wrote"
+    assert mask("Herr STRAUSS", names(["Strauß"])) == "Herr xxxxxxx"
+}
+test "names in scripts without capitals or spaces are found" {
+    assert mask("请联系王小明。", names(["王小明"])) == "请联系xxx。"
+    assert mask("明日は佐藤さんと", names(["佐藤 花子"])) == "明日はxxさんと"
+    assert mask("Hi محمد علي", names(["محمد علي"])) == "Hi xxxx xxx"
+    assert mask("王先生", names(["王 小明"])) == "王先生"
+}
+test "a postal address is covered, with its postcode and town" {
+    assert mask("Ship to 221B Baker Street, London", names(NOBODY)) == "Ship to xxxx xxxxx xxxxxx, London"
+    assert mask("221B BAKER STREET", names(NOBODY)) == "xxxx xxxxx xxxxxx"
+    assert mask("Gedimino pr. 9, LT-01103 Vilnius", names(NOBODY)) == "xxxxxxxx xx. x, xx-xxxxx xxxxxxx"
+    assert mask("Hauptstraße 5, 10115 Berlin", names(NOBODY)) == "xxxxxxxxxxx x, xxxxx xxxxxx"
+    assert mask("HAUPTSTRASSE 5", names(NOBODY)) == "xxxxxxxxxxxx x"
+    assert mask("at 10 Rue Lafayette", names(NOBODY)) == "at xx xxx xxxxxxxxx"
+    assert mask("Calle Mayor 5", names(NOBODY)) == "xxxxx xxxxx x"
+    assert mask("Via Roma 10", names(NOBODY)) == "xxx xxxx xx"
+    assert mask("7 Elm Crescent", names(NOBODY)) == "x xxx xxxxxxxx"
+    assert mask("we go via Roma in 10 days", names(NOBODY)) == "we go via Roma in 10 days"
+    assert mask("write to LT-01103", names(NOBODY)) == "write to xx-xxxxx"
+    assert mask("Baker Street 5, 10115\nJohn Smith", names(SOME)) == "xxxxx xxxxxx x, xxxxx\nxxxx xxxxx"
+}
+test "a phone number is covered, and no date, time or long number" {
+    assert mask("Call +370 612 34567 or (555) 123-4567", names(NOBODY)) == "Call +xxx xxx xxxxx or (xxx) xxx-xxxx"
+    assert mask("On 2026-10-01 at 12:30, order 12345678901234567890", names(NOBODY)) == "On 2026-10-01 at 12:30, order 12345678901234567890"
+    assert mask("01.10.2026 861234567", names(NOBODY)) == "01.10.2026 xxxxxxxxx"
+    assert mask("861234567 01.10.2026", names(NOBODY)) == "xxxxxxxxx 01.10.2026"
+    assert mask("123 456 7890 Main Street", names(NOBODY)) == "xxx xxx xxxx xxxx xxxxxx"
+}
+test "an address of mail is covered whole, whatever its letters" {
+    assert mask("mail jürgen.x@example.com now", names(NOBODY)) == "mail xxxxxx.x@xxxxxxx.xxx now"
+    assert mask("xx_john@example.com", names(NOBODY)) == "xx_xxxx@xxxxxxx.xxx"
+    assert mask("Anna Smith@example.com", names(["Anna Smith"])) == "xxxx xxxxx@xxxxxxx.xxx"
+}
+test "what isn't a letter stays" {
+    assert mask_text("John S. +370") == "xxxx x. +xxx"
+    assert mask_text("→ 🎉 「a」") == "→ 🎉 「x」"
+}

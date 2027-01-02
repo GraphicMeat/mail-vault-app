@@ -1,0 +1,63 @@
+/// Which rows of the list belong to one conversation: today's `buildThreads` in src/utils/emailParser.js.
+namespace reader
+
+fn digits(word: str) -> u64 { let n: u64 = 0; for b in std.bytes.of_str(word) { if b >= 48 && b <= 57 { n += 1 } }; n }
+
+/// "Re: Fwd: Plan" is about "Plan".
+pub fn bare_subject(subject: str) -> str {
+    let out = subject.trim()
+    while true {
+        let low = out.lower()
+        let cut: u64 = 0
+        if low.starts_with("re:") || low.starts_with("fw:") { cut = 3 } else if low.starts_with("fwd:") { cut = 4 }
+        else if low.starts_with("re[") { let end = low.find("]:") catch { _ => 0 }; if end > 3 && digits(low[3..end]) == end - 3 { cut = end + 2 } }
+        if cut == 0 { break }
+        out = out[cut..out.len()].trim()
+    }
+    out
+}
+fn root_of(mut parent: Vec<u64>, at: u64) -> u64 {
+    let root = at
+    while parent[root] != root { root = parent[root] }
+    let cur = at
+    while parent[cur] != root { let next = parent[cur]; parent[cur] = root; cur = next }
+    root
+}
+/// For each row the number of its conversation: rows of one account that name each other by Message-ID.
+/// shortcut: an answer that names no earlier mail stands alone, as in the root package's threads.blood
+pub fn groups(rows: Vec<frame.Row>) -> Vec<u64> {
+    let ids: std.Map<str, u64> = std.Map.new()
+    let parent: Vec<u64> = [i for i in 0..rows.len()]
+    for i in 0..rows.len() {
+        let r = rows[i]
+        let names: Vec<str> = [r.mail.id.clone() ?? "", r.mail.parent.clone() ?? ""]
+        for x in r.mail.references.clone() ?? [] { names.push(x.clone()) }
+        for name in names {
+            let id = bare(name)
+            if id == "" { continue }
+            let key = "${r.key.account} $id"
+            if ids.get_cloned_str(key) is .Some(other) {
+                let a = root_of(mut parent, i)
+                let b = root_of(mut parent, other)
+                parent[std.num.max(a, b)] = std.num.min(a, b)
+            } else { let _ = ids.insert(key, i) }
+        }
+    }
+    [root_of(mut parent, i) for i in 0..rows.len()]
+}
+fn when_of(r: frame.Row) -> i64 { at_of(r.mail.date.clone() ?? (r.mail.arrived.clone() ?? "")) ?? 0 }
+/// The keys of the conversation of this mail, oldest first, or newest first where the person wants that.
+pub fn members(d: frame.Desk, key: frame.Key) -> Vec<frame.Key> {
+    let Option.Some(at) = row_of(d, key) else { return [key.clone()] }
+    let all = groups(d.rows)
+    let found: Vec<(i64, u64)> = []
+    for i in 0..all.len() { if all[i] == all[at] { found.push((when_of(d.rows[i]), i)) } }
+    found.sort_by(|a, b| a.0.cmp(b.0))
+    if d.text("threadSortOrder", "oldest-first") == "newest-first" { found.reverse() }
+    found.map(|f| d.rows[f.1].key.clone())
+}
+pub fn newest(d: frame.Desk, keys: Vec<frame.Key>) -> u64 {
+    let (best, at): (u64, i64) = (0, std.i64.MIN)
+    for i in 0..keys.len() { if row_of(d, keys[i]) is .Some(r) { let t = when_of(d.rows[r]); if t >= at { best = i; at = t } } }
+    best
+}

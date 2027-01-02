@@ -1,0 +1,116 @@
+/// The views page: New, the free plan's end, the views in their order and what is carried over them (today's `ViewsSettingsView.jsx`, `ReorderListView.jsx`).
+namespace find
+
+/// How wide the page's cards are: the settings window without its side list, scroll bar and edges.
+pub fn views_w(d: frame.Desk) -> f32 { d.cards_wide() }
+fn gap(mut v: ui.View<Msg>, key: str, h: f32) { v.spacer(key, .Fill, looks.pt(h)) }
+fn card(mut v: ui.View<Msg>, d: frame.Desk, key: str, title: str, about: str, body: |mut ui.View<Msg>| -> ()) {
+    let c = d.c
+    let face = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(21.0) })
+    v.col(key, ui.Box { w: looks.pt(views_w(d)), style: face }) { mut v =>
+        if title != "" {
+            line(mut v, "title", title, c.ink, 14.0, 21.0, looks.BOLD)
+            gap(mut v, "g1", 4.0)
+            controls.text_block(mut v, "about", about, c.muted, 12.0, 18.0, looks.REGULAR)
+            gap(mut v, "g2", 18.0)
+        }
+        body(mut v)
+    }
+    if title != "" { v.describe_label(title) }
+}
+
+pub fn draw_views(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.stack("views-root", WHOLE) { mut v =>
+        v.scroll("scroll", ui.Box { h: .Fill, pad: side(28.0, 0.0, 28.0, 28.0) }) { mut v => v.col("views", ui.Box { w: looks.pt(views_w(d)) }) { mut v =>
+            card(mut v, d, "list-card", "", "") { mut v =>
+                let full = !d.premium && own_views(s.page.list) >= MAX_FREE_VIEWS
+                let label = w.t("views.new")
+                let ink = faded(!full, c.ink, c.surface, 40)
+                tap_if(mut v, "new", label, Look { bg: .Some(c.surface), over: if full { .None } else { .Some(c.hover) }, edge: .Some(c.line), corner: 8.0, h: looks.pt(34.0), gap: 6.0, pad: side(13.0, 13.0) }, !full, .NewView) { mut v => looks.icon(mut v, "i", looks.ICON_PLUS, 14.0, ink); line(mut v, "t", label, ink, 14.0, 20.0, looks.MEDIUM) }
+                if !d.premium { draw_limit(s, mut v, d) }
+                if s.page.refused { gap(mut v, "g-refused", 8.0); controls.text_block(mut v, "refused", w.tv("views.limitReached", [("max", .Count(MAX_FREE_VIEWS.to_i64()))]), c.ink, 12.0, 16.0, looks.REGULAR); v.describe_live_polite() }
+                if s.page.error != "" { gap(mut v, "g-error", 8.0); controls.text_block(mut v, "error", s.page.error, c.danger, 14.0, 20.0, looks.REGULAR); v.describe_live_polite() }
+                gap(mut v, "g-list", 16.0)
+                v.col("order", ui.Box { gap: 4.0 }) { mut v => for i in 0..s.page.list.len() { draw_view_row(s, mut v, d, i) } }
+                v.describe_label(w.t("views.section"))
+                if s.page.list.is_empty() && s.page.loaded { line(mut v, "none", w.t("views.none"), c.muted, 13.0, whole(d, 19.5)) }
+            }
+            if s.page.editing is .Some(form) { gap(mut v, "g", 20.0); draw_editor(s, mut v, d, form) }
+        } }
+        if s.page.moved is .Some(m) && m.far { ghost(mut v, d, s.page.root, m.x, m.y, m.label, true) }
+        if s.page.carried is .Some(it) && it.far { ghost(mut v, d, s.page.root, it.x, it.y, if it.people && it.item.i >= 0 { d.veil(.Name, it.label) } else { it.label.clone() }, false) }
+    }
+}
+/// What follows the pointer.
+fn ghost(mut v: ui.View<Msg>, d: frame.Desk, root: ui.Rect, x: f32, y: f32, label: str, grip: bool) {
+    let c = d.c
+    let over = v.style(ui.Style { blocks_input: false })
+    v.col("ghost-at", ui.Box { pad: side((x + 12.0 - root.x).max(0.0), 0.0, (y + 12.0 - root.y).max(0.0)), style: over, ..WHOLE }) { mut v =>
+        let face = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: 8.0, pad: side(13.0, 13.0, 11.0, 11.0) })
+        v.row("ghost", ui.Box { w: .Hug, max_w: 280.0, gap: 8.0, align: .Center, style: face }) { mut v =>
+            if grip { looks.icon(mut v, "i", looks.ICON_GRIP_VERTICAL, 16.0, c.ink) }
+            line(mut v, "t", label, c.ink, 13.0, whole(d, 19.5))
+        }
+        v.decorative()
+    }
+}
+/// The end of the free plan, told before it bites.
+fn draw_limit(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    gap(mut v, "g-limit", 12.0)
+    let face = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(17.0) })
+    v.row("limit", ui.Box { gap: 12.0, align: .Center, style: face }) { mut v =>
+        let text = w.tv("views.limit", [("used", .Count(own_views(s.page.list).to_i64())), ("max", .Count(MAX_FREE_VIEWS.to_i64()))])
+        line(mut v, "text", text, c.ink, 14.0, 20.0, looks.MEDIUM, .Fill)
+        let go = w.t("views.upgrade")
+        tap(mut v, "upgrade", go, Look { bg: .Some(c.fill), over: .Some(c.fill_hover), corner: 8.0, h: looks.pt(32.0), pad: side(12.0, 12.0) }, .Upgrade) { mut v => line(mut v, "t", go, 0xffffff, 14.0, 20.0, looks.MEDIUM) }
+        let all = w.t("premiumLink.seeEverythingPremium")
+        tap(mut v, "everything", all, Look { gap: 6.0, h: looks.pt(16.0) }, .Everything) { mut v => line(mut v, "t", all, c.muted, 12.0, 16.0); looks.icon(mut v, "i", looks.ICON_EXTERNAL_LINK, 12.0, c.muted) }
+    }
+}
+fn draw_view_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64) {
+    let c = d.c
+    let view = s.page.list[i]
+    let id = id_of(view)
+    let label = label_of_view(d.words, view)
+    let on = id == s.editing_id()
+    let held = if s.page.moved is .Some(m) { m.far && m.at == i } else { false }
+    let to: Option<u64> = if s.page.moved is .Some(m) { m.to } else { .None }
+    let face = v.style(ui.Style { radius: 8.0, bg: if on { looks.paint(c.tint) } else { .Some(ui.Color.clear()) }, hover_bg: looks.paint(if on { c.tint } else { c.hover }), border_w: 1.0, border: looks.paint(c.line) })
+    v.row("row$i", ui.Box { h: looks.pt(42.0), align: .Center, pad: side(1.0, 1.0), style: face }) { mut v =>
+        let under = if on { c.tint } else { c.surface }
+        let many = s.page.list.len() > 1
+        if many {
+            let grip = v.style(ui.Style { radius: 6.0, bg: .Some(ui.Color.clear()), hover_bg: looks.paint(c.hover), pressed_bg: looks.paint(c.hover) })
+            v.row("grip", ui.Box { w: looks.pt(28.0), h: looks.pt(36.0), align: .Center, justify: .Center, style: grip }) { mut v => looks.icon(mut v, "i", looks.ICON_GRIP_VERTICAL, 16.0, faded(!held, if on { c.accent } else { c.muted }, under, 45)) }
+            v.on_click(.ListShut)
+            v.on_drag { e => .Some(.Grip { at: i, phase: phase_of(e.kind), x: e.x, y: e.y }) }
+            v.on_key(.Up, ui.Mods {}, .MoveView(id.clone(), -1))
+            v.on_key(.Down, ui.Mods {}, .MoveView(id.clone(), 1))
+            v.on_key(.Home, ui.Mods {}, .MoveView(id.clone(), -99))
+            v.on_key(.End, ui.Mods {}, .MoveView(id.clone(), 99))
+            v.describe_label(d.words.tv("views.reorder", [("name", .Text(label.clone()))]))
+            v.describe(0, d.words.t("views.reorderInstructions"))
+        }
+        let ink = faded(!held, c.ink, under, 45)
+        tap(mut v, "open", label, Look { bg: if on { .Some(c.hover) } else { .None }, corner: 8.0, w: .Fill, h: looks.pt(40.0), gap: 10.0, pad: side(10.0, 10.0) }, .EditView(id.clone())) { mut v =>
+            looks.icon(mut v, "icon", looks.view_icon(str_of(at_key(view, "icon"))), 14.0, ink)
+            line(mut v, "label", label, ink, 16.0, 24.0, if on { looks.SEMIBOLD } else { looks.REGULAR }, .Fill)
+        }
+        v.describe(if on { ui.EXPANDED } else { 0 }, "")
+    }
+    // Where it would go.
+    if to == .Some(i) { drop_line(mut v, c, "before$i", -45.0) }
+    if to == .Some(s.page.list.len()) && i + 1 == s.page.list.len() { drop_line(mut v, c, "after", 0.0) }
+}
+fn drop_line(mut v: ui.View<Msg>, c: looks.Colors, key: str, up: f32) {
+    let over = v.style(ui.Style { blocks_input: false })
+    v.stack(key, ui.Box { h: looks.pt(0.0), style: over }) { mut v =>
+        let mark = v.style(ui.Style { bg: looks.paint(c.accent), radius: 1.0 })
+        v.rect("mark", ui.Box { h: looks.pt(2.0), style: mark })
+    }
+}
+pub fn phase_of(k: ui.DragKind) -> u8 { match k { .Start => 0, .Move => 1, .End => 2, .Cancel => 3 } }

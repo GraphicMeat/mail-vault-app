@@ -1,0 +1,92 @@
+/// What is done to reach each state, and what of our screen stands against today's part.
+namespace checkpeople
+
+const A: str = "7f7d5d80-4bd3-4f67-9a1a-1d1c0010000"
+
+/// The settings page a state shows, or "".
+fn page_of(key: str) -> str {
+    if key.starts_with("tags.") { return "auto-tags" }
+    if key.starts_with("ai.") { return "ai-providers" }
+    if key.starts_with("unsub.") { return "unsubscribe" }
+    if key.starts_with("cleanup.") { return "cleanup" }
+    ""
+}
+/// What fills the window in a state.
+fn screen_of(key: str) -> frame.Screen {
+    if key.starts_with("contacts.") { .Contacts } else if key.starts_with("insights.") { .Insights } else if key.starts_with("notes.") { .Notes } else { .Mail }
+}
+fn node_of(key: str) -> str {
+    if key == "insights.range.calendar" || key.ends_with(".ask") && key != "focus.lock.ask" || key.ends_with(".menu") || key == "notes.menu.open" || key.starts_with("contacts.merge") || key.starts_with("focus.dialog") || key == "focus.early.told" { return "panel" }
+    if key.starts_with("focus.lock") { return "focus-lock" }
+    if key.starts_with("codes.") { return "bubble" }
+    if page_of(key) != "" { return "page" }
+    if key == "insights.reader.list" { return "found-list" }
+    if key == "insights.reader.close" { return "close-reader" }
+    if key == "notes.reader.columns" { return "notes-columns" }
+    if key == "notes.reader.bar" { return "reader-bar" }
+    match screen_of(key) { .Contacts => "contacts", .Insights => "insights-page", _ => "notes-board" }
+}
+/// The state whose answers a state takes.
+fn like(key: str) -> str {
+    if key.starts_with("insights.") { return "insights.map.rest" }
+    key.clone()
+}
+fn steps(key: str) -> Vec<people.Msg> {
+    let at = ui.key("root")
+    let ana: Vec<people.Msg> = [.Contacts(.Scope(.Contacts)), .Contacts(.Select("p1"))]
+    match key {
+        "contacts.person.mail" | "contacts.card.quiet" => ana
+        "contacts.person.details" => { ana.push(.Contacts(.Tab(1))); ana }
+        "contacts.person.activity" => { ana.push(.Contacts(.Tab(2))); ana }
+        "contacts.card.new" => [.Contacts(.New)]
+        "contacts.senders.list" | "contacts.senders.none" => [.Contacts(.Scope(.Senders))]
+        "contacts.senders.open" => [.Contacts(.Scope(.Senders)), .Contacts(.SelectSender { address: "news@cleavercloud.example", name: "Cleaver Cloud" })]
+        "contacts.review.list" | "contacts.review.none" => [.Contacts(.Scope(.Review))]
+        "contacts.merge.pair" => { ana.push(.Contacts(.Tab(1))); ana.push(.Contacts(.AskMerge { other: "p3" })); ana }
+        "contacts.merge.pick" => { ana.push(.Contacts(.Tab(1))); ana.push(.Contacts(.AskMerge { other: "" })); ana }
+        "contacts.delete.ask" => { ana.push(.Contacts(.Tab(1))); ana.push(.Contacts(.AskDelete)); ana }
+        "insights.timeline.week" | "insights.timeline.message" => [.Insights(.Tab(1))]
+        "insights.activity.rest" => [.Insights(.Tab(2))]
+        "insights.activity.day" => [.Insights(.Tab(2)), .Insights(.Day("2027-01-01"))]
+        "notes.board.filter" => [.Notes(.Filter("zzz"))]
+        "notes.board.off" => [.Notes(.Account("${A}1"))]
+        "tags.editor.new" => [.Tags(.New { focus: at })]
+        "unsub.page.one" => [.Unsub(.Scope { account: "${A}1", focus: .None })]
+        "cleanup.list.picked" => [.Cleanup(.SelectAction("delete-from-server"))]
+        "cleanup.delete.ask" => [.Cleanup(.SelectAction("delete-from-server")), .Cleanup(.Delete)]
+        "ai.page.checked" => [.Ai(.Check)]
+        "ai.test.ask" => [.Ai(.Test)]
+        _ => { let _ = at; [] }
+    }
+}
+/// The last step, when what `then` asked for is answered: the mail beside the page is opened.
+fn last(mut p: Page, key: str) {
+    let at = ui.key("root")
+    if key.starts_with("insights.reader") { p.s.on(.Insights(.OpenRow { at: 0, row: at }), mut p.d) }
+    if key.starts_with("notes.reader") { p.s.on(.Notes(.Open { key: p.s.notes.first(), card: at }), mut p.d) }
+}
+/// What needs the list that was drawn or an answer of a step before.
+fn then(mut p: Page, key: str) {
+    let at = ui.key("root")
+    match key {
+        "insights.map.sender" | "insights.reader.list" | "insights.reader.close" => { let a = p.s.insights.first_sender(); p.s.on(.Insights(.Sender(a)), mut p.d) }
+        "insights.timeline.message" => p.s.hear(.Layer(.Chose { key: "people:ins-bucket", id: "message" }), mut p.d)
+        "insights.range.calendar" => { p.s.hear(.Layer(.Chose { key: "people:ins-range", id: "custom" }), mut p.d); p.s.on(.Insights(.Calendar { end: false, at: at.child("at").child("people").child("insights").child("insights-page") }), mut p.d) }
+        "insights.range.custom" => p.s.hear(.Layer(.Chose { key: "people:ins-range", id: "custom" }), mut p.d)
+        "notes.menu.open" => p.s.on(.Notes(.Chips { id: "${A}1", x: 300.0, y: 60.0 }), mut p.d)
+        "notes.delete.ask" => p.s.on(.Notes(.Delete(p.s.notes.first())), mut p.d)
+        "tags.editor.edit" | "tags.remote.ask" => { p.s.on(.Tags(.Edit { id: "r1", focus: at }), mut p.d); if key == "tags.editor.edit" { p.s.on(.Tags(.Filters), mut p.d); p.s.on(.Tags(.Advanced), mut p.d); p.s.on(.Tags(.Preview), mut p.d) }; if key == "tags.remote.ask" { p.s.on(.Tags(.Remote), mut p.d) } }
+        "unsub.confirm.ask" => p.s.on(.Unsub(.Ask { account: "${A}1", address: p.s.unsub.first() }), mut p.d)
+        "cleanup.preview.open" => p.s.on(.Cleanup(.Open("<c2@example.com>")), mut p.d)
+        "cleanup.category.menu" => p.s.on(.Cleanup(.CategoryOf { id: "<c1@example.com>", at: at.child("at").child("people").child("cleanup").child("page").child("results").child("selection") }), mut p.d)
+        "focus.dialog.rest" | "focus.dialog.free" => p.s.hear(.Said(.FocusSession), mut p.d)
+        "focus.lock.rest" | "focus.lock.ask" | "focus.early.told" => {
+            p.s.hear(.Said(.FocusSession), mut p.d)
+            p.s.on(.Focus(.Start), mut p.d)
+            p.d.over = layers.Over {}
+            if key != "focus.lock.rest" { p.s.on(.Focus(.Ask), mut p.d) }
+            if key == "focus.early.told" { p.s.on(.Focus(.Unlock), mut p.d) }
+        }
+        _ => {}
+    }
+}

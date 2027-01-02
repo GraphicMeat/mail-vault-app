@@ -1,0 +1,81 @@
+/// The letter about a bug (hooks/app/useComposePrefills.js): what the developer asks for, and the end of the log without an address.
+namespace start
+
+/// Lines of the log that go along. Today attaches 500 as a file; here they stand in the letter, where the person reads them too.
+const LOG_LINES: u64 = 200
+
+/// Asks the helper where its log lies; the letter opens when that is read, or can't be.
+fn State.begin_letter(mut s: State, mut d: frame.Desk) {
+    s.shown = .None
+    s.log_back = 0
+    d.call(.Start, "bug.status", client.Method.DAEMON_STATUS, "{}")
+}
+fn State.letter_status(mut s: State, value: Option<std.json.Value>, mut d: frame.Desk) {
+    let v = value ?? .Null
+    s.log_dir = part(v, "data_dir")
+    s.helper_version = part(v, "version")
+    if s.log_dir == "" { s.write_letter("", mut d) } else { s.read_log(d.now.at, mut d) }
+}
+/// The helper begins a file each day.
+fn State.read_log(mut s: State, at: i64, mut d: frame.Desk) {
+    d.orders.push(.ReadFile { who: .Start, tag: "bug.log", path: "${s.log_dir}/logs/daemon.log.${d.words.pattern("yyyy-MM-dd", words.When { at, offset: 0 }) ?? ""}" })
+}
+fn State.letter_log(mut s: State, bytes: Option<std.bytes.Bytes>, mut d: frame.Desk) {
+    let text: str = match bytes { .Some(b) => std.text.from_utf8_lossy(b.view_of()), .None => "" }
+    if std.text.trim(text).len() == 0 && s.log_back == 0 { s.log_back = 1; s.read_log(d.now.at - 86_400, mut d); return }
+    s.write_letter(text, mut d)
+}
+fn State.write_letter(mut s: State, log: str, mut d: frame.Desk) {
+    // The account of the open place, or the first.
+    let reading = match d.place { .Folder { account, .. } | .View { account, .. } => account.clone(), _ => if d.mail is .Some(k) { k.account.clone() } else { "" } }
+    let provider = if s.accounts.len() > 0 { s.accounts[0].text("oauth2Provider") } else { "" }
+    for a in s.accounts { if a.id == reading { provider = a.text("oauth2Provider") } }
+    d.say(.Write { kind: .New, mail: .None, to: "mailto:prime@graphicmeat.com?subject=%5BBug%20Report%5D%20MailVault%20Blood%20v${frame.PROGRAM}", text: report(s.helper_version, s.accounts.len(), provider, log) })
+}
+/// In English as today's, and as HTML: that is what a letter begins with.
+fn report(helper: str, accounts: u64, provider: str, log: str) -> str {
+    let os = if std.os.macos() { "macOS" } else if std.os.windows() { "Windows" } else { "Linux" }
+    let info: Vec<str> = ["App version: MailVault Blood ${frame.PROGRAM}", "Helper version: ${if helper == "" { "unknown" } else { escaped(helper) }}", "Platform: $os", "Accounts: $accounts", "Active provider: ${if provider == "" { "password" } else { escaped(provider) }}"]
+    let lines = last_of(masked(log), LOG_LINES)
+    if !lines.is_empty() { info.push("Logs: at the end of this mail (email addresses masked)") }
+    let out = "${part_of("System info (auto-collected)", info)}${part_of("What happened?", ["&nbsp;"])}${part_of("Steps to reproduce", ["1.", "2.", "3."])}${part_of("What you expected instead", ["&nbsp;"])}"
+    if lines.is_empty() { return out }
+    "$out${part_of("Logs", [escaped(l) for l in lines])}"
+}
+fn part_of(title: str, lines: Vec<str>) -> str { "<p><strong>$title</strong></p><p>${std.text.join(lines, "<br>")}</p>" }
+fn escaped(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+fn last_of(text: str, n: u64) -> Vec<str> {
+    let all: Vec<str> = []
+    for l in std.text.split(text, "\n") { if std.text.trim(l).len() > 0 { all.push(std.text.trim_end(l).clone()) } }
+    if all.len() > n { [all[i].clone() for i in all.len() - n..all.len()] } else { all }
+}
+
+/// Each email address as `(address 1)`, the same number for the same one. The helper masks them itself, but not while its
+/// log is set to "Verbose". Rather too much than too little: whatever stands around an @ goes, with a dot after it or not.
+pub fn masked(text: str) -> str {
+    let b = std.bytes.of_str(text)
+    let out = ""
+    let known: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..b.len() {
+        if b[i] != '@' || i < from { continue }
+        let (left, right) = (i, i + 1)
+        while left > from && in_address(b[left - 1], true) { left -= 1 }
+        while right < b.len() && in_address(b[right], false) { right += 1 }
+        if left == i || right == i + 1 { continue }
+        let one = std.text.ascii_lower_str(text[left..right].clone())
+        while one.ends_with(".") { one = one[0..one.len() - 1].clone(); right -= 1 }
+        let at = known.len()
+        for k in 0..known.len() { if known[k] == one { at = k } }
+        if at == known.len() { known.push(one) }
+        out.push(text[from..left])
+        out.push("(address ${at + 1})")
+        from = right
+    }
+    out.push(text[from..text.len()])
+    out
+}
+/// `name`: before the @. Every letter that isn't ASCII counts.
+fn in_address(c: u8, name: bool) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c >= 128 || c == '.' || c == '-' || c == '_' || (name && (c == '+' || c == '%' || c == '\'' || c == '=' || c == '!' || c == '#' || c == '&' || c == '/' || c == '~' || c == '*'))
+}

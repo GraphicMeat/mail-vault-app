@@ -1,0 +1,277 @@
+/// The column of the list: head, tools, the bars under them, the rows, the foot.
+namespace maillist
+
+const WHOLE: ui.Box = ui.Box { w: .Fill, h: .Fill }
+/// The folder tabs, which the sidebar draws.
+pub fn tabs_high(d: frame.Desk) -> f32 { if d.tabs_shown() { frame.TABS_H } else { 0.0 } }
+/// The months beside the list.
+const RAIL: f32 = 46.0
+
+/// The quiet words of the list; by day a little darker than elsewhere.
+fn quiet_of(c: looks.Colors) -> u32 { if night(c) { c.muted } else { looks.mix(c.muted, c.ink, 26) } }
+fn night(c: looks.Colors) -> bool { looks.contrast(c.list, 0xffffff) > 3.0 }
+fn rule(mut v: ui.View<Msg>, c: looks.Colors, key: str) { let style = v.style(ui.Style { bg: looks.paint(c.line) }); v.rect(key, ui.Box { h: looks.pt(1.0), style }); v.decorative() }
+
+/// How wide the column is, its right line not counted.
+pub fn column_width(d: frame.Desk) -> f32 { let p = d.panes(d.size.h); if !p.reader || p.stacked { std.num.max(d.size.w - p.sidebar - 1.0, 200.0) } else { p.list - 1.0 } }
+
+fn draw_list<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    let c = d.c
+    let (line, ground) = (v.style(ui.Style { bg: looks.paint(c.line) }), v.style(ui.Style { bg: looks.paint(c.list) }))
+    v.row("column", WHOLE) { mut v =>
+        v.col("window.list.rest", ui.Box { style: ground, ..WHOLE }) { mut v =>
+            v.scope("maillist", |move m: Msg| -> M { send(move m) }) { mut v => draw_head(s, mut v, d); keys(s, mut v, d) }
+            hole(mut v, .Search)
+            if d.tabs_shown() { v.stack("tabs", ui.Box { h: looks.pt(frame.TABS_H) }) { mut v => hole(mut v, .Tabs { width: column_width(d) }) } }
+            hole(mut v, .Explorer)
+            v.scope("maillist-rows", |move m: Msg| -> M { send(move m) }) { mut v => draw_bars(s, mut v, d); draw_notes(s, mut v, d); draw_pins(s, mut v, d); draw_rows(s, mut v, d); draw_foot(s, mut v, d) }
+        }
+        v.rect("edge", ui.Box { w: looks.pt(1.0), h: .Fill, style: line })
+        v.decorative()
+    }
+}
+
+fn draw_head(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("head", ui.Box { h: looks.pt(65.0) }) { mut v =>
+        v.row("line", ui.Box { h: looks.pt(62.0), align: .Center, pad: side(20.0, 14.0) }) { mut v =>
+            v.col("names", ui.Box { w: .Fill }) { mut v =>
+                controls.text_line(mut v, "title", title_of(d, d.place), c.ink, 19.0, 24.0, looks.TITLE, .Fill)
+                v.describe_heading()
+                v.spacer("air", .Fill, looks.pt(2.0))
+                controls.text_line(mut v, "count", s.count_words(d), quiet_of(c), 12.0, 16.0, looks.REGULAR, .Fill)
+                v.describe_live_polite()
+            }
+            v.row("tools", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+                draw_save(s, mut v, d)
+                if !s.picking { tool(mut v, d, "select", looks.ICON_CHECK_SQUARE, 18.0, w.t("desk.selectMessages"), false, .Select) }
+                tool(mut v, d, "search", looks.ICON_SEARCH, 18.0, w.t("list.searchEmails"), d.place is .Search, .Search)
+                tool(mut v, d, "filters", looks.ICON_SLIDERS_HORIZONTAL, 19.0, w.t("desk.filtersAndView"), s.draft.open, .Filters)
+            }
+        }
+        v.spacer("low", .Fill, looks.pt(2.0))
+        rule(mut v, c, "under")
+    }
+}
+/// How high the rows are in this window; less what the search and the explorer take, which a wheel tells.
+pub fn State.list_high(s: State, d: frame.Desk) -> f64 {
+    let bars = (if s.picking { 43.0 } else { 0.0 }) + (if s.chips(d).is_empty() { 0.0 } else if d.mac { 46.0 } else { 46.5 }) + s.pins_high(d)
+    (d.size.h - 65.0 - tabs_high(d) - 42.0 - bars).max(100.0).to_f64() - s.taken_high
+}
+fn counted(w: words.Words, x: u64) -> words.Var { .Text(w.count(x.to_i64())) }
+/// "218 emails", "5 unread", or how many of those loaded are unread.
+pub fn State.count_words(s: State, d: frame.Desk) -> str {
+    let w = d.words
+    if s.filter.unread {
+        if s.load.mail_total() > s.whole { return w.tv("list.unreadLoaded", [("shown", counted(w, s.order.len())), ("loaded", counted(w, s.whole))]) }
+        return w.tv("list.unread", [("shown", counted(w, s.order.len()))])
+    }
+    let plain = !s.filter.unread && !s.filter.starred && !s.filter.files && s.filter.place is .All
+    if plain && !(d.place is .Search | .Snoozed) { return w.tv("list.emails2", [("total", counted(w, std.num.max(s.load.mail_total(), s.order.len())))]) }
+    w.tv("list.emails2", [("total", counted(w, s.order.len()))])
+}
+fn tool(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, size: f32, name: str, on: bool, move msg: Msg) {
+    let c = d.c
+    let lit = looks.paint(c.hover)
+    let style = v.style(ui.Style { radius: 10.0, bg: if on { lit } else { looks.paint(c.list) }, hover_bg: lit, pressed_bg: lit })
+    let id = v.scope_id().child(key)
+    v.row(key, ui.Box { w: looks.pt(34.0), h: looks.pt(34.0), align: .Center, justify: .Center, style }) { mut v => looks.icon(mut v, "i", icon, size, if on { c.accent } else { quiet_of(c) }) }
+    v.on_click(move msg)
+    v.describe_label(name)
+    if on { v.describe(ui.EXPANDED, "") }
+    layers.tip(mut v, d.over, id, name, |move a| .Layer(a))
+}
+
+/// The bar of the select mode, and what filters are on.
+fn draw_bars(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    if s.picking {
+        v.row("edit", ui.Box { h: looks.pt(42.0), align: .Center, pad: side(6.0, 6.0) }) { mut v =>
+            let all = if s.all_ticked() { w.t("desk.clearShown") } else { w.tv("desk.selectCountShown", [("count", .Text(w.count(s.order.len().to_i64())))]) }
+            word_button(mut v, c, "all", all, .Fill, .SelectAll)
+            word_button(mut v, c, "date", w.t("desk.byDate"), .Hug, .Draft(.Page { name: "date" }))
+            word_button(mut v, c, "done", w.t("common.done"), .Fill, .Done)
+        }
+        rule(mut v, c, "edit-line")
+    }
+    let chips = s.chips(d)
+    if chips.is_empty() { return }
+    v.row("chips", ui.Box { h: looks.pt(if d.mac { 45.0 } else { 45.5 }), gap: 6.0, align: .Center, pad: side(14.0, 14.0) }) { mut v =>
+        for (id, label) in chips {
+            let style = v.style(ui.Style { bg: looks.paint(c.tint), hover_bg: looks.paint(c.tint), radius: looks.CORNER, hover_border: looks.paint(c.accent), border: looks.paint(c.tint, 0.0), border_w: 1.0 })
+            v.row(id, ui.Box { w: .Hug, h: looks.pt(if d.mac { 27.0 } else { 27.5 }), gap: 6.0, align: .Center, pad: side(10.0, 8.0), style }) { mut v =>
+                controls.text_line(mut v, "t", label, c.accent, 13.0, whole(d, 19.5), looks.MEDIUM)
+                looks.icon(mut v, "x", looks.ICON_X, 13.0, c.accent)
+            }
+            v.on_click(.Chip { id: id.clone() })
+            v.describe_label(w.tv("desk.clearLabel", [("label", .Text(label.clone()))]))
+        }
+    }
+    rule(mut v, c, "chips-line")
+}
+fn word_button(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, w: ui.Sizing, move msg: Msg) {
+    v.row(key, ui.Box { w, h: .Fill, align: .Center, justify: .Center, pad: side(6.0, 6.0) }) { mut v => controls.text_line(mut v, "t", text, c.accent, 14.0, 21.0, looks.MEDIUM) }
+    v.on_click(move msg)
+    v.describe_label(text)
+}
+
+// ---- Rows ----
+
+/// The sidebar lights the account of the row under the pointer: off at first.
+fn lights(d: frame.Desk) -> bool { (d.pref("accountRowMarks").get("sidebar") ?? .Null).as_bool() ?? false }
+
+fn draw_rows(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    // The explorer shows its groups, and has the room to itself.
+    if d.branch is .Some(keys) { if keys.is_empty() { return } }
+    if s.load.view && !s.load.view_off.is_empty() { draw_unavailable(s, mut v, d); return }
+    if s.lines.is_empty() && s.load.loading(d.now.at * 1000) && !(d.place is .Search) { draw_skeleton(mut v, d); return }
+    if s.lines.is_empty() { draw_empty(s, mut v, d); return }
+    let marks = d.pref("accountRowMarks")
+    let dense = d.text("listDensity", "comfortable") == "compact"
+    let rail: f32 = if s.months.is_empty() { 0.0 } else { RAIL }
+    let f = Sheetful {
+        c: d.c, high: row_height(d), lines: preview_lines(d), wide: column_width(d) - rail, rail, edit: s.picking
+        sender: if dense { 14.0 } else { 15.5 }, line_h: if dense { 18.0 } else { 22.0 }
+        tint: if marks.is_null() { true } else { (marks.get("tint") ?? .Null).as_bool() ?? false }, bar: (marks.get("bar") ?? .Null).as_bool() ?? false
+        light: lights(d), mark: d.text("emailRowHighlight", "hover") == "selection", quick: s.quick(d, false).form
+    }
+    v.stack("field", WHOLE) { mut v =>
+        v.row("sides", WHOLE) { mut v =>
+            if rail > 0.0 { draw_rail(s, mut v, d) }
+            let at = s.window()
+            let clip = v.style(ui.Style { clip_children: true })
+            v.list("rows", ui.Box { style: clip, ..WHOLE }, at) { mut v =>
+                for i in at.first..at.end {
+                    let month = month_at(s, i)
+                    v.col(s.line_name(i), ui.Box {}) { mut v =>
+                        if month is .Some(m) { month_head(s, mut v, d, m, 16.0) }
+                        if s.head_at(i) is .Some(h) { recipient_head(s, mut v, d, h) }
+                        match s.lines[i] { .Sender { .. } | .Topic { .. } | .SenderMail { .. } => draw_group(s, mut v, d, f, i), _ => draw_mail(s, mut v, d, f, i) }
+                        rule(mut v, d.c, "line")
+                    }
+                }
+            }
+        }
+        // The month of the topmost row stays in sight.
+        if rail > 0.0 { month_head(s, mut v, d, s.months[s.month_now()].month, 16.0); draw_pill(s, mut v, d) }
+    }
+    v.describe_label(d.words.t("workspace.messages"))
+    v.on_input_masked(ui.InputMask.of(.Wheel)) { move e =>
+        if e.kind is .Wheel { dy, dx, .. } { .Send(.Wheel { dy, dx, high: e.rect.h, wide: e.rect.w, at: e.y }) } else { .Pass }
+    }
+}
+fn month_at(s: State, line: u64) -> Option<i64> {
+    let (low, high) = (0u64, s.months.len())
+    while low < high { let mid = (low + high) / 2; if s.months[mid].first < line { low = mid + 1 } else { high = mid } }
+    if low < s.months.len() && s.months[low].first == line { .Some(s.months[low].month) } else { .None }
+}
+fn month_head(s: State, mut v: ui.View<Msg>, d: frame.Desk, month: i64, left: f32) {
+    let style = v.style(ui.Style { bg: looks.paint(d.c.surface) })
+    v.row("month", ui.Box { h: looks.pt(MONTH_H), align: .Center, pad: side(left), style }) { mut v =>
+        controls.text_line(mut v, "t", d.words.month_year(floor_div(month, 12), (floor_mod(month, 12) + 1).to_u64()), quiet_of(d.c), 12.0, 16.0, looks.SEMIBOLD)
+        v.describe_heading()
+        save_month(s, mut v, d, month)
+    }
+}
+/// Places of rows to come: `EmailListSkeleton.jsx`.
+fn draw_skeleton(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let clip = v.style(ui.Style { clip_children: true })
+    v.col("skeleton", ui.Box { style: clip, ..WHOLE }) { mut v =>
+        for i in 0..12u64 {
+            v.row("s$i", ui.Box { h: looks.pt(row_height(d) - 1.0), gap: 12.0, align: .Center, pad: side(16.0, 16.0) }) { mut v =>
+                for (key, wide, high, part) in [("a", 16.0f32, 16.0f32, 50u32), ("b", 16.0, 16.0, 30), ("c", 128.0, 14.0, 40), ("d", 0.0, 14.0, 30), ("e", 64.0, 12.0, 20)] {
+                    let style = v.style(ui.Style { bg: looks.paint(looks.mix(c.list, c.line, part)), radius: 4.0 })
+                    v.rect(key, ui.Box { w: if wide == 0.0 { .Fill } else { looks.pt(wide) }, h: looks.pt(high), style })
+                }
+            }
+            rule(mut v, c, "l$i")
+        }
+    }
+    v.describe_label(d.words.t("explorer.loading"))
+}
+/// Why a saved view can't be shown: an empty list would say that nothing fits it. `ViewUnavailableState.jsx`.
+fn draw_unavailable(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let builds = s.load.view_off == "building"
+    v.col("unavailable", ui.Box { align: .Center, justify: .Center, gap: 8.0, pad: side(32.0, 32.0), ..WHOLE }) { mut v =>
+        looks.icon(mut v, "i", if builds { looks.ICON_HOURGLASS } else { looks.ICON_SEARCH_X }, 48.0, looks.mix(c.list, c.muted, 50))
+        center(mut v, "title", w.t(if builds { "views.unavailableState.buildingTitle" } else { "views.unavailableState.title" }), quiet_of(c), 16.0, 24.0)
+        center(mut v, "text", w.t(if builds { "views.unavailableState.buildingBody" } else if among(["off", "error"], s.load.view_off) { "views.unavailable.${s.load.view_off}" } else { "views.unavailable.unavailable" }), quiet_of(c), 14.0, 20.0)
+        v.describe_live_polite()
+    }
+}
+fn draw_empty(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let (icon, title, text, button): (str, str, str, str) =
+        // Nothing was found only once the search is over; of one that never began its own bar says why.
+        if d.place is .Search { match s.search { .Over => (looks.ICON_SEARCH, "list.noResultsFound", "list.tryDifferentKeywordsAdjustFilters", ""), .Runs => (looks.ICON_SEARCH, "search.searchingLocalCacheArchivedEmails", "", ""), .Unknown => (looks.ICON_SEARCH, "", "", "") } }
+        else if s.load.out_of_reach() { (looks.ICON_SERVER_OFF, "list.cantReachServer", "list.folderMayNotEmptyNothing", "common.retry") }
+        else if s.load.loading(d.now.at * 1000) { ("", "", "", "") }
+        else if s.filter.unread { (looks.ICON_MAIL, "list.noUnreadMessages", if s.loaded > 0 { "list.loadedAllRead" } else { "list.folderEmpty" }, "list.clearFilter") }
+        else if d.place is .View { .. } { (looks.ICON_MAIL, "list.hideViewMailViewEmpty", "", "") }
+        else if s.filter.place is .Server { (looks.ICON_CLOUD, "list.nothingServerFolder", "list.anythingAlreadyArchivedStillVault", "") }
+        else if s.filter.place is .Vault { (looks.ICON_HARD_DRIVE, "list.nothingVaultFolder", "list.switchServerThenArchiveWhat", "") }
+        else { (looks.ICON_LAYERS, "list.noEmailsFolder", "", "") }
+    v.col("empty", ui.Box { align: .Center, justify: .Center, pad: side(24.0, 24.0), ..WHOLE }) { mut v =>
+        if icon.is_empty() { controls.spinner(mut v, "wait", w.t("explorer.loading"), 24.0, c.muted, d.calm); return }
+        looks.icon(mut v, "i", icon, 48.0, looks.mix(c.list, quiet_of(c), 50))
+        if title.is_empty() { return }
+        v.spacer("air", .Fill, looks.pt(16.0))
+        center(mut v, "title", w.t(title), quiet_of(c), 16.0, 24.0)
+        if !text.is_empty() { v.spacer("between", .Fill, looks.pt(8.0)); center(mut v, "text", w.tv(text, [("count", .Count(s.loaded.to_i64()))]), quiet_of(c), 14.0, 20.0) }
+        if button.is_empty() { return }
+        v.spacer("below", .Fill, looks.pt(16.0))
+        let style = v.style(ui.Style { bg: looks.paint(c.surface), hover_bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), hover_border: looks.paint(c.accent), radius: looks.CORNER })
+        v.row("do", ui.Box { w: .Hug, h: looks.pt(38.0), align: .Center, pad: side(17.0, 17.0), style }) { mut v => controls.text_line(mut v, "t", w.t(button), quiet_of(c), 14.0, 20.0, looks.REGULAR) }
+        v.on_click(if button == "common.retry" { .Retry } else { .Chip { id: "unread" } })
+        v.describe_label(w.t(button))
+    }
+}
+fn center(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, line: f32) {
+    controls.text_block(mut v, key, text, rgb, size, line, looks.REGULAR, .Center)
+}
+
+fn draw_foot(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    rule(mut v, c, "foot-line")
+    let style = v.style(ui.Style { bg: looks.paint(c.list, 0.0), hover_bg: looks.paint(c.hover) })
+    let text = s.vault_share(d) ?? w.t("desk.messageLocations")
+    v.row("foot", ui.Box { h: looks.pt(41.0), gap: 8.0, align: .Center, justify: .Center, style }) { mut v =>
+        looks.icon(mut v, "i", looks.ICON_HARD_DRIVE, 15.0, quiet_of(c))
+        controls.text_line(mut v, "t", text, quiet_of(c), 13.0, whole(d, 19.5), looks.REGULAR)
+        looks.icon(mut v, "more", looks.ICON_CHEVRON_RIGHT, 15.0, quiet_of(c))
+    }
+    v.on_click(.Storage)
+    v.describe_label("$text, ${w.t("desk.messageLocationAndBackup")}")
+}
+/// How much of what is loaded lies in the vault; none where a filter would make it untrue.
+fn State.vault_share(s: State, d: frame.Desk) -> Option<str> {
+    if d.place is .Search || !(s.filter.place is .All) || s.whole == 0 { return .None }
+    let w = d.words
+    .Some(w.tv(if s.load.mail_total() > s.whole { "list.vaultShareLoaded" } else { "list.vaultShare" }, [("inVault", .Text(w.count(s.whole_kept.to_i64()))), ("loaded", .Text(w.count(s.whole.to_i64())))]))
+}
+
+/// The shortcuts as the person set them, unless something lies over the list. The reader has those of answering, the program those of the window.
+fn keys(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    // What lies over the window keeps the keys to itself.
+    if s.draft.open || s.wheel is .Some(_) { return }
+    for (action, key) in ACTIONS { for (k, mods) in d.keys(action) { v.key(k, mods, .Key(key)) } }
+    // The first binding of a key wins: one that does something by itself begins no pair.
+    for first in d.leads() { for (k, mods) in frame.key_named(first) { v.key(k, mods, .Lead { key: first.clone() }) } }
+    let plain = ui.Mods {}
+    if !d.flag("keyboardShortcutsEnabled", true) { v.key(.Escape, plain, .Key(.Escape)) }
+    for (k, key) in [(ui.KeyIn.Down, Key.Down), (ui.KeyIn.Up, Key.Up), (ui.KeyIn.Home, Key.First), (ui.KeyIn.End, Key.Last), (ui.KeyIn.PageDown, Key.PageDown), (ui.KeyIn.PageUp, Key.PageUp)] { v.key(k, plain, .Key(key)) }
+    if !s.cursor.is_empty() {
+        for (k, key) in [(ui.KeyIn.Enter, Key.Open), (ui.KeyIn.Space, Key.Mark), (ui.KeyIn.Right, Key.Fold), (ui.KeyIn.F { n: 10 }, Key.Menu)] { v.key(k, plain, .Key(key)) }
+    }
+}
+const ACTIONS: [(str, Key); 15] = [
+    ("nextEmail", .Next), ("prevEmail", .Before), ("goToInbox", .Inbox), ("goToSent", .Sent), ("goToDrafts", .Drafts), ("archive", .Archive), ("toggleStar", .Star), ("delete", .Delete)
+    ("moveToFolder", .Move), ("snooze", .Snooze), ("undo", .Undo), ("toggleSelect", .Toggle), ("selectAll", .All), ("deselectAll", .None), ("escape", .Escape)
+]

@@ -1,0 +1,361 @@
+/// Settings > Backup > Backup settings: where the mail is stored, and the second copy on a drive. Choosing, moving and
+/// using such a folder is the shell's: only it holds the person's leave for a folder outside the sandbox.
+namespace storage
+
+@derive(Eq, Show)
+pub enum PlaceMsg { Show, Retry, Move, Adopt, AskReset, Choose, ShowDrive, ForgetDrive, Upgrade }
+
+pub struct Place {
+    /// "move", "adopt" or "reset" while the shell is at it; no second one starts.
+    busy: str = ""
+    /// A move that nobody here waits for: another window began it, or its answer got lost. Neither the shell nor the daemon
+    /// would refuse a second one, so nothing else moves until it was silent for `QUIET_MS`.
+    loose: bool = false
+    /// `vault-move-progress`, while files are copied.
+    progress: std.json.Value = .Null
+    error: str = ""
+    notice: str = ""
+    picked: str = ""
+    /// The second copy.
+    checking: bool = false
+    open_error: str = ""
+    choose_error: str = ""
+}
+fn drive_of(d: frame.Desk) -> std.json.Value { d.pref("externalBackupLocation") }
+fn put_drive(mut d: frame.Desk, v: std.json.Value) { if drive_of(d) != v { d.set(.Storage, "externalBackupLocation", v.clone()) } }
+/// What `vaultStatus` says, nothing before it is known.
+fn vault_path(s: State) -> str { text_of(s.store.vault, "displayPath") }
+
+fn State.load_vault(s: State, mut d: frame.Desk) { d.call(.Storage, "store.vault", client.Method.VAULT_GET_STATUS, "{}") }
+fn State.open_place(mut s: State, mut d: frame.Desk) {
+    s.place.error = ""; s.place.notice = ""; s.place.open_error = ""; s.place.choose_error = ""
+    s.store.vault_unknown = false
+    s.load_vault(mut d)
+    if !d.premium { return }
+    let old = d.text("backupCustomPath", "")
+    if old != "" { s.ask_shell(mut d, "place.legacy", "backup_migrate_legacy_path", obj([("legacyPath", js(old))])) }
+    s.ask_shell(mut d, "place.drive", "backup_get_external_location", "{}")
+    if !drive_of(d).is_null() { s.check_drive(mut d) }
+}
+fn State.check_drive(mut s: State, mut d: frame.Desk) { s.place.checking = true; s.ask_shell(mut d, "place.check", "backup_validate_external_location", "{}") }
+
+fn State.on_place(mut s: State, move m: PlaceMsg, mut d: frame.Desk) {
+    match move m {
+        .Retry => { s.store.vault_unknown = false; s.load_vault(mut d) }
+        .Show => { s.place.error = ""; s.ask_shell(mut d, "place.show", "open_file", obj([("path", js(vault_path(s)))])) }
+        .Move => s.pick_folder("place.pick.move", mut d)
+        .Adopt => s.pick_folder("place.pick.adopt", mut d)
+        .AskReset => {
+            if s.place.busy != "" { return }
+            // With its folder gone there is nothing to bring along.
+            if text_of(s.store.vault, "status") == "missing" { s.reset_vault(false, mut d); return }
+            d.dialog(layers.Dialog { key: "storage:reset", title: d.words.t("common.resetToDefault"), body: true })
+        }
+        .Choose => { s.place.choose_error = ""; d.orders.push(.PickFiles { who: .Storage, tag: "place.pick.drive", folders: true, many: false, kinds: [] }) }
+        .ShowDrive => { s.place.open_error = ""; s.ask_shell(mut d, "place.showdrive", "open_file", obj([("path", js(drive_folder(s, d)))])) }
+        .ForgetDrive => s.ask_shell(mut d, "place.forget", "backup_clear_external_location", "{}")
+        .Upgrade => d.say(.Premium { feature: "externalBackup" })
+    }
+}
+fn State.pick_folder(mut s: State, tag: str, mut d: frame.Desk) {
+    if s.place.busy != "" { return }
+    s.place.error = ""; s.place.notice = ""
+    d.orders.push(.PickFiles { who: .Storage, tag: tag.clone(), folders: true, many: false, kinds: [] })
+}
+fn drive_folder(s: State, d: frame.Desk) -> str {
+    let drive = text_of(drive_of(d), "displayPath")
+    if drive != "" { drive } else if vault_path(s) != "" { "${vault_path(s)}/Maildir" } else { "" }
+}
+fn copying() -> std.json.Value { parse("{\"phase\":\"copying\",\"copied\":0,\"total\":0,\"currentDir\":\"\"}") }
+/// A folder was chosen, or the dialog closed without one.
+fn State.place_picked(mut s: State, tag: str, paths: [str], mut d: frame.Desk) {
+    if paths.is_empty() { return }
+    if tag == "place.pick.drive" { s.ask_shell(mut d, "place.save", "backup_save_external_location", obj([("path", js(paths[0]))])); return }
+    if s.place.busy != "" { return }
+    s.place.picked = paths[0].clone()
+    // Nothing moves into a folder before the shell has looked into it.
+    if tag == "place.pick.move" { s.place.busy = "inspect"; s.ask_shell(mut d, "place.inspect", "vault_inspect_folder", obj([("path", js(paths[0]))])) }
+    if tag == "place.pick.adopt" { s.place.busy = "adopt"; s.ask_shell(mut d, "place.adopt", "vault_adopt", obj([("path", js(paths[0]))])) }
+}
+/// `vault-move-progress`.
+fn State.move_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    if s.place.busy != "move" && s.place.busy != "reset" { s.place.busy = "move"; s.place.loose = true }
+    s.place.progress = p.clone()
+    if s.place.loose { d.after(.Storage, "place.quiet", QUIET_MS) }
+}
+/// Nobody tells any more of the move: only the vault itself is believed.
+fn State.move_over(mut s: State, mut d: frame.Desk) {
+    if !s.place.loose { return }
+    s.place.loose = false; s.place.busy = ""; s.place.progress = .Null
+    s.load_vault(mut d)
+}
+/// Back to the app's own folder, with the mail or without it.
+fn State.reset_vault(mut s: State, along: bool, mut d: frame.Desk) {
+    d.shut("storage:reset")
+    if s.place.busy != "" { return }
+    s.place.error = ""; s.place.notice = ""
+    s.place.busy = "reset"
+    if along { s.place.progress = copying(); s.ask_shell(mut d, "place.back", "vault_move_to_default", "{}") } else { s.ask_shell(mut d, "place.reset", "vault_reset", "{}") }
+}
+/// `otherwise` where the shell gave no reason.
+fn State.place_failed(mut s: State, e: client.CallError, otherwise: str, mut d: frame.Desk) {
+    // It may go on without an answer.
+    if unsure(e) && (s.place.busy == "move" || s.place.busy == "reset") { s.place.loose = true; d.after(.Storage, "place.quiet", QUIET_MS) } else { s.place.busy = "" }
+    s.place.progress = .Null
+    let why = failed(d, e)
+    s.place.error = if why == "" { d.words.t(otherwise) } else { why }
+    // Where the mail is now only the vault can say.
+    s.load_vault(mut d)
+}
+fn State.answer_place(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match tag {
+        "place.show" => if move r is .Err(e) { s.place.error = failed(d, e) }
+        "place.showdrive" => if move r is .Err(e) { s.place.open_error = failed(d, e) }
+        "place.legacy" => if move r is .Ok(text) { let v = parse(text); put_drive(mut d, v); if text_of(v, "status") == "ready" { d.set(.Storage, "backupCustomPath", .Null) } }
+        "place.drive" => if move r is .Ok(text) { let v = parse(text); if text_of(v, "status") != "not_configured" && v.is_object() { put_drive(mut d, v) } }
+        "place.check" => { s.place.checking = false; if move r is .Ok(text) { let v = parse(text); if v.is_object() { put_drive(mut d, v) } } }
+        "place.save" => match move r {
+            .Ok(text) => {
+                let v = parse(text)
+                put_drive(mut d, v)
+                if d.text("backupCustomPath", "") != "" { d.set(.Storage, "backupCustomPath", .Null) }
+                // Saving proves nothing yet: the write test does. It is left out where no leave was stored.
+                if text_of(v, "status") == "ready" { s.place.checking = true; s.ask_shell(mut d, "place.proof", "backup_validate_external_location", "{}") }
+            }
+            .Err(e) => s.place.choose_error = failed(d, e)
+        }
+        "place.proof" => {
+            s.place.checking = false
+            match move r {
+                .Ok(text) => { let v = parse(text); if v.is_object() { put_drive(mut d, v) } }
+                // The test never answered: "ready" can't stay.
+                .Err(e) => put_drive(mut d, with(with(drive_of(d), "status", .Some(jtext("invalid"))), "lastError", .Some(jtext(failed(d, e)))))
+            }
+        }
+        "place.forget" => match move r {
+            .Ok(_) => { put_drive(mut d, .Null); if d.text("backupCustomPath", "") != "" { d.set(.Storage, "backupCustomPath", .Null) }; s.place.choose_error = "" }
+            .Err(e) => { s.place.choose_error = failed(d, e); if unsure(e) { s.ask_shell(mut d, "place.drive", "backup_get_external_location", "{}") } }
+        }
+        "place.inspect" => {
+            s.place.busy = ""
+            match move r {
+                .Ok(text) => {
+                    let v = parse(text)
+                    let kind = text_of(v, "kind")
+                    if !is(v, "writable") { s.place.error = d.words.t("settings.mailLocation.mailvaultCannotWriteFolderPick"); return }
+                    if kind == "other_vault" || kind == "unmarked_mail" || kind == "" { s.place.error = d.words.t("settings.mailLocation.folderAlreadyContainsMailUse"); return }
+                    s.place.busy = "move"; s.place.progress = copying()
+                    s.ask_shell(mut d, "place.move", "vault_move_to", obj([("path", js(s.place.picked))]))
+                }
+                .Err(e) => s.place.error = failed(d, e)
+            }
+        }
+        "place.move" | "place.back" => {
+            let back = tag == "place.back"
+            match move r {
+                .Ok(text) => {
+                    let v = parse(text)
+                    if !has(v, "filesCopied") { s.place_failed(.Unreadable, "settings.mailLocation.moveFailed", mut d); return }
+                    let key = match (back, is(v, "sourceRemoved")) {
+                        (false, true) => "settings.mailLocation.movedFilesOldCopyBeen", (false, false) => "settings.mailLocation.copiedFilesSomeOldFiles"
+                        (true, true) => "settings.mailLocation.movedFilesBackDefaultLocation", (true, false) => "settings.mailLocation.copiedFilesBackDefaultLocation"
+                    }
+                    s.place.notice = d.words.tv(key, [("result", .Text(count_text(d, num_of(v, "filesCopied"))))])
+                    s.place.busy = ""; s.place.loose = false; s.place.progress = .Null
+                    s.load_vault(mut d)
+                }
+                .Err(e) => s.place_failed(e, if back { "settings.mailLocation.resetFailed" } else { "settings.mailLocation.moveFailed" }, mut d)
+            }
+        }
+        "place.adopt" | "place.reset" => {
+            let reset = tag == "place.reset"
+            match move r {
+                .Ok(text) => {
+                    let v = parse(text)
+                    if !v.is_object() { s.place_failed(.Unreadable, if reset { "settings.mailLocation.resetFailed" } else { "settings.mailLocation.useFailed" }, mut d); return }
+                    s.store.vault = v
+                    s.place.busy = ""; s.place.loose = false
+                    s.place.notice = d.words.t(if reset { "settings.mailLocation.backDefaultStorageLocationMail" } else { "settings.mailLocation.nowReadingMailFolder" })
+                }
+                .Err(e) => s.place_failed(e, if reset { "settings.mailLocation.resetFailed" } else { "settings.mailLocation.useFailed" }, mut d)
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- Drawing ----
+
+fn place_tab(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    vault_card(mut v, s, d)
+    drive_card(mut v, s, d)
+}
+fn vault_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let p = s.place
+    let at = s.store.vault
+    let (known, missing, custom) = (at.is_object(), text_of(at, "status") == "missing", is(at, "isCustom"))
+    let busy = p.busy != ""
+    let gone = !known && s.store.vault_unknown
+    card(mut v, c, "vault", looks.ICON_HARD_DRIVE, w.t("settings.mailLocation.whereMailStored"), 16.0) { mut v =>
+        para(mut v, "about", w.t("settings.mailLocation.thisIsTheWorkingCopy"), c.muted, 12.0)
+        v.row("path-row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            path_box(mut v, c, "path", if vault_path(s) != "" { vault_path(s) } else { w.t(if gone || known { "settings.backup.config.unavailable" } else { "chat.bubble.loading" }) }, w.t("settings.mailLocation.whereMailStored"))
+            if known {
+                let (rgb, bg, key) = if missing { (c.danger, c.danger_tint, "settings.mailLocation.found") } else if custom { (c.accent, c.tint, "settings.mailLocation.customFolder") } else { (c.muted, c.bg, "settings.appearance.default") }
+                pill(mut v, "kind", w.t(key), rgb, bg)
+            }
+            if gone { btn(mut v, c, "retry", w.t("common.retry"), .Primary, c.surface, .Place(.Retry)) }
+        }
+        if p.busy == "move" || p.busy == "reset" && !p.progress.is_null() {
+            let (done, all) = (num_of(p.progress, "copied"), num_of(p.progress, "total"))
+            v.col("progress", ui.Box { gap: 4.0 }) { mut v =>
+                v.row("text", ui.Box { justify: .SpaceBetween }) { mut v =>
+                    line(mut v, "phase", match text_of(p.progress, "phase") { "verifying" => w.t("settings.mailLocation.verifyingEveryFileArrived"), "cleaning" => w.t("settings.mailLocation.removingOldCopy"), _ => w.tv("settings.mailLocation.copying", [("progress", .Text(text_of(p.progress, "currentDir")))]) }, c.muted, 12.0)
+                    if all > 0.0 { line(mut v, "count", "${count_text(d, done)} / ${count_text(d, all)}", c.muted, 12.0) }
+                }
+                bar(mut v, c, "bar", w.t("settings.storage.moveMailAnotherFolder"), if all > 0.0 { ((100.0 * done / all).round() / 100.0).min(1.0).to_f32() } else { 0.0 }, (if d.advanced { page_w(d) } else { page_w(d).min(864.0) }) - 42.0, c.ring)
+                para(mut v, "promise", w.t("settings.mailLocation.nothingDeletedUntilEveryFile"), c.muted, 12.0)
+            }
+            v.describe_live_polite()
+        }
+        v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            small_btn(mut v, c, "show", w.t("common.openFolder"), looks.ICON_EXTERNAL_LINK, c.surface, .Place(.Show), busy || missing || vault_path(s) == "")
+            small_btn(mut v, c, "move", w.t("settings.storage.moveMailAnotherFolder"), looks.ICON_FOLDER_OPEN, c.surface, .Place(.Move), busy, p.busy == "move")
+            small_btn(mut v, c, "adopt", w.t("settings.mailLocation.useExistingFolder"), "", c.surface, .Place(.Adopt), busy)
+            if custom { quiet_btn(mut v, c, "reset", w.t("common.resetToDefault"), c.surface, .Place(.AskReset), busy) }
+        }
+        if missing {
+            let why = text_of(at, "lastError")
+            warn_note(mut v, c, "missing", w.tv("settings.storage.syncingStaysPausedUntilBack", [("error", .Text(if why == "" { w.t("settings.storage.folderNotAvailable") } else { why }))]))
+        }
+        if p.error != "" { says(mut v, c, "error", p.error, .Bad, 12.0, 0.0) }
+        if p.notice != "" { says(mut v, c, "notice", p.notice, .Good, 12.0, 0.0) }
+    }
+}
+/// "Reset to default": bring the mail along, leave it, or nothing.
+fn reset_body(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("reset", ui.Box {}) { mut v =>
+        para(mut v, "ask", w.t("settings.mailLocation.bringMailBackDefaultLocation"), c.ink, 14.0)
+        v.rect("gap", ui.Box { h: looks.pt(8.0) })
+        para(mut v, "note", w.t("settings.mailLocation.leavingItThereRedownloads"), c.muted, 14.0)
+        v.rect("gap2", ui.Box { h: looks.pt(24.0) })
+        v.row("foot", ui.Box { gap: 12.0 }) { mut v =>
+            btn_with(mut v, c, "back", w.t("settings.mailLocation.moveMailBack"), .Primary, c.bg, .Layer(.Press { key: "storage:reset", id: "back" }), Btn { size: .Md, high: 38.0 })
+            btn_with(mut v, c, "leave", w.t("settings.mailLocation.leaveThere"), .Secondary, c.bg, .Layer(.Press { key: "storage:reset", id: "leave" }), Btn { size: .Md })
+            btn_with(mut v, c, "cancel", w.t("common.cancel"), .Ghost, c.bg, .Layer(.Shut { key: "storage:reset" }), Btn { size: .Md, high: 38.0 })
+        }
+    }
+}
+fn upsell(mut v: ui.View<Msg>, d: frame.Desk, ground: u32, move msg: Msg) {
+    let c = d.c
+    para(mut v, "price", price(d), c.muted, 12.0)
+    let style = v.style(ui.Style { radius: 14.0, bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), pad: sides(12.0, 0.0) })
+    v.row("upgrade", ui.Box { w: .Hug, h: looks.pt(28.0), align: .Center, style }) { mut v => line(mut v, "label", d.words.t("common.upgrade"), 0xffffff, 12.0, looks.SEMIBOLD) }
+    v.describe_label(d.words.t("common.upgrade"))
+    v.on_click(move msg)
+}
+fn drive_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let drive = drive_of(d)
+    let state = text_of(drive, "status")
+    card(mut v, c, "drive", looks.ICON_HARD_DRIVE, w.t("settings.backup.config.scopeStorageHeading"), 16.0) { mut v =>
+        para(mut v, "about", w.t("settings.backup.config.scopeIntro"), c.muted, 14.0)
+        let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), pad: ui.Insets.all(12.0) })
+        v.col("what", ui.Box { gap: 4.0, style }) { mut v =>
+            para(mut v, "all", w.t("settings.backup.config.allEmailsSelectedFoldersMail"), c.muted, 12.0)
+            para(mut v, "new", w.t("settings.backup.config.backupsIncrementalOnlyNewEmails"), c.muted, 12.0)
+        }
+        v.col("where", ui.Box {}) { mut v =>
+            para(mut v, "label", w.t("settings.backup.config.storageLabel"), c.muted, 12.0)
+            space(mut v, "g1", 4.0)
+            flow(mut v, "working", runs_of(w.t("settings.backup.config.workingCopyPlusExternalCopy")), c.muted, 12.0, page_w(d) - 42.0)
+            space(mut v, "g2", 8.0)
+            para(mut v, "hint", w.t("settings.backup.config.storageHint"), c.muted, 12.0)
+            space(mut v, "g3", 8.0)
+            if !d.premium { drive_locked(mut v, d, drive); return }
+            drive_row(mut v, s, d, drive)
+            if state == "ready" {
+                space(mut v, "g4", 8.0)
+                v.col("ready", ui.Box { gap: 4.0 }) { mut v =>
+                    para(mut v, "second", w.t("settings.backup.config.secondCopyActivePlainEml"), c.success, 12.0)
+                    v.row("structure", ui.Box { gap: 2.4 }) { mut v =>
+                        line(mut v, "label", w.t("settings.backup.config.structure"), c.muted, 12.0)
+                        v.row("path", ui.Box {}) { mut v =>
+                            line(mut v, "folder", text_of(drive, "displayPath"), c.ink, 12.0, looks.MONO)
+                            line(mut v, "file", "/email@address/INBOX/cur/1234:2,S.eml", c.ink, 12.0, looks.MONO, .Fill)
+                        }
+                    }
+                    para(mut v, "later", w.t("settings.backup.config.driveDisconnectedCatchesUp"), c.muted, 12.0)
+                }
+            } else if drive.is_null() {
+                space(mut v, "g4", 8.0)
+                warn_note(mut v, c, "one", w.t("settings.backup.config.oneCopyOnlyChooseExternal"))
+            }
+        }
+    }
+}
+pub fn space(mut v: ui.View<Msg>, key: str, h: f32) { v.rect(key, ui.Box { h: looks.pt(h) }) }
+fn drive_row(mut v: ui.View<Msg>, s: State, d: frame.Desk, drive: std.json.Value) {
+    let c = d.c
+    let w = d.words
+    let p = s.place
+    let state = text_of(drive, "status")
+    let set = !drive.is_null()
+    let own = vault_path(s)
+    v.row("row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        path_box(mut v, c, "path", if set { text_of(drive, "displayPath") } else if own != "" { w.tv("settings.backup.config.maildirAppOnly", [("defaultBackupPath", .Text(own))]) } else { w.t(if s.store.vault.is_null() && !s.store.vault_unknown { "chat.bubble.loading" } else { "settings.backup.config.unavailable" }) }, w.t("settings.backup.config.storageLabel"))
+        if drive_folder(s, d) != "" { small_btn(mut v, c, "show", w.t("common.openFolder"), looks.ICON_EXTERNAL_LINK, c.surface, .Place(.ShowDrive)) }
+        small_btn(mut v, c, "choose", w.t(if set { "settings.backup.config.change" } else { "settings.backup.config.chooseFolder" }), "", c.surface, .Place(.Choose))
+        if set { quiet_btn(mut v, c, "forget", w.t("common.reset"), c.surface, .Place(.ForgetDrive)) }
+    }
+    if set {
+        space(mut v, "over-state", 8.0)
+        v.row("state", ui.Box { h: if state == "needs_reauth" && !p.checking { looks.pt(24.0) } else { .Hug }, gap: 8.0, align: .Center }) { mut v =>
+            if p.checking { pill(mut v, "checking", w.t("settings.backup.config.verifying"), c.muted, c.surface, true); return }
+            let (rgb, bg) = match state { "ready" => (c.success, c.success_tint), "needs_reauth" => (c.warning, c.warning_tint), _ => (c.danger, c.danger_tint) }
+            pill(mut v, "is", match state { "ready" => w.t("settings.backup.config.ready"), "needs_reauth" => w.t("settings.backup.config.needsReauthorization"), "unavailable" => w.t("settings.backup.config.unavailable"), "invalid" => w.t("settings.backup.config.accessDenied"), _ => state.clone() }, rgb, bg)
+            if state == "needs_reauth" { v.row("again-in", ui.Box { w: .Hug, pad: sides(8.0, 0.0) }) { mut v => text_link(mut v, c, "again", w.t("settings.backup.config.reauthorize"), 12.0, .Place(.Choose)) } }
+        }
+        v.describe_live_polite()
+    }
+    for (key, text) in [("open-error", p.open_error.clone()), ("choose-error", p.choose_error.clone()), ("drive-error", if set && state != "ready" && !p.checking { text_of(drive, "lastError") } else { "" })] {
+        if text != "" { space(mut v, "over-$key", 4.0); says(mut v, c, key, text, .Bad, 12.0, 0.0) }
+    }
+}
+/// Words in the accent color that do something, underlined under the pointer.
+pub fn text_link(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, size: f32, move msg: Msg, weight: u8 = looks.REGULAR) {
+    let over = v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: .Hug, h: looks.pt(high_of(size)) }) { mut v =>
+        line(mut v, "words", text, c.accent, size, weight)
+        if over { v.col("under", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 1.0 } }) { mut v => let style = v.style(ui.Style { bg: looks.paint(c.accent) }); v.rect("line", ui.Box { h: looks.pt(1.0), style }) } }
+    }
+    v.describe_label(text)
+    v.on_click(move msg)
+}
+/// Without Premium: what the drive would be, or, with one set, that its copies are paused and stay. It can always be removed.
+fn drive_locked(mut v: ui.View<Msg>, d: frame.Desk, drive: std.json.Value) {
+    let c = d.c
+    let w = d.words
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(13.0) })
+    v.col("locked", ui.Box { gap: 8.0, style }) { mut v =>
+        if drive.is_null() {
+            v.row("title", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_LOCK, 14.0, c.accent)
+                line(mut v, "text", w.t("common.premiumFeature"), c.ink, 14.0, looks.SEMIBOLD)
+            }
+            para(mut v, "about", w.t("premium.externalBackup.blurb"), c.muted, 12.0)
+        } else {
+            v.row("row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                line(mut v, "path", text_of(drive, "displayPath"), c.ink, 12.0, looks.MONO, .Fill)
+                quiet_btn(mut v, c, "forget", w.t("settings.backup.config.removeExternalBackupLocation"), c.bg, .Place(.ForgetDrive), false, 24.0)
+            }
+            para(mut v, "about", w.t("settings.backup.config.externalPausedFree"), c.muted, 12.0)
+        }
+        upsell(mut v, d, c.bg, .Place(.Upgrade))
+    }
+}

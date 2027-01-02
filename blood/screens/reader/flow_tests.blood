@@ -1,0 +1,769 @@
+/// What the reader asks for and does, without a window and without a web view: the orders are read.
+namespace reader
+
+fn raw(text: str) -> std.bytes.Bytes { std.bytes.Bytes.from_vec(std.bytes.of_str(text)) }
+struct Bench { s: State = State {}, d: frame.Desk, orders: Vec<frame.Order> = [] }
+fn bench() -> Bench needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let here = if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }
+    let d = frame.desk(words.Words.load(here, .En)?)
+    d.read_only = false
+    d.connected = true
+    d.now = words.When { at: 1780480800, offset: 0 }
+    d.accounts = [frame.Account { id: "a", email: "me@y.example", name: "Me" }]
+    d.rows = [said_by(1, "Ona Oak", "ona@x.example", "Plan", 1, ",\"messageId\":\"<1@x>\"")?, said_by(2, "Bo", "bo@x.example", "Lunch", 2, ",\"messageId\":\"<2@x>\"")?, said_by(3, "Ona Oak", "ona@x.example", "Re: Plan", 3, ",\"messageId\":\"<3@x>\",\"inReplyTo\":\"<1@x>\"")?]
+    Bench { d: move d }
+}
+fn Bench.keep(mut b: Bench) { b.orders = b.d.take() }
+fn Bench.hear(mut b: Bench, move h: frame.Heard) { b.s.hear(move h, mut b.d); b.keep() }
+fn Bench.on(mut b: Bench, move m: Msg) { b.s.on(move m, mut b.d); b.keep() }
+fn Bench.answer(mut b: Bench, tag: str, text: str) { b.hear(.Answer { tag: tag.clone(), result: .Ok(text.clone()) }) }
+fn Bench.lost(mut b: Bench, tag: str) { b.hear(.Answer { tag: tag.clone(), result: .Err(.Unavailable { why: .Closed }) }) }
+fn Bench.page(mut b: Bench, slot: u32, body: str) { b.hear(.Web { slot, text: "{\"kind\":\"message\",\"body\":$body}" }) }
+fn Bench.open(mut b: Bench, uid: u64) { b.d.mail = .Some(frame.Key { account: "a", mailbox: "INBOX", uid }); b.hear(.Said(.MailChanged)) }
+/// The calls that were made, as "tag method params".
+fn Bench.calls(b: Bench) -> Vec<str> { let out: Vec<str> = []; for o in b.orders { if o is .Call { tag, method, params, .. } { out.push("$tag ${method.name()} $params") } }; out }
+fn Bench.called(b: Bench, start: str) -> bool { for c in b.calls() { if c.starts_with(start) { return true } }; false }
+/// What a program that only reads would be refused.
+fn Bench.refused(b: Bench, mut seen: Vec<str>) { for o in b.orders { if o is .Call { method, params, .. } { if !client.harmless(method, params) { seen.push(method.name()) } } } }
+fn Bench.web(b: Bench) -> Vec<str> { let out: Vec<str> = []; for o in b.orders { if o is .Web(w) { out.push(match w { .Open { slot, .. } => "open $slot", .Load { slot, html } => "load $slot $html", .Eval { slot, js } => "eval $slot $js", .Close { slot } => "close $slot", _ => "" }) } }; out }
+fn Bench.dragged(b: Bench) -> Vec<str> { let out: Vec<str> = []; for o in b.orders { if o is .DragOut { path, .. } { out.push(path.clone()) } }; out }
+fn Bench.says(b: Bench) -> Vec<frame.Say> { let out: Vec<frame.Say> = []; for o in b.orders { if o is .Say(s) { out.push(s.clone()) } }; out }
+/// Draws the reader where the program has it, `n` frames of a tenth of a second.
+fn Bench.frames(mut b: Bench, mut w: ui.Scene<Msg>, n: u64) {
+    let chat = b.s.chat_open(b.d)
+    for _ in 0..n {
+        w.now_ns += 100_000_000
+        b.s.settle(mut w, b.d)
+        w.invalidate()
+        let _ = w.step_with(b, mut ui.FakeShell {}, ui.OutlineText {}) { b, mut v => v.col("root", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("window", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("panes", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if chat { v.col("chat", ui.Box { w: .Fill, h: .Fill }) { mut v => b.s.draw(mut v, b.d, .Main, |move m| -> Msg { move m }, |mut _v, _s| {}) } }
+            else { v.col("mail", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("reader", ui.Box { w: .Fill, h: .Fill }) { mut v => b.s.draw(mut v, b.d, .Main, |move m| -> Msg { move m }, |mut _v, _s| {}) } } }
+        } } } }
+    }
+}
+fn Bench.scene(b: Bench) -> ui.Scene<Msg> { ui.Scene.open<Msg>(16384, b.d.size.w, b.d.size.h) }
+const LETTER: str = "{\"messageId\":\"<2@x>\",\"subject\":\"Lunch\",\"from\":{\"name\":\"Bo\",\"address\":\"bo@x.example\"},\"to\":[{\"address\":\"me@y.example\"}],\"date\":\"2026-06-12T10:00:00Z\",\"html\":\"<p>One</p>\",\"attachments\":[{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"size\":9}]}"
+const CLEAN: str = "{\"trackers\":[],\"count\":0,\"remote\":0,\"summary\":null,\"html\":null,\"alerts\":[]}"
+/// Mail 2 is open, read and drawn in slot 400.
+fn shown(scan: str = CLEAN) -> Bench needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let b = bench()?
+    b.open(2)
+    b.answer("read:1", LETTER)
+    b.answer("scan:1", scan)
+    b.hear(.Web { slot: MAKER_SLOT, text: "{\"kind\":\"loaded\"}" })
+    b.page(MAKER_SLOT, "{\"type\":\"made\",\"id\":${TURNS + 1},\"html\":\"<html>made</html>\"}")
+    b
+}
+
+test "a mail is read from the vault, checked and scanned before its page is made" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        assert b.called("read:1 maildir_read_light {\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":2}") && b.web().is_empty()
+        b.answer("read:1", LETTER)
+        assert b.called("check:1 message.verify_sender") && b.called("scan:1 body.scan") && b.called("alerts:1 body.verdicts") && b.web().is_empty()
+        b.answer("scan:1", CLEAN)
+        assert b.web()[0] == "open $MAKER_SLOT" && b.web().len() == 2
+        b.hear(.Web { slot: MAKER_SLOT, text: "{\"kind\":\"loaded\"}" })
+        assert b.web()[0].starts_with("eval $MAKER_SLOT make({\"id\":${TURNS + 1},\"html\":\"<p>One</p>\"")
+        b.page(MAKER_SLOT, "{\"type\":\"made\",\"id\":${TURNS + 1},\"html\":\"<html>made</html>\"}")
+        assert b.web() == ["open 400", "load 400 <html>made</html>"].to_vec()
+        b.page(400, "{\"type\":\"height\",\"height\":300}")
+        assert b.s.mails[0].page.high == 308.0
+        b.d.mail = .None
+        b.hear(.Said(.MailChanged))
+        assert b.web() == ["close 400"].to_vec()
+    }
+}
+test "plain text is drawn at once, and gets a page that holds it as text and loads nothing" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        b.answer("read:1", LETTER.replace("\"html\":\"<p>One</p>\"", "\"text\":\"See <img src=https://x.example/a.png>\\n-- \\nBo\""))
+        assert !b.called("scan:1") && b.s.mails[0].worded() && !b.s.stands(b.s.mails[0], false)
+        b.hear(.Web { slot: MAKER_SLOT, text: "{\"kind\":\"loaded\"}" })
+        let order = b.web()[0].clone()
+        assert order.contains("See &lt;img src=https://x.example/a.png&gt;") && !order.contains("<img") && order.contains("gmail_signature") && order.contains("\"external\":false")
+        b.page(MAKER_SLOT, "{\"type\":\"made\",\"id\":${TURNS + 1},\"html\":\"<html>made</html>\"}")
+        b.page(400, "{\"type\":\"height\",\"height\":90}")
+        assert b.s.stands(b.s.mails[0], false) && b.s.mails[0].page.high == 90.0
+        b.page(400, "{\"type\":\"selection\",\"text\":\"See\"}")
+        b.on(.Act { serial: 1, act: .Reply, with: "", at: ui.NO_KEY })
+        assert b.says() == [frame.Say.Write { kind: .Reply, mail: .Some(frame.Key { account: "a", mailbox: "INBOX", uid: 2 }), to: "", text: "See" }].to_vec()
+    }
+}
+test "the whole source has a page that loads nothing and moves by itself, and none in private mode" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.on(.Act { serial: 1, act: .Source, with: "", at: ui.NO_KEY })
+        assert b.web() == ["close 400"].to_vec()
+        let line = "Received: from <x.example> src=cid:a\n"
+        let text = line.repeat(20_000)
+        b.answer("raw:1", "\"${std.enc.base64_str(std.bytes.of_str(text).view_of(), .Standard)}\"")
+        let order = b.web()[0].clone()
+        assert text.len() > SOURCE && order.len() > text.len() && order.contains("mv-source\\\">Received: from &lt;x.example&gt; src=cid&#58;a") && order.contains("\"external\":false")
+        b.page(MAKER_SLOT, "{\"type\":\"made\",\"id\":${TURNS + b.s.mails[0].turn},\"html\":\"x\"}")
+        assert b.orders[0] is .Web(.Open { slot, flags, .. }) && slot == 400 && flags == 0
+        b.page(400, "{\"type\":\"height\",\"height\":700}")
+        assert b.s.stands(b.s.mails[0], false)
+        b.d.private_mode = true
+        b.hear(.Said(.SettingsChanged))
+        assert b.web().contains("close 400") && !b.s.stands(b.s.mails[0], false)
+    }
+}
+test "while text is selected past the pane's edge the pane goes on, as far as there is more, and tells the page" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.s.rects = [(1, 300.0, 100.0)]
+        b.s.pane_top = 200.0
+        b.s.high = 500.0
+        b.s.scrolled = 100.0
+        b.s.scroll_most = 130.0
+        b.page(400, "{\"type\":\"pull\",\"y\":300}")
+        assert b.orders.is_empty() && b.s.roll == 0.0
+        b.page(400, "{\"type\":\"pull\",\"y\":594}")
+        assert b.s.roll == 10.0 && b.web() == ["eval 400 readerPage.pulled(${10.0f32})"].to_vec()
+        b.page(400, "{\"type\":\"pull\",\"y\":900}")
+        assert b.s.roll == 30.0
+        b.page(400, "{\"type\":\"pull\",\"y\":900}")
+        assert b.orders.is_empty()
+        b.page(400, "{\"type\":\"pull\",\"y\":-500}")
+        assert b.s.roll == -30.0
+    }
+}
+test "what isn't in the vault comes from the server, and a lost connection can be tried again" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        b.answer("read:1", "null")
+        assert b.called("fetch:1 imap_get_email_light") && !b.calls()[0].contains("password")
+        b.lost("fetch:1")
+        assert b.s.mails[0].phase is .Failed
+        b.on(.Again { serial: 1 })
+        assert b.called("read:1 ") && b.s.mails[0].phase is .Reading
+        b.lost("read:1")
+        // The connection is back.
+        b.hear(.Fresh)
+        assert b.called("read:1 ")
+        b.answer("read:1", "null")
+        b.answer("fetch:1", "{\"email\":null}")
+        assert b.s.mails[0].phase is .Gone
+    }
+}
+test "the mails under the open one are read ahead, one after another, and get no page" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        assert !b.called("read:2")
+        b.answer("read:1", LETTER)
+        assert b.called("read:2")
+        b.answer("read:2", "null")
+        for o in b.orders { if o is .Call { tag, params, .. } { if tag == "fetch:2" { assert params.contains("\"background\":true") } } }
+        b.lost("fetch:2")
+        assert !b.called("read:") && b.s.mails[1].page.slot == 0 && b.says().is_empty()
+    }
+}
+test "another mail's text under the same number is never shown" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        let wrong = LETTER.replace("<2@x>", "<9@x>")
+        b.answer("read:1", wrong)
+        assert b.called("fetch:1 ") && b.s.mails[0].phase is .Reading
+        b.answer("fetch:1", "{\"email\":$wrong}")
+        assert b.s.mails[0].phase is .Failed
+    }
+}
+test "without leave to change anything a mail is read in the way that writes nothing" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.d.read_only = true
+        b.open(2)
+        assert b.called("many:1 maildir_read_light_batch ")
+        b.answer("many:1", "[null]")
+        assert b.s.mails[0].phase is .Failed && b.s.mails[0].why == "errors.E_UID_NOT_IN_MAILDIR" && !b.called("fetch")
+        b.answer("many:1", "[$LETTER]")
+        b.hear(.After { tag: "seen:1:0" })
+        assert b.says().is_empty()
+    }
+}
+test "a mail counts as read after its time, once, and only while it is open" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        b.answer("read:1", LETTER)
+        let waits = false
+        for o in b.orders { if o is .After { tag, ms, .. } { if tag == "seen:1:0" { waits = ms == 3000 } } }
+        assert waits && b.says().is_empty()
+        b.hear(.After { tag: "seen:1:0" })
+        assert b.says() == [frame.Say.Do { deed: .Seen, mails: [frame.Key { account: "a", mailbox: "INBOX", uid: 2 }] }].to_vec()
+        b.hear(.After { tag: "seen:1:0" })
+        assert b.says().is_empty()
+        let c = bench()?
+        c.open(2)
+        c.answer("read:1", LETTER)
+        c.open(1)
+        c.hear(.After { tag: "seen:1:0" })
+        assert c.says().is_empty()
+        // Opened again, it waits anew.
+        c.open(2)
+        c.hear(.After { tag: "seen:1:0" })
+        assert c.says().is_empty()
+        c.hear(.After { tag: "seen:1:1" })
+        assert c.says().len() == 1
+    }
+}
+test "an answer for the page before counts for nothing" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.on(.Act { serial: 1, act: .Dark, with: "", at: ui.NO_KEY })
+        assert b.web()[0].contains("\"id\":${TURNS + 2}") && b.web()[0].contains("\"theme\":\"dark\"")
+        b.page(MAKER_SLOT, "{\"type\":\"made\",\"id\":${TURNS + 1},\"html\":\"old\"}")
+        assert b.web().is_empty()
+        b.page(MAKER_SLOT, "{\"type\":\"made\",\"id\":${TURNS + 2},\"html\":\"new\"}")
+        assert b.web() == ["load 400 new"].to_vec()
+    }
+}
+test "pictures from outside wait for the scan, and for the person where they want to be asked" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.d.prefs.insert("mailvault-settings/holdExternalContent", .Bool { value: true })
+        b.open(2)
+        b.answer("read:1", LETTER)
+        b.hear(.After { tag: "scan:1" })
+        b.hear(.Web { slot: MAKER_SLOT, text: "{\"kind\":\"loaded\"}" })
+        assert b.web()[0].contains("\"external\":false")
+        b.answer("read:1", LETTER)
+        b.answer("scan:1", CLEAN.replace("\"remote\":0", "\"remote\":2"))
+        assert b.web()[0].contains("\"external\":false") && b.s.mails[0].holding(b.d)
+        b.on(.LoadOutside { serial: 1 })
+        assert b.web()[0].contains("\"external\":true") && !b.s.mails[0].holding(b.d)
+    }
+}
+test "remote pictures are counted on the desk, once for a mail" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        let two = CLEAN.replace("\"trackers\":[],\"count\":0", "\"trackers\":[{\"url\":\"https://t.example/o.gif\"}],\"count\":1,\"https\":3")
+        b.d.premium = true
+        b.d.prefs.insert("mailvault-settings/holdExternalContent", .Bool { value: true })
+        b.open(2)
+        b.answer("read:1", LETTER)
+        b.answer("scan:1", two)
+        // Held back: the tracker is blocked, and nothing was loaded yet.
+        assert b.d.remote_images == frame.Images { blocked: 1, loaded: 0 }
+        b.on(.LoadOutside { serial: 1 })
+        b.on(.LoadOutside { serial: 1 })
+        assert b.d.remote_images == frame.Images { blocked: 1, loaded: 2 }
+        b.hear(.Said(.SettingsChanged))
+        assert b.d.remote_images == frame.Images { blocked: 1, loaded: 2 }
+    }
+}
+test "private mode covers a page until it says that it is masked" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        assert b.s.mails[0].page.masked
+        b.d.private_mode = true
+        b.hear(.Said(.SettingsChanged))
+        assert !b.s.mails[0].page.masked && b.web()[0].starts_with("eval 400 readerPage.privacy(true,[")
+        b.page(400, "{\"type\":\"masked\",\"on\":false}")
+        assert !b.s.mails[0].page.masked
+        b.page(400, "{\"type\":\"masked\",\"on\":true}")
+        assert b.s.mails[0].page.masked
+        // A mail opened in private mode is told so from the start.
+        b.open(3)
+        b.answer("read:2", LETTER.replace("<2@x>", "<3@x>"))
+        b.answer("scan:2", CLEAN)
+        let told = false
+        for w in b.web() { if w.contains("\"privacy\":true") { told = true } }
+        assert told
+    }
+}
+const BAD: str = "{\"trackers\":[],\"count\":0,\"remote\":0,\"summary\":{\"count\":2,\"vendors\":[\"V\"]},\"html\":null,\"alerts\":[{\"level\":\"red\",\"textContent\":\"bank.example\",\"actualUrl\":\"https://evil.invalid/x\",\"reason\":\"\"}]}"
+fn link(url: str, click: bool) -> frame.Heard { .Web { slot: 400, text: "{\"kind\":\"link\",\"click\":$click,\"url\":\"$url\"}" } }
+test "only a click leads anywhere, a warned link asks first, and nothing else is opened" {
+    provide { std.sys.Host } {
+        let b = shown(BAD)?
+        b.hear(link("https://fine.example/", false))
+        assert b.orders.is_empty()
+        b.hear(link("https://fine.example/", true))
+        assert b.orders.len() == 1 && b.orders[0] is .Link
+        for url in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "x-app://do"] { b.hear(link(url, true)); assert b.orders.is_empty() }
+        b.hear(link("https://evil.invalid/other", true))
+        assert b.orders.len() == 1 && b.orders[0] is .Ask
+        b.hear(.Layer(.Chose { key: "reader:link", id: "confirm" }))
+        let went = ""
+        for o in b.orders { if o is .Link { url } { went = url.clone() } }
+        assert went == "https://evil.invalid/other"
+        b.hear(link("mailto:ona@x.example?subject=Hi", true))
+        assert b.says() == [frame.Say.Write { kind: .New, mail: .None, to: "mailto:ona@x.example?subject=Hi", text: "" }].to_vec()
+    }
+}
+test "what a scan found is kept for the list, once" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.d.prefs.insert("mailvault-settings/linkAlerts", std.json.Value.parse("{\"b-INBOX-7\":\"yellow\"}")?)
+        b.open(2)
+        b.answer("read:1", LETTER)
+        b.answer("scan:1", BAD)
+        assert b.called("set:trackerAlerts settings.patch") && b.called("set:linkAlerts settings.patch")
+        assert b.d.pref("linkAlerts").encode() == "{\"a-INBOX-2\":\"red\",\"b-INBOX-7\":\"yellow\"}"
+        b.answer("read:1", LETTER)
+        b.answer("scan:1", BAD)
+        assert !b.called("set:")
+    }
+}
+test "the bar's buttons are deeds or letters, and never more than that" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        let key = frame.Key { account: "a", mailbox: "INBOX", uid: 2 }
+        for (act, deed) in [(Act.Archive, frame.Deed.Archive), (Act.Delete, frame.Deed.Delete), (Act.Star, frame.Deed.Star { on: true }), (Act.MarkUnread, frame.Deed.Read { on: false }), (Act.Keep, frame.Deed.Keep), (Act.Spam, frame.Deed.Spam)].to_vec() {
+            b.on(.Act { serial: 1, act, with: "", at: ui.NO_KEY })
+            assert b.says() == [frame.Say.Do { deed: deed.clone(), mails: [key.clone()] }].to_vec() && b.calls().is_empty()
+        }
+        b.page(400, "{\"type\":\"selection\",\"text\":\"just this\"}")
+        b.on(.Act { serial: 1, act: .Reply, with: "", at: ui.NO_KEY })
+        assert b.says() == [frame.Say.Write { kind: .Reply, mail: .Some(key), to: "", text: "just this" }].to_vec()
+    }
+}
+test "a conversation opens on its newest mail, and a folded one opens by itself" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(1)
+        assert b.s.thread.len() == 2 && b.s.opened == .Some(frame.Key { account: "a", mailbox: "INBOX", uid: 3 }) && b.s.shown.len() == 1
+        b.on(.Pick { key: frame.Key { account: "a", mailbox: "INBOX", uid: 1 } })
+        assert b.s.is_open(frame.Key { account: "a", mailbox: "INBOX", uid: 1 }) && !b.s.is_open(frame.Key { account: "a", mailbox: "INBOX", uid: 3 })
+    }
+}
+fn at_uid(uid: u64) -> frame.Key { frame.Key { account: "a", mailbox: "INBOX", uid } }
+/// What the list would do with the last order to pick.
+fn Bench.pick(mut b: Bench) { for one in b.says() { if one is .Pick { mails } { b.d.picked = mails.clone() } } }
+test "ticking in a conversation is the list's own picking, says what is picked outside it, and goes back when it is called off" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.d.picked = [at_uid(2)]
+        b.open(1)
+        b.on(.Choose { on: true })
+        assert b.says().is_empty() && b.s.ticks(b.d).is_empty() && b.s.outside(b.d) == 1
+        b.on(.Tick { key: at_uid(3) })
+        assert b.says() == [frame.Say.Pick { mails: [at_uid(2), at_uid(3)] }].to_vec()
+        b.pick()
+        assert b.s.ticks(b.d) == [at_uid(3)].to_vec() && b.s.outside(b.d) == 1
+        b.on(.TickAll { on: true })
+        b.pick()
+        assert b.d.picked == [at_uid(2), at_uid(1), at_uid(3)].to_vec()
+        b.on(.OnlyThread)
+        b.pick()
+        assert b.d.picked == [at_uid(1), at_uid(3)].to_vec() && b.s.outside(b.d) == 0
+        b.on(.Tick { key: at_uid(3) })
+        b.pick()
+        assert b.d.picked == [at_uid(1)].to_vec()
+        b.on(.Choose { on: false })
+        assert b.says() == [frame.Say.Pick { mails: [at_uid(2)] }].to_vec() && !b.s.choosing
+        b.pick()
+        // Done leaves them picked: the list's bar says what can be done with them.
+        b.on(.Choose { on: true })
+        b.on(.TickAll { on: true })
+        b.pick()
+        b.on(.Chosen)
+        assert b.says().is_empty() && !b.s.choosing && b.d.picked.len() == 3
+    }
+}
+test "the mails held are not without end" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        for uid in 10u64..80 { let _ = b.s.hold(mut b.d, frame.Key { account: "a", mailbox: "INBOX", uid }); b.keep() }
+        assert b.s.mails.len() <= HOLDS
+    }
+}
+
+// ---- Files ----
+
+test "a file is saved when it was read back, and not before" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.on(.File { serial: 1, at: 0, what: .SaveAs })
+        assert b.orders[0] is .PickSave { name, tag, .. } && name == "a.pdf" && tag == "file:1:0"
+        b.hear(.Files { tag: "file:1:0", paths: [] })
+        assert b.orders.is_empty() && b.s.files.is_empty()
+        b.hear(.Files { tag: "file:1:0", paths: ["/x/a.pdf"] })
+        assert b.called("file:1:0:save maildir_read_attachment") && b.s.files[0].stand is .Busy
+        b.answer("file:1:0:save", "\"YWJj\"")
+        assert b.orders[0] is .WriteFile { path, bytes } && path == "/x/a.pdf" && bytes.len() == 3 && b.s.files[0].stand is .Busy
+        b.hear(.File { tag: "back:1:0", bytes: .Some(raw("ab")) })
+        assert b.s.files[0].stand is .Failed
+        b.hear(.Files { tag: "file:1:0", paths: ["/x/a.pdf"] })
+        b.answer("file:1:0:save", "\"YWJj\"")
+        b.hear(.File { tag: "back:1:0", bytes: .Some(raw("abc")) })
+        assert b.s.files[0].stand is .Saved
+    }
+}
+test "a file that didn't come says so, and can be asked for again" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.on(.File { serial: 1, at: 0, what: .Open })
+        assert b.called("file:1:0:open cache_attachment")
+        b.lost("file:1:0:open")
+        assert b.s.files[0].stand is .Failed && !(b.orders[0] is .Link)
+        b.on(.File { serial: 1, at: 0, what: .Open })
+        b.answer("file:1:0:open", "\"/c/a.pdf\"")
+        assert b.orders[0] is .OpenFile { path, with, .. } && path == "/c/a.pdf" && with == ""
+        assert b.s.files[0].stand is .Saved
+        b.hear(.System { tag: "file:1:0:began", what: .Done { ok: false, why: "no program" } })
+        assert b.s.files[0].stand is .Failed
+    }
+}
+test "a download goes to the Downloads folder, and never over a file that is there" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.d.downloads = "/d"
+        b.on(.File { serial: 1, at: 0, what: .Download })
+        assert b.orders[0] is .ReadFile { tag, path, .. } && tag == "free:1:0:0" && path == "/d/a.pdf"
+        assert b.s.files[0].stand is .Busy
+        b.hear(.File { tag: "free:1:0:0", bytes: .Some(raw("mine")) })
+        assert b.orders[0] is .ReadFile { path, .. } && path == "/d/a (1).pdf"
+        b.hear(.File { tag: "free:1:0:1", bytes: .None })
+        assert b.called("file:1:0:save maildir_read_attachment")
+        b.answer("file:1:0:save", "\"YWJj\"")
+        assert b.orders[0] is .WriteFile { path, .. } && path == "/d/a (1).pdf"
+        b.hear(.File { tag: "back:1:0", bytes: .Some(raw("abc")) })
+        assert b.s.files[0].stand is .Saved && b.s.files[0].path == "/d/a (1).pdf"
+    }
+}
+test "a file here opens with the program that is chosen" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.on(.FileMenu { serial: 1, at: 0, x: 1.0, y: 1.0 })
+        assert !b.menu().contains("with|0")
+        b.on(.File { serial: 1, at: 0, what: .Open })
+        b.answer("file:1:0:open", "\"/c/a.pdf\"")
+        b.on(.FileMenu { serial: 1, at: 0, x: 1.0, y: 1.0 })
+        assert b.menu().contains("with|0")
+        b.hear(.Layer(.Chose { key: "reader:file", id: "with|0" }))
+        assert b.orders[0] is .Programs { path, .. } && path == "/c/a.pdf"
+        let Option.Some((_, said)) = frame.pretend(b.orders[0]) else { assert false; return }
+        b.hear(move said)
+        assert b.menu().contains("use|0|/made-up/Painter.app")
+        b.hear(.Layer(.Chose { key: "reader:file", id: "use|0|/made-up/Painter.app" }))
+        assert b.orders[0] is .OpenFile { path, with, .. } && path == "/c/a.pdf" && with == "/made-up/Painter.app"
+        b.hear(.System { tag: "with:1:0", what: .Programs { all: [] } })
+        assert b.s.files[0].stand is .Failed
+    }
+}
+test "a file is dragged out once it is on disk, while the button is down" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.on(.FileDrag { serial: 1, at: 0, on: true })
+        assert b.called("file:1:0:drag cache_attachment")
+        b.on(.FileDrag { serial: 1, at: 0, on: true })
+        assert b.orders.is_empty()
+        b.answer("file:1:0:drag", "\"/c/a.pdf\"")
+        assert b.dragged() == ["/c/a.pdf"]
+        b.on(.FileDrag { serial: 1, at: 0, on: false })
+        b.on(.FileDrag { serial: 1, at: 0, on: true })
+        assert b.orders[0] is .DragOut { .. }
+        let late = shown()?
+        late.on(.FileDrag { serial: 1, at: 0, on: true })
+        late.on(.FileDrag { serial: 1, at: 0, on: false })
+        late.answer("file:1:0:drag", "\"/c/a.pdf\"")
+        assert late.dragged().is_empty()
+    }
+}
+test "a file that is looked at can load and run nothing" {
+    let page = look_page(.Picture, "data:image/svg+xml;base64,x\"><script>")
+    assert page.contains("default-src 'none'") && !page.contains("script-src") && !page.contains("<script")
+    for html in [maker_page(), export_page(looks.colors(looks.Choice {}.palette, false))] { let html = html.split("<script>")[0]; assert html.contains("default-src 'none'") && !html.contains("connect-src") && !html.contains("http-equiv=\"refresh") }
+}
+test "Escape in a page closes what is looked at first" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.on(.File { serial: 1, at: 0, what: .Look })
+        b.hear(.Web { slot: 400, text: "{\"kind\":\"key\",\"key\":\"\\u001b\",\"mods\":0}" })
+        assert b.s.look is .None && b.says().is_empty()
+        b.hear(.Web { slot: 400, text: "{\"kind\":\"key\",\"key\":\"\\u001b\",\"mods\":0}" })
+        assert b.says() == [frame.Say.CloseMail].to_vec()
+        b.s.high = 540.0
+        b.hear(.Web { slot: 400, text: "{\"kind\":\"key\",\"key\":\" \",\"mods\":0}" })
+        assert b.s.roll == 500.0
+    }
+}
+
+// ---- Export ----
+
+fn exporting() -> Bench needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let b = shown()?
+    b.d.premium = true
+    b.hear(.Said(.Export { mails: [frame.Key { account: "a", mailbox: "INBOX", uid: 2 }] }))
+    b
+}
+test "without Premium an export shows samples of made-up mail, and leads there" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.hear(.Said(.Export { mails: [frame.Key { account: "a", mailbox: "INBOX", uid: 2 }] }))
+        assert b.orders[0] is .Ask && b.web()[0] == "open $EXPORT_SLOT" && b.calls().is_empty()
+        b.hear(.Web { slot: EXPORT_SLOT, text: "{\"kind\":\"loaded\"}" })
+        assert b.web()[0].contains("Brisket Sans") && b.web()[0].contains("\"mirror\":false") && !b.web()[0].contains("bo@x.example")
+        b.page(EXPORT_SLOT, "{\"type\":\"fetch\",\"n\":1,\"url\":\"https://x.example/a.png\"}")
+        assert b.orders.is_empty()
+        for k in 0..3u64 {
+            b.page(EXPORT_SLOT, "{\"type\":\"built\",\"id\":${b.s.ex.turn},\"files\":[{\"name\":\"s$k.png\",\"base64\":\"YWJj\"}]}")
+            if k < 2 { assert b.pictures() == ["reader:sample:$k 640"].to_vec() && b.web()[0].contains("util.") == false }
+        }
+        assert b.web() == ["close $EXPORT_SLOT"].to_vec() && b.s.ex.samples.len() == 3
+        b.on(.Save(.Sample { at: 1 }))
+        assert b.orders[0] is .PickSave { name, tag, .. } && name == "s1.png" && tag == "sample:1"
+        b.hear(.Files { tag: "sample:1", paths: ["/x/s1.png"] })
+        assert b.orders[0] is .WriteFile { path, .. } && path == "/x/s1.png"
+        b.hear(.File { tag: "sample back:1:3", bytes: .None })
+        assert b.s.ex.notice != ""
+        // Opened from the folder for passing files; without one nothing happens.
+        b.on(.Save(.Look { at: 0 }))
+        assert b.orders.is_empty()
+        b.d.passing = "/c"
+        b.on(.Save(.Look { at: 0 }))
+        assert b.s.ex.notice == "" && b.orders[0] is .WriteFile { path, .. } && path == "/c/s0.png"
+        assert b.orders[1] is .OpenFile { path, tag, .. } && path == "/c/s0.png" && tag == "sample:0:began"
+        b.hear(.System { tag: "sample:0:began", what: .Done { ok: false, why: "no program" } })
+        assert b.s.ex.notice.contains("no program")
+        b.on(.Save(.Upgrade))
+        assert b.says() == [frame.Say.Premium { feature: "export" }].to_vec() && !b.s.ex.open
+        // The second time they are there.
+        b.hear(.Said(.Export { mails: [frame.Key { account: "a", mailbox: "INBOX", uid: 2 }] }))
+        assert b.web().is_empty()
+    }
+}
+test "a picture to post masks names until the person says otherwise, and keeps the choices that aren't ours" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.d.premium = true
+        b.d.prefs.insert("mailvault-settings/socialExport", std.json.Value.parse("{\"content\":\"app\",\"brand\":\"image\",\"brandImage\":\"data:image/png;base64,YQ==\",\"padding\":32}")?)
+        b.hear(.Said(.Export { mails: [frame.Key { account: "a", mailbox: "INBOX", uid: 2 }] }))
+        b.on(.Save(.Social))
+        b.hear(.After { tag: "export:2" })
+        b.hear(.Web { slot: EXPORT_SLOT, text: "{\"kind\":\"loaded\"}" })
+        let order = b.web()[0].clone()
+        assert order.contains("\"social\":{") && order.contains("\"padding\":32") && order.contains("\"redact\":{\"style\":\"blur\"") && order.contains("\"id\":\"sunset\"")
+        b.page(EXPORT_SLOT, "{\"type\":\"shown\",\"id\":2}")
+        // Still masked: the picture stays until the next one is there.
+        b.on(.Save(.Post(.Ground { at: 1 })))
+        assert b.s.ex.shown && b.web().is_empty()
+        b.on(.Save(.Post(.Veil)))
+        b.on(.Save(.Post(.Veil)))
+        assert !b.s.ex.shown && b.web()[0].contains("exporter.clear()")
+        b.on(.Save(.Post(.Veil)))
+        b.d.private_mode = true
+        b.hear(.Said(.SettingsChanged))
+        assert !b.s.ex.shown && b.s.covers(b.d)
+        b.on(.Save(.Cancel))
+        let kept = b.d.pref("socialExport")
+        assert word_of(kept, "content") == "app" && word_of(kept, "brand") == "image" && word_of(kept.get("background") ?? .Null, "id") == "ocean" && number_of(kept, "padding") == 32
+        assert word_of(kept, "appTheme") == ""
+        b.hear(.Said(.Export { mails: [frame.Key { account: "a", mailbox: "INBOX", uid: 2 }] }))
+        assert b.s.ex.veil && b.s.ex.post.id == "ocean"
+    }
+}
+test "the preview waits until the choices rest, and is redacted in private mode whatever was chosen" {
+    provide { std.sys.Host } {
+        let b = exporting()?
+        assert b.web().is_empty()
+        b.on(.Save(.Wide { px: 900.0 }))
+        b.hear(.After { tag: "export:1" })
+        assert b.web().is_empty()
+        b.hear(.After { tag: "export:2" })
+        assert b.web()[0] == "open $EXPORT_SLOT"
+        b.hear(.Web { slot: EXPORT_SLOT, text: "{\"kind\":\"loaded\"}" })
+        assert b.web()[0].contains("\"width\":900") && b.web()[0].contains("\"redact\":null") && b.web()[0].contains("\"show\":true")
+        b.page(EXPORT_SLOT, "{\"type\":\"shown\",\"id\":2}")
+        assert b.s.ex.shown
+        b.d.private_mode = true
+        b.hear(.Said(.SettingsChanged))
+        assert !b.s.ex.shown && !b.s.ex.with_files && b.web().contains("eval $EXPORT_SLOT exporter.clear()")
+        // The one from before comes late.
+        b.page(EXPORT_SLOT, "{\"type\":\"shown\",\"id\":2}")
+        assert !b.s.ex.shown
+        b.hear(.After { tag: "export:3" })
+        assert b.web()[0].contains("\"redact\":{\"style\":\"blur\"")
+        b.on(.Save(.Redact))
+        b.hear(.After { tag: "export:4" })
+        assert b.web()[0].contains("\"redact\":{")
+    }
+}
+test "the page gets a picture from outside only through the helper program" {
+    provide { std.sys.Host } {
+        let b = exporting()?
+        b.hear(.After { tag: "export:1" })
+        b.hear(.Web { slot: EXPORT_SLOT, text: "{\"kind\":\"loaded\"}" })
+        b.page(EXPORT_SLOT, "{\"type\":\"fetch\",\"n\":4,\"url\":\"https://x.example/a.png\",\"account\":\"me@y.example\"}")
+        assert b.called("asset:1:4 fetch_remote_asset {\"url\":\"https://x.example/a.png\",\"accountEmail\":\"me@y.example\"}")
+        b.lost("asset:1:4")
+        assert b.web() == ["eval $EXPORT_SLOT exporter.fetched(4,null)"].to_vec()
+    }
+}
+test "an export is done when every file was read back, and overwrites nobody's" {
+    provide { std.sys.Host } {
+        let b = exporting()?
+        b.hear(.After { tag: "export:1" })
+        b.hear(.Web { slot: EXPORT_SLOT, text: "{\"kind\":\"loaded\"}" })
+        b.on(.Save(.Go))
+        assert b.called("export files:1 maildir_read_attachments") && b.s.ex.busy
+        b.answer("export files:1", "[\"YWJj\"]")
+        assert b.web()[0].contains("\"show\":false") && b.web()[0].contains("\"base64\":\"YWJj\"")
+        b.page(EXPORT_SLOT, "{\"type\":\"built\",\"id\":1,\"files\":[{\"name\":\"Lunch.png\",\"base64\":\"YQ==\"}],\"sidecars\":[{\"stem\":\"Lunch\",\"name\":\"a.pdf\",\"base64\":\"YWJj\"}],\"lost\":[]}")
+        assert b.orders[0] is .PickSave { name, .. } && name == "Lunch.png"
+        b.hear(.Files { tag: "export", paths: ["/x/mine.png"] })
+        assert b.orders[0] is .WriteFile { path, .. } && path == "/x/mine.png"
+        assert b.orders[2] is .ReadFile { path, .. } && path == "/x/mine - a.pdf"
+        b.hear(.File { tag: "export there:1", bytes: .Some(raw("old")) })
+        assert b.orders[0] is .ReadFile { path, .. } && path == "/x/mine - a (2).pdf"
+        b.hear(.File { tag: "export there:1", bytes: .None })
+        assert b.orders[0] is .WriteFile { path, .. } && path == "/x/mine - a (2).pdf"
+        b.hear(.File { tag: "export back:0", bytes: .Some(raw("a")) })
+        assert b.s.ex.open && b.s.ex.busy
+        b.hear(.File { tag: "export back:1", bytes: .None })
+        assert b.s.ex.open && !b.s.ex.busy && b.s.ex.notice.contains("a.pdf")
+        // Once more, and all of it is there.
+        b.on(.Save(.Go))
+        b.answer("export files:1", "[null]")
+        b.page(EXPORT_SLOT, "{\"type\":\"built\",\"id\":1,\"files\":[{\"name\":\"Lunch.png\",\"base64\":\"YQ==\"}],\"sidecars\":[],\"lost\":[]}")
+        b.hear(.Files { tag: "export", paths: [] })
+        assert !b.s.ex.busy && b.s.ex.open
+        b.on(.Save(.Files))
+        b.on(.Save(.Go))
+        b.page(EXPORT_SLOT, "{\"type\":\"built\",\"id\":1,\"files\":[{\"name\":\"Lunch.png\",\"base64\":\"YQ==\"}],\"sidecars\":[],\"lost\":[]}")
+        b.hear(.Files { tag: "export", paths: ["/x/mine.png"] })
+        b.hear(.File { tag: "export back:0", bytes: .Some(raw("a")) })
+        assert !b.s.ex.open && b.web() == ["close $EXPORT_SLOT"].to_vec()
+    }
+}
+
+fn step(text: str) -> frame.Heard { .Event { topic: .AttachmentExportProgress, payload: text.clone() } }
+/// The name the job was given.
+fn job_of(b: Bench) -> str { for c in b.calls() { if c.contains(" export_attachments ") { return c.split("\"jobId\":\"")[1].split("\"")[0].clone() } }; "" }
+test "all files are saved when the job says that it ended, and not when it begins" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.hear(.Files { tag: "all:1", paths: ["/x"] })
+        let job = job_of(b)
+        assert job != "" && b.s.files[0].stand is .Busy
+        b.answer("file:1:$ALL:all", "{\"jobId\":\"$job\"}")
+        assert b.s.files[0].stand is .Busy
+        b.hear(step("{\"jobId\":\"another\",\"finished\":true,\"result\":{\"dir\":\"/no\"}}"))
+        assert b.s.files[0].stand is .Busy
+        b.hear(step("{\"jobId\":\"$job\",\"done\":1,\"total\":4,\"file\":\"a.pdf\"}"))
+        assert b.s.files[0].stand is .Busy && b.s.files[0].done == 1 && b.s.files[0].total == 4
+        b.hear(step("{\"jobId\":\"$job\",\"finished\":true,\"done\":4,\"total\":4,\"result\":{\"dir\":\"/x/Lunch\",\"files\":[]}}"))
+        assert b.s.files[0].stand is .Saved && b.s.files[0].path == "/x/Lunch"
+    }
+}
+test "a job that fails, or whose end nobody can hear, is not called saved" {
+    provide { std.sys.Host } {
+        for how in 0..3u64 {
+            let b = shown()?
+            b.hear(.Files { tag: "all:1", paths: ["/x"] })
+            let job = job_of(b)
+            b.answer("file:1:$ALL:all", "{\"jobId\":\"$job\"}")
+            b.hear(match how { 0 => step("{\"jobId\":\"$job\",\"finished\":true,\"error\":\"disk full\"}"), 1 => .Gone, _ => .Fresh })
+            assert b.s.files[0].stand is .Failed
+        }
+        // The last word can come before the answer.
+        let b = shown()?
+        b.hear(.Files { tag: "all:1", paths: ["/x"] })
+        let job = job_of(b)
+        b.hear(step("{\"jobId\":\"$job\",\"finished\":true,\"result\":{\"dir\":\"/x/Lunch\"}}"))
+        b.answer("file:1:$ALL:all", "{\"jobId\":\"$job\"}")
+        assert b.s.files[0].stand is .Saved
+        // While they are saved nothing else is done with them.
+        b.hear(.Files { tag: "all:1", paths: ["/x"] })
+        b.on(.File { serial: 1, at: 0, what: .Open })
+        b.on(.AllFiles { serial: 1 })
+        assert b.orders.is_empty()
+    }
+}
+
+test "a program that only reads asks for nothing it would be refused, and says what it doesn't know" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.d.read_only = true
+        let seen: Vec<str> = []
+        b.open(2)
+        b.refused(mut seen)
+        b.answer("many:1", "[${LETTER.replace("<p>One</p>", "<p>One</p><img src='cid:p@x'>").replace("\"size\":9}", "\"size\":9},{\"filename\":\"p.png\",\"contentType\":\"image/png\",\"contentId\":\"<p@x>\",\"size\":9}").replace("\"subject\"", "\"smime\":{\"signature\":{\"state\":\"valid\",\"chain\":[\"AA\"]}},\"subject\"")}]")
+        b.refused(mut seen)
+        assert b.s.mails[0].phase is .Ready && !b.s.mails[0].pictures_wait && b.s.mails[0].pictures.len() == 1
+        assert b.s.mails[0].verdict.status == "unavailable" && b.s.mails[0].taken_back == "unknown"
+        b.answer("scan:1", CLEAN)
+        b.refused(mut seen)
+        b.hear(.Web { slot: MAKER_SLOT, text: "{\"kind\":\"loaded\"}" })
+        assert b.web()[0].contains("cid:p@x") && b.web()[0].contains("\"parts\":{}")
+        b.hear(.Fresh)
+        b.refused(mut seen)
+        assert seen.is_empty()
+        // The list believed the vault had it; neither the line over the mail nor its place says so any longer.
+        b.d.rows[2].mail.stored = .Some(true)
+        b.hear(.Said(.RowsChanged))
+        b.open(3)
+        let Option.Some(i) = b.s.find(frame.Key { account: "a", mailbox: "INBOX", uid: 3 }) else { assert false; return }
+        assert custody(b.d, b.s.mails[i]).label == b.d.words.t("email.state.savedVault")
+        b.answer("many:${b.s.mails[i].serial}", "[null]")
+        assert b.s.mails[i].why == ABSENT && custody(b.d, b.s.mails[i]).label == b.d.words.t("email.state.server") && b.calls().is_empty()
+    }
+}
+test "nothing from outside is loaded while nobody could scan the mail" {
+    provide { std.sys.Host } {
+        for how in 0..3u64 {
+            let b = bench()?
+            b.open(2)
+            b.answer("read:1", LETTER)
+            match how { 0 => b.lost("scan:1"), 1 => b.answer("scan:1", "no json"), _ => b.hear(.After { tag: "scan:1" }) }
+            b.hear(.Web { slot: MAKER_SLOT, text: "{\"kind\":\"loaded\"}" })
+            let web = b.web()
+            assert web.len() == 1 && web[0].contains("\"external\":false") && !web[0].contains("\"external\":true")
+        }
+    }
+}
+test "a link is asked about while nobody knows where it goes, and private mode opens no page before it is masked" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.d.private_mode = true
+        b.hear(.Said(.SettingsChanged))
+        b.open(2)
+        b.answer("read:1", LETTER)
+        b.lost("scan:1")
+        b.hear(.Web { slot: MAKER_SLOT, text: "{\"kind\":\"loaded\"}" })
+        b.page(MAKER_SLOT, "{\"type\":\"made\",\"id\":${TURNS + 1},\"html\":\"<html>made</html>\"}")
+        b.page(400, "{\"type\":\"height\",\"height\":300}")
+        // It has a height, but nobody said that it is masked: covered.
+        assert !b.s.stands(b.s.mails[0], false)
+        b.page(400, "{\"type\":\"masked\",\"on\":true}")
+        assert b.s.stands(b.s.mails[0], false)
+        // The links were never looked at: each is asked about before it opens.
+        b.hear(link("https://fine.example/", true))
+        assert b.orders.len() == 1 && b.orders[0] is .Ask
+        // With the warnings turned off it opens, as the person wants it.
+        b.d.prefs.insert("mailvault-settings/linkSafetyEnabled", .Bool { value: false })
+        b.hear(link("https://fine.example/", true))
+        assert b.orders.len() == 1 && b.orders[0] is .Link
+    }
+}
+test "marked unread by hand while it waits, it stays unread" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        b.answer("read:1", LETTER)
+        let Option.Some(r) = row_of(b.d, frame.Key { account: "a", mailbox: "INBOX", uid: 2 }) else { assert false; return }
+        b.d.rows[r].mail.flags = .Some(["\\Seen"])
+        b.hear(.Said(.RowsChanged))
+        b.d.rows[r].mail.flags = .Some(["\\Flagged"])
+        b.hear(.Said(.RowsChanged))
+        b.hear(.After { tag: "seen:1:0" })
+        assert b.says().is_empty()
+    }
+}
+test "a signature's issuer is trusted for the domain it signed for" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        let .Some(i) = b.s.current() else { assert false; return }
+        b.s.mails[i].letter.smime = std.json.Value.parse("{\"signature\":{\"trust\":{\"fingerprint\":\"ff\",\"domain\":\"example.com\"}}}") ?? .Null
+        b.hear(.Layer(.Chose { key: "reader:trust", id: "confirm" }))
+        assert b.calls().len() == 1 && b.calls()[0].ends_with("{\"fingerprint\":\"ff\",\"domain\":\"example.com\"}")
+    }
+}

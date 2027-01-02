@@ -1,0 +1,147 @@
+/// One-time codes that arrived by mail, in the corner: today's `codeBubbleStore.js` and `CodeBubble.jsx`.
+namespace people
+
+@derive(Eq)
+pub enum BMsg {
+    Open(u64)
+    Dismiss(u64)
+    Copy(u64)
+    CopyDelete(u64)
+    /// The three dots: the corner goes up by this part of the window's height.
+    Lift { by: f64 }
+    Grip { held: bool }
+}
+
+@derive(std.Json)
+struct CodeReady { @std.Json(rename: "accountId") account: str, mailbox: str, uid: u64, code: str, sender: Option<str>, subject: Option<str> }
+
+pub struct Bubble { pub id: u64, pub account: str, pub mailbox: str, pub uid: u64, pub code: str, pub sender: str, pub copied: bool, pub deleting: bool = false, pub part: motions.Part }
+
+const MOST: u64 = 3
+const TTL_MS: u64 = 600000
+const COPIED_SHOWN_MS: u64 = 1500
+/// After this a mail that is still not gone may be deleted from here again.
+const DELETE_MS: u64 = 10000
+
+pub struct Codes {
+    /// Newest first.
+    pub bubbles: Vec<Bubble> = []
+    next: u64 = 0
+    /// The corner is dragged.
+    held: bool = false
+}
+
+fn Codes.find(s: Codes, id: u64) -> Option<u64> {
+    for i in 0..s.bubbles.len() { if s.bubbles[i].id == id { return .Some(i) } }
+    .None
+}
+fn Codes.drop_at(mut s: Codes, at: u64) { try { let _gone = s.bubbles.remove(at)? } catch { _ => {} } }
+/// It slides out, and is gone once it is there.
+fn Codes.leave(mut s: Codes, at: u64) { s.bubbles[at].part.hide() }
+/// The list changed: the mail of a bubble that waited for it is gone.
+pub fn Codes.gone(mut s: Codes) { for i in 0..s.bubbles.len() { if s.bubbles[i].deleting { s.leave(i) } } }
+pub fn Codes.shown(s: Codes) -> bool { s.bubbles.len() > 0 }
+pub fn Codes.moving(s: Codes) -> bool { for b in s.bubbles { if b.part.moving() { return true } }; false }
+pub fn Codes.settle<M>(mut s: Codes, mut scene: ui.Scene<M>) {
+    let now = motions.now(scene)
+    for b in mut s.bubbles { b.part.settle(now); motions.place(mut scene, ui.key("root").child("people").child("codes").child("corner").index(b.id), b.part.pose()) }
+    s.bubbles.retain(|b| b.part.there())
+}
+/// One bubble per message; offered again it moves to the front with a fresh clock.
+pub fn Codes.offer(mut s: Codes, mut d: frame.Desk, payload: str) {
+    try {
+        let x = std.json.decode<CodeReady>(payload)?
+        for i in 0..s.bubbles.len() {
+            if s.bubbles[i].account == x.account && s.bubbles[i].mailbox == x.mailbox && s.bubbles[i].uid == x.uid { s.drop_at(i); break }
+        }
+        s.next += 1
+        let part = motions.part(motions.BUBBLE)
+        part.show()
+        let bubble = Bubble { id: s.next, account: x.account.clone(), mailbox: x.mailbox.clone(), uid: x.uid, code: x.code.clone(), sender: (x.sender ?? "").clone(), copied: false, part }
+        try { s.bubbles.insert(0, move bubble)? } catch { _ => {} }
+        while s.bubbles.len() > MOST { s.drop_at(s.bubbles.len() - 1) }
+        d.after(.People, "code.gone.${s.next}", TTL_MS)
+    } catch { _ => {} }
+}
+pub fn Codes.after(mut s: Codes, what: str) {
+    let (kind, rest) = split_tag(what)
+    for i in 0..s.bubbles.len() {
+        if "${s.bubbles[i].id}" != rest { continue }
+        if kind == "gone" { s.leave(i) } else if kind == "slow" { s.bubbles[i].deleting = false } else { s.bubbles[i].copied = false }
+        return
+    }
+}
+fn Codes.put_on_clipboard(mut s: Codes, mut d: frame.Desk, at: u64) {
+    d.orders.push(.Copy { text: s.bubbles[at].code.clone() })
+    s.bubbles[at].copied = true
+    d.after(.People, "code.copied.${s.bubbles[at].id}", COPIED_SHOWN_MS)
+}
+fn Codes.key_of(s: Codes, at: u64) -> frame.Key { frame.Key { account: s.bubbles[at].account.clone(), mailbox: s.bubbles[at].mailbox.clone(), uid: s.bubbles[at].uid } }
+pub fn Codes.on(mut s: Codes, move m: BMsg, mut d: frame.Desk) {
+    match move m {
+        .Open(id) => if s.find(id) is .Some(i) { d.screen = .Mail; d.say(.PlaceChanged); d.say(.OpenMail { key: s.key_of(i) }) }
+        .Dismiss(id) => if s.find(id) is .Some(i) { s.leave(i) }
+        .Lift { by } => d.set(.People, "bubblesLift", std.json.Value.parse("${std.num.max(0.0, std.num.min(1.0, d.number("bubblesLift", 0.0) + by))}") ?? .Null)
+        .Grip { held } => s.held = held
+        .Copy(id) => if s.find(id) is .Some(i) { s.put_on_clipboard(mut d, i) }
+        .CopyDelete(id) => if s.find(id) is .Some(i) {
+            if s.bubbles[i].deleting { return }
+            s.put_on_clipboard(mut d, i)
+            // The list moves it to the bin, with its undo, and says what failed; the bubble stays until the list changed.
+            s.bubbles[i].deleting = true
+            d.say(.Do { deed: .Delete, mails: [s.key_of(i)] })
+            d.after(.People, "code.slow.$id", DELETE_MS)
+        }
+    }
+}
+
+pub fn codes_view(s: State, mut v: ui.View<BMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.codes
+    let lift = d.number("bubblesLift", 0.0).max(0.0).min(1.0)
+    let most = std.num.max(0.0, d.size.h - 64.0 - p.bubbles.len().to_f32() * 95.0)
+    let place = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: 0.0, top: 0.0, right: 24.0, bottom: 24.0 + std.num.min(most, lift.to_f32() * d.size.h) } })
+    v.col("corner", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, gap: 8.0, style: place }) { mut v =>
+        for b in p.bubbles {
+            let face = v.style(ui.Style { pad: ui.Insets.xy(13.0, 9.0), radius: looks.CORNER, bg: looks.paint(c.surface), border: looks.paint(c.strong), border_w: 1.0 })
+            v.col_ix(b.id, ui.Box { w: looks.pt(280.0), h: looks.pt(87.0), gap: 6.0, style: face }) { mut v =>
+                v.row("top", ui.Box { w: .Fill, h: looks.pt(39.0), align: .Center }) { mut v =>
+                    v.row("grip", ui.Box { w: looks.pt(20.0), h: looks.pt(39.0), align: .Center, justify: .End }) { mut v => looks.icon(mut v, "icon", looks.ICON_MORE_VERTICAL, 16.0, c.muted) }
+                    v.describe_label(w.t("bubbles.move"))
+                    v.describe_range((lift * 100.0).round().to_f32(), 0.0, 100.0, true, true)
+                    let (held, size) = (p.held, d.size.h)
+                    v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Up)) { move e => match e.kind { .Down { .. } => .Send(.Grip { held: true }), .Move => if held { .Send(.Lift { by: ((19.5 - e.y) / size).to_f64() }) } else { .Pass }, .Up { .. } => .Send(.Grip { held: false }), _ => .Pass } }
+                    v.on_key(.Up, ui.Mods {}, .Lift { by: 0.05 })
+                    v.on_key(.Down, ui.Mods {}, .Lift { by: -0.05 })
+                    let over = v.style(ui.Style { radius: looks.CORNER_MENU_ITEM, hover_bg: looks.paint(c.hover) })
+                    v.row("open", ui.Box { w: .Fill, h: looks.pt(39.0), gap: 8.0, align: .Center, style: over }) { mut v =>
+                        v.on_click(.Open(b.id))
+                        v.describe_label("${w.t("codeBubble.open")}, ${d.veil(.Name, b.sender)}")
+                        let disc = v.style(ui.Style { corners: .Circle, bg: looks.paint(looks.mix(c.surface, c.ring, 20)) })
+                        v.row("disc", ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), align: .Center, justify: .Center, style: disc }) { mut v => looks.icon(mut v, "key", looks.ICON_KEY_ROUND, 14.0, c.accent) }
+                        v.col("words", ui.Box { w: .Fill }) { mut v =>
+                            controls.text_line(mut v, "code", d.veil(.Text, b.code), c.ink, 16.0, 24.0, looks.MONO, .Fill)
+                            controls.text_line(mut v, "sender", d.veil(.Name, b.sender), c.muted, 10.0, 15.0, looks.REGULAR, .Fill)
+                        }
+                    }
+                    gap(mut v, "beside", 1.0)
+                    bare_icon(mut v, c, "dismiss", looks.ICON_X, w.t("codeBubble.dismiss"), 12.0, c.muted, .Dismiss(b.id), false, 2.0)
+                }
+                v.row("actions", ui.Box { w: .Fill, h: looks.pt(24.0), gap: 4.0, justify: .End }) { mut v =>
+                    bubble_deed(mut v, c, "copy", if b.copied { looks.ICON_CHECK } else { looks.ICON_COPY }, w.t(if b.copied { "codeBubble.copied" } else { "codeBubble.copy" }), false, .Copy(b.id))
+                    bubble_deed(mut v, c, "delete", looks.ICON_TRASH_2, w.t("codeBubble.copyDelete"), b.deleting, .CopyDelete(b.id))
+                }
+            }
+        }
+    }
+}
+fn bubble_deed(mut v: ui.View<BMsg>, c: looks.Colors, key: str, icon: str, label: str, off: bool, move msg: BMsg) {
+    let ink = if off { looks.mix(c.surface, c.accent, 50) } else { c.accent }
+    let style = v.style(ui.Style { radius: looks.CORNER_MENU_ITEM, hover_bg: looks.paint(if off { c.surface } else { c.hover }), pad: ui.Insets.xy(8.0, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(24.0), gap: 4.0, align: .Center, style }) { mut v =>
+        if off { v.describe(ui.DISABLED, "") } else { v.on_click(move msg) }
+        v.describe_label(label)
+        looks.icon(mut v, "icon", icon, 12.0, ink)
+        line(mut v, "label", label, ink, 12.0, looks.MEDIUM)
+    }
+}

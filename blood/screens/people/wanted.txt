@@ -1,0 +1,134 @@
+# Differences we want or can't avoid, in light and in dark. One a line:  key | what | why
+# Read with care: a word such as "x" is waived for the whole part. The full count is in README.md.
+# The checker joins the lines of a wrapped text without a space on today's side.
+ai.page.* | text | the checker joins the lines of a wrapped text without a space on today's side
+tags.page.* | text | the same
+unsub.page.* | text | the same
+unsub.confirm.ask | text | the same
+focus.dialog.* | text | the same
+focus.early.told | text | the same
+contacts.list.none | text | the same
+contacts.merge.* | text | the same
+notes.board.rest | text | the same
+notes.delete.ask | text | the same
+cleanup.page.none | text | the same
+cleanup.page.other | text | the same
+tags.editor.* | text | the same, and today's "Create" and "tag" are two texts
+contacts.person.details | text | the note is in a field of one line, see "w"
+contacts.person.details | w | digits as in "contacts.* x"; Blood's fields take one line on a computer, so the note is on one
+contacts.person.details | lines | the note is in a field of one line, see "w"
+contacts.person.details | line | the same
+# Digits in columns.
+contacts.card.* | face | the face with digits in columns has a name of its own; it is the same letter
+contacts.list.rest | face | the same
+contacts.email.open | face | the same
+contacts.person.* | face | the same
+contacts.senders.* | face | the same
+focus.lock.rest | face | the same
+insights.map.* | face | the same
+insights.range.custom | face | the same
+unsub.page.* | face | the same
+focus.lock.rest | weight | the same, and it reads as 400
+focus.early.told | w | the numbers in it are of their own width
+unsub.page.* | x | a button of ours is up to 1.5 points wider by its bold count, and moves what is beside it
+unsub.page.* | w | as in "unsub.page.* weight"
+insights.map.* | w | bold is up to 4 points narrower in our face, and the count over the page has today's -0.04em, ours -0.02em
+insights.map.* | x | what stands after a bold name moves with its width
+# Faces.
+unsub.page.* | weight | 650 is drawn by our bold, which reads as 700
+tags.editor.* | weight | the same
+tags.editor.* | w | the same: up to 2 points narrower
+codes.bubble.rest | face | even width is a face of its own
+codes.bubble.rest | weight | the same; it has one weight, today's code is 600
+codes.bubble.rest | w | today spreads the letters by 0.15em, our words have no spacing
+codes.bubble.rest | y | the line of our even face is 22 high, its middle is the same
+codes.bubble.rest | h | the same
+ai.test.ask | face | even width is a face of its own
+ai.test.ask | w | the same
+ai.test.ask | h | the line of our even face is higher than today's 16: the box with the text grows by 2 points
+ai.test.ask | y | the same
+insights.* | weight | the base's title face reads as 650 where today's is 600
+insights.activity.* | w | the count over the page has today's spacing of -0.04em, our title face -0.02em
+insights.timeline.* | w | the same, and the lanes as in "insights.timeline.* missing"
+notes.board.* | weight | the base's title face reads as 650 where today's is 600
+notes.board.* | w | the title face, and no face has the wide spacing of the small capitals over the columns
+contacts.card.quiet | h | the letter in a round picture: our line is 22 high, its middle is the same
+contacts.email.open | h | the same
+contacts.person.* | h | the same, and of the note its box
+contacts.senders.open | h | the same
+# Icons.
+contacts.* | name | the full star has an icon of its own in our set; today it is the same star, filled
+notes.board.* | name | the same
+tags.editor.edit | name | a fold's arrow: an open one is an arrow down with us, today the arrow right turned
+tags.editor.edit | color | the arrow in `controls.combo_box` is the base's ink, today's is muted
+cleanup.page.running | missing | the turning sign is `controls.spinner`'s drawing, today an icon
+cleanup.page.running | extra | the same
+# Boxes only one side has.
+contacts.card.quiet | extra | the round picture and the frame of the tabs are boxes of ours, today's are backgrounds the checker leaves out
+contacts.email.open | extra | the same
+contacts.person.* | extra | the same
+contacts.senders.open | extra | the same
+contacts.merge.pair | extra | the two rings to choose from are drawn by us, today by the system
+contacts.merge.pick | missing | "Select an item" is a hidden hint of today's list; ours says its name instead
+insights.activity.day | border | the ring of the chosen day lies on the day with us, 3 points outside it today
+insights.activity.day | border_width | the same
+insights.activity.day | missing | the same
+# Shared menus, dialogs, panels.
+cleanup.category.menu | w | the base's menu: rows 37 apart, a tick at the chosen one; today's here is the plain list of 32
+cleanup.category.menu | h | the same
+cleanup.category.menu | y | the same
+cleanup.category.menu | color | the same
+cleanup.category.menu | weight | the same
+cleanup.category.menu | extra | the same
+notes.menu.open | w | the base's menu has 5 points more above and below, and its edge is a box
+notes.menu.open | h | the same
+notes.menu.open | y | the same
+notes.menu.open | extra | the same
+ai.test.ask | under | the shade lies over our sample's page, which has no window around it
+cleanup.delete.ask | under | the same
+unsub.confirm.ask | under | the same
+insights.range.calendar | missing | the ring of the keyboard's day is the window's own with us and isn't in the sample's list
+# What is in the page.
+cleanup.page.free | text | today guesses pounds from the place; our words keep the place to themselves, so the price is in euros
+cleanup.page.free | x | the same
+cleanup.page.free | w | the same
+cleanup.preview.open | h | the sample's page ends where the window does
+cleanup.preview.open | w | today prints the date as the computer keeps it, we in words; the mail's text is in our face
+cleanup.preview.open | text | the same
+cleanup.preview.open | face | the same
+cleanup.preview.open | lines | the same
+insights.map.* | colors | today's reading of a canvas has the unpainted ground as black
+insights.timeline.* | colors | the same
+insights.map.rest | extra | our list draws one sender more below the edge
+insights.timeline.* | missing | only the lanes that are seen are drawn by us; the checker then pairs a later one with a mark
+insights.timeline.* | x | the same
+insights.timeline.* | y | the same
+insights.timeline.* | h | the same
+insights.range.custom | colors | today's reading of a canvas has the unpainted ground as black
+insights.range.custom | x | digits and bold names as in "insights.map.*"; a date is one field with us, five small ones today, and the checker pairs those left with the rows of the list
+insights.range.custom | y | the same
+insights.range.custom | w | the same
+insights.range.custom | h | the same
+insights.range.custom | size | the same
+insights.range.custom | color | the same
+insights.range.custom | text | the same
+insights.range.custom | missing | the same
+tags.page.rest | h | today shows no tags until another screen has read them; we read them here, so the list is there
+tags.page.rest | extra | the same
+tags.editor.* | h | the same
+tags.editor.* | extra | the same
+focus.dialog.rest | missing | the choice of a 3D scene is ruled out by the plan, so the dialog is lower by that row
+focus.dialog.rest | h | the same
+focus.dialog.rest | y | the same
+focus.dialog.rest | border | the same
+focus.dialog.rest | border_width | the same
+focus.dialog.rest | ground | the same
+focus.lock.* | text | today's clock had run nine seconds when it was read
+focus.lock.* | x | the same
+focus.lock.* | w | the same
+focus.lock.* | under | our cover is the window's own ground, today a box over the page
+focus.lock.* | ground | the same
+notes.reader.bar | missing | the line under it is a box of its own below the row with us
+notes.reader.columns | missing | today keeps the columns right of the board, out of sight; ours draws those that are seen
+notes.reader.columns | w | as in "notes.board.* w"
+notes.reader.columns | text | the checker joins the lines of a wrapped text without a space on today's side

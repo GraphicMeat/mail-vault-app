@@ -1,0 +1,492 @@
+/// Search, views, explorer. The contract is in SCREENS.md.
+namespace find
+
+/// The drawer open from the search's tools. `Words` and `Active` list the tags and the filters that had no room on their line.
+@derive(Copy, Eq, Show)
+pub enum Panel { None, Filters, Tags, Recent, Help, Words, Active }
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// From this screen's tooltips.
+    Layer(layers.Act)
+    // The field and its tags.
+    Typed(str), Enter, Escape, Backspace, Walk(i64), Arrow(i64), Pick(u64)
+    EditChip(u64), EditText(str), EditDone, EditCancel, RemoveTag(u64), ClearTags, Clear, Cancel, RunNow
+    Details, Retry, OpenIndex, Billing
+    // The drawers.
+    Show(Panel), SheetText(str)
+    Location(u64), FolderText(str), FolderOpen(bool), FolderArrow(i64), FolderEnter, Folder(str), Branch
+    WhoText(str), WhoArrow(i64), WhoEnter, WhoPick(u64), WhoDrop(u64), WhoRub
+    Days(i64), Side(u8), Day(str), ClearSide(u8), ClearDates, Month(i64), PickMonth(ui.Id, bool), Attached, Starred, ClearFilters, DropActive(u64), ClearActive
+    PendTag(str), TagsDone, NewTag(str), CreateTag
+    Recent(str), DropRecent(str), ClearRecent, Popular(u64)
+    Operator(u64), Example(u64)
+    SaveOpen, SaveClose, SaveName(str), Save
+    // The explorer.
+    OpenGroup(str), Back, Crumb(u64), PickBy(ui.Id), PickDepth(ui.Id), GroupFind(str), GroupStep(i64), Options, Whole, Wheel(f32), TickAll, TickGroup(str), OpenTalk, LoadMore
+    // The views page.
+    NewView, EditView(str), MoveView(str, i64), Upgrade, Everything
+    Name(str), Icon(str), Word(str), SenderWord(str), AddWords(bool), Or(bool), DropWord(bool, u64, u64), DropGroup(bool, u64)
+    To(str), ExcludeTo(str), Flag(str), Tri(str, u64), Within(str), DateFrom(str), DateTo(str), Account(str), ViewTag(str), RubTag, TagText(str), FieldText(str, str)
+    RubWord(bool), DropRule(u64, u64), EmojiOpen(bool), OpenList(str, ui.Id), DayText(u8, str), EdSide(u8)
+    ListFocus(str), ListAway(str), ListArrow(str, i64), ListPick(str, u64), ListShut, ListWheel(f32), FolderWheel(f32)
+    /// A word, or the OR, under the pointer; `phase` 0 begins, 1 moves, 2 lets go, 3 gives up.
+    Carry { people: bool, item: Item, label: str, phase: u8, x: f32, y: f32 }
+    Grip { at: u64, phase: u8, x: f32, y: f32 }
+    SaveView, CancelView, AskDelete
+    // The builder in the reader.
+    BuildWord(str), BuildSender(str), BuildTarget(ui.Id), BuildOnly, BuildAdd(bool), BuildNew, BuildKeepOut, BuildBlock, BuildWho, BuildMine, BuildTo(str, bool), BuildRule(str, u8), BuildClose
+    /// The pointer or the keyboard (`true`) is on a word of the builder, or has left it; the pointer is on its card.
+    WordOn(str, bool), WordOff, CardOn, CardShut, IndexOpen
+}
+
+pub struct Tag { pub id: str, pub name: str, pub color: str = "" }
+
+/// What the screen shows of its own nodes: where the field is, and whether it is typed in.
+@derive(Copy)
+pub struct Places { pub field: ui.Id = ui.NO_KEY, pub name: ui.Id = ui.NO_KEY, pub field_on: bool = false, pub high: f32 = 0.0, pub bar: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+
+pub struct State {
+    looks_for: u64 = 0
+    /// The search is on screen.
+    pub open: bool = false
+    /// Where the person was when it began; leaving goes back there.
+    pub base: frame.Place = .AllInboxes
+    pub draft: str = ""
+    pub tags: Vec<str> = []
+    pub edit: Option<Edit> = .None
+    /// The tag the arrow keys are on.
+    pub chip_at: Option<u64> = .None
+    pub filters: Filters = Filters {}
+    /// The words that were searched last.
+    pub asked_for: str = ""
+    /// A pause in typing will search; a search while typing waits to be kept in Recent.
+    pub live_due: bool = false
+    pub keep_due: bool = false
+    pub unsaved: str = ""
+    pub run: Run = Run {}
+    pub pool: Pool = Pool {}
+    pub runs: u64 = 0
+    /// What the run on screen was asked for was typing, not Enter.
+    pub live: bool = false
+    /// The line with what was read and how long it took.
+    pub details: bool = false
+    pub records: std.Map<str, std.json.Value> = std.Map.new()
+    pub have_records: bool = false
+    /// A search waiting for the account records.
+    pub waiting: Option<bool> = .None
+    pub panel: Panel = .None
+    pub picks: Picks = Picks {}
+    /// The filter of the open drawer's list, the tags ticked in it, and the name of a new one.
+    pub sheet: str = ""
+    pub pending: Vec<str> = []
+    pub new_tag: str = ""
+    pub new_tag_busy: bool = false
+    pub new_tag_failed: bool = false
+    pub sugs: Vec<Suggestion> = []
+    pub sug_at: Option<u64> = .None
+    pub listed: bool = false
+    pub known: Vec<Tag> = []
+    pub fields: Vec<Tag> = []
+    /// Whether a row passes the tag and field filters, by key; not there until the daemon said.
+    pub passes: std.Map<str, bool> = std.Map.new()
+    pub asked: Vec<frame.Key> = []
+    pub saving: Saving = Saving {}
+    pub places: Places = Places {}
+    pub sheet_part: motions.Part = motions.part(DRAWER_WAY)
+    pub explorer: Explorer = Explorer {}
+    pub page: ViewsPage = ViewsPage {}
+    pub builder: Builder = Builder {}
+    pub index: Index = Index {}
+}
+
+// ---- What the person did ----
+
+pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    match move m {
+        .Layer(act) => d.act(move act)
+        .Typed(text) => s.type_text(text, mut d)
+        .Enter => s.enter(mut d)
+        .Escape => if s.chip_at is .Some(_) { s.chip_at = .None } else if s.menu_open() { s.listed = false } else { s.leave(mut d) }
+        .Backspace => s.rub(mut d)
+        .Walk(by) => s.walk(by)
+        .Arrow(by) => s.arrow(by)
+        .Pick(i) => s.pick(i, mut d)
+        .EditChip(i) => s.begin_edit(i, mut d)
+        .EditText(text) => if s.edit is .Some(e) { s.edit = .Some(Edit { at: e.at, key: e.key.clone(), text: text.clone(), fresh: e.fresh }) }
+        .EditDone => s.end_edit(true, mut d)
+        .EditCancel => s.end_edit(false, mut d)
+        .RemoveTag(i) => {
+            let (next, rest) = (remove_tag(s.tags, i), s.draft.clone())
+            s.take_tags(move next, rest, mut d)
+            if s.tags.is_empty() && s.panel is .Words { s.panel = .None }
+            if s.panel is .None { d.after(.Find, "focus", 20) }
+        }
+        .ClearTags => { s.panel = .None; let rest = s.draft.clone(); s.take_tags([], rest, mut d) }
+        .Clear => { s.clear(mut d); d.after(.Find, "focus", 20) }
+        .Cancel => s.leave(mut d)
+        .RunNow => { s.panel = .None; s.run_all(mut d) }
+        .Details => s.details = !s.details
+        .Retry => s.start(true, mut d)
+        .OpenIndex => d.say(.Settings { page: "storage", spot: "" })
+        .Billing => d.say(.Settings { page: "billing", spot: "" })
+        .Show(panel) => s.show_panel(panel, mut d)
+        .SheetText(text) => s.sheet = text.clone()
+        .Location(i) => { s.filters.location = match i { 1 => "server", 2 => "local", _ => "all" }; s.filtered(mut d) }
+        .FolderText(text) => { s.picks.folder = text.clone(); s.picks.folder_open = true; s.picks.folder_at = 0; s.picks.folder_scroll = 0.0 }
+        .FolderOpen(on) => { s.picks.folder_open = on; s.picks.folder_at = 0; s.picks.folder_scroll = 0.0; if !on { s.picks.folder = "" } }
+        .FolderArrow(by) => {
+            let n = s.folders_found(d).len()
+            if !s.picks.folder_open { s.picks.folder_open = true } else if n > 0 { s.picks.folder_at = if by > 0 { std.num.min(s.picks.folder_at + 1, n - 1) } else { s.picks.folder_at.saturating_sub(1) }; s.picks.folder_scroll = brought(s.picks.folder_scroll, s.picks.folder_at) }
+        }
+        .FolderWheel(dy) => s.picks.folder_scroll = moved_by(s.picks.folder_scroll, dy, s.folders_found(d).len())
+        .FolderEnter => { let all = s.folders_found(d); if s.picks.folder_open && s.picks.folder_at < all.len() { let id = all[s.picks.folder_at].0.clone(); s.set_folder(id, mut d) } }
+        .Folder(id) => s.set_folder(id, mut d)
+        .Branch => { let bare = bare_folder(s.filters.folder); s.filters.folder = if with_branch(s.filters.folder) { bare } else { "sub:$bare" }; s.filtered(mut d) }
+        .WhoText(text) => s.type_sender(text, mut d)
+        .WhoArrow(by) => {
+            let n = s.picks.found.len()
+            if n > 0 { s.picks.who_at = if by > 0 { .Some(if s.picks.who_at is .Some(i) { std.num.min(i + 1, n - 1) } else { 0 }) } else if s.picks.who_at is .Some(i) && i > 0 { .Some(i - 1) } else { .None } }
+        }
+        .WhoEnter => {
+            if s.picks.who_at is .Some(i) && i < s.picks.found.len() { s.on(.WhoPick(i), mut d) }
+            else if std.text.trim(s.picks.who) != "" { let name = s.picks.who.clone(); s.keep_sender(name, mut d) }
+            else { s.on(.RunNow, mut d) }
+        }
+        .WhoPick(i) => if i < s.picks.found.len() { let x = s.picks.found[i].clone(); s.keep_sender(if x.detail == "" { x.label } else { x.detail }, mut d) }
+        .WhoDrop(i) => s.drop_sender(i, mut d)
+        .WhoRub => { let n = s.kept_senders().len(); if s.picks.who == "" && n > 0 { s.drop_sender(n - 1, mut d) } }
+        .Days(days) => { let (from, to) = period(d, days); s.filters.date_from = from; s.filters.date_to = to; s.picks.side = 0; s.filtered(mut d) }
+        .Side(side) => s.open_side(side, d)
+        .Day(day) => s.choose_day(day, mut d)
+        .ClearSide(side) => { if side == 1 { s.filters.date_from = "" } else { s.filters.date_to = "" }; s.filtered(mut d) }
+        .ClearDates => { s.filters.date_from = ""; s.filters.date_to = ""; s.picks.side = 0; s.filtered(mut d) }
+        .Month(to) => s.show_month(to, d)
+        .PickMonth(node, years) => s.open_months(node, years, mut d)
+        .Attached => { s.filters.has_attachments = !s.filters.has_attachments; s.filtered(mut d) }
+        .Starred => { s.filters.starred = !s.filters.starred; s.filtered(mut d) }
+        .ClearFilters => { s.filters = Filters {}; s.picks = Picks {}; s.filtered(mut d) }
+        .DropActive(i) => { s.drop_active(i, mut d); if s.panel is .Active && s.active(d).is_empty() { s.panel = .None } }
+        .ClearActive => { s.panel = .None; s.clear_active(mut d) }
+        .PendTag(name) => s.pend_tag(name)
+        .TagsDone => { s.draft = ""; s.panel = .None; let next = s.pending.clone(); s.take_tags(move next, "", mut d); d.after(.Find, "focus", 20) }
+        .NewTag(text) => { s.new_tag = text.clone(); s.new_tag_failed = false }
+        .CreateTag => s.create_tag(mut d)
+        .Recent(query) => {
+            s.panel = .None
+            s.live_due = false
+            s.tags = []
+            s.draft = query.clone()
+            s.asked_for = query.clone()
+            remember(query, mut d)
+            s.start(false, mut d)
+        }
+        .DropRecent(query) => forget(query, mut d)
+        .ClearRecent => { s.panel = .None; d.set(.Find, "searchHistory", jv("[]")) }
+        .Popular(i) => s.use_popular(i, mut d)
+        .Operator(i) => if i < OPERATORS.len() { s.start_operator(i, mut d) }
+        .Example(i) => if i < OPERATORS.len() { s.add_example(OPERATORS[i].example, mut d) }
+        .SaveOpen => { s.saving = Saving { open: true }; d.after(.Find, "focus-save", 20) }
+        .SaveClose => s.saving = Saving {}
+        .SaveName(text) => s.saving.name = text.clone()
+        .Save => s.save_search(mut d)
+        .OpenGroup(id) => s.explorer_open(id, mut d)
+        .Back => s.explorer_back(mut d)
+        .Crumb(i) => s.explorer_to(i, mut d)
+        .PickBy(node) => s.pick_by(node, mut d)
+        .PickDepth(node) => d.open("find:depth", d.words.t("explorer.dateDepth"), .Node(node), .Select { of: [layers.Choice { id: id.clone(), label: d.words.t("explorer.$id") } for id in ["month", "day"]], chosen: d.text("explorerDateDepth", "month") })
+        .GroupFind(text) => { s.explorer.query = text.clone(); s.regroup(mut d) }
+        .Options => s.explorer.options = !s.explorer.options
+        .Whole => s.search_for("", mut d)
+        .GroupStep(by) => s.group_step(by, mut d)
+        .TickAll => { let of = s.explorer.seen.clone(); tick_rows(mut d, of) }
+        .TickGroup(id) => for i in 0..s.explorer.tree.nodes.len() { if s.explorer.tree.nodes[i].id == id { let of = s.explorer.tree.nodes[i].mails.clone(); tick_rows(mut d, of); break } }
+        .OpenTalk => if !s.explorer.seen.is_empty() && s.explorer.seen[0] < d.rows.len() { d.say(.OpenMail { key: d.rows[s.explorer.seen[0]].key.clone() }) }
+        .LoadMore => if d.more && !s.explorer.loading { s.explorer.loading = true; d.say(.More) }
+        .Wheel(dy) => { let all = if s.explorer.tree.nodes.is_empty() { 0.0 } else { s.explorer.tree.nodes[s.explorer.node].children.len().to_f64() * GROUP_ROW }; s.explorer.scroll = std.num.max(std.num.min(s.explorer.scroll - dy.to_f64(), all - s.explorer.room), 0.0) }
+        .IndexOpen => s.open_index(mut d)
+        .DayText(side, text) => { s.type_day(side, text, d); s.look_again(mut d) }
+        other => s.build_on(move other, mut d)
+    }
+    d.building = s.fills(d, .ViewBuilder)
+}
+fn State.show_panel(mut s: State, panel: Panel, mut d: frame.Desk) {
+    s.panel = if s.panel == panel { .None } else { panel }
+    s.sheet = ""
+    s.picks = Picks {}
+    match s.panel {
+        .Tags => {
+            // What is typed comes along, but for a label nobody has.
+            let typed: Vec<str> = []
+            for t in commit_text(s.draft) { let (key, value) = parse_tag(t); if key != "tag" || s.is_label(value) { typed.push(t.clone()) } }
+            s.pending = add_tags(s.tags, typed)
+            s.new_tag = ""
+            s.new_tag_failed = false
+            d.call(.Find, "tags", client.Method.TAGS_LIST, "{}")
+        }
+        .Recent => s.keep_recent(mut d)
+        _ => {}
+    }
+}
+fn State.is_label(s: State, name: str) -> bool { for i in 0..s.known.len() { if low(s.known[i].name) == low(name) { return true } }; false }
+fn State.pend_tag(mut s: State, name: str) {
+    if !has_label(s.pending, name) { s.pending = add_tags(s.pending, [format_tag("tag", name)]); return }
+    let left: Vec<str> = []
+    for t in s.pending { if !has_label([t.clone()], name) { left.push(t.clone()) } }
+    s.pending = move left
+}
+fn State.create_tag(mut s: State, mut d: frame.Desk) {
+    let name = std.text.trim(s.new_tag).clone()
+    if name == "" || s.new_tag_busy { return }
+    s.new_tag_busy = true
+    s.new_tag_failed = false
+    d.call(.Find, "new-tag", client.Method.TAGS_ENSURE, "{\"name\":${std.json.encode(name)},\"color\":\"\"}")
+}
+/// An operator of the list: a whole one is searched, any other stands in the field and waits for its value.
+fn State.start_operator(mut s: State, i: u64, mut d: frame.Desk) {
+    let (_, key) = pick_operator(OPERATORS[i])
+    if key == "" { s.add_example(OPERATORS[i].syntax, mut d); return }
+    if std.text.trim(s.draft) != "" { let next = with_text(s.tags, s.draft); s.take_tags(move next, "", mut d) }
+    s.draft = key_prefix(key)
+    s.panel = .None
+    d.after(.Find, "focus", 20)
+}
+fn State.add_example(mut s: State, example: str, mut d: frame.Desk) {
+    let next = add_tags(with_text(s.tags, s.draft), commit_text(example))
+    s.draft = ""
+    s.panel = .None
+    s.take_tags(move next, "", mut d)
+    d.after(.Find, "focus", 20)
+}
+
+// ---- What came from elsewhere ----
+
+pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    match move h {
+        .Said(say) => s.said(move say, mut d)
+        .After { tag } => match tag {
+            "live" => s.live_now(mut d)
+            "filtered" => s.filtered(mut d)
+            "suggest" => s.ask_suggestions(mut d)
+            "who" => if std.text.trim(s.picks.who).len() >= 2 { s.suggest("who", s.picks.who, mut d) }
+            "keep" => if s.keep_due && s.open { s.keep_recent(mut d) }
+            "index-show" => s.index_time(mut d)
+            "focus" | "focus-save" => s.focus_when_there(tag, s.places.field, mut d)
+            "focus-group" => s.focus_when_there(tag, s.explorer.place, mut d)
+            "focus-name" => s.focus_when_there(tag, s.places.name, mut d)
+            _ => if tag == "preview:${s.page.preview.turn}" { s.ask_preview(mut d) }
+                else if tag == "ed-suggest:${s.page.words.field}:${s.page.words.text}" { s.list_ask(mut d) }
+                else if std.text.starts_with(tag, "card-") { s.card_time(tag, mut d) }
+                else if std.text.starts_with(tag, "ed-away:") { s.list_away(tag[8..], mut d) }
+        }
+        .Event { topic, payload } => {
+            if topic is .SearchIndexProgress { s.index_told(jv(payload), mut d) }
+            if topic is .MailSearchProgress {
+                if s.run.take(mut s.pool, jv(payload)) { s.publish(mut d) }
+            }
+        }
+        .Fresh => {
+            s.explorer.warn_asked = std.Set.new()
+            // The new daemon knows nothing of the run: it is asked again.
+            if s.run.busy { s.run.busy = false; s.start(s.live, mut d) }
+            d.call(.Find, "views", client.Method.VIEWS_LIST, "{}")
+            s.ask_index(mut d)
+            s.offer_index(mut d)
+        }
+        .Quit => if s.keep_due { s.keep_recent(mut d) }
+        .Answer { tag, result } => s.answer(tag, move result, mut d)
+        .Layer(did) => s.layer(move did, mut d)
+        _ => {}
+    }
+    d.building = s.fills(d, .ViewBuilder)
+}
+/// What was just asked for may not be drawn yet: looked for again, for half a second.
+fn State.focus_when_there(mut s: State, tag: str, at: ui.Id, mut d: frame.Desk) {
+    if !at.is_none() { s.looks_for = 0; d.orders.push(.Focus(at)) } else if s.looks_for < 25 { s.looks_for += 1; d.after(.Find, tag, 20) } else { s.looks_for = 0 }
+}
+fn State.said(mut s: State, move say: frame.Say, mut d: frame.Desk) {
+    match move say {
+        // "" is the list's search button: open, or close what is open.
+        .SearchFor { text } => if text == "" && s.open { s.leave(mut d) } else { s.search_for(text.clone(), mut d) }
+        .SaveSearch => if s.open && s.can_save(d) { s.on(.SaveOpen, mut d) }
+        .EditView { id } => s.edit_from_outside(id.clone(), mut d)
+        .ViewFrom { mail } => s.build_from(mail.clone(), mut d)
+        .PlaceChanged => {
+            // Another place while searching: the search moves there.
+            if s.open && !(d.place is .Search) {
+                let moved = !(s.base == d.place)
+                s.base = d.place.clone()
+                if moved && s.run.id != "" { s.start(false, mut d) }
+            }
+            s.regroup(mut d)
+            s.explain_view(mut d)
+        }
+        .MailChanged => s.build_follow(mut d)
+        .RowsChanged => { s.regroup(mut d); s.explain_view(mut d) }
+        .SettingsChanged => { s.regroup(mut d); s.offer_index(mut d) }
+        .PageShown { page, .. } => s.page_shown(page == "views", mut d)
+        .ViewsChanged => d.call(.Find, "views", client.Method.VIEWS_LIST, "{}")
+        _ => {}
+    }
+}
+fn State.answer(mut s: State, tag: str, move result: Result<str, client.CallError>, mut d: frame.Desk) {
+    match move result {
+        .Ok(text) => {
+            let v = jv(text)
+            if tag == "accounts" {
+                s.records = std.Map.new()
+                let list = if v.is_array() { v.clone() } else { at_key(v, "accounts") }
+                for i in 0..list.len() {
+                    let one = list.at(i) ?? .Null
+                    s.records.insert((at_key(one, "id").as_str() ?? "").clone(), one)
+                }
+                s.have_records = true
+                if s.waiting is .Some(live) { s.waiting = .None; s.start(live, mut d) }
+            } else if tag == "tags" || tag == "fields" {
+                let out: Vec<Tag> = []
+                for i in 0..v.len() { out.push(tag_of(v.at(i) ?? .Null)) }
+                if tag == "tags" { s.known = move out } else { s.fields = move out; s.explorer.options_of = v.clone() }
+                if s.asked.is_empty() && s.run.id != "" { s.passes = std.Map.new(); s.publish(mut d) }
+            } else if tag == "index" {
+                // A newer word may have come while this was asked for.
+                if s.index.at.is_null() { s.index_told(v, mut d) }
+            } else if std.text.starts_with(tag, "index-") {
+            } else if tag == "new-tag" {
+                s.new_tag_busy = false
+                s.new_tag = ""
+                let made = tag_of(v)
+                if made.id != "" { s.known.retain { t => t.id != made.id }; s.known.push(move made) }
+            } else if std.text.starts_with(tag, "suggest:") {
+                if tag[8..].clone() == std.text.trim(s.draft).clone() { s.take_suggestions(v) }
+            } else if std.text.starts_with(tag, "who:") {
+                if tag[4..].clone() == std.text.trim(s.picks.who).clone() {
+                    let kept = s.kept_senders()
+                    s.picks.found = []
+                    for x in suggestions_of(v) { if x.sender && !kept.contains(if x.detail == "" { x.label } else { x.detail }) { s.picks.found.push(x.clone()) } }
+                }
+            } else if tag == "save-check" {
+                s.save_checked(v, mut d)
+            } else if std.text.starts_with(tag, "save-search:") {
+                s.search_saved(tag[12..].clone(), mut d)
+            } else if tag == "group-values" {
+                s.take_values(v, mut d)
+            } else if tag == "group-marks" {
+                s.take_warnings(v, mut d)
+            } else if tag == "marks:${s.run.id}" {
+                s.take_marks(v, mut d)
+            } else if std.text.starts_with(tag, "build-") {
+                s.build_answer(tag, v, mut d)
+            } else {
+                s.page_answer(tag, v, mut d)
+            }
+        }
+        .Err(error) => {
+            if tag == "start" {
+                s.run.busy = false
+                s.run.has_progress = false
+                s.run.error = "search.allSourcesFailed"
+            } else if tag == "accounts" {
+                // Without the records the vault can still be searched.
+                s.have_records = true
+                if s.waiting is .Some(live) { s.waiting = .None; s.start(live, mut d) }
+            } else if std.text.starts_with(tag, "index") {
+                // The settings of the index tell of it.
+            } else if tag == "group-marks" {
+                // The next look asks again.
+                s.explorer.warn_asked = std.Set.new()
+            } else if tag == "new-tag" {
+                s.new_tag_busy = false
+                s.new_tag_failed = true
+            } else if tag == "save-check" || std.text.starts_with(tag, "save-search:") {
+                // It may have been saved all the same, so it isn't sent again.
+                s.saving.busy = false
+                s.saving.error = "viewBuilder.saveFailed"
+                if may_be_done(error) { d.say(.ViewsChanged) }
+            } else if std.text.starts_with(tag, "build-") {
+                s.build_failed(tag, error, mut d)
+            } else if std.text.starts_with(tag, "marks:") {
+                // The store couldn't answer: showing unmarked rows would be a lie about the filter.
+                s.asked = []
+            } else if !(std.text.starts_with(tag, "suggest:") || std.text.starts_with(tag, "who:") || std.text.starts_with(tag, "ed-")) {
+                s.page_failed(tag, error, mut d)
+            }
+        }
+    }
+}
+fn tag_of(one: std.json.Value) -> Tag { Tag { id: str_of(at_key(one, "id")), name: str_of(at_key(one, "name")), color: str_of(at_key(one, "color")) } }
+fn State.layer(mut s: State, move did: layers.Did, mut d: frame.Desk) {
+    if did is .Chose { key, id } && key == "find:month" { s.show_month((std.num.parse_u64(id) ?? 0).to_i64(), d); return }
+    if s.index_layer(did, mut d) { return }
+    if did is .Chose { key, id } && key == "find:build" { s.build_aim(id, mut d); return }
+    if did is .Chose { key, id } && key == "find:by" { s.set_grouping(id, mut d); return }
+    if did is .Chose { key, id } && key == "find:depth" { d.set(.Find, "explorerDateDepth", jv(std.json.encode(id))); s.regroup(mut d); return }
+    s.page_layer(move did, mut d)
+}
+
+// ---- Shape ----
+
+/// Right before each draw: for what moves.
+pub fn State.settle<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) {
+    // The page of the settings may be in another window than the search.
+    if d.stand != .Main { s.find_spots(scene) }
+    if d.stand == .Own {
+        if s.page.draft != "" && s.page.editing is .Some(_) { if node_of(scene, "ed-name") is .Some(id) { s.places.name = id.child("it") } }
+        return
+    }
+    if s.panel is .None { s.sheet_part = motions.part(DRAWER_WAY) } else {
+        if !s.sheet_part.is_open() { s.sheet_part.show() }
+        s.sheet_part.settle(motions.now(scene))
+        let pose = s.sheet_part.pose()
+        if node_of(scene, "find-sheet") is .Some(id) { motions.place(mut scene, id, motions.Pose { x: pose.x }) }
+        if node_of(scene, "find-shade") is .Some(id) { motions.place(mut scene, id, motions.Pose { opacity: pose.opacity }) }
+    }
+    if node_of(scene, "find-groups") is .Some(id) && rect_of(scene, id) is .Some(r) { s.explorer.room = r.h.to_f64() }
+    if s.explorer.at is .Some(_) { s.explorer.place = node_of(scene, "find-group") ?? ui.NO_KEY }
+    if s.card_shown() { if node_of(scene, "word-${s.builder.card.term}") is .Some(id) && rect_of(scene, id) is .Some(r) { s.builder.card.at = r }; if node_of(scene, "word-card") is .Some(id) && rect_of(scene, id) is .Some(r) { s.builder.card.high = r.h } }
+    if !s.open { s.places = Places {}; if s.page.draft != "" && s.page.editing is .Some(_) { if node_of(scene, "ed-name") is .Some(id) { s.places.name = id.child("it") } }; return }
+    let name = if s.edit is .Some(_) { "find-edit" } else if s.saving.open { "find-save" } else { "find-search" }
+    if scene.slab.shown.find(s.places.field) is .None || s.places.field != (node_of(scene, name) ?? ui.NO_KEY) { s.places.field = if node_of(scene, name) is .Some(id) { id.child("it") } else { ui.NO_KEY } }
+    s.places.field_on = !s.places.field.is_none() && name == "find-search" && scene.focused() == s.places.field
+    if node_of(scene, "search") is .Some(id) && rect_of(scene, id) is .Some(r) { s.places.high = r.h }
+    if node_of(scene, "find-bar") is .Some(id) && rect_of(scene, id) is .Some(r) { s.places.bar = r }
+}
+pub fn State.moving(s: State) -> bool { s.sheet_part.moving() || s.open && s.run.busy }
+
+/// True when this screen has something to show there; the program asks before it makes room.
+pub fn State.fills(s: State, d: frame.Desk, spot: frame.Spot) -> bool {
+    match spot {
+        .Search => s.open
+        .Explorer => s.shown_as(d).0
+        .ViewBuilder => s.builder.open && s.builder.mail is .Some(_)
+        .Hud => s.open && (!(s.panel is .None) || s.menu_open()) || s.card_shown()
+        .Page { id } => id == "views"
+        .Dialog { key } => key == "find:unsaved" || key == "find:index" || key == "find:building" || key == "find:reindex"
+        .Toast { key } => key == "find:indexing"
+        _ => false
+    }
+}
+
+/// Fills a spot. `hole` draws what belongs to another screen.
+pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    if !s.fills(d, spot) { return }
+    v.scope("find", |move m: Msg| -> M { send(move m) }) { mut v =>
+        match spot {
+            .Search => draw_search(s, mut v, d)
+            .Explorer => draw_explorer(s, mut v, d)
+            .ViewBuilder => draw_builder(s, mut v, d)
+            .Hud => {
+                if s.open && !(s.panel is .None) { draw_sheet(s, mut v, d) } else if s.open && s.menu_open() { draw_menu(s, mut v, d) }
+                if s.card_shown() { draw_card(s, mut v, d) }
+            }
+            .Page { .. } => draw_views(s, mut v, d)
+            .Dialog { key } => match key {
+                "find:index" => draw_index(s, mut v, d)
+                "find:building" => draw_two(mut v, d, "views.reindexNotice.body", "views.reindexNotice.after")
+                "find:reindex" => draw_two(mut v, d, "searchIndex.reindexOffer.why", "searchIndex.reindexOffer.how")
+                _ => draw_changes(s, mut v, d)
+            }
+            .Toast { .. } => draw_index_chip(s, mut v, d)
+            _ => {}
+        }
+    }
+}

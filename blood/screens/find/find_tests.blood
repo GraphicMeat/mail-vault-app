@@ -1,0 +1,200 @@
+namespace find
+
+fn desk() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let here = if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }
+    let d = frame.desk(words.Words.load(here, .En)?)
+    d.accounts = [frame.Account { id: "a", email: "ann@example.com", name: "Ann" }]
+    d.premium = true
+    d
+}
+/// The calls ordered since last time, as `tag method params`; the other orders are dropped.
+fn calls(mut d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for order in move d.take() { if order is .Call { tag, method, params, .. } { out.push("$tag ${method.name()} $params") } }
+    out
+}
+fn any_has(of: Vec<str>, part: str) -> bool {
+    for one in of { if std.text.contains(one, part) { return true } }
+    false
+}
+fn times(of: Vec<str>, part: str) -> u64 {
+    let n: u64 = 0
+    for one in of { if std.text.contains(one, part) { n += 1 } }
+    n
+}
+fn answer(mut s: State, mut d: frame.Desk, tag: str, text: str) { s.hear(.Answer { tag: tag.clone(), result: .Ok(text.clone()) }, mut d) }
+const ACCOUNTS: str = "{\"accounts\":[{\"id\":\"a\",\"email\":\"ann@example.com\",\"authType\":\"oauth2\"}]}";
+
+fn started(mut s: State, mut d: frame.Desk) -> Vec<str> {
+    s.hear(.Said(.SearchFor { text: "proof" }), mut d)
+    answer(mut s, mut d, "accounts", ACCOUNTS)
+    calls(mut d)
+}
+fn frame_for(s: State, uid: u64, sequence: u64, end: str) -> str {
+    "{\"searchId\":${std.json.encode(s.run.id)},\"sequence\":$sequence,\"rows\":[{\"uid\":$uid,\"_accountId\":\"a\",\"_mailbox\":\"INBOX\",\"subject\":\"Proof\",\"date\":\"2026-03-0${uid}T10:00:00Z\"}],\"terminal\":$end}"
+}
+
+test "a search starts after the accounts, streams rows and ends" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        // Only reading: the vault is searched, and no server is named.
+        let made = started(mut s, mut d)
+        assert any_has(made, "\"location\":\"local\"") && !any_has(made, "\"account\":{")
+        d.read_only = false
+        d.logins.insert("a", "{\"id\":\"a\",\"password\":\"made up\"}")
+        s = State {}
+        made = started(mut s, mut d)
+        assert any_has(made, "\"account\":{\"id\":\"a\",\"password\"")
+        assert any_has(made, "mail_search_start") && any_has(made, "\"query\":\"proof\"") && any_has(made, "\"serverMailboxes\":[\"INBOX\"]")
+        assert d.place is .Search
+        s.hear(.Event { topic: .MailSearchProgress, payload: frame_for(s, 1, 1, "null") }, mut d)
+        s.hear(.Event { topic: .MailSearchProgress, payload: frame_for(s, 2, 2, "\"complete\"") }, mut d)
+        assert d.rows.len() == 2 && d.rows[0].key.uid == 2 && !s.run.busy
+        // A search that came from elsewhere is not one of the person's own recent ones.
+        assert strings_of(d.pref("searchHistory")).is_empty()
+    }
+}
+test "leaving cancels the run and goes back" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        d.place = .Folder { account: "a", mailbox: "INBOX" }
+        let _ = started(mut s, mut d)
+        s.on(.Cancel, mut d)
+        let back = false
+        let cancelled = false
+        for order in move d.take() {
+            match order {
+                .Call { method, .. } => if method.name() == "mail_search_cancel" { cancelled = true }
+                .Say(say) => if say == (frame.Say.Go { place: .Folder { account: "a", mailbox: "INBOX" } }) { back = true }
+                _ => {}
+            }
+        }
+        assert back && cancelled && !s.open && s.tags.is_empty()
+    }
+}
+test "typing waits for a pause and keeps the old rows until the first frame" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        let _ = started(mut s, mut d)
+        s.hear(.Event { topic: .MailSearchProgress, payload: frame_for(s, 1, 1, "true") }, mut d)
+        let old = s.run.id.clone()
+        s.on(.Typed("notes"), mut d)
+        assert !any_has(calls(mut d), "mail_search_start")
+        s.hear(.After { tag: "live" }, mut d)
+        let made = calls(mut d)
+        assert any_has(made, "\"live\":true") && s.run.id != old && d.rows.len() == 1
+    }
+}
+test "a start that failed says so and is not sent again by itself" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        let _ = started(mut s, mut d)
+        s.hear(.Answer { tag: "start", result: .Err(.Lost) }, mut d)
+        assert !s.run.busy && s.run.error != "" && !any_has(calls(mut d), "mail_search_start")
+    }
+}
+fn editing(mut s: State, mut d: frame.Desk) {
+    answer(mut s, mut d, "views", "[{\"id\":\"v1\",\"name\":\"Bills\",\"icon\":\"tag\",\"position\":0,\"def\":{\"query\":\"bill\"}}]")
+    s.on(.EditView("v1"), mut d)
+    let _ = calls(mut d)
+}
+test "a save or delete that may or may not have happened is never resent, and the form stays" {
+    provide { std.sys.Host } {
+        for error in [client.CallError.Unavailable { why: .Closed }, client.CallError.Lost, client.CallError.TimedOut { secs: 30 }] {
+            let (d, s) = (desk()?, State {})
+            editing(mut s, mut d)
+            s.on(.Name("Invoices"), mut d)
+            s.on(.SaveView, mut d)
+            s.on(.SaveView, mut d)
+            assert times(calls(mut d), "views.save") == 1
+            s.hear(.Answer { tag: "save-view:v1", result: .Err(error.clone()) }, mut d)
+            let made = calls(mut d)
+            assert !any_has(made, "views.save") && !s.page.saving && s.page.error != ""
+            assert s.page.editing is .Some(_) && s.editing_id() == "v1"
+        }
+    }
+}
+test "delete asks first, and a failed one keeps the view" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        editing(mut s, mut d)
+        s.on(.AskDelete, mut d)
+        assert !any_has(calls(mut d), "views.delete")
+        s.hear(.Layer(.Chose { key: "find:delete", id: "confirm" }), mut d)
+        assert any_has(calls(mut d), "views.delete")
+        s.hear(.Answer { tag: "delete-view:v1", result: .Err(.Lost) }, mut d)
+        assert !any_has(calls(mut d), "views.delete") && s.page.list.len() == 1 && s.page.error != ""
+    }
+}
+test "the explorer shows groups until the last level, remembers the path, and a search is read in the list" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        d.set(.Find, "emailListView", jv("\"explorer\""))
+        d.rows = [made_row(1, "2026-03-05T10:00:00Z", "Plan"), made_row(2, "2026-03-04T10:00:00Z", "Bill"), made_row(3, "2025-02-01T10:00:00Z", "Old")]
+        s.hear(.Said(.RowsChanged), mut d)
+        assert s.in_groups() && s.explorer_line(d) == "2 groups · 3 emails · 3 unread"
+        assert d.branch is .Some(keys) && keys.is_empty()
+        s.on(.OpenGroup("year:2026"), mut d)
+        s.on(.OpenGroup("month:2026-3"), mut d)
+        assert d.branch is .Some(keys) && keys.len() == 2
+        // What is looked for is looked for in this group only.
+        s.on(.GroupFind("old"), mut d)
+        assert d.branch is .Some(keys) && keys.is_empty()
+        s.on(.Crumb(0), mut d)
+        s.on(.GroupFind("old"), mut d)
+        assert d.branch is .Some(keys) && keys.len() == 1 && !s.in_groups()
+        s.on(.Crumb(0), mut d)
+        s.on(.OpenGroup("year:2026"), mut d)
+        // Another place has its own path.
+        d.place = .Folder { account: "a", mailbox: "Sent" }
+        s.hear(.Said(.PlaceChanged), mut d)
+        assert s.explorer.path.is_empty()
+        d.place = .AllInboxes
+        s.hear(.Said(.PlaceChanged), mut d)
+        assert s.explorer.path == ["year:2026"]
+        s.on(.Whole, mut d)
+        s.regroup(mut d)
+        assert s.open && !s.fills(d, .Explorer) && d.branch is .None
+    }
+}
+test "a group is ticked as a whole, and the rest stays ticked" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        d.set(.Find, "emailListView", jv("\"explorer\""))
+        d.rows = [made_row(1, "2026-03-05T10:00:00Z", "Plan"), made_row(2, "2026-03-04T10:00:00Z", "Bill"), made_row(3, "2025-02-01T10:00:00Z", "Old")]
+        d.picked = [d.rows[2].key.clone(), d.rows[0].key.clone()]
+        s.regroup(mut d)
+        assert ticked_of(d, [0, 1]) == .Mixed
+        s.on(.TickGroup("year:2026"), mut d)
+        assert picked_now(mut d) == 3
+        d.picked = [r.key.clone() for r in d.rows]
+        s.on(.TickGroup("year:2026"), mut d)
+        assert picked_now(mut d) == 1
+    }
+}
+test "a view that groups by a field asks for its values, and keeps its own way to browse" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        answer(mut s, mut d, "views", "[{\"id\":\"v1\",\"name\":\"Work\",\"def\":{\"query\":\"\",\"group\":\"field:f1\"}}]")
+        answer(mut s, mut d, "fields", "[{\"id\":\"f1\",\"name\":\"Status\",\"options\":[{\"id\":\"o1\",\"label\":\"Open\"}]}]")
+        d.place = .View { id: "v1", account: "", mailbox: "" }
+        d.rows = [made_row(1, "2026-03-05T10:00:00Z", "Plan"), made_row(2, "2026-03-04T10:00:00Z", "Bill")]
+        s.hear(.Said(.RowsChanged), mut d)
+        assert s.fills(d, .Explorer) && any_has(calls(mut d), "fields.values")
+        answer(mut s, mut d, "group-values", "{\"values\":[{\"f1\":\"o1\"},{}]}")
+        let first = s.explorer.tree.nodes[s.explorer.tree.nodes[0].children[0]].label.clone()
+        assert first == "Open"
+        s.hear(.Layer(.Chose { key: "find:by", id: "sender" }), mut d)
+        assert s.shown_as(d).1 == "sender" && d.text("explorerGrouping", "date") == "date"
+    }
+}
+fn made_row(uid: u64, date: str, subject: str) -> frame.Row {
+    let none: Option<str> = .None
+    let mail = client.Mail { uid, subject: .Some(subject.clone()), from: .Some(client.Person { name: .Some("Ann"), address: .Some("ann@example.com") }), date: .Some(date.clone()), flags: .None, references: .None, files: .None, arrived: none.clone(), preview: none.clone(), id: none.clone(), parent: none.clone(), reply_to: .None, stored: .None, account: none.clone(), mailbox: none, to: .None, unsubscribe: .None }
+    frame.Row { key: frame.Key { account: "a", mailbox: "INBOX", uid }, mail: move mail }
+}
+fn picked_now(mut d: frame.Desk) -> u64 {
+    let n: u64 = 99
+    for order in move d.take() { if order is .Say(.Pick { mails }) { n = mails.len() } }
+    n
+}

@@ -1,0 +1,133 @@
+/// Mail beyond what is read: pages of a view, and the rest of a folder.
+namespace maillist
+
+fn view_page_text(from: u64, to: u64, total: u64, cursor: str) -> str {
+    let rows: Vec<str> = []
+    for n in from..to + 1 { rows.push("{\"account_id\":\"a\",\"mailbox\":\"INBOX\",\"uid\":$n,\"subject\":\"S $n\",\"message_id\":\"<m$n@example.com>\",\"date\":\"2026-12-${30 - n}T10:00:00Z\",\"from\":{\"address\":\"ana@example.com\"},\"flags\":[]}") }
+    "{\"available\":true,\"total\":$total,\"cursor\":$cursor,\"rows\":[${std.text.join(rows, ",")}]}"
+}
+fn paged_view() -> Hall needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let h = hall()?
+    h.s.high = 600.0
+    h.d.views.push(client.SavedView { id: "v", name: .Some("Bills"), icon: .None, builtin: .None })
+    h.say(.Go { place: .View { id: "v", account: "", mailbox: "" } })
+    let _ = h.tell("views.evaluate", .Ok(view_page_text(1, 3, 7, "{\"at\":3}")))
+    h
+}
+test "a view goes on past its first page; a page that didn't come is asked for again later" {
+    provide { std.sys.Host } {
+        let h = paged_view()?
+        assert h.count("views.evaluate") == 2 && h.open[h.open.len() - 1].2.contains("\"cursor\":{\"at\":3}")
+        assert h.tell("views.evaluate", .Err(.Lost))
+        assert h.d.rows.len() == 3 && h.s.load.view_off.is_empty() && h.timers.contains("older") && h.count("views.evaluate") == 2
+        h.hear(.After { tag: "older" })
+        // A row that came before isn't there twice.
+        assert h.tell("views.evaluate", .Ok(view_page_text(3, 7, 7, "null")))
+        assert h.d.rows.len() == 7 && h.s.load.cursor.is_empty()
+        h.hear(.After { tag: "look" })
+        assert h.count("views.evaluate") == 3
+    }
+}
+test "new mail runs the open view again, and a run that fails leaves what was there" {
+    provide { std.sys.Host } {
+        let h = paged_view()?
+        let _ = h.tell("views.evaluate", .Ok(view_page_text(4, 7, 7, "null")))
+        let n = h.count("views.evaluate")
+        h.say(.Refresh { account: "" })
+        let _ = h.tell("sync.refresh", .Ok("{}"))
+        assert h.count("views.evaluate") == n + 1
+        assert h.tell("views.evaluate", .Err(.Lost))
+        assert h.d.rows.len() == 7 && h.s.load.view_off.is_empty()
+    }
+}
+test "all of a view is ticked, with the pages that weren't read yet; a place that changes ends it" {
+    provide { std.sys.Host } {
+        let h = paged_view()?
+        h.on(.SelectAll)
+        assert h.d.picked.len() == 3 && h.s.want_all
+        assert h.tell("views.evaluate", .Ok(view_page_text(4, 5, 7, "{\"at\":5}")))
+        assert h.tell("views.evaluate", .Ok(view_page_text(6, 7, 7, "null")))
+        assert h.d.picked.len() == 7 && !h.s.want_all
+        let h = paged_view()?
+        h.on(.SelectAll)
+        h.say(.Go { place: .AllInboxes })
+        assert !h.s.want_all && h.d.picked.is_empty()
+    }
+}
+test "mail of a conversation comes beside a view's rows, and is no row" {
+    provide { std.sys.Host } {
+        let h = paged_view()?
+        let _ = h.tell("views.evaluate", .Ok("{\"available\":true,\"total\":3,\"rows\":[],\"threadRows\":[{\"account_id\":\"a\",\"mailbox\":\"Sent\",\"uid\":90,\"subject\":\"Re: S 1\",\"message_id\":\"<m90@example.com>\",\"date\":\"2026-12-30T10:00:00Z\",\"from\":{\"address\":\"a@example.com\"},\"flags\":[]}]}"))
+        assert h.d.rows.len() == 3 && h.s.load.book.letters.len() == 4
+    }
+}
+fn part_folder() -> Hall needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let h = Hall { d: page_desk()? }
+    let _ = h.d.logins.insert("a", "{\"id\":\"a\",\"email\":\"a@example.com\",\"password\":\"never sent\",\"imapHost\":\"imap.example.com\",\"imapPort\":993}")
+    h.s.high = 600.0
+    h.d.place = .Folder { account: "a", mailbox: "INBOX" }
+    h.hear(.Fresh)
+    let _ = h.tell("load_email_cache_partial", .Ok(page_text("${row_text(1, 1, "")},${row_text(2, 2, "")}", 900, 2)))
+    while h.tell("load_email_cache_partial", .Ok("null")) {}
+    h.hear(.After { tag: "look" })
+    h
+}
+/// Questions for all of a folder; the one for its newest mail comes with opening it.
+fn Hall.fills(h: Hall) -> u64 { let n: u64 = 0; for (_, m, p) in h.open { if m == "sync.now" && p.contains("complete") { n += 1 } }; n }
+test "a folder the cache has a part of is filled by the daemon, without a secret in the question" {
+    provide { std.sys.Host } {
+        let h = part_folder()?
+        assert h.fills() == 1
+        for (_, method, params) in h.open { if method == "sync.now" && params.contains("complete") { assert params.contains("imap.example.com") && !params.contains("never sent") } }
+        // The answer is lost: how it goes is asked, and the filling isn't started again.
+        while h.s.filling is .Some(_) && !h.timers.contains("fill") { assert h.tell("sync.now", .Err(.Lost)) }
+        assert h.timers.contains("fill")
+        h.hear(.After { tag: "fill" })
+        let reads = h.count("load_email_cache_partial")
+        assert h.tell("sync.status", .Ok("{\"backfilling\":true}"))
+        assert h.count("load_email_cache_partial") == reads + 1
+        let _ = h.tell("load_email_cache_partial", .Ok(page_text("${row_text(1, 1, "")},${row_text(2, 2, "")},${row_text(3, 3, "")}", 900, 3)))
+        assert h.d.rows.len() == 3
+        h.timers = []
+        h.hear(.After { tag: "fill" })
+        assert h.tell("sync.status", .Ok("{\"backfilling\":false}"))
+        assert h.timers.is_empty()
+        h.hear(.After { tag: "look" })
+        assert h.fills() == 0
+    }
+}
+fn old_row(uid: u64, month: u64) -> str { "{\"account_id\":\"a\",\"mailbox\":\"INBOX\",\"uid\":$uid,\"subject\":\"S $uid\",\"message_id\":\"<m$uid@example.com>\",\"date\":\"2026-${if month < 10 { "0" } else { "" }}$month-05T10:00:00Z\",\"from\":{\"address\":\"ana@example.com\"},\"flags\":[]}" }
+test "months that aren't read stand on the rail; letting go on one reads as far as it and goes there" {
+    provide { std.sys.Host } {
+        let h = part_folder()?
+        h.d.set(.List, "listTimelineVisible", .Bool(true))
+        // A hundred of December and November are read, more than the window and what lies ahead of it.
+        let near: Vec<str> = []
+        for n in 0..100u64 { near.push(old_row(900 - n, if n < 60 { 12 } else { 11 })) }
+        h.s.load.boxes[0].limit = 100
+        h.say(.Refresh { account: "" })
+        let _ = h.tell("sync.refresh", .Ok("{}"))
+        let _ = h.tell("load_email_cache_partial", .Ok(page_text(std.text.join(near, ","), 900, 700)))
+        while h.tell("load_email_cache_partial", .Ok("null")) {}
+        assert h.s.rail(h.d).len() == 2
+        assert h.tell("header_cache_month_histogram", .Ok("[{\"ym\":\"2026-12\",\"count\":60},{\"ym\":\"2026-11\",\"count\":40},{\"ym\":\"2026-09\",\"count\":300},{\"ym\":\"2026-08\",\"count\":300}]"))
+        // Two read, two of the cache, and what only the server has.
+        let rail = h.s.rail(h.d)
+        assert [m.rows for m in rail] == [60, 40, 300, 300, 200] && rail[4].month == OLDER
+        let reads = h.count("load_email_cache_partial")
+        h.on(.Rail { part: 0.3, over: false })
+        assert h.s.jump is .None && h.count("load_email_cache_partial") == reads
+        h.on(.Rail { part: 0.3, over: true })
+        assert h.s.load.boxes[0].limit == 401
+        assert h.s.jump == .Some(2026 * 12 + 8)
+        let rows = near.clone()
+        for n in 100..140u64 { rows.push(old_row(n, 9)) }
+        assert h.tell("load_email_cache_partial", .Ok(page_text(std.text.join(rows, ","), 900, 700)))
+        assert h.s.jump is .None && h.s.month_now() == 2
+        // The wheel ends a jump that is on its way.
+        h.on(.Rail { part: 0.99, over: true })
+        assert h.s.jump == .Some(OLDER)
+        h.on(.Wheel { dy: -10.0, dx: 0.0, high: 600.0, wide: 400.0, at: 10.0 })
+        assert h.s.jump is .None
+    }
+}

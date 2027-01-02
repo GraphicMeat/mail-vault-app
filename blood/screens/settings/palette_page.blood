@@ -1,0 +1,108 @@
+/// The person's own colors: three, or any of the sixteen by itself, for the theme that is on screen. Warnings never block.
+namespace settings
+
+const OWN: str = "custom"
+const SEED_NAMES: [str; 3] = ["settings.colors.seedBg", "settings.colors.seedText", "settings.colors.seedAccent"]
+
+pub struct OwnView {
+    pub paste: str = ""
+    /// What was pasted held no color.
+    pub nothing: bool = false
+    pub copied: bool = false
+    pub all: bool = false
+    /// The field being typed in that isn't a whole color yet, and what is in it.
+    half_id: str = ""
+    half: str = ""
+}
+
+fn own_now(d: frame.Desk, dark: bool) -> looks.Own { looks.read_own(read(d, "$STORE_THEME:customPalette"), dark) }
+fn keep_own(mut d: frame.Desk, one: looks.Own) {
+    let dark = d.dark()
+    let other = own_now(d, !dark)
+    write(mut d, "$STORE_THEME:customPalette", json("{\"dark\":${if dark { one.json() } else { other.json() }},\"light\":${if dark { other.json() } else { one.json() }}}"))
+}
+fn set_own(mut d: frame.Desk, id: str, rgb: u32) {
+    let o = own_now(d, d.dark())
+    let i = (std.num.parse_f64(id[9..]) ?? 0.0).to_u64()
+    if id.starts_with("own.seed:") { if i < looks.SEEDS.len() { o.set_seed(i, rgb) } } else if i < looks.TOKENS.len() { o.set_token(i, rgb) }
+    keep_own(mut d, o)
+}
+/// Three digits are a color too, but only once the field is left.
+fn State.own_rest(mut s: State, mut d: frame.Desk) {
+    let (id, text): (str, str) = (std.mem.replace(mut s.own.half_id, ""), std.mem.replace(mut s.own.half, ""))
+    if id != "" { if looks.read_hex(text) is .Some(rgb) { set_own(mut d, id, rgb) } }
+}
+fn State.own_change(mut s: State, id: str, value: str, mut d: frame.Desk) -> bool {
+    if id == "own.paste" { s.own.paste = value.clone(); s.own.nothing = false; return true }
+    if id == "own.from" {
+        s.own_rest(mut d)
+        for i in 0..looks.PALETTES.len() { if std.text.ascii_lower_str(looks.PALETTES[i]) == value { let dark = d.dark(); keep_own(mut d, looks.own_of(looks.colors(i, dark))) } }
+        return true
+    }
+    if !id.starts_with("own.seed:") && !id.starts_with("own.tone:") { return false }
+    if s.own.half_id != id { s.own_rest(mut d) }
+    let digits = std.text.replace(value.trim(), "#", "").len()
+    if digits == 6 && looks.read_hex(value) is .Some(rgb) { s.own.half_id = ""; s.own.half = ""; set_own(mut d, id, rgb) } else { s.own.half_id = id.clone(); s.own.half = value.clone() }
+    true
+}
+fn State.own_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if !id.starts_with("own.") { return false }
+    s.own_rest(mut d)
+    let o = own_now(d, d.dark())
+    match id {
+        "own.reset" => { let fresh = looks.first_own(d.dark()); fresh.seed = o.seed.clone(); keep_own(mut d, fresh) }
+        "own.apply" => if s.own.paste.trim() == "" { keep_own(mut d, o) } else { s.own.nothing = !o.paste(s.own.paste); if !s.own.nothing { keep_own(mut d, o) } }
+        "own.copy" => { d.orders.push(.Copy { text: looks.hex_list(o.tokens()) }); s.own.copied = true }
+        "own.all" => s.own.all = !s.own.all
+        _ => return false
+    }
+    true
+}
+
+fn State.own_field(s: State, d: frame.Desk, id: str, label: str, rgb: u32, w: f32) -> Bit {
+    let c = d.c
+    row_of(Lay { w: .Pt { n: w }, h: 28.0, gap: 10.0, align: .Center }, [
+        cell(96.0, label, looks.REGULAR, c.muted, 12.0, 18.0)
+        row_of(Lay { w: .Pt { n: 34.0 }, h: 28.0, radius: 6.0, bg: .Some(rgb), edge: .Some(c.strong), still: true }, [])
+        Bit.Code { id: id.clone(), name: d.words.tv("settings.colors.hexOf", [("name", .Text(label.clone()))]), value: if s.own.half_id == id { s.own.half.clone() } else { looks.hex(rgb) }, w: 96.0 }
+    ])
+}
+fn State.own_item(s: State, d: frame.Desk) -> Item {
+    let c = d.c
+    let o = own_now(d, d.dark())
+    let tokens = o.tokens()
+    let title = d.words.tv("settings.colors.customTitle", [("mode", .Text(t(d, if d.dark() { "settings.colors.dark" } else { "settings.colors.light" })))])
+    let w = (content_wide(d) - 56.0).min(800.0) - 30.0
+    let from = t(d, "settings.colors.startFrom")
+    let of: Vec<Bit> = [
+        one_of(title, 13.0, 19.5, looks.SEMIBOLD, c.ink)
+        row_of(Lay { gap: 8.0, align: .Center }, [row_of(Lay { w: .Hug, h: 32.0, gap: 7.0, pad: sides(0.0, 8.0), radius: 6.0, align: .Center, bg: .Some(c.input), hover: .Some(c.hover), edge: .Some(c.strong), open: "own.from", name: from.clone() }, [hug(from, 13.0, 19.5, looks.REGULAR, c.ink), sign(looks.ICON_CHEVRON_DOWN, 14.0, c.ink)]), push(btn("own.reset", t(d, "common.reset")))])
+    ]
+    for i in 0..looks.SEEDS.len() { of.push(s.own_field(d, "own.seed:$i", t(d, SEED_NAMES[i]), o.seed[i], w)) }
+    let said: Vec<str> = []
+    for one in looks.warnings(tokens, d.dark()) { said.push(t(d, "settings.colors.warn.$one")) }
+    of.push(if said.is_empty() { check_line(looks.ICON_CHECK, t(d, "settings.colors.contrastOk"), c.muted) } else { check_line(looks.ICON_ALERT_TRIANGLE, std.text.join(said, " · "), c.warning) })
+    of.push(col_of(Lay { pad: Around { top: 6.0 } }, [one_of(t(d, "settings.colors.pasteTitle"), 13.0, 19.5, looks.SEMIBOLD, c.ink)]))
+    of.push(Bit.Tall { id: "own.paste", name: t(d, "settings.colors.pasteTitle"), hint: std.text.split(t(d, "settings.colors.pastePlaceholder"), "\n")[0].clone(), value: s.own.paste.clone(), w, h: 84.0, mono: true })
+    of.push(row_of(Lay { gap: 8.0, align: .Center }, [push(btn("own.apply", t(d, "settings.colors.applyPaste"), .Primary)), push(btn("own.copy", t(d, if s.own.copied { "settings.colors.copiedHex" } else { "settings.colors.copyHex" })))]))
+    if s.own.nothing { of.push(check_line(looks.ICON_ALERT_TRIANGLE, t(d, "settings.colors.pasteNothing"), c.warning)) }
+    of.push(row_of(Lay {}, [press_of("own.all", "${if s.own.all { "▾" } else { "▸" }} ${d.words.tv("settings.colors.advanced", [("n", .Text("${looks.TOKENS.len()}"))])}", 12.0, 18.0, looks.REGULAR, c.accent)]))
+    if s.own.all {
+        let many = ((w + 16.0) / 256.0).floor().max(1.0)
+        let each = (w - 16.0 * (many - 1.0)) / many
+        let rows: Vec<Bit> = []
+        let row: Vec<Bit> = []
+        for i in 0..looks.TOKENS.len() {
+            row.push(s.own_field(d, "own.tone:$i", looks.TOKENS[i], tokens[i], each))
+            if row.len() == many.to_u64() || i + 1 == looks.TOKENS.len() { rows.push(row_of(Lay { gap: 16.0 }, std.mem.replace(mut row, []))) }
+        }
+        of.push(col_of(Lay { gap: 6.0 }, rows))
+    }
+    let fixed: Vec<Bit> = [hug(t(d, "settings.colors.locked"), 11.0, 16.5, looks.REGULAR, c.muted)]
+    for (rgb, key) in [(c.local, "lockedVault"), (c.server, "lockedServer"), (c.only_copy, "lockedOnlyCopy"), (c.success, "lockedSuccess"), (c.warning, "lockedWarning"), (c.danger, "lockedDanger")] {
+        fixed.push(row_of(Lay { w: .Hug, gap: 4.0, align: .Center }, [Bit.Dot { w: 10.0, h: 10.0, rgb, radius: 2.0 }, hug(t(d, "settings.colors.$key"), 11.0, 16.5, looks.REGULAR, c.muted)]))
+    }
+    of.push(row_of(Lay { gap: 10.0, wrap: true, align: .Center }, fixed))
+    Item { id: "settings.colors.customTitle", control: .Drawn { of: [gap(4.0), col_of(Lay { gap: 8.0, pad: same(14.0), radius: 10.0, bg: .Some(c.surface), edge: .Some(c.line), name: title.clone() }, of), gap(16.0)] }, form: .Bare }
+}
+fn check_line(icon: str, text: str, rgb: u32) -> Bit { row_of(Lay { gap: 6.0, pad: sides(2.0, 0.0) }, [col_of(Lay { w: .Hug }, [gap(2.0), sign(icon, 13.0, rgb)]), words_of(text, 12.0, 17.4, rgb)]) }

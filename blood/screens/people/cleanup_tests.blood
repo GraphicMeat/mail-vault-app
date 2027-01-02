@@ -1,0 +1,149 @@
+namespace people
+
+const JUDGED: str = "[{\"messageId\":\"<a@x>\",\"uid\":7,\"mailbox\":\"INBOX\",\"from\":\"Ann <ann@example.com>\",\"classification\":{\"category\":\"newsletter\",\"action\":\"delete-from-server\",\"confidence\":0.9}},{\"messageId\":\"b@x\",\"uid\":8,\"mailbox\":\"INBOX\",\"classification\":{\"category\":\"work\",\"action\":\"keep\"}}]"
+
+fn sorted_mail(mut s: State, mut d: frame.Desk) {
+    d.premium = true
+    s.hear(.Said(.PageShown { page: "cleanup", spot: "" }), mut d)
+    answered(mut s, mut d, "clean.status.1", "{\"status\":\"Idle\"}")
+    answered(mut s, mut d, "clean.summary.1", "{\"total\":2}")
+    answered(mut s, mut d, "clean.results.1", JUDGED)
+    d.orders = []
+}
+/// Picks the one that can go, says yes, and the daemon names it again.
+fn on_its_way(mut s: State, mut d: frame.Desk) -> str {
+    s.on(.Cleanup(.SelectAction("delete-from-server")), mut d)
+    s.on(.Cleanup(.Archive), mut d)
+    s.hear(.Layer(.Chose { key: "people:clean-archive", id: "confirm" }), mut d)
+    let tag = tag_of(d, client.Method.LOAD_EMAIL_CACHE_BY_UIDS)
+    d.orders = []
+    answered(mut s, mut d, tag, "[{\"uid\":7,\"messageId\":\"<a@x>\"}]")
+    tag_of(d, client.Method.BULK_START)
+}
+
+test "only mail that is still the same message under its uid is deleted, in one run" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        sorted_mail(mut s, mut d)
+        s.on(.Cleanup(.SelectAll), mut d)
+        s.on(.Cleanup(.Delete), mut d)
+        assert times(calls(mut d), "load_email_cache_by_uids") == 0
+        s.hear(.Layer(.Chose { key: "people:clean-delete", id: "confirm" }), mut d)
+        let tag = tag_of(d, client.Method.LOAD_EMAIL_CACHE_BY_UIDS)
+        d.orders = []
+        answered(mut s, mut d, tag, "[{\"uid\":7,\"messageId\":\"<a@x>\"},{\"uid\":8,\"messageId\":\"<other@x>\"}]")
+        let run = tag_of(d, client.Method.BULK_START)
+        let asked = calls(mut d)
+        assert times(asked, "bulk.start") == 1 && asked[0].contains("\"type\":\"delete\"") && asked[0].contains("\"keys\":[7]") && !asked[0].contains("other@x")
+        answered(mut s, mut d, run, "{\"id\":\"${run[11..run.len()]}\",\"status\":\"running\",\"completed\":0,\"total\":1,\"currentPhase\":\"delete\"}")
+        assert s.cleanup.busy() && s.cleanup.letters.len() == 2
+        s.hear(.Event { topic: client.Topic.BulkProgress, payload: "{\"finished\":true,\"operation\":{\"id\":\"${run[11..run.len()]}\",\"status\":\"complete\",\"completed\":1,\"total\":1}}" }, mut d)
+        // One of two was not the same any more: that is said.
+        assert !s.cleanup.busy() && s.cleanup.said != "" && s.cleanup.picked.len() == 0
+    }
+}
+test "a lost connection while the messages are named starts nothing and is not tried again by itself" {
+    provide { std.sys.Host } {
+        for k in 0..3 {
+            let d = desk_for_test()?
+            let s = State {}
+            sorted_mail(mut s, mut d)
+            s.on(.Cleanup(.SelectAction("delete-from-server")), mut d)
+            s.on(.Cleanup(.Delete), mut d)
+            s.hear(.Layer(.Chose { key: "people:clean-delete", id: "confirm" }), mut d)
+            let tag = tag_of(d, client.Method.LOAD_EMAIL_CACHE_BY_UIDS)
+            d.orders = []
+            failed(mut s, mut d, tag, dropped(k))
+            assert d.orders.len() == 0 && s.cleanup.said != "" && !s.cleanup.busy() && s.cleanup.selected(d).len() == 1
+        }
+    }
+}
+test "a start whose answer is lost is looked up, never sent again, and fenced when the daemon never saw it" {
+    provide { std.sys.Host } {
+        for k in 0..3 {
+            let d = desk_for_test()?
+            let s = State {}
+            sorted_mail(mut s, mut d)
+            let run = on_its_way(mut s, mut d)
+            assert times(calls(mut d), "bulk.start") == 1
+            failed(mut s, mut d, run, dropped(k))
+            assert s.cleanup.busy() && s.cleanup.picked.len() == 1
+            s.hear(.After { tag: "clean.poll" }, mut d)
+            let first = calls(mut d)
+            assert times(first, "bulk.start") == 0 && times(first, "bulk.status") == 1 && !first[0].contains("fenceUnstarted")
+            answered(mut s, mut d, "$run?", "{\"active\":null,\"admission\":null,\"pending\":null}")
+            s.hear(.After { tag: "clean.poll" }, mut d)
+            assert calls(mut d)[0].contains("\"fenceUnstarted\":true")
+            answered(mut s, mut d, "$run?", "{\"active\":null,\"admission\":{\"operationId\":\"${run[11..run.len()]}\",\"state\":\"fenced\"}}")
+            // Nothing was done: that is said, and what was picked stays.
+            assert !s.cleanup.busy() && s.cleanup.said != "" && s.cleanup.picked.len() == 1 && times(calls(mut d), "bulk.start") == 0
+        }
+    }
+}
+test "saying no to the question deletes nothing" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        sorted_mail(mut s, mut d)
+        s.on(.Cleanup(.SelectAll), mut d)
+        s.on(.Cleanup(.Delete), mut d)
+        d.orders = []
+        s.hear(.Layer(.Chose { key: "people:clean-delete", id: "cancel" }), mut d)
+        assert d.orders.len() == 0
+        assert sender_of("Ann B <ann@example.com>") == "Ann B" && sender_of("ann@example.com") == "ann"
+    }
+}
+test "the page sorts the mail once by itself when nothing is sorted, and asks nothing while it is not shown" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.premium = true
+        let s = State {}
+        s.hear(.Fresh, mut d)
+        s.hear(.Said(.MailChanged), mut d)
+        assert times(calls(mut d), "classification.summary") == 0
+        s.hear(.Said(.PageShown { page: "cleanup", spot: "" }), mut d)
+        d.orders = []
+        answered(mut s, mut d, "clean.status.1", "{\"status\":\"Idle\"}")
+        answered(mut s, mut d, "clean.summary.1", "{\"total\":0}")
+        assert times(calls(mut d), "classification.run") == 1
+        answered(mut s, mut d, "clean.status.1", "{\"status\":\"Complete\"}")
+        answered(mut s, mut d, "clean.summary.2", "{\"total\":0}")
+        assert times(calls(mut d), "classification.run") == 0
+        s.hear(.Said(.PageShown { page: "", spot: "" }), mut d)
+        s.hear(.After { tag: "clean.poll" }, mut d)
+        assert d.orders.len() == 0
+    }
+}
+test "another category is kept and learnt from" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        sorted_mail(mut s, mut d)
+        s.on(.Cleanup(.CategoryOf { id: "<a@x>", at: ui.key("x") }), mut d)
+        d.orders = []
+        s.hear(.Layer(.Chose { key: "people:clean-category", id: "work" }), mut d)
+        let asked = calls(mut d)
+        assert times(asked, "classification.override") == 1 && times(asked, "learning.record_correction") == 1
+        assert asked[0].contains("\"category\":\"work\"") && asked[1].contains("\"originalCategory\":\"newsletter\"")
+    }
+}
+test "a mail is looked at on the page: from this device, else from the server, and its page can't call home" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        sorted_mail(mut s, mut d)
+        s.on(.Cleanup(.Open("<a@x>")), mut d)
+        let tag = tag_of(d, client.Method.MAILDIR_READ_LIGHT)
+        d.orders = []
+        answered(mut s, mut d, tag, "null")
+        let server = tag_of(d, client.Method.IMAP_GET_EMAIL_LIGHT)
+        assert server != ""
+        answered(mut s, mut d, server, "{\"subject\":\"Hi\",\"from\":{\"name\":\"Ann\",\"address\":\"ann@example.com\"},\"html\":\"<p>Hi</p>\"}")
+        let .Some(o) = s.cleanup.open else { assert false; return }
+        assert !o.reading && o.from == "Ann <ann@example.com>"
+        assert preview_page(o.html).contains("default-src 'none'")
+        s.on(.Cleanup(.Back), mut d)
+        assert s.cleanup.open is .None
+    }
+}

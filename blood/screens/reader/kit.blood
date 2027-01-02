@@ -1,0 +1,91 @@
+/// The small parts this screen draws its own: something to press with its own inside, text and icons in it.
+namespace reader
+
+fn box(w: ui.Sizing, h: ui.Sizing) -> ui.Box { ui.Box { w, h } }
+fn insets(l: f32, t: f32, r: f32, b: f32) -> ui.Insets { ui.Insets { left: l, top: t, right: r, bottom: b } }
+
+/// How something to press looks.
+@derive(Copy)
+struct Face { bg: Option<u32> = .None, hover: Option<u32> = .None, edge: Option<u32> = .None, corner: f32 = looks.CORNER, pad: ui.Insets = ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, dim: f32 = 1.0 }
+fn Face.style(f: Face, mut v: ui.View<Msg>) -> ui.StyleId {
+    let bg: Option<ui.Color> = if f.bg is .Some(rgb) { looks.paint(rgb) } else { .Some(ui.Color.clear()) }
+    v.style(ui.Style {
+        bg, hover_bg: if f.hover is .Some(rgb) { looks.paint(rgb) } else { bg }, radius: f.corner, pad: f.pad, opacity: f.dim
+        border_w: if f.edge is .None { 0.0 } else { 1.0 }, border: if f.edge is .Some(rgb) { looks.paint(rgb) } else { .None }
+    })
+}
+/// A row that is pressed as one thing, with its name for a screen reader.
+fn tap(mut v: ui.View<Msg>, key: str, b: ui.Box, f: Face, name: str, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let style = f.style(mut v)
+    v.row(key, ui.Box { align: .Center, style, ..b }) { mut v => body(mut v) }
+    v.on_click(move msg)
+    v.describe_label(name)
+}
+/// Right after the row of a file: it can be pulled out of the window. Blood gives a node that can be dragged no click
+/// with the pointer, so one let go where it was pressed is sent from here.
+fn file_pulls(mut v: ui.View<Msg>, serial: u64, at: u64, first: FileDo) {
+    v.on_drag(|e| {
+        let far = e.dx.abs() > 4.0 || e.dy.abs() > 4.0
+        match e.kind {
+            .Start => .Some(.FileDrag { serial, at, on: false })
+            .Move => if far { .Some(.FileDrag { serial, at, on: true }) } else { .None }
+            .End => if far { .Some(.FileDrag { serial, at, on: false }) } else { .Some(.File { serial, at, what: first }) }
+            .Cancel => .Some(.FileDrag { serial, at, on: false })
+        }
+    })
+}
+/// A line of text; `hover` is its color while the pointer is on what it is in.
+fn line_of(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, hover: u32, size: f32, line: f32, weight: u8, w: ui.Sizing = .Hug) {
+    let style = v.style(ui.Style { color: looks.paint(rgb), hover_color: looks.paint(hover), inherit_hover: true, font: ui.Font { face: weight, explicit_face: true, size_pt: size }, pad: controls.raised(size, line) })
+    v.text_box(key, controls.flat(text), w, looks.pt(line), style)
+}
+fn icon_of(mut v: ui.View<Msg>, key: str, code: str, size: f32, rgb: u32, hover: u32) {
+    let style = v.style(ui.Style { color: looks.paint(rgb), hover_color: looks.paint(hover), inherit_hover: true, font: ui.Font { face: looks.ICON, explicit_face: true, size_pt: size, align: .Center } })
+    v.text_box(key, code, looks.pt(size), looks.pt(size), style)
+    v.decorative()
+}
+/// An icon alone that is pressed, `pad` of room around it.
+fn icon_tap(mut v: ui.View<Msg>, key: str, code: str, size: f32, pad: f32, rgb: u32, hover: u32, name: str, move msg: Msg, more: |mut ui.View<Msg>, ui.Id| -> ()) {
+    let side = size + 2.0 * pad
+    let id = v.scope_id().child(key)
+    tap(mut v, key, ui.Box { w: looks.pt(side), h: looks.pt(side), justify: .Center }, Face {}, name, move msg) { mut v => icon_of(mut v, "icon", code, size, rgb, hover) }
+    more(mut v, id)
+}
+fn wide(mut v: ui.View<Msg>, text: str, size: f32, weight: u8) -> f32 { v.measure_text(text, ui.Font { face: weight, explicit_face: true, size_pt: size }) }
+/// Puts things of these widths in lines, as `flex-wrap` does.
+pub fn broken(widths: Vec<f32>, room: f32, gap: f32) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = [[]]
+    let used: f32 = 0.0
+    for k in 0..widths.len() {
+        if used > 0.0 && used + gap + widths[k] > room + 0.5 { out.push([]); used = 0.0 }
+        used += widths[k] + if used > 0.0 { gap } else { 0.0 }
+        out[out.len() - 1].push(k)
+    }
+    out
+}
+/// A heading whose lines are about as long as each other, as `text-wrap: balance` has them.
+fn heading(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, line: f32, room: f32) {
+    let words = text.split_whitespace()
+    let widths: Vec<f32> = words.map(|one| wide(mut v, one, size, looks.SUBJECT))
+    let space = wide(mut v, "a a", size, looks.SUBJECT) - wide(mut v, "aa", size, looks.SUBJECT)
+    let n = lines_in(widths, space, room)
+    let (low, high) = (0.0f32, room)
+    if n > 1 && n < 7 { for w in widths { low = std.num.max(low, w) }; for _ in 0..10u64 { let half = (low + high) / 2.0; if lines_in(widths, space, half) > n { low = half } else { high = half } } }
+    v.col(key, ui.Box { w: .Fill, max_w: high + 1.0 }) { mut v => controls.text_block(mut v, "text", text, rgb, size, line, looks.SUBJECT) }
+}
+fn lines_in(widths: Vec<f32>, space: f32, room: f32) -> u64 {
+    let n: u64 = 1
+    let used: f32 = 0.0
+    for w in widths { if used > 0.0 && used + space + w > room { n += 1; used = w } else { used += w + if used > 0.0 { space } else { 0.0 } } }
+    n
+}
+/// A tooltip on what was drawn just before.
+fn hint(mut v: ui.View<Msg>, d: frame.Desk, id: ui.Id, text: str) { layers.tip(mut v, d.over, id, text, |move a| -> Msg { .Layer(a) }) }
+fn gap_w(mut v: ui.View<Msg>, key: str, w: f32) { v.rect(key, ui.Box { w: looks.pt(w), h: looks.pt(1.0) }) }
+fn gap_h(mut v: ui.View<Msg>, key: str, h: f32) { v.rect(key, ui.Box { w: .Fill, h: looks.pt(h) }) }
+fn hair(mut v: ui.View<Msg>, key: str, rgb: u32) { let style = v.style(ui.Style { bg: looks.paint(rgb) }); v.rect(key, ui.Box { w: .Fill, h: looks.pt(1.0), style }) }
+
+/// Lines of text, each in the middle.
+fn middle(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, line: f32) {
+    controls.text_block(mut v, key, text, rgb, size, line, looks.REGULAR, .Center)
+}

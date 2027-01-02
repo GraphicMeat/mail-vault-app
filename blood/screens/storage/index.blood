@@ -1,0 +1,177 @@
+/// Settings > Storage > Search index: what it holds, how far it is, and building or deleting it.
+namespace storage
+
+@derive(Eq, Show)
+pub enum IndexMsg { Bodies, Attachments, Images, Speed(ui.Id), Upgrade, Rebuild, AskDelete }
+
+pub struct Index {
+    info: std.json.Value = .Null
+    /// The key of the last failure.
+    error: str = ""
+    rebuilding: bool = false
+    deleting: bool = false
+    was_on: bool = true
+    /// Counts what came meanwhile: an older answer never replaces a newer event.
+    seq: u64 = 0
+}
+pub fn index_on(d: frame.Desk) -> bool { d.flag("searchIndexEnabled", true) }
+fn healthy(info: std.json.Value) -> bool { is(info, "available") && text_of(info, "state") != "error" && text_of(info, "errorKey") == "" && text_of(info, "error") == "" }
+
+fn State.load_index(mut s: State, mut d: frame.Desk) {
+    s.index.seq += 1
+    d.call(.Storage, "index.status.${s.index.seq}", client.Method.SEARCH_INDEX_STATUS, "{}")
+}
+fn State.on_index(mut s: State, move m: IndexMsg, mut d: frame.Desk) {
+    match move m {
+        .Bodies => d.set(.Storage, "searchIndexBodies", jbool(!d.flag("searchIndexBodies", true)))
+        .Attachments => d.set(.Storage, "searchIndexAttachments", jbool(!d.flag("searchIndexAttachments", true)))
+        .Images => d.set(.Storage, "searchIndexImageText", jbool(!d.flag("searchIndexImageText", true)))
+        .Speed(id) => {
+            let of: Vec<layers.Choice> = []
+            for n in 1..6u64 { of.push(layers.Choice { id: "$n", label: "$n" }) }
+            d.open("storage:speed", d.words.t("settings.searchIndex.concurrency"), .Node(id), .Select { of: move of, chosen: speed_of(d) })
+        }
+        .Upgrade => d.say(.Premium { feature: "search" })
+        .Rebuild => {
+            if s.index.rebuilding { return }
+            s.index.rebuilding = true; s.index.error = ""; s.index.seq += 1
+            if !index_on(d) { d.set(.Storage, "searchIndexEnabled", jbool(true)) }
+            d.call(.Storage, "index.rebuild", client.Method.SEARCH_INDEX_REBUILD, "{}")
+        }
+        .AskDelete => {
+            let w = d.words.clone()
+            let text = w.tv("settings.searchIndex.deleteConfirmBody", [("size", .Text(w.bytes(size_of(s.index.info, "sizeBytes"))))])
+            d.dialog(layers.confirm("storage:index", w.t("settings.searchIndex.deleteConfirmTitle"), text, w.t("settings.searchIndex.deleteConfirm"), w.t("common.cancel"), true))
+        }
+    }
+}
+fn speed_of(d: frame.Desk) -> str { if d.premium { "${d.number("searchMailboxConcurrency", 3.0).round().to_u64()}" } else { "1" } }
+
+/// The dialog is gone at once: the daemon may first finish a part that takes minutes.
+fn State.delete_index(mut s: State, mut d: frame.Desk) {
+    d.shut("storage:index")
+    if s.index.deleting { return }
+    s.index.deleting = true; s.index.error = ""; s.index.seq += 1
+    s.index.was_on = index_on(d)
+    d.set(.Storage, "searchIndexEnabled", jbool(false))
+    d.call(.Storage, "index.destroy", client.Method.SEARCH_INDEX_DESTROY, "{}")
+}
+fn State.answer_index(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match tag {
+        "index.rebuild" => {
+            s.index.rebuilding = false
+            match move r {
+                .Ok(text) => { let v = parse(text); if at(v, "ok").as_bool() == .Some(false) { s.index.error = reason(v, "searchIndex.recoveryFailed") } }
+                .Err(e) => s.index.error = failed(d, e)
+            }
+            s.load_index(mut d)
+        }
+        "index.destroy" => {
+            s.index.deleting = false
+            match move r {
+                .Ok(text) => {
+                    let v = parse(text)
+                    if !is(v, "ok") {
+                        if text_of(v, "error") == "searchIndex.busy" { d.set(.Storage, "searchIndexEnabled", jbool(s.index.was_on)) }
+                        s.index.error = reason(v, "searchIndex.destroyFailed")
+                    }
+                }
+                .Err(e) => { d.set(.Storage, "searchIndexEnabled", jbool(s.index.was_on)); s.index.error = failed(d, e) }
+            }
+            s.load_index(mut d)
+        }
+        _ => if tag == "index.status.${s.index.seq}" && move r is .Ok(text) { s.index.info = parse(text) }
+    }
+}
+fn reason(v: std.json.Value, otherwise: str) -> str { let e = text_of(v, "error"); if e == "" { otherwise.clone() } else { e } }
+/// `search-index-progress`.
+fn State.index_told(mut s: State, p: std.json.Value) {
+    s.index.seq += 1
+    s.index.info = p.clone()
+    if healthy(p) { s.index.error = "" }
+}
+
+// ---- Drawing ----
+
+/// A hint in which the word Premium leads to it. Too long for its line it is plain text over several.
+fn premium_hint(mut v: ui.View<Msg>, d: frame.Desk, key: str, room: f32, move msg: Msg) {
+    let c = d.c
+    let whole = d.words.tv(key, [("premium", .Text("\u{1}"))])
+    let name = d.words.t("common.premium")
+    let .Some(i) = place_of(whole, "\u{1}") else { para(mut v, "note", whole, c.muted, 12.0); return }
+    let (before, after) = (whole[..i].clone(), tail(whole, i + 1))
+    let font = ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 12.0 }
+    if v.measure_text("$before$name$after", font) > room { para(mut v, "note", "$before$name$after", c.muted, 12.0); return }
+    v.row("note", ui.Box {}) { mut v =>
+        if before != "" { line(mut v, "before", before, c.muted, 12.0) }
+        word_link(mut v, "premium", name, c.accent, 12.0, move msg)
+        if after != "" { line(mut v, "after", after, c.muted, 12.0) }
+    }
+}
+fn index_switch(mut v: ui.View<Msg>, d: frame.Desk, key: str, name: str, hint: str, linked: bool, on: bool, off: bool, move msg: Msg) {
+    let c = d.c
+    let room = page_w(d) - 42.0 - 24.0 - 16.0 - 44.0
+    inset(mut v, c, key, 16.0) { mut v =>
+        v.col("copy", ui.Box {}) { mut v =>
+            para(mut v, "label", d.words.t(name), c.ink, 14.0)
+            if linked { premium_hint(mut v, d, hint, room, .Index(.Upgrade)) } else { para(mut v, "note", d.words.t(hint), c.muted, 12.0) }
+        }
+        toggle(mut v, c, "switch", d.words.t(name), on && !off, c.bg, msg.clone(), off)
+    }
+}
+fn index_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let on = index_on(d)
+    card(mut v, c, "index", looks.ICON_SEARCH, w.t("settings.searchIndex.title"), 16.0) { mut v =>
+        para(mut v, "about", w.t("settings.searchIndex.description"), c.muted, 14.0)
+        index_switch(mut v, d, "bodies", "settings.searchIndex.bodies", "settings.searchIndex.bodiesHint", false, d.flag("searchIndexBodies", true), !on, .Index(.Bodies))
+        index_switch(mut v, d, "attachments", "settings.searchIndex.attachments", "settings.searchIndex.attachmentsHint", true, d.flag("searchIndexAttachments", true), !on, .Index(.Attachments))
+        index_switch(mut v, d, "images", "settings.searchIndex.imageText", "settings.searchIndex.imageTextHint", true, d.flag("searchIndexImageText", true), !on, .Index(.Images))
+        inset(mut v, c, "speed", 16.0) { mut v =>
+            v.col("copy", ui.Box {}) { mut v =>
+                para(mut v, "label", w.t("settings.searchIndex.concurrency"), c.ink, 14.0)
+                premium_hint(mut v, d, if d.premium { "settings.searchIndex.concurrencyHint" } else { "settings.searchIndex.concurrencyFree" }, page_w(d) - 42.0 - 24.0 - 72.0, .Index(.Upgrade))
+            }
+            v.row("acts", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                select_with(mut v, c, "count", w.t("settings.searchIndex.concurrency"), speed_of(d), c.surface, { id => .Index(.Speed(id)) }, Sel { off: !d.premium, ground: c.bg })
+                if !d.premium { btn(mut v, c, "upgrade", w.t("search.fallback.upgrade"), .Primary, c.bg, .Index(.Upgrade)) }
+            }
+        }
+        state_row(mut v, s, d, on)
+        if s.index.error != "" { says(mut v, c, "error", told(d, s.index.error), .Bad, 12.0, 0.0) }
+    }
+}
+fn state_row(mut v: ui.View<Msg>, s: State, d: frame.Desk, on: bool) {
+    let c = d.c
+    let w = d.words
+    let info = s.index.info
+    let why = if text_of(info, "errorKey") != "" { text_of(info, "errorKey") } else { text_of(info, "error") }
+    let bad = why != "" || text_of(info, "state") == "error"
+    let build = w.t(if on { "settings.searchIndex.rebuild" } else { "settings.searchIndex.build" })
+    inset(mut v, c, "state", 16.0) { mut v =>
+        v.col("copy", ui.Box {}) { mut v =>
+            if !on && !bad { para(mut v, "off", w.t("settings.searchIndex.off"), c.muted, 12.0) }
+            else if is(info, "available") && !bad {
+                para(mut v, "label", w.tv("settings.searchIndex.status", [("indexed", .Text(count_text(d, num_of(info, "indexed")))), ("total", .Text(count_text(d, num_of(info, "total")))), ("size", .Text(w.bytes(size_of(info, "sizeBytes"))))]), c.ink, 14.0)
+                if text_of(info, "state") == "indexing" {
+                    let total = num_of(info, "total")
+                    let part = if total > 0.0 { (100.0 * num_of(info, "indexed") / total).floor() / 100.0 } else { 0.0 }
+                    para(mut v, "note", w.t("settings.searchIndex.indexing"), c.muted, 12.0)
+                    v.rect("gap", ui.Box { h: looks.pt(8.0) })
+                    let font = ui.Font { face: looks.MEDIUM, explicit_face: true, size_pt: 14.0 }
+                    let acts = v.measure_text(build, font) + 26.0 + 8.0 + v.measure_text(w.t("settings.searchIndex.delete"), font) + 24.0
+                    bar(mut v, c, "bar", w.t("settings.searchIndex.indexing"), part.to_f32(), page_w(d) - 42.0 - 24.0 - 16.0 - acts, c.ring)
+                }
+            } else if !info.is_null() {
+                let text = if why != "" { told(d, why) } else if text_of(info, "state") == "starting" { w.t("settings.searchIndex.starting") } else if bad { w.t("searchIndex.recoveryFailed") } else { w.t("settings.searchIndex.recovering") }
+                let more = text_of(info, "errorDetail")
+                para(mut v, "note", if more != "" && more != text && more != why { "$text $more" } else { text }, c.muted, 12.0)
+            }
+        }
+        v.row("acts", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            btn(mut v, c, "build", build, .Secondary, c.bg, .Index(.Rebuild))
+            btn_with(mut v, c, "delete", w.t("settings.searchIndex.delete"), .DangerTint, c.bg, .Index(.AskDelete), Btn { high: 34.0 })
+        }
+    }
+}

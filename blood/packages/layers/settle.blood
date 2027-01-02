@@ -1,0 +1,127 @@
+/// The frame before a draw: everything gets its place, and what moves is moved.
+namespace layers
+
+// Today's measures, in points.
+const MENU_ROW: f32 = 37.0
+/// A line between groups with the room around it.
+const MENU_LINE: f32 = 9.0
+/// Border and padding of a menu above its first item, and of a list.
+const MENU_PAD: f32 = 5.0
+const LIST_PAD: f32 = 6.0
+const LIST_ROW: f32 = 35.5
+const LIST_NOTE: f32 = 18.0
+/// Between a menu and the button it belongs to, a list and its face, a tooltip and its control.
+const MENU_GAP: f32 = 4.0
+const LIST_GAP: f32 = 8.0
+const TIP_GAP: f32 = 0.0
+
+fn Open.pad(p: Open) -> f32 { if p.kind is .Menu { MENU_PAD } else { LIST_PAD } }
+fn Open.row_h(p: Open, level: u64, at: u64) -> f32 {
+    if p.kind is .Menu { return if at > 0 && p.level(level)[at].line { MENU_ROW + MENU_LINE } else { MENU_ROW } }
+    if p.of[at].note == "" { LIST_ROW } else { LIST_ROW + LIST_NOTE }
+}
+/// The height of all rows, and of those before the one that is marked, and of that one.
+fn Open.heights(p: Open, level: u64) -> (f32, f32, f32) {
+    let all = 0.0f32
+    let before = 0.0f32
+    let own = 0.0f32
+    let marked: Option<u64> = if level < p.path.len() { .Some(p.path[level]) } else { p.cur }
+    let of: Vec<u64> = if p.kind is .Menu { [] } else { p.shown() }
+    let n = if p.kind is .Menu { p.level(level).len() } else { of.len() }
+    for i in 0..n {
+        let h = p.row_h(level, if p.kind is .Menu { i } else { of[i] })
+        if marked == .Some(i) { before = all; own = h }
+        all += h
+    }
+    (all, before, own)
+}
+
+/// Call it right before each `draw`, with the window's scene: `over.settle(mut lw.session.scene)`.
+pub fn Over.settle<M>(mut o: Over, mut scene: ui.Scene<M>) {
+    let now = motions.now(scene)
+    let win = scene.vp()
+    o.calm = now.reduced
+    o.focused = scene.focused()
+    for b in mut o.boxes {
+        if b.back is .None { b.back = .Some(scene.focused()); b.since = now.ns }
+        b.rect = rect_of(scene, panel_id(b.dialog.key)) ?? ui.Rect.zero()
+        b.scrim.settle(now)
+        b.panel.settle(now)
+        motions.place(mut scene, base("layers.dialog.${b.dialog.key}").child("scrim"), b.scrim.pose())
+        let pose = b.panel.pose()
+        pose.opacity = pose.opacity.max(UNSEEN)
+        motions.place(mut scene, panel_id(b.dialog.key), pose)
+    }
+    for u in mut o.ups {
+        u.part.settle(now)
+        motions.place(mut scene, toast_id(u.toast), u.part.pose())
+    }
+    o.ups.retain(|u| u.part.there())
+    for p in mut o.pops { p.settle(mut scene, win, now.ns) }
+    for t in mut o.tips {
+        let from = rect_of(scene, t.id) ?? ui.Rect.zero()
+        // A press sends it away, and so does a pointer that took the focus there.
+        if scene.pressed() == t.id { o.hushed = t.id }
+        if t.by_keys && !scene.focus_visible() { o.hushed = t.id }
+        let size = rect_of(scene, base("layers.tip").child("at").child("panel"))
+        t.sized = size is .Some(_)
+        let r = size ?? ui.Rect.zero()
+        t.place = off(win, from, ui.Size { w: r.w, h: r.h }, TIP_GAP, true, true)
+    }
+    if !o.hushed.is_none() { o.tips.retain(|t| t.id != o.hushed) }
+}
+
+/// Where `id` stood in the last frame. Not `scene.rect_of`: while a `Runner` draws, that one looks the node up in an
+/// older drawing and does not find what is new.
+priv fn rect_of<M>(scene: ui.Scene<M>, id: ui.Id) -> Option<ui.Rect> {
+    if scene.slab.shown.find(id) is .Some(i) { .Some(scene.slab.shown.presented[i]) } else { .None }
+}
+
+priv fn Open.settle<M>(mut p: Open, mut scene: ui.Scene<M>, win: ui.Size, ns: u64) {
+    if p.back is .None { p.back = .Some(scene.focused()) }
+    match p.at {
+        .Node(id) => if rect_of(scene, id) is .Some(r) { p.from = r }
+        .Point { x, y } => p.from = ui.Rect { x, y, w: 0.0, h: 0.0 }
+    }
+    p.places.clear()
+    p.rects.clear()
+    p.sized = true
+    for level in 0..p.path.len() + 1 {
+        let drawn = rect_of(scene, p.panel(level))
+        if drawn is .None { p.sized = false }
+        let r = drawn ?? ui.Rect.zero()
+        p.rects.push(r)
+        let (rows, before, own) = p.heights(level)
+        let h = match p.kind { .Menu | .Select => rows + 2.0 * p.pad(), .Combo => p.combo_h(), _ => r.h }
+        let size = ui.Size { w: r.w, h }
+        let place = match p.kind {
+            .Menu => if level > 0 {
+                beside(win, rect_of(scene, p.row(level - 1, p.path[level - 1])) ?? p.from, size, MENU_PAD)
+            } else if p.at is .Point { x, y } { at_point(win, x, y, size) } else { off(win, p.from, size, MENU_GAP, false, false) }
+            .Select => off(win, p.from, size, LIST_GAP, false, false)
+            // Today it hangs from the text inside the face.
+            .Combo => off(win, ui.Rect { x: p.from.x + 9.0, y: p.from.y + 7.0, w: p.from.w - 18.0, h: p.from.h - 14.0 }, size, LIST_GAP, true, false)
+            _ => if p.at is .Point { x, y } { at_point(win, x, y, size) } else { off(win, p.from, size, LIST_GAP, true, false) }
+        }
+        p.places.push(place)
+        // The marked row comes into sight when the keys or the opening put the mark there.
+        if p.follow && own > 0.0 && level == p.path.len() {
+            let id = p.panel(level).child("rows")
+            let room = place.max_h - 2.0 * p.pad() - p.foot_h()
+            let y = scene.eph.scroll_of(id)
+            let to = if before < y { before } else if before + own > y + room { before + own - room } else { y }
+            if to != y { let _ = scene.eph.set_list_scroll(id, to, ns) }
+        }
+    }
+    p.follow = false
+}
+
+fn Open.foot_h(p: Open) -> f32 { if p.foot is .Some(_) { LIST_ROW } else { 0.0 } }
+fn Open.combo_h(p: Open) -> f32 {
+    let (rows, _, _) = p.heights(0)
+    (if rows > 0.0 { rows } else { LIST_ROW }) + p.foot_h() + 2.0 * LIST_PAD
+}
+
+fn toast_id(t: Toast) -> ui.Id {
+    base(if t.side is .Top { "layers.toasts.top" } else { "layers.toasts" }).child("slot.${t.key}").child("card")
+}

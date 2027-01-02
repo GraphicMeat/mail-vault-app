@@ -1,0 +1,131 @@
+/// Reminders of sent mail that nobody answered, over an inbox: `followUpStore.js`, `FollowUpPinnedRows.jsx`.
+/// They aren't rows of the list: what is done to mail never touches the sent copy through them.
+namespace maillist
+
+@derive(std.Json)
+pub struct Pin {
+    pub id: str
+    @std.Json(rename: "accountId") pub account: str
+    pub subject: Option<str>
+    pub recipients: Option<str>
+    @std.Json(rename: "sentAt") pub sent: Option<i64>
+    @std.Json(rename: "remindAt") pub due: i64
+    pub state: str
+    @std.Json(rename: "sentMailbox") pub mailbox: Option<str>
+    @std.Json(rename: "sentUid") pub uid: Option<u64>
+    pub seen: Option<bool>
+    pub announced: Option<bool>
+}
+pub struct Pins {
+    pub all: Vec<Pin> = []
+    /// Dismissed and not answered yet: hidden.
+    going: Vec<str> = []
+    /// Opened here; the daemon's older list doesn't make it unread again.
+    seen: Vec<str> = []
+    told: Vec<str> = []
+    pub calls: Vec<Call> = []
+}
+pub fn Pins.ask(mut p: Pins) { p.calls.push(Call { tag: "list", method: client.Method.FOLLOW_UP_LIST, params: "{}" }) }
+/// True when something the person asked didn't happen.
+pub fn Pins.hear(mut p: Pins, tag: str, result: Result<str, client.CallError>) -> bool {
+    if tag == "list" { if result is .Ok(text) { p.all = std.json.decode<Vec<Pin>>(text) ?? p.all.clone() }; return false }
+    if !tag.starts_with("gone:") { return false }
+    let id = tag[5..tag.len()].clone()
+    p.going.retain { x => x != id }
+    if result is .Ok(_) { p.all.retain { x => x.id != id }; return false }
+    // Whether it is gone the daemon says; until then it stands there again.
+    p.ask()
+    true
+}
+pub fn Pins.event(mut p: Pins, payload: str) {
+    let v = std.json.Value.parse(payload) ?? .Null
+    let (id, state) = (word_in(v, "id"), word_in(v, "state"))
+    // Where its sent copy lies only the list says.
+    if state == "due" { p.ask(); return }
+    if state != "waiting" { p.all.retain { x => x.id != id } }
+}
+pub fn Pins.dismiss(mut p: Pins, id: str, read_only: bool) {
+    if read_only || p.going.contains(id) { return }
+    p.going.push(id.clone())
+    p.calls.push(Call { tag: "gone:$id", method: client.Method.FOLLOW_UP_DISMISS, params: "{\"id\":${js(id)}}" })
+}
+/// The sent mail a due reminder points at is gone from where it was: the reminder ends, once the server said so.
+pub fn Pins.ended(mut p: Pins, names: [str]) { for x in p.all.clone() { if x.state == "due" && among(names, x.place()) { p.dismiss(x.id, false) } } }
+fn Pins.names(p: Pins) -> Vec<str> { [x.place() for x in p.all if x.state == "due"] }
+fn Pin.place(x: Pin) -> str { "${x.account}:${x.mailbox.clone() ?? ""}:${x.uid ?? 0}" }
+fn Pins.unread(p: Pins, x: Pin) -> bool { !(x.seen ?? false) && !p.seen.contains(x.id) }
+
+/// Those over this place, the newest first: an inbox its own, All Inboxes those of the accounts shown.
+pub fn State.pinned(s: State, d: frame.Desk) -> Vec<Pin> {
+    if s.pins.all.is_empty() { return [] }
+    let of: Vec<str> = match d.place { .AllInboxes => in_scope(d, ""), .Group { id } => in_scope(d, id), .Folder { account, mailbox } => if mailbox == "INBOX" { [account.clone()] } else { [] }, _ => [] }
+    let out: Vec<Pin> = [x.clone() for x in s.pins.all if x.state == "due" && x.uid is .Some(_) && !(x.mailbox.clone() ?? "").is_empty() && of.contains(x.account) && !s.pins.going.contains(x.id)]
+    out.sort_by_key(|x| -x.due)
+    out
+}
+fn pin_high(d: frame.Desk) -> f32 { if d.text("listDensity", "comfortable") == "compact" { 44.0 } else { 52.0 } }
+pub fn State.pins_high(s: State, d: frame.Desk) -> f32 { let n = s.pinned(d).len() + s.noted(d).len(); if n == 0 { 0.0 } else { n.to_f32() * pin_high(d) } }
+
+fn State.open_pin(mut s: State, id: str, mut d: frame.Desk) {
+    for x in s.pins.all.clone() {
+        if x.id != id { continue }
+        s.open_mail(frame.Key { account: x.account.clone(), mailbox: x.mailbox.clone() ?? "", uid: x.uid ?? 0 }, mut d)
+        if d.read_only || !s.pins.unread(x) { return }
+        s.pins.seen.push(id.clone())
+        s.pins.calls.push(Call { tag: "seen", method: client.Method.FOLLOW_UP_MARK_SEEN, params: "{\"id\":${js(id)},\"seen\":true}" })
+    }
+}
+/// One message of the system for each that is due, once ever: the daemon remembers it.
+fn State.announce(mut s: State, mut d: frame.Desk) {
+    if d.read_only { return }
+    let w = d.words
+    for x in s.pins.all.clone() {
+        if x.state != "due" || x.uid is .None || (x.announced ?? false) || s.pins.told.contains(x.id) { continue }
+        s.pins.told.push(x.id.clone())
+        let quiet = d.private_mode || !((d.pref("notificationSettings").get("showPreview") ?? .Null).as_bool() ?? true)
+        let subject = x.subject.clone() ?? ""
+        if subject.is_empty() { subject = w.t("common.noSubject") }
+        let text = if quiet { w.t("followUp.notifyBodyPrivate") } else { w.tv("followUp.notifyBody", [("subject", .Text(subject)), ("recipients", .Text(x.recipients.clone() ?? ""))]) }
+        d.orders.push(.NotifyOf { account: x.account.clone(), notice: frame.Notice { title: w.t("followUp.notifyTitle"), text, tag: "list:pin:${x.id}", mail: true } })
+        s.pins.calls.push(Call { tag: "told", method: client.Method.FOLLOW_UP_MARK_ANNOUNCED, params: "{\"id\":${js(x.id)}}" })
+    }
+}
+
+fn pin_date(d: frame.Desk, ms: i64) -> str { d.words.email_date(words.When { at: floor_div(ms, 1000), offset: d.now.offset }, d.now, date_prefs(d)) }
+/// One line over the list that isn't mail of it.
+struct PinRow { key: str, icon: str, who: str, when: str, subject: str, unread: bool, open: bool, off: str, label: str }
+fn pin_row(mut v: ui.View<Msg>, d: frame.Desk, x: PinRow, move press: Msg, move off: Msg) {
+    let c = d.c
+    let style = v.style(ui.Style { bg: looks.paint(if x.open { c.tint } else { c.list }), hover_bg: looks.paint(if x.open { c.tint } else { c.hover }) })
+    let face = if x.unread { looks.SEMIBOLD } else { looks.REGULAR }
+    v.col(x.key, ui.Box { h: looks.pt(pin_high(d)) }) { mut v =>
+        v.row("row", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, pad: side(16.0, 16.0), style }) { mut v =>
+            looks.icon(mut v, "i", x.icon, 14.0, if x.unread { c.accent } else { c.muted })
+            v.col("words", ui.Box { w: .Fill }) { mut v =>
+                v.row("one", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    controls.text_line(mut v, "to", x.who, c.ink, 12.0, 16.0, face, .Fill)
+                    controls.text_line(mut v, "when", x.when, c.muted, 12.0, 16.0, looks.REGULAR)
+                }
+                controls.text_line(mut v, "subject", x.subject, c.ink, 14.0, 19.0, face, .Fill)
+            }
+            let small = v.style(ui.Style { radius: looks.CORNER_SMALL, hover_bg: looks.paint(c.line) })
+            v.row("off", ui.Box { w: looks.pt(22.0), h: looks.pt(22.0), align: .Center, justify: .Center, style: small }) { mut v => looks.icon(mut v, "i", looks.ICON_X, 14.0, c.muted) }
+            v.on_click(move off)
+            v.describe_label(x.off)
+        }
+        v.on_click(move press)
+        v.describe_label(x.label)
+        rule(mut v, c, "line")
+    }
+}
+fn draw_pins(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let w = d.words
+    for x in s.pinned(d) {
+        let key = frame.Key { account: x.account.clone(), mailbox: x.mailbox.clone() ?? "", uid: x.uid ?? 0 }
+        let subject = x.subject.clone() ?? ""
+        if subject.is_empty() { subject = w.t("common.noSubject") }
+        let (who, shown) = (w.tv("followUp.to", [("recipients", .Text(d.veil(.Name, x.recipients.clone() ?? "")))]), d.veil(.Text, subject))
+        let label = "${w.tv("followUp.rowTitle", [("date", .Text(if x.sent is .Some(at) { pin_date(d, at) } else { "" }))])}, $who, $shown"
+        pin_row(mut v, d, PinRow { key: "pin ${x.id}", icon: looks.ICON_BELL, who, when: pin_date(d, x.due), subject: shown, unread: s.pins.unread(x), open: if d.mail is .Some(k) { k == key } else { false }, off: w.t("followUp.dismiss"), label }, .Pin { id: x.id.clone() }, .Unpin { id: x.id.clone() })
+    }
+}

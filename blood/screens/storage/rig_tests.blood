@@ -1,0 +1,31 @@
+/// What the tests share: a desk, what was ordered of it, and the three ways a connection is lost.
+namespace storage
+
+fn desk_for_test() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let here = if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }
+    let d = frame.desk(words.Words.load(here, .En, "en-GB")?)
+    d.connected = true; d.read_only = false; d.premium = true
+    d.now = words.When { at: 1799056800, offset: 0 }
+    d.accounts = [frame.Account { id: "a1", email: "ana@example.com", name: "Ana" }, frame.Account { id: "b2", email: "ben@example.com", name: "Ben" }]
+    d
+}
+/// The params of each call of `method` that is waiting.
+fn sent(d: frame.Desk, method: client.Method) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in d.orders { if o is .Call { method: m, params, .. } { if m.name() == method.name() { out.push(params.clone()) } } }
+    out
+}
+fn calls_of(d: frame.Desk) -> u64 { let n = 0u64; for o in d.orders { if o is .Call { .. } { n += 1 } }; n }
+fn tag_of(d: frame.Desk, method: client.Method) -> str {
+    for o in d.orders { if o is .Call { method: m, tag, .. } { if m.name() == method.name() { return tag.clone() } } }
+    "nothing of ${method.name()}"
+}
+fn said(d: frame.Desk, what: frame.Say) -> bool { for o in d.orders { if o is .Say(x) { if x == what { return true } } }; false }
+fn asked(d: frame.Desk, key: str) -> bool { for o in d.orders { if o is .Ask(q) { if q.key == key { return true } } }; false }
+fn shut(d: frame.Desk, key: str) -> bool { for o in d.orders { if o is .Shut { key: k } { if k == key { return true } } }; false }
+fn ok(mut s: State, mut d: frame.Desk, tag: str, text: str) { d.orders = []; s.hear(.Answer { tag: tag.clone(), result: .Ok(text.clone()) }, mut d) }
+fn bad(mut s: State, mut d: frame.Desk, tag: str, e: client.CallError) { d.orders = []; s.hear(.Answer { tag: tag.clone(), result: .Err(e.clone()) }, mut d) }
+fn yes(mut s: State, mut d: frame.Desk, key: str) { d.orders = []; s.hear(.Layer(.Chose { key: key.clone(), id: "confirm" }), mut d) }
+/// Before the call went out, while it was out, and no answer in its time.
+fn dropped(k: u64) -> client.CallError { match k { 0 => .Unavailable { why: .Closed }, 1 => .Lost, _ => .TimedOut { secs: 60 } } }
+const UNKNOWN: str = "Unknown: "

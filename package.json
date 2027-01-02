@@ -13,6 +13,7 @@
     "preview:desktop": "node scripts/build-native-aria.mjs desktop",
     "preview:phone": "node scripts/build-native-aria.mjs mobile",
     "check:ui": "node tests/ui/check.mjs && node --test tests/ui/guard.check.mjs && npm run check:aria-sharing",
+    "blood:words": "node blood/packages/words/gen/copy.mjs . && node blood/packages/words/gen/oracle.mjs .",
     "ui:sync": "node tests/ui/check.mjs --sync",
     "test:ui": "npm run check:ui && node scripts/run-all.mjs tests/e2e/desktop-workspace.mjs tests/e2e/phone-storage.mjs tests/e2e/phone-sidebar.mjs tests/e2e/phone-search.mjs tests/e2e/phone-compose-focus.mjs tests/e2e/phone-timeline.mjs tests/e2e/phone-thread.mjs tests/e2e/phone-perf.mjs tests/e2e/phone-lessons.mjs tests/e2e/phone-subscribe.mjs tests/e2e/social-card.mjs tests/e2e/view-editor.mjs tests/ui/run.mjs",
     "test:ui:pages": "node scripts/run-all.mjs tests/e2e/desktop-workspace.mjs tests/e2e/phone-storage.mjs tests/e2e/phone-sidebar.mjs tests/e2e/phone-search.mjs tests/e2e/phone-compose-focus.mjs tests/e2e/phone-timeline.mjs tests/e2e/phone-thread.mjs tests/e2e/phone-perf.mjs tests/e2e/phone-lessons.mjs tests/e2e/phone-subscribe.mjs tests/e2e/social-card.mjs tests/e2e/view-editor.mjs",

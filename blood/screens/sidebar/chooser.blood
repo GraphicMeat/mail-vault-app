@@ -1,0 +1,220 @@
+/// With Switcher, the accounts are one row; its menu lists All Inboxes, the groups and every account, with a field to find one.
+namespace sidebar
+
+const CHOOSER_W: f32 = 280.0
+const CHOOSER_H: f32 = 460.0
+const CHOOSER_PAD: f32 = 11.0
+/// What is left inside the menu's edge and air, and of it a line of the list, clear of its scroll bar.
+const INNER_W: f32 = CHOOSER_W - 2.0 * CHOOSER_PAD
+/// Beside the scroll bar, which lies over the list on a Mac.
+fn list_w(d: frame.Desk) -> f32 { INNER_W - d.bar() }
+/// How high an account is in the list: its name, under it the address, on two lines where it is `long`.
+pub fn seat_h(alone: bool, long: bool, mac: bool) -> f32 {
+    if alone { 46.0 } else if mac { if long { 61.0 } else { 48.0 } } else if long { 63.24 } else { 48.39 }
+}
+
+pub fn switcher_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout) {
+    let c = d.c
+    let group = open_group(d)
+    let unified = unified_open(d) is .Some(_)
+    let current = s.current(d)
+    let at = if unified { Option<u64>.None } else { account_at(d, current) }
+    let email = if at is .Some(i) { hidden(d, d.accounts[i].email) } else { "" }
+    let name = if !group.is_empty() { hidden(d, group) } else if unified { d.words.t("sidebar.allInboxes") }
+        else if at is .Some(i) { shown_name(d, d.accounts[i]) } else { d.words.t("sidebar.addAccount") }
+    let under = !email.is_empty() && name != email && !l.compact
+    let h: f32 = if l.compact { 34.0 } else { 48.0 }
+    let link = if unified { Link.Fine } else { s.health(d, current).link }
+    // All Inboxes says that one of its accounts can't be reached.
+    if unified { for i in shown_accounts(d) { if s.health(d, d.accounts[i].id).link == .Failed { link = .Failed } } }
+    v.col("switcher", ui.Box { h: pt(h), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+        let near = v.hover_within(v.scope_id().child("row")) || d.over.is_open("sidebar:switcher")
+        let box = v.style(ui.Style { radius: 8.0, border_w: 1.0, border: looks.paint(c.line), bg: if near { looks.paint(c.hover) } else { .None } })
+        v.stack("row", ui.Box { h: pt(h), style: box }) { mut v =>
+            // The menu begins where the row begins.
+            v.spacer("under", pt(CHOOSER_W), pt(h))
+            v.stack("hit", ui.Box { w: pt(231.0), h: pt(h) }) { mut v =>
+                v.describe_label(d.words.tv("sidebar.switchAccount", [("name", .Text(name.clone()))]))
+                v.on_click(.Switcher)
+                let side: f32 = if l.compact { 22.0 } else { 26.0 }
+                if unified { glyph(mut v, "i", looks.ICON_LAYERS, 9.0, (h - 18.0) / 2.0, 18.0, c.ink) }
+                else if at is .Some(i) { portrait(mut v, s, d, d.accounts[i], "face", 8.0, (h - side) / 2.0, side) }
+                else { glyph(mut v, "i", looks.ICON_PLUS, 10.0, (h - 17.0) / 2.0, 17.0, c.ink) }
+                let x: f32 = if unified { 37.0 } else { 18.0 + side }
+                let room = mark_room(link, !unified)
+                let unread = if unified { total_unread(s, d, if group.is_empty() { shown_accounts(d) } else { group_accounts(d, group) }) } else { s.loaded.counts.lookup(current) ?? 0 }
+                let wide = 197.0 - x - room - (if unread > 0 { 26.0 } else { 0.0 })
+                if under {
+                    word(mut v, "n", name, x, 6.1, wide, 18.9, 14.0, looks.MEDIUM, c.ink)
+                    word(mut v, "a", email, x, 27.0, wide, if s.mac { 14.0 } else { 14.85 }, 11.0, looks.REGULAR, c.muted)
+                } else { word(mut v, "n", name, x, (h - 19.0) / 2.0, wide, 18.9, 14.0, looks.MEDIUM, c.ink) }
+                if unread > 0 { ending(mut v, "u", capped(unread), 137.0 - room, (h - 19.0) / 2.0, 60.0, 18.0, 12.0, looks.MEDIUM_TAB, c.muted) }
+                health_mark(mut v, d, link, !unified, 197.0 - room + 10.0, h)
+                glyph(mut v, "c", looks.ICON_CHEVRON_DOWN, 207.0, (h - 15.0) / 2.0, 15.0, c.muted)
+            }
+            let twice = current.clone()
+            let opens = !unified && at is .Some(_)
+            v.on_input_masked(ui.InputMask.of(.Down)) { move e => if e.kind is .Down { button: .Left, clicks: 2 } { if opens { return .Send(.AccountInbox { id: twice.clone() }) } }; .Pass }
+            if !unified { backup_badge(mut v, d, current, h, if l.compact { 22.0 } else { 26.0 }, if near { c.hover } else { c.surface }, 225.0) }
+        }
+    }
+    if !unified { draw_notice(s, mut v, d, l, current) }
+}
+
+// ---- The menu ----
+
+/// One thing to pick in the menu.
+@derive(Eq, Show)
+pub enum Seat {
+    All
+    Group { name: str, shut: bool }
+    Person { at: u64 }
+}
+
+/// What the menu lists for what is typed: shut groups open while something is looked for.
+pub fn seats(s: State, d: frame.Desk) -> Vec<Seat> {
+    let wanted = std.text.lower(s.find_account.trim())
+    let out: Vec<Seat> = []
+    if shown_accounts(d).len() >= 2 && std.text.lower(d.words.t("sidebar.allInboxes")).contains(wanted) { out.push(.All) }
+    let closed = flags_by(d.pref("collapsedAccountGroups"))
+    for part in sections(d.accounts, shown_accounts(d), words_by(d.pref("accountGroups"))) {
+        let fits: Vec<u64> = []
+        for i in part.of { if std.text.lower("${account_name(d, d.accounts[i])} ${d.accounts[i].email}").contains(wanted) { fits.push(i) } }
+        if fits.is_empty() { continue }
+        let shut = wanted.is_empty() && !part.name.is_empty() && (closed.lookup(part.name) ?? false)
+        if !part.name.is_empty() { out.push(.Group { name: part.name.clone(), shut }) }
+        if !shut { for i in fits { out.push(.Person { at: i }) } }
+    }
+    out
+}
+
+/// The arrows go round through what is listed and Add account under it; Home and End belong to the field.
+pub fn State.step_chooser(mut s: State, d: frame.Desk, by: i64) {
+    let many = seats(s, d).len().to_i64() + 1
+    let from = if s.chooser_at is .Some(at) { at.to_i64() } else if by > 0 { -1 } else { 0 }
+    s.chooser_at = .Some(((from + by + many) % many).to_u64())
+}
+/// Enter picks what the arrows stand on, else the first.
+pub fn State.pick_chooser(s: State, d: frame.Desk) -> Option<Msg> {
+    let of = seats(s, d)
+    let at = s.chooser_at ?? 0
+    if at >= of.len() { return .Some(.AddAccount) }
+    match of[at] {
+        .All => .Some(.AllInboxes), .Group { name, .. } => .Some(.GroupInbox { name: name.clone() })
+        .Person { at } => .Some(.Pick { id: d.accounts[at].id.clone() })
+    }
+}
+
+pub fn draw_chooser(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let of = seats(s, d)
+    let most = std.num.min(CHOOSER_H, d.size.h - 16.0) - 2.0 * CHOOSER_PAD - 44.0 - 53.0
+    v.col("chooser", ui.Box { w: pt(INNER_W) }) { mut v =>
+        find_field(mut v, c, "find", d.words.t("sidebar.findAccount"), s.find_account, INNER_W, 34.0, 8.0, [(.Down, .ChooserStep { by: 1 }), (.Up, .ChooserStep { by: -1 }), (.Enter, .ChooserPick)]) { move text => Msg.FindAccount { text: text.clone() } }
+        v.spacer("gap", .Fill, pt(10.0))
+        v.scroll("list", ui.Box { h: .Hug, max_h: most }) { mut v => v.col("of", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
+            for i in 0..of.len() {
+                let here = s.chooser_at == .Some(i)
+                match of[i] {
+                    .All => chooser_all(s, mut v, d, here)
+                    .Group { name, shut } => chooser_group(s, mut v, d, name, shut, i, here)
+                    .Person { at } => chooser_person(s, mut v, d, at, i, here)
+                }
+            }
+            if of.is_empty() { v.col("none", ui.Box { h: pt(50.0), pad: ui.Insets { left: 8.0, top: 16.0, right: 8.0, bottom: 16.0 } }) { mut v => controls.text_line(mut v, "t", d.words.t("sidebar.noAccountsFound"), c.muted, 12.0, 18.0, looks.REGULAR) } }
+        } }
+        v.spacer("foot-gap", .Fill, pt(8.0))
+        block(mut v, "foot-line", 0.0, 0.0, INNER_W, 1.0, c.line)
+        v.spacer("foot-air", .Fill, pt(12.0))
+        controls.button(mut v, c, "add", d.words.t("sidebar.addAccount"), controls.Button { kind: .Primary, size: .Sm, wide: true, icon: looks.ICON_PLUS, high: .Some(32.0) }, Msg.AddAccount)
+    }
+}
+
+/// The ground of a line in the menu: tinted while it is what is open, ringed while the arrows stand on it.
+priv fn seat_ground(mut v: ui.View<Msg>, c: looks.Colors, on: bool, here: bool, near: bool) -> ui.StyleId {
+    v.style(ui.Style { radius: 8.0, bg: if near { looks.paint(c.hover) } else if on { looks.paint(c.tint) } else { .None }, border_w: if here { 2.0 } else { 0.0 }, border: looks.paint(c.accent) })
+}
+
+/// A count on a small plate, ending at `right`.
+priv fn plate(mut v: ui.View<Msg>, c: looks.Colors, count: u64, right: f32, h: f32, on: bool) -> f32 {
+    if count == 0 { return 0.0 }
+    let text = capped(count)
+    // Every figure has the same room, so plates of as many figures are as wide.
+    let wide = std.num.max(22.0, text.len().to_f32() * 6.6 + 12.0)
+    let tall: f32 = if std.os.macos() { 20.0 } else { 20.5 }
+    if !on { block(mut v, "plate", right - wide, (h - tall) / 2.0, wide, tall, c.hover, 6.0) }
+    let style = looks.ink(mut v, if on { c.accent } else { c.ink }, 11.0, looks.MEDIUM_TAB, .Center)
+    v.col("count", spot(right - wide, (h - 14.85) / 2.0, wide, 14.85)) { mut v => v.text_box("t", text, pt(wide), pt(14.85), style) }
+    wide
+}
+
+priv fn chooser_all(s: State, mut v: ui.View<Msg>, d: frame.Desk, here: bool) {
+    let c = d.c
+    let on = in_all(d) && d.screen == .Mail
+    let name = d.words.t("sidebar.allInboxes")
+    let style = seat_ground(mut v, c, on, here, v.hover_within(v.scope_id().child("all")))
+    v.stack("all", ui.Box { w: pt(list_w(d)), h: pt(48.0), style }) { mut v =>
+        v.describe_label(name)
+        if on { v.describe(ui.SELECTED, "") }
+        v.on_click(.AllInboxes)
+        let ink = if on { c.accent } else { c.ink }
+        glyph(mut v, "i", looks.ICON_LAYERS, 12.5, 15.5, 17.0, ink)
+        word(mut v, "n", name, 44.0, 15.2, 140.0, 17.55, 13.0, looks.MEDIUM, ink)
+        let _ = plate(mut v, c, total_unread(s, d, shown_accounts(d)), list_w(d) - 8.0, 48.0, on)
+    }
+}
+
+priv fn chooser_group(s: State, mut v: ui.View<Msg>, d: frame.Desk, name: str, shut: bool, ix: u64, here: bool) {
+    let c = d.c
+    let on = open_group(d) == name && d.screen == .Mail
+    let shown = hidden(d, name)
+    let style = seat_ground(mut v, c, on, here, v.hover_within(v.scope_id().child("seat").index(ix)))
+    v.stack_at("seat", ix, ui.Box { w: pt(list_w(d)), h: pt(48.0), style }) { mut v =>
+        v.stack("hit", ui.Box { w: pt(list_w(d)), h: pt(48.0) }) { mut v =>
+            v.describe_label(d.words.tv("sidebar.groupInbox", [("name", .Text(shown.clone()))]))
+            if on { v.describe(ui.SELECTED, "") }
+            v.on_click(.GroupInbox { name: name.clone() })
+            group_mark(mut v, d, name, 30.0, 48.0, 26.0, 17.0, 0.0)
+            word(mut v, "n", shown, 57.0, 15.2, 130.0, 17.55, 13.0, looks.MEDIUM, if on { c.accent } else { c.ink })
+            if shut { let _ = plate(mut v, c, total_unread(s, d, group_accounts(d, name)), list_w(d) - 8.0, 48.0, on) }
+        }
+        fold_tool(mut v, d, "fold", shut, d.words.tv(if shut { "sidebar.groupExpand" } else { "sidebar.groupCollapse" }, [("name", .Text(shown.clone()))]), 2.0, 12.0, c.muted, .Group { name: name.clone() })
+    }
+}
+
+priv fn chooser_person(s: State, mut v: ui.View<Msg>, d: frame.Desk, at: u64, ix: u64, here: bool) {
+    let c = d.c
+    let id = d.accounts[at].id.clone()
+    let on = d.screen == .Mail && (if d.place is .Folder { account, .. } { account == id } else { false })
+    let name = shown_name(d, d.accounts[at])
+    let email = hidden(d, d.accounts[at].email)
+    let link = s.health(d, id).link
+    let unread = s.loaded.counts.lookup(id) ?? 0
+    let taken = (if unread > 0 { if capped(unread).len() > 1 { 35.2 } else { 32.0 } } else { 0.0 }) + mark_room(link, on)
+    let wide = list_w(d) - 8.0 - 44.0 - taken
+    // A long address goes on in a second line here.
+    let long = name != email && v.measure_text(email, ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 11.0 }) > wide
+    let h = seat_h(name == email, long, s.mac)
+    let style = seat_ground(mut v, c, on, here, v.hover_within(v.scope_id().child("seat").index(ix)))
+    v.stack_at("seat", ix, ui.Box { w: pt(list_w(d)), h: pt(h), style }) { mut v =>
+        v.stack("hit", ui.Box { w: pt(list_w(d)), h: pt(h) }) { mut v =>
+            v.describe_label(if name == email { email.clone() } else { "$name, $email" })
+            if on { v.describe(ui.SELECTED, "") }
+            v.on_click(.Pick { id: id.clone() })
+            portrait(mut v, s, d, d.accounts[at], "face", 8.0, (h - 26.0) / 2.0, 26.0)
+            let ink = if on { c.accent } else { c.ink }
+            if name == email { word(mut v, "n", name, 44.0, (h - 17.55) / 2.0, wide, 17.55, 13.0, looks.MEDIUM, ink) }
+            else {
+                let small: f32 = if s.mac { 14.0 } else { 14.85 }
+                // Both lines stand in the middle of the row.
+                let y: f32 = if !s.mac { 6.5 } else if long { 7.0 } else { 7.5 }
+                word(mut v, "n", name, 44.0, y, wide, if s.mac { 17.0 } else { 17.55 }, 13.0, looks.MEDIUM, ink)
+                v.col("a", spot(44.0, if s.mac { y + 19.0 } else { 26.1 }, wide, if long { 2.0 * small } else { small })) { mut v => controls.text_block(mut v, "t", email, if on { c.accent } else { c.muted }, 11.0, small, looks.REGULAR) }
+            }
+            let _ = plate(mut v, c, unread, list_w(d) - 8.0 - mark_room(link, on), h, on)
+            health_mark(mut v, d, link, on, list_w(d) - 22.0, h)
+        }
+        row_hears(s, mut v, id, true)
+        backup_badge(mut v, d, id, h, 26.0, if on { c.tint } else { c.surface }, list_w(d) - 30.0)
+    }
+}

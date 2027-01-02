@@ -1,0 +1,114 @@
+namespace find
+
+fn leaf(date: str, from: str, subject: str, unread: bool) -> Leaf {
+    Leaf { at: moment_ns(date), address: from.clone(), name: "", subject: subject.clone(), unread }
+}
+fn sample() -> Vec<Leaf> {
+    [leaf("2026-03-05T10:00:00Z", "a@example.com", "Plan", true), leaf("2025-12-31T23:30:00Z", "b@example.com", "Re: Plan", false), leaf("", "a@example.com", "Odd", false), leaf("2026-03-01T10:00:00Z", "b@example.com", "Bill", false)]
+}
+fn en() -> words.Words needs { std.sys.Fs } fails { words.LoadError } {
+    let here = if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }
+    words.Words.load(here, .En)?
+}
+
+test "years, then months, and an unknown date last" {
+    provide { std.sys.Host } {
+        let t = build(sample(), Grouping {}, 0, en()?)
+        let years = t.nodes[0].children
+        assert years.len() == 3
+        assert t.nodes[years[0]].id == "year:2026" && t.nodes[years[0]].mails.len() == 2 && t.nodes[years[0]].unread == 1
+        assert t.nodes[years[2]].id == "unknown-date"
+        let (at, path) = resolve_path(t, ["year:2026", "month:2026-3", "day:gone"])
+        assert t.nodes[at].label == "March" && path.len() == 2
+    }
+}
+
+test "the zone moves a late mail into the next year" {
+    provide { std.sys.Host } {
+        let t = build(sample(), Grouping {}, 3600, en()?)
+        assert t.nodes[t.nodes[0].children[0]].mails.len() == 3
+    }
+}
+
+test "senders by their newest mail, conversations by subject without reply marks" {
+    provide { std.sys.Host } {
+        let t = build(sample(), Grouping { by: "sender" }, 0, en()?)
+        assert t.nodes[t.nodes[0].children[0]].detail == "a@example.com"
+        assert thread_subject("Re: FWD: Plan") == "Plan"
+    }
+}
+
+fn answer_to(date: str, id: str, chain: [str], subject: str) -> Leaf {
+    let all: Vec<str> = [c.clone() for c in chain]
+    all.push(id.clone())
+    Leaf { at: moment_ns(date), subject: subject.clone(), chain: all, account: "a" }
+}
+test "a conversation holds all that answer one another, whatever their subjects say" {
+    let all: Vec<Leaf> = [answer_to("2026-03-01T10:00:00Z", "one", [], "Plan"), answer_to("2026-03-02T10:00:00Z", "two", ["one"], "Re: Plan"), answer_to("2026-03-03T10:00:00Z", "three", ["two"], "Another word"), answer_to("2026-03-04T10:00:00Z", "four", [], "Plan")]
+    let talks = threads_of(all)
+    assert talks[0] == talks[1] && talks[1] == talks[2] && talks[2] != talks[3]
+    provide { std.sys.Host } {
+        let t = build(all, Grouping { by: "conversation" }, 0, en()?)
+        let (at, _) = resolve_path(t, ["year:2026", "month:2026-3"])
+        let groups = t.nodes[at].children
+        assert groups.len() == 2
+        assert t.nodes[groups[1]].mails.len() == 3 && t.nodes[groups[1]].label == "Plan"
+    }
+}
+test "a field's groups go by their words, mail without one last" {
+    provide { std.sys.Host } {
+        let all = sample()
+        all[0].value = "Open"
+        all[1].value = "done"
+        let t = build(all, Grouping { by: "field:f1", field: "Status" }, 0, en()?)
+        let names: Vec<str> = [t.nodes[i].label.clone() for i in t.nodes[0].children]
+        assert names == ["done", "Open", "-"] && t.nodes[t.nodes[0].children[0]].detail == "Status"
+    }
+}
+fn sent_to(of: [(str, str)]) -> Option<Vec<client.Person>> { .Some([client.Person { name: .Some(n.clone()), address: .Some(a.clone()) } for (n, a) in of]) }
+test "a receiver's group is the first one the view asks for, or the first at all" {
+    let all = sent_to([("Ann", "Ann@example.com"), ("Bo", "bo@shop.example.com")])
+    assert receiver_of(all, "") == "ann@example.com"
+    assert receiver_of(all, "shop.example.com") == "bo@shop.example.com"
+    assert receiver_of(all, "x@example.com; bo@shop.example.com") == "bo@shop.example.com"
+    // A name isn't a list: it is looked for as it is written.
+    assert receiver_of(all, "bo") == "bo@shop.example.com" && receiver_of(all, "cy") == ""
+    assert receiver_of(.None, "") == ""
+}
+fn asks_rows(mut d: frame.Desk) fails { std.json.Bad } {
+    d.rows = []
+    for (uid, to) in [(1u64, "bo@example.com"), (2, "ann@example.com"), (3, "bo@example.com")] {
+        d.rows.push(frame.Row { key: frame.Key { account: "a", mailbox: "INBOX", uid }, mail: std.json.decode<client.Mail>("{\"uid\":$uid,\"subject\":\"S$uid\",\"date\":\"2026-03-0${uid}T10:00:00Z\",\"from\":{\"address\":\"c@example.com\"},\"to\":[{\"address\":\"$to\"}]}")? })
+    }
+}
+fn said_more(mut d: frame.Desk) -> (u64, u64) {
+    let (more, picked) = (0u64, 0u64)
+    for o in move d.take() { match o { .Say(.More) => more += 1, .Say(.Pick { mails }) => picked = mails.len(), _ => {} } }
+    (more, picked)
+}
+test "a view by receiver has one group each; a group is picked whole, marked at its worst, and more mail is asked for once" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        answer(mut s, mut d, "views", "[{\"id\":\"v\",\"name\":\"To\",\"def\":{\"group\":\"recipient\"}}]")
+        d.set(.Find, "viewOverrides", jv("{\"v\":{\"stamp\":\"[\\\"recipient\\\",false]\",\"listView\":\"explorer\"}}"))
+        d.place = .View { id: "v", account: "", mailbox: "" }
+        asks_rows(mut d)?
+        d.more = true
+        s.hear(.Said(.RowsChanged), mut d)
+        let groups = s.explorer.tree.nodes[0].children
+        assert [s.explorer.tree.nodes[i].label.clone() for i in groups] == ["ann@example.com", "bo@example.com"]
+        let asked = calls(mut d)
+        assert times(asked, "group-marks") == 1
+        answer(mut s, mut d, "group-marks", "{\"rows\":{${std.json.encode(key_text(d.rows[0].key))}:{\"_senderAlert\":\"yellow\"},${std.json.encode(key_text(d.rows[2].key))}:{\"_senderAlert\":\"red\",\"_linkAlert\":\"yellow\"}}}")
+        let worst = s.explorer.tree.nodes[s.explorer.tree.nodes[0].children[1]].warned
+        assert worst.sender == 2 && worst.links == 1 && times(calls(mut d), "group-marks") == 0
+        let id = s.explorer.tree.nodes[s.explorer.tree.nodes[0].children[1]].id.clone()
+        s.on(.TickGroup(id), mut d)
+        assert said_more(mut d) == (0, 2)
+        s.on(.LoadMore, mut d)
+        s.on(.LoadMore, mut d)
+        assert said_more(mut d) == (1, 0)
+        s.hear(.Said(.RowsChanged), mut d)
+        assert !s.explorer.loading
+    }
+}

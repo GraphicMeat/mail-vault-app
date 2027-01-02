@@ -1,0 +1,104 @@
+/// clientsample HOME hello            which daemon answers, and how long that takes
+/// clientsample HOME listen SECONDS   its events by name
+/// clientsample HOME bench            how fast calls are
+/// clientsample HOME METHOD [PARAMS]  one call, its answer printed
+///
+/// Only reading calls, unless `--write` comes last. `python3 fake.py HOME` is a daemon to try it on.
+namespace clientsample
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
+    let args = std.os.args()
+    let write = args.len() > 0 && args[args.len() - 1] == "--write"
+    if write { args.truncate(args.len() - 1) }
+    if args.len() < 2 { say("clientsample HOME hello | listen SECONDS | bench | METHOD [PARAMS]  [--write]"); return 2 }
+    let c = client.open(args[0], client.Options { read_only: !write }) catch { _ => { say("No file handles left"); return 1 } }
+    let code: u8 = 0
+    provide { std.tasks.PoolTasks } { scope {
+        let worker = fork { c.work() }
+        let rest = if args.len() > 2 { args[2] } else { "" }
+        if args[1] == "hello" { code = hello(c) }
+        else if args[1] == "listen" { listen(c, std.num.parse_u64(rest) ?? 10) }
+        else if args[1] == "bench" { code = bench(c) }
+        else if client.Method.find(args[1]) is .Some(method) {
+            match try c.ask(method, if rest.is_empty() { "{}" } else { rest }) {
+                .Ok(text) => say(text)
+                .Err(e) => { say(told(e)); code = 1 }
+            }
+        } else { say("The daemon has no method of that name"); code = 2 }
+        c.close()
+        worker.join_ok()
+    } }
+    client.release(move c)
+    code
+}
+
+fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$line\n") ?? () }
+
+fn told(e: client.CallError) -> str {
+    match e {
+        .Refused { code, message } => "Refused: $message ($code)"
+        .TimedOut { secs } => "No answer in $secs s"
+        .NotAllowed => "Not a reading call; add --write"
+        other => "No answer: ${other.key()}"
+    }
+}
+
+fn since(began: u64) -> f64 needs { std.sys.Clock } { ms(std.sys.Clock.now() - began) }
+fn ms(nanos: u64) -> f64 { nanos.to_f64() / 1_000_000.0 }
+
+fn hello(c: client.Client) -> u8 needs { std.sys.Stdio, std.sys.Net, std.sys.Clock } {
+    let began = std.sys.Clock.now()
+    let text = c.ask(client.Method.DAEMON_HEARTBEAT, "{}") catch { e => { say(told(e)); return 1 } }
+    say("$text\nin ${since(began)} ms")
+    0
+}
+
+/// As a window does it: asleep until the bell rings.
+fn listen(c: client.Client, seconds: u64) needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let poll = std.sys.Poll.open() catch { _ => return }
+    defer { std.sys.Poll.close(mut poll) ?? () }
+    std.sys.Poll.register(mut poll, c.bell(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) ?? ()
+    let ready: Vec<std.sys.PollEvent> = []
+    let end = std.sys.Clock.now() + seconds * 1_000_000_000
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= end { return }
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(end - now)) ?? 0
+        for e in c.news().events {
+            match e {
+                .Connected { build, version, pid } => say("connected: version $version, build $build, process $pid")
+                .Gone { .. } => say("gone, trying again")
+                .Heard { topic, payload } => say("${topic.name()}, ${payload.len()} bytes")
+                .Lagged { missed } => say("missed $missed")
+            }
+        }
+    }
+}
+
+fn bench(c: client.Client) -> u8 needs { std.sys.Stdio, std.sys.Net, std.sys.Clock } {
+    let ping = client.Method.PING
+    let times: Vec<u64> = []
+    for _ in 0..2000 {
+        let began = std.sys.Clock.now()
+        let _ = c.ask(ping, "{}") catch { e => { say(told(e)); return 1 } }
+        times.push(std.sys.Clock.now() - began)
+    }
+    times.sort()
+    say("One small call after another: ${ms(times[1000])} ms in the middle, ${ms(times[1980])} ms for the slowest 1%")
+    for at_once in [1u64, 8, 64] {
+        let began = std.sys.Clock.now()
+        let (sent, came): (u64, u64) = (0, 0)
+        while came < 20000 {
+            while sent < 20000 && sent - came < at_once { let _ = c.call(ping, "{}"); sent += 1 }
+            came += c.news().answers.len()
+        }
+        say("$at_once at once: ${(20000.0 / since(began) * 1000.0).round()} calls a second")
+    }
+    for _ in 0..3 {
+        let began = std.sys.Clock.now()
+        let text = c.ask(ping, "{\"n\":5242880}") catch { e => { say(told(e)); return 1 } }
+        if text.len() < 5242880 { say("5 MB: only fake.py answers that"); break }
+        say("${text.len()} bytes in ${since(began)} ms")
+    }
+    0
+}

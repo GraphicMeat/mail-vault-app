@@ -1,0 +1,339 @@
+/// From the known mail to the lines on screen: made when something changed, never while drawing. Opening, stepping, ticking.
+namespace maillist
+
+/// A month's head over its first line, and the lines of the list by sender.
+pub const MONTH_H: f32 = 26.0
+pub const SENDER_H: f32 = 64.0
+/// How far before the end more is read.
+const NEAR_END: f64 = 2000.0
+
+/// How high a row of mail is: EmailRow.jsx's `listRowHeight`.
+pub fn row_height(d: frame.Desk) -> f32 {
+    let two = d.text("emailListStyle", "compact") == "compact"
+    let dense = d.text("listDensity", "comfortable") == "compact"
+    let base: f32 = if two { if dense { 44.0 } else { 72.0 } } else if dense { 40.0 } else { 64.0 }
+    base + 16.0 * preview_lines(d).to_f32()
+}
+pub fn preview_lines(d: frame.Desk) -> u64 { std.num.min(d.number("listPreviewLines", 2.0).to_u64(), 5) }
+
+/// Something about the mail changed: makes the list anew and tells the others.
+fn State.remake(mut s: State, mut d: frame.Desk) {
+    if d.place is .Search && !s.load.view { if s.load.boxes.is_empty() && !s.load.book.letters.is_empty() { s.relay(d); d.say(.RowsChanged) }; return }
+    let inside = d.place is .View { .. } | .Snoozed
+    let all = s.load.book.seen(s.deeds, Filter { unread: false, place: s.filter.place, starred: s.filter.starred, files: s.filter.files }, s.kept, inside)
+    if d.place is .Snoozed { all.retain { i => s.load.book.wakes_at(s.load.book.letters[i]) is .Some(_) } }
+    let gone = s.runs.hidden()
+    for name in s.taken { let _ = gone.insert(name.clone()) }
+    if !gone.is_empty() { all.retain { i => !gone.contains(s.load.book.letters[i].name) } }
+    s.loaded = all.len()
+    s.pool = all.clone()
+    s.stored = 0
+    for i in all { if s.load.book.in_vault(s.load.book.letters[i]) { s.stored += 1 } }
+    s.whole = s.loaded; s.whole_kept = s.stored
+    if s.filter.starred || s.filter.files {
+        let plain = s.load.book.seen(s.deeds, Filter { place: s.filter.place }, s.kept, inside)
+        let kept: u64 = 0
+        for i in plain { if s.load.book.in_vault(s.load.book.letters[i]) { kept += 1 } }
+        s.whole = plain.len(); s.whole_kept = kept
+    }
+    if s.filter.unread { all.retain { i => s.load.book.unread(s.deeds, i) || s.kept.contains(s.load.book.letters[i].name) } }
+    // Read mail stays under the unread filter until it is set anew; so does what is open.
+    if s.filter.unread { for i in all { let _ = s.kept.insert(s.load.book.letters[i].name.clone()) } }
+    s.order = move all
+    s.relay(d)
+    d.rows = [s.row_of(i) for i in s.order]
+    d.say(.RowsChanged)
+    s.look(d)
+    s.tidy(mut d)
+}
+/// The mail as the other screens get it, with the flags it is about to have.
+fn State.row_of(s: State, at: u64) -> frame.Row {
+    let l = s.load.book.letters[at]
+    let mail = mail_copy(l.mail)
+    let flags: Vec<str> = [f.clone() for f in l.mail.flags ?? [] if f != SEEN && f != STAR]
+    if !s.load.book.unread(s.deeds, at) { flags.push(SEEN.clone()) }
+    if s.load.book.starred(s.deeds, at) { flags.push(STAR.clone()) }
+    mail.flags = .Some(move flags)
+    let kept = s.load.book.in_vault(l)
+    if kept || s.load.book.vault_read.contains("${l.key.account}:${l.key.mailbox}") { mail.stored = .Some(kept) }
+    frame.Row { key: l.key.clone(), mail: move mail }
+}
+/// The same mail, folded or sorted otherwise. Keeps the line at the top where it is.
+fn State.relay(mut s: State, d: frame.Desk) {
+    let top = s.line_at(s.scroll)
+    let name = ""
+    let off: f64 = 0.0
+    // The mail may be other than when the lines were made: their names are as they were.
+    if top < s.names.len() { name = s.names[top].clone(); off = s.scroll - s.tops[top] }
+    let book = s.load.book
+    let shown: std.Set<u64> = std.Set.new<u64>()
+    // The explorer shows a branch of what there is.
+    let order = s.order.clone()
+    if d.branch is .Some(keys) {
+        let names: std.Set<str> = std.Set.new<str>()
+        for k in keys { let _ = names.insert(name_of(k)) }
+        order.retain { i => names.contains(s.load.book.letters[i].name) }
+    }
+    for i in order { let _ = shown.insert(i) }
+    let mode = d.text("threadMode", "expandable")
+    // A conversation is whole, also where only some of its mail is on show.
+    let pool = if d.place is .Search { order.clone() } else { s.pool.clone() }
+    if d.place is .Search || (mode == "flat" && !s.by_sender(d)) {
+        s.talks = []
+        s.lines = [Line.Mail { at: i } for i in order]
+    } else {
+        for i in 0..book.letters.len() { if book.letters[i].sent { pool.push(i) } }
+        if s.by_sender(d) {
+            let mine: Vec<str> = [identity(a.email) for a in d.accounts]
+            s.talks = []
+            s.senders = senders(book.letters, pool, mine, |i| s.load.book.unread(s.deeds, i))
+            s.lines = sender_lines(s.senders, s.sender, s.topics)
+        } else {
+            s.talks = threads(book.letters, pool)
+            let newest = d.text("threadSortOrder", "oldest-first") == "newest-first"
+            s.lines = lines(book.letters, s.talks, shown, s.open, if mode == "expandable" { .Members { newest_first: newest } } else { .Never })
+        }
+    }
+    s.heads = []
+    if s.recipients(d) is .Some((to, recent)) {
+        let (lines, heads) = by_recipient(s.load.book.letters, s.talks, s.lines, to, recent)
+        s.lines = move lines
+        s.heads = move heads
+        s.count_heads()
+    }
+    s.names = [s.name_line(i) for i in 0..s.lines.len()]
+    s.months = if s.with_months(d) { months(s.load.book.letters, s.talks, s.lines, d.now.offset) } else { [] }
+    s.tops = []
+    let (y, high, m, h): (f64, f64, u64, u64) = (0.0, row_height(d).to_f64(), 0, 0)
+    for i in 0..s.lines.len() {
+        s.tops.push(y)
+        y += match s.lines[i] { .Sender { .. } | .Topic { .. } | .SenderMail { .. } => SENDER_H.to_f64(), _ => high }
+        if m < s.months.len() && s.months[m].first == i { y += MONTH_H.to_f64(); m += 1 }
+        if h < s.heads.len() && s.heads[h].first == i { y += MONTH_H.to_f64(); h += 1 }
+    }
+    s.tops.push(y)
+    if s.scroll > 0.0 && !name.is_empty() { for i in 0..s.names.len() { if s.names[i] == name { s.scroll = s.tops[i] + off; break } } }
+    s.bound()
+}
+fn State.bound(mut s: State) {
+    let most = (if s.tops.is_empty() { 0.0 } else { s.tops[s.tops.len() - 1] }) - s.high
+    if s.scroll > most { s.scroll = most }
+    if s.scroll < 0.0 { s.scroll = 0.0 }
+}
+/// The line at this height of the list.
+pub fn State.line_at(s: State, y: f64) -> u64 {
+    if s.lines.is_empty() { return 0 }
+    let (low, high) = (0u64, s.lines.len() - 1)
+    while low < high {
+        let mid = (low + high + 1) / 2
+        if s.tops[mid] <= y { low = mid } else { high = mid - 1 }
+    }
+    low
+}
+/// Which lines are drawn: those seen, and three more at each end.
+pub fn State.window(s: State) -> ui.ListAt {
+    if s.lines.is_empty() { return ui.ListAt.none() }
+    let anchor = s.line_at(s.scroll)
+    let last = s.line_at(s.scroll + s.high)
+    ui.ListAt { first: anchor.saturating_sub(3), end: std.num.min(last + 4, s.lines.len()), anchor, top: (s.tops[anchor] - s.scroll).to_f32(), sticky: .None, count: s.lines.len() }
+}
+
+/// A name for a line that stays the same when the list changes.
+pub fn State.line_name(s: State, i: u64) -> str { s.names[i].clone() }
+fn State.name_line(s: State, i: u64) -> str {
+    match s.lines[i] {
+        .Mail { at } | .Member { at, .. } | .SenderMail { at, .. } => s.load.book.letters[at].name.clone()
+        .Talk { at } => "talk ${s.talks[at].id}"
+        .Sender { at } => "from ${s.senders[at].address}"
+        .Topic { sender, at } => "topic ${s.senders[sender].topics[at].id}"
+    }
+}
+/// The mail a line stands for, oldest first; without the copies out of Sent.
+pub fn State.mails_at(s: State, i: u64) -> Vec<u64> {
+    let all = s.load.book.letters
+    match s.lines[i] {
+        .Mail { at } | .Member { at, .. } | .SenderMail { at, .. } => [at]
+        .Talk { at } => members(all, s.talks[at])
+        .Topic { sender, at } => [m for m in s.senders[sender].topics[at].mails if !all[m].sent]
+        .Sender { at } => { let out: Vec<u64> = []; for t in s.senders[at].topics { for m in t.mails { if !all[m].sent { out.push(m) } } }; out }
+    }
+}
+fn State.names_at(s: State, i: u64) -> Vec<str> { [s.load.book.letters[m].name.clone() for m in s.mails_at(i)] }
+fn State.line_of(s: State, name: str) -> Option<u64> {
+    for i in 0..s.lines.len() {
+        if s.lines[i] is .Sender { .. } | .Topic { .. } { continue }
+        for m in s.mails_at(i) { if s.load.book.letters[m].name == name { return .Some(i) } }
+    }
+    .None
+}
+
+// ---- Scrolling ----
+
+fn State.wheel(mut s: State, dy: f32, dx: f32, high: f32, wide: f32, at: f32, mut d: frame.Desk) {
+    if high > 0.0 { s.taken_high += s.list_high(d) - high.to_f64(); s.high = high.to_f64(); s.swipe.wide = wide }
+    let line: Option<u64> = if s.lines.is_empty() { .None } else { .Some(s.line_at(s.scroll + at.to_f64())) }
+    if s.swipe_by(dx, dy, line, mut d) { return }
+    s.jump = .None
+    s.scroll += dy.to_f64()
+    s.bound()
+    // A wheel turns many times a second: what the new rows need is asked for at most every 80 ms.
+    if !s.looking { s.looking = true; d.after(.List, "look", 80) }
+    s.glide(mut d)
+}
+/// Asks for what the rows on screen need, and for more mail near the end.
+fn State.look(mut s: State, d: frame.Desk) {
+    if s.lines.is_empty() { return }
+    let w = s.window()
+    let mails: Vec<u64> = []
+    for i in w.first..w.end { for m in s.mails_at(i) { mails.push(m) } }
+    s.load.look_up(mails)
+    if preview_lines(d) > 0 { s.load.ask_texts(mails) }
+    if s.near_end() && !s.load.more() { s.fill(d) }
+}
+fn State.near_end(s: State) -> bool { s.scroll + s.high + NEAR_END > s.tops[s.tops.len() - 1] }
+fn State.into_view(mut s: State, line: u64) {
+    if s.tops[line] < s.scroll { s.scroll = s.tops[line] }
+    if s.tops[line + 1] > s.scroll + s.high { s.scroll = s.tops[line + 1] - s.high }
+    s.bound()
+}
+
+// ---- Opening ----
+
+fn State.press(mut s: State, line: u64, mut d: frame.Desk) {
+    if line >= s.lines.len() { return }
+    if !s.swipe.name.is_empty() { s.swipe_shut(); return }
+    match s.lines[line] {
+        .Sender { .. } | .Topic { .. } => s.unfold(line, mut d)
+        // Opening a conversation unfolds it; only its arrow folds it back.
+        .Talk { at } => {
+            let mails = s.mails_at(line)
+            let key = s.load.book.letters[mails[mails.len() - 1]].key.clone()
+            let id = s.talks[at].id.clone()
+            if s.talks[at].mails.len() > 1 && d.text("threadMode", "expandable") == "expandable" && !s.open.contains(id) { s.open.push(move id); s.relay(d); s.look(d) }
+            s.open_mail(move key, mut d)
+        }
+        _ => { let mails = s.mails_at(line); let key = s.load.book.letters[mails[mails.len() - 1]].key.clone(); s.open_mail(move key, mut d) }
+    }
+}
+fn State.open_mail(mut s: State, move key: frame.Key, mut d: frame.Desk) {
+    if d.mail is .Some(k) { if k == key { return } }
+    // The keyboard's mark stays only where it stands on this mail: else the keys would be for another than the one that is read.
+    if s.cursor_line() is .Some(i) { if !s.names_at(i).contains(name_of(key)) { s.cursor = "" } }
+    // A draft written here (an IMAP one is "\\Draft") goes on where it is written.
+    if !d.read_only && s.load.book.find(name_of(key)) is .Some(i) { if s.load.book.letters[i].has("draft") { d.say(.Write { kind: .Draft, mail: .Some(move key), to: "", text: "" }); return } }
+    d.mail = .Some(move key)
+    d.say(.MailChanged)
+}
+fn State.unfold(mut s: State, line: u64, mut d: frame.Desk) {
+    if line >= s.lines.len() { return }
+    match s.lines[line] {
+        .Talk { at } | .Member { talk: at, .. } => { let id = s.talks[at].id.clone(); toggle(mut s.open, id) }
+        .Sender { at } => { let a = s.senders[at].address.clone(); s.sender = if s.sender == a { "" } else { a }; s.topics = [] }
+        .Topic { sender, at } => { let id = s.senders[sender].topics[at].id.clone(); toggle(mut s.topics, id) }
+        _ => return
+    }
+    s.relay(d)
+    s.look(d)
+}
+fn toggle(mut list: Vec<str>, move x: str) { if list.contains(x) { list.retain { y => y != x } } else { list.push(move x) } }
+/// The line of the open mail.
+pub fn State.current(s: State, d: frame.Desk) -> Option<u64> { if d.mail is .Some(k) { s.line_of(name_of(k)) } else { .None } }
+/// Mail by mail as in today's list, through folded conversations too: a conversation's first line stands for its newest
+/// mail, so walking the lines would come back to it for ever.
+fn State.step(mut s: State, by: i64, mut d: frame.Desk) {
+    if s.order.is_empty() { return }
+    let at: i64 = -1
+    if d.mail is .Some(k) { let name = name_of(k); for i in 0..s.order.len() { if s.load.book.letters[s.order[i]].name == name { at = i.to_i64(); break } } }
+    if at < 0 && by < 0 { return }
+    at += if at < 0 { 1 } else { by }
+    if at < 0 || at >= s.order.len().to_i64() { return }
+    let key = s.load.book.letters[s.order[at.to_u64()]].key.clone()
+    let line = s.line_of(name_of(key))
+    s.open_mail(move key, mut d)
+    if line is .Some(l) { s.into_view(l) }
+    s.look(d)
+}
+
+// ---- Ticking ----
+
+/// What was ticked and is out of sight now is ticked no more: `useShownMail` in VisibleMail.js. What never was on show stays, such as an
+/// answer out of Sent that was ticked in the reader; and while folders are read, so does what isn't here yet.
+fn State.tidy(mut s: State, mut d: frame.Desk) {
+    if s.ticked.is_empty() { return }
+    let now: std.Set<str> = std.Set.new<str>()
+    for i in s.order { let name = s.load.book.letters[i].name; if s.ticked.contains(name) { let _ = now.insert(name.clone()) } }
+    if d.branch is .Some(keys) {
+        let all = std.mem.replace(mut now, std.Set.new<str>())
+        for k in keys { let name = name_of(k); if all.contains(name) { let _ = now.insert(name) } }
+    }
+    let settled = s.load.settled()
+    let gone = [n.clone() for n in s.seen.items() if !now.contains(n) && s.ticked.contains(n) && (settled || s.load.book.find(n) is .Some(_))]
+    for n in now.items() { let _ = s.seen.insert(n.clone()) }
+    if gone.is_empty() { return }
+    for n in gone { let _ = s.ticked.remove(n); let _ = s.seen.remove(n) }
+    if s.ticked.is_empty() { s.picking = false }
+    s.tell_picked(mut d)
+}
+fn State.tell_picked(mut s: State, mut d: frame.Desk) {
+    d.picked = []
+    if s.ticked.is_empty() { s.seen = std.Set.new<str>() }
+    for i in s.order { let l = s.load.book.letters[i]; if s.ticked.contains(l.name) { d.picked.push(l.key.clone()); let _ = s.seen.insert(l.name.clone()) } }
+    d.say(.PickedChanged)
+    if s.ticked.is_empty() { d.shut("list:selection"); d.shut("list:bulk"); s.batch = false; return }
+    d.toast(layers.Toast { key: "list:selection", kind: .Own, text: s.picked_words(d), rank: 0, way: .Some(motions.SELECTION) })
+}
+pub fn State.picked_words(s: State, d: frame.Desk) -> str {
+    let talks: u64 = 0
+    let n = s.ticked.len()
+    for t in s.talks { for m in t.mails { if s.ticked.contains(s.load.book.letters[m].name) { talks += 1; break } } }
+    if talks <= 1 || talks == n { d.words.tv("selection.selected", [("summary", .Count(n.to_i64()))]) }
+    else { d.words.tv("selection.selectedConversations", [("summary", .Count(n.to_i64())), ("summary2", .Count(talks.to_i64()))]) }
+}
+fn State.untick(mut s: State, mut d: frame.Desk) {
+    s.want_all = false
+    if s.ticked.is_empty() { return }
+    s.ticked = std.Set.new<str>()
+    s.anchor = ""
+    s.tell_picked(mut d)
+}
+fn State.tick(mut s: State, line: u64, mut d: frame.Desk) {
+    if line >= s.lines.len() { return }
+    let names = s.names_at(line)
+    let all = true
+    for n in names { if !s.ticked.contains(n) { all = false } }
+    for n in names { if all { let _ = s.ticked.remove(n) } else { let _ = s.ticked.insert(n.clone()) } }
+    s.picking = true
+    s.anchor = s.line_name(line)
+    s.tell_picked(mut d)
+}
+/// From the line ticked last, or the open mail, to this one.
+fn State.range(mut s: State, line: u64, mut d: frame.Desk) {
+    if line >= s.lines.len() { return }
+    let from: Option<u64> = .None
+    if !s.ticked.is_empty() && !s.anchor.is_empty() { for i in 0..s.names.len() { if s.names[i] == s.anchor { from = .Some(i); break } } }
+    let start = from ?? s.current(d) ?? line
+    for i in std.num.min(start, line)..std.num.max(start, line) + 1 {
+        // An unfolded group between the ends is its rows, which follow it.
+        let inner = i != start && i != line && i + 1 < s.lines.len() && (s.lines[i] is .Sender { .. } && s.lines[i + 1] is .Topic { .. } || s.lines[i] is .Topic { .. } && s.lines[i + 1] is .SenderMail { .. })
+        if !inner { for n in s.names_at(i) { let _ = s.ticked.insert(n.clone()) } }
+    }
+    s.picking = true
+    s.anchor = s.line_name(line)
+    s.tell_picked(mut d)
+}
+pub fn State.all_ticked(s: State) -> bool { if s.order.is_empty() || s.ticked.len() < s.order.len() { return false }; for i in s.order { if !s.ticked.contains(s.load.book.letters[i].name) { return false } }; true }
+fn State.tick_all(mut s: State, mut d: frame.Desk) {
+    if s.all_ticked() { s.untick(mut d); return }
+    for i in s.order { let _ = s.ticked.insert(s.load.book.letters[i].name.clone()) }
+    s.picking = !s.order.is_empty()
+    s.tell_picked(mut d)
+}
+/// How many of a line's mails are ticked.
+pub fn State.ticks_at(s: State, mails: [u64]) -> u64 { let n: u64 = 0; for m in mails { if s.ticked.contains(s.load.book.letters[m].name) { n += 1 } }; n }
+
+/// A row another screen put on the desk.
+fn letter_from(r: frame.Row) -> Letter {
+    let at = ms_of(r.mail.date.clone() ?? "")
+    if at == 0 { at = ms_of(r.mail.arrived.clone() ?? "") }
+    Letter { key: r.key.clone(), name: name_of(r.key), mail: mail_copy(r.mail), to: [], cc: [], at, preview: clean_preview(r.mail.preview.clone() ?? "") }
+}

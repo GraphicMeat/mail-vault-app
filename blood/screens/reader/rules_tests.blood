@@ -1,0 +1,119 @@
+namespace reader
+
+fn mail(uid: u64, more: str) -> frame.Row fails { std.json.Bad } {
+    frame.Row { key: frame.Key { account: "a", mailbox: "INBOX", uid }, mail: std.json.decode<client.Mail>("{\"uid\":$uid,$more}")? }
+}
+fn said_by(uid: u64, who: str, address: str, subject: str, day: u64, more: str = "") -> frame.Row fails { std.json.Bad } {
+    mail(uid, "\"from\":{\"name\":\"$who\",\"address\":\"$address\"},\"subject\":\"$subject\",\"date\":\"2026-06-${day + 10}T10:00:00Z\"$more")?
+}
+
+test "a subject without what answers put before it" {
+    for (all, bare) in [("Re: Plan", "Plan"), ("RE: Fwd: re: Plan", "Plan"), ("Re[2]: Plan", "Plan"), ("Reply now", "Reply now"), ("  ", "")] { assert bare_subject(all) == bare }
+}
+test "mails that name each other are one conversation, in their own account only" {
+    let rows = [said_by(1, "A", "a@x.example", "Plan", 1, ",\"messageId\":\"<1@x>\"")?, said_by(2, "B", "b@x.example", "Re: Plan", 2, ",\"messageId\":\"<2@x>\",\"inReplyTo\":\"<1@x>\"")?, said_by(3, "C", "c@x.example", "Re: Plan", 3, ",\"messageId\":\"<3@x>\",\"references\":[\"<1@x>\",\"<2@x>\"]")?, said_by(4, "D", "d@x.example", "Plan", 4)?].to_vec()
+    assert groups(rows) == [0u64, 0, 0, 3].to_vec()
+    rows[1].key.account = "b"
+    assert groups(rows) == [0u64, 1, 0, 3].to_vec()
+}
+test "folders stand as the sidebar has them" {
+    let all: Vec<client.Folder> = []
+    for (path, use) in [("Work.Folder 10", ""), ("Zebra", ""), ("INBOX", "\\\\Inbox"), ("Work.Folder 9", ""), ("Work", ""), ("Gel&APYBFwC3-", ""), ("Mail.Sent", "\\\\Sent")] { all.push(std.json.decode<client.Folder>("{\"path\":\"$path\",\"specialUse\":\"$use\"}")?) }
+    let tree = folder_tree(all)
+    assert tree[0].path == "INBOX"
+    // No "/" and not everything in the inbox: a point is a letter of a name like any other.
+    assert tree.map(|t| t.path.clone()).contains("Work.Folder 9")
+    for f in mut all { f.path = f.path.replace(".", "/") }
+    let paths = folder_tree(all).map(|t| t.path.clone())
+    let (nine, ten) = (paths.index_of("Work/Folder 9")?, paths.index_of("Work/Folder 10")?)
+    assert nine < ten && paths.index_of("Work")? < nine && paths.contains("Mail/Sent")
+}
+test "the buttons that fit, with room for the one that has them all" {
+    assert fitting([50.0, 50.0, 50.0], 160.0, 5.0, 30.0) == 3
+    assert fitting([50.0, 50.0, 50.0], 150.0, 5.0, 30.0) == 2
+    assert fitting([50.0], 20.0, 5.0, 30.0) == 0
+}
+test "things in lines, as a page wraps them" {
+    assert broken([40.0, 40.0, 40.0], 90.0, 8.0) == [[0u64, 1].to_vec(), [2u64].to_vec()].to_vec()
+    assert broken([200.0], 90.0, 8.0) == [[0u64].to_vec()].to_vec()
+}
+test "the end of today, tomorrow, Saturday and Monday" {
+    // Wednesday 3 June 2026, 10:00 in a place two hours east.
+    let times = snooze_times(words.When { at: 1780473600, offset: 7200 })
+    assert times.map(|t| t.0.clone()) == ["laterToday", "tomorrow", "weekend", "nextWeek"].to_vec()
+    assert times[0].1 == 1780502400 && times[1].1 == 1780552800 && times[2].1 == 1780725600 && times[3].1 == 1780898400
+    // Sunday at 22:00: nothing more today, and no weekend.
+    assert snooze_times(words.When { at: 1780869600, offset: 0 }).map(|t| t.0.clone()) == ["tomorrow", "nextWeek"].to_vec()
+}
+test "answers are offered by what was asked" {
+    for (text, want) in [("Does Tuesday work?", "time"), ("Passt Ihnen Dienstag um 10 Uhr?", "time"), ("Have you seen it?", "question"), ("Please send the file.", "request"), ("Meeting notes attached", "request"), ("会議は明日ですか？", "time")] {
+        assert starters(Letter { text: text.clone() })[0].contains(".$want.")
+    }
+    assert !automated(Letter { from: Person { address: "ona@x.example" } })
+    assert automated(Letter { from: Person { address: "ona@x.example" }, list_id: "News <n.x.example>" })
+}
+test "the text of an HTML mail" {
+    assert plain("<style>p{x:y}</style><p>One &amp; two</p><p>three</p>").contains("One & two") && !plain("<style>p{x:y}</style>a").contains("x:y")
+}
+
+// ---- Private mode ----
+
+test "private mode covers people in every text that Blood draws, and a file keeps its ending" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        let d = b.d
+        assert free(b.s, d, "Lunch with Ona") == "Lunch with Ona" && filed(d, "Ona.pdf") == "Ona.pdf"
+        d.private_mode = true
+        b.s.know_people(d)
+        // Nobody of the address book is known yet: those of the list and of the open mails are covered all the same.
+        for (text, want) in [
+            ("Lunch with Ona on Friday", "Lunch with xxx on Friday"), ("write to ona@x.example now", "write to xxx@x.xxxxxxx now")
+            ("call +370 612 34567 today", "call +xxx xxx xxxxx today"), ("in 2026 we met", "in 2026 we met")
+        ] { assert free(b.s, d, text) == want }
+        assert named(d, "Šarūnas, 7") == "xxxxxxx, x" && filed(d, "Ona 7.pdf") == "xxx x.pdf" && filed(d, "Letter to J. Oak") == "xxxxxx xx x. xxx"
+    }
+}
+
+// ---- Chat ----
+
+test "a person's name without its marks" {
+    assert clean_name("\"Ona Oak\"", "ona@x.example") == "Ona Oak" && clean_name("", "ona@x.example") == "ona@x.example"
+    assert clean_name("ona@x.example", "ona@x.example") == "ona" && clean_name("", "") == "Unknown"
+    assert face_letters("Ona Oak", "") == "OO" && face_letters("ona", "") == "O" && face_letters("", "x@y.example") == "X" && face_letters("Šarūnas Ežeras", "") == "ŠE"
+}
+test "the start of a mail for a row" {
+    assert short_preview("a\n  b") == "a b"
+    let long = short_preview("ą ąąąąąąąąą ąąąąąąąąą ąąąąąąąąą ąąąąąąąąą ąąąąąąąąą ąąąąąąąąą")
+    assert long.ends_with("...") && long.char_count() == 53
+}
+test "people and what was said with them" {
+    let rows = [
+        said_by(1, "Ona Oak", "Ona@x.example", "Plan", 1, ",\"messageId\":\"<1@x>\",\"flags\":[\"\\\\Seen\"]")?, said_by(2, "Me", "me@y.example", "Re: Plan", 2, ",\"messageId\":\"<2@x>\",\"inReplyTo\":\"<1@x>\",\"flags\":[\"\\\\Seen\"]")?
+        said_by(3, "Ona Oak", "ona@x.example", "Lunch", 3, ",\"messageId\":\"<3@x>\",\"previewText\":\"At one\"")?, said_by(4, "Bo", "bo@x.example", "Hello", 2, "")?
+    ].to_vec()
+    let all = parties(rows, [true, true, true, true], topic_groups(rows), [same_address("me@y.example")], std.Map.new())
+    assert all.len() == 2 && all[0].name == "Ona Oak" && all[0].rows.len() == 3 && all[0].unread == 1 && all[0].subject == "Lunch" && all[0].preview == "At one"
+    let talks = topics_of(rows, all[0].rows)
+    assert talks.len() == 2 && talks[0].subject == "Lunch" && talks[1].subject == "Plan" && talks[1].rows == [0u64, 1].to_vec()
+}
+test "an answer that names nothing joins its subject for a month" {
+    let rows = [said_by(1, "A", "a@x.example", "Plan", 1)?, said_by(2, "A", "a@x.example", "Re: Plan", 9)?, said_by(3, "A", "a@x.example", "Plan", 10)?].to_vec()
+    let of = topic_groups(rows)
+    assert of[1] == of[2] && of[0] != of[1]
+    rows[2].mail.subject = .Some("Other")
+    assert topic_groups(rows)[1] == 0
+    rows[0].mail.date = .Some("2026-04-01T10:00:00Z")
+    assert topic_groups(rows)[1] == 1
+}
+test "what is new, what is quoted and how it is signed" {
+    assert split_signature("Hi\n\n--\nOna") == ("Hi", "--\nOna") && split_signature("Hi\nSent from my iPhone") == ("Hi", "Sent from my iPhone") && split_signature("Sent from my heart\nyes").1 == ""
+    assert split_quoted("Yes\n\nOn Monday Bo wrote:\n> no") == ("Yes", "On Monday Bo wrote:\n> no") && split_quoted("Yes\n> no\n> maybe") == ("Yes", "> no\n> maybe")
+    assert split_quoted("> only this").1 == "" && split_quoted("On time, as always").1 == ""
+    assert split_quoted("Ok\nFrom: Bo\nSent: now\nTo: Ona\nold").0 == "Ok"
+}
+test "where an export goes" {
+    for (path, want) in [("/home/a/b.c.png", ("/home/a/", "b.c", ".png")), ("/home.x/plain", ("/home.x/", "plain", "")), (".png", ("", ".png", ""))] { assert path_parts(path) == want }
+}
+test "a name that is taken gets a number before its ending" {
+    assert numbered("a.pdf", 0) == "a.pdf" && numbered("a.tar.gz", 2) == "a.tar (2).gz" && numbered("ą", 1) == "ą (1)" && numbered(".env", 1) == ".env (1)"
+}

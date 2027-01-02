@@ -1,0 +1,109 @@
+/// What contacts say and hold: messages, the daemon's rows, the form and the merge.
+namespace people
+
+@derive(Eq)
+pub enum CMsg {
+    Back
+    Scope(Scope)
+    Query(str)
+    Sort { at: ui.Id }
+    New
+    Select(str)
+    SelectSender { address: str, name: str }
+    Scroll(f32)
+    Tab(u64)
+    Toggle(Flag)
+    EmailThem(str)
+    CopyAddress(str)
+    SaveSender
+    FavoriteSender
+    // Details
+    Field { what: Field, at: u64, text: str }
+    AddRow(Field)
+    Save
+    Cancel
+    AskDelete
+    AskMerge { other: str }
+    KeepId(str)
+    PickOther { at: ui.Id }
+    MergeSearch(str)
+    // Mail of a person
+    Direction { at: ui.Id }
+    MailSearch(str)
+    OpenRow(u64)
+    MoreMail
+    // Review, activity
+    AddOne(u64)
+    AddAll
+    Dismiss(u64)
+    Undo
+    Import
+    Export
+    /// A button in one of this screen's own dialogs: "" closes it.
+    Press { dialog: str, id: str }
+}
+@derive(Copy, Eq, Show)
+pub enum Scope { Email, Favorites, Contacts, Senders, Review }
+@derive(Copy, Eq, Show)
+pub enum Flag { Vip, Pinned, Blocked }
+@derive(Copy, Eq, Show)
+pub enum Field { Name, Email, Phone, Org, Notes }
+
+@derive(std.Json) pub struct Row { pub id: str, @std.Json(rename: "displayName") pub name: Option<str>, @std.Json(rename: "primaryEmail") pub email: Option<str>, pub total: Option<u64>, pub vip: Option<bool> }
+@derive(std.Json) pub struct Page { pub items: Vec<Row>, pub total: u64, @std.Json(rename: "indexReady") pub ready: Option<bool> }
+@derive(std.Json) pub struct Address { pub address: str, pub label: Option<str> }
+@derive(std.Json) pub struct Phone { pub number: str, pub label: Option<str> }
+@derive(std.Json)
+pub struct Card {
+    pub id: str
+    @std.Json(rename: "displayName") pub name: Option<str>
+    pub org: Option<str>
+    pub notes: Option<str>
+    pub vip: Option<bool>
+    pub pinned: Option<bool>
+    pub blocked: Option<bool>
+    pub emails: Option<Vec<Address>>
+    pub phones: Option<Vec<Phone>>
+}
+@derive(std.Json)
+pub struct Stats {
+    pub received: Option<u64>
+    @std.Json(rename: "sentTo") pub sent: Option<u64>
+    pub cc: Option<u64>
+    @std.Json(rename: "firstMs") pub first: Option<i64>
+    @std.Json(rename: "lastMs") pub last: Option<i64>
+}
+@derive(std.Json)
+pub struct PersonMail {
+    @std.Json(rename: "accountId") pub account: str
+    @std.Json(rename: "mailboxPath") pub mailbox: str
+    pub uid: u64
+    pub subject: Option<str>
+    @std.Json(rename: "sortMs") pub ms: Option<i64>
+    pub direction: Option<str>
+}
+@derive(std.Json) pub struct MailPage { pub items: Vec<PersonMail>, pub next: std.json.Value }
+@derive(std.Json) pub struct Sender { pub address: str, pub name: Option<str>, pub received: Option<u64>, pub favorite: Option<bool>, @std.Json(rename: "personId") pub person: Option<str> }
+@derive(std.Json) pub struct SenderPage { pub items: Vec<Sender>, pub total: u64 }
+@derive(std.Json) pub struct Reviewed { pub address: str, pub name: Option<str>, pub received: Option<u64>, @std.Json(rename: "sentTo") pub sent: Option<u64> }
+@derive(std.Json) pub struct Journal { pub id: u64, pub op: str, pub undone: Option<bool>, @std.Json(rename: "tsMs") pub ms: Option<i64> }
+@derive(std.Json) pub struct Proposal { pub a: str, pub b: str, pub reason: Option<str> }
+@derive(std.Json) struct Ids { ids: Option<Vec<str>> }
+
+/// A person of the open mail.
+pub struct Party { pub address: str, pub name: str, pub role: str }
+
+/// What the details form holds.
+pub struct Form { pub name: str = "", pub emails: Vec<str> = [], pub phones: Vec<str> = [], pub org: str = "", pub notes: str = "" }
+
+pub struct Merge {
+    pub first: str
+    /// "" while the other one is still to be picked.
+    pub other: str = ""
+    pub keep: str
+    pub picking: bool
+    pub query: str = ""
+    pub found: Vec<Row> = []
+    pub names: std.Map<str, str> = std.Map.new()
+    pub preview: Option<Card> = .None
+}

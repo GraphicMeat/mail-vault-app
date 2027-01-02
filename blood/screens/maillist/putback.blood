@@ -1,0 +1,95 @@
+/// "Put back on server": mail whose only copy lies in the vault goes back into its folder. `stores/slices/putBack.js`.
+/// When the answer is lost, the vault's own list says what came of it; it is never asked for a second time by itself.
+namespace maillist
+
+pub struct Backs {
+    /// On its way, each a folder's: asked for and not answered.
+    pub open: Vec<PutBack> = []
+    last: u64 = 0
+    pub calls: Vec<Call> = []
+}
+pub struct PutBack {
+    pub n: u64
+    pub keys: Vec<frame.Key>
+    /// The answer was lost: how often the vault was looked at since. None while the answer is awaited.
+    pub looked: Option<u64> = .None
+}
+const LOOK_MS: u64 = 5000
+/// The daemon may still be at it when the line breaks: so often its list must say "not there" before that is told.
+const LOOKS: u64 = 3
+
+/// Those of these mails that can go back: the server's copy is known to be gone, the folder is the server's, and it isn't Outlook.
+pub fn State.lost_among(s: State, d: frame.Desk, names: [str]) -> Vec<frame.Key> {
+    let out: Vec<frame.Key> = []
+    for n in names {
+        let .Some(i) = s.load.book.find(n) else { continue }
+        let l = s.load.book.letters[i]
+        if !among(["deleted", "absent"], l.why) || !l.graph.is_empty() || !s.load.book.in_vault(l) || s.outlook(l.key.account) { continue }
+        for f in folders_of(d, l.key.account) { if f.path == l.key.mailbox { out.push(l.key.clone()); break } }
+    }
+    out
+}
+/// Its mail has ids of Microsoft's own.
+fn State.outlook(s: State, account: str) -> bool { for l in s.load.book.letters { if !l.graph.is_empty() && l.key.account == account { return true } }; false }
+fn State.put_back(mut s: State, mut d: frame.Desk) {
+    let keys: Vec<frame.Key> = [k.clone() for k in s.lost_among(d, s.about) if !s.deeds.busy(name_of(k))]
+    while !keys.is_empty() {
+        let (account, mailbox) = (keys[0].account.clone(), keys[0].mailbox.clone())
+        let own: Vec<frame.Key> = [k.clone() for k in keys if k.account == account && k.mailbox == mailbox]
+        keys.retain { k => k.account != account || k.mailbox != mailbox }
+        for k in own { s.deeds.change(name_of(k)) { mut m => m.busy = true; m.doubt = false } }
+        s.backs.last += 1
+        let n = s.backs.last
+        let items: Vec<str> = ["{${in_folder(k.account, k.mailbox)},\"uid\":${k.uid}}" for k in own]
+        s.backs.calls.push(Call { tag: "put:$n", method: client.Method.MESSAGES_PUT_BACK, params: "{\"items\":[${std.text.join(items, ",")}]}" })
+        s.backs.open.push(PutBack { n, keys: move own })
+    }
+}
+fn Backs.find(b: Backs, n: u64) -> Option<u64> { for i in 0..b.open.len() { if b.open[i].n == n { return .Some(i) } }; .None }
+/// Looks in the vault what became of them.
+fn Backs.look(mut b: Backs, n: u64) {
+    let .Some(i) = b.find(n) else { return }
+    if b.open[i].looked is .None { return }
+    let k = b.open[i].keys[0]
+    b.calls.push(Call { tag: "see:$n", method: client.Method.LOCAL_INDEX_READ, params: "{${in_folder(k.account, k.mailbox)}}" })
+}
+fn State.backs_answer(mut s: State, tag: str, result: Result<str, client.CallError>, mut d: frame.Desk) {
+    let n = tag[4..tag.len()].parse_u64() ?? 0
+    let .Some(i) = s.backs.find(n) else { return }
+    if tag.starts_with("put:") {
+        match result {
+            .Ok(text) => {
+                let v = std.json.Value.parse(text) ?? .Null
+                let (home, bad) = ((v.get("restored") ?? .Null).len(), v.get("failed") ?? .Null)
+                let why = word_in(bad.at(0) ?? .Null, "error")
+                s.put_done(i, if bad.len() > 0 && home == 0 { if why.starts_with("putBack.") || why.starts_with("deletedBin.") || why.starts_with("errors.") { why } else { "putBack.failed" } } else { "" }, mut d)
+            }
+            .Err(e) => if unsure(e) {
+                for k in s.backs.open[i].keys { s.deeds.change(name_of(k)) { mut m => m.doubt = true } }
+                s.backs.open[i].looked = .Some(0)
+                s.backs.look(n)
+                s.remake(mut d)
+            } else { s.put_done(i, "putBack.failed", mut d) }
+        }
+        return
+    }
+    let looked = s.backs.open[i].looked ?? 0
+    // Nothing was learned while the daemon is away; it is looked up again then.
+    let .Ok(text) = result else { d.after(.List, "see:$n", LOOK_MS); return }
+    let page = page_of(text)
+    if !page.found { d.after(.List, "see:$n", LOOK_MS); return }
+    let there = false
+    for k in s.backs.open[i].keys { for r in page.mails { if r.uid == k.uid && ((r.gone ?? false) || (r.absent ?? false)) { there = true } } }
+    if !there { s.put_done(i, "", mut d); return }
+    if looked + 1 >= LOOKS { s.put_done(i, "putBack.failed", mut d); return }
+    s.backs.open[i].looked = .Some(looked + 1)
+    d.after(.List, "see:$n", LOOK_MS)
+}
+/// `why` is "" when they are home; the folder is read again either way, as only it knows the new numbers.
+fn State.put_done(mut s: State, i: u64, why: str, mut d: frame.Desk) {
+    let x = s.backs.open.remove(i) catch { _ => { return } }
+    for k in x.keys { s.deeds.change(name_of(k)) { mut m => m.busy = false; m.doubt = false } }
+    let _ = s.reread(x.keys[0].account, x.keys[0].mailbox)
+    if !why.is_empty() { d.toast(layers.Toast { key: "list:error", kind: .Error, text: d.words.t(why), close: true, life_ms: layers.TOAST_MS }) }
+    s.remake(mut d)
+}

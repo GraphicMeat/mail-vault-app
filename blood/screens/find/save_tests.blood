@@ -1,0 +1,24 @@
+namespace find
+
+test "a search becomes a view only when a view can say it" {
+    provide { std.sys.Host } {
+    let d = desk()?
+    let at = where_of(.AllInboxes, first_account(d))
+    let q = parse_query("invoice from:ann@example.com is:unread")
+    let no = view_def(d, at, q, Filters { location: "server" }, .Some([]), .Some([]), .Null)
+    assert no.json == "" && no.cannot.contains("server")
+    assert view_def(d, at, q, Filters {}, .None, .Some([]), .Null).cannot.contains("tags")
+    let def = view_def(d, at, q, Filters {}, .Some(["t1"]), .Some([]), .Null)
+    assert def.cannot.is_empty()
+    assert std.text.contains(def.json, "\"query\":\"invoice\"") && std.text.contains(def.json, "\"unread\":true") && std.text.contains(def.json, "\"tags\":[\"t1\"]")
+    assert std.text.contains(def.json, "ann@example.com")
+    }
+}
+test "with no exact match the view keeps the words that found something" {
+    provide { std.sys.Host } {
+    let d = desk()?
+    let at = where_of(.AllInboxes, first_account(d))
+    let def = view_def(d, at, parse_query("invoise"), Filters {}, .Some([]), .Some([]), jv("{\"query\":\"invoice\",\"sender\":\"\"}"))
+    assert std.text.contains(def.json, "\"query\":\"invoice\"")
+    }
+}

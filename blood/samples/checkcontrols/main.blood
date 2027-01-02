@@ -1,0 +1,83 @@
+/// Today's gallery page (`checker/today/src/components/Gallery.jsx`), drawn with packages/controls.
+/// Start it in the repo with today's file, the one to write, the palette and the mode:
+/// `checkcontrols checker/data/parts.blue-light.json /tmp/ours.json 8 light [/tmp/ours.png]`
+namespace checkcontrols
+
+pub enum Did { Any }
+pub struct Page { c: looks.Colors, keys: Vec<str> }
+
+const THREE: [controls.Choice; 3] = [controls.Choice { label: "Every day" }, controls.Choice { label: "Every week" }, controls.Choice { label: "Never" }]
+const OFF: [controls.Choice; 3] = [controls.Choice { label: "Every day", disabled: true }, controls.Choice { label: "Every week", disabled: true }, controls.Choice { label: "Never", disabled: true }]
+
+/// The part of `key`, which has no hover, pressed or focus.
+fn part(mut v: ui.View<Did>, c: looks.Colors, key: str) {
+    let names = std.text.split(key, ".")
+    let (kind, sort) = (names[0].clone(), names[1].clone())
+    let last = names[names.len() - 1].clone()
+    let off = last == "disabled"
+    let st = controls.State { disabled: off, w: match kind { "field" => if sort == "dialog" { 320.0 } else { 142.0 }, "textarea" => 142.0, "numberfield" => 80.0, _ => 0.0 } }
+    match kind {
+        "button" => {
+            let b = controls.Button { disabled: off, kind: match sort { "primary" => .Primary, "danger" => .Danger, "subtle" => .Subtle, "accentTint" => .AccentTint, "dangerTint" => .DangerTint, "ghost" => .Ghost, "link" => .Link, _ => .Secondary } }
+            b.size = match sort { "xs" => .Xs, "sm" => .Sm, "lg" => .Lg, _ => .Md }
+            b.busy = last == "loading"
+            b.pill = sort == "pill"
+            if sort == "icon" { b.icon = looks.ICON_ARCHIVE }
+            controls.button(mut v, c, key, "Archive", b, .Any)
+        }
+        "iconbutton" => controls.icon_button(mut v, c, key, looks.ICON_STAR, "Star", match sort { "xs" => .Xs, "sm" => .Sm, "lg" => .Lg, _ => .Md }, .Any, st)
+        "switch" => controls.switch(mut v, c, key, "Sounds", sort == "on", .Any, st)
+        "checkbox" => controls.checkbox(mut v, c, key, "Keep a copy", false, if sort == "on" { .On } else { .Off }, .Any, st)
+        "field" => wide(mut v, if sort == "dialog" { 320.0 } else { 142.0 }) { mut v => controls.field(mut v, c, key, "Name", "Your name", if names[names.len() - 2] == "filled" { "Ona Example" } else { "" }, if sort == "dialog" { .Form } else { .Editor }, |move _t| Did.Any, st) }
+        "textarea" => wide(mut v, 142.0) { mut v => controls.text_area_face(mut v, c, key, "Note", "Write a note", if sort == "filled" { "First line\nSecond line" } else { "" }, .Editor, 74.0, st) }
+        "numberfield" => if sort == "plain" { wide(mut v, 80.0) { mut v => controls.field(mut v, c, key, "Days", "", "30", .Number, |move _t| Did.Any, st) } } else { controls.number_field(mut v, c, key, "Hour", 8, 0, 23, |_n| Did.Any) }
+        "select" => wide(mut v, 100.0) { mut v => controls.select_face(mut v, c, key, "Backup", "Every day", .Small, .Any, st) }
+        "combobox" => wide(mut v, 240.0) { mut v => controls.combo_box(mut v, c, key, "Backup", "Pick one", if sort == "empty" { "" } else { "Every week" }, |move _t| Did.Any, .Any, st) }
+        "segmented" => controls.segmented(mut v, c, key, "Backup", if off { OFF } else { THREE }, 1, |_p| Did.Any)
+        "tabs" => wide(mut v, 400.0) { mut v => controls.tabs(mut v, c, key, "Account", [controls.Choice { label: "General" }, controls.Choice { label: "Signature" }, controls.Choice { label: "Rules", disabled: true }], 0, |_p| Did.Any) }
+        "choicecards" => controls.choice_cards(mut v, c, key, "Backup", THREE, 1, 480.0, 48.0, |_p| Did.Any) { mut v, _i => v.col("ground", ui.Box { h: looks.pt(48.0) }) { _ => } }
+        "progressbar" => controls.progress_bar(mut v, c, key, "Backup", match sort { "0" => 0.0, "40" => 0.4, _ => 1.0 }, 240.0)
+        "progressring" => controls.progress_ring(mut v, c, key, "Download", match sort { "25" => .Some(0.25), "60" => .Some(0.6), _ => .None }, false, if sort == "60" { 24.0 } else { 16.0 })
+        "spinner" => controls.spinner(mut v, key, "Busy", 14.0, c.accent)
+        "avatar" => controls.avatar(mut v, c, key, "Ona", if sort == "small" { 24.0 } else { 36.0 }, sort == "accent")
+        "badge" => controls.badge(mut v, c, key, "12", if sort == "thread" { .Small } else { .Unread })
+        "settingrow" => controls.setting_row(mut v, c, key, "Backup", "Copies every mail to your drive.", 640.0, if sort == "switch" { .Switch } else { .Button }) { mut v =>
+            if sort == "switch" { controls.switch(mut v, c, "it", "Backup", true, .Any) } else { controls.button(mut v, c, "it", "Choose a folder", controls.Button { kind: .Secondary, size: .Md }, .Any) }
+        }
+        _ => {}
+    }
+}
+fn wide(mut v: ui.View<Did>, w: f32, body: |mut ui.View<Did>| -> ()) { v.col("wide", ui.Box { w: looks.pt(w) }) { mut v => body(mut v) } }
+
+pub fn draw(p: Page, mut v: ui.View<Did>) {
+    let ground = v.style(ui.Style { bg: looks.paint(p.c.bg), pad: ui.Insets { left: 40.0, top: 40.0, right: 0.0, bottom: 0.0 } })
+    v.col("root", ui.Box { w: looks.pt(1440.0), h: .Fill, gap: 12.0, style: ground }) { mut v =>
+        for key in p.keys { v.row("at-$key", ui.Box { w: .Hug, h: .Hug }) { mut v => part(mut v, p.c, key) } }
+    }
+}
+fn nothing(mut _p: Page, move _d: Did, move cmds: ui.Cmds<Did>) -> ui.Cmds<Did> { cmds }
+
+fn write(today: str, to: str, palette: u64, dark: bool, picture: str) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let want = std.json.Value.parse(std.sys.Fs.read_text(today)?)?
+    let .Object { keys, .. } = want else { return }
+    let p = Page { c: looks.colors(palette, dark), keys: [] }
+    let all: Vec<str> = []
+    for i in 0..keys.len() {
+        let key = keys.get(i).clone()
+        let end = std.text.split(key, ".")
+        let state = end[end.len() - 1].clone()
+        all.push(key.clone())
+        if state != "hover" && state != "pressed" && state != "focus" && state != "open" { p.keys.push(move key) }
+    }
+    let w = ui.Scene.open<Did>(4096, 1440.0, 9000.0)
+    let sh = checker.open("assets", dark)
+    std.sys.write_text(to, checker.lines(checker.shoot(mut w, mut sh, mut p, dark, all, draw, nothing)))?
+    if picture != "" { let _ = checker.picture(mut w, mut sh, picture) }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "", std.num.parse_u64(std.sys.Env.arg(2) ?? "8") ?? 8, (std.sys.Env.arg(3) ?? "") == "dark", std.sys.Env.arg(4) ?? "") catch { _ => { return 1 } }
+        0
+    }
+}

@@ -1,0 +1,245 @@
+/// The parts around a mail: the sheets, the account's own fields, small pictures, the sender's sign, a mail beside Insights, MailVault's notes.
+namespace reader
+
+fn Bench.pictures(b: Bench) -> Vec<str> { let out: Vec<str> = []; for o in b.orders { if o is .Picture { key, side, .. } { out.push("$key $side") } }; out }
+fn Bench.forgets(b: Bench) -> Vec<str> { let out: Vec<str> = []; for o in b.orders { if o is .Forget { key } { out.push(key.clone()) } }; out }
+fn Bench.menu(b: Bench) -> Vec<str> { let out: Vec<str> = []; for o in b.orders { if o is .Open { pop: .Menu { items }, .. } { for i in items { out.push(i.id.clone()) } } }; out }
+fn Bench.focused(b: Bench) -> Option<ui.Id> { for o in b.orders { if o is .Focus(id) { return .Some(id) } }; .None }
+const THREE_FILES: str = "{\"messageId\":\"<2@x>\",\"from\":{\"address\":\"bo@x.example\"},\"text\":\"Hi\",\"authenticationResults\":\"mx.y.example; dmarc=pass header.from=x.example\",\"attachments\":[{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"size\":9},{\"filename\":\"b.png\",\"contentType\":\"image/png\",\"size\":9},{\"filename\":\"big.png\",\"contentType\":\"image/png\",\"size\":5000000}]}"
+
+test "a sheet takes the keyboard, does one thing, and gives the keyboard back" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        let from = ui.key("x")
+        b.on(.More { serial: 1, at: from })
+        assert b.s.side == .Mail { serial: 1 } && b.focused() == .Some(side_close()) && b.s.fills(b.d, .Over)
+        b.on(.Side(.Shut))
+        assert b.s.side is .None && b.focused() == .Some(from) && !b.s.fills(b.d, .Over)
+        b.on(.More { serial: 1, at: from })
+        b.on(.Side(.Act { act: .Archive, with: "" }))
+        assert b.s.side is .None && b.says() == [frame.Say.Do { deed: .Archive, mails: [frame.Key { account: "a", mailbox: "INBOX", uid: 2 }] }].to_vec()
+        // Another mail is opened: a sheet about the one before would act on the wrong mail.
+        b.on(.More { serial: 1, at: from })
+        b.open(1)
+        assert b.s.side is .None
+    }
+}
+test "the sheet of a conversation archives only what isn't saved yet" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.d.rows[0].mail.stored = .Some(true)
+        b.open(1)
+        assert b.s.thread.len() == 2
+        b.on(.ThreadMenu { at: ui.key("x") })
+        b.on(.Side(.Archive))
+        assert b.says() == [frame.Say.Do { deed: .Archive, mails: [frame.Key { account: "a", mailbox: "INBOX", uid: 3 }] }].to_vec()
+    }
+}
+test "an account's own fields are asked once, and a value that can't be kept goes back" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        b.answer("read:1", LETTER)
+        assert b.called("fields:a fields.list {\"accountId\":\"a\"}")
+        b.answer("fields:a", "[{\"id\":\"f1\",\"name\":\"Due\",\"kind\":\"date\",\"options\":[]},{\"id\":\"f2\",\"name\":\"State\",\"kind\":\"select\",\"options\":[{\"id\":\"o1\",\"label\":\"Open\",\"color\":\"#ff0000\"}]},{\"id\":\"f3\",\"name\":\"Who\",\"kind\":\"multi_select\",\"options\":[{\"id\":\"p1\",\"label\":\"A\"},{\"id\":\"p2\",\"label\":\"B\"}]}]")
+        assert b.called("values:1 fields.values {\"items\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":2,\"messageId\":\"<2@x>\"}]}")
+        b.answer("values:1", "{\"values\":[{\"f2\":\"o1\"}]}")
+        assert b.s.mails[0].value("f2").as_str() == .Some("o1")
+        b.on(.Field { serial: 1, id: "f2", what: .Option { id: "" } })
+        assert b.calls()[0].contains("\"fieldId\":\"f2\",\"value\":null") && b.s.mails[0].value("f2") is .Null
+        b.lost("keep field:1:f2")
+        assert b.s.mails[0].value("f2").as_str() == .Some("o1")
+        b.on(.Field { serial: 1, id: "f3", what: .Option { id: "p2" } })
+        assert b.calls()[0].contains("\"value\":[\"p2\"]")
+        b.answer("keep field:1:f3", "null")
+        assert names_in(b.s.mails[0].value("f3")) == ["p2"].to_vec()
+        // Half a day is none, and nothing goes out while it is typed.
+        b.on(.Field { serial: 1, id: "f1", what: .Type { text: "2027-02" } })
+        assert b.calls().is_empty()
+        b.on(.Field { serial: 1, id: "f1", what: .Done })
+        assert b.calls().is_empty() && b.s.mails[0].value("f1") is .Null
+        b.on(.Field { serial: 1, id: "f1", what: .Type { text: "2027-02-03" } })
+        b.on(.Field { serial: 1, id: "f1", what: .Done })
+        assert b.calls()[0].contains("\"value\":\"2027-02-03\"")
+        // The next mail of the account asks for its values only.
+        b.open(1)
+        b.answer("read:3", "{\"from\":{\"address\":\"ona@x.example\"},\"text\":\"Hi\"}")
+        assert !b.called("fields:")
+        b.d.read_only = true
+        b.on(.Field { serial: 1, id: "f2", what: .Option { id: "" } })
+        assert b.calls().is_empty() && b.s.mails[0].value("f2").as_str() == .Some("o1")
+    }
+}
+test "what nobody answers is asked again with the next mail, and not without end" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        b.answer("read:1", THREE_FILES)
+        b.lost("fields:a")
+        b.lost("logo:${b.s.logos[0].n}")
+        b.hear(.Said(.RowsChanged))
+        b.hear(.Said(.SettingsChanged))
+        assert !b.called("fields:") && !b.called("logo:")
+        b.hear(.Said(.MailChanged))
+        assert b.called("fields:a") && b.called("logo:")
+        b.answer("fields:a", "[{\"id\":\"f1\",\"name\":\"Due\",\"kind\":\"date\"}]")
+        b.lost("values:1")
+        b.hear(.Said(.RowsChanged))
+        assert !b.called("values:")
+        b.hear(.Fresh)
+        assert b.called("values:1")
+    }
+}
+test "a day is a day" {
+    assert day_typed("2027-01-31") && day_typed(" 2027-12-01 ") && !day_typed("2027-04-31") && !day_typed("2027-1-3") && !day_typed("2027-13-01") && !day_typed("soon")
+}
+test "small pictures are asked for what is a picture and not too big, and let go with the mail" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        b.answer("read:1", THREE_FILES)
+        let asked = b.calls()
+        asked.retain(|c| c.starts_with("thumb:"))
+        assert asked == ["thumb:1:1 maildir_read_attachment {\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":2,\"attachmentIndex\":1}"].to_vec()
+        b.answer("thumb:1:1", "\"aGVsbG8=\"")
+        assert b.pictures() == ["reader:small:1:1 80"].to_vec()
+        b.d.mail = .None
+        b.hear(.Said(.MailChanged))
+        assert b.forgets().contains("reader:small:1:1")
+        // It came too late.
+        b.answer("thumb:1:1", "\"aGVsbG8=\"")
+        assert b.pictures().is_empty()
+    }
+}
+test "a sender's sign needs the server's own word about this mail, and only a picture of lines is taken" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        b.answer("read:1", THREE_FILES)
+        let asked = ""
+        for c in b.calls() { if c.starts_with("logo:") { asked = c.clone() } }
+        assert asked.contains("bimi_logo {\"domain\":\"x.example\",\"authenticationResults\":\"mx.y.example; dmarc=pass header.from=x.example\",\"accountEmail\":\"me@y.example\"}")
+        let tag = asked.split(" ")[0].clone()
+        b.answer(tag, "{\"logo\":\"https://x.example/logo.svg\"}")
+        assert b.pictures().is_empty() && b.s.logo(b.s.mails[0]) is .None
+        b.s.logos[0].has = .None
+        b.answer(tag, "{\"logo\":\"data:image/svg+xml;base64,PHN2Zy8+\"}")
+        assert b.pictures().len() == 1 && b.s.logo(b.s.mails[0]) is .Some(_)
+        // The same address without the server's word wears nothing.
+        let other = Mail { key: b.s.mails[0].key.clone(), serial: 9, letter: Letter { from: Person { name: "", address: "bo@x.example" } } }
+        assert b.s.logo(other) is .None
+    }
+}
+test "a file's menu is today's: what leads to it on disk only once it is there" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.on(.FileMenu { serial: 1, at: 0, x: 1.0, y: 1.0 })
+        assert b.menu() == ["look|0", "open|0", "get|0", "save|0"].to_vec()
+    }
+}
+test "ending a subscription is asked about by the one who can" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.on(.Act { serial: 1, act: .Unsubscribe, with: "", at: ui.NO_KEY })
+        assert b.says() == [frame.Say.Unsubscribe { mail: frame.Key { account: "a", mailbox: "INBOX", uid: 2 } }].to_vec()
+    }
+}
+test "a mail beside Insights is a whole mail, and the list's own is there again after it" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(1)
+        assert b.s.thread.len() == 2
+        b.d.beside = .Some(frame.Row { key: frame.Key { account: "a", mailbox: "Old", uid: 77 }, mail: std.json.decode<client.Mail>("{\"uid\":77,\"subject\":\"Long ago\"}")? })
+        b.hear(.Said(.MailChanged))
+        let i = b.s.find(frame.Key { account: "a", mailbox: "Old", uid: 77 }) ?? 99
+        assert b.s.thread.len() == 1 && b.s.shown == [b.s.mails[i].serial].to_vec() && b.s.mails[i].letter.subject == "Long ago" && b.s.fills(b.d, .Beside { w: 500.0 })
+        // New rows of the list change nothing here, and its keys don't walk the list nobody sees.
+        b.hear(.Said(.RowsChanged))
+        assert b.s.thread.len() == 1 && b.s.now_mail == b.s.mails[i].serial
+        b.s.page_key(mut b.d, "j", 0)
+        b.s.page_key(mut b.d, "\u{1b}", 0)
+        b.keep()
+        assert b.says().is_empty()
+        b.d.beside = .None
+        b.hear(.Said(.MailChanged))
+        assert b.s.thread.len() == 2 && !b.s.fills(b.d, .Beside { w: 500.0 })
+    }
+}
+test "beside a page the mail has the room it was given" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.d.beside = .Some(b.d.rows[1].clone())
+        b.hear(.Said(.MailChanged))
+        b.answer("read:1", LETTER.replace("\"html\":\"<p>One</p>\"", "\"text\":\"One\""))
+        let w = ui.Scene.open<Msg>(4096, 900.0, 700.0)
+        for _ in 0..3u64 {
+            b.s.settle(mut w, b.d)
+            w.invalidate()
+            let _ = w.step_with(b, mut ui.FakeShell {}, ui.OutlineText {}) { b, mut v => v.row("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.rect("list", ui.Box { w: looks.pt(300.0), h: .Fill })
+                v.col("mail", ui.Box { w: .Fill, h: .Fill }) { mut v => b.s.draw(mut v, b.d, .Beside { w: 600.0 }, |move m| -> Msg { move m }, |mut _v, _s| {}) }
+            } }
+        }
+        assert b.s.beside_w == 600.0 && b.s.page_w(b.d) == 576.0 && b.s.high > 0.0
+    }
+}
+test "one of MailVault's own notes stands in the mail's place until it is closed" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        b.hear(.Said(.Page { key: "of a newer program", at: 0 }))
+        assert b.s.note == ""
+        b.hear(.Said(.Page { key: "plan-ended", at: 1781258400 }))
+        assert b.s.note == "plan-ended" && b.s.note_date(b.d).contains("2026") && b.web() == ["close 400"].to_vec() && b.calls().is_empty()
+        b.on(.NoteGo { star: false })
+        assert b.says() == [frame.Say.Settings { page: "billing", spot: "" }].to_vec()
+        b.on(.NoteShut)
+        assert b.s.note == "" && b.s.shown == [1u64].to_vec() && b.web().len() == 1
+        b.hear(.Said(.Page { key: "free-nudge", at: 0 }))
+        assert b.s.note_date(b.d) == ""
+        b.open(1)
+        assert b.s.note == ""
+        for (kind, name) in NOTES { assert b.d.words.t("lifecycle.$name.subject") != "lifecycle.$name.subject" && note_words(kind) == name }
+    }
+}
+test "the note about Premium quotes the prices that were told last, and what is off them" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        let guess = offer(b.d)
+        assert guess.limited && guess.trial == 14 && guess.yearly == PlanOffer { id: "yearly", price: "€25" } && guess.monthly.price == "€4" && guess.note == ""
+        b.d.prefs.insert("mailvault-settings/premiumPricing", std.json.Value.parse("{\"currency\":\"gbp\",\"monthly\":350,\"yearly\":2100,\"pricingMode\":\"fallback\",\"trialDays\":0,\"standardMonthly\":700,\"standardYearly\":6000}")?)
+        let o = offer(b.d)
+        assert o.limited && o.trial == 0 && o.yearly == PlanOffer { id: "yearly", price: "£21", standard: "£60", off: 65 } && o.monthly == PlanOffer { id: "monthly", price: "£3.50", standard: "£7", off: 50 }
+        assert o.note == "Charged in GBP"
+        b.d.prefs.insert("mailvault-settings/premiumPricing", std.json.Value.parse("{\"currency\":\"usd\",\"monthly\":400,\"yearly\":2500,\"trialDays\":14,\"standardMonthly\":400,\"standardYearly\":2500}")?)
+        assert !offer(b.d).limited && offer(b.d).yearly.standard == ""
+        b.hear(.Said(.Page { key: "free-nudge", at: 0 }))
+        assert b.pictures().len() == 4 && b.pictures()[0] == "reader:art:backups 1280"
+        b.on(.NotePlan { id: "monthly" })
+        assert b.says().contains(frame.Say.Settings { page: "billing", spot: "" }) && b.d.text("billingPlanChoice", "") == "monthly"
+    }
+}
+test "the bar over a bubble comes down to the edge of the talk, as far as the bubble goes" {
+    assert drop_of(100.0, 200.0, 80.0) == 0.0 && drop_of(100.0, 120.0, 80.0) == 14.0 && drop_of(100.0, -300.0, 80.0) == 80.0
+}
+test "the line over a mail is crossed by a light when that mail is kept elsewhere, and not when another is opened" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(2)
+        b.answer("read:1", "null")
+        b.answer("fetch:1", "{\"email\":$LETTER}")
+        assert !b.s.handoff.moving() && custody(b.d, b.s.mails[0]).icon == looks.ICON_CLOUD
+        b.d.rows[1].mail.stored = .Some(true)
+        b.hear(.Said(.RowsChanged))
+        // Halfway, it is drawn.
+        let w = b.scene()
+        b.s.handoff.x = 0.5
+        b.frames(mut w, 1)
+        assert w.slab.shown.find(b.s.pane_id(b.d).child("reader").child("band").child("light")) is .Some(_)
+        assert b.s.handoff.moving() && b.s.moving() && custody(b.d, b.s.mails[0]).icon == looks.ICON_HARD_DRIVE
+        b.s.handoff.land(1.0)
+        b.open(1)
+        b.answer("read:2", LETTER.replace("<2@x>", "<1@x>"))
+        assert !b.s.handoff.moving()
+        assert sweep(0.0) == (-0.45, 0.0) && sweep(1.0) == (1.0, 0.0)
+    }
+}

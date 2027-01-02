@@ -1,0 +1,100 @@
+namespace sidebar
+
+priv fn box(path: str, use: str = "", delim: str = "/") -> Mailbox {
+    let parts = path.split(delim)
+    Mailbox { path: path.clone(), name: parts[parts.len() - 1].clone(), delim: delim.clone(), role: use.clone() }
+}
+priv fn shape(nodes: Vec<Node>) -> str {
+    let out = ""
+    for n in nodes {
+        for _d in 0..n.depth { out.push("-") }
+        out.push("${n.box.name};")
+    }
+    out
+}
+
+test "the tree puts special folders at the top and sorts with Inbox first" {
+    let boxes: Vec<Mailbox> = [box("[Gmail]/Sent Mail", "\\Sent"), box("Folder 10"), box("Folder 9"), box("INBOX"), box("alpha/beta")]
+    assert(shape(build_tree(boxes, false)) == "INBOX;alpha;-beta;Folder 9;Folder 10;Sent Mail;")
+}
+
+test "a prefix every mailbox has is lifted away, and an empty container goes" {
+    let boxes: Vec<Mailbox> = [box("INBOX", "", "."), box("INBOX.Sent", "", "."), box("INBOX.Work.2024", "", ".")]
+    assert(shape(build_tree(boxes, false)) == "INBOX;Sent;Work;-2024;")
+    let gmail = Mailbox { path: "[Gmail]", name: "[Gmail]", delim: "/", noselect: true }
+    let pair: Vec<Mailbox> = [gmail, box("[Gmail]/Trash", "\\Trash")]
+    assert(shape(build_tree(pair, false)) == "Trash;")
+}
+
+test "ancestors walk the drawn tree and open rows follow the open set" {
+    let two: Vec<Mailbox> = [box("a/b/c"), box("d")]
+    let tree = build_tree(two, false)
+    assert(ancestors(tree, "a/b/c") == ["a", "a/b"])
+    let open: Set<str> = Set.new()
+    assert(open_rows(tree, open).len() == 2)
+    let _ = open.insert("a")
+    assert(open_rows(tree, open).len() == 3)
+}
+
+test "pruning keeps a kept folder's parents" {
+    let two: Vec<Mailbox> = [box("a/b/c"), box("d")]
+    let tree = build_tree(two, false)
+    let keep: Set<str> = Set.new()
+    let _ = keep.insert("a/b/c")
+    assert(shape(prune(tree, keep)) == "a;-b;--c;")
+}
+
+test "smart keeps new and unread folders, pinned only keeps pins" {
+    let boxes: Vec<Mailbox> = [box("INBOX"), box("old"), box("new"), box("unread"), box("unknown")]
+    let activity: Map<str, Activity> = Map.new()
+    activity.insert("old", Activity { unseen: 0, newest: .Some(0) })
+    activity.insert("new", Activity { unseen: 0, newest: .Some(SMART_WINDOW_MS * 9) })
+    activity.insert("unread", Activity { unseen: 2, newest: .Some(0) })
+    let smart = shown_paths(true, boxes, [], activity, "", SMART_WINDOW_MS * 10)
+    assert(!smart.contains("old") && smart.contains("new") && smart.contains("unread") && smart.contains("unknown") && smart.contains("INBOX"))
+    let pins = shown_paths(false, boxes, ["old"], activity, "new", 0)
+    assert(pins.contains("old") && pins.contains("new") && !pins.contains("unread"))
+}
+
+test "the tab row is Inbox, the pins in order, then the system folders" {
+    let boxes: Vec<Mailbox> = [box("Trash", "\\Trash"), box("INBOX"), box("b"), box("a"), box("Sent", "\\Sent")]
+    let tabs = tab_folders(boxes, ["a", "b", "gone"])
+    let names = tabs.map { t => t.path.clone() }
+    assert(names == ["INBOX", "a", "b", "Sent", "Trash"])
+}
+
+test "folds are stored only where they differ from the mode's default" {
+    let none: Map<str, bool> = Map.new()
+    assert(folded(none, "x", false) && !folded(none, "__unified", true) && folded(none, "x", true))
+    let open = with_folded(none, "x", false, false)
+    assert(!folded(open, "x", false))
+    assert(with_folded(open, "__unified", false, true).len() == 1)
+}
+
+test "modified UTF-7 goes both ways and prose stays" {
+    assert(decode_utf7("Bokm&AOU-l") == "Bokm\u{e5}l")
+    assert(decode_utf7("R &- D") == "R & D")
+    assert(decode_utf7("AT&T-x & co") == "AT&T-x & co")
+    for name in ["Entw\u{fc}rfe", "a&b", "\u{65e5}\u{672c}", "\u{1f600} done"] { assert(decode_utf7(encode_utf7(name)) == name) }
+    assert(label("INBOX.Bokm&AOU-l") == "Bokm\u{e5}l")
+}
+
+test "colors and initials are the app's" {
+    assert(hex_color("#14b8a6") == .Some(0x14b8a6u32))
+    assert(color_hex(0x0ea5e9) == "#0ea5e9")
+    // From today's hashColor in node.
+    assert(hash_color("maya@example.com") == 0xf43f5e)
+    assert(initials("Prime Cut Studio", "") == "PC")
+    assert(initials("", "rowan@example.com") == "R")
+}
+
+test "groups come after the loose accounts in first seen order" {
+    let accounts: Vec<frame.Account> = [frame.Account { id: "a", email: "a@example.com", name: "A" }, frame.Account { id: "b", email: "b@example.com", name: "B" }, frame.Account { id: "c", email: "c@example.com", name: "C" }]
+    let none: Set<str> = Set.new()
+    let order = ordered(accounts, ["c", "a"], none)
+    assert(order == [2u64, 0, 1])
+    let groups: Map<str, str> = Map.new()
+    groups.insert("c", "Work")
+    let s = sections(accounts, order, groups)
+    assert(s.len() == 2 && s[0].name == "" && s[1].name == "Work" && s[1].of == [2u64])
+}

@@ -1,0 +1,1 @@
+menu.folder.rest | missing | the pointer that opened the menu rests on its first row; the sample has no pointer

@@ -1,0 +1,284 @@
+/// The narrow sidebar: icons only, 56 wide, in squares of 40. Accounts and folders share what the fixed squares leave, each
+/// with a scroll of its own that never cuts an icon in two.
+namespace sidebar
+
+const SQUARE: f32 = 40.0
+/// The column inside the edge line; its squares stand in the middle.
+fn wide() -> f32 { frame.rail() - 1.0 }
+fn left() -> f32 { (wide() - SQUARE) / 2.0 }
+const RAIL_FACE: f32 = 24.0
+
+priv fn rule(mut v: ui.View<Msg>, c: looks.Colors, key: str) {
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.rect(key, ui.Box { h: pt(1.0), style: line })
+}
+
+/// A square with one icon, and what it counts at its corner.
+priv fn square(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, name: str, ink: u32, on: bool, count: u64, move msg: Msg) {
+    let c = d.c
+    v.stack(key, ui.Box { h: pt(SQUARE) }) { mut v =>
+        v.col("hit", spot(left(), 0.0, SQUARE, SQUARE)) { mut v =>
+            // An open folder's ground is fainter than a place's.
+            let style = if on && key == "f" { v.style(ui.Style { radius: 10.0, bg: looks.paint(looks.mix(c.surface, c.accent, 10)) }) } else { ground(mut v, c, on, 10.0) }
+            v.row("face", ui.Box { w: pt(SQUARE), h: pt(SQUARE), align: .Center, justify: .Center, style }) { mut v =>
+                v.describe_label(name)
+                if on { v.describe(ui.SELECTED, "") }
+                v.on_click(move msg)
+                looks.icon(mut v, "i", icon, if looks.emoji_of(icon) == "" { 20.0 } else { 18.0 }, ink)
+            }
+            let id = v.scope_id().child("face")
+            hint(mut v, d, id, name)
+        }
+        rail_count(mut v, c, count)
+    }
+}
+
+/// The count at a square's top right corner. It grows to the left.
+priv fn rail_count(mut v: ui.View<Msg>, c: looks.Colors, count: u64) {
+    if count == 0 { return }
+    let text = capped(count)
+    let wide = std.num.max(18.0, text.len().to_f32() * 6.0 + 8.0)
+    v.col("badge", spot(left() + SQUARE + 4.0 - wide, 0.0, wide, 18.0)) { mut v =>
+        let style = v.style(ui.Style { bg: looks.paint(c.fill), radius: 9.0, border_w: 1.0, border: looks.paint(c.surface) })
+        let white = looks.ink(mut v, 0xffffff, 10.0, looks.TITLE_TAB, .Center, controls.raised(10.0, 16.0))
+        v.decorative()
+        v.row("face", ui.Box { w: pt(wide), h: pt(18.0), align: .Center, style }) { mut v => v.text_box("t", text, .Fill, pt(16.0), white) }
+    }
+}
+
+/// How high the accounts and the folders are inside `room`: whole squares, the folders never more than half.
+pub fn rail_split(room: f32, folders: bool) -> (f32, f32) {
+    if !folders { return (std.num.max(SQUARE, (room / SQUARE).floor() * SQUARE), 0.0) }
+    let half = room / 2.0 / SQUARE
+    (std.num.max(SQUARE, half.round() * SQUARE), std.num.max(SQUARE, half.floor() * SQUARE))
+}
+
+/// How high the rail's head is: its button of 40 with 4 over and under it. On a Mac the window buttons take 40 over it.
+pub fn rail_top(mac: bool) -> f32 { if mac { 84.0 } else { 48.0 } }
+
+pub fn draw_rail(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let l = layout(d)
+    let paper = v.style(ui.Style { bg: looks.paint(c.surface) })
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    // A low window takes the air out from between the parts.
+    let air: f32 = if d.size.h <= 860.0 { 1.0 } else { 4.0 }
+    let top = rail_top(s.mac)
+    let mail = d.screen == .Mail
+    let views = if l.hides("views") { 0 } else { s.loaded.views.len() }
+    let places = (if l.hides("notes") { 0 } else { 1 }) + (if l.hides("contacts") { 0 } else { 1 }) + views
+    let links = !l.hides("links")
+    let held = mail_here(s, d).total
+    let count_shown = held > 0 && !l.hides("progress") && l.footer
+    let used = top + 1.0 + 2.0 * air + SQUARE + 1.0
+    if shows_unified(d, l) { used += 2.0 * air + SQUARE + 1.0 }
+    if !l.hides("scheduled") { used += 2.0 * air + SQUARE }
+    if !l.hides("insights") { used += 2.0 * air + SQUARE + 1.0 }
+    if places > 0 { used += 2.0 * air + places.to_f32() * SQUARE + 1.0 }
+    let backing = s.backing_up(d)
+    let foot: u64 = 3 + (if backing is .Some(_) { 1 } else { 0 }) + (if l.footer { 1 } else { 0 }) + (if l.footer || d.private_mode { 1 } else { 0 }) + (if links { 4 } else { 0 })
+    used += 1.0 + 2.0 * air + foot.to_f32() * SQUARE + (if count_shown { 30.0 } else { 0.0 })
+    let nav = std.num.max(2.0 * SQUARE + 8.0, d.size.h - used)
+    let folders = l.folders != "tabs" && !d.accounts.is_empty()
+    let (people, boxes) = rail_split(nav - 2.0 * air, folders)
+    let gap = std.num.max(0.0, nav - 2.0 * air - people - boxes) / (if folders { 3.0 } else { 2.0 })
+    v.row("rail", ui.Box { w: .Fill, h: .Fill, style: paper }) { mut v =>
+        v.col("sidebar-column", ui.Box { w: pt(wide()), h: .Fill }) { mut v =>
+            v.stack("top", ui.Box { h: pt(top) }) { mut v =>
+                tool(mut v, d, "expand", looks.ICON_PANEL_LEFT_OPEN, w.t("sidebar.expandSidebar"), left(), top - 44.0, SQUARE, 20.0, c.muted, .Collapse)
+            }
+            rule(mut v, c, "l1")
+            v.spacer("g1", .Fill, pt(air))
+            v.stack("compose", ui.Box { h: pt(SQUARE) }) { mut v =>
+                v.col("hit", spot(left(), 0.0, SQUARE, SQUARE)) { mut v =>
+                    let style = v.style(ui.Style { bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), radius: 10.0 })
+                    v.row("face", ui.Box { w: pt(SQUARE), h: pt(SQUARE), align: .Center, justify: .Center, style }) { mut v =>
+                        v.describe_label(w.t("sidebar.compose"))
+                        v.on_click(.Compose)
+                        looks.icon(mut v, "i", looks.ICON_PEN_SQUARE, 20.0, 0xffffff)
+                    }
+                    let id = v.scope_id().child("face")
+                    hint(mut v, d, id, w.t("sidebar.compose"))
+                }
+            }
+            v.spacer("g2", .Fill, pt(air))
+            rule(mut v, c, "l2")
+            if shows_unified(d, l) {
+                let on = in_all(d) && mail
+                v.spacer("g3", .Fill, pt(air))
+                square(mut v, d, "all", looks.ICON_LAYERS, w.t("sidebar.allInboxes"), if on { c.accent } else { c.muted }, on, total_unread(s, d, shown_accounts(d)), .AllInboxes)
+                v.spacer("g4", .Fill, pt(air))
+                rule(mut v, c, "l3")
+            }
+            if !l.hides("scheduled") {
+                v.spacer("g5", .Fill, pt(air))
+                square(mut v, d, "scheduled", looks.ICON_CLOCK, w.t("scheduled.sidebar.label"), c.muted, false, 0, .Scheduled)
+                v.spacer("g5b", .Fill, pt(air))
+            }
+            if !l.hides("insights") {
+                v.spacer("g6", .Fill, pt(air))
+                square(mut v, d, "insights", looks.ICON_NETWORK, w.t("insights.title"), if d.screen == .Insights { c.accent } else { c.ink }, d.screen == .Insights, 0, .Page { screen: .Insights })
+                v.spacer("g6b", .Fill, pt(air))
+                rule(mut v, c, "l4")
+            }
+            if places > 0 {
+                v.spacer("g7", .Fill, pt(air))
+                if !l.hides("notes") { square(mut v, d, "notes", looks.ICON_STICKY_NOTE, w.t("notes.title"), if d.screen == .Notes { c.accent } else { c.ink }, d.screen == .Notes, 0, .Page { screen: .Notes }) }
+                if !l.hides("contacts") { square(mut v, d, "contacts", looks.ICON_USERS, w.t("contacts.title"), if d.screen == .Contacts { c.accent } else { c.ink }, d.screen == .Contacts, 0, .Page { screen: .Contacts }) }
+                for i in 0..views {
+                    let id = s.loaded.views[i].id.clone()
+                    // No folders show here, so the view stays marked with one of them open.
+                    let on = mail && (if d.place is .View { id: at, .. } { at == id } else { false })
+                    v.col_at("view", i, ui.Box { h: .Hug }) { mut v => square(mut v, d, "v", looks.view_icon(s.loaded.views[i].icon ?? ""), view_label(w, s.loaded.views[i]), if on { c.accent } else { c.ink }, on, 0, .View { id: id.clone() }) }
+                }
+                v.spacer("g7b", .Fill, pt(air))
+                rule(mut v, c, "l5")
+            }
+            v.spacer("n1", .Fill, pt(air + gap))
+            pane(s, mut v, c, "nav-accounts", wide(), pt(people)) { mut v => rail_accounts(s, mut v, d) }
+            if folders {
+                // The line over the folders takes the gap's last point.
+                v.spacer("n2", .Fill, pt(std.num.max(0.0, gap - 1.0)))
+                if gap >= 1.0 { rule(mut v, c, "l7") }
+                pane(s, mut v, c, "nav-folders", wide(), pt(boxes)) { mut v => rail_folders(s, mut v, d) }
+            }
+            v.spacer("n3", .Fill, .Fill)
+            rule(mut v, c, "l6")
+            v.spacer("g8", .Fill, pt(air))
+            square(mut v, d, "refresh", looks.ICON_REFRESH_CW, w.t("sidebar.refreshEmails"), c.muted, false, 0, .Refresh)
+            if backing is .Some((text, id)) { square(mut v, d, "backup-now", looks.ICON_HARD_DRIVE, text, c.accent, false, 0, .Backup { id: id.clone() }) }
+            square(mut v, d, "settings", looks.ICON_SETTINGS, w.t("sidebar.settings"), c.muted, false, 0, .OpenSettings)
+            square(mut v, d, "more", looks.ICON_MORE_HORIZONTAL, w.t("sidebar.more"), c.muted, false, 0, .More)
+            if l.footer { square(mut v, d, "focus", looks.ICON_TIMER, w.t("focus.title"), c.muted, false, 0, .FocusSession) }
+            if l.footer || d.private_mode { square(mut v, d, "privacy", looks.ICON_SHIELD, w.t("privacy.title"), if d.private_mode { c.accent } else { c.muted }, d.private_mode, 0, .Privacy) }
+            if links {
+                square(mut v, d, "bug", looks.ICON_BUG, w.t("sidebar.reportABug"), c.muted, false, 0, .ReportBug)
+                square(mut v, d, "gift", looks.ICON_GIFT, w.t("sidebar.referAFriend"), c.muted, false, 0, .ReferFriend)
+                square(mut v, d, "discord", looks.ICON_BRAND_2, w.t("bugReport.joinDiscord"), c.muted, false, 0, .Discord)
+                square(mut v, d, "x", looks.ICON_BRAND_0, w.t("bugReport.followX"), c.muted, false, 0, .XSite)
+            }
+            if count_shown {
+                v.stack("held", ui.Box { h: pt(30.0) }) { mut v =>
+                    glyph(mut v, "i", looks.ICON_HARD_DRIVE, (wide() - 14.0) / 2.0, 8.0, 14.0, c.muted)
+                    v.describe_label(w.tv("sidebar.emails", [("totalEmails", .Text(w.count(held.to_i64())))]))
+                }
+            }
+            v.spacer("g9", .Fill, pt(air))
+        }
+        v.rect("edge", ui.Box { w: pt(1.0), h: .Fill, style: line })
+    }
+}
+
+/// Group squares and account circles. Nothing folds here.
+priv fn rail_accounts(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    if d.accounts.is_empty() { square(mut v, d, "add", looks.ICON_PLUS, d.words.t("sidebar.addAccount"), c.muted, false, 0, .AddAccount); return }
+    let parts = sections(d.accounts, shown_accounts(d), words_by(d.pref("accountGroups")))
+    for p in 0..parts.len() {
+        let name = parts[p].name.clone()
+        if !name.is_empty() { rail_group(s, mut v, d, name, parts[p].of, p) }
+        for i in parts[p].of { rail_account(s, mut v, d, i) }
+    }
+}
+
+priv fn rail_group(s: State, mut v: ui.View<Msg>, d: frame.Desk, name: str, of: Vec<u64>, p: u64) {
+    let c = d.c
+    let color = group_color(d, name)
+    let emoji = if d.private_mode { Option<str>.None } else { words_by(d.pref("accountGroupIcons")).lookup(std.text.ascii_lower_str(name)) }
+    let letter = hidden(d, first_letter(name))
+    let on = d.screen == .Mail && open_group(d) == name
+    v.stack_at("group", p, ui.Box { h: pt(SQUARE) }) { mut v =>
+        v.col("hit", spot(left(), 0.0, SQUARE, SQUARE)) { mut v =>
+            v.stack("face", ui.Box { w: pt(SQUARE), h: pt(SQUARE) }) { mut v =>
+                v.describe_label(d.words.tv("sidebar.groupInbox", [("name", .Text(hidden(d, name)))]))
+                if on { v.describe(ui.SELECTED, "") }
+                v.on_click(.GroupInbox { name: name.clone() })
+                // The color shows in the middle 24 only; the rest of the square is there to be hit.
+                disc(mut v, "c", emoji ?? letter, 8.0, 8.0, RAIL_FACE, 7.0, 11.0, looks.BOLD, color, 0xffffff)
+                if on {
+                    let ring = v.style(ui.Style { radius: 15.0, border_w: 2.0, border: looks.paint(c.accent) })
+                    v.rect("ring", ui.Box { w: pt(SQUARE), h: pt(SQUARE), style: ring })
+                }
+            }
+            let id = v.scope_id().child("face")
+            hint(mut v, d, id, d.words.tv("sidebar.groupInbox", [("name", .Text(hidden(d, name)))]))
+        }
+        rail_count(mut v, c, total_unread(s, d, of))
+    }
+}
+
+priv fn rail_account(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64) {
+    let c = d.c
+    let a = d.accounts[i].id.clone()
+    let on = d.screen == .Mail && (if d.place is .Folder { account, .. } { account == a } else { false })
+    let name = shown_name(d, d.accounts[i])
+    let email = hidden(d, d.accounts[i].email)
+    let spoken = if name == email { email } else { "$name, $email" }
+    let mark = backup_mark(d, a)
+    let link = s.health(d, a).link
+    v.stack_at("account", i, ui.Box { h: pt(SQUARE) }) { mut v =>
+        v.col("hit", spot(left(), 0.0, SQUARE, SQUARE)) { mut v =>
+            let style = if d.pointed == a && !on { pointed_ground(mut v, c, false, false, true, 10.0) } else { ground(mut v, c, on, 10.0) }
+            v.stack("face", ui.Box { w: pt(SQUARE), h: pt(SQUARE), style }) { mut v =>
+                v.describe_label(spoken)
+                if on { v.describe(ui.SELECTED, "") }
+                v.on_click(.Account { id: a.clone() })
+                portrait(mut v, s, d, d.accounts[i], "c", 8.0, 8.0, RAIL_FACE, looks.BOLD)
+            }
+            row_hears(s, mut v, a)
+        }
+        let id = v.scope_id().child("hit")
+        hint(mut v, d, id, if name == email { email } else { "$name - $email" })
+        rail_count(mut v, c, s.loaded.counts.lookup(a) ?? 0)
+        if on || link == .Failed {
+            let color = match link { .Fine => c.success, .Working => c.warning, .Failed => c.danger }
+            v.col("link", spot(33.5, 26.0, 10.0, 10.0)) { mut v =>
+                let dot = v.style(ui.Style { radius: 5.0, bg: looks.paint(color), border_w: 2.0, border: looks.paint(c.surface) })
+                v.rect("dot", ui.Box { w: pt(10.0), h: pt(10.0), style: dot })
+                v.describe_label(d.words.t(match link { .Fine => "settings.accounts.connected", .Working => "sidebar.connecting", .Failed => "sidebar.connectionProblem" }))
+            }
+        }
+        if mark is .Some((bad, key)) {
+            block(mut v, "backup-ground", 2.5, 19.0, 24.0, 24.0, c.surface, 6.0)
+            tool(mut v, d, "backup", if bad { looks.ICON_ALERT_CIRCLE } else { looks.ICON_CHECK_CIRCLE_2 }, d.words.t(key), 2.5, 19.0, 24.0, 12.0, if bad { c.warning } else { c.success }, .Backup { id: a.clone() })
+        }
+    }
+}
+
+/// The open account's folders as icons, or the six that All Inboxes has.
+priv fn rail_folders(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    if unified_open(d) is .Some((group, at)) {
+        let of = if group.is_empty() { shown_accounts(d) } else { group_accounts(d, group) }
+        for i in 0..UNIFIED.len() {
+            let on = i == at && d.screen == .Mail
+            let (key, icon, color) = UNIFIED[i]
+            v.col_at("rf", i, ui.Box { h: .Hug }) { mut v => square(mut v, d, "f", icon, d.words.t(key), color, on, if i == 0 { total_unread(s, d, of) } else { 0 }, .Unified { at: i, group: group.clone() }) }
+        }
+        return
+    }
+    let account = s.current(d)
+    if account.is_empty() { return }
+    let (server, local, _) = folder_lines(s, d, layout(d), account)
+    let active = open_mailbox(d, account)
+    for (from, lines) in [(0u64, server), (10000u64, local)] {
+        for i in 0..lines.len() {
+            let path = lines[i].path.clone()
+            let twist = Msg.TreeToggle { account: account.clone(), path: path.clone() }
+            v.stack_at("rf", from + i, ui.Box { h: pt(SQUARE) }) { mut v =>
+                square(mut v, d, "f", lines[i].icon, lines[i].text, lines[i].color, path == active, lines[i].count, if lines[i].noselect { twist.clone() } else { Msg.Folder { account: account.clone(), path: path.clone() } })
+                layers.context(mut v) { px, py => Msg.FolderMenu { account: account.clone(), path: path.clone(), x: px, y: py } }
+                if lines[i].kids {
+                    glyph(mut v, "arrow", if lines[i].open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 11.5, 13.0, 14.0, c.ink)
+                    v.col("twist", spot(2.0, 6.0, 16.0, 28.0)) { mut v =>
+                        v.stack("hit", ui.Box { w: pt(16.0), h: pt(28.0) }) { mut v =>
+                            v.describe_label(d.words.tv(if lines[i].open { "sidebar.collapseFolder" } else { "sidebar.expandFolder" }, [("name", .Text(lines[i].text.clone()))]))
+                            v.on_click(twist.clone())
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

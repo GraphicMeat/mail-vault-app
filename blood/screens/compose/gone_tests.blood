@@ -1,0 +1,31 @@
+/// The pages of a mail that is written: one whose process died comes back, and what a stranger's mail may open.
+namespace compose
+
+test "an editor whose process died comes back with the words, and hears what is typed next" {
+    provide { std.sys.Host } {
+        let r = rig(true)?
+        r.written(); r.typed("<p>Words</p>")
+        let slot = r.s.slot(r.s.windows[0].no)
+        // It died with a question open.
+        r.mute = true
+        r.hear(.Web { slot, text: "{\"kind\":\"message\",\"body\":{\"type\":\"change\"}}" })
+        r.mute = false
+        r.evals = []
+        r.hear(.Web { slot, text: "{\"slot\":$slot,\"kind\":\"gone\"}" })
+        assert r.evals.contains("editor.set(\"<p>Words</p>\")")
+        r.typed("<p>More</p>")
+        assert r.s.windows[0].html == "<p>More</p>"
+    }
+}
+test "the original beside an answer comes back too" {
+    provide { std.sys.Host } {
+        let r = rig(true)?
+        r.written()
+        r.s.windows[0].beside = "<p>Sunday?</p>"
+        let slot = r.s.slot(r.s.windows[0].no) + 1
+        r.s.hear(.Web { slot, text: "{\"slot\":$slot,\"kind\":\"gone\"}" }, mut r.d)
+        let loaded = false
+        for o in move r.d.take() { if move o is .Web(.Load { slot: at, .. }) { if at == slot { loaded = true } } }
+        assert loaded
+    }
+}

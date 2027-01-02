@@ -1,0 +1,87 @@
+/// Written by palettes.py from MailVault's tokens.css, palettes.css, responsive.css and workspace.css. Do not edit.
+namespace looks
+
+@derive(Copy)
+pub struct Colors {
+    /// The window's ground.
+    pub bg: u32
+    /// Panes, cards, menus.
+    pub surface: u32
+    /// Under the pointer.
+    pub hover: u32
+    /// Hairlines between panes.
+    pub line: u32
+    /// The edge of a control.
+    pub strong: u32
+    /// Inside a field.
+    pub input: u32
+    /// Text.
+    pub ink: u32
+    /// Quiet text.
+    pub muted: u32
+    /// The accent as text or icon.
+    pub accent: u32
+    /// The accent as ring, border or edge.
+    pub ring: u32
+    /// A filled control, white text on it.
+    pub fill: u32
+    /// The same under the pointer.
+    pub fill_hover: u32
+    /// Accent ground.
+    pub tint: u32
+    /// A picked row.
+    pub picked: u32
+    /// A row that belongs to the picked one.
+    pub related: u32
+    /// Quiet text on a tint.
+    pub on_tint: u32
+    /// On this computer.
+    pub local: u32
+    pub local_tint: u32
+    /// On the server.
+    pub server: u32
+    pub server_tint: u32
+    /// Gone from the server; also the star.
+    pub only_copy: u32
+    pub only_copy_tint: u32
+    pub success: u32
+    pub success_tint: u32
+    pub warning: u32
+    pub warning_tint: u32
+    /// Destructive text or icon.
+    pub danger: u32
+    /// A destructive button, white text on it.
+    pub danger_fill: u32
+    pub danger_hover: u32
+    pub danger_tint: u32
+    /// The mail list's ground.
+    pub list: u32
+    /// A side sheet or the settings window.
+    pub sheet: u32
+    /// A card on a sheet.
+    pub group: u32
+}
+
+/// A palette by its place in PALETTES; any other number is Blue, the default.
+pub fn colors(palette: u64, dark: bool) -> Colors {
+    match (palette, dark) {
+        (0, true) => Colors { bg: 0x0a0a12, surface: 0x15151f, hover: 0x1e1e2c, line: 0x2e2e45, strong: 0x5f5f8a, input: 0x0a0a12, ink: 0xe8e8ef, muted: 0xa0a0b6, accent: 0xa5b4fc, ring: 0x6366f1, fill: 0x4f46e5, fill_hover: 0x5d53dc, tint: 0x262759, picked: 0x33334a, related: 0x24242f, on_tint: 0xc9c9d8, local: 0x10b981, local_tint: 0x0c3f33, server: 0x3b82f6, server_tint: 0x1b3360, only_copy: 0xfbbf24, only_copy_tint: 0x4d3d17, success: 0x22c55e, success_tint: 0x113e27, warning: 0xfb923c, warning_tint: 0x4d301e, danger: 0xf87171, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0x4d272d, list: 0x0a0a12, sheet: 0x15151f, group: 0x1e1e2c }
+        (0, false) => Colors { bg: 0xf6f7fb, surface: 0xffffff, hover: 0xeceef6, line: 0xdfe3ee, strong: 0x7f88a6, input: 0xffffff, ink: 0x1a1a2e, muted: 0x5c5c73, accent: 0x4338ca, ring: 0x4f46e5, fill: 0x4f46e5, fill_hover: 0x4338ca, tint: 0xd5d3f9, picked: 0xd3d7e2, related: 0xe6e8f0, on_tint: 0x4a4a63, local: 0x065f46, local_tint: 0xc8e1da, server: 0x1d4ed8, server_tint: 0xcdd8f6, only_copy: 0x854d0e, only_copy_tint: 0xe4d8ca, success: 0x166534, success_tint: 0xccddd2, warning: 0x9a3412, warning_tint: 0xf2d5ca, danger: 0x991b1b, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0xf0cdcd, list: 0xffffff, sheet: 0xffffff, group: 0xeceef6 }
+        (1, true) => Colors { bg: 0x121313, surface: 0x1b1d1c, hover: 0x252826, line: 0x373b38, strong: 0x747b75, input: 0x151716, ink: 0xedece7, muted: 0xa3aaa4, accent: 0xcebefa, ring: 0x9b8ade, fill: 0x6351a8, fill_hover: 0x705eb5, tint: 0x39304e, picked: 0x343c37, related: 0x292e2b, on_tint: 0xc9c9d8, local: 0x10b981, local_tint: 0x0c3f33, server: 0x3b82f6, server_tint: 0x1b3360, only_copy: 0xfbbf24, only_copy_tint: 0x4d3d17, success: 0x22c55e, success_tint: 0x113e27, warning: 0xfb923c, warning_tint: 0x4d301e, danger: 0xf87171, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0x4d272d, list: 0x121313, sheet: 0x1b1d1c, group: 0x252826 }
+        (1, false) => Colors { bg: 0xf4f3ee, surface: 0xfffefa, hover: 0xeaece5, line: 0xd8dcd3, strong: 0x7c847d, input: 0xfffefa, ink: 0x252c27, muted: 0x566057, accent: 0x5a4597, ring: 0x7160b6, fill: 0x6351a8, fill_hover: 0x53428f, tint: 0xe3dcf1, picked: 0xd7ddd3, related: 0xe7ebe2, on_tint: 0x4a4a63, local: 0x065f46, local_tint: 0xc8e1da, server: 0x1d4ed8, server_tint: 0xcdd8f6, only_copy: 0x854d0e, only_copy_tint: 0xe4d8ca, success: 0x166534, success_tint: 0xccddd2, warning: 0x9a3412, warning_tint: 0xf2d5ca, danger: 0x991b1b, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0xf0cdcd, list: 0xffffff, sheet: 0xfffefa, group: 0xeaece5 }
+        (2, true) => Colors { bg: 0x0a1517, surface: 0x111f22, hover: 0x19292d, line: 0x26393d, strong: 0x5d8590, input: 0x0d191c, ink: 0xe6f1f2, muted: 0x9db5b9, accent: 0x86dfe9, ring: 0x2fb0c0, fill: 0x0b6f80, fill_hover: 0x0d7d90, tint: 0x0f3a45, picked: 0x25393d, related: 0x1b2c30, on_tint: 0xc7dadd, local: 0x10b981, local_tint: 0x0c3f33, server: 0x3b82f6, server_tint: 0x1b3360, only_copy: 0xfbbf24, only_copy_tint: 0x4d3d17, success: 0x22c55e, success_tint: 0x113e27, warning: 0xfb923c, warning_tint: 0x4d301e, danger: 0xf87171, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0x4d272d, list: 0x0a1517, sheet: 0x111f22, group: 0x19292d }
+        (2, false) => Colors { bg: 0xf4f1e8, surface: 0xfffdf8, hover: 0xebe7db, line: 0xdbd7c9, strong: 0x7a8a86, input: 0xfffdf8, ink: 0x14282b, muted: 0x52666a, accent: 0x08596b, ring: 0x0b7384, fill: 0x07535c, fill_hover: 0x064048, tint: 0xc9e3ee, picked: 0xdfe2d6, related: 0xe9e8dc, on_tint: 0x3f5559, local: 0x065f46, local_tint: 0xc8e1da, server: 0x1d4ed8, server_tint: 0xcdd8f6, only_copy: 0x854d0e, only_copy_tint: 0xe4d8ca, success: 0x166534, success_tint: 0xccddd2, warning: 0x9a3412, warning_tint: 0xf2d5ca, danger: 0x991b1b, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0xf0cdcd, list: 0xffffff, sheet: 0xfffdf8, group: 0xebe7db }
+        (3, true) => Colors { bg: 0x111111, surface: 0x1a1a1a, hover: 0x242424, line: 0x323232, strong: 0x707070, input: 0x141414, ink: 0xececec, muted: 0xa6a6a6, accent: 0xe2e2e2, ring: 0x9a9a9a, fill: 0x4d4d4d, fill_hover: 0x5a5a5a, tint: 0x2e2e2e, picked: 0x333333, related: 0x242424, on_tint: 0xd0d0d0, local: 0x10b981, local_tint: 0x0c3f33, server: 0x3b82f6, server_tint: 0x1b3360, only_copy: 0xfbbf24, only_copy_tint: 0x4d3d17, success: 0x22c55e, success_tint: 0x113e27, warning: 0xfb923c, warning_tint: 0x4d301e, danger: 0xf87171, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0x4d272d, list: 0x111111, sheet: 0x1a1a1a, group: 0x242424 }
+        (3, false) => Colors { bg: 0xf3f3f3, surface: 0xffffff, hover: 0xececec, line: 0xdcdcdc, strong: 0x7a7a7a, input: 0xffffff, ink: 0x1d1d1d, muted: 0x5c5c5c, accent: 0x3a3a3a, ring: 0x5e5e5e, fill: 0x3d3d3d, fill_hover: 0x2a2a2a, tint: 0xe2e2e2, picked: 0xdedede, related: 0xebebeb, on_tint: 0x4a4a4a, local: 0x065f46, local_tint: 0xc8e1da, server: 0x1d4ed8, server_tint: 0xcdd8f6, only_copy: 0x854d0e, only_copy_tint: 0xe4d8ca, success: 0x166534, success_tint: 0xccddd2, warning: 0x9a3412, warning_tint: 0xf2d5ca, danger: 0x991b1b, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0xf0cdcd, list: 0xffffff, sheet: 0xffffff, group: 0xececec }
+        (4, true) => Colors { bg: 0x101317, surface: 0x191d23, hover: 0x22272f, line: 0x303741, strong: 0x6a7585, input: 0x13171c, ink: 0xe6e9ee, muted: 0x9fa8b5, accent: 0xc5cdd8, ring: 0x8593a6, fill: 0x4a5668, fill_hover: 0x566377, tint: 0x2a313c, picked: 0x2f3641, related: 0x22272f, on_tint: 0xcbd2dc, local: 0x10b981, local_tint: 0x0c3f33, server: 0x3b82f6, server_tint: 0x1b3360, only_copy: 0xfbbf24, only_copy_tint: 0x4d3d17, success: 0x22c55e, success_tint: 0x113e27, warning: 0xfb923c, warning_tint: 0x4d301e, danger: 0xf87171, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0x4d272d, list: 0x101317, sheet: 0x191d23, group: 0x22272f }
+        (4, false) => Colors { bg: 0xf1f3f5, surface: 0xfcfdfe, hover: 0xe8ebef, line: 0xd6dbe1, strong: 0x76808d, input: 0xfcfdfe, ink: 0x1e242c, muted: 0x56606c, accent: 0x465260, ring: 0x5f6b7b, fill: 0x465260, fill_hover: 0x36404c, tint: 0xdfe4ea, picked: 0xd9dee5, related: 0xe7eaee, on_tint: 0x47505b, local: 0x065f46, local_tint: 0xc8e1da, server: 0x1d4ed8, server_tint: 0xcdd8f6, only_copy: 0x854d0e, only_copy_tint: 0xe4d8ca, success: 0x166534, success_tint: 0xccddd2, warning: 0x9a3412, warning_tint: 0xf2d5ca, danger: 0x991b1b, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0xf0cdcd, list: 0xffffff, sheet: 0xfcfdfe, group: 0xe8ebef }
+        (5, true) => Colors { bg: 0x141311, surface: 0x1d1b19, hover: 0x272522, line: 0x383531, strong: 0x78726a, input: 0x171614, ink: 0xece8e2, muted: 0xaaa39a, accent: 0xd6cbbb, ring: 0xa39582, fill: 0x635848, fill_hover: 0x716555, tint: 0x342e27, picked: 0x36322d, related: 0x272522, on_tint: 0xd6cec3, local: 0x10b981, local_tint: 0x0c3f33, server: 0x3b82f6, server_tint: 0x1b3360, only_copy: 0xfbbf24, only_copy_tint: 0x4d3d17, success: 0x22c55e, success_tint: 0x113e27, warning: 0xfb923c, warning_tint: 0x4d301e, danger: 0xf87171, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0x4d272d, list: 0x141311, sheet: 0x1d1b19, group: 0x272522 }
+        (5, false) => Colors { bg: 0xf3f1ed, surface: 0xfcfbf8, hover: 0xebe8e2, line: 0xdcd7cf, strong: 0x81796f, input: 0xfcfbf8, ink: 0x2a2622, muted: 0x615a52, accent: 0x5d5143, ring: 0x7a6b59, fill: 0x5d5143, fill_hover: 0x4a4035, tint: 0xe7e0d5, picked: 0xe0dbd2, related: 0xece9e3, on_tint: 0x544a40, local: 0x065f46, local_tint: 0xc8e1da, server: 0x1d4ed8, server_tint: 0xcdd8f6, only_copy: 0x854d0e, only_copy_tint: 0xe4d8ca, success: 0x166534, success_tint: 0xccddd2, warning: 0x9a3412, warning_tint: 0xf2d5ca, danger: 0x991b1b, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0xf0cdcd, list: 0xffffff, sheet: 0xfcfbf8, group: 0xebe8e2 }
+        (6, true) => Colors { bg: 0x121411, surface: 0x1b1e1a, hover: 0x242823, line: 0x343a32, strong: 0x727c6d, input: 0x151714, ink: 0xe7ebe4, muted: 0xa2aa9d, accent: 0xcdd4bf, ring: 0x97a184, fill: 0x555e48, fill_hover: 0x626c53, tint: 0x2f3428, picked: 0x323830, related: 0x242823, on_tint: 0xd0d6c8, local: 0x10b981, local_tint: 0x0c3f33, server: 0x3b82f6, server_tint: 0x1b3360, only_copy: 0xfbbf24, only_copy_tint: 0x4d3d17, success: 0x22c55e, success_tint: 0x113e27, warning: 0xfb923c, warning_tint: 0x4d301e, danger: 0xf87171, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0x4d272d, list: 0x121411, sheet: 0x1b1e1a, group: 0x242823 }
+        (6, false) => Colors { bg: 0xf2f3ef, surface: 0xfcfdfa, hover: 0xe9ebe4, line: 0xd8dcd1, strong: 0x7a8172, input: 0xfcfdfa, ink: 0x232820, muted: 0x5a6153, accent: 0x4f5741, ring: 0x6a7356, fill: 0x4f5741, fill_hover: 0x3e4533, tint: 0xe3e6d8, picked: 0xdce0d4, related: 0xe9ebe3, on_tint: 0x4a5040, local: 0x065f46, local_tint: 0xc8e1da, server: 0x1d4ed8, server_tint: 0xcdd8f6, only_copy: 0x854d0e, only_copy_tint: 0xe4d8ca, success: 0x166534, success_tint: 0xccddd2, warning: 0x9a3412, warning_tint: 0xf2d5ca, danger: 0x991b1b, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0xf0cdcd, list: 0xffffff, sheet: 0xfcfdfa, group: 0xe9ebe4 }
+        (7, true) => Colors { bg: 0x151312, surface: 0x1f1b1a, hover: 0x292423, line: 0x3b3431, strong: 0x80716b, input: 0x181514, ink: 0xeee7e4, muted: 0xada09b, accent: 0xdfc4b8, ring: 0xb08c7e, fill: 0x734f42, fill_hover: 0x825b4d, tint: 0x3b2c27, picked: 0x3a3230, related: 0x292423, on_tint: 0xe0d0c9, local: 0x10b981, local_tint: 0x0c3f33, server: 0x3b82f6, server_tint: 0x1b3360, only_copy: 0xfbbf24, only_copy_tint: 0x4d3d17, success: 0x22c55e, success_tint: 0x113e27, warning: 0xfb923c, warning_tint: 0x4d301e, danger: 0xf87171, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0x4d272d, list: 0x151312, sheet: 0x1f1b1a, group: 0x292423 }
+        (7, false) => Colors { bg: 0xf5f1ef, surface: 0xfdfbfa, hover: 0xeee7e3, line: 0xe0d6d1, strong: 0x877570, input: 0xfdfbfa, ink: 0x2c2321, muted: 0x66564f, accent: 0x764f42, ring: 0x92675a, fill: 0x734f42, fill_hover: 0x5e3f34, tint: 0xefdfd8, picked: 0xe6dcd7, related: 0xefe9e5, on_tint: 0x5e4a43, local: 0x065f46, local_tint: 0xc8e1da, server: 0x1d4ed8, server_tint: 0xcdd8f6, only_copy: 0x854d0e, only_copy_tint: 0xe4d8ca, success: 0x166534, success_tint: 0xccddd2, warning: 0x9a3412, warning_tint: 0xf2d5ca, danger: 0x991b1b, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0xf0cdcd, list: 0xffffff, sheet: 0xfdfbfa, group: 0xeee7e3 }
+        (_, true) => Colors { bg: 0x0e1015, surface: 0x191c23, hover: 0x262c36, line: 0x2b3039, strong: 0x77889e, input: 0x11141a, ink: 0xf3f5fa, muted: 0xa7b0bf, accent: 0x76b9ff, ring: 0x68c1ff, fill: 0x1067d1, fill_hover: 0x1065be, tint: 0x1a3351, picked: 0x283c56, related: 0x212e40, on_tint: 0xd9f1ff, local: 0x10b981, local_tint: 0x0c3f33, server: 0x3b82f6, server_tint: 0x1b3360, only_copy: 0xfbbf24, only_copy_tint: 0x4d3d17, success: 0x22c55e, success_tint: 0x113e27, warning: 0xfb923c, warning_tint: 0x4d301e, danger: 0xf87171, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0x4d272d, list: 0x11141a, sheet: 0x1c1d21, group: 0x2c2d32 }
+        (_, false) => Colors { bg: 0xf0f2f6, surface: 0xf6f7fa, hover: 0xe7eef9, line: 0xdfe3e9, strong: 0x657d9b, input: 0xffffff, ink: 0x112b50, muted: 0x405776, accent: 0x0064c8, ring: 0x086ca5, fill: 0x1067d1, fill_hover: 0x064287, tint: 0xdfedff, picked: 0xd9ecff, related: 0xeaf5ff, on_tint: 0x083e72, local: 0x065f46, local_tint: 0xc8e1da, server: 0x1d4ed8, server_tint: 0xcdd8f6, only_copy: 0x854d0e, only_copy_tint: 0xe4d8ca, success: 0x166534, success_tint: 0xccddd2, warning: 0x9a3412, warning_tint: 0xf2d5ca, danger: 0x991b1b, danger_fill: 0xdc2626, danger_hover: 0xb91c1c, danger_tint: 0xf0cdcd, list: 0xffffff, sheet: 0xf2f2f7, group: 0xffffff }
+    }
+}

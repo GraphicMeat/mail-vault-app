@@ -1,0 +1,82 @@
+/// The months of a folder that aren't read yet: they stand on the rail too, and a press on one reads as far as it.
+/// `utils/dateBuckets.js` railSegments and `useDateScrubber`.
+namespace maillist
+
+/// A month without a line here, and what the cache doesn't have at all.
+const FAR: u64 = std.u64.MAX
+pub const OLDER: i64 = -1
+
+/// The one folder on show, when its list is a part of it.
+fn State.part_box(s: State, d: frame.Desk) -> Option<u64> {
+    if s.load.view || s.filter.unread || s.months.is_empty() || !(d.place is .Folder { .. }) { return .None }
+    for i in 0..s.load.boxes.len() { let b = s.load.boxes[i]; if !b.sent { return if b.found && (b.limit < b.cached || b.cached < b.total) { .Some(i) } else { .None } } }
+    .None
+}
+/// Asks how much mail each month has, once for each state of the cache.
+fn State.ask_months(mut s: State, d: frame.Desk) {
+    let .Some(i) = s.part_box(d) else { return }
+    let b = s.load.boxes[i]
+    let (name, at) = ("${b.account}:${b.mailbox}:${b.cached}", in_folder(b.account, b.mailbox))
+    if s.load.hist_of == name { return }
+    if !s.load.hist_of.starts_with("${b.account}:${b.mailbox}:") { s.load.hist = [] }
+    s.load.hist_of = name
+    s.load.ask("months", client.Method.HEADER_CACHE_MONTH_HISTOGRAM, "{$at}")
+}
+fn Load.months_told(mut l: Load, text: str) {
+    let all = std.json.Value.parse(text) ?? .Null
+    if !all.is_array() { return }
+    l.hist = []
+    for i in 0..all.len() {
+        let one = all.at(i) ?? .Null
+        let ym: Vec<str> = [p.clone() for p in word_in(one, "ym").split("-")]
+        if ym.len() != 2 { continue }
+        let (year, month) = (ym[0].parse_i64() ?? 0, ym[1].parse_i64() ?? 0)
+        if year > 0 && month > 0 && number_in(one, "count") > 0 { l.hist.push((year * 12 + month - 1, number_in(one, "count"))) }
+    }
+}
+/// The months of the list, then those of the cache, then what only the server has.
+fn State.rail(s: State, d: frame.Desk) -> Vec<Month> {
+    let out = s.months.clone()
+    let .Some(i) = s.part_box(d) else { return out }
+    let b = s.load.boxes[i]
+    if s.load.hist.is_empty() || !s.load.hist_of.starts_with("${b.account}:${b.mailbox}:") { return out }
+    let oldest = s.months[s.months.len() - 1].month
+    for (month, n) in s.load.hist { if month < oldest { out.push(Month { month, first: FAR, rows: n }) } }
+    if b.total > b.cached { out.push(Month { month: OLDER, first: FAR, rows: b.total - b.cached }) }
+    out
+}
+/// To this month of the rail. One that isn't read is gone to only when the mouse is let go (`over`), since it takes reading.
+fn State.to_rail(mut s: State, rail: [Month], i: u64, over: bool, mut d: frame.Desk) {
+    let m = rail[i]
+    if m.first != FAR { s.jump = .None; s.stand_at(m.first, mut d); return }
+    if !over { return }
+    let .Some(n) = s.part_box(d) else { return }
+    s.jump = .Some(m.month)
+    let need: u64 = 1
+    for (month, count) in s.load.hist { if m.month == OLDER || month >= m.month { need += count } }
+    let b = s.load.boxes[n]
+    if b.limit < b.cached {
+        // One mail more than that shows that the month is whole.
+        s.load.boxes[n].limit = std.num.min(std.num.max(b.limit, need), b.cached)
+        s.load.read(n)
+    }
+    s.glide(mut d)
+    s.land(mut d)
+}
+/// Goes there once it is read, or as near as the cache comes.
+fn State.land(mut s: State, mut d: frame.Desk) {
+    let .Some(to) = s.jump else { return }
+    if s.months.is_empty() { s.jump = .None; return }
+    if s.load.partly() { return }
+    s.jump = .None
+    if to == OLDER { s.stand_at(s.lines.len() - 1, mut d); return }
+    let first = s.months[s.months.len() - 1].first
+    for m in s.months { if m.month <= to { first = m.first; break } }
+    s.stand_at(first, mut d)
+}
+fn State.stand_at(mut s: State, line: u64, mut d: frame.Desk) {
+    s.scroll = s.tops[line]
+    s.bound()
+    s.look(d)
+    s.glide(mut d)
+}

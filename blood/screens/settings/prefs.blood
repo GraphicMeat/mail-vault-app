@@ -1,0 +1,92 @@
+/// Reading and writing today's settings file. A path is `key`, `key.field`, or `store:key` for another
+/// store than `mailvault-settings`.
+namespace settings
+
+const MAIN: str = "mailvault-settings"
+
+priv fn cut(path: str) -> (str, str, str) {
+    let colon = std.text.find(path, ":") ?? path.len()
+    let (store, rest) = if colon < path.len() { (path[..colon].clone(), path[colon + 1..].clone()) } else { (MAIN.clone(), path.clone()) }
+    let dot = std.text.find(rest, ".") ?? rest.len()
+    if dot < rest.len() {
+        let head = rest[..dot].clone()
+        let tail = rest[dot + 1..].clone()
+        return (store, head, tail)
+    }
+    (store, rest, "")
+}
+
+/// What a setting is before anyone chose: today's defaults, as JSON.
+const DEFAULTS: [(str, str); 64] = [
+    ("refreshInterval", "5"), ("refreshOnLaunch", "true"), ("badgeEnabled", "true"), ("badgeMode", "\"unread\""), ("markAsReadMode", "\"delay\""),
+    ("markAsReadDelay", "3"), ("settingsAdvanced", "false"), ("confirmBeforeDelete", "true"), ("deleteAction", "\"trash\""), ("confirmDeleteEverywhere", "true"),
+    ("afterDeleteSelect", "\"none\""), ("afterDeleteSameAccount", "false"), ("trackpadSwipeEnabled", "true"), ("swipeLeftAction", "\"archive\""),
+    ("swipeRightAction", "\"toggleRead\""), ("autoDownloadAttachments", "false"), ("attachmentReminder", "true"), ("previewTextRecognition", "false"),
+    ("emailListStyle", "\"compact\""), ("listDensity", "\"comfortable\""), ("threadSortOrder", "\"oldest-first\""), ("threadMode", "\"expandable\""),
+    ("emailRowHighlight", "\"hover\""), ("dateFormat", "\"auto\""), ("customDateFormat", "\"\""), ("timeFormat", "\"auto\""), ("language", "\"en\""),
+    ("signatureDisplay", "\"smart\""), ("actionButtonDisplay", "\"icon-label\""), ("emailViewerTheme", "\"system\""), ("viewCountMode", "\"unread\""),
+    ("viewFolderMode", "\"fold\""), ("sidebarAccounts", "\"list\""), ("sidebarFolders", "\"tabs\""), ("sidebarDensity", "\"compact\""), ("sidebarShortcutsAt", "\"top\""),
+    ("sidebarFooter", "false"), ("sidebarProgressAt", "\"bottom\""), ("folderIconStyle", "\"colorful\""), ("sidebarBackupStatusLocation", "\"avatar\""),
+    ("onboardingComplete", "false"), ("searchHistoryLimit", "20"), ("filterHistoryPeriodDays", "30"), ("topFiltersLimit", "20"), ("keyboardShortcutsEnabled", "true"),
+    ("tipMessages", "true"), ("tipsDone", "false"), ("linkSafetyEnabled", "true"), ("linkSafetyClickConfirm", "true"), ("trackerBlockingEnabled", "true"),
+    ("holdExternalContent", "false"), ("logVerbosity", "\"standard\""), ("accountRowMarks.tint", "true"), ("accountRowMarks.bar", "false"),
+    ("accountRowMarks.sidebar", "false"), ("sidebarHidden.scheduled", "true"), ("sidebarHidden.insights", "true"), ("sidebarHidden.views", "true"),
+    ("sidebarHidden.notes", "true"), ("sidebarHidden.contacts", "true"), ("sidebarHidden.progress", "true"), ("sidebarHidden.version", "true"),
+    ("mailvault-theme:palette", "\"blue\""), ("mailvault-theme:themeMode", "\"system\"")
+]
+fn default_of(path: str) -> std.json.Value {
+    for i in 0..DEFAULTS.len() { if DEFAULTS[i].0 == path { return json(DEFAULTS[i].1) } }
+    .Null
+}
+
+pub fn read(d: frame.Desk, path: str) -> std.json.Value {
+    let (store, key, field) = cut(path)
+    let whole = d.pref(key, store)
+    if whole is .Null { return default_of(path) }
+    if field == "" { return whole }
+    whole.get(field) ?? .Null
+}
+pub fn read_bool(d: frame.Desk, path: str, otherwise: bool) -> bool { read(d, path).as_bool() ?? otherwise }
+pub fn read_text(d: frame.Desk, path: str, otherwise: str) -> str { read(d, path).as_str() ?? otherwise.clone() }
+pub fn read_num(d: frame.Desk, path: str, otherwise: f64) -> f64 { read(d, path).as_f64() ?? otherwise }
+
+pub fn write(mut d: frame.Desk, path: str, value: std.json.Value) {
+    let (store, key, field) = cut(path)
+    if field == "" { d.set(.Settings, key, value, store); return }
+    let whole = with(d.pref(key, store), field, value)
+    d.set(.Settings, key, whole, store)
+}
+
+/// `object` with `field` set, or taken out when `value` is null.
+pub fn with(object: std.json.Value, field: str, value: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    if object is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            if k != field { o.push(k, object.get(k) ?? .Null) }
+        }
+    }
+    if !value.is_null() { o.push(field, value.clone()) }
+    o.finish()
+}
+
+pub fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+pub fn jbool(on: bool) -> std.json.Value { json(if on { "true" } else { "false" }) }
+pub fn jtext(s: str) -> std.json.Value { json(std.json.encode(s)) }
+pub fn jnum(n: f64) -> std.json.Value {
+    // Today's file has whole numbers without a point.
+    if n == n.floor() { return std.json.Value.from_i64(n.to_i64()) }
+    std.json.Value.from_f64(n)
+}
+/// The strings of a list.
+pub fn strings(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..v.len() { if (v.at(i) ?? .Null).as_str() is .Some(s) { out.push(s) } }
+    out
+}
+pub fn array(of: Vec<std.json.Value>) -> std.json.Value {
+    let text = "["
+    for i in 0..of.len() { if i > 0 { text.push(",") }; text.push(of[i].encode()) }
+    text.push("]")
+    json(text)
+}

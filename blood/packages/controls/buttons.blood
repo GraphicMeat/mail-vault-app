@@ -1,0 +1,171 @@
+/// Buttons, icon buttons, toolbar buttons and links.
+namespace controls
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Primary, Secondary, Danger, Subtle, AccentTint, DangerTint, Ghost, Link }
+
+@derive(Copy, Eq, Show)
+pub enum Size { Xs, Sm, Md, Lg }
+
+pub struct Button {
+    pub kind: Kind = .Primary
+    pub size: Size = .Sm
+    /// An icon before the label, from `looks`.
+    pub icon: str = ""
+    /// Working: a turning icon before the label, and it can't be pressed.
+    pub busy: bool = false
+    pub disabled: bool = false
+    pub pill: bool = false
+    /// As wide as the place it is in, instead of its label.
+    pub wide: bool = false
+    /// How high it is, where it stands beside a higher one: in the foot of a dialog.
+    pub high: Option<f32> = .None
+    /// Reduce Motion is on: the busy icon turns slower.
+    pub calm: bool = false
+    /// The color of what it lies on, where that isn't the window's ground.
+    pub ground: Option<u32> = .None
+}
+
+priv fn skin_of(c: looks.Colors, kind: Kind, ground: u32) -> Skin {
+    match kind {
+        .Primary => plain(all(c.fill), all(c.fill_hover), WHITE)
+        .Secondary => Skin { edge: all(c.line), hover_edge: all(c.line), edge_w: 1.0, ..plain(all(c.surface), all(c.hover), c.ink) }
+        .Danger => plain(all(c.danger_fill), all(c.danger_hover), WHITE)
+        .Subtle => plain(all(c.hover), all(c.line), c.ink)
+        .AccentTint => plain(over(ground, c.ring, 10), over(ground, c.ring, 20), c.accent)
+        .DangerTint => plain(over(ground, c.danger, 10), over(ground, c.danger, 20), c.danger)
+        .Ghost => Skin { hover: all(c.hover), ink: all(c.muted), hover_ink: all(c.ink) }
+        .Link => plain(NONE, NONE, c.accent)
+    }
+}
+priv fn plain(bg: Tone, hover: Tone, ink: u32) -> Skin { Skin { bg, hover, ink: all(ink), hover_ink: all(ink) } }
+
+pub fn button<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, b: Button, move msg: M) { button_with(mut v, c, key, label, b, move msg) { mut _v, _id => } }
+/// `more` draws nothing. It gives what is pressed a tooltip or a key, with `v` right after it: `layers.tip`.
+pub fn button_with<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, b: Button, move msg: M, more: |mut ui.View<M>, ui.Id| -> ()) {
+    let (high, pad_x, gap, size, line): (f32, f32, f32, f32, f32) = match b.size {
+        .Xs => (24.0, 8.0, 4.0, 12.0, 16.0)
+        .Sm => (32.0, 12.0, 6.0, 14.0, 20.0)
+        .Md => (36.0, 16.0, 8.0, 14.0, 20.0)
+        .Lg => (40.0, 16.0, 8.0, 14.0, 20.0)
+    }
+    let ground = b.ground ?? c.bg
+    let base = skin_of(c, b.kind, ground)
+    let h = b.high ?? high + 2.0 * base.edge_w
+    let off = b.disabled || b.busy
+    let shaped = Skin { pad_x, corner: if b.pill { h / 2.0 } else { looks.CORNER }, ..base }
+    let s = if off { shaped.faded(ground, 50) } else { shaped }
+    let weight = match b.kind { .Primary => looks.SEMIBOLD, .Ghost | .Link => looks.REGULAR, _ => looks.MEDIUM }
+    let w: ui.Sizing = if b.wide { .Fill } else { .Hug }
+    v.stack(key, ui.Box { w, h: looks.pt(h) }) { mut v =>
+        v.stack("part", ui.Box { w, h: looks.pt(0.0) }) { mut v =>
+            let style = face(mut v, s)
+            v.row("face", ui.Box { w, h: looks.pt(h), gap, align: .Center, justify: .Center, style }) { mut v =>
+                v.decorative()
+                if b.busy {
+                    spokes(mut v, "icon", if b.size is .Xs | .Sm { 12.0 } else { 14.0 }, s.ink.rgb_of(), b.calm)
+                } else if b.icon != "" {
+                    glyph(mut v, "icon", b.icon, 14.0, s)
+                }
+                if b.kind is .Link {
+                    linked(mut v, s, label, size, line)
+                } else {
+                    words(mut v, "label", label, s, size, line, weight)
+                }
+            }
+            let icon = if b.busy && b.size is .Xs | .Sm { 12.0f32 } else if b.busy || b.icon != "" { 14.0 } else { 0.0 }
+            let own = if b.wide { 0.0 } else { 2.0 * (pad_x + s.edge_w) + wide_as(mut v, label, size, weight) + if icon > 0.0 { icon + gap } else { 0.0 } }
+            press(mut v, Ring { rgb: c.accent, w: own, h, corner: s.corner }, label, off, 0, if b.busy { "busy" } else { "" }, move msg)
+            more(mut v, v.scope_id().child("press"))
+        }
+        reaches(mut v)
+    }
+}
+
+/// Where an icon button stands; each place has its own size.
+@derive(Copy, Eq, Show)
+pub enum Spot {
+    Xs, Sm, Md, Lg
+    /// In the window's title bar.
+    Desk
+    /// The round "what is this" beside a label.
+    Info
+}
+
+/// `name` is what a screen reader says; the icon says nothing. `st.on` while what it opens is there.
+pub fn icon_button<M>(mut v: ui.View<M>, c: looks.Colors, key: str, icon: str, name: str, spot: Spot, move msg: M, st: State = State {}) { icon_button_with(mut v, c, key, icon, name, spot, move msg, st) { mut _v, _id => } }
+/// `more` draws nothing. It gives what is pressed a tooltip or a key, with `v` right after it: `layers.tip`.
+pub fn icon_button_with<M>(mut v: ui.View<M>, c: looks.Colors, key: str, icon: str, name: str, spot: Spot, move msg: M, st: State, more: |mut ui.View<M>, ui.Id| -> ()) {
+    let (side, size, corner): (f32, f32, f32) = match spot {
+        .Xs => (28.0, 14.0, looks.CORNER)
+        .Sm => (32.0, 16.0, looks.CORNER)
+        .Md => (36.0, 18.0, looks.CORNER)
+        .Lg => (40.0, 18.0, looks.CORNER)
+        .Desk => (34.0, 18.0, CORNER_WIDE)
+        .Info => (24.0, 15.0, 12.0)
+    }
+    let lit = if spot is .Desk { c.accent } else { c.ink }
+    let base = if st.on { still(all(c.hover), all(lit)) } else { ghost(c, lit) }
+    let s = Skin { corner, ..if st.disabled { base.faded(st.ground ?? c.bg, 50) } else { base } }
+    v.stack(key, ui.Box { w: .Hug, h: looks.pt(side) }) { mut v =>
+        v.stack("part", ui.Box { w: .Hug, h: looks.pt(0.0) }) { mut v =>
+            let style = face(mut v, s)
+            v.row("face", ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style }) { mut v =>
+                v.decorative()
+                glyph(mut v, "icon", icon, size, s)
+            }
+            press(mut v, Ring { rgb: c.accent, w: side, h: side, corner }, name, st.disabled, if st.on { ui.EXPANDED } else { 0 }, "", move msg)
+            more(mut v, v.scope_id().child("press"))
+        }
+        reaches(mut v)
+    }
+}
+fn ghost(c: looks.Colors, lit: u32) -> Skin { Skin { hover: all(c.hover), ink: all(c.muted), hover_ink: all(lit) } }
+
+/// The small button with icon and label over an email. `st.on` while what it stands for is on.
+pub fn toolbar_button<M>(mut v: ui.View<M>, c: looks.Colors, key: str, icon: str, label: str, move msg: M, st: State = State {}) { toolbar_button_with(mut v, c, key, icon, label, move msg, st) { mut _v, _id => } }
+/// `more` draws nothing. It gives what is pressed a tooltip or a key, with `v` right after it: `layers.tip`.
+pub fn toolbar_button_with<M>(mut v: ui.View<M>, c: looks.Colors, key: str, icon: str, label: str, move msg: M, st: State, more: |mut ui.View<M>, ui.Id| -> ()) {
+    let base = if st.on { still(all(c.tint), all(c.accent)) } else { ghost(c, c.ink) }
+    let s = Skin { pad_x: 8.0, ..if st.disabled { base.faded(st.ground ?? c.bg, 40) } else { base } }
+    v.stack(key, ui.Box { w: .Hug, h: looks.pt(30.0) }) { mut v =>
+        v.stack("part", ui.Box { w: .Hug, h: looks.pt(0.0) }) { mut v =>
+            let style = face(mut v, s)
+            v.row("face", ui.Box { w: .Hug, h: looks.pt(30.0), gap: 6.0, align: .Center, style }) { mut v =>
+                v.decorative()
+                glyph(mut v, "icon", icon, 14.0, s)
+                words(mut v, "label", label, s, 12.0, 18.0, looks.SEMIBOLD)
+            }
+            let w = 16.0 + 14.0 + 6.0 + wide_as(mut v, label, 12.0, looks.SEMIBOLD)
+            press(mut v, Ring { rgb: c.accent, w, h: 30.0 }, label, st.disabled, if st.on { ui.SELECTED } else { 0 }, "", move msg)
+            more(mut v, v.scope_id().child("press"))
+        }
+        reaches(mut v)
+    }
+}
+
+/// A link in running text. A small one on its own is a `button` of kind `Link`, size `Xs`.
+pub fn link<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, move msg: M) {
+    let s = still(NONE, all(c.accent))
+    v.stack(key, ui.Box { w: .Hug, h: looks.pt(24.0) }) { mut v =>
+        v.stack("part", ui.Box { w: .Hug, h: looks.pt(0.0) }) { mut v =>
+            let style = face(mut v, Skin { corner: 0.0, ..s })
+            v.row("face", ui.Box { w: .Hug, h: looks.pt(24.0), style }) { mut v => v.decorative(); linked(mut v, s, label, 16.0, 24.0) }
+            press(mut v, Ring { rgb: c.accent, w: wide_as(mut v, label, 16.0, looks.REGULAR), h: 24.0, corner: 0.0 }, label, false, 0, "", move msg)
+        }
+        reaches(mut v)
+    }
+}
+
+/// The label of a link, with a line under it while the pointer is there.
+fn linked<M>(mut v: ui.View<M>, s: Skin, label: str, size: f32, line: f32) {
+    v.stack("text", ui.Box { w: .Hug }) { mut v =>
+        words(mut v, "label", label, s, size, line, looks.REGULAR)
+        let under = v.style(ui.Style { pad: ui.Insets { top: line / 2.0 + size * 0.46, left: 0.0, right: 0.0, bottom: 0.0 } })
+        v.col("under", ui.Box { w: .Fill, h: .Fill, style: under }) { mut v =>
+            let rule = v.style(ui.Style { bg: NONE.paint(), hover_bg: s.hover_ink.paint(), pressed_bg: s.hover_ink.pressed(), inherit_hover: true })
+            v.rect("rule", ui.Box { h: looks.pt(1.0), style: rule })
+        }
+        v.decorative()
+    }
+}

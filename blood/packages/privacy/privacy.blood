@@ -1,0 +1,79 @@
+/// Private mode: what of a text is covered. Today's `src/utils/privacy/piiDetector.js`: names of the user's own
+/// contacts, mail addresses, phone numbers and postal addresses. Covered text is `x` for each letter and digit, never made from it.
+/// What looks like a person, `find.blood` finds.
+namespace privacy
+
+/// What a text says of a person.
+@derive(Copy, Eq, Show)
+pub enum What { Name, Email, Filename, Text }
+
+pub struct Names { pub words: std.Map<str, bool> = std.Map.new(), pub full: std.Map<str, bool> = std.Map.new()
+    /// Names in scripts without spaces between words, and how many characters the longest has.
+    pub unspaced: std.Map<str, bool> = std.Map.new(), pub longest: u64 = 0 }
+
+// Words too common to cover on their own; inside a full name they still are.
+const STOP: [str; 73] = ["will", "mark", "may", "june", "july", "april", "august", "bill", "post", "rose", "grace", "hope", "joy", "faith", "max", "sky", "dean", "chase", "page", "king", "young", "long", "white", "black", "brown", "green", "gray", "grey", "hall", "wood", "love", "star", "son", "van", "von", "der", "den", "del", "della", "team", "support", "info", "admin", "mail", "news", "hello", "dear", "thanks", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march", "september", "october", "november", "december", "the", "and", "for", "from", "new", "not", "you", "your", "our", "this", "that"]
+
+/// From the names of the user's contacts (`people.contacts.names`).
+pub fn names(of: [str]) -> Names {
+    let n = Names {}
+    for raw in of {
+        if raw.contains("@") { continue }
+        let (whole, part, any) = ("", "", false)
+        for i in chars_of(raw) {
+            let (u, many) = at_byte(raw, i)
+            if unspaced(u) { any = true }
+            if u == ' ' || u == 0x30fb || u == 0xb7 {
+                if any { n.add_unspaced(part) }
+                part = ""
+                if u != ' ' { whole.push(raw[i..i + many]) }
+            } else { whole.push(raw[i..i + many]); part.push(raw[i..i + many]) }
+        }
+        if any { n.add_unspaced(part); n.add_unspaced(whole) }
+        let words = words_of(raw)
+        if words.len() == 0 { continue }
+        let full = ""
+        for k in 0..words.len() {
+            let w = spelled(raw[words[k].0..words[k].1])
+            if k > 0 { full.push(" ") }
+            full.push(w)
+            if std.text.char_count(w) >= 3 && !has(STOP, w) { n.words.insert(w.clone(), true) }
+            for p in parts_of(w) { if std.text.char_count(p) >= 3 && !has(STOP, p) { n.words.insert(p.clone(), true) } }
+        }
+        if words.len() > 1 { n.full.insert(full, true) }
+    }
+    n
+}
+fn Names.add_unspaced(mut n: Names, name: str) {
+    let many = std.text.char_count(name)
+    // One character alone, such as a family name, would cover it everywhere.
+    if many < 2 || many > 20 || chars_of(name).len() == 0 || !unspaced(at_byte(name, 0).0) { return }
+    n.unspaced.insert(name.clone(), true)
+    n.longest = std.num.max(n.longest, many)
+}
+
+/// One `x` per letter or digit.
+pub fn mask_text(s: str) -> str {
+    let out = ""
+    let i = 0u64
+    while i < s.len() {
+        let (u, n) = at_byte(s, i)
+        if !is_mark(u) { if is_letter(u) || is_digit(u) { out.push("x") } else { out.push(s[i..i + n]) } }
+        i += n
+    }
+    out
+}
+/// `s` with what is found covered.
+pub fn mask(s: str, n: Names) -> str {
+    let spans = found(s, n)
+    if spans.len() == 0 { return s.clone() }
+    let out = ""
+    let last: u64 = 0
+    for (a, b) in spans {
+        out.push(s[last..a])
+        out.push(mask_text(s[a..b]))
+        last = b
+    }
+    out.push(s[last..s.len()])
+    out
+}

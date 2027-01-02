@@ -1,0 +1,277 @@
+/// Mail preferences > Fields: the person's own notes about messages. Names, kinds, who shares a field, its
+/// choices and a copy from another account.
+namespace settings
+
+const KINDS: [str; 5] = ["select", "multi_select", "date", "checkbox", "text"]
+const FIELD_COLOR: str = "settings:field.color"
+/// What is typed is saved when the typing rests, or anything else is pressed.
+const REST_MS: u64 = 900
+
+pub struct FieldsView {
+    /// The account whose fields are shown, and the one they can be copied from.
+    pub account: str = ""
+    pub from: str = ""
+    /// `fields.list` of an account, by its id.
+    pub known: Vec<(str, std.json.Value)> = []
+    pub failed: bool = false
+    pub name: str = ""
+    pub kind: str = "select"
+    /// Asked once more before it is deleted.
+    pub doomed: str = ""
+    pub picked: Vec<str> = []
+    /// The name that is being typed: `name:<field>` or `choice:<field>:<choice>`.
+    pub half_id: str = ""
+    pub half: str = ""
+    pub turn: u64 = 0
+    /// Choices typed for a field that aren't added yet.
+    pub adding: Vec<(str, str)> = []
+    /// The choice that was asked about, and how many messages hold it.
+    pub leaving: str = ""
+    pub holds: std.json.Value = .Null
+    /// The choice whose color is picked: field and choice.
+    pub coloring: str = ""
+}
+fn FieldsView.of(f: FieldsView, account: str) -> std.json.Value { for (id, list) in f.known { if id == account { return list.clone() } }; .Null }
+fn FieldsView.take(mut f: FieldsView, account: str, move list: std.json.Value) {
+    for i in 0..f.known.len() { if f.known[i].0 == account { f.known[i].1 = move list; return } }
+    f.known.push((account.clone(), move list))
+}
+fn FieldsView.drop_drafts(mut f: FieldsView) { f.doomed = ""; f.picked = []; f.adding = []; f.leaving = ""; f.half_id = ""; f.half = ""; f.name = ""; f.from = "" }
+
+fn State.fields_of(s: State, d: frame.Desk) -> str { if s.fld.account == "" { s.account_id(d) } else { s.fld.account.clone() } }
+fn State.field_at(s: State, d: frame.Desk, id: str) -> std.json.Value {
+    let all = s.fld.of(s.fields_of(d))
+    for i in 0..all.len() { let f = all.at(i) ?? .Null; if field_text(f, "id") == id { return f } }
+    .Null
+}
+fn list_fields(account: str, mut d: frame.Desk) { if account != "" { d.call(.Settings, "fields:$account", client.Method.FIELDS_LIST, "{\"accountId\":${std.json.encode(account)}}") } }
+fn save_field(mut d: frame.Desk, field: std.json.Value) { d.call(.Settings, "field.write", client.Method.FIELDS_SAVE, "{\"field\":${field.encode()}}") }
+
+/// Writes what is typed, if it says something new. An empty name keeps the old one.
+fn State.fields_rest(mut s: State, mut d: frame.Desk) {
+    let (id, text): (str, str) = (s.fld.half_id.clone(), std.text.trim(s.fld.half).clone())
+    if id == "" { return }
+    s.fld.half_id = ""; s.fld.half = ""
+    let parts = std.text.split(id, ":")
+    let f = s.field_at(d, parts[1])
+    if f.is_null() || text == "" { return }
+    if parts[0] == "name" {
+        if text == field_text(f, "name") { return }
+        s.put_field(mut d, with(f, "name", jtext(text)))
+        return
+    }
+    let of = f.get("options") ?? .Null
+    let out: Vec<std.json.Value> = []
+    for i in 0..of.len() { let o = of.at(i) ?? .Null; out.push(if field_text(o, "id") == parts[2] { with(o, "label", jtext(text)) } else { o }) }
+    if field_text(s.choice_at(f, parts[2]), "label") == text { return }
+    s.put_field(mut d, with(f, "options", list_json(out)))
+}
+fn State.choice_at(_s: State, f: std.json.Value, id: str) -> std.json.Value {
+    let of = f.get("options") ?? .Null
+    for i in 0..of.len() { let o = of.at(i) ?? .Null; if field_text(o, "id") == id { return o } }
+    .Null
+}
+fn list_json(of: Vec<std.json.Value>) -> std.json.Value { let out = ""; for i in 0..of.len() { out = if i == 0 { of[i].encode() } else { "$out,${of[i].encode()}" } }; json("[$out]") }
+/// Sends a changed field and shows it so; a refusal reads the list again.
+fn State.put_field(mut s: State, mut d: frame.Desk, f: std.json.Value) {
+    let (account, id) = (s.fields_of(d), field_text(f, "id"))
+    let all = s.fld.of(account)
+    let out: Vec<std.json.Value> = []
+    for i in 0..all.len() { let one = all.at(i) ?? .Null; out.push(if field_text(one, "id") == id { f.clone() } else { one }) }
+    s.fld.take(account, list_json(out))
+    save_field(mut d, f)
+}
+/// A new id, as unlikely to be met twice as the daemon needs: when, and how many there are.
+fn fresh_id(d: frame.Desk, kind: str, n: u64, name: str) -> str {
+    let sum: u64 = 7
+    for b in std.bytes.of_str(name).view_of() { sum = (sum * 31 + b.to_u64()) % 1_000_000_007 }
+    "$kind-${now_ms(d)}-$n-$sum"
+}
+
+fn State.fields_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if s.page != "mail-preferences" || s.prefs != "fields" { return false }
+    s.fields_rest(mut d)
+    if id == "field.add" {
+        let name = std.text.trim(s.fld.name).clone()
+        if name == "" { return true }
+        let account = s.fields_of(d)
+        let n = s.fld.of(account).len()
+        s.fld.name = ""
+        d.call(.Settings, "field.write", client.Method.FIELDS_SAVE, "{\"field\":{\"id\":${std.json.encode(fresh_id(d, "field", n, name))},\"scope\":${std.json.encode(account)},\"name\":${std.json.encode(name)},\"kind\":${std.json.encode(s.fld.kind)},\"options\":[],\"position\":$n}}")
+        return true
+    }
+    if id == "fields.copy" {
+        if s.fld.picked.is_empty() { return true }
+        d.call(.Settings, "field.write", client.Method.FIELDS_COPY, "{\"fieldIds\":${names_json(s.fld.picked.clone()).encode()},\"accountId\":${std.json.encode(s.fields_of(d))}}")
+        s.fld.picked = []
+        return true
+    }
+    let parts = std.text.split(id, ":")
+    if parts.len() < 2 { return false }
+    let who: str = parts[1].clone()
+    match parts[0] {
+        "field.up" | "field.down" => d.call(.Settings, "field.write", client.Method.FIELDS_REORDER, "{\"id\":${std.json.encode(who)},\"delta\":${if parts[0] == "field.up" { "-1" } else { "1" }}}")
+        "field.scope" => { let f = s.field_at(d, who); let to = if field_text(f, "scope") == "*" { s.fields_of(d) } else { "*" }; if !f.is_null() { s.put_field(mut d, with(f, "scope", jtext(to))) } }
+        "field.ask" => s.fld.doomed = who
+        "field.delete" => { s.fld.doomed = ""; d.call(.Settings, "field.write", client.Method.FIELDS_DELETE, "{\"id\":${std.json.encode(who)}}") }
+        "field.pick" => if (s.fld.picked.find_index { p => p == who }) is .Some(i) { let _ = s.fld.picked.remove(i) catch { _ => "" } } else { s.fld.picked.push(who) }
+        "choice.add" => {
+            let f = s.field_at(d, who)
+            let label = s.choice_text(who)
+            let of = f.get("options") ?? .Null
+            let out: Vec<std.json.Value> = []
+            for i in 0..of.len() { let o = of.at(i) ?? .Null; if field_text(o, "label").lower() == label.lower() { return true }; out.push(o) }
+            if label == "" || f.is_null() { return true }
+            out.push(json("{\"id\":${std.json.encode(fresh_id(d, "option", out.len(), label))},\"label\":${std.json.encode(label)},\"color\":\"\"}"))
+            s.choice_type(who, "")
+            s.put_field(mut d, with(f, "options", list_json(out)))
+        }
+        "choice.ask" => { s.fld.leaving = parts[2].clone(); s.fld.holds = .Null; d.call(.Settings, "field.holds", client.Method.FIELDS_OPTION_USAGE, "{\"fieldId\":${std.json.encode(who)}}") }
+        "choice.drop" => {
+            let f = s.field_at(d, who)
+            let of = f.get("options") ?? .Null
+            let out: Vec<std.json.Value> = []
+            for i in 0..of.len() { let o = of.at(i) ?? .Null; if field_text(o, "id") != parts[2] { out.push(o) } }
+            s.fld.leaving = ""
+            if !f.is_null() { s.put_field(mut d, with(f, "options", list_json(out))) }
+        }
+        _ => return false
+    }
+    true
+}
+fn State.choice_text(s: State, field: str) -> str { for (id, text) in s.fld.adding { if id == field { return std.text.trim(text).clone() } }; "" }
+fn State.choice_type(mut s: State, field: str, text: str) {
+    for i in 0..s.fld.adding.len() { if s.fld.adding[i].0 == field { s.fld.adding[i].1 = text.clone(); return } }
+    s.fld.adding.push((field.clone(), text.clone()))
+}
+
+fn State.fields_change(mut s: State, id: str, value: str, mut d: frame.Desk) -> bool {
+    match id {
+        "fields.newName" => { s.fld.name = most_of(value, 80); return true }
+        "fields.newKind" => { s.fld.kind = value.clone(); return true }
+        "fields.account" => { s.fields_rest(mut d); s.fld.drop_drafts(); s.fld.account = value.clone(); list_fields(value, mut d); return true }
+        "fields.copyFrom" => { s.fld.from = value.clone(); s.fld.picked = []; list_fields(value, mut d); return true }
+        "field.hex" => {
+            s.quick.hex = value.clone()
+            let parts = std.text.split(s.fld.coloring, ":")
+            let rgb = hex_of(value)
+            if rgb == "" || parts.len() < 2 { return true }
+            let f = s.field_at(d, parts[0])
+            let of = f.get("options") ?? .Null
+            let out: Vec<std.json.Value> = []
+            for i in 0..of.len() { let o = of.at(i) ?? .Null; out.push(if field_text(o, "id") == parts[1] { with(o, "color", jtext(rgb)) } else { o }) }
+            if !f.is_null() { s.put_field(mut d, with(f, "options", list_json(out))) }
+            return true
+        }
+        _ => {}
+    }
+    if id.starts_with("choice.new:") { let who: str = id[11..].clone(); s.choice_type(who, most_of(value, 80)); return true }
+    if !id.starts_with("name:") && !id.starts_with("choice:") { return false }
+    if s.fld.half_id != id { s.fields_rest(mut d) }
+    s.fld.half_id = id.clone(); s.fld.half = most_of(value, 80); s.fld.turn += 1
+    d.after(.Settings, "field.rest:${s.fld.turn}", REST_MS)
+    true
+}
+fn most_of(text: str, n: u64) -> str { let all = letters(text); if all.len() <= n { return text.clone() }; let out = ""; for i in 0..n { out = "$out${all[i]}" }; out }
+
+fn State.fields_answer(mut s: State, tag: str, got: Option<std.json.Value>, mut d: frame.Desk) -> bool {
+    if tag.starts_with("fields:") { if got is .Some(v) { let who: str = tag[7..].clone(); s.fld.take(who, v.get("fields") ?? v.clone()) } else { s.fld.failed = true }; return true }
+    if tag == "field.holds" { if got is .Some(v) { s.fld.holds = v.clone() }; return true }
+    if tag != "field.write" { return false }
+    // A lost reply may have done it: the lists are read again either way, those of a shared field for every account.
+    s.fld.failed = got is .None
+    let all: Vec<str> = []
+    for (id, _) in s.fld.known { all.push(id.clone()) }
+    for id in all { list_fields(id, mut d) }
+    true
+}
+
+// ---- The page ----
+
+fn email_name(d: frame.Desk, id: str) -> str { let (name, email) = (name_seen(d, id), email_seen(d, id)); if name == "" || name == email { email } else { "$name · $email" } }
+/// A list to choose from, as the pages of accounts have it: 32 high.
+fn combo(d: frame.Desk, id: str, name: str, shown: str, hint: str) -> Bit {
+    let c = d.c
+    row_of(Lay { h: 32.0, pad: Around { top: 0.0, right: 12.0, bottom: 0.0, left: 8.0 }, gap: 8.0, radius: 8.0, align: .Center, bg: .Some(c.bg), hover: .Some(c.hover), edge: .Some(c.line), open: id.clone(), name: if shown == "" { name.clone() } else { "$name: $shown" } }, [one_of(if shown == "" { hint } else { shown }, 13.0, 19.5, looks.REGULAR, if shown == "" { HINT } else { c.ink }), sign(looks.ICON_CHEVRON_DOWN, 14.0, c.ink)])
+}
+fn word_field(id: str, name: str, hint: str, value: str, w: f32 = 0.0) -> Bit { Bit.Word { id: id.clone(), name: name.clone(), hint: hint.clone(), value: value.clone(), w } }
+/// A button 34 high without a ground, and the tinted one.
+fn clear_button(d: frame.Desk, id: str, name: str, move of: Vec<Bit>, off: bool = false) -> Bit {
+    row_of(Lay { w: .Hug, min_w: 34.0, h: 34.0, gap: 5.0, radius: 8.0, align: .Center, justify: .Center, hover: .Some(d.c.hover), press: if off { "" } else { id.clone() }, name: name.clone() }, of)
+}
+fn tinted(d: frame.Desk, id: str, label: str, off: bool) -> Bit {
+    let c = d.c
+    let (ground, ink) = if off { (looks.mix(c.surface, c.tint, 45), looks.mix(c.surface, c.accent, 45)) } else { (c.tint, c.accent) }
+    row_of(Lay { w: .Hug, h: 34.0, pad: sides(0.0, 12.0), radius: 8.0, align: .Center, bg: .Some(ground), hover: .Some(ground), press: if off { "" } else { id.clone() }, name: label.clone() }, [hug(label, 13.0, 19.5, looks.SEMIBOLD, ink)])
+}
+fn State.fields_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let account = s.fields_of(d)
+    let schema = s.fld.of(account)
+    let of: Vec<Bit> = [row_of(Lay { h: 30.0, align: .Center, id: "fields.section" }, [one_of(t(d, "fields.section"), 12.0, 18.0, looks.SEMIBOLD, c.muted)]), gap(6.0), words_of(t(d, "fields.explainer"), 12.0, 16.0, c.muted)]
+    if d.accounts.len() > 1 { of.push(gap(12.0)); of.push(combo(d, "fields.account", t(d, "settings.storage.account"), email_name(d, account), "")) }
+    of.push(gap(14.0))
+    for i in 0..schema.len() { if i > 0 { of.push(gap(10.0)) }; of.push(s.field_row(d, schema, schema.at(i) ?? .Null)) }
+    of.push(gap(14.0))
+    let kind = "fields.kind.${s.fld.kind}"
+    of.push(row_of(Lay { gap: 6.0, align: .Center, id: "fields.newName" }, [
+        word_field("fields.newName", t(d, "fields.newName"), t(d, "fields.newName"), s.fld.name)
+        row_of(Lay { id: "fields.newKind", w: .Hug, h: 35.5, pad: sides(0.0, 12.0), gap: 5.0, radius: 8.0, align: .Center, bg: .Some(c.tint), hover: .Some(c.tint), edge: .Some(c.line), open: "fields.newKind", name: "${t(d, "fields.newKind")}: ${t(d, kind)}" }, [hug(t(d, kind), 13.0, 19.5, looks.SEMIBOLD, c.accent), sign(looks.ICON_CHEVRON_DOWN, 14.0, c.accent)])
+        tinted(d, "field.add", t(d, "fields.add"), std.text.trim(s.fld.name) == "")
+    ]))
+    if d.accounts.len() > 1 {
+        of.push(gap(16.0))
+        of.push(set(Item { id: "fields.copyFrom", label: t(d, "fields.copyFrom"), control: .Drawn { of: [combo(d, "fields.copyFrom", t(d, "fields.copyFrom"), if s.fld.from == "" { "" } else { email_name(d, s.fld.from) }, t(d, "fields.copyFrom"))] }, form: .Bare }))
+        let there = s.fld.of(s.fld.from)
+        let can: Vec<Bit> = []
+        for i in 0..there.len() {
+            let f = there.at(i) ?? .Null
+            let id = field_text(f, "id")
+            if field_text(f, "scope") == "*" || s.fld.from == "" { continue }
+            can.push(row_of(Lay { w: .Hug, pad: same(6.0), align: .Center }, [Bit.Check { id: "field.pick:$id", name: field_text(f, "name"), on: s.fld.picked.contains(id), shown: true }]))
+        }
+        if can.len() > 0 { can.push(tinted(d, "fields.copy", t(d, "fields.copyRun"), s.fld.picked.is_empty())); of.push(gap(6.0)); of.push(row_of(Lay { wrap: true, gap: 6.0, align: .Center }, can)) }
+    }
+    if s.fld.failed { of.push(gap(12.0)); of.push(words_of(t(d, "mobile.settings.saveFailed"), 14.0, 20.0, c.danger)) }
+    Page { cards: [Card { also: "fields.section", more: of, ..card("fields") }] }
+}
+fn State.typed_or(s: State, id: str, other: str) -> str { if s.fld.half_id == id { s.fld.half.clone() } else { other.clone() } }
+fn State.field_row(s: State, d: frame.Desk, schema: std.json.Value, f: std.json.Value) -> Bit {
+    let c = d.c
+    let (id, name, kind, scope) = (field_text(f, "id"), field_text(f, "name"), field_text(f, "kind"), field_text(f, "scope"))
+    // Its place among those of the same reach: a move over that line isn't one.
+    let (at, n): (u64, u64) = (0, 0)
+    for i in 0..schema.len() { let one = schema.at(i) ?? .Null; if field_text(one, "scope") == scope { if field_text(one, "id") == id { at = n }; n += 1 } }
+    let faint = looks.mix(c.bg, c.ink, 45)
+    let all = scope == "*"
+    let line: Vec<Bit> = [
+        word_field("name:$id", d.words.tv("fields.rename", [("name", .Text(name.clone()))]), "", s.typed_or("name:$id", name))
+        hug(t(d, "fields.kind.$kind"), 13.0, 19.5, looks.REGULAR, c.muted)
+        clear_button(d, "field.up:$id", t(d, "fields.moveUp"), [sign(looks.ICON_CHEVRON_UP, 12.0, if at == 0 { faint } else { c.ink })], at == 0)
+        clear_button(d, "field.down:$id", t(d, "fields.moveDown"), [sign(looks.ICON_CHEVRON_DOWN, 12.0, if at + 1 >= n { faint } else { c.ink })], at + 1 >= n)
+        clear_button(d, "field.scope:$id", t(d, if all { "fields.scope.makeAccount" } else { "fields.scope.makeGlobal" }), [sign(if all { looks.ICON_GLOBE } else { looks.ICON_USER }, 12.0, c.ink), hug(t(d, if all { "fields.scope.global" } else { "fields.scope.account" }), 13.0, 19.5, looks.REGULAR, c.ink)])
+        if s.fld.doomed == id { clear_button(d, "field.delete:$id", t(d, "fields.deleteConfirm"), [hug(t(d, "fields.deleteConfirm"), 13.0, 19.5, looks.REGULAR, c.danger)]) } else { clear_button(d, "field.ask:$id", "${t(d, "common.delete")}: $name", [sign(looks.ICON_TRASH_2, 12.0, c.ink)]) }
+    ]
+    let of: Vec<Bit> = [row_of(Lay { gap: 6.0, align: .Center }, line)]
+    if kind == "select" || kind == "multi_select" {
+        let some: Vec<Bit> = []
+        let options = f.get("options") ?? .Null
+        for i in 0..options.len() {
+            let o = options.at(i) ?? .Null
+            let (oid, label) = (field_text(o, "id"), field_text(o, "label"))
+            let asked = s.fld.leaving == oid
+            some.push(row_of(Lay { w: .Hug, gap: 4.0, align: .Center }, [
+                word_field("choice:$id:$oid", label, "", s.typed_or("choice:$id:$oid", label), 124.0)
+                row_of(Lay { w: .Pt { n: 34.0 }, h: 34.0, radius: 7.0, align: .Center, justify: .Center, bg: .Some(c.surface), hover: .Some(c.hover), edge: .Some(c.line), open: "field.color:$id:$oid", name: "${t(d, "fields.optionColor")}: $label" }, [Bit.Dot { w: 28.0, h: 24.0, rgb: hex(field_text(o, "color")) ?? 0x808080, radius: 3.0 }])
+                if asked { let count = ((s.fld.holds.get(oid) ?? .Null).as_f64() ?? 0.0).to_i64(); let say = d.words.tv("fields.optionRemoveConfirm", [("count", .Count(count))]); clear_button(d, "choice.drop:$id:$oid", say, [hug(say, 13.0, 19.5, looks.REGULAR, c.danger)]) } else { clear_button(d, "choice.ask:$id:$oid", "${t(d, "common.remove")}: $label", [hug("×", 13.0, 19.5, looks.REGULAR, c.ink)]) }
+            ]))
+        }
+        let typed: str = ""
+        for (who, text) in s.fld.adding { if who == id { typed = text.clone() } }
+        let add: Vec<Bit> = [word_field("choice.new:$id", t(d, "fields.newOption"), t(d, "fields.newOption"), typed, 140.0)]
+        if std.text.trim(typed) != "" { add.push(row_of(Lay { w: .Hug, h: 34.0, pad: sides(0.0, 8.0), align: .Center, press: "choice.add:$id", name: t(d, "settings.accounts.aliases.add") }, [hug(t(d, "settings.accounts.aliases.add"), 13.0, 19.5, looks.SEMIBOLD, c.accent)])) }
+        some.push(row_of(Lay { w: .Hug, gap: 6.0, align: .Center }, add))
+        of.push(row_of(Lay { wrap: true, gap: 8.0, align: .Center }, some))
+    }
+    col_of(Lay { pad: same(10.0), gap: 6.0, radius: 10.0, bg: .Some(c.bg) }, of)
+}

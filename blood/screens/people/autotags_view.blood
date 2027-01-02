@@ -1,0 +1,264 @@
+/// The Auto Tags page as drawn: today's `AutoTagsView.jsx`, and the tags themselves under it.
+namespace people
+
+pub fn autotags_view(s: State, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.tags
+    settings_page(mut v, d, w.t("autoTag.tabLabel"), 44.0) { mut v =>
+        page_card(mut v, c, "rules") { mut v =>
+            v.row("title", ui.Box { w: .Fill, h: looks.pt(27.0), gap: 8.0, align: .Center }) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_TAG, 18.0, c.accent)
+                controls.text_line(mut v, "text", w.t("autoTag.tabLabel"), c.ink, 18.0, 27.0, looks.SEMIBOLD)
+                v.describe_heading()
+            }
+            gap(mut v, "under-title", 8.0)
+            controls.text_block(mut v, "intro", w.t("autoTag.intro"), c.muted, 14.0, 20.0, looks.REGULAR)
+            gap(mut v, "under-intro", 16.0)
+            v.col("list", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                let here = v.scope_id()
+                for r in p.rules { rule_card(r, here, mut v, d) }
+                if p.draft is .Some(x) { editor(s, x, mut v, d) }
+                else {
+                    if p.rules.len() == 0 { v.row("empty", ui.Box { w: .Fill, h: looks.pt(44.0), align: .Center, justify: .Center }) { mut v => line(mut v, "text", w.t("autoTag.empty"), c.muted, 14.0) } }
+                    controls.button(mut v, c, "new", w.t("autoTag.newRule"), controls.Button { kind: .Secondary, size: .Sm, icon: looks.ICON_PLUS }, .New { focus: name_field(here) })
+                    if p.error != "" { note(mut v, d, "error", p.error, c.danger); v.describe_live_polite() }
+                }
+            }
+        }
+        if p.tags.len() > 0 { tag_list(p, mut v, d) }
+    }
+}
+/// The field of the editor that is typed in first.
+fn name_field(list: ui.Id) -> ui.Id { list.child("editor").child("name").child("control").child("field") }
+
+fn rule_card(r: Rule, here: ui.Id, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let face = v.style(ui.Style { pad: ui.Insets.all(12.0), radius: looks.CORNER, bg: looks.paint(c.bg) })
+    v.row("rule-${r.id}", ui.Box { w: .Fill, h: looks.pt(78.0), gap: 8.0, align: .Center, style: face }) { mut v =>
+        v.col("copy", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, right: 4.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+            line(mut v, "name", r.name, c.ink, 14.0, looks.MEDIUM, .Fill)
+            line(mut v, "instruction", r.instruction, c.muted, 12.0, looks.REGULAR, .Fill)
+            gap(mut v, "space", 2.0)
+            v.row("action", hug()) { mut v =>
+                line(mut v, "inbox", inbox_text(d, r.inbox), c.muted, 12.0)
+                if r.remote { line(mut v, "remote", " · ${w.t("autoTag.allowRemote")}", c.muted, 12.0) }
+            }
+        }
+        controls.switch(mut v, c, "on", "${w.t("autoTag.enabledLabel")}, ${r.name}", r.enabled, .Toggle(r.id.clone()))
+        bare_icon(mut v, c, "edit", looks.ICON_PEN_TOOL, "${w.t("autoTag.edit")}, ${r.name}", 14.0, c.muted, .Edit { id: r.id.clone(), focus: name_field(here) }, false, 6.0)
+        bare_icon(mut v, c, "remove", looks.ICON_TRASH_2, "${w.t("common.delete")}, ${r.name}", 14.0, c.muted, .Remove(r.id.clone()), false, 6.0)
+    }
+}
+fn inbox_text(d: frame.Desk, action: str) -> str { d.words.t(if action == "hide" { "autoTag.inboxActionHide" } else { "autoTag.inboxActionKeep" }) }
+
+const YES_NO: [(str, str); 3] = [("", "autoTag.any"), ("yes", "autoTag.yes"), ("no", "autoTag.no")]
+fn choices(mut v: ui.View<TMsg>, d: frame.Desk, key: str, name: str, now: str, of: [(str, str)], room: f32) {
+    let labels: Vec<str> = []
+    let values: Vec<str> = []
+    let at = 0u64
+    for i in 0..of.len() { labels.push(d.words.t(of[i].1)); values.push(of[i].0.clone()); if of[i].0 == now { at = i } }
+    let field_name = key.clone()
+    stretched(mut v, d.c, "pick", name, labels.view_of(), at, room, { pick => TMsg.Choose { key: field_name.clone(), value: values[pick.at].clone(), focus: pick.focus } })
+}
+
+fn editor(s: State, x: Draft, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.tags
+    let whole = inside(d) - 42.0
+    let room = whole * 0.64 - 18.0
+    page_part(mut v, c, "editor", w.t(if x.id == "" { "autoTag.newRule" } else { "autoTag.edit" }), w.t("autoTag.editorIntro")) { mut v =>
+        field_row(mut v, d, "name", w.t("autoTag.name"), w.t("autoTag.nameHint"), true) { mut v =>
+            editor_field(mut v, c, "field", w.t("autoTag.name"), w.t("autoTag.namePlaceholder"), field(x, "name"), room, Look {}, { move text => TMsg.Text { key: "name", text } })
+            v.on_key(.Escape, ui.Mods {}, .Close)
+        }
+        field_row(mut v, d, "instruction", w.t("autoTag.instruction"), w.t("autoTag.instructionHint"), false) { mut v =>
+            editor_field(mut v, c, "field", w.t("autoTag.instruction"), w.t("autoTag.instructionPlaceholder"), field(x, "instruction"), room, Look { h: if d.mac { 74.0 } else { 74.5 }, top: true }, { move text => TMsg.Text { key: "instruction", text } })
+            gap(mut v, "under", 6.0)
+        }
+        field_row(mut v, d, "tag", w.t("autoTag.tag"), w.t("autoTag.tagHint"), false) { mut v =>
+            closed_face(mut v, c, "list", w.t("autoTag.tag"), w.t("autoTag.tagPlaceholder"), p.tag_name(x.tag), { at => TMsg.Tag { at } })
+            gap(mut v, "under", 8.0)
+            new_tag(x, room, mut v, d)
+        }
+        field_row(mut v, d, "inbox", w.t("autoTag.inboxAction"), w.t("autoTag.inboxActionHint"), false) { mut v =>
+            choices(mut v, d, "inboxAction", w.t("autoTag.inboxAction"), x.inbox, [("keep", "autoTag.inboxActionKeep"), ("hide", "autoTag.inboxActionHide")], room)
+            if x.inbox == "hide" { gap(mut v, "over-hint", 10.0); note(mut v, d, "hint", w.t("autoTag.inboxActionHideHint"), c.muted, 18.0); gap(mut v, "under-hint", 10.0) }
+        }
+        fold(mut v, c, "filters", w.t("autoTag.constraints"), p.filters, .Filters) { mut v => filters(x, whole, room, mut v, d) }
+        fold(mut v, c, "advanced", w.t("autoTag.advanced"), p.advanced, .Advanced) { mut v => advanced(p, x, whole, mut v, d) }
+        if d.accounts.len() > 1 {
+            let who = ""
+            for a in d.accounts { if a.id == p.account { who = account_line(d, a) } }
+            field_row(mut v, d, "from", w.t("common.from"), "", true) { mut v => closed_face(mut v, c, "list", w.t("common.from"), "", who, { at => TMsg.Account { at } }) }
+        }
+        result(s, x, mut v, d)
+        gap(mut v, "over-foot", 12.0)
+        v.row("foot", ui.Box { w: .Fill, gap: 8.0, align: .Center, justify: .End }) { mut v =>
+            controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Ghost, size: .Sm, ground: .Some(c.surface) }, .Close)
+            controls.button(mut v, c, "save", w.t("common.save"), controls.Button { size: .Sm, disabled: !can_save(x) || p.saving, ground: .Some(c.surface) }, .Save)
+        }
+    }
+}
+/// A tag that is not there yet. As in today's app the field asks for the whole row, so the button gives way and its words
+/// take two lines.
+fn new_tag(x: Draft, room: f32, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let words = w.t("autoTag.newTag")
+    let own = wide(mut v, words, 14.0, looks.MEDIUM)
+    let button = own + 26.0 - (own + 34.0) * own / (room - 24.0 + own)
+    let (_, lines) = clamped(mut v, words, 14.0, looks.MEDIUM, button - 26.0, 3)
+    let high = 14.0 + 20.0 * lines.to_f32()
+    let off = std.text.trim(field(x, "newTag")) == ""
+    v.row("new", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+        editor_field(mut v, c, "field", w.t("autoTag.newTagPlaceholder"), w.t("autoTag.newTagPlaceholder"), field(x, "newTag"), room - 8.0 - button, Look { h: std.num.max(36.0, high) }, { move text => TMsg.Text { key: "newTag", text } })
+        let (edge, ink) = if off { (looks.mix(c.surface, c.line, 50), looks.mix(c.surface, c.ink, 50)) } else { (c.line, c.ink) }
+        let face = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), hover_bg: looks.paint(if off { c.surface } else { c.hover }), border_w: 1.0, border: looks.paint(edge), pad: ui.Insets.xy(13.0, 7.0) })
+        v.row("add", ui.Box { w: looks.pt(button), h: looks.pt(std.num.max(36.0, high)), align: .Center, justify: .Center, style: face }) { mut v =>
+            if off { v.describe(ui.DISABLED, "") } else { v.on_click(.AddTag) }
+            v.describe_label(words)
+            controls.text_block(mut v, "words", words, ink, 14.0, 20.0, looks.MEDIUM, .Center)
+        }
+    }
+}
+fn filters(x: Draft, whole: f32, room: f32, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    gap(mut v, "over-hint", 10.0)
+    note(mut v, d, "hint", w.t("autoTag.constraintsHint"), c.muted, 18.0)
+    gap(mut v, "under-hint", 10.0)
+    field_row(mut v, d, "attachments", w.t("autoTag.hasAttachments"), w.t("autoTag.hasAttachmentsHint"), true) { mut v => choices(mut v, d, "hasAttachments", w.t("autoTag.hasAttachments"), field(x, "hasAttachments"), YES_NO, room) }
+    field_row(mut v, d, "listid", w.t("autoTag.listIdPresent"), w.t("autoTag.listIdHint"), false) { mut v => choices(mut v, d, "listIdPresent", w.t("autoTag.listIdPresent"), field(x, "listIdPresent"), YES_NO, room) }
+    let half = (whole - 10.0) / 2.0
+    for r in 0..3u64 {
+        if r > 0 { gap(mut v, "space-$r", 10.0) }
+        v.row("pair-$r", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            for k in 0..2u64 {
+                let key = TYPED[r * 2 + k].clone()
+                let label = w.t("autoTag.$key")
+                v.col_ix(k, ui.Box { w: looks.pt(half), gap: 5.0 }) { mut v =>
+                    controls.text_line(mut v, "label", label, c.muted, 12.0, 18.0, looks.REGULAR)
+                    let named = key.clone()
+                    if r == 0 {
+                        let list = key.clone()
+                        controls.combo_box(mut v, c, "field", label, label, field(x, key), { move text => TMsg.Text { key: named.clone(), text } }, TMsg.Offer { key: list, at: v.scope_id().child("field") })
+                    } else { editor_field(mut v, c, "field", label, "", field(x, key), half, Look { h: 40.0, size: 12.0, x: 17.0, ground: .Some(c.input) }, { move text => TMsg.Text { key: named.clone(), text } }) }
+                }
+            }
+        }
+    }
+}
+fn advanced(p: Tags, x: Draft, whole: f32, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let percent = (x.confidence * 100.0 + 0.5).to_u64()
+    v.row("confidence", hug()) { mut v => for (key, text) in [("name", w.t("autoTag.minConfidence")), ("colon", ": "), ("number", "$percent"), ("sign", "%")] { line(mut v, key, text, c.ink, 14.0, looks.MEDIUM) } }
+    gap(mut v, "over-range", 4.0)
+    controls.slider(mut v, c, "range", w.t("autoTag.minConfidence"), x.confidence * 100.0, ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 5.0 }, whole, { n => TMsg.Confidence(n) })
+    let face = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(13.0) })
+    v.row("remote", ui.Box { w: .Fill, gap: 12.0, align: .Center, style: face }) { mut v =>
+        v.col("copy", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            line(mut v, "label", w.t("autoTag.allowRemote"), c.ink, 14.0, looks.MEDIUM)
+            note(mut v, d, "hint", w.t("autoTag.allowRemoteHint"), c.muted)
+            if p.needs_endpoint { note(mut v, d, "unset", w.t("mobile.ai.notConfigured"), c.danger); v.describe_live_polite() }
+        }
+        controls.switch(mut v, c, "on", w.t("autoTag.allowRemote"), x.remote, .Remote)
+    }
+    if !x.enabled { note(mut v, d, "old", w.t("autoTag.neverAppliesToOldMail"), c.muted) }
+    v.row("enabled", ui.Box { w: .Fill, h: looks.pt(24.0), gap: 8.0, align: .Center }) { mut v =>
+        line(mut v, "label", w.t("autoTag.enabledLabel"), c.ink, 14.0)
+        controls.switch(mut v, c, "on", w.t("autoTag.enabledLabel"), x.enabled, .Enabled)
+    }
+}
+
+/// What the rule will do, tried on what is here: Preview, Backfill and its undo.
+fn result(s: State, x: Draft, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.tags
+    let run = p.run_of(x.id)
+    gap(mut v, "over-result", 16.0)
+    rule(mut v, "result-line", c)
+    gap(mut v, "result-pad", 16.0)
+    controls.text_line(mut v, "result", w.t("autoTag.resultHeading"), c.ink, 13.0, whole(d, 19.5), looks.BOLD)
+    v.describe_heading()
+    gap(mut v, "under-result", 6.0)
+    let name = p.tag_name(x.tag)
+    note(mut v, d, "summary", w.tv("autoTag.resultSummary", [("tag", .Text(if name == "" { w.t("autoTag.tagPlaceholder") } else { name })), ("action", .Text(inbox_text(d, x.inbox)))]), c.muted, 18.0)
+    gap(mut v, "over-actions", 12.0)
+    v.row("actions", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+        let quiet = controls.Button { kind: .Secondary, size: .Sm, ground: .Some(c.surface) }
+        controls.button(mut v, c, "preview", w.t(if p.previewing { "autoTag.previewing" } else { "autoTag.preview" }), controls.Button { icon: looks.ICON_EYE, disabled: p.previewing || std.text.trim(field(x, "instruction")) == "" || p.account == "", ..quiet }, .Preview)
+        if x.id != "" { controls.button(mut v, c, "backfill", w.t("autoTag.backfill"), controls.Button { icon: looks.ICON_PLAY_CIRCLE, disabled: p.account == "" || p.asked == x.id, ..quiet }, .Backfill) }
+        if run is .Some(r) { if r.done && r.batch != "" { controls.button(mut v, c, "undo", w.t("autoTag.undo"), controls.Button { icon: looks.ICON_UNDO_2, ..quiet }, .Undo) } }
+    }
+    if run is .Some(r) {
+        note(mut v, d, "run", if r.done { w.tv("autoTag.backfillDone", [("assigned", .Count(r.assigned.to_i64())), ("processed", .Count(r.processed.to_i64()))]) }
+            else { w.tv("autoTag.backfillRunning", [("processed", .Count(r.processed.to_i64())), ("total", .Count(r.total.to_i64()))]) }, c.muted)
+        v.describe_live_polite()
+    }
+    if p.rows is .Some(_) || p.refused != "" { sample(s, mut v, d) }
+    if p.error != "" { note(mut v, d, "error", p.error, c.danger); v.describe_live_polite() }
+}
+const SAMPLE_H: f32 = 25.0
+fn sample(s: State, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.tags
+    let face = v.style(ui.Style { radius: looks.CORNER, border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(9.0) })
+    v.col("sample", ui.Box { w: .Fill, style: face }) { mut v =>
+        note(mut v, d, "nothing", w.t("autoTag.previewWritesNothing"), c.muted)
+        gap(mut v, "under", 8.0)
+        if p.refused != "" { note(mut v, d, "refused", p.refused, c.danger); return }
+        let .Some(found) = p.rows else { return }
+        if found.len() == 0 { note(mut v, d, "none", w.tv("autoTag.previewEmpty", [("count", .Count(200))]), c.muted); return }
+        // Today's box is 224 high at most, its edges and first line in it.
+        let high = std.num.min(182.0, found.len().to_f32() * SAMPLE_H - 1.0)
+        v.col("rows", ui.Box { w: .Fill, h: looks.pt(high) }) { mut v =>
+            rows(mut v, "list", found.len(), SAMPLE_H, p.sample_at, high, { dy => TMsg.ScrollSample(dy) }) { mut v, i =>
+                let r = found[i]
+                let subject = if (r.subject ?? "") != "" { d.veil(.Text, r.subject ?? "") } else { w.t("common.noSubject") }
+                let verdict = if r.matched ?? false { w.tv("autoTag.confidence", [("value", .Count(((r.confidence ?? 0.0) * 100.0 + 0.5).to_i64()))]) }
+                    else { w.t(if r.refused ?? false { "autoTag.previewRefused" } else { "autoTag.previewNoMatch" }) }
+                v.row("row", ui.Box { w: .Fill, h: looks.pt(SAMPLE_H - 1.0), gap: 8.0, align: .Center }) { mut v =>
+                    line(mut v, "subject", subject, c.ink, 12.0, looks.REGULAR, .Fill)
+                    line(mut v, "verdict", verdict, c.muted, 12.0)
+                }
+                if i + 1 < found.len() { rule(mut v, "line", c) }
+            }
+        }
+    }
+}
+
+/// The tags that are kept on this computer, each with its cross: today's `TagListView`.
+fn tag_list(p: Tags, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    // Blood puts nothing on a next line by itself.
+    let sizes: Vec<f32> = []
+    let first = wide(mut v, w.t("quickActions.localLabels"), 16.0)
+    let lines: Vec<u64> = [0]
+    let left = page_width(d) - first
+    for i in 0..p.tags.len() {
+        let own = std.num.min(160.0, wide(mut v, p.tags[i].name, 11.0) + 29.5)
+        sizes.push(own)
+        if left < own + 6.0 { lines.push(i); left = page_width(d) - own } else { left -= own + 6.0 }
+    }
+    v.col("tags", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        v.describe_label(w.t("quickActions.localLabels"))
+        for l in 0..lines.len() {
+            v.row_ix(l, ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                if l == 0 { line(mut v, "title", w.t("quickActions.localLabels"), c.ink, 16.0); v.describe_heading() }
+                for i in lines[l]..(if l + 1 < lines.len() { lines[l + 1] } else { p.tags.len() }) {
+                    let t = p.tags[i]
+                    let face = v.style(ui.Style { radius: looks.CORNER_SMALL, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.xy(6.0, 1.0) })
+                    v.row("tag-${t.id}", ui.Box { w: looks.pt(sizes[i]), h: looks.pt(18.0), gap: 3.0, align: .Center, style: face }) { mut v =>
+                        controls.text_line(mut v, "name", t.name, c.muted, 11.0, whole(d, 13.2), looks.REGULAR, .Fill)
+                        bare_icon(mut v, c, "remove", looks.ICON_X, w.tv("quickActions.removeLabel", [("label", .Text(t.name.clone()))]), 10.0, c.muted, .RemoveTag(t.id.clone()), false, 2.0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What a rule sends of a mail, and where: shown before it may leave this computer.
+pub fn remote_review(s: State, mut v: ui.View<TMsg>, d: frame.Desk) {
+    let w = d.words.clone()
+    let instruction = if s.tags.draft is .Some(x) { std.text.trim(field(x, "instruction")).clone() } else { "" }
+    review(mut v, d, "Rule: $instruction\n\n${w.t("autoTag.remote.sampleHeading")}\nFrom: sender@example.com\nSubject: Your receipt for order 1041\nMailbox: INBOX\nHas attachments: true\n\n${w.t("autoTag.remote.sampleQuestion")}", false, .KeepLocal, .AllowRemote)
+}

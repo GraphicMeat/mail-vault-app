@@ -1,0 +1,189 @@
+/// The window without accounts, the offer to go on with the tour, the locks and the banners
+/// (EmptyVault, OnboardingResumePrompt.jsx, KeychainUnlockCard.jsx, StartupKeychainScreen.jsx, PortableIndicators.jsx, OfflineBanner.jsx).
+namespace start
+
+fn welcome(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let ground = fill(mut v, c.bg)
+    v.col("welcome", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: sides(0.0, 32.0, 0.0, 0.0), style: ground }) { mut v =>
+        wordmark(mut v, d, "app.mail", "app.vault", 36.0, 40.0)
+        gap(mut v, "one", 8.0)
+        line(mut v, "about", d.words.t("app.reactiveEmailClientLocalStorage"), c.muted, 16.0, 24.0)
+        gap(mut v, "two", 32.0)
+        btn(mut v, c, "add", d.words.t("app.addFirstAccount"), Btn { size: 16.0, line: 24.0, h: 48.0, x: 24.0, weight: looks.MEDIUM, ..primary(c, c.bg) }, .AddFirst)
+        gap(mut v, "three", if d.mac { 15.0 } else { 16.0 })
+        btn(mut v, c, "import", d.words.t("app.importFromAnotherComputer"), small_link(c, c.bg, 14.0, 20.0), .Import)
+        if d.mac { gap(mut v, "low", 1.0) }
+    }
+}
+/// The card that offers the tour again, in the corner. The window under it stays in use.
+fn resume(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let at = v.style(ui.Style { overlay: true, blocks_input: false, pad: pad(24.0, 24.0) })
+    v.col("resume", ui.Box { w: .Fill, h: .Fill, align: .End, style: at }) { mut v =>
+        let shell = face(mut v, c.surface, c.line, looks.CORNER_CARD, pad(21.0, 21.0))
+        v.col("card", ui.Box { w: fixed(384.0), style: shell }) { mut v =>
+            v.describe_dialog()
+            v.describe_label(d.words.t("onboarding.resumeTitle"))
+            v.key(.Escape, ui.Mods {}, .Press(.ResumeLater))
+            v.row("head", ui.Box { h: fixed(22.0), align: .Center }) { mut v =>
+                line(mut v, "title", d.words.t("onboarding.resumeTitle"), c.ink, 16.0, 22.0, looks.SEMIBOLD, .Fill)
+                v.describe_heading()
+                v.col("end", ui.Box { w: fixed(20.0), h: fixed(20.0), align: .Center, justify: .Center }) { mut v =>
+                    pressable(mut v, c, "close", d.words.t("common.close"), fixed(28.0), 28.0, 28.0, looks.CORNER, false, .ResumeLater) { mut v => x_face(mut v, c, 16.0) }
+                }
+            }
+            gap(mut v, "one", 9.5)
+            para(mut v, "text", d.words.t("onboarding.resumeDescription"), c.muted, 14.0, whole(d, 22.75))
+            gap(mut v, "two", 12.0)
+            let never = d.words.t("onboarding.resumeNever")
+            v.row("not", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                controls.checkbox(mut v, c, "never", never, false, if s.resume_never { .On } else { .Off }, .Press(.ResumeNever))
+                btn(mut v, c, "neverText", never, Btn { ink: c.muted, weight: looks.REGULAR, x: 0.0, h: 20.0, on: c.surface }, .ResumeNever)
+                v.decorative()
+            }
+            gap(mut v, "three", 16.0)
+            v.row("acts", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+                btn(mut v, c, "later", d.words.t("onboarding.resumeLater"), ghost(c, c.surface), .ResumeLater)
+                btn(mut v, c, "go", d.words.t("onboarding.resumeContinue"), Btn { x: 12.0, ..primary(c, c.surface, 32.0) }, .ResumeGo)
+            }
+        }
+    }
+}
+
+/// A card with an icon beside its words, 320 wide.
+fn side_card(mut v: ui.View<Msg>, c: looks.Colors, icon: str, title: str, apart: f32, body: |mut ui.View<Msg>| -> ()) {
+    let s = face(mut v, c.surface, c.line, looks.CORNER_CARD, pad(17.0, 13.0))
+    v.row("card", ui.Box { w: fixed(320.0), gap: 12.0, style: s }) { mut v =>
+        v.describe_dialog()
+        v.describe_label(title)
+        lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", icon, 18.0, c.warning) }
+        v.col("words", ui.Box { w: fixed(256.0), gap: apart }) { mut v =>
+            para(mut v, "title", title, c.ink, 14.0, 20.0, looks.MEDIUM)
+            body(mut v)
+        }
+    }
+}
+fn unlock(c: looks.Colors) -> Btn { Btn { x: 12.0, gap: 6.0, icon: looks.ICON_UNLOCK, side: 12.0, ..primary(c, c.surface, 32.0) } }
+fn keychain_card(mut v: ui.View<Msg>, d: frame.Desk, k: Keychain) {
+    let c = d.c
+    // The window under it stays in use: the mail that is here can be read.
+    let at = v.style(ui.Style { overlay: true, blocks_input: false, pad: pad(24.0, 24.0) })
+    v.col("keychain", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, style: at }) { mut v =>
+        side_card(mut v, c, looks.ICON_KEY_ROUND, d.words.t("keychainGate.title"), 6.0) { mut v =>
+            para(mut v, "body", d.words.t("keychainGate.body"), c.muted, 12.0, 16.0)
+            para(mut v, "hint", d.words.t("keychainGate.hint"), c.muted, 12.0, 16.0)
+            if k.reason != "" && k.reason != "timeout" { para(mut v, "error", d.words.t("keychainGate.error.${if k.reason == "locked" || k.reason == "denied" { k.reason } else { "error" }}"), c.danger, 12.0, 16.0) }
+            lower(mut v, "act", 4.0) { mut v => btn(mut v, c, "unlock", d.words.t("keychainGate.unlock"), Btn { busy: k.busy, ..unlock(c) }, .Unlock) }
+        }
+        v.describe_live_polite()
+    }
+}
+/// A password could not be read: why, and the two ways out (KeychainToast.jsx).
+fn refused_card(mut v: ui.View<Msg>, d: frame.Desk, why: str) {
+    let c = d.c
+    let (title, way) = match why {
+        "cancelled" => ("keychain.keychainPromptWasDismissed", "keychain.retryBringPromptBack")
+        "timed_out" => ("keychain.keychainDidAnswerTime", "keychain.retryUsuallyClearsSecondAttempt")
+        "unavailable" => ("keychain.keychainUnavailableRightNow", "keychain.retryMomentReEnterPassword")
+        _ => ("keychain.keychainRefusedAccessPassword", "keychain.retryAllowPromptReEnter")
+    }
+    let at = v.style(ui.Style { overlay: true, blocks_input: false, pad: pad(24.0, 24.0) })
+    v.col("refused", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, style: at }) { mut v =>
+        let s = face(mut v, c.surface, c.line, looks.CORNER_CARD, pad(17.0, 13.0))
+        v.row("card", ui.Box { w: fixed(320.0), gap: 12.0, style: s }) { mut v =>
+            lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", looks.ICON_KEY_ROUND, 18.0, c.warning) }
+            v.col("words", ui.Box { w: fixed(222.0) }) { mut v =>
+                para(mut v, "title", d.words.t(title), c.ink, 14.0, 20.0, looks.MEDIUM)
+                gap(mut v, "g1", 4.0)
+                para(mut v, "body", "${d.words.t("keychain.vaultStillOpensServerNeedsPassword")} ${d.words.t(way)}", c.muted, 12.0, 16.0)
+                gap(mut v, "g2", 10.0)
+                v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
+                    let soft = looks.mix(c.surface, c.ring, 10)
+                    btn(mut v, c, "retry", d.words.t("common.retry"), Btn { ink: c.accent, bg: .Some(soft), hover: .Some(looks.mix(c.surface, c.ring, 20)), weight: looks.MEDIUM, size: 12.0, line: 16.0, icon: looks.ICON_REFRESH_CW, side: 12.0, gap: 6.0, x: 12.0, h: 28.0, on: soft }, .RefusedRetry)
+                    btn(mut v, c, "again", d.words.t("keychain.reEnterPassword"), Btn { weight: looks.MEDIUM, size: 12.0, line: 16.0, x: 12.0, ..ghost(c, c.surface, 28.0) }, .RefusedAccounts)
+                }
+            }
+            pressable(mut v, c, "close", d.words.t("common.close"), fixed(22.0), 22.0, 22.0, looks.CORNER_SMALL, false, .RefusedClose) { mut v =>
+                v.col("face", ui.Box { w: fixed(22.0), h: fixed(22.0), align: .Center, justify: .Center }) { mut v => looks.icon(mut v, "x", looks.ICON_X, 14.0, c.muted) }
+            }
+        }
+        v.describe_live_polite()
+    }
+}
+/// Before the accounts are read: the chest that waits for the system's keychain.
+fn door(mut v: ui.View<Msg>, d: frame.Desk, open: bool) {
+    let c = d.c
+    cover(mut v, "door", .Some(c.bg), 1.0) { mut v =>
+        v.col("in", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            let w = (d.size.w * 0.9).min(d.size.h * 0.9).min(560.0)
+            picture(mut v, d, if open { "door.open" } else { "door.closed" }, w, w * 508.0 / 560.0, "")
+            line(mut v, "text", d.words.t("app.loadingAccounts"), c.muted, 14.0, 20.0)
+            v.describe_live_polite()
+        }
+    }
+}
+fn sealed_card(mut v: ui.View<Msg>, d: frame.Desk, l: Sealed) {
+    let c = d.c
+    let at = v.style(ui.Style { overlay: true, blocks_input: false, pad: pad(24.0, 24.0) })
+    v.col("sealed", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, style: at }) { mut v =>
+        side_card(mut v, c, looks.ICON_HARD_DRIVE, d.words.t("portable.unlock.title"), 8.0) { mut v =>
+            para(mut v, "body", d.words.t("portable.unlock.body"), c.muted, 12.0, 16.0)
+            let s = face(mut v, c.bg, c.line, looks.CORNER, pad(1.0, 1.0))
+            v.col("pass", ui.Box { h: fixed(38.0), style: s }) { mut v =>
+                v.surface("slot", SECRET_PASSPHRASE, .Fill, .Fill)
+                v.describe_label(d.words.t("settings.transfer.password"))
+            }
+            if l.error != "" { para(mut v, "error", d.words.t(l.error), c.danger, 12.0, 16.0); v.describe_live_polite() }
+            btn(mut v, c, "go", d.words.t("portable.unlock.button"), Btn { busy: l.busy, off: !l.typed, ..unlock(c) }, .Unseal)
+        }
+    }
+}
+
+struct Strip { icon: str, tone: u32, ink: u32, title: str, text: str = "" }
+fn banner(mut v: ui.View<Msg>, d: frame.Desk, key: str, of: Strip, room: f32, first: bool, actions: |mut ui.View<Msg>| -> ()) {
+    let c = d.c
+    let ground = looks.mix(c.bg, of.tone, 10)
+    // The topmost one has the window buttons before it.
+    let left = if first && d.mac && !d.under_banner { 92.0 } else { 16.0 }
+    v.col(key, ui.Box {}) { mut v =>
+        let s = fill(mut v, ground)
+        v.row("row", ui.Box { gap: 12.0, pad: sides(left, 12.0, 16.0, 12.0), style: s }) { mut v =>
+            lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", of.icon, 16.0, of.tone) }
+            v.col("words", ui.Box { w: fixed(d.size.w - left - 44.0 - room), gap: 2.0 }) { mut v =>
+                para(mut v, "title", of.title, of.ink, 14.0, 20.0, looks.MEDIUM)
+                if of.text != "" { para(mut v, "text", of.text, c.muted, 12.0, 16.0) }
+            }
+            actions(mut v)
+        }
+        let under = fill(mut v, looks.mix(ground, of.tone, 30))
+        v.rect("rule", ui.Box { w: .Fill, h: fixed(1.0), style: under })
+    }
+    v.describe_live_polite()
+}
+fn banners(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let small = font(12.0, looks.MEDIUM)
+    v.col("banners", ui.Box {}) { mut v =>
+        if s.offline {
+            let on = looks.mix(c.bg, c.danger, 10)
+            let word = d.words.t(if s.checking { "offlineBanner.checking" } else { "offlineBanner.retry" })
+            let room = 55.0 + v.measure_text(word, small)
+            banner(mut v, d, "offline", Strip { icon: looks.ICON_WIFI_OFF, tone: c.danger, ink: c.danger, title: d.words.t("offlineBanner.title"), text: d.words.t("offlineBanner.body") }, room, true) { mut v =>
+                btn(mut v, c, "retry", word, Btn { ink: c.danger, bg: .Some(looks.mix(on, c.danger, 20)), hover: .Some(looks.mix(on, c.danger, 30)), size: 12.0, line: 16.0, h: 28.0, icon: looks.ICON_REFRESH_CW, side: 13.0, busy: s.checking, on }, .Retry)
+            }
+        }
+        if s.drive_gone { banner(mut v, d, "drive", Strip { icon: looks.ICON_ALERT_TRIANGLE, tone: c.danger, ink: c.danger, title: d.words.t("portable.disconnected") }, 0.0, !s.offline) { _ => } }
+        let first = !s.offline && !s.drive_gone
+        for a in s.graph_accounts(d) {
+            let on = looks.mix(c.bg, c.ring, 10)
+            let (go, no) = (d.words.t("graphImapBanner.switch"), d.words.t("graphImapBanner.dismiss"))
+            let room = 72.0 + v.measure_text(go, small) + v.measure_text(no, small)
+            banner(mut v, d, "graph:${a.id}", Strip { icon: looks.ICON_INFO, tone: c.ring, ink: c.ink, title: d.words.tv("graphImapBanner.title", [("email", .Text(if d.private_mode { "••••••" } else { a.email.clone() }))]), text: d.words.t("graphImapBanner.body") }, room, first) { mut v =>
+                btn(mut v, c, "switch", go, Btn { size: 12.0, line: 16.0, x: 12.0, weight: looks.MEDIUM, ..primary(c, on, 28.0) }, .SwitchGraph { account: a.id.clone() })
+                btn(mut v, c, "dismiss", no, Btn { size: 12.0, line: 16.0, weight: looks.MEDIUM, ..ghost(c, on, 28.0) }, .DismissGraph { account: a.id.clone() })
+            }
+            first = false
+        }
+    }
+}

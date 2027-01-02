@@ -1,0 +1,153 @@
+/// The signature's editor: what it stores, its bar, its markup, and what it says as plain text.
+namespace settings
+
+/// The scripts the pages got, and the other orders for them by name.
+fn web_told(mut d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in d.take() {
+        match o {
+            .Web(.Open { slot, .. }) => out.push("open $slot")
+            .Web(.Load { slot, .. }) => out.push("load $slot")
+            .Web(.Close { slot }) => out.push("close $slot")
+            .Web(.Eval { slot, js }) => out.push("$slot $js")
+            _ => {}
+        }
+    }
+    out
+}
+fn says(mut s: State, body: str, mut d: frame.Desk, slot: u32 = 10) { s.hear(.Web { slot: frame.Who.Settings.slots() + slot, text: "{\"kind\":\"message\",\"body\":${std.json.encode(body)}}" }, mut d) }
+fn kept_sign(d: frame.Desk) -> str { (d.pref("signatures").get("a1") ?? .Null).encode() }
+/// The profile with its page read and running.
+fn signing(mut d: frame.Desk) -> State {
+    let s = at("accounts", mut d)
+    s.hear(.File { tag: "signature.page", bytes: .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("<p>editor</p>").view_of().to_vec())) }, mut d)
+    says(mut s, "{\"type\":\"ready\"}", mut d)
+    let _ = d.take()
+    s
+}
+
+test "a signature is stored as it is written, once it rests, and its first words turn it on" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = signing(mut d)
+        let n = frame.Who.Settings.slots() + 10
+        says(mut s, "{\"type\":\"change\"}", mut d)
+        says(mut s, "{\"type\":\"change\"}", mut d)
+        // One question at a time.
+        assert web_told(mut d) == ["$n editor.get(1)"]
+        says(mut s, "{\"type\":\"html\",\"id\":1,\"html\":\"<p><strong>Rowan</strong></p>\"}", mut d)
+        assert web_told(mut d) == ["$n editor.get(1)"] && kept_sign(d) == "null"
+        s.hear(.After { tag: SIGN_KEEP }, mut d)
+        assert d.pref("signatures").get("a1")?.get("html")?.as_str() == .Some("<p><strong>Rowan</strong></p>")
+        assert d.pref("signatures").get("a1")?.get("text")?.as_str() == .Some("Rowan")
+        assert d.pref("signatures").get("a1")?.get("enabled")?.as_bool() == .Some(true)
+    }
+}
+test "another account's page stores what was typed, closes the views and opens its own" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = signing(mut d)
+        says(mut s, "{\"type\":\"html\",\"id\":1,\"html\":\"<p>Rowan</p>\"}", mut d)
+        s.on(.Press { id: "pick:a2" }, mut d)
+        let n = frame.Who.Settings.slots() + 10
+        assert d.pref("signatures").get("a1")?.get("text")?.as_str() == .Some("Rowan")
+        assert web_told(mut d) == ["close $n", "close ${n + 1}", "open $n", "load $n"]
+        s.on(.Close, mut d)
+        assert s.sign.of.is_empty()
+    }
+}
+test "its bar acts on the page, and the link fields show the link the caret is in" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = signing(mut d)
+        let n = frame.Who.Settings.slots() + 10
+        s.on(.Press { id: "sign.do:bold:" }, mut d)
+        assert web_told(mut d) == ["$n editor.run(\"bold\")"]
+        says(mut s, "{\"type\":\"state\",\"bold\":true,\"link\":true,\"linkText\":\"Site\",\"linkHref\":\"https://example.com\"}", mut d)
+        s.on(.Open { id: "sign.link:", node: ui.Id.none() }, mut d)
+        assert s.sign.link_text == "Site" && s.sign.link_to == "https://example.com"
+        let _ = d.take()
+        s.on(.Change { id: "signature.link.url", value: "https://example.com/a" }, mut d)
+        s.on(.Press { id: "sign.do:link.save:" }, mut d)
+        assert web_told(mut d) == ["$n editor.run('link',{href:\"https://example.com/a\",text:\"Site\"})"]
+        s.hear(.Layer(.Chose { key: SIGN_FONT.clone(), id: "Georgia" }), mut d)
+        let all = web_told(mut d)
+        assert all.len() == 1 && all[0].contains("Georgia, 'Times New Roman', serif")
+    }
+}
+test "a downloaded font is offered to a signature, and one picked from the list goes to the signature only" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = signing(mut d)
+        s.fonts.kept = ["Lato", "Hack Nerd Font"]
+        s.hear(.Layer(.Chose { key: SIGN_FONT.clone(), id: "Lato" }), mut d)
+        assert web_told(mut d)[0].contains("Lato, Arial, Helvetica, sans-serif")
+        let before = read_text(d, "appFont", "")
+        s.hear(.Layer(.Chose { key: SIGN_FONT.clone(), id: SIGN_MORE.clone() }), mut d)
+        let _ = d.take()
+        s.on(.Press { id: "fonts.pick:Roboto Slab" }, mut d)
+        let _ = d.take()
+        s.hear(.Event { topic: .FontDownload, payload: "{\"family\":\"Roboto Slab\",\"state\":\"ready\"}" }, mut d)
+        assert web_told(mut d)[0].contains("'Roboto Slab', Georgia, 'Times New Roman', serif")
+        assert read_text(d, "appFont", "") == before && s.fonts.sign is .None
+        // Closed without a pick, the next one is the app's again.
+        s.hear(.Layer(.Chose { key: SIGN_FONT.clone(), id: SIGN_MORE.clone() }), mut d)
+        s.hear(.Layer(.Closed { key: MORE_FONTS.clone() }), mut d)
+        assert s.fonts.sign is .None
+    }
+}
+test "the markup is typed in a page of its own, and only what the editor makes of it is stored" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "signatures", json("{\"a1\":{\"html\":\"<p>A</p><p>B</p>\",\"text\":\"A\\nB\",\"enabled\":false}}"))
+        let s = signing(mut d)
+        let n = frame.Who.Settings.slots() + 10
+        s.on(.Change { id: "signature.view:", value: "code" }, mut d)
+        assert web_told(mut d) == ["open ${n + 1}", "load ${n + 1}"] && s.sign.of[0].draft == "<p>A</p>\n<p>B</p>"
+        says(mut s, "{\"type\":\"ready\"}", mut d, 11)
+        assert web_told(mut d) == ["${n + 1} source.set(\"<p>A</p>\\n<p>B</p>\")"]
+        says(mut s, "{\"type\":\"draft\",\"text\":\"<table><tr><td>A</td></tr></table>\"}", mut d, 11)
+        let all = web_told(mut d)
+        assert all.len() == 2 && all[0].starts_with("$n editor.set(") && all[0].contains("data-mv-signature-html") && all[1] == "$n editor.get(1)"
+        assert d.pref("signatures").get("a1")?.get("html")?.as_str() == .Some("<p>A</p><p>B</p>")
+        s.on(.Change { id: "signature.view:", value: "rendered" }, mut d)
+        assert web_told(mut d) == ["close ${n + 1}"] && !s.sign.of[0].code
+    }
+}
+test "an address's own signature is its own editor, and is stored with the address" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "aliases", json("{\"a1\":[{\"address\":\"sales@example.com\",\"signature\":{\"html\":\"<p>Old</p>\",\"text\":\"Old\"}}]}"))
+        let s = signing(mut d)
+        s.on(.Section { id: "aliases" }, mut d)
+        assert s.sign.of.len() == 1 && s.sign.of[0].address == "sales@example.com"
+        says(mut s, "{\"type\":\"html\",\"id\":1,\"html\":\"<p>New</p>\"}", mut d)
+        s.hear(.Quit, mut d)
+        assert d.pref("aliases").get("a1")?.at(0)?.get("signature")?.get("text")?.as_str() == .Some("New")
+    }
+}
+test "a signature as plain text has a line for a line" {
+    assert plain_words("<p>Best regards,</p><p><strong>Rowan</strong> &amp; <em>Co</em></p>") == "Best regards,\nRowan & Co"
+    assert plain_words("<p>A<br>B</p><p><br></p><p>C</p>") == "A\nB\n\nC"
+    assert plain_words("<ul><li><p>One</p></li><li><p>Two</p></li></ul><ol><li><p>First</p></li></ol>") == "- One\n- Two\n1. First"
+    assert plain_words("<blockquote><p>Said</p></blockquote>") == "> Said"
+    assert plain_words("<p><a href=\"https://example.com\">our site</a> <a href=\"https://example.com/\">example.com</a></p>") == "our site <https://example.com> example.com"
+    assert plain_words("<p></p>") == "" && plain_words("<p><img src=\"data:image/png;base64,aaaa\"></p>") == ""
+}
+test "markup the editor would lose some of is kept whole" {
+    for fine in ["<p>A</p>", "<a href=\"x\" target='_blank'>b</a>", "<span style=\"font-family: Arial\">a</span>", "<p onclick=\"a()\">b</p><script>c</script>"] { assert boxed(fine) == fine }
+    for lost in ["<table></table>", "<p style=\"color:red\">a</p>", "<span style=\"font-family:Arial;color:red\">a</span>"] { assert boxed(lost) == "$BLOCK$lost</div>" && pretty(boxed(lost)) == lost && pretty("${boxed(lost)}<p><br></p>") == lost }
+    assert first_face("<p><span style=\"font-family: &quot;Fira Code&quot;, monospace\">a</span></p>") == "Fira Code" && first_face("<p>a</p>") == ""
+    assert picture_weight("<img src=\"data:image/png;base64,AAAAAAAA\">") == 6
+}
+test "a signature's page whose process died is loaded again" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = signing(mut d)
+        let n = frame.Who.Settings.slots() + 10
+        s.hear(.Web { slot: n, text: "{\"slot\":$n,\"kind\":\"gone\"}" }, mut d)
+        let loaded = false
+        for o in move d.take() { if move o is .Web(.Load { slot, .. }) { if slot == n { loaded = true } } }
+        assert loaded
+    }
+}

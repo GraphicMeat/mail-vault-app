@@ -1,0 +1,91 @@
+/// The keyboard in the list. Free of drawing.
+namespace maillist
+
+fn State.key(mut s: State, key: Key, mut d: frame.Desk) {
+    d.lead = ""
+    match key {
+        .Next => s.step(1, mut d)
+        .Before => s.step(-1, mut d)
+        .Down => s.point(1, d)
+        .Up => s.point(-1, d)
+        .First => if !s.lines.is_empty() { s.cursor = s.line_name(0); s.scroll = 0.0; s.look(d) }
+        .Last => if !s.lines.is_empty() { s.cursor = s.line_name(s.lines.len() - 1); s.into_view(s.lines.len() - 1); s.look(d) }
+        .PageDown => { s.scroll += s.high * 0.9; s.bound(); s.look(d) }
+        .PageUp => { s.scroll -= s.high * 0.9; s.bound(); s.look(d) }
+        .Open => if s.cursor_line() is .Some(i) { if s.picking { s.tick(i, mut d) } else { s.press(i, mut d) } }
+        .Fold => if s.cursor_line() is .Some(i) { s.unfold(i, mut d); s.point(0, d) }
+        .Mark => if s.cursor_line() is .Some(i) { s.tick(i, mut d) }
+        .Menu => if s.cursor_line() is .Some(i) { s.menu(i, .Point { x: 200.0, y: (s.tops[i] - s.scroll).to_f32() + 180.0 }, mut d) }
+        .Archive => if s.about_open(d) { s.act("archive", mut d) }
+        .Star => if s.about_open(d) { s.act("toggleStar", mut d) }
+        .Delete => s.delete_key(mut d)
+        .Move => if s.about_picked(d) { s.act("move", mut d) }
+        .Snooze => if s.about_picked(d) { s.act("snooze", mut d) }
+        .Toggle => if s.marked_or_open(d) is .Some(i) { s.tick(i, mut d) }
+        .All => s.tick_all(mut d)
+        .None => { s.picking = false; s.untick(mut d) }
+        .Undo => { let _ = s.deeds.take_back() }
+        .Escape => if s.draft.open { s.change_sheet(.Close, mut d) } else if s.picking || !s.ticked.is_empty() { s.picking = false; s.untick(mut d) } else if d.mail is .Some(_) { d.mail = .None; d.say(.MailChanged) }
+        .Inbox => s.go_to("inbox", mut d)
+        .Sent => s.go_to("sent", mut d)
+        .Drafts => s.go_to("drafts", mut d)
+    }
+}
+/// The ticked mail; where none is, that of the line with the keyboard's mark, or the open one.
+fn State.about_picked(mut s: State, d: frame.Desk) -> bool {
+    if s.ticked.is_empty() { return s.about_open(d) }
+    s.about = s.ticked.items()
+    s.where = .None
+    true
+}
+/// The line with the keyboard's mark, when it is seen and is not the open mail's: the keys are for it then.
+fn State.marked(s: State, d: frame.Desk) -> Option<u64> {
+    let i = s.cursor_line() ?? return .None
+    if s.tops[i + 1] <= s.scroll || s.tops[i] >= s.scroll + s.high { return .None }
+    if d.mail is .Some(k) { if s.names_at(i).contains(name_of(k)) { return .None } }
+    .Some(i)
+}
+fn State.marked_or_open(s: State, d: frame.Desk) -> Option<u64> { let m = s.marked(d); if m is .Some(_) { m } else { s.current(d) } }
+/// With a conversation open it is for all its mail in this folder. That is ticked, so that one sees what the question is about.
+fn State.delete_key(mut s: State, mut d: frame.Desk) {
+    if s.ticked.is_empty() && s.marked(d) is .None {
+        // Mail of the conversation is being ticked, and none is yet.
+        if d.choosing { return }
+        if d.talk.len() > 1 {
+            for k in d.talk { let _ = s.ticked.insert(name_of(k)) }
+            s.lent = true
+            s.tell_picked(mut d)
+        }
+    }
+    if s.about_picked(d) { s.act("delete", mut d) }
+}
+fn State.about_open(mut s: State, d: frame.Desk) -> bool {
+    if s.marked(d) is .Some(i) { s.about = s.names_at(i); s.where = .None; return true }
+    let .Some(k) = d.mail else { return false }
+    s.about = [name_of(k)]
+    s.where = .None
+    true
+}
+fn State.go_to(mut s: State, use: str, mut d: frame.Desk) {
+    let account = if d.place is .Folder { account, .. } { account.clone() } else { "" }
+    if use == "inbox" { s.go(if account.is_empty() { .AllInboxes } else { .Folder { account, mailbox: "INBOX" } }, mut d); return }
+    // From All Inboxes it is the first account's, as today.
+    if account.is_empty() { if d.accounts.is_empty() { return }; account = d.accounts[0].id.clone() }
+    let folders = folders_of(d, account)
+    let to = if use == "sent" { sent_folder(folders) } else { folder_for(folders, "\\Drafts", ["drafts", "draft"]) }
+    if to is .Some(mailbox) { s.go(.Folder { account, mailbox: mailbox.clone() }, mut d) }
+}
+
+fn State.cursor_line(s: State) -> Option<u64> {
+    if s.cursor.is_empty() { return .None }
+    for i in 0..s.names.len() { if s.names[i] == s.cursor { return .Some(i) } }
+    .None
+}
+/// Moves the keyboard's mark; the first time it stands on the open mail or the topmost line.
+fn State.point(mut s: State, by: i64, d: frame.Desk) {
+    if s.lines.is_empty() { return }
+    let at: i64 = if s.cursor_line() is .Some(i) { i.to_i64() + by } else { (s.current(d) ?? s.line_at(s.scroll)).to_i64() }
+    let to = std.num.max(0i64, std.num.min(at, s.lines.len().to_i64() - 1)).to_u64()
+    s.cursor = s.line_name(to)
+    s.into_view(to)
+}

@@ -1,0 +1,100 @@
+/// What a row says, before it is drawn.
+namespace maillist
+
+pub struct RowWords {
+    pub sender: str = "", pub subject: str = "", pub preview: str = "", pub date: str = ""
+    /// Mails in the conversation, 0 for a single mail.
+    pub count: u64 = 0
+    pub picked: u64 = 0
+    pub members: u64 = 0
+    pub unread: bool = false, pub starred: bool = false, pub files: bool = false
+    pub thread: bool = false, pub open: bool = false, pub inner: bool = false
+    pub current: bool = false, pub related: bool = false, pub ticked: bool = false
+    /// "" in a list of one account.
+    pub account: str = ""
+    pub tags: Vec<u64> = []
+    pub warned: Warned = Warned {}
+    pub kept: Kept = .Server
+    pub drive: Option<bool> = .None
+    pub known: bool = false
+    pub why: str = ""
+    pub doubt: bool = false
+}
+
+/// The lines of mail; sender and topic lines are `group_words`.
+pub fn State.row_words(s: State, d: frame.Desk, i: u64) -> RowWords {
+    let b = s.load.book
+    let mails = s.mails_at(i)
+    let r = RowWords { members: mails.len() }
+    if mails.is_empty() { return r }
+    let last = mails[mails.len() - 1]
+    let l = b.letters[last]
+    let w = d.words
+    // Only mail of your own names who it went to.
+    let own = l.says_to && outgoing(l.key.mailbox, use_of(folders_of(d, l.key.account), l.key.mailbox))
+    let others: Vec<client.Person> = []
+    match s.lines[i] {
+        .Talk { at } => { r.thread = s.talks[at].mails.len() > 1; if r.thread { r.count = s.talks[at].mails.len(); r.open = s.open.contains(s.talks[at].id) } }
+        .Member { .. } | .SenderMail { .. } => r.inner = true
+        _ => ()
+    }
+    for m in mails {
+        let x = b.letters[m]
+        if b.unread(s.deeds, m) { r.unread = true }
+        if b.starred(s.deeds, m) { r.starred = true }
+        if x.files() { r.files = true }
+        if s.ticked.contains(x.name) { r.picked += 1 }
+        if s.deeds.doubts(x.name) { r.doubt = true }
+        if own { for p in x.to { others.push(person(p)) }; for p in x.cc { others.push(person(p)) } }
+        let held = b.tags_of(s.deeds, m)
+        for t in 0..b.tags.len() { if held.contains(b.tags[t].id) && !r.tags.contains(t) { r.tags.push(t) } }
+        if b.warned.get_view_str(x.name) is .Some(a) {
+            r.warned.sender = std.num.max(r.warned.sender, a.sender)
+            r.warned.links = std.num.max(r.warned.links, a.links)
+            r.warned.trackers += a.trackers
+            r.warned.reply_to = r.warned.reply_to || a.reply_to
+        }
+        if d.mail is .Some(k) { if x.key == k { r.current = true } }
+    }
+    r.ticked = r.picked > 0
+    r.tags.sort_by_key(|t| t)
+    if s.lines[i] is .Talk { at } | .Member { talk: at, .. } { if d.mail is .Some(k) { for m in s.talks[at].mails { if b.letters[m].key == k { r.related = true } } } }
+    let names = names_of(others)
+    if own && names.is_empty() { r.sender = w.t("scheduled.row.noRecipient") }
+    else if own { r.sender = "${w.t("email.original.to")} ${d.veil(.Name, std.text.join([names[n].clone() for n in 0..std.num.min(names.len(), 2)], ", "))}${if names.len() > 2 { " +${names.len() - 2}" } else { "" }}" }
+    else { let n = if l.mail.from is .Some(p) { shown_name(p) } else { "" }; r.sender = if n.is_empty() { w.t("explorer.unknownSender") } else { d.veil(.Name, n) } }
+    let subject = match s.lines[i] { .Talk { at } => s.talks[at].subject.clone(), _ => "" }
+    if subject.is_empty() { subject = l.subject() }
+    r.subject = if subject.is_empty() { "—" } else { d.veil(.Text, subject) }
+    r.preview = d.veil(.Text, if l.preview.is_empty() { b.texts.get(l.name) ?? "" } else { l.preview })
+    if l.at > 0 { r.date = w.email_date(words.When { at: floor_div(l.at, 1000), offset: d.now.offset }, d.now, date_prefs(d)) }
+    // Under an address the days aren't in order, so the hour stands there too.
+    if l.at > 0 && !s.heads.is_empty() && day_of(l.at, d.now.offset) != day_of(d.now.at * 1000, d.now.offset) { r.date = "${r.date} ${w.time(words.When { at: floor_div(l.at, 1000), offset: d.now.offset }, date_prefs(d))}" }
+    if many(d, d.place) { r.account = l.key.account.clone() }
+    r.kept = b.kept(l)
+    r.why = l.why.clone()
+    r.drive = b.on_drive(l)
+    r.known = s.load.whole(l.key.account, l.key.mailbox)
+    r
+}
+
+/// Where a mail lies, as (icon, color, label, more): `describeMessageState`.
+pub fn custody(c: looks.Colors, w: words.Words, r: RowWords) -> (str, u32, str, str) {
+    let (filled, hollow) = (r.drive == .Some(true), r.drive is .None)
+    match r.kept {
+        .Server => (looks.ICON_CLOUD, c.server, w.t(if filled { "email.state.serverBackupDriveVault" } else { "email.state.server" })
+            w.t(if filled { "email.state.vaultRestoreReadHere" } else if hollow { "email.state.vaultBackupDriveConnectedT" } else { "email.state.savedVaultYet" }))
+        .Only => {
+            let gone = w.t(match r.why { "deleted" => "email.state.deletedServerCopy", "absent" => "email.state.someoneElseDeletedServerCopy", _ => "email.state.wasNeverServer" })
+            let said = words.Var.Text(gone.clone())
+            (looks.ICON_CLOUD_OFF, c.only_copy, w.t(if filled { "email.state.vaultBackupDrive" } else if hollow { "email.state.onlyKnownCopy" } else { "email.state.onlyCopy" })
+                if filled { w.tv("email.state.twoCopiesLeft", [("gone", said)]) } else if hollow { w.tv("email.state.backupDriveConnectedTVerify", [("gone", said)]) } else if r.why != "deleted" { w.tv("email.state.nothingElse", [("gone", said)]) } else { gone.clone() })
+        }
+        .Vault => {
+            let gone = w.t(if r.known { "email.state.alsoStillServer" } else { "email.state.serverCopyVerifiedYet" })
+            let said = words.Var.Text(gone.clone())
+            (looks.ICON_HARD_DRIVE, c.local, w.t(if filled { "email.state.savedVaultBackupDrive" } else { "email.state.savedVault" })
+                if hollow { w.tv("email.state.backupDriveConnectedTVerify", [("gone", said)]) } else if r.known && filled { w.tv("email.state.threeCopies", [("gone", said)]) } else { gone.clone() })
+        }
+    }
+}

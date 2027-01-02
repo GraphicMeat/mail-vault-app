@@ -1,0 +1,277 @@
+/// Settings > Portable: a copy of the app and its data on a drive, and, in such a copy, the drive's own controls.
+namespace storage
+
+@derive(Eq, Show)
+pub enum PortMsg { Choose, Config, Mail, Remove, Create, Lock, Quit, Change, Upgrade }
+pub struct Port {
+    dest: str = ""
+    estimate: std.json.Value = .Null
+    config: bool = true
+    mail: bool = true
+    remove: bool = false
+    busy: bool = false
+    /// A copy may be going on that nobody here waits for; the daemon would start a second one beside it, into the same
+    /// place. Nothing starts until it was silent for `QUIET_MS`.
+    loose: bool = false
+    progress: std.json.Value = .Null
+    result: std.json.Value = .Null
+    error: str = ""
+    /// What was said about a new password, and whether it is good news.
+    message: str = ""
+    good: bool = false
+    open: bool = false
+    // The password fields belong to the system: only what follows from their texts is kept.
+    reading: str = ""
+    texts: Vec<(u32, str)> = []
+    fits: bool = false
+    differs: bool = false
+}
+const PORT_SLOT: u32 = 60
+const LEAST: u64 = 12
+
+fn State.port_runs(s: State) -> bool { is(s.banners.portable, "portable") }
+fn State.take_portable(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    let was = s.port_runs()
+    let locked = was && is(s.banners.portable, "locked")
+    s.banners.portable = v.clone()
+    // Read while it was locked, the accounts came without their passwords.
+    if locked && s.port_runs() && !is(v, "locked") { d.say(.AccountsChanged) }
+    if was != s.port_runs() && s.port.open { s.port.fits = false; s.port.differs = false }
+}
+fn State.open_port(mut s: State, mut d: frame.Desk) {
+    d.call(.Storage, "banner.portable", client.Method.PORTABLE_STATUS, "{}")
+    if s.port.open { return }
+    s.port.open = true
+    for i in 0u32..3u32 { d.orders.push(.SecretOpen { slot: secret_slot(PORT_SLOT + i), focus: false }) }
+}
+/// The page is gone: its passwords too.
+fn State.leave_port(mut s: State, mut d: frame.Desk) {
+    if !s.port.open { return }
+    for i in 0u32..3u32 { d.orders.push(.SecretClose { slot: secret_slot(PORT_SLOT + i) }) }
+    s.port.open = false; s.port.texts = []; s.port.reading = ""; s.port.fits = false; s.port.differs = false
+}
+/// The daemon was away. If it was copying, nobody can tell how far it came; removing is then asked for anew.
+fn State.port_fresh(mut s: State, mut d: frame.Desk) {
+    if s.port.busy { s.port_ended(.Err(.Lost), mut d) }
+}
+fn can_remove(p: Port) -> bool { p.mail && p.config }
+fn enough(p: Port) -> bool { !has(p.estimate, "freeBytes") || num_of(p.estimate, "freeBytes") >= num_of(p.estimate, "neededBytes") }
+fn port_ready(p: Port) -> bool { p.dest != "" && at(p.estimate, "supported").as_bool() != .Some(false) && enough(p) && p.fits && !p.busy && !p.loose }
+fn port_error(d: frame.Desk, e: client.CallError) -> str {
+    if unsure(e) { return failed(d, e) }
+    let raw = e.key()
+    for (code, key) in [("E_PORTABLE_EXISTS", "portable.error.exists"), ("E_PORTABLE_UNSUPPORTED_BUILD", "portable.unsupportedBuild"), ("E_FORMAT_MARKER", "errors.formatMarker")] { if place_of(raw, code) is .Some(_) { return d.words.t(key) } }
+    d.words.tv("portable.error.failed", [("message", .Text(told(d, raw)))])
+}
+fn State.on_port(mut s: State, m: PortMsg, mut d: frame.Desk) {
+    match m {
+        .Choose => if !s.port.busy { d.orders.push(.PickFiles { who: .Storage, tag: "port.drive", folders: true, many: false, kinds: [] }) }
+        .Config => if !s.port.busy { s.port.config = !s.port.config }
+        .Mail => if s.port.config && !s.port.busy { s.port.mail = !s.port.mail }
+        .Remove => if can_remove(s.port) && !s.port.busy { s.port.remove = !s.port.remove }
+        .Create => if port_ready(s.port) {
+            let w = d.words.clone()
+            if s.port.remove && can_remove(s.port) { d.dialog(layers.confirm("storage:port-remove", w.t("portable.removeConfirm.title"), w.t("portable.removeConfirm.body"), w.t("portable.removeConfirm.confirm"), w.t("common.cancel"), true, false)) } else { s.port_read("create", mut d) }
+        }
+        .Lock => d.call(.Storage, "port.lock", client.Method.PORTABLE_LOCK, "{}")
+        .Quit => d.orders.push(.Quit)
+        .Change => if s.port.fits && !s.port.busy { s.port_read("change", mut d) }
+        .Upgrade => d.say(.Premium { feature: "portable" })
+    }
+}
+/// The one way to a copy that removes what it copied: the question's own button.
+fn State.port_confirmed(mut s: State, mut d: frame.Desk) { d.shut("storage:port-remove"); if port_ready(s.port) && s.port.remove { s.port_read("create", mut d) } }
+fn State.port_read(mut s: State, why: str, mut d: frame.Desk) {
+    s.port.reading = why.clone(); s.port.texts = []
+    for i in 0u32..(if s.port_runs() { 3u32 } else { 2u32 }) { d.orders.push(.SecretRead { slot: secret_slot(PORT_SLOT + i) }) }
+}
+fn State.port_secret(mut s: State, n: u32, move what: frame.Secret, mut d: frame.Desk) {
+    match move what {
+        .Changed => if !s.port.busy && s.port.reading != "create" && s.port.reading != "change" { s.port_read("check", mut d) }
+        .Enter => s.on_port(if s.port_runs() { .Change } else { .Create }, mut d)
+        .Escape => {}
+        .Text(text) => {
+            if s.port.reading == "" { return }
+            s.port.texts.push((n, move text))
+            let need: u64 = if s.port_runs() { 3 } else { 2 }
+            if s.port.texts.len() < need { return }
+            let of: [str; 3] = ["", "", ""]
+            for (k, t) in s.port.texts { of[(k - PORT_SLOT).to_u64()] = t.clone() }
+            s.port.texts = []
+            let why = std.mem.replace(mut s.port.reading, "")
+            let (old, new, again) = if need == 3 { (of[0].clone(), of[1].clone(), of[2].clone()) } else { ("", of[0].clone(), of[1].clone()) }
+            s.port.differs = again != "" && new != again
+            s.port.fits = runes_in(new) >= LEAST && new == again && (need == 2 || old != "")
+            if why == "create" && need == 2 && port_ready(s.port) {
+                s.port.busy = true; s.port.error = ""; s.port.progress = .Null; s.port.result = .Null
+                let all = can_remove(s.port)
+                d.call(.Storage, "port.create", client.Method.PORTABLE_CREATE, obj([("dest", js(s.port.dest)), ("passphrase", js(new)), ("copyMail", if all { "true" } else { "false" }), ("copyConfig", if s.port.config { "true" } else { "false" }), ("removeFromHost", if all && s.port.remove { "true" } else { "false" })]))
+            }
+            if why == "change" && need == 3 && s.port.fits { s.port.busy = true; s.port.message = ""; d.call(.Storage, "port.change", client.Method.PORTABLE_CHANGE_PASSPHRASE, obj([("old", js(old)), ("new", js(new))])) }
+        }
+    }
+}
+fn State.port_picked(mut s: State, paths: [str], mut d: frame.Desk) {
+    if paths.is_empty() || s.port.busy { return }
+    s.port.dest = paths[0].clone()
+    s.port.estimate = .Null; s.port.result = .Null; s.port.error = ""
+    d.call(.Storage, "port.estimate", client.Method.PORTABLE_ESTIMATE, obj([("dest", js(paths[0]))]))
+}
+fn State.port_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    // The last word of a copy that is over already.
+    if !s.port.busy && s.port.result.is_object() { return }
+    s.port.progress = p.clone()
+    if !s.port.busy { s.port_doubt(mut d) }
+}
+fn State.port_doubt(mut s: State, mut d: frame.Desk) { s.port.loose = true; s.port.remove = false; d.after(.Storage, "port.quiet", QUIET_MS) }
+fn State.port_quiet(mut s: State, mut d: frame.Desk) {
+    if !s.port.loose { return }
+    s.port.loose = false
+    if !s.port.busy { s.port.progress = .Null; s.port_look(mut d) }
+}
+/// What is at the chosen place now: a copy that was finished shows there.
+fn State.port_look(s: State, mut d: frame.Desk) { if s.port.dest != "" { d.call(.Storage, "port.estimate", client.Method.PORTABLE_ESTIMATE, obj([("dest", js(s.port.dest))])) } }
+/// Empty fields again, as today after it worked.
+fn State.port_clear(mut s: State, mut d: frame.Desk) { s.port.fits = false; s.port.differs = false; if s.port.open { s.leave_port(mut d); s.open_port(mut d) } }
+fn State.port_ended(mut s: State, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    if !s.port.busy { return }
+    s.port.busy = false; s.port.progress = .Null
+    match move r {
+        .Ok(t) => { let v = parse(t); s.port.result = if v.is_object() { v } else { parse("{}") }; s.port_clear(mut d) }
+        .Err(e) => {
+            s.port.error = port_error(d, e)
+            // The copy may be there, and what was to go may be gone: both are looked at, and removing needs its tick again.
+            if unsure(e) { s.port_doubt(mut d); d.say(.AccountsChanged); s.port_look(mut d) }
+        }
+    }
+}
+fn State.answer_port(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match tag {
+        "port.estimate" => match move r { .Ok(t) => s.port.estimate = parse(t), .Err(e) => if s.port.error == "" { s.port.error = port_error(d, e) } }
+        "port.create" => s.port_ended(move r, mut d)
+        "port.change" => {
+            s.port.busy = false
+            s.port.good = r is .Ok(_)
+            match move r {
+                .Ok(_) => { s.port.message = d.words.t("portable.passwordChanged"); s.port_clear(mut d) }
+                .Err(e) => s.port.message = if unsure(e) { failed(d, e) } else if place_of(e.key(), "E_PORTABLE_PASSPHRASE") is .Some(_) { d.words.t("portable.passwordWrong") } else { d.words.tv("portable.error.failed", [("message", .Text(told(d, e.key())))]) }
+            }
+        }
+        // Today's press says nothing when it fails; ours does, as the accounts are open then.
+        "port.lock" => { s.port.good = r is .Ok(_); s.port.message = if move r is .Err(e) { failed(d, e) } else { "" }; d.call(.Storage, "banner.portable", client.Method.PORTABLE_STATUS, "{}") }
+        _ => {}
+    }
+}
+
+// ---- Drawing ----
+
+fn portable_page(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let st = s.banners.portable
+    v.col("portable-form", ui.Box {}) { mut v =>
+        if s.port_runs() { card(mut v, c, "running", looks.ICON_HARD_DRIVE, w.t("portable.running.title"), 16.0) { mut v => running_copy(mut v, s, d) } }
+        else if at(st, "supported").as_bool() == .Some(false) { card(mut v, c, "unsupported", looks.ICON_HARD_DRIVE, w.t("portable.title"), 16.0) { mut v => narrow(mut v, d, "text", w.t("portable.unsupportedBuild"), c.muted) } }
+        else if d.premium { card(mut v, c, "wizard", looks.ICON_HARD_DRIVE, w.t("portable.title"), 16.0) { mut v => wizard(mut v, s, d) } }
+        else {
+            card_with(mut v, c, "upsell", looks.ICON_HARD_DRIVE, w.t("portable.title"), 16.0, { mut v => v.spacer("room", .Fill, looks.pt(1.0)); premium_tag(mut v, c, w.t("common.premium"), 12.0) }) { mut v =>
+                narrow(mut v, d, "intro", w.t("portable.intro"), c.muted)
+                para(mut v, "price", price(d), c.muted, 12.0)
+                btn(mut v, c, "upgrade", w.t("common.upgrade"), .Primary, c.surface, .Port(.Upgrade))
+            }
+        }
+    }
+}
+fn narrow(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str, rgb: u32) { v.col(key, ui.Box { w: looks.pt(inner_w(d).min(576.0)) }) { mut v => para(mut v, "text", text, rgb, 14.0) } }
+fn secret_field(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, slot: u32, hint: str, wrong: str) {
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        para(mut v, "label", name, c.muted, 12.0)
+        let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(1.0) })
+        v.col("box", ui.Box { h: looks.pt(38.0), style }) { mut v => v.surface("slot", slot, .Fill, .Fill); v.describe_label(name) }
+        if hint != "" { para(mut v, "hint", hint, c.muted, 12.0) }
+        if wrong != "" { para(mut v, "wrong", wrong, c.danger, 12.0) }
+    }
+}
+fn password_rule(d: frame.Desk) -> str { d.words.tv("settings.transfer.passwordHint", [("count", .Count(LEAST.to_i64()))]) }
+fn wizard(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let p = s.port
+    narrow(mut v, d, "intro", w.t("portable.intro"), c.muted)
+    v.col("drive", ui.Box { gap: 4.0 }) { mut v =>
+        v.row("pick", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            btn_with(mut v, c, "choose", w.t("portable.chooseDrive"), .Secondary, c.surface, .Port(.Choose), Btn { icon: looks.ICON_FOLDER_OPEN, off: p.busy })
+            if p.dest != "" { line(mut v, "path", p.dest, c.ink, 14.0, looks.REGULAR, .Fill) }
+        }
+        if p.estimate.is_object() {
+            let needed = w.bytes(size_of(p.estimate, "neededBytes"))
+            let text = if has(p.estimate, "freeBytes") { w.tv("portable.space", [("free", .Text(w.bytes(size_of(p.estimate, "freeBytes")))), ("needed", .Text(needed))]) } else { w.tv("portable.spaceUnknown", [("needed", .Text(needed))]) }
+            para(mut v, "space", if enough(p) { text } else { "$text ${w.t("portable.spaceLow")}" }, if enough(p) { c.muted } else { c.danger }, 12.0)
+            if at(p.estimate, "supported").as_bool() == .Some(false) { para(mut v, "unsupported", w.t("portable.unsupportedBuild"), c.danger, 12.0) }
+        }
+    }
+    v.col("passwords", ui.Box { w: looks.pt(inner_w(d).min(448.0)), gap: 12.0 }) { mut v =>
+        secret_field(mut v, c, "new", w.t("portable.newPassword"), secret_slot(PORT_SLOT), password_rule(d), "")
+        secret_field(mut v, c, "again", w.t("settings.transfer.confirmPassword"), secret_slot(PORT_SLOT + 1), "", if p.differs { w.t("settings.transfer.passwordMismatch") } else { "" })
+        v.row("warning", ui.Box { gap: 8.0 }) { mut v =>
+            v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_TRIANGLE, 14.0, c.warning) }
+            v.col("copy", ui.Box { w: .Fill }) { mut v => para(mut v, "text", w.t("portable.passwordWarning"), c.muted, 12.0) }
+        }
+    }
+    v.col("what", ui.Box { gap: 8.0 }) { mut v =>
+        tick_row(mut v, c, "config", w.t("portable.copyConfig"), p.config, false, .Port(.Config))
+        tick_row(mut v, c, "mail", w.t("portable.copyMail"), can_remove(p), !p.config, .Port(.Mail))
+        tick_row(mut v, c, "remove", w.t("portable.removeFromHost"), p.remove && can_remove(p), !can_remove(p), .Port(.Remove))
+    }
+    v.row("go", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+        btn_with(mut v, c, "create", w.t("portable.create"), .Primary, c.surface, .Port(.Create), Btn { off: !port_ready(p), busy: p.busy })
+        if p.progress.is_object() {
+            line(mut v, "phase", w.tv("portable.progress.${text_of(p.progress, "phase")}", [("done", .Text("${int_of(p.progress, "done")}")), ("total", .Text("${int_of(p.progress, "total")}"))]), c.muted, 12.0)
+            v.describe_live_polite()
+        }
+    }
+    if p.error != "" { para(mut v, "error", p.error, c.danger, 14.0); v.describe_live_polite() }
+    if p.result.is_object() {
+        v.col("done", ui.Box { gap: 8.0 }) { mut v =>
+            v.row("said", ui.Box { gap: 8.0 }) { mut v =>
+                v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_CHECK, 14.0, c.success) }
+                v.col("copy", ui.Box { w: .Fill }) { mut v => para(mut v, "text", if is(p.result, "removedFromHost") { w.t("portable.doneRemoved") } else { w.tv("portable.done", [("path", .Text(p.dest.clone()))]) }, c.ink, 14.0) }
+            }
+            // Only a Mac's daemon sends this.
+            if at(p.result, "quarantineCleared").as_bool() == .Some(false) { para(mut v, "quarantine", w.tv("portable.quarantine", [("command", .Text("xattr -dr com.apple.quarantine \"${p.dest}/MailVault.app\""))]), c.muted, 12.0) }
+            if is(p.result, "removedFromHost") { btn_with(mut v, c, "quit", w.t("portable.quit"), .Secondary, c.surface, .Port(.Quit), Btn { icon: looks.ICON_LOG_OUT }) }
+        }
+        v.describe_live_polite()
+    }
+}
+/// A tick before its words, which are pressed too.
+fn tick_row(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, on: bool, off: bool, move msg: Msg) {
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(20.0), gap: 8.0, align: .Center }) { mut v =>
+        tick_face(mut v, c, "tick", on, c.surface, off)
+        line(mut v, "label", label, if off { c.muted } else { c.ink }, 14.0)
+    }
+    v.describe_label(label)
+    v.on_click(move msg)
+    v.describe_switch(on)
+    if off { v.describe(ui.DISABLED, "") }
+}
+fn running_copy(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let (p, st) = (s.port.clone(), s.banners.portable.clone())
+    para(mut v, "body", w.tv("portable.running.body", [("drive", .Text(text_of(st, "drive")))]), c.muted, 14.0)
+    if has(st, "freeBytes") { para(mut v, "free", w.tv("portable.running.free", [("size", .Text(w.bytes(size_of(st, "freeBytes"))))]), c.muted, 12.0) }
+    v.row("drive", ui.Box { gap: 8.0 }) { mut v =>
+        btn_with(mut v, c, "lock", w.t("portable.lockNow"), .Secondary, c.surface, .Port(.Lock), Btn { icon: looks.ICON_LOCK })
+        btn_with(mut v, c, "eject", w.t("portable.eject"), .Secondary, c.surface, .Port(.Quit), Btn { icon: looks.ICON_LOG_OUT })
+    }
+    para(mut v, "hint", w.t("portable.ejectHint"), c.muted, 12.0)
+    v.col("passwords", ui.Box { w: looks.pt(inner_w(d).min(448.0)), gap: 12.0 }) { mut v =>
+        secret_field(mut v, c, "old", w.t("portable.currentPassword"), secret_slot(PORT_SLOT), "", "")
+        secret_field(mut v, c, "new", w.t("portable.newPassword"), secret_slot(PORT_SLOT + 1), password_rule(d), "")
+        secret_field(mut v, c, "again", w.t("settings.transfer.confirmPassword"), secret_slot(PORT_SLOT + 2), "", if p.differs { w.t("settings.transfer.passwordMismatch") } else { "" })
+        btn_with(mut v, c, "change", w.t("portable.changePassword"), .Primary, c.surface, .Port(.Change), Btn { off: !p.fits || p.busy, busy: p.busy })
+        if p.message != "" { para(mut v, "message", p.message, if p.good { c.success } else { c.danger }, 12.0); v.describe_live_polite() }
+    }
+    para(mut v, "update", w.t("portable.updateHint"), c.muted, 12.0)
+}

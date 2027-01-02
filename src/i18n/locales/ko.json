@@ -6283,5 +6283,8 @@
   "senderInsights.accounts": "사용 계정",
   "share.onX": "X에 공유",
   "share.onLinkedIn": "LinkedIn에 공유",
-  "share.starGithub": "GitHub에서 별표 주기"
+  "share.starGithub": "GitHub에서 별표 주기",
+  "settings.blood.title": "Blood 인터페이스 사용(베타)",
+  "settings.blood.hint": "메일과 모양은 그대로이고 새 엔진이 화면을 그립니다. 전환하면 MailVault가 다시 시작됩니다. Blood를 시작할 수 없으면 현재 인터페이스로 돌아갑니다.",
+  "settings.blood.error": "전환하지 못했습니다. 다시 시도하세요."
 }

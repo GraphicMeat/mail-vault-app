@@ -1,0 +1,204 @@
+/// Mail preferences: behavior, and what Regular has of it.
+namespace settings
+
+fn prefs_tabs(d: frame.Desk) -> Vec<Opt> {
+    opts(d, [("behavior", "generalSettings.behavior"), ("notifications", "settings.notifications.notifications"), ("fields", "fields.section"), ("shortcuts", "shortcuts.keyboardShortcuts"), ("language", "settings.tab.language")])
+}
+
+fn State.prefs_page(s: State, d: frame.Desk, section: str) -> Page {
+    match section {
+        "fields" => s.fields_page(d)
+        "notifications" => s.notifications_page(d)
+        "shortcuts" => s.shortcuts_page(d)
+        "language" => s.language_page(d)
+        _ => s.behavior_page(d)
+    }
+}
+
+const SEND_DELAYS: [(u64, str); 8] = [(0, "settings.behavior.offSendImmediately"), (15, "settings.behavior.seconds15"), (30, "settings.behavior.seconds30"), (60, "settings.behavior.minute1"), (120, "settings.behavior.minutes2"), (180, "settings.behavior.minutes3"), (240, "settings.behavior.minutes4"), (300, "settings.behavior.minutes5")]
+
+fn send_delay(d: frame.Desk) -> Item {
+    let of: Vec<(u64, str)> = []
+    for i in 0..SEND_DELAYS.len() { of.push((SEND_DELAYS[i].0, SEND_DELAYS[i].1.clone())) }
+    let item = number(d, "settings.behavior.sendDelay", "sendDelay", 0.0, of)
+    let warn = if read_num(d, "sendDelay", 0.0) > 0.0 { t(d, "settings.behavior.computerMustStayAwakeDuring") } else { "" }
+    Item { warn, help: t(d, "settings.behavior.delayOutgoingEmailsSoCan"), ..item }
+}
+fn notify_item(d: frame.Desk) -> Item {
+    toggle(d, "settings.notifications.enableDesktopNotifications", "", "notificationSettings.enabled", true)
+}
+
+fn tips_card(d: frame.Desk) -> Card {
+    let on = read_bool(d, "tipMessages", true) && !read_bool(d, "tipsDone", false)
+    card("tips", [Item { id: "tips.setting.label", label: t(d, "tips.setting.label"), help: t(d, "tips.setting.hint"), control: .Switch { on }, set: "tipMessages" }])
+}
+
+fn State.mail_regular(s: State, d: frame.Desk) -> Page {
+    let notify = Item { form: .Beside, ..notify_item(d) }
+    let delay = formed(send_delay(d), .Beside)
+    let items: Vec<Item> = [notify]
+    if d.mac && read_bool(d, "notificationSettings.enabled", true) {
+        let more: Vec<Bit> = [s.sound_button(d, 17.0)]
+        for line in s.sound_failed(d) { more.push(gap(8.0)); more.push(line.clone()) }
+        items.push(Item { more, ..sound_item(d) })
+    }
+    items.push(delay)
+    Page { cards: [card("mail", items), s.mail_app_card(d), tips_card(d)] }
+}
+
+const SWIPES: [(str, str); 7] = [("archive", "common.archive"), ("delete", "common.delete"), ("toggleRead", "settings.behavior.swipe.toggleRead"), ("star", "settings.behavior.swipe.star"), ("snooze", "snooze.action"), ("move", "rowMenu.moveFolder"), ("none", "settings.behavior.swipe.none")]
+const AFTERS: [(str, str, str); 5] = [("none", "settings.behavior.afterDeleteSelectNothing", "settings.behavior.afterDeleteNothingHint"), ("next", "settings.behavior.afterDeleteSelectNext", "settings.behavior.afterDeleteNextHint"), ("previous", "settings.behavior.afterDeleteSelectPrevious", "settings.behavior.afterDeletePreviousHint"), ("nextUnread", "settings.behavior.afterDeleteSelectNextUnread", "settings.behavior.afterDeleteUnreadHint"), ("previousUnread", "settings.behavior.afterDeleteSelectPreviousUnread", "settings.behavior.afterDeleteUnreadHint")]
+
+fn sync_card(d: frame.Desk) -> Card {
+    let every = number(d, "settings.behavior.autoRefreshInterval", "refreshInterval", 5.0, [(0, "settings.behavior.never"), (1, "settings.behavior.everyMinute"), (5, "settings.behavior.every5Minutes"), (15, "settings.behavior.every15Minutes"), (30, "settings.behavior.every30Minutes"), (60, "settings.behavior.everyHour"), (120, "settings.behavior.every2Hours"), (360, "settings.behavior.every6Hours"), (720, "settings.behavior.every12Hours"), (1440, "settings.behavior.every24Hours")])
+    let items: Vec<Item> = [formed(toggle(d, "settings.behavior.refreshAppLaunch", "settings.behavior.checkNewEmailsWhenApp", "refreshOnLaunch", true), .Big), formed(every, .Stacked)]
+    let more: Vec<Bit> = []
+    let last = read_num(d, "lastRefreshTime", 0.0)
+    if last > 0.0 {
+        more.push(gap(16.0))
+        more.push(row_of(Lay { gap: 8.0, pad: same(12.0), align: .Center, bg: .Some(d.c.bg), radius: 8.0 }, [sign(looks.ICON_REFRESH_CW, 14.0, d.c.muted), words_of("${t(d, "settings.behavior.lastRefreshed")} ${ago(d, d.now.at - (last / 1000.0).to_i64())}", 14.0, 20.0, d.c.muted)]))
+    }
+    Card { title: t(d, "settings.behavior.emailSync"), icon: looks.ICON_REFRESH_CW.clone(), intro: t(d, "settings.behavior.automaticallyCheckNewEmailsRegular"), gap: 16.0, more, ..card("sync", items) }
+}
+/// How long ago, in today's words.
+fn ago(d: frame.Desk, seconds: i64) -> str {
+    let minutes = seconds / 60
+    if minutes < 1 { return t(d, "util.emailParser.justNow") }
+    if minutes == 1 { return t(d, "settings.behavior.oneMinuteAgo") }
+    if minutes < 60 { return d.words.tv("settings.behavior.minutesAgo", [("minutes", .Count(minutes))]) }
+    let hours = minutes / 60
+    if hours == 1 { return t(d, "settings.behavior.oneHourAgo") }
+    if hours < 24 { return d.words.tv("settings.behavior.hoursAgo", [("hours", .Count(hours))]) }
+    let days = hours / 24
+    if days == 1 { return t(d, "settings.behavior.oneDayAgo") }
+    d.words.tv("settings.behavior.daysAgo", [("days", .Count(days))])
+}
+
+fn attachments_card(d: frame.Desk) -> Card {
+    let items: Vec<Item> = [formed(toggle(d, "settings.behavior.autoDownloadAttachments", "settings.behavior.autoDownloadAttachmentsDesc", "autoDownloadAttachments", false), .Big)]
+    let remind = formed(toggle(d, "settings.behavior.attachmentReminder", "settings.behavior.attachmentReminderDesc", "attachmentReminder", true), .Big)
+    items.push(if premium(d) { remind } else { Item { control: .Locked { label: t(d, "common.premium") }, set: "", ..remind } })
+    // The text recognition of today is the system's, and only macOS and Windows have one.
+    items.push(Item { off: true, more_help: t(d, "settings.behavior.previewTextRecognitionUnavailable"), control: .Switch { on: false }, ..formed(toggle(d, "settings.behavior.previewTextRecognition", "settings.behavior.previewTextRecognitionDesc", "previewTextRecognition", false), .Big) })
+    Card { title: t(d, "email.original.attachments"), icon: looks.ICON_PAPERCLIP.clone(), ..card("attachments", items) }
+}
+
+fn compose_card(d: frame.Desk) -> Card {
+    let mode = Item { id: "settings.behavior.composeOpen.title", control: .Segments { of: opts(d, [("app", "settings.behavior.composeOpen.app"), ("window", "settings.behavior.composeOpen.window")]), chosen: read_text(d, "composeOpenMode", "app") }, set: "composeOpenMode", form: .Bare }
+    Card {
+        title: t(d, "settings.behavior.composeOpen.title"), icon: looks.ICON_PEN_SQUARE.clone(), intro: t(d, "settings.behavior.composeOpen.description"), also: "settings.behavior.composeOpen.title"
+        more: [gap(16.0), push(Btn { disabled: d.pref("composeContextSplit").is_null(), ..btn("compose.reset", t(d, "settings.behavior.composeOpen.resetLayout")) })]
+        ..card("compose", [mode])
+    }
+}
+
+fn read_card(d: frame.Desk) -> Card {
+    let mode = read_text(d, "markAsReadMode", "delay")
+    let n = read_num(d, "markAsReadDelay", 3.0)
+    let whole = n.to_i64()
+    let how = formed(select(d, "settings.behavior.markEmailsRead", "markAsReadMode", "delay", opts(d, [("delay", "settings.behavior.afterShortDelay"), ("auto", "settings.behavior.immediatelyWhenOpened"), ("manual", "settings.behavior.manuallyOnly")])), .Stacked)
+    let note = match mode { "delay" => d.words.tv("settings.behavior.emailsMarkedReadAfterSeconds", [("markAsReadDelay", .Count(whole))]), "auto" => t(d, "settings.behavior.emailsMarkedReadInstantlyWhen"), _ => t(d, "settings.behavior.useMarkReadButtonMark") }
+    let items: Vec<Item> = [Item { note, ..how }]
+    if mode == "delay" {
+        items.push(slide(d, "settings.behavior.delayBeforeMarkingRead", d.words.tv("common.secondCount", [("count", .Count(whole))]), "markAsReadDelay", n, 1.0, 10.0, 1.0, [t(d, "settings.behavior.secs1"), t(d, "settings.behavior.secs5"), t(d, "settings.behavior.secs10")]))
+    }
+    Card { title: t(d, "settings.behavior.markRead"), icon: looks.ICON_EYE.clone(), intro: t(d, "settings.behavior.chooseWhenOpenedEmailsMarked"), gap: 16.0, ..card("read", items) }
+}
+
+fn swipe_card(d: frame.Desk) -> Card {
+    let items: Vec<Item> = [formed(toggle(d, "settings.behavior.swipe.enabled", "settings.behavior.swipe.enabledDesc", "trackpadSwipeEnabled", true), .Big)]
+    if read_bool(d, "trackpadSwipeEnabled", true) {
+        for (label, key, first) in [("settings.behavior.swipe.left", "swipeLeftAction", "archive"), ("settings.behavior.swipe.right", "swipeRightAction", "toggleRead")] {
+            let of: Vec<Opt> = []
+            for i in 0..SWIPES.len() { of.push(opt(SWIPES[i].0, t(d, SWIPES[i].1))) }
+            items.push(formed(select(d, label, key, first, of), .Stacked))
+        }
+    }
+    Card { title: t(d, "settings.behavior.swipe.title"), icon: looks.ICON_MOVE_HORIZONTAL.clone(), also: "settings.behavior.swipe.title", gap: 16.0, ..card("swipe", items) }
+}
+
+fn deleting_card(d: frame.Desk) -> Card {
+    let c = d.c
+    let everywhere = read_text(d, "deleteAction", "trash") == "everywhere"
+    let action = select(d, "settings.behavior.deleteAction", "deleteAction", "trash", opts(d, [("trash", "settings.backup.abd.setup.howTrash"), ("everywhere", "rowMenu.deleteEverywhere")]))
+    let asks_first = read_bool(d, "confirmBeforeDelete", true)
+    let asks_all = read_bool(d, "confirmDeleteEverywhere", true)
+    let items: Vec<Item> = [
+        Item { note: t(d, if everywhere { "settings.behavior.deleteActionEverywhereHint" } else { "custody.deleteMovesToTrashOrGone" }), ..formed(action, .Stacked) },
+        Item { note: t(d, if asks_first { "settings.behavior.confirmDeleteAskHint" } else { "settings.behavior.confirmDeleteSkipHint" }), ..asks(d, "settings.behavior.confirmBeforeDelete", "confirmBeforeDelete") },
+        Item { note: if asks_all { "" } else { t(d, "settings.behavior.confirmDeleteEverywhereSkipHint") }, ..asks(d, "settings.behavior.confirmDeleteEverywhere", "confirmDeleteEverywhere") },
+    ]
+    let after = read_text(d, "afterDeleteSelect", "none")
+    let of: Vec<Opt> = []
+    let hint = ""
+    for i in 0..AFTERS.len() { of.push(opt(AFTERS[i].0, t(d, AFTERS[i].1))); if AFTERS[i].0 == after { hint = t(d, AFTERS[i].2) } }
+    let more: Vec<Bit> = [gap(24.0), words_of(t(d, "settings.behavior.chooseWhatOpensAfterDelete"), 14.0, 20.0, c.muted), gap(16.0), set(Item { note: hint, ..formed(select(d, "settings.behavior.whenAnEmailIsDeleted", "afterDeleteSelect", "none", of), .Stacked) })]
+    if after != "none" && d.accounts.len() > 1 { more.push(set(formed(toggle(d, "settings.behavior.afterDeleteSameAccount", "settings.behavior.afterDeleteSameAccountDesc", "afterDeleteSameAccount", false), .Beside))) }
+    more.push(gap(8.0))
+    let shown: Vec<Bit> = if after == "none" { [row_of(Lay { gap: 6.0 }, [col_of(Lay { w: .Hug }, [gap(2.0), sign(looks.ICON_FILE_TEXT, 15.0, c.muted)]), hug(t(d, "viewer.selectEmailRead"), 12.0, 18.0, looks.REGULAR, c.ink)])] } else {
+        [Bit.Text { text: "MeatPad", size: 12.0, line: 18.0, face: looks.SEMIBOLD, rgb: c.ink, fit: .Fill }, words_of(t(d, "preview.row2.subject"), 12.0, 18.0, c.muted)]
+    }
+    let box: Vec<Bit> = [words_of(t(d, "settings.preview.example"), 11.0, 16.5, c.muted), gap(6.0)]
+    for one in shown { box.push(one.clone()) }
+    if after == "none" { box.push(gap(18.0)) }
+    more.push(col_of(Lay { pad: sides(10.0, 12.0), edge: .Some(c.line), bg: .Some(c.surface), radius: 8.0 }, box))
+    Card { title: t(d, "settings.behavior.deleting"), icon: looks.ICON_TRASH_2.clone(), gap: 24.0, more, ..card("deleting", items) }
+}
+
+fn period_words(d: frame.Desk, days: f64) -> str {
+    t(d, if days < 60.0 { "settings.behavior.month1" } else if days < 90.0 { "settings.behavior.months2" } else if days < 180.0 { "settings.behavior.months3" } else if days < 365.0 { "settings.behavior.months6" } else { "settings.behavior.year1" })
+}
+fn search_card(d: frame.Desk) -> Card {
+    let (limit, days, top) = (read_num(d, "searchHistoryLimit", 20.0), read_num(d, "filterHistoryPeriodDays", 30.0), read_num(d, "topFiltersLimit", 20.0))
+    let items: Vec<Item> = [
+        slide(d, "settings.behavior.searchHistoryLimit", d.words.tv("settings.behavior.searchesCount", [("count", .Count(limit.to_i64()))]), "searchHistoryLimit", limit, 20.0, 500.0, 10.0, ["20", "250", "500"]),
+        slide(d, "settings.behavior.popularFiltersPeriod", period_words(d, days), "filterHistoryPeriodDays", days, 30.0, 365.0, 30.0, [t(d, "settings.behavior.month1"), t(d, "settings.behavior.months6"), t(d, "settings.behavior.year1")]),
+        slide(d, "settings.behavior.numberPopularFiltersShow", d.words.tv("settings.behavior.filtersCount", [("count", .Count(top.to_i64()))]), "topFiltersLimit", top, 5.0, 50.0, 5.0, ["5", "25", "50"]),
+    ]
+    let more: Vec<Bit> = []
+    let searches = d.pref("searchHistory").len()
+    let uses = filter_uses(d)
+    for (id, icon, label, count, n) in [("clearSearch", looks.ICON_CLOCK, "settings.behavior.searchHistory", "settings.behavior.savedSearches", searches), ("clearFilters", looks.ICON_FILTER, "settings.behavior.filterHistory", "settings.behavior.filterUsesTracked", uses)] {
+        more.push(gap(16.0))
+        let copy: Vec<Bit> = [words_of(t(d, label), 14.0, 20.0, d.c.ink), words_of(d.words.tv(count, [("count", .Count(n.to_i64()))]), 12.0, 16.0, d.c.muted)]
+        more.push(row_of(Lay { gap: 8.0, pad: same(12.0), align: .Center, bg: .Some(d.c.bg), radius: 8.0, id: label.clone() }, [sign(icon, 14.0, d.c.muted), col_of(Lay {}, copy), push(Btn { on_page: true, disabled: n == 0, ..btn(id, t(d, "common.clear"), .Ghost) })]))
+    }
+    Card { title: t(d, "settings.behavior.search"), icon: looks.ICON_SEARCH.clone(), intro: t(d, "settings.behavior.configureSearchBehaviorHistorySettings"), also: "settings.behavior.search", gap: 16.0, more, ..card("search", items) }
+}
+/// Today keeps a list of uses; an older file a table of them.
+fn filter_uses(d: frame.Desk) -> u64 {
+    let v = d.pref("filterUsageHistory")
+    if v is .Object { keys, .. } { keys.len() } else { v.len() }
+}
+
+fn State.behavior_page(s: State, d: frame.Desk) -> Page {
+    let cards: Vec<Card> = [s.mail_app_card(d)]
+    if !d.mac { cards.push(card("tray", [formed(toggle(d, "settings.behavior.closeToTray", "settings.behavior.closeToTrayDesc", "closeToTray", false), .Beside)])) }
+    cards.push(sync_card(d))
+    cards.push(attachments_card(d))
+    cards.push(compose_card(d))
+    cards.push(Card { title: t(d, "settings.behavior.sending"), icon: looks.ICON_SEND_HORIZONTAL.clone(), intro: t(d, "settings.behavior.configureSendBehaviorUndoOptions"), ..card("sending", [formed(send_delay(d), .BigStacked)]) })
+    cards.push(read_card(d))
+    cards.push(swipe_card(d))
+    cards.push(deleting_card(d))
+    cards.push(tips_card(d))
+    if d.mac || std.os.windows() {
+        let track = read_text(d, "updateTrack", "stable")
+        let choice = Item { form: .Stacked, note: t(d, if track == "nightly" { "settings.behavior.updateTrackNightlyHint" } else { "settings.behavior.updateTrackStableHint" }), ..select(d, "settings.behavior.updateTrackLabel", "updateTrack", "stable", opts(d, [("stable", "settings.behavior.updateTrackStable"), ("nightly", "settings.behavior.updateTrackNightly")])) }
+        let more: Vec<Bit> = [
+            row_of(Lay { gap: 8.0, align: .Center }, [sign(looks.ICON_DOWNLOAD, 18.0, d.c.accent), Bit.Text { text: t(d, "settings.behavior.updateTrackTitle"), size: 16.0, line: 24.0, face: looks.SEMIBOLD, rgb: d.c.ink, fit: .Fill }]), gap(16.0)
+            words_of(t(d, "settings.behavior.updateTrackDescription"), 14.0, 20.0, d.c.muted), gap(16.0)
+            set(choice), gap(16.0)
+            row_of(Lay { id: "settings.behavior.updateTrackCheckNow" }, [push(btn("updates.now", t(d, "settings.behavior.updateTrackCheckNow"), .Ghost))])
+        ]
+        cards.push(Card { more, also: "settings.behavior.updateTrackTitle", ..card("updates") })
+    }
+    cards.push(search_card(d))
+    Page { cards }
+}
+
+/// Ask first, or not, over a stored bool.
+fn asks(d: frame.Desk, label: str, path: str) -> Item {
+    let of = opts(d, [("true", "settings.behavior.confirmDeleteAsk"), ("false", "settings.behavior.confirmDeleteSkip")])
+    Item { id: label.clone(), label: t(d, label), control: .Select { of, chosen: "${read_bool(d, path, true)}" }, set: path.clone(), form: .Stacked }
+}

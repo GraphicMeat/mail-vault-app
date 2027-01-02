@@ -1,0 +1,195 @@
+/// The table of a checked backup, folder by folder, the last runs, and an account's card without Premium.
+namespace storage
+
+struct Leaf { f: std.json.Value, depth: u64, open: bool, kids: bool }
+fn leaves(of: [std.json.Value], depth: u64, open: bool, folds: [str], mut out: Vec<Leaf>) {
+    for f in of {
+        let kids = items(at(f, "children"))
+        // Folders of the first step begin open while they are few; a press turns either around.
+        let shows = (open && depth == 0) != one_of(text_of(f, "path"), folds)
+        out.push(Leaf { f: f.clone(), depth, open: shows, kids: kids.len() > 0 })
+        if shows && kids.len() > 0 { leaves(kids, depth + 1, open, folds, mut out) }
+    }
+}
+fn column_name(d: frame.Desk, i: u64, vault: bool) -> str { d.words.t(if i == 0 { "common.folder" } else if i == 1 { "settings.backup.verify.server" } else if i == 2 && vault { "settings.backup.status.vault" } else { "settings.backup.status.folder" }) }
+/// As wide as a browser's table makes them: what each needs, and the rest shared out by that.
+fn columns(mut v: ui.View<Msg>, d: frame.Desk, rows: [Leaf], vault: bool, folder: bool) -> Vec<f32> {
+    let n = 2u64 + (if vault { 1u64 } else { 0 }) + if folder { 1u64 } else { 0 }
+    let out: Vec<f32> = []
+    let sum: f32 = 0.0
+    for i in 0..n {
+        let most = v.measure_text(column_name(d, i, vault), ui.Font { face: looks.MEDIUM, explicit_face: true, size_pt: 12.0 }) + 16.0
+        for r in rows {
+            let own = if i == 0 { v.measure_text(folder_label(r.f), ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 12.0 }) + 24.0 + 16.0 * r.depth.to_f32() } else { 0.0 }
+            most = most.max(own)
+        }
+        out.push(most); sum += most
+    }
+    let more = inner_w(d) - 2.0 - sum
+    let end: Vec<f32> = []
+    for x in out { end.push(x + more * x / sum) }
+    end
+}
+fn leaf_row(mut v: ui.View<Msg>, d: frame.Desk, id: str, i: u64, r: Leaf, wides: [f32], vault: bool, folder: bool) {
+    let c = d.c
+    let f = r.f
+    let bare = num_of(f, "server_count") == 0.0 && num_of(f, "app_count") == 0.0 && r.kids
+    let style = v.style(ui.Style { hover_bg: looks.paint(looks.mix(c.bg, c.hover, 50)) })
+    v.col_at("leaf", i, ui.Box { style }) { mut v =>
+        v.row("row", ui.Box { h: looks.pt(24.0) }) { mut v =>
+            v.row("name", ui.Box { w: looks.pt(wides[0]), h: .Fill, align: .Center, pad: ui.Insets { left: 16.0 * r.depth.to_f32(), right: 8.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+                if r.kids {
+                    v.row("fold", ui.Box { w: looks.pt(12.0), h: looks.pt(14.0), align: .Center }) { mut v => looks.icon(mut v, "icon", if r.open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 10.0, c.muted) }
+                    v.describe_label(folder_label(f)); v.describe(if r.open { ui.EXPANDED } else { 0 }, "")
+                    v.on_click(.Sched(.Fold { account: id.clone(), path: text_of(f, "path") }))
+                } else { v.rect("room", ui.Box { w: looks.pt(16.0) }) }
+                line(mut v, "text", folder_label(f), if bare { c.muted } else { c.ink }, 12.0, looks.REGULAR, .Fill)
+            }
+            if !bare {
+                count_cell(mut v, c, 1, wides[1], [(count_text(d, num_of(f, "server_count")), c.ink)])
+                let at_col = 2u64
+                if vault { count_cell(mut v, c, at_col, wides[at_col], holds(d, f, "app_have", "app_count")); at_col += 1 }
+                if folder { count_cell(mut v, c, at_col, wides[at_col], holds(d, f, "external_have", "external_count")) }
+            }
+        }
+        rule_line(mut v, c, "line")
+    }
+}
+fn count_cell(mut v: ui.View<Msg>, _c: looks.Colors, i: u64, w: f32, of: [(str, u32)]) {
+    v.row_at("count", i, ui.Box { w: looks.pt(w), h: .Fill, align: .Center, justify: .End, pad: sides(8.0, 0.0) }) { mut v => for j in 0..of.len() { let (text, rgb) = of[j]; line(mut v, "part $j", text, rgb, 12.0, looks.REGULAR_TAB) } }
+}
+/// How many of the server's emails a place holds, and what it keeps beyond them.
+fn holds(d: frame.Desk, f: std.json.Value, have: str, held: str) -> Vec<(str, u32)> {
+    let (a, b, server) = (num_of(f, have), num_of(f, held), num_of(f, "server_count"))
+    let out: Vec<(str, u32)> = []
+    if server > 0.0 { out.push((count_text(d, a), if a >= server { d.c.ink } else { d.c.warning })) }
+    if b > a { out.push((" +", d.c.muted)); out.push((count_text(d, b - a), d.c.muted)) }
+    if out.is_empty() { out.push(("0", d.c.muted)) }
+    out
+}
+
+fn history(mut v: ui.View<Msg>, d: frame.Desk, id: str) {
+    let c = d.c
+    let w = d.words
+    let of = items(at(d.pref("backupHistory"), id))
+    v.col("history", ui.Box { gap: 12.0 }) { mut v =>
+        rule_line(mut v, c, "line")
+        v.col("of", ui.Box { gap: 8.0 }) { mut v =>
+            line(mut v, "title", w.t("settings.backup.account.recentBackups"), c.muted, 12.0)
+            if of.is_empty() { line(mut v, "none", w.t("settings.backup.account.noBackupHistoryYet"), c.muted, 12.0) }
+            if of.len() > 0 { v.col("rows", ui.Box { gap: 6.0 }) { mut v =>
+                for i in 0..std.num.min(of.len(), 5) {
+                    let e = of[i]
+                    let good = is(e, "success")
+                    let part = good && at(e, "externalCopyOk").as_bool() == .Some(false)
+                    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), pad: ui.Insets.all(8.0) })
+                    v.row_at("run", i, ui.Box { justify: .SpaceBetween, align: .Center, style }) { mut v =>
+                        v.row("when", ui.Box { w: looks.pt(144.0) }) { mut v => line(mut v, "text", stamp(d, at(e, "timestamp")), c.muted, 12.0) }
+                        v.row("count", ui.Box { w: looks.pt(96.0) }) { mut v => line(mut v, "text", w.tv("common.emailCount", [("count", .Count(int_of(e, "emailsBackedUp")))]), c.ink, 12.0) }
+                        v.row("time", ui.Box { w: looks.pt(80.0) }) { mut v => line(mut v, "text", lasted(d, num_of(e, "durationSecs")), c.muted, 12.0) }
+                        let (icon, text, rgb) = if part { (looks.ICON_ALERT_CIRCLE, w.t("settings.backup.account.partial"), c.warning) } else if good { (looks.ICON_CHECK_CIRCLE_2, w.t("settings.backup.account.success"), c.success) } else { (looks.ICON_X_CIRCLE, if text_of(e, "error") != "" { first_of(text_of(e, "error"), 30) } else { w.t("settings.migration.failed") }, c.danger) }
+                        v.row("end", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v => looks.icon(mut v, "icon", icon, 12.0, rgb); line(mut v, "text", text, rgb, 12.0) }
+                        let tip = if part { if text_of(e, "externalCopyError") != "" { told(d, text_of(e, "externalCopyError")) } else { w.t("settings.backup.account.externalFailed") } } else { text_of(e, "error") }
+                        if tip != "" { v.describe_label(tip) }
+                    }
+                }
+            } }
+        }
+    }
+}
+fn first_of(text: str, n: u64) -> str { let i = 0u64; let left = n; while i < text.len() && left > 0 { i += std.text.decode_char(text, i).len; left -= 1 }; text[..i].clone() }
+fn lasted(d: frame.Desk, secs: f64) -> str {
+    if secs < 1.0 { return "< 1s" }
+    if secs < 60.0 { return "${secs.round().to_i64()}s" }
+    let (m, rest) = ((secs / 60.0).floor(), (secs - (secs / 60.0).floor() * 60.0).round().to_i64())
+    if rest > 0 { d.words.tv("settings.backup.account.mS", [("m", .Text("${m.to_i64()}")), ("s", .Text("$rest"))]) } else { d.words.tv("settings.backup.account.m", [("m", .Text("${m.to_i64()}"))]) }
+}
+
+// ---- Without Premium ----
+
+/// The card's state, hardly to be read, under what Premium is.
+fn locked_state(mut v: ui.View<Msg>, s: State, d: frame.Desk, a: frame.Account) {
+    let w = d.words
+    let c = d.c
+    v.stack("locked", ui.Box { align: .Center, justify: .Center }) { mut v =>
+        let faint = d.clone()
+        faint.c = faded(c)
+        v.col("under", ui.Box {}) { mut v => account_state(mut v, s, faint, a, true) }
+        v.decorative()
+        let cover = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface, 0.6) })
+        v.col("over", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 12.0, style: cover }) { mut v =>
+            let ring = v.style(ui.Style { radius: 24.0, bg: looks.paint(c.tint), border_w: 1.0, border: looks.paint(looks.mix(c.tint, c.ring, 30)) })
+            v.row("disc", ui.Box { w: looks.pt(48.0), h: looks.pt(48.0), align: .Center, justify: .Center, style: ring }) { mut v => looks.icon(mut v, "icon", looks.ICON_CLOCK, 20.0, c.accent) }
+            v.col("text", ui.Box { w: .Hug, align: .Center }) { mut v =>
+                line(mut v, "title", w.t("common.premiumFeature"), c.ink, 14.0, looks.SEMIBOLD)
+                space(mut v, "gap", 4.0)
+                v.col("what", ui.Box { w: looks.pt(280.0) }) { mut v => centered(mut v, "text", w.t("settings.backup.account.scheduleAutomaticBackupsKeepEmails"), c.muted, 12.0) }
+                space(mut v, "gap2", 4.0)
+                line(mut v, "price", price(d), c.muted, 12.0)
+            }
+            small12(mut v, c, "upgrade", w.t("common.upgrade"), .Primary, c.surface, .Sched(.Upgrade))
+        }
+        // Nothing under it can be pressed.
+        v.on_input_masked(ui.InputMask.of(.Down)) { move _e => .Take }
+    }
+}
+fn centered(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32) {
+    controls.text_block(mut v, key, text, rgb, size, high_of(size), looks.REGULAR, .Center)
+}
+/// These colors as they look at three tenths ; six tenths of the card lie over them.
+fn faded(c: looks.Colors) -> looks.Colors {
+    let out = c.clone()
+    let g = c.surface
+    out.ink = looks.mix(g, c.ink, 30); out.muted = looks.mix(g, c.muted, 30); out.accent = looks.mix(g, c.accent, 30); out.line = looks.mix(g, c.line, 30); out.bg = looks.mix(g, c.bg, 30)
+    out.ring = looks.mix(g, c.ring, 30); out.fill = looks.mix(g, c.fill, 30); out.hover = looks.mix(g, c.hover, 30); out.strong = looks.mix(g, c.strong, 30)
+    out.success = looks.mix(g, c.success, 30); out.warning = looks.mix(g, c.warning, 30); out.danger = looks.mix(g, c.danger, 30)
+    out.success_tint = looks.mix(g, c.success_tint, 30); out.warning_tint = looks.mix(g, c.warning_tint, 30); out.danger_tint = looks.mix(g, c.danger_tint, 30)
+    out
+}
+/// The copies that the app has shown or cached and the vault does not hold. It never says "all in your vault" when it
+/// cannot know: a floor, an unknown count, a vault out of reach and a download mode that keeps no copies each say so.
+fn gap_row(mut v: ui.View<Msg>, s: State, d: frame.Desk, a: frame.Account) {
+    let c = d.c
+    let w = d.words
+    let card = s.card_of(a.id)
+    let g = card.gap
+    let no_copies = by_design(card)
+    let months = int_of(at(card.policy, "fetch"), "recentWindowMonths")
+    let known_count = at(g.count, "count").as_f64()
+    let n = known_count ?? 0.0
+    let away = at(g.count, "vaultReachable").as_bool() == .Some(false)
+    let part = is(g.count, "partial")
+    let graph = text_of(known(s, a.id), "oauth2Transport") == "graph"
+    let asked = g.count.is_object()
+    let busy = running_account(s) == a.id || place_in(waiting(s), a.id) is .Some(_)
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), pad: ui.Insets.all(12.0) })
+    v.col("gap-row", ui.Box { gap: 6.0, style }) { mut v =>
+        para(mut v, "title", w.t("settings.backup.vaultGap.title"), c.ink, 14.0, looks.MEDIUM)
+        para(mut v, "hint", if months > 0 { w.tv("settings.backup.vaultGap.hintRecent", [("count", .Count(months))]) } else { w.t("settings.backup.vaultGap.hint") }, c.muted, 12.0)
+        para(mut v, "all", w.t("settings.backup.vaultGap.backupAll"), c.muted, 12.0)
+        if no_copies { para(mut v, "design", w.t("settings.backup.vaultGap.byDesign"), c.muted, 12.0) }
+        else if g.error != "" { para(mut v, "error", g.error, c.warning, 12.0) }
+        else if !asked { para(mut v, "loading", w.t("settings.daemon.checking"), c.muted, 12.0) }
+        else {
+            if known_count is .Some(_) && (n > 0.0 || away) { para(mut v, "count", w.tv(if part && n > 0.0 { "settings.backup.vaultGap.atLeast" } else { "settings.backup.vaultGap.count" }, [("count", .Count(n.to_i64()))]), c.ink, 14.0, looks.SEMIBOLD) }
+            if known_count is .Some(_) && n == 0.0 && !away && !part { para(mut v, "none", if months > 0 { w.tv("settings.backup.vaultGap.noneRecent", [("count", .Count(months))]) } else { w.t("settings.backup.vaultGap.none") }, c.success, 12.0) }
+            if part && known_count is .Some(_) { para(mut v, "partial", w.t("settings.backup.vaultGap.partial"), c.muted, 12.0) }
+            if known_count is .None || away { para(mut v, "reason", w.t(gap_error(text_of(g.count, "reason"), if away { "errors.E_VAULT_UNAVAILABLE" } else { "settings.backup.vaultGap.countFailed" })), c.warning, 12.0) }
+            if graph && n > 0.0 { para(mut v, "graph", w.t("errors.E_VAULT_GAP_GRAPH"), c.muted, 12.0) }
+        }
+        if g.running {
+            v.col("progress", ui.Box { gap: 4.0 }) { mut v =>
+                let f = g.frame
+                para(mut v, "text", if g.joined { w.t("settings.backup.vaultGap.joined") } else if f.is_object() { w.tv("settings.backup.vaultGap.progress", [("folder", .Text(decode_utf7(text_of(f, "folder")))), ("done", .Text("${int_of(f, "completed_folders")}")), ("total", .Text("${int_of(f, "total_folders")}")), ("saved", .Text("${int_of(f, "completed_emails")}"))]) } else { w.t("settings.migration.starting") }, c.muted, 12.0)
+                count_bar(mut v, c, "bar", num_of(f, "completed_folders"), num_of(f, "total_folders"), inner_w(d) - 24.0, c.ring, 4.0)
+            }
+        }
+        if g.failed > 0 { says(mut v, c, "failed", w.tv("settings.backup.vaultGap.failed", [("count", .Count(g.failed))]), .Warn, 12.0, 0.0) }
+        if g.end_error != "" { says(mut v, c, "end", g.end_error, .Warn, 12.0, 0.0) }
+        v.row("do", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0 } }) { mut v =>
+            small12(mut v, c, "save", w.t("settings.backup.vaultGap.save"), .AccentTint, c.bg, .Sched(.GapSave { account: a.id.clone() }), g.running || busy || no_copies || graph || away || n <= 0.0, g.running)
+            if g.running && !g.joined { quiet_btn(mut v, c, "cancel", w.t("common.cancel"), c.bg, .Sched(.GapStop { account: a.id.clone() }), false, 28.0, 12.0) }
+        }
+    }
+    space(mut v, "under-gap", 12.0)
+}

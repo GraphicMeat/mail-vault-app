@@ -1,0 +1,279 @@
+/// Folder names, colors, initials, the account order and its group sections.
+namespace sidebar
+
+// ---- Names ----
+
+const B64: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+,"
+
+priv fn push_rune(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 { out.push_byte(c.to_u8()) }
+    else if c < 0x800 { out.push_byte((0xC0 + c / 64).to_u8()); out.push_byte((0x80 + c % 64).to_u8()) }
+    else if c < 0x10000 {
+        out.push_byte((0xE0 + c / 4096).to_u8()); out.push_byte((0x80 + c / 64 % 64).to_u8()); out.push_byte((0x80 + c % 64).to_u8())
+    } else {
+        out.push_byte((0xF0 + c / 262144).to_u8()); out.push_byte((0x80 + c / 4096 % 64).to_u8())
+        out.push_byte((0x80 + c / 64 % 64).to_u8()); out.push_byte((0x80 + c % 64).to_u8())
+    }
+}
+
+priv fn b64_of(c: u8) -> Option<u32> {
+    for i in 0..B64.len() { if B64.byte(i) == c { return .Some(i.to_u32()) } }
+    .None
+}
+
+/// One shift run of modified UTF-7 (between `&` and `-`); `.None` when it is not one.
+priv fn decode_run(run: str, mut out: std.bytes.Bytes) -> bool {
+    if run.is_empty() { out.push_byte('&'); return true }
+    if run.len() % 4 == 1 { return false }
+    let units: Vec<u32> = []
+    let held: u32 = 0
+    let bits: u32 = 0
+    let bytes: Vec<u32> = []
+    for i in 0..run.len() {
+        let .Some(v) = b64_of(run.byte(i)) else { return false }
+        held = (held % 4096) * 64 + v
+        bits += 6
+        if bits >= 8 {
+            bits -= 8
+            bytes.push(held / (1u32 << bits) % 256)
+        }
+    }
+    if bytes.is_empty() || bytes.len() % 2 != 0 { return false }
+    for i in 0..bytes.len() / 2 { units.push(bytes[i * 2] * 256 + bytes[i * 2 + 1]) }
+    let i: u64 = 0
+    while i < units.len() {
+        let u = units[i]
+        if u >= 0xD800 && u < 0xDC00 && i + 1 < units.len() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000 {
+            push_rune(mut out, 0x10000 + (u - 0xD800) * 1024 + (units[i + 1] - 0xDC00))
+            i += 2
+        } else {
+            if u >= 0xD800 && u < 0xE000 { return false }
+            push_rune(mut out, u)
+            i += 1
+        }
+    }
+    true
+}
+
+/// IMAP's modified UTF-7 back to text; anything that is not a valid run stays as it is.
+pub fn decode_utf7(value: str) -> str {
+    if !value.contains("&") { return value.clone() }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < value.len() {
+        if value.byte(i) == '&' {
+            let end = i + 1
+            while end < value.len() && value.byte(end) != '-' && value.byte(end) != '&' { end += 1 }
+            if end < value.len() && value.byte(end) == '-' {
+                let mark = std.bytes.Bytes.new()
+                if value.is_char_boundary(i + 1) && decode_run(value[i + 1..end].clone(), mut mark) {
+                    out.push_bytes(mark.view_of())
+                    i = end + 1
+                    continue
+                }
+            }
+        }
+        out.push_byte(value.byte(i))
+        i += 1
+    }
+    try { out.to_str()? } catch { _ => { value.clone() } }
+}
+
+priv fn flush_run(mut units: Vec<u32>, mut out: str) {
+    if units.is_empty() { return }
+    out.push("&")
+    let held: u32 = 0
+    let bits: u32 = 0
+    for u in units {
+        for byte in [u / 256, u % 256] {
+            held = (held % 4096) * 256 + byte
+            bits += 8
+            while bits >= 6 {
+                bits -= 6
+                let at = (held / (1u32 << bits) % 64).to_u64()
+                out.push(B64[at..at + 1])
+            }
+        }
+    }
+    if bits > 0 {
+        let at = (held * (1u32 << (6 - bits)) % 64).to_u64()
+        out.push(B64[at..at + 1])
+    }
+    out.push("-")
+    units.clear()
+}
+
+/// A typed name as the server wants it (RFC 3501 5.1.3).
+pub fn encode_utf7(value: str) -> str {
+    let out = ""
+    let run: Vec<u32> = []
+    for ch in value.chars() {
+        let u: u32 = ch
+        if u >= 0x20 && u <= 0x7e {
+            flush_run(mut run, mut out)
+            if u == 0x26 { out.push("&-") } else { out.push_byte(u.to_u8()) }
+        } else if u >= 0x10000 {
+            run.push(0xD800 + (u - 0x10000) / 1024)
+            run.push(0xDC00 + (u - 0x10000) % 1024)
+        } else { run.push(u) }
+    }
+    flush_run(mut run, mut out)
+    out
+}
+
+/// What a folder's row says: decoded, without the `INBOX.` that some servers put on every folder.
+pub fn label(name: str) -> str {
+    if std.text.ascii_lower_str(name).starts_with("inbox.") { return decode_utf7(name[6..name.len()].clone()) }
+    decode_utf7(name)
+}
+
+// ---- Icons and colors ----
+
+/// The role a mailbox's glyph and color come from.
+priv fn role_of(m: Mailbox) -> str {
+    for use in [m.role.clone(), m.path.clone()] {
+        match use {
+            "INBOX" | "\\Inbox" => { return "inbox" }
+            "\\Sent" => { return "sent" }
+            "\\Drafts" => { return "drafts" }
+            "\\Trash" => { return "trash" }
+            "\\Junk" => { return "junk" }
+            "\\Starred" => { return "starred" }
+            "\\Important" => { return "important" }
+            "\\Archive" | "\\All" => { return "archive" }
+            _ => {}
+        }
+    }
+    "folder"
+}
+
+pub fn folder_icon(m: Mailbox) -> str {
+    if m.local { return looks.ICON_HARD_DRIVE }
+    match role_of(m) {
+        "inbox" => looks.ICON_INBOX, "sent" => looks.ICON_SEND, "drafts" => looks.ICON_FILE
+        "trash" | "junk" => looks.ICON_TRASH_2, "starred" => looks.ICON_STAR, "important" => looks.ICON_ALERT_CIRCLE
+        "archive" => looks.ICON_ARCHIVE, _ => looks.ICON_FOLDER
+    }
+}
+
+/// The icon's own color; a color the person chose wins.
+pub fn folder_color(m: Mailbox) -> u32 {
+    if m.local { return 0x22c55e }
+    match role_of(m) {
+        "inbox" => 0x3b82f6, "sent" => 0x0ea5e9, "drafts" => 0xd946ef, "trash" => 0xef4444, "junk" => 0xf59e0b
+        "starred" => 0xeab308, "important" => 0xf97316, "archive" => 0x8b5cf6, _ => 0x14b8a6
+    }
+}
+
+/// The colors a folder's icon can be given.
+pub const PALETTE: [u32; 11] = [0x3b82f6, 0x0ea5e9, 0x14b8a6, 0x22c55e, 0xeab308, 0xf97316, 0xef4444, 0xec4899, 0xa855f7, 0x6366f1, 0x64748b]
+
+/// `#rrggbb` as a number.
+pub fn hex_color(text: str) -> Option<u32> {
+    if text.len() != 7 || text.byte(0) != '#' { return .None }
+    let out: u32 = 0
+    for i in 1..7 {
+        let c = text.byte(i)
+        let d = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 }
+        else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { return .None }
+        out = out * 16 + d.to_u32()
+    }
+    .Some(out)
+}
+pub fn color_hex(rgb: u32) -> str {
+    let DIGITS: str = "0123456789abcdef"
+    let out = "#"
+    for i in 0..6 {
+        let at = (rgb / (1u32 << (20 - i.to_u32() * 4)) % 16).to_u64()
+        out.push(DIGITS[at..at + 1])
+    }
+    out
+}
+
+const HASHED: [u32; 8] = [0x8b5cf6, 0xec4899, 0x14b8a6, 0x06b6d4, 0x84cc16, 0x64748b, 0xd946ef, 0xf43f5e]
+
+/// The color of an account or group nobody colored: the app's 32 bit string hash.
+@overflow(wrap)
+pub fn hash_color(key: str) -> u32 {
+    let hash: u32 = 0
+    for ch in key.chars() {
+        let u: u32 = ch
+        // Code units, as JavaScript's charCodeAt.
+        if u >= 0x10000 {
+            hash = hash * 31 + (0xD800 + (u - 0x10000) / 1024)
+            hash = hash * 31 + (0xDC00 + (u - 0x10000) % 1024)
+        } else { hash = hash * 31 + u }
+    }
+    let positive = if hash >= 0x80000000 { 0 - hash } else { hash }
+    HASHED[(positive % 8).to_u64()]
+}
+
+priv fn upper(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for ch in text.chars() {
+        let u: u32 = ch
+        let big: u32 = if u >= 97 && u <= 122 { u - 32 }
+        else if u >= 0xE0 && u <= 0xFE && u != 0xF7 { u - 32 } else { u }
+        push_rune(mut out, big)
+    }
+    try { out.to_str()? } catch { _ => { text.clone() } }
+}
+priv fn first_char(word: str) -> str {
+    let end: u64 = 1
+    while end < word.len() && !word.is_char_boundary(end) { end += 1 }
+    if word.is_empty() { "" } else { word[0..end].clone() }
+}
+
+/// The letter that stands for a group.
+pub fn first_letter(name: str) -> str { let t = name.trim(); if t.is_empty() { "?" } else { upper(first_char(t)) } }
+
+/// One or two letters for an account's circle.
+pub fn initials(name: str, email: str) -> str {
+    let words: Vec<str> = []
+    for w in name.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    if words.len() >= 2 {
+        let two = first_char(words[0])
+        two.push(first_char(words[1]))
+        return upper(two)
+    }
+    if words.len() == 1 { return upper(first_char(words[0])) }
+    upper(first_char(email))
+}
+
+// ---- Accounts ----
+
+/// The shown accounts as indexes in the person's order.
+pub fn ordered(accounts: Vec<frame.Account>, order: Vec<str>, hidden: Set<str>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let taken: Set<u64> = Set.new()
+    for id in order {
+        for i in 0..accounts.len() {
+            if accounts[i].id == id && taken.insert(i) { if !hidden.contains(id) { out.push(i) } }
+        }
+    }
+    for i in 0..accounts.len() { if !taken.contains(i) && !hidden.contains(accounts[i].id) { out.push(i) } }
+    out
+}
+
+/// Accounts as the sidebar lays them out: ungrouped first, then each group in first seen order. "" is ungrouped.
+pub struct Section { pub name: str, pub of: Vec<u64> }
+pub fn sections(accounts: Vec<frame.Account>, order: Vec<u64>, groups: Map<str, str>) -> Vec<Section> {
+    let loose: Vec<u64> = []
+    let named: Vec<Section> = []
+    for i in order {
+        let name = groups.lookup(accounts[i].id) ?? ""
+        if name.is_empty() { loose.push(i); continue }
+        let found = false
+        for k in 0..named.len() {
+            if named[k].name == name { named[k].of.push(i); found = true; break }
+        }
+        if !found { named.push(Section { name, of: [i] }) }
+    }
+    let out: Vec<Section> = []
+    if !loose.is_empty() || named.is_empty() { out.push(Section { name: "", of: loose }) }
+    for s in move named { out.push(move s) }
+    out
+}
+
+/// The badge: at most "99+".
+pub fn capped(n: u64) -> str { if n > 99 { "99+" } else { "$n" } }

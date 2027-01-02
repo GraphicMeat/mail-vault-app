@@ -1,0 +1,69 @@
+/// The app's CSS keyframes: played once by a button or an answer, or going on while something waits.
+namespace motions
+
+/// A number at `t` (0..1) between its stops `(time, value)`, `ease` from each stop to the next, as in CSS.
+pub fn stops(t: f32, ease: motion.Ease, at: [(f32, f32)]) -> f32 {
+    for i in 1..at.len() {
+        let ((t0, a), (t1, b)) = (at[i - 1], at[i])
+        if t < t1 { return a + (b - a) * motion.ease_at(ease, (t - t0) / (t1 - t0)) }
+    }
+    at[at.len() - 1].1
+}
+
+@derive(Copy, Eq, Show)
+pub enum Beat {
+    /// A card the person clicks past shakes, with a ring in the warning color.
+    Nudge
+    /// A folder that was moved to lights up twice; `opacity` is the light's, in the accent color.
+    FolderFlash
+    /// A bulk job's tick.
+    OpLanded
+    /// The glyph that says where an email is kept, when that changed.
+    CustodyGlyph
+}
+
+pub fn Beat.ms(b: Beat) -> u64 { match b { .Nudge => 500, .FolderFlash => 1000, .OpLanded => 420, .CustodyGlyph => 220 } }
+
+/// How it looks at `t` (0..1) of its time; 1 is how it stays.
+pub fn Beat.pose(b: Beat, t: f32) -> Pose {
+    match b {
+        .Nudge => Pose {
+            x: stops(t, IN_OUT, [(0.0, 0.0), (0.15, -6.0), (0.3, 6.0), (0.45, -4.0), (0.6, 4.0), (0.75, -2.0), (1.0, 0.0)])
+            turn: stops(t, IN_OUT, [(0.0, 0.0), (0.15, -1.0), (0.3, 1.0), (0.45, 0.0), (1.0, 0.0)])
+            ring: stops(t, IN_OUT, [(0.0, 0.0), (0.15, 1.0), (0.6, 1.0), (1.0, 0.0)])
+        }
+        .FolderFlash => Pose { opacity: stops(t, IN_OUT, [(0.0, 0.0), (0.25, 0.35), (0.5, 0.0), (0.75, 0.35), (1.0, 0.0)]) }
+        .OpLanded => Pose { scale: stops(t, ARRIVE, [(0.0, 0.4), (0.55, 1.12), (1.0, 1.0)]), opacity: stops(t, ARRIVE, [(0.0, 0.0), (0.55, 1.0), (1.0, 1.0)]) }
+        .CustodyGlyph => Pose { scale: stops(t, ARRIVE, [(0.0, 0.55), (0.6, 1.08), (1.0, 1.0)]), opacity: stops(t, ARRIVE, [(0.0, 0.0), (0.6, 1.0), (1.0, 1.0)]) }
+    }
+}
+
+/// A beat that plays when asked. With Reduce Motion it is at its end at once.
+@derive(Copy)
+pub struct Once { priv beat: Beat, priv t: Glide }
+
+pub fn once(beat: Beat) -> Once { Once { beat, t: Glide.rest(1.0) } }
+/// Plays it from the start, also while it plays.
+pub fn Once.play(mut o: Once) {
+    o.t = Glide.rest(0.0)
+    o.t.go(1.0, .Tween { ms: o.beat.ms().to_u32(), ease: .Linear })
+}
+pub fn Once.moving(o: Once) -> bool { o.t.moving() }
+pub fn Once.settle(mut o: Once, now: Now) { o.t.settle(now.ns, now.reduced) }
+pub fn Once.pose(o: Once) -> Pose { o.beat.pose(o.t.x) }
+
+// What goes on while something waits. All are functions of the time alone, and with Reduce Motion they
+// keep going slowly: a spinner that stands still looks like a program that hangs.
+
+priv fn cycle(now: Now, ms: u64) -> f32 {
+    let period = if now.reduced { 1_500_000_000 } else { ms * 1_000_000 }
+    ((now.ns % period).to_f64() / period.to_f64()).to_f32()
+}
+/// Degrees of a turning icon: once a second. An arc drawn on a canvas turns without drawing again: `spin`.
+pub fn turn(now: Now) -> f32 { cycle(now, 1000) * 360.0 }
+/// A canvas arc that turns at the same speed by itself, with no help from the program.
+pub fn spin(reduced: bool) -> ui.canvas.Drift { .Spin { rad_per_s: if reduced { motion.TAU / 1.5 } else { motion.TAU } } }
+/// Opacity of a placeholder while it loads (`animate-pulse`).
+pub fn pulse(now: Now) -> f32 { stops(cycle(now, 2000), PULSE, [(0.0, 1.0), (0.5, 0.5), (1.0, 1.0)]) }
+/// The softer one (`animate-pulse-soft`).
+pub fn pulse_soft(now: Now) -> f32 { stops(cycle(now, 2000), IN_OUT, [(0.0, 1.0), (0.5, 0.7), (1.0, 1.0)]) }

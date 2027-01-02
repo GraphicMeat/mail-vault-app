@@ -1,0 +1,318 @@
+/// Customize Sidebar, edited where it is: eyes hide rows, arrows move accounts.
+namespace sidebar
+
+priv fn save_hidden(mut d: frame.Desk, key: str, on: bool) {
+    let now = layout(d).hidden
+    let next: Map<str, bool> = Map.new()
+    now.for_each { k, val => next.insert(k.clone(), val) }
+    next.insert(key.clone(), on)
+    d.set(.Sidebar, "sidebarHidden", std.json.Value.parse(std.json.encode(next)) ?? .Null)
+}
+
+pub fn hide_row(mut d: frame.Desk, key: str) {
+    if key == "footer" { d.set(.Sidebar, "sidebarFooter", .Bool(!layout(d).footer)) }
+    else { save_hidden(mut d, key, !layout(d).hides(key)) }
+}
+
+/// Every account's id in the saved order, hidden ones in their own places.
+priv fn full_order(d: frame.Desk) -> Vec<str> {
+    let none: Set<str> = Set.new()
+    let all = ordered(d.accounts, strings(d.pref("accountOrder")), none)
+    let out: Vec<str> = []
+    for i in all { out.push(d.accounts[i].id.clone()) }
+    out
+}
+
+/// `full` with `id` one step `by` among the shown ones.
+pub fn moved(full: Vec<str>, shown: Vec<str>, id: str, by: i64) -> Vec<str> {
+    let from: Option<u64> = .None
+    for i in 0..shown.len() { if shown[i] == id { from = .Some(i) } }
+    let .Some(at) = from else { return full.clone() }
+    let to = at.to_i64() + by
+    if to < 0 || to >= shown.len().to_i64() { return full.clone() }
+    let order = shown.clone()
+    let other = order[to.to_u64()].clone()
+    order[to.to_u64()] = id.clone()
+    order[at] = other
+    let next: u64 = 0
+    let out: Vec<str> = []
+    for x in full {
+        if shown.contains(x) { out.push(order[next].clone()); next += 1 } else { out.push(x.clone()) }
+    }
+    out
+}
+
+/// `full` with the shown ones in the order `shown`; hidden ones keep their places.
+pub fn reordered(full: Vec<str>, shown: Vec<str>) -> Vec<str> {
+    let next: u64 = 0
+    let out: Vec<str> = []
+    for x in full { if shown.contains(x) { out.push(shown[next].clone()); next += 1 } else { out.push(x.clone()) } }
+    out
+}
+
+priv fn save_order(mut d: frame.Desk, shown: Vec<str>) {
+    let full = full_order(d)
+    let next = reordered(full, shown)
+    if std.json.encode(next) == std.json.encode(full) { return }
+    d.set(.Sidebar, "accountOrder", std.json.Value.parse(std.json.encode(next)) ?? .Null)
+}
+
+/// Every shown account's id, section after section.
+priv fn shown_order(d: frame.Desk) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    for part in account_parts(d) {
+        let ids: Vec<str> = []
+        for i in part.of { ids.push(d.accounts[i].id.clone()) }
+        out.push(ids)
+    }
+    out
+}
+priv fn account_parts(d: frame.Desk) -> Vec<Section> { sections(d.accounts, shown_accounts(d), words_by(d.pref("accountGroups"))) }
+
+/// Moves an account `by` places inside its own section, as far as that goes.
+pub fn move_account(mut d: frame.Desk, id: str, by: i64) {
+    let out: Vec<str> = []
+    for ids in shown_order(d) {
+        let next = ids.clone()
+        for _step in 0..(if by < 0 { 0 - by } else { by }).to_u64() { next = moved(next, next, id, if by < 0 { -1 } else { 1 }) }
+        for x in next { out.push(x.clone()) }
+    }
+    save_order(mut d, out)
+}
+
+/// Moves a whole group `by` places; the accounts without a group stay first.
+pub fn move_group(mut d: frame.Desk, name: str, by: i64) {
+    let parts = account_parts(d)
+    let order = shown_order(d)
+    let first: i64 = if parts.len() > 0 && parts[0].name.is_empty() { 1 } else { 0 }
+    let from: i64 = -1
+    for p in 0..parts.len() { if parts[p].name == name { from = p.to_i64() } }
+    if from < first { return }
+    let to = std.num.max(first, std.num.min(from + by, parts.len().to_i64() - 1))
+    let held = order.remove(from.to_u64()) ?? []
+    try { order.insert(to.to_u64(), held)? } catch { _ => { return } }
+    let out: Vec<str> = []
+    for ids in order { for x in ids { out.push(x.clone()) } }
+    save_order(mut d, out)
+}
+
+// ---- Dragging by the grip ----
+
+const PERSON_H: f32 = 44.0
+const GROUP_H: f32 = 40.0
+
+/// What is dragged, an account by its id or a group by its name, and how far.
+pub struct Dragged { pub what: str, pub group: bool, pub by: f32 }
+
+/// How many places a drag of `by` goes past neighbors of these heights, nearest first: one counts from its middle on.
+pub fn places_past(heights: Vec<f32>, by: f32) -> i64 {
+    let far = if by < 0.0 { 0.0 - by } else { by }
+    let n: i64 = 0
+    let used: f32 = 0.0
+    for h in heights { if far < used + h / 2.0 { break }; used += h; n += 1 }
+    if by < 0.0 { 0 - n } else { n }
+}
+
+/// Where the drag would drop, in places.
+pub fn State.drop_by(s: State, d: frame.Desk) -> i64 {
+    let .Some(held) = s.dragged else { return 0 }
+    let parts = account_parts(d)
+    let heights: Vec<f32> = []
+    if held.group {
+        let at: u64 = 0
+        for p in 0..parts.len() { if parts[p].name == held.what { at = p } }
+        if held.by > 0.0 { for p in at + 1..parts.len() { heights.push(GROUP_H + parts[p].of.len().to_f32() * PERSON_H) } }
+        else { for k in 0..at { let p = at - 1 - k; if !parts[p].name.is_empty() { heights.push(GROUP_H + parts[p].of.len().to_f32() * PERSON_H) } } }
+        return places_past(heights, held.by)
+    }
+    for part in parts {
+        for k in 0..part.of.len() {
+            if d.accounts[part.of[k]].id != held.what { continue }
+            let many = if held.by > 0.0 { part.of.len() - 1 - k } else { k }
+            for _n in 0..many { heights.push(PERSON_H) }
+        }
+    }
+    places_past(heights, held.by)
+}
+
+pub fn State.drag_row(mut s: State, mut d: frame.Desk, what: str, group: bool, by: f32, done: bool) {
+    s.dragged = .Some(Dragged { what: what.clone(), group, by })
+    if !done { return }
+    let places = s.drop_by(d)
+    s.dragged = .None
+    if places == 0 { return }
+    if group { move_group(mut d, what, places) } else { move_account(mut d, what, places) }
+}
+
+/// The grip of a row or of a group's name: dragged, or moved with the arrow keys.
+priv fn grip(mut v: ui.View<Msg>, c: looks.Colors, name: str, what: str, group: bool, x: f32, y: f32, size: f32) {
+    v.col("grip", spot(x, y, 24.0, 28.0)) { mut v =>
+        let style = v.style(ui.Style { radius: 6.0, hover_bg: looks.paint(c.hover) })
+        v.row("hit", ui.Box { w: pt(24.0), h: pt(28.0), align: .Center, justify: .Center, style }) { mut v =>
+            v.describe_label(name)
+            let id = what.clone()
+            v.on_drag { e => match e.kind { .Move => .Some(.DragRow { what: id.clone(), group, by: e.dy, done: false }), .End => .Some(.DragRow { what: id.clone(), group, by: e.dy, done: true }), _ => .None } }
+            for (key, by) in [(ui.KeyIn.Up, -1i64), (.Down, 1i64)] { v.on_key(key, ui.Mods {}, if group { .MoveGroup { name: what.clone(), by } } else { .Move { id: what.clone(), by } }) }
+            looks.icon(mut v, "i", looks.ICON_GRIP_VERTICAL, size, c.muted)
+        }
+    }
+}
+
+/// The line that shows where what is dragged would stand.
+priv fn drop_line(mut v: ui.View<Msg>, c: looks.Colors, y: f32) { block(mut v, "drop", 16.0, y, 223.0, 3.0, c.fill, 1.5) }
+
+// ---- Rows ----
+
+/// One row with an eye. Hidden rows are dim and struck through; shortcuts carry no icon.
+priv fn eye_row(mut v: ui.View<Msg>, d: frame.Desk, ix: u64, icon: str, text: str, key: str, hidden: bool, high: f32) {
+    let c = d.c
+    v.col_at("eye", ix, ui.Box { h: pt(high), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: high - 32.0 } }) { mut v =>
+        v.stack("row", ui.Box { h: pt(32.0) }) { mut v =>
+            let ink = if hidden { looks.mix(c.muted, c.surface, 50) } else { c.muted }
+            let tx: f32 = if icon.is_empty() { 10.0 } else { 32.0 }
+            if !icon.is_empty() { glyph(mut v, "i", icon, 10.0, 9.5, 14.0, ink) }
+            let room: f32 = 197.0 - tx
+            let wide = std.num.min(room, v.measure_text(text, ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 13.0 }))
+            word(mut v, "n", text, tx, 6.5, room, 19.5, 13.0, looks.REGULAR, ink)
+            if hidden { block(mut v, "struck", tx, 17.0, wide, 1.0, ink) }
+            tool(mut v, d, "e", if hidden { looks.ICON_EYE_OFF } else { looks.ICON_EYE }, d.words.tv(if hidden { "sidebar.customize.show" } else { "sidebar.customize.hide" }, [("name", .Text(text.clone()))]), 199.0, 2.0, 28.0, 14.0, ink, .Hide { key: key.clone() })
+        }
+    }
+}
+
+priv fn section(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str, high: f32, y: f32) {
+    v.stack(key, ui.Box { h: pt(high) }) { mut v => word(mut v, "t", text, 20.0, y, 200.0, 18.0, 12.0, looks.SEMIBOLD, d.c.muted) }
+}
+
+/// Two places to choose from, in one bordered box.
+priv fn either(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, labels: [str; 2], second: bool, pick: |bool| -> Msg) {
+    v.col(key, ui.Box { h: pt(45.4), pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 11.4 } }) { mut v =>
+        let frame_style = v.style(ui.Style { radius: 7.0, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.strong) })
+        v.stack("box", ui.Box { w: pt(223.0), h: pt(34.0), style: frame_style }) { mut v =>
+            v.describe_label(name)
+            for i in 0..2 {
+                let on = second == (i == 1)
+                v.col_at("choice", i, spot(3.0 + i.to_f32() * 108.5, 3.0, 108.5, 28.0)) { mut v =>
+                    let style = if on { v.style(ui.Style { radius: 6.0, bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), border_w: 1.0, border: looks.paint(looks.mix(c.fill, 0xffffff, 30)) }) } else { v.style(ui.Style { radius: 6.0, hover_bg: looks.paint(c.hover) }) }
+                    let ink = looks.ink(mut v, if on { 0xffffff } else { c.muted }, 13.0, looks.MEDIUM, .Center, controls.raised(13.0, 17.5))
+                    v.row("hit", ui.Box { w: pt(108.5), h: pt(28.0), align: .Center, style }) { mut v =>
+                        v.describe_label(labels[i])
+                        if on { v.describe(ui.SELECTED, "") }
+                        v.on_click(pick(i == 1))
+                        v.text_box("t", labels[i], .Fill, pt(17.5), ink)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_customize(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let l = layout(d)
+    v.key(.Escape, ui.Mods {}, .EditDone)
+    // Two lines of 16.8, which a Mac's web view makes 16.
+    let line: f32 = if s.mac { 16.0 } else { 16.8 }
+    v.stack("bar", ui.Box { h: pt(28.4 + 2.0 * line) }) { mut v =>
+        block(mut v, "ground", 12.0, 12.0, 231.0, 16.0 + 2.0 * line, c.tint, 8.0)
+        v.col("hint", spot(22.0, 20.0, 157.0, 34.0)) { mut v => controls.text_block(mut v, "t", w.t("sidebar.customize.hint"), c.on_tint, 12.0, line, looks.REGULAR) }
+        v.col("done", spot(186.6, 8.0 + line, 46.4, 24.0)) { mut v => controls.button(mut v, c, "done", w.t("common.done"), controls.Button { kind: .Primary, size: .Xs }, Msg.EditDone) }
+    }
+    pane(s, mut v, c, "edit", WIDE, .Fill) { mut v =>
+        section(mut v, d, "position", w.t("sidebar.customize.position"), 37.6, 10.0)
+        either(mut v, c, "where", w.t("sidebar.customize.position"), [w.t("sidebar.customize.above"), w.t("sidebar.customize.below")], l.shortcuts_bottom) { below => Msg.ShortcutsAt { bottom: below } }
+        if !l.shortcuts_bottom { edit_shortcuts(mut v, d, l) }
+        edit_accounts(s, mut v, d, l)
+        if l.shortcuts_bottom { edit_shortcuts(mut v, d, l) }
+        section(mut v, d, "bottom", w.t("sidebar.customize.bottomBarHeading"), 32.4, 5.1)
+        eye_row(mut v, d, 20, looks.ICON_TIMER, w.t("sidebar.customize.bottomBar"), "footer", !l.footer, 36.0)
+        eye_row(mut v, d, 21, looks.ICON_LINK, w.t("sidebar.customize.links"), "links", l.hides("links"), 36.0)
+        eye_row(mut v, d, 22, looks.ICON_INFO, w.tv("sidebar.mailvaultVersion", [("version", .Text(frame.VERSION))]), "version", l.hides("version"), 36.0)
+        eye_row(mut v, d, 23, looks.ICON_HARD_DRIVE, w.t("sidebar.customize.progress"), "progress", l.hides("progress"), 36.0)
+        if !l.hides("progress") { either(mut v, c, "fill-where", w.t("sidebar.customize.progressPosition"), [w.t("sidebar.customize.progressTop"), w.t("sidebar.customize.progressBottom")], !progress_on_top(d)) { below => Msg.ProgressAt { top: !below } } }
+    }
+}
+
+priv fn edit_shortcuts(mut v: ui.View<Msg>, d: frame.Desk, l: Layout) {
+    let w = d.words
+    let rows: Vec<(str, str)> = [
+        ("scheduled", w.t("scheduled.sidebar.label")), ("insights", w.t("insights.title"))
+        ("views", w.t("views.section")), ("notes", w.t("notes.title")), ("contacts", w.t("contacts.title"))
+    ]
+    for i in 0..rows.len() { eye_row(mut v, d, i, "", rows[i].1, rows[i].0, l.hides(rows[i].0), 34.0) }
+}
+
+priv fn edit_accounts(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout) {
+    let w = d.words
+    section(mut v, d, "accounts", w.t("workspace.accounts"), 38.0, 13.0)
+    if shown_accounts(d).len() >= 2 { eye_row(mut v, d, 10, looks.ICON_INBOX, w.t("sidebar.allInboxes"), "allInboxes", l.hides("allInboxes"), 34.0) }
+    let parts = account_parts(d)
+    let named: i64 = 0
+    for part in parts { if !part.name.is_empty() { named += 1 } }
+    let drop = s.drop_by(d)
+    for p in 0..parts.len() {
+        let name = parts[p].name.clone()
+        if !name.is_empty() { edit_group(s, mut v, d, name, p, named > 1, drop, drop_edge(s, parts, p, drop)) }
+        for k in 0..parts[p].of.len() { edit_account(s, mut v, d, parts[p].of, k, drop, name) }
+    }
+}
+
+/// Whether the group at `p` is where the dragged one would stand: 1 over its name, 2 under its last account, 0 neither.
+priv fn drop_edge(s: State, parts: Vec<Section>, p: u64, drop: i64) -> u64 {
+    let .Some(held) = s.dragged else { return 0 }
+    if !held.group || drop == 0 { return 0 }
+    for from in 0..parts.len() { if parts[from].name == held.what && from.to_i64() + drop == p.to_i64() { return if drop < 0 { 1 } else { 2 } } }
+    0
+}
+
+priv fn edit_group(s: State, mut v: ui.View<Msg>, d: frame.Desk, name: str, p: u64, grips: bool, drop: i64, edge: u64) {
+    let c = d.c
+    let shown = hidden(d, name)
+    let held = if s.dragged is .Some(x) { x.group && x.what == name } else { false }
+    v.stack_at("group", p, ui.Box { h: pt(GROUP_H) }) { mut v =>
+        if grips { grip(mut v, c, d.words.tv("settings.accounts.reorderGroup", [("name", .Text(shown.clone()))]), name, true, 14.0, 8.6, 14.0) }
+        word(mut v, "n", shown, if grips { 42.0 } else { 20.0 }, 14.0, 180.0, 16.5, 11.0, if held { looks.SEMIBOLD } else { looks.REGULAR }, if held { c.accent } else { c.muted })
+        if edge == 1 { drop_line(mut v, c, 4.0) }
+        if edge == 2 { drop_line(mut v, c, GROUP_H - 4.0) }
+    }
+    let _ = drop
+}
+
+priv fn edit_account(s: State, mut v: ui.View<Msg>, d: frame.Desk, of: Vec<u64>, k: u64, drop: i64, group: str) {
+    let c = d.c
+    let w = d.words
+    let i = of[k]
+    let id = d.accounts[i].id.clone()
+    let name = shown_name(d, d.accounts[i])
+    let held_at: Option<u64> = .None
+    let held = false
+    if s.dragged is .Some(x) {
+        if x.group { held = x.what == group }
+        else { for n in 0..of.len() { if d.accounts[of[n]].id == x.what { held_at = .Some(n); held = n == k } } }
+    }
+    // What is dragged is dim where it was.
+    let color = account_color(d, d.accounts[i])
+    if held { color = looks.mix(c.surface, color, 45) }
+    v.stack_at("account", i, ui.Box { h: pt(PERSON_H) }) { mut v =>
+        if of.len() > 1 { grip(mut v, c, w.tv("settings.accounts.reorderAccount", [("email", .Text(hidden(d, d.accounts[i].email)))]), id, false, 14.0, 8.0, 16.0) }
+        portrait(mut v, s, d, d.accounts[i], "face", 40.0, 11.0, 22.0, looks.SEMIBOLD, .Some(color))
+        word(mut v, "n", name, 71.0, 12.0, 140.0, 19.5, 13.0, looks.REGULAR, if held { looks.mix(c.surface, c.ink, 45) } else { c.ink })
+        arrow(mut v, d, "up", looks.ICON_CHEVRON_UP, w.tv("sidebar.customize.moveUp", [("name", .Text(name.clone()))]), 5.0, k > 0, .Move { id: id.clone(), by: -1 })
+        arrow(mut v, d, "down", looks.ICON_CHEVRON_DOWN, w.tv("sidebar.customize.moveDown", [("name", .Text(name))]), 23.0, k + 1 < of.len(), .Move { id: id.clone(), by: 1 })
+        if held_at is .Some(from) { if drop != 0 && from.to_i64() + drop == k.to_i64() { drop_line(mut v, c, if drop < 0 { 0.0 } else { PERSON_H - 3.0 }) } }
+    }
+}
+
+priv fn arrow(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, name: str, y: f32, on: bool, move msg: Msg) {
+    let c = d.c
+    if !on { glyph(mut v, key, icon, 222.5, y + 1.5, 13.0, looks.mix(c.muted, c.surface, 70)); return }
+    v.col(key, spot(217.0, y - 1.0, 24.0, 18.0)) { mut v =>
+        let style = v.style(ui.Style { radius: 4.0, hover_bg: looks.paint(c.hover) })
+        v.row("hit", ui.Box { w: pt(24.0), h: pt(18.0), align: .Center, justify: .Center, style }) { mut v =>
+            v.describe_label(name)
+            v.on_click(move msg)
+            looks.icon(mut v, "i", icon, 13.0, c.muted)
+        }
+    }
+}

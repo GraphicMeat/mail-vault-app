@@ -1,0 +1,56 @@
+/// Today's `searchQuery.test.js` and `searchTags.test.js`, the cases that matter.
+namespace find
+
+test "operators are lifted out of the text" {
+    let q = parse_query("from:ann@example.com from:\"Bo Lee\" to:cy subject:\"two words\" is:unread has:attachment invoice")
+    assert q.sender == "ann@example.com || Bo Lee" && q.to == "cy" && q.subject == "two words"
+    assert q.unread && q.has_attachments && !q.starred && q.text == "invoice"
+}
+test "in: names a folder by its role, and a value that makes no sense stays text" {
+    assert parse_query("in:SPAM").folder == "Junk" && parse_query("in:anywhere").folder == "all" && parse_query("in:Clients").folder == "Clients"
+    let q = parse_query("is:flagged has:nothing before:2026-13-45 x")
+    assert q.text == "is:flagged has:nothing before:2026-13-45 x" && q.date_to == ""
+}
+test "before: keeps the day before, after: its own day" {
+    let q = parse_query("after:2026/1/31 before:2026-03-01")
+    assert q.date_from == "2026-01-31" && q.date_to == "2026-02-28" && q.text == ""
+    assert parse_day("2026-02-30") is .None && parse_day("26-2-3") is .None
+}
+test "exclusions take a leading dash only" {
+    let q = parse_query("e-mail - -newsletter -\"two words\" rest")
+    assert q.exclude == ["newsletter", "two words"] && q.text == "e-mail - rest"
+}
+test "tags and fields" {
+    let q = parse_query("tag:\"Needs reply\" tag:x field:Status=Done field:\"Two words\"=\"a b\" field:Any left")
+    assert q.tags == ["Needs reply", "x"] && q.text == "left"
+    assert q.fields.len() == 3 && q.fields[0].value == .Some("Done") && q.fields[1].name == "Two words" && q.fields[1].value == .Some("a b") && q.fields[2].value is .None
+}
+test "a quoted run stays in its word, an unclosed quote runs to the end" {
+    assert tokenize("a  tag:\"x y\" -\"z w") == ["a", "tag:\"x y\"", "-\"z w"]
+}
+test "free words commit as one tag, operators each alone" {
+    assert commit_text("project re 1 from:ann -ad two more || x") == ["project re 1", "from:ann", "-ad", "two more", "||", "x"]
+}
+test "a tag is not said twice, whatever its case; joiners are" {
+    assert add_tags(["Proof"], ["proof", "||", "||"]) == ["Proof", "||", "||"]
+    assert replace_tag(["a", "b", "c"], 1, ["x", "y"]) == ["a", "x", "y", "c"]
+    assert replace_tag(["a", "b"], 1, ["A"]) == ["a"] && remove_tag(["a", "b"], 0) == ["b"]
+}
+test "format and parse a tag" {
+    assert format_tag("from", "Ann Lee") == "from:\"Ann Lee\"" && format_tag("-", " x ") == "-x" && format_tag("from", "\"\"") == ""
+    assert format_tag("field", "Status = In work") == "field:Status=\"In work\""
+    let (key, value) = parse_tag("FROM:\"Ann Lee\"")
+    assert key == "from" && value == "Ann Lee"
+}
+test "a pause is too early for one letter or a half operator" {
+    assert still_typing("a") && still_typing("from:") && still_typing("subject:\"ab") && still_typing("in:inb") && still_typing("x -")
+    assert !still_typing("from:an") && !still_typing("in:inbox ") && !still_typing("ab") && !still_typing("")
+}
+test "a slash opens the operator list" {
+    assert slash_query("a /fr") == .Some(("a", "fr")) && slash_query("a/b") is .None && slash_query("/") == .Some(("", ""))
+    assert operator_menu("is") == [5, 6] && operator_menu("").len() == 12
+    assert pick_operator(OPERATORS[0]) == ("from:", "from") && pick_operator(OPERATORS[4]) == ("has:attachment", "") && pick_operator(OPERATORS[9]) == ("-", "-")
+}
+test "senders split and join" {
+    assert split_senders(" a ||b|| ") == ["a", "b"] && join_senders(["a", "b"]) == "a || b"
+}

@@ -1,0 +1,267 @@
+/// A new version, sharing for Premium, and the first mail's arrival (UpdateModal.jsx, ShareUnlockModal.jsx, MailArrivalCelebration.jsx).
+namespace start
+
+fn update(mut v: ui.View<Msg>, d: frame.Desk, n: News) {
+    let c = d.c
+    let idle = n.step == .Idle
+    let title = d.words.tv("update.mailvaultVersionAvailable", [("newVersion", .Text(n.version.clone()))])
+    shell(mut v, d, "update", 512.0, c.bg, title, if idle { .Some(.Close) } else { .None }) { mut v =>
+        v.row("head", ui.Box { align: .Center, pad: sides(20.0, 16.0, 24.0, 16.0) }) { mut v =>
+            v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                v.row("title", ui.Box { gap: 8.0, align: .Center }) { mut v => looks.icon(mut v, "icon", looks.ICON_DOWNLOAD, 20.0, c.accent); line(mut v, "text", title, c.ink, 18.0, 28.0, looks.SEMIBOLD); v.describe_heading() }
+                line(mut v, "current", d.words.tv("update.youreOnVersion", [("currentVersion", .Text(n.current.clone()))]), c.muted, 12.0, 16.0)
+            }
+            if idle { close_x(mut v, d, 18.0, .Close) }
+        }
+        rule(mut v, "rule", c)
+        match n.step {
+            .Idle => news(mut v, d, n)
+            .Loading { percent } => running(mut v, d, looks.ICON_DOWNLOAD, d.words.tv("update.downloadingVersion", [("newVersion", .Text(n.version.clone()))]), .Some(percent))
+            .Installing => running(mut v, d, "", d.words.t("update.installingUpdate"), .None)
+            .Failed { why } => update_failed(mut v, d, n.version, why)
+        }
+    }
+}
+fn news(mut v: ui.View<Msg>, d: frame.Desk, n: News) {
+    let c = d.c
+    if n.notes != "" || n.loading {
+        v.scroll("notes", ui.Box { h: .Hug, max_h: 320.0 }) { mut v =>
+            v.col("lines", ui.Box { pad: pad(20.0, 16.0) }) { mut v =>
+                let all = notes_lines(n.notes)
+                for i in 0..all.len() {
+                    match all[i] {
+                        .Head { text, big } => {
+                            gap(mut v, "above$i", if big { 16.0 } else { 12.0 })
+                            line(mut v, "n$i", text, c.ink, if big { 16.0 } else { 14.0 }, if big { 24.0 } else { 20.0 }, looks.SEMIBOLD)
+                            v.describe_heading()
+                            gap(mut v, "under$i", if big { 6.0 } else { 4.0 })
+                        }
+                        .Item { text } => v.row("n$i", ui.Box { gap: 9.0 }) { mut v => line(mut v, "dot", "•", c.muted, 14.0, 20.0, looks.REGULAR, fixed(7.0)); marked(mut v, c, text, 454.0) }
+                        .Plain { text } => v.col("n$i", ui.Box {}) { mut v => marked(mut v, c, text, 470.0) }
+                        .Space => gap(mut v, "n$i", 4.0)
+                    }
+                }
+                if n.loading {
+                    if n.notes != "" { gap(mut v, "before", 12.0) }
+                    v.col("loading", ui.Box { gap: 10.0 }) { mut v =>
+                        v.describe_label(d.words.t("update.loadingReleaseNotes"))
+                        v.describe_live_polite()
+                        let s = fill(mut v, c.hover, looks.CORNER_SMALL)
+                        let of: Vec<f32> = if n.notes != "" { [0.45] } else { [0.4, 0.92, 0.78, 0.85, 0.6] }
+                        for i in 0..of.len() { v.rect("bar$i", ui.Box { w: fixed(470.0 * of[i]), h: fixed(12.0), style: s }) }
+                    }
+                }
+            }
+        }
+        rule(mut v, "rule2", c)
+    }
+    if n.commits.len() > 0 {
+        v.col("commits", ui.Box { pad: pad(20.0, 12.0) }) { mut v =>
+            line(mut v, "title", d.words.tv("update.commits", [("count", .Count((n.commits.len() + n.more).to_i64()))]), c.ink, 14.0, 20.0, looks.SEMIBOLD)
+            v.describe_heading()
+            gap(mut v, "one", 6.0)
+            v.scroll("list", ui.Box { h: .Hug, max_h: 240.0 }) { mut v =>
+                v.col("in", ui.Box { gap: 4.0 }) { mut v =>
+                    for i in 0..n.commits.len() {
+                        let x = n.commits[i].clone()
+                        v.row("c$i", ui.Box { gap: 8.0 }) { mut v =>
+                            lower(mut v, "sha", 2.0) { mut v => sha(mut v, c, x) }
+                            v.col("words", ui.Box {}) { mut v => para(mut v, "subject", x.subject, c.muted, 14.0, 20.0) }
+                        }
+                    }
+                    if n.more > 0 { btn(mut v, c, "more", d.words.tv("update.moreCommits", [("count", .Count(n.more.to_i64()))]), small_link(c, c.bg), .Link { url: n.url.clone() }) }
+                }
+            }
+        }
+        rule(mut v, "rule3", c)
+    }
+    v.row("acts", ui.Box { gap: 8.0, align: .Center, pad: pad(20.0, 12.0) }) { mut v =>
+        let quiet = Btn { icon: looks.ICON_SKIP_FORWARD, hover: .Some(c.surface), ..ghost(c, c.bg) }
+        btn(mut v, c, "skip", d.words.t("update.skipVersion"), quiet, .Skip)
+        btn(mut v, c, "later", d.words.t("update.remindLater"), Btn { icon: looks.ICON_CLOCK, bg: .Some(c.surface), hover: .Some(c.line), hover_ink: .None, ..quiet }, .Later)
+        v.spacer("gap", .Fill, fixed(1.0))
+        btn(mut v, c, "now", d.words.t("update.updateNow"), now_button(c), .UpdateNow)
+    }
+}
+fn now_button(c: looks.Colors) -> Btn { Btn { icon: looks.ICON_DOWNLOAD, gap: 6.0, weight: looks.MEDIUM, ..primary(c, c.bg, 32.0) } }
+fn sha(mut v: ui.View<Msg>, c: looks.Colors, x: Commit) {
+    let mono = font(12.0, looks.REGULAR)
+    let w = v.measure_text(x.sha, mono)
+    pressable(mut v, c, "link", x.sha, fixed(w), 16.0, w, 0.0, false, .Link { url: x.url.clone() }) { mut v =>
+        let s = v.style(ui.Style { color: looks.paint(c.accent), font: mono, pad: controls.raised(12.0, 16.0) })
+        v.text_box("sha", x.sha, .Hug, fixed(16.0), s)
+    }
+}
+/// Words with **strong** ones among them, broken into lines of `w`.
+fn marked(mut v: ui.View<Msg>, c: looks.Colors, text: str, w: f32) {
+    let runs: Vec<(str, bool)> = []
+    let strong = false
+    for part in text.split("**") { if part != "" { runs.push((part.clone(), strong)) }; strong = !strong }
+    if runs.len() == 1 && !runs[0].1 { para(mut v, "text", runs[0].0, c.muted, 14.0, 20.0); return }
+    // The words of a line that look alike are one text.
+    let lines: Vec<Vec<(str, bool)>> = [[]]
+    let used: f32 = 0.0
+    for (run, bold) in runs {
+        let f = font(14.0, if bold { looks.SEMIBOLD } else { looks.REGULAR })
+        let first = true
+        for word in run.split(" ") {
+            let piece = if first { word.clone() } else { " $word" }
+            first = false
+            if piece == "" { continue }
+            let own = v.measure_text(piece, f)
+            let at = lines.len() - 1
+            if used > 0.0 && used + own > w && piece.starts_with(" ") { lines.push([(word.clone(), bold)]); used = v.measure_text(word, f); continue }
+            let n = lines[at].len()
+            if n > 0 && lines[at][n - 1].1 == bold { lines[at][n - 1].0 = "${lines[at][n - 1].0}$piece" } else { lines[at].push((piece, bold)) }
+            used += own
+        }
+    }
+    v.col("lines", ui.Box {}) { mut v =>
+        for i in 0..lines.len() {
+            v.row("l$i", ui.Box {}) { mut v => for k in 0..lines[i].len() { let (t, bold) = lines[i][k].clone(); line(mut v, "r$k", t, if bold { c.ink } else { c.muted }, 14.0, 20.0, if bold { looks.SEMIBOLD } else { looks.REGULAR }) } }
+        }
+    }
+}
+fn running(mut v: ui.View<Msg>, d: frame.Desk, icon: str, text: str, percent: Option<u64>) {
+    let c = d.c
+    v.col("running", ui.Box { gap: 12.0, align: .Center, pad: pad(20.0, 32.0) }) { mut v =>
+        if icon == "" { controls.spinner(mut v, "busy", "", 24.0, c.accent, d.calm) } else { looks.icon(mut v, "icon", icon, 24.0, c.accent) }
+        line(mut v, "text", text, c.ink, 14.0, 20.0)
+        if percent is .Some(p) {
+            v.col("how", ui.Box { w: fixed(320.0), gap: 6.0, align: .Center }) { mut v =>
+                controls.progress_bar(mut v, c, "bar", text, p.to_f32() / 100.0, 320.0)
+                line(mut v, "percent", "$p%", c.muted, 12.0, 16.0)
+            }
+        } else { line(mut v, "restart", d.words.t("update.appWillRestartAutomatically"), c.muted, 12.0, 16.0) }
+    }
+    v.describe_live_polite()
+}
+fn update_failed(mut v: ui.View<Msg>, d: frame.Desk, version: str, why: str) {
+    let c = d.c
+    v.col("failed", ui.Box { gap: 16.0, pad: pad(20.0, 20.0) }) { mut v =>
+        let s = face(mut v, c.danger_tint, looks.mix(c.danger_tint, c.danger, 20), looks.CORNER, pad(17.0, 17.0))
+        v.row("why", ui.Box { gap: 12.0, style: s }) { mut v =>
+            lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_CIRCLE, 20.0, c.danger) }
+            v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                para(mut v, "title", d.words.t("update.failedInstallUpdate"), c.ink, 14.0, 20.0, looks.MEDIUM)
+                para(mut v, "text", if why.contains("os error 30") || why.contains("Read-only") { d.words.t("update.appCannotUpdateItselfDue") } else if why == "" { d.words.t("update.failed") } else { why }, c.muted, 12.0, 16.0)
+            }
+        }
+        v.describe_live_polite()
+        v.row("acts", ui.Box { justify: .SpaceBetween }) { mut v =>
+            btn(mut v, c, "get", d.words.tv("update.downloadVersion", [("version", .Text(version.clone()))]), now_button(c), .Link { url: "https://github.com/GraphicMeat/mail-vault-app/releases/tag/v$version" })
+            btn(mut v, c, "close", d.words.t("common.close"), Btn { ink: c.ink, bg: .Some(c.surface), hover: .Some(c.line), h: 32.0, x: 16.0, on: c.bg }, .Close)
+        }
+    }
+}
+
+// ---- Share ----
+
+fn shared(grant: std.json.Value, key: str) -> bool { (grant.get(key) ?? .Null).as_bool() ?? false }
+fn share(mut v: ui.View<Msg>, s: State, d: frame.Desk, mails: u64) {
+    let c = d.c
+    let grant = d.pref("shareGrant")
+    let title = d.words.t("shareUnlock.unlockPremiumFree")
+    shell(mut v, d, "share", 448.0, c.surface, title, .Some(.Close)) { mut v =>
+        v.col("head", ui.Box { gap: 12.0, pad: sides(20.0, 20.0, 20.0, 16.0) }) { mut v =>
+            v.row("top", ui.Box { justify: .SpaceBetween }) { mut v =>
+                v.row("who", ui.Box { w: fixed(370.0), gap: 10.0, align: .Center }) { mut v =>
+                    tile(mut v, "gift", looks.ICON_GIFT, 36.0, 20.0, c.accent, c.hover, 12.0)
+                    v.col("words", ui.Box {}) { mut v =>
+                        para(mut v, "title", title, c.ink, 16.0, 24.0, looks.SEMIBOLD)
+                        v.describe_heading()
+                        para(mut v, "milestone", if mails > 0 { d.words.tv("shareUnlock.emailsJustLandedSafelyVault", [("emailsBackedUp", .Text(d.words.count(mails.to_i64())))]) } else { d.words.t("shareUnlock.backupJustFinished") }, c.muted, 12.0, 16.0)
+                    }
+                }
+                v.col("x", ui.Box { w: fixed(23.0), h: fixed(28.0), justify: .Center }) { mut v => close_x(mut v, d, 18.0, .Close) }
+            }
+            para(mut v, "ask", d.words.t("shareUnlock.starUsAndShareUnlock"), c.muted, 14.0, 20.0)
+        }
+        rule(mut v, "rule", c)
+        v.col("rows", ui.Box { gap: 8.0, pad: pad(12.0, 12.0) }) { mut v =>
+            share_row(mut v, d, "github", .None, d.words.t("share.starGithub"), shared(grant, "github")) { mut v => star_act(mut v, d, s.sharing) }
+            if s.sharing.error != "" { hint(mut v, "error", looks.ICON_ALERT_CIRCLE, s.sharing.error, c.danger); v.describe_live_polite() }
+            for (at, key, which, name) in [(1u64, "x", Brandmark.X, "share.onX"), (2, "linkedin", Brandmark.LinkedIn, "share.onLinkedIn")] {
+                let opened = if at == 1 { s.sharing.x } else { s.sharing.linkedin }
+                share_row(mut v, d, key, .Some(which), d.words.t(name), shared(grant, key)) { mut v =>
+                    if opened { btn(mut v, c, "claim", d.words.t("shareUnlock.iSharedClaim"), share_button(c, looks.ICON_CHECK), .ShareClaim { at }) }
+                    else { btn_named(mut v, c, "go", d.words.t("shareUnlock.share"), d.words.t(name), share_button(c, looks.ICON_EXTERNAL_LINK), .ShareOn { at }) }
+                }
+            }
+        }
+        v.col("subscribe", ui.Box { h: fixed(34.0), align: .Center, pad: sides(0.0, 2.0, 0.0, 0.0) }) { mut v => btn(mut v, c, "go", d.words.t("shareUnlock.preferNotToShareSubscribe"), Btn { ink: c.muted, hover_ink: .Some(c.accent), size: 12.0, line: 16.0, weight: looks.REGULAR, h: 24.0, x: 8.0, on: c.surface }, .Upgrade) }
+        rule(mut v, "rule2", c)
+        v.row("foot", ui.Box { h: fixed(56.0), align: .Center, justify: .SpaceBetween, pad: pad(20.0, 0.0) }) { mut v =>
+            let until = (grant.get("expiresAt") ?? .Null).as_f64() ?? 0.0
+            if until > 0.0 { line(mut v, "until", d.words.tv("shareUnlock.premiumUnlockedUntil", [("claimDate", .Text(d.words.date_only(words.When { at: (until / 1000.0).to_i64(), offset: d.now.offset }, d.now, dates(d), true)))]), c.accent, 12.0, 16.0, looks.MEDIUM) }
+            else { line(mut v, "none", d.words.t("shareUnlock.pickAnyActionStart"), c.muted, 12.0, 16.0) }
+            btn(mut v, c, "later", d.words.t("shareUnlock.maybeLater"), Btn { size: 12.0, line: 16.0, x: 8.0, ..ghost(c, c.surface, 24.0) }, .Close)
+        }
+    }
+}
+fn dates(d: frame.Desk) -> words.DatePrefs { words.DatePrefs { date: d.text("dateFormat", "auto"), custom: d.text("customDateFormat", ""), time: match d.text("timeFormat", "auto") { "12h" => .H12, "24h" => .H24, _ => .Auto } } }
+fn share_button(c: looks.Colors, icon: str) -> Btn { Btn { icon: icon.clone(), size: 12.0, line: 16.0, side: 13.0, x: 12.0, gap: 6.0, ..primary(c, c.bg, 28.0) } }
+fn share_row(mut v: ui.View<Msg>, d: frame.Desk, key: str, which: Option<Brandmark>, name: str, done: bool, act: |mut ui.View<Msg>| -> ()) {
+    let c = d.c
+    let s = face(mut v, c.bg, c.line, looks.CORNER_CARD, pad(13.0, 0.0))
+    v.row(key, ui.Box { h: fixed(62.0), gap: 12.0, align: .Center, style: s }) { mut v =>
+        if which is .Some(m) { mark(mut v, "mark", m, 18.0, c.ink) } else { looks.icon(mut v, "icon", looks.ICON_GITHUB, 20.0, c.ink) }
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            line(mut v, "title", name, c.ink, 14.0, 20.0, looks.MEDIUM)
+            line(mut v, "days", if done { d.words.t("shareUnlock.unlocked") } else { d.words.tv("shareUnlock.plusDays", [("count", .Count(5))]) }, c.muted, 12.0, 16.0)
+        }
+        if done { v.row("done", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v => looks.icon(mut v, "icon", looks.ICON_CHECK, 15.0, c.success); line(mut v, "text", d.words.t("common.done"), c.success, 12.0, 16.0, looks.MEDIUM) } }
+        else { act(mut v) }
+    }
+}
+/// The star is proven: GitHub gives a code, and after it is typed there the star is looked at.
+fn star_act(mut v: ui.View<Msg>, d: frame.Desk, x: Sharing) {
+    let c = d.c
+    match x.stage {
+        .Starting | .Verifying => controls.spinner(mut v, "busy", "", 16.0, c.muted, d.calm)
+        .Awaiting => v.col("code", ui.Box { w: .Hug, align: .End }) { mut v =>
+            line(mut v, "say", d.words.t("shareUnlock.enterCodeGithub"), c.muted, 11.0, whole(d, 16.5))
+            let s = v.style(ui.Style { color: looks.paint(c.accent), font: font(14.0, looks.REGULAR), pad: controls.raised(14.0, 20.0) })
+            v.text_box("text", x.code, .Hug, fixed(20.0), s)
+        }
+        .NeedsStar => v.col("star", ui.Box { w: .Hug, gap: 4.0, align: .End }) { mut v =>
+            btn(mut v, c, "repo", d.words.t("shareUnlock.starRepo"), share_button(c, looks.ICON_STAR), .Link { url: REPO })
+            btn(mut v, c, "again", d.words.t("shareUnlock.iStarredVerify"), small_link(c, c.bg, 11.0, 16.5), .StarAgain)
+        }
+        .Idle => btn(mut v, c, "go", d.words.t("shareUnlock.star"), share_button(c, looks.ICON_STAR), .ShareOn { at: 0 })
+    }
+}
+
+/// Without the flying envelopes: Blood turns no picture.
+fn celebrate(mut v: ui.View<Msg>, d: frame.Desk, account: bool) {
+    let c = d.c
+    let enter = v.style(ui.Style { overlay: true, blocks_input: true, bg: looks.paint(c.bg), fade_enter: true })
+    v.stack("celebration", ui.Box { w: .Fill, h: .Fill, style: enter }) { mut v =>
+        v.describe_dialog()
+        v.describe_label(d.words.t("celebration.heading"))
+        v.key(.Escape, ui.Mods {}, .Press(.Celebrated))
+        v.col("in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            middle(mut v, "stage", fixed(540.0), fixed((d.size.h * 0.52).min(430.0).max(240.0))) { mut v =>
+                let high = (d.size.h * 0.4).min(340.0)
+                if account { picture(mut v, d, "arrival.account", 500.0, high, "") } else { picture(mut v, d, "arrival.tour", 390.0, high, "") }
+            }
+            // The title's own line is higher than today's: on a Mac its letters go up, and what follows stays.
+            gap(mut v, "one", if d.mac { 11.7 } else { 12.9 })
+            let title = d.words.t("celebration.heading")
+            let max = 16.0 * v.measure_text("0", font(24.0, looks.BOLD))
+            let w = balanced(mut v, title, 24.0, looks.BOLD, max)
+            centered_text(mut v, "title", title, c.ink, 24.0, whole(d, 26.4), w, looks.BOLD)
+            v.describe_heading()
+            gap(mut v, "two", if d.mac { 13.9 } else { 12.7 })
+            line(mut v, "text", d.words.t("onboarding.readMailKeepMail"), c.muted, 14.0, 21.0)
+            gap(mut v, "three", if d.mac { 28.0 } else { 28.5 })
+            btn(mut v, c, "continue", d.words.t("celebration.continue"), Btn { x: 22.0, line: 21.0, ..primary(c, c.bg, 46.0) }, .Celebrated)
+        }
+        v.col("corner", ui.Box { w: .Fill, h: .Fill, align: .End, pad: pad(30.0, 20.0) }) { mut v =>
+            pressable(mut v, c, "close", d.words.t("common.close"), fixed(36.0), 36.0, 36.0, 18.0, false, .Celebrated) { mut v =>
+                let s = v.style(ui.Style { bg: looks.paint(c.surface), hover_bg: looks.paint(c.hover), border_w: 1.0, border: looks.paint(c.line), radius: 18.0, inherit_hover: true })
+                v.col("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: s }) { mut v => looks.icon(mut v, "x", looks.ICON_X, 20.0, c.muted) }
+            }
+        }
+    }
+}

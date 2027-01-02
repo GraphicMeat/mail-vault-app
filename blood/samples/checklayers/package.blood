@@ -1,0 +1,14 @@
+/// Draws packages/layers with the words of today's gallery page and writes what the checker reads.
+Package {
+    name: "checklayers"
+    version: "0.1.0"
+    entry: "checklayers.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "looks", source: .Path { path: "../../packages/looks" } }
+        Dep { name: "controls", source: .Path { path: "../../packages/controls" } }
+        Dep { name: "layers", source: .Path { path: "../../packages/layers" } }
+        Dep { name: "checker", source: .Path { path: "../../packages/checker" } }
+    ]
+}

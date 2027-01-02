@@ -1,0 +1,156 @@
+/// What the daemon says back to the account form.
+namespace start
+
+fn part(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).as_str() ?? "" }
+fn int(v: std.json.Value, key: str) -> i64 { ((v.get(key) ?? .Null).as_f64() ?? 0.0).to_i64() }
+
+/// Whether a refused or failed call may still have been carried out.
+pub fn unknown(e: client.CallError) -> bool { e is .Lost | .TimedOut { .. } | .Unreadable }
+
+pub fn call_text(e: client.CallError, w: words.Words, host: str) -> Shout {
+    let (code, raw) = match e {
+        .Refused { message, .. } => ("", message.clone())
+        .Outdated => ("", "errors.daemonOutdated")
+        _ => ("offline", "")
+    }
+    if raw.starts_with("errors.") { return Shout { text: w.t(raw) } }
+    let f = failure(code, raw, host)
+    Shout { text: failure_text(f, w, host, 0), outlook: f.outlook }
+}
+fn probe_text(v: std.json.Value, w: words.Words) -> Shout {
+    let f = failure(part(v, "errorCode"), part(v, "error"), part(v, "host"))
+    Shout { text: failure_text(f, w, part(v, "host"), int(v, "port")), outlook: f.outlook }
+}
+
+fn State.add_answer(mut s: State, tag: str, move result: Result<str, client.CallError>, mut d: frame.Desk) {
+    let n = s.serial
+    if !s.adding || !tag.ends_with(":$n") { return }
+    let what = tag.replace(":$n", "")
+    if s.adding {
+        match move result {
+            .Ok(text) => {
+                let v = std.json.Value.parse(text) catch { _ => { std.json.Value.Null } }
+                match what {
+                    "add.save" => {
+                        if (v.get("ok") ?? .Null).as_bool() ?? false {
+                            let c = v.get("connectionCheck") ?? .Null
+                            s.add.busy = .Done
+                            s.add.added = .Some((((c.get("messageCount") ?? .Null).as_f64() ?? -1.0).to_i64(), part(c, "host"), part(c, "fromAddress")))
+                            d.after(.Start, "add.close:$n", 1500)
+                            d.call(.Start, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+                        } else {
+                            s.add.busy = .Idle
+                            s.shout(probe_text(v, d.words), mut d)
+                        }
+                    }
+                    "add.check" => {
+                        let there = (v.get("accounts") ?? .Null).encode().contains("\"id\":${std.json.encode(s.add.id)}")
+                        if there {
+                            s.add.busy = .Done
+                            s.add.added = .Some((-1, "", ""))
+                            d.after(.Start, "add.close:$n", 1500)
+                        } else {
+                            s.add.busy = .Idle
+                            s.add.error = .Some(Shout { text: d.words.t("errors.accountsWriteFailed") })
+                        }
+                    }
+                    "add.resolve" => s.resolved(v, mut d)
+                    "add.probe" => {
+                        if (v.get("success") ?? .Null).as_bool() ?? false {
+                            let all = guesses(domain_of(s.add.email))
+                            if s.add.guess < all.len() {
+                                let (imap, smtp) = all[s.add.guess].clone()
+                                s.add.imap_host = imap; s.add.smtp_host = smtp; s.add.imap_port = "993"; s.add.smtp_port = "587"; s.add.security = 0
+                                s.add.found = d.words.tv("account.autoDetected", [("pattern", .Text(all[s.add.guess].0.clone()))])
+                                s.add.manual = true
+                            }
+                            s.add.busy = .Idle
+                        } else { s.next_guess(mut d) }
+                    }
+                    "oauth.clients" => {
+                        s.add.google_choice = has_client(v)
+                        s.add.google = if s.add.google_choice && part(v, "default") == "mailvault" { 1 } else { 0 }
+                    }
+                    "oauth.url" => {
+                        d.orders.push(.Link { url: part(v, "authUrl") })
+                        d.call(.Start, "oauth.exchange:$n", client.Method.OAUTH2_EXCHANGE, "{\"state\":${std.json.encode(part(v, "state"))},\"expectEmail\":${std.json.encode(s.add.email.trim().clone())}}")
+                    }
+                    "oauth.exchange" => {
+                        s.add.grant = .Some(Grant { provider: brand_key(s.add.brand()), access: part(v, "accessToken"), refresh: part(v, "refreshToken"), expires: int(v, "expiresAt"), client: part(v, "clientId") })
+                        s.add.busy = .Idle
+                        if (v.get("emailMatches") ?? .Null).as_bool() ?? true { s.send_add("", mut d) }
+                        else if (v.get("emailMaybeAlias") ?? .Null).as_bool() ?? false { s.add.alias = part(v, "email"); s.add.busy = .Waiting }
+                        else {
+                            s.add.grant = .None
+                            s.add.error = .Some(Shout { text: d.words.tv("account.oauthEmailMismatch", [("typed", .Text(s.add.email.clone())), ("signedIn", .Text(part(v, "email")))]) })
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            .Err(e) => match what {
+                // It may have been added: look, and never send it again by itself.
+                "add.save" if unknown(e) => {
+                    s.add.busy = .Checking
+                    d.call(.Start, "add.check:$n", client.Method.ACCOUNTS_LIST, "{}")
+                }
+                "add.save" | "add.check" | "add.resolve" => { s.add.busy = .Idle; s.shout(call_text(e, d.words, s.add.imap_host), mut d) }
+                "add.probe" => s.next_guess(mut d)
+                "oauth.url" | "oauth.exchange" => { s.add.busy = .Idle; s.add.error = .Some(Shout { text: d.words.t("account.oauthSignInFailed") }) }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// MailVault's own Google client is in this build.
+fn has_client(v: std.json.Value) -> bool { !((v.get("mailvault") ?? .Null) is .Null) && ((v.get("mailvault") ?? .Null).as_bool() ?? true) }
+/// Says what went wrong; Outlook's own switch is shown as a picture.
+fn State.shout(mut s: State, move x: Shout, mut d: frame.Desk) {
+    if x.outlook { want(mut d, "outlook", "outlook-imap-setting.webp", 868) }
+    s.add.error = .Some(move x)
+}
+
+fn State.next_guess(mut s: State, mut d: frame.Desk) {
+    if s.adding {
+        s.add.guess += 1
+        let all = guesses(domain_of(s.add.email))
+        if s.add.guess < all.len() {
+            s.add.want = .Probe
+            d.orders.push(.SecretRead { slot: SECRET_ACCOUNT })
+        } else {
+            s.add.busy = .Idle
+            s.add.manual = true
+            if all.len() > 0 { s.add.imap_host = all[0].0.clone(); s.add.smtp_host = all[0].1.clone() }
+            s.add.error = .Some(Shout { text: d.words.t("account.noSettingsFoundDomainProvider") })
+        }
+    }
+}
+fn State.resolved(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    if s.adding {
+        let url = part(v, "jmapSessionUrl")
+        let imap = part(v, "imapHost")
+        let smtp = part(v, "smtpHost")
+        if url != "" {
+            s.add.jmap_url = url.clone()
+            s.add.jmap = part(v, "source") != "srv"
+            s.add.jmap_unsure = if url != FASTMAIL_SESSION && ((v.get("jmapNeedsHostConfirmation") ?? .Null).as_bool() ?? false) { part(v, "jmapHost") } else { "" }
+            s.add.jmap_confirmed = false
+            s.add.jmap_known = true
+        }
+        if imap != "" || smtp != "" {
+            s.add.imap_host = imap; s.add.smtp_host = smtp
+            if int(v, "imapPort") > 0 { s.add.imap_port = "${int(v, "imapPort")}" }
+            if int(v, "smtpPort") > 0 { s.add.smtp_port = "${int(v, "smtpPort")}" }
+            s.add.found = if part(v, "provider") != "" { part(v, "provider") } else { domain_of(s.add.email) }
+            s.add.busy = .Idle
+        } else if url != "" {
+            s.add.manual = true
+            s.add.busy = .Idle
+        } else {
+            s.add.guess = 0
+            s.add.want = .Probe
+            d.orders.push(.SecretRead { slot: SECRET_ACCOUNT })
+        }
+    }
+}

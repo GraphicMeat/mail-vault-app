@@ -1,0 +1,58 @@
+/// What this screen puts where.
+namespace start
+
+/// Right before each draw: for what moves, and where the keychain's card was drawn.
+pub fn State.settle<M>(mut s: State, mut scene: ui.Scene<M>, _d: frame.Desk) {
+    s.card = if s.keychain is .Some(_) { scene.rect_of(keychain_id()) } else { .None }
+}
+fn keychain_id() -> ui.Id { ui.key("root").child("start").child("keychain").child("card") }
+pub fn State.moving(_s: State) -> bool { false }
+
+/// The welcome stands where the panes are, once the accounts are read and there is none.
+pub fn State.welcome(s: State, d: frame.Desk) -> bool { s.loaded && d.accounts.len() == 0 && s.first is .None }
+pub fn State.resume_card(s: State, d: frame.Desk) -> bool {
+    let at = d.text("onboardingSkippedAt", "")
+    let known = at == "splash" || at == "storage" || at == "account"
+    !s.resume_closed && s.keychain is .None && s.first is .None && s.loaded && d.accounts.len() == 0 && known && d.flag("onboardingComplete", false) && !d.flag("onboardingResumeDismissed", false)
+}
+fn State.banners(s: State, d: frame.Desk) -> bool { s.offline || s.drive_gone || s.graph_accounts(d).len() > 0 }
+fn State.over(s: State, d: frame.Desk) -> bool {
+    s.first is .Some(_) || s.adding || s.serving || !(s.shown == .None) || s.keychain is .Some(_) || s.door != .Away || s.says_refused() || s.resume_card(d) || s.sealed is .Some(_) || s.welcome(d)
+}
+
+/// True when this screen has something to show there; the program asks before it makes room.
+pub fn State.fills(s: State, d: frame.Desk, spot: frame.Spot) -> bool {
+    match spot {
+        .Banner => s.banners(d)
+        .Over => s.over(d)
+        .Page { id } => id == "billing"
+        .Panel { key } => key == "start:apple" || key == "start:modes"
+        _ => false
+    }
+}
+
+/// Fills a spot. `hole` draws what belongs to another screen.
+pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    if !s.fills(d, spot) { return }
+    v.scope("start", |move m: Msg| -> M { send(move m) }) { mut v =>
+        match spot {
+            .Banner => banners(mut v, s, d)
+            .Page { .. } => billing(mut v, s, d)
+            .Over => {
+                // The later lies over the earlier.
+                if s.first is .Some(f) { tour(mut v, s, d, f) }
+                else if s.welcome(d) { welcome(mut v, d) }
+                if s.resume_card(d) { resume(mut v, s, d) }
+                if s.serving { server_form(mut v, d, s.server) }
+                if s.adding { add_form(mut v, d, s.add) }
+                shown(mut v, s, d)
+                if s.says_refused() { refused_card(mut v, d, s.refused) }
+                if s.keychain is .Some(k) { keychain_card(mut v, d, k) }
+                if s.sealed is .Some(l) { sealed_card(mut v, d, l) }
+                if s.door != .Away { door(mut v, d, s.door == .Open) }
+            }
+            .Panel { key } => if key == "start:apple" { apple_panel(mut v, d) } else { modes_panel(mut v, d) }
+            _ => {}
+        }
+    }
+}

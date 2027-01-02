@@ -1,0 +1,562 @@
+/// Accounts and their groups: the list, one account's four tabs, send-as addresses and removal.
+namespace settings
+
+const REMOVE_KEY: str = "settings:remove-account"
+const GROUP_KEY: str = "settings:delete-group:"
+const MOVE_KEY: str = "settings:move:"
+const HASHED: [u32; 8] = [0x8b5cf6, 0xec4899, 0x14b8a6, 0x06b6d4, 0x84cc16, 0x64748b, 0xd946ef, 0xf43f5e]
+/// Twelve hues in four tones, a tone a row.
+const TONES: [str; 48] = [
+    "#f43f5e", "#f97316", "#f59e0b", "#84cc16", "#22c55e", "#14b8a6", "#06b6d4", "#3b82f6", "#8b5cf6", "#d946ef", "#ec4899", "#64748b",
+    "#e11d48", "#ea580c", "#d97706", "#65a30d", "#16a34a", "#0d9488", "#0891b2", "#2563eb", "#7c3aed", "#c026d3", "#db2777", "#475569",
+    "#be123c", "#c2410c", "#b45309", "#4d7c0f", "#15803d", "#0f766e", "#0e7490", "#1d4ed8", "#6d28d9", "#a21caf", "#be185d", "#334155",
+    "#9f1239", "#9a3412", "#92400e", "#3f6212", "#166534", "#115e59", "#155e75", "#1e40af", "#5b21b6", "#86198f", "#9d174d", "#1e293b",
+]
+
+/// Where a removal stands. It is never sent twice, and nothing says "removed" until the daemon did.
+@derive(Copy, Eq)
+pub enum Removal { Idle, Running, Busy, Incomplete, Failed }
+
+/// What the daemon's account list says of one account. No secret is in it.
+@derive(Eq)
+pub struct Facts { pub id: str = "", pub oauth: bool = false, pub google: bool = false, pub by_google: bool = false, pub graph: bool = false, pub jmap: str = "", pub token: bool = false, pub imap: str = "", pub smtp: str = "", pub sent: str = "" }
+/// What one look for aliases found.
+pub struct Looked { pub id: str, pub status: str, pub found: std.json.Value = .Null }
+
+pub struct Accounts {
+    pub facts: Vec<Facts> = []
+    /// This session's looks for aliases, and the accounts that are being looked at. Both outlive the window.
+    pub looked: Vec<Looked> = []
+    pub looking: Vec<str> = []
+    pub alias_new: str = ""
+    pub alias_name: str = ""
+    /// A word key.
+    pub alias_error: str = ""
+    /// A name is stored without blanks around it; the field shows what was typed.
+    pub typed_for: str = ""
+    pub typed: str = ""
+    pub verify: Verify = Verify {}
+    pub group_new: str = ""
+    pub group_error: str = ""
+    pub groups: GroupsView = GroupsView {}
+    /// The accounts' own pictures that were handed over to be read.
+    pub sent_pictures: Vec<str> = []
+    /// The addresses whose Gravatar was asked for.
+    pub looked_up: Vec<str> = []
+    pub picture_bad: bool = false
+    /// The Sent folder that is picked and not saved yet.
+    pub sent: Option<str> = .None
+    pub sent_busy: bool = false
+    pub sent_making: bool = false
+    pub sent_note: str = ""
+    pub password_open: bool = false
+    pub password_busy: bool = false
+    /// The account being removed, or whose removal did not finish.
+    pub removing: str = ""
+    pub removal: Removal = .Idle
+    /// The group the open dialog would delete.
+    pub doomed: str = ""
+    /// The account the open dialog would remove.
+    pub asking: str = ""
+}
+/// What is typed and picked belongs to one account, one tab and one visit.
+fn Accounts.leave(mut a: Accounts) {
+    let (facts, looked, looking, groups, removing, removal, sent_pictures, looked_up) = (a.facts.clone(), a.looked.clone(), a.looking.clone(), a.groups.clone(), a.removing.clone(), a.removal, a.sent_pictures.clone(), a.looked_up.clone())
+    a = Accounts { facts, looked, looking, groups, removing, removal, sent_pictures, looked_up }
+}
+
+// ---- Plain logic ----
+
+/// The color an account never picked, hashed from its address as today's app does.
+pub fn hash_color(email: str) -> u32 {
+    let h: i32 = 0
+    for ch in email.chars() { let u: u32 = ch; h = (h << 5).wrapping_sub(h).wrapping_add(u.to_i32()) }
+    HASHED[(h.to_i64().abs() % 8).to_u64()]
+}
+pub fn hex(s: str) -> Option<u32> {
+    if s.len() != 7 || !s.starts_with("#") { return .None }
+    let n: u32 = 0
+    for ch in s[1..].chars() {
+        let x: u32 = ch
+        let d: u32 = if x >= 48 && x <= 57 { x - 48 } else if x >= 97 && x <= 102 { x - 87 } else if x >= 65 && x <= 70 { x - 55 } else { return .None }
+        n = n * 16 + d
+    }
+    .Some(n)
+}
+fn color_of(d: frame.Desk, id: str, email: str) -> u32 {
+    hex((d.pref("accountColors").get(id) ?? .Null).as_str() ?? "") ?? hash_color(email)
+}
+
+/// A group name as today's app keeps it: trimmed, single spaces, at most 40 characters.
+pub fn group_name(raw: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    let space = false
+    for one in letters(std.text.trim(raw)) {
+        if one == " " || one == "\t" { space = true; continue }
+        if space && n > 0 && n < 40 { out.push(" "); n += 1 }
+        space = false
+        if n < 40 { out.push(one); n += 1 }
+    }
+    out
+}
+/// The stored list, then the names only an account carries, each once whatever its case.
+pub fn all_groups(list: std.json.Value, of: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Vec<str> = []
+    let names = strings(list)
+    if of is .Object { keys, .. } {
+        for i in 0..keys.len() { if (of.get(keys.get(i)) ?? .Null).as_str() is .Some(s) { names.push(s) } }
+    }
+    for n in names {
+        let low = n.lower()
+        if n != "" && !seen.contains(low) { seen.push(low); out.push(n.clone()) }
+    }
+    out
+}
+
+/// `ok`, `invalid`, `exists` or `limit`, as the store's `createAccountGroup`.
+pub fn new_group(mut d: frame.Desk, raw: str) -> str {
+    let name = group_name(raw)
+    if name == "" { return "invalid" }
+    let low = name.lower()
+    let list = d.pref("accountGroupList")
+    if (all_groups(list, d.pref("accountGroups")).find_index { g => g.lower() == low }) is .Some(_) { return "exists" }
+    let kept = strings(list)
+    if kept.len() >= 100 { return "limit" }
+    kept.push(name)
+    d.set(.Settings, "accountGroupList", names_json(kept))
+    "ok"
+}
+fn names_json(of: Vec<str>) -> std.json.Value { array(of.map { s => jtext(s) }) }
+
+/// Puts an account in a group, or out of all of them with "".
+pub fn set_group(mut d: frame.Desk, account: str, raw: str) {
+    let name = group_name(raw)
+    d.set(.Settings, "accountGroups", with(d.pref("accountGroups"), account, if name == "" { std.json.Value.Null } else { jtext(name) }))
+    if name == "" { return }
+    let low = name.lower()
+    let kept = strings(d.pref("accountGroupList"))
+    if (kept.find_index { g => g.lower() == low }) is .None { kept.push(name); d.set(.Settings, "accountGroupList", names_json(kept)) }
+}
+
+/// Takes a group away with its color, icon and fold; its accounts go ungrouped.
+pub fn delete_group(mut d: frame.Desk, name: str) {
+    let low = group_name(name).lower()
+    if low == "" { return }
+    d.set(.Settings, "accountGroups", without(d.pref("accountGroups"), low, true))
+    let kept: Vec<str> = []
+    for g in strings(d.pref("accountGroupList")) { if g.lower() != low { kept.push(g.clone()) } }
+    d.set(.Settings, "accountGroupList", names_json(kept))
+    for map in ["accountGroupColors", "accountGroupIcons", "collapsedAccountGroups"] {
+        let now = d.pref(map)
+        if now is .Object { .. } { d.set(.Settings, map, without(now, low, false)) }
+    }
+}
+/// `object` without the entries whose key (or value) is `low` in small letters.
+fn without(object: std.json.Value, low: str, by_value: bool) -> std.json.Value {
+    let o = std.json.object()
+    if object is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            let v = object.get(k) ?? .Null
+            let hit = if by_value { (v.as_str() ?? "").lower() == low } else { k.lower() == low }
+            if !hit { o.push(k, v) }
+        }
+    }
+    o.finish()
+}
+
+/// `ok`, `exists` or `invalid`. Its color, icon, fold and accounts go with the name.
+pub fn rename_group(mut d: frame.Desk, from: str, raw: str) -> str {
+    let (old, name) = (group_name(from).lower(), group_name(raw))
+    let low = name.lower()
+    let (list, of) = (d.pref("accountGroupList"), d.pref("accountGroups"))
+    let all = all_groups(list, of)
+    if old == "" || name == "" || (all.find_index { g => g.lower() == old }) is .None { return "invalid" }
+    if low != old && (all.find_index { g => g.lower() == low }) is .Some(_) { return "exists" }
+    d.set(.Settings, "accountGroups", renamed(of, old, name, true))
+    let kept: Vec<str> = []
+    for g in strings(list) { kept.push(if g.lower() == old { name.clone() } else { g.clone() }) }
+    if !kept.contains(name) { kept.push(name.clone()) }
+    d.set(.Settings, "accountGroupList", names_json(kept))
+    for (map, to) in [("accountGroupColors", low.clone()), ("accountGroupIcons", low.clone()), ("collapsedAccountGroups", name.clone())] {
+        let now = d.pref(map)
+        if now is .Object { .. } { d.set(.Settings, map, renamed(now, old, to, false)) }
+    }
+    "ok"
+}
+fn renamed(object: std.json.Value, low: str, to: str, by_value: bool) -> std.json.Value {
+    let o = std.json.object()
+    if object is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            let v = object.get(k) ?? .Null
+            if by_value && (v.as_str() ?? "").lower() == low { o.push(k, jtext(to)) } else if !by_value && k.lower() == low { o.push(to, v) } else { o.push(k, v) }
+        }
+    }
+    o.finish()
+}
+
+/// The accounts as the sidebar orders them: the stored order, then the ones it doesn't know.
+pub fn ordered_ids(ids: Vec<str>, stored: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in stored { if ids.contains(id) && !out.contains(id) { out.push(id.clone()) } }
+    for id in ids { if !out.contains(id) { out.push(id.clone()) } }
+    out
+}
+pub struct Section { pub name: str, pub ids: Vec<str> }
+/// The ones in no group first, then each group by its first account.
+pub fn sections(ids: Vec<str>, of: std.json.Value) -> Vec<Section> {
+    let out: Vec<Section> = [Section { name: "", ids: [] }]
+    for id in ids {
+        let name = (of.get(id) ?? .Null).as_str() ?? ""
+        let at = out.find_index { one => one.name == name }
+        if at is .Some(i) { out[i].ids.push(id.clone()) } else { out.push(Section { name, ids: [id.clone()] }) }
+    }
+    if out[0].ids.is_empty() && out.len() > 1 { let _ = out.remove(0) ?? return out }
+    out
+}
+fn flat(of: Vec<Section>) -> Vec<str> { let out: Vec<str> = []; for one in of { for id in one.ids { out.push(id.clone()) } }; out }
+fn account_sections(d: frame.Desk) -> Vec<Section> { sections(ordered_ids(d.accounts.map { a => a.id.clone() }, strings(d.pref("accountOrder"))), d.pref("accountGroups")) }
+
+/// Plain text as markup.
+pub fn signature_html(text: str) -> str {
+    let safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    safe.replace("\n", "<br>")
+}
+
+// ---- State ----
+
+fn State.account_id(s: State, d: frame.Desk) -> str {
+    for a in d.accounts { if a.id == s.account { return a.id.clone() } }
+    if d.accounts.len() > 0 { d.accounts[0].id.clone() } else { "" }
+}
+fn email_of(d: frame.Desk, id: str) -> str {
+    for a in d.accounts { if a.id == id { return a.email.clone() } }
+    ""
+}
+/// The display name, else the account's name, else its address.
+fn name_of(d: frame.Desk, id: str) -> str {
+    let shown = (d.pref("displayNames").get(id) ?? .Null).as_str() ?? ""
+    if shown != "" { return shown.clone() }
+    for a in d.accounts { if a.id == id { return if a.name != "" { a.name.clone() } else { a.email.clone() } } }
+    ""
+}
+/// Both as they may be read on screen: private mode covers them.
+fn name_seen(d: frame.Desk, id: str) -> str { d.veil(.Name, name_of(d, id)) }
+fn email_seen(d: frame.Desk, id: str) -> str { d.veil(.Email, email_of(d, id)) }
+/// The first letters of the first two words, in capitals.
+pub fn initials(name: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for word in std.text.split(name, " ") {
+        if word == "" || n == 2 { continue }
+        out.push(letters(word.clone())[0].upper())
+        n += 1
+    }
+    out
+}
+fn alias_params(d: frame.Desk, id: str, more: str) -> str {
+    "{\"accountId\":${std.json.encode(id)},\"loginEmail\":${std.json.encode(email_of(d, id))}$more}"
+}
+fn server_at(v: std.json.Value, name: str, port: str, usual: str) -> str {
+    let (host, n) = (field_text(v, name), (v.get(port) ?? .Null).encode())
+    "${if host == "" { "-" } else { host }}:${if n == "null" || n == "0" { usual.clone() } else { n.replace("\"", "") }}"
+}
+fn facts_of(v: std.json.Value) -> Facts {
+    let (kind, maker) = (field_text(v, "authType").lower(), field_text(v, "oauth2Provider").lower())
+    let graph = field_text(v, "oauth2Transport") == "graph"
+    let host = field_text(v, "imapHost")
+    let imap = server_at(v, "imapHost", "imapPort", "993")
+    let safe = field_text(v, "imapSecurity")
+    if safe != "" && safe != "ssl" { imap = "$imap (${safe.upper()})" }
+    Facts { id: field_text(v, "id"), oauth: kind == "oauth2", by_google: kind == "oauth2" && maker == "google", google: kind == "oauth2" && !graph && (maker == "google" || host.lower() == "imap.gmail.com" || host.lower() == "imap.googlemail.com"), graph, jmap: field_text(v, "jmapSessionUrl"), token: field_text(v, "jmapAuth") == "bearer", imap, smtp: server_at(v, "smtpHost", "smtpPort", "587"), sent: field_text(v, "sentFolderOverride") }
+}
+fn Accounts.fact(a: Accounts, id: str) -> Facts { for one in a.facts { if one.id == id { return one.clone() } }; Facts {} }
+
+/// The addresses an account sends from besides its login.
+fn aliases_of(d: frame.Desk, id: str) -> Vec<std.json.Value> {
+    let (all, login): (std.json.Value, str) = (d.pref("aliases").get(id) ?? .Null, std.text.trim(email_of(d, id)).lower())
+    let out: Vec<std.json.Value> = []
+    for i in 0..all.len() { let one = all.at(i) ?? .Null; let a = field_text(one, "address").lower(); if a != "" && a != login { out.push(one) } }
+    out
+}
+/// Writes `change` into one alias of an account.
+fn alias_edit(mut d: frame.Desk, id: str, address: str, field: str, value: std.json.Value) {
+    let all = d.pref("aliases").get(id) ?? .Null
+    let out: Vec<std.json.Value> = []
+    for i in 0..all.len() { let one = all.at(i) ?? .Null; out.push(if field_text(one, "address").lower() == address.lower() { with(one, field, value) } else { one }) }
+    d.set(.Settings, "aliases", with(d.pref("aliases"), id, array(out)))
+}
+fn keep_one(mut d: frame.Desk, id: str, map: str, move of: std.json.Value) { d.set(.Settings, map, with(d.pref(map), id, of)) }
+/// What the daemon wrote into the settings is kept here too, or the next write would undo it.
+fn keep_aliases(mut d: frame.Desk, id: str, v: std.json.Value) {
+    for (from, map) in [("aliases", "aliases"), ("dismissed", "dismissedAliases")] { let list = v.get(from) ?? .Null; if list is .Object { .. } || list.is_null() { continue }; keep_one(mut d, id, map, list) }
+    if field_text(v, "displayName") != "" { keep_one(mut d, id, "displayNames", jtext(field_text(v, "displayName"))) }
+    if (v.get("defaultFromCleared") ?? .Null).as_bool() == .Some(true) { keep_one(mut d, id, "sendAsAddresses", jtext("")) }
+}
+fn default_from(d: frame.Desk, id: str) -> str { std.text.trim((d.pref("sendAsAddresses").get(id) ?? .Null).as_str() ?? "") }
+
+fn Accounts.ask(mut a: Accounts, id: str, tab: str, mut d: frame.Desk) {
+    d.call(.Settings, "facts", client.Method.ACCOUNTS_LIST, "{}")
+    if id == "" { return }
+    // The first visit looks once; the button looks again.
+    if tab == "aliases" && (a.looked.find_index { l => l.id == id }) is .None { a.look(id, mut d) }
+}
+fn Accounts.look(mut a: Accounts, id: str, mut d: frame.Desk) {
+    if a.looking.contains(id) { return }
+    a.looking.push(id.clone())
+    d.call(.Settings, "alias.look:$id", client.Method.ALIASES_REFRESH, alias_params(d, id, ""))
+}
+fn Accounts.patch(mut a: Accounts, tag: str, id: str, fields: str, mut d: frame.Desk) {
+    let _ = a
+    d.call(.Settings, tag, client.Method.ACCOUNTS_SAVE, "{\"patch\":{\"id\":${std.json.encode(id)},\"fields\":$fields}}")
+}
+
+/// Says that it failed; `code` is a stable code, never what a server wrote.
+fn failed(mut d: frame.Desk, key: str, code: str) {
+    let words: str = t(d, key)
+    let end = if code == "" { std.text.find(words, "\n\n") ?? words.len() } else { words.len() }
+    d.toast(layers.Toast { key: "settings:account", kind: .Error, text: "${words[..end]}$code" })
+}
+
+/// Takes a reply of `tag`; false when it is not one of these.
+fn Accounts.answer(mut a: Accounts, tag: str, reply: Option<std.json.Value>, mut d: frame.Desk) -> bool {
+    if tag == "facts" {
+        let all = (reply ?? return true).get("accounts") ?? .Null
+        a.facts = []
+        for i in 0..all.len() { a.facts.push(facts_of(all.at(i) ?? .Null)) }
+        a.pictures(mut d)
+        return true
+    }
+    if tag.starts_with("gravatar:") {
+        let who: str = tag[9..].clone()
+        // A call that failed is no answer: the next visit asks again.
+        if reply is .Some(v) { give_picture(mut d, "settings:gravatar:$who", field_text(v, "image")) } else { a.looked_up = a.looked_up.filter { x => x != who } }
+        return true
+    }
+    if tag.starts_with("alias.look:") {
+        let id: str = tag[11..].clone()
+        a.looking = a.looking.filter { x => x != id }
+        a.looked = a.looked.filter { x => x.id != id }
+        match reply {
+            .Some(v) => { keep_aliases(mut d, id, v); let how = field_text(v, "providerStatus"); a.looked.push(Looked { id, status: if how == "" { "error" } else { how }, found: v.get("suggestions") ?? .Null }) }
+            .None => a.looked.push(Looked { id, status: "error" })
+        }
+        return true
+    }
+    if tag.starts_with("alias.add:") || tag.starts_with("alias.drop:") {
+        let adding = tag.starts_with("alias.add:")
+        let id: str = tag[(if adding { 10 } else { 11 })..].clone()
+        let .Some(v) = reply else {
+            // A lost reply may have changed the list: read it again.
+            if adding { a.alias_error = "errors.daemonUnavailable" }
+            d.call(.Settings, "alias.list:$id", client.Method.ALIASES_LIST, alias_params(d, id, ""))
+            return true
+        }
+        if (v.get("ok") ?? .Null).as_bool() == .Some(false) {
+            let why = field_text(v, "reason")
+            a.alias_error = if why.starts_with("errors.") { why } else { "settings.accounts.aliases.error.${if why == "login" || why == "duplicate" { why } else { "invalid" }}" }
+            return true
+        }
+        keep_aliases(mut d, id, v)
+        if !adding { return true }
+        a.alias_new = ""; a.alias_name = ""; a.alias_error = ""
+        // A login that is a name is no address to send from: the first address becomes the one.
+        let first = field_text(v.get("alias") ?? .Null, "address")
+        if !email_of(d, id).contains("@") && default_from(d, id) == "" && first != "" { d.set(.Settings, "sendAsAddresses", with(d.pref("sendAsAddresses"), id, jtext(first))) }
+        return true
+    }
+    if tag.starts_with("alias.list:") { if reply is .Some(v) { keep_aliases(mut d, tag[11..].clone(), v) }; return true }
+    if tag.starts_with("sent.") || tag.starts_with("password:") {
+        let at = std.text.find(tag, ":") ?? return true
+        let (kind, id): (str, str) = (tag[..at].clone(), tag[at + 1..].clone())
+        // Saved is only what the daemon says it took.
+        let took = if reply is .Some(v) { strings(v.get("accepted") ?? .Null).contains(id) } else { false }
+        match kind {
+            "sent.make" => {
+                let path = if reply is .Some(v) { v.as_str() ?? field_text(v, "path") } else { "" }
+                if path == "" { a.sent_making = false; failed(mut d, "settings.accounts.couldFindCreateSentFolder", ""); return true }
+                a.sent = .Some(path.clone())
+                a.patch("sent.made:$id", id, "{\"sentFolderOverride\":${std.json.encode(path)}}", mut d)
+            }
+            "password" => {
+                a.password_busy = false
+                if took { a.password_open = false; d.say(.AccountsChanged) } else { failed(mut d, "settings.accounts.couldSaveNewPasswordKeychain", "E_KEYCHAIN_WRITE") }
+            }
+            _ => {
+                a.sent_busy = false; a.sent_making = false
+                if !took { failed(mut d, "settings.accounts.couldSaveSentFolderReconnect", ""); return true }
+                let before = a.fact(id)
+                let now: str = if a.sent is .Some(pick) { pick.clone() } else { before.sent.clone() }
+                for i in 0..a.facts.len() { if a.facts[i].id == id { a.facts[i].sent = now.clone() } }
+                a.sent = .None
+                a.sent_note = if now != "" { now } else { found_sent(folders_of(d, id)) }
+                d.say(.FoldersChanged)
+            }
+        }
+        return true
+    }
+    if tag == "remove" {
+        let id: str = a.removing.clone()
+        match reply {
+            .Some(v) => {
+                let done = (v.get("outcome") ?? .Null).as_str() == .Some("complete") && (v.get("accountId") ?? .Null).as_str() == .Some(id.clone())
+                if done {
+                    set_group(mut d, id, "")
+                    if d.accounts.all(|one| one.id == id) { leave_premium(mut d) }
+                    a.removal = .Idle
+                    a.removing = ""
+                } else {
+                    let outcome = (v.get("outcome") ?? .Null).as_str() ?? ""
+                    a.removal = if outcome == "busy" { .Busy } else if outcome == "incomplete" { .Incomplete } else { .Failed }
+                }
+            }
+            .None => a.removal = .Failed
+        }
+        return true
+    }
+    false
+}
+fn folders_of(d: frame.Desk, id: str) -> Vec<client.Folder> { (d.folders.get(id) ?? return []).clone() }
+/// The folder that takes sent mail: the one the server marks, else one with such a name.
+pub fn found_sent(of: [client.Folder]) -> str {
+    for i in 0..of.len() { if of[i].use is .Some(u) { if u.lower().contains("sent") { return of[i].path.clone() } }; if of[i].children is .Some(kids) { let deep = found_sent(kids); if deep != "" { return deep } } }
+    for i in 0..of.len() { let low = of[i].path.lower(); for name in ["sent", "sent mail", "sent items", "sent messages"] { if low == name || low.ends_with("/$name") || low.ends_with(".$name") { return of[i].path.clone() } } }
+    ""
+}
+
+fn Accounts.dialog_is(a: Accounts, key: str) -> bool { let _ = a; key == REMOVE_KEY || key == VERIFY_KEY }
+fn Accounts.dialog_body<M>(a: Accounts, mut v: ui.View<M>, d: frame.Desk) {
+    let c = d.c
+    v.col("why", ui.Box { gap: 8.0 }) { mut v =>
+        controls.text_block(mut v, "sure", d.words.tv("settings.accounts.sureRemoveAccount", [("email", .Text(email_seen(d, a.asking)))]), c.ink, 14.0, 20.0, looks.MEDIUM)
+        controls.text_block(mut v, "keeps", "${d.words.t("settings.accounts.removeAccountExplanation")} ${d.words.t("settings.storage.backupFolderStays")}", c.muted, 14.0, 20.0, looks.REGULAR)
+        if last_premium(d) { controls.text_block(mut v, "last", d.words.t("settings.accounts.lastAccountRemovingWillAlso"), c.warning, 14.0, 20.0, looks.REGULAR) }
+    }
+}
+/// Nobody is left on this device: it is out of Premium. Its seat is the website's to free, which is said.
+fn leave_premium(mut d: frame.Desk) {
+    let seat = ((d.pref("billingProfile").get("customerId") ?? .Null).as_str() ?? "") != "" && d.text("billingEmail", "") != ""
+    for key in ["billingProfile", "billingLastChecked"] { d.set(.Settings, key, .Null) }
+    d.set(.Settings, "billingEmail", .Str(""))
+    d.set(.Settings, "billingCodeSignInNeeded", .Bool(false))
+    if seat { d.toast(layers.Toast { key: "settings:seat", kind: .Warning, text: d.words.t("settings.billing.seatNotReleased") }) }
+}
+fn last_premium(d: frame.Desk) -> bool { d.accounts.len() == 1 && d.premium }
+
+fn Accounts.chose(mut a: Accounts, key: str, id: str, mut d: frame.Desk) {
+    if key == REMOVE_KEY {
+        d.shut(REMOVE_KEY)
+        if id == "remove" && a.removal != .Running && a.asking != "" {
+            a.removing = a.asking.clone()
+            a.removal = .Running
+            d.call(.Settings, "remove", client.Method.ACCOUNTS_REMOVE_LOCAL, "{\"accountId\":${std.json.encode(a.removing)}}")
+        }
+        a.asking = ""
+    } else if key == VERIFY_KEY {
+        d.shut(key)
+    } else if key.starts_with(GROUP_KEY) {
+        d.shut(key)
+        if id == "delete" && a.doomed != "" { delete_group(mut d, a.doomed) }
+        a.doomed = ""
+    } else if key.starts_with(MOVE_KEY) {
+        d.shut(key)
+        a.move_to(key[MOVE_KEY.len()..].clone(), id, mut d)
+    }
+}
+
+/// A press of one of the account pages' own buttons; false when it is not one.
+fn State.account_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if s.sign_press(id, mut d) { return true }
+    let account = s.account_id(d)
+    if s.groups_press(id, mut d) || s.verify_press(id, mut d) { return true }
+    if id.starts_with("pick:") { s.account = id[5..].clone(); s.acc.leave(); s.shown(mut d); return true }
+    if id.starts_with("color:") { d.set(.Settings, "accountColors", with(d.pref("accountColors"), account, jtext(id[6..]))); return true }
+    if id.starts_with("group:") { s.acc.group_new = ""; set_group(mut d, account, id[6..]); return true }
+    if id.starts_with("alias.default:") { d.set(.Settings, "sendAsAddresses", with(d.pref("sendAsAddresses"), account, jtext(id[14..]))); return true }
+    if id.starts_with("alias.remove:") { d.call(.Settings, "alias.drop:$account", client.Method.ALIASES_REMOVE, alias_params(d, account, ",\"address\":${std.json.encode(id[13..])}")); return true }
+    if id.starts_with("alias.take:") { s.acc.add_alias(account, id[11..].clone(), "", "detected", mut d); return true }
+    if id.starts_with("alias.account:") { alias_edit(mut d, account, id[14..], "signature", .Null); return true }
+    if id.starts_with("alias.own:") {
+        // It begins as a copy of the account's.
+        let of = d.pref("signatures").get(account) ?? .Null
+        alias_edit(mut d, account, id[10..], "signature", with(with(json("{}"), "html", jtext((of.get("html") ?? .Null).as_str() ?? "")), "text", jtext((of.get("text") ?? .Null).as_str() ?? "")))
+        return true
+    }
+    match id {
+        "add-account" => d.say(.AddAccount)
+        "color.reset" => d.set(.Settings, "accountColors", with(d.pref("accountColors"), account, .Null))
+        "account.server" => d.say(.ChangeServer { account })
+        "alias.look" => s.acc.look(account, mut d)
+        "alias.add" => { let (address, name) = (std.text.trim(s.acc.alias_new), std.text.trim(s.acc.alias_name)); if address != "" { s.acc.alias_error = ""; s.acc.add_alias(account, address, name, "manual", mut d) } }
+        "account.again" => d.say(.SignInAgain { account })
+        "account.retry" => { d.say(.Refresh { account }); s.shown(mut d) }
+        "password.edit" => s.acc.password_open = true
+        "password.ask" => { s.did(.Section { id: "connection" }, mut d); s.acc.password_open = true }
+        "password.cancel" => s.acc.password_open = false
+        "password.save" => if !s.acc.password_busy { d.orders.push(.SecretRead { slot: word_slot() }) }
+        "sent.save" => {
+            let pick = s.acc.sent ?? return true
+            if s.acc.sent_busy || pick == s.acc.fact(account).sent { return true }
+            s.acc.sent_busy = true; s.acc.sent_note = ""
+            s.acc.patch("sent.save:$account", account, "{\"sentFolderOverride\":${if pick == "" { "null" } else { std.json.encode(pick) }}}", mut d)
+        }
+        "sent.make" => if !s.acc.sent_making {
+            s.acc.sent_making = true; s.acc.sent_note = ""
+            d.call(.Settings, "sent.make:$account", client.Method.IMAP_ENSURE_SENT_MAILBOX, "{\"account\":${d.login(account)}}")
+        }
+        "account.picture" => d.orders.push(.PickFiles { who: .Settings, tag: "account.picture", folders: false, many: false, kinds: ["png", "jpg", "jpeg", "webp"] })
+        "account.picture.remove" => d.set(.Settings, "accountImages", with(d.pref("accountImages"), account, .Null))
+        "account.remove" => {
+            if s.acc.removal == .Running || account == "" { return true }
+            s.acc.asking = account.clone()
+            d.dialog(layers.Dialog {
+                key: REMOVE_KEY.clone(), title: d.words.t("settings.accounts.removeAccount"), text: "", body: true,
+                buttons: [layers.Button { id: "cancel", label: d.words.t("common.cancel"), first: true }, layers.Button { id: "remove", label: d.words.t(if last_premium(d) { "settings.accounts.removeSignOut" } else { "common.remove" }), kind: .Danger }],
+            })
+        }
+        _ => return false
+    }
+    true
+}
+fn word_slot() -> u32 { frame.Who.Settings.slots() + 2 }
+fn Accounts.add_alias(mut a: Accounts, id: str, address: str, name: str, source: str, mut d: frame.Desk) {
+    let _ = a
+    d.call(.Settings, "alias.add:$id", client.Method.ALIASES_ADD, alias_params(d, id, ",\"address\":${std.json.encode(address)},\"name\":${std.json.encode(name)},\"source\":\"$source\""))
+}
+
+/// A typed or switched value of the account pages; false when `id` is not one.
+fn State.account_change(mut s: State, id: str, value: str, mut d: frame.Desk) -> bool {
+    let account = s.account_id(d)
+    if s.groups_change(id, value, mut d) { return true }
+    if id.starts_with("alias.name:") {
+        s.acc.typed_for = id.clone(); s.acc.typed = value.clone()
+        alias_edit(mut d, account, id[11..], "name", jtext(std.text.trim(value)))
+        return true
+    }
+    if id.starts_with("signature.view:") { s.sign_code(id[15..], value == "code", mut d); return true }
+    match id {
+        "account.name" => d.set(.Settings, "displayNames", with(d.pref("displayNames"), account, jtext(value)))
+        "signature.link.text" => s.sign.link_text = value.clone()
+        "signature.link.url" => s.sign.link_to = value.clone()
+        "account.signature.on" => {
+            let now = d.pref("signatures").get(account) ?? json("{\"html\":\"\",\"text\":\"\"}")
+            d.set(.Settings, "signatures", with(d.pref("signatures"), account, with(now, "enabled", jbool(value == "true"))))
+        }
+        "account.visible" => d.set(.Settings, "hiddenAccounts", with(d.pref("hiddenAccounts"), account, if value == "true" { std.json.Value.Null } else { jbool(true) }))
+        "account.fetch" => {
+            // Keeping everything belongs to Premium; the daemon is never asked for it without.
+            if value == "hoarder" && !premium(d) { d.say(.Premium { feature: "hoarder" }); return true }
+            d.set(.Settings, "fetchModes", with(d.pref("fetchModes"), account, if value == "default" { std.json.Value.Null } else { jtext(value) }))
+        }
+        "account.group.new" => s.acc.group_new = value.clone()
+        "account.sent" => { s.acc.sent = .Some(value.clone()); s.acc.sent_note = "" }
+        "alias.new" => { s.acc.alias_new = value.clone(); s.acc.alias_error = "" }
+        "verify.to" => { s.acc.verify.to = value.clone(); if s.acc.verify.how != .Sending { s.acc.verify.how = .Not } }
+        "alias.newname" => s.acc.alias_name = value.clone()
+        _ => return false
+    }
+    true
+}

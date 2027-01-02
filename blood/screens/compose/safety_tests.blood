@@ -1,0 +1,334 @@
+/// Never twice, never lost: undo, sending, a set time and a quit, with the connection lost at every place and a new start
+/// after it. Each test here was a way to send a mail twice, to lose one or to say the wrong thing of it.
+namespace compose
+
+/// A rig whose daemon keeps what it is given, with an undo window of `delay` seconds.
+fn real(delay: u64) -> Rig needs { std.sys.Fs } fails { words.LoadError } {
+    let r = rig()?
+    r.real = true
+    r.d.set(.Compose, "sendDelay", .from_f64(delay.to_f64())); r.run()
+    r.written(); r.pass(":pause")
+    r
+}
+fn Rig.steps(r: Rig) -> Vec<Step> { let out: Vec<Step> = []; for i in r.s.outbox.items { out.push(i.step) }; out }
+fn Rig.queued(r: Rig) -> u64 { let n = 0u64; for x in r.post.rows { if x.status == "queued" { n += 1 } }; n }
+
+test "a quit while the daemon is making its copy: it sends it, and nobody is told that it didn't" {
+    provide { std.sys.Host } {
+        for done in [true, false] {
+            let r = real(15)?
+            r.cut = "scheduled.create"; r.done = done; r.on(.Send)
+            assert r.queued() == (if done { 1 } else { 0 })
+            r.restart(false)?
+            r.pass("kept"); r.pass("kept")
+            if done {
+                assert r.s.outbox.items.is_empty() && r.s.kept.len() == 1 && r.s.kept[0].hold == "r0"
+                r.post.fire(); r.hear(.Event { topic: client.Topic.ScheduledSend, payload: "{\"id\":\"r0\",\"status\":\"sent\"}" })
+                assert r.post.handed == 1 && r.vault.discarded && r.s.kept.is_empty()
+            } else { assert r.steps() == [.Failed] && r.s.outbox.items[0].can_edit() && !r.vault.discarded }
+        }
+    }
+}
+test "a quit after the copy was taken back and before it was sent: it says so, and Edit has the words" {
+    provide { std.sys.Host } {
+        let r = real(15)?
+        r.on(.Send); r.cut = "scheduled.cancel"; r.done = true; r.pass(":due")
+        assert r.queued() == 0 && r.post.handed == 0
+        r.restart(false)?
+        assert r.steps() == [.Failed]
+        let no = r.s.outbox.items[0].no
+        r.on(.Edit { no })
+        assert r.s.windows.len() == 1 && r.s.windows[0].subject == "Hi" && r.s.windows[0].to == "jonas@example.com, "
+    }
+}
+test "undone with the daemon gone, then a quit: the copy is still taken back" {
+    provide { std.sys.Host } {
+        let r = real(15)?
+        r.on(.Send); r.off = true
+        let no = r.s.outbox.items[0].no
+        r.on(.Undo { no }); r.off = false
+        // The note of the undo needs the daemon as well: it is back for the last moment.
+        r.cut = "scheduled.cancel"; r.losses = 1; r.hear(.Fresh)
+        r.restart(true)?
+        r.pass("out:"); r.post.fire()
+        assert r.post.handed == 0 && r.s.windows.len() == 1
+    }
+}
+test "undone, and sent again before the daemon let go of its copy: one mail" {
+    provide { std.sys.Host } {
+        let r = real(15)?
+        r.on(.Send); r.off = true
+        let no = r.s.outbox.items[0].no
+        r.on(.Undo { no }); r.off = false
+        r.cut = "scheduled.list"; r.losses = 1
+        r.on(.Send)
+        assert r.s.windows.len() == 1 && r.s.windows[0].error != ""
+        r.pass(":backagain"); r.pass(":backagain")
+        r.on(.Send); r.pass(":due"); r.post.fire()
+        assert r.post.handed == 1
+    }
+}
+test "the daemon's copy may have left: it is not sent from here as well" {
+    provide { std.sys.Host } {
+        for undo in [false, true] {
+            let r = real(15)?
+            r.on(.Send); r.off = true
+            let no = r.s.outbox.items[0].no
+            if undo { r.on(.Undo { no }) } else { r.pass(":due") }
+            // The daemon tried it meanwhile, and its server went silent after the text.
+            r.post.rows[0].status = "uncertain"; r.post.handed = 1
+            r.off = false
+            for _ in 0..4u64 { r.hear(.Fresh); r.pass("out:") }
+            assert r.post.handed == 1 && r.count("compose.send") == 0 && !r.vault.discarded
+            if undo { assert r.toasts.contains("compose:late:$no") }
+        }
+    }
+}
+test "an unknown end is read back: after a while, after a new start, and before Retry sends it" {
+    provide { std.sys.Host } {
+        for filed in [false, true] {
+            // After a new start.
+            let r = real(0)?
+            r.post.filed = filed; r.cut = "compose.send"; r.done = true; r.on(.Send)
+            assert r.steps() == [.Unknown]
+            r.restart(false)?
+            assert r.s.outbox.items.len() == 1
+            r.pass(":read")
+            assert r.steps() == [.Sent] && r.vault.discarded && r.count("compose.send") == 1
+            r.pass(":shown"); assert r.s.outbox.items.is_empty() && r.s.outbox.notes().is_empty()
+            // Retry at once.
+            let q = real(0)?
+            q.post.filed = filed; q.cut = "compose.send"; q.done = true; q.on(.Send)
+            let no = q.s.outbox.items[0].no
+            q.on(.Again { no })
+            assert q.steps() == [.Sent] && q.post.handed == 1 && q.vault.discarded
+        }
+        // No sign of it: it stays unknown, and only Retry sends it.
+        let r = real(0)?
+        r.cut = "compose.send"; r.on(.Send)
+        for _ in 0..9u64 { r.pass(":read") }
+        assert r.steps() == [.Unknown] && r.count("local_index_read") == 4 && r.count("compose.send") == 1
+        let no = r.s.outbox.items[0].no
+        // Without the daemon Retry changes nothing.
+        r.off = true; r.on(.Again { no }); r.off = false
+        assert r.steps() == [.Unknown] && r.post.handed == 0
+        r.on(.Again { no })
+        assert r.steps() == [.Sent] && r.post.handed == 1 && r.post.sends == ["<m1@example.com>"]
+    }
+}
+test "the daemon's copy shows up after it was given up on: it is taken back" {
+    provide { std.sys.Host } {
+        let r = real(15)?
+        r.silent = "scheduled.create"; r.on(.Send)
+        let params = ""
+        for c in r.calls { if c.starts_with("scheduled.create ") { params = c[17..c.len()].clone() } }
+        r.silent = ""
+        r.pass(":due"); r.pass(":holdquiet"); r.pass(":backagain")
+        assert r.post.handed == 1
+        // Made only now: found by looking, or by its answer.
+        let _ = r.post.do("scheduled.create", params)
+        r.pass("strays")
+        assert r.queued() == 0
+        let told = r.post.do("scheduled.create", params)
+        let no = 1u64
+        r.hear(.Answer { tag: "out:$no:hold", result: told })
+        assert r.queued() == 0
+        r.post.fire(); assert r.post.handed == 1
+    }
+}
+test "a mail is noted before it is handed over, and a note that wasn't written is written again" {
+    provide { std.sys.Host } {
+        let r = real(0)?
+        r.on(.Send)
+        let noted: Option<u64> = .None
+        for i in 0..r.calls.len() {
+            if r.calls[i].starts_with("settings.patch ") && std.text.contains(r.calls[i], "\"step\":\"unknown\"") && noted is .None { noted = .Some(i) }
+            if r.calls[i].starts_with("compose.send ") { assert noted is .Some(_) }
+        }
+        let q = real(0)?
+        q.silent = "compose.send"; q.cut = "settings.patch"; q.losses = 99; q.on(.Send); q.losses = 0
+        q.hear(.Fresh)
+        q.restart(false)?
+        assert q.steps() == [.Unknown]
+    }
+}
+test "nothing of a sign-in is ever written down" {
+    provide { std.sys.Host } {
+        let r = real(15)?
+        r.d.logins.insert("a1", "{\"id\":\"a1\",\"email\":\"ona@example.com\",\"password\":\"made up\"}")
+        r.on(.Send); r.pass(":due")
+        let sent = false
+        for c in r.calls {
+            if c.starts_with("compose.send ") { sent = std.text.contains(c, "made up") }
+            if c.starts_with("settings.patch ") { assert !std.text.contains(c, "made up") }
+        }
+        assert sent
+    }
+}
+
+// ---- Send at ----
+
+fn Rig.armed(mut r: Rig) {
+    r.verdict = "\"kind\":\"ready\",\"route\":{\"draft\":{\"localTime\":\"2026-10-02T08:00\",\"tz\":\"UTC\"}}"
+    r.on(.At { local: "2026-10-02T08:00" }); r.on(.Zone { id: "UTC" }); r.on(.LaterTab { at_time: true }); r.on(.Arm)
+}
+test "a set time whose answer was lost, and a new start: one row, and no window that would make a second" {
+    provide { std.sys.Host } {
+        for done in [true, false] {
+            let r = real(0)?
+            r.armed()
+            r.silent = "scheduled.list"; r.cut = "scheduled.create"; r.done = done; r.on(.Send)
+            assert r.queued() == (if done { 1 } else { 0 }) && r.s.windows.len() == 1
+            r.restart(false)?
+            // The list isn't there yet: its window can't send.
+            let no = r.s.windows[0].no
+            r.silent = ""
+            r.hear(.Fresh); r.pass("kept")
+            if done { assert r.s.windows.is_empty() && r.vault.discarded && r.queued() == 1 }
+            else {
+                assert r.s.windows.len() == 1 && !r.vault.discarded && r.s.clicks.is_empty()
+                r.on(.Restore { no }); r.armed(); r.on(.Send)
+                assert r.queued() == 1 && r.s.windows.is_empty()
+            }
+        }
+    }
+}
+test "after a start nothing is sent from a window whose mail the daemon may have" {
+    provide { std.sys.Host } {
+        let r = real(0)?
+        r.armed(); r.silent = "scheduled.list"; r.cut = "scheduled.create"; r.done = true; r.on(.Send)
+        r.restart(false)?
+        let no = r.s.windows[0].no
+        r.on(.Restore { no })
+        r.verdict = "\"kind\":\"ready\",\"route\":{\"delay\":null}"; r.on(.Send)
+        assert r.post.handed == 0 && r.s.windows[0].error != ""
+    }
+}
+test "an edited scheduled mail moved to another account: its row went, the new one failed, and a quit keeps the words" {
+    provide { std.sys.Host } {
+        let r = in_folder("queued")?
+        r.real = true; r.on(.Folder(.Edit { id: "s1" })); r.rows = ""
+        r.post.rows = [Row { id: "s1", subject: "Hi", time: "2026-12-01T09:00", status: "queued" }]
+        r.on(.From { account: "a2", address: "work@example.com" }); r.on(.Subject { text: "Moved" })
+        r.armed(); r.cut = "scheduled.create"; r.how = .Unavailable { why: .Closed }; r.on(.Send)
+        assert r.queued() == 0 && r.s.windows.len() == 1
+        r.restart(true)?
+        r.pass("kept"); r.pass("kept")
+        let no = r.s.windows[0].no
+        r.on(.Restore { no })
+        assert r.s.windows[0].subject == "Moved"
+    }
+}
+test "an edited scheduled mail sent now: its words are kept through a quit, and Undo doesn't tie them to the row that went" {
+    provide { std.sys.Host } {
+        for quit in [true, false] {
+            let r = rig()?
+            r.real = true; r.d.set(.Compose, "sendDelay", .from_f64(15.0)); r.run()
+            // Due in three minutes.
+            r.rows = "[${std.text.replace(a_row("queued"), "2026-12-01T09:00", "2026-10-01T00:03")}]"
+            r.on(.Scheduled); r.on(.Folder(.Edit { id: "s1" })); r.rows = ""
+            r.post.rows = [Row { id: "s1", subject: "Hi", time: "2026-10-01T00:03", status: "queued" }]
+            r.on(.Subject { text: "Edited" }); r.on(.Send)
+            assert r.post.rows[0].status == "cancelled" && r.vault.held > 0
+            if quit {
+                // The daemon has a copy of the edit and sends it.
+                r.restart(true)?; r.post.fire(); r.hear(.Event { topic: client.Topic.ScheduledSend, payload: "{}" })
+                assert r.post.handed == 1 && r.post.rows[1].subject == "Edited" && r.vault.discarded
+            } else {
+                let no = r.s.outbox.items[0].no
+                r.on(.Undo { no }); r.post.fire()
+                assert r.post.handed == 0 && r.s.windows[0].edited is .None
+                r.armed(); r.on(.Send)
+                assert r.queued() == 1 && r.s.windows.is_empty()
+            }
+        }
+    }
+}
+test "the program ends while words are typed: they are in Drafts, also while a save is on the wire" {
+    provide { std.sys.Host } {
+        let r = real(0)?
+        r.silent = "drafts.save"; r.on(.Subject { text: "One" }); r.pass(":pause"); r.silent = ""
+        r.on(.Subject { text: "Two" })
+        r.restart(true)?
+        let no = r.s.windows[0].no
+        r.on(.Restore { no }); assert r.s.windows[0].subject == "Two"
+        // A scheduled mail that is being edited: the row keeps the old words, Drafts the new ones.
+        let q = in_folder("queued")?
+        q.real = true; q.on(.Folder(.Edit { id: "s1" })); q.on(.Subject { text: "New words" })
+        q.restart(true)?
+        assert q.s.windows.len() == 1 && q.s.windows[0].subject == "New words" && q.count("scheduled.cancel") == 0
+    }
+}
+
+// ---- Whatever happens ----
+
+/// One mail, and a long way with losses, late answers, undo, quits and crashes in any order. At the end it has left once at
+/// most, and if it hasn't, it is somewhere a person can find it.
+test "two hundred ways to go wrong" {
+    provide { std.sys.Host } {
+        for seed in 1..201u64 {
+            let rng = std.rand.seeded(seed * 7919)
+            let r = real(if rng.next() % 4 == 0 { 0 } else { 15 })?
+            if rng.next() % 4 == 0 { r.armed() }
+            let calls = ["scheduled.create", "scheduled.cancel", "scheduled.list", "compose.stage", "compose.send", "drafts.save", "settings.patch", "local_index_read", "drafts.discard", "compose.check"]
+            let hows = [client.CallError.Lost, .TimedOut { secs: 1 }, .Unreadable, .Unavailable { why: .Closed }]
+            let way = ""
+            for _ in 0..14u64 {
+                let what = rng.next() % 14
+                way.push(" $what")
+                if rng.next() % 2 == 0 {
+                    let h = rng.next() % 4
+                    r.cut = calls[rng.next() % calls.len()].clone(); r.how = hows[h].clone(); r.losses = 1 + rng.next() % 2; r.done = h != 3 && rng.next() % 2 == 0
+                }
+                match what {
+                    0 | 1 => r.on(.Send)
+                    2 => if r.s.outbox.undoable() is .Some(i) { let no = r.s.outbox.items[i].no; r.on(.Undo { no }) }
+                    3 => r.pass(":due")
+                    4 | 5 => r.pass("out:")
+                    6 => r.hear(.Fresh)
+                    7 => r.restart(rng.next() % 2 == 0)?
+                    8 => { r.post.fire(); r.hear(.Event { topic: client.Topic.ScheduledSend, payload: "{}" }) }
+                    9 => { r.off = !r.off; if !r.off { r.hear(.Fresh) } }
+                    10 => if r.s.windows.len() > 0 { let no = r.s.windows[0].no; r.on(.Restore { no }) }
+                    11 => if r.s.outbox.items.len() > 0 { let no = r.s.outbox.items[0].no; r.on(.Again { no }) }
+                    12 => if r.s.outbox.items.len() > 0 { let no = r.s.outbox.items[0].no; r.on(.Edit { no }) }
+                    _ => { r.pass("later:"); r.pass("kept") }
+                }
+            }
+            // All is well again, and everything that waits goes on.
+            r.off = false; r.losses = 0
+            r.hear(.Fresh)
+            for _ in 0..8u64 { r.pass("out:"); r.pass("kept"); r.pass("later:"); r.pass("draft:") }
+            r.post.fire(); r.hear(.Event { topic: client.Topic.ScheduledSend, payload: "{}" })
+            for _ in 0..4u64 { r.pass("out:"); r.pass("kept"); r.pass("draft:") }
+            let words = r.vault.held > 0 && !r.vault.discarded
+            if r.post.handed > 1 || (r.post.handed == 0 && !words && r.s.windows.is_empty() && r.s.away.is_empty()) {
+                let _ = std.sys.Stdio.eprintln("seed $seed handed ${r.post.handed} words $words windows ${r.s.windows.len()} way$way ${r.s.outbox.items.len()} ${r.post.rows.len()}")
+                for c in r.calls { let _ = std.sys.Stdio.eprintln("  ${c[0..(if c.len() < 130 { c.len() } else { 130 })]}") }
+            }
+            assert r.post.handed <= 1
+            assert r.post.handed == 1 || words || !r.s.windows.is_empty() || !r.s.away.is_empty()
+        }
+    }
+}
+test "no Sent folder is known yet: it is asked for before the daemon gets its copy, else a mail it sends leaves none there" {
+    provide { std.sys.Host } {
+        for (cut, later) in [("", false), ("", true), ("imap_ensure_sent_mailbox", false)] {
+            let r = real(15)?
+            if cut != "" { r.cut = cut.clone(); r.losses = 1 }
+            if later { r.armed() }
+            r.on(.Send); r.pass(":sent")
+            assert r.count("scheduled.create") == 1 && r.count("imap_ensure_sent_mailbox") == 1
+            assert std.text.contains(r.last("scheduled.create"), "\"sentMailbox\":\"Sent\"") == (cut == "")
+        }
+    }
+}
+test "the server says nothing about its Sent folder: the mail waits three seconds for it and goes once" {
+    provide { std.sys.Host } {
+        let r = real(15)?
+        r.silent = "imap_ensure_sent_mailbox"; r.on(.Send); r.on(.Send)
+        assert r.count("scheduled.create") == 0 && r.s.windows.len() == 1
+        r.silent = ""; r.pass(":sent"); r.pass(":sent")
+        assert r.count("scheduled.create") == 1 && r.s.windows.is_empty()
+    }
+}

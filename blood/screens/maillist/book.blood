@@ -1,0 +1,175 @@
+/// All mail the list knows, and what is known about it: where copies lie, tags, warnings, what is hidden. Free of drawing and of
+/// the desk. `load.blood` fills it; `Book.seen` says which of it a person sees (today's `deriveDisplayRows` and `rowVisibility.js`).
+namespace maillist
+
+@derive(Copy, Eq, Show)
+pub enum Where { All, Server, Vault }
+
+@derive(Eq, Show)
+pub struct Filter { pub place: Where = .All, pub unread: bool = false, pub starred: bool = false, pub files: bool = false }
+fn Filter.any(f: Filter) -> bool { f.unread || f.starred || f.files || !(f.place is .All) }
+
+/// What a warning on a row is about: `services/rowVerdicts.js`. `red` is the worse of the two levels.
+@derive(Copy, Eq, Show)
+pub struct Warned { pub sender: u8 = 0, pub links: u8 = 0, pub trackers: u64 = 0, pub reply_to: bool = false }
+
+pub struct TagInfo { pub id: str, pub name: str, pub color: u32 }
+
+pub struct Book {
+    pub letters: Vec<Letter> = []
+    /// Where a mail stands in `letters`, by name.
+    at: std.Map<str, u64> = std.Map.new<str, u64>()
+    /// Names of the mail the vault keeps, and the folders it answered for.
+    pub vault: std.Set<str> = std.Set.new<str>()
+    pub vault_read: std.Set<str> = std.Set.new<str>()
+    /// The same for the backup drive. `drive` false: there is none, so nothing is said about it.
+    pub backed: std.Set<str> = std.Set.new<str>()
+    pub backed_read: std.Set<str> = std.Set.new<str>()
+    pub drive: bool = true
+    pub tags: Vec<TagInfo> = []
+    pub tagged: std.Map<str, Vec<str>> = std.Map.new<str, Vec<str>>()
+    pub warned: std.Map<str, Warned> = std.Map.new<str, Warned>()
+    /// What the daemon said about a mail with a warning, whole.
+    pub alarms: std.Map<str, std.json.Value> = std.Map.new<str, std.json.Value>()
+    /// The beginning of mail whose row came without it.
+    pub texts: std.Map<str, str> = std.Map.new<str, str>()
+    /// Mail the saved views hold, so the folders leave it out. None: not known, so nothing is left out.
+    pub held: Option<std.Set<str>> = .None
+    /// Tags whose mail stays out of the inbox (auto tags).
+    pub out_of_inbox: Vec<str> = []
+    /// "account:folder:message-id" of mail that a snooze without a folder holds back.
+    pub asleep: std.Set<str> = std.Set.new<str>()
+    /// When a snoozed mail wakes, by "account:message-id", in milliseconds.
+    pub wakes: std.Map<str, i64> = std.Map.new<str, i64>()
+}
+
+pub fn box_name(account: str, mailbox: str) -> str { "$account:$mailbox" }
+fn box_of(l: Letter) -> str { box_name(l.key.account, l.key.mailbox) }
+
+pub fn Book.find(b: Book, name: str) -> Option<u64> { b.at.get_cloned_str(name) }
+
+/// What a folder's cache says now. `whole`: what isn't in it is gone; else older mail stays as it was.
+pub fn Book.put_server(mut b: Book, account: str, mailbox: str, move rows: Vec<Letter>, whole: bool, sent: bool) {
+    let oldest = std.i64.MAX
+    for r in rows { if r.at < oldest { oldest = r.at } }
+    let here = box_name(account, mailbox)
+    let fresh: std.Set<str> = std.Set.new<str>()
+    for r in rows { let _ = fresh.insert(r.name.clone()) }
+    for r in mut rows { r.sent = sent; r.server = true }
+    // The first copy wins: fresher rows come first, a row of the vault alone gives way.
+    for old in move std.mem.replace(mut b.letters, []) {
+        if fresh.contains(old.name) { continue }
+        if old.server && box_of(old) == here && (whole || old.at >= oldest) { continue }
+        rows.push(move old)
+    }
+    b.letters = move rows
+    b.index()
+}
+/// The vault's own rows of a folder; those a server's list has too are left out.
+pub fn Book.add_vault(mut b: Book, here: str, move rows: Vec<Letter>) {
+    let kept: Vec<Letter> = []
+    for old in move std.mem.replace(mut b.letters, []) { if old.server || box_of(old) != here { kept.push(move old) } }
+    b.letters = move kept
+    b.index()
+    for r in move rows {
+        if b.at.contains_str(r.name) { continue }
+        r.server = false
+        let _ = b.at.insert(r.name.clone(), b.letters.len())
+        b.letters.push(move r)
+    }
+}
+fn Book.forget_vault(mut b: Book, here: str) {
+    let start = "$here:"
+    // A folder's name may have a colon in it itself.
+    b.vault.retain { n => !n.starts_with(start) || n[start.len()..n.len()].contains(":") }
+}
+/// Mail that landed in the vault, or was taken out of it.
+pub fn Book.stored(mut b: Book, names: [str], on: bool) { for n in names { if on { let _ = b.vault.insert(n.clone()) } else { let _ = b.vault.remove(n) } } }
+/// Takes mail out that is known to be gone from its folder. A copy the vault keeps stays, as the last one.
+pub fn Book.gone(mut b: Book, names: [str]) {
+    let lost: std.Set<str> = std.Set.new<str>()
+    for n in names { let _ = lost.insert(n.clone()) }
+    let kept: Vec<Letter> = []
+    for l in move std.mem.replace(mut b.letters, []) {
+        if lost.contains(l.name) {
+            if !b.vault.contains(l.name) { continue }
+            l.server = false
+            l.only = true
+            l.why = "deleted"
+        }
+        kept.push(move l)
+    }
+    b.letters = move kept
+    b.index()
+}
+fn Book.index(mut b: Book) {
+    b.at = std.Map.new<str, u64>()
+    for i in 0..b.letters.len() { let _ = b.at.insert(b.letters[i].name.clone(), i) }
+}
+/// Keeps only mail of these folders; the rest belongs to a place that was left.
+pub fn Book.only(mut b: Book, boxes: [str]) {
+    let kept: Vec<Letter> = []
+    for l in move std.mem.replace(mut b.letters, []) { if among(boxes, box_of(l)) { kept.push(move l) } }
+    b.letters = move kept
+    b.index()
+}
+
+/// What is known about one mail, with the work on it that the daemon hasn't answered yet.
+pub fn Book.tag(b: Book, id: str) -> Option<TagInfo> { for t in b.tags { if t.id == id { return .Some(t.clone()) } }; .None }
+pub fn Book.in_vault(b: Book, l: Letter) -> bool { b.vault.contains(l.name) }
+pub fn Book.unread(b: Book, d: Deeds, at: u64) -> bool { !d.flag(b.letters[at].name, SEEN, b.letters[at].has(SEEN)) }
+pub fn Book.starred(b: Book, d: Deeds, at: u64) -> bool { d.flag(b.letters[at].name, STAR, b.letters[at].has(STAR)) }
+pub fn Book.tags_of(b: Book, d: Deeds, at: u64) -> Vec<str> {
+    let name = b.letters[at].name
+    let was: Vec<str> = b.tagged.get_cloned_str(name) ?? []
+    d.tags(name, was)
+}
+pub fn Book.wakes_at(b: Book, l: Letter) -> Option<i64> {
+    let id = bare_id(l.id())
+    if id.is_empty() { .None } else { b.wakes.get_cloned_str("${l.key.account}:$id") }
+}
+/// True, false, or none when the drive didn't say.
+pub fn Book.on_drive(b: Book, l: Letter) -> Option<bool> {
+    if !b.drive { return .Some(false) }
+    if !b.backed_read.contains(box_of(l)) { return .None }
+    .Some(b.backed.contains(l.name))
+}
+
+/// The mail on show in this place, newest first. `kept`: read under the unread filter, and still there until it is set anew.
+/// `inside`: a view or a search, whose mail nothing holds back.
+pub fn Book.seen(b: Book, d: Deeds, f: Filter, kept: std.Set<str>, inside: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..b.letters.len() {
+        let l = b.letters[i]
+        if l.sent || !b.shows(d, l, i, inside) { continue }
+        match f.place {
+            .Server => if !l.server { continue }
+            .Vault => if !b.vault.contains(l.name) { continue }
+            .All => if !l.server && !inside && !b.vault.contains(l.name) { continue }
+        }
+        if f.starred && !b.starred(d, i) { continue }
+        if f.files && !l.files() { continue }
+        if f.unread && !b.unread(d, i) && !kept.contains(l.name) { continue }
+        out.push(i)
+    }
+    out.sort_by_key(|i| 0 - b.letters[i].at)
+    out
+}
+fn Book.shows(b: Book, d: Deeds, l: Letter, at: u64, inside: bool) -> bool {
+    if d.hides(l.name) { return false }
+    if l.has("\\Deleted") && !b.vault.contains(l.name) { return false }
+    if l.key.mailbox == "INBOX" && !b.out_of_inbox.is_empty() { for t in b.tags_of(d, at) { if b.out_of_inbox.contains(t) { return false } } }
+    if !inside { if b.held is .Some(held) { if held.contains(l.name) { return false } } }
+    if !b.asleep.is_empty() {
+        let id = bare_id(l.id())
+        if !id.is_empty() && b.asleep.contains("${box_of(l)}:$id") { return false }
+    }
+    true
+}
+
+/// Where a mail is kept, in the words of the row's sign: `describeMessageState`.
+@derive(Copy, Eq, Show)
+pub enum Kept { Server, Vault, Only }
+pub fn Book.kept(b: Book, l: Letter) -> Kept {
+    if !b.vault.contains(l.name) { .Server } else if l.only && !l.server { .Only } else if l.only && l.why == "deleted" { .Only } else { .Vault }
+}

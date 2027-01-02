@@ -1,0 +1,274 @@
+/// The signature's editor: the page of packages/editorpage in a web view, and a page with the markup to type in beside it.
+namespace settings
+
+/// A packed program has the page in its assets: see README, "Wanted from the base".
+const EDITOR: str = "packages/editorpage/dist/editor.html"
+const EDITOR_TOO: str = "assets/editor.html"
+const SIGN_KEEP: str = "signature.keep"
+/// How long the words rest before they are stored.
+const SIGN_MS: u64 = 400
+/// No face is called so: it opens the list of those to download.
+const SIGN_MORE: str = "fonts:more"
+const SIGN_FONT: str = "settings:signature.font:"
+const SIGN_LINK: str = "settings:signature.link:"
+
+/// One signature that is open: the account's, or the own one of one of its addresses.
+pub struct Sign {
+    /// "" for the account's.
+    pub address: str
+    pub account: str
+    /// Its views are `slot`, the editor, and `slot + 1`, the markup.
+    pub slot: u32
+    pub html: str
+    pub code: bool = false
+    /// The markup as it is typed, which the editor cleans before it is stored.
+    pub draft: str = ""
+    /// The pages that answered.
+    pub ready: bool = false
+    pub code_ready: bool = false
+    /// The bar: what is on where the caret is.
+    pub at: std.json.Value = .Null
+    behind: bool = false
+    more: bool = false
+    unsaved: bool = false
+}
+pub struct Signing { pub of: Vec<Sign> = [], pub page: str = "", asked: bool = false, pub link_text: str = "", pub link_to: str = "" }
+
+/// The stored signature of `address` at `account`.
+fn stored_sign(d: frame.Desk, account: str, address: str) -> std.json.Value {
+    if address == "" { return d.pref("signatures").get(account) ?? .Null }
+    let all = d.pref("aliases").get(account) ?? .Null
+    for i in 0..all.len() { let one = all.at(i) ?? .Null; if field_text(one, "address") == address { return one.get("signature") ?? .Null } }
+    .Null
+}
+/// What the editor shows: the markup, or the plain text a signature of older days has.
+fn sign_html(one: std.json.Value) -> str {
+    let html = field_text(one, "html")
+    if html != "" { html } else { paragraphs(field_text(one, "text")) }
+}
+pub fn paragraphs(text: str) -> str {
+    if text == "" { return "" }
+    let out = ""
+    for line in std.text.split(text, "\n") { out.push("<p>"); out.push(if line == "" { "<br>" } else { signature_html(line) }); out.push("</p>") }
+    out
+}
+
+fn State.sign_at(s: State, address: str) -> Option<u64> { s.sign.of.find_index { o => o.address == address } }
+/// Opens the editors of the page that is shown, and stores and closes the others.
+fn State.follow_signs(mut s: State, mut d: frame.Desk) {
+    let want: Vec<str> = []
+    let account = s.account_id(d)
+    if s.open && !s.minimized && s.page == "accounts" && account != "" {
+        match s.shown_tab(d) {
+            "profile" => want.push("")
+            "aliases" => for one in aliases_of(d, account) { if !(one.get("signature") ?? .Null).is_null() { want.push(field_text(one, "address")) } }
+            _ => {}
+        }
+    }
+    let kept: Vec<Sign> = []
+    for one in std.mem.replace(mut s.sign.of, []) {
+        if one.account == account && want.contains(one.address) { kept.push(one.clone()); continue }
+        store_sign(one, mut d)
+        d.web(.Close { slot: one.slot }); d.web(.Close { slot: one.slot + 1 })
+    }
+    s.sign.of = kept
+    if want.len() == 0 { return }
+    if s.sign.page == "" {
+        if !s.sign.asked { s.sign.asked = true; d.orders.push(.ReadFile { who: .Settings, tag: "signature.page", path: EDITOR }) }
+    }
+    for address in want {
+        if s.sign_at(address) is .Some(_) { continue }
+        // The password fields have the first of the screen's hundred.
+        let slot = frame.Who.Settings.slots() + 10
+        while (s.sign.of.find_index { o => o.slot == slot }) is .Some(_) { slot += 2 }
+        if slot + 1 >= frame.Who.Settings.slots() + 100 { return }
+        s.sign.of.push(Sign { address: address.clone(), account: account.clone(), slot, html: sign_html(stored_sign(d, account, address)) })
+        s.start_sign(s.sign.of.len() - 1, mut d)
+    }
+}
+fn State.start_sign(mut s: State, i: u64, mut d: frame.Desk) {
+    if s.sign.page == "" { return }
+    let slot = s.sign.of[i].slot
+    d.web(.Open { slot, flags: 2, w: 533.0, h: 170.0, ground: d.c.bg })
+    d.web(.Load { slot, html: s.sign.page.clone() })
+}
+fn State.sign_file(mut s: State, bytes: Option<std.bytes.Bytes>, tag: str, mut d: frame.Desk) {
+    let text: str = if bytes is .Some(b) { b.to_str() ?? "" } else { "" }
+    if text == "" { if tag == "signature.page" { d.orders.push(.ReadFile { who: .Settings, tag: "signature.page.too", path: EDITOR_TOO }) }; return }
+    s.sign.page = text
+    for i in 0..s.sign.of.len() { s.start_sign(i, mut d) }
+}
+/// Puts it where the settings are, if it isn't what they hold.
+fn store_sign(one: Sign, mut d: frame.Desk) {
+    if !one.unsaved { return }
+    let now = stored_sign(d, one.account, one.address)
+    let text = plain_words(one.html)
+    let full = text != "" || one.html.lower().contains("<img")
+    let html = if full { one.html.clone() } else { "" }
+    if field_text(now, "html") == html && field_text(now, "text") == text { return }
+    if one.address != "" {
+        // Its own signature may have been given up meanwhile.
+        if now.is_null() { return }
+        alias_edit(mut d, one.account, one.address, "signature", with(with(json("{}"), "html", jtext(html)), "text", jtext(text)))
+        return
+    }
+    // The first words of an account's signature turn it on.
+    let first = full && field_text(now, "html") == "" && field_text(now, "text") == ""
+    let on = (now.get("enabled") ?? .Null).as_bool() ?? false
+    let base = if now.is_null() { json("{}") } else { now }
+    d.set(.Settings, "signatures", with(d.pref("signatures"), one.account, with(with(with(base, "html", jtext(html)), "text", jtext(text)), "enabled", jbool(on || first))))
+}
+fn State.store_signs(mut s: State, mut d: frame.Desk) { for i in 0..s.sign.of.len() { store_sign(s.sign.of[i], mut d); s.sign.of[i].unsaved = false } }
+
+/// What its pages say.
+fn State.sign_heard(mut s: State, slot: u32, text: str, mut d: frame.Desk) {
+    let i = (s.sign.of.find_index { o => o.slot == slot || o.slot + 1 == slot }) ?? return
+    let coded = s.sign.of[i].slot != slot
+    let said = json(text)
+    match field_text(said, "kind") {
+        "link" => { d.orders.push(.Link { url: field_text(said, "url") }); return }
+        "gone" => {
+            if coded { s.sign.of[i].code_ready = false; s.start_code(i, mut d) } else { s.sign.of[i].ready = false; s.sign.of[i].behind = false; s.start_sign(i, mut d) }
+            return
+        }
+        "message" => {}
+        _ => return
+    }
+    // The body is JSON, or text that holds it.
+    let b = said.get("body") ?? .Null
+    if b.as_str() is .Some(inner) { b = json(inner) }
+    match field_text(b, "type") {
+        "ready" if coded => { s.sign.of[i].code_ready = true; d.web(.Eval { slot, js: "source.set(${std.json.encode(s.sign.of[i].draft)})" }) }
+        "ready" => {
+            s.sign.of[i].ready = true
+            let hint = std.json.encode(t(d, "settings.accounts.bestRegardsJohnDoe"))
+            let html = std.json.encode(s.sign.of[i].html)
+            d.web(.Eval { slot, js: "${editor_theme(d)};editor.run('placeholder',{text:$hint});editor.run('spellcheck',{on:${d.flag("spellcheckEnabled", true)}});editor.set($html)" })
+        }
+        "draft" => {
+            let typed = field_text(b, "text")
+            if typed == s.sign.of[i].draft { return }
+            s.sign.of[i].draft = typed.clone()
+            if s.sign.of[i].ready { d.web(.Eval { slot: s.sign.of[i].slot, js: "editor.set(${std.json.encode(boxed(typed))})" }); s.ask_words(i, mut d) }
+        }
+        "change" => s.ask_words(i, mut d)
+        "html" => {
+            s.sign.of[i].behind = false
+            if s.sign.of[i].more { s.sign.of[i].more = false; s.ask_words(i, mut d) }
+            let html = field_text(b, "html")
+            if html == s.sign.of[i].html { return }
+            s.sign.of[i].html = html
+            if !s.sign.of[i].unsaved { s.sign.of[i].unsaved = true; d.after(.Settings, SIGN_KEEP, SIGN_MS) }
+        }
+        "state" => s.sign.of[i].at = b
+        "escape" => s.close(mut d)
+        _ => {}
+    }
+}
+/// One question at a time: the answer to the last one asks again if more came meanwhile.
+fn State.ask_words(mut s: State, i: u64, mut d: frame.Desk) {
+    if s.sign.of[i].behind { s.sign.of[i].more = true; return }
+    s.sign.of[i].behind = true
+    d.web(.Eval { slot: s.sign.of[i].slot, js: "editor.get(1)" })
+}
+fn editor_theme(d: frame.Desk) -> str {
+    let c = d.c
+    "editor.theme({scheme:'${if d.dark() { "dark" } else { "light" }}',bg:'${looks.hex(c.bg)}',text:'${looks.hex(c.ink)}',textMuted:'${looks.hex(c.muted)}',border:'${looks.hex(c.line)}',accent:'${looks.hex(c.ring)}',surfaceHover:'${looks.hex(c.hover)}'})"
+}
+/// The view with the markup to type in. It loads nothing, and runs only this.
+fn State.start_code(mut s: State, i: u64, mut d: frame.Desk) {
+    let slot = s.sign.of[i].slot + 1
+    let c = d.c
+    d.web(.Open { slot, flags: 2, w: 533.0, h: 206.0, ground: c.bg })
+    let name = signature_html(t(d, "settings.accounts.signatureSourceLabel")).replace("\"", "&quot;")
+    d.web(.Load { slot, html: "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'\"><style>html,body{height:100%;margin:0}textarea{box-sizing:border-box;display:block;width:100%;height:100%;padding:16px;border:0;outline:0;resize:none;font:12px/16px ui-monospace,monospace;background:${looks.hex(c.bg)};color:${looks.hex(c.ink)};color-scheme:${if d.dark() { "dark" } else { "light" }}}</style><textarea id=\"t\" aria-label=\"$name\" spellcheck=\"false\" autocapitalize=\"off\" autocorrect=\"off\" dir=\"ltr\"></textarea><script>const box=document.getElementById('t'),post=m=>window.webkit?.messageHandlers?.host?.postMessage(m);window.source={set(x){box.value=x}};box.addEventListener('input',()=>post({type:'draft',text:box.value}));box.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();post({type:'escape'})}});post({type:'ready'})</script>" })
+}
+fn State.sign_code(mut s: State, address: str, on: bool, mut d: frame.Desk) {
+    let i = s.sign_at(address) ?? return
+    if s.sign.of[i].code == on { return }
+    s.sign.of[i].code = on
+    s.sign.of[i].code_ready = false
+    if on { s.sign.of[i].draft = pretty(s.sign.of[i].html); if s.sign.page != "" { s.start_code(i, mut d) } }
+    else { s.sign.of[i].draft = ""; d.web(.Close { slot: s.sign.of[i].slot + 1 }) }
+}
+
+/// The bar: "sign.do:", what it does, ":", whose signature.
+fn State.sign_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if !id.starts_with("sign.do:") { return false }
+    let colon = at_of(id[8..], ":") ?? return true
+    let (what, address) = (id[8..8 + colon].clone(), id[9 + colon..].clone())
+    let i = s.sign_at(address) ?? return true
+    if what == "spelling" {
+        let on = !d.flag("spellcheckEnabled", true)
+        d.set(.Settings, "spellcheckEnabled", jbool(on))
+        for j in 0..s.sign.of.len() { if s.sign.of[j].ready { d.web(.Eval { slot: s.sign.of[j].slot, js: "editor.run('spellcheck',{on:$on})" }) } }
+        return true
+    }
+    if !s.sign.of[i].ready { return true }
+    let slot = s.sign.of[i].slot
+    match what {
+        "image" => d.orders.push(.PickFiles { who: .Settings, tag: "signature.image:$address", folders: false, many: false, kinds: ["png", "jpg", "jpeg", "gif", "webp"] })
+        "link.save" => {
+            let (text, to) = (std.text.trim(s.sign.link_text).clone(), std.text.trim(s.sign.link_to).clone())
+            if to == "" { return true }
+            d.shut("$SIGN_LINK$address")
+            d.web(.Focus { slot, on: true })
+            d.web(.Eval { slot, js: "editor.run('link',{href:${std.json.encode(to)}${if text != "" { ",text:${std.json.encode(text)}" } else { "" }}})" })
+        }
+        "link.gone" => { d.shut("$SIGN_LINK$address"); d.web(.Focus { slot, on: true }); d.web(.Eval { slot, js: "editor.run('unlink')" }) }
+        "link.no" => { d.shut("$SIGN_LINK$address"); d.web(.Focus { slot, on: true }) }
+        // The press took the keyboard from the page: it gets it back first.
+        _ => { d.web(.Focus { slot, on: true }); d.web(.Eval { slot, js: "editor.run(${std.json.encode(what)})" }) }
+    }
+    true
+}
+/// The lists that open from it: the faces, and the fields of a link.
+fn State.sign_open(mut s: State, id: str, node: ui.Id, mut d: frame.Desk) -> bool {
+    if id.starts_with("sign.font:") {
+        let address: str = id[10..].clone()
+        let i = s.sign_at(address) ?? return true
+        let of: Vec<layers.Choice> = [layers.Choice { id: "default", label: t(d, "settings.accounts.signatureFontDefault") }]
+        for (name, _) in SIGN_FACES { of.push(layers.Choice { id: name.clone(), label: name.clone() }) }
+        // A Nerd Font is the app's own only.
+        for name in s.fonts.kept { if !is_nerd(name) { of.push(layers.Choice { id: name.clone(), label: name.clone() }) } }
+        of.push(layers.Choice { id: SIGN_MORE.clone(), label: t(d, "settings.accounts.signatureFontMore") })
+        ask_fonts(mut d)
+        let now = first_face(s.sign.of[i].html)
+        d.open("$SIGN_FONT$address", t(d, "settings.accounts.signatureFont"), .Node(node), .Select { of, chosen: if now == "" { "default" } else { now } })
+        return true
+    }
+    if id.starts_with("sign.link:") {
+        let address: str = id[10..].clone()
+        let i = s.sign_at(address) ?? return true
+        if !s.sign.of[i].ready { return true }
+        let at = s.sign.of[i].at
+        let linked = (at.get("link") ?? .Null).as_bool() ?? false
+        s.sign.link_text = field_text(at, if linked { "linkText" } else { "selectionText" }); s.sign.link_to = field_text(at, "linkHref")
+        d.open("$SIGN_LINK$address", t(d, "editor.insertLink"), .Node(node), .Panel { w: 320.0 })
+        return true
+    }
+    false
+}
+fn State.sign_face(mut s: State, address: str, face: str, mut d: frame.Desk) {
+    if face == SIGN_MORE { s.more_fonts(.Some(address.clone()), mut d); return }
+    let i = s.sign_at(address) ?? return
+    if !s.sign.of[i].ready { return }
+    let stack = sign_stack(face)
+    let slot = s.sign.of[i].slot
+    d.web(.Focus { slot, on: true })
+    // For what is chosen, or for all of it. TipTap hangs its editor on its node.
+    d.web(.Eval { slot, js: "(function(f){var e=document.querySelector('.tiptap').editor,c=e.chain().focus();if(e.state.selection.empty)c.selectAll();(f?c.setFontFamily(f):c.unsetFontFamily()).run()})(${std.json.encode(stack)})" })
+}
+fn State.sign_image(mut s: State, address: str, bytes: Option<std.bytes.Bytes>, mut d: frame.Desk) {
+    let i = s.sign_at(address) ?? return
+    let .Some(b) = bytes else { return }
+    let kind = picture_kind(b.view_of())
+    if kind == "" || !s.sign.of[i].ready { return }
+    let src = "data:$kind;base64,${std.enc.base64_str(b.view_of(), .Standard)}"
+    d.web(.Eval { slot: s.sign.of[i].slot, js: "editor.run('image',{src:${std.json.encode(src)}})" })
+}
+/// By its first bytes: what a file is called says nothing sure.
+fn picture_kind(b: [u8]) -> str {
+    if b.len() < 12 { return "" }
+    if b[0] == 0x89 && b[1] == 0x50 { "image/png" } else if b[0] == 0xff && b[1] == 0xd8 { "image/jpeg" } else if b[0] == 0x47 && b[1] == 0x49 { "image/gif" } else if b[0] == 0x52 && b[8] == 0x57 { "image/webp" } else { "" }
+}

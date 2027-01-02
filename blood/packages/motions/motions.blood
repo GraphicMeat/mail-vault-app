@@ -1,0 +1,155 @@
+/// MailVault's springs, times and curves by name, and one number on its way along them.
+///
+/// Where Blood's own springs will do (`v.spring`, `Style.transition`), use a token from here with them.
+/// The rest of this package is for what they can't do: CSS curves, keyframes, leaving with a movement.
+/// Nothing here reads a clock: the program hands in `Now` once a frame.
+namespace motions
+
+/// A framer-motion spring (mass 1) the way Blood writes springs. Exact: the same curve, not a look-alike.
+pub fn spring(stiffness: f32, damping: f32) -> motion.Spring {
+    let w = stiffness.sqrt()
+    let z = damping / (2.0 * w)
+    motion.Spring { duration: motion.TAU / w, bounce: if z <= 1.0 { 1.0 - z } else { 1.0 / z - 1.0 } }
+}
+
+priv fn both(s: motion.Spring) -> motion.Token { motion.Token { enter: s, exit: s } }
+
+// The app's four springs, in and out alike, for `v.spring`.
+/// Scale: dialogs, menus, popovers. Framer's default for scale.
+pub const POP: motion.Token = both(spring(550.0, 30.0))
+/// Places: bulk bars, compose bubbles. Framer's default for x and y.
+pub const SLIDE: motion.Token = both(spring(500.0, 25.0))
+/// The selection bar, its bubble, the outbox and restore trays.
+pub const BAR: motion.Token = both(spring(300.0, 25.0))
+/// A swiped note coming to rest.
+pub const NOTE: motion.Token = both(spring(300.0, 40.0))
+
+// Curves.
+/// `--mv-ease`: something arrives.
+pub const ARRIVE: motion.Ease = .Bezier { x1: 0.16, y1: 1.0, x2: 0.3, y2: 1.0 }
+/// `--mv-ease-state`, and Tailwind's own: a tint or a fill changes.
+pub const CHANGE: motion.Ease = .Bezier { x1: 0.4, y1: 0.0, x2: 0.2, y2: 1.0 }
+/// `ease-in-out`: the CSS keyframes.
+pub const IN_OUT: motion.Ease = .Bezier { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 }
+/// `ease-out`: framer's curve when only a duration is given (motion-value.mjs).
+pub const OUT: motion.Ease = .Bezier { x1: 0.0, y1: 0.0, x2: 0.58, y2: 1.0 }
+/// Framer's curve when nothing is given.
+pub const PLAIN: motion.Ease = .Bezier { x1: 0.25, y1: 0.1, x2: 0.35, y2: 1.0 }
+/// Tailwind's `animate-pulse`.
+pub const PULSE: motion.Ease = .Bezier { x1: 0.4, y1: 0.0, x2: 0.6, y2: 1.0 }
+
+/// How a number gets where it is going.
+@derive(Copy, Eq)
+pub enum Way {
+    Tween { ms: u32, ease: motion.Ease }
+    /// Lands once it is slower than `slow` a second and near enough, as framer does.
+    Spring { spring: motion.Spring, slow: f32 }
+}
+
+pub const FADE: Way = .Tween { ms: 300, ease: PLAIN }
+pub const TOAST_TIME: Way = .Tween { ms: 200, ease: OUT }
+pub const SWAP_TIME: Way = .Tween { ms: 150, ease: OUT }
+/// `--mv-press`: the control moves under the finger.
+pub const PRESS: Way = .Tween { ms: 90, ease: CHANGE }
+/// Tailwind's `transition`.
+pub const QUICK: Way = .Tween { ms: 150, ease: CHANGE }
+/// `--mv-feedback`: something acknowledged you.
+pub const FEEDBACK: Way = .Tween { ms: 140, ease: CHANGE }
+/// `--mv-state`: a value changed in place.
+pub const STATE: Way = .Tween { ms: 220, ease: CHANGE }
+/// `--mv-transition`: something travelled or resized.
+pub const TRANSITION: Way = .Tween { ms: 320, ease: ARRIVE }
+/// `--mv-handoff`: an email changed hands.
+pub const HANDOFF: Way = .Tween { ms: 620, ease: ARRIVE }
+pub const POP_WAY: Way = .Spring { spring: POP.enter, slow: 10.0 }
+pub const SLIDE_WAY: Way = .Spring { spring: SLIDE.enter, slow: 10.0 }
+/// `slow: 0` is framer's own choice: 2 for a way of 5 or more, 0.01 for a shorter one.
+pub const BAR_WAY: Way = .Spring { spring: BAR.enter, slow: 0.0 }
+pub const NOTE_WAY: Way = .Spring { spring: NOTE.enter, slow: 0.0 }
+
+/// The frame about to be drawn: its time, and whether the person asked for less movement.
+@derive(Copy)
+pub struct Now { pub ns: u64, pub reduced: bool = false }
+
+@derive(Copy, Eq)
+priv enum Phase { Rest, Asked, Moving }
+
+/// One number on its way. `go` says where to, `settle` moves it to a frame's time, `x` is where it is.
+/// Turned around half way, it leaves from where it is, a spring at the speed it has.
+@derive(Copy)
+pub struct Glide {
+    pub x: f32
+    priv v: f32 = 0.0
+    priv to: f32
+    priv from: f32 = 0.0
+    priv speed: f32 = 0.0
+    priv way: Way = FADE
+    priv phase: Phase = .Rest
+    priv start: u64 = 0
+    priv span: u64 = 0
+    priv last: u64 = 0
+}
+
+pub fn Glide.rest(x: f32) -> Glide { Glide { x, to: x } }
+pub fn Glide.moving(g: Glide) -> bool { g.phase != .Rest }
+pub fn Glide.target(g: Glide) -> f32 { g.to }
+
+pub fn Glide.go(mut g: Glide, to: f32, way: Way) {
+    if to == g.to { return }
+    // Turned around, it goes on from the last frame drawn, without a frame standing still.
+    if g.phase == .Rest { g.last = 0 }
+    g.from = g.x
+    g.speed = g.v
+    g.to = to
+    g.way = way
+    g.phase = .Asked
+}
+
+/// There at once.
+pub fn Glide.land(mut g: Glide, x: f32) {
+    g.x = x
+    g.to = x
+    g.v = 0.0
+    g.phase = .Rest
+}
+
+/// Moves it to `ns`. The first frame after `go` is its start. `snap` is Reduce Motion for movement and size.
+pub fn Glide.settle(mut g: Glide, ns: u64, snap: bool) {
+    if g.phase == .Rest { return }
+    if snap { g.land(g.to); return }
+    if g.phase == .Asked {
+        g.start = if g.last > 0 { g.last } else { ns }
+        g.span = match g.way {
+            .Tween { ms, .. } => if g.from == g.to { 0 } else { ms.to_u64() * 1_000_000 }
+            .Spring { spring, slow } => spring_ms(motion.segment(spring, g.from, g.speed, g.to), slow) * 1_000_000
+        }
+        g.phase = .Moving
+    }
+    g.last = ns
+    let t = ns.saturating_sub(g.start)
+    if t >= g.span { g.land(g.to); return }
+    match g.way {
+        .Tween { ease, .. } => {
+            let (part, slope) = motion.ease_eval(ease, (t.to_f64() / g.span.to_f64()).to_f32())
+            g.x = g.from + (g.to - g.from) * part
+            g.v = (g.to - g.from) * slope * 1.0e9 / g.span.to_f32()
+        }
+        .Spring { spring, .. } => {
+            let p = motion.sample(spring, g.from, g.speed, g.to, t.to_f32() / 1.0e9)
+            g.x = p.x
+            g.v = p.v
+        }
+    }
+}
+
+/// Milliseconds until framer calls this spring done: near enough and slow enough.
+priv fn spring_ms(s: motion.Segment, slow: f32) -> u64 {
+    let small = (s.target - s.x0).abs() < 5.0
+    let near: f32 = if small { 0.005 } else { 0.5 }
+    let limit: f32 = if slow > 0.0 { slow } else if small { 0.01 } else { 2.0 }
+    for ms in 1..10_000u64 {
+        let p = motion.pose(s, ms.to_f32() / 1000.0)
+        if (p.x - s.target).abs() <= near && p.v.abs() <= limit { return ms }
+    }
+    10_000
+}

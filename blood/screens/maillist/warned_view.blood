@@ -1,0 +1,66 @@
+/// What a warning on a row says when it is pressed: `SenderAlertIcon.jsx`, `ReplyToAlertIcon.jsx`, `LinkAlertIcon.jsx`, `TrackerAlertIcon.jsx`.
+namespace maillist
+
+@derive(Copy, Eq, Show)
+pub enum Alarm { Sender, ReplyTo, Links, Trackers }
+
+fn blocks_trackers(d: frame.Desk) -> bool { d.premium && d.flag("blockTrackers", true) }
+/// Opens it for the worst mail of this line.
+fn State.warn_about(mut s: State, line: u64, of: Alarm, mut d: frame.Desk) {
+    let (name, worst): (str, u64) = ("", 0)
+    for n in s.names_at(line) { if s.load.book.warned.get_view_str(n) is .Some(a) {
+        let bad = match of { .Sender => a.sender.to_u64(), .Links => a.links.to_u64(), .ReplyTo => if a.reply_to { 1u64 } else { 0u64 }, .Trackers => a.trackers }
+        if bad > worst { worst = bad; name = n.clone() }
+    } }
+    if name.is_empty() { return }
+    let w = d.words
+    let trackers: u64 = 0
+    for n in s.names_at(line) { if s.load.book.warned.get_view_str(n) is .Some(a) { trackers += a.trackers } }
+    let count: [(str, words.Var); 1] = [("count", .Count(trackers.to_i64()))]
+    let blocked = blocks_trackers(d)
+    let (title, text, icon): (str, str, str) = match of {
+        .Sender => if worst > 1 { (w.t("alert.sender.senderImpersonationDetected"), w.t("alert.sender.senderSDisplayNameShows"), looks.ICON_SHIELD_ALERT) } else { (w.t("alert.sender.suspiciousSenderName"), w.t("alert.sender.senderSDisplayNameLooks"), looks.ICON_SHIELD_ALERT) }
+        .ReplyTo => (w.t("alert.replyTo.domainMismatch"), w.t("alert.replyTo.repliesMessageWouldGoDifferent"), looks.ICON_CORNER_UP_LEFT)
+        .Links => (w.t(if worst > 1 { "alert.link.dangerousLinksDetected" } else { "alert.link.suspiciousLinksDetected" }), w.t("alert.link.emailContainsMismatchedLinks"), looks.ICON_ALERT_TRIANGLE)
+        .Trackers => (w.tv(if blocked { "alert.tracker.trackingBlocked" } else { "alert.tracker.emailTracks" }, count), w.tv(if blocked { "alert.tracker.removed" } else if d.flag("holdExternalContent", false) { "alert.tracker.held" } else { "alert.tracker.loaded" }, count), if blocked { looks.ICON_EYE_OFF } else { looks.ICON_EYE })
+    }
+    s.alarm = .Some((name, of))
+    let buttons: Vec<layers.Button> = if of is .Trackers && !blocked { [layers.Button { label: w.t("common.close") }, layers.Button { id: "tracking", label: w.t(if d.premium { "alert.tracker.turnBlocking" } else { "alert.tracker.seeHowBlockingWorks" }), kind: .Primary }] } else { [layers.Button { label: w.t("common.close") }] }
+    d.dialog(layers.Dialog { key: "list:warn", title, icon, text, body: !(of is .Links), size: .Md, buttons: move buttons })
+}
+fn paper(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, text: str, more: str, rgb: u32) {
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER })
+    v.col(key, ui.Box { gap: 4.0, pad: side(12.0, 12.0, 12.0, 12.0), style }) { mut v =>
+        controls.text_block(mut v, "label", label, c.muted, 12.0, 16.0, looks.REGULAR)
+        if !text.is_empty() { controls.text_block(mut v, "text", text, c.ink, 14.0, 20.0, looks.REGULAR) }
+        if !more.is_empty() { controls.text_block(mut v, "more", more, rgb, 12.0, 16.0, looks.REGULAR) }
+    }
+}
+fn alarm_body(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let .Some((name, of)) = s.alarm else { return }
+    let c = d.c
+    let w = d.words
+    let said = s.load.book.alarms.get(name) ?? .Null
+    v.col("alarm", ui.Box { gap: 12.0 }) { mut v => match of {
+        .Sender => if s.load.book.find(name) is .Some(i) {
+            let p = if s.load.book.letters[i].mail.from is .Some(p) { person(p) } else { client.Person { name: .None, address: .None } }
+            let address = p.address.clone() ?? ""
+            let level = if s.load.book.warned.get_view_str(name) is .Some(a) { a.sender } else { 1u8 }
+            paper(mut v, c, "name", w.t("alert.sender.displayNameShows"), d.veil(.Name, p.name.clone() ?? ""), "", c.ink)
+            paper(mut v, c, "address", w.t("alert.sender.actualSenderAddress"), d.veil(.Email, address), after_at(address), if level > 1 { c.danger } else { c.warning })
+        }
+        .ReplyTo => {
+            let m = said.get("_replyToMismatch") ?? .Null
+            let (domain, address) = (word_in(m, "replyToDomain"), word_in(m, "replyToAddress"))
+            paper(mut v, c, "from", w.t("alert.replyTo.sentDomain"), word_in(m, "fromDomain"), "", c.ink)
+            paper(mut v, c, "to", w.t("alert.replyTo.repliesWouldGo"), if address.is_empty() { domain.clone() } else { d.veil(.Email, address) }, domain, c.warning)
+        }
+        .Trackers => {
+            let vendors = strings((said.get("_trackerInfo") ?? .Null).get("vendors") ?? .Null)
+            for i in 0..vendors.len() { paper(mut v, c, "v$i", vendors[i], "", w.t("alert.tracker.openTrackingBeacon"), c.muted) }
+            if !blocks_trackers(d) { paper(mut v, c, "offer", w.t(if d.premium { "alert.tracker.blockingSwitchedOff" } else { "alert.tracker.trackerBlockingPremiumFeature" }), "", w.t(if d.premium { "alert.tracker.turnMailvaultStripsTheseBeacons" } else { "alert.tracker.premiumStripsTheseBeaconsOut" }), c.muted) }
+        }
+        .Links => ()
+    } }
+}
+fn after_at(address: str) -> str { let parts = address.split("@"); if parts.len() < 2 { "" } else { parts[1].clone() } }

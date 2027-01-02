@@ -1,0 +1,455 @@
+namespace mailvault
+
+fn sample() -> App needs { std.sys.Fs } fails { words.LoadError } {
+    let here = if std.sys.Fs.exists("packages/words/assets/words/en.json") catch { _ => false } { "packages/words/assets" } else { "../packages/words/assets" }
+    let a = App { desk: frame.desk(words.Words.load(here, .En)?) }
+    a.desk.size = ui.Size { w: 1440.0, h: 900.0 }
+    a
+}
+
+test "the divider follows the pointer, stays in its limits and is kept when it is let go" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.on(.Divide { by: 30.0, done: false })
+        assert a.divide == .Some(450.0) && a.desk.orders.is_empty()
+        a.on(.Divide { by: 900.0, done: true })
+        assert a.divide is .None && a.desk.number("listPaneSize", 0.0) == 600.0
+    }
+}
+test "the whole window is laid out with nothing in it" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        let w = ui.Scene.open<Msg>(256, 1440.0, 900.0)
+        w.prefer(.Instant)
+        let sh = ui.Window.headless(.Light)
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, |a, mut v| draw(a, mut v))
+        let panes = ui.key("root").child("window").child("panes")
+        assert (w.rect_of(panes.child("sidebar")) ?? ui.Rect.zero()).w == 256.0
+        assert (w.rect_of(panes.child("mail").child("list")) ?? ui.Rect.zero()).w == 420.0
+        assert (w.rect_of(panes.child("mail").child("reader")) ?? ui.Rect.zero()).x == 680.0
+    }
+}
+fn said(d: frame.Desk, want: frame.Say) -> bool { for o in d.orders { if o is .Say(s) { if s == want { return true } } }; false }
+test "the page of the settings is told to its owner, and that it is gone" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.said(.Settings { page: "data-usage", spot: "" })
+        assert said(a.desk, .PageShown { page: "data-usage", spot: "" })
+        a.desk.orders = []
+        a.said(.SettingsChanged)
+        assert !said(a.desk, .PageShown { page: "data-usage", spot: "" })
+        a.said(.CloseSettings)
+        assert said(a.desk, .PageShown { page: "", spot: "" })
+    }
+}
+test "a new palette is seen at once" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        let was = a.desk.c.accent
+        a.desk.set(.Settings, "palette", .Str { value: "teal" }, "mailvault-theme")
+        a.said(.SettingsChanged)
+        assert a.desk.c.accent != was
+    }
+}
+test "the person's own colors are seen at once, in the light and in the dark" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        let own = std.json.Value.parse("{\"light\":{\"seed\":{\"bg\":\"#fafafa\",\"accent\":\"#123456\"}},\"dark\":{\"seed\":{\"bg\":\"#101020\"}}}") ?? .Null
+        a.desk.set(.Settings, "customPalette", own, "mailvault-theme")
+        assert a.desk.c.bg != 0xfafafa
+        a.desk.set(.Settings, "palette", .Str { value: "custom" }, "mailvault-theme")
+        a.said(.SettingsChanged)
+        assert a.desk.c.bg == 0xfafafa && a.desk.c.ring == 0x123456
+        a.desk.system_dark = true
+        a.desk.follow()
+        assert a.desk.c.bg == 0x101020
+        a.desk.set(.Settings, "palette", .Str { value: "blue" }, "mailvault-theme")
+        a.said(.SettingsChanged)
+        assert a.desk.c.bg == looks.colors(8, true).bg
+    }
+}
+test "the font of the settings gives every face its file, and the app's own stays where one is missing" {
+    provide { std.sys.Host } {
+        let here = if std.sys.Fs.exists("assets/regular.ttf") catch { _ => false } { "assets" } else { "../assets" }
+        let inter = faces(here, "inter")
+        assert inter.len() == 11 && inter[0].face == looks.REGULAR && inter[0].spec == std.path.join(here, "fonts/inter-regular.ttf")
+        for id in ["inter", "atkinson", "fira-code", "instrument-sans"] { for cut in faces(here, id) { assert std.sys.Fs.exists(cut.spec)? } }
+        // An id nobody knows, and a family whose files aren't there.
+        for (assets, id) in [(here.clone(), "google:Lato"), ("/made-up", "inter")] {
+            let all = faces(assets, id)
+            assert all.len() == 11 && all[0].spec == std.path.join(assets, "./regular.ttf")
+        }
+        // A family of the computer goes to the system by its name.
+        assert faces(here, "local:Made Up")[3].spec == "Made Up" && faces(here, "local:Made Up")[3].weight == 3
+    }
+}
+test "a notification waits for the end of a focus session, and says no more than private mode lets it" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        let mail = frame.Notice { title: "Ann Example", text: "Lunch", tag: "1", mail: true }
+        let backup = frame.Notice { title: "Backup of ann@example.com", text: "Done", tag: "2" }
+        a.desk.quiet = true
+        assert a.notice(mail) is .None && a.notice(backup) is .None && a.desk.held == [mail.clone(), backup.clone()]
+        a.desk.quiet = false
+        assert a.notice(mail) == .Some(mail.clone()) && a.notice(backup) == .Some(backup.clone())
+        a.desk.private_mode = true
+        let Some(hidden) = a.notice(mail) else { assert false; return }
+        assert hidden.title == a.desk.words.t("privacy.notificationTitle") && hidden.text == "" && hidden.tag == "1"
+        let Some(other) = a.notice(backup) else { assert false; return }
+        assert !other.title.contains("ann@example.com") && other.title.starts_with("Backup of")
+    }
+}
+fn notice_of(id: str, account: str, rest: str) -> str { "{\"id\":\"$id\",\"accountId\":\"$account\",\"mailbox\":\"INBOX\",\"from\":\"Bo\",\"fromAddress\":\"bo@example.com\",$rest}" }
+fn notices(mut d: frame.Desk) -> Vec<frame.Notice> { let out: Vec<frame.Notice> = []; for o in d.take() { if o is .Notify(n) { out.push(n.clone()) } }; out }
+test "new mail is told once, and what was decided about it stands in the settings" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.desk.read_only = false
+        a.desk.accounts = [frame.Account { id: "a", email: "a@example.com", name: "A" }]
+        let one = notice_of("1", "a", "\"banner\":true,\"deliver\":true,\"reason\":\"delivered-default\",\"presentation\":{\"kind\":\"singlePreview\",\"data\":{\"count\":1,\"sender\":\"Bo\",\"subject\":\"Code 123456\",\"code\":\"123456\"}},\"codeReady\":{\"uid\":7,\"code\":\"123456\"}")
+        a.arrived(one); a.arrived(one)
+        let told = notices(mut a.desk)
+        assert told.len() == 1 && told[0].title == "Bo" && told[0].text == "123456\nCode 123456" && told[0].mail
+        assert a.settings.decisions.len() == 1 && a.settings.decisions[0].from == "bo@example.com" && a.settings.decisions[0].shown
+        assert a.people.codes.bubbles.len() == 1 && a.people.codes.bubbles[0].uid == 7
+        // Kept back by the person's rules: only the list tells it. By a focus session: it waits. Of no account: nothing.
+        a.arrived(notice_of("2", "a", "\"banner\":false,\"logPolicy\":true,\"deliver\":false,\"reason\":\"quiet-hours\",\"presentation\":{\"kind\":\"batchPrivate\",\"data\":{\"count\":3,\"accountEmail\":\"a@example.com\"}}"))
+        assert notices(mut a.desk).is_empty() && a.settings.decisions.len() == 2 && !a.settings.decisions[1].shown && a.settings.decisions[1].reason == "quiet-hours"
+        a.arrived(notice_of("3", "a", "\"banner\":true,\"deliver\":false,\"reason\":\"focus-hold\",\"presentation\":{\"kind\":\"batchPreview\",\"data\":{\"count\":3,\"sender\":\"Bo\"}}"))
+        let held = notices(mut a.desk)
+        assert held.len() == 1 && held[0].title == "3 New Emails" && held[0].text.contains("2")
+        a.arrived(notice_of("4", "gone", "\"banner\":true,\"deliver\":true,\"presentation\":{\"kind\":\"singlePrivate\"}"))
+        assert notices(mut a.desk).is_empty() && a.settings.decisions.len() == 3
+        // Beside a MailVault that shows it itself.
+        a.desk.read_only = true
+        a.arrived(notice_of("5", "a", "\"banner\":true,\"deliver\":true,\"reason\":\"delivered-default\",\"presentation\":{\"kind\":\"singlePrivate\"}"))
+        assert notices(mut a.desk).is_empty() && a.settings.decisions.len() == 4
+    }
+}
+test "a reminder the daemon can't judge is shown, a muted one isn't" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.desk.read_only = false
+        let n = frame.Notice { title: "Reminder", text: "Offer", tag: "p", mail: true }
+        a.answered_notice(n, .Err(.Lost))
+        assert notices(mut a.desk) == [n.clone()] && a.settings.decisions[0].reason == "policy-unavailable"
+        a.answered_notice(n, .Ok("{\"deliver\":false,\"reason\":\"account-muted\"}"))
+        assert notices(mut a.desk).is_empty() && a.settings.decisions.len() == 2
+    }
+}
+test "the folder tabs stand over the list, as wide as it" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.desk.accounts = [frame.Account { id: "a", email: "a@example.com", name: "A" }]
+        let w = ui.Scene.open<Msg>(1024, 1440.0, 900.0)
+        w.prefer(.Instant)
+        let sh = ui.Window.headless(.Light)
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, |a, mut v| draw(a, mut v))
+        assert a.desk.tabs_shown()
+        let tabs = ui.key("root").child("window").child("panes").child("mail").child("list").child("column").child("window.list.rest").child("tabs")
+        let r = w.rect_of(tabs) ?? ui.Rect.zero()
+        assert r.y == 65.0 && r.h == 49.0 && r.w == 419.0
+    }
+}
+test "a mail call carries the sign-in only where the desk has one" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.desk.accounts = [frame.Account { id: "a", email: "a@example.com", name: "A" }]
+        assert a.desk.login("a") == "{\"id\":\"a\",\"email\":\"a@example.com\",\"name\":\"A\"}" && a.desk.login("b") == "{}"
+        a.started("logins", "{\"status\":\"granted\",\"credentials\":{\"a\":\"{\\\"id\\\":\\\"a\\\",\\\"password\\\":\\\"made up\\\"}\"}}")
+        assert a.desk.login("a") == "{\"id\":\"a\",\"password\":\"made up\"}"
+    }
+}
+
+test "without MailVault the window says why it is empty, until it is there" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.parted(.NoAccess)
+        assert !a.desk.connected
+        let told = a.desk.take()
+        assert told.len() == 1 && told[0] is .Toast(t) && t.key == APART && t.life_ms == 0 && t.text == why_apart(.NoAccess)
+        a.parted(.NotRunning)
+        assert why_apart(.NotRunning) != why_apart(.NoAccess)
+        let _ = a.desk.take()
+        a.joined()
+        let after = a.desk.take()
+        assert a.desk.connected && after.len() == 1 && after[0] is .Shut { key } && key == APART
+    }
+}
+
+test "only a refused change is worth a word" {
+    assert worth_word("settings.patch") && worth_word("email_delete") && !worth_word("vault_uid_sets") && !worth_word("people.contacts.list")
+}
+
+fn apart() -> App needs { std.sys.Fs } fails { words.LoadError } { let a = sample()?; a.desk.stand = .Main; a }
+fn seen(a: App, win: Win, key: ui.Id) -> bool {
+    let w = ui.Scene.open<Msg>(4096, 1080.0, 760.0)
+    w.prefer(.Instant)
+    let sh = ui.Window.headless(.Light)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, |a, mut v| draw_in(a, mut v, win))
+    w.rect_of(key) is .Some(_)
+}
+test "settings have a window of their own, and the main window stays free" {
+    provide { std.sys.Host } {
+        let a = apart()?
+        assert !a.up(.Settings)
+        a.said(.Settings { page: "appearance", spot: "" })
+        assert a.up(.Settings) && !a.up(.Compose) && a.at == .Main
+        let frame = ui.key("root").child("settings").child("place").child("settings.window")
+        let _ = a.enter(.Settings)
+        a.desk.size = ui.Size { w: 1080.0, h: 760.0 }
+        assert seen(a, .Settings, frame)
+        let _ = a.enter(.Main)
+        assert !seen(a, .Main, frame) && seen(a, .Main, ui.key("root").child("window"))
+        a.said(.CloseSettings)
+        assert !a.up(.Settings)
+    }
+}
+test "a new mail has a window of its own; in the corner it is in the main window" {
+    provide { std.sys.Host } {
+        let a = apart()?
+        a.desk.accounts = [frame.Account { id: "a", email: "a@example.com", name: "A" }]
+        a.said(.Write { kind: .New, mail: .None, to: "", text: "" })
+        assert a.up(.Compose)
+        let card = ui.key("root").child("compose").child("window").child("card")
+        let _ = a.enter(.Compose)
+        a.desk.size = ui.Size { w: 900.0, h: 680.0 }
+        assert seen(a, .Compose, card)
+        let _ = a.enter(.Main)
+        assert !seen(a, .Main, card)
+    }
+}
+test "a closed main window is there, unseen, and takes no other window along" {
+    provide { std.sys.Host } {
+        let a = apart()?
+        a.said(.Settings { page: "", spot: "" })
+        a.on(.Away)
+        assert a.there(.Main) && !a.up(.Main) && a.up(.Settings)
+    }
+}
+test "a closed main window comes back when something opens in it" {
+    provide { std.sys.Host } {
+        let a = apart()?
+        a.on(.Away)
+        assert a.led_to(.BugReport, .Main) == .Some(Win.Main) && a.led_to(.AddAccount, .Settings) == .Some(Win.Main) && a.led_to(.Shortcuts, .Main) == .Some(Win.Main)
+        assert a.led_to(.RowsChanged, .Main) is .None
+        a.said(.Settings { page: "", spot: "" })
+        assert a.led_to(.Shortcuts, .Main) == .Some(Win.Settings)
+        a.on(.Settings(.Minimize))
+        assert a.up(.Main) && !a.up(.Settings)
+        a.desk.accounts = [frame.Account { id: "a", email: "a@example.com", name: "A" }]
+        a.said(.Write { kind: .New, mail: .None, to: "", text: "" })
+        a.on(.Away)
+        assert !a.up(.Main) && a.up(.Compose)
+        a.on(.Compose(.Minimize))
+        assert a.up(.Main)
+    }
+}
+test "a window of another size is drawn anew" {
+    provide { std.sys.Host } {
+        for win in [Win.Main, Win.Compose] {
+            let a = apart()?
+            let w = ui.Scene.open<Msg>(4096, 900.0, 680.0)
+            w.prefer(.Instant)
+            let sh = ui.Window.headless(.Light)
+            let _ = w.step_with(a, mut sh, ui.OutlineText {}, |a, mut v| draw_in(a, mut v, win))
+            w.input_with(mut a, .Resize { width: 720.0, height: 544.0 }, |a, mut v| draw_in(a, mut v, win), |mut _a, move _m, move cmds| cmds)
+            assert w.step_with(a, mut sh, ui.OutlineText {}, |a, mut v| draw_in(a, mut v, win)) is .Rebuild { .. }
+        }
+    }
+}
+test "an order goes to the window of the screen that gave it" {
+    provide { std.sys.Host } {
+        let a = apart()?
+        a.said(.Settings { page: "data-usage", spot: "" })
+        let _ = a.take()
+        assert a.home(.Settings, .Some(.Main)) == .Settings && a.home(.Storage, .None) == .Settings && a.home(.Storage, .Some(.Main)) == .Main
+        assert a.home(.Reader, .None) == .Main && a.home(.Compose, .None) == .Main && a.home(.People, .Some(.Settings)) == .Settings
+        a.hear(.Settings, .Said(.Shortcuts))
+        let asked = false
+        for (win, order) in a.take() { if order is .Ask(_) { asked = true; assert win == .Settings } }
+        assert asked
+        a.desk.stand = .One
+        assert a.home(.Settings, .None) == .Main
+    }
+}
+test "each window keeps its own layers and size" {
+    provide { std.sys.Host } {
+        let a = apart()?
+        let was = a.enter(.Settings)
+        assert was == .Main && a.desk.stand == .Own
+        a.desk.size = ui.Size { w: 1080.0, h: 760.0 }
+        let _ = a.enter(.Main)
+        assert a.desk.size.w == 1440.0 && a.desk.stand == .Main
+        let _ = a.enter(.Settings)
+        assert a.desk.size.w == 1080.0
+    }
+}
+
+test "the text of a mail in its own window is not covered by the window" {
+    provide { std.sys.Host } {
+        let a = apart()?
+        a.desk.accounts = [frame.Account { id: "a", email: "a@example.com", name: "A" }]
+        a.said(.Write { kind: .New, mail: .None, to: "", text: "" })
+        a.compose.windows[0].page = true
+        let _ = a.enter(.Compose)
+        a.desk.size = ui.Size { w: 900.0, h: 680.0 }
+        let w = ui.Scene.open<Msg>(4096, 900.0, 680.0)
+        w.prefer(.Instant)
+        let sh = ui.Window.headless(.Light)
+        // The page waits until the window has come.
+        for _ in 0..5u64 { w.now_ns += 400_000_000; w.invalidate(); let _ = w.step_with(a, mut sh, ui.OutlineText {}, |a, mut v| draw_in(a, mut v, .Compose)); a.settle(mut w) }
+        let seen: u64 = 0
+        for p in w.surfaces() { if p.slot_id / 100 == frame.Who.Compose.slots() / 100 { seen += 1; assert !p.overlay && p.visible } }
+        assert seen == 1
+    }
+}
+test "a mail moves into the main window and back, with its text" {
+    provide { std.sys.Host } {
+        let a = apart()?
+        a.desk.accounts = [frame.Account { id: "a", email: "a@example.com", name: "A" }]
+        a.said(.Write { kind: .New, mail: .None, to: "", text: "" })
+        let card = ui.key("root").child("compose").child("window").child("card")
+        assert a.slot_home(a.compose.slot(a.compose.windows[0].no), .Main) == .Compose
+        a.compose.windows[0].html = "<p>Kept</p>"
+        let _ = a.take()
+        a.compose.on(.Across, mut a.desk)
+        assert !a.up(.Compose) && !a.there(.Compose) && a.slot_home(a.compose.slot(a.compose.windows[0].no), .Compose) == .Main
+        assert seen(a, .Main, card) && a.compose.windows[0].html == "<p>Kept</p>"
+        let shut = false
+        for (_, order) in a.take() { if order is .Web(.Close { .. }) { shut = true } }
+        assert shut
+        // The next one has its own again, and this one waits in the corner.
+        a.said(.Write { kind: .New, mail: .None, to: "", text: "" })
+        assert a.up(.Compose) && a.compose.windows[0].small && a.compose.windows[0].inside
+    }
+}
+test "a mail link of another program waits for the mail, then opens a letter once" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.linked("mailto:b@example.com?subject=Hi"); a.linked("https://example.com"); a.linked("MAILTO:c@example.com")
+        assert a.desk.orders.is_empty()
+        a.joined()
+        assert said(a.desk, .Write { kind: .New, mail: .None, to: "mailto:b@example.com?subject=Hi", text: "" })
+        assert said(a.desk, .Write { kind: .New, mail: .None, to: "MAILTO:c@example.com", text: "" })
+        assert !said(a.desk, .Write { kind: .New, mail: .None, to: "https://example.com", text: "" })
+        a.desk.orders = []
+        a.joined()
+        assert !said(a.desk, .Write { kind: .New, mail: .None, to: "mailto:b@example.com?subject=Hi", text: "" })
+        a.linked("mailto:d@example.com")
+        assert said(a.desk, .Write { kind: .New, mail: .None, to: "mailto:d@example.com", text: "" })
+    }
+}
+fn icons(mut d: frame.Desk) -> Vec<str> { let out: Vec<str> = []; for o in d.take() { if o is .AppIcon { name } { out.push(name.clone()) } }; out }
+test "the Dock shows the icon of the settings, and is told only when it changes" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.follow_settings()
+        assert icons(mut a.desk) == ["blue"]
+        a.follow_settings()
+        assert icons(mut a.desk).is_empty()
+        a.desk.set(.Settings, "appIcon", .Str { value: "sage" })
+        a.said(.SettingsChanged)
+        assert icons(mut a.desk) == ["sage"]
+        assert icon_file("sage") == "mailvault-icon-sage.png" && icon_file("purple") == "mailvault-icon.png" && icon_file("../../gone") == "mailvault-icon-blue.png"
+    }
+}
+test "a program that only reads changes nothing of the system: it only looks" {
+    let all: Vec<frame.Order> = [.MailApp { who: .Settings, tag: "m", make: true }, .LoginItem { who: .Settings, tag: "l", set: .Some(true) }, .LoginItem { who: .Settings, tag: "o", set: .Some(false) }]
+    for o in all {
+        assert changes_system(o)
+        let now = only_look(o)
+        assert !changes_system(now) && now is .MailApp { make: false, .. } | .LoginItem { set: .None, .. }
+        if now is .MailApp { tag, .. } { assert tag == "m" }
+    }
+    assert !changes_system(.OpenFile { who: .Reader, tag: "", path: "/made-up/a.pdf", with: "" })
+}
+test "the program names the version its app has" {
+    provide { std.sys.Host } {
+        let plist = std.sys.Fs.read_text(if std.sys.Fs.exists("app/mac/Info.plist") catch { _ => false } { "app/mac/Info.plist" } else { "mac/Info.plist" })?
+        assert plist.contains("<key>CFBundleShortVersionString</key><string>${frame.PROGRAM}</string>")
+    }
+}
+test "a keychain that refuses is said once, and a later good read takes it back" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.keychain_read(.Ok("{\"status\":\"denied\",\"message\":\"no\"}"))
+        assert a.start.refused == "denied"
+        a.keychain_read(.Err(.Lost))
+        assert a.start.refused == "denied"
+        a.keychain_read(.Ok("{\"status\":\"granted\",\"credentials\":{}}"))
+        assert a.start.refused == ""
+        a.keychain_read(.Err(.TimedOut { secs: 1 }))
+        assert a.start.refused == "timed_out"
+    }
+}
+test "every third press beside the keychain's card tries again, and a press on it doesn't count" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.start.hear(.Event { topic: .KeychainStatus, payload: "{\"blocked\":true}" }, mut a.desk)
+        a.start.door = .Away
+        let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+        w.prefer(.Instant)
+        let sh = ui.Window.headless(.Light)
+        for _ in 0..2u64 { w.invalidate(); let _ = w.step_with(a, mut sh, ui.OutlineText {}, |a, mut v| draw(a, mut v)); a.settle(mut w) }
+        let _ = a.take()
+        // The card stands at the bottom right, 24 from the edges and 320 wide.
+        for _ in 0..3u64 { a.start.pressed(1300.0, 860.0, mut a.desk) }
+        assert a.take().is_empty()
+        a.start.pressed(700.0, 400.0, mut a.desk); a.start.pressed(10.0, 890.0, mut a.desk)
+        assert a.take().is_empty()
+        a.start.pressed(1430.0, 890.0, mut a.desk)
+        let all = a.take()
+        assert all.len() == 1 && all[0].1 is .Call { tag, .. } && tag == "keychain.retry"
+    }
+}
+fn typed(mut a: App, c: str, mods: ui.Mods = ui.Mods {}) -> Vec<str> { pressed(mut a, .Char { ch: c.byte(0).to_u32() }, mods) }
+/// What was said after this key was pressed in the main window.
+fn pressed(mut a: App, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) -> Vec<str> {
+    let w = ui.Scene.open<Msg>(16384, 1440.0, 900.0)
+    w.prefer(.Instant)
+    let sh = ui.Window.headless(.Light)
+    a.desk.orders = []
+    a.settle(mut w)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, |a, mut v| draw(a, mut v))
+    w.input_with(mut a, .Key { key, mods }, |a, mut v| draw(a, mut v), |mut a, move m, move cmds| { a.on(move m); cmds })
+    let out: Vec<str> = []
+    for o in a.desk.orders { if o is .Say(s) { out.push("$s") } }
+    out
+}
+test "the window's shortcuts: search, the list of shortcuts, settings, privacy; on another page only two of them" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        a.desk.premium = true
+        let cmd = ui.Mods { cmd: true }
+        assert std.text.join(typed(mut a, "/"), ";").contains("SearchFor")
+        assert std.text.join(typed(mut a, "?", ui.Mods { shift: true }), ";").contains("Shortcuts")
+        assert std.text.join(typed(mut a, ",", cmd), ";").contains("Settings")
+        let _ = typed(mut a, "p", ui.Mods { cmd: true, shift: true })
+        assert a.desk.private_mode
+        a.desk.prefs.insert("mailvault-settings/keyboardShortcuts", std.json.Value.parse("{\"focusSearch\":\"q\"}")?)
+        assert typed(mut a, "/").is_empty() && !typed(mut a, "q").is_empty()
+        a.desk.screen = .Contacts
+        assert typed(mut a, "q").is_empty() && !typed(mut a, "?").is_empty()
+        a.desk.prefs.insert("mailvault-settings/keyboardShortcutsEnabled", .Bool(false))
+        assert typed(mut a, "?").is_empty()
+    }
+}
+test "Escape leaves Insights, Notes and Contacts, and closes the sheets of the search" {
+    provide { std.sys.Host } {
+        for screen in [frame.Screen.Insights, .Notes, .Contacts] {
+            let a = sample()?
+            a.desk.screen = screen
+            let _ = pressed(mut a, .Escape)
+            assert a.desk.screen is .Mail
+        }
+        for panel in [find.Panel.Filters, .Tags, .Recent, .Help] {
+            let a = sample()?
+            a.said(.SearchFor { text: "" })
+            a.on(.Find(.Show(panel)))
+            assert a.find.panel == panel
+            let _ = pressed(mut a, .Escape)
+            assert a.find.panel != panel && a.find.open
+        }
+    }
+}

@@ -1,0 +1,249 @@
+/// The groups of accounts: a card for each with its accounts, and one for the accounts in none.
+namespace settings
+
+const ICONS: [str; 24] = ["💼", "🏡", "🎓", "💰", "🛒", "✈️", "🎮", "❤️", "⚽", "🎨", "🧾", "🔒", "🏢", "👨‍👩‍👧", "📚", "🛠️", "🌍", "🎵", "📷", "🏥", "🚗", "🍽️", "⭐", "🔔"]
+
+pub struct Group { pub name: str, pub members: Vec<str> }
+pub struct GroupsView {
+    /// The group whose icon is picked, and the one that is edited.
+    pub icon_of: str = ""
+    pub edited: str = ""
+    pub name: str = ""
+    pub error: str = ""
+    pub not_icon: bool = false
+    /// A new group is being named; the account that asked for it goes into it.
+    pub draft: bool = false
+    pub draft_name: str = ""
+    pub draft_error: str = ""
+    pub draft_for: str = ""
+}
+
+/// Every group with the accounts that are here, by name.
+pub fn groups_shown(d: frame.Desk) -> Vec<Group> {
+    let of = d.pref("accountGroups")
+    let live = std.json.object()
+    for a in d.accounts { if (of.get(a.id) ?? .Null).as_str() is .Some(name) { live.push(a.id, jtext(name)) } }
+    let out: Vec<Group> = []
+    for name in all_groups(d.pref("accountGroupList"), live.finish()) {
+        let one = Group { name: name.clone(), members: [] }
+        for a in d.accounts { if ((of.get(a.id) ?? .Null).as_str() ?? "").lower() == name.lower() { one.members.push(a.id.clone()) } }
+        let at = out.find_index { g => g.name.lower() > name.lower() } ?? out.len()
+        try { out.insert(at, one)? } catch { _ => {} }
+    }
+    out
+}
+fn loose(d: frame.Desk) -> Vec<str> { let out: Vec<str> = []; for a in d.accounts { if ((d.pref("accountGroups").get(a.id) ?? .Null).as_str() ?? "") == "" { out.push(a.id.clone()) } }; out }
+fn group_color(d: frame.Desk, name: str) -> u32 { hex((d.pref("accountGroupColors").get(name.lower()) ?? .Null).as_str() ?? "") ?? hash_color(name.lower()) }
+fn group_icon(d: frame.Desk, name: str) -> str { if d.private_mode { "" } else { (d.pref("accountGroupIcons").get(name.lower()) ?? .Null).as_str() ?? "" } }
+
+/// An emoji begins with a sign out of these ranges; letters, digits and marks don't.
+pub fn is_emoji(text: str) -> bool {
+    let s = std.text.trim(text)
+    if s == "" { return false }
+    let n: u32 = std.text.decode_char(s, 0).c
+    (n >= 0x1f000 && n <= 0x1faff) || (n >= 0x2600 && n <= 0x27bf) || (n >= 0x2b00 && n <= 0x2bff) || (n >= 0x2300 && n <= 0x23ff) || n == 0x2764 || (n >= 0x2190 && n <= 0x21ff)
+}
+
+fn Accounts.move_to(mut a: Accounts, id: str, to: str, mut d: frame.Desk) {
+    match to {
+        "none" => set_group(mut d, id, "")
+        "new" => { a.groups.draft = true; a.groups.draft_name = ""; a.groups.draft_error = ""; a.groups.draft_for = id.clone() }
+        _ => if to.starts_with("to:") { set_group(mut d, id, to[3..]) }
+    }
+}
+fn Accounts.commit_name(mut a: Accounts, mut d: frame.Desk) {
+    let (old, want) = (a.groups.edited.clone(), std.text.trim(a.groups.name).clone())
+    if want == "" || want == old { a.groups.name = old; a.groups.error = ""; return }
+    match rename_group(mut d, old, want) {
+        "ok" => { a.groups.edited = group_name(want); a.groups.name = group_name(want); a.groups.error = "" }
+        "exists" => a.groups.error = "settings.groups.nameExists"
+        _ => { a.groups.name = old; a.groups.error = "" }
+    }
+}
+
+fn State.groups_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if !id.starts_with("groups.") { return false }
+    let rest: str = id[7..].clone()
+    let g = s.acc.groups.clone()
+    if rest.starts_with("icon:") { let n: str = rest[5..].clone(); g.icon_of = if g.icon_of == n { "" } else { n }; g.not_icon = false }
+    else if rest.starts_with("edit:") { let n: str = rest[5..].clone(); g.edited = if g.edited == n { "" } else { n }; g.name = g.edited.clone(); g.error = "" }
+    else if rest.starts_with("emoji:") { group_mark(mut d, "accountGroupIcons", g.icon_of, jtext(rest[6..])); g.icon_of = "" }
+    else if rest.starts_with("color:") { group_mark(mut d, "accountGroupColors", g.edited, jtext(rest[6..])) }
+    else if rest.starts_with("delete:") {
+        let name: str = rest[7..].clone()
+        s.acc.doomed = name.clone()
+        d.dialog(layers.Dialog {
+            key: "$GROUP_KEY$name", title: t(d, "settings.groups.deleteTitle"), text: d.words.tv("settings.groups.deleteBody", [("name", .Text(name.clone()))]),
+            buttons: [layers.Button { id: "cancel", label: t(d, "common.cancel"), first: true }, layers.Button { id: "delete", label: t(d, "common.delete"), kind: .Danger }],
+        })
+    }
+    else { match rest {
+        "new" => { g.draft = true; g.draft_name = ""; g.draft_error = ""; g.draft_for = "" }
+        "cancel" => { g.draft = false; g.draft_for = "" }
+        "create" => {
+            let made = new_group(mut d, g.draft_name)
+            match made {
+                "ok" => { if g.draft_for != "" { set_group(mut d, g.draft_for, g.draft_name) }; g.draft = false; g.draft_for = "" }
+                "invalid" => g.draft = false
+                _ => g.draft_error = if made == "limit" { "settings.groups.limit" } else { "settings.groups.nameExists" }
+            }
+        }
+        "save" => { s.acc.commit_name(mut d); return true }
+        "noicon" => { group_mark(mut d, "accountGroupIcons", g.icon_of, .Null); g.icon_of = "" }
+        "nocolor" => group_mark(mut d, "accountGroupColors", g.edited, .Null)
+        "shut" => g.icon_of = ""
+        _ => {}
+    } }
+    s.acc.groups = g
+    true
+}
+fn group_mark(mut d: frame.Desk, map: str, name: str, value: std.json.Value) { if name != "" { let now = d.pref(map); d.set(.Settings, map, with(if now is .Object { .. } { now } else { json("{}") }, name.lower(), value)) } }
+fn State.groups_change(mut s: State, id: str, value: str, mut d: frame.Desk) -> bool {
+    match id {
+        "groups.name" => { s.acc.groups.name = value.clone(); s.acc.groups.error = "" }
+        "groups.draft" => { s.acc.groups.draft_name = value.clone(); s.acc.groups.draft_error = "" }
+        "groups.emoji" => if is_emoji(value) { group_mark(mut d, "accountGroupIcons", s.acc.groups.icon_of, jtext(std.text.trim(value))); s.acc.groups.icon_of = "" } else { s.acc.groups.not_icon = std.text.trim(value) != "" }
+        "groups.hex" => { s.quick.hex = value.clone(); if hex_of(value) != "" { group_mark(mut d, "accountGroupColors", s.acc.groups.edited, jtext(hex_of(value))) } }
+        "account.hex" => { s.quick.hex = value.clone(); if hex_of(value) != "" { let _ = s.account_press("color:${hex_of(value)}", mut d) } }
+        _ => return false
+    }
+    true
+}
+/// The list to move an account with, the color by its code, and the words on what to keep.
+fn State.account_open(mut s: State, id: str, node: ui.Id, mut d: frame.Desk) -> bool {
+    if s.page != "accounts" { return false }
+    if s.sign_open(id, node, mut d) { return true }
+    if id.starts_with("groups.move:") {
+        let who: str = id[12..].clone()
+        let mine = ((d.pref("accountGroups").get(who) ?? .Null).as_str() ?? "").lower()
+        let of: Vec<layers.Choice> = []
+        for g in groups_shown(d) { if g.name.lower() != mine { let icon = group_icon(d, g.name); of.push(layers.Choice { id: "to:${g.name}", label: if icon == "" { d.veil(.Name, g.name) } else { "$icon ${d.veil(.Name, g.name)}" } }) } }
+        of.push(layers.Choice { id: "new", label: t(d, "settings.groups.newGroup") })
+        if mine != "" { of.push(layers.Choice { id: "none", label: t(d, "settings.groups.takeOut") }) }
+        d.open("$MOVE_KEY$who", t(d, "settings.groups.moveTo"), .Node(node), .Select { of, chosen: "" })
+        return true
+    }
+    match id {
+        "account.color" | "groups.color" => { s.quick.hex = ""; d.open(if id == "account.color" { ACCOUNT_COLOR } else { GROUP_COLOR }, t(d, "settings.groups.pickColor"), .Node(node), .Panel { w: 220.0 }) }
+        "info.hoarder" => d.open("settings:hoarder", t(d, "settings.storage.hoarderOrBackup"), .Node(node), .Info { title: t(d, "settings.storage.modeHoarder"), text: "${t(d, "settings.storage.hoarderOrBackupHoarder")}\n\n${t(d, "settings.storage.hoarderOrBackupArchiveTitle")}\n${t(d, "settings.storage.hoarderOrBackupArchive")}" })
+        _ => return false
+    }
+    true
+}
+const ACCOUNT_COLOR: str = "settings:account.color"
+const GROUP_COLOR: str = "settings:group.color"
+fn State.color_panel(s: State, d: frame.Desk, key: str) -> Vec<Bit> {
+    if key == FIELD_COLOR { return [col_of(Lay { pad: same(12.0), gap: 8.0 }, [words_of(t(d, "fields.optionColor"), 12.0, 18.0, d.c.muted), Bit.Field { id: "field.hex", name: t(d, "fields.optionColor"), hint: "#808080", value: s.quick.hex.clone(), form: .Form, w: 0.0 }])] }
+    let now = if key == ACCOUNT_COLOR { let id = s.account_id(d); color_of(d, id, email_of(d, id)) } else { group_color(d, s.acc.groups.edited) }
+    [col_of(Lay { pad: same(12.0), gap: 8.0 }, [words_of(t(d, "settings.groups.hexColor"), 12.0, 18.0, d.c.muted), Bit.Field { id: if key == ACCOUNT_COLOR { "account.hex" } else { "groups.hex" }, name: t(d, "settings.groups.hexColor"), hint: hex_name(now), value: s.quick.hex.clone(), form: .Form, w: 0.0 }])]
+}
+
+// ---- The page ----
+
+const ROW: f32 = 49.0
+fn members_high(n: u64) -> f32 { if n == 0 { 39.5 } else { n.to_f32() * (ROW + 2.0) - 2.0 } }
+
+fn State.group_bits(s: State, d: frame.Desk, w: f32) -> Vec<Bit> {
+    let c = d.c
+    let g = s.acc.groups
+    let all = groups_shown(d)
+    let out: Vec<Bit> = [row_of(Lay { gap: 16.0, align: .Center }, [words_of(t(d, if all.is_empty() { "settings.groups.empty" } else { "settings.groups.intro" }), 13.0, 19.5, c.muted), push(Btn { icon: looks.ICON_PLUS.clone(), ..btn("groups.new", t(d, "settings.groups.newGroup"), .Primary) })]), gap(14.0)]
+    if g.draft {
+        let of: Vec<Bit> = [row_of(Lay { gap: 8.0, align: .Center }, [Bit.Field { id: "groups.draft", name: t(d, "settings.groups.name"), hint: t(d, "settings.groups.namePlaceholder"), value: g.draft_name.clone(), form: .Form, w: 0.0 }, push(btn("groups.create", t(d, "common.save"), .Primary)), push(btn("groups.cancel", t(d, "common.cancel"), .Secondary))])]
+        if g.draft_error != "" { of.push(words_of(t(d, g.draft_error), 12.0, 18.0, c.danger)) }
+        out.push(col_of(Lay { pad: same(14.0), radius: 12.0, bg: .Some(c.surface), edge: .Some(c.line) }, of)); out.push(gap(14.0))
+    }
+    // As many beside each other as are at least 320 wide.
+    let n = std.num.max(((w + 14.0) / 334.0).floor().to_i64(), 1).to_u64()
+    let wide = (w - 14.0 * (n.to_f32() - 1.0)) / n.to_f32()
+    let cards = s.card_places(d, n, wide)
+    for first in 0..(all.len() + n) / n {
+        let line: Vec<Bit> = []
+        for i in first * n..std.num.min(first * n + n, all.len() + 1) { line.push(s.group_card(d, all, i, cards, wide)) }
+        if line.is_empty() { continue }
+        if first > 0 { out.push(gap(14.0)) }
+        out.push(row_of(Lay { gap: 14.0, align: .Start }, line))
+    }
+    [col_of(Lay {}, out)]
+}
+/// Where the cards lie, from the corner of the first. The last is of the accounts in no group.
+fn State.card_places(s: State, d: frame.Desk, n: u64, wide: f32) -> Vec<ui.Rect> {
+    let all = groups_shown(d)
+    let out: Vec<ui.Rect> = []
+    let (y, most): (f32, f32) = (0.0, 0.0)
+    for i in 0..all.len() + 1 {
+        if i % n == 0 && i > 0 { y += most + 14.0; most = 0.0 }
+        let g = s.acc.groups
+        let more: f32 = if i < all.len() && (all[i].name == g.edited || all[i].name == g.icon_of) { 300.0 } else { 0.0 }
+        let h = 79.5 + members_high(if i < all.len() { all[i].members.len() } else { loose(d).len() }) + more
+        out.push(ui.Rect { x: (i % n).to_f32() * (wide + 14.0), y, w: wide, h })
+        most = std.num.max(most, h)
+    }
+    out
+}
+fn State.group_card(s: State, d: frame.Desk, all: Vec<Group>, i: u64, cards: Vec<ui.Rect>, wide: f32) -> Bit {
+    let c = d.c
+    let g = s.acc.groups
+    let none = i == all.len()
+    let name: str = if none { "" } else { all[i].name.clone() }
+    let members = if none { loose(d) } else { all[i].members.clone() }
+    let color = if none { c.muted } else { group_color(d, name) }
+    let ground = if none { c.bg } else { c.surface }
+    let of: Vec<Bit> = []
+    let icon = group_icon(d, name)
+    let tile = Lay { w: .Pt { n: 44.0 }, h: 44.0, radius: 12.0, align: .Center, justify: .Center, bg: .Some(looks.mix(ground, color, 22)) }
+    if none {
+        of.push(row_of(Lay { gap: 12.0, pad: sides(0.0, 6.0), align: .Center }, [row_of(tile, [sign(looks.ICON_INBOX, 18.0, c.muted)]), one_of(t(d, "settings.groups.noGroup"), 15.0, 22.5, looks.SEMIBOLD, c.ink)]))
+    } else {
+        let unread: i64 = 0
+        for id in members { unread += ((d.pref("unreadPerAccount").get(id) ?? .Null).as_f64() ?? 0.0).to_i64() }
+        of.push(row_of(Lay { gap: 12.0, pad: sides(0.0, 6.0), align: .Center }, [
+            row_of(Lay { hover: .Some(looks.mix(ground, color, 30)), edge: if g.icon_of == name { .Some(c.accent) } else { .None }, press: "groups.icon:$name", name: "${t(d, "settings.groups.changeIcon")}: ${d.veil(.Name, name)}", ..tile }, [if icon == "" { sign(looks.ICON_SMILE, 18.0, c.muted) } else { hug(icon, 22.0, 22.0, looks.REGULAR, c.ink) }])
+            col_of(Lay { gap: 2.0 }, [one_of(d.veil(.Name, name), 15.0, 22.5, looks.SEMIBOLD, c.ink), one_of(d.words.tv("settings.groups.summary", [("count", .Count(members.len().to_i64())), ("unread", .Count(unread))]), 12.0, 18.0, looks.REGULAR, c.muted)])
+            row_of(Lay { w: .Pt { n: 36.0 }, h: 36.0, radius: 8.0, align: .Center, justify: .Center, hover: .Some(c.hover), press: "groups.edit:$name", name: "${t(d, "settings.groups.editGroup")}: ${d.veil(.Name, name)}" }, [sign(looks.ICON_MORE_HORIZONTAL, 18.0, c.muted)])
+        ]))
+        if g.icon_of == name { of.push(col_of(Lay { pad: sides(0.0, 6.0) }, [icon_picker(d, g.not_icon, wide - 30.0)])) }
+        if g.edited == name { of.push(col_of(Lay { pad: sides(0.0, 6.0) }, [s.group_editor(d, name, wide - 30.0)])) }
+    }
+    let rows: Vec<Bit> = []
+    let y: f32 = 71.0
+    for m in 0..members.len() {
+        let id = members[m]
+        let places: Vec<ui.Rect> = []
+        // From the corner of this row: where each card lies.
+        for r in cards { places.push(ui.Rect { x: r.x - cards[i].x - 9.0, y: r.y - cards[i].y - y - m.to_f32() * (ROW + 2.0), ..r }) }
+        rows.push(row_of(Lay { h: ROW, gap: 10.0, pad: sides(0.0, 6.0), radius: 9.0, align: .Center, hover: .Some(c.hover), open: "groups.move:$id", name: "${t(d, "settings.groups.moveTo")}: ${email_seen(d, id)}", at: i, onto: places, list: "groups.member:$id" }, [
+            row_of(Lay { w: .Pt { n: 20.0 }, justify: .Center, still: true }, [sign(looks.ICON_GRIP_VERTICAL, 16.0, c.muted)])
+            face_of(d, id, 30.0, 13.0, 19.5, looks.BOLD)
+            col_of(Lay {}, [one_of(name_seen(d, id), 14.0, 21.0, looks.MEDIUM, c.ink), one_of(email_seen(d, id), 12.0, 18.0, looks.REGULAR, c.muted)])
+        ]))
+    }
+    if members.is_empty() { rows.push(col_of(Lay { pad: sides(10.0, 6.0) }, [words_of(t(d, "settings.groups.emptyGroup"), 13.0, 19.5, c.muted)])) }
+    of.push(col_of(Lay { gap: 2.0 }, rows))
+    let target = if s.pulled is .Some(p) { p.list.starts_with("groups.member:") && p.to == i && p.from != i } else { false }
+    col_of(Lay { w: .Pt { n: wide }, gap: 12.0, pad: Around { top: 14.0, left: 8.0, right: 8.0, bottom: 8.0 }, radius: 12.0, bg: if none { .None } else { .Some(c.surface) }, edge: .Some(if target { color } else { c.line }) }, of)
+}
+fn icon_picker(d: frame.Desk, refused: bool, w: f32) -> Bit {
+    let c = d.c
+    let of: Vec<Bit> = [row_of(Lay { gap: 8.0, align: .Center }, [Bit.Field { id: "groups.emoji", name: t(d, "settings.groups.emojiPlaceholder"), hint: t(d, "settings.groups.emojiPlaceholder"), value: "", form: .Row, w: 0.0 }, push(btn("groups.noicon", t(d, "settings.groups.noIcon"), .Secondary)), Bit.Tap { id: "groups.shut", icon: looks.ICON_X.clone(), name: t(d, "settings.groups.closePicker"), spot: .Sm, off: false }])]
+    if refused { of.push(words_of(t(d, "settings.groups.emojiNot"), 12.0, 18.0, c.danger)) }
+    let n = ((w - 22.0 + 4.0) / 44.0).floor().max(1.0)
+    let side = (w - 22.0 - 4.0 * (n - 1.0)) / n
+    let all: Vec<Bit> = []
+    for one in ICONS { all.push(row_of(Lay { w: .Pt { n: side - 0.01 }, h: 40.0, radius: 8.0, align: .Center, justify: .Center, hover: .Some(c.hover), press: "groups.emoji:$one", name: one.clone() }, [hug(one, 22.0, 22.0, looks.REGULAR, c.ink)])) }
+    of.push(row_of(Lay { gap: 4.0, wrap: true }, all))
+    col_of(Lay { gap: 8.0, pad: same(10.0), radius: 10.0, bg: .Some(c.bg), edge: .Some(c.line) }, of)
+}
+fn State.group_editor(s: State, d: frame.Desk, name: str, w: f32) -> Bit {
+    let c = d.c
+    let g = s.acc.groups
+    let now = group_color(d, name)
+    let of: Vec<Bit> = [row_of(Lay { gap: 8.0, align: .Center }, [Bit.Field { id: "groups.name", name: "${t(d, "settings.groups.name")}: ${d.veil(.Name, name)}", hint: t(d, "settings.groups.namePlaceholder"), value: g.name.clone(), form: .Form, w: 0.0 }, push(Btn { disabled: std.text.trim(g.name) == "" || std.text.trim(g.name) == name, ..btn("groups.save", t(d, "common.save"), .Primary) })])]
+    if g.error != "" { of.push(words_of(t(d, g.error), 12.0, 18.0, c.danger)) }
+    of.push(palette(d, t(d, "settings.accounts.groupColor"), now, "groups.color:", w - 26.0))
+    let under: Vec<Bit> = [own_color(d, "groups.color", now)]
+    if (d.pref("accountGroupColors").get(name.lower()) ?? .Null).as_str() is .Some(_) { under.push(press_of("groups.nocolor", t(d, "common.reset"), 12.0, 16.0, looks.REGULAR, c.muted)) }
+    of.push(row_of(Lay { gap: 12.0, align: .Center }, under))
+    of.push(push(Btn { icon: looks.ICON_TRASH_2.clone(), ..btn("groups.delete:$name", t(d, "settings.groups.deleteGroup"), .DangerTint) }))
+    col_of(Lay { gap: 12.0, pad: same(12.0), radius: 10.0, bg: .Some(c.bg), edge: .Some(c.line) }, of)
+}

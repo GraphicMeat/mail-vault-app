@@ -1,0 +1,82 @@
+/// A saved view grouped by who its mail went to: one list with a band over each address. `utils/recipientGroups.js`.
+namespace maillist
+
+/// Where an address begins; "" are those without one, at the end.
+pub struct Head { pub address: str, pub first: u64, pub unread: u64 = 0, pub at: i64 = 0 }
+
+/// What the view looks for in a recipient: several addresses, or one text as it was typed.
+fn recipient_texts(filter: str) -> Vec<str> {
+    let text = filter.trim().lower()
+    let parts: Vec<str> = [p.trim().clone() for p in text.replace(";", ",").split(",") if !p.trim().is_empty()]
+    for p in parts { if !p.contains("@") && !p.contains(".") { return [text.clone()] } }
+    parts
+}
+/// The address this mail went to: the first of To and Cc with the view's text in its name or address, or the first of To without one.
+/// shortcut: today looks in Bcc too, which the cache's rows don't have.
+pub fn recipient_of(l: Letter, wanted: [str]) -> str {
+    for list in [l.to.clone(), if wanted.len() == 0 { [] } else { l.cc.clone() }] { for p in list {
+        let address = p.address.clone() ?? ""
+        if address.is_empty() { continue }
+        let whole = "${p.name.clone() ?? ""} <$address>".lower()
+        if wanted.len() == 0 { return address.trim().lower() }
+        for t in wanted { if whole.contains(t) { return address.trim().lower() } }
+    } }
+    ""
+}
+/// Puts the lines of each address together, as they came; an unfolded conversation stays whole.
+pub fn by_recipient(all: [Letter], talks: [Thread], list: [Line], filter: str, recent: bool) -> (Vec<Line>, Vec<Head>) {
+    let wanted = recipient_texts(filter)
+    let groups: Vec<(str, Vec<Line>)> = []
+    let now: u64 = 0
+    for x in list {
+        let first = !(x is .Member { .. }) || groups.is_empty()
+        if first {
+            let mails: Vec<u64> = match x { .Mail { at } | .Member { at, .. } | .SenderMail { at, .. } => [at], .Talk { at } => talks[at].mails.clone(), _ => [] }
+            let address = ""
+            for m in mails { if address.is_empty() && !all[m].sent { address = recipient_of(all[m], wanted) } }
+            now = groups.len()
+            for i in 0..groups.len() { if groups[i].0 == address { now = i; break } }
+            if now == groups.len() { groups.push((address, [])) }
+        }
+        groups[now].1.push(x.clone())
+    }
+    let order: Vec<u64> = [i for i in 0..groups.len()]
+    if !recent { order.sort_by(|a, b| groups[a].0.cmp(groups[b].0)) }
+    let named: Vec<u64> = [i for i in order if !groups[i].0.is_empty()]
+    for i in order { if groups[i].0.is_empty() { named.push(i) } }
+    let (out, heads): (Vec<Line>, Vec<Head>) = ([], [])
+    for i in named {
+        heads.push(Head { address: groups[i].0.clone(), first: out.len() })
+        for x in groups[i].1 { out.push(x.clone()) }
+    }
+    (out, heads)
+}
+/// The view's own grouping, when it is by recipient.
+fn State.recipients(s: State, d: frame.Desk) -> Option<(str, bool)> {
+    let .Some(def) = s.view_def(d) else { return .None }
+    match word_in(def, "group") { "recipient" => .Some((word_in(def, "to"), false)), "recipient:recent" => .Some((word_in(def, "to"), true)), _ => .None }
+}
+/// Counts the mail under each head.
+fn State.count_heads(mut s: State) {
+    for h in 0..s.heads.len() {
+        let to = if h + 1 < s.heads.len() { s.heads[h + 1].first } else { s.lines.len() }
+        for i in s.heads[h].first..to {
+            if s.lines[i] is .Member { .. } { continue }
+            for m in s.mails_at(i) { if s.load.book.unread(s.deeds, m) { s.heads[h].unread += 1 }; s.heads[h].at = std.num.max(s.heads[h].at, s.load.book.letters[m].at) }
+        }
+    }
+}
+fn State.head_at(s: State, line: u64) -> Option<u64> { for i in 0..s.heads.len() { if s.heads[i].first == line { return .Some(i) } }; .None }
+fn recipient_head(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64) {
+    let w = d.words
+    let h = s.heads[i]
+    let style = v.style(ui.Style { bg: looks.paint(d.c.surface) })
+    v.row("to", ui.Box { h: looks.pt(MONTH_H), gap: 8.0, align: .Center, pad: side(16.0, 16.0), style }) { mut v =>
+        controls.text_line(mut v, "t", if h.address.is_empty() { w.t("list.otherRecipients") } else { d.veil(.Email, h.address) }, quiet_of(d.c), 12.0, 16.0, looks.SEMIBOLD, .Fill)
+        v.describe_heading()
+        let parts: Vec<str> = []
+        if h.unread > 0 { parts.push(w.tv("explorer.unreadCount", [("count", .Text(w.count(h.unread.to_i64())))])) }
+        if h.at > 0 { parts.push(w.email_date(words.When { at: floor_div(h.at, 1000), offset: d.now.offset }, d.now, date_prefs(d))) }
+        controls.text_line(mut v, "n", std.text.join(parts, " · "), quiet_of(d.c), 12.0, 16.0, looks.REGULAR)
+    }
+}

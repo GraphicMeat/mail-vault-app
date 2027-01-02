@@ -1,0 +1,13 @@
+namespace checker
+
+test "numbers are written with two decimals at most" {
+    assert num(1.0) == "1" && num(-0.256) == "-0.26" && num(12.5) == "12.5" && num(0.05) == "0.05"
+}
+
+test "a daemon that isn't there writes down what it is asked" {
+    let f = Fake { answers: [("counts.unread", "{\"a\":1}")] }
+    assert f.ask("counts.unread", "{}") == "{\"a\":1}" && f.ask("imap_set_flags", "{\"uid\":7}") == "null"
+    let text = call_lines([f.taken("star")])
+    assert text == "{\n  \"star\": [\n    {\"via\":\"daemon\",\"method\":\"counts.unread\",\"params\":{}},\n    {\"via\":\"daemon\",\"method\":\"imap_set_flags\",\"params\":{\"uid\":7}}]\n}\n"
+    assert f.calls.is_empty()
+}

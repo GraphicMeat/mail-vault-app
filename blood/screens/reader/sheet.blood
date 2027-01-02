@@ -1,0 +1,149 @@
+/// The sheets at the window's right: everything that can be done with a mail, and what a conversation offers. Today's ui/mail/Sheet.jsx.
+namespace reader
+
+@derive(Eq, Show)
+pub enum Side { None, Mail { serial: u64 }, Thread }
+@derive(Eq, Show)
+pub enum SideDo { Shut, Act { act: Act, with: str }, Layout { name: str }, Archive, Export }
+
+const SHEET_W: f32 = 408.0
+/// Where the button that closes it is; it has the keyboard first, as `look_close`.
+fn side_close() -> ui.Id { ui.key("root").child("reader").child("side").child("drawer").child("inside").child("head").child("close") }
+
+pub fn State.more(mut s: State, mut d: frame.Desk, i: u64, at: ui.Id) {
+    s.now_mail = s.mails[i].serial
+    s.side_open(mut d, .Mail { serial: s.now_mail }, at)
+}
+fn State.side_open(mut s: State, mut d: frame.Desk, move what: Side, at: ui.Id) { s.side = move what; s.side_from = at; d.orders.push(.Focus(side_close())) }
+/// The keyboard goes back to the button that opened it.
+pub fn State.side_shut(mut s: State, mut d: frame.Desk) { if !(s.side is .None) { s.side = .None; d.orders.push(.Focus(s.side_from)) } }
+
+fn State.side_on(mut s: State, mut d: frame.Desk, move what: SideDo) {
+    let from = s.side
+    s.side_shut(mut d)
+    match move what {
+        .Shut => {}
+        .Act { act, with } => if from is .Mail { serial } { if s.by_serial(serial) is .Some(i) { s.act(mut d, i, act, with, s.side_from) } }
+        .Layout { name } => d.set(.Reader, "threadReaderLayout", .Str { value: name })
+        .Archive => { let mails = s.unsaved(d); if !mails.is_empty() { d.say(.Do { deed: .Archive, mails }) } }
+        .Export => d.say(.Export { mails: s.thread.clone() })
+    }
+}
+/// Whose mail is open: a conversation's mails from other folders are left alone.
+fn State.in_folder(s: State, d: frame.Desk) -> Vec<frame.Key> {
+    let Option.Some(open) = wanted(d) else { return s.thread.clone() }
+    let out = s.thread.clone()
+    out.retain(|k| k.account == open.account && k.mailbox == open.mailbox)
+    out
+}
+fn State.is_saved(s: State, d: frame.Desk, key: frame.Key) -> bool {
+    if s.find(key) is .Some(i) { if s.mails[i].letter.stored { return true } }
+    if row_of(d, key) is .Some(r) { d.rows[r].mail.stored ?? false } else { false }
+}
+pub fn State.unsaved(s: State, d: frame.Desk) -> Vec<frame.Key> { let out = s.in_folder(d); out.retain(|k| !s.is_saved(d, k)); out }
+
+fn State.side_view(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let all = ui.Box { w: .Fill, h: .Fill }
+    let title = w.t(if s.side is .Thread { "desk.threadOptions" } else { "contacts.scope.email" })
+    let dim = v.style(ui.Style { bg: looks.paint(if d.dark() { 0x000000 } else { 0x101319 }, if d.dark() { 0.52 } else { 0.3 }) })
+    let paper = v.style(ui.Style { bg: looks.paint(c.sheet), shadow_blur: 30.0, shadow_alpha: 0.17 })
+    let edge = v.style(ui.Style { bg: looks.paint(c.strong) })
+    v.key(.Escape, ui.Mods {}, .Side(.Shut))
+    v.row("side", all) { mut v =>
+        v.col("away", ui.Box { style: dim, ..all }) { mut v => }
+        v.on_click(.Side(.Shut))
+        v.describe_label(w.t("common.close"))
+        v.row("drawer", ui.Box { w: looks.pt(SHEET_W), h: .Fill, style: paper }) { mut v =>
+            v.rect("edge", ui.Box { w: looks.pt(1.0), h: .Fill, style: edge })
+            v.col("inside", all) { mut v =>
+                v.row("head", ui.Box { w: .Fill, gap: 12.0, align: .Center, pad: insets(22.0, 22.0, 22.0, 18.0) }) { mut v =>
+                    controls.text_line(mut v, "title", title, c.ink, 21.0, 29.0, looks.BOLD, .Fill)
+                    v.describe_pane_title(title)
+                    let round = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.group), hover_bg: looks.paint(looks.mix(c.group, c.muted, 13)) })
+                    v.row("close", ui.Box { w: looks.pt(34.0), h: looks.pt(34.0), align: .Center, justify: .Center, style: round }) { mut v => looks.icon(mut v, "icon", looks.ICON_X, 18.0, c.ink) }
+                    v.on_click(.Side(.Shut))
+                    v.describe_label(w.t("common.close"))
+                    v.on_key(.Escape, ui.Mods {}, .Side(.Shut))
+                }
+                v.scroll("body", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("in", ui.Box { w: .Fill, pad: insets(22.0, 0.0, 22.0, 16.0) }) { mut v =>
+                    match s.side { .Mail { serial } => if s.by_serial(serial) is .Some(i) { s.side_mail(mut v, d, i) }, .Thread => s.side_thread(mut v, d), _ => {} }
+                } }
+            }
+        }
+    }
+}
+/// Rows on one ground with a line between them, from under their words on.
+fn side_card(mut v: ui.View<Msg>, c: looks.Colors, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { bg: looks.paint(c.group), radius: looks.CORNER_DIALOG, clip_children: true })
+    v.col(key, ui.Box { w: .Fill, style }) { mut v => body(mut v) }
+}
+struct SideRow { icon: str, label: str, under: str = "", rgb: u32, first: bool = false, ticked: Option<bool> = .None }
+fn side_row(mut v: ui.View<Msg>, c: looks.Colors, key: str, r: SideRow, move msg: SideDo) {
+    if !r.first {
+        let line = v.style(ui.Style { bg: looks.paint(looks.mix(c.group, c.muted, 24)) })
+        v.row("line $key", ui.Box { w: .Fill, h: looks.pt(1.0), pad: insets(46.0, 0.0, 0.0, 0.0) }) { mut v => v.rect("line", ui.Box { w: .Fill, h: looks.pt(1.0), style: line }) }
+    }
+    let style = v.style(ui.Style { bg: looks.paint(c.group), hover_bg: looks.paint(looks.mix(c.group, c.muted, 13)) })
+    let h: f32 = (if r.under == "" { 50.0 } else { 59.0 }) - if r.first { 0.0 } else { 1.0 }
+    v.row(key, ui.Box { w: .Fill, h: looks.pt(h), gap: 12.0, align: .Center, pad: insets(15.0, 0.0, 15.0, 0.0), style }) { mut v =>
+        looks.icon(mut v, "icon", r.icon, 18.0, r.rgb)
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            controls.text_line(mut v, "name", r.label, r.rgb, 15.0, 21.0, looks.MEDIUM, .Fill)
+            if r.under != "" { controls.text_line(mut v, "under", r.under, c.muted, 12.0, 18.0, looks.REGULAR, .Fill) }
+        }
+        if r.ticked == .Some(true) { looks.icon(mut v, "tick", looks.ICON_CHECK, 18.0, r.rgb) }
+    }
+    v.on_click(.Side(move msg))
+    v.describe_label(r.label)
+    if r.ticked is .Some(on) { v.describe_switch(on) }
+}
+fn side_note(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str, head: bool) {
+    v.col(key, ui.Box { w: .Fill, pad: insets(10.0, 8.0, 10.0, 10.0) }) { mut v => controls.text_block(mut v, "text", text, d.c.muted, 14.0, lined(d, 19.6), looks.MEDIUM); if head { v.describe_heading() } }
+}
+fn State.side_mail(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64) {
+    let c = d.c
+    let m = s.mails[i]
+    v.col("about", ui.Box { w: .Fill, gap: 6.0, pad: insets(2.0, 0.0, 2.0, 17.0) }) { mut v =>
+        v.row("who", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            controls.text_line(mut v, "name", named(d, m.letter.from.called(d.words)), c.ink, 15.0, 21.0, looks.BOLD, .Fill)
+            controls.text_line(mut v, "date", short_date(d, m.letter.date), c.muted, 13.0, lined(d, 18.2), looks.REGULAR)
+        }
+        controls.text_line(mut v, "subject", free(s, d, if m.letter.subject == "" { d.words.t("common.noSubject") } else { m.letter.subject }), c.muted, 13.0, lined(d, 18.2), looks.REGULAR, .Fill)
+    }
+    let all = entries(d, s.facts(d, m), s.tags)
+    // What takes mail away stands apart, under the rest.
+    for (key, away) in [("acts", false), ("away", true)] {
+        let some: Vec<u64> = [k for k in 0..all.len() if takes_away(all[k].act) == away]
+        if some.is_empty() { continue }
+        if away { gap_h(mut v, "apart", 20.0) }
+        side_card(mut v, c, key) { mut v => for k in some {
+            let e = all[k]
+            side_row(mut v, c, "act$k", SideRow { icon: e.act.icon(), label: e.label.clone(), rgb: e.rgb ?? c.ink, first: k == some[0] }, .Act { act: e.act, with: e.with.clone() })
+        } }
+    }
+}
+fn takes_away(a: Act) -> bool { a is .Delete || a is .DeleteServer || a is .DeleteEverywhere }
+fn State.side_thread(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let now = d.text("threadReaderLayout", "timeline")
+    side_note(mut v, d, "layout", w.t("email.thread.layout"), true)
+    side_card(mut v, c, "layouts") { mut v => for (name, icon) in [("timeline", looks.ICON_MESSAGES_SQUARE), ("compact", looks.ICON_LIST), ("split", looks.ICON_COLUMNS)] {
+        side_row(mut v, c, name, SideRow { icon: icon.clone(), label: w.t("email.thread.layout.$name"), rgb: if now == name { c.accent } else { c.ink }, first: name == "timeline", ticked: .Some(now == name) }, .Layout { name: name.clone() })
+    } }
+    side_note(mut v, d, "mails", w.tv("email.thread.messagesInThread", [("count", .Count(s.thread.len().to_i64()))]), true)
+    let here = s.in_folder(d)
+    let new = s.unsaved(d)
+    side_card(mut v, c, "what") { mut v =>
+        side_row(mut v, c, "export", SideRow { icon: looks.ICON_DOWNLOAD, label: w.t("email.thread.exportThread"), under: places(d, s.thread), rgb: c.ink, first: true }, .Export)
+        if !new.is_empty() { side_row(mut v, c, "archive", SideRow { icon: looks.ICON_HARD_DRIVE, label: w.t("common.archive"), under: places(d, new), rgb: c.ink }, .Archive) }
+    }
+    let saved = here.clone()
+    saved.retain(|k| !new.contains(k))
+    if !saved.is_empty() { side_note(mut v, d, "saved", "${w.t("desk.alreadySaved")} · ${places(d, saved)}", false) }
+    let others = s.thread.clone()
+    others.retain(|k| !here.contains(k))
+    if !others.is_empty() { side_note(mut v, d, "others", "${w.t("desk.outsideThisFolder")} · ${places(d, others)}", false) }
+}

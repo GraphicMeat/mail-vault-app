@@ -1,0 +1,85 @@
+/// The screen: nothing open, one mail, or a conversation; what lies over the window; and what is in this screen's layers.
+namespace reader
+
+pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    match spot {
+        .Main | .Beside { .. } => {
+            let room = if spot is .Beside { w } { w } else if s.beside { return } else { s.pane_w(d) }
+            let ground = v.style(ui.Style { bg: looks.paint(d.c.bg) })
+            v.col("pane", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+                if s.note != "" { v.scope("reader", |move m| send(move m)) { mut v => s.note_view(mut v, d, room) }; return }
+                v.scope("reader", |move m| send(move m)) { mut v => s.keys(mut v, d); s.upper(mut v, d, room) }
+                if s.now_mail != 0 && !s.beside { hole(mut v, .ViewBuilder) }
+                v.scope("body", |move m| send(move m)) { mut v => s.lower(mut v, d, room) }
+            }
+        }
+        .Over => if s.fills(d, .Over) { v.scope("reader", |move m| send(move m)) { mut v => if s.look is .Some(_) { s.look_over(mut v, d) } else { s.side_view(mut v, d) } } }
+        .Panel(key) => v.scope("reader", |move m| send(move m)) { mut v => match key { "reader:sender" => s.sender_card(mut v, d), "reader:proof" => s.proof_card(mut v, d), "reader:move" => s.move_panel(mut v, d), _ => {} } }
+        .Dialog(key) => v.scope("reader", |move m| send(move m)) { mut v => if key == "reader:export" { s.export_body(mut v, d) } else { s.warning(mut v, d, key) } }
+        _ => {}
+    }
+}
+
+/// What is over the view builder's place: all but the text of a single mail, the heading of a conversation.
+fn State.upper(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    if s.chat_open(d) { return }
+    if s.thread.len() > 1 { s.thread_head(mut v, d, room); return }
+    let Option.Some(i) = s.current() else { return }
+    let m = s.mails[i]
+    s.reading_bar(mut v, d, room)
+    s.subject(mut v, d, i, room)
+    s.band(mut v, d, m, room)
+    s.sender(mut v, d, i, false, m.details, room)
+    s.chips(mut v, d, m, 12.0)
+    s.field_strip(mut v, d, m, room)
+    v.col("acts", ui.Box { w: .Fill, pad: insets(12.0, 12.0, 12.0, 8.0) }) { mut v => s.bar(mut v, d, i, room - 24.0) }
+    v.row("under acts", ui.Box { w: .Fill, pad: insets(12.0, 0.0, 12.0, 0.0) }) { mut v => hair(mut v, "line", d.c.line) }
+    gap_h(mut v, "gap", 8.0)
+    motions.folded(mut v, "insights", s.insights) { mut v => if s.insights.is_open() || s.insights.moving() { s.insight_rows(mut v, d, i) } }
+}
+fn State.lower(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    if s.chat_open(d) { s.chat_view(mut v, d, room); return }
+    if s.thread.len() > 1 { if s.split(d) { s.beside(mut v, d, room) } else { s.cards(mut v, d, room) }; return }
+    let Option.Some(i) = s.current() else { welcome(mut v, d); return }
+    let m = s.mails[i]
+    // As tall as the pane at least, so that a short mail's ground reaches the answers under it.
+    v.scroll("cards", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("in", ui.Box { w: .Fill, min_h: s.high }) { mut v =>
+        v.col("content", ui.Box { w: .Fill, h: .Fill, pad: insets(12.0, 12.0, 12.0, 12.0) }) { mut v => s.text(mut v, d, i) }
+        s.quick(mut v, d, m, room, 24.0)
+        s.file_rows(mut v, d, i, room, false)
+    } }
+}
+/// The bar over a mail that fills while it waits to count as read.
+fn State.reading_bar(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    if !s.waits_read() { return }
+    let (ground, fill) = (v.style(ui.Style { bg: looks.paint(d.c.tint) }), v.style(ui.Style { bg: looks.paint(d.c.fill) }))
+    v.col("reading", ui.Box { w: .Fill, h: looks.pt(3.0), style: ground }) { mut v => if s.waited.x > 0.0 { v.rect("part", ui.Box { w: looks.pt(room * s.waited.x), h: .Fill, style: fill }) } }
+    v.describe_label(d.words.t("viewer.markingAsRead"))
+    v.describe_range(s.waited.x, 0.0, 1.0)
+}
+/// Nothing is open.
+fn welcome(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("welcome", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.col("in", ui.Box { w: .Fill, max_w: 320.0, align: .Center }) { mut v =>
+        looks.icon(mut v, "icon", looks.ICON_FILE_TEXT, 36.0, c.muted)
+        gap_h(mut v, "a", 20.0)
+        controls.text_line(mut v, "title", w.t("viewer.selectEmailRead"), c.ink, 18.0, 28.0, looks.MEDIUM)
+        v.describe_heading()
+        gap_h(mut v, "b", 8.0)
+        middle(mut v, "text", w.t("workspace.readerHint"), c.muted, 14.0, lined(d, 22.75))
+        let (back, on) = (d.keys_of("prevEmail"), d.keys_of("nextEmail"))
+        if d.flag("keyboardShortcutsEnabled", true) && back != "" && on != "" {
+            gap_h(mut v, "c", 24.0)
+            v.row("keys", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                key_cap(mut v, c, "back", back)
+                key_cap(mut v, c, "on", on)
+                controls.text_line(mut v, "text", w.t("workspace.browseMessages"), c.muted, 12.0, 16.0, looks.REGULAR)
+            }
+        }
+    } }
+}
+fn key_cap(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str) {
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER_SMALL })
+    v.row(key, ui.Box { w: looks.pt(22.0), h: looks.pt(22.0), align: .Center, justify: .Center, style }) { mut v => controls.text_line(mut v, "key", label, c.muted, 12.0, 16.0, looks.REGULAR) }
+}

@@ -1,0 +1,190 @@
+/// Work the daemon does as one run over many mails: Delete everywhere, and the bulk operations. One at a time; the rest waits.
+/// Free of drawing. Today's `BulkOperationManager.js`.
+///
+/// The daemon keeps the run's number. A start whose answer is lost is looked up by that number, never sent again, and one the
+/// daemon never saw is fenced off, so it can't begin later.
+namespace maillist
+
+@derive(Copy, Eq, Show)
+pub enum Stand { Starting, Unknown, Fencing, Runs, Done }
+
+pub struct Run {
+    /// `delete_everywhere`, `archive`, `delete`, `archive_and_delete`, `archive_backup_delete`.
+    pub kind: str
+    pub names: Vec<str>
+    scope: str
+    id: str = ""
+    attempt: str = ""
+    pub stand: Stand = .Starting
+    pub status: str = "starting"
+    pub phase: str = ""
+    pub total: u64 = 0
+    pub done: u64 = 0
+    pub errors: u64 = 0
+    pub why: str = ""
+    /// From the daemon's own count; 0 until it is over.
+    pub kept: u64 = 0
+    /// Goes on with what an earlier start left.
+    again: bool = false
+}
+/// Work that an earlier start of the program left half done: the person goes on with it or drops it.
+@derive(Eq, Show)
+pub struct Left { pub id: str, pub kind: str, pub mailbox: str, pub count: u64 }
+pub struct Runs {
+    pub now: Option<Run> = .None
+    waiting: Vec<Run> = []
+    pub calls: Vec<Call> = []
+    /// Runs that ended and the caller hasn't told of.
+    pub over: Vec<Run> = []
+    count: u64 = 0
+    pub left: Option<Left> = .None
+}
+
+/// What the daemon needs to prove each mail before it deletes a copy.
+pub fn scope_of(mails: [Target]) -> str {
+    let (keys, hints): (Vec<str>, Vec<str>) = ([], [])
+    for t in mails {
+        keys.push(js(name_of(t.key)))
+        let id = if t.id.is_empty() { "null" } else { js(t.id) }
+        let graph = if t.graph.is_empty() { "null" } else { js(t.graph) }
+        let here = if t.local { ",\"localIdentity\":{\"source\":\"local-only\"}" } else { ",\"localIdentity\":null,\"identityPending\":true" }
+        hints.push("{${in_folder(t.key.account, t.key.mailbox)},\"uid\":${t.key.uid},\"nativeIdentity\":null,\"messageIdPresent\":${!t.id.is_empty()},\"messageId\":$id,\"graphId\":$graph,\"jmapId\":null$here}")
+    }
+    "{\"accountId\":null,\"mailbox\":null,\"spans\":true,\"keys\":[${std.text.join(keys, ",")}],\"targetHints\":[${std.text.join(hints, ",")}]}"
+}
+
+pub fn Runs.start(mut r: Runs, kind: str, mails: [Target], now: i64) {
+    if mails.len() == 0 { return }
+    r.count += 1
+    let names: Vec<str> = [name_of(t.key) for t in mails]
+    r.waiting.push(Run { kind: kind.clone(), names, scope: scope_of(mails), id: "list-$now-${r.count}", attempt: "list-$now-${r.count}-1", total: mails.len() })
+    r.next()
+}
+/// Asks what an earlier start left, and what still runs.
+pub fn Runs.look(mut r: Runs) { r.calls.push(Call { tag: "left", method: client.Method.BULK_STATUS, params: "{}" }) }
+pub fn Runs.resume(mut r: Runs, now: i64) {
+    let .Some(l) = std.mem.replace(mut r.left, .None) else { return }
+    r.count += 1
+    r.waiting.push(Run { kind: l.kind.clone(), names: [], scope: "", id: l.id.clone(), attempt: "list-$now-${r.count}-1", total: l.count, again: true })
+    r.next()
+}
+pub fn Runs.discard(mut r: Runs) {
+    let .Some(l) = std.mem.replace(mut r.left, .None) else { return }
+    r.calls.push(Call { tag: "discard", method: client.Method.BULK_DISCARD, params: "{\"operationId\":${js(l.id)}}" })
+}
+fn Runs.found(mut r: Runs, v: std.json.Value) {
+    let p = v.get("pending") ?? .Null
+    let mine = if r.now is .Some(n) { n.id == word_in(p, "id") } else { false }
+    r.left = if p.is_object() && !mine { .Some(Left { id: word_in(p, "id"), kind: word_in(p, "type"), mailbox: word_in(p, "mailbox"), count: number_in(p, "remaining") }) } else { .None }
+    // The daemon went on without this window: its run is followed from here.
+    let active = v.get("active") ?? .Null
+    if r.now is .Some(_) || word_in(active, "id").is_empty() { return }
+    let run = Run { kind: word_in(active, "type"), names: [], scope: "", id: word_in(active, "id"), attempt: word_in(active, "attemptId"), again: true }
+    run.take(active)
+    r.now = .Some(move run)
+}
+fn Runs.next(mut r: Runs) {
+    if r.now is .Some(_) || r.waiting.is_empty() { return }
+    let run = r.waiting.remove(0) catch { _ => { return } }
+    if run.again { r.calls.push(Call { tag: "start:${run.id}", method: client.Method.BULK_RESUME, params: "{\"operationId\":${js(run.id)},\"attemptId\":${js(run.attempt)},\"type\":${js(run.kind)}}" }) }
+    else { r.calls.push(Call { tag: "start:${run.id}", method: client.Method.BULK_START, params: "{\"operationId\":${js(run.id)},\"attemptId\":${js(run.attempt)},\"type\":${js(run.kind)},\"scope\":${run.scope}}" }) }
+    r.now = .Some(move run)
+}
+/// The rows go while it runs: nothing of them may stay. The other kinds leave the rows until the folders say so.
+fn Run.takes(r: Run) -> bool { r.kind == "delete_everywhere" }
+/// The mails whose rows a run hides.
+pub fn Runs.hidden(r: Runs) -> std.Set<str> {
+    let out: std.Set<str> = std.Set.new<str>()
+    if r.now is .Some(n) { if n.takes() { for x in n.names { let _ = out.insert(x.clone()) } } }
+    for w in r.waiting { if w.takes() { for x in w.names { let _ = out.insert(x.clone()) } } }
+    out
+}
+pub fn Runs.open(r: Runs) -> bool { r.now is .Some(_) }
+/// This mail is in a run or waits for one.
+pub fn Runs.has(r: Runs, name: str) -> bool {
+    if r.now is .Some(n) { if n.names.contains(name) { return true } }
+    for w in r.waiting { if w.names.contains(name) { return true } }
+    false
+}
+
+pub fn Runs.hear(mut r: Runs, tag: str, result: Result<str, client.CallError>) {
+    if tag == "left" { if result is .Ok(text) { r.found(std.json.Value.parse(text) ?? .Null) }; return }
+    // Dropped or not: what is left says the daemon.
+    if tag == "discard" { r.look(); return }
+    if r.now is .None { return }
+    let run = std.mem.replace(mut r.now, .None) ?? return
+    if !tag.ends_with(":${run.id}") { r.now = .Some(move run); return }
+    if tag.starts_with("start:") {
+        match result {
+            .Ok(text) => run.take(std.json.Value.parse(text) ?? .Null)
+            .Err(.Refused { message, .. }) => { run.stand = .Done; run.status = "error"; run.why = message.clone() }
+            // It may have begun: only the daemon knows.
+            .Err(_) => run.stand = .Unknown
+        }
+    } else if tag.starts_with("status:") { if result is .Ok(text) { run.looked(std.json.Value.parse(text) ?? .Null) } }
+    r.settle(move run)
+}
+/// The event `bulk-progress`.
+pub fn Runs.event(mut r: Runs, payload: str) {
+    let run = std.mem.replace(mut r.now, .None) ?? return
+    let v = std.json.Value.parse(payload) ?? .Null
+    let op = v.get("operation") ?? .Null
+    if ((op.get("id") ?? .Null).as_str() ?? "") == run.id {
+        run.take(op)
+        if (v.get("finished") ?? .Null).as_bool() ?? false { run.stand = .Done }
+    }
+    r.settle(move run)
+}
+/// From time to time while `open`: what stands?
+pub fn Runs.ask(mut r: Runs) {
+    let .Some(run) = r.now else { return }
+    if run.stand is .Starting { return }
+    let fence = if run.stand is .Fencing { ",\"fenceUnstarted\":true" } else { "" }
+    r.calls.push(Call { tag: "status:${run.id}", method: client.Method.BULK_STATUS, params: "{\"operationId\":${js(run.id)},\"attemptId\":${js(run.attempt)}$fence}" })
+}
+pub fn Runs.cancel(mut r: Runs) {
+    let .Some(run) = std.mem.replace(mut r.now, .None) else { return }
+    if run.stand is .Runs && run.status != "cancelling" {
+        r.calls.push(Call { tag: "cancel:${run.id}", method: client.Method.BULK_CANCEL, params: "{\"operationId\":${js(run.id)},\"attemptId\":${js(run.attempt)}}" })
+        // Until the daemon says how it stands; a lost answer leaves that to the next look.
+        run.status = "cancelling"
+    }
+    r.now = .Some(move run)
+}
+fn Runs.settle(mut r: Runs, move run: Run) {
+    if run.stand is .Done { r.over.push(move run); r.next() } else { r.now = .Some(move run) }
+}
+
+fn word_in(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).as_str() ?? "" }
+fn number_in(v: std.json.Value, key: str) -> u64 { (v.get(key) ?? .Null).as_u64() ?? 0 }
+fn Run.take(mut r: Run, op: std.json.Value) {
+    if !op.is_object() { r.stand = .Unknown; return }
+    r.stand = .Runs
+    let attempt = word_in(op, "attemptId")
+    if !attempt.is_empty() { r.attempt = attempt }
+    r.status = word_in(op, "status")
+    r.phase = word_in(op, "currentPhase")
+    r.done = number_in(op, "completed")
+    if number_in(op, "total") > 0 { r.total = number_in(op, "total") }
+    r.errors = number_in(op, "errors")
+    r.why = word_in(op, "lastError")
+    let result = op.get("result") ?? .Null
+    r.kept = number_in(result, "failed") + number_in(result, "needsResync")
+}
+fn Run.looked(mut r: Run, v: std.json.Value) {
+    let active = v.get("active") ?? .Null
+    if word_in(active, "id") == r.id { r.take(active); return }
+    let admission = v.get("admission") ?? .Null
+    let state = if word_in(admission, "operationId") == r.id { word_in(admission, "state") } else { "" }
+    let pending = v.get("pending") ?? .Null
+    match state {
+        "done" => {
+            if word_in(pending, "id") == r.id { r.take(pending) } else { r.status = "complete" }
+            r.stand = .Done
+        }
+        "rejected" | "fenced" => { r.stand = .Done; r.status = "error"; r.why = if state == "fenced" { "errors.daemonUnavailable" } else { "errors.bulkStale" } }
+        "running" => r.stand = .Runs
+        // The daemon never saw it, or still decides: from now on it may not begin.
+        _ => r.stand = .Fencing
+    }
+}

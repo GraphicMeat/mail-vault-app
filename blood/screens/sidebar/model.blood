@@ -1,0 +1,342 @@
+/// The sidebar's own rules, ported from the app's utils and stores as plain functions: the folder tree, the folder
+/// modes, names, icons and colors, account groups and folds.
+namespace sidebar
+
+/// One mailbox as the daemon's folder cache holds it. `local` are the folders that exist only on this computer.
+@derive(Eq, Show)
+pub struct Mailbox {
+    pub path: str
+    pub name: str
+    /// "" when the server gave none.
+    pub delim: str = ""
+    /// `\Sent` and the like, or "".
+    pub role: str = ""
+    pub guessed: bool = false
+    pub noselect: bool = false
+    pub graph: str = ""
+    pub local: bool = false
+    pub parent: str = ""
+}
+
+@derive(std.Json) priv struct CachedBox {
+    path: str
+    name: Option<str>
+    delimiter: Option<str>
+    specialUse: Option<str>
+    specialUseGuessed: Option<bool>
+    noselect: Option<bool>
+    flags: Option<Vec<str>>
+    _graphFolderId: Option<str>
+    children: Option<Vec<CachedBox>>
+}
+@derive(std.Json) priv struct Cached { mailboxes: Option<Vec<CachedBox>> }
+@derive(std.Json) priv struct LocalBox { name: str, parent: Option<str> }
+
+priv fn add_cached(move b: CachedBox, mut out: Vec<Mailbox>) {
+    let CachedBox { path, name, delimiter, specialUse, specialUseGuessed, noselect, flags, _graphFolderId, children } = move b
+    let closed = (noselect ?? false) || (if flags is .Some(f) { f.contains("\\Noselect") } else { false })
+    let leaf = name ?? path.clone()
+    out.push(Mailbox {
+        path, name: leaf, delim: delimiter ?? "", role: specialUse ?? ""
+        guessed: specialUseGuessed ?? false, noselect: closed, graph: _graphFolderId ?? ""
+    })
+    if children is .Some(list) { for c in move list { add_cached(move c, mut out) } }
+}
+
+/// The answer of `load_mailbox_cache`: a string of JSON, or null.
+pub fn read_cache(reply: str) -> Vec<Mailbox> {
+    let out: Vec<Mailbox> = []
+    let text = try { std.json.decode<str>(reply)? } catch { _ => { return out } }
+    let cached = try { std.json.decode<Cached>(text)? } catch { _ => { return out } }
+    if cached.mailboxes is .Some(list) { for b in move list { add_cached(move b, mut out) } }
+    out
+}
+
+/// The account's vault-only folders after its server list.
+pub fn with_local(mut boxes: Vec<Mailbox>, reply: str) -> Vec<Mailbox> {
+    let folders = try { std.json.decode<Vec<LocalBox>>(reply)? } catch { _ => { return boxes.clone() } }
+    let parents: Map<str, str> = Map.new()
+    for f in folders { parents.insert(f.name.clone(), f.parent.clone() ?? "") }
+    let out = boxes.clone()
+    for f in folders {
+        let parent: str = (f.parent ?? "").clone()
+        // Nested only when the whole chain up to a root lists.
+        let at = f.name.clone()
+        let up = parent.clone()
+        let anchored = true
+        let depth: u64 = 0
+        while !up.is_empty() {
+            if !parents.contains(up) || !at.starts_with("$up/") || depth >= 64 { anchored = false; break }
+            at = up.clone()
+            up = parents.lookup(at) ?? ""
+            depth += 1
+        }
+        if !parent.is_empty() && anchored {
+            out.push(Mailbox { path: f.name.clone(), name: f.name[parent.len() + 1..f.name.len()].clone(), delim: "/", local: true, parent })
+        } else {
+            out.push(Mailbox { path: f.name.clone(), name: f.name.clone(), delim: if parent.is_empty() { "/" } else { "" }, local: true })
+        }
+    }
+    out
+}
+
+// ---- The tree ----
+
+/// A mailbox where the tree draws it. The tree is kept flat, each parent before what it holds.
+@derive(Eq, Show)
+pub struct Node {
+    pub box: Mailbox
+    pub depth: u64
+    /// Its place in the list; the list's length for a root.
+    pub parent: u64
+    pub kids: u64
+    pub synthetic: bool = false
+}
+
+priv struct Draft { box: Mailbox, children: Vec<u64>, synthetic: bool }
+
+priv fn hoists(m: Mailbox) -> bool {
+    !m.guessed && (m.role == "\\Sent" || m.role == "\\Drafts" || m.role == "\\Trash" || m.role == "\\Junk" || m.role == "\\Archive")
+}
+priv fn parts_of(m: Mailbox) -> Vec<str> { if m.delim.is_empty() { [m.path.clone()] } else { m.path.split(m.delim) } }
+pub fn is_inbox(name: str) -> bool { std.text.ascii_lower_str(name) == "inbox" }
+
+priv fn joined(parts: Vec<str>, n: u64, sep: str) -> str {
+    let out = ""
+    for i in 0..n {
+        if i > 0 { out.push(sep) }
+        out.push(parts[i])
+    }
+    out
+}
+
+const SEP: str = "\u{1}"
+
+/// Names as a person sorts them: letters without case, and `Folder 10` after `Folder 9`.
+pub fn compare_names(a: str, b: str) -> std.Ordering {
+    let x = std.text.ascii_lower_str(a)
+    let y = std.text.ascii_lower_str(b)
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < x.len() && j < y.len() {
+        let c = x.byte(i)
+        let d = y.byte(j)
+        if c >= '0' && c <= '9' && d >= '0' && d <= '9' {
+            while i < x.len() && x.byte(i) == '0' { i += 1 }
+            while j < y.len() && y.byte(j) == '0' { j += 1 }
+            let m = i
+            let n = j
+            while m < x.len() && x.byte(m) >= '0' && x.byte(m) <= '9' { m += 1 }
+            while n < y.len() && y.byte(n) >= '0' && y.byte(n) <= '9' { n += 1 }
+            if m - i != n - j { return (m - i).cmp(n - j) }
+            while i < m {
+                if x.byte(i) != y.byte(j) { return x.byte(i).cmp(y.byte(j)) }
+                i += 1
+                j += 1
+            }
+        } else {
+            if c != d { return c.cmp(d) }
+            i += 1
+            j += 1
+        }
+    }
+    (x.len() - i).cmp(y.len() - j)
+}
+
+priv fn sort_level(mut level: Vec<u64>, drafts: Vec<Draft>) {
+    level.sort_by { (p: u64, q: u64) -> std.Ordering =>
+        let a = drafts[p].box.path == "INBOX"
+        let b = drafts[q].box.path == "INBOX"
+        if a && !b { std.Ordering.Less } else if b && !a { std.Ordering.Greater }
+        else { compare_names(drafts[p].box.name, drafts[q].box.name) }
+    }
+}
+
+/// True when something stays under it or it opens mail itself.
+priv fn shows(drafts: Vec<Draft>, i: u64) -> bool {
+    if !drafts[i].box.noselect { return true }
+    for c in drafts[i].children { if shows(drafts, c) { return true } }
+    false
+}
+
+priv fn flatten(drafts: Vec<Draft>, level: Vec<u64>, depth: u64, parent: u64, mut out: Vec<Node>) -> u64 {
+    let order: Vec<u64> = []
+    for i in level { if shows(drafts, i) { order.push(i) } }
+    sort_level(mut order, drafts)
+    for i in order {
+        let at = out.len()
+        out.push(Node { box: drafts[i].box.clone(), depth, parent, kids: 0, synthetic: drafts[i].synthetic })
+        let kids = flatten(drafts, drafts[i].children, depth + 1, at, mut out)
+        out[at].kids = kids
+    }
+    order.len()
+}
+
+/// The flat mailbox list as the tree the sidebar draws. `local` picks the side: server folders, or this computer's.
+pub fn build_tree(boxes: Vec<Mailbox>, local: bool) -> Vec<Node> {
+    let flat: Vec<u64> = []
+    for i in 0..boxes.len() { if boxes[i].local == local { flat.push(i) } }
+    let prefixed = !local && !flat.is_empty()
+    if prefixed {
+        for i in flat {
+            let parts = parts_of(boxes[i])
+            if !is_inbox(parts[0]) { prefixed = false }
+        }
+    }
+    let drafts: Vec<Draft> = []
+    let roots: Vec<u64> = []
+    let by: Map<str, u64> = Map.new()
+    for pass in 0..2 {
+        for i in flat {
+            let m = boxes[i].clone()
+            if hoists(m) != (pass == 1) { continue }
+            let parts = parts_of(m)
+            let n = parts.len()
+            let place: Vec<str> = []
+            let found = false
+            // Where a row may be drawn, best first: hoisted, where the server filed it, its raw path.
+            for way in 0..3 {
+                if found { break }
+                let tried: Vec<str> = []
+                if way == 0 { if !hoists(m) { continue }; tried.push(parts[n - 1].clone()) }
+                else if way == 1 { if !(prefixed && n > 1) { continue }; for k in 1..n { tried.push(parts[k].clone()) } }
+                else { for p in parts { tried.push(p.clone()) } }
+                let key = joined(tried, tried.len(), SEP)
+                let free = if by.lookup(key) is .Some(at) { drafts[at].synthetic && way != 0 } else { true }
+                if free { place = tried; found = true }
+            }
+            if !found { continue }
+            let depth = place.len()
+            let delim = if m.delim.is_empty() { "." } else { m.delim.clone() }
+            for d in 0..depth - 1 {
+                let key = joined(place, d + 1, SEP)
+                if by.contains(key) { continue }
+                let path = joined(parts, n - (depth - 1 - d), delim)
+                let at = drafts.len()
+                drafts.push(Draft { box: Mailbox { name: place[d].clone(), path, delim: m.delim.clone(), noselect: true, local }, children: [], synthetic: true })
+                by.insert(key, at)
+                if d == 0 { roots.push(at) } else {
+                    let up = by.lookup(joined(place, d, SEP)) ?? 0
+                    drafts[up].children.push(at)
+                }
+            }
+            let key = joined(place, depth, SEP)
+            if by.lookup(key) is .Some(at) {
+                drafts[at].box = m
+                drafts[at].synthetic = false
+                continue
+            }
+            let at = drafts.len()
+            drafts.push(Draft { box: m, children: [], synthetic: false })
+            by.insert(key, at)
+            if depth == 1 { roots.push(at) } else {
+                let up = by.lookup(joined(place, depth - 1, SEP)) ?? 0
+                drafts[up].children.push(at)
+            }
+        }
+    }
+    let out: Vec<Node> = []
+    let _ = flatten(drafts, roots, 0, std.u64.MAX, mut out)
+    for i in 0..out.len() { if out[i].parent == std.u64.MAX { out[i].parent = out.len() } }
+    out
+}
+
+/// Every folder that has to be open for `path` to be on screen, outermost first.
+pub fn ancestors(nodes: Vec<Node>, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..nodes.len() {
+        if nodes[i].box.path != path { continue }
+        let at = nodes[i].parent
+        while at < nodes.len() {
+            out.push(nodes[at].box.path.clone())
+            at = nodes[at].parent
+        }
+        break
+    }
+    let turned: Vec<str> = []
+    for i in 0..out.len() { turned.push(out[out.len() - 1 - i].clone()) }
+    turned
+}
+
+/// Which nodes are on screen: every parent above them is open.
+pub fn open_rows(nodes: Vec<Node>, open: Set<str>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let shown: Vec<bool> = []
+    for i in 0..nodes.len() {
+        let up = nodes[i].parent
+        let on = up >= nodes.len() || (shown[up] && open.contains(nodes[up].box.path))
+        shown.push(on)
+        if on { out.push(i) }
+    }
+    out
+}
+
+/// The tree without what `keep` leaves out: a node stays when it or something under it is kept.
+pub fn prune(nodes: Vec<Node>, keep: Set<str>) -> Vec<Node> {
+    let stays: Vec<bool> = []
+    for i in 0..nodes.len() { stays.push(keep.contains(nodes[i].box.path) && !nodes[i].box.noselect) }
+    for k in 0..nodes.len() {
+        let i = nodes.len() - 1 - k
+        if stays[i] && nodes[i].parent < nodes.len() { stays[nodes[i].parent] = true }
+    }
+    let place: Vec<u64> = []
+    let out: Vec<Node> = []
+    for i in 0..nodes.len() {
+        place.push(out.len())
+        if !stays[i] { continue }
+        let n = nodes[i].clone()
+        n.kids = 0
+        n.parent = if n.parent < nodes.len() { place[n.parent] } else { std.u64.MAX }
+        if n.parent < out.len() { out[n.parent].kids += 1 }
+        out.push(n)
+    }
+    for i in 0..out.len() { if out[i].parent == std.u64.MAX { out[i].parent = out.len() } }
+    out
+}
+
+// ---- Folder modes ----
+
+/// Smart keeps a folder whose newest message is at most this old, in milliseconds.
+pub const SMART_WINDOW_MS: i64 = 604800000
+
+/// What the daemon tells about one folder, for Smart.
+pub struct Activity { pub unseen: u64, pub newest: Option<i64> }
+
+/// The paths Pinned only and Smart draw. The open folder and Inbox always show.
+pub fn shown_paths(smart: bool, boxes: Vec<Mailbox>, pinned: Vec<str>, activity: Map<str, Activity>, active: str, now_ms: i64) -> Set<str> {
+    let shown: Set<str> = Set.new()
+    for b in boxes {
+        let keep = is_inbox(b.path) || b.role == "\\Inbox" || pinned.contains(b.path) || b.path == active
+        if !keep && smart {
+            keep = if activity.get_view(b.path) is .Some(a) {
+                a.unseen > 0 || (if a.newest is .Some(at) { now_ms - at <= SMART_WINDOW_MS } else { true })
+            } else { true }
+        }
+        if keep { let _ = shown.insert(b.path.clone()) }
+    }
+    shown
+}
+
+const SYSTEM_TABS: [str; 5] = ["\\Sent", "\\Drafts", "\\Archive", "\\Junk", "\\Trash"]
+
+/// The Tabs chip row: Inbox, the pinned folders in pin order, then the system folders that exist.
+pub fn tab_folders(boxes: Vec<Mailbox>, pinned: Vec<str>) -> Vec<Mailbox> {
+    let out: Vec<Mailbox> = []
+    let seen: Set<str> = Set.new()
+    for b in boxes { if is_inbox(b.path) || b.role == "\\Inbox" { let _ = seen.insert(b.path.clone()); out.push(b.clone()); break } }
+    for p in pinned { for b in boxes { if b.path == p { if seen.insert(b.path.clone()) { out.push(b.clone()) }; break } } }
+    for use in SYSTEM_TABS { for b in boxes { if b.role == use { if seen.insert(b.path.clone()) { out.push(b.clone()) }; break } } }
+    out
+}
+
+/// Where a folder block nobody touched starts: folded, except All Inboxes in the account tree.
+pub fn fold_default(id: str, tree: bool) -> bool { !tree || id != "__unified" }
+pub fn folded(saved: Map<str, bool>, id: str, tree: bool) -> bool { saved.lookup(id) ?? fold_default(id, tree) }
+/// The saved folds with `id` set: an unfold is stored only where the mode starts it folded.
+pub fn with_folded(saved: Map<str, bool>, id: str, on: bool, tree: bool) -> Map<str, bool> {
+    let out: Map<str, bool> = Map.new()
+    saved.for_each { k, value => if k != id { out.insert(k.clone(), value) } }
+    if on { out.insert(id.clone(), true) }
+    else if fold_default(id, tree) { out.insert(id.clone(), false) }
+    out
+}

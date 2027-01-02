@@ -1,0 +1,307 @@
+/// A draft and its copy in the daemon: no word is lost while the window is open, whatever happens to a call.
+/// Ported from useDraftState.js, useDraftAutosave.js and localDrafts.js. No drawing.
+///
+/// Every change of the words gets a number of its own, higher than all before. The daemon keeps the highest it was given
+/// and answers each save with the number it holds, so a save may be asked again after any loss: the same words under the
+/// same number change nothing. Only an answer that names our own number counts as saved.
+namespace compose
+
+/// A file that goes with the mail.
+@derive(Eq)
+pub struct Part {
+    pub name: str
+    pub kind: str
+    /// Base64; "" when the daemon is to take the bytes from `source`.
+    pub content: str = ""
+    pub cid: str = ""
+    /// The mail it comes from, as JSON, or "".
+    pub source: str = ""
+    pub bytes: u64 = 0
+    /// Came with the mail that is forwarded.
+    pub original: bool = false
+}
+
+/// All of a draft: what is saved, compared and sent.
+@derive(Eq)
+pub struct Words {
+    pub account: str = "", pub from: str = "", pub sender: str = ""
+    pub to: str = "", pub cc: str = "", pub bcc: str = "", pub subject: str = ""
+    /// As it leaves, with the original; `text` is its plain twin.
+    pub html: str = "", pub text: str = ""
+    pub answers: str = "", pub references: str = ""
+    pub snippet: str = ""
+    pub sign: bool = false, pub encrypt: bool = false
+    pub files: Vec<Part> = []
+}
+
+@derive(Eq)
+pub struct Place { pub account: str = "", pub mailbox: str = "", pub uid: u64 = 0 }
+
+/// Why a draft is no longer written to. Each ends with its copy taken away, and only ever that.
+@derive(Copy, Eq, Show)
+pub enum End { Discard, Sent, Scheduled }
+@derive(Copy, Eq, Show)
+pub enum Cleanup {
+    None
+    Working
+    /// The draft is gone; an old copy is still the daemon's to remove.
+    Pending
+    /// No answer we can use: the copy may be there or not. The person is told and can ask again.
+    Unknown
+    Done
+}
+
+struct Asked { revision: u64, words: Words, light: bool }
+
+pub struct Draft {
+    /// Of the window: what tags begin with.
+    pub no: u64
+    pub id: str = ""
+    pub place: Place = Place {}
+    /// The highest number the daemon said it holds, and the highest given out here.
+    pub accepted: u64 = 0
+    pub issued: u64 = 0
+    /// The words under `issued`, and those the daemon is known to hold.
+    pub words: Option<Words> = .None
+    pub kept: Option<Words> = .None
+    /// The number of the copy whose files `kept` names.
+    pub kept_as: u64 = 0
+    /// Words that came with the draft and were not changed yet: nothing to save.
+    pub opened: Option<Words> = .None
+    /// On the wire; one at a time.
+    priv asked: Option<Asked> = .None
+    /// The newest words wait for the one on the wire.
+    priv waiting: bool = false
+    /// Only words typed here may go above a number we never saw: a window from the last run can be older than the vault.
+    pub typed_here: bool = false
+    pub failures: u64 = 0
+    /// Words for the person; "" while it goes well or nobody has to know yet.
+    pub error: str = ""
+    /// Names of files the saved copy lacks.
+    pub omitted: Vec<str> = []
+    pub end: Option<End> = .None
+    /// Copies up to this number go; newer ones stay. 0 is all.
+    pub through: u64 = 0
+    pub cleanup: Cleanup = .None
+    priv stopped_waiting: bool = false
+    /// A save went out and no answer came: the daemon may hold a copy nobody here knows of.
+    priv perhaps: bool = false
+}
+
+/// The pause after the last key, and when a person hears about refusals.
+pub const PAUSE_MS: u64 = 300
+const QUIET_FAILURES: u64 = 3
+const LONG: u64 = 65536
+/// How long the end waits for a save on the wire. The daemon refuses saves after a discard, so asking anyway is safe.
+const END_WAIT_MS: u64 = 10_000
+pub const NOT_ACCEPTED: str = "compose.draftContentNotAccepted"
+
+fn wait_after(failures: u64) -> u64 {
+    let ms: u64 = 500
+    for _i in 1..failures { if ms < 30_000 { ms = ms * 2 } }
+    if ms > 30_000 { 30_000 } else { ms }
+}
+
+fn Draft.tag(d: Draft, what: str) -> str { "draft:${d.no}:$what" }
+
+/// What is in the window changed: save when the person pauses.
+pub fn Draft.touched(d: Draft, mut out: Vec<Out>) {
+    if d.end is .None { out.push(.After { tag: d.tag("pause"), ms: PAUSE_MS }) }
+}
+
+/// True when the daemon is known to hold exactly these words.
+pub fn Draft.holds(d: Draft, words: Words) -> bool {
+    if d.kept is .Some(kept) { return kept == words && d.error == "" }
+    false
+}
+/// True while words are on their way or wait for another try.
+pub fn Draft.busy(d: Draft) -> bool { !(d.asked is .None) || d.waiting || d.failures > 0 }
+
+/// Gives these words a number, unless they have one or are the ones the draft came with.
+/// `id` names a draft that has no name yet.
+pub fn Draft.issue(mut d: Draft, words: Words, id: str) {
+    if !(d.end is .None) || words.account == "" { return }
+    if d.words is .Some(last) { if last == words { return } }
+    else if d.opened is .Some(first) { if first == words { return } }
+    if d.id == "" { d.id = id.clone() }
+    d.issued = (if d.issued > d.accepted { d.issued } else { d.accepted }) + 1
+    d.words = .Some(words.clone())
+    d.typed_here = true
+    d.failures = 0
+}
+
+/// Sends the newest words, unless they are saved, on the wire, or another save is. `last`: whatever else is on the wire.
+/// The daemon keeps the highest number, so the order in which two arrive doesn't matter.
+pub fn Draft.save(mut d: Draft, mut out: Vec<Out>, last: bool = false) {
+    if !(d.end is .None) { return }
+    let .Some(words) = d.words else { return }
+    if d.holds(words) { return }
+    if d.asked is .Some(now) && (!last || now.revision == d.issued) {
+        d.waiting = now.revision != d.issued
+        return
+    }
+    d.ask(words.clone(), true, mut out)
+}
+
+fn Draft.ask(mut d: Draft, words: Words, may_be_light: bool, mut out: Vec<Out>) {
+    let light = may_be_light && d.can_name(words)
+    let params = d.request(words, light)
+    out.push(.Call { tag: d.tag("save:${d.issued}"), method: client.Method.DRAFTS_SAVE, params })
+    d.asked = .Some(Asked { revision: d.issued, words: words.clone(), light })
+    d.waiting = false
+}
+
+/// A large file the last saved copy has: named instead of sent once more.
+fn Draft.named(d: Draft, p: Part) -> Option<u64> {
+    if p.content.len() <= LONG { return .None }
+    let .Some(kept) = d.kept else { return .None }
+    for i in 0..kept.files.len() { if kept.files[i].content == p.content { return .Some(i) } }
+    .None
+}
+fn Draft.can_name(d: Draft, words: Words) -> bool {
+    if d.kept_as == 0 || d.kept_as != d.accepted { return false }
+    for p in words.files { if d.named(p) is .Some(_) { return true } }
+    false
+}
+
+/// The whole of `drafts.save`, under the daemon's names.
+pub fn Draft.request(d: Draft, words: Words, light: bool) -> str {
+    let w = words
+    let files = ""
+    for p in w.files {
+        if files != "" { files.push(",") }
+        files.push("{\"filename\":${std.json.encode(p.name)}${field("contentType", p.kind)}")
+        let named: Option<u64> = if light { d.named(p) } else { .None }
+        if named is .Some(i) { files.push(",\"kept\":{\"revision\":${d.kept_as},\"index\":$i,\"length\":${p.content.len()}}") }
+        else if p.content != "" { files.push(field("content", p.content)); files.push(",\"encoding\":\"base64\"") }
+        files.push(field_if("cid", p.cid))
+        if p.source != "" { files.push(",\"source\":${p.source}") }
+        files.push("}")
+    }
+    let smime = if w.sign || w.encrypt { ",\"smime\":{\"sign\":${w.sign},\"encrypt\":${w.encrypt}}" } else { "" }
+    let snapshot = "{\"to\":${std.json.encode(w.to)}${field("cc", w.cc)}${field("bcc", w.bcc)}${field("subject", w.subject)}${field("html", w.html)}${field("text", w.text)}${field("inReplyTo", w.answers)}${field("references", w.references)},\"attachments\":[$files]$smime}"
+    let before = if d.accepted == 0 && d.place.uid > 0 {
+        ",\"previousIdentity\":{\"accountId\":${std.json.encode(d.place.account)}${field("mailbox", d.place.mailbox)},\"uid\":${d.place.uid}}"
+    } else { "" }
+    "{\"draftId\":${std.json.encode(d.id)},\"revision\":${d.issued}${field("accountId", w.account)}${field("fromAddress", w.from)}${field("displayName", w.sender)},\"snapshot\":$snapshot${field("snippet", w.snippet)}$before}"
+}
+
+/// The answer to `drafts.save`, or that none came.
+pub fn Draft.saved(mut d: Draft, revision: u64, told: Result<str, client.CallError>, mut out: Vec<Out>) {
+    let .Some(asked) = d.asked else { return }
+    if asked.revision != revision { return }
+    let Asked { words, light, .. } = asked.clone()
+    d.asked = .None
+    if !(told is .Err(.NotAllowed) || told is .Err(.Refused { .. }) || told is .Err(.Unavailable { .. }) || told is .Err(.Outdated)) { d.perhaps = true }
+    if d.end is .Some(_) { d.ending(mut out); return }
+    // Named files were refused, for whatever reason: the bytes themselves decide, under the same number.
+    let refused_light = light && told is .Err(.Refused { .. })
+    if refused_light && revision == d.issued { d.ask(words, false, mut out); return }
+
+    let superseded = false
+    let good = false
+    if told is .Ok(text) {
+        let v = std.json.Value.parse(text) ?? .Null
+        let named = text_at(v, "draftId") == d.id
+        let current = at(v, "current")
+        let held = at(current, "entry.revision").as_u64() ?? count_at(v, "revision")
+        superseded = text_at(v, "disposition") == "superseded"
+        let known = superseded || text_at(v, "disposition") == "saved" || text_at(v, "disposition") == "unchanged"
+        if named && current.is_object() && held >= d.accepted {
+            d.accepted = held
+            d.place = Place { account: text_at(current, "identity.accountId"), mailbox: text_at(current, "identity.mailbox"), uid: count_at(current, "identity.uid") }
+            if d.place.account == "" { d.place = Place { account: text_at(v, "accountId"), mailbox: text_at(v, "mailbox"), uid: count_at(v, "uid") } }
+        }
+        good = named && known && !superseded && held == revision && held >= d.accepted
+        if good {
+            d.kept = .Some(words.clone())
+            let lacks: Vec<str> = []
+            let list = at(v, "omittedAttachments")
+            for i in 0..list.len() { lacks.push((list.at(i) ?? .Null).as_str() ?? "") }
+            // A copy without some of its files can't be named by number.
+            d.kept_as = if lacks.is_empty() { revision } else { 0 }
+            if revision == d.issued { d.failures = 0; d.error = ""; d.omitted = move lacks }
+        }
+    }
+    if good || revision != d.issued {
+        if revision != d.issued { d.waiting = false; d.save(mut out) }
+        return
+    }
+    d.refused(superseded, mut out)
+}
+
+fn Draft.refused(mut d: Draft, superseded: bool, mut out: Vec<Out>) {
+    // Words of the last run that the vault has moved past: nothing is lost, and the next key lands above.
+    if superseded && !d.typed_here { return }
+    d.failures += 1
+    let lasting = d.failures >= QUIET_FAILURES
+    // A number the daemon has passed never lands. After some refusals the number itself may be the reason.
+    if (superseded || lasting) && d.typed_here { d.issued = (if d.issued > d.accepted { d.issued } else { d.accepted }) + 1 }
+    if lasting { d.error = NOT_ACCEPTED }
+    out.push(.After { tag: d.tag("again"), ms: wait_after(d.failures) })
+}
+
+/// The connection is back: no need to sit out the wait.
+pub fn Draft.fresh(mut d: Draft, mut out: Vec<Out>) {
+    if d.end is .Some(_) {
+        if d.cleanup == .Unknown { d.clean(mut out) }
+        return
+    }
+    if d.failures > 0 { d.save(mut out) }
+}
+
+// ---- The end of a draft ----
+
+/// No more saves. The copy is taken away once the one on the wire has settled. `through`: words up to this number only.
+pub fn Draft.finish(mut d: Draft, how: End, through: u64, mut out: Vec<Out>) {
+    if d.end is .Some(_) { return }
+    d.end = .Some(how)
+    d.through = through
+    d.waiting = false
+    d.failures = 0
+    d.cleanup = .Working
+    if d.asked is .Some(_) { out.push(.After { tag: d.tag("end"), ms: END_WAIT_MS }); return }
+    d.ending(mut out)
+}
+fn Draft.ending(mut d: Draft, mut out: Vec<Out>) {
+    if d.cleanup != .Working || d.stopped_waiting { return }
+    // Never saved, never asked: nothing to take away.
+    if d.id == "" || (d.issued == 0 && d.accepted == 0 && d.place.uid == 0) { d.cleanup = .Done; return }
+    d.clean(mut out)
+}
+/// The save on the wire took too long.
+pub fn Draft.end_anyway(mut d: Draft, mut out: Vec<Out>) {
+    if d.cleanup == .Working && d.asked is .Some(_) && !d.stopped_waiting { d.clean(mut out) }
+}
+/// Asks for the copy to go; also what Retry does. It never opens or sends anything.
+pub fn Draft.clean(mut d: Draft, mut out: Vec<Out>) {
+    if d.end is .None { return }
+    d.cleanup = .Working
+    d.stopped_waiting = true
+    let bound = if d.through > 0 && !(d.end is .Some(.Discard)) { ",\"throughRevision\":${d.through}" } else { "" }
+    out.push(.Call { tag: d.tag("clean"), method: client.Method.DRAFTS_DISCARD, params: "{\"draftId\":${std.json.encode(d.id)}$bound}" })
+}
+pub fn Draft.cleaned(mut d: Draft, told: Result<str, client.CallError>) {
+    if d.cleanup != .Working { return }
+    // Reading only, or no copy was ever made: there is nothing to tell of.
+    d.cleanup = if told is .Err(.NotAllowed) || told is .Err(_) && !d.perhaps && d.asked is .None && d.accepted == 0 && d.place.uid == 0 { .Done } else { .Unknown }
+    if told is .Ok(text) {
+        let v = std.json.Value.parse(text) ?? .Null
+        if text_at(v, "draftId") != d.id { return }
+        if flag_at(v, "discarded") {
+            if text_at(v, "cleanup") == "complete" { d.cleanup = .Done } else if text_at(v, "cleanup") == "pending" { d.cleanup = .Pending }
+        } else if flag_at(v, "skipped") && text_at(v, "reason") == "newer_revision" && !(d.end is .Some(.Discard)) {
+            // Somebody wrote on after this mail left: those words stay.
+            d.cleanup = .Done
+        }
+    }
+}
+
+/// One of this draft's own tags came back.
+pub fn Draft.heard(mut d: Draft, what: str, told: Result<str, client.CallError>, mut out: Vec<Out>) {
+    if what.starts_with("save:") { d.saved(std.num.parse_u64(what[5..what.len()]) ?? 0, told, mut out) }
+    else if what == "clean" { d.cleaned(told) }
+}
+pub fn Draft.due(mut d: Draft, what: str, mut out: Vec<Out>) {
+    if what == "again" { d.save(mut out) } else if what == "end" { d.end_anyway(mut out) }
+}

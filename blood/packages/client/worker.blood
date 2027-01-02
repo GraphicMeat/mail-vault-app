@@ -1,0 +1,388 @@
+/// The one thread that talks: a loop over every open socket and the program's asks.
+///
+/// The daemon reads one line of a connection, answers it, then reads the next (src-daemon/src/server.rs), so two calls
+/// on one connection wait for each other, and one that takes minutes would hold up a click. Each call therefore has a
+/// connection to itself while it is out, kept and used again after; events have one of their own, as today.
+namespace client
+
+/// Calls out at once. Each is a file handle, and macOS gives a window program 256.
+priv const MOST_CALLS: u64 = 64
+/// Connections kept open with nothing to do.
+priv const KEPT_IDLE: u64 = 4
+/// Read from one socket before the others get their turn.
+priv const ONE_READ: u64 = 1_048_576
+/// Today's limit for signing in and opening the event stream.
+priv const OPENING_NS: u64 = 3_000_000_000
+/// A connection that lived this long starts the waits from the beginning.
+priv const LIVED_NS: u64 = 5_000_000_000
+
+/// What the next line on a connection is the answer to.
+@derive(Copy, Eq)
+priv enum Phase { SignIn, Free, Out, Heartbeat, Opening, Events }
+
+priv linear struct Conn {
+    id: u64
+    fd: std.os.Fd
+    phase: Phase = .SignIn
+    /// The call it was opened for, or that is out on it. None on the event stream.
+    call: Option<Asked> = .None
+    stream: bool = false
+    /// When an event stream still opening is given up.
+    until: u64 = 0
+    out: std.bytes.Bytes
+    sent: u64 = 0
+    got: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// How much of `got` is known to hold no line end.
+    seen: u64 = 0
+}
+
+/// The parts of `daemon.heartbeat` today's build check reads.
+@derive(std.Json)
+priv struct Beat {
+    @std.Json(rename: "buildId", default: true) build: Option<str>
+    @std.Json(default: true) version: Option<str>
+    @std.Json(default: true) pid: Option<u64>
+}
+
+priv linear struct Worker {
+    poll: std.sys.Poller
+    conns: Vec<Conn>
+    waiters: Vec<Waiter>
+    queue: Vec<Asked> = []
+    next_conn: u64 = 1
+    /// The event stream: when to try again (None while one is open), the last wait, when it opened, what was told.
+    retry_at: Option<u64> = .Some(0)
+    waited: Option<u64> = .None
+    live_at: Option<u64> = .None
+    told_gone: bool = false
+    beat: Option<Beat> = .None
+}
+
+priv const BELL: u64 = 0
+
+/// The loop. Give it a thread of its own; it ends after `close`, or when its scope is cancelled.
+pub fn Client.work(c: Client) needs { std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
+    let w = match try std.sys.Poll.open() {
+        .Ok(poll) => Worker { poll, conns: Vec.new_linear<Conn>(), waiters: Vec.new_linear<Waiter>() }
+        // No poller: out of file handles. Nothing can be asked.
+        .Err(_) => { c.close(); return }
+    }
+    try {
+        std.sys.Poll.register_fd(mut w.poll, std.os.Fd.borrow(c.far), std.sys.Token { raw: BELL }, std.sys.Interest.of(.Readable))?
+        let ready: Vec<std.sys.PollEvent> = []
+        while w.take_asks(c) {
+            w.open_stream(c)
+            w.start_calls(c)
+            let _ = std.sys.Poll.wait(mut w.poll, mut ready, w.patience())?
+            for e in ready {
+                if e.token.raw == BELL { silence(c.asks_rung, c.far) } else { w.turn(c, e.token.raw) }
+            }
+            w.expire(c)
+        }
+    } catch { std.sys.IoError { .. } => () }
+    w.finish(c)
+}
+
+/// The answer to one call, given to whoever asked. Every call ends here once.
+priv fn Worker.settle(mut w: Worker, c: Client, ticket: u64, method: Method, move result: Result<str, CallError>) needs { std.sys.Net } {
+    let answer = Answer { ticket, method, result }
+    for i in 0..w.waiters.len_linear() {
+        if w.waiters.view_linear()[i].ticket != ticket { continue }
+        if move w.waiters.try_remove(i) is .Some(waiter) {
+            let Waiter { to, .. } = move waiter
+            let _ = to.try_send(move answer)
+            std.sync.Sink.release(move to)
+        }
+        return
+    }
+    let _ = c.answers.try_send(.Answer { answer })
+    ring(c.news_rung, c.far)
+}
+
+/// An event for the window. A window that doesn't read loses the oldest, and is told how many.
+priv fn tell(c: Client, move event: Event) needs { std.sys.Net } {
+    while c.events.len() >= KEPT_EVENTS {
+        let lost: u64 = if move c.events.try_recv() is .Ok(old) { if old is .Lagged { missed } { missed } else { 1 } } else { 0 }
+        let _ = c.missed.fetch_add(lost, .SeqCst)
+    }
+    let _ = c.events.try_send(move event)
+    ring(c.news_rung, c.far)
+}
+
+/// Takes in what the program asked. False once it has closed the client.
+priv fn Worker.take_asks(mut w: Worker, c: Client) -> bool needs { std.sys.Net, std.sys.Poll } {
+    loop {
+        match move c.asks.try_recv() {
+            .Ok(ask) => match move ask {
+                .Call { asked } => {
+                    if !asked.allowed { w.settle(c, asked.ticket, asked.method, .Err(.NotAllowed)) }
+                    else if asked.line.is_empty() { w.settle(c, asked.ticket, asked.method, .Err(.Unreadable)) }
+                    else { w.queue.push(move asked) }
+                }
+                .Wait { waiter } => w.waiters.push_linear(move waiter)
+                .Cancel { ticket } => {
+                    w.queue.retain { a => a.ticket != ticket }
+                    for i in 0..w.conns.len_linear() {
+                        let held = w.conns.view_linear()[i].call is .Some(a) && a.ticket == ticket
+                        // Closed, so its late answer has nowhere to go.
+                        if held { let _ = w.hang_up(i); break }
+                    }
+                    for i in 0..w.waiters.len_linear() {
+                        if w.waiters.view_linear()[i].ticket != ticket { continue }
+                        if move w.waiters.try_remove(i) is .Some(waiter) { drop_ask(.Wait { waiter: move waiter }) }
+                        break
+                    }
+                    let _ = c.answers.try_send(.Forget { ticket })
+                    ring(c.news_rung, c.far)
+                }
+            }
+            .Err(e) => return e is .Empty
+        }
+    }
+}
+
+priv fn Worker.hang_up(mut w: Worker, i: u64) -> Option<Asked> needs { std.sys.Net, std.sys.Poll } {
+    let .Some(conn) = move w.conns.try_remove(i) else { return .None }
+    let Conn { fd, call, id: _, phase: _, stream: _, until: _, out: _, sent: _, got: _, seen: _ } = move conn
+    std.sys.Poll.deregister_fd(mut w.poll, std.os.Fd.borrow(fd)) catch { _ => () }
+    std.sys.Net.close_quiet(move fd)
+    call
+}
+
+/// Opens a connection and sends the token. Tries each place a daemon may be.
+priv fn Worker.dial(mut w: Worker, c: Client, move call: Option<Asked>, stream: bool) needs { std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { Why } {
+    for place in places(c.home)? {
+        // shortcut: waits when the daemon's backlog is full; that takes a daemon that stopped accepting and 128 tries.
+        let fd = std.sys.Unix.connect(place.socket) catch { _ => continue }
+        let id = w.next_conn
+        w.next_conn += 1
+        let watched: Result<(), std.sys.IoError> = try {
+            std.sys.Net.set_nonblocking(fd, true)?
+            std.sys.Poll.register_fd(mut w.poll, std.os.Fd.borrow(fd), std.sys.Token { raw: id }, std.sys.Interest.of(.Readable))?
+        }
+        if watched is .Err(_) { std.sys.Net.close_quiet(move fd); continue }
+        let out = std.bytes.Bytes.new()
+        out.push_str(token_line(place.token))
+        let until = if stream { std.sys.Clock.now() + OPENING_NS } else { 0 }
+        w.conns.push_linear(Conn { id, fd, call: move call, stream, until, out })
+        w.write(w.conns.len_linear() - 1)
+        return
+    }
+    fail .NotRunning
+}
+
+/// Gives every waiting call a free connection, or a new one.
+priv fn Worker.start_calls(mut w: Worker, c: Client) needs { std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
+    while !w.queue.is_empty() {
+        let (free, busy): (Option<u64>, u64) = (.None, 0)
+        for i in 0..w.conns.len_linear() {
+            let conn = w.conns.view_linear()[i]
+            if conn.phase == .Free { free = .Some(i) } else if !conn.stream { busy += 1 }
+        }
+        if free is .None && busy >= MOST_CALLS { return }
+        let .Some(asked) = w.queue.try_remove(0) else { return }
+        if free is .Some(i) { w.send_call(i, move asked); continue }
+        let (ticket, method) = (asked.ticket, asked.method)
+        w.dial(c, .Some(move asked), false) catch { why => w.settle(c, ticket, method, .Err(.Unavailable { why })) }
+    }
+}
+
+priv fn Worker.send_call(mut w: Worker, i: u64, move asked: Asked) needs { std.sys.Net, std.sys.Poll } {
+    w.conns[i].phase = .Out
+    w.say(i, asked.line)
+    w.conns[i].call = .Some(move asked)
+}
+
+priv fn Worker.say(mut w: Worker, i: u64, line: str) needs { std.sys.Net, std.sys.Poll } {
+    w.conns[i].out.clear()
+    w.conns[i].sent = 0
+    w.conns[i].out.push_str(line)
+    w.write(i)
+}
+
+/// Sends what fits. A broken connection is noticed by the read that follows.
+priv fn Worker.write(mut w: Worker, i: u64) needs { std.sys.Net, std.sys.Poll } {
+    let started = w.conns[i].sent > 0
+    while w.conns[i].sent < w.conns[i].out.len() {
+        let n = std.sys.Net.send_from(w.conns[i].fd, w.conns[i].out, w.conns[i].sent) catch { _ => break }
+        w.conns[i].sent += n
+    }
+    let left = w.conns[i].sent < w.conns[i].out.len()
+    if left || started {
+        let ask = if left { std.sys.Interest.of(.Readable).with(.Writable) } else { std.sys.Interest.of(.Readable) }
+        std.sys.Poll.modify_fd(mut w.poll, std.os.Fd.borrow(w.conns[i].fd), std.sys.Token { raw: w.conns[i].id }, ask) catch { _ => () }
+    }
+}
+
+/// Something happened on connection `id`.
+priv fn Worker.turn(mut w: Worker, c: Client, id: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let .Some(i) = w.conns.view_linear().find_index({ conn => conn.id == id }) else { return } // closed a moment ago
+    if w.conns[i].sent < w.conns[i].out.len() { w.write(i) }
+    let got = std.mem.replace(mut w.conns[i].got, std.bytes.Bytes.new())
+    let n = match try std.sys.Net.recv_upto(w.conns[i].fd, mut got, ONE_READ) {
+        .Ok(n) => n
+        .Err(e) => { if e.kind is .WouldBlock { w.conns[i].got = move got; return }; 0 }
+    }
+    if n == 0 { w.broken(c, i, .Closed); return }
+    let (from, seen) = (0u64, w.conns[i].seen)
+    loop {
+        let end = std.bytes.find_byte(got.view_of(), seen, got.len(), 10u8)
+        if end == got.len() { break }
+        if !w.hear(c, i, got.view_of()[from..end]) { return }
+        from = end + 1
+        seen = from
+    }
+    // What is left is the start of the next line. A buffer that held a big answer is let go.
+    if from == got.len() && got.cap() > ONE_READ { got = std.bytes.Bytes.new() }
+    else if from > 0 {
+        let left = got.len() - from
+        got.copy_within(0, from, left)
+        got.truncate(left)
+    }
+    w.conns[i].seen = got.len()
+    w.conns[i].got = move got
+}
+
+/// One whole line. False when the connection is closed after it.
+priv fn Worker.hear(mut w: Worker, c: Client, i: u64, text: [u8]) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let line = try parse_line(text)
+    match w.conns[i].phase {
+        .SignIn => {
+            if !(line is .Ok(.Answer { .. })) { w.broken(c, i, .Refused); return false }
+            if w.conns[i].stream {
+                w.conns[i].phase = .Heartbeat
+                w.say(i, call_line(0, Method.DAEMON_HEARTBEAT.name(), "{}"))
+            } else if move w.conns[i].call.take() is .Some(asked) { w.send_call(i, move asked) }
+        }
+        .Out => {
+            let (ticket, method) = if w.conns[i].call is .Some(a) { (a.ticket, a.method) } else { return true }
+            let result: Result<str, CallError> = match move line {
+                .Ok(.Answer { id, result }) => { if id != .Some(ticket) { return true }; .Ok(result) }
+                .Ok(.Refusal { id, code, message }) => {
+                    if id is .Some(n) && n != ticket { return true }
+                    .Err(if code == METHOD_NOT_FOUND { .Outdated } else { .Refused { code, message } })
+                }
+                .Ok(.Event { .. }) => return true
+                .Err(_) => .Err(.Unreadable)
+            }
+            let broken = result is .Err(.Unreadable)
+            w.settle(c, ticket, method, move result)
+            w.conns[i].call = .None
+            w.conns[i].phase = .Free
+            let free: u64 = 0
+            for n in 0..w.conns.len_linear() { if w.conns.view_linear()[n].phase == .Free { free += 1 } }
+            if broken || free > KEPT_IDLE + w.queue.len() { let _ = w.hang_up(i); return false }
+        }
+        .Heartbeat => {
+            w.beat = if move line is .Ok(.Answer { result, .. }) { (try std.json.decode<Beat>(result)).ok() } else { .None }
+            w.conns[i].phase = .Opening
+            w.say(i, call_line(0, "channel.open", "{}"))
+        }
+        .Opening => {
+            if !(line is .Ok(.Answer { .. })) { w.broken(c, i, .Refused); return false }
+            w.conns[i].phase = .Events
+            w.live_at = .Some(std.sys.Clock.now())
+            w.told_gone = false
+            let b = w.beat.clone() ?? Beat { build: .None, version: .None, pid: .None }
+            tell(c, .Connected { build: b.build.clone() ?? "", version: b.version.clone() ?? "", pid: b.pid ?? 0 })
+        }
+        .Events => {
+            let .Ok(.Event { name, payload }) = move line else { return true }
+            if Topic.find(name) is .Some(topic) {
+                if topic == .DaemonEventsLagged {
+                    let missed = std.json.Cursor.new(std.bytes.of_str(payload)).u64_or("missed", 1) ?? 1
+                    tell(c, .Lagged { missed })
+                } else { tell(c, .Heard { topic, payload }) }
+            }
+        }
+        .Free => ()
+    }
+    true
+}
+
+/// A connection that ended by itself. A call that had not gone out is tried once more, with the token read anew.
+priv fn Worker.broken(mut w: Worker, c: Client, i: u64, why: Why) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let gone_out = w.conns[i].phase == .Out && w.conns[i].sent > 0
+    let stream = w.conns[i].stream
+    let call = w.hang_up(i)
+    if stream { w.stream_down(c, why) }
+    if move call is .Some(asked) {
+        if gone_out { w.settle(c, asked.ticket, asked.method, .Err(.Lost)) }
+        else if asked.again { w.settle(c, asked.ticket, asked.method, .Err(.Unavailable { why })) }
+        else {
+            asked.again = true
+            w.queue.insert(0, move asked) ?? ()
+        }
+    }
+}
+
+priv fn Worker.stream_down(mut w: Worker, c: Client, why: Why) needs { std.sys.Net, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if w.live_at is .Some(at) && now - at >= LIVED_NS { w.waited = .None }
+    w.live_at = .None
+    let wait = next_wait(w.waited)
+    w.waited = .Some(wait)
+    w.retry_at = .Some(now + wait * 1_000_000)
+    if !w.told_gone { tell(c, .Gone { why }) }
+    w.told_gone = true
+}
+
+priv fn Worker.open_stream(mut w: Worker, c: Client) needs { std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
+    let .Some(at) = w.retry_at else { return }
+    if std.sys.Clock.now() < at { return }
+    w.retry_at = .None
+    w.dial(c, .None, true) catch { why => w.stream_down(c, why) }
+}
+
+/// Nanoseconds until something is due. None: nothing is.
+priv fn Worker.patience(w: Worker) -> Option<u64> needs { std.sys.Clock } {
+    let first: u64 = w.retry_at ?? std.u64.MAX
+    for i in 0..w.conns.len_linear() {
+        let conn = w.conns.view_linear()[i]
+        if conn.stream && conn.phase != .Events { first = std.num.min<u64>(first, conn.until) }
+        if conn.call is .Some(a) { first = std.num.min<u64>(first, a.until ?? std.u64.MAX) }
+    }
+    for a in w.queue { first = std.num.min<u64>(first, a.until ?? std.u64.MAX) }
+    if first == std.u64.MAX { return .None }
+    let now = std.sys.Clock.now()
+    .Some(if first > now { first - now } else { 0 })
+}
+
+/// Gives up what has waited too long.
+priv fn Worker.expire(mut w: Worker, c: Client) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let i: u64 = 0
+    while i < w.conns.len_linear() {
+        let conn = w.conns.view_linear()[i]
+        let silent = conn.stream && conn.phase != .Events && now >= conn.until
+        let late = conn.call is .Some(a) && now >= (a.until ?? std.u64.MAX)
+        if silent { w.broken(c, i, .Silent) }
+        else if late { if move w.hang_up(i) is .Some(asked) { w.too_late(c, asked) } }
+        else { i += 1 }
+    }
+    i = 0
+    while i < w.queue.len() {
+        if now < (w.queue[i].until ?? std.u64.MAX) { i += 1; continue }
+        if move w.queue.try_remove(i) is .Some(asked) { w.too_late(c, asked) }
+    }
+}
+
+priv fn Worker.too_late(mut w: Worker, c: Client, asked: Asked) needs { std.sys.Net } {
+    w.settle(c, asked.ticket, asked.method, .Err(.TimedOut { secs: asked.method.limit() ?? 0 }))
+}
+
+/// Answers everything still open, so nobody waits for a client that is gone.
+priv fn Worker.finish(move w: Worker, c: Client) needs { std.sys.Net, std.sys.Poll } {
+    c.close()
+    let _ = w.take_asks(c)
+    while !w.conns.is_empty_linear() {
+        let gone_out = w.conns.view_linear()[0].phase == .Out
+        if move w.hang_up(0) is .Some(a) { w.settle(c, a.ticket, a.method, .Err(if gone_out { .Lost } else { .Unavailable { why: .Closed } })) }
+    }
+    while w.queue.try_remove(0) is .Some(a) { w.settle(c, a.ticket, a.method, .Err(.Unavailable { why: .Closed })) }
+    let Worker { poll, conns, waiters, queue: _, next_conn: _, retry_at: _, waited: _, live_at: _, told_gone: _, beat: _ } = move w
+    std.sys.Poll.close(mut poll) catch { _ => () }
+    std.Vec.drain_with(move conns) { move conn => let Conn { fd, .. } = move conn; std.sys.Net.close_quiet(move fd) }
+    // A waiter whose channel ends reads it as lost.
+    std.Vec.drain_with(move waiters) { move waiter => drop_ask(.Wait { waiter: move waiter }) }
+}

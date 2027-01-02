@@ -1,0 +1,98 @@
+/// 10,000 mails: a draw makes what is seen and nothing more, and scrolling stays within a frame of 60 in a second.
+namespace maillist
+
+struct Long { h: Hall }
+fn long_draw(p: Long, mut v: ui.View<Msg>) {
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v => v.stack("list", ui.Box { w: looks.pt(420.0), h: .Fill }) { mut v => p.h.s.draw(mut v, p.h.d, .Main, |move m| m, |mut _v, _s| {}) } }
+}
+/// This many mails of two accounts, three to a conversation here and there, over a few years.
+fn long(rows: u64) -> Long needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let h = Hall { d: page_desk()? }
+    let out: Vec<str> = []
+    for i in 0..rows {
+        let (month, day) = (i / 400 % 12 + 1, i % 28 + 1)
+        let year = 2026 - (i / 4800).to_i64()
+        out.push("{\"uid\":${i + 1},\"subject\":\"Mail about ${i / 3}\",\"messageId\":\"<m$i@example.com>\",\"date\":\"$year-${two_digits(month.to_i64())}-${two_digits(day.to_i64())}T10:00:00Z\",\"from\":{\"name\":\"Ana Example\",\"address\":\"ana${i % 50}@example.com\"},\"flags\":[],\"snippet\":\"Some words of the mail that stand under it, long enough for two lines of the list\"}")
+    }
+    h.hear(.Fresh)
+    h.d.place = .AllInboxes
+    let _ = h.tell("load_email_cache_partial", .Ok(page_text(std.text.join(out, ","), rows, rows)))
+    let _ = h.tell("load_email_cache_partial", .Ok(page_text("", 0, 0)))
+    Long { h: move h }
+}
+/// Nodes of a draw in the middle of the list, and how long the middle one of `n` takes, in microseconds.
+fn drawn(mut p: Long) -> (u64, i64) {
+    let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+    let sh = ui.Window.headless(.Light)
+    w.prefer(.Instant)
+    let times: Vec<i64> = []
+    for _ in 0..21 {
+        p.h.on(.Wheel { dy: 97.0, dx: 0.0, high: 700.0, wide: 420.0, at: 300.0 })
+        let t = std.perf.now_ns()
+        p.h.s.settle(mut w, p.h.d)
+        w.invalidate()
+        let _ = w.step_with(p, mut sh, ui.OutlineText {}, long_draw)
+        times.push((std.perf.now_ns() - t).to_i64() / 1000)
+    }
+    times.sort()
+    (w.slab.shown.id.len(), times[10])
+}
+fn took(mut p: Long, move m: Msg) -> i64 { let t = std.perf.now_ns(); p.h.on(move m); (std.perf.now_ns() - t).to_i64() / 1000 }
+
+test "a draw of 10,000 mails makes as many nodes as one of 200" {
+    provide { std.sys.Host } {
+        let few = long(200)?
+        let many = long(10_000)?
+        assert many.h.d.rows.len() == 10_000
+        let (nodes, time) = drawn(mut few)
+        let (nodes2, time2) = drawn(mut many)
+        let asked = many.h.asked.len()
+        let wheel = took(mut many, .Wheel { dy: 97.0, dx: 0.0, high: 700.0, wide: 420.0, at: 300.0 })
+        let all = took(mut many, .Key(.All))
+        let (nodes3, time3) = drawn(mut many)
+        let none = took(mut many, .Key(.None))
+        let t = std.perf.now_ns()
+        many.h.s.remake(mut many.h.d)
+        let made = (std.perf.now_ns() - t).to_i64() / 1000
+        std.sys.Stdio.eprintln("200: $nodes nodes $time us; 10,000: $nodes2 nodes $time2 us, all ticked $nodes3 nodes $time3 us; wheel $wheel us, tick all $all us, none $none us, made anew $made us")
+        // The rows at the edges differ by one at most.
+        assert nodes2 <= nodes + 60 && nodes <= nodes2 + 60
+        assert time2 < 16_000 && wheel < 8_000
+        // Nothing is asked while it moves; a moment later once, for what is seen then.
+        assert many.h.asked.len() == asked
+        many.h.hear(.After { tag: "look" })
+        assert many.h.asked.len() > asked && many.h.asked.len() <= asked + 3
+    }
+}
+/// The list in a scene, for the pointer and the keys.
+fn Long.step(mut p: Long, mut w: ui.Scene<Msg>, mut sh: ui.Window) { p.h.s.settle(mut w, p.h.d); w.invalidate(); let _ = w.step_with(p, mut sh, ui.OutlineText {}, long_draw) }
+fn Long.gives(mut p: Long, mut w: ui.Scene<Msg>, mut sh: ui.Window, i: ui.Input) {
+    w.input_with(mut p, i, long_draw, |mut p, move m, move cmds| { p.h.on(move m); cmds })
+    p.step(mut w, mut sh)
+}
+test "the wheel moves the list wherever the pointer is over it, with the months beside it too" {
+    provide { std.sys.Host } {
+        for rail in [false, true] {
+            let p = long(200)?
+            if rail { let _ = p.h.d.prefs.insert("mailvault-settings/listTimelineVisible", .Bool(true)); p.h.say(.SettingsChanged) }
+            let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+            let sh = ui.Window.headless(.Light)
+            w.prefer(.Instant)
+            p.step(mut w, mut sh)
+            p.gives(mut w, mut sh, .Move { x: 200.0, y: 600.0 })
+            p.gives(mut w, mut sh, .Wheel { x: 200.0, y: 600.0, dy: 250.0 })
+            assert p.h.s.scroll == 250.0
+            // A press opens the mail under the pointer; the keys go on from there.
+            p.gives(mut w, mut sh, .Down { x: 200.0, y: 600.0 })
+            p.gives(mut w, mut sh, .Up { x: 200.0, y: 600.0 })
+            let first = p.h.d.mail.clone()
+            assert first is .Some(_)
+            p.gives(mut w, mut sh, .Key { key: .Char { ch: 106 } })
+            assert p.h.d.mail != first
+            p.gives(mut w, mut sh, .Key { key: .Char { ch: 120 } })
+            assert p.h.d.picked.len() > 0
+            p.gives(mut w, mut sh, .Key { key: .Escape })
+            assert p.h.d.picked.is_empty() && p.h.d.mail is .Some(_)
+        }
+    }
+}

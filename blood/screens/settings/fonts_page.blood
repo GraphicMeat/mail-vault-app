@@ -1,0 +1,267 @@
+/// The font of the app: the ones that come with it, those of this computer, and those that can be downloaded.
+/// The daemon keeps the downloaded ones; the program takes the faces of the one that is set.
+namespace settings
+
+const FONT: str = "settings.text.font"
+const USUAL_FONT: str = "instrument-sans"
+const LOCAL_FONTS: str = "settings:fonts.local"
+const MORE_FONTS: str = "settings:fonts.more"
+/// Rows drawn at once; a search narrows them.
+const FONTS_SHOWN: u64 = 60
+const FONT_KINDS: [str; 5] = ["sans", "serif", "mono", "display", "handwriting"]
+
+pub struct Fonts {
+    /// What the daemon holds and what it fetches; `known` once it said so.
+    pub known: bool = false
+    pub kept: Vec<str> = []
+    pub coming: Vec<str> = []
+    /// Why the last try of a family failed: the daemon's code.
+    pub failed: Vec<(str, str)> = []
+    /// The family picked last: it is set when it is here.
+    pub chosen: str = ""
+    /// The address whose signature it is picked for ("" is the account's own); none for the app itself.
+    pub sign: Option<str> = .None
+    /// The families of this computer: `.None` while they are read.
+    pub here: Option<Vec<str>> = .None
+    pub unread: bool = false
+    pub query: str = ""
+    pub nerd: bool = false
+    pub kind: str = ""
+}
+
+fn is_nerd(family: str) -> bool { NERD_FONTS.find_index { f => f.0 == family } is .Some(_) }
+fn known_font(family: str) -> bool { is_nerd(family) || GOOGLE_FONTS.find_index { f => f.0 == family } is .Some(_) }
+pub fn font_id(family: str) -> str { if is_nerd(family) { "nerd:$family" } else { "google:$family" } }
+/// The family a downloaded font's id names, or "".
+pub fn downloaded_family(id: str) -> str {
+    let family: str = if id.starts_with("google:") { id[7..].clone() } else if id.starts_with("nerd:") { id[5..].clone() } else { "" }
+    if family != "" && known_font(family) && font_id(family) == id { family } else { "" }
+}
+fn font_now(d: frame.Desk) -> str { read_text(d, "appFont", USUAL_FONT) }
+
+fn all_but(of: Vec<str>, one: str) -> Vec<str> { let out: Vec<str> = []; for x in of { if x != one { out.push(x.clone()) } }; out }
+
+fn Fonts.failure(f: Fonts, family: str) -> str { for (one, code) in f.failed { if one == family { return code.clone() } }; "" }
+fn Fonts.forget(mut f: Fonts, family: str) {
+    let out: Vec<(str, str)> = []
+    for (one, code) in f.failed { if one != family { out.push((one.clone(), code.clone())) } }
+    f.failed = out
+    f.coming = all_but(f.coming, family)
+}
+fn Fonts.broke(mut f: Fonts, family: str, code: str) { f.forget(family); f.failed.push((family.clone(), if code == "" { "E_FONT_NETWORK" } else { code.clone() })) }
+
+fn ask_fonts(mut d: frame.Desk) { d.call(.Settings, "fonts.list", client.Method.FONTS_LIST, "{}") }
+fn State.read_fonts(mut s: State, mut d: frame.Desk) {
+    s.fonts.here = .None
+    s.fonts.unread = false
+    d.call(.Settings, "fonts.here", client.Method.FONTS_INSTALLED, "{}")
+}
+/// The list of fonts to download, for the app or for an address's signature.
+fn State.more_fonts(mut s: State, sign: Option<str>, mut d: frame.Desk) {
+    s.fonts.sign = sign.clone()
+    s.fonts.query = ""; s.fonts.kind = ""; s.fonts.nerd = sign is .None && is_nerd(downloaded_family(font_now(d)))
+    ask_fonts(mut d)
+    d.dialog(layers.Dialog { key: MORE_FONTS.clone(), title: t(d, "fonts.picker.title"), size: .Lg, body: true })
+}
+/// Closed without a pick: what is picked next is the app's own again.
+fn State.fonts_shut(mut s: State) { if s.fonts.chosen == "" || !s.fonts.coming.contains(s.fonts.chosen) { s.fonts.sign = .None; s.fonts.chosen = "" } }
+/// Sets it, or has it downloaded first. Only a press here downloads one: its provider sees who asks.
+fn State.pick_font(mut s: State, family: str, mut d: frame.Desk) {
+    if !known_font(family) { return }
+    s.fonts.chosen = family.clone()
+    if s.fonts.kept.contains(family) { s.font_here(family, mut d); return }
+    if s.fonts.coming.contains(family) { return }
+    s.fonts.forget(family)
+    s.fonts.coming.push(family.clone())
+    d.call(.Settings, "fonts.get:$family", client.Method.FONTS_DOWNLOAD, "{\"family\":${std.json.encode(family)},\"origin\":\"settings\"}")
+    d.after(.Settings, "fonts.look", 15000)
+}
+fn State.font_here(mut s: State, family: str, mut d: frame.Desk) {
+    s.fonts.forget(family)
+    if !s.fonts.kept.contains(family) { s.fonts.kept.push(family.clone()); s.fonts.kept.sort() }
+    if s.fonts.chosen != family { return }
+    s.fonts.chosen = ""
+    if s.fonts.sign.clone() is .Some(address) { s.fonts.sign = .None; s.sign_face(address, family, mut d) }
+    else { d.set(.Settings, "appFont", jtext(font_id(family))) }
+    d.shut(MORE_FONTS)
+}
+/// How a download stands, from its answer or its event.
+fn State.font_told(mut s: State, family: str, v: std.json.Value, mut d: frame.Desk) {
+    match field_text(v, "state") {
+        "ready" => s.font_here(family, mut d)
+        "downloading" => if !s.fonts.coming.contains(family) { s.fonts.coming.push(family.clone()) }
+        _ => s.fonts.broke(family, field_text(v, "errorCode"))
+    }
+}
+fn State.font_event(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    let family = field_text(v, "family")
+    if known_font(family) && (v.get("preview") ?? .Null).as_bool() != .Some(true) { s.font_told(family, v, mut d) }
+}
+fn State.fonts_answer(mut s: State, tag: str, got: Option<std.json.Value>, mut d: frame.Desk) -> bool {
+    if tag.starts_with("fonts.get:") { s.font_told(tag[10..].clone(), got ?? .Null, mut d); return true }
+    match tag {
+        "fonts.list" => if got is .Some(v) {
+            let kept: Vec<str> = []
+            let all = v.get("fonts") ?? .Null
+            for i in 0..all.len() { let one = field_text(all.at(i) ?? .Null, "family"); if known_font(one) { kept.push(one) } }
+            kept.sort()
+            let coming = strings(v.get("downloading") ?? .Null)
+            // Its end was told while nobody heard it.
+            for one in s.fonts.coming.clone() { if !coming.contains(one) { if kept.contains(one) { s.font_here(one, mut d) } else { s.fonts.broke(one, "") } } }
+            s.fonts.kept = kept
+            s.fonts.coming = coming
+            s.fonts.known = true
+        }
+        "fonts.here" => {
+            let all = if got is .Some(v) { strings(v.get("families") ?? .Null) } else { [] }
+            s.fonts.unread = all.is_empty()
+            if !all.is_empty() { s.fonts.here = .Some(all) }
+        }
+        "fonts.gone" => ask_fonts(mut d)
+        _ => return false
+    }
+    true
+}
+
+fn State.fonts_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if id.starts_with("fonts.here:") { d.set(.Settings, "appFont", jtext("local:${id[11..]}")); d.shut(LOCAL_FONTS); return true }
+    if id.starts_with("fonts.pick:") { s.pick_font(id[11..].clone(), mut d); return true }
+    if id.starts_with("fonts.kind:") { s.fonts.kind = id[11..].clone(); return true }
+    if id.starts_with("fonts.drop:") {
+        let family: str = id[11..].clone()
+        s.fonts.kept = all_but(s.fonts.kept, family)
+        // The font in use can't stay set when it is gone.
+        if font_now(d) == font_id(family) { d.set(.Settings, "appFont", jtext(USUAL_FONT)) }
+        d.call(.Settings, "fonts.gone", client.Method.FONTS_REMOVE, "{\"family\":${std.json.encode(family)}}")
+        return true
+    }
+    match id {
+        "fonts.local" => {
+            s.fonts.query = ""
+            s.read_fonts(mut d)
+            d.dialog(layers.Dialog { key: LOCAL_FONTS.clone(), title: t(d, "settings.text.localFontsHeading"), text: t(d, "fonts.local.note"), size: .Lg, body: true })
+        }
+        "fonts.again" => s.read_fonts(mut d)
+        "fonts.more" => s.more_fonts(.None, mut d)
+        "fonts.google" | "fonts.nerd" => { s.fonts.nerd = id == "fonts.nerd"; s.fonts.kind = "" }
+        _ => return false
+    }
+    true
+}
+fn State.fonts_change(mut s: State, id: str, value: str) -> bool { if id != "fonts.query" { return false }; s.fonts.query = value.clone(); true }
+
+// ---- What is drawn ----
+
+/// The box that says who sees a download.
+fn tracking_note(d: frame.Desk, key: str, w: f32) -> Bit {
+    let c = d.c
+    let ground = looks.mix(c.bg, c.warning, 10)
+    row_of(Lay { w: .Pt { n: w }, gap: 8.0, pad: sides(8.0, 10.0), radius: 8.0, bg: .Some(ground), edge: .Some(looks.mix(ground, c.warning, 35)) }, [col_of(Lay { w: .Hug }, [gap(1.0), sign(looks.ICON_SHIELD_ALERT, 14.0, c.warning)]), words_of(t(d, key), 12.0, 17.4, c.ink)])
+}
+fn font_card(d: frame.Desk, id: str, name: str, face: u8) -> Bit {
+    let on = font_now(d) == id
+    let ink = if on { d.c.accent } else { d.c.ink }
+    let of: Vec<Bit> = [hug(name, 13.0, 19.5, face, ink)]
+    if on { of.push(sign(looks.ICON_CHECK, 14.0, ink)) }
+    choice(d, FONT, id, name, on, (beside(d) - 10.0) / 2.0, [row_of(Lay { h: 32.0, gap: 6.0, pad: same(4.0), align: .Center, still: true, clip: true }, of)])
+}
+fn font_group(mut out: Vec<Bit>, d: frame.Desk, key: str, move cards: Vec<Bit>) {
+    if cards.is_empty() { return }
+    if !out.is_empty() { out.push(gap(12.0)) }
+    out.push(one_of(t(d, key), 12.0, 18.0, looks.MEDIUM, d.c.muted))
+    out.push(gap(6.0))
+    out.push(in_twos(cards))
+}
+fn State.font_item(s: State, d: frame.Desk) -> Item {
+    let now = font_now(d)
+    let of: Vec<Bit> = []
+    let (plain, coding, kept, here): (Vec<Bit>, Vec<Bit>, Vec<Bit>, Vec<Bit>) = ([], [], [], [])
+    for f in looks.FAMILIES { let one = font_card(d, f.id, if f.id == "system" { t(d, "settings.text.systemFont") } else { f.name }, looks.sample(f.id) ?? looks.MEDIUM); if f.mono { coding.push(one) } else { plain.push(one) } }
+    let current = downloaded_family(now)
+    for family in s.fonts.kept { kept.push(font_card(d, font_id(family), family, looks.MEDIUM)) }
+    if current != "" && !s.fonts.kept.contains(current) { kept.push(font_card(d, now, current, looks.MEDIUM)) }
+    if looks.local_family(now) is .Some(family) { here.push(font_card(d, now, family, looks.MEDIUM)) }
+    font_group(mut of, d, "settings.text.interfaceFonts", plain)
+    font_group(mut of, d, "settings.text.codingFonts", coding)
+    font_group(mut of, d, "settings.text.downloadedFonts", kept)
+    font_group(mut of, d, "settings.text.localFontsHeading", here)
+    for one in [gap(12.0), push(Btn { icon: looks.ICON_MONITOR.clone(), ..btn("fonts.local", t(d, "settings.text.localFonts")) }), gap(4.0), push(Btn { icon: looks.ICON_TYPE.clone(), ..btn("fonts.more", t(d, "settings.text.moreFonts")) }), gap(4.0), words_of(t(d, "settings.text.moreFontsNote"), 12.0, 16.0, d.c.muted), gap(8.0), tracking_note(d, "settings.text.fontDownloadTracking", beside(d)), gap(4.0)] { of.push(one.clone()) }
+    // A font that settings from another device name is fetched only when asked for; the last pick tells how it goes here too.
+    let missing = s.fonts.known && current != "" && !s.fonts.kept.contains(current)
+    let of_whom = if s.fonts.chosen != "" && s.fonts.sign is .None { s.fonts.chosen.clone() } else if missing { current } else { "" }
+    if of_whom != "" {
+        let line: Vec<Bit> = [hug(of_whom, 12.0, 16.0, looks.MEDIUM, d.c.muted)]
+        let code = s.fonts.failure(of_whom)
+        if s.fonts.coming.contains(of_whom) { line.push(hug(t(d, "fonts.picker.downloading"), 12.0, 16.0, looks.REGULAR, d.c.muted)) }
+        else {
+            if code != "" { line.push(hug(font_error(d, code), 12.0, 16.0, looks.REGULAR, d.c.danger)) }
+            line.push(press_of("fonts.pick:$of_whom", t(d, if code != "" { "common.retry" } else { "email.attachments.download" }), 12.0, 16.0, looks.MEDIUM, d.c.accent))
+        }
+        of.push(gap(4.0))
+        of.push(row_of(Lay { gap: 6.0, align: .Center }, line))
+    }
+    Item { id: FONT.clone(), label: t(d, FONT), help: t(d, "settings.text.fontHint"), control: .Drawn { of }, set: "appFont" }
+}
+fn font_error(d: frame.Desk, code: str) -> str { t(d, if code == "E_FONT_OFFLINE" { "fonts.error.offline" } else { "fonts.error.failed" }) }
+
+/// What the two dialogs hold over their list, and the list.
+fn State.fonts_head(s: State, d: frame.Desk, more: bool, w: f32) -> Vec<Bit> {
+    let c = d.c
+    let search = Bit.Word { id: "fonts.query", name: t(d, "fonts.picker.search"), hint: t(d, "fonts.picker.search"), value: s.fonts.query.clone(), w }
+    if !more { return [search, gap(12.0)] }
+    let n = s.fonts.nerd
+    let of: Vec<Bit> = [words_of(t(d, if n { "settings.text.nerdFontsNote" } else { "settings.text.googleFontsNote" }), 14.0, 20.0, c.muted), gap(12.0)]
+    // A signature names no Nerd Font.
+    if s.fonts.sign is .None { of.push(row_of(Lay { gap: 4.0 }, [push(Btn { kind: if n { .Ghost } else { .AccentTint }, ..btn("fonts.google", "Google Fonts") }), push(Btn { kind: if n { .AccentTint } else { .Ghost }, ..btn("fonts.nerd", "Nerd Fonts") })])); of.push(gap(12.0)) }
+    for one in [tracking_note(d, if n { "settings.text.nerdFontsTracking" } else { "settings.text.googleFontsTracking" }, w), gap(12.0), search, gap(12.0)] { of.push(one.clone()) }
+    if !n {
+        let kinds: Vec<Bit> = [push(Btn { size: .Xs, kind: if s.fonts.kind == "" { .AccentTint } else { .Ghost }, ..btn("fonts.kind:", t(d, "fonts.picker.all")) })]
+        for k in FONT_KINDS { kinds.push(push(Btn { size: .Xs, kind: if s.fonts.kind == k { .AccentTint } else { .Ghost }, ..btn("fonts.kind:$k", t(d, "fonts.category.$k")) })) }
+        of.push(row_of(Lay { gap: 4.0, wrap: true }, kinds)); of.push(gap(12.0))
+    }
+    of
+}
+/// The families that fit the search, each with what stands under its name.
+fn State.fonts_found(s: State, more: bool) -> Vec<(str, str)> {
+    let needle = s.fonts.query.trim().lower()
+    let out: Vec<(str, str)> = []
+    if !more { if s.fonts.here is .Some(all) { for f in all { if f.lower().contains(needle) { out.push((f.clone(), "")) } } }; return out }
+    if s.fonts.nerd { for (f, about) in NERD_FONTS { if f.lower().contains(needle) || about.lower().contains(needle) { out.push((f.clone(), about.clone())) } } }
+    else { for (f, kind) in GOOGLE_FONTS { if (s.fonts.kind == "" || s.fonts.kind == kind) && f.lower().contains(needle) { out.push((f.clone(), kind.clone())) } } }
+    out
+}
+fn State.fonts_list(s: State, d: frame.Desk, more: bool) -> Vec<Bit> {
+    let c = d.c
+    let rows: Vec<Bit> = []
+    let now = font_now(d)
+    if !more && s.fonts.unread { return [row_of(Lay { gap: 4.0 }, [hug(t(d, "fonts.local.failed"), 14.0, 20.0, looks.REGULAR, c.danger), press_of("fonts.again", t(d, "common.retry"), 14.0, 20.0, looks.MEDIUM, c.accent)])] }
+    if !more && s.fonts.here is .None { return [words_of(t(d, "fonts.local.loading"), 14.0, 20.0, c.muted)] }
+    let found = s.fonts_found(more)
+    if found.is_empty() { return [words_of(t(d, "fonts.picker.noMatch"), 14.0, 20.0, c.muted)] }
+    for i in 0..std.num.min(found.len(), FONTS_SHOWN) {
+        let (family, about) = found[i].clone()
+        if !more {
+            let on = now == "local:$family"
+            let line: Vec<Bit> = [one_of(family, 14.0, 20.0, looks.REGULAR, if on { c.accent } else { c.ink })]
+            if on { line.push(sign(looks.ICON_CHECK, 14.0, c.accent)) }
+            rows.push(row_of(Lay { gap: 6.0, h: 36.0, pad: sides(0.0, 8.0), radius: 8.0, align: .Center, bg: if on { .Some(c.tint) } else { .None }, hover: .Some(if on { c.tint } else { c.hover }), press: "fonts.here:$family", name: family.clone(), chosen: .Some(on) }, line))
+            continue
+        }
+        let kept = s.fonts.kept.contains(family)
+        let code = s.fonts.failure(family)
+        let line: Vec<Bit> = [col_of(Lay { press: "fonts.pick:$family", name: family.clone() }, [one_of(family, 16.0, 24.0, looks.REGULAR, c.ink), one_of(if s.fonts.nerd { about } else { t(d, "fonts.category.$about") }, 12.0, 16.0, looks.REGULAR, c.muted)])]
+        if s.fonts.coming.contains(family) { line.push(sign(looks.ICON_LOADER, 12.0, c.muted)); line.push(hug(t(d, "fonts.picker.downloading"), 12.0, 16.0, looks.REGULAR, c.muted)) }
+        else if code != "" { line.push(hug(font_error(d, code), 12.0, 16.0, looks.REGULAR, c.danger)); line.push(press_of("fonts.pick:$family", t(d, "common.retry"), 12.0, 16.0, looks.MEDIUM, c.accent)) }
+        if kept { line.push(sign(looks.ICON_CHECK, 12.0, c.muted)); line.push(hug(t(d, "fonts.picker.downloaded"), 12.0, 16.0, looks.REGULAR, c.muted)); line.push(Bit.Tap { id: "fonts.drop:$family", icon: looks.ICON_TRASH_2.clone(), name: d.words.tv("fonts.picker.remove", [("family", .Text(family.clone()))]), spot: .Xs, off: false }) }
+        rows.push(row_of(Lay { gap: 8.0, pad: sides(6.0, 8.0), radius: 8.0, align: .Center }, line))
+    }
+    if found.len() > FONTS_SHOWN { rows.push(gap(8.0)); rows.push(words_of(t(d, "fonts.picker.narrow"), 12.0, 16.0, c.muted)) }
+    rows
+}
+fn fonts_dialog<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, more: bool, send: |move Msg| -> M) {
+    let (w, k): (f32, Look) = (462.0, Look { ground: d.c.surface, ..s.look(d, false) })
+    draw_bits(mut v, k, s.fonts_head(d, more, w), w, send)
+    v.scroll("fonts", ui.Box { w: looks.pt(w), h: looks.pt(if more { 260.0 } else { 360.0 }) }) { mut v =>
+        v.col("rows", ui.Box { w: looks.pt(w) }) { mut v => draw_bits(mut v, k, s.fonts_list(d, more), w - 12.0, send) }
+    }
+}

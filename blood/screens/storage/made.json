@@ -1,0 +1,2925 @@
+{
+ "storage.page.used": {
+  "settings": {
+   "fetchMode": "indexOnly",
+   "localCacheDurationMonths": 0,
+   "cleanupRulesDisarmed": true,
+   "cleanupRules": [
+    {
+     "id": "r1",
+     "account": "all",
+     "folder": "INBOX",
+     "age": 30,
+     "unit": "days",
+     "action": "delete",
+     "enabled": true
+    },
+    {
+     "id": "r2",
+     "account": "rowan@primecut.example",
+     "folder": "all",
+     "age": 6,
+     "unit": "months",
+     "action": "archive-then-delete",
+     "enabled": false
+    }
+   ]
+  },
+  "answers": {
+   "maildir_storage_stats": {
+    "totalMB": 2048.5,
+    "totalBytes": 2148007936,
+    "emailCount": 48211,
+    "vaultBytes": 2148007936,
+    "vaultCount": 40110
+   },
+   "maildir_orphan_stats": {
+    "count": 3,
+    "bytes": 1572864
+   },
+   "cleanup.status": {
+    "running": false,
+    "lastRun": {
+     "at": "2027-01-03T06:00:00Z",
+     "deleted": 4,
+     "archived": 2,
+     "skipped": 1
+    }
+   },
+   "cleanup.rules.get": {
+    "rules": [
+     {
+      "id": "r2",
+      "refused": "errors.cleanupRuleBadThreshold"
+     }
+    ]
+   },
+   "storage_format_get": {
+    "format": "jmap",
+    "migration": null,
+    "blobs": true,
+    "leftover": true
+   },
+   "storage_format_retired": {
+    "count": 12,
+    "bytes": 5242880
+   },
+   "search_index_status": {
+    "available": true,
+    "state": "indexing",
+    "firstPassDone": false,
+    "indexed": 1200,
+    "total": 4800,
+    "sizeBytes": 3145728,
+    "complete": false
+   },
+   "deleted.list": [
+    {
+     "id": "d1",
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "row": {
+      "subject": "Rack labels",
+      "from": {
+       "name": "Ana Brandt",
+       "address": "ana@example.com"
+      },
+      "date": "2026-12-30T09:00:00Z"
+     },
+     "deletedAt": "2027-01-03T18:30:00Z"
+    },
+    {
+     "id": "d2",
+     "accountId": "gone",
+     "row": {
+      "subject": "",
+      "from": "shop@example.com"
+     },
+     "deletedAt": "2027-01-02T08:00:00Z"
+    }
+   ]
+  }
+ },
+ "storage.page.stopped": {
+  "settings": {
+   "searchIndexEnabled": false,
+   "billingProfile": {
+    "premiumAccess": false
+   },
+   "premiumPricing": {
+    "monthly": 350,
+    "yearly": 2100,
+    "currency": "gbp",
+    "fetchedAt": 4102444800000
+   }
+  },
+  "answers": {
+   "vault_get_status": {
+    "status": "missing",
+    "displayPath": "/Volumes/Mail"
+   },
+   "storage_format_get": {
+    "format": "maildir",
+    "migration": {
+     "state": "failed",
+     "active": false,
+     "done": 1200,
+     "total": 4800,
+     "failed": 2,
+     "error": "disk full"
+    },
+    "blobs": false,
+    "leftover": false
+   },
+   "storage_format_retired": {
+    "count": 0,
+    "bytes": 0
+   }
+  },
+  "refuse": {
+   "maildir_storage_stats": "gone",
+   "deleted.list": "gone"
+  }
+ },
+ "storage.convert.ask": {
+  "answers": {
+   "storage_format_get": {
+    "format": "maildir",
+    "migration": null,
+    "blobs": false,
+    "leftover": false
+   },
+   "storage_format_retired": {
+    "count": 0,
+    "bytes": 0
+   }
+  }
+ },
+ "usage.page.limits": {
+  "settings": {
+   "transferLimits": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+     "dailyDownLimitBytes": 104857600,
+     "dailyUpLimitBytes": 20971520,
+     "capEnabled": true
+    }
+   }
+  },
+  "answers": {
+   "get_transfer_stats": {
+    "accounts": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+      "today": {
+       "down": 90000000,
+       "up": 1000000
+      },
+      "week": {
+       "down": 190000000,
+       "up": 2000000
+      },
+      "month": {
+       "down": 290000000,
+       "up": 3000000
+      },
+      "year": {
+       "down": 1073741824,
+       "up": 4000000
+      },
+      "paused": true,
+      "days": []
+     }
+    }
+   },
+   "policy.accounts": {
+    "accounts": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+      "fetch": null,
+      "transfer": {
+       "gmail": false,
+       "capEnabled": true,
+       "warnEnabled": true,
+       "down": {
+        "limitBytes": 104857600,
+        "isProviderDefault": false,
+        "defaultCapOn": null,
+        "defaultCapOff": null
+       },
+       "up": {
+        "limitBytes": 20971520,
+        "isProviderDefault": false,
+        "defaultCapOn": null,
+        "defaultCapOff": null
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "backup.config.drive": {
+  "settings": {
+   "externalBackupLocation": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   }
+  },
+  "answers": {
+   "backup_get_external_location": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "backup_validate_external_location": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "vault_get_status": {
+    "status": "ready",
+    "displayPath": "/Users/ana/Mail",
+    "isCustom": true
+   }
+  }
+ },
+ "backup.config.missing": {
+  "settings": {
+   "externalBackupLocation": {
+    "status": "needs_reauth",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": "The bookmark is out of date",
+    "lastValidated": 1799056800
+   }
+  },
+  "answers": {
+   "backup_get_external_location": {
+    "status": "needs_reauth",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": "The bookmark is out of date",
+    "lastValidated": 1799056800
+   },
+   "backup_validate_external_location": {
+    "status": "needs_reauth",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": "The bookmark is out of date",
+    "lastValidated": 1799056800
+   },
+   "vault_get_status": {
+    "status": "missing",
+    "displayPath": "/Volumes/Mail",
+    "isCustom": true,
+    "lastError": "Folder is not available"
+   }
+  }
+ },
+ "backup.config.free": {
+  "settings": {
+   "externalBackupLocation": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "billingProfile": {
+    "premiumAccess": false
+   },
+   "premiumPricing": {
+    "monthly": 350,
+    "yearly": 2100,
+    "currency": "gbp",
+    "fetchedAt": 4102444800000
+   }
+  },
+  "answers": {
+   "backup_get_external_location": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   }
+  }
+ },
+ "backup.reset.ask": {
+  "answers": {
+   "vault_get_status": {
+    "status": "ready",
+    "displayPath": "/Users/ana/Mail",
+    "isCustom": true
+   }
+  }
+ },
+ "backup.abd.setup": {
+  "answers": {
+   "abd.preview": {
+    "previewId": "x"
+   },
+   "abd_summarize": {
+    "folders": [
+     {
+      "path": "INBOX",
+      "name": "INBOX",
+      "role": "inbox",
+      "count": 1240,
+      "bytes": 310000000,
+      "alreadyArchived": 900,
+      "alreadyOnDrive": 0
+     },
+     {
+      "path": "Archive",
+      "name": "Archive",
+      "role": "archive",
+      "count": 5321,
+      "bytes": 2000000000,
+      "alreadyArchived": 5000,
+      "alreadyOnDrive": 0
+     },
+     {
+      "path": "Projects/2026",
+      "name": "Projects/2026",
+      "role": null,
+      "count": 312,
+      "bytes": 45000000,
+      "alreadyArchived": 0,
+      "alreadyOnDrive": 0
+     }
+    ],
+    "years": [
+     {
+      "year": 2027,
+      "count": 13,
+      "bytes": 4000000
+     },
+     {
+      "year": 2026,
+      "count": 3260,
+      "bytes": 1100000000
+     },
+     {
+      "year": 2025,
+      "count": 2100,
+      "bytes": 800000000
+     },
+     {
+      "year": 2023,
+      "count": 1500,
+      "bytes": 451000000
+     }
+    ],
+    "total": {
+     "count": 6873,
+     "uniqueMessages": 6873,
+     "bytes": 2355000000,
+     "toDownloadBytes": 410000000
+    },
+    "estimate": {
+     "days": 2,
+     "dailyLimitBytes": 250000000,
+     "gmailCap": false
+    },
+    "warnings": [
+     "trash_in_scope"
+    ],
+    "canDelete": true,
+    "canEmpty": false
+   },
+   "abd.summarize": {
+    "folders": [
+     {
+      "path": "INBOX",
+      "name": "INBOX",
+      "role": "inbox",
+      "count": 1240,
+      "bytes": 310000000,
+      "alreadyArchived": 900,
+      "alreadyOnDrive": 0
+     },
+     {
+      "path": "Archive",
+      "name": "Archive",
+      "role": "archive",
+      "count": 5321,
+      "bytes": 2000000000,
+      "alreadyArchived": 5000,
+      "alreadyOnDrive": 0
+     },
+     {
+      "path": "Projects/2026",
+      "name": "Projects/2026",
+      "role": null,
+      "count": 312,
+      "bytes": 45000000,
+      "alreadyArchived": 0,
+      "alreadyOnDrive": 0
+     }
+    ],
+    "years": [
+     {
+      "year": 2027,
+      "count": 13,
+      "bytes": 4000000
+     },
+     {
+      "year": 2026,
+      "count": 3260,
+      "bytes": 1100000000
+     },
+     {
+      "year": 2025,
+      "count": 2100,
+      "bytes": 800000000
+     },
+     {
+      "year": 2023,
+      "count": 1500,
+      "bytes": 451000000
+     }
+    ],
+    "total": {
+     "count": 6873,
+     "uniqueMessages": 6873,
+     "bytes": 2355000000,
+     "toDownloadBytes": 410000000
+    },
+    "estimate": {
+     "days": 2,
+     "dailyLimitBytes": 250000000,
+     "gmailCap": false
+    },
+    "warnings": [
+     "trash_in_scope"
+    ],
+    "canDelete": true,
+    "canEmpty": false
+   }
+  },
+  "later": [
+   [
+    "abd-preview",
+    {
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "previewId": "abd-preview-1799056800-1",
+     "state": "ready"
+    }
+   ]
+  ]
+ },
+ "tray.abd.running": {
+  "answers": {
+   "abd.status": {
+    "jobs": [
+     {
+      "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+      "accountEmail": "rowan@primecut.example",
+      "jobId": "job-1",
+      "mode": "archive_backup_delete",
+      "deleteMode": "move_to_trash_and_empty",
+      "updatedMs": 1799056800000,
+      "finished": false,
+      "status": {
+       "state": "waiting",
+       "reason": "daily_limit",
+       "untilMs": 1799110800000
+      },
+      "counts": {
+       "scoped": 6873,
+       "stored": 4100,
+       "vaultVerified": 4000,
+       "onDrive": 3900,
+       "deleted": 2000,
+       "emptied": 1200,
+       "kept": 14,
+       "keptByReason": {
+        "vault_mismatch": 3,
+        "download_failed": 11
+       }
+      },
+      "daysLeft": 2,
+      "dailyLimitBytes": 250000000,
+      "staleFolders": [
+       "INBOX"
+      ]
+     }
+    ]
+   }
+  },
+  "events": [
+   [
+    "abd-progress",
+    {
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "accountEmail": "rowan@primecut.example",
+     "jobId": "job-1",
+     "mode": "archive_backup_delete",
+     "deleteMode": "move_to_trash_and_empty",
+     "updatedMs": 1799056800000,
+     "finished": false,
+     "status": {
+      "state": "waiting",
+      "reason": "daily_limit",
+      "untilMs": 1799110800000
+     },
+     "counts": {
+      "scoped": 6873,
+      "stored": 4100,
+      "vaultVerified": 4000,
+      "onDrive": 3900,
+      "deleted": 2000,
+      "emptied": 1200,
+      "kept": 14,
+      "keptByReason": {
+       "vault_mismatch": 3,
+       "download_failed": 11
+      }
+     },
+     "daysLeft": 2,
+     "dailyLimitBytes": 250000000,
+     "staleFolders": [
+      "INBOX"
+     ]
+    }
+   ]
+  ]
+ },
+ "tray.abd.pill": {
+  "answers": {
+   "abd.status": {
+    "jobs": [
+     {
+      "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+      "accountEmail": "rowan@primecut.example",
+      "jobId": "job-1",
+      "mode": "archive_backup_delete",
+      "deleteMode": "move_to_trash_and_empty",
+      "updatedMs": 1799056800000,
+      "finished": false,
+      "status": {
+       "state": "waiting",
+       "reason": "daily_limit",
+       "untilMs": 1799110800000
+      },
+      "counts": {
+       "scoped": 6873,
+       "stored": 4100,
+       "vaultVerified": 4000,
+       "onDrive": 3900,
+       "deleted": 2000,
+       "emptied": 1200,
+       "kept": 14,
+       "keptByReason": {
+        "vault_mismatch": 3,
+        "download_failed": 11
+       }
+      },
+      "daysLeft": 2,
+      "dailyLimitBytes": 250000000,
+      "staleFolders": [
+       "INBOX"
+      ]
+     }
+    ]
+   }
+  },
+  "events": [
+   [
+    "abd-progress",
+    {
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "accountEmail": "rowan@primecut.example",
+     "jobId": "job-1",
+     "mode": "archive_backup_delete",
+     "deleteMode": "move_to_trash_and_empty",
+     "updatedMs": 1799056800000,
+     "finished": false,
+     "status": {
+      "state": "waiting",
+      "reason": "daily_limit",
+      "untilMs": 1799110800000
+     },
+     "counts": {
+      "scoped": 6873,
+      "stored": 4100,
+      "vaultVerified": 4000,
+      "onDrive": 3900,
+      "deleted": 2000,
+      "emptied": 1200,
+      "kept": 14,
+      "keptByReason": {
+       "vault_mismatch": 3,
+       "download_failed": 11
+      }
+     },
+     "daysLeft": 2,
+     "dailyLimitBytes": 250000000,
+     "staleFolders": [
+      "INBOX"
+     ]
+    }
+   ]
+  ]
+ },
+ "tray.abd.done": {
+  "answers": {
+   "abd.status": {
+    "jobs": [
+     {
+      "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+      "accountEmail": "rowan@primecut.example",
+      "jobId": "job-1",
+      "mode": "archive_backup_delete",
+      "deleteMode": "move_to_trash_and_empty",
+      "updatedMs": 1799056800000,
+      "finished": false,
+      "status": {
+       "state": "waiting",
+       "reason": "daily_limit",
+       "untilMs": 1799110800000
+      },
+      "counts": {
+       "scoped": 6873,
+       "stored": 4100,
+       "vaultVerified": 4000,
+       "onDrive": 3900,
+       "deleted": 2000,
+       "emptied": 1200,
+       "kept": 14,
+       "keptByReason": {
+        "vault_mismatch": 3,
+        "download_failed": 11
+       }
+      },
+      "daysLeft": 2,
+      "dailyLimitBytes": 250000000,
+      "staleFolders": [
+       "INBOX"
+      ]
+     }
+    ]
+   }
+  },
+  "events": [
+   [
+    "abd-progress",
+    {
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "accountEmail": "rowan@primecut.example",
+     "jobId": "job-1",
+     "mode": "archive_backup_delete",
+     "deleteMode": "move_to_trash_and_empty",
+     "updatedMs": 1799056800000,
+     "finished": false,
+     "status": {
+      "state": "waiting",
+      "reason": "daily_limit",
+      "untilMs": 1799110800000
+     },
+     "counts": {
+      "scoped": 6873,
+      "stored": 4100,
+      "vaultVerified": 4000,
+      "onDrive": 3900,
+      "deleted": 2000,
+      "emptied": 1200,
+      "kept": 14,
+      "keptByReason": {
+       "vault_mismatch": 3,
+       "download_failed": 11
+      }
+     },
+     "daysLeft": 2,
+     "dailyLimitBytes": 250000000,
+     "staleFolders": [
+      "INBOX"
+     ]
+    }
+   ],
+   [
+    "abd-progress",
+    {
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "accountEmail": "rowan@primecut.example",
+     "jobId": "job-1",
+     "mode": "archive_delete",
+     "deleteMode": "move_to_trash",
+     "updatedMs": 1799056900000,
+     "finished": true,
+     "status": {
+      "state": "completed"
+     },
+     "counts": {
+      "scoped": 120,
+      "stored": 120,
+      "vaultVerified": 120,
+      "deleted": 118,
+      "kept": 2,
+      "keptByReason": {
+       "server_changed": 2
+      }
+     },
+     "daysLeft": null,
+     "dailyLimitBytes": 250000000,
+     "staleFolders": [],
+     "outcome": "completed"
+    }
+   ]
+  ]
+ },
+ "backup.abd.running": {
+  "answers": {
+   "abd.status": {
+    "jobs": [
+     {
+      "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+      "accountEmail": "rowan@primecut.example",
+      "jobId": "job-1",
+      "mode": "archive_backup_delete",
+      "deleteMode": "move_to_trash_and_empty",
+      "updatedMs": 1799056800000,
+      "finished": false,
+      "status": {
+       "state": "waiting",
+       "reason": "daily_limit",
+       "untilMs": 1799110800000
+      },
+      "counts": {
+       "scoped": 6873,
+       "stored": 4100,
+       "vaultVerified": 4000,
+       "onDrive": 3900,
+       "deleted": 2000,
+       "emptied": 1200,
+       "kept": 14,
+       "keptByReason": {
+        "vault_mismatch": 3,
+        "download_failed": 11
+       }
+      },
+      "daysLeft": 2,
+      "dailyLimitBytes": 250000000,
+      "staleFolders": [
+       "INBOX"
+      ]
+     }
+    ]
+   }
+  },
+  "events": [
+   [
+    "abd-progress",
+    {
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "accountEmail": "rowan@primecut.example",
+     "jobId": "job-1",
+     "mode": "archive_backup_delete",
+     "deleteMode": "move_to_trash_and_empty",
+     "updatedMs": 1799056800000,
+     "finished": false,
+     "status": {
+      "state": "waiting",
+      "reason": "daily_limit",
+      "untilMs": 1799110800000
+     },
+     "counts": {
+      "scoped": 6873,
+      "stored": 4100,
+      "vaultVerified": 4000,
+      "onDrive": 3900,
+      "deleted": 2000,
+      "emptied": 1200,
+      "kept": 14,
+      "keptByReason": {
+       "vault_mismatch": 3,
+       "download_failed": 11
+      }
+     },
+     "daysLeft": 2,
+     "dailyLimitBytes": 250000000,
+     "staleFolders": [
+      "INBOX"
+     ]
+    }
+   ]
+  ]
+ },
+ "backup.abd.free": {
+  "settings": {
+   "billingProfile": {
+    "premiumAccess": false
+   },
+   "premiumPricing": {
+    "monthly": 350,
+    "yearly": 2100,
+    "currency": "gbp",
+    "fetchedAt": 4102444800000
+   }
+  }
+ },
+ "portable.page.running": {
+  "answers": {
+   "portable.status": {
+    "portable": true,
+    "supported": true,
+    "drive": "/Volumes/Mail stick",
+    "freeBytes": 12000000000,
+    "locked": false,
+    "disconnected": false
+   }
+  }
+ },
+ "portable.page.free": {
+  "settings": {
+   "billingProfile": {
+    "premiumAccess": false
+   },
+   "premiumPricing": {
+    "monthly": 350,
+    "yearly": 2100,
+    "currency": "gbp",
+    "fetchedAt": 4102444800000
+   }
+  }
+ },
+ "capsule.page.free": {
+  "settings": {
+   "billingProfile": {
+    "premiumAccess": false
+   },
+   "premiumPricing": {
+    "monthly": 350,
+    "yearly": 2100,
+    "currency": "gbp",
+    "fetchedAt": 4102444800000
+   }
+  }
+ },
+ "capsule.list.none": {
+  "answers": {
+   "snapshot.list": []
+  }
+ },
+ "banner.vault.missing": {
+  "answers": {
+   "vault_get_status": {
+    "status": "missing",
+    "displayPath": "/Volumes/Mail/MailVault",
+    "isCustom": true,
+    "lastError": "The drive isn't there"
+   }
+  },
+  "events": [
+   [
+    "vault-status",
+    {
+     "status": "missing",
+     "displayPath": "/Volumes/Mail/MailVault",
+     "isCustom": true,
+     "lastError": "The drive isn't there"
+    }
+   ]
+  ]
+ },
+ "banner.custody.down": {
+  "answers": {
+   "custody_status": {
+    "available": false,
+    "error": "file is not a database",
+    "path": "/Users/ana/Mail/custody/custody.db"
+   }
+  },
+  "events": [
+   [
+    "custody-status",
+    {
+     "available": false,
+     "error": "file is not a database",
+     "path": "/Users/ana/Mail/custody/custody.db"
+    }
+   ]
+  ]
+ },
+ "banner.drive.gone": {
+  "answers": {
+   "portable.status": {
+    "portable": true,
+    "supported": true,
+    "drive": "/Volumes/Mail stick",
+    "freeBytes": null,
+    "locked": false,
+    "disconnected": true
+   }
+  },
+  "events": [
+   [
+    "portable-status",
+    {
+     "portable": true,
+     "supported": true,
+     "drive": "/Volumes/Mail stick",
+     "freeBytes": null,
+     "locked": false,
+     "disconnected": true
+    }
+   ]
+  ]
+ },
+ "chip.format.running": {
+  "events": [
+   [
+    "format-migration-progress",
+    {
+     "jobId": "f1",
+     "state": "running",
+     "active": true,
+     "done": 4200,
+     "total": 12400,
+     "error": null
+    }
+   ]
+  ]
+ },
+ "chip.format.failed": {
+  "events": [
+   [
+    "format-migration-progress",
+    {
+     "jobId": "f1",
+     "state": "failed",
+     "active": false,
+     "done": 4200,
+     "total": 12400,
+     "error": "E_FORMAT_NO_SPACE:2400000000"
+    }
+   ]
+  ]
+ },
+ "chip.import.running": {
+  "events": [
+   [
+    "mail-import-progress",
+    {
+     "jobId": "i1",
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "active": true,
+     "foldersDone": 2,
+     "foldersTotal": 9,
+     "currentFolder": "Archive/2024",
+     "completed": 640,
+     "total": 2100,
+     "skippedCount": 30,
+     "failedCount": 2,
+     "skippedNonMail": 12,
+     "error": null,
+     "cancelled": false,
+     "result": null
+    }
+   ]
+  ]
+ },
+ "chip.import.done": {
+  "events": [
+   [
+    "mail-import-progress",
+    {
+     "jobId": "i1",
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "active": false,
+     "foldersDone": 2,
+     "foldersTotal": 9,
+     "currentFolder": "Archive/2024",
+     "completed": 2100,
+     "total": 2100,
+     "skippedCount": 30,
+     "failedCount": 2,
+     "skippedNonMail": 12,
+     "error": null,
+     "cancelled": false,
+     "result": {
+      "imported": 2050,
+      "skipped": 46,
+      "failed": 4,
+      "skippedNonMail": 20,
+      "partial": 3
+     }
+    }
+   ]
+  ]
+ },
+ "chip.upload.running": {
+  "events": [
+   [
+    "mbox-import-progress",
+    {
+     "jobId": "u1",
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "fileName": "old-mail.mbox",
+     "state": "running",
+     "active": true,
+     "paused": false,
+     "throttled": true,
+     "needsSignIn": false,
+     "holdReason": "offline",
+     "uploadedCount": 1200,
+     "skippedCount": 14,
+     "failedCount": 1,
+     "bytesDone": 300000000,
+     "bytesTotal": 1000000000,
+     "etaSeconds": 5400,
+     "error": null,
+     "mode": "server"
+    }
+   ]
+  ]
+ },
+ "chip.upload.stopped": {
+  "events": [
+   [
+    "mbox-import-progress",
+    {
+     "jobId": "u1",
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "fileName": "old-mail.mbox",
+     "state": "cancelled",
+     "active": false,
+     "paused": false,
+     "throttled": false,
+     "needsSignIn": false,
+     "holdReason": null,
+     "uploadedCount": 1200,
+     "skippedCount": 14,
+     "failedCount": 1,
+     "bytesDone": 300000000,
+     "bytesTotal": 1000000000,
+     "etaSeconds": null,
+     "error": null,
+     "mode": "server"
+    }
+   ]
+  ]
+ },
+ "backup.schedule.free": {
+  "settings": {
+   "billingProfile": {
+    "premiumAccess": false
+   },
+   "premiumPricing": {
+    "monthly": 350,
+    "yearly": 2100,
+    "currency": "gbp",
+    "fetchedAt": 4102444800000
+   }
+  },
+  "answers": {
+   "backup.schedule.get": {
+    "ready": true,
+    "version": 3,
+    "revision": 9,
+    "accessIncarnation": "made",
+    "owner": "daemon",
+    "active": null,
+    "queue": [],
+    "pendingAccess": [],
+    "requests": {},
+    "lastOutcomes": [],
+    "nextEligibleTimes": {},
+    "coverage": {}
+   }
+  }
+ },
+ "backup.restore.free": {
+  "settings": {
+   "billingProfile": {
+    "premiumAccess": false
+   },
+   "premiumPricing": {
+    "monthly": 350,
+    "yearly": 2100,
+    "currency": "gbp",
+    "fetchedAt": 4102444800000
+   }
+  }
+ },
+ "migration.page.free": {
+  "settings": {
+   "billingProfile": {
+    "premiumAccess": false
+   },
+   "premiumPricing": {
+    "monthly": 350,
+    "yearly": 2100,
+    "currency": "gbp",
+    "fetchedAt": 4102444800000
+   }
+  }
+ },
+ "backup.schedule.running": {
+  "settings": {
+   "externalBackupLocation": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "backupGlobalEnabled": true,
+   "backupGlobalConfig": {
+    "interval": "hours",
+    "hours": [
+     3,
+     15
+    ]
+   },
+   "backupState": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100003": {
+     "lastBackupTime": 1798970400000,
+     "lastStatus": "success"
+    },
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004": {
+     "lastBackupTime": 1799053200000,
+     "lastStatus": "success"
+    },
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100005": {
+     "lastBackupTime": 1798966800000,
+     "lastStatus": "failed",
+     "lastError": "The drive went away"
+    }
+   },
+   "backupModes": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004": {
+     "archive": true,
+     "freeUp": true
+    }
+   }
+  },
+  "answers": {
+   "backup_get_external_location": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "backup.schedule.get": {
+    "ready": true,
+    "version": 3,
+    "revision": 9,
+    "accessIncarnation": "made",
+    "owner": "daemon",
+    "active": {
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "runId": "r1",
+     "executionId": "e1",
+     "stage": "running"
+    },
+    "queue": [
+     {
+      "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100002"
+     }
+    ],
+    "pendingAccess": [],
+    "requests": {},
+    "lastOutcomes": [],
+    "nextEligibleTimes": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100003": 1799064000000,
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004": 1799056795000
+    },
+    "coverage": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+      "emails": 12400,
+      "vault": 9000,
+      "copied": 8000,
+      "complete": false,
+      "unique": null,
+      "why": null
+     },
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100003": {
+      "emails": 500,
+      "vault": 500,
+      "copied": 460,
+      "complete": true,
+      "why": "errors.backupOverlapsVault",
+      "unique": {
+       "emails": 480,
+       "vault": 480,
+       "copied": 440,
+       "entries": 480,
+       "entries_vault": 480,
+       "as_of": 1799056800000,
+       "checked": 480
+      }
+     },
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004": {
+      "emails": 300,
+      "vault": 300,
+      "copied": 300,
+      "complete": true,
+      "why": null,
+      "unique": {
+       "emails": 290,
+       "vault": 290,
+       "copied": 290,
+       "entries": 300,
+       "entries_vault": 300,
+       "as_of": 1799053200000,
+       "checked": 290
+      }
+     }
+    }
+   },
+   "first": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+   "backup.records.get": {
+    "on": false,
+    "available": true,
+    "folders": []
+   }
+  },
+  "events": [
+   [
+    "backup-progress",
+    {
+     "account_id": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "runId": "r1",
+     "executionId": "e1",
+     "active": true,
+     "folder": "INBOX",
+     "total_folders": 12,
+     "completed_folders": 4,
+     "done_folders": 4,
+     "completed_emails": 1040,
+     "open_folders": [
+      {
+       "folder": "INBOX",
+       "saved": 40,
+       "to_save": 120,
+       "to_check": 0,
+       "checked": 0
+      },
+      {
+       "folder": "Archive",
+       "saved": 0,
+       "to_save": 0,
+       "to_check": 300,
+       "checked": 120
+      },
+      {
+       "folder": "Sent",
+       "saved": 0,
+       "to_save": 0,
+       "to_check": 0,
+       "checked": 0
+      }
+     ],
+     "coverage": {
+      "emails": 12400,
+      "vault": 9040,
+      "copied": 8040,
+      "complete": false,
+      "unique": null
+     }
+    }
+   ]
+  ]
+ },
+ "backup.schedule.each": {
+  "settings": {
+   "backupGlobalEnabled": false,
+   "backupSchedules": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+     "enabled": true,
+     "interval": "daily",
+     "hourlyInterval": 1,
+     "timeOfDay": "03:00",
+     "dayOfWeek": 1
+    }
+   },
+   "backupState": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+     "lastBackupTime": 1799053200000,
+     "lastStatus": "success"
+    },
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100002": {
+     "lastBackupTime": 1799053200000,
+     "lastStatus": "limit"
+    }
+   },
+   "backupHistory": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": [
+     {
+      "timestamp": 1799053200000,
+      "emailsBackedUp": 12,
+      "durationSecs": 75,
+      "success": true
+     },
+     {
+      "timestamp": 1798966800000,
+      "emailsBackedUp": 1,
+      "durationSecs": 0.4,
+      "success": true,
+      "externalCopyOk": false
+     },
+     {
+      "timestamp": 1798866800000,
+      "emailsBackedUp": 0,
+      "durationSecs": 33,
+      "success": false,
+      "error": "The server closed the connection early"
+     }
+    ]
+   }
+  },
+  "answers": {
+   "backup.schedule.get": {
+    "ready": true,
+    "version": 3,
+    "revision": 9,
+    "accessIncarnation": "made",
+    "owner": "daemon",
+    "active": null,
+    "queue": [],
+    "pendingAccess": [],
+    "requests": {},
+    "lastOutcomes": [],
+    "nextEligibleTimes": {},
+    "coverage": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+      "emails": 80,
+      "vault": 74,
+      "copied": null,
+      "complete": true,
+      "why": null,
+      "unique": {
+       "emails": 70,
+       "vault": 66,
+       "copied": null,
+       "entries": 80,
+       "entries_vault": 74,
+       "as_of": 1799056800000,
+       "checked": 70
+      }
+     },
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100002": {
+      "emails": 73,
+      "vault": 73,
+      "copied": null,
+      "complete": true,
+      "why": null,
+      "unique": {
+       "emails": 73,
+       "vault": 73,
+       "copied": null,
+       "entries": 73,
+       "entries_vault": 73,
+       "as_of": 1799056800000,
+       "checked": 73
+      }
+     }
+    }
+   },
+   "first": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001"
+  },
+  "events": []
+ },
+ "backup.verify.open": {
+  "settings": {
+   "externalBackupLocation": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "hiddenAccounts": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100002": true,
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100003": true,
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004": true,
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100005": true
+   },
+   "backupState": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+     "lastBackupTime": 1799053200000,
+     "lastStatus": "success"
+    }
+   }
+  },
+  "answers": {
+   "backup_get_external_location": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "backup.schedule.get": {
+    "ready": true,
+    "version": 3,
+    "revision": 9,
+    "accessIncarnation": "made",
+    "owner": "daemon",
+    "active": null,
+    "queue": [],
+    "pendingAccess": [],
+    "requests": {},
+    "lastOutcomes": [],
+    "nextEligibleTimes": {},
+    "coverage": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+      "emails": 300,
+      "vault": 300,
+      "copied": 300,
+      "complete": true,
+      "why": null,
+      "unique": {
+       "emails": 290,
+       "vault": 290,
+       "copied": 290,
+       "entries": 300,
+       "entries_vault": 300,
+       "as_of": 1799053200000,
+       "checked": 290
+      }
+     }
+    }
+   },
+   "backup_status": {
+    "exact": true,
+    "external_available": true,
+    "archive": false,
+    "total_server": 500,
+    "total_app": 505,
+    "total_external": 460,
+    "total_app_have": 498,
+    "total_external_have": 455,
+    "unique": {
+     "emails": 480,
+     "vault": 478,
+     "copied": 440,
+     "entries": 500,
+     "entries_vault": 498,
+     "checked": 480
+    },
+    "folders": [
+     {
+      "path": "INBOX",
+      "name": "INBOX",
+      "server_count": 300,
+      "app_count": 305,
+      "app_have": 300,
+      "external_count": 280,
+      "external_have": 275,
+      "children": []
+     },
+     {
+      "path": "Projects",
+      "name": "Projects",
+      "server_count": 0,
+      "app_count": 0,
+      "app_have": 0,
+      "external_count": 0,
+      "external_have": 0,
+      "children": [
+       {
+        "path": "Projects/2026",
+        "name": "2026",
+        "server_count": 200,
+        "app_count": 200,
+        "app_have": 198,
+        "external_count": 180,
+        "external_have": 180,
+        "children": []
+       }
+      ]
+     },
+     {
+      "path": "Empty",
+      "name": "Empty",
+      "server_count": 0,
+      "app_count": 0,
+      "app_have": 0,
+      "external_count": 0,
+      "external_have": 0,
+      "children": []
+     }
+    ]
+   },
+   "first": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001"
+  },
+  "events": []
+ },
+ "backup.records.on": {
+  "settings": {
+   "externalBackupLocation": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "hiddenAccounts": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100002": true,
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100003": true,
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004": true,
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100005": true
+   },
+   "backupState": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+     "lastBackupTime": 1799053200000,
+     "lastStatus": "success"
+    }
+   },
+   "backupModes": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+     "archive": true
+    }
+   }
+  },
+  "answers": {
+   "backup_get_external_location": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "backup.schedule.get": {
+    "ready": true,
+    "version": 3,
+    "revision": 9,
+    "accessIncarnation": "made",
+    "owner": "daemon",
+    "active": null,
+    "queue": [],
+    "pendingAccess": [],
+    "requests": {},
+    "lastOutcomes": [],
+    "nextEligibleTimes": {},
+    "coverage": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+      "emails": 300,
+      "vault": 300,
+      "copied": 300,
+      "complete": true,
+      "why": null,
+      "unique": {
+       "emails": 290,
+       "vault": 290,
+       "copied": 290,
+       "entries": 300,
+       "entries_vault": 300,
+       "as_of": 1799053200000,
+       "checked": 290
+      }
+     }
+    }
+   },
+   "backup_status": {
+    "exact": true,
+    "external_available": true,
+    "archive": false,
+    "total_server": 500,
+    "total_app": 505,
+    "total_external": 460,
+    "total_app_have": 498,
+    "total_external_have": 455,
+    "unique": {
+     "emails": 480,
+     "vault": 478,
+     "copied": 440,
+     "entries": 500,
+     "entries_vault": 498,
+     "checked": 480
+    },
+    "folders": [
+     {
+      "path": "INBOX",
+      "name": "INBOX",
+      "server_count": 300,
+      "app_count": 305,
+      "app_have": 300,
+      "external_count": 280,
+      "external_have": 275,
+      "children": []
+     },
+     {
+      "path": "Projects",
+      "name": "Projects",
+      "server_count": 0,
+      "app_count": 0,
+      "app_have": 0,
+      "external_count": 0,
+      "external_have": 0,
+      "children": [
+       {
+        "path": "Projects/2026",
+        "name": "2026",
+        "server_count": 200,
+        "app_count": 200,
+        "app_have": 198,
+        "external_count": 180,
+        "external_have": 180,
+        "children": []
+       }
+      ]
+     },
+     {
+      "path": "Empty",
+      "name": "Empty",
+      "server_count": 0,
+      "app_count": 0,
+      "app_have": 0,
+      "external_count": 0,
+      "external_have": 0,
+      "children": []
+     }
+    ]
+   },
+   "backup.records.get": {
+    "on": true,
+    "available": true,
+    "keeping": true,
+    "settled": true,
+    "mails": 812,
+    "lines": 1640,
+    "locked": false,
+    "open": true,
+    "password": true,
+    "years": 7,
+    "folderYears": {
+     "Archive": 10
+    },
+    "folders": [
+     "INBOX",
+     "Archive",
+     "Sent"
+    ],
+    "hold": "Case 12",
+    "expired": 5,
+    "stamping": true,
+    "stampedAt": 1799049600000,
+    "plainLeft": 3,
+    "error": null,
+    "job": null,
+    "report": {
+     "good": true,
+     "at": "2027-01-04T09:00:00Z",
+     "unchanged": 812,
+     "changed": [],
+     "missing": [],
+     "unknown": [],
+     "unreadable": [],
+     "faults": [],
+     "lostLine": null,
+     "seals": {
+      "right": 3,
+      "broken": null
+     },
+     "badStamps": 0,
+     "lines": 1640,
+     "files": 812,
+     "found": 0,
+     "head": "ab12",
+     "stamp": null
+    }
+   },
+   "first": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001"
+  },
+  "events": []
+ },
+ "backup.recordscode.ask": {
+  "settings": {
+   "externalBackupLocation": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "hiddenAccounts": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100002": true,
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100003": true,
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004": true,
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100005": true
+   },
+   "backupState": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+     "lastBackupTime": 1799053200000,
+     "lastStatus": "success"
+    }
+   },
+   "backupModes": {
+    "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+     "archive": true
+    }
+   }
+  },
+  "answers": {
+   "backup_get_external_location": {
+    "status": "ready",
+    "displayPath": "/Volumes/Backup/MailVault",
+    "lastError": null,
+    "lastValidated": 1799056800
+   },
+   "backup.schedule.get": {
+    "ready": true,
+    "version": 3,
+    "revision": 9,
+    "accessIncarnation": "made",
+    "owner": "daemon",
+    "active": null,
+    "queue": [],
+    "pendingAccess": [],
+    "requests": {},
+    "lastOutcomes": [],
+    "nextEligibleTimes": {},
+    "coverage": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+      "emails": 300,
+      "vault": 300,
+      "copied": 300,
+      "complete": true,
+      "why": null,
+      "unique": {
+       "emails": 290,
+       "vault": 290,
+       "copied": 290,
+       "entries": 300,
+       "entries_vault": 300,
+       "as_of": 1799053200000,
+       "checked": 290
+      }
+     }
+    }
+   },
+   "backup_status": {
+    "exact": true,
+    "external_available": true,
+    "archive": false,
+    "total_server": 500,
+    "total_app": 505,
+    "total_external": 460,
+    "total_app_have": 498,
+    "total_external_have": 455,
+    "unique": {
+     "emails": 480,
+     "vault": 478,
+     "copied": 440,
+     "entries": 500,
+     "entries_vault": 498,
+     "checked": 480
+    },
+    "folders": [
+     {
+      "path": "INBOX",
+      "name": "INBOX",
+      "server_count": 300,
+      "app_count": 305,
+      "app_have": 300,
+      "external_count": 280,
+      "external_have": 275,
+      "children": []
+     },
+     {
+      "path": "Projects",
+      "name": "Projects",
+      "server_count": 0,
+      "app_count": 0,
+      "app_have": 0,
+      "external_count": 0,
+      "external_have": 0,
+      "children": [
+       {
+        "path": "Projects/2026",
+        "name": "2026",
+        "server_count": 200,
+        "app_count": 200,
+        "app_have": 198,
+        "external_count": 180,
+        "external_have": 180,
+        "children": []
+       }
+      ]
+     },
+     {
+      "path": "Empty",
+      "name": "Empty",
+      "server_count": 0,
+      "app_count": 0,
+      "app_have": 0,
+      "external_count": 0,
+      "external_have": 0,
+      "children": []
+     }
+    ]
+   },
+   "backup.records.get": {
+    "on": false,
+    "available": true,
+    "folders": []
+   },
+   "backup.records.code": "K7QF-9T2M-4XWA-H3PD-8RNC",
+   "first": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001"
+  },
+  "events": []
+ },
+ "backup.simple.rest": {
+  "settings": {
+   "settingsAdvanced": false,
+   "backupGlobalEnabled": true
+  }
+ },
+ "backup.simple.custom": {
+  "settings": {
+   "settingsAdvanced": false,
+   "backupGlobalEnabled": false
+  },
+  "answers": {
+   "vault_get_status": {
+    "status": "ready",
+    "displayPath": "/Users/ana/Mail",
+    "isCustom": true
+   }
+  }
+ },
+ "backup.simple.missing": {
+  "settings": {
+   "settingsAdvanced": false,
+   "backupGlobalEnabled": true
+  },
+  "answers": {
+   "vault_get_status": {
+    "status": "missing",
+    "displayPath": "/Volumes/Mail",
+    "isCustom": true,
+    "lastError": "Folder is not available"
+   }
+  }
+ },
+ "backup.simple.free": {
+  "settings": {
+   "settingsAdvanced": false,
+   "backupGlobalEnabled": true,
+   "billingProfile": {
+    "premiumAccess": false
+   }
+  }
+ },
+ "backup.simple.running": {
+  "settings": {
+   "settingsAdvanced": false,
+   "backupGlobalEnabled": true
+  },
+  "answers": {
+   "backup.schedule.get": {
+    "ready": true,
+    "version": 3,
+    "revision": 9,
+    "accessIncarnation": "made",
+    "owner": "daemon",
+    "active": {
+     "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "runId": "r1",
+     "executionId": "e1",
+     "stage": "running"
+    },
+    "queue": [
+     {
+      "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100002"
+     }
+    ],
+    "pendingAccess": [],
+    "requests": {},
+    "lastOutcomes": [],
+    "nextEligibleTimes": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100003": 1799064000000,
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004": 1799056795000
+    },
+    "coverage": {
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001": {
+      "emails": 12400,
+      "vault": 9000,
+      "copied": 8000,
+      "complete": false,
+      "unique": null,
+      "why": null
+     },
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100003": {
+      "emails": 500,
+      "vault": 500,
+      "copied": 460,
+      "complete": true,
+      "why": "errors.backupOverlapsVault",
+      "unique": {
+       "emails": 480,
+       "vault": 480,
+       "copied": 440,
+       "entries": 480,
+       "entries_vault": 480,
+       "as_of": 1799056800000,
+       "checked": 480
+      }
+     },
+     "7f7d5d80-4bd3-4f67-9a1a-1d1c00100004": {
+      "emails": 300,
+      "vault": 300,
+      "copied": 300,
+      "complete": true,
+      "why": null,
+      "unique": {
+       "emails": 290,
+       "vault": 290,
+       "copied": 290,
+       "entries": 300,
+       "entries_vault": 300,
+       "as_of": 1799053200000,
+       "checked": 290
+      }
+     }
+    }
+   },
+   "first": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001"
+  }
+ },
+ "backup.schedule.rest": {
+  "answers": {
+   "backup.schedule.get": {
+    "ready": true,
+    "version": 3,
+    "revision": 9,
+    "accessIncarnation": "made",
+    "owner": "daemon",
+    "active": null,
+    "queue": [],
+    "pendingAccess": [],
+    "requests": {},
+    "lastOutcomes": [],
+    "nextEligibleTimes": {},
+    "coverage": {}
+   },
+   "first": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001"
+  }
+ },
+ "migration.page.running": {
+  "events": [
+   [
+    "migration-progress",
+    {
+     "source_email": "rowan@primecut.example",
+     "dest_email": "rowan.marshmarsh@post.example",
+     "total_emails": 71,
+     "migrated_emails": 53,
+     "skipped_emails": 6,
+     "failed_emails": 5,
+     "current_folder": "Sent",
+     "folder_progress": "3/8",
+     "status": "running",
+     "folders": [
+      {
+       "source_path": "INBOX",
+       "dest_path": "INBOX",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 56,
+       "status": "completed",
+       "migrated": 50,
+       "skipped": 6,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Sent",
+       "dest_path": "Sent",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 8,
+       "status": "in_progress",
+       "migrated": 3,
+       "skipped": 0,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Archive",
+       "dest_path": "Archive",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 2,
+       "status": "pending",
+       "migrated": 0,
+       "skipped": 0,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Clients/Skewer",
+       "dest_path": "Clients/Skewer",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 5,
+       "status": "failed",
+       "migrated": 0,
+       "skipped": 0,
+       "failed": 5,
+       "failed_uids": []
+      }
+     ],
+     "started_at": "2027-01-04T09:58:00Z",
+     "elapsed_seconds": 130,
+     "last_log_entry": {
+      "timestamp": "09:59:58",
+      "sender": "ana@sizzlemedia.example",
+      "subject": "Round three is ready",
+      "status": "ok"
+     },
+     "rate_limit_remaining": null
+    }
+   ]
+  ]
+ },
+ "migration.stop.ask": {
+  "events": [
+   [
+    "migration-progress",
+    {
+     "source_email": "rowan@primecut.example",
+     "dest_email": "rowan.marshmarsh@post.example",
+     "total_emails": 71,
+     "migrated_emails": 53,
+     "skipped_emails": 6,
+     "failed_emails": 5,
+     "current_folder": "Sent",
+     "folder_progress": "3/8",
+     "status": "running",
+     "folders": [
+      {
+       "source_path": "INBOX",
+       "dest_path": "INBOX",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 56,
+       "status": "completed",
+       "migrated": 50,
+       "skipped": 6,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Sent",
+       "dest_path": "Sent",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 8,
+       "status": "in_progress",
+       "migrated": 3,
+       "skipped": 0,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Archive",
+       "dest_path": "Archive",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 2,
+       "status": "pending",
+       "migrated": 0,
+       "skipped": 0,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Clients/Skewer",
+       "dest_path": "Clients/Skewer",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 5,
+       "status": "failed",
+       "migrated": 0,
+       "skipped": 0,
+       "failed": 5,
+       "failed_uids": []
+      }
+     ],
+     "started_at": "2027-01-04T09:58:00Z",
+     "elapsed_seconds": 130,
+     "last_log_entry": {
+      "timestamp": "09:59:58",
+      "sender": "ana@sizzlemedia.example",
+      "subject": "Round three is ready",
+      "status": "ok"
+     },
+     "rate_limit_remaining": null
+    }
+   ]
+  ]
+ },
+ "migration.page.done": {
+  "events": [
+   [
+    "migration-progress",
+    {
+     "source_email": "rowan@primecut.example",
+     "dest_email": "rowan.marshmarsh@post.example",
+     "total_emails": 71,
+     "migrated_emails": 53,
+     "skipped_emails": 6,
+     "failed_emails": 5,
+     "current_folder": null,
+     "folder_progress": "3/8",
+     "status": "completed",
+     "folders": [
+      {
+       "source_path": "INBOX",
+       "dest_path": "INBOX",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 56,
+       "status": "completed",
+       "migrated": 50,
+       "skipped": 6,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Sent",
+       "dest_path": "Sent",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 8,
+       "status": "in_progress",
+       "migrated": 3,
+       "skipped": 0,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Archive",
+       "dest_path": "Archive",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 2,
+       "status": "pending",
+       "migrated": 0,
+       "skipped": 0,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Clients/Skewer",
+       "dest_path": "Clients/Skewer",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 5,
+       "status": "failed",
+       "migrated": 0,
+       "skipped": 0,
+       "failed": 5,
+       "failed_uids": []
+      }
+     ],
+     "started_at": "2027-01-04T09:58:00Z",
+     "elapsed_seconds": 4500,
+     "last_log_entry": null,
+     "rate_limit_remaining": null
+    }
+   ]
+  ],
+  "settings": {
+   "migrationHistory": [
+    {
+     "id": "1",
+     "sourceEmail": "rowan@primecut.example",
+     "destEmail": "family@marsh.example",
+     "totalEmails": 120,
+     "migratedEmails": 118,
+     "skippedEmails": 2,
+     "failedEmails": 0,
+     "duration": 4500,
+     "status": "completed",
+     "completedAt": "2026-12-20T08:30:00.000Z",
+     "folderCount": 4
+    }
+   ]
+  }
+ },
+ "migration.page.found": {
+  "answers": {
+   "get_migration_state": {
+    "id": "m1",
+    "source_email": "rowan@primecut.example",
+    "dest_email": "rowan.marshmarsh@post.example",
+    "source_transport": "imap",
+    "dest_transport": "imap",
+    "source_account_json": "{}",
+    "dest_account_json": "{}",
+    "status": "paused",
+    "folder_mappings": [
+     {
+      "source_path": "INBOX",
+      "dest_path": "INBOX",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 56,
+      "status": "completed",
+      "migrated": 50,
+      "skipped": 6,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Sent",
+      "dest_path": "Sent",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 8,
+      "status": "in_progress",
+      "migrated": 3,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Archive",
+      "dest_path": "Archive",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 2,
+      "status": "pending",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Clients/Skewer",
+      "dest_path": "Clients/Skewer",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 5,
+      "status": "failed",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 5,
+      "failed_uids": []
+     }
+    ],
+    "total_emails": 71,
+    "migrated_emails": 53,
+    "skipped_emails": 6,
+    "failed_emails": 5,
+    "started_at": "2027-01-04T09:58:00Z",
+    "updated_at": "2027-01-04T10:00:00Z"
+   }
+  },
+  "settings": {
+   "incompleteMigration": {
+    "id": "m1",
+    "source_email": "rowan@primecut.example",
+    "dest_email": "rowan.marshmarsh@post.example",
+    "source_transport": "imap",
+    "dest_transport": "imap",
+    "source_account_json": "{}",
+    "dest_account_json": "{}",
+    "status": "paused",
+    "folder_mappings": [
+     {
+      "source_path": "INBOX",
+      "dest_path": "INBOX",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 56,
+      "status": "completed",
+      "migrated": 50,
+      "skipped": 6,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Sent",
+      "dest_path": "Sent",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 8,
+      "status": "in_progress",
+      "migrated": 3,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Archive",
+      "dest_path": "Archive",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 2,
+      "status": "pending",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Clients/Skewer",
+      "dest_path": "Clients/Skewer",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 5,
+      "status": "failed",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 5,
+      "failed_uids": []
+     }
+    ],
+    "total_emails": 71,
+    "migrated_emails": 53,
+    "skipped_emails": 6,
+    "failed_emails": 5,
+    "started_at": "2027-01-04T09:58:00Z",
+    "updated_at": "2027-01-04T10:00:00Z"
+   }
+  }
+ },
+ "tray.migration.running": {
+  "events": [
+   [
+    "migration-progress",
+    {
+     "source_email": "rowan@primecut.example",
+     "dest_email": "rowan.marshmarsh@post.example",
+     "total_emails": 71,
+     "migrated_emails": 53,
+     "skipped_emails": 6,
+     "failed_emails": 5,
+     "current_folder": "Sent",
+     "folder_progress": "3/8",
+     "status": "running",
+     "folders": [
+      {
+       "source_path": "INBOX",
+       "dest_path": "INBOX",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 56,
+       "status": "completed",
+       "migrated": 50,
+       "skipped": 6,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Sent",
+       "dest_path": "Sent",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 8,
+       "status": "in_progress",
+       "migrated": 3,
+       "skipped": 0,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Archive",
+       "dest_path": "Archive",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 2,
+       "status": "pending",
+       "migrated": 0,
+       "skipped": 0,
+       "failed": 0,
+       "failed_uids": []
+      },
+      {
+       "source_path": "Clients/Skewer",
+       "dest_path": "Clients/Skewer",
+       "source_special_use": null,
+       "dest_folder_id": null,
+       "email_count": 5,
+       "status": "failed",
+       "migrated": 0,
+       "skipped": 0,
+       "failed": 5,
+       "failed_uids": []
+      }
+     ],
+     "started_at": "2027-01-04T09:58:00Z",
+     "elapsed_seconds": 130,
+     "last_log_entry": {
+      "timestamp": "09:59:58",
+      "sender": "ana@sizzlemedia.example",
+      "subject": "Round three is ready",
+      "status": "ok"
+     },
+     "rate_limit_remaining": null
+    }
+   ]
+  ]
+ },
+ "tray.migration.found": {
+  "answers": {
+   "get_migration_state": {
+    "id": "m1",
+    "source_email": "rowan@primecut.example",
+    "dest_email": "rowan.marshmarsh@post.example",
+    "source_transport": "imap",
+    "dest_transport": "imap",
+    "source_account_json": "{}",
+    "dest_account_json": "{}",
+    "status": "paused",
+    "folder_mappings": [
+     {
+      "source_path": "INBOX",
+      "dest_path": "INBOX",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 56,
+      "status": "completed",
+      "migrated": 50,
+      "skipped": 6,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Sent",
+      "dest_path": "Sent",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 8,
+      "status": "in_progress",
+      "migrated": 3,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Archive",
+      "dest_path": "Archive",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 2,
+      "status": "pending",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Clients/Skewer",
+      "dest_path": "Clients/Skewer",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 5,
+      "status": "failed",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 5,
+      "failed_uids": []
+     }
+    ],
+    "total_emails": 71,
+    "migrated_emails": 53,
+    "skipped_emails": 6,
+    "failed_emails": 5,
+    "started_at": "2027-01-04T09:58:00Z",
+    "updated_at": "2027-01-04T10:00:00Z"
+   }
+  },
+  "settings": {
+   "incompleteMigration": {
+    "id": "m1",
+    "source_email": "rowan@primecut.example",
+    "dest_email": "rowan.marshmarsh@post.example",
+    "source_transport": "imap",
+    "dest_transport": "imap",
+    "source_account_json": "{}",
+    "dest_account_json": "{}",
+    "status": "paused",
+    "folder_mappings": [
+     {
+      "source_path": "INBOX",
+      "dest_path": "INBOX",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 56,
+      "status": "completed",
+      "migrated": 50,
+      "skipped": 6,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Sent",
+      "dest_path": "Sent",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 8,
+      "status": "in_progress",
+      "migrated": 3,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Archive",
+      "dest_path": "Archive",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 2,
+      "status": "pending",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Clients/Skewer",
+      "dest_path": "Clients/Skewer",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 5,
+      "status": "failed",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 5,
+      "failed_uids": []
+     }
+    ],
+    "total_emails": 71,
+    "migrated_emails": 53,
+    "skipped_emails": 6,
+    "failed_emails": 5,
+    "started_at": "2027-01-04T09:58:00Z",
+    "updated_at": "2027-01-04T10:00:00Z"
+   }
+  }
+ },
+ "tray.migration.discard": {
+  "answers": {
+   "get_migration_state": {
+    "id": "m1",
+    "source_email": "rowan@primecut.example",
+    "dest_email": "rowan.marshmarsh@post.example",
+    "source_transport": "imap",
+    "dest_transport": "imap",
+    "source_account_json": "{}",
+    "dest_account_json": "{}",
+    "status": "paused",
+    "folder_mappings": [
+     {
+      "source_path": "INBOX",
+      "dest_path": "INBOX",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 56,
+      "status": "completed",
+      "migrated": 50,
+      "skipped": 6,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Sent",
+      "dest_path": "Sent",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 8,
+      "status": "in_progress",
+      "migrated": 3,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Archive",
+      "dest_path": "Archive",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 2,
+      "status": "pending",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Clients/Skewer",
+      "dest_path": "Clients/Skewer",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 5,
+      "status": "failed",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 5,
+      "failed_uids": []
+     }
+    ],
+    "total_emails": 71,
+    "migrated_emails": 53,
+    "skipped_emails": 6,
+    "failed_emails": 5,
+    "started_at": "2027-01-04T09:58:00Z",
+    "updated_at": "2027-01-04T10:00:00Z"
+   }
+  },
+  "settings": {
+   "incompleteMigration": {
+    "id": "m1",
+    "source_email": "rowan@primecut.example",
+    "dest_email": "rowan.marshmarsh@post.example",
+    "source_transport": "imap",
+    "dest_transport": "imap",
+    "source_account_json": "{}",
+    "dest_account_json": "{}",
+    "status": "paused",
+    "folder_mappings": [
+     {
+      "source_path": "INBOX",
+      "dest_path": "INBOX",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 56,
+      "status": "completed",
+      "migrated": 50,
+      "skipped": 6,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Sent",
+      "dest_path": "Sent",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 8,
+      "status": "in_progress",
+      "migrated": 3,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Archive",
+      "dest_path": "Archive",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 2,
+      "status": "pending",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 0,
+      "failed_uids": []
+     },
+     {
+      "source_path": "Clients/Skewer",
+      "dest_path": "Clients/Skewer",
+      "source_special_use": null,
+      "dest_folder_id": null,
+      "email_count": 5,
+      "status": "failed",
+      "migrated": 0,
+      "skipped": 0,
+      "failed": 5,
+      "failed_uids": []
+     }
+    ],
+    "total_emails": 71,
+    "migrated_emails": 53,
+    "skipped_emails": 6,
+    "failed_emails": 5,
+    "started_at": "2027-01-04T09:58:00Z",
+    "updated_at": "2027-01-04T10:00:00Z"
+   }
+  }
+ },
+ "restore.server.running": {
+  "events": [
+   [
+    "restore-progress",
+    {
+     "account_id": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "email": "rowan@primecut.example",
+     "total_emails": 74,
+     "uploaded_emails": 31,
+     "skipped_emails": 4,
+     "failed_emails": 1,
+     "current_folder": "Sent",
+     "folder_progress": "3/8",
+     "status": "running"
+    }
+   ]
+  ]
+ },
+ "tray.restore.running": {
+  "events": [
+   [
+    "restore-progress",
+    {
+     "account_id": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "email": "rowan@primecut.example",
+     "total_emails": 74,
+     "uploaded_emails": 31,
+     "skipped_emails": 4,
+     "failed_emails": 1,
+     "current_folder": "Sent",
+     "folder_progress": "3/8",
+     "status": "running"
+    }
+   ]
+  ]
+ },
+ "tray.restore.failed": {
+  "events": [
+   [
+    "restore-progress",
+    {
+     "account_id": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "email": "rowan@primecut.example",
+     "total_emails": 74,
+     "uploaded_emails": 31,
+     "skipped_emails": 4,
+     "failed_emails": 1,
+     "current_folder": null,
+     "folder_progress": null,
+     "status": "failed"
+    }
+   ]
+  ]
+ },
+ "restore.server.ask": {
+  "settings": {
+   "restoreDetected": {
+    "accountId": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+    "account": {
+     "id": "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001",
+     "email": "rowan@primecut.example"
+    },
+    "folders": [
+     {
+      "mailbox": "INBOX",
+      "localCount": 56
+     },
+     {
+      "mailbox": "Sent",
+      "localCount": 8
+     },
+     {
+      "mailbox": "Archive",
+      "localCount": 2
+     }
+    ]
+   }
+  },
+  "answers": {
+   "count_local_folder": {
+    "INBOX": 56,
+    "Sent": 8,
+    "Archive": 2
+   }
+  }
+ },
+ "migration.folders.rest": {
+  "later": [
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "INBOX",
+     "count": 70,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Sent",
+     "count": 12,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Drafts",
+     "count": 0,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Archive",
+     "count": 0,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Trash",
+     "count": 0,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Clients",
+     "count": 0,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Clients/Skewer",
+     "count": 5,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Clients/Tenderloin",
+     "count": 3,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Suppliers",
+     "count": 2,
+     "counting": false
+    }
+   ]
+  ]
+ },
+ "migration.review.rest": {
+  "later": [
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "INBOX",
+     "count": 70,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Sent",
+     "count": 12,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Drafts",
+     "count": 0,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Archive",
+     "count": 0,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Trash",
+     "count": 0,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Clients",
+     "count": 0,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Clients/Skewer",
+     "count": 5,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Clients/Tenderloin",
+     "count": 3,
+     "counting": false
+    }
+   ],
+   [
+    "migration-folder-count",
+    {
+     "folder_path": "Suppliers",
+     "count": 2,
+     "counting": false
+    }
+   ]
+  ]
+ }
+}

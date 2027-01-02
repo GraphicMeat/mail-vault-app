@@ -1,0 +1,175 @@
+/// What the settings pages of this package are made of: today's `SettingsForm.jsx` and `settings-editors.css`.
+namespace people
+
+/// How much room a card's inside has on the page.
+pub fn inside(d: frame.Desk) -> f32 { page_width(d) - 42.0 }
+
+/// A page of settings: it scrolls as one.
+pub fn settings_page<M>(mut v: ui.View<M>, d: frame.Desk, name: str, under: f32, body: |mut ui.View<M>| -> ()) {
+    v.scroll("scroll", fill_box()) { mut v =>
+        v.col("page", ui.Box { w: looks.pt(page_width(d) + 56.0), gap: 20.0, pad: ui.Insets { left: 28.0, right: 28.0, top: 28.0, bottom: under } }) { mut v =>
+            v.describe_label(name)
+            body(mut v)
+        }
+    }
+}
+/// The ground of a part of a page.
+pub fn page_card<M>(mut v: ui.View<M>, c: looks.Colors, key: str, body: |mut ui.View<M>| -> ()) {
+    let face = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(21.0) })
+    v.col(key, ui.Box { w: .Fill, style: face }) { mut v => body(mut v) }
+}
+/// A card with a small heading and, under it, what it is for.
+pub fn page_part<M>(mut v: ui.View<M>, c: looks.Colors, key: str, title: str, help: str, body: |mut ui.View<M>| -> ()) {
+    let face = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(21.0) })
+    v.col(key, ui.Box { w: .Fill, style: face }) { mut v =>
+        controls.text_line(mut v, "title", title, c.ink, 14.0, 21.0, looks.BOLD)
+        v.describe_heading()
+        if help != "" {
+            gap(mut v, "over-help", 4.0)
+            // Today's 70 characters.
+            v.col("help", ui.Box { w: .Fill, max_w: 560.0 }) { mut v => controls.text_block(mut v, "text", help, c.muted, 12.0, 18.0, looks.REGULAR) }
+        }
+        gap(mut v, "under-head", 18.0)
+        body(mut v)
+    }
+}
+/// Small words that may take more lines, `line` apart.
+pub fn note<M>(mut v: ui.View<M>, d: frame.Desk, key: str, text: str, rgb: u32, line_h: f32 = 16.0, size: f32 = 12.0, weight: u8 = looks.REGULAR) { controls.text_block(mut v, key, text, rgb, size, whole(d, line_h), weight) }
+
+/// A row of an editor: its name and what it is for on the left, what is set on the right, a line above all but the first.
+pub fn field_row<M>(mut v: ui.View<M>, d: frame.Desk, key: str, label: str, help: str, first: bool, body: |mut ui.View<M>| -> ()) {
+    let c = d.c
+    if !first { rule(mut v, "$key-line", c) }
+    v.row(key, ui.Box { w: .Fill, gap: 18.0, pad: ui.Insets.xy(0.0, 12.0) }) { mut v =>
+        v.col("copy", ui.Box { w: looks.pt((inside(d) - 42.0) * 0.36), gap: 4.0 }) { mut v =>
+            controls.text_line(mut v, "label", label, c.ink, 12.0, 18.0, looks.SEMIBOLD)
+            if help != "" { note(mut v, d, "help", help, c.muted, 17.4) }
+        }
+        v.col("control", ui.Box { w: .Fill }) { mut v => body(mut v) }
+    }
+}
+/// A part that opens under its name, a line above it.
+pub fn fold<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, open: bool, move msg: M, body: |mut ui.View<M>| -> ()) {
+    gap(mut v, "$key-over", 10.0)
+    rule(mut v, "$key-line", c)
+    gap(mut v, "$key-pad", 12.0)
+    let low = v.style(ui.Style { pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: if std.os.macos() { 1.0 } else { 0.0 } } })
+    v.row(key, ui.Box { w: .Fill, h: looks.pt(25.0), gap: 5.0, align: .Center, style: low }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        v.describe(if open { ui.EXPANDED } else { 0 }, "")
+        looks.icon(mut v, "icon", if open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 14.0, c.ink)
+        controls.text_line(mut v, "label", label, c.ink, 16.0, 24.0, looks.REGULAR)
+    }
+    if open { v.col("$key-body", ui.Box { w: .Fill }) { mut v => body(mut v) } }
+}
+
+/// One of several was chosen: its place, and where the keyboard goes when it chose.
+@derive(Copy)
+pub struct Chosen { pub at: u64, pub focus: Option<ui.Id> }
+
+/// `controls.segmented` as wide as `w`: what its labels leave is shared among them, or each is as wide as the others with `even`. Arrows, Home and End choose.
+pub fn stretched<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, of: [str], at: u64, w: f32, send: |Chosen| -> M, even: bool = false) {
+    let n = of.len()
+    let each: Vec<f32> = []
+    let taken = 6.0 + 2.0 * (n - 1).to_f32()
+    for label in of { let own = wide(mut v, label, 13.0, looks.MEDIUM) + 18.0; each.push(own); taken += own }
+    let more = if even { 0.0 } else { std.num.max(0.0, w - taken) / n.to_f32() }
+    if even { for i in 0..n { each[i] = std.num.max(each[i], (w - 6.0 - 2.0 * (n - 1).to_f32()) / n.to_f32()) } }
+    let base = v.scope_id().child(key)
+    let face = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(3.0) })
+    v.row(key, ui.Box { w: looks.pt(w), h: looks.pt(34.0), gap: 2.0, style: face }) { mut v =>
+        v.describe_label(name)
+        for i in 0..n {
+            let on = i == at
+            let style = v.style(ui.Style {
+                radius: looks.CORNER_MENU_ITEM, border_w: if on { 1.0 } else { 0.0 }
+                border: if on { looks.paint(looks.mix(c.fill, 0xffffff, 30)) } else { .None }
+                bg: if on { looks.paint(c.fill) } else { .None }, hover_bg: looks.paint(if on { c.fill } else { c.hover })
+            })
+            v.row_ix(i, ui.Box { w: looks.pt(each[i] + more), h: looks.pt(28.0), align: .Center, justify: .Center, style }) { mut v =>
+                v.on_click(send(Chosen { at: i, focus: .None }))
+                v.describe_label(of[i])
+                v.describe_radio(on)
+                let keys: [(ui.KeyIn, u64); 6] = [(.Right, (i + 1) % n), (.Down, (i + 1) % n), (.Left, (i + n - 1) % n), (.Up, (i + n - 1) % n), (.Home, 0), (.End, n - 1)]
+                for (k, to) in keys { v.on_key(k, ui.Mods {}, send(Chosen { at: to, focus: .Some(base.index(to)) })) }
+                controls.text_line(mut v, "label", of[i], if on { 0xffffff } else { c.muted }, 13.0, 17.55, looks.MEDIUM)
+            }
+        }
+    }
+}
+/// `controls.field` whose hint is as dark as today's.
+pub fn hinted<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, hint: str, value: str, form: controls.Form, w: f32, send: |move str| -> M) {
+    v.stack(key, ui.Box { w: looks.pt(w), h: looks.pt(38.0) }) { mut v =>
+        controls.field(mut v, c, "field", name, "", value, form, send, controls.State { w })
+        if value == "" {
+            v.row("hint", ui.Box { w: .Fill, h: looks.pt(38.0), align: .Center, pad: ui.Insets.xy(11.0, 0.0) }) { mut v =>
+                v.decorative()
+                controls.text_line(mut v, "text", hint, c.muted, 13.0, 19.5, looks.REGULAR)
+            }
+        }
+    }
+}
+
+// ---- What an AI action is about to send ----
+
+/// Opens the question; `review` draws what stands in it.
+pub fn ask_review(mut d: frame.Desk, key: str) { d.dialog(layers.Dialog { key: key.clone(), title: d.words.t("ai.preview.title"), body: true }) }
+/// Where the text goes, whether it leaves this computer, and the text itself: today's `AiContextPreview`.
+pub fn review<M>(mut v: ui.View<M>, d: frame.Desk, text: str, busy: bool, move cancel: M, move send: M) {
+    let (c, w) = (d.c, d.words.clone())
+    let x = ai_settings(d)
+    let leaves = x.provider == "endpoint" && !on_device(x.url)
+    v.col("review", ui.Box { w: .Fill }) { mut v =>
+        controls.text_block(mut v, "to", w.tv("ai.preview.destination", [("destination", .Text(if x.provider == "endpoint" { x.url.clone() } else { w.t("ai.preview.destinationDevice") }))]), c.muted, 14.0, 20.0, looks.REGULAR)
+        gap(mut v, "one", 12.0)
+        if leaves { note(mut v, d, "leaves", w.t("ai.preview.leavesDevice"), c.warning); gap(mut v, "two", 12.0) }
+        let face = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.xy(13.0, 12.0) })
+        v.scroll("text", ui.Box { w: .Fill, max_h: 256.0, style: face }) { mut v => note(mut v, d, "words", text, c.ink, 16.0, 12.0, looks.MONO) }
+        // The fixed-width face brings a line 0.6 higher than the others on a Mac, twice here.
+        gap(mut v, "three", if std.os.macos() { 22.8 } else { 24.0 })
+        v.row("foot", ui.Box { w: .Fill, gap: 8.0, justify: .End }) { mut v =>
+            controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Secondary, size: .Sm }, move cancel)
+            controls.button(mut v, c, "send", w.t(if busy { "compose.sending" } else { "compose.send" }), controls.Button { size: .Sm, high: .Some(34.0), disabled: busy }, move send)
+        }
+    }
+}
+
+// ---- Fields of an editor ----
+
+/// A field `h` high; its text stands in the middle, or at the top where more lines would follow. The keyboard is on `key`.
+pub struct Look { pub h: f32 = 36.0, pub size: f32 = 13.0, pub x: f32 = 11.0, pub ground: Option<u32> = .None, pub top: bool = false, pub right: bool = false }
+pub fn editor_field<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, hint: str, value: str, w: f32, at: Look, send: |move str| -> M) {
+    let ink = looks.paint(if value == "" { if at.ground is .Some(_) { c.muted } else { HINT } } else { c.ink })
+    let bg = looks.paint(at.ground ?? c.bg)
+    let style = v.style(ui.Style {
+        color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink), bg, hover_bg: bg, pressed_bg: bg
+        radius: looks.CORNER, border_w: 1.0, border: looks.paint(c.line), pressed_border: looks.paint(c.accent)
+        pad: ui.Insets { left: at.x, right: at.x, top: 0.0, bottom: if at.top { at.h - 36.0 } else { 0.0 } }
+        font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: at.size, align: if at.right { .Right } else { .Left } }
+    })
+    v.field(key, hint, value, ui.FieldSpec { w: looks.pt(w), h: looks.pt(at.h), style }, send)
+    v.describe_label(name)
+}
+/// The closed face of a list that is searched in when it is open; 32 high, `hint` while nothing is chosen.
+pub fn closed_face<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, hint: str, chosen: str, open: |ui.Id| -> M) {
+    let msg = open(v.scope_id().child(key))
+    let bg = looks.paint(c.bg)
+    let style = v.style(ui.Style { radius: looks.CORNER, bg, hover_bg: bg, border_w: 1.0, border: looks.paint(c.line), pressed_border: looks.paint(c.accent), pad: ui.Insets { left: 9.0, right: 13.0, top: 0.0, bottom: 0.0 } })
+    v.row(key, ui.Box { w: .Fill, h: looks.pt(32.0), gap: 7.0, align: .Center, style }) { mut v =>
+        v.on_click(msg.clone())
+        v.on_key(.Down, ui.Mods {}, move msg)
+        v.describe_label(name)
+        v.describe(0, chosen)
+        controls.text_line(mut v, "chosen", if chosen == "" { hint } else { chosen }, if chosen == "" { HINT } else { c.ink }, 13.0, 19.5, looks.REGULAR, .Fill)
+        looks.icon(mut v, "icon", looks.ICON_CHEVRON_DOWN, 14.0, c.ink)
+    }
+}
+/// Opens a list that is searched in.
+pub fn search_menu(mut d: frame.Desk, key: str, name: str, at: ui.Id, of: [(str, str)], chosen: str) {
+    let choices: Vec<layers.Choice> = []
+    for (id, label) in of { choices.push(layers.Choice { id: id.clone(), label: label.clone() }) }
+    d.open("people:$key", name, .Node(at), .Combo { of: choices, chosen: chosen.clone(), none: d.words.t("common.noResults"), foot: .None })
+}
+/// A Mac's web view gives a line of text whole points, so what stands under it is as much higher: 19 for today's 19.6.
+fn whole(d: frame.Desk, line: f32) -> f32 { if d.mac { line.floor() } else { line } }

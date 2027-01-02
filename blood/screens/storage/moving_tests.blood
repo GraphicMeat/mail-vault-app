@@ -1,0 +1,105 @@
+/// What needs a window to show: the scroll, the keyboard leaving a field, the hand on the corner.
+namespace storage
+
+fn draw_shown(t: Drawn, mut v: ui.View<Msg>) {
+    // As the settings window holds a page: a place and nothing else.
+    if t.spot is .Page { .. } { v.stack("owner", ui.Box { w: looks.pt(852.0), h: .Fill }) { mut v => t.s.draw(mut v, t.d, t.spot, { move m => m }, { mut _v, _s => }) }; return }
+    t.s.draw(mut v, t.d, t.spot, { move m => m }, { mut _v, _s => })
+}
+/// Every letter is as wide as half its size, in one line.
+struct Plain {}
+fn Plain.box(t: Plain, font: ui.Font, len: u32) -> ui.engine.GlyphMetrics { ui.engine.GlyphMetrics { w: font.size_pt * 0.5 * len.to_f32(), h: if font.line_height > 0.0 { font.line_height } else { font.size_pt * 1.5 }, base: font.size_pt } }
+impl ui.engine.TextSystem for Plain {
+    fn line(t: Plain, font: ui.Font, _bytes: Vec<u8>, _at: u32, len: u32) -> ui.engine.GlyphMetrics { t.box(font, len) }
+    fn wrap(t: Plain, font: ui.Font, _bytes: Vec<u8>, _at: u32, len: u32, _width: f32) -> ui.engine.GlyphMetrics { t.box(font, len) }
+    fn empty(t: Plain, font: ui.Font) -> ui.engine.GlyphMetrics { t.box(font, 0) }
+}
+struct Drawn { s: State, d: frame.Desk, spot: frame.Spot }
+fn on_shown(mut t: Drawn, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { t.s.on(move m, mut t.d); cmds }
+struct Win { t: Drawn, w: ui.Scene<Msg>, sh: ui.Window }
+fn window(move s: State, move d: frame.Desk, move spot: frame.Spot) -> Win {
+    d.size = ui.Size { w: 1180.0, h: 700.0 }
+    let w = ui.Scene.open<Msg>(4096, 1180.0, 700.0)
+    w.prefer(.Instant)
+    let x = Win { t: Drawn { s: move s, d: move d, spot: move spot }, w: move w, sh: ui.Window.headless(.Light) }
+    x.frames()
+    x
+}
+fn Win.frames(mut x: Win) {
+    for _ in 0..4u64 {
+        x.w.now_ns += 400_000_000
+        x.swap(); x.t.s.settle(mut x.w, x.t.d); x.swap()
+        x.w.invalidate()
+        let _ = x.w.step_with(x.t, mut x.sh, Plain {}, draw_shown)
+    }
+}
+fn Win.swap(mut x: Win) { let old = move x.w.slab.v; x.w.slab.v = move x.w.draft; x.w.draft = move old }
+fn Win.input(mut x: Win, ev: ui.Input) { x.w.input_with(mut x.t, ev, draw_shown, on_shown); x.frames() }
+fn Win.at(x: Win, key: str) -> Option<ui.Rect> { if node_of(x.w, key) is .Some(id) { rect_of(x.w, id) } else { .None } }
+
+test "the bin draws the rows near the window only, and the same height as all of them" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Said(.PageShown { page: "storage", spot: "" }), mut d)
+        let rows = ""
+        for i in 0..2000u64 { rows = "$rows${if i > 0 { "," } else { "" }}{\"id\":\"d$i\",\"accountId\":\"a1\",\"deletedAt\":\"2027-01-04T10:00:00Z\",\"row\":{\"subject\":\"Mail $i\",\"from\":\"ben@example.com\",\"date\":\"2027-01-04T10:00:00Z\"}}" }
+        ok(mut s, mut d, "bin.list", "[$rows]")
+        let x = window(move s, move d, .Page { id: "storage" })
+        let .Some(all) = x.at("bin-rows") else { assert false; return }
+        assert all.h == 31.0 + 2000.0 * ROW_H
+        assert x.at("mail-d0") is .Some(_) && x.at("mail-d500") is .None
+        // Nothing is cut off in a row, and each is as high as it is taken for.
+        let .Some(one) = x.at("mail-d1") else { assert false; return }
+        let acts = (node_of(x.w, "mail-d1") ?? ui.key("")).child("acts")
+        let (.Some(top), .Some(end)) = (rect_of(x.w, acts.child("server")), rect_of(x.w, acts.child("now"))) else { assert false; return }
+        assert one.h == ROW_H - 1.0 && top.y == one.y + 6.0 && end.y + end.h == one.y + one.h - 6.0
+        assert x.w.eph.scroll_by(node_of(x.w, "page-scroll") ?? ui.key(""), all.y + 32.0 + 1000.0 * ROW_H, 999999.0, x.w.now_ns) || true
+        x.frames()
+        assert x.at("mail-d1000") is .Some(_) && x.at("mail-d0") is .None && !x.t.s.moving()
+    }
+}
+test "the card a page was opened for comes to the middle of the scroll" {
+    provide { std.sys.Host } {
+        for page in ["backup", "data-usage"] {
+            let d = desk_for_test()?
+            for i in 0..12u64 { d.accounts.push(frame.Account { id: "c$i", email: "c$i@example.com", name: "C$i" }) }
+            let s = State {}
+            s.hear(.Said(.PageShown { page: page.clone(), spot: if page == "backup" { "schedule:c6" } else { "c6" } }), mut d)
+            assert s.moving()
+            let x = window(move s, move d, .Page { id: page.clone() })
+            let .Some(r) = x.at(if page == "backup" { "account c6" } else { "account-c6" }) else { assert false; return }
+            assert (r.y + r.h / 2.0 - 350.0).abs() < 40.0 && !x.t.s.moving()
+        }
+    }
+}
+test "a limit is kept when its field loses the keyboard" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Said(.PageShown { page: "data-usage", spot: "" }), mut d)
+        let x = window(move s, move d, .Page { id: "data-usage" })
+        x.input(.Focus { id: node_of(x.w, "field") ?? ui.key("") })
+        x.t.s.on(.Usage(.Type { account: "a1", up: false, text: "5" }), mut x.t.d)
+        x.frames()
+        assert !has(at(x.t.d.pref("transferLimits"), "a1"), "dailyDownLimitBytes")
+        x.input(.Key { key: .Tab })
+        assert num_of(at(x.t.d.pref("transferLimits"), "a1"), "dailyDownLimitBytes") == 5242880.0
+    }
+}
+test "the small job goes up with the corner, by the hand and by the arrows" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.take_frame(frame_of(5, "running", false), mut d)
+        assert s.abd.layer == "storage:abd-pill"
+        let x = window(move s, move d, .Toast { key: "storage:abd-pill" })
+        let .Some(low) = x.at("abd-pill") else { assert false; return }
+        x.t.s.on(.Abd(.Lift { by: 0.1 }), mut x.t.d)
+        x.frames()
+        let .Some(up) = x.at("abd-pill") else { assert false; return }
+        assert (low.y - up.y - 70.0).abs() < 0.5
+        x.t.s.on(.Abd(.Lift { by: -3.0 }), mut x.t.d)
+        assert x.t.d.number("bubblesLift", 1.0) == 0.0
+    }
+}

@@ -1,0 +1,143 @@
+/// The scrolling parts: a thumb floats over them while the pointer is there or they move, and the account that is picked
+/// stays under the pointer when folders above it close.
+namespace sidebar
+
+const THUMB_LEAST: f32 = 24.0
+/// How long the thumb stays after the last move.
+const THUMB_STAYS: u64 = 800_000_000
+/// The scrolling parts there can be, by their key inside the column.
+const PANES: [str; 5] = ["places", "own-folders", "edit", "nav-accounts", "nav-folders"]
+
+/// Where a scrolling part stands, as it was last drawn.
+@derive(Copy, Eq, Show)
+pub struct Bar { pub view: f32, pub content: f32, pub top: f32 }
+
+/// The thumb's top and height, `.None` when all of it is in sight.
+pub fn Bar.thumb(b: Bar) -> Option<(f32, f32)> {
+    if b.view <= 0.0 || b.content <= b.view + 1.0 { return .None }
+    let high = std.num.min(b.view, std.num.max(THUMB_LEAST, (b.view * b.view / b.content).round()))
+    let part = std.num.min(1.0, std.num.max(0.0, b.top / (b.content - b.view)))
+    .Some((((b.view - high) * part).round(), high))
+}
+/// How far the content goes when the thumb is dragged `by`.
+pub fn Bar.dragged(b: Bar, by: f32) -> f32 {
+    let .Some((_, high)) = b.thumb() else { return 0.0 }
+    by * (b.content - b.view) / std.num.max(1.0, b.view - high)
+}
+
+/// What the scrolling parts remember between two draws.
+pub struct Bars {
+    pub of: Map<str, Bar> = Map.new()
+    /// The thumb under the finger, and where the content stood when it was taken.
+    pub held: Option<(str, f32)> = .None
+    wanted: Option<(str, f32)> = .None
+    moved_at: u64 = 0
+    /// The one that moved last shows its thumb for a moment.
+    pub moving: str = ""
+    column: ui.Id = ui.Id.none()
+    /// Where each account's row was drawn.
+    rows: Map<str, f32> = Map.new()
+    /// The picked row, where it stood, and how many draws it may still jump.
+    anchor: Option<(str, f32)> = .None
+    patience: u64 = 0
+}
+
+/// A part that scrolls, `w` wide.
+pub fn pane(s: State, mut v: ui.View<Msg>, c: looks.Colors, key: str, w: f32, high: ui.Sizing, body: |mut ui.View<Msg>| -> ()) {
+    let near = v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: pt(w), h: high }) { mut v =>
+        v.scroll("all", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("body", ui.Box { w: pt(w), h: .Hug }) { mut v => body(mut v) } }
+        let held = if s.bars.held is .Some((of, _)) { of == key } else { false }
+        if !(near || held || s.bars.moving == key) { return }
+        let .Some(bar) = s.bars.of.lookup(key) else { return }
+        let .Some((top, size)) = bar.thumb() else { return }
+        let wide: f32 = if held { 8.0 } else { 6.0 }
+        v.col("thumb", spot(w - 2.0 - wide, top, wide, size)) { mut v =>
+            let style = v.style(ui.Style { radius: 3.0, bg: looks.paint(looks.mix(c.surface, c.ink, if held { 48 } else { 32 })), hover_bg: looks.paint(looks.mix(c.surface, c.ink, 48)), animate: true, fade_enter: true, fade_exit: true })
+            v.rect("b", ui.Box { w: pt(wide), h: pt(size), style })
+            v.decorative()
+            let of = key.clone()
+            v.on_drag { e => match e.kind { .Move => .Some(.Thumb { key: of.clone(), by: e.dy, done: false }), .End => .Some(.Thumb { key: of.clone(), by: e.dy, done: true }), _ => .None } }
+        }
+    }
+}
+
+pub fn State.thumb(mut s: State, key: str, by: f32, done: bool) {
+    let .Some(bar) = s.bars.of.lookup(key) else { return }
+    let from = if s.bars.held is .Some((of, y)) { if of == key { y } else { bar.top } } else { bar.top }
+    s.bars.held = if done { .None } else { .Some((key.clone(), from)) }
+    s.bars.wanted = .Some((key.clone(), std.num.max(0.0, std.num.min(from + bar.dragged(by), bar.content - bar.view))))
+}
+
+/// Keeps the row of `account` where it is while the folders above it close.
+pub fn State.hold_row(mut s: State, account: str) {
+    if s.bars.rows.lookup(account) is .Some(y) { s.bars.anchor = .Some((account.clone(), y)); s.bars.patience = 3 }
+}
+
+fn place_of<M>(scene: ui.Scene<M>, id: ui.Id) -> Option<ui.Rect> {
+    if scene.slab.shown.find(id) is .Some(i) { .Some(scene.slab.shown.presented[i]) } else { .None }
+}
+
+/// Where the letters go in what was just opened. What lies over the window takes the keyboard itself, so the field asks
+/// for it a moment later, by the place where it was drawn.
+pub fn State.type_in(mut s: State, mut d: frame.Desk, key: str) {
+    s.typing_wanted = key.clone()
+    s.typing = .none()
+    d.after(.Sidebar, "typing", 40)
+}
+priv fn State.seek_typing<M>(mut s: State, scene: ui.Scene<M>) {
+    if s.typing_wanted.is_empty() { return }
+    for id in scene.slab.shown.id {
+        for tail in ["it", "in"] {
+            let at = if tail == "it" { id.child(s.typing_wanted).child("it") } else { id.child(s.typing_wanted).child("in").child("it") }
+            if scene.slab.shown.find(at) is .Some(_) { s.typing = at; s.typing_wanted = ""; return }
+        }
+    }
+}
+
+/// Reads where things were drawn and moves what was asked to move.
+pub fn State.settle_bars<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) {
+    let now = scene.now_ns
+    s.seek_typing(scene)
+    if scene.slab.shown.find(s.bars.column) is .None {
+        s.bars.column = .none()
+        for id in scene.slab.shown.id {
+            let at = id.child("sidebar-column")
+            if scene.slab.shown.find(at) is .Some(_) { s.bars.column = at; break }
+        }
+        if s.bars.column.is_none() { s.bars.of = Map.new(); return }
+    }
+    for key in PANES {
+        let all = s.bars.column.child(key).child("all")
+        let (.Some(view), .Some(body)) = (place_of(scene, all), place_of(scene, all.child("body"))) else { let _ = s.bars.of.remove(key); continue }
+        let bar = Bar { view: view.h, content: body.h, top: scene.eph.scroll_of(all) }
+        if s.bars.wanted is .Some((of, y)) {
+            if of == key { let _ = scene.eph.scroll_by(all, y - bar.top, std.num.max(0.0, bar.content - bar.view), now); bar.top = y; s.bars.wanted = .None }
+        }
+        if s.bars.anchor is .Some((account, y)) {
+            if key == "places" {
+                if account_at(d, account) is .Some(i) {
+                    if place_of(scene, all.child("body").child("account").index(i)) is .Some(r) {
+                        s.bars.patience -= std.num.min(1, s.bars.patience)
+                        let by = r.y - y
+                        if by != 0.0 { let _ = scene.eph.scroll_by(all, by, std.num.max(0.0, bar.content - bar.view), now); s.bars.patience = 0 }
+                    } else { s.bars.patience = 0 }
+                } else { s.bars.patience = 0 }
+                if s.bars.patience == 0 { s.bars.anchor = .None }
+            }
+        }
+        let had = s.bars.of.lookup(key)
+        if had == .Some(bar) { continue }
+        if had is .Some(old) { if old.top != bar.top { s.bars.moving = key.clone(); s.bars.moved_at = now } }
+        s.bars.of.insert(key.clone(), bar)
+        scene.invalidate()
+    }
+    if !s.bars.moving.is_empty() && now - s.bars.moved_at > THUMB_STAYS { s.bars.moving = ""; scene.invalidate() }
+    if s.bars.anchor is .None && layout(d).folders == "nested" {
+        let body = s.bars.column.child("places").child("all").child("body")
+        for i in 0..d.accounts.len() { if place_of(scene, body.child("account").index(i)) is .Some(r) { s.bars.rows.insert(d.accounts[i].id.clone(), r.y) } }
+    }
+}
+/// A part of the column, by its key there.
+pub fn Bars.at(b: Bars, key: str) -> ui.Id { b.column.child(key) }
+pub fn Bars.busy(b: Bars) -> bool { !b.moving.is_empty() || b.anchor is .Some(_) || b.wanted is .Some(_) }

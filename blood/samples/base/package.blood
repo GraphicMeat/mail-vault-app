@@ -1,0 +1,18 @@
+/// One window with all the base packages draw, to look at.
+Package {
+    name: "basesample"
+    version: "0.1.0"
+    entry: "basesample.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "looks", source: .Path { path: "../../packages/looks" } }
+        Dep { name: "motions", source: .Path { path: "../../packages/motions" } }
+        Dep { name: "controls", source: .Path { path: "../../packages/controls" } }
+        Dep { name: "layers", source: .Path { path: "../../packages/layers" } }
+        Dep { name: "words", source: .Path { path: "../../packages/words" }, caps: [.Env, .Fs, .Process] }
+        Dep { name: "macparts", source: .Path { path: "../../packages/macparts" }, allow_ffi: true }
+        Dep { name: "motioncards", source: .Path { path: "../motioncards" } }
+    ]
+}

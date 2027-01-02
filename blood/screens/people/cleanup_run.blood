@@ -1,0 +1,187 @@
+/// Deleting and archiving what was picked on the Cleanup page, and looking at one mail there.
+///
+/// The daemon does it as one run with a number. A start whose answer is lost is looked up by that number, never sent
+/// again; one the daemon never saw is fenced off, so that it can't begin later. Today's `BulkOperationManager.js`.
+namespace people
+
+pub struct Bulk { pub id: str, pub kind: str, pub total: u64, pub done: u64 = 0, pub phase: str, pub part: bool = false, lost: u64 = 0 }
+
+/// What the run does now, in words.
+pub fn phase_words(d: frame.Desk, phase: str) -> str {
+    let key = match phase { "archive" => "downloading", "verify" => "verifying", "copy" => "backingUp", "delete" => "deleting", "vault" => "removingVault", "backup" => "clearingBackup", _ => "" }
+    if key == "" { d.words.t("common.processing") } else { d.words.t("bulk.progress.$key") }
+}
+fn Cleanup.prove(mut s: Cleanup, mut d: frame.Desk, kind: str) {
+    let picked = s.selected(d)
+    if s.busy() || picked.len() == 0 { return }
+    let uids: Vec<str> = []
+    s.asked = []
+    for i in picked { if s.letters[i].uid != 0 { uids.push("${s.letters[i].uid}"); s.asked.push(s.letters[i].id.clone()) } }
+    if uids.len() == 0 { return }
+    s.proving = kind.clone()
+    s.said = ""
+    s.runs += 1
+    s.call(mut d, "prove.${s.runs}", client.Method.LOAD_EMAIL_CACHE_BY_UIDS, obj([("accountId", j(s.account)), ("mailbox", j(cleanup_mailbox(d))), ("uids", "[${std.text.join(uids, ",")}]")]))
+}
+/// Only what is still the same message under its uid is touched.
+fn Cleanup.proven(mut s: Cleanup, mut d: frame.Desk, result: Result<str, client.CallError>) {
+    let kind = std.mem.replace(mut s.proving, "")
+    let asked = std.mem.replace(mut s.asked, [])
+    if kind == "" { return }
+    let text = match result { .Ok(x) => x.clone(), .Err(e) => { s.said = err_text(d, e); return } }
+    let headers = std.json.Value.parse(text) catch { _ => { s.said = d.words.t("errors.daemonUnavailable"); return } }
+    let mailbox = cleanup_mailbox(d)
+    let (keys, hints): (Vec<str>, Vec<str>) = ([], [])
+    for id in asked {
+        let .Some(i) = s.find(id) else { continue }
+        let uid = s.letters[i].uid
+        for k in 0..headers.len() {
+            let h = headers.at(k) ?? .Null
+            let mine = text_of(h, "messageId")
+            if (h.get("uid") ?? .Null).as_u64() != .Some(uid) || message_id(mine) == "" || message_id(mine) != message_id(id) || s.letters[i].mailbox != mailbox { continue }
+            keys.push("$uid")
+            hints.push(hint_of(h, s.account, mailbox, uid, mine))
+            break
+        }
+    }
+    if keys.len() == 0 { s.said = d.words.t("errors.bulkIdentityUncertain"); return }
+    s.runs += 1
+    let run = Bulk { id: "cleanup-${d.now.at}-${s.runs}", kind: kind.clone(), total: keys.len(), phase: if kind == "delete" { "delete" } else { "archive" }, part: keys.len() < asked.len() }
+    let scope = obj([("accountId", j(s.account)), ("mailbox", j(mailbox)), ("spans", "false"), ("keys", "[${std.text.join(keys, ",")}]"), ("targetHints", "[${std.text.join(hints, ",")}]")])
+    s.call(mut d, "bulk.${run.id}", client.Method.BULK_START, obj([("operationId", j(run.id)), ("attemptId", j("${run.id}-1")), ("type", j(kind)), ("scope", scope)]))
+    s.run = .Some(move run)
+    if !s.seen { d.after(.People, "clean.poll", POLL_MS) }
+}
+fn word_or_null(h: std.json.Value, key: str) -> str { let x = text_of(h, key); if x == "" { "null" } else { j(x) } }
+/// Today's `captureSelectionSnapshot`: what the daemon proves the message by.
+fn hint_of(h: std.json.Value, account: str, mailbox: str, uid: u64, id: str) -> str {
+    let n = h.get("nativeIdentity") ?? .Null
+    let native = if text_of(n, "accountId") == account && text_of(n, "mailbox") == mailbox && text_of(n, "originHash") != "" { n.encode() } else { "null" }
+    let pending = if native == "null" && ((h.get("identityPending") ?? .Null).as_bool() ?? false) { ",\"identityPending\":true" } else { "" }
+    "{\"accountId\":${j(account)},\"mailbox\":${j(mailbox)},\"uid\":$uid,\"nativeIdentity\":$native,\"messageIdPresent\":true,\"messageId\":${j(id)},\"graphId\":${word_or_null(h, "_graphId")},\"jmapId\":${word_or_null(h, "_jmapId")},\"localIdentity\":{\"source\":${word_or_null(h, "source")},\"staged\":false}$pending}"
+}
+/// `tag`: the run's number, and for a look at it `?` behind it.
+fn Cleanup.bulk_answer(mut s: Cleanup, mut d: frame.Desk, tag: str, result: Result<str, client.CallError>) {
+    let .Some(run) = s.run else { return }
+    if tag == run.id {
+        match result {
+            .Ok(text) => s.bulk_at(mut d, std.json.Value.parse(text) ?? .Null, false)
+            .Err(.Refused { message, .. }) => s.bulk_over(mut d, d.words.t(message))
+            // It may have begun: only the daemon knows, and it is asked in `bulk_look`.
+            .Err(_) => s.run = .Some(Bulk { lost: 1, ..run.clone() })
+        }
+        return
+    }
+    if tag != "${run.id}?" { return }
+    let .Ok(text) = result else { return }
+    let v = std.json.Value.parse(text) ?? .Null
+    if text_of(v.get("active") ?? .Null, "id") == run.id { s.bulk_at(mut d, v.get("active") ?? .Null, false); return }
+    let admission = v.get("admission") ?? .Null
+    let pending = v.get("pending") ?? .Null
+    match if text_of(admission, "operationId") == run.id { text_of(admission, "state") } else { "" } {
+        "done" => if text_of(pending, "id") == run.id { s.bulk_at(mut d, pending, true) } else { s.bulk_over(mut d, "") }
+        "running" => {}
+        "fenced" => s.bulk_over(mut d, d.words.t("errors.daemonUnavailable"))
+        "rejected" => s.bulk_over(mut d, d.words.t("errors.bulkStale"))
+        // The daemon never saw it, or still decides: from the next question on it may not begin.
+        _ => s.run = .Some(Bulk { lost: run.lost + 1, ..run.clone() })
+    }
+}
+fn Cleanup.bulk_look(mut s: Cleanup, mut d: frame.Desk) {
+    let .Some(run) = s.run else { return }
+    let fence = if run.lost > 1 { ",\"fenceUnstarted\":true" } else { "" }
+    s.call(mut d, "bulk.${run.id}?", client.Method.BULK_STATUS, "{\"operationId\":${j(run.id)},\"attemptId\":${j("${run.id}-1")}$fence}")
+}
+/// The event `bulk-progress`.
+pub fn Cleanup.bulk_event(mut s: Cleanup, mut d: frame.Desk, payload: str) {
+    let .Some(run) = s.run else { return }
+    let v = std.json.Value.parse(payload) ?? .Null
+    let op = v.get("operation") ?? .Null
+    if text_of(op, "id") == run.id { s.bulk_at(mut d, op, (v.get("finished") ?? .Null).as_bool() ?? false) }
+}
+fn Cleanup.bulk_at(mut s: Cleanup, mut d: frame.Desk, op: std.json.Value, over: bool) {
+    let status = text_of(op, "status")
+    if s.run is .Some(r) {
+        let phase = text_of(op, "currentPhase")
+        s.run = .Some(Bulk { lost: 0, done: (op.get("completed") ?? .Null).as_u64() ?? r.done, total: std.num.max((op.get("total") ?? .Null).as_u64() ?? 0, r.total), phase: if phase == "" { r.phase.clone() } else { phase }, ..r.clone() })
+    }
+    if status == "error" { let why = text_of(op, "lastError"); s.bulk_over(mut d, d.words.t(if why == "" { "errors.bulkOperationFailed" } else { why })) }
+    else if status == "complete" || status == "cancelled" || over { s.bulk_over(mut d, "") }
+}
+/// `why`: nothing or not everything was done; what was picked stays for another try.
+fn Cleanup.bulk_over(mut s: Cleanup, mut d: frame.Desk, why: str) {
+    let .Some(run) = std.mem.replace(mut s.run, .None) else { return }
+    s.said = why.clone()
+    if why == "" {
+        if run.part { s.said = d.words.t("errors.bulkIdentityUncertain") }
+        s.picked = std.Map.new()
+    }
+    d.say(.Refresh { account: s.account.clone() })
+    s.load(mut d)
+}
+
+// ---- One mail on the page ----
+
+fn preview_slot() -> u32 { frame.Who.People.slots() }
+
+fn Cleanup.open_mail(mut s: Cleanup, mut d: frame.Desk, id: str) {
+    let .Some(i) = s.find(id) else { return }
+    s.close_mail(mut d)
+    s.turn += 1
+    let uid = s.letters[i].uid
+    s.open = .Some(Opened { id: id.clone(), reading: uid != 0 })
+    if uid != 0 { s.call(mut d, "mail.${s.turn}", client.Method.MAILDIR_READ_LIGHT, obj([("accountId", j(s.account)), ("mailbox", j(s.letters[i].mailbox)), ("uid", "$uid")])) }
+}
+fn Cleanup.close_mail(mut s: Cleanup, mut d: frame.Desk) {
+    if s.open is .Some(o) { if o.html != "" { d.web(.Close { slot: preview_slot() }) } }
+    s.open = .None
+}
+/// First the copy on this device, then the server's. `n` is the turn, with `+` once the server was asked.
+fn Cleanup.mail_answer(mut s: Cleanup, mut d: frame.Desk, n: str, result: Result<str, client.CallError>) {
+    let .Some(o) = s.open else { return }
+    if n != "${s.turn}" && n != "${s.turn}+" { return }
+    let v = match result { .Ok(text) => std.json.Value.parse(text) ?? .Null, .Err(_) => std.json.Value.Null }
+    if !v.is_object() && n == "${s.turn}" {
+        let .Some(i) = s.find(o.id) else { return }
+        s.call(mut d, "mail.${s.turn}+", client.Method.IMAP_GET_EMAIL_LIGHT, obj([("account", d.login(s.account)), ("accountId", j(s.account)), ("background", "false"), ("mailbox", j(s.letters[i].mailbox)), ("uid", "${s.letters[i].uid}")]))
+        return
+    }
+    let mail = if (v.get("email") ?? .Null).is_object() { v.get("email") ?? .Null } else { v.clone() }
+    let read = Opened { id: o.id.clone(), reading: false }
+    if result is .Err(e) { read.why = err_text(d, e) }
+    else {
+        read.from = person_of(mail.get("from") ?? .Null)
+        let to = mail.get("to") ?? .Null
+        let all: Vec<str> = []
+        for k in 0..to.len() { all.push(person_of(to.at(k) ?? .Null)) }
+        read.to = std.text.join(all, ", ")
+        read.date = text_of(mail, "date")
+        read.text = if text_of(mail, "text") != "" { text_of(mail, "text") } else { text_of(mail, "textBody") }
+        read.html = text_of(mail, "html")
+        let files = mail.get("attachments") ?? .Null
+        for k in 0..files.len() {
+            let f = files.at(k) ?? .Null
+            if text_of(f, "contentId") == "" || !read.html.contains("cid:${text_of(f, "contentId")}") { read.files.push(text_of(f, "filename")) }
+        }
+        if read.html != "" {
+            d.web(.Open { slot: preview_slot(), flags: 0, w: page_width(d) + 56.0 + d.bar(), h: list_high(d), ground: 0xffffff })
+            d.web(.Load { slot: preview_slot(), html: preview_page(read.html) })
+        }
+    }
+    s.open = .Some(move read)
+}
+fn person_of(p: std.json.Value) -> str {
+    if p.as_str() is .Some(x) { return x.clone() }
+    let (name, address) = (text_of(p, "name"), text_of(p, "address"))
+    if name == "" { address } else if address == "" { name } else { "$name <$address>" }
+}
+/// Nothing in it may run or call home: the page's own policy forbids all but its styles and pictures it brings along.
+pub fn preview_page(html: str) -> str {
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><style>html{color-scheme:light}body{margin:16px;font:14px/1.6 -apple-system,system-ui,sans-serif;background:#ffffff;color:#1a1a1a;overflow-wrap:anywhere}img{max-width:100%}</style></head><body>$html</body></html>"
+}
+/// Only a click goes anywhere; a page whose process died shows the plain text.
+pub fn Cleanup.web(mut s: Cleanup, mut d: frame.Desk, text: str) {
+    let v = std.json.Value.parse(text) ?? .Null
+    if text_of(v, "kind") == "link" && ((v.get("click") ?? .Null).as_bool() ?? false) { d.orders.push(.Link { url: text_of(v, "url") }) }
+    if text_of(v, "kind") == "gone" { d.web(.Close { slot: preview_slot() }); if s.open is .Some(o) { s.open = .Some(Opened { html: "", ..o.clone() }) } }
+}

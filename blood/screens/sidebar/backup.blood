@@ -1,0 +1,71 @@
+/// The backup that runs now, in a line under the accounts. The daemon says what runs; Settings has the rest.
+namespace sidebar
+
+/// Whose backup runs, which run it is, how many folders are done, and how many accounts wait after it.
+@derive(Eq)
+pub struct Running { pub account: str, pub run: str, pub done: u64 = 0, pub total: u64 = 0, pub waiting: u64 = 0 }
+
+priv fn words_at(v: std.json.Value, key: str) -> str { ((v.get(key) ?? .Null).as_str() ?? "").clone() }
+priv fn number_at(v: std.json.Value, key: str) -> u64 { std.num.max(0.0f64, (v.get(key) ?? .Null).as_f64() ?? 0.0).to_u64() }
+
+/// The part of the folders that is done, 0 until their number is known.
+pub fn Running.part(r: Running) -> f32 { if r.total == 0 { 0.0 } else { std.num.min(1.0, r.done.to_f32() / r.total.to_f32()) } }
+
+/// The schedule as the daemon tells it: what runs, or waits for its folder to be opened, and who is in line.
+pub fn State.take_schedule(mut s: State, view: std.json.Value) {
+    let active = view.get("active") ?? .Null
+    if !active.is_object() { active = (view.get("pendingAccess") ?? .Null).at(0) ?? .Null }
+    if !active.is_object() { s.backup = .None; return }
+    let run = words_at(active, "executionId")
+    let now = if s.backup is .Some(old) { if old.run == run { old.clone() } else { Running { account: "", run: run.clone() } } } else { Running { account: "", run: run.clone() } }
+    now.account = words_at(active, "accountId")
+    let list = view.get("queue") ?? .Null
+    if list.is_array() {
+        now.waiting = 0
+        // One held at a download limit is paused, not in line.
+        for i in 0..list.len() { let hold = (list.at(i) ?? .Null).get("hold") ?? .Null; if hold == .Null || hold == .Bool(false) { now.waiting += 1 } }
+    }
+    s.backup = .Some(move now)
+}
+/// How far the run is. What belongs to another run changes nothing.
+pub fn State.take_backed_up(mut s: State, p: std.json.Value) {
+    let .Some(old) = s.backup else { return }
+    if words_at(p, "executionId") != old.run || words_at(p, "account_id") != old.account { return }
+    let now = old.clone()
+    now.total = number_at(p, "total_folders")
+    now.done = if (p.get("done_folders") ?? .Null) != .Null { number_at(p, "done_folders") } else { number_at(p, "completed_folders") }
+    s.backup = .Some(move now)
+}
+
+priv fn backing_up(d: frame.Desk, r: Running) -> str {
+    let email = if account_at(d, r.account) is .Some(i) { d.accounts[i].email.clone() } else { "" }
+    d.words.tv("sidebar.backingUp", [("activeBackup", .Text(hidden(d, email)))])
+}
+
+/// Under the accounts of the wide sidebar.
+pub fn draw_backup(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let .Some(r) = s.backup else { return }
+    let c = d.c
+    let text = backing_up(d, r)
+    let wide: f32 = 231.0 - 16.0 - 20.0
+    v.col("backup-now", ui.Box { h: .Hug, pad: ui.Insets { left: 12.0, top: 4.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+        let style = ground(mut v, c, false, 8.0)
+        v.row("hit", ui.Box { w: pt(231.0), h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets { left: 8.0, top: 6.0, right: 8.0, bottom: 6.0 }, style }) { mut v =>
+            v.describe_label(text)
+            v.on_click(.Backup { id: r.account.clone() })
+            controls.spinner(mut v, "i", text, 12.0, c.accent, d.calm)
+            v.col("words", ui.Box { w: pt(wide), h: .Hug }) { mut v =>
+                controls.text_line(mut v, "t", text, c.accent, 12.0, 16.0, looks.REGULAR, pt(wide))
+                if r.waiting > 0 { controls.text_block(mut v, "w", d.words.tv("settings.backup.status.waitingOthers", [("count", .Count(r.waiting.to_i64()))]), c.muted, 12.0, 16.0, looks.REGULAR) }
+                if r.total > 0 {
+                    v.stack("bar", ui.Box { w: pt(wide), h: pt(6.0) }) { mut v =>
+                        block(mut v, "all", 0.0, 4.0, wide, 2.0, c.line, 1.0)
+                        if r.part() > 0.0 { block(mut v, "done", 0.0, 4.0, wide * r.part(), 2.0, c.accent, 1.0) }
+                    }
+                }
+            }
+        }
+    }
+}
+/// What the rail's square says while a backup runs, or `.None`.
+pub fn State.backing_up(s: State, d: frame.Desk) -> Option<(str, str)> { if s.backup is .Some(r) { .Some((backing_up(d, r), r.account.clone())) } else { .None } }

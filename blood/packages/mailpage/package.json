@@ -1,0 +1,16 @@
+{
+  "name": "mailpage",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Turns an email's HTML into the page MailVault shows",
+  "main": "dist/mailpage.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/build.test.mjs && node test/page.check.mjs"
+  },
+  "devDependencies": {
+    "darkreader": "4.9.120",
+    "esbuild": "0.25.12"
+  }
+}

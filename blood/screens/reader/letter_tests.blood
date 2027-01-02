@@ -1,0 +1,35 @@
+namespace reader
+
+fn sample() -> Letter fails { std.json.Bad } {
+    letter_of(std.json.Value.parse("{\"messageId\":\"<a@x.example>\",\"from\":{\"name\":\"Ona Oak\",\"address\":\"ona@x.example\"},\"to\":[{\"address\":\"me@y.example\"}],\"replyTo\":{\"address\":\"r@x.example\"},\"date\":\"2026-06-03T10:00:00Z\",\"html\":\"<img src='cid:one%40x'><p>Hi</p>\",\"attachments\":[{\"filename\":\"a.png\",\"contentType\":\"image/png\",\"size\":9000,\"contentId\":\"<one@x>\"},{\"contentType\":\"image/gif\",\"size\":43},{\"filename\":\"Plan.PDF\",\"contentType\":\"application/octet-stream\",\"size\":88},{\"filename\":\"smime.p7s\",\"contentType\":\"application/pkcs7-signature\",\"size\":9}]}")?) ?? Letter {}
+}
+test "a letter is read, and what stands in the text is no file" {
+    let l = sample()?
+    assert l.id == "a@x.example" && l.from.name == "Ona Oak" && l.to.len() == 1 && l.reply_to[0].address == "r@x.example"
+    let files = real_files(l)
+    assert files.len() == 1 && files[0].at == 2 && files[0].looks() == .Pdf && files[0].icon() == looks.ICON_FILE_TEXT
+    assert inline_files(l) == [0u64]
+    assert letter_of(.Null) is .None
+}
+test "a letter without most of its fields is still a letter" {
+    let l = letter_of(std.json.Value.parse("{\"subject\":7,\"to\":null,\"attachments\":{}}")?) ?? Letter { subject: "?" }
+    assert l.subject == "" && l.files.is_empty() && l.from.missing()
+}
+test "the sender check is asked about the fields as they came" {
+    let l = sample()?
+    assert l.proof.encode() == "{\"from\":{\"name\":\"Ona Oak\",\"address\":\"ona@x.example\"},\"replyTo\":{\"name\":null,\"address\":\"r@x.example\"},\"returnPath\":null,\"authenticationResults\":null,\"dkimSignature\":null}"
+}
+test "dates are read in both ways a mail writes them" {
+    assert at_of("2026-06-03T10:00:00Z") == .Some(1780480800)
+    assert at_of("Wed, 3 Jun 2026 12:00:00 +0200") == .Some(1780480800)
+    assert at_of("3 Jun 2026 10:00 GMT") == .Some(1780480800)
+    assert at_of("soon") is .None && at_of("") is .None
+}
+test "an address is the same inbox however it is written" {
+    let own: Vec<str> = [same_address("J.Doe@gmail.com"), same_address("ona@x.example")]
+    assert is_own("jdoe+news@googlemail.com", own) && is_own("ONA@x.example", own) && !is_own("on.a@x.example", own) && !is_own("", own)
+}
+test "a stranger's file name can't leave the folder" {
+    assert safe_leaf("../../etc/passwd") == "passwd" && safe_leaf("a\\b:c.pdf") == "b_c.pdf" && safe_leaf("..") == "attachment" && safe_leaf("") == "attachment"
+    assert folder_name("../Plan: new\n", "Files") == "Plan- new - Files" && folder_name("...", "Files") == "Files"
+}

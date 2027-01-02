@@ -1,0 +1,59 @@
+# Differences that were looked at and are left as they are. One a line:  key | what | why
+add.custom.error | text | today's extractor joins wrapped lines without the space, and has the arrow after a link apart; the words are the same
+add.fastmail.rest | text | the same
+add.icloud.* | text | the same
+add.discard.rest | text | the same joined lines
+billing.*.rest | text | the same joined lines
+bug.plain.rest | text | the same joined lines
+celebrate.tour.rest | text | the same joined lines
+*.card.rest | text | the same joined lines
+onboarding.*.rest | text | the same joined lines
+storage.free.rest | text | the same joined lines
+server.free.rest | text | the same joined lines
+share.plain.rest | text | the same joined lines
+update.failed.rest | text | the same joined lines
+welcome.resume.rest | text | the same joined lines
+add.custom.error | w | the arrow is part of the link's text here
+add.fastmail.rest | w | the same arrow
+add.icloud.* | w | the same arrow
+add.custom.error | missing | the arrow; and the eye and the typed letters of the password: the field is the system's own, which shows no text to the program
+add.fastmail.rest | missing | the same arrow and eye
+add.icloud.* | missing | the same arrow and eye
+add.custom.rest | missing | the eye of the password's field: the system's own field can't show its letters
+add.manual.rest | missing | the same eye
+server.form.rest | missing | the hint in the empty password field, which the system draws
+add.gmail.advanced | name | today turns the right arrow of an open fold down; an icon of ours can't turn, the arrow that points down is the same drawing
+bug.plain.rest | missing | the picture: none is read on Linux, its place is as large
+celebrate.tour.rest | missing | the same: no picture on Linux
+onboarding.splash.rest | missing | the same: no picture on Linux
+celebrate.tour.rest | x | today's page has a scroll bar of 10 points under Linux and centers beside it
+celebrate.tour.rest | w | 700 is thickened from the 600 file by the browser; looks.BOLD is a real 700 whose letters are 1.6 % narrower
+celebrate.tour.rest | h | Blood counts the last line of 26.4 points as high as the letters, 1 point more
+welcome.plain.rest | w | the same 700
+welcome.plain.rest | x | the same 700
+onboarding.splash.rest | w | the same 700; flags and the three Asian names come from this Linux's fonts
+onboarding.splash.rest | x | the same 700
+onboarding.*.rest | face | a folder's path in one-width letters: looks has no such face (JetBrains Mono) yet
+onboarding.storage.rest | w | the same face
+storage.free.rest | face | the same face
+storage.free.rest | w | the same face; PREMIUM has half a point between its letters, which Blood's desktop text has not
+storage.free.rest | x | the same PREMIUM, in the middle of a place as wide as today's
+onboarding.storage.rest | missing | dashed edges: a border of Blood is never dashed, they are drawn as lines (see "extra")
+onboarding.storage.rest | extra | the same dashed edges
+storage.free.rest | missing | the same dashed edges
+storage.free.rest | extra | the same dashed edges
+onboarding.account.rest | missing | the dashed edge of "No MailVault server" and the two arrow heads, which today cuts out of boxes
+onboarding.account.rest | extra | the same edge and arrow heads, drawn on a canvas
+server.upload.rest | extra | the row under the list's lower edge: scrolled out of sight, the checker tells of it all the same
+share.plain.rest | w | the arrow in the sentence is another font's, 1.5 points narrower
+update.plain.rest | w | the commits' numbers in one-width letters, which looks has not; the dot of a list is measured with its place today
+update.plain.rest | face | the same one-width letters
+update.plain.rest | x | the same: the words after them stand 5 points further left
+add.* | under | dark only: Blood dims in linear light; half black is right over the page's ground and 3 steps of 255 off over the lighter one of a window
+billing.signout.rest | under | the same dimming, dark only
+update.plain.rest | missing | dark only: the browser's own ring around the dialog, which has the focus
+keychain.refused.rest | text | today's lines read without the space between them
+keychain.refused.rest | w | today's body is two pieces of text in one paragraph, ours is one: same words, same lines
+keychain.refused.rest | h | the same
+keychain.refused.rest | lines | the same
+keychain.refused.rest | missing | the same: the second piece

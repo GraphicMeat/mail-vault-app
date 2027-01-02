@@ -1,0 +1,228 @@
+/// A migration, with the connection lost at each step.
+namespace storage
+
+const KEYS: str = "{\"credentials\":{\"a1\":\"{\\\"id\\\":\\\"a1\\\"}\",\"b2\":\"{\\\"id\\\":\\\"b2\\\",\\\"oauth2Transport\\\":\\\"graph\\\"}\"}}"
+const MAPS: str = "[{\"source_path\":\"INBOX\",\"dest_path\":\"INBOX\",\"email_count\":3},{\"source_path\":\"Old\",\"dest_path\":\"Old\",\"email_count\":1}]"
+fn run_of(status: str) -> str { "{\"source_email\":\"ana@example.com\",\"dest_email\":\"ben@example.com\",\"status\":\"$status\",\"migrated_emails\":1,\"total_emails\":4,\"started_at\":\"t1\",\"folders\":[]}" }
+/// Up to the last step of the wizard.
+fn mig_ready(mut s: State, mut d: frame.Desk) {
+    s.hear(.Said(.PageShown { page: "migration", spot: "" }), mut d)
+    s.on(.Mig(.Source { id: "a1" }), mut d)
+    s.on(.Mig(.Next), mut d)
+    // Two accounts: the other one is where it goes.
+    assert s.mig.dest == "b2" && s.mig.step == 2
+    d.orders = []
+    s.on(.Mig(.Next), mut d)
+    ok(mut s, mut d, "mig.keys", KEYS)
+    ok(mut s, mut d, tag_of(d, client.Method.GET_FOLDER_MAPPINGS), MAPS)
+    ok(mut s, mut d, "mig.keys", KEYS)
+    assert sent(d, client.Method.COUNT_MIGRATION_FOLDERS).len() == 1
+    s.on(.Mig(.Folder { at: 1 }), mut d)
+    s.on(.Mig(.Next), mut d)
+    assert s.mig.step == 4
+    d.orders = []
+}
+
+test "a start without an answer is said, and the same press does not start a second one" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            mig_ready(mut s, mut d)
+            s.on(.Mig(.Next), mut d)
+            s.on(.Mig(.Next), mut d)
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == 1
+            ok(mut s, mut d, "mig.keys", KEYS)
+            let p = parse(sent(d, client.Method.START_MIGRATION)[0])
+            assert text_of(p, "sourceTransport") == "imap" && text_of(p, "destTransport") == "graph" && items(at(p, "folderMappings")).len() == 1 && at(p, "includeLocalArchive").as_bool() == .Some(false)
+            bad(mut s, mut d, "mig.start", dropped(k))
+            assert s.mig.error.contains(UNKNOWN) == (k > 0) && s.mig.error != ""
+            d.orders = []
+            s.on(.Mig(.Next), mut d)
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == (if k > 0 { 0 } else { 1 })
+            // Going back and on again is a start anew; a run that shows itself ends the doubt.
+            if k > 0 { event(mut s, mut d, .MigrationProgress, run_of("running")); assert !s.mig.held && s.mig.runs() }
+        }
+    }
+}
+test "nothing starts while the sign-ins can't be read" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        mig_ready(mut s, mut d)
+        s.on(.Mig(.Next), mut d)
+        bad(mut s, mut d, "mig.keys", dropped(1))
+        assert sent(d, client.Method.START_MIGRATION).is_empty() && s.mig.error != "" && s.mig.busy == ""
+        d.orders = []
+        s.on(.Mig(.Next), mut d)
+        ok(mut s, mut d, "mig.keys", "{\"credentials\":{}}")
+        assert sent(d, client.Method.START_MIGRATION).is_empty() && s.mig.error != ""
+    }
+}
+test "it stops only after its question, and nothing is forgotten before the daemon said that it stopped" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            event(mut s, mut d, .MigrationProgress, run_of("running"))
+            d.orders = []
+            s.hear(.Layer(.Chose { key: MIG_STOP, id: "keep" }), mut d)
+            assert calls_of(d) == 0
+            s.on(.Mig(.Stop), mut d)
+            assert asked(d, MIG_STOP) && calls_of(d) == 0
+            s.hear(.Layer(.Chose { key: MIG_STOP, id: "keep" }), mut d)
+            assert sent(d, client.Method.CANCEL_MIGRATION).len() == 1
+            bad(mut s, mut d, "mig.stop", dropped(k))
+            assert sent(d, client.Method.CLEAR_MIGRATION_STATE_CMD).is_empty() && s.mig.runs() && s.mig.asking
+            assert s.mig.stop_error.contains(UNKNOWN) == (k > 0) && s.mig.stop_error != ""
+            d.orders = []
+            s.hear(.Layer(.Chose { key: MIG_STOP, id: "keep" }), mut d)
+            ok(mut s, mut d, "mig.stop", "{\"cancelled\":1}")
+            assert sent(d, client.Method.CLEAR_MIGRATION_STATE_CMD).len() == 1
+            ok(mut s, mut d, "mig.clear", "{\"cleared\":true}")
+            assert !s.mig.runs() && shut(d, MIG_STOP)
+        }
+    }
+}
+/// Presses "Remove emails" in the question about a run.
+fn take_back(mut s: State, mut d: frame.Desk) { d.orders = []; s.hear(.Layer(.Chose { key: MIG_STOP, id: "remove" }), mut d) }
+test "copies are removed by the daemon alone, which stops the run itself; the question stays until none is left" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            event(mut s, mut d, .MigrationProgress, run_of("running"))
+            d.orders = []
+            take_back(mut s, mut d)
+            assert calls_of(d) == 0
+            s.on(.Mig(.Stop), mut d)
+            take_back(mut s, mut d); s.hear(.Layer(.Chose { key: MIG_STOP, id: "remove" }), mut d)
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == 1 && calls_of(d) == 1
+            ok(mut s, mut d, "mig.keys", KEYS)
+            // To cancel as well would end the record of what was copied.
+            assert sent(d, client.Method.CANCEL_MIGRATION).is_empty() && sent(d, client.Method.REMOVE_MIGRATED_EMAILS).len() == 1
+            let p = parse(sent(d, client.Method.REMOVE_MIGRATED_EMAILS)[0])
+            assert text_of(parse(text_of(p, "destAccount")), "id") == "b2" && text_of(p, "destTransport") == "graph"
+            // The run says that it was stopped while its copies still go.
+            event(mut s, mut d, .MigrationProgress, run_of("cancelled"))
+            assert s.mig.asking && !shut(d, MIG_STOP)
+            bad(mut s, mut d, "mig.remove", dropped(k))
+            assert s.mig.asking && s.mig.busy == "" && s.mig.stop_error != "" && s.mig.stop_error.contains(UNKNOWN) == (k > 0)
+            assert sent(d, client.Method.REMOVE_MIGRATED_EMAILS).is_empty()
+            s.hear(.After { tag: "mig.quiet.${s.mig.quiet}" }, mut d)
+            s.hear(.Fresh, mut d)
+            ok(mut s, mut d, "mig.found", "null")
+            assert s.mig.asking && sent(d, client.Method.REMOVE_MIGRATED_EMAILS).is_empty()
+            for (answer, over) in [("{}", false), ("{\"removed\":3,\"left\":1}", false), ("{\"removed\":1,\"left\":0}", true)] {
+                take_back(mut s, mut d)
+                ok(mut s, mut d, "mig.keys", KEYS)
+                assert sent(d, client.Method.REMOVE_MIGRATED_EMAILS).len() == 1
+                ok(mut s, mut d, "mig.remove", answer)
+                assert s.mig.asking != over && shut(d, MIG_STOP) == over && (s.mig.stop_error == "") == over && s.mig.active.is_object() != over
+            }
+        }
+    }
+}
+test "without the destination's sign-in the run stops and its copies are said to stay" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        d.accounts = [d.accounts[0].clone()]
+        event(mut s, mut d, .MigrationProgress, run_of("running"))
+        s.on(.Mig(.Stop), mut d)
+        take_back(mut s, mut d)
+        assert sent(d, client.Method.CANCEL_MIGRATION).len() == 1 && calls_of(d) == 1
+        ok(mut s, mut d, "mig.halt", "{\"cancelled\":1}")
+        assert s.mig.asking && s.mig.stop_error == d.words.t("settings.migration.removalFailed") && sent(d, client.Method.CLEAR_MIGRATION_STATE_CMD).is_empty()
+    }
+}
+test "the card of an unfinished run removes its copies, and stays while some are left or nobody knows" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.hear(.Fresh, mut d)
+            ok(mut s, mut d, "mig.found", run_of("paused"))
+            s.on(.Mig(.Remove), mut d)
+            assert calls_of(d) == 0
+            s.on(.Mig(.CardDiscard { on: true }), mut d)
+            s.on(.Mig(.Remove), mut d); s.on(.Mig(.Remove), mut d); s.on(.Mig(.Clear), mut d)
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == 1 && calls_of(d) == 1
+            bad(mut s, mut d, "mig.keys", dropped(k))
+            assert s.mig.stop_error != "" && s.mig.busy == "" && calls_of(d) == 0
+            s.on(.Mig(.Remove), mut d)
+            ok(mut s, mut d, "mig.keys", KEYS)
+            bad(mut s, mut d, "mig.remove", dropped(k))
+            assert s.mig.found.is_object() && s.mig.card_discard && s.mig.shown && s.mig.stop_error.contains(UNKNOWN) == (k > 0) && sent(d, client.Method.REMOVE_MIGRATED_EMAILS).is_empty()
+            s.on(.Mig(.Remove), mut d)
+            ok(mut s, mut d, "mig.keys", KEYS)
+            ok(mut s, mut d, "mig.remove", "{\"removed\":1,\"left\":0}")
+            assert s.mig.found.is_null() && !s.mig.shown && !s.mig.card_discard
+        }
+    }
+}
+test "what was left unfinished is thrown away only at the second press, and stays when the answer is lost" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.hear(.Fresh, mut d)
+            ok(mut s, mut d, "mig.found", run_of("paused"))
+            assert s.mig.shown && s.mig.found.is_object()
+            s.on(.Mig(.Clear), mut d)
+            assert calls_of(d) == 0
+            s.on(.Mig(.CardDiscard { on: true }), mut d)
+            s.on(.Mig(.Clear), mut d)
+            s.on(.Mig(.Clear), mut d)
+            assert sent(d, client.Method.CLEAR_MIGRATION_STATE_CMD).len() == 1
+            bad(mut s, mut d, "mig.clear", dropped(k))
+            assert s.mig.found.is_object() && s.mig.stop_error.starts_with(UNKNOWN) == (k > 0)
+            assert sent(d, client.Method.GET_MIGRATION_STATE).len() == (if k > 0 { 1 } else { 0 })
+        }
+    }
+}
+test "a new daemon that knows no run ends the one that was shown, and says that its end is unknown" {
+    provide { std.sys.Host } {
+        for left in [true, false] {
+            let d = desk_for_test()?
+            let s = State {}
+            event(mut s, mut d, .MigrationProgress, run_of("running"))
+            s.hear(.Fresh, mut d)
+            ok(mut s, mut d, "mig.found", if left { run_of("paused") } else { "null" })
+            // In its first folder a run isn't in the file yet: without a file it is over only when it stays silent.
+            if !left { assert s.mig.runs() && s.mig.error == ""; s.hear(.After { tag: "mig.quiet.${s.mig.quiet}" }, mut d) }
+            assert !s.mig.runs() && s.mig.found.is_object() == left && s.mig.error.starts_with(UNKNOWN) == !left
+        }
+    }
+}
+test "a run that ends is written to the history once, the five newest stay" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        for i in 0..7u64 {
+            event(mut s, mut d, .MigrationProgress, run_of("running").replace("t1", "r$i"))
+            event(mut s, mut d, .MigrationProgress, run_of("completed").replace("t1", "r$i"))
+            event(mut s, mut d, .MigrationProgress, run_of("completed").replace("t1", "r$i"))
+            assert items(d.pref("migrationHistory")).len() == std.num.min(i + 1, 5)
+        }
+        assert text_of(items(d.pref("migrationHistory"))[0], "completedAt") == "2027-01-04T10:00:00.000Z"
+        s.hear(.After { tag: "mig.gone" }, mut d)
+        assert !s.mig.shown
+    }
+}
+test "a pause that failed or found nothing is not shown as paused" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            event(mut s, mut d, .MigrationProgress, run_of("running"))
+            s.on(.Mig(.Pause), mut d)
+            assert s.mig.pausing
+            bad(mut s, mut d, "mig.pause", dropped(k))
+            assert !s.mig.pausing && s.mig.status() == "running" && s.mig.error.contains(UNKNOWN) == (k > 0)
+            s.on(.Mig(.Pause), mut d)
+            ok(mut s, mut d, "mig.pause", "{\"paused\":0}")
+            assert !s.mig.pausing && s.mig.status() == "running" && sent(d, client.Method.GET_MIGRATION_STATE).len() == 1
+        }
+    }
+}

@@ -1,0 +1,390 @@
+/// What opens over the window: senders, people, contacts, tones, a link, templates, the reminder, Send later.
+namespace compose
+
+fn seek_id() -> ui.Id { ui.key("root").child("compose").child("over").child("place").child("panel").child("find").child("box").child("it") }
+
+/// Everybody a mail can leave from, as the list of From shows them: no group first, then each group under its name.
+pub struct From { pub account: str, pub address: str, pub name: str, pub alias: bool, pub group: str }
+pub fn senders_for(d: frame.Desk, seek: str) -> Vec<From> {
+    let groups = d.pref("accountGroups")
+    let names: Vec<str> = [""]
+    let of: Vec<(Own, str)> = []
+    for o in owns(d) {
+        let group = trim((groups.get(o.id) ?? .Null).as_str() ?? "")
+        if !names.contains(group) { names.push(group.clone()) }
+        of.push((o.clone(), group))
+    }
+    let q = lower(trim(seek))
+    let out: Vec<From> = []
+    for group in names {
+        for (o, its) in of {
+            if its != group { continue }
+            let list = o.senders()
+            let whole = q == "" || holds(group, q)
+            for i in 0..list.len() {
+                let name = if i == 0 { o.sender_name(list[i].address) } else { list[i].name.clone() }
+                if whole || holds(name, q) || holds(list[i].address, q) || (i > 0 && (holds(o.name, q) || holds(list[0].address, q))) {
+                    out.push(From { account: o.id.clone(), address: list[i].address.clone(), name: if lower(name) == lower(list[i].address) { "" } else { name }, alias: i > 0, group: group.clone() })
+                }
+            }
+        }
+    }
+    out
+}
+fn holds(text: str, q: str) -> bool { std.text.contains(lower(text), q) }
+
+/// A box over everything at `x`, its upper edge at `y`, or with `up` its lower one. A press beside it shuts it.
+fn over_at(mut v: ui.View<Msg>, c: looks.Colors, name: str, x: f32, y: f32, w: f32, up: bool, body: |mut ui.View<Msg>| -> ()) {
+    let all = v.style(ui.Style { overlay: true, blocks_input: true })
+    v.stack("over", ui.Box { w: .Fill, h: .Fill, style: all }) { mut v =>
+        v.rect("beside", ui.Box { w: .Fill, h: .Fill })
+        v.on_input_masked(ui.InputMask.of(.Down)) { move _e => .Send(.Shut) }
+        v.key(.Escape, ui.Mods {}, .Shut)
+        let left = x.max(8.0).min((v.width() - w - 8.0).max(8.0))
+        let place = v.style(ui.Style { pad: if up { pad(left, 0.0, 0.0, v.height() - y) } else { pad(left, y, 0.0, 0.0) } })
+        v.col("place", ui.Box { w: .Fill, h: .Fill, justify: if up { .End } else { .Start }, style: place }) { mut v => panel_of(mut v, c, name, w, body) }
+    }
+}
+fn panel_of(mut v: ui.View<Msg>, c: looks.Colors, name: str, w: f32, body: |mut ui.View<Msg>| -> ()) {
+    let card = v.style(ui.Style { bg: looks.paint(c.surface), hover_bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, clip_children: true, pad: ui.Insets.all(1.0) })
+    v.col("panel", ui.Box { w: looks.pt(w), style: card }) { mut v => body(mut v) }
+    v.describe_dialog()
+    v.describe_label(name)
+    v.on_input_masked(ui.InputMask.of(.Down)) { move _e => .Take }
+}
+
+fn State.popups(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window, l: Lay) {
+    let c = d.c
+    let p = s.places
+    match s.popup {
+        .None => if s.found.len() > 0 && s.typing is .Some(line) { s.suggestions(mut v, d, line) }
+        .From => over_at(mut v, c, d.words.t("compose.from"), p.from.x, p.from.y + p.from.h + 4.0, p.from.w.max(320.0), false) { mut v => s.senders(mut v, d, w) }
+        .Templates => over_at(mut v, c, d.words.t("compose.templates"), p.templates.x, p.templates.y - 4.0, 256.0, true) { mut v => s.templates(mut v, d) }
+        .Remind => over_at(mut v, c, d.words.t("compose.remind.title"), p.remind.x, p.remind.y - 4.0, 256.0, true) { mut v => s.reminder(mut v, d, w) }
+        .Later => {
+            let right = p.later.x + p.later.w
+            let wide = (right - l.x - 9.0).min(416.0)
+            over_at(mut v, c, d.words.t("compose.later.title"), right - wide, p.later.y - 4.0, wide, true) { mut v => s.later_panel(mut v, d, w) }
+        }
+        .Tone => over_at(mut v, c, d.words.t("ai.actions.tone"), p.tone.x, p.tone.y + p.tone.h + 4.0, 92.0, false) { mut v => s.tones(mut v, d) }
+        .Link => over_at(mut v, c, d.words.t("editor.insertLink"), p.link.x, p.link.y + p.link.h + 4.0, 320.0, false) { mut v => s.link_form(mut v, d, w) }
+        .People { line } => {
+            let at = p.lines[line_nth(line)]
+            over_at(mut v, c, d.words.tv("compose.pickFromContacts", [("field", .Text(bare_label(d.words.t(label_of(line)))))]), at.x + at.w - 320.0, at.y + 36.0, 320.0, false) { mut v => s.contacts(mut v, d, w, line) }
+        }
+    }
+}
+fn line_nth(l: Line) -> u64 { match l { .To => 0, .Cc => 1, .Bcc => 2 } }
+
+/// A row of a list, `on` where the keys are.
+fn list_row(mut v: ui.View<Msg>, c: looks.Colors, key: str, i: u64, name: str, on: bool, y: f32, corner: f32, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    v.col_at(key, i, ui.Box {}) { mut v => tap(mut v, c, "row", name, Plate { bg: if on { .Some(c.hover) } else { .None }, hover: .Some(c.hover), corner, x: 12.0, y, w: .Fill, gap: 8.0 }, move msg, body) }
+}
+
+/// Under the field that is typed in. It takes no keyboard: the field keeps it.
+fn State.suggestions(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Line) {
+    let c = d.c
+    let at = s.places.lines[line_nth(l)]
+    let place = v.style(ui.Style { overlay: true, blocks_input: false, pad: pad(at.x + 48.0, at.y + at.h + 4.0, 0.0, 0.0) })
+    v.col("found", ui.Box { w: .Fill, h: .Fill, style: place }) { mut v =>
+        let card = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, clip_children: true, pad: ui.Insets.all(1.0) })
+        v.col("panel", ui.Box { w: looks.pt((at.w - 48.0).min(352.0)), style: card }) { mut v =>
+            for i in 0..s.found.len() {
+                let x = s.found[i]
+                let style = v.style(ui.Style { bg: if i == s.marked { looks.paint(c.hover) } else { .Some(ui.Color.clear()) }, hover_bg: looks.paint(c.hover), pad: pad(12.0, 8.0, 12.0, 8.0) })
+                v.col_at("row", i, ui.Box { style }) { mut v =>
+                    if x.name != "" { controls.text_line(mut v, "name", d.veil(.Name, x.name), c.ink, 12.0, 16.0, looks.MEDIUM, .Fill) }
+                    controls.text_line(mut v, "address", d.veil(.Email, x.address), c.muted, 11.0, whole(d, 16.5), looks.REGULAR, .Fill)
+                }
+                v.describe_label(d.veil(.Name, trim("${x.name} ${x.address}")))
+                if i == s.marked { v.describe(ui.SELECTED, "") }
+                let (name, address) = (x.name.clone(), x.address.clone())
+                v.on_input_masked(ui.InputMask.of(.Down)) { move _e => .Send(.Pick { line: l, name: name.clone(), address: address.clone(), more: false }) }
+            }
+        }
+    }
+}
+
+fn State.senders(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window) {
+    let c = d.c
+    let all = senders_for(d, s.seek)
+    let chosen = w.sends_as(own_of(d, w.account))
+    let box = v.style(ui.Style { pad: ui.Insets.all(5.0) })
+    v.col("find", ui.Box { style: box }) { mut v =>
+        let frame_ = v.style(ui.Style { bg: looks.paint(c.input), border_w: 1.0, border: looks.paint(c.line), radius: 6.0 })
+        v.row("box", ui.Box { h: looks.pt(32.0), align: .Center, style: frame_ }) { mut v =>
+            let at = padded(mut v, 10.0, 0.0, 0.0, 0.0)
+            v.col("glass", ui.Box { w: .Hug, style: at }) { mut v => looks.icon(mut v, "icon", looks.ICON_SEARCH, 14.0, c.muted) }
+            entry(mut v, c, "it", d.words.t("emailSelector.search"), d.words.t("emailSelector.search"), s.seek, .Fill, 32.0, 6.0, 13.0, 6.0, |move text| .Seek { text })
+            v.on_key(.Down, ui.Mods {}, .SeekBy { by: 1 })
+            v.on_key(.Up, ui.Mods {}, .SeekBy { by: -1 })
+            v.on_key(.Enter, ui.Mods {}, .SeekDone)
+            v.on_key(.Tab, ui.Mods {}, .Shut)
+        }
+    }
+    let list = padded(mut v, 5.0, 0.0, 5.0, 0.0)
+    v.col("sides", ui.Box { style: list }) { mut v => v.scroll("list", ui.Box { max_h: 360.0 }) { mut v =>
+        let group = ""
+        for i in 0..all.len() {
+            let x = all[i]
+            if x.group != group {
+                group = x.group.clone()
+                let over = padded(mut v, 10.0, if i > 0 { 11.0 } else { 7.0 }, 10.0, 4.0)
+                if i > 0 { let gap = padded(mut v, 0.0, 4.0, 0.0, 0.0); v.col_at("line", i, ui.Box { style: gap }) { mut v => line(mut v, "it", c.line) } }
+                v.row_at("group", i, ui.Box { style: over }) { mut v => controls.text_line(mut v, "name", d.veil(.Name, x.group), c.muted, 12.0, 15.0, looks.SEMIBOLD) }
+            }
+            let on = x.account == w.account && x.address == chosen
+            let bg = if on { c.tint } else if i == s.seek_at { c.hover } else { c.surface }
+            v.col_at("one", i, ui.Box {}) { mut v =>
+                tap(mut v, c, "row", d.veil(.Name, trim("${x.name} ${x.address}")), Plate { bg: .Some(bg), hover: .Some(if on { c.tint } else { c.hover }), corner: 10.0, x: if x.alias { 26.0 } else { 10.0 }, w: .Fill, h: looks.pt(if d.mac { 49.0 } else { 50.08 }), gap: 10.0 }, .From { account: x.account.clone(), address: x.address.clone() }) { mut v =>
+                    if x.alias { looks.icon(mut v, "at", looks.ICON_AT_SIGN, 14.0, c.muted) } else { face_of(mut v, "face", d, own_of(d, x.account), 30.0, 14.0) }
+                    v.col("words", ui.Box { w: .Fill, gap: if d.mac && x.name != "" { 1.0 } else { 0.0 } }) { mut v =>
+                        controls.text_line(mut v, "name", d.veil(.Name, if x.name != "" { x.name } else { x.address }), c.ink, 14.0, whole(d, 18.9), if x.alias { looks.REGULAR } else { looks.SEMIBOLD }, .Fill)
+                        if x.name != "" { controls.text_line(mut v, "address", d.veil(.Email, x.address), c.muted, 12.0, whole(d, 16.2), looks.REGULAR, .Fill) }
+                    }
+                    if on { looks.icon(mut v, "check", looks.ICON_CHECK, 17.0, c.accent) }
+                }
+                if on { v.describe(ui.SELECTED, "") }
+            }
+        }
+        if all.len() == 0 { let box = padded(mut v, 10.0, 12.0, 10.0, 12.0); v.row("none", ui.Box { style: box }) { mut v => controls.text_line(mut v, "text", d.words.t("common.noMatches"), c.muted, 13.0, 19.5, looks.REGULAR) } }
+    }
+    }
+    line(mut v, "under list", c.line)
+    let foot = padded(mut v, 5.0, 4.0, 5.0, 5.0)
+    v.col("foot", ui.Box { style: foot }) { mut v =>
+        tap(mut v, c, "add", d.words.t("compose.addAddress"), Plate { hover: .Some(c.hover), corner: 6.0, x: 10.0, w: .Fill, h: looks.pt(34.0), gap: 10.0 }, .AddAddress) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_PLUS, 14.0, c.accent)
+            controls.text_line(mut v, "label", d.words.t("compose.addAddress"), c.accent, 13.0, 19.5, looks.REGULAR)
+        }
+        hint(mut v, d, "add", d.words.t("compose.addAddressHint"))
+    }
+}
+
+fn State.contacts(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window, l: Line) {
+    let c = d.c
+    let all = owns(d)
+    if all.len() > 1 {
+        let box = padded(mut v, 7.0, 0.0, 8.0, 0.0)
+        v.row("accounts", ui.Box { h: looks.pt(whole(d, 36.5)), gap: 2.0, align: .Center, style: box }) { mut v =>
+            let on = s.only == ""
+            tap(mut v, c, "all", d.words.t("contacts.allAccounts"), Plate { bg: if on { .Some(c.fill) } else { .None }, hover: .Some(if on { c.fill } else { c.hover }), corner: 13.0, x: 10.0, h: looks.pt(whole(d, 24.5)) }, .ContactsOf { account: "" }) { mut v => controls.text_line(mut v, "label", d.words.t("contacts.all"), if on { 0xffffff } else { c.muted }, 11.0, 16.5, looks.MEDIUM) }
+            v.spacer("after all", looks.pt(0.0), looks.pt(1.0))
+            for i in 0..all.len() {
+                let mine = s.only == all[i].id
+                v.stack_at("one", i, ui.Box { w: .Hug }) { mut v =>
+                    tap(mut v, c, "pick", d.veil(.Email, all[i].email), Plate { bg: if mine { .Some(c.hover) } else { .None }, hover: .Some(c.hover), edge: if mine { .Some(c.ring) } else { .None }, corner: 13.0, w: looks.pt(30.0), h: looks.pt(26.0), justify: .Center }, .ContactsOf { account: all[i].id.clone() }) { mut v => face_of(mut v, "face", d, all[i], 20.0, 9.0) }
+                    if mine { v.describe(ui.SELECTED, "") }
+                }
+            }
+        }
+        line(mut v, "under accounts", c.line)
+    }
+    let strip = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: pad(3.0, 3.0, 3.0, 3.0) })
+    v.row("sorts", ui.Box { h: looks.pt(34.0), gap: 2.0, style: strip }) { mut v =>
+        for (key, icon, words, popular) in [("latest", looks.ICON_CLOCK, "contacts.latest", false), ("popular", looks.ICON_STAR, "contacts.mostPopular", true)] {
+            let on = s.popular == popular
+            tap(mut v, c, key, d.words.t(words), Plate { bg: if on { .Some(c.fill) } else { .None }, hover: .Some(if on { c.fill } else { c.hover }), edge: if on { .Some(looks.mix(c.fill, 0xffffff, 30)) } else { .None }, corner: 6.0, w: .Fill, h: looks.pt(28.0), gap: 6.0, justify: .Center }, .ContactsBy { popular }) { mut v =>
+                looks.icon(mut v, "icon", icon, 12.0, if on { 0xffffff } else { c.muted })
+                controls.text_line(mut v, "label", d.words.t(words), if on { 0xffffff } else { c.muted }, 13.0, 17.55, looks.MEDIUM)
+            }
+            if on { v.describe(ui.SELECTED, "") }
+        }
+    }
+    let (chips, _) = s.parts(w, l)
+    let list = known(at(s.top, if s.popular { "popular" } else { "latest" }), chips)
+    v.scroll("list", ui.Box { max_h: 288.0 }) { mut v =>
+        if list.len() == 0 { let box = padded(mut v, 12.0, 24.0, 12.0, 24.0); v.row("none", ui.Box { justify: .Center, style: box }) { mut v => controls.text_line(mut v, "text", d.words.t("contacts.noContactsYet"), c.muted, 12.0, 16.0, looks.REGULAR) } }
+        for i in 0..list.len() {
+            let x = list[i]
+            list_row(mut v, c, "one", i, d.veil(.Name, trim("${x.name} ${x.address}")), false, 8.0, 0.0, .Pick { line: l, name: x.name.clone(), address: x.address.clone(), more: true }) { mut v =>
+                letter(mut v, c, "face", first_letter(if x.name != "" { x.name } else { x.address }, "?"), 24.0, 10.0)
+                v.col("words", ui.Box { w: .Fill }) { mut v =>
+                    if x.name != "" { controls.text_line(mut v, "name", d.veil(.Name, x.name), c.ink, 12.0, 16.0, looks.MEDIUM, .Fill) }
+                    controls.text_line(mut v, "address", d.veil(.Email, x.address), c.muted, 11.0, whole(d, 16.5), looks.REGULAR, .Fill)
+                }
+                if s.popular && x.count > 0 { controls.text_line(mut v, "count", "\u{d7}${x.count}", c.muted, 10.0, 15.0, looks.REGULAR_TAB) }
+            }
+        }
+    }
+}
+
+fn State.tones(_s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let box = padded(mut v, 4.0, 4.0, 4.0, 4.0)
+    v.col("all", ui.Box { gap: 2.0, style: box }) { mut v =>
+        for tone in TONES {
+            tap(mut v, d.c, tone, d.words.t("ai.actions.tone.$tone"), Plate { hover: .Some(d.c.hover), corner: 4.0, x: 8.0, y: 4.0, w: .Fill }, .Ai { action: "tone", tone: tone.clone() }) { mut v => controls.text_line(mut v, "label", d.words.t("ai.actions.tone.$tone"), d.c.ink, 12.0, 16.0, looks.REGULAR) }
+        }
+    }
+}
+
+fn State.link_form(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window) {
+    let c = d.c
+    let box = padded(mut v, 12.0, 12.0, 12.0, 12.0)
+    v.col("form", ui.Box { gap: 8.0, style: box }) { mut v =>
+        controls.text_line(mut v, "text label", d.words.t("editor.link.text"), c.muted, 12.0, 16.0, looks.REGULAR)
+        controls.field(mut v, c, "text", d.words.t("editor.link.text"), "", s.link.0, .Editor, |move text| .LinkText { text }, controls.State { w: 294.0 })
+        controls.text_line(mut v, "to label", d.words.t("editor.link.url"), c.muted, 12.0, 16.0, looks.REGULAR)
+        controls.field(mut v, c, "to", d.words.t("editor.link.url"), "", s.link.1, .Editor, |move text| .LinkTo { text }, controls.State { w: 294.0 })
+        v.on_key(.Enter, ui.Mods {}, .LinkDone)
+        v.row("foot", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            if flag_at(w.state, "link") { controls.button(mut v, c, "remove", d.words.t("editor.link.remove"), controls.Button { kind: .DangerTint, ground: .Some(c.surface) }, .LinkGone) }
+            v.spacer("between", .Fill, looks.pt(1.0))
+            controls.button(mut v, c, "cancel", d.words.t("common.cancel"), controls.Button { kind: .Secondary }, .Shut)
+            controls.button(mut v, c, "save", d.words.t("common.save"), controls.Button { ground: .Some(c.surface), disabled: !link_ok(s.link.1) }, .LinkDone)
+        }
+    }
+}
+/// What the editor takes as an address: one of these kinds, or none written.
+pub fn link_ok(to: str) -> bool {
+    let t = lower(trim(to))
+    if t == "" || std.text.contains(t, " ") { return false }
+    for kind in ["http://", "https://", "mailto:", "tel:", "ftp://"] { if t.starts_with(kind) { return true } }
+    !std.text.contains(t, ":")
+}
+
+fn State.templates(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let all = templates(d)
+    if all.len() == 0 {
+        let box = padded(mut v, 12.0, 8.0, 12.0, 8.0)
+        v.row("none", ui.Box { style: box }) { mut v => controls.text_line(mut v, "text", d.words.t("compose.noTemplatesYet"), c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+    } else {
+        v.scroll("list", ui.Box { max_h: 192.0 }) { mut v =>
+            for i in 0..all.len() { list_row(mut v, c, "one", i, all[i].name, false, 8.0, 0.0, .Insert { at: i }) { mut v => controls.text_line(mut v, "name", all[i].name, c.ink, 14.0, 20.0, looks.REGULAR, .Fill) } }
+        }
+    }
+    line(mut v, "under list", c.line)
+    if s.naming is .Some(name) {
+        let box = padded(mut v, 4.0, 4.0, 8.0, 4.0)
+        v.row("naming", ui.Box { align: .Center, style: box }) { mut v =>
+            // The ring lies around the edge, not on it.
+            v.stack("box", ui.Box { w: .Fill, h: looks.pt(38.0) }) { mut v =>
+                let inner = v.style(ui.Style { pad: ui.Insets.all(4.0) })
+                v.row("in", ui.Box { w: .Fill, h: .Fill, style: inner }) { mut v => let edge = v.style(ui.Style { border_w: 1.0, border: looks.paint(c.line), radius: 4.0 }); v.rect("edge", ui.Box { w: .Fill, h: .Fill, style: edge }) }
+                entry(mut v, c, "it", d.words.t("compose.templateName"), d.words.t("compose.templateName"), name, .Fill, 38.0, 13.0, 14.0, 8.0, |move text| .Named { text }, Ring { of_accent: true })
+                v.on_key(.Enter, ui.Mods {}, .KeepTemplate)
+            }
+            tap(mut v, c, "save", d.words.t("common.save"), Plate { bg: .Some(c.fill), hover: .Some(c.fill_hover), corner: 4.0, x: 8.0, y: 4.0, off: trim(name) == "" }, .KeepTemplate) { mut v => controls.text_line(mut v, "label", d.words.t("common.save"), dim(c, 0xffffff, trim(name) == ""), 12.0, 16.0, looks.REGULAR) }
+        }
+    } else { list_row(mut v, c, "save", 0, d.words.t("compose.saveTemplate"), false, 8.0, 0.0, .NameIt) { mut v => controls.text_line(mut v, "label", d.words.t("compose.saveTemplate"), c.accent, 14.0, 20.0, looks.REGULAR, .Fill) } }
+}
+
+fn State.reminder(_s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window) {
+    let c = d.c
+    let head = padded(mut v, 12.0, 8.0, 12.0, 4.0)
+    v.row("head", ui.Box { style: head }) { mut v => controls.text_line(mut v, "title", d.words.t("compose.remind.title"), c.ink, 14.0, 20.0, looks.MEDIUM, .Fill) }
+    if d.premium {
+        for days in [0u64, 1, 3, 7] {
+            let on = w.remind == days
+            list_row(mut v, c, "days", days, d.words.t(remind_words(days)), false, 6.0, 0.0, .Remind { days }) { mut v =>
+                controls.text_line(mut v, "label", d.words.t(remind_words(days)), c.ink, 14.0, 20.0, looks.REGULAR, .Fill)
+                if on { looks.icon(mut v, "check", looks.ICON_CHECK, 14.0, c.accent) }
+            }
+        }
+        line(mut v, "over hint", c.line)
+        let box = padded(mut v, 12.0, 8.0, 12.0, 8.0)
+        v.col("hint", ui.Box { style: box }) { mut v => controls.text_block(mut v, "text", d.words.t("compose.remind.hint"), c.muted, 12.0, 16.0, looks.REGULAR) }
+    } else { upsell(mut v, d, ["compose.remind.upsell", "compose.remind.hint"], 12.0) }
+}
+fn upsell(mut v: ui.View<Msg>, d: frame.Desk, keys: [str; 2], side: f32) {
+    let c = d.c
+    let box = padded(mut v, side, 0.0, side, side)
+    v.col("locked", ui.Box { gap: 8.0, style: box }) { mut v =>
+        controls.text_block(mut v, "first", d.words.t(keys[0]), c.ink, 12.0, 16.0, looks.REGULAR)
+        controls.text_block(mut v, "second", d.words.t(keys[1]), c.muted, 12.0, 16.0, looks.REGULAR)
+        let top = padded(mut v, 0.0, 4.0, 0.0, 0.0)
+        v.row("foot", ui.Box { justify: .End, style: top }) { mut v => small_fill(mut v, c, "upgrade", d.words.t("common.upgrade"), false, .Upgrade) }
+    }
+}
+fn small_fill(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, off: bool, move msg: Msg) {
+    tap(mut v, c, key, label, Plate { bg: .Some(c.fill), hover: .Some(c.fill_hover), x: 12.0, h: looks.pt(32.0), off }, move msg) { mut v => controls.text_line(mut v, "label", label, dim(c, 0xffffff, off), 14.0, 20.0, looks.MEDIUM) }
+}
+fn quiet_button(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, move msg: Msg) {
+    tap(mut v, c, key, label, Plate { x: 12.0, h: looks.pt(32.0) }, move msg) { mut v => controls.text_line(mut v, "label", label, c.muted, 14.0, 20.0, looks.REGULAR) }
+}
+
+const DELAYS: [u64; 4] = [5, 30, 60, 180]
+fn State.later_panel(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window) {
+    let c = d.c
+    let most = if d.premium { MOST_MINUTES } else { FREE_MINUTES }
+    let box = padded(mut v, 12.0, 12.0, 12.0, 12.0)
+    v.col("later", ui.Box { gap: 8.0, style: box }) { mut v =>
+        controls.text_line(mut v, "title", d.words.t("compose.later.title"), c.ink, 14.0, 20.0, looks.MEDIUM, .Fill)
+        v.row("tabs line", ui.Box { justify: .Center }) { mut v =>
+            controls.tabs(mut v, c, "tabs", d.words.t("compose.later.title"), [controls.Choice { label: d.words.t("compose.later.tabIn") }, controls.Choice { label: d.words.t("compose.later.tabAt") }], if s.at_time { 1 } else { 0 }, |p| .LaterTab { at_time: p.at == 1 })
+        }
+        if !s.at_time {
+            let (h, m) = (s.delay / 60, s.delay % 60)
+            v.row("spins", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                controls.number_field(mut v, c, "hours", d.words.t("compose.later.hours"), h, 0, 24, |n| .Delay { minutes: n * 60 + m })
+                controls.text_line(mut v, "h", d.words.t("compose.later.h"), c.muted, 14.0, 20.0, looks.REGULAR)
+                controls.number_field(mut v, c, "minutes", d.words.t("compose.later.minutes"), m, 0, 59, |n| .Delay { minutes: h * 60 + n })
+                controls.text_line(mut v, "min", d.words.t("compose.later.min"), c.muted, 14.0, 20.0, looks.REGULAR)
+            }
+            let strip = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: pad(3.0, 3.0, 3.0, 3.0) })
+            v.row("quick", ui.Box { h: looks.pt(34.0), gap: 2.0, style: strip }) { mut v =>
+                for minutes in DELAYS {
+                    if minutes > most { continue }
+                    let on = s.delay == minutes
+                    tap(mut v, c, "in $minutes", d.words.delay(minutes), Plate { bg: if on { .Some(c.fill) } else { .None }, hover: .Some(if on { c.fill } else { c.hover }), edge: if on { .Some(looks.mix(c.fill, 0xffffff, 30)) } else { .None }, corner: 6.0, x: 9.0, h: looks.pt(28.0) }, .Delay { minutes }) { mut v => controls.text_line(mut v, "label", d.words.delay(minutes), if on { 0xffffff } else { c.muted }, 13.0, 17.55, looks.MEDIUM) }
+                    if on { v.describe(ui.SELECTED, "") }
+                }
+            }
+            v.row("when", ui.Box { h: looks.pt(16.0) }) { mut v => controls.text_line(mut v, "text", s.plan_words(w, .In { minutes: s.delay }, d), c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+            if !d.premium {
+                v.col("free", ui.Box {}) { mut v =>
+                    controls.text_block(mut v, "text", d.words.t("scheduled.premium.freeDelay"), c.muted, 12.0, 16.0, looks.REGULAR)
+                    tap(mut v, c, "upgrade", d.words.t("common.upgrade"), Plate {}, .Upgrade) { mut v => controls.text_line(mut v, "label", d.words.t("common.upgrade"), c.accent, 12.0, 16.0, looks.REGULAR) }
+                }
+            }
+        } else if d.premium { s.at_a_time(mut v, d, w) } else { upsell(mut v, d, ["scheduled.premium.upsell", "scheduled.premium.freeDelay"], 0.0) }
+        if !s.at_time || d.premium {
+            let top = padded(mut v, 0.0, 4.0, 0.0, 0.0)
+            v.row("foot", ui.Box { gap: 8.0, justify: .End, style: top }) { mut v =>
+                quiet_button(mut v, c, "cancel", d.words.t("common.cancel"), .Shut)
+                small_fill(mut v, c, "arm", d.words.t("scheduled.compose.submit"), if s.at_time { w.local == "" || s.bad_time(w, d) != "" } else { s.delay == 0 }, .Arm)
+            }
+        }
+    }
+}
+/// The key of what is wrong with the time, or "".
+fn State.bad_time(s: State, w: Window, d: frame.Desk) -> str {
+    if w.local == "" { return "" }
+    let (at, now) = (s.zones.of(w.tz).moment(w.local), now_ms(d))
+    if at <= now { "scheduled.picker.pastTime" } else { "" }
+}
+fn State.at_a_time(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window) {
+    let c = d.c
+    let now = now_ms(d)
+    let here = s.zones.here()
+    let zone = s.zones.of(w.tz)
+    let date = words.When { at: utc_ms(w.local).div_floor(1000), offset: 0 }
+    let set = if w.local == "" { d.words.t("scheduled.picker.pickTime") } else { "${d.words.date(.NumericDate, date)}, ${d.words.time(date, prefs(d))}" }
+    tap(mut v, c, "time", "${d.words.t("scheduled.picker.time")} $set", Plate { edge: .Some(c.line), hover: .Some(c.hover), corner: 7.0, x: 9.0, w: .Fill, h: looks.pt(32.0) }, .PickTime) { mut v =>
+        controls.text_line(mut v, "text", set, if w.local == "" { c.muted } else { c.ink }, 13.0, 19.5, looks.REGULAR, .Fill)
+        looks.icon(mut v, "icon", looks.ICON_CALENDAR_CLOCK, 16.0, c.ink)
+    }
+    let label = zone_label(w.tz, zone.offset_at((if w.local == "" { now } else { zone.moment(w.local) }).div_floor(1000)))
+    tap(mut v, c, "zone", "${d.words.t("scheduled.picker.timezone")} $label", Plate { bg: .Some(c.bg), hover: .Some(c.hover), edge: .Some(c.line), corner: 8.0, x: 9.0, w: .Fill, h: looks.pt(32.0) }, .PickZone { at: v.scope_id().child("zone") }) { mut v =>
+        controls.text_line(mut v, "text", label, c.ink, 13.0, 19.5, looks.REGULAR, .Fill)
+        looks.icon(mut v, "icon", looks.ICON_CHEVRON_DOWN, 14.0, c.ink)
+        v.spacer("end", looks.pt(4.0), .Fill)
+    }
+    if w.tz_note != "" { controls.text_block(mut v, "note", w.tz_note, c.muted, 12.0, 16.0, looks.REGULAR) }
+    if w.no > 0 { v.row("presets", ui.Box { gap: 8.0 }) { mut v =>
+        for (key, words, local) in [("tomorrow", "scheduled.picker.presetTomorrow", zone.tomorrow(now)), ("monday", "scheduled.picker.presetMonday", zone.monday(now))] {
+            tap(mut v, c, key, d.words.t(words), Plate { bg: .Some(c.hover), hover: .Some(c.line), corner: 4.0, x: 8.0, y: 4.0 }, .At { local: local.clone() }) { mut v => controls.text_line(mut v, "label", d.words.t(words), c.ink, 12.0, 16.0, looks.REGULAR) }
+        }
+    } }
+    let mine = s.zones.of(here)
+    let now_here = if s.zones.knows(here) { clock_in(d, now, mine) } else { d.words.time(d.now, prefs(d)) }
+    let away = w.tz != here
+    let text = if away { d.words.tv("scheduled.picker.nowHereAndThere", [("here", .Text(now_here)), ("there", .Text(clock_in(d, now, zone))), ("city", .Text(city(w.tz)))]) } else { d.words.tv("scheduled.picker.nowHere", [("time", .Text(now_here))]) }
+    controls.text_block(mut v, "now", text, c.muted, 12.0, 16.0, looks.REGULAR)
+    if away && w.local != "" { controls.text_block(mut v, "sends", d.words.tv("scheduled.picker.sendsAt", [("there", .Text(wall(d, w.local))), ("city", .Text(city(w.tz))), ("here", .Text(wall(d, mine.clock(zone.moment(w.local)))))]), c.muted, 12.0, 16.0, looks.REGULAR) }
+    let bad = s.bad_time(w, d)
+    if bad != "" { controls.text_block(mut v, "bad", d.words.t(bad), c.danger, 12.0, 16.0, looks.REGULAR); v.describe_live_polite() }
+    if w.no > 0 { controls.text_block(mut v, "copy", d.words.t(if d.flag("daemonAlwaysOn", false) { "scheduled.copy.background" } else { "scheduled.copy.nextLaunch" }), c.muted, 12.0, 16.0, looks.REGULAR) }
+}
+fn clock_in(d: frame.Desk, at: i64, z: Zone) -> str { d.words.time(words.When { at: at.div_floor(1000), offset: z.offset_at(at.div_floor(1000)) }, prefs(d)) }

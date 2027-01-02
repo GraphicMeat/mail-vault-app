@@ -1,0 +1,77 @@
+/// Settings > Backup while "Show advanced settings" is off.
+namespace storage
+
+fn simple_desk() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } { let d = desk_for_test()?; d.advanced = false; d }
+fn shown_simple(mut d: frame.Desk) -> State { let s = State { shell_there: true }; s.hear(.Said(.PageShown { page: "backup", spot: "" }), mut d); s }
+const BUSY_VIEW: str = "{\"accessIncarnation\":\"i\",\"revision\":2,\"active\":{\"accountId\":\"a1\",\"runId\":\"r\",\"executionId\":\"e\",\"stage\":\"running\"},\"queue\":[],\"pendingAccess\":[],\"requests\":{},\"lastOutcomes\":[]}"
+
+test "the simple page asks only where the mail is and what runs" {
+    provide { std.sys.Host } {
+        let d = simple_desk()?
+        let s = shown_simple(mut d)
+        assert sent(d, client.Method.VAULT_GET_STATUS).len() == 1 && sent(d, client.Method.BACKUP_SCHEDULE_GET).len() == 1 && calls_of(d) == 2
+        assert s.take_shell().is_empty()
+        // Nothing is counted for cards that aren't there, whatever tab was open before.
+        s.tab = 1
+        ok(mut s, mut d, "sched.view", BUSY_VIEW)
+        assert calls_of(d) == 0
+    }
+}
+test "with Advanced on the tab that was open is read, and the simple page is gone" {
+    provide { std.sys.Host } {
+        let d = simple_desk()?
+        let s = shown_simple(mut d)
+        let _ = s.take_shell()
+        d.advanced = true; d.orders = []
+        s.hear(.Said(.PageShown { page: "backup", spot: "" }), mut d)
+        assert s.take_shell().len() == 1
+        let x = window(move s, move d, .Page { id: "backup" })
+        assert x.at("tabs") is .Some(_) && x.at("simple") is .None
+    }
+}
+test "the simple page begins with Automatic Backup, and where the mail is stands under it" {
+    provide { std.sys.Host } {
+        let d = simple_desk()?
+        let s = shown_simple(mut d)
+        ok(mut s, mut d, "store.vault", "{\"status\":\"default\",\"displayPath\":\"/made/up\",\"isCustom\":false}")
+        let x = window(move s, move d, .Page { id: "backup" })
+        let (.Some(all), .Some(auto), .Some(vault)) = (x.at("simple"), x.at("automatic"), x.at("vault")) else { assert false; return }
+        assert x.at("tabs") is .None && x.at("drive") is .None && auto.y == all.y && vault.y == auto.y + auto.h + 24.0
+        // The settings' own scroll holds it, with their line under it.
+        assert x.at("backup-scroll") is .None && all.h == vault.y + vault.h - all.y
+        assert x.at("premium-link") is .None
+    }
+}
+test "all accounts are backed up by a press, once, and not while one runs" {
+    provide { std.sys.Host } {
+        let d = simple_desk()?
+        let s = shown_simple(mut d)
+        assert sent(d, client.Method.BACKUP_RUN_NOW).is_empty()
+        d.orders = []
+        s.on(.Sched(.All), mut d); s.on(.Sched(.All), mut d)
+        assert sent(d, client.Method.BACKUP_RUN_NOW).len() == 2
+        let t = shown_simple(mut d)
+        ok(mut t, mut d, "sched.view", BUSY_VIEW)
+        d.orders = []
+        t.on(.Sched(.All), mut d)
+        assert calls_of(d) == 0
+        let x = window(move t, move d, .Page { id: "backup" })
+        let .Some(n) = x.w.a11y.node(node_of(x.w, "run-all") ?? ui.key("")) else { assert false; return }
+        assert n.flags & ui.DISABLED != 0
+    }
+}
+test "without an account there is nothing to back up, and without Premium the switch is off and leads there" {
+    provide { std.sys.Host } {
+        let d = simple_desk()?
+        d.premium = false; d.accounts = []
+        d.set(.Storage, "backupGlobalEnabled", jbool(true))
+        let s = shown_simple(mut d)
+        s.on(.Sched(.Global), mut d)
+        assert d.flag("backupGlobalEnabled", false)
+        s.on(.Sched(.Upgrade), mut d)
+        assert said(d, .Premium { feature: "backup" })
+        let x = window(move s, move d, .Page { id: "backup" })
+        assert x.at("premium-link") is .Some(_)
+        for id in [node_of(x.w, "run-all") ?? ui.key(""), controls.press_of(node_of(x.w, "switch") ?? ui.key(""))] { let .Some(n) = x.w.a11y.node(id) else { assert false; return }; assert n.flags & ui.DISABLED != 0 }
+    }
+}

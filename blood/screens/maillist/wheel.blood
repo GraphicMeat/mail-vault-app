@@ -1,0 +1,222 @@
+/// The wheel of quick actions: `QuickActionsWheel.jsx`. Which wedge lies where, what the pointer and the keys do. Free of drawing.
+namespace maillist
+
+/// How wide the wheel is, with one ring and with a ring for the kinds of actions inside another.
+const WHEEL_W: f32 = 304.0
+const KINDS_W: f32 = 400.0
+/// The one that asks which month.
+const SMALL_W: f32 = 240.0
+/// The smallest window it stands in; a smaller one gets the menu.
+const WHEEL_ROOM: ui.Size = ui.Size { w: 420.0, h: 430.0 }
+const WHEEL_EDGE: f32 = 8.0
+/// Where a ring begins, ends and has its icons, in parts of a hundred of the wheel.
+pub struct Ring { pub inner: f32, pub outer: f32, pub icons: f32 }
+pub const ONE_RING: Ring = Ring { inner: 24.0, outer: 50.0, icons: 37.0 }
+pub const KIND_RING: Ring = Ring { inner: 17.0, outer: 33.0, icons: 25.0 }
+pub const ARC_RING: Ring = Ring { inner: 34.5, outer: 50.0, icons: 42.25 }
+/// Degrees of an action in an arc; fewer when they would go round.
+const ARC_SLOT: f32 = 34.0
+const PAGE: u64 = 8
+/// How long the pointer stays on another wedge before the open arc goes.
+const ARC_WAIT_MS: u64 = 100
+const ARC_FADE: motions.Way = .Tween { ms: 90, ease: motions.OUT }
+
+/// A wedge of the inner ring: one action, or a kind with several.
+pub struct Wedge { pub kind: str = "", pub acts: Vec<u64> }
+@derive(Copy, Eq, Show)
+pub enum Lit { Wedge(u64), Arc(u64), Middle, Pager, Nothing }
+/// What the pointer and the keys do in it.
+@derive(Copy, Eq, Show)
+pub enum Turn { Over { x: f32, y: f32 }, Out, Lift { x: f32, y: f32, ns: u64 }, Press { arc: bool, at: u64 }, Page(i64), Next, Before, First, Last, Enter, Right, Left, Back, Close }
+
+const DOUBLE_NS: u64 = 400_000_000
+
+pub struct Wheel {
+    pub acts: Vec<Act>
+    /// Its top left corner in the window.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub size: f32 = WHEEL_W
+    pub kinds: bool = false
+    pub pages: bool = false
+    pub page: u64 = 0
+    /// When the click came that opened it.
+    pub since: u64 = 0
+    pub wedges: Vec<Wedge> = []
+    /// What is lit and named: under the pointer, or where the keys stand.
+    pub hot: Lit = .Nothing
+    /// Where the keys stand, and whether a key was pressed: the pointer that opened the wheel shows no mark.
+    pub stands: Lit = .Wedge(0)
+    pub by_keys: bool = false
+    /// The kind whose arc is open, and the one that waits for its turn.
+    pub arc: Option<u64> = .None
+    pub next: Option<Option<u64>> = .None
+    pub shown: motions.Glide = motions.Glide.rest(1.0)
+}
+
+/// A wheel with its middle at this point, moved into the window.
+pub fn wheel_at(move acts: Vec<Act>, q: Quick, x: f32, y: f32, window: ui.Size) -> Wheel { wheel_of(move acts, q, if q.kinds { KINDS_W } else { WHEEL_W }, x, y, window) }
+fn wheel_of(move acts: Vec<Act>, q: Quick, size: f32, x: f32, y: f32, window: ui.Size) -> Wheel {
+    let w = Wheel { acts: move acts, x: inside(x, size, window.w), y: inside(y, size, window.h), size, kinds: q.kinds, pages: q.pages && !q.kinds }
+    w.lay()
+    w
+}
+/// Degrees from the top, clockwise, as radians from the right.
+fn rad(turn: f32) -> f32 { (turn - 90.0) * std.f32.PI / 180.0 }
+fn inside(at: f32, size: f32, room: f32) -> f32 { std.num.max(WHEEL_EDGE, std.num.min(room - size - WHEEL_EDGE, at - size / 2.0)) }
+pub fn wheel_fits(window: ui.Size) -> bool { window.w >= WHEEL_ROOM.w && window.h >= WHEEL_ROOM.h }
+
+fn Wheel.lay(mut w: Wheel) {
+    w.wedges = []
+    if w.kinds {
+        for k in 0..KINDS.len() {
+            let mine: Vec<u64> = []
+            for i in 0..w.acts.len() { if kind_of(w.acts[i].action) == k { mine.push(i) } }
+            if !mine.is_empty() { w.wedges.push(Wedge { kind: if mine.len() > 1 { KINDS[k].0.clone() } else { "" }, acts: move mine }) }
+        }
+    } else {
+        let (from, to) = if w.pages { (w.page * PAGE, std.num.min((w.page + 1) * PAGE, w.acts.len())) } else { (0u64, w.acts.len()) }
+        for i in from..to { w.wedges.push(Wedge { acts: [i] }) }
+    }
+    w.stands = .Wedge(0)
+    w.stands = w.turned(false, -1, 1)
+}
+pub fn Wheel.page_count(w: Wheel) -> u64 { if w.pages { std.num.max(1, (w.acts.len() + PAGE - 1) / PAGE) } else { 1 } }
+pub fn Wheel.ring(w: Wheel) -> Ring { if w.kinds { KIND_RING } else { ONE_RING } }
+/// The action there; none for a kind.
+pub fn Wheel.act_at(w: Wheel, hit: Lit) -> Option<u64> {
+    match hit {
+        .Wedge(i) => if i < w.wedges.len() && w.wedges[i].kind.is_empty() { .Some(w.wedges[i].acts[0]) } else { .None }
+        .Arc(i) => if w.arc is .Some(a) { if i < w.wedges[a].acts.len() { .Some(w.wedges[a].acts[i]) } else { .None } } else { .None }
+        _ => .None
+    }
+}
+
+// ---- Angles, in degrees clockwise from the top ----
+
+/// Half of what is left open between two wedges.
+fn gap_of(count: u64) -> f32 { std.num.min(1.3, 10.0 / std.num.max(count, 1).to_f32()) }
+/// Where wedge `i` of the inner ring begins and ends, its gap not counted.
+pub fn Wheel.wedge_span(w: Wheel, i: u64) -> (f32, f32) { let one = 360.0 / w.wedges.len().to_f32(); (i.to_f32() * one, (i + 1).to_f32() * one) }
+pub fn Wheel.arc_span(w: Wheel, i: u64) -> (f32, f32) {
+    let .Some(a) = w.arc else { return (0.0, 0.0) }
+    let count = w.wedges[a].acts.len().to_f32()
+    let slot = std.num.min(ARC_SLOT, 360.0 / count)
+    let (from, to) = w.wedge_span(a)
+    let start = (from + to) / 2.0 - slot * count / 2.0 + i.to_f32() * slot
+    (start, start + slot)
+}
+/// Where its icon stands, from the wheel's corner.
+pub fn Wheel.icon_at(w: Wheel, hit: Lit) -> (f32, f32) {
+    let (span, far) = match hit { .Arc(i) => (w.arc_span(i), ARC_RING.icons), .Wedge(i) => (w.wedge_span(i), w.ring().icons), _ => return (0.0, 0.0) }
+    let turn = rad((span.0 + span.1) / 2.0)
+    (w.size * (0.5 + std.f32.cos(turn) * far / 100.0), w.size * (0.5 + std.f32.sin(turn) * far / 100.0))
+}
+/// Where the buttons that turn the pages stand, from the middle.
+fn in_pager(x: f32, y: f32) -> bool { x.abs() < 46.0 && y > 20.0 && y < 56.0 }
+/// What lies under a point, from the wheel's corner. Between two wedges lies nothing.
+pub fn Wheel.hit(w: Wheel, x: f32, y: f32) -> Lit {
+    let (dx, dy) = (x - w.size / 2.0, y - w.size / 2.0)
+    let far = std.f32.sqrt(dx * dx + dy * dy) / w.size * 100.0
+    let ring = w.ring()
+    if w.page_count() > 1 && in_pager(dx, dy) { return .Pager }
+    if far < ring.inner { return .Middle }
+    let turn = std.f32.atan2(dy, dx) * 180.0 / std.f32.PI + 90.0
+    if turn < 0.0 { turn += 360.0 }
+    if far <= ring.outer {
+        let gap = gap_of(w.wedges.len())
+        for i in 0..w.wedges.len() { let (from, to) = w.wedge_span(i); if turn >= from + gap && turn <= to - gap { return .Wedge(i) } }
+        return .Nothing
+    }
+    if w.arc is .Some(a) && far >= ARC_RING.inner && far <= ARC_RING.outer {
+        let gap = gap_of(w.wedges[a].acts.len())
+        for i in 0..w.wedges[a].acts.len() {
+            let (from, to) = w.arc_span(i)
+            for round in [turn - 360.0, turn, turn + 360.0] { if round >= from + gap && round <= to - gap { return .Arc(i) } }
+        }
+    }
+    // Round the kinds one sees through: a press there is a press beside the wheel.
+    if w.kinds { .Middle } else { .Nothing }
+}
+
+// ---- Moving in it ----
+
+/// The next wedge that can be pressed after number `at` of a ring; `by` is 1 or -1.
+fn Wheel.turned(w: Wheel, in_arc: bool, at: i64, by: i64) -> Lit {
+    let (at, count) = (at, w.in_ring(in_arc))
+    for _ in 0..count {
+        at = floor_mod(at + by, count)
+        let hit: Lit = if in_arc { .Arc(at.to_u64()) } else { .Wedge(at.to_u64()) }
+        if w.act_at(hit) is .Some(i) { if w.acts[i].off { continue } }
+        return hit
+    }
+    w.stands
+}
+fn Wheel.in_ring(w: Wheel, in_arc: bool) -> i64 { (if !in_arc { w.wedges.len() } else if w.arc is .Some(a) { w.wedges[a].acts.len() } else { 0 }).to_i64() }
+fn Wheel.open_arc(mut w: Wheel, arc: Option<u64>) {
+    w.next = .None
+    if w.arc == arc { return }
+    w.arc = arc
+    if arc is .Some(_) { w.shown.land(0.0); w.shown.go(1.0, ARC_FADE) }
+}
+/// Which kind opens when `hit` is pointed at: its own, none beside it, and in the arc the one that is open.
+fn Wheel.kind_at(w: Wheel, hit: Lit) -> Option<u64> { match hit { .Wedge(i) => if w.wedges[i].kind.is_empty() { .None } else { .Some(i) }, .Arc(_) => w.arc, _ => .None } }
+
+/// What came of it.
+@derive(Copy, Eq, Show)
+pub enum Came { Stay, Wait, Do(u64), Gone }
+pub fn Wheel.turn(mut w: Wheel, t: Turn) -> Came {
+    match t {
+        .Over { x, y } => {
+            let hit = w.hit(x, y)
+            w.by_keys = false
+            w.hot = hit
+            if !w.kinds || hit is .Nothing { return .Stay }
+            // The middle and the arc itself count at once; another wedge only when the pointer stays.
+            if hit is .Arc(_) { w.next = .None; return .Stay }
+            let to = w.kind_at(hit)
+            if to == w.arc { w.next = .None; return .Stay }
+            if w.arc is .None || hit is .Middle { w.open_arc(to); return .Stay }
+            let waits = w.next == .Some(to)
+            w.next = .Some(to)
+            return if waits { .Stay } else { .Wait }
+        }
+        .Out => { w.hot = .Nothing; w.open_arc(.None) }
+        // The second click of a double click on the button: near the window's edge it isn't the middle that lies under it.
+        .Lift { ns, .. } if ns > 0 && ns < w.since + DOUBLE_NS => ()
+        .Lift { x, y, .. } => match w.hit(x, y) {
+            .Middle => return .Gone
+            .Wedge(i) => return w.pressed(.Wedge(i))
+            .Arc(i) => return w.pressed(.Arc(i))
+            _ => ()
+        }
+        .Press { arc, at } => return w.pressed(if arc { .Arc(at) } else { .Wedge(at) })
+        .Page(by) => {
+            let to = w.page.to_i64() + by
+            if to < 0 || to >= w.page_count().to_i64() { return .Stay }
+            w.page = to.to_u64()
+            w.hot = .Nothing
+            w.lay()
+        }
+        .Close => return .Gone
+        .Next | .Before | .First | .Last => {
+            let (in_arc, at) = match w.stands { .Arc(i) => (true, i.to_i64()), .Wedge(i) => (false, i.to_i64()), _ => (false, -1i64) }
+            w.stand(match t { .Next => w.turned(in_arc, at, 1), .Before => w.turned(in_arc, at, -1), .First => w.turned(in_arc, -1, 1), _ => w.turned(in_arc, w.in_ring(in_arc), -1) })
+        }
+        .Right => if w.kind_at(w.stands) is .Some(_) && !(w.stands is .Arc(_)) { w.enter() } else { return w.turn(.Next) }
+        .Left => if w.stands is .Arc(_) { w.leave() } else { return w.turn(.Before) }
+        .Enter => { let at = w.stands; return w.pressed(at) }
+        .Back => if w.stands is .Arc(_) { w.leave() } else { return .Gone }
+    }
+    .Stay
+}
+fn Wheel.stand(mut w: Wheel, hit: Lit) { w.stands = hit; w.hot = hit; w.by_keys = true; w.open_arc(w.kind_at(hit)) }
+fn Wheel.enter(mut w: Wheel) { if w.stands is .Wedge(i) { w.open_arc(.Some(i)); w.stands = w.turned(true, -1, 1); w.hot = w.stands; w.by_keys = true } }
+fn Wheel.leave(mut w: Wheel) { if w.arc is .Some(a) { w.stands = .Wedge(a); w.hot = w.stands; w.by_keys = true } }
+fn Wheel.pressed(mut w: Wheel, hit: Lit) -> Came {
+    if w.act_at(hit) is .Some(i) { return if w.acts[i].off { .Stay } else { .Do(i) } }
+    if w.kind_at(hit) is .Some(k) { if w.by_keys && w.stands == hit { w.enter() } else { w.open_arc(.Some(k)) } }
+    .Stay
+}
+/// The pointer stayed.
+pub fn Wheel.waited(mut w: Wheel) { if w.next is .Some(to) { w.open_arc(to) } }

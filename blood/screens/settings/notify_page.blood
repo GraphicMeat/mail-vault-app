@@ -1,0 +1,275 @@
+/// Mail preferences > Notifications: which accounts, folders, views and senders notify.
+namespace settings
+
+const PLACES: [(str, str); 4] = [("both", "notifyPolicy.views.both"), ("desktop", "notifyPolicy.views.desktop"), ("mobile", "notifyPolicy.views.mobile"), ("none", "notifyPolicy.views.none")]
+
+fn view_name(d: frame.Desk, one: client.SavedView) -> str {
+    if one.name is .Some(n) { if n != "" { return n.clone() } }
+    if one.builtin is .Some(b) { return t(d, "views.builtin.$b") }
+    ""
+}
+/// What an account's notifications are set to, with today's start.
+fn notify_of(d: frame.Desk, account: str) -> std.json.Value { read(d, "notificationSettings.accounts").get(account) ?? json("{\"enabled\":true,\"folders\":[\"INBOX\"]}") }
+fn quiet_of(one: std.json.Value) -> std.json.Value { one.get("quietHours") ?? json("{\"enabled\":false,\"start\":\"22:00\",\"end\":\"07:00\"}") }
+
+fn paths_of(of: Vec<client.Folder>, mut out: Vec<str>) {
+    for i in 0..of.len() {
+        if of[i].noselect != .Some(true) { out.push(of[i].path.clone()) }
+        if of[i].children is .Some(kids) { paths_of(kids, mut out) }
+    }
+}
+
+fn State.notify_account_box(s: State, d: frame.Desk, a: frame.Account) -> Bit {
+    let c = d.c
+    let one = notify_of(d, a.id)
+    let on = (one.get("enabled") ?? .Null).as_bool() ?? true
+    let open = on && s.sys.opened.contains("notify.${a.id}")
+    let name = d.veil(.Name, shown_as(d, a))
+    let head: Vec<Bit> = [if d.pictures.contains(picture_key(d, a.id)) { face_of(d, a.id, 28.0, 12.0, 16.0, looks.SEMIBOLD) } else { letter_of(letters(name)[0].upper(), color_of(d, a.id, a.email), 28.0, 12.0, 16.0) }, row_of(Lay { press: "notify.open.${a.id}", name: name.clone() }, [strong_of(name, 14.0, 20.0, c.ink)])]
+    if on { head.push(row_of(Lay { w: .Pt { n: 22.0 }, h: 22.0, pad: same(4.0), press: "notify.open.${a.id}", name: t(d, "settings.notifications.configureFolders") }, [sign(if open { looks.ICON_CHEVRON_UP } else { looks.ICON_CHEVRON_DOWN }, 14.0, c.muted)])) }
+    head.push(set(Item { id: "notify.${a.id}", label: "${t(d, "settings.notifications.notifications")}: $name", control: .Switch { on }, form: .Bare }))
+    let of: Vec<Bit> = [row_of(Lay { gap: 12.0, pad: sides(10.0, 12.0), align: .Center }, head)]
+    if open {
+        let picked = strings(one.get("folders") ?? .Null)
+        let paths: Vec<str> = []
+        let list = d.folders.get(a.id) ?? []
+        paths_of(list, mut paths)
+        if paths.len() == 0 { paths.push("INBOX"); for p in picked { if p != "INBOX" { paths.push(p.clone()) } } }
+        let inside: Vec<Bit> = [words_of(t(d, "settings.notifications.notifyTheseFolders"), 12.0, 16.0, c.muted), gap(8.0)]
+        for p in paths { inside.push(Bit.Check { id: "notify.folder.${a.id}|$p", name: p.clone(), on: picked.contains(p), shown: true }); inside.push(gap(6.0)) }
+        let quiet = quiet_of(one)
+        let hushed = (quiet.get("enabled") ?? .Null).as_bool() ?? false
+        inside.push(gap(6.0)); inside.push(Bit.Rule { rgb: c.line }); inside.push(gap(12.0))
+        inside.push(row_of(Lay { gap: 16.0, align: .Center, id: if a.id == d.accounts[0].id { "notifyPolicy.quietHours.title" } else { "" } }, [words_of(t(d, "notifyPolicy.quietHours.title"), 12.0, 16.0, c.muted), set(Item { id: "quiet.${a.id}", label: t(d, "notifyPolicy.quietHours.title"), control: .Switch { on: hushed }, form: .Bare })]))
+        if hushed {
+            let times: Vec<Bit> = []
+            for (key, label) in [("start", "common.rangeFrom"), ("end", "common.rangeTo")] {
+                times.push(hug(t(d, label), 12.0, 16.0, looks.REGULAR, c.muted))
+                times.push(Bit.Field { id: "quiet.$key.${a.id}", name: "${t(d, "notifyPolicy.quietHours.title")}: ${t(d, label)}", hint: "00:00", value: s.typed("quiet.$key.${a.id}", (quiet.get(key) ?? .Null).as_str() ?? ""), form: .Number, w: 84.0 })
+            }
+            inside.push(gap(8.0)); inside.push(row_of(Lay { gap: 8.0, align: .Center }, times))
+        }
+        inside.push(gap(4.0)); inside.push(words_of(t(d, "notifyPolicy.quietHours.hint"), 12.0, 16.0, c.muted))
+        of.push(Bit.Rule { rgb: c.line })
+        of.push(col_of(Lay { pad: Around { top: 4.0, right: 12.0, bottom: 12.0, left: 12.0 } }, inside))
+    }
+    col_of(Lay { edge: .Some(c.line), radius: 8.0, clip: true }, of)
+}
+/// The name a person gave an account, else its address.
+fn shown_as(d: frame.Desk, a: frame.Account) -> str {
+    let shown = (d.pref("displayNames").get(a.id) ?? .Null).as_str() ?? ""
+    if shown != "" { shown.clone() } else { a.email.clone() }
+}
+/// What is typed in a field that is only saved once it is whole, else what is stored.
+fn State.typed(s: State, id: str, stored: str) -> str { if s.sys.half_id == id { s.sys.half.clone() } else { stored.clone() } }
+
+fn views_card(d: frame.Desk) -> Card {
+    let more: Vec<Bit> = []
+    for i in 0..d.views.len() {
+        let one = d.views[i]
+        let name = view_name(d, one)
+        let now = (d.pref("viewNotifications").get(one.id) ?? .Null).as_str() ?? "both"
+        let of: Vec<Opt> = []
+        for j in 0..PLACES.len() { of.push(opt(PLACES[j].0, t(d, PLACES[j].1))) }
+        if i > 0 { more.push(gap(8.0)) }
+        more.push(row_of(Lay { gap: 12.0, pad: sides(8.0, 12.0), edge: .Some(d.c.line), radius: 8.0, align: .Center }, [
+            sign(looks.view_icon(one.icon ?? ""), 16.0, d.c.ink), strong_of(name, 14.0, 20.0, d.c.ink)
+            set(Item { id: "place.${one.id}", label: "${t(d, "notifyPolicy.views.title")}: $name", control: .Select { of, chosen: now }, form: .Bare })
+        ]))
+    }
+    Card { title: t(d, "notifyPolicy.views.title"), icon: looks.ICON_TAG.clone(), intro: t(d, "notifyPolicy.views.hint"), more, also: "notifyPolicy.views.title", ..card("views") }
+}
+
+fn State.senders_card(s: State, d: frame.Desk) -> Card {
+    let c = d.c
+    let list = read(d, "notificationSettings.importantSenders")
+    let more: Vec<Bit> = []
+    for i in 0..list.len() {
+        let one = list.at(i) ?? .Null
+        let who = (one.get("match") ?? .Null).as_str() ?? ""
+        let through = (one.get("throughQuietHours") ?? .Null).as_bool() ?? true
+        if i > 0 { more.push(gap(8.0)) }
+        more.push(row_of(Lay { gap: 8.0, pad: sides(8.0, 12.0), edge: .Some(c.line), radius: 8.0, align: .Center }, [
+            words_of(who, 14.0, 20.0, c.ink), Bit.Check { id: "sender.quiet.$who", name: t(d, "notifyPolicy.allowlist.throughQuietHours"), on: through, shown: false }
+            hug(t(d, "notifyPolicy.allowlist.throughQuietHours"), 12.0, 16.0, looks.REGULAR, c.muted), gap(4.0)
+            row_of(Lay { w: .Pt { n: 14.0 }, press: "sender.remove.$who", name: "${t(d, "common.remove")}: $who" }, [sign(looks.ICON_TRASH_2, 14.0, c.muted)])
+        ]))
+    }
+    if list.len() == 0 { more.push(words_of(t(d, "notifyPolicy.allowlist.empty"), 14.0, 20.0, c.muted)) }
+    more.push(gap(12.0))
+    let hint = t(d, "notifyPolicy.allowlist.placeholder")
+    more.push(row_of(Lay { gap: 8.0, align: .Center }, [Bit.Box { id: "sender.new", name: hint.clone(), hint, value: s.sys.sender.clone(), h: 38.0, ground: .Some(d.c.bg) }, box_button(d, "sender.add", t(d, "notifyPolicy.allowlist.add"), std.text.trim(s.sys.sender) == "")]))
+    Card { title: t(d, "notifyPolicy.allowlist.title"), icon: looks.ICON_STAR.clone(), intro: t(d, "notifyPolicy.allowlist.hint"), more, also: "notifyPolicy.allowlist.title", ..card("senders") }
+}
+/// Today's plain button with an edge, 38 high, its letters not strong.
+fn box_button(d: frame.Desk, id: str, label: str, off: bool) -> Bit {
+    let c = d.c
+    row_of(Lay { w: .Hug, pad: sides(8.0, 12.0), edge: .Some(if off { looks.mix(c.surface, c.line, 50) } else { c.line }), radius: 8.0, hover: .Some(if off { c.surface } else { c.hover }), press: if off { "" } else { id.clone() }, name: label.clone() }, [hug(label, 14.0, 20.0, looks.REGULAR, if off { looks.mix(c.surface, c.ink, 50) } else { c.ink })])
+}
+
+/// What was decided about a mail that came: whether it was shown, and the daemon's word for why.
+pub struct Decision { pub subject: str, pub from: str, pub at: i64, pub shown: bool, pub reason: str }
+const DECISIONS_KEPT: u64 = 200
+const REASONS: [(str, str); 10] = [
+    ("focus-hold", "focusHold"), ("notifications-off", "notificationsOff"), ("priority-allowlist", "priorityAllowlist"), ("quiet-hours", "quietHours"), ("view-muted", "viewMuted")
+    ("account-muted", "accountMuted"), ("folder-not-watched", "folderNotWatched"), ("delivered-default", "deliveredDefault"), ("already-announced", "alreadyAnnounced"), ("policy-unavailable", "policyUnavailable")
+]
+/// Whoever decides tells it here; kept while the program runs, the newest 200.
+pub fn State.decided(mut s: State, one: Decision) {
+    s.decisions.push(one.clone())
+    if s.decisions.len() > DECISIONS_KEPT { let _ = s.decisions.remove(0) catch { _ => one.clone() } }
+}
+fn State.decisions_card(s: State, d: frame.Desk) -> Card {
+    let c = d.c
+    let head = row_of(Lay { gap: 8.0, align: .Center }, [sign(looks.ICON_HISTORY, 18.0, c.accent), Bit.Text { text: t(d, "notifyPolicy.log.title"), size: 16.0, line: 24.0, face: looks.SEMIBOLD, rgb: c.ink, fit: .Fill }, row_of(Lay { w: .Hug, gap: 12.0 }, [press_of("decisions.again", t(d, "notifyPolicy.log.refresh"), 12.0, 16.0, looks.REGULAR, c.muted), press_of("decisions.clear", t(d, "common.clear"), 12.0, 16.0, looks.REGULAR, c.muted)])])
+    let more: Vec<Bit> = [head, gap(16.0), words_of(t(d, "notifyPolicy.log.hint"), 14.0, 20.0, c.muted), gap(16.0)]
+    if s.decisions.is_empty() { more.push(words_of(t(d, "notifyPolicy.log.empty"), 14.0, 20.0, c.muted)) }
+    for n in 0..s.decisions.len() {
+        let one = s.decisions[s.decisions.len() - 1 - n]
+        let (ink, ground) = if one.shown { (c.success, c.success_tint) } else { (c.muted, c.hover) }
+        let why: str = if (REASONS.find_index { r => r.0 == one.reason }) is .Some(i) { t(d, "notifyPolicy.reason.${REASONS[i].1}") } else { one.reason.clone() }
+        if n > 0 { more.push(Bit.Rule { rgb: c.line }); more.push(gap(4.0)) }
+        more.push(row_of(Lay { gap: 12.0, pad: sides(6.0, 0.0), align: .Center }, [
+            col_of(Lay {}, [one_of(d.veil(.Text, one.subject), 14.0, 20.0, looks.REGULAR, c.ink), one_of("${d.veil(.Email, one.from)} · ${d.words.time(words.When { at: one.at, offset: d.now.offset }, date_prefs(d))}", 12.0, 16.0, looks.REGULAR, c.muted)])
+            row_of(Lay { w: .Hug, pad: sides(2.0, 8.0), radius: 10.0, bg: .Some(ground) }, [hug(why, 12.0, 16.0, looks.REGULAR, ink)])
+        ]))
+    }
+    Card { more, also: "notifyPolicy.log.title", ..card("decisions") }
+}
+
+fn sound_item(d: frame.Desk) -> Item {
+    let sounds: Vec<Opt> = [opt("none", t(d, "settings.notifications.soundOff"))]
+    for name in ["Glass", "Ping", "Pop", "Purr", "Tink"] { sounds.push(opt(name, name)) }
+    select(d, "settings.notifications.newEmailSound", "notificationSettings.sound", "Glass", sounds)
+}
+/// Lets the chosen sound be heard. Nothing here can play one yet, and that is what it says when it is pressed.
+fn State.sound_button(s: State, d: frame.Desk, icon: f32) -> Bit {
+    let c = d.c
+    let off = read_text(d, "notificationSettings.sound", "Glass") == "none"
+    let label = t(d, "settings.notifications.previewSound")
+    let ink = if off { looks.mix(c.surface, c.ink, 55) } else { c.ink }
+    row_of(Lay { w: .Hug, h: 39.0, gap: 8.0, pad: sides(0.0, 12.0), radius: 9.0, align: .Center, edge: .Some(if off { looks.mix(c.surface, c.strong, 55) } else { c.strong }), hover: .Some(if off { c.surface } else { c.hover }), press: if off { "" } else { "sound.play" }, name: label.clone(), id: "settings.notifications.previewSound" }, [sign(looks.ICON_VOLUME_2, icon, ink), hug(label, 14.0, 21.0, looks.REGULAR, ink)])
+}
+
+fn State.sound_failed(s: State, d: frame.Desk) -> Vec<Bit> {
+    if s.sys.opened.contains("sound.failed") { [words_of(t(d, "settings.notifications.soundPreviewFailed"), 14.0, 20.0, d.c.danger)] } else { [] }
+}
+
+fn State.notifications_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let on = read_bool(d, "notificationSettings.enabled", true)
+    let items: Vec<Item> = [formed(Item { help: t(d, "settings.notifications.showDesktopNotificationsNewEmails"), ..notify_item(d) }, .Big)]
+    let more: Vec<Bit> = []
+    if on {
+        items.push(formed(toggle(d, "settings.notifications.showEmailPreview", "settings.notifications.showSenderSubjectNotifications", "notificationSettings.showPreview", true), .Big))
+        // The sound of today is a Mac's; elsewhere the system makes its own.
+        if d.mac {
+            let choice = Item { id: "notify.sound", ..formed(sound_item(d), .Bare) }
+            let line: Vec<Bit> = [row_of(Lay { gap: 8.0, align: .Center }, [set(choice), s.sound_button(d, 16.0)])]
+            let sound = Item { help: t(d, "settings.notifications.newEmailSoundHint"), set: "", control: .Drawn { of: line }, more: s.sound_failed(d), ..formed(sound_item(d), .BigStacked) }
+            more.push(gap(16.0)); more.push(col_of(Lay { pad: sides(8.0, 0.0) }, [set(sound)]))
+        }
+        more.push(gap(16.0)); more.push(Bit.Rule { rgb: c.line }); more.push(gap(12.0))
+        more.push(strong_of(t(d, "settings.notifications.perAccountSettings"), 14.0, 20.0, c.ink)); more.push(gap(12.0))
+        for i in 0..d.accounts.len() { if i > 0 { more.push(gap(4.0)) }; more.push(s.notify_account_box(d, d.accounts[i])) }
+    }
+    let cards: Vec<Card> = [Card { title: t(d, "settings.notifications.notifications"), icon: looks.ICON_BELL.clone(), intro: t(d, "settings.notifications.getNotifiedWhenNewEmails"), also: "settings.notifications.perAccountSettings", gap: 16.0, more, ..card("notify", items) }]
+    if d.views.len() > 0 { cards.push(views_card(d)) }
+    cards.push(s.senders_card(d))
+    cards.push(s.decisions_card(d))
+    cards.push(Card { title: t(d, "settings.notifications.backupNotifications"), icon: looks.ICON_HARD_DRIVE.clone(), also: "settings.notifications.backupNotifications", gap: 12.0, ..card("backups", [
+        formed(plain_toggle(d, "settings.notifications.notifyWhenBackupCompletes", "backupNotifyOnSuccess", true), .Plain)
+        formed(plain_toggle(d, "settings.notifications.notifyWhenBackupFails", "backupNotifyOnFailure", true), .Plain)
+    ]) })
+    // Only the Mac's dock shows a number.
+    if d.mac {
+        let badge: Vec<Item> = [formed(toggle(d, "settings.notifications.showBadgeCount", "settings.notifications.displayEmailCountDockIcon", "badgeEnabled", true), .Big)]
+        if read_bool(d, "badgeEnabled", true) { badge.push(formed(select(d, "settings.notifications.badgeShows", "badgeMode", "unread", opts(d, [("unread", "settings.notifications.unreadMessages"), ("total", "settings.notifications.totalMessages")])), .Stacked)) }
+        cards.push(Card { title: t(d, "settings.notifications.badge"), icon: looks.ICON_MAIL.clone(), intro: t(d, "settings.notifications.configureDockIconBadgeCounter"), also: "settings.notifications.badge", gap: 16.0, ..card("badge", badge) })
+    }
+    Page { cards }
+}
+fn plain_toggle(d: frame.Desk, label: str, path: str, otherwise: bool) -> Item { toggle(d, label, "", path, otherwise) }
+
+// ---- What is done here ----
+
+fn write_notify(mut d: frame.Desk, account: str, field: str, value: std.json.Value) {
+    write(mut d, "notificationSettings.accounts", with(read(d, "notificationSettings.accounts"), account, with(notify_of(d, account), field, value)))
+}
+/// `HH:MM`, or nothing while it isn't whole.
+pub fn whole_time(text: str) -> Option<str> {
+    let parts = std.text.split(std.text.trim(text), ":")
+    if parts.len() != 2 || parts[1].len() != 2 { return .None }
+    let (h, m) = (std.num.parse_u64(parts[0]) ?? 99, std.num.parse_u64(parts[1]) ?? 99)
+    if h > 23 || m > 59 { return .None }
+    .Some("${if h < 10 { "0" } else { "" }}$h:${if m < 10 { "0" } else { "" }}$m")
+}
+/// True when the change was one of this page.
+fn State.notify_change(mut s: State, id: str, value: str, mut d: frame.Desk) -> bool {
+    if id == "notify.sound" || id == "settings.notifications.newEmailSound" { s.sys.opened = s.sys.opened.filter { o => o != "sound.failed" }; return false }
+    if id == "sender.new" { s.sys.sender = value.clone(); return true }
+    if id.starts_with("notify.") { write_notify(mut d, id[7..], "enabled", jbool(value == "true")); return true }
+    if id.starts_with("place.") { write(mut d, "viewNotifications", with(d.pref("viewNotifications"), id[6..], jtext(value))); return true }
+    for key in ["start", "end"] {
+        let head = "quiet.$key."
+        if !id.starts_with(head) { continue }
+        s.sys.half_id = id.clone(); s.sys.half = value.clone()
+        if whole_time(value) is .Some(time) { let account: str = id[head.len()..].clone(); write_notify(mut d, account, "quietHours", with(quiet_of(notify_of(d, account)), key, jtext(time))) }
+        return true
+    }
+    if id.starts_with("quiet.") { write_notify(mut d, id[6..], "quietHours", with(quiet_of(notify_of(d, id[6..])), "enabled", jbool(value == "true"))); return true }
+    false
+}
+fn State.notify_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    // The list is drawn as it is now: reading it again changes nothing.
+    if id == "decisions.again" { return true }
+    if id == "sound.play" { if !s.sys.opened.contains("sound.failed") { s.fold("sound.failed") }; return true }
+    if id == "decisions.clear" { s.decisions = []; return true }
+    if id.starts_with("notify.open.") { s.fold("notify.${id[12..]}"); return true }
+    if id.starts_with("notify.folder.") {
+        let rest: str = id[14..].clone()
+        let bar = std.text.find(rest, "|") ?? 0
+        let account: str = rest[..bar].clone()
+        let folder: str = rest[bar + 1..].clone()
+        let now = strings(notify_of(d, account).get("folders") ?? .Null)
+        let next: Vec<std.json.Value> = []
+        for p in now { if p != folder { next.push(jtext(p)) } }
+        if !now.contains(folder) { next.push(jtext(folder)) }
+        write_notify(mut d, account, "folders", array(next))
+        return true
+    }
+    let list = read(d, "notificationSettings.importantSenders")
+    if id == "sender.add" {
+        let who = std.text.trim(s.sys.sender)
+        if who == "" { return true }
+        let next: Vec<std.json.Value> = []
+        let there = false
+        for i in 0..list.len() {
+            let one = list.at(i) ?? .Null
+            if std.text.ascii_lower_str((one.get("match") ?? .Null).as_str() ?? "") == std.text.ascii_lower_str(who) { there = true }
+            next.push(one)
+        }
+        s.sys.sender = ""
+        if there { return true }
+        next.push(json("{\"match\":${std.json.encode(who)},\"throughQuietHours\":true}"))
+        write(mut d, "notificationSettings.importantSenders", array(next))
+        return true
+    }
+    if id.starts_with("sender.remove.") || id.starts_with("sender.quiet.") {
+        let gone = id.starts_with("sender.remove.")
+        let who: str = if gone { id[14..].clone() } else { id[13..].clone() }
+        let next: Vec<std.json.Value> = []
+        for i in 0..list.len() {
+            let one = list.at(i) ?? .Null
+            if ((one.get("match") ?? .Null).as_str() ?? "") != who { next.push(one); continue }
+            if !gone { next.push(with(one, "throughQuietHours", jbool(!((one.get("throughQuietHours") ?? .Null).as_bool() ?? true)))) }
+        }
+        write(mut d, "notificationSettings.importantSenders", array(next))
+        return true
+    }
+    id == "log.refresh" || id == "log.clear"
+}
+/// Folds a part open, or shut again.
+fn State.fold(mut s: State, id: str) {
+    if s.sys.opened.contains(id) { s.sys.opened = s.sys.opened.filter { o => o != id } } else { s.sys.opened.push(id.clone()) }
+}

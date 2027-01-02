@@ -1,0 +1,82 @@
+/// A new version: what is asked about it, and how it gets in (UpdateModal.jsx, UpdateInstallFailedPrompt.jsx).
+namespace start
+
+pub struct Commit { pub sha: str, pub url: str, pub subject: str }
+@derive(Eq, Show)
+pub enum Stage { Idle, Loading { percent: u64 }, Installing, Failed { why: str } }
+pub struct News {
+    pub version: str = ""
+    pub current: str = ""
+    /// What the feed says of it, and what the releases on GitHub say once they are read.
+    pub feed: str = ""
+    pub notes: str = ""
+    pub loading: bool = false
+    pub commits: Vec<Commit> = []
+    /// Commits that are not listed, and the page that lists them all.
+    pub more: u64 = 0
+    pub url: str = ""
+    pub step: Stage = .Idle
+}
+
+/// A new version to offer. Whoever finds one calls this; `notes` are the feed's own.
+pub fn State.offer_update(mut s: State, version: str, current: str, manual: bool, mut d: frame.Desk, notes: str = "") {
+    if !manual && (d.text("updateSkippedVersion", "") == version || d.number("updateSnoozeUntil", 0.0) > (d.now.at * 1000).to_f64()) { return }
+    s.shown = .Update
+    s.news = News { version: version.clone(), current: current.clone(), feed: notes.clone(), notes: notes.clone(), loading: true }
+    let range = "\"from\":${json(current)},\"to\":${json(version)}"
+    let nightly = d.text("updateTrack", if current.contains("-nightly") { "nightly" } else { "stable" }) == "nightly"
+    d.call(.Start, "notes", client.Method.APP_RELEASE_NOTES, "{$range,\"includePrereleases\":$nightly}")
+    d.call(.Start, "commits", client.Method.APP_RELEASE_COMMITS, "{$range}")
+}
+fn State.noted(mut s: State, value: Option<std.json.Value>) {
+    s.news.loading = false
+    if value is .Some(v) && v is .List { items } {
+        let body = ""
+        for k in 0..items.len() {
+            let own = part(items[k], "body")
+            if items.len() > 1 { own = "## v${part(items[k], "version")}\n$own" }
+            body = if k == 0 { own } else { "$body\n$own" }
+        }
+        if body != "" { s.news.notes = body }
+    }
+}
+fn State.committed(mut s: State, value: Option<std.json.Value>) {
+    if value is .Some(v) && (v.get("commits") ?? .Null) is .List { items } {
+        s.news.commits = []
+        for k in 0..items.len() {
+            let sha = part(items[k], "sha")
+            s.news.commits.push(Commit { sha: if sha.len() > 7 { sha[0..7].clone() } else { sha }, url: part(items[k], "url"), subject: part(items[k], "subject") })
+        }
+        let total = int(v, "total").to_u64()
+        s.news.more = if total > items.len() { total - items.len() } else { 0 }
+        s.news.url = part(v, "url")
+        // A nightly's own note says only which commit it is: the list of them says more.
+        if items.len() > 0 && s.news.notes == s.news.feed && s.news.feed.starts_with("Nightly build of ") { s.news.notes = "" }
+    }
+}
+/// Nobody closes the box while the new version comes in.
+fn State.close_shown(mut s: State) {
+    if s.shown == .Update && s.news.step is .Loading { .. } | .Installing { return }
+    s.sharing.wait = ""
+    s.shown = .None
+}
+/// Only the program's shell can install. Without one the release's page is opened instead.
+fn State.update_now(mut s: State, mut d: frame.Desk) {
+    if !s.shell_there {
+        d.orders.push(.Link { url: "$REPO/releases/latest" })
+        s.shown = .None
+        return
+    }
+    s.news.step = .Loading { percent: 0 }
+    s.ask_shell(mut d, "update.install", "install_pending_update", "{}")
+}
+/// The shell's `update-download-progress`.
+pub fn State.update_loading(mut s: State, percent: u64) {
+    if s.shown == .Update && s.news.step is .Loading { .. } { s.news.step = if percent >= 100 { .Installing } else { .Loading { percent } } }
+}
+fn State.install_answer(mut s: State, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    if move r is .Err(e) {
+        if s.shown == .Update { s.news.step = .Failed { why: home_why(e, d.words, "update.failed") } }
+        else { d.toast(layers.Toast { key: "start:restart", kind: .Error, text: d.words.t("update.failed") }) }
+    }
+}

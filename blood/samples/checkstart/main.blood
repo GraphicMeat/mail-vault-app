@@ -1,0 +1,200 @@
+/// `checkstart screens/start/today/light.json /tmp/start/ours.json 8 light [/tmp/start/pictures]`, from the repo's root.
+namespace checkstart
+
+struct Page { state: start.State, desk: frame.Desk, node: str, spot: frame.Spot, on_surface: bool = false }
+
+fn value(text: str) -> std.json.Value { std.json.Value.parse(text) catch { _ => { std.json.Value.Null } } }
+fn pref(mut d: frame.Desk, key: str, text: str) { d.prefs.insert("mailvault-settings/$key", value(text)) }
+
+/// Today's extractor tells of every icon of a settings page but of boxes and texts only down to here: the page is drawn whole and ours are cut there.
+const TALL: f32 = 3000.0
+const SEEN: f32 = 754.0
+const PAID: str = "{\"customerId\":\"demo-customer\",\"hasSubscription\":true,\"premiumAccess\":true,\"status\":\"active\",\"interval\":\"year\"}"
+
+const SIGNED: str = "{\"customerId\":\"made-up\",\"hasSubscription\":true,\"premiumAccess\":true,\"status\":\"trialing\",\"interval\":\"year\",\"currentPeriodEnd\":\"2027-01-15T00:00:00Z\",\"clientLimit\":5,\"activeClientCount\":2,\"currentClientId\":\"a\",\"activeClients\":[{\"clientId\":\"a\",\"clientName\":\"Studio Mac\",\"platform\":\"macos\",\"appVersion\":\"2.40.0\",\"lastSeenAt\":\"2027-01-04T09:59:50Z\"},{\"clientId\":\"b\",\"clientName\":\"Kitchen\",\"platform\":\"linux\",\"appVersion\":\"2.39.0\",\"lastSeenAt\":\"2027-01-02T10:00:00Z\"}]}"
+const DEMO: str = "{\"accounts\":[{\"id\":\"d\",\"email\":\"rowan@primecut.example\",\"name\":\"Prime Cut Studio\"}],\"version\":1}"
+const ONE: str = "{\"accounts\":[{\"id\":\"s\",\"email\":\"ona@example.com\",\"name\":\"Ona\",\"authType\":\"password\",\"imapHost\":\"imap.example.com\",\"imapPort\":993,\"smtpHost\":\"smtp.example.com\",\"smtpPort\":587}],\"version\":1}"
+
+fn paid(mut p: Page) { pref(mut p.desk, "billingProfile", PAID); p.desk.premium = true }
+/// The daemon's answer to the last call whose tag begins so.
+fn told(mut p: Page, tag: str, text: str) {
+    let full: Vec<str> = []
+    for o in p.desk.orders { if o is .Call { tag: t, .. } && t.starts_with(tag) { full.push(t.clone()) } }
+    if full.len() > 0 { p.state.hear(.Answer { tag: full[full.len() - 1].clone(), result: .Ok(text.clone()) }, mut p.desk) }
+}
+fn billed(mut p: Page) {
+    p.state.hear(.Answer { tag: "accounts", result: .Ok(DEMO) }, mut p.desk)
+    p.spot = .Page { id: "billing" }
+    p.node = "page"
+}
+fn signed(mut p: Page) {
+    billed(mut p)
+    pref(mut p.desk, "billingProfile", SIGNED); pref(mut p.desk, "billingEmail", "\"ona@example.com\""); pref(mut p.desk, "billingLastChecked", "1799055720000")
+    p.desk.premium = true
+}
+/// The form for another server, and with `many` mails in each folder what comes after it.
+fn moving(mut p: Page, many: Option<u64>) {
+    p.state.hear(.Answer { tag: "accounts", result: .Ok(ONE) }, mut p.desk)
+    p.state.hear(.Said(.ChangeServer { account: "s" }), mut p.desk)
+    if many is .Some(n) {
+        let of: Vec<client.Folder> = []
+        for path in ["INBOX", "Sent", "Drafts", "Archive", "Trash", "Clients", "Clients/Skewer", "Clients/Tenderloin", "Suppliers"] { of.push(client.Folder { path: path.clone(), noselect: .None, id: .None, use: .None, children: .None }) }
+        p.desk.folders.insert("s", of)
+        p.state.hear(.Secret { slot: start.SECRET_SERVER, what: .Changed }, mut p.desk)
+        press(mut p, .ServerSave)
+        p.state.hear(.Secret { slot: start.SECRET_SERVER, what: .Text("made-up") }, mut p.desk)
+        told(mut p, "server.save", "{\"ok\":true}")
+        for i in 0..9u64 { told(mut p, "server.count.$i", "$n") }
+        told(mut p, "server.dns", "{\"warnings\":[\"MX still points at the old server\"]}")
+    }
+}
+
+fn press(mut p: Page, move what: start.Press) { p.state.on(.Press(move what), mut p.desk) }
+fn form(mut p: Page, at: Option<u64>) {
+    press(mut p, .AddFirst)
+    match at { .Some(i) => press(mut p, .Provider { at: i }), .None => press(mut p, .Custom) }
+}
+
+/// The state that today's scene `key` shows; none for one this screen has no drawing of.
+fn page(key: str, move d: frame.Desk) -> Option<Page> {
+    let p = Page { state: start.State {}, desk: move d, node: "card", spot: .Over, on_surface: key.starts_with("add.") || key == "billing.signout.rest" }
+    match key {
+        "onboarding.splash.rest" | "onboarding.storage.rest" | "onboarding.account.rest" | "storage.free.rest" | "welcome.plain.rest" | "welcome.resume.rest" => {
+            if key != "storage.free.rest" { paid(mut p) }
+            p.state.hear(.Fresh, mut p.desk)
+            p.state.hear(.Answer { tag: "accounts", result: .Ok("{\"accounts\":[],\"version\":1}") }, mut p.desk)
+            if key.contains("storage") || key.contains("account") { press(mut p, .Continue) }
+            if key == "onboarding.account.rest" { press(mut p, .Continue) }
+            p.state.hear(.Answer { tag: "home.vault", result: .Ok("{\"displayPath\":\"Browser demo vault\",\"isCustom\":false,\"status\":\"ready\"}") }, mut p.desk)
+            if key.starts_with("welcome") { press(mut p, .SkipTour) }
+            if key == "welcome.plain.rest" { press(mut p, .ResumeLater) }
+            if key != "welcome.resume.rest" { p.node = "part" }
+        }
+        "add.providers.rest" => press(mut p, .AddFirst)
+        "add.gmail.rest" => form(mut p, .Some(0))
+        "add.microsoft.rest" => form(mut p, .Some(1))
+        "add.icloud.rest" => form(mut p, .Some(3))
+        "add.fastmail.rest" => form(mut p, .Some(7))
+        "add.custom.rest" => form(mut p, .None)
+        "add.manual.rest" => { form(mut p, .None); press(mut p, .Manual) }
+        "add.discard.rest" => {
+            form(mut p, .Some(2))
+            p.state.on(.Typed { field: .Email, text: "ona@example.com" }, mut p.desk)
+            press(mut p, .AddClose)
+        }
+        "add.gmail.advanced" => { form(mut p, .Some(1)); press(mut p, .Corporate) }
+        "add.icloud.help" => { form(mut p, .Some(3)); p.state.on(.Typed { field: .Email, text: "ona@example.com" }, mut p.desk) }
+        "add.custom.error" | "celebrate.tour.rest" => {
+            if key != "add.custom.error" { p.state.hear(.Fresh, mut p.desk) }
+            form(mut p, .Some(2))
+            p.state.on(.Typed { field: .Email, text: "ona@example.com" }, mut p.desk)
+            press(mut p, .Submit)
+            p.state.hear(.Secret { slot: start.SECRET_ACCOUNT, what: .Text("made-up") }, mut p.desk)
+            told(mut p, "add.save", if key == "add.custom.error" { "{\"ok\":false,\"errorCode\":\"auth\",\"error\":\"errors.conn.couldReachMailServerCheck\",\"host\":\"imap.example.com\",\"port\":993}" } else { "{\"ok\":true}" })
+            if key != "add.custom.error" {
+                let ends = ""
+                for o in p.desk.orders { if o is .After { tag, .. } && tag.starts_with("add.close") { ends = tag.clone() } }
+                p.state.hear(.After { tag: ends }, mut p.desk)
+                p.node = "part"
+            }
+        }
+        "billing.premium.rest" => { paid(mut p); billed(mut p) }
+        "billing.free.rest" => billed(mut p)
+        "billing.signed.rest" => signed(mut p)
+        "billing.signout.rest" => { signed(mut p); p.spot = .Over; p.node = "card"; p.state.loaded = false; press(mut p, .SignOut) }
+        "billing.issues.rest" => press(mut p, .Manage)
+        "server.form.rest" => { paid(mut p); moving(mut p, .None) }
+        "server.free.rest" => moving(mut p, .None)
+        "server.done.rest" => { paid(mut p); moving(mut p, .Some(0)) }
+        "server.upload.rest" => { paid(mut p); moving(mut p, .Some(12)) }
+        "update.failed.rest" => p.state.shown = .InstallFailed
+        "banner.offline.rest" => { p.state.hear(.Answer { tag: "beat", result: .Ok("{\"online\":false}") }, mut p.desk); p.spot = .Banner; p.node = "part" }
+        "banner.drive.rest" => { p.state.hear(.Event { topic: .PortableStatus, payload: "{\"portable\":true,\"locked\":false,\"disconnected\":true}" }, mut p.desk); p.spot = .Banner; p.node = "part" }
+        "share.plain.rest" => press(mut p, .Share)
+        "bug.plain.rest" => p.state.hear(.Said(.BugReport), mut p.desk)
+        "update.plain.rest" => {
+            p.state.offer_update("2.40.0", "2.29.0", true, mut p.desk)
+            p.state.hear(.Answer { tag: "notes", result: .Ok("[{\"version\":\"2.40.0\",\"body\":\"### Added\\n- **Tags** on mail\\n- A calmer list\\n\\n### Fixed\\n- Search finds attachments\"}]") }, mut p.desk)
+            p.state.hear(.Answer { tag: "commits", result: .Ok("{\"total\":14,\"commits\":[{\"sha\":\"a1b2c3d\",\"subject\":\"Add tags to mail\"},{\"sha\":\"e4f5a6b\",\"subject\":\"Fix attachment search\"}]}") }, mut p.desk)
+        }
+        "graph.banner.rest" => {
+            p.state.hear(.Answer { tag: "accounts", result: .Ok("{\"accounts\":[{\"id\":\"g\",\"email\":\"ona@outlook.example\",\"oauth2Transport\":\"graph\"}],\"version\":1}") }, mut p.desk)
+            p.spot = .Banner
+            p.node = "part"
+        }
+        "portable.card.rest" => p.state.hear(.Answer { tag: "portable", result: .Ok("{\"portable\":true,\"locked\":true}") }, mut p.desk)
+        "keychain.refused.rest" => p.state.keychain_read("denied")
+        "keychain.card.rest" => p.state.hear(.Event { topic: .KeychainStatus, payload: "{\"blocked\":true,\"reason\":\"locked\"}" }, mut p.desk)
+        _ => return .None
+    }
+    .Some(move p)
+}
+
+fn draw(p: Page, mut v: ui.View<start.Msg>) {
+    // What the part lies on today: a form on the setup's window, the rest on the page. One point lower than the window, so that the checker tells it from a part as large and as colored.
+    let ground = v.style(ui.Style { bg: looks.paint(if p.on_surface { p.desk.c.surface } else { p.desk.c.bg }) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.rect("ground", ui.Box { w: .Fill, h: looks.pt((if p.spot is .Page { .. } { TALL } else { p.desk.size.h }) - 1.0), style: ground })
+        if p.spot is .Page { .. } {
+            // The settings window's right side, as today's scene measures it.
+            v.col("page", ui.Box { w: looks.pt(862.0), h: looks.pt(TALL) }) { mut v => p.state.draw(mut v, p.desk, p.spot, |move m| m) { _, _ => } }
+        } else if p.node == "part" {
+            let h: ui.Sizing = if p.spot is .Banner { .Hug } else { .Fill }
+            v.col("part", ui.Box { w: .Fill, h }) { mut v => p.state.draw(mut v, p.desk, p.spot, |move m| m) { _, _ => } }
+        } else {
+            p.state.draw(mut v, p.desk, p.spot, |move m| m) { _, _ => }
+        }
+    }
+}
+
+/// The node of `key` that lies over the others: of two dialogs the later.
+fn last(w: ui.Scene<start.Msg>, key: str) -> Option<u64> {
+    if key != "card" { return checker.find(w, key) }
+    let at: Option<u64> = .None
+    for id in w.slab.shown.id { if w.slab.shown.find(id.child(key)) is .Some(i) { at = .Some(i) } }
+    at
+}
+
+fn write(today: str, to: str, palette: u64, dark: bool, pictures: str, mac: bool) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let want = std.json.Value.parse(std.sys.Fs.read_text(today)?)?
+    let .Object { keys, .. } = want else { return }
+    let parts: Vec<checker.Part> = []
+    let sh = checker.open("assets", dark)
+    for i in 0..keys.len() {
+        let key = keys.get(i).clone()
+        let d = frame.desk(words.Words.load("packages/words/assets", .En, "en-GB")?)
+        d.mac = mac
+        d.c = looks.colors(palette, dark)
+        d.size = ui.Size { w: 1440.0, h: 900.0 }
+        d.now = words.When { at: 1_799_056_800, offset: 0 }
+        if page(key, move d) is .Some(p) {
+            let tall = p.spot is .Page { .. }
+            let w = ui.Scene.open<start.Msg>(2048, 1440.0, if tall { TALL } else { 900.0 })
+            w.prefer(.Instant)
+            for _pass in 0..4u64 {
+                w.now_ns += 400_000_000
+                w.invalidate()
+                let _ = w.step_host_with(p, mut sh, draw)
+            }
+            if last(w, p.node) is .Some(n) {
+                let part = checker.read(mut w, sh, dark, key, n)
+                if tall {
+                    part.h = 736.0
+                    let kept: Vec<checker.Drawn> = []
+                    for x in part.draws { if x.kind == "icon" || x.at.y < (if x.kind == "text" { 736.0 } else { SEEN }) || (x.at.h < 2.0 && x.at.y < SEEN + 52.0) { kept.push(x.clone()) } }
+                    part.draws = kept
+                }
+                parts.push(move part)
+            }
+            if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
+        }
+    }
+    std.sys.write_text(to, checker.lines(parts))?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "", std.num.parse_u64(std.sys.Env.arg(2) ?? "8") ?? 8, (std.sys.Env.arg(3) ?? "") == "dark", std.sys.Env.arg(4) ?? "", std.sys.Env.var("MAC") is .Some(_)) catch { _ => { return 1 } }
+        0
+    }
+}

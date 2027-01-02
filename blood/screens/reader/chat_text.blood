@@ -1,0 +1,58 @@
+/// What somebody wrote, apart from what they quote and how they sign: today's src/utils/quoteFolding.js and signatureFolding.js.
+namespace reader
+
+/// A line made of at least `n` of this byte and nothing else but space at its end.
+fn ruled(line: str, b: u8, n: u64) -> bool { let t = line.trim_end(); t.len() >= n && t.trim_bytes({ x => x == b }) == "" }
+const PHONES: [str; 5] = ["sent from my ", "get outlook for ", "sent from mail for windows", "sent from yahoo mail", "sent from aol mobile mail"]
+const DEVICES: str = " iphone ipad android galaxy pixel samsung ios mac windows "
+
+/// The text and the signature under it.
+pub fn split_signature(text: str) -> (str, str) {
+    let at: u64 = 0
+    let phone: Option<u64> = .None
+    for line in text.split("\n") {
+        let low = line.lower()
+        if line.trim_end() == "--" && line.len() < 5 || ruled(line, '_', 4) || ruled(line, '-', 4) { return (text[0..at].trim_end().clone(), text[at..text.len()].clone()) }
+        if phone is .None {
+            let hit = low.starts_with("this email was sent from")
+            for k in 0..PHONES.len() { if low.starts_with(PHONES[k]) { let rest = low[PHONES[k].len()..low.len()]; if k > 1 { hit = true } else { for one in DEVICES.split_whitespace() { if rest.starts_with(one) { hit = true } } } } }
+            if hit { phone = .Some(at) }
+        }
+        at += line.len() + 1
+    }
+    if phone is .Some(p) { return (text[0..p].trim_end().clone(), text[p..text.len()].clone()) }
+    (text.clone(), "")
+}
+fn low_line(lines: Vec<str>, at: u64) -> str { if at < lines.len() { lines[at].lower() } else { "" } }
+/// What is new and what is quoted.
+pub fn split_quoted(text: str) -> (str, str) {
+    let lines = text.split("\n")
+    let at: u64 = 0
+    for k in 0..lines.len() {
+        let line = lines[k].trim_end()
+        let low = line.lower()
+        let bare = low.trim_bytes({ x => x == '*' || x == '-' || x == ' ' })
+        let sent = low.starts_with("from:") && low.len() > 6 && low_line(lines, k + 1).starts_with("sent:") && low_line(lines, k + 2).starts_with("to:") && low_line(lines, k + 2).trim().len() > 3
+        if (low.starts_with("on ") && low.ends_with("wrote:")) || bare == "original message" || sent || line.starts_with("____") { return whole(text, at) }
+        at += lines[k].len() + 1
+    }
+    let from: Option<u64> = .None
+    let marked = false
+    let end = text.len()
+    for back in 0..lines.len() {
+        let line = lines[lines.len() - 1 - back]
+        let t = line.trim()
+        if !(t == "" || t.starts_with(">")) { break }
+        if t != "" { marked = true }
+        end = if back == 0 { text.len() - line.len() } else { end - line.len() - 1 }
+        from = .Some(end)
+    }
+    if marked && from is .Some(f) { return whole(text, f) }
+    (text.clone(), "")
+}
+/// An answer that is all quote, or only a signature, is shown whole.
+fn whole(text: str, at: u64) -> (str, str) {
+    let fresh = text[0..at].trim_end().clone()
+    if split_signature(fresh).0.trim() == "" { return (text.clone(), "") }
+    (fresh, text[at..text.len()].clone())
+}

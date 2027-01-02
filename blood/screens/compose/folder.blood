@@ -1,0 +1,251 @@
+/// The Scheduled folder: what the daemon will send later. Ported from scheduled/ScheduledFolderModal.jsx and scheduledStore.js.
+/// What was pressed is never sent a second time by itself: after each answer, and after none, the list says how it stands, and
+/// until it has come nothing of that row can be pressed.
+namespace compose
+
+@derive(Eq, Show)
+pub enum FolderDo { Edit { id: str }, Cancel { id: str }, SendNow { id: str }, Plan { id: str }, PlanDone, PlanOff, Settings, Upgrade }
+
+pub struct Folder {
+    pub open: bool = false
+    pub rows: Vec<std.json.Value> = []
+    /// Ready words for the red line.
+    pub error: str = ""
+    /// Without Premium: the row that says so.
+    pub locked: str = ""
+    /// The row that something was asked for, until a list that was asked for later has come.
+    pub busy: str = ""
+    /// The time of this row is changed here.
+    pub plan: Option<Window> = .None
+    pub plan_of: str = ""
+    asked: u64 = 0
+}
+
+pub fn State.open_folder(mut s: State, mut d: frame.Desk) {
+    s.folder.open = true
+    s.folder.error = ""
+    s.folder.locked = ""
+    s.plan_off()
+    d.dialog(layers.Dialog { key: "compose:scheduled:0", title: d.words.t("scheduled.folder.title"), size: .Lg, body: true })
+    s.ask_folder(mut d)
+}
+fn State.plan_off(mut s: State) { if s.folder.plan is .Some(_) { s.month = "" }; s.folder.plan = .None; s.folder.plan_of = "" }
+fn State.ask_folder(mut s: State, mut d: frame.Desk) {
+    s.folder.asked += 1
+    d.call(.Compose, "folder:${s.folder.asked}:rows", client.Method.SCHEDULED_LIST, "{}")
+}
+fn Folder.row(f: Folder, id: str) -> Option<std.json.Value> { for r in f.rows { if text_at(r, "id") == id { return .Some(r.clone()) } }; .None }
+
+/// `E_CODE: words` has its words in the catalog.
+fn told_error(d: frame.Desk, raw: str) -> str {
+    if !raw.starts_with("E_") { return told_words(d, raw) }
+    let rest = if index_of(raw, ":") is .Some(i) { std.text.trim(raw[i + 1..raw.len()]).clone() } else { "" }
+    let code = if index_of(raw, ":") is .Some(i) { raw[0..i].clone() } else { raw.clone() }
+    let t = d.words.t("errors.$code")
+    // Today English reads as the daemon says it, every other language with that in brackets.
+    if t == "" || t == rest { rest } else if rest == "" { t } else if d.words.lang is .En { rest } else { "$t ($rest)" }
+}
+
+fn State.folder_on(mut s: State, move what: FolderDo, mut d: frame.Desk) {
+    match move what {
+        .Settings => { s.shut_folder(mut d); d.say(.Settings { page: "daemon", spot: "" }) }
+        .Upgrade => { s.shut_folder(mut d); d.say(.Premium { feature: "scheduled" }) }
+        .PlanOff => s.plan_off()
+        .PlanDone => {
+            let .Some(w) = s.folder.plan.clone() else { return }
+            if s.folder.busy != "" || !s.plan_ready(w, d) { return }
+            let at = s.zones.of(w.tz).moment(w.local)
+            s.folder_call("plan", s.folder.plan_of, client.Method.SCHEDULED_UPDATE, "${field("localTime", w.local)}${field("tz", w.tz)},\"fireAt\":$at", mut d)
+        }
+        .Cancel { id } => { s.kept.retain(|k| k.hold != id); s.folder_call("cancel", id, client.Method.SCHEDULED_CANCEL, "", mut d) }
+        .SendNow { id } => s.folder_call("now", id, client.Method.SCHEDULED_SEND_NOW, "", mut d)
+        .Plan { id } => {
+            if !d.premium { s.folder.locked = move id; return }
+            let row = s.folder.row(id) ?? return
+            s.month = ""
+            s.folder.plan = .Some(Window { no: 0, account: text_at(row, "accountId"), local: text_at(row, "localTime"), tz: text_at(row, "tz"), tz_picked: true })
+            s.folder.plan_of = move id
+            s.zones.want(text_at(row, "tz"), mut d)
+        }
+        .Edit { id } => {
+            if !d.premium { s.folder.locked = move id; return }
+            if s.folder.busy != "" { return }
+            let row = s.folder.row(id) ?? return
+            if s.raw_of(text_at(row, "accountId")) is .Null { s.folder.error = d.words.t("scheduled.errors.accountGone"); return }
+            s.folder.busy = id.clone()
+            d.call(.Compose, "folder:0:read", client.Method.MAILDIR_READ, "{\"accountId\":${at(row, "accountId").encode()},\"mailbox\":${at(row, "mailbox").encode()},\"uid\":${at(row, "uid").encode()}}")
+        }
+    }
+}
+fn State.plan_ready(s: State, w: Window, d: frame.Desk) -> bool { w.local != "" && s.zones.knows(w.tz) && s.bad_time(w, d) == "" }
+fn State.folder_call(mut s: State, what: str, id: str, method: client.Method, more: str, mut d: frame.Desk) {
+    if s.folder.busy != "" { return }
+    s.folder.busy = id.clone()
+    s.folder.error = ""
+    // A list that is on its way was asked for before this, so it doesn't count.
+    s.folder.asked += 1
+    d.call(.Compose, "folder:0:$what", method, "{\"id\":${std.json.encode(id)}$more}")
+}
+fn State.shut_folder(mut s: State, mut d: frame.Desk) { s.folder.open = false; s.plan_off(); d.shut("compose:scheduled:0") }
+
+fn State.folder_heard(mut s: State, no: u64, what: str, told: Result<str, client.CallError>, mut d: frame.Desk) {
+    match what {
+        "rows" => {
+            if no != s.folder.asked { return }
+            let .Ok(text) = told else { s.folder.error = told_error(d, why(told)); return }
+            let v = std.json.Value.parse(text) ?? .Null
+            if !v.is_array() { v = at(v, "rows") }
+            s.take_rows(v)
+            s.folder.rows = []
+            for i in 0..v.len() { s.folder.rows.push(v.at(i) ?? .Null) }
+            s.folder.busy = ""
+            if s.folder.plan_of != "" { if s.folder.row(s.folder.plan_of) is .Some(r) { if text_at(r, "status") == "queued" { return } }; s.plan_off() }
+        }
+        "read" => {
+            let id = std.mem.replace(mut s.folder.busy, "")
+            let eml: std.json.Value = .Null
+            if told is .Ok(text) { eml = std.json.Value.parse(text) ?? .Null }
+            let row = s.folder.row(id) ?? .Null
+            if eml is .Null || row is .Null { s.folder.error = d.words.t("scheduled.errors.openFailed"); return }
+            if !s.folder.open { return }
+            s.shut_folder(mut d)
+            s.open_scheduled(row, eml, mut d)
+        }
+        _ => {
+            if told is .Err(_) { s.folder.error = told_error(d, why(told)) } else if what == "plan" { s.plan_off() }
+            s.ask_folder(mut d)
+        }
+    }
+}
+/// The picker in the folder speaks the words of the one in the window.
+fn State.plan_move(mut s: State, move m: Msg, mut d: frame.Desk) {
+    let .Some(w) = s.folder.plan.clone() else { return }
+    match move m {
+        .At { local } => w.local = move local
+        .Zone { id } => { w.tz = id.clone(); s.zones.want(id, mut d) }
+        .PickTime => { s.month = if s.month == "" { (if w.local != "" { w.local.clone() } else { s.zones.of(w.tz).clock(now_ms(d)) })[0..7].clone() } else { "" } }
+        .PickZone { at } => { s.zones.want_all(mut d); s.zone_list(w, at, mut d) }
+        .Month { by } => if s.month != "" { s.month = month_by(s.month, by) }
+        _ => {}
+    }
+    s.folder.plan = .Some(move w)
+}
+
+// ---- Drawing ----
+
+fn State.held_here(s: State, id: str) -> bool { for i in s.outbox.items { if i.hold is .Held { id: held } { if held == id { return true } } }; false }
+
+fn State.folder_body(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let card = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: pad(13.0, 11.0, 13.0, 11.0) })
+    v.col("helper", ui.Box { gap: 6.0, style: card }) { mut v =>
+        controls.text_block(mut v, "explain", d.words.tv("scheduled.background.explain", [("setting", .Text(d.words.t("settings.daemon.alwaysOn.label")))]), c.ink, 12.0, 16.0, looks.REGULAR)
+        if d.flag("daemonAlwaysOn", false) {
+            v.row("on", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_CHECK_CIRCLE_2, 14.0, c.success)
+                controls.text_block(mut v, "text", d.words.t("scheduled.background.on"), c.success, 12.0, 16.0, looks.REGULAR)
+            }
+        } else {
+            v.row("way", ui.Box { h: looks.pt(24.0), align: .Center }) { mut v => controls.button(mut v, c, "settings", d.words.tv("scheduled.background.settingsLink", [("tab", .Text(d.words.t("settings.tab.daemon")))]), controls.Button { kind: .Link, size: .Xs }, .Folder(.Settings)) }
+        }
+    }
+    v.spacer("under helper", .Fill, looks.pt(16.0))
+    if s.folder.error != "" {
+        controls.text_block(mut v, "error", s.folder.error, c.danger, 12.0, 16.0, looks.REGULAR)
+        v.describe_live_polite()
+        v.spacer("under error", .Fill, looks.pt(16.0))
+    }
+    let shown: Vec<std.json.Value> = []
+    for r in s.folder.rows { let t = text_at(r, "status"); if t != "sent" && t != "cancelled" && !s.held_here(text_at(r, "id")) { shown.push(r.clone()) } }
+    if shown.is_empty() {
+        let box = padded(mut v, 0.0, 24.0, 0.0, 24.0)
+        v.row("none", ui.Box { justify: .Center, style: box }) { mut v => controls.text_line(mut v, "text", d.words.t("scheduled.folder.empty"), c.muted, 14.0, 20.0, looks.REGULAR) }
+        return
+    }
+    v.scroll("rows", ui.Box { max_h: (d.size.h - 330.0).max(200.0) }) { mut v =>
+        for i in 0..shown.len() {
+            if i > 0 { v.col_at("line", i, ui.Box {}) { mut v => line(mut v, "it", c.line) } }
+            let box = padded(mut v, 0.0, 10.0, 0.0, 10.0)
+            v.col_at("one", i, ui.Box { w: .Fill, gap: 6.0, style: box }) { mut v => s.folder_row(mut v, d, shown[i]) }
+        }
+    }
+}
+/// A wall clock as a row was given it: `dateStyle: 'medium', timeStyle: 'short'` in the app's language.
+fn set_time(d: frame.Desk, local: str) -> str { d.words.date(.MediumDateTime, words.When { at: utc_ms(local).div_floor(1000), offset: 0 }, .App) }
+fn row_words(mut v: ui.View<Msg>, c: looks.Colors, name: str, about: Option<str>, when: str) {
+    v.col("words", ui.Box { w: .Fill }) { mut v =>
+        controls.text_line(mut v, "to", name, c.ink, 14.0, 20.0, looks.REGULAR, .Fill)
+        if about is .Some(t) { controls.text_line(mut v, "subject", t, c.ink, 12.0, 16.0, looks.REGULAR, .Fill) }
+        controls.text_line(mut v, "when", when, c.muted, 12.0, 16.0, looks.REGULAR, .Fill)
+    }
+}
+fn State.folder_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, r: std.json.Value) {
+    let c = d.c
+    let (id, status) = (text_at(r, "id"), text_at(r, "status"))
+    let envelope = std.json.Value.parse(text_at(r, "envelope")) ?? .Null
+    let to = std.text.trim(text_at(envelope, "to")).clone()
+    while to.ends_with(",") || to.ends_with(";") || to.ends_with(" ") { to = to[0..to.len() - 1].clone() }
+    let name = if to != "" { d.veil(.Email, to) } else { d.words.t("scheduled.row.noRecipient") }
+    let about: Option<str> = if at(envelope, "subject").as_str() is .Some(t) { .Some(if trim(t) != "" { d.veil(.Text, trim(t)) } else { d.words.t("common.noSubject") }) } else { .None }
+    let own = own_of(d, text_at(r, "accountId")).email
+    let when = "${d.veil(.Email, if own != "" { own } else { text_at(r, "accountId") })}, ${set_time(d, text_at(r, "localTime"))} (${text_at(r, "tz")})"
+    let off = s.folder.busy == id
+    let waits = status == "queued" || status == "failed"
+    v.row("top", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+        if waits { tap(mut v, c, "open", "${d.words.t("scheduled.row.edit")}: $name", Plate { hover: .Some(c.hover), corner: 6.0, y: 4.0, w: .Fill, off }, .Folder(.Edit { id: id.clone() })) { mut v => row_words(mut v, c, name, about, when) } } else { row_words(mut v, c, name, about, when) }
+        v.row("do", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            if status == "uncertain" {
+                controls.button(mut v, c, "again", d.words.t("common.retry"), controls.Button { kind: .Ghost, size: .Xs, icon: looks.ICON_ROTATE_CCW, disabled: off }, .Folder(.SendNow { id: id.clone() }))
+                hint(mut v, d, "again", d.words.t("outbox.retryUncertainTitle"))
+                controls.button(mut v, c, "drop", d.words.t("common.discard"), controls.Button { kind: .Ghost, size: .Xs, icon: looks.ICON_X, disabled: off }, .Folder(.Cancel { id: id.clone() }))
+                hint(mut v, d, "drop", d.words.t("outbox.discardUncertainTitle"))
+            }
+            let small = controls.State { disabled: off }
+            if status == "queued" {
+                controls.icon_button(mut v, c, "move", looks.ICON_CLOCK, d.words.t("scheduled.row.reschedule"), .Xs, .Folder(.Plan { id: id.clone() }), small)
+                hint(mut v, d, "move", d.words.t("scheduled.row.reschedule"))
+            }
+            if waits {
+                let now = if status == "failed" { d.words.t("common.retry") } else { d.words.t("scheduled.row.sendNow") }
+                controls.icon_button(mut v, c, "cancel", looks.ICON_X, d.words.t("common.cancel"), .Xs, .Folder(.Cancel { id: id.clone() }), small)
+                hint(mut v, d, "cancel", d.words.t("common.cancel"))
+                controls.icon_button(mut v, c, "now", if status == "failed" { looks.ICON_ROTATE_CCW } else { looks.ICON_SEND }, now, .Xs, .Folder(.SendNow { id: id.clone() }), small)
+                hint(mut v, d, "now", now)
+            }
+        }
+    }
+    if status == "failed" || status == "uncertain" {
+        v.col("trouble", ui.Box {}) { mut v =>
+        v.row("line", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_ALERT_TRIANGLE, 12.0, c.danger)
+            let last = text_at(r, "lastError")
+            controls.text_block(mut v, "text", if status == "uncertain" { d.words.t("outbox.mayNotHaveSent") } else if last != "" { told_error(d, last) } else { d.words.t("scheduled.row.failedGeneric") }, c.danger, 12.0, 16.0, if status == "uncertain" { looks.MEDIUM } else { looks.REGULAR })
+        }
+        if status == "uncertain" { controls.text_block(mut v, "detail", d.words.t("outbox.mayNotHaveSentDetail"), c.danger, 12.0, 16.0, looks.REGULAR) }
+        }
+    }
+    if status == "sending" { controls.text_line(mut v, "sending", d.words.t("scheduled.row.sending"), c.muted, 12.0, 16.0, looks.REGULAR) }
+    if s.folder.locked == id {
+        v.row("locked", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.col("words", ui.Box { w: .Fill }) { mut v => controls.text_block(mut v, "text", d.words.t("scheduled.premium.editLocked"), c.muted, 12.0, 16.0, looks.REGULAR) }
+            controls.button(mut v, c, "upgrade", d.words.t("common.upgrade"), controls.Button { kind: .AccentTint, size: .Xs }, .Folder(.Upgrade))
+        }
+    }
+    if s.folder.plan_of == id { if s.folder.plan is .Some(w) {
+        v.col("plan", ui.Box { gap: 8.0 }) { mut v =>
+            s.at_a_time(mut v, d, w)
+            if s.month != "" {
+                let now = s.zones.of(w.tz).clock(now_ms(d))
+                let (day, time) = if w.local != "" { (w.local[0..10].clone(), w.local[11..16].clone()) } else { ("", "") }
+                v.row("calendar", ui.Box { gap: 12.0 }) { mut v =>
+                    v.col("days", ui.Box { w: looks.pt(248.0), gap: 4.0 }) { mut v => s.days(mut v, d, day, time, now[0..10].clone()) }
+                    v.col("times", ui.Box { w: looks.pt(112.0), gap: 8.0 }) { mut v => times(mut v, d, if day != "" { day } else { now[0..10].clone() }, time, now) }
+                }
+            }
+            v.row("foot", ui.Box { gap: 8.0 }) { mut v =>
+                controls.button(mut v, c, "save", d.words.t("common.save"), controls.Button { size: .Xs, disabled: off || !s.plan_ready(w, d) }, .Folder(.PlanDone))
+                controls.button(mut v, c, "leave", d.words.t("common.cancel"), controls.Button { kind: .Ghost, size: .Xs }, .Folder(.PlanOff))
+            }
+        }
+    } }
+}

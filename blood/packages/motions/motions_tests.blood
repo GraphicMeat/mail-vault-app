@@ -1,0 +1,300 @@
+namespace motions
+
+priv const MS: u64 = 1_000_000
+
+priv fn at(ms: u64, reduced: bool = false) -> Now { Now { ns: 1_000_000_000 + ms * MS, reduced } }
+
+/// The farthest a glide is from framer's numbers, as a part of the whole way.
+priv fn off(way: Way, from: f32, to: f32, speed: f32, seen: [(f32, f32)]) -> f32 {
+    let worst: f32 = 0.0
+    for (ms, x) in seen {
+        let g = Glide { v: speed, ..Glide.rest(from) }
+        g.go(to, way)
+        g.settle(at(0).ns, false)
+        g.settle(at(ms.to_u64()).ns, false)
+        worst = worst.max((g.x - x).abs() / (to - from).abs())
+    }
+    worst
+}
+
+test "every spring is framer's, within 1% of its way, and lands when framer's does" {
+    for (way, from, to, speed, seen) in [
+        (POP_WAY, 0.95f32, 1.0f32, 0.0f32, POP_SEEN), (POP_WAY, 0.0, 100.0, 0.0, POP_WIDE_SEEN), (SLIDE_WAY, 100.0, 0.0, 0.0, SLIDE_SEEN),
+        (BAR_WAY, 80.0, 0.0, 0.0, BAR_SEEN), (BAR_WAY, 0.0, 1.0, 0.0, BAR_FADE_SEEN), (NOTE_WAY, 0.0, 76.0, 0.0, NOTE_SEEN), (SLIDE_WAY, 30.0, 100.0, -900.0, BACK_SEEN)
+    ] {
+        let worst = dbg(off(way, from, to, speed, seen))
+        assert worst < 0.01
+        // Done within a frame of framer.
+        let g = Glide { v: speed, ..Glide.rest(from) }
+        g.go(to, way)
+        g.settle(at(0).ns, false)
+        let end = seen[19].0.to_u64()
+        g.settle(at(end - 16).ns, false)
+        assert g.moving()
+        g.settle(at(end + 16).ns, false)
+        assert !g.moving() && g.x == to
+    }
+}
+
+test "every curve is Chromium's within 0.5%" {
+    for (ease, seen) in [(ARRIVE, ARRIVE_SEEN), (CHANGE, CHANGE_SEEN), (IN_OUT, IN_OUT_SEEN), (OUT, OUT_SEEN), (PLAIN, PLAIN_SEEN), (PULSE, PULSE_CURVE_SEEN)] {
+        let worst: f32 = 0.0
+        for (t, x) in seen { worst = worst.max((motion.ease_at(ease, t) - x).abs()) }
+        assert dbg(worst) < 0.005
+    }
+}
+
+/// One moment of today's keyframes against ours: x of 6, scale of 1, degrees of `whole`, opacity and ring of 1.
+priv fn far(p: Pose, seen: (f32, f32, f32, f32, f32, f32)) -> f32 {
+    let (_, x, scale, turn, opacity, ring) = seen
+    ((p.x - x) / 6.0).abs().max((p.scale - scale).abs()).max((p.turn - turn).abs()).max((p.opacity - opacity).abs()).max((p.ring - ring).abs())
+}
+
+test "every keyframe is Chromium's within 0.5%" {
+    for (beat, seen) in [(Beat.Nudge, NUDGE_SEEN), (Beat.FolderFlash, FLASH_SEEN), (Beat.OpLanded, LANDED_SEEN), (Beat.CustodyGlyph, CUSTODY_SEEN)] {
+        let worst: f32 = 0.0
+        for row in seen {
+            let o = once(beat)
+            o.play()
+            o.settle(at(0))
+            o.settle(Now { ns: at(0).ns + (row.0 * 1.0e6).to_u64() })
+            worst = worst.max(far(o.pose(), row))
+        }
+        assert dbg(worst) < 0.005
+    }
+    for row in PULSE_SEEN { assert (pulse(Now { ns: (row.0 * 1.0e6).to_u64() }) - row.4).abs() < 0.005 }
+    for row in PULSE_SOFT_SEEN { assert (pulse_soft(Now { ns: (row.0 * 1.0e6).to_u64() }) - row.4).abs() < 0.005 }
+    for row in SPIN_SEEN {
+        // The browser counts to 180 and on from -180.
+        let d = turn(Now { ns: (row.0 * 1.0e6).to_u64() }) - row.3
+        assert d.abs() < 1.8 || (d - 360.0).abs() < 1.8
+    }
+}
+
+test "the times are the app's" {
+    let ways = [PRESS, FEEDBACK, STATE, TRANSITION, HANDOFF, QUICK]
+    for i in 0..ways.len() { assert ways[i] is .Tween { ms, .. } && ms == TIMES_SEEN[i] }
+}
+
+test "turned around half way it goes on from there, without a jump or a frame standing still" {
+    for way in [SLIDE_WAY, TOAST_TIME] {
+        let g = Glide.rest(0.0)
+        g.go(100.0, way)
+        g.settle(at(0).ns, false)
+        g.settle(at(40).ns, false)
+        let there = g.x
+        assert there > 5.0 && there < 95.0
+        g.go(0.0, way)
+        assert g.x == there
+        g.settle(at(56).ns, false)
+        assert g.x != there && (g.x - there).abs() < 40.0
+        // A spring keeps its speed: it first goes on the old way.
+        assert (way is .Tween { .. }) || g.x > there
+        g.settle(at(2000).ns, false)
+        assert g.x == 0.0 && !g.moving()
+    }
+}
+
+/// How far `OUT` is at half its time.
+priv const HALF: f32 = 0.6846432
+
+test "a movement given only a duration eases out, as framer does it" {
+    for way in [TOAST_TIME, SWAP_TIME] { assert way is .Tween { ease, .. } && ease == OUT }
+}
+
+test "a long wait before it is asked is not part of the way" {
+    let g = Glide.rest(0.0)
+    g.go(1.0, TOAST_TIME)
+    g.settle(at(0).ns, false)
+    g.settle(at(300).ns, false)
+    g.go(0.0, TOAST_TIME)
+    g.settle(at(60_000).ns, false)
+    assert g.x == 1.0 && g.moving()
+    g.settle(at(60_100).ns, false)
+    assert (g.x - (1.0 - HALF)).abs() < 0.001
+}
+
+test "a part stays until it has left, and moves on the way out" {
+    for (how, far_x, far_y, far_scale) in [(TOAST, 0.0f32, 20.0f32, 1.0f32), (BULK, 0.0, 100.0, 1.0), (BUBBLE, 100.0, 0.0, 1.0), (DIALOG, 0.0, 0.0, 0.95), (CHAT_LEFT, -20.0, 0.0, 1.0)] {
+        let p = part(how)
+        assert !p.there() && !p.moving()
+        p.show()
+        assert p.there() && p.moving()
+        p.settle(at(0))
+        assert p.pose() == Pose { x: far_x, y: far_y, scale: far_scale, opacity: 0.0 }
+        p.settle(at(5000))
+        assert p.pose() == Pose {} && !p.moving() && p.there()
+        p.hide()
+        assert !p.is_open() && p.there()
+        p.settle(at(6000))
+        p.settle(at(6060))
+        let half = p.pose()
+        assert p.there() && half.opacity < 1.0 && half.opacity > 0.0 && half != Pose { opacity: half.opacity }
+        // Opened again half way: from there, back to its place.
+        p.show()
+        assert p.pose() == half
+        p.settle(at(6076))
+        p.settle(at(9000))
+        assert p.pose() == Pose {} && p.there()
+        p.hide()
+        p.settle(at(9100))
+        p.settle(at(12_000))
+        assert !p.there() && !p.moving() && p.pose().opacity == 0.0
+    }
+}
+
+test "with Reduce Motion movement and size snap, fades don't, spinners and pulses go on slowly" {
+    let p = part(BULK)
+    p.show()
+    p.settle(at(0, true))
+    assert p.pose() == Pose { opacity: 0.0 }
+    p.settle(at(150, true))
+    assert p.pose().opacity > 0.3 && p.pose().opacity < 1.0 && p.pose().y == 0.0
+    let f = fold(FADE)
+    f.set(true)
+    f.settle(at(0, true), .Some(80.0))
+    assert f.height() is .Hug && f.opacity() == 0.0 && f.moving()
+    let o = once(.Nudge)
+    o.play()
+    o.settle(at(0, true))
+    assert !o.moving() && o.pose() == Pose {}
+    // 1.5 s a round, all three.
+    assert REDUCED_SEEN == [1500.0, 1500.0, 1500.0, 0.01]
+    let half = Now { ns: 750 * MS, reduced: true }
+    assert (turn(half) - 180.0).abs() < 0.01 && (pulse(half) - 0.5).abs() < 0.001 && (pulse_soft(half) - 0.7).abs() < 0.001
+    assert spin(true) is .Spin { rad_per_s } && (rad_per_s * 1.5 - motion.TAU).abs() < 0.001
+}
+
+test "a fold goes from nothing to the height of its content and back" {
+    let f = fold(TOAST_TIME)
+    assert !f.there()
+    f.set(true)
+    f.settle(at(0), .None)
+    assert f.there() && f.height() == ui.Sizing.Fixed { pt: 0.0 }
+    f.settle(at(100), .Some(80.0))
+    assert f.height() is .Fixed { pt } && (pt - 80.0 * HALF).abs() < 0.01
+    f.settle(at(200), .Some(80.0))
+    assert f.height() is .Hug && !f.moving() && f.opacity() == 1.0
+    // It grew while it was open.
+    f.set(false)
+    f.settle(at(300), .Some(120.0))
+    f.settle(at(400), .Some(120.0))
+    assert f.height() is .Fixed { pt } && (pt - 120.0 * (1.0 - HALF)).abs() < 0.01
+    f.settle(at(500), .Some(120.0))
+    assert !f.there()
+    assert fold_open(FADE).there() && !fold_open(FADE).moving()
+}
+
+test "the old view leaves fully before the new one comes" {
+    let s = swap("senders".len(), CHAT_LEFT)
+    assert s.view() == 7 && s.pose() == Pose {} && !s.moving()
+    s.to(8, CHAT_RIGHT)
+    s.settle(at(0))
+    s.settle(at(75))
+    assert s.view() == 7 && (s.pose().x + 20.0 * HALF).abs() < 0.01 && (s.pose().opacity - (1.0 - HALF)).abs() < 0.001
+    s.settle(at(150))
+    assert s.view() == 8 && s.pose() == Pose { x: 20.0, opacity: 0.0 } && s.moving()
+    s.settle(at(225))
+    assert (s.pose().x - 20.0 * (1.0 - HALF)).abs() < 0.01
+    s.settle(at(300))
+    assert s.pose() == Pose {} && !s.moving()
+    // Two asked for while the first leaves: only the last comes.
+    s.to(9, CHAT_RIGHT)
+    s.settle(at(400))
+    s.to(7, CHAT_LEFT)
+    s.settle(at(550))
+    assert s.view() == 7
+    s.settle(at(700))
+    // Back to the one still leaving.
+    s.to(8, CHAT_RIGHT)
+    s.settle(at(800))
+    s.settle(at(850))
+    s.to(7, CHAT_LEFT)
+    s.settle(at(866))
+    s.settle(at(1100))
+    assert s.view() == 7 && s.pose() == Pose {} && !s.moving()
+}
+
+@derive(Copy) priv struct Shown { f: Fold, moving: bool = false, pose: Pose = Pose {} }
+
+priv fn page(s: Shown, mut v: ui.View<u8>) {
+    v.col("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        folded(mut v, "fold", s.f) { mut v =>
+            v.spacer("a", .Fixed(40.0), .Fixed(50.0))
+            v.spacer("b", .Fixed(40.0), .Fixed(37.0))
+        }
+        v.col("part", ui.Box { h: .Fixed { pt: 30.0 } }) { mut v => v.spacer("kid", .Fixed(40.0), .Fixed(20.0)) }
+        v.spacer("after", .Fill, .Fixed(10.0))
+    }
+    keep(mut v, s.moving)
+}
+
+priv fn nothing(mut _s: Shown, move _m: u8, move cmds: ui.Cmds<u8>) -> ui.Cmds<u8> { cmds }
+
+priv fn frame(mut w: ui.Scene<u8>, mut s: Shown, ms: u64) {
+    w.input_with(mut s, .Tick { now_ns: at(ms).ns }, page, nothing)
+    let n = now(w)
+    s.f.settle(n, height_of(w, ui.key("root").child("fold").child("in")))
+    place(mut w, ui.key("root").child("part"), s.pose)
+    let _ = w.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, page)
+}
+
+test "in a window: the next frame is asked for only while something moves" {
+    let w = ui.Scene.open<u8>(32, 300.0, 200.0)
+    let s = Shown { f: fold(FADE) }
+    frame(mut w, mut s, 0)
+    assert !w.wants_frame()
+    s.moving = true
+    w.invalidate()
+    for ms in [100u64, 116, 133, 134, 200, 5000, 150_000] {
+        frame(mut w, mut s, ms)
+        assert w.wants_frame()
+    }
+    s.moving = false
+    let more: u64 = 0
+    while w.wants_frame() && more < 100 {
+        more += 1
+        frame(mut w, mut s, 150_000 + more * 8)
+    }
+    // At 120 frames a second.
+    assert more <= 4
+}
+
+test "in a window: a placed part moves with all in it, and nothing around it does" {
+    let w = ui.Scene.open<u8>(32, 300.0, 200.0)
+    let s = Shown { f: fold(FADE), pose: Pose { x: -20.0, y: 5.0, opacity: 0.25 } }
+    let part = ui.key("root").child("part")
+    frame(mut w, mut s, 0)
+    let (kid, after) = (w.rect_of(part.child("kid")) ?? ui.Rect.zero(), w.rect_of(ui.key("root").child("after")) ?? ui.Rect.zero())
+    assert kid.x == -20.0 && kid.y == 5.0 && after.y == 30.0 && after.x == 0.0
+    assert w.slab.shown.alpha[w.slab.shown.find(part.child("kid")) ?? 0] == 0.25
+    s.pose = Pose {}
+    w.invalidate()
+    frame(mut w, mut s, 16)
+    assert w.rect_of(part.child("kid")) is .Some(r) && r.x == 0.0 && r.y == 0.0
+    assert w.slab.shown.alpha[w.slab.shown.find(part) ?? 0] == 1.0 && w.motion.items.len() == 0 && !w.wants_frame()
+}
+
+test "in a window: a fold measures its content by itself, also inside a part that is drawn smaller" {
+    let w = ui.Scene.open<u8>(32, 300.0, 200.0)
+    let s = Shown { f: fold(TOAST_TIME) }
+    let fold_id = ui.key("root").child("fold")
+    frame(mut w, mut s, 0)
+    s.f.set(true)
+    for (ms, h) in [(100u64, 0.0f32), (200, 87.0 * HALF), (300, 87.0)] {
+        w.invalidate()
+        w.motion.animate(ui.key("root"), .Scale, motion.Pose { x: 0.5, v: 0.0 }, 0.5, w.now_ns, .Snap)
+        frame(mut w, mut s, ms)
+        assert (height_of(w, fold_id) ?? -1.0) - h < 0.01 && h - (height_of(w, fold_id) ?? -1.0) < 0.01
+    }
+    s.f.set(false)
+    for ms in [400u64, 700] { w.invalidate(); frame(mut w, mut s, ms) }
+    assert height_of(w, fold_id) is .None
+}
+
+test "Blood tells of Reduce Motion" {
+    let w = ui.Scene.open<u8>(8, 100.0, 100.0)
+    assert !now(w).reduced
+    w.prefer(.Reduced)
+    assert now(w).reduced
+}

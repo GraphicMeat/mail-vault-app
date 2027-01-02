@@ -1,0 +1,118 @@
+/// The lines over the whole window: the folder of the mail is gone, the vault's records don't open, the drive under a
+/// portable copy is gone.
+namespace storage
+
+@derive(Eq, Show)
+pub enum BannerMsg { Choose }
+pub struct Banners {
+    vault: std.json.Value = .Null
+    custody: std.json.Value = .Null
+    portable: std.json.Value = .Null
+    busy: bool = false
+    error: str = ""
+    path: str = ""
+}
+fn vault_gone(s: State) -> bool { text_of(s.banners.vault, "status") == "missing" }
+/// It didn't open. Only closed, as while the vault moves, is nothing to tell.
+fn custody_down(s: State) -> bool { at(s.banners.custody, "available").as_bool() == .Some(false) && text_of(s.banners.custody, "error") != "" }
+fn drive_gone(s: State) -> bool { is(s.banners.portable, "portable") && is(s.banners.portable, "disconnected") }
+fn banner_there(s: State) -> bool { vault_gone(s) || custody_down(s) || drive_gone(s) }
+
+fn State.load_banners(s: State, mut d: frame.Desk) {
+    d.call(.Storage, "banner.vault", client.Method.VAULT_GET_STATUS, "{}")
+    d.call(.Storage, "banner.custody", client.Method.CUSTODY_STATUS, "{}")
+    d.call(.Storage, "banner.portable", client.Method.PORTABLE_STATUS, "{}")
+}
+fn State.on_banner(mut s: State, _m: BannerMsg, mut d: frame.Desk) {
+    if s.banners.busy { return }
+    s.banners.error = ""
+    d.orders.push(.PickFiles { who: .Storage, tag: "banner.folder", folders: true, many: false, kinds: [] })
+}
+fn State.banner_picked(mut s: State, paths: [str], mut d: frame.Desk) {
+    if paths.is_empty() || s.banners.busy { return }
+    s.banners.busy = true
+    s.banners.path = paths[0].clone()
+    s.ask_shell(mut d, "banner.inspect", "vault_inspect_folder", obj([("path", js(paths[0]))]))
+}
+fn State.answer_banner(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match tag {
+        "banner.vault" => if move r is .Ok(t) { s.banners.vault = parse(t) }
+        "banner.custody" => if move r is .Ok(t) { s.banners.custody = parse(t) }
+        "banner.portable" => if move r is .Ok(t) { s.take_portable(parse(t), mut d) }
+        "banner.inspect" => match move r {
+            .Ok(t) => {
+                let kind = text_of(parse(t), "kind")
+                if kind == "empty" || kind == "occupied" || kind == "other_vault" || kind == "" {
+                    s.banners.busy = false
+                    s.banners.error = d.words.t(if kind == "other_vault" { "vaultAlert.folderHoldsDifferentMailvaultStore" } else if kind == "" { "vaultAlert.openFailed" } else { "vaultAlert.noMailFoundFolderPick" })
+                    return
+                }
+                s.ask_shell(mut d, "banner.adopt", "vault_adopt", obj([("path", js(s.banners.path))]))
+            }
+            .Err(e) => { s.banners.busy = false; s.banners.error = failed(d, e) }
+        }
+        "banner.adopt" => {
+            s.banners.busy = false
+            match move r {
+                .Ok(t) => { s.banners.vault = parse(t); d.say(.AccountsChanged); d.say(.Refresh { account: "" }) }
+                // It may have been taken over all the same: only the shell knows, so it is asked.
+                .Err(e) => { s.banners.error = failed(d, e); if unsure(e) { s.load_banners(mut d) } }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn strip(mut v: ui.View<Msg>, d: frame.Desk, key: str, rgb: u32, first: bool, body: |mut ui.View<Msg>| -> ()) {
+    let c = d.c
+    let ground = v.style(ui.Style { bg: looks.paint(looks.mix(c.bg, rgb, 10)), pad: ui.Insets { left: if first && d.mac { 92.0 } else { 16.0 }, right: 16.0, top: 12.0, bottom: 12.0 } })
+    v.col(key, ui.Box {}) { mut v =>
+        v.row("line", ui.Box { gap: 12.0, style: ground }) { mut v =>
+            v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_TRIANGLE, 16.0, rgb) }
+            body(mut v)
+        }
+        let edge = v.style(ui.Style { bg: looks.paint(looks.mix(looks.mix(c.bg, rgb, 10), rgb, 30)) })
+        v.rect("edge", ui.Box { h: looks.pt(1.0), style: edge })
+    }
+    v.describe_live_polite()
+}
+fn banner_lines(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("banner", ui.Box {}) { mut v =>
+        if vault_gone(s) {
+            let path = text_of(s.banners.vault, "displayPath")
+            strip(mut v, d, "vault", c.warning, true) { mut v =>
+                v.col("copy", ui.Box { w: .Fill }) { mut v =>
+                    para(mut v, "title", w.t("vaultAlert.mailStorageFolderNotFound"), c.warning, 14.0, looks.MEDIUM)
+                    v.col("more", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v =>
+                        line(mut v, "text", "${if path != "" { w.tv("vaultAlert.mailvaultStoresMailWhichAvailable", [("vaultStatus", .Text(path.clone()))]) } else { w.t("vaultAlert.folderHoldingMailAvailableRight") }} ${w.t("vaultAlert.reconnectDriveOrPointAtFolder")}", c.muted, 12.0, looks.REGULAR, .Fill)
+                    }
+                    if s.banners.error != "" { v.col("wrong", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0 } }) { mut v => para(mut v, "text", s.banners.error, c.danger, 12.0) } }
+                }
+                let ground = looks.mix(c.bg, c.warning, 10)
+                let (bg, lit) = (looks.mix(ground, c.warning, 20), looks.mix(ground, c.warning, 30))
+                let busy = s.banners.busy
+                let ink = half(busy, ground, c.warning)
+                let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(half(busy, ground, bg)), hover_bg: looks.paint(half(busy, ground, if busy { bg } else { lit })), pad: sides(12.0, 6.0) })
+                v.row("choose", ui.Box { w: .Hug, h: looks.pt(28.0), gap: 6.0, align: .Center, style }) { mut v =>
+                    if busy { spinner(mut v, "turning", 13.0, ink) } else { looks.icon(mut v, "icon", looks.ICON_FOLDER_SEARCH, 13.0, ink) }
+                    line(mut v, "label", w.t("vaultAlert.chooseFolder"), ink, 12.0, looks.MEDIUM)
+                }
+                v.describe_label(w.t("vaultAlert.chooseFolder"))
+                v.on_click(.Banner(.Choose))
+                if busy { v.describe(ui.DISABLED, "busy") }
+            }
+        }
+        if custody_down(s) {
+            let (path, why) = (text_of(s.banners.custody, "path"), text_of(s.banners.custody, "error"))
+            strip(mut v, d, "custody", c.danger, !vault_gone(s)) { mut v =>
+                v.col("copy", ui.Box { w: .Fill }) { mut v =>
+                    para(mut v, "title", w.t("vaultAlert.custodyUnreadable"), c.danger, 14.0, looks.MEDIUM)
+                    v.col("more", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => para(mut v, "text", if path != "" { "${w.tv("vaultAlert.custodyUnreadableDetail", [("path", .Text(path.clone()))])} ($why)" } else { why }, c.muted, 12.0) }
+                }
+            }
+        }
+        if drive_gone(s) { strip(mut v, d, "drive", c.danger, !vault_gone(s) && !custody_down(s)) { mut v => v.col("copy", ui.Box { w: .Fill }) { mut v => para(mut v, "title", w.t("portable.disconnected"), c.danger, 14.0, looks.MEDIUM) } } }
+    }
+}

@@ -1,0 +1,70 @@
+namespace client
+
+fn answered<P, R>(t: Typed<P, R>, text: str) -> Answer { Answer { ticket: 1, method: t.method, result: .Ok(text.clone()) } }
+fn row(extra: str) -> str { "{\"uid\":7,\"subject\":\"Lunch\",\"from\":{\"name\":\"Rasa\",\"address\":\"rasa@example.com\"},\"flags\":[\"\\\\Seen\"],\"hasAttachments\":true,\"messageId\":\"<1@example.com>\"$extra}" }
+
+test "params go out under the daemon's own names" {
+    let a = ViewAccount { account_id: "a", address: "me@example.com", known_mailboxes: ["INBOX"], special_use: std.Map.new<str, str>() }
+    let account = "{\"accountId\":\"a\",\"address\":\"me@example.com\",\"knownMailboxes\":[\"INBOX\"],\"specialUse\":{}}"
+    assert std.json.encode(a) == account
+    assert std.json.encode(Nothing {}) == "{}"
+    assert std.json.encode(ViewCounts { accounts: [a.clone()] }) == "{\"accounts\":[$account],\"unread\":true}"
+    // A list left out means "all"; an empty one or null would not.
+    assert std.json.encode(HiddenMembers { accounts: [a.clone()], views: .Some(["v1"]) }) == "{\"accounts\":[$account],\"viewIds\":[\"v1\"]}"
+    assert std.json.encode(ViewEvaluate { view: "v1", accounts: [a.clone()], limit: 40 }) == "{\"viewId\":\"v1\",\"accounts\":[$account],\"limit\":40}"
+    assert std.json.encode(SettingsGet { keys: ["k"] }) == "{\"keys\":[\"k\"]}"
+    assert std.json.encode(InAccount { account: "a" }) == "{\"accountId\":\"a\"}"
+    assert std.json.encode(InFolder { account: "a", mailbox: "INBOX" }) == "{\"accountId\":\"a\",\"mailbox\":\"INBOX\"}"
+    assert std.json.encode(InBackup { email: "me@example.com", mailbox: "INBOX" }) == "{\"email\":\"me@example.com\",\"mailbox\":\"INBOX\"}"
+    assert std.json.encode(FolderWindow { account: "a", mailbox: "INBOX" }) == "{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"sinceMs\":0,\"minRows\":0}"
+    assert std.json.encode(InFolderOne { account: "a", mailbox: "INBOX", uid: 7 }) == "{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":7}"
+    assert std.json.encode(InFolderMany { account: "a", mailbox: "INBOX", uids: [7, 8] }) == "{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uids\":[7,8]}"
+    assert std.json.encode(RenderTile { doc: 3, index: 1 }) == "{\"docId\":3,\"index\":1}" && std.json.encode(RenderClose { doc: 3 }) == "{\"docId\":3}"
+    let open = RenderOpen { html: "<p>", width: 600, scale: 2.0, theme: std.json.decode<std.json.Value>("{\"mode\":\"light\"}")? }
+    let text = std.json.encode(open)
+    let back = std.json.Cursor.new(std.bytes.of_str(text))
+    assert (back.u64_or("cssWidth", 0) ?? 0) == 600 && text.contains("\"allowRemote\":false") && text.contains("\"theme\":{\"mode\":\"light\"}")
+}
+
+test "replies read into their types, with fields the daemon leaves out" {
+    let accounts = LIST_ACCOUNTS.read(answered(LIST_ACCOUNTS, "{\"accounts\":[{\"id\":\"a\",\"email\":\"me@example.com\",\"host\":\"x\"}],\"version\":1}"))?
+    assert accounts.accounts.len() == 1 && accounts.accounts[0].email == .Some("me@example.com") && accounts.accounts[0].name is .None
+    assert GET_SETTINGS.read(answered(GET_SETTINGS, "{\"values\":{\"k\":{\"state\":{}}},\"version\":4}"))?.version == .Some(4)
+    let views = LIST_VIEWS.read(answered(LIST_VIEWS, "[{\"id\":\"v1\",\"name\":\"\",\"builtin\":\"starred\",\"icon\":\"star\",\"rules\":[]}]"))?
+    assert views[0].builtin == .Some("starred")
+    let counts = COUNT_VIEWS.read(answered(COUNT_VIEWS, "{\"v1\":{\"unread\":3,\"total\":9}}"))?
+    assert (try counts.get("v1")) is .Ok(t) && t.unread == .Some(3)
+    let hidden = HIDDEN_MEMBERS.read(answered(HIDDEN_MEMBERS, "{\"available\":true,\"members\":{\"a\":{\"INBOX\":{\"uids\":[4,3],\"unread\":1}}}}"))?
+    let boxes = (hidden.members ?? std.Map.new<str, std.Map<str, Held>>()).get("a")?
+    assert boxes.get("INBOX")?.uids == [4, 3]
+    let page = EVALUATE_VIEW.read(answered(EVALUATE_VIEW, "{\"available\":true,\"total\":1,\"rows\":[${row(",\"_accountId\":\"a\",\"_mailbox\":\"INBOX\"")}]}"))?
+    assert (page.rows ?? [])[0].account == .Some("a") && page.total == .Some(1)
+    assert VAULT_SETS.read(answered(VAULT_SETS, "{\"saved\":[1],\"archived\":[1,2]}"))? is .Some(sets) && sets.archived == [1, 2]
+    assert BACKED_UP.read(answered(BACKED_UP, "[3,6]"))? == .Some([3, 6]) && BACKED_UP.read(answered(BACKED_UP, "null"))? is .None
+    let alerts = ALERTS.read(answered(ALERTS, "{\"rows\":{\"1\":{\"_trackerInfo\":{\"count\":2}},\"2\":{\"_linkAlert\":\"red\",\"_replyToMismatch\":{\"replyToDomain\":\"example.com\"}},\"3\":{}}}"))?
+    let a = (alerts.rows ?? std.Map.new<str, Alert>()).get("2")?
+    assert a.link == .Some("red") && a.tracked is .None
+    let sheet = OPEN_RENDER.read(answered(OPEN_RENDER, "{\"docId\":3,\"rev\":1,\"meta\":{\"cssWidth\":600,\"cssHeight\":1300.5,\"tileCssHeight\":512,\"tileCount\":3,\"links\":[]}}"))?
+    assert sheet.doc == 3 && sheet.meta.tiles == 3
+    assert RENDER_TILE.read(answered(RENDER_TILE, "{\"png\":\"AAAA\"}"))?.png == "AAAA"
+    let _ = CLOSE_RENDER.read(answered(CLOSE_RENDER, "{}"))?
+}
+
+test "a cache inside a JSON string, a missing one, and the older bare list of folders" {
+    let folders = "[{\"path\":\"INBOX\",\"children\":[{\"path\":\"INBOX/Trips\"}]},{\"path\":\"Sent\",\"specialUse\":\"\\\\Sent\"}]"
+    for inner in [folders, "{\"mailboxes\":$folders}"] {
+        let got = FOLDERS.read(answered(FOLDERS, std.json.encode(inner)))?
+        assert got is .Some(f) && f.value.mailboxes.len() == 2 && f.value.mailboxes[1].use == .Some("\\Sent") && (f.value.mailboxes[0].children ?? [])[0].path == "INBOX/Trips"
+    }
+    assert FOLDERS.read(answered(FOLDERS, "null"))? is .None
+    assert FOLDER_META.read(answered(FOLDER_META, std.json.encode("{\"totalCached\":12}")))? is .Some(m) && m.value.total == .Some(12)
+    assert FOLDER_MAILS.read(answered(FOLDER_MAILS, std.json.encode("{\"emails\":[${row("")}]}")))? is .Some(w) && w.value.emails[0].uid == 7 && w.value.emails[0].files == .Some(true)
+    let letters = READ_LETTERS.read(answered(READ_LETTERS, "[{\"text\":\"Hi\",\"html\":null,\"attachments\":[{\"filename\":\"a.pdf\"}]},null]"))?
+    assert letters.len() == 2 && letters[0] is .Some(l) && l.text == .Some("Hi") && letters[1] is .None
+    assert OPEN_LETTER.read(answered(OPEN_LETTER, "{\"text\":\"Hi\"}"))? is .Some(l) && l.html is .None
+}
+
+test "a reply of another shape, and the daemon's own error" {
+    assert (try LIST_ACCOUNTS.read(answered(LIST_ACCOUNTS, "{\"accounts\":7}"))) is .Err(.Unreadable)
+    assert (try LIST_ACCOUNTS.read(Answer { ticket: 1, method: Method.ACCOUNTS_LIST, result: .Err(.Lost) })) is .Err(.Lost)
+}

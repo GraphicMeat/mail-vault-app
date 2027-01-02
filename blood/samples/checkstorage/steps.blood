@@ -1,0 +1,46 @@
+/// How a person gets to each state, and which node it is there.
+namespace checkstorage
+
+fn steps(key: str) -> Vec<storage.Msg> {
+    match key {
+        "storage.rule.form" => [.Clean(.Add)]
+        "storage.cache.ask" => [.Store(.AskCache)]
+        "storage.convert.ask" => [.Format(.Convert)]
+        "backup.reset.ask" => [.Place(.AskReset)]
+        "storage.empty.ask" => [.Store(.AskEmpty)]
+        "backup.abd.setup" => [.Abd(.SetUp { copy: false })]
+        "backup.abd.free" => [.Abd(.SetUp { copy: false })]
+        "backup.verify.open" => [.Sched(.Compare { account: "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001" })]
+        "backup.recordscode.ask" => [.Rec(.Keep { account: "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001" })]
+        "capsule.config.rest" => [.Caps(.Config { on: true })]
+        "capsule.folder.open" => [.Caps(.Open { file: "demo-time-capsule.json" })]
+        "capsule.mail.open" => [.Caps(.Open { file: "demo-time-capsule.json" }), .Caps(.Mail { uid: 201 })]
+        "migration.target.rest" => [.Mig(.Source { id: FIRST }), .Mig(.Next)]
+        "migration.folders.rest" => [.Mig(.Source { id: FIRST }), .Mig(.Next), .Mig(.Dest { id: SECOND }), .Mig(.Next)]
+        "migration.review.rest" => [.Mig(.Source { id: FIRST }), .Mig(.Next), .Mig(.Dest { id: SECOND }), .Mig(.Next), .Mig(.Next)]
+        "migration.stop.ask" => [.Mig(.Stop)]
+        "tray.migration.discard" => [.Mig(.CardDiscard { on: true })]
+        "restore.server.ask" => [.Rest(.Ask { account: FIRST })]
+        "backup.zip.ask" => [.Carry(.ZipOut)]
+        "backup.mbox.ask" => [.Carry(.MboxIn)]
+        "backup.import.ask" => [.Carry(.Other)]
+        "backup.import.options" => [.Carry(.Other), .Carry(.Outlook)]
+        "tray.abd.running" => [.Abd(.Restore)]
+        _ => []
+    }
+}
+const FIRST: str = "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001"
+const SECOND: str = "7f7d5d80-4bd3-4f67-9a1a-1d1c00100002"
+/// The tab of Settings > Backup.
+fn spot_of(key: str) -> str { for (start, spot) in [("backup.schedule", "schedule"), ("backup.verify", "schedule"), ("backup.records", "schedule"), ("backup.abd", "abd"), ("backup.restore", "restore"), ("backup.zip", "restore"), ("backup.mbox", "restore"), ("backup.import", "restore")] { if key.starts_with(start) { return spot.clone() } }; "" }
+fn node_of(key: str) -> str {
+    if key.starts_with("tray.restore") { return "restore-card" }
+    if key.starts_with("restore.") || key == "backup.import.options" { return "panel" }
+    if key.starts_with("tray.migration") { return "migration-card" }
+    if key.starts_with("tray.abd") { return if key == "tray.abd.pill" { "abd-pill" } else { "abd-panel" } }
+    if key.starts_with("banner.") { return "banners" }
+    if key.starts_with("chip.") { return match key { "chip.format.running" | "chip.format.failed" => "format-job", "chip.import.running" | "chip.import.done" => "job i1", _ => "job u1" } }
+    if key.ends_with(".ask") && key != "storage.cache.ask" { return "panel" }
+    if key.starts_with("backup.simple.") { return "form" }
+    match page_of(key) { "time-capsule" => "capsule", "storage" => "storage-form", "data-usage" => "usage-form", "backup" => "backup-page", "portable" | "migration" => "at", _ => "page" }
+}

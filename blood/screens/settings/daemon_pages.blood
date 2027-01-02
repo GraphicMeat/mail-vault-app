@@ -1,0 +1,239 @@
+/// Diagnostics: the background helper with what it still owes the servers, and its log.
+namespace settings
+
+pub struct Diag {
+    /// The queued deletes, and the other owed changes; `known` once either came.
+    pub queue: std.json.Value = .Null
+    pub journal: std.json.Value = .Null
+    pub known: bool = false
+    pub unreadable: bool = false
+    pub running: bool = false
+    /// Tried by hand: when the answer came.
+    pub checking: bool = false
+    pub tested: i64 = 0
+    /// Entries whose messages are shown.
+    pub shown: Vec<str> = []
+    pub log: str = ""
+    pub log_known: bool = false
+    pub log_day: u64 = 0
+    /// The menu asked for the log's file: it is offered as soon as the log is read.
+    pub exporting: bool = false
+    pub copied: bool = false
+}
+
+fn ask_owed(mut d: frame.Desk) {
+    d.call(.Settings, "owed.journal", client.Method.OP_JOURNAL_READ, "{}")
+    d.call(.Settings, "owed.queue", client.Method.DELETE_QUEUE_LIST, "{}")
+}
+/// The helper writes a log a day under its data folder. The newest lies there, or one day back after midnight.
+fn State.ask_log(mut s: State, back: u64, mut d: frame.Desk) {
+    let path = s.log_path(back, d)
+    if path == "" { return }
+    s.diag.log_day = back
+    d.orders.push(.ReadFile { who: .Settings, tag: "log", path })
+}
+fn State.log_file(mut s: State, bytes: Option<std.bytes.Bytes>, mut d: frame.Desk) {
+    let text: str = match bytes { .Some(b) => b.to_str() catch { _ => "" }, .None => "" }
+    if text == "" && s.diag.log_day == 0 { s.ask_log(1, mut d); return }
+    s.diag.log_known = true
+    s.diag.log = last_lines(text, 500)
+    if std.mem.replace(mut s.diag.exporting, false) { if s.diag.log == "" { s.no_log(mut d) } else { s.save_log(mut d) } }
+}
+fn State.save_log(s: State, mut d: frame.Desk) {
+    if s.diag.log != "" { d.orders.push(.PickSave { who: .Settings, tag: "log.save", name: "mailvault-logs-${d.words.pattern("yyyy-MM-dd", d.now) ?? ""}.txt" }) }
+}
+fn State.no_log(s: State, mut d: frame.Desk) { d.toast(layers.Toast { key: "settings:log", kind: .Error, text: t(d, "settings.logs.empty") }) }
+/// Logs > Export Logs: reads the newest log, then asks where to put it. The settings need not be open.
+pub fn State.export_log(mut s: State, mut d: frame.Desk) {
+    if s.diag.exporting { return }
+    s.diag.exporting = true
+    d.call(.Settings, "log.export", client.Method.DAEMON_STATUS, "{}")
+}
+/// The last `n` lines of `text`.
+pub fn last_lines(text: str, n: u64) -> str {
+    let all = std.text.split(std.text.trim_end(text), "\n")
+    if all.len() <= n { return std.text.trim_end(text).clone() }
+    let out: Vec<str> = []
+    for i in all.len() - n..all.len() { out.push(all[i].clone()) }
+    std.text.join(out, "\n")
+}
+
+fn when_of(e: std.json.Value) -> f64 { (e.get("at") ?? .Null).as_f64() ?? 0.0 }
+fn State.owed(s: State) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for i in 0..s.diag.queue.len() { out.push(s.diag.queue.at(i) ?? .Null) }
+    for i in 0..s.diag.journal.len() { let e = s.diag.journal.at(i) ?? .Null; if field_text(e, "op") != "delete" { out.push(e) } }
+    for i in 1..std.num.max(out.len(), 1) { let j = i; while j > 0 && when_of(out[j - 1]) > when_of(out[j]) { out.swap(j - 1, j); j -= 1 } }
+    out
+}
+fn int_of(v: std.json.Value) -> i64 { (v.as_f64() ?? 0.0).to_i64() }
+/// Messages the helper gave up on with nothing sent: no longer owed, but kept with their reason.
+fn stopped_of(e: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if field_text(e, "op") != "delete" { return out }
+    let bad = e.get("failures") ?? .Null
+    let owed = e.get("uids") ?? .Null
+    if bad is .Object { keys, .. } {
+        for at in 0..keys.len() {
+            let uid: str = keys[at].clone()
+            let held = false
+            for i in 0..owed.len() { if "${int_of(owed.at(i) ?? .Null)}" == uid { held = true } }
+            if !held && ((bad.get(uid) ?? .Null).get("stopped") ?? .Null).as_bool() == .Some(true) { out.push(uid.clone()) }
+        }
+    }
+    out
+}
+fn owed_key(e: std.json.Value) -> str { "${field_text(e, "op")}-${int_of(e.get("id") ?? .Null)}" }
+/// What still stops it, by the first message with a reason.
+fn reason_of(e: std.json.Value) -> str {
+    let bad = e.get("failures") ?? .Null
+    if bad is .Object { keys, .. } { for at in 0..keys.len() { let uid: str = keys[at].clone(); let why = field_text(bad.get(uid) ?? .Null, "message"); if why != "" { return why } } }
+    ""
+}
+
+fn State.diag_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if id.starts_with("owed.show:") {
+        let key: str = id[10..].clone()
+        if (s.diag.shown.find_index { k => k == key }) is .Some(i) { let _ = s.diag.shown.remove(i) catch { _ => "" } } else { s.diag.shown.push(key) }
+        return true
+    }
+    if id.starts_with("owed.cancel:") {
+        for e in s.owed() {
+            if owed_key(e) != id[12..] { continue }
+            let uids: Vec<str> = []
+            let of = e.get("uids") ?? .Null
+            for i in 0..of.len() { uids.push("${int_of(of.at(i) ?? .Null)}") }
+            let n = int_of(e.get("id") ?? .Null)
+            if field_text(e, "op") == "delete" {
+                for one in stopped_of(e) { uids.push(one.clone()) }
+                d.call(.Settings, "owed.done", client.Method.DELETE_QUEUE_CANCEL, "{\"id\":$n,\"uids\":[${std.text.join(uids, ",")}]}")
+            } else {
+                d.call(.Settings, "owed.done", client.Method.OP_JOURNAL_CLEAR, "{\"id\":$n,\"op\":${std.json.encode(field_text(e, "op"))},\"accountId\":${std.json.encode(field_text(e, "accountId"))},\"mailbox\":${std.json.encode(field_text(e, "mailbox"))},\"uids\":[${std.text.join(uids, ",")}],\"arg\":${(e.get("arg") ?? json("{}")).encode()}}")
+            }
+        }
+        return true
+    }
+    match id {
+        "daemon.test" => if !s.diag.checking { s.diag.checking = true; d.call(.Settings, "status.test", client.Method.DAEMON_STATUS, "{}") }
+        "owed.retry" => if !s.diag.running && !s.owed().is_empty() { s.diag.running = true; d.call(.Settings, "owed.run", client.Method.DELETE_QUEUE_RUN, "{\"reason\":\"manual\"}") }
+        "log.refresh" => { s.diag.log_known = false; s.ask_log(0, mut d) }
+        "log.copy" => if s.diag.log != "" { d.orders.push(.Copy { text: s.diag.log.clone() }); s.diag.copied = true; d.after(.Settings, "log.copied", 2000) }
+        "log.save" => s.save_log(mut d)
+        _ => return false
+    }
+    true
+}
+fn State.diag_answer(mut s: State, tag: str, got: Option<std.json.Value>, mut d: frame.Desk) -> bool {
+    match tag {
+        "owed.queue" => { s.diag.known = true; s.diag.unreadable = got is .None; if got is .Some(v) { s.diag.queue = v.clone() } }
+        "owed.journal" => if got is .Some(v) { s.diag.journal = v.clone() }
+        "owed.done" => ask_owed(mut d)
+        "owed.run" => { s.diag.running = false; ask_owed(mut d) }
+        "status.test" => { s.diag.checking = false; s.diag.tested = d.now.at; s.sys.helper = .Some(got is .Some(_)); if got is .Some(v) { s.sys.status = v.clone() } }
+        "log.export" => {
+            if got is .Some(v) { s.sys.status = v.clone() }
+            if got is .Some(_) && s.log_path(0, d) != "" { s.ask_log(0, mut d) } else { s.diag.exporting = false; s.no_log(mut d) }
+        }
+        "status" => { if s.page == "logs" && !s.diag.log_known { if got is .Some(v) { s.sys.status = v.clone(); s.ask_log(0, mut d) } }; return false }
+        _ => return false
+    }
+    true
+}
+
+// ---- The pages ----
+
+fn State.daemon_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let up = s.sys.helper == .Some(true)
+    let down = s.sys.helper == .Some(false)
+    let state = t(d, if up { "settings.daemon.helperConnected" } else if down { "settings.daemon.helperRunning" } else { "settings.daemon.backgroundHelper" })
+    let (icon, ink, ground) = if s.diag.checking { (looks.ICON_LOADER, c.accent, looks.mix(c.surface, c.accent, 10)) } else if up { (looks.ICON_CHECK_CIRCLE_2, c.success, c.success_tint) } else if down { (looks.ICON_X_CIRCLE, c.danger, c.danger_tint) } else { (looks.ICON_SERVER, c.accent, looks.mix(c.surface, c.accent, 10)) }
+    let who: Vec<Bit> = [one_of(if s.diag.checking { t(d, "settings.daemon.checking") } else { state.clone() }, 14.0, 20.0, looks.SEMIBOLD, c.ink)]
+    if up { who.push(one_of(d.words.tv("settings.daemon.versionAndDataDir", [("version", .Text(s.sys.version())), ("dataDir", .Text(field_text(s.sys.status, "data_dir")))]), 12.0, 16.0, looks.REGULAR, c.muted)) }
+    let head: Vec<Bit> = [row_of(Lay { gap: 12.0, align: .Center }, [row_of(Lay { w: .Pt { n: 40.0 }, h: 40.0, radius: 20.0, align: .Center, justify: .Center, bg: .Some(ground) }, [sign(icon, 20.0, ink)]), col_of(Lay {}, who)]), gap(16.0)]
+    if down { head.push(tiny(d, "settings.daemon.backgroundHelperNotCurrentlyReachable")); head.push(gap(12.0)) }
+    let tester = t(d, if s.diag.checking { "settings.daemon.checking" } else { "settings.daemon.testConnection" })
+    head.push(row_of(Lay { h: 24.0, pad: Around { top: 5.5, right: 0.0, bottom: 0.0, left: 0.0 } }, [press_of("daemon.test", tester, 12.0, 16.0, looks.MEDIUM, if s.diag.checking { looks.mix(c.surface, c.accent, 50) } else { c.accent })]))
+    if s.diag.tested > 0 && !s.diag.checking { head.push(gap(8.0)); head.push(words_of("$state. ${d.words.tv("settings.daemon.lastChecked", [("time", .Text(d.words.time(words.When { at: s.diag.tested, offset: d.now.offset }, date_prefs(d))))])}", 12.0, 16.0, c.muted)) }
+    let about: Vec<Bit> = [tiny(d, "settings.daemon.backgroundHelperLightweightProcessHandles"), gap(4.0), tiny(d, if s.computer.login is .Some(l) && l.on { "settings.daemon.alwaysOn.aboutRunsAtLogin" } else { "settings.daemon.startsAutomaticallyWhenOpenMailvault" })]
+    let cards: Vec<Card> = [Card { also: "settings.daemon.backgroundHelper", more: head, ..card("status") }]
+    if s.login_card(d) is .Some(one) { cards.push(one.clone()) }
+    for one in [Card { also: "settings.pendingActions.title", more: s.owed_bits(d), ..card("owed") }, Card { bare: true, more: about, ..card("about") }] { cards.push(one.clone()) }
+    Page { cards }
+}
+fn State.owed_bits(s: State, d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let all = s.owed()
+    let off = s.diag.running || all.is_empty()
+    let ink = if off { looks.mix(c.surface, c.accent, 50) } else { c.accent }
+    let name = t(d, "settings.pendingActions.retryNow")
+    let of: Vec<Bit> = [row_of(Lay { gap: 12.0 }, [
+        col_of(Lay {}, [one_of(t(d, "settings.pendingActions.title"), 14.0, 20.0, looks.SEMIBOLD, c.ink), words_of(t(d, "settings.pendingActions.blurb"), 12.0, 16.0, c.muted)])
+        row_of(Lay { w: .Hug, h: 20.0, pad: Around { top: 0.0, right: 0.0, bottom: 4.0, left: 0.0 }, gap: 4.0, align: .Center, press: if off { "" } else { "owed.retry" }, name: name.clone() }, [sign(looks.ICON_REFRESH_CW, 12.0, ink), hug(name, 12.0, 16.0, looks.MEDIUM, ink)])
+    ]), gap(12.0)]
+    if s.diag.unreadable { of.push(words_of(t(d, "settings.pendingActions.queueUnreadable"), 12.0, 16.0, c.danger)); of.push(gap(8.0)) }
+    if all.is_empty() && !s.diag.unreadable && s.diag.known { of.push(tiny(d, "settings.pendingActions.empty")) }
+    for i in 0..all.len() { if i > 0 { of.push(gap(8.0)) }; of.push(s.owed_row(d, all[i])) }
+    of
+}
+fn State.owed_row(s: State, d: frame.Desk, e: std.json.Value) -> Bit {
+    let c = d.c
+    let op = field_text(e, "op")
+    let (icon, label): (str, str) = match op { "delete" => (looks.ICON_TRASH_2.clone(), "settings.pendingActions.opDelete"), "purge" => (looks.ICON_ERASER.clone(), "settings.pendingActions.opPurge"), "move" => (looks.ICON_FOLDER_INPUT.clone(), "settings.pendingActions.opMove"), "flag" => (looks.ICON_FLAG.clone(), "settings.pendingActions.opFlag"), "archive" => (looks.ICON_CLOCK.clone(), "common.archive"), _ => (looks.ICON_CLOCK.clone(), "settings.pendingActions.opOther") }
+    let arg = e.get("arg") ?? .Null
+    let owed = e.get("uids") ?? .Null
+    let left = owed.len().to_i64()
+    let stopped = stopped_of(e).len().to_i64()
+    let total = std.num.max(int_of(arg.get("total") ?? .Null), left + stopped)
+    let gone = total - left - stopped
+    let first = "${t(d, label)} · ${d.words.tv("common.messageCount", [("count", .Count(total))])}"
+    if gone > 0 { first = "$first · ${d.words.tv("settings.pendingActions.progress", [("deleted", .Count(gone)), ("left", .Count(left))])}" }
+    let place = "${email_seen(d, field_text(e, "accountId"))} · ${field_text(e, "mailbox")} · ${d.words.tv("settings.pendingActions.queuedAt", [("date", .Text(time_words(d, int_of(e.get("at") ?? .Null))))])}"
+    let told: Vec<Bit> = [words_of(first, 14.0, 20.0, c.ink), one_of(place, 12.0, 16.0, looks.REGULAR, c.muted)]
+    let tries: Option<f64> = if op == "delete" { (e.get("attempts") ?? .Null).as_f64() } else { .None }
+    let why = reason_of(e)
+    if tries is .Some(n) { if n > 0.0 { told.push(words_of(d.words.tv("settings.pendingActions.attempts", [("count", .Count(n.to_i64()))]), 12.0, 16.0, c.muted)) } else if why == "" { told.push(gap(4.0)); told.push(tiny(d, "settings.pendingActions.notTriedYet")) } }
+    if why != "" { told.push(gap(4.0)); told.push(words_of(why, 12.0, 16.0, c.danger)) }
+    let of = arg.get("messages") ?? .Null
+    if of.len() > 0 {
+        let key = owed_key(e)
+        let open = s.diag.shown.contains(key)
+        told.push(gap(4.0))
+        told.push(row_of(Lay {}, [press_of("owed.show:$key", "${if open { "▾" } else { "▸" }} ${t(d, "settings.pendingActions.showMessages")}", 12.0, 16.0, looks.REGULAR, c.muted)]))
+        if open { for i in 0..of.len() {
+            let m = of.at(i) ?? .Null
+            let uid = "${int_of(m.get("uid") ?? .Null)}"
+            let waits = false
+            for j in 0..owed.len() { if "${int_of(owed.at(j) ?? .Null)}" == uid { waits = true } }
+            let refused = field_text((e.get("failures") ?? .Null).get(uid) ?? .Null, "message") != ""
+            let (about, from) = (field_text(m, "subject"), field_text(m, "from"))
+            told.push(gap(2.0))
+            told.push(row_of(Lay { gap: 8.0 }, [one_of("${if about == "" { t(d, "common.noSubject") } else { about }}${if from == "" { "" } else { " · $from" }}", 12.0, 16.0, looks.REGULAR, c.ink), hug(t(d, if waits { "settings.pendingActions.statusWaiting" } else if refused { "settings.pendingActions.statusRefused" } else { "settings.pendingActions.statusDeleted" }), 12.0, 16.0, looks.REGULAR, if waits || refused { c.danger } else { c.success })]))
+        } }
+    }
+    row_of(Lay { gap: 12.0, pad: same(12.0), radius: 8.0, bg: .Some(c.surface) }, [col_of(Lay { w: .Pt { n: 16.0 }, pad: Around { top: 2.0, right: 0.0, bottom: 0.0, left: 0.0 } }, [sign(icon, 16.0, c.muted)]), col_of(Lay {}, told), press_of("owed.cancel:${owed_key(e)}", t(d, "common.cancel"), 12.0, 16.0, looks.MEDIUM, c.danger)])
+}
+
+fn log_button(d: frame.Desk, id: str, key: str, icon: str, ink: u32, off: bool, between: f32 = 6.0) -> Bit {
+    let c = d.c
+    let rgb = if off { looks.mix(c.surface, ink, 50) } else { ink }
+    row_of(Lay { w: .Hug, h: 32.0, gap: between, pad: sides(0.0, 12.0), radius: 8.0, align: .Center, hover: if off { .None } else { .Some(c.line) }, press: if off { "" } else { id.clone() }, name: t(d, key) }, [sign(icon, 14.0, rgb), hug(t(d, key), 14.0, 20.0, looks.REGULAR, rgb)])
+}
+fn State.logs_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let detail: Vec<Item> = [Item { id: "settings.logs.verbosityTitle", control: .Segments { of: opts(d, [("standard", "settings.logs.verbosity.standard"), ("verbose", "settings.logs.verbosity.verbose")]), chosen: read_text(d, "logVerbosity", "standard") }, set: "logVerbosity", form: .Bare }]
+    let none = s.diag.log == ""
+    let log: Vec<Bit> = [
+        row_of(Lay { gap: 12.0, h: 32.0, align: .Center }, [
+            row_of(Lay { gap: 8.0, align: .Center }, [sign(looks.ICON_SCROLL_TEXT, 18.0, c.accent), one_of(t(d, "settings.logs.applicationLogs"), 16.0, 24.0, looks.SEMIBOLD, c.ink)])
+            row_of(Lay { w: .Hug, gap: 8.0, align: .Center }, [
+                log_button(d, "log.refresh", "settings.logs.refresh", looks.ICON_REFRESH_CW, c.muted, false, 8.0)
+                log_button(d, "log.copy", if s.diag.copied { "settings.logs.copied" } else { "viewer.copy" }, if s.diag.copied { looks.ICON_CHECK } else { looks.ICON_COPY }, c.muted, none)
+                log_button(d, "log.save", "common.export", looks.ICON_DOWNLOAD, c.muted, none)
+                log_button(d, "log.clear", "common.clear", looks.ICON_TRASH_2, c.danger, none || d.read_only, 8.0)
+            ])
+        ]), gap(16.0), calm(d, "settings.logs.viewRecentApplicationLogsLast"), gap(16.0)
+        col_of(Lay { pad: same(16.0), radius: 8.0, min_h: (d.size.h - 584.0).max(200.0), bg: .Some(c.bg) }, [mono_of(if none { if s.diag.log_known { t(d, "settings.logs.empty") } else { "" } } else { s.diag.log }, 12.0, 16.0, c.muted)])
+    ]
+    Page { cards: [Card { title: t(d, "settings.logs.verbosityTitle"), intro: t(d, "settings.logs.verbosityDescription"), after: 4.0, after_intro: 12.0, ..card("detail", detail) }, Card { also: "settings.logs.applicationLogs", above: 16.0, more: log, ..card("log") }] }
+}

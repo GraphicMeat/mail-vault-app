@@ -1,0 +1,257 @@
+/// The view builder in the reader, and the card of a word (today's `ViewBuilderPanel.jsx` and `KeywordHovercard.jsx`).
+namespace find
+
+/// From the panel's edge to what is in it.
+const IN_X: f32 = 13.0
+const CARD_W: f32 = 288.0
+
+fn build_ground(c: looks.Colors) -> u32 { looks.mix(c.bg, c.surface, 60) }
+fn head(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str) { line(mut v, key, text.upper(), d.c.muted, 11.0, whole(d, 16.5), looks.MEDIUM) }
+/// A word, sender or receiver to pick.
+struct Pick { key: str, text: str, on: bool, clip: bool = false, live: bool = true, word: str = "" }
+fn pick_w(mut v: ui.View<Msg>, p: Pick) -> f32 { wide(mut v, p.text, 12.0, looks.REGULAR) + 22.0 + if p.on { 15.0 } else { 0.0 } + if p.clip { 15.0 } else { 0.0 } }
+fn pick(s: State, mut v: ui.View<Msg>, d: frame.Desk, p: Pick, move msg: Msg) {
+    let c = d.c
+    let face = if p.on { Look { bg: .Some(looks.mix(build_ground(c), c.ring, 10)), edge: .Some(c.ring), corner: 13.0, h: looks.pt(26.0), gap: 4.0, pad: side(11.0, 11.0) } } else { Look { bg: .Some(c.surface), over: .Some(c.hover), edge: .Some(c.line), corner: 13.0, h: looks.pt(26.0), gap: 4.0, pad: side(11.0, 11.0) } }
+    tap_if(mut v, p.key, if p.clip { "${p.text}, ${d.words.t("viewBuilder.fromAttachment")}" } else { p.text.clone() }, face, p.live, move msg) { mut v =>
+        if p.on { looks.icon(mut v, "on", looks.ICON_CHECK, 11.0, c.accent) }
+        line(mut v, "t", p.text, if p.on { c.accent } else { c.ink }, 12.0, 16.0)
+        if p.clip { looks.icon(mut v, "clip", looks.ICON_PAPERCLIP, 11.0, c.muted) }
+    }
+    v.describe_switch(p.on)
+    if p.word == "" { return }
+    let (word, near) = (p.word.clone(), s.builder.card.near == p.word)
+    v.on_input_masked(ui.InputMask.of(.Move).with(.Leave).with(.Focus).with(.Blur)) { move e => match e.kind {
+        .Move => if near { .Pass } else { .Send(.WordOn(word.clone(), false)) }
+        .Focus => .Send(.WordOn(word.clone(), true))
+        .Leave | .Blur => .Send(.WordOff)
+        _ => .Pass
+    } }
+    if s.card_shown() { v.on_key(.Escape, ui.Mods {}, .CardShut) }
+}
+fn quiet_button(mut v: ui.View<Msg>, d: frame.Desk, key: str, label: str, off: bool, move msg: Msg) {
+    controls.button(mut v, d.c, key, label, controls.Button { kind: .Ghost, size: .Xs, disabled: off, ground: .Some(build_ground(d.c)) }, move msg)
+}
+fn button_w(mut v: ui.View<Msg>, label: str, face: u8, edge: f32) -> f32 { wide(mut v, label, 12.0, face) + 16.0 + 2.0 * edge }
+
+pub fn draw_builder(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let b = s.builder
+    // The reader's column, less the margins.
+    let room = reader_w(d) - 32.0 - 2.0 * IN_X
+    let ground = build_ground(c)
+    v.col("builder-at", ui.Box { pad: side(16.0, 16.0, 0.0, 8.0) }) { mut v =>
+        let face = v.style(ui.Style { bg: looks.paint(ground), border_w: 1.0, border: looks.paint(c.line), radius: 8.0, pad: side(IN_X, IN_X, 11.0, 11.0) })
+        v.col("builder", ui.Box { style: face }) { mut v =>
+            v.row("head", ui.Box { align: .Center, h: looks.pt(28.0) }) { mut v =>
+                line(mut v, "title", w.t("viewBuilder.title"), c.muted, 12.0, 16.0, looks.MEDIUM, .Fill)
+                icon_tap(mut v, "close", w.t("common.close"), looks.ICON_X, 13.0, c.muted, 28.0, 28.0, .Some(c.hover), 8.0, .BuildClose)
+            }
+            gap(mut v, "g0", 8.0)
+            if !(b.load is .Ready) {
+                let why = match b.load { .Loading => "loading", .Empty => if b.reading { "readingAttachments" } else { "empty" }, .Failed => "error", _ => "unavailable" }
+                line(mut v, "state", w.t("viewBuilder.$why"), c.muted, 12.0, 16.0)
+            }
+            if b.load is .Loading | .Unavailable | .Failed { return }
+            if b.load is .Ready { draw_words(s, mut v, d, room) }
+            let choices = sender_choices(b.sender)
+            if !choices.is_empty() {
+                gap(mut v, "g1", 8.0)
+                head(mut v, d, "from", w.t("viewBuilder.senders"))
+                gap(mut v, "g2", 4.0)
+                let of: Vec<(Pick, Msg)> = []
+                for i in 0..choices.len() { of.push((Pick { key: "from$i", text: d.veil(.Email, choices[i]), on: b.senders.contains(choices[i]) }, .BuildSender(choices[i].clone()))) }
+                picks(s, mut v, d, "senders", of, room)
+            }
+            gap(mut v, "g3", 10.0)
+            draw_actions(s, mut v, d, room)
+            let view = s.build_view()
+            if !view.is_null() { draw_rules(s, mut v, d, view, room) }
+            if b.armed {
+                gap(mut v, "g4", 8.0)
+                v.row("armed", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    let sure = w.t("viewBuilder.confirm")
+                    let more = button_w(mut v, sure, looks.MEDIUM, 1.0) + 8.0
+                    let warning = w.t("viewBuilder.emptyQueryWarning")
+                    v.col("say", ui.Box { w: looks.pt(std.num.min(wide(mut v, warning, 12.0, looks.REGULAR) + 1.0, std.num.max(room - more, 80.0))) }) { mut v => controls.text_block(mut v, "t", warning, c.warning, 12.0, 16.0, looks.REGULAR) }
+                    controls.button(mut v, c, "sure", sure, controls.Button { kind: .Secondary, size: .Xs, disabled: b.busy, ground: .Some(ground) }, .BuildAdd(true))
+                }
+            }
+            if b.notice != "" {
+                gap(mut v, "g5", 8.0)
+                let bad = b.notice == "limit" || b.notice == "saveFailed"
+                controls.text_block(mut v, "notice", if b.notice == "limit" { w.tv("views.limitReached", [("max", .Count(MAX_FREE_VIEWS.to_i64()))]) } else { w.t("viewBuilder.${b.notice}") }, if bad { c.muted } else { c.success }, 12.0, 16.0, looks.REGULAR)
+            }
+        }
+        v.describe_label(w.t("viewBuilder.title"))
+    }
+}
+/// How wide the reader is.
+pub fn reader_w(d: frame.Desk) -> f32 { let p = d.panes(d.size.h); if p.stacked { d.size.w - p.sidebar } else { d.size.w - p.sidebar - p.list } }
+fn picks(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: str, of: Vec<(Pick, Msg)>, room: f32) {
+    let widths: Vec<f32> = []
+    for (p, _) in of { widths.push(pick_w(mut v, p)) }
+    v.col(key, ui.Box { gap: 6.0 }) { mut v => for (from, to) in lines_in(widths, 6.0, room) { v.row("l$from", ui.Box { gap: 6.0 }) { mut v => for i in from..to { pick(s, mut v, d, of[i].0, of[i].1.clone()) } } } }
+}
+fn draw_words(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let b = s.builder
+    let kinds: Vec<(str, str)> = []
+    for (kind, label) in KINDS { for x in b.words { if x.kind == kind { kinds.push((kind.clone(), label.clone())); break } } }
+    for n in 0..kinds.len() {
+        let (kind, label) = (kinds[n].0.clone(), kinds[n].1.clone())
+        if n > 0 { gap(mut v, "gap-$kind", 8.0) }
+        if kinds.len() > 1 { head(mut v, d, "head-$kind", d.words.t(label)); gap(mut v, "under-$kind", 4.0) }
+        let of: Vec<(Pick, Msg)> = []
+        for x in b.words { if x.kind == kind { of.push((Pick { key: "word-${x.term}", text: word_of(d, x.term), on: b.picked.contains(x.term), clip: x.filed, word: x.term.clone() }, .BuildWord(x.term.clone()))) } }
+        picks(s, mut v, d, "words-$kind", of, room)
+    }
+    if b.reading { gap(mut v, "g-read", 8.0); line(mut v, "reading", d.words.t("viewBuilder.readingAttachments"), d.c.muted, 12.0, 16.0) }
+}
+/// What stands on each line of `room`, `gap` apart.
+fn draw_actions(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let c = d.c
+    let w = d.words
+    let b = s.builder
+    let view = s.build_view()
+    let (has, ready, ground) = (!view.is_null(), s.build_ready() && !b.busy, build_ground(c))
+    let (add, new, only) = (w.t("viewBuilder.addTo"), w.t("viewBuilder.newView"), w.t("viewBuilder.thisMailboxOnly"))
+    let widths: Vec<f32> = if has { [200.0, button_w(mut v, add, looks.MEDIUM, 1.0)] } else { [] }
+    widths.push(button_w(mut v, new, looks.MEDIUM, 0.0))
+    widths.push(22.0 + wide(mut v, only, 12.0, looks.REGULAR))
+    let skip: u64 = if has { 0 } else { 2 }
+    v.col("actions", ui.Box { gap: 8.0 }) { mut v => for (from, to) in lines_in(widths, 8.0, room) { v.row("l$from", ui.Box { gap: 8.0, align: .Center }) { mut v => for i in from..to { match i + skip {
+        0 => {
+            let node = v.scope_id().child("target")
+            tap(mut v, "target", add, Look { bg: .Some(c.bg), edge: .Some(c.line), corner: 8.0, w: looks.pt(200.0), h: looks.pt(32.0), gap: 8.0, pad: side(9.0, 13.0) }, .BuildTarget(node)) { mut v =>
+                line(mut v, "t", label_of_view(w, view), c.ink, 13.0, 16.0, looks.REGULAR, .Fill)
+                looks.icon(mut v, "i", looks.ICON_CHEVRON_DOWN, 14.0, c.ink)
+            }
+            v.on_key(.Down, ui.Mods {}, .BuildTarget(node))
+        }
+        1 => controls.button(mut v, c, "add", add, controls.Button { kind: .Secondary, size: .Xs, disabled: !ready, ground: .Some(ground) }, .BuildAdd(false))
+        2 => controls.button(mut v, c, "new", new, controls.Button { kind: .AccentTint, size: .Xs, disabled: !ready, ground: .Some(ground) }, .BuildNew)
+        _ => v.row("only", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            controls.checkbox(mut v, c, "box", only, false, if b.only { .On } else { .Off }, .BuildOnly, controls.State { ground: .Some(ground) })
+            tap(mut v, "words", only, Look {}, .BuildOnly) { mut v => line(mut v, "t", only, c.muted, 12.0, 16.0) }
+        }
+    } } } } }
+}
+/// The mail and its sender kept out of the view, the receivers, and who sends the view's mail.
+fn draw_rules(s: State, mut v: ui.View<Msg>, d: frame.Desk, view: std.json.Value, room: f32) {
+    let c = d.c
+    let w = d.words
+    let b = s.builder
+    let name = label_of_view(w, view)
+    gap(mut v, "g6", 8.0)
+    let of: Vec<(str, str, Msg)> = [("keep", for_view(w, "viewBuilder.keepOut", name), .BuildKeepOut)]
+    if !sender_choices(b.sender).is_empty() { of.push(("block", for_view(w, "viewBuilder.blockSender", name), .BuildBlock)) }
+    of.push(("who", w.t(if b.who_open { "viewBuilder.hideSenders" } else { "viewBuilder.showSenders" }), .BuildWho))
+    let widths: Vec<f32> = []
+    for x in of { widths.push(button_w(mut v, x.1, looks.REGULAR, 0.0)) }
+    v.col("rules", ui.Box { gap: 8.0 }) { mut v => for (from, to) in lines_in(widths, 8.0, room) { v.row("l$from", ui.Box { gap: 8.0 }) { mut v => for i in from..to { quiet_button(mut v, d, of[i].0, of[i].1, b.busy && of[i].0 != "who", of[i].2.clone()) } } } }
+    if !b.to.is_empty() {
+        let blocked = strings_of(at_key(at_key(view, "def"), "excludeRecipients"))
+        gap(mut v, "g7", 8.0)
+        controls.text_block(mut v, "to-head", for_view(w, "viewBuilder.blockRecipients", name), c.muted, 12.0, 16.0, looks.REGULAR)
+        gap(mut v, "g8", 4.0)
+        let all: Vec<(Pick, Msg)> = []
+        for i in 0..b.to.len() { let on = blocked.contains(b.to[i]); all.push((Pick { key: "to$i", text: d.veil(.Email, b.to[i]), on, live: !b.busy }, .BuildTo(b.to[i].clone(), !on))) }
+        // Many of them scroll in a box of their own.
+        v.scroll("to-list", ui.Box { max_h: 96.0 }) { mut v => picks(s, mut v, d, "to", all, room) }
+    }
+    if b.who_open { gap(mut v, "g9", 8.0); draw_who(s, mut v, d, at_key(view, "def"), room) }
+}
+fn for_view(w: words.Words, key: str, name: str) -> str { w.tv(key, [("view", .Text(name.clone()))]) }
+fn draw_who(s: State, mut v: ui.View<Msg>, d: frame.Desk, def: std.json.Value, room: f32) {
+    let c = d.c
+    let w = d.words
+    let b = s.builder
+    if !(b.who_load is .Ready) { line(mut v, "who-state", w.t(if b.who_load is .Loading { "viewBuilder.loading" } else { "viewBuilder.sendersUnavailable" }), c.muted, 12.0, 16.0); return }
+    let mine = false
+    for x in b.who { if x.own { mine = true } }
+    if mine && !(at_key(def, "notFromMe").as_bool() ?? false) {
+        v.row("mine", ui.Box {}) { mut v => controls.button(mut v, c, "hide", w.t("viewBuilder.hideMine"), controls.Button { kind: .AccentTint, size: .Xs, disabled: b.busy, ground: .Some(build_ground(c)) }, .BuildMine) }
+        gap(mut v, "g-mine", 4.0)
+    }
+    for i in 0..b.who.len() {
+        let x = b.who[i]
+        if i > 0 { hairline(mut v, "line$i", c.line) }
+        let how = sender_state(def, x.address)
+        let (count, state) = ("${x.count}", w.t(if how == "open" { "common.open" } else { "viewBuilder.state.$how" }))
+        let acts: Vec<(str, str, u8)> = []
+        if how != "allowed" { acts.push(("allow", w.t("viewBuilder.allow"), 1)) }
+        if how != "blocked" { acts.push(("block", w.t("viewBuilder.block"), 2)) }
+        if how == "allowed" || how == "blocked" { acts.push(("clear", w.t("common.clear"), 0)) }
+        let used = wide(mut v, count, 12.0, looks.REGULAR_TAB) + wide(mut v, state, 12.0, looks.REGULAR) + 16.0 + if x.own { wide(mut v, w.t("viewBuilder.you"), 12.0, looks.REGULAR) + 8.0 } else { 0.0 }
+        for a in acts { used += button_w(mut v, a.1, looks.REGULAR, 0.0) + 8.0 }
+        v.row_at("who", i, ui.Box { h: looks.pt(32.0), gap: 8.0, align: .Center }) { mut v =>
+            two_words(mut v, c, d.veil(.Name, if x.name == "" { x.address } else { x.name }), if x.name == "" { "" } else { d.veil(.Email, x.address) }, 4.0, std.num.max(room - used - 2.0, 40.0))
+            if x.own { line(mut v, "you", w.t("viewBuilder.you"), c.muted, 12.0, 16.0) }
+            line(mut v, "count", count, c.muted, 12.0, 16.0, looks.REGULAR_TAB)
+            line(mut v, "state", state, match how { "allowed" => c.success, "open" => c.muted, _ => c.warning }, 12.0, 16.0)
+            for a in acts { quiet_button(mut v, d, a.0, a.1, b.busy, .BuildRule(x.address.clone(), a.2)) }
+        }
+    }
+}
+/// A name and what it stands for, in the room there is: what is too long is cut, the second one first.
+fn two_words(mut v: ui.View<Msg>, c: looks.Colors, name: str, more: str, apart: f32, room: f32) {
+    let first = std.num.min(wide(mut v, name, 12.0, looks.REGULAR) + 0.5, room)
+    let rest = if more == "" { 0.0 } else { std.num.min(wide(mut v, more, 12.0, looks.REGULAR) + 0.5, room - first - apart) }
+    v.row("name", ui.Box { w: .Fill, gap: apart, align: .Center }) { mut v =>
+        line(mut v, "n", name, c.ink, 12.0, 16.0, looks.REGULAR, looks.pt(first))
+        if rest > 8.0 { line(mut v, "m", more, c.muted, 12.0, 16.0, looks.REGULAR, looks.pt(rest)) }
+    }
+}
+
+// ---- The card ----
+
+pub fn draw_card(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let card = s.builder.card
+    // Until its word was found on screen there is no place for it.
+    if card.at.w <= 0.0 { return }
+    let still = card.near == ON_CARD
+    let most = d.size.h * 0.6
+    let x = std.num.max(std.num.min(card.at.x, d.size.w - CARD_W - 8.0), 8.0)
+    let y = std.num.max(std.num.min(card.at.y + card.at.h + 6.0, d.size.h - card.high - 8.0), 8.0)
+    let all = v.style(ui.Style { overlay: true, blocks_input: false, pad: side(x, 0.0, y) })
+    let paper = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: 8.0, shadow_blur: 15.0, shadow_dy: 10.0, shadow_alpha: 0.1 })
+    v.col("word-card-at", ui.Box { style: all, align: .Start, ..WHOLE }) { mut v =>
+        v.col("word-card", ui.Box { w: looks.pt(CARD_W), style: paper }) { mut v =>
+            v.scroll("list", ui.Box { w: .Fill, max_h: most }) { mut v => v.col("in", ui.Box { pad: side(13.0, 13.0, 13.0, 13.0) }) { mut v =>
+                line(mut v, "term", word_of(d, card.term), c.ink, 14.0, 20.0, looks.SEMIBOLD, .Fill)
+                gap(mut v, "g0", 8.0)
+                let Some(a) = s.builder.about.lookup(card.term) else { line(mut v, "say", w.t("viewBuilder.detailLoading"), c.muted, 12.0, 16.0); return }
+                if !(a.load is .Ready) { controls.text_block(mut v, "say", w.t(match a.load { .Failed => "viewBuilder.detailError", .Empty => "common.noMatches", _ => "viewBuilder.detailUnavailable" }), c.muted, 12.0, 16.0, looks.REGULAR); return }
+                if !a.senders.is_empty() {
+                    head(mut v, d, "senders", w.t("viewBuilder.topSenders"))
+                    gap(mut v, "g1", 4.0)
+                    for i in 0..a.senders.len() { if i > 0 { gap(mut v, "s$i", 2.0) }; let (name, address, n) = (a.senders[i].0.clone(), a.senders[i].1.clone(), a.senders[i].2); counted(mut v, c, "sender", i, d.veil(.Name, if name == "" { address } else { name }), if name == "" { "" } else { d.veil(.Email, address) }, n) }
+                }
+                if !a.subjects.is_empty() {
+                    if !a.senders.is_empty() { gap(mut v, "g2", 10.0) }
+                    head(mut v, d, "subjects", w.t("viewBuilder.topSubjects"))
+                    gap(mut v, "g3", 4.0)
+                    for i in 0..a.subjects.len() { if i > 0 { gap(mut v, "t$i", 2.0) }; counted(mut v, c, "subject", i, d.veil(.Text, a.subjects[i].0), "", a.subjects[i].1) }
+                }
+            } }
+        }
+        v.describe_label(word_of(d, card.term))
+        v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e => match e.kind { .Move => if still { .Pass } else { .Send(.CardOn) }, .Leave => .Send(.WordOff), _ => .Pass } }
+    }
+}
+fn counted(mut v: ui.View<Msg>, c: looks.Colors, key: str, i: u64, name: str, more: str, n: u64) {
+    let count = "$n"
+    let used = wide(mut v, count, 12.0, looks.REGULAR) + 9.0
+    v.row_at(key, i, ui.Box { h: looks.pt(16.0), gap: 8.0, align: .Center }) { mut v => two_words(mut v, c, name, more, 8.0, CARD_W - 26.0 - used); line(mut v, "c", count, c.muted, 12.0, 16.0) }
+}
+/// A word of the mail in private mode. It comes in small letters, and only one with a capital is taken for a name, so it is read as if it had one.
+fn word_of(d: frame.Desk, word: str) -> str {
+    if !d.private_mode || word == "" { return word.clone() }
+    let first = std.text.decode_char(word, 0).len
+    let titled = "${word[0..first].upper()}${word[first..]}"
+    let out = d.veil(.Text, titled)
+    if out == titled { word.clone() } else { low(out) }
+}

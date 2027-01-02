@@ -1,0 +1,68 @@
+/// The keyboard shortcuts, as the person set them: `hooks/useKeyboardShortcuts.js`. Every screen binds its own actions with `Desk.keys`.
+namespace frame
+
+/// `utils/defaultShortcuts.js`: one key, a combination such as "Meta+a", or two keys after each other such as "g i".
+pub const USUAL: [(str, str); 23] = [
+    ("nextEmail", "j"), ("prevEmail", "k"), ("goToInbox", "g i"), ("goToSent", "g s"), ("goToDrafts", "g d"), ("reply", "r"), ("replyAll", "a"), ("forward", "f")
+    ("archive", "e"), ("toggleStar", "s"), ("delete", "#"), ("moveToFolder", "m"), ("snooze", "b"), ("compose", "c"), ("undo", "Meta+z"), ("toggleSelect", "x")
+    ("selectAll", "Meta+a"), ("deselectAll", "Meta+d"), ("escape", "Escape"), ("focusSearch", "/"), ("showShortcuts", "?"), ("openSettings", "Meta+,"), ("togglePrivacyMode", "Meta+P")
+]
+/// The keys `action` is bound to: the person's, or today's.
+pub fn Desk.keys_of(d: Desk, action: str) -> str {
+    if (d.pref("keyboardShortcuts").get(action) ?? .Null).as_str() is .Some(k) { return k }
+    for (name, keys) in USUAL { if name == action { return keys.clone() } }
+    ""
+}
+/// What to bind for `action` now. Nothing while the person has shortcuts off; the second key of a pair only after its first (`Desk.lead`).
+pub fn Desk.keys(d: Desk, action: str) -> Vec<(ui.KeyIn, ui.Mods)> {
+    if !d.flag("keyboardShortcutsEnabled", true) { return [] }
+    let keys = d.keys_of(action)
+    if keys == "" { return [] }
+    let parts = halves(keys)
+    if parts.len() == 2 { return if d.lead != "" && parts[0] == d.lead { key_named(parts[1]) } else { [] } }
+    if d.lead != "" && d.paired("${d.lead} $keys") { return [] }
+    let out = key_named(keys)
+    // As in every mail app, while nothing else has them.
+    if action == "delete" { for (name, key) in [("Delete", ui.KeyIn.Delete), ("Backspace", ui.KeyIn.Backspace)] { if !d.paired(name) { out.push((key, ui.Mods {})) } } }
+    out
+}
+fn Desk.paired(d: Desk, keys: str) -> bool { for (name, _) in USUAL { if d.keys_of(name) == keys { return true } }; false }
+/// The first keys of all pairs.
+pub fn Desk.leads(d: Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    if !d.flag("keyboardShortcutsEnabled", true) { return out }
+    for (name, _) in USUAL { let parts = halves(d.keys_of(name)); if parts.len() == 2 && !out.contains(parts[0]) { out.push(parts[0].clone()) } }
+    out
+}
+fn halves(keys: str) -> Vec<str> { if keys.len() > 2 { keys.split(" ").map(|x| x.clone()) } else { [keys.clone()] } }
+/// As the settings name it, in Blood's terms. Blood names a letter by its small form, and says of another sign that Shift was held for it or not, by the keyboard.
+pub fn key_named(name: str, mac: bool = std.os.macos()) -> Vec<(ui.KeyIn, ui.Mods)> {
+    let rest = name.clone()
+    let mods = ui.Mods {}
+    while true {
+        let at = (rest.find("+") ?? 0)
+        if at == 0 || at + 1 >= rest.len() { break }
+        match rest[0..at] {
+            // Off a Mac Ctrl does what Cmd does there, and Blood says `cmd` for it.
+            "Meta" => mods.cmd = true, "Ctrl" => if mac { mods.ctrl = true } else { mods.cmd = true }
+            "Alt" => mods.opt = true, "Shift" => mods.shift = true
+            _ => break
+        }
+        rest = rest[at + 1..rest.len()].clone()
+    }
+    let key: Option<ui.KeyIn> = match rest {
+        "Escape" => .Some(.Escape), "Enter" => .Some(.Enter), "Tab" => .Some(.Tab), " " | "Space" => .Some(.Space), "Backspace" => .Some(.Backspace), "Insert" => .Some(.Insert), "Delete" => .Some(.Delete)
+        "Home" => .Some(.Home), "End" => .Some(.End), "PageUp" => .Some(.PageUp), "PageDown" => .Some(.PageDown), "ArrowLeft" => .Some(.Left), "ArrowRight" => .Some(.Right), "ArrowUp" => .Some(.Up), "ArrowDown" => .Some(.Down)
+        _ => .None
+    }
+    if key is .Some(k) { return [(k, mods)] }
+    if rest.len() > 1 && rest[0..1] == "F" {
+        let n = std.num.parse_u64(rest[1..rest.len()]) catch { _ => 0u64 }
+        if n >= 1 && n <= 12 { return [(.F { n: n.to_u8() }, mods)] }
+    }
+    if rest == "" { return [] }
+    let ch = std.text.scalar_at(rest, 0)
+    if ch >= 65 && ch <= 90 { return [(.Char { ch: ch + 32 }, ui.Mods { shift: true, ..mods })] }
+    if ch >= 97 && ch <= 122 { return [(.Char { ch }, mods)] }
+    [(.Char { ch }, mods), (.Char { ch }, ui.Mods { shift: true, ..mods })]
+}

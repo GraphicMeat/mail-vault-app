@@ -1,0 +1,158 @@
+namespace people
+
+fn said(d: frame.Desk) -> u64 {
+    let n = 0u64
+    for o in d.orders { if o is .Notify(_) { n += 1 } }
+    n
+}
+
+fn waits(n: u64) -> Vec<frame.Notice> { [frame.Notice { title: "Mail $i", text: "Text", tag: "t$i", mail: i == 0 } for i in 0..n] }
+
+test "a session locks, counts down and ends with one notification" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.now = words.When { at: 1000, offset: 0 }
+        d.premium = true
+        let s = State {}
+        s.hear(.Said(.FocusSession), mut d)
+        d.held = waits(7)
+        s.on(.Focus(.Start), mut d)
+        assert s.fills(d, .Fatal) && s.focus.ends == 1000000 + 25 * 60000 && d.quiet && d.held.is_empty()
+        assert remaining(25 * 60000) == "25:00" && remaining(1) == "00:01"
+        d.now = words.When { at: 1000 + 25 * 60, offset: 0 }
+        // What waited comes back one by one, and nothing of it the next time.
+        d.held = waits(2)
+        s.hear(.After { tag: "focus.tick" }, mut d)
+        assert !s.fills(d, .Fatal) && said(d) == 3 && !d.quiet && d.held.is_empty()
+        s.hear(.Fresh, mut d)
+        assert !s.fills(d, .Fatal) && said(d) == 3
+    }
+}
+test "the notifications that waited are still known after a restart, and more than three are told in one" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.now = words.When { at: 1000, offset: 0 }
+        d.read_only = false
+        d.premium = true
+        let s = State {}
+        s.hear(.Said(.FocusSession), mut d)
+        s.on(.Focus(.Start), mut d)
+        d.held = waits(3)
+        s.hear(.After { tag: "focus.tick" }, mut d)
+        // It was quit and comes back inside the session, with one more that waits.
+        d.held = []
+        d.quiet = false
+        d.orders = []
+        let again = State {}
+        again.hear(.Fresh, mut d)
+        assert d.quiet && d.held == waits(3)
+        d.held.push(frame.Notice { title: "New", text: "", tag: "t" })
+        again.hear(.After { tag: "focus.tick" }, mut d)
+        // And once more, but only when the session is over: no word of a session that nobody sat through.
+        d.held = []
+        d.quiet = false
+        d.orders = []
+        d.now = words.When { at: 1000 + 26 * 60, offset: 0 }
+        let late = State {}
+        late.hear(.Fresh, mut d)
+        assert said(d) == 1 && !d.quiet && d.held.is_empty()
+        for o in d.orders { if o is .Notify(n) { assert n.text.contains("4") } }
+        d.orders = []
+        late.hear(.Fresh, mut d)
+        assert said(d) == 0
+    }
+}
+test "up to three come back as they were, a mail's as a mail's, and who only reads gives none back" {
+    provide { std.sys.Host } {
+        for reads in [false, true] {
+            let d = desk_for_test()?
+            d.read_only = reads
+            d.now = words.When { at: 5000, offset: 0 }
+            // As today's app leaves it.
+            d.prefs.insert("$FOCUS_STORE/endsAt", std.json.Value.parse("1000000")?)
+            d.prefs.insert("$FOCUS_STORE/held", std.json.Value.parse("[{\"title\":\"Ann\",\"body\":\"Lunch\",\"sound\":\"Glass\",\"mail\":true},{\"title\":\"Backup\",\"body\":\"Done\"}]")?)
+            let s = State {}
+            s.hear(.Fresh, mut d)
+            let back: Vec<frame.Notice> = []
+            for o in d.orders { if o is .Notify(n) { back.push(n.clone()) } }
+            if reads { assert back.is_empty(); continue }
+            assert back.len() == 2 && back[0].title == "Ann" && back[0].text == "Lunch" && back[0].mail && back[1].title == "Backup" && !back[1].mail && back[0].tag != back[1].tag
+            assert d.pref("held", FOCUS_STORE).len() == 0
+        }
+    }
+}
+test "without Premium nothing starts" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Said(.FocusSession), mut d)
+        s.on(.Focus(.Start), mut d)
+        assert !s.fills(d, .Fatal)
+    }
+}
+test "at most three codes, the newest first, and each goes by itself" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        for uid in 1..5u64 {
+            s.hear(.Event { topic: client.Topic.CodeReady, payload: "{\"accountId\":\"a1\",\"mailbox\":\"INBOX\",\"uid\":$uid,\"code\":\"123456\",\"sender\":\"Shop\"}" }, mut d)
+        }
+        assert s.codes.bubbles.len() == 3 && s.codes.bubbles[0].uid == 4
+        s.hear(.After { tag: "code.gone.4" }, mut d)
+        // It slides out first.
+        assert !s.codes.bubbles[0].part.is_open() && s.codes.bubbles[1].part.is_open()
+    }
+}
+test "copy and delete: the code is copied, the mail goes once, and the bubble stays until the list changed" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Event { topic: client.Topic.CodeReady, payload: "{\"accountId\":\"a1\",\"mailbox\":\"INBOX\",\"uid\":1,\"code\":\"123456\",\"sender\":\"Shop\"}" }, mut d)
+        let id = s.codes.bubbles[0].id
+        d.orders = []
+        s.on(.Codes(.CopyDelete(id)), mut d)
+        s.on(.Codes(.CopyDelete(id)), mut d)
+        for o in d.orders { if o is .Copy { text } { assert text == "123456" } }
+        assert deeds(d) == 1 && s.codes.bubbles[0].deleting && s.codes.bubbles[0].part.is_open()
+        s.hear(.After { tag: "code.slow.$id" }, mut d)
+        assert !s.codes.bubbles[0].deleting && s.codes.bubbles[0].part.is_open()
+        s.on(.Codes(.CopyDelete(id)), mut d)
+        s.hear(.Said(.RowsChanged), mut d)
+        assert !s.codes.bubbles[0].part.is_open()
+    }
+}
+test "the grip lifts the codes, no further than the window" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Codes(.Lift { by: 0.25 }), mut d)
+        assert d.number("bubblesLift", 0.0) == 0.25
+        s.on(.Codes(.Lift { by: 3.0 }), mut d)
+        assert d.number("bubblesLift", 0.0) == 1.0
+        s.on(.Codes(.Lift { by: -4.0 }), mut d)
+        assert d.number("bubblesLift", 1.0) == 0.0
+    }
+}
+test "ending early is asked, told, and leaves no session behind" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.now = words.When { at: 1000, offset: 0 }
+        d.premium = true
+        let s = State {}
+        s.hear(.Said(.FocusSession), mut d)
+        s.on(.Focus(.Minutes("481")), mut d)
+        s.on(.Focus(.Start), mut d)
+        assert !s.fills(d, .Fatal)
+        s.on(.Focus(.Preset { at: 2, focus: .None }), mut d)
+        s.on(.Focus(.Start), mut d)
+        assert s.focus.ends == 1000000 + 45 * 60000
+        s.on(.Focus(.Ask), mut d)
+        s.on(.Focus(.Keep), mut d)
+        assert s.fills(d, .Fatal) && !s.focus.confirming
+        s.on(.Focus(.Ask), mut d)
+        s.on(.Focus(.Unlock), mut d)
+        assert !s.fills(d, .Fatal) && s.focus.early != "" && !d.quiet && said(d) == 0
+        s.hear(.Fresh, mut d)
+        assert !s.fills(d, .Fatal)
+    }
+}

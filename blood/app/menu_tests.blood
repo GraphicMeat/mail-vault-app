@@ -1,0 +1,32 @@
+namespace mailvault
+
+test "a window is zoomed in MailVault's steps, on top of the text size, and no further than it can" {
+    assert zoomed(1.0, "zoom_in", 1.0) == 1.1 && zoomed(1.1, "zoom_in", 1.0) == 1.25 && zoomed(1.0, "zoom_out", 1.0) == 0.9 && zoomed(1.75, "zoom_reset", 1.0) == 1.0
+    assert zoomed(2.0, "zoom_in", 1.0) == 2.0 && zoomed(0.75, "zoom_out", 1.0) == 0.75
+    // Text of 150% is at the end before the steps are.
+    assert zoomed(1.25, "zoom_in", 1.5) == 1.5 && zoomed(1.5, "zoom_in", 1.5) == 1.5
+    assert scale_milli(1.5, 1.1) == 1650 && scale_milli(0.9, 0.75) == 750 && scale_milli(1.5, 2.0) == 2000
+}
+test "the text size of the settings is the size of the windows" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        assert a.text_scale() == 1.0
+        a.desk.set(.Settings, "textScale", std.json.Value.parse("1.25") ?? .Null)
+        assert a.text_scale() == 1.25
+    }
+}
+test "each item of the menus has its words and does something" {
+    provide { std.sys.Host } {
+        let a = sample()?
+        let all = std.text.split(std.bytes.Bytes.from_vec(menu_words(a.desk.words)).to_str() catch { _ => "" }, "\0")
+        assert all.len() == MENU.len() * 2 + 1 && all[0] == "open_settings" && all[1] == "Settings..."
+        for i in 0..MENU.len() { assert all[i * 2 + 1] != "" && !all[i * 2 + 1].starts_with("menu.") }
+        for id in MENU {
+            if id.starts_with("zoom_") || id == "logs_submenu" { continue }
+            a.away = true
+            a.menu(id)
+            if id == "export_logs" { assert a.up(.Main) }
+            assert !a.desk.take().is_empty()
+        }
+    }
+}

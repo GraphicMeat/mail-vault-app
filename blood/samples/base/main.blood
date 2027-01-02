@@ -1,0 +1,319 @@
+/// All the base packages draw, in one window: pages on the left, theme, light or dark and language at the top.
+/// `basesample [folder of the fonts] [--page Controls|Menus|Movements|Languages] [--look "Dark Sage"] [--lang de] [--seconds N]`
+/// Without a folder it takes `assets` beside the program, then in the current folder. With `--seconds` it ends itself.
+namespace basesample
+
+@derive(Copy, Eq)
+pub enum Page { Controls, Menus, Movements, Languages }
+const PAGES: [(Page, str, str); 4] = [(.Controls, "Controls", looks.ICON_SLIDERS_HORIZONTAL), (.Menus, "Menus and dialogs", looks.ICON_LAYERS), (.Movements, "Movements", looks.ICON_ZAP), (.Languages, "Languages", looks.ICON_GLOBE)]
+const MODES: [looks.Mode; 3] = [.System, .Light, .Dark]
+const TOPS: [str; 3] = ["theme", "mode", "language"]
+
+pub enum Msg { Go(Page), Open(str), Control(controls.Did), Layer(layers.Say), Move(motioncards.Say), Tick, End }
+
+pub struct State {
+    words: words.Words
+    /// The folder with the texts of `words`.
+    texts: str
+    page: Page = .Controls
+    look: looks.Choice = looks.Choice {}
+    system_dark: bool = false
+    controls: controls.Gallery = controls.Gallery {}
+    layers: layers.Gallery = layers.Gallery {}
+    moves: motioncards.Gallery = motioncards.Gallery {}
+}
+
+/// Wide enough for the smallest window, from `controls.ALL`.
+const LINES: [str; 27] = [
+    "button.primary button.secondary button.danger button.subtle button.accentTint"
+    "button.dangerTint button.ghost button.link link link.small button.pill"
+    "button.primary.disabled button.secondary.disabled button.danger.disabled button.subtle.disabled button.ghost.disabled"
+    "button.primary.xs button.secondary.sm button.primary.md button.secondary.lg button.busy.sm button.busy.md"
+    "icon_button.xs icon_button.sm icon_button.md icon_button.desk icon_button.desk.open icon_button.info toolbar_button toolbar_button.active toolbar_button.disabled"
+    "switch.off switch.on switch.off.disabled switch.on.disabled checkbox.off checkbox.on checkbox.mixed checkbox.disabled checkbox.label"
+    "badge.unread badge.count badge.small badge.tag badge.accent badge.rail key_hint.lesson key_hint.reader"
+    "avatar.32 avatar.36 avatar.40 avatar.filled avatar.account spinner progress_ring.known progress_ring.unknown"
+    "field.settings field.settings.hint"
+    "field.settings.disabled field.form"
+    "field.row field.editor"
+    "text_area.editor text_area.form"
+    "search_field number_field"
+    "select.settings select.settings.disabled"
+    "select.form select.small"
+    "combo_box segmented tabs"
+    "slider"
+    "progress_bar.thin progress_bar.thick"
+    "choice_cards"
+    "chips pill_choice.off pill_choice.on"
+    "setting_row.plain"
+    "setting_row.help"
+    "setting_row.choice"
+    "setting_row.switch"
+    "section"
+    "section.editor"
+    "section.group"
+]
+
+// ---- What the person does ----
+
+fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Stdio } {
+    match move msg {
+        .Go(page) => s.page = page
+        .Open(top) => s.open(top, mut cmds)
+        .Control(d) => s.controls.on(move d, mut cmds)
+        .Move(m) => s.moves.on(m)
+        .Layer(m) => {
+            let before = s.layers.did.len()
+            s.layers.on(move m, mut cmds, |move m| .Layer(move m))
+            // The lists at the top are the sample's own; the rest is the gallery's.
+            if s.layers.did.len() > before && s.layers.did[before] is .Chose { key, id } { s.chose(key.clone(), id.clone()) }
+            if s.layers.dark != s.look.dark(s.system_dark) { s.look.mode = if s.layers.dark { .Dark } else { .Light } }
+        }
+        .Tick => {}
+        .End => cmds.quit()
+    }
+    s.follow()
+}
+fn State.chose(mut s: State, top: str, id: str) needs { std.sys.Fs, std.sys.Stdio } {
+    match top {
+        "theme" => for i in 0..looks.PALETTES.len() { if looks.PALETTES[i] == id { s.look.palette = i } }
+        "mode" => { for m in MODES { if m.name() == id { s.look.mode = m.clone() } }; s.layers.dark = s.look.dark(s.system_dark) }
+        "language" => if words.Lang.of(id) is .Some(lang) {
+            try { s.words.switch(s.texts, lang)? } catch { _ => std.sys.Stdio.eprintln("that language's files could not be read") }
+        }
+        _ => {}
+    }
+}
+/// The galleries in the look that is chosen.
+fn State.follow(mut s: State) {
+    let (dark, palette) = (s.look.dark(s.system_dark), s.look.palette)
+    s.controls.dark = dark; s.controls.palette = palette
+    s.layers.dark = dark; s.layers.palette = palette
+    s.moves.dark = dark; s.moves.palette = palette
+}
+fn State.open(mut s: State, top: str, mut cmds: ui.Cmds<Msg>) {
+    let of: Vec<layers.Choice> = []
+    let chosen = ""
+    match top {
+        "theme" => { for p in looks.PALETTES { of.push(layers.Choice { id: p.clone(), label: p.clone() }) }; chosen = looks.PALETTES[s.look.palette].clone() }
+        "mode" => { for m in MODES { of.push(layers.Choice { id: m.name(), label: m.name() }) }; chosen = s.look.mode.name() }
+        _ => { for l in words.LANGS { of.push(layers.Choice { id: l.code(), label: l.english_name(), note: if l is .En { "" } else { l.native_name() } }) }; chosen = s.words.lang.code() }
+    }
+    s.layers.over.open(top, top, .Node(ui.key("root").child("window").child("main").child("top").child(top).child("it")), .Select { of, chosen }, mut cmds, |move a| .Layer(.Layer(a)))
+}
+
+// ---- What is seen ----
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let c = looks.colors(s.look.palette, s.look.dark(s.system_dark))
+    let ground = v.style(ui.Style { bg: looks.paint(c.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        v.row("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let side = v.style(ui.Style { bg: looks.paint(c.surface), pad: ui.Insets { left: 12.0, right: 12.0, top: 20.0, bottom: 12.0 } })
+            v.col("pages", ui.Box { w: looks.pt(200.0), h: .Fill, gap: 4.0, style: side }) { mut v =>
+                controls.nav_heading(mut v, c, "name", "MailVault base")
+                for (page, name, icon) in PAGES {
+                    let on = s.page == page
+                    let rgb = if on { c.accent } else { c.ink }
+                    let style = v.style(ui.Style { bg: if on { looks.paint(c.tint) } else { looks.paint(0, 0.0) }, hover_bg: looks.paint(if on { c.tint } else { c.hover }), radius: looks.CORNER, pad: ui.Insets { left: 10.0, right: 10.0, top: 0.0, bottom: 0.0 } })
+                    v.row(name, ui.Box { h: looks.pt(36.0), gap: 8.0, align: .Center, style }) { mut v =>
+                        looks.icon(mut v, "icon", icon, 16.0, rgb)
+                        controls.text_line(mut v, "label", name, rgb, 14.0, 20.0, if on { looks.MEDIUM } else { looks.REGULAR })
+                    }
+                    v.on_click(.Go(page))
+                    v.describe_label(name)
+                    v.describe(if on { ui.SELECTED } else { 0 }, "")
+                }
+            }
+            v.rect("edge", ui.Box { w: looks.pt(1.0), h: .Fill, style: v.style(ui.Style { bg: looks.paint(c.line) }) })
+            v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                let bar = v.style(ui.Style { pad: ui.Insets { left: 20.0, right: 20.0, top: 12.0, bottom: 12.0 } })
+                v.row("top", ui.Box { gap: 10.0, justify: .End, style: bar }) { mut v =>
+                    for top in TOPS {
+                        let (name, value) = match top { "theme" => ("Theme", looks.PALETTES[s.look.palette].clone()), "mode" => ("Light or dark", s.look.mode.name()), _ => ("Language", s.words.lang.english_name()) }
+                        v.col(top, ui.Box { w: .Hug }) { mut v => controls.select_face(mut v, c, "it", name, value, .Small, .Open(top.clone())) }
+                    }
+                }
+                match s.page {
+                    .Controls => {
+                        let pad = v.style(ui.Style { pad: ui.Insets.all(20.0) })
+                        v.scroll("controls", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
+                            for i in 0..LINES.len() {
+                                v.row_at("line", i, ui.Box { gap: 14.0, align: .Center }) { mut v =>
+                                    v.scope("g", |move d: controls.Did| -> Msg { .Control(move d) }) { mut v => for key in std.text.split(LINES[i], " ") { let _ = s.controls.draw(mut v, key) } }
+                                }
+                            }
+                        }
+                    }
+                    .Menus => v.scope("menus", |move m: layers.Say| -> Msg { .Layer(move m) }) { mut v => s.layers.page(mut v) }
+                    .Movements => {
+                        let pad = v.style(ui.Style { pad: ui.Insets.all(20.0) })
+                        v.scroll("moves", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: pad }) { mut v =>
+                            v.scope("g", |move m: motioncards.Say| -> Msg { .Move(m) }) { mut v =>
+                                v.row("how", ui.Box { gap: 8.0 }) { mut v => s.moves.switches(mut v) }
+                                s.moves.cards(mut v)
+                            }
+                        }
+                    }
+                    .Languages => languages(s, mut v, c)
+                }
+            }
+        }
+        s.layers.layers(mut v, |move m| .Layer(move m))
+    }
+    motions.keep(mut v, s.layers.over.moving() || s.moves.moving())
+}
+
+/// So long before Thursday 31 December 2026, 15:05 in Vilnius.
+fn before(seconds: i64) -> words.When { words.When { at: 1798722300 - seconds, offset: 7200 } }
+/// Real texts of the app around made-up counts, dates and sizes.
+fn languages(s: State, mut v: ui.View<Msg>, c: looks.Colors) {
+    let w = s.words
+    let now = before(0)
+    let prefs = words.DatePrefs {}
+    let rows: [(str, str); 17] = [
+        ("One mail", w.tv("common.messageCount", [("count", .Count(1))]))
+        ("Some", w.tv("common.messageCount", [("count", .Count(5))]))
+        ("Many", w.tv("inbox.unread", [("count", .Count(12840))]))
+        ("Files", "${w.tv("common.attachmentCount", [("count", .Count(1))])} · ${w.tv("common.attachmentCount", [("count", .Count(3))])}")
+        ("Undo", w.tv("undo.deleted", [("count", .Count(3))]))
+        ("Mail list", "${w.email_date(before(900), now, prefs)} · ${w.email_date(before(200_000), now, prefs)} · ${w.email_date(before(20_000_000), now, prefs)}")
+        ("Mail header", w.tv("email.header.date", [("date", .Text(w.date_time(before(900), prefs)))]))
+        ("Contact", w.tv("contacts.reason.last", [("date", .Text(w.date_long(before(4_000_000), prefs)))]))
+        ("Ago", "${w.relative(before(300), now, prefs)} · ${w.relative(before(7200), now, prefs)}")
+        ("Send later", w.tv("compose.later.sendsAt", [("time", .Text(w.date(.DayTime, before(-90_000)))), ("city", .Text("Vilnius"))]))
+        ("Calendar", "${w.date(.FullDate, now)} · ${w.month_year(2026, 12)}")
+        ("Certificate", w.tv("smime.validUntil", [("date", .Text(w.date(.NumericDate, now, .App)))]))
+        ("Search index", w.tv("searchIndexProgress.count", [("indexed", .Text(w.count(48210))), ("total", .Text(w.count(120000))), ("percent", .Text("40"))]))
+        ("Index size", w.tv("searchIndexProgress.size", [("size", .Text(w.bytes(734003200)))]))
+        ("Free space", w.tv("portable.running.free", [("size", .Text(w.backup_size(53687091200)))]))
+        ("Time capsule", w.tv("timeCapsule.emailsFoldersSize", [("emails", .Text(w.count(48210))), ("folders", .Text("12")), ("size", .Text(w.capsule_size(5368709120)))]))
+        ("Buttons", w.list([w.t("common.cancel"), w.t("common.continue"), w.t("sidebar.settings")]))
+    ]
+    let pad = v.style(ui.Style { pad: ui.Insets.all(20.0) })
+    v.scroll("texts", ui.Box { w: .Fill, h: .Fill, gap: 14.0, style: pad }) { mut v =>
+        for (name, text) in rows {
+            v.row(name, ui.Box { gap: 16.0 }) { mut v =>
+                v.col("name", ui.Box { w: looks.pt(120.0) }) { mut v => controls.text_line(mut v, "t", name, c.muted, 14.0, 20.0, looks.REGULAR) }
+                controls.text_block(mut v, "text", text, c.ink, 14.0, 20.0, looks.REGULAR)
+            }
+        }
+    }
+}
+
+// ---- The window ----
+
+fn take(mut s: State, move event: macparts.Event) {
+    match event {
+        .Dark { dark } => s.system_dark = dark
+        .Motion { reduced } => s.moves.reduced = reduced
+        _ => {}
+    }
+    s.follow()
+}
+
+/// `ui.app.run`, with all that moves settled right before each draw.
+fn show(fonts: str, move s: State, seconds: u64) -> u8 needs { ui.WindowHost, macparts.Mac, std.sys.Fs, std.sys.Stdio } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    for (face, file) in looks.FACES { r.font(face, std.path.join(fonts, file)) }
+    let opened = false
+    let host: u64 = 0
+    let clean = true
+    defer { if !clean { r.abort_turn() } }
+    while !r.should_exit() {
+        clean = false
+        r.sh.clear()
+        r.sh.window_with(ui.app.MAIN, "MailVault base", ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.Size { w: 1100.0, h: 760.0 } }
+            theme: if s.look.dark(s.system_dark) { .Dark } else { .Light }
+            motion: if s.moves.reduced { .Reduced } else { .Full }
+        })
+        if seconds > 0 { r.sh.every("end", std.time.millis(seconds.to_i64() * 1000), .End) }
+        if s.moves.reduced && (s.moves.moving() || s.layers.over.moving()) { r.sh.every("motions", motions.TICK, .Tick) }
+        r.reconcile_windows()
+        if !opened {
+            if !r.is_open(ui.app.MAIN) { clean = true; return 2u8 }
+            opened = true
+            host = r.window_handle(ui.app.MAIN)
+            macparts.Mac.watch_looks(host)
+        }
+        let pump = r.begin_pre_shell()
+        loop {
+            match move pump {
+                .Done => {
+                    if r.is_post_route() { break }
+                    if r.check_quit_after_step() { clean = true; return 0u8 }
+                    let quit = r.maybe_queue_quit()
+                    if !(quit is .Done) { pump = move quit; continue }
+                    r.reconcile_wakes()
+                    r.begin_post_route()
+                    pump = r.poll_and_begin_route()
+                }
+                .Draw { slot } => {
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        s.moves.settle(mut lw.session.scene)
+                        s.layers.over.settle(mut lw.session.scene)
+                        draw(s, mut lw.session.scene.draft)
+                    }
+                    pump = r.after_draw()
+                }
+                .On { slot, msg } => {
+                    let sink = r.begin_on_any(slot)
+                    on(mut s, move msg, mut sink)
+                    pump = r.end_on_any(slot, move sink)
+                }
+                .ShellChange { .. } => pump = .Done
+            }
+        }
+        while macparts.next(host) is .Some(event) {
+            take(mut s, move event)
+            r.invalidate(ui.app.MAIN)
+        }
+        clean = true
+    }
+    0u8
+}
+
+/// The first of these folders that has `file`.
+fn having(file: str, of: Vec<str>) -> str needs { std.sys.Fs } {
+    for dir in of { if std.sys.Fs.exists(std.path.join(dir, file)) catch { _ => false } { return dir.clone() } }
+    ""
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, macparts.Mac } {
+        let (folder, page, look, lang, seconds) = ("", "", "", "en", 0u64)
+        let i: u64 = 0
+        while std.sys.Env.arg(i) is .Some(word) {
+            let next = std.sys.Env.arg(i + 1) ?? ""
+            match word {
+                "--page" => page = next.clone(), "--look" => look = next.clone(), "--lang" => lang = next.clone()
+                "--seconds" => seconds = std.num.parse_u64(next) ?? 0
+                _ => { folder = word.clone(); i += 1; continue }
+            }
+            i += 2
+        }
+        let beside = std.path.parent(std.sys.Process.self_path() catch { _ => "" }) ?? "."
+        let fonts = if folder != "" { folder.clone() } else { having("regular.ttf", [std.path.join(beside, "assets"), "assets"]) }
+        // `words` has its texts in its own package; a copy of both folders beside the fonts is found first.
+        let texts = having("words/en.json", [fonts.clone(), std.path.join(fonts, "../packages/words/assets"), "packages/words/assets"])
+        if having("regular.ttf", [fonts.clone()]) == "" || texts == "" {
+            std.sys.Stdio.eprintln("no fonts or texts found: give the repo's folder `assets` as the first argument")
+            return 1
+        }
+        let first = words.computer_languages()
+        try {
+            let s = State { words: words.Words.load(texts, words.Lang.of(lang) ?? .En, if first.is_empty() { "" } else { first[0].clone() })?, texts, look: looks.parse_choice(look) }
+            for (p, name, _) in PAGES { if page != "" && std.text.ascii_lower_str(name).starts_with(std.text.ascii_lower_str(page)) { s.page = p } }
+            s.moves.across_page = 3
+            let main = ui.key("root").child("window").child("main")
+            s.moves.at = main.child("moves").child("g")
+            s.layers.at = main.child("menus").child("at")
+            s.follow()
+            show(fonts, move s, seconds)
+        } catch { _ => { std.sys.Stdio.eprintln("the texts in $texts can't be read"); 1u8 } }
+    }
+}

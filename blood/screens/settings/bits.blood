@@ -1,0 +1,519 @@
+/// What the cards of a page are made of, where a plain row isn't enough: text, icons, boxes and controls as data.
+/// A page stays a plain value this way, so a test reads what it says and search finds its settings.
+namespace settings
+
+@derive(Copy, Eq)
+pub enum Fit {
+    Fill
+    /// The same on one line, cut off where it is too long.
+    One
+    Hug
+    Pt { n: f32 }
+}
+
+@derive(Copy)
+pub struct Around { pub top: f32 = 0.0, pub right: f32 = 0.0, pub bottom: f32 = 0.0, pub left: f32 = 0.0 }
+fn same(n: f32) -> Around { Around { top: n, right: n, bottom: n, left: n } }
+fn sides(y: f32, x: f32) -> Around { Around { top: y, right: x, bottom: y, left: x } }
+
+pub struct Lay {
+    pub gap: f32 = 0.0
+    pub pad: Around = Around {}
+    pub w: Fit = .Fill
+    pub h: f32 = 0.0
+    pub min_h: f32 = 0.0
+    pub min_w: f32 = 0.0
+    /// The focused one takes every key: `Msg.Press` with "key." and its name.
+    pub takes_keys: bool = false
+    pub bg: Option<u32> = .None
+    pub hover: Option<u32> = .None
+    pub edge: Option<u32> = .None
+    pub edge_w: f32 = 1.0
+    pub radius: f32 = 0.0
+    pub align: ui.Align = .Start
+    pub justify: ui.Justify = .Start
+    /// Goes on in a next line where its place is too narrow.
+    pub wrap: bool = false
+    pub clip: bool = false
+    /// Pressing it is `Msg.Press` with this.
+    pub press: str = ""
+    pub name: str = ""
+    /// One of several, and whether it is the chosen one.
+    pub chosen: Option<bool> = .None
+    /// Can be dragged to another place of the list with this name, by this place in it.
+    pub drag: str = ""
+    pub at: u64 = 0
+    /// Pressing it opens something there: `Msg.Open` with this.
+    pub open: str = ""
+    /// The arrow keys move the thing at `at` of the list with this name.
+    pub step: str = ""
+    /// Can be dragged onto one of these places, which are told from its own corner; the list it belongs to.
+    pub onto: Vec<ui.Rect> = []
+    pub list: str = ""
+    /// Only to look at.
+    pub still: bool = false
+    /// The pointer on it is told as `net.over` with this.
+    pub over: str = ""
+    /// Its name shows while the pointer rests on it.
+    pub tip: bool = false
+    /// Pressed in, as a tool that is at work.
+    pub on: bool = false
+    /// Search lands on it.
+    pub id: str = ""
+    /// Stands one point out of its place on every side, as a box with a ring around its edge does. Its height has to be told.
+    pub ring: bool = false
+}
+
+pub struct Placed { x: f32, y: f32, bit: Bit }
+
+pub enum Bit {
+    Text { text: str, size: f32, line: f32, face: u8, rgb: u32, fit: Fit }
+    /// One bold line whose letters stand `by` of its size further apart.
+    Spaced { text: str, size: f32, line: f32, rgb: u32, by: f32, face: u8 = looks.SEMIBOLD }
+    Icon { code: str, size: f32, rgb: u32 }
+    Row { lay: Lay, of: Vec<Bit> }
+    Col { lay: Lay, of: Vec<Bit> }
+    Set { item: Item }
+    Push { b: Btn }
+    /// An icon that is pressed.
+    Tap { id: str, icon: str, name: str, spot: controls.Spot, off: bool }
+    /// A box for many lines. Blood's editor needs the program's own scene, so it takes one; the rest is kept and told by `value`.
+    Tall { id: str, name: str, hint: str, value: str, w: f32, h: f32, mono: bool = false }
+    /// The system's password field of this slot.
+    Secret { slot: u32, name: str, w: f32 }
+    /// What the system draws in this slot: a web view.
+    Page { slot: u32, name: str, h: f32 }
+    Check { id: str, name: str, on: bool, shown: bool }
+    Gap { n: f32 }
+    Rule { rgb: u32 }
+    /// A field with its own look, `h` high.
+    Field { id: str, name: str, hint: str, value: str, form: controls.Form, w: f32 }
+    /// A field on the ground of the page, 46 high or 34.
+    Quiet { id: str, name: str, hint: str, value: str, w: f32, small: bool }
+    /// A small field, 34 high.
+    Word { id: str, name: str, hint: str, value: str, w: f32 }
+    /// A small field for a code, 28 high, in letters of one width.
+    Code { id: str, name: str, value: str, w: f32 }
+    /// A box on the ground of a card, `h` high, for a line or a few.
+    Box { id: str, name: str, hint: str = "", value: str, h: f32, ground: Option<u32> = .None }
+    /// A bare box.
+    Dot { w: f32, h: f32, rgb: u32, radius: f32 }
+    /// Things that lie over each other in a box, each at its own place.
+    Over { w: f32, h: f32, of: Vec<Placed> }
+    /// A round picture.
+    Face { image: ui.ImageId, side: f32 }
+    /// A round choice with how many things it stands for.
+    Pill { id: str, label: str, count: u64, on: bool }
+    /// What is picked as chips, and a field for more: `press` takes one away, `Change` tells what is typed.
+    Chips { id: str, name: str, hint: str, of: Vec<str>, value: str, drop: str, remove: str }
+    /// A round of colors, clockwise from the top: each its own part, or flowing into the next.
+    Wheel { side: f32, inks: Vec<u32>, flows: bool }
+    /// The map of the world: `codes` are the countries that are pressed, `over` the one under the pointer, and `says` what is known of it.
+    World { image: Option<ui.ImageId>, name: str, codes: Vec<str>, over: str, says: Vec<Bit> }
+    /// A picture of `assets/pictures`, by its key on the desk.
+    Picture { key: str, image: Option<ui.ImageId>, w: f32, h: f32, radius: f32 }
+}
+
+fn words_of(text: str, size: f32, line: f32, rgb: u32) -> Bit { Bit.Text { text: text.clone(), size, line, face: looks.REGULAR, rgb, fit: .Fill } }
+/// One line that fills its place.
+fn one_of(text: str, size: f32, line: f32, face: u8, rgb: u32) -> Bit { Bit.Text { text: text.clone(), size, line, face, rgb, fit: .One } }
+/// Machine's words, in letters of one width.
+fn mono_of(text: str, size: f32, line: f32, rgb: u32) -> Bit { Bit.Text { text: text.clone(), size, line, face: looks.MONO, rgb, fit: .Fill } }
+fn strong_of(text: str, size: f32, line: f32, rgb: u32) -> Bit { Bit.Text { text: text.clone(), size, line, face: looks.MEDIUM, rgb, fit: .Fill } }
+fn hug(text: str, size: f32, line: f32, face: u8, rgb: u32) -> Bit { Bit.Text { text: text.clone(), size, line, face, rgb, fit: .Hug } }
+fn sign(code: str, size: f32, rgb: u32) -> Bit { Bit.Icon { code: code.clone(), size, rgb } }
+fn row_of(move lay: Lay, move of: Vec<Bit>) -> Bit { Bit.Row { lay: move lay, of: move of } }
+fn col_of(move lay: Lay, move of: Vec<Bit>) -> Bit { Bit.Col { lay: move lay, of: move of } }
+/// Small words that are pressed.
+fn press_of(id: str, label: str, size: f32, line: f32, face: u8, rgb: u32) -> Bit {
+    row_of(Lay { w: .Hug, press: id.clone(), name: label.clone() }, [hug(label, size, line, face, rgb)])
+}
+/// An account's letter on its color.
+fn letter_of(name: str, rgb: u32, side: f32, size: f32, line: f32) -> Bit {
+    row_of(Lay { w: .Pt { n: side }, h: side, radius: side / 2.0, bg: .Some(rgb), align: .Center, justify: .Center, still: true }, [hug(name, size, line, looks.SEMIBOLD, 0xffffff)])
+}
+/// The box with an example in it, under a choice.
+fn example(d: frame.Desk, move of: Vec<Bit>) -> Bit {
+    col_of(Lay {}, [words_of(t(d, "settings.preview.example"), 11.0, 16.5, d.c.muted), gap(5.0), col_of(Lay { pad: sides(10.0, 12.0), bg: .Some(d.c.bg), edge: .Some(d.c.line), radius: 8.0 }, of)])
+}
+fn push(move b: Btn) -> Bit { Bit.Push { b: move b } }
+fn gap(n: f32) -> Bit { Bit.Gap { n } }
+fn set(move item: Item) -> Bit { Bit.Set { item: move item } }
+
+/// What a page's drawing has to know besides the page.
+struct Look { c: looks.Colors, landed: str = "", menu: str = "", wide: bool = false, ground: u32, dark: bool = false, mac: bool = false, tips: Option<layers.Over> = .None }
+/// A line of text as high as the window gives it: a Mac's has whole points.
+fn lined(mac: bool, line: f32) -> f32 { if mac { line.floor() } else { line } }
+
+fn insets(p: Around, more: f32) -> ui.Insets { ui.Insets { top: p.top + more, right: p.right + more, bottom: p.bottom + more, left: p.left + more } }
+
+fn font_of(face: u8, size: f32) -> ui.Font { ui.Font { face, explicit_face: true, size_pt: size } }
+
+/// How wide it is by itself; what fills its place is 0.
+fn wide_of<M>(mut v: ui.View<M>, b: Bit) -> f32 {
+    match b {
+        .Text { text, size, face, fit, .. } => match fit { .Fill | .One => 0.0, .Hug => v.measure_text(text, font_of(face, size)), .Pt { n } => n }
+        .Icon { code, size, .. } => if looks.emoji_of(code) == "" { size } else { size * 1.25 }
+        .Row { lay, of } => match lay.w {
+            .Fill | .One => 0.0, .Pt { n } => n
+            .Hug => {
+                let sum = lay.pad.left + lay.pad.right + if lay.edge is .Some(_) { 2.0 * lay.edge_w } else { 0.0 } + lay.gap * (of.len().to_f32() - 1.0).max(0.0)
+                for i in 0..of.len() { sum += wide_of(mut v, of[i]) }
+                sum.max(lay.min_w) - if lay.ring { 2.0 } else { 0.0 }
+            }
+        }
+        .Col { lay, of } => match lay.w {
+            .Fill | .One => 0.0, .Pt { n } => n
+            .Hug => {
+                let most: f32 = 0.0
+                for i in 0..of.len() { most = most.max(wide_of(mut v, of[i])) }
+                most + lay.pad.left + lay.pad.right + if lay.edge is .Some(_) { 2.0 * lay.edge_w } else { 0.0 }
+            }
+        }
+        .Push { b } => button_width(mut v, b)
+        .Tap { spot, .. } => match spot { .Xs => 28.0, .Sm => 32.0, .Md => 36.0, .Lg => 40.0, .Desk => 34.0, .Info => 24.0 }
+        .Gap { n } => n
+        .Check { name, shown, .. } => 16.0 + if shown { 8.0 + v.measure_text(name, font_of(looks.REGULAR, 14.0)) } else { 0.0 }
+        .Face { side, .. } | .Wheel { side, .. } => side
+        .Pill { label, count, .. } => 29.0 + v.measure_text(label, font_of(looks.REGULAR, 12.0)) + v.measure_text("$count", font_of(looks.REGULAR, 12.0))
+        .Chips { .. } | .Box { .. } | .Page { .. } | .World { .. } => 0.0
+        .Dot { w, .. } | .Picture { w, .. } | .Over { w, .. } => w
+        .Field { w, .. } | .Word { w, .. } | .Code { w, .. } | .Quiet { w, .. } | .Tall { w, .. } | .Secret { w, .. } => w
+        .Set { item } => match item.control { .Switch { .. } => 44.0, .Select { of, chosen } => v.measure_text(label_of(of, chosen), font_of(looks.REGULAR, 14.0)) + 47.0, _ => 0.0 }
+        .Rule { .. } | .Spaced { .. } => 0.0
+    }
+}
+fn button_width<M>(mut v: ui.View<M>, b: Btn) -> f32 {
+    let (pad, gap, size): (f32, f32, f32) = match b.size { .Xs => (8.0, 4.0, 12.0), .Sm => (12.0, 6.0, 14.0), _ => (16.0, 8.0, 14.0) }
+    let face = match b.kind { .Primary => looks.SEMIBOLD, .Ghost | .Link => looks.REGULAR, _ => looks.MEDIUM }
+    2.0 * pad + if b.kind is .Secondary { 2.0 } else { 0.0 } + v.measure_text(b.label, font_of(face, size)) + if b.busy { 12.0 + gap } else if b.icon != "" { 14.0 + gap } else { 0.0 }
+}
+fn fills(b: Bit) -> bool {
+    match b {
+        .Text { fit, .. } => fit is .Fill | .One
+        .Row { lay, .. } | .Col { lay, .. } => lay.w is .Fill
+        .Rule { .. } | .Chips { .. } | .Spaced { .. } | .Box { .. } | .Page { .. } | .World { .. } => true
+        .Field { w, .. } | .Word { w, .. } | .Code { w, .. } | .Quiet { w, .. } | .Tall { w, .. } | .Secret { w, .. } => w == 0.0
+        .Set { item } => !(item.control is .Switch { .. } | .Select { .. }) || item.form != .Bare
+        _ => false
+    }
+}
+
+fn draw_bits<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, of: Vec<Bit>, w: f32, send: |move Msg| -> M) {
+    for i in 0..of.len() { draw_bit(mut v, k, i, of[i], w, true, send) }
+}
+
+fn draw_bit<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, i: u64, b: Bit, w: f32, down: bool, send: |move Msg| -> M) {
+    let c = k.c
+    match b {
+        .Text { text, size, line: said, face, rgb, fit } => { let line = lined(k.mac, said); match fit {
+            .Hug => controls.text_line(mut v, "t$i", text, rgb, size, line, face)
+            .One => controls.text_line(mut v, "t$i", text, rgb, size, line, face, looks.pt(w))
+            .Fill => v.col_at("t", i, ui.Box { w: looks.pt(w) }) { mut v => if face == looks.MONO { mono_block(mut v, text, rgb, size, line) } else if line < controls.own_line(size) && v.measure_text(text, font_of(face, size)) <= w {
+                // A line lower than the face's own keeps its height only by itself.
+                controls.text_line(mut v, "t", text, rgb, size, line, face, looks.pt(w))
+            } else { controls.text_block(mut v, "t", text, rgb, size, line, face) } }
+            .Pt { n } => controls.text_line(mut v, "t$i", text, rgb, size, line, face, looks.pt(n))
+        } }
+        .Spaced { text, size, line, rgb, by, face } => spaced_line(mut v, "t$i", text, rgb, size, lined(k.mac, line), by, looks.pt(w), face)
+        .Icon { code, size, rgb } => looks.icon(mut v, "i$i", code, size, rgb)
+        .Row { lay, of } => {
+            if lay.ring { ringed(mut v, k, i, b, lay, match lay.w { .Hug => wide_of(mut v, b), .Pt { n } => n, _ => w }, send); return }
+            let edges: f32 = if lay.edge is .Some(_) { lay.edge_w } else { 0.0 }
+            let wide = match lay.w { .Fill | .One => w, .Hug => w, .Pt { n } => n }
+            let inner = wide - lay.pad.left - lay.pad.right - 2.0 * edges
+            if lay.wrap { wrapped(mut v, k, i, lay, of, wide, inner, send); return }
+            let fixed = lay.gap * (of.len().to_f32() - 1.0).max(0.0)
+            let many: f32 = 0.0
+            for j in 0..of.len() { if fills(of[j]) { many += 1.0 } else { fixed += wide_of(mut v, of[j]) } }
+            let each = if many > 0.0 { ((inner - fixed) / many).max(0.0) } else { inner }
+            let style = lay_style(mut v, k, lay, edges)
+            // A row of a fixed size doesn't give way where its place is too small; what is over is cut off.
+            let own = if lay.w is .Hug { ui.Box { w: looks.pt(wide_of(mut v, b) + 0.05), ..lay_box(lay, wide, style) } } else { lay_box(lay, wide, style) }
+            v.row_at(key_of(lay, k), i, own) { mut v =>
+                if lay.still { v.decorative() }
+                for j in 0..of.len() { draw_bit(mut v, k, j, of[j], each, false, send) }
+            }
+            touched(mut v, lay, v.scope_id().child(key_of(lay, k)).index(i), send)
+            if lay.tip && k.tips is .Some(o) { let id = v.scope_id().child(key_of(lay, k)).index(i); layers.tip(mut v, o, id, lay.name, |move a| send(.Layer(a))) }
+            if lay.open != "" { let node = v.scope_id().child(key_of(lay, k)).index(i); v.on_click(send(.Open { id: lay.open.clone(), node })) }
+        }
+        .Col { lay, of } => {
+            if lay.ring { ringed(mut v, k, i, b, lay, match lay.w { .Hug => wide_of(mut v, b), .Pt { n } => n, _ => w }, send); return }
+            let edges: f32 = if lay.edge is .Some(_) { lay.edge_w } else { 0.0 }
+            let wide = match lay.w { .Fill | .One => w, .Hug => if down { w } else { wide_of(mut v, b) }, .Pt { n } => n }
+            let style = lay_style(mut v, k, lay, edges)
+            v.col_at(key_of(lay, k), i, lay_box(lay, wide, style)) { mut v =>
+                if lay.still { v.decorative() }
+                for j in 0..of.len() { draw_bit(mut v, k, j, of[j], wide - lay.pad.left - lay.pad.right - 2.0 * edges, true, send) }
+            }
+            touched(mut v, lay, v.scope_id().child(key_of(lay, k)).index(i), send)
+        }
+        .Set { item } => v.col_at("s", i, ui.Box { w: if fills(b) { looks.pt(w) } else { .Hug } }) { mut v => row(mut v, k, item, w, send) }
+        .Push { b } => {
+            controls.button(mut v, c, "b.${b.id}", b.label, controls.Button { kind: b.kind, size: b.size, icon: b.icon.clone(), disabled: b.disabled, busy: b.busy, ground: .Some(if b.on_page { k.c.bg } else { k.ground }), wide: b.wide }, send(.Press { id: b.id.clone() }))
+        }
+        .Tap { id, icon, name, spot, off } => controls.icon_button(mut v, c, "a.$id", icon, name, spot, send(.Press { id: id.clone() }), controls.State { ground: .Some(k.ground), disabled: off })
+        .Check { id, name, on, shown } => controls.checkbox(mut v, c, "c.$id", name, shown, if on { .On } else { .Off }, send(.Press { id: id.clone() }), controls.State { ground: .Some(k.ground) })
+        .Gap { n } => v.rect("g$i", ui.Box { w: looks.pt(if down { 1.0 } else { n }), h: looks.pt(if down { n } else { 1.0 }) })
+        .Rule { rgb } => { let style = v.style(ui.Style { bg: looks.paint(rgb) }); v.rect("r$i", ui.Box { w: looks.pt(w), h: looks.pt(1.0), style }) }
+        .Field { id, name, hint, value, form, w: own } => controls.field(mut v, c, "f.$id", name, hint, value, form, { move t => send(.Change { id: id.clone(), value: t }) }, controls.State { w: if own > 0.0 { own } else { w } })
+        .Quiet { id, name, hint, value, w: own, small } => {
+            let at = Plain { ground: c.bg, hint: c.muted, w: if own > 0.0 { own } else { w }, h: if small { 34.0 } else { 46.0 }, side: if small { 13.0 } else { 17.0 }, size: if small { 14.0 } else { 16.0 } }
+            plain_field(mut v, c, id, name, hint, value, at, send)
+        }
+        .Word { id, name, hint, value, w: own } => plain_field(mut v, c, id, name, hint, value, Plain { ground: c.surface, hint: HINT, w: if own > 0.0 { own } else { w }, h: 34.0, side: 10.0, size: 13.0, radius: 7.0 }, send)
+        .Code { id, name, value, w: own } => plain_field(mut v, c, id, name, "", value, Plain { ground: c.input, hint: HINT, w: own, h: 28.0, side: 8.0, size: 12.0, radius: 6.0, face: looks.MONO, edge: .Some(c.strong) }, send)
+        .Box { id, name, hint, value, h, ground } => plain_field(mut v, c, id, name, hint, value, Plain { ground: ground ?? c.surface, hint: HINT, w, h, side: 13.0, size: 14.0 }, send)
+        .Tall { id, name, hint, value, w: own, h, mono } => {
+            let side = if own > 0.0 { own } else { w }
+            let style = v.style(ui.Style { bg: looks.paint(c.input), radius: looks.CORNER, border_w: 1.0, border: looks.paint(c.line), pad: insets(sides(4.5, 0.0), 0.0) })
+            v.col("tall.$id", ui.Box { w: looks.pt(side), h: looks.pt(h), style }) { mut v =>
+                let none = looks.paint(c.input)
+                let ink = looks.paint(if value == "" { c.muted } else { c.ink })
+                let typed = v.style(ui.Style { pad: insets(sides(0.0, 17.0), 0.0), bg: none, hover_bg: none, pressed_bg: none, color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink), font: if mono { font_of(looks.MONO, 12.0) } else { font_of(looks.REGULAR, 14.0) }, focus_for: v.scope_id() })
+                v.field("it", hint, value, ui.FieldSpec { w: .Fill, h: looks.pt(30.0), style: typed }, { move t => send(.Change { id: id.clone(), value: t }) })
+                v.describe_label(name)
+            }
+        }
+        .Secret { slot, name, w: own } => {
+            let style = v.style(ui.Style { bg: looks.paint(c.surface), radius: looks.CORNER, border_w: 1.0, border: looks.paint(c.strong), pad: insets(same(1.0), 0.0) })
+            v.col_at("secret", i, ui.Box { w: looks.pt(if own > 0.0 { own } else { w }), h: looks.pt(38.0), style }) { mut v =>
+                v.surface("slot", slot, .Fill, .Fill)
+                v.describe_label(name)
+            }
+        }
+        .Page { slot, name, h } => v.col_at("page", i, ui.Box { w: looks.pt(w), h: looks.pt(h) }) { mut v => v.surface("slot", slot, .Fill, .Fill); v.describe_label(name) }
+        .World { image, name, codes, over, says } => world_map(mut v, k, i, w, image, name, codes, over, says, send)
+        .Dot { w, h, rgb, radius } => { let style = v.style(ui.Style { bg: looks.paint(rgb), radius }); v.rect("d$i", ui.Box { w: looks.pt(w), h: looks.pt(h), style }); v.decorative() }
+        .Over { w, h, of } => v.stack_at("o", i, ui.Box { w: looks.pt(w), h: looks.pt(h) }) { mut v =>
+            for j in 0..of.len() {
+                let at = v.style(ui.Style { pad: ui.Insets { left: of[j].x, top: of[j].y, right: 0.0, bottom: 0.0 } })
+                v.col_at("at", j, ui.Box { w: looks.pt(w), style: at }) { mut v => draw_bit(mut v, k, j, of[j].bit, w - of[j].x, true, send) }
+            }
+        }
+        .Face { image, side } => {
+            let style = v.style(ui.Style { corners: .Circle, clip_children: true })
+            v.image_styled("face$i", ui.Size { w: side, h: side }, image, style)
+            v.decorative()
+        }
+        .Wheel { side, inks, flows } => { v.canvas("w$i", ui.Size { w: side, h: side }, |mut g, _t| paint_round(mut g, side, inks, flows)); v.decorative() }
+        .Pill { id, label, count, on } => controls.pill_choice(mut v, c, "p$i", label, count, on, send(.Press { id: id.clone() }))
+        .Chips { id, name, hint, of, value, drop, remove } => {
+            let gone = send(.Press { id: drop.clone() })
+            controls.chips(mut v, c, "c.$id", name, hint, remove, of, value, w, { move t => send(.Change { id: id.clone(), value: t }) }, { _n => gone.clone() }, true)
+        }
+        .Picture { key, image, w, h, radius } => {
+            if image is .Some(shown) { v.image_styled("p.$key", ui.Size { w, h }, shown, v.style(ui.Style { radius, clip_children: true })) }
+            else { let style = v.style(ui.Style { bg: looks.paint(c.hover), radius }); v.rect("p.$key", ui.Box { w: looks.pt(w), h: looks.pt(h), style }) }
+            v.decorative()
+        }
+    }
+}
+
+/// The map with what is known of the place under the pointer in its corner.
+fn world_map<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, i: u64, w: f32, picture: Option<ui.ImageId>, name: str, codes: Vec<str>, over: str, says: Vec<Bit>, send: |move Msg| -> M) {
+    let size = ui.Size { w, h: w * FIELD_H / FIELD_W }
+    v.stack_at("world", i, ui.Box { w: looks.pt(size.w), h: looks.pt(size.h) }) { mut v =>
+        if picture is .Some(shown) { v.image_styled("map", size, shown, v.style(ui.Style { radius: 7.0, clip_children: true })) } else { v.rect("map", ui.Box { w: .Fill, h: .Fill }) }
+        v.describe_label(name)
+        if says.len() > 0 {
+            let most: f32 = 0.0
+            for one in says { most = most.max(wide_of(mut v, one)) }
+            let at = v.style(ui.Style { pad: insets(same(8.0), 0.0) })
+            v.col("says", ui.Box { style: at }) { mut v =>
+                draw_bit(mut v, k, 0, col_of(Lay { w: .Pt { n: (most.max(160.0) + 18.0).min(256.0) }, pad: sides(4.0, 8.0), radius: 6.0, bg: .Some(k.c.surface), edge: .Some(k.c.line) }, says.clone()), size.w, true, send)
+            }
+        }
+    }
+    let all: Vec<str> = codes.clone()
+    let now: str = over.clone()
+    v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Leave)) { move e =>
+        match e.kind {
+            .Down { button: .Left, .. } => { let code = country_at(all, e.x / e.rect.w, e.y / e.rect.h); if code == "" { .Pass } else { .Send(send(.Press { id: "net.country:$code" })) } }
+            .Move => { let code = country_at(all, e.x / e.rect.w, e.y / e.rect.h); if code == now { .Pass } else { .Send(send(.Change { id: "net.over", value: code })) } }
+            .Leave => if now == "" { .Pass } else { .Send(send(.Change { id: "net.over", value: "" })) }
+            _ => .Pass
+        }
+    }
+}
+
+/// One point larger than its place on every side.
+fn ringed<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, i: u64, b: Bit, lay: Lay, wide: f32, send: |move Msg| -> M) {
+    let own: Lay = Lay { ring: false, w: .Pt { n: wide + 2.0 }, ..lay.clone() }
+    let all: Bit = match b { .Row { of, .. } => Bit.Row { lay: move own, of: of.clone() }, .Col { of, .. } => Bit.Col { lay: move own, of: of.clone() }, _ => b.clone() }
+    v.row_at("ring", i, ui.Box { w: looks.pt(wide), h: looks.pt(lay.h - 2.0), align: .Center, justify: .Center }) { mut v =>
+        draw_bit(mut v, k, i, all, wide + 2.0, true, send)
+    }
+}
+fn paint_round(mut g: ui.canvas.Ctx, side: f32, inks: Vec<u32>, flows: bool) {
+    let mid = ui.canvas.Pt.new(side / 2.0, side / 2.0)
+    let n = if flows { 36u64 } else { inks.len() }
+    let step = 2.0 * std.f32.PI / n.to_f32()
+    for i in 0..n {
+        let at = i * inks.len() * 100 / n
+        let (one, next) = (inks[at / 100], inks[(at / 100 + 1) % inks.len()])
+        let from = i.to_f32() * step - std.f32.PI / 2.0
+        g.arc(mid, side / 4.0, from, from + step, ui.canvas.StrokeStyle { width: side / 2.0, ink: ui.Color.from_rgb(if flows { looks.mix(one, next, (at % 100).to_u32()) } else { one }, 1.0) })
+    }
+}
+/// As `controls.text_line` in bold, with today's space between its letters.
+fn spaced_line<M>(mut v: ui.View<M>, key: str, text: str, rgb: u32, size: f32, line: f32, by: f32, w: ui.Sizing, face: u8 = looks.SEMIBOLD) {
+    let style = v.style(ui.Style { color: looks.paint(rgb), pad: controls.raised(size, line), font: ui.Font { letter_spacing: by * size, ..font_of(face, size) } })
+    v.text_box(key, text, w, looks.pt(line), style)
+}
+/// As `controls.text_block`, for the face of one width, whose letters reach 1.02 up and 0.3 down.
+fn mono_block<M>(mut v: ui.View<M>, text: str, rgb: u32, size: f32, line: f32) {
+    let own = if std.os.macos() { size * 1.32 } else { (size * 1.02).ceil() + (size * 0.3).ceil() }
+    let room = ((line - own) / 2.0).max(0.0)
+    let pad = v.style(ui.Style { pad: ui.Insets { top: room, bottom: room, left: 0.0, right: 0.0 } })
+    v.col("t", ui.Box { style: pad }) { mut v =>
+        let style = v.style(ui.Style { color: looks.paint(rgb), font: ui.Font { line_height: line, ..font_of(looks.MONO, size) } })
+        v.text_box("words", text, .Fill, .Hug, style)
+    }
+}
+
+/// A row that search came to is keyed "land", and the scroll finds it by that.
+fn key_of(lay: Lay, k: Look) -> str { if lay.id != "" && lay.id == k.landed { "land" } else { "k" } }
+
+fn lay_box(lay: Lay, wide: f32, style: ui.StyleId) -> ui.Box {
+    ui.Box { w: if lay.w is .Hug { .Hug } else { looks.pt(wide) }, h: if lay.h > 0.0 { looks.pt(lay.h) } else { .Hug }, min_h: lay.min_h, min_w: lay.min_w, gap: lay.gap, align: lay.align, justify: lay.justify, style }
+}
+fn lay_style<M>(mut v: ui.View<M>, k: Look, lay: Lay, edges: f32) -> ui.StyleId {
+    let found = lay.id != "" && lay.id == k.landed
+    let edge: Option<u32> = if found { .Some(k.c.accent) } else { lay.edge }
+    let bg: Option<ui.Color> = if lay.bg is .Some(rgb) { looks.paint(rgb) } else if lay.press != "" || lay.open != "" { looks.paint(lay.hover ?? k.ground, 0.0) } else { .None }
+    v.style(ui.Style {
+        pad: insets(lay.pad, edges), radius: lay.radius, clip_children: lay.clip, bg
+        hover_bg: if lay.hover is .Some(rgb) { looks.paint(rgb) } else { bg }
+        border_w: if edge is .Some(_) { edges.max(1.0) } else { 0.0 }, border: if edge is .Some(rgb) { looks.paint(rgb) } else { .None }
+    })
+}
+/// Blood gives a node that can be dragged no click with the pointer: let go within four points of where it was pressed it is one.
+fn let_go(e: ui.DragEvent, lay: Lay, node: ui.Id) -> Option<Msg> {
+    if !(e.kind is .End) || e.dx.abs() > 4.0 || e.dy.abs() > 4.0 { return .None }
+    if lay.press != "" { .Some(.Press { id: lay.press.clone() }) } else if lay.open != "" { .Some(.Open { id: lay.open.clone(), node }) } else { .None }
+}
+fn touched<M: std.Clone + std.Storable>(mut v: ui.View<M>, lay: Lay, node: ui.Id, send: |move Msg| -> M) {
+    if lay.name != "" { v.describe_label(lay.name) }
+    if lay.chosen is .Some(on) { v.describe_radio(on) }
+    if lay.on { v.describe(ui.SELECTED, "") }
+    if lay.press != "" { v.on_click(send(.Press { id: lay.press.clone() })) }
+    if lay.over != "" {
+        let one: str = lay.over.clone()
+        v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e => match e.kind {
+            .Move => .Send(send(.Change { id: "net.over", value: one.clone() }))
+            .Leave => .Send(send(.Change { id: "net.over", value: "" }))
+            _ => .Pass
+        } }
+    }
+    if lay.takes_keys { take_keys(mut v, send) }
+    if lay.step != "" {
+        for (key, by) in [(ui.KeyIn.Left, -1i64), (ui.KeyIn.Up, -1), (ui.KeyIn.Right, 1), (ui.KeyIn.Down, 1)] { v.on_key(key, ui.Mods {}, send(.Drag { list: lay.step.clone(), from: lay.at, by, done: true })) }
+    }
+    if lay.drag != "" && !(lay.w is .Hug) { dragged(mut v, lay, node, send) }
+    if lay.list != "" { dragged_onto(mut v, lay, node, send) }
+}
+
+/// Lines of what fits beside each other, as `flex-wrap` does.
+fn wrapped<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, i: u64, lay: Lay, of: Vec<Bit>, wide: f32, inner: f32, send: |move Msg| -> M) {
+    let lines: Vec<(u64, u64)> = []
+    let (from, left): (u64, f32) = (0, inner)
+    for j in 0..of.len() {
+        let need = wide_of(mut v, of[j])
+        if j > from && left < need - 0.01 { lines.push((from, j)); from = j; left = inner }
+        left -= need + lay.gap
+    }
+    if from < of.len() { lines.push((from, of.len())) }
+    let style = lay_style(mut v, k, lay, if lay.edge is .Some(_) { lay.edge_w } else { 0.0 })
+    v.col_at(key_of(lay, k), i, ui.Box { w: looks.pt(wide), gap: lay.gap, style }) { mut v =>
+        let places: Vec<(f32, f32, f32)> = []
+        for n in 0..lines.len() { let x: f32 = 0.0; for j in lines[n].0..lines[n].1 { let wide = wide_of(mut v, of[j]); places.push((x, n.to_f32(), wide)); x += wide + lay.gap } }
+        for n in 0..lines.len() {
+            let (a, z) = lines[n]
+            v.row_at("line", n, ui.Box { w: looks.pt(inner), gap: lay.gap, align: lay.align, justify: lay.justify }) { mut v =>
+                for j in a..z {
+                    draw_bit(mut v, k, j, of[j], wide_of(mut v, of[j]), false, send)
+                    if of[j] is .Row { lay: own, .. } { if own.drag != "" { dragged_over(mut v, own, v.scope_id().child(key_of(own, k)).index(j), places, lay.gap, send) } }
+                }
+            }
+        }
+    }
+}
+
+/// A row of a list that is put in order by hand. Its place comes from how far it was pulled, in rows.
+fn dragged<M: std.Clone + std.Storable>(mut v: ui.View<M>, lay: Lay, node: ui.Id, send: |move Msg| -> M) {
+    let (list, from, step): (str, u64, f32) = (lay.drag.clone(), lay.at, lay.gap)
+    let own = lay.clone()
+    v.on_drag { e =>
+        if let_go(e, own, node) is .Some(m) { return .Some(send(m)) }
+        let by = (e.dy / (e.rect.h + 4.0).max(1.0)).round().to_i64()
+        match e.kind {
+            .Cancel => .Some(send(.Drag { list: list.clone(), from, by: 0, done: true }))
+            .End => .Some(send(.Drag { list: list.clone(), from, by, done: true }))
+            _ => .Some(send(.Drag { list: list.clone(), from, by, done: false }))
+        }
+    }
+}
+
+/// The same among things that lie in lines beside each other: it goes to the place of the one it is let go on.
+fn dragged_over<M: std.Clone + std.Storable>(mut v: ui.View<M>, lay: Lay, node: ui.Id, places: Vec<(f32, f32, f32)>, between: f32, send: |move Msg| -> M) {
+    let (list, from, all): (str, u64, Vec<(f32, f32, f32)>) = (lay.drag.clone(), lay.at, places.clone())
+    let own = lay.clone()
+    v.on_drag { e =>
+        if let_go(e, own, node) is .Some(m) { return .Some(send(m)) }
+        let by: i64 = if e.kind is .Cancel { 0 } else { over(all, from, e.x - e.rect.x, e.y - e.rect.y, e.rect.h, between).to_i64() - from.to_i64() }
+        .Some(send(.Drag { list: list.clone(), from, by, done: e.kind is .Cancel | .End }))
+    }
+}
+/// It is let go on one of the places it was told.
+fn dragged_onto<M: std.Clone + std.Storable>(mut v: ui.View<M>, lay: Lay, node: ui.Id, send: |move Msg| -> M) {
+    let (list, from, all): (str, u64, Vec<ui.Rect>) = (lay.list.clone(), lay.at, lay.onto.clone())
+    let own = lay.clone()
+    v.on_drag { e =>
+        if let_go(e, own, node) is .Some(m) { return .Some(send(m)) }
+        let to = if e.kind is .Cancel { from } else { onto(all, e.x - e.rect.x, e.y - e.rect.y) ?? from }
+        .Some(send(.Drag { list: list.clone(), from, by: to.to_i64() - from.to_i64(), done: e.kind is .Cancel | .End }))
+    }
+}
+pub fn onto(places: Vec<ui.Rect>, x: f32, y: f32) -> Option<u64> { places.find_index { r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h } }
+/// The one under the point `x`, `y` from the corner of the one at `from`; itself where there is none. Places are left, line and width.
+pub fn over(places: Vec<(f32, f32, f32)>, from: u64, x: f32, y: f32, high: f32, between: f32) -> u64 {
+    if from >= places.len() { return from }
+    let (at_x, at_y) = (places[from].0 + x, places[from].1 * (high + between) + y)
+    for i in 0..places.len() { let top = places[i].1 * (high + between); if at_x >= places[i].0 && at_x <= places[i].0 + places[i].2 && at_y >= top && at_y <= top + high { return i } }
+    from
+}
+
+/// Where the thing at `from` of `n` lands after it was pulled `by` places.
+pub fn landing(n: u64, from: u64, by: i64) -> u64 {
+    if n == 0 { return 0 }
+    std.num.min(std.num.max(from.to_i64() + by, 0), n.to_i64() - 1).to_u64()
+}
+/// The same list with one thing in another place.
+pub fn moved<T: std.Clone>(of: Vec<T>, from: u64, to: u64) -> Vec<T> {
+    let out: Vec<T> = []
+    if from >= of.len() { return of.clone() }
+    for i in 0..of.len() {
+        if i == from { continue }
+        if out.len() == to { out.push(of[from].clone()) }
+        out.push(of[i].clone())
+    }
+    if out.len() < of.len() { out.push(of[from].clone()) }
+    out
+}
+
+/// The color of today's hints.
+const HINT: u32 = 0x9ca3af
+struct Plain { ground: u32, hint: u32, w: f32, h: f32, side: f32, size: f32, radius: f32 = 8.0, face: u8 = looks.REGULAR, edge: Option<u32> = .None }
+/// A field of one line with a look of its own.
+fn plain_field<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, id: str, name: str, hint: str, value: str, at: Plain, send: |move Msg| -> M) {
+    let style = v.style(ui.Style { bg: looks.paint(at.ground), radius: at.radius, border_w: 1.0, border: looks.paint(at.edge ?? c.line) })
+    v.row("plain.$id", ui.Box { w: looks.pt(at.w), h: looks.pt(at.h), align: .Center, style }) { mut v =>
+        let none = looks.paint(at.ground, 0.0)
+        let ink = looks.paint(if value == "" { at.hint } else { c.ink })
+        let typed = v.style(ui.Style { radius: at.radius, pad: insets(sides(0.0, at.side), 0.0), bg: none, hover_bg: none, pressed_bg: none, color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink), font: font_of(at.face, at.size), focus_for: v.scope_id().child("it") })
+        v.field("it", hint, value, ui.FieldSpec { w: .Fill, h: looks.pt(at.h), style: typed }, { move t => send(.Change { id: id.clone(), value: t }) })
+        v.describe_label(name)
+    }
+}

@@ -1,0 +1,69 @@
+namespace reader
+
+fn reader_draw(b: Bench, mut v: ui.View<Msg>) { v.col("root", ui.Box { w: .Fill, h: .Fill }) { mut v => b.s.draw(mut v, b.d, .Main, |move m| -> Msg { move m }, |mut _v, _s| {}) } }
+fn Bench.types(mut b: Bench, mut w: ui.Scene<Msg>, c: str) {
+    b.orders = []
+    b.s.settle(mut w, b.d)
+    w.invalidate()
+    let _ = w.step_with(b, mut ui.FakeShell {}, ui.OutlineText {}, reader_draw)
+    w.input_with(mut b, .Key { key: .Char { ch: c.byte(0).to_u32() } }, reader_draw, |mut b, move m, move cmds| { b.on(move m); cmds })
+}
+fn Bench.writes(b: Bench) -> str { for x in b.says() { if x is .Write { kind, .. } { return "$kind".replace("Write.", "") } }; "" }
+test "an open mail is answered and passed on by the person's own keys, in the window and in its page" {
+    provide { std.sys.Host } {
+        let b = shown()?
+        let w = b.scene()
+        for (c, kind) in [("r", "Reply"), ("a", "ReplyAll"), ("f", "Forward")] {
+            b.types(mut w, c)
+            assert b.writes() == kind
+            b.orders = []
+            b.s.page_key(mut b.d, c, 0)
+            b.keep()
+            assert b.writes() == kind
+        }
+        b.d.prefs.insert("mailvault-settings/keyboardShortcuts", std.json.Value.parse("{\"reply\":\"y\",\"nextEmail\":\"n\"}")?)
+        b.types(mut w, "r")
+        assert b.writes() == ""
+        b.types(mut w, "y")
+        assert b.writes() == "Reply"
+        for (c, n) in [("j", 0u64), ("n", 1)] { b.s.page_key(mut b.d, c, 0); b.keep(); assert b.says().len() == n }
+        b.d.prefs.insert("mailvault-settings/keyboardShortcutsEnabled", .Bool(false))
+        b.types(mut w, "y")
+        assert b.writes() == ""
+        for c in ["n", "y", "k"] { b.s.page_key(mut b.d, c, 0); b.keep(); assert b.says().is_empty() }
+    }
+}
+test "the desk knows the mail of the open conversation in this folder, and whether it is being ticked" {
+    provide { std.sys.Host } {
+        let b = bench()?
+        b.open(1)
+        assert b.d.talk == [at_uid(1), at_uid(3)] && !b.d.choosing
+        b.on(.Choose { on: true })
+        assert b.d.talk.is_empty() && b.d.choosing
+        b.on(.Choose { on: false })
+        assert b.d.talk.len() == 2
+        b.open(2)
+        assert b.d.talk.is_empty()
+        b.open(1)
+        b.d.mail = .None
+        b.hear(.Said(.MailChanged))
+        assert b.d.talk.is_empty()
+    }
+}
+test "where a mail is kept is read in full: tags that don't fit beside it have a line of their own" {
+    provide { std.sys.Host } {
+        for (wide, two) in [(1440.0f32, false), (900.0, true)] {
+            let b = bench()?
+            b.d.size = ui.Size { w: wide, h: 600.0 }
+            b.open(1)
+            b.s.tags = [Tag { id: "1", name: "Clients", rgb: 0x112233 }, Tag { id: "2", name: "Design", rgb: 0x112233 }]
+            for i in 0..b.s.mails.len() { b.s.mails[i].tags = ["1", "2"] }
+            let w = b.scene()
+            b.frames(mut w, 3)
+            let (where, tags): (Option<ui.Rect>, Option<ui.Rect>) = (.None, .None)
+            for id in w.slab.shown.id.clone() { if w.rect_of(id.child("meta").child("where")) is .Some(r) { where = .Some(r); tags = w.rect_of(id.child("meta").child("tags")) } }
+            assert where is .Some(_) && tags is .Some(_)
+            if where is .Some(a) { if tags is .Some(t) { assert (t.y >= a.y + a.h) == two } }
+        }
+    }
+}

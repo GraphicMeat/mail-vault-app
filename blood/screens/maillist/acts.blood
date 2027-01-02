@@ -1,0 +1,569 @@
+/// What the person asks of mail, whoever asks: one table for the row's menu, the selection's bar, the keys, a swipe and `Say.Do`.
+/// A step that can't be taken back asks first. What came of it is told here too.
+namespace maillist
+
+/// What is true of some mail, for what may be done to it: `utils/quickActionFacts.js`.
+pub struct Facts {
+    pub count: u64 = 0
+    pub unread: bool = false, pub read: bool = false, pub starred: bool = false, pub plain: bool = false
+    pub stored: bool = false, pub unstored: bool = false
+    /// Every one has a copy on a server; some has.
+    pub server: bool = false, pub some: bool = false
+    /// The last copy of one of them lies in the vault.
+    pub only: bool = false
+    pub backed: bool = false
+    /// "" when they are of several.
+    pub account: str = "", pub mailbox: str = ""
+    pub spam: bool = false
+    pub junk: str = ""
+    pub sender: str = "", pub address: str = ""
+    pub fate: Fate = .Unknown
+    pub named: bool = true
+    /// One is at Outlook over Graph.
+    pub graph: bool = false
+    /// The newest that says how to end its subscription.
+    pub leave: Option<frame.Key> = .None
+    pub names: Vec<str> = []
+}
+pub fn State.facts(s: State, d: frame.Desk, names: [str]) -> Facts {
+    let f = Facts { server: true, names: names.to_vec() }
+    let (newest, left) = (std.i64.MIN, std.i64.MIN)
+    let b = s.load.book
+    let first = true
+    for n in names {
+        let .Some(i) = b.find(n) else { continue }
+        let l = b.letters[i]
+        f.count += 1
+        if b.unread(s.deeds, i) { f.unread = true } else { f.read = true }
+        if b.starred(s.deeds, i) { f.starred = true } else { f.plain = true }
+        if b.in_vault(l) { f.stored = true } else { f.unstored = true }
+        if l.server { f.some = true } else { f.server = false; f.only = true }
+        if b.on_drive(l) == .Some(true) { f.backed = true }
+        if l.id().is_empty() { f.named = false }
+        if !l.graph.is_empty() { f.graph = true }
+        let folders = folders_of(d, l.key.account)
+        let fate = fate_of(l.key.mailbox, folders)
+        if first { f.account = l.key.account.clone(); f.mailbox = l.key.mailbox.clone(); f.fate = fate; f.junk = junk_folder(folders) ?? "" }
+        else {
+            if f.account != l.key.account { f.account = ""; f.junk = "" }
+            if f.mailbox != l.key.mailbox { f.mailbox = "" }
+            if f.fate != fate { f.fate = .Unknown }
+        }
+        first = false
+        if l.server && (junk_folder(folders) ?? "") == l.key.mailbox { f.spam = true }
+        if !(l.mail.unsubscribe ?? "").is_empty() && (f.leave is .None || l.at > left) { left = l.at; f.leave = .Some(l.key.clone()) }
+        if l.at > newest { newest = l.at; if l.mail.from is .Some(p) { f.sender = shown_name(p); f.address = p.address.clone() ?? "" } }
+    }
+    if f.count == 0 { f.server = false }
+    f
+}
+
+/// One thing that can be done to mail. `id` is what `State.act` takes, `action` its kind.
+pub struct Act { pub id: str, pub action: str = "", pub label: str, pub icon: str, pub tint: u32 = 0, pub danger: bool = false, pub off: bool = false, pub line: bool = false }
+
+/// What a row offers, in the person's own order; what doesn't apply isn't there.
+pub fn State.row_acts(s: State, d: frame.Desk, names: [str]) -> Vec<Act> { s.acts_of(d, names, s.quick(d, false), false) }
+/// What the selection's bar offers: always the same, off where it doesn't apply.
+pub fn State.bar_acts(s: State, d: frame.Desk) -> Vec<Act> { s.acts_of(d, s.ticked.items(), s.quick(d, true), true) }
+
+fn State.acts_of(s: State, d: frame.Desk, names: [str], q: Quick, bar: bool) -> Vec<Act> {
+    let f = s.facts(d, names)
+    let out: Vec<Act> = []
+    let wants: Vec<Want> = []
+    // In a spam folder "Not spam" comes first, in place of "Move to Junk".
+    if f.spam { wants.push(Want { id: "notSpam", action: "notSpam" }) }
+    for w in q.wants {
+        if w.action == "spam" && f.spam { continue }
+        // A conversation offers both ways, whatever its mails are.
+        if w.action == "toggleRead" && !bar && f.count > 1 { for a in ["markRead", "markUnread"] { wants.push(Want { id: "both", action: a.clone(), color: w.color }) }; continue }
+        wants.push(w.clone())
+    }
+    let line = false
+    for w in wants {
+        if w.mark() { line = !out.is_empty(); continue }
+        let .Some(one) = s.act_for(d, f, w, bar) else { continue }
+        one.line = line
+        line = false
+        one.tint = match q.palette { "neutral" => d.c.muted, "custom" => w.color ?? tint_of(d, w.action), _ => tint_of(d, w.action) }
+        if d.read_only && !among(["export", "exportEml", "goToMailbox"], one.action) { one.off = true }
+        out.push(move one)
+    }
+    out
+}
+/// Whether a wish can be done now, and what it is called: `quickActionAvailability.js` and `quickActionCatalog.js`. On the bar nothing is left out.
+fn State.act_for(s: State, d: frame.Desk, f: Facts, w: Want, bar: bool) -> Option<Act> {
+    let t = d.words
+    let folders = f.server && !f.account.is_empty()
+    // A toggle is called by what it will do.
+    let action = if w.action == "toggleRead" { if f.unread { "markRead" } else { "markUnread" } } else { w.action.clone() }
+    let both = w.id == "both"
+    // Name, icon, whether it applies at all, whether it can't be done now.
+    let (key, icon, there, off): (str, str, bool, bool) = match action {
+        "notSpam" => ("quickActions.action.notSpam", looks.ICON_SHIELD_CHECK, true, false)
+        "archive" => ("common.archive", looks.ICON_ARCHIVE, f.unstored && f.some, false)
+        "unarchive" => (if bar { "selection.unarchive" } else { "rowMenu.unarchive" }, looks.ICON_ARCHIVE_RESTORE, f.stored, false)
+        "markRead" => (if bar { "selection.markRead" } else { "rowMenu.markRead" }, looks.ICON_MAIL, f.unread || both, false)
+        "markUnread" => (if bar { "selection.markUnread" } else { "rowMenu.markUnread" }, looks.ICON_MAIL_OPEN, f.read || both, false)
+        "star" => ("rowMenu.star", looks.ICON_STAR, f.plain, false)
+        "unstar" => ("rowMenu.unstar", looks.ICON_STAR_FILLED, f.starred, false)
+        "delete" => ("common.delete", looks.ICON_TRASH_2, true, f.some && !f.server)
+        "deleteServer" => ("rowMenu.deleteServer", looks.ICON_TRASH_2, f.some, !f.server)
+        "deleteEverywhere" => (if bar { "selection.deleteEverywhere" } else { purge_label(f) }, looks.ICON_SHIELD_X, !purge_label(f).is_empty(), false)
+        "move" => (if bar { "selection.moveFolder" } else { "rowMenu.moveFolder" }, looks.ICON_FOLDER_INPUT, true, !folders || !s.can_go(d, f, w))
+        "unsubscribe" => ("unsubscribe.action", looks.ICON_MAIL_X, f.leave is .Some(_), false)
+        "spam" => ("quickActions.action.spam", looks.ICON_SHIELD_ALERT, true, f.junk.is_empty() || !f.server)
+        "tag" => ("quickActions.action.tag", looks.ICON_TAG, true, s.load.book.tag(w.tag) is .None)
+        "snooze" => ("snooze.action", looks.ICON_ALARM_CLOCK, true, !f.server || !f.named || f.graph)
+        "export" => (if bar { "selection.exportSelected" } else { "common.export" }, looks.ICON_IMAGE_DOWN, true, false)
+        "exportEml" => ("rowMenu.exportEml", looks.ICON_FILE_DOWN, f.stored, false)
+        "reply" => ("emailActionBar.reply", looks.ICON_REPLY, !bar, false)
+        "replyAll" => ("emailActionBar.replyAll", looks.ICON_REPLY_ALL, !bar, false)
+        "forward" => ("emailActionBar.forward", looks.ICON_FORWARD, !bar, false)
+        "replyTemplate" => ("quickActions.action.replyTemplate", looks.ICON_FILE_TEXT, !bar, template(d, w.template) is .None)
+        "newMessage" => ("rowMenu.newMessageTo", looks.ICON_MAIL_PLUS, !bar, f.address.is_empty())
+        "goToMailbox" => ("rowMenu.goToMailbox", looks.ICON_FOLDER_OPEN, !bar && !(d.place is .Folder { .. }), false)
+        "putBack" => ("rowMenu.putBackServer", looks.ICON_UPLOAD_CLOUD, !bar && !s.lost_among(d, f.names).is_empty(), false)
+        // A window of its own, and what only the reader knows of a mail.
+        _ => return .None
+    }
+    if !there && !bar { return .None }
+    let label = match action {
+        "newMessage" => t.tv(key, [("name", .Text(d.veil(.Name, f.sender)))])
+        "move" => if w.mailbox.is_empty() { t.t(key) } else { "${t.t(if bar { "selection.move" } else { "quickActions.action.move" })}: ${folder_name(d, w.mailbox)}" }
+        "tag" => if s.load.book.tag(w.tag) is .Some(x) { x.name.clone() } else { t.t(key) }
+        "replyTemplate" => if template(d, w.template) is .Some((name, _)) { name } else { t.t(key) }
+        _ => t.t(key)
+    }
+    let id = match action { "tag" => "tag:${w.tag}", "move" => if w.mailbox.is_empty() { "move" } else { "moveto:${w.mailbox}" }, "replyTemplate" => "template:${w.template}", a => a.clone() }
+    .Some(Act { id, action: if w.action == "toggleRead" { "toggleRead" } else { action.clone() }, label, icon, off: off || !there, danger: among(["delete", "deleteServer", "deleteEverywhere"], action) })
+}
+/// A folder chosen beforehand is there, in the one account of these mails.
+fn State.can_go(s: State, d: frame.Desk, f: Facts, w: Want) -> bool {
+    let _ = s
+    if w.mailbox.is_empty() { return true }
+    if !w.account.is_empty() && w.account != f.account { return false }
+    for x in folders_of(d, f.account) { if x.path == w.mailbox && !(x.noselect ?? false) { return true } }
+    false
+}
+/// An answer written beforehand, its name and its text.
+fn template(d: frame.Desk, id: str) -> Option<(str, str)> {
+    let all = d.pref("emailTemplates")
+    for i in 0..all.len() { let one = all.at(i) ?? .Null; if word_in(one, "id") == id { return .Some((word_in(one, "name"), word_in(one, "body"))) } }
+    .None
+}
+/// "Delete everywhere" by the places that hold a copy; "" where only the server does.
+fn purge_label(f: Facts) -> str {
+    match (f.some, f.stored, f.backed) {
+        (true, true, true) => "rowMenu.deleteServerVaultBackup", (true, true, false) => "rowMenu.deleteServerVault", (true, false, true) => "rowMenu.deleteServerBackup"
+        (false, true, true) => "rowMenu.deleteVaultBackup", (false, true, false) => "rowMenu.deleteVault", (false, false, true) => "rowMenu.deleteBackup", _ => ""
+    }
+}
+
+/// As a menu: the person's own marks part it; without any the deletes stand apart at its end.
+fn items_of(acts: [Act], q: Quick) -> Vec<layers.Item> {
+    let marked = false
+    for w in q.wants { if w.mark() { marked = true } }
+    let out: Vec<layers.Item> = []
+    for last in [false, true] {
+        for a in acts {
+            if (!marked && a.danger) != last { continue }
+            out.push(layers.Item { id: a.id.clone(), label: a.label.clone(), icon: a.icon.clone(), danger: a.danger, disabled: a.off, line: if marked { a.line } else { last && !out.is_empty() && !out[out.len() - 1].danger } })
+        }
+    }
+    out
+}
+fn State.menu(mut s: State, line: u64, at: layers.At, mut d: frame.Desk) {
+    if line >= s.lines.len() || s.picking { return }
+    s.about = s.names_at(line)
+    s.where = .Some(at)
+    let (q, acts) = (s.quick(d, false), s.row_acts(d, s.about))
+    s.offer_acts("list:menu", move acts, q, mut d)
+}
+/// What the bar has no room for, or all of it.
+fn State.more(mut s: State, mut d: frame.Desk) {
+    let (q, acts) = (s.quick(d, true), s.bar_acts(d))
+    // Of two opposites the one that doesn't apply isn't named.
+    if !(q.form is .Wheel) { acts.retain { a => !(a.off && among(["archive", "unarchive", "markRead", "markUnread", "star", "unstar"], a.action)) } }
+    s.offer_acts("list:more", move acts, q, mut d)
+}
+fn State.offer_acts(mut s: State, key: str, move acts: Vec<Act>, q: Quick, mut d: frame.Desk) {
+    if acts.is_empty() { return }
+    if q.form is .Wheel && wheel_fits(d.size) && s.where is .Some(.Point { x, y }) { s.wheel = .Some(wheel_at(move acts, q, x, y, d.size)); return }
+    let (at, name) = (s.at(d), d.words.t("quickActions.title"))
+    d.open(key, name, at, .Menu { items: items_of(acts, q) })
+}
+fn State.turn(mut s: State, t: Turn, mut d: frame.Desk) {
+    let .Some(w) = std.mem.replace(mut s.wheel, .None) else { return }
+    let came = w.turn(t)
+    let id = if came is .Do(i) { w.acts[i].id.clone() } else { "" }
+    if !(came is .Gone | .Do(_)) { s.wheel = .Some(move w) }
+    match came {
+        .Stay | .Gone => ()
+        .Wait => d.after(.List, "arc", ARC_WAIT_MS)
+        .Do(_) => { if id.starts_with("save:") { s.save_pressed(id, mut d) } else { s.act(id, mut d) } }
+    }
+}
+
+fn State.keys_about(s: State) -> Vec<frame.Key> { [s.load.book.letters[i].key.clone() for i in s.found_about()] }
+fn State.found_about(s: State) -> Vec<u64> { let out: Vec<u64> = []; for n in s.about { if s.load.book.find(n) is .Some(i) { out.push(i) } }; out }
+/// The newest of them: what an answer is for.
+fn State.newest_about(s: State) -> Option<frame.Key> {
+    let best: Option<u64> = .None
+    for i in s.found_about() { if best is .Some(b) { if s.load.book.letters[i].at > s.load.book.letters[b].at { best = .Some(i) } } else { best = .Some(i) } }
+    if best is .Some(b) { .Some(s.load.book.letters[b].key.clone()) } else { .None }
+}
+
+/// Does `id` to the mails of `about`.
+fn State.act(mut s: State, id: str, mut d: frame.Desk) {
+    let keys = s.keys_about()
+    if keys.is_empty() { return }
+    if id.starts_with("tag:") { let tag = id[4..id.len()].clone(); s.deed(.Tag { id: tag.clone(), on: !s.all_tagged(tag) }, move keys, mut d); return }
+    if id.starts_with("moveto:") { let account = s.facts(d, s.about).account; s.deed(.Move { account, mailbox: id[7..id.len()].clone() }, move keys, mut d); return }
+    if id.starts_with("template:") { if template(d, id[9..id.len()]) is .Some((_, text)) { d.say(.Write { kind: .Reply, mail: s.newest_about(), to: "", text }) }; return }
+    match id {
+        "archive" => s.deed(.Archive, move keys, mut d)
+        "unarchive" => s.deed(.Unarchive, move keys, mut d)
+        "delete" => s.deed(.Delete, move keys, mut d)
+        "deleteServer" => s.deed(.DeleteFromServer, move keys, mut d)
+        "deleteEverywhere" => s.deed(.DeleteEverywhere, move keys, mut d)
+        "markRead" => s.deed(.Read { on: true }, move keys, mut d)
+        "markUnread" => s.deed(.Read { on: false }, move keys, mut d)
+        "toggleRead" => { let f = s.facts(d, s.about); s.deed(.Read { on: f.unread }, move keys, mut d) }
+        "star" => s.deed(.Star { on: true }, move keys, mut d)
+        "unstar" => s.deed(.Star { on: false }, move keys, mut d)
+        "toggleStar" => { let f = s.facts(d, s.about); s.deed(.Star { on: !f.starred }, move keys, mut d) }
+        "spam" => s.deed(.Spam, move keys, mut d)
+        "notSpam" => s.deed(.NotSpam, move keys, mut d)
+        "move" => s.pick_folder(mut d)
+        "snooze" => s.pick_time(mut d)
+        "putBack" => s.put_back(mut d)
+        "unsubscribe" => if s.facts(d, s.about).leave is .Some(k) { d.say(.Unsubscribe { mail: k.clone() }) }
+        "exportEml" => s.save_files(mut d)
+        "export" => d.say(.Export { mails: move keys })
+        "reply" | "replyAll" | "forward" => {
+            let kind: frame.Write = match id { "reply" => .Reply, "replyAll" => .ReplyAll, _ => .Forward }
+            d.say(.Write { kind, mail: s.newest_about(), to: "", text: "" })
+        }
+        "newMessage" => d.say(.Write { kind: .New, mail: .None, to: s.facts(d, s.about).address, text: "" })
+        "goToMailbox" => if s.newest_about() is .Some(k) {
+            s.go(.Folder { account: k.account.clone(), mailbox: k.mailbox.clone() }, mut d)
+            s.open_mail(k.clone(), mut d)
+        }
+        _ => ()
+    }
+}
+fn State.all_tagged(s: State, tag: str) -> bool { for i in s.found_about() { if !s.load.book.tags_of(s.deeds, i).contains(tag) { return false } }; true }
+
+/// The color an action has today wherever it stands by itself: `styles/quick-actions.css`, (id, light, dark).
+const TINTS: [(str, u32, u32); 26] = [
+    ("archive", 0x176d5c, 0x58d5bb), ("unarchive", 0x2868af, 0x83b8ff), ("deleteServer", 0xa92b4a, 0xff7891), ("deleteEverywhere", 0x92223d, 0xff6d87), ("markRead", 0x4056a3, 0x91a9ff)
+    ("markUnread", 0x6843ad, 0xb29aff), ("star", 0x8b5a09, 0xf2c56d), ("unstar", 0x775226, 0xd7af78), ("tag", 0x784092, 0xd49aef), ("move", 0x116e89, 0x71cde4)
+    ("spam", 0x9c4c18, 0xf2a26c), ("reply", 0x16729e, 0x75c7f1), ("replyAll", 0x2e5ca4, 0x84b5ff), ("forward", 0x3e4faa, 0x9cacff), ("export", 0x655d20, 0xd1c789)
+    ("newMessage", 0x116c5c, 0x68d4bd), ("snooze", 0x8a4b12, 0xe8b07a), ("goToMailbox", 0x1c6878, 0x7fc8d8), ("toggleRead", 0x3559ad, 0x8baeff), ("delete", 0xbd4057, 0xff8b99)
+    ("replyTemplate", 0x55488e, 0xb2a4ea), ("putBack", 0x1f6e40, 0x7fd0a0), ("exportEml", 0x3d5f88, 0xa9c0dc), ("open", 0x315f7c, 0x9abbd0), ("unsubscribe", 0xa0432f, 0xeb9a8d), ("keep", 0x85396f, 0xe0b0d0)
+]
+fn tint_of(d: frame.Desk, id: str) -> u32 { for (name, light, dark) in TINTS { if name == id { return if d.dark() { dark } else { light } } }; d.c.accent }
+
+// ---- Pickers ----
+
+/// Under the dots of a row, which stand at its right.
+fn State.beside(s: State, line: u64, d: frame.Desk) -> layers.At {
+    let p = d.panes(d.size.h)
+    .Point { x: p.sidebar + column_width(d) - 40.0, y: (if line < s.tops.len() { s.tops[line] - s.scroll } else { 0.0 }).to_f32() + 65.0 + tabs_high(d) + 56.0 }
+}
+
+fn State.at(s: State, d: frame.Desk) -> layers.At { s.where ?? .Point { x: d.size.w / 2.0 - 128.0, y: d.size.h * 0.2 } }
+fn State.pick_folder(mut s: State, mut d: frame.Desk) {
+    let f = s.facts(d, s.about)
+    if f.account.is_empty() || !f.server { d.toast(layers.Toast { key: "list:error", kind: .Info, text: d.words.t("desk.chooseEmailsFromOneAccountTo"), close: true, life_ms: layers.TOAST_MS }); return }
+    let of: Vec<layers.Choice> = []
+    for x in folders_of(d, f.account) { if x.path != f.mailbox && !(x.noselect ?? false) { of.push(layers.Choice { id: x.path.clone(), label: folder_name(d, x.path), words: x.path.clone() }) } }
+    let (at, name) = (s.at(d), d.words.t("selection.moveFolder"))
+    d.open("list:move", name, at, .Combo { of: move of, chosen: "", none: d.words.t("moveTo.noFoldersFound"), foot: .None })
+}
+fn State.pick_time(mut s: State, mut d: frame.Desk) {
+    let f = s.facts(d, s.about)
+    if !f.server || !f.named || f.graph { d.toast(layers.Toast { key: "list:error", kind: .Info, text: d.words.t("snooze.unavailable"), close: true, life_ms: layers.TOAST_MS }); return }
+    let items: Vec<layers.Item> = []
+    for (id, at) in nap_times(d.now) {
+        let t = words.When { at: at / 1000, offset: d.now.offset }
+        items.push(layers.Item { id: "$at", label: d.words.t("snooze.preset.$id"), hint: "${d.words.date(.Weekday, t)} ${d.words.time(t, date_prefs(d))}" })
+    }
+    items.push(layers.Item { id: "custom", label: d.words.t("snooze.preset.custom"), line: true })
+    let (at, name) = (s.at(d), d.words.t("snooze.title"))
+    d.open("list:snooze", name, at, .Menu { items: move items })
+}
+/// What came of a layer of this screen.
+fn State.chosen(mut s: State, move did: layers.Did, mut d: frame.Desk) {
+    if did is .Closed { key } { if key == "list:ask" { s.called_off(mut d) } }
+    let .Chose { key, id } = did else { return }
+    match key {
+        "list:menu" | "list:more" => s.act(id, mut d)
+        "list:save" => s.save_pressed(id, mut d)
+        "list:move" => { let keys = s.keys_about(); let account = s.facts(d, s.about).account; s.deed(.Move { account, mailbox: id.clone() }, move keys, mut d) }
+        "list:snooze" => if id == "custom" {
+            s.nap_day = day_text(d.now.at + d.now.offset + 86_400)
+            s.nap_hour = "08:00"
+            d.dialog(layers.Dialog { key: "list:nap", title: d.words.t("snooze.pickTime"), body: true, size: .Sm, buttons: [layers.Button { label: d.words.t("common.cancel") }, layers.Button { id: "yes", label: d.words.t("snooze.confirm"), kind: .Primary }] })
+        } else { let keys = s.keys_about(); s.deed(.Snooze { until: (id.parse_i64() ?? 0) / 1000 }, move keys, mut d) }
+        "list:nap" => if nap_time(s.nap_day, s.nap_hour, d.now) is .Some(at) { d.shut("list:nap"); let keys = s.keys_about(); s.deed(.Snooze { until: at / 1000 }, move keys, mut d) }
+        "list:ask" => { d.shut("list:ask"); if id == "confirm" { s.granted(mut d) } else { s.called_off(mut d) } }
+        "list:undo" => { let _ = s.deeds.take_back() }
+        "list:warn" => { d.shut("list:warn"); if id == "tracking" { d.say(.Settings { page: "tracking", spot: "" }) } }
+        "list:selection" => ()
+        _ => ()
+    }
+}
+
+// ---- The table ----
+
+fn State.targets(s: State, d: frame.Desk, keys: [frame.Key]) -> Vec<Target> {
+    let out: Vec<Target> = []
+    for k in keys {
+        if s.load.book.find(name_of(k)) is .Some(i) { out.push(s.load.book.letters[i].target()); continue }
+        // Opened from elsewhere, such as the search: the row on the desk names it, or its key alone.
+        let t = Target { key: k.clone() }
+        for r in d.rows { if r.key == k { t = letter_from(r).target(); break } }
+        out.push(move t)
+    }
+    out
+}
+/// Every deed comes through here.
+fn State.deed(mut s: State, move deed: frame.Deed, move keys: Vec<frame.Key>, mut d: frame.Desk) {
+    if keys.is_empty() { return }
+    // The program refuses the call too; this says so before a row looks changed.
+    if d.read_only { d.toast(layers.Toast { key: "list:error", kind: .Info, text: frame.READ_ONLY, close: true, life_ms: layers.TOAST_MS }); return }
+    s.deeds.logins = d.logins.clone()
+    s.about = [name_of(k) for k in keys]
+    let mails = s.targets(d, keys)
+    match deed {
+        .Archive => { let _ = s.deeds.start(.Store, [move t for t in move mails if !s.load.book.vault.contains(name_of(t.key))]) }
+        .Unarchive => s.question(.Unstore, keys, mut d)
+        .Delete => {
+            let f = s.facts(d, s.about)
+            if f.count > 0 && !f.some { s.question(.Unstore, keys, mut d) }
+            else if d.text("deleteAction", "server") == "everywhere" { s.question(.Everywhere, keys, mut d) }
+            else { s.question(.Delete, keys, mut d) }
+        }
+        .DeleteFromServer => s.question(.Delete, keys, mut d)
+        .DeleteEverywhere => s.question(.Everywhere, keys, mut d)
+        .Read { on } => { let _ = s.deeds.start(.Flag { flag: SEEN, on }, [move t for t in move mails if s.unlike(t, SEEN, on)]) }
+        .Seen => s.deeds.mark_quietly(SEEN, [move t for t in move mails if s.unlike(t, SEEN, true)])
+        .Star { on } => { let _ = s.deeds.start(.Flag { flag: STAR, on }, [move t for t in move mails if s.unlike(t, STAR, on)]) }
+        .Spam | .NotSpam => for id in accounts_of(mails) {
+            let to = if deed is .Spam { junk_folder(folders_of(d, id)) ?? "" } else { "INBOX" }
+            let own: Vec<Target> = [t.clone() for t in mails if t.key.account == id]
+            s.move_to(to, move own, if deed is .Spam { "list.spamFailed" } else { "list.moveFailed" }, mut d)
+        }
+        .Move { account, mailbox } => {
+            let own: Vec<Target> = [t.clone() for t in mails if t.key.account == account]
+            // Mail doesn't go from one account to another.
+            let left = mails.len() - own.len()
+            if left > 0 { s.fail(mut d, "list.moveFailed", d.words.t("desk.chooseEmailsFromOneAccountTo"), left) }
+            s.move_to(mailbox, move own, "list.moveFailed", mut d)
+        }
+        .Snooze { until } => if s.deeds.start(.Snooze { until: until * 1000 }, move mails) == 0 { s.fail(mut d, "snooze.failed", d.words.t("snooze.unavailable"), 1) }
+        .Unsnooze => for t in mails { for n in s.load.naps { if n.account == t.key.account && bare_id(n.message.clone() ?? "") == bare_id(t.id) { d.call(.List, "wake", client.Method.SNOOZE_CANCEL, "{\"id\":${js(n.id)}}") } } }
+        .Tag { id, on } => { let _ = s.deeds.start(.Tag { id: id.clone(), on }, move mails) }
+        .Keep => s.keep(mails, true, mut d)
+        .Unkeep => s.keep(mails, false, mut d)
+    }
+}
+fn accounts_of(mails: [Target]) -> Vec<str> { let out: Vec<str> = []; for t in mails { if !out.contains(t.key.account) { out.push(t.key.account.clone()) } }; out }
+/// Only mail that isn't so yet; mail that isn't listed here is taken at its word.
+fn State.unlike(s: State, t: Target, flag: str, on: bool) -> bool {
+    let .Some(i) = s.load.book.find(name_of(t.key)) else { return true }
+    s.deeds.flag(name_of(t.key), flag, s.load.book.letters[i].has(flag)) != on
+}
+fn State.move_to(mut s: State, to: str, move mails: Vec<Target>, key: str, mut d: frame.Desk) {
+    if mails.is_empty() { return }
+    // Outlook moves by the folder's own id and the mail's.
+    let id = ""
+    for f in folders_of(d, mails[0].key.account) { if f.path == to { id = f.id.clone() ?? "" } }
+    let (named, bare) = (false, false)
+    for t in mails { if t.graph.is_empty() { bare = true } else { named = true } }
+    if !id.is_empty() && bare { s.fail(mut d, key, "errors.noGraphIdMove", mails.len()); return }
+    if to.is_empty() || named && id.is_empty() { s.fail(mut d, key, d.words.tv("errors.moveTargetNotFound", [("folder", .Text(to.clone()))]), mails.len()); return }
+    let _ = s.deeds.start(.Move { to: to.clone(), id }, move mails)
+}
+
+fn State.ask_for(mut s: State, d: frame.Desk, keys: [frame.Key]) { s.asked_for = [(t.clone(), s.load.book.find(name_of(t.key)) is .Some(_)) for t in s.targets(d, keys)]; s.asked_in = .Some(d.place.clone()) }
+/// Asks before a copy goes, unless the person switched the question off.
+fn State.question(mut s: State, move wish: Wish, keys: [frame.Key], mut d: frame.Desk) {
+    let f = s.facts(d, s.about)
+    s.ask_for(d, keys)
+    let unlisted: u64 = 0
+    for (_, listed) in s.asked_for { if !listed { unlisted += 1 } }
+    let skip = match wish { .Delete => !d.flag("confirmBeforeDelete", true), .Everywhere => !d.flag("confirmDeleteEverywhere", true), .Unstore | .Run { .. } => false }
+    let w = d.words
+    let n = std.num.max(f.count + unlisted, 1)
+    let (title, text, yes) = match wish {
+        // Of several it says how many, as the selection's review does.
+        .Delete => (w.t("rowMenu.deleteServer2"), match f.fate {
+            .Trash | .Unknown => { let clause = w.t(if f.fate is .Trash { "custody.deleteMovesToTrash" } else { "custody.deleteMovesToTrashOrGone" }); if n == 1 { clause } else { w.tv("selection.deleteServer2", [("deleteScope", .Text(w.tv("common.emailCount", [("count", .Count(n.to_i64()))]))), ("vaultClause", .Text(clause))]) } }
+            .Gone => "${if n == 1 { w.t("custody.emailLeavesServer") } else { w.tv("custody.theseEmailsLeaveServer", [("total", .Count(n.to_i64()))]) }} ${s.vault_words(d)}"
+        }, w.t("rowMenu.deleteServer"))
+        .Everywhere => (w.t("rowMenu.deletePermanently2"), w.tv("custody.purgeNothingLeft", [("count", .Count(n.to_i64()))]), { let p = purge_label(f); w.t(if p.is_empty() { "rowMenu.deleteServer" } else { p }) })
+        .Run { .. } => return
+        .Unstore => if f.only { (w.t("viewer.deleteEmail"), w.t("viewer.emailOnlyExistsLocalArchive"), w.t("common.delete")) }
+            else { (w.t("viewer.unarchiveEmail"), w.t("viewer.cachedCopyRemovedEmailStill"), w.t("rowMenu.unarchive")) }
+    }
+    s.wish = .Some(move wish)
+    if skip { s.granted(mut d); return }
+    let no = w.t("common.cancel")
+    d.dialog(layers.confirm("list:ask", title, text, yes, no, true))
+}
+fn State.vault_words(s: State, d: frame.Desk) -> str {
+    let (all, kept): (u64, u64) = (s.about.len(), 0)
+    for n in s.about { if s.load.book.vault.contains(n) { kept += 1 } }
+    let w = d.words
+    if kept == 0 { return w.t("custody.noCopyVaultSoCannot") }
+    if kept >= all { return w.t(if all == 1 { "custody.vaultKeepsCopyPutBack" } else { "custody.vaultKeepsCopiesPutThem" }) }
+    let out = all - kept
+    w.tv("custody.someOnlyOnServer", [("count", .Count(out.to_i64())), ("inVault", .Text(w.count(kept.to_i64()))), ("exposed", .Text(w.count(out.to_i64())))])
+}
+fn State.called_off(mut s: State, mut d: frame.Desk) {
+    s.wish = .None
+    if s.lent { s.lent = false; s.untick(mut d) }
+}
+/// The person said yes. The mails are looked up again: some may have gone while the question stood. What was asked about counts, whatever the keys did to `about` meanwhile.
+fn State.granted(mut s: State, mut d: frame.Desk) {
+    s.lent = false
+    let wish = std.mem.replace(mut s.wish, .None) ?? return
+    // In another folder now, its list doesn't say what became of them: then they are taken as they were.
+    let elsewhere = s.asked_in != .Some(d.place.clone())
+    let mails: Vec<Target> = []
+    for (t, listed) in move std.mem.replace(mut s.asked_for, []) {
+        if s.load.book.find(name_of(t.key)) is .Some(i) { mails.push(s.load.book.letters[i].target()) } else if !listed || elsewhere { mails.push(move t) }
+    }
+    if mails.is_empty() { return }
+    let gone = match wish {
+        .Delete => { let own: Vec<Target> = [move t for t in move mails if !t.local]; let names: Vec<str> = [name_of(t.key) for t in own]; let _ = s.deeds.start(.Delete, move own); names }
+        .Everywhere => { let names: Vec<str> = [name_of(t.key) for t in mails]; s.runs.start("delete_everywhere", mails, d.now.at * 1000); names }
+        .Run { kind } => { let names: Vec<str> = [name_of(t.key) for t in mails]; s.runs.start(kind, mails, d.now.at * 1000); names }
+        .Unstore => { let own: Vec<Target> = [move t for t in move mails if s.load.book.vault.contains(name_of(t.key)) || s.load.book.find(name_of(t.key)) is .None]; let _ = s.deeds.start(.Unstore, move own); return }
+    }
+    s.batch = false
+    d.shut("list:bulk")
+    for n in gone { let _ = s.ticked.remove(n) }
+    if s.ticked.is_empty() { s.picking = false }
+    s.tell_picked(mut d)
+    s.after_open(gone, mut d)
+    s.remake(mut d)
+}
+/// The open mail was among them: nothing is open now, or what the person chose in "After deleting".
+fn State.after_open(mut s: State, gone: [str], mut d: frame.Desk) {
+    let .Some(k) = d.mail else { return }
+    if !among(gone, name_of(k)) { return }
+    if s.after_delete(d, k, gone) is .Some(next) { s.open_mail(move next, mut d) } else { d.mail = .None; d.say(.MailChanged) }
+}
+/// `openAfterDelete`: the neighbour on the chosen side, else on the other. Unread and "same account" are wishes; the last is given up first.
+fn State.after_delete(s: State, d: frame.Desk, open: frame.Key, gone: [str]) -> Option<frame.Key> {
+    let how = d.text("afterDeleteSelect", "none")
+    if !among(["next", "previous", "nextUnread", "previousUnread"], how) { return .None }
+    let at = s.order.find_index({ i => s.load.book.letters[i].key == open }) ?? return .None
+    let (above, below) = (s.order[0..at].to_vec(), s.order[at + 1..s.order.len()].to_vec())
+    above.reverse()
+    let near: Vec<u64> = []
+    for side in if how.starts_with("previous") { [above, below] } else { [below, above] } { for i in side { if !among(gone, s.load.book.letters[i].name) { near.push(i) } } }
+    let (own, unread) = (d.flag("afterDeleteSameAccount", false), how.ends_with("Unread"))
+    for (a, u) in [(own, unread), (own, false), (false, false)] {
+        for i in near {
+            let l = s.load.book.letters[i]
+            if (!a || l.key.account == open.account) && (!u || s.load.book.unread(s.deeds, i)) { return .Some(l.key.clone()) }
+        }
+    }
+    .None
+}
+
+// ---- Bookmarks ----
+
+fn kept_among(mails: [Target], v: std.json.Value) -> bool {
+    for t in mails { if word_in(v, "accountId") == t.key.account && word_in(v, "mailbox") == t.key.mailbox && number_in(v, "uid") == t.key.uid { return true } }
+    false
+}
+/// The bookmarks are a store of this computer: `stores/keepStore.js`, twenty at most, newest first.
+fn State.keep(mut s: State, mails: [Target], on: bool, mut d: frame.Desk) {
+    // The whole list is written: with the settings unread it would end with this mail alone.
+    if !d.settings_read { s.fail(mut d, "errors.daemonUnavailable", "", 1); return }
+    let had = d.pref("items", "mailvault-keep")
+    let list: Vec<str> = []
+    if on { for t in mails {
+        let id = if t.id.is_empty() { "null" } else { js(t.id) }
+        list.push("{${in_folder(t.key.account, t.key.mailbox)},\"uid\":${t.key.uid},\"messageId\":$id,\"subject\":${js(t.subject)},\"sender\":{\"name\":\"\",\"address\":${js(t.from)}},\"keptAt\":${d.now.at * 1000}}")
+    } }
+    for i in 0..had.len() { let one = had.at(i) ?? .Null; if !kept_among(mails, one) && list.len() < 20 { list.push(one.encode()) } }
+    d.set(.List, "items", std.json.Value.parse("[${std.text.join(list, ",")}]") ?? .Null, "mailvault-keep")
+}
+
+// ---- What came of it ----
+
+pub fn why_of(d: frame.Desk, e: client.CallError) -> str {
+    match e { .Refused { message, .. } => d.words.t(message), _ => d.words.t("errors.daemonUnavailable") }
+}
+fn State.fail(mut s: State, mut d: frame.Desk, key: str, why: str, count: u64) {
+    let why = d.words.t(why)
+    let text = d.words.tv(key, [("count", .Count(count.to_i64())), ("err", .Text(why.clone())), ("reason", .Text(why.clone())), ("error", .Text(why))])
+    d.toast(layers.Toast { key: "list:error", kind: .Error, text, close: true, life_ms: layers.TOAST_MS })
+    let _ = s
+}
+/// Turns the news of the work into toasts and into what the list shows.
+fn State.tell(mut s: State, mut d: frame.Desk) {
+    let (again, undo) = (false, false)
+    for n in move std.mem.replace(mut s.deeds.news, []) {
+        match move n {
+            .Changed => again = true
+            .Undo => undo = true
+            .Failed { key, why, count } => s.fail(mut d, key, why, count)
+            // The vault keeps trying by itself; until then the row says "on the server", as today.
+            .Later { key, why, count } => if key != "list.archiveQueued" { s.fail(mut d, key, why, count) }
+            // Today has no text for it: the row carries the sign until the server was asked.
+            .Doubt { .. } => { s.fail(mut d, "errors.daemonUnavailable", "", 1); again = true }
+            .Folder { account, mailbox } => { let _ = s.reread(account, mailbox); again = true }
+            .Vault { account, mailbox } => { let _ = s.reread(account, mailbox) }
+            .Tags => { s.load.asked = std.Set.new<str>(); s.load.ask("tags", client.Method.TAGS_LIST, "{}"); again = true }
+            .Snoozes => s.load.ask("naps", client.Method.SNOOZE_LIST, "{}")
+            .Stored { .. } => again = true
+        }
+    }
+    // Moved away: the letter that is open has another place and number now.
+    if again && d.mail is .Some(k) { if s.deeds.hides(name_of(k)) { d.mail = .None; d.say(.MailChanged) } }
+    if again && !s.ticked.is_empty() {
+        let left = [n.clone() for n in s.ticked.items() if s.deeds.hides(n)]
+        for n in left { let _ = s.ticked.remove(n) }
+        if left.len() > 0 { if s.ticked.is_empty() { s.picking = false }; s.tell_picked(mut d) }
+    }
+    if undo { s.offer(mut d) }
+    for run in move std.mem.replace(mut s.runs.over, []) {
+        if run.takes() { for name in run.names { s.taken.push(name.clone()) } }
+        if run.status == "error" { s.fail(mut d, "list.deleteFailed", if run.why.is_empty() { "errors.bulkStale" } else { run.why }, std.num.max(run.names.len(), run.total)) }
+        else if run.kept > 0 { d.toast(layers.Toast { key: "list:error", kind: .Warning, text: d.words.tv("list.deleteFailedOnServer", [("count", .Count(run.kept.to_i64()))]), close: true, life_ms: layers.TOAST_MS }) }
+        // What is really gone only the folders can say.
+        let _ = s.reread("", "")
+        if s.card is .Some(_) || run.names.len() > 1 { s.show_run(run, true, mut d) }
+        if run.status == "complete" && run.takes() { s.pins.ended(run.names) }
+        s.runs.look()
+        again = true
+    }
+    if s.runs.now is .Some(r) { if r.names.len() > 1 || r.again { let now = r.clone(); s.show_run(now, false, mut d) } }
+    if s.runs.left != s.left_told { s.left_told = s.runs.left.clone(); s.tell_left(mut d) }
+    if again && !s.pins.all.is_empty() { s.pins.ended([n.clone() for n in s.pins.names() if s.deeds.hides(n) && !s.deeds.waits(n)]) }
+    if again { s.remake(mut d) }
+}
+/// Work of an earlier start: nothing of it goes on until the person says so.
+fn State.tell_left(mut s: State, mut d: frame.Desk) {
+    let .Some(l) = s.runs.left else { d.shut("list:left"); return }
+    d.toast(layers.Toast { key: "list:left", kind: .Own, text: s.left_words(d, l), side: .Right })
+}
+pub fn State.left_words(s: State, d: frame.Desk, l: Left) -> str {
+    let _ = s
+    d.words.tv("app.unfinishedOperationRemaining", [("type", .Text(std.text.replace(l.kind, "_", " "))), ("count", .Text(d.words.count(l.count.to_i64()))), ("mailbox", .Text(l.mailbox.clone()))])
+}
+/// The folders were read after a run: what is still there shows again.
+fn State.give(mut s: State, mut d: frame.Desk) { s.taken = []; s.remake(mut d) }
+fn State.offer(mut s: State, mut d: frame.Desk) {
+    let .Some(u) = s.deeds.undo else { d.shut("list:undo"); return }
+    let text = d.words.tv(u.key, [("count", .Count(u.count.to_i64())), ("folder", .Text(folder_name(d, u.folder)))])
+    if !u.can { d.toast(layers.Toast { key: "list:undo", text, life_ms: layers.TOAST_MS }); return }
+    d.toast(layers.Toast { key: "list:undo", text, action: d.words.t("undo.action"), action_icon: looks.ICON_UNDO_2, life_ms: layers.UNDO_MS })
+}

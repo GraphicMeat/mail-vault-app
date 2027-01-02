@@ -1,0 +1,489 @@
+/// The settings window: a scrim, the side list with search, the header, the tabs and the page.
+namespace settings
+
+const SIDE: f32 = 264.0
+/// At this window width and under, the pages are a list to open and not one beside the page.
+const NARROW: f32 = 700.0
+
+/// Where the window lies in one `d.size` wide and high: today's `min(1128px, 100%)` and 90% of the height.
+pub fn frame_of(size: ui.Size) -> ui.Rect {
+    let w = (size.w - 32.0).min(1128.0)
+    let h = (size.h * 0.9).min(928.0)
+    ui.Rect { x: (size.w - w) / 2.0, y: (size.h - h) / 2.0, w, h }
+}
+
+/// The line around the settings; a window of their own has none.
+fn edge(d: frame.Desk) -> f32 { if d.stand == .Own { 0.0 } else { 1.0 } }
+/// How wide a page is, its scroll bar aside.
+/// A width out of a page's own on Linux; where the scroll bar takes no room it gets its `part` of that.
+fn wider(d: frame.Desk, w: f32, part: f32 = 1.0) -> f32 { w + part * (10.0 - d.bar()) }
+fn content_wide(d: frame.Desk) -> f32 { d.sheet().w - 2.0 * edge(d) - d.bar() - if d.size.w <= NARROW { 0.0 } else { SIDE } }
+
+fn window<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    let c = d.c
+    let own = d.stand == .Own
+    let r = if own { ui.Rect { x: 0.0, y: 0.0, w: d.size.w, h: d.size.h } } else { frame_of(d.size) }
+    // The whole scope is the modal: a blocking scrim beside it would swallow the window's Escape.
+    let modal = v.style(ui.Style { overlay: !own, blocks_input: true })
+    v.stack("settings", ui.Box { w: .Fill, h: .Fill, style: modal }) { mut v =>
+        if !own {
+            let scrim = v.style(ui.Style { bg: looks.paint(0x141b26, 0.26) })
+            v.rect("scrim", ui.Box { w: .Fill, h: .Fill, style: scrim })
+        }
+        // A press beside the window closes it; one on a bare part of the window is nothing.
+        let close = send(.Close)
+        v.on_input_masked(ui.InputMask.of(.Down)) { move e =>
+            let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+            if x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h { return .Take }
+            .Send(close.clone())
+        }
+        let at = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, overlay: !own, blocks_input: false })
+        v.col("place", ui.Box { w: .Fill, h: .Fill, style: at }) { mut v =>
+            let style = v.style(ui.Style { radius: if own { 0.0 } else { 17.0 }, bg: looks.paint(c.bg), border_w: edge(d), border: looks.paint(c.line), clip_children: true, blocks_input: true, pad: ui.Insets.all(edge(d)) })
+            v.row("settings.window", ui.Box { w: looks.pt(r.w), h: looks.pt(r.h), style }) { mut v =>
+                v.describe_label(d.words.t("settingsPage.settings"))
+                if d.size.w <= NARROW { content(mut v, s, d, r.w - 2.0 * edge(d), send, hole) } else {
+                    side(mut v, s, d, SIDE, send)
+                    content(mut v, s, d, r.w - 2.0 * edge(d) - SIDE, send, hole)
+                }
+            }
+        }
+        v.key(.Escape, ui.Mods {}, send(.Close))
+    }
+}
+
+/// A row that can be pressed, with a ground under the pointer.
+fn pressed<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, on: bool, box: ui.Box, move msg: M, body: |mut ui.View<M>| -> ()) {
+    let bg = if on { c.tint } else { c.surface }
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(bg), hover_bg: looks.paint(if on { c.tint } else { c.hover }), pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 0.0 } })
+    v.row(key, ui.Box { style, ..box }) { mut v =>
+        body(mut v)
+    }
+    v.describe_label(name)
+    if on { v.describe(ui.SELECTED, "") }
+    v.on_click(move msg)
+}
+
+fn tile<M>(mut v: ui.View<M>, key: str, code: str, rgb: u32) {
+    let style = v.style(ui.Style { radius: 7.0, bg: looks.paint(rgb) })
+    v.row(key, ui.Box { w: looks.pt(24.0), h: looks.pt(24.0), align: .Center, justify: .Center, style }) { mut v =>
+        looks.icon(mut v, "icon", code, 14.0, 0xffffff)
+    }
+}
+
+fn search_box<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, send: |move Msg| -> M, beside: f32 = 16.0) {
+    // Today's field is 2 points higher once there is something in it.
+    let high: f32 = if s.query != "" { 38.0 } else { 36.0 }
+    let pad = v.style(ui.Style { pad: ui.Insets { left: beside, right: beside, top: if beside < 16.0 { 12.0 } else { 4.0 }, bottom: if beside < 16.0 { 12.0 } else { 8.0 } } })
+    v.row("search", ui.Box { w: looks.pt(w), style: pad }) { mut v =>
+        let name = d.words.t("settings.navigation.searchSetting")
+        v.stack("box", ui.Box { w: .Fill, h: looks.pt(high) }) { mut v =>
+            controls.search_field(mut v, d.c, "settings.search", name, name, s.query, { move t => send(.Query { text: t }) }, w - 2.0 * beside, high)
+            if s.query != "" {
+                let at = v.style(ui.Style { pad: ui.Insets { left: 0.0, right: 9.0, top: (high - 28.0) / 2.0, bottom: (high - 28.0) / 2.0 } })
+                v.row("end", ui.Box { w: .Fill, h: .Fill, justify: .End, style: at }) { mut v =>
+                    controls.icon_button(mut v, d.c, "clear", looks.ICON_X, d.words.t("common.clear"), .Xs, send(.ClearQuery), controls.State { ground: .Some(d.c.input) })
+                }
+            }
+        }
+    }
+}
+fn side<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, wide: f32, send: |move Msg| -> M) {
+    let c = d.c
+    let ground = v.style(ui.Style { bg: looks.paint(c.surface) })
+    v.col("side", ui.Box { w: looks.pt(wide - 1.0), h: .Fill, style: ground }) { mut v =>
+        // The window's own buttons stand at the left on a Mac.
+        let head = v.style(ui.Style { pad: ui.Insets { left: if d.stand == .Own && d.mac { frame.LIGHTS } else { 24.0 }, right: 24.0, top: 0.0, bottom: 0.0 } })
+        v.row("heading", ui.Box { w: .Fill, h: looks.pt(72.0), align: .Center, style: head }) { mut v =>
+            controls.text_line(mut v, "title", d.words.t("settingsPage.settings"), c.ink, 20.0, 28.0, looks.TITLE)
+            v.describe_heading()
+        }
+        search_box(mut v, s, d, wide - 1.0, send)
+        v.scroll("pages", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let pad = v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 20.0 } })
+            v.col("list", ui.Box { w: looks.pt(wide - 1.0 - d.bar()), style: pad }) { mut v =>
+                if std.text.trim(s.query) != "" { results(mut v, s, d, wide - 25.0 - d.bar(), send) } else { nav(mut v, s, d, send) }
+                nav_footer(mut v, s, d, send)
+            }
+        }
+        advanced_toggle(mut v, s, d, send)
+    }
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.rect("side.edge", ui.Box { w: looks.pt(1.0), h: .Fill, style: line })
+}
+
+fn nav<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, send: |move Msg| -> M) {
+    let tier = s.tier(d)
+    let section = ""
+    for i in 0..(if tier { ADVANCED_NAV.len() } else { REGULAR_NAV.len() }) {
+        let n = if tier { ADVANCED_NAV[i].clone() } else { REGULAR_NAV[i].clone() }
+        if n.section == "" { continue }
+        if n.section != section {
+            section = n.section.clone()
+            controls.nav_heading(mut v, d.c, "h.${section}", d.words.t(section))
+        }
+        nav_item(mut v, s, d, n, send)
+    }
+}
+fn nav_footer<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, send: |move Msg| -> M) {
+    let tier = s.tier(d)
+    space(mut v, "over", 6.0)
+    let line = v.style(ui.Style { bg: looks.paint(d.c.line) })
+    v.rect("rule", ui.Box { w: .Fill, h: looks.pt(1.0), style: line })
+    space(mut v, "under", 8.0)
+    for i in 0..(if tier { ADVANCED_NAV.len() } else { REGULAR_NAV.len() }) {
+        let n = if tier { ADVANCED_NAV[i].clone() } else { REGULAR_NAV[i].clone() }
+        if n.section == "" { nav_item(mut v, s, d, n, send) }
+    }
+}
+fn nav_item<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, n: Nav, send: |move Msg| -> M) {
+    let c = d.c
+    let here = if host_of(s.page) != "" { host_of(s.page) } else { s.page.clone() }
+    let .Some(def) = entry_of(n.id) else { return }
+    let label = d.words.t(n.label)
+    let on = here == n.id
+    let expert = s.tier(d) && (n.id == "ai-providers" || n.id == "portable" || n.id == "diagnostics")
+    pressed(mut v, c, n.id, label, on, ui.Box { w: .Fill, h: looks.pt(40.0), gap: 10.0, align: .Center }, send(.Page { id: n.id.clone() })) { mut v =>
+        tile(mut v, "tile", def.icon, def.tile)
+        // Under the pointer the name is as dark as any text.
+        let (ink, lit) = if on { (c.accent, c.accent) } else { (c.muted, c.ink) }
+        let words = v.style(ui.Style { color: looks.paint(ink), hover_color: looks.paint(lit), pressed_color: looks.paint(lit), inherit_hover: true, font: font_of(looks.MEDIUM, 14.0), pad: controls.raised(14.0, 20.0) })
+        v.text_box("label", label, .Fill, looks.pt(20.0), words)
+        if expert { tag(mut v, c, d.words.t("settings.mode.advancedTag")) }
+    }
+    space(mut v, "${n.id}.under", 2.0)
+}
+
+fn tag<M>(mut v: ui.View<M>, c: looks.Colors, label: str) {
+    let style = v.style(ui.Style { radius: 10.0, border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets { left: 7.0, right: 7.0, top: 0.0, bottom: 0.0 } })
+    v.row("tag", ui.Box { w: .Hug, h: looks.pt(20.0), align: .Center, style }) { mut v => controls.text_line(mut v, "label", label, c.muted, 11.0, 18.0, looks.SEMIBOLD) }
+}
+
+fn results<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, send: |move Msg| -> M) {
+    let c = d.c
+    let found = search(d.words, s.query)
+    let n = found.len()
+    controls.nav_heading(mut v, c, "count", d.words.tv("settings.navigation.results", [("count", .Count(n.to_i64()))]))
+    let tier = s.tier(d)
+    if n == 0 {
+        let pad = v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 10.0 } })
+        v.col("none", ui.Box { style: pad }) { mut v => controls.text_block(mut v, "hint", d.words.t("settings.navigation.searchHint"), c.muted, 14.0, 20.0, looks.REGULAR) }
+    }
+    for at in found {
+        let e = ENTRIES[at].clone()
+        let title = d.words.t(e.label)
+        let tile_of = if tab(e.page) is .Some(t) { t.tile } else { 0x6b7280 }
+        let code: str = e.icon.clone()
+        let under = if e.section == "" { "" } else {
+            let page = if tab(e.page) is .Some(t) { d.words.t(t.label) } else { "" }
+            if e.section_key == "" { page } else { "$page · ${d.words.t(e.section_key)}" }
+        }
+        let pad = v.style(ui.Style { pad: ui.Insets { top: 8.0, bottom: 8.0, left: 0.0, right: 0.0 } })
+        pressed(mut v, c, "result.$at", title, false, ui.Box { w: looks.pt(w), gap: 10.0, align: if !tier && e.advanced { .Center } else { .Start } }, send(.Result { at })) { mut v =>
+            v.col("t", ui.Box { w: .Hug, h: if !tier && e.advanced { .Fill } else { .Hug }, style: pad }) { mut v => tile(mut v, "tile", code, tile_of) }
+            v.col("copy", ui.Box { w: .Fill, gap: 3.0, style: pad }) { mut v =>
+                controls.text_block(mut v, "label", title, c.muted, 14.0, lined(d.mac, 19.6), looks.REGULAR)
+                if under != "" {
+                    // The page and its section stand beside each other, and run on as one text where they don't fit.
+                    let parts = std.text.split(under, " · ")
+                    let room = w - 58.0 - if !tier && e.advanced { 76.0 } else { 0.0 }
+                    if parts.len() == 2 && v.measure_text(under, font_of(looks.REGULAR, 12.0)) <= room {
+                        v.row("under", ui.Box { w: .Fill }) { mut v =>
+                            controls.text_line(mut v, "page", parts[0], c.muted, 12.0, lined(d.mac, 16.8), looks.REGULAR)
+                            controls.text_line(mut v, "part", " · ${parts[1]}", c.muted, 12.0, lined(d.mac, 16.8), looks.REGULAR)
+                        }
+                    } else { controls.text_block(mut v, "under", under, c.muted, 12.0, lined(d.mac, 16.8), looks.REGULAR) }
+                }
+            }
+            if !tier && e.advanced { v.col("a", ui.Box { w: .Hug, style: pad }) { mut v => tag(mut v, c, d.words.t("settings.mode.advancedTag")) } }
+        }
+        space(mut v, "result.$at.under", 2.0)
+    }
+}
+
+fn advanced_toggle<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, send: |move Msg| -> M) {
+    let c = d.c
+    let tier = s.tier(d)
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.rect("rule", ui.Box { w: .Fill, h: looks.pt(1.0), style: line })
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 24.0, top: 12.0, bottom: 14.0 } })
+    let name = d.words.t("settings.mode.showAdvanced")
+    v.row("mode", ui.Box { w: .Fill, gap: 10.0, align: .Center, style: pad }) { mut v =>
+        v.col("copy", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            controls.text_block(mut v, "label", name, c.ink, 13.0, lined(d.mac, 19.5), looks.REGULAR)
+            if !tier {
+                controls.text_block(mut v, "hint", d.words.t("settings.mode.showAdvancedHint"), c.muted, 12.0, 16.0, looks.REGULAR)
+            }
+        }
+        controls.switch(mut v, c, "advanced", name, tier, send(.Advanced { on: !tier }), controls.State { ground: .Some(c.surface) })
+    }
+}
+
+/// The name in the header.
+fn State.title(s: State, d: frame.Desk) -> str {
+    if !s.advanced(d) && s.page == "mail-preferences" { return d.words.t("settings.mode.mail") }
+    let host = host_of(s.page)
+    let id: str = if host != "" { host } else { s.page.clone() }
+    if entry_of(id) is .Some(def) { d.words.t(def.label) } else { "" }
+}
+
+/// Where the person is, for the bubble: the page and its section.
+fn State.location(s: State, d: frame.Desk) -> str {
+    let title = s.title(d)
+    if !s.advanced(d) { return title }
+    let sub = match s.page {
+        "appearance" => { let t = appearance_tabs(d); if (t.find_index { o => o.id == s.appearance }) is .Some(i) { t[i].label.clone() } else { "" } }
+        "mail-preferences" => { let t = prefs_tabs(d); if (t.find_index { o => o.id == s.prefs }) is .Some(i) { t[i].label.clone() } else { "" } }
+        "accounts" => { let t = account_tabs(d); if (t.find_index { o => o.id == s.account_tab }) is .Some(i) { t[i].label.clone() } else if s.account_tab == "groups" { d.words.t("settings.groups.tabGroups") } else { "" } }
+        _ => { if host_of(s.page) != "" { if tab(s.page) is .Some(t) { d.words.t(t.label) } else { "" } } else { "" } }
+    }
+    if sub == "" || sub == title { title } else { "$title · $sub" }
+}
+
+fn content<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    let c = d.c
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.col("right", ui.Box { w: looks.pt(w), h: .Fill }) { mut v =>
+        if d.size.w <= NARROW { narrow_head(mut v, s, d, w, send) } else {
+            header(mut v, s, d, w, send)
+            v.rect("header.rule", ui.Box { w: .Fill, h: looks.pt(1.0), style: line })
+        }
+        if d.size.w <= NARROW && std.text.trim(s.query) != "" {
+            v.scroll("found", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                let pad = v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 20.0 } })
+                v.col("list", ui.Box { w: looks.pt(w - d.bar()), style: pad }) { mut v => results(mut v, s, d, w - d.bar() - 24.0, send) }
+            }
+            return
+        }
+        if s.peek && !s.tier(d) { banner(mut v, d, w, send) }
+        if s.page == "accounts" { accounts_view(mut v, s, d, w, send); return }
+        let own = frame.page_owner(s.page) == .Settings
+        let (_key, _name, tabs, _now) = page_tabs(s, d)
+        // The only page of another screen that is a shorter one without Advanced.
+        if s.page == "backup" && !s.advanced(d) {
+            in_scroll(mut v, s, d, w - d.bar(), FORM_MOST - 56.0, 0.0) { mut v, inner =>
+                v.col("owner", ui.Box { w: looks.pt(inner) }) { mut v => hole(mut v, .Page { id: s.page.clone() }) }
+                more(mut v, s, d, inner, send)
+            }
+            return
+        }
+        if !own {
+            page_bar(mut v, s, d, w - d.bar(), send)
+            // The templates are written for a page with margins; the others have their own.
+            if s.page == "templates" {
+                in_scroll(mut v, s, d, w - d.bar(), 100_000.0, 0.0) { mut v, inner => v.col("owner", ui.Box { w: looks.pt(inner) }) { mut v => hole(mut v, .Page { id: s.page.clone() }) } }
+                return
+            }
+            v.stack("owner", ui.Box { w: .Fill, h: .Fill }) { mut v => hole(mut v, .Page { id: s.page.clone() }) }
+            return
+        }
+        // The page goes on under its tabs, and its scroll bar beside them.
+        v.stack("paged", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            page_view(mut v, s, d, w, if tabs.len() > 0 { STRIP } else { 0.0 }, send)
+            page_bar(mut v, s, d, w - d.bar(), send)
+        }
+    }
+}
+/// The tabs over a page: of the entry that holds several pages, or the page's own sections. None without a key.
+fn page_tabs(s: State, d: frame.Desk) -> (str, str, Vec<Opt>, str) {
+    if !s.advanced(d) { return ("", "", [], "") }
+    let host = host_of(s.page)
+    if host != "" {
+        let tabs: Vec<Opt> = []
+        for p in host_pages(host) { if tab(p) is .Some(t) { tabs.push(opt(p, d.words.t(t.label))) } }
+        return ("host", if entry_of(host) is .Some(def) { d.words.t(def.label) } else { "" }, tabs, s.page.clone())
+    }
+    match s.page {
+        "appearance" => ("sections", d.words.t("settings.appearance.appearance"), appearance_tabs(d), s.appearance.clone())
+        "mail-preferences" => ("sections", d.words.t("settings.navigation.mailPreferences"), prefs_tabs(d), s.prefs.clone())
+        _ => ("", "", [], "")
+    }
+}
+
+fn page_bar<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, send: |move Msg| -> M) {
+    let (key, name, tabs, now) = page_tabs(s, d)
+    if tabs.is_empty() { return }
+    strip(mut v, d.c, key, name, move tabs, now, w, |id| if key == "host" { send(.Page { id: id.clone() }) } else { send(.Section { id: id.clone() }) })
+}
+
+/// How high the tabs over a page are, with their rule.
+const STRIP: f32 = 59.0
+fn strip<M: std.Storable>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, move tabs: Vec<Opt>, on: str, w: f32, pick: |str| -> M) {
+    // Tabs that don't fit begin at the left and run out of the place.
+    let need: f32 = 6.0
+    for one in tabs { need += v.measure_text(one.label, font_of(looks.MEDIUM, 13.0)) + 20.0 }
+    let over = need > w - 56.0
+    let ground = v.style(ui.Style { bg: looks.paint(c.bg) })
+    v.col("$key.bar", ui.Box { w: looks.pt(w), h: looks.pt(STRIP), style: ground }) { mut v =>
+        let pad = v.style(ui.Style { clip_children: true, pad: ui.Insets { top: 12.0, bottom: 12.0, left: if over { 28.0 } else { 0.0 }, right: 0.0 } })
+        v.row("$key.row", ui.Box { w: looks.pt(w), justify: if over { .Start } else { .Center }, style: pad }) { mut v =>
+            controls.tabs(mut v, c, key, name, choices(tabs), place(tabs, on)) { p => pick(tabs[p.at].id) }
+        }
+        let line = v.style(ui.Style { bg: looks.paint(c.line) })
+        v.rect("$key.rule", ui.Box { w: looks.pt(w), h: looks.pt(1.0), style: line })
+    }
+    // What lies under it isn't pressed through it.
+    v.on_input_masked(ui.InputMask.of(.Down)) { move _e => .Take }
+}
+
+fn header<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, send: |move Msg| -> M) {
+    let c = d.c
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 28.0, right: 28.0, top: 12.0, bottom: 12.0 } })
+    let host = host_of(s.page)
+    let def = tab(s.page)
+    let about = if s.advanced(d) && host == "" { if def is .Some(t) { t.about.clone() } else { "" } } else { "" }
+    v.row("header", ui.Box { w: looks.pt(w), h: looks.pt(if about != "" { if d.mac { 74.0 } else { 74.5 } } else { 71.0 }), gap: 12.0, align: .Center, justify: .SpaceBetween, style: pad }) { mut v =>
+        v.col("title", ui.Box { w: .Fill, gap: if about != "" { 3.0 } else { 0.0 } }) { mut v =>
+            controls.text_line(mut v, "label", s.title(d), c.ink, 20.0, 28.0, looks.TITLE, .Fill)
+            v.describe_heading()
+            if about != "" { controls.text_line(mut v, "about", d.words.t(about), c.muted, 13.0, lined(d.mac, 19.5), looks.REGULAR) }
+        }
+        v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+            if d.stand != .Own { head_button(mut v, c, "minimize", looks.ICON_MINUS, d.words.t("settingsPage.minimize"), send(.Minimize)) }
+            head_button(mut v, c, "close", looks.ICON_X, d.words.t("common.close"), send(.Close))
+        }
+    }
+}
+
+/// An icon button of the header: as `controls.icon_button`, with today's larger icon.
+fn head_button<M>(mut v: ui.View<M>, c: looks.Colors, key: str, icon: str, name: str, move msg: M) {
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), hover_bg: looks.paint(c.hover) })
+    v.row(key, ui.Box { w: looks.pt(36.0), h: looks.pt(36.0), align: .Center, justify: .Center, style }) { mut v => looks.icon(mut v, "icon", icon, 20.0, c.muted) }
+    v.describe_label(name)
+    v.on_click(move msg)
+}
+
+fn banner<M: std.Clone + std.Storable>(mut v: ui.View<M>, d: frame.Desk, w: f32, send: |move Msg| -> M) {
+    let c = d.c
+    let out = v.style(ui.Style { pad: ui.Insets { left: 28.0, right: 28.0, top: 16.0, bottom: 0.0 } })
+    v.col("peek", ui.Box { w: looks.pt(w), style: out }) { mut v =>
+        let style = v.style(ui.Style { radius: 10.0, bg: looks.paint(c.tint), pad: ui.Insets { left: 14.0, right: 14.0, top: 0.0, bottom: 0.0 } })
+        v.row("line", ui.Box { h: looks.pt(lined(d.mac, 47.5)), gap: 10.0, align: .Center, style }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_SLIDERS_HORIZONTAL, 15.0, c.accent)
+            controls.text_line(mut v, "text", d.words.t("settings.mode.peekBanner"), c.on_tint, 13.0, lined(d.mac, 19.5), looks.REGULAR, .Fill)
+            let keep = d.words.t("settings.mode.keepAdvanced")
+            let face = v.style(ui.Style { radius: 6.0, bg: looks.paint(c.tint), hover_bg: looks.paint(looks.mix(c.tint, c.ring, 12)), pad: ui.Insets { left: 8.0, right: 8.0, top: 0.0, bottom: 0.0 } })
+            v.row("keep", ui.Box { w: .Hug, h: looks.pt(lined(d.mac, 27.5)), align: .Center, style: face }) { mut v => controls.text_line(mut v, "label", keep, c.accent, 13.0, lined(d.mac, 19.5), looks.SEMIBOLD) }
+            v.describe_label(keep)
+            v.on_click(send(.Keep))
+        }
+    }
+}
+
+/// The page in its scroll area, in the reading width.
+fn page_view<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, over: f32, send: |move Msg| -> M) {
+    let p = s.page_model(d) ?? Page {}
+    in_scroll(mut v, s, d, w - d.bar(), if p.wide_controls && !p.broad { 800.0 } else { FORM_MOST - 56.0 }, over) { mut v, inner =>
+        page_body(mut v, s.look(d, p.wide_controls), p, inner, send)
+        if !s.advanced(d) {
+            // A page of one card keeps the link further from it.
+            let low = v.style(ui.Style { pad: ui.Insets { top: if p.cards.len() == 1 { 16.0 } else { 0.0 }, right: 0.0, bottom: 0.0, left: 0.0 } })
+            v.col("rest", ui.Box { w: looks.pt(inner), style: low }) { mut v => more(mut v, s, d, inner, send) }
+        }
+    }
+}
+fn State.look(s: State, d: frame.Desk, wide: bool) -> Look { Look { c: d.c, landed: s.landed.clone(), menu: s.menu.clone(), wide, ground: d.c.surface, dark: d.dark(), mac: d.mac, tips: .Some(d.over.clone()) } }
+/// A page `w` wide in its scroll, its content at most `most` and `over` further down, where something lies over it.
+fn in_scroll<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, most: f32, over: f32, body: |mut ui.View<M>, f32| -> ()) {
+    v.scroll("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let inner = (w - 56.0).min(most)
+        let pad = v.style(ui.Style { pad: ui.Insets { left: (w - inner) / 2.0, right: 0.0, top: 28.0 + over, bottom: 28.0 } })
+        v.col("form", ui.Box { w: looks.pt(w), gap: 24.0, style: pad }) { mut v => body(mut v, inner) }
+    }
+    v.describe_label(s.title(d))
+}
+
+/// "N more in Advanced settings" under a Regular page.
+fn more<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, most: f32, send: |move Msg| -> M) {
+    let (count, names) = advanced_rest(s.page, d.words)
+    if count == 0 { return }
+    let c = d.c
+    let text = d.words.tv(if names == "" { "settings.mode.moreInAdvanced" } else { "settings.mode.moreInAdvancedIn" }, [("count", .Count(count.to_i64())), ("sections", .Text(names))])
+    let wide = (v.measure_text(text, font_of(looks.REGULAR, 13.0)) + 26.5).min(most)
+    let face = v.style(ui.Style { radius: 6.0, pad: ui.Insets { left: 2.0, right: 2.0, top: 4.0, bottom: 4.0 }, bg: looks.paint(c.bg), hover_bg: looks.paint(c.hover) })
+    v.row("more", ui.Box { w: looks.pt(wide), gap: 8.0, style: face }) { mut v =>
+        v.col("sign", ui.Box { w: .Hug }) { mut v => space(mut v, "low", 3.0); looks.icon(mut v, "icon", looks.ICON_SLIDERS_HORIZONTAL, 14.0, c.accent) }
+        v.col("text", ui.Box { w: .Fill }) { mut v => controls.text_block(mut v, "label", text, c.accent, 13.0, lined(d.mac, 18.85), looks.REGULAR) }
+    }
+    v.describe_label(text)
+    v.on_click(send(.Keep))
+}
+
+/// How many settings of a page only Advanced shows, and the sections that hold them.
+pub fn advanced_rest(page: str, w: words.Words) -> (u64, str) {
+    let (count, names): (u64, Vec<str>) = (0, [])
+    for i in 0..ENTRIES.len() {
+        let e = ENTRIES[i]
+        if e.page != page || e.words == "" || !e.advanced { continue }
+        count += 1
+        if e.section_key != "" { let n = w.t(e.section_key); if !names.contains(n) { names.push(n) } }
+    }
+    (count, w.list(names))
+}
+
+// ---- The bubble ----
+
+fn bubble<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, send: |move Msg| -> M) {
+    let c = d.c
+    let lift = (d.number("bubblesLift", 0.0).max(0.0).min(1.0).to_f32() * d.size.h).min((d.size.h - 92.3).max(0.0))
+    let high = if d.mac { 59.0 } else { 60.3 }
+    let r = ui.Rect { x: d.size.w - 16.0 - 280.0, y: d.size.h - 16.0 - high - lift, w: 280.0, h: high }
+    let at = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, overlay: true, blocks_input: false })
+    v.col("settings.bubble", ui.Box { w: .Fill, h: .Fill, style: at }) { mut v =>
+        let card = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.strong), blocks_input: true, pad: ui.Insets { left: 1.0, top: 1.0, right: 8.0, bottom: 1.0 } })
+        v.row("bubble", ui.Box { w: looks.pt(r.w), h: looks.pt(r.h), align: .Center, style: card }) { mut v =>
+            let inner = v.style(ui.Style { pad: ui.Insets { left: 4.0, right: 0.0, top: 0.0, bottom: 0.0 } })
+            v.row("grip", ui.Box { w: looks.pt(20.0), h: looks.pt(56.0), align: .Center, style: inner }) { mut v => looks.icon(mut v, "icon", looks.ICON_MORE_VERTICAL, 16.0, c.muted) }
+            v.describe_label(d.words.t("bubbles.move"))
+            v.describe_range((d.number("bubblesLift", 0.0) * 100.0).round().to_f32(), 0.0, 100.0, true, true)
+            let (held, high) = (s.grip, d.size.h)
+            let (down, up) = (send(.Grip { held: true }), send(.Grip { held: false }))
+            v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Up)) { move e => match e.kind { .Down { .. } => .Send(down.clone()), .Move => if held { .Send(send(.Lift { by: ((28.0 - e.y) / high).to_f64() })) } else { .Pass }, .Up { .. } => .Send(up.clone()), _ => .Pass } }
+            v.on_key(.Up, ui.Mods {}, send(.Lift { by: 0.05 }))
+            v.on_key(.Down, ui.Mods {}, send(.Lift { by: -0.05 }))
+            let back = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), hover_bg: looks.paint(c.hover), pad: ui.Insets { left: 4.0, right: 8.0, top: 0.0, bottom: 0.0 } })
+            v.row("restore", ui.Box { w: .Fill, h: looks.pt(56.0), gap: 10.0, align: .Center, style: back }) { mut v =>
+                let round = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.tint) })
+                v.row("icon", ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), align: .Center, justify: .Center, style: round }) { mut v => looks.icon(mut v, "gear", looks.ICON_SETTINGS, 16.0, c.accent) }
+                v.col("copy", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    controls.text_line(mut v, "title", d.words.t("settingsPage.settings"), c.ink, 13.0, lined(d.mac, 19.5), looks.SEMIBOLD)
+                    controls.text_line(mut v, "where", s.location(d), c.muted, 12.0, lined(d.mac, 16.8), looks.REGULAR, .Fill)
+                }
+            }
+            v.describe_label(d.words.t("settingsPage.restore"))
+            v.on_click(send(.Restore))
+            controls.icon_button(mut v, c, "close", looks.ICON_X, d.words.t("settingsPage.close"), .Sm, send(.Discard), controls.State { ground: .Some(c.surface) })
+        }
+    }
+}
+
+// ---- A narrow window ----
+
+/// The pages as a list over the page, where there is no room for one beside it.
+fn narrow_head<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, send: |move Msg| -> M) {
+    let c = d.c
+    let tier = s.tier(d)
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 0.0 } })
+    let advanced = d.words.t("settings.mode.showAdvanced")
+    v.row("header", ui.Box { w: looks.pt(w), h: looks.pt(52.0), gap: 12.0, align: .Center, style: pad }) { mut v =>
+        let node = v.scope_id().child("go")
+        let face = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), hover_bg: looks.paint(c.hover), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets { left: 11.0, right: 11.0, top: 0.0, bottom: 0.0 } })
+        v.row("go", ui.Box { w: .Hug, h: looks.pt(35.5), gap: 7.0, align: .Center, style: face }) { mut v =>
+            controls.text_line(mut v, "label", s.title(d), c.ink, 13.0, lined(d.mac, 19.5), looks.REGULAR)
+            looks.icon(mut v, "icon", looks.ICON_CHEVRON_DOWN, 14.0, c.ink)
+        }
+        v.describe_label("${d.words.t("settingsPage.settings")}: ${s.title(d)}")
+        v.on_click(send(.Open { id: "nav.page", node }))
+        v.row("mode", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            controls.text_line(mut v, "label", advanced, c.ink, 13.0, lined(d.mac, 19.5), looks.REGULAR)
+            controls.switch(mut v, c, "advanced", advanced, tier, send(.Advanced { on: !tier }), controls.State { ground: .Some(c.bg) })
+        }
+        v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+            if d.stand != .Own { head_button(mut v, c, "minimize", looks.ICON_MINUS, d.words.t("settingsPage.minimize"), send(.Minimize)) }
+            head_button(mut v, c, "close", looks.ICON_X, d.words.t("common.close"), send(.Close))
+        }
+    }
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.rect("header.rule", ui.Box { w: .Fill, h: looks.pt(1.0), style: line })
+    search_box(mut v, s, d, w, send, 12.0)
+}

@@ -67,6 +67,7 @@ mod export_folder;
 mod records;
 mod native_lease;
 mod github;
+mod interface;
 // graph/imap/oauth2 all live in mailvault_core (shared with src-daemon) and
 // src-tauri no longer references any of them: OAuth2Manager is constructed
 // once in the daemon's DaemonState (Task 5.7), and the Phase 3 remainder's
@@ -160,6 +161,8 @@ fn main() {
     startup::set_portable_webview_data_dir();
 
     startup::hand_over_to_daemon_if_launcher();
+
+    interface::hand_over_to_blood();
 
     startup::install_panic_hook();
 
@@ -270,6 +273,8 @@ fn main() {
     let app = builder
         .invoke_handler(tauri::generate_handler![
             app_icon::set_app_icon,
+            interface::interface_state,
+            interface::interface_choose,
             menu::apply_menu_labels,
             menu::set_menu_bar_visible,
             menu::quit_app,

@@ -1,0 +1,40 @@
+/// Against what MailVault's customPalette.js gives for the same colors.
+namespace looks
+
+priv fn list_of(of: [u32]) -> str { let out: Vec<str> = []; for rgb in of { out.push(hex(rgb)) }; std.text.join(out, " ") }
+
+test "three colors give today's sixteen, and today's warnings" {
+    for (seed, dark, want, warns) in [
+        ([0x161616u32, 0xe9e9e6, 0x8c8c84], true, "#161616 #1e1e1e #2c2c2c #383838 #6f6f6e #191919 #e9e9e6 #a8a8a6 #8c8c84 #8c8c84 #70706a #65655f #323230 #cececb #363636 #2a2a2a", "")
+        ([0xf2f2f0u32, 0x202020, 0x6b6b66], false, "#f2f2f0 #fbfbfb #ececec #dfdfdf #8e8e8e #fbfbfb #202020 #5f5f5f #6b6b66 #6b6b66 #6b6b66 #60605c #e4e4e3 #3d3d3d #e3e3e3 #eeeeee", "")
+        ([0x0b1020u32, 0xffeecc, 0x10b981], true, "#0b1020 #151927 #252833 #33353c #736e69 #0f1323 #ffeecc #ada392 #10b981 #10b981 #0c855d #0b7854 #143637 #dcd2b6 #31333b #232631", "vault")
+        ([0xffffffu32, 0x333333, 0x1d4ed8], false, "#ffffff #ffffff #f1f1f1 #e4e4e4 #909090 #ffffff #333333 #626262 #1d4ed8 #1d4ed8 #1d4ed8 #1a46c2 #dbe3f9 #4c4d51 #e9e9e9 #f3f3f3", "server")
+        ([0xfafafau32, 0x999999, 0xffee00], true, "#fafafa #fefefe #f7f7f7 #f1f1f1 #999999 #fefefe #999999 #999999 #998f00 #999999 #7a7200 #6e6700 #fefbd5 #999999 #f3f3f3 #f8f8f8", "text,muted")
+        ([0x222222u32, 0xeeeeee, 0xff3366], false, "#222222 #2a2a2a #383838 #434343 #787878 #252525 #eeeeee #b6b6b6 #ff3366 #fc517c #d62b56 #c1274d #502c35 #d6d1d2 #424242 #363636", "")
+    ] {
+        let t = derived(seed)
+        assert list_of(t) == want
+        assert std.text.join(warnings(t, dark), ",") == warns
+    }
+    for (a, b, d) in [(0x10b981u32, 0x12c088u32, 1.927518f64), (0x3b82f6, 0x8c8c84, 33.030260), (0xff0000, 0x0000ff, 52.881368)] { assert (apart(a, b) - d).abs() < 0.00001 }
+}
+test "pasted colors are read by name, as the three, or all in order" {
+    let o = first_own(true)
+    assert !o.paste("bad facade #12 nothing") && !o.paste("")
+    assert o.paste("#111 #eeeeee, 0a0b0c") && list_of(o.seed) == "#111111 #eeeeee #0a0b0c"
+    assert o.paste("--mail-bg: #222;\n  surface-hover = 333333") && o.seed[0] == 0x222222 && o.over[2] == .Some(0x333333) && o.over[1] is .None
+    let all = hex_list(o.tokens())
+    let same = first_own(true)
+    assert same.paste(all) && hex_list(same.tokens()) == all
+    assert o.paste("#111111 #222222 #333333 #444444") && o.over[3] == .Some(0x444444) && o.seed[0] == 0x222222
+}
+test "the person's colors are stored as today, and a damaged file gives the first ones" {
+    let o = first_own(false)
+    o.set_seed(2, 0x123456)
+    o.set_token(0, 0xfafafa)
+    let back = read_own(std.json.Value.parse("{\"light\":${o.json()},\"dark\":{\"seed\":{\"bg\":\"no\"},\"over\":{\"junk\":\"#111111\"}}}") ?? .Null, false)
+    assert back.json() == "{\"seed\":{\"bg\":\"#fafafa\",\"text\":\"#202020\",\"accent\":\"#123456\"},\"over\":{\"bg\":\"#fafafa\"}}"
+    assert read_own(.Null, true).json() == first_own(true).json()
+    let c = own_of(colors(6, true)).colors(true)
+    assert c.bg == colors(6, true).bg && c.ring == colors(6, true).ring && c.local == colors(8, true).local
+}

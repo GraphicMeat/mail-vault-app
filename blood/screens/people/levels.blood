@@ -1,0 +1,28 @@
+/// The chart's colours per palette, from MailVault's insights-charts.css.
+namespace people
+
+/// Zero, levels 1 to 4, and the text on a bubble.
+pub struct Levels { pub zero: u32, pub one: u32, pub two: u32, pub three: u32, pub four: u32, pub on: u32 }
+
+pub fn levels(c: looks.Colors) -> Levels {
+    // The accent tells which palette is on; light and dark accents all differ.
+    if c.accent == 0xa5b4fc { return Levels { zero: 0x252534, one: 0x343369, two: 0x5350a0, three: 0x7670d4, four: 0xaaa4ff, on: 0x15151f } }
+    if c.accent == 0x4338ca { return Levels { zero: 0xe5e5ee, one: 0xd3d1f4, two: 0xaba6e9, three: 0x7a70cd, four: 0x5045a4, on: 0xffffff } }
+    if c.accent == 0xcebefa { return Levels { zero: 0x2b2b2e, one: 0x343369, two: 0x5350a0, three: 0x7670d4, four: 0xaaa4ff, on: 0x15151f } }
+    if c.accent == 0x5a4597 { return Levels { zero: 0xe7e7ea, one: 0xd3d1f4, two: 0xaba6e9, three: 0x7a70cd, four: 0x5045a4, on: 0xffffff } }
+    if c.accent == 0x86dfe9 { return Levels { zero: 0x1d2c30, one: 0x14444d, two: 0x1c6c7a, three: 0x2fa0b2, four: 0x86dfe9, on: 0x0a1517 } }
+    if c.accent == 0x08596b { return Levels { zero: 0xe4e6dc, one: 0xcde6ec, two: 0x8fc9d6, three: 0x26798c, four: 0x0b5f72, on: 0xffffff } }
+    if c.accent == 0xe2e2e2 { return Levels { zero: 0x292929, one: 0x3e3e3e, two: 0x666666, three: 0x9c9c9c, four: 0xe2e2e2, on: 0x111111 } }
+    if c.accent == 0x3a3a3a { return Levels { zero: 0xededed, one: 0xdcdcdc, two: 0xb1b1b1, three: 0x737373, four: 0x3d3d3d, on: 0xffffff } }
+    if c.accent == 0xc5cdd8 { return Levels { zero: 0x272b31, one: 0x383d44, two: 0x5a6068, three: 0x898f99, four: 0xc5cdd8, on: 0x101317 } }
+    if c.accent == 0x465260 { return Levels { zero: 0xeaeced, one: 0xdbdee2, two: 0xb3b9bf, three: 0x79828c, four: 0x465260, on: 0xffffff } }
+    if c.accent == 0xd6cbbb { return Levels { zero: 0x2b2927, one: 0x3e3b36, two: 0x635e57, three: 0x958d82, four: 0xd6cbbb, on: 0x141311 } }
+    if c.accent == 0x5d5143 { return Levels { zero: 0xebeae7, one: 0xdfdcd7, two: 0xbcb7b0, three: 0x8a8176, four: 0x5d5143, on: 0xffffff } }
+    if c.accent == 0xcdd4bf { return Levels { zero: 0x292c28, one: 0x3b3f38, two: 0x5f6359, three: 0x8f9485, four: 0xcdd4bf, on: 0x121411 } }
+    if c.accent == 0x4f5741 { return Levels { zero: 0xebece9, one: 0xdddfd9, two: 0xb7bbb0, three: 0x7f8575, four: 0x4f5741, on: 0xffffff } }
+    if c.accent == 0xdfc4b8 { return Levels { zero: 0x2d2928, one: 0x423936, two: 0x685b56, three: 0x9c8981, four: 0xdfc4b8, on: 0x151312 } }
+    if c.accent == 0x764f42 { return Levels { zero: 0xeceae9, one: 0xe4dcd9, two: 0xc6b6b0, three: 0x9a7f76, four: 0x734f42, on: 0xffffff } }
+    if c.accent == 0x76b9ff { return Levels { zero: 0x192c44, one: 0x20405e, two: 0x2d618d, three: 0x488dcc, four: 0xacdaff, on: 0x0b1525 } }
+    if c.accent == 0x0064c8 { return Levels { zero: 0xedf5ff, one: 0xd9edff, two: 0x9ccdfb, three: 0x4a93da, four: 0x0956a9, on: 0xffffff } }
+    if c.ink > 0x808080 { Levels { zero: 0x192c44, one: 0x20405e, two: 0x2d618d, three: 0x488dcc, four: 0xacdaff, on: 0x0b1525 } } else { Levels { zero: 0xedf5ff, one: 0xd9edff, two: 0x9ccdfb, three: 0x4a93da, four: 0x0956a9, on: 0xffffff } }
+}

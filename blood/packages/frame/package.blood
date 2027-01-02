@@ -1,0 +1,17 @@
+/// What MailVault's screens share, and the only way they reach the daemon, the window and each other.
+Package {
+    name: "frame"
+    version: "0.1.0"
+    caps: [.Clock, .Env, .Fs, .Net, .Process]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "looks", source: .Path { path: "../looks" } }
+        Dep { name: "motions", source: .Path { path: "../motions" } }
+        Dep { name: "controls", source: .Path { path: "../controls" } }
+        Dep { name: "layers", source: .Path { path: "../layers" } }
+        Dep { name: "words", source: .Path { path: "../words" }, caps: [.Env, .Fs, .Process] }
+        Dep { name: "privacy", source: .Path { path: "../privacy" } }
+        Dep { name: "client", source: .Path { path: "../client" }, caps: [.Clock, .Fs, .Net] }
+    ]
+}

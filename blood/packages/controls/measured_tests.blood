@@ -1,0 +1,219 @@
+/// Each part against the same one in the shipped app, as Chromium measured it (`measure/today.json`).
+namespace controls
+
+priv struct Shot { g: Gallery, keys: [str; 97] }
+priv fn shot_draw(s: Shot, mut v: ui.View<Did>) {
+    v.col("root", ui.Box { w: looks.pt(900.0), gap: 8.0 }) { mut v =>
+        for key in s.keys { assert s.g.draw(mut v, key) }
+    }
+}
+
+priv struct Look { dark: bool, palette: u64, name: str }
+priv const LOOKS: [Look; 4] = [
+    Look { dark: false, palette: 8, name: "blue-light" }, Look { dark: true, palette: 8, name: "blue-dark" }
+    Look { dark: false, palette: 6, name: "sage-light" }, Look { dark: true, palette: 6, name: "sage-dark" }
+]
+
+priv fn num(v: std.json.Value, key: str) -> Option<f32> {
+    let .Some(n) = v.get_view(key) else { return .None }
+    let .Some(x) = n.as_f64() else { return .None }
+    .Some(x.to_f32())
+}
+priv fn word(v: std.json.Value, at: str, key: str) -> Option<str> {
+    let .Some(o) = v.get_view(at) else { return .None }
+    let .Some(n) = o.get_view(key) else { return .None }
+    n.as_str()
+}
+
+/// "112b50@0.25", "112b50" or "none", over `below` as the browser mixes it.
+priv fn tone(text: str, below: u32) -> Tone {
+    if text == "none" { return NONE }
+    let parts = std.text.split(text, "@")
+    let rgb: u32 = 0
+    for i in 0..parts[0].len() { let b = parts[0].byte(i); rgb = rgb * 16 + (if b >= 97 { b - 87 } else { b - 48 }).to_u32() }
+    Tone { rgb, below, part: if parts.len() > 1 { ((std.num.parse_f64(parts[1]) catch { _ => { 0.0 } }) * 100.0).round().to_u32() } else { 100 } }
+}
+priv fn same(a: Option<ui.Color>, b: Option<ui.Color>) -> bool {
+    let bare = ui.Color.clear()
+    let x = if a is .Some(c) { c } else { bare }
+    let y = if b is .Some(c) { c } else { bare }
+    if x.a < 0.001 && y.a < 0.001 { return true }
+    // One step of 255 off is the browser's rounding.
+    for (p, q) in [(x.r, y.r), (x.g, y.g), (x.b, y.b)] { if (step(p) - step(q)).abs() > 1.01 { return false } }
+    (x.a - y.a).abs() < 0.004
+}
+/// Blood keeps light; this is its place from 0 to 255 as colors are written.
+priv fn step(light: f32) -> f32 { 255.0 * if light <= 0.0031308 { light * 12.92 } else { 1.055 * std.f32.pow(light, 1.0 / 2.4) - 0.055 } }
+
+/// The nodes that carry the look of the part or piece `id`: itself, its face, its words.
+priv fn node(w: ui.Scene<Did>, id: ui.Id) -> Option<u64> { if w.slab.shown.find(id) is .Some(i) { .Some(i) } else { .None } }
+/// The node at `path` from `from`: names with / between, `name#3` for the third of a list.
+priv fn walk(w: ui.Scene<Did>, from: ui.Id, path: str) -> Option<u64> {
+    let id = from
+    for step in std.text.split(path, "/") {
+        let parts = std.text.split(step, "#")
+        if step != "" { id = id.child(parts[0]) }
+        if parts.len() > 1 { id = id.index((parts[1].byte(0) - 48).to_u64()) }
+    }
+    node(w, id)
+}
+/// The same, wherever in a part it is.
+priv fn find(w: ui.Scene<Did>, from: ui.Id, path: str) -> Option<u64> {
+    for way in ["", "part/", "part/face/", "part/face/text/", "part/way/", "part/line/", "part/line/box/", "part/card/face/", "it/part/", "it/part/face/", "face/", "face/text/", "way/", "bar/", "copy/", "label/", "copy/label/", "copy/help/", "it/copy/label/", "it/copy/help/", "it/top/help/", "top/", "box/", "line/", "line/box/", "card/face/", "it/", "it/face/", "it/way/", "it/way/open/", "it/copy/", "it/heading/", "it/top/"] {
+        if walk(w, from, "$way$path") is .Some(i) { return .Some(i) }
+    }
+    .None
+}
+/// Where the gallery has a piece that the measures call by another name.
+priv const PLACES: [(str, str, str); 26] = [
+    ("number_field", "number_field", "digits"), ("number_field.step", "number_field", "steps/step"), ("number_field.step/icon", "number_field", "steps/step/icon")
+    ("segmented/on", "segmented", "item#1"), ("segmented/off", "segmented", "item#0"), ("segmented/disabled", "segmented", "item#2"), ("segmented.on", "segmented", "item#1"), ("segmented.off", "segmented", "item#0")
+    ("tabs/on", "tabs", "item#0"), ("tabs/off", "tabs", "item#1"), ("tabs.on", "tabs", "item#0"), ("tabs.off", "tabs", "item#1")
+    ("choice_cards/on", "choice_cards", "item#0"), ("choice_cards/off", "choice_cards", "item#1"), ("choice_card.on", "choice_cards", "item#0"), ("choice_card.off", "choice_cards", "item#1")
+    ("choice_card.on/label", "choice_cards", "item#0/part/card/face/label"), ("choice_card.on/icon", "choice_cards", "item#0/part/card/face/label/icon"), ("choice_card.off/label", "choice_cards", "item#1/part/card/face/label")
+    ("chips/chip", "chips", "line#0/chip#0"), ("chips/remove", "chips", "line#0/chip#0/remove"), ("chips/field", "chips", "line#0/field"), ("slider.knob", "slider", "way/reach/knob"), ("slider/knob", "slider", "way/reach/knob")
+    ("checkbox.label/box", "checkbox.label", "part/line/box"), ("section.editor/heading", "section.editor", "it/top/heading")
+]
+/// Parts that hold others: the words in them are measured one by one.
+priv const HOLDS: [str; 15] = ["setting_row.plain/copy", "setting_row.help/copy", "setting_row.choice/copy", "setting_row.plain", "setting_row.help", "setting_row.choice", "setting_row.switch", "section", "section.editor", "segmented", "tabs", "choice_cards", "choice_card.on", "choice_card.off", "search_field"]
+/// Without a node of their own: on a canvas, not to be seen, or the text of a field, which the next test measures.
+priv const CANVAS: [str; 7] = ["progress_ring.known/track", "progress_ring.known/arc", "progress_ring.unknown/arc", "choice_card.off/icon", "checkbox.off/icon", "search_field/text", "combo_box/text"]
+
+priv fn place(w: ui.Scene<Did>, key: str) -> Option<u64> {
+    let names = std.text.split(key, "/")
+    let (part, path) = (names[0].clone(), if names.len() > 1 { names[1].clone() } else { "" })
+    for (name, p, way) in PLACES { if name == key { part = p.clone(); path = way.clone() } }
+    let root = ui.key("root").child(part)
+    if path != "" { return find(w, root, path) }
+    if part != "number_field" && walk(w, root, "it") is .Some(i) { return .Some(i) }
+    node(w, root)
+}
+
+/// Of a hundred.
+priv fn opacity(seen: std.json.Value) -> u32 {
+    let .Some(r) = seen.get_view("rest") else { return 100 }
+    if num(r, "opacity") is .Some(x) { (x * 100.0).round().to_u32() } else { 100 }
+}
+
+/// What is wrong with `key`, empty if nothing is.
+priv fn faults(w: ui.Scene<Did>, c: looks.Colors, key: str, box: std.json.Value, seen: std.json.Value, clear: u32) -> str {
+    let out = ""
+    let names = std.text.split(key, "/")
+    let .Some(at) = place(w, key) else { return "$key is not there\n" }
+    let .Some(outer) = place(w, names[0]) else { return "${names[0]} is not there\n" }
+    let me = w.slab.shown.id[at]
+    let skin = if walk(w, me, "face") is .Some(i) { i } else if walk(w, me, "part/face") is .Some(i) { i } else if key != "checkbox.label" && walk(w, me, "part/line/box") is .Some(i) { i } else if walk(w, me, "part/card/face") is .Some(i) { i } else { at }
+    let holds = false
+    for name in HOLDS { if name == key { holds = true } }
+    let text: Option<u64> = if holds { .None } else if walk(w, me, "words") is .Some(i) { .Some(i) } else if find(w, me, "label") is .Some(i) { .Some(i) } else { .Some(skin) }
+    // Of words in a line Chromium gives the box of the letters, not of the line.
+    let flowing = key == "link" || key == "setting_row.choice/label"
+    let r = w.slab.shown.presented[at]
+    let o = w.slab.shown.presented[outer]
+    for (name, x) in [("w", r.w), ("h", r.h), ("x", r.x - o.x), ("y", r.y - o.y)] {
+        let .Some(want) = num(box, name) else { continue }
+        // A width that isn't whole is that of words in the app's own face: `samples/controls` compares those.
+        if (name == "w" || name == "x") && (want != want.round() || std.text.starts_with(key, "button.") || key == "badge.rail") { continue }
+        if flowing { continue }
+        if (x - want).abs() > 1.0 { out.push("$key: $name is $x, today $want\n") }
+    }
+    let st = w.slab.shown.style[skin]
+    if num(box, "corner") is .Some(want) {
+        let most = r.h / 2.0
+        let has = if st.corners is .Circle | .Capsule { most } else { st.radius.min(most) }
+        // The chosen card's second line lies outside, and so does its corner.
+        let out_by: f32 = if key == "choice_cards/on" || key == "choice_card.on" { 1.0 } else { 0.0 }
+        if (has - (want + out_by).min(most)).abs() > 0.5 { out.push("$key: corner is $has, today $want\n") }
+    }
+    // What the app draws as a shadow inside the edge is an edge here.
+    let inner = if word(seen, "rest", "shadow") is .Some(x) { std.text.ends_with(x, "inset") } else { false }
+    let outside = if word(seen, "rest", "shadow") is .Some(x) { std.text.starts_with(key, "choice_card") } else { false }
+    let edged = if walk(w, me, "part/rim") is .Some(i) { w.slab.shown.style[i] } else { st }
+    if num(box, "edge") is .Some(line) { let want = if inner || outside { line + 1.0 } else { line }; if edged.border_w != want { out.push("$key: edge is ${edged.border_w}, today $want\n") } }
+    let rest = seen.get_view("rest")
+    let pressed = word(seen, "press", "filter") is .Some(_)
+    for (name, a, over, down, at_focus) in [
+        ("bg", st.bg, st.hover_bg, st.pressed_bg, false), ("edge", st.border, st.hover_border, st.pressed_border, true)
+    ] {
+        let .Some(hex) = word(seen, "rest", name) else { continue }
+        // An edge lies on the part's own ground, the part on the window's.
+        let own = tone(word(seen, "rest", "bg") ?? "none", c.bg)
+        let below = if name == "edge" && own != NONE { own.rgb_of() } else { c.bg }
+        let still = tone(hex, below).faded(c.bg, clear)
+        if !same(a, still.paint()) { out.push("$key: $name isn't $hex\n") }
+        let hover = if word(seen, "hover", name) is .Some(x) { tone(x, below) } else { still }
+        if seen.get_view("hover") is .Some(_) && !same(over, hover.paint()) { out.push("$key: $name under the pointer is wrong\n") }
+        let press = if word(seen, "press", name) is .Some(x) { tone(x, below) } else { hover }
+        if pressed && !same(down, press.pressed()) { out.push("$key: pressed $name is wrong\n") }
+        // Blood tells a box nothing of the keyboard inside it; the text area takes none yet.
+        // A field that fills its place shows it on the node that is typed in, as the last test sees.
+        let deaf = key == "chips" || key == "text_area.form" || std.text.starts_with(key, "field.")
+        if at_focus && !deaf && word(seen, "focus", name) is .Some(x) && !same(down, tone(x, below).paint()) { out.push("$key: $name with the keyboard is wrong\n") }
+    }
+    if text is .Some(i) {
+        let t = w.slab.shown.style[i]
+        // The app's box says the size its words would have; what has no words has none.
+        if t.font.size_pt > 0.0 && !(t.font.face == looks.ICON) {
+            if num(box, "size") is .Some(want) { if t.font.size_pt != want { out.push("$key: type is ${t.font.size_pt}, today $want\n") } }
+            // One line has the height of its node, a block says it itself, a field centers its line.
+            let line = if t.font.line_height > 0.0 { t.font.line_height } else { w.slab.shown.presented[i].h }
+            if num(box, "line") is .Some(want) && !flowing && !(w.slab.v.decl.kind[i] is .Button) { if (line - want).abs() > 0.1 { out.push("$key: line is $line, today $want\n") } }
+            if num(box, "weight") is .Some(want) {
+                let face = if want >= 600.0 { looks.SEMIBOLD } else if want >= 500.0 { looks.MEDIUM } else { looks.REGULAR }
+                if t.font.face != face { out.push("$key: face is ${t.font.face}, today weighs $want\n") }
+            }
+        }
+        if word(seen, "rest", "ink") is .Some(hex) {
+            let quiet = std.text.ends_with(names[0], ".hint") || key == "chips/field"
+            if t.font.size_pt > 0.0 && !quiet && !same(t.color, tone(hex, c.bg).faded(c.bg, clear).paint()) { out.push("$key: ink isn't $hex\n") }
+            if word(seen, "hover", "ink") is .Some(x) && !(t.color is .None) && !same(t.hover_color, tone(x, c.bg).paint()) { out.push("$key: ink under the pointer isn't $x\n") }
+            if pressed && !(t.color is .None) && word(seen, "press", "ink") is .Some(x) && !same(t.pressed_color, tone(x, c.bg).pressed()) { out.push("$key: pressed ink isn't $x\n") }
+        }
+    }
+    out
+}
+
+test "every part has today's box, corner, edge, type and colors, in Blue and Sage, light and dark" {
+    provide { std.sys.Host } {
+        let today = std.json.Value.parse(std.sys.Fs.read_text("packages/controls/measure/today.json")?)?
+        let .Some(parts) = today.get_view("parts") else { assert false; return }
+        let .Some(looked) = today.get_view("looks") else { assert false; return }
+        let wrong = ""
+        for l in LOOKS {
+            let .Some(colors) = looked.get_view(l.name) else { assert false; return }
+            let app = Shot { g: Gallery { dark: l.dark, palette: l.palette }, keys: ALL }
+            let w = ui.Scene.open<Did>(1024, 1000.0, 12000.0)
+            w.prefer(.Instant)
+            let sh = ui.Window.headless(if l.dark { .Dark } else { .Light })
+            let _ = w.step_with(app, mut sh, ui.OutlineText {}, shot_draw)
+            let .Object { keys, .. } = parts else { assert false; return }
+            for i in 0..keys.len() {
+                let key = keys.get(i).clone()
+                let skip = false
+                for k in CANVAS { if key == k { skip = true } }
+                if skip { continue }
+                let .Some(box) = parts.get_view(key) else { continue }
+                let .Some(seen) = colors.get_view(key) else { continue }
+                let clear = opacity(seen)
+                let whole = std.text.split(key, "/")[0]
+                if whole != key && colors.get_view(whole) is .Some(o) { clear = clear * opacity(o) / 100 }
+                wrong.push(faults(w, looks.colors(l.palette, l.dark), key, box, seen, clear))
+            }
+        }
+        if wrong != "" { std.sys.Stdio.eprintln(wrong) }
+        assert wrong == ""
+    }
+}
+
+test "the text of a field starts where today's does" {
+    let w = ui.Scene.open<Did>(1024, 1000.0, 12000.0)
+    w.prefer(.Instant)
+    let sh = ui.Window.headless(.Light)
+    let _ = w.step_with(Shot { g: Gallery {}, keys: ALL }, mut sh, ui.OutlineText {}, shot_draw)
+    for (key, x) in [("field.settings", 17.0f32), ("field.form", 13.0), ("field.row", 11.0), ("field.editor", 11.0), ("search_field", 32.0), ("combo_box", 9.0)] {
+        let .Some(i) = place(w, key) else { assert false; return }
+        // What is typed in may begin elsewhere than its box.
+        let field = for way in ["it", "words/it"] { if walk(w, w.slab.shown.id[i], way) is .Some(f) { break f } } else { i }
+        assert w.slab.shown.presented[field].x + w.slab.shown.style[field].pad.left - w.slab.shown.presented[i].x == x
+    }
+}

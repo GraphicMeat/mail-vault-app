@@ -1,0 +1,106 @@
+namespace compose
+
+fn asked(sendanyway: bool = false) -> Question { Question { words: plain("one"), draft: "d1", revision: 3, body: "one", anyway: sendanyway } }
+fn answer(c: Check, rest: str, version: u64 = 5) -> Result<str, client.CallError> { .Ok("{\"requestId\":\"${c.asked}\",\"settingsVersion\":$version,\"draftId\":\"d1\",\"revision\":3,$rest}") }
+
+test "version first, then the check, then a verdict" {
+    for (rest, want) in [
+        ("\"kind\":\"ready\",\"route\":{\"delay\":null}", Verdict.Ready { delay: .None })
+        ("\"kind\":\"ready\",\"route\":{\"delay\":120}", .Ready { delay: .Some(120) })
+        ("\"kind\":\"ready\",\"route\":{\"draft\":{\"localTime\":\"2026-10-01T08:00\",\"tz\":\"Europe/Vilnius\"}}", .ReadyAt { local: "2026-10-01T08:00", tz: "Europe/Vilnius" })
+        ("\"kind\":\"confirm_attachment\"", .Attachment), ("\"kind\":\"confirm_size\",\"limitBytes\":1000", .Size { limit: 1000 })
+        ("\"kind\":\"invalid\",\"key\":\"compose.invalidRecipient\",\"args\":{\"address\":\"x\"}", .Invalid { key: "compose.invalidRecipient", address: "x" })
+    ] {
+        let c = Check { no: 2 }; let out: Vec<Out> = []
+        c.start(asked(), mut out); c.start(asked(), mut out)
+        assert out.len() == 1
+        out = []
+        assert c.heard("version", .Ok("{\"version\":5}"), mut out) is .None && out.len() == 1
+        let got = c.heard(c.asked.clone(), answer(c, rest), mut out)
+        assert (if got is .Some(.Ok(it)) { it == want } else { false }) && !c.busy()
+    }
+}
+
+test "an answer that isn't ours, or that nobody knows, is no answer" {
+    let other: Vec<Result<str, client.CallError>> = [.Ok("null"), .Ok("{\"kind\":\"ready\",\"route\":{\"delay\":null}}"), .Err(.Lost), .Err(.TimedOut { secs: 30 }), .Err(.Unavailable { why: .Closed })]
+    for told in other {
+        let c = Check { no: 2 }; let out: Vec<Out> = []
+        c.start(asked(), mut out); let _ = c.heard("version", .Ok("{\"version\":5}"), mut out)
+        assert c.heard(c.asked.clone(), told, mut out) is .Some(.Err(_)) && !c.busy()
+    }
+    for rest in ["\"kind\":\"ready\",\"route\":{\"delay\":30}", "\"kind\":\"ready\",\"route\":{}", "\"kind\":\"ready\",\"route\":{\"draft\":{\"localTime\":\"soon\",\"tz\":\"x\"}}", "\"kind\":\"well\""] {
+        let c = Check { no: 2 }; let out: Vec<Out> = []
+        c.start(asked(), mut out); let _ = c.heard("version", .Ok("{\"version\":5}"), mut out)
+        assert c.heard(c.asked.clone(), answer(c, rest), mut out) == .Some(.Err(NOT_PREPARED))
+    }
+}
+
+test "changed settings: asked again twice; an edit drops the question, and its late answer" {
+    let c = Check { no: 2 }; let out: Vec<Out> = []
+    c.start(asked(), mut out)
+    for i in 0..3u64 {
+        let _ = c.heard("version", .Ok("{\"version\":5}"), mut out)
+        let got = c.heard(c.asked.clone(), .Err(.Refused { code: 1, message: "errors.settingsConflict" }), mut out)
+        assert (got is .None) == (i < 2)
+    }
+    c.start(asked(), mut out); let _ = c.heard("version", .Ok("{\"version\":5}"), mut out)
+    let old = c.asked.clone()
+    c.drop(); c.start(asked(), mut out); let _ = c.heard("version", .Ok("{\"version\":5}"), mut out)
+    assert c.heard(old, answer(c, "\"kind\":\"ready\",\"route\":{\"delay\":null}"), mut out) is .None && c.busy()
+}
+
+// ---- Send at ----
+
+struct Desk2 { l: Later = Later { no: 1 }, p: Post = Post {}, out: Vec<Out> = [], news: Vec<LaterNews> = [] }
+fn Desk2.click(mut x: Desk2, subject: str = "Hi") { x.l.start(mail_of(subject), "2026-10-01T08:00", "UTC", 1_790_841_600_000, "", "", [], mut x.out) }
+fn Desk2.run(mut x: Desk2, cut: str = "", how: client.CallError = .Lost, done: bool = false) {
+    let lost = false
+    for _round in 0..20u64 {
+        let orders = std.mem.replace(mut x.out, [])
+        for o in move orders {
+            if move o is .Call { tag, method, params } {
+                let told: Result<str, client.CallError> = .Err(how.clone())
+                if method.name() == cut && !lost { lost = true; if done { let _ = x.p.do(method.name(), params) } } else { told = x.p.do(method.name(), params) }
+                if x.l.heard(tag[8..tag.len()], told, mut x.out) is .Some(n) { x.news.push(n) }
+            }
+        }
+        if x.out.is_empty() { x.l.due("lookagain", mut x.out) }
+        if x.out.is_empty() { return }
+    }
+}
+fn Desk2.live(x: Desk2) -> u64 { let n: u64 = 0; for r in x.p.rows { if r.status == "queued" { n += 1 } }; n }
+
+test "a set time: one row, whatever is lost, and however often the person clicks" {
+    for (how, done, want) in [(client.CallError.Lost, true, LaterNews.Done), (.TimedOut { secs: 1 }, true, .Done), (.Unreadable, true, .Done), (.Lost, false, .Trouble { key: "errors.daemonUnavailable" }), (.Unavailable { why: .Closed }, false, .Trouble { key: "errors.daemonUnavailable" })] {
+        let x = Desk2 {}; x.click(); x.run("scheduled.create", how, done)
+        assert x.news.len() == 1 && x.news[0] == want && x.live() == (if done { 1 } else { 0 })
+        if !done { x.click(); x.run(); assert x.live() == 1 }
+    }
+}
+
+test "the list is lost as well: the next click looks first and writes over what it finds" {
+    let x = Desk2 {}; x.click()
+    for o in move std.mem.replace(mut x.out, []) { if move o is .Call { params, .. } { let _ = x.p.do("scheduled.create", params) } }
+    let _ = x.l.heard("write", .Err(.Lost), mut x.out)
+    for _i in 0..4u64 { x.out = []; if x.l.heard("look", .Err(.Lost), mut x.out) is .Some(n) { x.news.push(n) }; x.l.due("lookagain", mut x.out) }
+    assert x.news == [.Trouble { key: "errors.daemonUnavailable" }]
+    x.out = []; x.click(); x.run()
+    assert x.live() == 1 && x.news[x.news.len() - 1] == .Done
+}
+
+test "the answer never comes: the list decides, a late answer changes nothing" {
+    let x = Desk2 {}; x.click()
+    for o in move std.mem.replace(mut x.out, []) { if move o is .Call { params, .. } { let _ = x.p.do("scheduled.create", params) } }
+    x.l.due("quiet", mut x.out); x.run()
+    assert x.news == [.Done]
+    assert x.l.heard("write", .Ok("{\"id\":\"r0\"}"), mut x.out) is .None
+}
+
+test "an edit moved to another account: the old row goes first, and is checked" {
+    let x = Desk2 {}; x.p.rows.push(Row { id: "r0", subject: "Hi", time: "2026-10-01T07:00", status: "sent" })
+    x.l.start(mail_of(), "2026-10-01T08:00", "UTC", 0, "r0", "a2", ["r0"], mut x.out); x.run()
+    assert x.news.len() == 1 && x.news[0] is .Trouble { .. } && x.live() == 0
+    let y = Desk2 {}; y.p.rows.push(Row { id: "r0", subject: "Hi", time: "2026-10-01T07:00", status: "queued" })
+    y.l.start(mail_of(), "2026-10-01T08:00", "UTC", 0, "r0", "a2", ["r0"], mut y.out); y.run()
+    assert y.news == [.Done] && y.live() == 1 && y.p.rows[0].status == "cancelled"
+}

@@ -14,6 +14,7 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - Daemon: `src-daemon/` sidecar process does the real work (sync, storage, indexing, backup); shared testable logic in `src-core/`.
 - Tauri shell: `src-tauri/src/` for windowing, platform integration, and forwarding to the daemon.
 - Local storage: Maildir-style `.eml` files plus JSON caches and keychain-backed credentials.
+- Second Mac interface (experimental): `blood/`, in the Blood language, chosen in Settings; read `architecture/blood.md` first. After a change in `src/i18n/locales`, run `npm run blood:words`.
 - Website: static pages and website API under `website/`, separate from the desktop runtime.
 
 ## Architecture Rule: App Is a Shell

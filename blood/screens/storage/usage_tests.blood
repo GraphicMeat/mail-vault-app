@@ -1,0 +1,25 @@
+/// Daily limits as they are typed and kept.
+namespace storage
+
+test "what is typed as a limit is megabytes, nothing, or no size at all" {
+    assert typed_limit(" 12 ") == .Bytes(12582912.0) && typed_limit("0.5") == .Bytes(524288.0) && typed_limit("0") == .Bytes(0.0)
+    assert typed_limit("  ") == .None && typed_limit("-1") == .Wrong && typed_limit("many") == .Wrong
+}
+test "a limit is kept when its field is left, beside the account's other limits" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        set_limit(mut d, "a1", "capEnabled", jbool(true))
+        for t in ["5", "50"] { s.on(.Usage(.Type { account: "a1", up: true, text: t.clone() }), mut d) }
+        assert !has(at(d.pref("transferLimits"), "a1"), "dailyUpLimitBytes")
+        // Another field: the first one's text is kept at once.
+        s.on(.Usage(.Type { account: "b2", up: false, text: "x" }), mut d)
+        let one = at(d.pref("transferLimits"), "a1")
+        assert num_of(one, "dailyUpLimitBytes") == 52428800.0 && is(one, "capEnabled")
+        s.on(.Usage(.Commit), mut d)
+        assert s.usage.draft is .None && !has(at(d.pref("transferLimits"), "b2"), "dailyDownLimitBytes")
+        s.on(.Usage(.Type { account: "a1", up: true, text: "" }), mut d)
+        s.on(.Usage(.Commit), mut d)
+        assert !has(at(d.pref("transferLimits"), "a1"), "dailyUpLimitBytes") && is(at(d.pref("transferLimits"), "a1"), "capEnabled")
+    }
+}

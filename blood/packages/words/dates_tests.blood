@@ -1,0 +1,229 @@
+namespace words
+
+// The oracle is today's `emailDateCore.js`, `dateFormat.js` and the screens' own formatters, run by
+// gen/oracle.mjs over 74 moments (Europe/Vilnius, with both clock changes): one hash per language,
+// computer and layout.
+priv const FORMATS: [str; 8] = ["auto", "MM/dd/yyyy", "dd/MM/yyyy", "yyyy-MM-dd", "dd MMM yyyy", "custom", "custom", ""]
+priv const PATTERNS: [str; 19] = ["EEEE, MMMM do yyyy", "EEE d MMM yy", "dd.MM.yyyy HH:mm:ss", "h:mm aaa", "yyyy-MM-dd'T'HH:mm", "d 'de' MMMM", "LLL LLLL LLLLL", "MMMMM EEEEE EEEEEE", "E EE a aa aaaa aaaaa", "h 'o''clock' a", "''yy M/d/y, H:m:s", "yyy yyyyy do", "MMM d, yyyy", "wrong", "YYYY", "DD", "nn", "d. M. '", "年 MMM"]
+priv const SHAPES: [(Shape, Hour); 28] = [
+    (.Day, .Auto), (.DayYear, .Auto), (.MediumDate, .Auto), (.LongDate, .Auto), (.FullDate, .Auto), (.NumericDate, .Auto),
+    (.NumericDateTime, .Auto), (.MinuteDate, .Auto), (.MediumDateTime, .Auto), (.LongDateTime, .Auto), (.TimeSeconds, .Auto),
+    (.Weekday, .Auto), (.WeekdayShort, .Auto), (.WeekdayNarrow, .Auto), (.MonthYear, .Auto), (.Month, .Auto), (.MonthShort, .Auto),
+    (.MonthShortYear, .Auto), (.Year, .Auto), (.Time, .Auto), (.Time, .H12), (.Time, .H24), (.WeekdayTime, .Auto), (.WeekdayTime, .H12),
+    (.WeekdayTime, .H24), (.DayTime, .Auto), (.DayTime, .H12), (.DayTime, .H24),
+]
+priv const NAMES: [str; 28] = ["Day", "DayYear", "MediumDate", "LongDate", "FullDate", "NumericDate", "NumericDateTime", "MinuteDate", "MediumDateTime", "LongDateTime", "TimeSeconds", "Weekday", "WeekdayShort", "WeekdayNarrow", "MonthYear", "Month", "MonthShort", "MonthShortYear", "Year", "Time", "Time12", "Time24", "WeekdayTime", "WeekdayTime12", "WeekdayTime24", "DayTime", "DayTime12", "DayTime24"]
+priv const LOCS: [Loc; 3] = [.Region, .App, .Chart]
+
+priv fn data(rel: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("packages/words/testdata/$rel") catch { _ => "" } }
+
+priv fn num(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
+
+priv struct Moments {
+    moments: Vec<When>,
+    /// (the mail's instant, now)
+    pairs: Vec<(When, When)>,
+}
+
+priv fn moments() -> Moments needs { std.sys.Fs } {
+    let all: Vec<When> = []
+    let pairs: Vec<(When, When)> = []
+    for line in data("moments.tsv").split("\n") {
+        let c = line.split("\t")
+        if c.len() == 2 { all.push(When { at: num(c[0]), offset: num(c[1]) }) }
+        if c.len() == 4 { pairs.push((When { at: num(c[0]), offset: num(c[1]) }, When { at: num(c[2]), offset: num(c[3]) })) }
+    }
+    Moments { moments: all, pairs }
+}
+
+priv fn prefs(i: u64) -> DatePrefs {
+    let time: Hour = if i % 3 == 0 { .Auto } else if i % 3 == 1 { .H12 } else { .H24 }
+    let custom = if i % 8 == 5 { "EEE d MMM yy" } else { "" }
+    DatePrefs { date: FORMATS[i % 8].clone(), custom, time }
+}
+
+/// One group's hash, and a line of the readable sample checked on the way.
+priv struct Report {
+    lang: str,
+    system: str,
+    got: str,
+    sample: std.Map<str, str>,
+    checked: u64,
+}
+
+priv fn Report.group(mut r: Report, name: str, lines: Vec<str>) {
+    for i in [1u64, 101u64] {
+        if i >= lines.len() { continue }
+        let key = "${r.lang}\t${r.system}\t$name\t$i"
+        if r.sample.get_view_str(key) is .Some(want) {
+            let line = lines[i].clone()
+            assert line == want.to_owned()
+            r.checked += 1
+        }
+    }
+    let all = ""
+    for i in 0..lines.len() {
+        if i > 0 { all.push("\n") }
+        all.push(lines[i])
+    }
+    let hash = hex_hash(all)
+    let n = lines.len()
+    r.got.push("${r.lang}\t${r.system}\t$name\t$hash\t$n\n")
+}
+
+priv fn run_case(mut r: Report, w: Words, m: Moments) {
+    for s in 0..SHAPES.len() {
+        let (shape, hour) = (SHAPES[s].0, SHAPES[s].1)
+        let lines: Vec<str> = []
+        for t in m.moments { for loc in LOCS { lines.push(w.date(shape, t.clone(), loc, hour)) } }
+        r.group(NAMES[s], lines)
+    }
+    let ranges: Vec<str> = []
+    for i in 0..m.moments.len() {
+        for d in [0i64, 86400, 40 * 86400, 400 * 86400] {
+            let from = m.moments[i].clone()
+            let to = When { at: from.at + d, offset: offset_of(m, from.at + d, from.offset) }
+            ranges.push(w.range(from, to, LOCS[i % 3]))
+        }
+    }
+    r.group("Range", ranges)
+    let patterns: Vec<str> = []
+    for t in m.moments { for p in PATTERNS { patterns.push(w.pattern(p, t.clone()) ?? "!") } }
+    r.group("patterns", patterns)
+    let email: Vec<str> = []
+    let only: Vec<str> = []
+    let always: Vec<str> = []
+    let relative: Vec<str> = []
+    let ago: Vec<str> = []
+    for i in 0..m.pairs.len() {
+        let (t, now) = (m.pairs[i].0.clone(), m.pairs[i].1.clone())
+        let p = prefs(i)
+        email.push(w.email_date(t.clone(), now.clone(), p))
+        only.push(w.date_only(t.clone(), now.clone(), p))
+        always.push(w.date_only(t.clone(), now.clone(), p, true))
+        relative.push(w.relative(t.clone(), now.clone(), p))
+        ago.push(w.ago(t, now))
+    }
+    r.group("email", email)
+    r.group("only", only)
+    r.group("always", always)
+    r.group("relative", relative)
+    r.group("ago", ago)
+    let time: Vec<str> = []
+    let date_time: Vec<str> = []
+    let long: Vec<str> = []
+    let month_year: Vec<str> = []
+    let short: Vec<str> = []
+    for t in m.moments {
+        for i in 0..24u64 {
+            let p = prefs(i)
+            time.push(w.time(t.clone(), p))
+            date_time.push(w.date_time(t.clone(), p))
+            long.push(w.date_long(t.clone(), p))
+        }
+        let c = civil(t.clone())
+        month_year.push(w.month_year(c.year, c.month + 1))
+        short.push(w.date(.WeekdayShort, t.clone()))
+    }
+    r.group("time", time)
+    r.group("dateTime", date_time)
+    r.group("long", long)
+    r.group("monthYear", month_year)
+    r.group("short", short)
+    numbers_case(mut r, w)
+}
+
+/// The test's clock changes are Europe/Vilnius': the offset the oracle had at `at`.
+priv fn offset_of(m: Moments, at: i64, fallback: i64) -> i64 {
+    // Summer time of the years the moments lie in: last Sunday of March to last Sunday of October.
+    let c = civil(When { at, offset: 0 })
+    let spring = last_sunday(c.year, 3) * 86400 + 3600
+    let autumn = last_sunday(c.year, 10) * 86400 + 3600
+    if at >= spring && at < autumn { 10800 } else { 7200 }
+}
+
+priv fn last_sunday(year: i64, month: u64) -> i64 {
+    let last = days_of(year, month, 31)
+    last - civil(When { at: last * 86400, offset: 0 }).weekday.to_i64()
+}
+
+priv fn numbers_case(mut r: Report, w: Words) {
+    let count: Vec<str> = []
+    for n in [0i64, 1, 12, 999, 1000, 1001, 4321, 9999, 10000, 100000, 123456, 1000000, 1234567890, -1234] { count.push(w.count(n)) }
+    r.group("count", count)
+    let duration: Vec<str> = []
+    let net: Vec<str> = []
+    for ms in [0u64, 1, 2, 234, 949, 950, 999, 1000, 1004, 1005, 1049, 1050, 1150, 2000, 7355, 7360, 59999, 1234567] {
+        duration.push(w.duration(ms))
+        net.push(w.net_duration(ms))
+    }
+    r.group("duration", duration)
+    r.group("net", net)
+    let percent: Vec<str> = []
+    for p in [50u64, 85, 100, 115, 150, 1000, 12345] { percent.push(w.percent(p)) }
+    r.group("percent", percent)
+    let delay: Vec<str> = []
+    for i in 0..200u64 { delay.push(w.delay(i)) }
+    for i in [719u64, 720, 1439, 1440, 4320] { delay.push(w.delay(i)) }
+    r.group("delay", delay)
+    let list: Vec<str> = []
+    let letters: Vec<str> = ["A", "B", "C", "D", "E", "F"]
+    for n in [1u64, 2, 3, 4, 6] { list.push(w.list(letters.view_of()[0..n])) }
+    r.group("list", list)
+    let plain: Vec<str> = []
+    let file: Vec<str> = []
+    let backup: Vec<str> = []
+    let capsule: Vec<str> = []
+    for b in [0u64, 1, 512, 1023, 1024, 1025, 1075, 1280, 1331, 2048, 10239, 1048575, 1048576, 1310720, 10485760, 104857599, 1073741823, 1073741824, 1342177280, 5368709120, 5000000000000, 123456789012] {
+        plain.push(w.bytes(b))
+        file.push(w.file_size(b))
+        backup.push(w.backup_size(b))
+        capsule.push(w.capsule_size(b))
+    }
+    r.group("size0", plain)
+    r.group("size1", file)
+    r.group("size2", backup)
+    r.group("size3", capsule)
+}
+
+test "dates, times, numbers and sizes read as today's in every language and region" {
+    provide { std.sys.Host } {
+        let m = moments()
+        assert m.moments.len() >= 60
+        let want = data("dates.sha256")
+        let sample: std.Map<str, str> = std.Map.new<str, str>()
+        for line in data("dates.tsv").split("\n") {
+            let c = line.split("\t")
+            if c.len() == 5 { sample.insert("${c[0]}\t${c[1]}\t${c[2]}\t${c[3]}", c[4].clone()) }
+        }
+        // The cases as the oracle lists them.
+        let cases: Vec<(str, str)> = []
+        for line in want.split("\n") {
+            let c = line.split("\t")
+            if c.len() == 5 && c[2] == "Day" { cases.push((c[0].clone(), c[1].clone())) }
+        }
+        assert cases.len() >= 50
+        let r = Report { lang: "", system: "", got: "", sample, checked: 0 }
+        for (lang, system) in cases {
+            let w = Words.load("packages/words/assets", Lang.of(lang) ?? .En, system)?
+            r.lang = lang.clone()
+            r.system = system.clone()
+            run_case(mut r, w, m)
+        }
+        let amounts: Vec<str> = []
+        for code in ["usd", "eur", "gbp"] {
+            for n in [0u64, 5, 100, 350, 400, 4999, 123400, 100000050] { amounts.push(money(n, code)) }
+        }
+        r.lang = "-"
+        r.system = "-"
+        r.group("money", amounts)
+        // Name every group that differs before failing.
+        let rows = want.split("\n")
+        let wrong = ""
+        let got = r.got.split("\n")
+        assert got.len() == rows.len()
+        for i in 0..rows.len() { if got[i] != rows[i] { wrong.push("${got[i]}\n") } }
+        assert wrong == ""
+        assert r.checked > 300
+    }
+}

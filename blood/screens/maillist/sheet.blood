@@ -1,0 +1,239 @@
+/// The sheet "Filters and view" and the chips of what is on: `ui/mail/ListTools.jsx`, without its drawing.
+/// What is changed in the sheet is a draft until "Show ..." is pressed.
+namespace maillist
+
+pub struct Sheet {
+    pub open: bool = false
+    /// "" is the first page; "location", "view", "hide".
+    pub page: str = ""
+    pub unread: bool = false
+    pub starred: bool = false
+    pub files: bool = false
+    pub place: Where = .All
+    pub sender: bool = false
+    pub explorer: bool = false
+    pub timeline: bool = false
+    /// Hiding the mail of saved views: on or paused, and the views for all accounts, this account and this folder.
+    /// `.None` follows the wider one.
+    pub hide: bool = false
+    pub all: Vec<str> = []
+    pub account: Option<Vec<str>> = .None
+    pub folder: Option<Vec<str>> = .None
+    /// 0 all, 1 this account, 2 this folder.
+    pub scope: u8 = 0
+    /// How many mails All mail, Server and Vault would show.
+    pub counts: [u64; 3] = [0, 0, 0]
+}
+/// The views picked where `scope` says.
+pub fn Sheet.picks(s: Sheet, scope: u8) -> Vec<str> {
+    if scope >= 2 { if s.folder is .Some(f) { return f.clone() } }
+    if scope >= 1 { if s.account is .Some(a) { return a.clone() } }
+    s.all.clone()
+}
+
+/// The one account and folder on show; "" where it is several.
+pub fn folder_shown(d: frame.Desk) -> (str, str) { if d.place is .Folder { account, mailbox } { (account.clone(), mailbox.clone()) } else { ("", "") } }
+pub fn can_hide(d: frame.Desk) -> bool { d.place is .AllInboxes | .Unified { .. } | .Group { .. } | .Folder { .. } }
+
+fn strings(v: std.json.Value) -> Vec<str> { [(v.at(i) ?? .Null).as_str() ?? "" for i in 0..v.len()] }
+fn picked_in(v: std.json.Value) -> Option<Vec<str>> { if v.is_array() { .Some(strings(v)) } else { .None } }
+fn array_of(list: [str]) -> str { "[${std.text.join([js(x) for x in list], ",")}]" }
+/// The object with this key set to a JSON text, or without it when that is "".
+pub fn with_key(v: std.json.Value, key: str, text: str) -> std.json.Value {
+    let out: Vec<str> = []
+    if v is .Object { keys, .. } { for i in 0..keys.len() { let k = keys.get(i); if k != key { out.push("${js(k)}:${(v.get(k) ?? .Null).encode()}") } } }
+    if !text.is_empty() { out.push("${js(key)}:$text") }
+    std.json.Value.parse("{${std.text.join(out, ",")}}") ?? .Null
+}
+
+/// How much mail each view holds where the picks are made; nothing where the daemon can't say.
+fn State.held_now(mut s: State, d: frame.Desk) {
+    s.held = std.Map.new<str, u64>()
+    let all = (std.json.Value.parse(s.members) ?? .Null).get("members") ?? .Null
+    if !all.is_object() { return }
+    let (account, mailbox) = folder_shown(d)
+    for w in d.views {
+        let n: u64 = 0
+        let of = all.get(w.id) ?? .Null
+        if of is .Object { keys, .. } { for i in 0..keys.len() {
+            if s.draft.scope > 0 && keys.get(i) != account { continue }
+            let boxes = of.get(keys.get(i)) ?? .Null
+            if boxes is .Object { keys: names, .. } { for j in 0..names.len() { if s.draft.scope < 2 || names.get(j) == mailbox { n += (boxes.get(names.get(j)) ?? .Null).len() } } }
+        } }
+        let _ = s.held.insert(w.id.clone(), n)
+    }
+}
+fn State.open_sheet(mut s: State, mut d: frame.Desk) {
+    let (account, mailbox) = folder_shown(d)
+    let look = s.layout(d)
+    let sheet = Sheet {
+        open: true, unread: s.filter.unread, starred: s.filter.starred, files: s.filter.files, place: s.filter.place
+        sender: look.sender, explorer: look.explorer, timeline: look.months
+        hide: d.flag("hideViewMail", false), all: strings(d.pref("hideViewMailViews"))
+        account: picked_in(d.pref("hideViewMailByAccount").get(account) ?? .Null)
+        folder: picked_in((d.pref("hideViewMailByMailbox").get(account) ?? .Null).get(mailbox) ?? .Null)
+    }
+    sheet.scope = if sheet.folder is .Some(_) { 2 } else if sheet.account is .Some(_) { 1 } else { 0 }
+    s.draft = move sheet
+    s.count_sheet(d)
+    s.held_now(d)
+    if can_hide(d) && !d.views.is_empty() { d.call(.List, "members", client.Method.VIEWS_PICKER_MEMBERS, "{\"accounts\":${view_accounts(d, "")}}") }
+}
+/// The views that can be picked where the sheet looks: those with mail there, and those picked already.
+fn State.to_pick(s: State, d: frame.Desk) -> Vec<str> {
+    let picks = s.draft.picks(s.draft.scope)
+    [v.id.clone() for v in d.views if s.held.is_empty() || (s.held.get_cloned_str(v.id) ?? 0) > 0 || picks.contains(v.id)]
+}
+/// How much mail the draft hides in each account, a mail of several views once for each folder.
+fn State.hides_by_account(s: State, d: frame.Desk) -> Vec<(str, u64)> {
+    let all = (std.json.Value.parse(s.members) ?? .Null).get("members") ?? .Null
+    let out: Vec<(str, u64)> = []
+    for a in d.accounts {
+        let seen: std.Set<str> = std.Set.new<str>()
+        for one in d.views {
+            let boxes = (all.get(one.id) ?? .Null).get(a.id) ?? .Null
+            if boxes is .Object { keys, .. } { for i in 0..keys.len() {
+                let mailbox = keys.get(i)
+                if !s.picked_for(d, a.id, mailbox).contains(one.id) { continue }
+                let uids = boxes.get(mailbox) ?? .Null
+                for n in 0..uids.len() { let _ = seen.insert("$mailbox:${(uids.at(n) ?? .Null).as_u64() ?? 0}") }
+            } }
+        }
+        if seen.len() > 0 { out.push((a.id.clone(), seen.len())) }
+    }
+    out
+}
+/// The views the draft picks for this folder.
+fn State.picked_for(s: State, d: frame.Desk, account: str, mailbox: str) -> Vec<str> {
+    let (here, folder) = folder_shown(d)
+    let mine = account == here
+    let of_folder = if mine && mailbox == folder { s.draft.folder.clone() } else { picked_in((d.pref("hideViewMailByMailbox").get(account) ?? .Null).get(mailbox) ?? .Null) }
+    let of_account = if mine { s.draft.account.clone() } else { picked_in(d.pref("hideViewMailByAccount").get(account) ?? .Null) }
+    of_folder ?? of_account ?? s.draft.all.clone()
+}
+/// What the draft would hide, once the daemon said what the views hold.
+fn State.held_then(s: State, d: frame.Desk) -> Option<std.Set<str>> {
+    let all = (std.json.Value.parse(s.members) ?? .Null).get("members") ?? .Null
+    if !all.is_object() || !can_hide(d) { return .None }
+    let out: std.Set<str> = std.Set.new<str>()
+    if !s.draft.hide { return .Some(move out) }
+    for b in s.load.boxes {
+        for id in s.picked_for(d, b.account, b.mailbox) {
+            let uids = ((all.get(id) ?? .Null).get(b.account) ?? .Null).get(b.mailbox) ?? .Null
+            for i in 0..uids.len() { let _ = out.insert("${b.account}:${b.mailbox}:${(uids.at(i) ?? .Null).as_u64() ?? 0}") }
+        }
+    }
+    .Some(move out)
+}
+fn State.count_sheet(mut s: State, d: frame.Desk) {
+    let then = s.held_then(d)
+    if then is .None { s.count_places(d); return }
+    let now = std.mem.replace(mut s.load.book.held, move then)
+    s.count_places(d)
+    s.load.book.held = move now
+}
+fn State.count_places(mut s: State, d: frame.Desk) {
+    let inside = d.place is .View { .. } | .Snoozed
+    for (i, place) in [(0u64, Where.All), (1u64, Where.Server), (2u64, Where.Vault)] {
+        s.draft.counts[i] = s.load.book.seen(s.deeds, Filter { place, unread: s.draft.unread, starred: s.draft.starred, files: s.draft.files }, s.kept, inside).len()
+    }
+}
+fn State.change_sheet(mut s: State, move change: Draft, mut d: frame.Desk) {
+    match move change {
+        .Unread => s.draft.unread = !s.draft.unread
+        .Starred => s.draft.starred = !s.draft.starred
+        .Files => s.draft.files = !s.draft.files
+        .Place(place) => { s.draft.place = place; s.draft.page = "" }
+        .Explorer => { s.draft.explorer = true; s.draft.sender = false; s.draft.page = "" }
+        .Sender(on) => { s.draft.sender = on; s.draft.explorer = false; s.draft.page = "" }
+        .Timeline => s.draft.timeline = !s.draft.timeline
+        .Hide => s.draft.hide = !s.draft.hide
+        .View { id } => { let now = s.draft.picks(s.draft.scope); toggle(mut now, id); s.pick_views(.Some(move now)) }
+        .Scope(to) => { s.draft.scope = to; s.held_now(d) }
+        .Follow => s.pick_views(.None)
+        .Views(all) => s.pick_views(.Some(if all { s.to_pick(d) } else { [] }))
+        .Reset => { let old = s.draft; s.draft = Sheet { open: true, all: old.all.clone(), account: old.account.clone(), folder: old.folder.clone(), scope: old.scope, page: "", place: if d.place is .Search { old.place } else { .All } } }
+        .Page { name } => {
+            if !s.draft.open { s.draft = Sheet { open: true }; s.by_date = ByDate {} }
+            s.draft.page = move name
+            if s.draft.page == "bulk" { s.whole(mut d) }
+            return
+        }
+        .Bulk { kind } => { s.bulk(kind, mut d); return }
+        .Layout => { s.lay_as_saved(mut d); s.draft.open = false; s.remake(mut d); return }
+        .More => { let _ = s.load.more(); return }
+        .End => { s.draft.open = false; s.batch = false; s.picking = false; d.shut("list:bulk"); s.untick(mut d); return }
+        .Close => { s.minimise(mut d); if s.draft.page.is_empty() || among(["date", "bulk", "storage"], s.draft.page) { s.draft.open = false } else { s.draft.page = "" }; return }
+        .Apply => { s.apply_sheet(mut d); return }
+    }
+    s.count_sheet(d)
+}
+fn State.pick_views(mut s: State, move to: Option<Vec<str>>) {
+    if to is .Some(list) { if !list.is_empty() { s.draft.hide = true } }
+    match s.draft.scope { 0 => s.draft.all = move to ?? [], 1 => s.draft.account = move to, _ => s.draft.folder = move to }
+}
+fn State.apply_sheet(mut s: State, mut d: frame.Desk) {
+    s.draft.open = false
+    if can_hide(d) {
+        let (account, mailbox) = folder_shown(d)
+        if strings(d.pref("hideViewMailViews")) != s.draft.all { put(mut d, "hideViewMailViews", array_of(s.draft.all)) }
+        if !account.is_empty() {
+            let by = d.pref("hideViewMailByAccount")
+            if picked_in(by.get(account) ?? .Null) != s.draft.account { d.set(.List, "hideViewMailByAccount", with_key(by, account, if s.draft.account is .Some(x) { array_of(x) } else { "" })) }
+            let boxes = d.pref("hideViewMailByMailbox")
+            let mine = boxes.get(account) ?? .Null
+            if picked_in(mine.get(mailbox) ?? .Null) != s.draft.folder {
+                d.set(.List, "hideViewMailByMailbox", with_key(boxes, account, with_key(mine, mailbox, if s.draft.folder is .Some(x) { array_of(x) } else { "" }).encode()))
+            }
+        }
+        // Nothing picked anywhere means nothing is hidden, and the switch says so.
+        let on = s.draft.hide && any_view(d)
+        if on != d.flag("hideViewMail", false) { d.set(.List, "hideViewMail", .Bool(on)) }
+    }
+    s.lay(Layout { explorer: s.draft.explorer, sender: s.draft.sender, months: s.draft.timeline }, mut d)
+    // The open folder's own row says with a flash that it is the one that changed; the inbox has no need of it.
+    if s.draft.unread && !s.filter.unread { if d.place is .Folder { mailbox, .. } { if mailbox != "INBOX" { d.say(.NothingUnread) } } }
+    s.filter = Filter { unread: s.draft.unread, starred: s.draft.starred, files: s.draft.files, place: s.draft.place }
+    s.scroll = 0.0
+    s.ask_hidden(d)
+    s.remake(mut d)
+}
+fn put(mut d: frame.Desk, key: str, text: str) { d.set(.List, key, std.json.Value.parse(text) ?? .Null) }
+fn live(d: frame.Desk, v: std.json.Value) -> bool { for id in strings(v) { for w in d.views { if w.id == id { return true } } }; false }
+fn any_view(d: frame.Desk) -> bool {
+    if live(d, d.pref("hideViewMailViews")) { return true }
+    for a in d.accounts {
+        if live(d, d.pref("hideViewMailByAccount").get(a.id) ?? .Null) { return true }
+        let boxes = d.pref("hideViewMailByMailbox").get(a.id) ?? .Null
+        if boxes is .Object { keys, .. } { for i in 0..keys.len() { if live(d, boxes.get(keys.get(i)) ?? .Null) { return true } } }
+    }
+    false
+}
+
+/// What is on, as (id, label), in today's order.
+pub fn State.chips(s: State, d: frame.Desk) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    match s.filter.place { .All => (), .Server => out.push(("place", d.words.t("search.location.server"))), .Vault => out.push(("place", d.words.t("search.location.vault"))) }
+    if s.filter.unread { out.push(("unread", d.words.t("views.filter.unread"))) }
+    if s.filter.starred { out.push(("starred", d.words.t("views.filter.starred"))) }
+    if s.filter.files { out.push(("files", d.words.t("views.builtin.attachments"))) }
+    if d.place is .Search { return out }
+    let look = s.layout(d)
+    if look.explorer { out.push(("explorer", d.words.t("explorer.name"))) }
+    else if s.by_sender(d) { out.push(("sender", d.words.t("workspace.senders"))) } else if look.months { out.push(("timeline", d.words.t("list.timeline"))) }
+    out
+}
+fn State.chip(mut s: State, id: str, mut d: frame.Desk) {
+    match id {
+        "place" => s.filter.place = .All
+        "all" => { s.filter = Filter {}; s.kept = std.Set.new<str>() }
+        "unread" => { s.filter.unread = false; s.kept = std.Set.new<str>() }
+        "starred" => s.filter.starred = false
+        "files" => s.filter.files = false
+        "explorer" => s.lay(Layout { explorer: false, ..s.layout(d) }, mut d)
+        "sender" => s.lay(Layout { sender: false, ..s.layout(d) }, mut d)
+        "timeline" => s.lay(Layout { months: false, ..s.layout(d) }, mut d)
+        _ => return
+    }
+    s.remake(mut d)
+}

@@ -1,0 +1,445 @@
+de	en-US	Day	1	31. Dez.
+de	en-US	Day	101	9. Sept.
+de	en-US	DayYear	1	31. Dez. 2025
+de	en-US	DayYear	101	9. Sept. 2026
+de	en-US	MediumDate	1	31.12.2025
+de	en-US	MediumDate	101	09.09.2026
+de	en-US	LongDate	1	31. Dezember 2025
+de	en-US	LongDate	101	9. September 2026
+de	en-US	FullDate	1	Mittwoch, 31. Dezember 2025
+de	en-US	FullDate	101	Mittwoch, 9. September 2026
+de	en-US	NumericDate	1	31.12.2025
+de	en-US	NumericDate	101	9.9.2026
+de	en-US	NumericDateTime	1	31.12.2025, 23:59:59
+de	en-US	NumericDateTime	101	9.9.2026, 14:38:02
+de	en-US	MinuteDate	1	31. Dez. 2025, 23:59
+de	en-US	MinuteDate	101	9. Sept. 2026, 14:38
+de	en-US	MediumDateTime	1	31.12.2025, 23:59
+de	en-US	MediumDateTime	101	09.09.2026, 14:38
+de	en-US	LongDateTime	1	31. Dezember 2025 um 23:59
+de	en-US	LongDateTime	101	9. September 2026 um 14:38
+de	en-US	TimeSeconds	1	23:59:59
+de	en-US	TimeSeconds	101	14:38:02
+de	en-US	Weekday	1	Mittwoch
+de	en-US	Weekday	101	Mittwoch
+de	en-US	WeekdayShort	1	Mi
+de	en-US	WeekdayShort	101	Mi
+de	en-US	WeekdayNarrow	1	M
+de	en-US	WeekdayNarrow	101	M
+de	en-US	MonthYear	1	Dezember 2025
+de	en-US	MonthYear	101	September 2026
+de	en-US	Month	1	Dezember
+de	en-US	Month	101	September
+de	en-US	MonthShort	1	Dez
+de	en-US	MonthShort	101	Sep
+de	en-US	MonthShortYear	1	Dez. 2025
+de	en-US	MonthShortYear	101	Sept. 2026
+de	en-US	Year	1	2025
+de	en-US	Year	101	2026
+de	en-US	Time	1	23:59
+de	en-US	Time	101	14:38
+de	en-US	Time12	1	11:59 PM
+de	en-US	Time12	101	2:38 PM
+de	en-US	Time24	1	23:59
+de	en-US	Time24	101	14:38
+de	en-US	WeekdayTime	1	Mi., 23:59
+de	en-US	WeekdayTime	101	Mi., 14:38
+de	en-US	WeekdayTime12	1	Mi. 11:59 PM
+de	en-US	WeekdayTime12	101	Mi. 2:38 PM
+de	en-US	WeekdayTime24	1	Mi., 23:59
+de	en-US	WeekdayTime24	101	Mi., 14:38
+de	en-US	DayTime	1	Mi., 31. Dez., 23:59
+de	en-US	DayTime	101	Mi., 9. Sept., 14:38
+de	en-US	DayTime12	1	Mi., 31. Dez., 11:59 PM
+de	en-US	DayTime12	101	Mi., 9. Sept., 2:38 PM
+de	en-US	DayTime24	1	Mi., 31. Dez., 23:59
+de	en-US	DayTime24	101	Mi., 9. Sept., 14:38
+de	en-US	Range	1	31.12.2025 – 01.01.2026
+de	en-US	Range	101	09.–10.09.2026
+de	en-US	patterns	1	Mi. 31 Dez. 25
+de	en-US	patterns	101	Feb Februar F
+de	en-US	email	1	Mittwoch
+de	en-US	email	101	Mi. 28 Feb. 24
+de	en-US	only	1	12/31
+de	en-US	only	101	Mi. 28 Feb. 24
+de	en-US	always	1	12/31/2025
+de	en-US	always	101	Mi. 28 Feb. 24
+de	en-US	relative	1	12/31
+de	en-US	relative	101	Mi. 28 Feb. 24
+de	en-US	ago	1	gerade eben
+de	en-US	ago	101	vor 200 T
+de	en-US	time	1	11:59 nachm.
+de	en-US	time	101	23:59
+de	en-US	dateTime	1	12/31/2025, 11:59 nachm.
+de	en-US	dateTime	101	Fr. 31 Dez. 99, 23:59
+de	en-US	long	1	12/31/2025
+de	en-US	long	101	Fr. 31 Dez. 99
+de	en-US	monthYear	1	Januar 2026
+de	en-US	short	1	Do
+de	en-US	count	1	1
+de	en-US	duration	1	1 ms
+de	en-US	net	1	1ms
+de	en-US	percent	1	85 %
+de	en-US	delay	1	1 Min.
+de	en-US	delay	101	1 Std. 41 Min.
+de	en-US	list	1	A, B
+de	en-US	size0	1	1 B
+de	en-US	size1	1	1 B
+de	en-US	size2	1	1 B
+de	en-US	size3	1	1 B
+pt-BR	en-US	Day	1	31 de dez.
+pt-BR	en-US	Day	101	9 de set.
+pt-BR	en-US	DayYear	1	31 de dez. de 2025
+pt-BR	en-US	DayYear	101	9 de set. de 2026
+pt-BR	en-US	MediumDate	1	31 de dez. de 2025
+pt-BR	en-US	MediumDate	101	9 de set. de 2026
+pt-BR	en-US	LongDate	1	31 de dezembro de 2025
+pt-BR	en-US	LongDate	101	9 de setembro de 2026
+pt-BR	en-US	FullDate	1	quarta-feira, 31 de dezembro de 2025
+pt-BR	en-US	FullDate	101	quarta-feira, 9 de setembro de 2026
+pt-BR	en-US	NumericDate	1	31/12/2025
+pt-BR	en-US	NumericDate	101	09/09/2026
+pt-BR	en-US	NumericDateTime	1	31/12/2025, 23:59:59
+pt-BR	en-US	NumericDateTime	101	09/09/2026, 14:38:02
+pt-BR	en-US	MinuteDate	1	31 de dez. de 2025, 23:59
+pt-BR	en-US	MinuteDate	101	9 de set. de 2026, 14:38
+pt-BR	en-US	MediumDateTime	1	31 de dez. de 2025, 23:59
+pt-BR	en-US	MediumDateTime	101	9 de set. de 2026, 14:38
+pt-BR	en-US	LongDateTime	1	31 de dezembro de 2025 às 23:59
+pt-BR	en-US	LongDateTime	101	9 de setembro de 2026 às 14:38
+pt-BR	en-US	TimeSeconds	1	23:59:59
+pt-BR	en-US	TimeSeconds	101	14:38:02
+pt-BR	en-US	Weekday	1	quarta-feira
+pt-BR	en-US	Weekday	101	quarta-feira
+pt-BR	en-US	WeekdayShort	1	qua.
+pt-BR	en-US	WeekdayShort	101	qua.
+pt-BR	en-US	WeekdayNarrow	1	Q
+pt-BR	en-US	WeekdayNarrow	101	Q
+pt-BR	en-US	MonthYear	1	dezembro de 2025
+pt-BR	en-US	MonthYear	101	setembro de 2026
+pt-BR	en-US	Month	1	dezembro
+pt-BR	en-US	Month	101	setembro
+pt-BR	en-US	MonthShort	1	dez.
+pt-BR	en-US	MonthShort	101	set.
+pt-BR	en-US	MonthShortYear	1	dez. de 2025
+pt-BR	en-US	MonthShortYear	101	set. de 2026
+pt-BR	en-US	Year	1	2025
+pt-BR	en-US	Year	101	2026
+pt-BR	en-US	Time	1	23:59
+pt-BR	en-US	Time	101	14:38
+pt-BR	en-US	Time12	1	11:59 PM
+pt-BR	en-US	Time12	101	2:38 PM
+pt-BR	en-US	Time24	1	23:59
+pt-BR	en-US	Time24	101	14:38
+pt-BR	en-US	WeekdayTime	1	qua., 23:59
+pt-BR	en-US	WeekdayTime	101	qua., 14:38
+pt-BR	en-US	WeekdayTime12	1	qua., 11:59 PM
+pt-BR	en-US	WeekdayTime12	101	qua., 2:38 PM
+pt-BR	en-US	WeekdayTime24	1	qua., 23:59
+pt-BR	en-US	WeekdayTime24	101	qua., 14:38
+pt-BR	en-US	DayTime	1	qua., 31 de dez., 23:59
+pt-BR	en-US	DayTime	101	qua., 9 de set., 14:38
+pt-BR	en-US	DayTime12	1	qua., 31 de dez., 11:59 PM
+pt-BR	en-US	DayTime12	101	qua., 9 de set., 2:38 PM
+pt-BR	en-US	DayTime24	1	qua., 31 de dez., 23:59
+pt-BR	en-US	DayTime24	101	qua., 9 de set., 14:38
+pt-BR	en-US	Range	1	31 de dez. de 2025 – 1 de jan. de 2026
+pt-BR	en-US	Range	101	9 – 10 de set. de 2026
+pt-BR	en-US	patterns	1	quarta 31 dez 25
+pt-BR	en-US	patterns	101	fev fevereiro f
+pt-BR	en-US	email	1	quarta-feira
+pt-BR	en-US	email	101	quarta 28 fev 24
+pt-BR	en-US	only	1	12/31
+pt-BR	en-US	only	101	quarta 28 fev 24
+pt-BR	en-US	always	1	12/31/2025
+pt-BR	en-US	always	101	quarta 28 fev 24
+pt-BR	en-US	relative	1	12/31
+pt-BR	en-US	relative	101	quarta 28 fev 24
+pt-BR	en-US	ago	1	agora mesmo
+pt-BR	en-US	ago	101	há 200 d
+pt-BR	en-US	time	1	11:59 PM
+pt-BR	en-US	time	101	23:59
+pt-BR	en-US	dateTime	1	12/31/2025, 11:59 PM
+pt-BR	en-US	dateTime	101	sexta 31 dez 99, 23:59
+pt-BR	en-US	long	1	12/31/2025
+pt-BR	en-US	long	101	sexta 31 dez 99
+pt-BR	en-US	monthYear	1	janeiro de 2026
+pt-BR	en-US	short	1	qui.
+pt-BR	en-US	count	1	1
+pt-BR	en-US	duration	1	1 ms
+pt-BR	en-US	net	1	1 ms
+pt-BR	en-US	percent	1	85%
+pt-BR	en-US	delay	1	1 min
+pt-BR	en-US	delay	101	1 h 41 min
+pt-BR	en-US	list	1	A e B
+pt-BR	en-US	size0	1	1 B
+pt-BR	en-US	size1	1	1 B
+pt-BR	en-US	size2	1	1 B
+pt-BR	en-US	size3	1	1 B
+ja	en-US	Day	1	12月31日
+ja	en-US	Day	101	9月9日
+ja	en-US	DayYear	1	2025年12月31日
+ja	en-US	DayYear	101	2026年9月9日
+ja	en-US	MediumDate	1	2025/12/31
+ja	en-US	MediumDate	101	2026/09/09
+ja	en-US	LongDate	1	2025年12月31日
+ja	en-US	LongDate	101	2026年9月9日
+ja	en-US	FullDate	1	2025年12月31日水曜日
+ja	en-US	FullDate	101	2026年9月9日水曜日
+ja	en-US	NumericDate	1	2025/12/31
+ja	en-US	NumericDate	101	2026/9/9
+ja	en-US	NumericDateTime	1	2025/12/31 23:59:59
+ja	en-US	NumericDateTime	101	2026/9/9 14:38:02
+ja	en-US	MinuteDate	1	2025年12月31日 23:59
+ja	en-US	MinuteDate	101	2026年9月9日 14:38
+ja	en-US	MediumDateTime	1	2025/12/31 23:59
+ja	en-US	MediumDateTime	101	2026/09/09 14:38
+ja	en-US	LongDateTime	1	2025年12月31日 23:59
+ja	en-US	LongDateTime	101	2026年9月9日 14:38
+ja	en-US	TimeSeconds	1	23:59:59
+ja	en-US	TimeSeconds	101	14:38:02
+ja	en-US	Weekday	1	水曜日
+ja	en-US	Weekday	101	水曜日
+ja	en-US	WeekdayShort	1	水
+ja	en-US	WeekdayShort	101	水
+ja	en-US	WeekdayNarrow	1	水
+ja	en-US	WeekdayNarrow	101	水
+ja	en-US	MonthYear	1	2025年12月
+ja	en-US	MonthYear	101	2026年9月
+ja	en-US	Month	1	12月
+ja	en-US	Month	101	9月
+ja	en-US	MonthShort	1	12月
+ja	en-US	MonthShort	101	9月
+ja	en-US	MonthShortYear	1	2025年12月
+ja	en-US	MonthShortYear	101	2026年9月
+ja	en-US	Year	1	2025年
+ja	en-US	Year	101	2026年
+ja	en-US	Time	1	23:59
+ja	en-US	Time	101	14:38
+ja	en-US	Time12	1	午後11:59
+ja	en-US	Time12	101	午後2:38
+ja	en-US	Time24	1	23:59
+ja	en-US	Time24	101	14:38
+ja	en-US	WeekdayTime	1	23:59 (水)
+ja	en-US	WeekdayTime	101	14:38 (水)
+ja	en-US	WeekdayTime12	1	午後11:59 (水)
+ja	en-US	WeekdayTime12	101	午後2:38 (水)
+ja	en-US	WeekdayTime24	1	23:59 (水)
+ja	en-US	WeekdayTime24	101	14:38 (水)
+ja	en-US	DayTime	1	12月31日(水) 23:59
+ja	en-US	DayTime	101	9月9日(水) 14:38
+ja	en-US	DayTime12	1	12月31日(水) 午後11:59
+ja	en-US	DayTime12	101	9月9日(水) 午後2:38
+ja	en-US	DayTime24	1	12月31日(水) 23:59
+ja	en-US	DayTime24	101	9月9日(水) 14:38
+ja	en-US	Range	1	2025/12/31～2026/01/01
+ja	en-US	Range	101	2026/09/09～2026/09/10
+ja	en-US	patterns	1	水 31 12月 25
+ja	en-US	patterns	101	2月 2月 2
+ja	en-US	email	1	水曜日
+ja	en-US	email	101	水 28 2月 24
+ja	en-US	only	1	12/31
+ja	en-US	only	101	水 28 2月 24
+ja	en-US	always	1	12/31/2025
+ja	en-US	always	101	水 28 2月 24
+ja	en-US	relative	1	12/31
+ja	en-US	relative	101	水 28 2月 24
+ja	en-US	ago	1	たった今
+ja	en-US	ago	101	200 日前
+ja	en-US	time	1	11:59 午後
+ja	en-US	time	101	23:59
+ja	en-US	dateTime	1	12/31/2025, 11:59 午後
+ja	en-US	dateTime	101	金 31 12月 99, 23:59
+ja	en-US	long	1	12/31/2025
+ja	en-US	long	101	金 31 12月 99
+ja	en-US	monthYear	1	2026年1月
+ja	en-US	short	1	木
+ja	en-US	count	1	1
+ja	en-US	duration	1	1 ミリ秒
+ja	en-US	net	1	1ms
+ja	en-US	percent	1	85%
+ja	en-US	delay	1	1 分
+ja	en-US	delay	101	1 時間 41 分
+ja	en-US	list	1	A B
+ja	en-US	size0	1	1 B
+ja	en-US	size1	1	1 B
+ja	en-US	size2	1	1 B
+ja	en-US	size3	1	1 B
+en	en-US	Day	1	Dec 31
+en	en-US	Day	101	9 Sept
+en	en-US	DayYear	1	Dec 31, 2025
+en	en-US	DayYear	101	9 Sept 2026
+en	en-US	MediumDate	1	Dec 31, 2025
+en	en-US	MediumDate	101	9 Sept 2026
+en	en-US	LongDate	1	December 31, 2025
+en	en-US	LongDate	101	9 September 2026
+en	en-US	FullDate	1	Wednesday, December 31, 2025
+en	en-US	FullDate	101	Wednesday, 9 September 2026
+en	en-US	NumericDate	1	12/31/2025
+en	en-US	NumericDate	101	09/09/2026
+en	en-US	NumericDateTime	1	12/31/2025, 11:59:59 PM
+en	en-US	NumericDateTime	101	09/09/2026, 14:38:02
+en	en-US	MinuteDate	1	Dec 31, 2025, 11:59 PM
+en	en-US	MinuteDate	101	9 Sept 2026, 14:38
+en	en-US	MediumDateTime	1	Dec 31, 2025, 11:59 PM
+en	en-US	MediumDateTime	101	9 Sept 2026, 14:38
+en	en-US	LongDateTime	1	December 31, 2025 at 11:59 PM
+en	en-US	LongDateTime	101	9 September 2026 at 14:38
+en	en-US	TimeSeconds	1	11:59:59 PM
+en	en-US	TimeSeconds	101	14:38:02
+en	en-US	Weekday	1	Wednesday
+en	en-US	Weekday	101	Wednesday
+en	en-US	WeekdayShort	1	Wed
+en	en-US	WeekdayShort	101	Wed
+en	en-US	WeekdayNarrow	1	W
+en	en-US	WeekdayNarrow	101	W
+en	en-US	MonthYear	1	December 2025
+en	en-US	MonthYear	101	September 2026
+en	en-US	Month	1	December
+en	en-US	Month	101	September
+en	en-US	MonthShort	1	Dec
+en	en-US	MonthShort	101	Sept
+en	en-US	MonthShortYear	1	Dec 2025
+en	en-US	MonthShortYear	101	Sept 2026
+en	en-US	Year	1	2025
+en	en-US	Year	101	2026
+en	en-US	Time	1	11:59 PM
+en	en-US	Time	101	14:38
+en	en-US	Time12	1	11:59 PM
+en	en-US	Time12	101	2:38 pm
+en	en-US	Time24	1	23:59
+en	en-US	Time24	101	14:38
+en	en-US	WeekdayTime	1	Wed 11:59 PM
+en	en-US	WeekdayTime	101	Wed 14:38
+en	en-US	WeekdayTime12	1	Wed 11:59 PM
+en	en-US	WeekdayTime12	101	Wed 2:38 pm
+en	en-US	WeekdayTime24	1	Wed 23:59
+en	en-US	WeekdayTime24	101	Wed 14:38
+en	en-US	DayTime	1	Wed, Dec 31, 11:59 PM
+en	en-US	DayTime	101	Wed 9 Sept, 14:38
+en	en-US	DayTime12	1	Wed, Dec 31, 11:59 PM
+en	en-US	DayTime12	101	Wed 9 Sept, 2:38 pm
+en	en-US	DayTime24	1	Wed, Dec 31, 23:59
+en	en-US	DayTime24	101	Wed 9 Sept, 14:38
+en	en-US	Range	1	Dec 31, 2025 – Jan 1, 2026
+en	en-US	Range	101	Sep 9 – 10, 2026
+en	en-US	patterns	1	Wed 31 Dec 25
+en	en-US	patterns	101	Feb February F
+en	en-US	email	1	Wednesday
+en	en-US	email	101	Wed 28 Feb 24
+en	en-US	only	1	12/31
+en	en-US	only	101	Wed 28 Feb 24
+en	en-US	always	1	12/31/2025
+en	en-US	always	101	Wed 28 Feb 24
+en	en-US	relative	1	12/31
+en	en-US	relative	101	Wed 28 Feb 24
+en	en-US	ago	1	just now
+en	en-US	ago	101	200d ago
+en	en-US	time	1	11:59 PM
+en	en-US	time	101	23:59
+en	en-US	dateTime	1	12/31/2025, 11:59 PM
+en	en-US	dateTime	101	Fri 31 Dec 99, 23:59
+en	en-US	long	1	12/31/2025
+en	en-US	long	101	Fri 31 Dec 99
+en	en-US	monthYear	1	January 2026
+en	en-US	short	1	Thu
+en	en-US	count	1	1
+en	en-US	duration	1	1 ms
+en	en-US	net	1	1ms
+en	en-US	percent	1	85%
+en	en-US	delay	1	1 min
+en	en-US	delay	101	1 hr 41 min
+en	en-US	list	1	A, B
+en	en-US	size0	1	1 B
+en	en-US	size1	1	1 B
+en	en-US	size2	1	1 B
+en	en-US	size3	1	1 B
+en	lt-LT	Day	1	Dec 31
+en	lt-LT	Day	101	9 Sept
+en	lt-LT	DayYear	1	Dec 31, 2025
+en	lt-LT	DayYear	101	9 Sept 2026
+en	lt-LT	MediumDate	1	Dec 31, 2025
+en	lt-LT	MediumDate	101	9 Sept 2026
+en	lt-LT	LongDate	1	December 31, 2025
+en	lt-LT	LongDate	101	9 September 2026
+en	lt-LT	FullDate	1	Wednesday, December 31, 2025
+en	lt-LT	FullDate	101	Wednesday, 9 September 2026
+en	lt-LT	NumericDate	1	12/31/2025
+en	lt-LT	NumericDate	101	09/09/2026
+en	lt-LT	NumericDateTime	1	12/31/2025, 11:59:59 PM
+en	lt-LT	NumericDateTime	101	09/09/2026, 14:38:02
+en	lt-LT	MinuteDate	1	Dec 31, 2025, 11:59 PM
+en	lt-LT	MinuteDate	101	9 Sept 2026, 14:38
+en	lt-LT	MediumDateTime	1	Dec 31, 2025, 11:59 PM
+en	lt-LT	MediumDateTime	101	9 Sept 2026, 14:38
+en	lt-LT	LongDateTime	1	December 31, 2025 at 11:59 PM
+en	lt-LT	LongDateTime	101	9 September 2026 at 14:38
+en	lt-LT	TimeSeconds	1	11:59:59 PM
+en	lt-LT	TimeSeconds	101	14:38:02
+en	lt-LT	Weekday	1	Wednesday
+en	lt-LT	Weekday	101	Wednesday
+en	lt-LT	WeekdayShort	1	Wed
+en	lt-LT	WeekdayShort	101	Wed
+en	lt-LT	WeekdayNarrow	1	W
+en	lt-LT	WeekdayNarrow	101	W
+en	lt-LT	MonthYear	1	December 2025
+en	lt-LT	MonthYear	101	September 2026
+en	lt-LT	Month	1	December
+en	lt-LT	Month	101	September
+en	lt-LT	MonthShort	1	Dec
+en	lt-LT	MonthShort	101	Sept
+en	lt-LT	MonthShortYear	1	Dec 2025
+en	lt-LT	MonthShortYear	101	Sept 2026
+en	lt-LT	Year	1	2025
+en	lt-LT	Year	101	2026
+en	lt-LT	Time	1	11:59 PM
+en	lt-LT	Time	101	14:38
+en	lt-LT	Time12	1	11:59 PM
+en	lt-LT	Time12	101	2:38 pm
+en	lt-LT	Time24	1	23:59
+en	lt-LT	Time24	101	14:38
+en	lt-LT	WeekdayTime	1	Wed 11:59 PM
+en	lt-LT	WeekdayTime	101	Wed 14:38
+en	lt-LT	WeekdayTime12	1	Wed 11:59 PM
+en	lt-LT	WeekdayTime12	101	Wed 2:38 pm
+en	lt-LT	WeekdayTime24	1	Wed 23:59
+en	lt-LT	WeekdayTime24	101	Wed 14:38
+en	lt-LT	DayTime	1	Wed, Dec 31, 11:59 PM
+en	lt-LT	DayTime	101	Wed 9 Sept, 14:38
+en	lt-LT	DayTime12	1	Wed, Dec 31, 11:59 PM
+en	lt-LT	DayTime12	101	Wed 9 Sept, 2:38 pm
+en	lt-LT	DayTime24	1	Wed, Dec 31, 23:59
+en	lt-LT	DayTime24	101	Wed 9 Sept, 14:38
+en	lt-LT	Range	1	31 Dec 2025 – 1 Jan 2026
+en	lt-LT	Range	101	Sep 9 – 10, 2026
+en	lt-LT	patterns	1	Wed 31 Dec 25
+en	lt-LT	patterns	101	Feb February F
+en	lt-LT	email	1	Wednesday
+en	lt-LT	email	101	Wed 28 Feb 24
+en	lt-LT	only	1	12/31
+en	lt-LT	only	101	Wed 28 Feb 24
+en	lt-LT	always	1	12/31/2025
+en	lt-LT	always	101	Wed 28 Feb 24
+en	lt-LT	relative	1	12/31
+en	lt-LT	relative	101	Wed 28 Feb 24
+en	lt-LT	ago	1	just now
+en	lt-LT	ago	101	200d ago
+en	lt-LT	time	1	11:59 PM
+en	lt-LT	time	101	23:59
+en	lt-LT	dateTime	1	12/31/2025, 11:59 PM
+en	lt-LT	dateTime	101	Fri 31 Dec 99, 23:59
+en	lt-LT	long	1	12/31/2025
+en	lt-LT	long	101	Fri 31 Dec 99
+en	lt-LT	monthYear	1	January 2026
+en	lt-LT	short	1	Thu
+en	lt-LT	count	1	1
+en	lt-LT	duration	1	1 ms
+en	lt-LT	net	1	1ms
+en	lt-LT	percent	1	85%
+en	lt-LT	delay	1	1 min
+en	lt-LT	delay	101	1 hr 41 mins
+en	lt-LT	list	1	A, B
+en	lt-LT	size0	1	1 B
+en	lt-LT	size1	1	1 B
+en	lt-LT	size2	1	1 B
+en	lt-LT	size3	1	1 B

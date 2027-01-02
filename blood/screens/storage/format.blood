@@ -1,0 +1,179 @@
+/// Settings > Storage > Message format: a conversion to the other one, the old files it set aside, and unused space.
+/// The daemon owns all of it; this shows what it says.
+namespace storage
+
+@derive(Eq, Show)
+pub enum FormatMsg { Convert, Remaining, Back, Old(Pick), Pause, Resume, Cancel, AskPurge, Reclaim }
+
+pub struct Format {
+    info: std.json.Value = .Null
+    retired: std.json.Value = .Null
+    /// What the open dialog converts to.
+    to: str = ""
+    /// 0 sets the old files aside, 1 deletes each after its message is checked.
+    old: u64 = 0
+    dialog: bool = false
+    purge: bool = false
+    /// The call that is out, which no second one may follow.
+    busy: str = ""
+    error: str = ""
+}
+pub fn other_format(f: str) -> str { if f == "jmap" { "maildir" } else { "jmap" } }
+fn Format.name(f: Format) -> str { let n = text_of(f.info, "format"); if n == "" { "maildir" } else { n } }
+fn Format.run(f: Format) -> std.json.Value { at(f.info, "migration") }
+/// A conversion that ended before all was done.
+pub fn stopped(run: std.json.Value) -> bool { !run.is_null() && !is(run, "active") && (text_of(run, "state") == "cancelled" || text_of(run, "state") == "failed") }
+fn format_name(d: frame.Desk, f: str) -> str { d.words.t(if f == "jmap" { "settings.storage.formatJmap" } else { "settings.storage.formatMaildir" }) }
+
+fn State.load_format(s: State, mut d: frame.Desk) {
+    d.call(.Storage, "format.get", client.Method.STORAGE_FORMAT_GET, "{}")
+    d.call(.Storage, "format.retired", client.Method.STORAGE_FORMAT_RETIRED, "{}")
+}
+
+fn State.on_format(mut s: State, move m: FormatMsg, mut d: frame.Desk) {
+    if s.format.busy != "" && !(m is .Old(_)) { return }
+    let now = s.format.name()
+    match move m {
+        .Convert | .Back => s.open_convert(other_format(now), mut d)
+        .Remaining => s.open_convert(now, mut d)
+        .Old(p) => { p.follow(mut d); s.format.old = p.at }
+        .Pause => s.format_call("pause", client.Method.STORAGE_FORMAT_PAUSE, "{}", mut d)
+        .Resume => s.format_call("resume", client.Method.STORAGE_FORMAT_RESUME, "{}", mut d)
+        .Cancel => s.format_call("cancel", client.Method.STORAGE_FORMAT_CANCEL, "{}", mut d)
+        .Reclaim => s.format_call("reclaim", client.Method.STORAGE_RECLAIM_SPACE, "{}", mut d)
+        .AskPurge => { s.format.purge = true; s.ask_purge(mut d) }
+    }
+}
+fn State.format_call(mut s: State, what: str, method: client.Method, params: str, mut d: frame.Desk) {
+    s.format.busy = what.clone()
+    s.format.error = ""
+    d.call(.Storage, "format.do.$what", method, params)
+}
+fn State.open_convert(mut s: State, to: str, mut d: frame.Desk) {
+    s.format.to = to.clone()
+    // Deleting is never carried over from an earlier opening: it is picked each time.
+    s.format.old = 0
+    s.format.error = ""
+    s.format.dialog = true
+    s.ask_convert(mut d)
+}
+fn State.ask_convert(s: State, mut d: frame.Desk) {
+    let f = s.format
+    let busy = f.busy != ""
+    let title = if f.to == f.name() { "settings.storage.convertRemainingTitle" } else { "settings.storage.convertTitle" }
+    d.dialog(layers.Dialog {
+        key: "storage:convert", title: d.words.tv(title, [("format", .Text(format_name(d, f.to)))]), body: true, fixed: busy })
+}
+fn State.ask_purge(s: State, mut d: frame.Desk) {
+    let w = d.words.clone()
+    let text = w.tv("settings.storage.retiredConfirm", [("size", .Text(w.bytes(size_of(s.format.retired, "bytes"))))])
+    d.dialog(layers.confirm("storage:purge", w.t("settings.storage.retiredDelete"), text, w.t("settings.storage.deletePermanently"), w.t("common.cancel"), true, s.format.busy != ""))
+}
+fn State.start_convert(mut s: State, mut d: frame.Desk) {
+    // One that another window began is shown behind the question, not begun again.
+    if s.format.busy != "" || !s.format.dialog || is(s.format.run(), "active") { return }
+    s.format_call("convert", client.Method.STORAGE_FORMAT_CONVERT, obj([("to", js(s.format.to)), ("oldFiles", js(if s.format.old == 1 { "delete" } else { "retire" }))]), mut d)
+    s.ask_convert(mut d)
+}
+fn State.purge_old(mut s: State, mut d: frame.Desk) {
+    if s.format.busy != "" || !s.format.purge { return }
+    s.format_call("purge", client.Method.STORAGE_FORMAT_PURGE_RETIRED, "{}", mut d)
+    s.ask_purge(mut d)
+}
+
+fn State.answer_format(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match tag {
+        "format.get" => if move r is .Ok(text) {
+            s.format.info = parse(text)
+            // A start whose answer got lost: it runs.
+            if s.format.dialog && s.format.busy == "" && is(s.format.run(), "active") { s.format.dialog = false; s.format.error = ""; d.shut("storage:convert") }
+        }
+        "format.retired" => if move r is .Ok(text) { s.format.retired = parse(text) }
+        _ => {
+            let what = s.format.busy.clone()
+            s.format.busy = ""
+            let ok = r is .Ok(_)
+            if move r is .Err(e) { s.format.error = failed(d, e) }
+            if what == "convert" { if ok { s.format.dialog = false; d.shut("storage:convert") } else if s.format.dialog { s.ask_convert(mut d) } }
+            if what == "purge" { s.format.purge = false; d.shut("storage:purge") }
+            // A refusal can change what the daemon says too, and after a lost answer only it knows.
+            s.load_format(mut d)
+        }
+    }
+}
+/// `format-migration-progress`.
+fn State.format_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    let info = if s.format.info.is_null() { parse("{}") } else { s.format.info.clone() }
+    s.format.info = with(info, "migration", .Some(if text_of(p, "state") == "done" { .Null } else { p.clone() }))
+    if !is(p, "active") { s.load_format(mut d) } else if s.format.dialog && s.format.busy != "convert" { s.format.dialog = false; d.shut("storage:convert") }
+}
+
+// ---- Drawing ----
+
+fn done_of(d: frame.Desk, key: str, run: std.json.Value) -> str {
+    d.words.tv(key, [("done", .Text(count_text(d, num_of(run, "done")))), ("total", .Text(count_text(d, num_of(run, "total"))))])
+}
+fn format_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let f = s.format
+    if text_of(f.info, "format") == "" { return }
+    let c = d.c
+    let w = d.words
+    let (run, now, busy) = (f.run(), f.name(), f.busy != "")
+    let live = is(run, "active")
+    card(mut v, c, "format", looks.ICON_FILE_JSON, w.t("settings.storage.formatLabel"), 16.0) { mut v =>
+        inset(mut v, c, "now", 16.0) { mut v =>
+            pair(mut v, c, format_name(d, now), w.t("settings.storage.formatHelp"))
+            if run.is_null() { btn_with(mut v, c, "convert", w.t("settings.storage.convert"), .Subtle, c.bg, .Format(.Convert), Btn { off: busy }) }
+        }
+        if run.is_null() && is(f.info, "leftover") {
+            inset(mut v, c, "left", 16.0) { mut v =>
+                pair(mut v, c, w.tv("settings.storage.leftover", [("format", .Text(format_name(d, other_format(now))))]), "")
+                btn_with(mut v, c, "remaining", w.t("settings.storage.convertRemaining"), .Subtle, c.bg, .Format(.Remaining), Btn { off: busy })
+            }
+        }
+        if !run.is_null() {
+            let end = stopped(run)
+            inset(mut v, c, "run", 16.0) { mut v =>
+                v.col("copy", ui.Box {}) { mut v =>
+                    para(mut v, "label", done_of(d, if end { "settings.storage.convertStopped" } else { "settings.storage.converting" }, run), c.ink, 14.0)
+                    if text_of(run, "state") == "failed" { para(mut v, "why", w.tv("errors.formatFailed", [("reason", .Text(told(d, text_of(run, "error"))))]), c.danger, 12.0) }
+                }
+                v.row("acts", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+                    if text_of(run, "state") == "running" { btn_with(mut v, c, "pause", w.t("settings.storage.convertPause"), .Secondary, c.bg, .Format(.Pause), Btn { off: busy }) }
+                    else { btn_with(mut v, c, "resume", w.t("common.resume"), .AccentTint, c.bg, .Format(.Resume), Btn { off: busy }) }
+                    if end && num_of(run, "failed") > 0.0 { btn_with(mut v, c, "remaining", w.t("settings.storage.convertRemaining"), .Subtle, c.bg, .Format(.Remaining), Btn { off: busy }) }
+                    if end { btn_with(mut v, c, "back", w.t("settings.storage.convertBack"), .Subtle, c.bg, .Format(.Back), Btn { off: busy }) }
+                    else { btn_with(mut v, c, "cancel", w.t("common.cancel"), .Secondary, c.bg, .Format(.Cancel), Btn { off: busy }) }
+                }
+            }
+        }
+        if num_of(f.retired, "count") > 0.0 {
+            inset(mut v, c, "retired", 16.0) { mut v =>
+                pair(mut v, c, w.tv("settings.storage.retiredSize", [("size", .Text(w.bytes(size_of(f.retired, "bytes"))))]), "")
+                btn_with(mut v, c, "delete", w.t("settings.storage.retiredDelete"), .DangerTint, c.bg, .Format(.AskPurge), Btn { icon: looks.ICON_TRASH_2, off: busy || live })
+            }
+        }
+        if (now == "jmap" || is(f.info, "blobs")) && !live { btn_with(mut v, c, "reclaim", w.t("settings.storage.reclaim"), .Subtle, c.surface, .Format(.Reclaim), Btn { busy: f.busy == "reclaim", off: busy }) }
+        if f.error != "" && !f.dialog { says(mut v, c, "error", f.error, .Bad) }
+    }
+}
+/// What the dialog before a conversion asks.
+fn convert_body(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("convert", ui.Box { gap: 16.0 }) { mut v =>
+        para(mut v, "help", w.t("settings.storage.formatHelp"), c.muted, 14.0)
+        if !s.store.usage.is_null() {
+            v.col("size", ui.Box {}) { mut v =>
+                line(mut v, "label", w.t("settings.storage.localStorageUsage"), c.muted, 12.0)
+                v.row("value", ui.Box { gap: 2.4 }) { mut v =>
+                    line(mut v, "bytes", w.bytes(size_of(s.store.usage, "totalBytes")), c.muted, 12.0)
+                    line(mut v, "count", w.tv("settings.storage.emailsSavedParen", [("count", .Text(count_text(d, num_of(s.store.usage, "emailCount"))))]), c.muted, 12.0)
+                }
+            }
+        }
+        radios(mut v, c, "old", w.t("settings.storage.formatLabel"), [w.t("settings.storage.oldFilesRetire"), w.t("settings.storage.oldFilesDelete")], s.format.old, 8.0) { move p => .Format(.Old(p)) }
+        if s.format.error != "" { says(mut v, c, "error", s.format.error, .Bad, 12.0, 0.0) }
+        v.col("under", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 8.0, bottom: 0.0 } }) { mut v => foot(mut v, c, "storage:convert", Foot { no: w.t("common.cancel"), yes: w.t("settings.storage.convertStart"), id: "start", busy: s.format.busy != "" }) }
+    }
+}

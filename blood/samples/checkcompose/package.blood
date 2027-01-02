@@ -1,0 +1,17 @@
+/// Draws screens/compose in the states of today's scenes and writes what the checker reads.
+Package {
+    name: "checkcompose"
+    version: "0.1.0"
+    entry: "checkcompose.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "looks", source: .Path { path: "../../packages/looks" } }
+        Dep { name: "words", source: .Path { path: "../../packages/words" }, caps: [.Env, .Fs, .Process] }
+        Dep { name: "client", source: .Path { path: "../../packages/client" }, caps: [.Clock, .Fs, .Net] }
+        Dep { name: "frame", source: .Path { path: "../../packages/frame" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "layers", source: .Path { path: "../../packages/layers" } }
+        Dep { name: "checker", source: .Path { path: "../../packages/checker" } }
+        Dep { name: "compose", source: .Path { path: "../../screens/compose" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+    ]
+}

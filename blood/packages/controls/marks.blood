@@ -1,0 +1,85 @@
+/// Small things that only tell: avatars, counts, tags and keys.
+namespace controls
+
+/// The first letter of `name` on a round ground. `filled` for the one that stands out.
+pub fn avatar<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, size: f32, filled: bool = false) {
+    let (bg, ink) = if filled { (c.ring, WHITE) } else { (c.tint, c.accent) }
+    disc(mut v, key, initial(name), size, (size * 0.42).round(), bg, ink)
+}
+
+/// An account's: its letter on its own color, or its picture.
+pub fn account_avatar<M>(mut v: ui.View<M>, key: str, name: str, color: u32, picture: Option<ui.ImageId>) {
+    let .Some(image) = picture else { disc(mut v, key, initial(name), 26.0, 11.0, color, WHITE); return }
+    let round = v.style(ui.Style { corners: .Circle, clip_children: true })
+    v.image_styled(key, ui.Size { w: 26.0, h: 26.0 }, image, round)
+    v.decorative()
+}
+
+priv fn disc<M>(mut v: ui.View<M>, key: str, letter: str, side: f32, size: f32, bg: u32, ink: u32) {
+    // A browser sets a line on whole points, which puts the letter a little higher. On a Mac `lift` sees to that.
+    let round = v.style(ui.Style { corners: .Circle, bg: looks.paint(bg), pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: if std.os.macos() { 0.0 } else { 1.0 } } })
+    v.row(key, ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style: round }) { mut v =>
+        // The name stands beside it.
+        v.decorative()
+        text_line(mut v, "label", letter, ink, size, size * 1.5, looks.SEMIBOLD)
+    }
+}
+
+priv fn initial(name: str) -> str {
+    let text = std.text.trim(name)
+    if text == "" { return "?" }
+    text[..std.text.decode_char(text, 0).len].upper()
+}
+
+@derive(Copy, Eq, Show)
+pub enum Badge {
+    /// How many are unread, beside a folder.
+    Unread
+    Count
+    /// The same beside smaller text.
+    Small
+    Tag
+    /// What belongs to Premium.
+    Accent
+    /// On an icon of the narrow sidebar.
+    Rail
+}
+
+/// `ground` is the color below it where that isn't the window's.
+pub fn badge<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, kind: Badge, ground: Option<u32> = .None) {
+    let (h, least, pad, size, line): (f32, f32, f32, f32, f32) = match kind {
+        .Unread => (20.5, 22.0, 6.0, 11.0, 16.5)
+        .Count => (20.0, 20.0, 6.0, 12.0, 16.0)
+        .Small => (16.0, 16.0, 4.0, 10.0, 15.0)
+        .Tag => (18.0, 0.0, 7.0, 10.5, 16.0)
+        .Accent => (20.5, 0.0, 7.0, 11.0, 16.5)
+        .Rail => (16.0, 16.0, 3.0, 10.0, 16.0)
+    }
+    let (bg, ink, edge) = match kind {
+        .Unread => (all(c.hover), c.ink, NONE)
+        .Count | .Small => (over(ground ?? c.bg, c.muted, 15), c.muted, NONE)
+        .Tag => (NONE, c.muted, all(c.strong))
+        .Accent => (all(c.tint), c.accent, over(c.tint, c.ring, 40))
+        .Rail => (all(c.fill), WHITE, NONE)
+    }
+    let weight = if kind is .Unread | .Count | .Small { looks.MEDIUM } else { looks.SEMIBOLD }
+    let style = v.style(ui.Style {
+        radius: if kind is .Unread { looks.CORNER_MENU_ITEM } else { h / 2.0 }, bg: bg.paint()
+        border_w: if edge == NONE { 0.0 } else { 1.0 }, border: edge.paint(), pad: ui.Insets { left: pad, right: pad, top: 0.0, bottom: 0.0 }
+    })
+    // These two have digits of one width in the app, 0.6 of their size, which Blood has on Android only.
+    let even = if kind is .Unread | .Rail { 2.0 * pad + 0.6 * size * label.len().to_f32() } else { 0.0 }
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(h), min_w: least.max(even), align: .Center, justify: .Center, style }) { mut v =>
+        text_line(mut v, "label", label, ink, size, line, weight)
+    }
+}
+
+/// A key of the keyboard, as it is named on it. `small` in the line under an email, else in a lesson.
+pub fn key_hint<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, small: bool = false) {
+    let (least, pad, corner, line, weight) = if small { (22.0f32, 6.0f32, looks.CORNER_SMALL, 18.0f32, looks.REGULAR) } else { (24.0f32, 7.0f32, looks.CORNER_MENU_ITEM, 16.0f32, looks.MEDIUM) }
+    let style = v.style(ui.Style { radius: corner, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets { left: pad, right: pad, top: 0.0, bottom: 0.0 } })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(24.0), min_w: least, align: .Center, justify: .Center, style }) { mut v =>
+        // shortcut: the app has these in its typewriter face, which `looks` doesn't have yet.
+        text_line(mut v, "label", label, c.ink, 12.0, line, weight)
+    }
+}

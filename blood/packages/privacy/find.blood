@@ -1,0 +1,408 @@
+/// Finds the people in a text, as today's `piiDetector.js` does: names from the user's contacts, and mail addresses,
+/// phone numbers and postal addresses by their form. Too much covered is the fault to live with; a name seen is not.
+namespace privacy
+
+// The plain letter of each small or capital letter with a mark, from U+00C0 and from U+1E00; a dot has none.
+const PLAIN: str = "aaaaaa.ceeeeiiii.nooooo..uuuuy..aaaaaa.ceeeeiiii.nooooo..uuuuy.yaaaaaaccccccccdd..eeeeeeeeeegggggggghh..iiiiiiiii...jjkk.llllll....nnnnnn...oooooo..rrrrrrsssssssstttt..uuuuuuuuuuuuwwyyyzzzzzz.................................oo.............uu............................aaiioouuuuuuuuuu.aaaa....ggkkoooo..j...gg..nnaa....aaaaeeeeiiiioooorrrruuuusstt..hh......aaeeooooooooyy............................"
+const PLAIN_MORE: str = "aabbbbbbccddddddddddeeeeeeeeeeffgghhhhhhhhhhiiiikkkkkkllllllllmmmmmmnnnnnnnnoooooooopppprrrrrrrrssssssssssttttttttuuuuuuuuuuvvvvwwwwwwwwwwxxxxyyzzzzzzhtwy......aaaaaaaaaaaaaaaaaaaaaaaaeeeeeeeeeeeeeeeeiiiioooooooooooooooooooooooouuuuuuuuuuuuuuyyyyyyyy......"
+
+const STREETS: [str; 34] = ["street", "st", "avenue", "ave", "road", "rd", "lane", "ln", "boulevard", "blvd", "drive", "dr", "court", "ct", "way", "place", "pl", "square", "sq", "gatvė", "g", "prospektas", "pr", "alėja", "al", "parkway", "pkwy", "terrace", "close", "crescent", "gardens", "mews", "highway", "hwy"]
+const LEADS: [str; 9] = ["rue", "calle", "via", "avenida", "avenue", "piazza", "plaza", "ulica", "ul"]
+const ENDS: [str; 6] = ["straße", "strasse", "str.", "weg", "platz", "allee"]
+
+fn is_mark(c: u32) -> bool { c >= 0x300 && c < 0x370 }
+fn is_letter(c: u32) -> bool {
+    if c < 0xc0 { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+    !(c == 0xd7 || c == 0xf7 || is_mark(c) || (c >= 0x2000 && c < 0x2c00) || (c >= 0x2e00 && c < 0x3005) || (c >= 0x3008 && c < 0x3031)
+        || c == 0x30fb || (c >= 0xe000 && c < 0xf900) || (c >= 0xfe00 && c < 0xfe70) || (c >= 0xff00 && c < 0xff21) || (c >= 0xff5b && c < 0xff66) || (c >= 0xfff0 && c < 0x10000) || (c >= 0x1f000 && c < 0x20000))
+}
+fn is_digit(c: u32) -> bool { c >= 48 && c <= 57 }
+fn is_space(c: u8) -> bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+/// Scripts written without spaces between words: Chinese, Japanese, Korean, Thai.
+fn unspaced(c: u32) -> bool {
+    (c >= 0x0e01 && c < 0x0e50) || (c >= 0x1100 && c < 0x1200) || (c >= 0x3041 && c < 0x3100 && c != 0x30fb && c != 0x30fc) || (c >= 0x3400 && c < 0x4dc0)
+        || (c >= 0x4e00 && c < 0xa000) || (c >= 0xac00 && c < 0xd7a4) || (c >= 0xf900 && c < 0xfb00) || (c >= 0xff66 && c < 0xffa0) || (c >= 0x20000 && c < 0x32000)
+}
+/// The character that starts at byte `i`: its number, and how many bytes it takes.
+fn at_byte(s: str, i: u64) -> (u32, u64) {
+    let b = s.byte(i).to_u32()
+    if b < 0x80 { return (b, 1) }
+    let n: u64 = if b >= 0xf0 { 4 } else if b >= 0xe0 { 3 } else { 2 }
+    let u = b % (if n == 4 { 8 } else if n == 3 { 16 } else { 32 })
+    for k in 1..n { u = u * 64 + s.byte(i + k).to_u32() % 64 }
+    (u, n)
+}
+/// Where each character starts.
+fn chars_of(s: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.len() { let b = s.byte(i); if b < 0x80 || b >= 0xc0 { out.push(i) } }
+    out
+}
+/// Whether a letter or a digit ends at byte `i`, or starts there.
+fn alnum_before(s: str, i: u64) -> bool {
+    if i == 0 { return false }
+    let k = i - 1
+    while k > 0 && s.byte(k) >= 0x80 && s.byte(k) < 0xc0 { k -= 1 }
+    let (u, _) = at_byte(s, k)
+    is_letter(u) || is_digit(u)
+}
+fn alnum_at(s: str, i: u64) -> bool {
+    if i >= s.len() { return false }
+    let (u, _) = at_byte(s, i)
+    is_letter(u) || is_digit(u)
+}
+/// Where the word starting at byte `i` ends.
+fn word_end(s: str, i: u64) -> u64 {
+    let j = i
+    while j < s.len() {
+        let (u, n) = at_byte(s, j)
+        if !(is_letter(u) || is_mark(u) || u == 39 || u == 45 || u == 0x2019) { break }
+        j += n
+    }
+    j
+}
+/// Where each word of `s` starts and ends.
+fn words_of(s: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let (u, n) = at_byte(s, i)
+        if is_letter(u) {
+            let e = word_end(s, i)
+            out.push((i, e))
+            i = e
+        } else { i += n }
+    }
+    out
+}
+fn lowered(c: u32) -> u32 { std.text.lower_char(std.text.Char(c)) }
+/// Whether `s` begins with a capital, or with a letter of a script that has none.
+fn capital(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let (u, _) = at_byte(s, 0)
+    lowered(u) != u || std.text.upper_char(std.text.Char(u)) == u
+}
+fn begins_capital(s: str, i: u64) -> bool {
+    if i >= s.len() { return false }
+    let (u, _) = at_byte(s, i)
+    lowered(u) != u
+}
+/// Small letters without their marks, so every spelling of a name is one.
+pub fn spelled(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let (u, n) = at_byte(s, i)
+        i += n
+        if is_mark(u) { continue }
+        let c = lowered(u)
+        let plain: u8 = if c >= 0xc0 && c < 0x250 { PLAIN.byte((c - 0xc0).to_u64()) } else if c >= 0x1e00 && c < 0x1f00 { PLAIN_MORE.byte((c - 0x1e00).to_u64()) } else { '.' }
+        if plain != '.' { std.text.push_char(mut out, std.text.Char(plain.to_u32())); continue }
+        match c {
+            0x2019 => out.push("'"), 0x142 => out.push("l"), 0xf8 => out.push("o"), 0x111 => out.push("d")
+            0xe6 => out.push("ae"), 0xdf => out.push("ss"), 0x153 => out.push("oe"), 0xfe => out.push("th")
+            _ => std.text.push_char(mut out, std.text.Char(c))
+        }
+    }
+    out
+}
+/// The parts of "smith-jones" and "o'brien"; none of a plain word.
+fn parts_of(w: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if !w.contains("-") && !w.contains("'") { return out }
+    let from: u64 = 0
+    for i in 0..w.len() + 1 {
+        if i < w.len() && w.byte(i) != '-' && w.byte(i) != 39 { continue }
+        if i > from { out.push(w[from..i].clone()) }
+        from = i + 1
+    }
+    out
+}
+
+fn cover(mut hit: Vec<bool>, a: u64, b: u64) { for i in a..b { hit[i] = true } }
+/// A byte that may stand in a mail address.
+fn local(c: u8) -> bool { c >= 128 || is_letter(c.to_u32()) || is_digit(c.to_u32()) || c == '.' || c == '_' || c == '%' || c == '+' || c == '-' }
+
+/// The spans of `s` to cover, in order and apart, as bytes.
+pub fn found(s: str, n: Names) -> Vec<(u64, u64)> {
+    let len = s.len()
+    let hit: Vec<bool> = []
+    for _ in 0..len { hit.push(false) }
+    find_mail(s, mut hit)
+    find_places(s, mut hit)
+    find_phones(s, mut hit)
+    find_names(s, n, mut hit)
+    let out: Vec<(u64, u64)> = []
+    let k: u64 = 0
+    while k < len {
+        if !hit[k] { k += 1; continue }
+        let e = k
+        // Two covered words with only blanks between them are one run.
+        while e < len && (hit[e] || (s.byte(e) == ' ' && e + 1 < len && hit[e + 1])) { e += 1 }
+        out.push((k, e))
+        k = e
+    }
+    out
+}
+/// What stands around an `@` with a dot after it.
+fn find_mail(s: str, mut hit: Vec<bool>) {
+    let len = s.len()
+    for at in 0..len {
+        if s.byte(at) != '@' { continue }
+        let a = at
+        while a > 0 && local(s.byte(a - 1)) { a -= 1 }
+        let b = at + 1
+        while b < len && local(s.byte(b)) && s.byte(b) != '_' && s.byte(b) != '+' { b += 1 }
+        while b > at + 1 && s.byte(b - 1) == '.' { b -= 1 }
+        if a < at && s[at + 1..b].contains(".") { cover(mut hit, a, b) }
+    }
+}
+
+// ---- Phone numbers ----
+
+/// A run of digits with spaces, dots, dashes and brackets between them, 7 to 20 characters long.
+fn find_phones(s: str, mut hit: Vec<bool>) {
+    let len = s.len()
+    let i: u64 = 0
+    while i < len {
+        let c = s.byte(i)
+        if !(is_digit(c.to_u32()) || c == '+' || c == '(') || alnum_before(s, i) || (i > 0 && s.byte(i - 1) == '+') { i += 1; continue }
+        let first = i
+        if s.byte(first) == '+' { first += 1 }
+        if first < len && s.byte(first) == '(' { first += 1 }
+        if first >= len || !is_digit(s.byte(first).to_u32()) { i += 1; continue }
+        let (j, end) = (first + 1, 0u64)
+        while j < len && j - first <= 19 {
+            let d = s.byte(j)
+            let digit = is_digit(d.to_u32())
+            if !(digit || is_space(d) || d == '.' || d == '(' || d == ')' || d == '-') { break }
+            j += 1
+            if digit && j - first >= 7 && !alnum_at(s, j) { end = j }
+        }
+        if end == 0 { i += 1; continue }
+        let groups: Vec<(u64, u64)> = []
+        let from = i
+        for k in i..end + 1 {
+            if k < end && !is_space(s.byte(k)) { continue }
+            if k > from { groups.push((from, k)) }
+            from = k + 1
+        }
+        phone_in(s, groups, 0, groups.len(), mut hit)
+        i = end
+    }
+}
+/// A run that is none ("01.10.2026 861234567") may still hold one, without its first or last group.
+fn phone_in(s: str, of: [(u64, u64)], a: u64, b: u64, mut hit: Vec<bool>) {
+    if a >= b { return }
+    let (from, to) = (of[a].0, of[b - 1].1)
+    let digits: u64 = 0
+    for k in from..to { if is_digit(s.byte(k).to_u32()) { digits += 1 } }
+    // Fewer digits only get fewer.
+    if digits < 7 { return }
+    if digits <= 15 && !date_like(s[from..to]) { cover(mut hit, from, to); return }
+    phone_in(s, of, a + 1, b, mut hit)
+    phone_in(s, of, a, b - 1, mut hit)
+}
+/// `2027-01-04`, `4.1.27`, `4/1/2027` and the like.
+fn date_like(s: str) -> bool {
+    let groups: Vec<u64> = [0]
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if is_digit(c.to_u32()) { groups[groups.len() - 1] += 1 } else if c == '-' || c == '.' || c == '/' { groups.push(0) } else { return false }
+    }
+    groups.len() == 3 && groups[1] >= 1 && groups[1] <= 2 && ((groups[0] == 4 && groups[2] >= 1 && groups[2] <= 2) || (groups[0] >= 1 && groups[0] <= 2 && groups[2] >= 2 && groups[2] <= 4))
+}
+
+// ---- Postal addresses ----
+
+// Each of these reads one thing at byte `i` and gives where it ends, or `i` when it isn't there.
+
+fn blanks(s: str, i: u64) -> u64 { let j = i; while j < s.len() && (s.byte(j) == ' ' || s.byte(j) == '\t') { j += 1 }; j }
+fn digits_at(s: str, i: u64, most: u64) -> u64 { let j = i; while j < s.len() && j - i < most && is_digit(s.byte(j).to_u32()) { j += 1 }; j }
+fn ascii_letter(s: str, i: u64) -> bool { i < s.len() && s.byte(i) < 128 && is_letter(s.byte(i).to_u32()) }
+/// `221B`, `9`, `5-12`: a number that no letter or digit follows.
+fn house(s: str, i: u64) -> u64 {
+    let j = digits_at(s, i, 5)
+    if j == i { return i }
+    if ascii_letter(s, j) { j += 1 }
+    if j < s.len() && (s.byte(j) == '-' || s.byte(j) == '/') { let k = digits_at(s, j + 1, 4); if k > j + 1 && !alnum_at(s, k) { j = k } }
+    if alnum_at(s, j) { i } else { j }
+}
+fn big_word(s: str, i: u64) -> u64 { if begins_capital(s, i) { word_end(s, i) } else { i } }
+/// Whether `w` is one of these written small, with a capital or in capitals; `big` leaves out small ones.
+fn one_of(list: [str], w: str, big: bool) -> bool {
+    let low = ""
+    let (capitals, smalls) = (0u64, 0u64)
+    for i in chars_of(w) {
+        let (u, _) = at_byte(w, i)
+        let c = lowered(u)
+        if c != u { capitals += 1 } else { smalls += 1 }
+        std.text.push_char(mut low, std.text.Char(c))
+    }
+    if !has(list, low) { return false }
+    if capitals == 0 { return !big }
+    smalls == 0 || (capitals == 1 && begins_capital(w, 0))
+}
+/// A street word and the dot after it.
+fn street_at(s: str, i: u64) -> u64 {
+    let j = word_end(s, i)
+    if j == i || !one_of(STREETS, s[i..j], false) { return i }
+    if j < s.len() && s.byte(j) == '.' { j + 1 } else { j }
+}
+/// "Hauptstraße", "Lindenallee", "Bahnhofstr."
+fn joined_street(s: str, i: u64) -> u64 {
+    let j = big_word(s, i)
+    if j == i { return i }
+    if j < s.len() && s.byte(j) == '.' { j += 1 }
+    let w = lower_all(s[i..j])
+    for e in ENDS { if w.len() > e.len() && w.ends_with(e) { return j } }
+    i
+}
+fn lower_all(s: str) -> str {
+    let out = ""
+    for i in chars_of(s) { std.text.push_char(mut out, std.text.Char(lowered(at_byte(s, i).0))) }
+    out
+}
+/// The farthest end of an address that starts at `i`, or `i`.
+fn place_at(s: str, i: u64) -> u64 {
+    let best = i
+    // "221B Baker Street"
+    let number = house(s, i)
+    if number > i {
+        let at = blanks(s, number)
+        for _ in 0..3u64 {
+            let e = big_word(s, at)
+            if e == at { break }
+            let next = blanks(s, e)
+            if next == e { break }
+            let end = street_at(s, next)
+            if end > next { best = std.num.max(best, end) }
+            at = next
+        }
+    }
+    // "10 Rue Lafayette", "Calle Mayor 5"
+    let lead = if number > i { blanks(s, number) } else { i }
+    let after = word_end(s, lead)
+    if after > lead && (number == i || lead > number) && one_of(LEADS, s[lead..after], true) {
+        if lower_all(s[lead..after]) == "ul" { if after < s.len() && s.byte(after) == '.' { after += 1 } else { return best } }
+        let (at, e) = (after, after)
+        for _ in 0..3u64 {
+            let next = blanks(s, at)
+            let end = big_word(s, next)
+            if next == at || end == next { break }
+            at = end
+            e = end
+        }
+        if e > after {
+            let last = house(s, blanks(s, e))
+            best = std.num.max(best, if last > blanks(s, e) && blanks(s, e) > e { last } else { e })
+        }
+    }
+    // "Gedimino pr. 9", "Baker Street 221", "Hauptstraße 5"
+    let at = i
+    for _ in 0..4u64 {
+        let e = big_word(s, at)
+        if e == at { break }
+        let next = blanks(s, e)
+        for end in [joined_street(s, at), if next > e { street_at(s, next) } else { at }] {
+            if end <= at || end == next { continue }
+            let room = blanks(s, end)
+            let last = house(s, room)
+            if room > end && last > room { best = std.num.max(best, last) }
+        }
+        if next == e { break }
+        at = next
+    }
+    if best > i { with_postcode(s, best) } else { i }
+}
+/// The postcode after an address, and the town.
+fn with_postcode(s: str, i: u64) -> u64 {
+    let j = i
+    while j < s.len() && (s.byte(j) == ',' || s.byte(j) == ' ' || s.byte(j) == '\t') { j += 1 }
+    if j == i { return i }
+    let e = postcode(s, j)
+    if e == j { return i }
+    let town = blanks(s, e)
+    let end = big_word(s, town)
+    if town > e && end > town { end } else { e }
+}
+/// `LT-01103`, `10115`, `NW1 6XE`.
+fn postcode(s: str, i: u64) -> u64 {
+    if s[i..s.len()].starts_with("LT") {
+        let from = if i + 2 < s.len() && s.byte(i + 2) == '-' { i + 3 } else { i + 2 }
+        if digits_at(s, from, 5) == from + 5 { return from + 5 }
+    }
+    let n = digits_at(s, i, 5)
+    if n >= i + 4 { return n }
+    let j = i
+    while j < i + 2 && ascii_letter(s, j) && begins_capital(s, j) { j += 1 }
+    if j == i || digits_at(s, j, 1) == j { return i }
+    j += 1
+    for more in [1u64, 0u64] {
+        let k = j + more
+        if more == 1 && !(digits_at(s, j, 1) > j || (ascii_letter(s, j) && begins_capital(s, j))) { continue }
+        if k < s.len() && s.byte(k) == ' ' { k += 1 }
+        if digits_at(s, k, 1) > k && ascii_letter(s, k + 1) && begins_capital(s, k + 1) && ascii_letter(s, k + 2) && begins_capital(s, k + 2) { return k + 3 }
+    }
+    i
+}
+fn find_places(s: str, mut hit: Vec<bool>) {
+    let i: u64 = 0
+    let len = s.len()
+    while i < len {
+        let (u, n) = at_byte(s, i)
+        if !(is_digit(u) || is_letter(u)) || alnum_before(s, i) { i += n; continue }
+        if s[i..len].starts_with("LT-") && digits_at(s, i + 3, 6) == i + 8 { cover(mut hit, i, i + 8) }
+        let end = place_at(s, i)
+        if end > i { cover(mut hit, i, end); i = end } else { i += n }
+    }
+}
+
+// ---- Names ----
+
+/// Full names first, then single words written with a capital, then names in scripts without spaces.
+fn find_names(s: str, n: Names, mut hit: Vec<bool>) {
+    if n.words.len() == 0 && n.full.len() == 0 && n.unspaced.len() == 0 { return }
+    let w = words_of(s)
+    let bare: Vec<str> = []
+    for (a, b) in w { bare.push(without_end(spelled(s[a..b]))) }
+    for k in 0..w.len() {
+        for many in [3u64, 2u64] {
+            if k + many > w.len() { continue }
+            let full = ""
+            let joined = true
+            for m in k..k + many {
+                if m > k {
+                    full.push(" ")
+                    if !(std.text.trim(s[w[m - 1].1..w[m].0]) == "") { joined = false }
+                }
+                full.push(bare[m])
+            }
+            if joined && n.full.contains(full) { cover(mut hit, w[k].0, w[k + many - 1].1) }
+        }
+        let (a, b) = w[k]
+        if !capital(s[a..b]) { continue }
+        let known = n.words.contains(bare[k])
+        for p in parts_of(bare[k]) { if n.words.contains(p) { known = true } }
+        if known { cover(mut hit, a, b) }
+    }
+    if n.longest == 0 { return }
+    let at = chars_of(s)
+    for k in 0..at.len() {
+        if !unspaced(at_byte(s, at[k]).0) { continue }
+        let many = std.num.min(n.longest, at.len() - k)
+        while many >= 2 {
+            let end = if k + many < at.len() { at[k + many] } else { s.len() }
+            if n.unspaced.contains(s[at[k]..end]) { cover(mut hit, at[k], end); break }
+            many -= 1
+        }
+    }
+}
+/// Without the `'s` of a possessive and marks at the end.
+fn without_end(w: str) -> str {
+    let e = w.len()
+    if w.ends_with("'s") { e -= 2 }
+    while e > 0 && (w.byte(e - 1) == '-' || w.byte(e - 1) == 39) { e -= 1 }
+    w[0..e].clone()
+}
+fn has(list: [str], one: str) -> bool { for x in list { if x == one { return true } }; false }

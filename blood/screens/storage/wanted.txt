@@ -1,0 +1,82 @@
+# Differences we want. One a line:  key | what | why
+storage.page.* | w | the squeezed bin icon of today's two-line Clear Cache button is a flexbox accident; ours keeps its 14 points
+storage.rule.form | w | the same icon
+storage.convert.ask | under | the checker reads the page behind a corner of the question: today's has its own ground there, ours a card
+storage.empty.ask | under | the same, the other way round
+# Figures of one width: the digits of assets/*-tab.ttf still have the kerning of the proportional ones (packages/looks/fonts.py), which
+# draws them together by 1 to 3 points. With the digits' pairs taken out of GPOS every line of this block is alike (tried on a copy).
+backup.abd.setup | x | the digits' kerning
+backup.abd.setup | w | the digits' kerning
+backup.schedule.* | x | the digits' kerning
+backup.schedule.* | w | the digits' kerning
+backup.verify.open | x | the digits' kerning
+tray.abd.running | x | the digits' kerning
+tray.abd.running | w | the digits' kerning
+# Backup
+backup.abd.setup | extra | the round marks of when and how: the browser draws its own, which the checker can't read there; same place and size
+backup.records.on | color | a field's hint is lighter than this page's: the base's field has one hint color for rows
+backup.recordscode.ask | h | the line of JetBrains Mono at 14 points is 2 higher here: Blood rounds what is over and what is under the base line up, each by itself
+# Time Capsule
+capsule.config.rest | w | "SNAPSHOT FREQUENCY" has the app's spaced letters, which a text in Blood can't have
+capsule.folder.open | missing | today draws eight rows more under the edge of the window; ours only those in sight
+capsule.mail.open | missing | the eye opens the reader's own preview, which no other screen can ask for
+capsule.mail.open | w | the file's box without that eye
+capsule.mail.open | x | the same
+capsule.mail.open | extra | the mail's words: its web page needs a web view, which the checker's program has none of
+# Migration
+migration.page.running | text | today's count of the folder that runs is always 0/0: it reads two names the daemon doesn't send
+migration.page.running | x | the same
+migration.page.running | w | the same
+migration.page.found | text | today's "0 of 0 folders completed" reads two names the daemon doesn't send; ours counts the folders
+migration.page.found | w | the same
+migration.review.rest | missing | the arrow of a row under the edge of the table, which scrolls
+migration.review.rest | h | three heights that the browser keeps in parts of a point
+migration.stop.ask | ground | the base's dialogs stand on the page's ground; today's here on the cards' ground, one shade lighter
+# One turning mark and one dialog for the whole app
+tray.migration.running | name | the base has one turning mark for both of today's
+restore.server.running | name | the same
+restore.server.* | ground | the base's dialogs stand on the page's ground, today's here on the cards' ground, one shade lighter; a second button keeps the cards' ground
+restore.server.* | extra | the base's dialogs have an X in the corner, dull while it can't be closed
+restore.server.* | w | the base's sign before a dialog's title is 20 wide, today's here 18
+restore.server.* | h | the same sign's height
+restore.server.* | x | the title after it stands 6 further right
+restore.server.* | color | the base's sign is in the accent color
+# Calls
+restore.server.ask | count_local_folder | today's question was put up with the numbers in hand; ours counts them
+migration.* | accounts.list | today's list is in its store since the start
+migration.* | credentials.get | today keeps the credentials in memory since the start; ours asks for them when they are needed and forgets them
+migration.page.done | settings.patch | the finished run is written to the history
+capsule.* | maildir_read_light_batch | the same rows, asked for in one call instead of two
+capsule.mail.open | body.scan | asks whether pictures on servers may load; here they never do
+backup.* | vault_get_status | today asks twice, once for each card; both read one answer here
+* | gravatar | the sidebar's and settings' account pictures, theirs
+* | read_settings_json | the frame keeps settings through the daemon
+* | write_settings_json | the frame keeps settings through the daemon
+* | settings.replace | today saves its defaults when a made-up state opens; the frame saves only what changed
+usage.* | vault_get_status | today passes Settings > Storage on the way to Data Usage, which asks this; so do the next eight
+usage.* | storage_format_get | passed on the way
+usage.* | storage_format_retired | passed on the way
+usage.* | search_index_status | passed on the way
+usage.* | deleted.list | passed on the way
+usage.* | cleanup.status | passed on the way
+usage.* | cleanup.rules.get | passed on the way
+usage.* | maildir_storage_stats | passed on the way
+usage.* | maildir_orphan_stats | passed on the way
+usage.* | accounts.list | the picked colors stand in the account list; today has read it before the page opens
+
+backup.abd.* | abd_summarize | without a drive nothing of the shell is needed: the daemon is asked itself
+backup.abd.* | abd.summarize | the same
+backup.abd.* | abd.status | once more when the page opens, as today's window of its own does
+backup.abd.* | abd_attach | a job that needs its drive gets it handed over again after the list of jobs, as after a new connection
+tray.abd.* | abd.status | asked at the start of the program, before the checker counts
+backup.* | backup_get_external_location | today passes Backup settings on the way to the other tabs, which asks this
+backup.abd.setup | abd.preview | the run's own name, ours made of the clock and a number
+backup.* | backup.schedule.get | today's scheduler service asks this at the start of the program, outside the demo's page; ours when the page opens
+backup.* | accounts.list | today's list is in its store since the start
+backup.* | credentials.get | today keeps the credentials in memory since the start; ours asks for them when they are needed and forgets them
+backup.* | backup_validate_external_location | today passes Backup Settings on the way to the schedule
+backup.schedule.free | policy.accounts | the same questions, one account after the other
+chip.format.* | storage_format_get | the vault's format is read again when a run stops, for Settings > Storage
+chip.format.* | storage_format_retired | the same
+chip.import.done | * | today's list reads itself again after an import; here the list is asked to and does that
+chip.upload.stopped | * | today's list and folders read themselves again after an upload; here they are asked to

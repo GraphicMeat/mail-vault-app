@@ -1,0 +1,53 @@
+/// A view's own layout: what is changed for it, and the way back.
+namespace maillist
+
+fn view_hall(def: str) -> Hall needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let h = hall()?
+    h.opens(.View { id: "v", account: "", mailbox: "" })
+    let _ = h.tell("views.list", .Ok("[{\"id\":\"v\",\"name\":\"Mine\",\"def\":$def}]"))
+    h
+}
+fn Hall.lays(mut h: Hall, move change: Draft) { h.on(.Filters); h.on(.Draft(move change)); h.on(.Draft(.Apply)) }
+
+test "a layout picked in a view is the view's alone, and goes back to how it was saved" {
+    provide { std.sys.Host } {
+        let h = view_hall("{\"showTimeline\":true}")?
+        assert h.s.layout(h.d) == Layout { explorer: false, sender: false, months: true } && !h.s.laid_otherwise(h.d)
+        h.lays(.Sender(true))
+        assert h.s.by_sender(h.d) && h.s.laid_otherwise(h.d)
+        assert h.d.pref("viewOverrides").encode() == "{\"v\":{\"stamp\":\"[null,true]\",\"listGrouping\":\"sender\"}}"
+        assert h.d.text("emailListGrouping", "chronological") == "chronological"
+        // Picking the saved layout again leaves nothing behind.
+        h.lays(.Sender(false))
+        assert h.d.pref("viewOverrides").encode() == "{}" && !h.s.laid_otherwise(h.d)
+        h.lays(.Explorer)
+        h.lays(.Timeline)
+        assert h.s.layout(h.d) == Layout { explorer: true, sender: false, months: false }
+        h.on(.Filters)
+        h.on(.Draft(.Layout))
+        assert !h.s.draft.open && h.s.layout(h.d) == Layout { explorer: false, sender: false, months: true }
+        h.opens(.AllInboxes)
+        assert h.s.layout(h.d) == Layout { explorer: false, sender: false, months: false }
+    }
+}
+test "a grouped view opens in the explorer; what was changed before it was saved anew doesn't count" {
+    provide { std.sys.Host } {
+        let h = view_hall("{\"group\":\"sender\"}")?
+        assert h.s.layout(h.d).explorer && h.s.chips(h.d)[0].0 == "explorer"
+        let _ = h.d.prefs.insert("mailvault-settings/viewOverrides", std.json.Value.parse("{\"v\":{\"stamp\":\"[null,false]\",\"listView\":\"list\"}}")?)
+        assert h.s.layout(h.d).explorer && !h.s.laid_otherwise(h.d)
+        h.on(.Chip { id: "explorer" })
+        assert !h.s.layout(h.d).explorer && h.d.text("emailListView", "list") == "list"
+        // What the explorer groups by is find's to change, and counts as a change too.
+        let _ = h.d.prefs.insert("mailvault-settings/viewOverrides", std.json.Value.parse("{\"v\":{\"stamp\":\"[\\\"sender\\\",false]\",\"grouping\":\"date\"}}")?)
+        assert h.s.laid_otherwise(h.d)
+    }
+}
+test "a view by recipient is a list, whatever all places are" {
+    provide { std.sys.Host } {
+        let h = view_hall("{\"group\":\"recipient\",\"to\":\"\"}")?
+        let _ = h.d.prefs.insert("mailvault-settings/emailListView", .Str("explorer"))
+        let _ = h.d.prefs.insert("mailvault-settings/emailListGrouping", .Str("sender"))
+        assert h.s.layout(h.d) == Layout { explorer: false, sender: false, months: false }
+    }
+}

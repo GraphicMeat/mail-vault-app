@@ -1,0 +1,17 @@
+# Differences we want. One a line:  key | what | why
+# `*` in a key stands for any letters. `what` is the word after the thing in a BAD line ("color", "x",
+# "missing", ...) or "*" for everything about the key. A line without a reason is refused.
+badge.unread.rest | x | Blood has no tabular digits; the badge itself is where and as wide as today
+badge.unread.rest | w | Blood has no tabular digits; the badge itself is where and as wide as today
+spinner.plain.rest | missing | Blood can't turn an icon, so the arc is drawn instead
+spinner.plain.rest | extra | Blood can't turn an icon, so the arc is drawn instead
+button.primary.loading | missing | Blood can't turn an icon, so the arc is drawn instead
+button.primary.loading | extra | Blood can't turn an icon, so the arc is drawn instead
+field.dialog.*.focus | border | only the node with the keyboard learns of it in Blood: it draws the ring, the edge inside keeps its color
+numberfield.plain.focus | missing | only the node with the keyboard learns of it in Blood: it draws the ring, not the second thin line
+menu.*.hover | corner | the checker's page was never clicked, so Chromium shows its keyboard ring under the pointer too, and only the ring has corners; after a click it shows neither, as ours
+menu.*.hover | missing | the same ring of the keyboard, 1 point as Chromium reports it; ours is the app's own of 2, inside the row, and comes with the keys only
+tray.running.rest | missing | Blood can't turn an icon, so the arc is drawn instead; the folder is in the same line of type as the count
+tray.running.rest | extra | Blood can't turn an icon, so the arc is drawn instead
+tray.running.rest | text | count and folder are one line of type in ours, two spans side by side today
+tray.running.rest | w | count and folder are one line of type in ours, two spans side by side today

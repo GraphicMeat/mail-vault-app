@@ -1,0 +1,89 @@
+/// Folders and moves of folders when the connection is lost before, while or after they are changed.
+namespace sidebar
+
+priv fn losses() -> Vec<client.CallError> { [.Unavailable { why: .Closed }, .Lost, .TimedOut { secs: 30 }] }
+/// What was called, and whether anything was said or shown as done: a toast that isn't an error, or a place that changed.
+priv fn after(mut d: frame.Desk) -> (str, bool) {
+    let (names, done) = ("", false)
+    for o in d.take() {
+        if o is .Call { method, .. } { names.push("${method.name()} ") }
+        if o is .Toast(t) { if t.key != "sidebar:failed" { done = true } }
+        if o is .Say(_) { done = true }
+    }
+    (names, done)
+}
+/// A change up to where its call is out.
+priv fn sent_change(mut s: State, mut d: frame.Desk, change: Change) {
+    s.target_account = ACC
+    s.target_path = if change == .Forever { "Trash/Gone" } else { "Work/Old" }
+    match change {
+        .Create => { start_create(mut s, mut d, ACC, "Work"); s.draft = "New"; name_done(mut s, mut d) }
+        .Rename => { start_rename(mut s, mut d, ACC, "Work/Old"); s.draft = "New"; name_done(mut s, mut d) }
+        _ => start_delete(mut s, mut d, change)
+    }
+    if change != .Local { op_answer(mut s, mut d, "creds:change", .Ok(creds())) }
+    let _ = d.take()
+}
+
+test "a folder's change without an answer is sent once, never called done, and the folders are read again" {
+    provide { std.sys.Host } {
+        for change in [Change.Create, Change.Rename, Change.Trash, Change.Forever, Change.Local] {
+            for why in losses() {
+                let (s, d) = (a_state(), a_desk()?)
+                sent_change(mut s, mut d, change)
+                op_answer(mut s, mut d, "op:server", .Err(why.clone()))
+                let (names, done) = after(mut d)
+                assert(!done && !s.ops.busy())
+                assert(names == if change == .Local { "load_mailbox_cache list_local_folders " } else { "credentials.get " })
+                // The name is still there to be sent again by the person.
+                if change == .Create || change == .Rename { assert(s.draft == "New" && !s.name_bad.is_empty()) }
+            }
+        }
+    }
+}
+test "a renamed folder whose mail in the vault didn't surely follow is told as that, and not renamed again" {
+    provide { std.sys.Host } {
+        for why in losses() {
+            let (s, d) = (a_state(), a_desk()?)
+            sent_change(mut s, mut d, .Rename)
+            op_answer(mut s, mut d, "op:server", .Ok("{}"))
+            let _ = d.take()
+            op_answer(mut s, mut d, "op:vault", .Err(why.clone()))
+            let (names, done) = after(mut d)
+            assert(!done && names == "credentials.get " && !s.ops.busy())
+        }
+    }
+}
+test "a move's start without an answer: the daemon is asked, its card takes over, and where there is none the dialog says so" {
+    provide { std.sys.Host } {
+        for runs in [true, false] {
+            let (s, d) = (a_state(), a_desk()?)
+            start_move(mut s, mut d, ACC, "Work/Old")
+            pick_target(mut s, mut d, "")
+            move_answer(mut s, mut d, "move:plan:${s.mv.asked}", .Ok("{\"cached\":true}"))
+            confirm_move(mut s, mut d)
+            let _ = d.take()
+            move_answer(mut s, mut d, "move:start", .Err(.Lost))
+            confirm_move(mut s, mut d)
+            assert(after(mut d).0 == "folder_move.status " && s.mv.open)
+            move_answer(mut s, mut d, "move:check", .Ok(if runs { "{\"jobs\":[{\"jobId\":\"j1\",\"state\":\"copying\",\"active\":true,\"sourceAccountId\":\"a1\",\"sourcePath\":\"Work/Old\"}]}" } else { "{\"jobs\":[]}" }))
+            assert(s.mv.open == !runs && s.jobs.len() == (if runs { 1 } else { 0 }))
+            if !runs { assert(!s.mv.starting && s.mv.error == "folderMove.failed") }
+        }
+    }
+}
+test "a job's button without an answer: the card stays, and the daemon says how the job stands" {
+    provide { std.sys.Host } {
+        for why in losses() { for act in ["pause", "resume", "cancel", "discard"] {
+            let (s, d) = (a_state(), a_desk()?)
+            move_answer(mut s, mut d, "move:status", .Ok("{\"jobs\":[{\"jobId\":\"j1\",\"state\":\"copying\",\"active\":true}]}"))
+            act_on_job(mut s, mut d, "j1", act)
+            let _ = d.take()
+            move_answer(mut s, mut d, "move:act:$act:j1", .Err(why.clone()))
+            assert(s.jobs.len() == 1 && s.job_failed.contains("j1") && after(mut d).0 == "folder_move.status ")
+            // It was applied after all: nothing says any more that it failed.
+            move_answer(mut s, mut d, "move:status", .Ok("{\"jobs\":[{\"jobId\":\"j1\",\"state\":\"paused\",\"active\":true}]}"))
+            assert(!s.job_failed.contains("j1"))
+        } }
+    }
+}

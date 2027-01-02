@@ -1,0 +1,337 @@
+/// One line of the list: a mail, a conversation, a sender or one of its topics. `ui/aria/MailCell.jsx`.
+namespace maillist
+
+
+/// What all rows of a draw share.
+struct Sheetful { c: looks.Colors, high: f32, lines: u64, wide: f32, sender: f32, line_h: f32, edit: bool, tint: bool, bar: bool, rail: f32, mark: bool, light: bool, quick: Form }
+
+fn side(left: f32, right: f32 = 0.0, top: f32 = 0.0, bottom: f32 = 0.0) -> ui.Insets { ui.Insets { left, right, top, bottom } }
+fn pill(mut v: ui.View<Msg>, key: str, text: str, ground: u32, rgb: u32, size: f32, high: f32, weight: u8) {
+    let style = v.style(ui.Style { bg: looks.paint(ground), hover_bg: looks.paint(ground), radius: high / 2.0 })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(high), align: .Center, pad: side(6.0, 6.0), style }) { mut v => controls.text_line(mut v, "n", text, rgb, size, high, weight) }
+}
+fn gap(mut v: ui.View<Msg>, key: str) { v.spacer(key, .Fill, looks.pt(1.0)) }
+
+/// An icon that is pressed, in a place 22 wide; `over` has its tooltip.
+fn small(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, size: f32, rgb: u32, name: str, tip: str, move msg: Msg) {
+    let style = v.style(ui.Style { radius: looks.CORNER_SMALL, hover_bg: looks.paint(d.c.hover) })
+    v.row(key, ui.Box { w: looks.pt(22.0), h: looks.pt(20.0), align: .Center, justify: .Center, style }) { mut v => looks.icon(mut v, "i", icon, size, rgb) }
+    v.on_click(move msg)
+    v.describe_label(name)
+    if !tip.is_empty() { let id = v.scope_id().child(key); layers.tip(mut v, d.over, id, tip, |move a| .Layer(a)) }
+}
+
+/// Right after a button that has to know where it stands: a click of the mouse gives its middle. Blood gives what hears
+/// the pointer go down no click of its own, and the way up only to what took the way down; `on_click` is left for the keys.
+fn clicked(mut v: ui.View<Msg>, msg: |f32, f32, u64| -> Msg) {
+    v.on_input_masked(ui.InputMask.of(.Down).with(.Up)) { move e =>
+        match e.kind {
+            .Down { button: .Left, .. } => .Take
+            .Up { button: .Left } => if e.x >= 0.0 && e.y >= 0.0 && e.x <= e.rect.w && e.y <= e.rect.h { .Send(msg(e.rect.x + e.rect.w / 2.0, e.rect.y + e.rect.h / 2.0, e.time_ns)) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+fn row_ground(mut v: ui.View<Msg>, c: looks.Colors, f: Sheetful, r: RowWords, account: u32, cursor: bool) -> ui.StyleId {
+    // "selection" keeps the open mail and its conversation lit and shows no pointer.
+    let rest = if night(c) { c.bg } else { c.list }
+    let base = if f.mark { if r.current { c.picked } else if r.related { c.related } else if r.ticked && f.edit { c.tint } else { rest } } else if r.current || r.ticked && f.edit { c.tint } else { rest }
+    let over = if f.mark { base } else { c.hover }
+    let part: u32 = if night(c) { 10 } else { 8 }
+    let part = if f.tint && !r.account.is_empty() { part } else { 0 }
+    v.style(ui.Style { bg: looks.paint(looks.mix(base, account, part)), hover_bg: looks.paint(looks.mix(over, account, part)), pressed_bg: looks.paint(looks.mix(over, account, part)), border_w: if cursor { 2.0 } else { 0.0 }, border: looks.paint(c.accent), clip_children: true })
+}
+
+/// Inside the row's box: a press opens or ticks.
+fn row_answers(mut v: ui.View<Msg>, line: u64, name: str, flags: u8) {
+    v.on_click(.Press { line })
+    // Blood gives a node that can be dragged no click: let go within three points of where it was pressed it is one.
+    v.on_drag(|e| {
+        let far = e.dx.abs() > 3.0
+        match e.kind {
+            .Start => .None
+            .Move => if far { .Some(.Drag { line, by: e.dx, ends: false }) } else { .None }
+            .End => if far { .Some(.Drag { line, by: e.dx, ends: true }) } else if e.dy.abs() <= 3.0 { .Some(.Press { line }) } else { .None }
+            .Cancel => .Some(.Drag { line, by: 0.0, ends: true })
+        }
+    })
+    v.describe_label(name)
+    if flags != 0 { v.describe(flags, "") }
+}
+/// Right after the row's box, where Blood wants it: with Shift a press ticks up to here, the other button opens the menu.
+/// `light` is the account to tell of while the pointer is on the row, "" for none; `lit` the one told last.
+fn row_hears(mut v: ui.View<Msg>, line: u64, light: str = "", lit: str = "") {
+    let account = light.clone()
+    let told = light == lit
+    v.on_input_masked(if light.is_empty() { ui.InputMask.of(.Down) } else { ui.InputMask.of(.Down).with(.Move).with(.Leave) }) { move e =>
+        match e.kind {
+            .Move => if told { .Pass } else { .Send(.Point { account: account.clone(), on: true }) }
+            .Leave => .Send(.Point { account: account.clone(), on: false })
+            .Down { button: .Right, .. } => .Send(.Menu { line, x: e.rect.x + e.x, y: e.rect.y + e.y })
+            .Down { .. } => if e.mods.shift { .Send(.Shift { line }) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+fn draw_mail(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Sheetful, i: u64) {
+    let c = d.c
+    let w = d.words
+    let r = s.row_words(d, i)
+    let name = s.line_name(i)
+    let color = if r.account.is_empty() { 0u32 } else { account_color(d, r.account) }
+    let ground = row_ground(mut v, c, f, r, color, s.cursor == name)
+    let inset: f32 = if r.inner { 24.0 } else { 0.0 }
+    let moved = s.aside(name)
+    v.stack("row", ui.Box { h: looks.pt(f.high - 1.0) }) { mut v =>
+        if moved != 0.0 { behind(mut v, d, i, moved, f.high - 1.0) }
+        // Off its place while it is swiped; the end that stands out is cut.
+        let clip = v.style(ui.Style { clip_children: true })
+        v.row("way", ui.Box { h: .Fill, justify: if moved < 0.0 { .End } else { .Start }, style: clip, pad: side(std.num.max(moved, 0.0), std.num.max(-moved, 0.0)) }) { mut v =>
+            v.stack("face", ui.Box { w: if moved == 0.0 { .Fill } else { looks.pt(f.wide) }, h: .Fill, style: ground }) { mut v =>
+                row_answers(mut v, i, row_name(w, r), if r.ticked && f.edit { ui.SELECTED } else { 0 })
+                if r.current && !f.mark { let edge = v.style(ui.Style { bg: looks.paint(c.ring), hover_bg: looks.paint(c.ring) }); v.rect("edge", ui.Box { w: looks.pt(2.0), h: .Fill, style: edge }); v.decorative() }
+                if f.bar && !r.account.is_empty() { let bar = v.style(ui.Style { bg: looks.paint(color), hover_bg: looks.paint(color) }); v.rect("bar", ui.Box { w: looks.pt(3.0), h: .Fill, style: bar }); v.decorative() }
+                if f.edit { tick_mark(mut v, c, if f.mark && r.ticked || !f.mark && (r.current || r.ticked) { c.tint } else if night(c) { c.bg } else { c.list }, inset, if r.picked == 0 { .Off } else if r.picked < r.members { .Mixed } else { .On }) }
+                v.col("text", ui.Box { h: .Fill, justify: .Center, pad: side(16.0 + inset, 16.0) }) { mut v =>
+                    first_line(mut v, d, f, r, i)
+                    second_line(s, mut v, d, f, r, i)
+                    if f.lines > 0 && !r.preview.is_empty() {
+                        if f.line_h > 20.0 { v.spacer("air", .Fill, looks.pt(3.0)) }
+                        v.col("preview", ui.Box { pad: side(17.0) }) { mut v =>
+                            // Cut by hand, as a text that goes on over lines can't end in "…".
+                            let parts = wrap(mut v, r.preview, f.wide - 49.2 - inset, 13.0, f.lines)
+                            v.col("lines", ui.Box { w: looks.pt(f.wide - 49.2 - inset), h: looks.pt(16.0 * parts.len().to_f32()) }) { mut v => controls.text_block(mut v, "p", std.text.join(parts, " "), quiet_of(c), 13.0, 16.0, looks.REGULAR) }
+                        }
+                    }
+                }
+            }
+            row_hears(mut v, i, if f.light { r.account } else { "" }, d.pointed)
+        }
+    }
+}
+fn row_name(w: words.Words, r: RowWords) -> str {
+    let parts: Vec<str> = []
+    if r.unread { parts.push(w.t("workspace.unread")) }
+    parts.push(r.sender.clone())
+    parts.push(r.subject.clone())
+    if !r.date.is_empty() { parts.push(r.date.clone()) }
+    if !r.preview.is_empty() { parts.push(r.preview.clone()) }
+    std.text.join(parts, ", ")
+}
+
+fn dot(mut v: ui.View<Msg>, c: looks.Colors, on: bool) {
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.server, if on { 1.0 } else { 0.0 }), hover_bg: looks.paint(c.server, if on { 1.0 } else { 0.0 }) })
+    v.rect("dot", ui.Box { w: looks.pt(9.0), h: looks.pt(9.0), style })
+    v.decorative()
+    v.spacer("after", looks.pt(8.0), looks.pt(1.0))
+}
+/// A circle 18 wide in a place of 24; a full one is 19.5 wide and the ground shows through its check sign.
+fn tick_mark(mut v: ui.View<Msg>, c: looks.Colors, ground: u32, inset: f32, tick: controls.Tick) {
+    let (wide, fill, edge, rgb): (f32, f32, f32, u32) = match tick { .Off => (19.0, 0.0, 1.0, quiet_of(c)), .On => (19.5, 1.0, 0.0, c.accent), .Mixed => (19.5, 0.0, 1.5, c.accent) }
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(rgb, fill), hover_bg: looks.paint(rgb, fill), border_w: edge, border: looks.paint(rgb) })
+    v.col("tick", ui.Box { w: looks.pt(30.0 + inset), h: .Fill, justify: .Center, pad: side(6.0 + inset) }) { mut v =>
+        v.decorative()
+        v.row("place", ui.Box { w: looks.pt(24.0), h: looks.pt(24.0), align: .Center, justify: .Center }) { mut v =>
+            v.row("circle", ui.Box { w: looks.pt(wide), h: looks.pt(wide), align: .Center, justify: .Center, style }) { mut v =>
+                match tick { .Off => (), .On => looks.icon(mut v, "i", looks.ICON_CHECK, 13.0, ground), .Mixed => { let bar = v.style(ui.Style { bg: looks.paint(rgb), hover_bg: looks.paint(rgb), radius: 1.0 }); v.rect("i", ui.Box { w: looks.pt(10.0), h: looks.pt(2.0), style: bar }) } }
+            }
+        }
+    }
+}
+
+fn first_line(mut v: ui.View<Msg>, d: frame.Desk, f: Sheetful, r: RowWords, i: u64) {
+    let c = d.c
+    let w = d.words
+    let quiet = quiet_of(c)
+    v.row("one", ui.Box { h: looks.pt(f.line_h), align: .Center }) { mut v =>
+        dot(mut v, c, r.unread && !f.edit)
+        v.row("left", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center }) { mut v =>
+            controls.text_line(mut v, "sender", r.sender, c.ink, f.sender, whole(d, f.sender * 1.5), if r.unread { looks.TITLE } else { looks.MEDIUM })
+            if r.count > 0 { pill(mut v, "count", if f.edit { "${r.picked}/${r.members}" } else { w.count(r.count.to_i64()) }, c.line, quiet, 11.0, 16.5, looks.SEMIBOLD) }
+            if r.files { looks.icon(mut v, "files", looks.ICON_PAPERCLIP, 13.0, quiet) }
+        }
+        v.row("right", ui.Box { w: .Hug, h: .Fill, gap: 7.0, align: .Center, pad: side(7.0) }) { mut v =>
+            controls.text_line(mut v, "date", r.date, quiet, 12.0, 18.0, looks.REGULAR)
+            if r.thread && !f.edit && d.text("threadMode", "expandable") == "expandable" {
+                small(mut v, d, "fold", if r.open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 16.0, quiet, w.t(if r.open { "thread.hideReplies" } else { "thread.showReplies" }), "", .Unfold { line: i })
+                v.describe(if r.open { ui.EXPANDED } else { 0 }, "")
+            } else { looks.icon(mut v, "more", looks.ICON_CHEVRON_RIGHT, 15.0, quiet) }
+        }
+    }
+}
+
+fn second_line(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Sheetful, r: RowWords, i: u64) {
+    let c = d.c
+    let w = d.words
+    let quiet = quiet_of(c)
+    v.row("two", ui.Box { h: looks.pt(f.line_h), gap: 7.0, align: .Center, pad: side(17.0) }) { mut v =>
+        controls.text_line(mut v, "subject", r.subject, c.ink, 14.0, 21.0, looks.MEDIUM, .Fill)
+        if r.starred { looks.icon(mut v, "star", looks.ICON_STAR_FILLED, 13.0, c.only_copy); v.describe_image(w.t("views.filter.starred")) }
+        if !r.tags.is_empty() {
+            // At most 45 of 100 of the line; what stands out is cut.
+            let (most, all) = ((f.wide - 49.0) * 0.45, -4.0f32)
+            for n in r.tags { all += tag_width(mut v, s.load.book.tags[n]) + 4.0 }
+            let cut = v.style(ui.Style { clip_children: true })
+            v.row("tags", ui.Box { w: if all > most { looks.pt(most) } else { .Hug }, h: looks.pt(18.0), gap: 4.0, style: cut }) { mut v =>
+                for n in r.tags { tag_chip(mut v, c, w, s.load.book.tags[n], i) }
+            }
+        }
+        if r.warned.sender > 0 { warn(mut v, d, i, .Some(.Sender), "spoof", looks.ICON_SHIELD_ALERT, if r.warned.sender > 1 { c.danger } else { c.warning }, w.t("alert.sender.suspiciousSenderName")) }
+        if r.warned.reply_to { warn(mut v, d, i, .Some(.ReplyTo), "reply-to", looks.ICON_CORNER_UP_LEFT, c.warning, w.t("alert.replyTo.domainMismatch")) }
+        if r.warned.links > 0 { warn(mut v, d, i, .Some(.Links), "links", looks.ICON_ALERT_TRIANGLE, if r.warned.links > 1 { c.danger } else { c.warning }, w.t(if r.warned.links > 1 { "alert.link.dangerousLinksDetected" } else { "alert.link.suspiciousLinksDetected" })) }
+        if r.warned.trackers > 0 {
+            let blocked = d.premium && d.flag("blockTrackers", true)
+            warn(mut v, d, i, .Some(.Trackers), "track", if blocked { looks.ICON_EYE_OFF } else { looks.ICON_EYE }, if blocked { c.accent } else { c.warning }, w.tv(if blocked { "alert.tracker.trackingBlocked" } else { "alert.tracker.emailTracks" }, [("count", .Count(r.warned.trackers.to_i64()))]))
+        }
+        // What was asked isn't known to be done: the daemon went away over it.
+        if r.doubt { warn(mut v, d, i, .None, "doubt", looks.ICON_ALERT_CIRCLE, c.warning, w.t("errors.daemonUnavailable")) }
+        place_mark(mut v, d, r)
+        if !f.edit && f.quick is .Inline | .Favorite { row_tools(s, mut v, d, f, i) }
+        if !f.edit { small(mut v, d, "menu", looks.ICON_MORE_HORIZONTAL, 16.0, quiet, w.t("rowMenu.rowActions"), "", .More { line: i }); let me = v.scope_id().child("menu"); clicked(mut v, |x, y, ns| .Dots { line: .Some(i), node: .Some(me), x, y, ns }) }
+    }
+}
+/// The person's own actions in the row, where they want them there: at most 45 of 100 of the line; what has no room is behind the dots.
+fn row_tools(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Sheetful, i: u64) {
+    let q = s.quick(d, false)
+    let acts = s.row_acts(d, s.names_at(i))
+    let most = ((f.wide - 49.0) * 0.45 / 24.0).to_u64()
+    let some: Vec<Act> = if q.form is .Favorite { [a.clone() for a in acts if a.id == q.favorite || a.action == q.favorite] } else { [a.clone() for a in acts[0..std.num.min(acts.len(), most)]] }
+    v.row("quick", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+        for a in some {
+            let rgb = if a.off { looks.mix(f.c.list, a.tint, 42) } else { a.tint }
+            small(mut v, d, a.id, a.icon, 15.0, rgb, a.label, a.label, .Row { line: i, id: if a.off { "" } else { a.id.clone() } })
+            if a.off { v.describe(ui.DISABLED, "") }
+        }
+    }
+}
+fn warn(mut v: ui.View<Msg>, d: frame.Desk, line: u64, of: Option<Alarm>, key: str, icon: str, rgb: u32, text: str) {
+    looks.icon(mut v, key, icon, 14.0, rgb)
+    if of is .Some(of) { v.on_click(.Warn { line, of }); v.describe_label(text) } else { v.describe_image(text) }
+    let id = v.scope_id().child(key)
+    layers.tip(mut v, d.over, id, text, |move a| .Layer(a))
+}
+/// Where the mail lies, and in its corner whether the backup drive has it.
+fn place_mark(mut v: ui.View<Msg>, d: frame.Desk, r: RowWords) {
+    let c = d.c
+    let (icon, rgb, label, more) = custody(c, d.words, r)
+    v.stack("place", ui.Box { w: looks.pt(22.0), h: looks.pt(22.0) }) { mut v => state_sign(mut v, c, icon, rgb, r.drive) }
+    v.describe_image("$label. $more")
+    let id = v.scope_id().child("place")
+    layers.tip(mut v, d.over, id, "$label · $more", |move a| .Layer(a))
+}
+fn state_sign(mut v: ui.View<Msg>, c: looks.Colors, icon: str, rgb: u32, drive: Option<bool>) {
+    v.col("glyph", ui.Box { w: .Hug, pad: side(3.5, 0.0, 3.5) }) { mut v => looks.icon(mut v, "i", icon, 15.0, rgb) }
+    if drive == .Some(false) { return }
+    let full = drive == .Some(true)
+    let quiet = quiet_of(c)
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.ink, if full { 1.0 } else { 0.0 }), hover_bg: looks.paint(c.ink, if full { 1.0 } else { 0.0 }), border_w: 1.0, border: looks.paint(if full { c.ink } else { quiet }) })
+    v.col("drive", ui.Box { w: .Hug, pad: side(14.5, 0.0, 14.5) }) { mut v => v.rect("ring", ui.Box { w: looks.pt(6.0), h: looks.pt(6.0), style }) }
+}
+/// How wide its chip is.
+fn tag_width(mut v: ui.View<Msg>, t: TagInfo) -> f32 { v.measure_text(t.name, ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 11.0 }) + 6.0 + 6.8 + 6.4 + 9.8 }
+fn tag_chip(mut v: ui.View<Msg>, c: looks.Colors, w: words.Words, t: TagInfo, line: u64) {
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), hover_bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(t.color), radius: looks.CORNER_SMALL })
+    let wide = tag_width(mut v, t)
+    v.row(t.id, ui.Box { w: looks.pt(wide), h: looks.pt(18.0), align: .Center, gap: 6.8, pad: side(6.0, 9.8), style }) { mut v =>
+        controls.text_line(mut v, "name", t.name, t.color, 11.0, 13.0, looks.REGULAR)
+        controls.text_line(mut v, "off", "×", quiet_of(c), 12.0, 14.4, looks.REGULAR)
+        v.on_click(.Untag { line, tag: t.id.clone() })
+        v.describe_label(w.tv("quickActions.removeLabel", [("label", .Text(t.name.clone()))]))
+    }
+}
+
+/// A text in at most `most` lines of `wide`; what the last has no room for is cut there.
+fn wrap(mut v: ui.View<Msg>, text: str, wide: f32, size: f32, most: u64) -> Vec<str> {
+    let font = ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: size }
+    if v.measure_text(text, font) <= wide { return [text.clone()] }
+    let out: Vec<str> = []
+    let words: Vec<str> = [w.clone() for w in text.split(" ")]
+    let from: u64 = 0
+    while from < words.len() && out.len() + 1 < most {
+        // The most words that fit, found by halves.
+        let (low, high) = (from + 1, std.num.min(words.len(), from + 40))
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if v.measure_text(std.text.join(words[from..mid].to_vec(), " "), font) <= wide { low = mid } else { high = mid - 1 }
+        }
+        out.push(std.text.join(words[from..low].to_vec(), " "))
+        from = low
+    }
+    if from >= words.len() { return out }
+    // The last line ends in "…" where more follows.
+    let last = std.text.join(words[from..words.len()].to_vec(), " ")
+    if v.measure_text(last, font) > wide {
+        let (low, high) = (from, std.num.min(words.len(), from + 40))
+        while low < high { let mid = (low + high + 1) / 2; if v.measure_text("${std.text.join(words[from..mid].to_vec(), " ")}…", font) <= wide { low = mid } else { high = mid - 1 } }
+        last = "${std.text.join(words[from..low].to_vec(), " ")}…"
+    }
+    out.push(move last)
+    out
+}
+
+/// A sender, or one of its topics: 63 high and a line.
+fn draw_group(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Sheetful, i: u64) {
+    let c = d.c
+    let quiet = quiet_of(c)
+    let r = RowWords {}
+    let inset: f32 = 0.0
+    let at: i64 = 0
+    let bubble: u64 = 0
+    let all = s.mails_at(i)
+    for m in all { if s.load.book.warned.get_view_str(s.load.book.letters[m].name) is .Some(a) { r.warned.sender = std.num.max(r.warned.sender, a.sender); r.warned.links = std.num.max(r.warned.links, a.links) } }
+    match s.lines[i] {
+        .SenderMail { at: m, .. } => {
+            let l = s.load.book.letters[m]
+            inset = 24.0
+            r = s.row_words(d, i)
+            if l.sent { r.sender = d.words.t("list.you") }
+            r.subject = d.veil(.Text, if l.preview.is_empty() { l.subject() } else { l.preview })
+            at = l.at
+        }
+        .Sender { at: n } => {
+            let x = s.senders[n]
+            r.sender = d.veil(.Name, x.name); r.subject = d.veil(.Email, x.address); r.count = x.count; bubble = x.unread; at = x.at; r.open = s.sender == x.address
+        }
+        .Topic { sender, at: n } => {
+            let x = s.senders[sender].topics[n]
+            inset = 12.0
+            let first = s.load.book.letters[x.mails[0]]
+            r.sender = if x.subject.is_empty() { "—" } else { d.veil(.Text, x.subject) }
+            r.subject = d.veil(.Text, if first.preview.is_empty() { mails(d.words, x.mails.len()) } else { first.preview })
+            r.count = x.mails.len(); bubble = x.unread; at = x.at; r.open = s.topics.contains(x.id)
+        }
+        _ => return
+    }
+    if !(s.lines[i] is .SenderMail { .. }) { r.unread = bubble > 0 }
+    if at > 0 { r.date = d.words.email_date(words.When { at: floor_div(at, 1000), offset: d.now.offset }, d.now, date_prefs(d)) }
+    let base = v.style(ui.Style { bg: looks.paint(c.list) })
+    let rest = if r.current { c.tint } else if inset == 24.0 { c.list } else if inset > 0.0 { looks.mix(c.list, c.hover, 50) } else if r.open { c.hover } else { c.list }
+    let name = s.line_name(i)
+    let face = v.style(ui.Style { bg: looks.paint(rest), hover_bg: looks.paint(c.hover), border_w: if s.cursor == name { 2.0 } else { 0.0 }, border: looks.paint(c.accent), clip_children: true })
+    v.row("row", ui.Box { h: looks.pt(SENDER_H - 1.0), pad: side(16.0 + inset, 16.0), style: base }) { mut v =>
+        v.col("face", ui.Box { h: .Fill, justify: .Center, style: face }) { mut v =>
+            row_answers(mut v, i, row_name(d.words, r), if r.open { ui.EXPANDED } else { 0 })
+            v.row("one", ui.Box { h: looks.pt(22.0), align: .Center }) { mut v =>
+                dot(mut v, c, r.unread)
+                v.row("left", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center }) { mut v =>
+                    controls.text_line(mut v, "sender", r.sender, c.ink, f.sender, whole(d, f.sender * 1.5), if r.unread { looks.TITLE } else { looks.MEDIUM })
+                    if r.warned.sender > 0 { looks.icon(mut v, "spoof", looks.ICON_SHIELD_ALERT, 14.0, if r.warned.sender > 1 { c.danger } else { c.warning }); v.describe_image(d.words.t("alert.sender.suspiciousSenderName")) }
+                    if r.warned.links > 0 { looks.icon(mut v, "links", looks.ICON_ALERT_TRIANGLE, 14.0, if r.warned.links > 1 { c.danger } else { c.warning }); v.describe_image(d.words.t(if r.warned.links > 1 { "alert.link.dangerousLinksDetected" } else { "alert.link.suspiciousLinksDetected" })) }
+                    if r.count > 1 { pill(mut v, "count", d.words.count(r.count.to_i64()), c.line, quiet, 11.0, 16.5, looks.SEMIBOLD) }
+                }
+                v.row("right", ui.Box { w: .Hug, h: .Fill, gap: 7.0, align: .Center, pad: side(7.0) }) { mut v =>
+                    controls.text_line(mut v, "date", r.date, quiet, 12.0, 18.0, looks.REGULAR)
+                    looks.icon(mut v, "more", if r.open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 15.0, quiet)
+                }
+            }
+            v.row("two", ui.Box { h: looks.pt(22.0), gap: 7.0, align: .Center, pad: side(17.0) }) { mut v =>
+                controls.text_line(mut v, "subject", r.subject, c.ink, 14.0, 21.0, looks.MEDIUM, .Fill)
+                if s.lines[i] is .SenderMail { .. } { place_mark(mut v, d, r) }
+                if bubble > 0 { pill(mut v, "unread", d.words.count(bubble.to_i64()), c.tint, c.accent, 12.0, 18.0, looks.REGULAR) }
+            }
+        }
+        row_hears(mut v, i)
+    }
+}

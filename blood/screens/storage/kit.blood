@@ -1,0 +1,531 @@
+/// Small parts and helpers every page here is drawn with.
+namespace storage
+
+// ---- JSON ----
+
+/// A JSON object; each value is JSON already.
+pub fn obj(of: [(str, str)]) -> str {
+    let out = "{"
+    for i in 0..of.len() {
+        let (k, v) = of[i]
+        if i > 0 { out.push(",") }
+        out.push(std.json.encode(k)); out.push(":"); out.push(v)
+    }
+    out.push("}")
+    out
+}
+pub fn js(s: str) -> str { std.json.encode(s) }
+pub fn jlist(of: [str]) -> str {
+    let out = "["
+    for i in 0..of.len() { if i > 0 { out.push(",") }; out.push(js(of[i])) }
+    out.push("]")
+    out
+}
+pub fn parse(text: str) -> std.json.Value { std.json.Value.parse(text) catch { _ => { .Null } } }
+pub fn at(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+pub fn text_of(v: std.json.Value, key: str) -> str { at(v, key).as_str() ?? "" }
+pub fn num_of(v: std.json.Value, key: str) -> f64 { at(v, key).as_f64() ?? 0.0 }
+pub fn int_of(v: std.json.Value, key: str) -> i64 { num_of(v, key).round().to_i64() }
+pub fn size_of(v: std.json.Value, key: str) -> u64 { num_of(v, key).max(0.0).round().to_u64() }
+pub fn is(v: std.json.Value, key: str) -> bool { at(v, key).as_bool() == .Some(true) }
+pub fn has(v: std.json.Value, key: str) -> bool { !at(v, key).is_null() }
+/// The items of a list, none when it isn't one.
+pub fn items(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if !v.is_array() { return out }
+    for i in 0..v.len() { out.push(v.at(i) ?? .Null) }
+    out
+}
+pub fn jtext(s: str) -> std.json.Value { .Str { value: s.clone() } }
+pub fn jnum(n: f64) -> std.json.Value { if n == n.round() && n.abs() < 9.0e15 { std.json.Value.from_i64(n.to_i64()) } else { std.json.Value.from_f64(n) } }
+pub fn jarray(of: [std.json.Value]) -> std.json.Value {
+    let parts: Vec<str> = []
+    for v in of { parts.push(v.encode()) }
+    parse("[${std.text.join(parts, ",")}]")
+}
+pub fn jbool(b: bool) -> std.json.Value { .Bool { value: b } }
+/// `v` with `key` set to `to`, or without it when `to` is nothing.
+pub fn with(v: std.json.Value, key: str, to: Option<std.json.Value>) -> std.json.Value {
+    let parts: Vec<(str, str)> = []
+    let found = false
+    if v is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            if k == key { found = true; if to is .Some(t) { parts.push((k.clone(), t.encode())) } } else { parts.push((k.clone(), at(v, k).encode())) }
+        }
+    }
+    if !found && to is .Some(t) { parts.push((key.clone(), t.encode())) }
+    parse(obj(parts))
+}
+
+pub fn one_of(s: str, of: [str]) -> bool { for x in of { if x == s { return true } }; false }
+
+// ---- Words ----
+
+/// Where `part` first stands.
+pub fn place_of(text: str, part: str) -> Option<u64> { try { .Some(text.find(part)?) } catch { _ => { .None } } }
+pub fn tail(text: str, from: u64) -> str { if text.len() <= from { "" } else { text[from..].clone() } }
+/// `n.toFixed(places)`.
+pub fn fixed(n: f64, places: u64) -> str {
+    let scale: f64 = 1.0
+    for _ in 0..places { scale *= 10.0 }
+    let whole = (n.abs() * scale).round().to_u64()
+    let unit = scale.to_u64()
+    let sign = if n < 0.0 && whole > 0 { "-" } else { "" }
+    if places == 0 { return "$sign$whole" }
+    let part = "${whole % unit}"
+    while part.len() < places { part = "0$part" }
+    "$sign${whole / unit}.$part"
+}
+/// Today's `formatCount`.
+pub fn count_text(d: frame.Desk, n: f64) -> str { d.words.count(n.round().to_i64()) }
+pub fn prefs_of(d: frame.Desk) -> words.DatePrefs {
+    words.DatePrefs { date: d.text("dateFormat", "auto"), custom: d.text("customDateFormat", ""), time: match d.text("timeFormat", "auto") { "12h" => .H12, "24h" => .H24, _ => .Auto } }
+}
+pub fn moment(d: frame.Desk, at: i64) -> words.When { words.When { at, offset: d.now.offset } }
+fn digits(text: str, from: u64, to: u64) -> Option<i64> {
+    let out: i64 = 0
+    for i in from..to { let c = text.byte(i); if c < 48 || c > 57 { return .None }; out = out * 10 + (c - 48).to_i64() }
+    .Some(out)
+}
+/// Seconds since 1970 of `2027-01-04T10:00:00Z` or a day alone, with an offset where one is written.
+pub fn seconds_of(text: str) -> Option<i64> {
+    if text.len() < 10 { return .None }
+    let (.Some(y), .Some(m), .Some(day)) = (digits(text, 0, 4), digits(text, 5, 7), digits(text, 8, 10)) else { return .None }
+    let yy = if m <= 2 { y - 1 } else { y }
+    let era = yy / 400
+    let yoe = yy - era * 400
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1
+    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+    if text.len() < 19 { return .Some(days * 86400) }
+    let secs = days * 86400 + (digits(text, 11, 13) ?? 0) * 3600 + (digits(text, 14, 16) ?? 0) * 60 + (digits(text, 17, 19) ?? 0)
+    let n = text.len()
+    if n >= 25 && text.byte(n - 3) == 58 && (text.byte(n - 6) == 43 || text.byte(n - 6) == 45) {
+        let off = (digits(text, n - 5, n - 3) ?? 0) * 3600 + (digits(text, n - 2, n) ?? 0) * 60
+        return .Some(if text.byte(n - 6) == 43 { secs - off } else { secs + off })
+    }
+    .Some(secs)
+}
+/// A moment as the daemon writes one: ISO text, or milliseconds.
+pub fn when_of(v: std.json.Value) -> Option<i64> {
+    if v.as_str() is .Some(s) { return seconds_of(s) }
+    if v.as_f64() is .Some(ms) { return .Some((ms / 1000.0).floor().to_i64()) }
+    .None
+}
+/// Today's `formatDateTime`.
+pub fn stamp(d: frame.Desk, v: std.json.Value) -> str { if when_of(v) is .Some(s) { d.words.date_time(moment(d, s), prefs_of(d)) } else { "" } }
+
+/// What Premium costs, as Billing last learnt it. Before that today's page guesses from the computer's region, which
+/// `words` keeps to itself: the euro, in which everything else is billed.
+pub fn price(d: frame.Desk) -> str {
+    let p = d.pref("premiumPricing")
+    let (monthly, yearly, cur) = if p.is_object() { (size_of(p, "monthly"), size_of(p, "yearly"), text_of(p, "currency")) } else { (400u64, 2500u64, "eur") }
+    d.words.tv("util.pricing.monthYear", [("formatAmount", .Text(words.money(monthly, cur))), ("formatAmount2", .Text(words.money(yearly, cur)))])
+}
+
+/// Whether nobody can know if the daemon did what it was asked.
+pub fn unsure(e: client.CallError) -> bool { e is .Lost || e is .TimedOut { .. } || e is .Unreadable }
+
+const CODES: [(str, str); 16] = [
+    ("E_FORMAT_BUSY:", "errors.formatBusy"), ("E_FORMAT_MOVE_BLOCKED:", "errors.formatMoveBlocked"), ("E_BACKUP_OVERLAPS_VAULT:", "errors.backupOverlapsVault"), ("E_VAULT_OVERLAPS_BACKUP:", "errors.vaultOverlapsBackup")
+    ("E_FORMAT_MARKER:", "errors.formatMarker"), ("E_FORMAT_SAME:", "errors.formatSame"), ("E_FORMAT_NOT_FOUND:", "errors.formatNotFound"), ("E_FORMAT_RECLAIM_FAILED:", "errors.formatReclaimFailed")
+    ("E_FORMAT_PURGE_FAILED:", "errors.formatPurgeFailed"), ("E_FORMAT_IO:", "errors.formatIo"), ("E_FORMAT_NO_SPACE:", "errors.formatNoSpace")
+    ("E_FORMAT_UNVERIFIED:", "errors.formatUnverified"), ("E_FORMAT_REHOME_PENDING:", "errors.formatRehomePending"), ("E_FORMAT_DAMAGED:", "errors.formatDamaged"), ("E_FORMAT_UNREADABLE:", "errors.formatUnreadable"), ("E_FORMAT_DISK:", "errors.formatDisk")
+]
+/// What the daemon or the shell said went wrong, in the person's words: today's `tErr`, with `storageFormat.js`'s codes first.
+pub fn told(d: frame.Desk, raw: str) -> str {
+    for (code, key) in CODES {
+        if !raw.starts_with(code) { continue }
+        let rest = std.text.trim(tail(raw, code.len())).clone()
+        let n: i64 = 0
+        for i in 0..rest.len() { let c = rest.byte(i); if c < 48 || c > 57 { break }; n = n * 10 + (c - 48).to_i64() }
+        return d.words.tv(key, [("size", .Text(d.words.bytes(n.to_u64()))), ("count", .Text(d.words.count(n)))])
+    }
+    // `E_KEY: what happened, in English`.
+    let key = raw.clone()
+    let english = raw.clone()
+    if raw.starts_with("E_") && place_of(raw, ": ") is .Some(i) { key = "errors.${raw[2..i]}"; english = tail(raw, i + 2) }
+    let said = d.words.t(key)
+    // An unknown key comes back as it is.
+    if said == key { english } else { said }
+}
+/// A call that came to nothing. An unknown outcome says so before the reason, as no text of today's fits it alone.
+pub fn failed(d: frame.Desk, e: client.CallError) -> str {
+    let said = told(d, e.key())
+    if unsure(e) { "${d.words.t("settings.cleanup.unknown")}: $said" } else { said }
+}
+
+// ---- Drawing ----
+
+/// Room in the settings window for a page's cards: the window without its side list, scroll bar and edges.
+pub fn page_w(d: frame.Desk) -> f32 { d.cards_wide() }
+pub fn sides(x: f32, y: f32) -> ui.Insets { ui.Insets { left: x, right: x, top: y, bottom: y } }
+pub fn line(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, weight: u8 = looks.REGULAR, w: ui.Sizing = .Hug) {
+    controls.text_line(mut v, key, text, rgb, size, high_of(size), weight, w)
+}
+pub fn para(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, weight: u8 = looks.REGULAR) { controls.text_block(mut v, key, text, rgb, size, high_of(size), weight) }
+/// The app's own line of each size of type.
+pub fn high_of(size: f32) -> f32 { if size == 18.0 { 27.0 } else if size == 16.0 { 24.0 } else if size == 14.0 { 20.0 } else if size == 12.0 { 16.0 } else { size * 1.5 } }
+
+/// A card under its heading. `end` stands at the right of the heading.
+pub fn card(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, title: str, gap: f32, body: |mut ui.View<Msg>| -> ()) { card_with(mut v, c, key, icon, title, gap, { mut _v => }, body) }
+pub fn card_with(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, title: str, gap: f32, end: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
+    plain(mut v, c, key, 16.0) { mut v =>
+        heading(mut v, c, icon, title, end)
+        v.col("body", ui.Box { gap }) { mut v => body(mut v) }
+    }
+}
+fn half(off: bool, ground: u32, rgb: u32) -> u32 { if off { looks.mix(ground, rgb, 50) } else { rgb } }
+pub fn heading(mut v: ui.View<Msg>, c: looks.Colors, icon: str, title: str, end: |mut ui.View<Msg>| -> ()) {
+    v.row("heading", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        if icon != "" { looks.icon(mut v, "icon", icon, 18.0, c.accent) }
+        line(mut v, "label", title, c.ink, 18.0, looks.SEMIBOLD)
+        v.describe_heading()
+        v.row("end", ui.Box { justify: .End, align: .Center }) { mut v => end(mut v) }
+    }
+}
+/// The same without a heading.
+pub fn plain(mut v: ui.View<Msg>, c: looks.Colors, key: str, gap: f32, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(21.0) })
+    v.col(key, ui.Box { gap, style }) { mut v => body(mut v) }
+}
+/// A darker strip on a card: text at the left, what can be done at the right.
+pub fn inset(mut v: ui.View<Msg>, c: looks.Colors, key: str, gap: f32, body: |mut ui.View<Msg>| -> (), high: f32 = 0.0) {
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), pad: ui.Insets.all(12.0) })
+    v.row(key, ui.Box { gap, align: .Center, style, min_h: high }) { mut v => body(mut v) }
+}
+/// Its name over its note, as wide as what stands beside it leaves.
+pub fn pair(mut v: ui.View<Msg>, c: looks.Colors, label: str, note: str) {
+    v.col("copy", ui.Box {}) { mut v =>
+        para(mut v, "label", label, c.ink, 14.0)
+        if note != "" { para(mut v, "note", note, c.muted, 12.0) }
+    }
+}
+@derive(Copy, Eq)
+pub enum Mood { Bad, Warn, Good, Plain, Ink }
+pub fn Mood.rgb(m: Mood, c: looks.Colors) -> u32 { match m { .Bad => c.danger, .Warn => c.warning, .Good => c.success, .Plain => c.muted, .Ink => c.ink } }
+/// A line that says how something went; a bad one is read out at once.
+pub fn says(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, mood: Mood, size: f32 = 12.0, indent: f32 = 4.0) {
+    v.col(key, ui.Box { pad: sides(indent, 0.0) }) { mut v => para(mut v, "words", text, mood.rgb(c), size) }
+    v.describe_label(text)
+    v.describe_live_polite()
+}
+/// A framed note with its sign.
+pub fn notice(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, mood: Mood, end: |mut ui.View<Msg>| -> (), edge: u32 = 100, tint: u32 = 0) {
+    let (rgb, full) = match mood { .Bad => (c.danger, c.danger_tint), .Warn => (c.warning, c.warning_tint), .Good => (c.success, c.success_tint), .Plain => (c.muted, c.bg), .Ink => (c.ink, c.bg) }
+    let bg = if tint == 0 { full } else { looks.mix(c.surface, rgb, tint) }
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(bg), border_w: 1.0, border: looks.paint(looks.mix(bg, rgb, edge)), pad: ui.Insets.all(13.0) })
+    v.row(key, ui.Box { gap: 8.0, style }) { mut v =>
+        v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_TRIANGLE, 16.0, rgb) }
+        para(mut v, "words", text, rgb, 12.0)
+        end(mut v)
+    }
+}
+
+/// Words that can be pressed in a line of text.
+pub fn word_link(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, move msg: Msg) {
+    v.stack(key, ui.Box { w: .Hug, h: looks.pt(high_of(size)) }) { mut v =>
+        line(mut v, "words", text, rgb, size)
+        v.col("under", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 1.0 } }) { mut v =>
+            let style = v.style(ui.Style { bg: looks.paint(rgb) })
+            v.rect("line", ui.Box { h: looks.pt(1.0), style })
+        }
+    }
+    v.describe_label(text)
+    v.on_click(move msg)
+}
+
+/// What is pressed in a wide row of choices, and where the keyboard goes then.
+@derive(Eq, Show)
+pub struct Pick { pub at: u64, pub focus: Option<ui.Id> = .None }
+pub fn Pick.follow(p: Pick, mut d: frame.Desk) { if p.focus is .Some(id) { d.orders.push(.Focus(id)) } }
+
+/// One of a few over the whole width: what is left over is shared out evenly, as today. The arrows choose.
+/// `mark` names a tag after a choice's label.
+pub fn segments(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, of: [str], at: u64, w: f32, send: |move Pick| -> Msg, marked: u64 = 99, mark: str = "") {
+    let frame_style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(3.0) })
+    let group = v.scope_id().child(key)
+    let n = of.len()
+    let tag_font = ui.Font { face: looks.BOLD, explicit_face: true, size_pt: 10.0 }
+    let wides: Vec<f32> = []
+    let all: f32 = 0.0
+    for i in 0..n {
+        let own = v.measure_text(of[i], ui.Font { face: looks.MEDIUM, explicit_face: true, size_pt: 13.0 }) + 18.0 + if i == marked { 9.0 + 12.0 + v.measure_text(std.text.ascii_upper_str(mark), tag_font) + 0.66 * mark.len().to_f32() } else { 0.0 }
+        wides.push(own); all += own
+    }
+    let more = ((w - 6.0 - 2.0 * (n - 1).to_f32() - all) / n.to_f32()).max(0.0)
+    v.row(key, ui.Box { w: looks.pt(w), h: looks.pt(34.0), gap: 2.0, style: frame_style }) { mut v =>
+        for i in 0..n {
+            let on = i == at
+            let style = v.style(ui.Style {
+                radius: looks.CORNER_MENU_ITEM, bg: if on { looks.paint(c.fill) } else { looks.paint(c.bg) }, hover_bg: if on { looks.paint(c.fill) } else { looks.paint(c.hover) }
+                border_w: 1.0, border: if on { looks.paint(looks.mix(c.fill, 0xffffff, 30)) } else { .Some(ui.Color.clear()) }, hover_border: if on { looks.paint(looks.mix(c.fill, 0xffffff, 30)) } else { .Some(ui.Color.clear()) }
+            })
+            v.row_at("item", i, ui.Box { w: looks.pt(wides[i] + more), h: looks.pt(28.0), gap: 9.0, align: .Center, justify: .Center, style }) { mut v =>
+                controls.text_line(mut v, "label", of[i], if on { 0xffffff } else { c.muted }, 13.0, 17.55, looks.MEDIUM)
+                if i == marked { premium_tag(mut v, c, mark, 10.0) }
+            }
+            v.describe_label(of[i])
+            v.on_click(send(Pick { at: i }))
+            v.describe_radio(on)
+            let (next, back) = ((i + 1) % n, (i + n - 1) % n)
+            for (k, to) in [(ui.KeyIn.Right, next), (ui.KeyIn.Down, next), (ui.KeyIn.Left, back), (ui.KeyIn.Up, back)] {
+                v.on_key(k, ui.Mods {}, send(Pick { at: to, focus: .Some(group.child("item").index(to)) }))
+            }
+        }
+    }
+    v.describe_label(name)
+}
+/// "PREMIUM" on a pill.
+pub fn premium_tag(mut v: ui.View<Msg>, c: looks.Colors, text: str, size: f32) {
+    let big = size > 11.0
+    let style = v.style(ui.Style { radius: 10.0, bg: looks.paint(c.fill), pad: sides(if big { 8.0 } else { 6.0 }, 2.0) })
+    // The app spaces these letters by a fifteenth of their size, which Blood's fonts don't do; the pill is as wide.
+    let own = v.measure_text(std.text.ascii_upper_str(text), ui.Font { face: looks.BOLD, explicit_face: true, size_pt: size }) + 0.066 * size * text.len().to_f32()
+    v.row("premium", ui.Box { w: looks.pt(own + if big { 16.0 } else { 12.0 }), justify: .Center, h: looks.pt(if big { 20.0 } else { 17.5 }), align: .Center, style }) { mut v =>
+        controls.text_line(mut v, "label", std.text.ascii_upper_str(text), 0xffffff, size, if big { 16.0 } else { 13.5 }, looks.BOLD)
+    }
+}
+
+/// Choices under each other, each with a round mark. The arrows choose.
+pub fn radios(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, of: [str], at: u64, gap: f32, send: |move Pick| -> Msg) {
+    let group = v.scope_id().child(key)
+    let n = of.len()
+    v.col(key, ui.Box { gap }) { mut v =>
+        for i in 0..n {
+            v.row_at("item", i, ui.Box { gap: 8.0 }) { mut v =>
+                let on = i == at
+                v.col("at", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+                    let ring = v.style(ui.Style { radius: 8.0, border_w: if on { 5.0 } else { 1.0 }, border: looks.paint(if on { c.fill } else { c.strong }) })
+                    v.rect("mark", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), style: ring })
+                }
+                para(mut v, "label", of[i], c.ink, 14.0)
+            }
+            v.describe_label(of[i])
+            v.on_click(send(Pick { at: i }))
+            v.describe_radio(i == at)
+            for (k, to) in [(ui.KeyIn.Right, (i + 1) % n), (ui.KeyIn.Down, (i + 1) % n), (ui.KeyIn.Left, (i + n - 1) % n), (ui.KeyIn.Up, (i + n - 1) % n)] {
+                v.on_key(k, ui.Mods {}, send(Pick { at: to, focus: .Some(group.child("item").index(to)) }))
+            }
+        }
+    }
+    v.describe_label(name)
+}
+
+/// The closed face of a select as the storage pages have it: 14 pt text, 34 high, as wide as its choice or `w`.
+/// It opens under itself, so the message gets its place.
+pub fn select(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, chosen: str, bg: u32, send: |ui.Id| -> Msg) { select_with(mut v, c, key, name, chosen, bg, send, Sel {}) }
+@derive(Copy)
+pub struct Sel { pub off: bool = false, pub w: f32 = 0.0, pub ground: u32 = 0, pub high: f32 = 34.0, pub size: f32 = 14.0, pub pad: f32 = 13.0 }
+pub fn select_with(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, chosen: str, bg: u32, send: |ui.Id| -> Msg, o: Sel) {
+    let (off, w, ground, high, size) = (o.off, o.w, o.ground, o.high, o.size)
+    let id = v.scope_id().child(key)
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(dull(ground, bg, off)), hover_bg: looks.paint(dull(ground, bg, off)), border_w: 1.0, border: looks.paint(dull(ground, c.line, off)), pad: ui.Insets { left: if size == 13.0 { 9.0 } else { o.pad }, right: o.pad, top: 0.0, bottom: 0.0 } })
+    v.row(key, ui.Box { w: if w > 0.0 { looks.pt(w) } else { .Hug }, h: looks.pt(high), gap: 7.0, align: .Center, justify: .SpaceBetween, style }) { mut v =>
+        line(mut v, "label", chosen, dull(ground, c.ink, off), size)
+        looks.icon(mut v, "icon", looks.ICON_CHEVRON_DOWN, 14.0, dull(ground, c.ink, off))
+    }
+    v.describe_label(name)
+    v.on_click(send(id))
+    v.describe(if off { ui.DISABLED } else { 0 }, chosen)
+    if !off { v.on_key(.Down, ui.Mods {}, send(id)) }
+}
+
+fn dull(ground: u32, rgb: u32, off: bool) -> u32 { if off { looks.mix(ground, rgb, 70) } else { rgb } }
+
+/// A switch on what it lies on.
+pub fn toggle(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, on: bool, ground: u32, move msg: Msg, off: bool = false) {
+    controls.switch(mut v, c, key, name, on, move msg, controls.State { disabled: off, ground: .Some(ground) })
+}
+/// What a button has besides its label.
+pub struct Btn { pub icon: str = "", pub busy: bool = false, pub off: bool = false, pub size: controls.Size = .Sm, pub pill: bool = false
+    /// Today's page puts the icon beside the label itself: this big, 8 pt away.
+    pub px: f32 = 0.0
+    /// Its height where a higher one stands beside it.
+    pub high: f32 = 0.0
+    /// A second choice in the quieter ink.
+    pub quiet: bool = false
+}
+pub fn btn(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, kind: controls.Kind, ground: u32, move msg: Msg) { btn_with(mut v, c, key, label, kind, ground, move msg, Btn {}) }
+pub fn btn_with(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, kind: controls.Kind, ground: u32, move msg: Msg, b: Btn) {
+    if b.px > 0.0 { inner_btn(mut v, c, key, label, kind, ground, move msg, b); return }
+    controls.button(mut v, c, key, label, controls.Button { kind, size: b.size, icon: b.icon.clone(), busy: b.busy, disabled: b.off, pill: b.pill, ground: .Some(ground), high: if b.high > 0.0 { .Some(b.high) } else { .None } }, move msg)
+}
+fn inner_btn(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, kind: controls.Kind, ground: u32, move msg: Msg, b: Btn) {
+    let (bg, hover, ink, edge) = match kind {
+        .Primary => (c.fill, c.fill_hover, 0xffffffu32, 0.0f32)
+        .Danger => (c.danger_fill, c.danger_hover, 0xffffffu32, 0.0f32)
+        .Secondary => if b.quiet { (c.surface, c.surface, c.muted, 1.0f32) } else { (c.surface, c.hover, c.ink, 1.0f32) }
+        .DangerTint => (looks.mix(ground, c.danger, 10), looks.mix(ground, c.danger, 20), c.danger, 0.0f32)
+        .AccentTint => (looks.mix(ground, c.ring, 10), looks.mix(ground, c.ring, 20), c.accent, 0.0f32)
+        .Subtle => (c.hover, c.line, c.ink, 0.0f32)
+        _ => (ground, c.hover, c.muted, 0.0f32)
+    }
+    let off = b.off || b.busy
+    let (high, pad): (f32, f32) = match b.size { .Xs => (24.0, 8.0), .Sm => (32.0, 12.0), .Md => (36.0, 16.0), .Lg => (40.0, 16.0) }
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(half(off, ground, bg)), hover_bg: looks.paint(half(off, ground, if off { bg } else { hover })), border_w: edge, border: looks.paint(half(off, ground, c.line)), pad: sides(pad + edge, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(if b.high > 0.0 { b.high } else { high + 2.0 * edge }), gap: 8.0, align: .Center, justify: .Center, style }) { mut v =>
+        if b.icon != "" { looks.icon(mut v, "icon", b.icon, b.px, half(off, ground, ink)) }
+        line(mut v, "label", label, half(off, ground, ink), 14.0, if kind is .Ghost { looks.REGULAR } else { looks.MEDIUM })
+    }
+    v.describe_label(label)
+    v.on_click(move msg)
+    if off { v.describe(ui.DISABLED, if b.busy { "busy" } else { "" }) }
+}
+/// A red line around a red word: the first press of two.
+pub fn outline(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, icon: str, ground: u32, move msg: Msg, off: bool = false, w: f32 = 0.0) {
+    let rgb = if off { looks.mix(ground, c.danger, 50) } else { c.danger }
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(ground), hover_bg: looks.paint(c.danger_tint), border_w: 1.0, border: looks.paint(rgb), pad: sides(13.0, 7.0) })
+    v.row(key, ui.Box { w: if w > 0.0 { looks.pt(w) } else { .Hug }, h: if w > 0.0 { looks.pt(54.0) } else { looks.pt(34.0) }, gap: 8.0, align: .Center, style }) { mut v =>
+        looks.icon(mut v, "icon", icon, 14.0, rgb)
+        if w > 0.0 {
+            controls.text_block(mut v, "label", label, rgb, 14.0, 20.0, looks.MEDIUM, .Center)
+        } else { line(mut v, "label", label, rgb, 14.0, looks.MEDIUM) }
+    }
+    v.describe_label(label)
+    v.on_click(move msg)
+    if off { v.describe(ui.DISABLED, "") }
+}
+/// A part of a bar: what is done of it in `rgb`.
+pub fn bar(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, part: f32, w: f32, rgb: u32, h: f32 = 6.0) {
+    let far = v.spring("bar $key", part.max(0.0).min(1.0), motions.NOTE)
+    let (ground, fill) = (v.style(ui.Style { radius: h / 2.0, bg: looks.paint(c.line), clip_children: true }), v.style(ui.Style { radius: h / 2.0, bg: looks.paint(rgb) }))
+    v.col(key, ui.Box { w: looks.pt(w), h: looks.pt(h), style: ground }) { mut v => if far > 0.0 { v.rect("fill", ui.Box { w: looks.pt(w * far), h: .Fill, style: fill }) } }
+    v.describe_label(name)
+    v.describe_range(part, 0.0, 1.0)
+    v.describe(0, "${(part * 100.0).round().to_u64()}%")
+}
+
+/// The two wide buttons under a question that is drawn here, where `layers` can't: a label too long for its half stands
+/// in two lines. They say what a question of `layers` says.
+pub struct Foot { pub no: str, pub yes: str, pub id: str = "confirm", pub kind: controls.Kind = .Primary, pub busy: bool = false, pub off: bool = false, pub w: f32 = 398.0 }
+pub fn foot(mut v: ui.View<Msg>, c: looks.Colors, layer: str, f: Foot) {
+    let each = (f.w - 12.0) / 2.0
+    let weight = if f.kind is .Primary { looks.SEMIBOLD } else { looks.MEDIUM }
+    let most = v.measure_text(f.yes, ui.Font { face: weight_face(weight), explicit_face: true, size_pt: 14.0 }).max(v.measure_text(f.no, ui.Font { face: looks.MEDIUM, explicit_face: true, size_pt: 14.0 }))
+    let high: f32 = if most > each - 32.0 { 60.0 } else { 42.0 }
+    v.row("foot", ui.Box { gap: 12.0 }) { mut v =>
+        for i in 0..2u64 {
+            let yes = i == 1
+            let dull = f.busy || yes && f.off
+            let (bg, hover, ink) = if !yes { (c.surface, c.hover, c.ink) } else if f.kind is .Danger { (c.danger_fill, c.danger_hover, 0xffffffu32) } else { (c.fill, c.fill_hover, 0xffffffu32) }
+            let own = half(dull, c.bg, bg)
+            let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(own), hover_bg: looks.paint(if dull { own } else { hover }), border_w: if yes { 0.0 } else { 1.0 }, border: looks.paint(half(dull, c.bg, c.line)), pad: sides(16.0, 0.0) })
+            v.row_at("choice", i, ui.Box { w: looks.pt(each), h: looks.pt(high), gap: 8.0, align: .Center, justify: .Center, style }) { mut v =>
+                controls.text_block(mut v, "label", if yes { f.yes } else { f.no }, half(dull, c.bg, ink), 14.0, 20.0, if yes { weight_face(weight) } else { looks.MEDIUM }, .Center)
+            }
+            v.describe_label(if yes { f.yes } else { f.no })
+            v.on_click(if yes { .Layer(.Press { key: layer.clone(), id: f.id.clone() }) } else { .Layer(.Shut { key: layer.clone() }) })
+            if dull { v.describe(ui.DISABLED, if f.busy { "busy" } else { "" }) }
+        }
+    }
+}
+fn weight_face(w: u8) -> u8 { w }
+
+// ---- Backup's smaller parts ----
+
+/// A button with a line around it and 12 pt text, 34 high, as the backup pages have them.
+pub fn small_btn(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, icon: str, ground: u32, move msg: Msg, off: bool = false, busy: bool = false, tip: str = "") {
+    let (rgb, edge) = (half(off, ground, c.ink), half(off, ground, c.line))
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(ground), hover_bg: looks.paint(if off { ground } else { c.hover }), border_w: 1.0, border: looks.paint(edge), pad: sides(13.0, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(34.0), gap: 6.0, align: .Center, style }) { mut v =>
+        if busy { spinner(mut v, "busy", 13.0, rgb) } else if icon != "" { looks.icon(mut v, "icon", icon, 13.0, rgb) }
+        line(mut v, "label", label, rgb, 12.0, looks.MEDIUM)
+    }
+    v.describe_label(if tip == "" { label } else { tip })
+    v.on_click(move msg)
+    if off { v.describe(ui.DISABLED, if busy { "busy" } else { "" }) }
+}
+/// Words without a frame that do something: 12 pt, in the quieter ink until the pointer is there.
+pub fn quiet_btn(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, ground: u32, move msg: Msg, off: bool = false, h: f32 = 32.0, pad: f32 = 8.0) {
+    let rgb = half(off, ground, if !off && v.hover_within(v.scope_id().child(key)) { c.ink } else { c.muted })
+    let style = v.style(ui.Style { radius: looks.CORNER, pad: sides(pad, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(h), align: .Center, style }) { mut v => line(mut v, "label", label, rgb, 12.0) }
+    v.describe_label(label)
+    v.on_click(move msg)
+    if off { v.describe(ui.DISABLED, "") }
+}
+/// The turning circle of something that runs.
+pub fn spinner(mut v: ui.View<Msg>, key: str, size: f32, rgb: u32) { controls.spinner(mut v, key, "", size, rgb) }
+/// A word on a round ground.
+pub fn pill(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, bg: u32, busy: bool = false) {
+    let style = v.style(ui.Style { radius: 10.0, bg: looks.paint(bg), pad: sides(8.0, 2.0) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(20.0), gap: 4.0, align: .Center, style }) { mut v =>
+        if busy { spinner(mut v, "busy", 10.0, rgb) }
+        line(mut v, "text", text, rgb, 12.0)
+    }
+}
+/// A folder in letters of one width, cut at its end where it is too long.
+pub fn path_box(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, name: str) {
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: sides(13.0, 0.0) })
+    v.row(key, ui.Box { h: looks.pt(34.0), align: .Center, style }) { mut v => line(mut v, "text", text, c.ink, 12.0, looks.MONO, .Fill) }
+    v.describe_label(name)
+    v.describe(0, text)
+}
+/// The smaller framed note of the backup pages.
+pub fn warn_note(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, mood: Mood = .Warn) {
+    let rgb = mood.rgb(c)
+    let bg = looks.mix(c.surface, rgb, 10)
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(bg), border_w: 1.0, border: looks.paint(looks.mix(bg, rgb, 30)), pad: ui.Insets.all(9.0) })
+    v.row(key, ui.Box { gap: 8.0, style }) { mut v =>
+        v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_CIRCLE, 14.0, rgb) }
+        para(mut v, "words", text, rgb, 12.0)
+    }
+}
+/// A piece of a paragraph: its words, and whether they are bold.
+pub struct Run { pub text: str, pub bold: bool = false }
+/// A paragraph with bold parts, which Blood's text has no room for: broken into lines here, each line a row of pieces.
+pub fn flow(mut v: ui.View<Msg>, key: str, of: [Run], rgb: u32, size: f32, w: f32) {
+    let whole = ""
+    for r in of { whole.push(r.text) }
+    let gap = v.measure_text("a a", ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: size }) - 2.0 * v.measure_text("a", ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: size })
+    // Each line is its pieces; a space at a border of two belongs to the first.
+    let lines: Vec<Vec<(str, bool)>> = [[]]
+    let used: f32 = 0.0
+    let open = false
+    for r in of {
+        let font = ui.Font { face: if r.bold { looks.BOLD } else { looks.REGULAR }, explicit_face: true, size_pt: size }
+        let first = true
+        for word in r.text.split(" ") {
+            let space = !first
+            first = false
+            if word == "" { if space { open = true }; continue }
+            if space { open = true }
+            let wide = v.measure_text(word, font)
+            let last = lines.len() - 1
+            if used > 0.0 && open && used + gap + wide > w { lines.push([(word.clone(), r.bold)]); used = wide; open = false; continue }
+            let text = if open && used > 0.0 { " $word" } else { word.clone() }
+            used += wide + if open && used > 0.0 { gap } else { 0.0 }
+            open = false
+            let n = lines[last].len()
+            if n > 0 && lines[last][n - 1].1 == r.bold { let (old, b) = lines[last][n - 1].clone(); lines[last][n - 1] = ("$old$text", b) } else { lines[last].push((text, r.bold)) }
+        }
+    }
+    v.col(key, ui.Box {}) { mut v =>
+        for i in 0..lines.len() {
+            v.row_at("line", i, ui.Box { h: looks.pt(high_of(size)) }) { mut v =>
+                v.decorative()
+                for k in 0..lines[i].len() {
+                    let (text, bold) = lines[i][k].clone()
+                    v.row_at("piece", k, ui.Box { w: .Hug }) { mut v => line(mut v, "words", text, rgb, size, if bold { looks.BOLD } else { looks.REGULAR }) }
+                }
+            }
+        }
+    }
+    v.describe_label(whole)
+}
+/// A text with `<0>..</0>` in it, as its plain and bold parts.
+pub fn runs_of(text: str) -> Vec<Run> {
+    let out: Vec<Run> = []
+    let rest = text.clone()
+    while place_of(rest, "<0>") is .Some(a) {
+        let end = place_of(rest, "</0>") ?? rest.len()
+        if a > 0 { out.push(Run { text: rest[..a].clone() }) }
+        out.push(Run { text: rest[a + 3..std.num.max(end, a + 3)].clone(), bold: true })
+        rest = tail(rest, end + 4)
+    }
+    if rest != "" { out.push(Run { text: rest }) }
+    out
+}
+/// A Mac's web view gives a line of text whole points, so what stands under it is as much higher: 19 for today's 19.6.
+fn whole(d: frame.Desk, line: f32) -> f32 { if d.mac { line.floor() } else { line } }

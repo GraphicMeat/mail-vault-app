@@ -1,0 +1,92 @@
+/// A yes or an undo reaches the mail it was about, in every account and on every screen.
+namespace maillist
+
+fn of_account(uid: u64, account: str) -> Target { Target { key: frame.Key { account: account.clone(), mailbox: "INBOX", uid }, id: "<$account$uid@example.com>" } }
+
+test "undo of a delete in two accounts with the same number: what failed is said and can be undone again" {
+    provide { std.sys.Host } {
+    for other in [2u64, 1u64] {
+        let d = deeds()
+        let _ = d.emails.insert("b", "b@example.com")
+        assert d.start(.Delete, [of_account(1, "a"), of_account(other, "b")]) == 2
+        let out = d.sent()
+        for c in out {
+            let uid = if c.params.contains("\"accountId\":\"a\"") { 1u64 } else { other }
+            d.hear(c.tag, .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":$uid,\"trash\":\"Trash\",\"trashUid\":${50 + uid}}],\"queued\":[],\"refused\":[],\"dropped\":[]}"))
+        }
+        assert d.take_back()
+        d.hear(d.sent()[0].tag.clone(), .Ok("{\"restored\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":1,\"newUid\":61}],\"failed\":[{\"accountId\":\"b\",\"mailbox\":\"INBOX\",\"uid\":$other,\"error\":\"no\"}]}"))
+        let left = if d.undo is .Some(u) { u.backs.len() } else { 99 }
+        assert left == 1 && d.hides("b:INBOX:$other")
+    }
+    }
+}
+test "a second undo before the first is answered: each answer counts for its own" {
+    provide { std.sys.Host } {
+    let d = deeds()
+    let _ = d.start(.Delete, [mail(1)])
+    d.hear(d.sent()[0].tag.clone(), .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":1,\"trash\":\"Trash\",\"trashUid\":51}]}"))
+    assert d.take_back(); let first = d.sent()[0].tag.clone()
+    let _ = d.start(.Delete, [mail(2)])
+    d.hear(d.sent()[0].tag.clone(), .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":2,\"trash\":\"Trash\",\"trashUid\":52}]}"))
+    assert d.take_back(); let second = d.sent()[0].tag.clone()
+    let _ = told(mut d)
+    // The first is refused: 1 stays deleted. The second is done.
+    d.hear(first, .Ok("{\"restored\":[],\"failed\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":1,\"error\":\"no\"}]}"))
+    d.hear(second, .Ok("{\"restored\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":2,\"newUid\":62}],\"failed\":[]}"))
+    let offered: Vec<u64> = []
+    if d.undo is .Some(u) { for b in u.backs { if b is .Deleted { mail, .. } { offered.push(mail.key.uid) } } }
+    assert d.hides("a:INBOX:1") && offered == [1]
+    }
+}
+test "a yes reaches a mail that is open but not in the list" {
+    provide { std.sys.Host } {
+        for (deed, method) in [(frame.Deed.Delete, "delete_queue.submit"), (.DeleteEverywhere, "bulk.start")] {
+            for uid in [1u64, 99] {
+                let h = hall()?
+                h.does(deed.clone(), [uid]); h.yes()
+                assert h.count(method) == 1
+            }
+        }
+    }
+}
+test "the question is open and the list lacks one of its mails: yes takes both" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Delete, [1, 99]); h.yes()
+        let sent = ""
+        for (_, m, p) in h.open { if m == "delete_queue.submit" { sent = p.clone() } }
+        assert sent.contains("\"uids\":[1,99]")
+    }
+}
+test "a note of the board and a mail of another folder: yes deletes them" {
+    provide { std.sys.Host } {
+        for (mailbox, deed) in [("Notes", frame.Deed.DeleteFromServer), ("Sent", .Delete)] {
+            let h = hall()?
+            h.say(.Do { deed: deed.clone(), mails: [frame.Key { account: "b", mailbox: mailbox.clone(), uid: 9 }] }); h.yes()
+            assert h.count("delete_queue.submit") == 1
+        }
+    }
+}
+test "a key that comes while the question is open: yes deletes the mail that was asked about" {
+    provide { std.sys.Host } {
+        for key in [Key.Star, Key.Archive, Key.Move, Key.Snooze] {
+            let h = hall()?
+            h.say(.OpenMail { key: frame.Key { account: "a", mailbox: "INBOX", uid: 2 } })
+            h.does(.Delete, [1]); h.key(key); h.yes()
+            let sent = ""
+            for (_, method, params) in h.open { if method == "delete_queue.submit" { sent = params.clone() } }
+            assert sent.contains("\"uids\":[1]")
+        }
+    }
+}
+test "a bookmark made before the settings were read keeps the others" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.prefs = std.Map.new()
+        h.does(.Keep, [1])
+        let sent = ""
+        for (_, method, params) in h.open { if method == "settings.patch" { sent = params.clone() } }
+        assert sent == ""
+    }
+}

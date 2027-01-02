@@ -1,0 +1,216 @@
+/// A focus session: today's `focusStore.js`, `FocusTimerButton.jsx` and `FocusLock.jsx`, without the scenes.
+namespace people
+
+@derive(Eq)
+pub enum FMsg {
+    Preset { at: u64, focus: Option<ui.Id> }
+    Minutes(str)
+    Keep
+    Ask
+    Unlock
+    Start
+    Upgrade
+    /// All that Premium holds, on the website.
+    Everything
+    /// The word after an early end was read.
+    Early
+}
+
+const PRESETS: [u64; 4] = [15, 25, 45, 60]
+const MAX_MIN: u64 = 480
+const FOCUS_STORE: str = "mailvault-focus"
+const TICK_MS: u64 = 1000
+
+pub struct Focus {
+    /// What the custom field holds.
+    pub draft: str = "25"
+    /// Epoch ms while a session runs; 0 is none.
+    pub ends: i64 = 0
+    pub minutes: u64 = 25
+    pub confirming: bool = false
+    /// What is said after a session ended early.
+    pub early: str = ""
+    /// How many of `desk.held` the settings know of.
+    kept: u64 = 0
+}
+
+fn now_ms(d: frame.Desk) -> i64 { d.now.at * 1000 }
+fn stored(d: frame.Desk, key: str) -> i64 { (d.pref(key, FOCUS_STORE).as_u64() ?? 0).to_i64() }
+fn number(s: str) -> Option<u64> {
+    if s.len() == 0 || s.len() > 4 { return .None }
+    let n = 0u64
+    for i in 0..s.len() { let b = s.byte(i); if b < 48 || b > 57 { return .None }; n = n * 10 + (b - 48).to_u64() }
+    .Some(n)
+}
+pub fn chosen_minutes(s: Focus) -> Option<u64> { if number(s.draft) is .Some(n) { if n >= 1 && n <= MAX_MIN { return .Some(n) } }; .None }
+
+fn Focus.keep(s: Focus, mut d: frame.Desk) {
+    let ends = if s.ends == 0 { "null" } else { "${s.ends}" }
+    d.set(.People, "endsAt", std.json.Value.parse(ends) ?? .Null, FOCUS_STORE)
+    d.set(.People, "durationMin", std.json.Value.parse("${s.minutes}") ?? .Null, FOCUS_STORE)
+}
+/// A notification that waits, as today's settings have it.
+@derive(std.Json) struct Waiting { title: str, body: str, tag: Option<str>, mail: Option<bool> }
+/// They are kept, so that they outlive the program.
+fn Focus.keep_held(mut s: Focus, mut d: frame.Desk) {
+    if d.read_only || s.kept == d.held.len() { return }
+    s.kept = d.held.len()
+    let all: Vec<Waiting> = [Waiting { title: n.title.clone(), body: n.text.clone(), tag: .Some(n.tag.clone()), mail: .Some(n.mail) } for n in d.held]
+    d.set(.People, "held", std.json.Value.parse(std.json.encode(all)) ?? .Null, FOCUS_STORE)
+}
+/// Those of before. Who only reads leaves them to the MailVault beside it.
+fn Focus.read_held(mut s: Focus, mut d: frame.Desk) {
+    if d.read_only { return }
+    d.held = []
+    try { for n in std.json.decode<Vec<Waiting>>(d.pref("held", FOCUS_STORE).encode())? { d.held.push(frame.Notice { title: n.title.clone(), text: n.body.clone(), tag: (n.tag ?? "").clone(), mail: n.mail ?? false }) } } catch { _ => {} }
+    s.kept = d.held.len()
+}
+/// A session saved before comes back covered; one that ran out while the app was shut ends without a word.
+pub fn Focus.resume(mut s: Focus, mut d: frame.Desk) {
+    let last = stored(d, "durationMin")
+    if last > 0 { s.minutes = last.to_u64() }
+    let ends = stored(d, "endsAt")
+    if ends == 0 { s.ends = 0; if d.quiet { s.let_go(mut d) }; return }
+    if s.ends == 0 { s.read_held(mut d) }
+    if ends <= now_ms(d) { s.ends = 0; s.keep(mut d); s.let_go(mut d); return }
+    if s.ends != ends { s.ends = ends; d.quiet = true; d.after(.People, "focus.tick", TICK_MS) }
+}
+/// Opens the question of how long; only starting is Premium.
+pub fn Focus.open(mut s: Focus, mut d: frame.Desk) {
+    if s.ends != 0 { return }
+    s.draft = "${s.minutes}"
+    d.dialog(layers.Dialog { key: "people:focus", title: d.words.t("focus.title"), icon: looks.ICON_TIMER, size: .Sm, body: true })
+}
+fn Focus.start(mut s: Focus, mut d: frame.Desk) {
+    let .Some(n) = chosen_minutes(s) else { return }
+    if !d.premium || s.ends != 0 { return }
+    d.shut("people:focus")
+    s.minutes = n
+    s.ends = now_ms(d) + n.to_i64() * 60000
+    s.confirming = false
+    d.quiet = true
+    d.held = []
+    s.keep(mut d)
+    d.after(.People, "focus.tick", TICK_MS)
+}
+/// Notifications come again, and those that waited with them: more than three in one, as a row of them would disturb again.
+fn Focus.let_go(mut s: Focus, mut d: frame.Desk) {
+    let held = std.mem.replace(mut d.held, [])
+    d.quiet = false
+    s.keep_held(mut d)
+    if held.len() > 3 { d.orders.push(.Notify(frame.Notice { title: d.words.t("focus.heldTitle"), text: d.words.tv("focus.heldBody", [("count", .Count(held.len().to_i64()))]), tag: "focus-held" })); return }
+    for i in 0..held.len() { d.orders.push(.Notify(frame.Notice { tag: "focus-held:$i", ..held[i].clone() })) }
+}
+pub fn Focus.tick(mut s: Focus, mut d: frame.Desk) {
+    if s.ends == 0 { return }
+    if now_ms(d) < s.ends { s.keep_held(mut d); d.after(.People, "focus.tick", TICK_MS); return }
+    s.ends = 0
+    s.confirming = false
+    s.keep(mut d)
+    d.orders.push(.Notify(frame.Notice { title: d.words.t("focus.doneTitle"), text: d.words.tv("focus.doneBody", [("count", .Count(s.minutes.to_i64()))]), tag: "focus" }))
+    s.let_go(mut d)
+}
+/// Minutes and seconds, rounded up, so a running session never shows 00:00.
+pub fn remaining(ms: i64) -> str {
+    let total = (std.num.max(0, ms) + 999) / 1000
+    "${two(total / 60)}:${two(total % 60)}"
+}
+pub fn Focus.on(mut s: Focus, move m: FMsg, mut d: frame.Desk) {
+    match move m {
+        .Preset { at, focus } => { s.draft = "${PRESETS[at]}"; if focus is .Some(id) { d.orders.push(.Focus(id)) } }
+        .Minutes(text) => s.draft = text.clone()
+        .Start => s.start(mut d)
+        .Upgrade => { d.shut("people:focus"); d.say(.Premium { feature: "focus" }) }
+        .Everything => d.orders.push(.Link { url: "https://mailvaultapp.com/features.html#premium" })
+        .Early => d.shut("people:focus-early")
+        .Keep => s.confirming = false
+        .Ask => s.confirming = true
+        .Unlock => {
+            if s.ends == 0 { return }
+            let time = remaining(s.ends - now_ms(d))
+            s.ends = 0
+            s.confirming = false
+            s.keep(mut d)
+            s.let_go(mut d)
+            s.early = d.words.tv("focus.earlyBody", [("count", .Count(s.minutes.to_i64())), ("time", .Text(time))])
+            d.dialog(layers.Dialog { key: "people:focus-early", title: d.words.t("focus.earlyTitle"), size: .Sm, body: true })
+        }
+    }
+}
+
+/// How wide the small dialog is inside.
+const SMALL: f32 = 334.0
+pub fn focus_dialog(s: State, mut v: ui.View<FMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.focus
+    v.col("body", ui.Box { w: looks.pt(SMALL) }) { mut v =>
+        if !d.premium {
+            controls.text_block(mut v, "upsell", w.t("focus.upsell"), c.muted, 14.0, 20.0, looks.REGULAR)
+            gap(mut v, "over-foot", 16.0)
+            controls.button(mut v, c, "upgrade", w.t("common.upgrade"), controls.Button { size: .Lg, wide: true }, .Upgrade)
+            gap(mut v, "over-more", 12.0)
+            v.row("more", ui.Box { w: .Fill, justify: .Center }) { mut v =>
+                v.row("link", ui.Box { w: .Hug, h: looks.pt(16.0), gap: 6.0, align: .Center }) { mut v =>
+                    v.on_click(.Everything)
+                    v.describe_label(w.t("premiumLink.seeEverythingPremium"))
+                    line(mut v, "label", w.t("premiumLink.seeEverythingPremium"), c.muted, 12.0)
+                    looks.icon(mut v, "icon", looks.ICON_EXTERNAL_LINK, 12.0, c.muted)
+                }
+            }
+            return
+        }
+        let chosen = chosen_minutes(p)
+        let labels: Vec<str> = []
+        let at = PRESETS.len()
+        for i in 0..PRESETS.len() { labels.push(w.tv("focus.min", [("n", .Count(PRESETS[i].to_i64()))])); if chosen == .Some(PRESETS[i]) { at = i } }
+        stretched(mut v, c, "presets", w.t("focus.title"), labels.view_of(), at, SMALL, { pick => FMsg.Preset { at: pick.at, focus: pick.focus } }, true)
+        gap(mut v, "over-custom", 16.0)
+        v.row("custom", ui.Box { w: .Fill, h: looks.pt(34.0), gap: 8.0, align: .Center }) { mut v =>
+            line(mut v, "label", w.t("focus.custom"), c.ink, 14.0)
+            editor_field(mut v, c, "minutes", w.t("focus.custom"), "", p.draft, 80.0, Look { h: 34.0, size: 14.0, x: 9.0, right: true }, { move text => FMsg.Minutes(text) })
+            v.on_key(.Enter, ui.Mods {}, .Start)
+            line(mut v, "unit", w.t("focus.minutesUnit"), c.muted, 14.0)
+        }
+        gap(mut v, "over-hint", 16.0)
+        note(mut v, d, "hint", w.t("focus.startHint"), c.muted)
+        gap(mut v, "over-foot", 24.0)
+        controls.button(mut v, c, "start", w.t("bulk.ops.start"), controls.Button { size: .Lg, wide: true, disabled: chosen is .None }, .Start)
+    }
+}
+/// After a session that ended early.
+pub fn focus_early(s: State, mut v: ui.View<FMsg>, d: frame.Desk) {
+    v.col("body", ui.Box { w: looks.pt(SMALL), gap: 24.0 }) { mut v =>
+        controls.text_block(mut v, "text", s.focus.early, d.c.muted, 14.0, 20.0, looks.REGULAR)
+        controls.button(mut v, d.c, "go", d.words.t("focus.earlyDismiss"), controls.Button { size: .Lg, wide: true }, .Early)
+    }
+}
+
+/// Covers the whole window and takes every press and Escape.
+pub fn focus_lock(s: State, mut v: ui.View<FMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.focus
+    let ground = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), overlay: true, blocks_input: true })
+    v.col("focus-lock", ui.Box { w: .Fill, h: .Fill, gap: 24.0, align: .Center, justify: .Center, style: ground }) { mut v =>
+        v.describe_dialog()
+        v.describe_label(w.t("focus.lockedTitle"))
+        v.on_key(.Escape, ui.Mods {}, .Keep)
+        let left = remaining(p.ends - now_ms(d))
+        if p.confirming {
+            line(mut v, "title", w.t("focus.confirmTitle"), c.ink, 20.0, looks.SEMIBOLD)
+            v.describe_heading()
+            line(mut v, "body", w.tv("focus.confirmBody", [("count", .Count(p.minutes.to_i64())), ("time", .Text(left))]), c.muted, 14.0)
+            v.row("choice", hug(12.0)) { mut v =>
+                controls.button(mut v, c, "keep", w.t("focus.keepGoing"), controls.Button { kind: .Secondary, size: .Lg }, .Keep)
+                controls.button(mut v, c, "unlock", w.t("focus.unlockAnyway"), controls.Button { size: .Lg, high: .Some(42.0) }, .Unlock)
+            }
+        } else {
+            looks.icon(mut v, "timer", looks.ICON_TIMER, 40.0, c.accent)
+            line(mut v, "title", w.t("focus.lockedTitle"), c.ink, 20.0, looks.SEMIBOLD)
+            v.describe_heading()
+            controls.text_line(mut v, "left", left, c.ink, 72.0, 72.0, looks.SEMIBOLD_TAB)
+            line(mut v, "back", w.tv("focus.backAt", [("time", .Text(w.time(words.When { at: p.ends / 1000, offset: d.now.offset }, date_prefs(d))))]), c.muted, 14.0)
+            if !d.held.is_empty() { line(mut v, "held", count(d, "focus.heldCount", "count", d.held.len()), c.muted, 14.0) }
+            controls.button(mut v, c, "early", w.t("focus.unlockEarly"), controls.Button { kind: .Link, size: .Xs }, .Ask)
+        }
+    }
+}

@@ -1,0 +1,96 @@
+# key | what | why. Differences that were looked at and are left as they are.
+compose.window.* | x | the arrow ↘ comes out of our symbol font, 1 px wider than the browser's
+compose.reply.alone | x | the arrow ↘ comes out of our symbol font, 1 px wider than the browser's
+compose.error.nobody | x | the arrow ↘ comes out of our symbol font, 1 px wider than the browser's
+compose.window.* | w | the arrow ↘ comes out of our symbol font, 1 px wider than the browser's
+compose.reply.alone | w | the arrow ↘ comes out of our symbol font, 1 px wider than the browser's
+compose.error.nobody | w | the arrow ↘ comes out of our symbol font, 1 px wider than the browser's
+compose.window.* | name | today turns a chevron-right by 90 degrees, the checker reads its name; both show a chevron down
+compose.reply.* | name | today turns a chevron-right by 90 degrees, the checker reads its name; both show a chevron down
+compose.forward.original | name | today turns a chevron-right by 90 degrees, the checker reads its name; both show a chevron down
+compose.error.nobody | name | today turns a chevron-right by 90 degrees, the checker reads its name; both show a chevron down
+compose.footer.reminded | name | today turns a chevron-right by 90 degrees, the checker reads its name; both show a chevron down
+compose.later.armed | name | today turns a chevron-right by 90 degrees, the checker reads its name; both show a chevron down
+compose.reply.* | under | the made-up app behind the dimmed ground is not in the sample
+compose.forward.original | under | the made-up app behind the dimmed ground is not in the sample
+compose.ask.* | under | the made-up app behind the dimmed ground is not in the sample
+compose.reply.original | missing | not built: a window of its own (the base has none), sender insights (the reader's), the line under a mail (our page fills the pane)
+compose.reply.quarter | missing | not built: a window of its own (the base has none), sender insights (the reader's), the line under a mail (our page fills the pane)
+compose.forward.original | missing | not built: a window of its own (the base has none), sender insights (the reader's), the line under a mail (our page fills the pane)
+compose.reply.original | w | the arrow; the subject, whose 650 weight is a little narrower in our font file; the address, one text with its brackets here and three there
+compose.reply.quarter | w | the arrow; the subject, whose 650 weight is a little narrower in our font file; the address, one text with its brackets here and three there
+compose.forward.original | w | the arrow; the subject, whose 650 weight is a little narrower in our font file; the address, one text with its brackets here and three there
+compose.reply.original | x | the moon stands where the missing button would; the arrow; the address in one text
+compose.reply.quarter | x | the moon stands where the missing button would; the arrow; the address in one text
+compose.forward.original | x | the moon stands where the missing button would; the arrow; the address in one text
+compose.reply.original | text | the address in one text; the text of the mail, which today is in a frame the checker does not read, falls to the spare bracket (quarter: to "Show all", for which "More" is enough here)
+compose.reply.quarter | text | the address in one text; the text of the mail, which today is in a frame the checker does not read, falls to the spare bracket (quarter: to "Show all", for which "More" is enough here)
+compose.forward.original | text | the address in one text; the text of the mail, which today is in a frame the checker does not read, falls to the spare bracket (quarter: to "Show all", for which "More" is enough here)
+compose.reply.original | y | the same wrong pair
+compose.reply.quarter | y | the same wrong pair
+compose.forward.original | y | the same wrong pair
+compose.reply.original | h | the same wrong pair
+compose.reply.quarter | h | the same wrong pair
+compose.forward.original | h | the same wrong pair
+compose.reply.original | size | the same wrong pair
+compose.reply.quarter | size | the same wrong pair
+compose.forward.original | size | the same wrong pair
+compose.reply.original | color | the same wrong pair; the grey of the arrow is smoothed by its font
+compose.reply.quarter | color | the same wrong pair; the grey of the arrow is smoothed by its font
+compose.forward.original | color | the same wrong pair; the grey of the arrow is smoothed by its font
+compose.reply.original | lines | the same wrong pair
+compose.forward.original | lines | the same wrong pair
+compose.reply.quarter | weight | the same wrong pair
+compose.reply.quarter | extra | in so little room today cuts the name to nothing and lays the date over an icon; we leave the address out and keep the name
+compose.forward.original | border | today's ring is one of two blues from one opening to the next; ours is always that of a new mail
+compose.contacts.found | border | today's ring is one of two blues from one opening to the next; ours is always that of a new mail
+compose.contacts.picker | extra | the last row is half cut off at the list's edge: we draw its upper half, the checker leaves it out today
+compose.footer.remind | text | the same words: the checker reads today's lines without the blank where they break
+compose.ask.attachment | text | the same words: the checker reads today's lines without the blank where they break
+compose.scheduled.none | text | the same words: the checker reads today's lines without the blank where they break
+compose.ask.* | ground | the common question card (packages/layers) has the ground of the page
+compose.ask.* | color | the common question card writes its text in the full ink
+compose.ask.* | x | the common question card has its buttons at the left
+compose.footer.savetemplate | missing | today's ring is a box of its own; ours belongs to the field
+compose.later.at | text | today is the browser's own date field in nine pieces; ours is a button with the whole date that opens our calendar
+compose.later.at | w | the same field
+compose.later.at | missing | the other pieces of that field
+compose.later.in | color | the arrows of the common number field (packages/controls) are in the full ink
+compose.templates.edit | face | it is JetBrains Mono: the shared checker knows our faces by number beyond the first few
+compose.undo.toast | face | it is Instrument Sans with even figures: the shared checker does not know the *_TAB faces
+compose.undo.toast | weight | the same face, whose weight the checker does not know
+compose.scheduled.rows | text | lines read without the blank where they break; account, time and zone are six texts today and one here
+compose.scheduled.rows | w | that one text
+compose.scheduled.rows | missing | the other five
+# The calls (`compare.mjs --calls`).
+compose.* | gravatar | pictures of accounts and people: not built, see README
+compose.* | settings.replace | the base writes single settings with settings.patch
+compose.* | settings.patch | the base writes single settings with settings.patch
+compose.* | write_settings_json | today's shell keeps its copy of the settings
+compose.* | read_settings_json | today's shell keeps its copy of the settings
+compose.* | spellcheck_status | asks the shell for the system's spelling; the web view does it here
+compose.* | backup_scan_uids | the list's, not this screen's
+compose.* | backup_get_external_location | the list's, not this screen's
+compose.* | maildir_read_light | the reader's: it opened the mail that is answered
+compose.* | imap_get_email_light | asked with the mail the sample answers; today's reader had it already
+compose.* | counts.unread | the sidebar's
+compose.* | views.hidden_members | the list's
+compose.* | views.counts | the sidebar's
+compose.* | vault_apply_flags | the reader marks the mail as read
+compose.* | imap_set_flags | the reader marks the mail as read
+compose.* | op_journal_queue | the reader marks the mail as read
+compose.* | op_journal_clear | the reader marks the mail as read
+compose.* | message.verify_sender | the reader's
+compose.* | body.scan | the reader's
+compose.* | set_tray_accounts | the shell's
+compose.* | set_badge_count | the shell's
+compose.* | autostart_state | the shell's, see README
+compose.* | drafts.list | today asks it again after each window; we ask once at the start
+compose.* | settings.get | asked for one key, as only the version in the answer is wanted
+compose.* | compose.check | new ids, the sample's version number, no revision without a draft; scheduleDraft counts for a set time only
+compose.* | compose.reply_context | new ids, the sample's version number and another millisecond in the made-up mail; an empty selection is left out
+compose.* | smime.check | asked as soon as a reply has its people; today when the field is touched
+compose.* | drafts.save | new ids; the sample's files hold other letters; in the sample the pause ends after Send, so its place in the order differs
+compose.contacts.found | people.contacts.search | the sample types both letters at once
+compose.scheduled.* | scheduled.list | today's scene puts the rows into the store by hand
+compose.later.at | scheduled.list | once the rules of a zone are read we look whether a waiting mail has to move with them; today does that at its start

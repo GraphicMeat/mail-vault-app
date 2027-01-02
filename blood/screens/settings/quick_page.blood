@@ -1,0 +1,308 @@
+/// Appearance > Quick actions: the action sets, the three surfaces, their example, the actions in their order, their look.
+namespace settings
+
+const QUICK_ADD: str = "settings:quick.add"
+const QUICK_COLOR: str = "settings:quick.color"
+/// Colors to choose from for an action; any other is typed.
+const INKS: [str; 12] = ["#a0a0b6", "#f87171", "#fb923c", "#fbbf24", "#4ade80", "#2dd4bf", "#22d3ee", "#60a5fa", "#818cf8", "#a78bfa", "#f472b6", "#94a3b8"]
+
+pub struct QuickView {
+    pub surface: u64 = 0
+    /// What the person picked for each surface: "global", "current" or nothing yet.
+    pub scopes: [str; 3] = ["", "", ""]
+    pub find: str = ""
+    /// The action that needs to know which folder, tag or template.
+    pub asking: str = ""
+    pub new_tag: str = ""
+    pub tags: std.json.Value = .Null
+    pub tried: bool = false
+    /// The action whose color is open.
+    coloring: u64 = 0
+    hex: str = ""
+}
+
+fn quick_read(d: frame.Desk) -> Quick { quick_of(d.pref(QUICK)) }
+/// The view that is edited: "" is All views. Until the person picks, the one that rules the open list.
+fn State.quick_key(s: State, d: frame.Desk, q: Quick) -> str {
+    let (here, at) = (scope_key(d), s.quick.surface)
+    let current = match s.quick.scopes[at] { "current" => true, "global" => false, _ => q.sets(here, at) is .Some(_) }
+    if current { here } else { "" }
+}
+
+fn State.offer_name(s: State, d: frame.Desk, e: Offer) -> str {
+    let p = json(e.params)
+    if e.action == "tag" { for i in 0..s.quick.tags.len() { let one = s.quick.tags.at(i) ?? .Null; if field_text(one, "id") == field_text(p, "tagId") { return field_text(one, "name") } } }
+    if e.action == "replyTemplate" { let all = d.pref("emailTemplates"); for i in 0..all.len() { let one = all.at(i) ?? .Null; if field_text(one, "id") == field_text(p, "templateId") { return field_text(one, "name") } } }
+    if e.action == "move" && field_text(p, "mailbox") != "" { return "${t(d, "quickActions.action.move")}: ${field_text(p, "mailbox")}" }
+    action_name(d, e.action)
+}
+fn action_name(d: frame.Desk, action: str) -> str {
+    for i in 0..MARKS.len() { if MARKS[i].0 == action { return t(d, MARKS[i].1) } }
+    if action_at(action) is .Some(i) { t(d, ACTIONS[i].2) } else { action.clone() }
+}
+fn action_icon(action: str) -> str {
+    for i in 0..MARKS.len() { if MARKS[i].0 == action { return MARKS[i].2.clone() } }
+    if action_at(action) is .Some(i) { ACTIONS[i].3.clone() } else { "" }
+}
+fn offer_rgb(d: frame.Desk, e: Offer, palette: str) -> Option<u32> {
+    if palette == "neutral" || is_mark(e.action) { return .None }
+    if palette == "custom" && e.color != "" { return .Some(rgb_of(e.color)) }
+    if action_at(e.action) is .Some(i) { .Some(if d.dark() { ACTIONS[i].5 } else { ACTIONS[i].4 }) } else { .None }
+}
+
+fn State.quick_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let q = quick_read(d)
+    let (at, key) = (s.quick.surface, s.quick_key(d, q))
+    let one = q.shown(key, at)
+    let wide = (d.size.w - 60.0).min(1180.0) > 720.0
+    let of: Vec<Bit> = [gap(14.0), preset_row(d, q.preset(key)), gap(14.0), surface_tabs(d, at), gap(12.0)]
+    of.push(col_of(Lay { gap: 8.0, id: "quickActions.surface.${SURFACES[at]}" }, [
+        Bit.Text { text: t(d, "quickActions.preview"), size: 13.0, line: 19.5, face: looks.SEMIBOLD, rgb: c.ink, fit: .Fill }
+        row_of(Lay { gap: 2.4, wrap: true }, [hug(t(d, "quickActions.where.${SURFACES[at]}"), 12.0, 16.0, looks.REGULAR, c.muted), hug(t(d, "quickActions.previewDescription"), 12.0, 16.0, looks.REGULAR, c.muted)])
+        col_of(Lay { bg: .Some(c.bg), edge: .Some(c.line), radius: 8.0, clip: true }, s.quick_sample(d, at, one))
+        if s.quick.tried { words_of(t(d, "quickActions.previewResult"), 12.0, 16.0, c.muted) } else { gap(0.0) }
+    ]))
+    of.push(gap(38.0))
+    of.push(s.chips(d, one))
+    of.push(gap(38.0))
+    of.push(look_choices(d, one, wide))
+    if context(s, d, one, at) is .Some(line) { of.push(gap(38.0)); of.push(line.clone()) }
+    of.push(gap(38.0))
+    of.push(s.quick_foot(d, q, key))
+    Page { wide_controls: true, cards: [Card { bare: true, title: t(d, "quickActions.title"), intro: t(d, "quickActions.description"), more: of, ..card("quick") }] }
+}
+
+fn pill_ring(c: looks.Colors, on: bool) -> u32 { if on { c.ring } else { c.line } }
+fn preset_row(d: frame.Desk, now: str) -> Bit {
+    let c = d.c
+    let all: Vec<Bit> = []
+    for id in PRESETS {
+        let on = id == now
+        let name = t(d, "quickActions.preset.$id")
+        all.push(row_of(Lay { w: .Hug, h: if on { 34.0 } else { 32.0 }, ring: on, pad: sides(0.0, 12.0), radius: if on { 17.0 } else { 16.0 }, align: .Center, bg: .Some(if on { c.tint } else { c.surface }), hover: .Some(if on { c.tint } else { c.hover }), edge: .Some(pill_ring(c, on)), edge_w: if on { 2.0 } else { 1.0 }, press: "quick.preset.$id", name: name.clone(), chosen: .Some(on) }, [hug(name, 12.0, 16.2, looks.MEDIUM, if on { c.accent } else { c.ink })]))
+    }
+    col_of(Lay { gap: 8.0, id: "quickActions.presets" }, [
+        Bit.Text { text: t(d, "quickActions.presets"), size: 13.0, line: 19.5, face: looks.SEMIBOLD, rgb: c.ink, fit: .Fill }
+        words_of(t(d, "quickActions.presetHint"), 12.0, 16.0, c.muted)
+        row_of(Lay { gap: 6.0, wrap: true }, all)
+    ])
+}
+/// A few choices as wide as their words.
+fn small_segments(d: frame.Desk, id: str, name: str, of: [(str, str)], chosen: str, off: str = "") -> Bit {
+    let c = d.c
+    let all: Vec<Bit> = []
+    for (value, label) in of {
+        let on = value == chosen
+        let said = t(d, label)
+        all.push(row_of(Lay { w: .Hug, h: 28.0, pad: sides(0.0, if on { 8.0 } else { 9.0 }), radius: 6.0, align: .Center, bg: .Some(if on { c.fill } else { c.bg }), hover: .Some(if on { c.fill } else { c.hover }), edge: if on { .Some(looks.mix(c.fill, 0xffffff, 30)) } else { .None }, press: if value == off { "" } else { "=$id=$value" }, name: said.clone(), chosen: .Some(on) }, [hug(said, 13.0, 17.55, looks.MEDIUM, if on { 0xffffff } else if value == off { looks.mix(c.bg, c.muted, 50) } else { c.muted })]))
+    }
+    row_of(Lay { w: .Hug, h: 34.0, pad: same(2.0), gap: 2.0, radius: 8.0, bg: .Some(c.bg), edge: .Some(c.line), name: name.clone() }, all)
+}
+fn surface_tabs(d: frame.Desk, at: u64) -> Bit {
+    col_of(Lay {}, [
+        row_of(Lay { h: 58.0, justify: .Center, align: .Center }, [small_segments(d, "quick.surface", t(d, "quickActions.surface"), [("row", "quickActions.surface.row"), ("selection", "quickActions.surface.selection"), ("reader", "quickActions.surface.reader")], SURFACES[at])])
+        Bit.Rule { rgb: d.c.line }
+    ])
+}
+
+// ---- The example ----
+
+/// Buttons as the surface shows them: all of them, the favorite and a menu, or only what opens the rest.
+fn State.quick_buttons(s: State, d: frame.Desk, at: u64, one: Surface) -> Vec<Bit> {
+    let c = d.c
+    let out: Vec<Bit> = []
+    let named = at == 2 || (at == 1 && one.display == "icon-label")
+    let more = row_of(Lay { w: .Pt { n: 22.0 }, h: 20.0, radius: 6.0, align: .Center, justify: .Center, hover: .Some(c.hover), press: "quick.try", name: t(d, "quickActions.title") }, [sign(looks.ICON_MORE_HORIZONTAL, 16.0, c.muted)])
+    let shown: u64 = match one.mode { "inline" => if at == 1 && named { one.limit.to_u64() } else { one.entries.len() }, "favorite-menu" => one.entries.len(), _ => 0 }
+    let done: u64 = 0
+    for e in one.entries {
+        if one.mode == "favorite-menu" && e.id != one.favorite { continue }
+        if done >= shown { break }
+        if e.action == "divider" { out.push(Bit.Dot { w: 1.0, h: 20.0, rgb: c.strong, radius: 0.0 }); continue }
+        if e.action == "spacer" { out.push(gap(8.0)); continue }
+        let ink = offer_rgb(d, e, one.palette) ?? c.muted
+        let name = s.offer_name(d, e)
+        let inside: Vec<Bit> = [sign(action_icon(e.action), 16.0, ink)]
+        if named { inside.push(hug(name, 12.0, 18.0, looks.REGULAR, ink)) }
+        out.push(row_of(Lay { w: .Hug, h: if at == 0 { 22.0 } else { 32.0 }, pad: sides(0.0, if at == 0 { 3.0 } else { 8.0 }), gap: 6.0, radius: 6.0, align: .Center, hover: .Some(c.hover), press: "quick.try", name }, inside))
+        done += 1
+    }
+    if one.mode != "inline" || done < (one.entries.filter { e => !is_mark(e.action) }).len() { out.push(more) }
+    out
+}
+struct Seen { from: str, subject: str, text: str, date: str, unread: bool, files: bool = false, starred: bool = false }
+fn date_prefs(d: frame.Desk) -> words.DatePrefs { words.DatePrefs { date: read_text(d, "dateFormat", "auto"), custom: read_text(d, "customDateFormat", ""), time: match read_text(d, "timeFormat", "auto") { "12h" => .H12, "24h" => .H24, _ => .Auto } } }
+/// The daemon counts in thousandths of a second, `words.When` and the desk's clock in seconds.
+fn now_ms(d: frame.Desk) -> i64 { d.now.at * 1000 }
+fn time_words(d: frame.Desk, ms: i64) -> str { d.words.date_time(words.When { at: ms / 1000, offset: d.now.offset }, date_prefs(d)) }
+/// The newest mails of the open list, or made-up ones.
+fn seen_mails(d: frame.Desk) -> Vec<Seen> {
+    let out: Vec<Seen> = []
+    let p = date_prefs(d)
+    for i in 0..d.rows.len() {
+        if i == 3 { break }
+        let r = d.rows[i].clone()
+        let m = r.mail.clone()
+        let who: str = match m.from { .Some(f) => if (f.name ?? "") != "" { f.name ?? "" } else { f.address ?? "" }, .None => "" }
+        let at = iso_at(m.date ?? "")
+        out.push(Seen { from: d.veil(.Name, who), subject: if (m.subject ?? "") == "" { t(d, "common.noSubject") } else { d.veil(.Text, m.subject ?? "") }, text: d.veil(.Text, m.preview ?? ""), date: if at is .Some(n) { d.words.email_date(words.When { at: n, offset: d.now.offset }, d.now, p) } else { "" }, unread: r.unread(), files: m.files ?? false, starred: r.starred() })
+    }
+    if out.len() > 0 { return out }
+    for (n, from) in [("1", "Rack & Rind"), ("2", "MeatPad"), ("3", NELL)] { out.push(Seen { from: from.clone(), subject: t(d, "preview.row$n.subject"), text: t(d, "preview.row$n.snippet"), date: "", unread: n != "3" }) }
+    out
+}
+/// Seconds since 1970 of `2026-12-28T10:00:00…`.
+fn iso_at(s: str) -> Option<i64> {
+    if s.len() < 19 { return .None }
+    let n: Vec<i64> = []
+    for (a, z) in [(0u64, 4u64), (5, 7), (8, 10), (11, 13), (14, 16), (17, 19)] { n.push(std.num.parse_i64(s[a..z]) catch { _ => return .None }) }
+    let (y, m) = (if n[1] <= 2 { n[0] - 1 } else { n[0] }, (n[1] + 9) % 12)
+    let day = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + n[2] - 1 - 719468
+    .Some(day * 86400 + n[3] * 3600 + n[4] * 60 + n[5])
+}
+fn State.quick_sample(s: State, d: frame.Desk, at: u64, one: Surface) -> Vec<Bit> {
+    let c = d.c
+    let out: Vec<Bit> = []
+    let buttons = s.quick_buttons(d, at, one)
+    let mails = seen_mails(d)
+    if at == 2 {
+        out.push(row_of(Lay { gap: 4.0, pad: sides(8.0, 12.0), align: .Center, wrap: true }, buttons))
+        out.push(Bit.Rule { rgb: c.line })
+        out.push(col_of(Lay { pad: sides(12.0, 16.0), gap: 2.0 }, [one_of(mails[0].subject, 14.0, 21.0, looks.SEMIBOLD, c.ink), one_of(mails[0].from, 12.0, 18.0, looks.REGULAR, c.muted)]))
+        return out
+    }
+    let lines = read_num(d, "listPreviewLines", 2.0)
+    let high = (if read_text(d, "listDensity", "comfortable") == "compact" { 43.0f32 } else { 51.0 }) + 16.0 * lines.to_f32()
+    for i in 0..mails.len() {
+        let m = mails[i].clone()
+        let top: Vec<Bit> = [hug(m.from, 15.5, 23.25, if m.unread { looks.BOLD } else { looks.TITLE }, c.ink)]
+        if m.files { top.push(sign(looks.ICON_PAPERCLIP, 13.0, c.muted)) }
+        top.push(one_of("", 12.0, 18.0, looks.REGULAR, c.muted))
+        if m.date != "" { top.push(hug(m.date, 12.0, 18.0, looks.REGULAR, c.muted)) }
+        top.push(sign(looks.ICON_CHEVRON_RIGHT, 15.0, c.muted))
+        let low: Vec<Bit> = [one_of(m.subject, 14.0, 21.0, looks.MEDIUM, c.ink)]
+        if m.starred { low.push(sign(looks.ICON_STAR_FILLED, 13.0, c.only_copy)) }
+        low.push(sign(looks.ICON_CLOUD, 15.0, c.server))
+        if at == 0 && i == 1 { low.push(row_of(Lay { w: .Hug, gap: 2.0, align: .Center }, buttons.clone())) }
+        let inside: Vec<Bit> = []
+        if at == 1 { inside.push(Bit.Check { id: "quick.try", name: t(d, "quickActions.preview"), on: true, shown: false }) }
+        inside.push(if m.unread { Bit.Dot { w: 9.0, h: 9.0, rgb: c.server, radius: 4.5 } } else { gap(9.0) })
+        inside.push(col_of(Lay {}, [row_of(Lay { h: 22.0, gap: 7.0, align: .Center }, top), row_of(Lay { h: 22.0, gap: 7.0, align: .Center }, low), gap(3.0), if lines > 1.0 && m.text.len() > 125 { col_of(Lay { h: 32.0, clip: true }, [words_of(m.text, 13.0, 16.0, c.muted)]) } else { one_of(m.text, 13.0, 16.0, looks.REGULAR, c.muted) }]))
+        out.push(row_of(Lay { h: high, gap: 8.0, pad: sides(0.0, 16.0), align: .Center, bg: .Some(c.surface) }, inside))
+        out.push(Bit.Rule { rgb: c.line })
+    }
+    if at == 1 { out.push(row_of(Lay { gap: 4.0, pad: sides(8.0, 12.0), align: .Center, wrap: true, bg: .Some(c.surface) }, buttons)) }
+    out
+}
+
+// ---- The actions ----
+
+fn State.chips(s: State, d: frame.Desk, one: Surface) -> Bit {
+    let c = d.c
+    let all: Vec<Bit> = []
+    for i in 0..one.entries.len() {
+        let e = one.entries[i].clone()
+        let name = s.offer_name(d, e)
+        let rgb = offer_rgb(d, e, one.palette)
+        let inside: Vec<Bit> = [
+            row_of(Lay { w: .Pt { n: 14.0 }, h: 20.0, pad: sides(4.0, 1.0), radius: 5.0, press: "quick.grip", step: "quick", at: i, name: d.words.tv("quickActions.reorder", [("name", .Text(name.clone()))]) }, [sign(looks.ICON_GRIP_VERTICAL, 12.0, c.muted)])
+            hug(name, 12.0, 18.0, looks.REGULAR, rgb ?? c.ink)
+        ]
+        if one.palette == "custom" { if rgb is .Some(now) { inside.push(row_of(Lay { w: .Pt { n: 18.0 }, h: 18.0, radius: 4.0, bg: .Some(now), hover: .Some(now), edge: .Some(c.line), open: "quick.color.$i", name: "${t(d, "quickActions.color")} $name" }, [])) } }
+        inside.push(row_of(Lay { w: .Pt { n: 19.0 }, h: 19.0, pad: same(3.0), radius: 5.0, hover: .Some(c.hover), press: "quick.remove.$i", name: "${t(d, "quickActions.removeAction")} $name" }, [sign(looks.ICON_X, 13.0, c.muted)]))
+        let pulled = if s.pulled is .Some(p) { p.list == "quick" && p.to == i && p.from != i } else { false }
+        all.push(row_of(Lay { w: .Hug, h: 30.0, gap: 4.0, pad: Around { top: 2.0, right: 4.0, bottom: 2.0, left: 2.0 }, radius: 8.0, align: .Center, bg: .Some(c.surface), edge: .Some(if pulled { c.accent } else if rgb is .Some(n) { looks.mix(c.line, n, 55) } else { c.line }), drag: "quick", at: i }, inside))
+    }
+    let add = row_of(Lay { w: .Pt { n: 32.0 }, h: 30.0, radius: 8.0, align: .Center, justify: .Center, hover: .Some(c.tint), edge: .Some(c.strong), open: "quick.add", name: t(d, "quickActions.addAction") }, [sign(looks.ICON_PLUS, 14.0, c.accent)])
+    row_of(Lay { gap: 8.0 }, [row_of(Lay { gap: 6.0, wrap: true }, all), add])
+}
+
+// ---- The look ----
+
+fn mode_picture(c: looks.Colors, mode: str, on: bool) -> Bit {
+    let of: Vec<Bit> = []
+    let small = Bit.Dot { w: 9.0, h: 9.0, rgb: c.ring, radius: 2.0 }
+    match mode {
+        "inline" => for _ in 0..4u64 { of.push(small.clone()) }
+        "menu" => of.push(sign(looks.ICON_MORE_HORIZONTAL, 14.0, c.accent))
+        "radial" => {
+            of.push(row_of(Lay { w: .Pt { n: 24.0 }, h: 24.0, radius: 12.0, edge: .Some(c.ring), edge_w: 3.0 }, []))
+        }
+        _ => { of.push(small.clone()); of.push(sign(looks.ICON_MORE_HORIZONTAL, 14.0, c.accent)) }
+    }
+    let _ = on
+    row_of(Lay { h: 34.0, gap: 3.0, pad: sides(0.0, 8.0), radius: 6.0, bg: .Some(c.bg), align: .Center, justify: if mode == "radial" { .Center } else { .End }, still: true }, of)
+}
+fn mode_key(mode: str) -> str { if mode == "favorite-menu" { "quickActions.layout.favoriteMenu" } else { "quickActions.layout.$mode" } }
+fn look_choices(d: frame.Desk, one: Surface, wide: bool) -> Bit {
+    let c = d.c
+    let tiles: Vec<Bit> = []
+    for mode in MODES {
+        let on = mode == one.mode
+        let name = t(d, mode_key(mode))
+        let ink = if on { c.accent } else { c.ink }
+        tiles.push(col_of(Lay { h: if on { 84.4 } else { 82.4 }, ring: on, radius: if on { 11.0 } else { 10.0 }, bg: .Some(if on { c.tint } else { c.surface }), hover: .Some(if on { c.tint } else { c.hover }), edge: .Some(if on { c.ring } else { c.strong }), edge_w: if on { 2.0 } else { 1.0 }, press: "=quick.mode=$mode", name: name.clone(), chosen: .Some(on) }, [
+            col_of(Lay { pad: Around { top: 6.0, left: 6.0, right: 6.0 } }, [mode_picture(c, mode, on)])
+            row_of(Lay { min_h: 30.0, pad: sides(4.0, 8.0), gap: 8.0, align: .Center }, [col_of(Lay {}, [strong_of(name, 12.0, 16.2, ink)]), sign(if on { looks.ICON_CHECK } else { "" }, 14.0, ink)])
+        ]))
+    }
+    let dots: Vec<Bit> = []
+    for p in QUICK_PALETTES {
+        let on = p == one.palette
+        let name = t(d, "quickActions.palette.$p")
+        let dot = match p {
+            "neutral" => Bit.Dot { w: 18.0, h: 18.0, rgb: c.muted, radius: 9.0 }
+            "semantic" => Bit.Wheel { side: 18.0, inks: [0x4fb38a, 0xe57373, 0xe0a640], flows: false }
+            _ => Bit.Wheel { side: 18.0, inks: [0xf87171, 0xfbbf24, 0x4ade80, 0x22d3ee, 0x818cf8, 0xf472b6], flows: true }
+        }
+        dots.push(row_of(Lay { w: .Hug, h: if on { 36.0 } else { 34.0 }, ring: on, gap: 8.0, pad: Around { left: 8.0, right: 10.0 }, radius: if on { 11.0 } else { 10.0 }, align: .Center, bg: .Some(if on { c.tint } else { c.surface }), hover: .Some(if on { c.tint } else { c.hover }), edge: .Some(if on { c.ring } else { c.strong }), edge_w: if on { 2.0 } else { 1.0 }, press: "=quick.palette=$p", name: name.clone(), chosen: .Some(on) }, [dot, hug(name, 12.0, 16.2, looks.MEDIUM, if on { c.accent } else { c.ink })]))
+    }
+    let layout = col_of(Lay { gap: 5.0, w: if wide { .Pt { n: if d.mac { 482.45 } else { 480.0 } } } else { .Fill }, id: "quickActions.layout" }, [words_of(t(d, "quickActions.layout"), 12.0, 18.0, c.muted), row_of(Lay { gap: 8.0 }, tiles)])
+    let palette = col_of(Lay { gap: 5.0, id: "quickActions.palette" }, [words_of(t(d, "quickActions.palette"), 12.0, 18.0, c.muted), row_of(Lay { gap: 8.0, wrap: true }, dots)])
+    if wide { row_of(Lay { gap: 16.0 }, [layout, palette]) } else { col_of(Lay { gap: 16.0 }, [layout, palette]) }
+}
+/// What the chosen layout still asks.
+fn context(s: State, d: frame.Desk, one: Surface, at: u64) -> Option<Bit> {
+    let of: Vec<Bit> = []
+    if one.mode == "radial" {
+        of.push(small_segments(d, "quick.ring", t(d, "quickActions.radialLayout"), [("flat", "quickActions.radialLayout.flat"), ("categories", "quickActions.radialLayout.categories")], one.layout))
+        if one.layout != "categories" { of.push(small_segments(d, "quick.pages", t(d, "quickActions.radialPagination"), [("all", "quickActions.radialPagination.all"), ("pages", "quickActions.radialPagination.pages")], if one.pages { "pages" } else { "all" })) }
+    }
+    if one.mode == "favorite-menu" {
+        let list: Vec<Opt> = [opt("", t(d, "quickActions.param.autoFavorite"))]
+        for e in one.entries { if !is_mark(e.action) { list.push(opt(e.id, s.offer_name(d, e))) } }
+        of.push(hug(t(d, "quickActions.favorite"), 12.0, 18.0, looks.REGULAR, d.c.ink))
+        of.push(set(Item { id: "quick.favorite", label: t(d, "quickActions.favorite"), control: .Select { of: list, chosen: one.favorite.clone() }, form: .Bare }))
+    }
+    if at == 1 && (one.mode == "inline" || one.mode == "favorite-menu") {
+        of.push(small_segments(d, "quick.display", t(d, "quickActions.selectionDisplay"), [("icon-label", "quickActions.selectionDisplay.iconLabel"), ("icon-only", "quickActions.selectionDisplay.iconOnly")], one.display))
+        if one.mode == "inline" && one.display != "icon-only" {
+            of.push(hug(t(d, "quickActions.selectionLimit"), 12.0, 18.0, looks.REGULAR, d.c.ink))
+            of.push(Bit.Field { id: "quick.limit", name: t(d, "quickActions.selectionLimit"), hint: "", value: s.typed("quick.limit", "${one.limit}"), form: .Number, w: 64.0 })
+        }
+    }
+    if of.len() == 0 { .None } else { .Some(row_of(Lay { gap: 14.0, pad: sides(8.0, 12.0), radius: 10.0, bg: .Some(d.c.surface), edge: .Some(d.c.line), align: .Center, wrap: true }, of)) }
+}
+fn State.quick_foot(s: State, d: frame.Desk, q: Quick, key: str) -> Bit {
+    let c = d.c
+    let same_look = t(d, "quickActions.sameLook")
+    let (kind, account, mailbox) = scope_of(d)
+    let who = ""
+    for a in d.accounts { if who == "" && (a.id == account || account == "") { who = a.email.clone() } }
+    let said: Vec<str> = [t(d, if d.text("emailListView", "list") == "explorer" { "quickActions.scope.kind.explorer" } else { "quickActions.scope.kind.$kind" })]
+    for x in [d.veil(.Email, who), mailbox] { if x != "" { said.push(x.clone()) } }
+    let differs = q.sets(scope_key(d), s.quick.surface) is .Some(_)
+    let last: Vec<Bit> = []
+    if differs { last.push(hug(t(d, "quickActions.scope.differs"), 12.0, 16.0, looks.REGULAR, c.muted)); last.push(press_of("quick.inherit", t(d, "quickActions.scope.useGlobal"), 12.0, 16.0, looks.REGULAR, c.accent)) }
+    else if key != "" { last.push(hug(t(d, "quickActions.scope.inherited"), 12.0, 16.0, looks.REGULAR, c.muted)) }
+    if key == "" { last.push(press_of("quick.reset", t(d, "common.resetToDefault"), 12.0, 16.0, looks.REGULAR, c.accent)) }
+    col_of(Lay { id: "quickActions.scope" }, [
+        Bit.Rule { rgb: c.line }, gap(10.0)
+        row_of(Lay { gap: 18.0, align: .Center, wrap: true }, [
+            row_of(Lay { w: .Hug, gap: 8.0, align: .Center }, [set(Item { id: "quick.same", label: same_look.clone(), control: .Switch { on: q.is_linked(key) }, form: .Bare }), hug(same_look, 12.0, 18.0, looks.REGULAR, c.ink)])
+            row_of(Lay { w: .Hug, gap: 8.0, align: .Center }, [small_segments(d, "quick.scope", t(d, "quickActions.scope"), [("global", "quickActions.scope.global"), ("current", "quickActions.scope.current")], if key == "" { "global" } else { "current" }), col_of(Lay { w: .Pt { n: 240.0 } }, [words_of(std.text.join(said, " · "), 11.0, 14.85, c.muted)])])
+        ])
+        gap(10.0), row_of(Lay { gap: 8.0, h: 24.0, justify: .End, align: .Center }, last)
+    ])
+}

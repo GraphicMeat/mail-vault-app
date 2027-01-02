@@ -1,0 +1,67 @@
+/// The question whether a server lets this account send as an address: one test message, sent when it is asked for.
+namespace settings
+
+const VERIFY_KEY: str = "settings:verify"
+
+@derive(Copy, Eq)
+pub enum Tried { Not, Sending, Took, Refused, Failed }
+pub struct Verify { pub address: str = "", pub name: str = "", pub to: str = "", pub how: Tried = .Not }
+
+/// Whether something can be sent there.
+pub fn mail_address(text: str) -> bool {
+    let s = std.text.trim(text)
+    let at = std.text.find(s, "@") ?? return false
+    let host: str = s[at + 1..].clone()
+    let dot = std.text.find(host, ".") ?? return false
+    at > 0 && dot > 0 && !host.ends_with(".") && !host.contains("@") && !s.contains(" ")
+}
+fn State.verify_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    let account = s.account_id(d)
+    if id.starts_with("verify:") {
+        let address: str = id[7..].clone()
+        let name: str = ""
+        for one in aliases_of(d, account) { if field_text(one, "address") == address { name = field_text(one, "name") } }
+        s.acc.verify = Verify { address, name: if name == "" { name_of(d, account) } else { name }, to: email_of(d, account) }
+        d.dialog(layers.Dialog { key: VERIFY_KEY.clone(), title: t(d, "settings.sendAs.verifySendAddress"), body: true, buttons: [layers.Button { id: "close", label: t(d, "common.close"), first: true }] })
+        return true
+    }
+    if id != "verify.send" { return false }
+    let one = s.acc.verify.clone()
+    if one.how == .Sending || !mail_address(one.to) { return true }
+    s.acc.verify.how = .Sending
+    let login = with(with(json(d.login(account)), "name", jtext(one.name)), "fromEmail", jtext(one.address))
+    let body = d.words.tv("settings.sendAs.testMessageSentConfirmMail", [("sendAsAddress", .Text(one.address.clone()))])
+    let mail = with(with(with(json("{}"), "to", jtext(std.text.trim(one.to))), "subject", jtext(t(d, "settings.sendAs.mailvaultSendTest"))), "text", jtext(body))
+    // No Sent folder: the test leaves no copy.
+    d.call(.Settings, "verify", client.Method.SMTP_SEND_EMAIL, "{\"account\":${login.encode()},\"email\":${mail.encode()},\"sentMailbox\":null}")
+    true
+}
+fn State.verify_answer(mut s: State, tag: str, ok: bool, why: str) -> bool {
+    if tag != "verify" { return false }
+    let low = why.lower()
+    if s.acc.verify.how == .Sending { s.acc.verify.how = if ok { .Took } else if low.contains("refused to send as") || low.contains("sendasdenied") { .Refused } else { .Failed } }
+    true
+}
+fn State.verify_bits(s: State, d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let one = s.acc.verify
+    let id = s.account_id(d)
+    let about: str = d.words.tv("settings.sendAs.sendsTestMessageSignedInAs", [("address", .Text(d.veil(.Email, one.address))), ("email", .Text(email_seen(d, id)))])
+    for mark in ["<0>", "</0>", "<1>", "</1>"] { let bare: str = about.replace(mark, ""); about = bare }
+    let out: Vec<Bit> = [
+        words_of(about, 14.0, 20.0, c.muted), gap(16.0), named(d, "settings.sendAs.sendTest"), gap(8.0)
+        Bit.Quiet { id: "verify.to", name: t(d, "settings.sendAs.sendTest"), hint: t(d, "settings.sendAs.exampleCom"), value: one.to.clone(), w: 0.0, small: false }, gap(16.0)
+        row_of(Lay { justify: .End }, [push(Btn { icon: looks.ICON_SEND.clone(), busy: one.how == .Sending, disabled: !mail_address(one.to), ..btn("verify.send", t(d, if one.how == .Sending { "settings.sendAs.sending" } else { "settings.sendAs.sendTest2" }), .Primary) })])
+    ]
+    let host = s.acc.fact(id).smtp
+    let told: str = match one.how {
+        .Not | .Sending => return out
+        .Took => d.words.tv("settings.sendAs.acceptedCheckTestMessage", [("account", .Text(host.clone())), ("sendAsAddress", .Text(d.veil(.Email, one.address))), ("recipient", .Text(d.veil(.Email, std.text.trim(one.to))))])
+        .Refused => d.words.tv("settings.sendAs.refused", [("sendAsAddress", .Text(d.veil(.Email, one.address)))])
+        .Failed => t(d, "errors.conn.couldConnectMailServerCheck")
+    }
+    let good = one.how == .Took
+    out.push(gap(16.0))
+    out.push(row_of(Lay { gap: 8.0, pad: same(12.0), radius: 8.0, bg: .Some(looks.mix(c.surface, if good { c.success } else { c.danger }, 12)) }, [sign(if good { looks.ICON_CHECK } else { looks.ICON_ALERT_TRIANGLE }, 16.0, if good { c.success } else { c.danger }), words_of(told, 14.0, 20.0, if good { c.success } else { c.danger })]))
+    out
+}

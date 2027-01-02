@@ -1,0 +1,40 @@
+/// What follows the scroll and the hand: the row that search or another page points at, the bin's rows, the small job in the corner.
+namespace storage
+
+/// The node keyed `key`, wherever it is.
+fn node_of<M>(scene: ui.Scene<M>, key: str) -> Option<ui.Id> {
+    for id in scene.slab.shown.id { if scene.slab.shown.find(id.child(key)) is .Some(_) { return .Some(id.child(key)) } }
+    .None
+}
+fn rect_of<M>(scene: ui.Scene<M>, id: ui.Id) -> Option<ui.Rect> { if scene.slab.shown.find(id) is .Some(i) { .Some(scene.slab.shown.presented[i]) } else { .None } }
+/// Brings `row` to the middle of the scroll `area`, whose one child is keyed `form`. False while one of them isn't there yet.
+// shortcut: Blood has no order for this; it uses the scene's scroll state, as `settings` does. At once, where today glides.
+fn bring<M>(mut scene: ui.Scene<M>, row: str, area: str, form: str) -> bool {
+    let .Some(a) = node_of(scene, area) else { return false }
+    let .Some(r) = node_of(scene, row) else { return false }
+    let (.Some(at), .Some(view), .Some(all)) = (rect_of(scene, r), rect_of(scene, a), rect_of(scene, a.child(form))) else { return false }
+    let now = scene.now_ns
+    let _ = scene.eph.scroll_by(a, (at.y + at.h / 2.0) - (view.y + view.h / 2.0), (all.h - view.h).max(0.0), now)
+    true
+}
+
+/// How far up the corner of small windows was moved, of the window's height. All of them share it.
+fn lift_of(d: frame.Desk) -> f32 { (d.number("bubblesLift", 0.0).max(0.0).min(1.0).to_f32() * d.size.h).min((d.size.h - 110.0).max(0.0)) }
+
+/// Right before each draw.
+pub fn State.settle<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) {
+    s.bin.moved = false
+    if s.page == "storage" {
+        if node_of(scene, "bin-rows") is .Some(id) { if rect_of(scene, id) is .Some(r) {
+            let first = ((-r.y - 32.0) / ROW_H).max(0.0).to_u64()
+            s.bin.moved = first != s.bin.first
+            s.bin.first = first
+        } }
+    }
+    if s.point != "" {
+        let there = if s.page == "backup" { bring(mut scene, s.point, "backup-scroll", "cards") } else { bring(mut scene, s.point, "page-scroll", "cards") }
+        if there { s.point = "" }
+    }
+    if s.abd.layer == "storage:abd-pill" { if node_of(scene, "abd-pill") is .Some(id) { motions.place(mut scene, id, motions.Pose { y: -lift_of(d) }) } }
+}
+pub fn State.moving(s: State) -> bool { s.point != "" || s.bin.moved }

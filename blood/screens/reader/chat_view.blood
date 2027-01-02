@@ -1,0 +1,229 @@
+/// The three steps of the chat: people, what one talks about, and the talk itself. Today's ChatSenderList, ChatTopicsList and ChatBubbleView.
+namespace reader
+
+const COLUMN: f32 = 960.0
+const BAR_UP: f32 = 34.0
+const FACES: [u32; 10] = [0x6366f1, 0x10b981, 0xf59e0b, 0xef4444, 0x3b82f6, 0x8b5cf6, 0xec4899, 0x14b8a6, 0xf97316, 0x06b6d4]
+/// One person always has one color.
+pub fn face_color(address: str) -> u32 {
+    let h: i64 = 0
+    for ch in address.chars() { let n: u32 = ch; h = n.to_i64() + as_i32(as_i32(h) * 32) - h }
+    FACES[(h.abs() % 10).to_u64()]
+}
+/// What JavaScript's `<<` makes of it.
+fn as_i32(x: i64) -> i64 { let n = (x + 0x8000_0000) % 0x1_0000_0000; (if n < 0 { n + 0x1_0000_0000 } else { n }) - 0x8000_0000 }
+fn first_letter(t: str) -> str { if t == "" { "" } else { t[0..std.text.decode_char(t, 0).len].upper() } }
+fn short_day(d: frame.Desk, at: i64) -> str { d.words.date_only(words.When { at, offset: d.now.offset }, d.now, prefs(d)) }
+/// "Ada Lovelace" is AL.
+pub fn face_letters(name: str, address: str) -> str {
+    let words = name.split_whitespace()
+    if words.len() > 1 { return "${first_letter(words[0])}${first_letter(words[words.len() - 1])}" }
+    if words.len() == 1 { return first_letter(words[0]) }
+    if address == "" { "?" } else { first_letter(address) }
+}
+fn face(mut v: ui.View<Msg>, key: str, p: Party, side: f32, size: f32, weight: u8) {
+    let round = v.style(ui.Style { corners: .Circle, bg: looks.paint(face_color(p.address)) })
+    v.row(key, ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style: round }) { mut v =>
+        // The name stands beside it.
+        v.decorative()
+        controls.text_line(mut v, "letters", face_letters(p.name, p.address), 0xffffff, size, if size < 13.0 { 16.0 } else { 20.0 }, weight)
+    }
+}
+fn party_name(d: frame.Desk, p: Party) -> str { if p.name == "Unknown" && (p.address == "" || p.address == "unknown@unknown.com") { d.words.t("settings.cleanup.unknown") } else { named(d, p.name) } }
+fn about(s: State, d: frame.Desk, subject: str) -> str { if subject.trim() == "" { d.words.t("common.noSubject") } else { free(s, d, subject) } }
+/// What the page and its ground look like in a bubble. Today's `--chat-*`, which the looks don't have.
+pub struct Bubble { pub bg: u32, pub edge: Option<u32>, pub ink: u32, pub link: u32, pub quote: u32, pub quote_edge: u32 }
+const SENT: [(u32, u32); 9] = [(0x4338ca, 0x4338ca), (0x4338ca, 0x4338ca), (0x07535c, 0x07535c), (0x4d4d4d, 0x3d3d3d), (0x4a5668, 0x465260), (0x635848, 0x5d5143), (0x555e48, 0x4f5741), (0x734f42, 0x734f42), (0x0956a9, 0x0956a9)]
+/// The ground and the edge in the dark, then in the light.
+const GOT: [(u32, u32, u32, u32); 9] = [
+    (0x1e1e2c, 0x2e2e45, 0xffffff, 0xdfe3ee), (0x1e1e2c, 0x2e2e45, 0xffffff, 0xdfe3ee), (0x19292d, 0x26393d, 0xfffdf8, 0xdbd7c9), (0x242424, 0x323232, 0xffffff, 0xdcdcdc), (0x22272f, 0x303741, 0xfcfdfe, 0xd6dbe1)
+    (0x272522, 0x383531, 0xfcfbf8, 0xdcd7cf), (0x242823, 0x343a32, 0xfcfdfa, 0xd8dcd1), (0x292423, 0x3b3431, 0xfdfbfa, 0xe0d6d1), (0x242e3b, 0x313c4b, 0xffffff, 0xd3e1f2)
+]
+/// Links on a sent one, and on a received one in the dark and in the light.
+const LINKS: [(u32, u32, u32); 9] = [(0xc7d2fe, 0x6366f1, 0x6366f1), (0xc7d2fe, 0x6366f1, 0x6366f1), (0xb6ecf2, 0x86dfe9, 0x08596b), (0xf1f1f1, 0xe2e2e2, 0x3a3a3a), (0xe2e6ec, 0xc5cdd8, 0x465260), (0xebe5dd, 0xd6cbbb, 0x5d5143), (0xe6eadf, 0xcdd4bf, 0x4f5741), (0xefe2dc, 0xdfc4b8, 0x764f42), (0xe1f3ff, 0xacdaff, 0x084683)]
+pub fn bubble(d: frame.Desk, own: bool) -> Bubble {
+    let (p, dark) = (std.num.min(d.look.palette, 8), d.dark())
+    let sent = SENT[p].clone()
+    let got = GOT[p].clone()
+    let links = LINKS[p].clone()
+    if own { let bg = if dark { sent.0 } else { sent.1 }; return Bubble { bg, edge: .None, ink: 0xffffff, link: links.0, quote: looks.mix(bg, 0xffffff, 60), quote_edge: looks.mix(bg, 0xffffff, 30) } }
+    Bubble { bg: if dark { got.0 } else { got.2 }, edge: .Some(if dark { got.1 } else { got.3 }), ink: d.c.ink, link: if dark { links.1 } else { links.2 }, quote: 0x6b7280, quote_edge: 0xd1d5db }
+}
+/// The rules of a bubble's page, from today's `buildChatBubbleDocument`.
+pub fn Bubble.css(b: Bubble) -> str {
+    "*{box-sizing:border-box}html,body{margin:0;padding:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:14px;line-height:1.5;word-wrap:break-word;overflow-wrap:break-word;background:${looks.hex(b.bg)}!important;color:${looks.hex(b.ink)}}img{max-width:100%;height:auto}a{color:${looks.hex(b.link)}}table{max-width:100%;border-collapse:collapse}pre,code{white-space:pre-wrap;word-wrap:break-word;max-width:100%}blockquote{border-left:3px solid ${looks.hex(b.quote_edge)};margin:8px 0;padding-left:12px;color:${looks.hex(b.quote)}}"
+}
+
+fn State.chat_view(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    s.reading_bar(mut v, d, room)
+    v.col("step", ui.Box { w: .Fill, h: .Fill }) { mut v => match s.chat.swap.view() {
+        .People => s.people_step(mut v, d, room)
+        .Topics => s.topics_step(mut v, d, room)
+        .Talk => s.talk_step(mut v, d, room)
+    } }
+}
+/// The ground over a list, as wide as the window, with what is in it in the column.
+fn header(mut v: ui.View<Msg>, c: looks.Colors, body: |mut ui.View<Msg>| -> ()) {
+    let ground = v.style(ui.Style { bg: looks.paint(c.surface) })
+    v.col("head", ui.Box { w: .Fill, align: .Center, style: ground }) { mut v => body(mut v) }
+    hair(mut v, "head line", c.line)
+}
+const SOURCES: [(str, str, str); 3] = [(looks.ICON_LAYERS, "sidebar.allMail", "workspace.sourceHint.all"), (looks.ICON_CLOUD, "sidebar.viewServer", "workspace.sourceHint.server"), (looks.ICON_HARD_DRIVE, "sidebar.viewVault", "workspace.sourceHint.local")]
+fn State.source(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let frame_style = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: insets(3.0, 3.0, 3.0, 3.0) })
+    v.row("source", ui.Box { w: .Hug, h: looks.pt(34.0), gap: 2.0, style: frame_style }) { mut v =>
+        v.describe_label(w.t("sidebar.mailSource"))
+        for k in 0..3u64 {
+            let (icon, label, hints) = SOURCES[k].clone()
+            let on = s.chat.source == k
+            let ink = if on { 0xffffffu32 } else { c.muted }
+            let id = v.scope_id().child("s$k")
+            tap(mut v, "s$k", ui.Box { w: .Hug, h: .Fill, gap: 5.0 }, Face { bg: if on { .Some(c.fill) } else { .None }, hover: .Some(if on { c.fill } else { c.hover }), edge: if on { .Some(looks.mix(c.fill, 0xffffff, 30)) } else { .None }, corner: 6.0, pad: insets(9.0, 0.0, 9.0, 0.0) }, w.t(label), .Chat(.Source { at: k })) { mut v =>
+                icon_of(mut v, "icon", icon, 13.0, if on { ink } else if k == 1 { c.server } else if k == 2 { c.local } else { ink }, ink)
+                line_of(mut v, "text", w.t(label), ink, if on { ink } else { c.ink }, 13.0, lined(d, 17.55), looks.MEDIUM)
+            }
+            v.describe_switch(on)
+            hint(mut v, d, id, w.t(hints))
+        }
+    }
+}
+fn State.people_step(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let c = d.c
+    let w = d.words
+    if s.chat.people.is_empty() {
+        v.row("way", ui.Box { w: .Fill, justify: .End, pad: insets(24.0, 20.0, 24.0, 0.0) }) { mut v => s.source(mut v, d) }
+        v.col("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: insets(32.0, 32.0, 32.0, 32.0) }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_MESSAGE_SQUARE, 48.0, looks.mix(c.bg, c.muted, 50))
+            gap_h(mut v, "a", 16.0)
+            middle(mut v, "title", w.t("chat.senders.noConversationsYet"), c.muted, 16.0, 24.0)
+            gap_h(mut v, "b", 8.0)
+            middle(mut v, "text", w.t("chat.senders.emailConversationsWillAppearHere"), c.muted, 14.0, 20.0)
+        }
+        return
+    }
+    header(mut v, c) { mut v => v.col("in", ui.Box { w: .Fill, max_w: COLUMN, pad: insets(24.0, 20.0, 24.0, 20.0) }) { mut v =>
+        v.row("title", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+            controls.text_line(mut v, "text", w.t("workspace.conversations"), c.ink, 18.0, 28.0, looks.SEMIBOLD, .Fill)
+            v.describe_heading()
+            s.source(mut v, d)
+        }
+        gap_h(mut v, "a", 4.0)
+        controls.text_block(mut v, "hint", w.t("workspace.conversationsHint"), c.muted, 14.0, 20.0, looks.REGULAR)
+        gap_h(mut v, "b", 16.0)
+        v.stack("search", ui.Box { w: .Fill, max_w: 448.0, h: looks.pt(38.0) }) { mut v =>
+            let edge = looks.paint(c.strong)
+            let box = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: edge })
+            v.rect("face", ui.Box { w: .Fill, h: .Fill, style: box })
+            let ink = looks.paint(if s.chat.search == "" { c.muted } else { c.ink })
+            let clear = Option.Some(ui.Color.clear())
+            let style = v.style(ui.Style { color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink), bg: clear, hover_bg: clear, pressed_bg: clear, font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 14.0 }, pad: insets(37.0, 0.0, 17.0, 0.0) })
+            v.field("it", w.t("chat.senders.searchConversations"), s.chat.search, ui.FieldSpec { h: looks.pt(38.0), style }, |move text| -> Msg { .Chat(.Search(move text)) })
+            v.describe_label(w.t("chat.senders.searchConversations"))
+            v.col("glass", ui.Box { w: .Hug, pad: insets(12.0, 11.0, 0.0, 0.0) }) { mut v => looks.icon(mut v, "icon", looks.ICON_SEARCH, 16.0, c.muted) }
+        }
+    } }
+    let found = s.chat.found()
+    v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("in", ui.Box { w: .Fill, align: .Center }) { mut v => v.col("column", ui.Box { w: .Fill, max_w: COLUMN }) { mut v =>
+        if found.is_empty() { v.row("none", ui.Box { w: .Fill, h: looks.pt(128.0), align: .Center, justify: .Center }) { mut v => controls.text_line(mut v, "text", w.t("chat.senders.noMatchesFound"), c.muted, 14.0, 20.0, looks.REGULAR) } }
+        for k in 0..std.num.min(found.len(), s.chat.most) { s.person_row(mut v, d, s.chat.people[found[k]]) }
+        if found.len() > s.chat.most { v.row("more", ui.Box { w: .Fill, h: looks.pt(40.0), align: .Center, justify: .Center }) { mut v => controls.text_line(mut v, "text", w.t("chat.senders.loadingMore"), c.muted, 12.0, 16.0, looks.REGULAR) } }
+    } } }
+    let _ = room
+}
+/// The worst of their alerts: "red" over "yellow".
+fn State.worst(s: State, d: frame.Desk, rows: Vec<u64>) -> (str, str) {
+    let out = ("", "")
+    for r in rows { if r < d.rows.len() { if s.chat.alerts.get_cloned_str(scope_key(d.rows[r].key)) is .Some(a) {
+        if a.0 == "red" || (out.0 == "" && a.0 != "") { out.0 = a.0.clone() }
+        if a.1 == "red" || (out.1 == "" && a.1 != "") { out.1 = a.1.clone() }
+    } } }
+    out
+}
+fn State.alert_icons(s: State, mut v: ui.View<Msg>, d: frame.Desk, rows: Vec<u64>, size: f32) {
+    let (sender, link) = s.worst(d, rows)
+    let w = d.words
+    if sender != "" { looks.icon(mut v, "sender alert", looks.ICON_SHIELD_ALERT, size, if sender == "red" { d.c.danger } else { d.c.warning }); v.describe_label(w.t(if sender == "red" { "alert.sender.senderImpersonationDetected" } else { "alert.sender.suspiciousSenderName" })) }
+    if link != "" { looks.icon(mut v, "link alert", looks.ICON_ALERT_TRIANGLE, size, if link == "red" { d.c.danger } else { d.c.warning }); v.describe_label(w.t(if link == "red" { "alert.link.dangerousLinksDetected" } else { "alert.link.suspiciousLinksDetected" })) }
+}
+fn unread_badge(mut v: ui.View<Msg>, c: looks.Colors, text: str) {
+    let style = v.style(ui.Style { bg: looks.paint(c.fill), radius: 10.0, pad: insets(6.0, 0.0, 6.0, 0.0) })
+    v.row("unread", ui.Box { w: .Hug, min_w: 20.0, h: looks.pt(20.0), align: .Center, justify: .Center, style }) { mut v => controls.text_line(mut v, "text", text, 0xffffff, 12.0, 16.0, looks.MEDIUM) }
+}
+fn State.person_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, p: Party) {
+    let c = d.c
+    let w = d.words
+    let name = party_name(d, p)
+    tap(mut v, p.address, ui.Box { w: .Fill, gap: 12.0 }, Face { hover: .Some(c.hover), corner: 0.0, pad: insets(24.0, 16.0, 24.0, 16.0) }, if p.unread > 0 { "$name, ${w.count(p.unread.to_i64())}" } else { name }, .Chat(.Person(p.address.clone()))) { mut v =>
+        face(mut v, "face", p, 40.0, 14.0, looks.SEMIBOLD)
+        v.col("lines", ui.Box { w: .Fill }) { mut v =>
+            v.row("who", ui.Box { w: .Fill, h: looks.pt(20.0), gap: 8.0, align: .Center }) { mut v =>
+                controls.text_line(mut v, "name", name, c.ink, 14.0, 20.0, looks.SEMIBOLD, .Fill)
+                if when(d, p.date) is .Some(t) { controls.text_line(mut v, "date", w.relative(t, d.now, prefs(d)), c.muted, 12.0, 16.0, looks.REGULAR) }
+            }
+            gap_h(mut v, "gap", 2.0)
+            v.row("what", ui.Box { w: .Fill, h: looks.pt(20.0), gap: 8.0, align: .Center }) { mut v =>
+                v.row("in", ui.Box { w: .Fill, gap: 4.0, align: .Center }) { mut v => s.alert_icons(mut v, d, p.rows, 12.0); controls.text_line(mut v, "subject", about(s, d, p.subject), c.muted, 14.0, 20.0, looks.REGULAR, .Fill) }
+                if p.unread > 0 { unread_badge(mut v, c, if p.unread > 99 { "99+" } else { w.count(p.unread.to_i64()) }) }
+            }
+            if p.preview != "" { gap_h(mut v, "gap2", 4.0); controls.text_line(mut v, "start", free(s, d, p.preview), c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+        }
+        looks.icon(mut v, "go", looks.ICON_CHEVRON_RIGHT, 16.0, c.muted)
+    }
+    hair(mut v, "line ${p.address}", c.line)
+}
+
+fn State.topics_step(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let Option.Some(at) = s.chat.party() else { return }
+    let p = s.chat.people[at]
+    let c = d.c
+    let w = d.words
+    header(mut v, c) { mut v => v.row("in", ui.Box { w: .Fill, max_w: COLUMN, h: looks.pt(if d.mac { 56.0 } else { 57.0 }), pad: insets(24.0, 0.0, 24.0, 0.0), gap: 10.0, align: .Center }) { mut v =>
+        let id = v.scope_id().child("back")
+        tap(mut v, "back", ui.Box { w: .Hug, h: looks.pt(32.0), gap: 6.0 }, Face { hover: .Some(c.hover), pad: insets(12.0, 0.0, 12.0, 0.0) }, w.t("workspace.backConversations"), .Chat(.Back)) { mut v =>
+            icon_of(mut v, "icon", looks.ICON_CHEVRON_LEFT, 18.0, c.muted, c.ink)
+            if room > 640.0 { line_of(mut v, "text", w.t("workspace.conversations"), c.muted, c.ink, 14.0, 20.0, looks.REGULAR) }
+        }
+        hint(mut v, d, id, w.t("workspace.backConversations"))
+        face(mut v, "face", p, 28.0, 12.0, looks.SEMIBOLD)
+        v.col("who", ui.Box { w: .Fill }) { mut v =>
+            controls.text_line(mut v, "name", party_name(d, p), c.ink, 14.0, lined(d, 17.5), looks.SEMIBOLD, .Fill)
+            v.describe_heading()
+            if p.address != "unknown@unknown.com" { controls.text_line(mut v, "address", named(d, p.address), c.muted, 11.0, lined(d, 13.75), looks.REGULAR, .Fill) }
+        }
+        v.col("counts", ui.Box { w: .Hug, align: .End }) { mut v =>
+            controls.text_line(mut v, "mails", w.tv("common.messageCount", [("count", .Count(p.rows.len().to_i64()))]), c.muted, 11.0, lined(d, 16.5), looks.REGULAR)
+            controls.text_line(mut v, "topics", w.tv("chat.topicsCount", [("count", .Count(s.chat.topics.len().to_i64()))]), c.muted, 11.0, lined(d, 16.5), looks.REGULAR)
+        }
+    } }
+    v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("in", ui.Box { w: .Fill, align: .Center }) { mut v => v.col("column", ui.Box { w: .Fill, max_w: COLUMN }) { mut v => for t in s.chat.topics { s.topic_row(mut v, d, t) } } } }
+}
+fn State.topic_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, t: Topic) {
+    let c = d.c
+    let w = d.words
+    if t.rows[0] >= d.rows.len() { return }
+    let key = d.rows[t.rows[0]].key.clone()
+    let name = scope_key(key)
+    let (from, to) = (short_day(d, t.from), short_day(d, t.to))
+    let dates = if t.to == 0 || t.from == 0 { "" } else if (t.from + d.now.offset) / 86400 == (t.to + d.now.offset) / 86400 { to } else { "$from - $to" }
+    let title = about(s, d, t.subject)
+    let count = w.tv("common.messageCount", [("count", .Count(t.rows.len().to_i64()))])
+    tap(mut v, name, ui.Box { w: .Fill, gap: 12.0 }, Face { hover: .Some(c.hover), corner: 0.0, pad: insets(24.0, 16.0, 24.0, 16.0) }, "$title, $count", .Chat(.Topic(key.clone()))) { mut v =>
+        let ground = v.style(ui.Style { bg: looks.paint(looks.mix(c.bg, c.ring, 10)), radius: looks.CORNER })
+        v.row("tile", ui.Box { w: looks.pt(40.0), h: looks.pt(40.0), align: .Center, justify: .Center, style: ground }) { mut v => looks.icon(mut v, "icon", looks.ICON_MESSAGE_CIRCLE, 20.0, c.accent) }
+        v.col("lines", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            v.row("what", ui.Box { w: .Fill, h: looks.pt(20.0), gap: 8.0, align: .Center }) { mut v =>
+                v.row("in", ui.Box { w: .Fill, gap: 4.0, align: .Center }) { mut v => s.alert_icons(mut v, d, t.rows, 14.0); controls.text_line(mut v, "subject", title, c.ink, 14.0, 20.0, if t.unread > 0 { looks.SEMIBOLD } else { looks.REGULAR }, .Fill) }
+                if t.unread > 0 { unread_badge(mut v, c, w.count(t.unread.to_i64())) }
+            }
+            v.row("more", ui.Box { w: .Fill, h: looks.pt(16.0), gap: 12.0, align: .Center }) { mut v =>
+                v.row("count", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v => looks.icon(mut v, "icon", looks.ICON_MESSAGE_CIRCLE, 12.0, c.muted); controls.text_line(mut v, "text", count, c.muted, 12.0, 16.0, looks.REGULAR) }
+                if dates != "" { v.row("dates", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v => looks.icon(mut v, "icon", looks.ICON_CALENDAR, 12.0, c.muted); controls.text_line(mut v, "text", dates, c.muted, 12.0, 16.0, looks.REGULAR) } }
+                if t.files { controls.text_line(mut v, "files", w.t("chat.topics.hasAttachments"), c.accent, 12.0, 16.0, looks.REGULAR) }
+            }
+        }
+        v.col("go", ui.Box { w: .Hug, h: looks.pt(40.0), pad: insets(0.0, 4.0, 0.0, 0.0) }) { mut v => looks.icon(mut v, "icon", looks.ICON_CHEVRON_RIGHT, 16.0, c.muted) }
+    }
+    hair(mut v, "line $name", c.line)
+}

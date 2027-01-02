@@ -1,0 +1,230 @@
+/// Every shown mail with HTML has a web view of its own. A hidden page makes its document; nothing of a mail runs there,
+/// and nothing of it runs in its own view either: see page/ and packages/mailpage.
+namespace reader
+
+/// Whether the mail's outside pictures stay away: nobody scanned it, or the person wants to be asked.
+pub fn Mail.holding(m: Mail, d: frame.Desk) -> bool { !m.allowed && d.flag("holdExternalContent", false) && m.scan.remote > 0 }
+fn Mail.outside(m: Mail, d: frame.Desk) -> bool { m.scanning is .Done && (m.allowed || !d.flag("holdExternalContent", false)) }
+/// Is the body drawn dark? The mail's own choice, then the setting, then the window.
+pub fn Mail.dark(m: Mail, d: frame.Desk) -> bool {
+    if m.night is .Some(on) { return on }
+    match d.text("emailViewerTheme", "system") { "dark" => true, "light" => false, _ => d.dark() }
+}
+/// The ground a page lies on.
+pub fn Mail.ground(m: Mail, d: frame.Desk) -> u32 { if m.dark(d) { if d.dark() { d.c.bg } else { looks.colors(d.look.palette, true).bg } } else { 0xffffff } }
+pub fn Mail.text_rgb(m: Mail, d: frame.Desk) -> u32 { if m.dark(d) { looks.colors(d.look.palette, true).ink } else { 0x333333 } }
+pub fn Mail.has_page(m: Mail) -> bool { m.letter.html.trim() != "" && !m.letter.locked() }
+/// Mail of plain text has a page as well: there its links can be pressed and its words picked and found.
+/// Until that stands, and where there are no web views, the same text is drawn without one.
+pub fn Mail.worded(m: Mail) -> bool { m.letter.html.trim() == "" && m.letter.text.trim() != "" && !m.letter.locked() }
+/// Also without an address that the maker would take for a picture of the mail.
+fn safe(part: str) -> str { part.replace("&", "&amp;").replace("cid:", "cid&#58;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+pub fn text_html(text: str) -> str {
+    let (body, sign) = split_signature(text)
+    let under = if sign.trim() == "" { "" } else { "\n<div class=\"gmail_signature\">${safe(sign)}</div>" }
+    "<div class=\"mv-words\">${safe(body)}$under</div>"
+}
+/// The same in a bubble: what is new, and folded under it the signature and the quote, as today's bubble has them; or `whole`.
+pub fn said_html(text: str, whole: bool) -> str {
+    if whole { return "<div class=\"mv-fit\">${safe(text)}</div>" }
+    let (fresh, quoted) = split_quoted(text)
+    let (body, sign) = split_signature(fresh)
+    let under = if sign.trim() == "" { "" } else { "<div class=\"gmail_signature\">${safe(sign.trim())}</div>" }
+    let old = if quoted.trim() == "" { "" } else { "<div class=\"gmail_quote\">${safe(quoted.trim_end())}</div>" }
+    "<div class=\"mv-fit\">${safe(body)}$under$old</div>"
+}
+/// Its rules, from today's classes for that text and for the two buttons that unfold; `soft` is the ink of what is less.
+pub fn Bubble.words_css(b: Bubble, soft: u32, press: u32, press_edge: u32, edge: u32, hover: u32, whole: bool) -> str {
+    let toggles = "{display:block!important;width:fit-content!important;font-size:12px!important;line-height:16px!important;color:${looks.hex(soft)}!important"
+    "html,body{padding:0!important;background:${looks.hex(b.bg)}!important;color:${looks.hex(b.ink)}!important}.mv-fit{width:fit-content;max-width:100%;padding:${if whole { "0" } else { "10px" }} 16px 10px;white-space:pre-wrap;overflow-wrap:break-word;font-size:14px;line-height:20px}a{color:${looks.hex(b.link)}}[data-sig-toggle]$toggles;margin:8px 0 0!important}[data-quote-toggle]$toggles;margin:4px 0 0!important;padding:2px 8px!important;border-radius:4px!important;background:${looks.hex(press)}!important;border:1px solid ${looks.hex(press_edge)}!important}[data-sig-toggle]:hover,[data-quote-toggle]:hover{color:${looks.hex(hover)}!important}.gmail_signature{margin-top:4px;font-size:12px;line-height:16px;color:${looks.hex(looks.mix(b.bg, soft, 60))}}.gmail_quote{margin-top:4px;border-left:2px solid ${looks.hex(edge)};padding-left:8px;color:${looks.hex(soft)}}"
+}
+/// A mail's source: as much of the pane as there is, and it moves in itself, as it can be hundreds of thousands of lines.
+pub fn source_css(c: looks.Colors, high: f32) -> str { "body{padding:16px!important;color:${looks.hex(c.ink)}!important}.mv-source{margin:0;padding:0;border-radius:0;background:none;box-sizing:border-box;max-height:${std.num.max(high - 56.0, 320.0).round().to_i64()}px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:16px}" }
+const WORDS_CSS: str = "body{padding:14px 16px!important}.mv-words{white-space:pre-wrap;overflow-wrap:anywhere;max-width:680px;font-size:15px;line-height:1.7}"
+
+/// What the page is made from: another text means another page.
+fn Mail.recipe(m: Mail, s: State, d: frame.Desk) -> str {
+    if m.sourced(d) { return "source ${d.dark()} ${d.look.palette}" }
+    "${s.chat.whole == m.serial && m.worded() && s.bubbled(d, m)} ${d.dark()} ${m.dark(d)} ${d.look.palette} ${m.outside(d)} ${d.text("signatureDisplay", "smart")} ${d.words.lang.code()} ${m.scan.trackers} ${s.repeats(m)} ${s.bubbled(d, m)} ${s.looked(m.serial)}"
+}
+/// Its source is shown, and may be: in private mode nobody sees it.
+fn Mail.sourced(m: Mail, d: frame.Desk) -> bool { m.raw is .Here { .. } && !d.private_mode }
+/// Its page stands in a bubble of the chat.
+fn State.bubbled(s: State, d: frame.Desk, m: Mail) -> bool { s.chat_open(d) && !s.looked(m.serial) }
+/// It has the whole window: then its page moves by itself, and no scroll view around it.
+fn State.looked(s: State, serial: u64) -> bool { if s.look is .Some(l) { l.mail && l.serial == serial } else { false } }
+fn State.page_ground(s: State, d: frame.Desk, m: Mail) -> u32 { if m.sourced(d) { d.c.surface } else if s.bubbled(d, m) { bubble(d, is_own(m.letter.from.address, own_addresses(d))).bg } else { m.ground(d) } }
+
+/// Orders what the shown mails still need, and takes back the views of the others.
+pub fn State.pages(mut s: State, mut d: frame.Desk) {
+    for i in 0..s.mails.len() {
+        let shown = s.shown.contains(s.mails[i].serial) && (s.mails[i].raw is .Off || s.mails[i].sourced(d)) && s.in_reach(d, s.mails[i].serial)
+        if !s.shown.contains(s.mails[i].serial) { s.forget_small(mut d, i) } else if s.mails[i].phase is .Ready { s.ask_small(mut d, i); s.ask_logo(mut d, i); s.ask_fields(mut d, i) }
+        if !shown {
+            if s.mails[i].page.slot != 0 { d.web(.Close { slot: s.mails[i].page.slot }) }
+            s.mails[i].page = Page {}
+            continue
+        }
+        if !(s.mails[i].phase is .Ready) || !(s.mails[i].sourced(d) || s.mails[i].worded() || s.mails[i].has_page() && !(s.mails[i].scanning is .Waiting) && !s.mails[i].pictures_wait) { continue }
+        s.count(mut d, i)
+        let of = s.mails[i].recipe(s, d)
+        if s.mails[i].page.asked == of { continue }
+        s.mails[i].page.asked = of
+        s.make(mut d, i)
+    }
+}
+/// The id of an order is the mail and its how manyeth page this is, so an answer that came too late is known.
+const TURNS: u64 = 4096
+pub enum Maker { None, Loading, Ready }
+fn State.make(mut s: State, mut d: frame.Desk, i: u64) {
+    let m = s.mails[i].serial
+    if s.maker is .None {
+        s.maker = .Loading
+        d.web(.Open { slot: MAKER_SLOT, flags: 0, w: 600.0, h: 400.0, ground: 0xffffff })
+        d.web(.Load { slot: MAKER_SLOT, html: maker_page() })
+    }
+    s.mails[i].turn += 1
+    let order = s.page_order(d, i)
+    if s.maker is .Ready { d.web(.Eval { slot: MAKER_SLOT, js: "make($order)" }) }
+    else { s.queue.retain(|q| q.0 != m); s.queue.push((m, order)) }
+}
+/// It gets no address to load from, and no mail as anything but a string.
+pub fn maker_page() -> str {
+    "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'\"></head><body><script>$MAKER</script></body></html>"
+}
+fn State.page_order(s: State, d: frame.Desk, i: u64) -> str {
+    let m = s.mails[i]
+    let w = d.words
+    let in_chat = s.bubbled(d, m)
+    let sourced = m.sourced(d)
+    let whole = s.chat.whole == m.serial
+    let html = if m.raw is .Here { text } { "<pre class=\"mv-source\">${safe(text)}</pre>" } else if m.worded() && in_chat { said_html(m.letter.text, whole) } else if m.worded() { text_html(m.letter.text) } else { m.scan.html ?? m.letter.html.clone() }
+    let parts: Vec<str> = []
+    for (at, data) in m.pictures { if data != "" { parts.push("${quoted(m.letter.files[at].cid)}:${quoted(data)}") } }
+    let own = is_own(m.letter.from.address, own_addresses(d))
+    let b = bubble(d, own)
+    let dark = m.dark(d) && !in_chat && !sourced
+    let private = d.private_mode
+    let palette = "{\"background\":\"${looks.hex(s.page_ground(d, m))}\",\"text\":\"${looks.hex(if in_chat { b.ink } else { m.text_rgb(d) })}\"}"
+    let signature = if sourced || in_chat && m.worded() && whole { "always-show" } else if !in_chat && s.repeats(m) { "collapsed" } else { d.text("signatureDisplay", "smart") }
+    let names: Vec<str> = if private { s.names(d).map(|n| quoted(n)) } else { [] }
+    let terms: Vec<str> = s.terms.map(|t| quoted(t))
+    "{\"id\":${m.serial * TURNS + m.turn % TURNS},\"html\":${quoted(html)},\"theme\":\"${if dark { "dark" } else { "light" }}\",\"palette\":$palette,\"external\":${m.outside(d) && !sourced},\"signature\":${quoted(signature)},\"privacy\":$private,\"names\":[${std.text.join(names, ",")}],\"terms\":[${std.text.join(terms, ",")}],\"css\":${quoted(if sourced { source_css(d.c, s.high) } else if in_chat && m.worded() { s.words_css(d, b, own, whole) } else if in_chat { b.css() } else if m.worded() { WORDS_CSS } else { "" })},\"parts\":{${std.text.join(parts, ",")}},\"labels\":{\"showQuote\":${quoted(w.t("util.iframeQuoteFolding.showQuotedText"))},\"hideQuote\":${quoted(w.t("util.iframeQuoteFolding.hideQuotedText"))},\"showSignature\":${quoted(w.t("util.iframeQuoteFolding.showSignature"))},\"hideSignature\":${quoted(w.t("util.iframeQuoteFolding.hideSignature"))}}}"
+}
+fn State.words_css(_s: State, d: frame.Desk, b: Bubble, own: bool, whole: bool) -> str {
+    let soft = soft_ink(d, b, own)
+    if own { b.words_css(soft, looks.mix(b.bg, 0xffffff, 10), looks.mix(b.bg, 0xffffff, 20), b.quote_edge, 0xffffff, whole) } else { b.words_css(soft, d.c.surface, d.c.line, d.c.line, d.c.accent, whole) }
+}
+/// The first slot nobody has; with all in use the oldest shown one gives its up.
+fn State.free_slot(mut s: State, mut d: frame.Desk) -> u32 {
+    for slot in frame.Who.Reader.slots()..EXPORT_SLOT { if s.by_slot(slot) is .None { return slot } }
+    for i in 0..s.mails.len() { if s.mails[i].page.slot != 0 { let slot = s.mails[i].page.slot; s.mails[i].page = Page {}; d.web(.Close { slot }); return slot } }
+    frame.Who.Reader.slots()
+}
+
+/// What a page said: an event of packages/webview as JSON.
+pub fn State.web(mut s: State, mut d: frame.Desk, slot: u32, text: str) {
+    let v = std.json.Value.parse(text) catch { _ => { return } }
+    let kind = word_of(v, "kind")
+    let body = v.get("body") ?? .Null
+    if slot == MAKER_SLOT { s.maker_said(mut d, kind, body); return }
+    if slot == LOOK_SLOT { return }
+    if slot == EXPORT_SLOT { s.export_said(mut d, kind, body); return }
+    let Option.Some(i) = s.by_slot(slot) else { return }
+    match kind {
+        "message" => s.page_said(mut d, i, body)
+        "wheel" => s.wheel(mut d, i, ((v.get("dy") ?? .Null).as_f64() ?? 0.0).to_f32())
+        // Only a click goes anywhere. What a page tries by itself goes nowhere.
+        "link" => if flag_of(v, "click") { s.follow(mut d, i, word_of(v, "url")) }
+        // Its process died: a new page.
+        "gone" => { s.mails[i].page = Page {}; d.web(.Close { slot }); s.pages(mut d) }
+        "key" => s.page_key(mut d, word_of(v, "key"), number_of(v, "mods"))
+        _ => {}
+    }
+}
+/// A page in a bubble moves first, as far as it goes.
+fn State.wheel(mut s: State, mut d: frame.Desk, i: u64, dy: f32) {
+    let rest = dy
+    if s.bubbled(d, s.mails[i]) && !s.mails[i].worded() && s.mails[i].page.high > PAGE_MOST {
+        let to = std.num.clamp(s.mails[i].page.up + dy, 0.0, s.mails[i].page.high - PAGE_MOST)
+        rest = dy - (to - s.mails[i].page.up)
+        s.mails[i].page.up = to
+        d.web(.Eval { slot: s.mails[i].page.slot, js: "scrollTo(0,$to)" })
+    }
+    s.roll += rest
+}
+fn State.by_slot(s: State, slot: u32) -> Option<u64> { for i in 0..s.mails.len() { if s.mails[i].page.slot == slot { return .Some(i) } }; .None }
+fn State.maker_said(mut s: State, mut d: frame.Desk, kind: str, body: std.json.Value) {
+    if kind == "gone" { s.maker = .None; d.web(.Close { slot: MAKER_SLOT }); for m in mut s.mails { if m.page.slot == 0 { m.page.asked = "" } }; s.pages(mut d); return }
+    if kind == "loaded" && !(s.maker is .Ready) {
+        s.maker = .Ready
+        for (_, order) in move std.mem.replace(mut s.queue, []) { d.web(.Eval { slot: MAKER_SLOT, js: "make($order)" }) }
+        return
+    }
+    let id = number_of(body, "id")
+    let Option.Some(i) = s.by_serial(id / TURNS) else { return }
+    if s.mails[i].turn % TURNS != id % TURNS { return }
+    if word_of(body, "type") == "unmade" { s.failed(i, "viewer.couldnTLoadMessage"); return }
+    if word_of(body, "type") != "made" || s.mails[i].page.asked == "" { return }
+    let slot = s.mails[i].page.slot
+    if slot == 0 {
+        slot = s.free_slot(mut d)
+        d.web(.Open { slot, flags: if s.looked(s.mails[i].serial) || s.mails[i].sourced(d) { 0 } else { 1 }, w: s.page_w(d), h: 400.0, ground: s.page_ground(d, s.mails[i]) })
+    }
+    s.mails[i].page = Page { slot, of: s.mails[i].page.asked.clone(), asked: s.mails[i].page.asked.clone(), high: 0.0, masked: !d.private_mode }
+    d.web(.Load { slot, html: word_of(body, "html") })
+}
+/// Text is being selected and the pointer, at `y` of the page, is at the pane's edge or past it: the pane goes on, the faster the
+/// further, and the page is told how far, as the pointer may rest. Today the browser does it.
+fn State.pull(mut s: State, mut d: frame.Desk, i: u64, y: f32) {
+    let at = y + s.page_spot(i).1
+    let past = if at > s.pane_top + s.high - EDGE { at - s.pane_top - s.high + EDGE } else if at < s.pane_top + EDGE { at - s.pane_top - EDGE } else { 0.0 }
+    let by = std.num.clamp(s.scrolled + s.roll + std.num.clamp(past, -60.0, 60.0), 0.0, s.scroll_most) - s.scrolled - s.roll
+    if by == 0.0 { return }
+    s.roll += by
+    d.web(.Eval { slot: s.mails[i].page.slot, js: "readerPage.pulled($by)" })
+}
+const EDGE: f32 = 16.0
+fn State.page_said(mut s: State, mut d: frame.Desk, i: u64, body: std.json.Value) {
+    match word_of(body, "type") {
+        // Today's frame is 8 higher than its page.
+        "height" => { s.mails[i].page.high = ((body.get("height") ?? .Null).as_f64() ?? 0.0).to_f32() + if s.bubbled(d, s.mails[i]) || s.mails[i].worded() { 0.0 } else { 8.0 }; s.mails[i].tall = s.mails[i].page.high }
+        "width" => s.mails[i].page.wide = ((body.get("width") ?? .Null).as_f64() ?? 0.0).to_f32()
+        "open" => if s.bubbled(d, s.mails[i]) { s.look_mail(mut d, i) }
+        "pull" => s.pull(mut d, i, ((body.get("y") ?? .Null).as_f64() ?? 0.0).to_f32())
+        "masked" => s.mails[i].page.masked = flag_of(body, "on") == d.private_mode
+        "selection" => s.mails[i].selected = word_of(body, "text")
+        "menu" => s.page_menu(mut d, i, body)
+        "picture" => s.keep_picture(mut d, i, word_of(body, "image"), true)
+        _ => {}
+    }
+}
+/// Private mode came or went: the pages are covered until each says that it followed.
+pub fn State.cover(mut s: State, mut d: frame.Desk) {
+    s.know_people(d)
+    if s.private == d.private_mode { return }
+    s.private = d.private_mode
+    s.export_cover(mut d)
+    let names = std.text.join(s.names(d).map(|n| quoted(n)), ",")
+    for m in mut s.mails {
+        // One that is being made doesn't know yet.
+        if m.page.slot == 0 || m.page.of != m.page.asked { m.page.asked = "" }
+        if m.page.slot == 0 { continue }
+        m.page.masked = false
+        d.web(.Eval { slot: m.page.slot, js: "readerPage.privacy(${d.private_mode},[$names])" })
+    }
+    s.pages(mut d)
+}
+/// The words looked for, painted in the pages: today's `highlightTerms`.
+pub fn terms_of(search: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in search.lower().replace("\"", " ").split_whitespace() { if t.len() > 1 && !out.contains(t) { out.push(t.clone()) } }
+    out
+}
+pub fn State.search(mut s: State, mut d: frame.Desk, text: str) {
+    let terms = terms_of(text)
+    if terms == s.terms { return }
+    s.terms = move terms
+    let all = std.text.join(s.terms.map(|t| quoted(t)), ",")
+    for m in s.mails { if m.page.slot != 0 { d.web(.Eval { slot: m.page.slot, js: "readerPage.mark([$all])" }) } }
+}

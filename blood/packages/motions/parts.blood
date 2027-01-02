@@ -1,0 +1,149 @@
+/// Parts that come and go: each stays until it has left, folds, and one view after another.
+namespace motions
+
+/// Where a part comes from, and goes back to.
+@derive(Copy, Eq)
+pub enum From { Still, X(f32), Y(f32), Scale(f32) }
+
+/// How a part comes and goes.
+@derive(Copy, Eq)
+pub struct Entrance { pub from: From = .Still, pub travel: Way = TOAST_TIME, pub fade: Way = FADE }
+
+/// The dark ground under a dialog.
+pub const BACKDROP: Entrance = Entrance {}
+/// Dialogs, popovers and menus.
+pub const DIALOG: Entrance = Entrance { from: .Scale(0.95), travel: POP_WAY }
+/// The "Move to folder" menu.
+pub const MENU: Entrance = Entrance { from: .Scale(0.95), travel: SWAP_TIME, fade: SWAP_TIME }
+pub const TOAST: Entrance = Entrance { from: .Y(20.0), fade: TOAST_TIME }
+pub const TOAST_TOP: Entrance = Entrance { from: .Y(-20.0), fade: TOAST_TIME }
+/// The bulk bars and the progress panel of automatic backups.
+pub const BULK: Entrance = Entrance { from: .Y(100.0), travel: SLIDE_WAY }
+pub const SELECTION: Entrance = Entrance { from: .Y(80.0), travel: BAR_WAY, fade: BAR_WAY }
+pub const SELECTION_BUBBLE: Entrance = Entrance { from: .Y(40.0), travel: BAR_WAY, fade: BAR_WAY }
+/// The outbox and restore trays.
+pub const TRAY: Entrance = Entrance { from: .Y(30.0), travel: BAR_WAY, fade: BAR_WAY }
+/// Compose, code and backup bubbles.
+pub const BUBBLE: Entrance = Entrance { from: .X(100.0), travel: SLIDE_WAY }
+pub const CHAT_BUBBLE: Entrance = Entrance { from: .Y(10.0), travel: SLIDE_WAY }
+pub const CHAT_LEFT: Entrance = Entrance { from: .X(-20.0), travel: SWAP_TIME, fade: SWAP_TIME }
+pub const CHAT_RIGHT: Entrance = Entrance { from: .X(20.0), travel: SWAP_TIME, fade: SWAP_TIME }
+/// The actions over a chat bubble.
+pub const ACTIONS: Entrance = Entrance { from: .Y(4.0), travel: SWAP_TIME, fade: SWAP_TIME }
+pub const HINT: Entrance = Entrance { from: .Y(-10.0), travel: SLIDE_WAY }
+/// A row that is new in the list. Comes only.
+pub const ROW: Entrance = Entrance { from: .Y(-4.0), travel: .Tween { ms: 240, ease: ARRIVE }, fade: .Tween { ms: 240, ease: ARRIVE } }
+/// Another email in the reader. Comes only.
+pub const READER: Entrance = Entrance { from: .Y(3.0), travel: .Tween { ms: 140, ease: ARRIVE }, fade: .Tween { ms: 140, ease: ARRIVE } }
+
+/// How a part is drawn now, on top of where its layout puts it. `ring` is how much of a ring around it shows.
+@derive(Copy, Eq, Show)
+pub struct Pose { pub x: f32 = 0.0, pub y: f32 = 0.0, pub scale: f32 = 1.0, pub turn: f32 = 0.0, pub opacity: f32 = 1.0, pub ring: f32 = 0.0 }
+
+priv fn From.away(f: From) -> f32 { match f { .Still => 0.0, .X(d) => d, .Y(d) => d, .Scale(s) => s } }
+priv fn From.home(f: From) -> f32 { if f is .Scale(_) { 1.0 } else { 0.0 } }
+
+/// A part that is drawn while `there`, so also on its way out.
+@derive(Copy)
+pub struct Part { priv how: Entrance, priv open: bool = false, priv travel: Glide, priv fade: Glide }
+
+/// A part not there yet.
+pub fn part(how: Entrance) -> Part { Part { how, travel: Glide.rest(how.from.away()), fade: Glide.rest(0.0) } }
+
+/// Comes, or turns around on its way out.
+pub fn Part.show(mut p: Part) {
+    p.open = true
+    p.travel.go(p.how.from.home(), p.how.travel)
+    p.fade.go(1.0, p.how.fade)
+}
+/// Leaves, or turns around on its way in.
+pub fn Part.hide(mut p: Part) {
+    p.open = false
+    p.travel.go(p.how.from.away(), p.how.travel)
+    p.fade.go(0.0, p.how.fade)
+}
+pub fn Part.set(mut p: Part, open: bool) { if open { p.show() } else { p.hide() } }
+
+/// Asked to be there. One that is only leaving takes no clicks and no keys.
+pub fn Part.is_open(p: Part) -> bool { p.open }
+/// To be drawn.
+pub fn Part.there(p: Part) -> bool { p.open || p.moving() }
+pub fn Part.moving(p: Part) -> bool { p.travel.moving() || p.fade.moving() }
+
+pub fn Part.settle(mut p: Part, now: Now) {
+    p.travel.settle(now.ns, now.reduced)
+    p.fade.settle(now.ns, false)
+}
+
+pub fn Part.pose(p: Part) -> Pose {
+    let opacity = ui.clamp01(p.fade.x)
+    match p.how.from {
+        .Still => Pose { opacity }
+        .X(_) => Pose { x: p.travel.x, opacity }
+        .Y(_) => Pose { y: p.travel.x, opacity }
+        .Scale(_) => Pose { scale: p.travel.x, opacity }
+    }
+}
+
+/// A part that folds open to its natural height and shut to nothing.
+/// Hand `settle` the height its content has (`height_of`): known from the first frame it was drawn in.
+@derive(Copy)
+pub struct Fold { priv open: bool = false, priv part: Glide, priv fade: Glide, priv natural: f32 = 0.0, priv way: Way }
+
+/// A shut fold. Today's take `FADE`; the sender's insights and the view builder `TOAST_TIME`.
+pub fn fold(way: Way) -> Fold { Fold { part: Glide.rest(0.0), fade: Glide.rest(0.0), way } }
+/// One that is open from the start.
+pub fn fold_open(way: Way) -> Fold { Fold { open: true, part: Glide.rest(1.0), fade: Glide.rest(1.0), way } }
+pub fn Fold.set(mut f: Fold, open: bool) {
+    f.open = open
+    let to: f32 = if open { 1.0 } else { 0.0 }
+    f.part.go(to, f.way)
+    f.fade.go(to, f.way)
+}
+pub fn Fold.is_open(f: Fold) -> bool { f.open }
+pub fn Fold.there(f: Fold) -> bool { f.open || f.moving() }
+pub fn Fold.moving(f: Fold) -> bool { f.part.moving() || f.fade.moving() }
+pub fn Fold.settle(mut f: Fold, now: Now, natural: Option<f32>) {
+    if natural is .Some(h) { f.natural = h }
+    f.part.settle(now.ns, now.reduced)
+    f.fade.settle(now.ns, false)
+}
+pub fn Fold.opacity(f: Fold) -> f32 { f.fade.x }
+/// Open and at rest it hugs, so content that grows later just grows.
+pub fn Fold.height(f: Fold) -> ui.Sizing {
+    if f.part.x == 1.0 && !f.part.moving() { .Hug } else { .Fixed { pt: f.natural * f.part.x } }
+}
+
+/// One view after another: the old one leaves fully, then the new one comes.
+@derive(Copy)
+pub struct Swap<T> { priv view: T, priv next: Option<(T, Entrance)> = .None, priv part: Part }
+
+/// `view` is there from the start; it leaves by `how`.
+pub fn swap<T: std.Copy>(view: T, how: Entrance) -> Swap<T> {
+    Swap<T> { view, part: Part { how, open: true, travel: Glide.rest(how.from.home()), fade: Glide.rest(1.0) } }
+}
+/// Sends the view away and then brings `view` by its own entrance. Back to the one still leaving, it turns around.
+pub fn Swap.to<T: std.Copy + std.Eq>(mut s: Swap<T>, view: T, how: Entrance) {
+    if view == s.view {
+        s.next = .None
+        s.part.show()
+    } else {
+        s.next = .Some((view, how))
+        s.part.hide()
+    }
+}
+/// The one to draw.
+pub fn Swap.view<T: std.Copy>(s: Swap<T>) -> T { s.view }
+pub fn Swap.pose<T>(s: Swap<T>) -> Pose { s.part.pose() }
+pub fn Swap.moving<T>(s: Swap<T>) -> bool { s.part.moving() }
+pub fn Swap.settle<T: std.Copy>(mut s: Swap<T>, now: Now) {
+    s.part.settle(now)
+    if s.part.there() { return }
+    if s.next is .Some((view, how)) {
+        s.view = view
+        s.next = .None
+        s.part = part(how)
+        s.part.show()
+        s.part.settle(now)
+    }
+}

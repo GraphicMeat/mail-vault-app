@@ -1,0 +1,439 @@
+/// Insights: today's `insightsStore.js` and `insightsSession.js`. The daemon builds and answers the model.
+namespace people
+
+@derive(Eq)
+pub enum IMsg {
+    Back
+    Refresh
+    Tab(u64)
+    Account { at: ui.Id }
+    Range { at: ui.Id }
+    Direction { at: ui.Id }
+    Hide
+    Start(str)
+    End(str)
+    Apply
+    /// The month beside a date field, other months, and the day picked there.
+    Calendar { end: bool, at: ui.Id }
+    Month(i64)
+    PickDay(str)
+    Sender(str)
+    ClearSender
+    Day(str)
+    Bucket { at: ui.Id }
+    Order { at: ui.Id }
+    ListOrder { at: ui.Id }
+    Search(str)
+    Mark { address: str, from: str, to: str, key: str }
+    Unknown
+    CloseMail
+    OpenRow { at: u64, row: ui.Id }
+    CloseReader
+    ScrollRows(f32)
+    ScrollMail(f32)
+    Details
+    Unsubscribe
+    /// The bubble the pointer or the keyboard is on.
+    Hover(str)
+    /// The keyboard goes to that day.
+    Reach(ui.Id)
+    WalkMail { to: u64, id: ui.Id }
+}
+
+@derive(std.Json) pub struct Folder { pub mailbox: str, @std.Json(rename: "accountId") pub account: str, @std.Json(rename: "cachedHeaders") pub cached: Option<u64>, @std.Json(rename: "vaultHeaders") pub vault: Option<u64>, @std.Json(rename: "knownServerMessages") pub known: Option<u64> }
+@derive(std.Json) pub struct Coverage { pub status: Option<str>, @std.Json(rename: "updatedAt") pub updated: Option<str>, pub folders: Option<Vec<Folder>> }
+@derive(std.Json) pub struct Totals { pub received: u64, pub sent: u64, pub both: Option<u64> }
+@derive(std.Json) pub struct From { pub address: str, pub name: Option<str>, pub count: u64, pub received: u64, pub sent: u64, @std.Json(rename: "lastAt") pub last: Option<str>, @std.Json(rename: "automationEvidence") pub automation: Option<Vec<str>> }
+@derive(std.Json) pub struct Day { pub date: str, pub received: Option<u64>, pub sent: Option<u64>, pub available: Option<bool> }
+@derive(std.Json) pub struct Bucket { @std.Json(rename: "startDate") pub from: str, @std.Json(rename: "endDate") pub to: str, pub received: u64, pub sent: u64, pub events: Option<Vec<Mark>> }
+@derive(std.Json) pub struct Mark { pub key: str, pub at: str, pub direction: str }
+@derive(std.Json) pub struct Lane { pub address: str, pub name: Option<str>, @std.Json(rename: "lastAt") pub last: Option<str>, pub buckets: Vec<Bucket> }
+@derive(std.Json)
+pub struct Model {
+    pub totals: Totals
+    pub senders: Vec<From>
+    pub days: Option<Vec<Day>>
+    pub lanes: Vec<Lane>
+    @std.Json(rename: "unknownDateCount") pub unknown: Option<u64>
+    @std.Json(rename: "fallbackDateCount") pub fallback: Option<u64>
+    @std.Json(rename: "uncertainIdentityCount") pub uncertain: Option<u64>
+}
+@derive(std.Json) pub struct Copy { @std.Json(rename: "accountId") pub account: str, pub mailbox: str, pub uid: u64, @std.Json(rename: "listUnsubscribe") pub list_unsubscribe: Option<str>, @std.Json(rename: "listUnsubscribePost") pub list_unsubscribe_post: Option<str>, @std.Json(rename: "authenticationResults") pub auth: Option<str> }
+@derive(std.Json) pub struct Who { pub name: Option<str>, pub address: Option<str> }
+@derive(std.Json) pub struct Found { pub key: str, pub subject: Option<str>, pub from: Option<Who>, @std.Json(rename: "eventAt") pub at: Option<str>, pub copies: Vec<Copy> }
+
+@derive(Copy, Eq, Show)
+pub enum Status { Idle, Loading, Querying, Ready, Failed }
+
+pub struct Insights {
+    /// The month that is open beside a date field.
+    pub cal_end: bool = false
+    pub cal_year: i64 = 2027
+    pub cal_month: i64 = 1
+    pub tab: u64 = 0
+    pub account: str = ""
+    pub range: str = "12m"
+    pub direction: str = "received"
+    pub hide: bool = false
+    /// The custom dates as typed, and as applied.
+    pub start: str = ""
+    pub end: str = ""
+    pub from: str = ""
+    pub to: str = ""
+    pub bad_dates: bool = false
+    pub zone: str = ""
+    pub sender: str = ""
+    pub day: str = ""
+    pub bucket: str = "week"
+    pub order: str = "recent"
+    pub list_order: str = "recent"
+    pub search: str = ""
+    pub status: Status = .Idle
+    pub loaded: u64 = 0
+    pub coverage: Option<Coverage> = .None
+    pub stale: bool = false
+    pub model: Option<Model> = .None
+    /// What the shown model was asked with.
+    pub scope: str = ""
+    pub found: Vec<Found> = []
+    /// A selection is open; its words, so that a model built again can ask it again.
+    pub selection: str = ""
+    pub searching: bool = false
+    pub details: bool = false
+    pub rows_at: f32 = 0.0
+    pub mail_at: f32 = 0.0
+    pub open: bool = false
+    /// The match that is read beside the others, and where the keyboard goes when it is closed.
+    pub reading: str = ""
+    row: ui.Id = ui.NO_KEY
+    /// The sender the box on the map tells about.
+    pub hovered: str = ""
+    build: u64 = 0
+    asked: u64 = 0
+    mail_asked: u64 = 0
+    rebuilt: bool = false
+}
+
+const ZONE_FILE: str = "/etc/timezone"
+
+fn Insights.build_id(s: Insights) -> str { "insights-${s.build}" }
+fn Insights.call(mut _s: Insights, mut d: frame.Desk, tag: str, method: client.Method, params: str) {
+    d.call(.People, "insights.$tag", method, params)
+}
+
+/// Today's `normalizeInsightsPreferences`, from the `insightsPreferences` setting.
+fn Insights.prefs(mut s: Insights, d: frame.Desk) {
+    let v = d.pref("insightsPreferences")
+    let tab = text_of(v, "tab")
+    s.tab = if tab == "timeline" { 1 } else if tab == "activity" { 2 } else { 0 }
+    let direction = text_of(v, "direction")
+    s.direction = if direction == "sent" || direction == "both" { direction } else { "received" }
+    s.hide = (v.get("hideAutomated") ?? .Null).as_bool() ?? false
+    let (from, to, range) = (text_of(v, "startDate"), text_of(v, "endDate"), text_of(v, "range"))
+    if range == "custom" && valid_day(from) && valid_day(to) && from <= to { s.range = "custom"; s.from = from; s.to = to }
+    else { s.range = if range == "30d" || range == "90d" { range } else { "12m" } }
+    let wanted = (v.get("accountIds") ?? .Null).at(0) ?? .Null
+    let wanted = wanted.as_str() ?? ""
+    s.account = ""
+    for a in d.accounts { if a.id == wanted { s.account = a.id.clone() } }
+    if s.account == "" && d.accounts.len() > 0 { s.account = d.accounts[0].id.clone() }
+}
+fn Insights.keep(s: Insights, mut d: frame.Desk) {
+    let dates = if s.range == "custom" { "\"startDate\":${j(s.from)},\"endDate\":${j(s.to)}" } else { "\"startDate\":null,\"endDate\":null" }
+    let ids = if s.account == "" { "null" } else { "[${j(s.account)}]" }
+    let text = "{\"tab\":${j(TABS[s.tab])},\"accountIds\":$ids,\"range\":${j(s.range)},$dates,\"direction\":${j(s.direction)},\"hideAutomated\":${s.hide}}"
+    d.set(.People, "insightsPreferences", std.json.Value.parse(text) ?? .Null)
+}
+/// The first and last day asked about.
+pub fn Insights.days(s: Insights, d: frame.Desk) -> (str, str) {
+    if s.range == "custom" { return (s.from.clone(), s.to.clone()) }
+    let today = (d.now.at + d.now.offset) / 86400
+    (day_name(range_start(s.range, today)), day_name(today))
+}
+fn Insights.zone_name(s: Insights, d: frame.Desk) -> str {
+    if s.zone != "" { return s.zone.clone() }
+    let hours = d.now.offset / 3600
+    // The `Etc` zones count the other way round.
+    if hours == 0 || d.now.offset % 3600 != 0 { "UTC" } else if hours > 0 { "Etc/GMT-$hours" } else { "Etc/GMT+${-hours}" }
+}
+fn Insights.query(s: Insights, d: frame.Desk) -> str {
+    let (from, to) = s.days(d)
+    let ids: Vec<str> = []
+    if s.account != "" { ids.push(s.account.clone()) }
+    obj([("startDate", j(from)), ("endDate", j(to)), ("accountIds", js(ids)), ("timeZone", j(s.zone_name(d))), ("direction", j(s.direction))
+        ("hideAutomated", "${s.hide}"), ("senderAddress", if s.sender == "" { "null" } else { j(s.sender) }), ("timelineBucket", j(s.bucket)), ("senderSort", j(s.order))])
+}
+fn Insights.build_params(s: Insights, d: frame.Desk) -> str {
+    let accounts: Vec<str> = []
+    let owners: Vec<str> = []
+    let overrides = d.pref("sentFolderOverrides")
+    for a in d.accounts {
+        let sent = (overrides.get(a.id) ?? .Null).as_str() ?? ""
+        accounts.push(obj([("id", j(a.id)), ("email", j(a.email)), ("sentFolderOverride", if sent == "" { "null" } else { j(sent) })]))
+        owners.push("${j(a.id)}:${js(addresses_of(d, a))}")
+    }
+    let ids: Vec<str> = []
+    if s.account != "" { ids.push(s.account.clone()) }
+    "{\"buildId\":${j(s.build_id())},\"accountIds\":${js(ids)},\"accounts\":[${joined(accounts)}],\"ownAddressesByAccount\":{${joined(owners)}}}"
+}
+fn joined(of: [str]) -> str {
+    let out = ""
+    for i in 0..of.len() { if i > 0 { out.push(",") }; out.push(of[i]) }
+    out
+}
+
+pub fn Insights.enter(mut s: Insights, mut d: frame.Desk) {
+    if s.open { return }
+    s.open = true
+    s.prefs(d)
+    s.start = shown_day(d, s.from)
+    s.end = shown_day(d, s.to)
+    if s.zone == "" { d.orders.push(.ReadFile { who: .People, tag: "insights.zone", path: ZONE_FILE }) }
+    s.refresh(mut d)
+}
+fn Insights.release(mut s: Insights, mut d: frame.Desk) {
+    if s.build > 0 { s.call(mut d, "release", client.Method.INSIGHTS_RELEASE, obj([("buildId", j(s.build_id()))])) }
+}
+/// Leaving ends the model; the choices stay.
+pub fn Insights.leave(mut s: Insights, mut d: frame.Desk) {
+    if !s.open { return }
+    s.release(mut d)
+    s.open = false
+    s.status = .Idle
+    s.model = .None
+    s.coverage = .None
+    s.stale = false
+    s.scope = ""
+    s.close_mail()
+}
+fn Insights.close_mail(mut s: Insights) { s.mail_asked += 1; s.selection = ""; s.reading = ""; s.found = []; s.searching = false; s.mail_at = 0.0 }
+
+/// Drops the model and builds one for the account chosen now.
+pub fn Insights.refresh(mut s: Insights, mut d: frame.Desk) {
+    if !s.open { return }
+    s.release(mut d)
+    s.build += 1
+    s.asked += 1
+    s.close_mail()
+    if s.scope != s.account { s.model = .None; s.coverage = .None; s.stale = false }
+    else if s.model is .Some(_) { s.stale = true }
+    s.status = .Loading
+    s.loaded = 0
+    s.call(mut d, "build.${s.build}", client.Method.INSIGHTS_BUILD, s.build_params(d))
+}
+fn Insights.ask(mut s: Insights, mut d: frame.Desk) {
+    if !s.open || s.status == .Loading || s.status == .Idle { return }
+    s.asked += 1
+    s.status = .Querying
+    s.call(mut d, "aggregate.${s.asked}", client.Method.INSIGHTS_AGGREGATE, "{\"buildId\":${j(s.build_id())},\"query\":${s.query(d)}}")
+}
+/// `selection` is JSON: which days, which sender, which message.
+fn Insights.find(mut s: Insights, mut d: frame.Desk, selection: str) {
+    if s.status != .Ready { return }
+    s.close_mail()
+    s.selection = selection.clone()
+    s.searching = true
+    s.call(mut d, "messages.${s.mail_asked}", client.Method.INSIGHTS_MESSAGES, "{\"buildId\":${j(s.build_id())},\"query\":${s.query(d)},\"selection\":$selection}")
+}
+/// A change of what is asked: another account needs another model.
+fn Insights.change(mut s: Insights, mut d: frame.Desk) {
+    let (from, to) = s.days(d)
+    if s.day != "" && (s.day < from || s.day > to) { s.day = "" }
+    s.close_mail()
+    s.keep(mut d)
+    if s.scope != s.account { s.refresh(mut d) } else { s.ask(mut d) }
+}
+
+pub fn Insights.on(mut s: Insights, move m: IMsg, mut d: frame.Desk) {
+    match move m {
+        .Back => { d.screen = .Mail; d.say(.PlaceChanged) }
+        .Refresh => { s.rebuilt = false; s.refresh(mut d) }
+        .Tab(at) => if at != s.tab && at < 3 { s.tab = at; s.rows_at = 0.0; s.hovered = ""; s.close_mail(); s.keep(mut d) }
+        .Account { at } => {
+            let of: Vec<(str, str)> = []
+            for a in d.accounts { of.push((a.id.clone(), account_line(d, a))) }
+            menu(mut d, "ins-account", d.words.t("insights.accounts"), at, of.view_of(), s.account)
+        }
+        .Range { at } => {
+            let of: [(str, str); 4] = [("30d", d.words.t("insights.range30")), ("90d", d.words.t("insights.range90")), ("12m", d.words.t("insights.rangeYear")), ("custom", d.words.t("insights.custom"))]
+            menu(mut d, "ins-range", d.words.t("insights.range"), at, of, s.range)
+        }
+        .Direction { at } => {
+            let of: [(str, str); 3] = [("received", d.words.t("insights.chart.received")), ("sent", d.words.t("insights.chart.sent")), ("both", d.words.t("insights.both"))]
+            menu(mut d, "ins-direction", d.words.t("insights.direction"), at, of, s.direction)
+        }
+        .Bucket { at } => {
+            let of: [(str, str); 3] = [("week", d.words.t("insights.chart.weeks")), ("day", d.words.t("insights.chart.days")), ("message", d.words.t("insights.chart.messages"))]
+            menu(mut d, "ins-bucket", d.words.t("insights.chart.zoom"), at, of, s.bucket)
+        }
+        .Order { at } => {
+            let of: [(str, str); 2] = [("recent", d.words.t("insights.chart.sortRecent")), ("count", d.words.t("insights.chart.sortCount"))]
+            menu(mut d, "ins-order", d.words.t("insights.chart.sortSenders"), at, of, s.order)
+        }
+        .ListOrder { at } => {
+            let of: [(str, str); 3] = [("recent", d.words.t("insights.chart.sortRecent")), ("count", d.words.t("insights.chart.sortCount")), ("name", d.words.t("insights.chart.sortName"))]
+            menu(mut d, "ins-list", d.words.t("insights.chart.sortSenders"), at, of, s.list_order)
+        }
+        .Hide => { s.hide = !s.hide; s.change(mut d) }
+        .Start(text) => s.start = text.clone()
+        .End(text) => s.end = text.clone()
+        .Calendar { end, at } => s.open_calendar(mut d, end, at)
+        .Month(by) => s.turn_month(by)
+        .PickDay(day) => {
+            d.shut("people:ins-cal")
+            if s.cal_end { s.end = shown_day(d, day) } else { s.start = shown_day(d, day) }
+        }
+        .Apply => {
+            let (from, to) = (typed_day(d, s.start), typed_day(d, s.end))
+            if !valid_day(from) || !valid_day(to) || from > to { s.bad_dates = true; return }
+            s.bad_dates = false
+            s.range = "custom"; s.from = from; s.to = to
+            s.change(mut d)
+        }
+        .Sender(address) => {
+            s.sender = address.clone()
+            s.change(mut d)
+        }
+        .ClearSender => { s.sender = ""; s.change(mut d) }
+        .Day(date) => {
+            s.day = date.clone()
+            s.find(mut d, obj([("startDate", j(date)), ("endDate", j(date))]))
+        }
+        .Mark { address, from, to, key } => {
+            let more = if key == "" { "" } else { ",\"messageKey\":${j(key)}" }
+            s.find(mut d, "{\"senderAddress\":${j(address)},\"startDate\":${j(from)},\"endDate\":${j(to)}$more}")
+        }
+        .Unknown => s.find(mut d, "{\"startDate\":null,\"endDate\":null}")
+        .CloseMail => s.close_mail()
+        .OpenRow { at, row } => {
+            if at >= s.found.len() || s.found[at].copies.len() == 0 { return }
+            s.reading = s.found[at].key.clone()
+            s.row = row
+            s.reach_mail(d, at)
+        }
+        .CloseReader => { s.reading = ""; d.orders.push(.Focus(s.row)) }
+        .Search(text) => { s.search = text.clone(); s.rows_at = 0.0 }
+        .Details => s.details = !s.details
+        .ScrollRows(dy) => {
+            let count = if s.model is .Some(m) { if s.tab == 1 { m.lanes.len() } else { m.senders.len() } } else { 0 }
+            s.rows_at = if s.tab == 1 { scrolled(s.rows_at, dy, count, 48.0, std.num.min(478.0, d.size.h * 0.55 - 2.0)) } else { scrolled(s.rows_at, dy, count, sender_h(d), 420.0) }
+        }
+        .ScrollMail(dy) => s.mail_at = scrolled(s.mail_at, dy, s.found.len(), 76.0, s.split(d).list_high)
+        .Hover(address) => s.hovered = address.clone()
+        .Reach(id) => d.orders.push(.Focus(id))
+        .WalkMail { to, id } => {
+            s.reach_mail(d, to)
+            d.orders.push(.Focus(id))
+        }
+        // The page hands this to the unsubscribe flow.
+        .Unsubscribe => {}
+    }
+}
+
+/// How the matches and the mail beside them share the page.
+pub fn Insights.split(s: Insights, d: frame.Desk) -> Split { split_of(room(d) - 2.0, room(d) + 48.0, s.reading != "") }
+fn Insights.reach_mail(mut s: Insights, d: frame.Desk, to: u64) {
+    let (y, high) = (to.to_f32() * 76.0, s.split(d).list_high)
+    if y < s.mail_at { s.mail_at = y } else if y + 76.0 > s.mail_at + high { s.mail_at = y + 76.0 - high }
+}
+/// The first mail of the chosen sender that says how to unsubscribe.
+pub fn Insights.unsubscribe_target(s: Insights) -> Option<Target> {
+    if s.sender == "" || !s.selection.contains(j(s.sender)) { return .None }
+    for m in s.found {
+        for x in m.copies {
+            let .Some(link) = x.list_unsubscribe else { continue }
+            let name = if m.from is .Some(f) { (f.name ?? "").clone() } else { "" }
+            return .Some(Target { account: x.account.clone(), sender: s.sender.clone(), name, link: link.clone(), post: (x.list_unsubscribe_post ?? "").clone(), auth: (x.auth ?? "").clone() })
+        }
+    }
+    .None
+}
+
+pub fn Insights.chose(mut s: Insights, mut d: frame.Desk, what: str, id: str) {
+    match what {
+        "ins-account" => { s.account = id.clone(); s.change(mut d) }
+        "ins-range" => {
+            if id == "custom" { let (from, to) = s.days(d); s.from = from.clone(); s.to = to.clone(); s.start = shown_day(d, from); s.end = shown_day(d, to) }
+            s.range = id.clone()
+            s.change(mut d)
+        }
+        "ins-direction" => { s.direction = id.clone(); s.change(mut d) }
+        "ins-bucket" => { s.bucket = id.clone(); s.close_mail(); s.ask(mut d) }
+        "ins-order" => { s.order = id.clone(); s.close_mail(); s.ask(mut d) }
+        "ins-list" => s.list_order = id.clone()
+        _ => {}
+    }
+}
+
+/// A build that has ended, with `ok` and what it covers.
+fn Insights.built(mut s: Insights, mut d: frame.Desk, v: std.json.Value) {
+    s.coverage = coverage_of(v.get("coverage") ?? .Null)
+    s.stale = false
+    s.scope = s.account.clone()
+    s.status = .Querying
+    s.ask(mut d)
+}
+fn coverage_of(v: std.json.Value) -> Option<Coverage> {
+    if v is .Null { return .None }
+    try { .Some(std.json.decode<Coverage>(v.encode())?) } catch { _ => .None }
+}
+fn Insights.fail(mut s: Insights, v: std.json.Value) {
+    s.status = .Failed
+    let error = v.get("error") ?? .Null
+    if coverage_of(error.get("coverage") ?? .Null) is .Some(c) { s.coverage = .Some(c.clone()) }
+    s.stale = s.model is .Some(_)
+}
+pub fn Insights.event(mut s: Insights, mut d: frame.Desk, payload: str) {
+    let v = std.json.Value.parse(payload) ?? .Null
+    if !s.open || s.status != .Loading || text_of(v, "buildId") != s.build_id() { return }
+    if !((v.get("finished") ?? .Null).as_bool() ?? false) {
+        s.loaded = (v.get("loaded") ?? .Null).as_u64() ?? 0
+    } else if (v.get("ok") ?? .Null).as_bool() ?? false { s.built(mut d, v) } else { s.fail(v) }
+}
+/// Progress may have been lost with the connection: ask the daemon where the build is.
+pub fn Insights.fresh(mut s: Insights, mut d: frame.Desk) {
+    if s.open && s.status == .Loading { s.call(mut d, "status.${s.build}", client.Method.INSIGHTS_STATUS, obj([("buildId", j(s.build_id()))])) }
+}
+pub fn Insights.file(mut s: Insights, move bytes: Option<std.bytes.Bytes>) {
+    let .Some(b) = move bytes else { return }
+    let text = b.to_str() catch { _ => "" }
+    s.zone = std.text.trim(text).clone()
+}
+pub fn Insights.answer(mut s: Insights, mut d: frame.Desk, what: str, move result: Result<str, client.CallError>) {
+    let (kind, n) = split_tag(what)
+    if kind == "release" || !s.open { return }
+    let newest = if kind == "build" || kind == "status" { "${s.build}" } else if kind == "aggregate" { "${s.asked}" } else { "${s.mail_asked}" }
+    if n != newest { return }
+    let v = match result { .Ok(text) => std.json.Value.parse(text) ?? .Null, .Err(_) => std.json.Value.Null }
+    let ok = !(v is .Null) && ((v.get("ok") ?? .Null).as_bool() ?? true)
+    let code = text_of(v.get("error") ?? .Null, "code")
+    // A model the daemon dropped while idle is built again, once.
+    if !ok && code == "modelExpired" && !s.rebuilt { s.rebuilt = true; s.refresh(mut d); return }
+    match kind {
+        "build" => if !ok { s.fail(v) }
+        "status" => if !ok { s.fail(v) } else if text_of(v, "state") == "ready" && s.status == .Loading { s.built(mut d, v) }
+        "aggregate" => {
+            if !ok { s.fail(v); return }
+            try {
+                s.model = .Some(std.json.decode<Model>((v.get("result") ?? .Null).encode())?)
+                s.status = .Ready
+                s.rebuilt = false
+                s.rows_at = 0.0
+                if s.sender != "" && s.tab == 0 { s.find(mut d, obj([("senderAddress", j(s.sender))])) }
+            } catch { _ => s.status = .Failed }
+        }
+        "messages" => {
+            s.searching = false
+            if !ok { s.status = .Failed; return }
+            try { s.found = std.json.decode<Vec<Found>>((v.get("messages") ?? .Null).encode())? } catch { _ => s.status = .Failed }
+        }
+        _ => {}
+    }
+}
+
+/// The address of the newest sender in the list, or "".
+pub fn Insights.first_sender(s: Insights) -> str {
+    let .Some(m) = s.model else { return "" }
+    let order = sorted(m.senders.view_of(), s.list_order)
+    if order.len() > 0 { m.senders[order[0]].address.clone() } else { "" }
+}

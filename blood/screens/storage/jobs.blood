@@ -1,0 +1,307 @@
+/// The corner chips of the daemon's long jobs: an upload of an MBOX file, an import of mail, a conversion of the vault's
+/// format. None blocks anything, and what they show is always what the daemon says.
+namespace storage
+
+@derive(Eq, Show)
+pub enum JobMsg {
+    Pause { id: str }, Resume { id: str }, Cancel { id: str }, Discard { id: str }, Dismiss { id: str }, SignIn { account: str }
+    CancelImport { id: str }, DismissImport { id: str }
+    Format { what: str }, CloseFormat
+}
+pub struct Jobs {
+    /// As the daemon sent them, each with its `jobId`.
+    uploads: Vec<std.json.Value> = []
+    imports: Vec<std.json.Value> = []
+    /// The words of a button that was refused, by job.
+    refused: std.Map<str, str> = std.Map.new()
+    /// Imports that were there before this window asked: their end moves nothing.
+    found: Vec<str> = []
+    format: std.json.Value = .Null
+    format_closed: str = ""
+    format_error: str = ""
+    /// Events since the last list was asked for: such an event is newer than the list.
+    events: u64 = 0
+    asked: u64 = 0
+    /// Uploads that were thrown away: an older list doesn't bring them back.
+    gone: Vec<str> = []
+    /// The file picked again must have this name; the job it is for.
+    pick: str = ""
+    pick_name: str = ""
+    up: bool = false, im: bool = false, fo: bool = false
+}
+const UPLOAD_CODES: [(str, str); 8] = [
+    ("E_MBOX_UPLOAD_RUNNING:", "errors.E_MBOX_UPLOAD_RUNNING"), ("E_MBOX_UPLOAD_RESUMABLE:", "errors.E_MBOX_UPLOAD_RESUMABLE"), ("E_MBOX_UPLOAD_NOT_FOUND:", "errors.E_MBOX_UPLOAD_NOT_FOUND"), ("E_MBOX_UPLOAD_SIGN_IN:", "errors.E_MBOX_UPLOAD_SIGN_IN")
+    ("E_MBOX_UPLOAD_READ:", "errors.E_MBOX_UPLOAD_READ"), ("E_MBOX_SERVER_GRAPH:", "errors.E_MBOX_SERVER_GRAPH"), ("E_NOT_MBOX:", "errors.E_NOT_MBOX"), ("E_MBOX_UPLOAD_OTHER_FILE:", "mboxUpload.otherFile")
+]
+const IMPORT_CODES: [str; 9] = ["E_MAIL_IMPORT_UNKNOWN_FORMAT", "E_MAIL_IMPORT_UNREADABLE", "E_MAIL_IMPORT_LOCKED", "E_MAIL_IMPORT_ACCESS_DENIED", "E_MAIL_IMPORT_RUNNING", "E_MAIL_IMPORT_NOT_FOUND", "E_MAIL_IMPORT_NO_FOLDERS", "E_MAIL_IMPORT_FOLDER_FAILED", "E_VAULT_UNAVAILABLE"]
+const MBOX_FAILED: str = "settings.backup.restore.mboxImportFailed"
+/// The catalog key of an upload's or MBOX import's error. What stands after the code names paths, so it isn't shown.
+fn upload_key(raw: str, otherwise: str) -> str { for (code, key) in UPLOAD_CODES { if raw.starts_with(code) { return key.clone() } }; otherwise.clone() }
+fn import_key(raw: str) -> str {
+    if raw.starts_with("errors.keychainBusy") { return "errors.keychainBusy" }
+    for code in IMPORT_CODES { if raw == code || raw.starts_with("$code:") { return "errors.$code" } }
+    "mailImport.failed"
+}
+/// What to say of a call that failed: today's words, or that nobody knows.
+fn worded(d: frame.Desk, e: client.CallError, key: str) -> str { if unsure(e) { failed(d, e) } else { d.words.t(key) } }
+
+fn upload_face(p: std.json.Value) -> str {
+    let st = text_of(p, "state")
+    if st == "done" || st == "damaged" { return st }
+    if !is(p, "active") { return "stopped" }
+    if is(p, "needsSignIn") { return "needsSignIn" }
+    if is(p, "paused") { return "paused" }
+    if is(p, "throttled") { "throttled" } else { "running" }
+}
+/// `lost` is this window's own word: a new daemon doesn't know an import that ran.
+fn import_face(p: std.json.Value) -> str { if is(p, "lost") { "lost" } else if is(p, "active") { "running" } else if truthy(at(p, "error")) { "failed" } else if is(p, "cancelled") { "cancelled" } else { "done" } }
+fn format_face(m: std.json.Value) -> str { let st = text_of(m, "state"); if st == "done" || st == "failed" || st == "paused" || st == "running" && is(m, "active") { st } else { "" } }
+
+fn job_at(of: [std.json.Value], id: str) -> Option<u64> { for i in 0..of.len() { if text_of(of[i], "jobId") == id { return .Some(i) } }; .None }
+fn put_job(mut of: Vec<std.json.Value>, p: std.json.Value) { if job_at(of, text_of(p, "jobId")) is .Some(i) { of[i] = p.clone() } else { of.push(p.clone()) } }
+fn drop_job_of(mut of: Vec<std.json.Value>, id: str) { if job_at(of, id) is .Some(i) { let _ = drop_at(mut of, i) } }
+
+fn State.load_jobs(mut s: State, mut d: frame.Desk) {
+    s.jobs.asked = s.jobs.events
+    d.call(.Storage, "jobs.uploads", client.Method.MBOX_UPLOAD_STATUS, "{}")
+    d.call(.Storage, "jobs.imports", client.Method.MAIL_IMPORT_STATUS, "{}")
+    d.call(.Storage, "jobs.format", client.Method.STORAGE_FORMAT_GET, "{}")
+}
+/// Opens and shuts the chips to fit.
+fn State.show_jobs(mut s: State, mut d: frame.Desk) {
+    let w = d.words.clone()
+    let f = format_face(s.jobs.format)
+    let fo = f != "" && s.jobs.format_closed != "${text_of(s.jobs.format, "jobId")}:$f"
+    let (up, im) = (s.jobs.uploads.len() > 0, s.jobs.imports.len() > 0)
+    if up != s.jobs.up { chip(mut d, "storage:uploads", up, w.t("mboxUpload.titlePaused")); s.jobs.up = up }
+    if im != s.jobs.im { chip(mut d, "storage:imports", im, w.t("mailImport.chip.title")); s.jobs.im = im }
+    if fo != s.jobs.fo { chip(mut d, "storage:format-job", fo, w.t("formatMigration.running")); s.jobs.fo = fo }
+}
+fn chip(mut d: frame.Desk, key: str, on: bool, name: str) { if on { d.toast(layers.Toast { key: key.clone(), kind: .Own, text: name.clone(), side: .Left }) } else { d.shut(key) } }
+
+fn State.upload_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    s.jobs.events += 1
+    let id = text_of(p, "jobId")
+    let was = if job_at(s.jobs.uploads, id) is .Some(i) { "${upload_face(s.jobs.uploads[i])} ${text_of(s.jobs.uploads[i], "holdReason")}" } else { "" }
+    if was != "${upload_face(p)} ${text_of(p, "holdReason")}" { let _ = s.jobs.refused.remove(id) ?? "" }
+    if text_of(p, "state") == "discarded" { s.jobs.gone.push(id.clone()); drop_job_of(mut s.jobs.uploads, id) } else { put_job(mut s.jobs.uploads, p) }
+    // The last event of a run that changed something on the server: the folders and the list are read again.
+    let who = text_of(p, "accountId")
+    if !is(p, "active") && who != "" && (num_of(p, "uploadedCount") > 0.0 || is(p, "foldersChanged")) { d.say(.Refresh { account: who }); d.say(.FoldersChanged) }
+    s.show_jobs(mut d)
+}
+fn State.import_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    s.jobs.events += 1
+    let id = text_of(p, "jobId")
+    if id == "" { return }
+    put_job(mut s.jobs.imports, p)
+    if !is(p, "active") {
+        let (who, result) = (text_of(p, "accountId"), at(p, "result"))
+        let root = text_of(at(result, "rootFolder"), "name")
+        if root != "" {
+            d.say(.FoldersChanged)
+            if !one_of(id, s.jobs.found) { d.say(.Go { place: .Folder { account: who, mailbox: root } }) }
+        } else if num_of(result, "imported") > 0.0 { d.say(.Refresh { account: who }) }
+    }
+    s.show_jobs(mut d)
+}
+fn State.job_call(mut s: State, mut d: frame.Desk, what: str, id: str, method: client.Method) {
+    let _ = s.jobs.refused.remove(id) ?? ""
+    d.call(.Storage, "jobs.do.$what.$id", method, obj([("jobId", js(id))]))
+}
+fn State.on_job(mut s: State, move m: JobMsg, mut d: frame.Desk) {
+    match move m {
+        .Pause { id } => s.job_call(mut d, "paused", id, client.Method.MBOX_UPLOAD_PAUSE)
+        .Resume { id } => s.job_call(mut d, "resumed", id, client.Method.MBOX_UPLOAD_RESUME)
+        .Cancel { id } => s.job_call(mut d, "cancelled", id, client.Method.MBOX_UPLOAD_CANCEL)
+        .Discard { id } => s.job_call(mut d, "discarded", id, client.Method.MBOX_UPLOAD_DISCARD)
+        .Dismiss { id } => drop_job_of(mut s.jobs.uploads, id)
+        .SignIn { account } => d.say(.Settings { page: "accounts", spot: account })
+        .CancelImport { id } => s.job_call(mut d, "import", id, client.Method.MAIL_IMPORT_CANCEL)
+        .DismissImport { id } => drop_job_of(mut s.jobs.imports, id)
+        .Format { what } => { s.jobs.format_error = ""; d.call(.Storage, "jobs.do.format.$what", match what { "pause" => client.Method.STORAGE_FORMAT_PAUSE, "resume" => client.Method.STORAGE_FORMAT_RESUME, _ => client.Method.STORAGE_FORMAT_CANCEL }, "{}") }
+        .CloseFormat => s.jobs.format_closed = "${text_of(s.jobs.format, "jobId")}:${format_face(s.jobs.format)}"
+    }
+    s.show_jobs(mut d)
+}
+fn State.answer_jobs(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match tag {
+        // An event is newer than the list it overtook: then the list only adds what nobody told of.
+        "jobs.uploads" => if move r is .Ok(t) {
+            if s.jobs.events != s.jobs.asked {
+                for p in items(at(parse(t), "jobs")) { let id = text_of(p, "jobId"); if job_at(s.jobs.uploads, id) is .None && !one_of(id, s.jobs.gone) { s.jobs.uploads.push(p.clone()) } }
+                s.show_jobs(mut d)
+                return
+            }
+            let next: Vec<std.json.Value> = []
+            // A summary of a run that the daemon has forgotten stays until it is put away.
+            for p in s.jobs.uploads { if text_of(p, "state") == "done" { next.push(p.clone()) } }
+            for p in items(at(parse(t), "jobs")) { put_job(mut next, p) }
+            s.jobs.uploads = move next
+        }
+        "jobs.imports" => if move r is .Ok(t) {
+            let next: Vec<std.json.Value> = []
+            let all = at(parse(t), "jobs")
+            let newer = s.jobs.events != s.jobs.asked
+            for p in s.jobs.imports {
+                let there = job_at(items(all), text_of(p, "jobId")) is .Some(_)
+                if !is(p, "active") || newer { next.push(p.clone()) }
+                // The daemon that ran it is gone, and how much of it is in the vault nobody tells.
+                else if !there && all.is_array() { next.push(with(with(p, "active", .Some(parse("false"))), "lost", .Some(parse("true")))) }
+            }
+            if newer {
+                for p in items(all) { if is(p, "active") && job_at(next, text_of(p, "jobId")) is .None { s.jobs.found.push(text_of(p, "jobId")); next.push(p.clone()) } }
+                s.jobs.imports = move next
+                s.show_jobs(mut d)
+                return
+            }
+            for p in items(at(parse(t), "jobs")) { s.jobs.found.push(text_of(p, "jobId")); if is(p, "active") { put_job(mut next, p) } }
+            s.jobs.imports = move next
+        }
+        "jobs.format" => if move r is .Ok(t) { s.jobs.format = at(parse(t), "migration") }
+        _ => s.answer_deed(tail(tag, 8), move r, mut d)
+    }
+    s.show_jobs(mut d)
+}
+fn State.answer_deed(mut s: State, what: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    let .Some(i) = place_of(what, ".") else { return }
+    let (done, id) = (what[..i].clone(), tail(what, i + 1))
+    if done == "format" { if move r is .Err(e) { s.jobs.format_error = failed(d, e); d.call(.Storage, "jobs.format", client.Method.STORAGE_FORMAT_GET, "{}") }; return }
+    match move r {
+        .Ok(t) => {
+            // `false`: nothing was done, the job is ending or gone. Ask what there is.
+            if done == "import" { return }
+            s.jobs.pick = ""
+            if at(parse(t), done).as_bool() == .Some(false) { s.load_jobs(mut d) } else if done == "discarded" { drop_job_of(mut s.jobs.uploads, id) }
+        }
+        .Err(e) => {
+            let raw = e.key()
+            if done == "import" {
+                if import_key(raw) == "errors.E_MAIL_IMPORT_NOT_FOUND" { return }
+                s.jobs.refused.insert(id.clone(), worded(d, e, import_key(raw)))
+            } else if raw.starts_with("E_MBOX_UPLOAD_NOT_FOUND:") { drop_job_of(mut s.jobs.uploads, id); return }
+            else if done == "resumed" && raw.starts_with("Failed to read mbox file") && s.jobs.pick != id {
+                // The daemon may not open the file any more: it is picked again, by its own name.
+                s.jobs.pick = id.clone()
+                s.jobs.pick_name = if job_at(s.jobs.uploads, id) is .Some(k) { text_of(s.jobs.uploads[k], "fileName") } else { "" }
+                d.orders.push(.PickFiles { who: .Storage, tag: "jobs.again", folders: false, many: false, kinds: ["mbox"] })
+                return
+            } else { s.jobs.refused.insert(id.clone(), worded(d, e, upload_key(raw, "mboxUpload.actionFailed"))) }
+            s.jobs.pick = ""
+            if unsure(e) { s.load_jobs(mut d) }
+        }
+    }
+}
+fn file_name(path: str) -> str { let from = 0u64; for i in 0..path.len() { let c = path.byte(i); if c == 47 || c == 92 { from = i + 1 } }; tail(path, from) }
+/// The file of an upload, picked again. Another one would start over from its first byte and go to the server, which nobody can take back.
+fn State.picked_again(mut s: State, paths: [str], mut d: frame.Desk) {
+    let id = std.mem.replace(mut s.jobs.pick, "")
+    if paths.is_empty() || id == "" { return }
+    if s.jobs.pick_name != "" && file_name(paths[0]) != s.jobs.pick_name { s.jobs.refused.insert(id, d.words.t("mboxUpload.otherFile")); return }
+    s.jobs.pick = id.clone()
+    d.call(.Storage, "jobs.do.resumed.$id", client.Method.MBOX_UPLOAD_RESUME, obj([("jobId", js(id)), ("sourcePath", js(paths[0]))]))
+}
+
+// ---- Drawing ----
+
+fn percent(done: f64, total: f64) -> f32 { if total > 0.0 { ((done * 100.0 / total).floor().min(100.0) / 100.0).to_f32() } else { 0.0 } }
+/// The frame that the three chips share.
+fn chip_card(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, title: str, close: Option<JobMsg>, body: |mut ui.View<Msg>| -> ()) {
+    let c = d.c
+    let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: sides(13.0, 11.0) })
+    v.col(key, ui.Box { w: looks.pt(320.0), gap: 4.0, style }) { mut v =>
+        v.row("head", ui.Box { gap: 8.0 }) { mut v =>
+            v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", icon, 14.0, c.accent) }
+            v.col("title", ui.Box { w: .Fill }) { mut v => para(mut v, "text", title, c.ink, 14.0, looks.MEDIUM) }
+            v.describe_live_polite()
+            if close is .Some(m) { controls.icon_button(mut v, c, "close", looks.ICON_X, d.words.t("common.close"), .Xs, .Job(m.clone())) }
+        }
+        body(mut v)
+    }
+}
+fn chip_bar(mut v: ui.View<Msg>, c: looks.Colors, name: str, part: f32) { v.col("progress", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0 } }) { mut v => bar(mut v, c, "bar", name, part, 294.0, c.ring) } }
+fn chip_buttons(mut v: ui.View<Msg>, c: looks.Colors, of: [(str, str, controls.Kind, JobMsg)]) {
+    v.row("buttons", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0 } }) { mut v =>
+        for (key, label, kind, m) in of { controls.button(mut v, c, key, label, controls.Button { kind: kind, size: .Xs, ground: .Some(c.surface) }, .Job(m.clone())) }
+    }
+}
+fn uploads_chip(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("uploads", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+        for p in s.jobs.uploads {
+            let (f, id, who) = (upload_face(p), text_of(p, "jobId"), text_of(p, "accountId"))
+            let title = w.tv(match f { "running" | "throttled" => "mboxUpload.title", "paused" | "needsSignIn" => "mboxUpload.titlePaused", "stopped" => "mboxUpload.titleStopped", "done" => "mboxUpload.titleDone", _ => "mboxUpload.damaged" }, [("file", .Text(text_of(p, "fileName")))])
+            chip_card(mut v, d, "job $id", looks.ICON_UPLOAD_CLOUD, title, if f == "done" { .Some(.Dismiss { id: id.clone() }) } else { .None }) { mut v =>
+                let broken = f == "damaged"
+                if !broken { para(mut v, "counts", w.tv("mboxUpload.counts", [("uploaded", .Text(count_text(d, num_of(p, "uploadedCount")))), ("skipped", .Text(count_text(d, num_of(p, "skippedCount")))), ("failed", .Text(count_text(d, num_of(p, "failedCount"))))]), c.muted, 12.0) }
+                if !broken && f != "done" { chip_bar(mut v, c, title, percent(num_of(p, "bytesDone"), num_of(p, "bytesTotal"))) }
+                if at(p, "etaSeconds").as_f64() is .Some(secs) {
+                    let n = secs.floor().to_i64()
+                    para(mut v, "eta", if n < 60 { w.t("mboxUpload.etaUnderMinute") } else { w.tv(if n >= 3600 { "mboxUpload.etaHours" } else { "mboxUpload.etaMinutes" }, [("hours", .Text("${n / 3600}")), ("minutes", .Text("${n % 3600 / 60}"))]) }, c.muted, 12.0)
+                }
+                if f == "throttled" { para(mut v, "held", w.t(match text_of(p, "holdReason") { "offline" => "mboxUpload.offline", "refused" => "mboxUpload.refused", _ => "mboxUpload.throttled" }), c.warning, 12.0) }
+                if is(p, "needsSignIn") { para(mut v, "sign", w.t("mboxUpload.needsSignIn"), c.warning, 12.0) }
+                if text_of(p, "error") != "" { para(mut v, "error", w.t(upload_key(text_of(p, "error"), MBOX_FAILED)), c.danger, 12.0) }
+                if f == "stopped" { para(mut v, "kept", w.t("mboxUpload.stoppedHint"), c.muted, 12.0) }
+                let why = s.jobs.refused.get(id) ?? ""
+                if why != "" { para(mut v, "refused", why, c.danger, 12.0) }
+                let (live, held) = (f == "running" || f == "throttled", f == "paused" || f == "needsSignIn")
+                let of: Vec<(str, str, controls.Kind, JobMsg)> = []
+                if is(p, "needsSignIn") { of.push(("sign-in", w.t("mboxUpload.signIn"), .Secondary, .SignIn { account: who.clone() })) }
+                if live { of.push(("pause", w.t("mboxUpload.pause"), .Secondary, .Pause { id: id.clone() })) }
+                if held || f == "stopped" { of.push(("resume", w.t("common.resume"), .Primary, .Resume { id: id.clone() })) }
+                if live || held { of.push(("cancel", w.t("common.cancel"), .Ghost, .Cancel { id: id.clone() })) }
+                if f == "stopped" || broken { of.push(("discard", w.t("common.discard"), .Ghost, .Discard { id: id.clone() })) }
+                if f != "done" { chip_buttons(mut v, c, of) }
+            }
+        }
+    }
+}
+fn imports_chip(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("imports", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+        for p in s.jobs.imports {
+            let (f, id, result) = (import_face(p), text_of(p, "jobId"), at(p, "result"))
+            let over = result.is_object()
+            let title = w.t(match f { "running" | "lost" => "mailImport.chip.title", "done" => "mailImport.chip.titleDone", "cancelled" => "mailImport.chip.titleCancelled", _ => "mailImport.chip.titleFailed" })
+            chip_card(mut v, d, "job $id", looks.ICON_DOWNLOAD, title, if f == "running" { .None } else { .Some(.DismissImport { id: id.clone() }) }) { mut v =>
+                if f == "running" && text_of(p, "currentFolder") != "" {
+                    let all = num_of(p, "foldersTotal")
+                    line(mut v, "folder", w.tv("mailImport.chip.folder", [("done", .Text(count_text(d, (num_of(p, "foldersDone") + 1.0).min(if all > 0.0 { all } else { 1.0 })))), ("total", .Text(count_text(d, all))), ("name", .Text(text_of(p, "currentFolder")))]), c.muted, 12.0, looks.REGULAR, .Fill)
+                }
+                let (skipped, wrong) = if over { (num_of(result, "skipped"), num_of(result, "failed")) } else { (num_of(p, "skippedCount"), num_of(p, "failedCount")) }
+                let got = if over { num_of(result, "imported") } else { (num_of(p, "completed") - skipped - wrong).max(0.0) }
+                para(mut v, "counts", w.tv("mailImport.chip.counts", [("imported", .Text(count_text(d, got))), ("skipped", .Text(count_text(d, skipped))), ("failed", .Text(count_text(d, wrong)))]), c.muted, 12.0)
+                let other = num_of(if over { result } else { p }, "skippedNonMail")
+                if other > 0.0 { para(mut v, "other", w.tv("mailImport.chip.nonMail", [("n", .Text(count_text(d, other)))]), c.muted, 12.0) }
+                if num_of(result, "partial") > 0.0 { para(mut v, "partial", w.tv("mailImport.chip.partial", [("n", .Text(count_text(d, num_of(result, "partial"))))]), c.muted, 12.0) }
+                if f == "running" { chip_bar(mut v, c, title, if num_of(p, "total") > 0.0 { percent(num_of(p, "completed"), num_of(p, "total")) } else { percent(num_of(p, "foldersDone"), num_of(p, "foldersTotal")) }) }
+                if f == "lost" { para(mut v, "lost", failed(d, .Lost), c.danger, 12.0) }
+                if text_of(p, "error") != "" { para(mut v, "error", w.t(import_key(text_of(p, "error"))), c.danger, 12.0) }
+                let why = s.jobs.refused.get(id) ?? ""
+                if why != "" { para(mut v, "refused", why, c.danger, 12.0) }
+                if f == "running" { chip_buttons(mut v, c, [("cancel", w.t("common.cancel"), .Ghost, .CancelImport { id: id.clone() })]) }
+            }
+        }
+    }
+}
+fn format_chip(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let m = s.jobs.format
+    let f = format_face(m)
+    if f == "" { return }
+    let title = w.t("formatMigration.$f")
+    chip_card(mut v, d, "format-job", looks.ICON_FILE_JSON, title, if f == "done" || f == "failed" { .Some(.CloseFormat) } else { .None }) { mut v =>
+        para(mut v, "counts", done_of(d, "formatMigration.counts", m), c.muted, 12.0)
+        if f != "done" { chip_bar(mut v, c, title, percent(num_of(m, "done"), num_of(m, "total"))) }
+        if f == "failed" { para(mut v, "why", w.tv("errors.formatFailed", [("reason", .Text(told(d, text_of(m, "error"))))]), c.danger, 12.0) }
+        if s.jobs.format_error != "" { para(mut v, "refused", s.jobs.format_error, c.danger, 12.0) }
+        let of: Vec<(str, str, controls.Kind, JobMsg)> = []
+        if f == "running" { of.push(("pause", w.t("settings.storage.convertPause"), .Secondary, .Format { what: "pause" })) } else { of.push(("resume", w.t("common.resume"), .Primary, .Format { what: "resume" })) }
+        if f != "failed" { of.push(("cancel", w.t("common.cancel"), .Ghost, .Format { what: "cancel" })) }
+        if f != "done" { chip_buttons(mut v, c, of) }
+    }
+}

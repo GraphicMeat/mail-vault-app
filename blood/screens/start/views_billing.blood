@@ -1,0 +1,307 @@
+/// The billing page of the settings (BillingSettings.jsx, BillingViews.jsx, PremiumFeatureList.jsx).
+namespace start
+
+fn section(mut v: ui.View<Msg>, c: looks.Colors, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let s = face(mut v, c.surface, c.line, looks.CORNER_CARD, pad(21.0, 21.0))
+    v.col(key, ui.Box { style: s }, body)
+}
+fn title(mut v: ui.View<Msg>, key: str, text: str, c: looks.Colors, size: f32 = 18.0) { line(mut v, key, text, c.ink, size, 20.0, looks.SEMIBOLD); v.describe_heading() }
+/// The cards' width on the settings' right side: its edges are 28 and the scroll bar takes 12.
+fn cards_w(d: frame.Desk) -> f32 { d.cards_wide() }
+/// The settings give a page the whole side under its heading: it scrolls by itself.
+fn billing(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let at = v.style(ui.Style { pad: sides(28.0, 28.0, 28.0 + d.bar(), 32.0) })
+    v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, style: at }) { mut v => billing_cards(mut v, s, d) }
+}
+fn billing_cards(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = cards_w(d)
+    let of = profile(d)
+    let paid = (of.get("hasSubscription") ?? .Null).as_bool() ?? false
+    let customer = part(of, "customerId")
+    v.col("billing", ui.Box { w: fixed(w), gap: 24.0 }) { mut v =>
+        if s.bill.limited != "" || s.bill.cached { stale(mut v, d, s.bill) }
+        plan_card(mut v, s, d, of, w - 42.0)
+        feature_list(mut v, d, w - 42.0)
+        if !d.premium {
+            early(mut v, d, s.bill)
+            plans(mut v, s, d, w)
+            if s.bill.checkout_error != "" { para(mut v, "checkoutError", s.bill.checkout_error, c.danger, 12.0, 16.0) }
+            btn(mut v, c, "share", d.words.t("settings.billing.starShareUnlock"), Btn { ink: c.accent, edge: .Some(c.line), hover_edge: .Some(c.ring), icon: looks.ICON_GIFT, side: 15.0, gap: 8.0, wide: true, h: 42.0, on: c.bg }, .Share)
+        }
+        if paid && customer != "" { btn(mut v, c, "manage", d.words.t("settings.billing.manageSubscription"), Btn { ink: c.ink, bg: .Some(c.surface), edge: .Some(c.line), hover: .Some(c.hover), icon: looks.ICON_EXTERNAL_LINK, gap: 8.0, wide: true, h: 42.0, on: c.bg }, .Manage) }
+        if signed_in(d) && customer == "" && s.bill.code_for == "" {
+            let box = v.style(ui.Style { border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: pad(13.0, 13.0) })
+            v.row("needs", ui.Box { gap: 12.0, align: .Center, style: box }) { mut v =>
+                v.col("words", ui.Box { w: .Fill }) { mut v => para(mut v, "text", d.words.t("settings.billing.manageNeedsCode"), c.muted, 12.0, 16.0) }
+                btn(mut v, c, "code", d.words.t("settings.billing.emailMeCode"), Btn { ink: c.accent, edge: .Some(looks.mix(c.bg, c.ring, 40)), hover: .Some(tenth(c, c.bg)), size: 12.0, line: 16.0, h: 30.0, off: true, on: c.bg }, .SignInCode)
+            }
+        }
+        if d.premium { devices(mut v, d, of) }
+        section(mut v, c, "lifecycle") { mut v =>
+            v.row("row", ui.Box { gap: 12.0 }) { mut v =>
+                controls.checkbox(mut v, c, "on", d.words.t("lifecycle.setting.label"), false, if d.flag("lifecycleMessages", true) { .On } else { .Off }, .Press(.Lifecycle))
+                v.col("words", ui.Box {}) { mut v => para(mut v, "label", d.words.t("lifecycle.setting.label"), c.ink, 14.0, 20.0, looks.SEMIBOLD); para(mut v, "hint", d.words.t("lifecycle.setting.hint"), c.muted, 12.0, 16.0) }
+            }
+        }
+        section(mut v, c, "compare") { mut v =>
+            title(mut v, "title", d.words.t("settings.billing.whatSIncluded"), c)
+            gap(mut v, "one", 16.0)
+            v.row("columns", ui.Box { gap: 24.0 }) { mut v =>
+                column(mut v, d, "free", "settings.billing.free", c.muted, [(looks.ICON_MAIL, "settings.billing.freeMail"), (looks.ICON_HARD_DRIVE, "settings.billing.freeVault"), (looks.ICON_SHIELD, "settings.billing.freeBackup"), (looks.ICON_CREDIT_CARD, "settings.billing.freeRest")])
+                column(mut v, d, "premium", "common.premium", c.accent, [(looks.ICON_CLOCK, "premium.backupSchedule.title"), (looks.ICON_CHECK_CIRCLE_2, "premium.backupHealth.title"), (looks.ICON_ARROW_LEFT_RIGHT, "premium.migration.title"), (looks.ICON_TRASH_2, "premium.autoCleanup.title"), (looks.ICON_IMAGE_DOWN, "premium.exportImage.title")])
+            }
+            gap(mut v, "two", 16.0)
+            rule(mut v, "rule", c)
+            gap(mut v, "three", 18.0)
+            all_premium(mut v, c, d, c.surface)
+        }
+    }
+}
+fn stale(mut v: ui.View<Msg>, d: frame.Desk, b: Bill) {
+    let c = d.c
+    let warn = b.limited != ""
+    let s = face(mut v, if warn { c.warning_tint } else { c.surface }, if warn { looks.mix(c.warning_tint, c.warning, 20) } else { c.line }, looks.CORNER, pad(13.0, 13.0))
+    v.col("stale", ui.Box { gap: 4.0, style: s }) { mut v =>
+        if warn { para(mut v, "limited", b.limited, c.warning, 12.0, 16.0) }
+        if b.cached { para(mut v, "cached", d.words.t(if warn { "settings.billing.showingLastKnownBillingData" } else { "settings.billing.showingCachedBillingDataWill" }), c.muted, 12.0, 16.0) }
+    }
+}
+fn plan_card(mut v: ui.View<Msg>, s: State, d: frame.Desk, of: std.json.Value, w: f32) {
+    let c = d.c
+    let b = s.bill
+    section(mut v, c, "plan") { mut v =>
+        v.row("head", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            if d.premium { tile(mut v, "sign", looks.ICON_CHECK_CIRCLE_2, 40.0, 20.0, c.accent, c.tint, 20.0) } else { tile(mut v, "sign", looks.ICON_CREDIT_CARD, 40.0, 20.0, c.accent, tenth(c, c.surface), 20.0) }
+            v.col("words", ui.Box {}) { mut v =>
+                line(mut v, "label", plan_label(of, d.words), c.ink, 14.0, 20.0, looks.SEMIBOLD)
+                v.describe_heading()
+                for (at, x) in plan_lines(of, d) { para(mut v, "l${at.to_u64()}", x, match at { .Trial => c.accent, .Late => c.warning, .Until => c.muted }, 12.0, 16.0) }
+            }
+        }
+        gap(mut v, "one", 16.0)
+        if signed_in(d) {
+            let email = d.text("billingEmail", "")
+            v.row("who", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                let box = face(mut v, c.bg, c.line, looks.CORNER, pad(13.0, 0.0))
+                v.row("email", ui.Box { w: fixed(w - 38.0), h: fixed(38.0), align: .Center, style: box }) { mut v => line(mut v, "text", if d.private_mode { "••••••" } else { email }, c.ink, 14.0, 20.0) }
+                btn_named(mut v, c, "refresh", "", d.words.t("settings.billing.refreshSubscriptionStatus"), Btn { ink: c.muted, hover_ink: .Some(c.accent), hover: .Some(tenth(c, c.surface)), h: 30.0, x: 8.0, icon: looks.ICON_REFRESH_CW, busy: b.busy, on: c.surface }, .Refresh)
+            }
+            gap(mut v, "two", 8.0)
+            btn(mut v, c, "signOut", d.words.t("settings.billing.signOutPremiumDevice"), Btn { ink: c.danger, size: 12.0, line: 16.0, h: 16.0, x: 0.0, icon: looks.ICON_LOG_OUT, side: 12.0, corner: looks.CORNER_SMALL, on: c.surface }, .SignOut)
+        } else if s.accounts.is_empty() { para(mut v, "none", d.words.t("settings.billing.addEmailAccountFirstSign"), c.muted, 12.0, 16.0) }
+        else {
+            let label = d.words.t("settings.billing.signPremium")
+            let own = (38.0 + 14.0 + v.measure_text(label, font(14.0, looks.MEDIUM))).max(140.0)
+            v.row("in", ui.Box { gap: 8.0 }) { mut v =>
+                let at = v.scope_id().child("email").child("part").child("press")
+                btn_named(mut v, c, "email", email_row(s, d, bill_email(s, d)), d.words.t("account.emailAddress"), Btn { spread: true, after_mark: 4.0, size: 13.0, line: 19.5, h: 32.0, least: w - 8.0 - own, corner: looks.CORNER, ..small_select(c, c.surface) }, .List { what: .BillEmail, at })
+                // Signing in mails a code by the website, which the app can't ask: its page does it.
+                btn(mut v, c, "go", label, Btn { h: 36.0, x: 16.0, gap: 6.0, least: 140.0, weight: looks.MEDIUM, icon: looks.ICON_CREDIT_CARD, busy: b.busy, off: b.code_for != "", ..primary(c, c.surface, 36.0) }, .SignInCode)
+            }
+        }
+        if b.code_for != "" && (!signed_in(d) || part(of, "customerId") == "") { code_form(mut v, d, b, w) }
+        if b.code_error != "" && !signed_in(d) { gap(mut v, "e1", 8.0); para(mut v, "codeError", b.code_error, c.danger, 12.0, 16.0); v.describe_live_polite() }
+        if b.notice != "" && !signed_in(d) {
+            gap(mut v, "n1", 12.0)
+            let box = face(mut v, c.warning_tint, looks.mix(c.warning_tint, c.warning, 20), looks.CORNER, pad(13.0, 13.0))
+            v.col("notice", ui.Box { gap: 4.0, style: box }) { mut v =>
+                para(mut v, "text", b.notice, c.warning, 12.0, 16.0, looks.MEDIUM)
+                para(mut v, "checked", d.words.tv("settings.billing.checkedEmail", [("email", .Text(if d.private_mode { "••••••" } else { bill_email(s, d) }))]), c.muted, 11.0, whole(d, 16.5))
+            }
+        }
+        if b.sync_error != "" { gap(mut v, "s1", 8.0); para(mut v, "syncError", b.sync_error, c.danger, 12.0, 16.0); v.describe_live_polite() }
+        let last = d.number("billingLastChecked", 0.0)
+        if signed_in(d) && last > 0.0 { gap(mut v, "three", 4.0); line(mut v, "synced", d.words.tv("settings.billing.lastSynced", [("time", .Text(d.words.time(words.When { at: (last / 1000.0).to_i64(), offset: d.now.offset }, dates(d))))]), c.muted, 12.0, 16.0) }
+    }
+}
+/// "Name · address", as the picker of a sender has it.
+fn email_row(s: State, d: frame.Desk, email: str) -> str {
+    if d.private_mode { return "••••••" }
+    for a in s.accounts { if a.email == email { let name = a.text("name"); return if name == "" { email.clone() } else { "$name · $email" } } }
+    email.clone()
+}
+fn code_form(mut v: ui.View<Msg>, d: frame.Desk, b: Bill, w: f32) {
+    let c = d.c
+    gap(mut v, "code.above", 12.0)
+    v.col("code", ui.Box { gap: 8.0 }) { mut v =>
+        para(mut v, "sent", d.words.tv("gate.mailSent", [("email", .Text(if d.private_mode { "••••••" } else { b.code_for.clone() }))]), c.muted, 12.0, 16.0)
+        if b.reference != "" { v.row("this", ui.Box { gap: 4.0 }) { mut v => line(mut v, "text", d.words.t("gate.thisDevice"), c.muted, 12.0, 16.0); line(mut v, "ref", b.reference, c.ink, 12.0, 16.0, looks.BOLD) } }
+        if b.looking { para(mut v, "looking", d.words.t("settings.billing.codeLooking"), c.muted, 12.0, 16.0) }
+        let word = d.words.t("settings.billing.verifyCode")
+        let own = (32.0 + v.measure_text(word, font(14.0, looks.MEDIUM))).max(140.0)
+        v.row("type", ui.Box { gap: 8.0 }) { mut v =>
+            typing_named(mut v, c, "field", d.words.t("settings.billing.code"), b.code, .Code, Line { tall: false, w: w - own - 8.0 })
+            btn(mut v, c, "verify", word, Btn { least: 140.0, x: 16.0, weight: looks.MEDIUM, busy: b.busy, off: b.code.trim() == "", ..primary(c, c.surface, 38.0) }, .VerifyCode)
+        }
+        v.row("more", ui.Box { gap: 12.0 }) { mut v =>
+            btn(mut v, c, "new", d.words.t("settings.billing.newCode"), Btn { ink: c.ring, off: b.busy, ..small_link(c, c.surface) }, .SignInCode)
+            btn(mut v, c, "stop", d.words.t("common.cancel"), Btn { ink: c.muted, off: b.busy, ..small_link(c, c.surface) }, .CodeStop)
+        }
+    }
+}
+fn early(mut v: ui.View<Msg>, d: frame.Desk, b: Bill) {
+    let c = d.c
+    let s = face(mut v, c.tint, looks.mix(c.tint, c.ring, 20), looks.CORNER_CARD, pad(21.0, 21.0))
+    v.col("early", ui.Box { style: s }) { mut v =>
+        v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v => line(mut v, "egg", "🐣", c.ink, 18.0, 28.0); title(mut v, "title", d.words.t("settings.billing.earlyBirdFamilyPricing"), c, 14.0) }
+        gap(mut v, "one", 8.0)
+        para(mut v, "text", d.words.t("settings.billing.mailvaultEarlyAccessLockDiscounted"), c.muted, 12.0, 16.0)
+        gap(mut v, "two", 12.0)
+        v.row("chips", ui.Box { gap: 12.0 }) { mut v =>
+            let rows: Vec<(str, str)> = [(looks.ICON_CHECK_CIRCLE_2, d.words.t("settings.billing.earlyBirdRateLockedLife")), (looks.ICON_MONITOR, d.words.t("settings.billing.up5DevicesPerSubscription"))]
+            // How long the trial runs only the website's plans say.
+            for p in b.plans { if p.trial > 0 && rows.len() == 2 { rows.push((looks.ICON_SHIELD, d.words.tv("settings.billing.fourteenDayFreeTrial", [("days", .Count(p.trial.to_i64()))]))) } }
+            for i in 0..rows.len() {
+                let chip = fill(mut v, tenth(c, c.tint), looks.CORNER)
+                v.row("c$i", ui.Box { w: .Hug, h: fixed(24.0), gap: 6.0, align: .Center, pad: pad(10.0, 0.0), style: chip }) { mut v => looks.icon(mut v, "icon", rows[i].0, 12.0, c.accent); line(mut v, "text", rows[i].1, c.accent, 12.0, 16.0) }
+            }
+        }
+    }
+}
+fn plans(mut v: ui.View<Msg>, s: State, d: frame.Desk, w: f32) {
+    let c = d.c
+    let b = s.bill
+    if b.plans.len() > 0 {
+        v.col("plans", ui.Box { gap: 8.0 }) { mut v =>
+            v.describe_label(d.words.t("onboarding.ctaPlans"))
+            for p in b.plans { plan_row(mut v, d, p, p.id == plan_chosen(b), w) }
+        }
+        let trial = b.plans.any(|p| p.id == plan_chosen(b) && p.yearly && p.trial > 0)
+        btn(mut v, c, "checkout", d.words.t(if trial { "settings.billing.startFreeTrial" } else { "common.upgrade" }), Btn { icon: looks.ICON_EXTERNAL_LINK, gap: 6.0, wide: true, ..primary(c, c.bg) }, .Plans)
+        return
+    }
+    if b.loading {
+        v.row("loading", ui.Box { gap: 8.0, align: .Center, justify: .Center, pad: pad(0.0, 32.0) }) { mut v => controls.spinner(mut v, "busy", "", 14.0, c.muted, d.calm); line(mut v, "text", d.words.t("settings.billing.loadingPlans"), c.muted, 12.0, 16.0) }
+        return
+    }
+    section(mut v, c, "plans") { mut v =>
+        title(mut v, "title", d.words.t("settings.billing.plansCouldNotLoaded"), c)
+        gap(mut v, "one", 4.0)
+        para(mut v, "why", d.words.t("errors.billingUnreachable"), c.muted, 12.0, 16.0)
+        gap(mut v, "two", 12.0)
+        v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
+            btn(mut v, c, "retry", d.words.t("common.retry"), Btn { icon: looks.ICON_REFRESH_CW, gap: 6.0, weight: looks.MEDIUM, ..primary(c, c.surface, 38.0) }, .RetryPlans)
+            btn(mut v, c, "browser", d.words.t("settings.billing.viewPlansBrowser"), Btn { icon: looks.ICON_EXTERNAL_LINK, gap: 6.0, hover: .None, hover_edge: .Some(c.ring), ..plain(c, c.surface) }, .Plans)
+        }
+    }
+}
+/// The chosen plan: yearly until the person says otherwise.
+pub fn plan_chosen(b: Bill) -> str {
+    for p in b.plans { if p.id == b.chosen { return p.id.clone() } }
+    for p in b.plans { if p.yearly { return p.id.clone() } }
+    if b.plans.len() > 0 { b.plans[0].id.clone() } else { "" }
+}
+fn plan_row(mut v: ui.View<Msg>, d: frame.Desk, p: Plan, on: bool, w: f32) {
+    let c = d.c
+    let name = d.words.t(if p.yearly { "settings.billing.yearly" } else { "settings.billing.monthly" })
+    pressable(mut v, c, p.id, name, fixed(w), 62.0, w, looks.CORNER_CARD, false, .PlanPick { id: p.id.clone() }) { mut v =>
+        v.stack("both", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let s = v.style(ui.Style { bg: looks.paint(if on { c.tint } else { c.surface }), border_w: 1.0, border: looks.paint(if on { c.ring } else { c.line }), hover_border: looks.paint(if on { c.ring } else { looks.mix(c.surface, c.ring, 60) }), radius: looks.CORNER_CARD, inherit_hover: true })
+            v.row("face", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, pad: pad(17.0, 0.0), style: s }) { mut v =>
+                let dot = v.style(ui.Style { bg: looks.paint(c.fill, if on { 1.0 } else { 0.0 }), border_w: 2.0, border: looks.paint(if on { c.ring } else { c.line }), radius: 8.0 })
+                v.rect("dot", ui.Box { w: fixed(16.0), h: fixed(16.0), style: dot })
+                v.col("words", ui.Box { w: .Fill }) { mut v =>
+                    line(mut v, "name", name, c.ink, 14.0, 20.0, looks.SEMIBOLD)
+                    line(mut v, "sub", if p.yearly && p.monthly != "" { if p.trial > 0 { d.words.tv("settings.billing.daysFreeThenMonth", [("yearlyPlan", .Text("${p.trial}")), ("yearlyPlan2", .Text(p.monthly.clone()))]) } else { "~${d.words.tv("lifecycle.freeNudge.offer.perMonth", [("price", .Text(p.monthly.clone()))])}" } } else { d.words.t("settings.billing.cancelAnytime") }, c.muted, 12.0, 16.0)
+                }
+                v.row("price", ui.Box { w: .Hug, align: .Center }) { mut v => line(mut v, "sum", p.price, c.ink, 16.0, 24.0, looks.BOLD); lower(mut v, "per", 3.0) { mut v => line(mut v, "text", d.words.t(if p.yearly { "settings.billing.perYearShort" } else { "settings.billing.perMonthShort" }), c.muted, 12.0, 16.0) } }
+            }
+            if p.yearly && p.saving > 0 {
+                v.row("saves", ui.Box { w: .Fill, h: fixed(20.0), justify: .End, pad: pad(17.0, 0.0) }) { mut v =>
+                    let chip = fill(mut v, c.fill, 10.0)
+                    v.row("chip", ui.Box { w: .Hug, h: fixed(20.0), align: .Center, pad: pad(8.0, 0.0), style: chip }) { mut v => line(mut v, "text", d.words.tv("settings.billing.savePercent", [("percent", .Text("${p.saving}"))]), 0xffffff, 12.0, 16.0, looks.BOLD) }
+                }
+            }
+        }
+    }
+    v.describe_radio(on)
+}
+fn devices(mut v: ui.View<Msg>, d: frame.Desk, of: std.json.Value) {
+    let c = d.c
+    let all = of.get("activeClients") ?? .Null
+    let .List { items } = all else { return }
+    if items.len() == 0 { return }
+    let (count, limit) = (int(of, "activeClientCount"), if int(of, "clientLimit") > 1 { int(of, "clientLimit") } else { 1 })
+    let here = part(of, "currentClientId")
+    section(mut v, c, "devices") { mut v =>
+        v.row("head", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
+            v.row("name", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v => looks.icon(mut v, "icon", looks.ICON_MONITOR, 16.0, c.ink); title(mut v, "title", d.words.t("settings.billing.devices"), c) }
+            line(mut v, "count", "$count / $limit", c.muted, 12.0, 16.0)
+        }
+        gap(mut v, "one", 12.0)
+        let w = cards_w(d) - 42.0
+        v.stack("bar", ui.Box { h: fixed(6.0) }) { mut v =>
+            let under = fill(mut v, c.line, 3.0)
+            let over = fill(mut v, if count >= limit { c.warning } else { c.ring }, 3.0)
+            v.rect("all", ui.Box { w: .Fill, h: fixed(6.0), style: under })
+            v.rect("used", ui.Box { w: fixed(w * (count.to_f32() / limit.to_f32()).min(1.0)), h: fixed(6.0), style: over })
+        }
+        gap(mut v, "two", 12.0)
+        v.col("list", ui.Box { gap: 8.0 }) { mut v =>
+            for i in 0..items.len() {
+                let x = items[i].clone()
+                let now = part(x, "clientId") == here
+                let (kind, version) = (part(x, "platform"), part(x, "appVersion"))
+                let on = if now { looks.mix(c.surface, c.ring, 5) } else { c.bg }
+                let edge: f32 = if now { 1.0 } else { 0.0 }
+                let s = v.style(ui.Style { bg: looks.paint(on), border_w: edge, border: looks.paint(looks.mix(on, c.ring, 20)), radius: looks.CORNER, pad: pad(12.0 + edge, 8.0 + edge) })
+                v.row("d$i", ui.Box { gap: 12.0, align: .Center, style: s }) { mut v =>
+                    looks.icon(mut v, "icon", if kind == "ios" || kind == "android" { looks.ICON_SMARTPHONE } else { looks.ICON_MONITOR }, 14.0, if now { c.accent } else { c.muted })
+                    v.col("words", ui.Box { w: .Fill }) { mut v =>
+                        v.row("name", ui.Box { gap: 6.0 }) { mut v =>
+                            line(mut v, "text", if part(x, "clientName") != "" { part(x, "clientName") } else if kind != "" { kind } else { d.words.t("settings.billing.unknownDevice") }, c.ink, 12.0, 16.0, looks.MEDIUM)
+                            if now { line(mut v, "this", d.words.t("settings.billing.thisDeviceParen"), c.accent, 12.0, 16.0, looks.SEMIBOLD) }
+                        }
+                        let about = if kind != "" && version != "" { "$kind · v$version" } else if version != "" { "v$version" } else { kind }
+                        let seen = instant(part(x, "lastSeenAt"))
+                        line(mut v, "about", if seen is .Some(at) { "$about · ${d.words.ago(words.When { at, offset: d.now.offset }, d.now)}" } else { about }, c.muted, 12.0, 16.0)
+                    }
+                    // Only the website frees a seat.
+                    if !now { btn_named(mut v, c, "remove", "", d.words.t("settings.billing.removeDevice"), Btn { ink: c.muted, h: 20.0, x: 4.0, icon: looks.ICON_X, side: 12.0, corner: looks.CORNER_SMALL, on }, .RemoveDevice { id: part(x, "clientId") }) }
+                }
+            }
+        }
+    }
+}
+fn column(mut v: ui.View<Msg>, d: frame.Desk, key: str, name: str, ink: u32, rows: [(str, str)]) {
+    let c = d.c
+    v.col(key, ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+        line(mut v, "title", d.words.t(name).upper(), ink, 12.0, 16.0, looks.SEMIBOLD)
+        for i in 0..rows.len() {
+            let (icon, text) = rows[i]
+            v.row("row$i", ui.Box { gap: 8.0 }) { mut v =>
+                lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", icon, 12.0, ink) }
+                v.col("words", ui.Box {}) { mut v => para(mut v, "text", d.words.t(text), c.ink, 12.0, 16.0) }
+            }
+        }
+    }
+}
+fn feature_list(mut v: ui.View<Msg>, d: frame.Desk, w: f32) {
+    let c = d.c
+    section(mut v, c, "features") { mut v =>
+        title(mut v, "title", d.words.t("premium.list.title"), c)
+        gap(mut v, "one", 8.0)
+        let all = features()
+        let word = d.words.t("common.open")
+        let open = 15.0 + v.measure_text(word, font(12.0, looks.REGULAR))
+        for i in 0..all.len() {
+            let f = all[i].clone()
+            if i > 0 { rule(mut v, "rule$i", c) }
+            v.row("f$i", ui.Box { gap: 12.0, pad: sides(0.0, 12.0, 0.0, if d.mac { 8.0 } else { 8.75 }) }) { mut v =>
+                tile(mut v, "icon", f.icon, 28.0, 14.0, c.accent, tenth(c, c.surface), looks.CORNER_SMALL)
+                v.col("words", ui.Box { w: fixed(w - 40.0), gap: if d.mac { 4.0 } else { 3.25 }, pad: sides(0.0, 4.0, 0.0, 0.0) }) { mut v =>
+                    v.row("head", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                        btn(mut v, c, "name", d.words.t(f.title), Btn { ink: c.ink, hover_ink: .Some(c.accent), h: 20.0, x: 0.0, icon: looks.ICON_EXTERNAL_LINK, side: 12.0, icon_ink: .Some(c.muted), after: true, corner: looks.CORNER_SMALL, on: c.surface }, .Link { url: feature_url(d, f.id) })
+                        if d.premium { looks.icon(mut v, "have", looks.ICON_CHECK, 13.0, c.success) } else { looks.icon(mut v, "lock", looks.ICON_LOCK, 12.0, c.muted) }
+                        if f.tab != "" {
+                            v.spacer("apart", .Fill, fixed(1.0))
+                            btn_named(mut v, c, "open", word, "$word: ${d.words.t(f.title)}", Btn { ink: c.accent, size: 12.0, line: 16.0, weight: looks.REGULAR, h: 16.0, x: 0.0, gap: 2.0, icon: looks.ICON_CHEVRON_RIGHT, side: 13.0, after: true, corner: looks.CORNER_SMALL, linked: true, on: c.surface }, .Open { tab: f.tab.clone(), section: f.section.clone() })
+                        }
+                    }
+                    v.col("about", ui.Box { w: fixed(w - 40.0 - if f.tab != "" { 12.0 + open } else { 0.0 }) }) { mut v => para(mut v, "blurb", d.words.t(f.blurb), c.muted, 12.0, whole(d, 16.5)) }
+                }
+            }
+        }
+    }
+}

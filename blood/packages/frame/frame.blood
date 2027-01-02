@@ -1,0 +1,532 @@
+/// The desk: what all screens of MailVault share, and the list of orders they give.
+///
+/// A screen does nothing itself. It changes its own state, writes orders on the desk, and the program carries them
+/// out in the order they were given. So a screen needs no permissions, and a test reads what it asked for.
+/// The whole contract is in `SCREENS.md`.
+namespace frame
+
+/// The nine screen packages; each answer goes back to the one that asked.
+@derive(Copy, Eq, Show)
+pub enum Who { Sidebar, List, Find, Reader, Compose, Settings, Storage, Start, People }
+pub const ALL: [Who; 9] = [.Sidebar, .List, .Find, .Reader, .Compose, .Settings, .Storage, .Start, .People]
+/// The first part of the keys of a screen's layers: `list:menu`.
+pub fn Who.name(w: Who) -> str {
+    match w {
+        .Sidebar => "sidebar", .List => "list", .Find => "find", .Reader => "reader", .Compose => "compose"
+        .Settings => "settings", .Storage => "storage", .Start => "start", .People => "people"
+    }
+}
+/// Whose layer this is.
+pub fn whose(key: str) -> Option<Who> {
+    for w in ALL { if key.starts_with("${w.name()}:") { return .Some(w) } }
+    .None
+}
+
+/// One mail, wherever it lies.
+@derive(Eq, Show)
+pub struct Key { pub account: str, pub mailbox: str, pub uid: u64 }
+/// One row of the list: the mail as the daemon gave it, and its key.
+pub struct Row { pub key: Key, pub mail: client.Mail }
+pub fn Row.has(r: Row, flag: str) -> bool {
+    if r.mail.flags is .Some(flags) { return flags.contains(flag) }
+    false
+}
+pub fn Row.unread(r: Row) -> bool { !r.has("\\Seen") }
+pub fn Row.starred(r: Row) -> bool { r.has("\\Flagged") }
+
+/// Which mail the list shows.
+@derive(Eq, Show)
+pub enum Place {
+    AllInboxes
+    /// The folders of one kind (`\\Sent`, `\\Drafts`, ..) of every account, or of one group's when `group` isn't "".
+    Unified { group: str, folder: str }
+    Folder { account: str, mailbox: str }
+    /// An account group opened as one mailbox.
+    Group { id: str }
+    /// A saved view; `mailbox` "" is the whole of it.
+    View { id: str, account: str, mailbox: str }
+    /// What the search found; the search package fills the rows.
+    Search
+    Snoozed
+}
+/// What fills the window right of the sidebar. Settings lie over it.
+@derive(Copy, Eq, Show)
+pub enum Screen { Mail, Contacts, Insights, Notes }
+
+@derive(Copy, Eq, Show)
+pub enum Write { New, Reply, ReplyAll, Forward, Draft }
+/// What is done to mail; the list package carries it out, whoever asks.
+@derive(Eq, Show)
+pub enum Deed {
+    Archive, Unarchive, Delete, DeleteFromServer, DeleteEverywhere, Keep, Unkeep
+    Read { on: bool }, Star { on: bool }
+    /// Read because it was open for a while: nobody asked for it, so there is nothing to undo.
+    Seen
+    Spam, NotSpam
+    Move { account: str, mailbox: str }
+    /// Seconds since 1970.
+    Snooze { until: i64 }
+    Unsnooze
+    Tag { id: str, on: bool }
+}
+
+/// What one screen wants from another, or tells all of them.
+@derive(Eq, Show)
+pub enum Say {
+    // To one screen: who hears it stands in `Say.to`.
+    Go { place: Place }
+    OpenMail { key: Key }
+    CloseMail
+    /// The mail after this one, or with -1 before it.
+    Step { by: i64 }
+    Do { deed: Deed, mails: Vec<Key> }
+    /// An answer to this mail has left, or with `forward` the mail itself: the list marks it.
+    Answered { mail: Key, forward: bool }
+    /// What this folder holds here changed, and the daemon tells nobody: a draft was written, or is gone.
+    Reread { account: str, mailbox: str }
+    /// `text` is the body to begin with; `to` an address, or a `mailto:` link.
+    Write { kind: Write, mail: Option<Key>, to: str, text: str }
+    Settings { page: str, spot: str }
+    CloseSettings
+    AddAccount
+    /// Ask the daemon for new mail; "" is every account.
+    Refresh { account: str }
+    Person { address: str }
+    Insights { address: str }
+    Export { mails: Vec<Key> }
+    /// A Premium feature was asked for and isn't there.
+    Premium { feature: str }
+    Shortcuts
+    BugReport
+    BulkOperations
+    Backup { account: str }
+    Restore { account: str }
+    /// Opens the search; "" opens it empty.
+    SearchFor { text: str }
+    SaveSearch
+    EditView { id: str }
+    /// Lets a person build a view from this mail.
+    ViewFrom { mail: Key }
+    FocusSession
+    /// Ends a subscription; asks first.
+    Unsubscribe { mail: Key }
+    /// A page of text in the reader, such as a note of the tour.
+    Page { key: str, at: i64 }
+    /// Loads more mail of the open place.
+    More
+    /// Nothing unread is left to go to: the sidebar says it with a flash.
+    NothingUnread
+    /// The mail that is to be sent later.
+    ScheduledMail
+    /// Points an account at another server.
+    ChangeServer { account: str }
+    /// Signs an account in again with its provider.
+    SignInAgain { account: str }
+    /// Picks these in the list, in place of what is picked.
+    Pick { mails: Vec<Key> }
+    /// The search or the explorer has rows for the list: they are in `desk.rows` already.
+    Rows
+    // To all.
+    PlaceChanged, RowsChanged, PickedChanged, MailChanged, SettingsChanged, AccountsChanged, FoldersChanged, ViewsChanged
+    /// The settings show this page now; "" when they were closed. Its owner asks for what it needs, or stops asking.
+    PageShown { page: str, spot: str }
+}
+/// The screen that answers, or `.None`: all hear it.
+pub fn Say.to(s: Say) -> Option<Who> {
+    match s {
+        .Go { .. } | .OpenMail { .. } | .CloseMail | .Step { .. } | .Do { .. } | .Refresh { .. } | .BulkOperations | .Rows | .Pick { .. } | .More | .Answered { .. } | .Reread { .. } => .Some(.List)
+        .Write { .. } | .ScheduledMail => .Some(.Compose)
+        .Settings { .. } | .CloseSettings | .Shortcuts => .Some(.Settings)
+        .AddAccount | .ChangeServer { .. } | .SignInAgain { .. } | .Premium { .. } | .BugReport => .Some(.Start)
+        .Person { .. } | .Insights { .. } | .FocusSession | .Unsubscribe { .. } => .Some(.People)
+        .Export { .. } | .Page { .. } => .Some(.Reader)
+        .NothingUnread => .Some(.Sidebar)
+        .Backup { .. } | .Restore { .. } => .Some(.Storage)
+        .SearchFor { .. } | .SaveSearch | .EditView { .. } | .ViewFrom { .. } => .Some(.Find)
+        .PlaceChanged | .RowsChanged | .PickedChanged | .MailChanged | .SettingsChanged | .AccountsChanged | .FoldersChanged | .ViewsChanged | .PageShown { .. } => .None
+    }
+}
+
+/// What a screen hears, through its `hear`.
+pub enum Heard {
+    /// The answer to `desk.call`, with the tag it was given.
+    Answer { tag: str, result: Result<str, client.CallError> }
+    Event { topic: client.Topic, payload: str }
+    /// Read everything on screen again: the first connection, a new one, or events were lost.
+    Fresh
+    /// The daemon went away; the program keeps trying.
+    Gone
+    /// `desk.after` is over.
+    After { tag: str }
+    Said(Say)
+    /// The program ends: keep what is typed now. Calls made here are still sent.
+    Quit
+    /// What came of a layer whose key begins with this screen's name.
+    Layer(layers.Did)
+    /// A page in a web view said something.
+    Web { slot: u32, text: str }
+    /// Files from a dialog of the system (`tag` from the order; none when it was closed), or dropped on the window (`tag` "drop").
+    Files { tag: str, paths: Vec<str> }
+    /// The bytes an order `ReadFile` asked for.
+    File { tag: str, bytes: Option<std.bytes.Bytes> }
+    /// A password field of the system: Enter or Escape was pressed in it, or its text was asked for. Keep the text no longer than needed.
+    Secret { slot: u32, what: Secret }
+    /// What the system says to an order that asked it, with the order's tag.
+    System { tag: str, what: System }
+}
+/// A program that can open a file.
+@derive(Eq, Show)
+pub struct Program { pub name: str, pub path: str, pub default: bool }
+@derive(Eq, Show)
+pub enum System {
+    /// Of `OpenFile` and `Eject`. `why` is the system's own sentence, or "".
+    Done { ok: bool, why: str }
+    /// Of `Programs`: the one that opens it by itself first. Empty: none, or the file isn't there.
+    Programs { all: Vec<Program> }
+    /// Of `MailApp`. `hint` is today's: "", "macos_confirm", "macos_mail_app" or "linux_manual".
+    MailApp { ours: bool, can_set: bool, hint: str }
+    /// Of `LoginItem`. `reason` says why it isn't there, as today's: "", "not-bundled", "macos-version" or "platform".
+    /// `approval`: it waits for the person in System Settings. `why`: the change was refused.
+    LoginItem { on: bool, there: bool, approval: bool, reason: str, why: str }
+}
+pub enum Secret { Changed, Enter, Escape, Text(str) }
+
+/// A message of the system. `tag` tells it from others: a newer one takes the place of an older with the same.
+@derive(Eq, Show)
+pub struct Notice {
+    pub title: str
+    pub text: str
+    pub tag: str
+    /// It is about a mail that came: private mode says only that there is one.
+    pub mail: bool = false
+}
+/// What the program carries out.
+pub enum Order {
+    Call { who: Who, tag: str, method: client.Method, params: str }
+    After { who: Who, tag: str, ms: u64 }
+    Say(Say)
+    Open { key: str, name: str, at: layers.At, pop: layers.Pop }
+    Ask(layers.Dialog)
+    Toast(layers.Toast)
+    Shut { key: str }
+    Act(layers.Act)
+    Focus(ui.Id)
+    Copy { text: str }
+    Link { url: str }
+    /// The system's dialogs. Ends of names without a dot, none for any file.
+    PickFiles { who: Who, tag: str, folders: bool, many: bool, kinds: Vec<str> }
+    PickSave { who: Who, tag: str, name: str }
+    ReadFile { who: Who, tag: str, path: str }
+    WriteFile { path: str, bytes: std.bytes.Bytes }
+    Reveal { path: str }
+    /// Opens a file or folder with the program at `with`, or with its own when that is "".
+    OpenFile { who: Who, tag: str, path: str, with: str }
+    Programs { who: Who, tag: str, path: str }
+    /// Lets go of a file under the pointer, out of the window. Only while the button is down: order it where the drag begins.
+    /// `name` is what the copy is called; "" drags the file itself.
+    DragOut { path: str, name: str }
+    /// Whether mail links open here; `make` asks the system for it. Only for a person who pressed it.
+    MailApp { who: Who, tag: str, make: bool }
+    /// Whether the program opens at login; `set` changes it. Only for a person who switched it.
+    LoginItem { who: Who, tag: str, set: Option<bool> }
+    /// The icon in the Dock while the program runs: a name of today's `appIcon`.
+    AppIcon { name: str }
+    /// Unmounts the drive that holds `path`.
+    Eject { who: Who, tag: str, path: str }
+    /// Makes a picture for `desk.pictures[key]`, at most `side` pixels wide and high. `file` lies in assets/pictures when `bytes` is empty.
+    Picture { key: str, file: str, bytes: std.bytes.Bytes, side: u32 }
+    Forget { key: str }
+    Web(Web)
+    /// A password field of the system in a `View.surface` of this slot, until `SecretClose`.
+    SecretOpen { slot: u32, focus: bool }
+    SecretRead { slot: u32 }
+    SecretClose { slot: u32 }
+    Notify(Notice)
+    /// The same for a mail of this account's inbox: the daemon is asked first whether its person wants it.
+    NotifyOf { account: str, notice: Notice }
+    /// A notice of new mail as the daemon prepared it, JSON with its decision. Each only once.
+    Arrived { notice: str }
+    Badge { text: str }
+    Quit
+    /// Quits and opens MailVault with its other interface. Only where `desk.inside`.
+    ToToday
+}
+/// Orders for a web view; `slot` is the number given to `View.surface`, out of the screen's own hundred.
+@derive(Eq, Show)
+pub enum Web {
+    /// `flags` of packages/webview: 1 sends the wheel out, 2 can be edited.
+    Open { slot: u32, flags: u32, w: f32, h: f32, ground: u32 }
+    Load { slot: u32, html: str }
+    Eval { slot: u32, js: str }
+    Focus { slot: u32, on: bool }
+    Close { slot: u32 }
+}
+/// The first slot for `View.surface` of a screen; it has a hundred.
+pub fn Who.slots(w: Who) -> u32 {
+    for i in 0..ALL.len() { if ALL[i] == w { return (i.to_u32() + 1) * 100 } }
+    0
+}
+/// Whose slot this is.
+pub fn slot_of(slot: u32) -> Option<Who> {
+    for w in ALL { if slot / 100 == w.slots() / 100 { return .Some(w) } }
+    .None
+}
+
+/// A place in the window that a screen fills. A screen draws nothing in a spot that isn't its own.
+@derive(Eq, Show)
+pub enum Spot {
+    /// The screen's own pane: sidebar, list, reader; for people what `desk.screen` names.
+    Main
+    /// A line over the whole window, such as "No internet".
+    Banner
+    /// In the list's column, `TABS_H` high: the folders of the open account. Filled by `sidebar`.
+    Tabs { width: f32 }
+    /// In the list's column: the open search, and the explorer's bar and cards. Filled by `find`.
+    Search, Explorer
+    /// Beside a page of `people`, `w` wide: the mail `desk.beside`. Filled by the reader.
+    Beside { w: f32 }
+    /// In the reader, over the mail. Filled by `find`.
+    ViewBuilder
+    /// The body of a settings page, by today's page id. Filled by `page_owner`.
+    Page { id: str }
+    /// Over the panes, in the order of `looks.LAYERS`: what floats (compose windows, bubbles), the settings, what nothing may cover.
+    Hud, Over, Fatal
+    /// Inside a layer with this key: `Pop.Panel`, a dialog with `body`, a toast of kind `Own`.
+    Panel { key: str }, Dialog { key: str }, Toast { key: str }
+}
+pub const TABS_H: f32 = 49.0
+/// What a window's header leaves free for its buttons on a Mac.
+pub const LIGHTS: f32 = 88.0
+/// True while the folders stand as tabs over the list.
+pub fn Desk.tabs_shown(d: Desk) -> bool { d.text("sidebarFolders", "tabs") == "tabs" && d.screen == .Mail && !(d.place is .Search | .Snoozed) && !d.accounts.is_empty() }
+/// The package that draws and runs a settings page.
+pub fn page_owner(id: str) -> Who {
+    match id {
+        "storage" | "data-usage" | "backup" | "time-capsule" | "portable" | "migration" => .Storage
+        "billing" => .Start
+        "views" => .Find
+        "templates" => .Compose
+        "cleanup" | "auto-tags" | "ai-providers" | "unsubscribe" => .People
+        _ => .Settings
+    }
+}
+
+/// How the screens stand: all over one window, or the settings and the mail that is written each in a window of its own.
+/// `Main` is then the window with the panes, `Own` one of the others.
+@derive(Copy, Eq, Show) pub enum Stand { One, Main, Own }
+
+pub struct Account { pub id: str, pub email: str, pub name: str }
+/// What `View.image` takes, and its size in pixels.
+@derive(Copy) pub struct Picture { pub image: ui.ImageId, pub w: f32, pub h: f32 }
+
+/// Said of whatever was refused because the program only reads, and once when it starts so.
+pub const READ_ONLY: str = "Nothing was changed: MailVault was started for reading only."
+pub const READ_ONLY_START: str = "Reading only: archiving, deleting, moving, marking and sending are off."
+
+pub struct Desk {
+    // Written by the program.
+    /// This frame's colors.
+    pub c: looks.Colors
+    pub look: looks.Choice = looks.Choice {}
+    pub system_dark: bool = false
+    pub words: words.Words
+    /// Of the window that is drawn, or that a message came from.
+    pub size: ui.Size = ui.Size { w: 1200.0, h: 800.0 }
+    pub stand: Stand = .One
+    pub now: words.When = words.When { at: 0, offset: 0 }
+    /// On a Mac the window buttons lie over the top left corner: what stands there begins right of them or below.
+    pub mac: bool = std.os.macos()
+    /// Another screen's banner stands above those of the first start.
+    pub under_banner: bool = false
+    /// Less movement is asked for.
+    pub calm: bool = false
+    /// The person's Downloads folder; "" when it isn't known.
+    pub downloads: str = ""
+    /// A folder for files that are only passed on to another program; "" when there is none. Nobody reads them back, and as
+    /// with today's the system empties it with its other caches. Writing there makes it.
+    pub passing: str = ""
+    /// This program's own folder, for what the daemon could not take; "" when there is none. Writing there makes it.
+    pub keeping: str = ""
+    /// The program lies in MailVault's own app, beside today's interface.
+    pub inside: bool = false
+    /// Written by the reader: remote pictures since the program started, blocked and loaded.
+    pub remote_images: Images = Images {}
+    /// Nothing may be changed: a changing call is refused and the person is told.
+    pub read_only: bool = true
+    pub connected: bool = false
+    pub accounts: Vec<Account> = []
+    /// Each account as the daemon's mail calls want it, with its secrets. Empty while `read_only`. Use `login`; never draw, keep or log it.
+    pub logins: std.Map<str, str> = std.Map.new()
+    /// Made by `picture`. One that isn't here yet, or can't be read, is missing: draw what stands for it.
+    pub pictures: std.Map<str, Picture> = std.Map.new()
+    /// What is open over the window. Only read it: change it with orders.
+    pub over: layers.Over = layers.Over {}
+    /// The stores of today's settings file, one entry for each key: `mailvault-settings/density`.
+    pub prefs: std.Map<str, std.json.Value> = std.Map.new()
+    /// Until then `prefs` says nothing of what the daemon has.
+    pub settings_read: bool = false
+
+    // Written by the sidebar.
+    pub folders: std.Map<str, Vec<client.Folder>> = std.Map.new()
+    pub views: Vec<client.SavedView> = []
+
+    // Written by the list; while `place` is `.Search` the rows come from the search.
+    pub place: Place = .AllInboxes
+    pub rows: Vec<Row> = []
+    pub picked: Vec<Key> = []
+    /// The mail that is open.
+    pub mail: Option<Key> = .None
+
+    /// The account of the row under the pointer in a list of several accounts, or "": the sidebar lights it, if the person wants that.
+    pub pointed: str = ""
+    /// The open place has mail that isn't loaded yet.
+    pub more: bool = false
+    /// Why a view shows nothing: "" when it is all there, else "building", "off" or "error" of the search index.
+    pub view_state: str = ""
+
+    /// Written by `people`: the mail it wants to see beside its page.
+    pub beside: Option<Row> = .None
+    /// Written by `find`: the view builder is open in the reader.
+    pub building: bool = false
+    /// Written by `find`: the explorer shows only these of `rows`.
+    pub branch: Option<Vec<Key>> = .None
+    /// The mails of the open conversation that lie in the open mail's folder; the reader says it. Empty where one mail is open alone.
+    pub talk: Vec<Key> = []
+    /// Mails of it are being ticked in the reader.
+    pub choosing: bool = false
+    /// The first key of a shortcut of two, while the second is waited for.
+    pub lead: str = ""
+
+    /// Written by the sidebar, and by `people` when a page is closed.
+    pub screen: Screen = .Mail
+    /// Names and addresses are covered.
+    pub private_mode: bool = false
+    /// The people of the address book, for `veil`. Written by `people`.
+    pub names: privacy.Names = privacy.Names {}
+    /// Notifications wait (a focus session), and those that did. The program adds to `held`, `people` gives them back.
+    pub quiet: bool = false
+    pub held: Vec<Notice> = []
+    /// Written by the settings: the open page shows all it has ("Show advanced settings", or a search result that only
+    /// Advanced has). Off: the simple page where there is one, drawn as high as it is, in the settings' own scroll.
+    pub advanced: bool = true
+    /// Written by `start`: the account that is being signed in again with its provider, or "".
+    pub signing: str = ""
+    /// Set by the package of the first start and billing.
+    pub premium: bool = false
+
+    pub orders: Vec<Order> = []
+}
+
+/// This program's own, as in app/mac/Info.plist.
+pub const PROGRAM: str = "0.1.0"
+/// Of the MailVault this program stands beside.
+pub const VERSION: str = "2.29.0"
+@derive(Eq, Show)
+pub struct Images { pub blocked: u64 = 0, pub loaded: u64 = 0 }
+
+pub fn desk(words: words.Words) -> Desk { Desk { c: looks.colors(looks.Choice {}.palette, false), words: words.clone() } }
+
+/// How large the settings are: today's `min(1128px, 100%)` and 90% of the height, or a whole window.
+pub fn Desk.sheet(d: Desk) -> ui.Size {
+    if d.stand == .Own { d.size } else { ui.Size { w: (d.size.w - 32.0).min(1128.0), h: (d.size.h * 0.9).min(928.0) } }
+}
+pub fn Desk.dark(d: Desk) -> bool { d.look.dark(d.system_dark) }
+/// After the look changed. The person's own colors are in the settings, not in `look`.
+pub fn Desk.follow(mut d: Desk) {
+    let own = d.pref("palette", THEME).as_str() == .Some("custom")
+    d.c = if own { looks.read_own(d.pref("customPalette", THEME), d.dark()).colors(d.dark()) } else { looks.colors(d.look.palette, d.dark()) }
+}
+
+/// Everything ordered since the last time.
+pub fn Desk.take(mut d: Desk) -> Vec<Order> { std.mem.replace(mut d.orders, []) }
+
+// ---- Orders ----
+
+/// Asks the daemon; the answer comes as `Heard.Answer` with this tag. `params` is a JSON object.
+pub fn Desk.call(mut d: Desk, who: Who, tag: str, method: client.Method, params: str) {
+    d.orders.push(.Call { who, tag: tag.clone(), method, params: params.clone() })
+}
+/// The same with types: `d.ask(.List, "rows", client.LIST_FOLDER, client.InFolder { .. })`, and `client.X.read` for the answer.
+pub fn Desk.ask<P: std.Json, R: std.Json>(mut d: Desk, who: Who, tag: str, t: client.Typed<P, R>, params: P) {
+    d.call(who, tag, t.method, std.json.encode(params))
+}
+pub fn Desk.say(mut d: Desk, move s: Say) { d.orders.push(.Say(move s)) }
+/// The newest order with a tag counts: an older one is forgotten.
+pub fn Desk.after(mut d: Desk, who: Who, tag: str, ms: u64) { d.orders.push(.After { who, tag: tag.clone(), ms }) }
+/// `key` begins with the screen's name and a colon.
+pub fn Desk.open(mut d: Desk, key: str, name: str, at: layers.At, move pop: layers.Pop) {
+    d.orders.push(.Open { key: key.clone(), name: name.clone(), at, pop: move pop })
+}
+pub fn Desk.dialog(mut d: Desk, move of: layers.Dialog) { d.orders.push(.Ask(move of)) }
+pub fn Desk.toast(mut d: Desk, move of: layers.Toast) { d.orders.push(.Toast(move of)) }
+pub fn Desk.shut(mut d: Desk, key: str) { d.orders.push(.Shut { key: key.clone() }) }
+/// For the `Layer` message that each screen has for its tooltips.
+pub fn Desk.act(mut d: Desk, move a: layers.Act) { d.orders.push(.Act(move a)) }
+/// What private mode leaves of a text; the text itself while it is off.
+pub fn Desk.veil(d: Desk, what: privacy.What, text: str) -> str {
+    if !d.private_mode { return text.clone() }
+    match what { .Text => privacy.mask(text, d.names), .Name | .Email | .Filename => privacy.mask_text(text) }
+}
+/// A picture out of the bytes of a file, for `d.pictures.get(key)`. The key begins with the screen's name.
+pub fn Desk.picture(mut d: Desk, key: str, move bytes: std.bytes.Bytes, side: u32) { d.orders.push(.Picture { key: key.clone(), file: "", bytes: move bytes, side }) }
+/// The account for a mail call as JSON; without secrets when they aren't known.
+pub fn Desk.login(d: Desk, id: str) -> str {
+    if (try d.logins.get(id)) is .Ok(of) { return of.clone() }
+    for a in d.accounts { if a.id == id { return "{\"id\":${std.json.encode(a.id)},\"email\":${std.json.encode(a.email)},\"name\":${std.json.encode(a.name)}}" } }
+    "{}"
+}
+pub fn Desk.web(mut d: Desk, move w: Web) { d.orders.push(.Web(move w)) }
+
+// ---- The system ----
+// Each that has a tag is answered by `Heard.System`, but a picked folder by `Heard.Files`. Tests answer with `pretend`.
+
+/// One folder; no path when the person closed the dialog.
+pub fn Desk.pick_folder(mut d: Desk, who: Who, tag: str) { d.orders.push(.PickFiles { who, tag: tag.clone(), folders: true, many: false, kinds: [] }) }
+pub fn Desk.reveal(mut d: Desk, path: str) { d.orders.push(.Reveal { path: path.clone() }) }
+pub fn Desk.open_file(mut d: Desk, who: Who, tag: str, path: str, with: str = "") { d.orders.push(.OpenFile { who, tag: tag.clone(), path: path.clone(), with: with.clone() }) }
+pub fn Desk.programs(mut d: Desk, who: Who, tag: str, path: str) { d.orders.push(.Programs { who, tag: tag.clone(), path: path.clone() }) }
+pub fn Desk.drag_out(mut d: Desk, path: str, name: str = "") { d.orders.push(.DragOut { path: path.clone(), name: name.clone() }) }
+pub fn Desk.mail_app(mut d: Desk, who: Who, tag: str, make: bool = false) { d.orders.push(.MailApp { who, tag: tag.clone(), make }) }
+pub fn Desk.login_item(mut d: Desk, who: Who, tag: str, set: Option<bool> = .None) { d.orders.push(.LoginItem { who, tag: tag.clone(), set }) }
+pub fn Desk.app_icon(mut d: Desk, name: str) { d.orders.push(.AppIcon { name: name.clone() }) }
+pub fn Desk.eject(mut d: Desk, who: Who, tag: str, path: str) { d.orders.push(.Eject { who, tag: tag.clone(), path: path.clone() }) }
+pub fn Desk.quit(mut d: Desk) { d.orders.push(.Quit) }
+pub fn Desk.to_today(mut d: Desk) { d.orders.push(.ToToday) }
+
+// ---- Settings ----
+
+const STORE: str = "mailvault-settings"
+const THEME: str = "mailvault-theme"
+/// Reads the answer of `settings.get`.
+pub fn Desk.take_settings(mut d: Desk, values: std.json.Value) {
+    d.settings_read = true
+    d.prefs = std.Map.new()
+    let .Object { keys: stores, .. } = values else { return }
+    for i in 0..stores.len() {
+        let store = stores.get(i)
+        let inner = values.get(store) ?? .Null
+        let state = inner.get("state") ?? .Null
+        if state is .Object { keys, .. } {
+            for j in 0..keys.len() {
+                let key = keys.get(j)
+                d.prefs.insert("$store/$key", state.get(key) ?? .Null)
+            }
+        }
+    }
+}
+pub fn Desk.pref(d: Desk, key: str, store: str = STORE) -> std.json.Value { d.prefs.get("$store/$key") ?? .Null }
+pub fn Desk.flag(d: Desk, key: str, otherwise: bool) -> bool { d.pref(key).as_bool() ?? otherwise }
+pub fn Desk.number(d: Desk, key: str, otherwise: f64) -> f64 { d.pref(key).as_f64() ?? otherwise }
+pub fn Desk.text(d: Desk, key: str, otherwise: str) -> str { d.pref(key).as_str() ?? otherwise.clone() }
+/// Changes one setting here at once and in the daemon's file; every screen hears `SettingsChanged`.
+pub fn Desk.set(mut d: Desk, who: Who, key: str, value: std.json.Value, store: str = STORE) {
+    d.prefs.insert("$store/$key", value.clone())
+    d.call(who, "set:$key", client.Method.SETTINGS_PATCH, "{\"patch\":{${std.json.encode(store)}:{\"state\":{${std.json.encode(key)}:${value.encode()}}}}}")
+    d.say(.SettingsChanged)
+}
+
+/// What an address may open outside the program. Many come from strangers' mail, and the system would start a program for a file as well.
+pub fn may_open(url: str) -> bool {
+    let low = std.text.ascii_lower_str(url.trim())
+    low.starts_with("https://") || low.starts_with("http://") || low.starts_with("mailto:")
+}

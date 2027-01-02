@@ -1,0 +1,107 @@
+/// What a reviewer broke: undo, flags and deletes whose answers are lost or come late.
+namespace maillist
+
+const OLD_STAR: str = "[{\"id\":3,\"op\":\"flag\",\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uids\":[1],\"arg\":{\"flags\":[\"\\\\Flagged\"],\"action\":\"add\"}}]"
+/// Answers all that is asked as a daemon to which nothing goes wrong, and says what flags were set.
+fn Deeds.served(mut d: Deeds) -> str {
+    let out = ""
+    let n = 20u64
+    for _ in 0..20u64 {
+        for c in d.sent() {
+            let m = c.method.name()
+            if m == "imap_set_flags" { out.push(if c.params.contains("\"add\"") { " add" } else { " remove" }) }
+            n += 1
+            let r: Result<str, client.CallError> = match m { "credentials.get" => .Ok(KEYS.clone()), "op_journal_queue" => .Ok("$n"), "imap_set_flags" => .Ok("{\"success\":true}"), "delete_queue.list" => .Ok("[]"), _ => .Ok("null") }
+            if c.tag == "journal" { continue }
+            d.hear(c.tag, move r)
+        }
+    }
+    out
+}
+test "a star taken off before an older start's work is read stays off" {
+    provide { std.sys.Host } {
+        for late in [false, true] {
+            let d = deeds()
+            d.fresh(); let _ = d.sent()
+            // `late`: the journal's answer was lost, and the next connection reads it, long after the star went.
+            if late { d.hear("journal", lost()) }
+            let _ = d.start(.Flag { flag: STAR, on: false }, [mail(1)])
+            let first = if late { d.served() } else { "" }
+            if late { d.fresh() }
+            d.hear("journal", .Ok(OLD_STAR))
+            let then = d.served()
+            assert "$first$then".ends_with("remove")
+        }
+    }
+}
+test "both halves of an undo fail: all of it can be undone again" {
+    provide { std.sys.Host } {
+        for both in [false, true] {
+            let d = deeds()
+            let _ = d.start(.Delete, [mail(1), mail(2)])
+            let second = if both { "\"binId\":\"b2\"" } else { "\"trash\":\"Trash\",\"trashUid\":52" }
+            d.hear(d.sent()[0].tag.clone(), .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":1,\"trash\":\"Trash\",\"trashUid\":51},{\"kind\":\"deleted\",\"uid\":2,$second}]}"))
+            assert d.take_back()
+            let out = d.sent()
+            for c in out { d.hear(c.tag, away()) }
+            let left = if d.undo is .Some(u) { u.backs.len() } else { 0 }
+            assert left == 2
+        }
+    }
+}
+test "one mail of an undo that isn't in the bin doesn't stay busy" {
+    provide { std.sys.Host } {
+        let d = deeds()
+        let one: Back = .Deleted { mail: mail(1), landed: Landed { uid: 1, kind: "deleted", trash: .None, trash_uid: .None, bin: .Some("b1") } }
+        let two: Back = .Deleted { mail: mail(2), landed: Landed { uid: 2, kind: "unseen", trash: .None, trash_uid: .None, bin: .None } }
+        d.undo = .Some(Undo { group: 1, key: "undo.deletedKept", count: 2, backs: [one, two] })
+        assert d.take_back(); let _ = told(mut d)
+        d.hear(d.sent()[0].tag.clone(), .Ok("[]"))
+        let out = d.sent()
+        for c in out { d.hear(c.tag, .Ok("{\"recovered\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":1,\"newUid\":61}],\"failed\":[]}")) }
+        for _ in 0..3u64 { d.fresh(); let _ = d.sent(); d.hear("journal", .Ok("[]")); d.hear("queue", .Ok("[]")); d.tick() }
+        let again = d.start(.Delete, [mail(2)])
+        assert again == 1 || d.hides("a:INBOX:2")
+    }
+}
+test "a move of two accounts that couldn't be undone is offered whole" {
+    provide { std.sys.Host } {
+        let d = deeds()
+        d.undo = .Some(Undo { group: 1, key: "undo.moved", count: 2, folder: "Old", backs: [.Move { mails: [old_mail("a", 11)], to: "INBOX" }, .Move { mails: [old_mail("b", 12)], to: "INBOX" }] })
+        assert d.take_back()
+        for _ in 0..4u64 { for c in d.sent() { d.hear(c.tag, away()) } }
+        let left = if d.undo is .Some(u) { u.backs.len() } else { 0 }
+        assert left == 2
+    }
+}
+test "an Outlook mail that left the list while the question stood is still deleted as one of Outlook's" {
+    provide { std.sys.Host } {
+        for away in [false, true] {
+            let h = Hall { d: page_desk()? }
+            h.hear(.Fresh)
+            let one = "{\"uid\":1,\"subject\":\"s\",\"messageId\":\"<m1@example.com>\",\"date\":\"2026-11-01T10:00:00Z\",\"flags\":[],\"_graphId\":\"g1\"}"
+            h.read_inboxes("$one,${row_text(2, 2, "")}", 2)
+            h.does(.Delete, [1])
+            if away { h.say(.Go { place: .Folder { account: "b", mailbox: "Sent" } }); while h.tell("load_email_cache_partial", .Ok(page_text("", 0, 0))) {} }
+            let rows = h.rows()
+            h.yes()
+            let _ = h.tell("delete_queue.submit", .Err(.Refused { code: 1, message: "graph" }))
+            assert h.count("graph_delete_messages") == 1
+        }
+    }
+}
+test "a snooze that couldn't be undone leaves a newer undo alone" {
+    provide { std.sys.Host } {
+        let d = deeds()
+        d.undo = .Some(Undo { group: 1, key: "undo.snoozed", count: 1, backs: [.Wake { rows: ["r1"] }] })
+        d.last = 5
+        assert d.take_back()
+        let wake = d.sent()[0].tag.clone()
+        let _ = d.start(.Flag { flag: STAR, on: true }, [mail(1)])
+        let before = if d.undo is .Some(u) { u.key.clone() } else { "" }
+        d.hear(wake, away())
+        let after = if d.undo is .Some(u) { u.key.clone() } else { "" }
+        assert before == after
+    }
+}
+fn old_mail(account: str, uid: u64) -> Target { Target { key: frame.Key { account: account.clone(), mailbox: "Old", uid }, id: "<$account@example.com>" } }

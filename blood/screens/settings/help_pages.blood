@@ -1,0 +1,100 @@
+/// Language with its report, and Help & Support.
+namespace settings
+
+/// A report of a wrong wording: what is typed, until it is sent.
+pub struct Report { pub lang: str = "", pub wrong: str = "", pub fix: str = "", pub place: str = "" }
+
+const NEW_DISCUSSION: str = "https://github.com/GraphicMeat/mail-vault-app/discussions/new"
+
+fn in_address(text: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(text).view_of() {
+        let n = b.to_u32()
+        let plain = (n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || n == 42 || n == 45 || n == 46 || n == 95
+        out = if plain { "$out${std.text.from_scalar(n)}" } else if n == 32 { "$out+" } else { "$out%${"0123456789ABCDEF"[(n / 16).to_u64()..(n / 16).to_u64() + 1]}${"0123456789ABCDEF"[(n % 16).to_u64()..(n % 16).to_u64() + 1]}" }
+    }
+    out
+}
+/// The public thread a report opens, filled in. Nothing is sent from here: the person does that in the browser.
+pub fn report_address(r: Report, version: str) -> str {
+    let (wrong, fix, place) = (std.text.trim(r.wrong), std.text.trim(r.fix), std.text.trim(r.place))
+    let end = if place == "" { "" } else { "\n\n**Where:** $place" }
+    let body = "**Language:** ${r.lang}\n**App version:** $version\n\n**Current text**\n```\n$wrong\n```\n\n**Suggested correction**\n```\n$fix\n```$end"
+    "$NEW_DISCUSSION?category=bug-reports&title=${in_address("[i18n ${r.lang}] ${most_of(wrong, 60)}")}&body=${in_address(body)}"
+}
+fn language_of(d: frame.Desk) -> str { read_text(d, "language", "en") }
+fn language_name(code: str) -> str { for l in words.LANGS { if l.code() == code { return l.native_name() } }; code.clone() }
+
+fn State.language_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let now = language_of(d)
+    let of: Vec<Bit> = [one_of(t(d, "settings.language.title"), 18.0, 20.0, looks.SEMIBOLD, c.ink), gap(4.0), words_of(t(d, "settings.language.subtitle"), 12.0, 16.0, c.muted), gap(16.0)]
+    for i in 0..words.LANGS.len() {
+        let l = words.LANGS[i]
+        let on = l.code() == now
+        let (native, english) = (l.native_name(), l.english_name())
+        let line: Vec<Bit> = [Bit.Text { text: l.flag(), size: 18.0, line: 18.0, face: looks.REGULAR, rgb: if on { c.accent } else { c.muted }, fit: .Pt { n: 22.47 } }, hug(native, 14.0, 20.0, looks.MEDIUM, c.ink)]
+        if native != english { line.push(hug(english, 12.0, 16.0, looks.REGULAR, c.muted)) }
+        if on { line.push(one_of("", 12.0, 16.0, looks.REGULAR, c.muted)); line.push(sign(looks.ICON_CHECK, 16.0, c.accent)) }
+        if i > 0 { of.push(gap(4.0)) }
+        of.push(row_of(Lay { h: 42.0, gap: 12.0, pad: sides(0.0, if on { 12.0 } else { 13.0 }), radius: 8.0, align: .Center, bg: if on { .Some(looks.mix(c.surface, c.ring, 10)) } else { .None }, hover: .Some(if on { looks.mix(c.surface, c.ring, 10) } else { c.hover }), edge: if on { .Some(c.ring) } else { .None }, press: "lang.${l.code()}", name: native, chosen: .Some(on), step: "langs", at: i }, line))
+    }
+    let lang = if s.report.lang == "" { now } else { s.report.lang.clone() }
+    let ready = std.text.trim(s.report.wrong) != "" && std.text.trim(s.report.fix) != ""
+    let told: Vec<Bit> = [
+        one_of(t(d, "settings.language.report.title"), 18.0, 20.0, looks.SEMIBOLD, c.ink), gap(4.0), words_of(t(d, "settings.language.report.subtitle"), 12.0, 16.0, c.muted), gap(16.0)
+        tiny(d, "settings.language.report.language"), gap(4.0)
+        row_of(Lay { h: 38.0, pad: sides(0.0, 12.0), radius: 8.0, align: .Center, bg: .Some(c.surface), hover: .Some(c.hover), edge: .Some(c.line), open: "report.lang", name: "${t(d, "settings.language.report.language")}: ${language_name(lang)}" }, [one_of(language_name(lang), 14.0, 20.0, looks.REGULAR, c.ink), sign(looks.ICON_CHEVRON_DOWN, 14.0, c.ink)]), gap(12.0)
+        tiny(d, "settings.language.report.wrong"), gap(4.0), Bit.Box { hint: "", id: "report.wrong", name: t(d, "settings.language.report.wrong"), value: s.report.wrong.clone(), h: 58.0 }, gap(18.0)
+        tiny(d, "settings.language.report.fix"), gap(4.0), Bit.Box { id: "report.fix", name: t(d, "settings.language.report.fix"), value: s.report.fix.clone(), h: 58.0 }, gap(18.0)
+        tiny(d, "settings.language.report.where"), gap(4.0), Bit.Box { id: "report.place", name: t(d, "settings.language.report.where"), value: s.report.place.clone(), h: 38.0 }, gap(12.0)
+        row_of(Lay {}, [push(Btn { disabled: !ready, ..btn("report.send", t(d, "settings.language.report.submit"), .Primary) })])
+    ]
+    Page { cards: [Card { also: "settings.language.title", more: of, ..card("languages") }, Card { more: told, ..card("report") }] }
+}
+
+fn State.help_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if id.starts_with("lang.") { write(mut d, "language", jtext(id[5..])); return true }
+    if id != "report.send" { return false }
+    let r = s.report.clone()
+    if std.text.trim(r.wrong) == "" || std.text.trim(r.fix) == "" { return true }
+    if r.lang == "" { r.lang = language_of(d) }
+    s.report = Report { lang: r.lang.clone() }
+    d.orders.push(.Link { url: report_address(r, frame.VERSION) })
+    true
+}
+fn State.help_change(mut s: State, id: str, value: str) -> bool {
+    match id {
+        "report.lang" => s.report.lang = value.clone()
+        "report.wrong" => s.report.wrong = value.clone()
+        "report.fix" => s.report.fix = value.clone()
+        "report.place" => s.report.place = value.clone()
+        _ => return false
+    }
+    true
+}
+
+// ---- Help ----
+
+fn help_row(d: frame.Desk, title: str, about: str, move of: Vec<Bit>) -> Bit {
+    row_of(Lay { pad: sides(8.0, 0.0), gap: 12.0, align: .Center }, [col_of(Lay {}, [big(d, t(d, title)), calm(d, about)]), row_of(Lay { w: .Hug, gap: 8.0, align: .Center }, of)])
+}
+fn help_open(d: frame.Desk, id: str, name: str, icon: str) -> Bit {
+    mid_button(d, id, t(d, "common.open"), icon, 16.0, false, looks.MEDIUM, d.c.hover, d.c.ink, d.c.line, "${t(d, "common.open")}: ${t(d, name)}", 40.0)
+}
+fn State.help_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let of: Vec<Bit> = [help_row(d, "settings.help.reportBug", "settings.help.reportGithubEmailDeveloper", [
+        row_of(Lay { w: .Hug, h: 36.0, pad: sides(0.0, 16.0), gap: 8.0, radius: 8.0, align: .Center, bg: .Some(c.hover), hover: .Some(c.line), press: "discord", name: t(d, "bugReport.joinDiscord") }, [sign(looks.ICON_BRAND_2, 16.0, c.ink), hug(t(d, "bugReport.joinDiscord"), 14.0, 20.0, looks.MEDIUM, c.ink)])
+        row_of(Lay { w: .Hug, h: 36.0, pad: sides(0.0, 16.0), radius: 8.0, align: .Center, bg: .Some(c.fill), hover: .Some(c.fill_hover), press: "report", name: t(d, "settings.help.reportBug2") }, [hug(t(d, "settings.help.reportBug2"), 14.0, 20.0, looks.SEMIBOLD, 0xffffff)])
+    ])]
+    for (id, title, about, icon) in [("link.website", "settings.help.mailvaultWebsite", "settings.help.docsFaqLatestRelease", looks.ICON_EXTERNAL_LINK), ("link.blog", "settings.help.blog", "settings.help.blogSubtitle", looks.ICON_EXTERNAL_LINK), ("link.privacy", "settings.help.privacyPolicy", "settings.help.privacyPolicySubtitle", looks.ICON_EXTERNAL_LINK), ("link.apps", "settings.help.moreAppsGraphicmeat", "settings.help.otherProductsMakerMailvault", looks.ICON_EXTERNAL_LINK), ("link.faq", "settings.help.faq", "settings.help.faqSubtitle", looks.ICON_HELP_CIRCLE), ("premium", "settings.help.whatsInPremium", "settings.help.whatsInPremiumSubtitle", looks.ICON_SPARKLES)] {
+        of.push(gap(16.0)); of.push(Bit.Rule { rgb: c.line }); of.push(gap(16.0))
+        of.push(help_row(d, title, about, [help_open(d, id, title, icon)]))
+    }
+    of.push(gap(16.0)); of.push(Bit.Rule { rgb: c.line }); of.push(gap(16.0))
+    of.push(row_of(Lay { pad: sides(8.0, 0.0) }, [big(d, d.words.tv("sidebar.mailvaultVersion", [("version", .Text(frame.VERSION))]))]))
+    // The lessons, over this row in today's app, aren't built.
+    let tour: Vec<Bit> = [help_row(d, "settings.help.resetOnboarding", "settings.help.showWelcomeScreenAgainNext", [mid_button(d, "tour", t(d, "common.reset"), looks.ICON_ROTATE_CCW, 16.0, false, looks.MEDIUM, c.hover, c.ink, c.line)])]
+    Page { cards: [Card { title: t(d, "settings.tab.help"), icon: looks.ICON_MAIL.clone(), more: of, ..card("help") }, Card { more: tour, ..card("tour") }] }
+}

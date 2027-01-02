@@ -1,0 +1,143 @@
+namespace find
+
+const THREE: str = "[{\"id\":\"1\",\"name\":\"One\",\"def\":{}},{\"id\":\"2\",\"name\":\"Two\",\"def\":{}},{\"id\":\"3\",\"name\":\"Three\",\"def\":{}},{\"id\":\"s\",\"builtin\":\"starred\",\"def\":{}}]";
+
+fn ids(s: State) -> str { let out = ""; for i in 0..s.page.list.len() { out.push(id_of(s.page.list[i])) }; out }
+
+test "New makes the view at once, and Cancel takes it away again" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        s.on(.NewView, mut d)
+        assert any_has(calls(mut d), "new-check views.list")
+        answer(mut s, mut d, "new-check", "[]")
+        let made = calls(mut d)
+        assert times(made, "views.save") == 1 && any_has(made, "\"name\":\"New view\"")
+        let id = s.page.draft.clone()
+        assert id == "" || s.editing_id() == ""
+        let tag = ""
+        for one in made { if std.text.starts_with(one, "new-view:") { tag = std.text.split(one, " ")[0].clone() } }
+        let fresh = tag[9..].clone()
+        answer(mut s, mut d, tag, "{}")
+        answer(mut s, mut d, "views", "[{\"id\":${std.json.encode(fresh)},\"name\":\"New view\",\"def\":{}}]")
+        assert s.editing_id() == fresh
+        // Its name is a hint, not text to delete; and nothing was changed yet.
+        assert (s.page.editing is .Some(f) && f.name == "") && s.unsaved_now().is_empty()
+        let _ = calls(mut d)
+        s.on(.CancelView, mut d)
+        assert any_has(calls(mut d), "drop-view views.delete") && s.page.editing is .None && s.page.list.is_empty()
+    }
+}
+test "the free plan stops at three views of its own, counted afresh" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        d.premium = false
+        s.on(.NewView, mut d)
+        answer(mut s, mut d, "new-check", THREE)
+        assert !any_has(calls(mut d), "views.save") && s.page.refused && s.page.editing is .None
+        d.premium = true
+        s.on(.NewView, mut d)
+        answer(mut s, mut d, "new-check", THREE)
+        assert any_has(calls(mut d), "views.save") && !s.page.refused
+    }
+}
+test "changes that would be lost are asked about: stay, give up, save" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        answer(mut s, mut d, "views", THREE)
+        s.on(.EditView("1"), mut d)
+        s.on(.EditView("2"), mut d)
+        assert s.editing_id() == "2"
+        s.on(.Name("Else"), mut d)
+        s.on(.EditView("3"), mut d)
+        assert s.editing_id() == "2"
+        s.hear(.Layer(.Chose { key: "find:unsaved", id: "keep" }), mut d)
+        assert s.editing_id() == "2" && s.page.leaving == ""
+        s.on(.EditView("3"), mut d)
+        s.hear(.Layer(.Chose { key: "find:unsaved", id: "discard" }), mut d)
+        assert s.editing_id() == "3"
+        s.on(.Name("Third"), mut d)
+        s.on(.EditView("1"), mut d)
+        let _ = calls(mut d)
+        s.hear(.Layer(.Chose { key: "find:unsaved", id: "save" }), mut d)
+        assert times(calls(mut d), "save-view:3 views.save") == 1 && s.editing_id() == "3"
+        answer(mut s, mut d, "save-view:3", "{}")
+        assert s.editing_id() == "1"
+    }
+}
+test "a view is dragged by its grip, and the arrows, Home and End move it" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        answer(mut s, mut d, "views", THREE)
+        let _ = calls(mut d)
+        s.page.spots = [("row0", ui.Rect { x: 0.0, y: 0.0, w: 300.0, h: 40.0 }), ("row1", ui.Rect { x: 0.0, y: 44.0, w: 300.0, h: 40.0 }), ("row2", ui.Rect { x: 0.0, y: 88.0, w: 300.0, h: 40.0 }), ("row3", ui.Rect { x: 0.0, y: 132.0, w: 300.0, h: 40.0 })]
+        s.on(.Grip { at: 0, phase: 0, x: 10.0, y: 20.0 }, mut d)
+        s.on(.Grip { at: 0, phase: 1, x: 10.0, y: 115.0 }, mut d)
+        s.on(.Grip { at: 0, phase: 2, x: 10.0, y: 115.0 }, mut d)
+        assert ids(s) == "231s" && any_has(calls(mut d), "views.reorder {\"ids\":[\"2\",\"3\",\"1\",\"s\"]}")
+        // Let go outside the list, or Escape: nothing moves.
+        s.on(.Grip { at: 0, phase: 0, x: 10.0, y: 20.0 }, mut d)
+        s.on(.Grip { at: 0, phase: 2, x: 900.0, y: 115.0 }, mut d)
+        assert ids(s) == "231s" && calls(mut d).is_empty()
+        s.on(.MoveView("1", 1), mut d)
+        assert ids(s) == "23s1"
+        s.on(.MoveView("1", -99), mut d)
+        assert ids(s) == "123s"
+        s.on(.MoveView("1", -1), mut d)
+        assert ids(s) == "123s"
+    }
+}
+test "a day is typed in the region's order, and a day that isn't there is none" {
+    assert typed_day("3/2/2026", "dd/mm/yyyy") == "2026-02-03"
+    assert typed_day("3/2/2026", "mm/dd/yyyy") == "2026-03-02"
+    assert typed_day("2026-02-31", "yyyy-mm-dd") == "" && typed_day("3/2", "dd/mm/yyyy") == ""
+}
+test "the preview is asked for once the typing rests, and an older answer is not shown" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        answer(mut s, mut d, "views", THREE)
+        s.on(.EditView("1"), mut d)
+        let first = s.page.preview.turn
+        s.on(.To("ann@example.com"), mut d)
+        assert s.page.preview.turn > first
+        let _ = calls(mut d)
+        s.hear(.After { tag: "preview:$first" }, mut d)
+        assert calls(mut d).is_empty()
+        let now = s.page.preview.turn
+        s.hear(.After { tag: "preview:$now" }, mut d)
+        let asked = calls(mut d)
+        assert times(asked, "views.evaluate") == 1 && any_has(asked, "ann@example.com") && any_has(asked, "\"limit\":25")
+        answer(mut s, mut d, "preview:$first", "{\"rows\":[],\"total\":9}")
+        assert !s.page.preview.there
+        answer(mut s, mut d, "preview:$now", "{\"available\":true,\"rows\":[],\"total\":4}")
+        assert s.page.preview.there && s.page.preview.total == 4
+    }
+}
+test "the saved views hear of an account's other addresses, each once" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        assert !std.text.contains(view_accounts(d), "aliases")
+        d.set(.Find, "sendAsAddresses", jv("{\"a\":\"Me@example.com\"}"))
+        d.set(.Find, "aliases", jv("{\"a\":[{\"address\":\"me@example.com\"},{\"address\":\"ann@example.com\"},{\"address\":\"team@example.com\"}]}"))
+        assert std.text.contains(view_accounts(d), "\"aliases\":[\"Me@example.com\",\"team@example.com\"]") && jv(view_accounts(d)).len() == 1
+    }
+}
+test "a list of words reads on near its end, by the wheel or the keys, and the chosen one stays in view" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        answer(mut s, mut d, "views", THREE)
+        s.on(.EditView("1"), mut d)
+        s.on(.Word("pla"), mut d)
+        s.hear(.After { tag: "ed-suggest:word:pla" }, mut d)
+        let page = join(["{\"term\":\"pla$i\",\"count\":1}" for i in 0..TERM_PAGE], ",")
+        answer(mut s, mut d, "ed-word:0:pla", "[$page]")
+        let _ = calls(mut d)
+        s.on(.ListWheel(-100.0), mut d)
+        assert s.page.words.scroll == 100.0 && calls(mut d).is_empty()
+        s.on(.ListWheel(-900.0), mut d)
+        assert s.page.words.scroll == most(TERM_PAGE) && times(calls(mut d), "ed-word:20:pla") == 1
+        s.on(.ListArrow("word", 1), mut d)
+        assert s.page.words.scroll == 0.0
+        for _i in 0..8 { s.on(.ListArrow("word", 1), mut d) }
+        assert s.page.words.scroll == 9.0 * OFFER_H - OFFERS_ROOM
+    }
+}

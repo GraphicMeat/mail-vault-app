@@ -1,0 +1,184 @@
+/// A run of the search: when it starts and stops, and the rows it puts on the desk.
+namespace find
+
+pub fn State.open_search(mut s: State, mut d: frame.Desk) {
+    if s.open { return }
+    s.open = true
+    if !(d.place is .Search) { s.base = d.place.clone() }
+    if !s.have_records { d.call(.Find, "accounts", client.Method.ACCOUNTS_LIST, "{}") }
+    d.call(.Find, "tags", client.Method.TAGS_LIST, "{}")
+}
+/// Opens the search with these words, each part a tag.
+pub fn State.search_for(mut s: State, text: str, mut d: frame.Desk) {
+    s.open_search(mut d)
+    s.draft = ""
+    s.edit = .None
+    s.chip_at = .None
+    if text != "" {
+        s.tags = tokenize(text)
+        s.asked_for = text.clone()
+        s.start(false, mut d)
+    }
+    d.after(.Find, "focus", 20)
+}
+/// The keyboard to the field, where it is open already.
+pub fn State.to_field(_s: State, mut d: frame.Desk) { d.after(.Find, "focus", 20) }
+/// What was searched last.
+pub fn State.query(s: State) -> Query { parse_query(s.asked_for) }
+pub fn jv(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+fn asks_something(q: Query, f: Filters) -> bool {
+    q.text != "" || !q.tags.is_empty() || !q.fields.is_empty() || q.sender != "" || q.to != "" || q.subject != "" || q.folder != "" || q.has_attachments
+        || q.unread || q.starred || q.date_from != "" || q.date_to != "" || !q.exclude.is_empty() || f.sender != "" || f.date_from != "" || f.date_to != "" || f.has_attachments || f.starred
+}
+/// Runs `asked_for` with the filters as they are now; with nothing asked, the place that was on screen comes back.
+pub fn State.start(mut s: State, live: bool, mut d: frame.Desk) {
+    let q = s.query()
+    if !asks_something(q, s.filters) { s.stop(mut d); s.empty_out(mut d); return }
+    if !s.have_records { s.waiting = .Some(live); return }
+    s.stop(mut d)
+    s.runs += 1
+    let id = "find-${d.now.at}-${s.runs}"
+    // While typing the old rows stay until the new run has something to say.
+    let stale = live && !s.pool.hits.is_empty()
+    if !stale { s.pool = Pool {} }
+    s.run = Run { id: id.clone(), busy: true, stale }
+    s.live = live
+    s.saving = Saving {}
+    s.passes = std.Map.new()
+    s.asked = []
+    if !q.tags.is_empty() && s.known.is_empty() { d.call(.Find, "tags", client.Method.TAGS_LIST, "{}") }
+    if !q.fields.is_empty() && s.fields.is_empty() { s.ask_fields(mut d) }
+    let at = where_of(s.base, first_account(d))
+    d.call(.Find, "start", client.Method.MAIL_SEARCH_START, request_json(d, id, q, s.filters, at, s.records, live))
+    if !(d.place is .Search) { d.place = .Search; d.say(.PlaceChanged) }
+    s.publish(mut d)
+}
+fn first_account(d: frame.Desk) -> str { if d.accounts.is_empty() { "" } else { d.accounts[0].id.clone() } }
+pub fn State.stop(mut s: State, mut d: frame.Desk) {
+    if !s.run.busy { return }
+    d.call(.Find, "cancel", client.Method.MAIL_SEARCH_CANCEL, "{\"searchId\":${std.json.encode(s.run.id)}}")
+    s.run.busy = false
+    s.run.has_progress = false
+}
+/// No search is on screen any more; its field may still be.
+fn State.empty_out(mut s: State, mut d: frame.Desk) {
+    s.run = Run {}
+    s.pool = Pool {}
+    s.details = false
+    s.saving = Saving {}
+    s.waiting = .None
+    d.branch = .None
+    if d.place is .Search { d.say(.Go { place: s.base.clone() }) }
+}
+/// Everything asked for goes; the field stays open for something else.
+pub fn State.clear(mut s: State, mut d: frame.Desk) {
+    s.keep_recent(mut d)
+    s.stop(mut d)
+    s.live_due = false
+    s.draft = ""
+    s.tags = []
+    s.sugs = []
+    s.edit = .None
+    s.chip_at = .None
+    s.asked_for = ""
+    s.filters = Filters {}
+    s.panel = .None
+    s.picks = Picks {}
+    s.empty_out(mut d)
+}
+/// Leaves the search for where the person was.
+pub fn State.leave(mut s: State, mut d: frame.Desk) { s.clear(mut d); s.open = false }
+/// Puts the rows the run holds on the desk.
+pub fn State.publish(mut s: State, mut d: frame.Desk) {
+    if !s.open || !(d.place is .Search) { return }
+    let prefer = match s.base { .Folder { mailbox, .. } => mailbox.clone(), _ => "INBOX" }
+    let order = s.pool.order(prefer)
+    let q = s.query()
+    if !q.tags.is_empty() || !q.fields.is_empty() {
+        s.ask_marks(order, q, mut d)
+        let kept: Vec<u64> = []
+        for i in order { if s.passes.get(key_text(s.pool.hits[i].key)) ?? false { kept.push(i) } }
+        d.rows = rows_of(s.pool, kept)
+    } else {
+        d.rows = rows_of(s.pool, order)
+    }
+    d.say(.Rows)
+}
+fn State.ask_fields(s: State, mut d: frame.Desk) {
+    d.call(.Find, "fields", client.Method.FIELDS_LIST, "{\"accountId\":${std.json.encode(first_account(d))}}")
+}
+fn items_json(pool: Pool, of: Vec<u64>) -> str {
+    let items: Vec<str> = []
+    for i in of {
+        let h = pool.hits[i].key.clone()
+        let mid = pool.hits[i].message.clone()
+        let also = if mid == "" { "" } else { ",\"messageId\":${std.json.encode(mid)}" }
+        items.push("{\"accountId\":${std.json.encode(h.account)},\"mailbox\":${std.json.encode(h.mailbox)},\"uid\":${h.uid}$also}")
+    }
+    "{\"items\":[${join(items, ",")}]}"
+}
+/// Asks which of the rows not yet judged carry the tags or field values; one question at a time.
+fn State.ask_marks(mut s: State, order: Vec<u64>, q: Query, mut d: frame.Desk) {
+    if !s.asked.is_empty() { return }
+    let fresh: Vec<u64> = []
+    for i in order {
+        if !s.passes.contains_str(key_text(s.pool.hits[i].key)) { fresh.push(i); s.asked.push(s.pool.hits[i].key.clone()) }
+    }
+    if fresh.is_empty() { return }
+    let method = if !q.tags.is_empty() { client.Method.TAGS_FOR_MESSAGES } else { client.Method.FIELDS_VALUES }
+    d.call(.Find, "marks:${s.run.id}", method, items_json(s.pool, fresh))
+}
+/// The ids of the tags the query names; `.None` for a name nobody has: it matches nothing.
+fn State.tag_ids(s: State, q: Query) -> Option<Vec<str>> {
+    let ids: Vec<str> = []
+    for name in q.tags {
+        let found = ""
+        for i in 0..s.known.len() { if low(s.known[i].name) == low(name) { found = s.known[i].id.clone() } }
+        if found == "" { return .None }
+        ids.push(move found)
+    }
+    .Some(ids)
+}
+pub fn State.field_rules(s: State, q: Query) -> Option<Vec<FieldRule>> {
+    let out: Vec<FieldRule> = []
+    for i in 0..q.fields.len() {
+        let id = ""
+        for j in 0..s.fields.len() { if low(s.fields[j].name) == low(q.fields[i].name) { id = s.fields[j].id.clone() } }
+        if id == "" { return .None }
+        match q.fields[i].value {
+            .Some(v) => out.push(FieldRule { id: move id, op: "is", value: v.clone() })
+            .None => out.push(FieldRule { id: move id, op: "isSet" })
+        }
+    }
+    .Some(out)
+}
+fn State.take_marks(mut s: State, reply: std.json.Value, mut d: frame.Desk) {
+    let q = s.query()
+    let asked = std.mem.replace(mut s.asked, [])
+    let tags = s.tag_ids(q)
+    let rules = s.field_rules(q)
+    for i in 0..asked.len() {
+        let pass = true
+        if !q.tags.is_empty() {
+            let held = strings_of(at_key(reply, "tags").at(i) ?? .Null)
+            match tags { .Some(ids) => for id in ids { if !held.contains(id) { pass = false } }, .None => pass = false }
+        } else {
+            let held = at_key(reply, "values").at(i) ?? .Null
+            match rules {
+                .Some(list) => for j in 0..list.len() {
+                    let value = at_key(held, list[j].id)
+                    let hit = !value.is_null() && (list[j].op == "isSet" || low(value.as_str() ?? "") == low(list[j].value))
+                    if !hit { pass = false }
+                }
+                .None => pass = false
+            }
+        }
+        s.passes.insert(key_text(asked[i]), pass)
+    }
+    s.publish(mut d)
+}
+pub fn strings_of(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..v.len() { if (v.at(i) ?? .Null).as_str() is .Some(text) { out.push(text.clone()) } }
+    out
+}

@@ -1,0 +1,213 @@
+/// The states of `screens/sidebar/scenes.mjs`, drawn by screens/sidebar over the made-up answers.
+/// Start it in the repo: `checksidebar /tmp/ours.json light [/tmp/folder for pictures]`
+namespace checksidebar
+
+const ONE: str = "7f7d5d80-4bd3-4f67-9a1a-1d1c00100001"
+
+pub struct Page { s: sidebar.State, d: frame.Desk, over: layers.Over = layers.Over {} }
+
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text(path)? }
+
+priv fn desk_of(answers: frame.Made, settings: str) -> frame.Desk needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let d = frame.desk(words.Words.load("packages/words/assets", .En)?)
+    d.size = ui.Size { w: 1440.0, h: 900.0 }
+    d.now = words.When { at: 1798891200, offset: 0 }
+    d.premium = true
+    d.read_only = false
+    d.connected = true
+    d.take_settings(std.json.decode<client.Settings>(settings)?.values)
+    if answers.answer("accounts.list", "{}") is .Some(text) {
+        for x in std.json.decode<client.Accounts>(text)?.accounts { d.accounts.push(frame.Account { id: x.id.clone(), email: x.email.clone() ?? "", name: x.name.clone() ?? "" }) }
+    }
+    d
+}
+
+priv fn set(mut d: frame.Desk, key: str, json: str) fails { std.json.Bad } {
+    d.prefs.insert("mailvault-settings/$key", std.json.Value.parse(json)?)
+}
+
+/// Settles what the program would: the daemon answers, and what the screens say comes back.
+priv fn run(mut s: sidebar.State, mut d: frame.Desk, mut over: layers.Over, answers: frame.Made) -> Vec<str> {
+    let calls: Vec<str> = []
+    for _round in 0..6u64 {
+        let more = answers.serve(mut d) { who, move h, mut d => s.hear(move h, mut d) }
+        for c in more { calls.push(c.clone()) }
+        let orders = d.take()
+        let said = false
+        for o in move orders {
+            match move o {
+                .Say(what) => {
+                    said = true
+                    if what is .Go { place } { d.place = place.clone(); s.hear(.Said(.PlaceChanged), mut d) }
+                }
+                .Open { key, name, at, pop } => over.open(key, name, at, move pop, mut ui.Cmds.new<sidebar.Msg>(), |move a| sidebar.Msg.Layer(a))
+                .Ask(dialog) => over.ask(move dialog, mut ui.Cmds.new<sidebar.Msg>(), |move a| sidebar.Msg.Layer(a))
+                _ => {}
+            }
+        }
+        if !said && d.orders.is_empty() { break }
+    }
+    calls
+}
+
+priv fn draw(p: Page, mut v: ui.View<sidebar.Msg>) {
+    let ground = v.style(ui.Style { bg: looks.paint(p.d.c.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        p.s.draw(mut v, p.d, .Main, |move m: sidebar.Msg| -> sidebar.Msg { move m }) { _, _ => }
+        layers.host(mut v, p.d.c, p.over, |move a| sidebar.Msg.Layer(a)) { mut v, part =>
+            if part is .Panel(key) { p.s.draw(mut v, p.d, .Panel { key: key.clone() }, |move m: sidebar.Msg| -> sidebar.Msg { move m }) { _, _ => } }
+            if part is .Dialog(key) { p.s.draw(mut v, p.d, .Dialog { key: key.clone() }, |move m: sidebar.Msg| -> sidebar.Msg { move m }) { _, _ => } }
+        }
+    }
+}
+
+priv fn strip(p: Page, mut v: ui.View<sidebar.Msg>) {
+    let ground = v.style(ui.Style { bg: looks.paint(p.d.c.list) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        p.s.draw_tabs(mut v, p.d, 419.0, |move m: sidebar.Msg| -> sidebar.Msg { move m })
+    }
+}
+
+priv fn shown(mut d: frame.Desk) fails { std.json.Bad } {
+    set(mut d, "sidebarHidden", "{\"scheduled\":false,\"insights\":false,\"views\":false,\"notes\":false,\"contacts\":false,\"allInboxes\":false,\"links\":false,\"progress\":false,\"version\":false}")?
+    set(mut d, "sidebarFooter", "true")?
+    set(mut d, "sidebarDensity", "\"comfortable\"")?
+}
+
+/// What the click that opened the account left behind, which a click by message doesn't: the pointer over the row, the rows
+/// scrolled, and the newest mail of its Inbox read.
+struct After { x: f32 = 0.0, y: f32 = 0.0, scrolled: f32 = 0.0, read: bool = false }
+fn after(key: str) -> After {
+    match key {
+        "sidebar.account.open" => After { x: 24.0, y: 727.0, scrolled: 159.5, read: true }
+        "sidebar.separate.open" => After { x: 125.0, y: 321.0, read: true }
+        "sidebar.nested.open" => After { x: 125.0, y: 510.0, read: true }
+        "sidebar.tree.open" => After { x: 125.0, y: 660.0, scrolled: 0.0, read: true }
+        "sidebar.cloud.open" => After { x: 125.0, y: 311.0, read: true }
+        "sidebar.rail.account" | "sidebar.shared.folders" | "sidebar.separate.folders" | "sidebar.cloud.folders" | "sidebar.nested.folders" => After { read: true }
+        _ => After {}
+    }
+}
+priv fn heard(mut p: Page, move m: sidebar.Msg, move cmds: ui.Cmds<sidebar.Msg>) -> ui.Cmds<sidebar.Msg> { p.s.on(move m, mut p.d); cmds }
+
+/// One state: what is set, and what the person does.
+priv fn arrange(mut p: Page, key: str, answers: frame.Made) -> str fails { std.json.Bad } {
+    let open = "{\"__unified\":false,\"$ONE\":false}"
+    let acts: Vec<sidebar.Msg> = []
+    let node = "side"
+    match key {
+        "sidebar.plain.rest" => {}
+        "tabs.plain.rest" => node = "strip"
+        "tabs.account.rest" => { acts.push(.Account { id: ONE }); node = "strip" }
+        "tabs.panel.open" => { acts.push(.Account { id: ONE }); acts.push(.TabsMore { under: ui.key("none") }); node = "panel" }
+        "sidebar.full.rest" => { shown(mut p.d)?; set(mut p.d, "sidebarFolders", "\"shared\"")? }
+        "sidebar.unified.open" => { shown(mut p.d)?; set(mut p.d, "sidebarFolders", "\"shared\"")?; set(mut p.d, "foldedAccounts", open)? }
+        "sidebar.account.open" => { shown(mut p.d)?; set(mut p.d, "sidebarFolders", "\"shared\"")?; set(mut p.d, "foldedAccounts", open)?; acts.push(.Account { id: ONE }); acts.push(.Fold { key: ONE }) }
+        "sidebar.separate.open" => { set(mut p.d, "sidebarFolders", "\"separate\"")?; set(mut p.d, "foldedAccounts", open)?; acts.push(.Account { id: ONE }) }
+        "sidebar.nested.open" => { set(mut p.d, "sidebarFolders", "\"nested\"")?; set(mut p.d, "foldedAccounts", open)?; acts.push(.Account { id: ONE }) }
+        "sidebar.tree.open" => { set(mut p.d, "sidebarFolders", "\"tree\"")?; set(mut p.d, "foldedAccounts", open)?; acts.push(.Account { id: ONE }) }
+        "sidebar.cloud.open" => { set(mut p.d, "sidebarFolders", "\"shared\"")?; set(mut p.d, "sidebarStyle", "\"tagcloud\"")?; set(mut p.d, "foldedAccounts", open)?; acts.push(.Account { id: ONE }) }
+        "sidebar.switcher.rest" => { set(mut p.d, "sidebarAccounts", "\"switcher\"")?; set(mut p.d, "sidebarFolders", "\"shared\"")? }
+        "sidebar.rail.rest" | "sidebar.rail.account" => {
+            set(mut p.d, "sidebarCollapsed", "true")?; set(mut p.d, "sidebarFolders", "\"shared\"")?
+            if key == "sidebar.rail.account" { acts.push(.Account { id: ONE }) }
+            node = "rail"
+        }
+        "sidebar.edit.rest" => p.s.editing = true
+        "menu.more.rest" => { acts.push(.More); node = "panel" }
+        "menu.folder.rest" | "dialog.newfolder.rest" => {
+            set(mut p.d, "sidebarFolders", "\"shared\"")?; set(mut p.d, "foldedAccounts", open)?
+            acts.push(.Account { id: ONE }); acts.push(.Fold { key: ONE })
+            if key == "menu.folder.rest" { acts.push(.FolderMenu { account: ONE, path: "Suppliers", x: 90.0, y: 600.0 }); node = "folder-menu" }
+            else { acts.push(.NewFolder { account: ONE }); node = "panel" }
+        }
+        "sidebar.shared.folders" | "sidebar.separate.folders" | "sidebar.cloud.folders" | "sidebar.nested.folders" => {
+            set(mut p.d, "sidebarFolders", if key == "sidebar.separate.folders" { "\"separate\"" } else if key == "sidebar.nested.folders" { "\"nested\"" } else { "\"shared\"" })?
+            if key == "sidebar.cloud.folders" { set(mut p.d, "sidebarStyle", "\"tagcloud\"")? }
+            acts.push(.Account { id: ONE }); acts.push(.Fold { key: ONE })
+        }
+        "sidebar.group.open" => acts.push(.GroupInbox { name: "Work" })
+        "sidebar.chooser.open" => { set(mut p.d, "sidebarAccounts", "\"switcher\"")?; set(mut p.d, "sidebarFolders", "\"shared\"")?; acts.push(.Switcher); node = "panel" }
+        "sidebar.view.open" => acts.push(.View { id: "demo-invoices" })
+        _ => return ""
+    }
+    let _ = run(mut p.s, mut p.d, mut p.over, answers)
+    for m in move acts {
+        p.s.on(move m, mut p.d)
+        let _ = run(mut p.s, mut p.d, mut p.over, answers)
+    }
+    if after(key).read {
+        p.s.loaded.counts.insert(ONE.clone(), (p.s.loaded.counts.lookup(ONE) ?? 1) - 1)
+        if p.s.loaded.unseen.lookup(ONE) is .Some(of) { of.insert("INBOX", (of.lookup("INBOX") ?? 1) - 1); p.s.loaded.unseen.insert(ONE.clone(), of) }
+    }
+    node.clone()
+}
+
+const KEYS: [str; 26] = [
+    "sidebar.plain.rest", "tabs.plain.rest", "sidebar.full.rest", "sidebar.unified.open", "sidebar.account.open", "sidebar.separate.open"
+    "sidebar.nested.open", "sidebar.tree.open", "sidebar.cloud.open", "sidebar.switcher.rest", "sidebar.rail.rest", "sidebar.rail.account"
+    "sidebar.edit.rest", "menu.more.rest", "menu.folder.rest", "dialog.newfolder.rest", "sidebar.view.open"
+    "sidebar.shared.folders", "sidebar.separate.folders", "sidebar.cloud.folders", "sidebar.nested.folders", "sidebar.group.open", "sidebar.chooser.open", "tabs.account.rest", "tabs.panel.open", ""
+]
+
+/// The faces with figures of one width go by the names of the faces they are made from: the checker knows only those.
+fn plain_faces(move p: checker.Part) -> checker.Part {
+    for x in mut p.draws { x.face = match x.face { looks.REGULAR_TAB => looks.REGULAR, looks.MEDIUM_TAB => looks.MEDIUM, looks.SEMIBOLD_TAB => looks.SEMIBOLD, looks.BOLD_TAB => looks.BOLD, looks.TITLE_TAB => looks.TITLE, other => other } }
+    p
+}
+
+priv fn write(to: str, dark: bool, mac: bool, pictures: str) needs { std.sys.Fs, std.sys.Stdio, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let answers = frame.made(read("checker/data/answers.json")?)?
+    // The settings as every state starts with, before any of the states set its own.
+    let first = answers.answer("settings.get", "{\"keys\":[]}") ?? "{}"
+    answers.more(read("screens/sidebar/today/answers.json")?)?
+    let parts: Vec<checker.Part> = []
+    let sh = checker.open("assets", dark)
+    for key in KEYS {
+        if key.is_empty() { continue }
+        let p = Page { s: sidebar.State { mac }, d: desk_of(answers, first)? }
+        p.d.look.mode = if dark { .Dark } else { .Light }
+        p.d.follow()
+        // How much mail All Inboxes holds in today's picture.
+        for uid in 1..224u64 { p.d.rows.push(frame.Row { key: frame.Key { account: "", mailbox: "", uid }, mail: std.json.decode<client.Mail>("{\"uid\":1}")? }) }
+        p.s.hear(.Fresh, mut p.d)
+        let _ = run(mut p.s, mut p.d, mut p.over, answers)
+        let node = arrange(mut p, key, answers)?
+        if node.is_empty() { continue }
+        let tabs = node == "strip"
+        let (wide, high): (f32, f32) = if tabs { (419.0, 49.0) } else { (if p.d.collapsed() { if mac { 92.0 } else { 56.0 } } else { 256.0 }, 900.0) }
+        let w = ui.Scene.open<sidebar.Msg>(4096, if node == "panel" || node == "folder-menu" { 1440.0 } else { wide }, if node == "panel" || node == "folder-menu" { 900.0 } else { high })
+        w.prefer(.Instant)
+        // What the picture shows isn't compared, only where it stands.
+        p.d.pictures.insert("sidebar:${sidebar.ICON}", frame.Picture { image: sh.replace_image(ui.ImageId.none(), b"\x00\x00\x00\xff", 1, 1), w: 1.0, h: 1.0 })
+        let left = after(key)
+        for pass in 0..5u64 {
+            w.now_ns += 400_000_000
+            p.over.settle(mut w)
+            p.s.settle(mut w, p.d)
+            if pass == 2 && left.scrolled > 0.0 { let _ = w.eph.scroll_by(p.s.bars.at("places").child("all"), left.scrolled, 9999.0, w.now_ns) }
+            if pass == 3 && left.x > 0.0 { w.input_with(mut p, ui.Input.Move { x: left.x, y: left.y }, draw, heard) }
+            w.invalidate()
+            if tabs { let _ = w.step_host_with(p, mut sh, strip) } else { let _ = w.step_host_with(p, mut sh, draw) }
+        }
+        let found = if node == "panel" || node == "folder-menu" { checker.find(w, node) } else {
+            let scope = if tabs { "sidebar-tabs" } else { "sidebar" }
+            w.slab.shown.find(ui.key("root").child(scope).child(node))
+        }
+        let .Some(n) = found else { std.sys.Stdio.eprintln("$key: no node $node"); continue }
+        parts.push(plain_faces(checker.read(mut w, sh, dark, key, n)))
+        if !pictures.is_empty() { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
+    }
+    std.sys.write_text(to, checker.lines(parts))?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        if args.len() < 2 { std.sys.Stdio.eprintln("usage: checksidebar ours.json light|dark|mac-light|mac-dark [pictures]"); 2u8 }
+        else {
+            let pictures = if args.len() > 2 { args[2].clone() } else { "" }
+            try { write(args[0], args[1].ends_with("dark"), args[1].starts_with("mac"), pictures)?; 0u8 } catch { _ => { std.sys.Stdio.eprintln("could not draw"); 1u8 } }
+        }
+    }
+}

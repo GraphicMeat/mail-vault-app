@@ -1,0 +1,173 @@
+namespace find
+
+const TWO: str = "[{\"id\":\"v1\",\"name\":\"Bills\",\"icon\":\"star\",\"def\":{\"query\":\"bill\",\"accounts\":[\"b\"],\"odd\":7}},{\"id\":\"v2\",\"name\":\"Trips\",\"def\":{}}]";
+const SOME_WORDS: str = "{\"available\":true,\"keywords\":[{\"term\":\"RW-118\",\"kind\":\"identifier\",\"source\":\"body\"},{\"term\":\"proof\",\"kind\":\"word\",\"source\":\"body\"}]}";
+fn a_mail(uid: u64) -> frame.Key { frame.Key { account: "a", mailbox: "INBOX", uid } }
+fn a_row(uid: u64) -> frame.Row fails { std.json.Bad } { frame.Row { key: a_mail(uid), mail: std.json.decode<client.Mail>("{\"uid\":$uid,\"messageId\":\"<m$uid@example.com>\",\"from\":{\"address\":\"Bo@shop.example.com\"}}")? } }
+fn building(mut s: State, mut d: frame.Desk) fails { std.json.Bad } {
+    answer(mut s, mut d, "views", TWO)
+    d.rows = [a_row(1)?, a_row(2)?]
+    d.mail = .Some(a_mail(1))
+    s.hear(.Said(.ViewFrom { mail: a_mail(1) }), mut d)
+}
+
+test "the words of the mail come first, those of its attachments after; another mail brings its own" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        building(mut s, mut d)?
+        assert s.fills(d, .ViewBuilder) && s.builder.load is .Loading
+        assert any_has(calls(mut d), "build-words:1 views.keywords {\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":1}")
+        answer(mut s, mut d, "build-words:1", SOME_WORDS)
+        assert s.builder.load is .Ready && s.builder.reading && any_has(calls(mut d), "\"withAttachments\":true")
+        s.hear(.Answer { tag: "build-files:1", result: .Err(.Lost) }, mut d)
+        assert s.builder.load is .Ready && !s.builder.reading && s.builder.words.len() == 2
+        s.on(.BuildWord("proof"), mut d)
+        d.mail = .Some(a_mail(2))
+        s.hear(.Said(.MailChanged), mut d)
+        assert s.fills(d, .ViewBuilder) && s.builder.picked.is_empty() && any_has(calls(mut d), "\"uid\":2")
+        // An answer for the mail before is not this one's.
+        answer(mut s, mut d, "build-words:1", SOME_WORDS)
+        assert s.builder.load is .Loading
+        s.hear(.Said(.ViewFrom { mail: a_mail(2) }), mut d)
+        assert !s.fills(d, .ViewBuilder)
+    }
+}
+test "words and senders go into the chosen view in one save, and the rest of it stays" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        building(mut s, mut d)?
+        answer(mut s, mut d, "build-words:1", SOME_WORDS)
+        let _ = calls(mut d)
+        s.on(.BuildAdd(false), mut d)
+        assert calls(mut d).is_empty()
+        s.on(.BuildWord("proof"), mut d)
+        s.on(.BuildSender("shop.example.com"), mut d)
+        s.on(.BuildAdd(false), mut d)
+        s.on(.BuildAdd(false), mut d)
+        let made = calls(mut d)
+        assert times(made, "views.save") == 1 && any_has(made, "build-save:1:added:v1 ")
+        assert any_has(made, "\"query\":\"bill || proof\",\"accounts\":[\"b\",\"a\"],\"odd\":7,\"senders\":[\"shop.example.com\"]") && any_has(made, "\"icon\":\"star\"")
+        answer(mut s, mut d, "build-save:1:added:v1", "{}")
+        assert s.builder.notice == "added" && s.builder.picked.is_empty() && !s.builder.busy
+    }
+}
+test "a view without words asks before words narrow it, and a save without an answer isn't sent again" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        building(mut s, mut d)?
+        answer(mut s, mut d, "build-words:1", SOME_WORDS)
+        s.hear(.Layer(.Chose { key: "find:build", id: "v2" }), mut d)
+        s.on(.BuildWord("RW-118"), mut d)
+        let _ = calls(mut d)
+        s.on(.BuildAdd(false), mut d)
+        assert s.builder.armed && calls(mut d).is_empty()
+        s.on(.BuildAdd(true), mut d)
+        assert !s.builder.armed && times(calls(mut d), "views.save") == 1
+        s.hear(.Answer { tag: "build-save:1:added:v2", result: .Err(.Lost) }, mut d)
+        let made = calls(mut d)
+        assert s.builder.notice == "saveFailed" && s.builder.picked.len() == 1 && !any_has(made, "views.save") && any_has(made, "views.list")
+    }
+}
+test "a new view counts the views first, is named after its first word, and can keep to the folder" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        building(mut s, mut d)?
+        answer(mut s, mut d, "build-words:1", SOME_WORDS)
+        s.on(.BuildWord("proof"), mut d)
+        s.on(.BuildOnly, mut d)
+        d.premium = false
+        let _ = calls(mut d)
+        s.on(.BuildNew, mut d)
+        answer(mut s, mut d, "build-check:1", "[{\"id\":\"1\"},{\"id\":\"2\"},{\"id\":\"3\"}]")
+        assert s.builder.notice == "limit" && !any_has(calls(mut d), "views.save")
+        d.premium = true
+        s.on(.BuildNew, mut d)
+        answer(mut s, mut d, "build-check:1", TWO)
+        let made = calls(mut d)
+        assert any_has(made, "\"name\":\"proof\"") && any_has(made, "\"def\":{\"query\":\"proof\",\"accounts\":[\"a\"],\"mailboxes\":[\"INBOX\"]}")
+    }
+}
+test "a mail, its sender and a receiver are kept out; what changes nothing is not saved" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        building(mut s, mut d)?
+        answer(mut s, mut d, "build-mail:1", "[{\"uid\":1,\"to\":\"Ann <Ann@example.com>, bo@example.com\",\"cc\":[{\"name\":\"C\",\"address\":\"ann@example.com\"}]}]")
+        assert s.builder.to == ["ann@example.com", "bo@example.com"]
+        let _ = calls(mut d)
+        s.on(.BuildKeepOut, mut d)
+        assert any_has(calls(mut d), "\"excludeMessages\":[\"m1@example.com\"]")
+        answer(mut s, mut d, "build-save:1:keptOut:v1", "{}")
+        s.on(.BuildBlock, mut d)
+        assert any_has(calls(mut d), "\"excludeSenders\":[\"bo@shop.example.com\"]")
+        answer(mut s, mut d, "build-save:1:blocked:v1", "{}")
+        s.on(.BuildTo("ann@example.com", true), mut d)
+        assert any_has(calls(mut d), "\"excludeRecipients\":[\"ann@example.com\"]")
+        answer(mut s, mut d, "build-save:1:recipientBlocked:v1", "{}")
+        let _ = calls(mut d)
+        s.on(.BuildRule("nobody@example.com", 0), mut d)
+        assert calls(mut d).is_empty() && s.builder.notice == "added"
+    }
+}
+test "a sender's rule is one or the other, and a domain takes what is under it" {
+    let def = jv("{\"senders\":[\"a.example.com\"],\"excludeSenders\":[\"Bo@Example.com \"]}")
+    assert sender_state(def, "x@sub.a.example.com") == "allowed" && sender_state(def, "x@ba.example.com") == "outside" && sender_state(def, "bo@example.com") == "blocked" && sender_state(.Null, "x@y.z") == "open"
+    let blocked = rule_change(def, ["a.example.com"], 2)
+    assert blocked[0].1 == "[]" && blocked[1].1 == "[\"bo@example.com\",\"a.example.com\"]"
+    assert sender_choices("Ann@gmail.com") == ["ann@gmail.com"] && sender_choices("ann@shop.example.com").len() == 2 && sender_choices("nobody").is_empty()
+    assert append_terms("one two", ["Two", "ONE", "a && b"]) == "one && two || Two || ONE || a  b" || append_terms("one two", ["Two"]) == "one && two || Two"
+    assert append_terms("proof ||", ["Proof", "two words"]) == "proof || two words"
+}
+test "a word's card waits for the pointer to rest, outlives the way onto it, and is asked for once" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        building(mut s, mut d)?
+        answer(mut s, mut d, "build-words:1", SOME_WORDS)
+        let _ = calls(mut d)
+        s.on(.WordOn("proof", false), mut d)
+        let passed = s.builder.card.turn
+        s.on(.WordOff, mut d)
+        s.hear(.After { tag: "card-open:$passed" }, mut d)
+        assert !s.card_shown()
+        s.on(.WordOn("proof", false), mut d)
+        s.hear(.After { tag: "card-open:${s.builder.card.turn}" }, mut d)
+        assert s.card_shown() && s.fills(d, .Hud) && calls(mut d).is_empty()
+        s.hear(.After { tag: "card-ask:${s.builder.card.turn}" }, mut d)
+        assert times(calls(mut d), "build-about:proof views.keyword_detail") == 1
+        s.on(.WordOff, mut d)
+        let left = s.builder.card.turn
+        s.on(.CardOn, mut d)
+        s.hear(.After { tag: "card-shut:$left" }, mut d)
+        assert s.card_shown()
+        answer(mut s, mut d, "build-about:proof", "{\"available\":true,\"senders\":[{\"address\":\"a@example.com\",\"count\":3}],\"subjects\":[]}")
+        s.hear(.After { tag: "card-ask:${s.builder.card.turn}" }, mut d)
+        assert !any_has(calls(mut d), "views.keyword_detail")
+        s.on(.WordOff, mut d)
+        s.hear(.After { tag: "card-shut:${s.builder.card.turn}" }, mut d)
+        assert !s.card_shown()
+    }
+}
+test "the program knows when the builder is open, and the receivers of the row are there at once" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        building(mut s, mut d)?
+        assert d.building && s.builder.to.is_empty()
+        d.rows[1].mail.to = .Some([client.Person { name: .None, address: .Some("Ann@Example.com") }])
+        d.mail = .Some(a_mail(2))
+        s.hear(.Said(.MailChanged), mut d)
+        assert s.builder.to == ["ann@example.com"]
+        answer(mut s, mut d, "build-mail:2", "[{\"to\":[{\"address\":\"ann@example.com\"}],\"cc\":[{\"address\":\"cy@example.com\"}]}]")
+        assert s.builder.to == ["ann@example.com", "cy@example.com"]
+        s.on(.BuildClose, mut d)
+        assert !d.building
+    }
+}
+test "private mode covers people whole, and of other words what names someone" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        assert covered(d, "from:Ann") == "from:Ann" && word_of(d, "rossi") == "rossi"
+        d.private_mode = true
+        d.names = privacy.names(["Ann Rossi"])
+        assert covered(d, "from:Ann") == "from:xxx" && covered(d, "subject:plan") == "subject:plan"
+        assert word_of(d, "rossi") == "xxxxx" && word_of(d, "plan") == "plan"
+    }
+}

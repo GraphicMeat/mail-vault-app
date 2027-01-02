@@ -1,0 +1,318 @@
+/// What only the drawing needs between two frames: where things stand, what is on its way in or out, the cards of the sends.
+namespace compose
+
+pub struct Places {
+    /// The size a person gave the window.
+    pub size: Option<ui.Size> = .None
+    /// The pointer holds the corner, or the bar beside the original.
+    pub grip: bool = false
+    pub from: ui.Rect = ui.Rect.zero(), pub templates: ui.Rect = ui.Rect.zero(), pub remind: ui.Rect = ui.Rect.zero(), pub later: ui.Rect = ui.Rect.zero()
+    pub tone: ui.Rect = ui.Rect.zero(), pub link: ui.Rect = ui.Rect.zero()
+    pub lines: [ui.Rect; 3] = [ui.Rect.zero(), ui.Rect.zero(), ui.Rect.zero()]
+}
+fn inside(r: ui.Rect, x: f32, y: f32) -> bool { x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h }
+fn Places.line_at(p: Places, x: f32, y: f32) -> Option<Line> { for i in 0..3u64 { if inside(p.lines[i], x, y) { return .Some(LINES[i]) } }; .None }
+
+/// A window in the corner, as it is drawn until it is gone.
+pub struct Bubble { pub no: u64, pub part: motions.Part, pub title: str, pub to: str, pub note: str = "", pub ends: bool = false }
+/// A send as its card shows it.
+pub struct Card { pub key: str, pub no: u64, pub undo: bool = false, pub step: Step = .Waiting, pub subject: str, pub to: str, pub error: str = "", pub raw: bool = false, pub retry: bool = false, pub edit: bool = false, pub due: i64 = 0 }
+
+pub struct Motions {
+    pub window: motions.Part
+    shade: motions.Part
+    /// The window that is drawn; `last` if it is nowhere else any more.
+    no: u64 = 0
+    last: Option<Window> = .None
+    pub bubbles: Vec<Bubble> = []
+    pub cards: Vec<Card> = []
+    /// Keys of cards that are up.
+    up: Vec<str> = []
+    /// Cards whose details are open.
+    pub wide: Vec<u64> = []
+}
+fn motions_of() -> Motions { Motions { window: motions.part(motions.DIALOG), shade: motions.part(motions.BACKDROP) } }
+pub fn Motions.moving(m: Motions) -> bool { for b in m.bubbles { if b.part.moving() { return true } }; m.window.moving() || m.shade.moving() }
+/// Draws the window in front, or the one that is just leaving; false if there is none.
+fn State.any_window(s: State, mut v: ui.View<Msg>, d: frame.Desk) -> bool {
+    let m = s.shown
+    if s.front() is .Some(n) { s.window_over(mut v, d, s.windows[n]); return true }
+    if !m.window.there() { return false }
+    for w in s.windows { if w.no == m.no { s.window_over(mut v, d, w); return true } }
+    for w in s.away { if w.no == m.no { s.window_over(mut v, d, w); return true } }
+    if m.last is .Some(w) { s.window_over(mut v, d, w) }
+    true
+}
+
+fn rect_in<M>(scene: ui.Scene<M>, id: ui.Id) -> Option<ui.Rect> { if scene.slab.shown.find(id) is .Some(i) { .Some(scene.slab.shown.presented[i]) } else { .None } }
+
+pub fn State.settle_all<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) {
+    let now = motions.now(scene)
+    if s.front() is .Some(n) { s.shown.no = s.windows[n].no }
+    s.shown.shade.set(s.shown.window.is_open())
+    s.shown.window.settle(now)
+    s.shown.shade.settle(now)
+    if !s.shown.window.there() { s.shown.last = .None }
+    // A window of its own comes and goes as the system's windows do.
+    if d.stand == .One || (d.stand == .Main && s.inside()) {
+        motions.place(mut scene, window_id().child("card"), s.shown.window.pose())
+        motions.place(mut scene, ui.key("root").child("compose").child("ground"), s.shown.shade.pose())
+    }
+    if !s.shown.window.moving() && s.front() is .Some(_) {
+        if rect_in(scene, people_id().child("from").child("pick")) is .Some(r) { s.places.from = r }
+        if rect_in(scene, foot_id().child("row").child("templates")) is .Some(r) { s.places.templates = r }
+        if rect_in(scene, foot_id().child("row").child("remind")) is .Some(r) { s.places.remind = r }
+        if rect_in(scene, foot_id().child("row").child("later")) is .Some(r) { s.places.later = r }
+        let scroll = main_id().child("scroll")
+        if rect_in(scene, scroll.child("ai").child("tone")) is .Some(r) { s.places.tone = r }
+        if rect_in(scene, scroll.child("text").child("bar").child("link")) is .Some(r) { s.places.link = r }
+        for i in 0..3u64 { if rect_in(scene, line_id(LINES[i])) is .Some(r) { s.places.lines[i] = r } }
+    }
+    s.follow_bubbles(d)
+    for b in mut s.shown.bubbles { b.part.settle(now); motions.place(mut scene, bubble_id(b.no), b.part.pose()) }
+    s.shown.bubbles.retain(|b| b.part.there())
+}
+
+// ---- The corner ----
+
+fn bubble_id(no: u64) -> ui.Id { ui.key("root").child("compose").child("corner").child("list").child("bubble").index(no) }
+
+/// The title of a minimized window, as today: "Re: " and "Fwd: " once.
+fn Window.small_title(w: Window, d: frame.Desk) -> str {
+    let subject = if w.subject != "" { w.subject.clone() } else { text_at(w.mail, "subject") }
+    match w.mode {
+        .Reply | .ReplyAll => if subject.starts_with("Re:") { subject } else { d.words.tv("app.re", [("subject", .Text(subject))]) }
+        .Forward => if subject.starts_with("Fwd:") { subject } else { d.words.tv("app.fwd", [("subject", .Text(subject))]) }
+        .New => if subject != "" { subject } else { d.words.t("compose.newMessage") }
+    }
+}
+/// A To field without the comma at its end.
+fn people_text(to: str) -> str { let t = trim(to); while t.ends_with(",") || t.ends_with(";") || t.ends_with(" ") { t = t[0..t.len() - 1].clone() }; t }
+
+fn State.follow_bubbles(mut s: State, d: frame.Desk) {
+    let want: Vec<(u64, str, str, str, bool)> = []
+    for w in s.windows {
+        if !w.small { continue }
+        let to = people_text(if w.to != "" { w.to } else { text_at(w.mail, "from.address") })
+        want.push((w.no, w.small_title(d), to, "", false))
+    }
+    // A draft whose end isn't known: nothing is open for it any more, but the person is told.
+    for x in s.drafts {
+        let end = x.end ?? continue
+        if x.cleanup != .Pending && x.cleanup != .Unknown || s.window(x.no) is .Some(_) { continue }
+        let note = match end { .Sent => "compose.sentCleanupPending", .Scheduled => "compose.scheduledCleanupPending", .Discard => if x.cleanup == .Pending { "compose.draftCleanupPending" } else { "compose.draftCleanupUnknown" } }
+        let (title, to) = if x.words is .Some(w) { (w.subject.clone(), people_text(w.to)) } else { ("", "") }
+        want.push((x.no, if title != "" { title } else { d.words.t("compose.newMessage") }, to, d.words.t(note), true))
+    }
+    for b in mut s.shown.bubbles {
+        let still = false
+        for (no, _, _, _, _) in want { if no == b.no { still = true } }
+        if b.part.is_open() && !still { b.part.hide() }
+    }
+    for i in 0..want.len() {
+        let (no, title, to, note, ends) = want[i].clone()
+        let there = false
+        for j in 0..s.shown.bubbles.len() { if s.shown.bubbles[j].no == no { there = true; s.shown.bubbles[j].title = title.clone(); s.shown.bubbles[j].to = to.clone(); s.shown.bubbles[j].note = note.clone(); s.shown.bubbles[j].ends = ends; if !s.shown.bubbles[j].part.is_open() { s.shown.bubbles[j].part.show() } } }
+        if !there { let b = Bubble { no, part: motions.part(motions.BUBBLE), title, to, note, ends }; b.part.show(); s.shown.bubbles.push(move b) }
+    }
+}
+
+fn State.corner(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    if s.shown.bubbles.len() == 0 { return }
+    let c = d.c
+    let high = s.shown.bubbles.len().to_f32() * 52.0
+    let dock = s.dock_high(d)
+    let most = (d.size.h - 24.0 - dock - high - 40.0).max(0.0)
+    let lift = (s.places_lift(d) * d.size.h).min(most)
+    let place = v.style(ui.Style { overlay: true, blocks_input: false, pad: pad(0.0, 0.0, 24.0, 24.0 + dock + lift) })
+    v.col("corner", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .End, justify: .End, style: place }) { mut v =>
+        let wide = s.bubbles_wide(mut v, d)
+        v.col("list", ui.Box { w: looks.pt(wide), gap: 8.0 }) { mut v =>
+        for b in s.shown.bubbles {
+            let near = v.hover_within(bubble_id(b.no))
+            let style = v.style(ui.Style { bg: looks.paint(c.surface), hover_bg: looks.paint(c.hover), border_w: 1.0, border: looks.paint(c.strong), radius: looks.CORNER, pad: pad(4.0, 0.0, 13.0, 0.0) })
+            v.row_at("bubble", b.no, ui.Box { w: looks.pt(wide), h: looks.pt(if b.ends || b.to != "" { 49.0 } else { 46.0 }), gap: 8.0, align: .Center, style }) { mut v =>
+                v.row("grip", ui.Box { w: looks.pt(20.0), h: looks.pt(46.0), align: .Center, justify: .Center }) { mut v => looks.icon(mut v, "icon", looks.ICON_MORE_VERTICAL, 16.0, c.muted) }
+                v.describe_label(d.words.t("bubbles.move"))
+                v.describe_range((s.places_lift(d) * 100.0).round(), 0.0, 100.0, true, true)
+                let (held, size) = (s.places.grip, d.size.h)
+                v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Up)) { move e => match e.kind { .Down { .. } => .Send(.Grip2 { held: true }), .Move => if held { .Send(.Lift { by: ((23.0 - e.y) / size).to_f64() }) } else { .Pass }, .Up { .. } => .Send(.Grip2 { held: false }), _ => .Pass } }
+                v.on_key(.Up, ui.Mods {}, .Lift { by: 0.05 })
+                v.on_key(.Down, ui.Mods {}, .Lift { by: -0.05 })
+                let open: Msg = if b.ends { .CleanUp { no: b.no } } else { .Restore { no: b.no } }
+                tap(mut v, c, "open", trim("${d.veil(.Text, b.title)} ${if b.ends { b.note } else { d.veil(.Email, b.to) }}"), Plate { w: .Fill, h: looks.pt(46.0), gap: 8.0 }, move open) { mut v =>
+                    letter(mut v, c, "face", first_letter(b.to, "N"), 28.0, 12.0)
+                    v.col("words", ui.Box { w: .Fill }) { mut v =>
+                        controls.text_line(mut v, "title", d.veil(.Text, b.title), c.ink, 12.0, 16.0, looks.MEDIUM, .Fill)
+                        if b.ends || b.to != "" { controls.text_line(mut v, "to", if b.ends { b.note } else { d.veil(.Email, b.to) }, c.muted, 10.0, 15.0, looks.REGULAR, .Fill) }
+                    }
+                }
+                if b.ends { tap(mut v, c, "retry", d.words.t("common.retry"), Plate { corner: 4.0, hover: .Some(c.line), x: 2.0, y: 2.0 }, .CleanUp { no: b.no }) { mut v => controls.text_line(mut v, "label", d.words.t("common.retry"), c.ink, 12.0, 16.0, looks.REGULAR) } }
+                else {
+                    tap(mut v, c, "close", d.words.t("common.close"), Plate { corner: 4.0, hover: .Some(c.line), w: looks.pt(16.0), h: looks.pt(16.0), justify: .Center }, .CloseSmall { no: b.no }) { mut v => if near { looks.icon(mut v, "icon", looks.ICON_X, 12.0, c.muted) } }
+                    hint(mut v, d, "close", d.words.t("common.close"))
+                }
+            }
+        }
+        }
+    }
+}
+/// All are as wide as the widest, which is 280 at most.
+fn State.bubbles_wide(s: State, mut v: ui.View<Msg>, d: frame.Desk) -> f32 {
+    let most: f32 = 0.0
+    for b in s.shown.bubbles {
+        let title = v.measure_text(d.veil(.Text, b.title), ui.Font { face: looks.MEDIUM, explicit_face: true, size_pt: 12.0 })
+        let to = v.measure_text(if b.ends { b.note } else { d.veil(.Email, b.to) }, ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 10.0 })
+        most = most.max(title).max(to)
+    }
+    (most + 69.0 + 37.0).min(280.0)
+}
+/// How far up the corner was moved, of the window's height.
+fn State.places_lift(_s: State, d: frame.Desk) -> f32 { d.number("bubblesLift", 0.0).max(0.0).min(1.0).to_f32() }
+/// The cards of the sends stand under the corner. Those of other screens aren't counted: see README.
+fn State.dock_high(s: State, d: frame.Desk) -> f32 { let h: f32 = 0.0; for k in s.shown.up { if d.over.is_open(k) { h += if k == "compose:undo" { 66.0 } else { 74.0 } } }; h }
+
+// ---- Cards: the undo window and what is sent ----
+
+/// Why the daemon couldn't make the mail, in the app's words; "" for what has none.
+fn unmade(d: frame.Desk, error: str) -> str {
+    for (mark, key) in [("E_COMPOSE_BUILD:", "errors.composeBuildOutgoingMime"), ("E_COMPOSE_STAGE:", "errors.composeArchiveOutgoing")] {
+        if error.starts_with(mark) { return d.words.tv(key, [("error", .Text(trim(error[mark.len()..error.len()])))]) }
+    }
+    if error == "" { "" } else { d.words.t(error) }
+}
+/// Opens, renews and shuts the cards after the outbox moved. `layers` puts them in the one dock at the lower edge.
+fn State.follow_cards(mut s: State, mut d: frame.Desk) {
+    let cards: Vec<Card> = []
+    if s.outbox.undoable() is .Some(i) { let it = s.outbox.items[i]; cards.push(Card { key: "compose:undo", no: it.no, undo: true, subject: it.mail.subject.clone(), to: people_text(it.mail.to), due: it.due }) }
+    for it in s.outbox.items {
+        if it.step == .Waiting || it.step == .Undoing || it.step == .Over { continue }
+        let words = unmade(d, it.error)
+        let raw = it.error != "" && (words == "" || words == it.error)
+        cards.push(Card { key: "compose:out:${it.no}", no: it.no, step: it.step, subject: it.mail.subject.clone(), to: people_text(it.mail.to), error: if raw { it.error.clone() } else { words }, raw, retry: it.can_retry(), edit: it.can_edit() })
+    }
+    let up: Vec<str> = []
+    for k in cards {
+        up.push(k.key.clone())
+        if s.shown.up.contains(k.key) { continue }
+        d.toast(if k.undo { layers.Toast { key: k.key.clone(), kind: .Own, text: k.subject.clone(), note: k.to.clone(), side: .Center } }
+            else { layers.Toast { key: k.key.clone(), kind: .Own, text: k.subject.clone(), note: k.to.clone(), side: .Right, way: .Some(motions.TRAY) } })
+    }
+    for key in s.shown.up { if !up.contains(key) { d.shut(key); for old in s.shown.cards { if old.key == key { cards.push(old.clone()) } } } }
+    s.shown.up = move up
+    s.shown.cards = move cards
+}
+
+/// Inside a toast of ours.
+fn State.card(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: str) {
+    for k in s.shown.cards { if k.key == key { if k.undo { undo_card(mut v, d, k) } else { s.sent_card(mut v, d, k) }; return } }
+}
+fn countdown(d: frame.Desk, seconds: i64) -> str { if seconds >= 60 { "${seconds / 60}:${two(seconds % 60)}" } else { d.words.tv("common.secondCount", [("count", .Count(seconds))]) } }
+fn undo_card(mut v: ui.View<Msg>, d: frame.Desk, k: Card) {
+    let c = d.c
+    let small = ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 12.0 }
+    let to = if k.to != "" { trim(d.words.tv("undoSend.to", [("recipient", .Text(d.veil(.Email, k.to)))])) } else { "" }
+    let left = ((k.due - now_ms(d)) + 999).div_floor(1000)
+    let time = countdown(d, if left < 0 { 0 } else { left })
+    let sending = trim(d.words.t("undoSend.sendingIn"))
+    // The time goes under a long name.
+    let (to_w, time_w) = (v.measure_text(to, small), v.measure_text("$sending $time", small) + 8.0)
+    let wraps = to_w + time_w > 302.0
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER_CARD, pad: pad(21.0, 13.0, 21.0, 13.0) })
+    v.row("undo", ui.Box { min_w: 320.0, w: looks.pt(if wraps { 480.0 } else { (to_w + time_w + 178.0).max(320.0) }), gap: 12.0, align: .Center, style }) { mut v =>
+        disc(mut v, c, looks.ICON_MAIL, looks.mix(c.surface, c.ring, 20), c.accent)
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            if k.subject != "" { controls.text_line(mut v, "subject", d.veil(.Text, k.subject), c.ink, 12.0, 16.0, looks.MEDIUM, .Fill) }
+            if wraps { controls.text_line(mut v, "to", to, c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+            v.row("rest", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
+                controls.text_line(mut v, "sending", if wraps || to == "" { sending } else { "$to $sending" }, c.muted, 12.0, 16.0, looks.REGULAR)
+                controls.text_line(mut v, "left", time, c.ink, 12.0, 16.0, looks.SEMIBOLD_TAB)
+            }
+        }
+        tap(mut v, c, "go", d.words.t("undoSend.undo"), Plate { hover: .Some(c.hover), x: 12.0, h: looks.pt(36.0), gap: 6.0 }, .Undo { no: k.no }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_UNDO_2, 14.0, c.accent)
+            controls.text_line(mut v, "label", d.words.t("undoSend.undo"), c.accent, 14.0, 20.0, looks.MEDIUM)
+        }
+    }
+}
+fn disc(mut v: ui.View<Msg>, c: looks.Colors, icon: str, bg: u32, ink: u32) {
+    let _ = c
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(bg) })
+    v.row("disc", ui.Box { w: looks.pt(32.0), h: looks.pt(32.0), align: .Center, justify: .Center, style }) { mut v => looks.icon(mut v, "icon", icon, 14.0, ink) }
+}
+fn State.sent_card(s: State, mut v: ui.View<Msg>, d: frame.Desk, k: Card) {
+    let c = d.c
+    let unknown = k.step == .Unknown
+    let bad = unknown || k.step == .Failed
+    let style = v.style(ui.Style { bg: looks.paint(if bad { c.danger_tint } else { c.surface }), border_w: 1.0, border: looks.paint(if bad { looks.mix(c.danger_tint, c.danger, 40) } else { c.strong }), radius: looks.CORNER_CARD, pad: pad(17.0, 13.0, 17.0, 13.0) })
+    v.row("out", ui.Box { w: looks.pt(if bad { 420.0 } else { 320.0 }), gap: 12.0, style }) { mut v =>
+        if bad { disc(mut v, c, looks.ICON_ALERT_TRIANGLE, c.danger_tint, c.danger) }
+        else if k.step == .Sent { disc(mut v, c, looks.ICON_CHECK, c.success_tint, c.success) }
+        else {
+            let round = v.style(ui.Style { corners: .Circle, bg: looks.paint(looks.mix(c.surface, c.ring, 20)) })
+            v.row("disc", ui.Box { w: looks.pt(32.0), h: looks.pt(32.0), align: .Center, justify: .Center, style: round }) { mut v => controls.spinner(mut v, "icon", "", 14.0, c.accent, d.calm) }
+        }
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            controls.text_line(mut v, "subject", d.veil(.Text, if k.subject != "" { k.subject } else { d.words.t("compose.newMessage") }), c.ink, 12.0, 16.0, looks.MEDIUM, .Fill)
+            if k.to != "" { controls.text_line(mut v, "to", d.words.tv("outbox.toRecipient", [("recipient", .Text(d.veil(.Email, k.to)))]), c.muted, 10.0, 15.0, looks.REGULAR, .Fill) }
+            v.spacer("gap", .Fill, looks.pt(2.0))
+            if unknown { controls.text_block(mut v, "maybe", d.words.t("outbox.mayNotHaveSent"), c.danger, 11.0, 16.5, looks.MEDIUM) }
+            let text = if unknown { d.words.t("outbox.mayNotHaveSentDetail") } else if k.step == .Failed { if k.raw || k.error == "" { d.words.t("outbox.couldNotSend") } else { k.error.clone() } } else if k.step == .Sent { d.words.t("list.sent") } else { d.words.t("scheduled.row.sending") }
+            controls.text_block(mut v, "state", text, if bad { c.danger } else { c.muted }, 11.0, 16.5, looks.REGULAR)
+            if k.step == .Failed && k.raw {
+                let open = s.shown.wide.contains(k.no)
+                tap(mut v, c, "details", d.words.t("settings.accounts.technicalDetails"), Plate { gap: 4.0 }, .Details { no: k.no }) { mut v =>
+                    looks.icon(mut v, "icon", if open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 11.0, c.muted)
+                    controls.text_line(mut v, "label", d.words.t("settings.accounts.technicalDetails"), c.muted, 11.0, 16.5, looks.REGULAR)
+                }
+                if open { v.describe(ui.EXPANDED, ""); v.scroll("raw", ui.Box { max_h: 128.0 }) { mut v => controls.text_block(mut v, "text", k.error, c.muted, 11.0, 16.5, looks.REGULAR) } }
+            }
+        }
+        if !bad && k.edit { icon_tap(mut v, d, "cancel", looks.ICON_X, d.words.t("outbox.cancelSend"), d.words.t("outbox.cancelSendRestoreDraft"), 22.0, 14.0, false, .Edit { no: k.no }) }
+        if bad {
+            v.col("ways", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                if unknown { way(mut v, d, "look", looks.ICON_SEND, "outbox.checkSent", "outbox.checkSentTitle", true, .LookInSent { no: k.no }) }
+                if k.retry { way(mut v, d, "retry", looks.ICON_REFRESH_CW, "common.retry", if unknown { "outbox.retryUncertainTitle" } else { "outbox.retrySend" }, true, .Again { no: k.no }) }
+                if unknown { way(mut v, d, "forget", looks.ICON_X, "common.discard", "outbox.discardUncertainTitle", false, .Forget { no: k.no }) }
+                else if k.edit { way(mut v, d, "edit", looks.ICON_X, "outbox.edit", "outbox.dismissRestoreDraft", false, .Edit { no: k.no }) }
+            }
+        }
+    }
+}
+fn way(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, words: str, tip: str, strong: bool, move msg: Msg) {
+    let c = d.c
+    let rgb = if strong { c.accent } else { c.muted }
+    tap(mut v, c, key, d.words.t(words), Plate { hover: .Some(c.hover), corner: 6.0, x: 8.0, y: 4.0, gap: 4.0 }, move msg) { mut v => looks.icon(mut v, "icon", icon, 12.0, rgb); controls.text_line(mut v, "label", d.words.t(words), rgb, 12.0, 16.0, looks.MEDIUM) }
+    hint(mut v, d, key, d.words.t(tip))
+}
+
+// ---- What a dialog, a list or a toast of ours says ----
+
+fn State.did(mut s: State, move what: layers.Did, mut d: frame.Desk) {
+    let (key, id) = match move what { .Chose { key, id } => (key, id), .Closed { key } => (key, ""), .Nothing => return }
+    if !key.starts_with("compose:") { return }
+    let (part, no, _) = cut_tag(key[8..key.len()].clone())
+    match part {
+        "discard" => {
+            let n = s.window(no) ?? return
+            if id == "discard" { s.throw_away(n, mut d) } else if id == "keep" { s.keep(n, mut d) }
+        }
+        "attachment" => if id == "anyway" { s.send_anyway(no, mut d) } else if id == "other" { if s.window(no) is .Some(n) { s.in_window(n, .Attach, mut d) } }
+        "size" => if id == "anyway" { s.send_anyway(no, mut d) }
+        "scheduled" => if id == "" { s.folder.open = false; s.plan_off() }
+        "zone" => if id != "" { if no == 0 { s.plan_move(.Zone { id }, mut d) } else if s.window(no) is .Some(n) { s.in_window(n, .Zone { id }, mut d) } }
+        "ai" => if id == "yes" { s.ai_work(mut d) } else if s.ai.step == "ask" { s.ai.step = "" }
+        _ => {}
+    }
+}
+/// More in a dialog: what the AI would be given.
+fn State.dialog(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: str) {
+    if key == "compose:scheduled:0" { s.folder_body(mut v, d); return }
+    if key != "compose:ai:0" { return }
+    let c = d.c
+    let where_ = if s.ai.leaves { text_at(d.pref("aiSettings"), "endpointUrl") } else { d.words.t("ai.preview.destinationDevice") }
+    controls.text_block(mut v, "where", d.words.tv("ai.preview.destination", [("destination", .Text(where_))]), c.muted, 14.0, 20.0, looks.REGULAR)
+    if s.ai.leaves { controls.text_block(mut v, "leaves", d.words.t("ai.preview.leavesDevice"), c.warning, 12.0, 16.0, looks.REGULAR) }
+    let box = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: ui.Insets.all(12.0) })
+    v.scroll("text", ui.Box { max_h: 256.0, style: box }) { mut v => controls.text_block(mut v, "words", s.ai.prompt, c.ink, 12.0, 16.0, looks.REGULAR) }
+}

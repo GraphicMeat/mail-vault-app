@@ -1,0 +1,35 @@
+namespace compose
+
+test "days and minutes go there and back" {
+    for d in [-800_000i64, -1, 0, 1, 59, 60, 11016, 20454, 47481, 200_000] { let (y, m, day) = date_of(d); assert days_of(y, m, day) == d }
+    assert date_of(0) == (1970, 1, 1) && date_of(11016) == (2000, 2, 29)
+    assert utc_minute(1_790_812_800_000) == "2026-10-01T00:00" && utc_ms("2026-10-01T00:00") == 1_790_812_800_000
+    for bad in ["", "2026-13-01T00:00", "2026-02-29T00:00", "2026-01-01T24:00", "2026-01-01 T0:00"] { assert read_minute(bad) is .None }
+    assert days_in(2028, 2) == 29 && days_in(2026, 12) == 31
+}
+
+test "a zone with a change of the clock" {
+    // Vilnius in 2026: summer time from 29 March 01:00 UTC to 25 October 01:00 UTC.
+    let z = Zone { name: "Europe/Vilnius", first: 7200, at: [1_774_746_000, 1_792_890_000], offset: [10800, 7200], short: ["EEST", "EET"] }
+    assert z.moment("2026-07-01T08:00") == utc_ms("2026-07-01T05:00") && z.moment("2026-12-01T08:00") == utc_ms("2026-12-01T06:00")
+    assert z.clock(utc_ms("2026-07-01T05:00")) == "2026-07-01T08:00"
+    // The skipped hour, as today's: the moment after the change.
+    assert z.moment("2026-03-29T03:30") == utc_ms("2026-03-29T00:30") || z.moment("2026-03-29T03:30") == utc_ms("2026-03-29T01:30")
+    // 1 October 2026 is a Thursday.
+    let now = utc_ms("2026-10-01T22:30")
+    assert z.tomorrow(now) == "2026-10-03T08:00" && z.monday(now) == "2026-10-05T08:00"
+    assert offset_text(-12600) == "-03:30" && offset_text(7200) == "+02:00" && city("America/New_York") == "New York"
+}
+
+test "a zone file" {
+    // Version 1 with one change: from 1000 on an hour east.
+    let b: Vec<u8> = [84, 90, 105, 102, 0]
+    for _i in 0..15u64 { b.push(0) }
+    for n in [0u8, 0, 0, 1, 2, 8] { b.push(0); b.push(0); b.push(0); b.push(n) }
+    for x in [0u8, 0, 3, 232, 1, 0, 0, 0, 0, 0, 0, 0, 0, 14, 16, 0, 4, 85, 84, 67, 0, 67, 69, 84, 0] { b.push(x) }
+    let .Some(z) = Zone.read("X/Y", b) else { assert false; return }
+    assert z.offset_at(999) == 0 && z.offset_at(1000) == 3600 && z.short == ["CET"]
+    assert Zone.read("x", b.view_of()[0..50]) is .None && Zone.read("x", []) is .None
+}
+
+test "hours and minutes" { assert clamp_delay(0, 5, 5) == 5 && clamp_delay(2, 30, 1440) == 150 && clamp_delay(30, 0, 1440) == 1440 && clamp_delay(1, 0, 5) == 5 }

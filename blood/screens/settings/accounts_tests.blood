@@ -1,0 +1,142 @@
+/// The accounts pages: groups, order, aliases, the Sent folder, the password.
+namespace settings
+
+fn grouped() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let d = desk_of()?
+    d.accounts.push(frame.Account { id: "a3", email: "studio@example.com", name: "Studio" })
+    d.set(.Settings, "accountGroups", json("{\"a1\":\"Work\",\"a2\":\"Personal\",\"a3\":\"Work\"}"))
+    d.set(.Settings, "accountGroupList", json("[\"Work\",\"Personal\"]"))
+    let _ = d.take()
+    d
+}
+test "a renamed group keeps its accounts, color, icon and fold; a taken name is refused" {
+    provide { std.sys.Host } {
+        let d = grouped()?
+        d.set(.Settings, "accountGroupColors", json("{\"work\":\"#123456\"}"))
+        d.set(.Settings, "collapsedAccountGroups", json("{\"Work\":true}"))
+        assert rename_group(mut d, "Work", "personal") == "exists" && rename_group(mut d, "Work", " ") == "invalid" && rename_group(mut d, "Nobody", "New") == "invalid"
+        assert rename_group(mut d, "work", "Studio  two") == "ok"
+        assert d.pref("accountGroups").encode() == "{\"a1\":\"Studio two\",\"a2\":\"Personal\",\"a3\":\"Studio two\"}"
+        assert d.pref("accountGroupList").encode() == "[\"Studio two\",\"Personal\"]"
+        assert d.pref("accountGroupColors").encode() == "{\"studio two\":\"#123456\"}"
+        assert d.pref("collapsedAccountGroups").encode() == "{\"Studio two\":true}"
+    }
+}
+test "accounts are pulled within their group, and a group past another" {
+    provide { std.sys.Host } {
+        let d = grouped()?
+        let s = at("accounts", mut d)
+        s.on(.Drag { list: "accounts:Work", from: 0, by: 1, done: false }, mut d)
+        assert d.pref("accountOrder").is_null()
+        s.on(.Drag { list: "accounts:Work", from: 0, by: 1, done: true }, mut d)
+        assert d.pref("accountOrder").encode() == "[\"a3\",\"a1\",\"a2\"]"
+        s.on(.Drag { list: "account.groups", from: 1, by: -1, done: true }, mut d)
+        assert d.pref("accountOrder").encode() == "[\"a2\",\"a3\",\"a1\"]"
+    }
+}
+test "an account goes to another group by pulling it, or from the list" {
+    provide { std.sys.Host } {
+        let d = grouped()?
+        let s = at("accounts", mut d)
+        // The cards are by name: Personal, Work, none.
+        s.on(.Drag { list: "groups.member:a1", from: 1, by: -1, done: true }, mut d)
+        assert groups_shown(d)[0].members == ["a1", "a2"]
+        s.hear(.Layer(.Chose { key: "${MOVE_KEY}a1", id: "none" }), mut d)
+        assert d.pref("accountGroups").encode() == "{\"a2\":\"Personal\",\"a3\":\"Work\"}"
+        s.hear(.Layer(.Chose { key: "${MOVE_KEY}a1", id: "new" }), mut d)
+        s.on(.Change { id: "groups.draft", value: "Study" }, mut d)
+        s.on(.Press { id: "groups.create" }, mut d)
+        assert (d.pref("accountGroups").get("a1") ?? .Null).as_str() == .Some("Study") && !s.acc.groups.draft
+    }
+}
+test "only an emoji is an icon" { assert is_emoji("💼") && is_emoji("⭐") && !is_emoji("A") && !is_emoji("7") && !is_emoji(" ") }
+
+test "aliases: the lookup runs once, its lists are kept, and a refused address says why" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("accounts", mut d)
+        s.on(.Section { id: "aliases" }, mut d)
+        s.on(.Press { id: "alias.look" }, mut d)
+        let asked = calls(mut d).filter { one => one.starts_with("aliases.") }
+        assert asked == ["aliases.refresh {\"accountId\":\"a1\",\"loginEmail\":\"rowan@example.com\"}"]
+        s.hear(.Answer { tag: "alias.look:a1", result: .Ok("{\"aliases\":[{\"address\":\"hello@example.com\",\"name\":\"\",\"source\":\"detected\"}],\"dismissed\":[],\"providerStatus\":\"unsupported\",\"suggestions\":[{\"address\":\"desk@example.com\"}]}") }, mut d)
+        assert aliases_of(d, "a1").len() == 1 && s.account_page(d).text().contains("desk@example.com")
+        s.on(.Change { id: "alias.name:hello@example.com", value: "Front " }, mut d)
+        assert field_text(aliases_of(d, "a1")[0], "name") == "Front"
+        s.on(.Press { id: "alias.default:hello@example.com" }, mut d)
+        assert default_from(d, "a1") == "hello@example.com"
+        let _ = d.take()
+        s.on(.Change { id: "alias.new", value: "hello@example.com" }, mut d)
+        s.on(.Press { id: "alias.add" }, mut d)
+        assert calls(mut d).len() == 1
+        s.hear(.Answer { tag: "alias.add:a1", result: .Ok("{\"ok\":false,\"reason\":\"duplicate\"}") }, mut d)
+        assert s.acc.alias_error == "settings.accounts.aliases.error.duplicate" && s.acc.alias_new != ""
+        // The daemon took the default away with its address.
+        s.hear(.Answer { tag: "alias.drop:a1", result: .Ok("{\"ok\":true,\"aliases\":[],\"defaultFromCleared\":true}") }, mut d)
+        assert aliases_of(d, "a1").is_empty() && default_from(d, "a1") == ""
+    }
+}
+test "the Sent folder is saved once and is only shown as saved when the daemon took it" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("accounts", mut d)
+        s.on(.Section { id: "connection" }, mut d)
+        s.hear(.Answer { tag: "facts", result: .Ok("{\"accounts\":[{\"id\":\"a1\",\"authType\":\"password\",\"imapHost\":\"imap.example.com\",\"imapPort\":993,\"smtpHost\":\"smtp.example.com\",\"smtpPort\":465}]}") }, mut d)
+        assert s.account_page(d).text().contains("imap.example.com")
+        let _ = d.take()
+        s.on(.Press { id: "sent.save" }, mut d)
+        s.on(.Change { id: "account.sent", value: "Out" }, mut d)
+        s.on(.Press { id: "sent.save" }, mut d)
+        s.on(.Press { id: "sent.save" }, mut d)
+        assert calls(mut d) == ["accounts.save {\"patch\":{\"id\":\"a1\",\"fields\":{\"sentFolderOverride\":\"Out\"}}}"]
+        s.hear(.Answer { tag: "sent.save:a1", result: .Ok("{\"accepted\":[],\"skipped\":{\"a1\":\"x\"}}") }, mut d)
+        assert s.acc.fact("a1").sent == "" && s.acc.sent == .Some("Out")
+        s.on(.Press { id: "sent.save" }, mut d)
+        s.hear(.Answer { tag: "sent.save:a1", result: .Ok("{\"accepted\":[\"a1\"],\"skipped\":{}}") }, mut d)
+        assert s.acc.fact("a1").sent == "Out" && s.acc.sent is .None && s.acc.sent_note == "Out"
+    }
+}
+test "a new password goes from the system's field to the daemon and stays nowhere" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("accounts", mut d)
+        s.on(.Section { id: "connection" }, mut d)
+        s.on(.Press { id: "password.edit" }, mut d)
+        let _ = d.take()
+        s.hear(.Secret { slot: word_slot(), what: .Text("made-up") }, mut d)
+        s.hear(.Secret { slot: word_slot(), what: .Text("made-up") }, mut d)
+        assert calls(mut d) == ["accounts.save {\"patch\":{\"id\":\"a1\",\"fields\":{\"password\":\"made-up\"}}}"]
+        s.hear(.Answer { tag: "password:a1", result: .Err(.Lost) }, mut d)
+        assert s.acc.password_open && !s.acc.password_busy
+        s.hear(.Secret { slot: word_slot(), what: .Text("made-up") }, mut d)
+        s.hear(.Answer { tag: "password:a1", result: .Ok("{\"accepted\":[\"a1\"],\"skipped\":{}}") }, mut d)
+        assert !s.acc.password_open
+    }
+}
+test "the accounts' list is pulled wider, kept in whole points, and leaves the page its room" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.size = ui.Size { w: 1440.0, h: 900.0 }; d.mac = false
+        let s = at("accounts", mut d)
+        s.on(.PullList { by: 40.4, done: false }, mut d)
+        assert d.number("accountListWidth", 0.0) == 0.0 && s.list_wide(d, 852.0) == 300.4
+        s.on(.PullList { by: 40.4, done: true }, mut d)
+        assert d.number("accountListWidth", 0.0) == 300.0 && s.list_pull == 0.0
+        s.on(.PullList { by: -500.0, done: true }, mut d)
+        assert d.number("accountListWidth", 0.0) == 260.0
+        s.on(.PullList { by: 5000.0, done: true }, mut d)
+        assert d.number("accountListWidth", 0.0) == 591.0
+        d.mac = true
+        s.on(.PullList { by: 5000.0, done: true }, mut d)
+        assert d.number("accountListWidth", 0.0) == 601.0
+    }
+}
+test "private mode hides the sign of a group" {
+    provide { std.sys.Host } {
+        let d = grouped()?
+        d.set(.Settings, "accountGroupIcons", json("{\"work\":\"x\"}"))
+        assert group_icon(d, "Work") == "x"
+        d.private_mode = true
+        assert group_icon(d, "Work") == ""
+    }
+}

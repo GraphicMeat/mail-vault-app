@@ -1,0 +1,82 @@
+/// Pointing an account at another server: its dialog (ChangeServerModal.jsx).
+namespace start
+
+fn server_form(mut v: ui.View<Msg>, d: frame.Desk, x: Server) {
+    let c = d.c
+    // "Change server: " and the address, which is covered when names are.
+    let whole = d.words.tv("changeServer.titleWithEmail", [("email", .Text("\u{1}"))])
+    let title = whole.replace("\u{1}", "").replace("<0>", "").replace("</0>", "")
+    dialog(mut v, d, "server", Form { title, who: x.email.clone(), icon: looks.ICON_SERVER, icon_size: 18.0, icon_ink: .Some(c.ink), ground: .Some(c.surface), bare: true, held: x.busy || x.step == 2, gap: 12.0 }, .ServerClose) { mut v =>
+        match x.step {
+            1 => server_step(mut v, d, x)
+            2 => upload_step(mut v, d, x)
+            _ => domain_step(mut v, d, x)
+        }
+    }
+}
+fn bare_cancel(c: looks.Colors) -> Btn { plain(c, c.surface) }
+fn server_step(mut v: ui.View<Msg>, d: frame.Desk, x: Server) {
+    let c = d.c
+    let l = Line { tall: false, small: true, w: 225.0 }
+    if x.note != "" { hint(mut v, "note", if x.same { looks.ICON_ALERT_TRIANGLE } else { "" }, d.words.t(x.note), if x.same { c.warning } else { c.muted }) }
+    if x.jmap {
+        v.col("jmap", ui.Box { gap: 12.0 }) { mut v =>
+            if x.unsure != "" { confirm_host(mut v, d, x.unsure, x.email, x.confirmed) }
+            v.col("more", ui.Box { gap: 8.0 }) { mut v =>
+                fold(mut v, c, "advanced", d.words.t("account.jmapAdvanced"), x.open, .Advanced)
+                if x.open {
+                    input(mut v, c, "jmapUrl", d.words.t("account.jmapSessionUrl"), "https://jmap.example.com/.well-known/jmap", x.jmap_url, .JmapUrl, Line { tall: false })
+                    if !x.token { lower(mut v, "user", 4.0) { mut v => input(mut v, c, "jmapUser", d.words.t("account.jmapUsername"), x.email, x.jmap_user, .JmapUser, Line { tall: false }) } }
+                }
+            }
+        }
+    } else {
+        host_pair(mut v, c, "imap", (d.words.t("changeServer.imapHost"), d.words.t("changeServer.imapPort")), ("", ""), (x.imap_host.clone(), x.imap_port.clone()), (.ImapHost, .ImapPort), l)
+        host_pair(mut v, c, "smtp", (d.words.t("changeServer.smtpHost"), d.words.t("changeServer.smtpPort")), ("", ""), (x.smtp_host.clone(), x.smtp_port.clone()), (.SmtpHost, .SmtpPort), l)
+        v.col("security", ui.Box { gap: 4.0 }) { mut v =>
+            line(mut v, "name", d.words.t("changeServer.security"), c.muted, 12.0, 16.0)
+            select(mut v, c, "pick", d.words.t("changeServer.security"), securities(d)[x.security], 225.0, .Security)
+        }
+    }
+    secret(mut v, c, "password", d.words.t(if x.token { "account.jmapApiToken" } else { "changeServer.password" }), SECRET_SERVER, Line { tall: false, small: true })
+    if x.error != "" { hint(mut v, "error", looks.ICON_ALERT_TRIANGLE, x.error, c.danger); v.describe_live_polite() }
+    v.row("acts", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+        btn(mut v, c, "cancel", d.words.t("common.cancel"), Btn { off: x.busy, ..bare_cancel(c) }, .ServerClose)
+        btn(mut v, c, "save", if x.busy { d.words.tv("changeServer.verifyingLeg", [("leg", .Text(if x.jmap { "JMAP" } else { "IMAP" }))]) } else { d.words.t("changeServer.verifySave") }, Btn { busy: x.busy, off: !x.ready(), ..primary(c, c.surface, 38.0) }, .ServerSave)
+    }
+}
+/// The mail that is here and that a new server lacks.
+fn upload_step(mut v: ui.View<Msg>, d: frame.Desk, x: Server) {
+    let c = d.c
+    let total = [("localTotal", words.Var.Text("${x.total()}"))]
+    para(mut v, "ask", d.words.tv("changeServer.uploadEmailsNewServer", total), c.muted, 14.0, 20.0)
+    v.scroll("folders", ui.Box { h: .Hug, max_h: 160.0 }) { mut v =>
+        v.col("in", ui.Box {}) { mut v =>
+            for i in 0..x.folders.len() {
+                let (name, count) = x.folders[i].clone()
+                v.row("f$i", ui.Box { h: fixed(24.0), justify: .SpaceBetween, align: .Center }) { mut v =>
+                    line(mut v, "name", name, c.ink, 14.0, 20.0)
+                    line(mut v, "count", "$count", c.muted, 14.0, 20.0)
+                }
+            }
+        }
+    }
+    v.row("acts", ui.Box { gap: 8.0, justify: .End, pad: sides(0.0, 4.0, 0.0, 0.0) }) { mut v =>
+        btn(mut v, c, "skip", d.words.t("changeServer.skip"), bare_cancel(c), .ServerSkip)
+        btn(mut v, c, "restore", d.words.tv("restore.restoreCount", total), Btn { icon: looks.ICON_UPLOAD_CLOUD, ..primary(c, c.surface, 38.0) }, .ServerRestore)
+    }
+}
+/// What the domain's records say about the new server.
+fn domain_step(mut v: ui.View<Msg>, d: frame.Desk, x: Server) {
+    let c = d.c
+    v.col("said", ui.Box { gap: 6.0 }) { mut v =>
+        if x.checking {
+            v.row("checking", ui.Box { gap: 8.0, align: .Center }) { mut v => controls.spinner(mut v, "busy", "", 16.0, c.muted, d.calm); line(mut v, "text", d.words.t("changeServer.checkingDnsRecords"), c.muted, 14.0, 20.0) }
+        } else if x.check_failed { para(mut v, "failed", d.words.t("changeServer.couldnTCheckDnsRecords"), c.muted, 14.0, 20.0) }
+        else if x.warnings.is_empty() {
+            v.row("fine", ui.Box { gap: 8.0, align: .Center }) { mut v => looks.icon(mut v, "icon", looks.ICON_CHECK_CIRCLE_2, 16.0, c.success); line(mut v, "text", d.words.t("changeServer.dnsLooksGoodMxSpf"), c.success, 14.0, 20.0) }
+        } else { for i in 0..x.warnings.len() { hint(mut v, "w$i", looks.ICON_ALERT_TRIANGLE, x.warnings[i], c.warning) } }
+    }
+    v.describe_live_polite()
+    v.row("acts", ui.Box { justify: .End, pad: sides(0.0, 4.0, 0.0, 0.0) }) { mut v => btn(mut v, c, "done", d.words.t("common.done"), primary(c, c.surface, 36.0), .ServerClose) }
+}

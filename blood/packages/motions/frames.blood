@@ -1,0 +1,37 @@
+/// Where the package meets a window: the frame's time, a part's place, and the next frame.
+namespace motions
+
+/// The frame about to be drawn. Ask right before `draw`, with the scene it draws into.
+pub fn now<M>(scene: ui.Scene<M>) -> Now { Now { ns: scene.now_ns, reduced: !(scene.motion.pref is .Full) } }
+
+/// Draws the node `id` and all in it at `p`, beside where its layout puts it, so nothing around it moves.
+/// Call it right before `draw`, each time. Takes the place of the node's own opacity and scale.
+/// shortcut: `turn` is left out, as Blood 0.0.28 turns nodes on Android only. An icon that turns is drawn on a canvas with `Pt.rotate`.
+pub fn place<M>(mut scene: ui.Scene<M>, id: ui.Id, p: Pose) {
+    for (prop, x, rest) in [(ui.Prop.X, p.x, 0.0f32), (ui.Prop.Y, p.y, 0.0f32), (ui.Prop.Scale, p.scale, 1.0f32), (ui.Prop.Alpha, p.opacity, 1.0f32)] {
+        if x == rest { scene.motion.drop(id, prop) } else { scene.motion.animate(id, prop, motion.Pose { x, v: 0.0 }, x, scene.now_ns, .Snap) }
+    }
+}
+
+/// How high the node `id` was laid out in the last frame, for `Fold.settle`.
+pub fn height_of<M>(scene: ui.Scene<M>, id: ui.Id) -> Option<f32> {
+    if scene.slab.shown.find(id) is .Some(i) { .Some(scene.slab.shown.laid[i].h) } else { .None }
+}
+
+/// `body` in a fold. Its content's height is that of the node `key` / `in`.
+pub fn folded<M>(mut v: ui.View<M>, key: str, f: Fold, body: |mut ui.View<M>| -> ()) {
+    if !f.there() { return }
+    let clip = v.style(ui.Style { clip_children: f.moving(), opacity: f.opacity() })
+    v.col(key, ui.Box { h: f.height(), style: clip }) { mut v => v.col("in", ui.Box {}) { mut v => body(mut v) } }
+}
+
+/// The last thing in every `draw`: while `moving`, the window draws again at the screen's next frame; then it stops.
+/// With Reduce Motion Blood's springs don't run, so the program adds `r.sh.every("motions", motions.TICK, msg)` while `moving`.
+pub fn keep<M>(mut v: ui.View<M>, moving: bool) {
+    // A spring that is sent elsewhere in each frame never lands, and Blood draws at the screen's pace for it.
+    // Sent back to 0 it is there within two frames of a 60 Hz screen.
+    let to: f32 = if moving { 1.0 + (v.now_ns % 777_777_777).to_f32() / 1.0e9 } else { 0.0 }
+    let quick = motion.Spring { duration: 0.01, bounce: 0.0 }
+    let _ = v.spring("motions", to, motion.Token { enter: quick, exit: quick })
+}
+pub const TICK: std.time.Duration = std.time.millis(16)

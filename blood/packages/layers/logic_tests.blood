@@ -1,0 +1,324 @@
+/// Keys, focus and closing, as a person meets them: in a window without a screen, by the keyboard alone.
+namespace layers
+
+struct Shown { g: Gallery, w: ui.Scene<Say>, sh: ui.Window }
+fn draw_it(g: Gallery, mut v: ui.View<Say>) { g.draw(mut v) }
+fn on_it(mut g: Gallery, move m: Say, move cmds: ui.Cmds<Say>) -> ui.Cmds<Say> { g.on(move m, mut cmds, |move m| m); cmds }
+/// The window as `samples/layers` runs it, on this state.
+fn shown(state: str) -> Shown {
+    let w = ui.Scene.open<Say>(1024, 1440.0, 900.0)
+    w.prefer(.Instant)
+    let s = Shown { g: Gallery { state: state.clone() }, w: move w, sh: ui.Window.headless(.Light) }
+    s.frames()
+    s
+}
+fn Shown.frames(mut s: Shown) {
+    for _ in 0..3u64 {
+        s.w.now_ns += 400_000_000
+        // A program's `Runner` calls `settle` while the scene's two drawings are swapped.
+        s.swap()
+        s.g.over.settle(mut s.w)
+        s.swap()
+        s.w.invalidate()
+        let _ = s.w.step_with(s.g, mut s.sh, OurText {}, draw_it)
+    }
+}
+fn Shown.swap(mut s: Shown) {
+    let old = move s.w.slab.v
+    s.w.slab.v = move s.w.draft
+    s.w.draft = move old
+}
+/// One event, two frames, and what `after` asked for.
+fn Shown.input(mut s: Shown, ev: ui.Input) {
+    s.w.input_with(mut s.g, ev, draw_it, on_it)
+    s.frames()
+    s.w.input_with(mut s.g, .Tick { now_ns: s.w.now_ns + 1 }, draw_it, on_it)
+    s.frames()
+}
+/// Opens a state as its button in `samples/layers` does.
+fn Shown.open(mut s: Shown, name: str) {
+    let cmds = ui.Cmds.new<Say>()
+    s.g.show(name, mut cmds, |move m| m)
+    s.frames()
+    s.g.on(.Layer(.Home), mut cmds, |move m| m)
+    while cmds.pop() is .Some(e) { if e is .Focus { key } { s.input(.Focus { id: key }) } }
+}
+fn Shown.key(mut s: Shown, key: ui.KeyIn) { s.input(.Key { key }) }
+fn Shown.has(s: Shown, id: ui.Id) -> bool { s.w.slab.shown.find(id) is .Some(_) }
+fn Shown.last(s: Shown) -> str { if s.g.did.len() == 0 { "" } else { "${s.g.did[s.g.did.len() - 1]}" } }
+
+test "a menu opened from a button is walked, skips what is off, goes around, and gives the focus back" {
+    let s = shown("menu.button")
+    s.input(.Focus { id: s.g.face() })
+    s.key(.Enter)
+    assert s.g.over.is_open("menu")
+    s.key(.Down)
+    assert s.g.over.pops[0].cur == .Some(0)
+    s.key(.Down); s.key(.Down)
+    assert s.g.over.pops[0].cur == .Some(3)
+    s.key(.End); s.key(.Down)
+    assert s.g.over.pops[0].cur == .Some(0)
+    assert s.w.focused() == s.g.over.pops[0].row(0, 0)
+    s.key(.Enter)
+    assert !s.g.over.is_open("menu")
+    assert s.last() == "${Did.Chose { key: "menu", id: "archive" }}"
+    assert s.w.focused() == s.g.face()
+}
+
+test "a submenu opens with the arrow or Enter, and closes with the arrow back" {
+    let s = shown("menu.button")
+    s.input(.Activate { id: s.g.face() })
+    s.key(.End); s.key(.Up); s.key(.Right)
+    assert s.g.over.pops[0].path.len() == 1 && s.g.over.pops[0].cur == .Some(0)
+    assert s.w.focused() == s.g.over.pops[0].row(1, 0)
+    s.key(.Left)
+    assert s.g.over.pops[0].path.len() == 0 && s.g.over.pops[0].cur == .Some(5)
+    s.key(.Enter); s.key(.Down); s.key(.Space)
+    assert s.last() == "${Did.Chose { key: "menu", id: "blue" }}"
+}
+
+test "letters find an item: a word typed quickly, or the same letter again for the next" {
+    let s = shown("menu.button")
+    s.input(.Activate { id: s.g.face() })
+    s.input(.Commit { text: "d" })
+    assert s.g.over.pops[0].cur == .Some(6)
+    let p = Open { key: "k", name: "", at: .Point { x: 0.0, y: 0.0 }, kind: .Select, of: [Choice { id: "1", label: "Mail" }, Choice { id: "2", label: "Main" }, Choice { id: "3", label: "Notes" }], back: .None }
+    for (text, ns, want) in [("m", 1u64, 0u64), ("m", 2, 1), ("n", 5_000_000_000, 2), ("m", 9_000_000_000, 0), ("a", 9_100_000_000, 0), ("i", 9_200_000_000, 0), ("n", 9_300_000_000, 1)] {
+        p.letter(text, ns)
+        assert p.cur == .Some(want)
+    }
+}
+
+test "a press beside a menu closes it and goes no further; one on its ground doesn't" {
+    let s = shown("menu.button")
+    s.input(.Activate { id: s.g.face() })
+    let panel = s.w.rect_of(s.g.over.pops[0].panel(0)).get()?
+    assert panel.x == 200.0 && panel.y == 239.0
+    s.input(.Down { x: panel.x + 20.0, y: panel.y + 2.0 }); s.input(.Up { x: panel.x + 20.0, y: panel.y + 2.0 })
+    assert s.g.over.is_open("menu")
+    // On the button itself: it would open again if the press went through.
+    s.input(.Down { x: 210.0, y: 210.0 }); s.input(.Up { x: 210.0, y: 210.0 })
+    assert !s.g.over.is_open("menu")
+    assert s.last() == "${Did.Closed { key: "menu" }}"
+    assert s.w.focused() == s.g.face()
+}
+
+test "the pointer marks an item and opens its submenu, a click chooses" {
+    let s = shown("menu.button")
+    s.input(.Activate { id: s.g.face() })
+    let r = s.w.rect_of(s.g.over.pops[0].row(0, 5)).get()?
+    s.input(.Move { x: r.x + 30.0, y: r.y + 10.0 })
+    assert s.g.over.pops[0].path.len() == 1
+    let q = s.w.rect_of(s.g.over.pops[0].row(1, 1)).get()?
+    assert q.x >= r.x + r.w
+    s.input(.Move { x: q.x + 30.0, y: q.y + 10.0 })
+    assert s.g.over.pops[0].cur == .Some(1)
+    s.input(.Down { x: q.x + 30.0, y: q.y + 10.0 }); s.input(.Up { x: q.x + 30.0, y: q.y + 10.0 })
+    assert s.last() == "${Did.Chose { key: "menu", id: "blue" }}"
+    // One that is off can't be chosen.
+    s.input(.Activate { id: s.g.face() })
+    let off = s.w.rect_of(s.g.over.pops[0].row(0, 2)).get()?
+    s.input(.Down { x: off.x + 30.0, y: off.y + 10.0 }); s.input(.Up { x: off.x + 30.0, y: off.y + 10.0 })
+    assert s.g.over.is_open("menu")
+}
+
+test "a select opens on what is chosen and stops at its ends" {
+    let s = shown("select")
+    s.input(.Activate { id: s.g.face() })
+    assert s.g.over.pops[0].cur == .Some(1) && s.w.focused() == s.g.over.pops[0].row(0, 1)
+    s.key(.Down); s.key(.Down)
+    assert s.g.over.pops[0].cur == .Some(2)
+    s.key(.Enter)
+    assert s.last() == "${Did.Chose { key: "select", id: "c" }}"
+}
+
+test "a combo takes letters in its field, filters by label and note, and Enter takes the first" {
+    let s = shown("combo")
+    s.input(.Activate { id: s.g.face() })
+    assert s.w.focused() == s.g.over.pops[0].home()
+    s.input(.Commit { text: "flo" })
+    assert s.g.over.pops[0].filter == "flo" && s.g.over.pops[0].shown() == [5u64]
+    s.key(.Enter)
+    assert s.last() == "${Did.Chose { key: "combo", id: "Florence" }}"
+    assert s.w.focused() == s.g.face()
+    s.input(.Activate { id: s.g.face() })
+    s.input(.Commit { text: "zz" })
+    assert s.g.over.pops[0].shown().len() == 0
+    s.key(.Enter)
+    assert s.g.over.is_open("combo")
+    s.key(.Escape)
+    assert !s.g.over.is_open("combo")
+}
+
+test "the marked row is scrolled into sight" {
+    let s = shown("select.many")
+    s.input(.Resize { width: 1440.0, height: 760.0 })
+    s.input(.Activate { id: s.g.face() })
+    s.key(.End)
+    let p = s.w.rect_of(s.g.over.pops[0].panel(0)).get()?
+    let r = s.w.rect_of(s.g.over.pops[0].row(0, 11)).get()?
+    assert r.y >= p.y && r.y + r.h <= p.y + p.h
+}
+
+test "a dialog keeps Tab inside, and gives the focus back to what opened it" {
+    let s = shown("select")
+    s.input(.Focus { id: s.g.face() })
+    s.open("dialog.md")
+    assert s.w.focused() == s.g.over.boxes[0].dialog.home()
+    let seen: Vec<ui.Id> = []
+    for _ in 0..8u64 { s.key(.Tab); seen.push(s.w.focused()) }
+    for id in seen { assert !id.is_none() && id != s.g.face() }
+    // Around, both ways: the X, Cancel, Rename.
+    assert seen[0] != seen[1] && seen[3] == seen[0] && seen[4] == seen[1]
+    s.input(.Key { key: .Tab, mods: ui.Mods { shift: true } })
+    assert s.w.focused() == seen[seen.len() - 2]
+    s.key(.Escape)
+    assert !s.g.over.is_open("rename")
+    assert s.w.focused() == s.g.face()
+}
+
+test "a list in a dialog takes Escape first, then the dialog; the focus goes back step by step" {
+    let s = shown("select")
+    s.input(.Focus { id: s.g.face() })
+    s.input(.Activate { id: s.g.face() })
+    s.key(.Escape)
+    s.g.state = "dialog.menu"
+    let in_dialog = panel_id("rename").child("all").child("rest").child("face")
+    s.frames()
+    s.input(.Focus { id: s.g.face() })
+    s.input(.Activate { id: s.g.face() })
+    assert s.g.over.is_open("rename") && s.g.over.is_open("select")
+    s.key(.Escape)
+    assert s.g.over.is_open("rename") && !s.g.over.is_open("select")
+    assert s.w.focused() == controls.press_of(in_dialog)
+    s.key(.Escape)
+    assert !s.g.over.is_open("rename")
+    assert s.w.focused() == s.g.face()
+}
+
+test "a dialog that can't be dismissed stays; a question over it goes first" {
+    let s = shown("select")
+    s.open("dialog.fixed")
+    s.key(.Escape)
+    s.input(.Down { x: 20.0, y: 20.0 }); s.input(.Up { x: 20.0, y: 20.0 })
+    assert s.g.over.is_open("rename")
+    s.open("confirm.danger")
+    s.key(.Escape)
+    assert s.g.over.is_open("rename") && !s.g.over.is_open("ask")
+}
+
+test "a press on the ground closes a dialog, one inside it doesn't; a button says its name" {
+    let s = shown("dialog.md")
+    s.open("dialog.md")
+    s.w.now_ns += 1_000_000_000
+    s.input(.Down { x: 720.0, y: 400.0 }); s.input(.Up { x: 20.0, y: 20.0 })
+    assert s.g.over.is_open("rename")
+    let foot = panel_id("rename").child("all").child("rest").child("foot")
+    s.input(.Activate { id: controls.press_of(foot.child("button1")) })
+    assert s.last() == "${Did.Chose { key: "rename", id: "rename" }}" && s.g.over.is_open("rename")
+    s.input(.Activate { id: controls.press_of(foot.child("button0")) })
+    assert s.last() == "${Did.Closed { key: "rename" }}" && !s.g.over.is_open("rename")
+}
+
+test "alerts wait for each other, and Enter is OK" {
+    let s = shown("alert")
+    let cmds = ui.Cmds.new<Say>()
+    s.g.over.ask(alert("one", "One", "OK"), mut cmds, |move a| .Layer(a))
+    s.g.over.ask(alert("two", "Two", "OK"), mut cmds, |move a| .Layer(a))
+    s.frames()
+    s.input(.Focus { id: s.g.over.boxes[0].dialog.home() })
+    assert s.has(panel_id("one")) && !s.has(panel_id("two"))
+    s.key(.Enter)
+    assert !s.has(panel_id("one")) && s.has(panel_id("two"))
+    assert s.w.focused() == controls.press_of(panel_id("two").child("all").child("rest").child("foot").child("button0"))
+    s.key(.Enter)
+    assert !s.has(panel_id("two"))
+}
+
+test "a toast leaves the window beside it usable; its action and its X end it" {
+    let s = shown("select")
+    let cmds = ui.Cmds.new<Say>()
+    s.g.toast(undo("undo", .Center), mut cmds, |move m| m)
+    s.g.toast(tray(false), mut cmds, |move m| m)
+    s.frames()
+    assert s.w.pick(.Control, 210.0, 210.0) == s.w.control(s.g.face())
+    let low = s.w.rect_of(toast_id(undo("undo", .Center))).get()?
+    let high = s.w.rect_of(toast_id(tray(false))).get()?
+    assert high.y + high.h + 8.0 == low.y
+    s.input(.Activate { id: controls.press_of(toast_id(undo("undo", .Center)).child("shell").child("action")) })
+    assert s.last() == "${Did.Chose { key: "undo", id: "action" }}"
+    assert !s.g.over.is_open("undo")
+    s.input(.Activate { id: toast_id(tray(false)).child("shell").child("close") })
+    assert s.last() == "${Did.Closed { key: "tray" }}"
+}
+
+test "a toast that came again lives its own time" {
+    let o = Over {}
+    let cmds = ui.Cmds.new<Act>()
+    o.toast(Toast { key: "a", text: "One", life_ms: 5000 }, mut cmds, |move a| a)
+    o.toast(Toast { key: "a", text: "Two", life_ms: 5000 }, mut cmds, |move a| a)
+    assert o.ups.len() == 1
+    assert o.on(.Due { serial: 1 }, mut cmds, |move a| a) == .Nothing && o.is_open("a")
+    assert o.on(.Due { serial: 2 }, mut cmds, |move a| a) == .Closed { key: "a" } && !o.is_open("a")
+}
+
+test "a tooltip waits, the next one comes at once, and Escape sends it away until the pointer leaves" {
+    let s = shown("tip")
+    // Without `input`, which lets the time pass.
+    s.w.input_with(mut s.g, .Move { x: 420.0, y: 310.0 }, draw_it, on_it)
+    assert s.g.over.tips.len() == 1 && !s.g.over.tips[0].shown
+    s.w.input_with(mut s.g, .Move { x: 425.0, y: 310.0 }, draw_it, on_it)
+    let serial = s.g.over.serial
+    assert serial == 1
+    let cmds = ui.Cmds.new<Say>()
+    s.g.on(.Layer(.Due { serial }), mut cmds, |move m| m)
+    s.frames()
+    assert s.g.over.tips[0].shown && s.has(base("layers.tip"))
+    // It takes no clicks and covers nothing for them.
+    assert s.w.pick(.Control, 420.0, 310.0) == s.w.control(s.g.face())
+    let _ = s.g.over.on(.TipAt { id: ui.key("other"), text: "Other", by_keys: false }, mut cmds, |move a| .Layer(a))
+    assert s.g.over.tips[0].shown
+    let _ = s.g.over.on(.TipAt { id: s.g.face(), text: "Back", by_keys: false }, mut cmds, |move a| .Layer(a))
+    s.frames()
+    s.key(.Escape)
+    assert s.g.over.tips.len() == 0
+    s.input(.Move { x: 421.0, y: 311.0 })
+    assert s.g.over.tips.len() == 0
+    s.input(.Move { x: 20.0, y: 20.0 }); s.input(.Move { x: 420.0, y: 310.0 })
+    assert s.g.over.tips.len() == 1
+}
+
+test "a control whose list is open keeps its tooltip to itself" {
+    let s = shown("select")
+    s.open("select")
+    assert s.g.over.pops.len() == 1
+    let cmds = ui.Cmds.new<Say>()
+    for by_keys in [false, true] {
+        let _ = s.g.over.on(.TipAt { id: s.g.face(), text: "Tip", by_keys }, mut cmds, |move a| .Layer(a))
+        assert s.g.over.tips.len() == 0 && s.g.over.pops.len() == 1
+    }
+    // Something in the list may still have one.
+    let _ = s.g.over.on(.TipAt { id: ui.key("other"), text: "Other", by_keys: false }, mut cmds, |move a| .Layer(a))
+    assert s.g.over.tips.len() == 1
+}
+
+test "a right click opens the menu where the pointer is" {
+    let s = shown("")
+    s.input(.Move { x: 1000.0, y: 700.0 })
+    s.g.on(.Context { x: 1000.0, y: 700.0 }, mut ui.Cmds.new<Say>(), |move m| m)
+    s.frames()
+    let p = s.w.rect_of(s.g.over.pops[0].panel(0)).get()?
+    assert p.x == 1000.0 && p.y + p.h <= 892.0
+}
+
+test "a control with a tooltip is one Tab stop, and the tooltip comes with it" {
+    let s = shown("")
+    let first = ui.key("root").child("at").child("first")
+    s.key(.Tab)
+    for name in ["face", "dark"] {
+        s.key(.Tab)
+        s.frames()
+        let id = controls.press_of(first.child(name))
+        assert s.w.focused() == id && s.g.over.tips.len() == 1 && s.g.over.tips[0].id == id
+    }
+}

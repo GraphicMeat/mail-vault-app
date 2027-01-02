@@ -1,0 +1,446 @@
+/// The whole list with a made-up daemon that answers when it is told to: what the person sees when a call is refused or lost.
+namespace maillist
+
+fn page_desk() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let here = if std.sys.Fs.exists("../words/assets/words/en.json") catch { _ => false } { "../words/assets" } else if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }
+    let d = frame.desk(words.Words.load(here, .En, "en-GB")?)
+    d.size = ui.Size { w: 1440.0, h: 900.0 }
+    d.now = words.When { at: 1_799_056_800, offset: 0 }
+    d.connected = true
+    d.read_only = false
+    for id in ["a", "b"] {
+        d.accounts.push(frame.Account { id: id.clone(), email: "$id@example.com", name: id.clone() })
+        let listed = std.json.decode<client.Folders>("{\"mailboxes\":[{\"path\":\"INBOX\"},{\"path\":\"Old\"},{\"path\":\"Sent\",\"specialUse\":\"\\\\Sent\"},{\"path\":\"Trash\",\"specialUse\":\"\\\\Trash\"},{\"path\":\"Spam\",\"specialUse\":\"\\\\Junk\"}]}")?
+        let _ = d.folders.insert(id.clone(), move listed.mailboxes)
+    }
+    d
+}
+struct Hall {
+    d: frame.Desk
+    s: State = State {}
+    /// Asked and not answered yet, as (tag, method, params).
+    open: Vec<(str, str, str)> = []
+    /// Everything ever asked, by method.
+    asked: Vec<str> = []
+    toasts: Vec<str> = []
+    questions: Vec<str> = []
+    said: Vec<str> = []
+    timers: Vec<str> = []
+    /// Files the system was asked for a place for, and those written, with their length.
+    saves: Vec<str> = []
+    written: Vec<str> = []
+}
+fn Hall.gather(mut h: Hall) {
+    for o in move h.d.take() {
+        match move o {
+            .Call { tag, method, params, .. } => { h.asked.push(method.name().clone()); h.open.push((move tag, method.name().clone(), move params)) }
+            .Toast(t) => h.toasts.push("${t.key}|${t.text}|${t.action}")
+            .Ask(x) => h.questions.push("${x.key}|${x.title}")
+            .Say(x) => h.said.push("$x")
+            .PickSave { tag, name, .. } => h.saves.push("$tag|$name")
+            .WriteFile { path, bytes } => h.written.push("$path ${bytes.len()}")
+            .After { tag, .. } => h.timers.push(move tag)
+            _ => ()
+        }
+    }
+}
+fn Hall.hear(mut h: Hall, move x: frame.Heard) { h.s.hear(move x, mut h.d); h.gather() }
+fn Hall.on(mut h: Hall, move m: Msg) { h.s.on(move m, mut h.d); h.gather() }
+fn Hall.key(mut h: Hall, k: Key) { h.on(.Key(k)) }
+fn Hall.say(mut h: Hall, move x: frame.Say) { h.hear(.Said(move x)) }
+fn Hall.does(mut h: Hall, move deed: frame.Deed, uids: [u64]) { h.say(.Do { deed: move deed, mails: [frame.Key { account: "a", mailbox: "INBOX", uid: u } for u in uids] }) }
+fn Hall.yes(mut h: Hall) { h.hear(.Layer(.Chose { key: "list:ask", id: "confirm" })) }
+/// Answers the oldest open question of this method. False when none is open.
+fn Hall.tell(mut h: Hall, method: str, move with: Result<str, client.CallError>) -> bool {
+    for i in 0..h.open.len() {
+        if h.open[i].1 != method { continue }
+        let tag = h.open[i].0.clone()
+        let _ = h.open.remove(i) catch { _ => { return false } }
+        h.hear(.Answer { tag, result: move with })
+        return true
+    }
+    false
+}
+fn Hall.count(h: Hall, method: str) -> u64 { let n: u64 = 0; for m in h.asked { if m == method { n += 1 } }; n }
+fn Hall.toast(h: Hall, part: str) -> bool { for t in h.toasts { if t.contains(part) { return true } }; false }
+/// The rows as "a1 b4*", a star for unread.
+fn Hall.rows(h: Hall) -> str {
+    let out: Vec<str> = []
+    for r in h.d.rows { out.push("${r.key.account}${r.key.uid}${if r.unread() { "*" } else { "" }}") }
+    std.text.join(out, " ")
+}
+/// Two inboxes, read whole: a has 1 to 3 (3 is read), b has 4.
+fn hall() -> Hall needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let h = Hall { d: page_desk()? }
+    h.hear(.Fresh)
+    h.read_inboxes("${row_text(1, 1, "")},${row_text(2, 2, "")},${row_text(3, 3, "\"\\\\Seen\"")}", 3)
+    h
+}
+fn Hall.read_inboxes(mut h: Hall, rows: str, count: u64) {
+    let _ = h.tell("load_email_cache_partial", .Ok(page_text(rows, count, count)))
+    let _ = h.tell("load_email_cache_partial", .Ok(page_text(row_text(4, 4, ""), 1, 1)))
+}
+
+test "mail of two inboxes is on the desk, and a mail is open, stepped and closed" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert h.rows() == "b4* a3 a2* a1*"
+        h.key(.Next)
+        assert h.d.mail == .Some(frame.Key { account: "b", mailbox: "INBOX", uid: 4 })
+        h.say(.Step { by: 1 })
+        assert h.d.mail == .Some(frame.Key { account: "a", mailbox: "INBOX", uid: 3 })
+        h.say(.Step { by: -1 })
+        h.say(.Step { by: -1 })
+        assert h.d.mail == .Some(frame.Key { account: "b", mailbox: "INBOX", uid: 4 })
+        h.key(.Escape)
+        assert h.d.mail is .None
+        h.on(.Lead { key: "g" })
+        h.key(.Sent)
+        assert h.d.place == .Folder { account: "a", mailbox: "Sent" }
+    }
+}
+test "ticking: one, a range with Shift, all and none, and the desk knows" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.on(.Tick { line: 0 })
+        h.on(.Shift { line: 2 })
+        assert h.d.picked.len() == 3 && h.s.picking
+        h.key(.All)
+        assert h.d.picked.len() == 4 && h.s.all_ticked()
+        h.key(.None)
+        assert h.d.picked.is_empty() && !h.s.picking
+        // In the select mode a press ticks and opens nothing.
+        h.on(.Select)
+        h.on(.Press { line: 1 })
+        assert h.d.picked.len() == 1 && h.d.mail is .None
+    }
+}
+test "a flag shows at once; one the server won't take yet stays owed, is told once and goes out again" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Read { on: true }, [1])
+        assert h.rows() == "b4* a3 a2* a1"
+        assert h.toast("list:undo|")
+        assert h.tell("op_journal_queue", .Ok("7")) && h.tell("credentials.get", .Ok(KEYS))
+        assert h.tell("imap_set_flags", .Err(.Refused { code: 1, message: "errors.flagNotConfirmed" }))
+        assert h.rows() == "b4* a3 a2* a1" && h.toast("list:error|")
+        h.toasts = []
+        h.hear(.After { tag: "deeds" })
+        let _ = h.tell("credentials.get", .Ok(KEYS))
+        assert h.count("imap_set_flags") == 2 && h.count("op_journal_queue") == 1
+        assert h.tell("imap_set_flags", .Ok("{\"success\":true}"))
+        assert h.count("op_journal_clear") == 1 && h.toasts.is_empty() && h.rows() == "b4* a3 a2* a1"
+    }
+}
+test "a flag asked for without a connection is taken back and told" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Read { on: true }, [1])
+        assert h.tell("op_journal_queue", .Err(.Unavailable { why: .Closed }))
+        assert h.rows() == "b4* a3 a2* a1*" && h.toast("list:error|")
+    }
+}
+test "a delete asks, hides, and comes back with words when the daemon refuses it" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.say(.OpenMail { key: frame.Key { account: "a", mailbox: "INBOX", uid: 2 } })
+        h.does(.Delete, [2])
+        assert h.questions.len() == 1 && h.count("delete_queue.submit") == 0 && h.rows() == "b4* a3 a2* a1*"
+        h.yes()
+        assert h.count("delete_queue.submit") == 1 && h.rows() == "b4* a3 a1*" && h.d.mail is .None
+        assert !h.toast("list:undo|")
+        assert h.tell("delete_queue.submit", .Err(.Refused { code: 1, message: "errors.daemonUnavailable" }))
+        assert h.rows() == "b4* a3 a2* a1*" && h.toast("list:error|")
+    }
+}
+test "a delete whose answer is lost is shown, not told as done, and not sent again" {
+    provide { std.sys.Host } {
+        for late in [true, false] {
+            let h = hall()?
+            h.does(.Delete, [2])
+            h.yes()
+            assert h.tell("delete_queue.submit", .Err(if late { .TimedOut { secs: 30 } } else { .Lost }))
+            assert h.rows() == "b4* a3 a2* a1*" && h.toast("list:error|") && !h.toast("list:undo|")
+            h.hear(.After { tag: "deeds" })
+            h.hear(.Gone)
+            h.hear(.Fresh)
+            // Pressed again while nobody knows.
+            h.does(.Delete, [2])
+            h.yes()
+            assert h.count("delete_queue.submit") == 1
+        }
+    }
+}
+test "a move leaves the row until the server has done it, and a lost one is asked about" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Move { account: "a", mailbox: "Old" }, [1])
+        assert h.tell("op_journal_queue", .Ok("7")) && h.tell("credentials.get", .Ok(KEYS))
+        assert h.rows() == "b4* a3 a2* a1*"
+        assert h.tell("imap_move_emails", .Err(.Lost))
+        assert h.rows() == "b4* a3 a2* a1*" && !h.toast("list:undo|")
+        h.hear(.After { tag: "deeds" })
+        if h.count("credentials.get") > 1 { let _ = h.tell("credentials.get", .Ok(KEYS)) }
+        assert h.count("imap_move_emails") == 1 && h.count("imap_fetch_headers_by_uids") == 1
+    }
+}
+test "a move to another account is refused with words, and nothing goes out" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Move { account: "b", mailbox: "Old" }, [1])
+        assert h.count("op_journal_queue") == 0 && h.toast("list:error|")
+    }
+}
+test "while only reading nothing changes, whoever asks" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.read_only = true
+        for deed in [frame.Deed.Delete, frame.Deed.Archive, frame.Deed.Read { on: true }, frame.Deed.DeleteEverywhere, frame.Deed.Spam] { h.does(deed.clone(), [1]) }
+        h.key(.Next)
+        h.key(.Star)
+        assert h.questions.is_empty() && h.rows() == "b4* a3 a2* a1*"
+        for m in h.asked { assert !among(["vault_apply_flags", "op_journal_queue", "delete_queue.submit", "bulk.start", "credentials.get"], m) }
+        assert h.toast("list:error|")
+    }
+}
+test "delete everywhere hides its rows; they come back when the run fails" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.DeleteEverywhere, [1, 2])
+        h.yes()
+        assert h.rows() == "b4* a3" && h.count("bulk.start") == 1
+        assert h.tell("bulk.start", .Err(.Refused { code: 1, message: "errors.operationRunning" }))
+        assert h.toast("list:error|")
+        // The folders were asked again after it: what they still hold shows.
+        while h.tell("load_email_cache_partial", .Ok(page_text("${row_text(1, 1, "")},${row_text(2, 2, "")},${row_text(3, 3, "\"\\\\Seen\"")}", 3, 3))) {}
+        assert h.rows().contains("a1*") && h.rows().contains("a2*")
+    }
+}
+test "a run that only copies leaves the rows" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.on(.Tick { line: 2 })
+        h.say(.BulkOperations)
+        assert h.s.draft.open && h.s.draft.page == "bulk"
+        // Not paid for: nothing happens.
+        h.on(.Draft(.Bulk { kind: "archive_and_delete" }))
+        assert h.count("bulk.start") == 0 && h.questions.is_empty()
+        h.on(.Draft(.Bulk { kind: "archive" }))
+        assert h.count("bulk.start") == 1 && h.rows() == "b4* a3 a2* a1*"
+    }
+}
+test "the steps that delete for good ask, and need what they name" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.premium = true
+        h.on(.Tick { line: 2 })
+        h.say(.BulkOperations)
+        for b in h.s.bulk_steps(h.d) { assert b.off == (b.kind == "archive_backup_delete") }
+        h.on(.Draft(.Bulk { kind: "delete_everywhere" }))
+        assert h.questions.len() == 1 && h.count("bulk.start") == 0
+        h.hear(.Layer(.Chose { key: "list:ask", id: "cancel" }))
+        assert h.count("bulk.start") == 0 && h.rows() == "b4* a3 a2* a1*"
+    }
+}
+test "the undo of a flag is a flag of its own, and is pressed once" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Star { on: true }, [1])
+        h.hear(.Layer(.Chose { key: "list:undo", id: "" }))
+        h.hear(.Layer(.Chose { key: "list:undo", id: "" }))
+        h.key(.Undo)
+        assert h.count("vault_apply_flags") <= 2 && !h.d.rows[3].starred()
+        for _ in 0..8 { let _ = h.tell("op_journal_queue", .Ok("7")); let _ = h.tell("credentials.get", .Ok(KEYS)); let _ = h.tell("imap_set_flags", .Ok("{\"success\":true}")); let _ = h.tell("vault_apply_flags", .Ok("{}")) }
+        assert h.count("vault_apply_flags") == 2 && h.count("imap_set_flags") == 2
+    }
+}
+test "news is asked for by one loop, whose older answers count for nothing" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert h.count("sync.events") == 1
+        h.hear(.Fresh)
+        assert h.count("sync.events") == 2
+        h.timers = []
+        // The one of the old connection fails now: no second loop.
+        assert h.tell("sync.events", .Err(.Lost))
+        assert h.timers.is_empty() && h.count("sync.events") == 2
+        // Nothing new: not at once again.
+        assert h.tell("sync.events", .Ok("{\"gen\":4,\"changes\":[]}"))
+        assert h.count("sync.events") == 2 && h.timers.contains("sync:2")
+        h.hear(.After { tag: "sync:2" })
+        let before = h.count("load_email_cache_partial")
+        assert h.tell("sync.events", .Ok("{\"gen\":5,\"changes\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\"}]}"))
+        assert h.count("load_email_cache_partial") == before + 1 && h.count("sync.events") == 4
+    }
+}
+test "the account of the row under the pointer is told, if the person wants it, and forgotten with the place" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert !lights(h.d)
+        h.d.prefs.insert("mailvault-settings/accountRowMarks", std.json.Value.parse("{\"sidebar\":true}")?)
+        assert lights(h.d)
+        h.on(.Point { account: "a", on: true })
+        h.on(.Point { account: "b", on: true })
+        // The row of before says late that the pointer left it.
+        h.on(.Point { account: "a", on: false })
+        assert h.d.pointed == "b"
+        h.on(.Point { account: "b", on: false })
+        assert h.d.pointed == ""
+        h.on(.Point { account: "b", on: true })
+        h.d.prefs.insert("mailvault-settings/accountRowMarks", std.json.Value.parse("{\"sidebar\":false}")?)
+        h.hear(.Said(.SettingsChanged))
+        assert h.d.pointed == ""
+        h.on(.Point { account: "b", on: true })
+        h.hear(.Said(.PlaceChanged))
+        assert h.d.pointed == ""
+    }
+}
+test "the notices of new mail go to the program" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.orders = []
+        h.s.synced(.Ok("{\"gen\":5,\"changes\":[],\"notifications\":[{\"id\":\"n\"}]}"), mut h.d)
+        let told = [notice.clone() for o in h.d.orders if o is .Arrived { notice }]
+        assert told == ["{\"id\":\"n\"}"]
+    }
+}
+test "an unread filter keeps what was read under it until it is set anew" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.on(.Filters)
+        h.on(.Draft(.Unread))
+        h.on(.Draft(.Apply))
+        assert h.rows() == "b4* a2* a1*"
+        h.does(.Read { on: true }, [2])
+        assert h.rows() == "b4* a2 a1*"
+        h.on(.Chip { id: "unread" })
+        assert h.rows() == "b4* a3 a2 a1*"
+    }
+}
+test "mail is ticked by year, by the last days and between two days" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        // 2027-01-04 is now; the mail is of 1 to 4 December.
+        h.on(.ByDate(.Year(2026)))
+        assert h.s.years(h.d) == [(2026, 4)] && h.s.pending(h.d).len() == 4
+        h.on(.ByDate(.Mode(.Recent)))
+        h.on(.ByDate(.Recent(4)))
+        assert h.s.pending(h.d).len() == 4
+        h.on(.ByDate(.Recent(0)))
+        assert h.s.pending(h.d).is_empty()
+        h.on(.ByDate(.Mode(.Range)))
+        h.on(.ByDate(.From { text: "2026-12-02" }))
+        h.on(.ByDate(.To { text: "2026-12-03" }))
+        h.on(.ByDate(.Apply))
+        assert h.d.picked.len() == 2
+        // Added to what is ticked, or instead of it.
+        h.on(.ByDate(.Mode(.Range)))
+        h.on(.ByDate(.From { text: "2026-12-04" }))
+        h.on(.ByDate(.Add(false)))
+        h.on(.ByDate(.Apply))
+        assert h.d.picked.len() == 1 && h.d.picked[0].uid == 4
+    }
+}
+test "the rail gives each month its room and finds it again" {
+    let months = [Month { month: 24323, first: 0, rows: 90 }, Month { month: 24322, first: 90, rows: 9 }, Month { month: 24311, first: 99, rows: 1 }]
+    let marks = rail_marks(months, 600.0)
+    assert marks[0].at == 0.0 && marks[0].year == 2026 && marks[1].year == 0
+    assert rail_month(months, 0.5) == .Some(0) && rail_month(months, 0.95) == .Some(1) && rail_month(months, 1.0) == .Some(2)
+    assert rail_month([], 0.5) is .None
+}
+test "a reminder stands over the inbox, is announced once, opens the sent mail and comes back when its end is lost" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let list = "[{\"id\":\"p\",\"accountId\":\"a\",\"subject\":\"Offer\",\"recipients\":\"bo@example.com\",\"sentAt\":1798000000000,\"remindAt\":1799000000000,\"state\":\"due\",\"sentMailbox\":\"Sent\",\"sentUid\":9,\"seen\":false,\"announced\":false},{\"id\":\"q\",\"accountId\":\"a\",\"remindAt\":1,\"state\":\"waiting\"}]"
+        assert h.tell("follow_up.list", .Ok(list))
+        assert h.s.pinned(h.d).len() == 1 && h.count("follow_up.mark_announced") == 1 && h.rows() == "b4* a3 a2* a1*"
+        h.on(.Pin { id: "p" })
+        assert h.d.mail == .Some(frame.Key { account: "a", mailbox: "Sent", uid: 9 }) && h.count("follow_up.mark_seen") == 1
+        h.on(.Unpin { id: "p" })
+        h.on(.Unpin { id: "p" })
+        assert h.s.pinned(h.d).is_empty() && h.count("follow_up.dismiss") == 1
+        assert h.tell("follow_up.dismiss", .Err(.Lost))
+        assert h.s.pinned(h.d).len() == 1 && h.toast("list:error|") && h.count("follow_up.list") == 2
+        assert h.tell("follow_up.list", .Ok("[]"))
+        assert h.s.pinned(h.d).is_empty() && h.count("follow_up.mark_announced") == 1
+        h.s.on(.Press { line: 0 }, mut h.d)
+    }
+}
+
+test "the next mail is the next by date, out of a conversation too" {
+    provide { std.sys.Host } {
+        // 1 to 3 are one conversation: its first line stands for 3, which stands again below it.
+        let h = hall()?
+        h.hear(.Fresh)
+        let in_it = ",\"references\":\"<m1@example.com>\"}"
+        h.read_inboxes("${row_text(1, 1, "")},${row_text(2, 2, "").replace("[]}", "[]$in_it")},${row_text(3, 3, "").replace("[]}", "[]$in_it")}", 3)
+        let seen: Vec<u64> = []
+        for _ in 0..5 { h.key(.Next); if h.d.mail is .Some(k) { seen.push(k.uid) } }
+        assert seen == [4, 3, 2, 1, 1]
+        h.key(.Before)
+        assert h.d.mail == .Some(frame.Key { account: "a", mailbox: "INBOX", uid: 2 })
+    }
+}
+test "a mail that was moved away while it was open is closed" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.say(.OpenMail { key: frame.Key { account: "a", mailbox: "INBOX", uid: 1 } })
+        h.does(.Move { account: "a", mailbox: "Old" }, [1])
+        assert h.d.mail is .Some(_)
+        assert h.tell("op_journal_queue", .Ok("7")) && h.tell("credentials.get", .Ok(KEYS))
+        assert h.tell("imap_move_emails", .Ok("{\"moved\":1,\"uidMapping\":{\"1\":9}}"))
+        assert h.rows() == "b4* a3 a2*" && h.d.mail is .None
+    }
+}
+test "after a delete the mail opens that the person chose: a side, unread, the same account" {
+    provide { std.sys.Host } {
+        // b4 unread, a3 read, a2 and a1 unread, in this order.
+        for (how, same, open, then) in [("none", false, 2u64, ""), ("next", false, 2, "a1"), ("previous", false, 2, "a3"), ("previousUnread", false, 2, "b4"), ("previousUnread", true, 2, "a1"), ("next", false, 1, "a2")] {
+            let h = hall()?
+            let _ = h.d.prefs.insert("mailvault-settings/afterDeleteSelect", .Str(how.clone()))
+            let _ = h.d.prefs.insert("mailvault-settings/afterDeleteSameAccount", .Bool(same))
+            h.say(.OpenMail { key: frame.Key { account: "a", mailbox: "INBOX", uid: open } })
+            h.does(.Delete, [open])
+            h.yes()
+            let now = if h.d.mail is .Some(k) { "${k.account}${k.uid}" } else { "" }
+            assert now == then
+        }
+    }
+}
+test "a mail that was open for a while turns read without an undo; a copy in the vault is told to the reader" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Seen, [1])
+        assert h.rows() == "b4* a3 a2* a1" && h.count("op_journal_queue") == 1 && !h.toast("list:undo|")
+        h.does(.Archive, [1])
+        for _ in 0..4 { let _ = h.tell("credentials.get", .Ok(KEYS)) }
+        assert h.d.rows[3].mail.stored != .Some(true)
+        h.s.load.book.stored(["a:INBOX:1"], true)
+        h.s.remake(mut h.d)
+        assert h.d.rows[3].mail.stored == .Some(true)
+    }
+}
+test "what was ticked and moved away is ticked no more" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.say(.Pick { mails: [frame.Key { account: "a", mailbox: "INBOX", uid: 1 }] })
+        assert h.d.picked.len() == 1
+        h.does(.Move { account: "a", mailbox: "Old" }, [1])
+        assert h.tell("op_journal_queue", .Ok("7")) && h.tell("credentials.get", .Ok(KEYS))
+        assert h.tell("imap_move_emails", .Ok("{\"moved\":1,\"uidMapping\":{\"1\":9}}"))
+        assert h.d.picked.is_empty() && h.s.ticked.is_empty() && !h.s.picking
+    }
+}
+test "a draft written here opens where it is written, one of the server's and any while reading only as a mail" {
+    provide { std.sys.Host } {
+        for (flag, only, writes) in [("draft", false, true), ("\\\\Draft", false, false), ("draft", true, false)] {
+            let h = Hall { d: page_desk()? }
+            h.hear(.Fresh)
+            h.read_inboxes(row_text(1, 1, "\"$flag\""), 1)
+            h.d.read_only = only
+            h.say(.OpenMail { key: frame.Key { account: "a", mailbox: "INBOX", uid: 1 } })
+            assert h.d.mail is .None == writes
+            assert std.text.contains(std.text.join(h.said, ";"), "Draft") == writes
+        }
+    }
+}

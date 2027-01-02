@@ -1,0 +1,125 @@
+namespace people
+
+const CARD: str = "{\"id\":\"p1\",\"displayName\":\"Ann Example\",\"emails\":[{\"address\":\"ann@example.com\"}],\"org\":\"Acme\",\"vip\":false}"
+
+/// Contacts open with Ann's card read.
+fn with_card(mut s: State, mut d: frame.Desk) {
+    d.screen = .Contacts
+    s.hear(.Said(.PlaceChanged), mut d)
+    s.on(.Contacts(.Select("p1")), mut d)
+    answered(mut s, mut d, "contacts.card.p1", CARD)
+    d.orders = []
+}
+
+test "only what changed goes into the patch" {
+    let c = std.json.decode<Card>(CARD)?
+    let f = form_of(c)
+    assert patch_of(f, c) == ""
+    f.name = " Ann B "
+    f.emails.push("  ")
+    assert patch_of(f, c) == "{\"displayName\":\"Ann B\"}"
+}
+test "opening the screen asks for its lists once" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        d.screen = .Contacts
+        s.hear(.Said(.PlaceChanged), mut d)
+        s.hear(.Said(.PlaceChanged), mut d)
+        let asked = calls(mut d)
+        assert times(asked, "people.list") == 1 && times(asked, "people.review.list") == 1 && times(asked, "people.proposals") == 1
+    }
+}
+test "an answer to an older search is dropped" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        d.screen = .Contacts
+        s.hear(.Said(.PlaceChanged), mut d)
+        let old = tag_of(d, client.Method.PEOPLE_LIST)
+        s.on(.Contacts(.Query("ann")), mut d)
+        s.hear(.After { tag: "contacts.query" }, mut d)
+        let newest = tag_of(d, client.Method.PEOPLE_LIST)
+        assert old != newest
+        answered(mut s, mut d, newest, "{\"items\":[{\"id\":\"p1\"}],\"total\":1}")
+        answered(mut s, mut d, old, "{\"items\":[],\"total\":0}")
+        assert s.contacts.total == 1 && s.contacts.items.len() == 1
+    }
+}
+test "a deletion that may not have happened is said, never sent again, and what is there is read" {
+    provide { std.sys.Host } {
+        for k in 0..3 {
+            let d = desk_for_test()?
+            let s = State {}
+            with_card(mut s, mut d)
+            s.hear(.Layer(.Chose { key: "people:delete", id: "confirm" }), mut d)
+            let tag = tag_of(d, client.Method.PEOPLE_DELETE)
+            assert times(calls(mut d), "people.delete") == 1
+            failed(mut s, mut d, tag, dropped(k))
+            let after = calls(mut d)
+            assert times(after, "people.delete") == 0 && times(after, "people.list") == 1 && times(after, "people.get") == 1
+            assert s.contacts.error != "" && s.contacts.selected == "p1"
+        }
+    }
+}
+test "a merge that may not have happened is never sent again" {
+    provide { std.sys.Host } {
+        for k in 0..3 {
+            let d = desk_for_test()?
+            let s = State {}
+            with_card(mut s, mut d)
+            s.on(.Contacts(.AskMerge { other: "p2" }), mut d)
+            assert times(calls(mut d), "people.merge_preview") == 1
+            s.hear(.Layer(.Chose { key: "people:merge", id: "merge" }), mut d)
+            let tag = tag_of(d, client.Method.PEOPLE_MERGE)
+            assert times(calls(mut d), "people.merge") == 1
+            failed(mut s, mut d, tag, dropped(k))
+            assert times(calls(mut d), "people.merge") == 0
+            assert s.contacts.error != "" && s.contacts.merge is .None
+        }
+    }
+}
+test "closing the merge question changes nothing" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        with_card(mut s, mut d)
+        s.on(.Contacts(.AskMerge { other: "p2" }), mut d)
+        s.hear(.Layer(.Closed { key: "people:merge" }), mut d)
+        assert s.contacts.merge is .None && times(calls(mut d), "people.merge") == 0
+    }
+}
+test "a saved change that was lost keeps what the card really holds" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        with_card(mut s, mut d)
+        s.on(.Contacts(.Field { what: .Org, at: 0, text: "Other" }), mut d)
+        s.on(.Contacts(.Save), mut d)
+        let tag = tag_of(d, client.Method.PEOPLE_UPDATE)
+        assert times(calls(mut d), "people.update") == 1
+        failed(mut s, mut d, tag, .Lost)
+        answered(mut s, mut d, "contacts.card.p1", CARD)
+        assert s.contacts.form.org == "Acme" && s.contacts.error != "" && times(calls(mut d), "people.update") == 0
+    }
+}
+test "private mode covers names, addresses and what is like them" {
+    let n = privacy.names(["Ann Example", "Will"])
+    assert privacy.mask("Ann wrote to bob@example.com", n) == "xxx wrote to xxx@xxxxxxx.xxx"
+    assert privacy.mask("I will see", n) == "I will see"
+}
+test "the open email's people are its sender, recipients and copies, each once and never the user" {
+    let letter = std.json.Value.parse("{\"from\":{\"name\":\"Ann\",\"address\":\"ann@example.com\"},\"to\":[{\"address\":\"me@example.com\"},{\"address\":\"bo@example.com\"}],\"cc\":[{\"address\":\"ANN@example.com\"},{\"address\":\"cy@example.com\"}]}")?
+    let found = parties(letter, ["me@example.com"])
+    assert found.len() == 3
+    assert found[0].role == "from" && found[1].address == "bo@example.com" && found[2].role == "cc"
+}
+test "Undo takes the last change back" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        with_card(mut s, mut d)
+        s.on(.Contacts(.Undo), mut d)
+        assert tag_of(d, client.Method.PEOPLE_UNDO) != ""
+    }
+}

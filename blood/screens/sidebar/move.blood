@@ -1,0 +1,443 @@
+/// Move folder: the dialog that picks a destination, and the chip that follows the daemon's job.
+namespace sidebar
+
+/// What the daemon said it would do with the picked destination.
+@derive(std.Json) pub struct Plan {
+    pub refusal: Option<str> = .None
+    pub cached: Option<bool> = .None
+    pub fastRename: Option<bool> = .None
+    pub items: Option<Vec<std.json.Value>> = .None
+}
+
+pub enum Planned { Unasked, Asking, Said(Plan) }
+
+/// The dialog's state; `open` is false while there is none.
+pub struct Move {
+    pub open: bool = false
+    pub account: str = ""
+    pub path: str = ""
+    pub dest: str = ""
+    pub listing_accounts: bool = false
+    pub filter: str = ""
+    /// `.Some("")` is the top level.
+    pub target: Option<str> = .None
+    pub plan: Planned = .Unasked
+    /// Counts the picks: only the answer to the latest one counts.
+    pub asked: u64 = 0
+    pub starting: bool = false
+    /// A catalog key, or "".
+    pub error: str = ""
+}
+
+/// One job, as `folder-move-progress` and `folder_move.status` tell it.
+@derive(std.Json) pub struct Job {
+    pub jobId: str
+    pub state: str
+    pub active: bool = false
+    pub sourceAccountId: str = ""
+    pub destAccountId: str = ""
+    pub sourcePath: str = ""
+    pub copied: u64 = 0
+    pub skipped: u64 = 0
+    pub failed: u64 = 0
+    pub total: u64 = 0
+    pub foldersCreated: u64 = 0
+    pub error: Option<str> = .None
+    pub sourceKeptReason: Option<str> = .None
+    pub retiredTo: Option<str> = .None
+    pub rateLimitedFor: Option<f64> = .None
+    pub vaultRenameIncomplete: bool = false
+}
+
+@derive(std.Json) priv struct Ends { sourceAccountId: str, sourcePath: str, sourceFolderId: Option<str>, destAccountId: str, destPath: Option<str>, destFolderId: Option<str> }
+@derive(std.Json) priv struct ById { jobId: str }
+@derive(std.Json) priv struct Jobs { jobs: Vec<Job> }
+
+const CODES: [str; 9] = ["RESERVED", "INTO_ITSELF", "RUNNING", "NOT_FOUND", "SOURCE_MISSING", "SIGN_IN", "GRAPH_SUBFOLDERS", "NO_HIERARCHY", "NAME"]
+
+/// The catalog key for what the daemon refused. Its own text never reaches the person.
+pub fn move_error(text: str) -> str {
+    if text == "errors.keychainBusy" { return text.clone() }
+    if text.starts_with("E_FOLDER_MOVE_") {
+        let rest = text[14..text.len()].clone()
+        let code = rest.split(":")[0].clone()
+        for known in CODES { if known == code { return "errors.E_FOLDER_MOVE_$code" } }
+    }
+    "folderMove.failed"
+}
+
+priv fn not_found(text: str) -> bool { move_error(text) == "errors.E_FOLDER_MOVE_NOT_FOUND" }
+
+priv fn refusal_text(e: client.CallError) -> str {
+    match e { .Refused { message, .. } => message.clone(), _ => "" }
+}
+
+// ---- The dialog ----
+
+
+pub fn start_move(mut s: State, mut d: frame.Desk, account: str, path: str) {
+    let .Some(b) = find_box(s, account, path) else { return }
+    s.mv = Move { open: true, account: account.clone(), path: path.clone(), dest: account.clone() }
+    let title = d.words.tv("folderMove.title", [("name", .Text(label(b.name)))])
+    d.dialog(layers.Dialog { key: "sidebar:move", title, icon: looks.ICON_FOLDER_INPUT, size: .Md, body: true })
+    s.type_in(mut d, "find")
+}
+
+priv fn locked(d: frame.Desk, m: Move) -> bool {
+    m.dest != m.account && !d.premium
+}
+
+priv fn ends(s: State, target: str) -> Ends {
+    let m = s.mv
+    let source = find_box(s, m.account, m.path)
+    let parent = find_box(s, m.dest, target)
+    Ends {
+        sourceAccountId: m.account.clone(), sourcePath: m.path.clone()
+        sourceFolderId: if source is .Some(b) { if b.graph.is_empty() { .None } else { .Some(b.graph.clone()) } } else { .None }
+        destAccountId: m.dest.clone(), destPath: if target.is_empty() { .None } else { .Some(target.clone()) }
+        destFolderId: if parent is .Some(b) { if b.graph.is_empty() { .None } else { .Some(b.graph.clone()) } } else { .None }
+    }
+}
+
+pub fn pick_target(mut s: State, mut d: frame.Desk, target: str) {
+    if !s.mv.open || s.mv.starting { return }
+    let params = std.json.encode(ends(s, target))
+    s.mv.asked += 1
+    s.mv.target = .Some(target.clone())
+    s.mv.plan = .Asking
+    d.call(.Sidebar, "move:plan:${s.mv.asked}", client.Method.FOLDER_MOVE_PLAN, params)
+}
+
+pub fn pick_account(mut s: State, mut d: frame.Desk, id: str) {
+    if !s.mv.open || s.mv.starting { return }
+    s.mv.dest = id.clone()
+    s.mv.listing_accounts = false
+    s.mv.filter = ""
+    s.mv.target = .None
+    s.mv.plan = .Unasked
+    s.mv.error = ""
+    s.mv.asked += 1
+    if !s.loaded.boxes.contains(id) { ask_folders(mut d, id) }
+}
+
+priv fn ready(d: frame.Desk, m: Move) -> bool {
+    if !m.open || m.starting || m.target is .None || locked(d, m) { return false }
+    if m.plan is .Said(plan) { plan.refusal is .None } else { false }
+}
+
+pub fn confirm_move(mut s: State, mut d: frame.Desk) {
+    if !ready(d, s.mv) { return }
+    let target = if s.mv.target is .Some(t) { t.clone() } else { return }
+    let params = std.json.encode(ends(s, target))
+    s.mv.starting = true
+    s.mv.error = ""
+    d.call(.Sidebar, "move:start", client.Method.FOLDER_MOVE_START, params)
+}
+
+pub fn drop_move(mut s: State, mut d: frame.Desk) {
+    s.mv = Move {}
+    d.shut("sidebar:move")
+}
+
+// ---- The jobs ----
+
+pub fn ask_jobs(mut d: frame.Desk) { d.call(.Sidebar, "move:status", client.Method.FOLDER_MOVE_STATUS, "{}") }
+
+/// Pause, resume, cancel, discard or dismiss. The chip moves on the daemon's next event, not on the answer.
+pub fn act_on_job(mut s: State, mut d: frame.Desk, id: str, act: str) {
+    if act == "dismiss" { drop_job(mut s, id); return }
+    let method = match act { "pause" => client.Method.FOLDER_MOVE_PAUSE, "resume" => client.Method.FOLDER_MOVE_RESUME, "cancel" => client.Method.FOLDER_MOVE_CANCEL, _ => client.Method.FOLDER_MOVE_DISCARD }
+    d.call(.Sidebar, "move:act:$act:$id", method, std.json.encode(ById { jobId: id.clone() }))
+}
+
+priv fn drop_job(mut s: State, id: str) {
+    let next: Vec<Job> = []
+    for j in s.jobs { if j.jobId != id { next.push(job_copy(j)) } }
+    s.jobs = next
+    let _ = s.job_failed.remove(id)
+}
+
+priv fn job_copy(j: Job) -> Job {
+    Job {
+        jobId: j.jobId.clone(), state: j.state.clone(), active: j.active, sourceAccountId: j.sourceAccountId.clone(), destAccountId: j.destAccountId.clone()
+        sourcePath: j.sourcePath.clone(), copied: j.copied, skipped: j.skipped, failed: j.failed, total: j.total, foldersCreated: j.foldersCreated
+        error: match j.error { .Some(x) => .Some(x.clone()), .None => .None }, sourceKeptReason: match j.sourceKeptReason { .Some(x) => .Some(x.clone()), .None => .None }
+        retiredTo: match j.retiredTo { .Some(x) => .Some(x.clone()), .None => .None }, rateLimitedFor: j.rateLimitedFor, vaultRenameIncomplete: j.vaultRenameIncomplete
+    }
+}
+
+priv fn put_job(mut s: State, move job: Job) {
+    if job.state == "discarded" { drop_job(mut s, job.jobId); return }
+    let next: Vec<Job> = []
+    let had = false
+    for j in s.jobs {
+        if j.jobId == job.jobId { next.push(job_copy(job)); had = true } else { next.push(job_copy(j)) }
+    }
+    if !had { next.push(move job) }
+    s.jobs = next
+}
+
+/// A run's last event that changed a server: both accounts' folders are read again, and a view of a
+/// folder that moved away goes to Inbox.
+priv fn after_run(s: State, mut d: frame.Desk, job: Job) {
+    if job.active || job.sourceAccountId.is_empty() { return }
+    let moved = job.state == "done"
+    if !moved && job.copied == 0 && job.foldersCreated == 0 { return }
+    d.call(.Sidebar, "creds:reload:${job.sourceAccountId}", client.Method.CREDENTIALS_GET, "{}")
+    if !job.destAccountId.is_empty() && job.destAccountId != job.sourceAccountId {
+        d.call(.Sidebar, "creds:reload:${job.destAccountId}", client.Method.CREDENTIALS_GET, "{}")
+    }
+    let open = open_mailbox(d, job.sourceAccountId)
+    if moved && !open.is_empty() && under(open, job.sourcePath, delimiter_of(s.loaded.boxes_of(job.sourceAccountId))) {
+        d.say(.Go { place: .Folder { account: job.sourceAccountId.clone(), mailbox: "INBOX" } })
+    }
+    d.say(.Refresh { account: "" })
+}
+
+pub fn move_event(mut s: State, mut d: frame.Desk, payload: str) {
+    let read: Option<Job> = try { Option.Some(std.json.decode<Job>(payload)?) } catch { _ => { Option.None } }
+    let .Some(job) = read else { return }
+    after_run(s, mut d, job)
+    // A state that moved on takes a refused button's words with it.
+    for j in s.jobs { if j.jobId == job.jobId && (j.state != job.state || j.active != job.active) { let _ = s.job_failed.remove(job.jobId) } }
+    put_job(mut s, move job)
+}
+
+pub fn move_answer(mut s: State, mut d: frame.Desk, tag: str, move result: Result<str, client.CallError>) {
+    if tag == "move:status" || tag == "move:check" {
+        let .Ok(reply) = move result else {
+            if tag == "move:check" { s.mv.starting = false; s.mv.error = "folderMove.failed" }
+            return
+        }
+        let read: Option<Jobs> = try { Option.Some(std.json.decode<Jobs>(reply)?) } catch { _ => { Option.None } }
+        let .Some(listed) = read else {
+            if tag == "move:check" { s.mv.starting = false; s.mv.error = "folderMove.failed" }
+            return
+        }
+        // After a start without an answer: a job of this folder that is new or still works is the one that was asked for.
+        if tag == "move:check" && s.mv.open {
+            if listed.jobs.any(|x| x.sourceAccountId == s.mv.account && x.sourcePath == s.mv.path && (x.active || !s.jobs.any(|j| j.jobId == x.jobId))) { drop_move(mut s, mut d) }
+            else { s.mv.starting = false; s.mv.error = "folderMove.failed" }
+        }
+        // A button that did work after all.
+        for j in s.jobs { if listed.jobs.any(|x| x.jobId == j.jobId && (x.state != j.state || x.active != j.active)) { let _ = s.job_failed.remove(j.jobId) } }
+        // The daemon's list replaces ours, bar finished moves it has forgotten.
+        let next: Vec<Job> = []
+        for j in s.jobs { if j.state == "done" && !listed.jobs.any(|x| x.jobId == j.jobId) { next.push(job_copy(j)) } }
+        for j in listed.jobs { next.push(job_copy(j)) }
+        s.jobs = next
+        return
+    }
+    if tag.starts_with("move:act:") {
+        let parts = tag.split(":")
+        let act = parts[2].clone()
+        let id = parts[3].clone()
+        match move result {
+            .Ok(reply) => {
+                let field = match act { "pause" => "paused", "resume" => "resumed", "cancel" => "cancelled", _ => "discarded" }
+                // False: nothing was applied, the job is ending. Ask again.
+                if ((std.json.Value.parse(reply) ?? .Null).get(field) ?? .Null).as_bool() == .Some(false) { ask_jobs(mut d); return }
+                let _ = s.job_failed.remove(id)
+                // A journal with no worker sends no event: the row goes on the answer.
+                if act == "discard" { drop_job(mut s, id) }
+            }
+            .Err(e) => {
+                let text = refusal_text(e)
+                if not_found(text) { drop_job(mut s, id) }
+                else { s.job_failed.insert(id.clone(), move_error(text)); if !(e is .Refused { .. }) { ask_jobs(mut d) } }
+            }
+        }
+        return
+    }
+    if !s.mv.open { return }
+    if tag == "move:start" {
+        match move result {
+            .Ok(_) => { drop_move(mut s, mut d); ask_jobs(mut d) }
+            .Err(e) => {
+                // Lost or timed out: whether it started is for the daemon to say, never a second start.
+                if !(e is .Refused { .. } | .Unavailable { .. }) { d.call(.Sidebar, "move:check", client.Method.FOLDER_MOVE_STATUS, "{}"); return }
+                s.mv.starting = false
+                s.mv.error = move_error(refusal_text(e))
+            }
+        }
+        return
+    }
+    if tag == "move:plan:${s.mv.asked}" {
+        let plan: Plan = match move result {
+            .Ok(reply) => try { std.json.decode<Plan>(reply)? } catch { _ => { Plan { cached: .Some(false) } } }
+            .Err(_) => Plan { cached: .Some(false) }
+        }
+        // A folder the daemon's cached list lacks is no refusal: the job plans again from a live listing.
+        s.mv.plan = .Said(if (plan.refusal ?? "") == "E_FOLDER_MOVE_NOT_FOUND" { Plan { cached: .Some(false) } } else { move plan })
+    }
+}
+
+// ---- Drawing ----
+
+priv fn line(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32) {
+    controls.text_block(mut v, key, text, rgb, size, size * 1.5, looks.REGULAR)
+}
+
+priv fn radio(mut v: ui.View<Msg>, d: frame.Desk, ix: u64, text: str, icon: str, ink: u32, depth: u64, on: bool, off: bool, move msg: Msg) {
+    let c = d.c
+    let indent = depth.to_f32() * 16.0
+    v.col_at("target", ix, ui.Box { h: pt(32.0) }) { mut v =>
+        let style = ground(mut v, c, on, 8.0)
+        v.stack("hit", ui.Box { h: pt(32.0), style }) { mut v =>
+            v.describe_label(text)
+            if on { v.describe(ui.SELECTED | ui.CHECKED, "") }
+            if !off { v.on_click(move msg) }
+            let faded = if off { looks.mix(c.muted, c.bg, 50) } else if on { c.accent } else { c.ink }
+            glyph(mut v, "i", icon, 12.0 + indent, 9.0, 14.0, if off { faded } else { ink })
+            word(mut v, "n", text, 34.0 + indent, 6.0, 330.0 - indent, 21.0, 14.0, looks.REGULAR, faded)
+        }
+    }
+}
+
+priv fn targets(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Move) {
+    let c = d.c
+    let w = d.words
+    let Some_ = find_box(s, m.account, m.path)
+    let name = if Some_ is .Some(b) { label(b.name) } else { "" }
+    let boxes = s.loaded.boxes_of(m.dest)
+    let nodes = build_tree(boxes, false)
+    if nodes.is_empty() {
+        line(mut v, "none", w.t(if s.loaded.boxes.contains(m.dest) { "folderMove.foldersFailed" } else { "folderMove.loadingFolders" }), c.muted, 14.0)
+        return
+    }
+    let delim = delimiter_of(s.loaded.boxes_of(m.account))
+    let q = std.text.ascii_lower_str(m.filter.trim())
+    let top = w.tv("folderMove.topLevel", [("name", .Text(name))])
+    radio(mut v, d, 0, top, looks.ICON_FOLDER_SYMLINK, c.muted, 0, m.target is .Some(t) && t.is_empty(), false, .MvPick { path: "" })
+    let open: Set<str> = Set.new()
+    for n in nodes { let _ = open.insert(n.box.path.clone()) }
+    for i in open_rows(nodes, open) {
+        let b = nodes[i].box
+        if b.noselect { continue }
+        let path = b.path.clone()
+        let text = label(b.name)
+        if !q.is_empty() && !std.text.ascii_lower_str(text).contains(q) && !std.text.ascii_lower_str(path).contains(q) { continue }
+        let off = m.dest == m.account && under(path, m.path, delim)
+        radio(mut v, d, i + 1, text, folder_icon(b), folder_color(b), if q.is_empty() { nodes[i].depth } else { 0 }, m.target is .Some(t) && t == path, off, .MvPick { path: path.clone() })
+    }
+}
+
+pub fn draw_move(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let m = s.mv
+    if !m.open { return }
+    let chosen = if account_at(d, m.dest) is .Some(i) { d.accounts[i].email.clone() } else { "" }
+    v.col("move-body", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        controls.select_face(mut v, c, "account", w.t("folderMove.account"), chosen, .Form, .MvAccounts)
+        if m.listing_accounts {
+            v.scroll("accounts", ui.Box { h: .Hug, max_h: 160.0 }) { mut v =>
+                for i in 0..d.accounts.len() {
+                    let id = d.accounts[i].id.clone()
+                    let shut = id != m.account && !d.premium
+                    let email = d.accounts[i].email.clone()
+                    let text = if shut { w.tv("folderMove.accountLocked", [("email", .Text(email))]) } else { email }
+                    radio(mut v, d, i, text, looks.ICON_USERS, c.muted, 0, id == m.dest, false, .MvAccount { id: id.clone() })
+                }
+            }
+        }
+        if locked(d, m) {
+            line(mut v, "upsell", w.t("folderMove.premiumUpsell"), c.muted, 14.0)
+            controls.button(mut v, c, "upgrade", w.t("common.upgrade"), controls.Button { kind: .Primary }, .MvUpgrade)
+        } else {
+            line(mut v, "into", w.t("folderMove.into"), c.muted, 12.0)
+            controls.search_field(mut v, c, "find", w.t("moveTo.searchFolders"), w.t("moveTo.searchFolders"), m.filter) { move text => Msg.MvFilter { text: text.clone() } }
+            v.scroll("targets", ui.Box { h: .Hug, max_h: 256.0 }) { mut v => targets(s, mut v, d, m) }
+        }
+        if m.plan is .Said(plan) {
+            if plan.refusal is .Some(code) { line(mut v, "refused", w.t(move_error(code)), c.danger, 12.0) }
+            else {
+                let items = if plan.items is .Some(x) { x.len() } else { 0 }
+                let cached = plan.cached ?? false
+                let fast = plan.fastRename ?? false
+                if cached && items > 0 && !fast { line(mut v, "count", w.tv("folderMove.planCount", [("count", .Count(items.to_i64()))]), c.ink, 12.0) }
+                if !cached { line(mut v, "unknown", w.t("folderMove.planUnknown"), c.muted, 12.0) }
+                if fast { line(mut v, "fast", w.t("folderMove.fastRename"), c.muted, 12.0) }
+                else { line(mut v, "retire", w.t("folderMove.retireNote"), c.muted, 12.0); line(mut v, "vault", w.t("folderMove.vaultNote"), c.muted, 12.0) }
+            }
+        }
+        if !m.error.is_empty() { line(mut v, "error", w.t(m.error), c.danger, 12.0) }
+        v.row("buttons", ui.Box { h: pt(36.0), gap: 8.0 }) { mut v =>
+            v.col("cancel-box", ui.Box { w: .Fill }) { mut v => controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Secondary, size: .Md, wide: true }, .MvCancel) }
+            v.col("confirm-box", ui.Box { w: .Fill }) { mut v =>
+                controls.button(mut v, c, "confirm", w.t("folderMove.confirm"), controls.Button { kind: .Primary, size: .Md, wide: true, busy: m.starting, disabled: !ready(d, m) }, .MvConfirm)
+            }
+        }
+    }
+}
+
+priv fn title_key(job: Job) -> str {
+    match job.state {
+        "verifying" => "folderMove.titleVerifying"
+        "retiring" => "folderMove.titleRetiring"
+        "cancelled" => "folderMove.titleCancelled"
+        "failed" => "folderMove.titleFailed"
+        "partial" => "folderMove.titleKept"
+        _ => match face(job) { "done" => "folderMove.titleDone", "stopped" => "folderMove.titleStopped", "paused" => "folderMove.titlePaused", _ => "folderMove.titleRunning" }
+    }
+}
+
+/// A job that is not active and not done left a journal: it can be resumed or discarded.
+pub fn face(job: Job) -> str {
+    if job.state == "done" { return "done" }
+    if !job.active { return "stopped" }
+    if job.state == "paused" { "paused" } else { "running" }
+}
+
+priv fn kept_key(reason: str) -> str {
+    match reason { "unverified" => "folderMove.keptUnverified", "failed" => "folderMove.keptFailed", "no_trash" => "folderMove.keptNoTrash", "rename_failed" => "folderMove.keptRenameFailed", _ => "" }
+}
+
+/// The corner chip: one card per job, never in the way of the mail.
+pub fn draw_moves(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("moves", ui.Box { w: pt(320.0), h: .Hug, gap: 8.0 }) { mut v =>
+        for n in 0..s.jobs.len() {
+            let job = s.jobs[n]
+            let f = face(job)
+            let id = job.jobId.clone()
+            let title = w.tv(title_key(job), [("name", .Text(decode_utf7(job.sourcePath)))])
+            let card = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets { left: 12.0, top: 10.0, right: 12.0, bottom: 10.0 } })
+            v.col_at("job", n, ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card }) { mut v =>
+                v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    looks.icon(mut v, "i", looks.ICON_FOLDER_INPUT, 14.0, c.accent)
+                    v.col("title", ui.Box { w: .Fill, h: .Hug }) { mut v => controls.text_block(mut v, "t", title, c.ink, 14.0, 20.0, looks.MEDIUM) }
+                    if f == "done" { controls.icon_button(mut v, c, "dismiss", looks.ICON_X, w.t("common.close"), .Xs, .MvJob { id: id.clone(), act: "dismiss" }) }
+                }
+                if f != "done" || job.total > 0 {
+                    line(mut v, "counts", w.tv("folderMove.counts", [("copied", .Text(w.count(job.copied.to_i64()))), ("skipped", .Text(w.count(job.skipped.to_i64()))), ("failed", .Text(w.count(job.failed.to_i64())))]), c.muted, 12.0)
+                }
+                if job.active {
+                    let handled = job.copied + job.skipped + job.failed
+                    let part: f32 = if job.total > 0 { std.num.min(1.0, handled.to_f32() / job.total.to_f32()) } else { 0.0 }
+                    controls.progress_bar(mut v, c, "bar", title, part, 294.0)
+                }
+                if job.active && job.rateLimitedFor is .Some(_) { line(mut v, "limited", w.t("folderMove.rateLimited"), c.warning, 12.0) }
+                if job.retiredTo is .Some(to) { line(mut v, "retired", w.tv("folderMove.retiredTo", [("path", .Text(decode_utf7(to)))]), c.muted, 12.0) }
+                if job.vaultRenameIncomplete { line(mut v, "vault", w.t("folderMove.vaultIncomplete"), c.warning, 12.0) }
+                if job.state == "partial" && job.sourceKeptReason is .Some(why_) {
+                    let key = kept_key(why_)
+                    if !key.is_empty() { line(mut v, "kept", w.t(key), c.warning, 12.0) }
+                }
+                if job.error is .Some(code) { line(mut v, "error", w.t(move_error(code)), c.danger, 12.0) }
+                if f == "stopped" { line(mut v, "hint", w.t("folderMove.stoppedHint"), c.muted, 12.0) }
+                if s.job_failed.lookup(id) is .Some(key) { line(mut v, "refused", w.t(key), c.danger, 12.0) }
+                if f != "done" {
+                    v.row("buttons", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                        let checking = job.state == "verifying" || job.state == "retiring"
+                        if f == "running" && !checking { controls.button(mut v, c, "pause", w.t("folderMove.pause"), controls.Button { size: .Xs }, .MvJob { id: id.clone(), act: "pause" }) }
+                        if f == "paused" || f == "stopped" { controls.button(mut v, c, "resume", w.t("common.resume"), controls.Button { kind: .Primary, size: .Xs }, .MvJob { id: id.clone(), act: "resume" }) }
+                        if job.active && job.state != "retiring" { controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Ghost, size: .Xs }, .MvJob { id: id.clone(), act: "cancel" }) }
+                        if f == "stopped" { controls.button(mut v, c, "discard", w.t("common.discard"), controls.Button { kind: .Ghost, size: .Xs }, .MvJob { id: id.clone(), act: "discard" }) }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,316 @@
+/// The dialog that adds an account (AccountModal.jsx, JmapFields.jsx, OutlookImapHelp.jsx).
+namespace start
+
+const OUTLOOK_SETTINGS: str = "https://outlook.live.com/mail/options/mail/forwarding"
+const OUTLOOK_FAQ: str = "https://mailvaultapp.com/faq/troubleshooting.html#outlook-imap-not-connected"
+const PAIR: Line = Line { tall: false, w: 225.0 }
+
+fn add_form(mut v: ui.View<Msg>, d: frame.Desk, a: Add) {
+    let c = d.c
+    if a.step == 1 {
+        dialog(mut v, d, "providers", Form { w: 672.0, title: d.words.t("account.chooseEmailProvider"), ground: .Some(c.surface), ruled: true }, .AddClose) { mut v => provider_grid(mut v, d) }
+    } else {
+        dialog(mut v, d, "account", Form { title: d.words.t("settings.accounts.addAccount"), ground: .Some(c.surface), ruled: true }, .AddClose) { mut v => form(mut v, d, a) }
+    }
+    if a.discard {
+        dialog(mut v, d, "discard", Form { w: 384.0, title: d.words.t("account.discardChanges"), gap: 24.0 }, .KeepEditing) { mut v =>
+            para(mut v, "text", d.words.t("account.allEnteredDetailsWillLost"), c.muted, 14.0, 20.0)
+            v.row("acts", ui.Box { gap: 12.0 }) { mut v =>
+                btn(mut v, c, "keep", d.words.t("account.keepEditing"), Btn { bg: .Some(c.surface), least: 162.0, ..plain(c, c.bg) }, .KeepEditing)
+                btn(mut v, c, "discard", d.words.t("common.discard"), Btn { ink: 0xffffff, bg: .Some(c.danger_fill), hover: .Some(c.danger_hover), least: 160.0, h: 38.0, x: 16.0, on: c.bg }, .Discard)
+            }
+        }
+    }
+}
+fn provider_grid(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let all = providers()
+    v.col("grid", ui.Box { gap: 8.0 }) { mut v =>
+        for row in 0..(all.len() + 2) / 2 {
+            v.row("row$row", ui.Box { gap: 8.0 }) { mut v =>
+                for i in row * 2..row * 2 + 2 {
+                    if i < all.len() {
+                        let p = all[i].clone()
+                        provider_card(mut v, c, p.key, looks.ICON_MAIL, provider_name(p, d.words), if p.jmap_url != "" { session_host(p.jmap_url) } else { p.imap.clone() }, .Provider { at: i })
+                    } else if i == all.len() {
+                        provider_card(mut v, c, "custom", looks.ICON_SERVER, d.words.t("account.otherCustom"), d.words.t("account.autoDetectManualConfig"), .Custom)
+                    }
+                }
+            }
+        }
+    }
+}
+fn provider_card(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, name: str, sub: str, move p: Press) {
+    pressable(mut v, c, key, name, fixed(307.0), 62.0, 307.0, looks.CORNER_CARD, false, move p) { mut v =>
+        let s = v.style(ui.Style { bg: looks.paint(c.surface, 0.0), hover_bg: looks.paint(c.hover), border_w: 1.0, border: looks.paint(c.line), hover_border: looks.paint(c.ring), radius: looks.CORNER_CARD, inherit_hover: true })
+        v.row("face", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, pad: pad(13.0, 0.0), style: s }) { mut v =>
+            tile(mut v, "icon", icon, 36.0, 18.0, c.accent, tenth(c, c.surface), looks.CORNER)
+            v.col("words", ui.Box {}) { mut v =>
+                line(mut v, "name", name, c.ink, 14.0, 20.0, looks.MEDIUM)
+                line(mut v, "sub", sub, c.muted, 12.0, 16.0)
+            }
+        }
+    }
+}
+/// What is special about this provider, with a link where its password is made.
+fn provider_note(mut v: ui.View<Msg>, d: frame.Desk, text: str, link: str, url: str) {
+    let c = d.c
+    let on = tenth(c, c.surface)
+    let s = fill(mut v, on, looks.CORNER)
+    v.row("note", ui.Box { gap: 12.0, pad: pad(12.0, 12.0), style: s }) { mut v =>
+        lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_CIRCLE, 16.0, c.accent) }
+        if url == "" { v.col("words", ui.Box {}) { mut v => para(mut v, "text", text, c.ink, 14.0, 20.0) } }
+        else { with_link(mut v, c, "words", 410.0, text, c.ink, 14.0, 20.0, 8.0, "$link →", Btn { weight: looks.MEDIUM, ..small_link(c, on, 14.0, 20.0) }, .Link { url: url.clone() }) }
+    }
+}
+fn link_row(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, move p: Press) {
+    btn(mut v, c, key, text, Btn { icon: looks.ICON_CHEVRON_RIGHT, side: 14.0, gap: 6.0, ..Btn { x: 12.0, h: 32.0, corner: looks.CORNER, ..small_link(c, c.surface, 14.0, 20.0) } }, move p)
+}
+/// Small text with an arrow that opens what is under it.
+fn fold(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str, open: bool, move p: Press) {
+    btn(mut v, c, key, text, Btn { x: 0.0, gap: 4.0, size: 12.0, line: 16.0, side: 12.0, hover: .None, icon: if open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, ..ghost(c, c.surface, 16.0) }, move p)
+}
+fn form(mut v: ui.View<Msg>, d: frame.Desk, a: Add) {
+    let c = d.c
+    let preset = a.preset()
+    let brand = a.brand()
+    let signed = brand != .Password
+    if preset is .Some(p) {
+        if !a.jmap { provider_note(mut v, d, d.words.t(p.note_key), if p.help_key == "" { "" } else { d.words.t(p.help_key) }, p.help) }
+        else if p.jmap_help != "" { provider_note(mut v, d, d.words.t("account.jmapFastmailToken"), d.words.t("account.jmapTokenHelp"), p.jmap_help) }
+    }
+    if a.found != "" {
+        let s = fill(mut v, looks.mix(c.surface, c.success, 10), looks.CORNER)
+        v.row("found", ui.Box { gap: 12.0, pad: pad(12.0, 12.0), style: s }) { mut v =>
+            lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", looks.ICON_CHECK, 16.0, c.success) }
+            v.col("words", ui.Box {}) { mut v => para(mut v, "text", d.words.tv("account.detectedSettingsAutofilled", [("provider", .Text(a.found.clone()))]), c.ink, 14.0, 20.0) }
+        }
+    }
+    if signed {
+        input(mut v, c, "email", d.words.t("account.emailAddressRequired"), d.words.t(if brand == .Google { "settings.sendAs.exampleCom" } else { "account.outlookCom" }), a.email, .Email, Line { icon: looks.ICON_MAIL })
+        signin(mut v, d, a)
+    }
+    if a.offers_protocol() { halves(mut v, c, "protocol", d.words.t("account.protocol"), [d.words.t("account.protocolJmap"), d.words.t("account.protocolImap")], if a.jmap { 0 } else { 1 }, 462.0, .Protocol) }
+    input(mut v, c, "name", d.words.t("account.displayNameOptional"), d.words.t("account.johnDoe"), a.name, .Name)
+    if !signed {
+        let fastmail = if preset is .Some(p) { p.key == "fastmail" } else { false }
+        let label = if fastmail { "account.loginAddress" } else if preset is .None { "account.emailOrUsername" } else { "account.emailAddress" }
+        input(mut v, c, "email", d.words.t(label), if fastmail { "you@fastmail.com" } else { "you@example.com" }, a.email, .Email, Line { icon: looks.ICON_MAIL, must: true })
+        if preset is .None && a.email != "" && !a.email.contains("@") {
+            v.col("sends", ui.Box { gap: 4.0 }) { mut v =>
+                input(mut v, c, "from", d.words.t("account.sendFromAddressOptional"), "you@example.com", a.from, .From)
+                para(mut v, "fromHint", d.words.t("account.sendFromAddressHint"), c.muted, 12.0, 16.0)
+            }
+        }
+        password(mut v, d, a)
+        if a.jmap { jmap_fields(mut v, d, a) }
+    }
+    if preset is .None && !signed {
+        if !a.manual {
+            btn(mut v, c, "detect", d.words.t(if a.busy == .Detecting { "account.detectingSettings" } else { "account.autoDetectServerSettings" }), Btn { ink: c.ink, bg: .Some(c.hover), hover: .Some(c.line), size: 16.0, line: 24.0, weight: looks.REGULAR, h: 44.0, x: 16.0, gap: 8.0, icon: looks.ICON_WAND_2, side: 18.0, wide: true, busy: a.busy == .Detecting, off: a.email.trim() == "", on: c.surface }, .Detect)
+            if a.found == "" { link_row(mut v, c, "manual", d.words.t("account.enterManualSettings"), .Manual) }
+        }
+        if (a.manual || a.found != "") && !a.jmap { servers(mut v, d, a) }
+    }
+    if a.error is .Some(e) {
+        note(mut v, c, "error", looks.ICON_ALERT_CIRCLE, e.text, c.danger, c.danger, c.surface)
+        v.describe_live_polite()
+        if e.outlook { outlook_help(mut v, d) }
+    }
+    if a.alias != "" {
+        let on = looks.mix(c.surface, c.warning, 10)
+        let s = face(mut v, on, looks.mix(on, c.warning, 20), looks.CORNER, pad(13.0, 13.0))
+        v.col("alias", ui.Box { gap: 8.0, style: s }) { mut v =>
+            para(mut v, "text", d.words.tv("account.oauthEmailAlias", [("typed", .Text(veil(d, a.email))), ("signedIn", .Text(veil(d, a.alias)))]), c.ink, 14.0, 20.0)
+            btn(mut v, c, "aliasYes", d.words.tv("account.oauthEmailAliasContinue", [("typed", .Text(veil(d, a.email)))]), Btn { x: 12.0, ..primary(c, on, 32.0) }, .AliasContinue)
+        }
+    }
+    if a.added is .Some(x) {
+        let (count, host, from) = x.clone()
+        let on = looks.mix(c.surface, c.success, 10)
+        let s = face(mut v, on, looks.mix(on, c.success, 20), looks.CORNER, pad(13.0, 13.0))
+        v.row("done", ui.Box { gap: 8.0, style: s }) { mut v =>
+            lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", looks.ICON_CHECK, 16.0, c.success) }
+            v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                para(mut v, "text", d.words.t("account.accountAddedSuccessfully"), c.success, 14.0, 20.0)
+                if host != "" {
+                    let said = if count >= 0 { d.words.tv("account.connectionSummaryWithCount", [("count", .Count(count)), ("messages", .Text(d.words.count(count))), ("host", .Text(host)), ("address", .Text(veil(d, from)))]) } else { d.words.tv("account.connectionSummary", [("host", .Text(host)), ("address", .Text(veil(d, from)))]) }
+                    para(mut v, "sum", said, c.muted, 12.0, 16.0)
+                }
+            }
+        }
+        v.describe_live_polite()
+    }
+    v.row("foot", ui.Box { gap: 12.0, align: .Center, pad: sides(0.0, 8.0, 0.0, 0.0) }) { mut v =>
+        btn(mut v, c, "back", d.words.t("common.back"), Btn { ink: c.muted, hover_ink: .Some(c.ink), size: 16.0, line: 24.0, weight: looks.REGULAR, h: 44.0, x: 16.0, on: c.surface }, .AddBack)
+        let testing = a.busy == .Testing || a.busy == .Checking
+        let word = d.words.t(if testing { "account.testingConnection" } else if a.busy == .Done { "account.connected" } else { "settings.accounts.addAccount" })
+        btn(mut v, c, "submit", word, Btn { wide: true, busy: testing, off: !a.ready(), icon: if a.busy == .Done { looks.ICON_CHECK } else { "" }, side: 18.0, ..primary(c, c.surface, 44.0) }, .Submit)
+    }
+}
+fn password(mut v: ui.View<Msg>, d: frame.Desk, a: Add) {
+    let c = d.c
+    let icloud = if a.preset() is .Some(p) { p.key == "icloud" } else { false }
+    let bearer = a.jmap && a.jmap_token
+    let label = d.words.t(if bearer { "account.jmapApiToken" } else { "account.passwordRequired" })
+    v.col("password", ui.Box { gap: 6.0 }) { mut v =>
+        v.row("head", ui.Box { h: fixed(if icloud { 24.0 } else { 20.0 }), gap: 4.0, align: .Center }) { mut v =>
+            named(mut v, c, label, Line { must: bearer })
+            if icloud {
+                let at = controls.press_of(v.scope_id().child("apple"))
+                controls.icon_button(mut v, c, "apple", looks.ICON_INFO, d.words.t("account.appleAppPasswordInfoLabel"), .Info, .Press(.Help { what: .Apple, at }))
+            }
+        }
+        secret_box(mut v, c, label, SECRET_ACCOUNT, Line { icon: looks.ICON_LOCK })
+        if a.locked_jmap() { link_row(mut v, c, "useImap", d.words.t("account.jmapUseImapInstead"), .UseImap) }
+    }
+}
+fn securities(d: frame.Desk) -> Vec<str> { [d.words.t("account.sslTls"), d.words.t("account.starttls"), d.words.t("account.none")] }
+/// Host and port beside each other.
+fn host_pair(mut v: ui.View<Msg>, c: looks.Colors, key: str, names: (str, str), hints: (str, str), values: (str, str), fields: (Field, Field), l: Line) {
+    v.row(key, ui.Box { gap: 12.0 }) { mut v =>
+        input(mut v, c, "host", names.0, hints.0, values.0, fields.0, l)
+        input(mut v, c, "port", names.1, hints.1, values.1, fields.1, l)
+    }
+}
+fn servers(mut v: ui.View<Msg>, d: frame.Desk, a: Add) {
+    let c = d.c
+    v.col("servers", ui.Box { gap: 16.0 }) { mut v =>
+        rule(mut v, "rule", c)
+        v.row("serverTitle", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_SERVER, 16.0, c.ink)
+            line(mut v, "text", d.words.t("account.serverSettings"), c.ink, 14.0, 20.0, looks.MEDIUM)
+            v.describe_heading()
+        }
+        host_pair(mut v, c, "imap", (d.words.t("account.imapHostRequired"), d.words.t("account.imapPort")), ("imap.example.com", ""), (a.imap_host.clone(), a.imap_port.clone()), (.ImapHost, .ImapPort), PAIR)
+        v.col("security", ui.Box { gap: 6.0 }) { mut v =>
+            line(mut v, "name", d.words.t("account.security"), c.muted, 14.0, 20.0)
+            select(mut v, c, "pick", d.words.t("account.security"), securities(d)[a.security], 462.0, .Security)
+        }
+        host_pair(mut v, c, "smtp", (d.words.t("account.smtpHostRequired"), d.words.t("account.smtpPort")), ("smtp.example.com", ""), (a.smtp_host.clone(), a.smtp_port.clone()), (.SmtpHost, .SmtpPort), PAIR)
+    }
+}
+fn confirm_host(mut v: ui.View<Msg>, d: frame.Desk, host: str, email: str, on: bool) {
+    let c = d.c
+    let s = fill(mut v, looks.mix(c.surface, c.warning, 10), looks.CORNER)
+    v.row("confirm", ui.Box { gap: 8.0, pad: pad(12.0, 12.0), style: s }) { mut v =>
+        let text = d.words.tv("account.jmapConfirmHost", [("host", .Text(host.clone())), ("domain", .Text(if d.private_mode { "••••••" } else { domain_of(email) }))])
+        lower(mut v, "box", 2.0) { mut v => controls.checkbox(mut v, c, "of", text, false, if on { .On } else { .Off }, .Press(.ConfirmHost)) }
+        lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", looks.ICON_SHIELD_ALERT, 16.0, c.warning) }
+        v.col("words", ui.Box {}) { mut v => para(mut v, "text", text, c.ink, 14.0, 20.0) }
+    }
+}
+fn jmap_fields(mut v: ui.View<Msg>, d: frame.Desk, a: Add) {
+    let c = d.c
+    let wide = Line { tall: false }
+    v.col("jmap", ui.Box { gap: 12.0 }) { mut v =>
+        if !a.locked_jmap() { controls.checkbox(mut v, c, "useToken", d.words.t("account.jmapUseToken"), true, if a.jmap_token { .On } else { .Off }, .Press(.UseToken)) }
+        if a.jmap_unsure != "" { confirm_host(mut v, d, a.jmap_unsure, a.email, a.jmap_confirmed) }
+        v.col("more", ui.Box { gap: 8.0 }) { mut v =>
+            let open = a.jmap_open()
+            fold(mut v, c, "advanced", d.words.t("account.jmapAdvanced"), open, .Advanced)
+            if open {
+                v.col("fields", ui.Box { gap: 12.0 }) { mut v =>
+                    input(mut v, c, "jmapUrl", d.words.t("account.jmapSessionUrl"), "https://jmap.example.com/.well-known/jmap", a.jmap_url, .JmapUrl, wide)
+                    if !a.jmap_token { input(mut v, c, "jmapUser", d.words.t("account.jmapUsername"), a.email, a.jmap_user, .JmapUser, wide) }
+                }
+            }
+        }
+    }
+}
+/// In the popover beside the password: how Apple's password for one app is made.
+fn apple_panel(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let link = Btn { weight: looks.MEDIUM, ..small_link(c, c.surface, 14.0, 20.0) }
+    v.col("apple", ui.Box { pad: pad(4.0, 4.0) }) { mut v =>
+        para(mut v, "title", d.words.t("account.appleAppPasswordInfoLabel"), c.ink, 14.0, 20.0, looks.SEMIBOLD)
+        gap(mut v, "one", 8.0)
+        para(mut v, "steps", d.words.t("account.appleAppPasswordInfoSteps"), c.muted, 14.0, 20.0)
+        gap(mut v, "two", 12.0)
+        btn(mut v, c, "create", "${d.words.t("account.appleAppPasswordInfoCreate")} →", link, .Link { url: "https://account.apple.com" })
+        gap(mut v, "three", 6.0)
+        btn(mut v, c, "guide", "${d.words.t("account.appleAppPasswordInfoGuide")} →", link, .Link { url: "https://mailvaultapp.com/guides/add-icloud-mail-to-mailvault.html" })
+    }
+}
+fn outlook_help(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let s = face(mut v, c.bg, c.line, looks.CORNER, pad(13.0, 13.0))
+    v.col("outlook", ui.Box { gap: 8.0, style: s }) { mut v =>
+        para(mut v, "title", d.words.t("help.outlookImap.title"), c.ink, 14.0, 20.0, looks.MEDIUM)
+        para(mut v, "steps", d.words.t("help.outlookImap.steps"), c.muted, 12.0, 16.0)
+        let edge = face(mut v, c.bg, c.line, looks.CORNER_SMALL, pad(1.0, 1.0))
+        v.col("shot", ui.Box { style: edge }) { mut v => picture(mut v, d, "outlook", 434.0, 434.0 * 250.0 / 1210.0, d.words.t("help.outlookImap.imageAlt")) }
+        v.row("acts", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            btn(mut v, c, "open", d.words.t("help.outlookImap.open"), Btn { ink: c.ink, bg: .Some(c.hover), hover: .Some(c.line), size: 12.0, line: 16.0, weight: looks.REGULAR, h: 28.0, icon: looks.ICON_EXTERNAL_LINK, side: 12.0, on: c.bg }, .Link { url: OUTLOOK_SETTINGS })
+            btn(mut v, c, "faq", d.words.t("help.outlookImap.faq"), faq_link(c, c.bg), .Link { url: OUTLOOK_FAQ })
+        }
+    }
+}
+fn faq_link(c: looks.Colors, on: u32) -> Btn { Btn { icon: looks.ICON_HELP_CIRCLE, side: 12.0, gap: 4.0, ..Btn { ink: c.ring, ..small_link(c, on) } } }
+fn signin(mut v: ui.View<Msg>, d: frame.Desk, a: Add) {
+    let c = d.c
+    let brand = a.brand()
+    let name = match brand { .Google => "Google", .Microsoft => "Microsoft", _ => "Yahoo" }
+    let waiting = a.busy == .Waiting && a.alias == ""
+    v.col("signin", ui.Box { gap: 12.0 }) { mut v =>
+        if a.grant is .None {
+            let words = d.words.tv(if waiting { "account.waitingForProviderSignIn" } else { "account.signInWithProvider" }, [("provider", .Text(name.clone()))])
+            oauth_button(mut v, c, words, waiting, !a.email.contains("@"))
+            if waiting { btn(mut v, c, "cancel", d.words.t("common.cancel"), Btn { wide: true, hover: .None, ..ghost(c, c.surface) }, .OAuthCancel) }
+        }
+        if brand == .Google && a.grant is .None && a.google_choice {
+            v.col("google", ui.Box { gap: 6.0 }) { mut v =>
+                line(mut v, "label", d.words.t("googleClient.signInThrough"), c.muted, 12.0, 16.0)
+                let at = v.scope_id().child("pick").child("part").child("press")
+                btn_named(mut v, c, "pick", d.words.t(if a.google == 1 { "googleClient.mailvault" } else { "googleClient.thunderbird" }), d.words.t("googleClient.signInThrough"), Btn { wide: true, spread: true, h: 30.0, x: 12.0, off: waiting, ..small_select(c, c.surface) }, .List { what: .Google, at })
+                para(mut v, "explain", d.words.t("googleClient.explain"), c.muted, 12.0, 16.0)
+            }
+        }
+        if brand == .Microsoft { microsoft(mut v, d, a) }
+        if a.grant is .Some(_) {
+            let on = looks.mix(c.surface, c.success, 10)
+            let s = face(mut v, on, looks.mix(on, c.success, 20), looks.CORNER, pad(13.0, 13.0))
+            v.row("connected", ui.Box { gap: 12.0, align: .Center, style: s }) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_CHECK, 16.0, c.success)
+                line(mut v, "text", d.words.tv("account.providerAccountConnected", [("provider", .Text(name.clone()))]), c.ink, 14.0, 20.0, looks.MEDIUM)
+                if a.email != "" { line(mut v, "email", "(${if d.private_mode { "••••••" } else { a.email.clone() }})", c.muted, 14.0, 20.0) }
+            }
+        }
+    }
+}
+/// The one button that fades its ground and keeps its words white.
+fn oauth_button(mut v: ui.View<Msg>, c: looks.Colors, text: str, busy: bool, off: bool) {
+    let ground = if busy || off { looks.mix(c.surface, c.fill, 50) } else { c.fill }
+    pressable(mut v, c, "oauth", text, .Fill, 48.0, 0.0, looks.CORNER, busy || off, .OAuth) { mut v =>
+        let s = v.style(ui.Style { bg: looks.paint(ground), hover_bg: looks.paint(if busy || off { ground } else { c.fill_hover }), radius: looks.CORNER, inherit_hover: true })
+        v.row("face", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, justify: .Center, style: s }) { mut v =>
+            if busy { controls.spinner(mut v, "busy", "", 18.0, 0xffffff) } else { looks.icon(mut v, "icon", looks.ICON_SHIELD, 18.0, 0xffffff) }
+            line(mut v, "text", text, 0xffffff, 16.0, 24.0, looks.MEDIUM)
+        }
+    }
+}
+fn small_select(c: looks.Colors, on: u32) -> Btn { Btn { ink: c.ink, bg: .Some(c.bg), edge: .Some(c.line), size: 12.0, line: 16.0, weight: looks.REGULAR, h: 26.0, x: 8.0, gap: 7.0, icon: looks.ICON_CHEVRON_DOWN, after: true, corner: looks.CORNER_SMALL, on } }
+fn microsoft(mut v: ui.View<Msg>, d: frame.Desk, a: Add) {
+    let c = d.c
+    let waiting = a.busy == .Waiting && a.alias == ""
+    v.col("microsoft", ui.Box { gap: 8.0 }) { mut v =>
+        v.row("transport", ui.Box { align: .Center }) { mut v =>
+            line(mut v, "label", d.words.t("account.msTransport"), c.muted, 12.0, 16.0, looks.REGULAR, .Fill)
+            let at = v.scope_id().child("pick").child("part").child("press")
+            btn_named(mut v, c, "pick", d.words.t(if a.transport == 1 { "account.msTransportGraph" } else { "account.msTransportImap" }), d.words.t("account.msTransport"), Btn { off: waiting || a.grant is .Some(_), ..small_select(c, c.surface) }, .List { what: .Transport, at })
+        }
+        if a.transport == 0 { with_link(mut v, c, "hint", 462.0, d.words.t("help.outlookImap.hint"), c.muted, 12.0, 16.0, 4.0, d.words.t("help.outlookImap.faq"), faq_link(c, c.surface), .Link { url: OUTLOOK_FAQ }) }
+        v.col("more", ui.Box { gap: 8.0, pad: sides(0.0, if d.mac { 2.0 } else { 1.5 }, 0.0, 0.0) }) { mut v =>
+            fold(mut v, c, "corporate", d.words.t("account.advancedCorporate"), a.corporate, .Corporate)
+            if a.corporate {
+                let slim = Line { tall: false, small: true, icon: "slim" }
+                typing_named(mut v, c, "clientId", d.words.t("account.customClientIdOptional"), a.client_id, .ClientId, slim)
+                typing_named(mut v, c, "tenant", d.words.t("account.tenantIdOptionalEG"), a.tenant, .TenantId, slim)
+            }
+        }
+    }
+}
+/// A field that says its name as its hint.
+fn typing_named(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, value: str, field: Field, l: Line) { v.col(key, ui.Box { w: fixed(l.w) }) { mut v => typing(mut v, c, label, label, value, field, l) } }
+/// An address while names are covered.
+fn veil(d: frame.Desk, s: str) -> str { if d.private_mode { "••••••" } else { s.clone() } }

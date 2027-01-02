@@ -1,0 +1,16 @@
+/// Every layer of packages/layers, opened by a button.
+Package {
+    name: "layersample"
+    version: "0.1.0"
+    entry: "layersample.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "looks", source: .Path { path: "../../packages/looks" } }
+        Dep { name: "motions", source: .Path { path: "../../packages/motions" } }
+        Dep { name: "controls", source: .Path { path: "../../packages/controls" } }
+        Dep { name: "layers", source: .Path { path: "../../packages/layers" } }
+    ]
+}

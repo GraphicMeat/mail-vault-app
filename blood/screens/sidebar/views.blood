@@ -1,0 +1,154 @@
+/// Saved views: their rows, and the folders under the one that is open.
+namespace sidebar
+
+/// What a view is called: its own name, else the built-in one's.
+pub fn view_label(words: words.Words, x: View) -> str {
+    if x.name is .Some(n) { if !n.is_empty() { return n.clone() } }
+    if x.builtin is .Some(b) { return words.t("views.builtin.$b") }
+    ""
+}
+
+priv fn draw_views(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Measures) {
+    let c = d.c
+    let folded_views = d.flag("viewsSectionCollapsed", false)
+    let head: f32 = if m.compact { 24.0 } else { 32.0 }
+    v.stack("views-head", ui.Box { h: pt(head + (if m.compact { 2.5 } else { 4.0 })) }) { mut v =>
+        v.col("fold", spot(12.0, 0.0, 150.0, head)) { mut v =>
+            let style = ground(mut v, c, false, 6.0)
+            v.stack("hit", ui.Box { w: pt(150.0), h: pt(head), style }) { mut v =>
+                v.describe_label(d.words.t("views.section"))
+                v.describe(if folded_views { 0 } else { ui.EXPANDED }, "")
+                v.on_click(.ViewsFold)
+                glyph(mut v, "i", if folded_views { looks.ICON_CHEVRON_RIGHT } else { looks.ICON_CHEVRON_DOWN }, 10.0, (head - 18.0) / 2.0, 18.0, c.muted)
+                word(mut v, "n", d.words.t("views.section"), 34.0, (head - 20.0) / 2.0, 110.0, 20.0, 13.0, looks.SEMIBOLD, c.muted)
+            }
+        }
+        tool(mut v, d, "edit", looks.ICON_PENCIL, d.words.t("views.edit"), 187.0, (head - 24.0) / 2.0, 24.0, 18.0, c.muted, .EditViews)
+        tool(mut v, d, "new", looks.ICON_PLUS, d.words.t("views.new"), 217.0, (head - 24.0) / 2.0, 24.0, 18.0, c.muted, .NewView)
+    }
+    if folded_views { return }
+    let mode = d.text("viewCountMode", "unread")
+    for i in 0..s.loaded.views.len() {
+        let id = s.loaded.views[i].id.clone()
+        let open = d.screen == .Mail && (if d.place is .View { id: at, .. } { at == id } else { false })
+        let mine = open && s.loaded.view_open == id
+        let show = view_folds(d, id)
+        // A folder of the view is what is marked while the folders show; folded, the view itself.
+        let on = open && (!show.list || (d.place is .View { mailbox, .. } && mailbox.is_empty()))
+        let folds = mine && show.fold && !shown_view_folders(s, d, id, true).is_empty()
+        let name = view_label(d.words, s.loaded.views[i])
+        v.col_at("view", i, ui.Box { h: pt(m.row_h + m.row_gap), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: m.row_gap } }) { mut v =>
+            let style = row_ground(mut v, c, on, !on && v.hover_within(v.scope_id().child("line")), m.radius)
+            v.stack("line", ui.Box { h: pt(m.row_h), style }) { mut v =>
+                v.stack("hit", ui.Box { w: pt(231.0), h: pt(m.row_h) }) { mut v =>
+                    v.describe_label(name)
+                    if on { v.describe(ui.SELECTED, "") }
+                    v.on_click(.View { id: id.clone() })
+                    let icon = looks.view_icon(s.loaded.views[i].icon ?? "")
+                    let side: f32 = if looks.emoji_of(icon) == "" { 18.0 } else { 14.0 }
+                    glyph(mut v, "i", icon, 10.0, (m.row_h - side) / 2.0, side, if on { c.accent } else { c.muted })
+                    let room: f32 = if folds { 28.0 } else { 0.0 }
+                    word(mut v, "n", name, 38.0, (m.row_h - 20.0) / 2.0, 148.0 - room, 20.0, 14.0, looks.MEDIUM, if on { c.accent } else { c.ink })
+                    let count = view_count(s, id, mode)
+                    if !count.is_empty() { ending(mut v, "c", count, 170.0 - room, (m.row_h - 20.0) / 2.0, 51.0, 20.0, 12.0, looks.MEDIUM_TAB, if on { c.accent } else { c.muted }) }
+                }
+                if folds { fold_tool(mut v, d, "fold", !show.list, d.words.tv(if show.list { "sidebar.hideFoldersOf" } else { "sidebar.showFoldersOf" }, [("name", .Text(name))]), 203.0, (m.row_h - 24.0) / 2.0, c.muted, .ViewFold { id: id.clone() }) }
+            }
+        }
+        if mine && show.list { draw_view_folders(s, mut v, d, m, id) }
+    }
+    // The daemon says no to the folders and to the mail alike; mail in the list says the view does work.
+    if d.place is .View { .. } && d.screen == .Mail && s.loaded.view_unavailable && d.rows.is_empty() {
+        let why = match s.loaded.view_reason { "building" | "off" | "error" => s.loaded.view_reason.clone(), _ => "unavailable" }
+        v.col("unavailable", ui.Box { h: .Hug, pad: ui.Insets { left: 20.0, top: 0.0, right: 20.0, bottom: 6.0 } }) { mut v => controls.text_block(mut v, "t", d.words.t("views.unavailable.$why"), c.muted, 11.0, 16.5, looks.REGULAR) }
+    }
+}
+
+/// Whether a view's folders can be folded, and whether they show.
+@derive(Copy) pub struct Shows { pub fold: bool, pub list: bool }
+pub fn view_folds(d: frame.Desk, id: str) -> Shows {
+    match d.text("viewFolderMode", "fold") {
+        "all" | "inbox" => Shows { fold: false, list: true }
+        _ => Shows { fold: true, list: flags_by(d.pref("viewFoldersOpen")).lookup(id) ?? false }
+    }
+}
+
+/// The folders to draw, by their place in what the daemon told: never one with nothing in it; with "Inbox only"
+/// the Inbox and the one that is open.
+pub fn shown_view_folders(s: State, d: frame.Desk, id: str, all: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if s.loaded.view_open != id { return out }
+    let only = !all && d.text("viewFolderMode", "fold") == "inbox"
+    for k in 0..s.loaded.view_folders.len() {
+        if (s.loaded.view_folders[k].count ?? 0) == 0 { continue }
+        if only && s.loaded.view_folders[k].role != .Some("inbox") && !view_folder_on(d, s.loaded.view_folders[k]) { continue }
+        out.push(k)
+    }
+    out
+}
+
+/// Where a folder of a view leads: one account's folder by its path, one of several accounts' by its key.
+pub fn view_folder_place(id: str, f: ViewFolder) -> frame.Place {
+    let one: Vec<(str, str)> = []
+    (f.targets ?? Map.new()).for_each { a, path => one.push((a.clone(), path.clone())) }
+    if one.len() == 1 { let (account, mailbox) = one[0].clone(); return .View { id: id.clone(), account, mailbox } }
+    .View { id: id.clone(), account: "", mailbox: f.key.clone() }
+}
+pub fn view_folder_on(d: frame.Desk, f: ViewFolder) -> bool { if d.place is .View { id, .. } { d.place == view_folder_place(id, f) } else { false } }
+
+/// What a view or its folder counts, "" for nothing.
+pub fn view_tally(unread: u64, total: u64, mode: str) -> str {
+    match mode {
+        "total" => if total > 0 { "$total" } else { "" }
+        "both" => if unread > 0 { "${capped(unread)}/${capped(total)}" } else if total > 0 { "$total" } else { "" }
+        _ => if unread > 0 { capped(unread) } else { "" }
+    }
+}
+
+/// What a view's row counts, "" for nothing.
+pub fn view_count(s: State, id: str, mode: str) -> str {
+    let .Some(t) = s.loaded.view_counts.get_view(id) else { return "" }
+    view_tally(t.unread ?? 0, t.total ?? 0, mode)
+}
+
+/// The folder as the folder tree knows it, for its icon and its color.
+fn view_box(f: ViewFolder) -> Mailbox {
+    let role = match f.role ?? "" { "inbox" => "\\Inbox", "sent" => "\\Sent", "drafts" => "\\Drafts", "archive" => "\\Archive", "junk" => "\\Junk", "trash" => "\\Trash", _ => "" }
+    let name: str = (f.name ?? f.key).clone()
+    Mailbox { path: name.clone(), name, delim: "/", role }
+}
+pub fn view_folder_look(d: frame.Desk, f: ViewFolder) -> (str, u32) {
+    let b = view_box(f)
+    let account = if view_folder_place("", f) is .View { account, .. } { account.clone() } else { "" }
+    (folder_icon(b), color_of(d, account, b))
+}
+
+pub fn view_folder_name(words: words.Words, f: ViewFolder) -> str {
+    match f.role ?? "" {
+        "inbox" => words.t("sidebar.inbox"), "sent" => words.t("list.sent"), "drafts" => words.t("sidebar.drafts")
+        "archive" => words.t("common.archive"), "junk" => words.t("mobile.folder.junk"), "trash" => words.t("settings.storage.trash")
+        _ => label(f.name ?? "")
+    }
+}
+
+priv fn draw_view_folders(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Measures, id: str) {
+    let c = d.c
+    let mode = d.text("viewCountMode", "unread")
+    for k in shown_view_folders(s, d, id, false) {
+        let name = view_folder_name(d.words, s.loaded.view_folders[k])
+        let on = view_folder_on(d, s.loaded.view_folders[k])
+        let (icon, color) = view_folder_look(d, s.loaded.view_folders[k])
+        v.col_at("vf", k, ui.Box { h: pt(m.row_h + m.row_gap), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: m.row_gap } }) { mut v =>
+            let style = ground(mut v, c, on, m.radius)
+            v.stack("hit", ui.Box { h: pt(m.row_h), style }) { mut v =>
+                v.describe_label(name)
+                if on { v.describe(ui.SELECTED, "") }
+                v.on_click(.ViewFolder { id: id.clone(), at: k })
+                glyph(mut v, "i", icon, 30.0, (m.row_h - 18.0) / 2.0, 18.0, color)
+                word(mut v, "n", name, 58.0, (m.row_h - 19.0) / 2.0, 130.0, 19.0, 12.5, looks.MEDIUM, if on { c.accent } else { c.ink })
+                let count = view_tally(s.loaded.view_folders[k].unread ?? 0, s.loaded.view_folders[k].count ?? 0, mode)
+                if !count.is_empty() { ending(mut v, "c", count, 170.0, (m.row_h - 18.0) / 2.0, 51.0, 18.0, 12.0, looks.MEDIUM_TAB, if on { c.accent } else { c.muted }) }
+            }
+        }
+    }
+}

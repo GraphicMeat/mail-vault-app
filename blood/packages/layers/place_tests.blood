@@ -1,0 +1,38 @@
+/// The numbers are Chromium's, from `measure/today.json`: the real components in a window of 1440 by 900.
+namespace layers
+
+const WIN: ui.Size = ui.Size { w: 1440.0, h: 900.0 }
+fn size(w: f32, h: f32) -> ui.Size { ui.Size { w, h } }
+fn rect(x: f32, y: f32, w: f32, h: f32) -> ui.Rect { ui.Rect { x, y, w, h } }
+
+test "a menu opens at its point and shifts only as far as the window needs" {
+    assert at_point(WIN, 300.0, 120.0, size(160.0, 241.0)) == Place { x: 300.0, y: 120.0, max_h: 884.0 }
+    assert at_point(WIN, 1200.0, 760.0, size(160.0, 241.0)).y == 651.0
+    assert at_point(WIN, 1400.0, 760.0, size(160.0, 241.0)).x == 1272.0
+    // Too high for the window: its top stays in sight.
+    assert at_point(WIN, 300.0, 120.0, size(160.0, 2000.0)).y == 8.0
+    assert at_point(WIN, -20.0, -20.0, size(160.0, 241.0)) == Place { x: 8.0, y: 8.0, max_h: 884.0 }
+}
+
+test "a list stands under its face, over it when it fits only there, and on the larger side otherwise" {
+    assert off(WIN, rect(200.0, 200.0, 120.0, 35.0), size(180.0, 118.5), 8.0, false, false) == Place { x: 200.0, y: 243.0, max_h: 645.0 }
+    let low = off(WIN, rect(200.0, 780.0, 120.0, 35.0), size(180.0, 118.5), 8.0, false, false)
+    assert low.above && low.y == 772.0
+    let many = off(WIN, rect(200.0, 600.0, 120.0, 35.0), size(180.0, 438.0), 8.0, false, false)
+    assert many.above && many.y == 592.0 && many.max_h == 580.0
+    let none = off(WIN, rect(200.0, 500.0, 120.0, 35.0), size(180.0, 900.0), 8.0, false, false)
+    assert none.above && none.max_h == 480.0
+}
+
+test "a tooltip stands over the middle of its control, and under it at the top of the window" {
+    let tip = off(WIN, rect(400.0, 300.0, 44.5, 24.0), size(254.73, 36.0), 0.0, true, true)
+    assert tip.above && tip.y == 300.0 && (tip.x - 294.89).abs() < 0.1
+    let high = off(WIN, rect(400.0, 20.0, 44.5, 24.0), size(254.73, 36.0), 0.0, true, true)
+    assert !high.above && high.y == 44.0
+    assert off(WIN, rect(4.0, 300.0, 44.5, 24.0), size(254.73, 36.0), 0.0, true, true).x == 12.0
+}
+
+test "a submenu opens to the right, and to the left at the window's edge" {
+    assert beside(WIN, rect(301.0, 199.0, 158.0, 37.0), size(160.0, 84.0), 5.0) == Place { x: 459.0, y: 194.0, max_h: 884.0 }
+    assert beside(WIN, rect(1201.0, 199.0, 158.0, 37.0), size(160.0, 84.0), 5.0).x == 1041.0
+}

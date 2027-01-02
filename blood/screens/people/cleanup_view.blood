@@ -1,0 +1,334 @@
+/// The Cleanup page as drawn.
+namespace people
+
+/// From one letter to the next; each is 62 high, so that their edges lie on each other.
+const LETTER_H: f32 = 60.0
+/// How high and wide the page is: the settings window without its head and side list.
+pub fn sheet_high(d: frame.Desk) -> f32 { std.num.max(300.0, d.sheet().h - 108.0) }
+fn sheet_wide(d: frame.Desk) -> f32 { page_width(d) + 56.0 + d.bar() }
+/// What is left for the letters under the cards.
+pub fn list_high(d: frame.Desk) -> f32 { std.num.max(124.0, sheet_high(d) - 266.0) }
+
+pub fn cleanup_view(s: State, mut v: ui.View<KMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.cleanup
+    let has_any = p.total > 0
+    let style = v.style(ui.Style { clip_children: true })
+    v.col("page", ui.Box { w: .Fill, h: looks.pt(sheet_high(d)), style }) { mut v =>
+        if !d.premium {
+            middle_of(mut v, d) { mut v =>
+                looks.icon(mut v, "lock", looks.ICON_LOCK, 40.0, c.muted)
+                gap(mut v, "a", 16.0)
+                controls.text_line(mut v, "title", w.t("settings.cleanup.emailCleanupPremiumFeature"), c.ink, 18.0, 28.0, looks.SEMIBOLD)
+                v.describe_heading()
+                gap(mut v, "b", 8.0)
+                said_in_middle(mut v, "why", w.t("settings.cleanup.automaticallyClassifyEmailsIntoCategories"), c.muted)
+                gap(mut v, "c", 12.0)
+                line(mut v, "price", price_words(d), c.muted, 12.0)
+                gap(mut v, "d", 16.0)
+                let face = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: 14.0, bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover) })
+                v.row("upgrade", ui.Box { w: .Hug, h: looks.pt(28.0), align: .Center, style: face }) { mut v =>
+                    v.on_click(.Upgrade)
+                    v.describe_label(w.t("common.upgrade"))
+                    line(mut v, "label", w.t("common.upgrade"), 0xffffff, 12.0, looks.SEMIBOLD)
+                }
+                gap(mut v, "e", 16.0)
+                v.row("more", ui.Box { w: .Hug, h: looks.pt(16.0), gap: 6.0, align: .Center }) { mut v =>
+                    v.on_click(.Everything)
+                    v.describe_label(w.t("premiumLink.seeEverythingPremium"))
+                    line(mut v, "label", w.t("premiumLink.seeEverythingPremium"), c.muted, 12.0)
+                    looks.icon(mut v, "icon", looks.ICON_EXTERNAL_LINK, 12.0, c.muted)
+                }
+            }
+        } else if p.loading && !has_any && !p.running {
+            middle_of(mut v, d) { mut v => controls.spinner(mut v, "wait", w.t("settings.cleanup.preparing"), 24.0, c.muted, d.calm) }
+        } else if p.running && !has_any {
+            middle_of(mut v, d) { mut v =>
+                controls.spinner(mut v, "wait", w.t("settings.cleanup.classifyingEmails"), 40.0, c.accent, d.calm)
+                gap(mut v, "a", 16.0)
+                controls.text_line(mut v, "title", w.t("settings.cleanup.classifyingEmails"), c.ink, 16.0, 24.0, looks.SEMIBOLD)
+                v.describe_heading()
+                gap(mut v, "b", 8.0)
+                line(mut v, "how", progress_text(d, p), c.muted, 14.0)
+                v.describe_live_polite()
+                gap(mut v, "c", 16.0)
+                meter(mut v, c, "bar", w.t("settings.cleanup.classifyingEmails"), part_done(p), 320.0, 8.0, c.hover)
+            }
+        } else if !has_any { nothing_yet(p, mut v, d, w.t("settings.cleanup.noClassificationsYet"), w.t("settings.cleanup.emailsAutomaticallyClassifiedTheyArrive")) }
+        // The lines end where the page's own edge at the right begins.
+        else if p.open is .Some(o) { v.col("mail", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, right: d.bar(), top: 0.0, bottom: 0.0 } }) { mut v => opened_mail(s, o, mut v, d) } }
+        else if p.shown(d, "all").len() == 0 && !p.loading && !p.running { nothing_yet(p, mut v, d, w.tv("settings.cleanup.nothingSorted", [("folder", .Text(cleanup_mailbox(d)))]), w.t("settings.cleanup.nothingSortedHint")) }
+        else { results(s, mut v, d) }
+    }
+}
+fn middle_of(mut v: ui.View<KMsg>, d: frame.Desk, body: |mut ui.View<KMsg>| -> ()) { v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, right: d.bar(), top: 0.0, bottom: 0.0 } }) { mut v => body(mut v) } }
+/// Lines no wider than today's `max-w-sm`.
+fn said_in_middle(mut v: ui.View<KMsg>, key: str, text: str, rgb: u32) { v.col("$key-room", ui.Box { w: .Hug, max_w: 384.0 }) { mut v => centered(mut v, key, text, rgb, 14.0) } }
+fn nothing_yet(p: Cleanup, mut v: ui.View<KMsg>, d: frame.Desk, title: str, why: str) {
+    let (c, w) = (d.c, d.words.clone())
+    middle_of(mut v, d) { mut v =>
+        looks.icon(mut v, "spark", looks.ICON_SPARKLES, 40.0, c.muted)
+        gap(mut v, "a", 16.0)
+        controls.text_line(mut v, "title", title, c.ink, 16.0, 24.0, looks.SEMIBOLD)
+        v.describe_heading()
+        gap(mut v, "b", 8.0)
+        said_in_middle(mut v, "why", why, c.muted)
+        if p.error != "" {
+            gap(mut v, "over-error", 12.0)
+            said_in_middle(mut v, "error", w.tv("settings.cleanup.loadFailed", [("err", .Text(p.error.clone()))]), c.danger)
+            v.describe_live_polite()
+        }
+        gap(mut v, "c", 16.0)
+        controls.button(mut v, c, "sort", w.t("settings.cleanup.sortNow"), controls.Button { size: .Sm }, .SortNow)
+    }
+}
+/// What Premium costs, as Billing last learnt it; before that the euro, in which everything else is billed.
+fn price_words(d: frame.Desk) -> str {
+    let p = d.pref("premiumPricing")
+    let (monthly, yearly, cur) = if p.is_object() { ((p.get("monthly") ?? .Null).as_u64() ?? 0, (p.get("yearly") ?? .Null).as_u64() ?? 0, text_of(p, "currency")) } else { (400u64, 2500u64, "eur") }
+    d.words.tv("util.pricing.monthYear", [("formatAmount", .Text(words.money(monthly, cur))), ("formatAmount2", .Text(words.money(yearly, cur)))])
+}
+fn progress_text(d: frame.Desk, p: Cleanup) -> str {
+    if p.of > 0 { d.words.tv("settings.cleanup.processed", [("classStatus", .Count(p.classified.to_i64())), ("classStatus2", .Count(p.of.to_i64()))]) } else { d.words.t("settings.cleanup.preparing") }
+}
+/// Nothing is known yet: below 0.
+fn part_done(p: Cleanup) -> f32 { if p.of > 0 { p.classified.to_f32() / p.of.to_f32() } else { -1.0 } }
+/// How much is done; while nobody knows, all of it in a paler color.
+fn meter(mut v: ui.View<KMsg>, c: looks.Colors, key: str, name: str, part: f32, w: f32, h: f32, bg: u32) {
+    let (ground, fill) = (v.style(ui.Style { radius: h / 2.0, bg: looks.paint(bg), clip_children: true }), v.style(ui.Style { radius: h / 2.0, bg: looks.paint(if part < 0.0 { looks.mix(bg, c.ring, 50) } else { c.ring }) }))
+    let far = v.spring("bar $key", if part < 0.0 { 1.0 } else { part.min(1.0) }, motions.NOTE)
+    v.col(key, ui.Box { w: looks.pt(w), h: looks.pt(h), style: ground }) { mut v => if far > 0.0 { v.rect("fill", ui.Box { w: looks.pt(w * far), h: .Fill, style: fill }) } }
+    v.describe_label(name)
+    v.describe_range(part.max(0.0), 0.0, 1.0)
+}
+/// A line with a turning icon, what is done, and a bar.
+fn under_way(mut v: ui.View<KMsg>, d: frame.Desk, key: str, label: str, part: f32, count: str, size: f32, ground: u32, edge: u32, bar: u32) {
+    let c = d.c
+    let face = v.style(ui.Style { pad: ui.Insets.xy(13.0, 0.0), radius: looks.CORNER, bg: looks.paint(ground), border: looks.paint(edge), border_w: 1.0 })
+    let room = page_width(d) + 8.0 - 26.0 - size - 24.0 - wide(mut v, label, 14.0) - if count == "" { 0.0 } else { wide(mut v, count, 12.0) + 12.0 }
+    v.row(key, ui.Box { w: .Fill, h: looks.pt(46.0), gap: 12.0, align: .Center, style: face }) { mut v =>
+        controls.spinner(mut v, "wait", label, size, c.accent, d.calm)
+        line(mut v, "label", label, c.ink, 14.0)
+        v.describe_live_polite()
+        meter(mut v, c, "bar", label, part, std.num.max(20.0, room), 6.0, bar)
+        if count != "" { line(mut v, "count", count, c.muted, 12.0) }
+    }
+}
+fn results(s: State, mut v: ui.View<KMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.cleanup
+    let all = p.shown(d, "all")
+    let (deletable, archivable) = (0i64, 0i64)
+    for i in all { if p.letters[i].action == "delete-from-server" { deletable += 1 }; if p.letters[i].action == "archive" { archivable += 1 } }
+    v.col("results", ui.Box { w: .Fill, h: .Fill, gap: 20.0, pad: ui.Insets { left: 24.0, right: 24.0 + d.bar(), top: 24.0, bottom: 24.0 } }) { mut v =>
+        if p.running { under_way(mut v, d, "running", w.tv("settings.cleanup.classifying", [("progress", .Text(if p.of > 0 { "${p.classified}/${p.of}" } else { w.t("settings.cleanup.preparing") }))]), part_done(p), "", 16.0, looks.mix(c.bg, c.ring, 5), looks.mix(c.bg, c.ring, 20), c.hover) }
+        v.row("cards", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+            sum_card(mut v, d, "total", w.count(all.len().to_i64()), w.t("settings.cleanup.classified"), c.ink, c.surface, c.line, .None)
+            sum_card(mut v, d, "delete", w.count(deletable), w.t("settings.cleanup.canDelete"), c.danger, c.danger_tint, c.danger, .Some("delete-from-server"))
+            sum_card(mut v, d, "archive", w.count(archivable), w.t("settings.cleanup.canArchive"), c.accent, c.tint, c.ring, .Some("archive"))
+        }
+        category_chips(p, mut v, d, all.len())
+        if p.run is .Some(r) { under_way(mut v, d, "bulk", "${phase_words(d, r.phase)}…", if r.total > 0 { r.done.to_f32() / r.total.to_f32() } else { 0.0 }, "${r.done}/${r.total}", 14.0, c.surface, looks.mix(c.bg, c.ring, 30), c.line) }
+        if p.said != "" { controls.text_block(mut v, "said", p.said, c.danger, 14.0, 20.0, looks.REGULAR); v.describe_live_polite() }
+        if p.error != "" { controls.text_block(mut v, "error", w.tv("settings.cleanup.loadFailed", [("err", .Text(p.error.clone()))]), c.danger, 14.0, 20.0, looks.REGULAR); v.describe_live_polite() }
+        selection(p, mut v, d)
+        if p.loading && p.letters.len() == 0 { shadows(mut v, c) }
+        else {
+            let shown = p.shown(d, p.category)
+            rows(mut v, "rows", shown.len(), LETTER_H, p.at, list_high(d), { dy => KMsg.Scroll(dy) }) { mut v, i => letter_row(s, mut v, d, p.letters[shown[i]]) }
+        }
+    }
+}
+fn sum_card(mut v: ui.View<KMsg>, d: frame.Desk, key: str, number: str, label: str, ink: u32, ground: u32, edge: u32, action: Option<str>) {
+    let c = d.c
+    let under = if action is .Some(_) { looks.mix(c.bg, edge, 20) } else { ground }
+    let face = v.style(ui.Style { pad: ui.Insets.all(17.0), radius: looks.CORNER_CARD, bg: looks.paint(ground), hover_bg: looks.paint(under), pressed_bg: looks.paint(under), border: looks.paint(if action is .Some(_) { looks.mix(ground, edge, 20) } else { edge }), border_w: 1.0 })
+    v.col(key, ui.Box { w: .Fill, h: looks.pt(86.0), align: .Center, gap: 4.0, style: face }) { mut v =>
+        if action is .Some(a) { v.on_click(.SelectAction(a.clone())) }
+        v.describe_label("$number $label")
+        controls.text_line(mut v, "number", number, ink, 24.0, 32.0, looks.BOLD)
+        line(mut v, "label", label, c.muted, 12.0)
+    }
+}
+/// The categories that hold mail, in as many lines as they need.
+fn category_chips(p: Cleanup, mut v: ui.View<KMsg>, d: frame.Desk, total: u64) {
+    let w = d.words.clone()
+    let of: Vec<(str, str, str)> = [("all", w.tv("settings.cleanup.allCount", [("mailboxTotal", .Count(total.to_i64()))]), "")]
+    for name in categories(d) {
+        let n = p.shown(d, name).len()
+        if n > 0 { of.push((name.clone(), category_label(d, name), w.count(n.to_i64()))) }
+    }
+    let lines: Vec<Vec<u64>> = [[]]
+    let used: f32 = 0.0
+    for i in 0..of.len() {
+        let size = 26.0 + wide(mut v, if of[i].2 == "" { of[i].1.clone() } else { "${of[i].1} (${of[i].2})" }, 12.0)
+        if used > 0.0 && used + 8.0 + size > page_width(d) + 8.0 { lines.push([]); used = 0.0 }
+        used += size + if used > 0.0 { 8.0 } else { 0.0 }
+        let at = lines.len() - 1
+        lines[at].push(i)
+    }
+    v.col("categories", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+        for k in 0..lines.len() {
+            v.row_ix(k, hug(8.0)) { mut v => for i in lines[k] { category_chip(mut v, d.c, of[i].0, of[i].1, of[i].2, p.category == of[i].0) } }
+        }
+    }
+}
+fn category_chip(mut v: ui.View<KMsg>, c: looks.Colors, name: str, label: str, n: str, on: bool) {
+    let ink = if on { 0xffffff } else { c.muted }
+    let face = v.style(ui.Style { pad: ui.Insets.xy(13.0, 0.0), radius: 15.0, bg: if on { looks.paint(c.fill) } else { .None }, hover_bg: looks.paint(if on { c.fill } else { c.hover }), border: looks.paint(if on { c.ring } else { c.line }), border_w: 1.0 })
+    v.row(name, ui.Box { w: .Hug, h: looks.pt(30.0), align: .Center, style: face }) { mut v =>
+        v.on_click(.Category(name.clone()))
+        v.describe_label(if n == "" { label.clone() } else { "$label ($n)" })
+        v.describe(if on { ui.SELECTED } else { 0 }, "")
+        // Each part as wide as it is within the whole.
+        let used: f32 = 0.0
+        let so_far = ""
+        for (key, text) in [("label", label.clone()), ("open", " ("), ("count", n.clone()), ("close", ")")] {
+            if n == "" && key != "label" { break }
+            so_far.push(text)
+            let now = wide(mut v, so_far, 12.0)
+            line(mut v, key, text, ink, 12.0, looks.REGULAR, looks.pt(now - used))
+            used = now
+        }
+    }
+}
+fn selection(p: Cleanup, mut v: ui.View<KMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let n = p.picked.len()
+    let face = v.style(ui.Style { pad: ui.Insets.xy(13.0, 0.0), radius: looks.CORNER, bg: looks.paint(c.surface), border: looks.paint(c.line), border_w: 1.0 })
+    v.row("selection", ui.Box { w: .Fill, h: looks.pt(if n > 0 { 54.0 } else { 42.0 }), gap: 12.0, align: .Center, style: face }) { mut v =>
+        if n > 0 {
+            let count = n.to_i64()
+            line(mut v, "count", w.tv("common.selectedCount", [("count", .Count(count)), ("n", .Count(count))]), c.ink, 14.0, looks.MEDIUM)
+            bulk_button(mut v, "delete", looks.ICON_TRASH_2, w.tv("settings.cleanup.deleteCount", [("count", .Count(count))]), c.danger, c.danger_tint, looks.mix(c.surface, c.danger, 20), p.busy(), .Delete)
+            bulk_button(mut v, "archive", looks.ICON_ARCHIVE, w.tv("settings.cleanup.archiveCount", [("count", .Count(count))]), c.accent, c.tint, looks.mix(c.surface, c.ring, 20), p.busy(), .Archive)
+            push_apart(mut v)
+            quiet_words(mut v, c, "none", w.t("settings.cleanup.deselectAll"), .Deselect)
+        } else { quiet_words(mut v, c, "all", w.tv("settings.cleanup.selectAllCount", [("count", .Count(p.shown(d, p.category).len().to_i64()))]), .SelectAll) }
+    }
+}
+fn quiet_words(mut v: ui.View<KMsg>, c: looks.Colors, key: str, label: str, move msg: KMsg) {
+    let face = v.style(ui.Style { color: looks.paint(c.muted), hover_color: looks.paint(c.ink) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(16.0), align: .Center, style: face }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        line(mut v, "label", label, c.muted, 12.0)
+    }
+}
+fn bulk_button(mut v: ui.View<KMsg>, key: str, icon: str, label: str, ink: u32, ground: u32, hover: u32, off: bool, move msg: KMsg) {
+    let ink = if off { looks.mix(ground, ink, 50) } else { ink }
+    let face = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: looks.CORNER, bg: looks.paint(ground), hover_bg: looks.paint(if off { ground } else { hover }) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(28.0), gap: 6.0, align: .Center, style: face }) { mut v =>
+        if off { v.describe(ui.DISABLED, "") } else { v.on_click(move msg) }
+        v.describe_label(label)
+        looks.icon(mut v, "icon", icon, 13.0, ink)
+        line(mut v, "label", label, ink, 12.0)
+    }
+}
+/// The shape of the rows until the first results are here.
+fn shadows(mut v: ui.View<KMsg>, c: looks.Colors) {
+    let (bar, edge) = (v.style(ui.Style { radius: looks.CORNER_MENU_ITEM, bg: looks.paint(c.hover) }), v.style(ui.Style { pad: ui.Insets.xy(13.0, 0.0), radius: looks.CORNER, border: looks.paint(c.line), border_w: 1.0 }))
+    v.col("wait", ui.Box { w: .Fill, h: .Fill, gap: 4.0 }) { mut v =>
+        for i in 0..8 {
+            v.row_ix(i, ui.Box { w: .Fill, h: looks.pt(60.0), gap: 12.0, align: .Center, style: edge }) { mut v =>
+                v.rect("pick", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), style: bar })
+                v.col("words", ui.Box { w: .Fill, gap: 8.0 }) { mut v => v.row("name", hug(8.0)) { mut v => v.rect("who", ui.Box { w: looks.pt(112.0), h: looks.pt(14.0), style: bar }); v.rect("date", ui.Box { w: looks.pt(64.0), h: looks.pt(12.0), style: bar }) }; v.rect("subject", ui.Box { w: looks.pt(192.0), h: looks.pt(12.0), style: bar }) }
+                v.rect("a", ui.Box { w: looks.pt(64.0), h: looks.pt(20.0), style: bar })
+                v.rect("b", ui.Box { w: looks.pt(56.0), h: looks.pt(20.0), style: bar })
+                v.rect("c", ui.Box { w: looks.pt(32.0), h: looks.pt(12.0), style: bar })
+            }
+        }
+    }
+}
+fn letter_row(s: State, mut v: ui.View<KMsg>, d: frame.Desk, x: Letter) {
+    let (c, w) = (d.c, d.words.clone())
+    let on = s.cleanup.picked.contains(x.id)
+    let ground: Option<ui.Color> = if on { looks.paint(looks.mix(c.bg, c.ring, 5)) } else { .None }
+    let face = v.style(ui.Style { pad: ui.Insets.xy(13.0, 0.0), radius: looks.CORNER, border: looks.paint(if on { c.ring } else { c.line }), border_w: 1.0, bg: ground, hover_bg: if on { ground } else { looks.paint(c.hover) } })
+    let name = d.veil(.Name, if x.from == "" { w.t("settings.cleanup.unknown") } else { sender_of(x.from) })
+    let subject = if x.subject == "" { w.t("common.noSubject") } else { d.veil(.Text, x.subject) }
+    let (category, action) = (category_label(d, x.category), action_label(d, x.action))
+    let date = if x.at > 0 { w.email_date(words.When { at: x.at, offset: d.now.offset }, d.now, date_prefs(d)) } else { "" }
+    let room = page_width(d) + 8.0 - 26.0 - 16.0 - 32.0 - 48.0 - 32.0 - wide(mut v, category, 11.0) - wide(mut v, action, 11.0)
+    let most = std.num.max(20.0, room - if date == "" { 0.0 } else { wide(mut v, date, 11.0) + 8.0 })
+    v.row("row", ui.Box { w: .Fill, h: looks.pt(62.0), gap: 12.0, align: .Center, style: face }) { mut v =>
+        controls.checkbox(mut v, c, "pick", w.t("workspace.selectMessage"), false, if on { .On } else { .Off }, .Toggle(x.id.clone()))
+        v.col("mail", ui.Box { w: .Fill }) { mut v =>
+            v.on_click(.Open(x.id.clone()))
+            v.describe_label("$name, $subject")
+            v.row("top", ui.Box { w: .Fill, h: looks.pt(20.0), gap: 8.0, align: .Center }) { mut v =>
+                line(mut v, "who", name, c.ink, 14.0, looks.MEDIUM, if wide(mut v, name, 14.0, looks.MEDIUM) > most { looks.pt(most) } else { .Hug })
+                if date != "" { controls.text_line(mut v, "date", date, c.muted, 11.0, whole(d, 16.5), looks.REGULAR) }
+            }
+            line(mut v, "subject", subject, c.muted, 12.0, looks.REGULAR, .Fill)
+        }
+        let id = x.id.clone()
+        small_pick(mut v, d, "category", w.t("settings.cleanup.classified"), category, 4.0, { at => KMsg.CategoryOf { id: id.clone(), at } })
+        small_pick(mut v, d, "action", w.t("settings.ai.review"), action, 4.0, { at => KMsg.ActionOf { id: id.clone(), at } })
+        v.row("sure", ui.Box { w: looks.pt(32.0), h: looks.pt(whole(d, 16.5)), justify: .End }) { mut v => controls.text_line(mut v, "number", "${x.confidence}", c.muted, 11.0, whole(d, 16.5), looks.REGULAR); controls.text_line(mut v, "sign", "%", c.muted, 11.0, whole(d, 16.5), looks.REGULAR) }
+    }
+}
+/// A small pill that opens a list. In a row of letters it stands `down` lower than the middle.
+fn small_pick(mut v: ui.View<KMsg>, d: frame.Desk, key: str, name: str, chosen: str, down: f32, open: |ui.Id| -> KMsg) {
+    let c = d.c
+    let at = v.scope_id().child(key).child("face")
+    let face = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), radius: 10.25, bg: looks.paint(c.hover), hover_bg: looks.paint(looks.mix(c.hover, c.ring, 10)) })
+    let (msg, again) = (open(at), open(at))
+    v.col(key, ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: down, bottom: 0.0 } }) { mut v =>
+        v.row("face", ui.Box { w: .Hug, h: looks.pt(whole(d, 20.5)), align: .Center, style: face }) { mut v =>
+            v.on_click(msg)
+            v.on_key(.Down, ui.Mods {}, again)
+            v.describe_label(name)
+            v.describe(0, chosen)
+            controls.text_line(mut v, "chosen", chosen, c.muted, 11.0, whole(d, 16.5), looks.REGULAR)
+        }
+    }
+}
+/// The mail that was pressed: who, when, how it was sorted, and its text.
+fn opened_mail(s: State, o: Opened, mut v: ui.View<KMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let .Some(i) = s.cleanup.find(o.id) else { return }
+    let x = s.cleanup.letters[i]
+    let subject = if x.subject == "" { w.t("common.noSubject") } else { d.veil(.Text, x.subject) }
+    v.on_key(.Escape, ui.Mods {}, .Back)
+    v.row("bar", ui.Box { w: .Fill, h: looks.pt(48.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(24.0, 0.0) }) { mut v =>
+        bare_icon(mut v, c, "back", looks.ICON_CHEVRON_LEFT, w.t("common.back"), 18.0, c.muted, .Back, false, 7.0)
+        line(mut v, "subject", subject, c.ink, 14.0, looks.MEDIUM, .Fill)
+    }
+    rule(mut v, "bar-line", c)
+    v.col("head", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(24.0, 16.0) }) { mut v =>
+        controls.text_line(mut v, "title", subject, c.ink, 18.0, 28.0, looks.SEMIBOLD, .Fill)
+        v.describe_heading()
+        gap(mut v, "under-title", 4.0)
+        let when = if seconds_of(o.date) is .Some(t) { t } else { x.at }
+        let date = if when > 0 { w.date_time(words.When { at: when, offset: d.now.offset }, date_prefs(d)) } else { o.date.clone() }
+        for (key, label, text) in [("from", w.t("common.from"), d.veil(.Name, if o.from == "" { x.from } else { o.from })), ("to", w.t("common.to"), d.veil(.Name, o.to)), ("date", w.t("settings.cleanup.date"), date)] {
+            if text == "" && key == "to" { continue }
+            v.row(key, ui.Box { w: .Fill, h: looks.pt(20.0), gap: 2.8 }) { mut v => line(mut v, "label", label, c.muted, 14.0, looks.MEDIUM, looks.pt(48.0)); line(mut v, "text", text, c.ink, 14.0, looks.REGULAR, .Fill) }
+        }
+        gap(mut v, "over-sorted", 12.0)
+        v.row("sorted", hug(8.0)) { mut v =>
+            let id = x.id.clone()
+            small_pick(mut v, d, "category", w.t("settings.cleanup.classified"), category_label(d, x.category), 0.0, { at => KMsg.CategoryOf { id: id.clone(), at } })
+            small_pick(mut v, d, "action", w.t("settings.ai.review"), action_label(d, x.action), 0.0, { at => KMsg.ActionOf { id: id.clone(), at } })
+            v.col("sure-box", ui.Box { h: looks.pt(if d.mac { 20.0 } else { 21.0 }) }) { mut v =>
+                controls.text_line(mut v, "sure", w.tv("settings.cleanup.percentConfidence", [("pct", .Count(x.confidence.to_i64()))]), c.muted, 11.0, whole(d, 16.5), looks.REGULAR)
+            }
+        }
+    }
+    rule(mut v, "head-line", c)
+    v.col("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if o.reading { v.row("wait", ui.Box { w: .Fill, justify: .Center, pad: ui.Insets.xy(0.0, 64.0) }) { mut v => controls.spinner(mut v, "turn", w.t("common.loading"), 20.0, c.muted, d.calm) } }
+        else if o.html != "" && !d.private_mode { v.surface("page", preview_slot(), .Fill, .Fill); v.describe_label(w.t("settings.cleanup.emailPreview")) }
+        else if o.text != "" || o.html != "" { v.scroll("scroll", fill_box()) { mut v => v.col("pad", ui.Box { w: .Fill, pad: ui.Insets.xy(24.0, 16.0) }) { mut v => controls.text_block(mut v, "text", d.veil(.Text, o.text), c.ink, 14.0, 20.0, looks.REGULAR) } } }
+        else if o.why != "" { v.col("pad", ui.Box { w: .Fill, pad: ui.Insets.xy(24.0, 16.0) }) { mut v => controls.text_block(mut v, "why", o.why, c.muted, 14.0, 20.0, looks.REGULAR); v.describe_live_polite() } }
+    }
+    if o.files.len() > 0 {
+        rule(mut v, "files-line", c)
+        v.col("files", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(24.0, 12.0) }) { mut v =>
+            v.row("head", hug(4.0)) { mut v => looks.icon(mut v, "icon", looks.ICON_PAPERCLIP, 12.0, c.muted); line(mut v, "count", w.tv("common.attachmentCount", [("count", .Count(o.files.len().to_i64()))]), c.muted, 12.0) }
+            // Pressed, the mail opens in the reader, which opens and keeps files.
+            v.row("names", ui.Box { w: .Fill, gap: 8.0 }) { mut v => for k in 0..std.num.min(o.files.len(), 4) { v.row_ix(k, hug()) { mut v => lined_words(mut v, c, "file", looks.ICON_PAPERCLIP, d.veil(.Filename, o.files[k]), .Read) } } }
+        }
+    }
+}

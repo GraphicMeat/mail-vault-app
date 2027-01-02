@@ -75,6 +75,7 @@ pub mod mime_types;
 pub mod filename_safety;
 pub mod imap;
 pub mod insights_model;
+pub mod interface;
 pub mod graph;
 pub mod graph_ledger;
 pub mod jmap;

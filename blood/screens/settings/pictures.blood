@@ -1,0 +1,113 @@
+/// The pictures of the pages: the app's icons, and what each safety alert looks like.
+namespace settings
+
+/// Each icon of today's app and its file.
+const APP_ICONS: [(str, str); 9] = [
+    ("purple", "mailvault-icon.png"), ("teal", "mailvault-icon-teal.png"), ("red", "mailvault-icon-red.png"), ("blue", "mailvault-icon-blue.png"), ("green", "mailvault-icon-green.png")
+    ("sand", "mailvault-icon-sand.png"), ("clay", "mailvault-icon-clay.png"), ("sage", "mailvault-icon-sage.png"), ("stone", "mailvault-icon-stone.png")
+]
+/// The languages that have their own pictures of the alerts.
+const SHOT_LANGS: [str; 9] = ["de", "en", "es", "fr", "it", "ja", "ko", "pt-BR", "zh-Hans"]
+
+fn shot_key(d: frame.Desk, shot: str) -> str {
+    let code: str = d.words.lang.code().clone()
+    "settings:safety/${if among(SHOT_LANGS, code) { code } else { "en" }}/$shot-1440.webp"
+}
+/// Asks for the pictures that the page shows and that aren't there yet. A key is "settings:" and the file.
+fn State.follow_pictures(mut s: State, mut d: frame.Desk) {
+    if !s.open || s.minimized || !s.advanced(d) { return }
+    let want: Vec<(str, u32)> = []
+    if s.page == "appearance" && s.appearance == "colors" { for i in 0..APP_ICONS.len() { want.push(("settings:${APP_ICONS[i].1}", 160)) } }
+    if s.page == "security" { for shot in s.shots { want.push((shot_key(d, shot), 1440)) } }
+    for (key, side) in want {
+        if s.asked.contains(key) || d.pictures.contains(key) { continue }
+        s.asked.push(key.clone())
+        d.orders.push(.Picture { key: key.clone(), file: key[9..].clone(), bytes: std.bytes.Bytes.new(), side })
+    }
+}
+fn picture(d: frame.Desk, key: str, w: f32, h: f32, radius: f32 = 0.0) -> Bit {
+    Bit.Picture { key: key.clone(), image: if d.pictures.get_view(key) is .Some(p) { .Some(p.image) } else { .None }, w, h, radius }
+}
+
+// ---- The app's icon ----
+
+fn app_icon(d: frame.Desk) -> str {
+    let now = read_text(d, "appIcon", "blue")
+    for i in 0..APP_ICONS.len() { if APP_ICONS[i].0 == now { return now } }
+    "blue"
+}
+fn icon_item(d: frame.Desk) -> Item {
+    let id = "settings.icons.title"
+    let (now, room) = (app_icon(d), beside(d))
+    // As many beside each other as are 100 wide.
+    let n = ((room + 10.0) / 110.0).floor().max(1.0).min(APP_ICONS.len().to_f32()).to_u64()
+    let wide = (room - 10.0 * (n.to_f32() - 1.0)) / n.to_f32()
+    let (lines, line, mine): (Vec<Bit>, Vec<Bit>, str) = ([], [], "")
+    for i in 0..APP_ICONS.len() {
+        let (name, file) = APP_ICONS[i]
+        let (on, label) = (name == now, t(d, "settings.icons.$name"))
+        if on { mine = file.clone() }
+        line.push(choice(d, id, name, label, on, wide, [gap(12.0), row_of(Lay { h: 80.0, justify: .Center, still: true }, [picture(d, "settings:$file", 80.0, 80.0)]), gap(12.0), card_label(d, "", label, on, false)]))
+        if line.len() == n || i + 1 == APP_ICONS.len() { lines.push(row_of(Lay { gap: 10.0 }, line)); line = [] }
+    }
+    let chosen: Vec<Bit> = [picture(d, "settings:$mine", 80.0, 80.0), words_of(t(d, "settings.icons.$now"), 16.0, 24.0, d.c.ink)]
+    Item { id, label: t(d, id), help: t(d, "settings.icons.hint"), control: .Drawn { of: [col_of(Lay { gap: 10.0 }, lines)] }, set: "appIcon", more: chosen }
+}
+
+// ---- What an alert looks like ----
+
+/// "View example" under an alert, and its picture once it is open.
+fn State.shot_bits(s: State, d: frame.Desk, shot: str, title: str) -> Vec<Bit> {
+    let c = d.c
+    let open = s.shots.contains(shot)
+    let label = t(d, "safety.viewExample")
+    let of: Vec<Bit> = [gap(12.0), row_of(Lay { h: 25.0 }, [row_of(Lay { w: .Hug, h: 24.0, gap: 5.0, radius: 4.0, align: .Center, press: "shot:$shot", name: "$label: $title" }, [sign(if open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 14.0, c.accent), hug(label, 12.0, 16.0, looks.REGULAR, c.accent)])])]
+    if open {
+        let w = (content_wide(d) - 56.0).min(864.0) - 68.0
+        let key = shot_key(d, shot)
+        let part: f32 = if d.pictures.get_view(key) is .Some(p) { if p.w > 0.0 { p.h / p.w } else { 0.625 } } else { 0.625 }
+        of.push(gap(8.0))
+        of.push(row_of(Lay { radius: 8.0, clip: true, edge: .Some(c.line), name: title.clone() }, [picture(d, key, w - 2.0, (w - 2.0) * part)]))
+    }
+    of
+}
+fn State.shot_press(mut s: State, id: str) -> bool {
+    if !id.starts_with("shot:") { return false }
+    let shot: str = id[5..].clone()
+    if s.shots.contains(shot) { s.shots = s.shots.filter { x => x != shot } } else { s.shots.push(shot) }
+    true
+}
+
+// ---- Who an account is ----
+
+/// The key of an account's picture on the desk: its own, else its Gravatar. A new picture has a new key.
+fn picture_key(d: frame.Desk, id: str) -> str {
+    // A photo names its owner as plainly as an address does.
+    if d.private_mode { return "settings:none" }
+    let of = (d.pref("accountImages").get(id) ?? .Null).as_str() ?? ""
+    if of != "" { "settings:account:$id:${of.len()}" } else if d.flag("gravatarEnabled", true) { "settings:gravatar:${address_of(d, id)}" } else { "settings:none" }
+}
+fn address_of(d: frame.Desk, id: str) -> str { std.text.trim(email_of(d, id)).lower() }
+/// Hands a picture written as a `data:` address over to be read.
+fn give_picture(mut d: frame.Desk, key: str, of: str) {
+    if !of.starts_with("data:image/") { return }
+    let at = std.text.find(of, ";base64,") ?? return
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(of[at + 8..]).view_of(), .Standard) catch { _ => return }
+    d.picture(key, std.bytes.Bytes.from_vec(move bytes), 72)
+}
+/// The accounts' own pictures, and a look for their Gravatars, each once. An account that signs in with Google is
+/// never looked up, and which ones do only `accounts.list` tells.
+fn Accounts.pictures(mut a: Accounts, mut d: frame.Desk) {
+    if d.private_mode { return }
+    let ids: Vec<str> = [one.id.clone() for one in d.accounts]
+    ids.sort_by { a, b => address_of(d, a).cmp(address_of(d, b)) }
+    for id in ids {
+        let of: str = (d.pref("accountImages").get(id) ?? .Null).as_str() ?? ""
+        let key = "settings:account:$id:${of.len()}"
+        if of != "" && !a.sent_pictures.contains(key) { a.sent_pictures.push(key.clone()); give_picture(mut d, key, of) }
+        let (who, fact) = (address_of(d, id), a.fact(id))
+        if !d.flag("gravatarEnabled", true) || fact.id == "" || fact.by_google || !who.contains("@") || a.looked_up.contains(who) { continue }
+        a.looked_up.push(who.clone())
+        d.call(.Settings, "gravatar:$who", client.Method.GRAVATAR, "{\"email\":${std.json.encode(who)},\"accountEmail\":${std.json.encode(who)}}")
+    }
+}

@@ -1,0 +1,138 @@
+/// A mail's text: its page, its plain words, its source, or why there is nothing of it yet; and the answers offered under it.
+namespace reader
+
+/// Two links in plain text are today's addresses and web links; here they are words, and the text can be copied from the menu.
+fn note(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str) { controls.text_block(mut v, key, text, c.muted, 12.0, 16.0, looks.REGULAR); v.describe_live_polite() }
+
+/// Decrypted, signed, and whether the signature holds.
+fn State.protection(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail) {
+    let c = d.c
+    let w = d.words
+    let l = m.letter
+    let opened = if l.pgp == "decrypted" { "pgp.decryptedBadge" } else if l.encrypted == "decrypted" { "smime.decryptedBadge" } else { "" }
+    let sign = l.smime.get("signature") ?? .Null
+    if opened == "" && !sign.is_object() { return }
+    v.col("protection", ui.Box { w: .Fill, gap: 4.0, pad: insets(0.0, 0.0, 0.0, 8.0) }) { mut v =>
+        if opened != "" { mark(mut v, "opened", looks.ICON_LOCK, w.t(opened), c.muted) }
+        if sign.is_object() {
+            let (icon, key, rgb) = signature(c, word_of(sign, "state"), word_of(sign, "reason"))
+            if m.taken_back == "withdrawn" { icon = looks.ICON_ALERT_TRIANGLE; rgb = c.danger }
+            let who = if word_of(sign, "name") != "" { word_of(sign, "name") } else { word_of(sign, "email") }
+            v.row("signed", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                mark(mut v, "mark", icon, free(s, d, w.tv(key, [("name", .Text(who)), ("email", .Text(word_of(sign, "email"))), ("issuer", .Text(word_of(sign, "issuer")))])), rgb)
+                if (sign.get("trust") ?? .Null).is_object() { small_link(mut v, c, "trust", w.t("smime.trustIssuer"), .TrustIssuer { serial: m.serial }) }
+            }
+        }
+        if m.taken_back == "withdrawn" { controls.text_block(mut v, "withdrawn", w.tv("smime.withdrawn", [("date", .Text(w.date_only(words.When { at: m.taken_at, offset: d.now.offset }, d.now, prefs(d), true)))]), c.danger, 12.0, 16.0, looks.REGULAR) }
+        if m.taken_back == "unknown" { controls.text_block(mut v, "unsure", w.t("smime.withdrawnUnknown"), c.muted, 12.0, 16.0, looks.REGULAR) }
+    }
+}
+/// Its icon, words and color: today's `signatureLine`.
+pub fn signature(c: looks.Colors, state: str, reason: str) -> (str, str, u32) {
+    if state == "valid" { return (looks.ICON_BADGE_CHECK, "smime.signedBy", c.success) }
+    if state == "invalid" { return (looks.ICON_ALERT_TRIANGLE, if reason == "changed" { "smime.signatureChanged" } else { "smime.signatureDamaged" }, c.danger) }
+    (looks.ICON_HELP_CIRCLE, match reason { "issuer" => "smime.signedUnknownIssuer", "expired" => "smime.signedExpired", "address" => "smime.signedOther", _ => "smime.signedUnsupported" }, c.muted)
+}
+fn mark(mut v: ui.View<Msg>, key: str, icon: str, text: str, rgb: u32) {
+    v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v => looks.icon(mut v, "icon", icon, 12.0, rgb); controls.text_line(mut v, "text", text, rgb, 12.0, 16.0, looks.REGULAR) }
+}
+/// A card in the middle that says why there is no text: a big icon, a line and a smaller one.
+fn notice(mut v: ui.View<Msg>, c: looks.Colors, icon: str, rgb: u32, title: str, text: str, again: Option<(str, u64)>) {
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: insets(25.0, 25.0, 25.0, 25.0) })
+    v.col("notice", ui.Box { w: .Fill, gap: 12.0, align: .Center, style }) { mut v =>
+        looks.icon(mut v, "icon", icon, 28.0, rgb)
+        v.col("lines", ui.Box { w: .Hug, max_w: 448.0, gap: 4.0, align: .Center }) { mut v =>
+            controls.text_line(mut v, "title", title, c.ink, 14.0, 20.0, looks.MEDIUM)
+            if text != "" { middle(mut v, "text", text, c.muted, 12.0, 16.0) }
+        }
+        if again is .Some((label, serial)) { controls.button(mut v, c, "again", label, controls.Button { kind: .Secondary, size: .Sm, icon: looks.ICON_REFRESH_CW }, .Again { serial }) }
+    }
+}
+/// The offer to fetch what was held back.
+fn held_bar(mut v: ui.View<Msg>, d: frame.Desk, m: Mail) {
+    let c = d.c
+    let w = d.words
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: insets(13.0, 7.0, 13.0, 7.0) })
+    v.row("held", ui.Box { w: .Fill, gap: 8.0, align: .Center, style }) { mut v =>
+        looks.icon(mut v, "icon", looks.ICON_IMAGE_OFF, 14.0, c.muted)
+        controls.text_line(mut v, "text", w.t("viewer.externalContentNotLoaded"), c.muted, 12.0, 16.0, looks.REGULAR, .Fill)
+        controls.button(mut v, c, "load", w.t("viewer.loadExternalContent"), controls.Button { kind: .AccentTint, size: .Xs }, .LoadOutside { serial: m.serial })
+    }
+    gap_h(mut v, "under held", 8.0)
+}
+
+fn State.text(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64, over: bool = false) {
+    let c = d.c
+    let w = d.words
+    let m = s.mails[i]
+    if m.raw is .Off { s.protection(mut v, d, m) }
+    match m.raw {
+        .Here { text } => { if d.private_mode { notice(mut v, c, looks.ICON_EYE_OFF, c.muted, w.t("privacy.sourceBlocked"), "", .None) } else if s.stands(m, over) { s.sheet(mut v, d, m, over) } else { source(mut v, c, text) }; return }
+        .Failed { why } => { source(mut v, c, w.t(why)); return }
+        _ => {}
+    }
+    match m.phase {
+        .Reading => {
+            note(mut v, c, "wait", w.t(if m.preview != "" { "viewer.showingPreviewWhileDownloading" } else { "viewer.loadingMessage" }))
+            if m.preview != "" { gap_h(mut v, "gap", 8.0); s.words_of_mail(mut v, d, m, m.preview) }
+            else { v.row("turning", ui.Box { w: .Fill, h: looks.pt(84.0), justify: .Center, align: .Center }) { mut v => controls.spinner(mut v, "spin", w.t("viewer.loadingMessage"), 32.0, c.accent, d.calm) } }
+        }
+        .Gone => notice(mut v, c, looks.ICON_CLOUD_OFF, c.muted, w.t("viewer.messageRemovedElsewhere"), w.t("viewer.messageRemovedElsewhereHint"), .None)
+        // Nothing here could fetch it, so nothing offers to.
+        .Failed => if m.why == ABSENT { notice(mut v, c, looks.ICON_HARD_DRIVE, c.muted, w.t(ABSENT), "", .None) } else { notice(mut v, c, looks.ICON_ALERT_TRIANGLE, c.warning, w.t("viewer.couldnTLoadMessage"), if m.why == "viewer.couldnTLoadMessage" { "" } else { w.t(m.why) }, .Some((w.t("viewer.tryAgain"), m.serial))) }
+        .Ready => {
+            if m.letter.locked() { notice(mut v, c, looks.ICON_LOCK, c.muted, w.t("pgp.lockedTitle"), w.t(if m.letter.pgp == "locked" { "pgp.lockedHint" } else { "smime.lockedHint" }), .None); return }
+            if !m.has_page() && !(m.worded() && s.stands(m, over)) { s.words_of_mail(mut v, d, m, if m.letter.text == "" { w.t("email.noContent") } else { m.letter.text }); return }
+            if m.holding(d) { held_bar(mut v, d, m) }
+            s.sheet(mut v, d, m, over)
+        }
+    }
+}
+fn State.stands(s: State, m: Mail, over: bool) -> bool { m.page.slot != 0 && m.page.masked && m.page.high > 0.0 && over == s.looked(m.serial) }
+/// The place of a page. Until it is there, and while it isn't masked yet, only its ground.
+fn State.sheet(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, over: bool) {
+    let style = v.style(ui.Style { bg: looks.paint(s.page_ground(d, m)), radius: looks.CORNER, clip_children: true })
+    let alone = over
+    let h: ui.Sizing = if s.thread.len() < 2 || alone { .Fill } else { looks.pt(std.num.max(m.page.high, 40.0)) }
+    let shown = s.stands(m, over)
+    let least: f32 = if alone { 0.0 } else if m.worded() { m.page.high } else { std.num.max(m.page.high, 100.0) }
+    v.col("sheet", ui.Box { w: .Fill, h, min_h: least, style }) { mut v =>
+        if shown { v.surface("page", m.page.slot, .Fill, .Fill); v.describe_label(d.words.t("viewer.emailContent")) }
+        else { v.row("turning", ui.Box { w: .Fill, h: .Fill, justify: .Center, align: .Center }) { mut v => controls.spinner(mut v, "spin", d.words.t("viewer.loadingMessage"), 20.0, d.c.accent, d.calm) } }
+    }
+}
+fn State.words_of_mail(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, text: str) {
+    let style = v.style(ui.Style { bg: looks.paint(m.ground(d)), radius: looks.CORNER, pad: insets(16.0, 14.0, 16.0, 14.0) })
+    v.col("plain", ui.Box { w: .Fill, style }) { mut v => v.col("in", ui.Box { w: .Fill, max_w: 680.0 }) { mut v => controls.text_block(mut v, "text", free(s, d, text), m.text_rgb(d), 15.0, lined(d, 25.5), looks.REGULAR) } }
+}
+/// Until its page stands, and where there are no web views, the source is drawn by Blood.
+const SOURCE: u64 = 400_000
+fn source(mut v: ui.View<Msg>, c: looks.Colors, text: str) {
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), radius: looks.CORNER, pad: insets(16.0, 16.0, 16.0, 14.0) })
+    v.col("source", ui.Box { w: .Fill, style }) { mut v =>
+        // shortcut: no more than 400 KB of it then; its page has all of it
+        let end = std.num.min(text.len(), SOURCE)
+        while end > 0 && end < text.len() && !text.is_char_boundary(end) { end -= 1 }
+        let shown = text[0..end].clone().replace("\r\n", "\n")
+        controls.text_block(mut v, "text", shown, c.ink, 12.0, 16.0, looks.MONO)
+    }
+}
+
+/// The answers one click away.
+fn State.quick(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, room: f32, under: f32) {
+    if !(m.phase is .Ready) || !(m.raw is .Off) { return }
+    let keys = offered(d, m.letter, own_addresses(d))
+    if keys.is_empty() { return }
+    let c = d.c
+    let w = d.words
+    let serial = m.serial
+    let widths: Vec<f32> = []
+    for key in keys { widths.push(wide(mut v, w.t(key), 12.0, looks.REGULAR) + 26.0) }
+    widths.push(21.0)
+    let lines = broken(widths, room - 24.0, 8.0)
+    v.col("quick", ui.Box { w: .Fill, gap: 8.0, pad: insets(12.0, 0.0, 12.0, under) }) { mut v => for n in 0..lines.len() { v.row("line$n", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v => for k in lines[n] {
+        if k == keys.len() { icon_tap(mut v, "no", looks.ICON_X, 13.0, 4.0, c.muted, c.ink, w.t("ai.quickReply.dismiss"), .NoQuick { serial }) { mut v, id => hint(mut v, d, id, w.t("ai.quickReply.dismiss")) }; continue }
+        let key = keys[k].clone()
+        tap(mut v, key, ui.Box { w: .Hug, h: looks.pt(30.0) }, Face { bg: .Some(c.surface), hover: .Some(c.hover), edge: .Some(c.line), corner: 15.0, pad: insets(13.0, 0.0, 13.0, 0.0) }, w.t(key), .Quick { serial, key: key.clone() }) { mut v => line_of(mut v, "text", w.t(key), c.ink, c.ink, 12.0, 16.0, looks.REGULAR) }
+    } } } }
+}

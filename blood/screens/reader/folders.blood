@@ -1,0 +1,166 @@
+/// The folders a mail can go to, in the order and under the names the sidebar draws: today's `buildMailboxTree`,
+/// `selectableFolders` and `folderRowLabel`.
+namespace reader
+
+/// What a folder is for, as `Folder.use` has it, in small letters without its backslash.
+fn use_of(f: client.Folder) -> str { (f.use.clone() ?? "").lower().replace("\\", "") }
+fn every(all: Vec<client.Folder>, mut out: Vec<client.Folder>) {
+    for f in all { out.push(f.clone()); if f.children is .Some(list) { every(list, mut out) } }
+}
+fn special(all: Vec<client.Folder>, use: str) -> str {
+    let flat: Vec<client.Folder> = []
+    every(all, mut flat)
+    for f in flat { if use_of(f) == use { return f.path.clone() } }
+    ""
+}
+/// One that holds mail: its path, and the names from the top down to its own.
+@derive(Eq, Show)
+pub struct Target { pub path: str, pub trail: Vec<str> }
+
+/// In the sidebar's order. Folders of a use stand at the top whatever they lie in, and the INBOX that some servers put
+/// around everything is left away.
+// shortcut: the sign between the parts of a path is guessed, as `client.Folder` doesn't have the server's
+pub fn folder_tree(all: Vec<client.Folder>) -> Vec<Target> {
+    let flat: Vec<client.Folder> = []
+    every(all, mut flat)
+    let slash = false
+    let wrapped = !flat.is_empty()
+    for f in flat { if f.path.contains("/") { slash = true }; if !f.path.lower().starts_with("inbox") { wrapped = false } }
+    let sign = if slash { "/" } else if wrapped { "." } else { "\u{0}" }
+    let taken: Vec<Vec<str>> = []
+    let out: Vec<Target> = []
+    for late in [false, true] { for f in flat {
+        let up = use_of(f) is "sent" | "drafts" | "trash" | "junk" | "archive"
+        if up != late { continue }
+        let parts: Vec<str> = []
+        for p in f.path.split(sign) { parts.push(p.clone()) }
+        let ways: Vec<Vec<str>> = []
+        if up { ways.push([parts[parts.len() - 1].clone()]) }
+        if wrapped && parts.len() > 1 { let rest: Vec<str> = []; for k in 1..parts.len() { rest.push(parts[k].clone()) }; ways.push(move rest) }
+        ways.push(move parts)
+        for w in ways { if !taken.contains(w) {
+            taken.push(w.clone())
+            if !(f.noselect ?? false) { out.push(Target { path: f.path.clone(), trail: w.clone() }) }
+            break
+        } }
+    } }
+    out.sort_by(|a, b| before(a.trail, b.trail))
+    for t in mut out { for name in mut t.trail { name = if name.lower().starts_with("inbox.") { decode_utf7(name[6..name.len()].clone()) } else { decode_utf7(name) } } }
+    out
+}
+/// Parents before what lies in them, the inbox first, else by name.
+fn before(a: Vec<str>, b: Vec<str>) -> std.Ordering {
+    for k in 0..std.num.min(a.len(), b.len()) {
+        let (x, y) = (name_key(a[k], k), name_key(b[k], k))
+        let way = x.cmp(y)
+        if !(way is .Equal) { return way }
+    }
+    a.len().cmp(b.len())
+}
+/// Sorts "Folder 9" before "Folder 10", whatever the case.
+fn name_key(name: str, at: u64) -> str {
+    if at == 0 && name == "INBOX" { return "" }
+    let out = ""
+    let digits = ""
+    for ch in "${name.lower()} ".chars() {
+        let n: u32 = ch
+        if n >= 0x30 && n <= 0x39 { digits.push_char(ch); continue }
+        if digits != "" { for _ in digits.len()..12 { out.push("0") }; out.push(digits); digits = "" }
+        out.push_char(ch)
+    }
+    out
+}
+/// What the row of `all[k]` says. How deep it lies names its parent, unless that is no row itself and another row has
+/// the same name.
+pub fn Target.label(t: Target, all: Vec<Target>, searching: bool) -> str {
+    let n = t.trail.len()
+    let own = t.trail[n - 1].clone()
+    if n < 2 { return own }
+    let both = "${t.trail[n - 2]} \u{203a} $own"
+    if searching { return both }
+    let parent = false
+    let twin = false
+    for o in all {
+        if o.trail.len() == n - 1 { let same = true; for k in 0..n - 1 { if o.trail[k] != t.trail[k] { same = false } }; if same { parent = true } }
+        if o.path != t.path && o.trail[o.trail.len() - 1] == own { twin = true }
+    }
+    if !parent && twin { both } else { own }
+}
+
+// ---- IMAP's names ----
+
+const B64: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+,"
+
+fn push_rune(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 { out.push_byte(c.to_u8()) }
+    else if c < 0x800 { out.push_byte((0xC0 + c / 64).to_u8()); out.push_byte((0x80 + c % 64).to_u8()) }
+    else if c < 0x10000 {
+        out.push_byte((0xE0 + c / 4096).to_u8()); out.push_byte((0x80 + c / 64 % 64).to_u8()); out.push_byte((0x80 + c % 64).to_u8())
+    } else {
+        out.push_byte((0xF0 + c / 262144).to_u8()); out.push_byte((0x80 + c / 4096 % 64).to_u8())
+        out.push_byte((0x80 + c / 64 % 64).to_u8()); out.push_byte((0x80 + c % 64).to_u8())
+    }
+}
+
+fn b64_of(c: u8) -> Option<u32> {
+    for i in 0..B64.len() { if B64.byte(i) == c { return .Some(i.to_u32()) } }
+    .None
+}
+
+/// One shift run of modified UTF-7 (between `&` and `-`); `.None` when it is not one.
+fn decode_run(run: str, mut out: std.bytes.Bytes) -> bool {
+    if run.is_empty() { out.push_byte('&'); return true }
+    if run.len() % 4 == 1 { return false }
+    let units: Vec<u32> = []
+    let held: u32 = 0
+    let bits: u32 = 0
+    let bytes: Vec<u32> = []
+    for i in 0..run.len() {
+        let .Some(v) = b64_of(run.byte(i)) else { return false }
+        held = (held % 4096) * 64 + v
+        bits += 6
+        if bits >= 8 {
+            bits -= 8
+            bytes.push(held / (1u32 << bits) % 256)
+        }
+    }
+    if bytes.is_empty() || bytes.len() % 2 != 0 { return false }
+    for i in 0..bytes.len() / 2 { units.push(bytes[i * 2] * 256 + bytes[i * 2 + 1]) }
+    let i: u64 = 0
+    while i < units.len() {
+        let u = units[i]
+        if u >= 0xD800 && u < 0xDC00 && i + 1 < units.len() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000 {
+            push_rune(mut out, 0x10000 + (u - 0xD800) * 1024 + (units[i + 1] - 0xDC00))
+            i += 2
+        } else {
+            if u >= 0xD800 && u < 0xE000 { return false }
+            push_rune(mut out, u)
+            i += 1
+        }
+    }
+    true
+}
+
+/// IMAP's modified UTF-7 back to text; anything that is not a valid run stays as it is.
+fn decode_utf7(value: str) -> str {
+    if !value.contains("&") { return value.clone() }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < value.len() {
+        if value.byte(i) == '&' {
+            let end = i + 1
+            while end < value.len() && value.byte(end) != '-' && value.byte(end) != '&' { end += 1 }
+            if end < value.len() && value.byte(end) == '-' {
+                let mark = std.bytes.Bytes.new()
+                if value.is_char_boundary(i + 1) && decode_run(value[i + 1..end].clone(), mut mark) {
+                    out.push_bytes(mark.view_of())
+                    i = end + 1
+                    continue
+                }
+            }
+        }
+        out.push_byte(value.byte(i))
+        i += 1
+    }
+    try { out.to_str()? } catch { _ => { value.clone() } }
+}

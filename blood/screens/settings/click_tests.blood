@@ -1,0 +1,58 @@
+/// A click on a row of the settings that can be pulled as well.
+namespace settings
+
+fn told_on(mut a: Desk, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { a.s.on(move m, mut a.d); cmds }
+fn named_on(w: ui.Scene<Msg>, want: str) -> Option<ui.Id> {
+    let bytes = w.a11y.curr.name_bytes()
+    for id in w.slab.shown.id {
+        let .Some(n) = w.a11y.node(id) else { continue }
+        let name = bytes[n.label_at.to_u64()..(n.label_at + n.label_len).to_u64()].to_vec().into_str_lossy()
+        if name.contains(want) && w.rect_of(id) is .Some(_) { return .Some(id) }
+    }
+    .None
+}
+test "a click on another account of the settings' list opens that account" {
+    provide { std.sys.Host } {
+        let a = Desk { d: desk_of()?, s: State {} }
+        a.s = at("accounts", mut a.d)
+        let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+        w.prefer(.Instant)
+        drawn(mut w, mut a)
+        let .Some(id) = named_on(w, "Travel") else { assert false; return }
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+        w.input_with(mut a, .Move { x, y }, desk_draw, told_on); drawn(mut w, mut a)
+        w.input_with(mut a, .Down { x, y }, desk_draw, told_on); drawn(mut w, mut a)
+        w.input_with(mut a, .Up { x, y }, desk_draw, told_on); drawn(mut w, mut a)
+        let pointer = a.s.account_id(a.d)
+        w.input_with(mut a, .Focus { id }, desk_draw, told_on); drawn(mut w, mut a)
+        w.input_with(mut a, .Key { key: .Enter }, desk_draw, told_on); drawn(mut w, mut a)
+        assert a.s.account_id(a.d) == "a2"
+        assert pointer == "a2"
+    }
+}
+test "a click on an account of a group asks where it goes" {
+    provide { std.sys.Host } {
+        let a = Desk { d: grouped()?, s: State {} }
+        a.s = at("accounts", mut a.d)
+        a.s.on(.Section { id: "groups" }, mut a.d)
+        let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+        w.prefer(.Instant)
+        drawn(mut w, mut a)
+        let _ = a.d.take()
+        let .Some(id) = named_on(w, "trips@example.com") else { assert false; return }
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+        w.input_with(mut a, .Move { x, y }, desk_draw, told_on); drawn(mut w, mut a)
+        w.input_with(mut a, .Down { x, y }, desk_draw, told_on); drawn(mut w, mut a)
+        w.input_with(mut a, .Up { x, y }, desk_draw, told_on); drawn(mut w, mut a)
+        let by_pointer: u64 = 0
+        for o in a.d.take() { if o is .Open { .. } { by_pointer += 1 } }
+        w.input_with(mut a, .Focus { id }, desk_draw, told_on); drawn(mut w, mut a)
+        w.input_with(mut a, .Key { key: .Enter }, desk_draw, told_on); drawn(mut w, mut a)
+        let by_key: u64 = 0
+        for o in a.d.take() { if o is .Open { .. } { by_key += 1 } }
+        assert by_key == 1
+        assert by_pointer == 1
+    }
+}

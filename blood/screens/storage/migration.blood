@@ -1,0 +1,341 @@
+/// Settings > Migration: copies the mail of one account to another, from server to server, and the card in the corner
+/// while that runs or was left unfinished.
+namespace storage
+
+@derive(Eq, Show)
+pub enum MigMsg {
+    Source { id: str }, Dest { id: str }, Back, Next
+    Folder { at: u64 }, All, Vault
+    Pause, Resume, Stop
+    Log
+    Done
+    // What was left unfinished: on the page, and in the corner.
+    Go, Discard { on: bool }, Clear, Remove
+    CardDiscard { on: bool }, Show, Upgrade
+}
+pub struct Mig {
+    accounts: Vec<std.json.Value> = []
+    step: u64 = 1
+    source: str = ""
+    dest: str = ""
+    maps: Vec<std.json.Value> = []
+    picked: Vec<bool> = []
+    loading: bool = false
+    vault: bool = false
+    /// A start that got no answer: it may run already, so the same press doesn't start a second one.
+    held: bool = false
+    /// A run nobody here can see may go on in the daemon, which would start a second one beside it: a start looks first.
+    doubt: bool = false
+    /// The run that is shown comes from the daemon's file, or was there before the connection went: it is believed for
+    /// `QUIET_MS` without a word of its own.
+    quiet: u64 = 0
+    left: std.json.Value = .Null
+    /// Counts the wizard's choices: folders of an older pair are not taken.
+    serial: u64 = 0
+    /// What waits for the accounts' sign-ins: "folders", "count", "start", "resume" or "remove", and for whom.
+    want: Vec<(str, str, str)> = []
+    /// "start", "resume", "stop", "clear" or "remove" while that is out.
+    busy: str = ""
+    error: str = ""
+    active: std.json.Value = .Null
+    found: std.json.Value = .Null
+    log: Vec<std.json.Value> = []
+    folded: bool = false
+    counts: std.Map<str, std.json.Value> = std.Map.new()
+    pausing: bool = false
+    asking: bool = false
+    stop_error: str = ""
+    /// "Remove emails" was pressed and some copies may still be there: the question stays although the run is over.
+    taking: bool = false
+    discard: bool = false
+    card_discard: bool = false
+    /// The card about a finished run is put away by itself.
+    gone: bool = false
+    shown: bool = false
+    /// Seconds until the server takes more.
+    wait: i64 = 0
+}
+/// The daemon tells of every mail and twice a second while paused; its longest wait for a server is a minute.
+const QUIET_MS: u64 = 90_000
+const MIG_CARD: str = "storage:migration"
+const MIG_STOP: str = "storage:migration-stop"
+const STEPS: [str; 4] = ["settings.migration.source", "settings.migration.destination", "settings.migration.folders", "settings.storage.confirm"]
+fn mig_over(status: str) -> bool { one_of(status, ["completed", "failed", "cancelled"]) }
+fn Mig.status(m: Mig) -> str { text_of(m.active, "status") }
+fn Mig.runs(m: Mig) -> bool { m.active.is_object() && !mig_over(m.status()) }
+
+fn State.load_mig(mut s: State, mut d: frame.Desk) { d.call(.Storage, "mig.found", client.Method.GET_MIGRATION_STATE, "{}") }
+fn State.open_mig(mut s: State, mut d: frame.Desk) {
+    if !d.premium { return }
+    d.call(.Storage, "mig.accounts", client.Method.ACCOUNTS_LIST, "{}")
+    s.mig_card(mut d)
+}
+/// The card in the corner, when there is something to say and its page isn't the one in sight.
+fn State.mig_card(mut s: State, mut d: frame.Desk) {
+    let on = s.page != "migration" && (s.mig.active.is_object() && !s.mig.gone || !s.mig.active.is_object() && s.mig.found.is_object())
+    if on != s.mig.shown { if on { d.toast(layers.Toast { key: MIG_CARD, kind: .Own, text: d.words.t("settings.migration.migrationHistory"), side: .Right }) } else { d.shut(MIG_CARD) } }
+    s.mig.shown = on
+}
+fn State.ask_stop(s: State, mut d: frame.Desk) { d.dialog(layers.Dialog { key: MIG_STOP, title: d.words.t("settings.migration.cancelMigration"), text: d.words.t("settings.migration.cancelHint"), size: .Sm, body: true, fixed: s.mig.busy != "" }) }
+fn State.mig_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    let was = s.mig.status()
+    let again = text_of(s.mig.active, "started_at") == text_of(p, "started_at")
+    s.mig.active = p.clone()
+    s.mig.held = false; s.mig.doubt = false; s.mig.quiet += 1; s.mig.left = .Null
+    let now = s.mig.status()
+    if now == "paused" || mig_over(now) { s.mig.pausing = false }
+    let line = at(p, "last_log_entry")
+    if line.is_object() && (s.mig.log.is_empty() || s.mig.log[s.mig.log.len() - 1].encode() != line.encode()) { s.mig.log.push(line); if s.mig.log.len() > 10 { let _ = drop_at(mut s.mig.log, 0) } }
+    let wait = int_of(p, "rate_limit_remaining")
+    if wait > 0 && s.mig.wait == 0 { d.after(.Storage, "mig.tick", 1000) }
+    s.mig.wait = wait
+    if now == "completed" && was != now { s.mig.gone = false; d.after(.Storage, "mig.gone", 10000) } else if now != "completed" { s.mig.gone = false }
+    if mig_over(now) {
+        if s.mig.asking && !s.mig.taking { s.mig.asking = false; d.shut(MIG_STOP) }
+        if !(mig_over(was) && again) {
+            let entry = obj([("id", js("${d.now.at}000")), ("sourceEmail", js(text_of(p, "source_email"))), ("destEmail", js(text_of(p, "dest_email"))), ("totalEmails", "${int_of(p, "migrated_emails") + int_of(p, "skipped_emails") + int_of(p, "failed_emails")}"), ("migratedEmails", "${int_of(p, "migrated_emails")}"), ("skippedEmails", "${int_of(p, "skipped_emails")}"), ("failedEmails", "${int_of(p, "failed_emails")}"), ("duration", "${int_of(p, "elapsed_seconds")}"), ("status", js(now)), ("completedAt", js(utc_text(d.now.at))), ("folderCount", "${items(at(p, "folders")).len()}")])
+            let all: Vec<std.json.Value> = [parse(entry)]
+            for e in items(d.pref("migrationHistory")) { if all.len() < 5 { all.push(e.clone()) } }
+            d.set(.Storage, "migrationHistory", jarray(all))
+        }
+    }
+    s.mig_card(mut d)
+}
+fn State.mig_due(mut s: State, tag: str, mut d: frame.Desk) {
+    match tag {
+        "mig.gone" => if s.mig.status() == "completed" { s.mig.gone = true; s.mig_card(mut d) }
+        "mig.tick" => if s.mig.wait > 0 { s.mig.wait -= 1; if s.mig.wait > 0 { d.after(.Storage, "mig.tick", 1000) } }
+        "mig.pausing" => s.mig.pausing = false
+        _ => if tag == "mig.quiet.${s.mig.quiet}" && s.mig.runs() { s.mig.doubt = true; s.mig_ceased(mut d) }
+    }
+}
+/// What the daemon's file says of its last run. It is written after each folder and while paused, so in the first folder it
+/// still tells of nothing, and a daemon that was killed leaves "running" behind. `dead`: surely nothing runs now.
+fn State.mig_found(mut s: State, v: std.json.Value, dead: bool, mut d: frame.Desk) {
+    let status = text_of(v, "status")
+    let goes = status == "running" || status == "rate_limited"
+    s.mig.found = if status == "paused" { v.clone() } else { .Null }
+    if s.mig.runs() && mig_over(status) && text_of(v, "started_at") == text_of(s.mig.active, "started_at") { s.mig_told(as_told(v), mut d); return }
+    // Paused in the file is paused or left: going on is the same call for both.
+    if s.mig.runs() && status == "paused" && s.mig.status() != "paused" { s.mig.active = .Null; s.mig_ceased(mut d); return }
+    if !s.mig.active.is_object() && goes { s.mig.active = as_told(v) }
+    s.mig.left = if goes { v.clone() } else { .Null }
+    if dead { s.mig.doubt = false; if s.mig.runs() { s.mig_ceased(mut d) } } else if s.mig.runs() { s.mig.quiet += 1; d.after(.Storage, "mig.quiet.${s.mig.quiet}", QUIET_MS) }
+    s.mig_card(mut d)
+}
+/// The run that was shown doesn't go on: it can be taken up again where the file knows it, and else its end is unknown.
+fn State.mig_ceased(mut s: State, mut d: frame.Desk) {
+    s.mig.active = .Null; s.mig.pausing = false; s.mig.quiet += 1
+    if s.mig.left.is_object() { s.mig.found = std.mem.replace(mut s.mig.left, .Null) } else if !s.mig.found.is_object() { s.mig.error = failed(d, .Lost) }
+    if s.mig.asking && !s.mig.taking { s.mig.asking = false; d.shut(MIG_STOP) }
+    s.mig_card(mut d)
+}
+/// The file's words as an event's.
+fn as_told(v: std.json.Value) -> std.json.Value { with(v, "folders", .Some(at(v, "folder_mappings"))) }
+fn by_email(d: frame.Desk, email: str) -> str { for a in d.accounts { if a.email == email { return a.id.clone() } }; "" }
+fn by_id(d: frame.Desk, id: str) -> Option<frame.Account> { for a in d.accounts { if a.id == id { return .Some(a.clone()) } }; .None }
+/// The sign-ins are asked for when they are needed and not kept.
+fn State.mig_ask(mut s: State, what: str, source: str, dest: str, mut d: frame.Desk) {
+    s.mig.want.push((what.clone(), source.clone(), dest.clone()))
+    d.call(.Storage, "mig.keys", client.Method.CREDENTIALS_GET, "{}")
+}
+fn State.mig_keys(mut s: State, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    let Option.Some((what, source, dest)) = drop_at(mut s.mig.want, 0) else { return }
+    let why = ""
+    let keys: std.json.Value = match move r { .Ok(t) => at(parse(t), "credentials"), .Err(e) => { why = failed(d, e); .Null } }
+    let (from, to) = (text_of(keys, source), text_of(keys, dest))
+    if what == "count" { if from != "" { d.call(.Storage, "mig.count", client.Method.COUNT_MIGRATION_FOLDERS, obj([("sourceAccount", js(from)), ("sourceTransport", js(way_of(from))), ("folderMappings", jarray(s.mig.maps).encode())])) }; return }
+    if what == "remove" {
+        if to == "" { s.mig_not_removed(if why == "" { d.words.t("errors.conn.recovery.signAgainReconnectAccount") } else { why }, mut d); return }
+        d.call(.Storage, "mig.remove", client.Method.REMOVE_MIGRATED_EMAILS, obj([("destAccount", js(to)), ("destTransport", js(way_of(to)))]))
+        return
+    }
+    let old = what == "folders" && (source != s.mig.source || dest != s.mig.dest || s.mig.step != 3)
+    if old { return }
+    if from == "" || to == "" {
+        if why == "" { why = d.words.t("errors.conn.recovery.signAgainReconnectAccount") }
+        s.mig_failed(what, why)
+        return
+    }
+    let both = [("sourceAccount", js(from)), ("destAccount", js(to)), ("sourceTransport", js(way_of(from))), ("destTransport", js(way_of(to)))]
+    match what {
+        "folders" => d.call(.Storage, "mig.folders.${s.mig.serial}", client.Method.GET_FOLDER_MAPPINGS, obj(both))
+        "start" => {
+            let more: Vec<(str, str)> = []
+            for (k, v) in both { more.push((k.clone(), v.clone())) }
+            more.push(("folderMappings", jarray(s.mig.chosen()).encode())); more.push(("includeLocalArchive", if s.mig.vault { "true" } else { "false" }))
+            d.call(.Storage, "mig.start", client.Method.START_MIGRATION, obj(more))
+        }
+        _ => d.call(.Storage, "mig.resume", client.Method.RESUME_MIGRATION, obj(both))
+    }
+}
+fn way_of(key: str) -> str { if text_of(parse(key), "oauth2Transport") == "graph" { "graph" } else { "imap" } }
+fn State.mig_failed(mut s: State, what: str, why: str) {
+    if what == "folders" { s.mig.loading = false } else { s.mig.busy = "" }
+    s.mig.error = why.clone()
+}
+fn Mig.chosen(m: Mig) -> Vec<std.json.Value> { let out: Vec<std.json.Value> = []; for i in 0..m.maps.len() { if m.picked[i] { out.push(m.maps[i].clone()) } }; out }
+fn Mig.ready(m: Mig) -> bool { match m.step { 1 => m.source != "", 2 => m.dest != "" && m.dest != m.source, 3 => !m.loading && !m.chosen().is_empty(), _ => !m.held && m.busy == "" } }
+fn State.to_step(mut s: State, n: u64, mut d: frame.Desk) {
+    s.mig.step = n; s.mig.held = false
+    if n == 2 { let of = shown_accounts(d); if of.len() == 2 { s.mig.dest = if of[0].id == s.mig.source { of[1].id.clone() } else { of[0].id.clone() } } }
+    if n == 3 {
+        s.mig.serial += 1; s.mig.loading = true; s.mig.error = ""; s.mig.maps = []; s.mig.picked = []; s.mig.counts = std.Map.new()
+        s.mig_ask("folders", s.mig.source.clone(), s.mig.dest.clone(), mut d)
+    }
+}
+fn State.resume_mig(mut s: State, of: std.json.Value, mut d: frame.Desk) {
+    if s.mig.busy != "" { return }
+    let (source, dest) = (by_email(d, text_of(of, "source_email")), by_email(d, text_of(of, "dest_email")))
+    // Without both accounts there is nobody to sign in as: the page says what is there.
+    if source == "" || dest == "" { if s.page != "migration" { d.say(.Settings { page: "migration", spot: "" }) } else { s.mig.error = "${d.words.t("settings.migration.failedResumeMigration")}${d.words.t("errors.conn.recovery.signAgainReconnectAccount")}" }; return }
+    s.mig.busy = "resume"; s.mig.error = ""
+    s.mig_ask("resume", source, dest, mut d)
+}
+fn State.on_mig(mut s: State, m: MigMsg, mut d: frame.Desk) {
+    match m {
+        .Source { id } => { s.mig.source = id.clone(); if s.mig.dest == id { s.mig.dest = "" } }
+        .Dest { id } => if id != s.mig.source { s.mig.dest = id.clone() }
+        .Back => if s.mig.step > 1 && s.mig.busy == "" { s.to_step(s.mig.step - 1, mut d) }
+        .Next => if s.mig.ready() && s.mig.busy == "" && !s.mig.runs() {
+            if s.mig.step < 4 { s.to_step(s.mig.step + 1, mut d); return }
+            s.mig.busy = "start"; s.mig.error = ""; s.mig.log = []
+            // Nothing but this tells whether one runs. It holds that one for a moment, and `mig.probe` lets it go on.
+            if s.mig.doubt { d.call(.Storage, "mig.probe", client.Method.PAUSE_MIGRATION, "{}") } else { s.mig_ask("start", s.mig.source.clone(), s.mig.dest.clone(), mut d) }
+        }
+        .Folder { at: i } => if i < s.mig.picked.len() { s.mig.picked[i] = !s.mig.picked[i] }
+        .All => { let all = s.mig.chosen().len() == s.mig.maps.len(); for i in 0..s.mig.picked.len() { s.mig.picked[i] = !all } }
+        .Vault => s.mig.vault = !s.mig.vault
+        .Pause => if !s.mig.pausing && s.mig.runs() { s.mig.pausing = true; s.mig.error = ""; d.call(.Storage, "mig.pause", client.Method.PAUSE_MIGRATION, "{}"); d.after(.Storage, "mig.pausing", 5000) }
+        .Resume => { let of = s.mig.active.clone(); s.resume_mig(of, mut d) }
+        .Go => { let of = s.mig.found.clone(); s.resume_mig(of, mut d) }
+        .Stop => if s.mig.runs() { s.mig.asking = true; s.mig.taking = false; s.mig.stop_error = ""; s.ask_stop(mut d) }
+        .Log => s.mig.folded = !s.mig.folded
+        .Done => {
+            let who = by_email(d, text_of(s.mig.active, "dest_email"))
+            if who != "" { d.say(.Refresh { account: who.clone() }); d.say(.FoldersChanged); d.say(.Go { place: .Folder { account: who, mailbox: "INBOX" } }) }
+            s.mig.active = .Null; s.mig.source = ""; s.mig.dest = ""; s.mig.maps = []; s.mig.picked = []; s.mig.vault = false; s.mig.error = ""
+            s.to_step(1, mut d); s.mig_card(mut d)
+        }
+        .Discard { on } => s.mig.discard = on
+        .CardDiscard { on } => { s.mig.card_discard = on; s.mig.stop_error = "" }
+        .Clear => if s.mig.busy == "" && (s.mig.discard || s.mig.card_discard) { s.mig.busy = "clear"; s.mig.error = ""; s.mig.stop_error = ""; d.call(.Storage, "mig.clear", client.Method.CLEAR_MIGRATION_STATE_CMD, "{}") }
+        .Remove => if s.mig.busy == "" && s.mig.card_discard { s.mig_remove(text_of(s.mig.found, "dest_email"), mut d) }
+        .Show => d.say(.Settings { page: "migration", spot: "" })
+        .Upgrade => d.say(.Premium { feature: "migration" })
+    }
+}
+/// "Keep emails" or "Remove emails" in the question.
+fn State.stop_mig(mut s: State, along: bool, mut d: frame.Desk) {
+    if s.mig.busy != "" || !s.mig.asking { return }
+    let dest = text_of(s.mig.active, "dest_email")
+    if along && by_email(d, dest) != "" { s.mig.taking = true; s.mig_remove(dest, mut d); return }
+    s.mig.busy = "stop"; s.mig.stop_error = ""
+    d.call(.Storage, if along { "mig.halt" } else { "mig.stop" }, client.Method.CANCEL_MIGRATION, "{}")
+    s.ask_stop(mut d)
+}
+/// The copies a run made go to the destination's Trash. The daemon stops the run for it, as a stop from here would end the
+/// record of what was copied. Pressed again it removes only what that record still names.
+fn State.mig_remove(mut s: State, dest: str, mut d: frame.Desk) {
+    s.mig.stop_error = ""
+    let who = by_email(d, dest)
+    if who == "" { s.mig_not_removed(d.words.t("errors.conn.recovery.signAgainReconnectAccount"), mut d); return }
+    s.mig.busy = "remove"
+    s.mig_ask("remove", "", who, mut d)
+    if s.mig.asking { s.ask_stop(mut d) }
+}
+fn State.mig_not_removed(mut s: State, why: str, mut d: frame.Desk) {
+    s.mig.busy = ""; s.mig.stop_error = why.clone()
+    if s.mig.asking { s.ask_stop(mut d) }
+}
+/// Nothing of the run is left, here or in the daemon.
+fn State.mig_forgotten(mut s: State, mut d: frame.Desk) {
+    s.mig.busy = ""; s.mig.taking = false; s.mig.stop_error = ""
+    s.mig.found = .Null; s.mig.left = .Null; s.mig.discard = false; s.mig.card_discard = false
+    if s.mig.asking { s.mig.asking = false; d.shut(MIG_STOP) }
+    s.mig.active = .Null
+    s.mig_card(mut d)
+}
+fn State.answer_mig(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    let w = d.words.clone()
+    match tag {
+        "mig.accounts" => if move r is .Ok(t) { s.mig.accounts = items(at(parse(t), "accounts")) }
+        "mig.keys" => s.mig_keys(move r, mut d)
+        "mig.found" | "mig.left" => if move r is .Ok(t) { s.mig_found(parse(t), tag == "mig.left", mut d) }
+        "mig.probe" => match move r {
+            .Ok(t) => {
+                if !has(parse(t), "paused") { s.mig_failed("start", "${w.t("settings.migration.failedStartMigration")}${failed(d, .Unreadable)}"); return }
+                let one = int_of(parse(t), "paused") > 0
+                // There is one: it goes on, and its next word shows it. The daemon wakes a run without looking at the accounts.
+                if one { s.mig.held = true }
+                s.mig.doubt = one
+                s.mig.busy = if one { "resume" } else { "start" }
+                s.mig_ask(s.mig.busy.clone(), s.mig.source.clone(), s.mig.dest.clone(), mut d)
+            }
+            .Err(e) => s.mig_failed("start", "${w.t("settings.migration.failedStartMigration")}${failed(d, e)}")
+        }
+        "mig.start" => {
+            s.mig.busy = ""
+            if move r is .Err(e) { s.mig.error = "${w.t("settings.migration.failedStartMigration")}${failed(d, e)}"; if unsure(e) { s.mig.held = !s.mig.runs(); s.mig.doubt = s.mig.held; s.load_mig(mut d) } }
+        }
+        "mig.resume" => {
+            s.mig.busy = ""
+            match move r {
+                .Ok(_) => { s.mig.found = .Null; s.mig.discard = false; s.mig.card_discard = false; s.mig_card(mut d) }
+                .Err(e) => { s.mig.error = "${w.t("settings.migration.failedResumeMigration")}${failed(d, e)}"; if s.page != "migration" { d.say(.Settings { page: "migration", spot: "" }) }; if unsure(e) { s.load_mig(mut d) } }
+            }
+        }
+        "mig.pause" => match move r {
+            .Ok(t) => if int_of(parse(t), "paused") == 0 && !is(parse(t), "paused") && has(parse(t), "paused") { s.mig.pausing = false; d.call(.Storage, "mig.left", client.Method.GET_MIGRATION_STATE, "{}") }
+            .Err(e) => { s.mig.pausing = false; s.mig.error = "${w.t("settings.migration.failedPauseMigration")}${failed(d, e)}"; if unsure(e) { s.load_mig(mut d) } }
+        }
+        "mig.stop" => match move r {
+            .Ok(_) => { s.mig.busy = "clear"; d.call(.Storage, "mig.clear", client.Method.CLEAR_MIGRATION_STATE_CMD, "{}") }
+            // It may run on: nothing of it is forgotten.
+            .Err(e) => { s.mig.busy = ""; s.mig.stop_error = "${w.t("settings.migration.failedCancelMigration")}${failed(d, e)}"; if s.mig.asking { s.ask_stop(mut d) } else { s.mig.error = s.mig.stop_error.clone() }; if unsure(e) { s.load_mig(mut d) } }
+        }
+        "mig.halt" => match move r {
+            .Ok(_) => { s.mig.taking = true; s.mig_not_removed(w.t("settings.migration.removalFailed"), mut d) }
+            .Err(e) => { s.mig_not_removed("${w.t("settings.migration.failedCancelMigration")}${failed(d, e)}", mut d); if unsure(e) { s.load_mig(mut d) } }
+        }
+        "mig.remove" => match move r {
+            .Ok(t) => {
+                let v = parse(t)
+                if !has(v, "left") { s.mig_not_removed(failed(d, .Unreadable), mut d); s.load_mig(mut d) }
+                else if int_of(v, "left") > 0 { s.mig_not_removed(w.t("settings.migration.removalFailed"), mut d) }
+                else { s.mig_forgotten(mut d) }
+            }
+            .Err(e) => {
+                let why = failed(d, e)
+                s.mig_not_removed(if unsure(e) { why } else { w.tv("errors.removalPartiallyFailed", [("errors", .Text(why))]) }, mut d)
+                if unsure(e) { s.load_mig(mut d) }
+            }
+        }
+        "mig.clear" => {
+            s.mig.busy = ""
+            match move r {
+                .Ok(_) => s.mig_forgotten(mut d)
+                .Err(e) => { s.mig.stop_error = failed(d, e); if s.mig.asking { s.ask_stop(mut d) } else { s.mig.error = s.mig.stop_error.clone() }; if unsure(e) { s.load_mig(mut d) } }
+            }
+        }
+        _ => if tag == "mig.folders.${s.mig.serial}" {
+            s.mig.loading = false
+            match move r {
+                .Ok(t) => { s.mig.maps = items(parse(t)); s.mig.picked = []; for _ in 0..s.mig.maps.len() { s.mig.picked.push(true) }; if !s.mig.maps.is_empty() { s.mig_ask("count", s.mig.source.clone(), "", mut d) } }
+                .Err(e) => s.mig.error = "${w.t("settings.migration.failedLoadFolders")}${failed(d, e)}"
+            }
+        }
+    }
+}
+/// "2027-01-04T10:00:00.000Z" of seconds.
+fn utc_text(secs: i64) -> str {
+    let rest = secs - secs.div_floor(86400) * 86400
+    "${iso_day(secs)}T${two(rest / 3600)}:${two(rest % 3600 / 60)}:${two(rest % 60)}.000Z"
+}
+fn mig_lasted(d: frame.Desk, secs: i64) -> str {
+    if secs < 1 { return "< 1s" }
+    if secs < 60 { return "< 1 min" }
+    if secs < 3600 { return d.words.tv("settings.migration.min", [("Math", .Text("${secs / 60}"))]) }
+    let (h, m) = (secs / 3600, secs % 3600 / 60)
+    if m > 0 { d.words.tv("settings.migration.hM", [("h", .Text("$h")), ("m", .Text("$m"))]) } else { d.words.tv("settings.migration.h", [("h", .Text("$h"))]) }
+}

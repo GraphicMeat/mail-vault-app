@@ -1,0 +1,103 @@
+/// A daemon made for the tests: signs in, answers on each connection in turn as the real one does, and misbehaves when
+/// a `ping` asks it to (`{"do":"half"}`). Made-up words only.
+namespace client
+
+struct Fake {
+    home: str
+    token: str
+    /// How many connections were taken, and the words of every ping heard.
+    taken: std.sync.Atomic<u64>
+    heard: std.sync.Mutex<Vec<str>>
+    /// Lines for whoever holds the event stream.
+    send: std.sync.Channel<str>
+    /// Taken connections on their way to a thread each.
+    doors: std.sync.Channel<std.os.Fd>
+}
+
+fn Fake.new(home: str, token: str) -> Fake {
+    Fake { home: home.clone(), token: token.clone(), taken: std.sync.Atomic.new(0u64), heard: std.sync.Mutex.new<Vec<str>>([]), send: std.sync.Channel.new<str>(0), doors: std.sync.Channel.new<std.os.Fd>(0) }
+}
+fn Fake.free(move f: Fake) needs { std.sys.Net } {
+    let Fake { send, heard, doors, home: _, token: _, taken: _ } = move f
+    std.sync.Channel.close_drain(move doors) { move fd => std.sys.Net.close_quiet(move fd) }
+    std.sync.Channel.release(move send)
+    let _ = std.sync.Mutex.into_inner(move heard)
+}
+fn Fake.pings(f: Fake, what: str) -> u64 { f.heard.with { mut h => h.filter({ x => x == what }).len() } }
+
+/// Until its scope is cancelled.
+fn Fake.serve(f: Fake) needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let dir = std.path.join(f.home, ".mailvault")
+    let path = std.path.join(dir, "mv.sock")
+    std.sys.Fs.make_dir_all(dir) ?? ()
+    std.sys.Fs.remove(path) ?? ()
+    std.sys.write_text(std.path.join(dir, "mv.token"), "${f.token}\n") ?? ()
+    let listener = std.sys.Unix.listen(path, 128) catch { _ => return }
+    defer std.sys.Net.close_quiet(move listener)
+    scope {
+        let talks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        loop {
+            let fd = std.sys.Unix.accept(listener) catch { _ => break }
+            let _ = f.taken.fetch_add(1u64, .SeqCst)
+            if move f.doors.try_send(move fd) is .Err(.Full { item } | .Closed { item }) { std.sys.Net.close_quiet(move item) }
+            talks.push_linear(fork { f.talk() })
+        }
+        std.Vec.drain_with(move talks) { move t => t.join_ok() }
+    }
+}
+
+fn Fake.talk(f: Fake) needs { std.sys.Net, std.sys.Clock } {
+    let fd = f.doors.recv() catch { _ => return }
+    defer std.sys.Net.close_quiet(move fd)
+    let got = std.bytes.Bytes.new()
+    let signed = false
+    loop {
+        let end = std.bytes.find_byte(got.view_of(), 0, got.len(), 10u8)
+        if end == got.len() {
+            if (std.sys.Net.recv_upto(fd, mut got, 65536) ?? 0) == 0 { return }
+            continue
+        }
+        let line = std.text.from_utf8_lossy(got.view_of()[0..end])
+        let left = got.len() - end - 1
+        got.copy_within(0, end + 1, left)
+        got.truncate(left)
+        let c = std.json.Cursor.new(std.bytes.of_str(line))
+        if !signed {
+            signed = (c.str_or("token", "") ?? "") == f.token
+            if !signed {
+                std.sys.Net.send(fd, b"{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32001,\"message\":\"Authentication failed\"},\"id\":null}\n") ?? ()
+                return
+            }
+            std.sys.Net.send(fd, b"{\"jsonrpc\":\"2.0\",\"result\":{\"authenticated\":true},\"id\":null}\n") ?? ()
+            continue
+        }
+        let id = c.u64_or("id", 0) ?? 0
+        let method = c.str_or("method", "") ?? ""
+        let head = "{\"jsonrpc\":\"2.0\",\"result\":"
+        if method == "daemon.heartbeat" { f.say(fd, "$head{\"alive\":true,\"version\":\"1.2.3\",\"buildId\":\"abc\",\"pid\":7},\"id\":$id}\n"); continue }
+        if method == "channel.open" {
+            f.say(fd, "$head{\"channel\":true},\"id\":$id}\n")
+            loop {
+                let out = f.send.recv() catch { _ => return }
+                if out == "hang up" { return }
+                f.say(fd, out)
+            }
+        }
+        let p = c.field("params") catch { _ => return }
+        let what = p.str_or("do", "") ?? ""
+        if method != "ping" && what.is_empty() { f.say(fd, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32601,\"message\":\"Unknown method: $method\"},\"id\":$id}\n"); continue }
+        f.heard.with { mut h => h.push(what.clone()) }
+        let n = p.u64_or("n", 0) ?? 0
+        let reply = "$head{\"n\":$n},\"id\":$id}\n"
+        if what == "late" { std.sys.Clock.sleep(std.time.millis(n.to_i64())); f.say(fd, reply) }
+        else if what == "never" { while (std.sys.Net.recv_upto(fd, mut got, 65536) ?? 0) > 0 {}; return }
+        else if what == "half" { f.say(fd, reply[0..20].clone()); return }
+        else if what == "drip" { for i in 0..reply.len() { f.say(fd, reply[i..i + 1].clone()); std.sys.Clock.sleep(std.time.nanos(50000)) } }
+        else if what == "joined" { f.say(fd, "{\"jsonrpc\":\"2.0\",\"result\":\"stale\",\"id\":${id + 900}}\n$reply") }
+        else if what == "big" { f.say(fd, "$head\"${"x".repeat(n)}\",\"id\":$id}\n") }
+        else if what == "no" { f.say(fd, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"errors.keychainBusy\"},\"id\":$id}\n") }
+        else if what == "noise" { f.say(fd, "{oops\n") }
+        else { f.say(fd, reply) }
+    }
+}
+fn Fake.say(_f: Fake, fd: std.os.Fd, line: str) needs { std.sys.Net } { std.sys.Net.send(fd, std.bytes.of_str(line)) ?? () }

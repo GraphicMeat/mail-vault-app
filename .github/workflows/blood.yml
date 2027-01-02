@@ -1,0 +1,110 @@
+name: Blood
+
+# The Blood interface (blood/). Linux on every push that touches it; macOS once a night, only when something
+# changed since the last night's run, and by hand (Run workflow).
+on:
+  push:
+    branches: [main]
+    paths: ['blood/**', '!blood/**/*.md', '.github/workflows/blood.yml']
+  schedule:
+    - cron: '37 20 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: blood-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  BLOOD: 0.0.28
+
+jobs:
+  linux:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Libraries for a Blood window
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang-19 lld-19 mesa-vulkan-drivers libvulkan1 xvfb imagemagick \
+            libwayland-dev libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb-render0-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-cursor-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev fonts-inter
+          # "System font" in settings is measured: the computer's font here is that of the machine today's app was read on.
+          mkdir -p ~/.config/fontconfig
+          echo '<fontconfig><match><test name="family"><string>system-ui</string></test><edit name="family" mode="prepend" binding="strong"><string>Inter</string></edit></match><match><test name="family"><string>sans-serif</string></test><edit name="family" mode="prepend" binding="strong"><string>Inter</string></edit></match></fontconfig>' > ~/.config/fontconfig/fonts.conf # Blood asks for the second
+          fc-match 'system\-ui' | grep Inter # a bare "-" begins a size
+      - name: Blood and wgpu-native
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-x86_64.tar.gz"
+          curl -fsSL -o wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.0.0/wgpu-linux-x86_64-release.zip
+          sha256sum -c - <<'SUMS'
+          6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood-0.0.28-linux-x86_64.tar.gz
+          cf614af80f23c6364a13f6569e7ae4ca7367ebf6062e3d3d6e80e205264636b4  wgpu.zip
+          SUMS
+          mkdir blood && tar xzf "blood-$BLOOD-linux-x86_64.tar.gz" -C blood
+          dirname "$(find "$PWD/blood" -type f -name blood | head -1)" >> "$GITHUB_PATH"
+          # Where Blood looks for it; it refuses headers from other places.
+          unzip -q wgpu.zip -d wgpu
+          sudo cp -r wgpu/include/* /usr/local/include/ && sudo cp wgpu/lib/libwgpu_native.so /usr/local/lib/ && sudo ldconfig
+          echo "BLOOD_CC=clang-19" >> "$GITHUB_ENV"
+      - name: Tests, comparison, windows
+        env:
+          GALLIUM_OVERRIDE_CPU_CAPS: avx # Mesa's software Vulkan crashes with AVX-512
+        working-directory: blood
+        run: xvfb-run -s '-screen 0 1440x900x24' tools/ci.sh out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: blood-linux
+          path: blood/out
+          retention-days: 7
+
+  changed:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.see.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: see
+        run: |
+          # By hand always; at night only when a commit of the last day touched more than notes.
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || [ -n "$(git log --since='25 hours ago' --format=%h -- blood ':!blood/**/*.md')" ]; then echo run=yes; else echo run=no; fi >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: changed
+    if: needs.changed.outputs.run == 'yes'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Blood
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-macos-arm64.tar.gz"
+          echo "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1  blood-$BLOOD-macos-arm64.tar.gz" | shasum -a 256 -c -
+          mkdir blood && tar xzf "blood-$BLOOD-macos-arm64.tar.gz" -C blood
+          dirname "$(find "$PWD/blood" -type f -name blood | head -1)" >> "$GITHUB_PATH"
+      - name: Tests, comparison, windows
+        working-directory: blood
+        run: tools/ci.sh out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: blood-macos
+          path: blood/out
+          retention-days: 7

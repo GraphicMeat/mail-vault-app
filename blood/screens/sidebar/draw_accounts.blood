@@ -1,0 +1,227 @@
+/// All Inboxes, the account groups and their rows.
+namespace sidebar
+
+pub fn shows_unified(d: frame.Desk, l: Layout) -> bool { shown_accounts(d).len() >= 2 && !l.hides("allInboxes") }
+
+pub fn draw_accounts(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures) {
+    let shown = shown_accounts(d)
+    if shown.is_empty() {
+        v.col("add", ui.Box { h: pt(40.0), pad: ui.Insets { left: 12.0, top: 4.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+            controls.button(mut v, d.c, "add", d.words.t("sidebar.addAccount"), controls.Button { kind: .Ghost, size: .Sm, wide: true }, Msg.AddAccount)
+        }
+        return
+    }
+    if l.switcher {
+        switcher_row(s, mut v, d, l)
+        draw_backup(s, mut v, d)
+        return
+    }
+    if shows_unified(d, l) { unified_row(s, mut v, d, l, m) }
+    let groups = words_by(d.pref("accountGroups"))
+    let closed = flags_by(d.pref("collapsedAccountGroups"))
+    let parts = sections(d.accounts, shown, groups)
+    for p in 0..parts.len() {
+        let name = parts[p].name.clone()
+        let folded_group = !name.is_empty() && (closed.lookup(name) ?? false)
+        if !name.is_empty() { group_header(s, mut v, d, l, m, name, folded_group, parts[p].of, p) }
+        if !name.is_empty() && l.folders == "tree" && !folded_group { draw_unified_rows(s, mut v, d, l, m, TREE_X, name, parts[p].of) }
+        if !name.is_empty() && l.folders == "nested" {
+            // Under the header: an open group inbox, or the selected account's group while it is shut.
+            let open = open_group(d) == name
+            let title = name.clone()
+            let holds = folded_group && unified_open(d) is .None && groups.lookup(s.current(d)) == .Some(name.clone())
+            if open || holds { draw_folder_section(s, mut v, d, l, m, true, if open { title } else { "" }, parts[p].of, holds) }
+        }
+        if folded_group { continue }
+        for n in 0..parts[p].of.len() {
+            let i = parts[p].of[n]
+            // The last account of a group has no space after it: the next header brings its own.
+            account_row(s, mut v, d, l, m, i, if !name.is_empty() && n + 1 == parts[p].of.len() { 0.0 } else { m.account_gap })
+            let id = d.accounts[i].id.clone()
+            if id == s.current(d) && !in_all(d) { draw_notice(s, mut v, d, l, id) }
+            if l.folders == "tree" && !is_folded(d, id) { draw_account_tree(s, mut v, d, l, m, id) }
+            else if l.folders == "nested" && id == s.current(d) && unified_open(d) is .None {
+                draw_folder_section(s, mut v, d, l, m, true, "", parts[p].of, false)
+            }
+        }
+    }
+    draw_backup(s, mut v, d)
+}
+
+priv fn unified_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures) {
+    let c = d.c
+    let on = in_all(d) && d.screen == .Mail
+    let name = d.words.t("sidebar.allInboxes")
+    let tree = l.folders == "tree"
+    let unread = total_unread(s, d, shown_accounts(d))
+    v.col("all", ui.Box { h: pt(m.row_h), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+        let style = row_ground(mut v, c, on, v.hover_within(v.scope_id().child("hit")), m.radius)
+        v.stack("hit", ui.Box { h: pt(m.row_h), style }) { mut v =>
+            let y = (m.row_h - 18.0) / 2.0
+            v.describe_label(name)
+            if on { v.describe(ui.SELECTED, "") }
+            v.on_click(.AllInboxes)
+            glyph(mut v, "i", looks.ICON_LAYERS, 10.0, y, 18.0, if on { c.accent } else { c.ink })
+            word(mut v, "n", name, 38.0, y - 1.5, 130.0, 21.0, 14.0, looks.SEMIBOLD, if on { c.accent } else { c.ink })
+            if unread > 0 { ending(mut v, "c", capped(unread), 150.0 - (if tree { 24.0 } else { 0.0 }), y, 73.0, 18.0, 12.0, looks.MEDIUM_TAB, c.muted) }
+            if tree {
+                let shut = is_folded(d, "__unified")
+                fold_tool(mut v, d, "fold", shut, d.words.tv(if shut { "sidebar.showFoldersOf" } else { "sidebar.hideFoldersOf" }, [("name", .Text(name))]), 203.0, (m.row_h - 24.0) / 2.0, if on { c.accent } else { c.muted }, .Fold { key: "__unified" })
+            }
+        }
+    }
+    if tree && !is_folded(d, "__unified") { draw_unified_rows(s, mut v, d, l, m, TREE_X, "", shown_accounts(d)) }
+    if l.folders == "nested" && in_all(d) { draw_folder_section(s, mut v, d, l, m, true, "", shown_accounts(d), false) }
+    v.spacer("after-all", .Fill, pt(0.0))
+}
+
+/// A group's mark in its color: the box alone, or white on a circle as large as an account's. An emoji takes the box's place.
+pub fn group_mark(mut v: ui.View<Msg>, d: frame.Desk, name: str, x: f32, h: f32, side: f32, size: f32, left: f32) {
+    let color = group_color(d, name)
+    let emoji = if d.private_mode { Option<str>.None } else { words_by(d.pref("accountGroupIcons")).lookup(std.text.ascii_lower_str(name)) }
+    if d.text("sidebarGroupStyle", "tinted") == "tinted" {
+        if emoji is .Some(e) { word(mut v, "i", e, x, (h - 18.0) / 2.0, 20.0, 18.0, 16.0, looks.REGULAR, d.c.ink) }
+        else { glyph(mut v, "i", looks.ICON_INBOX, x, (h - size) / 2.0, size, color) }
+        return
+    }
+    block(mut v, "badge", x + left, (h - side) / 2.0, side, side, color, side / 2.0)
+    if emoji is .Some(e) { word(mut v, "i", e, x + left + (side - 18.0) / 2.0, (h - 18.0) / 2.0, 20.0, 18.0, 14.0, looks.REGULAR, d.c.ink) }
+    else { glyph(mut v, "i", looks.ICON_INBOX, x + left + (side - 14.0) / 2.0, (h - 14.0) / 2.0, 14.0, 0xffffff) }
+}
+
+priv fn group_header(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures, name: str, folded: bool, of: Vec<u64>, at: u64) {
+    let c = d.c
+    let h = if m.compact { m.row_h } else { 40.0 }
+    let above = m.gap
+    let tree = l.folders == "tree"
+    let kind = d.text("sidebarGroupStyle", "tinted")
+    // The account tree keeps every fold arrow at the end of its row.
+    let end = kind == "trailing" || tree
+    let unread = total_unread(s, d, of)
+    // In the tree the open folder under the header is what is marked.
+    let on = !tree && d.screen == .Mail && open_group(d) == name
+    let shown = hidden(d, name)
+    v.col_at("group", at, ui.Box { h: pt(above + h + m.account_gap), pad: ui.Insets { left: 12.0, top: above, right: 12.0, bottom: m.account_gap } }) { mut v =>
+        let ground = pointed_ground(mut v, c, on, v.hover_within(v.scope_id().child("row")), folded && of.any(|i| d.accounts[i].id == d.pointed), m.radius)
+        v.stack("row", ui.Box { h: pt(h), style: ground }) { mut v =>
+            v.stack("hit", ui.Box { w: pt(231.0), h: pt(h) }) { mut v =>
+                v.describe_label(d.words.tv("sidebar.groupInbox", [("name", .Text(shown.clone()))]))
+                if on { v.describe(ui.SELECTED, "") }
+                v.on_click(.GroupInbox { name: name.clone() })
+                let x: f32 = if end { 8.0 } else { 30.0 }
+                group_mark(mut v, d, name, x + (if end && kind == "tinted" { 2.0 } else { 0.0 }), h, m.face, 18.0, 0.0)
+                let text_x = if kind == "tinted" { if end { 38.0 } else { 56.0 } } else { x + m.face + 8.0 }
+                let right: f32 = if end { 199.0 } else { 223.0 }
+                word(mut v, "n", shown, text_x, (h - 19.5) / 2.0 + 0.3, right - text_x - (if folded && unread > 0 { 30.0 } else { 0.0 }), 19.5, 13.0, looks.SEMIBOLD, if on { c.accent } else { c.muted })
+                if folded && unread > 0 { ending(mut v, "c", capped(unread), right - 73.0, (h - 18.0) / 2.0, 73.0, 18.0, 12.0, looks.MEDIUM_TAB, if on { c.accent } else { c.muted }) }
+            }
+            fold_tool(mut v, d, "fold", folded, d.words.tv(if folded { "sidebar.groupExpand" } else { "sidebar.groupCollapse" }, [("name", .Text(shown.clone()))]), if end { 203.0 } else { 2.0 }, (h - 24.0) / 2.0, c.muted, .Group { name: name.clone() })
+        }
+    }
+}
+
+/// `.Some(danger)` when the account's backup row shows an icon: false for up to date.
+pub fn backup_mark(d: frame.Desk, id: str) -> Option<(bool, str)> {
+    if d.text("sidebarBackupStatusLocation", "avatar") == "hidden" { return .None }
+    if !d.premium { return .None }
+    let schedule = d.pref("backupSchedules").get(id) ?? .Null
+    let on = (schedule.get("enabled") ?? .Null).as_bool() == .Some(true) || d.flag("backupGlobalEnabled", false)
+    if !on { return .None }
+    let state = d.pref("backupState").get(id) ?? .Null
+    let status = (state.get("lastStatus") ?? .Null).as_str() ?? ""
+    let last = (state.get("lastBackupTime") ?? .Null).as_f64() ?? 0.0
+    if status == "failed" { return .Some((true, "sidebar.backupFailedClickView")) }
+    if status == "degraded" { return .Some((true, "sidebar.backupIncompleteClickView")) }
+    if last == 0.0 { return .Some((true, "sidebar.neverBackedUpClickConfigure")) }
+    // The common schedule, while it is on, goes before the account's own.
+    let plan = if d.flag("backupGlobalEnabled", false) { d.pref("backupGlobalConfig") } else { schedule.clone() }
+    let interval = (plan.get("interval") ?? .Null).as_str() ?? "daily"
+    let hours: f64 = match interval { "hourly" => 1.0, "weekly" => 168.0, _ => 24.0 }
+    let late = d.now.at.to_f64() * 1000.0 - last > hours * 1.5 * 3600000.0
+    if late && status != "success" { return .Some((true, "sidebar.backupOverdueClickView")) }
+    .Some((false, "sidebar.backupUpDate"))
+}
+
+/// The backup's state on the corner of an account's circle, `face` wide, or at the row's end with its right side at `right`.
+pub fn backup_badge(mut v: ui.View<Msg>, d: frame.Desk, id: str, h: f32, face: f32, under: u32, right: f32) {
+    let .Some((bad, key)) = backup_mark(d, id) else { return }
+    let c = d.c
+    let icon = if bad { looks.ICON_ALERT_CIRCLE } else { looks.ICON_CHECK_CIRCLE_2 }
+    let press = Msg.Backup { id: id.clone() }
+    if d.text("sidebarBackupStatusLocation", "avatar") != "avatar" {
+        tool(mut v, d, "backup", icon, d.words.t(key), right - 24.0, (h - 24.0) / 2.0, 24.0, 12.0, if bad { c.warning } else { c.success }, move press)
+        return
+    }
+    let x = face - 6.0
+    let y = std.num.min(h / 2.0, h - 18.0) - 2.0
+    block(mut v, "backup-ground", x + 2.0, y + 2.0, 16.0, 16.0, under, 8.0)
+    tool(mut v, d, "backup", icon, d.words.t(key), x, y, 20.0, 12.0, if bad { c.warning } else { c.muted }, move press)
+}
+
+/// What an account's row or circle answers besides a click: the pointer that rests on it, a second one opens its Inbox, the other button its menu.
+/// It stands right after the row's box, where Blood wants what hears the pointer.
+/// The switcher's menu has no bubble: `quiet`.
+pub fn row_hears(s: State, mut v: ui.View<Msg>, id: str, quiet: bool = false) {
+    let near = quiet || s.peek.over == id
+    let a = id.clone()
+    v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Leave)) { move e =>
+        match e.kind {
+            .Move => if near { .Pass } else { .Send(.Near { id: a.clone(), x: e.rect.x + e.rect.w, y: e.rect.y }) }
+            .Leave => .Send(.Gone)
+            .Down { button: .Left, clicks } => if clicks == 2 { .Send(.AccountInbox { id: a.clone() }) } else { .Pass }
+            .Down { button: .Right, .. } => .Send(.AccountMenu { id: a.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y })
+            _ => .Pass
+        }
+    }
+}
+
+priv fn account_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures, i: u64, gap: f32) {
+    let c = d.c
+    let a = frame.Account { id: d.accounts[i].id.clone(), email: d.accounts[i].email.clone(), name: d.accounts[i].name.clone() }
+    let name = shown_name(d, a)
+    let email = hidden(d, a.email)
+    let unread = s.loaded.counts.lookup(a.id) ?? 0
+    let link = s.health(d, a.id).link
+    let on = d.screen == .Mail && (if d.place is .Folder { account, .. } { account == a.id } else { false })
+    let tree = l.folders == "tree"
+    let nested = l.folders == "nested" || tree
+    let shut = tree && is_folded(d, a.id)
+    // With the folder open under it, the folder is what is marked.
+    let marked = on && !(tree && !shut)
+    let plus = nested && a.id == s.current(d) && d.screen == .Mail && !in_all(d)
+    let mine = name != email
+    let show_address = mine && !m.compact
+    let spoken = if mine { "$name, $email" } else { email.clone() }
+    // A backup mark at the row's end stands between the name and the buttons.
+    let aside: f32 = if d.text("sidebarBackupStatusLocation", "avatar") != "avatar" && backup_mark(d, a.id) is .Some(_) { 20.0 } else { 0.0 }
+    let h = m.account_h
+    v.col_at("account", i, ui.Box { h: pt(h + gap), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: gap } }) { mut v =>
+        let near = v.hover_within(v.scope_id().child("row"))
+        let style = pointed_ground(mut v, c, marked, near, a.id == d.pointed, m.radius)
+        v.stack("row", ui.Box { h: pt(h), style }) { mut v =>
+            v.col("open", spot(0.0, 0.0, 231.0, h)) { mut v =>
+                v.stack("hit", ui.Box { w: pt(231.0), h: pt(h) }) { mut v =>
+                    v.describe_label(spoken)
+                    if marked { v.describe(ui.SELECTED, "") }
+                    v.on_click(.Account { id: a.id.clone() })
+                    portrait(mut v, s, d, a, "face", 8.0, (h - m.face) / 2.0, m.face)
+                    let edge: f32 = 223.0 - (if plus { if tree { 30.0 } else { 38.0 } } else { 0.0 }) - (if tree { 26.0 } else { 0.0 })
+                    let right = edge - aside - mark_room(link, on)
+                    let ink = if marked { c.accent } else { c.ink }
+                    if show_address {
+                        word(mut v, "n", name, m.name_x, 7.0, right - m.name_x - 26.0, if s.mac { 18.0 } else { 18.9 }, 14.0, looks.MEDIUM, ink)
+                        word(mut v, "a", email, m.name_x, if s.mac { 27.0 } else { 27.9 }, right - m.name_x - 26.0, if s.mac { 14.0 } else { 14.85 }, 11.0, looks.REGULAR, if on { c.accent } else { c.muted })
+                    } else {
+                        word(mut v, "n", name, m.name_x, (h - 18.9) / 2.0, right - m.name_x - 26.0, 18.9, 14.0, looks.MEDIUM, ink)
+                    }
+                    if unread > 0 { ending(mut v, "c", capped(unread), right - 60.0, (h - 18.0) / 2.0, 60.0, 18.0, 12.0, looks.MEDIUM_TAB, c.muted) }
+                    health_mark(mut v, d, link, on, right + 10.0, h)
+                }
+                row_hears(s, mut v, a.id)
+            }
+            backup_badge(mut v, d, a.id, h, m.face, if near { c.hover } else if marked { c.tint } else { c.surface }, 227.0 - (if plus { if tree { 30.0 } else { 38.0 } } else { 0.0 }) - (if tree { 26.0 } else { 0.0 }))
+            if plus { tool(mut v, d, "plus", looks.ICON_PLUS, d.words.t("sidebar.newFolder"), (if tree { 177.0 } else { 204.0 }), (h - 24.0) / 2.0, 24.0, 14.0, c.muted, .NewFolder { account: a.id.clone() }) }
+            if tree { fold_tool(mut v, d, "chevron", shut, d.words.tv(if shut { "sidebar.showFoldersOf" } else { "sidebar.hideFoldersOf" }, [("name", .Text(name))]), 203.0, (h - 24.0) / 2.0, c.muted, .Fold { key: a.id.clone() }) }
+        }
+    }
+}

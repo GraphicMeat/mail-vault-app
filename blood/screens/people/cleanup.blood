@@ -1,0 +1,313 @@
+/// Settings > Cleanup: today's `CleanupSettings.jsx`. Mail is deleted or archived only after the question, after each
+/// message has been named again by its Message-ID, and by the daemon as one run (`cleanup_run.blood`).
+namespace people
+
+@derive(Eq)
+pub enum KMsg {
+    SortNow
+    Category(str)
+    Toggle(str)
+    SelectAction(str)
+    SelectAll
+    Deselect
+    Delete
+    Archive
+    /// Shows the mail on the page.
+    Open(str)
+    Back
+    /// Shows it in the reader, where its files can be opened.
+    Read
+    CategoryOf { id: str, at: ui.Id }
+    ActionOf { id: str, at: ui.Id }
+    Scroll(f32)
+    Upgrade
+    Everything
+}
+
+@derive(std.Json) struct Verdict { category: Option<str>, action: Option<str>, confidence: Option<f64> }
+@derive(std.Json) struct Judged { @std.Json(rename: "messageId") id: str, from: Option<str>, subject: Option<str>, date: Option<str>, uid: Option<u64>, mailbox: Option<str>, classification: Option<Verdict> }
+@derive(std.Json) struct Header { uid: u64, @std.Json(rename: "messageId") id: Option<str> }
+@derive(std.Json) struct Progress { status: Option<str>, classified: Option<u64>, total: Option<u64> }
+@derive(std.Json) struct Summed { total: Option<u64> }
+
+pub struct Letter {
+    pub id: str, pub from: str, pub subject: str, pub at: i64, pub uid: u64, pub mailbox: str
+    pub category: str, pub action: str, pub confidence: u64
+}
+
+const CATEGORIES: [str; 7] = ["newsletter", "promotional", "notification", "transactional", "personal", "work", "spam-likely"]
+const ACTIONS: [str; 4] = ["keep", "archive", "delete-from-server", "review"]
+const POLL_MS: u64 = 3000
+
+pub struct Cleanup {
+    pub account: str = ""
+    pub letters: Vec<Letter> = []
+    pub total: u64 = 0
+    pub loading: bool = false
+    pub running: bool = false
+    pub classified: u64 = 0
+    pub of: u64 = 0
+    /// The load failed, and what is said about a deletion.
+    pub error: str = ""
+    pub said: str = ""
+    pub category: str = "all"
+    pub picked: std.Map<str, bool> = std.Map.new()
+    /// The Message-IDs the question was about, while they are named again.
+    pub asked: Vec<str> = []
+    /// `archive_and_delete` or `delete`, while the messages are named again.
+    pub proving: str = ""
+    pub run: Option<Bulk> = .None
+    runs: u64 = 0
+    pub at: f32 = 0.0
+    pub open: Option<Opened> = .None
+    /// The page is on the screen.
+    pub seen: bool = false
+    /// The mail of an account is sorted once by itself when there is nothing yet.
+    started: str = ""
+    customs: str = ""
+    changing: str = ""
+    turn: u64 = 0
+    seq: u64 = 0
+}
+/// The mail that is looked at on the page.
+pub struct Opened {
+    pub id: str, pub reading: bool = true, pub why: str = ""
+    pub from: str = "", pub to: str = "", pub date: str = "", pub text: str = "", pub html: str = "", pub files: Vec<str> = []
+}
+
+/// The folder the list stands in; All Inboxes is each account's Inbox.
+pub fn cleanup_mailbox(d: frame.Desk) -> str {
+    match d.place { .Folder { mailbox, .. } => mailbox.clone(), .View { mailbox, .. } => if mailbox == "" { "INBOX" } else { mailbox.clone() }, _ => "INBOX" }
+}
+fn cleanup_account(d: frame.Desk) -> str {
+    match d.place {
+        .Folder { account, .. } => account.clone()
+        _ => if d.accounts.len() > 0 { d.accounts[0].id.clone() } else { "" }
+    }
+}
+/// `<a@b>` however it was written.
+pub fn message_id(id: str) -> str {
+    let (a, b) = (0u64, id.len())
+    while a < b && (id.byte(a) == ' ' || id.byte(a) == '<') { a += 1 }
+    while b > a && (id.byte(b - 1) == ' ' || id.byte(b - 1) == '>') { b -= 1 }
+    if a == b { "" } else { "<${id[a..b]}>" }
+}
+fn Cleanup.call(mut _s: Cleanup, mut d: frame.Desk, tag: str, method: client.Method, params: str) { d.call(.People, "clean.$tag", method, params) }
+fn Cleanup.of_account(s: Cleanup) -> str { obj([("accountId", j(s.account))]) }
+pub fn Cleanup.load(mut s: Cleanup, mut d: frame.Desk) {
+    let account = cleanup_account(d)
+    if account != s.account { s.letters = []; s.total = 0; s.picked = std.Map.new(); s.category = "all"; s.account = account; s.said = ""; s.at = 0.0; s.close_mail(mut d) }
+    if s.account == "" || !d.premium { return }
+    s.seq += 1
+    s.loading = true
+    s.error = ""
+    s.call(mut d, "status.${s.seq}", client.Method.CLASSIFICATION_STATUS, "{}")
+    s.call(mut d, "summary.${s.seq}", client.Method.CLASSIFICATION_SUMMARY, s.of_account())
+    s.call(mut d, "results.${s.seq}", client.Method.CLASSIFICATION_RESULTS, s.of_account())
+}
+/// The page came or went. What the daemon does while it is there is asked for from time to time.
+pub fn Cleanup.page(mut s: Cleanup, mut d: frame.Desk, on: bool) {
+    let was = s.seen
+    s.seen = on
+    if !on { s.close_mail(mut d); return }
+    s.customs = d.pref("customCategories").encode()
+    s.load(mut d)
+    if !was { d.after(.People, "clean.poll", POLL_MS) }
+}
+/// With other categories of one's own the mail is sorted again.
+pub fn Cleanup.settings(mut s: Cleanup, mut d: frame.Desk) {
+    let now = d.pref("customCategories").encode()
+    if s.seen && now != s.customs { s.customs = now; s.sort(mut d) }
+}
+fn Cleanup.sort(mut s: Cleanup, mut d: frame.Desk) {
+    if s.running || s.account == "" || !d.premium { return }
+    s.running = true; s.classified = 0; s.of = 0; s.error = ""
+    s.call(mut d, "run", client.Method.CLASSIFICATION_RUN, s.of_account())
+}
+/// The letters of the folder shown, in the category chosen.
+pub fn Cleanup.shown(s: Cleanup, d: frame.Desk, category: str) -> Vec<u64> {
+    let mailbox = cleanup_mailbox(d)
+    let out: Vec<u64> = []
+    for i in 0..s.letters.len() { if s.letters[i].mailbox == mailbox && (category == "all" || s.letters[i].category == category) { out.push(i) } }
+    if s.order(d) { out.reverse() }
+    out
+}
+pub fn Cleanup.selected(s: Cleanup, d: frame.Desk) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in s.shown(d, "all") { if s.picked.contains(s.letters[i].id) { out.push(i) } }
+    out
+}
+fn Cleanup.find(s: Cleanup, id: str) -> Option<u64> {
+    for i in 0..s.letters.len() { if s.letters[i].id == id { return .Some(i) } }
+    .None
+}
+
+pub fn Cleanup.on(mut s: Cleanup, move m: KMsg, mut d: frame.Desk) {
+    match move m {
+        .SortNow => s.sort(mut d)
+        .Category(name) => { s.category = name.clone(); s.at = 0.0 }
+        .Toggle(id) => { let (key, on) = (id.clone(), !s.picked.contains(id)); if on { s.picked.insert(key, true) } else { let _ = s.picked.remove(key) } }
+        .SelectAction(action) => {
+            s.picked = std.Map.new()
+            for i in s.shown(d, "all") { if s.letters[i].action == action { s.picked.insert(s.letters[i].id.clone(), true) } }
+        }
+        .SelectAll => for i in s.shown(d, s.category) { s.picked.insert(s.letters[i].id.clone(), true) }
+        .Deselect => s.picked = std.Map.new()
+        .Delete => s.question(mut d, "delete")
+        .Archive => s.question(mut d, "archive_and_delete")
+        .Open(id) => s.open_mail(mut d, id)
+        .Back => s.close_mail(mut d)
+        .Read => {
+            let .Some(o) = s.open else { return }
+            let .Some(i) = s.find(o.id) else { return }
+            if s.letters[i].uid == 0 { return }
+            let key = frame.Key { account: s.account.clone(), mailbox: s.letters[i].mailbox.clone(), uid: s.letters[i].uid }
+            d.say(.CloseSettings)
+            d.say(.OpenMail { key })
+        }
+        .CategoryOf { id, at } => {
+            let .Some(i) = s.find(id) else { return }
+            s.changing = id.clone()
+            let of: Vec<(str, str)> = [(x.clone(), category_label(d, x)) for x in categories(d)]
+            sort_menu(mut d, "clean-category", d.words.t("settings.cleanup.classified"), at, of.view_of(), s.letters[i].category)
+        }
+        .ActionOf { id, at } => {
+            let .Some(i) = s.find(id) else { return }
+            s.changing = id.clone()
+            let of: Vec<(str, str)> = []
+            for x in ACTIONS { of.push((x.clone(), action_label(d, x))) }
+            sort_menu(mut d, "clean-action", d.words.t("settings.ai.review"), at, of.view_of(), s.letters[i].action)
+        }
+        .Scroll(dy) => s.at = scrolled(s.at, dy, s.shown(d, s.category).len(), LETTER_H, list_high(d))
+        .Upgrade => d.say(.Premium { feature: "cleanup" })
+        .Everything => d.orders.push(.Link { url: "https://mailvaultapp.com/features.html#premium" })
+    }
+}
+fn sort_menu(mut d: frame.Desk, key: str, name: str, at: ui.Id, of: [(str, str)], chosen: str) {
+    let items: Vec<layers.Item> = []
+    for (id, label) in of { items.push(layers.Item { id: id.clone(), label: label.clone(), ticked: id == chosen }) }
+    d.open("people:$key", name, .Node(at), .Menu { items })
+}
+/// The categories there are: the app's, then the person's own.
+pub fn categories(d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = [x.clone() for x in CATEGORIES]
+    let custom = d.pref("customCategories")
+    for k in 0..custom.len() { let x = (custom.at(k) ?? .Null).as_str() ?? ""; if x != "" && !has(out.view_of(), x) { out.push(x.clone()) } }
+    out
+}
+fn Cleanup.question(mut s: Cleanup, mut d: frame.Desk, kind: str) {
+    let n = s.selected(d).len()
+    if s.busy() || n == 0 { return }
+    let w = d.words.clone()
+    if kind == "delete" { d.dialog(layers.confirm("people:clean-delete", w.t("settings.cleanup.deleteEmails"), w.tv("settings.cleanup.willDeleteFromServer", [("count", .Count(n.to_i64()))]), w.t("common.delete"), w.t("common.cancel"), true)) }
+    else { d.dialog(layers.confirm("people:clean-archive", w.t("settings.cleanup.archiveEmails"), w.tv("settings.cleanup.willArchiveThenDelete", [("count", .Count(n.to_i64()))]), w.t("settings.cleanup.archiveAction"), w.t("common.cancel"), false)) }
+}
+/// Messages are named again or are on their way.
+pub fn Cleanup.busy(s: Cleanup) -> bool { s.proving != "" || s.run is .Some(_) }
+
+pub fn Cleanup.chose(mut s: Cleanup, mut d: frame.Desk, what: str, id: str) {
+    match what {
+        "clean-category" => {
+            let .Some(i) = s.find(s.changing) else { return }
+            let x = s.letters[i]
+            s.call(mut d, "override", client.Method.CLASSIFICATION_OVERRIDE, obj([("accountId", j(s.account)), ("messageId", j(x.id)), ("category", j(id))]))
+            // The next mail of this sender is sorted by what was learnt here.
+            let mail = obj([("messageId", j(x.id)), ("from", j(if x.from == "" { x.id } else { x.from })), ("subject", j(x.subject))])
+            s.call(mut d, "learnt", client.Method.LEARNING_RECORD_CORRECTION, obj([("accountId", j(s.account)), ("email", mail), ("correction", obj([("originalCategory", j(x.category)), ("correctedCategory", j(id)), ("correctedAction", j(x.action))]))]))
+        }
+        "clean-action" => s.call(mut d, "override", client.Method.CLASSIFICATION_OVERRIDE, obj([("accountId", j(s.account)), ("messageId", j(s.changing)), ("action", j(id))]))
+        "clean-delete" => if id == "confirm" { s.prove(mut d, "delete") }
+        "clean-archive" => if id == "confirm" { s.prove(mut d, "archive_and_delete") }
+        _ => {}
+    }
+}
+pub fn Cleanup.answer(mut s: Cleanup, mut d: frame.Desk, what: str, move result: Result<str, client.CallError>) {
+    let (kind, n) = split_tag(what)
+    if kind == "bulk" { s.bulk_answer(mut d, n, result); return }
+    if kind == "mail" { s.mail_answer(mut d, n, result); return }
+    if kind == "learnt" { return }
+    if kind == "run" {
+        // It may or may not have started: the status is read, and it is not asked again by itself.
+        if result is .Err(e) { s.error = err_text(d, e) }
+        s.call(mut d, "status.${s.seq}", client.Method.CLASSIFICATION_STATUS, "{}")
+        return
+    }
+    if kind == "override" {
+        if result is .Err(e) { s.error = err_text(d, e) }
+        s.call(mut d, "results.${s.seq}", client.Method.CLASSIFICATION_RESULTS, s.of_account())
+        return
+    }
+    if kind == "prove" { s.proven(mut d, result); return }
+    if n != "${s.seq}" { return }
+    match kind {
+        "summary" => match read<Summed>(d, result) { 
+            .Ok(x) => {
+                s.total = x.total ?? 0
+                if s.total == 0 && s.seen && !s.running && s.started != s.account { s.started = s.account.clone(); s.sort(mut d) }
+            }
+            .Err(e) => s.error = e
+        }
+        "status" => match read<Progress>(d, result) {
+            .Ok(x) => {
+                let (was, had) = (s.running, s.classified)
+                s.running = (x.status ?? "") == "Running"
+                s.classified = x.classified ?? 0
+                s.of = x.total ?? 0
+                // Another count is other mail, also when it was all over between two looks.
+                if !s.running && (was || (had != 0 && had != s.classified)) { s.load(mut d) }
+            }
+            .Err(_) => s.running = false
+        }
+        "results" => {
+            s.loading = false
+            match result {
+                .Ok(text) => s.take(text)
+                .Err(e) => s.error = err_text(d, e)
+            }
+        }
+        _ => {}
+    }
+}
+pub fn Cleanup.poll(mut s: Cleanup, mut d: frame.Desk) {
+    s.bulk_look(mut d)
+    if s.seen && d.premium && s.account != "" { s.call(mut d, "status.${s.seq}", client.Method.CLASSIFICATION_STATUS, "{}") }
+    if s.seen || s.run is .Some(_) { d.after(.People, "clean.poll", POLL_MS) }
+}
+/// Newest first, or the other way as the conversations are.
+pub fn Cleanup.order(s: Cleanup, d: frame.Desk) -> bool { d.text("threadSortOrder", "oldest-first") == "oldest-first" }
+
+/// The results, as a list or as a map by Message-ID.
+fn Cleanup.take(mut s: Cleanup, text: str) {
+    let all: Vec<Judged> = []
+    if std.text.trim(text).starts_with("[") {
+        try { all = std.json.decode<Vec<Judged>>(text)? } catch { _ => {} }
+    } else {
+        try {
+            let map = std.json.decode<std.Map<str, Verdict>>(text)?
+            map.for_each { id, x => all.push(Judged { id: id.clone(), from: .None, subject: .None, date: .None, uid: .None, mailbox: .None, classification: .Some(x.clone()) }) }
+        } catch { _ => {} }
+    }
+    s.letters = []
+    for x in all {
+        let at = seconds_of(x.date ?? "") ?? 0
+        let (category, action, confidence) = if x.classification is .Some(c) { ((c.category ?? "").clone(), (c.action ?? "").clone(), ((c.confidence ?? 0.0) * 100.0 + 0.5).to_u64()) } else { ("", "", 0u64) }
+        let place = 0u64
+        while place < s.letters.len() && s.letters[place].at >= at { place += 1 }
+        let letter = Letter { id: x.id.clone(), from: (x.from ?? "").clone(), subject: (x.subject ?? "").clone(), at, uid: x.uid ?? 0, mailbox: (x.mailbox ?? "INBOX").clone(), category, action, confidence }
+        try { s.letters.insert(place, move letter)? } catch { _ => {} }
+    }
+}
+/// "Name <email>" is the name; an address alone is what is before the `@`.
+pub fn sender_of(from: str) -> str {
+    for i in 0..from.len() { if from.byte(i) == '<' && i > 0 { return std.text.trim(from[0..i].clone()).clone() } }
+    for i in 0..from.len() { if from.byte(i) == '@' { return from[0..i].clone() } }
+    from.clone()
+}
+fn category_label(d: frame.Desk, x: str) -> str {
+    if x == "spam-likely" { return d.words.t("settings.cleanup.spam") }
+    if has(CATEGORIES, x) { d.words.t("settings.cleanup.$x") } else { x.clone() }
+}
+fn action_label(d: frame.Desk, x: str) -> str {
+    if x == "keep" { d.words.t("settings.migration.keep") } else if x == "archive" { d.words.t("settings.cleanup.archiveAction") }
+    else if x == "delete-from-server" { d.words.t("common.delete") } else { d.words.t("settings.ai.review") }
+}

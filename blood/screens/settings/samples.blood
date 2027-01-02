@@ -1,0 +1,365 @@
+/// The small examples of Appearance: invented mail, drawn as the setting beside it makes it look.
+namespace settings
+
+// Light, then dark, of each palette: ground, surface, line, tint, accent, quiet text. A palette's card shows its
+// own colors, not those the window has now.
+const PALETTE_SAMPLES: [[u32; 6]; 18] = [
+    [0xf6f7fb, 0xffffff, 0xdfe3ee, 0xd5d3f9, 0x4338ca, 0x5c5c73]
+    [0x0a0a12, 0x15151f, 0x2e2e45, 0x262759, 0xa5b4fc, 0xa0a0b6]
+    [0xf4f3ee, 0xfffefa, 0xd8dcd3, 0xe3dcf1, 0x5a4597, 0x566057]
+    [0x121313, 0x1b1d1c, 0x373b38, 0x39304e, 0xcebefa, 0xa3aaa4]
+    [0xf4f1e8, 0xfffdf8, 0xdbd7c9, 0xc9e3ee, 0x08596b, 0x52666a]
+    [0x0a1517, 0x111f22, 0x26393d, 0x0f3a45, 0x86dfe9, 0x9db5b9]
+    [0xf3f3f3, 0xffffff, 0xdcdcdc, 0xe2e2e2, 0x3a3a3a, 0x5c5c5c]
+    [0x111111, 0x1a1a1a, 0x323232, 0x2e2e2e, 0xe2e2e2, 0xa6a6a6]
+    [0xf1f3f5, 0xfcfdfe, 0xd6dbe1, 0xdfe4ea, 0x465260, 0x56606c]
+    [0x101317, 0x191d23, 0x303741, 0x2a313c, 0xc5cdd8, 0x9fa8b5]
+    [0xf3f1ed, 0xfcfbf8, 0xdcd7cf, 0xe7e0d5, 0x5d5143, 0x615a52]
+    [0x141311, 0x1d1b19, 0x383531, 0x342e27, 0xd6cbbb, 0xaaa39a]
+    [0xf2f3ef, 0xfcfdfa, 0xd8dcd1, 0xe3e6d8, 0x4f5741, 0x5a6153]
+    [0x121411, 0x1b1e1a, 0x343a32, 0x2f3428, 0xcdd4bf, 0xa2aa9d]
+    [0xf5f1ef, 0xfdfbfa, 0xe0d6d1, 0xefdfd8, 0x764f42, 0x66564f]
+    [0x151312, 0x1f1b1a, 0x3b3431, 0x3b2c27, 0xdfc4b8, 0xada09b]
+    [0xf0f6ff, 0xffffff, 0xd3e1f2, 0xe2f4ff, 0x084683, 0x405776]
+    [0x0b1525, 0x101f34, 0x293e58, 0x164e69, 0xacdaff, 0xafc3da]
+]
+const STUDIO: str = "Prime Cut Studio"
+const ROWAN: str = "Rowan Marsh"
+const NELL: str = "Nell Okafor"
+const PRIYA: str = "Priya Raines"
+const STUDIO_MAIL: str = "primecut@example.com"
+const ROWAN_MAIL: str = "rowan@example.com"
+/// The sample mail came on this day at 14:30 and its question at 9:15, wherever one is.
+const SAMPLE_DAY: i64 = 1772029800
+const SAMPLE_MORNING: i64 = 1772010900
+
+/// The frame around an example, with its caption.
+fn sampled(d: frame.Desk, move of: Vec<Bit>) -> Vec<Bit> {
+    [words_of(t(d, "settings.preview.example"), 11.0, 16.5, d.c.muted), gap(5.0), col_of(Lay { bg: .Some(d.c.bg), edge: .Some(d.c.line), radius: 8.0, clip: true, still: true }, of)]
+}
+fn sample_time(d: frame.Desk, at: i64) -> str {
+    let hour: words.Hour = match read_text(d, "timeFormat", "auto") { "12h" => .H12, "24h" => .H24, _ => .Auto }
+    d.words.date(.Time, words.When { at, offset: 0 }, .Region, hour)
+}
+/// The sample day in the format chosen, or in the country's own.
+fn sample_date(d: frame.Desk) -> str {
+    let format = read_text(d, "dateFormat", "auto")
+    let at = words.When { at: SAMPLE_DAY, offset: 0 }
+    let auto = d.words.date(.DayYear, at)
+    if format == "auto" { return auto }
+    let pattern = if format == "custom" { read_text(d, "customDateFormat", "") } else { format }
+    if pattern == "" { return auto }
+    d.words.pattern(pattern, at) ?? auto
+}
+
+// ---- Choice cards ----
+
+/// A card that is chosen by pressing it.
+fn choice(d: frame.Desk, id: str, value: str, name: str, on: bool, w: f32, move of: Vec<Bit>, off: bool = false) -> Bit {
+    let c = d.c
+    let ground = if on { c.tint } else { c.surface }
+    col_of(Lay { w: .Pt { n: w }, pad: same(4.0), radius: 8.0, bg: .Some(ground), hover: .Some(if on || off { ground } else { c.hover }), edge: .Some(if on { c.accent } else { c.strong }), press: if off { "" } else { "=$id=$value" }, name: name.clone(), chosen: .Some(on) }, of)
+}
+/// Cards two beside each other.
+fn in_twos(move of: Vec<Bit>) -> Bit {
+    let lines: Vec<Bit> = []
+    let i: u64 = 0
+    while i < of.len() {
+        let line: Vec<Bit> = [of[i].clone()]
+        if i + 1 < of.len() { line.push(of[i + 1].clone()) }
+        lines.push(row_of(Lay { gap: 10.0 }, line))
+        i += 2
+    }
+    col_of(Lay { gap: 10.0 }, lines)
+}
+fn card_label(d: frame.Desk, icon: str, label: str, on: bool, far: bool) -> Bit {
+    let ink = if on { d.c.accent } else { d.c.ink }
+    let of: Vec<Bit> = []
+    if icon != "" { of.push(sign(icon, 15.0, ink)) }
+    of.push(if far { one_of(label, 13.0, 19.5, looks.MEDIUM, ink) } else { hug(label, 13.0, 19.5, looks.MEDIUM, ink) })
+    if on { of.push(sign(looks.ICON_CHECK, 14.0, ink)) }
+    row_of(Lay { h: 32.0, gap: 6.0, pad: same(4.0), align: .Center, still: true }, of)
+}
+/// The little window in the card of a theme or a palette.
+fn color_sample(d: frame.Desk, palette: u64, dark: bool) -> Bit {
+    if palette >= looks.PALETTES.len() { let own = own_now(d, dark).tokens(); return small_window(d, [own[0], own[1], own[3], own[12], own[9], own[7]]) }
+    small_window(d, PALETTE_SAMPLES[palette * 2 + if dark { 1u64 } else { 0 }])
+}
+fn small_window(d: frame.Desk, p: [u32; 6]) -> Bit {
+    let (ground, surface, edge, tint, accent, quiet) = (p[0], p[1], p[2], p[3], p[4], p[5])
+    let subject = t(d, "settings.preview.subject")
+    row_of(Lay { h: 82.0, bg: .Some(ground), radius: 4.0, clip: true, still: true }, [
+        row_of(Lay { w: .Pt { n: 30.0 }, h: 82.0 }, [
+            col_of(Lay { w: .Pt { n: 29.0 }, h: 82.0, gap: 13.0, pad: sides(11.0, 7.0), bg: .Some(surface) }, [sign(looks.ICON_INBOX, 14.0, accent), sign(looks.ICON_FOLDER, 14.0, quiet)])
+            Bit.Dot { w: 1.0, h: 82.0, rgb: edge, radius: 0.0 }
+        ])
+        col_of(Lay { pad: Around { top: 6.0 } }, [
+            col_of(Lay { h: 22.0, pad: Around { top: 4.0, left: 8.0, right: 8.0 }, bg: .Some(tint) }, [one_of(NELL, 12.0, 18.0, looks.SEMIBOLD, accent)])
+            col_of(Lay { h: 22.0, pad: sides(0.0, 8.0), bg: .Some(tint) }, [one_of(subject, 12.0, 18.0, looks.REGULAR, accent)])
+            col_of(Lay { pad: Around { top: 6.0, left: 8.0, right: 8.0 } }, [one_of(PRIYA, 12.0, 18.0, looks.REGULAR, quiet)])
+        ])
+    ])
+}
+
+// ---- Mail rows ----
+
+struct Mail { from: str, subject: str, time: str = "", lit: Option<u32> = .None, bar: bool = false }
+fn sample_mails(d: frame.Desk) -> Vec<Mail> {
+    [Mail { from: NELL.clone(), subject: t(d, "settings.preview.subject"), time: sample_time(d, SAMPLE_DAY) }, Mail { from: PRIYA.clone(), subject: t(d, "preview.row4.subject"), time: sample_time(d, SAMPLE_MORNING) }]
+}
+/// Two rows of the mail list. `tall` keeps the height of its tallest look, so that the page stays still.
+fn mail_rows(d: frame.Desk, of: Vec<Mail>, single: bool, lines: u64, compact: bool, narrow: bool) -> Vec<Bit> {
+    let c = d.c
+    let out: Vec<Bit> = []
+    let text = t(d, "listPreview.sample")
+    let high: f32 = if narrow { 51.0 } else { (if compact { 43.0 } else { 51.0 }) + 16.0 * lines.to_f32() - if single && lines > 0 { 16.0 } else { 0.0 } }
+    for m in of {
+        let ground = m.lit ?? c.surface
+        let paper = Bit.Icon { code: looks.ICON_CLOUD.clone(), size: 15.0, rgb: c.server }
+        let top: Vec<Bit> = []
+        if single && !narrow {
+            top.push(Bit.Text { text: m.from.clone(), size: 15.5, line: 22.0, face: looks.BOLD, rgb: c.ink, fit: .Pt { n: 130.0 } })
+            top.push(one_of(m.subject, 14.0, 21.0, looks.MEDIUM, c.ink))
+        } else if narrow { top.push(hug(m.from, 15.5, 22.0, looks.BOLD, c.ink)) } else { top.push(one_of(m.from, 15.5, 22.0, looks.BOLD, c.ink)) }
+        if m.time != "" && !narrow { top.push(hug(m.time, 12.0, 18.0, looks.REGULAR, c.muted)) }
+        top.push(sign(looks.ICON_CHEVRON_RIGHT, 15.0, c.muted))
+        let copy: Vec<Bit> = [row_of(Lay { h: 22.0, gap: 8.0, align: .Center }, [Bit.Dot { w: 9.0, h: 9.0, rgb: c.server, radius: 4.5 }, row_of(Lay { h: 22.0, gap: 7.0, align: .Center }, top)])]
+        if !single || narrow { copy.push(row_of(Lay { h: 22.0, gap: 7.0, align: .Center, pad: Around { left: 17.0 } }, [one_of(m.subject, 14.0, 21.0, looks.MEDIUM, c.ink), paper])) }
+        if lines > 0 && !narrow { copy.push(gap(3.0)); copy.push(col_of(Lay { h: 16.0 * lines.to_f32(), clip: true, pad: Around { left: 17.0 } }, [words_of(text, 13.0, 16.0, c.muted)])) }
+        let pad = if narrow { 8.0 } else { 16.0 }
+        out.push(row_of(Lay { h: high, pad: sides(0.0, pad), gap: 8.0, align: .Center, bg: .Some(ground) }, [col_of(Lay {}, copy)]))
+        out.push(Bit.Rule { rgb: c.line })
+    }
+    out
+}
+fn two_mails(d: frame.Desk, lines: u64) -> Vec<Bit> {
+    mail_rows(d, sample_mails(d), read_text(d, "emailListStyle", "compact") == "default", lines, read_text(d, "listDensity", "comfortable") == "compact", false)
+}
+
+// ---- Your workspace ----
+
+fn pane_label(d: frame.Desk, key: str, x: f32) -> Bit { col_of(Lay { pad: sides(7.0, x) }, [words_of(t(d, key), 11.0, 16.5, d.c.muted)]) }
+fn reader_sample(d: frame.Desk) -> Bit {
+    col_of(Lay { pad: Around { left: 10.0, right: 10.0, bottom: 10.0 } }, [pane_label(d, "workspace.readingPane", 0.0), words_of2(t(d, "settings.preview.subject"), d.c.ink), gap(8.0), words_of(t(d, "settings.preview.question"), 12.0, 18.0, d.c.ink)])
+}
+fn words_of2(text: str, rgb: u32) -> Bit { Bit.Text { text: text.clone(), size: 12.0, line: 18.0, face: looks.SEMIBOLD, rgb, fit: .Fill } }
+fn pane_sample(d: frame.Desk, below: bool) -> Vec<Bit> {
+    let mails = sample_mails(d)
+    if below {
+        let list: Vec<Bit> = [pane_label(d, "workspace.messages", 10.0)]
+        for b in mail_rows(d, mails, true, 0, false, false) { list.push(b.clone()) }
+        list.push(reader_sample(d))
+        return [col_of(Lay {}, list)]
+    }
+    let list: Vec<Bit> = [pane_label(d, "workspace.messages", 10.0)]
+    for b in mail_rows(d, mails, false, 0, false, true) { list.push(b.clone()) }
+    [row_of(Lay {}, [col_of(Lay { w: .Pt { n: if d.mac { 218.88 } else { 217.77 } } }, list), Bit.Dot { w: 1.0, h: lined(d.mac, 134.5), rgb: d.c.line, radius: 0.0 }, reader_sample(d)])]
+}
+fn chat_sample(d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let said: Vec<Bit> = [row_of(Lay { gap: 8.0, align: .Center, pad: sides(8.0, 10.0) }, [sign(looks.ICON_ARROW_LEFT, 15.0, c.ink), col_of(Lay {}, [words_of2(t(d, "settings.preview.subject"), c.ink), words_of("$NELL · ${d.words.tv("common.messageCount", [("count", .Count(2))])}", 11.0, 16.5, c.muted)])]), Bit.Rule { rgb: c.line }]
+    for (key, mine) in [("settings.preview.question", false), ("settings.preview.answer", true)] {
+        let bubble = col_of(Lay { w: .Hug, pad: sides(6.0, 10.0), radius: 10.0, bg: .Some(if mine { c.fill } else { c.hover }) }, [hug(t(d, key), 12.0, 18.0, looks.REGULAR, if mine { 0xffffff } else { c.ink })])
+        said.push(row_of(Lay { pad: sides(4.0, 10.0), justify: if mine { .End } else { .Start } }, [bubble]))
+    }
+    said
+}
+fn round_letter(name: str, side: f32, size: f32, face: u8, bg: u32, ink: u32) -> Bit {
+    row_of(Lay { w: .Pt { n: side }, h: side, radius: side / 2.0, bg: .Some(bg), align: .Center, justify: .Center }, [hug(letters(name)[0], size, 16.5, face, ink)])
+}
+fn nav_line(d: frame.Desk, bubbles: bool, on: bool, move of: Vec<Bit>) -> Bit {
+    row_of(Lay { w: if bubbles { .Hug } else { .Fill }, gap: 6.0, pad: sides(4.0, 5.0), align: .Center, radius: if bubbles { 13.0 } else { 4.0 }, bg: if on { .Some(d.c.tint) } else { .None }, edge: if bubbles { .Some(d.c.line) } else { .None } }, of)
+}
+fn nav_group(d: frame.Desk, bubbles: bool, key: str, move of: Vec<Bit>) -> Bit {
+    let out: Vec<Bit> = [col_of(Lay { pad: Around { top: 3.0, right: 5.0, bottom: 7.0, left: 5.0 } }, [words_of(t(d, key), 11.0, 16.5, d.c.muted)])]
+    if bubbles { out.push(row_of(Lay { wrap: true, gap: 4.0 }, of)) } else { for b in of { out.push(b.clone()) } }
+    col_of(Lay {}, out)
+}
+fn navigation_sample(d: frame.Desk, bubbles: bool) -> Vec<Bit> {
+    let c = d.c
+    let names: Vec<Bit> = []
+    for (name, on) in [(STUDIO, true), (ROWAN, false)] { names.push(nav_line(d, bubbles, on, [round_letter(name, 18.0, 11.0, looks.REGULAR, c.tint, c.accent), hug(name, 12.0, 18.0, looks.REGULAR, if on { c.accent } else { c.ink })])) }
+    let folders: Vec<Bit> = []
+    for (icon, key, on) in [(looks.ICON_INBOX, "sidebar.inbox", true), (looks.ICON_ARCHIVE, "common.archive", false), (looks.ICON_SEND, "list.sent", false)] {
+        let ink = if on { c.accent } else { c.ink }
+        folders.push(nav_line(d, bubbles, on, [sign(icon, 13.0, ink), hug(t(d, key), 12.0, 18.0, looks.REGULAR, ink)]))
+    }
+    [row_of(Lay { gap: 12.0, pad: same(6.0), bg: .Some(c.surface) }, [nav_group(d, bubbles, "workspace.accounts", names), nav_group(d, bubbles, "sidebar.folders", folders)])]
+}
+
+// ---- Accounts and folders in the sidebar ----
+
+struct Person { name: str, mail: str, rgb: u32, letter: u32 = 0xffffff, two: bool = false, on: bool = false, badge: str = "", warn: bool = false }
+/// An account as the sidebar draws it.
+fn person_row(d: frame.Desk, p: Person, compact: bool) -> Bit {
+    let c = d.c
+    let (high, side, space, pad): (f32, f32, f32, f32) = if compact { (32.0, 22.0, 8.0, 8.0) } else { (48.0, 26.0, 10.0, 8.0) }
+    let ground = if p.on { c.tint } else { c.surface }
+    let ink = if p.on { c.accent } else { c.ink }
+    let names: Vec<Bit> = [one_of(p.name, 13.0, 17.55, looks.MEDIUM, ink)]
+    if p.two && !compact { names.push(one_of(p.mail, 11.0, 14.85, looks.REGULAR, if p.on { c.accent } else { c.muted })) }
+    let face = round_letter(p.name.upper(), side, 11.0, looks.SEMIBOLD, p.rgb, p.letter)
+    let state = sign(if p.warn { looks.ICON_ALERT_CIRCLE } else { looks.ICON_CHECK_CIRCLE_2 }, 12.0, if p.warn { c.warning } else if p.badge == "avatar" { c.muted } else { c.success })
+    let first = if p.badge == "avatar" {
+        Bit.Over { w: side, h: side, of: [Placed { x: 0.0, y: 0.0, bit: face }, Placed { x: side - 12.0, y: if compact { 8.0 } else { 13.0 }, bit: row_of(Lay { w: .Pt { n: 16.0 }, h: 16.0, pad: same(2.0), radius: 8.0, bg: .Some(ground) }, [state.clone()]) }] }
+    } else { face }
+    let of: Vec<Bit> = [first, col_of(Lay { gap: 2.0 }, names)]
+    if p.badge == "row" { of.push(state); of.push(gap(2.0)) }
+    row_of(Lay { h: high, gap: space, pad: sides(0.0, pad), align: .Center, radius: if compact { 6.0 } else { 8.0 }, bg: .Some(ground) }, of)
+}
+fn dense(d: frame.Desk) -> bool { read_text(d, "sidebarDensity", "compact") == "compact" }
+fn density_sample(d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let compact = dense(d)
+    let left: Vec<Bit> = [pane_label(d, "workspace.accounts", 10.0)]
+    for (name, mail, on) in [(STUDIO, STUDIO_MAIL, true), (ROWAN, ROWAN_MAIL, false)] { left.push(person_row(d, Person { name: name.clone(), mail: mail.clone(), rgb: c.hover, letter: if on { c.accent } else { c.ink }, two: true, on }, compact)) }
+    let right: Vec<Bit> = [pane_label(d, "sidebar.folders", 10.0)]
+    for (icon, key) in [(looks.ICON_INBOX, "sidebar.inbox"), (looks.ICON_ARCHIVE, "common.archive"), (looks.ICON_SEND, "list.sent")] {
+        right.push(row_of(Lay { h: if compact { 28.0 } else { 36.0 }, gap: if compact { 6.0 } else { 8.0 }, pad: sides(0.0, 8.0), align: .Center }, [sign(icon, if compact { 14.0 } else { 16.0 }, c.ink), one_of(t(d, key), 13.0, 20.0, looks.REGULAR, c.ink)]))
+    }
+    [row_of(Lay { gap: 16.0 }, [col_of(Lay {}, left), col_of(Lay {}, right)])]
+}
+fn view_line(d: frame.Desk, icon: str, name: str, on: bool, move end: Vec<Bit>) -> Bit {
+    let of: Vec<Bit> = [sign(icon, 14.0, d.c.ink), one_of(name, 13.0, 19.5, if on { looks.SEMIBOLD } else { looks.REGULAR }, d.c.ink)]
+    for b in end { of.push(b.clone()) }
+    row_of(Lay { h: if !on && end.len() > 0 { 30.5 } else { 29.5 }, gap: 8.0, pad: sides(0.0, 8.0), align: .Center, radius: 6.0, bg: if on { .Some(d.c.tint) } else { .None } }, of)
+}
+fn view_folders_sample(d: frame.Desk) -> Vec<Bit> {
+    let mode = read_text(d, "viewFolderMode", "fold")
+    let end: Vec<Bit> = if mode == "fold" { [sign(looks.ICON_CHEVRON_RIGHT, 14.0, d.c.muted), gap(-7.0)] } else { [] }
+    let of: Vec<Bit> = [view_line(d, looks.ICON_USERS, t(d, "workspace.groupRowsSample"), true, end)]
+    for (icon, key) in [(looks.ICON_INBOX, "sidebar.inbox"), (looks.ICON_SEND, "list.sent"), (looks.ICON_ARCHIVE, "common.archive")] {
+        if mode == "all" || (mode == "inbox" && key == "sidebar.inbox") { of.push(row_of(Lay { pad: Around { left: 16.0 } }, [view_line(d, icon, t(d, key), false, [])])) }
+    }
+    [col_of(Lay { gap: 2.0 }, of)]
+}
+fn view_counts_sample(d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let mode = read_text(d, "viewCountMode", "unread")
+    let of: Vec<Bit> = []
+    for (icon, key, unread, total) in [(looks.ICON_USERS, "workspace.groupRowsSample", 3u64, 45u64), (looks.ICON_REPLY, "views.builtin.needs-reply", 0, 7)] {
+        let end: Vec<Bit> = if mode == "total" || (mode == "both" && unread == 0) { [hug("$total", 11.0, 16.5, looks.REGULAR, c.muted)] } else if unread > 0 {
+            [row_of(Lay { w: .Hug, min_w: 22.0, justify: .Center, pad: sides(2.0, 6.0), radius: 6.0, bg: .Some(c.hover) }, [hug(if mode == "both" { "$unread/$total" } else { "$unread" }, 11.0, 16.5, looks.MEDIUM_TAB, c.ink)])]
+        } else { [] }
+        of.push(view_line(d, icon, t(d, key), false, end))
+    }
+    [col_of(Lay { gap: 2.0 }, of)]
+}
+fn folder_icons_sample(d: frame.Desk) -> Vec<Bit> {
+    let plain = read_text(d, "folderIconStyle", "colorful") == "theme"
+    let of: Vec<Bit> = []
+    for (icon, key, rgb) in [(looks.ICON_INBOX, "sidebar.inbox", 0x3b82f6u32), (looks.ICON_SEND, "list.sent", 0x0ea5e9), (looks.ICON_FILE_TEXT, "sidebar.drafts", 0xd946ef), (looks.ICON_ARCHIVE, "common.archive", 0x8b5cf6)] {
+        of.push(row_of(Lay { h: 26.0, gap: 8.0, align: .Center }, [sign(icon, 15.0, if plain { d.c.accent } else { rgb }), one_of(t(d, key), 13.0, 19.5, looks.REGULAR, d.c.ink)]))
+    }
+    [col_of(Lay { w: .Pt { n: 220.0 }, gap: 2.0, pad: sides(6.0, 8.0), radius: 8.0, bg: .Some(d.c.surface) }, of)]
+}
+fn group_sample(d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let compact = dense(d)
+    let look = read_text(d, "sidebarGroupStyle", "tinted")
+    let side: f32 = if compact { 22.0 } else { 26.0 }
+    let fold = row_of(Lay { w: .Pt { n: 24.0 }, h: 24.0, align: .Center, justify: .Center }, [sign(looks.ICON_CHEVRON_DOWN, 14.0, c.muted)])
+    let mark = if look == "tinted" { sign(looks.ICON_INBOX, 17.0, 0x14b8a6) } else { row_of(Lay { w: .Pt { n: side }, h: side, radius: side / 2.0, bg: .Some(0x14b8a6), align: .Center, justify: .Center }, [sign(looks.ICON_INBOX, 14.0, 0xffffff)]) }
+    let work = one_of(t(d, "workspace.groupRowsSample"), 13.0, 19.5, looks.MEDIUM, c.ink)
+    let row: Vec<Bit> = if look == "trailing" { [gap(8.0), mark, gap(8.0), work, fold, gap(2.0)] } else { [gap(2.0), fold, gap(4.0), mark, gap(8.0), work, gap(8.0)] }
+    let all = row_of(Lay { h: if compact { 32.0 } else { 48.0 }, gap: 8.0, pad: sides(0.0, 8.0), align: .Center }, [row_of(Lay { w: .Pt { n: side }, h: 17.0, justify: .Center }, [sign(looks.ICON_INBOX, 17.0, c.ink)]), one_of(t(d, "sidebar.allInboxes"), 13.0, 17.55, looks.MEDIUM, c.ink)])
+    let of: Vec<Bit> = [all, row_of(Lay { h: if compact { 33.5 } else { 48.0 }, align: .Center }, row)]
+    for (mail, rgb) in [(STUDIO_MAIL, 0x8b5cf6u32), (ROWAN_MAIL, 0x64748b)] { of.push(person_row(d, Person { name: mail.clone(), mail: "", rgb }, compact)) }
+    [col_of(Lay { w: .Pt { n: 320.0 }, pad: same(8.0), radius: 8.0, bg: .Some(c.surface) }, of)]
+}
+fn backup_sample(d: frame.Desk) -> Vec<Bit> {
+    let at = read_text(d, "sidebarBackupStatusLocation", "avatar")
+    let of: Vec<Bit> = []
+    for (mail, rgb, warn) in [(STUDIO_MAIL, 0x8b5cf6u32, false), (ROWAN_MAIL, 0x64748b, true)] { of.push(person_row(d, Person { name: mail.clone(), mail: "", rgb, badge: at.clone(), warn }, dense(d))) }
+    [col_of(Lay { w: .Pt { n: 320.0 }, pad: same(8.0), radius: 8.0, bg: .Some(d.c.surface) }, of)]
+}
+fn marks_sample(d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let (tint, bar, side) = (read_bool(d, "accountRowMarks.tint", false), read_bool(d, "accountRowMarks.bar", false), read_bool(d, "accountRowMarks.sidebar", false))
+    let left: Vec<Bit> = []
+    let right: Vec<Bit> = []
+    for (name, rgb, from, key, first) in [(STUDIO, 0x7160b6u32, NELL, "settings.preview.subject", true), (ROWAN, 0x2f8f6b, PRIYA, "preview.row4.subject", false)] {
+        let person = person_row(d, Person { name: name.clone(), mail: "", rgb }, false)
+        left.push(if side && first { col_of(Lay { radius: 8.0, edge: .Some(c.ring) }, [person]) } else { person })
+        left.push(gap(4.0))
+        let row: Vec<Bit> = [Bit.Dot { w: 3.0, h: 34.0, rgb: if bar { rgb } else if tint { looks.mix(c.bg, rgb, 8) } else { c.bg }, radius: 0.0 }, gap(1.0), hug(from, 12.0, 18.0, looks.SEMIBOLD, c.ink), one_of(t(d, key), 12.0, 18.0, looks.REGULAR, c.muted)]
+        if side && first { row.push(sign(looks.ICON_MOUSE_POINTER_2, 15.0, c.muted)) }
+        right.push(row_of(Lay { h: 34.0, gap: 4.0, align: .Center, pad: Around { right: 10.0 }, bg: if tint { .Some(looks.mix(c.bg, rgb, if d.dark() { 10 } else { 8 })) } else { .None } }, row))
+        right.push(Bit.Rule { rgb: c.line })
+    }
+    [row_of(Lay { gap: 8.0, h: 102.0 }, [col_of(Lay { w: .Pt { n: 190.23 } }, left), col_of(Lay { radius: 6.0, clip: true }, right)])]
+}
+
+// ---- Reading ----
+
+fn thread_row(move of: Vec<Bit>, ground: Option<u32>) -> Bit { row_of(Lay { h: 34.0, gap: 8.0, pad: sides(0.0, 10.0), align: .Center, bg: ground }, of) }
+fn thread_sample(d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let mode = read_text(d, "threadMode", "grouped")
+    let subject = t(d, "settings.preview.subject")
+    let out: Vec<Bit> = []
+    if mode != "flat" {
+        let top: Vec<Bit> = []
+        if mode == "expandable" { top.push(sign(looks.ICON_CHEVRON_DOWN, 14.0, c.ink)) }
+        top.push(hug("Nell, Rowan", 12.0, 18.0, looks.SEMIBOLD, c.ink)); top.push(one_of(subject, 12.0, 18.0, looks.REGULAR, c.muted))
+        top.push(row_of(Lay { w: .Hug, pad: sides(0.0, 5.0), radius: 4.0, bg: .Some(c.hover) }, [hug("3", 12.0, 18.0, looks.REGULAR, c.ink)]))
+        out.push(thread_row(top, .Some(c.surface))); out.push(Bit.Rule { rgb: c.line })
+    }
+    if mode == "grouped" { out.push(thread_row([hug("Priya", 12.0, 18.0, looks.SEMIBOLD, c.ink), one_of(t(d, "preview.row4.subject"), 12.0, 18.0, looks.REGULAR, c.muted)], .None)); return out }
+    let inside: Vec<Bit> = []
+    for (i, name) in [(0u64, "Nell"), (1u64, "Rowan"), (2u64, "Nell")] {
+        inside.push(thread_row([sign(looks.ICON_CLOUD, 13.0, c.server), hug(name, 12.0, 18.0, looks.SEMIBOLD, c.ink), one_of(subject, 12.0, 18.0, looks.REGULAR, c.muted)], .None))
+        if i < 2 { inside.push(Bit.Rule { rgb: c.line }) }
+    }
+    out.push(col_of(Lay { pad: Around { left: if mode == "expandable" { 20.0 } else { 0.0 } } }, inside))
+    out
+}
+fn reply_sample(d: frame.Desk, from: str, at: i64, key: str, move more: Vec<Bit>) -> Bit {
+    let of: Vec<Bit> = [row_of(Lay { gap: 8.0 }, [one_of(from, 12.0, 18.0, looks.SEMIBOLD, d.c.ink), hug(sample_time(d, at), 12.0, 18.0, looks.REGULAR_TAB, d.c.muted)]), gap(4.0), words_of(t(d, key), 12.0, 18.0, d.c.ink)]
+    for b in more { of.push(b.clone()) }
+    col_of(Lay { pad: sides(9.0, 12.0) }, of)
+}
+fn order_sample(d: frame.Desk) -> Vec<Bit> {
+    let (a, b) = (reply_sample(d, "Nell", SAMPLE_MORNING, "settings.preview.question", []), reply_sample(d, "Rowan", SAMPLE_DAY, "settings.preview.answer", []))
+    let between = Bit.Rule { rgb: d.c.line }
+    if read_text(d, "threadSortOrder", "oldest-first") == "newest-first" { [b, between, a] } else { [a, between, b] }
+}
+fn signed(d: frame.Desk, how: str, first: bool) -> Vec<Bit> {
+    let quiet = d.c.muted
+    if how == "always-show" || (how == "smart" && first) { [gap(8.0), words_of(NELL, 11.0, 16.5, quiet), words_of(STUDIO, 11.0, 16.5, quiet)] } else if how == "always-hide" { [] } else { [gap(8.0), row_of(Lay { gap: 2.0 }, [hug("▸", 11.0, 16.5, looks.REGULAR, quiet), hug(t(d, "util.iframeQuoteFolding.showSignature"), 11.0, 16.5, looks.REGULAR, quiet)])] }
+}
+fn signature_sample(d: frame.Desk) -> Vec<Bit> {
+    let how = read_text(d, "signatureDisplay", "smart")
+    [reply_sample(d, NELL, SAMPLE_MORNING, "settings.preview.question", signed(d, how, true)), Bit.Rule { rgb: d.c.line }, reply_sample(d, NELL, SAMPLE_DAY, "settings.preview.followup", signed(d, how, false))]
+}
+fn highlight_sample(d: frame.Desk) -> Vec<Bit> {
+    let hover = read_text(d, "emailRowHighlight", "hover") == "hover"
+    mail_rows(d, [Mail { from: NELL.clone(), subject: t(d, "settings.preview.openMessage"), lit: .Some(if hover { d.c.tint } else { d.c.picked }) }, Mail { from: PRIYA.clone(), subject: t(d, "settings.preview.pointerHere"), lit: if hover { .Some(d.c.hover) } else { .None } }], false, 2, false, false)
+}
+fn action_sample(d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let how = read_text(d, "actionButtonDisplay", "icon-label")
+    let of: Vec<Bit> = []
+    for (icon, key, first) in [(looks.ICON_REPLY, "emailActionBar.reply", true), (looks.ICON_ARCHIVE, "common.archive", false)] {
+        let ink = if first { c.accent } else { c.muted }
+        let inside: Vec<Bit> = []
+        if how != "text-only" { inside.push(sign(icon, 15.0, ink)) }
+        if how != "icon-only" { inside.push(hug(t(d, key), 12.0, 16.8, looks.REGULAR, ink)) }
+        of.push(row_of(Lay { w: .Hug, h: 32.0, gap: 6.0, pad: sides(0.0, 9.0), radius: 6.0, align: .Center, bg: if first { .Some(c.tint) } else { .None } }, inside))
+    }
+    [row_of(Lay { gap: 6.0, pad: same(8.0), bg: .Some(c.surface), align: .Center }, of)]
+}
+fn date_sample(d: frame.Desk, shown: str) -> Vec<Bit> {
+    [row_of(Lay { gap: 12.0, pad: sides(10.0, 12.0), align: .Center }, [one_of(NELL, 12.0, 18.0, looks.REGULAR, d.c.muted), hug(shown, 12.0, 18.0, looks.SEMIBOLD_TAB, d.c.ink)])]
+}
+fn email_theme_sample(d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let how = read_text(d, "emailViewerTheme", "system")
+    let dark = how == "dark" || (how == "system" && d.dark())
+    let lit = looks.colors(d.look.palette, true)
+    let (ground, ink): (u32, u32) = if dark { (lit.bg, lit.ink) } else { (0xffffff, 0x333333) }
+    [
+        row_of(Lay { gap: 12.0, pad: sides(8.0, 12.0), bg: .Some(c.surface) }, [one_of(NELL, 12.0, 18.0, looks.SEMIBOLD, c.ink), hug(sample_time(d, SAMPLE_DAY), 12.0, 18.0, looks.REGULAR, c.muted)]), Bit.Rule { rgb: c.line }
+        col_of(Lay { pad: same(12.0), bg: .Some(ground) }, [words_of2(t(d, "settings.preview.subject"), ink), gap(5.0), words_of(t(d, "settings.preview.question"), 12.0, 18.0, ink)])
+    ]
+}

@@ -1,0 +1,444 @@
+/// A connection that breaks before, during and after every call that changes mail.
+namespace maillist
+
+const KEYS: str = "{\"status\":\"granted\",\"credentials\":{\"a\":\"{\\\"id\\\":\\\"a\\\"}\",\"b\":\"{\\\"id\\\":\\\"b\\\"}\"}}"
+fn mail(uid: u64) -> Target { Target { key: frame.Key { account: "a", mailbox: "INBOX", uid }, id: "<$uid@example.com>" } }
+fn deeds() -> Deeds { let d = Deeds {}; let _ = d.emails.insert("a", "ona@example.com"); d }
+/// The calls waiting to go out, by method; they are gone after.
+fn Deeds.sent(mut d: Deeds) -> Vec<Call> { std.mem.replace(mut d.calls, []) }
+fn names(calls: [Call]) -> str { let out: Vec<str> = []; for c in calls { out.push(c.method.name()) }; std.text.join(out, " ") }
+fn tag_of(calls: [Call], method: str) -> str { for c in calls { if c.method.name() == method { return c.tag.clone() } }; "" }
+fn params_of(calls: [Call], method: str) -> str { for c in calls { if c.method.name() == method { return c.params.clone() } }; "" }
+fn told(mut d: Deeds) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in move std.mem.replace(mut d.news, []) {
+        match n {
+            .Failed { key, .. } => out.push("failed $key"), .Later { key, .. } => out.push("later $key"), .Doubt { count } => out.push("doubt $count")
+            .Undo => out.push(if d.undo is .Some(u) { "undo ${u.key} ${u.count}" } else { "no undo" })
+            .Folder { mailbox, .. } => out.push("read $mailbox"), .Stored { count } => out.push("stored $count")
+            .Vault { .. } => out.push("vault"), .Tags => out.push("tags"), .Snoozes => out.push("snoozes"), .Changed => ()
+        }
+    }
+    out
+}
+fn lost() -> Result<str, client.CallError> { .Err(.Lost) }
+fn away() -> Result<str, client.CallError> { .Err(.Unavailable { why: .Closed }) }
+fn no(why: str) -> Result<str, client.CallError> { .Err(.Refused { code: 1, message: why.clone() }) }
+
+/// A move up to the moment it goes to the mail server; returns the tag of that call.
+fn moving(mut d: Deeds, uids: [u64]) -> str {
+    let _ = d.start(.Move { to: "Old" }, [mail(u) for u in uids])
+    let first = d.sent()
+    assert names(first) == "op_journal_queue"
+    d.hear(tag_of(first, "op_journal_queue"), .Ok("7"))
+    assert names(d.sent()) == "credentials.get"
+    d.hear("keys", .Ok(KEYS))
+    let out = d.sent()
+    assert names(out) == "imap_move_emails"
+    out[0].tag.clone()
+}
+
+test "a flag is painted, kept in the vault and the journal, sent, and taken out of the journal" {
+    let d = deeds()
+    assert d.start(.Flag { flag: SEEN, on: true }, [mail(1)]) == 1
+    assert d.flag("a:INBOX:1", SEEN, false)
+    let first = d.sent()
+    assert names(first) == "vault_apply_flags op_journal_queue"
+    assert params_of(first, "op_journal_queue") == "{\"entry\":{\"id\":0,\"op\":\"flag\",\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uids\":[1],\"arg\":{\"flags\":[\"\\\\Seen\"],\"action\":\"add\"},\"at\":0}}"
+    assert told(mut d) == ["undo undo.markedRead 1"]
+    d.hear(tag_of(first, "op_journal_queue"), .Ok("7"))
+    let _ = d.sent()
+    d.hear("keys", .Ok(KEYS))
+    let out = d.sent()
+    assert names(out) == "imap_set_flags"
+    d.hear(out[0].tag, .Ok("{\"success\":true}"))
+    assert params_of(d.sent(), "op_journal_clear").contains("\"id\":7")
+    assert d.jobs.is_empty() && d.flag("a:INBOX:1", SEEN, false)
+}
+test "a flag whose answer is lost stays owed, goes out again with the connection, and is not told twice" {
+    let d = deeds()
+    let _ = d.start(.Flag { flag: STAR, on: true }, [mail(1), mail(2)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), .Ok("7"))
+    d.hear("keys", .Ok(KEYS))
+    let tag = tag_of(d.sent(), "imap_set_flags_batch")
+    let _ = told(mut d)
+    d.hear(tag, lost())
+    assert told(mut d) == ["later svc.messageMutations.flagNotYet"]
+    assert d.sent().is_empty() && d.open()
+    d.fresh()
+    d.hear("journal", .Ok("[{\"id\":7,\"op\":\"flag\",\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uids\":[1,2],\"arg\":{\"flags\":[\"\\\\Flagged\"],\"action\":\"add\"}}]"))
+    let again = d.sent()
+    assert names(again) == "op_journal_read delete_queue.list imap_set_flags_batch"
+    d.hear(tag_of(again, "imap_set_flags_batch"), .Ok("{\"success\":true,\"done\":[1],\"skipped\":[]}"))
+    assert told(mut d) == []
+    assert params_of(d.sent(), "op_journal_clear").contains("\"uids\":[1]")
+    assert d.jobs.len() == 1 && d.jobs[0].mails.len() == 1
+}
+test "a flag that never got anywhere is taken back" {
+    let d = deeds()
+    let _ = d.start(.Flag { flag: SEEN, on: true }, [mail(1)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), away())
+    assert !d.flag("a:INBOX:1", SEEN, false) && d.jobs.is_empty()
+    assert told(mut d) == ["no undo", "no undo", "failed svc.messageMutations.couldChangeFlagServer"]
+}
+test "a newer wish for a flag ends the one still owed" {
+    let d = deeds()
+    let _ = d.start(.Flag { flag: SEEN, on: true }, [mail(1)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), .Ok("7"))
+    d.hear("keys", .Ok(KEYS))
+    d.hear(tag_of(d.sent(), "imap_set_flags"), lost())
+    let _ = d.start(.Flag { flag: SEEN, on: false }, [mail(1)])
+    let calls = d.sent()
+    assert params_of(calls, "op_journal_clear").contains("\"id\":7")
+    assert d.jobs.len() == 1 && !d.flag("a:INBOX:1", SEEN, true)
+}
+test "a change and its undo go out in the order asked" {
+    let d = deeds()
+    let _ = d.start(.Flag { flag: SEEN, on: true }, [mail(1)])
+    assert d.take_back()
+    let first = d.sent()
+    assert names(first) == "vault_apply_flags op_journal_queue"
+    d.hear(tag_of(first, "op_journal_queue"), .Ok("7"))
+    let second = d.sent()
+    assert params_of(second, "op_journal_queue").contains("remove")
+    d.hear(tag_of(second, "op_journal_queue"), .Ok("8"))
+    d.hear("keys", .Ok(KEYS))
+    let out = d.sent()
+    assert names(out) == "imap_set_flags" && out[0].params.contains("\"add\"")
+    d.hear(out[0].tag, .Ok("{}"))
+    assert params_of(d.sent(), "imap_set_flags").contains("remove")
+}
+test "moved mail leaves when the server has moved it, and can be moved back" {
+    let d = deeds()
+    let tag = moving(mut d, [1, 2])
+    assert !d.hides("a:INBOX:1") && d.busy("a:INBOX:1")
+    // A second move of the same mail is not taken.
+    assert d.start(.Move { to: "Else" }, [mail(1)]) == 0
+    d.hear(tag, .Ok("{\"success\":true,\"newUids\":[11,12],\"missing\":[],\"found\":[]}"))
+    assert d.hides("a:INBOX:1") && d.hides("a:INBOX:2")
+    assert told(mut d) == ["undo undo.moved 2"]
+    assert names(d.sent()) == "op_journal_clear"
+    assert d.take_back()
+    let back = d.sent()
+    assert params_of(back, "op_journal_queue").contains("\"mailbox\":\"Old\",\"uids\":[11,12]")
+}
+test "a move before the connection is not done and says so" {
+    let d = deeds()
+    let _ = d.start(.Move { to: "Old" }, [mail(1)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), away())
+    assert told(mut d) == ["failed list.moveFailed"]
+    assert !d.busy("a:INBOX:1") && d.jobs.is_empty() && d.sent().is_empty()
+}
+test "a move whose journal answer is lost is never done later" {
+    let d = deeds()
+    let _ = d.start(.Move { to: "Old" }, [mail(1)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), lost())
+    assert told(mut d) == ["failed list.moveFailed"]
+    d.fresh()
+    d.hear("journal", .Ok("[{\"id\":9,\"op\":\"move\",\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uids\":[1],\"arg\":{\"target\":\"Old\"}}]"))
+    let calls = d.sent()
+    assert names(calls) == "op_journal_read delete_queue.list op_journal_clear"
+    assert params_of(calls, "op_journal_clear").contains("\"id\":9")
+}
+test "a move whose answer is lost is unknown until the server is asked" {
+    for error in [client.CallError.Lost, .TimedOut { secs: 30 }, .Refused { code: 1, message: "connection lost" }] {
+        for still_there in [true, false] {
+            let d = deeds()
+            let tag = moving(mut d, [1])
+            d.hear(tag, .Err(error.clone()))
+            assert told(mut d) == ["doubt 1"]
+            assert d.doubts("a:INBOX:1") && !d.hides("a:INBOX:1")
+            d.fresh()
+            d.hear("journal", .Ok("[{\"id\":7,\"op\":\"move\",\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uids\":[1],\"arg\":{\"target\":\"Old\"}}]"))
+            let calls = d.sent()
+            // Asked, never sent again.
+            assert !names(calls).contains("imap_move_emails") && names(calls).contains("imap_fetch_headers_by_uids")
+            d.hear(tag_of(calls, "imap_fetch_headers_by_uids"), .Ok(if still_there { "{\"emails\":[{\"uid\":1}]}" } else { "{\"emails\":[]}" }))
+            assert !d.doubts("a:INBOX:1") && d.hides("a:INBOX:1") == !still_there
+            assert told(mut d) == [if still_there { "failed list.moveFailed" } else { "undo undo.moved 1" }]
+            assert names(d.sent()) == "op_journal_clear" && d.jobs.is_empty()
+        }
+    }
+}
+test "a move the server refuses leaves the mail and the journal" {
+    let d = deeds()
+    let tag = moving(mut d, [1])
+    d.hear(tag, no("no such folder"))
+    assert told(mut d) == ["failed list.moveFailed"] && names(d.sent()) == "op_journal_clear" && !d.busy("a:INBOX:1")
+}
+test "an undo without a number finds the mail first, and can be pressed again when it fails" {
+    let d = deeds()
+    let tag = moving(mut d, [1])
+    d.hear(tag, .Ok("{\"newUids\":null,\"missing\":[]}"))
+    let _ = (told(mut d), d.sent())
+    assert d.take_back()
+    d.hear("keys", .Ok(KEYS))
+    let find = d.sent()
+    assert names(find).contains("imap_find_message_id") && told(mut d) == ["no undo"]
+    d.hear(tag_of(find, "imap_find_message_id"), lost())
+    assert told(mut d) == ["undo undo.moved 1", "failed undo.failed"]
+    assert d.take_back()
+    d.hear("keys", .Ok(KEYS))
+    d.hear(tag_of(d.sent(), "imap_find_message_id"), .Ok("{\"found\":[{\"mailbox\":\"Old\",\"uid\":31}],\"complete\":true}"))
+    assert params_of(d.sent(), "op_journal_queue").contains("\"uids\":[31]")
+}
+test "a delete hides the mail at once, and only the answer offers the undo" {
+    let d = deeds()
+    assert d.start(.Delete, [mail(1), mail(2)]) == 2
+    assert d.hides("a:INBOX:1") && told(mut d) == []
+    assert d.start(.Delete, [mail(1)]) == 0
+    let out = d.sent()
+    assert names(out) == "delete_queue.submit"
+    d.hear(out[0].tag, .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":1,\"trash\":\"Trash\",\"trashUid\":51,\"binId\":\"x\"}],\"queued\":[2],\"refused\":[],\"dropped\":[]}"))
+    assert told(mut d) == ["undo undo.deleted 1"] && d.hides("a:INBOX:2")
+    d.landed("{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"landed\":[{\"kind\":\"deleted\",\"uid\":2,\"trash\":\"Trash\",\"trashUid\":52}]}")
+    assert told(mut d) == ["undo undo.deleted 2"] && d.jobs.is_empty()
+    assert d.take_back() && !d.hides("a:INBOX:1")
+    let back = d.sent()
+    assert names(back) == "messages.restore" && back[0].params.contains("\"trashUid\":51")
+    d.hear(back[0].tag, .Ok("{\"restored\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":1,\"newUid\":61},{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":2,\"newUid\":62}],\"failed\":[]}"))
+    assert told(mut d) == ["no undo", "read INBOX", "read INBOX"] && d.hides("a:INBOX:1")
+}
+test "a delete that never got to the daemon comes back" {
+    let d = deeds()
+    let _ = d.start(.Delete, [mail(1)])
+    d.hear(d.sent()[0].tag.clone(), away())
+    assert !d.hides("a:INBOX:1") && told(mut d) == ["failed list.deleteFailed"] && d.jobs.is_empty()
+}
+test "a delete whose answer is lost shows the mail until the daemon or the server says what is true" {
+    for error in [client.CallError.Lost, .TimedOut { secs: 30 }] {
+        for how in ["owed", "held", "gone"] {
+            let d = deeds()
+            let _ = d.start(.Delete, [mail(1)])
+            d.hear(d.sent()[0].tag.clone(), .Err(error.clone()))
+            assert !d.hides("a:INBOX:1") && d.doubts("a:INBOX:1") && told(mut d) == ["doubt 1"]
+            d.fresh()
+            d.hear("journal", .Ok("[]"))
+            d.hear("queue", .Ok(if how == "owed" { "[{\"id\":3,\"op\":\"delete\",\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uids\":[1],\"arg\":{}}]" } else { "[]" }))
+            if how == "owed" {
+                assert d.hides("a:INBOX:1") && !names(d.sent()).contains("submit") && told(mut d) == []
+                continue
+            }
+            d.hear("keys", .Ok(KEYS))
+            let calls = d.sent()
+            assert !names(calls).contains("submit")
+            d.hear(tag_of(calls, "imap_fetch_headers_by_uids"), .Ok(if how == "held" { "{\"emails\":[{\"uid\":1}]}" } else { "{\"emails\":[]}" }))
+            assert d.hides("a:INBOX:1") == (how == "gone") && !d.doubts("a:INBOX:1")
+            assert told(mut d) == [if how == "held" { "failed list.deleteFailed" } else { "undo undo.deletedKept 1" }]
+            if how == "gone" {
+                assert d.take_back()
+                let look = d.sent()
+                assert names(look) == "deleted.list"
+                d.hear(look[0].tag, .Ok("[{\"id\":\"q\",\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":1}]"))
+                assert params_of(d.sent(), "deleted.recover") == "{\"ids\":[\"q\"],\"target\":\"server\"}"
+            }
+        }
+    }
+}
+test "a delete the daemon drops comes back, one it still tries stays away and says why" {
+    let d = deeds()
+    let _ = d.start(.Delete, [mail(1), mail(2)])
+    d.hear(d.sent()[0].tag.clone(), .Ok("{\"landed\":[],\"queued\":[2],\"refused\":[{\"uid\":2,\"reason\":\"E_BIN_CAPTURE:fetch: x\"}],\"dropped\":[{\"uid\":1,\"reason\":\"errors.bulkIdentityChanged\"}]}"))
+    assert !d.hides("a:INBOX:1") && d.hides("a:INBOX:2")
+    assert told(mut d) == ["failed list.deleteFailed", "later list.deleteNotYet_fetch"]
+}
+test "an undo of a delete that gets lost is offered again and sends nothing by itself" {
+    let d = deeds()
+    let _ = d.start(.Delete, [mail(1)])
+    d.hear(d.sent()[0].tag.clone(), .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":1,\"trash\":\"Trash\",\"trashUid\":51}]}"))
+    let _ = told(mut d)
+    assert d.take_back() && !d.take_back()
+    let back = d.sent()[0].tag.clone()
+    let _ = told(mut d)
+    d.hear(back, lost())
+    assert d.hides("a:INBOX:1") && d.sent().is_empty()
+    assert told(mut d) == ["read INBOX", "undo undo.deleted 1", "failed undo.failed"]
+    assert d.take_back() && names(d.sent()) == "messages.restore"
+}
+test "two folders of one deed are one undo, and a newer deed keeps the undo" {
+    let d = deeds()
+    let other = Target { key: frame.Key { account: "b", mailbox: "INBOX", uid: 1 }, id: "<b@example.com>" }
+    let _ = d.start(.Delete, [mail(1), move other])
+    let out = d.sent()
+    assert names(out) == "delete_queue.submit delete_queue.submit"
+    d.hear(out[0].tag, .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":1,\"trash\":\"Trash\",\"trashUid\":5}]}"))
+    let _ = told(mut d)
+    d.hear(out[1].tag, .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":1,\"trash\":\"Trash\",\"trashUid\":6}]}"))
+    assert told(mut d) == ["undo undo.deleted 2"]
+    let _ = d.start(.Delete, [mail(3)])
+    let late = d.sent()[0].tag.clone()
+    let _ = d.start(.Flag { flag: STAR, on: true }, [mail(4)])
+    let _ = told(mut d)
+    d.hear(late, .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":3,\"trash\":\"Trash\",\"trashUid\":7}]}"))
+    assert told(mut d) == [] && d.undo is .Some(_)
+}
+fn entry(id: u64, op: str, uid: u64, arg: str) -> str { "{\"id\":$id,\"op\":\"$op\",\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uids\":[$uid],\"arg\":$arg}" }
+test "work of an earlier start: flags are sent, moves only when the mail is still there, snoozes are dropped" {
+    let d = deeds()
+    d.fresh()
+    let _ = d.sent()
+    let all = "[${entry(1, "flag", 1, "{\"flags\":[\"\\\\Seen\"],\"action\":\"add\"}")},${entry(2, "move", 2, "{\"target\":\"Old\"}")},${entry(3, "move", 3, "{\"target\":\"Snoozed\",\"until\":5}")},${entry(4, "delete", 4, "{}")}]"
+    d.hear("journal", .Ok(all))
+    d.hear("keys", .Ok(KEYS))
+    let calls = d.sent()
+    assert names(calls) == "credentials.get imap_fetch_headers_by_uids imap_fetch_headers_by_uids imap_set_flags"
+    d.hear(calls[1].tag, .Ok("{\"emails\":[{\"uid\":2}]}"))
+    d.hear(calls[2].tag, .Ok("{\"emails\":[{\"uid\":3}]}"))
+    d.hear(calls[3].tag, .Ok("{}"))
+    let next = d.sent()
+    assert params_of(next, "imap_move_emails").contains("\"uids\":[2]")
+    assert !names(next).contains("imap_move_emails imap_move_emails")
+}
+test "nothing is sent from the journal while only reading" {
+    let d = deeds()
+    d.read_only = true
+    d.fresh()
+    d.tick()
+    assert d.sent().is_empty()
+}
+test "a snooze moves, writes its row, and a lost answer writes no second one" {
+    let d = deeds()
+    let _ = d.start(.Snooze { until: 99 }, [mail(1)])
+    d.hear("keys", .Ok(KEYS))
+    d.hear(tag_of(d.sent(), "snooze.ensure_folder"), .Ok("\"Snoozed\""))
+    d.hear(tag_of(d.sent(), "op_journal_queue"), .Ok("7"))
+    d.hear(tag_of(d.sent(), "imap_move_emails"), .Ok("{\"newUids\":[21],\"missing\":[]}"))
+    let row = d.sent()
+    assert params_of(row, "snooze.create").contains("\"uid\":21,\"messageId\":\"<1@example.com>\",\"wakeAt\":99")
+    d.hear(tag_of(row, "snooze.create"), lost())
+    d.fresh()
+    d.hear("journal", .Ok("[]"))
+    let calls = d.sent()
+    assert !names(calls).contains("snooze.create")
+    d.hear(tag_of(calls, "snooze.list"), .Ok("[{\"id\":\"r\",\"state\":\"snoozed\",\"accountId\":\"a\",\"messageId\":\"<1@example.com>\"}]"))
+    assert d.jobs.is_empty() && d.undo is .Some(_)
+    assert d.take_back() && params_of(d.sent(), "snooze.cancel") == "{\"id\":\"r\"}"
+}
+test "a snooze without a row goes back where it was" {
+    let d = deeds()
+    let _ = d.start(.Snooze { until: 99 }, [mail(1)])
+    d.hear("keys", .Ok(KEYS))
+    d.hear(tag_of(d.sent(), "snooze.ensure_folder"), .Ok("\"Snoozed\""))
+    d.hear(tag_of(d.sent(), "op_journal_queue"), .Ok("7"))
+    d.hear(tag_of(d.sent(), "imap_move_emails"), .Ok("{\"newUids\":[21],\"missing\":[]}"))
+    d.hear(tag_of(d.sent(), "snooze.create"), no("full"))
+    assert params_of(d.sent(), "op_journal_queue").contains("\"mailbox\":\"Snoozed\",\"uids\":[21],\"arg\":{\"target\":\"INBOX\"}")
+}
+test "an account the keychain doesn't give changes nothing" {
+    let d = deeds()
+    let _ = d.start(.Move { to: "Old" }, [mail(1)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), .Ok("7"))
+    d.hear("keys", .Ok("{\"status\":\"denied\"}"))
+    assert told(mut d) == ["failed list.moveFailed"] && names(d.sent()).contains("op_journal_clear") && d.jobs.is_empty()
+}
+test "a copy for the vault is asked again, tags and vault copies are read again" {
+    let d = deeds()
+    let _ = d.start(.Store, [mail(1)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), .Ok("7"))
+    d.hear("keys", .Ok(KEYS))
+    d.hear(tag_of(d.sent(), "archive_emails"), lost())
+    d.tick()
+    d.hear("keys", .Ok(KEYS))
+    d.hear(tag_of(d.sent(), "archive_emails"), .Ok("{\"completed\":1,\"errors\":0}"))
+    let said = told(mut d)
+    assert said.contains("stored 1") && said.contains("vault") && d.jobs.is_empty()
+    let _ = d.start(.Tag { id: "t", on: true }, [mail(1)])
+    assert d.tags("a:INBOX:1", ["x"]) == ["x", "t"]
+    d.hear(tag_of(d.sent(), "tags.assign"), lost())
+    assert d.tags("a:INBOX:1", ["x"]) == ["x"] && told(mut d) == ["failed selection.tagFailed", "tags"]
+}
+test "waking by an undo, and mail out of the bin: without an answer the undo stays, and nothing goes out by itself" {
+    for (back, call) in [(Back.Wake { rows: ["r1"] }, "snooze.cancel"), (Back.Deleted { mail: mail(1), landed: Landed { kind: "deleted", uid: 1, trash: .None, trash_uid: .None, bin: .Some("b1") } }, "deleted.recover")] {
+        for why in [lost(), away()] {
+            let d = deeds()
+            d.undo = .Some(Undo { group: 1, key: "undo.deleted", count: 1, can: true, backs: [back.clone()] })
+            assert d.take_back()
+            let out = d.sent()
+            assert names(out) == call
+            let _ = told(mut d)
+            d.hear(out[0].tag, why.clone())
+            assert d.sent().is_empty() && told(mut d).contains("failed undo.failed")
+            assert d.take_back() && names(d.sent()) == call
+        }
+    }
+}
+
+/// A flag up to its call to the mail server; returns that call's tag.
+fn flagging(mut d: Deeds, on: bool, entry: str) -> str {
+    let _ = d.start(.Flag { flag: STAR, on }, [mail(1)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), .Ok(entry.clone()))
+    d.hear("keys", .Ok(KEYS))
+    tag_of(d.sent(), "imap_set_flags")
+}
+test "on, off and on again over a bad line: the last one counts, and nothing older goes out after it" {
+    let d = deeds()
+    let first = flagging(mut d, true, "7")
+    let _ = d.start(.Flag { flag: STAR, on: false }, [mail(1)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), .Ok("8"))
+    let _ = told(mut d)
+    // The first is not done yet, and nobody wants it any more.
+    d.hear(first, lost())
+    let out = d.sent()
+    assert params_of(out, "op_journal_clear").contains("\"id\":7") && params_of(out, "imap_set_flags").contains("remove")
+    assert d.jobs.len() == 1 && !d.flag("a:INBOX:1", STAR, true) && told(mut d) == []
+    d.hear(tag_of(out, "imap_set_flags"), .Ok("{}"))
+    d.tick()
+    assert d.jobs.is_empty() && !names(d.sent()).contains("imap_set_flags")
+}
+test "one that is given up leaves the look and the undo of a newer one alone" {
+    let d = deeds()
+    let first = flagging(mut d, true, "7")
+    let _ = d.start(.Flag { flag: STAR, on: false }, [mail(1)])
+    let _ = told(mut d)
+    d.hear(first, .Err(.NotAllowed))
+    assert !d.flag("a:INBOX:1", STAR, true) && d.undo is .Some(_) && told(mut d) == []
+}
+test "a flag that could not be asked for offers no undo" {
+    let d = deeds()
+    let other = Target { key: frame.Key { account: "b", mailbox: "INBOX", uid: 1 }, id: "<b@example.com>" }
+    let _ = d.start(.Flag { flag: STAR, on: true }, [mail(1), move other])
+    let calls = d.sent()
+    let tags: Vec<str> = [c.tag.clone() for c in calls if c.method.name() == "op_journal_queue"]
+    d.hear(tags[0], away())
+    assert (if d.undo is .Some(u) { u.count } else { 0 }) == 1
+    d.hear(tags[1], away())
+    assert d.undo is .None && told(mut d).contains("no undo")
+}
+test "two undos at once: each answer is for its own, and the same number in another account is another mail" {
+    let d = deeds()
+    let other = Target { key: frame.Key { account: "b", mailbox: "INBOX", uid: 1 }, id: "<b@example.com>" }
+    let tags: Vec<str> = []
+    for t in [mail(1), move other] {
+        let n: u64 = if t.key.account == "a" { 5 } else { 6 }
+        let _ = d.start(.Delete, [t.clone()])
+        d.hear(tag_of(d.sent(), "delete_queue.submit"), .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":1,\"trash\":\"Trash\",\"trashUid\":$n}]}"))
+        assert d.take_back()
+        tags.push(tag_of(d.sent(), "messages.restore"))
+    }
+    d.hear(tags[0], lost())
+    assert d.hides("a:INBOX:1") && !d.hides("b:INBOX:1")
+    d.hear(tags[1], .Ok("{\"restored\":[{\"accountId\":\"b\",\"mailbox\":\"INBOX\",\"uid\":1,\"newUid\":1}]}"))
+    assert !d.hides("b:INBOX:1") && d.hides("a:INBOX:1")
+    // Both in one undo, and only one of them came back.
+    let e = deeds()
+    let landed = Landed { kind: "deleted", uid: 1, trash: .Some("Trash"), trash_uid: .Some(5), bin: .None }
+    e.undo = .Some(Undo { group: 1, key: "undo.deleted", count: 2, backs: [.Deleted { mail: mail(1), landed: landed.clone() }, .Deleted { mail: Target { key: frame.Key { account: "b", mailbox: "INBOX", uid: 1 } }, landed }] })
+    assert e.take_back()
+    e.hear(tag_of(e.sent(), "messages.restore"), .Ok("{\"restored\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":1,\"newUid\":1}],\"failed\":[{\"accountId\":\"b\",\"mailbox\":\"INBOX\",\"uid\":1}]}"))
+    assert !e.hides("a:INBOX:1") && e.hides("b:INBOX:1") && (if e.undo is .Some(u) { u.count } else { 0 }) == 1
+}
+test "what the journal never heard is done is told again with the next connection" {
+    let d = deeds()
+    let tag = flagging(mut d, true, "7")
+    d.hear(tag, .Ok("{}"))
+    let out = d.sent()
+    assert names(out) == "op_journal_clear"
+    d.hear(out[0].tag, lost())
+    assert d.sent().is_empty()
+    d.fresh()
+    let again = d.sent()
+    assert names(again).starts_with("op_journal_clear op_journal_read") && again[0].params.contains("\"id\":7")
+    d.hear(again[0].tag, .Ok("null"))
+    d.fresh()
+    assert !names(d.sent()).contains("op_journal_clear")
+}

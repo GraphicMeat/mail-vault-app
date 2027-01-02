@@ -1,0 +1,257 @@
+/// Devices, and the pages of Privacy: security, tracking, encryption.
+namespace settings
+
+/// A card of the Devices page: what it does, then its buttons.
+fn device_card(d: frame.Desk, key: str, title: str, about: str, move of: Vec<Btn>) -> Card {
+    let more: Vec<Bit> = []
+    for b in of { more.push(push(b.clone())) }
+    Card { title: t(d, title), intro: t(d, about), after: 8.0, more: [row_of(Lay { gap: 8.0, wrap: true }, more)], also: title.clone(), ..card(key) }
+}
+fn devices_page(d: frame.Desk) -> Page {
+    let none = d.accounts.is_empty()
+    Page { cards: [
+        device_card(d, "mobile", "settings.phoneSetup.title", "settings.phoneSetup.description", [Btn { disabled: none, ..btn("qr.app", t(d, "settings.phoneSetup.show")) }]),
+        device_card(d, "copy", "settings.copySettings.title", "settings.copySettings.description", [Btn { disabled: none, ..btn("qr.show", t(d, "settings.copySettings.show")) }, Btn { disabled: none, ..btn("qr.scan", t(d, "settings.copySettings.scan")) }]),
+        device_card(d, "move", "settings.transfer.title", "settings.transfer.description", [Btn { disabled: none, ..btn("transfer.export", t(d, "settings.transfer.export")) }, btn("transfer.import", t(d, "settings.transfer.import"))]),
+    ] }
+}
+
+// ---- Security ----
+
+/// Every mark a mail can have: its icon, how grave it is, its title, what it means, and a count the words need.
+/// `shot` is the picture of it, told with the first mark of two that share it.
+struct Mark { icon: str, grave: u8, title: str, about: str, shot: str = "", count: i64 = 0 }
+fn marks() -> Vec<Mark> {
+    [
+        Mark { icon: looks.ICON_ALERT_TRIANGLE.clone(), grave: 2, shot: "link-safety-modal", title: "alert.link.dangerousLinksDetected", about: "safety.link.dangerous.blurb" }
+        Mark { icon: looks.ICON_ALERT_TRIANGLE.clone(), grave: 1, title: "alert.link.suspiciousLinksDetected", about: "safety.link.suspicious.blurb" }
+        Mark { icon: looks.ICON_SHIELD_ALERT.clone(), grave: 2, shot: "safety-sender-impersonation", title: "alert.sender.senderImpersonationDetected", about: "alert.sender.senderSDisplayNameShows" }
+        Mark { icon: looks.ICON_SHIELD_ALERT.clone(), grave: 1, title: "alert.sender.suspiciousSenderName", about: "alert.sender.senderSDisplayNameLooks" }
+        Mark { icon: looks.ICON_CORNER_UP_LEFT.clone(), grave: 1, shot: "safety-reply-to-modal", title: "alert.replyTo.domainMismatch", about: "alert.replyTo.repliesMessageWouldGoDifferent" }
+        Mark { icon: looks.ICON_EYE_OFF.clone(), grave: 0, shot: "premium-tracker-blocking", title: "alert.tracker.trackingBlocked", about: "alert.tracker.removed", count: 4 }
+        Mark { icon: looks.ICON_EYE.clone(), grave: 1, title: "alert.tracker.emailTracks", about: "alert.tracker.loaded", count: 4 }
+    ]
+}
+fn State.security_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let rows: Vec<Item> = [
+        toggle(d, "settings.security.linkSafetyScanning", "settings.security.detectSuspiciousLinksEmailsDon", "linkSafetyEnabled", true),
+        toggle(d, "settings.security.clickConfirmation", "settings.security.showWarningModalBeforeOpening", "linkSafetyClickConfirm", true),
+        toggle(d, "settings.security.askBeforeExternalContent", "settings.security.askBeforeExternalContentHint", "holdExternalContent", false),
+    ]
+    let how: Vec<Bit> = []
+    for m in marks() {
+        let (title, about) = if m.count > 0 { (d.words.tv(m.title, [("count", .Count(m.count))]), d.words.tv(m.about, [("count", .Count(m.count))])) } else { (t(d, m.title), t(d, m.about)) }
+        if how.len() > 0 { how.push(gap(12.0)) }
+        let of: Vec<Bit> = [row_of(Lay { gap: 8.0 }, [
+            col_of(Lay { w: .Hug }, [gap(2.0), sign(m.icon, 14.0, match m.grave { 2 => c.danger, 1 => c.warning, _ => c.muted })])
+            col_of(Lay { gap: 2.0 }, [strong_of(title, 14.0, 20.0, c.ink), words_of(about, 12.0, 16.5, c.muted)])
+        ])]
+        if m.shot != "" { for b in s.shot_bits(d, m.shot, title) { of.push(b.clone()) } }
+        how.push(col_of(Lay { pad: same(12.0), bg: .Some(c.surface), edge: .Some(c.line), radius: 8.0 }, of))
+    }
+    how.push(gap(12.0))
+    how.push(words_of(t(d, "settings.security.allScanningPerformedLocallyDevice"), 12.0, 16.0, c.muted))
+    Page { cards: [
+        Card { title: t(d, "settings.tab.security"), icon: looks.ICON_SHIELD.clone(), after: 20.0, gap: 20.0, ..card("security", rows) },
+        small_card(d, "how", "settings.security.howWorks", how),
+    ] }
+}
+/// A card whose heading is lighter and 20 high.
+fn small_card(d: frame.Desk, key: str, title: str, move of: Vec<Bit>) -> Card {
+    let more: Vec<Bit> = [strong_of(t(d, title), 18.0, 20.0, d.c.ink), gap(8.0)]
+    for one in of { more.push(one.clone()) }
+    Card { more, also: title.clone(), ..card(key) }
+}
+
+// ---- Tracking ----
+
+const PIXEL: str = "<img src=\"https://mailer.example.com/o/open.php?u=8f21c0&id=a91f&e=you%40yourdomain.com\"\n     width=\"1\" height=\"1\" border=\"0\"\n     style=\"display:none;height:1px;width:1px\" alt=\"\">"
+const CLEANED: str = "<span data-mv-tracker-blocked=\"Mailchimp\" title=\"…\">🛡 Tracker blocked</span>"
+
+/// The picture of a mail, always on light ground as a mail is.
+fn sample_mail(d: frame.Desk, blocked: bool) -> Bit {
+    let (ground, ink): (u32, u32) = if blocked { (0xeef2ff, 0x4338ca) } else { (0xfffbeb, 0xb45309) }
+    let last: Vec<Bit> = if blocked { [sign(looks.ICON_SHIELD_CHECK, 11.0, ink), words_of(t(d, "settings.tracking.onePixelRemovedBeforeRender"), 12.0, 16.0, ink)] } else { [Bit.Dot { w: 6.0, h: 6.0, rgb: 0xef4444, radius: 3.0 }, words_of(t(d, "settings.tracking.pixelLoadingCaption"), 12.0, 16.0, 0xdc2626)] }
+    col_of(Lay { bg: .Some(0xffffff), edge: .Some(d.c.line), radius: 8.0, clip: true }, [
+        row_of(Lay { gap: 6.0, pad: sides(6.0, 12.0), bg: .Some(ground), align: .Center }, [sign(if blocked { looks.ICON_EYE_OFF } else { looks.ICON_EYE }, 12.0, ink), strong_of(t(d, if blocked { "settings.tracking.afterBeaconRemoved" } else { "settings.tracking.beforeBeaconFiresOpen" }), 11.0, 16.5, ink)])
+        col_of(Lay { pad: same(12.0), bg: .Some(0xffffff) }, [
+            Bit.Text { text: t(d, "settings.tracking.weeklyDigest"), size: 12.0, line: 19.5, face: looks.SEMIBOLD, rgb: 0x111111, fit: .Fill }
+            words_of(t(d, "settings.tracking.newsMailerExampleCom"), 11.0, 17.875, 0x666666), gap(8.0)
+            words_of(t(d, "settings.tracking.hiThereHereWhatMissed"), 11.0, 17.875, 0x333333), gap(8.0)
+            col_of(Lay { bg: .Some(0xeef1f6), h: 24.0, radius: 4.0 }, []), gap(8.0)
+            row_of(Lay { gap: 6.0, align: .Center }, last)
+        ])
+    ])
+}
+fn code_box(d: frame.Desk, about: str, text: str) -> Bit {
+    col_of(Lay { gap: 4.0 }, [words_of(t(d, about), 12.0, 16.0, d.c.muted), col_of(Lay { pad: same(12.0), bg: .Some(d.c.surface), edge: .Some(d.c.line), radius: 8.0 }, [mono_of(text, 11.0, 16.5, d.c.ink)])])
+}
+/// What this vault has met so far: pixels, messages, and the five senders' tools seen most.
+pub fn tracker_stats(alerts: std.json.Value) -> (i64, i64, Vec<(str, u64)>) {
+    let (pixels, messages): (i64, i64) = (0, 0)
+    let tally: Vec<(str, u64)> = []
+    if alerts is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let e = alerts.get(keys.get(i)) ?? .Null
+            let n = ((e.get("count") ?? .Null).as_f64() ?? 0.0).to_i64()
+            if n == 0 { continue }
+            pixels += n; messages += 1
+            for one in strings(e.get("vendors") ?? .Null) {
+                if (tally.find_index { x => x.0 == one }) is .Some(at) { tally[at].1 += 1 } else { tally.push((one.clone(), 1)) }
+            }
+        }
+    }
+    let top: Vec<(str, u64)> = []
+    while top.len() < 5 && tally.len() > 0 {
+        let best = 0u64
+        for i in 0..tally.len() { if tally[i].1 > tally[best].1 { best = i } }
+        top.push(tally[best].clone())
+        tally = tally.filter { x => x.0 != tally[best].0 }
+    }
+    (pixels, messages, top)
+}
+fn tracking_page(d: frame.Desk, known: Option<i64> = .None) -> Page {
+    let c = d.c
+    let paid = premium(d)
+    let on = paid && read_bool(d, "trackerBlockingEnabled", false)
+    let tint = if on { c.accent } else { c.muted }
+    let control: Control = if paid { .Switch { on: read_bool(d, "trackerBlockingEnabled", false) } } else { .Locked { label: t(d, "common.premium") } }
+    let first: Vec<Bit> = [
+        row_of(Lay { gap: 16.0, id: "settings.tracking.blockTrackingPixels" }, [
+            col_of(Lay { gap: 4.0 }, [row_of(Lay { gap: 8.0, align: .Center }, [sign(looks.ICON_EYE_OFF, 16.0, c.accent), Bit.Text { text: t(d, "settings.tracking.blockTrackingPixels"), size: 14.0, line: 20.0, face: looks.SEMIBOLD, rgb: c.ink, fit: .Fill }]), row_of(Lay { w: .Pt { n: 576.0 } }, [words_of(t(d, "settings.tracking.marketingMailHidesPixel"), 12.0, 16.0, c.muted)])])
+            set(Item { id: "trackers", label: t(d, "settings.tracking.blockTrackingPixels"), control, set: if paid { "trackerBlockingEnabled" } else { "" }, form: .Bare })
+        ])
+        gap(16.0)
+        row_of(Lay { gap: 6.0, align: .Center }, [sign(if on { looks.ICON_SHIELD_CHECK } else { looks.ICON_EYE }, 13.0, tint), words_of(t(d, if on { "settings.tracking.blockingEveryMessageOpenCleared" } else { "settings.tracking.blockingOffDetectionStillRuns" }), 12.0, 16.0, tint)])
+    ]
+    let cards: Vec<Card> = [Card { more: first, ..card("block") }]
+    if !paid {
+        cards.push(Card { edge: .Some(looks.mix(c.bg, c.fill, 30)), ground: .Some(looks.mix(c.bg, c.fill, 5)), more: [
+            Bit.Text { text: t(d, "settings.tracking.trackerBlockingPremiumFeature"), size: 14.0, line: 20.0, face: looks.SEMIBOLD, rgb: c.ink, fit: .Fill }, gap(4.0)
+            words_of(t(d, "settings.tracking.detectionIsFreeBlockingIsPremium"), 12.0, 16.0, c.muted), gap(12.0), push(btn("upgrade", t(d, "common.upgrade"), .Primary))
+        ], ..card("upsell") })
+    }
+    cards.push(small_card(d, "before", "settings.tracking.beforeAfter", [row_of(Lay { gap: 12.0 }, [sample_mail(d, false), sample_mail(d, true)])]))
+    cards.push(small_card(d, "code", "settings.tracking.whatTrackingPixelLooksLike", [code_box(d, "settings.tracking.emailReceived", PIXEL), gap(8.0), code_box(d, "settings.tracking.afterMailvaultClears", CLEANED)]))
+    let leaks: Vec<Bit> = []
+    for key in ["settings.tracking.leakedOpened", "settings.tracking.leakedTime", "settings.tracking.leakedPlace", "settings.tracking.leakedDevice"] {
+        if leaks.len() > 0 { leaks.push(gap(4.0)) }
+        leaks.push(row_of(Lay { gap: 8.0, h: 19.0 }, [col_of(Lay { w: .Hug }, [gap(3.0), hug("•", 12.0, 16.0, looks.REGULAR, c.warning)]), words_of(t(d, key), 12.0, 16.0, c.muted)]))
+    }
+    cards.push(small_card(d, "leaks", "settings.tracking.whatOnePixelTellsSender", leaks))
+    let (pixels, messages, top) = tracker_stats(d.pref("trackerAlerts"))
+    let mail: Vec<Bit> = []
+    if messages > 0 {
+        mail.push(words_of("${d.words.tv("settings.tracking.pixelsFound", [("count", .Count(pixels))])} ${d.words.tv("settings.tracking.messagesOpened", [("count", .Count(messages))])}", 12.0, 16.0, c.muted))
+        let pills: Vec<Bit> = []
+        for (name, n) in top { pills.push(row_of(Lay { w: .Hug, pad: sides(4.0, 8.0), radius: 13.0, bg: .Some(c.surface), edge: .Some(c.line) }, [hug("$name · $n", 11.0, 16.5, looks.REGULAR, c.muted)])) }
+        if pills.len() > 0 { mail.push(gap(8.0)); mail.push(row_of(Lay { gap: 6.0, wrap: true }, pills)) }
+    } else { mail.push(words_of(t(d, "settings.tracking.nothingFoundYetScanIsLocal"), 12.0, 16.0, c.muted)) }
+    let faint = looks.mix(c.surface, c.muted, 60)
+    let sources: Vec<Bit> = []
+    for (id, name, licence) in [("link.ugly", "settings.tracking.uglyEmail", "MIT"), ("link.mtb", "settings.tracking.mailtrackerblocker", t(d, "settings.tracking.bsd3Clause"))] {
+        sources.push(row_of(Lay { w: .Hug, gap: 4.0, align: .Center, press: id.clone(), name: t(d, name) }, [hug(t(d, name), 11.0, 16.5, looks.REGULAR, c.muted), row_of(Lay { w: .Hug, gap: 2.2 }, [hug("·", 11.0, 16.5, looks.REGULAR, faint), hug(licence, 11.0, 16.5, looks.REGULAR, faint)]), sign(looks.ICON_EXTERNAL_LINK, 10.0, c.muted)]))
+    }
+    if known is .Some(n) { mail.push(gap(12.0)); mail.push(words_of(d.words.tv("settings.tracking.knownEndpointsBundled", [("count", .Count(n))]), 11.0, 16.5, looks.mix(c.surface, c.muted, 70))) }
+    mail.push(gap(8.0)); mail.push(row_of(Lay { gap: 12.0, wrap: true, align: .Center }, sources))
+    cards.push(small_card(d, "mail", "settings.tracking.mail", mail))
+    Page { cards }
+}
+
+// ---- Encryption ----
+
+/// A heading of 14 in a card, and the faint line for an empty list.
+fn sub(d: frame.Desk, title: str) -> Bit { strong_of(t(d, title), 14.0, 20.0, d.c.ink) }
+fn faint_line(d: frame.Desk, text: str) -> Bit { words_of(text, 12.0, 16.0, d.c.muted) }
+fn bin_row(d: frame.Desk, move lines: Vec<Bit>, id: str, name: str, off: bool) -> Bit {
+    row_of(Lay { gap: 12.0, pad: same(12.0), bg: .Some(d.c.surface), edge: .Some(d.c.line), radius: 8.0 }, [col_of(Lay {}, lines), Bit.Tap { id: id.clone(), icon: looks.ICON_TRASH_2.clone(), name: name.clone(), spot: .Sm, off }])
+}
+/// A fingerprint in fours.
+pub fn in_fours(print: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for one in letters(print) { if n > 0 && n % 4 == 0 { out.push(" ") }; out.push(one); n += 1 }
+    out
+}
+fn on_day(d: frame.Desk, seconds: f64) -> str { d.words.date(.NumericDate, words.When { at: seconds.to_i64(), offset: d.now.offset }) }
+
+fn State.keys_card(s: State, d: frame.Desk) -> Card {
+    let c = d.c
+    let more: Vec<Bit> = [faint_line(d, t(d, "pgp.intro")), gap(20.0), sub(d, "pgp.yourKeys"), gap(8.0)]
+    if s.sys.keys.len() == 0 { more.push(faint_line(d, t(d, "pgp.noKeys"))) }
+    for i in 0..s.sys.keys.len() {
+        let k = s.sys.keys.at(i) ?? .Null
+        let print = (k.get("fingerprint") ?? .Null).as_str() ?? ""
+        let lines: Vec<Bit> = []
+        for who in strings(k.get("userIds") ?? .Null) { lines.push(words_of(who, 14.0, 20.0, c.ink)) }
+        lines.push(faint_line(d, in_fours(print)))
+        lines.push(faint_line(d, d.words.tv("pgp.created", [("date", .Text(on_day(d, (k.get("created") ?? .Null).as_f64() ?? 0.0)))])))
+        if i > 0 { more.push(gap(8.0)) }
+        more.push(bin_row(d, lines, "key.remove.$print", t(d, "pgp.removeKey"), s.sys.key_busy))
+    }
+    let busy = s.sys.key_busy
+    more.push(gap(20.0))
+    more.push(row_of(Lay { gap: 24.0, pad: sides(12.0, 0.0), align: .Center, id: "pgp.keyLabel" }, [col_of(Lay {}, [gap(if d.mac { 2.0 } else { 4.0 }), sub(d, "pgp.keyLabel")]), col_of(Lay { w: .Pt { n: wider(d, 346.83, 0.46) } }, [Bit.Tall { id: "pgp.keyLabel", name: t(d, "pgp.keyLabel"), hint: t(d, "pgp.keyPlaceholder"), value: first_line(s.sys.key_text), w: wider(d, 346.83, 0.46), h: 102.0, mono: true }, gap(6.0)])]))
+    more.push(gap(20.0)); more.push(push(btn("key.file", t(d, "pgp.chooseFile"))))
+    more.push(gap(20.0))
+    more.push(row_of(Lay { gap: 24.0, pad: sides(12.0, 0.0), align: .Center, id: "pgp.passphraseLabel" }, [col_of(Lay {}, [gap(3.0), sub(d, "pgp.passphraseLabel"), gap(5.0), words_of(t(d, "pgp.passphraseHelp"), 12.0, 19.5, c.muted)]), Bit.Secret { slot: pgp_slot(), name: t(d, "pgp.passphraseLabel"), w: wider(d, 346.83, 0.46) }]))
+    more.push(gap(20.0))
+    more.push(push(Btn { busy, disabled: busy || std.text.trim(s.sys.key_text) == "", ..btn("key.import", t(d, "pgp.import"), .Primary) }))
+    if s.sys.key_error != "" { more.push(gap(20.0)); more.push(words_of(s.sys.key_error, 12.0, 16.0, c.danger)) }
+    more.push(gap(20.0)); more.push(faint_line(d, t(d, "pgp.decryptOnly")))
+    Card { title: t(d, "pgp.tab"), icon: looks.ICON_KEY_ROUND.clone(), after: 20.0, also: "pgp.tab", more, ..card("keys") }
+}
+/// What of a pasted or read key the one-line box shows.
+fn first_line(text: str) -> str { let at = std.text.find(text, "\n") ?? text.len(); text[..at].clone() }
+
+fn State.cert_list(s: State, d: frame.Desk, mut more: Vec<Bit>, list: std.json.Value, none: str, kind: str) {
+    if list.len() == 0 { more.push(faint_line(d, t(d, none))) }
+    for i in 0..list.len() {
+        let one = list.at(i) ?? .Null
+        let emails = strings(one.get("emails") ?? .Null)
+        let name = (one.get("name") ?? .Null).as_str() ?? ""
+        let until = (one.get("notAfter") ?? .Null).as_f64() ?? 0.0
+        let over = until < d.now.at.to_f64()
+        let day: str = d.words.tv(if over { "smime.expired" } else { "smime.validUntil" }, [("date", .Text(on_day(d, until)))])
+        let lines: Vec<Bit> = [
+            words_of(if name != "" { name } else if emails.len() > 0 { emails[0].clone() } else { "" }, 14.0, 20.0, d.c.ink), faint_line(d, std.text.join(emails, ", "))
+            faint_line(d, d.words.tv("smime.issuedBy", [("issuer", .Text((one.get("issuer") ?? .Null).as_str() ?? ""))])), words_of(day, 12.0, 16.0, if over { d.c.danger } else { d.c.muted })
+        ]
+        if i > 0 { more.push(gap(8.0)) }
+        more.push(bin_row(d, lines, "$kind.${(one.get("fingerprint") ?? .Null).as_str() ?? ""}", t(d, "smime.remove"), s.sys.cert_busy))
+    }
+}
+fn State.certs_card(s: State, d: frame.Desk) -> Card {
+    let (c, busy) = (d.c, s.sys.cert_busy)
+    let more: Vec<Bit> = [faint_line(d, t(d, "smime.intro")), gap(20.0), sub(d, "smime.yours"), gap(8.0)]
+    s.cert_list(d, mut more, s.sys.certs.get("identities") ?? .Null, "smime.noneYours", "cert.remove")
+    more.push(gap(20.0))
+    let choose: Vec<Bit> = [push(btn("cert.file", t(d, "smime.choose")))]
+    if s.sys.cert_name != "" { choose.push(words_of(s.sys.cert_name, 12.0, 16.0, c.ink)) }
+    more.push(row_of(Lay { gap: 12.0, align: .Center }, choose))
+    if s.sys.cert_name != "" {
+        more.push(gap(20.0))
+        more.push(row_of(Lay { gap: 24.0, pad: sides(12.0, 0.0), align: .Center }, [col_of(Lay {}, [gap(3.0), sub(d, "smime.password"), gap(5.0), words_of(t(d, "smime.passwordHelp"), 12.0, 19.5, c.muted)]), Bit.Secret { slot: cert_slot(), name: t(d, "smime.password"), w: wider(d, 346.83, 0.46) }]))
+        more.push(gap(20.0)); more.push(push(Btn { busy, disabled: busy, ..btn("cert.import", t(d, "smime.import"), .Primary) }))
+    }
+    more.push(gap(20.0)); more.push(sub(d, "smime.others")); more.push(gap(4.0)); more.push(faint_line(d, t(d, "smime.othersHelp"))); more.push(gap(8.0))
+    s.cert_list(d, mut more, s.sys.certs.get("contacts") ?? .Null, "smime.noneOthers", "contact.remove")
+    more.push(gap(20.0)); more.push(push(Btn { disabled: busy, ..btn("contact.file", t(d, "smime.addOther")) }))
+    let issuers = s.sys.certs.get("issuers") ?? .Null
+    if issuers.len() > 0 { more.push(gap(20.0)); more.push(sub(d, "smime.trustedIssuers")) }
+    for i in 0..issuers.len() {
+        let one = issuers.at(i) ?? .Null
+        let domain = (one.get("domain") ?? .Null).as_str() ?? ""
+        more.push(gap(8.0))
+        more.push(bin_row(d, [words_of((one.get("name") ?? .Null).as_str() ?? "", 14.0, 20.0, c.ink), faint_line(d, d.words.tv("smime.trustedFor", [("domain", .Text(domain))]))], "issuer.remove.$i", t(d, "smime.stopTrusting"), busy))
+    }
+    let prefs = s.sys.certs.get("prefs") ?? .Null
+    for (key, label, hint) in [("hideSubject", "smime.hideSubject", "smime.hideSubjectHint"), ("checkWithdrawn", "smime.checkWithdrawn", "smime.checkWithdrawnHint")] {
+        more.push(gap(20.0))
+        more.push(set(Item { id: "cert.pref.$key", label: t(d, label), help: t(d, hint), control: .Switch { on: (prefs.get(key) ?? .Null).as_bool() ?? false }, form: .Flex, off: busy }))
+    }
+    if s.sys.cert_error != "" { more.push(gap(20.0)); more.push(words_of(s.sys.cert_error, 12.0, 16.0, c.danger)) }
+    Card { title: t(d, "smime.title"), icon: looks.ICON_BADGE_CHECK.clone(), after: 20.0, also: "smime.title", more, ..card("certs") }
+}
+fn State.encryption_page(s: State, d: frame.Desk) -> Page { Page { cards: [s.keys_card(d), s.certs_card(d)] } }

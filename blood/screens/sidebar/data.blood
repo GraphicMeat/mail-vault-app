@@ -1,0 +1,305 @@
+/// What the sidebar asks the daemon and what comes back. Everything here only reads.
+namespace sidebar
+
+@derive(std.Json) priv struct ByAccount { accountId: str }
+@derive(std.Json) priv struct WantStatus { op: str, accountId: str, activeMailbox: Option<str>, mailboxes: Vec<WantPath> }
+@derive(std.Json) priv struct WantPath { path: str }
+@derive(std.Json) priv struct WantActivity { accountId: str, mailboxes: Vec<WantPath> }
+@derive(std.Json) priv struct Projection {
+    archivedKeys: Vec<str>, deleteTombstones: Vec<str>, snoozes: Vec<str>, autoTagRules: Vec<str>
+    tagsByRow: std.json.Value, viewHiddenKeys: std.json.Value, hideViewMail: bool, followUps: Vec<str>
+}
+@derive(std.Json) priv struct Shown { id: str, name: str, email: str }
+@derive(std.Json) priv struct Presentation { accounts: Vec<Shown>, hiddenAccounts: std.json.Value, displayNames: std.json.Value, accountOrder: Vec<str> }
+@derive(std.Json) priv struct Recount { op: str, accountId: str, projection: Projection, baseline: Map<str, u64>, presentation: Presentation }
+@derive(std.Json) priv struct Counted { counts: Map<str, u64> }
+@derive(std.Json) priv struct StatusRow { path: str, unseen: Option<u64> }
+@derive(std.Json) priv struct StatusRows { rows: Vec<StatusRow> }
+@derive(std.Json) priv struct WantMeta { accountId: str, mailbox: str }
+@derive(std.Json) priv struct Meta { totalCached: Option<u64>, totalEmails: Option<u64> }
+@derive(std.Json) priv struct Active { activity: Option<Map<str, f64>> }
+
+/// A saved view as `views.list` gives it.
+@derive(std.Json)
+pub struct View {
+    pub id: str
+    pub name: Option<str>
+    pub icon: Option<str>
+    pub builtin: Option<str>
+    pub def: Option<std.json.Value>
+}
+/// A saved search opens whole.
+pub fn View.is_search(x: View) -> bool { if x.def is .Some(def) { let it = def.get("search") ?? .Null; !(it is .Null) && it.as_bool() != .Some(false) } else { false } }
+
+/// One folder under an open view.
+@derive(std.Json)
+pub struct ViewFolder {
+    pub key: str, pub role: Option<str>, pub name: Option<str>, pub count: Option<u64>, pub unread: Option<u64>
+    /// Account to mailbox.
+    pub targets: Option<Map<str, str>>
+}
+@derive(std.Json) priv struct ViewFolders { available: Option<bool>, reason: Option<str>, folders: Option<Vec<ViewFolder>> }
+@derive(std.Json) priv struct WantViewFolders { viewId: str, accounts: Vec<client.ViewAccount>, unread: bool }
+
+/// What the daemon has told.
+pub struct Loaded {
+    /// Server folders, and the reply of `list_local_folders`, per account.
+    pub server: Map<str, Vec<Mailbox>> = Map.new()
+    pub local: Map<str, str> = Map.new()
+    /// Both together, as drawn.
+    pub boxes: Map<str, Vec<Mailbox>> = Map.new()
+    pub unseen: Map<str, Map<str, u64>> = Map.new()
+    pub newest: Map<str, Map<str, i64>> = Map.new()
+    /// Mail held on this computer, by `account|mailbox`.
+    pub held: Map<str, Held> = Map.new()
+    /// Unread per account, and the accounts still to ask.
+    pub counts: Map<str, u64> = Map.new()
+    pub recount: Vec<str> = []
+    pub views: Vec<View> = []
+    pub view_counts: Map<str, client.Tally> = Map.new()
+    /// The folders under the open view, and whose they are.
+    pub view_folders: Vec<ViewFolder> = []
+    pub view_open: str = ""
+    pub view_unavailable: bool = false
+    /// Why: building, off, error or unavailable.
+    pub view_reason: str = ""
+    /// A view that was just opened goes on to its Inbox, unless unread mail lies outside it.
+    pub view_home: str = ""
+}
+
+pub fn Loaded.boxes_of(l: Loaded, account: str) -> Vec<Mailbox> {
+    l.boxes.lookup(account) ?? []
+}
+
+/// Ask for an account's folders.
+pub fn ask_folders(mut d: frame.Desk, account: str) {
+    let params = std.json.encode(ByAccount { accountId: account.clone() })
+    d.call(.Sidebar, "box:$account", client.Method.LOAD_MAILBOX_CACHE, params)
+    d.call(.Sidebar, "local:$account", client.Method.LIST_LOCAL_FOLDERS, params)
+}
+
+/// Has the daemon list the folders on the server, unless what it holds is young. A new account has none before that.
+priv fn list_folders(mut d: frame.Desk, account: str) {
+    if d.read_only { return }
+    let all = std.json.Value.parse(d.logins.get_cloned_str(account) ?? "") ?? .Null
+    if all.is_object() { d.call(.Sidebar, "op:reload:$account", client.Method.MAILBOXES_LOAD, std.json.encode(Reload { accountId: account.clone(), account: all, force: false })) }
+}
+
+/// How much of a folder is on this computer.
+pub fn ask_held(mut d: frame.Desk, account: str, mailbox: str) {
+    let params = std.json.encode(WantMeta { accountId: account.clone(), mailbox: mailbox.clone() })
+    d.call(.Sidebar, "held:$account|$mailbox", client.Method.LOAD_EMAIL_CACHE_META, params)
+}
+
+/// The unread counts, one account after another: each answer is the next question's baseline, as today.
+pub fn Loaded.recount_all(mut l: Loaded, mut d: frame.Desk) {
+    let todo: Vec<str> = []
+    for a in d.accounts { todo.push(a.id.clone()) }
+    l.recount = todo
+    l.recount_next(mut d)
+}
+
+priv fn Loaded.recount_next(mut l: Loaded, mut d: frame.Desk) {
+    if l.recount.is_empty() { return }
+    let account = l.recount[0].clone()
+    let shown: Vec<Shown> = []
+    for a in d.accounts { shown.push(Shown { id: a.id.clone(), name: a.name.clone(), email: a.email.clone() }) }
+    let order: Vec<str> = []
+    for id in strings(d.pref("accountOrder")) { order.push(id.clone()) }
+    let hidden = d.pref("hiddenAccounts")
+    let names = d.pref("displayNames")
+    let want = Recount {
+        op: "recountCache", accountId: account.clone(), baseline: l.counts.clone()
+        projection: Projection {
+            archivedKeys: [], deleteTombstones: [], snoozes: [], autoTagRules: [], followUps: []
+            tagsByRow: empty_object(), viewHiddenKeys: .Null, hideViewMail: d.flag("hideViewMail", true)
+        }
+        presentation: Presentation {
+            accounts: shown, accountOrder: order
+            hiddenAccounts: if hidden is .Null { empty_object() } else { hidden }
+            displayNames: if names is .Null { empty_object() } else { names }
+        }
+    }
+    d.call(.Sidebar, "count:$account", client.Method.COUNTS_UNREAD, std.json.encode(want))
+}
+
+priv fn empty_object() -> std.json.Value { std.json.Value.parse("{}") ?? .Null }
+
+/// The accounts as the view calls want them.
+pub fn view_accounts(l: Loaded, d: frame.Desk) -> Vec<client.ViewAccount> {
+    let out: Vec<client.ViewAccount> = []
+    for a in d.accounts {
+        let known: Vec<str> = []
+        let special: std.Map<str, str> = std.Map.new()
+        for b in l.boxes_of(a.id) {
+            known.push(b.path.clone())
+            if !b.role.is_empty() && !special.contains(b.role) { special.insert(b.role.clone(), b.path.clone()) }
+        }
+        out.push(client.ViewAccount { account_id: a.id.clone(), address: a.email.clone(), known_mailboxes: known, special_use: special })
+    }
+    out
+}
+
+pub fn Loaded.count_views(mut l: Loaded, mut d: frame.Desk) {
+    if l.views.is_empty() { return }
+    let unread = d.text("viewCountMode", "unread") != "total"
+    d.call(.Sidebar, "vcounts", client.Method.VIEWS_COUNTS, std.json.encode(client.ViewCounts { accounts: view_accounts(l, d), unread }))
+}
+
+/// The folders under the view that is open.
+pub fn Loaded.ask_view_folders(mut l: Loaded, mut d: frame.Desk, view: str) {
+    if view != l.view_open { l.view_folders = []; l.view_unavailable = false }
+    l.view_open = view.clone()
+    let unread = d.text("viewCountMode", "unread") != "total"
+    d.call(.Sidebar, "vfolders:$view", client.Method.VIEWS_FOLDERS, std.json.encode(WantViewFolders { viewId: view.clone(), accounts: view_accounts(l, d), unread }))
+}
+
+/// Everything again.
+pub fn Loaded.load(mut l: Loaded, mut d: frame.Desk) {
+    for a in d.accounts { ask_folders(mut d, a.id); ask_held(mut d, a.id, "INBOX"); list_folders(mut d, a.id) }
+    d.call(.Sidebar, "views", client.Method.VIEWS_LIST, "{}")
+    l.recount_all(mut d)
+}
+
+priv fn json_of<T: std.Json>(reply: str) -> Option<T> {
+    try { .Some(std.json.decode<T>(reply)?) } catch { _ => { .None } }
+}
+
+/// The folders of an account are whole: tell the others.
+priv fn Loaded.publish(mut l: Loaded, mut d: frame.Desk, account: str) {
+    let server: Vec<Mailbox> = l.server.lookup(account) ?? []
+    let boxes = if l.local.lookup(account) is .Some(reply) { with_local(mut server, reply) } else { server }
+    let told: Vec<client.Folder> = []
+    for b in boxes {
+        told.push(client.Folder { path: b.path.clone(), noselect: .Some(b.noselect), id: if b.graph.is_empty() { .None } else { .Some(b.graph.clone()) }, use: if b.role.is_empty() { .None } else { .Some(b.role.clone()) }, children: .None })
+    }
+    l.boxes.insert(account.clone(), boxes)
+    d.folders.insert(account.clone(), told)
+    d.say(.FoldersChanged)
+}
+
+/// What came back. A failed read leaves what was there: it never empties the sidebar.
+pub fn Loaded.answer(mut l: Loaded, mut d: frame.Desk, tag: str, move result: Result<str, client.CallError>) {
+    let reply = match move result { .Ok(r) => move r, .Err(_) => { if tag.starts_with("count:") { l.recount = [] }; return } }
+    if tag.starts_with("box:") {
+        let account = tag[4..tag.len()].clone()
+        let boxes = read_cache(reply)
+        if boxes.is_empty() { return }
+        let paths: Vec<WantPath> = []
+        for b in boxes { paths.push(WantPath { path: b.path.clone() }) }
+        l.server.insert(account.clone(), boxes)
+        l.publish(mut d, account)
+        d.call(.Sidebar, "status:$account", client.Method.FOLDERS_STATUS, std.json.encode(WantStatus { op: "refresh", accountId: account.clone(), activeMailbox: .None, mailboxes: paths }))
+        if d.text("sidebarFolders", "") == "smart" {
+            let again: Vec<WantPath> = []
+            for x in l.server.lookup(account) ?? [] { again.push(WantPath { path: x.path.clone() }) }
+            d.call(.Sidebar, "activity:$account", client.Method.FOLDERS_ACTIVITY, std.json.encode(WantActivity { accountId: account.clone(), mailboxes: again }))
+        }
+        l.count_views(mut d)
+    } else if tag.starts_with("local:") {
+        let account = tag[6..tag.len()].clone()
+        let had = l.local.contains(account)
+        l.local.insert(account.clone(), reply)
+        if l.server.contains(account) && (!had || l.boxes.contains(account)) { l.publish(mut d, account) }
+    } else if tag.starts_with("held:") {
+        // The daemon answers with the file's text; a recording may hold the parsed object.
+        let told: Option<str> = json_of(reply)
+        let meta: Option<Meta> = json_of(told ?? reply.clone())
+        if meta is .Some(m) { l.held.insert(tag[5..tag.len()].clone(), Held { total: m.totalEmails ?? (m.totalCached ?? 0), here: m.totalCached ?? 0 }) }
+    } else if tag.starts_with("status:") {
+        let account = tag[7..tag.len()].clone()
+        let told: Option<StatusRows> = json_of(reply)
+        if told is .Some(rows) {
+            let unseen: Map<str, u64> = Map.new()
+            for r in rows.rows { unseen.insert(r.path.clone(), r.unseen ?? 0) }
+            l.unseen.insert(account, unseen)
+        }
+    } else if tag.starts_with("activity:") {
+        let account = tag[9..tag.len()].clone()
+        let told: Option<Active> = json_of(reply)
+        if told is .Some(a) {
+            if a.activity is .Some(map) {
+                let newest: Map<str, i64> = Map.new()
+                map.for_each { k, at => newest.insert(k.clone(), at.to_i64()) }
+                l.newest.insert(account, newest)
+            }
+        }
+    } else if tag.starts_with("count:") {
+        let account = tag[6..tag.len()].clone()
+        let told: Option<Counted> = json_of(reply)
+        if told is .Some(c) { c.counts.for_each { k, n => l.counts.insert(k.clone(), n) } }
+        let rest: Vec<str> = []
+        for id in l.recount { if id != account { rest.push(id.clone()) } }
+        l.recount = rest
+        l.recount_next(mut d)
+    } else if tag == "views" {
+        let told: Option<Vec<View>> = json_of(reply)
+        if told is .Some(views) {
+            l.views = views
+            let saved: Vec<client.SavedView> = []
+            for x in l.views { saved.push(client.SavedView { id: x.id.clone(), name: x.name.clone(), icon: x.icon.clone(), builtin: x.builtin.clone() }) }
+            d.views = saved
+            d.say(.ViewsChanged)
+            l.count_views(mut d)
+        }
+    } else if tag == "vcounts" {
+        let told: Option<Map<str, client.Tally>> = json_of(reply)
+        if told is .Some(counts) { l.view_counts = counts }
+    } else if tag.starts_with("vfolders:") {
+        if tag[9..tag.len()] != l.view_open { return }
+        let told: Option<ViewFolders> = json_of(reply)
+        if told is .Some(f) {
+            l.view_unavailable = !(f.available ?? true)
+            l.view_reason = f.reason ?? ""
+            l.view_folders = f.folders ?? []
+            l.go_home(mut d)
+        }
+    }
+}
+
+/// The Inbox of the view that was just opened, when all its unread mail is there.
+priv fn Loaded.go_home(mut l: Loaded, mut d: frame.Desk) {
+    let id = l.view_home.clone()
+    l.view_home = ""
+    if id.is_empty() || id != l.view_open || d.place != (.View { id: id.clone(), account: "", mailbox: "" }) { return }
+    for f in l.view_folders {
+        if f.role != .Some("inbox") || (f.count ?? 0) == 0 { continue }
+        let unread = if l.view_counts.get_view(id) is .Some(t) { t.unread ?? 0 } else { 0 }
+        let past = false
+        for other in l.view_folders { if other.key != f.key && (other.unread ?? 0) > 0 { past = true } }
+        if unread > (f.unread ?? 0) && past { return }
+        d.say(.Go { place: view_folder_place(id, f) })
+        return
+    }
+}
+
+// ---- Settings read as values ----
+
+/// The strings of a JSON array; anything else is nothing.
+pub fn strings(value: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..value.len() { if (value.at(i) ?? .Null).as_str() is .Some(s) { out.push(s.clone()) } }
+    out
+}
+/// The object's string values by key.
+pub fn words_by(value: std.json.Value) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    if value is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            if (value.get(k) ?? .Null).as_str() is .Some(s) { out.insert(k.clone(), s.clone()) }
+        }
+    }
+    out
+}
+/// The object's booleans by key.
+pub fn flags_by(value: std.json.Value) -> Map<str, bool> {
+    let out: Map<str, bool> = Map.new()
+    if value is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            if (value.get(k) ?? .Null).as_bool() is .Some(b) { out.insert(k.clone(), b) }
+        }
+    }
+    out
+}

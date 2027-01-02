@@ -1,0 +1,477 @@
+/// From the press on Send to the outbox and back. What may be lost or sent twice is decided in `check`, `outbox` and `later`.
+namespace compose
+
+/// How long Send waits for the page's newest words. Without them nothing is sent: older ones would be another mail.
+const WORDS_MS: u64 = 3_000
+/// A scheduled mail due sooner than this is taken back before its edited copy leaves.
+const DUE_SOON: i64 = 360_000
+
+/// Why it can't go out signed or encrypted as asked, in the person's words.
+pub fn Window.problem(w: Window, d: frame.Desk) -> str {
+    let .Some(o) = w.offer else { return "" }
+    if (w.sign && !o.can_sign) || (w.encrypt && !o.can_encrypt) { return d.words.t("errors.smimeNoIdentity") }
+    if w.encrypt && o.missing.len() > 0 {
+        let who = ""
+        for m in o.missing { if who != "" { who.push(", ") }; who.push(m) }
+        return d.words.tv("errors.smimeNoCert", [("who", .Text(who))])
+    }
+    ""
+}
+
+fn State.send(mut s: State, n: u64, mut d: frame.Desk) {
+    // The daemon may still send these very words: after Undo until it let go of its copy, after a start until its list was read.
+    if s.still_with_daemon(s.draft_id(s.windows[n].no)) || s.was_clicked(s.windows[n].no) { s.windows[n].error = d.words.t("compose.preparationUnavailable"); return }
+    if s.windows[n].ready != .Yes { s.windows[n].error = d.words.t("compose.preparationUnavailable"); return }
+    // Its account was removed meanwhile: another sender has to be picked.
+    if own_of(d, s.windows[n].account).email == "" { s.windows[n].error = d.words.t("compose.noSendFromAddress"); return }
+    let problem = s.windows[n].problem(d)
+    if problem != "" { s.windows[n].error = problem; return }
+    s.shut_popup()
+    if s.windows[n].reading > 0 { s.windows[n].then = .Send; s.windows[n].going = .Words; return }
+    s.windows[n].error = ""
+    s.windows[n].again = false
+    s.windows[n].add = false
+    s.windows[n].going = .Words
+    if s.windows[n].page {
+        s.eval(n, "editor.get(${SEND_ID})", mut d)
+        d.after(.Compose, "w:${s.windows[n].no}:words", WORDS_MS)
+    } else { s.check_words(n, mut d) }
+}
+/// A mail made of this draft is on its way, here or from the last run.
+fn State.still_with_daemon(s: State, draft: str) -> bool {
+    if draft == "" { return false }
+    for k in s.kept { if k.from_draft(draft) { return true } }
+    s.outbox.works_on(draft)
+}
+fn State.was_clicked(s: State, no: u64) -> bool { let id = s.draft_id(no); for x in s.clicks { if x.draft == id && id != "" { return true } }; false }
+/// The page never gave its words: say so, send nothing.
+fn State.check_now(mut s: State, n: u64, mut d: frame.Desk) {
+    s.windows[n].going = .No
+    s.windows[n].error = d.words.t("compose.preparationUnavailable")
+}
+fn State.check_words(mut s: State, n: u64, mut d: frame.Desk) {
+    s.windows[n].going = .Checked
+    // What is checked is what the draft holds and what is sent; its number bounds what may be thrown away after.
+    s.save(n, mut d)
+    let w = s.windows[n]
+    let (id, revision) = if s.draft(w.no) is .Some(i) { (s.drafts[i].id.clone(), s.drafts[i].issued) } else { ("", 0u64) }
+    let bytes: u64 = 0
+    for p in w.files { bytes += if p.bytes > 0 { p.bytes } else { p.content.len() * 3 / 4 } }
+    let q = Question {
+        words: w.words(own_of(d, w.account)), mode: w.mode.name(), forward: w.forward, body: to_text(w.html), count: w.files.len(), bytes
+        plan: w.plan, local: w.local.clone(), tz: w.tz.clone(), here: s.zones.here(), draft: if revision > 0 { id } else { "" }, revision
+    }
+    s.ask_check(w.no, move q, mut d)
+}
+fn State.ask_check(mut s: State, no: u64, move q: Question, mut d: frame.Desk) {
+    let c = s.check(no) ?? return
+    let outs: Vec<Out> = []
+    s.checks[c].start(move q, mut outs)
+    put(mut d, move outs)
+}
+/// "Send anyway": the same words once more, unless they changed.
+fn State.send_anyway(mut s: State, no: u64, mut d: frame.Desk) {
+    let n = s.window(no) ?? return
+    let c = s.check(no) ?? return
+    let .Some(q) = s.checks[c].question else { return }
+    if s.windows[n].words(own_of(d, s.windows[n].account)) != q.words { s.send(n, mut d); return }
+    let again = Question {
+        words: q.words.clone(), mode: q.mode.clone(), forward: q.forward, body: q.body.clone(), count: q.count, bytes: q.bytes, plan: q.plan
+        local: q.local.clone(), tz: q.tz.clone(), here: q.here.clone(), anyway: true, draft: q.draft.clone(), revision: q.revision
+    }
+    s.windows[n].going = .Checked
+    s.ask_check(no, move again, mut d)
+}
+
+/// Words for a key, or for what a daemon said itself.
+fn told_words(d: frame.Desk, key: str) -> str {
+    if key == "" { return d.words.t("scheduled.errors.scheduleFailed") }
+    let t = d.words.t(key)
+    if t != "" { t } else { key.clone() }
+}
+
+fn State.checked(mut s: State, no: u64, move verdict: Result<Verdict, str>, mut d: frame.Desk) {
+    let n = s.window(no) ?? return
+    if s.windows[n].going != .Checked { return }
+    match move verdict {
+        .Err(key) => { s.windows[n].going = .No; s.windows[n].error = told_words(d, key) }
+        .Ok(.Invalid { key, address }) => {
+            s.windows[n].going = .No
+            s.windows[n].error = d.words.tv(key, [("address", .Text(address))])
+            s.windows[n].add = key == "compose.noSendFromAddress"
+        }
+        .Ok(.Attachment) => {
+            s.windows[n].going = .No
+            s.ask_about(no, "attachment", "compose.attachmentReminder.title", d.words.t("compose.attachmentReminder.description"), "compose.attachmentReminder.sendAnyway", "compose.attachmentReminder.attach", mut d)
+        }
+        .Ok(.Size { limit }) => {
+            s.windows[n].going = .No
+            s.ask_about(no, "size", "compose.sizeWarning.title", d.words.tv("compose.sizeWarning.description", [("limit", .Text(size_words(d, limit)))]), "compose.sizeWarning.sendAnyway", "compose.sizeWarning.back", mut d)
+        }
+        .Ok(way) => { s.windows[n].way = .Some(move way); s.fetch_files(n, mut d) }
+    }
+}
+fn State.ask_about(s: State, no: u64, what: str, title: str, text: str, anyway: str, other: str, mut d: frame.Desk) {
+    d.dialog(layers.Dialog { key: "compose:$what:$no", title: d.words.t(title), text: text.clone(), shape: .Alert, size: .Sm, buttons: [
+        layers.Button { id: "anyway", label: d.words.t(anyway), kind: .Ghost }, layers.Button { id: "other", label: d.words.t(other), kind: .Primary, first: true }
+    ] })
+}
+pub fn size_words(d: frame.Desk, bytes: u64) -> str {
+    if bytes < 1024 { return d.words.tv("settings.backup.account.b", [("bytes", .Text("$bytes"))]) }
+    let (key, unit): (str, u64) = if bytes < 1_048_576 { ("settings.backup.account.kb", 1024) } else { ("settings.backup.account.mb", 1_048_576) }
+    d.words.tv(key, [("bytes", .Text(tenths(bytes, unit)))])
+}
+fn tenths(bytes: u64, unit: u64) -> str { let t = (bytes * 10 + unit / 2) / unit; "${t / 10}.${t % 10}" }
+
+// ---- The bytes of a forward's files ----
+
+fn State.fetch_files(mut s: State, n: u64, mut d: frame.Desk) {
+    s.windows[n].going = .Files
+    for p in s.windows[n].files {
+        if p.content != "" { continue }
+        let from = std.json.Value.parse(p.source) ?? .Null
+        if text_at(from, "accountId") == "" { let name = p.name.clone(); s.no_file(n, name, d); return }
+        let nths = ""
+        // All that lie in the same mail at once.
+        for q in s.windows[n].files {
+            let o = std.json.Value.parse(q.source) ?? .Null
+            if q.content != "" || text_at(o, "accountId") != text_at(from, "accountId") || text_at(o, "mailbox") != text_at(from, "mailbox") || count_at(o, "uid") != count_at(from, "uid") { continue }
+            if nths != "" { nths.push(",") }
+            nths.push("${count_at(o, "attachmentIndex")}")
+        }
+        d.call(.Compose, "w:${s.windows[n].no}:files", client.Method.MAILDIR_READ_ATTACHMENTS, "{\"accountId\":${std.json.encode(text_at(from, "accountId"))}${field("mailbox", text_at(from, "mailbox"))},\"uid\":${count_at(from, "uid")},\"attachmentIndices\":[$nths]}")
+        return
+    }
+    if s.asks_sent(n, mut d) { return }
+    s.hand_over(n, mut d)
+}
+/// The daemon files a copy of what it sends by itself only in a folder it was told of. Where none is known the server is
+/// asked first, once for each account, and not for long: the mail itself doesn't depend on it.
+fn State.asks_sent(mut s: State, n: u64, mut d: frame.Desk) -> bool {
+    let account = s.windows[n].account.clone()
+    if s.server_files(account) || s.sent_of(d, account) != "" { return false }
+    s.windows[n].asks_sent = true
+    d.call(.Compose, "w:${s.windows[n].no}:sent", client.Method.IMAP_ENSURE_SENT_MAILBOX, "{\"account\":${s.login(d, account).encode()}}")
+    d.after(.Compose, "w:${s.windows[n].no}:sent", SENT_MS)
+    true
+}
+/// The answer, or the end of the wait for it: the first of the two lets the mail go on.
+fn State.sent_told(mut s: State, n: u64, path: str, mut d: frame.Desk) {
+    if path != "" { s.sent_at.push((s.windows[n].account.clone(), path.clone())) }
+    if !s.windows[n].asks_sent { return }
+    s.windows[n].asks_sent = false
+    if s.windows[n].going == .Files { s.hand_over(n, mut d) }
+}
+fn State.sent_of(s: State, d: frame.Desk, account: str) -> str {
+    let path = sent_folder(d, s.raw_of(account), account)
+    if path != "" { return path }
+    for (of, told) in s.sent_at { if of == account { return told.clone() } }
+    ""
+}
+const SENT_MS: u64 = 3_000
+fn State.no_file(mut s: State, n: u64, name: str, d: frame.Desk) {
+    s.windows[n].going = .No
+    s.windows[n].error = d.words.tv("errors.composeAttachmentUnavailable", [("filename", .Text(name.clone()))])
+}
+fn State.take_bytes(mut s: State, n: u64, v: std.json.Value, mut d: frame.Desk) {
+    if s.windows[n].going != .Files { return }
+    let first: std.json.Value = .Null
+    let k: u64 = 0
+    for i in 0..s.windows[n].files.len() {
+        if s.windows[n].files[i].content != "" { continue }
+        let o = std.json.Value.parse(s.windows[n].files[i].source) ?? .Null
+        if first.is_null() { first = o.clone() }
+        if text_at(o, "accountId") != text_at(first, "accountId") || text_at(o, "mailbox") != text_at(first, "mailbox") || count_at(o, "uid") != count_at(first, "uid") { continue }
+        let got = (v.at(k) ?? .Null).as_str() ?? ""
+        k += 1
+        if got == "" && s.windows[n].files[i].bytes > 0 || !v.is_array() { let name = s.windows[n].files[i].name.clone(); s.no_file(n, name, d); return }
+        // Nothing in the file is nothing to wait for again.
+        s.windows[n].files[i].content = if got == "" { "=" } else { got }
+    }
+    s.fetch_files(n, mut d)
+}
+
+// ---- Into the outbox, or the daemon's hands ----
+
+/// The account as the daemon gave it, with the name and address the mail goes out under.
+fn State.sender_json(s: State, d: frame.Desk, o: Own, from: str) -> str {
+    let raw = s.login(d, o.id)
+    let out = ""
+    if raw is .Object { keys, .. } {
+        for i in 0..keys.len() { let k = keys.get(i); if k != "name" && k != "fromEmail" { out.push("${std.json.encode(k)}:${(raw.get(k) ?? .Null).encode()},") } }
+    } else { out = "\"id\":${std.json.encode(o.id)},\"email\":${std.json.encode(o.email)}," }
+    "{$out\"name\":${std.json.encode(o.sender_name(from))}${if from != o.email { field("fromEmail", from) } else { "" }}}"
+}
+/// Where its own copy goes: the folder a person chose, while there is one, the one the server marks, else one with such a name.
+fn sent_folder(d: frame.Desk, raw: std.json.Value, account: str) -> str {
+    let of = d.folders.get(account) ?? return ""
+    let picked = text_at(raw, "sentFolderOverride")
+    if picked != "" && folder_by(of, |f| f.path == picked) is .Some(path) { return path }
+    if folder_by(of, |f| f.use == .Some("\\Sent")) is .Some(path) { return path }
+    folder_by(of, |f| is_sent_name(f.path)) ?? ""
+}
+/// Folders lie in folders: "[Gmail]/Sent Mail".
+fn folder_by(of: Vec<client.Folder>, fits: |client.Folder| -> bool) -> Option<str> {
+    for f in of {
+        if fits(f) && !(f.noselect ?? false) { return .Some(f.path.clone()) }
+        if f.children is .Some(more) { if folder_by(more, fits) is .Some(path) { return .Some(path) } }
+    }
+    .None
+}
+const SENT_NAMES: [str; 28] = ["sent", "sent items", "sent mail", "sent messages", "outbox", "gesendet", "gesendete elemente", "gesendete objekte", "envoyés", "envoyes", "messages envoyés", "enviados", "elementos enviados", "correo enviado", "inviati", "posta inviata", "verzonden", "verzonden items", "skickat", "skickade objekt", "sendt", "sendte elementer", "lähetetyt", "wysłane", "отправленные", "已发送", "已寄出", "送信済み"]
+fn is_sent_name(path: str) -> bool {
+    let leaf = path.clone()
+    for cut in ["/", "."] { if last_index_of(leaf, cut) is .Some(i) { leaf = leaf[i + 1..leaf.len()].clone() } }
+    let name = lower(trim(leaf))
+    for known in SENT_NAMES { if known == name { return true } }
+    false
+}
+fn State.mail_of(mut s: State, n: u64, mut d: frame.Desk) -> Mail {
+    let id = s.id(d)
+    let w = s.windows[n]
+    let o = own_of(d, w.account)
+    let from = w.sends_as(o)
+    let (draft, through) = if s.draft(w.no) is .Some(i) { (s.drafts[i].id.clone(), if s.drafts[i].issued > s.drafts[i].accepted { s.drafts[i].issued } else { s.drafts[i].accepted }) } else { ("", 0u64) }
+    let due = if w.edited is .Some(e) { e.local == "" || s.zones.of(e.tz).moment(e.local) - now_ms(d) < DUE_SOON || !s.zones.knows(e.tz) } else { false }
+    Mail {
+        account: w.account.clone(), account_json: s.sender_json(d, o, from), from, email_json: w.payload(id), snippet: to_text(w.html), has_files: w.files.len() > 0
+        remind: if d.premium && !s.is_graph(w.account) { w.remind } else { 0 }, own: o.addresses(), sent_folder: s.sent_of(d, w.account)
+        server_files: s.server_files(w.account), edited: if w.edited is .Some(e) { e.id.clone() } else { "" }, edited_due: due, edited_of: if w.edited is .Some(e) { e.account.clone() } else { "" }, draft, through, subject: w.subject.clone(), to: w.to.clone()
+    }
+}
+fn State.hand_over(mut s: State, n: u64, mut d: frame.Desk, looked: bool = false) {
+    for p in mut s.windows[n].files { if p.content == "=" { p.content = "" } }
+    let no = s.windows[n].no
+    let way = s.windows[n].way.clone() ?? return
+    // "Send at" was pressed before and nobody knows what came of it: first that one comes back.
+    if way is .Ready { .. } { if s.later(no) is .Some(l) {
+        let outs: Vec<Out> = []
+        if s.laters[l].clear(mut outs) { put(mut d, move outs); return }
+    } }
+    // The scheduled mail it replaces may have left early: then this one would be a second.
+    if way is .Ready { .. } && s.windows[n].edited is .Some(_) && !looked {
+        s.windows[n].asks_row = true
+        d.call(.Compose, "w:$no:row", client.Method.SCHEDULED_LIST, "{}")
+        d.after(.Compose, "w:$no:row", LATER_QUIET)
+        return
+    }
+    s.windows[n].way = .None
+    let from = s.windows[n].sends_as(own_of(d, s.windows[n].account))
+    // From here on the mail is on its way: its words are in Drafts until it has left, an edited scheduled one's too.
+    s.save(n, mut d, true)
+    d.set(.Compose, "lastComposeIdentity", std.json.Value.parse("{\"accountId\":${std.json.encode(s.windows[n].account)}${field("address", from)}}") ?? .Null)
+    let mail = s.mail_of(n, mut d)
+    let outs: Vec<Out> = []
+    match way {
+        .Ready { delay } => {
+            // A number with a point, as Settings writes it.
+            let secs = d.number("sendDelay", 0.0)
+            let usual: u64 = if secs > 0.0 { secs.to_u64() } else { 0 }
+            if usual == 0 && d.flag("undoSendEnabled", false) { usual = d.number("undoSendDelay", 5.0).to_u64() }
+            // Its old row goes now: what may be left to do is no edit of it any more.
+            if mail.edited_due { s.windows[n].edited = .None; s.windows[n].start = .None }
+            // One that failed and was opened again from Drafts: this mail takes its place.
+            s.outbox.forget_failed(mail.draft)
+            let sent = s.outbox.add(move mail, delay ?? usual, now_ms(d), mut outs)
+            s.windows[n].sent = sent
+            s.windows[n].going = .No
+            let w = s.windows.remove(n) catch { _ => return }
+            s.shown.window.hide()
+            s.close_page(no, mut d)
+            s.away.push(move w)
+            s.moved_on(move outs, mut d)
+            d.after(.Compose, "tick", 250)
+        }
+        .ReadyAt { local, tz } => {
+            if !d.premium { s.windows[n].going = .No; s.windows[n].error = d.words.t("errors.composeSchedulePremium"); return }
+            // Without the zone's rules the moment would be a guess.
+            if !s.zones.knows(tz) { s.windows[n].going = .No; s.windows[n].error = d.words.t("compose.preparationUnavailable"); s.zones.want(tz, mut d); return }
+            let l = s.later(no) ?? return
+            let (row, account) = if s.windows[n].edited is .Some(e) { (e.id.clone(), e.account.clone()) } else { ("", "") }
+            s.laters[l].start(move mail, local, tz, s.zones.of(tz).moment(local), row, account, s.rows, mut outs)
+            if s.laters[l].since == 0 { s.laters[l].since = now_ms(d) - 1000 }
+            s.remember(mut d)
+            put(mut d, move outs)
+        }
+        _ => {}
+    }
+    s.news(mut d)
+}
+/// How the scheduled mail stands that this one replaces, or that nobody said so in time.
+fn State.row_told(mut s: State, n: u64, v: std.json.Value, mut d: frame.Desk) {
+    if !s.windows[n].asks_row { return }
+    s.windows[n].asks_row = false
+    if s.windows[n].going != .Files { return }
+    let rows = if v.is_array() { v.clone() } else { at(v, "rows") }
+    if !rows.is_array() { s.windows[n].going = .No; s.windows[n].error = d.words.t("errors.daemonUnavailable"); return }
+    let status = if s.windows[n].edited is .Some(e) { status_of(rows, e.id) } else { "" }
+    if status == "cancelled" || status == "sending" || status == "sent" || status == "uncertain" { s.let_go(n) }
+    // It has left: whether this one goes as well is for the person to decide.
+    if status != "cancelled" && status != "" && s.windows[n].edited is .None { s.windows[n].going = .No; s.windows[n].error = d.words.t("errors.$NOT_EDITABLE"); return }
+    s.hand_over(n, mut d, true)
+}
+/// From here on the words are a mail like any other.
+fn State.let_go(mut s: State, n: u64) { s.windows[n].edited = .None; s.windows[n].start = .None }
+fn State.scheduled(mut s: State, no: u64, move news: LaterNews, mut d: frame.Desk) {
+    let n = s.window(no) ?? return
+    match move news {
+        .Done => {
+            let outs: Vec<Out> = []
+            if s.draft(no) is .Some(i) { let through = s.drafts[i].issued; s.drafts[i].finish(.Scheduled, through, mut outs) }
+            put(mut d, move outs)
+            s.leave(n, mut d)
+            s.draft_moved(no, mut d)
+            d.call(.Compose, "rows", client.Method.SCHEDULED_LIST, "{}")
+        }
+        .Clear => s.hand_over(n, mut d)
+        .Trouble { key } => { s.windows[n].going = .No; s.windows[n].error = told_words(d, key) }
+    }
+}
+fn State.take_rows(mut s: State, v: std.json.Value) {
+    let rows = if v.is_array() { v.clone() } else { at(v, "rows") }
+    s.rows = []
+    for i in 0..rows.len() { s.rows.push(text_at(rows.at(i) ?? .Null, "id")) }
+}
+
+// ---- What the outbox has to tell ----
+
+fn State.news(mut s: State, mut d: frame.Desk) {
+    for x in move std.mem.replace(mut s.outbox.news, []) {
+        match x {
+            .Reopen { no } => s.reopen(no, mut d)
+            .Left { no } => {
+                let k = s.away_at(no) ?? { s.old_one_left(no, mut d); continue }
+                let w = s.away.remove(k) catch { _ => continue }
+                let outs: Vec<Out> = []
+                if s.draft(w.no) is .Some(i) { let through = s.drafts[i].issued; s.drafts[i].finish(.Sent, through, mut outs) }
+                put(mut d, move outs)
+                s.checks.retain(|c| c.no != w.no)
+                s.laters.retain(|l| l.no != w.no)
+                s.draft_moved(w.no, mut d)
+                if w.mode is .Reply | .ReplyAll | .Forward && w.about is .Some(mail) { d.say(.Answered { mail, forward: w.forward }) }
+            }
+            .TooLate { no } => { d.toast(layers.Toast { key: "compose:late:$no", kind: .Info, text: d.words.t("mobile.undoSend.tooLate") }); s.too_late(no, mut d) }
+        }
+    }
+    // What the daemon tells in its own list from here on.
+    let keep: Vec<Window> = []
+    for w in move std.mem.replace(mut s.away, []) { if s.outbox.has(w.sent) { keep.push(move w) } }
+    s.away = move keep
+    s.follow_cards(mut d)
+    s.remember(mut d)
+}
+/// The mail went although Undo was pressed. A window that still holds just that mail goes with it, or Send would send it
+/// once more; one that was written on since is another mail and stays.
+fn State.too_late(mut s: State, sent: u64, mut d: frame.Desk) {
+    let it = s.outbox.item(sent) ?? return
+    for n in 0..s.windows.len() {
+        let i = s.draft(s.windows[n].no) ?? continue
+        if it.mail.draft == "" || s.drafts[i].id != it.mail.draft { continue }
+        let words = s.windows[n].words(own_of(d, s.windows[n].account))
+        let same = s.windows[n].ready == .Vault || (!s.windows[n].behind && s.drafts[i].issued <= it.mail.through && (s.drafts[i].words == .Some(words.clone()) || s.drafts[i].opened == .Some(words)))
+        if !same { return }
+        if it.restored { s.leave(n, mut d); return }
+        let w = s.windows.remove(n) catch { _ => return }
+        if !w.small { s.shut_popup(); s.shown.window.hide() }
+        s.close_page(w.no, mut d)
+        w.sent = sent
+        s.away.push(move w)
+        return
+    }
+}
+/// A mail of the last run has left after all: its draft goes.
+fn State.old_one_left(mut s: State, no: u64, mut d: frame.Desk) {
+    let outs: Vec<Out> = []
+    for i in 0..s.outbox.items.len() { let it = s.outbox.items[i].clone(); if it.no == no && it.restored { s.finish_old(it.mail.draft, .Sent, it.mail.through, mut outs) } }
+    put(mut d, move outs)
+}
+fn State.away_at(s: State, sent: u64) -> Option<u64> { for i in 0..s.away.len() { if s.away[i].sent == sent { return .Some(i) } }; .None }
+fn State.reopen(mut s: State, sent: u64, mut d: frame.Desk) {
+    let k = s.away_at(sent) ?? return
+    let w = s.away.remove(k) catch { _ => return }
+    if s.front() is .Some(f) { s.minimize(f, mut d) }
+    w.sent = 0
+    w.small = false
+    w.going = .No
+    // It had words by definition: closing it asks.
+    w.start = .None
+    s.windows.push(move w)
+    s.shown.window.show()
+    s.open_page(s.windows.len() - 1, mut d)
+}
+/// Edit on a mail that didn't leave: its window comes back, or after a restart its draft.
+fn State.edit_sent(mut s: State, no: u64, mut d: frame.Desk) {
+    let (draft, edited, whose) = ("", "", "")
+    for it in s.outbox.items { if it.no == no { if !it.can_edit() { return }; draft = it.mail.draft.clone(); edited = it.mail.edited.clone(); whose = it.mail.edited_of.clone() } }
+    let there = s.away_at(no) is .Some(_)
+    let outs: Vec<Out> = []
+    s.outbox.drop(no, true, mut outs)
+    put(mut d, move outs)
+    s.news(mut d)
+    if !there && draft != "" {
+        s.open_named(draft, mut d)
+        // Its time is not known any more, so it counts as due: taken back before this one leaves.
+        if edited != "" { if s.front() is .Some(n) { s.windows[n].edited = .Some(Edited { id: edited, account: whose, local: "", tz: "" }) } }
+    }
+}
+fn State.open_named(mut s: State, draft: str, mut d: frame.Desk) {
+    for x in s.drafts { if x.id == draft && s.window(x.no) is .Some(_) { let no = x.no; s.restore(no, mut d); return } }
+    let no = s.add(Window { no: 0, account: reading(d), reopened: true, ready: .Vault }, mut d)
+    if s.draft(no) is .Some(i) { s.drafts[i].id = draft.clone() }
+    if s.window(no) is .Some(n) { s.load(n, mut d) }
+}
+/// Discard on a mail nobody knows the end of: the entry goes, and its draft stays in Drafts, as nothing says it left.
+fn State.forget_sent(mut s: State, no: u64, mut d: frame.Desk) {
+    let outs: Vec<Out> = []
+    s.outbox.drop(no, false, mut outs)
+    put(mut d, move outs)
+    if s.away_at(no) is .Some(k) { let _ = s.away.remove(k) catch { _ => return } }
+    s.sweep()
+    s.news(mut d)
+}
+fn State.open_sent(mut s: State, no: u64, mut d: frame.Desk) {
+    for it in s.outbox.items {
+        if it.no != no { continue }
+        let folder = if it.folder != "" { it.folder.clone() } else { s.sent_of(d, it.mail.account) }
+        d.say(.Go { place: .Folder { account: it.mail.account.clone(), mailbox: if folder != "" { folder } else { "Sent" } } })
+    }
+}
+
+// ---- Certificates and the time of a recipient ----
+
+fn State.ask_certificates(mut s: State, n: u64, mut d: frame.Desk) { d.after(.Compose, "w:${s.windows[n].no}:certificates", PAUSE_MS) }
+fn State.ask_certificates_now(mut s: State, n: u64, mut d: frame.Desk) {
+    s.asked += 1
+    s.windows[n].certificates = s.asked
+    let w = s.windows[n]
+    let to = ""
+    if w.encrypt { for line in LINES { for one in all_of(w.line(line)) { let a = address_of(one); if a != "" { if to != "" { to.push(",") }; to.push(std.json.encode(a)) } } } }
+    d.call(.Compose, "w:${w.no}:certificates:${s.asked}", client.Method.SMIME_CHECK, "{\"from\":${std.json.encode(w.sends_as(own_of(d, w.account)))},\"to\":[$to]}")
+}
+fn State.take_certificates(mut s: State, n: u64, nth: str, v: std.json.Value) {
+    if "${s.windows[n].certificates}" != nth { return }
+    if !v.is_object() { s.windows[n].offer = .None; return }
+    let o = Offer { can_sign: flag_at(v, "canSign"), can_encrypt: flag_at(v, "canEncrypt") }
+    let list = at(v, "missing")
+    for i in 0..list.len() { o.missing.push((list.at(i) ?? .Null).as_str() ?? "") }
+    s.windows[n].offer = .Some(move o)
+}
+/// Sign and Encrypt stand there once there is a certificate, or while one is on.
+pub fn Window.offers_smime(w: Window) -> bool { w.sign || w.encrypt || (if w.offer is .Some(o) { o.can_sign || o.can_encrypt } else { false }) }
+
+fn State.suggest_zone(mut s: State, n: u64, mut d: frame.Desk) {
+    let w = s.windows[n]
+    d.call(.Compose, "rows", client.Method.SCHEDULED_LIST, "{}")
+    if !d.premium || w.tz_picked || w.edited is .Some(_) { return }
+    if first_person(w.to) is .Some((_, address)) { if address != "" { s.zones.want_all(mut d); d.call(.Compose, "zone:${w.no}", client.Method.SCHEDULED_SUGGEST_TZ, "{\"address\":${std.json.encode(address)}}") } }
+}
+/// The suggestion is there, or more zones are known: nobody picked one by hand, so it stands in the panel.
+fn State.follow_zone(mut s: State, mut d: frame.Desk) {
+    let n = s.window(s.zones.facts_for) ?? return
+    if s.windows[n].tz_picked { return }
+    let (zone, source, offset) = s.zones.suggested(now_ms(d))
+    s.windows[n].tz = if zone != "" { zone.clone() } else { s.zones.here() }
+    s.zones.want(s.windows[n].tz, mut d)
+    let name = if first_person(s.windows[n].to) is .Some((name, address)) { if name != "" { name.clone() } else { address.clone() } } else { "" }
+    s.windows[n].tz_note = if zone == "" { "" } else if source == "email" { d.words.tv("scheduled.picker.suggestedFromEmail", [("name", .Text(name.clone())), ("offset", .Text(offset))]) } else { d.words.tv("scheduled.picker.suggestedLastUsed", [("name", .Text(name.clone()))]) }
+}

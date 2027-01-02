@@ -1,0 +1,753 @@
+/// mailvault [--home FOLDER] [--read-only] [--made-up FILE].. [--assets FOLDER] [--seconds N] [--size 1440x900] [--now SECONDS] [--open settings|compose|update]..
+///
+/// Reads the mail of the MailVault that runs on this computer, and does to it what the person asks. Started with
+/// `--read-only` it changes nothing and says so.
+/// With `--made-up` no daemon is asked: the answers come from files that `checker/today-scenes.mjs` wrote, the later ones first.
+namespace mailvault
+
+struct Options { home: str = "", write: bool = true, made: Vec<str> = [], assets: str = "", seconds: u64 = 0, now: i64 = 0, check_files: bool = false, helper: str = "", size: ui.Size = ui.Size { w: 1200.0, h: 800.0 }, open: Vec<str> = [] }
+
+/// A call whose answer is still to come. `.None`: the program's own.
+struct Asked { ticket: u64, who: Option<frame.Who>, tag: str, quiet: bool }
+
+/// What the program holds of one window while it is open.
+struct Room { open: bool = false, seen: bool = false, host: u64 = 0, views: webview.Views = webview.Views.new(0), secrets: Vec<u32> = [], size: ui.Size = ui.Size { w: 0.0, h: 0.0 }, zoom: f64 = 1.0, scale: u64 = 0 }
+
+/// What the orders need beside the window's own.
+struct Hands {
+    /// Today's interface is to open after the end.
+    back: bool = false
+    /// The main window was drawn once.
+    drew: bool = false
+    rooms: Vec<Room> = [Room {}, Room {}, Room {}]
+    /// Orders for a window that isn't open yet, or isn't the one in hand.
+    held: Vec<(Win, frame.Order)> = []
+    /// Where each web view and password field was made.
+    slots: std.Map<u32, Win> = std.Map.new()
+    raise: Option<Win> = .None
+    asked: Vec<Asked> = []
+    /// Messages about a mail that the daemon is asked about, by the tag of the call.
+    notices: Vec<(str, frame.Notice)> = []
+    timers: std.Map<str, u64> = std.Map.new()
+    serial: u64 = 0
+    /// How many of the program's own first answers have come.
+    ready: u64 = 0
+    made: Option<frame.Made> = .None
+    /// The daemon that lies in the app, and the home folder MailVault's data is under. Empty outside the app.
+    helper: str = ""
+    home: str = ""
+    /// Pixels on their way to the window, and pictures it can forget.
+    pixels: Vec<(str, macparts.Pixels)> = []
+    gone: Vec<(Win, ui.ImageId)> = []
+    /// Those the settings show: their window takes them again each time it opens.
+    kept: Vec<(str, macparts.Pixels)> = []
+    assets: str = ""
+    /// The setting `appFont` whose faces the windows have.
+    font: str = OWN_FONT
+    /// What the system was asked and hasn't answered yet; `.3`: for the mail app.
+    system: Vec<(u64, frame.Who, str, bool)> = []
+    tickets: u64 = 0
+    /// The Mac tells of each press: while the keychain refuses, those beside its card count.
+    presses: bool = false
+    /// The language the menus are in.
+    menu_in: Option<words.Lang> = .None
+    /// For the clipboard, which only the window reaches.
+    copy: Option<str> = .None
+}
+
+const OWN_FONT: str = "instrument-sans"
+
+/// The windows that show a picture with this key.
+fn shown_in(key: str) -> Vec<Win> {
+    match frame.whose(key) ?? .Settings { .Sidebar | .List | .Find | .Reader => [.Main], .Settings => [.Settings], .Compose => [.Main, .Compose], _ => [.Main, .Settings] }
+}
+/// The window that an order needs; `.None`: any.
+fn Hands.needs_win(mut h: Hands, a: App, from: Win, order: frame.Order) -> Option<Win> {
+    match order {
+        // A time must outlast the window where it was asked for.
+        .After { .. } => .Some(.Main)
+        .Open { key, .. } | .Shut { key } => .Some(a.layer_home(key, from))
+        .Ask(d) => .Some(a.layer_home(d.key, from))
+        .Toast(t) => .Some(a.layer_home(t.key, from))
+        .Act(_) | .Focus(_) => .Some(from)
+        // At once, where it is: the next page of this slot may belong in another window. What waited for this one is void.
+        .Web(.Close { slot }) => { h.held.retain(|one| match one.1 { .Web(.Open { slot: s, .. }) | .Web(.Load { slot: s, .. }) | .Web(.Eval { slot: s, .. }) | .Web(.Focus { slot: s, .. }) => s != slot, _ => true }); .None }
+        .Web(.Open { slot, .. }) | .SecretOpen { slot, .. } => { let win = a.slot_home(slot, from); h.slots.insert(slot, win); .Some(win) }
+        .Web(.Load { slot, .. }) | .Web(.Eval { slot, .. }) | .Web(.Focus { slot, .. }) | .SecretRead { slot } | .SecretClose { slot } => .Some(h.slots.get(slot) ?? .Main)
+        _ => .None
+    }
+}
+fn Hands.waits(h: Hands, win: Win) -> bool { for w in h.held { if w.0 == win { return true } }; false }
+
+/// Carries out everything on the desk, and what that brings onto it. `here` is the window that `cmds` belongs to.
+fn carry(mut a: App, mut h: Hands, c: client.Client, mut cmds: ui.Cmds<Msg>, here: Option<Win>)
+    needs { ui.WindowHost, ui.desktop.Host, macparts.Mac, webview.Native, std.sys.Net, std.sys.Clock, std.sys.Fs }
+{
+    for _round in 0..200 {
+        let orders = a.take()
+        if orders.is_empty() { return }
+        for given in move orders {
+            let (from, order) = move given
+            let win = h.needs_win(a, from, order)
+            // Outside of all windows a time runs as well.
+            if here is .None && order is .After { .. } { win = .None }
+            if win is .Some(w) { if here != win || h.waits(w) { if a.there(w) { h.held.push((w, move order)) }; continue } }
+            carry_one(mut a, mut h, c, mut cmds, from, move order)
+        }
+    }
+}
+/// One message. What it orders is still to be carried out.
+fn heed(mut a: App, mut h: Hands, c: client.Client, mut cmds: ui.Cmds<Msg>, move msg: Msg) needs { std.sys.Net, std.sys.Clock, helper.Daemon } {
+    match move msg {
+        .Act(act) => { let did = a.desk.over.on(move act, mut cmds, |move x| .Act(move x)); a.did(move did) }
+        .News => h.news(mut a, c)
+        .Due { who, tag, serial } => if (h.timers.get("${who.name()}:$tag") ?? 0) == serial { a.hear(who, .After { tag }) }
+        .End => cmds.quit()
+        .Tend => if !a.desk.connected { let _ = helper.Daemon.tend(std.bytes.of_str(h.home), std.bytes.of_str(h.helper)) }
+        other => a.on(move other)
+    }
+}
+/// What waited for a window, now that it is open and in hand.
+fn carry_held(mut a: App, mut h: Hands, c: client.Client, mut cmds: ui.Cmds<Msg>, win: Win)
+    needs { ui.WindowHost, ui.desktop.Host, macparts.Mac, webview.Native, std.sys.Net, std.sys.Clock, std.sys.Fs }
+{
+    let all = std.mem.replace(mut h.held, [])
+    for one in move all {
+        let (w, order) = move one
+        if w == win { carry_one(mut a, mut h, c, mut cmds, win, move order) } else { h.held.push((w, move order)) }
+    }
+}
+fn carry_one(mut a: App, mut h: Hands, c: client.Client, mut cmds: ui.Cmds<Msg>, from: Win, move order: frame.Order)
+    needs { ui.WindowHost, ui.desktop.Host, macparts.Mac, webview.Native, std.sys.Net, std.sys.Clock, std.sys.Fs }
+{
+    match move order {
+        .Call { who, tag, method, params } => h.ask(mut a, c, .Some(who), tag, method, params)
+        .After { who, tag, ms } => {
+            h.serial += 1
+            h.timers.insert("${who.name()}:$tag", h.serial)
+            cmds.after(std.time.millis(ms.to_i64()), .Due { who, tag, serial: h.serial })
+        }
+        .Say(s) => {
+            let all = s is .SettingsChanged
+            let was = a.enter(if a.there(from) { from } else { .Main })
+            let told = s.clone()
+            a.said(move s)
+            let _ = a.enter(was)
+            if all { a.speak() }
+            if a.led_to(told, from) is .Some(win) { h.raise = .Some(win) }
+        }
+        .Picture { key, file, bytes, side } => {
+            let raw: Vec<u8> = if bytes.len() > 0 { bytes.view_of().to_vec() } else { std.sys.Fs.read(std.path.join(h.assets, "pictures/$file")) catch { _ => [] } }
+            if macparts.picture(raw, side) is .Some(p) { h.pixels.push((key, move p)) }
+        }
+        .Forget { key } => {
+            h.kept.retain(|k| k.0 != key)
+            for win in WINS { let was = a.enter(win); if a.desk.pictures.remove(key) is .Some(p) { h.gone.push((win, p.image)) }; let _ = a.enter(was) }
+        }
+        .Open { key, name, at, pop } => a.desk.over.open(key, name, at, move pop, mut cmds, |move x| .Act(move x))
+        .Ask(d) => a.desk.over.ask(move d, mut cmds, |move x| .Act(move x))
+        .Toast(t) => a.desk.over.toast(move t, mut cmds, |move x| .Act(move x))
+        .Shut { key } => a.desk.over.close(key, mut cmds)
+        .Act(act) => { let did = a.desk.over.on(move act, mut cmds, |move x| .Act(move x)); a.did(move did) }
+        .Focus(id) => cmds.focus(id)
+        .Copy { text } => h.copy = .Some(text)
+        .Link { url } => if frame.may_open(url) { ui.desktop.open_url(url.trim()) catch { _ => {} } }
+        .PickFiles { who, tag, folders, many, kinds } => {
+            let paths = ui.desktop.open_files(ui.desktop.OpenFileOptions { can_choose_files: !folders, can_choose_directories: folders, allows_multiple: many, allowed_extensions: kinds.clone() }) catch { _ => Option<Vec<str>>.None }
+            a.hear(who, .Files { tag, paths: paths ?? [] })
+        }
+        .PickSave { who, tag, name } => {
+            let path = ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name) }) catch { _ => Option<str>.None }
+            a.hear(who, .Files { tag, paths: if path is .Some(p) { [p.clone()] } else { [] } })
+        }
+        .ReadFile { who, tag, path } => {
+            let bytes: Option<std.bytes.Bytes> = .None
+            try { bytes = .Some(std.bytes.Bytes.from_vec(std.sys.Fs.read(path)?)) } catch { _ => {} }
+            a.hear(who, .File { tag, bytes: move bytes })
+        }
+        .WriteFile { path, bytes } => write_file(a, path, bytes)
+        .Reveal { path } => ui.desktop.reveal_file(path) catch { _ => {} }
+        .Web(w) => h.web(move w)
+        .SecretOpen { slot, focus } => {
+            let at = h.place_of(slot)
+            macparts.Mac.password_open(h.rooms[at].host, slot)
+            if !h.rooms[at].secrets.contains(slot) { h.rooms[at].secrets.push(slot) }
+            if focus { macparts.Mac.password_focus(h.rooms[at].host, slot) }
+        }
+        .SecretRead { slot } => if frame.slot_of(slot) is .Some(who) { a.hear(who, .Secret { slot, what: .Text(macparts.password(h.rooms[h.place_of(slot)].host, slot)) }) }
+        .SecretClose { slot } => { let at = h.place_of(slot); macparts.Mac.password_close(h.rooms[at].host, slot); h.rooms[at].secrets.retain { s => s != slot } }
+        .Notify(n) => if a.notice(n) is .Some(now) { ui.desktop.notify(ui.desktop.Notification { title: now.title.clone(), body: now.text.clone(), identifier: .Some(now.tag.clone()) }) catch { _ => {} } }
+        .NotifyOf { account, notice } => {
+            h.serial += 1
+            let tag = "notice:${h.serial}"
+            h.notices.push((tag.clone(), notice.clone()))
+            h.ask(mut a, c, .None, tag, client.Method.NOTIFY_DECIDE, "{\"accountId\":${std.json.encode(account)},\"folder\":\"INBOX\",\"from\":\"\",\"viewIds\":[],\"focusHeld\":${a.desk.quiet}}")
+        }
+        .Arrived { notice } => a.arrived(notice)
+        .Badge { text } => ui.desktop.set_dock_badge(if text == "" { .None } else { .Some(text) }) catch { _ => {} }
+        .Quit => cmds.quit()
+        .ToToday => { h.back = true; cmds.quit() }
+        // The window the drag began in.
+        .DragOut { path, name } => if h.made is .None { let _ = macparts.Mac.drag_file(h.rooms[from.at()].host, std.bytes.of_str(path), std.bytes.of_str(name)) }
+        .AppIcon { name } => {
+            let raw: Vec<u8> = std.sys.Fs.read(std.path.join(h.assets, "pictures/${icon_file(name)}")) catch { _ => [] }
+            let _ = macparts.Mac.app_icon(raw)
+        }
+        asked => h.ask_system(mut a, move asked)
+    }
+}
+
+fn Hands.ask(mut h: Hands, mut a: App, c: client.Client, who: Option<frame.Who>, tag: str, method: client.Method, params: str) needs { std.sys.Net, std.sys.Clock } {
+    if h.made is .Some(m) {
+        let result: Result<str, client.CallError> = if m.answer(method.name(), params) is .Some(text) { .Ok(text) } else { .Err(.Unavailable { why: .Closed }) }
+        h.answered(mut a, who, tag, move result, true)
+        return
+    }
+    let ticket = c.call(method, params)
+    h.asked.push(Asked { ticket, who, tag: tag.clone(), quiet: !worth_word(method.name()) })
+}
+
+fn Hands.answered(mut h: Hands, mut a: App, who: Option<frame.Who>, tag: str, move result: Result<str, client.CallError>, quiet: bool) {
+    if result is .Err(.NotAllowed) && !quiet { a.desk.toast(layers.Toast { key: "app:readonly", kind: .Info, text: frame.READ_ONLY, life_ms: layers.TOAST_MS }) }
+    if who is .Some(w) { a.hear(w, .Answer { tag: tag.clone(), result: move result }); return }
+    for i in 0..h.notices.len() {
+        if h.notices[i].0 != tag { continue }
+        let (_, notice) = h.notices.remove(i) catch { _ => return }
+        a.answered_notice(notice, result)
+        return
+    }
+    if tag == "logins" { a.keychain_read(result) }
+    if result is .Ok(text) { a.started(tag, text) }
+    h.ready += 1
+    let first: u64 = if a.desk.read_only { 2 } else { 3 }
+    if h.ready == first { a.joined(); a.all_hear(.Fresh) } else if h.ready > first { a.all_hear(.Said(if tag == "settings" { .SettingsChanged } else { .AccountsChanged })) }
+}
+
+@derive(std.Json) struct Logins { credentials: Option<std.Map<str, str>> }
+
+/// The language of the settings, or the one on screen if its texts can't be read.
+fn App.speak(mut a: App) needs { std.sys.Fs } {
+    let lang = words.Lang.of(a.desk.text("language", "en")) ?? return
+    if lang != a.desk.words.lang { a.desk.words.switch(a.texts, lang) catch { _ => {} } }
+}
+/// The settings and accounts that every screen needs first.
+fn App.started(mut a: App, tag: str, text: str) {
+    try {
+        if tag == "logins" {
+            a.desk.logins = std.Map.new()
+            if std.json.decode<Logins>(text)?.credentials is .Some(all) { a.desk.logins = all.clone() }
+        } else if tag == "settings" {
+            let values = std.json.decode<client.Settings>(text)?.values
+            a.desk.take_settings(values)
+            a.follow_settings()
+        } else {
+            a.desk.accounts = []
+            let listed = std.json.decode<client.Accounts>(text)?.accounts
+            for x in move listed { a.desk.accounts.push(frame.Account { email: x.email ?? "", name: x.name ?? "", id: x.id }) }
+        }
+    } catch { _ => {} }
+}
+fn Hands.begin(mut h: Hands, mut a: App, c: client.Client) needs { std.sys.Net, std.sys.Clock } {
+    h.ready = 0
+    h.ask(mut a, c, .None, "settings", client.Method.SETTINGS_GET, "{}")
+    h.accounts(mut a, c)
+}
+/// The sign-ins stay in this program's memory. Who only reads gets none, and the keychain isn't asked.
+fn Hands.accounts(mut h: Hands, mut a: App, c: client.Client) needs { std.sys.Net, std.sys.Clock } {
+    if !a.desk.read_only { h.ask(mut a, c, .None, "logins", client.Method.CREDENTIALS_GET, "{}") }
+    h.ask(mut a, c, .None, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+}
+
+fn write_file(a: App, path: str, bytes: std.bytes.Bytes) needs { std.sys.Fs } {
+    if a.desk.passing != "" && path.starts_with(a.desk.passing) { std.sys.Fs.make_dir_all(a.desk.passing) catch { _ => {} } }
+    if a.desk.keeping != "" && path.starts_with(a.desk.keeping) { std.sys.Fs.make_dir_all(a.desk.keeping) catch { _ => {} } }
+    std.sys.Fs.write(path, bytes.view_of().to_vec()) catch { _ => {} }
+}
+
+/// The last calls of the screens, and up to two seconds for their answers.
+fn Hands.end(mut h: Hands, mut a: App, c: client.Client) needs { std.sys.Net, std.sys.Clock, std.sys.Fs } {
+    a.all_hear(.Quit)
+    h.asked = []
+    for (_, order) in a.take() {
+        if order is .Call { who, tag, method, params } { h.ask(mut a, c, .Some(who), tag, method, params) }
+        else if order is .WriteFile { path, bytes } { write_file(a, path, bytes) }
+    }
+    for _ in 0..200 {
+        if h.asked.is_empty() { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+        h.news(mut a, c)
+    }
+}
+
+fn Hands.news(mut h: Hands, mut a: App, c: client.Client) needs { std.sys.Net, std.sys.Clock } {
+    let client.News { answers, events } = c.news()
+    for answer in move answers {
+        for i in 0..h.asked.len() {
+            if h.asked[i].ticket != answer.ticket { continue }
+            let it = h.asked.remove(i) catch { _ => break }
+            let again = it.tag == "keychain.retry" && it.who == .Some(.Start)
+            h.answered(mut a, it.who, it.tag, move answer.result, it.quiet)
+            // The sign-ins that were kept back.
+            if again { h.accounts(mut a, c) }
+            break
+        }
+    }
+    for event in move events {
+        match move event {
+            .Connected { .. } | .Lagged { .. } => h.begin(mut a, c)
+            .Gone { why } => { a.parted(why); a.all_hear(.Gone) }
+            .Heard { topic, payload } => {
+                if topic == client.Topic.SettingsChanged { h.ask(mut a, c, .None, "settings", client.Method.SETTINGS_GET, "{}") }
+                if topic == client.Topic.AccountsChanged { h.accounts(mut a, c) }
+                if topic == client.Topic.Notify { a.arrived(payload) }
+                a.all_hear(.Event { topic, payload })
+            }
+        }
+    }
+}
+
+// ---- The system ----
+
+/// With made-up mail the Mac is made up too: nothing is opened, set or ejected.
+fn Hands.ask_system(mut h: Hands, mut a: App, move order: frame.Order) needs { macparts.Mac } {
+    if h.made is .Some(_) { if frame.pretend(order) is .Some(one) { a.hear(one.0, one.1.clone()) }; return }
+    if a.desk.read_only && changes_system(order) {
+        a.desk.toast(layers.Toast { key: "app:readonly", kind: .Info, text: frame.READ_ONLY, life_ms: layers.TOAST_MS })
+        order = only_look(order)
+    }
+    let host = h.rooms[0].host
+    h.tickets += 1
+    let ticket = h.tickets
+    match move order {
+        .OpenFile { who, tag, path, with } => h.waiting(mut a, ticket, who, tag, false, macparts.Mac.open(host, ticket, std.bytes.of_str(path), std.bytes.of_str(with)))
+        .Eject { who, tag, path } => h.waiting(mut a, ticket, who, tag, false, macparts.Mac.eject(host, ticket, std.bytes.of_str(path)))
+        .Programs { who, tag, path } => {
+            let all: Vec<frame.Program> = []
+            for p in macparts.programs(std.bytes.of_str(path)) { all.push(frame.Program { name: p.name.clone(), path: p.path.clone(), default: all.is_empty() }) }
+            a.hear(who, .System { tag, what: .Programs { all } })
+        }
+        .MailApp { who, tag, make } => if make { h.waiting(mut a, ticket, who, tag, true, macparts.Mac.mail_app_make(host, ticket)) } else { a.hear(who, .System { tag, what: mail_app("") }) }
+        .LoginItem { who, tag, set } => {
+            // shortcut: the window waits for the system's word, some milliseconds.
+            let (now, why) = macparts.login_item(set)
+            let there = now != .NotBundled
+            a.hear(who, .System { tag, what: .LoginItem { on: now == .On || now == .Approval, there, approval: now == .Approval, reason: if there { "" } else if std.os.macos() { "not-bundled" } else { "platform" }, why } })
+        }
+        _ => {}
+    }
+}
+/// How mail links stand now. `asked` is the hint when this app may ask but they don't open here.
+fn mail_app(asked: str) -> frame.System needs { macparts.Mac } {
+    let now = macparts.Mac.mail_app()
+    let (ours, can_set) = (now % 2 == 1, now >= 2)
+    .MailApp { ours, can_set, hint: if ours { "" } else if can_set { asked.clone() } else if std.os.macos() { "macos_mail_app" } else { "linux_manual" } }
+}
+/// `taken` 0: the system wasn't asked, and that is the answer.
+fn Hands.waiting(mut h: Hands, mut a: App, ticket: u64, who: frame.Who, tag: str, mail: bool, taken: u32) needs { macparts.Mac } {
+    h.system.push((ticket, who, tag.clone(), mail))
+    if taken == 0 { h.system_said(mut a, ticket, false, "") }
+}
+/// Only the first answer to a ticket counts.
+fn Hands.system_said(mut h: Hands, mut a: App, ticket: u64, ok: bool, why: str) needs { macparts.Mac } {
+    for i in 0..h.system.len() {
+        if h.system[i].0 != ticket { continue }
+        let (_, who, tag, mail) = h.system.remove(i) catch { _ => return }
+        a.hear(who, .System { tag, what: if mail { mail_app("macos_confirm") } else { .Done { ok, why: why.clone() } } })
+        return
+    }
+}
+
+/// Which room a web view or password field is in.
+fn Hands.place_of(h: Hands, slot: u32) -> u64 { (h.slots.get(slot) ?? Win.Main).at() }
+fn Hands.web(mut h: Hands, move w: frame.Web) needs { webview.Native } {
+    match move w {
+        .Open { slot, flags, w, h: high, ground } => { let at = h.place_of(slot); if h.rooms[at].views.open(slot, flags) { h.rooms[at].views.size(slot, w, high); h.rooms[at].views.ground(slot, ground) } }
+        .Load { slot, html } => h.rooms[h.place_of(slot)].views.load(slot, html)
+        .Eval { slot, js } => h.rooms[h.place_of(slot)].views.eval(slot, js)
+        .Focus { slot, on } => h.rooms[h.place_of(slot)].views.focus(slot, on)
+        .Close { slot } => { let at = h.place_of(slot); h.rooms[at].views.close(slot) }
+    }
+}
+
+/// Puts the web views and password fields where their slots were drawn.
+fn Room.place(h: Room, slots: [ui.engine.SurfacePlacement]) needs { webview.Native, macparts.Mac } {
+    h.views.place(slots)
+    for slot in h.secrets {
+        let drawn = false
+        for p in slots {
+            if p.slot_id != slot { continue }
+            drawn = true
+            macparts.Mac.password_place(h.host, slot, p.rect.x.to_f64(), p.rect.y.to_f64(), p.rect.w.to_f64(), p.rect.h.to_f64(), p.clip.x.to_f64(), p.clip.y.to_f64(), p.clip.w.to_f64(), p.clip.h.to_f64(), if p.visible { 1 } else { 0 })
+        }
+        if !drawn { macparts.Mac.password_place(h.host, slot, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0) }
+    }
+}
+
+/// What the web views and the Mac say between two turns. True when something was said.
+fn Hands.listen(mut h: Hands, mut a: App) -> bool needs { webview.Native, macparts.Mac } {
+    let some = false
+    for win in WINS {
+        if !h.rooms[win.at()].open { continue }
+        while h.rooms[win.at()].views.next() is .Some(line) {
+            // Each line is JSON with the slot it comes from.
+            let slot = ((std.json.Value.parse(line) ?? .Null).get("slot") ?? .Null).as_u64() ?? 0
+            if frame.slot_of(slot.to_u32()) is .Some(who) { a.hear(who, .Web { slot: slot.to_u32(), text: line }); some = true }
+        }
+        while macparts.next(h.rooms[win.at()].host) is .Some(event) {
+            some = true
+            match move event {
+                .Dark { dark } => { a.desk.system_dark = dark; a.desk.follow() }
+                .Motion { reduced } => a.desk.calm = reduced
+                .Menu { item } => h.menu(mut a, item)
+                // Files go to the mail that is written only when they are dropped on it.
+                .Drop { paths } => for who in frame.ALL { if (who == .Compose) == (win == .Compose) { a.hear(who, .Files { tag: "drop", paths: paths.clone() }) } }
+                .PasswordChanged { slot } => if frame.slot_of(slot) is .Some(who) { a.hear(who, .Secret { slot, what: .Changed }) }
+                .PasswordSubmit { slot } => if frame.slot_of(slot) is .Some(who) { a.hear(who, .Secret { slot, what: .Enter }) }
+                .PasswordCancel { slot } => if frame.slot_of(slot) is .Some(who) { a.hear(who, .Secret { slot, what: .Escape }) }
+                .Link { url } => a.linked(url)
+                .Press { x, y } => a.start.pressed(x.to_f32(), y.to_f32(), mut a.desk)
+                .Answer { ticket, ok, why } => h.system_said(mut a, ticket, ok, why)
+                .Over { .. } | .DragEnd { .. } | .Promised { .. } => {}
+            }
+        }
+    }
+    some
+}
+
+// ---- The windows ----
+
+/// The size a window was left at, or today's first one; never under the smallest.
+fn App.opens_at(a: App, win: Win) -> ui.Size {
+    let (key, first, low) = if win == .Settings { ("settingsWindowSize", ui.Size { w: 1080.0, h: 760.0 }, least(win)) } else { ("composeSize", ui.Size { w: 900.0, h: 680.0 }, least(win)) }
+    let kept = a.desk.pref(key)
+    let w = (kept.get("width") ?? .Null).as_f64() ?? first.w.to_f64()
+    let h = (kept.get("height") ?? .Null).as_f64() ?? first.h.to_f64()
+    ui.Size { w: w.to_f32().max(low.w).min(8000.0), h: h.to_f32().max(low.h).min(8000.0) }
+}
+fn least(win: Win) -> ui.Size { match win { .Main => ui.Size { w: 600.0, h: 600.0 }, .Settings => ui.Size { w: 720.0, h: 420.0 }, .Compose => ui.Size { w: 200.0, h: 200.0 } } }
+/// The middle of the Mac's window buttons: that of each window's header.
+fn lights(win: Win) -> f64 { if win == .Settings { 36.0 } else { 28.0 } }
+
+/// Lets go of everything in a window that is about to close, and keeps its size.
+fn Hands.leave(mut h: Hands, mut a: App, win: Win) needs { webview.Native, macparts.Mac } {
+    let room = std.mem.replace(mut h.rooms[win.at()], Room {})
+    room.views.close_all()
+    for slot in room.secrets { macparts.Mac.password_close(room.host, slot) }
+    let size = a.panes[win.at()].size
+    a.panes[win.at()] = Pane {}
+    h.held.retain(|o| o.0 != win)
+    h.gone.retain(|g| g.0 != win)
+    h.slots.retain(|_, w| w != win)
+    if a.desk.read_only || room.size.w == 0.0 || size == room.size { return }
+    // Kept as large as the window is on the screen, whatever it is zoomed to.
+    let scale = room.scale.to_f32() / 1000.0
+    let value = std.json.Value.parse("{\"width\":${(size.w * scale + 0.5).to_i64()},\"height\":${(size.h * scale + 0.5).to_i64()}}") ?? .Null
+    if win == .Settings { a.desk.set(.Settings, "settingsWindowSize", value) } else { a.desk.set(.Compose, "composeSize", value) }
+}
+
+/// `ui.app.run`, with the orders carried out after each message and all that moves settled right before each draw.
+fn window(move a: App, c: client.Client, move made: Option<frame.Made>, o: Options) -> u8
+    needs { ui.WindowHost, ui.desktop.Host, macparts.Mac, webview.Native, helper.Daemon, std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+{
+    macparts.Mac.links_ready()
+    let r = ui.app.Runner.open<Win, Msg>()
+    defer r.close()
+    for (face, file) in looks.FACES { r.font(face, std.path.join(o.assets, file)) }
+    let h = Hands { made: move made, assets: o.assets.clone(), helper: o.helper.clone(), home: o.home.clone() }
+    let opened = false
+    let clean = true
+    defer { if !clean { r.abort_turn() } }
+    while !r.should_exit() {
+        clean = false
+        let wall = std.sys.Clock.wall()
+        a.desk.now = words.When { at: if o.now > 0 { o.now } else { wall.ns / 1_000_000_000 }, offset: std.sys.Clock.zone_offset(wall) catch { _ => 0i64 } }
+        let font = a.desk.text("appFont", OWN_FONT)
+        if font != h.font {
+            // A new set: one face under two weights would stay twice, and the next window take the older.
+            let set = ui.app.FontSet.new()
+            for (face, file) in looks.FACES { set.add(face, std.path.join(o.assets, file)) }
+            for cut in faces(o.assets, font) { set.add(cut.face, cut.spec, cut.weight) }
+            r.set_fonts(move set)
+            h.font = font
+        }
+        r.sh.clear()
+        for win in [Win.Settings, Win.Compose] { if h.rooms[win.at()].open && !a.there(win) { h.leave(mut a, win) } }
+        for win in WINS {
+            if !a.there(win) { continue }
+            // Elsewhere than on a Mac the others don't outlive the main window.
+            let close: Msg = match win { .Main => if a.desk.mac { .Away } else { .End }, .Settings => .Settings(.Close), .Compose => .Compose(.Close) }
+            let title = match win { .Main => "MailVault", .Settings => a.desk.words.t("settingsPage.settings"), .Compose => a.desk.words.t("compose.newMessage") }
+            r.sh.window_with(win, title, ui.app.WindowSpec {
+                kind: .Standard { initial_size: if win == .Main { o.size } else { a.opens_at(win) }, min: .Some(least(win)), visible: a.up(win) }
+                theme: if a.desk.dark() { .Dark } else { .Light }
+                motion: if a.desk.calm { .Reduced } else { .Full }
+            })
+            r.sh.on_close(move close)
+        }
+        if o.seconds > 0 { r.sh.every("end", std.time.millis(o.seconds.to_i64() * 1000), .End) }
+        if a.desk.calm && a.moving() { r.sh.every("motions", motions.TICK, .Tick) }
+        // The dates in the list: "10:02" becomes "Yesterday".
+        r.sh.every("minute", std.time.millis(60_000), .Second)
+        if !a.desk.connected && h.helper != "" { r.sh.every("helper", std.time.millis(1000), .Tend) }
+        // Ordered outside a message: by a page, the Mac or a `settle`.
+        if !a.desk.orders.is_empty() || !a.given.is_empty() { r.sh.every("orders", std.time.millis(1), .Tick) }
+        r.sh.fd(c.bell(), .News)
+        r.reconcile_windows()
+        if !opened && !r.is_open(Win.Main) { clean = true; return 2u8 }
+        for win in WINS {
+            let at = win.at()
+            if !r.is_open(win) { continue }
+            if !h.rooms[at].open {
+                let host = r.window_handle(win)
+                h.rooms[at] = Room { open: true, seen: a.up(win), host, views: webview.Views.new(host) }
+                macparts.Mac.follow_edges(host)
+                if win != .Settings { macparts.Mac.accept_drops(host) }
+                if win == .Settings { for (key, p) in h.kept { h.pixels.push((key.clone(), macparts.Pixels { w: p.w, h: p.h, rgba: p.rgba.clone() })) } }
+            }
+            let scale = scale_milli(a.text_scale(), h.rooms[at].zoom)
+            if h.rooms[at].scale != scale {
+                h.rooms[at].scale = scale
+                let _ = r.with_window(win) { mut w => { let _ = w.set_ui_scale(scale) } }
+                // The Mac's buttons stay as large, in the middle of a header that doesn't.
+                let by = scale.to_f64() / 1000.0
+                macparts.Mac.hold_lights(h.rooms[at].host, 16.0 * by, lights(win) * by)
+            }
+            if a.up(win) && !h.rooms[at].seen { h.raise = .Some(win) }
+            h.rooms[at].seen = a.up(win)
+        }
+        if h.raise is .Some(win) { if win == .Main { a.away = false }; if h.rooms[win.at()].open { macparts.Mac.raise(h.rooms[win.at()].host) }; h.raise = .None }
+        if !opened {
+            opened = true
+            macparts.Mac.watch_looks(h.rooms[0].host)
+            macparts.Mac.drag_ready(h.rooms[0].host)
+            macparts.Mac.links_to(h.rooms[0].host)
+            if h.made is .Some(_) { h.begin(mut a, c) }
+            for what in o.open { if what == "settings" { a.desk.say(.Settings { page: "", spot: "" }) } else if what == "update" {
+                // To look at it: this app has no list of new versions to ask, so nothing else opens it. Never over real mail.
+                if h.made is .Some(_) { a.start.offer_update("9.9.9", frame.PROGRAM, true, mut a.desk, "Made up, to look at.") }
+            } else { a.desk.say(.Write { kind: .New, mail: .None, to: "", text: "" }) } }
+        }
+        if h.menu_in != .Some(a.desk.words.lang) { h.menu_in = .Some(a.desk.words.lang); macparts.Mac.app_menu(h.rooms[0].host, menu_words(a.desk.words)) }
+        let refuses = a.start.keychain is .Some(_)
+        if refuses != h.presses { h.presses = refuses; macparts.Mac.watch_presses(h.rooms[0].host, if refuses { 1 } else { 0 }) }
+        let pump = r.begin_pre_shell()
+        loop {
+            match move pump {
+                .Done => {
+                    if r.is_post_route() { break }
+                    for win in WINS {
+                        if r.find_slot(win) is .Some(at) {
+                            let leased = r.take_slot(at)
+                            if move leased is .Some(lw) { h.rooms[win.at()].place(lw.session.scene.surfaces()); r.restore_slot(at, move lw) }
+                        }
+                    }
+                    if r.check_quit_after_step() { clean = true; break }
+                    let quit = r.maybe_queue_quit()
+                    if !(quit is .Done) { pump = move quit; continue }
+                    r.reconcile_wakes()
+                    r.begin_post_route()
+                    pump = r.poll_and_begin_route()
+                }
+                .Draw { slot } => {
+                    let win = r.slot_id(slot)
+                    let was = a.enter(win)
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        a.settle(mut lw.session.scene)
+                        draw_in(a, mut lw.session.scene.draft, win)
+                        if h.rooms[win.at()].size.w == 0.0 { h.rooms[win.at()].size = a.desk.size }
+                    }
+                    let _ = a.enter(was)
+                    pump = r.after_draw()
+                }
+                .On { slot, msg } => {
+                    let here: Option<Win> = if slot is .Some(at) { .Some(r.slot_id(at)) } else { .None }
+                    let was = a.enter(here ?? .Main)
+                    let sink = r.begin_on_any(slot)
+                    heed(mut a, mut h, c, mut sink, move msg)
+                    carry(mut a, mut h, c, mut sink, here)
+                    let _ = a.enter(was)
+                    pump = r.end_on_any(slot, move sink)
+                }
+                .ShellChange { .. } => pump = .Done
+            }
+        }
+        if h.listen(mut a) { for win in WINS { r.invalidate(win) } }
+        // What waited for another window than the one in hand. Before its first draw there is nothing to give the keyboard to.
+        for win in WINS {
+            if !h.waits(win) || h.rooms[win.at()].size.w == 0.0 { continue }
+            let Some(at) = r.find_slot(win) else { continue }
+            let leased = r.take_slot(at)
+            if move leased is .Some(lw) {
+                let was = a.enter(win)
+                // Blood carries out only what was queued in a window's own turn, so this one is ended by hand.
+                let floor = lw.session.cmd_floor()
+                let sink = lw.session.take_cmds()
+                carry_held(mut a, mut h, c, mut sink, win)
+                lw.session.queue_cmds(move sink)
+                while lw.session.next_send(floor) is .Some(msg) {
+                    let sink = lw.session.take_cmds()
+                    heed(mut a, mut h, c, mut sink, move msg)
+                    carry(mut a, mut h, c, mut sink, .Some(win))
+                    lw.session.queue_cmds(move sink)
+                }
+                let _ = a.enter(was)
+                r.restore_slot(at, move lw)
+            }
+            r.invalidate(win)
+        }
+        if h.copy is .Some(text) { let _ = r.with_window(Win.Main) { mut w => { let _ = w.clipboard_write(text) } }; h.copy = .None }
+        if !h.pixels.is_empty() || !h.gone.is_empty() {
+            for win in WINS {
+                if !r.is_open(win) { continue }
+                let was = a.enter(win)
+                let _ = r.with_window(win) { mut w =>
+                    for (of, id) in h.gone { if of == win { w.release_image(id) } }
+                    for (key, p) in h.pixels {
+                        if !shown_in(key).contains(win) { continue }
+                        let old = if (try a.desk.pictures.get(key)) is .Ok(had) { had.image } else { ui.ImageId.none() }
+                        let _ = a.desk.pictures.insert(key.clone(), frame.Picture { image: w.replace_image(old, p.rgba, p.w, p.h), w: p.w.to_f32(), h: p.h.to_f32() })
+                    }
+                }
+                let _ = a.enter(was)
+                r.invalidate(win)
+            }
+            h.gone = []
+            let all = std.mem.replace(mut h.pixels, [])
+            for one in move all {
+                let (key, p) = move one
+                if !shown_in(key).contains(.Settings) { continue }
+                h.kept.retain(|k| k.0 != key)
+                h.kept.push((key, move p))
+            }
+        }
+        // Drawn: the next start may come here again. Until then MailVault takes this one for failed.
+        if a.desk.inside && !h.drew && h.rooms[0].size.w > 0.0 { h.drew = true; std.sys.Fs.write(choice(o.home), std.bytes.of_str("blood")) catch { _ => {} } }
+        clean = true
+    }
+    h.end(mut a, c)
+    for room in mut h.rooms { room.views.close_all() }
+    if !h.back { return 0u8 }
+    std.sys.Fs.remove(choice(o.home)) catch { _ => {} }
+    TO_TODAY
+}
+
+/// What `window` gives when MailVault has to open again with today's interface.
+const TO_TODAY: u8 = 77
+/// Which interface MailVault opens with; written there and here (mail-vault-app, src-core/src/interface.rs).
+fn choice(home: str) -> str { std.path.join(home, "Library/Application Support/com.mailvault.app/interface") }
+/// Whether the program lies in MailVault's own app.
+fn inside(beside: str) -> bool needs { std.sys.Fs } {
+    std.os.macos() && beside.ends_with(".app/Contents/MacOS") && (std.sys.Fs.exists(std.path.join(beside, "mailvault")) catch { _ => false })
+}
+
+/// The faces for the setting `appFont`, files with their whole path. One that is missing leaves the app its own font.
+fn faces(assets: str, app_font: str) -> Vec<looks.Cut> needs { std.sys.Fs } {
+    for id in [app_font.clone(), OWN_FONT.clone()] {
+        let (all, whole): (Vec<looks.Cut>, bool) = ([], true)
+        for cut in looks.cuts(id) {
+            if !cut.spec.contains("/") { all.push(cut.clone()); continue }
+            let path = std.path.join(assets, cut.spec)
+            if !(std.sys.Fs.exists(path) catch { _ => false }) { whole = false }
+            all.push(looks.Cut { spec: path, ..cut })
+        }
+        if whole || id == OWN_FONT { return all }
+    }
+    []
+}
+
+/// The first of these folders that has `file`.
+fn having(file: str, of: Vec<str>) -> str needs { std.sys.Fs } {
+    for dir in of { if std.sys.Fs.exists(std.path.join(dir, file)) catch { _ => false } { return dir.clone() } }
+    ""
+}
+
+fn options() -> Options needs { std.sys.Env } {
+    let o = Options { home: std.sys.Env.var("HOME") ?? "" }
+    let i: u64 = 0
+    while std.sys.Env.arg(i) is .Some(word) {
+        let next = std.sys.Env.arg(i + 1) ?? ""
+        match word {
+            "--read-only" => { o.write = false; i += 1; continue }
+            // What everyone needed before it was the rule: still one word, or it would swallow the next.
+            "--write" => { i += 1; continue }
+            // For tools/mac-app.sh: says by its exit code whether the app holds its own fonts and texts.
+            "--check-files" => { o.check_files = true; i += 1; continue }
+            "--home" => o.home = next, "--made-up" => o.made.push(next), "--open" => o.open.push(next), "--assets" => o.assets = next
+            "--seconds" => o.seconds = std.num.parse_u64(next) ?? 0
+            "--now" => o.now = (std.num.parse_u64(next) ?? 0).to_i64()
+            "--size" => {
+                let wh = std.text.split(next, "x")
+                if wh.len() == 2 { o.size = ui.Size { w: (std.num.parse_u64(wh[0]) ?? 1200).to_f32(), h: (std.num.parse_u64(wh[1]) ?? 800).to_f32() } }
+            }
+            _ => {}
+        }
+        i += 2
+    }
+    // Made-up mail is never changed.
+    if !o.made.is_empty() { o.write = false }
+    o
+}
+
+/// Today's `mailvault-export` in the app's own folder for caches; the system empties it, no program does.
+fn passing(home: str) -> str needs { std.sys.Env } {
+    let set = if std.os.macos() { "" } else { std.sys.Env.var("XDG_CACHE_HOME") ?? "" }
+    if set == "" && home == "" { return "" }
+    std.path.join(if set != "" { set } else { std.path.join(home, if std.os.macos() { "Library/Caches" } else { ".cache" }) }, "com.mailvault.blood/mailvault-export")
+}
+
+/// Where the system keeps what belongs to a program. The name of a Mac app's folder is its identifier.
+fn keeping(home: str) -> str needs { std.sys.Env } {
+    let set = if std.os.macos() { "" } else { std.sys.Env.var("XDG_DATA_HOME") ?? "" }
+    if set == "" && home == "" { return "" }
+    std.path.join(if set != "" { set } else { std.path.join(home, if std.os.macos() { "Library/Application Support" } else { ".local/share" }) }, "com.mailvault.blood")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, ui.desktop.Host.Live, macparts.Mac, webview.Native, helper.Daemon } {
+        let o = options()
+        let beside = std.path.parent(std.sys.Process.self_path() catch { _ => "" }) ?? "."
+        o.assets = having("regular.ttf", [o.assets.clone(), std.path.join(beside, "../Resources/blood"), std.path.join(beside, "../Resources/assets"), std.path.join(beside, "assets"), "assets"])
+        let texts = having("words/en.json", [o.assets.clone(), std.path.join(o.assets, "../packages/words/assets"), "packages/words/assets"])
+        if o.assets == "" || texts == "" { std.sys.Stdio.eprintln("no fonts or texts found: give the repo's folder `assets` with --assets"); return 1 }
+        if o.check_files {
+            let whole = try { let _ = words.Words.load(texts, .De)?; true } catch { _ => false }
+            return if whole && o.assets.contains("/Resources/") && texts == o.assets { 0u8 } else { 1u8 }
+        }
+        try {
+            let first = words.computer_languages()
+            let a = App { desk: frame.desk(words.Words.load(texts, .En, if first.is_empty() { "" } else { first[0].clone() })?), texts }
+            a.desk.read_only = !o.write
+            a.desk.stand = .Main
+            a.desk.inside = inside(beside) && o.made.is_empty()
+            if !o.write && o.made.is_empty() { a.desk.toast(layers.Toast { key: "app:reading", kind: .Info, text: frame.READ_ONLY_START, close: true }) }
+            let loads = std.path.join(o.home, "Downloads")
+            if o.home != "" && (std.sys.Fs.exists(loads) catch { _ => false }) { a.desk.downloads = loads }
+            a.desk.passing = passing(o.home)
+            if o.made.is_empty() { a.desk.keeping = keeping(o.home) }
+            let made: Option<frame.Made> = .None
+            if o.made.len() > 0 {
+                let all = frame.made("[]")?
+                for file in o.made { all.more(std.sys.Fs.read_text(file)?)? }
+                made = .Some(move all)
+            }
+            let own = std.path.join(beside, "mailvault-daemon")
+            if o.made.is_empty() && (std.sys.Fs.exists(own) catch { _ => false }) { helper.Daemon.sweep(std.bytes.of_str(own)); o.helper = own }
+            let c = client.open(o.home, client.Options { read_only: !o.write })?
+            let code = 0u8
+            scope {
+                // With made-up mail nobody works, and no daemon is looked for.
+                let worker = fork { if o.made.is_empty() { c.work() } }
+                code = window(move a, c, move made, o)
+                c.close()
+                // After the last call, before the window is forgotten.
+                helper.Daemon.end()
+                if code == TO_TODAY { code = if macparts.Mac.reopen() == 1 { 0 } else { 1 } }
+                worker.join_ok()
+            }
+            client.release(move c)
+            code
+        } catch { _ => { std.sys.Stdio.eprintln("the texts, the made-up mail or the daemon's folder can't be read"); 1u8 } }
+    }
+}

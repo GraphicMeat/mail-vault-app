@@ -1,0 +1,366 @@
+/// Small parts and helpers that every page of this package draws with.
+namespace people
+
+/// `s` as a JSON string.
+pub fn j(s: str) -> str { std.json.encode(s) }
+/// A JSON array of strings.
+pub fn js(of: [str]) -> str {
+    let out = "["
+    for i in 0..of.len() { if i > 0 { out.push(",") }; out.push(j(of[i])) }
+    out.push("]")
+    out
+}
+/// A JSON object; each value is JSON already.
+pub fn obj(of: [(str, str)]) -> str {
+    let out = "{"
+    let first = true
+    for (k, v) in of {
+        if !first { out.push(",") }
+        first = false
+        out.push(j(k)); out.push(":"); out.push(v)
+    }
+    out.push("}")
+    out
+}
+/// The string under `key`, or "".
+pub fn text_of(v: std.json.Value, key: str) -> str {
+    (v.get(key) ?? .Null).as_str() ?? ""
+}
+pub fn has(of: [str], x: str) -> bool {
+    for s in of { if s == x { return true } }
+    false
+}
+/// `s` without ASCII case, for finding and sorting.
+pub fn lower(s: str) -> str { std.text.ascii_lower_str(s) }
+
+// ---- Moments ----
+
+/// Days since 1970 of a calendar date, and back (Howard Hinnant's rule).
+pub fn days_of(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe = y - era * 400
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+pub fn date_of(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
+}
+pub fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+/// `2027-01-04`.
+pub fn day_name(days: i64) -> str { let (y, m, d) = date_of(days); "$y-${two(m)}-${two(d)}" }
+fn digits(text: str, a: u64, b: u64) -> Option<i64> {
+    let out: i64 = 0
+    for i in a..b { let c = text.byte(i); if c < 48 || c > 57 { return .None }; out = out * 10 + (c - 48).to_i64() }
+    .Some(out)
+}
+/// The day of `2027-01-04` or of the start of `2027-01-04T10:00:00Z`.
+pub fn day_of(text: str) -> Option<i64> {
+    if text.len() < 10 { return .None }
+    if text.byte(4) != '-' || text.byte(7) != '-' { return .None }
+    let (.Some(y), .Some(m), .Some(d)) = (digits(text, 0, 4), digits(text, 5, 7), digits(text, 8, 10)) else { return .None }
+    .Some(days_of(y, m, d))
+}
+/// Seconds since 1970 of `2027-01-04T10:00:00Z`; an offset is taken as none.
+pub fn seconds_of(text: str) -> Option<i64> {
+    let .Some(day) = day_of(text) else { return .None }
+    if text.len() < 19 { return .Some(day * 86400) }
+    .Some(day * 86400 + (digits(text, 11, 13) ?? 0) * 3600 + (digits(text, 14, 16) ?? 0) * 60 + (digits(text, 17, 19) ?? 0))
+}
+/// Today's `formatDateOnly(ms, { alwaysShowYear: true })`.
+pub fn date_text(d: frame.Desk, seconds: i64) -> str {
+    d.words.date_only(words.When { at: seconds, offset: d.now.offset }, d.now, date_prefs(d), true)
+}
+pub fn date_prefs(d: frame.Desk) -> words.DatePrefs { words.DatePrefs {} }
+
+// ---- Drawing ----
+
+pub fn line<M>(mut v: ui.View<M>, key: str, text: str, rgb: u32, size: f32, weight: u8 = looks.REGULAR, w: ui.Sizing = .Hug) {
+    controls.text_line(mut v, key, text, rgb, size, lead(size), weight, w)
+}
+pub fn block<M>(mut v: ui.View<M>, key: str, text: str, rgb: u32, size: f32, weight: u8 = looks.REGULAR) {
+    controls.text_block(mut v, key, text, rgb, size, lead(size), weight)
+}
+pub fn centered<M>(mut v: ui.View<M>, key: str, text: str, rgb: u32, size: f32, weight: u8 = looks.REGULAR) {
+    controls.text_block(mut v, key, text, rgb, size, lead(size), weight, .Center)
+}
+/// How high a line of this size is in today's styles; whole points on a Mac.
+fn lead(size: f32, mac: bool = std.os.macos()) -> f32 {
+    if size == 12.0 { 16.0 } else if size == 14.0 { 20.0 } else if size == 18.0 { 28.0 } else if size == 20.0 { 28.0 } else if size == 24.0 { 32.0 } else if mac { (size * 1.5).floor() } else { size * 1.5 }
+}
+pub fn fill_box() -> ui.Box { ui.Box { w: .Fill, h: .Fill } }
+pub fn hug(gap: f32 = 0.0) -> ui.Box { ui.Box { w: .Hug, gap, align: .Center } }
+/// How wide `text` is on one line.
+pub fn wide<M>(mut v: ui.View<M>, text: str, size: f32, weight: u8 = looks.REGULAR) -> f32 { v.measure_text(text, ui.Font { face: weight, explicit_face: true, size_pt: size }) }
+/// `text` cut so that it takes at most `most` lines of `w` points, and how many it takes.
+pub fn clamped<M>(mut v: ui.View<M>, text: str, size: f32, weight: u8, w: f32, most: u64) -> (str, u64) {
+    let space = wide(mut v, " ", size, weight)
+    let out = ""
+    let lines = 1u64
+    let x: f32 = 0.0
+    for word in text.split(" ") {
+        if word == "" { continue }
+        let own = wide(mut v, word, size, weight)
+        if x > 0.0 && x + space + own > w {
+            if lines == most { return (out, lines) }
+            lines += 1
+            x = 0.0
+            out.push("\n")
+        } else if x > 0.0 { out.push(" "); x += space }
+        // A word wider than the line goes on over the next ones.
+        while own > w && lines < most { own -= w; lines += 1 }
+        out.push(word)
+        x += own
+    }
+    (out, lines)
+}
+pub fn wide_row(gap: f32 = 0.0) -> ui.Box { ui.Box { w: .Fill, gap, align: .Center } }
+pub fn pad<M>(mut v: ui.View<M>, x: f32, y: f32, bg: Option<u32> = .None, radius: f32 = 0.0, edge: Option<u32> = .None) -> ui.StyleId {
+    let paint: Option<ui.Color> = if bg is .Some(c) { looks.paint(c) } else { .None }
+    let border: Option<ui.Color> = if edge is .Some(c) { looks.paint(c) } else { .None }
+    let border_w: f32 = if edge is .Some(_) { 1.0 } else { 0.0 }
+    v.style(ui.Style { pad: ui.Insets.xy(x, y), bg: paint, radius, border, border_w })
+}
+pub fn rule<M>(mut v: ui.View<M>, key: str, c: looks.Colors) {
+    let s = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.rect(key, ui.Box { w: .Fill, h: looks.pt(1.0), style: s })
+}
+pub fn upright<M>(mut v: ui.View<M>, key: str, c: looks.Colors) {
+    let s = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.rect(key, ui.Box { w: looks.pt(1.0), h: .Fill, style: s })
+}
+pub fn gap<M>(mut v: ui.View<M>, key: str, h: f32) { v.rect(key, ui.Box { w: looks.pt(1.0), h: looks.pt(h) }) }
+/// Takes the room that is left in a row.
+pub fn push_apart<M>(mut v: ui.View<M>) { v.rect("apart", ui.Box { w: .Fill, h: looks.pt(1.0) }) }
+
+/// An icon alone that is pressed, on no ground, as contacts and notes have them.
+pub fn bare_icon<M>(mut v: ui.View<M>, c: looks.Colors, key: str, icon: str, name: str, size: f32, rgb: u32, move msg: M, on: bool = false, pad: f32 = 0.0, off: bool = false) {
+    let style = v.style(ui.Style { radius: looks.CORNER_SMALL, pad: ui.Insets.all(pad), hover_bg: if off || pad == 0.0 { .None } else { looks.paint(c.hover) } })
+    v.row(key, ui.Box { w: looks.pt(size + 2.0 * pad), h: looks.pt(size + 2.0 * pad), align: .Center, justify: .Center, style }) { mut v =>
+        if !off { v.on_click(move msg) }
+        v.describe_label(name)
+        if on || off { v.describe((if on { ui.CHECKED } else { 0 }) | (if off { ui.DISABLED } else { 0 }), "") }
+        looks.icon(mut v, "icon", icon, size, rgb)
+    }
+}
+/// The arrow that leaves a screen: 32 points of room round today's 18.
+pub fn back_button<M>(mut v: ui.View<M>, c: looks.Colors, name: str, move msg: M) { bare_icon(mut v, c, "back", looks.ICON_ARROW_LEFT, name, 18.0, c.muted, move msg, false, 7.0) }
+/// Words that are pressed, with an icon before them: no ground, no line.
+pub fn bare_words<M>(mut v: ui.View<M>, c: looks.Colors, key: str, icon: str, label: str, move msg: M) {
+    v.row(key, hug(4.0)) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        if icon != "" { looks.icon(mut v, "icon", icon, 14.0, c.ink) }
+        line(mut v, "label", label, c.ink, 14.0)
+    }
+}
+/// The bordered button of contacts and the map: an icon of 16 points before medium words of 14.
+pub fn lined_words<M>(mut v: ui.View<M>, c: looks.Colors, key: str, icon: str, label: str, move msg: M, off: bool = false) {
+    let ink = if off { looks.mix(c.surface, c.ink, 50) } else { c.ink }
+    let style = v.style(ui.Style { pad: ui.Insets.xy(13.0, 0.0), radius: looks.CORNER, border_w: 1.0, border: looks.paint(c.line), bg: looks.paint(c.surface), hover_bg: looks.paint(if off { c.surface } else { c.hover }) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(34.0), gap: 6.0, align: .Center, style }) { mut v =>
+        if off { v.describe(ui.DISABLED, "") } else { v.on_click(move msg) }
+        v.describe_label(label)
+        if icon != "" { looks.icon(mut v, "icon", icon, 16.0, ink) }
+        line(mut v, "label", label, ink, 14.0, looks.MEDIUM)
+    }
+}
+/// What an empty field shows, in every look: the browser's own gray today.
+const HINT: u32 = 0x9ca3af
+/// The plain field of contacts: a thin line, small corners, its text in `size`. The keyboard is on `<key>`.
+pub fn plain_field<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, hint: str, value: str, size: f32, send: |move str| -> M, h: f32 = 0.0) {
+    let ink = looks.paint(if value == "" { HINT } else { c.ink })
+    let bg = looks.paint(c.bg)
+    let style = v.style(ui.Style {
+        color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink), bg, hover_bg: bg, pressed_bg: bg
+        radius: looks.CORNER_SMALL, border_w: 1.0, border: looks.paint(c.line), pressed_border: looks.paint(c.accent)
+        pad: ui.Insets { left: 9.0, right: 9.0, top: 0.0, bottom: if h > 0.0 { h - lead(size) - 10.0 } else { 0.0 } }
+        font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: size, align: .Left }
+    })
+    v.field(key, hint, value, ui.FieldSpec { w: .Fill, h: looks.pt(if h > 0.0 { h } else { lead(size) + 10.0 }), style }, send)
+    v.describe_label(name)
+}
+/// A search field with its glass, `w` wide. The keyboard is on `<key>` > `field`.
+pub fn find_field<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, value: str, w: f32, send: |move str| -> M) {
+    let ink = looks.paint(if value == "" { HINT } else { c.ink })
+    let bg = looks.paint(c.surface)
+    v.stack(key, ui.Box { w: looks.pt(w), h: looks.pt(34.0) }) { mut v =>
+        let style = v.style(ui.Style {
+            color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink), bg, hover_bg: bg, pressed_bg: bg
+            radius: looks.CORNER_MENU_ITEM, border_w: 1.0, border: looks.paint(c.line), pressed_border: looks.paint(c.accent)
+            pad: ui.Insets { left: 33.0, right: 9.0, top: 0.0, bottom: 0.0 }
+            font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 14.0, align: .Left }
+        })
+        v.field("field", name, value, ui.FieldSpec { w: .Fill, h: looks.pt(34.0), style }, send)
+        v.describe_label(name)
+        v.row("glass", ui.Box { w: .Hug, h: looks.pt(34.0), align: .Center, pad: ui.Insets { left: 10.0, right: 0.0, top: 0.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_SEARCH, 14.0, c.muted) }
+    }
+}
+/// The plain closed list of contacts; `wide` fills its place.
+pub fn plain_pick<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, chosen: str, wide: bool, open: |ui.Id| -> M) {
+    let at = v.scope_id().child(key)
+    let w: ui.Sizing = if wide { .Fill } else { .Hug }
+    let bg = looks.paint(c.bg)
+    let style = v.style(ui.Style { radius: looks.CORNER_SMALL, bg, hover_bg: bg, border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.xy(5.0, 0.0) })
+    let msg = open(at)
+    v.row(key, ui.Box { w, h: looks.pt(30.0), gap: 7.0, align: .Center, style }) { mut v =>
+        v.on_click(msg.clone())
+        v.on_key(.Down, ui.Mods {}, move msg)
+        v.describe_label(name)
+        v.describe(0, chosen)
+        line(mut v, "chosen", chosen, c.ink, 14.0, looks.REGULAR, w)
+        looks.icon(mut v, "icon", looks.ICON_CHEVRON_DOWN, 14.0, c.ink)
+    }
+}
+/// `controls.segmented` in a frame as wide as its place.
+pub fn wide_segmented<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, of: [controls.Choice], at: u64, send: |controls.Pick| -> M) {
+    v.stack(key, ui.Box { w: .Fill, h: looks.pt(34.0) }) { mut v =>
+        controls.segmented(mut v, looks.Colors { line: c.bg, ..c }, "of", name, of, at, send)
+        let style = v.style(ui.Style { radius: looks.CORNER, border_w: 1.0, border: looks.paint(c.line) })
+        v.rect("frame", ui.Box { w: .Fill, h: looks.pt(34.0), style })
+    }
+}
+
+/// One of a few that stand below each other, as the browser draws it.
+pub fn radio<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, on: bool, move msg: M) {
+    v.row(key, hug(8.0)) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        v.describe_radio(on)
+        let ring = v.style(ui.Style { corners: .Circle, border_w: 1.0, border: looks.paint(if on { c.fill } else { c.strong }) })
+        let dot = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.fill) })
+        v.row("ring", ui.Box { w: looks.pt(13.0), h: looks.pt(13.0), align: .Center, justify: .Center, style: ring }) { mut v => if on { v.rect("dot", ui.Box { w: looks.pt(7.0), h: looks.pt(7.0), style: dot }) } }
+        line(mut v, "label", label, c.ink, 14.0)
+    }
+}
+
+/// A row that is pressed: its ground shows the pointer, and the tint when it is the chosen one.
+pub fn row<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, on: bool, h: f32, move msg: M, body: |mut ui.View<M>| -> ()) {
+    let style = v.style(ui.Style {
+        pad: ui.Insets.xy(12.0, 0.0), radius: 0.0
+        bg: if on { looks.paint(c.tint) } else { .None }
+        hover_bg: looks.paint(if on { c.tint } else { c.hover })
+    })
+    v.row(key, ui.Box { w: .Fill, h: looks.pt(h), gap: 12.0, align: .Center, style }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(name)
+        if on { v.describe(ui.CHECKED, "") }
+        body(mut v)
+    }
+}
+
+/// A list that is drawn only where it is seen. `at` is how far it is scrolled, in points; `high` what it shows.
+pub fn window(count: u64, row: f32, at: f32, high: f32) -> (u64, u64, f32) {
+    if count == 0 { return (0, 0, 0.0) }
+    let most = std.num.max(0.0, count.to_f32() * row - high)
+    let at = std.num.max(0.0, std.num.min(at, most))
+    let first = std.num.min((at / row).to_u64(), count - 1)
+    let end = std.num.min(first + (high / row).to_u64() + 2, count)
+    (first, end, first.to_f32() * row - at)
+}
+/// The rows `draw` of a list of `count`, `row` high each; the wheel sends `wheel` with how far it turned.
+pub fn rows<M>(mut v: ui.View<M>, key: str, count: u64, row_h: f32, at: f32, high: f32, wheel: |f32| -> M, draw: |mut ui.View<M>, u64| -> ()) {
+    let (first, end, top) = window(count, row_h, at, high)
+    let clip = v.style(ui.Style { clip_children: true })
+    let list = ui.ListAt { first, end, anchor: first, top, sticky: .None, count }
+    v.list(key, ui.Box { w: .Fill, h: .Fill, style: clip }, list) { mut v =>
+        for i in first..end { v.col_ix(i, ui.Box { h: looks.pt(row_h) }) { mut v => draw(mut v, i) } }
+    }
+    // At its end, or with all of it in view, the wheel moves what the list stands in.
+    v.on_input_masked(ui.InputMask.of(.Wheel)) { move e =>
+        match e.kind { .Wheel { dy, .. } => if scrolled(at, dy, count, row_h, high) == at { .Pass } else { .Send(wheel(dy)) }, _ => .Pass }
+    }
+}
+/// Where a list is after the wheel turned.
+pub fn scrolled(at: f32, dy: f32, count: u64, row_h: f32, high: f32) -> f32 {
+    std.num.max(0.0, std.num.min(at - dy, std.num.max(0.0, count.to_f32() * row_h - high)))
+}
+
+/// A closed list of the app: pressing it sends `open` with the node the list opens at.
+pub fn pick<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, chosen: str, open: |ui.Id| -> M) {
+    let at = controls.press_of(v.scope_id().child(key))
+    controls.select_face(mut v, c, key, name, chosen, .Small, open(at))
+}
+/// Opens that list.
+pub fn menu(mut d: frame.Desk, key: str, name: str, at: ui.Id, of: [(str, str)], chosen: str) {
+    let choices: Vec<layers.Choice> = []
+    for (id, label) in of { choices.push(layers.Choice { id: id.clone(), label: label.clone() }) }
+    d.open("people:$key", name, .Node(at), .Select { of: choices, chosen: chosen.clone() })
+}
+
+/// What a failed call says to the person: the daemon's own key where it gave one.
+pub fn err_text(d: frame.Desk, e: client.CallError) -> str {
+    match e {
+        // Google's mail may only go to a model on this computer: the daemon refuses it with a code before its words.
+        .Refused { message, .. } => d.words.t(if message.starts_with("E_GOOGLE_MAIL_ON_DEVICE_ONLY") { "ai.googleMailOnDeviceOnly" } else if message.starts_with("E_NO_ON_DEVICE_MODEL") { "ai.noOnDeviceModel" } else { message })
+        .Outdated => d.words.t("errors.daemonOutdated")
+        _ => d.words.t("errors.daemonUnavailable")
+    }
+}
+/// The answer as `R`, or the words to say.
+pub fn read<R: std.Json>(d: frame.Desk, result: Result<str, client.CallError>) -> Result<R, str> {
+    match result {
+        .Ok(text) => {
+            try { .Ok(std.json.decode<R>(text)?) } catch { _ => .Err(d.words.t("errors.daemonUnavailable")) }
+        }
+        .Err(e) => .Err(err_text(d, e))
+    }
+}
+/// Every address that is the user: each account's, its default sender and its aliases.
+pub fn own_addresses(d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for account in d.accounts { for a in addresses_of(d, account) { own(mut out, a) } }
+    out
+}
+/// The addresses of one account: its own, what it sends as and its aliases.
+pub fn addresses_of(d: frame.Desk, account: frame.Account) -> Vec<str> {
+    let out: Vec<str> = []
+    own(mut out, account.email)
+    own(mut out, (d.pref("sendAsAddresses").get(account.id) ?? .Null).as_str() ?? "")
+    let list = d.pref("aliases").get(account.id) ?? .Null
+    for i in 0..list.len() { let x = list.at(i) ?? .Null; own(mut out, x.as_str() ?? text_of(x, "address")) }
+    out
+}
+fn own(mut out: Vec<str>, a: str) { let a = lower(a); if a != "" && !out.contains(a) { out.push(a) } }
+/// Room for the cards of a settings page: the settings window without its side list, scroll bar and edges.
+pub fn page_width(d: frame.Desk) -> f32 { d.cards_wide() }
+
+// ---- Accounts ----
+
+const HASHED: [u32; 8] = [0x8b5cf6, 0xec4899, 0x14b8a6, 0x06b6d4, 0x84cc16, 0x64748b, 0xd946ef, 0xf43f5e]
+pub fn account_name(d: frame.Desk, a: frame.Account) -> str {
+    let given = text_of(d.pref("displayNames"), a.id)
+    if given != "" { given } else if a.name != "" { a.name.clone() } else { a.email.clone() }
+}
+/// The color picked for an account, or the one its address always gets.
+pub fn account_color(d: frame.Desk, a: frame.Account) -> u32 {
+    let own = text_of(d.pref("accountColors"), a.id)
+    if own.len() == 7 && own.byte(0) == '#' {
+        let n = 0u32
+        let good = true
+        for i in 1..7u64 {
+            let b = own.byte(i)
+            let x = if b >= 48 && b <= 57 { b - 48 } else if b >= 97 && b <= 102 { b - 87 } else if b >= 65 && b <= 70 { b - 55 } else { good = false; 0 }
+            n = n * 16 + x.to_u32()
+        }
+        if good { return n }
+    }
+    let h: i32 = 0
+    for ch in (if a.email == "" { a.id } else { a.email }).chars() { let u: u32 = ch; h = (h << 5).wrapping_sub(h).wrapping_add(u.to_i32()) }
+    HASHED[(h.to_i64().abs() % 8).to_u64()]
+}
+/// A round spot of color, such as an account's.
+pub fn dot<M>(mut v: ui.View<M>, key: str, rgb: u32, size: f32) {
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(rgb) })
+    v.rect(key, ui.Box { w: looks.pt(size), h: looks.pt(size), style })
+}

@@ -1,0 +1,41 @@
+namespace macparts
+
+test "events are read from their NUL separated fields" {
+    if macparts.parse(b"drop\x00/tmp/a b.txt\x00/tmp/c") is .Some(.Drop { paths }) {
+        assert paths.len() == 2 && paths[0] == "/tmp/a b.txt" && paths[1] == "/tmp/c"
+    } else { assert false }
+    assert macparts.parse(b"password\x003\x00submit") is .Some(.PasswordSubmit { .. })
+    assert macparts.parse(b"appearance\x00dark") is .Some(.Dark { .. })
+    if macparts.parse(b"menu\x00open_settings") is .Some(.Menu { item }) { assert item == "open_settings" } else { assert false }
+    assert macparts.parse(b"nonsense\x00x") is .None
+}
+
+test "a picture's bytes become pixels on a Mac, and nothing elsewhere" {
+    // Two by one: red, and half clear blue.
+    let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x01\x08\x06\x00\x00\x00\xf4\x22\x7f\x8a"
+    provide { macparts.Mac } {
+        // Cut short: no picture, and no crash.
+        assert macparts.picture(png, 8) is .None && macparts.picture(b"", 8) is .None
+    }
+}
+
+test "links, presses and answers are read from their fields" {
+    assert macparts.parse(b"press\x00120\x00-3") is .Some(.Press { x: 120, y: -3 }) && macparts.parse(b"press\x001") is .None
+    assert macparts.parse(b"link\x00mailto:a@example.com?subject=Hi") is .Some(.Link { url }) && url == "mailto:a@example.com?subject=Hi"
+    assert macparts.parse(b"answer\x007\x00ok\x00") is .Some(.Answer { ticket: 7, ok: true, why }) && why == ""
+    assert macparts.parse(b"answer\x008\x00failed\x00No such program.") is .Some(.Answer { ticket: 8, ok: false, why }) && why == "No such program."
+    assert macparts.parse(b"answer\x008\x00failed") is .None
+    let two = macparts.pairs(b"Preview\x00/made-up/Preview.app\x00Painter\x00/made-up/Painter.app\x00")
+    assert two.len() == 2 && two[0].name == "Preview" && two[1].path == "/made-up/Painter.app" && macparts.pairs(b"").is_empty()
+}
+
+// On a Mac too nothing is opened, set or ejected here: the test is no app, and these files don't exist.
+test "outside of an app, and without a file, the system is asked for nothing" {
+    provide { macparts.Mac } {
+        assert macparts.Mac.open(0, 1, b"/made-up/none.pdf", b"") == 0 && macparts.programs(b"/made-up/none.pdf").is_empty()
+        assert macparts.Mac.mail_app() == 0 && macparts.Mac.mail_app_make(0, 1) == 0
+        for set in [Option<bool>.None, .Some(true), .Some(false)] { let (now, why) = macparts.login_item(set); assert now == .NotBundled && why == "" }
+        assert macparts.Mac.app_icon(b"") == 0 && macparts.Mac.app_icon(b"no picture") == 0
+        assert macparts.Mac.eject(0, 1, b"/") == 0 && macparts.Mac.eject(0, 1, b"") == 0
+    }
+}

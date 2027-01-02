@@ -1,0 +1,145 @@
+/// Who a mail is from, what it is signed with, and what a template is filled with. Ported from sendAsSuggestions.js,
+/// templateFields.js, replyTemplate.js and ComposeModal.jsx (`signatureBlock`).
+namespace compose
+
+/// An address of an account that a mail can leave from.
+@derive(Eq)
+pub struct Sender { pub account: str, pub address: str, pub name: str = "" }
+/// An address that a person, or the provider, gave an account besides its login.
+@derive(Eq)
+pub struct Alias { pub address: str, pub name: str = "", pub signs: bool = false, pub html: str = "", pub text: str = "" }
+
+/// What the settings say of one account.
+pub struct Own {
+    pub id: str, pub email: str
+    /// The name from the settings, else the account's own.
+    pub name: str = ""
+    /// Its usual From; "" is the login.
+    pub usual: str = ""
+    pub aliases: Vec<Alias> = []
+    pub signature_on: bool = false, pub signature_html: str = "", pub signature_text: str = ""
+}
+fn per_account(d: frame.Desk, key: str, id: str) -> std.json.Value { d.pref(key).get(id) ?? .Null }
+pub fn own(d: frame.Desk, a: frame.Account) -> Own {
+    let named = trim(per_account(d, "displayNames", a.id).as_str() ?? "")
+    let o = Own { id: a.id.clone(), email: a.email.clone(), name: if named != "" { named } else { a.name.clone() }, usual: trim(per_account(d, "sendAsAddresses", a.id).as_str() ?? "") }
+    let list = per_account(d, "aliases", a.id)
+    for i in 0..list.len() {
+        let x = list.at(i) ?? .Null
+        let address = trim(text_at(x, "address"))
+        if address == "" { continue }
+        let signs = at(x, "signature").is_object()
+        o.aliases.push(Alias { address, name: trim(text_at(x, "name")), signs, html: text_at(x, "signature.html"), text: text_at(x, "signature.text") })
+    }
+    let s = per_account(d, "signatures", a.id)
+    o.signature_on = flag_at(s, "enabled")
+    o.signature_html = text_at(s, "html")
+    o.signature_text = text_at(s, "text")
+    o
+}
+/// All accounts, in the order of the settings.
+pub fn owns(d: frame.Desk) -> Vec<Own> {
+    let order = d.pref("accountOrder")
+    let out: Vec<Own> = []
+    for i in 0..order.len() { let id = (order.at(i) ?? .Null).as_str() ?? ""; for a in d.accounts { if a.id == id { out.push(own(d, a)) } } }
+    for a in d.accounts { let there = false; for o in out { if o.id == a.id { there = true } }; if !there { out.push(own(d, a)) } }
+    out
+}
+
+/// The usual From first, then the login, then the aliases; each once.
+pub fn Own.senders(o: Own) -> Vec<Sender> {
+    let out: Vec<Sender> = []
+    let all = [o.usual.clone(), trim(o.email)]
+    let list: Vec<str> = []
+    for x in all { list.push(x.clone()) }
+    for a in o.aliases { list.push(a.address.clone()) }
+    for address in list {
+        if address == "" { continue }
+        let twice = false
+        for s in out { if lower(s.address) == lower(address) { twice = true } }
+        if !twice { out.push(Sender { account: o.id.clone(), address: address.clone(), name: o.alias_name(address) }) }
+    }
+    out
+}
+fn Own.alias_name(o: Own, address: str) -> str { for a in o.aliases { if lower(a.address) == lower(trim(address)) { return a.name.clone() } }; "" }
+/// The address a mail leaves from when none was picked.
+pub fn Own.from(o: Own) -> str { if o.usual != "" { o.usual.clone() } else { o.email.clone() } }
+pub fn Own.sender_name(o: Own, from: str) -> str {
+    let alias = o.alias_name(if from != "" { from } else { o.from() })
+    if alias != "" { alias } else if o.name != "" { o.name.clone() } else { o.email.clone() }
+}
+/// A blank line, "--", and the signature. An alias with one of its own signs with that.
+pub fn Own.signature(o: Own, from: str) -> str {
+    let address = if from != "" { from.clone() } else { o.from() }
+    let (on, html, text) = (o.signature_on, o.signature_html.clone(), o.signature_text.clone())
+    for a in o.aliases { if a.signs && lower(a.address) == lower(address) { on = true; html = a.html.clone(); text = a.text.clone() } }
+    let body = if html != "" { html } else { to_html(text) }
+    if on && body != "" { "<p></p><p>--</p>$body" } else { "" }
+}
+/// Gmail takes dots and "+word" in an address for nothing.
+pub fn mailbox_of(address: str) -> str {
+    let t = lower(trim(address))
+    let i = last_index_of(t, "@") ?? return t
+    let (local, domain) = (t[0..i].clone(), t[i + 1..t.len()].clone())
+    if domain != "gmail.com" && domain != "googlemail.com" { return t }
+    "${std.text.replace(std.text.split(local, "+")[0], ".", "")}@gmail.com"
+}
+/// The account's address that a mail was sent to: an answer leaves from it. "" is the usual one.
+pub fn Own.received_at(o: Own, to: Vec<str>) -> str {
+    let all = o.senders()
+    for address in to {
+        for i in 0..all.len() { if mailbox_of(all[i].address) == mailbox_of(address) { return if i == 0 || mailbox_of(all[0].address) == mailbox_of(address) { "" } else { all[i].address.clone() } } }
+    }
+    ""
+}
+/// Every address of an account: a mail from one of them is the person's own.
+pub fn Own.addresses(o: Own) -> Vec<str> { [s.address.clone() for s in o.senders()] }
+
+// ---- Templates ----
+
+@derive(Eq)
+pub struct Template { pub id: str, pub name: str, pub body: str }
+pub fn templates(d: frame.Desk) -> Vec<Template> {
+    let list = d.pref("emailTemplates")
+    let out: Vec<Template> = []
+    for i in 0..list.len() { let x = list.at(i) ?? .Null; out.push(Template { id: text_at(x, "id"), name: text_at(x, "name"), body: text_at(x, "body") }) }
+    out
+}
+pub const FIELDS: [str; 5] = ["first name", "name", "email", "my name", "date"]
+pub struct Filling { pub name: str = "", pub address: str = "", pub mine: str = "", pub date: str = "" }
+/// `{first name}` and the others. A field without a value, or that nobody knows, stays as it is written.
+pub fn filled(text: str, f: Filling) -> str {
+    let out = ""
+    let rest = text.clone()
+    while index_of(rest, "{") is .Some(i) {
+        let tail = rest[i + 1..rest.len()]
+        let end = index_of(tail, "}") ?? { break }
+        let word = tail[0..end].clone()
+        // An inner "{" starts over, and a field is on one line.
+        if std.text.contains(word, "{") || std.text.contains(word, "\n") { out.push(rest[0..i + 1]); rest = tail.clone(); continue }
+        out.push(rest[0..i])
+        let value = f.value(lower(one_blank(word)))
+        out.push(if value != "" { value } else { "{$word}" })
+        rest = tail[end + 1..tail.len()].clone()
+    }
+    out.push(rest)
+    out
+}
+fn one_blank(t: str) -> str { let out = ""; for w in std.text.split(trim(t), " ") { if w != "" { if out != "" { out.push(" ") }; out.push(w) } }; out }
+fn Filling.value(f: Filling, field: str) -> str {
+    let local = if index_of(f.address, "@") is .Some(i) { f.address[0..i].clone() } else { f.address.clone() }
+    let name = trim(f.name)
+    match field {
+        "first name" => {
+            if name == "" { let end = local.len(); let b = std.bytes.of_str(local); for i in 0..b.len() { if b[i] == 46 || b[i] == 95 || b[i] == 43 || b[i] == 45 { end = i; break } }; return local[0..end].clone() }
+            // "Lee, Ann" is how a directory writes it.
+            if index_of(name, ",") is .Some(i) { let given = trim(name[i + 1..name.len()]); name = if given != "" { given } else { name[0..i].clone() } }
+            std.text.split(one_blank(name), " ")[0].clone()
+        }
+        "name" => if name != "" { name } else { local }
+        "email" => f.address.clone()
+        "my name" => trim(f.mine)
+        "date" => f.date.clone()
+        _ => ""
+    }
+}

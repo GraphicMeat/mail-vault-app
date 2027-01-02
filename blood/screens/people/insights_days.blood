@@ -1,0 +1,149 @@
+/// The activity calendar of Insights: today's `ActivityCalendar.jsx`.
+namespace people
+
+struct Cell { day: i64, received: u64, sent: u64, known: bool }
+struct Block { cells: Vec<Cell>, label: str }
+
+fn cells_of(m: Model) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    if m.days is .Some(days) {
+        for x in days {
+            let .Some(day) = day_of(x.date) else { continue }
+            let known = (x.available ?? true) && x.received is .Some(_) && x.sent is .Some(_)
+            out.push(Cell { day, received: x.received ?? 0, sent: x.sent ?? 0, known })
+        }
+    }
+    out
+}
+/// A block per year, or per quarter where a year is wider than the page.
+fn blocks(cells: [Cell], width: f32, d: frame.Desk) -> Vec<Block> {
+    let out: Vec<Block> = []
+    let i = 0u64
+    while i < cells.len() {
+        let (year, _, _) = date_of(cells[i].day)
+        let end = i
+        while end < cells.len() && date_of(cells[end].day).0 == year { end += 1 }
+        if fits(weeks_of(cells[i].day, cells[end - 1].day), width) {
+            out.push(Block { cells: part(cells, i, end), label: "$year" })
+            i = end
+        } else {
+            let quarter = (date_of(cells[i].day).1 - 1) / 3
+            let stop = i
+            while stop < end && (date_of(cells[stop].day).1 - 1) / 3 == quarter { stop += 1 }
+            let (_, first, _) = date_of(cells[i].day)
+            let (last_year, last, _) = date_of(cells[stop - 1].day)
+            out.push(Block { cells: part(cells, i, stop), label: "${d.words.date(.MonthShort, words.When { at: days_of(year, first, 15) * 86400, offset: 0 }, .Chart)} – ${d.words.date(.MonthShortYear, words.When { at: days_of(last_year, last, 15) * 86400, offset: 0 }, .Chart)}" })
+            i = stop
+        }
+    }
+    out
+}
+fn part(of: [Cell], a: u64, b: u64) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    for i in a..b { out.push(Cell { day: of[i].day, received: of[i].received, sent: of[i].sent, known: of[i].known }) }
+    out
+}
+fn value(direction: str, x: Cell) -> u64 {
+    if direction == "both" { x.received + x.sent } else if direction == "sent" { x.sent } else { x.received }
+}
+
+fn calendar(p: Insights, m: Model, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let cells = cells_of(m)
+    if cells.len() == 0 { line(mut v, "none", w.t(if m.days is .None { "insights.chart.unavailable" } else { "insights.chart.noActivity" }), c.muted, 12.0); return }
+    let most = 1u64
+    let (received, sent) = (0u64, 0u64)
+    for x in cells { if x.known { most = std.num.max(most, value(p.direction, x)); received += x.received; sent += x.sent } }
+    let width = room(d)
+    let of = blocks(cells.view_of(), width, d)
+    v.col("calendar", ui.Box { w: .Fill, gap: 28.0 }) { mut v =>
+        v.describe_label(w.t("insights.chart.calendar"))
+        let base = v.scope_id()
+        for b in 0..of.len() { v.col_ix(b, ui.Box { w: .Fill, gap: 12.0 }) { mut v => calendar_block(p, of[b], most, width, base, of.view_of(), mut v, d) } }
+    }
+    gap(mut v, "over-footer", 20.0)
+    v.row("footer", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+        small(mut v, d, "counts", w.tv("insights.chart.counts", [("received", .Count(received.to_i64())), ("sent", .Count(sent.to_i64()))]), c.muted)
+        push_apart(mut v)
+        v.row("legend", hug(4.0)) { mut v =>
+            small(mut v, d, "less", w.t("insights.chart.less"), c.muted)
+            for l in 0..5u64 {
+                let s = v.style(ui.Style { bg: looks.paint(level_color(c, l)), radius: looks.CORNER_SMALL })
+                v.row_ix(l, ui.Box { w: .Hug }) { mut v => v.rect("key", ui.Box { w: looks.pt(12.0), h: looks.pt(12.0), style: s }) }
+            }
+            small(mut v, d, "more", w.t("insights.chart.more"), c.muted)
+        }
+        let unknown = false
+        for x in cells { if !x.known { unknown = true } }
+        if unknown { push_apart(mut v); small(mut v, d, "unknown", w.t("insights.chart.unavailable"), c.muted) }
+    }
+}
+/// The node of a day, for the arrow keys; none for a day that isn't drawn.
+fn day_id(base: ui.Id, of: [Block], day: i64) -> Option<ui.Id> {
+    for b in 0..of.len() {
+        let cells = of[b].cells.view_of()
+        let first = cells[0].day
+        if day < first || day > cells[cells.len() - 1].day { continue }
+        let at = (day - first + weekday(first)).to_u64()
+        return .Some(base.index(b).child("grid").child("body").child("weeks").index(at / 7).index(at % 7))
+    }
+    .None
+}
+fn calendar_block(p: Insights, b: Block, most: u64, width: f32, base: ui.Id, of: [Block], mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let first = b.cells[0].day
+    let start = first - weekday(first)
+    let weeks = weeks_of(first, b.cells[b.cells.len() - 1].day)
+    let size = std.num.max(10.0, std.num.min(18.0, (width - 40.0) / weeks.to_f32() - 3.0))
+    controls.text_line(mut v, "label", b.label, c.ink, 14.0, whole(d, 20.3), looks.SEMIBOLD)
+    v.describe_heading()
+    v.col("grid", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+    // Month names over the week columns they start in.
+    v.stack("months", ui.Box { w: looks.pt(28.0 + weeks.to_f32() * (size + 3.0) + 24.0), h: looks.pt(whole(d, 17.4)) }) { mut v =>
+        let past = -3i64
+        for i in 0..b.cells.len() {
+            let (y, month, _) = date_of(b.cells[i].day)
+            if i > 0 && date_of(b.cells[i - 1].day).1 == month { continue }
+            let week = (b.cells[i].day - start) / 7
+            if week < past + 1 { continue }
+            past = week
+            placed(mut v, "m$i", 28.0 + week.to_f32() * (size + 3.0), 0.0) { mut v => small(mut v, d, "name", w.date(.MonthShort, words.When { at: days_of(y, month, 15) * 86400, offset: 0 }, .Chart), c.muted) }
+        }
+    }
+    v.row("body", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+    v.col("weekdays", ui.Box { w: looks.pt(20.0), gap: 3.0 }) { mut v =>
+        // 2026-09-07 was a Monday.
+        for wd in 0..7u64 { v.row_ix(wd, ui.Box { h: looks.pt(size), align: .Center }) { mut v => controls.text_line(mut v, "name", w.date(.WeekdayNarrow, words.When { at: (days_of(2026, 9, 7) + wd.to_i64()) * 86400, offset: 0 }, .Chart), c.muted, 11.0, size, looks.REGULAR) } }
+    }
+    v.row("weeks", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
+        for week in 0..weeks.to_u64() {
+            v.col_ix(week, ui.Box { w: looks.pt(size), gap: 3.0 }) { mut v =>
+                for wd in 0..7u64 {
+                    let day = start + week.to_i64() * 7 + wd.to_i64()
+                    let at = day - first
+                    if at >= 0 && at.to_u64() < b.cells.len() && b.cells[at.to_u64()].day == day {
+                        let x = b.cells[at.to_u64()]
+                        let lv = if x.known { level(value(p.direction, x), most) } else { 0 }
+                        let name = day_name(day)
+                        let chosen = p.day == name
+                        let label = w.tv(if x.known { "insights.chart.dayLabel" } else { "insights.chart.dayUnavailable" }, [("date", .Text(long_day(d, name))), ("received", .Count(x.received.to_i64())), ("sent", .Count(x.sent.to_i64()))])
+                        let s = if x.known {
+                            v.style(ui.Style { bg: looks.paint(level_color(c, lv)), hover_bg: looks.paint(level_color(c, lv)), radius: looks.CORNER_SMALL, border: if chosen { looks.paint(c.ring) } else { .Some(ui.Color.clear()) }, hover_border: looks.paint(c.muted), pressed_border: looks.paint(c.ring), border_w: if chosen { 2.0 } else { 1.0 } })
+                        } else { v.style(ui.Style { radius: looks.CORNER_SMALL, border: looks.paint(c.strong), border_w: 1.0 }) }
+                        v.row_ix(wd, ui.Box { w: looks.pt(size), h: looks.pt(size), style: s }) { mut v =>
+                            if x.known { v.on_click(.Day(name.clone())) } else { v.describe(ui.DISABLED, "") }
+                            v.describe_label(label)
+                            if chosen { v.describe(ui.CHECKED, "") }
+                            for (key, by) in [(ui.KeyIn.Left, -7i64), (ui.KeyIn.Right, 7), (ui.KeyIn.Up, -1), (ui.KeyIn.Down, 1), (ui.KeyIn.Home, 0 - wd.to_i64()), (ui.KeyIn.End, 6 - wd.to_i64())] {
+                                let to = std.num.max(of[0].cells[0].day, std.num.min(of[of.len() - 1].cells[of[of.len() - 1].cells.len() - 1].day, day + by))
+                                if day_id(base, of, to) is .Some(id) { v.on_key(key, ui.Mods {}, .Reach(id)) }
+                            }
+                        }
+                    } else { v.row_ix(wd, ui.Box { w: looks.pt(size), h: looks.pt(size) }) { mut _v => {} } }
+                }
+            }
+        }
+    }
+    }
+    }
+}

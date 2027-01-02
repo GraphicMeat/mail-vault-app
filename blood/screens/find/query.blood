@@ -1,0 +1,363 @@
+/// What the search box holds: operators lifted out of free text (`utils/searchQuery.js`), the box's tags
+/// (`utils/searchTags.js`) and calendar days as the filters write them, `YYYY-MM-DD`.
+// shortcut: spaces and letter cases are the ASCII ones, where today's regular expressions and `toLocaleLowerCase` take all of Unicode's.
+namespace find
+
+pub fn low(s: str) -> str { std.text.ascii_lower_str(s) }
+priv fn space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+/// A term of `SEARCH_OPERATORS`: `id` names its explanation, `search.operators.<id>`.
+pub struct Operator { pub id: str, pub syntax: str, pub example: str }
+pub const OPERATORS: [Operator; 12] = [
+    Operator { id: "from", syntax: "from:", example: "from:alice@example.com" }
+    Operator { id: "to", syntax: "to:", example: "to:bob@example.com" }
+    Operator { id: "subject", syntax: "subject:", example: "subject:invoice" }
+    Operator { id: "in", syntax: "in:", example: "in:sent" }
+    Operator { id: "hasAttachment", syntax: "has:attachment", example: "has:attachment" }
+    Operator { id: "isUnread", syntax: "is:unread", example: "is:unread" }
+    Operator { id: "isStarred", syntax: "is:starred", example: "is:starred" }
+    Operator { id: "after", syntax: "after:", example: "after:2026-01-31" }
+    Operator { id: "before", syntax: "before:", example: "before:2026-03-01" }
+    Operator { id: "exclude", syntax: "-word", example: "-newsletter" }
+    Operator { id: "tag", syntax: "tag:", example: "tag:\"Needs reply\"" }
+    Operator { id: "field", syntax: "field:", example: "field:Status=Done" }
+]
+
+// ---- Days ----
+
+/// Days since 1970-01-01 (Howard Hinnant's `days_from_civil`).
+pub fn days_of(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = y / 400
+    let yoe = y - era * 400
+    let doy = (153 * (month + (if month > 2 { -3 } else { 9 })) + 2) / 5 + day - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+/// Year, month and day of a count of days since 1970.
+pub fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = mp + (if mp < 10 { 3 } else { -9 })
+    (yoe + era * 400 + (if m <= 2 { 1 } else { 0 }), m, d)
+}
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+pub fn day_text(days: i64) -> str {
+    let (y, m, d) = civil(days)
+    "$y-${two(m)}-${two(d)}"
+}
+priv fn digits(s: str) -> Option<i64> {
+    if s.len() == 0 { return .None }
+    let n: i64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_i64()
+    }
+    .Some(n)
+}
+/// `YYYY-MM-DD` or `YYYY/M/D`, a day that exists, as a count of days.
+pub fn parse_day(value: str) -> Option<i64> {
+    let parts = std.text.split(std.text.replace(value, "/", "-"), "-")
+    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() > 2 || parts[2].len() > 2 { return .None }
+    let .Some(y) = digits(parts[0]) else { return .None }
+    let .Some(m) = digits(parts[1]) else { return .None }
+    let .Some(d) = digits(parts[2]) else { return .None }
+    if m < 1 || m > 12 || d < 1 { return .None }
+    let days = days_of(y, m, d)
+    let (_, back, date) = civil(days)
+    if back != m || date != d { return .None }
+    .Some(days)
+}
+
+// ---- The query ----
+
+@derive(Eq, Show)
+pub struct Field { pub name: str, pub value: Option<str> }
+
+/// What a query asks for. `text` is what is left of it.
+@derive(Eq, Show)
+pub struct Query {
+    pub text: str = ""
+    pub tags: Vec<str> = []
+    pub fields: Vec<Field> = []
+    pub sender: str = ""
+    pub to: str = ""
+    pub subject: str = ""
+    pub folder: str = ""
+    pub has_attachments: bool = false
+    pub unread: bool = false
+    pub starred: bool = false
+    pub date_from: str = ""
+    pub date_to: str = ""
+    pub exclude: Vec<str> = []
+}
+
+/// A value at `i`: a quoted run of at least one letter, else all up to a space. The value and where it ends.
+priv fn value_at(s: str, i: u64) -> Option<(str, u64)> {
+    if i >= s.len() { return .None }
+    if s.byte(i) == '"' {
+        for j in i + 1..s.len() { if s.byte(j) == '"' { if j > i + 1 { return .Some((s[i + 1..j].clone(), j + 1)) }; break } }
+    }
+    let end = i
+    while end < s.len() && !space(s.byte(end)) { end += 1 }
+    if end == i { return .None }
+    .Some((s[i..end].clone(), end))
+}
+
+/// Takes out what `at` answers for at the start of each word: it gets the text and the place, and gives the place after the term.
+priv fn lift(text: str, at: |str, u64| -> Option<u64>) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < text.len() {
+        if i == 0 || space(text.byte(i - 1)) {
+            if at(text, i) is .Some(end) { i = end; continue }
+        }
+        out.push_byte(text.byte(i))
+        i += 1
+    }
+    out.to_str() catch { _ => text.clone() }
+}
+priv fn starts(s: str, i: u64, word: str) -> bool {
+    if i + word.len() > s.len() { return false }
+    for k in 0..word.len() {
+        let b = s.byte(i + k)
+        if (if b >= 'A' && b <= 'Z' { b + 32 } else { b }) != word.byte(k) { return false }
+    }
+    true
+}
+
+/// `in:` words that name a folder by its role.
+priv fn in_folder(value: str) -> str {
+    match low(value) {
+        "inbox" => "INBOX", "sent" => "Sent", "drafts" => "Drafts", "trash" => "Trash", "spam" | "junk" => "Junk"
+        "archive" => "Archive", "anywhere" => "all", _ => value.clone()
+    }
+}
+
+pub fn parse_query(input: str) -> Query {
+    let q = Query {}
+    let text = lift(input) { s, i =>
+        if !starts(s, i, "tag:") { return .None }
+        let .Some((raw, end)) = value_at(s, i + 4) else { return .None }
+        if raw.trim() == "" { return .None }
+        q.tags.push(raw.trim())
+        .Some(end)
+    }
+    text = lift(text) { s, i =>
+        if !starts(s, i, "field:") { return .None }
+        let at = i + 6
+        let (name, end): (str, u64) = ("", at)
+        if at < s.len() && s.byte(at) == '"' {
+            for j in at + 1..s.len() { if s.byte(j) == '"' { if j > at + 1 { name = s[at + 1..j].clone(); end = j + 1 }; break } }
+        } else {
+            while end < s.len() && !space(s.byte(end)) && s.byte(end) != '=' && s.byte(end) != '"' { end += 1 }
+            name = s[at..end].clone()
+        }
+        if name.trim() == "" { return .None }
+        let value: Option<str> = .None
+        if end < s.len() && s.byte(end) == '=' {
+            if value_at(s, end + 1) is .Some((v, after)) { value = .Some(v.trim()); end = after }
+        }
+        q.fields.push(Field { name: name.trim(), value })
+        .Some(end)
+    }
+    text = lift(text) { s, i =>
+        let key = ""
+        for k in ["from", "to", "subject", "in", "has", "is", "before", "after"] {
+            if key == "" && starts(s, i, k) && i + k.len() < s.len() && s.byte(i + k.len()) == ':' { key = k.clone() }
+        }
+        if key == "" { return .None }
+        let .Some((raw, end)) = value_at(s, i + key.len() + 1) else { return .None }
+        let value = raw.trim()
+        if value == "" { return .None }
+        let word = low(value)
+        match key {
+            // A mail has one sender, so a second `from:` is another one to look for.
+            "from" => q.sender = if q.sender == "" { value.clone() } else { "${q.sender} || $value" }
+            "to" => q.to = value.clone()
+            "subject" => q.subject = value.clone()
+            "in" => q.folder = in_folder(value)
+            "has" => { if word != "attachment" && word != "attachments" { return .None }; q.has_attachments = true }
+            "is" => if word == "unread" { q.unread = true } else if word == "starred" { q.starred = true } else { return .None }
+            // Gmail: `after:` is the first day in, `before:` the first day out; the filter's end is inclusive.
+            "after" => { let .Some(d) = parse_day(value) else { return .None }; q.date_from = day_text(d) }
+            _ => { let .Some(d) = parse_day(value) else { return .None }; q.date_to = day_text(d - 1) }
+        }
+        .Some(end)
+    }
+    text = lift(text) { s, i =>
+        if s.byte(i) != '-' { return .None }
+        let at = i + 1
+        if at >= s.len() { return .None }
+        let (term, end): (str, u64) = ("", at)
+        if s.byte(at) == '"' {
+            for j in at + 1..s.len() { if s.byte(j) == '"' { if j > at + 1 { term = s[at + 1..j].clone(); end = j + 1 }; break } }
+        } else {
+            while end < s.len() && !space(s.byte(end)) && s.byte(end) != '"' { end += 1 }
+            term = s[at..end].clone()
+        }
+        if term.trim() == "" { return .None }
+        q.exclude.push(term.trim())
+        .Some(end)
+    }
+    q.text = squeeze(text)
+    q
+}
+/// Trimmed, and runs of two or more spaces as one.
+priv fn squeeze(text: str) -> str {
+    let t = text.trim()
+    let out = std.bytes.Bytes.new()
+    let run: u64 = 0
+    for i in 0..t.len() {
+        if space(t.byte(i)) { run += 1; continue }
+        if run > 0 { out.push_byte(if run == 1 { t.byte(i - 1) } else { ' ' }); run = 0 }
+        out.push_byte(t.byte(i))
+    }
+    out.to_str() catch { _ => t }
+}
+
+/// The names of a From filter (`utils/queryGroups.js` `splitSenders`).
+pub fn split_senders(sender: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in std.text.split(sender, "||") { if part.trim() != "" { out.push(part.trim()) } }
+    out
+}
+pub fn join_senders(names: [str]) -> str { join(names, " || ") }
+pub fn join(of: [str], by: str) -> str {
+    let out = ""
+    for i in 0..of.len() { if i > 0 { out.push(by) }; out.push(of[i]) }
+    out
+}
+
+// ---- Tags of the box ----
+
+/// The query's words, a quoted run kept in the word it sits in. An unclosed quote runs to the end.
+pub fn tokenize(query: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let quoted = false
+    for i in 0..query.len() {
+        if query.byte(i) == '"' { quoted = !quoted }
+        if !quoted && space(query.byte(i)) {
+            if i > from { out.push(query[from..i].clone()) }
+            from = i + 1
+        }
+    }
+    if query.len() > from { out.push(query[from..query.len()].clone()) }
+    out
+}
+pub fn serialize(tags: [str]) -> str { join(tags, " ") }
+
+const KEYS: [str; 10] = ["from", "to", "subject", "in", "has", "is", "before", "after", "tag", "field"]
+priv fn operator_key(tag: str) -> str {
+    for k in KEYS { if starts(tag, 0, k) && k.len() < tag.len() && tag.byte(k.len()) == ':' { return k.clone() } }
+    ""
+}
+/// The operator a tag carries ("-" for an exclusion, "" for free text) and its value without quotes.
+pub fn parse_tag(tag: str) -> (str, str) {
+    let key = operator_key(tag)
+    if key != "" { return (key.clone(), std.text.replace(tag[key.len() + 1..tag.len()].clone(), "\"", "")) }
+    if tag.len() > 1 && tag.byte(0) == '-' { return ("-", std.text.replace(tag[1..tag.len()].clone(), "\"", "")) }
+    ("", tag.clone())
+}
+priv fn quote(value: str) -> str {
+    for i in 0..value.len() { if space(value.byte(i)) { return "\"$value\"" } }
+    value.clone()
+}
+/// The tag for an operator and a value, "" when there is nothing to look for.
+pub fn format_tag(key: str, value: str) -> str {
+    let bare = std.text.replace(value, "\"", "").trim()
+    if bare == "" || key == "" { return bare }
+    if key == "-" { return "-${quote(bare)}" }
+    if key == "field" {
+        let split = std.text.find(bare, "=") catch { _ => bare.len() }
+        let name = bare[0..split].clone().trim()
+        let held = if split < bare.len() { bare[split + 1..bare.len()].clone().trim() } else { "" }
+        if name == "" { return "" }
+        return if held == "" { "field:${quote(name)}" } else { "field:${quote(name)}=${quote(held)}" }
+    }
+    "$key:${quote(bare)}"
+}
+priv fn joiner(tag: str) -> bool { tag == "||" || tag == "&&" }
+priv fn standalone(word: str) -> bool { operator_key(word) != "" || word.len() > 1 && word.byte(0) == '-' || std.text.contains(word, "\"") || joiner(word) }
+
+/// What typed text becomes when it is committed: each run of free words one tag, each operator its own.
+pub fn commit_text(text: str) -> Vec<str> {
+    let tags: Vec<str> = []
+    let phrase: Vec<str> = []
+    for word in move tokenize(text) {
+        if !standalone(word) { phrase.push(move word); continue }
+        if phrase.len() > 0 { tags.push(join(phrase.view_of(), " ")); phrase.clear() }
+        tags.push(move word)
+    }
+    if phrase.len() > 0 { tags.push(join(phrase.view_of(), " ")) }
+    tags
+}
+priv fn said(tags: [str], tag: str) -> bool { tags.any { t => low(t) == low(tag) } }
+/// `tags` and each of `added` that isn't there yet, whatever its case; `||` and `&&` always go in.
+pub fn add_tags(tags: [str], added: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in tags { out.push(t.clone()) }
+    for t in added { if t != "" && (joiner(t) || !said(out.view_of(), t)) { out.push(t.clone()) } }
+    out
+}
+/// The tags a commit of `text` gives.
+pub fn with_text(tags: [str], text: str) -> Vec<str> { add_tags(tags, commit_text(text).view_of()) }
+pub fn query_from(tags: [str], text: str) -> str { serialize(with_text(tags, text).view_of()) }
+
+/// Whether a pause here is too early to search: one letter, or an operator still waiting for its value.
+pub fn still_typing(text: str) -> bool {
+    if text.trim().len() == 1 { return true }
+    let words = tokenize(text)
+    if words.len() == 0 { return false }
+    let last = words[words.len() - 1]
+    if last == "-" { return true }
+    let (key, value) = parse_tag(last)
+    if key == "" { return false }
+    if value == "" || std.text.count(last, "\"") % 2 == 1 { return true }
+    let whole = key == "in" || key == "has" || key == "is" || key == "before" || key == "after" || key == "tag" || key == "field"
+    whole && !(space(text.byte(text.len() - 1)) || text.byte(text.len() - 1) == '"')
+}
+/// Tag `index` replaced by `next` (none removes it). A replacement another tag already says is dropped.
+pub fn replace_tag(tags: [str], index: u64, next: [str]) -> Vec<str> {
+    let others: Vec<str> = []
+    for i in 0..tags.len() { if i != index { others.push(tags[i].clone()) } }
+    let seen: Vec<str> = []
+    for t in others { seen.push(t.clone()) }
+    let fresh: Vec<str> = []
+    for t in next {
+        if t == "" || !joiner(t) && said(seen.view_of(), t) { continue }
+        seen.push(t.clone()); fresh.push(t.clone())
+    }
+    let out: Vec<str> = []
+    for i in 0..others.len() { if i == index { for t in fresh { out.push(t.clone()) } }; out.push(others[i].clone()) }
+    if index >= others.len() { for t in move fresh { out.push(move t) } }
+    out
+}
+pub fn remove_tag(tags: [str], index: u64) -> Vec<str> { replace_tag(tags, index, []) }
+
+/// A `/` at the start of a word opens the operator list: the text before it, and what follows it.
+pub fn slash_query(draft: str) -> Option<(str, str)> {
+    let at = draft.len()
+    while at > 0 && !space(draft.byte(at - 1)) { at -= 1 }
+    if at >= draft.len() || draft.byte(at) != '/' { return .None }
+    .Some((draft[0..at].clone().trim(), draft[at + 1..draft.len()].clone()))
+}
+/// The places in `OPERATORS` of those the filter begins.
+pub fn operator_menu(filter: str) -> Vec<u64> {
+    let needle = low(filter)
+    let out: Vec<u64> = []
+    for i in 0..OPERATORS.len() { if needle == "" || std.text.starts_with(low(OPERATORS[i].syntax), needle) || std.text.starts_with(low(OPERATORS[i].id), needle) { out.push(i) } }
+    out
+}
+/// What picking an operator inserts: the tag, and the key it waits for a value under ("" when it is whole).
+pub fn pick_operator(op: Operator) -> (str, str) {
+    if op.syntax == "-word" { return ("-", "-") }
+    if !std.text.ends_with(op.syntax, ":") { return (op.syntax.clone(), "") }
+    (op.syntax.clone(), op.syntax[0..op.syntax.len() - 1].clone())
+}

@@ -1,0 +1,255 @@
+/// Where a person types, and the closed faces of what opens a list.
+namespace controls
+
+/// Each place in the app has its own field.
+@derive(Copy, Eq, Show)
+pub enum Form {
+    /// A setting, and the steps of adding an account.
+    Setting
+    /// A form in a dialog.
+    Form
+    /// A row of a list that is edited in place.
+    Row
+    /// A number in a row of Settings, without steps.
+    Number
+    /// The editor of a view, a label or a contact.
+    Editor
+}
+
+priv struct Shape { h: f32, pad_x: f32, size: f32, line: f32, bg: u32, edge: u32, focus: u32, hint: u32 }
+priv fn shape_of(c: looks.Colors, form: Form) -> Shape {
+    match form {
+        .Setting => Shape { h: 46.0, pad_x: 16.0, size: 16.0, line: 24.0, bg: c.input, edge: c.line, focus: c.ring, hint: c.muted }
+        .Form => Shape { h: 38.0, pad_x: 12.0, size: 14.0, line: 20.0, bg: c.bg, edge: c.line, focus: c.ring, hint: c.muted }
+        .Number => Shape { h: 38.0, pad_x: 12.0, size: 14.0, line: 20.0, bg: c.surface, edge: c.line, focus: c.line, hint: HINT }
+        .Row => Shape { h: 38.0, pad_x: 10.0, size: 13.0, line: 19.5, bg: c.surface, edge: c.strong, focus: c.strong, hint: HINT }
+        .Editor => Shape { h: 36.0, pad_x: 10.0, size: 13.0, line: 19.5, bg: c.bg, edge: c.line, focus: c.line, hint: HINT }
+    }
+}
+
+/// One line of text. `hint` is what an empty one shows, `name` what a screen reader says.
+/// `send` gets the whole text after each change. One that is off looks like any other, as today.
+/// The keyboard is on `<key>/it`.
+pub fn field<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, hint: str, value: str, form: Form, send: |move str| -> M, st: State = State {}) {
+    let s = shape_of(c, form)
+    let b = boxed(mut v, c, v.scope_id().child(key).child("it"), s, st.w, s.h)
+    v.row(key, b.outer) { mut v =>
+        let style = typed(mut v, c, if value == "" { s.hint } else { c.ink }, s.size, .Left, b.inner)
+        v.field("it", hint, value, ui.FieldSpec { w: b.w, h: b.h, style }, send)
+        v.describe_label(name)
+        if st.disabled { v.describe(ui.DISABLED, value) }
+    }
+}
+
+/// The box of a field. What is typed in is as large as the app's ring around it and shows that, as only the node
+/// that has the keyboard learns of it. So the edge can't change as well, which it does in `Setting` and `Form`.
+/// A box as wide as its place (`w` 0) has its edge and Blood's ring instead: see `ring`.
+priv struct Boxed { outer: ui.Box, inner: ui.Style, w: ui.Sizing, h: ui.Sizing }
+priv fn boxed<M>(mut v: ui.View<M>, c: looks.Colors, me: ui.Id, s: Shape, w: f32, h: f32) -> Boxed {
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(s.bg), border_w: 1.0, border: looks.paint(s.edge) })
+    let outer = ui.Box { w: if w > 0.0 { looks.pt(w) } else { .Fill }, h: looks.pt(h), align: .Center, justify: .Center, style }
+    if w > 0.0 { return Boxed { outer, inner: around(c, s.pad_x + 1.0, s.pad_x + 1.0, looks.CORNER), w: looks.pt(w + 8.0), h: looks.pt(h + 8.0) } }
+    let inner = ui.Style { focus_for: me, radius: looks.CORNER, pad: sides(s.pad_x + 1.0, s.pad_x + 1.0), border_w: 1.0, border: NONE.paint(), pressed_border: looks.paint(s.focus) }
+    Boxed { outer, inner, w: .Fill, h: looks.pt(h) }
+}
+priv fn sides(left: f32, right: f32) -> ui.Insets { ui.Insets { left, right, top: 0.0, bottom: 0.0 } }
+/// For the node that is typed in: the ring, 4 points outside the box that holds the text `left` and `right` of its sides.
+priv fn around(c: looks.Colors, left: f32, right: f32, corner: f32) -> ui.Style {
+    ui.Style { radius: if corner > 0.0 { corner + 4.0 } else { 0.0 }, pad: sides(left + 4.0, right + 4.0), border_w: RING_W, border: NONE.paint(), pressed_border: looks.paint(c.accent) }
+}
+
+/// The ink of what is typed. Blood colors the hint like the text, so an empty field has the hint's color.
+priv fn typed<M>(mut v: ui.View<M>, c: looks.Colors, rgb: u32, size: f32, align: ui.TextAlign, box: ui.Style) -> ui.StyleId {
+    let color = looks.paint(rgb)
+    v.style(ui.Style {
+        color, hover_color: color, pressed_color: color, caret_ink: looks.paint(c.ink)
+        bg: NONE.paint(), hover_bg: NONE.paint(), pressed_bg: NONE.paint(), hover_border: box.border
+        font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: size, align }
+        ..box
+    })
+}
+
+/// The field that looks for something, with its glass. It shows no keyboard but the caret, unless `ringed` says how
+/// wide it is: then a line goes around it, 3 points outside. What is typed in is as large as that line, as in `around`.
+pub fn search_field<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, hint: str, value: str, send: |move str| -> M, ringed: f32 = 0.0, h: f32 = 36.0) {
+    v.stack(key, ui.Box { h: looks.pt(h) }) { mut v =>
+        let box = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.input), border_w: 1.0, border: looks.paint(c.strong) })
+        v.rect("face", ui.Box { w: .Fill, h: .Fill, style: box })
+        let color = if value == "" { HINT } else { c.ink }
+        if ringed > 0.0 {
+            let style = typed(mut v, c, color, 13.0, .Left, ui.Style { radius: looks.CORNER + 3.0, border_w: 1.0, border: NONE.paint(), pressed_border: looks.paint(c.accent), pad: sides(35.0, 12.0) })
+            // Only a row lets what is in it stand out on all sides.
+            v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.field("it", hint, value, ui.FieldSpec { w: looks.pt(ringed + 6.0), h: looks.pt(h + 6.0), style }, send)
+                v.describe_label(name)
+            }
+        } else {
+            let style = typed(mut v, c, color, 13.0, .Left, ui.Style { pad: sides(32.0, 9.0) })
+            v.field("it", hint, value, ui.FieldSpec { h: looks.pt(h), style }, send)
+            v.describe_label(name)
+        }
+        let place = v.style(ui.Style { pad: ui.Insets { left: 9.0, top: (h - 15.0) / 2.0, right: 0.0, bottom: 0.0 } })
+        v.col("way", ui.Box { w: .Hug, style: place }) { mut v =>
+            v.decorative()
+            looks.icon(mut v, "icon", looks.ICON_SEARCH, 15.0, c.muted)
+        }
+    }
+}
+
+/// A small number, as on a clock: two digits, typed from the right, or stepped with the arrows.
+/// `send` gets a number from `least` to `most`.
+pub fn number_field<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, value: u64, least: u64, most: u64, send: |u64| -> M) {
+    let (up, down) = (held(value + 1, least, most), held(value.saturating_sub(1), least, most))
+    v.row(key, ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+        let frame = v.style(ui.Style { radius: looks.CORNER_MENU_ITEM, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line) })
+        v.row("digits", ui.Box { w: looks.pt(44.0), h: looks.pt(36.0), align: .Center, justify: .Center, style: frame }) { mut v =>
+            let style = typed(mut v, c, c.ink, 18.0, .Center, around(c, 0.0, 0.0, looks.CORNER_MENU_ITEM))
+            let shown = if value < 10 { "0$value" } else { "$value" }
+            v.field("it", name, shown, ui.FieldSpec { w: looks.pt(52.0), h: looks.pt(44.0), style }, |move text| send(held(typed_number(text, most), least, most)))
+            v.on_key(.Up, ui.Mods {}, send(up))
+            v.on_key(.Down, ui.Mods {}, send(down))
+            v.on_key(.Home, ui.Mods {}, send(least))
+            v.on_key(.End, ui.Mods {}, send(most))
+        }
+        v.col("steps", ui.Box { w: .Hug }) { mut v =>
+            for (k, icon, to) in [("step", looks.ICON_CHEVRON_UP, up), ("down", looks.ICON_CHEVRON_DOWN, down)] {
+                v.stack(k, ui.Box { w: .Hug }) { mut v => glyph(mut v, "icon", icon, 12.0, still(NONE, all(c.ink))) }
+                // For the pointer only: the keyboard has the arrows, and a screen reader the field.
+                v.on_input_masked(DOWN) { move _e => .Send(send(to)) }
+                v.decorative()
+            }
+        }
+    }
+}
+priv fn held(n: u64, least: u64, most: u64) -> u64 { if n < least { least } else if n > most { most } else { n } }
+/// The last two digits, or the last one where two are too many.
+priv fn typed_number(text: str, most: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { let b = text.byte(i); if b >= 48 && b <= 57 { n = (n * 10 + (b - 48).to_u64()) % 100 } }
+    if n > most { n % 10 } else { n }
+}
+
+// A press alone, which asks for no place in the order of Tab.
+priv const DOWN: ui.InputMask = ui.InputMask.of(.Down)
+
+/// Text of several lines, in the box of its form, `h` high. Only its look: it can be read and have the keyboard.
+// shortcut: Blood's fields take one line on a computer. Typing here waits for it, or for the mail editor.
+pub fn text_area_face<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, hint: str, value: str, form: Form, h: f32, st: State = State {}) {
+    let s = shape_of(c, form)
+    v.stack(key, ui.Box { w: if st.w > 0.0 { looks.pt(st.w) } else { .Fill }, h: looks.pt(h) }) { mut v =>
+        let pad = (s.h - s.line) / 2.0
+        let b = boxed(mut v, c, v.scope_id().child("face").child("it"), s, st.w, h)
+        v.row("face", b.outer) { mut v =>
+            // A screen reader gets the text from a field of one line that isn't seen.
+            let style = v.style(ui.Style { color: NONE.paint(), hover_color: NONE.paint(), pressed_color: NONE.paint(), caret_ink: NONE.paint(), bg: NONE.paint(), hover_bg: NONE.paint(), pressed_bg: NONE.paint(), hover_border: NONE.paint(), ..b.inner })
+            v.text_field("it", name, ui.TextField { value: value.clone(), read_only: true }, ui.FieldSpec { w: b.w, h: b.h, style }, |move _c| never())
+        }
+        let place = v.style(ui.Style { pad: ui.Insets { top: pad, bottom: pad, ..sides(s.pad_x + 1.0, s.pad_x + 1.0) } })
+        v.col("text", ui.Box { style: place }) { mut v =>
+            v.decorative()
+            text_block(mut v, "label", if value == "" { hint } else { value }, if value == "" { s.hint } else { c.ink }, s.size, s.line, looks.REGULAR)
+        }
+    }
+}
+
+/// The answer to what doesn't happen: Blood asks for no change of a text that is only read.
+priv fn never<M>() -> M { never() }
+
+/// The closed face of a list that can be searched. Typing asks for the list with what was typed;
+/// the arrow down and the chevron open it as it is. The ring is around the words, as in the app.
+pub fn combo_box<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, hint: str, value: str, send: |move str| -> M, move msg: M, st: State = State {}) {
+    v.stack(key, ui.Box { h: looks.pt(32.0) }) { mut v =>
+        let box = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line) })
+        v.rect("face", ui.Box { w: .Fill, h: .Fill, style: box })
+        let place = v.style(ui.Style { pad: ui.Insets { left: 5.0, right: 31.0, top: 2.25, bottom: 2.25 } })
+        v.col("words", ui.Box { h: .Fill, style: place }) { mut v =>
+            let style = typed(mut v, c, if value == "" { HINT } else { c.ink }, 13.0, .Left, around(c, 0.0, 0.0, 0.0))
+            v.field("it", hint, value, ui.FieldSpec { h: .Fill, style }, send)
+            v.describe_label(name)
+            if st.on { v.describe(ui.EXPANDED, value) }
+            v.on_key(.Down, ui.Mods {}, msg.clone())
+        }
+        let end = v.style(ui.Style { pad: ui.Insets { left: 0.0, right: 9.0, top: 5.0, bottom: 5.0 } })
+        v.row("way", ui.Box { w: .Fill, h: .Fill, justify: .End, style: end }) { mut v =>
+            v.decorative()
+            v.row("open", ui.Box { w: looks.pt(22.0), h: .Fill, align: .Center, justify: .Center }) { mut v => glyph(mut v, "icon", looks.ICON_CHEVRON_DOWN, 14.0, still(NONE, all(c.ink))) }
+            v.on_input_masked(DOWN) { move _e => .Send(msg.clone()) }
+        }
+    }
+}
+
+/// What was picked stands as chips before the field where more is typed, all `w` wide.
+/// `drop` gets the place of the chip that goes: its cross, or Backspace in an empty field.
+/// `remove` is the word for it in the person's language.
+pub fn chips<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, hint: str, remove: str, of: [str], value: str, w: f32, send: |move str| -> M, drop: |u64| -> M, plain: bool = false) {
+    // Blood puts nothing on a next line by itself.
+    let font = ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 16.0 }
+    let (lines, room): (Vec<u64>, f32) = ([], w - 12.0)
+    let left = room
+    for i in 0..of.len() {
+        let wide = (v.measure_text(of[i], font) + 32.0).min(room)
+        if i == 0 || left < wide { lines.push(i); left = room }
+        left -= wide + 6.0
+    }
+    // The field keeps at least 120, else it stands on a line of its own.
+    let own = lines.len() == 0 || left < 120.0
+    let me = v.scope_id().child(key)
+    let inner = if own { me.child("field") } else { me.child("line").index(lines.len() - 1).child("field") }
+    let frame = v.style(ui.Style { focus_for: inner, radius: CORNER_WIDE, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(6.0) })
+    v.col(key, ui.Box { w: looks.pt(w), gap: 6.0, style: frame }) { mut v =>
+        for l in 0..lines.len() {
+            v.row_at("line", l, ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                let end = if l + 1 < lines.len() { lines[l + 1] } else { of.len() }
+                for i in lines[l]..end { chip(mut v, c, i, of[i], remove, drop(i), plain) }
+                if l + 1 == lines.len() && !own { typing(mut v, c, name, hint, value, of.len(), send, drop, plain) }
+            }
+        }
+        if own { typing(mut v, c, name, hint, value, of.len(), send, drop, plain) }
+    }
+}
+priv fn typing<M>(mut v: ui.View<M>, c: looks.Colors, name: str, hint: str, value: str, n: u64, send: |move str| -> M, drop: |u64| -> M, plain: bool) {
+    let style = typed(mut v, c, if value == "" { if plain { c.muted } else { HINT } } else { c.ink }, 16.0, .Left, ui.Style { pad: sides(8.0, 8.0) })
+    v.field("field", hint, value, ui.FieldSpec { h: looks.pt(36.0), style }, send)
+    v.describe_label(name)
+    if value == "" && n > 0 { v.on_key(.Backspace, ui.Mods {}, drop(n - 1)) }
+}
+priv fn chip<M>(mut v: ui.View<M>, c: looks.Colors, i: u64, label: str, remove: str, move msg: M, plain: bool) {
+    let ground = v.style(ui.Style { radius: 17.0, bg: looks.paint(c.tint), pad: ui.Insets { left: 8.0, right: 8.0, top: 0.0, bottom: 0.0 } })
+    v.row_at("chip", i, ui.Box { w: .Hug, h: looks.pt(34.0), gap: 4.0, align: .Center, style: ground }) { mut v =>
+        text_line(mut v, "label", label, c.accent, 16.0, 24.0, looks.REGULAR)
+        v.stack("remove", ui.Box { w: .Hug }) { mut v => glyph(mut v, "icon", looks.ICON_X, 12.0, Skin { ink: if plain { all(c.accent) } else { over(c.tint, c.accent, 70) }, hover_ink: all(c.accent) }) }
+        v.describe_label("$remove $label")
+        v.on_click(move msg)
+    }
+}
+
+/// `Small` is as wide as what is chosen and stands in a row; the others fill their place, or `st.w`.
+@derive(Copy, Eq, Show)
+pub enum Face { Setting, Form, Small }
+
+/// The closed face of a select. `msg` opens the list: the program hands `layers` the face's place,
+/// `press_of(id)`, where `id` is that of `key`; the focus comes back to the same node.
+pub fn select_face<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, chosen: str, size: Face, move msg: M, st: State = State {}) {
+    let (h, pad_x, text, line): (f32, f32, f32, f32) = match size {
+        .Setting => (46.0, 16.0, 16.0, 24.0)
+        .Form => (38.0, 12.0, 14.0, 20.0)
+        // WebKit cuts a line to whole points.
+        .Small => (if std.os.macos() { 35.0 } else { 35.5 }, 10.0, 13.0, 19.5)
+    }
+    let w: ui.Sizing = if size is .Small { .Hug } else { .Fill }
+    let s = Skin { pad_x, ..still(all(c.bg), all(c.ink), all(c.line)) }
+    v.stack(key, ui.Box { w, h: looks.pt(h) }) { mut v =>
+        v.stack("part", ui.Box { w, h: looks.pt(0.0) }) { mut v =>
+            let style = face(mut v, s)
+            v.row("face", ui.Box { w, h: looks.pt(h), gap: 7.0, align: .Center, justify: .SpaceBetween, style }) { mut v =>
+                v.decorative()
+                words(mut v, "label", chosen, s, text, line, looks.REGULAR)
+                glyph(mut v, "icon", looks.ICON_CHEVRON_DOWN, 14.0, s)
+            }
+            let own = if size is .Small { 2.0 * (pad_x + 1.0) + wide_as(mut v, chosen, text, looks.REGULAR) + 21.0 } else { st.w }
+            press(mut v, Ring { rgb: c.accent, w: own, h }, name, st.disabled, if st.on { ui.EXPANDED } else { 0 }, chosen, msg.clone())
+            if !st.disabled { v.on_key(.Down, ui.Mods {}, move msg) }
+        }
+        reaches(mut v)
+    }
+}

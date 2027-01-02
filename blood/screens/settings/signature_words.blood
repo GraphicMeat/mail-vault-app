@@ -1,0 +1,171 @@
+/// What a signature's markup says: its plain twin, its markup line by line, and whether the editor's own parts can hold it.
+namespace settings
+
+/// The faces a signature can name, with what stands in where they are missing.
+pub const SIGN_FACES: [(str, str); 17] = [
+    ("Arial", "Arial, Helvetica, sans-serif"), ("Helvetica", "Helvetica, Arial, sans-serif"), ("Verdana", "Verdana, Geneva, sans-serif"), ("Tahoma", "Tahoma, Verdana, sans-serif")
+    ("Trebuchet MS", "'Trebuchet MS', Helvetica, sans-serif"), ("Georgia", "Georgia, 'Times New Roman', serif"), ("Times New Roman", "'Times New Roman', Times, serif"), ("Garamond", "Garamond, Georgia, serif"), ("Courier New", "'Courier New', Courier, monospace")
+    ("Instrument Sans", "'Instrument Sans', Arial, Helvetica, sans-serif"), ("Inter", "Inter, Arial, Helvetica, sans-serif"), ("Atkinson Hyperlegible Next", "'Atkinson Hyperlegible Next', Arial, Helvetica, sans-serif"), ("IBM Plex Sans", "'IBM Plex Sans', Arial, Helvetica, sans-serif")
+    ("Source Sans 3", "'Source Sans 3', Arial, Helvetica, sans-serif"), ("JetBrains Mono", "'JetBrains Mono', 'Courier New', monospace"), ("Fira Code", "'Fira Code', 'Courier New', monospace"), ("IBM Plex Mono", "'IBM Plex Mono', 'Courier New', monospace")
+]
+/// What a signature is written with for a face; "" for one it can't name. A face that was downloaded is the writer's own: readers see what stands in.
+pub fn sign_stack(face: str) -> str {
+    for (name, all) in SIGN_FACES { if name == face { return all.clone() } }
+    for (name, kind) in GOOGLE_FONTS {
+        if name != face { continue }
+        let rest = match kind { "serif" | "handwriting" => "Georgia, 'Times New Roman', serif", "mono" => "'Courier New', monospace", _ => "Arial, Helvetica, sans-serif" }
+        return if face.contains(" ") { "'$face', $rest" } else { "$face, $rest" }
+    }
+    ""
+}
+/// Where `part` begins in `text`.
+fn at_of(text: str, part: str) -> Option<u64> { let parts = std.text.split(text, part); if parts.len() < 2 { return .None }; .Some(parts[0].len()) }
+/// The face it is first written in.
+pub fn first_face(html: str) -> str {
+    let i = at_of(html, "font-family:") ?? return ""
+    let rest = html[i + 12..].clone()
+    let text = std.text.trim(rest.replace("&quot;", "\"").replace("&#39;", "'")).clone()
+    let first = text[(if text.starts_with("\"") || text.starts_with("'") { 1 } else { 0 })..].clone()
+    for end in ["\"", "'", ",", ";", "<", ">"] { let parts = std.text.split(first, end); let one: str = parts[0].clone(); first = one }
+    std.text.trim(first).clone()
+}
+
+const BLOCK: str = "<div data-mv-signature-html=\"\">"
+/// Markup with a line for each of its blocks; a signature kept whole is shown without the box around it.
+pub fn pretty(html: str) -> str {
+    // The editor keeps an empty line after the box for the caret.
+    let all = if html.ends_with("</div><p><br></p>") { html[0..html.len() - 11].clone() } else { html.clone() }
+    if all.starts_with(BLOCK) && all.ends_with("</div>") { return all[BLOCK.len()..all.len() - 6].clone() }
+    let out = ""
+    let from: u64 = 0
+    for p in tags_in(html) {
+        let end = p.to
+        if end >= html.len() || html[end..end + 1] != "<" { continue }
+        let next = html[end..].clone()
+        let breaks = if p.shut { among(["ul", "ol", "li", "blockquote"], p.name) || (among(["p", "pre"], p.name) && !next.starts_with("</li>")) } else { among(["ul", "ol", "blockquote"], p.name) }
+        if breaks { out.push(html[from..end]); out.push("\n"); from = end }
+    }
+    out.push(html[from..])
+    out
+}
+/// In the box that keeps it whole, when the editor's own parts would lose some of it: tables, colors, sizes.
+pub fn boxed(typed: str) -> str {
+    if typed.contains("data-mv-signature-html") { return typed.clone() }
+    for p in tags_in(typed) { if !p.shut && !held(p) { return "$BLOCK$typed</div>" } }
+    typed.clone()
+}
+/// Whether the editor keeps the tag and all that it says.
+fn held(p: Tag) -> bool {
+    // These are thrown away in any case.
+    if among(["script", "style", "iframe", "object", "embed", "form", "input", "button", "link", "meta", "title", "head"], p.name) { return true }
+    let most: str = match p.name { "a" => " href target rel ", "img" => " src alt title width height ", "ol" => " start ", "span" => " style ", "p" | "br" | "div" | "strong" | "b" | "em" | "i" | "u" | "s" | "strike" | "del" | "code" | "pre" | "blockquote" | "ul" | "li" | "hr" => "", _ => return false }
+    for (name, value) in p.says {
+        // Its code goes too.
+        if name.starts_with("on") { continue }
+        if !most.contains(" $name ") { return false }
+        if p.name == "span" { for one in std.text.split(value, ";") { let it = std.text.trim(one); if it != "" && !it.lower().starts_with("font-family") { return false } } }
+    }
+    true
+}
+
+pub struct Tag { pub name: str, pub shut: bool, pub from: u64, pub to: u64, pub says: Vec<(str, str)> }
+/// The tags of `html`, in their order, with what they say. A ">" in quotes ends none.
+pub fn tags_in(html: str) -> Vec<Tag> {
+    let out: Vec<Tag> = []
+    let b = std.bytes.of_str(html)
+    let i: u64 = 0
+    while i < b.len() {
+        let letter = i + 1 < b.len() && ((b[i + 1] | 32) >= 97 && (b[i + 1] | 32) <= 122 || b[i + 1] == 47)
+        if b[i] != 60 || !letter { i += 1; continue }
+        let from = i
+        let shut = b[i + 1] == 47
+        i += if shut { 2 } else { 1 }
+        let start = i
+        while i < b.len() && !blank(b[i]) && b[i] != 62 && b[i] != 47 { i += 1 }
+        let tag = Tag { name: html[start..i].lower(), shut, from, to: 0, says: [] }
+        while i < b.len() && b[i] != 62 {
+            if blank(b[i]) || b[i] == 47 { i += 1; continue }
+            let a = i
+            while i < b.len() && !blank(b[i]) && b[i] != 61 && b[i] != 62 && b[i] != 47 { i += 1 }
+            let name = html[a..i].lower()
+            let value = ""
+            if i < b.len() && b[i] == 61 {
+                i += 1
+                if i < b.len() && (b[i] == 34 || b[i] == 39) {
+                    let quote = b[i]
+                    i += 1
+                    let v = i
+                    while i < b.len() && b[i] != quote { i += 1 }
+                    value = html[v..i].clone()
+                    if i < b.len() { i += 1 }
+                } else { let v = i; while i < b.len() && !blank(b[i]) && b[i] != 62 { i += 1 }; value = html[v..i].clone() }
+            } else if i == a { i += 1; continue }
+            tag.says.push((name, value))
+        }
+        if i < b.len() { i += 1 }
+        tag.to = i
+        out.push(move tag)
+    }
+    out
+}
+fn blank(b: u8) -> bool { b == 32 || (b >= 9 && b <= 13) }
+
+/// The plain twin, a line for a line: quoted ones with "> ", items marked, a link with its address when its words don't say it.
+pub fn plain_words(html: str) -> str {
+    let lines: Vec<str> = []
+    let (line, open, mark): (str, bool, str) = ("", false, "")
+    let quote: u64 = 0
+    let lists: Vec<i64> = []
+    let (link, words): (str, str) = ("", "")
+    let from: u64 = 0
+    let all = tags_in(html)
+    for n in 0..all.len() + 1 {
+        let to = if n < all.len() { all[n].from } else { html.len() }
+        let text = characters(html[from..to].clone())
+        if text != "" && !(std.text.trim(text) == "" && !open) {
+            if !open { open = true; line = "$mark"; mark = "" }
+            line.push(text); words.push(text)
+        }
+        let block = n == all.len() || among(["p", "div", "li", "ul", "ol", "blockquote", "pre", "hr", "table", "tr", "td", "h1", "h2", "h3", "h4", "h5", "h6"], all[n].name)
+        if n < all.len() { from = all[n].to }
+        let name: str = if n < all.len() { all[n].name.clone() } else { "" }
+        let shut = n < all.len() && all[n].shut
+        if name == "a" {
+            if !shut { link = ""; for (k, v) in all[n].says { if k == "href" { link = v.clone() } }; words = "" }
+            else if link != "" {
+                let to_it: str = if link.lower().starts_with("mailto:") { link[7..].clone() } else { link.clone() }
+                if std.text.trim(words) != "" && short_link(to_it) != short_link(std.text.trim(words)) && (link.lower().starts_with("http") || link.lower().starts_with("mailto:")) { line = "${std.text.trim_end(line)} <$to_it>" }
+                link = ""
+            }
+        }
+        // A paragraph that holds nothing is a line too.
+        let empty = name == "br" || (name == "p" && shut && n > 0 && all[n - 1].name == "p" && !all[n - 1].shut && all[n - 1].to == all[n].from)
+        if (block || name == "br") && (open || empty) {
+            let marks = ""
+            for _i in 0..quote { marks.push("> ") }
+            lines.push(std.text.trim_end("$marks${if open { line.clone() } else { mark.clone() }}").clone())
+            open = false; line = ""; if name != "br" || open { mark = "" }
+        }
+        match name {
+            "blockquote" => if shut { if quote > 0 { quote -= 1 } } else { quote += 1 }
+            "ul" | "ol" => if shut { if lists.len() > 0 { lists.truncate(lists.len() - 1) } } else { lists.push(if name == "ol" { 0 } else { -1 }) }
+            "li" if !shut => {
+                mark = ""
+                for _i in 1..lists.len() { mark.push("  ") }
+                let deep = lists.len()
+                if deep > 0 { if lists[deep - 1] >= 0 { lists[deep - 1] += 1; mark.push("${lists[deep - 1]}. ") } else { mark.push("- ") } } else { mark.push("- ") }
+            }
+            _ => {}
+        }
+    }
+    let (first, last) = (0u64, lines.len())
+    while first < last && lines[first] == "" { first += 1 }
+    while last > first && lines[last - 1] == "" { last -= 1 }
+    std.text.join(lines[first..last].to_vec(), "\n")
+}
+fn short_link(text: str) -> str {
+    let low = text.lower().replace("https://", "").replace("http://", "")
+    if low.ends_with("/") { low[0..low.len() - 1].clone() } else { low }
+}
+/// What the editor writes for the characters that markup is made of.
+fn characters(text: str) -> str { text.replace("\n", " ").replace("&nbsp;", " ").replace("\u{a0}", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&") }

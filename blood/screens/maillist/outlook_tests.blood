@@ -1,0 +1,98 @@
+/// Moving mail of an Outlook account: by the folder's id, with a connection that breaks before, during and after.
+namespace maillist
+
+fn outlook(uid: u64) -> Target { Target { key: frame.Key { account: "a", mailbox: "INBOX", uid }, id: "<$uid@example.com>", graph: "g$uid" } }
+/// Up to the moment it is with the daemon.
+fn carrying(mut d: Deeds, uids: [u64]) -> Call {
+    let _ = d.start(.Move { to: "Old", id: "f-old" }, [outlook(u) for u in uids])
+    let first = d.sent()
+    assert names(first) == "op_journal_queue"
+    d.hear(tag_of(first, "op_journal_queue"), .Ok("7"))
+    let out = d.sent()
+    assert names(out) == "graph_move_emails"
+    Call { tag: out[0].tag.clone(), method: out[0].method, params: out[0].params.clone() }
+}
+
+test "a move at Outlook names the folder by its id, and is over when each mail is answered for" {
+    let d = deeds()
+    let c = carrying(mut d, [1, 2, 3])
+    assert c.params == "{\"accountId\":\"a\",\"accountEmail\":\"ona@example.com\",\"messageIds\":[\"g1\",\"g2\",\"g3\"],\"targetFolderId\":\"f-old\",\"uids\":[1,2,3],\"sourceMailbox\":\"INBOX\",\"targetMailbox\":\"Old\"}"
+    assert !d.hides("a:INBOX:1") && d.busy("a:INBOX:1")
+    d.hear(c.tag, .Ok("{\"success\":true,\"moved\":1,\"done\":[\"g1\"],\"gone\":[\"g2\"],\"failed\":[{\"messageId\":\"g3\",\"error\":\"(403) denied\"}]}"))
+    assert d.hides("a:INBOX:1") && d.hides("a:INBOX:2") && !d.busy("a:INBOX:3")
+    assert told(mut d) == ["failed list.moveFailed"]
+    // Nothing of it is left in the journal, and nothing goes out again.
+    assert names(d.sent()) == "op_journal_clear op_journal_clear"
+    assert !d.open() && d.undo is .None
+    d.tick()
+    assert !names(d.sent()).contains("graph_move_emails")
+}
+test "the journal keeps what today's app needs to go on with it" {
+    let d = deeds()
+    let _ = d.start(.Move { to: "Old", id: "f-old" }, [outlook(1)])
+    assert params_of(d.sent(), "op_journal_queue").contains("\"arg\":{\"target\":\"Old\",\"graph\":true,\"ids\":{\"1\":\"g1\"},\"targetFolderId\":\"f-old\"}")
+}
+test "no connection before it is sent: it is not done, and the mail stays" {
+    let d = deeds()
+    let _ = d.start(.Move { to: "Old", id: "f-old" }, [outlook(1)])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), away())
+    assert told(mut d) == ["failed list.moveFailed"]
+    assert !d.busy("a:INBOX:1") && !d.hides("a:INBOX:1") && d.sent().is_empty()
+}
+test "the connection is lost in between: nobody knows, nothing is sent again, and the folder says what is true" {
+    let d = deeds()
+    let c = carrying(mut d, [1])
+    d.hear(c.tag, lost())
+    assert told(mut d) == ["doubt 1"]
+    assert d.doubts("a:INBOX:1") && !d.hides("a:INBOX:1")
+    // While nobody knows, no second move of it starts.
+    assert d.start(.Move { to: "Old", id: "f-old" }, [outlook(1)]) == 0
+    d.fresh()
+    d.hear("journal", .Ok("[{\"id\":7,\"op\":\"move\",\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uids\":[1],\"arg\":{\"target\":\"Old\",\"graph\":true}}]"))
+    assert !names(d.sent()).contains("graph_move_emails")
+    assert told(mut d) == ["read INBOX"]
+    assert !d.busy("a:INBOX:1") && !d.open()
+}
+test "the daemon lost its way to Outlook for one of them: that one is not known, the others are" {
+    let d = deeds()
+    let c = carrying(mut d, [1, 2])
+    d.hear(c.tag, .Ok("{\"success\":true,\"done\":[\"g1\"],\"gone\":[],\"failed\":[{\"messageId\":\"g2\",\"error\":\"request timed out\"}]}"))
+    assert d.hides("a:INBOX:1") && d.doubts("a:INBOX:2")
+    assert told(mut d) == ["doubt 1"]
+}
+test "another account's sign-in doesn't ask a mail server about a move at Outlook" {
+    let d = deeds()
+    let c = carrying(mut d, [1])
+    d.hear(c.tag, lost())
+    let _ = d.start(.Move { to: "Old" }, [Target { key: frame.Key { account: "b", mailbox: "INBOX", uid: 4 } }])
+    d.hear(tag_of(d.sent(), "op_journal_queue"), .Ok("8"))
+    d.hear("keys", .Ok(KEYS))
+    assert names(d.sent()) == "credentials.get imap_move_emails"
+}
+test "an answer after the connection came back is not heard twice" {
+    let d = deeds()
+    let c = carrying(mut d, [1])
+    d.hear(c.tag, lost())
+    d.hear(c.tag, .Ok("{\"done\":[\"g1\"],\"gone\":[],\"failed\":[]}"))
+    assert d.doubts("a:INBOX:1")
+}
+test "without the folder's id or the mail's nothing is sent, and the person is told why" {
+    provide { std.sys.Host } {
+        let h = Hall { d: page_desk()? }
+        h.hear(.Fresh)
+        let one = "{\"uid\":1,\"subject\":\"s\",\"messageId\":\"<m1@example.com>\",\"date\":\"2026-11-01T10:00:00Z\",\"flags\":[],\"_graphId\":\"g1\"}"
+        h.read_inboxes("$one,${row_text(2, 2, "")}", 2)
+        h.does(.Move { account: "a", mailbox: "Old" }, [1])
+        assert h.count("op_journal_queue") == 0 && h.toast("Old")
+        let boxes = h.d.folders.get("a") ?? []
+        for f in mut boxes { if f.path == "Old" { f.id = .Some("f-old") } }
+        let _ = h.d.folders.insert("a", move boxes)
+        h.does(.Move { account: "a", mailbox: "Old" }, [2])
+        assert h.count("op_journal_queue") == 0
+        h.does(.Move { account: "a", mailbox: "Old" }, [1])
+        assert h.count("op_journal_queue") == 1 && h.params("op_journal_queue").contains("\"targetFolderId\":\"f-old\"")
+        // Nothing wakes a snoozed mail at Outlook.
+        h.does(.Snooze { until: 1_899_056_800 }, [1])
+        assert h.count("op_journal_queue") == 1 && h.count("snooze.ensure_folder") == 0
+    }
+}

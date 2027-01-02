@@ -1,0 +1,143 @@
+/// Loading and what is seen of it. Mail here is made up.
+namespace maillist
+
+fn page_text(rows: str, total: u64, cached: u64) -> str { std.json.encode("{\"emails\":[$rows],\"totalEmails\":$total,\"totalCached\":$cached}") }
+fn row_text(uid: u64, day: u64, flags: str) -> str { "{\"uid\":$uid,\"subject\":\"Mail $uid\",\"messageId\":\"<m$uid@example.com>\",\"date\":\"2026-12-0${day}T10:00:00Z\",\"from\":{\"address\":\"ana@example.com\"},\"flags\":[$flags]}" }
+fn inbox(account: str, sent: bool) -> Box { Box { account: account.clone(), email: "$account@example.com", mailbox: if sent { "Sent" } else { "INBOX" }, sent } }
+/// The newest question of this kind.
+fn newest(l: Load, what: str) -> str {
+    let out = ""
+    for a in l.asks { if a.tag.ends_with(":$what") { out = a.tag.clone() } }
+    out
+}
+fn heard(mut l: Load, what: str, text: str) -> bool {
+    let tag = newest(l, what)
+    l.hear(tag, .Ok(text.clone()))
+}
+fn unheard(mut l: Load, what: str) -> bool {
+    let tag = newest(l, what)
+    l.hear(tag, .Err(.Lost))
+}
+fn uids(l: Load, f: Filter) -> str {
+    let none: std.Set<str> = std.Set.new<str>()
+    let out = ""
+    for i in l.book.seen(Deeds {}, f, none, false) { out = "$out ${l.book.letters[i].key.account}${l.book.letters[i].key.uid}" }
+    out.trim().clone()
+}
+fn two() -> Load {
+    let l = Load {}
+    l.open([inbox("a", false), inbox("b", false)], 0)
+    let _ = heard(mut l, "rows:0", page_text("${row_text(1, 1, "")},${row_text(2, 3, "\"\\\\Seen\"")}", 2, 2))
+    let _ = heard(mut l, "rows:1", page_text(row_text(1, 2, ""), 1, 1))
+    l
+}
+
+test "all inboxes: newest first, over all accounts, 500 of each" {
+    let l = two()
+    assert(l.asks[0].params.contains("\"limit\":500"))
+    assert(uids(l, Filter {}) == "a2 b1 a1")
+    assert(uids(l, Filter { place: .Server }) == "a2 b1 a1")
+}
+
+test "the vault's own copies join, and a copy the server has too shows once" {
+    let l = two()
+    let _ = heard(mut l, "sets:0", "{\"saved\":[2,9],\"archived\":[2,9]}")
+    let _ = heard(mut l, "vault:0", std.json.encode("[${row_text(9, 4, "")},${row_text(2, 3, "")}]"))
+    assert(uids(l, Filter {}) == "a9 a2 b1 a1")
+    assert(uids(l, Filter { place: .Vault }) == "a9 a2")
+    assert(uids(l, Filter { place: .Server }) == "a2 b1 a1")
+    // Taken out of the vault: the last copy goes with it, the server's stays.
+    let _ = heard(mut l, "sets:0", "{\"saved\":[],\"archived\":[]}")
+    assert(uids(l, Filter {}) == "a2 b1 a1")
+}
+test "a folder whose cache can't be read keeps what was there" {
+    let l = two()
+    l.again()
+    assert(!l.loading(0))
+    assert(unheard(mut l, "rows:0"))
+    assert(uids(l, Filter {}) == "a2 b1 a1")
+    assert(l.boxes[0].failed)
+}
+test "a mail that left the folder leaves the list; older ones beyond the page stay" {
+    let l = Load {}
+    l.open([inbox("a", false)], 0)
+    let _ = heard(mut l, "rows:0", page_text("${row_text(3, 3, "")},${row_text(2, 2, "")},${row_text(1, 1, "")}", 3, 3))
+    let _ = l.changed("a", "INBOX")
+    let _ = heard(mut l, "rows:0", page_text("${row_text(4, 4, "")},${row_text(2, 2, "")}", 9, 9))
+    assert(uids(l, Filter {}) == "a4 a2 a1")
+    assert(l.mail_total() == 9)
+}
+test "answers to a place that was left change nothing" {
+    let l = Load {}
+    l.open([inbox("a", false)], 0)
+    let old = l.asks[0].tag.clone()
+    l.open([inbox("b", false)], 0)
+    assert(!l.hear(old, .Ok(page_text(row_text(1, 1, ""), 1, 1))))
+    assert(uids(l, Filter {}) == "")
+    assert(l.loading(0))
+}
+test "an inbox that was never fetched loads for thirty seconds, then is empty" {
+    let l = Load {}
+    l.open([inbox("a", false)], 1_000)
+    let _ = heard(mut l, "rows:0", "null")
+    assert(l.loading(2_000) && l.first_check(2_000))
+    assert(!l.loading(32_000) && !l.first_check(32_000))
+}
+test "unread keeps what was read meanwhile; starred and files filter" {
+    let l = two()
+    assert(uids(l, Filter { unread: true }) == "b1 a1")
+    let kept: std.Set<str> = std.Set.new<str>()
+    let _ = kept.insert("a:INBOX:2")
+    assert(l.book.seen(Deeds {}, Filter { unread: true }, kept, false).len() == 3)
+    assert(uids(l, Filter { starred: true }) == "")
+    assert(uids(l, Filter { files: true }) == "")
+}
+test "what saved views hold, rules keep out and a snooze holds back isn't in the folder" {
+    let l = two()
+    l.hide("{}")
+    let _ = heard(mut l, "held", "{\"available\":true,\"members\":{\"b\":{\"INBOX\":{\"uids\":[1]}}}}")
+    assert(uids(l, Filter {}) == "a2 a1")
+    let _ = heard(mut l, "naps", "[{\"id\":\"n\",\"accountId\":\"a\",\"fromMailbox\":\"INBOX\",\"snoozedMailbox\":\"\",\"messageId\":\"<m1@example.com>\",\"wakeAt\":5,\"state\":\"snoozed\"}]")
+    assert(uids(l, Filter {}) == "a2")
+    assert(l.nap_event("{\"id\":\"n\",\"state\":\"woken\"}"))
+    assert(uids(l, Filter {}) == "a2 a1")
+    let _ = heard(mut l, "rules", "[{\"tagId\":\"t\",\"enabled\":true,\"inboxAction\":\"hide\"}]")
+    let two: u64 = l.book.find("a:INBOX:2") ?? 9
+    l.look_up([two])
+    let n = l.asks.len()
+    l.look_up([two])
+    assert(l.asks.len() == n)
+    let _ = heard(mut l, "about:1", "{\"tags\":[[\"t\"]]}")
+    assert(uids(l, Filter {}) == "a1")
+    // The views can't be worked out: better too much than mail that is nowhere.
+    l.hide("{}")
+    let _ = heard(mut l, "held", "{\"available\":false}")
+    assert(uids(l, Filter {}).contains("b1"))
+}
+test "mail deleted here hides at once, and a copy in the vault is the last one then" {
+    let l = two()
+    let _ = heard(mut l, "sets:0", "{\"saved\":[2],\"archived\":[2]}")
+    l.book.gone(["a:INBOX:2", "a:INBOX:1"])
+    assert(uids(l, Filter {}) == "a2 b1")
+    assert(l.book.kept(l.book.letters[l.book.find("a:INBOX:2") ?? 99]) == .Only)
+}
+test "the cache is read on when it has more" {
+    let l = Load {}
+    l.open([inbox("a", false)], 0)
+    let _ = heard(mut l, "rows:0", page_text(row_text(1, 1, ""), 900, 800))
+    assert(l.more())
+    assert(!l.more())
+    assert(l.boxes[0].limit == 800)
+}
+test "warnings and the drive" {
+    let l = two()
+    l.look_up([0])
+    let name = l.book.letters[0].name.clone()
+    let _ = heard(mut l, "warn:2", "{\"rows\":{${js(name)}:{\"_senderAlert\":\"red\",\"_trackerInfo\":{\"count\":3}}}}")
+    let w = l.book.warned.get(name) ?? Warned {}
+    assert(w == Warned { sender: 2, trackers: 3 })
+    assert(l.book.on_drive(l.book.letters[0]) is .None)
+    let _ = heard(mut l, "drive:0", "[2]")
+    assert(l.book.on_drive(l.book.letters[l.book.find("a:INBOX:2") ?? 9]) == .Some(true))
+    assert(color_of("#1d4ed8", 0) == 0x1d4ed8)
+}

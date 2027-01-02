@@ -1,0 +1,497 @@
+/// Settings > Views (today's `ViewsSettings.jsx`): the saved views in order, and the one that is open in the editor.
+namespace find
+
+pub struct ViewsPage {
+    /// As `views.list` gave them.
+    pub list: Vec<std.json.Value> = []
+    pub loaded: bool = false
+    pub editing: Option<Form> = .None
+    /// The form as it opened.
+    pub opened: Form = Form {}
+    /// The view made by New and not saved yet: it goes with its editor.
+    pub draft: str = ""
+    pub making: bool = false
+    pub saving: bool = false
+    pub error: str = ""
+    pub refused: bool = false
+    /// The view asked for from outside before the list was there; "new" for a new one.
+    pub wanted: str = ""
+    /// The way out that waits for an answer: "new", "view:<id>", "page".
+    pub leaving: str = ""
+    /// The page is on screen.
+    pub shown: bool = false
+    pub emoji: bool = false
+    pub words: Listed = Listed {}
+    pub preview: Preview = Preview {}
+    pub carried: Option<Carried> = .None
+    pub moved: Option<Moved> = .None
+    /// Where the page and what can be dropped on are, while something is carried.
+    pub root: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    pub spots: Vec<(str, ui.Rect)> = []
+}
+/// What the definition in the editor finds.
+pub struct Preview {
+    pub def: str = ""
+    pub turn: u64 = 0
+    pub there: bool = false
+    pub reason: str = ""
+    pub total: u64 = 0
+    pub rows: Vec<client.Mail> = []
+}
+/// A word or the OR under the pointer.
+pub struct Carried { pub people: bool, pub item: Item, pub label: str, pub x: f32, pub y: f32, pub from_x: f32, pub from_y: f32, pub far: bool = false, pub over: Option<Target> = .None }
+/// A view under the pointer, and the place it would get.
+pub struct Moved { pub at: u64, pub label: str, pub x: f32, pub y: f32, pub from_x: f32, pub from_y: f32, pub far: bool = false, pub to: Option<u64> = .None }
+
+fn id_of(view: std.json.Value) -> str { (at_key(view, "id").as_str() ?? "").clone() }
+fn own_views(list: Vec<std.json.Value>, but: str = "") -> u64 {
+    let n: u64 = 0
+    for i in 0..list.len() { if (at_key(list[i], "builtin").as_str() ?? "") == "" && (but == "" || id_of(list[i]) != but) { n += 1 } }
+    n
+}
+fn label_of_view(w: words.Words, view: std.json.Value) -> str {
+    let name = (at_key(view, "name").as_str() ?? "").clone()
+    if name != "" { return name }
+    let builtin = at_key(view, "builtin").as_str() ?? ""
+    if builtin == "" { "" } else { w.t("views.builtin.$builtin") }
+}
+fn reload(mut d: frame.Desk) { d.call(.Find, "views", client.Method.VIEWS_LIST, "{}") }
+pub fn State.editing_id(s: State) -> str { match s.page.editing { .Some(f) => f.id.clone(), .None => "" } }
+/// What the open form would lose.
+pub fn State.unsaved_now(s: State) -> Vec<Change> { if s.page.editing is .Some(f) { f.changes(s.page.opened) } else { [] } }
+
+// ---- Ways in and out ----
+
+fn State.open_editor(mut s: State, id: str, mut d: frame.Desk) {
+    for i in 0..s.page.list.len() {
+        if id_of(s.page.list[i]) != id { continue }
+        let form = form_of(s.page.list[i])
+        // A new view opens with its stand-in name as the hint, not as text to delete.
+        if s.page.draft == id { form.name = "" }
+        s.page.opened = form.clone()
+        s.page.editing = .Some(move form)
+        s.page.error = ""
+        s.page.emoji = false
+        s.page.words = Listed {}
+        s.page.preview = Preview { turn: s.page.preview.turn }
+        s.look_again(mut d)
+        s.ask_fields(mut d)
+        d.call(.Find, "tags", client.Method.TAGS_LIST, "{}")
+        if s.page.draft == id { d.after(.Find, "focus-name", 20) }
+        return
+    }
+}
+fn State.shut_editor(mut s: State) { s.page.editing = .None; s.page.error = ""; s.page.emoji = false; s.page.words = Listed {} }
+pub fn State.edit_from_outside(mut s: State, id: str, mut d: frame.Desk) {
+    d.say(.Settings { page: "views", spot: "" })
+    if id == "" { s.leave_for("new", mut d); return }
+    if s.page.loaded { if s.editing_id() != id { s.leave_for("view:$id", mut d) } } else { s.page.wanted = id.clone(); reload(mut d) }
+}
+/// Goes that way now, or once the changes are saved or given up.
+fn State.leave_for(mut s: State, to: str, mut d: frame.Desk) {
+    if s.page.saving || s.page.making { return }
+    s.page.leaving = to.clone()
+    if s.unsaved_now().is_empty() { s.go_on(mut d); return }
+    let w = d.words
+    d.dialog(layers.Dialog { key: "find:unsaved", title: w.t("unsaved.title"), icon: looks.ICON_ALERT_TRIANGLE, text: w.t("unsaved.body"), body: true, buttons: [
+        layers.Button { id: "keep", label: w.t("unsaved.keep"), first: true }
+        layers.Button { id: "discard", label: w.t("common.discard"), kind: .Danger }
+        layers.Button { id: "save", label: w.t("unsaved.save"), kind: .Primary }
+    ] })
+}
+fn State.go_on(mut s: State, mut d: frame.Desk) {
+    let to = std.mem.replace(mut s.page.leaving, "")
+    if to == "" { return }
+    s.drop_draft(mut d)
+    let was = s.editing_id()
+    s.shut_editor()
+    if to == "new" { s.new_view(mut d) }
+    else if std.text.starts_with(to, "view:") && to[5..] != was { s.open_editor(to[5..], mut d) }
+}
+/// A view that New made and nobody saved goes again.
+fn State.drop_draft(mut s: State, mut d: frame.Desk) {
+    let id = std.mem.replace(mut s.page.draft, "")
+    if id == "" { return }
+    let left: Vec<std.json.Value> = []
+    for i in 0..s.page.list.len() { if id_of(s.page.list[i]) != id { left.push(s.page.list[i].clone()) } }
+    s.page.list = move left
+    d.call(.Find, "drop-view", client.Method.VIEWS_DELETE, "{\"id\":${std.json.encode(id)}}")
+}
+/// How many there are is asked first: the free plan's end counts what is stored, and is told before a form is filled in.
+fn State.new_view(mut s: State, mut d: frame.Desk) {
+    if s.page.making { return }
+    s.page.making = true
+    s.page.error = ""
+    d.call(.Find, "new-check", client.Method.VIEWS_LIST, "{}")
+}
+fn State.make_view(mut s: State, mut d: frame.Desk) {
+    if !d.premium && own_views(s.page.list) >= MAX_FREE_VIEWS { s.page.refused = true; s.page.making = false; return }
+    s.page.refused = false
+    let id = new_id(d, s.runs)
+    s.runs += 1
+    d.call(.Find, "new-view:$id", client.Method.VIEWS_SAVE, "{\"view\":{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(d.words.t("views.new"))},\"icon\":\"tag\",\"position\":0,\"builtin\":null,\"def\":{}}}")
+}
+/// The settings show this page, or not any more. Changes that would be lost are asked about wherever the person is by then.
+pub fn State.page_shown(mut s: State, on: bool, mut d: frame.Desk) {
+    if on { if !s.page.shown { s.page.shown = true; reload(mut d) }; return }
+    if !s.page.shown { return }
+    s.page.shown = false
+    s.page.carried = .None
+    s.page.moved = .None
+    if s.page.editing is .Some(_) { s.leave_for("page", mut d) }
+}
+
+// ---- The order ----
+
+fn State.place_view(mut s: State, at: u64, to: u64, mut d: frame.Desk) {
+    if at >= s.page.list.len() || to >= s.page.list.len() || to == at { return }
+    let ids: Vec<str> = []
+    let next: Vec<std.json.Value> = []
+    for i in 0..s.page.list.len() {
+        if i == at { continue }
+        if next.len() == to { next.push(s.page.list[at].clone()) }
+        next.push(s.page.list[i].clone())
+    }
+    if next.len() == to { next.push(s.page.list[at].clone()) }
+    for i in 0..next.len() { ids.push(id_of(next[i])) }
+    s.page.list = move next
+    d.call(.Find, "reorder", client.Method.VIEWS_REORDER, "{\"ids\":${json_list(ids)}}")
+}
+fn State.move_view(mut s: State, id: str, by: i64, mut d: frame.Desk) {
+    for i in 0..s.page.list.len() {
+        if id_of(s.page.list[i]) != id { continue }
+        let to = i.to_i64() + by
+        if by == -99 { s.place_view(i, 0, mut d) } else if by == 99 { s.place_view(i, s.page.list.len() - 1, mut d) } else if to >= 0 { s.place_view(i, to.to_u64(), mut d) }
+        return
+    }
+}
+fn spot_of(s: State, key: str) -> Option<ui.Rect> { for (name, r) in s.page.spots { if name == key { return .Some(r) } }; .None }
+fn State.grip(mut s: State, at: u64, phase: u8, x: f32, y: f32, mut d: frame.Desk) {
+    if phase == 0 { if at < s.page.list.len() { s.page.moved = .Some(Moved { at, label: label_of_view(d.words, s.page.list[at]), x, y, from_x: x, from_y: y }) }; return }
+    let Some(m) = std.mem.replace(mut s.page.moved, .None) else { return }
+    if phase == 3 { return }
+    m.x = x
+    m.y = y
+    if (x - m.from_x).abs() + (y - m.from_y).abs() >= 5.0 { m.far = true }
+    m.to = .None
+    if m.far {
+        // Before the first row whose middle is below the pointer.
+        let (over, before) = (false, s.page.list.len())
+        for i in 0..s.page.list.len() { if spot_of(s, "row$i") is .Some(r) {
+            if x >= r.x && x <= r.x + r.w && y >= r.y - 4.0 && y <= r.y + r.h + 4.0 { over = true }
+            if before == s.page.list.len() && y < r.y + r.h / 2.0 { before = i }
+        } }
+        if over { m.to = .Some(before) }
+    }
+    if phase == 1 { s.page.moved = .Some(move m); return }
+    if m.to is .Some(before) && before != m.at { s.place_view(m.at, if before > m.at { before - 1 } else { before }, mut d) }
+}
+
+// ---- The form ----
+
+fn State.save_view(mut s: State, mut d: frame.Desk) {
+    if s.page.saving { return }
+    let Some(form) = s.page.editing else { return }
+    let fresh = s.page.draft == form.id
+    if !form.can_save() && !fresh { return }
+    let out = form.clone()
+    if !form.can_save() { out.name = d.words.t("views.new") }
+    s.page.saving = true
+    s.page.error = ""
+    d.call(.Find, "save-view:${out.id}", client.Method.VIEWS_SAVE, "{\"view\":${out.view_json()}}")
+}
+pub fn State.on_page(mut s: State, move m: Msg, mut d: frame.Desk) {
+    match m {
+        .NewView => s.leave_for("new", mut d)
+        .EditView(id) => s.leave_for("view:$id", mut d)
+        .MoveView(id, by) => s.move_view(id, by, mut d)
+        .Grip { at, phase, x, y } => s.grip(at, phase, x, y, mut d)
+        .Everything => d.orders.push(.Link { url: "https://mailvaultapp.com/features.html?utm_source=app&utm_medium=premium_link#premium" })
+        .Upgrade => d.say(.Premium { feature: "views" })
+        .SaveView => s.save_view(mut d)
+        .CancelView => { s.drop_draft(mut d); s.shut_editor() }
+        .AskDelete => if s.page.editing is .Some(_) {
+            let name = ""
+            for i in 0..s.page.list.len() { if id_of(s.page.list[i]) == s.editing_id() { name = label_of_view(d.words, s.page.list[i]) } }
+            d.dialog(layers.confirm("find:delete", d.words.t("views.deleteConfirm"), name, d.words.t("views.deleteConfirm"), d.words.t("common.cancel"), true))
+        }
+        .EmojiOpen(on) => s.page.emoji = on
+        .OpenList(which, node) => s.open_list(which, node, mut d)
+        .Carry { people, item, label, phase, x, y } => s.carry(people, item, label, phase, x, y, mut d)
+        .EdSide(side) => { s.picks.side = if s.picks.side == side { 0 } else { side }; if s.page.editing is .Some(f) { s.picks.month = month_of(parse_day(if side == 1 { f.date_from } else { f.date_to }) ?? today_of(d)) } }
+        .ListFocus(field) => s.list_focus(field, d)
+        .ListWheel(dy) => s.list_wheel(dy, mut d)
+        .ListArrow(field, by) => s.list_arrow(field, by, mut d)
+        .ListPick(field, i) => s.list_pick(field, i, mut d)
+        .ListShut => { s.page.words.open = false; s.page.words.at = .None }
+        .ListAway(field) => d.after(.Find, "ed-away:$field", 150)
+        other => {
+            if other is .Icon(_) { s.page.emoji = false }
+            match std.mem.replace(mut s.page.editing, .None) {
+                .Some(form) => { edit_form(mut form, other); s.page.editing = .Some(move form) }
+                .None => {}
+            }
+            match other {
+                .Word(t) => s.list_typed("word", t, mut d)
+                .SenderWord(t) => s.list_typed("sender", t, mut d)
+                .TagText(t) => s.list_typed("tag", t, mut d)
+                .AddWords(_) | .Or(_) => { s.page.words.open = false; s.page.words.of = [] }
+                _ => {}
+            }
+        }
+    }
+    s.look_again(mut d)
+}
+fn edit_form(mut f: Form, m: Msg) {
+    match m {
+        .Name(t) => f.name = t.clone()
+        .Icon(t) => f.icon = t.clone()
+        .Word(t) => f.word = t.clone()
+        .SenderWord(t) => f.sender = t.clone()
+        .AddWords(people) => if people {
+            if std.text.trim(f.sender) != "" { f.senders = add_typed(f.senders, f.sender); f.sender = "" }
+        } else if std.text.trim(f.word) != "" { f.groups = add_typed(f.groups, f.word); f.word = "" }
+        .Or(people) => {
+            edit_form(mut f, .AddWords(people))
+            if people { add_group(mut f.senders) } else { add_group(mut f.groups) }
+        }
+        .RubWord(people) => if people { f.senders = remove_last(f.senders) } else { f.groups = remove_last(f.groups) }
+        .DropWord(people, g, i) => if people { f.senders = remove_word(f.senders, g, i) } else { f.groups = remove_word(f.groups, g, i) }
+        .DropGroup(people, g) => if people { f.senders = remove_group(f.senders, g) } else { f.groups = remove_group(f.groups, g) }
+        .DropRule(kind, i) => match kind {
+            0 | 1 | 2 => f.rules[kind] = without(f.rules[kind], i)
+            3 => f.kept_out = []
+            4 => f.subject = ""
+            _ => f.terms = without(f.terms, i)
+        }
+        .To(t) => f.to = t.clone()
+        .ExcludeTo(t) => f.exclude_to = t.clone()
+        .Flag(which) => match which {
+            "attachments" => f.attachments = !f.attachments
+            "toMe" => f.to_me = !f.to_me
+            "notFromMe" => f.not_from_me = !f.not_from_me
+            _ => f.timeline = !f.timeline
+        }
+        .Tri(which, at) => {
+            let value: Tri = match at { 1 => .Yes, 2 => .No, _ => .Any }
+            match which { "unread" => f.unread = value, "starred" => f.starred = value, _ => f.answered = value }
+        }
+        .Within(t) => { f.within = t.clone() }
+        .DateFrom(t) => { f.date_from = t.clone(); f.from_typed = "" }
+        .DateTo(t) => { f.date_to = t.clone(); f.to_typed = "" }
+        .Account(id) => if id == "" { f.accounts = [] } else { toggle(mut f.accounts, id) }
+        .ViewTag(id) => toggle(mut f.tags, id)
+        .RubTag => if !f.tags.is_empty() { f.tags = without(f.tags, f.tags.len() - 1) }
+        .FieldText(id, t) => f.set_filter(FieldFilter { value: t.clone(), ..f.filter_of(id) })
+        _ => {}
+    }
+}
+fn toggle(mut of: Vec<str>, id: str) {
+    let out: Vec<str> = []
+    let had = false
+    for one in move std.mem.replace(mut of, []) { if one == id { had = true } else { out.push(move one) } }
+    if !had { out.push(id.clone()) }
+    of = move out
+}
+/// A day typed in the order the region writes it.
+fn State.type_day(mut s: State, side: u8, text: str, d: frame.Desk) {
+    let day = typed_day(text, day_order(d))
+    if s.page.editing is .Some(old) {
+        let f = old.clone()
+        if side == 1 { f.from_typed = if day == "" { text.clone() } else { "" }; f.date_from = day } else { f.to_typed = if day == "" { text.clone() } else { "" }; f.date_to = day }
+        s.page.editing = .Some(move f)
+    }
+}
+/// "dd/mm/yyyy" in the region's order.
+pub fn day_order(d: frame.Desk) -> str {
+    let shown = d.words.date(.NumericDate, mid(days_of(2001, 2, 3)), .Region)
+    for (from, to) in [("2001", "yyyy"), ("02", "mm"), ("03", "dd"), ("2", "mm"), ("3", "dd"), ("01", "yy")] { shown = std.text.replace(shown, from, to) }
+    shown
+}
+pub fn typed_day(text: str, order: str) -> str {
+    let (y, m, day): (i64, i64, i64) = (0, 0, 0)
+    let (n, places) = (numbers_in(text), places_in(order))
+    if n.len() != 3 || places.len() != 3 { return "" }
+    for i in 0..3u64 { match places[i] { 'y' => y = n[i], 'm' => m = n[i], _ => day = n[i] } }
+    if y < 1000 || m < 1 || m > 12 || day < 1 || day > 31 { return "" }
+    let out = day_text(days_of(y, m, day))
+    // The 31st of a shorter month is no day.
+    let (_, _, back) = civil(parse_day(out) ?? 0)
+    if back == day { out } else { "" }
+}
+fn numbers_in(text: str) -> Vec<i64> {
+    let (out, now): (Vec<i64>, str) = ([], "")
+    for i in 0..text.len() { let b = text.byte(i); if b >= '0' && b <= '9' { now = "$now${(b - '0').to_u64()}" } else if now != "" { out.push((std.num.parse_u64(now) ?? 0).to_i64()); now = "" } }
+    if now != "" { out.push((std.num.parse_u64(now) ?? 0).to_i64()) }
+    out
+}
+fn places_in(order: str) -> Vec<u8> { let out: Vec<u8> = []; for i in 0..order.len() { let b = order.byte(i); if b == 'y' || b == 'm' || b == 'd' { if !out.contains(b) { out.push(b) } } }; out }
+
+// ---- Carrying a word ----
+
+fn key_of_drop(people: bool) -> str { if people { "s" } else { "q" } }
+fn State.carry(mut s: State, people: bool, item: Item, label: str, phase: u8, x: f32, y: f32, mut d: frame.Desk) {
+    if phase == 0 { s.page.carried = .Some(Carried { people, item, label: label.clone(), x, y, from_x: x, from_y: y }); return }
+    let Some(c) = std.mem.replace(mut s.page.carried, .None) else { return }
+    if phase == 3 { return }
+    c.x = x
+    c.y = y
+    // A little wobble is still a press.
+    if (x - c.from_x) * (x - c.from_x) + (y - c.from_y) * (y - c.from_y) >= 25.0 { c.far = true }
+    c.over = if c.far { s.drop_at(people, x, y) } else { .None }
+    if phase == 1 { s.page.carried = .Some(move c); return }
+    if !c.far { if item.i < 0 { s.on_page(.Or(people), mut d) }; return }
+    let Some(to) = c.over else { return }
+    if s.page.editing is .Some(f) {
+        let next = f.clone()
+        // A word typed and not added is part of the last box.
+        if people { next.senders = drop_item(add_typed(f.senders, f.sender), item, to); next.sender = "" }
+        else { next.groups = drop_item(add_typed(f.groups, f.word), item, to); next.word = "" }
+        s.page.editing = .Some(move next)
+    }
+}
+fn inside(r: ui.Rect, x: f32, y: f32) -> bool { x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h }
+fn State.drop_at(s: State, people: bool, x: f32, y: f32) -> Option<Target> {
+    let who = key_of_drop(people)
+    if spot_of(s, "or-$who") is .Some(r) && inside(r, x, y) { return .Some(.New) }
+    let Some(f) = s.page.editing else { return .None }
+    let groups = copy_groups(if people { f.senders } else { f.groups })
+    for g in 0..groups.len() {
+        if spot_of(s, "box-$who-$g") is .Some(r) && inside(r, x, y) {
+            // Between two words: the one that follows.
+            for i in 0..groups[g].len() { if spot_of(s, "word-$who-$g-$i") is .Some(w) && y >= w.y && y <= w.y + w.h && (w.x > x || inside(w, x, y)) { return .Some(.Box { g, i: i.to_i64() }) } }
+            return .Some(.Box { g, i: -1 })
+        }
+    }
+    .None
+}
+/// Finds where things are drawn while one is carried; called before each draw.
+fn State.find_spots<M>(mut s: State, scene: ui.Scene<M>) {
+    if s.page.carried is .None && s.page.moved is .None { if !s.page.spots.is_empty() { s.page.spots = [] }; return }
+    let keys: Vec<str> = []
+    if s.page.moved is .Some(_) { for i in 0..s.page.list.len() { keys.push("row$i") } }
+    if s.page.carried is .Some(c) && s.page.editing is .Some(f) {
+        let who = key_of_drop(c.people)
+        let groups = copy_groups(if c.people { f.senders } else { f.groups })
+        keys.push("or-$who")
+        for g in 0..groups.len() { keys.push("box-$who-$g"); for i in 0..groups[g].len() { keys.push("word-$who-$g-$i") } }
+    }
+    let out: Vec<(str, ui.Rect)> = []
+    for key in keys { if node_of(scene, key) is .Some(id) && rect_of(scene, id) is .Some(r) { out.push((key.clone(), r)) } }
+    s.page.spots = move out
+    if node_of(scene, "views-root") is .Some(id) && rect_of(scene, id) is .Some(r) { s.page.root = r }
+}
+
+// ---- What came back ----
+
+/// The preview waits out the typing.
+fn State.look_again(mut s: State, mut d: frame.Desk) {
+    let Some(f) = s.page.editing else { return }
+    let def = f.def_json()
+    if def == s.page.preview.def { return }
+    s.page.preview.def = move def
+    s.page.preview.turn += 1
+    d.after(.Find, "preview:${s.page.preview.turn}", 250)
+}
+pub fn State.ask_preview(mut s: State, mut d: frame.Desk) {
+    if s.page.editing is .None { return }
+    d.call(.Find, "preview:${s.page.preview.turn}", client.Method.VIEWS_EVALUATE, "{\"def\":${s.page.preview.def},\"accounts\":${view_accounts(d)},\"limit\":25}")
+}
+/// The usual From and the aliases of an account: mail to and from them is the person's own too.
+fn other_addresses(d: frame.Desk, a: frame.Account) -> Vec<str> {
+    let (out, all): (Vec<str>, Vec<str>) = ([], [str_of(at_key(d.pref("sendAsAddresses"), a.id))])
+    let list = at_key(d.pref("aliases"), a.id)
+    for i in 0..list.len() { all.push(str_of(at_key(list.at(i) ?? .Null, "address"))) }
+    for x in all { let t = std.text.trim(x).clone(); let there = t == "" || low(t) == low(std.text.trim(a.email)); for o in out { if low(o) == low(t) { there = true } }; if !there { out.push(t) } }
+    out
+}
+/// The accounts as the saved views want them named.
+pub fn view_accounts(d: frame.Desk) -> str {
+    let list: Vec<str> = []
+    for a in d.accounts {
+        let special: std.Map<str, str> = std.Map.new()
+        let known: Vec<str> = []
+        for b in tree_of(d, a.id) { known.push(b.path.clone()); if b.use != "" { let _ = special.insert(b.use.clone(), b.path.clone()) } }
+        let text = std.json.encode(client.ViewAccount { account_id: a.id.clone(), address: a.email.clone(), known_mailboxes: known, special_use: special })
+        let more = other_addresses(d, a)
+        list.push(if more.is_empty() { text } else { "${text[0..text.len() - 1]},\"aliases\":${json_list(more)}}" })
+    }
+    "[${join(list, ",")}]"
+}
+pub fn State.page_layer(mut s: State, move did: layers.Did, mut d: frame.Desk) {
+    if did is .Closed { key } { if key == "find:unsaved" { s.keep_editing(mut d) }; return }
+    let .Chose { key, id } = did else { return }
+    if key == "find:delete" && id == "confirm" {
+        let view = s.editing_id()
+        if view != "" && !s.page.saving {
+            s.page.saving = true
+            d.shut("find:delete")
+            d.call(.Find, "delete-view:$view", client.Method.VIEWS_DELETE, "{\"id\":${std.json.encode(view)}}")
+        }
+    } else if key == "find:unsaved" {
+        d.shut("find:unsaved")
+        match id { "save" => s.save_view(mut d), "discard" => s.go_on(mut d), _ => s.keep_editing(mut d) }
+    } else if std.text.starts_with(key, "find:ed:") { s.list_chosen(key[8..], id, mut d) }
+}
+/// Stays, and comes back to the page if it was left.
+fn State.keep_editing(mut s: State, mut d: frame.Desk) {
+    if std.mem.replace(mut s.page.leaving, "") == "page" { d.say(.Settings { page: "views", spot: "" }) }
+}
+pub fn State.page_answer(mut s: State, tag: str, reply: std.json.Value, mut d: frame.Desk) {
+    if tag == "views" || tag == "new-check" {
+        let out: Vec<std.json.Value> = []
+        for i in 0..reply.len() { out.push(reply.at(i) ?? .Null) }
+        s.page.list = move out
+        s.page.loaded = true
+        if tag == "new-check" { s.make_view(mut d); return }
+        if s.page.draft != "" && s.page.editing is .None { let id = s.page.draft.clone(); s.open_editor(id, mut d) }
+        if s.page.wanted != "" { let id = std.mem.replace(mut s.page.wanted, ""); s.open_editor(id, mut d) }
+        s.regroup(mut d)
+        s.ask_who(mut d)
+    } else if std.text.starts_with(tag, "new-view:") {
+        s.page.making = false
+        s.page.draft = tag[9..].clone()
+        hide_new_view(tag[9..], mut d)
+        d.say(.ViewsChanged)
+    } else if std.text.starts_with(tag, "save-view:") {
+        s.page.saving = false
+        s.page.draft = ""
+        if s.page.leaving != "" { s.go_on(mut d) } else { s.shut_editor() }
+        d.say(.ViewsChanged)
+    } else if std.text.starts_with(tag, "delete-view:") {
+        s.page.saving = false
+        s.page.draft = ""
+        s.shut_editor()
+        d.say(.ViewsChanged)
+    } else if tag == "drop-view" { d.say(.ViewsChanged)
+    } else if tag == "preview:${s.page.preview.turn}" {
+        let p = Preview { def: s.page.preview.def.clone(), turn: s.page.preview.turn, there: true }
+        if at_key(reply, "available").as_bool() ?? false {
+            p.total = (at_key(reply, "total").as_f64() ?? 0.0).to_u64()
+            let rows = at_key(reply, "rows")
+            for i in 0..rows.len() { p.rows.push(std.json.decode<client.Mail>((rows.at(i) ?? .Null).encode()) catch { _ => { continue } }) }
+        } else { let why = str_of(at_key(reply, "reason")); p.reason = if why == "" { "unavailable" } else { why } }
+        s.page.preview = move p
+    } else if std.text.starts_with(tag, "ed-") { s.list_answer(tag, reply) }
+}
+/// It got to the daemon, or may have.
+fn may_be_done(error: client.CallError) -> bool { error is .Lost || error is .TimedOut { .. } || error is .Unreadable }
+fn said_by(error: client.CallError, w: words.Words) -> str {
+    match error {
+        .Refused { message, .. } => w.t(message)
+        _ => w.t("views.unavailable.error")
+    }
+}
+/// A write that failed keeps what was typed. One whose end is unknown is never sent again by itself:
+/// the list is read again to show what the daemon holds.
+pub fn State.page_failed(mut s: State, tag: str, error: client.CallError, mut d: frame.Desk) {
+    if std.text.starts_with(tag, "save-view:") || std.text.starts_with(tag, "delete-view:") || std.text.starts_with(tag, "new-view:") || tag == "new-check" || tag == "reorder" || tag == "drop-view" {
+        s.page.saving = false
+        s.page.making = false
+        if s.page.leaving != "" { s.keep_editing(mut d) }
+        s.page.error = said_by(error, d.words)
+        if may_be_done(error) || tag == "reorder" || tag == "drop-view" { reload(mut d) }
+    } else if tag == "preview:${s.page.preview.turn}" {
+        s.page.preview = Preview { def: s.page.preview.def.clone(), turn: s.page.preview.turn, there: true, reason: "error" }
+    }
+}

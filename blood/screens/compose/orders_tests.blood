@@ -1,0 +1,230 @@
+/// Every order of answers, losses, waits and clicks with up to three things going other than well, tried one by one:
+/// a walk with nothing wrong is tried first, then each other choice at each of its steps, and so on.
+/// Bounded: one mail, one draft, `FAULTS` choices; a call that is late is carried out 40 seconds after it was given up on,
+/// a slow answer comes after ten.
+namespace compose
+
+const FAULTS: u64 = 3
+const START: i64 = 1_790_812_800_000
+/// What to choose where; everything else goes well.
+struct Tape { plan: Vec<(u64, u64)>, widths: Vec<u64> = [] }
+fn Tape.pick(mut t: Tape, n: u64) -> u64 {
+    let at = t.widths.len()
+    t.widths.push(n)
+    for (i, choice) in t.plan { if i == at { return choice } }
+    0
+}
+/// The plans with one more choice, each after the last one of this plan, so none is tried twice.
+fn Tape.more(t: Tape, mut next: Vec<Vec<(u64, u64)>>) {
+    if t.plan.len() == FAULTS { return }
+    let from = if t.plan.is_empty() { 0 } else { t.plan[t.plan.len() - 1].0 + 1 }
+    for i in from..t.widths.len() { for c in 1..t.widths[i] { let p = t.plan.clone(); p.push((i, c)); next.push(move p) } }
+}
+
+struct Ask { tag: str, name: str, params: str }
+struct World {
+    o: Outbox = Outbox {}, p: Post = Post {}, now: i64 = START, out: Vec<Out> = [], flying: Vec<Ask> = [], waits: Vec<(str, i64)> = []
+    /// Given up on, and carried out later; answered, and heard later.
+    late: Vec<(i64, str, str)> = [], slow: Vec<(i64, str, Result<str, client.CallError>)> = []
+    /// Retry pressed on a mail that may have left, Undo or Edit pressed, Discard pressed.
+    again: u64 = 0, back: bool = false, dropped: bool = false
+    left: bool = false, too_late: bool = false, log: Vec<str> = [], wrong: str = ""
+}
+fn World.hear(mut w: World, tag: str, told: Result<str, client.CallError>) {
+    let parts = std.text.split(tag, ":")
+    let what = tag[parts[0].len() + parts[1].len() + 2..tag.len()].clone()
+    w.o.heard(std.num.parse_u64(parts[1]) ?? 0, what, told, mut w.out)
+}
+/// Time goes on to `to`: what was late is carried out, and the daemon sends the rows that are due.
+fn World.until(mut w: World, to: i64) {
+    if to > w.now { w.now = to }
+    w.p.now = w.now
+    let rest: Vec<(i64, str, str)> = []
+    for (at, name, params) in move std.mem.replace(mut w.late, []) {
+        if at <= w.now { let _ = w.p.do(name, params) } else { rest.push((at, name, params)) }
+    }
+    w.late = move rest
+    for r in mut w.p.rows { if r.status == "queued" && utc_ms(r.time) <= w.now { r.status = "sent"; w.p.handed += 1; w.log.push("daemon sends its copy") } }
+}
+/// False when nothing is left to happen.
+fn World.step(mut w: World, mut t: Tape) -> bool {
+    for o in move std.mem.replace(mut w.out, []) {
+        match move o {
+            .Call { tag, method, params } => w.flying.push(Ask { tag, name: method.name(), params })
+            .After { tag, ms } => { w.waits.retain { x => x.0 != tag }; w.waits.push((tag, w.now + ms.to_i64())) }
+        }
+    }
+    for n in move std.mem.replace(mut w.o.news, []) { match n { .Left { .. } => w.left = true, .TooLate { .. } => w.too_late = true, .Reopen { .. } => w.back = true } }
+    if w.left && w.p.handed == 0 { w.wrong = "told as sent, and it never left" }
+    if !w.o.items.is_empty() && w.o.items[0].step == .Failed && w.p.handed > 0 { w.wrong = "told as not sent, and it left" }
+    let person: Vec<str> = []
+    if !w.o.items.is_empty() {
+        let it = w.o.items[0].clone()
+        if it.step == .Waiting { person.push("undo") }
+        if it.can_retry() { person.push("retry") }
+        if it.can_edit() { person.push("edit") }
+        if it.step == .Failed || it.step == .Unknown { person.push("discard") }
+        person.push("connected again")
+    }
+    let ways: u64 = if !w.flying.is_empty() { 6 } else { 1 }
+    let quiet = w.flying.is_empty() && w.waits.is_empty() && w.slow.is_empty() && w.late.is_empty()
+    let c = t.pick(ways + person.len())
+    if c >= ways {
+        let act = person[c - ways].clone()
+        w.log.push(act.clone())
+        match act {
+            "undo" => w.o.undo(1, mut w.out)
+            "retry" => { if w.o.items[0].step == .Unknown { w.again += 1 }; w.o.retry(1, mut w.out) }
+            "edit" => w.o.drop(1, true, mut w.out)
+            "discard" => { w.dropped = true; w.o.drop(1, false, mut w.out) }
+            _ => w.o.fresh(mut w.out)
+        }
+        return true
+    }
+    if quiet { return false }
+    if w.flying.is_empty() {
+        let first: u64 = 0
+        for i in 0..w.waits.len() { if w.waits[i].1 < w.waits[first].1 { first = i } }
+        if !w.slow.is_empty() && (w.waits.is_empty() || w.slow[0].0 <= w.waits[first].1) {
+            let (at, tag, told) = w.slow.remove(0) catch { _ => { return false } }
+            w.until(at); w.log.push("heard late: $tag"); w.hear(tag, told)
+        }
+        else if w.waits.is_empty() { w.until(w.now + 40_000) }
+        else {
+            let (tag, at) = w.waits[first].clone()
+            w.waits.retain { x => x.0 != tag }
+            w.until(at)
+            w.log.push("time: $tag")
+            let parts = std.text.split(tag, ":")
+            w.o.due(std.num.parse_u64(parts[1]) ?? 0, parts[2], mut w.out)
+        }
+        return true
+    }
+    let a = w.flying.remove(0) catch { _ => { return false } }
+    w.log.push("${a.name}: ${["done", "done, answer lost", "not done, lost", "not sent", "given up, done later", "done, answer slow"][c]}")
+    match c {
+        0 => { let told = w.p.do(a.name, a.params); w.hear(a.tag, told) }
+        1 => { let _ = w.p.do(a.name, a.params); w.hear(a.tag, .Err(.Lost)) }
+        2 => w.hear(a.tag, .Err(.Lost))
+        3 => w.hear(a.tag, .Err(.Unavailable { why: .Closed }))
+        4 => { w.late.push((w.now + 40_000, a.name, a.params)); w.hear(a.tag, .Err(.TimedOut { secs: 1 })) }
+        _ => { let told = w.p.do(a.name, a.params); w.slow.push((w.now + 10_000, a.tag, told)) }
+    }
+    true
+}
+fn World.end(mut w: World) {
+    let here = !w.o.items.is_empty()
+    let kept = false
+    for r in w.p.rows { if r.status == "queued" || r.status == "failed" { kept = true } }
+    if w.p.handed > 1 + w.again { w.wrong = "sent ${w.p.handed} times" }
+    else if w.back && !here && w.p.handed > 0 && !w.too_late && w.again == 0 { w.wrong = "taken back, and it left without a word" }
+    else if !here && w.p.handed == 0 && !w.back && !w.dropped && !kept { w.wrong = "lost" }
+    else if here && !(w.o.items[0].step == .Failed || w.o.items[0].step == .Unknown) { w.wrong = "stands still as ${w.o.items[0].step}" }
+    else if here && !w.o.items[0].can_retry() { w.wrong = "no way on" }
+}
+
+/// How many walks there were, and one of each kind that went wrong.
+fn walks(delay: u64) -> (u64, str) {
+    let (count, next, kinds, bad): (u64, Vec<Vec<(u64, u64)>>, Vec<str>, str) = (0, [[]], [], "")
+    while !next.is_empty() {
+        let plan = next.remove(next.len() - 1) catch { _ => { break } }
+        let t = Tape { plan: move plan }
+        let w = World {}
+        let _ = w.o.add(mail_of(), delay, START, mut w.out)
+        let steps: u64 = 0
+        while w.wrong == "" && w.step(mut t) { steps += 1; if steps == 400 { w.wrong = "never ends" } }
+        if w.wrong == "" { w.end() }
+        count += 1
+        if w.wrong != "" { if !kinds.contains(w.wrong) { kinds.push(w.wrong.clone()); bad.push("\n  ${w.wrong}: ${std.text.join(w.log, " | ")}") }; continue }
+        t.more(mut next)
+    }
+    (count, bad)
+}
+test "orders: a mail sent at once is never sent twice by itself, never lost, never told wrong" {
+    let (count, wrong) = walks(0)
+    provide { std.sys.Host } { std.sys.Stdio.eprintln("orders, sent at once: $count walks $wrong") }
+    assert wrong == "" && count > 2_000
+}
+test "orders: a mail with an undo window is never sent twice by itself, never lost, never told wrong" {
+    let (count, wrong) = walks(15)
+    provide { std.sys.Host } { std.sys.Stdio.eprintln("orders, undo window: $count walks $wrong") }
+    assert wrong == "" && count > 2_000
+}
+
+/// A draft: the person types, pauses and ends it; calls go as above.
+struct Desk { d: Draft = Draft { no: 7 }, v: Vault = Vault {}, text: str = "", typed: u64 = 0, out: Vec<Out> = [], flying: Vec<Ask> = [], waits: Vec<(str, u64)> = [], late: Vec<Ask> = [], log: Vec<str> = [], wrong: str = "" }
+fn Desk.daemon(mut k: Desk, a: Ask) -> Result<str, client.CallError> {
+    let (held, gone) = (k.v.held, k.v.discarded)
+    let told = if a.name == "drafts.save" { k.v.save(a.params) } else { k.v.discard(a.params) }
+    if k.v.held < held || (gone && k.v.held != held) { k.wrong = "the vault went back" }
+    told
+}
+fn Desk.step(mut k: Desk, mut t: Tape, how: End) -> bool {
+    for o in move std.mem.replace(mut k.out, []) {
+        match move o {
+            .Call { tag, method, params } => k.flying.push(Ask { tag: tag[8..tag.len()].clone(), name: method.name(), params })
+            .After { tag, ms } => { let what = tag[8..tag.len()].clone(); k.waits.retain { x => x.0 != what }; k.waits.push((what, ms)) }
+        }
+    }
+    if k.d.end is .None && k.d.holds(plain(k.text)) && !k.v.hash.contains(">${k.text}<") { k.wrong = "told as saved, and it isn't" }
+    let person: Vec<str> = []
+    if k.d.end is .None { person.push("connected again"); if k.typed < 3 { person.push("type") } }
+    if k.d.cleanup == .Unknown { person.push("clean again") }
+    let ways: u64 = if k.flying.is_empty() { 1 } else { 5 }
+    let c = t.pick(ways + person.len())
+    if c >= ways {
+        k.log.push(person[c - ways].clone())
+        match person[c - ways] {
+            "type" => { k.typed += 1; k.text = "t${k.typed}"; k.d.touched(mut k.out) }
+            "clean again" => k.d.clean(mut k.out)
+            _ => k.d.fresh(mut k.out)
+        }
+        return true
+    }
+    if !k.flying.is_empty() {
+        let a = k.flying.remove(0) catch { _ => { return false } }
+        k.log.push("${a.name} ${a.tag}: $c")
+        match c {
+            0 => { let told = k.daemon(a); k.d.heard(a.tag, told, mut k.out) }
+            1 => { let _ = k.daemon(a); k.d.heard(a.tag, .Err(.Lost), mut k.out) }
+            2 => k.d.heard(a.tag, .Err(.Lost), mut k.out)
+            3 => k.d.heard(a.tag, .Err(.Unavailable { why: .Closed }), mut k.out)
+            _ => { k.late.push(Ask { tag: a.tag.clone(), name: a.name.clone(), params: a.params.clone() }); k.d.heard(a.tag, .Err(.TimedOut { secs: 1 }), mut k.out) }
+        }
+        return true
+    }
+    if !k.waits.is_empty() {
+        let (what, _) = k.waits.remove(0) catch { _ => { return false } }
+        k.log.push("time: $what")
+        if what == "pause" { k.d.issue(plain(k.text), "d1"); k.d.save(mut k.out) } else { k.d.due(what, mut k.out) }
+        return true
+    }
+    for a in move std.mem.replace(mut k.late, []) { k.log.push("late ${a.name}"); let _ = k.daemon(a) }
+    if k.d.end is .None {
+        if !k.v.hash.contains(">${k.text}<") || !k.d.holds(plain(k.text)) { k.wrong = "the last words are not saved"; return false }
+        k.log.push("end")
+        k.d.finish(how, k.d.issued, mut k.out)
+        return true
+    }
+    if k.d.cleanup == .Unknown { k.d.fresh(mut k.out); return true }
+    if k.d.cleanup != .Done || !k.v.discarded { k.wrong = "the copy stays" }
+    false
+}
+test "orders: the last words typed are always saved, and a draft that ended is gone" {
+    for how in [End.Discard, .Sent, .Scheduled] {
+        let (count, next, wrong): (u64, Vec<Vec<(u64, u64)>>, str) = (0, [[]], "")
+        while !next.is_empty() {
+        let plan = next.remove(next.len() - 1) catch { _ => { break } }
+            let t = Tape { plan: move plan }
+            let k = Desk { text: "t0" }
+            k.d.touched(mut k.out)
+            let steps: u64 = 0
+            while k.wrong == "" && k.step(mut t, how) { steps += 1; if steps == 400 { k.wrong = "never ends" } }
+            count += 1
+            if k.wrong != "" { wrong = "${k.wrong}: ${std.text.join(k.log, " | ")}"; break }
+            t.more(mut next)
+        }
+        provide { std.sys.Host } { std.sys.Stdio.eprintln("orders, draft $how: $count walks $wrong") }
+        assert wrong == "" && count > 1_000
+    }
+}

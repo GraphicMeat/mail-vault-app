@@ -1,0 +1,355 @@
+/// Notes to self: today's `notesStore.js` and `NotesBoard.jsx`.
+namespace people
+
+@derive(Eq)
+pub enum NMsg {
+    Back
+    /// Empties the filter, and leaves the board when there is none.
+    Escape
+    Refresh
+    /// The keyboard goes to the filter.
+    ToFilter(ui.Id)
+    Wheel { dy: f32, dx: f32, most: f32, wide: f32 }
+    /// An arrow key on a card: the next one gets the keyboard and comes into view.
+    Walk { to: ui.Id, col: u64, top: f32, bottom: f32, high: f32 }
+    Filter(str)
+    Account(str)
+    All(bool)
+    Except { id: str, on: bool }
+    /// The menu of an account's chip.
+    Chips { id: str, x: f32, y: f32 }
+    /// `card` is where the keyboard goes back to.
+    Open { key: str, card: ui.Id }
+    CloseReader
+    CopyLink(str)
+    OpenLink(str)
+    Star(str)
+    Done(str)
+    Delete(str)
+    /// The answers to the question before it.
+    Sure
+    Keep
+}
+
+@derive(std.Json) pub struct NoteCopy { @std.Json(rename: "accountId") pub account: str, pub mailbox: str, pub uid: u64, pub flags: Option<Vec<str>> }
+@derive(std.Json) pub struct Attachment { pub name: Option<str>, pub mime: Option<str>, @std.Json(rename: "partIndex") pub part: Option<u64> }
+@derive(std.Json)
+pub struct Note {
+    pub key: str
+    @std.Json(rename: "accountId") pub account: str
+    pub subject: Option<str>
+    pub snippet: Option<str>
+    pub date: Option<i64>
+    pub starred: Option<bool>
+    pub column: Option<str>
+    pub links: Option<Vec<str>>
+    pub attachments: Option<Vec<Attachment>>
+    pub copies: Vec<NoteCopy>
+}
+@derive(std.Json) struct NoteList { cards: Vec<Note> }
+
+pub struct Notes {
+    pub open: bool = false
+    /// 0 loading, 1 ready, 2 failed.
+    pub status: u64 = 0
+    pub cards: Vec<Note> = []
+    pub filter: str = ""
+    pub error: str = ""
+    /// The card asked about before it is deleted.
+    pub deleting: str = ""
+    /// Finished or deleted since the list was last asked for: an older list still holds them.
+    off: Vec<str> = []
+    /// The account whose chip has its menu open.
+    chip: str = ""
+    /// What `Done` can still be taken back from.
+    undo: str = ""
+    seq: u64 = 0
+    /// How far the board is scrolled, down and sideways.
+    pub down: f32 = 0.0
+    pub side: f32 = 0.0
+    /// The card that is read beside the board, and where the keyboard goes when it is closed.
+    pub reading: str = ""
+    card: ui.Id = ui.NO_KEY
+    /// The cards a deed is on its way for.
+    pub busy: Vec<str> = []
+    /// The cards whose photo was asked for.
+    photos: Vec<str> = []
+}
+/// The first photo of a card.
+pub fn Note.photo(n: Note) -> Option<Attachment> {
+    if n.attachments is .Some(list) { for x in list { if (x.mime ?? "").starts_with("image/") && x.part is .Some(_) { return .Some(x.clone()) } } }
+    .None
+}
+pub fn photo_key(n: Note) -> str { "people:note.${n.key}" }
+
+const NOTES_RELOAD_MS: u64 = 2000
+const AUTO: [str; 4] = ["Links", "Files", "Photos", "Notes"]
+
+fn paths(of: [client.Folder], mut names: Vec<str>, mut uses: Vec<(str, str)>) {
+    for f in of {
+        names.push(f.path.clone())
+        if f.use is .Some(u) {
+            let taken = false
+            for x in uses { if x.0 == u { taken = true } }
+            if !taken { uses.push((u.clone(), f.path.clone())) }
+        }
+        if f.children is .Some(c) { paths(c.view_of(), mut names, mut uses) }
+    }
+}
+/// The accounts the board asks about and has a chip for, by their place: those the sidebar shows.
+pub fn bar(d: frame.Desk) -> Vec<u64> {
+    let hidden = d.pref("hiddenAccounts")
+    let out: Vec<u64> = []
+    for i in 0..d.accounts.len() { if !((hidden.get(d.accounts[i].id) ?? .Null).as_bool() ?? false) { out.push(i) } }
+    out
+}
+fn known(d: frame.Desk, account: str) -> Vec<str> {
+    let names: Vec<str> = []
+    let uses: Vec<(str, str)> = []
+    if d.folders.get_view(account) is .Some(of) { paths(of.view_of(), mut names, mut uses) }
+    names
+}
+/// The accounts the sidebar shows, in the shape `notes.list` takes.
+fn accounts_param(d: frame.Desk) -> str {
+    let aliases = d.pref("aliases")
+    let out = "["
+    for at in bar(d) {
+        let a = d.accounts[at]
+        let names: Vec<str> = []
+        let uses: Vec<(str, str)> = []
+        if d.folders.get_view(a.id) is .Some(of) { paths(of.view_of(), mut names, mut uses) }
+        let more: Vec<str> = []
+        let list = aliases.get(a.id) ?? .Null
+        for i in 0..list.len() { let x = list.at(i) ?? .Null; let x: str = (x.as_str() ?? text_of(x, "address")).clone(); if x != "" && lower(x) != lower(a.email) { more.push(x) } }
+        let special = "{"
+        for i in 0..uses.len() { if i > 0 { special.push(",") }; special.push("${j(uses[i].0)}:${j(uses[i].1)}") }
+        special.push("}")
+        if out.len() > 1 { out.push(",") }
+        let extra = if more.len() > 0 { ",\"aliases\":${js(more.view_of())}" } else { "" }
+        out.push("{\"accountId\":${j(a.id)},\"address\":${j(a.email)}$extra,\"knownMailboxes\":${js(names.view_of())},\"specialUse\":$special}")
+    }
+    out.push("]")
+    out
+}
+
+fn Notes.call(mut _s: Notes, mut d: frame.Desk, tag: str, method: client.Method, params: str) { d.call(.People, "notes.$tag", method, params) }
+/// `quiet`: asked by the board itself; no spinner, and a failure keeps the board.
+pub fn Notes.load(mut s: Notes, mut d: frame.Desk, quiet: bool) {
+    s.seq += 1
+    s.off = []
+    if !quiet { s.status = 0 }
+    s.call(mut d, "${if quiet { "quiet" } else { "list" }}.${s.seq}", client.Method.NOTES_LIST, "{\"accounts\":${accounts_param(d)}}")
+}
+pub fn Notes.enter(mut s: Notes, mut d: frame.Desk) {
+    if s.open { return }
+    s.open = true
+    s.filter = ""
+    s.error = ""
+    s.load(mut d, false)
+}
+pub fn Notes.leave(mut s: Notes) { s.open = false; s.seq += 1; s.cards = []; s.status = 0; s.deleting = ""; s.down = 0.0; s.side = 0.0; s.reading = ""; s.busy = []; s.photos = [] }
+/// Mail moved: look again once it has settled.
+pub fn Notes.changed(mut s: Notes, mut d: frame.Desk) { if s.open { d.after(.People, "notes.reload", NOTES_RELOAD_MS) } }
+
+/// The key of the first card, or "".
+pub fn Notes.first(s: Notes) -> str { if s.cards.len() > 0 { s.cards[0].key.clone() } else { "" } }
+pub fn Notes.find(s: Notes, key: str) -> Option<u64> {
+    for i in 0..s.cards.len() { if s.cards[i].key == key { return .Some(i) } }
+    .None
+}
+/// The copies the server can be asked about: their folder is one the account's list named.
+pub fn server_copies(card: Note, d: frame.Desk) -> Vec<frame.Key> {
+    let out: Vec<frame.Key> = []
+    for x in card.copies { if has(known(d, x.account).view_of(), x.mailbox) { out.push(frame.Key { account: x.account.clone(), mailbox: x.mailbox.clone(), uid: x.uid }) } }
+    out
+}
+/// A star goes on when any copy can be flagged, and comes off only when every copy can.
+pub fn can_star(card: Note, d: frame.Desk) -> bool {
+    let n = server_copies(card, d).len()
+    if card.starred ?? false { n > 0 && n == card.copies.len() } else { n > 0 }
+}
+/// Asks for the next card's photo, one at a time, and only from the copy on this computer.
+fn Notes.next_photo(mut s: Notes, mut d: frame.Desk) {
+    for i in 0..s.cards.len() {
+        let card = s.cards[i].clone()
+        let .Some(x) = card.photo() else { continue }
+        if has(s.photos.view_of(), card.key) || card.copies.len() == 0 { continue }
+        s.photos.push(card.key.clone())
+        let at = card.copies[0].clone()
+        s.call(mut d, "photo.${card.key}", client.Method.MAILDIR_READ_ATTACHMENT, obj([("accountId", j(at.account)), ("mailbox", j(at.mailbox)), ("uid", "${at.uid}"), ("attachmentIndex", "${x.part ?? 0}"), ("localOnly", "true")]))
+        return
+    }
+}
+fn copies_json(card: Note) -> str { std.json.encode(card.copies) }
+
+/// Turns off the accounts of `off` and every other chip on. One without a chip keeps its setting.
+fn Notes.hide(s: Notes, mut d: frame.Desk, off: [str]) {
+    let was = d.pref("notesHiddenAccounts")
+    let out: Vec<(str, str)> = []
+    let chips: Vec<str> = []
+    for i in bar(d) { chips.push(d.accounts[i].id.clone()) }
+    if was is .Object { keys, .. } { for i in 0..keys.len() { let k = keys.get(i).clone(); if !has(chips.view_of(), k) { let v = (was.get(k) ?? .Null).encode(); out.push((k, v)) } } }
+    for k in off { out.push((k.clone(), "true")) }
+    d.set(.People, "notesHiddenAccounts", std.json.Value.parse(obj(out.view_of())) ?? .Null)
+}
+pub fn hidden_ids(d: frame.Desk) -> Vec<str> {
+    let v = d.pref("notesHiddenAccounts")
+    let out: Vec<str> = []
+    let chips = bar(d)
+    // With one account there is no bar, and no way to turn it back on: nothing is off then.
+    if chips.len() < 2 { return out }
+    for i in chips { let id = d.accounts[i].id.clone(); if (v.get(id) ?? .Null).as_bool() ?? false { out.push(id) } }
+    out
+}
+
+pub fn Notes.on(mut s: Notes, move m: NMsg, mut d: frame.Desk) {
+    match move m {
+        .Back => { d.screen = .Mail; d.say(.PlaceChanged) }
+        .Escape => if s.reading != "" { s.on(.CloseReader, mut d) } else if s.filter != "" { s.filter = "" } else { s.on(.Back, mut d) }
+        .ToFilter(id) => d.orders.push(.Focus(id))
+        .Wheel { dy, dx, most, wide } => {
+            s.down = std.num.max(0.0, std.num.min(s.down, most) - dy).min(most)
+            s.side = std.num.max(0.0, std.num.min(s.side, wide) - dx).min(wide)
+        }
+        .Walk { to, col, top, bottom, high } => {
+            if top - 8.0 < s.down { s.down = std.num.max(0.0, top - 48.0) } else if bottom + 8.0 > s.down + high { s.down = bottom + 24.0 - high }
+            let wide = s.column_w(d)
+            let (x, room) = (col.to_f32() * (wide + COLUMN_GAP), s.board_w(d) - 2.0 * BOARD_PAD - wide)
+            if x < s.side { s.side = x } else if x - room > s.side { s.side = std.num.min(x, x - room) }
+            d.orders.push(.Focus(to))
+        }
+        .Refresh => { s.error = ""; s.load(mut d, false) }
+        .Filter(text) => s.filter = text.clone()
+        .Account(id) => {
+            let off = hidden_ids(d)
+            let next: Vec<str> = []
+            for x in off { if x != id { next.push(x.clone()) } }
+            if !has(off.view_of(), id) { next.push(id.clone()) }
+            s.hide(mut d, next.view_of())
+        }
+        .All(on) => {
+            let next: Vec<str> = []
+            if !on { for i in bar(d) { next.push(d.accounts[i].id.clone()) } }
+            s.hide(mut d, next.view_of())
+        }
+        .Except { id, on } => {
+            // `on`: all on but this one; else all off but this one.
+            let next: Vec<str> = []
+            for i in bar(d) { let a = d.accounts[i].id.clone(); if (a == id) == on { next.push(a) } }
+            s.hide(mut d, next.view_of())
+        }
+        .Chips { id, x, y } => {
+            s.chip = id.clone()
+            let items: Vec<layers.Item> = []
+            for (act, word) in [("only-off", "notes.selectAllExcept"), ("only-on", "notes.deselectAllExcept"), ("all", "notes.selectAll"), ("none", "notes.deselectAll")] { items.push(layers.Item { id: act.clone(), label: d.words.t(word) }) }
+            d.open("people:notes-chips", d.words.t("notes.accounts"), .Point { x, y }, .Menu { items })
+        }
+        .Open { key, card: at } => {
+            s.error = ""
+            s.reading = ""
+            let .Some(i) = s.find(key) else { return }
+            let card = s.cards[i].clone()
+            if card.copies.len() == 0 { s.error = d.words.t("notes.openFailed"); return }
+            s.reading = key.clone()
+            s.card = at
+        }
+        .CloseReader => { s.reading = ""; d.orders.push(.Focus(s.card)) }
+        .CopyLink(key) => if s.find(key) is .Some(i) { if s.cards[i].links is .Some(l) { if l.len() > 0 { d.orders.push(.Copy { text: l[0].clone() }) } } }
+        .OpenLink(key) => if s.find(key) is .Some(i) { if s.cards[i].links is .Some(l) { if l.len() > 0 { d.orders.push(.Link { url: l[0].clone() }) } } }
+        .Star(key) => {
+            let .Some(i) = s.find(key) else { return }
+            if !can_star(s.cards[i], d) { return }
+            let copies = server_copies(s.cards[i], d)
+            d.say(.Do { deed: .Star { on: !(s.cards[i].starred ?? false) }, mails: copies })
+        }
+        .Done(key) => {
+            let .Some(i) = s.find(key) else { return }
+            if has(s.busy.view_of(), key) { return }
+            s.error = ""
+            s.busy.push(key.clone())
+            s.call(mut d, "done.$key", client.Method.NOTES_SET_DONE, "{\"copies\":${copies_json(s.cards[i])},\"done\":true}")
+        }
+        .Delete(key) => {
+            let .Some(i) = s.find(key) else { return }
+            if server_copies(s.cards[i], d).len() == 0 { return }
+            s.deleting = key.clone()
+            d.dialog(layers.Dialog { key: "people:note-delete", size: .Sm, body: true })
+        }
+        .Keep => { s.deleting = ""; d.shut("people:note-delete") }
+        .Sure => {
+            d.shut("people:note-delete")
+            let key = s.deleting.clone()
+            s.deleting = ""
+            let .Some(i) = s.find(key) else { return }
+            let copies = server_copies(s.cards[i], d)
+            if copies.len() < s.cards[i].copies.len() { s.error = d.words.t("notes.deletePartial") }
+            // The list deletes, keeps its undo and says what failed; the board reads itself again.
+            d.say(.Do { deed: .DeleteFromServer, mails: copies })
+        }
+    }
+}
+
+pub fn Notes.chose(mut s: Notes, mut d: frame.Desk, what: str, id: str) {
+    match what {
+        "notes-chips" => { let chip = s.chip.clone(); if id.starts_with("only") { s.on(.Except { id: chip, on: id == "only-off" }, mut d) } else { s.on(.All(id == "all"), mut d) } }
+        "notes-done" => {
+            if s.undo == "" { return }
+            let copies = s.undo.clone()
+            s.undo = ""
+            s.call(mut d, "undone", client.Method.NOTES_SET_DONE, "{\"copies\":$copies,\"done\":false}")
+        }
+        _ => {}
+    }
+}
+
+pub fn Notes.answer(mut s: Notes, mut d: frame.Desk, what: str, move result: Result<str, client.CallError>) {
+    let (kind, rest) = split_tag(what)
+    match kind {
+        "list" | "quiet" => {
+            if rest != "${s.seq}" || !s.open { return }
+            match read<NoteList>(d, result) {
+                .Ok(l) => {
+                    s.cards = []
+                    for card in l.cards { if !has(s.off.view_of(), card.key) { s.cards.push(card.clone()) } }
+                    s.status = 1
+                    s.next_photo(mut d)
+                }
+                .Err(_) => if kind == "list" { s.status = 2 }
+            }
+        }
+        "done" => {
+            // `done.<key>`: the key may hold dots itself.
+            let key = what[5..what.len()].clone()
+            let left: Vec<str> = []
+            for x in s.busy { if x != key { left.push(x.clone()) } }
+            s.busy = left
+            if result is .Err(_) {
+                // It may or may not be done: read what is there, send nothing again.
+                s.error = d.words.t("notes.actionFailed")
+                s.load(mut d, true)
+                return
+            }
+            s.off.push(key.clone())
+            if s.find(key) is .Some(i) {
+                s.undo = copies_json(s.cards[i])
+                try { let _gone = s.cards.remove(i)? } catch { _ => {} }
+                d.toast(layers.Toast { key: "people:notes-done", text: d.words.t("undo.noteDone"), action: d.words.t("undo.action"), life_ms: layers.UNDO_MS })
+            }
+        }
+        "photo" => {
+            let key = what[6..what.len()].clone()
+            if result is .Ok(text) { if s.find(key) is .Some(i) {
+                let b64 = (std.json.Value.parse(text) ?? .Null).as_str() ?? ""
+                let bytes = std.enc.base64_decode_vec(std.bytes.of_str(b64), .Standard) catch { _ => { s.next_photo(mut d); return } }
+                // Twice as wide as it is drawn, for a fine screen.
+                if bytes.len() > 0 { d.picture(photo_key(s.cards[i]), std.bytes.Bytes.from_vec(bytes), 512u32) }
+            } }
+            s.next_photo(mut d)
+        }
+        "undone" => {
+            if result is .Err(_) { s.error = d.words.t("notes.actionFailed") }
+            if s.open { s.load(mut d, true) }
+        }
+        _ => {}
+    }
+}

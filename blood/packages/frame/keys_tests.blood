@@ -1,0 +1,28 @@
+namespace frame
+
+fn bound(d: Desk, action: str) -> str { std.text.join(d.keys(action).map(|x| "${x.0} ${x.1.cmd} ${x.1.shift}"), "|") }
+
+test "shortcuts are the person's own, and none while they are off" {
+    provide { std.sys.Host } {
+        let d = sample()?
+        assert d.keys("archive").len() == 1 && d.keys("delete").len() == 4
+        d.prefs.insert("mailvault-settings/keyboardShortcuts", std.json.Value.parse("{\"delete\":\"d\",\"archive\":\"Delete\",\"undo\":\"Alt+Shift+F5\"}")?)
+        // The new key, and not the old one; what another action has is not taken from it.
+        assert d.keys("delete") == [(.Char { ch: 100 }, ui.Mods {}), (.Backspace, ui.Mods {})]
+        assert d.keys("archive") == [(.Delete, ui.Mods {})]
+        assert d.keys("undo") == [(.F { n: 5 }, ui.Mods { opt: true, shift: true })]
+        assert d.keys("togglePrivacyMode") == [(.Char { ch: 112 }, ui.Mods { cmd: true, shift: true })]
+        d.prefs.insert("mailvault-settings/keyboardShortcuts", std.json.Value.parse("{\"delete\":\"\"}")?)
+        assert d.keys("delete").is_empty()
+        d.prefs.insert("mailvault-settings/keyboardShortcutsEnabled", .Bool(false))
+        assert d.keys("archive").is_empty() && d.keys("escape").is_empty() && d.leads().is_empty()
+    }
+}
+test "the second key of a pair counts after its first, in place of what it does alone" {
+    provide { std.sys.Host } {
+        let d = sample()?
+        assert d.leads() == ["g"] && d.keys("goToSent").is_empty() && d.keys("toggleStar").len() == 1
+        d.lead = "g"
+        assert d.keys("goToSent") == [(.Char { ch: 115 }, ui.Mods {})] && d.keys("toggleStar").is_empty() && d.keys("archive").len() == 1
+    }
+}

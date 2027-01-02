@@ -1,0 +1,92 @@
+/// What can be pulled and pressed, by a real pointer: Blood gives no click to a node that can be dragged.
+namespace settings
+
+fn press_on(mut w: ui.Scene<Msg>, mut a: Desk, name: str, far: f32) -> bool {
+    let sh = ui.Window.headless(.Light)
+    for id in w.slab.shown.id.clone() {
+        let .Some(n) = w.a11y.node(id) else { continue }
+        let bytes = w.a11y.curr.name_bytes()
+        if bytes[n.label_at.to_u64()..(n.label_at + n.label_len).to_u64()].to_vec().into_str_lossy() != name { continue }
+        let .Some(r) = w.rect_of(id) else { continue }
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+        for e in [ui.Input.Move { x, y }, .Down { x, y }, .Move { x, y: y + far }, .Up { x, y: y + far }] {
+            w.now_ns += 20_000_000
+            w.input_with(mut a, e, desk_draw, { mut a, move m, move cmds => a.s.on(move m, mut a.d); cmds })
+            let _ = w.step_with(a, mut sh, ui.OutlineText {}, desk_draw)
+        }
+        return true
+    }
+    false
+}
+fn two_people() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let d = desk_of()?
+    d.accounts = [frame.Account { id: "a1", email: "ann@example.com", name: "Ann" }, frame.Account { id: "a2", email: "ben@example.com", name: "Ben" }]
+    d
+}
+test "a click on an account in the list opens it, a pull moves it" {
+    provide { std.sys.Host } {
+        for far in [0.0f32, 60.0] {
+            let d = two_people()?
+            let a = Desk { s: at("accounts", mut d), d: d.clone() }
+            let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+            w.prefer(.Instant)
+            drawn(mut w, mut a)
+            assert a.s.account_id(a.d) == "a1"
+            assert press_on(mut w, mut a, if far > 0.0 { "Ann" } else { "Ben" }, far)
+            assert a.s.account_id(a.d) == (if far > 0.0 { "a1" } else { "a2" }) && a.s.pulled is .None
+            assert a.d.pref("accountOrder").is_null() == (far == 0.0)
+        }
+    }
+}
+test "a click on an account of a group opens where it can go" {
+    provide { std.sys.Host } {
+        let d = two_people()?
+        d.set(.Settings, "accountGroups", json("{\"a1\":\"Work\",\"a2\":\"Work\"}"))
+        d.set(.Settings, "accountGroupList", json("[\"Work\"]"))
+        let a = Desk { s: at("accounts", mut d), d: d.clone() }
+        a.s.on(.Section { id: "groups" }, mut a.d)
+        let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+        w.prefer(.Instant)
+        drawn(mut w, mut a)
+        let _ = a.d.take()
+        assert press_on(mut w, mut a, "${t(a.d, "settings.groups.moveTo")}: ben@example.com", 0.0)
+        let opened = false
+        for o in a.d.take() { if o is .Open { .. } { opened = true } }
+        assert opened
+    }
+}
+test "the last account goes: this device is out of Premium, and the seat that stays taken is told" {
+    provide { std.sys.Host } {
+        for last in [true, false] {
+            let d = two_people()?
+            if last { d.accounts = [d.accounts[0].clone()] }
+            d.set(.Settings, "billingProfile", json("{\"customerId\":\"cus_1\",\"premiumAccess\":true}"))
+            d.set(.Settings, "billingEmail", .Str("ann@example.com"))
+            let s = at("accounts", mut d)
+            s.acc.removing = "a1"; s.acc.removal = .Running
+            let _ = d.take()
+            s.hear(.Answer { tag: "remove", result: .Ok("{\"outcome\":\"complete\",\"accountId\":\"a1\"}") }, mut d)
+            let told = false
+            for o in d.take() { if o is .Toast(x) { told = x.text == t(d, "settings.billing.seatNotReleased") } }
+            assert told == last && d.pref("billingProfile").is_null() == last && (d.text("billingEmail", "") == "") == last
+        }
+    }
+}
+test "a log that could not be written is told" {
+    provide { std.sys.Host } {
+        for good in [true, false] {
+            let d = desk_of()?
+            let s = at("daemon", mut d)
+            s.diag.log = "one line"
+            let _ = d.take()
+            s.hear(.Files { tag: "log.save", paths: ["/x/log.txt"] }, mut d)
+            let asked = false
+            for o in d.take() { if o is .ReadFile { tag, .. } { asked = tag == "log.saved" } }
+            assert asked
+            s.hear(.File { tag: "log.saved", bytes: if good { .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("one line").view_of().to_vec())) } else { .None } }, mut d)
+            let kind: Option<layers.Kind> = .None
+            for o in d.take() { if o is .Toast(x) { kind = .Some(x.kind.clone()) } }
+            assert kind == .Some(if good { .Success } else { .Error })
+        }
+    }
+}

@@ -1,0 +1,41 @@
+/// What makes the daemon bring new mail while MailVault itself is closed: `nativeSyncContext.js`, `activateAccount.js`.
+namespace maillist
+
+/// Our word to the daemon that a window is here. Without one it checks nothing by itself.
+pub struct Here { asked: u64 = 0, told: bool = false, synced: std.Map<str, i64> = std.Map.new<str, i64>() }
+
+/// MailVault tells its own daemon within moments of its start; ours would take its place, so it is looked for twice.
+const SECOND_LOOK_MS: u64 = 3000
+/// A folder that is opened again this soon isn't asked for again.
+const SYNC_AGAIN_S: i64 = 30
+
+/// The connection is new.
+fn State.arrive(mut s: State, mut d: frame.Desk) {
+    s.here = Here { told: s.here.told }
+    if d.read_only { return }
+    d.call(.List, "here:see", client.Method.SYNC_REFRESH_STATUS, "{}")
+}
+fn State.arrived(mut s: State, tag: str, result: Result<str, client.CallError>, mut d: frame.Desk) {
+    if tag != "here:see" { return }
+    let .Ok(text) = result else { return }
+    // Somebody is there already: MailVault, or this program before it was killed. The checks run for both.
+    if number_in(std.json.Value.parse(text) ?? .Null, "contextRevision") > 0 { return }
+    s.here.asked += 1
+    if s.here.asked == 1 { d.after(.List, "here", SECOND_LOOK_MS); return }
+    let phase = if s.here.told { "resume" } else { "start" }
+    s.here.told = true
+    d.call(.List, "here:told", client.Method.SYNC_CONTEXT, "{\"launchId\":\"blood-${d.now.at}\",\"revision\":1,\"phase\":\"$phase\",\"view\":null}")
+}
+/// The folders on screen are asked for anew; the inboxes of all accounts are the daemon's own to check.
+fn State.sync_shown(mut s: State, mut d: frame.Desk) {
+    if d.read_only { return }
+    for b in s.load.boxes {
+        if d.place is .AllInboxes && !b.sent { continue }
+        let key = "${b.account}/${b.mailbox}"
+        if d.now.at - (s.here.synced.get(key) ?? 0) < SYNC_AGAIN_S { continue }
+        let all = std.json.Value.parse(d.logins.get_cloned_str(b.account) ?? "") ?? .Null
+        if !all.is_object() { continue }
+        let _ = s.here.synced.insert(key, d.now.at)
+        d.call(.List, "here:sync", client.Method.SYNC_NOW, "{\"account\":${sync_account(all, b.account)},\"mailbox\":${js(b.mailbox)},\"autoClassify\":${d.premium}}")
+    }
+}

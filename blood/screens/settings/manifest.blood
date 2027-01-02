@@ -1,0 +1,75 @@
+/// What today's settingsManifest.js works out from its table: hosts, Regular and Advanced, and search.
+namespace settings
+
+pub fn tab(id: str) -> Option<PageDef> {
+    for i in 0..TABS.len() { if TABS[i].id == id { return .Some(TABS[i].clone()) } }
+    .None
+}
+/// A page or a host: what the side list shows.
+pub fn entry_of(id: str) -> Option<PageDef> {
+    for i in 0..HOSTS.len() { if HOSTS[i].id == id { return .Some(HOSTS[i].clone()) } }
+    tab(id)
+}
+/// The host a page is a tab of, or "".
+pub fn host_of(id: str) -> str {
+    for i in 0..HOSTED.len() { if HOSTED[i].0 == id { return HOSTED[i].1.clone() } }
+    ""
+}
+pub fn host_pages(host: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..HOSTED.len() { if HOSTED[i].1 == host { out.push(HOSTED[i].0.clone()) } }
+    out
+}
+fn regular_page(id: str) -> bool {
+    id == "appearance" || id == "mail-preferences" || id == "accounts" || id == "devices" || id == "backup" || id == "billing" || id == "help"
+}
+/// A page only Advanced has.
+pub fn is_advanced_page(id: str) -> bool {
+    let host = host_of(id)
+    let stands = if id == "language" { "appearance" } else if host != "" { host } else { id.clone() }
+    !regular_page(stands)
+}
+/// A place Regular cannot show: a page only Advanced has, or a section the Regular page leaves out.
+pub fn needs_advanced(page: str, section: str) -> bool {
+    let id: str = if page == "language" { "appearance" } else { page.clone() }
+    if is_advanced_page(id) { return true }
+    if section == "" { return false }
+    let curated = false
+    for i in 0..REGULAR_SECTIONS.len() {
+        if REGULAR_SECTIONS[i].0 != id { continue }
+        curated = true
+        if REGULAR_SECTIONS[i].1 == section { return false }
+    }
+    curated
+}
+
+/// Folds case and accents, so "resume" finds "Résumé".
+pub fn fold(s: str) -> str {
+    let out = ""
+    for ch in letters(s) {
+        let one = ch.lower()
+        out.push(plain(one))
+    }
+    out
+}
+priv fn plain(c: str) -> str {
+    for (base, marked) in [("a", "àáâãäåā"), ("c", "çćč"), ("e", "èéêëēėę"), ("i", "ìíîïī"), ("n", "ñń"), ("o", "òóôõöōø"), ("u", "ùúûüū"), ("y", "ýÿ"), ("s", "śš"), ("z", "źżž")] {
+        if marked.contains(c) { return base.clone() }
+    }
+    c.clone()
+}
+
+/// The places that match `query` in the language on screen, in the index's order.
+pub fn search(w: words.Words, query: str) -> Vec<u64> {
+    let terms: Vec<str> = []
+    for t in std.text.split(fold(query), " ") { if t != "" { terms.push(t.clone()) } }
+    let out: Vec<u64> = []
+    if terms.is_empty() { return out }
+    for i in 0..ENTRIES.len() {
+        let e = ENTRIES[i]
+        let text = "${w.t(e.label)} ${if e.section_key == "" { "" } else { w.t(e.section_key) }} ${e.words}"
+        let hay = fold(text)
+        if (terms.find_index { t => !hay.contains(t) }) is .None { out.push(i) }
+    }
+    out
+}

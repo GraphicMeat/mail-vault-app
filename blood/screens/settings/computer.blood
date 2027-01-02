@@ -1,0 +1,96 @@
+/// What the computer itself decides: the app that opens mail links, and what starts at login. A page shows what the
+/// system answered, never what was pressed.
+namespace settings
+
+const MAIL_APP: str = "computer.mail"
+const LOGIN: str = "computer.login"
+const CLEAR_LOG: str = "settings:log.clear"
+
+pub struct MailApp { pub ours: bool = false, pub can_set: bool = false, pub hint: str = "" }
+pub struct Login { pub on: bool = false, pub there: bool = false, pub approval: bool = false, pub reason: str = "", pub why: str = "" }
+pub struct Computer {
+    /// `.None` until the system answered.
+    pub mail: Option<MailApp> = .None
+    pub login: Option<Login> = .None
+    pub busy: bool = false
+}
+
+/// What the page that opens has to know of the system.
+fn State.ask_computer(s: State, mut d: frame.Desk) {
+    if s.page == "mail-preferences" && s.prefs == "behavior" { d.mail_app(.Settings, MAIL_APP) }
+    if s.page == "daemon" { d.login_item(.Settings, LOGIN) }
+}
+fn State.system(mut s: State, tag: str, what: frame.System, mut d: frame.Desk) {
+    match what {
+        .MailApp { ours, can_set, hint } if tag == MAIL_APP => s.computer.mail = .Some(MailApp { ours, can_set, hint: hint.clone() })
+        .LoginItem { on, there, approval, reason, why } if tag == LOGIN => {
+            s.computer.busy = false
+            s.computer.login = .Some(Login { on, there, approval, reason: reason.clone(), why: why.clone() })
+            // A refused change must not stay in the file as if it had worked.
+            if read_bool(d, "daemonAlwaysOn", false) != on { d.set(.Settings, "daemonAlwaysOn", jbool(on)) }
+        }
+        _ => {}
+    }
+}
+fn State.computer_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    match id {
+        "mail.app" => d.mail_app(.Settings, MAIL_APP, true)
+        "log.clear" => d.dialog(layers.Dialog {
+            key: CLEAR_LOG.clone(), title: t(d, "settings.logs.clearLog"), text: t(d, "settings.logs.deleteDiagnosticLogAppKeeps")
+            buttons: [layers.Button { id: "keep", label: t(d, "settings.logs.keep"), first: true }, layers.Button { id: "clear", label: t(d, "settings.logs.clearLog2"), kind: .Danger }]
+        })
+        _ => return false
+    }
+    true
+}
+fn State.computer_change(mut s: State, id: str, value: str, mut d: frame.Desk) -> bool {
+    if id == BLOOD { if d.inside && value != "true" { d.to_today() }; return true }
+    if id != "settings.daemon.alwaysOn.label" { return false }
+    let there = if s.computer.login is .Some(l) { l.there } else { false }
+    if there && !s.computer.busy { s.computer.busy = true; d.login_item(.Settings, LOGIN, .Some(value == "true")) }
+    true
+}
+
+/// The file the helper writes on the day `back` days ago.
+fn State.log_path(s: State, back: u64, d: frame.Desk) -> str {
+    let folder = field_text(s.sys.status, "data_dir")
+    if folder == "" { return "" }
+    "$folder/logs/daemon.log.${d.words.pattern("yyyy-MM-dd", words.When { at: d.now.at - back.to_i64() * 86_400, offset: 0 }) ?? ""}"
+}
+/// Empties the day that is shown, and the one that would be shown after it. It says so only once the file was read as empty.
+fn State.clear_log(mut s: State, mut d: frame.Desk) {
+    if s.diag.log == "" || d.read_only { return }
+    for back in s.diag.log_day..2 { d.orders.push(.WriteFile { path: s.log_path(back, d), bytes: std.bytes.Bytes.from_vec([]) }) }
+    d.orders.push(.ReadFile { who: .Settings, tag: "log.cleared", path: s.log_path(s.diag.log_day, d) })
+}
+fn State.log_cleared(mut s: State, bytes: Option<std.bytes.Bytes>, mut d: frame.Desk) {
+    let gone = if bytes is .Some(b) { b.len() == 0 } else { true }
+    if gone { s.diag.log = ""; d.toast(layers.Toast { key: "settings:log", kind: .Success, text: t(d, "settings.logs.cleared") }) }
+    else { d.toast(layers.Toast { key: "settings:log", kind: .Error, text: std.text.trim(t(d, "settings.logs.failedClearLogs")).clone() }) }
+}
+
+// ---- The cards ----
+
+fn State.mail_app_card(s: State, d: frame.Desk) -> Card {
+    let c = d.c
+    let more: Vec<Bit> = []
+    if s.computer.mail is .Some(m) {
+        let line: Vec<Bit> = [words_of(t(d, if m.ours { "settings.behavior.defaultMail.isDefault" } else { "settings.behavior.defaultMail.notDefault" }), 14.0, 20.0, c.ink)]
+        if !m.ours { line.push(push(Btn { size: .Md, ..btn("mail.app", t(d, if m.can_set { "settings.behavior.defaultMail.makeDefault" } else { "settings.behavior.defaultMail.checkAgain" })) })) }
+        more.push(row_of(Lay { gap: 16.0, align: .Center }, line))
+        let hint = match m.hint { "macos_mail_app" => "settings.behavior.defaultMail.hintMacosMailApp", "macos_confirm" => "settings.behavior.defaultMail.hintMacosConfirm", "linux_manual" => "settings.behavior.defaultMail.hintLinuxManual", _ => "" }
+        if !m.ours && hint != "" { more.push(gap(12.0)); more.push(words_of(t(d, hint), 14.0, 20.0, c.muted)) }
+    } else { more.push(gap(36.0)) }
+    Card { title: t(d, "settings.behavior.defaultMail.title"), icon: looks.ICON_MAIL.clone(), intro: t(d, "settings.behavior.defaultMail.description"), also: "settings.behavior.defaultMail.title", more, ..card("mailApp") }
+}
+/// Nothing until the system answered: no switch that reaches nothing.
+fn State.login_card(s: State, d: frame.Desk) -> Option<Card> {
+    let .Some(l) = s.computer.login else { return .None }
+    let id = "settings.daemon.alwaysOn.label"
+    let reason = match l.reason { "macos-version" => "settings.daemon.alwaysOn.unsupportedMacosVersion", "not-bundled" => "settings.daemon.alwaysOn.unsupportedNotBundled", "platform" => "settings.daemon.alwaysOn.unsupportedPlatform", _ => "" }
+    let more: Vec<Bit> = []
+    if !l.there && reason != "" { more.push(gap(8.0)); more.push(words_of(t(d, reason), 12.0, 16.0, d.c.muted)) }
+    if l.approval { more.push(gap(8.0)); more.push(row_of(Lay { gap: 6.0 }, [col_of(Lay { w: .Hug }, [gap(1.0), sign(looks.ICON_ALERT_TRIANGLE, 14.0, d.c.warning)]), words_of(t(d, "settings.daemon.alwaysOn.needsApproval"), 12.0, 16.0, d.c.warning)])) }
+    if l.why != "" { more.push(gap(8.0)); more.push(words_of(d.words.tv("settings.daemon.alwaysOn.failed", [("error", .Text(l.why.clone()))]), 12.0, 16.0, d.c.danger)) }
+    .Some(Card { more, ..card("login", [Item { id, label: t(d, id), help: t(d, "settings.daemon.alwaysOn.description"), control: .Switch { on: l.on }, off: !l.there || s.computer.busy }]) })
+}

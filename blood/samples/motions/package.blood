@@ -1,0 +1,15 @@
+/// Every movement of packages/motions with a button that plays it.
+Package {
+    name: "motionsample"
+    version: "0.1.0"
+    entry: "motionsample.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "looks", source: .Path { path: "../../packages/looks" } }
+        Dep { name: "motioncards", source: .Path { path: "../motioncards" } }
+        Dep { name: "motions", source: .Path { path: "../../packages/motions" } }
+    ]
+}

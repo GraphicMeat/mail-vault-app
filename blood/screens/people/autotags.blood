@@ -1,0 +1,334 @@
+/// Settings > Auto Tags: today's `AutoTagsView.jsx` and `autoTagStore.js`.
+namespace people
+
+@derive(Eq)
+pub enum TMsg {
+    New { focus: ui.Id }
+    Edit { id: str, focus: ui.Id }
+    Remove(str)
+    Toggle(str)
+    Close
+    Save
+    Text { key: str, text: str }
+    Choose { key: str, value: str, focus: Option<ui.Id> }
+    Tag { at: ui.Id }
+    AddTag
+    RemoveTag(str)
+    /// The senders of the mail that is listed, for the field `key`.
+    Offer { key: str, at: ui.Id }
+    ScrollSample(f32)
+    /// The answers to what a remote rule shows before it is allowed.
+    AllowRemote
+    KeepLocal
+    Account { at: ui.Id }
+    Confidence(f32)
+    Remote
+    Enabled
+    Preview
+    Backfill
+    Undo
+    Filters
+    Advanced
+}
+
+@derive(std.Json)
+pub struct Rule {
+    pub id: str
+    pub name: str
+    pub instruction: str
+    pub constraints: std.json.Value
+    @std.Json(rename: "tagId") pub tag: str
+    @std.Json(rename: "inboxAction") pub inbox: str
+    @std.Json(rename: "minConfidence") pub confidence: f64
+    @std.Json(rename: "allowRemote") pub remote: bool
+    pub provider: Option<std.json.Value>
+    pub enabled: bool
+}
+@derive(std.Json) pub struct TagRow { pub id: str, pub name: str }
+@derive(std.Json) pub struct Candidate { pub subject: Option<str>, pub matched: Option<bool>, pub refused: Option<bool>, pub confidence: Option<f64> }
+@derive(std.Json) struct Candidates { candidates: Vec<Candidate> }
+@derive(std.Json) struct Run { @std.Json(rename: "batchId") batch: Option<str>, @std.Json(rename: "ruleId") rule: Option<str>, processed: Option<u64>, total: Option<u64>, assigned: Option<u64>, done: Option<bool> }
+
+/// The words and the choices of the editor, by the daemon's field names.
+pub struct Draft {
+    pub id: str = ""
+    pub text: std.Map<str, str> = std.Map.new()
+    pub tag: str = ""
+    pub inbox: str = "keep"
+    pub confidence: f32 = 0.7
+    pub remote: bool = false
+    pub provider: str = ""
+    /// A new rule is off until it is switched on.
+    pub enabled: bool = false
+}
+const TYPED: [str; 7] = ["fromAddress", "fromDomain", "subjectContains", "mailbox", "olderThanDays", "newerThanDays", "newTag"]
+const PREVIEW_MS: u64 = 1500
+
+/// A rule run over the mail that is here already: how far, and what undoes it.
+pub struct Backfill { pub rule: str, pub batch: str = "", pub processed: u64 = 0, pub total: u64 = 0, pub assigned: u64 = 0, pub done: bool = false }
+
+pub struct Tags {
+    pub rules: Vec<Rule> = []
+    pub tags: Vec<TagRow> = []
+    pub draft: Option<Draft> = .None
+    pub account: str = ""
+    /// What came of trying the rule; `.None` is not asked.
+    pub rows: Option<Vec<Candidate>> = .None
+    /// Why it could not be tried.
+    pub refused: str = ""
+    pub sample_at: f32 = 0.0
+    pub previewing: bool = false
+    pub error: str = ""
+    pub needs_endpoint: bool = false
+    pub filters: bool = false
+    pub advanced: bool = false
+    /// Each rule's last backfill, and the rule whose backfill is asked and not answered.
+    pub runs: Vec<Backfill> = []
+    pub asked: str = ""
+    pub saving: bool = false
+    seq: u64 = 0
+}
+
+fn field(d: Draft, key: str) -> str { d.text.get_view(key).map_or("", { move x => x.to_owned() }) }
+fn put(mut d: Draft, key: str, text: str) { d.text.insert(key.clone(), text.clone()) }
+fn draft_of(r: Rule) -> Draft {
+    let out = Draft { id: r.id.clone(), tag: r.tag.clone(), inbox: r.inbox.clone(), confidence: r.confidence.to_f32(), remote: r.remote, enabled: r.enabled, text: std.Map.new() }
+    put(mut out, "name", r.name)
+    put(mut out, "instruction", r.instruction)
+    if r.provider is .Some(p) { out.provider = p.encode() }
+    for key in ["fromAddress", "fromDomain", "subjectContains", "mailbox"] { put(mut out, key, text_of(r.constraints, key)) }
+    for key in ["olderThanDays", "newerThanDays"] { let n = (r.constraints.get(key) ?? .Null).as_u64(); if n is .Some(x) { put(mut out, key, "$x") } }
+    for key in ["hasAttachments", "listIdPresent"] { let b = (r.constraints.get(key) ?? .Null).as_bool(); if b is .Some(x) { put(mut out, key, if x { "yes" } else { "no" }) } }
+    out
+}
+fn digits_only(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() { if s.byte(i) >= 48 && s.byte(i) <= 57 { out.push(s[i..i + 1]) } }
+    out
+}
+/// The draft as the daemon's `RuleDraft`: only what is set is a constraint.
+pub fn draft_json(d: Draft) -> str {
+    let parts: Vec<str> = []
+    for key in ["fromDomain", "fromAddress", "subjectContains", "mailbox"] {
+        let x = std.text.trim(field(d, key)).clone()
+        if x != "" { parts.push("\"$key\":${j(x)}") }
+    }
+    for key in ["olderThanDays", "newerThanDays"] { let x = digits_only(field(d, key)); if x != "" { parts.push("\"$key\":$x") } }
+    for key in ["hasAttachments", "listIdPresent"] { let x = field(d, key); if x != "" { parts.push("\"$key\":${x == "yes"}") } }
+    let c = "{"
+    for i in 0..parts.len() { if i > 0 { c.push(",") }; c.push(parts[i]) }
+    c.push("}")
+    let confidence = "${(d.confidence * 100.0 + 0.5).to_u64()}"
+    let confidence = if confidence == "100" { "1.0" } else if confidence.len() == 1 { "0.0$confidence" } else { "0.$confidence" }
+    obj([("name", j(std.text.trim(field(d, "name")).clone())), ("instruction", j(std.text.trim(field(d, "instruction")).clone())), ("constraints", c), ("tagId", j(d.tag))
+        ("inboxAction", j(d.inbox)), ("minConfidence", confidence.clone()), ("allowRemote", "${d.remote}"), ("provider", if d.remote && d.provider != "" { d.provider.clone() } else { "null" }), ("enabled", "${d.enabled}")])
+}
+pub fn can_save(d: Draft) -> bool { std.text.trim(field(d, "name")) != "" && std.text.trim(field(d, "instruction")) != "" && d.tag != "" }
+
+fn Tags.call(mut _s: Tags, mut d: frame.Desk, tag: str, method: client.Method, params: str) { d.call(.People, "tags.$tag", method, params) }
+pub fn Tags.load(mut s: Tags, mut d: frame.Desk) {
+    if s.account == "" && d.accounts.len() > 0 { s.account = d.accounts[0].id.clone() }
+    s.call(mut d, "rules", client.Method.AUTO_TAGS_LIST, "{}")
+    s.call(mut d, "tags", client.Method.TAGS_LIST, "{}")
+}
+fn Tags.reset_preview(mut s: Tags) { s.seq += 1; s.rows = .None; s.refused = ""; s.sample_at = 0.0; s.previewing = false }
+pub fn Tags.tag_name(s: Tags, id: str) -> str {
+    for t in s.tags { if t.id == id { return t.name.clone() } }
+    ""
+}
+pub fn Tags.run_of(s: Tags, rule: str) -> Option<Backfill> {
+    for r in s.runs { if r.rule == rule && rule != "" { return .Some(r.clone()) } }
+    .None
+}
+fn Tags.put_run(mut s: Tags, rule: str, run: Option<Backfill>) {
+    let keep: Vec<Backfill> = []
+    for r in s.runs { if r.rule != rule { keep.push(r.clone()) } }
+    if run is .Some(r) { keep.push(r.clone()) }
+    s.runs = keep
+}
+/// A rule kept on this computer is sampled as it is written; one that may leave waits for Preview.
+fn Tags.typed(mut s: Tags, mut d: frame.Desk) {
+    s.reset_preview()
+    if s.draft is .Some(x) { if !x.remote && std.text.trim(field(x, "instruction")) != "" && s.account != "" { d.after(.People, "tags.preview", PREVIEW_MS) } }
+}
+pub fn Tags.preview(mut s: Tags, mut d: frame.Desk) {
+    let .Some(x) = s.draft else { return }
+    if std.text.trim(field(x, "instruction")) == "" || s.account == "" { return }
+    s.seq += 1
+    s.previewing = true
+    s.rows = .None
+    s.refused = ""
+    let provider = if x.remote && x.provider != "" { x.provider.clone() } else { "null" }
+    s.call(mut d, "preview.${s.seq}", client.Method.AUTO_TAGS_PREVIEW, "{\"accountId\":${j(s.account)},\"provider\":$provider,\"limit\":200,\"rule\":${draft_json(x)}}")
+}
+fn Tags.edit(mut s: Tags, mut d: frame.Desk, move change: Draft) { s.draft = .Some(move change); s.typed(mut d) }
+/// The editor begins closed, with nothing said.
+fn Tags.opened(mut s: Tags) { s.reset_preview(); s.error = ""; s.needs_endpoint = false; s.filters = false; s.advanced = false }
+fn Tags.take(mut s: Tags) -> Option<Draft> { std.mem.replace(mut s.draft, .None) }
+fn Tags.rule_at(s: Tags, id: str) -> Option<u64> {
+    for i in 0..s.rules.len() { if s.rules[i].id == id { return .Some(i) } }
+    .None
+}
+
+pub fn Tags.on(mut s: Tags, move m: TMsg, mut d: frame.Desk) {
+    match move m {
+        .New { focus } => { s.draft = .Some(Draft { text: std.Map.new() }); s.opened(); d.orders.push(.Focus(focus)) }
+        .Edit { id, focus } => { let .Some(i) = s.rule_at(id) else { return }; s.draft = .Some(draft_of(s.rules[i])); s.opened(); s.typed(mut d); d.orders.push(.Focus(focus)) }
+        .Close => { s.draft = .None; s.reset_preview(); s.error = "" }
+        .Remove(id) => s.call(mut d, "deleted", client.Method.AUTO_TAGS_DELETE, obj([("id", j(id))]))
+        .Toggle(id) => {
+            let .Some(i) = s.rule_at(id) else { return }
+            let x = draft_of(s.rules[i])
+            x.enabled = !x.enabled
+            s.call(mut d, "toggled", client.Method.AUTO_TAGS_UPDATE, "{\"id\":${j(id)},\"rule\":${draft_json(x)}}")
+        }
+        .Save => {
+            if s.saving { return }
+            let .Some(x) = s.draft else { return }
+            if !can_save(x) { return }
+            s.saving = true
+            s.error = ""
+            if x.id == "" { s.call(mut d, "created", client.Method.AUTO_TAGS_CREATE, "{\"rule\":${draft_json(x)}}") }
+            else { s.call(mut d, "updated", client.Method.AUTO_TAGS_UPDATE, "{\"id\":${j(x.id)},\"rule\":${draft_json(x)}}") }
+        }
+        .Text { key, text } => {
+            let .Some(x) = s.take() else { return }
+            put(mut x, key, text)
+            if key == "newTag" || key == "name" { s.draft = .Some(move x) } else { s.edit(mut d, move x) }
+        }
+        .Choose { key, value, focus } => {
+            if focus is .Some(id) { d.orders.push(.Focus(id)) }
+            let .Some(x) = s.take() else { return }
+            if key == "inboxAction" { x.inbox = value.clone(); s.draft = .Some(move x) } else { put(mut x, key, value); s.edit(mut d, move x) }
+        }
+        .Tag { at } => {
+            let .Some(x) = s.draft else { return }
+            let of: Vec<(str, str)> = []
+            for t in s.tags { of.push((t.id.clone(), t.name.clone())) }
+            search_menu(mut d, "tags-tag", d.words.t("autoTag.tag"), at, of.view_of(), x.tag)
+        }
+        .Account { at } => {
+            let of: Vec<(str, str)> = []
+            for a in d.accounts { of.push((a.id.clone(), account_line(d, a))) }
+            search_menu(mut d, "tags-account", d.words.t("common.from"), at, of.view_of(), s.account)
+        }
+        .AddTag => {
+            let .Some(x) = s.draft else { return }
+            let name = std.text.trim(field(x, "newTag")).clone()
+            if name != "" { s.call(mut d, "ensured", client.Method.TAGS_ENSURE, obj([("name", j(name))])) }
+        }
+        .Confidence(value) => { let .Some(x) = s.take() else { return }; x.confidence = std.num.max(0.0, std.num.min(1.0, value / 100.0)); s.edit(mut d, move x) }
+        .Enabled => { let .Some(x) = s.take() else { return }; x.enabled = !x.enabled; s.draft = .Some(move x) }
+        .Filters => s.filters = !s.filters
+        .Advanced => s.advanced = !s.advanced
+        .Remote => {
+            let .Some(x) = s.take() else { return }
+            if x.remote { x.remote = false; x.provider = ""; s.needs_endpoint = false; s.edit(mut d, move x); return }
+            let ai = ai_settings(d)
+            // An endpoint with no address is nothing to allow yet.
+            s.needs_endpoint = ai.provider == "endpoint" && std.text.trim(ai.url) == ""
+            s.draft = .Some(move x)
+            if s.needs_endpoint { return }
+            ask_review(mut d, "people:tags-remote")
+        }
+        .AllowRemote => {
+            d.shut("people:tags-remote")
+            let .Some(x) = s.take() else { return }
+            x.remote = true
+            x.provider = provider_json(ai_settings(d))
+            s.edit(mut d, move x)
+        }
+        .KeepLocal => d.shut("people:tags-remote")
+        .RemoveTag(id) => s.call(mut d, "untagged", client.Method.TAGS_DELETE, obj([("id", j(id))]))
+        .Offer { key, at } => {
+            let of: Vec<(str, str)> = []
+            for x in senders(d, key == "fromDomain") { of.push((x.clone(), x.clone())) }
+            let now = if s.draft is .Some(x) { field(x, key) } else { "" }
+            search_menu(mut d, "tags-$key", d.words.t("autoTag.$key"), at, of.view_of(), now)
+        }
+        .ScrollSample(dy) => { let n = if s.rows is .Some(r) { r.len() } else { 0 }; s.sample_at = scrolled(s.sample_at, dy, n, SAMPLE_H, 182.0) }
+        .Preview => s.preview(mut d)
+        .Backfill => {
+            let .Some(x) = s.draft else { return }
+            if x.id == "" || s.account == "" || s.asked != "" { return }
+            s.asked = x.id.clone()
+            s.error = ""
+            s.put_run(x.id, .Some(Backfill { rule: x.id.clone() }))
+            let provider = if x.remote && x.provider != "" { x.provider.clone() } else { "null" }
+            s.call(mut d, "backfill.${x.id}", client.Method.AUTO_TAGS_BACKFILL, "{\"ruleId\":${j(x.id)},\"accountId\":${j(s.account)},\"provider\":$provider,\"limit\":200}")
+        }
+        .Undo => {
+            let .Some(x) = s.draft else { return }
+            let .Some(r) = s.run_of(x.id) else { return }
+            if r.batch != "" && r.done { s.call(mut d, "undone.${r.rule}", client.Method.AUTO_TAGS_UNDO_BACKFILL, obj([("batchId", j(r.batch))])) }
+        }
+    }
+}
+
+pub fn Tags.chose(mut s: Tags, mut d: frame.Desk, what: str, id: str) {
+    match what {
+        "tags-tag" => { let .Some(x) = s.take() else { return }; x.tag = id.clone(); s.draft = .Some(move x) }
+        "tags-account" => { s.account = id.clone(); s.typed(mut d) }
+        "tags-fromAddress" | "tags-fromDomain" => { let .Some(x) = s.take() else { return }; put(mut x, what[5..what.len()].clone(), id); s.edit(mut d, move x) }
+        _ => {}
+    }
+}
+fn Tags.progress(mut s: Tags, r: Run, done: bool) {
+    let .Some(rule) = r.rule else { return }
+    let was = s.run_of(rule) ?? Backfill { rule: rule.clone() }
+    s.put_run(rule, .Some(Backfill { rule: rule.clone(), batch: (r.batch ?? was.batch).clone(), processed: r.processed ?? was.processed, total: r.total ?? was.total, assigned: r.assigned ?? was.assigned, done }))
+}
+pub fn Tags.event(mut s: Tags, topic_done: bool, payload: str) {
+    try { s.progress(std.json.decode<Run>(payload)?, topic_done) } catch { _ => {} }
+}
+/// The senders of the listed mail, a hundred at most, in order.
+fn senders(d: frame.Desk, domains: bool) -> Vec<str> {
+    let all: Vec<str> = []
+    for r in d.rows { if r.mail.from is .Some(f) { let a = lower(f.address ?? ""); if a != "" && !all.contains(a) { all.push(a) } } }
+    all.sort()
+    let out: Vec<str> = []
+    for a in all {
+        if out.len() == 100 { break }
+        let one = if domains { let at = a.find("@") catch { _ => { continue } }; a[at + 1..a.len()].clone() } else { a.clone() }
+        if one != "" && !out.contains(one) { out.push(one) }
+    }
+    out
+}
+
+pub fn Tags.answer(mut s: Tags, mut d: frame.Desk, what: str, move result: Result<str, client.CallError>) {
+    let (kind, n) = split_tag(what)
+    let writes = ["created", "updated", "toggled", "deleted", "ensured", "undone", "untagged"]
+    if has(writes, kind) {
+        s.saving = false
+        // A change that may or may not have been made is not sent again; the lists are read instead.
+        if result is .Err(e) { s.error = d.words.tv("autoTag.saveFailed", [("error", .Text(err_text(d, e)))]); s.load(mut d); return }
+    }
+    match kind {
+        "rules" => match read<Vec<Rule>>(d, result) { .Ok(of) => s.rules = of.clone(), .Err(e) => s.error = e }
+        "tags" => match read<Vec<TagRow>>(d, result) { .Ok(of) => s.tags = of.clone(), .Err(e) => s.error = e }
+        "created" | "updated" => { s.draft = .None; s.reset_preview(); s.load(mut d) }
+        "toggled" | "deleted" | "untagged" => s.load(mut d)
+        "ensured" => {
+            match read<TagRow>(d, result) {
+                .Ok(t) => { let .Some(x) = s.take() else { return }; x.tag = t.id.clone(); put(mut x, "newTag", ""); s.draft = .Some(move x) }
+                .Err(e) => s.error = e
+            }
+            s.load(mut d)
+        }
+        "preview" => {
+            if n != "${s.seq}" { return }
+            s.previewing = false
+            match read<Candidates>(d, result) { .Ok(r) => s.rows = .Some(r.candidates.clone()), .Err(e) => s.refused = e }
+        }
+        "backfill" => {
+            s.asked = ""
+            match read<Run>(d, result) {
+                .Ok(r) => s.progress(r, r.done ?? true)
+                // It may be running: the events say, and it is not started again by itself.
+                .Err(e) => { s.error = e; s.put_run(n, .None) }
+            }
+        }
+        "undone" => s.put_run(n, .None)
+        _ => {}
+    }
+}

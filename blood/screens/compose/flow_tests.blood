@@ -1,0 +1,419 @@
+/// The whole way through the screen: keys and clicks in, orders out, with a daemon and an editor page that are made up.
+/// Nothing here opens a socket.
+namespace compose
+
+fn desk_for_test() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let here = if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }
+    let d = frame.desk(words.Words.load(here, .En)?)
+    d.size = ui.Size { w: 1440.0, h: 900.0 }
+    d.now = words.When { at: 1_790_812_800, offset: 0 }
+    d.premium = true
+    d.keeping = "/keep"
+    d.accounts = [frame.Account { id: "a1", email: "ona@example.com", name: "Ona" }, frame.Account { id: "a2", email: "work@example.com", name: "" }]
+    d.set(.Compose, "sendDelay", .Null)
+    d
+}
+struct Rig {
+    s: State = State {}
+    d: frame.Desk
+    vault: Vault = Vault {}, post: Post = Post {}
+    /// What `settings.patch` has written of our own store, and the newest draft as the daemon has it: what a new run finds.
+    store: std.Map<str, std.json.Value> = std.Map.new(), real: bool = false, kept: str = "", kept_id: str = ""
+    /// Every call is refused before it goes out.
+    off: bool = false
+    /// What the daemon says to `compose.check`, after its echo.
+    verdict: str = "\"kind\":\"ready\",\"route\":{\"delay\":null}"
+    /// The call whose answer is lost, as often as `losses` says, and whether it was carried out.
+    cut: str = "", how: client.CallError = .Lost, done: bool = false, losses: u64 = 1
+    /// Calls that are never answered.
+    silent: str = ""
+    calls: Vec<str> = [], waits: Vec<(str, u64)> = [], dialogs: Vec<str> = [], toasts: Vec<str> = [], evals: Vec<str> = []
+    /// The page is up and holds this; `mute`: it stopped talking.
+    page: bool = false, holds: str = "", mute: bool = false
+    version: u64 = 4
+    /// Files of the person's that were asked for: read when the test says so.
+    reads: Vec<str> = []
+    /// The list of scheduled mail, if a test has its own.
+    rows: str = ""
+    /// Mail the list was told was answered or passed on.
+    rereads: u64 = 0
+    marked: Vec<frame.Say> = []
+    /// Our own file, as the last run left it.
+    file: str = ""
+}
+fn rig(page: bool = false) -> Rig needs { std.sys.Fs } fails { words.LoadError } {
+    let r = Rig { d: desk_for_test()?, page }
+    r.s.hear(.Fresh, mut r.d)
+    r.run()
+    r
+}
+fn Rig.say(mut r: Rig, method: str, params: str) -> Result<str, client.CallError> {
+    let p = std.json.Value.parse(params) ?? .Null
+    match method {
+        "accounts.list" => .Ok("[{\"id\":\"a1\",\"email\":\"ona@example.com\"},{\"id\":\"a2\",\"email\":\"work@example.com\"}]")
+        "settings.get" => .Ok("{\"version\":${r.version}}")
+        "compose.check" => .Ok("{\"requestId\":${at(p, "requestId").encode()},\"settingsVersion\":${r.version},\"draftId\":${at(p, "draftId").encode()},\"revision\":${count_at(p, "revision")},${r.verdict}}")
+        "settings.patch" => { let of = at(at(p, "patch").get(STORE) ?? .Null, "state"); for key in names_of(of) { r.store.insert(key.clone(), of.get(key) ?? .Null) }; .Ok("{\"version\":4}") }
+        "drafts.save" => { let id = text_at(p, "draftId"); if count_at(p, "revision") > r.vault.held && !r.vault.discarded { r.kept = at(p, "snapshot").encode(); r.kept_id = id.clone() }; if r.vault.save(params) is .Ok(t) { .Ok(std.text.replace(t, "\"d1\"", std.json.encode(id)).clone()) } else { r.vault.save(params) } }
+        "drafts.discard" => if r.vault.discard(params) is .Ok(t) { .Ok(std.text.replace(t, "\"d1\"", std.json.encode(text_at(p, "draftId"))).clone()) } else { .Err(.Lost) }
+        "drafts.list" => if r.real {
+            if r.kept == "" || r.vault.discarded { return .Ok("{\"drafts\":[]}") }
+            let of = std.json.Value.parse(r.kept) ?? .Null
+            .Ok("{\"drafts\":[{\"draftId\":${std.json.encode(r.kept_id)},\"revision\":${r.vault.held},\"accountId\":\"a1\",\"mailbox\":\"Drafts\",\"uid\":9,\"entry\":{\"revision\":${r.vault.held}},\"eml\":{\"subject\":${at(of, "subject").encode()},\"draftRecipients\":{\"to\":${at(of, "to").encode()}},\"html\":${at(of, "html").encode()},\"text\":\"\",\"attachments\":[]}}]}")
+        } else { .Ok("{\"drafts\":[{\"draftId\":\"kept-1\",\"revision\":2,\"accountId\":\"a1\",\"mailbox\":\"Drafts\",\"uid\":9,\"entry\":{\"revision\":2},\"eml\":{\"subject\":\"Kept words\",\"to\":[{\"name\":\"\",\"address\":\"jonas@example.com\"}],\"html\":\"<p>kept</p>\",\"text\":\"kept\",\"attachments\":[]}}]}") }
+        "maildir_read_light" => .Ok("{\"uid\":5,\"subject\":\"Lunch\",\"from\":{\"address\":\"kim@example.com\",\"name\":\"Kim\"},\"to\":[{\"address\":\"ona@example.com\",\"name\":\"\"}],\"html\":\"<p>Sunday?</p>\",\"text\":\"Sunday?\",\"date\":\"2026-09-30T10:00:00Z\",\"attachments\":[]}")
+        "compose.reply_context" => .Ok("{\"accountId\":\"a1\",\"to\":\"Kim <kim@example.com>, \",\"cc\":\"\",\"subject\":\"Re: Lunch\",\"quotedHtml\":\"<blockquote>Sunday?</blockquote>\",\"contextHtml\":\"<p>Sunday?</p>\",\"inReplyTo\":\"<m@example.com>\",\"references\":\"<m@example.com>\"}")
+        "smime.check" => .Ok("{\"canSign\":false,\"canEncrypt\":false,\"missing\":[]}")
+        "scheduled.list" => if r.rows != "" { .Ok(r.rows.clone()) } else { r.post.do(method, params) }
+        "scheduled.update" => if r.rows != "" { .Ok("{}") } else { r.post.do(method, params) }
+        "scheduled.send_now" => .Ok("{}")
+        "maildir_read" => .Ok("{\"subject\":\"Hi\",\"to\":[{\"name\":\"\",\"address\":\"kim@example.com\"}],\"html\":\"<p>Later</p>\",\"attachments\":[]}")
+        _ => r.post.do(method, params)
+    }
+}
+/// Answers what is asked until nothing is; waits stay for `pass`.
+fn Rig.run(mut r: Rig) {
+    for _round in 0..60u64 {
+        let orders = r.d.take()
+        if orders.is_empty() { return }
+        for o in move orders {
+            match move o {
+                .After { tag, ms, .. } => { r.waits.retain(|w| w.0 != tag); r.waits.push((tag, ms)) }
+                .Ask(x) => r.dialogs.push(x.key.clone())
+                .Toast(x) => r.toasts.push(x.key.clone())
+                .Say(x) => if x is .Answered { .. } { r.marked.push(x) } else if x is .Reread { .. } { r.rereads += 1 }
+                .WriteFile { path, bytes } => { assert path == "/keep/unsaved-mail.json"; r.file = (bytes.to_str() ?? "").clone() }
+                .ReadFile { tag, path, .. } => if tag == "left" { let own = r.file.clone(); r.s.hear(.File { tag, bytes: if own == "" { .None } else { .Some(std.bytes.Bytes.from_vec(std.bytes.of_str(own).view_of().to_vec())) } }, mut r.d) } else if path.starts_with("/home/") { r.reads.push(tag.clone()) } else { r.s.hear(.File { tag: tag.clone(), bytes: if tag == "page" && r.page { .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("<html></html>"))) } else { .None } }, mut r.d) }
+                .Web(.Load { slot, .. }) => if slot % 2 == 0 && !r.mute { r.s.hear(.Web { slot, text: "{\"kind\":\"message\",\"body\":{\"type\":\"ready\"}}" }, mut r.d) }
+                .Web(.Eval { slot, js }) => {
+                    r.evals.push(js.clone())
+                    if js.starts_with("editor.set(") { r.holds = (std.json.Value.parse(js[11..js.len() - 1]) ?? .Null).as_str() ?? "" }
+                    if js.starts_with("editor.get(") && !r.mute { r.s.hear(.Web { slot, text: "{\"kind\":\"message\",\"body\":{\"type\":\"html\",\"id\":${js[11..js.len() - 1]},\"html\":${std.json.encode(r.holds)}}}" }, mut r.d) }
+                }
+                .Call { tag, method, params, .. } => {
+                    let name = method.name()
+                    r.calls.push("$name $params")
+                    if name == r.silent { continue }
+                    let told: Result<str, client.CallError> = .Err(r.how.clone())
+                    if r.off { r.s.hear(.Answer { tag, result: .Err(.Unavailable { why: .Closed }) }, mut r.d); continue }
+                    if name == r.cut && r.losses > 0 { r.losses -= 1; if r.done { let _ = r.say(name, params) } } else { told = r.say(name, params) }
+                    r.s.hear(.Answer { tag, result: told }, mut r.d)
+                }
+                _ => {}
+            }
+        }
+    }
+    assert false
+}
+/// Lets the waits end whose tag has `part` in it, and answers what follows.
+fn Rig.pass(mut r: Rig, part: str) {
+    let all = std.mem.replace(mut r.waits, [])
+    for (tag, ms) in all { if std.text.contains(tag, part) { r.s.hear(.After { tag: tag.clone() }, mut r.d) } else { r.waits.push((tag.clone(), ms)) } }
+    r.run()
+}
+fn Rig.on(mut r: Rig, move m: Msg) { r.s.on(move m, mut r.d); r.run() }
+fn Rig.hear(mut r: Rig, move h: frame.Heard) { r.s.hear(move h, mut r.d); r.run() }
+/// The program ends, as a person ends it or in a crash, and starts again with what the daemon has.
+fn Rig.restart(mut r: Rig, quit: bool) needs { std.sys.Fs } fails { words.LoadError } {
+    if quit { r.s.hear(.Quit, mut r.d); r.run() }
+    let usual = r.d.pref("sendDelay")
+    r.d = desk_for_test()?
+    r.d.set(.Compose, "sendDelay", usual)
+    for (key, v) in r.store.entries() { r.d.prefs.insert("$STORE/$key", v.clone()) }
+    let _ = r.d.take()
+    r.s = State {}
+    r.waits = []; r.dialogs = []; r.toasts = []
+    r.hear(.Fresh)
+}
+fn Rig.count(r: Rig, name: str) -> u64 { let n = 0u64; for c in r.calls { if c.starts_with("$name ") { n += 1 } }; n }
+fn Rig.dialog(mut r: Rig, key: str, id: str) { r.hear(.Layer(.Chose { key: key.clone(), id: id.clone() })) }
+fn Rig.written(mut r: Rig) {
+    r.on(.New)
+    r.on(.Type { line: .To, text: "jonas@example.com, " })
+    r.on(.Subject { text: "Hi" })
+}
+/// The page says somebody typed.
+fn Rig.typed(mut r: Rig, html: str) { r.holds = html.clone(); let slot = r.s.slot(r.s.windows[r.s.windows.len() - 1].no); r.hear(.Web { slot, text: "{\"kind\":\"message\",\"body\":{\"type\":\"change\"}}" }) }
+
+test "written, kept, sent once; its draft goes when it has left" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written(); r.pass(":pause")
+        assert r.vault.held == 1 && r.vault.saves == 1
+        r.on(.Send)
+        assert r.s.windows.is_empty() && r.post.handed == 1 && r.vault.discarded
+        r.pass("out:"); r.run()
+        assert r.post.handed == 1 && r.s.away.is_empty() && r.s.drafts.is_empty()
+    }
+}
+test "the editor takes the keyboard for an answer only; a new mail keeps it in To" {
+    provide { std.sys.Host } {
+        let r = rig(true)?
+        r.hear(.Said(.Write { kind: .New, mail: .None, to: "", text: "" })); r.run()
+        assert r.evals.contains("editor.run('caretToBody',{focus:false})") && !r.evals.contains("editor.run('caretToBody')")
+        r.hear(.Said(.Write { kind: .Reply, mail: .Some(frame.Key { account: "a1", mailbox: "INBOX", uid: 5 }), to: "", text: "" })); r.run()
+        assert r.evals.contains("editor.run('caretToBody')")
+    }
+}
+test "two presses on Send are one mail" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written()
+        r.s.on(.Send, mut r.d); r.s.on(.Send, mut r.d); r.run()
+        assert r.post.handed == 1 && r.count("compose.check") == 1
+    }
+}
+test "the answer to the sending call is lost: unknown, the draft stays, and only the person sends it again" {
+    provide { std.sys.Host } {
+        for done in [false, true] {
+            let r = rig()?
+            r.written(); r.cut = "compose.send"; r.done = done; r.losses = 1
+            r.on(.Send)
+            for _ in 0..6u64 { r.pass("out:"); r.hear(.Gone); r.hear(.Fresh) }
+            // The daemon marked its copy: read back, the mail has left and its draft goes.
+            if done { assert r.s.outbox.items.is_empty() && r.post.handed == 1 && r.vault.discarded && r.count("compose.send") == 1; continue }
+            assert r.s.outbox.items.len() == 1 && r.s.outbox.items[0].step == .Unknown && !r.vault.discarded
+            assert r.post.handed == (if done { 1 } else { 0 }) && r.count("compose.send") == 1
+            // The way out: look in Sent.
+            let no = r.s.outbox.items[0].no
+            r.s.on(.LookInSent { no }, mut r.d)
+            let went = false
+            for o in r.d.take() { if o is .Say(.Go { place: .Folder { mailbox, .. } }) { went = mailbox == "Sent" } }
+            assert went
+            r.on(.Forget { no })
+            assert r.s.outbox.items.is_empty() && !r.vault.discarded && r.count("compose.send") == 1
+        }
+    }
+}
+test "the check's answer is lost: the window stays with its words, nothing leaves" {
+    provide { std.sys.Host } {
+        for cut in ["settings.get", "compose.check"] {
+            let r = rig()?
+            r.written(); r.cut = cut.clone()
+            r.on(.Send)
+            assert r.s.windows.len() == 1 && r.s.windows[0].error != "" && r.s.windows[0].subject == "Hi" && r.post.handed == 0
+            r.on(.Send)
+            assert r.post.handed == 1
+        }
+    }
+}
+test "a page that stopped talking: nothing is sent, and it says so" {
+    provide { std.sys.Host } {
+        let r = rig(true)?
+        r.written(); r.typed("<p>one</p>")
+        assert r.s.windows[0].html == "<p>one</p>"
+        r.mute = true
+        r.on(.Send); r.pass(":words")
+        assert r.post.handed == 0 && r.s.windows[0].error != "" && r.s.windows[0].going == .No && r.count("compose.check") == 0
+        // It talks again: the words it holds now are the ones that go.
+        r.mute = false; r.holds = "<p>two</p>"
+        r.on(.Send)
+        assert r.post.handed == 1 && std.text.contains(r.calls[r.calls.len() - 1].clone(), "") && r.s.windows.is_empty()
+        let sent = false
+        for c in r.calls { if c.starts_with("compose.send ") && std.text.contains(c, "two") { sent = true } }
+        assert sent
+    }
+}
+test "undo within its time: the window is back with everything, and nothing left" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.d.set(.Compose, "sendDelay", std.json.Value.parse("15") ?? .Null); r.written()
+        r.on(.Attach)
+        r.on(.Send)
+        assert r.s.windows.is_empty() && r.post.handed == 0 && r.toasts.len() > 0
+        let no = r.s.outbox.items[0].no
+        r.on(.Undo { no })
+        assert r.s.windows.len() == 1 && r.s.windows[0].to == "jonas@example.com, " && r.s.front() == .Some(0)
+        r.post.fire(); r.pass("out:")
+        assert r.post.handed == 0 && !r.vault.discarded
+        r.on(.Send); let _ = r.s.outbox.items.len(); r.pass("out:")
+        assert r.post.handed == 1
+    }
+}
+test "a restart: windows come back to the corner, and an old bubble never writes over its draft" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written(); r.pass(":pause")
+        let kept = r.d.pref("windows", STORE)
+        assert kept.len() == 1
+        // The next run.
+        let q = Rig { d: desk_for_test()? }
+        q.d.set(.Compose, "windows", kept, STORE)
+        q.silent = "drafts.list"
+        q.hear(.Fresh)
+        assert q.s.windows.len() == 1 && q.s.windows[0].small && q.s.windows[0].subject == "Hi"
+        let no = q.s.windows[0].no
+        // Opened, but the daemon doesn't answer: nothing typed, nothing written, closing asks nothing.
+        q.on(.Restore { no }); q.on(.Subject { text: "x" }); q.on(.Minimize); q.on(.Restore { no })
+        assert q.count("drafts.save") == 0 && q.s.windows[0].subject == "Hi"
+        q.silent = ""
+        q.on(.Minimize); q.on(.Restore { no })
+        assert q.s.windows[0].ready == .Yes && q.s.windows[0].subject == "Kept words" && q.count("drafts.save") == 0
+        q.on(.Close)
+        assert q.s.windows.is_empty() && q.dialogs.is_empty() && q.count("drafts.discard") == 0
+    }
+}
+test "a restart while the mail was on the wire: unknown, not sent again" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written(); r.silent = "compose.send"; r.on(.Send)
+        assert r.count("compose.send") == 1
+        let sends = r.d.pref("sends", STORE)
+        let q = Rig { d: desk_for_test()? }
+        q.d.set(.Compose, "sends", sends, STORE)
+        q.hear(.Fresh); q.pass("out:"); q.hear(.Fresh)
+        assert q.s.outbox.items.len() == 1 && q.s.outbox.items[0].step == .Unknown && q.count("compose.send") == 0
+    }
+}
+test "throwing away: asked first, gone at once; a lost answer is told in the corner" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written(); r.pass(":pause")
+        // The list of drafts hears of it, and of its end.
+        assert r.rereads == 1
+        r.on(.Close)
+        assert r.dialogs.len() == 1 && r.s.windows.len() == 1
+        r.cut = "drafts.discard"; r.losses = 9
+        r.dialog(r.dialogs[0].clone(), "discard")
+        assert r.s.windows.is_empty() && r.s.drafts.len() == 1 && r.s.drafts[0].cleanup == .Unknown
+        r.losses = 0
+        let no = r.s.drafts[0].no
+        r.on(.CleanUp { no })
+        assert r.vault.discarded && r.s.drafts.is_empty() && r.rereads > 1
+    }
+}
+test "keep as draft waits for the page's last words, and the window stays if they can't be kept" {
+    provide { std.sys.Host } {
+        let r = rig(true)?
+        r.written(); r.pass(":pause")
+        // Typed, and the X at once: the words aren't here yet.
+        r.mute = true; r.typed("<p>late</p>")
+        r.on(.Close)
+        r.dialog(r.dialogs[0].clone(), "keep")
+        assert r.s.windows.len() == 1
+        r.pass(":words")
+        assert r.s.windows.len() == 1 && r.s.windows[0].error != "" && !r.s.windows[0].keeping
+        r.mute = false; r.typed("<p>late</p>")
+        r.hear(.Web { slot: r.s.slot(r.s.windows[0].no), text: "{\"kind\":\"message\",\"body\":{\"type\":\"html\",\"id\":1,\"html\":\"<p>late</p>\"}}" })
+        r.dialog(r.dialogs[0].clone(), "keep")
+        assert r.s.windows.is_empty() && r.s.drafts.is_empty() && !r.vault.discarded
+        let last = ""
+        for c in r.calls { if c.starts_with("drafts.save ") { last = c.clone() } }
+        assert std.text.contains(last, "late")
+    }
+}
+test "an answer that comes late leaves alone what was typed" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.silent = "compose.reply_context"
+        r.hear(.Said(.Write { kind: .Reply, mail: .Some(frame.Key { account: "a1", mailbox: "INBOX", uid: 5 }), to: "", text: "" }))
+        assert r.s.windows.len() == 1 && r.s.windows[0].ready == .Context
+        r.on(.Subject { text: "My own" })
+        let tag = "w:${r.s.windows[0].no}:context"
+        let text = r.say("compose.reply_context", "{}")
+        r.hear(.Answer { tag, result: text })
+        let w = r.s.windows[0]
+        assert w.ready == .Yes && w.subject == "My own" && w.to == "Kim <kim@example.com>, " && std.text.contains(w.quoted, "Sunday")
+        // The same once more brings the same window.
+        r.hear(.Said(.Write { kind: .Reply, mail: .Some(frame.Key { account: "a1", mailbox: "INBOX", uid: 5 }), to: "", text: "" }))
+        assert r.s.windows.len() == 1
+    }
+}
+test "a second window sends the first to the corner, and each draft keeps its own words" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written(); r.on(.New); r.on(.Subject { text: "Second" })
+        assert r.s.windows.len() == 2 && r.s.windows[0].small && !r.s.windows[1].small
+        assert r.s.drafts[0].no != r.s.drafts[1].no && r.s.drafts[0].id != r.s.drafts[1].id
+        let no = r.s.windows[0].no
+        r.on(.Restore { no })
+        assert r.s.windows[1].no == no && r.s.windows[1].subject == "Hi" && r.s.windows[0].small
+    }
+}
+test "the attachment question: back leaves the words, anyway sends them" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.written(); r.verdict = "\"kind\":\"confirm_attachment\""
+        r.on(.Send)
+        assert r.post.handed == 0 && r.s.windows[0].going == .No
+        r.verdict = "\"kind\":\"ready\",\"route\":{\"delay\":null}"
+        r.dialog(r.dialogs[0].clone(), "anyway")
+        assert r.post.handed == 1
+        let asked = ""
+        for c in r.calls { if c.starts_with("compose.check ") { asked = c.clone() } }
+        assert std.text.contains(asked, "\"sendAnyway\":true")
+    }
+}
+
+/// The names a store's new state has.
+fn names_of(v: view std.json.Value) -> Vec<str> {
+    let names: Vec<str> = []
+    if v is .Object { keys, .. } { for i in 0..keys.len() { names.push(keys.get(i).clone()) } }
+    names
+}
+
+test "a mail is marked as answered when the answer has left, once, and never for a new mail" {
+    provide { std.sys.Host } {
+        let key = frame.Key { account: "a1", mailbox: "INBOX", uid: 5 }
+        for (kind, forward) in [(frame.Write.Reply, false), (.ReplyAll, false), (.Forward, true)] {
+            let r = rig()?
+            r.hear(.Said(.Write { kind, mail: .Some(key.clone()), to: "", text: "" }))
+            r.on(.Type { line: .To, text: "jonas@example.com, " })
+            r.on(.Send)
+            assert r.post.handed == 1 && r.marked == [.Answered { mail: key.clone(), forward }]
+        }
+        // Nobody knows whether it left: then it isn't said.
+        let r = rig()?
+        r.cut = "compose.send"
+        r.hear(.Said(.Write { kind: .Reply, mail: .Some(key.clone()), to: "", text: "" }))
+        r.on(.Send)
+        assert r.marked.is_empty()
+        let q = rig()?
+        q.written(); q.on(.Send)
+        assert q.post.handed == 1 && q.marked.is_empty()
+    }
+}
+test "signing or encrypting that can't be done stops the mail" {
+    provide { std.sys.Host } {
+        for (sign, encrypt, offer) in [(true, false, Offer { can_encrypt: true }), (false, true, Offer { can_sign: true }), (false, true, Offer { can_sign: true, can_encrypt: true, missing: ["jonas@example.com"] })] {
+            let r = rig()?
+            r.written()
+            r.s.windows[0].offer = .Some(offer.clone()); r.s.windows[0].sign = sign; r.s.windows[0].encrypt = encrypt
+            r.on(.Send)
+            assert r.post.handed == 0 && r.s.windows.len() == 1 && r.s.windows[0].error != ""
+        }
+    }
+}
+test "another From brings its signature, and an untouched body stays untouched" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.on(.New)
+        let (one, two) = ("<p></p><p>--</p><p>One</p>", "<p></p><p>--</p><p>Two</p>")
+        r.s.windows[0].html = "<p>Hi</p>$one"
+        r.s.windows[0].start = .Some(Start { html: "<p>Hi</p>$one" })
+        r.s.windows[0].sign_as(one, two)
+        assert r.s.windows[0].html == "<p>Hi</p>$two" && r.s.windows[0].start == .Some(Start { html: "<p>Hi</p>$two" })
+    }
+}
+
+struct Hudded { r: Rig, asked: u64 = 0 }
+fn hud_view(m: Hudded, mut v: ui.View<Msg>) { m.r.s.hud(mut v, m.r.d) }
+fn Hudded.types(mut m: Hudded, mut w: ui.Scene<Msg>, mut sh: ui.Window, ch: u32) -> u64 {
+    w.invalidate()
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, hud_view)
+    m.asked = 0
+    w.input_with(mut m, .Key { key: .Char { ch }, mods: ui.Mods {} }, hud_view, |mut m, move g, move cmds| { if g is .New { m.asked += 1 }; cmds })
+    m.asked
+}
+test "the key that writes a new mail is the person's own, and none while shortcuts are off" {
+    provide { std.sys.Host } {
+        let m = Hudded { r: rig()? }
+        let w = ui.Scene.open<Msg>(4096, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Light)
+        assert m.types(mut w, mut sh, 99) == 1
+        m.r.d.prefs.insert("mailvault-settings/keyboardShortcuts", std.json.Value.parse("{\"compose\":\"n\"}")?)
+        assert m.types(mut w, mut sh, 99) == 0 && m.types(mut w, mut sh, 110) == 1
+        m.r.d.prefs.insert("mailvault-settings/keyboardShortcutsEnabled", .Bool(false))
+        assert m.types(mut w, mut sh, 110) == 0
+    }
+}

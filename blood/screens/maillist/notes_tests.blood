@@ -1,0 +1,53 @@
+/// MailVault's own notes over the first inbox.
+namespace maillist
+
+const NUDGE: str = "{\"rows\":[{\"id\":\"n1\",\"kind\":\"free-nudge\",\"atMs\":1799000000000,\"seen\":false},{\"id\":\"n2\",\"kind\":\"of-a-newer-daemon\",\"atMs\":1799000000000,\"seen\":false},{\"id\":\"tip:1\",\"kind\":\"tip\",\"atMs\":1799000000000,\"seen\":false}]}"
+
+test "a note stands over the first inbox, opens its page once read, and goes for good" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert h.tell("lifecycle.sync", .Ok(NUDGE))
+        assert h.s.noted(h.d).len() == 1 && h.s.pins_high(h.d) == 52.0
+        h.opens(.Folder { account: "b", mailbox: "INBOX" })
+        assert h.s.noted(h.d).is_empty()
+        h.opens(.Folder { account: "a", mailbox: "INBOX" })
+        assert h.shows().contains(h.d.words.t("lifecycle.freeNudge.subject"))
+        h.on(.Note { id: "n1" })
+        assert h.told("free-nudge") && h.count("lifecycle.mark_seen") == 1
+        h.on(.Note { id: "n1" })
+        assert h.count("lifecycle.mark_seen") == 1
+        h.on(.NoNote { id: "n1" })
+        assert h.count("lifecycle.dismiss") == 1 && h.s.noted(h.d).is_empty()
+        // An answer that was on its way doesn't bring it back.
+        h.hear(.Answer { tag: "notes", result: .Ok(NUDGE) })
+        assert h.s.noted(h.d).is_empty()
+    }
+}
+test "a note whose end got no answer comes back with what the daemon says, and isn't dismissed again by itself" {
+    provide { std.sys.Host } {
+        for why in [lost(), away()] {
+            let h = hall()?
+            assert h.tell("lifecycle.sync", .Ok(NUDGE))
+            h.on(.NoNote { id: "n1" })
+            assert h.tell("lifecycle.dismiss", why.clone())
+            assert h.count("lifecycle.sync") == 2 && h.count("lifecycle.dismiss") == 1
+            h.hear(.Answer { tag: "notes", result: .Ok(NUDGE) })
+            assert h.s.noted(h.d).len() == 1
+        }
+    }
+}
+test "the daemon is asked again when a fact changed, hears no address, and never for lessons" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert h.count("lifecycle.sync") == 1
+        h.say(.SettingsChanged)
+        assert h.count("lifecycle.sync") == 1
+        h.d.set(.List, "billingEmail", .Str("ana@example.com"))
+        h.say(.SettingsChanged)
+        assert h.count("lifecycle.sync") == 2
+        for (_, method, p) in h.open { if method == "lifecycle.sync" { assert !p.contains("ana@") && p.contains("\"tips\":false") } }
+        h.d.read_only = true
+        h.hear(.Fresh)
+        assert h.count("lifecycle.sync") == 2
+    }
+}

@@ -1,0 +1,279 @@
+/// Mail as the list holds it, read from what the daemon's caches say. Free of drawing.
+namespace maillist
+
+/// A row as the daemon's caches, the vault's index and the made-up data write it.
+@derive(std.Json)
+pub struct Raw {
+    pub uid: u64
+    pub subject: Option<str>
+    pub from: Option<client.Person>
+    pub to: Option<Vec<client.Person>>
+    pub cc: Option<Vec<client.Person>>
+    pub date: Option<str>
+    @std.Json(rename: "internalDate") pub arrived: Option<str>
+    pub flags: Option<Vec<str>>
+    /// A list, or the header as it came.
+    pub references: Option<std.json.Value>
+    @std.Json(rename: "inReplyTo") pub parent: Option<std.json.Value>
+    @std.Json(rename: "messageId") pub id: Option<str>
+    @std.Json(rename: "replyTo") pub reply_to: Option<std.json.Value>
+    @std.Json(rename: "hasAttachments") pub files: Option<bool>
+    @std.Json(rename: "previewText") pub preview: Option<str>
+    pub snippet: Option<str>
+    @std.Json(rename: "isArchived") pub stored: Option<bool>
+    @std.Json(rename: "serverDeleted") pub gone: Option<bool>
+    @std.Json(rename: "serverAbsent") pub absent: Option<bool>
+    pub source: Option<str>
+    @std.Json(rename: "listUnsubscribe") pub unsubscribe: Option<str>
+    @std.Json(rename: "_graphId") pub graph: Option<str>
+    @std.Json(rename: "_accountId") pub account: Option<str>
+    @std.Json(rename: "_mailbox") pub mailbox: Option<str>
+}
+
+pub struct Letter {
+    pub key: frame.Key
+    /// `name_of(key)`, which every table is kept by.
+    pub name: str
+    pub mail: client.Mail
+    pub to: Vec<client.Person>
+    pub cc: Vec<client.Person>
+    /// False when a row doesn't say who it went to: then the sender is named, not "no recipient".
+    pub says_to: bool = false
+    pub graph: str = ""
+    /// Milliseconds since 1970; 0 without a date.
+    pub at: i64 = 0
+    /// A server's list holds it.
+    pub server: bool = true
+    /// Proven to be the last copy: this app deleted the server's, or a search of all folders found none.
+    pub only: bool = false
+    /// Why, for the sentence about it: "never", "deleted" or "absent".
+    pub why: str = ""
+    /// It lies in Sent and is here for its conversation alone.
+    pub sent: bool = false
+    /// What the row shows of its text, cleaned.
+    pub preview: str = ""
+}
+pub fn Letter.clone_mail(l: Letter) -> client.Mail { mail_copy(l.mail) }
+fn person(p: client.Person) -> client.Person { client.Person { name: p.name.clone(), address: p.address.clone() } }
+fn some_person(p: Option<client.Person>) -> Option<client.Person> { if p is .Some(x) { .Some(person(x)) } else { .None } }
+pub fn mail_copy(m: client.Mail) -> client.Mail {
+    client.Mail {
+        uid: m.uid, subject: m.subject.clone(), from: some_person(m.from), date: m.date.clone(), flags: m.flags.clone(), references: m.references.clone()
+        files: m.files, arrived: m.arrived.clone(), preview: m.preview.clone(), id: m.id.clone(), parent: m.parent.clone()
+        reply_to: some_person(m.reply_to), stored: m.stored, account: m.account.clone(), mailbox: m.mailbox.clone(), to: m.to.clone(), unsubscribe: m.unsubscribe.clone()
+    }
+}
+pub fn Letter.subject(l: Letter) -> str { l.mail.subject.clone() ?? "" }
+pub fn Letter.id(l: Letter) -> str { l.mail.id.clone() ?? "" }
+pub fn Letter.has(l: Letter, flag: str) -> bool { if l.mail.flags is .Some(f) { f.contains(flag) } else { false } }
+pub fn Letter.files(l: Letter) -> bool { l.mail.files ?? false }
+pub fn Letter.stored(l: Letter) -> bool { l.mail.stored ?? false }
+pub fn Letter.target(l: Letter) -> Target {
+    let from = if l.mail.from is .Some(p) { p.address.clone() ?? "" } else { "" }
+    Target { key: l.key.clone(), id: l.id(), graph: l.graph.clone(), subject: l.subject(), from, local: l.only || l.key.uid >= IMPORTED }
+}
+
+/// What a page of mail says: a JSON text inside JSON, an object with `emails`, or the bare list.
+/// A row that can't be read is left out and counted; it never takes the others with it.
+pub struct Page { pub mails: Vec<Raw>, pub bad: u64 = 0, pub total: u64 = 0, pub cached: u64 = 0, pub found: bool = true }
+pub fn page_of(text: str) -> Page {
+    let empty = Page { mails: [], found: false }
+    let v = std.json.Value.parse(text) catch { _ => { return empty } }
+    if v.as_str() is .Some(inside) { return page_of(inside) }
+    if !v.is_object() && !v.is_array() { return empty }
+    let list = if v.is_array() { v.clone() } else { v.get("emails") ?? .Null }
+    if !list.is_array() { return empty }
+    let out = Page { mails: [], total: (v.get("totalEmails") ?? .Null).as_u64() ?? 0, cached: (v.get("totalCached") ?? .Null).as_u64() ?? 0 }
+    for i in 0..list.len() {
+        let one = list.at(i) ?? .Null
+        let raw = std.json.decode<Raw>(one.encode()) catch { _ => { out.bad += 1; continue } }
+        out.mails.push(move raw)
+    }
+    if out.total < out.mails.len() { out.total = out.mails.len() }
+    if out.cached < out.mails.len() { out.cached = out.mails.len() }
+    out
+}
+
+pub fn letter_of(move r: Raw, account: str, mailbox: str) -> Letter {
+    let account = if account.is_empty() { r.account ?? "" } else { account.clone() }
+    let mailbox = if mailbox.is_empty() { r.mailbox ?? "INBOX" } else { mailbox.clone() }
+    let key = frame.Key { account: account.clone(), mailbox: mailbox.clone(), uid: r.uid }
+    let at = ms_of(r.date ?? "")
+    let at = if at == 0 { ms_of(r.arrived ?? "") } else { at }
+    let preview = clean_preview(r.preview ?? r.snippet ?? "")
+    let why = if r.gone ?? false { "deleted" } else if r.absent ?? false { "absent" } else if (r.source ?? "") == "local-only" { "never" } else { "" }
+    let reply_to: Option<client.Person> = if r.reply_to is .Some(v) { address_in(v) } else { .None }
+    Letter {
+        name: name_of(key), key
+        mail: client.Mail {
+            uid: r.uid, subject: r.subject.clone(), from: some_person(r.from), date: r.date.clone(), flags: r.flags.clone()
+            references: if r.references is .Some(v) { .Some(ids_in(v)) } else { .None }
+            files: r.files, arrived: r.arrived.clone(), preview: if preview.is_empty() { .None } else { .Some(preview.clone()) }, id: r.id.clone()
+            parent: if r.parent is .Some(v) { .Some(std.text.join(ids_in(v), " ")) } else { .None }
+            reply_to: move reply_to, stored: r.stored, account: .Some(account), mailbox: .Some(mailbox), to: r.to.clone(), unsubscribe: r.unsubscribe.clone()
+        }
+        says_to: r.to is .Some(_), to: [person(p) for p in r.to ?? []], cc: [person(p) for p in r.cc ?? []]
+        graph: r.graph ?? "", at, only: !why.is_empty(), why: why.clone(), preview
+    }
+}
+fn address_in(v: std.json.Value) -> Option<client.Person> {
+    let one = if v.is_array() { v.at(0) ?? .Null } else { v.clone() }
+    if !one.is_object() { return .None }
+    .Some(client.Person { name: .Some((one.get("name") ?? .Null).as_str() ?? ""), address: .Some((one.get("address") ?? .Null).as_str() ?? "") })
+}
+
+/// A Message-ID without its brackets, "" when there is none.
+pub fn bare_id(s: str) -> str {
+    let text = s.trim()
+    let (from, to) = (0u64, text.len())
+    while from < to && text.byte(from) == '<' { from += 1 }
+    while to > from && text.byte(to - 1) == '>' { to -= 1 }
+    text[from..to].trim().clone()
+}
+/// The Message-IDs in References or In-Reply-To, oldest first: a list, or the header as it came.
+pub fn ids_in(v: std.json.Value) -> Vec<str> {
+    let texts: Vec<str> = []
+    if v.is_array() { for i in 0..v.len() { texts.push((v.at(i) ?? .Null).as_str() ?? "") } } else { texts.push(v.as_str() ?? "") }
+    let out: Vec<str> = []
+    for t in texts { for token in words_in(t) {
+        let id = bare_id(token)
+        if !id.is_empty() && !out.contains(id) { out.push(id) }
+    } }
+    out
+}
+fn words_in(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in s.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") { if !w.is_empty() { out.push(w.clone()) } }
+    out
+}
+
+/// "Re: Fwd: Lunch" is "Lunch", as `normalizeSubject`.
+pub fn bare_subject(s: str) -> str {
+    let out = s.trim()
+    for _ in 0..50 {
+        let n = prefix_len(out)
+        if n == 0 { break }
+        out = out[n..out.len()].trim()
+    }
+    out.clone()
+}
+pub fn reply_like(s: str) -> bool { prefix_len(s.trim()) > 0 }
+/// How long the "Re:", "Fwd:", "Fw:" or "Re[2]:" at the start is.
+fn prefix_len(s: str) -> u64 {
+    let b = std.bytes.of_str(s)
+    if low(b, 0) == 'r' && low(b, 1) == 'e' {
+        if low(b, 2) == ':' { return 3 }
+        if low(b, 2) == '[' {
+            let i: u64 = 3
+            while low(b, i) >= '0' && low(b, i) <= '9' { i += 1 }
+            if i > 3 && low(b, i) == ']' && low(b, i + 1) == ':' { return i + 2 }
+        }
+    }
+    if low(b, 0) == 'f' && low(b, 1) == 'w' { if low(b, 2) == ':' { return 3 }; if low(b, 2) == 'd' && low(b, 3) == ':' { return 4 } }
+    0
+}
+
+fn low(b: [u8], i: u64) -> u8 { if i >= b.len() { 0 } else if b[i] >= 65 && b[i] <= 90 { b[i] + 32 } else { b[i] } }
+/// Slices have no `contains`.
+pub fn among(list: [str], x: str) -> bool { for y in list { if y == x { return true } }; false }
+
+/// The preview as a row shows it: one line, without the invisible letters senders pad it with.
+pub fn clean_preview(s: str) -> str {
+    if s.is_empty() { return "" }
+    let text = s.clone()
+    if text.contains("&") {
+        if text.len() >= 150 { text = cut_entity(text) }
+        for (name, is) in [("&nbsp;", " "), ("&zwnj;", ""), ("&zwj;", ""), ("&shy;", ""), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&#8199;", " "), ("&#847;", ""), ("&rsquo;", "\u{2019}"), ("&lsquo;", "\u{2018}"), ("&rdquo;", "\u{201d}"), ("&ldquo;", "\u{201c}"), ("&ndash;", "\u{2013}"), ("&mdash;", "\u{2014}"), ("&hellip;", "\u{2026}"), ("&eacute;", "\u{e9}"), ("&euro;", "\u{20ac}"), ("&copy;", "\u{a9}"), ("&amp;", "&")] {
+            text = text.replace(name, is)
+        }
+    }
+    for c in ["\u{200b}", "\u{200c}", "\u{200d}", "\u{2060}", "\u{feff}", "\u{ad}", "\u{34f}"] { if text.contains(c) { text = text.replace(c, "") } }
+    text = text.replace("\u{a0}", " ")
+    std.text.join(words_in(text), " ")
+}
+/// The daemon cuts a preview at 150 or 200 letters, in the middle of an entity too.
+fn cut_entity(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let i = s.len()
+    while i > 0 && i + 33 > s.len() {
+        i -= 1
+        if b[i] == '&' { return s[0..i].clone() }
+        let letter = (b[i] >= 'a' && b[i] <= 'z') || (b[i] >= 'A' && b[i] <= 'Z') || (b[i] >= '0' && b[i] <= '9') || b[i] == '#'
+        if !letter { break }
+    }
+    s.clone()
+}
+
+/// A person's name for a row, as `addressDisplayName`; "" when nothing is known.
+pub fn shown_name(p: client.Person) -> str {
+    let given = p.name.clone() ?? ""
+    let address = p.address.clone() ?? ""
+    if given == "Unknown" && address == "unknown@unknown.com" { return "" }
+    let inner = if given.len() >= 2 && given.starts_with("\"") && given.ends_with("\"") { given[1..given.len() - 1].clone() } else { given }
+    let name = inner.replace("\\\"", "\"").trim().clone()
+    if name.is_empty() { return address }
+    if !name.contains("@") { return name }
+    let local = before_at(address)
+    if local.is_empty() { name } else { local }
+}
+pub fn before_at(address: str) -> str {
+    for part in address.split("@") { return part.clone() }
+    ""
+}
+/// The names of these people, each address once.
+pub fn names_of(people: [client.Person]) -> Vec<str> {
+    let seen: Vec<str> = []
+    let out: Vec<str> = []
+    for p in people {
+        let address = (p.address ?? "").lower()
+        let id = if address.is_empty() { p.name.clone() ?? "" } else { address.clone() }
+        if seen.contains(id) { continue }
+        seen.push(id)
+        out.push(shown_name(p))
+    }
+    out
+}
+
+/// Names of Sent in the languages servers use, where the server doesn't say: `utils/sentFolder.js`.
+const SENT: [str; 32] = ["sent", "sent items", "sent mail", "sent messages", "outbox", "gesendet", "gesendete elemente", "gesendete objekte", "envoy\u{e9}s", "envoyes", "messages envoy\u{e9}s", "messages envoyes", "enviados", "elementos enviados", "correo enviado", "inviati", "posta inviata", "verzonden", "verzonden items", "skickat", "skickade objekt", "sendt", "sendte elementer", "l\u{e4}hetetyt", "lahetetyt", "wyslane", "wys\u{142}ane", "\u{43e}\u{442}\u{43f}\u{440}\u{430}\u{432}\u{43b}\u{435}\u{43d}\u{43d}\u{44b}\u{435}", "\u{5df2}\u{53d1}\u{9001}", "\u{5df2}\u{5bc4}\u{51fa}", "\u{9001}\u{4fe1}\u{6e08}\u{307f}", "\u{bcf4}\u{b0b8} \u{d3b8}\u{c9c0}\u{d568}"]
+const DRAFTS: [str; 13] = ["draft", "drafts", "entw\u{fc}rfe", "entwurfe", "brouillons", "borradores", "bozze", "rascunhos", "concepten", "\u{4e0b}\u{66f8}\u{304d}", "\u{c784}\u{c2dc} \u{bcf4}\u{ad00}\u{d568}", "\u{8349}\u{7a3f}", "\u{8349}\u{7a3f}\u{7bb1}"]
+/// The last part of a folder's path.
+pub fn leaf(path: str) -> str {
+    let out = ""
+    for part in path.replace(".", "/").split("/") { if !part.is_empty() { out = part.clone() } }
+    out
+}
+/// Mail of your own, sent or still a draft: such rows name who it goes to.
+pub fn outgoing(path: str, use: str) -> bool {
+    if use == "\\Sent" || use == "\\Drafts" { return true }
+    let name = leaf(path).lower()
+    among(SENT, name) || among(DRAFTS, name)
+}
+/// The folder with this use among them, its path; names help where the server says nothing.
+pub fn folder_for(folders: [client.Folder], use: str, names: [str]) -> Option<str> {
+    if by_use(folders, use) is .Some(path) { return .Some(path) }
+    by_name(folders, names)
+}
+fn by_use(folders: [client.Folder], use: str) -> Option<str> {
+    for f in folders {
+        if (f.use ?? "") == use && !(f.noselect ?? false) { return .Some(f.path.clone()) }
+        if f.children is .Some(inside) { if by_use(inside, use) is .Some(path) { return .Some(path) } }
+    }
+    .None
+}
+fn by_name(folders: [client.Folder], names: [str]) -> Option<str> {
+    for f in folders {
+        if among(names, leaf(f.path).lower()) && !(f.noselect ?? false) { return .Some(f.path.clone()) }
+        if f.children is .Some(inside) { if by_name(inside, names) is .Some(path) { return .Some(path) } }
+    }
+    .None
+}
+pub fn sent_folder(folders: [client.Folder]) -> Option<str> { folder_for(folders, "\\Sent", SENT) }
+pub fn junk_folder(folders: [client.Folder]) -> Option<str> { folder_for(folders, "\\Junk", ["spam", "junk", "junk e-mail", "bulk mail"]) }
+pub fn use_of(folders: [client.Folder], path: str) -> str {
+    for f in folders {
+        if f.path == path { return f.use.clone() ?? "" }
+        if f.children is .Some(inside) { let u = use_of(inside, path); if !u.is_empty() { return u } }
+    }
+    ""
+}

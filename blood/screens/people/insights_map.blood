@@ -1,0 +1,241 @@
+/// The sender map of Insights with its list: today's `SenderMap.jsx` and `SenderList.jsx`.
+namespace people
+
+/// The five strengths of a day, and the words on a bubble (`insights.css`).
+fn level_color(c: looks.Colors, level: u64) -> u32 {
+    let l = levels(c)
+    if level == 0 { l.zero } else if level == 1 { l.one } else if level == 2 { l.two } else if level == 3 { l.three } else { l.four }
+}
+fn on_bubble(c: looks.Colors) -> u32 { levels(c).on }
+
+fn matching(m: Model, p: Insights) -> Vec<From> {
+    let needle = lower(std.text.trim(p.search))
+    let out: Vec<From> = []
+    for s in m.senders { if needle == "" || lower("${s.name ?? ""} ${s.address}").contains(needle) { out.push(s.clone()) } }
+    out
+}
+fn last_of(s: From) -> i64 { if s.last is .Some(at) { seconds_of(at) ?? 0 } else { 0 } }
+/// The order of the list: newest, most mail or name, then address; "map" puts the newest first among equal counts.
+fn before(a: From, b: From, order: str) -> bool {
+    if (order == "count" || order == "map") && a.count != b.count { return a.count > b.count }
+    if (order == "recent" || order == "map") && last_of(a) != last_of(b) { return last_of(a) > last_of(b) }
+    if order == "name" {
+        let (x, y) = (lower((a.name ?? a.address).clone()), lower((b.name ?? b.address).clone()))
+        if x != y { return x < y }
+    }
+    a.address < b.address
+}
+/// The places of `of` in the order asked.
+fn sorted(of: [From], order: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..of.len() {
+        let (low, high) = (0u64, out.len())
+        while low < high { let mid = (low + high) / 2; if before(of[out[mid]], of[i], order) { low = mid + 1 } else { high = mid } }
+        try { out.insert(low, i)? } catch { _ => {} }
+    }
+    out
+}
+
+/// A line of the charts: 12 points, 17.4 high.
+fn small<M>(mut v: ui.View<M>, d: frame.Desk, key: str, text: str, rgb: u32, weight: u8 = looks.REGULAR, w: ui.Sizing = .Hug) { controls.text_line(mut v, key, text, rgb, 12.0, whole(d, 17.4), weight, w) }
+/// A label of the charts over what it names.
+fn named_part<M>(mut v: ui.View<M>, d: frame.Desk, key: str, label: str, w: ui.Sizing, body: |mut ui.View<M>| -> ()) {
+    v.col(key, ui.Box { w, gap: 6.0 }) { mut v => small(mut v, d, "label", label, d.c.muted); body(mut v) }
+}
+/// The closed list of the page and its charts.
+fn face_pick<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, chosen: str, size: f32, h: f32, open: |ui.Id| -> M) {
+    let at = v.scope_id().child(key)
+    let msg = open(at)
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), hover_bg: looks.paint(c.hover), border_w: 1.0, border: looks.paint(c.line), pressed_border: looks.paint(c.accent), pad: ui.Insets.xy(11.0, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(h), gap: 7.0, align: .Center, style }) { mut v =>
+        v.on_click(msg.clone())
+        v.on_key(.Down, ui.Mods {}, move msg)
+        v.describe_label(name)
+        v.describe(0, chosen)
+        line(mut v, "chosen", chosen, c.ink, size)
+        looks.icon(mut v, "icon", looks.ICON_CHEVRON_DOWN, 14.0, c.ink)
+    }
+}
+/// Today's `chartLocale` date: "4 January 2027".
+fn long_day(d: frame.Desk, text: str) -> str {
+    if day_of(text) is .Some(n) { d.words.date(.LongDate, words.When { at: n * 86400 + 43200, offset: 0 }, .Chart) } else { d.words.t("insights.chart.unknownDate") }
+}
+fn last_day(d: frame.Desk, s: From) -> str {
+    let .Some(at) = s.last else { return d.words.t("insights.chart.unknownDate") }
+    if seconds_of(at) is .Some(n) { d.words.date(.LongDate, words.When { at: n, offset: d.now.offset }, .Chart) } else { d.words.t("insights.chart.unknownDate") }
+}
+
+fn sender_map(p: Insights, m: Model, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    named_part(mut v, d, "find", w.t("insights.chart.searchSenders"), looks.pt(340.0)) { mut v => chart_field(mut v, c, "search", w.t("insights.chart.searchSenders"), p.search, { move text => IMsg.Search(text) }) }
+    let (_, to) = p.days(d)
+    gap(mut v, "over-how", 12.0)
+    small(mut v, d, "how", w.tv("insights.chart.mapExplanation", [("date", .Text(long_day(d, to)))]), c.muted)
+    gap(mut v, "under-how", 12.0)
+    let visible = matching(m, p)
+    let width = room(d)
+    let height = std.num.min(460.0, std.num.max(320.0, width * 0.58))
+    let end = (day_of(to) ?? 0) * 86400 + 86399 - d.now.offset
+    let points: Vec<(str, u64, i64)> = []
+    let place: Vec<u64> = []
+    for i in sorted(visible.view_of(), "map") {
+        if visible[i].count > 0 && visible[i].last is .Some(_) { points.push((visible[i].address.clone(), visible[i].count, last_of(visible[i]))); place.push(i) }
+    }
+    let nodes = layout(points.view_of(), width, height, end)
+    if width >= 480.0 {
+        v.stack("map", ui.Box { w: looks.pt(width), h: looks.pt(height) }) { mut v =>
+            v.describe_label(w.t("insights.chart.senderMap"))
+            let (cx, cy) = (width / 2.0, height / 2.0)
+            let ink = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(c.line, 1.0) }
+            let base = std.num.min(width, height) / 2.0 - 36.0
+            let ends: Vec<(f32, f32)> = []
+            for n in nodes { ends.push((n.x, n.y)) }
+            v.canvas("rings", ui.Size { w: width, h: height }, |mut g, _t| {
+                for f in [0.34f32, 0.64, 0.94] { g.arc(ui.canvas.Pt.new(cx, cy), base * f, 0.0, std.f32.PI * 2.0, ink) }
+                for (x, y) in ends { g.line(ui.canvas.Pt.new(cx, cy), ui.canvas.Pt.new(x, y), ink) }
+            })
+            let face = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.surface), border: looks.paint(c.strong), border_w: 1.0 })
+            placed(mut v, "you", cx - 24.0, cy - 24.0) { mut v =>
+                v.row("face", ui.Box { w: looks.pt(48.0), h: looks.pt(48.0), align: .Center, justify: .Center, style: face }) { mut v => small(mut v, d, "word", w.t("insights.chart.you"), c.muted) }
+            }
+            placed(mut v, "recency", 0.0, height - whole(d, 25.4)) { mut v =>
+                v.row("words", hug()) { mut v =>
+                    small(mut v, d, "near", w.t("insights.chart.nearer"), c.muted)
+                    small(mut v, d, "dot", " · ", c.muted)
+                    small(mut v, d, "far", w.t("insights.chart.older"), c.muted)
+                }
+            }
+            for i in 0..nodes.len() { bubble(p, nodes[i], visible[place[nodes[i].at]], mut v, d) }
+            for n in nodes { if visible[place[n.at]].address == p.hovered { about(visible[place[n.at]], n, width, mut v, d) } }
+        }
+    }
+    if visible.len() > nodes.len() { gap(mut v, "over-omitted", 12.0); small(mut v, d, "omitted", count(d, "insights.chart.omitted", "count", visible.len() - nodes.len()), c.muted); gap(mut v, "under-omitted", 12.0) }
+    let spaced = false
+    for s in m.senders {
+        if s.address != p.sender { continue }
+        spaced = true
+        gap(mut v, "over-detail", 12.0)
+        rule(mut v, "detail-top", c)
+        v.row("detail", ui.Box { w: .Fill, h: looks.pt(whole(d, 44.3)), gap: 16.0, align: .Center }) { mut v =>
+            v.describe_live_polite()
+            controls.text_line(mut v, "name", d.veil(.Name, (s.name ?? s.address).clone()), c.ink, 14.0, whole(d, 20.3), looks.BOLD)
+            v.row("more", ui.Box { w: .Hug, gap: 16.0, pad: ui.Insets { left: 0.0, right: 0.0, top: 1.1, bottom: 0.0 } }) { mut v =>
+                small(mut v, d, "address", d.veil(.Email, s.address), c.muted)
+                small(mut v, d, "counts", w.tv("insights.chart.counts", [("received", .Count(s.received.to_i64())), ("sent", .Count(s.sent.to_i64()))]), c.muted)
+                small(mut v, d, "last", last_day(d, s), c.muted, looks.REGULAR_TAB)
+                if s.automation is .Some(why) { if why.len() > 0 { small(mut v, d, "why", w.tv("insights.chart.automation", [("evidence", .Text(std.text.join(why, ", ")))]), c.muted) } }
+            }
+            if p.unsubscribe_target() is .Some(_) { controls.button(mut v, c, "unsub", w.t("unsubscribe.action"), controls.Button { kind: .Secondary, size: .Sm, icon: looks.ICON_MAIL_X }, .Unsubscribe) }
+        }
+        rule(mut v, "detail-under", c)
+        gap(mut v, "after-detail", 20.0)
+    }
+    sender_list(p, visible.view_of(), mut v, d)
+}
+fn bubble(p: Insights, n: Node, s: From, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let size = n.r * 2.0
+    let hit = std.num.max(24.0, size)
+    let chosen = p.sender == s.address
+    let fill = looks.paint(level_color(c, 4))
+    let name = d.veil(.Name, (s.name ?? s.address).clone())
+    if chosen {
+        let ring = v.style(ui.Style { corners: .Circle, border: looks.paint(c.ring), border_w: 2.0 })
+        placed(mut v, "ring-${s.address}", n.x - hit / 2.0 - 5.0, n.y - hit / 2.0 - 5.0) { mut v => v.rect("it", ui.Box { w: looks.pt(hit + 10.0), h: looks.pt(hit + 10.0), style: ring }) }
+    } else if p.hovered == s.address {
+        let ring = v.style(ui.Style { corners: .Circle, border: looks.paint(c.ink), border_w: 1.0 })
+        placed(mut v, "ring-${s.address}", n.x - n.r - 3.0, n.y - n.r - 3.0) { mut v => v.rect("it", ui.Box { w: looks.pt(size + 6.0), h: looks.pt(size + 6.0), style: ring }) }
+    }
+    placed(mut v, "node-${s.address}", n.x - hit / 2.0, n.y - hit / 2.0) { mut v =>
+        v.row("bubble", ui.Box { w: looks.pt(hit), h: looks.pt(hit), align: .Center, justify: .Center }) { mut v =>
+            v.on_click(.Sender(s.address.clone()))
+            v.describe_label(w.tv("insights.chart.senderLabel", [("name", .Text(name.clone())), ("address", .Text(d.veil(.Email, s.address))), ("count", .Count(s.count.to_i64())), ("date", .Text(last_day(d, s)))]))
+            if chosen { v.describe(ui.CHECKED, "") }
+            let here = p.hovered == s.address
+            let address = s.address.clone()
+            v.on_input_masked(ui.InputMask.of(.Move).with(.Leave).with(.Focus).with(.Blur)) { move e =>
+                match e.kind { .Move | .Focus => if here { .Pass } else { .Send(.Hover(address.clone())) }, .Leave | .Blur => if here { .Send(.Hover("")) } else { .Pass }, _ => .Pass }
+            }
+            let face = v.style(ui.Style { corners: .Circle, bg: fill })
+            v.row("fill", ui.Box { w: looks.pt(size), h: looks.pt(size), align: .Center, justify: .Center, style: face }) { mut v =>
+                if n.r >= 15.0 { small(mut v, d, "initials", initials(name), on_bubble(c), looks.SEMIBOLD) }
+            }
+        }
+    }
+}
+/// What the pointer or the keyboard is on, in a box beside it.
+fn about(s: From, n: Node, width: f32, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let x = std.num.max(8.0, std.num.min(n.x + n.r + 14.0, width - 288.0))
+    let y = if n.y - n.r - 110.0 >= 8.0 { n.y - n.r - 110.0 } else { n.y + n.r + 14.0 }
+    let face = v.style(ui.Style { pad: ui.Insets.xy(13.0, 11.0), radius: looks.CORNER, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.strong) })
+    placed(mut v, "about", x, y) { mut v =>
+        v.col("box", ui.Box { w: looks.pt(280.0), gap: 3.0, style: face }) { mut v =>
+            v.decorative()
+            controls.text_line(mut v, "name", d.veil(.Name, (s.name ?? s.address).clone()), c.ink, 14.0, whole(d, 20.3), looks.BOLD, .Fill)
+            small(mut v, d, "address", d.veil(.Email, s.address), c.muted, looks.REGULAR, .Fill)
+            small(mut v, d, "counts", w.tv("insights.chart.counts", [("received", .Count(s.received.to_i64())), ("sent", .Count(s.sent.to_i64()))]), c.muted)
+            small(mut v, d, "last", last_day(d, s), c.muted, looks.REGULAR_TAB)
+        }
+    }
+}
+/// The first two characters.
+fn initials(name: str) -> str {
+    let end = 0u64
+    let seen = 0u64
+    while end < name.len() && seen < 2 {
+        end += 1
+        while end < name.len() && name.byte(end) >= 0x80 && name.byte(end) < 0xc0 { end += 1 }
+        seen += 1
+    }
+    name[0..end].clone()
+}
+/// A child of a stack at `x`, `y`.
+fn placed<M>(mut v: ui.View<M>, key: str, x: f32, y: f32, body: |mut ui.View<M>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max(0.0, x), top: std.num.max(0.0, y), right: 0.0, bottom: 0.0 } }) { mut v => body(mut v) }
+}
+/// The white field of the charts.
+fn chart_field<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, value: str, send: |move str| -> M) {
+    let ink = looks.paint(c.ink)
+    let bg = looks.paint(c.input)
+    let style = v.style(ui.Style {
+        color: ink, hover_color: ink, pressed_color: ink, caret_ink: ink, bg, hover_bg: bg, pressed_bg: bg
+        radius: looks.CORNER_MENU_ITEM, border_w: 1.0, border: looks.paint(c.strong), pressed_border: looks.paint(c.accent), pad: ui.Insets.xy(11.0, 0.0)
+        font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 14.0, align: .Left }
+    })
+    v.field(key, "", value, ui.FieldSpec { w: .Fill, h: looks.pt(34.0), style }, send)
+    v.describe_label(name)
+}
+fn sender_h(d: frame.Desk) -> f32 { whole(d, 60.69) }
+fn sender_list(p: Insights, of: [From], mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let sort = if p.list_order == "count" { "insights.chart.sortCount" } else if p.list_order == "name" { "insights.chart.sortName" } else { "insights.chart.sortRecent" }
+    named_part(mut v, d, "listsort", w.t("insights.chart.sortSenders"), .Hug) { mut v => face_pick(mut v, c, "list", w.t("insights.chart.sortSenders"), w.t(sort), 12.0, whole(d, 33.4), { at => IMsg.ListOrder { at } }) }
+    gap(mut v, "under-sort", 20.0)
+    if of.len() == 0 { gap(mut v, "over-none", 12.0); line(mut v, "none", w.t("insights.chart.noSenders"), c.muted, 14.0); gap(mut v, "under-none", 32.0); return }
+    let order = sorted(of, p.list_order)
+    let high = std.num.min(420.0, order.len().to_f32() * sender_h(d) - 1.0)
+    v.col("senders", ui.Box { w: looks.pt(room(d) - 10.0), h: looks.pt(high) }) { mut v =>
+        v.describe_label(w.t("insights.chart.senderList"))
+        rows(mut v, "rows", order.len(), sender_h(d), p.rows_at, high, { dy => IMsg.ScrollRows(dy) }) { mut v, i =>
+            let s = of[order[i]]
+            let name = d.veil(.Name, (s.name ?? s.address).clone())
+            let on = p.sender == s.address
+            let style = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), radius: looks.CORNER_SMALL, bg: if on { looks.paint(c.tint) } else { .None }, hover_bg: looks.paint(if on { c.tint } else { c.hover }) })
+            v.row("row", ui.Box { w: .Fill, h: looks.pt(sender_h(d) - 1.0), gap: 16.0, style }) { mut v =>
+                v.on_click(.Sender(s.address.clone()))
+                v.describe_label(w.tv("insights.chart.senderLabel", [("name", .Text(name.clone())), ("address", .Text(d.veil(.Email, s.address))), ("count", .Count(s.count.to_i64())), ("date", .Text(last_day(d, s)))]))
+                if on { v.describe(ui.CHECKED, "") }
+                v.col("who", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(0.0, 10.0) }) { mut v =>
+                    controls.text_line(mut v, "name", name, c.ink, 14.0, whole(d, 20.3), looks.BOLD, .Fill)
+                    if s.name is .Some(_) { small(mut v, d, "address", d.veil(.Email, s.address), c.muted, looks.REGULAR, .Fill) }
+                }
+                v.col("stats", ui.Box { w: .Hug, gap: 2.0, align: .End, pad: ui.Insets.xy(0.0, 10.0) }) { mut v =>
+                    controls.text_line(mut v, "count", w.count(s.count.to_i64()), c.ink, 14.0, whole(d, 20.3), looks.BOLD_TAB)
+                    small(mut v, d, "last", last_day(d, s), c.muted, looks.REGULAR_TAB)
+                }
+            }
+            if i + 1 < order.len() { rule(mut v, "line", c) }
+        }
+    }
+}

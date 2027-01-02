@@ -1,0 +1,191 @@
+/// Time Capsule, with the connection lost at each step.
+namespace storage
+
+const SNAPS: str = "[{\"timestamp\":\"2027-01-04T10:00:12.605Z\",\"filename\":\"one.json\",\"size_bytes\":14282,\"total_emails\":3,\"mailbox_count\":2}]"
+const SNAP: str = "{\"account_email\":\"ana@example.com\",\"timestamp\":\"2027-01-04T10:00:12.605Z\",\"mailboxes\":{\"Work\":{\"total_emails\":1,\"emails\":[{\"uid\":9}]},\"INBOX.Sent\":{\"total_emails\":0,\"emails\":[]},\"INBOX\":{\"total_emails\":2,\"emails\":[{\"uid\":1},{\"uid\":2}]}}}"
+fn caps_open(mut s: State, mut d: frame.Desk) {
+    s.hear(.Said(.PageShown { page: "time-capsule", spot: "" }), mut d)
+    ok(mut s, mut d, tag_of(d, client.Method.SNAPSHOT_LIST), SNAPS)
+}
+fn caps_in(mut s: State, mut d: frame.Desk) {
+    caps_open(mut s, mut d)
+    s.on(.Caps(.Open { file: "one.json" }), mut d)
+    ok(mut s, mut d, tag_of(d, client.Method.SNAPSHOT_LOAD), SNAP)
+}
+
+test "a snapshot without an answer is said, and the list tells whether it is there" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            caps_open(mut s, mut d)
+            s.on(.Caps(.Take), mut d)
+            s.on(.Caps(.Take), mut d)
+            assert sent(d, client.Method.SNAPSHOT_CREATE_FROM_MAILDIR).len() == 1
+            bad(mut s, mut d, "caps.take", dropped(k))
+            assert s.caps.error != "" && s.caps.error.starts_with(UNKNOWN) == (k > 0) && s.caps.taking == ""
+            let why = s.caps.error.clone()
+            ok(mut s, mut d, tag_of(d, client.Method.SNAPSHOT_LIST), SNAPS)
+            assert s.caps.list.len() == 1 && s.caps.error == why
+        }
+    }
+}
+test "a snapshot goes only at the second press, and a lost answer asks what is left" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            caps_open(mut s, mut d)
+            s.on(.Caps(.Delete { file: "one.json" }), mut d)
+            assert sent(d, client.Method.SNAPSHOT_DELETE).is_empty()
+            s.on(.Caps(.AskDelete { file: "one.json" }), mut d)
+            s.on(.Caps(.Keep), mut d)
+            s.on(.Caps(.Delete { file: "one.json" }), mut d)
+            assert sent(d, client.Method.SNAPSHOT_DELETE).is_empty()
+            s.on(.Caps(.AskDelete { file: "one.json" }), mut d)
+            s.on(.Caps(.Delete { file: "one.json" }), mut d)
+            s.on(.Caps(.Delete { file: "one.json" }), mut d)
+            assert sent(d, client.Method.SNAPSHOT_DELETE).len() == 1
+            bad(mut s, mut d, "caps.delete.a1", dropped(k))
+            assert s.caps.error != "" && s.caps.error.starts_with(UNKNOWN) == (k > 0) && s.caps.asking == "" && s.caps.deleting == ""
+            assert sent(d, client.Method.SNAPSHOT_LIST).len() == 1 && s.caps.list.len() == 1
+        }
+    }
+}
+test "an answer about another account or folder is not taken" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Said(.PageShown { page: "time-capsule", spot: "" }), mut d)
+        let old = tag_of(d, client.Method.SNAPSHOT_LIST)
+        s.on(.Caps(.Account { id: "b2" }), mut d)
+        ok(mut s, mut d, old, SNAPS)
+        assert s.caps.account == "b2" && s.caps.list.is_empty() && s.caps.loading
+        bad(mut s, mut d, "caps.delete.a1", dropped(1))
+        assert s.caps.error == "" && d.orders.is_empty()
+    }
+}
+test "a snapshot shows its folders in order, and its mails from their own files" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        caps_in(mut s, mut d)
+        assert s.caps.boxes.len() == 3 && s.caps.boxes[0].name == "INBOX" && s.caps.boxes[1].name == "Sent" && s.caps.boxes[2].name == "Work" && s.caps.box == "INBOX"
+        let old = tag_of(d, client.Method.MAILDIR_READ_LIGHT_BATCH)
+        assert sent(d, client.Method.MAILDIR_READ_LIGHT_BATCH)[0].contains("[1,2]")
+        s.on(.Caps(.Folder { name: "Sent" }), mut d)
+        assert s.caps.raw() == "INBOX.Sent"
+        ok(mut s, mut d, old, "[{\"uid\":1,\"subject\":\"Late\"}]")
+        assert s.caps.got.len() == 0
+        s.on(.Caps(.Folder { name: "INBOX" }), mut d)
+        // The list stays when its mails can't be read.
+        bad(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ_LIGHT_BATCH), dropped(1))
+        assert s.caps.mails.len() == 2 && s.caps.error == ""
+    }
+}
+test "a mail that is gone or can't be read is said, and nothing but reading is asked for" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        caps_in(mut s, mut d)
+        s.on(.Caps(.Mail { uid: 2 }), mut d)
+        ok(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ), "null")
+        assert s.caps.error == d.words.t("timeCapsule.emailNotFoundLocalStorage") && s.caps.mail.is_null()
+        s.on(.Caps(.Mail { uid: 2 }), mut d)
+        bad(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ), dropped(1))
+        bad(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ_LIGHT), dropped(1))
+        assert s.caps.error.starts_with("Could not load email") && s.caps.mail.is_null()
+    }
+}
+test "an attachment is saved where the person said, under a plain name, and looked at again" {
+    provide { std.sys.Host } {
+        for right in [true, false] {
+            let d = desk_for_test()?
+            let s = State {}
+            caps_in(mut s, mut d)
+            s.on(.Caps(.Mail { uid: 2 }), mut d)
+            ok(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ), "{\"uid\":2,\"subject\":\"Hi\",\"attachments\":[{\"filename\":\"../../evil.txt\",\"size\":2}]}")
+            s.on(.Caps(.Save { at: 0 }), mut d)
+            let name = ""
+            for o in d.orders { if o is .PickSave { name: n, .. } { name = n.clone() } }
+            assert name != "" && !name.contains("/") && !name.starts_with(".")
+            s.hear(.Files { tag: "caps.save", paths: ["/x/evil.txt"] }, mut d)
+            ok(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ_ATTACHMENT), "\"aGk=\"")
+            let wrote = 0u64
+            for o in d.orders { if o is .WriteFile { path, .. } { if path == "/x/evil.txt" { wrote += 1 } } }
+            assert wrote == 1
+            s.hear(.File { tag: "caps.wrote", bytes: if right { .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("hi"))) } else { .None } }, mut d)
+            assert s.caps.note == d.words.t(if right { "common.saved" } else { "email.attachments.failedSave" }) && s.caps.path == ""
+        }
+    }
+}
+test "a mail's page becomes words, and nothing of it is kept but those" {
+    assert page_words("<html><head><title>x</title></head><body><style>p{}</style><p>Hello&nbsp;<b>you</b></p><script>alert(1)</script><p>Two &lt;3</p><!-- no --></body>") == "Hello you\nTwo <3"
+}
+test "a mail of the past shows its page once it stands, goes with the mail, and can't run or load anything" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        caps_in(mut s, mut d)
+        s.on(.Caps(.Mail { uid: 2 }), mut d)
+        ok(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ), "{\"uid\":2,\"html\":\"<p>Hi</p>\"}")
+        let (page, opened) = ("", 0u64)
+        for o in d.orders { if o is .Web(w) { match w { .Load { html, .. } => page = html.clone(), .Open { .. } => opened += 1, _ => {} } } }
+        assert opened == 1 && page.contains("<p>Hi</p>") && page.contains("default-src 'none'") && !page.contains("script-src") && !s.caps.page_up
+        s.hear(.Web { slot: caps_slot(), text: "{\"kind\":\"loaded\"}" }, mut d)
+        assert s.caps.page_up
+        d.orders = []
+        s.hear(.Web { slot: caps_slot(), text: "{\"kind\":\"link\",\"url\":\"https://example.com\",\"click\":false}" }, mut d)
+        assert d.orders.is_empty()
+        s.hear(.Said(.PageShown { page: "storage", spot: "" }), mut d)
+        let shut = 0u64
+        for o in d.orders { if o is .Web(.Close { .. }) { shut += 1 } }
+        assert shut == 1 && !s.caps.page_up && s.caps.page_of == ""
+    }
+}
+/// The pages a web view was given since the last look.
+priv fn loaded(mut d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in d.take() { if o is .Web(.Load { html, .. }) { out.push(html.clone()) } }
+    out
+}
+test "a picture or a PDF among the attachments is looked at in place of the mail, and the mail comes back" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        caps_in(mut s, mut d)
+        s.on(.Caps(.Mail { uid: 2 }), mut d)
+        ok(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ), "{\"uid\":2,\"html\":\"<p>Hi</p>\",\"attachments\":[{\"filename\":\"a.zip\",\"size\":2},{\"filename\":\"a.png\",\"contentType\":\"image/png\",\"size\":2,\"_originalIndex\":4},{\"filename\":\"b.PDF\",\"size\":2}]}")
+        let _ = d.take()
+        // A kind that can't be shown asks nothing.
+        s.on(.Caps(.Look { at: 0 }), mut d)
+        assert sent(d, client.Method.MAILDIR_READ_ATTACHMENT).is_empty()
+        s.on(.Caps(.Look { at: 1 }), mut d)
+        let asked = sent(d, client.Method.MAILDIR_READ_ATTACHMENT)
+        assert asked.len() == 1 && asked[0].contains("\"attachmentIndex\":4")
+        ok(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ_ATTACHMENT), "\"aG\\nk=\"")
+        let pages = loaded(mut d)
+        assert pages.len() == 1 && pages[0].contains("src=\"data:image/png;base64,aGk=\"") && pages[0].contains("default-src 'none'")
+        s.on(.Caps(.LookShut), mut d)
+        let back = loaded(mut d)
+        assert back.len() == 1 && back[0].contains("<p>Hi</p>")
+        s.on(.Caps(.Look { at: 2 }), mut d)
+        // Without an answer the mail stays, and it is said.
+        bad(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ_ATTACHMENT), dropped(1))
+        assert s.caps.note == d.words.t("email.attachments.failedPreview") && loaded(mut d).is_empty()
+        // Back leaves what is looked at first, then the mail.
+        s.on(.Caps(.Look { at: 2 }), mut d)
+        ok(mut s, mut d, tag_of(d, client.Method.MAILDIR_READ_ATTACHMENT), "\"aGk=\"")
+        assert loaded(mut d)[0].contains("application/pdf")
+        s.on(.Caps(.Back), mut d)
+        assert !s.caps.mail.is_null() && s.caps.look.is_none()
+        // An answer that comes after the mail was left shows nothing.
+        s.on(.Caps(.Look { at: 1 }), mut d)
+        let late = tag_of(d, client.Method.MAILDIR_READ_ATTACHMENT)
+        s.on(.Caps(.Back), mut d)
+        s.on(.Caps(.Back), mut d)
+        let _ = d.take()
+        ok(mut s, mut d, late, "\"aGk=\"")
+        assert loaded(mut d).is_empty()
+    }
+}

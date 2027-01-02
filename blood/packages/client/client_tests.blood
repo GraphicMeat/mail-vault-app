@@ -1,0 +1,344 @@
+namespace client
+
+const PING: Method = Method.PING
+
+/// Waits for news until `enough`, 3 seconds at most.
+fn gather(c: Client, mut all: News, enough: News -> bool) needs { std.sys.Net, std.sys.Clock } {
+    for _ in 0..3000 {
+        let more = c.news()
+        for a in move more.answers { all.answers.push(move a) }
+        for e in move more.events { all.events.push(move e) }
+        if enough(all) { return }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+}
+fn nothing() -> News { News { answers: [], events: [] } }
+fn n_of(a: Answer) -> u64 { if a.result is .Ok(text) { std.json.Cursor.new(std.bytes.of_str(text)).u64_or("n", 999999) ?? 999999 } else { 999999 } }
+
+test "every method and event of the daemon's two lists is here" {
+    // The counts in src-daemon/methods.json and events.json ("daemon") on 2027-01-01. They change only with names.py.
+    assert METHOD_COUNT == 484 && METHODS.len() == 484 && EVENT_COUNT == 56 && TOPICS.len() == 56
+    let (free, reading): (u64, u64) = (0, 0)
+    for i in 0..METHODS.len() {
+        let m = Method { n: i.to_u16() }
+        assert Method.find(m.name()) == .Some(m)
+        if m.limit() is .None { free += 1 }
+        if m.reads() { reading += 1 }
+    }
+    assert free == 309 && reading == 90
+    for (name, topic) in TOPICS { assert Topic.find(name) == .Some(topic) && topic.name() == name }
+    assert Method.ACCOUNTS_ADD.limit() == .Some(305) && Method.ABD_START.limit() is .None
+    assert Method.BACKUP_CANCEL.name() == "backup.cancel" && Method.BACKUP_CANCEL_FLAT.name() == "backup_cancel"
+    assert Method.find("accounts.lst") is .None
+}
+
+test "the waits and the build rule are today's" {
+    let waits: Vec<u64> = []
+    let before: Option<u64> = .None
+    for _ in 0..7 { let w = next_wait(before); waits.push(w); before = .Some(w) }
+    assert waits == [250, 500, 1000, 2000, 4000, 5000, 5000]
+    assert check_build("a", "a", false) == .Same && check_build("a", "b", false) == .Restart && check_build("a", "b", true) == .Accept && check_build("a", "", false) == .Restart
+}
+
+test "params can't smuggle in a second line" {
+    assert one_line("{\"a\":\n1}") == .Some("{\"a\": 1}")
+    assert one_line("{}\n{\"method\":\"settings.patch\"}") is .None && one_line("{}}") is .None && one_line("") is .None
+}
+
+/// A client and a made-up daemon in a folder of their own, for the length of `body`.
+@inline
+fn with_daemon(options: Options, body: (Client, Fake) -> () from { body })
+    needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock, std.tasks.Tasks, std.test.Asserts }
+{
+    let dir = std.r#test.TempDir.new_in("/tmp", "mvc") catch { _ => { assert false; return } }
+    defer std.r#test.TempDir.close(move dir) ?? ()
+    let f = Fake.new(dir.path(), "t0k")
+    defer f.free()
+    let c = open(dir.path(), options) catch { _ => { assert false; return } }
+    defer release(move c)
+    scope {
+        let s = fork { f.serve() }
+        wait_for_socket(dir.path())
+        let w = fork { c.work() }
+        body(c, f)
+        c.close()
+        w.join_ok()
+        s.cancel()
+    }
+}
+fn event_line(name: str, payload: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{\"name\":\"$name\",\"payload\":$payload}}\n" }
+fn wait_for_socket(home: str) needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..1000 {
+        if std.sys.Fs.exists(std.path.join(home, ".mailvault/mv.sock")) ?? false { break }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+}
+
+test "a call is answered whole however its line arrives, and the daemon's errors come as they are" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        with_daemon(Options {}) { c, _f =>
+            assert (c.ask(PING, "{\"n\":4}") ?? "") == "{\"n\":4}"
+            assert (c.ask(PING, "{\"do\":\"drip\",\"n\":5}") ?? "") == "{\"n\":5}"
+            // An answer to some other call on the same connection is dropped.
+            assert (c.ask(PING, "{\"do\":\"joined\",\"n\":6}") ?? "") == "{\"n\":6}"
+            assert (try c.ask(PING, "{\"do\":\"no\"}")) is .Err(.Refused { code, message }) && code == -32603 && message == "errors.keychainBusy"
+            assert (try c.ask(PING, "{\"do\":\"noise\"}")) is .Err(.Unreadable)
+            assert (try c.ask(PING, "{oops")) is .Err(.Unreadable)
+            assert (try c.ask(Method.DAEMON_STATUS, "{}")) is .Err(.Outdated)
+            assert (c.ask(PING, "{\"do\":\"big\",\"n\":5000000}") ?? "").len() == 5000002
+        }
+    }
+}
+
+test "a hundred calls at once, answered out of order, each get their own answer" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        with_daemon(Options {}) { c, f =>
+            let tickets: Vec<u64> = []
+            for i in 0..100 { tickets.push(c.call(PING, "{\"do\":\"late\",\"n\":${100 - i}}")) }
+            let all = nothing()
+            gather(c, mut all, { seen => seen.answers.len() >= 100 })
+            assert all.answers.len() == 100
+            let swapped = false
+            for at in 0..all.answers.len() {
+                let a = all.answers[at]
+                let asked = tickets.find_index({ t => t == a.ticket }) ?? 1000
+                assert n_of(a) == 100 - asked
+                if at > 0 && a.ticket < all.answers[at - 1].ticket { swapped = true }
+            }
+            assert swapped && f.pings("late") == 100
+            // At most 64 for the calls and one for the events.
+            assert f.taken.load(.SeqCst) <= 65
+        }
+    }
+}
+
+test "a call that never ends holds up no other, and connections are used again" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        with_daemon(Options {}) { c, f =>
+            let _ = c.call(PING, "{\"do\":\"never\"}")
+            for i in 0..50 { assert (c.ask(PING, "{\"n\":$i}") ?? "") == "{\"n\":$i}" }
+            assert f.taken.load(.SeqCst) == 3
+        }
+    }
+}
+
+test "a connection lost in the middle of an answer is one clear Lost, and the call isn't sent again" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        with_daemon(Options {}) { c, f =>
+            assert (try c.ask(PING, "{\"do\":\"half\"}")) is .Err(.Lost)
+            assert (c.ask(PING, "{\"n\":1}") ?? "") == "{\"n\":1}"
+            std.sys.Clock.sleep(std.time.millis(50))
+            assert f.pings("half") == 1
+        }
+    }
+}
+
+test "a restarted daemon with a new token, in another place, is found by itself" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // macOS allows a socket's path 103 bytes, and the third one below is long: std's own temporary names are too.
+        let home = "/tmp/mv${std.perf.now_ns() % 1_000_000}"
+        std.sys.Fs.create_dir_mode(home, 0o700)?
+        defer std.sys.Fs.remove_tree(home) ?? ()
+        let c = open(home)?
+        defer release(move c)
+        let first = Fake.new(home, "one")
+        defer first.free()
+        let second = Fake.new(home, "two")
+        defer second.free()
+        let third = Fake.new(std.path.join(home, "Library/Containers/com.mailvault.app/Data"), "three")
+        defer third.free()
+        scope {
+            let w = fork { c.work() }
+            // Nothing there yet: told once, and calls fail without having been sent.
+            let all = nothing()
+            gather(c, mut all, { seen => seen.events.len() >= 1 })
+            assert all.events.len() == 1 && all.events[0] is .Gone { why } && why == .NotRunning
+            assert (try c.ask(PING, "{}")) is .Err(.Unavailable { why }) && why == .NotRunning
+            scope {
+                let s = fork { first.serve() }
+                all = nothing()
+                gather(c, mut all, { seen => seen.events.len() >= 1 })
+                assert all.events[0] is .Connected { build, version, pid } && build == "abc" && version == "1.2.3" && pid == 7
+                let _ = c.call(PING, "{\"do\":\"never\"}")
+                for _ in 0..500 { if first.pings("never") == 1 { break }; std.sys.Clock.sleep(std.time.millis(1)) }
+                s.cancel()
+            }
+            all = nothing()
+            gather(c, mut all, { seen => seen.answers.len() >= 1 && seen.events.len() >= 1 })
+            assert all.answers.len() == 1 && all.answers[0].result is .Err(.Lost)
+            assert all.events.len() == 1 && all.events[0] is .Gone { why } && why == .Closed
+            scope {
+                let s = fork { second.serve() }
+                all = nothing()
+                gather(c, mut all, { seen => seen.events.len() >= 1 })
+                assert all.events[0] is .Connected { .. }
+                assert (c.ask(PING, "{\"n\":2}") ?? "") == "{\"n\":2}"
+                s.cancel()
+            }
+            std.sys.Fs.remove(std.path.join(home, ".mailvault/mv.sock")) ?? ()
+            scope {
+                let s = fork { third.serve() }
+                all = nothing()
+                gather(c, mut all, { seen => seen.events.len() >= 2 })
+                assert all.events[1] is .Connected { .. }
+                assert (c.ask(PING, "{\"n\":3}") ?? "") == "{\"n\":3}"
+                s.cancel()
+            }
+            assert first.pings("never") == 1 && second.pings("never") == 0 && third.pings("never") == 0
+            c.close()
+            w.join_ok()
+        }
+    }
+}
+
+test "a token that stays wrong: a call tries twice, the event stream waits longer each time" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "mvc")?
+        defer std.r#test.TempDir.close(move dir) ?? ()
+        let f = Fake.new(dir.path(), "right")
+        defer f.free()
+        let c = open(dir.path())?
+        defer release(move c)
+        scope {
+            let s = fork { f.serve() }
+            wait_for_socket(dir.path())
+            std.sys.write_text(std.path.join(dir.path(), ".mailvault/mv.token"), "wrong") ?? ()
+            let w = fork { c.work() }
+            // Tries at 0, 250, 750 and 1750 ms.
+            std.sys.Clock.sleep(std.time.millis(1500))
+            assert f.taken.load(.SeqCst) == 3
+            assert (try c.ask(PING, "{}")) is .Err(.Unavailable { why }) && why == .Refused
+            assert f.taken.load(.SeqCst) == 5 && f.pings("") == 0
+            c.close(); w.join_ok(); s.cancel()
+        }
+    }
+}
+
+test "a call without an answer ends at its own time limit, and what comes later is dropped" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        with_daemon(Options {}) { c, f =>
+            let m = Method.RENDER_CLOSE
+            assert m.limit() == .Some(3)
+            let began = std.sys.Clock.now()
+            let late = c.call(m, "{\"do\":\"late\",\"n\":3300}")
+            let all = nothing()
+            for _ in 0..2 { gather(c, mut all, { seen => seen.answers.len() >= 1 }) }
+            let took = (std.sys.Clock.now() - began) / 1_000_000
+            assert all.answers.len() == 1 && all.answers[0].ticket == late && all.answers[0].result is .Err(.TimedOut { secs }) && secs == 3
+            assert took >= 3000 && took < 3200
+            std.sys.Clock.sleep(std.time.millis(500))
+            assert c.news().answers.is_empty() && f.pings("late") == 1
+        }
+    }
+}
+
+test "a cancelled call gives no answer, not even one already waiting to be read" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        with_daemon(Options {}) { c, _f =>
+            let out = c.call(PING, "{\"do\":\"late\",\"n\":40}")
+            let done = c.call(PING, "{\"n\":1}")
+            std.sys.Clock.sleep(std.time.millis(20))
+            c.cancel(out)
+            c.cancel(done)
+            std.sys.Clock.sleep(std.time.millis(60))
+            assert c.news().answers.is_empty()
+            assert c.cancelled.with { mut list => list.is_empty() }
+            assert (c.ask(PING, "{\"n\":2}") ?? "") == "{\"n\":2}"
+        }
+    }
+}
+
+test "events arrive with their name and payload, split, joined, unknown or too many" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        with_daemon(Options {}) { c, f =>
+            let all = nothing()
+            gather(c, mut all, { seen => seen.events.len() >= 1 })
+            let two = "${event_line("settings-changed", "{\"version\":3}")}${event_line("made-up", "{}")}${event_line("daemon-events-lagged", "{\"missed\":7}")}"
+            let _ = f.send.try_send(two[0..90].clone())
+            std.sys.Clock.sleep(std.time.millis(20))
+            let _ = f.send.try_send(two[90..two.len()].clone())
+            all = nothing()
+            gather(c, mut all, { seen => seen.events.len() >= 2 })
+            assert all.events.len() == 2
+            assert all.events[0] is .Heard { topic, payload } && topic == .SettingsChanged && payload == "{\"version\":3}"
+            assert all.events[1] is .Lagged { missed } && missed == 7
+            // Nobody reads: the newest 1024 stay, and the rest are counted.
+            for i in 0..1500 { let _ = f.send.try_send(event_line("notify", "$i")) }
+            std.sys.Clock.sleep(std.time.millis(400))
+            let late = c.news().events
+            assert late.len() == 1025 && late[0] is .Lagged { missed } && missed == 476
+            assert late[1] is .Heard { payload, .. } && payload == "476"
+            assert late[1024] is .Heard { payload, .. } && payload == "1499"
+            // The stream ends and comes back.
+            let _ = f.send.try_send("hang up")
+            all = nothing()
+            gather(c, mut all, { seen => seen.events.len() >= 2 })
+            assert all.events[0] is .Gone { .. } && all.events[1] is .Connected { .. }
+        }
+    }
+}
+
+test "read_only lets reading calls through and nothing else" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        with_daemon(Options { read_only: true }) { c, f =>
+            assert (c.ask(PING, "{\"n\":1}") ?? "") == "{\"n\":1}"
+            for i in 0..METHODS.len() {
+                let m = Method { n: i.to_u16() }
+                if !harmless(m, "{\"do\":\"written\"}") { assert (try c.ask(m, "{\"do\":\"written\"}")) is .Err(.NotAllowed) }
+            }
+            assert f.pings("written") == 0
+        }
+    }
+    for m in [Method.SETTINGS_PATCH, Method.DAEMON_SHUTDOWN, Method.VAULT_UID_SETS, Method.MAILDIR_READ_LIGHT, Method.COMPOSE_SEND, Method.ACCOUNTS_GET] { assert !m.reads() }
+}
+
+test "a reading call is refused when its params would change or sign in to something" {
+    assert harmless(Method.VIEWS_EVALUATE, "{\"accounts\":[{\"id\":\"a\"}]}")
+    assert !harmless(Method.VIEWS_EVALUATE, "{\"account\":{\"id\":\"a\"}}") && harmless(Method.VIEWS_EVALUATE, "{\"account\":null}")
+    for key in ["account", "accountJson", "sourceAccount", "destAccount"] { assert !harmless(Method.VIEWS_EVALUATE, "{\"$key\":{\"id\":\"a\"}}") }
+    assert harmless(Method.MAIL_SEARCH_START, "{\"location\":\"local\",\"targets\":[{\"account\":null}]}")
+    assert !harmless(Method.MAIL_SEARCH_START, "{\"location\":\"local\",\"targets\":[{\"account\":{\"id\":\"a\"}}]}")
+    assert !harmless(Method.MAIL_SEARCH_START, "{\"location\":\"all\"}") && !harmless(Method.MAIL_SEARCH_START, "{}")
+    assert harmless(Method.DRAFTS_LIST, "{}") && !harmless(Method.DRAFTS_LIST, "{\"includeContent\":true}")
+    assert harmless(Method.BULK_STATUS, "{}") && !harmless(Method.BULK_STATUS, "{\"fenceUnstarted\":true}")
+    assert !harmless(Method.DRAFTS_SAVE, "{}") && !harmless(Method.PING, "not json")
+}
+
+test "the bell wakes a loop that waits on it, and closing leaves nobody waiting" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        with_daemon(Options {}) { c, _f =>
+            let all = nothing()
+            gather(c, mut all, { seen => seen.events.len() >= 1 })
+            let p = std.sys.Poll.open() catch { _ => return }
+            defer { std.sys.Poll.close(mut p) ?? () }
+            std.sys.Poll.register(mut p, c.bell(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) ?? ()
+            let ready: Vec<std.sys.PollEvent> = []
+            assert (std.sys.Poll.wait(mut p, mut ready, .Some(20_000_000)) ?? 9) == 0
+            let _ = c.call(PING, "{}")
+            assert (std.sys.Poll.wait(mut p, mut ready, .Some(1_000_000_000)) ?? 9) == 1
+            assert c.news().answers.len() == 1
+            assert (std.sys.Poll.wait(mut p, mut ready, .Some(20_000_000)) ?? 9) == 0
+            let _ = c.call(PING, "{\"do\":\"never\"}")
+            std.sys.Clock.sleep(std.time.millis(30))
+            c.close()
+            all = nothing()
+            gather(c, mut all, { seen => seen.answers.len() >= 1 })
+            assert all.answers[0].result is .Err(.Lost)
+            std.sys.Clock.sleep(std.time.millis(30))
+            assert (try c.ask(PING, "{}")) is .Err(.Unavailable { .. })
+        }
+    }
+}
+
+test "a folder that can't be looked into is no access, not a program that isn't open" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let home = "/tmp/mv${std.perf.now_ns() % 1_000_000}"
+        std.sys.Fs.create_dir_mode(home, 0o700)?
+        defer std.sys.Fs.remove_tree(home) ?? ()
+        // A link to itself fails for everybody, a folder without permissions not for root.
+        std.sys.Fs.symlink(".mailvault", "$home/.mailvault")?
+        let why: Option<Why> = .None
+        try { let _ = places(home)? } catch { w => why = .Some(w) }
+        assert why == .Some(.NoAccess)
+    }
+}

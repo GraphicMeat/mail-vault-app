@@ -1,0 +1,177 @@
+/// Settings > Templates: the texts that compose puts in. Ported from settings/views/TemplatesView.jsx.
+namespace compose
+
+@derive(Eq, Show)
+pub enum PageDo {
+    /// `to`: the field for its name, which takes the keyboard.
+    Add { to: ui.Id }, Edit { at: u64, to: ui.Id }, Remove { at: u64 }
+    Name { text: str }
+    /// The body, one field for each of its lines.
+    Line { at: u64, text: str }
+    /// `to` is the field that gets the keyboard: where the page lies is the business of the settings.
+    Split { at: u64, to: ui.Id }, Join { at: u64, to: ui.Id }, Go { at: u64, to: ui.Id }, Field { name: str, to: ui.Id }
+    Cancel, Save
+}
+pub struct Sheet {
+    pub open: bool = false
+    /// The template that is changed, by its id or, if it has none, by itself. None: a new one.
+    pub of: Option<Template> = .None
+    pub name: str = ""
+    pub lines: Vec<str> = [""]
+    /// The line the keyboard was in.
+    pub at: u64 = 0
+    nth: u64 = 0
+}
+fn lines_of(text: str) -> Vec<str> { [std.text.trim_end(l).clone() for l in std.text.split(text, "\n")] }
+fn Sheet.body(s: Sheet) -> str { let out = ""; for i in 0..s.lines.len() { if i > 0 { out.push("\n") }; out.push(s.lines[i]) }; out }
+
+/// The list as JSON with one entry changed: `with` in its place, or gone.
+fn list_with(d: frame.Desk, at_n: u64, with: str) -> std.json.Value {
+    let list = d.pref("emailTemplates")
+    let out = ""
+    for i in 0..(if list.len() > at_n { list.len() } else { at_n + 1 }) {
+        let one = if i == at_n { with.clone() } else if i < list.len() { (list.at(i) ?? .Null).encode() } else { "" }
+        if one != "" { if out != "" { out.push(",") }; out.push(one) }
+    }
+    std.json.Value.parse("[$out]") ?? .Null
+}
+fn add_template(name: str, body: str, id: str, mut d: frame.Desk) {
+    let made = utc_minute(now_ms(d))
+    d.set(.Compose, "emailTemplates", list_with(d, d.pref("emailTemplates").len(), "{\"id\":${std.json.encode(id)}${field("name", name)}${field("body", body)}${field("createdAt", "$made:00.000Z")}}"))
+}
+
+fn Sheet.shut(mut s: Sheet) { s.open = false; s.of = .None; s.name = ""; s.lines = [""]; s.at = 0 }
+fn Sheet.on(mut s: Sheet, move what: PageDo, mut d: frame.Desk) {
+    match move what {
+        .Add { to } => { s.shut(); s.open = true; d.orders.push(.Focus(to)) }
+        .Edit { at, to } => {
+            let all = templates(d)
+            if at < all.len() { s.open = true; s.of = .Some(all[at].clone()); s.name = all[at].name.clone(); s.lines = lines_of(all[at].body); s.at = s.lines.len() - 1; d.orders.push(.Focus(to)) }
+        }
+        .Remove { at } => if at < templates(d).len() { d.set(.Compose, "emailTemplates", list_with(d, at, "")) }
+        .Name { text } => s.name = move text
+        .Line { at, text } => if at < s.lines.len() {
+            s.at = at
+            if !std.text.contains(text, "\n") { s.lines[at] = move text; return }
+            let more = lines_of(text)
+            s.lines[at] = more[0].clone()
+            for i in 1..more.len() { s.lines.insert(at + i, more[i].clone()) catch { _ => return } }
+        }
+        .Split { at, to } => if at < s.lines.len() { s.lines.insert(at + 1, "") catch { _ => return }; s.at = at + 1; d.orders.push(.Focus(to)) }
+        .Join { at, to } => if at > 0 && at < s.lines.len() && s.lines[at] == "" { let _ = s.lines.remove(at) catch { _ => return }; s.at = at - 1; d.orders.push(.Focus(to)) }
+        .Go { at, to } => if at < s.lines.len() { s.at = at; d.orders.push(.Focus(to)) }
+        .Field { name, to } => if s.at < s.lines.len() { s.lines[s.at].push("{$name}"); d.orders.push(.Focus(to)) }
+        .Cancel => s.shut()
+        .Save => {
+            let (name, body) = (trim(s.name), trim(s.body()))
+            if name == "" || body == "" { return }
+            s.nth += 1
+            let .Some(of) = s.of else { add_template(name, body, new_id(d.now.at, s.nth, "template"), mut d); s.shut(); return }
+            // The list may have changed meanwhile: it is found again, and one that is gone is not made anew.
+            let all = templates(d)
+            for i in 0..all.len() {
+                if if of.id != "" { all[i].id == of.id } else { all[i] == of } {
+                    let old = d.pref("emailTemplates").at(i) ?? .Null
+                    d.set(.Compose, "emailTemplates", list_with(d, i, with_key(with_key(old, "name", .Str(name.clone())), "body", .Str(body.clone())).encode()))
+                    break
+                }
+            }
+            s.shut()
+        }
+    }
+}
+
+fn Sheet.draw(s: Sheet, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let all = templates(d)
+    let card = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(21.0) })
+    v.col("templates", ui.Box { gap: 16.0, style: card }) { mut v =>
+        v.row("heading", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_FILE_TEXT, 18.0, c.accent)
+            controls.group_heading(mut v, c, "label", d.words.t("settings.templates.emailTemplates"))
+        }
+        v.col("body", ui.Box {}) { mut v =>
+        controls.text_block(mut v, "about", d.words.t("settings.templates.createReusableTemplatesCommonEmails"), c.muted, 14.0, 20.0, looks.REGULAR)
+        v.spacer("under about", .Fill, looks.pt(16.0))
+        v.col("all", ui.Box { gap: 12.0 }) { mut v =>
+            let name = v.scope_id().child("form").child("name").child("box").child("it")
+            for i in 0..all.len() {
+                let t = all[i]
+                let style = v.style(ui.Style { bg: looks.paint(c.bg), radius: looks.CORNER, pad: ui.Insets.all(12.0) })
+                v.row_at("one", i, ui.Box { gap: 4.0, align: .Center, style }) { mut v =>
+                    let side = padded(mut v, 0.0, 0.0, 8.0, 0.0)
+                    v.col("words", ui.Box { w: .Fill, style: side }) { mut v =>
+                        controls.text_line(mut v, "name", t.name, c.ink, 14.0, 20.0, looks.MEDIUM, .Fill)
+                        controls.text_line(mut v, "body", std.text.replace(short(t.body, 50), "\n", " "), c.muted, 12.0, 16.0, looks.REGULAR, .Fill)
+                    }
+                    icon_tap(mut v, d, "edit", looks.ICON_PEN_TOOL, "${d.words.t("settings.templates.editTemplate")}: ${t.name}", d.words.t("settings.templates.editTemplate"), 26.0, 14.0, false, .Page(.Edit { at: i, to: name }))
+                    icon_tap(mut v, d, "remove", looks.ICON_TRASH_2, "${d.words.t("settings.templates.deleteTemplate")}: ${t.name}", d.words.t("settings.templates.deleteTemplate"), 26.0, 14.0, false, .Page(.Remove { at: i }))
+                }
+            }
+            if all.len() == 0 && !s.open {
+                let box = padded(mut v, 0.0, 12.0, 0.0, 12.0)
+                v.row("none", ui.Box { justify: .Center, style: box }) { mut v => controls.text_line(mut v, "text", d.words.t("settings.templates.noTemplatesYetCreateOne"), c.muted, 14.0, 20.0, looks.REGULAR) }
+            }
+            if s.open { s.form(mut v, d) } else {
+                tap(mut v, c, "add", d.words.t("settings.templates.addTemplate"), Plate { hover: .Some(c.bg), edge: .Some(c.line), x: 12.0, w: .Fill, h: looks.pt(38.0), gap: 8.0, justify: .Center }, .Page(.Add { to: name })) { mut v =>
+                    looks.icon(mut v, "icon", looks.ICON_PLUS, 14.0, c.accent)
+                    controls.text_line(mut v, "label", d.words.t("settings.templates.addTemplate"), c.accent, 14.0, 20.0, looks.REGULAR)
+                }
+            }
+        }
+    }
+    }
+}
+fn short(t: str, most: u64) -> str {
+    let (n, i) = (0u64, 0u64)
+    while i < t.len() { if n == most { return "${t[0..i]}..." }; i += std.text.decode_char(t, i).len; n += 1 }
+    t.clone()
+}
+fn Sheet.form(s: Sheet, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let style = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: ui.Insets.all(17.0) })
+    let edge = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER })
+    v.col("form", ui.Box { gap: 12.0, style }) { mut v =>
+        let form = v.scope_id()
+        v.col("name", ui.Box { gap: 4.0 }) { mut v =>
+            controls.text_line(mut v, "label", d.words.t("settings.templates.templateName"), c.ink, 14.0, 20.0, looks.MEDIUM)
+            let ground = v.style(ui.Style { bg: looks.paint(c.surface), radius: looks.CORNER })
+            v.row("box", ui.Box { h: looks.pt(38.0), style: ground }) { mut v => entry(mut v, c, "it", d.words.t("settings.templates.templateName"), d.words.t("settings.templates.eGFollowUpThank"), s.name, .Fill, 38.0, 12.0, 14.0, looks.CORNER, |move text| .Page(.Name { text }), Ring { w: 1.0, of_accent: true, framed: true }) }
+        }
+        v.col("body", ui.Box { gap: 4.0 }) { mut v =>
+            let name = d.words.t("settings.templates.templateBody")
+            controls.text_line(mut v, "label", name, c.ink, 14.0, 20.0, looks.MEDIUM)
+            let inner = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), focus_for: line_at_id(form, s.at), radius: looks.CORNER, pad: pad(1.0, 9.0, 1.0, 9.0) })
+            v.col("lines", ui.Box { min_h: 118.0, style: inner }) { mut v =>
+                let many = s.lines.len()
+                for i in 0..many {
+                    let hint = if many == 1 { d.words.t("settings.templates.writeTemplateContentHere") } else { "" }
+                    v.col_at("row", i, ui.Box {}) { mut v => s.body_line(mut v, d, i, name, hint, form) }
+                }
+            }
+            v.spacer("gap", .Fill, looks.pt(4.0))
+            v.row("fields", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                controls.text_line(mut v, "label", d.words.t("settings.templates.fillInFields"), c.muted, 12.0, 16.0, looks.REGULAR)
+                for f in FIELDS { tap(mut v, c, f, "{$f}", Plate { bg: .Some(c.surface), edge: .Some(c.line), corner: 6.0, x: 7.0, h: looks.pt(22.0) }, .Page(.Field { name: f.clone(), to: line_at_id(form, s.at) })) { mut v => controls.text_line(mut v, "label", "{$f}", c.ink, 12.0, 16.0, looks.MONO) } }
+            }
+            controls.text_block(mut v, "hint", d.words.t("settings.templates.fillInFieldsHint"), c.muted, 12.0, 16.0, looks.REGULAR)
+        }
+        v.row("foot", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+            tap(mut v, c, "cancel", d.words.t("common.cancel"), Plate { hover: .Some(c.line), x: 12.0, h: looks.pt(32.0) }, .Page(.Cancel)) { mut v => controls.text_line(mut v, "label", d.words.t("common.cancel"), c.muted, 14.0, 20.0, looks.REGULAR) }
+            let words = d.words.t(if s.of is .None { "common.save" } else { "settings.accounts.update" })
+            let off = trim(s.name) == "" || trim(s.body()) == ""
+            tap(mut v, c, "save", words, Plate { bg: .Some(c.fill), hover: .Some(c.fill_hover), x: 12.0, h: looks.pt(32.0), gap: 6.0, off }, .Page(.Save)) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_SAVE, 14.0, dim(c, 0xffffff, off))
+                controls.text_line(mut v, "label", words, dim(c, 0xffffff, off), 14.0, 20.0, looks.REGULAR)
+            }
+        }
+    }
+}
+fn Sheet.body_line(s: Sheet, mut v: ui.View<Msg>, d: frame.Desk, i: u64, name: str, hint: str, form: ui.Id) {
+    entry(mut v, d.c, "it", "$name ${i + 1}", hint, s.lines[i], .Fill, 20.0, 12.0, 14.0, 4.0, |move text| .Page(.Line { at: i, text }), Ring { w: 0.0 })
+    v.on_key(.Enter, ui.Mods {}, .Page(.Split { at: i, to: line_at_id(form, i + 1) }))
+    if s.lines[i] == "" { v.on_key(.Backspace, ui.Mods {}, .Page(.Join { at: i, to: line_at_id(form, if i > 0 { i - 1 } else { 0 }) })) }
+    if i > 0 { v.on_key(.Up, ui.Mods {}, .Page(.Go { at: i - 1, to: line_at_id(form, i - 1) })) }
+    v.on_key(.Down, ui.Mods {}, .Page(.Go { at: i + 1, to: line_at_id(form, i + 1) }))
+}
+fn line_at_id(form: ui.Id, i: u64) -> ui.Id { form.child("body").child("lines").child("row").index(i).child("it") }

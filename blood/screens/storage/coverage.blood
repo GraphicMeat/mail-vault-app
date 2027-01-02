@@ -1,0 +1,590 @@
+/// How the backup schedule looks: the card for all accounts, one for each, and the questions under them.
+namespace storage
+
+fn sched_tab(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    global_card(mut v, s, d)
+    let of = shown_accounts(d)
+    for a in of { account_card(mut v, s, d, a) }
+    if of.is_empty() {
+        plain(mut v, d.c, "none", 8.0) { mut v =>
+            v.row("title", ui.Box { justify: .Center }) { mut v => line(mut v, "text", d.words.t("common.noAccountsConfigured"), d.c.ink, 16.0, looks.SEMIBOLD) }
+            v.row("text", ui.Box { justify: .Center }) { mut v => line(mut v, "text", d.words.t("settings.backup.schedule.addEmailAccountFirstThen"), d.c.muted, 14.0) }
+        }
+    }
+    questions(mut v, s, d)
+}
+
+fn inner_w(d: frame.Desk) -> f32 { page_w(d) - 42.0 }
+fn global_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let wide = inner_w(d)
+    let on = d.premium && d.flag("backupGlobalEnabled", false)
+    plain(mut v, c, "all", 0.0) { mut v =>
+        auto_head(mut v, d)
+        space(mut v, "s0", 12.0)
+        if on {
+            rule_line(mut v, c, "l1"); space(mut v, "s1", 12.0)
+            inset(mut v, c, "idle", 0.0) { mut v => para(mut v, "text", w.t("settings.backup.schedule.whenStopUsingAppFew"), c.muted, 12.0) }
+            space(mut v, "s2", 12.0)
+            line(mut v, "often-label", w.t("settings.backup.schedule.backupFrequency"), c.muted, 12.0)
+            space(mut v, "s3", 4.0)
+            select_with(mut v, c, "often", w.t("settings.backup.schedule.backupFrequency"), often_label(d), c.surface, { id => .Sched(.Often(id)) }, Sel { w: wide, high: 38.0, ground: c.surface, pad: 17.0 })
+            if often(d) == "hours" {
+                space(mut v, "s4", 12.0)
+                line(mut v, "hours-label", w.t("settings.backup.schedule.pickHours"), c.muted, 12.0)
+                space(mut v, "s5", 4.0)
+                hours(mut v, d, wide)
+                space(mut v, "s6", 6.0)
+                para(mut v, "hours-hint", w.t("settings.backup.schedule.pickHoursHint"), c.muted, 12.0)
+            }
+            space(mut v, "s7", 12.0); rule_line(mut v, c, "l2")
+        }
+        space(mut v, "s8", 12.0)
+        inset(mut v, c, "folders", 16.0) { mut v =>
+            v.col("copy", ui.Box {}) { mut v =>
+                para(mut v, "label", w.t("settings.backup.schedule.mailboxConcurrency"), c.ink, 14.0)
+                para(mut v, "note", w.t(if d.premium { "settings.backup.schedule.mailboxConcurrencyPremium" } else { "settings.backup.schedule.mailboxConcurrencyFree" }), c.muted, 12.0)
+            }
+            select_with(mut v, c, "pick", w.t("settings.backup.schedule.mailboxConcurrency"), "${folders_at_once(d)}", c.surface, { id => .Sched(.Folders(id)) }, Sel { off: !d.premium, ground: c.bg })
+        }
+        let busy = running_account(s)
+        let line_of = waiting(s)
+        if busy != "" {
+            space(mut v, "s9", 8.0)
+            inset(mut v, c, "running", 0.0) { mut v =>
+                v.col("of", ui.Box { gap: 8.0 }) { mut v =>
+                    v.row("who", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        v.col("text", ui.Box {}) { mut v =>
+                            v.row("now", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                                spinner(mut v, "turn", 14.0, c.accent)
+                                line(mut v, "text", w.tv("settings.backup.schedule.backingUpAccount", [("email", .Text(email_of(d, busy)))]), c.ink, 12.0, looks.SEMIBOLD)
+                            }
+                            if line_of.len() > 0 { line(mut v, "others", w.tv("settings.backup.status.waitingOthers", [("count", .Count(line_of.len().to_i64()))]), c.muted, 12.0) }
+                        }
+                        small12(mut v, c, "stop", w.t("settings.backup.status.stop"), .Secondary, c.bg, .Sched(.Stop), s.sched.stopping)
+                    }
+                    run_bar(mut v, s, d, wide - 24.0, true)
+                }
+            }
+        }
+        space(mut v, "s10", 8.0)
+        run_all(mut v, s, d, 40.0, looks.SEMIBOLD)
+    }
+}
+/// "Automatic Backup" with its switch: off without Premium, as nothing runs then.
+fn auto_head(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.row("head", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        v.col("copy", ui.Box { gap: 2.0 }) { mut v =>
+            v.row("title", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_CLOCK, 18.0, c.accent)
+                line(mut v, "label", w.t("settings.backup.schedule.automaticBackup"), c.ink, 16.0, looks.SEMIBOLD)
+                v.describe_heading()
+            }
+            para(mut v, "note", w.t("settings.backup.schedule.backupsRunAutomaticallyWhenApp"), c.muted, 12.0)
+        }
+        toggle(mut v, c, "switch", w.t("settings.backup.schedule.automaticBackup"), d.premium && d.flag("backupGlobalEnabled", false), c.surface, .Sched(.Global), !d.premium)
+    }
+}
+fn run_all(mut v: ui.View<Msg>, s: State, d: frame.Desk, high: f32, weight: u8, none: bool = false) {
+    let c = d.c
+    let w = d.words
+    let busy = running_account(s) != ""
+    let off = busy || none || waiting(s).len() > 0
+    let (ink, bg) = (half(off, c.surface, c.accent), half(off, c.surface, looks.mix(c.surface, c.ring, 10)))
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(bg), hover_bg: looks.paint(if off { bg } else { looks.mix(c.surface, c.ring, 20) }) })
+    v.row("run-all", ui.Box { h: looks.pt(high), gap: 8.0, align: .Center, justify: .Center, style }) { mut v =>
+        if busy { spinner(mut v, "turn", 16.0, ink) } else { looks.icon(mut v, "icon", looks.ICON_HARD_DRIVE, 16.0, ink) }
+        line(mut v, "label", w.t(if busy { "settings.backup.schedule.backupProgress" } else { "settings.backup.schedule.backUpAllAccountsNow" }), ink, 14.0, weight)
+    }
+    v.describe_label(w.t("settings.backup.schedule.backUpAllAccountsNow"))
+    v.on_click(.Sched(.All))
+    if off { v.describe(ui.DISABLED, if busy { "busy" } else { "" }) }
+}
+/// A button of 28 points with 12 pt words.
+fn small12(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, kind: controls.Kind, ground: u32, move msg: Msg, off: bool = false, busy: bool = false) {
+    let (bg, hover, ink, edge) = match kind {
+        .AccentTint => (looks.mix(ground, c.ring, 10), looks.mix(ground, c.ring, 20), c.accent, 0.0f32)
+        .Primary => (c.fill, c.fill_hover, 0xffffffu32, 0.0f32)
+        _ => (c.surface, c.hover, c.ink, 1.0f32)
+    }
+    let own = half(off, ground, bg)
+    let style = v.style(ui.Style { radius: if kind is .Primary { 14.0 } else { looks.CORNER }, bg: looks.paint(own), hover_bg: looks.paint(if off { own } else { hover }), border_w: edge, border: looks.paint(half(off, ground, c.line)), pad: sides(12.0 + edge, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(28.0 + 2.0 * edge), gap: 6.0, align: .Center, justify: .Center, style }) { mut v =>
+        if busy { spinner(mut v, "busy", 12.0, half(off, ground, ink)) }
+        line(mut v, "label", label, half(off, ground, ink), 12.0, if kind is .Primary { looks.SEMIBOLD } else { looks.MEDIUM })
+    }
+    v.describe_label(label)
+    v.on_click(move msg)
+    if off { v.describe(ui.DISABLED, if busy { "busy" } else { "" }) }
+}
+fn hours(mut v: ui.View<Msg>, d: frame.Desk, wide: f32) {
+    let c = d.c
+    let picked = picked_hours(d)
+    let rows: Vec<Vec<i64>> = [[]]
+    let used: f32 = 0.0
+    for h in 0i64..24 {
+        let own: f32 = if has_hour(picked, h) { 30.4 } else { 32.4 }
+        if used > 0.0 && used + 4.0 + own > wide { rows.push([]); used = 0.0 }
+        used += own + if used > 0.0 { 4.0 } else { 0.0 }
+        let n = rows.len() - 1
+        rows[n].push(h)
+    }
+    v.col("hours", ui.Box { gap: 4.0 }) { mut v =>
+        for i in 0..rows.len() {
+            v.row_at("line", i, ui.Box { gap: 4.0 }) { mut v =>
+                for h in rows[i] {
+                    let on = has_hour(picked, h)
+                    let hot = !on && v.hover_within(v.scope_id().child("hour").index(h.to_u64()))
+                    let style = v.style(ui.Style { radius: 6.0, bg: looks.paint(if on { c.fill } else { c.bg }), hover_bg: looks.paint(if on { c.fill_hover } else { c.bg }), border_w: if on { 0.0 } else { 1.0 }, border: looks.paint(c.line), hover_border: looks.paint(c.ring) })
+                    v.row_at("hour", h.to_u64(), ui.Box { w: looks.pt(if on { 30.4 } else { 32.4 }), h: looks.pt(26.0), align: .Center, justify: .Center, style }) { mut v => line(mut v, "label", two(h), if on { 0xffffff } else if hot { c.ink } else { c.muted }, 12.0, looks.REGULAR_TAB) }
+                    v.describe_label(two(h))
+                    v.describe(if on { ui.SELECTED } else { 0 }, "")
+                    v.on_click(.Sched(.Hour(h)))
+                }
+            }
+        }
+    }
+    v.describe_label(d.words.t("settings.backup.schedule.pickHours"))
+}
+
+fn questions(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets { left: 21.0, right: 21.0, top: 21.0, bottom: 11.0 } })
+    v.col("questions", ui.Box { style }) { mut v =>
+        line(mut v, "title", w.t("settings.backup.questions.title"), c.ink, 18.0, looks.SEMIBOLD)
+        v.describe_heading()
+        space(mut v, "gap", 10.0)
+        for (i, q) in [(0u64, "unplug"), (1, "deleted"), (2, "space"), (3, "open")] {
+            let open = s.sched.open[i]
+            v.col_at("question", i, ui.Box {}) { mut v =>
+                rule_line(mut v, c, "line")
+                v.row("ask", ui.Box { h: looks.pt(47.0), gap: 5.0, align: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: if d.mac { 1.0 } else { 0.0 }, bottom: 0.0 } }) { mut v =>
+                    looks.icon(mut v, "icon", if open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 14.0, c.ink)
+                    line(mut v, "text", w.t("settings.backup.questions.$q"), c.ink, 16.0)
+                }
+                v.describe_label(w.t("settings.backup.questions.$q"))
+                v.describe(if open { ui.EXPANDED } else { 0 }, "")
+                v.on_click(.Sched(.Question(i)))
+                if open {
+                    para(mut v, "answer", w.tv("settings.backup.questions.${q}Answer", [("everywhere", .Text(w.t("rowMenu.deleteEverywhere"))), ("backup", .Text(w.t("rowMenu.deleteBackup"))), ("archive", .Text(w.t("settings.backup.mode.archive"))), ("freeUp", .Text(w.t("settings.backup.mode.freeUp"))), ("where", .Text(w.t("settings.mailLocation.whereMailStored"))), ("settings", .Text(w.t("settings.backup.backupSettings")))]), c.muted, 14.0)
+                    space(mut v, "under", 16.0)
+                }
+            }
+        }
+    }
+}
+
+// ---- One account ----
+
+fn account_card(mut v: ui.View<Msg>, s: State, d: frame.Desk, a: frame.Account) {
+    let c = d.c
+    let w = d.words
+    let global = d.flag("backupGlobalEnabled", false)
+    let lit = s.sched.lit == a.id
+    let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(if lit { c.ring } else { c.line }), pad: ui.Insets.all(21.0) })
+    v.col("account ${a.id}", ui.Box { style }) { mut v =>
+        v.row("head", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            disc(mut v, d, a, 32.0, 14.0)
+            v.col("who", ui.Box {}) { mut v =>
+                v.row("name", ui.Box { h: looks.pt(24.0), pad: ui.Insets { left: 0.0, right: 0.0, top: 3.0, bottom: 0.0 } }) { mut v =>
+                    line(mut v, "email", d.veil(.Email, a.email), c.ink, 14.0, looks.MEDIUM)
+                    if global { v.row("global", ui.Box { w: .Hug, pad: ui.Insets { left: 8.0, right: 0.0, top: if d.mac { 3.0 } else { 2.0 }, bottom: 0.0 } }) { mut v => line(mut v, "text", w.t("settings.backup.account.usingGlobalSchedule"), c.muted, 12.0) } }
+                }
+                if d.premium { verdict(mut v, s, d, a.id) }
+            }
+            if d.premium && !global {
+                toggle(mut v, c, "switch", "${w.t("settings.backup.schedule.automaticBackup")}: ${d.veil(.Email, a.email)}", is(plan_of(d, a.id), "enabled"), c.surface, .Sched(.Auto { account: a.id.clone() }))
+            } else if !d.premium && d.flag("upsellBackupShown", false) {
+                let edge = v.style(ui.Style { radius: 13.0, bg: looks.paint(c.surface), hover_bg: looks.paint(c.hover), border_w: 1.0, border: looks.paint(c.line), pad: sides(11.0, 0.0) })
+                v.row("automate", ui.Box { w: .Hug, h: looks.pt(26.0), align: .Center, style: edge }) { mut v => line(mut v, "label", w.t("settings.backup.account.automate"), c.muted, 12.0) }
+                v.describe_label(w.t("settings.backup.account.automate"))
+                v.on_click(.Sched(.Upgrade))
+            }
+        }
+        space(mut v, "under", 12.0)
+        if d.premium { account_state(mut v, s, d, a, !global) } else {
+            gap_row(mut v, s, d, a)
+            locked_state(mut v, s, d, a)
+        }
+    }
+}
+fn verdict(mut v: ui.View<Msg>, s: State, d: frame.Desk, id: str) {
+    let w = d.words
+    let x = verdict_of(s, d, id)
+    let line_of = waiting(s)
+    let at_place = place_in(line_of, id) ?? 0
+    let text = match x.key {
+        "pending" => w.t("svc.backupScheduler.pendingAccess")
+        "waiting" => w.tv("settings.backup.status.waiting", [("position", .Text("${at_place + 1}")), ("total", .Text("${line_of.len()}"))])
+        _ => many(d, "settings.backup.status.${x.key}", x.count)
+    }
+    v.row("verdict", ui.Box {}) { mut v =>
+        line(mut v, "text", text, x.mood.rgb(d.c), 12.0, looks.SEMIBOLD)
+        let busy = running_account(s)
+        if x.key == "waiting" && at_place == 0 && busy != "" { line(mut v, "dot", " \u{b7} ", d.c.muted, 12.0); line(mut v, "after", "${w.tv("settings.backup.status.waitingAfter", [("email", .Text(email_of(d, busy)))])}", d.c.muted, 12.0) }
+    }
+    v.describe_label(text)
+    v.describe_live_polite()
+}
+
+/// Where the account's emails are, what is missing, what runs now, and when it ran last.
+fn account_state(mut v: ui.View<Msg>, s: State, d: frame.Desk, a: frame.Account, with_history: bool) {
+    let c = d.c
+    let w = d.words
+    let id = a.id.clone()
+    let wide = inner_w(d)
+    let card = s.card_of(id)
+    let cov = coverage_of(s, id)
+    let st = kept_state(d, id)
+    let last = text_of(st, "lastStatus")
+    let live = running_account(s) == id
+    let queued = place_in(waiting(s), id) is .Some(_)
+    let path = folder_path(d)
+    let verdict_key = verdict_of(s, d, id).key
+    rule_line(mut v, c, "line")
+    space(mut v, "under-line", 12.0)
+    v.col("state", ui.Box { gap: 16.0 }) { mut v =>
+        if !live && !pending_access(s, id) && !queued && path != "" && d.premium && last != "failed" && last != "degraded" { archived(mut v, d, cov) }
+        lanes(mut v, s, d, id, cov, card, live, verdict_key == "safe" || verdict_key == "labels", wide)
+        if lacking(cov) != 0.0 { missing_box(mut v, d, id, cov, card, live) }
+        if unsure_of(s, id) { says(mut v, c, "unsure", w.t("svc.backupScheduler.uncertain"), .Plain, 12.0, 0.0) }
+        if last == "failed" && !live && text_of(st, "lastError") != "" { para(mut v, "failed", told(d, text_of(st, "lastError")), c.danger, 12.0) }
+        let paused = paused_text(s, d, id)
+        if paused != "" { soft_warning(mut v, c, "paused", paused) }
+        if last == "degraded" && !live && lacking(cov) == 0.0 { soft_warning(mut v, c, "degraded", if text_of(st, "lastError") != "" { told(d, text_of(st, "lastError")) } else { w.t("settings.backup.account.backedUpLocallyExternalFailed") }) }
+        v.col("now", ui.Box { gap: 12.0 }) { mut v =>
+            if live {
+                v.col("run", ui.Box { gap: 8.0 }) { mut v =>
+                    run_bar(mut v, s, d, wide, false)
+                    if card.slow_ms > 0.0 { para(mut v, "slow", w.tv("settings.backup.account.slowDrive", [("secs", .Text(fixed(card.slow_ms / 1000.0, 1))), ("pause", .Text("30"))]), c.warning, 12.0) }
+                }
+            } else {
+                let busy = asks(s, id) || queued
+                small12(mut v, c, "start", if queued { w.t("svc.backupScheduler.queued") } else if card.said == "success" { w.t("settings.backup.account.done") } else { w.t(if lacking(cov) != 0.0 { "settings.backup.status.copyNow" } else { "settings.backup.account.backUpNow" }) }, .AccentTint, c.surface, .Sched(.Run { account: id.clone() }), busy, busy)
+            }
+            if (card.said == "degraded" || card.said == "error") && card.why != "" && !live && lacking(cov) == 0.0 { says(mut v, c, "why", card.why, .Warn, 12.0, 0.0) }
+        }
+        v.col("facts", ui.Box { gap: 12.0 }) { mut v =>
+            rule_line(mut v, c, "line")
+            v.row("of", ui.Box { gap: 24.0 }) { mut v =>
+                let time = num_of(st, "lastBackupTime")
+                if time > 0.0 { line(mut v, "last", w.tv("settings.backup.status.last", [("time", .Text(stamp(d, jnum(time))))]), c.muted, 12.0) }
+                let next = num_of(at(s.sched.view, "nextEligibleTimes"), id)
+                if !live && paused == "" && next > 0.0 { line(mut v, "next", if next > ms_now(d) { w.tv("settings.backup.status.next", [("time", .Text(stamp(d, jnum(next))))]) } else { w.t("settings.backup.status.nextDue") }, c.muted, 12.0) }
+                line(mut v, "size", w.tv("settings.backup.status.size", [("size", .Text(held_size(d, card.bytes)))]), c.muted, 12.0)
+            }
+        }
+        if d.premium { keeps(mut v, s, d, id) }
+        if path != "" { records_part(mut v, s, d, a) }
+        compare_part(mut v, s, d, id, card)
+        if with_history { history(mut v, d, id) }
+    }
+}
+fn held_size(d: frame.Desk, bytes: Option<f64>) -> str {
+    let .Some(n) = bytes else { return "--" }
+    let (key, text) = if n >= 1073741824.0 { ("gb", fixed(n / 1073741824.0, 2)) } else if n >= 1048576.0 { ("mb", fixed(n / 1048576.0, 2)) } else if n >= 1024.0 { ("kb", fixed(n / 1024.0, 0)) } else { ("b", fixed(n, 0)) }
+    d.words.tv("settings.backup.account.$key", [("bytes", .Text(text))])
+}
+fn soft_warning(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str) {
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.warning_tint), border_w: 1.0, border: looks.paint(looks.mix(c.warning_tint, c.warning, 20)), pad: ui.Insets.all(9.0) })
+    v.row(key, ui.Box { gap: 8.0, style }) { mut v =>
+        v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_CIRCLE, 14.0, c.warning) }
+        para(mut v, "words", text, c.warning, 12.0)
+    }
+    v.describe_live_polite()
+}
+/// Said only when each of the server's emails was matched with a copy in the backup folder.
+fn archived(mut v: ui.View<Msg>, d: frame.Desk, cov: std.json.Value) {
+    let u = at(cov, "unique")
+    if !all_saved(cov) || !has(u, "copied") || lacking(cov) != 0.0 { return }
+    let c = d.c
+    let w = d.words
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.success_tint), border_w: 1.0, border: looks.paint(looks.mix(c.success_tint, c.success, 20)), pad: ui.Insets.all(13.0) })
+    v.row("archived", ui.Box { gap: 8.0, style }) { mut v =>
+        v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_CHECK_CIRCLE_2, 14.0, c.success) }
+        v.col("text", ui.Box { gap: 2.0 }) { mut v =>
+            para(mut v, "title", many(d, "settings.backup.status.archived", num_of(u, "emails")), c.success, 14.0, looks.SEMIBOLD)
+            para(mut v, "matched", w.tv("settings.backup.status.archivedMatched", [("time", .Text(stamp(d, at(u, "as_of"))))]), c.ink, 12.0)
+            para(mut v, "drive", w.t("settings.backup.status.archivedDisconnect"), c.ink, 12.0)
+        }
+    }
+    v.describe_live_polite()
+}
+
+/// A bar of counts: never full before the last one is there; with nothing to measure yet it shows that something goes on.
+fn count_bar(mut v: ui.View<Msg>, c: looks.Colors, key: str, done: f64, total: f64, w: f32, rgb: u32, h: f32 = 6.0) {
+    let part = if total > 0.0 { ((done / total * 100.0).floor() / 100.0).min(1.0).to_f32() } else { 1.0f32 / 3.0 }
+    let (ground, fill) = (v.style(ui.Style { radius: h / 2.0, bg: looks.paint(c.line), clip_children: true }), v.style(ui.Style { radius: h / 2.0, bg: looks.paint(rgb) }))
+    let far = v.spring("bar $key", part, motions.NOTE)
+    v.col(key, ui.Box { w: looks.pt(w), h: looks.pt(h), style: ground }) { mut v => if far > 0.0 { v.rect("fill", ui.Box { w: looks.pt(w * far), h: .Fill, style: fill }) } }
+    v.decorative()
+}
+fn lane(mut v: ui.View<Msg>, c: looks.Colors, d: frame.Desk, key: str, title: str, where: str, done: f64, total: Option<f64>, note: str, mood: Tone, wide: f32) {
+    v.col(key, ui.Box { gap: 6.0 }) { mut v =>
+        v.row("row", ui.Box { justify: .SpaceBetween, gap: 12.0 }) { mut v =>
+            v.row("what", ui.Box { w: .Hug }) { mut v =>
+                line(mut v, "title", title, c.ink, 14.0, looks.SEMIBOLD)
+                if where != "" { v.row("place", ui.Box { w: .Hug, pad: ui.Insets { left: 2.7, right: 0.0, top: 2.5, bottom: 0.0 } }) { mut v => line(mut v, "text", where, c.muted, 12.0) } }
+            }
+            line(mut v, "count", if total is .Some(t) { d.words.tv("settings.backup.status.of", [("done", .Text(count_text(d, done))), ("total", .Text(count_text(d, t)))]) } else { many(d, "settings.backup.status.count", done) }, c.ink, 14.0, looks.SEMIBOLD_TAB)
+        }
+        if total is .Some(t) { count_bar(mut v, c, "bar", done, if t == 0.0 { 1.0 } else { t }, wide, if mood is .Good { c.success } else { c.ring }) }
+        if note != "" { para(mut v, "note", note, if mood is .Good { c.success } else if mood is .Warn { c.warning } else { c.muted }, 12.0) }
+    }
+}
+/// The two places. What the vault holds stands in until a run or a check has counted.
+fn lanes(mut v: ui.View<Msg>, s: State, d: frame.Desk, id: str, cov: std.json.Value, card: Card, live: bool, safe: bool, wide: f32) {
+    let c = d.c
+    let w = d.words
+    let u = at(cov, "unique")
+    let here = if u.is_object() { at(u, "vault").as_f64() } else if has(cov, "vault") { at(cov, "vault").as_f64() } else { card.vault }
+    let .Some(n) = here else { return }
+    let complete = is(cov, "complete")
+    let e = if u.is_object() { u.clone() } else { cov.clone() }
+    let total: Option<f64> = if complete { .Some(num_of(e, "emails")) } else { .None }
+    let left = if complete { num_of(e, "emails") - num_of(e, "vault") } else { 0.0 }
+    let missing = lacking(cov)
+    let uncounted = if complete { "" } else if compares(s, id) { w.t("settings.backup.status.checking") } else if cov.is_object() { w.t(if live { "settings.backup.status.counting" } else { "settings.backup.status.partial" }) } else { "" }
+    let all = if safe { w.t("settings.backup.status.all") } else { "" }
+    let path = folder_path(d)
+    v.col("lanes", ui.Box { gap: 16.0 }) { mut v =>
+        v.row("about", ui.Box { h: looks.pt(24.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+            line(mut v, "each", if u.is_object() { w.t("settings.backup.status.eachOnce") } else { "" }, c.muted, 12.0)
+            let at_node = v.scope_id().child("info")
+            let style = v.style(ui.Style { radius: 12.0, hover_bg: looks.paint(c.hover) })
+            v.row("info", ui.Box { w: looks.pt(24.0), h: looks.pt(24.0), align: .Center, justify: .Center, style }) { mut v => looks.icon(mut v, "icon", looks.ICON_INFO, 15.0, c.muted) }
+            v.describe_label(w.t("settings.backup.status.about"))
+            v.on_click(.Sched(.About { account: id.clone(), at: at_node }))
+        }
+        if !is(cov, "archive") { lane(mut v, c, d, "vault", w.t("settings.backup.status.vault"), w.t("settings.backup.status.vaultWhere"), n, total, if uncounted != "" { uncounted.clone() } else if complete && left > 0.0 { many(d, "settings.backup.status.left", left) } else if complete { all.clone() } else { "" }, if safe { .Good } else { .Muted }, wide) }
+        if has(cov, "copied") {
+            let parts: Vec<str> = []
+            if left > 0.0 { parts.push(many(d, if is(cov, "archive") { "settings.backup.status.left" } else { "settings.backup.status.follow" }, left)) }
+            if missing > 0.0 { parts.push(many(d, "settings.backup.status.lacks", missing)) }
+            let note = if parts.len() > 0 { std.text.join(parts, " ") } else if uncounted != "" { uncounted.clone() } else if complete { all.clone() } else { "" }
+            lane(mut v, c, d, "folder", w.t("settings.backup.status.folder"), path, if has(e, "copied") { num_of(e, "copied") } else { num_of(cov, "copied") }, total, note, if missing > 0.0 { .Warn } else if safe { .Good } else { .Muted }, wide)
+        } else { folder_line(mut v, d, "folder", w.t(if path != "" { "settings.backup.status.folderNext" } else { "settings.backup.status.noFolder" }), path == "") }
+        label_copies(mut v, d, u)
+    }
+}
+fn folder_line(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str, choose: bool) {
+    v.row(key, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        para(mut v, "text", text, d.c.muted, 12.0)
+        if choose { small12(mut v, d.c, "choose", d.words.t("settings.backup.config.chooseFolder"), .AccentTint, d.c.surface, .Sched(.ChooseFolder)) }
+    }
+}
+fn label_copies(mut v: ui.View<Msg>, d: frame.Desk, u: std.json.Value) {
+    if num_of(u, "entries") > num_of(u, "emails") { para(mut v, "copies", d.words.tv("settings.backup.status.copies", [("done", .Text(count_text(d, num_of(u, "entries_vault")))), ("total", .Text(count_text(d, num_of(u, "entries"))))]), d.c.muted, 12.0) }
+}
+/// What the numbers mean, in its bubble.
+fn about_panel(mut v: ui.View<Msg>, d: frame.Desk) {
+    let w = d.words
+    v.col("about", ui.Box { gap: 8.0 }) { mut v =>
+        para(mut v, "title", w.t("settings.backup.status.about"), d.c.ink, 14.0, looks.SEMIBOLD)
+        v.scroll("scroll", ui.Box { max_h: d.size.h * 0.6 }) { mut v =>
+            v.col("list", ui.Box { gap: 12.0 }) { mut v =>
+                let i = 0u64
+                for (title, text) in [("settings.backup.status.aboutEmailsTitle", "aboutEmails"), ("settings.backup.status.aboutCopiesTitle", "aboutCopies"), ("settings.backup.account.verifyBackupCoverage", "aboutCompare"), ("settings.backup.status.aboutAgeTitle", "aboutAge"), ("settings.backup.status.aboutPauseTitle", "aboutPause")] {
+                    v.col_at("item", i, ui.Box { gap: 2.0 }) { mut v =>
+                        para(mut v, "title", w.t(title), d.c.ink, 14.0, looks.MEDIUM)
+                        para(mut v, "text", w.t("settings.backup.status.$text"), d.c.muted, 12.0)
+                    }
+                    i += 1
+                }
+            }
+        }
+    }
+}
+
+/// What the backup folder lacks, why, and which emails.
+fn missing_box(mut v: ui.View<Msg>, d: frame.Desk, id: str, cov: std.json.Value, card: Card, live: bool) {
+    let c = d.c
+    let w = d.words
+    let n = lacking(cov)
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.warning_tint), border_w: 1.0, border: looks.paint(looks.mix(c.warning_tint, c.warning, 20)), pad: ui.Insets.all(13.0) })
+    v.col("missing", ui.Box { gap: 8.0, style }) { mut v =>
+        v.row("row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.row("what", ui.Box { gap: 8.0 }) { mut v =>
+                v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_CIRCLE, 14.0, c.warning) }
+                v.col("text", ui.Box {}) { mut v =>
+                    para(mut v, "title", many(d, "settings.backup.status.boxTitle", n), c.warning, 14.0, looks.SEMIBOLD)
+                    let why = text_of(cov, "why")
+                    let retry = w.t(if live { "settings.backup.status.retryNow" } else { "settings.backup.status.retryNext" })
+                    para(mut v, "why", if why != "" { "${told(d, why)} $retry" } else { retry }, c.ink, 12.0)
+                }
+            }
+            small12(mut v, c, "show", w.t(if card.missing.is_object() { "settings.backup.status.hide" } else { "settings.backup.status.show" }), .Secondary, c.warning_tint, .Sched(.Missing { account: id.clone() }))
+        }
+        if card.missing_error != "" { says(mut v, c, "error", card.missing_error, .Warn, 12.0, 0.0) }
+        if card.missing.is_object() {
+            let of = items(at(card.missing, "emails"))
+            let more = num_of(card.missing, "count") - of.len().to_f64()
+            v.scroll("list", ui.Box { max_h: 256.0 }) { mut v =>
+                v.col("rows", ui.Box {}) { mut v =>
+                    for i in 0..of.len() {
+                        let m = of[i]
+                        v.col_at("mail", i, ui.Box {}) { mut v =>
+                            if i > 0 { rule_line(mut v, c, "line") }
+                            v.col("text", ui.Box { pad: sides(0.0, 6.0) }) { mut v =>
+                                let from = at(m, "from")
+                                let date = stamp(d, at(m, "date"))
+                                line(mut v, "subject", if text_of(m, "subject") != "" { text_of(m, "subject") } else { w.t("common.noSubject") }, c.ink, 12.0, looks.REGULAR, .Fill)
+                                line(mut v, "where", "${if text_of(from, "name") != "" { text_of(from, "name") } else { text_of(from, "address") }} \u{b7} ${decode_utf7(text_of(m, "mailbox"))}${if date != "" { " \u{b7} $date" } else { "" }}", c.muted, 12.0, looks.REGULAR, .Fill)
+                            }
+                        }
+                    }
+                    if more > 0.0 { v.col("more", ui.Box { pad: sides(0.0, 6.0) }) { mut v => para(mut v, "text", many(d, "settings.backup.status.more", more), c.muted, 12.0) } }
+                }
+            }
+        }
+    }
+}
+
+/// The run: folders done, and (not `compact`) every folder that is open right now.
+fn run_bar(mut v: ui.View<Msg>, s: State, d: frame.Desk, wide: f32, compact: bool) {
+    let c = d.c
+    let w = d.words
+    let run = s.sched.run
+    let total = num_of(run, "total_folders")
+    let done = if has(run, "done_folders") { num_of(run, "done_folders") } else { num_of(run, "completed_folders") }
+    let open = items(at(run, "open_folders"))
+    v.col("folders", ui.Box { gap: 8.0 }) { mut v =>
+        v.row("counts", ui.Box { justify: .SpaceBetween }) { mut v =>
+            line(mut v, "done", if total > 0.0 { w.tv("settings.backup.status.foldersDone", [("done", .Text("${done.to_i64()}")), ("total", .Text("${total.to_i64()}"))]) } else { w.t("settings.migration.starting") }, c.ink, 12.0, looks.SEMIBOLD)
+            if total > 0.0 { line(mut v, "open", w.tv("settings.backup.status.foldersOpen", [("open", .Text("${open.len()}")), ("waiting", .Text("${(total - done - open.len().to_f64()).max(0.0).to_i64()}"))]), c.muted, 12.0) }
+        }
+        count_bar(mut v, c, "bar", done, total, wide, c.ring)
+        if compact { return }
+        let fr = (wide - 24.0) / 3.2
+        for i in 0..open.len() {
+            let f = open[i]
+            let checking = num_of(f, "to_check") > 0.0
+            let (a, b) = if checking { (num_of(f, "checked"), num_of(f, "to_check")) } else { (num_of(f, "saved"), num_of(f, "to_save")) }
+            v.row_at("folder", i, ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                v.row("name", ui.Box { w: looks.pt(fr) }) { mut v => line(mut v, "text", decode_utf7(text_of(f, "folder")), c.ink, 12.0, looks.REGULAR, .Fill) }
+                count_bar(mut v, c, "bar", a, b, fr, c.ring, 4.0)
+                v.row("count", ui.Box { w: looks.pt(fr * 1.2), justify: .End }) { mut v =>
+                    line(mut v, "text", if checking { w.tv("settings.backup.account.verifying", [("checked", .Text(count_text(d, a))), ("total", .Text(count_text(d, b)))]) } else if b > 0.0 { w.tv("settings.backup.status.emailsOf", [("done", .Text(count_text(d, a))), ("total", .Text(count_text(d, b)))]) } else { w.t("settings.backup.status.listing") }, c.muted, 12.0, looks.REGULAR_TAB)
+                }
+            }
+        }
+    }
+}
+
+/// What this account's backup keeps, and where.
+fn keeps(mut v: ui.View<Msg>, s: State, d: frame.Desk, id: str) {
+    let c = d.c
+    let w = d.words
+    let mode = mode_for(d, id)
+    let gmail = is_gmail(s, id)
+    let folder = folder_path(d) != ""
+    let on = is(mode, "archive")
+    v.col("keeps", ui.Box { gap: 12.0 }) { mut v =>
+        rule_line(mut v, c, "line")
+        v.col("title", ui.Box {}) { mut v =>
+            para(mut v, "label", w.t("settings.backup.mode.title"), c.ink, 14.0, looks.SEMIBOLD)
+            para(mut v, "note", w.t("settings.backup.mode.next"), c.muted, 12.0)
+        }
+        if gmail { keep_row(mut v, d, id, "allMail", "onlyAllMail", is(mode, "onlyAllMail"), on) }
+        if gmail && is(mode, "onlyAllMail") { keep_row(mut v, d, id, "junk", "junk", is(mode, "junk"), false) }
+        keep_row(mut v, d, id, "archive", "archive", on, !on && !folder)
+        if !folder { folder_line(mut v, d, "needs", w.t("settings.backup.mode.needsFolder"), true) }
+        if on { keep_row(mut v, d, id, "freeUp", "freeUp", is(mode, "freeUp"), false) }
+        let own = text_of(d.pref("fetchModes"), id)
+        if on && is(mode, "freeUp") && (if own != "" { own } else { d.text("fetchMode", "") }) == "hoarder" { para(mut v, "hoards", w.tv("settings.backup.mode.hoards", [("mode", .Text(w.t("settings.storage.modeHoarder")))]), c.warning, 12.0) }
+    }
+}
+fn keep_row(mut v: ui.View<Msg>, d: frame.Desk, id: str, key: str, what: str, on: bool, off: bool) {
+    let c = d.c
+    v.row(key, ui.Box { gap: 24.0, align: .Center, pad: sides(0.0, 12.0) }) { mut v =>
+        v.col("copy", ui.Box { w: looks.pt(inner_w(d) - 24.0 - (inner_w(d) * 0.46).max(220.0)), gap: 4.0 }) { mut v =>
+            para(mut v, "label", d.words.t("settings.backup.mode.$key"), c.ink, 14.0, looks.MEDIUM)
+            controls.text_block(mut v, "note", d.words.t("settings.backup.mode.${key}Hint"), c.muted, 12.0, whole(d, 19.5), looks.REGULAR)
+        }
+        toggle(mut v, c, "switch", d.words.t("settings.backup.mode.$key"), on, c.surface, .Sched(.Keep { account: id.clone(), what: what.clone() }), off)
+    }
+}
+
+/// Accent words with a small sign before them.
+fn sign_link(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, text: str, move msg: Msg, busy: bool, off: bool) {
+    let id = v.scope_id().child(key)
+    v.row(key, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        if busy { spinner(mut v, "busy", 10.0, c.accent) } else { looks.icon(mut v, "icon", icon, 10.0, c.accent) }
+        v.stack("words", ui.Box { w: .Hug }) { mut v =>
+            line(mut v, "text", text, c.accent, 12.0)
+            if !off && v.hover_within(id) { v.col("under", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 1.0 } }) { mut v => let style = v.style(ui.Style { bg: looks.paint(c.accent) }); v.rect("line", ui.Box { h: looks.pt(1.0), style }) } }
+        }
+    }
+    v.describe_label(text)
+    v.on_click(move msg)
+    if off { v.describe(ui.DISABLED, if busy { "busy" } else { "" }) }
+}
+fn compare_part(mut v: ui.View<Msg>, s: State, d: frame.Desk, id: str, card: Card) {
+    let c = d.c
+    let w = d.words
+    let busy = compares(s, id)
+    v.col("compare", ui.Box { gap: 12.0 }) { mut v =>
+        rule_line(mut v, c, "line")
+        v.col("of", ui.Box { gap: 8.0 }) { mut v =>
+            if card.tree.is_object() { tree(mut v, d, id, card) } else {
+                sign_link(mut v, c, "ask", looks.ICON_SHIELD, w.t(if busy { "settings.daemon.checking" } else { "settings.backup.account.verifyBackupCoverage" }), .Sched(.Compare { account: id.clone() }), busy, busy)
+            }
+            v.row("report", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                sign_link(mut v, c, "save", looks.ICON_FILE_TEXT, w.t("settings.backup.report.save"), .Sched(.Report { account: id.clone() }), false, busy)
+                if card.note != "" { line(mut v, "note", w.t(card.note), c.muted, 12.0); v.describe_live_polite() }
+            }
+            if !card.tree.is_object() && card.tree_error != "" { says(mut v, c, "error", card.tree_error, .Warn, 12.0, 0.0) }
+        }
+    }
+}
+/// What the server has against each place, folder by folder.
+fn tree(mut v: ui.View<Msg>, d: frame.Desk, id: str, card: Card) {
+    let c = d.c
+    let w = d.words
+    let t = card.tree
+    let u = at(t, "unique")
+    let vault = !is(t, "archive")
+    let away = !d.premium && (drive_of(d).is_object() || is(t, "external_available") || num_of(t, "total_external") > 0.0)
+    let folder = !away && (is(t, "external_available") || num_of(t, "total_external") > 0.0)
+    let total = if has(u, "emails") { num_of(u, "emails") } else { num_of(t, "total_server") }
+    let extra = (if vault { num_of(t, "total_app") - num_of(t, "total_app_have") } else { 0.0 }).max(if folder { num_of(t, "total_external") - num_of(t, "total_external_have") } else { 0.0 })
+    v.col("tree", ui.Box { gap: 12.0 }) { mut v =>
+        v.row("title", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
+            line(mut v, "text", w.t("settings.backup.verify.backupVerification"), c.ink, 14.0, looks.SEMIBOLD)
+            quiet_btn(mut v, c, "hide", w.t("settings.backup.verify.hide"), c.surface, .Sched(.HideTree { account: id.clone() }), false, 24.0, 8.0)
+        }
+        v.col("sums", ui.Box { gap: 4.0 }) { mut v =>
+            for (key, name, old, shown) in [("vaultHas", "vault", "total_app_have", vault), ("folderHas", "copied", "total_external_have", folder)] {
+                if !shown { continue }
+                let done = if has(u, name) { num_of(u, name) } else { num_of(t, old) }
+                para(mut v, key, w.tv("settings.backup.verify.$key", [("done", .Text(count_text(d, done))), ("total", .Text(count_text(d, total)))]), if done < total { c.warning } else { c.ink }, 12.0)
+            }
+            label_copies(mut v, d, u)
+            if extra > 0.0 { para(mut v, "extra", many(d, "settings.backup.verify.extra", extra), c.muted, 12.0) }
+            if away { para(mut v, "away", w.t("settings.backup.verify.externalPaused"), c.muted, 12.0) }
+            if !is(t, "exact") { para(mut v, "approx", w.t("settings.backup.verify.approx"), c.muted, 12.0) }
+        }
+        let of = items(at(t, "folders"))
+        if of.len() > 0 {
+            let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(1.0), clip_children: true })
+            let rows: Vec<Leaf> = []
+            leaves(of, 0, of.len() <= 8, card.folds, mut rows)
+            let wides = columns(mut v, d, rows, vault, folder)
+            v.col("table", ui.Box { style }) { mut v =>
+                let top = v.style(ui.Style { bg: looks.paint(c.surface) })
+                v.row("head", ui.Box { h: looks.pt(23.5), style: top }) { mut v =>
+                    for i in 0..wides.len() {
+                        v.row_at("cell", i, ui.Box { w: looks.pt(wides[i]), h: .Fill, align: .Center, justify: if i == 0 { .Start } else { .End }, pad: sides(8.0, 0.0) }) { mut v => line(mut v, "text", column_name(d, i, vault), c.ink, 12.0, looks.MEDIUM) }
+                    }
+                }
+                v.scroll("scroll", ui.Box { max_h: 166.5 }) { mut v =>
+                    v.col("rows", ui.Box {}) { mut v => for i in 0..rows.len() { leaf_row(mut v, d, id, i, rows[i], wides, vault, folder) } }
+                }
+            }
+        }
+    }
+}

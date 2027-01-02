@@ -1,0 +1,546 @@
+/// Sidebar and folders. The contract is in SCREENS.md.
+namespace sidebar
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// From this screen's tooltips.
+    Layer(layers.Act)
+    Compose, Refresh, More, OpenSettings, Collapse, AllInboxes
+    Account { id: str }
+    /// Double click: the account's Inbox.
+    AccountInbox { id: str }
+    /// The pointer came onto an account, whose row ends at `x` and begins at `y`; it left that or its bubble; it is on the bubble.
+    Near { id: str, x: f32, y: f32 }, Gone, Stay
+    /// The bubble was clicked.
+    Usage
+    Fold { key: str }
+    Group { name: str }
+    GroupInbox { name: str }
+    Folder { account: str, path: str }
+    TreeToggle { account: str, path: str }
+    Unified { at: u64, group: str }
+    NameCancel, MenuPick { id: str }, MvAccounts, MvAccount { id: str }, MvFilter { text: str }, MvPick { path: str }, MvConfirm, MvCancel, MvUpgrade, MvJob { id: str, act: str }
+    View { id: str }
+    ViewFold { id: str }
+    ViewFolder { id: str, at: u64 }
+    ViewsFold, EditViews, NewView
+    Page { screen: frame.Screen }
+    Scheduled
+    Find { text: str }
+    NewFolder { account: str }
+    FolderMenu { account: str, path: str, x: f32, y: f32 }
+    AccountMenu { id: str, x: f32, y: f32 }
+    MoreFolders
+    Backup { id: str }
+    ReportBug, ReferFriend, Discord, XSite, FocusSession, Privacy, AddAccount
+    Switcher
+    Pick { id: str }
+    FindAccount { text: str }
+    /// The arrows and Enter in the switcher's menu.
+    ChooserStep { by: i64 }, ChooserPick
+    EditDone
+    ShortcutsAt { bottom: bool }
+    Hide { key: str }
+    Move { id: str, by: i64 }
+    TypedName { text: str }
+    NameDone
+    TabsMore { under: ui.Id }
+    TabsShut
+    /// The keyboard goes to this place.
+    Aim { at: ui.Id }
+    /// The chips were scrolled by hand while the chip `at` was open.
+    TabScroll { to: f32, at: str }
+    /// A scrolling part's thumb was dragged this far.
+    Thumb { key: str, by: f32, done: bool }
+    /// The part of its own for folders was made higher.
+    FoldersHigh { by: f32, done: bool }
+    /// From the notice under an account its server doesn't answer.
+    TryAgain { id: str }, FixLogin { id: str }, Trouble { id: str }, OtherServer { id: str }
+    /// A right click beside the rows.
+    Aside { x: f32, y: f32 }
+    ProgressAt { top: bool }
+    /// While customizing: a grip was dragged this far, or a group moved with the keys.
+    DragRow { what: str, group: bool, by: f32, done: bool }, MoveGroup { name: str, by: i64 }
+}
+
+/// What the name dialog is for.
+@derive(Eq, Show)
+pub enum Naming { Create { account: str, parent: str }, Rename { account: str, path: str } }
+
+pub struct State {
+    pub loaded: Loaded = Loaded {}
+    /// The account whose folders show.
+    pub active: str = ""
+    pub search: str = ""
+    pub find_account: str = ""
+    /// Where the arrows stand in the switcher's menu.
+    pub chooser_at: Option<u64> = .None
+    pub editing: bool = false
+    /// What is dragged while customizing.
+    pub dragged: Option<Dragged> = .None
+    /// All folders of a Pinned or Smart account.
+    pub all_folders: Set<str> = Set.new()
+    /// The folder the open menu is about.
+    pub target_account: str = ""
+    pub target_path: str = ""
+    pub naming: Option<Naming> = .None
+    pub draft: str = ""
+    /// What is wrong with the name, said under its field, and how often the dialog was opened.
+    pub name_bad: str = ""
+    pub name_turn: u64 = 0
+    /// The accounts an import is filling; "" for one that doesn't say whose.
+    pub importing: Set<str> = Set.new()
+    pub ops: Ops = Ops {}
+    /// The Move folder dialog, while it is open.
+    pub mv: Move = Move {}
+    pub jobs: Vec<Job> = []
+    /// A refused button on a job's card: job id to catalog key.
+    pub job_failed: Map<str, str> = Map.new()
+    /// How far the folder tabs are scrolled, and which chip was open when a hand did it.
+    pub tab_off: f32 = 0.0
+    pub tab_held: str = "?"
+    /// The place to go back to when a view is closed.
+    pub before: Option<frame.Place> = .None
+    pub bars: Bars = Bars {}
+    pub flash: Flash = Flash {}
+    /// The field that is to get the keyboard: its key until it is drawn, then its place.
+    pub typing_wanted: str = ""
+    pub typing: ui.Id = ui.NO_KEY
+    /// The backup that runs now.
+    pub backup: Option<Running> = .None
+    /// What the Dock's icon was last told to show.
+    pub badge: str = ""
+    pub peek: Peek = Peek {}
+    /// What the daemon last said of each account's server.
+    pub healths: Map<str, Health> = Map.new()
+    /// The Folders part's height while it is dragged.
+    pub high: Option<f32> = .None
+    pub high_from: Option<f32> = .None
+    /// The files of the app icons that were asked for.
+    pub icons: Vec<str> = []
+    /// Each account's picture as text, empty without one, and what Gravatar had for an address.
+    pub faces: Map<str, str> = Map.new()
+    pub looked_up: Map<str, str> = Map.new()
+    /// The window's width it last looked at, and that it folded for lack of room.
+    wide: f32 = 0.0
+    folded_itself: bool = false
+    /// A Mac keeps its window buttons at the sidebar's left.
+    pub mac: bool = std.os.macos()
+}
+
+// ---- What the sidebar reads from the settings ----
+
+/// The choices of today's Layout settings, with the defaults of a new install.
+pub struct Layout {
+    pub switcher: bool
+    pub folders: str
+    pub compact: bool
+    pub footer: bool
+    pub hidden: Map<str, bool>
+    pub shortcuts_bottom: bool
+    pub cloud: bool
+}
+
+const HIDEABLE: [str; 9] = ["scheduled", "insights", "views", "notes", "contacts", "allInboxes", "links", "progress", "version"]
+pub fn layout(d: frame.Desk) -> Layout {
+    let switcher = d.text("sidebarAccounts", "list") == "switcher"
+    let folders = d.text("sidebarFolders", "tabs")
+    let known: Vec<str> = ["shared", "tree", "separate", "nested", "pinned", "smart", "tabs"]
+    if !known.contains(folders) { folders = "shared" }
+    if switcher && (folders == "nested" || folders == "tree") { folders = "separate" }
+    let saved = d.pref("sidebarHidden")
+    let hidden: Map<str, bool> = Map.new()
+    for key in HIDEABLE {
+        let on = if saved is .Null { key != "allInboxes" && key != "links" }
+            else if key == "version" { (saved.get(key) ?? .Null).as_bool() != .Some(false) }
+            else { (saved.get(key) ?? .Null).as_bool() == .Some(true) }
+        hidden.insert(key.clone(), on)
+    }
+    Layout {
+        switcher, folders, compact: d.text("sidebarDensity", "compact") != "comfortable", footer: d.flag("sidebarFooter", false), hidden
+        shortcuts_bottom: d.text("sidebarShortcutsAt", "top") == "bottom", cloud: d.text("sidebarStyle", "list") == "tagcloud"
+    }
+}
+pub fn Layout.hides(l: Layout, key: str) -> bool { l.hidden.lookup(key) ?? false }
+
+/// The accounts on screen, in the person's order.
+pub fn shown_accounts(d: frame.Desk) -> Vec<u64> {
+    let hidden: Set<str> = Set.new()
+    flags_by(d.pref("hiddenAccounts")).for_each { k, on => if on { let _ = hidden.insert(k.clone()) } }
+    ordered(d.accounts, strings(d.pref("accountOrder")), hidden)
+}
+
+pub fn account_at(d: frame.Desk, id: str) -> Option<u64> {
+    for i in 0..d.accounts.len() { if d.accounts[i].id == id { return .Some(i) } }
+    .None
+}
+
+pub fn account_name(d: frame.Desk, a: frame.Account) -> str {
+    let given = words_by(d.pref("displayNames")).lookup(a.id) ?? ""
+    if !given.is_empty() { given } else if !a.name.is_empty() { a.name.clone() } else { a.email.clone() }
+}
+
+/// The name as it is shown: privacy mode covers it.
+pub fn shown_name(d: frame.Desk, a: frame.Account) -> str { d.veil(.Name, account_name(d, a)) }
+/// The same for an address, or for a group's name.
+pub fn hidden(d: frame.Desk, text: str) -> str { d.veil(.Email, text) }
+pub fn account_initials(d: frame.Desk, a: frame.Account) -> str { initials(words_by(d.pref("displayNames")).lookup(a.id) ?? a.name, a.email) }
+
+pub fn account_color(d: frame.Desk, a: frame.Account) -> u32 {
+    if words_by(d.pref("accountColors")).lookup(a.id) is .Some(hex) {
+        if hex_color(hex) is .Some(c) { return c }
+    }
+    hash_color(if a.email.is_empty() { a.id } else { a.email })
+}
+
+pub fn group_color(d: frame.Desk, name: str) -> u32 {
+    let key = std.text.ascii_lower_str(name)
+    if words_by(d.pref("accountGroupColors")).lookup(key) is .Some(hex) {
+        if hex_color(hex) is .Some(c) { return c }
+    }
+    hash_color(key)
+}
+
+/// The account whose folders show: the chosen one while it is on screen, else the first.
+pub fn State.current(s: State, d: frame.Desk) -> str {
+    let shown = shown_accounts(d)
+    for i in shown { if d.accounts[i].id == s.active { return s.active.clone() } }
+    if shown.is_empty() { "" } else { d.accounts[shown[0]].id.clone() }
+}
+
+/// The open folder of the account, "" when none is.
+pub fn open_mailbox(d: frame.Desk, account: str) -> str {
+    if d.screen != .Mail { return "" }
+    match d.place { .Folder { account: a, mailbox } => if a == account { mailbox.clone() } else { "" }, _ => "" }
+}
+
+/// While All Inboxes or a group is open: the group ("" for All Inboxes), and which of the six folders.
+pub fn unified_open(d: frame.Desk) -> Option<(str, u64)> {
+    match d.place {
+        .AllInboxes => .Some(("", 0))
+        .Group { id } => .Some((id.clone(), 0))
+        .Unified { group, folder } => { for i in 1..UNIFIED_USES.len() { if UNIFIED_USES[i] == folder { return .Some((group.clone(), i)) } }; .Some((group.clone(), UNIFIED_USES.len())) }
+        _ => .None
+    }
+}
+pub fn in_all(d: frame.Desk) -> bool { if unified_open(d) is .Some((group, _)) { group.is_empty() } else { false } }
+/// The open group, "" when none is.
+pub fn open_group(d: frame.Desk) -> str { if unified_open(d) is .Some((group, _)) { group } else { "" } }
+
+pub fn last_mailbox(d: frame.Desk, account: str) -> str {
+    words_by(d.pref("lastMailboxPerAccount")).lookup(account) ?? "INBOX"
+}
+
+/// The shown accounts of a group.
+pub fn group_accounts(d: frame.Desk, name: str) -> Vec<u64> {
+    let groups = words_by(d.pref("accountGroups"))
+    let out: Vec<u64> = []
+    for i in shown_accounts(d) { if (groups.lookup(d.accounts[i].id) ?? "") == name { out.push(i) } }
+    out
+}
+
+pub fn total_unread(s: State, d: frame.Desk, of: Vec<u64>) -> u64 {
+    let n: u64 = 0
+    for i in of { n += s.loaded.counts.lookup(d.accounts[i].id) ?? 0 }
+    n
+}
+
+// ---- What the person did ----
+
+/// The number on the Dock's icon: what is unread in the accounts shown, or how many the list has; "" for none. Told only
+/// when it changes, and not while accounts are still counted, so it doesn't climb from 0. Today's `useEmailScheduler.js`.
+fn State.tell_badge(mut s: State, mut d: frame.Desk) {
+    if !d.settings_read { return }
+    let on = d.flag("badgeEnabled", true)
+    if on && (d.accounts.is_empty() || !s.loaded.recount.is_empty()) { return }
+    let n = if !on { 0 } else if (d.pref("badgeMode").as_str() ?? "unread") == "unread" { total_unread(s, d, shown_accounts(d)) } else { d.rows.len() }
+    let text = if n == 0 { "" } else { "$n" }
+    if text == s.badge { return }
+    s.badge = text.clone()
+    d.orders.push(.Badge { text })
+}
+
+priv fn State.go(mut s: State, mut d: frame.Desk, move place: frame.Place) {
+    if d.screen != .Mail { d.screen = .Mail }
+    if place is .Folder { account, mailbox } {
+        s.active = account.clone()
+        let last = words_by(d.pref("lastMailboxPerAccount"))
+        last.insert(account.clone(), mailbox.clone())
+        d.set(.Sidebar, "lastMailboxPerAccount", std.json.Value.parse(std.json.encode(last)) ?? .Null)
+    }
+    d.say(.Go { place: move place })
+}
+
+/// Back to what was open before the view.
+priv fn State.leave_view(mut s: State, mut d: frame.Desk) {
+    let place: frame.Place = if s.before is .Some(p) { p.clone() } else { .AllInboxes }
+    s.go(mut d, place)
+}
+
+/// Fold or unfold one block of folders. Outside the account tree and Tabs, choosing folds the block too.
+pub fn State.set_folded(mut s: State, mut d: frame.Desk, key: str, on: bool) {
+    let tree = layout(d).folders == "tree"
+    let next = with_folded(flags_by(d.pref("foldedAccounts")), key, on, tree)
+    d.set(.Sidebar, "foldedAccounts", std.json.Value.parse(std.json.encode(next)) ?? .Null)
+}
+pub fn is_folded(d: frame.Desk, key: str) -> bool { folded(flags_by(d.pref("foldedAccounts")), key, layout(d).folders == "tree") }
+
+priv fn fold_on_select(l: Layout) -> bool { l.folders != "tree" && l.folders != "tabs" }
+
+/// The folders opened by hand, per account.
+pub fn open_set(d: frame.Desk, account: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let all = d.pref("expandedFolders")
+    for p in strings(all.get(account) ?? .Null) { let _ = out.insert(p.clone()) }
+    out
+}
+
+priv fn toggle_open(mut d: frame.Desk, account: str, path: str) {
+    let all: Map<str, Vec<str>> = Map.new()
+    let saved = d.pref("expandedFolders")
+    if saved is .Object { keys, .. } {
+        for i in 0..keys.len() { let k = keys.get(i); all.insert(k.clone(), strings(saved.get(k) ?? .Null)) }
+    }
+    let had = all.lookup(account) ?? []
+    let next: Vec<str> = []
+    let found = false
+    for p in had { if p == path { found = true } else { next.push(p.clone()) } }
+    if !found { next.push(path.clone()) }
+    all.insert(account.clone(), next)
+    d.set(.Sidebar, "expandedFolders", std.json.Value.parse(std.json.encode(all)) ?? .Null)
+}
+
+pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    let l = layout(d)
+    match move m {
+        .Layer(act) => d.act(move act)
+        .Compose => d.say(.Write { kind: .New, mail: .None, to: "", text: "" })
+        .Refresh => { d.say(.Refresh { account: "" }); s.loaded.load(mut d) }
+        .OpenSettings => d.say(.Settings { page: "", spot: "" })
+        .Collapse => {
+            let now = d.collapsed()
+            // Folded or opened by hand: the window's width doesn't turn that back.
+            if now || d.size.w >= NARROW { s.folded_itself = false }
+            d.set(.Sidebar, "sidebarCollapsed", .Bool(!now))
+        }
+        .More => more_menu(s, mut d, .Node(more_node(s, d)))
+        .AllInboxes => {
+            d.shut("sidebar:switcher")
+            // Outside the tree a folder block starts folded each time its row is picked.
+            if fold_on_select(l) { s.set_folded(mut d, "__unified", true) }
+            s.go(mut d, .AllInboxes)
+        }
+        .Account { id } => {
+            // A folded account in the tree opens its Inbox; anywhere else the folder that was open last.
+            let mailbox = if l.folders == "tree" && is_folded(d, id) { "INBOX" } else { last_mailbox(d, id) }
+            if l.folders == "nested" { s.hold_row(id) }
+            if fold_on_select(l) { s.set_folded(mut d, id, true) }
+            s.search = ""
+            s.go(mut d, .Folder { account: id.clone(), mailbox })
+        }
+        .AccountInbox { id } => s.go(mut d, .Folder { account: id.clone(), mailbox: "INBOX" })
+        .Near { id, x, y } => s.near_account(mut d, id, x, y)
+        .Gone => s.left_account(mut d)
+        .Stay => s.stay_peek()
+        .Usage => { let id = s.peek.shown.clone(); s.close_peek(); if id != "" { d.say(.Settings { page: "data-usage", spot: id }) } }
+        .Fold { key } => s.set_folded(mut d, key, !is_folded(d, key))
+        .Group { name } => {
+            let now = flags_by(d.pref("collapsedAccountGroups"))
+            let next: Map<str, bool> = Map.new()
+            now.for_each { k, v => if k != name { next.insert(k.clone(), v) } }
+            if !(now.lookup(name) ?? false) { next.insert(name.clone(), true) }
+            d.set(.Sidebar, "collapsedAccountGroups", std.json.Value.parse(std.json.encode(next)) ?? .Null)
+        }
+        .GroupInbox { name } => {
+            d.shut("sidebar:switcher")
+            if fold_on_select(l) { let key = "__group:$name"; s.set_folded(mut d, key, true) }
+            s.go(mut d, .Group { id: name.clone() })
+        }
+        .Folder { account, path } => { d.shut("sidebar:allfolders"); s.search = ""; s.go(mut d, .Folder { account: account.clone(), mailbox: path.clone() }) }
+        .TreeToggle { account, path } => toggle_open(mut d, account, path)
+        .Unified { at, group } => {
+            s.go(mut d, if at > 0 { .Unified { group: group.clone(), folder: UNIFIED_USES[at].clone() } } else if group.is_empty() { .AllInboxes } else { .Group { id: group.clone() } })
+        }
+        .View { id } => {
+            // From one of its folders it goes back to the whole view; from the whole view it closes it. A new one
+            // opens at its Inbox.
+            let whole = d.place == .View { id: id.clone(), account: "", mailbox: "" }
+            let open = if d.place is .View { id: at, .. } { at == id } else { false }
+            if whole && d.screen == .Mail { s.leave_view(mut d) }
+            else {
+                let search = false
+                for x in s.loaded.views { if x.id == id { search = x.is_search() } }
+                s.loaded.view_home = if open || search { "" } else { id.clone() }
+                s.loaded.ask_view_folders(mut d, id)
+                s.go(mut d, .View { id: id.clone(), account: "", mailbox: "" })
+            }
+        }
+        .ViewFold { id } => {
+            let now = flags_by(d.pref("viewFoldersOpen"))
+            let on = !(now.lookup(id) ?? false)
+            now.insert(id.clone(), on)
+            d.set(.Sidebar, "viewFoldersOpen", std.json.Value.parse(std.json.encode(now)) ?? .Null)
+        }
+        .ViewFolder { id, at } => {
+            if at < s.loaded.view_folders.len() {
+                s.go(mut d, view_folder_place(id, s.loaded.view_folders[at]))
+            }
+        }
+        .ViewsFold => d.set(.Sidebar, "viewsSectionCollapsed", .Bool(!d.flag("viewsSectionCollapsed", false)))
+        .EditViews => d.say(.Settings { page: "views", spot: "" })
+        .NewView => d.say(.EditView { id: "" })
+        .Page { screen } => { d.screen = if d.screen == screen { .Mail } else { screen }; d.say(.PlaceChanged) }
+        .Scheduled => d.say(.ScheduledMail)
+        .Find { text } => s.search = text
+        .NewFolder { account } => start_create(mut s, mut d, account, "")
+        .FolderMenu { account, path, x, y } => folder_menu(mut s, mut d, account, path, x, y)
+        .AccountMenu { id, x, y } => account_menu(mut s, mut d, id, x, y)
+        .MoreFolders => {
+            let id = s.current(d)
+            if s.all_folders.contains(id) { let _ = s.all_folders.remove(id) } else { let _ = s.all_folders.insert(id) }
+        }
+        .Backup { id } => d.say(.Backup { account: id.clone() })
+        .ReportBug => d.say(.BugReport)
+        .ReferFriend => d.say(.Settings { page: "billing", spot: "refer" })
+        .Discord => d.orders.push(.Link { url: DISCORD_URL })
+        .XSite => d.orders.push(.Link { url: X_URL })
+        .FocusSession => d.say(.FocusSession)
+        .Privacy => cover(mut d)
+        .AddAccount => { d.shut("sidebar:switcher"); d.say(.AddAccount) }
+        .Switcher => { s.find_account = ""; s.chooser_at = .None; d.open("sidebar:switcher", d.words.t("sidebar.findAccount"), .Node(s.bars.at("places").child("all").child("body").child("switcher").child("row").child("under")), .Panel { w: CHOOSER_W, pad: CHOOSER_PAD }); s.type_in(mut d, "find") }
+        .Pick { id } => { d.shut("sidebar:switcher"); s.go(mut d, .Folder { account: id.clone(), mailbox: last_mailbox(d, id) }) }
+        .FindAccount { text } => { s.find_account = text; s.chooser_at = .None }
+        .ChooserStep { by } => s.step_chooser(d, by)
+        .ChooserPick => if s.pick_chooser(d) is .Some(m) { s.on(move m, mut d) }
+        .EditDone => { s.editing = false; s.dragged = .None }
+        .ShortcutsAt { bottom } => d.set(.Sidebar, "sidebarShortcutsAt", std.json.Value.parse(std.json.encode(if bottom { "bottom" } else { "top" })) ?? .Null)
+        .Hide { key } => {
+            // With Views gone nothing would be marked: the view closes.
+            if key == "views" && !l.hides("views") && d.place is .View { .. } { s.leave_view(mut d) }
+            hide_row(mut d, key)
+        }
+        .Move { id, by } => move_account(mut d, id, by)
+        .MoveGroup { name, by } => move_group(mut d, name, by)
+        .DragRow { what, group, by, done } => s.drag_row(mut d, what, group, by, done)
+        .TypedName { text } => { s.draft = text; s.name_bad = "" }
+        .NameDone => name_done(mut s, mut d)
+        .MenuPick { id } => menu_pick(mut s, mut d, id)
+        .NameCancel => close_name(mut s, mut d)
+        .MvAccounts => { s.mv.listing_accounts = !s.mv.listing_accounts }
+        .MvAccount { id } => pick_account(mut s, mut d, id)
+        .MvFilter { text } => { s.mv.filter = text.clone() }
+        .MvPick { path } => pick_target(mut s, mut d, path)
+        .MvConfirm => confirm_move(mut s, mut d)
+        .MvCancel => drop_move(mut s, mut d)
+        .MvUpgrade => { drop_move(mut s, mut d); d.say(.Premium { feature: "folderMove" }) }
+        .MvJob { id, act } => act_on_job(mut s, mut d, id, act)
+        .Thumb { key, by, done } => s.thumb(key, by, done)
+        .FoldersHigh { by, done } => s.resize_folders(mut d, by, done)
+        .TryAgain { id } => {
+            if s.healths.lookup(id) is .Some(h) { h.trying = true; s.healths.insert(id.clone(), h) }
+            d.say(.Refresh { account: id.clone() })
+            d.after(.Sidebar, "hiccup", 3100)
+        }
+        .FixLogin { id: _ } => d.say(.Settings { page: "accounts", spot: "connection" })
+        .Trouble { id } => {
+            s.target_account = id.clone()
+            d.dialog(layers.Dialog { key: "sidebar:trouble", title: d.words.t("sidebar.accountConnection"), size: .Sm, body: true })
+        }
+        .OtherServer { id } => { d.shut("sidebar:trouble"); d.say(.ChangeServer { account: id.clone() }) }
+        .Aside { x, y } => more_menu(s, mut d, .Point { x, y })
+        .ProgressAt { top } => d.set(.Sidebar, "sidebarProgressAt", if top { .Str("top") } else { .Str("bottom") })
+        .TabsMore { under } => d.open("sidebar:allfolders", d.words.t("sidebar.allFolders"), .Node(under), .Panel { w: FOLDERS_W, pad: FOLDERS_PAD })
+        .Aim { at } => d.orders.push(.Focus(at))
+        .TabsShut => d.shut("sidebar:allfolders")
+        .TabScroll { to, at } => { s.tab_off = to; s.tab_held = at.clone() }
+    }
+}
+
+pub const DISCORD_URL: str = "https://discord.gg/3GB62ethD8"
+pub const X_URL: str = "https://x.com/GraphicMeat"
+/// What the six are for the mail server; the Inbox has no such word.
+pub const UNIFIED_USES: [str; 6] = ["", "\\Sent", "\\Drafts", "\\Junk", "\\Trash", "\\Archive"]
+
+// ---- What came from elsewhere ----
+
+const RECOUNT_MS: u64 = 700
+pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    match move h {
+        .Fresh => { d.private_mode = d.pref("enabled", "mailvault-privacy").as_bool() ?? false; s.follow_width(mut d); s.want_icon(mut d); s.want_faces(mut d); s.loaded.load(mut d); ask_jobs(mut d); d.call(.Sidebar, "schedule", client.Method.BACKUP_SCHEDULE_GET, "{}"); ask_health(mut d); keep_asking(mut d) }
+        .Answer { tag, result } => {
+            if tag == "schedule" { if result is .Ok(reply) { s.take_schedule(std.json.Value.parse(reply) ?? .Null) } }
+            else if tag.starts_with("health:") { let id = tag[7..tag.len()].clone(); if result is .Ok(reply) { s.take_health(mut d, id, reply) } }
+            else if tag.starts_with("moved:") { if result is .Ok(reply) { s.take_moved(d, tag[6..tag.len()].clone(), reply) } }
+            else if tag.starts_with("gravatar:") { s.take_gravatar(mut d, tag[9..tag.len()].clone(), move result) }
+            else if tag.starts_with("op:") || tag.starts_with("creds:") || tag.starts_with("move:") { op_answer(mut s, mut d, tag, move result) }
+            else {
+                let counted = tag.starts_with("count:")
+                s.loaded.answer(mut d, tag, move result)
+                if counted { s.tell_badge(mut d) }
+                if tag == "views" && d.place is .View { id, .. } { s.loaded.ask_view_folders(mut d, id) }
+            }
+        }
+        .Said(said) => match move said {
+            .AccountsChanged => {
+                for a in d.accounts { if !s.loaded.boxes.contains(a.id) { ask_folders(mut d, a.id) } }
+                s.loaded.recount_all(mut d)
+                s.want_faces(mut d)
+            }
+            .SettingsChanged => { s.want_icon(mut d); s.want_faces(mut d); s.tell_badge(mut d) }
+            .NothingUnread => if d.place is .Folder { .. } { s.flash.start() }
+            .MailChanged => { ask_health(mut d); s.loaded.recount_all(mut d); s.loaded.count_views(mut d) }
+            // Something was done to mail, or more came: counted once it is quiet, for the daemon writes it down after its answer.
+            .RowsChanged => { d.after(.Sidebar, "recount", RECOUNT_MS); s.tell_badge(mut d) }
+            .PlaceChanged => {
+                if d.place is .Folder { account, mailbox } { s.active = account.clone(); ask_held(mut d, account, mailbox) }
+                if !(d.place is .View { .. } | .Search | .Snoozed) { s.before = .Some(d.place.clone()) }
+                if d.place is .View { id, .. } { if id != s.loaded.view_open { s.loaded.ask_view_folders(mut d, id) } }
+            }
+            _ => {}
+        }
+        .Event { topic, payload } => op_event(mut s, mut d, topic, payload)
+        .Layer(did) => on_layer(mut s, mut d, move did)
+        .After { tag } => if tag == "typing" { if !s.typing.is_none() { d.orders.push(.Focus(s.typing)) } } else if tag == "recount" { s.loaded.recount_all(mut d); s.loaded.count_views(mut d) } else if tag == "health" { ask_health(mut d); keep_asking(mut d) } else if tag.starts_with("peek:") { s.peek_due(mut d, tag) } else if tag != "hiccup" { op_after(mut s, mut d, tag) }
+        _ => {}
+    }
+}
+
+/// Below this the sidebar folds by itself, and opens again with the room.
+const NARROW: f32 = 900.0
+/// The window may have another width: to be called whenever `d.size` was set. Only a change of it does something, so the
+/// person can open the sidebar in a narrow window too. Today's `useAutoCollapseSidebar.js`.
+pub fn State.follow_width(mut s: State, mut d: frame.Desk) {
+    if s.wide == d.size.w { return }
+    s.wide = d.size.w
+    if d.size.w < NARROW && !d.collapsed() { s.folded_itself = true; d.set(.Sidebar, "sidebarCollapsed", .Bool(true)) }
+    else if d.size.w >= NARROW && d.collapsed() && s.folded_itself { s.folded_itself = false; d.set(.Sidebar, "sidebarCollapsed", .Bool(false)) }
+}
+
+/// Right before each draw: for what moves.
+pub fn State.settle<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) { s.settle_bars(mut scene, d); s.flash.settle(scene.now_ns, !(scene.motion.pref is .Full)) }
+pub fn State.moving(s: State) -> bool { s.bars.busy() || s.flash.on() }
+
+/// True when this screen has something to show there; the program asks before it makes room.
+pub fn State.fills(s: State, _d: frame.Desk, spot: frame.Spot) -> bool {
+    match spot {
+        .Main => true
+        .Hud => !s.jobs.is_empty() || s.peek.shown != ""
+        .Panel { key } => key.starts_with("sidebar:")
+        .Dialog { key } => key.starts_with("sidebar:")
+        _ => false
+    }
+}
+
+/// Fills a spot. `hole` draws what belongs to another screen.
+pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, _hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    if spot is .Tabs { width } { s.draw_tabs(mut v, d, width, send); return }
+    v.scope("sidebar", |move m: Msg| -> M { send(move m) }) { mut v =>
+        match spot {
+            .Main => if d.collapsed() { draw_rail(s, mut v, d) } else { draw_side(s, mut v, d) }
+            .Hud => { if !s.jobs.is_empty() { draw_moves(s, mut v, d) }; if s.peek.shown != "" { draw_peek(s, mut v, d) } }
+            .Panel { key } => draw_panel(s, mut v, d, key)
+            .Dialog { key } => draw_dialog(s, mut v, d, key)
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,453 @@
+/// Dates and times as MailVault's `dateFormat.js`, `emailDateCore.js` and its screens write them.
+/// The words come from the tables `gen/formats.mjs` takes from Intl and date-fns.
+namespace words
+
+/// An instant, and how far east of UTC this computer's clock stood at it, in seconds
+/// (`std.sys.Clock.zone_offset` of that instant, so a clock change is right).
+@derive(Copy)
+pub struct When {
+    pub at: i64,
+    pub offset: i64,
+}
+
+/// Which locale today's code hands to Intl: the language with the computer's region for English
+/// (`intlLocale`), the language alone (`getLocale`), or the charts' (English is British there).
+/// The three are one for every language but English.
+@derive(Copy, Eq)
+pub enum Loc { Region, App, Chart }
+
+/// The Time Format setting.
+@derive(Copy, Eq)
+pub enum Hour { Auto, H12, H24 }
+
+/// Every layout MailVault asks Intl for. `Hour` changes only `Time`, `WeekdayTime` and `DayTime`.
+@derive(Copy, Eq)
+pub enum Shape {
+    /// "Jan 5"
+    Day
+    /// "Jan 5, 2026"
+    DayYear
+    /// `dateStyle: 'medium'`
+    MediumDate
+    /// "January 5, 2026"
+    LongDate
+    /// "Monday, January 5, 2026"
+    FullDate
+    /// "1/5/2026"
+    NumericDate
+    /// "1/5/2026, 1:05:00 PM"
+    NumericDateTime
+    /// "Jan 5, 2026, 01:05 PM"
+    MinuteDate
+    MediumDateTime
+    LongDateTime
+    /// "1:05:00 PM"
+    TimeSeconds
+    Weekday
+    WeekdayShort
+    WeekdayNarrow
+    MonthYear
+    Month
+    MonthShort
+    MonthShortYear
+    Year
+    /// "1:05 PM"
+    Time
+    /// "Mon 1:05 PM"
+    WeekdayTime
+    /// "Mon, Jan 5, 1:05 PM"
+    DayTime
+}
+
+priv fn Shape.name(s: Shape) -> str {
+    match s {
+        .Day => "Day", .DayYear => "DayYear", .MediumDate => "MediumDate", .LongDate => "LongDate", .FullDate => "FullDate",
+        .NumericDate => "NumericDate", .NumericDateTime => "NumericDateTime", .MinuteDate => "MinuteDate",
+        .MediumDateTime => "MediumDateTime", .LongDateTime => "LongDateTime", .TimeSeconds => "TimeSeconds",
+        .Weekday => "Weekday", .WeekdayShort => "WeekdayShort", .WeekdayNarrow => "WeekdayNarrow", .MonthYear => "MonthYear",
+        .Month => "Month", .MonthShort => "MonthShort", .MonthShortYear => "MonthShortYear", .Year => "Year",
+        .Time => "Time", .WeekdayTime => "WeekdayTime", .DayTime => "When",
+    }
+}
+
+@derive(std.Json)
+struct Formats {
+    first_day: u64,
+    tables: Vec<Vec<str>>,
+    /// Text at even places, a field and its table at odd ones ("M3"; "2d4" is the range's second day).
+    shapes: std.Map<str, Vec<str>>,
+    fns: std.Map<str, u64>,
+    group: str,
+    decimal: str,
+    min_group: u64,
+    percent: Vec<str>,
+    ms_one: Vec<str>,
+    ms: Vec<str>,
+    s_one: Vec<str>,
+    s: Vec<str>,
+    hours: Vec<str>,
+    minutes: Vec<str>,
+    list: Vec<str>,
+}
+
+@derive(std.Json)
+struct Regions {
+    en: std.Map<str, str>,
+    likely: std.Map<str, str>,
+}
+
+struct Written {
+    here: Formats,
+    /// English only: `en` and `en-GB`. Every other language writes all three alike.
+    app: Option<Formats>,
+    chart: Option<Formats>,
+}
+
+/// The English file a computer's language tag reads by: its region, or the one its language
+/// stands for, else American.
+fn english_layout(regions: Regions, system: str) -> str {
+    let (language, script, area) = tag_parts(system)
+    if language != "en" {
+        let key = "$language-$script"
+        if !regions.likely.contains_str(key) { key = language.clone() }
+        let .Some(usual) = regions.likely.get_view_str(key) else { return "en-US" }
+        if area.is_empty() { area = usual.to_owned() }
+    }
+    if regions.en.get_view_str(area) is .Some(file) { return file.to_owned() }
+    "en-US"
+}
+
+priv fn formats(dir: str, name: str) -> Formats needs { std.sys.Fs } fails { LoadError } {
+    read_json<Formats>("$dir/formats/$name.json")?
+}
+
+fn read_written(dir: str, lang: Lang, system: str) -> Written needs { std.sys.Fs } fails { LoadError } {
+    if !(lang is .En) { return Written { here: formats(dir, lang.code())?, app: .None, chart: .None } }
+    let regions = read_json<Regions>("$dir/formats/regions.json")?
+    let here = formats(dir, english_layout(regions, system))?
+    let app = formats(dir, "en-US")?
+    let chart = formats(dir, "en-GB")?
+    Written { here, app: .Some(move app), chart: .Some(move chart) }
+}
+
+/// What the computer's clock and calendar read at an instant.
+@derive(Copy)
+struct Civil {
+    /// Days since 1970.
+    days: i64,
+    year: i64,
+    /// 0 is January.
+    month: u64,
+    /// 1 is the first.
+    day: u64,
+    /// 0 is Sunday.
+    weekday: u64,
+    hour: u64,
+    minute: u64,
+    second: u64,
+}
+
+fn civil(t: When) -> Civil {
+    let local = t.at + t.offset
+    let rest = local % 86400
+    let days = local / 86400
+    if rest < 0 { rest += 86400; days -= 1 }
+    let z = days + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let weekday = (days + 4) % 7
+    if weekday < 0 { weekday += 7 }
+    Civil {
+        days, year: yoe + era * 400 + (if month <= 2 { 1 } else { 0 }), month: (month - 1).to_u64(), day: (doy - (153 * mp + 2) / 5 + 1).to_u64(),
+        weekday: weekday.to_u64(), hour: (rest / 3600).to_u64(), minute: (rest % 3600 / 60).to_u64(), second: (rest % 60).to_u64(),
+    }
+}
+
+priv fn render(f: Formats, key: str, a: Civil, b: Civil, mut out: str) {
+    // Every key is a file's: `gen/formats.mjs` writes them all, and the tests read them all.
+    let pieces = f.shapes.get_view_str(key)
+    if pieces is .Some(list) {
+        for i in 0..list.len() {
+            let piece: view str = list[i][0..list[i].len()]
+            if i % 2 == 0 { out.push(piece); continue }
+            let bytes = std.bytes.of_str(piece)
+            let second = bytes[0] == 50
+            let at: u64 = if second { 1 } else { 0 }
+            let field = bytes[at]
+            let c = if second { b } else { a }
+            if field == 121 {
+                let year = c.year
+                out.push("$year")
+                continue
+            }
+            let table: u64 = 0
+            for k in at + 1..bytes.len() { table = table * 10 + (bytes[k] - 48).to_u64() }
+            let value = if field == 77 { c.month } else if field == 100 { c.day - 1 } else if field == 69 { c.weekday } else if field == 109 { c.minute } else if field == 115 { c.second } else { c.hour }
+            out.push(f.tables[table][value])
+        }
+    }
+}
+
+priv fn hour_key(shape: Shape, hour: Hour) -> str {
+    let name = shape.name()
+    if shape is .Time | .WeekdayTime | .DayTime {
+        if hour is .H12 { return "$name.12" }
+        if hour is .H24 { return "$name.24" }
+    }
+    name
+}
+
+priv fn write_shape(f: Formats, shape: Shape, hour: Hour, c: Civil) -> str {
+    let out = ""
+    render(f, hour_key(shape, hour), c, c, mut out)
+    out
+}
+
+/// A date or time in one of MailVault's layouts.
+pub fn Words.date(w: Words, shape: Shape, t: When, loc: Loc = .Region, hour: Hour = .Auto) -> str {
+    let c = civil(t)
+    if loc is .App && w.written.app is .Some(f) { return write_shape(f, shape, hour, c) }
+    if loc is .Chart && w.written.chart is .Some(f) { return write_shape(f, shape, hour, c) }
+    write_shape(w.written.here, shape, hour, c)
+}
+
+/// The first day of the week in the calendar, 0 for Sunday (`DateTimePicker.weekStart`).
+pub fn Words.first_day(w: Words) -> u64 { w.written.here.first_day }
+
+/// "March 2021"; `month` is 1 to 12.
+pub fn Words.month_year(w: Words, year: i64, month: u64, loc: Loc = .Region) -> str {
+    w.date(.MonthYear, When { at: days_of(year, month, 15) * 86400, offset: 0 }, loc)
+}
+
+fn days_of(year: i64, month: u64, day: u64) -> i64 {
+    let m = month.to_i64()
+    let y = if m <= 2 { year - 1 } else { year }
+    let era = y / 400
+    let yoe = y - era * 400
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day.to_i64() - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+/// The two days of a searched range, first to last (`formatRange`, medium).
+pub fn Words.range(w: Words, from: When, to: When, loc: Loc = .App) -> str {
+    let a = civil(from)
+    let b = civil(to)
+    let key = if a.year != b.year { "Range.other" } else if a.month != b.month { "Range.year" } else if a.day != b.day { "Range.month" } else { "Range.day" }
+    let out = ""
+    if loc is .App && w.written.app is .Some(f) { render(f, key, a, b, mut out); return out }
+    if loc is .Chart && w.written.chart is .Some(f) { render(f, key, a, b, mut out); return out }
+    render(w.written.here, key, a, b, mut out)
+    out
+}
+
+priv fn pad(mut out: str, n: u64, width: u64) {
+    let text = "$n"
+    for _ in text.len()..width { out.push_byte(48) }
+    out.push(text)
+}
+
+/// One date-fns token: `n` times the letter `letter`. `.None` for one this does not write.
+priv fn Words.token(w: Words, letter: u8, n: u64, c: Civil, mut out: str) -> bool {
+    // date-fns writes with the language's locale object: English is American.
+    let f: view Formats = w.written.here
+    if w.written.app is .Some(app) { f = app }
+    // y M d h H m s, as numbers.
+    let value: u64 = 0
+    match letter {
+        121 => {
+            let year = c.year.to_u64()
+            if n == 2 { pad(mut out, year % 100, 2) } else { pad(mut out, year, n) }
+            return true
+        }
+        77 | 76 if n <= 2 => value = c.month + 1,
+        100 if n <= 2 => value = c.day,
+        72 if n <= 2 => value = c.hour,
+        104 if n <= 2 => value = if c.hour % 12 == 0 { 12 } else { c.hour % 12 },
+        109 if n <= 2 => value = c.minute,
+        115 if n <= 2 => value = c.second,
+        _ => {
+            let name = std.text.from_utf8_lossy([letter])
+            let key = match letter {
+                77 | 76 if n <= 5 => repeat(name, n),
+                69 if n <= 6 => repeat(name, std.num.max(n, 3)),
+                97 if n <= 5 => repeat(name, if n == 2 { 1 } else { n }),
+                _ => return false,
+            }
+            if !(f.fns.get_view_str(key) is .Some(_)) { return false }
+            let table = f.fns.get(key) ?? 0
+            let value = if letter == 69 { c.weekday } else if letter == 97 { c.hour } else { c.month }
+            out.push(f.tables[table][value])
+            return true
+        }
+    }
+    pad(mut out, value, n)
+    true
+}
+
+priv fn repeat(s: str, n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(s) }
+    out
+}
+
+priv fn letter_byte(b: u8) -> bool { (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
+
+/// A date in a date-fns pattern, as Settings' custom format takes it. `.None` where date-fns
+/// would throw: an unknown letter.
+/// shortcut: the tokens for year, month, day, weekday, AM/PM, hour, minute and second, and `do`.
+/// A rarer date-fns token (week, quarter, era, zone, `P`) also gives `.None`, until someone uses one.
+pub fn Words.pattern(w: Words, pattern: str, t: When) -> Option<str> {
+    let bytes = std.bytes.of_str(pattern)
+    let c = civil(t)
+    let out = ""
+    let i: u64 = 0
+    let text: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b != 39 && !letter_byte(b) { i += 1; continue }
+        out.push(pattern[text..i])
+        if b == 39 {
+            // 'quoted words' print as they are, and '' is one quote.
+            if i + 1 < bytes.len() && bytes[i + 1] == 39 {
+                out.push("'")
+                i += 2
+            } else {
+                let from = i + 1
+                let end = from
+                loop {
+                    if end >= bytes.len() { break }
+                    if bytes[end] != 39 { end += 1; continue }
+                    if end + 1 < bytes.len() && bytes[end + 1] == 39 { end += 2; continue }
+                    break
+                }
+                let quoted = pattern[from..std.num.min(end, bytes.len())].clone()
+                out.push(quoted.replace("''", "'"))
+                i = end + 1
+            }
+        } else {
+            let n: u64 = 1
+            while i + n < bytes.len() && bytes[i + n] == b { n += 1 }
+            if b == 100 && i + n < bytes.len() && bytes[i + n] == 111 && n == 1 {
+                // `do`: "1st", "1er", "1日".
+                let f: view Formats = w.written.here
+                if w.written.app is .Some(app) { f = app }
+                out.push(f.tables[f.fns.get("do") ?? 0][c.day - 1])
+                n = 2
+            } else if !w.token(b, n, c, mut out) {
+                return .None
+            }
+            i += n
+        }
+        text = std.num.min(i, bytes.len())
+    }
+    out.push(pattern[text..bytes.len()])
+    .Some(out)
+}
+
+/// The Date Format, custom pattern and Time Format settings.
+pub struct DatePrefs {
+    /// "auto", one of the four presets, or "custom".
+    pub date: str = "auto",
+    pub custom: str = "",
+    pub time: Hour = .Auto,
+}
+
+/// The preset's pattern with and without its year.
+priv fn preset(name: str, year: bool) -> Option<str> {
+    for (full, short) in [("MM/dd/yyyy", "MM/dd"), ("dd/MM/yyyy", "dd/MM"), ("yyyy-MM-dd", "MM-dd"), ("dd MMM yyyy", "dd MMM")] {
+        if full == name { return .Some(if year { full.clone() } else { short.clone() }) }
+    }
+    .None
+}
+
+priv fn Words.written_as(w: Words, pattern: str, fallback: str, t: When) -> str {
+    w.pattern(pattern, t) ?? w.pattern(fallback, t) ?? ""
+}
+
+/// `formatTime`.
+pub fn Words.time(w: Words, t: When, p: DatePrefs) -> str {
+    match p.time {
+        .H24 => w.pattern("HH:mm", t) ?? "",
+        .H12 => w.pattern("h:mm a", t) ?? "",
+        .Auto => w.date(.Time, t),
+    }
+}
+
+/// `formatDateOnly`: a date without its time. The year shows for another year, or always.
+pub fn Words.date_only(w: Words, t: When, now: When, p: DatePrefs, always_year: bool = false) -> str {
+    let year = always_year || civil(t).year != civil(now).year
+    if p.date == "custom" && !p.custom.is_empty() { return w.written_as(p.custom, "MMM d, yyyy", t) }
+    if preset(p.date, year) is .Some(pattern) { return w.pattern(pattern, t) ?? "" }
+    w.date(if year { .DayYear } else { .Day }, t)
+}
+
+/// `formatDateTime`: "Jan 5, 2026, 1:05 PM".
+pub fn Words.date_time(w: Words, t: When, p: DatePrefs) -> str {
+    let date = if p.date == "custom" && !p.custom.is_empty() {
+        w.written_as(p.custom, "MMM d, yyyy", t)
+    } else if preset(p.date, true) is .Some(pattern) {
+        w.pattern(pattern, t) ?? ""
+    } else {
+        w.date(.DayYear, t)
+    }
+    "$date, ${w.time(t, p)}"
+}
+
+/// `formatRowDateTime`.
+pub fn Words.row_date_time(w: Words, t: When, now: When, p: DatePrefs) -> str {
+    "${w.date_only(t, now, p)}, ${w.time(t, p)}"
+}
+
+/// `formatDateLong`: "January 5, 2026", or the picked format.
+pub fn Words.date_long(w: Words, t: When, p: DatePrefs) -> str {
+    if p.date == "custom" && !p.custom.is_empty() { return w.written_as(p.custom, "MMMM d, yyyy", t) }
+    if preset(p.date, true) is .Some(pattern) { return w.pattern(pattern, t) ?? "" }
+    w.date(.LongDate, t)
+}
+
+/// The list's date column (`formatEmailDate`): the time today, "Yesterday", the weekday this
+/// week (Sunday first, as date-fns counts), then the date.
+pub fn Words.email_date(w: Words, t: When, now: When, p: DatePrefs) -> str {
+    let c = civil(t)
+    let n = civil(now)
+    if c.days == n.days { return w.time(t, p) }
+    if c.days == n.days - 1 { return w.t("bulk.ops.yesterday") }
+    if c.days - c.weekday.to_i64() == n.days - n.weekday.to_i64() { return w.date(.Weekday, t) }
+    let old = c.year != n.year
+    if p.date == "auto" || p.date.is_empty() { return w.date(if old { .DayYear } else { .Day }, t) }
+    if p.date == "custom" && !p.custom.is_empty() { return w.written_as(p.custom, "MMM d, yyyy", t) }
+    if preset(p.date, old) is .Some(pattern) { return w.pattern(pattern, t) ?? "" }
+    w.pattern(if old { "MMM d, yyyy" } else { "MMM d" }, t) ?? ""
+}
+
+/// `formatRelativeTime` of the chat and topic lists.
+pub fn Words.relative(w: Words, t: When, now: When, p: DatePrefs) -> str {
+    let diff = now.at - t.at
+    let mins = floor_div(diff, 60)
+    if mins < -5 { return w.date_only(t, now, p) }
+    if mins < 1 { return w.t("util.emailParser.justNow") }
+    if mins < 60 { return w.tv("util.emailParser.mAgo", [("diffMins", .Count(mins))]) }
+    if diff < 86400 { return w.tv("util.emailParser.hAgo", [("diffHours", .Count(diff / 3600))]) }
+    if diff < 2 * 86400 { return w.t("bulk.ops.yesterday") }
+    if diff < 7 * 86400 { return w.date(.WeekdayShort, t) }
+    w.date_only(t, now, p)
+}
+
+/// Billing's "3m ago" (`BillingSettings.timeAgo`), for a time that is known.
+pub fn Words.ago(w: Words, t: When, now: When) -> str {
+    let diff = now.at - t.at
+    let mins = floor_div(diff, 60)
+    if mins < 1 { return w.t("settings.billing.justNow") }
+    if mins < 60 { return w.tv("settings.billing.mAgo", [("mins", .Count(mins))]) }
+    if diff < 86400 { return w.tv("settings.billing.hAgo", [("hrs", .Count(diff / 3600))]) }
+    w.tv("settings.billing.dAgo", [("Math", .Count(diff / 86400))])
+}
+
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if a % b < 0 { q - 1 } else { q }
+}

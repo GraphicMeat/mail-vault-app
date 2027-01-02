@@ -1,0 +1,273 @@
+/// Settings > Storage: nothing is removed without its question, twice, or after an answer nobody has.
+namespace storage
+
+const TWO: str = "{\"accounts\":[{\"id\":\"a1\"},{\"id\":\"b2\"}]}"
+
+test "emptying the vault asks, then removes one account after the other, each only after the last is certain" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Store(.AskEmpty), mut d)
+        assert asked(d, "storage:empty") && calls_of(d) == 0
+        yes(mut s, mut d, "storage:empty")
+        assert sent(d, client.Method.ACCOUNTS_LIST).len() == 1 && sent(d, client.Method.ACCOUNTS_REMOVE_LOCAL).is_empty()
+        // A second press does nothing more.
+        yes(mut s, mut d, "storage:empty")
+        assert calls_of(d) == 0
+        ok(mut s, mut d, "store.empty.list", TWO)
+        assert sent(d, client.Method.ACCOUNTS_REMOVE_LOCAL) == ["{\"accountId\":\"a1\"}"]
+        ok(mut s, mut d, "store.empty.one", "{\"accountId\":\"a1\",\"outcome\":\"complete\"}")
+        assert sent(d, client.Method.ACCOUNTS_REMOVE_LOCAL) == ["{\"accountId\":\"b2\"}"]
+        ok(mut s, mut d, "store.empty.one", "{\"accountId\":\"b2\",\"outcome\":\"complete\"}")
+        assert calls_of(d) == 0 && shut(d, "storage:empty") && said(d, .CloseSettings) && !s.store.empty_failed
+    }
+}
+test "a list that may not be whole empties nothing" {
+    provide { std.sys.Host } {
+        for reply in ["{}", "{\"accounts\":[{\"id\":\"a1\"}],\"recovered\":true}", "{\"accounts\":[{\"id\":\"a1\"},{\"id\":\"a1\"}]}", "{\"accounts\":[{}]}", "nonsense"] {
+            let d = desk_for_test()?
+            let s = State {}
+            yes(mut s, mut d, "storage:empty")
+            ok(mut s, mut d, "store.empty.list", reply)
+            assert calls_of(d) == 0 && s.store.empty_failed && asked(d, "storage:empty") && !shut(d, "storage:empty")
+        }
+    }
+}
+test "emptying stops at the first account whose end nobody knows" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            yes(mut s, mut d, "storage:empty")
+            bad(mut s, mut d, "store.empty.list", dropped(k))
+            assert calls_of(d) == 0 && s.store.empty_failed
+            yes(mut s, mut d, "storage:empty")
+            ok(mut s, mut d, "store.empty.list", TWO)
+            bad(mut s, mut d, "store.empty.one", dropped(k))
+            assert calls_of(d) == 0 && s.store.empty_failed && !shut(d, "storage:empty") && said(d, .AccountsChanged)
+        }
+        for reply in ["{\"accountId\":\"a1\",\"outcome\":\"partial\"}", "{\"accountId\":\"b2\",\"outcome\":\"complete\"}", "{\"accountId\":\"a1\",\"outcome\":\"complete\",\"error\":\"x\"}", "{}", "null"] {
+            let d = desk_for_test()?
+            let s = State {}
+            yes(mut s, mut d, "storage:empty")
+            ok(mut s, mut d, "store.empty.list", TWO)
+            ok(mut s, mut d, "store.empty.one", reply)
+            assert calls_of(d) == 0 && s.store.empty_failed
+        }
+    }
+}
+test "mail of an earlier server goes only after the second press, and a lost answer is said and read again" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Store(.PurgeOld), mut d)
+        assert calls_of(d) == 0
+        s.on(.Store(.AskOld), mut d)
+        s.on(.Store(.Stop), mut d)
+        s.on(.Store(.PurgeOld), mut d)
+        assert calls_of(d) == 0
+        for k in 0..3u64 {
+            s.on(.Store(.AskOld), mut d)
+            d.orders = []
+            s.on(.Store(.PurgeOld), mut d)
+            s.on(.Store(.PurgeOld), mut d)
+            assert sent(d, client.Method.MAILDIR_PURGE_ORPHANS).len() == 1
+            bad(mut s, mut d, "store.purge", dropped(k))
+            assert s.store.old_error.starts_with(UNKNOWN) == (k > 0) && s.store.old_error != ""
+            assert sent(d, client.Method.MAILDIR_ORPHAN_STATS).len() == 1 && sent(d, client.Method.MAILDIR_PURGE_ORPHANS).is_empty()
+        }
+    }
+}
+test "the cached mail goes only after the second press, and the list is read again only when both parts are done" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Store(.ClearCache), mut d)
+        assert calls_of(d) == 0
+        s.on(.Store(.AskCache), mut d)
+        s.on(.Store(.ClearCache), mut d)
+        ok(mut s, mut d, "store.clear", "{\"deletedCount\":3,\"skippedArchived\":1}")
+        assert sent(d, client.Method.CLEAR_EMAIL_CACHE).len() == 1 && !said(d, .Refresh { account: "" })
+        ok(mut s, mut d, "store.headers", "null")
+        assert said(d, .Refresh { account: "" }) && !s.store.clearing
+        for k in 0..3u64 { for second in [false, true] {
+            s.on(.Store(.AskCache), mut d)
+            s.on(.Store(.ClearCache), mut d)
+            if second { ok(mut s, mut d, "store.clear", "{\"deletedCount\":3}") }
+            bad(mut s, mut d, if second { "store.headers" } else { "store.clear" }, dropped(k))
+            assert s.store.cache_error.starts_with(UNKNOWN) == (k > 0) && s.store.cleared.is_null() && !said(d, .Refresh { account: "" }) && sent(d, client.Method.CLEAR_EMAIL_CACHE).is_empty()
+        } }
+    }
+}
+test "without Premium the press on Keep everything only explains" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.premium = false
+        let s = State {}
+        s.on(.Store(.Mode(Pick { at: 3 })), mut d)
+        assert s.store.upsell && calls_of(d) == 0
+        s.on(.Store(.Mode(Pick { at: 2 })), mut d)
+        assert !s.store.upsell && mode_of(d) == 2
+    }
+}
+
+// ---- Message format ----
+
+test "each conversion is asked anew, and old files are only deleted when that was picked this time" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Format(.Convert), mut d)
+        s.on(.Format(.Old(Pick { at: 1 })), mut d)
+        s.hear(.Layer(.Closed { key: "storage:convert" }), mut d)
+        d.orders = []
+        s.hear(.Layer(.Chose { key: "storage:convert", id: "start" }), mut d)
+        assert calls_of(d) == 0
+        s.on(.Format(.Convert), mut d)
+        s.hear(.Layer(.Chose { key: "storage:convert", id: "start" }), mut d)
+        s.hear(.Layer(.Chose { key: "storage:convert", id: "start" }), mut d)
+        assert sent(d, client.Method.STORAGE_FORMAT_CONVERT) == ["{\"to\":\"jmap\",\"oldFiles\":\"retire\"}"]
+    }
+}
+test "a conversion or a deletion of old files with a lost answer says so and asks the daemon what is true" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 { for purge in [false, true] {
+            let d = desk_for_test()?
+            let s = State {}
+            s.on(.Format(if purge { .AskPurge } else { .Convert }), mut d)
+            assert calls_of(d) == 0
+            s.hear(.Layer(if purge { .Chose { key: "storage:purge", id: "confirm" } } else { .Chose { key: "storage:convert", id: "start" } }), mut d)
+            assert calls_of(d) == 1
+            bad(mut s, mut d, if purge { "format.do.purge" } else { "format.do.convert" }, dropped(k))
+            assert s.format.error.starts_with(UNKNOWN) == (k > 0) && s.format.busy == ""
+            assert calls_of(d) == 2 && sent(d, client.Method.STORAGE_FORMAT_GET).len() == 1 && sent(d, client.Method.STORAGE_FORMAT_RETIRED).len() == 1
+        } }
+    }
+}
+
+// ---- Auto-Cleanup ----
+
+fn with_rule(mut d: frame.Desk) { put_rules(mut d, [Rule { id: "r1" }.json(.Null)]); d.orders = [] }
+
+test "rules run by hand only after their number of emails was on screen" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        with_rule(mut d)
+        s.hear(.Layer(.Chose { key: "storage:clean", id: "confirm" }), mut d)
+        assert calls_of(d) == 0
+        s.on(.Clean(.Run), mut d)
+        assert sent(d, client.Method.CLEANUP_PREVIEW).len() == 1 && sent(d, client.Method.CLEANUP_RUN_NOW).is_empty()
+        ok(mut s, mut d, "clean.preview", "{\"deleted\":12}")
+        assert asked(d, "storage:clean") && calls_of(d) == 0
+        s.hear(.Layer(.Closed { key: "storage:clean" }), mut d)
+        yes(mut s, mut d, "storage:clean")
+        assert calls_of(d) == 0
+        s.on(.Clean(.Run), mut d)
+        ok(mut s, mut d, "clean.preview", "{\"deleted\":12}")
+        yes(mut s, mut d, "storage:clean")
+        yes(mut s, mut d, "storage:clean")
+        assert calls_of(d) == 0 && s.clean.running
+    }
+}
+test "a preview that didn't come runs nothing, and a run with a lost answer is asked about, not repeated" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            with_rule(mut d)
+            s.on(.Clean(.Run), mut d)
+            bad(mut s, mut d, "clean.preview", dropped(k))
+            assert sent(d, client.Method.CLEANUP_RUN_NOW).is_empty() && !asked(d, "storage:clean") && s.clean.result != ""
+            s.on(.Clean(.Run), mut d)
+            ok(mut s, mut d, "clean.preview", "{}")
+            assert sent(d, client.Method.CLEANUP_RUN_NOW).is_empty() && !asked(d, "storage:clean")
+            s.on(.Clean(.Run), mut d)
+            ok(mut s, mut d, "clean.preview", "{\"deleted\":1}")
+            yes(mut s, mut d, "storage:clean")
+            bad(mut s, mut d, "clean.run", dropped(k))
+            assert sent(d, client.Method.CLEANUP_RUN_NOW).is_empty() && s.clean.result.starts_with(UNKNOWN) == (k > 0)
+            assert sent(d, client.Method.CLEANUP_STATUS).len() == if k > 0 { 1 } else { 0 }
+        }
+    }
+}
+test "a rule is never younger than a week, and removing one takes two presses" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Clean(.Add), mut d)
+        s.on(.Clean(.Age { text: "3" }), mut d)
+        s.on(.Clean(.Save), mut d)
+        assert rules(d).is_empty()
+        s.on(.Clean(.Age { text: "7" }), mut d)
+        s.on(.Clean(.Save), mut d)
+        assert rules(d).len() == 1 && size_of(rules(d)[0], "age") == 7
+        let id = text_of(rules(d)[0], "id")
+        s.on(.Clean(.Remove { id: id.clone() }), mut d)
+        assert rules(d).len() == 1
+        s.on(.Clean(.AskRemove { id: id.clone() }), mut d)
+        s.on(.Clean(.Remove { id: id.clone() }), mut d)
+        assert rules(d).is_empty()
+    }
+}
+
+// ---- Deleted emails, the index, limits ----
+
+test "an email of the bin: one at a time, and after a lost answer the list is read again" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.on(.Bin(.Discard { id: "d1" }), mut d)
+            s.on(.Bin(.Discard { id: "d2" }), mut d)
+            assert sent(d, client.Method.DELETED_DISCARD) == ["{\"ids\":[\"d1\"]}"]
+            bad(mut s, mut d, "bin.act", dropped(k))
+            assert s.bin.error.starts_with(UNKNOWN) == (k > 0) && s.bin.error != "" && sent(d, client.Method.DELETED_LIST).len() == 1 && s.bin.busy == ""
+        }
+    }
+}
+test "the search index goes only after its question; when that fails it stays on" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.on(.Index(.AskDelete), mut d)
+            assert asked(d, "storage:index") && sent(d, client.Method.SEARCH_INDEX_DESTROY).is_empty()
+            yes(mut s, mut d, "storage:index")
+            assert sent(d, client.Method.SEARCH_INDEX_DESTROY).len() == 1 && !index_on(d)
+            yes(mut s, mut d, "storage:index")
+            assert sent(d, client.Method.SEARCH_INDEX_DESTROY).is_empty()
+            bad(mut s, mut d, "index.destroy", dropped(k))
+            assert index_on(d) && s.index.error.starts_with(UNKNOWN) == (k > 0) && sent(d, client.Method.SEARCH_INDEX_STATUS).len() == 1
+        }
+    }
+}
+test "times, sizes and numbers read from the daemon" {
+    assert seconds_of("2027-01-04T10:00:00Z") == .Some(1799056800)
+    assert seconds_of("2027-01-04T12:00:00+02:00") == .Some(1799056800)
+    assert seconds_of("2027-01-04") == .Some(1799020800) && seconds_of("soon") is .None
+    assert fixed(1.005, 1) == "1.0" && fixed(-2.35, 0) == "-2" && fixed(0.04, 1) == "0.0"
+    assert with(parse("{\"a\":1,\"b\":2}"), "a", .None).encode() == "{\"b\":2}"
+}
+test "a cleanup by hand goes through the shell, so that the run has the backup folder, and an answer that says nothing is asked about" {
+    provide { std.sys.Host } {
+        for shell in [false, true] {
+            let d = desk_for_test()?
+            let s = State { shell_there: shell }
+            with_rule(mut d)
+            s.on(.Clean(.Run), mut d)
+            ok(mut s, mut d, "clean.preview", "{\"deleted\":1}")
+            d.orders = []
+            yes(mut s, mut d, "storage:clean")
+            let asks = s.take_shell()
+            assert asks.len() == if shell { 1 } else { 0 }
+            if shell { assert asks[0].command == "cleanup_run_now" && asks[0].params == "{}" }
+            assert sent(d, client.Method.CLEANUP_RUN_NOW).len() == if shell { 0 } else { 1 }
+            ok(mut s, mut d, "clean.run", "{}")
+            assert s.clean.result.starts_with(UNKNOWN) && sent(d, client.Method.CLEANUP_STATUS).len() == 1
+            ok(mut s, mut d, "clean.status", "{\"running\":true}")
+            s.on(.Clean(.Run), mut d)
+            assert calls_of(d) == 0 && s.take_shell().is_empty() && s.clean.running
+        }
+    }
+}

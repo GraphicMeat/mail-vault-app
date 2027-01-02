@@ -1,0 +1,404 @@
+/// The Notes to self board.
+namespace people
+
+/// A column of cards, and the room after it.
+const COLUMN_GAP: f32 = 16.0
+const BOARD_PAD: f32 = 24.0
+/// What a card's own line and pad take on one side.
+const CARD_PAD: f32 = 13.0
+const PHOTO_MOST: f32 = 128.0
+
+fn column_of(card: Note) -> str { (card.column ?? "Notes").clone() }
+/// Tag columns A to Z, then Links, Files, Photos, Notes; none that is empty.
+pub fn columns(cards: [Note], shown: [u64]) -> Vec<str> {
+    let tags: Vec<str> = []
+    for i in shown {
+        let name = column_of(cards[i])
+        if has(AUTO, name) || has(tags.view_of(), name) { continue }
+        let at = 0u64
+        while at < tags.len() && lower(tags[at]) < lower(name) { at += 1 }
+        try { tags.insert(at, name)? } catch { _ => {} }
+    }
+    for name in AUTO { for i in shown { if column_of(cards[i]) == name { tags.push(name.clone()); break } } }
+    tags
+}
+/// The cards the filter and the account chips leave, starred first, then newest.
+pub fn visible(s: Notes, d: frame.Desk) -> Vec<u64> {
+    let off = hidden_ids(d)
+    let needle = lower(std.text.trim(s.filter))
+    let out: Vec<u64> = []
+    for i in 0..s.cards.len() {
+        let card = s.cards[i]
+        let on = card.copies.len() == 0 && !has(off.view_of(), card.account)
+        for x in card.copies { if !has(off.view_of(), x.account) { on = true } }
+        if !on { continue }
+        if needle != "" && !lower("${card.subject ?? ""}\n${card.snippet ?? ""}").contains(needle) { continue }
+        let at = 0u64
+        while at < out.len() && ahead(s.cards[out[at]], card) { at += 1 }
+        try { out.insert(at, i)? } catch { _ => {} }
+    }
+    out
+}
+fn ahead(a: Note, b: Note) -> bool {
+    let (x, y) = (a.starred ?? false, b.starred ?? false)
+    if x != y { return x }
+    (a.date ?? 0) >= (b.date ?? 0)
+}
+/// A link's host without `www.`; "" for what is no address.
+pub fn host_of(link: str) -> str {
+    let from = 0u64
+    for i in 0..link.len() { if link.byte(i) == ':' && i + 2 < link.len() && link.byte(i + 1) == '/' && link.byte(i + 2) == '/' { from = i + 3; break } }
+    if from == 0 { return "" }
+    let end = from
+    while end < link.len() && link.byte(end) != '/' && link.byte(end) != '?' && link.byte(end) != '#' { end += 1 }
+    let host = link[from..end].clone()
+    if host.starts_with("www.") { host[4..host.len()].clone() } else { host }
+}
+
+/// The room beside the sidebar; the board has half of it while a card is read.
+pub fn Notes.board_w(s: Notes, d: frame.Desk) -> f32 { let all = std.num.max(0.0, d.size.w - 256.0); if s.reading == "" { all } else { (all / 2.0).floor() } }
+/// A column is a quarter of the board in the window, and today's fixed width beside a card that is read.
+pub fn Notes.column_w(s: Notes, d: frame.Desk) -> f32 {
+    if s.reading != "" { return 288.0 }
+    std.num.min(320.0, std.num.max(245.0, (s.board_w(d) - 2.0 * BOARD_PAD) / 4.0 - 12.0))
+}
+/// The first column that is drawn: one more than is seen, for the arrow keys.
+fn first_column(side: f32, col: f32) -> u64 { (std.num.max(0.0, side - BOARD_PAD) / (col + COLUMN_GAP)).to_u64().saturating_sub(1) }
+/// How far `n` columns reach past the board.
+fn past(n: u64, board: f32, col: f32) -> f32 { std.num.max(0.0, n.to_f32() * (col + COLUMN_GAP) - COLUMN_GAP + 2.0 * BOARD_PAD - board) }
+/// Moves the columns to where the board is scrolled sideways.
+pub fn Notes.settle<M>(s: Notes, mut scene: ui.Scene<M>, d: frame.Desk) {
+    let n = if s.side > 0.0 { columns(s.cards.view_of(), visible(s, d).view_of()).len() } else { 0 }
+    let col = s.column_w(d)
+    let side = std.num.min(s.side, past(n, s.board_w(d), col))
+    for id in scene.slab.shown.id { if scene.slab.shown.find(id.child("notes-strip")) is .Some(_) { motions.place(mut scene, id.child("notes-strip"), motions.Pose { x: first_column(side, col).to_f32() * (col + COLUMN_GAP) - side }); return } }
+}
+
+pub fn notes_view<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, send: |move NMsg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    let c = d.c
+    let p = s.notes
+    let ground = v.style(ui.Style { bg: looks.paint(c.bg) })
+    let all = std.num.max(0.0, d.size.w - 256.0)
+    let board_w = p.board_w(d)
+    v.col("notes-board", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        v.scope("notes", |move m: NMsg| -> M { send(move m) }) { mut v => board_head(s, mut v, d) }
+        v.row("panes", fill_box()) { mut v =>
+            v.col("notes-columns", ui.Box { w: if p.reading == "" { .Fill } else { looks.pt(board_w) }, h: .Fill }) { mut v => v.scope("notes", |move m: NMsg| -> M { send(move m) }) { mut v => board(s, mut v, d, board_w) } }
+            if p.reading != "" {
+                let line = v.style(ui.Style { bg: looks.paint(c.line) })
+                v.rect("line", ui.Box { w: looks.pt(1.0), h: .Fill, style: line })
+                v.col("notes-reader", fill_box()) { mut v =>
+                    v.scope("notes", |move m: NMsg| -> M { send(move m) }) { mut v => if p.find(p.reading) is .Some(i) { reader_bar(mut v, d, p.cards[i], has(p.busy.view_of(), p.reading)) } }
+                    v.col("mail", fill_box()) { mut v => hole(mut v, .Beside { w: all - board_w - 1.0 }) }
+                }
+            }
+        }
+    }
+}
+/// What can be done with the card that is read.
+fn reader_bar(mut v: ui.View<NMsg>, d: frame.Desk, card: Note, busy: bool) {
+    let (c, w) = (d.c, d.words.clone())
+    let (starred, star_ok, there) = (card.starred ?? false, can_star(card, d), server_copies(card, d).len() > 0)
+    v.row("reader-bar", ui.Box { w: .Fill, h: looks.pt(40.0), gap: 4.0, align: .Center, justify: .End, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        for (key, icon, name, ok, rgb, msg) in [
+            ("star", if starred { looks.ICON_STAR_FILLED } else { looks.ICON_STAR }, w.t(if starred { "notes.unstar" } else { "notes.star" }), star_ok, if starred { c.warning } else { c.muted }, NMsg.Star(card.key.clone()))
+            ("done", looks.ICON_CHECK, w.t("notes.markDone"), true, c.muted, NMsg.Done(card.key.clone()))
+            ("delete", looks.ICON_TRASH_2, w.t("common.delete"), there, c.muted, NMsg.Delete(card.key.clone()))
+        ] {
+            let off = busy || !ok
+            bare_icon(mut v, c, key, icon, name, 16.0, if off { looks.mix(c.bg, rgb, 40) } else { rgb }, msg.clone(), key == "star" && starred, 8.0, off)
+            if !ok { v.describe(ui.DISABLED, w.t("notes.folderNotLoaded")) }
+        }
+    }
+    rule(mut v, "under-bar", c)
+}
+fn board_head(s: State, mut v: ui.View<NMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.notes
+    v.describe_label(w.t("notes.title"))
+    v.key(.Escape, ui.Mods {}, .Escape)
+    let filter = v.scope_id().child("head").child("filter").child("field")
+    v.key(.Char { ch: 47u32 }, ui.Mods {}, .ToFilter(filter))
+    let head = pad(mut v, 24.0, 0.0)
+    v.row("head", ui.Box { w: .Fill, h: looks.pt(66.0), gap: 8.0, align: .Center, style: head }) { mut v =>
+        back_button(mut v, c, w.t("notes.back"), .Back)
+        line(mut v, "title", w.t("notes.title"), c.ink, 20.0, looks.TITLE, .Fill)
+        find_field(mut v, c, "filter", w.t("notes.filter"), p.filter, 224.0, { move text => NMsg.Filter(text) })
+        controls.button(mut v, c, "refresh", w.t("notes.refresh"), controls.Button { kind: .Secondary, size: .Sm, icon: looks.ICON_REFRESH_CW, busy: p.status == 0, calm: d.calm }, .Refresh)
+    }
+    rule(mut v, "under", c)
+    if bar(d).len() > 1 { chips(mut v, d) }
+    if p.error != "" {
+        let around = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 24.0, top: 12.0, bottom: 0.0 } })
+        v.row("error", ui.Box { w: .Fill, style: around }) { mut v => v.describe_live_polite(); line(mut v, "text", p.error, c.warning, 14.0) }
+    }
+}
+/// One toggle for each account the board asked about, and the two that turn all.
+fn chips(mut v: ui.View<NMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let off = hidden_ids(d)
+    let around = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 24.0, top: 12.0, bottom: 0.0 } })
+    let shown = bar(d)
+    v.row("chips", ui.Box { w: .Fill, gap: 6.0, align: .Center, style: around }) { mut v =>
+        v.describe_label(w.t("notes.accounts"))
+        for i in 0..shown.len() {
+            let a = d.accounts[shown[i]]
+            let on = !has(off.view_of(), a.id)
+            let name = d.veil(.Name, account_name(d, a))
+            let bg = if on { looks.mix(c.bg, c.ring, 10) } else { c.bg }
+            let face = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), corners: .Capsule, bg: looks.paint(bg), hover_bg: looks.paint(if on { looks.mix(c.bg, c.ring, 20) } else { c.hover }) })
+            v.row_ix(i, ui.Box { w: .Hug, h: looks.pt(24.0), gap: 4.0, align: .Center, style: face }) { mut v =>
+                v.on_click(.Account(a.id.clone()))
+                layers.context(mut v, { x, y => NMsg.Chips { id: a.id.clone(), x, y } })
+                v.describe_label(name)
+                if on { v.describe(ui.CHECKED, "") }
+                let own = account_color(d, a)
+                owner_dot(mut v, "dot", if on { own } else { looks.mix(bg, own, 40) })
+                line(mut v, "name", name, if on { c.accent } else { c.muted }, 12.0, if on { looks.MEDIUM } else { looks.REGULAR })
+            }
+        }
+        controls.button(mut v, c, "all", w.t("notes.selectAll"), controls.Button { kind: .Ghost, size: .Xs, disabled: off.len() == 0 }, .All(true))
+        controls.button(mut v, c, "none", w.t("notes.deselectAll"), controls.Button { kind: .Ghost, size: .Xs, disabled: off.len() == shown.len() }, .All(false))
+    }
+}
+fn owner_dot<M>(mut v: ui.View<M>, key: str, rgb: u32) {
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(rgb) })
+    v.rect(key, ui.Box { w: looks.pt(8.0), h: looks.pt(8.0), style })
+}
+fn message(mut v: ui.View<NMsg>, key: str, text: str, rgb: u32) {
+    let around = pad(mut v, BOARD_PAD, BOARD_PAD)
+    v.col(key, ui.Box { w: .Fill, h: .Fill, style: around }) { mut v => v.describe_live_polite(); line(mut v, "text", text, rgb, 14.0) }
+}
+fn board(s: State, mut v: ui.View<NMsg>, d: frame.Desk, board_w: f32) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.notes
+    if p.status == 0 && p.cards.len() == 0 { message(mut v, "loading", w.t("notes.loading"), c.muted); return }
+    if p.status == 2 { message(mut v, "failed", w.t("notes.failed"), c.warning); return }
+    if p.cards.len() == 0 {
+        v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            line(mut v, "text", w.t("notes.empty"), c.ink, 16.0, looks.MEDIUM)
+            gap(mut v, "room", 12.0)
+            let seen: Vec<str> = []
+            for i in bar(d) {
+                let email = d.accounts[i].email.clone()
+                if email == "" || has(seen.view_of(), email) { continue }
+                v.row_ix(i, hug()) { mut v => line(mut v, "address", d.veil(.Email, email), c.muted, 14.0) }
+                seen.push(email)
+            }
+        }
+        return
+    }
+    let shown = visible(p, d)
+    if shown.len() == 0 { message(mut v, "nothing", w.t("notes.noMatches"), c.muted); return }
+    let names = columns(p.cards.view_of(), shown.view_of())
+    let high = std.num.max(200.0, d.size.h - 102.0)
+    let col = p.column_w(d)
+    let inner = col - 2.0 * CARD_PAD
+    // Where each card of each column begins, and how far the longest column reaches.
+    let places: Vec<Vec<(u64, f32, f32)>> = []
+    let most: f32 = 0.0
+    for name in names {
+        let own: Vec<(u64, f32, f32)> = []
+        let y: f32 = BOARD_PAD + 24.0
+        for i in shown {
+            if column_of(p.cards[i]) != name { continue }
+            let h = card_height(mut v, d, p.cards[i], inner)
+            own.push((i, y, h))
+            y += h + 8.0
+        }
+        most = std.num.max(most, y - 8.0 + BOARD_PAD)
+        places.push(own)
+    }
+    most = std.num.max(0.0, most - high)
+    let wide = past(names.len(), board_w, col)
+    let side = std.num.min(p.side, wide)
+    let from = std.num.min(first_column(side, col), names.len())
+    let till = std.num.min(names.len(), ((side + board_w) / (col + COLUMN_GAP)).to_u64() + 2)
+    let down = std.num.min(p.down, most)
+    let clip = v.style(ui.Style { clip_children: true })
+    v.col("board", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+        let around = v.style(ui.Style { pad: ui.Insets { left: BOARD_PAD, right: 0.0, top: 0.0, bottom: 0.0 } })
+        v.row("notes-strip", ui.Box { w: looks.pt(BOARD_PAD + (till - from).to_f32() * (col + COLUMN_GAP)), h: .Fill, gap: COLUMN_GAP, style: around }) { mut v =>
+            let base = v.scope_id()
+            for k in from..till {
+                let own = places[k].view_of()
+                let title: str = if has(AUTO, names[k]) { w.t("notes.column.${lower(names[k])}") } else { names[k].clone() }
+                // One card more than is seen on either side, for the arrow keys to reach.
+                let first = 0u64
+                while first + 1 < own.len() && own[first + 1].1 + own[first + 1].2 < down { first += 1 }
+                let end = first
+                while end < own.len() && own[end].1 < down + high { end += 1 }
+                end = std.num.min(end + 1, own.len())
+                let heading = first == 0
+                let top = if heading { 0.0 - down } else { own[first].1 - down }
+                let at = ui.ListAt { first: if heading { 0 } else { first + 1 }, end: end + 1, anchor: if heading { 0 } else { first + 1 }, top, sticky: .None, count: own.len() + 1 }
+                let clip = v.style(ui.Style { clip_children: true })
+                v.list("col-$k", ui.Box { w: looks.pt(col), h: .Fill, style: clip }, at) { mut v =>
+                    v.describe_label(title)
+                    if heading {
+                        let room = v.style(ui.Style { pad: ui.Insets { left: 4.0, right: 4.0, top: BOARD_PAD, bottom: 8.0 } })
+                        v.row_ix(0, ui.Box { w: .Fill, gap: 8.0, style: room }) { mut v =>
+                            v.describe_heading()
+                            line(mut v, "title", title.upper(), c.muted, 12.0, looks.SEMIBOLD, .Fill)
+                            line(mut v, "count", "${own.len()}", c.muted, 12.0, looks.SEMIBOLD)
+                        }
+                    }
+                    for r in first..end {
+                        let (i, y, h) = own[r]
+                        let room = v.style(ui.Style { pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 8.0 } })
+                        v.col_ix(r + 1, ui.Box { w: .Fill, style: room }) { mut v => card_view(s, mut v, d, p.cards[i], inner) { mut v =>
+                            let _ = (y, h)
+                            if r + 1 < own.len() { let (_, y, h) = own[r + 1]; v.on_key(.Down, ui.Mods {}, .Walk { to: card_id(base, k, r + 1), col: k, top: y, bottom: y + h, high }) }
+                            if r > 0 { let (_, y, h) = own[r - 1]; v.on_key(.Up, ui.Mods {}, .Walk { to: card_id(base, k, r - 1), col: k, top: y, bottom: y + h, high }) }
+                            for (key, to) in [(ui.KeyIn.Left, k.wrapping_sub(1)), (ui.KeyIn.Right, k + 1)] {
+                                if to >= places.len() { continue }
+                                let n = std.num.min(r, places[to].len() - 1)
+                                let (_, y, h) = places[to][n]
+                                v.on_key(key, ui.Mods {}, .Walk { to: card_id(base, to, n), col: to, top: y, bottom: y + h, high })
+                            }
+                        } }
+                    }
+                }
+            }
+        }
+    }
+    v.on_input_masked(ui.InputMask.of(.Wheel)) { move e =>
+        match e.kind { .Wheel { dy, dx, .. } => .Send(.Wheel { dy, dx, most, wide }), _ => .Pass }
+    }
+}
+fn card_id(base: ui.Id, col: u64, row: u64) -> ui.Id { base.child("col-$col").index(row + 1).child("card") }
+
+/// The hosts a card's links lead to, each once.
+fn hosts_of(card: Note) -> Vec<str> {
+    let hosts: Vec<str> = []
+    if card.links is .Some(l) { for x in l { let h = host_of(x); if h != "" && !has(hosts.view_of(), h) { hosts.push(h) } } }
+    hosts
+}
+/// The rows the hosts take, `(from, end)` each.
+fn host_rows<M>(mut v: ui.View<M>, hosts: [str], inner: f32) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from = 0u64
+    let x: f32 = 0.0
+    for i in 0..hosts.len() {
+        let w = wide(mut v, hosts[i], 11.0) + 12.0
+        if i > from && x + 4.0 + w > inner { out.push((from, i)); from = i; x = w } else { x += w + if i > from { 4.0 } else { 0.0 } }
+    }
+    if hosts.len() > 0 { out.push((from, hosts.len())) }
+    out
+}
+fn subject_of(d: frame.Desk, card: Note) -> str {
+    let own = (card.subject ?? "").clone()
+    if own == "" { d.words.t("common.noSubject") } else { d.veil(.Text, own) }
+}
+/// How high a photo stands: as wide as the card, and cut to its middle when it is higher.
+fn photo_height(x: frame.Picture, inner: f32) -> f32 { std.num.min(PHOTO_MOST, if x.w > 0.0 { inner * x.h / x.w } else { 0.0 }) }
+fn photo_shown(d: frame.Desk, card: Note) -> Option<frame.Picture> {
+    if card.photo() is .None { return .None }
+    if d.pictures.get_view(photo_key(card)) is .Some(x) { .Some(frame.Picture { image: x.image, w: x.w, h: x.h }) } else { .None }
+}
+fn card_height<M>(mut v: ui.View<M>, d: frame.Desk, card: Note, inner: f32) -> f32 {
+    let (_, lines) = clamped(mut v, subject_of(d, card), 14.0, looks.SEMIBOLD, inner, 99)
+    let h = 2.0 * CARD_PAD + 20.0 * lines.to_f32() + 8.0 + 21.0
+    if (card.snippet ?? "") != "" { let (_, n) = clamped(mut v, d.veil(.Text, card.snippet ?? ""), 12.0, looks.REGULAR, inner, 3); h += 8.0 + 16.0 * n.to_f32() }
+    if photo_shown(d, card) is .Some(x) { h += 8.0 + photo_height(x, inner) } else if card.photo() is .Some(_) { h += 8.0 }
+    let rows = host_rows(mut v, hosts_of(card).view_of(), inner).len().to_f32()
+    if rows > 0.0 { h += 8.0 + rows * whole(d, 24.5) - 4.0 }
+    if card.attachments is .Some(list) { if list.len() > 0 { h += 8.0 + list.len().to_f32() * whole(d, 18.5) - 2.0 } }
+    h
+}
+fn card_view(s: State, mut v: ui.View<NMsg>, d: frame.Desk, card: Note, inner: f32, keys: |mut ui.View<NMsg>| -> ()) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.notes
+    let subject = subject_of(d, card)
+    let busy = has(p.busy.view_of(), card.key)
+    let face = v.style(ui.Style {
+        pad: ui.Insets.all(CARD_PAD), radius: looks.CORNER, bg: looks.paint(c.surface), hover_bg: looks.paint(c.surface), pressed_bg: looks.paint(c.surface)
+        border: looks.paint(c.line), border_w: 1.0, hover_border: looks.paint(looks.mix(c.surface, c.ring, 50)), pressed_border: looks.paint(c.ring)
+    })
+    v.col("card", ui.Box { w: .Fill, gap: 8.0, style: face }) { mut v =>
+        v.on_click(.Open { key: card.key.clone(), card: v.scope_id() })
+        v.describe_label(subject)
+        if busy { v.describe(0, "busy") }
+        keys(mut v)
+        block(mut v, "subject", subject, c.ink, 14.0, looks.SEMIBOLD)
+        if (card.snippet ?? "") != "" {
+            let (text, _) = clamped(mut v, d.veil(.Text, card.snippet ?? ""), 12.0, looks.REGULAR, inner, 3)
+            block(mut v, "snippet", text, c.muted, 12.0)
+        }
+        if photo_shown(d, card) is .Some(x) {
+            let h = photo_height(x, inner)
+            let clip = v.style(ui.Style { clip_children: true, radius: looks.CORNER_MENU_ITEM, border_w: 1.0, border: looks.paint(c.line) })
+            v.col("photo", ui.Box { w: .Fill, h: looks.pt(h), align: .Center, justify: .Center, style: clip }) { mut v =>
+                v.image("it", ui.Size { w: inner, h: inner * x.h / x.w }, x.image)
+                v.describe_image(d.veil(.Filename, if card.photo() is .Some(a) { (a.name ?? "").clone() } else { "" }))
+            }
+        } else if card.photo() is .Some(_) { gap(mut v, "nophoto", 0.0) }
+        let hosts = hosts_of(card)
+        if hosts.len() > 0 {
+            v.col("hosts", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                v.describe_label(w.t("notes.links"))
+                for (from, end) in host_rows(mut v, hosts.view_of(), inner) { v.row_ix(from, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                    for i in from..end {
+                        let bg = v.style(ui.Style { bg: looks.paint(looks.mix(c.surface, c.ring, 10)), radius: looks.CORNER_SMALL, pad: ui.Insets.xy(6.0, 2.0) })
+                        v.row_ix(i, ui.Box { w: .Hug, style: bg }) { mut v => line(mut v, "host", hosts[i], c.accent, 11.0) }
+                    }
+                } }
+            }
+        }
+        if card.attachments is .Some(list) { if list.len() > 0 {
+            v.col("files", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                v.describe_label(w.t("notes.attachments"))
+                for i in 0..list.len() {
+                    v.row_ix(i, wide_row(4.0)) { mut v =>
+                        looks.icon(mut v, "clip", looks.ICON_PAPERCLIP, 11.0, c.muted)
+                        line(mut v, "name", d.veil(.Filename, list[i].name ?? ""), c.muted, 11.0, looks.REGULAR, .Fill)
+                    }
+                }
+            }
+        } }
+        v.row("foot", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+            for a in d.accounts { if a.id == card.account { owner_dot(mut v, "dot", account_color(d, a)); v.describe_image(d.veil(.Email, a.email)) } }
+            line(mut v, "date", if card.date is .Some(at) { w.date(.DayYear, words.When { at, offset: d.now.offset }, .App) } else { "" }, c.muted, 11.0, looks.REGULAR, .Fill)
+            let hot = looks.mix(c.surface, c.muted, 70)
+            let dim = looks.mix(c.surface, c.muted, 28)
+            v.row("acts", hug(2.0)) { mut v =>
+                if (card.links ?? []).len() > 0 {
+                    bare_icon(mut v, c, "copy", looks.ICON_COPY, w.t("notes.copyLink"), 13.0, hot, .CopyLink(card.key.clone()), false, 4.0)
+                    bare_icon(mut v, c, "open", looks.ICON_EXTERNAL_LINK, w.t("notes.openLink"), 13.0, hot, .OpenLink(card.key.clone()), false, 4.0)
+                }
+                let starred = card.starred ?? false
+                let star_ok = can_star(card, d) && !busy
+                let star_ink = if starred { looks.mix(c.surface, c.warning, if star_ok { 70 } else { 28 }) } else if star_ok { hot } else { dim }
+                act(mut v, d, "star", if starred { looks.ICON_STAR_FILLED } else { looks.ICON_STAR }, w.t(if starred { "notes.unstar" } else { "notes.star" }), if can_star(card, d) { "" } else { w.t("notes.folderNotLoaded") }, star_ink, .Star(card.key.clone()), starred, !star_ok)
+                act(mut v, d, "done", looks.ICON_CHECK, w.t("notes.markDone"), "", if busy { dim } else { hot }, .Done(card.key.clone()), false, busy)
+                let there = server_copies(card, d).len() > 0
+                act(mut v, d, "delete", looks.ICON_TRASH_2, w.t("common.delete"), if there { "" } else { w.t("notes.folderNotLoaded") }, looks.mix(c.surface, c.danger, if there && !busy { 70 } else { 28 }), .Delete(card.key.clone()), false, !there || busy)
+            }
+        }
+    }
+}
+/// A card's button; `why` says why it can't be pressed.
+fn act(mut v: ui.View<NMsg>, d: frame.Desk, key: str, icon: str, name: str, why: str, rgb: u32, move msg: NMsg, on: bool, off: bool) {
+    bare_icon(mut v, d.c, key, icon, name, 13.0, rgb, move msg, on, 4.0, off)
+    if why != "" { v.describe(ui.DISABLED, why) }
+}
+
+/// The question before a note goes: today's small dialog of the board.
+pub fn delete_note(mut v: ui.View<NMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    v.col("ask", ui.Box { w: .Fill }) { mut v =>
+        v.row("say", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+            v.col("sign", ui.Box { w: looks.pt(20.0), pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_TRIANGLE, 20.0, c.danger) }
+            v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                controls.text_line(mut v, "title", w.t("notes.deleteTitle"), c.ink, 16.0, 24.0, looks.SEMIBOLD)
+                v.describe_heading()
+                controls.text_block(mut v, "text", w.t("notes.deleteDescription"), c.muted, 14.0, 20.0, looks.REGULAR)
+            }
+        }
+        gap(mut v, "over-foot", 24.0)
+        v.row("foot", ui.Box { w: .Fill, gap: 8.0, align: .Center, justify: .End }) { mut v =>
+            controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Ghost, size: .Sm }, .Keep)
+            controls.button(mut v, c, "delete", w.t("common.delete"), controls.Button { kind: .Danger, size: .Sm, icon: looks.ICON_TRASH_2 }, .Sure)
+        }
+    }
+}

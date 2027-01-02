@@ -1,0 +1,165 @@
+/// Which actions a mail offers: today's src/utils/quickActions.js and quickActionAvailability.js, for the reader.
+namespace reader
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Reply, ReplyAll, Forward, Template, Archive, Unarchive, Delete, DeleteServer, DeleteEverywhere, Move
+    MarkRead, MarkUnread, Star, Unstar, Spam, NotSpam, Tag, Snooze, Unsubscribe
+    Export, ExportEml, Open, Source, Light, Dark, Keep, Unkeep
+}
+/// One button of the bar. `with` is the tag, the folder or the template it is about.
+@derive(Eq, Show)
+pub struct Entry { pub act: Act, pub with: str = "", pub label: str, pub rgb: Option<u32>, pub disabled: bool = false, pub gap: Gap = .None }
+/// What stands before it: the room that is left, or a line.
+@derive(Copy, Eq, Show)
+pub enum Gap { None, Room, Line }
+
+/// What the bar needs to know about a mail.
+pub struct Facts {
+    pub unread: bool = false
+    pub starred: bool = false
+    pub stored: bool = false
+    /// Only in the vault: there is nothing on a server to change.
+    pub vault_only: bool = false
+    /// A folder that lives only on this computer.
+    pub local_folder: bool = false
+    pub spam_folder: bool = false
+    pub junk: bool = false
+    pub alone: bool = true
+    pub thread: bool = false
+    pub sent: bool = false
+    pub kept: bool = false
+    pub dark: bool = false
+    pub unsubscribe: bool = false
+    pub kept_can: bool = true
+}
+
+const DEFAULTS: [str; 14] = ["reply", "replyAll", "forward", "archive", "delete", "move", "toggleRead", "star", "export", "open", "source", "theme", "keep", "exportEml"]
+
+/// The person's list for the reader out of `quickActions`, or today's own.
+pub fn entries(d: frame.Desk, f: Facts, tags: Vec<Tag>) -> Vec<Entry> {
+    let all = d.pref("quickActions")
+    let saved = (all.get("defaults") ?? .Null).get("reader") ?? .Null
+    let list = list_of(saved, "entries")
+    let palette = word_of(saved, "palette")
+    let out: Vec<Entry> = []
+    let both = false
+    let gap: Gap = .None
+    for e in list { if word_of(e, "action") == "unarchive" { both = true } }
+    if f.spam_folder { add(mut out, d, f, tags, "notSpam", "", .None, palette, both, mut gap) }
+    if (saved.get("entries") ?? .Null).is_array() {
+        for e in list {
+            let name = word_of(e, "action")
+            if name == "spacer" { gap = .Room; continue }
+            if name == "divider" { gap = .Line; continue }
+            if f.spam_folder && name == "spam" { continue }
+            let params = e.get("params") ?? .Null
+            let with = match name { "tag" => word_of(params, "tagId"), "move" => word_of(params, "mailbox"), "replyTemplate" => word_of(params, "templateId"), _ => "" }
+            add(mut out, d, f, tags, name, with, hex_of(word_of(e, "color")), palette, both, mut gap)
+        }
+    } else { for name in DEFAULTS { add(mut out, d, f, tags, name, "", .None, palette, both, mut gap) } }
+    out
+}
+fn hex_of(text: str) -> Option<u32> {
+    if text.len() != 7 || !text.starts_with("#") { return .None }
+    let n: u32 = 0
+    for b in std.bytes.of_str(text[1..7]) { let .Some(one) = std.enc.hex_nibble(b) else { return .None }; n = n * 16 + one.to_u32() }
+    .Some(n)
+}
+fn add(mut out: Vec<Entry>, d: frame.Desk, f: Facts, tags: Vec<Tag>, name: str, with: str, own: Option<u32>, palette: str, both: bool, mut gap: Gap) {
+    let w = d.words
+    let act: Act = match name {
+        "reply" => .Reply
+        "replyAll" => { if f.alone { return }; .ReplyAll }
+        "forward" => .Forward
+        "replyTemplate" => { if f.sent { return }; .Template }
+        "archive" => { if f.local_folder || (both && f.stored) || f.vault_only && !f.stored { return }; if f.stored { .Unarchive } else { .Archive } }
+        "unarchive" => { if f.local_folder || !f.stored { return }; .Unarchive }
+        "delete" => .Delete
+        "deleteServer" => { if f.vault_only { return }; .DeleteServer }
+        "deleteEverywhere" => { if f.local_folder { return }; .DeleteEverywhere }
+        "move" => { if f.vault_only || f.local_folder { return }; .Move }
+        "toggleRead" => { if f.vault_only { return }; if f.unread { .MarkRead } else { .MarkUnread } }
+        "markRead" => { if f.vault_only || !f.unread { return }; .MarkRead }
+        "markUnread" => { if f.vault_only || f.unread { return }; .MarkUnread }
+        "star" => { if f.vault_only { return }; if f.starred { .Unstar } else { .Star } }
+        "unstar" => { if f.vault_only || !f.starred { return }; .Unstar }
+        "spam" => { if f.vault_only || f.local_folder || !f.junk { return }; .Spam }
+        "notSpam" => .NotSpam
+        "tag" => .Tag
+        "snooze" => { if f.vault_only || f.local_folder { return }; .Snooze }
+        "unsubscribe" => { if !f.unsubscribe { return }; .Unsubscribe }
+        "export" => .Export
+        "exportEml" => { if !f.stored { return }; .ExportEml }
+        "open" => .Open
+        "source" => .Source
+        "theme" => if f.dark { .Light } else { .Dark }
+        "keep" => { if !f.kept_can { return }; if f.kept { .Unkeep } else { .Keep } }
+        _ => return
+    }
+    let label = match act {
+        .Archive => w.t("common.archive"), .Unarchive => w.t("rowMenu.unarchive")
+        .Delete | .DeleteServer => w.t(if f.vault_only { "rowMenu.unarchive" } else { "common.delete" })
+        .DeleteEverywhere => w.t("rowMenu.deleteEverywhere")
+        .Keep => w.t(if f.thread { "keep.addThread" } else { "keep.add" })
+        .Tag => tag_name(tags, with) ?? w.t("quickActions.action.tag")
+        .Template => template_name(d, with) ?? w.t("quickActions.action.replyTemplate")
+        .Move => if with == "" { w.t("emailActionBar.move") } else { "${w.t("emailActionBar.move")}: $with" }
+        _ => w.t(act.key())
+    }
+    let rgb: Option<u32> = if palette == "neutral" { .None } else if palette == "custom" && own is .Some(c) { .Some(c) } else { .Some(act.rgb(d.dark())) }
+    out.push(Entry { act, with: with.clone(), label: move label, rgb, gap: if out.is_empty() && gap is .Line { .None } else { gap } })
+    gap = .None
+}
+fn tag_name(tags: Vec<Tag>, id: str) -> Option<str> {
+    for t in tags { if t.id == id { return .Some(t.name.clone()) } }
+    .None
+}
+fn template_name(d: frame.Desk, id: str) -> Option<str> {
+    let all = d.pref("emailTemplates")
+    if all.is_array() { for i in 0..all.len() { let t = all.at(i) ?? .Null; if word_of(t, "id") == id { return .Some(word_of(t, "name")) } } }
+    .None
+}
+/// The words of an action that always has the same.
+pub fn Act.key(a: Act) -> str {
+    match a {
+        .Reply => "emailActionBar.reply", .ReplyAll => "emailActionBar.replyAll", .Forward => "emailActionBar.forward", .Template => "quickActions.action.replyTemplate"
+        .Archive => "common.archive", .Unarchive => "rowMenu.unarchive", .Delete | .DeleteServer => "common.delete", .DeleteEverywhere => "rowMenu.deleteEverywhere"
+        .Move => "emailActionBar.move", .MarkRead => "emailActionBar.markRead", .MarkUnread => "emailActionBar.markUnread", .Star => "emailActionBar.star", .Unstar => "emailActionBar.unstar"
+        .Spam => "quickActions.action.spam", .NotSpam => "quickActions.action.notSpam", .Tag => "quickActions.action.tag", .Snooze => "snooze.action", .Unsubscribe => "unsubscribe.action"
+        .Export => "common.export", .ExportEml => "rowMenu.exportEml", .Open => "common.open", .Source => "emailActionBar.source"
+        .Light => "emailActionBar.light", .Dark => "emailActionBar.dark", .Keep => "keep.add", .Unkeep => "keep.remove"
+    }
+}
+pub fn Act.icon(a: Act) -> str {
+    match a {
+        .Reply => looks.ICON_REPLY, .ReplyAll => looks.ICON_REPLY_ALL, .Forward => looks.ICON_FORWARD, .Template => looks.ICON_FILE_TEXT
+        .Archive => looks.ICON_ARCHIVE, .Unarchive => looks.ICON_ARCHIVE_RESTORE, .Delete | .DeleteServer => looks.ICON_TRASH_2, .DeleteEverywhere => looks.ICON_SHIELD_X
+        .Move => looks.ICON_FOLDER_INPUT, .MarkRead => looks.ICON_MAIL, .MarkUnread => looks.ICON_MAIL_OPEN, .Star => looks.ICON_STAR, .Unstar => looks.ICON_STAR_FILLED
+        .Spam => looks.ICON_SHIELD_ALERT, .NotSpam => looks.ICON_SHIELD_CHECK, .Tag => looks.ICON_TAG, .Snooze => looks.ICON_ALARM_CLOCK, .Unsubscribe => looks.ICON_MAIL_X
+        .Export => looks.ICON_IMAGE_DOWN, .ExportEml => looks.ICON_FILE_DOWN, .Open => looks.ICON_EXTERNAL_LINK, .Source => looks.ICON_CODE
+        .Light => looks.ICON_SUN, .Dark => looks.ICON_MOON, .Keep => looks.ICON_BOOKMARK_PLUS, .Unkeep => looks.ICON_BOOKMARK_CHECK
+    }
+}
+/// Today's styles/quick-actions.css.
+pub fn Act.rgb(a: Act, dark: bool) -> u32 {
+    let (light, night): (u32, u32) = match a {
+        .Archive => (0x176d5c, 0x58d5bb), .Unarchive => (0x176d5c, 0x58d5bb), .Delete => (0xbd4057, 0xff8b99), .DeleteServer => (0xa92b4a, 0xff7891), .DeleteEverywhere => (0x92223d, 0xff6d87)
+        .MarkRead | .MarkUnread => (0x3559ad, 0x8baeff), .Star | .Unstar => (0x8b5a09, 0xf2c56d), .Tag => (0x784092, 0xd49aef), .Move => (0x116e89, 0x71cde4)
+        .Spam | .NotSpam => (0x9c4c18, 0xf2a26c), .Reply => (0x16729e, 0x75c7f1), .ReplyAll => (0x2e5ca4, 0x84b5ff), .Forward => (0x3e4faa, 0x9cacff), .Template => (0x55488e, 0xb2a4ea)
+        .Export => (0x655d20, 0xd1c789), .Open => (0x315f7c, 0x9abbd0), .Source => (0x68457a, 0xd0aedf), .Light | .Dark => (0x72530a, 0xd5bd77)
+        .Snooze => (0x8a4b12, 0xe8b07a), .Unsubscribe => (0xa0432f, 0xeb9a8d), .Keep | .Unkeep => (0x85396f, 0xe0b0d0), .ExportEml => (0x3d5f88, 0xa9c0dc)
+    }
+    if dark { night } else { light }
+}
+
+/// How many buttons of these widths fit, and whether the button with all of them is needed: today's `useOverflow`.
+pub fn fitting(widths: Vec<f32>, room: f32, gap: f32, more: f32) -> u64 {
+    let all: f32 = 0.0
+    for w in widths { all += w + gap }
+    if all - gap <= room { return widths.len() }
+    let used = more
+    let n: u64 = 0
+    for w in widths { used += w + gap; if used > room { break }; n += 1 }
+    n
+}

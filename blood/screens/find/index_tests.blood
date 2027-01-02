@@ -1,0 +1,63 @@
+namespace find
+
+fn told_of(indexed: u64, total: u64, first: bool, state: str) -> str { "{\"state\":\"$state\",\"available\":true,\"firstPassDone\":$first,\"complete\":${indexed == total},\"indexed\":$indexed,\"total\":$total,\"sizeBytes\":2048}" }
+fn index_event(mut s: State, mut d: frame.Desk, text: str) { s.hear(.Event { topic: .SearchIndexProgress, payload: text.clone() }, mut d) }
+fn layer_keys(mut d: frame.Desk) -> str {
+    let out = ""
+    for o in move d.take() { match o { .Toast(t) => out.push("+${t.key} "), .Ask(a) => out.push("?${a.key} "), .Shut { key } => out.push("-$key "), _ => {} } }
+    out
+}
+
+test "only a big pass shows its progress, after a moment, and a folder's end is not the end" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        index_event(mut s, mut d, told_of(900, 1000, true, "indexing"))
+        s.hear(.After { tag: "index-show" }, mut d)
+        assert layer_keys(mut d) == ""
+        index_event(mut s, mut d, told_of(30, 1000, false, "indexing"))
+        assert layer_keys(mut d) == ""
+        s.hear(.After { tag: "index-show" }, mut d)
+        assert layer_keys(mut d) == "+find:indexing " && index_percent(s.index.at) == 3
+        index_event(mut s, mut d, told_of(40, 40, false, "indexing"))
+        assert s.index.shown && layer_keys(mut d) == ""
+        s.on(.IndexOpen, mut d)
+        assert layer_keys(mut d) == "?find:index "
+        index_event(mut s, mut d, told_of(1000, 1000, true, "idle"))
+        assert !s.index.shown && layer_keys(mut d) == "-find:indexing -find:index "
+    }
+}
+test "the offer to build the index anew is made once; without an index only the rows are read again" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        d.read_only = false
+        d.set(.Find, "searchIndexReindexOffer", .Bool(true))
+        d.set(.Find, "onboardingComplete", .Bool(true))
+        s.hear(.Said(.SettingsChanged), mut d)
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert layer_keys(mut d) == "?find:reindex "
+        s.hear(.Layer(.Chose { key: "find:reindex", id: "confirm" }), mut d)
+        assert !d.flag("searchIndexReindexOffer", false) && any_has(calls(mut d), "search_index_rebuild")
+        let off = State {}
+        d.set(.Find, "searchIndexReindexOffer", .Bool(true))
+        d.set(.Find, "searchIndexEnabled", .Bool(false))
+        off.hear(.Said(.SettingsChanged), mut d)
+        assert !d.flag("searchIndexReindexOffer", false) && any_has(calls(mut d), "vault_reparse_rows")
+    }
+}
+test "an empty view is explained once while the index is built, and shown again after" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        index_event(mut s, mut d, told_of(1, 9, false, "indexing"))
+        d.place = .View { id: "v", account: "", mailbox: "" }
+        s.hear(.Said(.PlaceChanged), mut d)
+        assert layer_keys(mut d) == ""
+        d.view_state = "building"
+        s.hear(.Said(.PlaceChanged), mut d)
+        s.hear(.Said(.PlaceChanged), mut d)
+        assert layer_keys(mut d) == "?find:building "
+        index_event(mut s, mut d, told_of(9, 9, true, "idle"))
+        let again = false
+        for o in move d.take() { if o is .Say(.Go { place }) { again = place is .View { .. } } }
+        assert again
+    }
+}

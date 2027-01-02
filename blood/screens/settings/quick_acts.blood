@@ -1,0 +1,192 @@
+/// What a press and a change on the quick actions page do, and the list to add from.
+namespace settings
+
+fn State.quick_write(mut s: State, mut d: frame.Desk, how: |mut Quick, str, u64| -> ()) {
+    let q = quick_read(d)
+    how(mut q, s.quick_key(d, q), s.quick.surface)
+    d.set(.Settings, QUICK, q.json())
+}
+fn State.quick_edit(mut s: State, mut d: frame.Desk, how: |mut Surface| -> ()) {
+    s.quick_write(mut d) { mut q, key, at => let one = q.shown(key, at); how(mut one); q.put(key, at, one.clone()) }
+}
+fn State.quick_style(mut s: State, mut d: frame.Desk, how: |mut Surface| -> ()) {
+    s.quick_write(mut d) { mut q, key, at => let one = q.shown(key, at); how(mut one); q.style(key, at, one) }
+}
+
+fn State.quick_change(mut s: State, id: str, value: str, mut d: frame.Desk) -> bool {
+    match id {
+        "quick.surface" => { for i in 0..SURFACES.len() { if SURFACES[i] == value { s.quick.surface = i; s.quick.tried = false } } }
+        "quick.scope" => { let at = s.quick.surface; s.quick.scopes[at] = value.clone() }
+        "quick.mode" => s.quick_style(mut d) { mut one => one.mode = value.clone() }
+        "quick.palette" => s.quick_style(mut d) { mut one => one.palette = value.clone() }
+        "quick.ring" => s.quick_style(mut d) { mut one => one.layout = value.clone() }
+        "quick.pages" => s.quick_style(mut d) { mut one => one.pages = value == "pages" }
+        "quick.display" => s.quick_edit(mut d) { mut one => one.display = value.clone() }
+        "quick.favorite" => s.quick_edit(mut d) { mut one => one.favorite = value.clone() }
+        "quick.limit" => {
+            let n = std.num.parse_i64(std.text.trim(value)) catch { _ => 0 }
+            s.sys.half_id = if n >= 1 && n <= 6 { "" } else { "quick.limit" }
+            s.sys.half = value.clone()
+            if n >= 1 && n <= 6 { s.quick_edit(mut d) { mut one => one.limit = n } }
+        }
+        "quick.same" => s.quick_write(mut d) { mut q, key, at => q.link(key, value == "true", at) }
+        "quick.find" => s.quick.find = value.clone()
+        "quick.newtag" => s.quick.new_tag = value.clone()
+        "quick.hex" => { s.quick.hex = value.clone(); if hex_of(value) != "" { s.paint_offer(hex_of(value), mut d) } }
+        _ => return false
+    }
+    true
+}
+fn State.paint_offer(mut s: State, hex: str, mut d: frame.Desk) {
+    let at = s.quick.coloring
+    s.quick_edit(mut d) { mut one => if at < one.entries.len() { one.entries[at].color = hex.clone() } }
+}
+fn State.quick_add(mut s: State, move e: Offer, mut d: frame.Desk) {
+    s.quick_edit(mut d) { mut one => if (one.entries.find_index { x => x.id == e.id }) is .None { one.entries = inserted(one.entries, e) } }
+    s.quick.asking = ""; s.quick.find = ""; s.quick.new_tag = ""
+    d.shut(QUICK_ADD)
+}
+
+fn State.quick_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if !id.starts_with("quick.") { return false }
+    let rest: str = id[6..].clone()
+    if rest.starts_with("preset.") { let name: str = rest[7..].clone(); s.quick_write(mut d) { mut q, key, _at => q.take_preset(key, name) } }
+    else if rest.starts_with("remove.") {
+        let at = (std.num.parse_i64(rest[7..]) catch { _ => -1 })
+        if at >= 0 { s.quick_edit(mut d) { mut one => if at.to_u64() < one.entries.len() { let out: Vec<Offer> = []; for i in 0..one.entries.len() { if i != at.to_u64() { out.push(one.entries[i].clone()) } }; one.entries = out } } }
+    }
+    else if rest.starts_with("paint.") { let hex: str = rest[6..].clone(); s.quick.hex = hex.clone(); s.paint_offer(hex, mut d) }
+    else if rest.starts_with("pick.") {
+        let action: str = rest[5..].clone()
+        if among(["move", "tag", "replyTemplate"], action) { s.quick.asking = action; if s.quick.asking == "tag" && s.quick.tags.is_null() { d.call(.Settings, "quick.tags", client.Method.TAGS_LIST, "{}") } }
+        else if is_mark(action) { let q = quick_read(d); s.quick_add(new_mark(q.shown(s.quick_key(d, q), s.quick.surface).entries, action), mut d) }
+        else { s.quick_add(Offer { id: action.clone(), action }, mut d) }
+    }
+    else if rest.starts_with("with.") {
+        let (value, action): (str, str) = (rest[5..].clone(), s.quick.asking.clone())
+        let account = if d.accounts.is_empty() { "" } else { s.near_account(d) }
+        let e = match action {
+            "tag" => Offer { id: "tag:$value", action: "tag", params: "{\"tagId\":${std.json.encode(value)}}" }
+            "replyTemplate" => Offer { id: "replyTemplate:$value", action: "replyTemplate", params: "{\"templateId\":${std.json.encode(value)}}" }
+            _ => if value == "" { Offer { id: "move", action: "move", params: "{}" } } else { Offer { id: "move:$account:$value", action: "move", params: "{\"mailbox\":${std.json.encode(value)},\"accountId\":${std.json.encode(account)}}" } }
+        }
+        s.quick_add(move e, mut d)
+    }
+    else { match rest {
+        "back" => s.quick.asking = ""
+        "try" => s.quick.tried = true
+        "reset" => s.quick_write(mut d) { mut q, _key, at => q.reset(at) }
+        "inherit" => { let at = s.quick.surface; if s.quick.scopes[at] == "" { s.quick.scopes[at] = "current" }; let here = scope_key(d); s.quick_write(mut d) { mut q, _key, at => q.inherit(here, at) } }
+        "newtag" => if std.text.trim(s.quick.new_tag) != "" { d.call(.Settings, "quick.newtag", client.Method.TAGS_ENSURE, "{\"name\":${std.json.encode(std.text.trim(s.quick.new_tag))},\"color\":\"\"}") }
+        _ => {}
+    } }
+    true
+}
+/// The account of the open list, else the first.
+fn State.near_account(s: State, d: frame.Desk) -> str {
+    let _ = s
+    let (_kind, account, _mailbox) = scope_of(d)
+    if account != "" { account } else if d.accounts.len() > 0 { d.accounts[0].id.clone() } else { "" }
+}
+/// The add list, or the color of one action.
+fn State.quick_open(mut s: State, id: str, node: ui.Id, mut d: frame.Desk) -> bool {
+    if id == "quick.add" {
+        s.quick.asking = ""; s.quick.find = ""
+        d.open(QUICK_ADD, t(d, "quickActions.addAction"), .Node(node), .Panel { w: 280.0 })
+        return true
+    }
+    if !id.starts_with("quick.color.") { return false }
+    s.quick.coloring = (std.num.parse_i64(id[12..]) catch { _ => 0 }).to_u64()
+    s.quick.hex = ""
+    d.open(QUICK_COLOR, t(d, "quickActions.color"), .Node(node), .Panel { w: 220.0 })
+    true
+}
+fn State.quick_answer(mut s: State, tag: str, got: Option<std.json.Value>, mut d: frame.Desk) -> bool {
+    if tag == "quick.tags" { if got is .Some(v) { s.quick.tags = v.get("tags") ?? v.clone() }; return true }
+    if tag != "quick.newtag" { return false }
+    if got is .Some(v) {
+        let one = v.get("tag") ?? v.clone()
+        let id = field_text(one, "id")
+        d.call(.Settings, "quick.tags", client.Method.TAGS_LIST, "{}")
+        if id != "" && s.quick.asking == "tag" { s.quick_press("quick.with.$id", mut d) }
+    }
+    true
+}
+
+// ---- The list to add from ----
+
+fn pick_line(d: frame.Desk, id: str, icon: str, name: str, off: bool) -> Bit {
+    let c = d.c
+    let ink = if off { looks.mix(c.surface, c.muted, 60) } else { c.ink }
+    let of: Vec<Bit> = []
+    if icon != "" { of.push(sign(icon, 13.0, ink)) }
+    of.push(one_of(name, 12.0, 18.0, looks.REGULAR, ink))
+    row_of(Lay { h: 28.0, gap: 8.0, pad: sides(5.0, 8.0), radius: 6.0, align: .Center, hover: .Some(if off { c.surface } else { c.hover }), press: if off { "" } else { id.clone() }, name: name.clone() }, of)
+}
+fn pick_head(d: frame.Desk, key: str) -> Bit { col_of(Lay { pad: Around { top: 8.0, right: 6.0, bottom: 2.0, left: 6.0 } }, [words_of(t(d, key), 11.0, 16.5, d.c.muted)]) }
+fn State.add_list(s: State, d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let q = quick_read(d)
+    let one = q.shown(s.quick_key(d, q), s.quick.surface)
+    let out: Vec<Bit> = []
+    if s.quick.asking != "" { out.push(row_of(Lay { w: .Hug, h: 26.0, gap: 6.0, pad: sides(4.0, 6.0), radius: 6.0, align: .Center, hover: .Some(c.hover), press: "quick.back", name: t(d, "common.back") }, [sign(looks.ICON_ARROW_LEFT, 13.0, c.muted), hug(t(d, "common.back"), 12.0, 18.0, looks.REGULAR, c.muted)])) }
+    match s.quick.asking {
+        "move" => {
+            out.push(pick_head(d, "quickActions.param.folder"))
+            out.push(pick_line(d, "quick.with.", "", t(d, "quickActions.param.folderPicker"), one.has("move")))
+            let paths: Vec<str> = []
+            paths_of(d.folders.get(s.near_account(d)) ?? [], mut paths)
+            for p in paths { out.push(pick_line(d, "quick.with.$p", "", p, (one.entries.find_index { e => e.action == "move" && field_text(json(e.params), "mailbox") == p }) is .Some(_))) }
+        }
+        "tag" => {
+            out.push(pick_head(d, "quickActions.param.label"))
+            for i in 0..s.quick.tags.len() { let g = s.quick.tags.at(i) ?? .Null; let id = field_text(g, "id"); out.push(pick_line(d, "quick.with.$id", "", field_text(g, "name"), one.has("tag:$id"))) }
+            out.push(gap(6.0))
+            out.push(row_of(Lay { gap: 6.0, align: .Center }, [Bit.Field { id: "quick.newtag", name: t(d, "quickActions.param.labelName"), hint: t(d, "quickActions.param.labelName"), value: s.quick.new_tag.clone(), form: .Row, w: 0.0 }, push(Btn { size: .Sm, kind: .Primary, disabled: std.text.trim(s.quick.new_tag) == "", ..btn("quick.newtag", t(d, "quickActions.param.createLabel")) })]))
+        }
+        "replyTemplate" => {
+            out.push(pick_head(d, "quickActions.param.template"))
+            let all = d.pref("emailTemplates")
+            for i in 0..all.len() { let g = all.at(i) ?? .Null; let id = field_text(g, "id"); out.push(pick_line(d, "quick.with.$id", "", field_text(g, "name"), one.has("replyTemplate:$id"))) }
+            if all.len() == 0 { out.push(col_of(Lay { pad: same(8.0) }, [words_of(t(d, "quickActions.param.unavailable"), 12.0, 18.0, c.muted)])) }
+        }
+        _ => {
+            let find = std.text.trim(s.quick.find).lower()
+            let surface = SURFACES[s.quick.surface]
+            for g in DEED_GROUPS {
+                let some: Vec<Bit> = []
+                for i in 0..ACTIONS.len() {
+                    let id = ACTIONS[i].0
+                    let name = action_name(d, id)
+                    if ACTIONS[i].1 == g && offered(surface, id) && name.lower().contains(find) { some.push(pick_line(d, "quick.pick.$id", ACTIONS[i].3, name, one.has(id) && !among(["move", "tag", "replyTemplate"], id))) }
+                }
+                if some.len() > 0 { out.push(pick_head(d, "quickActions.category.$g")); for x in some { out.push(x.clone()) } }
+            }
+            let marks: Vec<Bit> = []
+            for i in 0..MARKS.len() { let name = t(d, MARKS[i].1); if name.lower().contains(find) { marks.push(pick_line(d, "quick.pick.${MARKS[i].0}", MARKS[i].2, name, false)) } }
+            if marks.len() > 0 { out.push(pick_head(d, "quickActions.layout")); for x in marks { out.push(x.clone()) } }
+            if out.len() == 0 { out.push(col_of(Lay { pad: same(8.0) }, [words_of(t(d, "quickActions.noActionMatch"), 12.0, 18.0, c.muted)])) }
+        }
+    }
+    out
+}
+/// Draws the add list and the color of an action in their panels.
+fn quick_panel<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, key: str, send: |move Msg| -> M) {
+    let k = s.look(d, false)
+    let pad = v.style(ui.Style { pad: ui.Insets.all(8.0) })
+    if key == QUICK_COLOR {
+        let q = quick_read(d)
+        let all = q.shown(s.quick_key(d, q), s.quick.surface).entries
+        let now: str = if s.quick.coloring < all.len() { all[s.quick.coloring].color.clone() } else { "" }
+        let dots: Vec<Bit> = []
+        for hex in INKS { dots.push(row_of(Lay { w: .Pt { n: 26.0 }, h: 26.0, radius: 13.0, bg: .Some(rgb_of(hex)), hover: .Some(rgb_of(hex)), edge: .Some(if hex == now { d.c.ink } else { d.c.surface }), edge_w: 2.0, press: "quick.paint.$hex", name: hex.clone(), chosen: .Some(hex == now) }, [])) }
+        v.col("colors", ui.Box { w: .Fill, gap: 8.0, style: pad }) { mut v =>
+            draw_bits(mut v, k, [row_of(Lay { gap: 8.0, wrap: true }, dots), Bit.Field { id: "quick.hex", name: t(d, "quickActions.color"), hint: "#rrggbb", value: if s.quick.hex != "" { s.quick.hex.clone() } else { now }, form: .Row, w: 0.0 }], 204.0, send)
+        }
+        return
+    }
+    v.col("add", ui.Box { w: .Fill, gap: 6.0, style: pad }) { mut v =>
+        if s.quick.asking == "" { draw_bit(mut v, k, 0, Bit.Field { id: "quick.find", name: t(d, "quickActions.findAction"), hint: t(d, "quickActions.findAction"), value: s.quick.find.clone(), form: .Row, w: 0.0 }, 264.0, true, send) }
+        v.scroll("list", ui.Box { w: .Fill, h: looks.pt(300.0) }) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v => draw_bits(mut v, k, s.add_list(d), 264.0, send) } }
+    }
+}

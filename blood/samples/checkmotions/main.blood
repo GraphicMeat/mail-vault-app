@@ -1,0 +1,40 @@
+/// `checkmotions /tmp/moves.json`, then `node checker/compare.mjs checker/data/moves.json /tmp/moves.json --moves`.
+namespace checkmotions
+
+pub enum Did { Any }
+pub struct Play { it: motions.Part }
+
+fn draw(p: Play, mut v: ui.View<Did>) {
+    v.col("root", ui.Box { w: looks.pt(400.0), h: looks.pt(300.0) }) { mut v =>
+        if p.it.there() { v.col("part", ui.Box { w: looks.pt(200.0), h: looks.pt(100.0), style: v.style(ui.Style { bg: looks.paint(0x1067d1) }) }) { _ => } }
+        motions.keep(mut v, p.it.moving())
+    }
+}
+fn nothing(mut _p: Play, move _d: Did, move cmds: ui.Cmds<Did>) -> ui.Cmds<Did> { cmds }
+fn settle(mut p: Play, mut w: ui.Scene<Did>) {
+    p.it.settle(motions.now(w))
+    motions.place(mut w, ui.key("root").child("part"), p.it.pose())
+}
+
+fn follow(name: str, kind: motions.Entrance, leave: bool) -> checker.Move needs { ui.WindowHost } {
+    let w = ui.Scene.open<Did>(64, 400.0, 300.0)
+    let sh = checker.open("assets", false)
+    let p = Play { it: motions.part(kind) }
+    p.it.show()
+    if leave {
+        let _ = checker.follow(mut w, mut sh, mut p, "", "part", settle, draw, nothing)
+        p.it.hide()
+    }
+    checker.follow(mut w, mut sh, mut p, name, "part", settle, draw, nothing)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let all = [
+            follow("dialog.open", motions.DIALOG, false), follow("scrim.open", motions.BACKDROP, false), follow("toast.enter", motions.TOAST, false)
+            follow("toast.leave", motions.TOAST, true), follow("tray.enter", motions.TRAY, false)
+        ]
+        std.sys.write_text(std.sys.Env.arg(0) ?? "/dev/stdout", checker.move_lines(all.to_vec())) catch { _ => { return 1 } }
+        0
+    }
+}

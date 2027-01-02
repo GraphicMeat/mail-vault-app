@@ -1,0 +1,114 @@
+/// The card of a run over much mail: how far it is, the question before it stops, and how it ended. `BulkOperationProgress.jsx`.
+namespace maillist
+
+pub struct Card {
+    pub kind: str = "", pub phase: str = "", pub status: str = "", pub why: str = ""
+    pub total: u64 = 0, pub done: u64 = 0, pub errors: u64 = 0
+    pub over: bool = false
+    /// Made small by the person; the question whether to stop stands.
+    pub small: bool = false, pub asks: bool = false
+}
+@derive(Copy, Eq, Show)
+pub enum CardDo { Small(bool), Ask, GoOn, Stop, Away }
+/// How long a card stays that says all went well.
+const CARD_MS: u64 = 4000
+
+fn phase_key(phase: str) -> str { match phase { "archive" => "bulk.progress.downloading", "verify" => "bulk.progress.verifying", "copy" => "bulk.progress.backingUp", "vault" => "bulk.progress.removingVault", "backup" => "bulk.progress.clearingBackup", "delete" => "bulk.progress.deleting", _ => "common.processing" } }
+fn Card.part(k: Card) -> f32 { if k.total == 0 { 0.0 } else { std.num.min(1.0, k.done.to_f32() / k.total.to_f32()) } }
+fn Card.stores(k: Card) -> bool { among(["archive", "archive_and_delete", "archive_backup_delete"], k.kind) }
+fn Card.phases(k: Card) -> u64 { match k.kind { "archive_backup_delete" => 4, "archive_and_delete" => 2, _ => 1 } }
+fn Card.at(k: Card) -> u64 { match (k.kind, k.phase) { ("archive_backup_delete", "verify") => 2, ("archive_backup_delete", "copy") => 3, ("archive_backup_delete", "delete") => 4, ("archive_and_delete", "delete") => 2, _ => 1 } }
+/// Everything is counted and the run isn't closed yet: nothing is left to stop.
+fn Card.finishing(k: Card) -> bool { !k.over && k.total > 0 && k.done >= k.total && (if k.kind == "delete_everywhere" { among(["vault", "backup"], k.phase) } else { k.at() == k.phases() }) }
+fn Card.title(k: Card, w: words.Words) -> str {
+    if k.over { return w.t(match k.status { "error" => "bulk.progress.operationFailed", "cancelled" => "bulk.progress.operationCancelled", _ => "bulk.progress.operationComplete" }) }
+    if k.finishing() { return w.t("bulk.progress.finishing") }
+    let phase = w.t(phase_key(k.phase))
+    if k.phases() > 1 { w.tv("bulk.progress.phase", [("currentPhaseNum", .Text("${k.at()}")), ("totalPhases", .Text("${k.phases()}")), ("phaseLabel", .Text(phase))]) } else { phase }
+}
+/// What a screen reader hears: the phase, each quarter and the end, not every step.
+fn Card.says(k: Card, w: words.Words) -> str {
+    let of = w.tv("bulk.progress.completedOfTotal", [("completed", .Text(w.count(k.done.to_i64()))), ("total", .Text(w.count(k.total.to_i64())))])
+    if !k.over { return w.tv("bulk.progress.messages", [("phaseLabel", .Text(w.t(phase_key(k.phase)))), ("milestone", .Text("${(k.part() * 4.0).to_u64() * 25}")), ("total", .Text(w.count(k.total.to_i64())))]) }
+    match k.status {
+        "error" => w.tv("bulk.progress.stoppedErrorMessages", [("of", .Text(of))]), "cancelled" => w.tv("bulk.progress.cancelledMessages", [("of", .Text(of))])
+        _ => if k.errors > 0 && k.stores() { w.tv("bulk.progress.finishedFailedMessages", [("errors", .Text("${k.errors}")), ("of", .Text(of))]) } else { w.tv("bulk.progress.finishedMessages", [("of", .Text(of))]) }
+    }
+}
+fn State.show_run(mut s: State, r: Run, over: bool, mut d: frame.Desk) {
+    let (small, asks) = if s.card is .Some(k) { (k.small && !over, k.asks && !over) } else { (false, false) }
+    // A delete's failures are tried again after the run; the toast tells what is left of them.
+    let errors = if r.kind == "delete" || r.kind == "delete_everywhere" { 0u64 } else { r.errors }
+    let k = Card { kind: r.kind.clone(), phase: r.phase.clone(), status: r.status.clone(), why: r.why.clone(), total: r.total, done: r.done, errors, over, small, asks }
+    d.toast(layers.Toast { key: "list:run", kind: .Own, side: .Right, text: k.says(d.words) })
+    if over && errors == 0 && (r.status != "error" || !k.stores()) && r.status != "cancelled" { d.after(.List, "card", CARD_MS) }
+    s.card = .Some(move k)
+}
+fn State.on_card(mut s: State, what: CardDo, mut d: frame.Desk) {
+    let .Some(k) = std.mem.replace(mut s.card, .None) else { return }
+    match what {
+        .Small(on) => k.small = on
+        .Ask => k.asks = true
+        .GoOn => k.asks = false
+        .Stop => { k.asks = false; s.runs.cancel() }
+        .Away => { if k.over { d.shut("list:run"); return } }
+    }
+    s.card = .Some(move k)
+}
+fn draw_run(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let .Some(k) = s.card else { return }
+    let c = d.c
+    let w = d.words
+    let icon = match k.phase { "delete" => looks.ICON_TRASH_2, "verify" => looks.ICON_CHECK, "copy" | "backup" => looks.ICON_SHIELD, _ => looks.ICON_HARD_DRIVE }
+    let percent = "${(k.part() * 100.0).round().to_u64()}%"
+    let bad = k.over && k.status == "error"
+    let edge = if bad { c.danger } else if k.over && k.status != "cancelled" && k.stores() { c.local } else { c.strong }
+    let face = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(edge), radius: looks.CORNER_CARD, clip_children: true })
+    if k.small && !k.over {
+        v.row("small", ui.Box { w: .Hug, h: looks.pt(38.0), gap: 8.0, align: .Center, pad: side(12.0, 12.0), style: face }) { mut v =>
+            looks.icon(mut v, "i", icon, 14.0, c.accent)
+            controls.text_line(mut v, "t", "${w.t(phase_key(k.phase))}... $percent", c.ink, 14.0, 20.0, looks.REGULAR)
+            looks.icon(mut v, "up", looks.ICON_MAXIMIZE_2, 12.0, c.muted)
+        }
+        v.on_click(.Run(.Small(false)))
+        v.describe_label("${w.t(phase_key(k.phase))} $percent")
+        return
+    }
+    v.col("run", ui.Box { w: looks.pt(320.0), style: face }) { mut v =>
+        v.row("head", ui.Box { h: looks.pt(48.0), gap: 8.0, align: .Center, pad: side(16.0, 12.0) }) { mut v =>
+            looks.icon(mut v, "i", if bad { looks.ICON_ALERT_CIRCLE } else if k.over { looks.ICON_CHECK } else { icon }, 14.0, if bad { c.danger } else if k.over { edge } else { c.accent })
+            controls.text_line(mut v, "title", k.title(w), c.ink, 14.0, 20.0, looks.MEDIUM, .Fill)
+            v.describe_live_polite()
+            if k.over { small(mut v, d, "away", looks.ICON_X, 14.0, c.muted, w.t("common.close"), "", .Run(.Away)) }
+            else {
+                small(mut v, d, "less", looks.ICON_MINIMIZE_2, 14.0, c.muted, w.t("common.minimize"), w.t("common.minimize"), .Run(.Small(true)))
+                if !k.finishing() { controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Ghost, size: .Xs, disabled: among(["starting", "cancelling"], k.status) }, .Run(.Ask)) }
+            }
+        }
+        rule(mut v, c, "line")
+        if k.asks && !k.over && !k.finishing() {
+            let tint = v.style(ui.Style { bg: looks.paint(looks.mix(c.surface, c.danger, 5)) })
+            v.col("ask", ui.Box { gap: 8.0, pad: side(16.0, 16.0, 12.0, 12.0), style: tint }) { mut v =>
+                controls.text_block(mut v, "t", w.t("bulk.progress.cancelOperationAlreadyArchivedEmails"), c.ink, 12.0, 16.0, looks.REGULAR)
+                v.row("do", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+                    controls.button(mut v, c, "on", w.t("common.continue"), controls.Button { kind: .Secondary, size: .Xs }, .Run(.GoOn))
+                    controls.button(mut v, c, "stop", w.t("bulk.progress.yesStop"), controls.Button { kind: .Danger, size: .Xs }, .Run(.Stop))
+                }
+            }
+            rule(mut v, c, "ask-line")
+        }
+        v.col("much", ui.Box { gap: 8.0, pad: side(16.0, 16.0, 12.0, 12.0) }) { mut v =>
+            v.row("n", ui.Box {}) { mut v =>
+                controls.text_line(mut v, "of", w.tv("bulk.progress.completedOfTotalEmails", [("completed", .Text(w.count(k.done.to_i64()))), ("total", .Text(w.count(k.total.to_i64())))]), c.muted, 14.0, 20.0, looks.REGULAR, .Fill)
+                controls.text_line(mut v, "part", percent, c.accent, 14.0, 20.0, looks.MEDIUM)
+            }
+            // Where mail moves into the vault the bar tells it: the vault's color over the server's.
+            let (ground, full) = (v.style(ui.Style { bg: looks.paint(if k.stores() { looks.mix(c.surface, c.server, 15) } else { c.hover }), radius: 4.0, clip_children: true }), v.style(ui.Style { bg: looks.paint(if bad { c.danger } else if k.stores() { c.local } else { c.ring }), radius: 4.0 }))
+            v.row("bar", ui.Box { h: looks.pt(8.0), style: ground }) { mut v =>
+                let far = v.spring("far", k.part(), motions.NOTE).max(0.0).min(1.0)
+                v.rect("full", ui.Box { w: looks.pt(286.0 * far), h: .Fill, style: full })
+            }
+            if k.errors > 0 || k.stores() && bad && !k.why.is_empty() { controls.text_block(mut v, "why", if k.why.is_empty() { w.tv("settings.migration.emailsFailedCount", [("count", .Count(k.errors.to_i64()))]) } else { w.t(k.why) }, c.danger, 12.0, 16.0, looks.REGULAR) }
+        }
+    }
+}

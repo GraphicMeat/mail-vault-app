@@ -1,0 +1,464 @@
+/// The nine screens together: who hears what, who draws where. Needs no permissions; `main.blood` carries the orders out.
+namespace mailvault
+
+pub enum Msg {
+    Sidebar(sidebar.Msg)
+    List(maillist.Msg)
+    Find(find.Msg)
+    Reader(reader.Msg)
+    Compose(compose.Msg)
+    Settings(settings.Msg)
+    Storage(storage.Msg)
+    Start(start.Msg)
+    People(people.Msg)
+    Act(layers.Act)
+    /// The divider between list and reader, and how far it was dragged.
+    Divide { by: f32, done: bool }
+    /// A time of `desk.after` is over, if no newer one took its place.
+    Due { who: frame.Who, tag: str, serial: u64 }
+    News, Tick, Second, End
+    /// The main window was closed on a Mac.
+    Away
+    /// No daemon answers: see to our own.
+    Tend
+    /// A shortcut of the whole window, by its action.
+    Key(str)
+}
+
+/// The program's windows. The settings and the mail that is written have one each.
+@derive(Copy, Eq, Show)
+pub enum Win { Main, Settings, Compose }
+const WINS: [Win; 3] = [.Main, .Settings, .Compose]
+fn Win.at(w: Win) -> u64 { match w { .Main => 0, .Settings => 1, .Compose => 2 } }
+/// What each window has of its own on the desk. That of the window in hand (`App.at`) is on the desk itself.
+struct Pane { over: layers.Over = layers.Over {}, size: ui.Size = ui.Size { w: 1200.0, h: 800.0 }, pictures: std.Map<str, frame.Picture> = std.Map.new() }
+
+pub struct App {
+    desk: frame.Desk
+    at: Win = .Main
+    /// The main window was closed on a Mac: it is not seen until something leads to it.
+    away: bool = false
+    panes: Vec<Pane> = [Pane {}, Pane {}, Pane {}]
+    /// Orders, and the window in hand when they were given.
+    given: Vec<(Win, frame.Order)> = []
+    sidebar: sidebar.State = sidebar.State {}
+    maillist: maillist.State = maillist.State {}
+    find: find.State = find.State {}
+    reader: reader.State = reader.State {}
+    compose: compose.State = compose.State {}
+    settings: settings.State = settings.State {}
+    storage: storage.State = storage.State {}
+    start: start.State = start.State {}
+    people: people.State = people.State {}
+    /// The divider's place while it is dragged.
+    divide: Option<f32> = .None
+    texts: str = ""
+    /// The Dock's icon as it was ordered last, and pressed mail links that came before the mail.
+    icon: str = ""
+    /// The notices of new mail that were told.
+    told: Vec<str> = []
+    links: Vec<str> = []
+}
+
+// ---- The windows ----
+
+/// The window is there; a mail that is written keeps its window, unseen, while it is in the corner.
+fn App.there(a: App, win: Win) -> bool {
+    match win { .Main => true, .Settings => a.desk.stand != .One && a.settings.open, .Compose => a.desk.stand != .One && a.compose.apart() }
+}
+/// The window is there and seen.
+fn App.up(a: App, win: Win) -> bool {
+    a.there(win) && match win { .Main => !a.away, .Settings => !a.settings.minimized, .Compose => a.compose.front() is .Some(_) && !a.compose.inside() }
+}
+fn App.gather(mut a: App) { let orders = a.desk.take(); for order in move orders { a.given.push((a.at, move order)) } }
+/// Everything ordered since the last time, and from which window.
+fn App.take(mut a: App) -> Vec<(Win, frame.Order)> { a.gather(); std.mem.replace(mut a.given, []) }
+/// Puts a window's own on the desk. Gives the window that was in hand.
+fn App.enter(mut a: App, win: Win) -> Win {
+    let was = a.at
+    if was == win { return was }
+    a.gather()
+    let next = std.mem.replace(mut a.panes[win.at()], Pane {})
+    let Pane { over, size, pictures } = move next
+    a.panes[was.at()] = Pane { over: std.mem.replace(mut a.desk.over, move over), size: a.desk.size, pictures: std.mem.replace(mut a.desk.pictures, move pictures) }
+    a.desk.size = size
+    if a.desk.stand != .One { a.desk.stand = if win == .Main { .Main } else { .Own } }
+    a.at = win
+    was
+}
+/// The window where a screen hears and orders. `from`: where it was asked from, if a person did.
+fn App.home(a: App, who: frame.Who, from: Option<Win>) -> Win {
+    match who {
+        .Settings => if a.up(.Settings) { .Settings } else { .Main }
+        .Compose => if a.up(.Compose) { .Compose } else { .Main }
+        .Sidebar | .List | .Reader => .Main
+        .Find | .Storage | .Start | .People => {
+            if !a.up(.Settings) { return .Main }
+            if from is .Some(win) { return if win == .Settings && who != .Start { .Settings } else { .Main } }
+            if frame.page_owner(a.settings.page) == who { .Settings } else { .Main }
+        }
+    }
+}
+/// The window of a menu, dialog or toast.
+fn App.layer_home(a: App, key: str, from: Win) -> Win {
+    for win in WINS { if a.there(win) && (if win == a.at { a.desk.over.is_open(key) } else { a.panes[win.at()].over.is_open(key) }) { return win } }
+    for mine in ["app:", "compose:undo", "compose:out:", "compose:late:", "compose:scheduled"] { if key.starts_with(mine) { return .Main } }
+    if a.up(from) { from } else { .Main }
+}
+/// The window where a web view or password field of this slot is made.
+fn App.slot_home(a: App, slot: u32, from: Win) -> Win {
+    let Some(who) = frame.slot_of(slot) else { return .Main }
+    match who {
+        .Compose => if a.there(.Compose) && !a.compose.slot_inside(slot) { .Compose } else { .Main }
+        .Settings => if a.there(.Settings) { .Settings } else { .Main }
+        .Storage | .People => if from == .Settings && a.there(.Settings) { .Settings } else { a.home(who, .None) }
+        _ => .Main
+    }
+}
+/// The window to bring to the front, when one asked for something in another.
+fn App.led_to(a: App, s: frame.Say, from: Win) -> Option<Win> {
+    let win: Win = match s {
+        .Settings { .. } => .Settings
+        .Write { .. } => .Compose
+        .Go { .. } | .OpenMail { .. } | .AddAccount | .ChangeServer { .. } | .Premium { .. } | .BugReport | .SearchFor { .. } | .Person { .. } | .Page { .. } | .ScheduledMail => .Main
+        .Shortcuts => a.home(.Settings, .Some(from))
+        _ => return .None
+    }
+    if win == .Main && a.away || win != from && a.up(win) { .Some(win) } else { .None }
+}
+
+fn App.on(mut a: App, move m: Msg) {
+    let (settings, mail) = (a.up(.Settings), a.up(.Compose))
+    a.on_it(move m)
+    // What is put in the corner is in the main window.
+    if settings && !a.up(.Settings) && a.settings.open || mail && !a.up(.Compose) && !a.compose.windows.is_empty() { a.away = false }
+}
+fn App.on_it(mut a: App, move m: Msg) {
+    match move m {
+        .Sidebar(m) => a.sidebar.on(move m, mut a.desk)
+        .List(m) => a.maillist.on(move m, mut a.desk)
+        .Find(m) => a.find.on(move m, mut a.desk)
+        .Reader(m) => a.reader.on(move m, mut a.desk)
+        .Compose(m) => a.compose.on(move m, mut a.desk)
+        .Settings(m) => a.settings.on(move m, mut a.desk)
+        .Storage(m) => a.storage.on(move m, mut a.desk)
+        .Start(m) => a.start.on(move m, mut a.desk)
+        .People(m) => a.people.on(move m, mut a.desk)
+        .Divide { by, done } => a.divided(by, done)
+        .Act(_) | .Due { .. } | .News | .Tick | .Second | .End | .Tend => {}
+        .Away => a.away = true
+        .Key(action) => match action {
+            "openSettings" => a.menu("open_settings")
+            "showShortcuts" => a.menu("open_shortcuts")
+            "togglePrivacyMode" => sidebar.cover(mut a.desk)
+            // Asked for once more it would close: then the words are to be typed.
+            _ => if a.desk.place is .Search { a.find.to_field(mut a.desk) } else { a.desk.say(.SearchFor { text: "" }) }
+        }
+    }
+}
+
+fn App.hear(mut a: App, who: frame.Who, move h: frame.Heard) {
+    let was = a.enter(a.home(who, .None))
+    a.tell(who, move h)
+    let _ = a.enter(was)
+}
+/// In the window in hand.
+fn App.tell(mut a: App, who: frame.Who, move h: frame.Heard) {
+    match who {
+        .Sidebar => a.sidebar.hear(move h, mut a.desk)
+        .List => a.maillist.hear(move h, mut a.desk)
+        .Find => a.find.hear(move h, mut a.desk)
+        .Reader => a.reader.hear(move h, mut a.desk)
+        .Compose => a.compose.hear(move h, mut a.desk)
+        .Settings => a.settings.hear(move h, mut a.desk)
+        .Storage => a.storage.hear(move h, mut a.desk)
+        .Start => a.start.hear(move h, mut a.desk)
+        .People => a.people.hear(move h, mut a.desk)
+    }
+}
+fn App.all_hear(mut a: App, h: frame.Heard) { for who in frame.ALL { a.hear(who, h.clone()) } }
+/// What one screen said to another, or to all.
+fn App.said(mut a: App, move s: frame.Say) {
+    if s is .SettingsChanged { a.follow_settings() }
+    let .Some(who) = s.to() else { a.all_hear(.Said(move s)); return }
+    let was = a.enter(a.home(who, .Some(a.at)))
+    a.tell(who, .Said(move s))
+    let _ = a.enter(was)
+}
+/// Colors and the light or dark of the settings. Their language is read by the program.
+fn App.follow_settings(mut a: App) {
+    let named = a.desk.pref("palette", "mailvault-theme").as_str() ?? "blue"
+    for i in 0..looks.PALETTES.len() { if std.text.ascii_lower_str(looks.PALETTES[i]) == named { a.desk.look.palette = i } }
+    a.desk.look.mode = match a.desk.pref("themeMode", "mailvault-theme").as_str() ?? "system" { "light" => .Light, "dark" => .Dark, _ => .System }
+    a.desk.follow()
+    let icon = a.desk.text("appIcon", "blue")
+    if icon != a.icon { a.desk.app_icon(icon); a.icon = icon }
+}
+/// What reading the sign-ins came to, for the card about a keychain that refuses.
+fn App.keychain_read(mut a: App, result: Result<str, client.CallError>) {
+    let status = match result {
+        .Ok(text) => ((std.json.Value.parse(text) ?? .Null).get("status") ?? .Null).as_str() ?? ""
+        // A question of macOS that nobody answered. Any other loss says nothing of the keychain.
+        .Err(.TimedOut { .. }) => "timed_out"
+        .Err(_) => return
+    }
+    a.start.keychain_read(status)
+}
+// ---- New mail ----
+
+fn word_of(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).as_str() ?? "" }
+fn sure(v: std.json.Value, key: str) -> bool { (v.get(key) ?? .Null).as_bool() ?? false }
+/// A notice the daemon prepared, in the words of the settings; `.None` for one this program doesn't know.
+fn arrival(w: words.Words, notice: std.json.Value) -> Option<(str, str)> {
+    let shown = notice.get("presentation") ?? .Null
+    let data = shown.get("data") ?? .Null
+    let n = ((data.get("count") ?? .Null).as_u64() ?? 1).to_i64()
+    let (sender, subject, code) = (word_of(data, "sender"), word_of(data, "subject"), word_of(data, "code"))
+    if sender == "" { sender = w.t("notify.arrival.unknownSender") }
+    if subject == "" { subject = w.t("common.noSubject") }
+    let account: words.Var = .Text(word_of(data, "accountEmail"))
+    match word_of(shown, "kind") {
+        "singlePreview" => .Some((sender, if code == "" { subject } else { "$code\n$subject" }))
+        "batchPreview" => .Some((w.tv("notify.arrival.newEmails", [("count", .Count(n))]), w.tv("notify.arrival.batchPreviewBody", [("sender", .Text(sender)), ("subject", .Text(subject)), ("more", .Count(n - 1))])))
+        "singlePrivate" => .Some((w.t("notify.arrival.newEmail"), w.tv("notify.arrival.singlePrivateBody", [("accountEmail", account)])))
+        "batchPrivate" => .Some((w.t("notify.arrival.newEmail"), w.tv("notify.arrival.batchPrivateBody", [("count", .Count(n)), ("accountEmail", account)])))
+        _ => .None
+    }
+}
+/// New mail: what was decided goes to the settings' list, the message to the system, a code to its bubble. A program
+/// that only reads shows no message: the MailVault beside it does.
+fn App.arrived(mut a: App, text: str) {
+    let v = std.json.Value.parse(text) ?? .Null
+    let (id, account) = (word_of(v, "id"), word_of(v, "accountId"))
+    if a.told.contains(id) || !a.desk.accounts.any(|x| x.id == account) { return }
+    let Some((title, body)) = arrival(a.desk.words, v) else { return }
+    if id != "" { a.told.push(id.clone()); if a.told.len() > 50 { let _ = a.told.remove(0) catch { _ => "" } } }
+    if sure(v, "banner") || sure(v, "logPolicy") {
+        a.decided(frame.Notice { title, text: body, tag: "mail:$id", mail: true }, word_of(v, "fromAddress"), sure(v, "deliver"), word_of(v, "reason"))
+    }
+    let ready = v.get("codeReady") ?? .Null
+    if word_of(ready, "code") != "" {
+        let subject = word_of((v.get("presentation") ?? .Null).get("data") ?? .Null, "subject")
+        let payload = "{\"accountId\":${std.json.encode(account)},\"mailbox\":${std.json.encode(word_of(v, "mailbox"))},\"uid\":${(ready.get("uid") ?? .Null).encode()},\"code\":${std.json.encode(word_of(ready, "code"))},\"sender\":${std.json.encode(word_of(v, "from"))},\"subject\":${std.json.encode(subject)}}"
+        a.hear(.People, .Event { topic: client.Topic.CodeReady, payload })
+    }
+}
+/// The daemon's word on a mail's message. What a focus session holds back is ordered too: it waits with the others.
+fn App.decided(mut a: App, n: frame.Notice, from: str, deliver: bool, reason: str) {
+    a.settings.decided(settings.Decision { subject: if a.desk.private_mode { a.desk.words.t("privacy.notificationTitle") } else { n.title.clone() }, from: from.clone(), at: a.desk.now.at, shown: deliver, reason: reason.clone() })
+    if (deliver || reason == "focus-hold") && !a.desk.read_only { a.desk.orders.push(.Notify(n.clone())) }
+}
+/// The answer of `notify.decide`. Without one the message goes out: a mail nobody heard of is worse.
+fn App.answered_notice(mut a: App, n: frame.Notice, result: Result<str, client.CallError>) {
+    let v: std.json.Value = if result is .Ok(text) { std.json.Value.parse(text) ?? .Null } else { .Null }
+    if (v.get("deliver") ?? .Null).as_bool() is .Some(yes) { a.decided(n, "", yes, word_of(v, "reason")) } else { a.decided(n, "", true, "policy-unavailable") }
+}
+
+/// A message of the system as it may be seen now; `.None` while it waits for the end of a focus session.
+fn App.notice(mut a: App, n: frame.Notice) -> Option<frame.Notice> {
+    if a.desk.quiet { a.desk.held.push(n.clone()); return .None }
+    if n.mail && a.desk.private_mode { return .Some(frame.Notice { title: a.desk.words.t("privacy.notificationTitle"), text: "", ..n.clone() }) }
+    .Some(frame.Notice { title: a.desk.veil(.Text, n.title), text: a.desk.veil(.Text, n.text), ..n.clone() })
+}
+/// The picture of an icon's name; today's default for a name nobody knows.
+fn icon_file(name: str) -> str {
+    for one in ["teal", "red", "green", "sand", "clay", "sage", "stone"] { if one == name { return "mailvault-icon-$one.png" } }
+    if name == "purple" { "mailvault-icon.png" } else { "mailvault-icon-blue.png" }
+}
+fn only_look(o: frame.Order) -> frame.Order {
+    match o { .MailApp { who, tag, .. } => .MailApp { who, tag: tag.clone(), make: false }, .LoginItem { who, tag, .. } => .LoginItem { who, tag: tag.clone(), set: .None }, _ => o.clone() }
+}
+/// What a program that only reads leaves alone.
+fn changes_system(o: frame.Order) -> bool { o is .MailApp { make: true, .. } | .LoginItem { set: .Some(_), .. } }
+
+/// What came of a layer goes to the screen whose name its key begins with.
+fn App.did(mut a: App, move did: layers.Did) {
+    let key = match did { .Nothing => return, .Chose { key, .. } | .Closed { key } => key.clone() }
+    if frame.whose(key) is .Some(who) { a.tell(who, .Layer(move did)) }
+}
+
+fn App.settle<M>(mut a: App, mut scene: ui.Scene<M>) {
+    a.desk.size = scene.draft.vp()
+    if a.desk.stand == .Own {
+        a.desk.over.settle(mut scene)
+        if a.at == .Compose { a.compose.settle(mut scene, a.desk); return }
+        a.find.settle(mut scene, a.desk)
+        a.settings.settle(mut scene, a.desk)
+        a.storage.settle(mut scene, a.desk)
+        return
+    }
+    a.sidebar.follow_width(mut a.desk)
+    a.desk.under_banner = a.storage.fills(a.desk, .Banner)
+    // Menus open over whatever covers the window.
+    a.desk.over.sheet = a.settings.fills(a.desk, .Over) || a.start.fills(a.desk, .Over) || a.reader.fills(a.desk, .Over)
+    a.desk.over.settle(mut scene)
+    a.sidebar.settle(mut scene, a.desk)
+    a.maillist.settle(mut scene, a.desk)
+    a.find.settle(mut scene, a.desk)
+    a.reader.settle(mut scene, a.desk)
+    a.compose.settle(mut scene, a.desk)
+    if a.desk.stand == .One { a.settings.settle(mut scene, a.desk) }
+    a.storage.settle(mut scene, a.desk)
+    a.start.settle(mut scene, a.desk)
+    a.people.settle(mut scene, a.desk)
+}
+fn App.moving(a: App) -> bool { a.desk.over.moving() || a.sidebar.moving() || a.maillist.moving() || a.find.moving() || a.reader.moving() || a.compose.moving() || a.settings.moving() || a.storage.moving() || a.start.moving() || a.people.moving() }
+
+// ---- The daemon ----
+
+/// These only look, but may repair, fetch or sign in on the way, so a program that only reads can't ask them. Nobody
+/// wanted to change anything, and the screen says itself what it misses.
+const LOOKS: [str; 19] = ["vault_uid_sets", "folders.status", "body.previews", "maildir_read_light", "maildir_read", "search_index_status", "sync.events", "mailboxes.load", "smime.list", "pgp.list_keys", "ai.providers", "deleted.list", "views.keywords", "views.picker_members", "lifecycle.sync", "gravatar", "sync.status", "premium.status", "fonts.list"]
+/// Whether a refused call is worth a word.
+fn worth_word(method: str) -> bool { for m in LOOKS { if m == method { return false } }; !method.starts_with("people.contacts.") && !method.starts_with("imap_") }
+const APART: str = "app:apart"
+/// The window stands beside a MailVault that runs; an empty list must not look like an empty mailbox.
+fn why_apart(why: client.Why) -> str {
+    match why {
+        .NoAccess => "macOS doesn't let this window read MailVault's data. Start it from Terminal and choose Allow when macOS asks."
+        .NotRunning => "MailVault isn't open. Open it, and your mail appears here."
+        .Refused => "This MailVault doesn't let the window in. It may be too old for it."
+        .Silent | .Closed => "MailVault doesn't answer. Trying again…"
+    }
+}
+fn App.parted(mut a: App, why: client.Why) {
+    a.desk.connected = false
+    a.desk.toast(layers.Toast { key: APART, kind: .Info, text: why_apart(why), life_ms: 0 })
+}
+fn App.joined(mut a: App) {
+    a.desk.connected = true
+    a.desk.shut(APART)
+    let links = std.mem.replace(mut a.links, [])
+    for url in links { a.linked(url) }
+}
+/// A mail link was pressed in another program: a letter to it, as soon as the accounts are known.
+fn App.linked(mut a: App, url: str) {
+    if !std.text.ascii_lower_str(url).starts_with("mailto:") { return }
+    if a.desk.connected { a.desk.say(.Write { kind: .New, mail: .None, to: url.clone(), text: "" }) } else { a.links.push(url.clone()) }
+}
+
+// ---- The divider ----
+
+fn App.divided(mut a: App, by: f32, done: bool) {
+    let p = a.desk.panes(a.desk.size.h)
+    let size = if p.stacked { frame.clamp_high(p.list + by, a.desk.size.h) } else { frame.clamp_wide(p.list + by, a.desk.size.w - p.sidebar) }
+    if !done { a.divide = .Some(size); return }
+    a.divide = .None
+    a.desk.set(.List, if p.stacked { "listPaneHeight" } else { "listPaneSize" }, std.json.Value.from_f64(size.to_f64()))
+}
+
+// ---- What is seen ----
+
+const WHOLE: ui.Box = ui.Box { w: .Fill, h: .Fill }
+
+fn App.fills(a: App, who: frame.Who, spot: frame.Spot) -> bool {
+    match who {
+        .Sidebar => a.sidebar.fills(a.desk, spot)
+        .List => a.maillist.fills(a.desk, spot)
+        .Find => a.find.fills(a.desk, spot)
+        .Reader => a.reader.fills(a.desk, spot)
+        .Compose => a.compose.fills(a.desk, spot)
+        .Settings => a.settings.fills(a.desk, spot)
+        .Storage => a.storage.fills(a.desk, spot)
+        .Start => a.start.fills(a.desk, spot)
+        .People => a.people.fills(a.desk, spot)
+    }
+}
+fn show(a: App, mut v: ui.View<Msg>, who: frame.Who, spot: frame.Spot) {
+    match who {
+        .Sidebar => a.sidebar.draw(mut v, a.desk, spot, |move m| .Sidebar(move m), |mut v, s| fill(a, mut v, s))
+        .List => a.maillist.draw(mut v, a.desk, spot, |move m| .List(move m), |mut v, s| fill(a, mut v, s))
+        .Find => a.find.draw(mut v, a.desk, spot, |move m| .Find(move m), |mut v, s| fill(a, mut v, s))
+        .Reader => a.reader.draw(mut v, a.desk, spot, |move m| .Reader(move m), |mut v, s| fill(a, mut v, s))
+        .Compose => a.compose.draw(mut v, a.desk, spot, |move m| .Compose(move m), |mut v, s| fill(a, mut v, s))
+        .Settings => a.settings.draw(mut v, a.desk, spot, |move m| .Settings(move m), |mut v, s| fill(a, mut v, s))
+        .Storage => a.storage.draw(mut v, a.desk, spot, |move m| .Storage(move m), |mut v, s| fill(a, mut v, s))
+        .Start => a.start.draw(mut v, a.desk, spot, |move m| .Start(move m), |mut v, s| fill(a, mut v, s))
+        .People => a.people.draw(mut v, a.desk, spot, |move m| .People(move m), |mut v, s| fill(a, mut v, s))
+    }
+}
+/// Everything that belongs in a spot, whoever draws it.
+fn fill(a: App, mut v: ui.View<Msg>, spot: frame.Spot) {
+    let one: Option<frame.Who> = match spot {
+        .Tabs { .. } => .Some(.Sidebar)
+        .Search | .Explorer | .ViewBuilder => .Some(.Find)
+        .Page { id } => .Some(frame.page_owner(id))
+        .Panel { key } | .Dialog { key } | .Toast { key } => frame.whose(key)
+        .Beside { .. } => .Some(.Reader)
+        .Main | .Banner | .Hud | .Over | .Fatal => .None
+    }
+    if one is .Some(who) { show(a, mut v, who, spot); return }
+    for who in frame.ALL { if a.fills(who, spot) { show(a, mut v, who, spot) } }
+}
+
+/// One window. Everything has the same keys in all of them.
+fn draw_in(a: App, mut v: ui.View<Msg>, win: Win) {
+    // All that is drawn goes by `desk.size`. Blood draws anew for another size only where it was asked for; otherwise it stretches the last drawing.
+    let _ = v.width()
+    if win == .Main { draw(a, mut v); return }
+    let d = a.desk
+    let ground = v.style(ui.Style { bg: looks.paint(if win == .Settings { d.c.bg } else { d.c.surface }) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        layers.host(mut v, d.c, d.over, |move act| .Act(move act)) { mut v, part =>
+            match part {
+                .Hud => if win == .Compose { show(a, mut v, .Compose, .Hud) }
+                .Settings => if win == .Settings { show(a, mut v, .Settings, .Over) }
+                .Fatal => {}
+                .Panel(key) => fill(a, mut v, .Panel { key: key.clone() })
+                .Dialog(key) => fill(a, mut v, .Dialog { key: key.clone() })
+                .Toast(key) => fill(a, mut v, .Toast { key: key.clone() })
+            }
+        }
+    }
+    motions.keep(mut v, a.moving())
+}
+
+fn draw(a: App, mut v: ui.View<Msg>) {
+    let d = a.desk
+    let ground = v.style(ui.Style { bg: looks.paint(d.c.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        v.col("window", WHOLE) { mut v =>
+            for action in ["openSettings", "showShortcuts", "togglePrivacyMode", "focusSearch"] {
+                // On another page than the mail's only these two, as today.
+                if !(d.screen is .Mail) && action != "openSettings" && action != "showShortcuts" { continue }
+                for (k, mods) in d.keys(action) { v.key(k, mods, .Key(action.clone())) }
+            }
+            v.col("banners", ui.Box { w: .Fill }) { mut v => fill(a, mut v, .Banner) }
+            v.row("panes", WHOLE) { mut v =>
+                let p = d.panes(d.size.h)
+                let list = a.divide ?? p.list
+                v.stack("sidebar", ui.Box { w: looks.pt(p.sidebar), h: .Fill }) { mut v => show(a, mut v, .Sidebar, .Main) }
+                if !(d.screen is .Mail) { v.stack("page", WHOLE) { mut v => show(a, mut v, .People, .Main) } }
+                else if d.text("viewStyle", "list") == "chat" { v.stack("chat", WHOLE) { mut v => show(a, mut v, .Reader, .Main) } }
+                else if p.stacked { v.col("mail", WHOLE) { mut v => panes(a, mut v, p, list) } }
+                else { v.row("mail", WHOLE) { mut v => panes(a, mut v, p, list) } }
+            }
+        }
+        layers.host(mut v, d.c, d.over, |move act| .Act(move act)) { mut v, part =>
+            fill(a, mut v, match part {
+                .Hud => .Hud, .Settings => .Over, .Fatal => .Fatal
+                .Panel(key) => .Panel { key: key.clone() }, .Dialog(key) => .Dialog { key: key.clone() }, .Toast(key) => .Toast { key: key.clone() }
+            })
+        }
+    }
+    motions.keep(mut v, a.moving())
+}
+
+fn panes(a: App, mut v: ui.View<Msg>, p: frame.Panes, list: f32) {
+    let c = a.desk.c
+    let size = if !p.reader { WHOLE } else if p.stacked { ui.Box { w: .Fill, h: looks.pt(list) } } else { ui.Box { w: looks.pt(list), h: .Fill } }
+    v.stack("list", size) { mut v => show(a, mut v, .List, .Main) }
+    if !p.reader { return }
+    let style = v.style(ui.Style { bg: looks.paint(if a.divide is .Some(_) { c.accent } else { c.bg }), hover_bg: looks.paint(c.accent) })
+    v.rect("divider", if p.stacked { ui.Box { w: .Fill, h: looks.pt(frame.DIVIDER), style } } else { ui.Box { w: looks.pt(frame.DIVIDER), h: .Fill, style } })
+    let stacked = p.stacked
+    v.on_drag { e =>
+        let by = if stacked { e.dy } else { e.dx }
+        match e.kind { .Move => .Some(.Divide { by, done: false }), .End => .Some(.Divide { by, done: true }), _ => .None }
+    }
+    for (key, by) in [(if stacked { ui.KeyIn.Up } else { ui.KeyIn.Left }, -20.0f32), (if stacked { ui.KeyIn.Down } else { ui.KeyIn.Right }, 20.0f32)] {
+        v.on_key(key, ui.Mods {}, .Divide { by, done: true })
+    }
+    v.describe_label(a.desk.words.t("workspace.resizePanes"))
+    v.stack("reader", WHOLE) { mut v => show(a, mut v, .Reader, .Main) }
+}

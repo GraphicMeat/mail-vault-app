@@ -1,0 +1,74 @@
+/// The pages as data. `page_model` is a plain function of the state and the desk, so a change is found, written
+/// and tested without drawing anything.
+namespace settings
+
+fn State.page_model(s: State, d: frame.Desk) -> Option<Page> {
+    if s.page == "accounts" || frame.page_owner(s.page) != .Settings { return .None }
+    let advanced = s.advanced(d)
+    let p: Page = match s.page {
+        "appearance" => if advanced && s.appearance == "quick-actions" { s.quick_page(d) } else if advanced { s.appearance_page(d, s.appearance, frame.VERSION) } else { appearance_regular(d) }
+        "mail-preferences" => if advanced { s.prefs_page(d, s.prefs) } else { s.mail_regular(d) }
+        "devices" => devices_page(d)
+        "security" => s.security_page(d)
+        "tracking" => tracking_page(d, (s.sys.body.get("trackerPatterns") ?? .Null).as_i64())
+        "encryption" => s.encryption_page(d)
+        "network-activity" => s.network_page(d)
+        "daemon" => s.daemon_page(d)
+        "logs" => s.logs_page(d)
+        "help" => s.help_page(d)
+        _ => Page {}
+    }
+    .Some(p)
+}
+
+/// The release, as the daemon tells it: both are built together.
+fn System.version(s: System) -> str { (s.status.get("version") ?? .Null).as_str() ?? "" }
+
+fn premium(d: frame.Desk) -> bool { (d.pref("billingProfile").get("premiumAccess") ?? .Null).as_bool() ?? false }
+
+// ---- Rows ----
+
+fn t(d: frame.Desk, key: str) -> str { d.words.t(key) }
+/// A switch over a stored bool.
+fn toggle(d: frame.Desk, label: str, help: str, path: str, otherwise: bool) -> Item {
+    Item { id: label.clone(), label: t(d, label), help: if help == "" { "" } else { t(d, help) }, control: .Switch { on: read_bool(d, path, otherwise) }, set: path.clone(), form: .Flex }
+}
+/// A switch that shows what a stored `hidden` flag leaves out.
+fn shown_toggle(d: frame.Desk, label: str, path: str) -> Item {
+    Item { id: label.clone(), label: t(d, label), control: .Switch { on: !read_bool(d, path, false) }, set: "!$path", form: .Flex }
+}
+fn opts(d: frame.Desk, of: [(str, str)]) -> Vec<Opt> {
+    let out: Vec<Opt> = []
+    for (id, key) in of { out.push(opt(id, t(d, key))) }
+    out
+}
+fn select(d: frame.Desk, label: str, path: str, otherwise: str, move of: Vec<Opt>) -> Item {
+    Item { id: label.clone(), label: t(d, label), control: .Select { of, chosen: read_text(d, path, otherwise) }, set: path.clone() }
+}
+/// The same, with the chosen option's explanation under it.
+fn explained(d: frame.Desk, label: str, path: str, otherwise: str, of: [(str, str, str)]) -> Item {
+    let chosen = read_text(d, path, otherwise)
+    let list: Vec<Opt> = []
+    let help = ""
+    for (id, key, hint) in of {
+        list.push(opt(id, t(d, key)))
+        if id == chosen && hint != "" { help = t(d, hint) }
+    }
+    Item { id: label.clone(), label: t(d, label), help, control: .Select { of: list, chosen }, set: path.clone() }
+}
+fn number(d: frame.Desk, label: str, path: str, otherwise: f64, of: [(u64, str)]) -> Item {
+    let list: Vec<Opt> = []
+    for (n, key) in of { list.push(opt("$n", t(d, key))) }
+    let now = read_num(d, path, otherwise).to_i64()
+    Item { id: label.clone(), label: t(d, label), control: .Select { of: list, chosen: "$now" }, set: path.clone(), numeric: true }
+}
+/// `shown` writes the value out; `marks` stand under the line.
+fn slide(d: frame.Desk, label: str, shown: str, path: str, value: f64, least: f64, most: f64, step: f64, move marks: Vec<str>) -> Item {
+    Item { id: label.clone(), label: t(d, label), control: .Slider { value, least, most, step, shown: shown.clone(), marks }, set: path.clone(), numeric: true, form: .Scale }
+}
+/// The same row in another form.
+fn formed(move item: Item, form: Form) -> Item { Item { form, ..item } }
+fn action(id: str, label: str, help: str, move of: Vec<Btn>) -> Item {
+    Item { id: id.clone(), label: label.clone(), help: help.clone(), control: .Buttons { of }, form: .Flex }
+}
+fn line(id: str, label: str, help: str = "") -> Item { Item { id: id.clone(), label: label.clone(), help: help.clone(), form: .Line } }

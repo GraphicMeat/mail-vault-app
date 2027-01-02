@@ -1,0 +1,381 @@
+/// Small things every drawing of this screen uses.
+namespace start
+
+fn fixed(pt: f32) -> ui.Sizing { looks.pt(pt) }
+fn pad(x: f32, y: f32) -> ui.Insets { ui.Insets { left: x, right: x, top: y, bottom: y } }
+fn sides(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets { ui.Insets { left, top, right, bottom } }
+fn face(mut v: ui.View<Msg>, bg: u32, edge: u32, radius: f32, inside: ui.Insets) -> ui.StyleId {
+    v.style(ui.Style { bg: looks.paint(bg), border_w: 1.0, border: looks.paint(edge), radius, pad: inside, clip_children: true })
+}
+fn fill(mut v: ui.View<Msg>, bg: u32, radius: f32 = 0.0) -> ui.StyleId { v.style(ui.Style { bg: looks.paint(bg), radius }) }
+fn gap(mut v: ui.View<Msg>, key: str, h: f32) { v.spacer(key, .Fill, fixed(h)) }
+fn rule(mut v: ui.View<Msg>, key: str, c: looks.Colors) { let s = fill(mut v, c.line); v.rect(key, ui.Box { w: .Fill, h: fixed(1.0), style: s }) }
+/// A tenth of the accent over `ground`: tiles, notes, chips.
+fn tenth(c: looks.Colors, ground: u32) -> u32 { looks.mix(ground, c.ring, 10) }
+
+fn line(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, high: f32, weight: u8 = looks.REGULAR, w: ui.Sizing = .Hug) { controls.text_line(mut v, key, text, rgb, size, high, weight, w) }
+fn para(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, high: f32, weight: u8 = looks.REGULAR) { controls.text_block(mut v, key, text, rgb, size, high, weight) }
+fn heading(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, high: f32) {
+    controls.text_line(mut v, key, text, rgb, size, high, looks.SEMIBOLD, .Hug)
+    v.describe_heading()
+}
+fn font(size: f32, weight: u8) -> ui.Font { ui.Font { face: weight, explicit_face: true, size_pt: size } }
+fn middle(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: ui.Sizing, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w, h, align: .Center, justify: .Center }, body)
+}
+/// Moves one thing down by `by`, as a margin does.
+fn lower(mut v: ui.View<Msg>, key: str, by: f32, body: |mut ui.View<Msg>| -> ()) { v.col(key, ui.Box { w: .Hug, pad: sides(0.0, by, 0.0, 0.0) }, body) }
+
+/// A tile with an icon in it.
+fn tile(mut v: ui.View<Msg>, key: str, icon: str, side: f32, size: f32, rgb: u32, ground: u32, corner: f32) {
+    let s = fill(mut v, ground, corner)
+    v.col(key, ui.Box { w: fixed(side), h: fixed(side), align: .Center, justify: .Center, style: s }) { mut v => looks.icon(mut v, "icon", icon, size, rgb) }
+}
+/// One of today's pictures. Until it is read, or where it can't be, its place stays as large.
+fn picture(mut v: ui.View<Msg>, d: frame.Desk, key: str, w: f32, h: f32, name: str) {
+    if (try d.pictures.get("start:$key")) is .Ok(p) {
+        let part = (w / p.w).min(h / p.h)
+        middle(mut v, key, fixed(w), fixed(h)) { mut v => v.image("picture", ui.Size { w: p.w * part, h: p.h * part }, p.image) }
+    } else { v.spacer(key, fixed(w), fixed(h)) }
+    if name == "" { v.decorative() } else { v.describe_image(name) }
+}
+/// Asks for a picture of assets/pictures, twice as large as it is drawn.
+fn want(mut d: frame.Desk, key: str, file: str, side: u32) {
+    if !d.pictures.contains("start:$key") { d.orders.push(.Picture { key: "start:$key", file: file.clone(), bytes: std.bytes.Bytes.new(), side }) }
+}
+
+/// Something pressed, drawn by `body` in the place `w` by `h`. Its ring lies two points outside where its width is known (`wide`).
+fn pressable(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, w: ui.Sizing, h: f32, wide: f32, corner: f32, off: bool, move p: Press, body: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { w, h: fixed(h) }) { mut v =>
+        v.stack("part", ui.Box { w, h: fixed(0.0) }) { mut v =>
+            v.stack("drawn", ui.Box { w, h: fixed(h) }) { mut v => v.decorative(); body(mut v) }
+            let gate = v.style(ui.Style { opacity: 0.000000001, pressed_opacity: .Some(1.0) })
+            v.stack("press", ui.Box { w: .Fill, h: fixed(h), style: gate }) { mut v =>
+                let out: f32 = if wide > 0.0 { 4.0 } else { 0.0 }
+                let ring = v.style(ui.Style { radius: corner + out, border_w: 2.0, border: looks.paint(c.accent), inherit_hover: true, pressed_opacity: .Some(0.0) })
+                v.row("around", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.decorative()
+                    if wide > 0.0 {
+                        v.row("middle", ui.Box { w: fixed(1.0), h: .Fill, align: .Center, justify: .Center }) { mut v => v.rect("ring", ui.Box { w: fixed(wide + 8.0), h: fixed(h + 8.0), style: ring }) }
+                    } else { v.rect("ring", ui.Box { w: .Fill, h: .Fill, style: ring }) }
+                }
+            }
+            v.describe_label(name)
+            v.on_click(.Press(move p))
+            if off { v.describe(ui.DISABLED, "") }
+        }
+        v.on_input_masked(ui.InputMask.of(.Cancel)) { move _e => .Pass }
+    }
+}
+
+/// A button as one place of this screen has it, where `controls.button` has no such form.
+struct Btn {
+    ink: u32
+    bg: Option<u32> = .None
+    hover: Option<u32> = .None
+    hover_ink: Option<u32> = .None
+    edge: Option<u32> = .None
+    hover_edge: Option<u32> = .None
+    size: f32 = 14.0
+    line: f32 = 20.0
+    weight: u8 = looks.MEDIUM
+    h: f32 = 34.0
+    x: f32 = 12.0
+    gap: f32 = 6.0
+    /// More room after the mark, as at the end of a select.
+    after_mark: f32 = 0.0
+    icon: str = ""
+    side: f32 = 14.0
+    icon_ink: Option<u32> = .None
+    after: bool = false
+    wide: bool = false
+    /// The mark at the far end, as a select has it.
+    spread: bool = false
+    least: f32 = 0.0
+    corner: f32 = looks.CORNER
+    off: bool = false
+    busy: bool = false
+    /// Underlined while the pointer is there.
+    linked: bool = false
+    /// What it lies on, which shows through when it is off.
+    on: u32
+}
+fn faded(rgb: u32, b: Btn) -> u32 { if b.off || b.busy { looks.mix(b.on, rgb, 50) } else { rgb } }
+fn btn(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, b: Btn, move p: Press) { btn_named(mut v, c, key, label, label, b, move p) }
+fn btn_named(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, name: str, b: Btn, move p: Press) {
+    let (edge_w, mark): (f32, f32) = (if b.edge is .Some(_) { 1.0 } else { 0.0 }, if b.icon != "" || b.busy { b.side } else { 0.0 })
+    let own = 2.0 * (b.x + edge_w) + b.after_mark + v.measure_text(label, font(b.size, b.weight)) + if mark > 0.0 && label != "" { mark + b.gap } else { mark }
+    let w: ui.Sizing = if b.wide { .Fill } else if own < b.least { fixed(b.least) } else { .Hug }
+    pressable(mut v, c, key, name, w, b.h, if b.wide { 0.0 } else { own.max(b.least) }, b.corner, b.off || b.busy, move p) { mut v =>
+        let live = !(b.off || b.busy)
+        let ground = if b.bg is .Some(x) { looks.paint(faded(x, b)) } else { looks.paint(b.on, 0.0) }
+        let lit = if live && b.hover is .Some(x) { looks.paint(x) } else { ground }
+        let rim = if b.edge is .Some(x) { looks.paint(faded(x, b)) } else { looks.paint(b.on, 0.0) }
+        let rim_lit = if live && b.hover_edge is .Some(x) { looks.paint(x) } else { rim }
+        let s = v.style(ui.Style { bg: ground, hover_bg: lit, pressed_bg: lit, border_w: edge_w, border: rim, hover_border: rim_lit, pressed_border: rim_lit, radius: b.corner, pad: sides(b.x + edge_w, 0.0, b.x + edge_w + b.after_mark, 0.0), inherit_hover: true })
+        let ink = faded(b.ink, b)
+        let over = if live && b.hover_ink is .Some(x) { x } else { ink }
+        v.row("face", ui.Box { w, h: fixed(b.h), gap: b.gap, align: .Center, justify: if b.spread { .SpaceBetween } else { .Center }, style: s }) { mut v =>
+            if !b.after { btn_mark(mut v, c, b, ink, over) }
+            if label != "" {
+                let words = v.style(ui.Style { color: looks.paint(ink), hover_color: looks.paint(over), pressed_color: looks.paint(over), inherit_hover: true, font: font(b.size, b.weight), pad: controls.raised(b.size, b.line) })
+                v.stack("text", ui.Box { w: .Hug }) { mut v =>
+                    v.text_box("label", label, .Hug, fixed(b.line), words)
+                    if b.linked {
+                        let under = v.style(ui.Style { bg: looks.paint(ink, 0.0), hover_bg: looks.paint(over), pressed_bg: looks.paint(over), inherit_hover: true })
+                        v.col("under", ui.Box { w: .Fill, h: .Fill, pad: sides(0.0, b.line / 2.0 + b.size * 0.46, 0.0, 0.0) }) { mut v => v.rect("rule", ui.Box { h: fixed(1.0), style: under }) }
+                    }
+                }
+            }
+            if b.after { btn_mark(mut v, c, b, ink, over) }
+        }
+    }
+}
+fn btn_mark(mut v: ui.View<Msg>, c: looks.Colors, b: Btn, ink: u32, over: u32) {
+    if b.busy { controls.spinner(mut v, "busy", "", b.side, ink) }
+    else if b.icon != "" {
+        let (at, lit) = if b.icon_ink is .Some(x) { (faded(x, b), faded(x, b)) } else { (ink, over) }
+        let s = v.style(ui.Style { color: looks.paint(at), hover_color: looks.paint(lit), pressed_color: looks.paint(lit), inherit_hover: true, font: ui.Font { face: looks.ICON, explicit_face: true, size_pt: b.side, align: .Center } })
+        v.text_box("icon", b.icon, fixed(b.side), fixed(b.side), s)
+    }
+    let _ = c
+}
+fn primary(c: looks.Colors, on: u32, h: f32 = 40.0) -> Btn { Btn { ink: 0xffffff, bg: .Some(c.fill), hover: .Some(c.fill_hover), weight: looks.SEMIBOLD, h, x: 16.0, gap: 8.0, on } }
+fn plain(c: looks.Colors, on: u32, h: f32 = 38.0) -> Btn { Btn { ink: c.ink, edge: .Some(c.line), hover: .Some(c.hover), h, x: 16.0, gap: 8.0, on } }
+fn ghost(c: looks.Colors, on: u32, h: f32 = 32.0) -> Btn { Btn { ink: c.muted, hover: .Some(c.hover), hover_ink: .Some(c.ink), weight: looks.REGULAR, h, on } }
+/// A link in small text.
+fn small_link(c: looks.Colors, on: u32, size: f32 = 12.0, high: f32 = 16.0) -> Btn { Btn { ink: c.accent, weight: looks.REGULAR, size, line: high, h: high, x: 0.0, corner: 0.0, linked: true, on } }
+fn button(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, b: controls.Button, move p: Press) { controls.button(mut v, c, key, label, b, .Press(move p)) }
+
+/// Where a text of this width ends: how many lines, and how far the last one reaches.
+fn last_line(mut v: ui.View<Msg>, text: str, size: f32, weight: u8, w: f32) -> (f32, f32) {
+    let f = font(size, weight)
+    let (lines, now): (f32, str) = (1.0, "")
+    for part in text.split(" ") {
+        let next = if now == "" { part.clone() } else { "$now $part" }
+        if now != "" && v.measure_text(next, f) > w { lines += 1.0; now = part.clone() } else { now = next }
+    }
+    (lines, v.measure_text(now, f))
+}
+/// A text with a link after its last word; the link goes to the next line when it doesn't fit.
+fn with_link(mut v: ui.View<Msg>, c: looks.Colors, key: str, w: f32, text: str, rgb: u32, size: f32, high: f32, lead: f32, link: str, b: Btn, move p: Press) {
+    let (lines, end) = last_line(mut v, text, size, looks.REGULAR, w)
+    let own = v.measure_text(link, font(b.size, b.weight)) + if b.icon != "" { b.side + b.gap } else { 0.0 }
+    let fits = end + lead + own <= w
+    let (x, row) = if fits { (end + lead, lines - 1.0) } else { (if b.icon == "" { lead } else { 0.0 }, lines) }
+    v.stack(key, ui.Box { w: fixed(w), h: fixed((row + 1.0).max(lines) * high) }) { mut v =>
+        para(mut v, "text", text, rgb, size, high)
+        v.col("after", ui.Box { w: .Fill, h: .Fill, pad: sides(x, row * high, 0.0, 0.0) }) { mut v => btn(mut v, c, "link", link, b, move p) }
+    }
+}
+
+/// A box over the whole window that keeps the keyboard and the pointer to what is in it.
+fn cover(mut v: ui.View<Msg>, key: str, bg: Option<u32>, alpha: f32, body: |mut ui.View<Msg>| -> ()) {
+    let style = if bg is .Some(rgb) {
+        v.style(ui.Style { overlay: true, blocks_input: true, bg: looks.paint(rgb, alpha) })
+    } else { v.style(ui.Style { overlay: true, blocks_input: true }) }
+    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style }, body)
+}
+/// The dimming under a dialog: half black as a browser mixes it, said in the light that `ui` blends in.
+fn scrim(c: looks.Colors) -> f32 {
+    let light = ui.Color.from_rgb(c.bg, 1.0)
+    let half = ui.Color.from_rgb(looks.mix(c.bg, 0, 50), 1.0)
+    1.0 - half.g / light.g
+}
+/// A dialog's card over the dimmed window. Its ring of focus and Escape belong to it; `body` draws all of it.
+fn shell(mut v: ui.View<Msg>, d: frame.Desk, key: str, w: f32, ground: u32, title: str, close: Option<Press>, body: |mut ui.View<Msg>| -> ()) {
+    cover(mut v, key, .Some(0), scrim(d.c)) { mut v =>
+        if close is .Some(p) { v.key(.Escape, ui.Mods {}, .Press(p.clone())) }
+        let s = face(mut v, ground, d.c.line, looks.CORNER_DIALOG, pad(1.0, 1.0))
+        v.col("card", ui.Box { w: fixed(w), max_h: (d.size.h - 32.0).max(120.0), style: s }) { mut v =>
+            v.describe_dialog()
+            v.describe_label(title)
+            body(mut v)
+        }
+    }
+}
+/// The X of a dialog, eighteen wide in its line with room around it to press.
+fn close_x(mut v: ui.View<Msg>, d: frame.Desk, size: f32, move p: Press) {
+    v.col("end", ui.Box { w: fixed(18.0), h: fixed(18.0), align: .Center, justify: .Center }) { mut v =>
+        pressable(mut v, d.c, "close", d.words.t("common.close"), fixed(28.0), 28.0, 28.0, looks.CORNER, false, move p) { mut v => x_face(mut v, d.c, size) }
+    }
+}
+/// How a dialog looks; its body is `w - 50` wide.
+struct Form {
+    w: f32 = 512.0
+    title: str
+    /// After the title, covered when names are.
+    who: str = ""
+    icon: str = ""
+    icon_size: f32 = 20.0
+    icon_ink: Option<u32> = .None
+    /// Before a question's title, in a round tile.
+    round: bool = false
+    danger: bool = false
+    ground: Option<u32> = .None
+    /// A line under the title and the whole width for the body.
+    ruled: bool = false
+    /// No X is drawn; `held`: nor does Escape close it.
+    bare: bool = false
+    held: bool = false
+    gap: f32 = 16.0
+}
+fn dialog(mut v: ui.View<Msg>, d: frame.Desk, key: str, f: Form, close: Press, body: |mut ui.View<Msg>| -> ()) {
+    let c = d.c
+    let ground = f.ground ?? c.bg
+    let no_x = f.bare || f.held
+    shell(mut v, d, key, f.w, ground, f.title, if f.held { .None } else { .Some(close.clone()) }) { mut v =>
+        let inner = f.w - 50.0 - if no_x { 0.0 } else if f.ruled { 40.0 } else { 30.0 }
+        v.row("head", ui.Box { gap: 12.0, align: if f.ruled { .Center } else { .Start }, pad: if f.ruled { sides(24.0, 16.0, 24.0, 16.0) } else { sides(24.0, 24.0, 24.0, 0.0) } }) { mut v =>
+            v.row("titles", ui.Box { w: fixed(inner), gap: if f.round || f.icon_size > 18.0 { 12.0 } else { 8.0 }, align: .Center }) { mut v =>
+                if f.round {
+                    let of = if f.danger { c.danger_fill } else { c.ring }
+                    tile(mut v, "round", f.icon, 40.0, 20.0, if f.danger { c.danger } else { c.accent }, if f.danger { c.danger_tint } else { looks.mix(ground, of, 10) }, 20.0)
+                } else if f.icon != "" { looks.icon(mut v, "icon", f.icon, f.icon_size, f.icon_ink ?? c.accent) }
+                if f.who != "" {
+                    v.row("both", ui.Box {}) { mut v =>
+                        line(mut v, "title", f.title, c.ink, 18.0, 28.0, looks.SEMIBOLD)
+                        line(mut v, "who", if d.private_mode { "••••••" } else { f.who }, c.ink, 18.0, 28.0, looks.SEMIBOLD)
+                    }
+                } else { v.col("words", ui.Box {}) { mut v => para(mut v, "title", f.title, c.ink, 18.0, 28.0, looks.SEMIBOLD) } }
+            }
+            v.describe_heading()
+            if !no_x {
+                // Under a line the X has its own small button, else it stands at the edge of the words.
+                if f.ruled { middle(mut v, "x", fixed(28.0), fixed(28.0)) { mut v => close_x(mut v, d, 20.0, close.clone()) } } else { close_x(mut v, d, 18.0, close.clone()) }
+            }
+        }
+        if f.ruled { rule(mut v, "rule", c) }
+        v.scroll("body", ui.Box { h: .Hug, max_h: (d.size.h - 130.0).max(120.0) }) { mut v => v.col("in", ui.Box { gap: f.gap, pad: sides(24.0, if f.ruled { 24.0 } else { 16.0 }, 24.0, 24.0) }, body) }
+    }
+}
+/// A text of several lines around the middle of `w`.
+fn centered_text(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, high: f32, w: f32, weight: u8 = looks.REGULAR) {
+    v.col(key, ui.Box { w: fixed(w) }) { mut v => controls.text_block(mut v, "text", text, rgb, size, high, weight, .Center) }
+}
+/// The narrowest width on which the text has no more lines than on `w`: a browser's balanced lines.
+fn balanced(mut v: ui.View<Msg>, text: str, size: f32, weight: u8, w: f32) -> f32 {
+    let (lines, _) = last_line(mut v, text, size, weight, w)
+    let now = w
+    while now > 24.0 {
+        let (more, _) = last_line(mut v, text, size, weight, now - 2.0)
+        if more > lines { return now }
+        now -= 2.0
+    }
+    now
+}
+fn x_face(mut v: ui.View<Msg>, c: looks.Colors, size: f32) {
+    let s = v.style(ui.Style { bg: looks.paint(c.surface, 0.0), hover_bg: looks.paint(c.hover), pressed_bg: looks.paint(c.hover), radius: looks.CORNER, inherit_hover: true })
+    v.col("face", ui.Box { w: fixed(28.0), h: fixed(28.0), align: .Center, justify: .Center, style: s }) { mut v => looks.icon(mut v, "x", looks.ICON_X, size, c.muted) }
+}
+
+/// A field on the window's ground with its name over it: `tall` is a step of adding an account, else one of a pair in a dialog.
+struct Line { tall: bool = true, icon: str = "", must: bool = false, w: f32 = 462.0, small: bool = false, tail: f32 = 0.0 }
+fn named(mut v: ui.View<Msg>, c: looks.Colors, label: str, l: Line) {
+    let (size, high): (f32, f32) = if l.small { (12.0, 16.0) } else { (14.0, 20.0) }
+    v.row("label", ui.Box { w: .Hug }) { mut v =>
+        line(mut v, "name", label, c.muted, size, high)
+        if l.must { line(mut v, "must", " *", c.muted, size, high) }
+    }
+}
+fn input(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, hint: str, value: str, field: Field, l: Line = Line {}) {
+    v.col(key, ui.Box { w: fixed(l.w), gap: if l.small { 4.0 } else { 6.0 } }) { mut v =>
+        named(mut v, c, label, l)
+        typing(mut v, c, label, hint, value, field, l)
+    }
+}
+/// The box that is typed in. A glass, a lock or a letter stands before the words.
+fn typing(mut v: ui.View<Msg>, c: looks.Colors, label: str, hint: str, value: str, field: Field, l: Line) {
+    let (high, size): (f32, f32) = if l.tall { (46.0, 16.0) } else { (if l.small && l.icon == "slim" { 30.0 } else { 38.0 }, if l.small && l.icon == "slim" { 12.0 } else { 14.0 }) }
+    // Blood draws what has the keyboard, so the edge of a chosen field is its own: two wide on a step, one in a pair.
+    let out: f32 = if l.tall { 1.0 } else { 0.0 }
+    let before: f32 = if l.icon != "" && l.icon != "slim" { 41.0 } else if l.tall { 17.0 } else { 13.0 }
+    v.stack("box", ui.Box { w: fixed(l.w), h: fixed(high) }) { mut v =>
+        let under = face(mut v, c.bg, c.line, if size < 13.0 { looks.CORNER_SMALL } else { looks.CORNER }, pad(0.0, 0.0))
+        v.rect("under", ui.Box { w: .Fill, h: .Fill, style: under })
+        v.decorative()
+        if before > 40.0 { field_icon(mut v, c, l.icon, 12.0) }
+        v.row("over", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let me = v.scope_id().child("it")
+            let none = looks.paint(c.bg, 0.0)
+            let ink = looks.paint(if value == "" { c.muted } else { c.ink })
+            let typed = v.style(ui.Style { focus_for: me, radius: looks.CORNER + out, pad: sides(before + out, 0.0, 17.0 + l.tail, 0.0), border_w: 1.0 + out, border: none, hover_border: none, pressed_border: looks.paint(c.ring), bg: none, hover_bg: none, pressed_bg: none, color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink), font: font(size, looks.REGULAR) })
+            v.field("it", hint, value, ui.FieldSpec { w: fixed(l.w + 2.0 * out), h: fixed(high + 2.0 * out), style: typed }, |move t: str| -> Msg { .Typed { field, text: t } })
+            v.describe_label(label)
+        }
+    }
+}
+fn field_icon(mut v: ui.View<Msg>, c: looks.Colors, icon: str, x: f32) {
+    v.col("mark", ui.Box { w: fixed(x + 18.0), h: .Fill, justify: .Center, pad: sides(x, 0.0, 0.0, 0.0) }) { mut v => looks.icon(mut v, "icon", icon, 18.0, c.muted) }
+}
+/// A password field of the system over the place drawn here. The eye shows what is in it, which the system's field can't do yet.
+fn secret(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, slot: u32, l: Line) {
+    v.col(key, ui.Box { w: fixed(l.w), gap: if l.small { 4.0 } else { 6.0 } }) { mut v =>
+        if label != "" { named(mut v, c, label, l) }
+        secret_box(mut v, c, label, slot, l)
+    }
+}
+fn secret_box(mut v: ui.View<Msg>, c: looks.Colors, label: str, slot: u32, l: Line) {
+    let high: f32 = if l.tall { 46.0 } else { 38.0 }
+    let s = face(mut v, c.bg, c.line, looks.CORNER, pad(0.0, 0.0))
+    v.row("frame", ui.Box { w: fixed(l.w), h: fixed(high), align: .Center, style: s }) { mut v =>
+        if l.icon != "" { field_icon(mut v, c, l.icon, 12.0) }
+        v.col("place", ui.Box { w: .Fill, h: .Fill, pad: sides(if l.icon != "" { 8.0 } else { 1.0 }, 1.0, 1.0, 1.0) }) { mut v =>
+            v.surface("slot", slot, .Fill, .Fill)
+            v.describe_label(label)
+        }
+    }
+}
+
+/// A note in a tinted box: the icon, then the words.
+fn note(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, text: str, tone: u32, ink: u32, on: u32, w: f32 = 462.0) {
+    let ground = looks.mix(on, tone, 10)
+    let s = face(mut v, ground, looks.mix(ground, tone, 20), looks.CORNER, pad(13.0, 13.0))
+    v.row(key, ui.Box { w: fixed(w), gap: 8.0, style: s }) { mut v =>
+        lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", icon, 16.0, tone) }
+        v.col("words", ui.Box {}) { mut v => para(mut v, "text", text, ink, 14.0, 20.0) }
+    }
+    let _ = c
+}
+/// A small colored note under a form: a warning of the server, a failed try.
+fn hint(mut v: ui.View<Msg>, key: str, icon: str, text: str, rgb: u32) {
+    v.row(key, ui.Box { gap: 8.0 }) { mut v =>
+        if icon != "" { lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", icon, 14.0, rgb) } }
+        v.col("words", ui.Box {}) { mut v => para(mut v, "text", text, rgb, 12.0, 16.0) }
+    }
+}
+
+/// Two or more choices side by side that share the whole width.
+fn halves(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, of: Vec<str>, at: u64, w: f32, what: Choose) {
+    let s = face(mut v, c.bg, c.line, looks.CORNER, pad(3.0, 3.0))
+    let one = (w - 6.0 - 2.0 * (of.len() - 1).to_f32()) / of.len().to_f32()
+    v.row(key, ui.Box { w: fixed(w), h: fixed(34.0), gap: 2.0, style: s }) { mut v =>
+        v.describe_label(name)
+        for i in 0..of.len() {
+            let on = i == at
+            pressable(mut v, c, "of$i", of[i], fixed(one), 28.0, 0.0, 6.0, false, .Choose { what, at: i }) { mut v =>
+                let f = v.style(ui.Style { bg: if on { looks.paint(c.fill) } else { looks.paint(c.hover, 0.0) }, hover_bg: looks.paint(if on { c.fill } else { c.hover }), radius: 6.0, border_w: 1.0, border: if on { looks.paint(looks.mix(c.fill, 0xffffff, 30)) } else { looks.paint(c.bg, 0.0) }, inherit_hover: true })
+                v.row("face", ui.Box { w: .Fill, h: fixed(28.0), align: .Center, justify: .Center, style: f }) { mut v => line(mut v, "text", of[i], if on { 0xffffff } else { c.muted }, 13.0, 17.55, looks.MEDIUM) }
+            }
+            v.describe_radio(on)
+        }
+    }
+}
+/// The closed face of a select; a press opens the list over it.
+fn select(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, chosen: str, w: f32, what: Choose) {
+    v.col(key, ui.Box { w: fixed(w) }) { mut v =>
+        let at = controls.press_of(v.scope_id().child("it"))
+        controls.select_face(mut v, c, "it", name, chosen, .Form, Msg.Press(.List { what, at }), controls.State { w })
+    }
+}
+
+/// A row that is pressed: one of a list to choose from.
+fn choice(mut v: ui.View<Msg>, c: looks.Colors, key: str, on: bool, w: f32, h: f32, name: str, move p: Press, inside: f32, body: |mut ui.View<Msg>| -> ()) {
+    pressable(mut v, c, key, name, fixed(w), h, w, if h < 40.0 { looks.CORNER } else { looks.CORNER_CARD }, false, move p) { mut v =>
+        let edge = looks.paint(if on { c.ring } else { c.line })
+        let s = v.style(ui.Style { bg: if on { looks.paint(tenth(c, c.bg)) } else { looks.paint(c.bg, 0.0) }, border_w: 1.0, border: edge, hover_border: looks.paint(c.ring), radius: if h < 40.0 { looks.CORNER } else { looks.CORNER_CARD }, inherit_hover: true })
+        v.row("face", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, pad: pad(inside, 0.0), style: s }, body)
+    }
+}
+/// A Mac's web view gives a line of text whole points, so what stands under it is as much higher: 19 for today's 19.6.
+fn whole(d: frame.Desk, line: f32) -> f32 { if d.mac { line.floor() } else { line } }

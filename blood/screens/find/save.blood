@@ -1,0 +1,126 @@
+/// The search on screen as a saved view (today's `SaveSearchAsView.jsx` and `viewDefFromRequest`).
+namespace find
+
+/// The line under the tools while a search is saved.
+pub struct Saving { pub open: bool = false, pub name: str = "", pub busy: bool = false, pub refused: bool = false, pub error: str = ""
+    /// The id it was sent with: sent again after an unknown end, it writes the same view.
+    id: str = ""
+}
+
+/// A field a view filters on: `op` "is" or "isSet".
+pub struct FieldRule { pub id: str, pub op: str, pub value: str = "" }
+/// A view's definition, or the reasons why no view can say the same.
+pub struct Def { pub json: str = "", pub cannot: Vec<str> = [] }
+
+/// The definition that finds what this search finds. `tags` and `fields` are `.None` when a name is nobody's.
+pub fn view_def(d: frame.Desk, at: Where, q: Query, f: Filters, tags: Option<Vec<str>>, fields: Option<Vec<FieldRule>>, close: std.json.Value) -> Def {
+    let cannot: Vec<str> = []
+    if f.location != "all" { cannot.push(f.location.clone()) }
+    let folder = if q.folder != "" { q.folder.clone() } else { f.folder.clone() }
+    let accounts: Vec<str> = []
+    let scopes: Vec<str> = []
+    for id in searched(d, at) {
+        let boxes = tree_of(d, id)
+        if at.unified && !has_folder(boxes, folder) { continue }
+        accounts.push(id.clone())
+        // One set of folders goes for all accounts, so all have to search the same.
+        scopes.push(match local_scope(boxes, at, folder) { .None => "", .Some(list) => json_list(in_order(list)) })
+    }
+    if accounts.is_empty() { cannot.push("accounts") }
+    if fields is .None { cannot.push("fields") }
+    if tags is .None { cannot.push("tags") }
+    let same = true
+    for s in scopes { if s != scopes[0] || s == "[]" { same = false } }
+    if !same { cannot.push("folder") }
+    if !cannot.is_empty() { return Def { cannot } }
+
+    let senders: Vec<str> = []
+    if f.sender != "" { senders.push(f.sender.clone()) }
+    if q.sender != "" { senders.push(q.sender.clone()) }
+    let (query, sender) = (q.text.clone(), join_senders(senders))
+    // With no exact match the view keeps the words that found something.
+    if !close.is_null() { query = str_of(at_key(close, "query")); sender = str_of(at_key(close, "sender")) }
+    let from = if q.date_from != "" { q.date_from.clone() } else { f.date_from.clone() }
+    let to = if q.date_to != "" { q.date_to.clone() } else { f.date_to.clone() }
+    let rules: Vec<str> = []
+    if fields is .Some(list) { for r in list { rules.push("{\"fieldId\":${std.json.encode(r.id)},\"op\":${std.json.encode(r.op)},\"value\":${if r.op == "is" { std.json.encode(r.value) } else { "null" }}}") } }
+    let s = "{\"query\":${std.json.encode(query)},\"sender\":${quoted_or_null(sender)},\"dateFrom\":${epoch(from, false)},\"dateTo\":${epoch(to, true)},\"hasAttachments\":${q.has_attachments || f.has_attachments},\"unread\":${if q.unread { "true" } else { "null" }},\"starred\":${if q.starred || f.starred { "true" } else { "null" }}"
+    if q.to != "" { s = "$s,\"to\":${std.json.encode(q.to)}" }
+    if q.subject != "" { s = "$s,\"subject\":${std.json.encode(q.subject)}" }
+    if !q.exclude.is_empty() { s = "$s,\"excludeTerms\":${json_list(q.exclude)}" }
+    let boxes = if scopes[0] == "" { "[]" } else { scopes[0].clone() }
+    Def { json: "$s,\"tags\":${json_list(tags ?? [])},\"fields\":[${join(rules, ",")}],\"accounts\":${json_list(accounts)},\"mailboxes\":$boxes}" }
+}
+fn in_order(of: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in of { if !out.contains(x) { out.push(x.clone()) } }
+    for i in 1..out.len() { let j = i; while j > 0 && out[j] < out[j - 1] { out.swap(j, j - 1); j -= 1 } }
+    out
+}
+pub fn quoted_or_null(s: str) -> str { if s == "" { "null" } else { std.json.encode(s) } }
+
+pub fn State.def_now(s: State, d: frame.Desk) -> Def {
+    let q = s.query()
+    view_def(d, where_of(s.base, first_account(d)), q, s.filters, s.tag_ids(q), s.field_rules(q), s.run.close)
+}
+/// A search can be kept once it is over, found something, and is what the field says.
+pub fn State.can_save(s: State, d: frame.Desk) -> bool { s.run.id != "" && !s.run.busy && !d.rows.is_empty() && query_from(s.tags, s.draft) == s.asked_for }
+/// The words for why it can't be a view.
+pub fn cannot_words(d: frame.Desk, why: Vec<str>) -> str {
+    let names: Vec<str> = []
+    for w in why { names.push(d.words.t(match w { "local" => "search.location.vault", "server" => "search.location.server", "folder" => "common.folder", "accounts" => "views.filter.accounts", "fields" => "views.filter.fields", _ => "views.filter.tags" })) }
+    d.words.tv("desk.removeTheseFiltersToSaveA", [("filters", .Text(join(names, ", ")))])
+}
+
+fn State.save_search(mut s: State, mut d: frame.Desk) {
+    let def = s.def_now(d)
+    if std.text.trim(s.saving.name) == "" || s.saving.busy || !def.cannot.is_empty() { return }
+    s.saving.busy = true
+    s.saving.error = ""
+    // How many views there are is asked first: the free plan's end counts what is stored.
+    d.call(.Find, "save-check", client.Method.VIEWS_LIST, "{}")
+}
+fn State.save_checked(mut s: State, reply: std.json.Value, mut d: frame.Desk) {
+    if !s.saving.busy { return }
+    if !d.premium && own_views_in(reply, s.saving.id) >= MAX_FREE_VIEWS { s.saving.busy = false; s.saving.refused = true; return }
+    let def = s.def_now(d)
+    if !def.cannot.is_empty() { s.saving.busy = false; return }
+    if s.saving.id == "" { s.saving.id = new_id(d, s.runs) }
+    let id = s.saving.id.clone()
+    d.call(.Find, "save-search:$id", client.Method.VIEWS_SAVE, "{\"view\":{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(std.text.trim(s.saving.name))},\"icon\":\"tag\",\"position\":0,\"builtin\":null,\"def\":${def.json}}}")
+}
+/// The new view is open at once, and its mail leaves the lists that leave out some views' mail.
+fn State.search_saved(mut s: State, id: str, mut d: frame.Desk) {
+    s.saving = Saving {}
+    hide_new_view(id, mut d)
+    s.leave(mut d)
+    d.say(.ViewsChanged)
+    d.say(.Go { place: .View { id: id.clone(), account: "", mailbox: "" } })
+}
+/// A choice of views that leaves some out gets the new one too; none chosen, or all, stays.
+pub fn hide_new_view(id: str, mut d: frame.Desk) {
+    for key in ["hideViewMailViews", "hideViewMailByAccount", "hideViewMailByMailbox"] {
+        let old = d.pref(key)
+        if old.is_null() { continue }
+        let new = joined_with(old, id)
+        if new.encode() != old.encode() { d.set(.Find, key, new) }
+    }
+}
+fn joined_with(v: std.json.Value, id: str) -> std.json.Value {
+    if v.is_array() {
+        let list = strings_of(v)
+        if list.is_empty() || list.contains(id) { return v.clone() }
+        list.push(id.clone())
+        return jv(json_list(list))
+    }
+    if v is .Object { keys, .. } {
+        let parts: Vec<str> = []
+        for i in 0..keys.len() { let key = keys.get(i).clone(); parts.push("${std.json.encode(key)}:${joined_with(at_key(v, key), id).encode()}") }
+        return jv("{${join(parts, ",")}}")
+    }
+    v.clone()
+}
+/// Those that count against the free plan, but for `but`.
+fn own_views_in(reply: std.json.Value, but: str) -> u64 { let n: u64 = 0; for i in 0..reply.len() { if str_of(at_key(reply.at(i) ?? .Null, "builtin")) == "" && id_of(reply.at(i) ?? .Null) != but { n += 1 } }; n }
+/// An id no other view has: the moment and a count.
+pub fn new_id(d: frame.Desk, n: u64) -> str { "view-${d.now.at}-$n-${d.views.len()}" }

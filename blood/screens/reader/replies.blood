@@ -1,0 +1,66 @@
+/// The short answers offered under a mail: today's src/utils/quickReplies.js, without what an AI helper adds.
+namespace reader
+
+pub fn plain(html: str) -> str { client.plain(html) }
+pub fn Letter.words(l: Letter) -> str { if l.text.trim() != "" { l.text.clone() } else { plain(l.html) } }
+
+/// Mail from a list or a machine, which nobody answers with a word.
+pub fn automated(l: Letter) -> bool {
+    let other = !l.reply_to.is_empty() && l.reply_to[0].address != "" && l.from.address != "" && l.reply_to[0].address.lower() != l.from.address.lower()
+    l.unsubscribe != "" || l.list_id != "" || l.precedence != "" || other || l.to.len() + l.cc.len() > 15
+}
+/// What a dismissal is kept under: the first mail of the thread. A uid changes when a mail is moved.
+pub fn thread_id(l: Letter) -> str { if !l.refs.is_empty() { "<${l.refs[0]}>" } else if l.parent != "" { "<${l.parent}>" } else if l.id != "" { "<${l.id}>" } else { "" } }
+
+@derive(Copy, Eq, Show)
+pub enum Shape { Time, Question, Request }
+// The days, and the words of a meeting, in the nine languages of the app, whatever it speaks itself.
+const DAYS: str = " monday tuesday wednesday thursday friday saturday sunday tomorrow today montag dienstag donnerstag freitag samstag sonntag montags dienstags donnerstags freitags samstags sonntags mittwoch mittwochs morgen übermorgen heute lunes martes miércoles jueves viernes sábado domingo mañana hoy lundi mardi mercredi jeudi vendredi samedi dimanche demain aujourd'hui aujourd’hui lunedì martedì mercoledì giovedì venerdì sabato domenica domani oggi segunda terça quarta quinta sexta segunda-feira terça-feira quarta-feira quinta-feira sexta-feira amanhã hoje "
+const DAYS_BARE: str = "月曜|火曜|水曜|木曜|金曜|土曜|日曜|明日|今日|월요일|화요일|수요일|목요일|금요일|토요일|일요일|내일|오늘|星期|明天|今天|周一|周二|周三|周四|周五|周六|周日|周天"
+const MEETS: str = "work for you|available|free at|free on|how about|meet|meeting|call at|schedule|passt|treffen|termin|besprechung|telefonieren|verfügbar|hast du zeit|haben sie zeit|zeit für|te viene bien|le viene bien|reunión|reunirnos|quedamos|vernos|disponible|llamada|cita|vous convient|te convient|réunion|rendez-vous|se voir|appel|ti va bene|le va bene|riunione|incontro|incontrarci|vederci|disponibile|chiamata|appuntamento|funciona para|reunião|encontro|nos encontrar|disponível|ligação|horário"
+const MEETS_BARE: str = "都合|会議|打ち合わせ|ミーティング|お会い|空いて|회의|미팅|만날|만나|괜찮으|가능하|시간 되|会议|开会|见面|有空|方便"
+/// Letters, figures and single spaces, with a space at both ends: a phrase stands in it between two spaces.
+fn spaced(text: str) -> str {
+    let out = text.lower()
+    for mark in ["\n", "\r", "\t", ".", ",", ";", "!", "?", "(", ")", "\"", "¿", "¡", "…", "“", "”"] { out = out.replace(mark, " ") }
+    " ${std.text.join(out.split_whitespace(), " ")} "
+}
+fn names_time(text: str) -> bool {
+    for bare in DAYS_BARE.split("|") { if text.contains(bare) { return true } }
+    let words = text.trim().split(" ")
+    for i in 0..words.len() {
+        let w = words[i]
+        if w != "" && DAYS.contains(" $w ") { return true }
+        let figures: u64 = 0
+        for b in std.bytes.of_str(w) { if b >= 48 && b <= 57 { figures += 1 } else { break } }
+        if figures == 0 || figures > 2 { continue }
+        let rest = w[figures..w.len()]
+        if rest.len() == 3 && rest.starts_with(":") { return true }
+        if rest == "am" || rest == "pm" || rest == "h" || rest == "uhr" || rest.starts_with("時") || rest.starts_with("시") || rest.starts_with("点") || rest.starts_with("點") { return true }
+        if rest == "" && i + 1 < words.len() && ["am", "pm", "uhr", "h"].to_vec().contains(words[i + 1]) { return true }
+    }
+    false
+}
+pub fn shape(l: Letter) -> Shape {
+    let text = "${l.subject}\n${l.words()}"
+    let words = spaced(text)
+    if names_time(words) {
+        for w in MEETS.split("|") { if words.contains(" $w ") { return .Time } }
+        for w in MEETS_BARE.split("|") { if words.contains(w) { return .Time } }
+        if words.contains(" does ") && words.contains(" work ") { return .Time }
+    }
+    if text.contains("?") || text.contains("？") { .Question } else { .Request }
+}
+pub fn starters(l: Letter) -> Vec<str> {
+    match shape(l) {
+        .Time => ["ai.quickReply.time.accept", "ai.quickReply.time.decline", "ai.quickReply.time.propose"]
+        .Question => ["ai.quickReply.question.yes", "ai.quickReply.question.no", "ai.quickReply.question.checkBack"]
+        .Request => ["ai.quickReply.request.ack"]
+    }
+}
+/// The keys of the answers to offer under this mail: none for a machine's, one's own, or one they were sent away from.
+pub fn offered(d: frame.Desk, l: Letter, own: Vec<str>) -> Vec<str> {
+    if automated(l) || is_own(l.from.address, own) || names_in(d.pref("dismissedQuickReplyThreads")).contains(thread_id(l)) { return [] }
+    if (d.pref("dismissedQuickReplyThreads").get(thread_id(l)) ?? .Null).as_bool() == .Some(true) { return [] }
+    starters(l)
+}

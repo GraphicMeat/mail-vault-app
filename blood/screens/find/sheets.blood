@@ -1,0 +1,253 @@
+/// What lies over the window: the drawers of the search's tools, and the suggestions under its field.
+namespace find
+
+const SHEET_W: f32 = 408.0
+const DRAWER_WAY: motions.Entrance = motions.Entrance { from: .X(408.0), travel: .Tween { ms: 240, ease: .Bezier { x1: 0.2, y1: 0.82, x2: 0.22, y2: 1.0 } }, fade: motions.TOAST_TIME }
+
+// ---- The suggestions ----
+
+fn draw_menu(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let at = s.places.bar
+    let slash = s.slash()
+    let all = v.style(ui.Style { overlay: true, blocks_input: false, pad: side(at.x + 41.0, 0.0, at.y + at.h - 3.0) })
+    let paper = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.strong), radius: looks.CORNER_CARD, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.18 })
+    // As wide as what is typed in, which ends before the two buttons.
+    let wide_ = std.num.min(380.0, std.num.max(240.0, at.w - 111.0))
+    v.col("menu", ui.Box { style: all, align: .Start, ..WHOLE }) { mut v =>
+        v.col("suggestions", ui.Box { w: looks.pt(wide_), pad: side(11.0, 11.0, 11.0, 11.0), style: paper }) { mut v =>
+            for i in 0..s.menu_len() {
+                let (label, detail) = if slash.is_empty() { (d.veil(if s.sugs[i].sender { .Name } else { .Text }, s.sugs[i].label), if s.sugs[i].detail == "autoTag.tag" { w.t("autoTag.tag") } else { d.veil(.Email, s.sugs[i].detail) }) } else { (OPERATORS[slash[i]].syntax, w.t("search.operators.${OPERATORS[slash[i]].id}")) }
+                option(mut v, d, i, label, detail, s.sug_at == .Some(i), 7.0, side(10.0, 10.0, 8.0, 8.0), wide_ - 42.0, .Pick(i))
+            }
+            if slash.is_empty() { v.row("tip", ui.Box { pad: side(10.0, 10.0, 6.0, 2.0) }) { mut v => controls.text_block(mut v, "t", w.t("search.operators.slashTip"), c.muted, 12.0, 16.0, looks.REGULAR) } }
+        }
+        v.describe_label(w.t("search.suggestions"))
+    }
+}
+/// A line of a list under a field. Pressed with the button down, so the field keeps the keyboard.
+fn option(mut v: ui.View<Msg>, d: frame.Desk, i: u64, label: str, detail: str, on: bool, corner: f32, pad: ui.Insets, room: f32, move msg: Msg) {
+    let c = d.c
+    // In a list as wide as its field the two share the line by their length; in one `room` 0 wide the second follows the first.
+    let (own, more) = (wide(mut v, label, 13.0, looks.REGULAR) + 0.5, if detail == "" { 0.0 } else { wide(mut v, detail, 12.0, looks.REGULAR) + 0.5 })
+    let part = if room > 0.0 && own + more > room { room / (own + more) } else { 1.0 }
+    let style = v.style(ui.Style { radius: corner, bg: if on { looks.paint(c.hover) } else { .Some(ui.Color.clear()) }, hover_bg: looks.paint(c.hover), pad })
+    v.row_at("option", i, ui.Box { gap: if room > 0.0 { 0.0 } else { 8.0 }, justify: if room > 0.0 { .SpaceBetween } else { .Start }, align: .Center, style }) { mut v =>
+        line(mut v, "t", label, c.ink, 13.0, whole(d, 19.5), looks.REGULAR, looks.pt(own * part))
+        if detail != "" { line(mut v, "d", detail, c.muted, 12.0, if room > 0.0 { 16.0 } else { 18.0 }, looks.REGULAR, looks.pt(more * part)) }
+    }
+    v.on_input_masked(ui.InputMask.of(.Down)) { move _e => .Send(msg) }
+    v.describe_label(if detail == "" { label } else { "$label, $detail" })
+    if on { v.describe(ui.SELECTED, "") }
+}
+
+// ---- The drawer ----
+
+fn draw_sheet(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let shade = v.style(ui.Style { overlay: true, blocks_input: true })
+    let dim = v.style(ui.Style { bg: looks.paint(if d.dark() { 0x000000 } else { 0x101319 }, if d.dark() { 0.52 } else { 0.3 }) })
+    let paper = v.style(ui.Style { bg: looks.paint(c.sheet), shadow_blur: 30.0, shadow_alpha: 0.17 })
+    let edge = v.style(ui.Style { bg: looks.paint(c.strong) })
+    let title = w.t(match s.panel { .Tags => "views.filter.tags", .Recent => "search.recentSearches", .Help => "search.operators.title", .Words => "search.phrases", .Active => "search.toolsFilters", _ => "search.searchFilters" })
+    let own = s.panel
+    v.stack("sheet", ui.Box { style: shade, ..WHOLE }) { mut v =>
+        v.col("find-shade", ui.Box { style: dim, ..WHOLE }) { mut _v => }
+        v.on_click(.Show(own))
+        v.describe_label(w.t("common.close"))
+        v.row("side", ui.Box { justify: .End, ..WHOLE }) { mut v =>
+            v.row("find-sheet", ui.Box { w: looks.pt(SHEET_W), h: .Fill, style: paper }) { mut v =>
+                v.rect("edge", ui.Box { w: looks.pt(1.0), h: .Fill, style: edge })
+                v.col("inside", WHOLE) { mut v =>
+                    v.row("head", ui.Box { gap: 12.0, align: .Center, pad: side(22.0, 22.0, 22.0, 18.0) }) { mut v =>
+                        line(mut v, "title", title, c.ink, 21.0, 29.0, looks.BOLD, .Fill)
+                        v.describe_pane_title(title)
+                        round(mut v, c, "close", looks.ICON_X, 18.0, w.t("common.close"), .Show(own))
+                    }
+                    let foot = s.foot(d)
+                    v.scroll("body", ui.Box { h: if foot is .None { .Fill } else { .Hug }, pad: side(22.0, 22.0, 0.0, 16.0) }) { mut v =>
+                        match s.panel { .Filters => filters_page(s, mut v, d), .Tags => tags_page(s, mut v, d), .Recent => recent_page(s, mut v, d), .Help => help_page(mut v, d), .Words => words_page(s, mut v, d), _ => active_page(s, mut v, d) }
+                    }
+                    if foot is .Some((key, strong)) { draw_foot(s, mut v, d, w.t(key), strong) }
+                }
+            }
+            v.describe_dialog()
+            v.describe_label(title)
+            // In here: what lies over the window hears only the keys that are bound within it.
+            v.key(.Escape, ui.Mods {}, .Show(own))
+        }
+    }
+}
+/// The word of the button at the foot, and whether it stands out.
+fn State.foot(s: State, d: frame.Desk) -> Option<(str, bool)> {
+    match s.panel {
+        .Filters => .Some(("search.search", true))
+        .Tags => if s.known.is_empty() { .None } else { .Some(("common.done", true)) }
+        .Recent => if d.pref("searchHistory").len() == 0 { .None } else { .Some(("search.clearAll", false)) }
+        .Words | .Active => .Some(("search.clearAll", false))
+        _ => .None
+    }
+}
+fn draw_foot(s: State, mut v: ui.View<Msg>, d: frame.Desk, text: str, strong: bool) {
+    let c = d.c
+    let msg: Msg = match s.panel { .Filters => .RunNow, .Tags => .TagsDone, .Recent => .ClearRecent, .Words => .ClearTags, _ => .ClearActive }
+    v.row("foot", ui.Box { align: .Center, pad: side(22.0, 22.0, 6.0, 22.0) }) { mut v =>
+        if strong { tap(mut v, "go", text, Look { bg: .Some(c.fill), over: .Some(c.fill_hover), corner: 13.0, w: .Fill, h: looks.pt(44.0), justify: .Center }, move msg) { mut v => line(mut v, "t", text, 0xffffff, 15.0, 21.0, looks.SEMIBOLD) } }
+        else { tap(mut v, "clear", text, Look { h: looks.pt(44.0), pad: side(16.0, 16.0) }, move msg) { mut v => line(mut v, "t", text, c.accent, 15.0, 21.0) } }
+    }
+}
+/// The field at the head of a drawer's list.
+fn within(s: State, mut v: ui.View<Msg>, d: frame.Desk, label: str) {
+    let c = d.c
+    let box = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.group) })
+    v.row("within", ui.Box { h: looks.pt(44.0), gap: 8.0, align: .Center, pad: side(14.0, 14.0), style: box }) { mut v =>
+        looks.icon(mut v, "i", looks.ICON_SEARCH, 16.0, c.ink)
+        bare(mut v, "find-within", label, label, s.sheet, Entry { bg: c.group, ink: c.ink, hint: 0x9ca3af, ring: c.accent, size: 15.0 }, ui.Style {}, .Fill, 44.0, |move t| .SheetText(t))
+    }
+    v.spacer("gap", .Fill, looks.pt(16.0))
+}
+fn group_of(mut v: ui.View<Msg>, d: frame.Desk, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { bg: looks.paint(d.c.group), radius: 16.0, clip_children: true })
+    v.col(key, ui.Box { style }) { mut v => body(mut v) }
+}
+/// What a drawer says when its list is empty.
+fn nothing(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str) { v.row(key, ui.Box { pad: side(10.0, 10.0, 8.0, 10.0) }) { mut v => controls.text_block(mut v, "t", text, d.c.muted, 14.0, whole(d, 19.6), looks.MEDIUM) } }
+fn soft(c: looks.Colors) -> u32 { looks.mix(c.group, c.muted, 24) }
+fn State.in_sheet(s: State, text: str) -> bool { std.text.contains(low(text), low(std.text.trim(s.sheet))) }
+
+fn tags_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    within(s, mut v, d, w.t("desk.searchTags"))
+    let shown: Vec<u64> = []
+    for i in 0..s.known.len() { if s.in_sheet(s.known[i].name) { shown.push(i) } }
+    // Today's drawer has no gap in its first row: the line is drawn over the top of each next one.
+    if !shown.is_empty() { group_of(mut v, d, "group") { mut v => for n in 0..shown.len() {
+        let t = s.known[shown[n]].clone()
+        let on = has_label(s.pending, t.name)
+        v.stack("t$n", ui.Box { h: looks.pt(50.0) }) { mut v =>
+            tap(mut v, "r", d.veil(.Text, t.name), Look { w: .Fill, h: looks.pt(50.0), gap: 12.0, pad: side(15.0, 15.0) }, .PendTag(t.name.clone())) { mut v =>
+                looks.icon(mut v, "i", looks.ICON_TAG, 15.0, color_of(t.color, c.accent))
+                line(mut v, "t", d.veil(.Text, t.name), c.ink, 15.0, 21.0, looks.MEDIUM, .Fill)
+                let ring = v.style(ui.Style { corners: .Circle, bg: if on { looks.paint(c.fill) } else { .Some(ui.Color.clear()) }, border_w: if on { 0.0 } else { 1.5 }, border: looks.paint(c.muted) })
+                v.row("check", ui.Box { w: looks.pt(21.0), h: looks.pt(21.0), align: .Center, justify: .Center, style: ring }) { mut v => if on { looks.icon(mut v, "i", looks.ICON_CHECK, 14.0, 0xffffff) } }
+            }
+            v.describe(if on { ui.SELECTED } else { 0 }, "")
+            if n > 0 { hairline(mut v, "line", soft(c), 46.0) }
+        }
+    } } } else { nothing(mut v, d, "none", w.t(if s.sheet == "" { "desk.noTagsYet" } else { "common.noMatches" })) }
+    v.spacer("gap2", .Fill, looks.pt(16.0))
+    let label = w.t("autoTag.newTag")
+    let live = std.text.trim(s.new_tag) != "" && !s.new_tag_busy
+    let wide_ = wide(mut v, label, 15.0, looks.SEMIBOLD) + 30.0
+    v.row("new", ui.Box { h: looks.pt(44.0), gap: 8.0, align: .Center }) { mut v =>
+        entry(mut v, "find-new-tag", w.t("autoTag.newTagPlaceholder"), w.t("autoTag.newTagPlaceholder"), s.new_tag, Entry { w: SHEET_W - 45.0 - 8.0 - wide_, h: 44.0, size: 15.0, pad: 14.0, bg: c.group, corner: 12.0, ink: c.ink, hint: 0x9ca3af, ring: c.ring }, |move t| .NewTag(t)) { mut v => v.on_key(.Enter, ui.Mods {}, .CreateTag) }
+        tap_if(mut v, "create", label, Look { edge: .Some(faded(live, c.line, c.sheet, 50)), corner: 12.0, w: looks.pt(wide_), h: looks.pt(44.0), justify: .Center }, live, .CreateTag) { mut v => line(mut v, "t", label, faded(live, c.ink, c.sheet, 50), 15.0, 21.0, looks.SEMIBOLD) }
+    }
+    if s.new_tag_failed { nothing(mut v, d, "failed", w.t("autoTag.newTagFailed")); v.describe_live_polite() }
+}
+pub fn color_of(text: str, other: u32) -> u32 {
+    if text.len() != 7 || text.byte(0) != '#' { return other }
+    let n: u32 = 0
+    for i in 1..7u64 { let b = text.byte(i); n = n * 16 + (if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { return other }).to_u32() }
+    n
+}
+
+fn recent_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    within(s, mut v, d, w.t("desk.filterHistory"))
+    let shown: Vec<str> = []
+    for q in strings_of(d.pref("searchHistory")) { if s.in_sheet(q) { shown.push(q.clone()) } }
+    if !shown.is_empty() { group_of(mut v, d, "group") { mut v => for n in 0..shown.len() {
+        let (q, name) = (shown[n].clone(), d.veil(.Text, shown[n]))
+        if n > 0 { hairline(mut v, "line$n", c.line) }
+        v.row("q$n", ui.Box { h: looks.pt(48.0), align: .Center, pad: side(0.0, 8.0) }) { mut v =>
+            tap(mut v, "r", name, Look { w: .Fill, h: looks.pt(48.0), gap: 10.0, pad: side(15.0, 8.0) }, .Recent(q.clone())) { mut v =>
+                looks.icon(mut v, "i", looks.ICON_CLOCK, 16.0, c.muted)
+                line(mut v, "t", name, c.ink, 15.0, 21.0, looks.MEDIUM, .Fill)
+            }
+            icon_tap(mut v, "x", w.tv("desk.removeQueryFromHistory", [("query", .Text(name))]), looks.ICON_X, 15.0, c.muted, 34.0, 34.0, .Some(c.hover), 10.0, .DropRecent(q.clone()))
+        }
+    } } } else { nothing(mut v, d, "none", w.t(if s.sheet == "" { "desk.noRecentSearches" } else { "common.noMatches" })) }
+    let used = popular(d)
+    if s.sheet == "" && !used.is_empty() {
+        v.spacer("gap2", .Fill, looks.pt(16.0))
+        line(mut v, "title", w.tv("search.popularFiltersLastDays", [("filterHistoryPeriodDays", .Count(popular_days(d)))]), c.muted, 12.0, 16.0)
+        v.spacer("gap3", .Fill, looks.pt(8.0))
+        let widths: Vec<f32> = []
+        for i in 0..used.len() { let (_, text) = used_words(d, used[i]); widths.push(wide(mut v, text, 12.0, looks.REGULAR) + wide(mut v, "(${used[i].count})", 12.0, looks.REGULAR) + 44.0) }
+        for (from, to) in lines_in(widths, 6.0, SHEET_W - 45.0) { v.row("popular$from", ui.Box { gap: 6.0, pad: side(0.0, 0.0, 0.0, 6.0) }) { mut v => for i in from..to {
+            let (icon, text) = used_words(d, used[i])
+            tap(mut v, "p$i", text, Look { bg: .Some(c.bg), edge: .Some(c.line), over_edge: .Some(c.accent), corner: 16.0, h: looks.pt(32.0), gap: 6.0, pad: side(9.0, 9.0) }, .Popular(i)) { mut v =>
+                looks.icon(mut v, "i", icon, 12.0, c.muted)
+                line(mut v, "t", text, c.ink, 12.0, 16.0)
+                line(mut v, "n", "(${used[i].count})", c.muted, 12.0, 16.0)
+            }
+        } } }
+    }
+}
+fn used_words(d: frame.Desk, u: Used) -> (str, str) {
+    match u.kind {
+        "sender" => (looks.ICON_USER, d.veil(.Email, u.value))
+        "folder" => (looks.ICON_FOLDER, folder_name(d, bare_folder(u.value)))
+        "hasAttachments" => (looks.ICON_PAPERCLIP, d.words.t("search.hasAttachments"))
+        _ => (looks.ICON_CALENDAR, u.value.clone())
+    }
+}
+
+fn help_page(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.row("tip", ui.Box { pad: side(10.0, 10.0, 8.0, 10.0) }) { mut v => controls.text_block(mut v, "t", w.t("search.operators.slashTip"), c.muted, 14.0, whole(d, 19.6), looks.MEDIUM) }
+    group_of(mut v, d, "group") { mut v => for i in 0..OPERATORS.len() {
+        let op = OPERATORS[i]
+        let has = op.example != op.syntax
+        let room = SHEET_W - 45.0 - 30.0
+        let beside = if has { wide(mut v, op.example, 13.0, looks.MEDIUM) + 12.0 } else { 0.0 }
+        v.stack("op$i", ui.Box { h: .Hug }) { mut v =>
+            v.row("r", ui.Box { min_h: 50.0, align: .Center, pad: side(15.0, 15.0, 10.0, 10.0), gap: 12.0 }) { mut v =>
+                let words_ = v.style(ui.Style {})
+                v.col("what", ui.Box { w: if has { looks.pt(room - beside) } else { .Fill }, style: words_ }) { mut v =>
+                    line(mut v, "k", op.syntax, c.ink, 15.0, 21.0, looks.BOLD)
+                    controls.text_block(mut v, "e", w.t("search.operators.${op.id}"), c.muted, 13.0, whole(d, 18.2), looks.REGULAR)
+                }
+                v.on_click(.Operator(i))
+                v.describe_label(op.syntax)
+                if has {
+                    v.col("example", ui.Box { w: .Hug, h: looks.pt(38.0), justify: .Center }) { mut v => line(mut v, "t", op.example, c.accent, 13.0, whole(d, 18.2), looks.MEDIUM) }
+                    v.on_click(.Example(i))
+                    v.describe_label(op.example)
+                }
+            }
+            if i > 0 { hairline(mut v, "line", soft(c), 46.0) }
+        }
+    } }
+}
+
+/// The tags that are searched, each on a line of its own.
+fn words_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let texts: Vec<str> = []
+    for t in s.tags { texts.push(covered(d, t)) }
+    removable(mut v, d, texts) { i => .RemoveTag(i) }
+}
+fn active_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let texts: Vec<str> = []
+    let all = s.active(d)
+    for i in 0..all.len() { texts.push(all[i].label.clone()) }
+    removable(mut v, d, texts) { i => .DropActive(i) }
+}
+fn removable(mut v: ui.View<Msg>, d: frame.Desk, texts: Vec<str>, drop: |u64| -> Msg) {
+    let c = d.c
+    group_of(mut v, d, "group") { mut v => for i in 0..texts.len() {
+        v.stack("w$i", ui.Box { h: .Hug }) { mut v =>
+            v.row("r", ui.Box { min_h: 50.0, align: .Center, gap: 12.0, pad: side(15.0, 8.0) }) { mut v =>
+                v.col("t", ui.Box { w: .Fill }) { mut v => controls.text_block(mut v, "t", texts[i], c.ink, 15.0, 21.0, looks.MEDIUM) }
+                icon_tap(mut v, "x", d.words.tv("search.tags.remove", [("tag", .Text(texts[i].clone()))]), looks.ICON_X, 15.0, c.muted, 34.0, 34.0, .Some(c.hover), 10.0, drop(i))
+            }
+            if i > 0 { hairline(mut v, "line", soft(c), 46.0) }
+        }
+    } }
+}

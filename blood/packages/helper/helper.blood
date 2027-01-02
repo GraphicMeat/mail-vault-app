@@ -1,0 +1,12 @@
+/// Starts and ends the daemon beside the program. What it does and why: `helper.c`; its check: `checks/helper_check.c`.
+namespace helper
+
+pub extern service Daemon {
+    /// Call about once a second while no daemon answers. Starts `bin` over MailVault's data below `home`, unless
+    /// MailVault itself runs, no data is there or ours is just starting. 1: started, 2: wait, 3: MailVault runs, 4: can't.
+    fn tend(home: [u8], bin: [u8]) -> u32 = "helper_tend"
+    /// Once, before a daemon is asked for anything: ends those of this path whose app was killed; waits 3 s at most for each.
+    fn sweep(bin: [u8]) = "helper_sweep"
+    /// Ends the daemon that `tend` started, if it did; waits 3 s at most.
+    fn end() = "helper_end"
+}

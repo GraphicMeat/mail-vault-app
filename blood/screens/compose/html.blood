@@ -1,0 +1,378 @@
+/// What becomes of a body before it leaves: its plain twin, the spacing of the editor written into it, its pictures as
+/// parts of the mail, and the original behind its mark. Ported from editorHtml.js, inlineImages.js, quoteWire.js and
+/// textToHtml.js. It reads HTML by its tags, in one pass; nothing in it is loaded or run.
+namespace compose
+
+enum Piece {
+    Text { from: u64, to: u64 }
+    /// `name` in capitals, `from..to` with its brackets.
+    Open { name: str, from: u64, to: u64 }
+    Close { name: str, from: u64, to: u64 }
+}
+fn pieces(html: str) -> Vec<Piece> {
+    let b = std.bytes.of_str(html)
+    let n = b.len()
+    let out: Vec<Piece> = []
+    let at: u64 = 0
+    while at < n {
+        if b[at] != 60 {
+            let end = next_byte(b, 60, at)
+            out.push(.Text { from: at, to: end })
+            at = end
+            continue
+        }
+        if html[at..n].starts_with("<!--") {
+            at = if index_of(html[at..n], "-->") is .Some(i) { at + i + 3 } else { n }
+            continue
+        }
+        let closing = at + 1 < n && b[at + 1] == 47
+        let start = at + (if closing { 2 } else { 1 })
+        let end = start
+        while end < n && letter_byte(b[end]) { end += 1 }
+        if end == start {
+            // "<" that opens nothing, or a doctype.
+            if start < n && (b[start] == 33 || b[start] == 63) { at = after(next_byte(b, 62, at), n); continue }
+            let stop = next_byte(b, 60, at + 1)
+            out.push(.Text { from: at, to: stop })
+            at = stop
+            continue
+        }
+        // The end of the tag: a ">" outside quotes.
+        let to = end
+        let quote: u8 = 0
+        while to < n {
+            let c = b[to]
+            if quote != 0 { if c == quote { quote = 0 } } else if c == 34 || c == 39 { quote = c } else if c == 62 { break }
+            to += 1
+        }
+        to = after(to, n)
+        let name = upper(html[start..end])
+        if closing { out.push(.Close { name, from: at, to }) } else { out.push(.Open { name, from: at, to }) }
+        at = to
+    }
+    out
+}
+fn after(i: u64, n: u64) -> u64 { if i < n { i + 1 } else { n } }
+fn next_byte(b: [u8], what: u8, from: u64) -> u64 { let i = from; while i < b.len() && b[i] != what { i += 1 }; i }
+fn letter_byte(c: u8) -> bool { (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 45 }
+
+/// The value of an attribute, decoded, and where it stands in the tag. None when the tag hasn't got it.
+fn attribute(tag: str, name: str) -> Option<(str, u64, u64)> {
+    let b = std.bytes.of_str(tag)
+    let n = b.len()
+    let i: u64 = 1
+    while i < n && letter_byte(b[i]) { i += 1 }
+    while i < n {
+        while i < n && (b[i] <= 32 || b[i] == 47) { i += 1 }
+        let start = i
+        while i < n && b[i] > 32 && b[i] != 61 && b[i] != 62 && b[i] != 47 { i += 1 }
+        if i == start { return .None }
+        let key = lower(tag[start..i].clone())
+        while i < n && b[i] <= 32 { i += 1 }
+        let (from, to) = (i, i)
+        if i < n && b[i] == 61 {
+            i += 1
+            while i < n && b[i] <= 32 { i += 1 }
+            if i < n && (b[i] == 34 || b[i] == 39) { from = i + 1; to = next_byte(b, b[i], from); i = after(to, n) }
+            else { from = i; while i < n && b[i] > 32 && b[i] != 62 { i += 1 }; to = i }
+        }
+        if key == name { return .Some((decode(tag[from..to].clone()), from, to)) }
+    }
+    .None
+}
+fn attribute_text(tag: str, name: str) -> str { if attribute(tag, name) is .Some((value, _, _)) { value } else { "" } }
+
+/// `&amp;` and its kind as characters.
+pub fn decode(text: str) -> str {
+    if !std.text.contains(text, "&") { return text.clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let rest = text[at..text.len()]
+        let amp = index_of(rest, "&") ?? rest.len()
+        out.push(rest[0..amp])
+        at += amp
+        if at >= text.len() { break }
+        let word = text[at + 1..text.len()]
+        let end = index_of(word, ";") ?? 99
+        if end > 10 { out.push("&"); at += 1; continue }
+        let name = word[0..end]
+        let plain = match name { "amp" => "&", "lt" => "<", "gt" => ">", "quot" => "\"", "apos" => "'", "nbsp" => "\u{a0}", "hellip" => "…", "ndash" => "–", "mdash" => "—", "copy" => "©", "euro" => "€", "zwnj" => "\u{200c}", _ => "" }
+        if plain == "" && name.starts_with("#") {
+            let code: u64 = if name.starts_with("#x") || name.starts_with("#X") { hex(name[2..name.len()]) } else { std.num.parse_u64(name[1..name.len()]) ?? 0 }
+            plain = letter_of(code)
+        }
+        if plain == "" { out.push("&"); at += 1 } else { out.push(plain); at += end + 2 }
+    }
+    out
+}
+fn hex(t: str) -> u64 {
+    let x: u64 = 0
+    for c in std.bytes.of_str(std.text.ascii_lower_str(t)) {
+        let d: u64 = if c >= 48 && c <= 57 { c.to_u64() - 48 } else if c >= 97 && c <= 102 { c.to_u64() - 87 } else { return 0 }
+        if x > 1_114_111 { return 0 }
+        x = x * 16 + d
+    }
+    x
+}
+fn letter_of(code: u64) -> str {
+    if code == 0 || code > 1_114_111 || (code >= 55296 && code < 57344) { return "" }
+    let b: Vec<u8> = []
+    if code < 128 { b.push(code.to_u8()) }
+    else if code < 2048 { b.push((192 + code / 64).to_u8()); b.push((128 + code % 64).to_u8()) }
+    else if code < 65536 { b.push((224 + code / 4096).to_u8()); b.push((128 + code / 64 % 64).to_u8()); b.push((128 + code % 64).to_u8()) }
+    else { b.push((240 + code / 262144).to_u8()); b.push((128 + code / 4096 % 64).to_u8()); b.push((128 + code / 64 % 64).to_u8()); b.push((128 + code % 64).to_u8()) }
+    std.bytes.Bytes.from_vec(move b).to_str() ?? ""
+}
+pub fn escape(text: str) -> str { std.text.replace(std.text.replace(std.text.replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;").clone() }
+/// Plain text as the editor's paragraphs. What looks like a tag in it stays characters.
+pub fn to_html(text: str) -> str {
+    if text == "" { return "" }
+    let out = ""
+    for line in std.text.split(text, "\n") { out.push("<p>"); out.push(if line == "" { "<br>" } else { escape(line) }); out.push("</p>") }
+    out
+}
+
+fn is_block(name: str) -> bool {
+    match name {
+        "ADDRESS" | "ARTICLE" | "ASIDE" | "BLOCKQUOTE" | "CANVAS" | "DD" | "DIV" | "DL" | "DT" | "FIELDSET" | "FIGCAPTION" | "FIGURE" | "FOOTER" | "FORM" | "H1" | "H2" | "H3" | "H4" | "H5" | "H6" | "HEADER" | "HGROUP" | "HR" | "LI" | "NOSCRIPT" | "OL" | "OUTPUT" | "P" | "PRE" | "SECTION" | "TABLE" | "TBODY" | "TD" | "TFOOT" | "TH" | "THEAD" | "TR" | "UL" => true
+        _ => false
+    }
+}
+fn is_skipped(name: str) -> bool { match name { "HEAD" | "SCRIPT" | "STYLE" | "TEMPLATE" | "TITLE" => true, _ => false } }
+
+/// The lines of a plain text while it is written.
+struct Lines { done: Vec<str> = [], line: str = "", open: bool = false, quote: u64 = 0, marker: str = "" }
+fn Lines.start(mut l: Lines) { if !l.open { l.open = true; l.line = std.mem.replace(mut l.marker, "") } }
+fn Lines.end(mut l: Lines) {
+    if !l.open { return }
+    let all = ""
+    for _i in 0..l.quote { all.push("> ") }
+    all.push(l.line)
+    l.done.push(std.text.trim_end(all).clone())
+    l.line = ""
+    l.open = false
+}
+/// Runs of blanks are one, and none at the start of a line.
+fn Lines.add(mut l: Lines, text: str) {
+    let out = ""
+    let gap = false
+    let from: u64 = 0
+    let b = std.bytes.of_str(text)
+    for i in 0..b.len() {
+        let blank = b[i] == 32 || b[i] == 10 || b[i] == 9 || b[i] == 13 || b[i] == 12
+        if blank { if !gap { out.push(text[from..i]); out.push(" ") }; from = i + 1 }
+        gap = blank
+    }
+    if from < b.len() { out.push(text[from..b.len()]) }
+    if (!l.open || l.line == "" || l.line.ends_with(" ")) && out.starts_with(" ") { out = out[1..out.len()].clone() }
+    if out == "" { return }
+    l.start()
+    l.line.push(std.text.replace(decode(out), "\u{a0}", " "))
+}
+
+/// The plain twin of a body, line for line as it reads: quoted lines with "> ", items marked, a link with its address
+/// when its text doesn't say it.
+pub fn to_text(html: str) -> str {
+    if html == "" { return "" }
+    let all = pieces(html)
+    let l = Lines {}
+    // For each list around here: -1, or how many items an ordered one had.
+    let lists: Vec<i64> = []
+    let link = ""
+    let shown = ""
+    let skip = ""
+    let pre = false
+    for p in all {
+        match p {
+            .Text { from, to } => {
+                if skip != "" { continue }
+                let text = html[from..to].clone()
+                if pre {
+                    let rows = std.text.split(decode(text), "\n")
+                    for i in 0..rows.len() { if i > 0 { l.start(); l.end() }; if rows[i] != "" || i + 1 < rows.len() { l.start(); l.line.push(rows[i]) } }
+                } else { l.add(text) }
+                if link != "" { shown.push(decode(text)) }
+            }
+            .Open { name, from, to } => {
+                if skip != "" { continue }
+                if is_skipped(name) { skip = name.clone(); continue }
+                if name == "BR" { l.start(); l.end(); continue }
+                if is_block(name) { l.end() }
+                match name {
+                    "BLOCKQUOTE" => l.quote += 1
+                    "UL" => lists.push(-1)
+                    "OL" => lists.push(0)
+                    "LI" => {
+                        let deep = lists.len()
+                        l.marker = ""
+                        for _i in 1..deep { l.marker.push("  ") }
+                        if deep > 0 && lists[deep - 1] >= 0 { lists[deep - 1] += 1; l.marker.push("${lists[deep - 1]}. ") } else { l.marker.push("- ") }
+                    }
+                    "P" => l.start()
+                    "PRE" => pre = true
+                    "A" => { link = attribute_text(html[from..to], "href"); shown = "" }
+                    _ => {}
+                }
+            }
+            .Close { name, .. } => {
+                if skip != "" { if name == skip { skip = "" }; continue }
+                if name == "A" && link != "" {
+                    let low = std.text.ascii_lower_str(link)
+                    let address = if low.starts_with("mailto:") { link[7..link.len()].clone() } else { link.clone() }
+                    let words = std.text.trim(shown).clone()
+                    if (low.starts_with("http:") || low.starts_with("https:") || low.starts_with("mailto:")) && words != "" && bare_link(address) != bare_link(words) {
+                        l.start()
+                        l.line = "${std.text.trim_end(l.line)} <$address>"
+                    }
+                    link = ""
+                }
+                if name == "PRE" { pre = false }
+                if is_block(name) { l.end() }
+                match name {
+                    "BLOCKQUOTE" => if l.quote > 0 { l.quote -= 1 }
+                    "UL" | "OL" => if lists.len() > 0 { lists.truncate(lists.len() - 1) }
+                    "LI" => l.marker = ""
+                    _ => {}
+                }
+            }
+        }
+    }
+    l.end()
+    let (first, last) = (0u64, l.done.len())
+    while first < last && l.done[first] == "" { first += 1 }
+    while last > first && l.done[last - 1] == "" { last -= 1 }
+    let out = ""
+    for i in first..last { if i > first { out.push("\n") }; out.push(l.done[i]) }
+    out
+}
+fn bare_link(t: str) -> str {
+    let low = std.text.ascii_lower_str(t)
+    let from: u64 = if low.starts_with("https://") { 8 } else if low.starts_with("http://") { 7 } else { 0 }
+    let rest = t[from..t.len()]
+    if rest.ends_with("/") { rest[0..rest.len() - 1].clone() } else { rest.clone() }
+}
+
+/// How many pictures a body has: a picture is content, though it has no text.
+pub fn pictures(html: str) -> u64 { let n: u64 = 0; for p in pieces(html) { if p is .Open { name, .. } { if name == "IMG" { n += 1 } } }; n }
+
+/// Pictures written into the body (`data:`) become parts of the mail that the body names: many readers drop the others.
+/// `id` makes the names.
+pub fn pictures_out(html: str, id: str) -> (str, Vec<Part>) {
+    let parts: Vec<Part> = []
+    if !std.text.contains(html, "data:") { return (html.clone(), parts) }
+    let seen: Vec<str> = []
+    let out = ""
+    let done: u64 = 0
+    for p in pieces(html) {
+        let .Open { name, from, to } = p else { continue }
+        if name != "IMG" { continue }
+        let tag = html[from..to]
+        let .Some((src, a, b)) = attribute(tag, "src") else { continue }
+        if !src.starts_with("data:") { continue }
+        let comma = index_of(src, ",") ?? 0
+        if comma < 13 || !src[0..comma].ends_with(";base64") || comma + 1 >= src.len() { continue }
+        let nth = seen.len()
+        for i in 0..seen.len() { if seen[i] == src { nth = i; break } }
+        let cid = "$id.${nth + 1}@mailvault.inline"
+        if nth == seen.len() {
+            seen.push(src.clone())
+            let kind = src[5..comma - 7].clone()
+            let sub = if index_of(kind, "/") is .Some(i) { kind[i + 1..kind.len()].clone() } else { "bin" }
+            let end = match sub { "jpeg" => "jpg", "svg+xml" => "svg", other => other.clone() }
+            let alt = attribute_text(tag, "alt")
+            let dot = last_index_of(alt, ".") ?? alt.len()
+            let content = src[comma + 1..src.len()].clone()
+            parts.push(Part { name: if dot + 1 < alt.len() { alt } else { "inline-${nth + 1}.$end" }, kind, bytes: content.len() * 3 / 4, content, cid: cid.clone() })
+        }
+        out.push(html[done..from + a])
+        out.push("cid:$cid")
+        done = from + b
+    }
+    out.push(html[done..html.len()])
+    (out, parts)
+}
+
+/// The editor's own spacing and its look of code, written into the tags: readers drop style sheets and space paragraphs
+/// their own way. What a tag says already is the author's. A signature kept as HTML goes as it was written.
+pub fn spaced(html: str) -> str {
+    let font = "font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace;"
+    let out = ""
+    let done: u64 = 0
+    let signature: i64 = 0
+    let pre = false
+    for p in pieces(html) {
+        if p is .Close { name, .. } {
+            if signature > 0 && name == "DIV" { signature -= 1 }
+            if name == "PRE" { pre = false }
+            continue
+        }
+        let .Open { name, from, to } = p else { continue }
+        let tag = html[from..to]
+        if name == "DIV" && (signature > 0 || attribute(tag, "data-mv-signature-html") is .Some(_)) { signature += 1 }
+        if signature > 0 { continue }
+        let margin = match name { "P" => "0px 0px 0.25em", "UL" | "OL" | "PRE" => "0.5em 0px", "LI" => "0.15em 0px", _ => "" }
+        let look = match name {
+            "PRE" => "$font font-size: 0.9em; background-color: rgba(127, 127, 127, 0.14); border-radius: 6px; padding: 8px 12px; white-space: pre-wrap; overflow-x: auto;"
+            "CODE" => if pre { font.clone() } else { "$font font-size: 0.9em; background-color: rgba(127, 127, 127, 0.18); border-radius: 4px; padding: 1px 4px;" }
+            _ => ""
+        }
+        if name == "PRE" { pre = true }
+        if margin == "" && look == "" { continue }
+        let old = attribute_text(tag, "style")
+        let add = if margin != "" && !std.text.contains(old, "margin") { "margin: $margin;" } else { "" }
+        if look != "" && !std.text.contains(old, "font-family") { if add != "" { add.push(" ") }; add.push(look) }
+        if add == "" { continue }
+        if attribute(tag, "style") is .Some((_, _, b)) {
+            out.push(html[done..from + b])
+            let t = std.text.trim(old)
+            if t != "" { out.push(if t.ends_with(";") { " " } else { "; " }) }
+            out.push(add)
+            done = from + b
+        } else {
+            let end = from + 1 + name.len()
+            out.push(html[done..end])
+            out.push(" style=\"$add\"")
+            done = end
+        }
+    }
+    out.push(html[done..html.len()])
+    out
+}
+
+/// The body and its original, as it leaves and as a draft keeps it. The mark is what a draft is split at again.
+pub fn joined(body: str, quoted: str, forward: bool) -> str {
+    if quoted == "" { return body.clone() }
+    if forward { return "$body<hr data-mailvault-quote=\"forward\">$quoted" }
+    let head: u64 = if quoted.starts_with("<p><strong>") { if index_of(quoted, "</p>") is .Some(i) { i + 4 } else { 0 } } else { 0 }
+    "$body<hr data-mailvault-quote=\"reply\">${quoted[0..head]}<blockquote>${quoted[head..quoted.len()]}</blockquote>"
+}
+pub fn parted(html: str) -> (str, str, bool) {
+    let reply = index_of(html, "<hr data-mailvault-quote=\"reply\">") ?? html.len()
+    let forward = index_of(html, "<hr data-mailvault-quote=\"forward\">") ?? html.len()
+    if reply == html.len() && forward == html.len() { return (html.clone(), "", false) }
+    if forward < reply { return (html[0..forward].clone(), html[forward + 35..html.len()].clone(), true) }
+    let rest = html[reply + 33..html.len()].clone()
+    if index_of(rest, "<blockquote>") is .Some(i) { rest = "${rest[0..i]}${rest[i + 12..rest.len()]}" }
+    let t = std.text.trim_end(rest)
+    (html[0..reply].clone(), if t.ends_with("</blockquote>") { t[0..t.len() - 13].clone() } else { rest.clone() }, false)
+}
+/// The plain twin of both.
+pub fn joined_text(body: str, quoted: str) -> str { if quoted == "" { body.clone() } else { "$body\n\n-------- Original Message --------\n$quoted" } }
+
+/// One signature block for another in a body that is being written: where it stands, or at its end (above the original
+/// for a forward).
+pub fn swapped(body: str, from: str, to: str, above: bool) -> str {
+    let core = if from.starts_with("<p></p>") { from[7..from.len()].clone() } else { from.clone() }
+    let at: Option<u64> = .None
+    if core != "" { if above { at = index_of(body, core) } else { at = last_index_of(body, core) } }
+    if at is .Some(i) {
+        let before = body[0..i]
+        let blank: u64 = if before.ends_with("<p></p>") { 7 } else if before.ends_with("<p><br></p>") { 11 } else { 0 }
+        return "${body[0..i - blank]}$to${body[i + core.len()..body.len()]}"
+    }
+    if to == "" { body.clone() } else if above { "$to$body" } else { "$body$to" }
+}
+
+/// The pictures of a body as tags, for a text that replaces it.
+fn kept_pictures(html: str) -> str { let out = ""; for p in pieces(html) { if p is .Open { name, from, to } { if name == "IMG" { out.push(html[from..to]) } } }; out }

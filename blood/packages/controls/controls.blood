@@ -1,0 +1,216 @@
+/// What every control is built from: a color with its part, lines of text, and a face that answers the pointer.
+///
+/// The parts hold no state. Each takes its value and gives the program's own message back; the program
+/// keeps the value. `c` is the palette from `looks.colors`.
+namespace controls
+
+/// A color, `part` of a hundred of it over the color of what lies below. Blood mixes light where the app
+/// mixes color values, so a see-through tint comes out as another color: it is worked out here instead.
+@derive(Copy, Eq)
+struct Tone { rgb: u32 = 0, part: u32 = 100, below: u32 = 0 }
+const NONE: Tone = Tone { part: 0 }
+fn all(rgb: u32) -> Tone { Tone { rgb } }
+fn over(below: u32, rgb: u32, part: u32) -> Tone { Tone { rgb, part, below } }
+fn Tone.rgb_of(t: Tone) -> u32 { looks.mix(t.below, t.rgb, t.part) }
+fn Tone.paint(t: Tone) -> Option<ui.Color> { if t.part == 0 { .Some(ui.Color.clear()) } else { looks.paint(t.rgb_of()) } }
+/// The app darkens a pressed control, all of it: `filter: brightness(0.87)`.
+fn Tone.pressed(t: Tone) -> Option<ui.Color> { Tone { rgb: dim(t.rgb), ..t }.paint() }
+/// What is off is seen through: `part` of it over its ground.
+fn Tone.faded(t: Tone, ground: u32, part: u32) -> Tone { if t.part == 0 { t } else { over(ground, t.rgb_of(), part) } }
+fn dim(rgb: u32) -> u32 {
+    let out: u32 = 0
+    for shift in [0u32, 8, 16] { out |= (looks.channel(rgb, shift) * 87 + 50) / 100 << shift }
+    out
+}
+
+/// A control's face at rest and under the pointer. Pressed it is the hover look, darker.
+@derive(Copy)
+struct Skin {
+    bg: Tone = NONE
+    hover: Tone = NONE
+    /// Pressed, where that isn't the hover look.
+    down: Option<Tone> = .None
+    ink: Tone = NONE
+    hover_ink: Tone = NONE
+    edge: Tone = NONE
+    hover_edge: Tone = NONE
+    edge_w: f32 = 0.0
+    corner: f32 = looks.CORNER
+    pad_x: f32 = 0.0
+}
+fn Skin.faded(s: Skin, ground: u32, part: u32) -> Skin {
+    Skin {
+        bg: s.bg.faded(ground, part), hover: s.hover.faded(ground, part), ink: s.ink.faded(ground, part), hover_ink: s.hover_ink.faded(ground, part)
+        edge: s.edge.faded(ground, part), hover_edge: s.hover_edge.faded(ground, part), ..s
+    }
+}
+/// One that looks the same under the pointer.
+fn still(bg: Tone, ink: Tone, edge: Tone = NONE) -> Skin {
+    Skin { bg, hover: bg, ink, hover_ink: ink, edge, hover_edge: edge, edge_w: if edge == NONE { 0.0 } else { 1.0 } }
+}
+
+/// How a control stands, besides its value: `State { disabled: true }`.
+@derive(Copy)
+pub struct State {
+    /// What it opens is open, or what it stands for is on.
+    pub on: bool = false
+    pub disabled: bool = false
+    /// The color of what it lies on, where that isn't the window's ground: what is off or tinted takes it on.
+    pub ground: Option<u32> = .None
+    /// How wide a field or a select is, where the program knows it. A field needs it for the app's ring
+    /// around it; without it, it gets Blood's.
+    pub w: f32 = 0.0
+}
+
+/// The style of a control's face, which shows the pointer but not the keyboard.
+fn face<M>(mut v: ui.View<M>, s: Skin) -> ui.StyleId {
+    v.style(ui.Style {
+        radius: s.corner, pad: ui.Insets { left: s.pad_x + s.edge_w, right: s.pad_x + s.edge_w, top: 0.0, bottom: 0.0 }
+        bg: s.bg.paint(), hover_bg: s.hover.paint(), pressed_bg: (if s.down is .Some(t) { t } else { s.hover }).pressed()
+        border_w: s.edge_w, border: s.edge.paint(), hover_border: s.hover_edge.paint(), pressed_border: s.hover_edge.pressed()
+        inherit_hover: true
+    })
+}
+
+/// The ring around a control that the keyboard is on: 2 wide, its outer edge `out` points outside the control.
+@derive(Copy)
+struct Ring {
+    rgb: u32
+    /// The control's own size. Not known is a width of 0.
+    w: f32
+    h: f32
+    corner: f32 = looks.CORNER
+    out: f32 = 4.0
+}
+const RING_W: f32 = 2.0
+
+/// Lies over the faces in the stack "part" of a control and is what is pressed; `reaches` after that stack makes
+/// the faces show the pointer. The name, the message and the state go to it, and so does the keyboard.
+///
+/// Blood's own ring is 1.5 wide in the color of the text, and only the node that has the keyboard learns of it.
+/// So this node can't be seen until it is pressed or has the keyboard, and the ring in it goes while it is pressed.
+fn press<M>(mut v: ui.View<M>, r: Ring, name: str, disabled: bool, flags: u8, value: str, move msg: M) {
+    let gate = v.style(gate_style())
+    v.stack("press", ui.Box { w: .Fill, h: looks.pt(r.h), style: gate }) { mut v => ring(mut v, r) }
+    presses(mut v, name, disabled, flags, value, move msg)
+}
+/// Where the keyboard goes in a button, link, switch, checkbox or closed select whose own id is `id`. In a field it is `id.child("it")`,
+/// in a combo box `id.child("words").child("it")`.
+pub fn press_of(id: ui.Id) -> ui.Id { id.child("part").child("press") }
+// Above nothing, so that Blood still takes clicks; below what it can paint.
+fn gate_style() -> ui.Style { ui.Style { opacity: 0.000000001, pressed_opacity: .Some(1.0) } }
+fn ring_style(r: Ring) -> ui.Style {
+    ui.Style { radius: if r.corner > 0.0 { r.corner + r.out } else { 0.0 }, border_w: RING_W, border: looks.paint(r.rgb), inherit_hover: true, pressed_opacity: .Some(0.0) }
+}
+
+fn ring<M>(mut v: ui.View<M>, r: Ring) {
+    let style = v.style(ring_style(r))
+    if r.out == 0.0 { v.rect("ring", ui.Box { w: .Fill, h: .Fill, style }); v.decorative(); return }
+    let high = looks.pt(r.h + 2.0 * r.out)
+    let middle = ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }
+    if r.w > 0.0 {
+        // Out of a place of no width worth the name, or the control would grow with it.
+        v.row("around", middle) { mut v =>
+            v.decorative()
+            v.row("middle", ui.Box { w: looks.pt(1.0), ..middle }) { mut v => v.rect("ring", ui.Box { w: looks.pt(r.w + 2.0 * r.out), h: high, style }) }
+        }
+        return
+    }
+    // Blood lets a box stand out of its place only by a width in points. Where that isn't known, the two ends are
+    // cut from longer rings, with lines between them.
+    let (end, clip) = (r.out + 16.0, v.style(ui.Style { clip_children: true }))
+    for (k, side) in [("left", ui.Justify.Start), ("right", ui.Justify.End)] {
+        v.row(k, ui.Box { justify: side, ..middle }) { mut v =>
+            v.decorative()
+            v.row("place", ui.Box { w: looks.pt(end - 2.0 * r.out), ..middle }) { mut v =>
+                v.row("end", ui.Box { w: looks.pt(end), h: high, justify: side, style: clip }) { mut v => v.rect("ring", ui.Box { w: looks.pt(3.0 * end), h: .Fill, style }) }
+            }
+        }
+    }
+    let (between, line) = (v.style(ui.Style { pad: ui.Insets { left: end - r.out, right: end - r.out, top: 0.0, bottom: 0.0 } }), v.style(ui.Style { bg: looks.paint(r.rgb), inherit_hover: true, pressed_opacity: .Some(0.0) }))
+    v.row("between", ui.Box { style: between, ..middle }) { mut v =>
+        v.decorative()
+        v.col("lines", ui.Box { h: high, justify: .SpaceBetween }) { mut v => for k in ["top", "bottom"] { v.rect(k, ui.Box { h: looks.pt(RING_W), style: line }) } }
+    }
+}
+
+/// On the stack just closed, "part": its faces show the pointer that is over its `press`. Blood looks for the nearest
+/// node that takes input. This one passes on all it gets, and it is 0 high, as it would be in Tab's way otherwise.
+fn reaches<M>(mut v: ui.View<M>) { v.on_input_masked(ui.InputMask.of(.Cancel)) { move _e => .Pass } }
+
+fn wide_as<M>(mut v: ui.View<M>, text: str, size: f32, weight: u8) -> f32 { v.measure_text(text, ui.Font { face: weight, explicit_face: true, size_pt: size }) }
+
+/// One line of text, `line` high, in the face's ink.
+// Without Blood's own line height, which puts the letters lower than a browser does.
+fn words<M>(mut v: ui.View<M>, key: str, text: str, s: Skin, size: f32, line: f32, weight: u8, w: ui.Sizing = .Hug) {
+    let style = v.style(ui.Style {
+        color: s.ink.paint(), hover_color: s.hover_ink.paint(), pressed_color: s.hover_ink.pressed(), inherit_hover: true
+        font: ui.Font { face: weight, explicit_face: true, size_pt: size }, pad: raised(size, line)
+    })
+    v.text_box(key, flat(text), w, looks.pt(line), style)
+}
+/// A text with line breaks as a browser shows it on one line; Blood would cut it at the first.
+pub fn flat(text: str) -> str {
+    if !text.contains("\n") && !text.contains("\r") && !text.contains("\t") { return text.clone() }
+    let out = ""
+    for w in text.replace("\r", " ").replace("\n", " ").replace("\t", " ").split(" ") { if !w.is_empty() { if !out.is_empty() { out.push(" ") }; out.push(w) } }
+    out
+}
+/// The same for text that nobody presses.
+pub fn text_line<M>(mut v: ui.View<M>, key: str, text: str, rgb: u32, size: f32, line: f32, weight: u8, w: ui.Sizing = .Hug) {
+    words(mut v, key, text, still(NONE, all(rgb)), size, line, weight, w)
+}
+/// How high Blood's own line of our face is: it reaches 0.97 up and 0.25 down; Linux rounds both up.
+pub fn own_line(size: f32) -> f32 { if std.os.macos() { size * 1.22 } else { (size * 0.97).ceil() + (size * 0.25).ceil() } }
+/// How much higher WebKit puts the letters in a line than Blood does, on a Mac: it rounds how far the face reaches up and
+/// down, and half of the spare room down. 14 in a line of 21 stands on 15 there, and on 15.54 with Blood.
+pub fn lift(size: f32, line: f32) -> f32 {
+    if !std.os.macos() { return 0.0 }
+    // A line is whole points there: 18 for 18.9.
+    let line = line.floor()
+    let (up, down) = ((size * 0.97).round(), (size * 0.25).round())
+    (line - own_line(size)) / 2.0 + size * 0.97 - ((line - up - down) / 2.0).floor() - up
+}
+/// Room inside a line of its own height that moves the letters in its middle by `lift`. What then stands on half a point
+/// goes to the lower one, hence the hair less.
+pub fn raised(size: f32, line: f32) -> ui.Insets {
+    let up = lift(size, line)
+    let by = if up.abs() < 0.1 { 0.0 } else { (up - 0.05) * 2.0 }
+    ui.Insets { top: (0.0 - by).max(0.0), bottom: by.max(0.0), left: 0.0, right: 0.0 }
+}
+/// Text that goes on over as many lines of `line` as it needs in its place.
+pub fn text_block<M>(mut v: ui.View<M>, key: str, text: str, rgb: u32, size: f32, line: f32, weight: u8, align: ui.TextAlign = .Left) {
+    // The space between lines is shared out above and below, as in a browser.
+    let room = ((line - own_line(size)) / 2.0).max(0.0)
+    let up = lift(size, line)
+    let pad = v.style(ui.Style { pad: ui.Insets { top: (room - up).max(0.0), bottom: room + room.min(up), left: 0.0, right: 0.0 } })
+    v.col(key, ui.Box { style: pad }) { mut v =>
+        let style = v.style(ui.Style { color: looks.paint(rgb), font: ui.Font { face: weight, explicit_face: true, size_pt: size, line_height: line, align } })
+        v.text_box("words", text, .Fill, .Hug, style)
+    }
+}
+
+fn glyph<M>(mut v: ui.View<M>, key: str, code: str, size: f32, s: Skin) {
+    let style = v.style(ui.Style {
+        color: s.ink.paint(), hover_color: s.hover_ink.paint(), pressed_color: s.hover_ink.pressed(), inherit_hover: true
+        font: ui.Font { face: looks.ICON, explicit_face: true, size_pt: size, align: .Center }
+    })
+    v.text_box(key, code, looks.pt(size), looks.pt(size), style)
+    v.decorative()
+}
+
+/// Makes what was just drawn answer `msg` by pointer, Enter and Space, under its `name`. What is off
+/// Blood leaves out of the keyboard's and the pointer's way by itself, but it still says what it is.
+fn presses<M>(mut v: ui.View<M>, name: str, disabled: bool, flags: u8, value: str, move msg: M) {
+    v.describe_label(name)
+    v.on_click(move msg)
+    let all = if disabled { flags | ui.DISABLED } else { flags }
+    if all != 0 || value != "" { v.describe(all, value) }
+}
+
+/// On an accent or warning fill, in every palette.
+const WHITE: u32 = 0xffffff
+/// What an empty field shows, in every palette. The fields of a form and of Settings have `muted` instead.
+const HINT: u32 = 0x9ca3af
+/// Title bar buttons, choice cards and the box around chips: between a control's corner and a card's.
+const CORNER_WIDE: f32 = 10.0

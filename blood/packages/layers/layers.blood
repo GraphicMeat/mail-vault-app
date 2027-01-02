@@ -1,0 +1,598 @@
+/// What lies over the window, and what happens to it: one menu, list or panel, the dialogs, the tooltip, the toasts.
+///
+/// The program keeps one `Over`, opens things in it, hands each `Act` of the host to `on` and reads in `Did`
+/// what the person did. `settle` comes right before each draw, `host` last in the draw.
+namespace layers
+
+/// What the host's parts send. The program only passes it on to `Over.on`.
+@derive(Eq, Show)
+pub enum Act {
+    /// The layer on top is asked to go: Escape, or a press beside it at `ns` (0 for a key).
+    Leave { ns: u64 }
+    /// A press began beside the layer on top.
+    Arm
+    /// What was opened is drawn: it takes the focus now.
+    Home
+    /// Tab came to the ground under a dialog.
+    Ground
+    Shut { key: str }
+    Step(Step)
+    /// The pointer is on a row.
+    Point { level: u64, at: u64 }
+    Pick { level: u64, at: u64 }
+    Foot
+    Letter { text: str, ns: u64 }
+    Filter { text: str }
+    Press { key: str, id: str }
+    TipAt { id: ui.Id, text: str, by_keys: bool }
+    TipOut { id: ui.Id }
+    /// A time has passed: for the tooltip or the toast that had this number.
+    Due { serial: u64 }
+    Nothing
+}
+@derive(Copy, Eq, Show)
+pub enum Step { Up, Down, First, Last, In, Out, Choose }
+
+/// What came of it, for the program to act on.
+@derive(Eq, Show)
+pub enum Did {
+    Nothing
+    /// An item, an option, a button of a dialog or a toast's action.
+    Chose { key: str, id: str }
+    /// It went without a choice.
+    Closed { key: str }
+}
+
+/// Where a menu, list or panel opens, and with `Node` also where the focus returns to.
+@derive(Copy, Eq)
+pub enum At {
+    Node(ui.Id)
+    /// A context menu: where the pointer is.
+    Point { x: f32, y: f32 }
+}
+
+pub struct Item {
+    pub id: str
+    pub label: str
+    pub icon: str = ""
+    /// The keys that do the same, at the row's end.
+    pub hint: str = ""
+    pub ticked: bool = false
+    pub danger: bool = false
+    pub disabled: bool = false
+    /// A line over it, where a new group begins.
+    pub line: bool = false
+    pub sub: Vec<Item> = []
+}
+
+pub struct Choice {
+    pub id: str
+    pub label: str
+    /// A second, quieter line.
+    pub note: str = ""
+    /// Found by these words too.
+    pub words: str = ""
+}
+
+pub enum Pop {
+    Menu { items: Vec<Item> }
+    Select { of: Vec<Choice>, chosen: str }
+    /// A list with a field to filter it, drawn over the closed face. `none` is the line when nothing fits;
+    /// `foot` a button under the list.
+    Combo { of: Vec<Choice>, chosen: str, none: str, foot: Option<Choice> }
+    Info { title: str, text: str }
+    /// The program draws what is in it, `w` wide.
+    Panel { w: f32, pad: f32 = 17.0 }
+}
+
+@derive(Copy, Eq)
+pub enum Size { Sm, Md, Lg, Xl, Full }
+
+/// A dialog's button. One without an `id` closes it.
+pub struct Button {
+    pub id: str = ""
+    pub label: str
+    pub kind: controls.Kind = .Secondary
+    pub busy: bool = false
+    pub disabled: bool = false
+    /// Has the focus when the dialog opens, so Enter presses it.
+    pub first: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum Shape {
+    Plain
+    /// A question: a sign before the title, two buttons as wide as the dialog.
+    Confirm { danger: bool }
+    /// A message with one button. Several wait for each other.
+    Alert
+}
+
+pub struct Dialog {
+    pub key: str
+    pub title: str = ""
+    /// Before the title, from `looks`.
+    pub icon: str = ""
+    pub text: str = ""
+    pub size: Size = .Md
+    pub shape: Shape = .Plain
+    /// The program draws more under the text.
+    pub body: bool = false
+    pub buttons: Vec<Button> = []
+    /// Can't be dismissed: only its buttons, or the program, end it.
+    pub fixed: bool = false
+    /// Has the focus at first, if it isn't a button's.
+    pub focus: ui.Id = ui.NO_KEY
+}
+
+@derive(Copy, Eq)
+pub enum Side { Left, Center, Right, Top }
+
+/// How a tray's job stands. `looks.ICON_LOADER` as its icon turns.
+@derive(Copy, Eq)
+pub enum Tone { Plain, Good, Bad }
+
+@derive(Eq)
+pub enum Kind {
+    Error, Success, Info, Warning
+    Plain
+    /// An icon, a title and two lines; it rises from below and stays.
+    Tray { icon: str, tone: Tone }
+    /// A job's card: its icon and how much is done, 0 to 1.
+    Progress { icon: str, part: f32 }
+    /// The program draws the whole card; `layers` places and moves it.
+    Own
+}
+
+pub struct Toast {
+    pub key: str
+    pub kind: Kind = .Plain
+    pub text: str
+    pub title: str = ""
+    pub note: str = ""
+    /// Around a tray's title: a small icon before it, and right after it whom the job is about, apart for private mode.
+    pub mark: str = ""
+    pub who: str = ""
+    /// The label and the icon of a button that is also its end.
+    pub action: str = ""
+    pub action_icon: str = ""
+    /// With an X at its end.
+    pub close: bool = false
+    pub side: Side = .Center
+    /// Lower lies nearer to the edge: 0 the selection bar, 1 the bulk bubble.
+    pub rank: u8 = 2
+    /// As wide as the window.
+    pub wide: bool = false
+    /// How it comes and goes, if not as a toast.
+    pub way: Option<motions.Entrance> = .None
+    /// It goes by itself after this; 0 stays. Today's: `TOAST_MS`, `UNDO_MS`.
+    pub life_ms: u64 = 0
+}
+pub const TOAST_MS: u64 = 5000
+pub const UNDO_MS: u64 = 8000
+
+@derive(Copy, Eq)
+enum PopKind { Menu, Select, Combo, Info, Panel }
+struct Open {
+    key: str
+    name: str
+    at: At
+    kind: PopKind
+    items: Vec<Item> = []
+    of: Vec<Choice> = []
+    chosen: str = ""
+    /// The words of an empty list, or an info's text.
+    text: str = ""
+    title: str = ""
+    foot: Option<Choice> = .None
+    w: f32 = 0.0
+    pad: f32 = 17.0
+    /// Who gets the focus back. `.None` until the first frame: then it is who has it.
+    back: Option<ui.Id>
+    from: ui.Rect = ui.Rect.zero()
+    /// The rows that opened a submenu, outermost first.
+    path: Vec<u64> = []
+    cur: Option<u64> = .None
+    filter: str = ""
+    typed: str = ""
+    typed_ns: u64 = 0
+    places: Vec<Place> = []
+    rects: Vec<ui.Rect> = []
+    sized: bool = false
+    /// The mark was put there by the keys: a menu draws a ring then, as today.
+    by_keys: bool = false
+    follow: bool = true
+}
+struct Box { dialog: Dialog, back: Option<ui.Id> = .None, scrim: motions.Part, panel: motions.Part, since: u64 = 0, rect: ui.Rect = ui.Rect.zero() }
+struct Up { toast: Toast, part: motions.Part, serial: u64, at: u64 }
+struct Tip { id: ui.Id, text: str, serial: u64, shown: bool, leaving: bool = false, by_keys: bool, place: Place = Place {}, sized: bool = false }
+
+pub struct Over {
+    /// What a screen reader says for the X.
+    pub close_name: str = "Close"
+    /// Asked for less movement: `motions.Now.reduced` of the last frame.
+    calm: bool = false
+    /// The menu, list or panel that is open: none or one. (Blood changes what is in a list, but not in an Option.)
+    pops: Vec<Open> = []
+    boxes: Vec<Box> = []
+    ups: Vec<Up> = []
+    /// None or one.
+    tips: Vec<Tip> = []
+    /// The control whose tooltip was sent away while the pointer stayed on it.
+    hushed: ui.Id = ui.NO_KEY
+    /// The program's own sheet (the settings) lies over the window: menus and lists open over it.
+    pub sheet: bool = false
+    serial: u64 = 0
+    armed: bool = false
+    /// What had the focus when the last frame was drawn.
+    focused: ui.Id = ui.NO_KEY
+}
+
+// Times of today's tooltip (react-aria's).
+const TIP_WAIT: std.time.Duration = std.time.millis(300)
+const TIP_STAYS: std.time.Duration = std.time.millis(500)
+/// Letters closer together than this are one word to find.
+const TYPE_NS: u64 = 1_000_000_000
+/// The second click of a double click that opened a dialog doesn't close it.
+const DOUBLE_NS: u64 = 400_000_000
+
+// ---- Opening ----
+
+/// Opens a menu, list or panel; the one that was open goes. `name` is what a screen reader says.
+pub fn Over.open<M>(mut o: Over, key: str, name: str, at: At, move pop: Pop, mut cmds: ui.Cmds<M>, send: |move Act| -> M) {
+    o.tips.clear()
+    let back: Option<ui.Id> = if at is .Node(id) { .Some(id) } else { .None }
+    let p = Open { key: key.clone(), name: name.clone(), at, kind: .Menu, back }
+    match move pop {
+        .Menu { items } => p.items = move items
+        .Select { of, chosen } => { p.kind = .Select; p.of = move of; p.chosen = move chosen }
+        .Combo { of, chosen, none, foot } => { p.kind = .Combo; p.of = move of; p.chosen = move chosen; p.text = move none; p.foot = move foot }
+        .Info { title, text } => { p.kind = .Info; p.title = move title; p.text = move text; p.w = 330.0 }
+        .Panel { w, pad } => { p.kind = .Panel; p.w = w; p.pad = pad }
+    }
+    p.cur = p.first()
+    take_focus(mut cmds, send)
+    o.pops.clear()
+    o.pops.push(move p)
+}
+
+/// Only after the first frame: until then `settle` sees who had the focus, and Blood would take it from there at once.
+priv fn take_focus<M>(mut cmds: ui.Cmds<M>, send: |move Act| -> M) { cmds.after(std.time.millis(0), send(.Home)) }
+
+/// Opens a dialog over what is open. One with the same key is replaced where it is, so a button can turn busy.
+pub fn Over.ask<M>(mut o: Over, move d: Dialog, mut cmds: ui.Cmds<M>, send: |move Act| -> M) {
+    for b in mut o.boxes { if b.dialog.key == d.key { b.dialog = move d; return } }
+    o.tips.clear()
+    if !(d.shape is .Alert) { o.pops.clear() }
+    if !(d.shape is .Alert) || o.alert() is .None { take_focus(mut cmds, send) }
+    let b = Box { dialog: move d, scrim: motions.part(motions.BACKDROP), panel: motions.part(motions.DIALOG) }
+    b.scrim.show()
+    b.panel.show()
+    o.boxes.push(move b)
+}
+
+/// Today's alert: a message and OK. Later ones wait.
+pub fn alert(key: str, text: str, ok: str) -> Dialog {
+    Dialog { key: key.clone(), text: text.clone(), size: .Sm, shape: .Alert, buttons: [Button { label: ok.clone(), kind: .Primary, first: true }] }
+}
+/// Today's question. The choice comes as `Did.Chose` with the id "confirm"; `busy` while it is done, and then it can't be dismissed.
+pub fn confirm(key: str, title: str, text: str, yes: str, no: str, danger: bool, busy: bool = false) -> Dialog {
+    Dialog {
+        key: key.clone(), title: title.clone(), text: text.clone(), shape: .Confirm { danger }, fixed: busy
+        buttons: [
+            Button { label: no.clone(), disabled: busy, first: true }
+            Button { id: "confirm", label: yes.clone(), kind: if danger { .Danger } else { .Primary }, busy }
+        ]
+    }
+}
+
+/// Shows a toast. One with the same key is replaced where it is, and its time begins again.
+pub fn Over.toast<M>(mut o: Over, move t: Toast, mut cmds: ui.Cmds<M>, send: |move Act| -> M) {
+    o.serial += 1
+    let serial = o.serial
+    if t.life_ms > 0 { cmds.after(std.time.millis(t.life_ms.to_i64()), send(.Due { serial })) }
+    for u in mut o.ups {
+        if u.toast.key == t.key { u.serial = serial; u.toast = move t; u.part.show(); return }
+    }
+    let way = t.way ?? match t.kind {
+        .Tray { .. } => motions.TRAY
+        .Progress { .. } => motions.BULK
+        _ => if t.side is .Top { motions.TOAST_TOP } else { motions.TOAST }
+    }
+    let u = Up { toast: move t, part: motions.part(way), serial, at: serial }
+    u.part.show()
+    o.ups.push(move u)
+}
+
+pub fn Over.is_open(o: Over, key: str) -> bool {
+    if o.pops.len() > 0 && o.pops[0].key == key { return true }
+    for b in o.boxes { if b.dialog.key == key { return true } }
+    for u in o.ups { if u.toast.key == key && u.part.is_open() { return true } }
+    false
+}
+
+/// Takes away what has this key, and gives the focus back to what opened it.
+pub fn Over.close<M>(mut o: Over, key: str, mut cmds: ui.Cmds<M>) {
+    if o.pops.len() > 0 && o.pops[0].key == key {
+        if o.pops[0].back is .Some(id) && !id.is_none() { cmds.focus(id) }
+        o.pops.clear()
+        return
+    }
+    for i in 0..o.boxes.len() {
+        if o.boxes[i].dialog.key != key { continue }
+        // Dialogs leave at once, as today: their way out never plays there.
+        let back = o.boxes[i].back ?? ui.NO_KEY
+        let alert = o.boxes[i].dialog.shape is .Alert
+        o.boxes.retain(|b| b.dialog.key != key)
+        if !back.is_none() { cmds.focus(back) }
+        // The next message of those that waited.
+        if alert { if o.alert() is .Some(n) { cmds.focus(o.boxes[n].dialog.home()) } }
+        return
+    }
+    for u in mut o.ups { if u.toast.key == key { u.part.hide() } }
+}
+
+// ---- What is on top ----
+
+fn Over.alert(o: Over) -> Option<u64> {
+    for i in 0..o.boxes.len() { if o.boxes[i].dialog.shape is .Alert { return .Some(i) } }
+    .None
+}
+/// The dialog on top, if no menu or list lies over it.
+fn Over.top_box(o: Over) -> Option<u64> {
+    if o.alert() is .Some(i) { return .Some(i) }
+    if o.pops.len() > 0 || o.boxes.len() == 0 { return .None }
+    .Some(o.boxes.len() - 1)
+}
+fn Over.in_dialog(o: Over) -> bool {
+    if o.sheet { return true }
+    for b in o.boxes { if !(b.dialog.shape is .Alert) { return true } }
+    false
+}
+
+pub fn Over.moving(o: Over) -> bool {
+    for b in o.boxes { if b.scrim.moving() || b.panel.moving() { return true } }
+    for u in o.ups { if u.part.moving() { return true } }
+    for p in o.pops { if !p.sized { return true } }
+    for t in o.tips { if t.shown && !t.sized { return true } }
+    false
+}
+
+// ---- What the person does ----
+
+pub fn Over.on<M>(mut o: Over, move act: Act, mut cmds: ui.Cmds<M>, send: |move Act| -> M) -> Did {
+    match move act {
+        .Nothing => .Nothing
+        .Arm => { o.armed = true; .Nothing }
+        .Home => {
+            if o.top_box() is .Some(i) { cmds.focus(o.boxes[i].dialog.home()) } else if o.pops.len() > 0 { cmds.focus(o.pops[0].home()) }
+            .Nothing
+        }
+        .Ground => {
+            // On from the last button it is the first stop again; the other way round it is the last.
+            if o.top_box() is .Some(i) {
+                let d = o.boxes[i].dialog
+                let (first, last) = d.ends()
+                cmds.focus(if o.focused == last { first } else { last })
+            }
+            .Nothing
+        }
+        .Leave { ns } => o.leave(ns, mut cmds)
+        .Shut { key } => { o.close(key, mut cmds); .Closed { key } }
+        .Press { key, id } => {
+            // A button without an id only closes its dialog; a toast's action is also its end.
+            let toast = false
+            for u in o.ups { if u.toast.key == key { toast = true } }
+            if toast || id == "" { o.close(key, mut cmds) }
+            if id == "" { .Closed { key } } else { .Chose { key, id } }
+        }
+        .Due { serial } => {
+            if o.tips.len() > 0 && o.tips[0].serial == serial {
+                if o.tips[0].leaving { o.tips.clear() } else { o.tips[0].shown = true }
+                return .Nothing
+            }
+            let over: Option<str> = .None
+            for u in o.ups { if u.serial == serial && u.part.is_open() { over = .Some(u.toast.key.clone()) } }
+            if over is .Some(key) { o.close(key, mut cmds); return .Closed { key: key.clone() } }
+            .Nothing
+        }
+        .TipAt { id, text, by_keys } => {
+            if id == o.hushed { return .Nothing }
+            for p in o.pops { if p.back is .Some(from) && from == id { return .Nothing } }
+            // One tooltip after another comes at once, and so does one the keyboard got to.
+            let shown = by_keys || o.tips.len() > 0 && o.tips[0].shown
+            o.serial += 1
+            o.hushed = ui.NO_KEY
+            o.tips.clear()
+            o.tips.push(Tip { id, text, serial: o.serial, shown, by_keys })
+            if !shown { cmds.after(TIP_WAIT, send(.Due { serial: o.serial })) }
+            .Nothing
+        }
+        .TipOut { id } => {
+            if o.hushed == id { o.hushed = ui.NO_KEY }
+            if o.tips.len() == 0 || o.tips[0].id != id { return .Nothing }
+            if !o.tips[0].shown || o.tips[0].by_keys { o.tips.clear(); return .Nothing }
+            o.serial += 1
+            o.tips[0].leaving = true
+            o.tips[0].serial = o.serial
+            cmds.after(TIP_STAYS, send(.Due { serial: o.serial }))
+            .Nothing
+        }
+        .Step(way) => o.step(way, mut cmds)
+        .Point { level, at } => { o.point(level, at, mut cmds); .Nothing }
+        .Pick { level, at } => { o.point(level, at, mut cmds); o.choose(mut cmds) }
+        .Foot => {
+            if o.pops.len() == 0 { return .Nothing }
+            let key = o.pops[0].key.clone()
+            let id = if o.pops[0].foot is .Some(f) { f.id.clone() } else { "" }
+            o.close(key, mut cmds)
+            .Chose { key, id }
+        }
+        .Letter { text, ns } => { for p in mut o.pops { p.letter(text, ns); cmds.focus(p.home()) }; .Nothing }
+        .Filter { text } => {
+            for p in mut o.pops { p.filter = text.clone(); p.cur = if p.shown().len() > 0 { .Some(0) } else { .None }; p.follow = true }
+            .Nothing
+        }
+    }
+}
+
+priv fn Over.leave<M>(mut o: Over, ns: u64, mut cmds: ui.Cmds<M>) -> Did {
+    o.armed = false
+    if o.top_box() is .Some(i) {
+        let b = o.boxes[i]
+        if b.dialog.fixed || ns > 0 && ns < b.since + DOUBLE_NS { return .Nothing }
+        let key = b.dialog.key.clone()
+        o.close(key, mut cmds)
+        return .Closed { key }
+    }
+    if o.pops.len() > 0 {
+        let key = o.pops[0].key.clone()
+        o.close(key, mut cmds)
+        return .Closed { key }
+    }
+    if o.tips.len() > 0 { o.hushed = o.tips[0].id; o.tips.clear() }
+    .Nothing
+}
+
+priv fn Over.point<M>(mut o: Over, level: u64, at: u64, mut cmds: ui.Cmds<M>) {
+    for p in mut o.pops {
+        p.path.truncate(level)
+        p.cur = .Some(at)
+        p.follow = false
+        p.by_keys = false
+        if p.opens(at) { p.path.push(at); p.cur = .None }
+        cmds.focus(p.home())
+    }
+}
+
+priv fn Over.step<M>(mut o: Over, way: Step, mut cmds: ui.Cmds<M>) -> Did {
+    if way is .Choose { return o.choose(mut cmds) }
+    for p in mut o.pops {
+        match way {
+            .Up => p.move_to(p.cur, false)
+            .Down => p.move_to(p.cur, true)
+            .First => p.move_to(.None, true)
+            .Last => p.move_to(.None, false)
+            .In => if p.cur is .Some(at) && p.opens(at) { p.enter(at) }
+            .Out => if p.path.len() > 0 { let n = p.path.len() - 1; p.cur = .Some(p.path[n]); p.path.truncate(n) }
+            .Choose => {}
+        }
+        p.follow = true
+        p.by_keys = true
+        cmds.focus(p.home())
+    }
+    .Nothing
+}
+
+priv fn Over.choose<M>(mut o: Over, mut cmds: ui.Cmds<M>) -> Did {
+    if o.pops.len() == 0 { return .Nothing }
+    let .Some(at) = o.pops[0].cur else { return .Nothing }
+    if o.pops[0].opens(at) { o.pops[0].enter(at); cmds.focus(o.pops[0].home()); return .Nothing }
+    if o.pops[0].off(at) { return .Nothing }
+    let key = o.pops[0].key.clone()
+    let id = o.pops[0].id_of(at)
+    o.close(key, mut cmds)
+    .Chose { key, id }
+}
+
+// ---- Rows ----
+
+/// The items of a menu's level: 0 is the menu, 1 the submenu that is open in it.
+fn Open.level(p: Open, n: u64) -> [Item] from { p } { under(p.items.view_of(), p.path, 0, n) }
+priv fn under(items: [Item], path: [u64], i: u64, n: u64) -> [Item] from { items } {
+    if i == n { items } else { under(items[path[i]].sub.view_of(), path, i + 1, n) }
+}
+fn Open.here(p: Open) -> [Item] from { p } { p.level(p.path.len()) }
+fn Open.opens(p: Open, at: u64) -> bool { p.kind is .Menu && p.here()[at].sub.len() > 0 && !p.off(at) }
+fn Open.off(p: Open, at: u64) -> bool { p.kind is .Menu && p.here()[at].disabled }
+fn Open.id_of(p: Open, at: u64) -> str {
+    match p.kind { .Menu => p.here()[at].id.clone(), .Select => p.of[at].id.clone(), .Combo => p.of[p.shown()[at]].id.clone(), _ => "" }
+}
+/// Which options the list shows: all, or those with the filter's text in them.
+fn Open.shown(p: Open) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let want = std.text.ascii_lower_str(p.filter.trim())
+    for i in 0..p.of.len() {
+        // shortcut: only a to z match in both cases, until Blood lowers all letters.
+        if want == "" || std.text.contains(std.text.ascii_lower_str("${p.of[i].label} ${p.of[i].note} ${p.of[i].words}"), want) { out.push(i) }
+    }
+    out
+}
+/// Which row it opens on: what is chosen; a select without a choice on its first.
+fn Open.first(p: Open) -> Option<u64> {
+    for i in 0..p.of.len() { if p.of[i].id == p.chosen { return .Some(i) } }
+    if p.kind is .Select && p.of.len() > 0 { .Some(0) } else { .None }
+}
+fn Open.count(p: Open) -> u64 { if p.kind is .Menu { p.here().len() } else { p.shown().len() } }
+
+/// Into the submenu of this row, on its first item.
+fn Open.enter(mut p: Open, at: u64) { p.path.push(at); p.cur = .None; p.move_to(.None, true) }
+
+/// To the next row that can be chosen; from `.None` to the first or last. A menu goes around, a list stops.
+fn Open.move_to(mut p: Open, from: Option<u64>, down: bool) {
+    let n = p.count()
+    let at = from
+    for _ in 0..n {
+        let next = match at {
+            .None => if down { 0 } else { n - 1 }
+            .Some(i) => if down {
+                if i + 1 < n { i + 1 } else if p.kind is .Menu { 0 } else { return }
+            } else {
+                if i > 0 { i - 1 } else if p.kind is .Menu { n - 1 } else { return }
+            }
+        }
+        at = .Some(next)
+        if !p.off(next) { p.cur = at; return }
+    }
+}
+
+/// Finds the row that begins with what was typed. The same letter again goes on to the next one.
+fn Open.letter(mut p: Open, text: str, ns: u64) {
+    if ns > p.typed_ns + TYPE_NS { p.typed = "" }
+    p.typed_ns = ns
+    if p.typed != text { p.typed.push(std.text.ascii_lower_str(text)) }
+    let n = p.count()
+    let start = match p.cur { .Some(i) => if p.typed.len() == text.len() { i + 1 } else { i }, .None => 0 }
+    for k in 0..n {
+        let i = (start + k) % n
+        let label = std.text.ascii_lower_str(if p.kind is .Menu { p.here()[i].label } else { p.of[i].label })
+        if !p.off(i) && std.text.starts_with(label, p.typed) { p.cur = .Some(i); p.follow = true; p.by_keys = true; return }
+    }
+}
+
+// ---- Names of the nodes ----
+
+/// A layer's node. Blood 0.0.28 gives no room to a second node at the top level, so the host is the last in the program's `root`.
+fn base(name: str) -> ui.Id { ui.key("root").child(name) }
+
+/// A level's own key, another one for each submenu, so none is drawn with the size of the one before it.
+fn Open.level_key(p: Open, level: u64) -> str {
+    let out = "at"
+    for i in 0..level { out.push("-${p.path[i]}") }
+    out
+}
+fn Open.panel(p: Open, level: u64) -> ui.Id { base("layers.pop").child(p.level_key(level)).child("panel") }
+fn Open.row(p: Open, level: u64, at: u64) -> ui.Id { p.panel(level).child("rows").child("row$at") }
+/// Where the focus belongs while it is open.
+fn Open.home(p: Open) -> ui.Id {
+    let level = p.path.len()
+    if p.kind is .Combo { return base("layers.pop").child("over").child("at").child("field").child("words").child("it") }
+    if p.cur is .Some(at) { return p.row(level, at) }
+    // Nothing is marked yet, but the letters need someone to hear them.
+    if p.kind is .Menu | .Select { for i in 0..p.count() { if !p.off(i) { return p.row(level, i) } } }
+    p.panel(level)
+}
+fn panel_id(key: str) -> ui.Id { base("layers.dialog.$key").child("middle").child("panel") }
+/// The first and the last stop of Tab in a dialog, of those this package draws: the X and the buttons.
+fn Dialog.ends(d: Dialog) -> (ui.Id, ui.Id) {
+    let all = panel_id(d.key).child("all")
+    let x = controls.press_of(all.child("head").child("corner").child("close"))
+    let foot = all.child("rest").child("foot")
+    let first = if d.title != "" && !d.fixed { x } else { controls.press_of(foot.child("button0")) }
+    (first, if d.buttons.len() > 0 { controls.press_of(foot.child("button${d.buttons.len() - 1}")) } else { first })
+}
+/// Where a dialog's focus is at first: its marked button, what the program named, the X, or the first button.
+fn Dialog.home(d: Dialog) -> ui.Id {
+    for i in 0..d.buttons.len() { if d.buttons[i].first { return controls.press_of(panel_id(d.key).child("all").child("rest").child("foot").child("button$i")) } }
+    if d.focus.is_none() { d.ends().0 } else { d.focus }
+}

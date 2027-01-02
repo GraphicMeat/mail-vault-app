@@ -1,0 +1,164 @@
+/// Bug report, Premium's questions, and what went wrong (BugReportDialog.jsx, BackupUpsellModal.jsx, BillingIssuesDialog, UpdateInstallFailedPrompt.jsx).
+namespace start
+
+fn shown(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    match s.shown {
+        .None => {}
+        .Bug => bug(mut v, d)
+        .Update => update(mut v, d, s.news)
+        .InstallFailed => question(mut v, d, "installFailed", Ask { icon: looks.ICON_REFRESH_CW, title: "update.installFailed.title", texts: ["update.installFailed.why", "update.installFailed.how"], no: "update.later", yes: "update.installFailed.restart" }, .Restart)
+        .Share { mails } => share(mut v, s, d, mails)
+        .Upsell { mails } => upsell(mut v, d, mails)
+        .Issues { sure } => issues(mut v, d, sure)
+        .SignOut => question(mut v, d, "signOut", Ask { icon: looks.ICON_ALERT_TRIANGLE, title: "settings.billing.signOutPremium", texts: ["settings.billing.signOutHint"], no: "common.cancel", yes: "settings.billing.signOut", danger: true }, .SignedOut)
+        .Celebrate { account } => celebrate(mut v, d, account)
+        .ServerPremium => server_premium(mut v, d)
+    }
+}
+
+/// A question with a sign before its title and two buttons as wide as the dialog.
+struct Ask { icon: str, title: str, texts: Vec<str>, no: str, yes: str, danger: bool = false }
+fn question(mut v: ui.View<Msg>, d: frame.Desk, key: str, q: Ask, move p: Press) {
+    let c = d.c
+    dialog(mut v, d, key, Form { w: 448.0, title: d.words.t(q.title), icon: q.icon.clone(), round: true, danger: q.danger, gap: 24.0 }, .Close) { mut v =>
+        v.col("texts", ui.Box { gap: 8.0 }) { mut v => for i in 0..q.texts.len() { para(mut v, "t$i", d.words.t(q.texts[i]), c.muted, 14.0, 20.0) } }
+        v.row("acts", ui.Box { gap: 12.0 }) { mut v =>
+            btn(mut v, c, "no", d.words.t(q.no), Btn { bg: .Some(c.surface), least: 194.0, ..plain(c, c.bg, 42.0) }, .Close)
+            btn(mut v, c, "yes", d.words.t(q.yes), if q.danger { Btn { bg: .Some(c.danger_fill), hover: .Some(c.danger_hover), least: 192.0, weight: looks.MEDIUM, ..primary(c, c.bg, 42.0) } } else { Btn { least: 192.0, ..primary(c, c.bg, 42.0) } }, p.clone())
+        }
+    }
+}
+
+struct Row { key: str, icon: str, title: str, sub: str, action: str, main: bool = false, off: bool = false }
+fn bug_row(mut v: ui.View<Msg>, d: frame.Desk, r: Row, move p: Press) {
+    let c = d.c
+    let s = face(mut v, c.surface, c.line, looks.CORNER_CARD, pad(13.0, 0.0))
+    v.row(r.key, ui.Box { h: fixed(62.0), gap: 12.0, align: .Center, style: s }) { mut v =>
+        looks.icon(mut v, "icon", r.icon, 18.0, c.muted)
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            line(mut v, "title", r.title, c.ink, 14.0, 20.0, looks.MEDIUM)
+            line(mut v, "sub", r.sub, c.muted, 12.0, 16.0)
+        }
+        btn_named(mut v, c, "act", r.action, "${r.action}: ${r.title}", if r.main { Btn { x: 12.0, off: r.off, ..primary(c, c.surface, 32.0) } } else { subtle(c, c.surface, 32.0, r.off) }, move p)
+    }
+}
+fn subtle(c: looks.Colors, on: u32, h: f32, off: bool = false) -> Btn { Btn { ink: c.ink, bg: .Some(c.hover), hover: .Some(c.line), h, off, on } }
+pub const REPO: str = "https://github.com/GraphicMeat/mail-vault-app"
+pub const DISCUSSIONS: str = "https://github.com/GraphicMeat/mail-vault-app/discussions"
+fn bug(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let left = cooldown(d.number("lastBugReportAt", 0.0), d.now.at)
+    let open = w.t("common.open")
+    dialog(mut v, d, "bug", Form { title: w.t("bugReport.reportBugSuggestFeature"), icon: looks.ICON_BUG }, .Close) { mut v =>
+        para(mut v, "intro", w.t("bugReport.description"), c.muted, 14.0, 20.0)
+        v.col("ways", ui.Box { gap: 8.0 }) { mut v =>
+            bug_row(mut v, d, Row { key: "faq", icon: looks.ICON_HELP_CIRCLE, title: w.t("settings.help.faq"), sub: w.t("settings.help.faqSubtitle"), action: open.clone() }, .Leave { url: app_link("https://mailvaultapp.com/${site_dir(d)}faq.html", "bug_report") })
+            bug_row(mut v, d, Row { key: "discussions", icon: looks.ICON_MESSAGES_SQUARE, title: w.t("bugReport.browseDiscussions"), sub: w.t("bugReport.someoneMayReportedAskedAlready"), action: open.clone() }, .Leave { url: DISCUSSIONS })
+            bug_row(mut v, d, Row { key: "github", icon: looks.ICON_GITHUB, title: w.t("bugReport.reportGithub"), sub: w.t("bugReport.publicThreadSearchableGetNotified"), action: open.clone(), main: true }, .Leave { url: "$DISCUSSIONS/new?category=bug-reports" })
+            bug_row(mut v, d, Row { key: "email", icon: looks.ICON_MAIL, title: w.t("bugReport.emailDeveloper"), sub: if left > 0 { w.tv("bugReport.availableAgainIn", [("time", .Text(countdown(left)))]) } else { w.t("bugReport.privateAppAccountDetailsFilled") }, action: w.t("sidebar.compose"), off: left > 0 }, .Email)
+            bug_row(mut v, d, Row { key: "idea", icon: looks.ICON_LIGHTBULB, title: w.t("bugReport.suggestFeature"), sub: w.t("bugReport.thingWishMailvaultDidAsk"), action: open.clone() }, .Leave { url: "$DISCUSSIONS/new?category=ideas" })
+        }
+        para(mut v, "public", w.t("bugReport.githubThreadIsPublic"), c.muted, 12.0, whole(d, 19.5))
+        v.col("foot", ui.Box {}) { mut v =>
+            rule(mut v, "rule", c)
+            gap(mut v, "one", 12.0)
+            v.row("community", ui.Box { gap: 20.0, justify: .Center }) { mut v =>
+                mark_link(mut v, c, "discord", .Discord, w.t("bugReport.joinDiscord"), "https://discord.gg/3GB62ethD8")
+                mark_link(mut v, c, "x", .X, w.t("bugReport.followX"), "https://x.com/GraphicMeat")
+            }
+            gap(mut v, "two", 12.0)
+            v.row("maker", ui.Box { justify: .Center }) { mut v =>
+                let small = font(12.0, looks.REGULAR)
+                let parts = [(w.t("bugReport.cookedOver"), c.muted, looks.REGULAR), (w.t("bugReport.openGpu"), c.accent, looks.MEDIUM), (w.t("bugReport.by"), c.muted, looks.REGULAR)]
+                let wide = v.measure_text(parts[0].0, small) + v.measure_text(parts[1].0, font(12.0, looks.MEDIUM)) + v.measure_text(parts[2].0, small) + 4.8
+                pressable(mut v, c, "link", w.t("bugReport.graphicMeat"), fixed(wide.max(64.0)), 84.0, wide.max(64.0), looks.CORNER_SMALL, false, .Leave { url: "https://graphicmeat.com" }) { mut v =>
+                    v.col("face", ui.Box { w: .Fill, align: .Center, gap: 4.0 }) { mut v =>
+                        v.row("words", ui.Box { w: .Hug, gap: 2.4 }) { mut v => for i in 0..3u64 { line(mut v, "p$i", parts[i].0, parts[i].1, 12.0, 16.0, parts[i].2) } }
+                        picture(mut v, d, "maker", 64.0, 64.0, w.t("bugReport.graphicMeat"))
+                    }
+                }
+            }
+        }
+    }
+}
+fn mark_link(mut v: ui.View<Msg>, c: looks.Colors, key: str, which: Brandmark, text: str, url: str) {
+    let w = 22.0 + v.measure_text(text, font(12.0, looks.REGULAR))
+    pressable(mut v, c, key, text, fixed(w), 16.0, w, looks.CORNER_SMALL, false, .Leave { url: url.clone() }) { mut v =>
+        v.row("face", ui.Box { w: .Hug, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            mark(mut v, "mark", which, 14.0, c.muted)
+            let s = v.style(ui.Style { color: looks.paint(c.muted), hover_color: looks.paint(c.ink), inherit_hover: true, font: font(12.0, looks.REGULAR), pad: controls.raised(12.0, 16.0) })
+            v.text_box("text", text, .Hug, fixed(16.0), s)
+        }
+    }
+}
+
+fn upsell(mut v: ui.View<Msg>, d: frame.Desk, mails: u64) {
+    let c = d.c
+    let title = d.words.t("backup.upsell.backupCompleteTheseEmailsVault")
+    shell(mut v, d, "upsell", 448.0, c.surface, title, .Some(.Close)) { mut v =>
+        v.col("in", ui.Box { align: .Center, pad: pad(24.0, 24.0) }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_CHECK_CIRCLE_2, 40.0, c.success)
+            gap(mut v, "one", 12.0)
+            centered_text(mut v, "title", title, c.ink, 18.0, 28.0, 398.0, looks.SEMIBOLD)
+            v.describe_heading()
+            gap(mut v, "two", 4.0)
+            if mails > 0 {
+                centered_text(mut v, "count", d.words.tv("backupUpsell.emailsBackedUp", [("count", .Text(d.words.count(mails.to_i64())))]), c.ink, 14.0, 20.0, 398.0)
+                gap(mut v, "three", 4.0)
+            }
+            centered_text(mut v, "ask", d.words.t("backup.upsell.wantHappenAutomaticallyEveryDay"), c.muted, 14.0, 20.0, 398.0)
+            gap(mut v, "four", 20.0)
+            btn(mut v, c, "plans", d.words.tv("backup.upsell.start14DayFreeTrial", [("days", .Count(14))]), Btn { wide: true, ..primary(c, c.surface) }, .Upgrade)
+            gap(mut v, "five", 8.0)
+            btn(mut v, c, "later", d.words.t("backup.upsell.maybeLater"), Btn { wide: true, ..ghost(c, c.surface) }, .Close)
+        }
+    }
+}
+fn issues(mut v: ui.View<Msg>, d: frame.Desk, sure: bool) {
+    let c = d.c
+    dialog(mut v, d, "issues", Form { w: 384.0, title: d.words.t("settings.billing.trialIssuesQuestion") }, .Close) { mut v =>
+        if !sure {
+            para(mut v, "intro", d.words.t("settings.billing.trialIssuesIntro"), c.muted, 14.0, whole(d, 22.75))
+            v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
+                btn(mut v, c, "yes", d.words.t("settings.billing.trialIssuesYes"), Btn { least: 163.0, ..subtle(c, c.bg, 36.0) }, .IssuesYes)
+                // The portal needs a session of the website: its page is opened instead.
+                btn(mut v, c, "no", d.words.t("settings.billing.trialIssuesNo"), Btn { least: 163.0, ..subtle(c, c.bg, 36.0) }, .Portal)
+            }
+        } else {
+            v.col("texts", ui.Box { gap: 8.0 }) { mut v =>
+                for key in ["Promise", "Resolve", "Legacy"] { para(mut v, key, d.words.t("settings.billing.trialIssues$key"), c.muted, 14.0, whole(d, 22.75)) }
+            }
+            v.col("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                btn(mut v, c, "report", d.words.t("bugReport.reportBugSuggestFeature"), Btn { icon: looks.ICON_BUG, wide: true, ..primary(c, c.bg, 36.0) }, .ReportBug)
+                btn(mut v, c, "thread", d.words.t("settings.billing.trialIssuesThread"), small_link(c, c.bg), .Link { url: "$DISCUSSIONS/1" })
+                btn(mut v, c, "continue", d.words.t("settings.billing.trialIssuesContinue"), Btn { wide: true, ..ghost(c, c.bg, 36.0) }, .Portal)
+            }
+        }
+    }
+}
+fn all_premium(mut v: ui.View<Msg>, c: looks.Colors, d: frame.Desk, on: u32) {
+    btn(mut v, c, "all", d.words.t("premiumLink.seeEverythingPremium"), Btn { ink: c.muted, hover_ink: .Some(c.accent), size: 12.0, line: 16.0, weight: looks.REGULAR, h: 16.0, x: 0.0, icon: looks.ICON_EXTERNAL_LINK, side: 12.0, after: true, corner: looks.CORNER_SMALL, on }, .Link { url: app_link("https://mailvaultapp.com/features.html#premium", "premium_link") })
+}
+fn server_premium(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    dialog(mut v, d, "serverPremium", Form { w: 384.0, title: d.words.t("settings.accounts.changeServer"), icon: looks.ICON_SERVER }, .Close) { mut v =>
+        para(mut v, "text", d.words.t("premium.serverChange.blurb"), c.muted, 14.0, 20.0)
+        v.col("acts", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            btn(mut v, c, "upgrade", d.words.t("common.upgrade"), Btn { wide: true, ..primary(c, c.bg) }, .Upgrade)
+            all_premium(mut v, c, d, c.bg)
+        }
+    }
+}
+/// A link out of the app says where it came from.
+pub fn app_link(url: str, medium: str) -> str {
+    let parts: Vec<str> = []
+    for p in url.split("#") { parts.push(p.clone()) }
+    let sep = if parts[0].contains("?") { "&" } else { "?" }
+    "${parts[0]}${sep}utm_source=app&utm_medium=$medium${if parts.len() > 1 { "#${parts[1]}" } else { "" }}"
+}
+const SITES: [(str, str); 8] = [("es", "es"), ("fr", "fr"), ("it", "it"), ("de", "de"), ("pt-BR", "pt-br"), ("ja", "ja"), ("ko", "ko"), ("zh-Hans", "zh")]
+/// The website's folder of the chosen language, with a slash; none for English.
+fn site_dir(d: frame.Desk) -> str { let now = d.text("language", "en"); for (code, dir) in SITES { if code == now { return "$dir/" } }; "" }
+/// The website's section about one Premium feature.
+fn feature_url(d: frame.Desk, id: str) -> str { let dir = site_dir(d); app_link("https://mailvaultapp.com/premium/${if dir == "" { "en" } else { dir.replace("/", "") }}.html#premium-$id", "premium_list") }

@@ -1,0 +1,234 @@
+en	abd.panel.daysLeft	0	About 0 days left at «limit» a day
+en	abd.panel.daysLeft	1	About 1 day left at «limit» a day
+en	abd.panel.daysLeft	2	About 2 days left at «limit» a day
+en	abd.panel.daysLeft	5	About 5 days left at «limit» a day
+en	abd.panel.daysLeft	11	About 11 days left at «limit» a day
+en	abd.panel.daysLeft	21	About 21 days left at «limit» a day
+en	abd.panel.daysLeft	1000000	About 1000000 days left at «limit» a day
+en	bulk.result.keptCopyMismatch	0	0 emails were kept on the server because their copy on your backup drive did not match.
+en	bulk.result.keptCopyMismatch	1	1 email was kept on the server because its copy on your backup drive did not match.
+en	bulk.result.keptCopyMismatch	2	2 emails were kept on the server because their copy on your backup drive did not match.
+en	bulk.result.keptCopyMismatch	5	5 emails were kept on the server because their copy on your backup drive did not match.
+en	bulk.result.keptCopyMismatch	11	11 emails were kept on the server because their copy on your backup drive did not match.
+en	bulk.result.keptCopyMismatch	21	21 emails were kept on the server because their copy on your backup drive did not match.
+en	bulk.result.keptCopyMismatch	1000000	1000000 emails were kept on the server because their copy on your backup drive did not match.
+en	common.accountCount	0	0 accounts
+en	common.accountCount	1	1 account
+en	common.accountCount	2	2 accounts
+en	common.accountCount	5	5 accounts
+en	common.accountCount	11	11 accounts
+en	common.accountCount	21	21 accounts
+en	common.accountCount	1000000	1000000 accounts
+en	bulk.ops.vaultHoldsSomeUnarchiveIsRisky		Your vault already holds some of these emails, so deleting them from the server is safe. Removing them from the vault is the risky one: it deletes the vault copy, and anything already gone from the server is then <0>lost for good</0>.
+en	changeServer.titleWithEmail		Change server: <0>«email»</0>
+en	abd.kept.vault_mismatch		The vault copy did not match
+en	mobile.outbox.scheduled		Scheduled
+en	settings.mailLocation.customFolder		Custom folder
+es	abd.panel.daysLeft	0	Quedan alrededor de 0 días a «limit» al día
+es	abd.panel.daysLeft	1	Queda alrededor de 1 día a «limit» al día
+es	abd.panel.daysLeft	2	Quedan alrededor de 2 días a «limit» al día
+es	abd.panel.daysLeft	5	Quedan alrededor de 5 días a «limit» al día
+es	abd.panel.daysLeft	11	Quedan alrededor de 11 días a «limit» al día
+es	abd.panel.daysLeft	21	Quedan alrededor de 21 días a «limit» al día
+es	abd.panel.daysLeft	1000000	Quedan alrededor de 1000000 días a «limit» al día
+es	bulk.result.keptCopyMismatch	0	0 correos se quedaron en el servidor porque su copia en tu unidad de copia no coincidía.
+es	bulk.result.keptCopyMismatch	1	1 correo se quedó en el servidor porque su copia en tu unidad de copia no coincidía.
+es	bulk.result.keptCopyMismatch	2	2 correos se quedaron en el servidor porque su copia en tu unidad de copia no coincidía.
+es	bulk.result.keptCopyMismatch	5	5 correos se quedaron en el servidor porque su copia en tu unidad de copia no coincidía.
+es	bulk.result.keptCopyMismatch	11	11 correos se quedaron en el servidor porque su copia en tu unidad de copia no coincidía.
+es	bulk.result.keptCopyMismatch	21	21 correos se quedaron en el servidor porque su copia en tu unidad de copia no coincidía.
+es	bulk.result.keptCopyMismatch	1000000	1000000 correos se quedaron en el servidor porque su copia en tu unidad de copia no coincidía.
+es	common.accountCount	0	0 cuentas
+es	common.accountCount	1	1 cuenta
+es	common.accountCount	2	2 cuentas
+es	common.accountCount	5	5 cuentas
+es	common.accountCount	11	11 cuentas
+es	common.accountCount	21	21 cuentas
+es	common.accountCount	1000000	1000000 cuentas
+es	bulk.ops.vaultHoldsSomeUnarchiveIsRisky		Tu bóveda ya guarda algunos de estos correos, así que borrarlos del servidor es seguro. Lo arriesgado es quitarlos de la bóveda: borra esa copia, y todo lo que ya no esté en el servidor queda <0>perdido para siempre</0>.
+es	changeServer.titleWithEmail		Cambiar de servidor: <0>«email»</0>
+es	abd.kept.vault_mismatch		La copia de la bóveda no coincidía
+es	mobile.outbox.scheduled		Programados
+es	settings.mailLocation.customFolder		Carpeta personalizada
+fr	abd.panel.daysLeft	0	Environ 0 jour restant à «limit» par jour
+fr	abd.panel.daysLeft	1	Environ 1 jour restant à «limit» par jour
+fr	abd.panel.daysLeft	2	Environ 2 jours restants à «limit» par jour
+fr	abd.panel.daysLeft	5	Environ 5 jours restants à «limit» par jour
+fr	abd.panel.daysLeft	11	Environ 11 jours restants à «limit» par jour
+fr	abd.panel.daysLeft	21	Environ 21 jours restants à «limit» par jour
+fr	abd.panel.daysLeft	1000000	Environ 1000000 jours restants à «limit» par jour
+fr	bulk.result.keptCopyMismatch	0	0 e-mail est resté sur le serveur, car sa copie sur votre disque de sauvegarde ne correspondait pas.
+fr	bulk.result.keptCopyMismatch	1	1 e-mail est resté sur le serveur, car sa copie sur votre disque de sauvegarde ne correspondait pas.
+fr	bulk.result.keptCopyMismatch	2	2 e-mails sont restés sur le serveur, car leur copie sur votre disque de sauvegarde ne correspondait pas.
+fr	bulk.result.keptCopyMismatch	5	5 e-mails sont restés sur le serveur, car leur copie sur votre disque de sauvegarde ne correspondait pas.
+fr	bulk.result.keptCopyMismatch	11	11 e-mails sont restés sur le serveur, car leur copie sur votre disque de sauvegarde ne correspondait pas.
+fr	bulk.result.keptCopyMismatch	21	21 e-mails sont restés sur le serveur, car leur copie sur votre disque de sauvegarde ne correspondait pas.
+fr	bulk.result.keptCopyMismatch	1000000	1000000 e-mails sont restés sur le serveur, car leur copie sur votre disque de sauvegarde ne correspondait pas.
+fr	common.accountCount	0	0 compte
+fr	common.accountCount	1	1 compte
+fr	common.accountCount	2	2 comptes
+fr	common.accountCount	5	5 comptes
+fr	common.accountCount	11	11 comptes
+fr	common.accountCount	21	21 comptes
+fr	common.accountCount	1000000	1000000 comptes
+fr	bulk.ops.vaultHoldsSomeUnarchiveIsRisky		Votre coffre contient déjà certains de ces e-mails, les supprimer du serveur est donc sans risque. C'est les retirer du coffre qui est risqué : cela supprime cette copie, et tout ce qui a déjà disparu du serveur est alors <0>perdu définitivement</0>.
+fr	changeServer.titleWithEmail		Changer de serveur : <0>«email»</0>
+fr	abd.kept.vault_mismatch		La copie du coffre ne correspondait pas
+fr	mobile.outbox.scheduled		Programmés
+fr	settings.mailLocation.customFolder		Dossier personnalisé
+it	abd.panel.daysLeft	0	Mancano circa 0 giorni a «limit» al giorno
+it	abd.panel.daysLeft	1	Manca circa 1 giorno a «limit» al giorno
+it	abd.panel.daysLeft	2	Mancano circa 2 giorni a «limit» al giorno
+it	abd.panel.daysLeft	5	Mancano circa 5 giorni a «limit» al giorno
+it	abd.panel.daysLeft	11	Mancano circa 11 giorni a «limit» al giorno
+it	abd.panel.daysLeft	21	Mancano circa 21 giorni a «limit» al giorno
+it	abd.panel.daysLeft	1000000	Mancano circa 1000000 giorni a «limit» al giorno
+it	bulk.result.keptCopyMismatch	0	0 email sono rimaste sul server perché la loro copia sul disco di backup non corrispondeva.
+it	bulk.result.keptCopyMismatch	1	1 email è rimasta sul server perché la sua copia sul disco di backup non corrispondeva.
+it	bulk.result.keptCopyMismatch	2	2 email sono rimaste sul server perché la loro copia sul disco di backup non corrispondeva.
+it	bulk.result.keptCopyMismatch	5	5 email sono rimaste sul server perché la loro copia sul disco di backup non corrispondeva.
+it	bulk.result.keptCopyMismatch	11	11 email sono rimaste sul server perché la loro copia sul disco di backup non corrispondeva.
+it	bulk.result.keptCopyMismatch	21	21 email sono rimaste sul server perché la loro copia sul disco di backup non corrispondeva.
+it	bulk.result.keptCopyMismatch	1000000	1000000 email sono rimaste sul server perché la loro copia sul disco di backup non corrispondeva.
+it	common.accountCount	0	0 account
+it	common.accountCount	1	1
+it	common.accountCount	2	2 account
+it	common.accountCount	5	5 account
+it	common.accountCount	11	11 account
+it	common.accountCount	21	21 account
+it	common.accountCount	1000000	1000000 account
+it	bulk.ops.vaultHoldsSomeUnarchiveIsRisky		La cassaforte contiene già alcune di queste email, quindi eliminarle dal server è sicuro. Il rischio è rimuoverle dalla cassaforte: elimina quella copia, e tutto ciò che è già sparito dal server è poi <0>perso per sempre</0>.
+it	changeServer.titleWithEmail		Cambia server: <0>«email»</0>
+it	abd.kept.vault_mismatch		La copia nell'archivio non corrispondeva
+it	mobile.outbox.scheduled		Programmati
+it	settings.mailLocation.customFolder		Cartella personalizzata
+de	abd.panel.daysLeft	0	Noch etwa 0 Tage bei «limit» pro Tag
+de	abd.panel.daysLeft	1	Noch etwa 1 Tag bei «limit» pro Tag
+de	abd.panel.daysLeft	2	Noch etwa 2 Tage bei «limit» pro Tag
+de	abd.panel.daysLeft	5	Noch etwa 5 Tage bei «limit» pro Tag
+de	abd.panel.daysLeft	11	Noch etwa 11 Tage bei «limit» pro Tag
+de	abd.panel.daysLeft	21	Noch etwa 21 Tage bei «limit» pro Tag
+de	abd.panel.daysLeft	1000000	Noch etwa 1000000 Tage bei «limit» pro Tag
+de	bulk.result.keptCopyMismatch	0	0 E-Mails blieben auf dem Server, weil ihre Kopien auf dem Sicherungslaufwerk nicht übereinstimmten.
+de	bulk.result.keptCopyMismatch	1	1 E-Mail blieb auf dem Server, weil ihre Kopie auf dem Sicherungslaufwerk nicht übereinstimmte.
+de	bulk.result.keptCopyMismatch	2	2 E-Mails blieben auf dem Server, weil ihre Kopien auf dem Sicherungslaufwerk nicht übereinstimmten.
+de	bulk.result.keptCopyMismatch	5	5 E-Mails blieben auf dem Server, weil ihre Kopien auf dem Sicherungslaufwerk nicht übereinstimmten.
+de	bulk.result.keptCopyMismatch	11	11 E-Mails blieben auf dem Server, weil ihre Kopien auf dem Sicherungslaufwerk nicht übereinstimmten.
+de	bulk.result.keptCopyMismatch	21	21 E-Mails blieben auf dem Server, weil ihre Kopien auf dem Sicherungslaufwerk nicht übereinstimmten.
+de	bulk.result.keptCopyMismatch	1000000	1000000 E-Mails blieben auf dem Server, weil ihre Kopien auf dem Sicherungslaufwerk nicht übereinstimmten.
+de	common.accountCount	0	0 Konten
+de	common.accountCount	1	1 Konto
+de	common.accountCount	2	2 Konten
+de	common.accountCount	5	5 Konten
+de	common.accountCount	11	11 Konten
+de	common.accountCount	21	21 Konten
+de	common.accountCount	1000000	1000000 Konten
+de	bulk.ops.vaultHoldsSomeUnarchiveIsRisky		Dein Tresor enthält bereits einige dieser E-Mails, das Löschen auf dem Server ist also sicher. Riskant ist das Entfernen aus dem Tresor: Es löscht diese Kopie, und alles, was auf dem Server schon weg ist, ist dann <0>endgültig verloren</0>.
+de	changeServer.titleWithEmail		Server wechseln: <0>«email»</0>
+de	abd.kept.vault_mismatch		Die Kopie im Tresor stimmte nicht überein
+de	mobile.outbox.scheduled		Geplant
+de	settings.mailLocation.customFolder		Eigener Ordner
+pt-BR	abd.panel.daysLeft	0	Falta cerca de 0 dia a «limit» por dia
+pt-BR	abd.panel.daysLeft	1	Falta cerca de 1 dia a «limit» por dia
+pt-BR	abd.panel.daysLeft	2	Faltam cerca de 2 dias a «limit» por dia
+pt-BR	abd.panel.daysLeft	5	Faltam cerca de 5 dias a «limit» por dia
+pt-BR	abd.panel.daysLeft	11	Faltam cerca de 11 dias a «limit» por dia
+pt-BR	abd.panel.daysLeft	21	Faltam cerca de 21 dias a «limit» por dia
+pt-BR	abd.panel.daysLeft	1000000	Faltam cerca de 1000000 dias a «limit» por dia
+pt-BR	bulk.result.keptCopyMismatch	0	0 e-mail ficou no servidor porque a cópia dele no disco de backup não conferiu.
+pt-BR	bulk.result.keptCopyMismatch	1	1 e-mail ficou no servidor porque a cópia dele no disco de backup não conferiu.
+pt-BR	bulk.result.keptCopyMismatch	2	2 e-mails ficaram no servidor porque as cópias deles no disco de backup não conferiram.
+pt-BR	bulk.result.keptCopyMismatch	5	5 e-mails ficaram no servidor porque as cópias deles no disco de backup não conferiram.
+pt-BR	bulk.result.keptCopyMismatch	11	11 e-mails ficaram no servidor porque as cópias deles no disco de backup não conferiram.
+pt-BR	bulk.result.keptCopyMismatch	21	21 e-mails ficaram no servidor porque as cópias deles no disco de backup não conferiram.
+pt-BR	bulk.result.keptCopyMismatch	1000000	1000000 e-mails ficaram no servidor porque as cópias deles no disco de backup não conferiram.
+pt-BR	common.accountCount	0	0 conta
+pt-BR	common.accountCount	1	1 conta
+pt-BR	common.accountCount	2	2 contas
+pt-BR	common.accountCount	5	5 contas
+pt-BR	common.accountCount	11	11 contas
+pt-BR	common.accountCount	21	21 contas
+pt-BR	common.accountCount	1000000	1000000 contas
+pt-BR	bulk.ops.vaultHoldsSomeUnarchiveIsRisky		Seu cofre já guarda alguns destes e-mails, então apagá-los do servidor é seguro. O arriscado é removê-los do cofre: isso apaga essa cópia, e tudo o que já sumiu do servidor fica então <0>perdido para sempre</0>.
+pt-BR	changeServer.titleWithEmail		Trocar de servidor: <0>«email»</0>
+pt-BR	abd.kept.vault_mismatch		A cópia do cofre não conferiu
+pt-BR	mobile.outbox.scheduled		Agendados
+pt-BR	settings.mailLocation.customFolder		Pasta personalizada
+ja	abd.panel.daysLeft	0	1日«limit»であと約0日
+ja	abd.panel.daysLeft	1	1日«limit»であと約1日
+ja	abd.panel.daysLeft	2	1日«limit»であと約2日
+ja	abd.panel.daysLeft	5	1日«limit»であと約5日
+ja	abd.panel.daysLeft	11	1日«limit»であと約11日
+ja	abd.panel.daysLeft	21	1日«limit»であと約21日
+ja	abd.panel.daysLeft	1000000	1日«limit»であと約1000000日
+ja	bulk.result.keptCopyMismatch	0	バックアップドライブ上のコピーが一致しなかったため、0 件のメールをサーバーに残しました。
+ja	bulk.result.keptCopyMismatch	1	バックアップドライブ上のコピーが一致しなかったため、1 件のメールをサーバーに残しました。
+ja	bulk.result.keptCopyMismatch	2	バックアップドライブ上のコピーが一致しなかったため、2 件のメールをサーバーに残しました。
+ja	bulk.result.keptCopyMismatch	5	バックアップドライブ上のコピーが一致しなかったため、5 件のメールをサーバーに残しました。
+ja	bulk.result.keptCopyMismatch	11	バックアップドライブ上のコピーが一致しなかったため、11 件のメールをサーバーに残しました。
+ja	bulk.result.keptCopyMismatch	21	バックアップドライブ上のコピーが一致しなかったため、21 件のメールをサーバーに残しました。
+ja	bulk.result.keptCopyMismatch	1000000	バックアップドライブ上のコピーが一致しなかったため、1000000 件のメールをサーバーに残しました。
+ja	common.accountCount	0	0 個のアカウント
+ja	common.accountCount	1	1 個のアカウント
+ja	common.accountCount	2	2 個のアカウント
+ja	common.accountCount	5	5 個のアカウント
+ja	common.accountCount	11	11 個のアカウント
+ja	common.accountCount	21	21 個のアカウント
+ja	common.accountCount	1000000	1000000 個のアカウント
+ja	bulk.ops.vaultHoldsSomeUnarchiveIsRisky		これらのメールの一部はすでに保管庫にあるため、サーバーから削除しても安全です。危険なのは保管庫から外すことです。保管庫のコピーが削除され、サーバーからすでに消えているものは<0>完全に失われます</0>。
+ja	changeServer.titleWithEmail		サーバー変更：<0>«email»</0>
+ja	abd.kept.vault_mismatch		保管庫のコピーが一致しませんでした
+ja	mobile.outbox.scheduled		予約済み
+ja	settings.mailLocation.customFolder		カスタムフォルダ
+ko	abd.panel.daysLeft	0	하루 «limit» 기준 약 0일 남음
+ko	abd.panel.daysLeft	1	하루 «limit» 기준 약 1일 남음
+ko	abd.panel.daysLeft	2	하루 «limit» 기준 약 2일 남음
+ko	abd.panel.daysLeft	5	하루 «limit» 기준 약 5일 남음
+ko	abd.panel.daysLeft	11	하루 «limit» 기준 약 11일 남음
+ko	abd.panel.daysLeft	21	하루 «limit» 기준 약 21일 남음
+ko	abd.panel.daysLeft	1000000	하루 «limit» 기준 약 1000000일 남음
+ko	bulk.result.keptCopyMismatch	0	백업 드라이브의 사본이 일치하지 않아 이메일 0개를 서버에 남겼습니다.
+ko	bulk.result.keptCopyMismatch	1	백업 드라이브의 사본이 일치하지 않아 이메일 1개를 서버에 남겼습니다.
+ko	bulk.result.keptCopyMismatch	2	백업 드라이브의 사본이 일치하지 않아 이메일 2개를 서버에 남겼습니다.
+ko	bulk.result.keptCopyMismatch	5	백업 드라이브의 사본이 일치하지 않아 이메일 5개를 서버에 남겼습니다.
+ko	bulk.result.keptCopyMismatch	11	백업 드라이브의 사본이 일치하지 않아 이메일 11개를 서버에 남겼습니다.
+ko	bulk.result.keptCopyMismatch	21	백업 드라이브의 사본이 일치하지 않아 이메일 21개를 서버에 남겼습니다.
+ko	bulk.result.keptCopyMismatch	1000000	백업 드라이브의 사본이 일치하지 않아 이메일 1000000개를 서버에 남겼습니다.
+ko	common.accountCount	0	계정 0개
+ko	common.accountCount	1	계정 1개
+ko	common.accountCount	2	계정 2개
+ko	common.accountCount	5	계정 5개
+ko	common.accountCount	11	계정 11개
+ko	common.accountCount	21	계정 21개
+ko	common.accountCount	1000000	계정 1000000개
+ko	bulk.ops.vaultHoldsSomeUnarchiveIsRisky		보관함에 이미 이 메일 중 일부가 있으므로 서버에서 지워도 안전합니다. 위험한 것은 보관함에서 제거하는 것입니다. 보관함 사본이 삭제되고, 서버에서 이미 사라진 것은 그때 <0>완전히 사라집니다</0>.
+ko	changeServer.titleWithEmail		서버 변경: <0>«email»</0>
+ko	abd.kept.vault_mismatch		보관함 사본이 일치하지 않았습니다
+ko	mobile.outbox.scheduled		예약됨
+ko	settings.mailLocation.customFolder		사용자 지정 폴더
+zh-Hans	abd.panel.daysLeft	0	按每天 «limit» 计算，还需约 0 天
+zh-Hans	abd.panel.daysLeft	1	按每天 «limit» 计算，还需约 1 天
+zh-Hans	abd.panel.daysLeft	2	按每天 «limit» 计算，还需约 2 天
+zh-Hans	abd.panel.daysLeft	5	按每天 «limit» 计算，还需约 5 天
+zh-Hans	abd.panel.daysLeft	11	按每天 «limit» 计算，还需约 11 天
+zh-Hans	abd.panel.daysLeft	21	按每天 «limit» 计算，还需约 21 天
+zh-Hans	abd.panel.daysLeft	1000000	按每天 «limit» 计算，还需约 1000000 天
+zh-Hans	bulk.result.keptCopyMismatch	0	由于备份盘上的副本不一致，有 0 封邮件保留在服务器上。
+zh-Hans	bulk.result.keptCopyMismatch	1	由于备份盘上的副本不一致，有 1 封邮件保留在服务器上。
+zh-Hans	bulk.result.keptCopyMismatch	2	由于备份盘上的副本不一致，有 2 封邮件保留在服务器上。
+zh-Hans	bulk.result.keptCopyMismatch	5	由于备份盘上的副本不一致，有 5 封邮件保留在服务器上。
+zh-Hans	bulk.result.keptCopyMismatch	11	由于备份盘上的副本不一致，有 11 封邮件保留在服务器上。
+zh-Hans	bulk.result.keptCopyMismatch	21	由于备份盘上的副本不一致，有 21 封邮件保留在服务器上。
+zh-Hans	bulk.result.keptCopyMismatch	1000000	由于备份盘上的副本不一致，有 1000000 封邮件保留在服务器上。
+zh-Hans	common.accountCount	0	0 个账户
+zh-Hans	common.accountCount	1	1 个账户
+zh-Hans	common.accountCount	2	2 个账户
+zh-Hans	common.accountCount	5	5 个账户
+zh-Hans	common.accountCount	11	11 个账户
+zh-Hans	common.accountCount	21	21 个账户
+zh-Hans	common.accountCount	1000000	1000000 个账户
+zh-Hans	bulk.ops.vaultHoldsSomeUnarchiveIsRisky		保险库中已经有其中一部分邮件，因此从服务器删除是安全的。有风险的是从保险库移除：它会删除保险库中的副本，而服务器上已经消失的内容将<0>彻底丢失</0>。
+zh-Hans	changeServer.titleWithEmail		更换服务器：<0>«email»</0>
+zh-Hans	abd.kept.vault_mismatch		保险库中的副本不一致
+zh-Hans	mobile.outbox.scheduled		已定时
+zh-Hans	settings.mailLocation.customFolder		自定义文件夹

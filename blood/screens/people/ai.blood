@@ -1,0 +1,193 @@
+/// Settings > AI providers: today's `AiProvidersSettings.jsx`. The API key is a password: it is typed into
+/// a field of the system, read once when saved, and held nowhere.
+namespace people
+
+@derive(Eq)
+pub enum AMsg {
+    Enable
+    SkipPreview
+    Provider { at: ui.Id }
+    Url(str)
+    Model(str)
+    EnterKey
+    SaveKey
+    Check
+    Test
+    /// The answers to what the test shows before it goes.
+    SendTest
+    KeepTest
+}
+
+@derive(std.Json) pub struct Offered { pub provider: str, pub available: bool, pub reason: Option<str> }
+
+pub struct Settings { pub enabled: bool, pub provider: str, pub url: str, pub model: str, pub consented: bool, pub skip: bool }
+
+pub struct Ai {
+    /// The system's field for the key is open; something has been typed in it.
+    pub field: bool = false
+    pub typed: bool = false
+    /// "", "saved" or "error".
+    pub key: str = ""
+    pub checking: bool = false
+    pub status: Option<Offered> = .None
+    pub testing: bool = false
+    pub said: str = ""
+    pub ok: bool = false
+    /// The check whose answer still counts: a later edit or check drops an earlier one's.
+    seq: u64 = 0
+}
+
+const TEST_PROMPT: str = "Reply with exactly one short sentence confirming you received this."
+
+pub fn ai_settings(d: frame.Desk) -> Settings {
+    let v = d.pref("aiSettings")
+    let provider = text_of(v, "provider")
+    Settings {
+        enabled: flag_of(v, "enabled")
+        provider: if provider != "" { provider } else if d.mac { "appleFm" } else { "endpoint" }
+        url: text_of(v, "endpointUrl"), model: text_of(v, "endpointModel")
+        consented: flag_of(v, "endpointConsented"), skip: flag_of(v, "skipPreview")
+    }
+}
+fn flag_of(v: std.json.Value, k: str) -> bool { (v.get(k) ?? .Null).as_bool() ?? false }
+fn store(mut d: frame.Desk, x: Settings) {
+    let text = "{\"enabled\":${x.enabled},\"provider\":${j(x.provider)},\"endpointUrl\":${j(x.url)},\"endpointModel\":${j(x.model)},\"endpointConsented\":${x.consented},\"skipPreview\":${x.skip}}"
+    d.set(.People, "aiSettings", std.json.Value.parse(text) ?? .Null)
+}
+/// The host and port of an address, "" for what is none.
+pub fn authority(url: str) -> str {
+    let url = std.text.trim(url).clone()
+    let from = if url.starts_with("http://") { 7u64 } else if url.starts_with("https://") { 8u64 } else { return "" }
+    let end = from
+    while end < url.len() && url.byte(end) != '/' && url.byte(end) != '?' && url.byte(end) != '#' { end += 1 }
+    for i in from..end { if url.byte(i) == '@' { from = i + 1 } }
+    url[from..end].clone()
+}
+/// The text stays on this computer: a loopback address.
+pub fn on_device(url: str) -> bool {
+    let a = lower(authority(url))
+    if a.starts_with("[::1]") || a.starts_with("[::ffff:7f") { return true }
+    let end = 0u64
+    while end < a.len() && a.byte(end) != ':' { end += 1 }
+    let host = a[0..end].clone()
+    let host = if host.ends_with(".") { host[0..host.len() - 1].clone() } else { host }
+    if host == "localhost" { return true }
+    if !host.starts_with("127.") { return false }
+    let dots = 0u64
+    for i in 0..host.len() { let b = host.byte(i); if b == '.' { dots += 1 } else if b < 48 || b > 57 { return false } }
+    dots == 3
+}
+fn destination(d: frame.Desk, x: Settings) -> str {
+    if x.provider != "endpoint" { return d.words.t("ai.settings.dataOnDevice") }
+    if on_device(x.url) { return d.words.t("ai.settings.dataEndpointHere") }
+    let host = authority(x.url)
+    if host != "" { d.words.tv("ai.settings.dataEndpointAway", [("host", .Text(host))]) } else { d.words.t("ai.settings.dataEndpointUnset") }
+}
+pub fn provider_json(x: Settings) -> str {
+    if x.provider == "endpoint" { obj([("type", "\"endpoint\""), ("url", j(x.url)), ("model", j(x.model))]) } else { obj([("type", j(x.provider))]) }
+}
+
+/// What was said about a provider and address is gone once they change.
+fn Ai.forget(mut s: Ai) { s.seq += 1; s.status = .None; s.said = ""; s.checking = false }
+fn Ai.close(mut s: Ai, mut d: frame.Desk) {
+    if s.field { d.orders.push(.SecretClose { slot: d_slot() }) }
+    s.field = false
+    s.typed = false
+}
+fn d_slot() -> u32 { frame.Who.People.slots() }
+
+fn Ai.send_test(mut s: Ai, mut d: frame.Desk) {
+    let x = ai_settings(d)
+    s.testing = true
+    s.said = ""
+    d.call(.People, "ai.test.${s.seq}", client.Method.AI_GENERATE, obj([("provider", provider_json(x)), ("prompt", j(TEST_PROMPT)), ("maxTokens", "60"), ("noMailContent", "true")]))
+}
+
+pub fn Ai.on(mut s: Ai, move m: AMsg, mut d: frame.Desk) {
+    let x = ai_settings(d)
+    match move m {
+        .Enable => { x.enabled = !x.enabled; s.forget(); store(mut d, x) }
+        .SkipPreview => { x.skip = !x.skip; s.forget(); store(mut d, x) }
+        .Provider { at } => {
+            let of: Vec<(str, str)> = [("endpoint", d.words.t("ai.settings.providerEndpoint"))]
+            // Apple's model is a Mac's alone; nothing downloads a local model. Elsewhere each shows only where it was picked before.
+            if d.mac || x.provider == "appleFm" { of.push(("appleFm", d.words.t("ai.settings.providerAppleFm"))) }
+            if x.provider == "localGguf" { of.push(("localGguf", d.words.t("ai.settings.providerLocalGguf"))) }
+            menu(mut d, "ai-provider", d.words.t("ai.settings.provider"), at, of.view_of(), x.provider)
+        }
+        // Another address is another destination: consent is asked again.
+        .Url(text) => { if text != x.url { x.consented = false }; x.url = text.clone(); s.forget(); store(mut d, x) }
+        .Model(text) => { x.model = text.clone(); s.forget(); store(mut d, x) }
+        .EnterKey => { s.field = true; s.key = ""; d.orders.push(.SecretOpen { slot: d_slot(), focus: true }) }
+        .SaveKey => if s.field && s.typed { d.orders.push(.SecretRead { slot: d_slot() }) }
+        .Check => {
+            s.seq += 1
+            s.checking = true
+            s.status = .None
+            let probe = x.provider == "endpoint"
+            let params = if x.url == "" { if probe { "{\"probe\":true}" } else { "{}" } } else if probe { "{\"endpointUrl\":${j(x.url)},\"probe\":true}" } else { "{\"endpointUrl\":${j(x.url)}}" }
+            d.call(.People, "ai.check.${s.seq}", client.Method.AI_PROVIDERS, params)
+        }
+        .Test => {
+            // An endpoint never agreed to still asks once.
+            if x.skip && (x.provider != "endpoint" || x.consented) { s.send_test(mut d); return }
+            ask_review(mut d, "people:ai-test")
+        }
+        // The question stays until the answer is there.
+        .SendTest => if !s.testing { s.send_test(mut d) }
+        .KeepTest => d.shut("people:ai-test")
+    }
+}
+pub fn Ai.secret(mut s: Ai, mut d: frame.Desk, move what: frame.Secret) {
+    match move what {
+        .Changed => s.typed = true
+        .Enter => if s.typed { d.orders.push(.SecretRead { slot: d_slot() }) }
+        .Escape => s.close(mut d)
+        .Text(key) => {
+            s.close(mut d)
+            if key != "" { d.call(.People, "ai.key", client.Method.AI_SET_ENDPOINT_KEY, obj([("key", j(key))])) }
+        }
+    }
+}
+pub fn Ai.chose(mut s: Ai, mut d: frame.Desk, what: str, id: str) {
+    match what {
+        "ai-provider" => { let x = ai_settings(d); x.provider = id.clone(); s.forget(); store(mut d, x) }
+        _ => {}
+    }
+}
+pub fn Ai.answer(mut s: Ai, mut d: frame.Desk, what: str, move result: Result<str, client.CallError>) {
+    let (kind, n) = split_tag(what)
+    if kind == "key" { s.key = if result is .Ok(_) { "saved" } else { "error" }; return }
+    if kind == "test" { s.testing = false; d.shut("people:ai-test") }
+    if n != "${s.seq}" { return }
+    if kind == "check" {
+        s.checking = false
+        let x = ai_settings(d)
+        match read<Vec<Offered>>(d, result) {
+            .Ok(list) => for o in list { if o.provider == x.provider { s.status = .Some(o.clone()) } }
+            .Err(_) => s.status = .Some(Offered { provider: x.provider.clone(), available: false, reason: .Some(d.words.t("ai.settings.checkFailed")) })
+        }
+    } else if kind == "test" {
+        s.testing = false
+        s.ok = result is .Ok(_)
+        match result {
+            .Ok(text) => {
+                s.said = text_of(std.json.Value.parse(text) ?? .Null, "text")
+                let x = ai_settings(d)
+                if x.provider == "endpoint" && !x.consented { x.consented = true; store(mut d, x) }
+            }
+            // A test that may have gone out is not sent again by itself.
+            .Err(e) => s.said = err_text(d, e)
+        }
+    }
+}
+
+/// The daemon's reasons in the user's words; Apple's own is shown as it came.
+fn reason_text(d: frame.Desk, reason: str) -> str {
+    let key = if reason == "E_AI_ENDPOINT_UNREACHABLE" { "ai.settings.status.unreachable" }
+        else if reason == "E_AI_ENDPOINT_NOT_AI" { "ai.settings.status.notAi" }
+        else if reason == "not configured" { "ai.settings.status.notConfigured" }
+        else if reason == "no model downloaded" { "ai.settings.status.noModel" }
+        else { return reason.clone() }
+    d.words.t(key)
+}

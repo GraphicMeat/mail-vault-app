@@ -60,6 +60,8 @@ export const SHELL_DESKTOP_ONLY=[
   // The default mail app is the phone's system setting, and there is no login item: Behavior
   // and Daemon show neither on the phone.
   /^mailto_(default_status|make_default)$/,/^set_autostart$/,
+  // Blood is a second program in the Mac bundle; its switch is hidden where interface_state does not answer.
+  /^interface_(state|choose)$/,
   // The phone updates through its app store; no DMG, no update track.
   /^check_for_updates_now$/,/^set_update_track$/,/^install_pending_update$/,/^check_running_from_dmg$/,
   // Desktop storage: no Maildir (initBasic and keychain.js skip it on the phone; the engine keeps the archive), no backup folder

@@ -1,0 +1,207 @@
+/// screens/find in the states of `screens/find/scenes.mjs`, told what today's made-up daemon told today's app.
+/// Start it in the repo: `checkfind screens/find/today/answers.json /tmp/ours.json [/tmp/folder for pictures] [dark]`
+/// The calls of each state come into a file beside it, `/tmp/ours.json.calls.json`.
+namespace checkfind
+
+@derive(Eq, Show)
+pub enum Say { Find(find.Msg), Any }
+pub struct Page { d: frame.Desk, s: find.State, spot: frame.Spot, w: f32, h: f32, node: str, told: Vec<str> = [] }
+
+fn fill(made: frame.Made, mut p: Page) {
+    for order in move p.d.take() {
+        if order is .Call { tag, method, params, .. } {
+            p.told.push("    {\"via\":\"daemon\",\"method\":${std.json.encode(method.name())},\"params\":$params}")
+            if made.answer(method.name(), params) is .Some(text) { p.s.hear(.Answer { tag: tag.clone(), result: .Ok(text.clone()) }, mut p.d) }
+        }
+    }
+}
+/// A mail of the years today's app had read: `n` in each, so many unread, the newest on that day; 160 of all are in the vault.
+fn rows() -> Vec<frame.Row> {
+    let out: Vec<frame.Row> = []
+    let years: Vec<(str, u64, u64)> = [("2027-01-04T10:00:00Z", 17, 11), ("2026-12-31", 34, 8), ("2025-12-08", 17, 5), ("2024-12-20", 17, 4), ("2023-09-26", 8, 4), ("2022-10-25", 5, 3), ("2021-12-23", 14, 1), ("2020-05-19", 7, 1), ("2018-10-17", 6, 3), ("2017-02-01", 20, 5), ("2016-02-01", 20, 5), ("2015-02-01", 20, 5), ("2014-02-01", 13, 0), ("2013-02-01", 10, 0), ("2012-02-01", 10, 0)]
+    for (date, n, unread) in years {
+        for i in 0..n {
+            let uid = out.len() + 1
+            let day = if date.len() != 10 { if i == 0 { date.clone() } else { "2027-01-02T10:00:00Z" } } else { "${date}T10:00:00Z" }
+            let mail: client.Mail = std.json.decode<client.Mail>("{\"uid\":$uid,\"subject\":\"Proof\",\"date\":\"$day\",\"flags\":[${if i < unread { "" } else { "\"\\\\Seen\"" }}],\"isArchived\":${uid <= 160},\"from\":{\"name\":\"Ann\",\"address\":\"ann@example.com\"}}") catch { _ => continue }
+            out.push(frame.Row { key: frame.Key { account: "a", mailbox: "INBOX", uid }, mail: move mail })
+        }
+    }
+    out
+}
+/// The run's answer: so many emails, as today's made-up daemon told them.
+fn found(mut p: Page, n: u64) {
+    let rows: Vec<str> = []
+    for i in 0..n { rows.push("{\"uid\":${i + 1},\"_accountId\":\"${p.d.accounts[0].id}\",\"_mailbox\":\"INBOX\",\"source\":\"${if i < 12 { "local" } else { "server" }}\",\"subject\":\"Proof\",\"date\":\"2026-03-01T10:00:00Z\"}") }
+    let text = "{\"searchId\":${std.json.encode(p.s.run.id)},\"sequence\":1,\"rows\":[${std.text.join(rows, ",")}],\"localMs\":2,\"localSearched\":225,\"serverMs\":2,\"serverSearched\":298,\"terminal\":\"complete\"}"
+    p.s.hear(.Event { topic: .MailSearchProgress, payload: text }, mut p.d)
+}
+/// The state each key shows.
+fn open(key: str, made: frame.Made, mut p: Page) {
+    p.s.hear(.Fresh, mut p.d)
+    fill(made, mut p)
+    // Today's made-up daemon answers these outside the file.
+    p.s.hear(.Answer { tag: "views", result: .Ok("[{\"id\":\"demo-invoices\",\"name\":\"Invoices\",\"icon\":\"tag\",\"def\":{\"query\":\"invoice\"}},{\"id\":\"demo-travel\",\"name\":\"Travel plans\",\"icon\":\"star\",\"def\":{}}]") }, mut p.d)
+    let tags = "[{\"id\":\"1\",\"name\":\"Finance\",\"color\":\"#62d8ae\"},{\"id\":\"2\",\"name\":\"Clients\",\"color\":\"#83baff\"},{\"id\":\"3\",\"name\":\"Design\",\"color\":\"#c19bff\"},{\"id\":\"4\",\"name\":\"Travel\",\"color\":\"#ffbc77\"},{\"id\":\"5\",\"name\":\"Follow up\",\"color\":\"#ff91a9\"}]"
+    p.s.hear(.Answer { tag: "tags", result: .Ok(tags.clone()) }, mut p.d)
+    p.s.hear(.Answer { tag: "accounts", result: .Ok("{\"accounts\":[]}") }, mut p.d)
+    p.d.set(.Find, "searchHistory", find.jv("[\"proof\"]"))
+    let search = std.text.starts_with(key, "search.")
+    if search {
+        p.s.hear(.Said(.SearchFor { text: "" }), mut p.d)
+        if key == "search.typed.rest" { p.s.on(.Typed("pro"), mut p.d); fill(made, mut p); p.s.hear(.After { tag: "suggest" }, mut p.d); p.s.hear(.After { tag: "live" }, mut p.d) }
+        if key == "search.slash.rest" { p.s.on(.Typed("/"), mut p.d); p.s.places.bar = ui.Rect { x: 272.0, y: 75.0, w: 323.19, h: 46.0 } }
+        if key == "search.calendar.rest" || key == "search.filtered.rest" { p.s.on(.Show(.Filters), mut p.d); p.s.on(.Days(30), mut p.d); p.s.on(.Side(1), mut p.d) }
+        if key == "search.filtered.rest" { p.s.on(.Attached, mut p.d); p.s.on(.RunNow, mut p.d) }
+        if key == "search.results.rest" || key == "search.save.rest" || key == "search.details.rest" { p.s.on(.Typed("proof"), mut p.d); p.s.on(.Enter, mut p.d) }
+        for _again in 0..3u64 { fill(made, mut p) }
+        p.s.hear(.Answer { tag: "tags", result: .Ok(tags.clone()) }, mut p.d)
+        if p.s.run.id != "" {
+            let n: u64 = if key == "search.typed.rest" { 67 } else if key == "search.filtered.rest" { 4 } else { 14 }
+            found(mut p, n)
+        }
+        p.spot = .Search
+        p.w = 419.0
+        p.node = "search"
+        if key == "search.save.rest" { p.s.on(.SaveOpen, mut p.d) }
+        if key == "search.details.rest" { p.s.on(.Details, mut p.d) }
+    }
+    let panel: find.Panel = match key { "search.filters.rest" | "search.calendar.rest" => .Filters, "search.tags.rest" => .Tags, "search.recent.rest" => .Recent, "search.help.rest" => .Help, _ => .None }
+    if !(panel is .None) {
+        if p.s.panel != panel { p.s.on(.Show(panel), mut p.d) }
+        p.spot = .Hud
+        p.w = 1440.0
+        p.h = 900.0
+        p.node = if panel is .Filters { "fields" } else { "find-sheet" }
+    }
+    if key == "search.slash.rest" { p.spot = .Hud; p.w = 1440.0; p.node = "suggestions" }
+    if std.text.starts_with(key, "explorer.") {
+        p.d.set(.Find, "emailListView", find.jv("\"explorer\""))
+        p.d.rows = rows()
+        p.s.regroup(mut p.d)
+        // The one mail today's demo warns of.
+        tell(mut p, "group-marks", "{\"rows\":{${std.json.encode(find.key_text(p.d.rows[0].key))}:{\"_senderAlert\":\"yellow\",\"_linkAlert\":\"red\"}}}")
+        if key == "explorer.options.rest" { p.s.on(.Options, mut p.d) }
+        p.spot = .Explorer
+        p.w = 419.0
+        p.h = 697.5
+        p.d.size.h = 697.5 + 65.0 + 42.0 + if p.d.tabs_shown() { frame.TABS_H } else { 0.0 }
+        p.node = "explorer"
+    }
+    if std.text.starts_with(key, "views.") {
+        p.h = if p.d.mac { 651.0 } else { 649.5 }
+        p.node = "views-root"
+        if key == "views.whole.rest" { p.h += 2292.0 }
+        if key != "views.page.rest" {
+            p.s.on(.EditView("demo-invoices"), mut p.d)
+            p.s.hear(.Answer { tag: "tags", result: .Ok(tags.clone()) }, mut p.d)
+            p.s.hear(.Answer { tag: "fields", result: .Ok("[]") }, mut p.d)
+            if key == "views.whole.rest" { p.s.hear(.After { tag: "preview:${p.s.page.preview.turn}" }, mut p.d); fill(made, mut p) }
+        }
+        p.spot = .Page { id: "views" }
+        p.w = 862.0
+    }
+    if std.text.starts_with(key, "builder.") { build(key, mut p) }
+    let _ = p.d.take()
+}
+/// The builder with the words `scenes.mjs` puts into today's page.
+fn build(key: str, mut p: Page) {
+    let mail = frame.Key { account: p.d.accounts[0].id.clone(), mailbox: "INBOX", uid: 2 }
+    p.d.rows = [frame.Row { key: mail.clone(), mail: std.json.decode<client.Mail>("{\"uid\":2,\"messageId\":\"<m2@example.com>\",\"from\":{\"address\":\"bookings@brine.example.com\"}}") catch { _ => { return } } }]
+    p.s.hear(.Said(.ViewFrom { mail }), mut p.d)
+    let turn = p.s.builder.turn
+    if key == "builder.none.rest" { tell(mut p, "build-words:$turn", "{\"available\":false}") } else {
+        let words: Vec<str> = []
+        for (term, kind, source) in [("PC-2041", "identifier", "body"), ("RW-118", "identifier", "attachment"), ("12 Harbour Lane", "phrase", "body"), ("proof", "word", "body"), ("binding", "word", "body"), ("grayscale", "word", "body"), ("endpapers", "word", "attachment")] { words.push("{\"term\":\"$term\",\"kind\":\"$kind\",\"source\":\"$source\"}") }
+        let all = "{\"available\":true,\"keywords\":[${std.text.join(words, ",")}]}"
+        tell(mut p, "build-words:$turn", all)
+        tell(mut p, "build-files:$turn", all)
+        tell(mut p, "build-mail:$turn", "[{\"uid\":2,\"to\":\"rowan.marsh@post.example.com\"}]")
+    }
+    if key == "builder.ticked.rest" { p.s.on(.BuildWord("proof"), mut p.d); p.s.on(.BuildWord("endpapers"), mut p.d); p.s.on(.BuildSender("brine.example.com"), mut p.d) }
+    if key == "builder.picked.rest" {
+        tell(mut p, "views", "[{\"id\":\"demo-travel\",\"name\":\"Travel plans\",\"def\":{\"query\":\"travel\",\"senders\":[\"brine.example.com\"],\"excludeSenders\":[\"bills@example.com\"]}}]")
+        p.s.on(.BuildWho, mut p.d)
+        tell(mut p, "build-who:${p.s.builder.who_turn}", "{\"available\":true,\"senders\":[{\"address\":\"ann@example.com\",\"name\":\"Ann Reed\",\"count\":12},{\"address\":\"bills@example.com\",\"count\":7},{\"address\":\"me@example.com\",\"name\":\"Me\",\"count\":3,\"own\":true}]}")
+        tell(mut p, "build-save:$turn:added:demo-travel", "{}")
+    }
+    p.spot = .ViewBuilder
+    p.w = 760.0
+    p.h = 900.0
+    p.node = "builder"
+    if key == "builder.card.rest" {
+        p.s.on(.WordOn("binding", true), mut p.d)
+        tell(mut p, "build-about:binding", "{\"available\":true,\"senders\":[{\"address\":\"ann@example.com\",\"name\":\"Ann Reed\",\"count\":6},{\"address\":\"bills@example.com\",\"count\":3}],\"subjects\":[{\"subject\":\"Second proof of the cover\",\"count\":4},{\"subject\":\"Binding samples\",\"count\":2}]}")
+        p.s.builder.card.at = ui.Rect { x: 200.0, y: 200.0, w: 60.0, h: 26.0 }
+        p.spot = .Hud
+        p.w = 1440.0
+        p.node = "word-card"
+    }
+}
+fn tell(mut p: Page, tag: str, text: str) { p.s.hear(.Answer { tag: tag.clone(), result: .Ok(text.clone()) }, mut p.d) }
+
+pub fn draw(p: Page, mut v: ui.View<Say>) {
+    let ground = v.style(ui.Style { bg: looks.paint(if p.spot is .Search || p.spot is .Explorer { p.d.c.list } else if p.node == "word-card" { looks.mix(p.d.c.bg, p.d.c.surface, 60) } else { p.d.c.bg }) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        v.col("at", ui.Box { w: looks.pt(p.w), h: if p.spot is .Explorer || p.node == "views-root" { looks.pt(p.h) } else { .Fill } }) { mut v =>
+            p.s.draw(mut v, p.d, p.spot, |move m: find.Msg| -> Say { .Find(move m) }, |mut _v, _spot| {})
+        }
+    }
+}
+fn on(mut p: Page, move m: Say, move cmds: ui.Cmds<Say>) -> ui.Cmds<Say> {
+    if move m is .Find(inner) { p.s.on(move inner, mut p.d) }
+    cmds
+}
+fn desk(words: words.Words, made: frame.Made, dark: bool, mac: bool) -> frame.Desk {
+    let d = frame.desk(words)
+    d.mac = mac
+    d.system_dark = dark
+    d.follow()
+    d.premium = true
+    d.read_only = false
+    d.size = ui.Size { w: 1440.0, h: 900.0 }
+    d.now = words.When { at: 1799056800, offset: 0 }
+    let settings = std.json.Value.parse(made.answer("settings.get", "{}") ?? "{}") ?? .Null
+    d.take_settings(find.at_key(settings, "values"))
+    for n in 1..6u64 { d.accounts.push(frame.Account { id: "7f7d5d80-4bd3-4f67-9a1a-1d1c0010000$n", email: "a$n@example.com", name: "" }) }
+    d
+}
+
+/// A screen's own nodes lie under its scope, which is no node itself.
+fn node_of(w: ui.Scene<Say>, name: str) -> Option<u64> {
+    if w.slab.shown.find(ui.key("root").child("at").child("find").child(name)) is .Some(n) { return .Some(n) }
+    checker.find(w, name)
+}
+
+fn write(answers: str, to: str, pictures: str, dark: bool, mac: bool) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let made = frame.made(std.sys.Fs.read_text(answers)?)?
+    let words = words.Words.load("packages/words/assets", .En, "en-GB")?
+    let parts: Vec<checker.Part> = []
+    let calls: Vec<str> = []
+    let sh = checker.open("assets", dark)
+    for key in ["search.empty.rest", "search.typed.rest", "search.results.rest", "search.filters.rest", "search.tags.rest", "search.recent.rest", "search.help.rest", "search.save.rest", "search.slash.rest", "search.calendar.rest", "search.filtered.rest", "search.details.rest", "explorer.groups.rest", "explorer.options.rest", "views.page.rest", "views.editor.rest", "views.whole.rest", "builder.none.rest", "builder.words.rest", "builder.ticked.rest", "builder.picked.rest", "builder.card.rest"] {
+        let p = Page { d: desk(words, made, dark, mac), s: find.State {}, spot: .Search, w: 419.0, h: 900.0, node: "search" }
+        open(key, made, mut p)
+        calls.push("  ${std.json.encode(key)}: [\n${std.text.join(p.told, ",\n")}]")
+        let w = ui.Scene.open<Say>(4096, 1440.0, if key == "views.whole.rest" { 3200.0 } else { 900.0 })
+        w.prefer(.Instant)
+        for pass in 0..4u64 {
+            w.now_ns += 400_000_000
+            w.invalidate()
+            p.s.settle(mut w, p.d)
+            if pass == 1 && key != "search.details.rest" && key != "search.filtered.rest" && !p.s.places.field.is_none() && p.spot is .Search { w.eph.focus = p.s.places.field }
+            let _ = w.step_host_with(p, mut sh, draw)
+        }
+        if node_of(w, p.node) is .Some(n) { parts.push(checker.read(mut w, sh, dark, key, n)) }
+        if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
+    }
+    std.sys.write_text(to, checker.lines(parts))?
+    std.sys.write_text("$to.calls.json", checker.call_lines(calls))?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "", std.sys.Env.arg(2) ?? "", (std.sys.Env.arg(3) ?? "") == "dark", std.sys.Env.var("MAC") is .Some(_)) catch { _ => { return 1 } }
+        0
+    }
+}

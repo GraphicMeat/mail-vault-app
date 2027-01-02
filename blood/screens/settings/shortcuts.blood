@@ -1,0 +1,223 @@
+/// Keyboard shortcuts: the table, the keys in use, setting one and the sheet that lists them.
+namespace settings
+
+pub struct Key { pub id: str, pub label: str, pub keys: str, pub group: str }
+
+pub const KEYS: [Key; 23] = [
+    Key { id: "nextEmail", label: "settings.shortcuts.nextEmail", keys: "j", group: "navigation" }
+    Key { id: "prevEmail", label: "settings.shortcuts.previousEmail", keys: "k", group: "navigation" }
+    Key { id: "goToInbox", label: "settings.shortcuts.goInbox", keys: "g i", group: "navigation" }
+    Key { id: "goToSent", label: "settings.shortcuts.goSent", keys: "g s", group: "navigation" }
+    Key { id: "goToDrafts", label: "settings.shortcuts.goDrafts", keys: "g d", group: "navigation" }
+    Key { id: "reply", label: "chat.bubble.reply", keys: "r", group: "actions" }
+    Key { id: "replyAll", label: "settings.shortcuts.replyAll", keys: "a", group: "actions" }
+    Key { id: "forward", label: "settings.shortcuts.forward", keys: "f", group: "actions" }
+    Key { id: "archive", label: "common.archive", keys: "e", group: "actions" }
+    Key { id: "toggleStar", label: "settings.shortcuts.toggleStar", keys: "s", group: "actions" }
+    Key { id: "delete", label: "common.delete", keys: "#", group: "actions" }
+    Key { id: "moveToFolder", label: "rowMenu.moveFolder", keys: "m", group: "actions" }
+    Key { id: "snooze", label: "snooze.action", keys: "b", group: "actions" }
+    Key { id: "compose", label: "sidebar.compose", keys: "c", group: "actions" }
+    Key { id: "undo", label: "settings.shortcuts.undo", keys: "Meta+z", group: "actions" }
+    Key { id: "toggleSelect", label: "settings.shortcuts.selectDeselect", keys: "x", group: "selection" }
+    Key { id: "selectAll", label: "notes.selectAll", keys: "Meta+a", group: "selection" }
+    Key { id: "deselectAll", label: "notes.deselectAll", keys: "Meta+d", group: "selection" }
+    Key { id: "escape", label: "settings.shortcuts.clearSelectionClose", keys: "Escape", group: "selection" }
+    Key { id: "focusSearch", label: "search.search", keys: "/", group: "interface" }
+    Key { id: "showShortcuts", label: "settings.shortcuts.showShortcuts", keys: "?", group: "interface" }
+    Key { id: "openSettings", label: "settings.shortcuts.openSettings", keys: "Meta+,", group: "interface" }
+    Key { id: "togglePrivacyMode", label: "privacy.title", keys: "Meta+P", group: "interface" }
+]
+const GROUPS: [str; 4] = ["navigation", "actions", "selection", "interface"]
+
+/// A shortcut being typed: the action, and the first key of a sequence.
+pub struct Binding { pub action: str, pub first: str = "" }
+
+/// The keys `action` is bound to: the person's, or today's.
+pub fn keys_of(d: frame.Desk, action: str) -> str { d.keys_of(action) }
+fn usual_keys(action: str) -> str {
+    for i in 0..KEYS.len() { if KEYS[i].id == action { return KEYS[i].keys.clone() } }
+    ""
+}
+/// Another action already on `keys`, or "".
+pub fn bound_to(d: frame.Desk, keys: str, but: str) -> str {
+    for i in 0..KEYS.len() { if KEYS[i].id != but && keys_of(d, KEYS[i].id) == keys { return KEYS[i].id.clone() } }
+    ""
+}
+/// Mac symbols, or the names other keyboards have on them.
+fn key_name(part: str, mac: bool) -> str {
+    match part {
+        "Meta" => if mac { "⌘" } else { "Ctrl" }
+        "Ctrl" => if mac { "⌃" } else { "Ctrl" }
+        "Alt" => if mac { "⌥" } else { "Alt" }
+        "Shift" => if mac { "⇧" } else { "Shift" }
+        _ => part.clone()
+    }
+}
+/// The keys one by one, as the sheet shows them. A capital after a modifier was typed with Shift.
+pub fn key_parts(keys: str, mac: bool = std.os.macos()) -> Vec<str> {
+    if keys == "" { return [] }
+    if keys == "Escape" { return ["Esc"] }
+    if keys.len() > 1 && keys.contains("+") {
+        let parts = std.text.split(keys, "+")
+        let out: Vec<str> = []
+        for i in 0..parts.len() {
+            if i > 0 && i == parts.len() - 1 && parts[i].len() == 1 && parts[i] != parts[i].lower() { out.push(key_name("Shift", mac)) }
+            out.push(key_name(parts[i], mac))
+        }
+        return out
+    }
+    if keys.len() > 1 && keys.contains(" ") { return std.text.split(keys, " ") }
+    [keys.clone()]
+}
+/// How keys read on their button: `Meta+a` as ⌘A or Ctrl+a, `g i` as "g then i".
+pub fn shown_keys(d: frame.Desk, keys: str, mac: bool = std.os.macos()) -> str {
+    let parts = key_parts(keys, mac)
+    if parts.is_empty() { return "-" }
+    if parts.len() == 2 && keys.contains(" ") { return d.words.tv("settings.shortcuts.sequence", [("first", .Text(parts[0].clone())), ("second", .Text(parts[1].clone()))]) }
+    let out = ""
+    for i in 0..parts.len() { out = if i == 0 || mac { "$out${parts[i]}" } else { "$out+${parts[i]}" } }
+    out
+}
+
+/// A key was pressed while a shortcut is being set, named as today names it. A letter waits half a second for a second one.
+fn State.key_typed(mut s: State, key: str, mut d: frame.Desk) {
+    let .Some(b) = s.binding else { return }
+    let (action, first): (str, str) = (b.action.clone(), b.first.clone())
+    if first == "" && key == "Escape" { s.binding = .None; return }
+    if first != "" {
+        // The second key counts without what is held with it.
+        let parts = std.text.split(key, "+")
+        let last = if key.len() == 1 { key.clone() } else { parts[parts.len() - 1].clone() }
+        s.save_keys(action, "$first $last", mut d)
+        return
+    }
+    if key.len() > 1 { s.save_keys(action, key, mut d); return }
+    s.binding = .Some(Binding { action, first: key.clone() })
+    d.after(.Settings, "rebind", 500)
+}
+fn State.rebind_done(mut s: State, mut d: frame.Desk) {
+    let (action, first): (str, str) = if s.binding is .Some(b) { (b.action.clone(), b.first.clone()) } else { ("", "") }
+    if first != "" { s.save_keys(action, first, mut d) }
+}
+fn State.save_keys(mut s: State, action: str, keys: str, mut d: frame.Desk) {
+    s.binding = .None
+    d.set(.Settings, "keyboardShortcuts", with(d.pref("keyboardShortcuts"), action, jtext(keys)))
+}
+fn State.shortcut_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if id.starts_with("key.") { s.key_typed(id[4..].clone(), mut d); return true }
+    if id.starts_with("bind.") {
+        let action: str = id[5..].clone()
+        let same = if s.binding is .Some(b) { b.action == action } else { false }
+        s.binding = if same { .None } else { .Some(Binding { action }) }
+        return true
+    }
+    if id.starts_with("unbind.") {
+        d.set(.Settings, "keyboardShortcuts", with(d.pref("keyboardShortcuts"), id[7..].clone(), jtext(usual_keys(id[7..]))))
+        return true
+    }
+    if id == "shortcuts.close" { d.shut(SHORTCUTS); return true }
+    if id == "shortcuts.reset" { let all = json("{}"); for i in 0..KEYS.len() { all = with(all, KEYS[i].id, jtext(KEYS[i].keys)) }; write(mut d, "keyboardShortcuts", all); s.binding = .None; return true }
+    false
+}
+
+/// Every key the focused button takes while it waits for one.
+fn take_keys<M: std.Clone + std.Storable>(mut v: ui.View<M>, send: |move Msg| -> M) {
+    // Off a Mac Blood reports the Ctrl key as `cmd`, and the Super key as `ctrl`.
+    let (main, other) = if std.os.macos() { ("Meta+", "Ctrl+") } else { ("Ctrl+", "Meta+") }
+    for (mods, before) in [(ui.Mods {}, ""), (ui.Mods { cmd: true }, main.clone()), (ui.Mods { ctrl: true }, other), (ui.Mods { opt: true }, "Alt+"), (ui.Mods { cmd: true, opt: true }, "${main}Alt+")] {
+        for shift in [false, true] {
+            let held = ui.Mods { shift, ..mods }
+            for code in 33..127u32 {
+                let letter = code >= 97 && code <= 122
+                let named = std.text.from_scalar(if letter && shift { code - 32 } else { code })
+                v.on_key(.Char { ch: code }, held, send(.Press { id: "key.$before$named" }))
+            }
+            let all = if shift { "${before}Shift+" } else { before.clone() }
+            for (key, name) in [(ui.KeyIn.Escape, "Escape"), (ui.KeyIn.Enter, "Enter"), (ui.KeyIn.Tab, "Tab"), (ui.KeyIn.Space, " "), (ui.KeyIn.Backspace, "Backspace"), (ui.KeyIn.Insert, "Insert"), (ui.KeyIn.Delete, "Delete"), (ui.KeyIn.Home, "Home"), (ui.KeyIn.End, "End"), (ui.KeyIn.PageUp, "PageUp"), (ui.KeyIn.PageDown, "PageDown"), (ui.KeyIn.Left, "ArrowLeft"), (ui.KeyIn.Right, "ArrowRight"), (ui.KeyIn.Up, "ArrowUp"), (ui.KeyIn.Down, "ArrowDown")] {
+                v.on_key(key, held, send(.Press { id: if name == " " { "key.$before " } else { "key.$all$name" } }))
+            }
+            for n in 1..13u8 { v.on_key(.F { n }, held, send(.Press { id: "key.${all}F$n" })) }
+        }
+    }
+}
+
+fn label_of_key(d: frame.Desk, action: str) -> str {
+    for i in 0..KEYS.len() { if KEYS[i].id == action { return t(d, KEYS[i].label) } }
+    ""
+}
+fn State.key_row(s: State, d: frame.Desk, k: Key) -> Bit {
+    let c = d.c
+    let keys = keys_of(d, k.id)
+    let changed = keys != k.keys
+    let (waits, first): (bool, str) = if s.binding is .Some(b) { (b.action == k.id, b.first.clone()) } else { (false, "") }
+    let name = t(d, k.label)
+    let text = if waits && first != "" { d.words.tv("settings.shortcuts.u2026", [("rebindFirstKey", .Text(first))]) } else if waits { t(d, "settings.shortcuts.pressKeyU2026") } else { shown_keys(d, keys, d.mac) }
+    let (ground, edge, ink) = if waits { (looks.mix(c.bg, c.accent, 10), c.accent, c.accent) } else if changed { (looks.mix(c.bg, c.accent, 5), looks.mix(c.bg, c.accent, 50), c.ink) } else { (looks.mix(c.bg, c.line, 30), c.line, c.muted) }
+    let end: Vec<Bit> = []
+    let other = if changed { bound_to(d, keys, k.id) } else { "" }
+    if other != "" { end.push(row_of(Lay { w: .Hug, name: d.words.tv("settings.shortcuts.alsoBound", [("action", .Text(label_of_key(d, other)))]) }, [hug(t(d, "settings.shortcuts.duplicate"), 12.0, 16.0, looks.REGULAR, c.warning)])) }
+    end.push(row_of(Lay { w: .Hug, min_w: 72.0, h: 28.0, pad: sides(0.0, 8.0), radius: 6.0, align: .Center, justify: .Center, bg: .Some(ground), edge: .Some(edge), press: "bind.${k.id}", name: "$name: $text", takes_keys: waits }, [hug(text, 12.0, 16.0, looks.MONO, ink)]))
+    if changed && !waits { end.push(row_of(Lay { w: .Hug, pad: same(4.0), radius: 4.0, press: "unbind.${k.id}", name: "${t(d, "common.resetToDefault")}: $name" }, [sign(looks.ICON_ROTATE_CCW, 13.0, c.muted)])) }
+    row_of(Lay { pad: sides(8.0, 12.0), align: .Center }, [one_of(name, 14.0, 20.0, looks.REGULAR, c.ink), row_of(Lay { w: .Hug, gap: 8.0, align: .Center }, end)])
+}
+fn State.shortcuts_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let of: Vec<Bit> = []
+    if read_bool(d, "keyboardShortcutsEnabled", true) {
+        of.push(gap(24.0))
+        for g in 0..GROUPS.len() {
+            if g > 0 { of.push(gap(20.0)) }
+            of.push(Bit.Spaced { text: t(d, "settings.shortcuts.${GROUPS[g]}").upper(), size: 12.0, line: 16.0, rgb: c.ink, by: 0.05 })
+            of.push(gap(8.0))
+            let rows: Vec<Bit> = []
+            for i in 0..KEYS.len() {
+                if KEYS[i].group != GROUPS[g] { continue }
+                if rows.len() > 0 { rows.push(Bit.Rule { rgb: c.line }) }
+                rows.push(s.key_row(d, KEYS[i]))
+            }
+            of.push(col_of(Lay { radius: 8.0, clip: true, bg: .Some(c.bg), edge: .Some(c.line) }, rows))
+        }
+        of.push(gap(20.0))
+        of.push(Bit.Rule { rgb: c.line })
+        of.push(gap(8.0))
+        of.push(row_of(Lay {}, [row_of(Lay { w: .Hug, gap: 8.0, pad: sides(8.0, 16.0), radius: 8.0, align: .Center, hover: .Some(c.line), press: "shortcuts.reset", name: t(d, "settings.shortcuts.resetAllDefaults") }, [sign(looks.ICON_ROTATE_CCW, 14.0, c.muted), hug(t(d, "settings.shortcuts.resetAllDefaults"), 14.0, 20.0, looks.REGULAR, c.muted)])]))
+    }
+    let enable = formed(toggle(d, "settings.shortcuts.enableKeyboardShortcuts", "settings.shortcuts.useKeyboardShortcutsNavigatePerform", "keyboardShortcutsEnabled", true), .Big)
+    Page { cards: [Card { title: t(d, "settings.shortcuts.keyboardShortcuts"), icon: looks.ICON_KEYBOARD.clone(), intro: t(d, "settings.shortcuts.customizeKeyboardShortcutsClickBinding"), also: "shortcuts.keyboardShortcuts", more: of, below: 16.0, ..card("shortcuts", [enable]) }] }
+}
+
+fn badge(d: frame.Desk, key: str) -> Bit {
+    let c = d.c
+    row_of(Lay { w: .Hug, min_w: 24.0, h: 24.0, pad: sides(0.0, 6.0), radius: 6.0, align: .Center, justify: .Center, bg: .Some(looks.mix(c.bg, c.line, 50)), edge: .Some(c.line) }, [hug(key, 12.0, 16.0, looks.MONO, c.ink)])
+}
+/// Inside the edge of the sheet: its rows are of one height in every language.
+const SHEET_W: f32 = 510.0
+const SHEET_H: f32 = 710.0
+/// The sheet of the shortcuts: a ruled head, two columns of groups, and how it is opened.
+// shortcut: the dialogs of `layers` have no ruled head, so the sheet draws its own over their padding.
+fn sheet_bits(d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let of: Vec<Bit> = []
+    let (wide, step): (f32, u64) = (219.0, 2)
+    for from in 0..(GROUPS.len() + step - 1) / step {
+        let line: Vec<Bit> = []
+        for g in from * step..std.num.min(from * step + step, GROUPS.len()) {
+            let rows: Vec<Bit> = [Bit.Spaced { text: t(d, "settings.shortcuts.${GROUPS[g]}").upper(), size: 12.0, line: 16.0, rgb: c.ink, by: 0.05 }, gap(8.0)]
+            for i in 0..KEYS.len() {
+                let k = KEYS[i]
+                if k.group != GROUPS[g] { continue }
+                let keys: Vec<Bit> = []
+                for one in key_parts(keys_of(d, k.id), d.mac) { keys.push(badge(d, one)) }
+                rows.push(row_of(Lay { pad: sides(6.0, 0.0), align: .Center }, [one_of(t(d, k.label), 14.0, 20.0, looks.REGULAR, c.muted), row_of(Lay { w: .Hug, gap: 4.0, align: .Center }, keys)]))
+            }
+            line.push(col_of(Lay { w: .Pt { n: wide } }, rows))
+        }
+        if from > 0 { of.push(gap(16.0)) }
+        of.push(row_of(Lay { gap: 32.0 }, line))
+    }
+    let name = t(d, "shortcuts.keyboardShortcuts")
+    let head = row_of(Lay { h: 60.0, gap: 8.0, align: .Center, pad: Around { top: 0.0, right: 16.0, bottom: 0.0, left: 20.0 } }, [sign(looks.ICON_KEYBOARD, 20.0, c.accent), one_of(name, 18.0, 28.0, looks.SEMIBOLD, c.ink), Bit.Tap { id: "shortcuts.close", icon: looks.ICON_X.clone(), name: t(d, "common.close"), spot: .Md, off: false }])
+    let foot = row_of(Lay { h: 48.0, gap: 2.4, align: .Center, justify: .Center }, [hug(t(d, "shortcuts.press"), 12.0, 16.0, looks.REGULAR, c.muted), badge(d, "?"), hug(t(d, "shortcuts.togglePanel"), 12.0, 16.0, looks.REGULAR, c.muted)])
+    [head, Bit.Rule { rgb: c.line }, col_of(Lay { pad: sides(16.0, 20.0) }, of), Bit.Rule { rgb: c.line }, foot]
+}

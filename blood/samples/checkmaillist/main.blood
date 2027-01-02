@@ -1,0 +1,193 @@
+/// Start it in the repo: `checkmaillist <today.json> <ours.json> <calls.json> light|dark [folder for pictures]`
+namespace checkmaillist
+
+pub struct Page { d: frame.Desk, s: maillist.State = maillist.State {}, side: sidebar.State = sidebar.State {}, calls: Vec<str> = [], known: Known }
+struct Late { h: frame.Heard }
+@derive(Eq)
+pub enum Msg { List(maillist.Msg), Side(sidebar.Msg) }
+
+const A: str = "checker/data/answers.json"
+const B: str = "screens/maillist/today/answers.json"
+/// The moment `checker/lib/browser.mjs` starts today's page at.
+const NOW: i64 = 1_799_056_800
+
+fn start(dark: bool, mac: bool, move known: Known) -> Page needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, words.LoadError } {
+    let d = frame.desk(words.Words.load("packages/words/assets", .En, "en-GB")?)
+    d.size = ui.Size { w: 1440.0, h: 900.0 }
+    d.mac = mac
+    d.now = words.When { at: NOW, offset: 0 }
+    d.connected = true
+    d.read_only = false
+    d.look = looks.Choice { mode: if dark { .Dark } else { .Light } }
+    d.follow()
+    Page { d, known: move known }
+}
+
+/// What the sidebar and the program put on the desk.
+fn Page.fill(mut p: Page, m: frame.Made) fails { std.json.Bad } {
+    p.d.take_settings(std.json.decode<client.Settings>(m.answer("settings.get", "{}") ?? "{}")?.values)
+    for x in std.json.decode<client.Accounts>(m.answer("accounts.list", "{}") ?? "{}")?.accounts { p.d.accounts.push(frame.Account { email: x.email.clone() ?? "", name: x.name.clone() ?? "", id: x.id.clone() }) }
+    for a in p.d.accounts {
+        let text = std.json.Value.parse(m.answer("load_mailbox_cache", "{\"accountId\":\"${a.id}\"}") ?? "{}")?
+        let listed = std.json.decode<client.Folders>(text.as_str() ?? "[]")?
+        let _ = p.d.folders.insert(a.id.clone(), move listed.mailboxes)
+    }
+    p.d.views = std.json.decode<Vec<client.SavedView>>(m.answer("views.list", "{}") ?? "[]")?
+}
+/// Tags and warnings are asked for other batches than today's, so they are looked up mail by mail.
+struct Known { tags: std.Map<str, str>, warned: std.Map<str, str> }
+fn known(files: [str]) -> Known fails { std.json.Bad, std.Malformed } {
+    let k = Known { tags: std.Map.new<str, str>(), warned: std.Map.new<str, str>() }
+    for text in files {
+        let all = std.json.Value.parse(text)?
+        for i in 0..all.len() {
+            let one = all.at(i) ?? .Null
+            let method = (one.get("method") ?? .Null).as_str() ?? ""
+            let (asked, told) = (one.get("params") ?? .Null, one.get("result") ?? .Null)
+            if method == "tags.for_messages" {
+                let (items, tags) = (asked.get("items") ?? .Null, told.get("tags") ?? .Null)
+                for n in 0..items.len() { let _ = k.tags.insert(((items.at(n) ?? .Null).get("messageId") ?? .Null).as_str() ?? "", (tags.at(n) ?? .Null).encode()) }
+            }
+            if method == "body.verdicts" {
+                let (items, rows) = (asked.get("rows") ?? .Null, told.get("rows") ?? .Null)
+                for n in 0..items.len() {
+                    let item = items.at(n) ?? .Null
+                    let row = rows.get((item.get("id") ?? .Null).as_str() ?? "") ?? .Null
+                    if row != .Null { let _ = k.warned.insert((item.get("key") ?? .Null).as_str() ?? "", row.encode()) }
+                }
+            }
+        }
+    }
+    k
+}
+fn Known.say(k: Known, mut d: frame.Desk, mut s: maillist.State) {
+    let kept: Vec<frame.Order> = []
+    let mine: Vec<(str, str)> = []
+    let all = d.take()
+    for o in move all {
+        match move o {
+            .Call { who, tag, method, params } => {
+                let p = std.json.Value.parse(params) ?? .Null
+                let out: Vec<str> = []
+                if method.name() == "tags.for_messages" {
+                    let items = p.get("items") ?? .Null
+                    for n in 0..items.len() { out.push(k.tags.get_cloned_str(((items.at(n) ?? .Null).get("messageId") ?? .Null).as_str() ?? "") ?? "[]") }
+                    mine.push((tag, "{\"tags\":[${std.text.join(out, ",")}]}"))
+                } else if method.name() == "body.verdicts" {
+                    let items = p.get("rows") ?? .Null
+                    for n in 0..items.len() {
+                        let item = items.at(n) ?? .Null
+                        if k.warned.get_cloned_str((item.get("key") ?? .Null).as_str() ?? "") is .Some(row) { out.push("${(item.get("id") ?? .Null).encode()}:$row") }
+                    }
+                    mine.push((tag, "{\"rows\":{${std.text.join(out, ",")}}}"))
+                } else { kept.push(.Call { who, tag, method, params }) }
+            }
+            other => kept.push(move other)
+        }
+    }
+    d.orders = move kept
+    for (tag, text) in mine { s.hear(.Answer { tag: tag.clone(), result: .Ok(text.clone()) }, mut d) }
+}
+fn Page.serve(mut p: Page, m: frame.Made) {
+    for _ in 0..12 {
+        p.known.say(mut p.d, mut p.s)
+        // Heard one batch at a time: what follows may ask for tags again.
+        let late: Vec<Late> = []
+        let calls = m.serve(mut p.d, |_who, move h, mut _d| late.push(Late { h: move h }))
+        for c in calls { p.calls.push(c.clone()) }
+        if late.is_empty() { break }
+        for l in move late { p.s.hear(move l.h, mut p.d) }
+    }
+}
+fn Page.does(mut p: Page, m: frame.Made, move msg: maillist.Msg) { p.s.on(move msg, mut p.d); p.serve(m) }
+
+fn set(mut p: Page, k: str, v: str) { let _ = p.d.prefs.insert("mailvault-settings/$k", std.json.Value.parse(v) ?? .Null) }
+/// Brings the page into the state a scene is about.
+fn Page.reach(mut p: Page, m: frame.Made, key: str) {
+    match key {
+        "list.preview0.rest" => set(mut p, "listPreviewLines", "0"), "list.preview1.rest" => set(mut p, "listPreviewLines", "1")
+        "list.dense.rest" => set(mut p, "listDensity", "\"compact\""), "list.flat.rest" => set(mut p, "threadMode", "\"flat\"")
+        "list.sender.rest" | "list.sender.open" => set(mut p, "emailListGrouping", "\"sender\""), "list.timeline.rest" => set(mut p, "listTimelineVisible", "true")
+        "list.bar.rest" => set(mut p, "accountRowMarks", "{\"tint\":false,\"bar\":true,\"sidebar\":false}")
+        _ => ()
+    }
+    p.s.hear(.Fresh, mut p.d)
+    p.serve(m)
+    // Today's page was open already: what is asked as a place opens isn't of any scene. `book_tests` has it.
+    p.calls = []
+    match key {
+        "list.all.open" => { p.does(m, .Press { line: 0 }); p.s.hear(.Said(.Do { deed: .Read { on: true }, mails: [p.d.mail.clone() ?? p.d.rows[0].key.clone()] }), mut p.d); p.serve(m) }
+        "list.select.none" => p.does(m, .Select)
+        "list.select.two" | "bar.two.rest" => { p.does(m, .Select); p.does(m, .Press { line: 1 }); p.does(m, .Press { line: 2 }) }
+        "sheet.recent.rest" => { p.does(m, .Select); p.does(m, .Draft(.Page { name: "date" })); p.does(m, .ByDate(.Mode(.Recent))) }
+        "sheet.storage.rest" => p.does(m, .Storage)
+        "sheet.location.rest" | "sheet.view.rest" | "sheet.hide.rest" => { p.does(m, .Filters); p.does(m, .Draft(.Page { name: key[6..key.len() - 5].clone() })) }
+        "list.empty.rest" => { p.does(m, .Filters); p.does(m, .Draft(.Unread)); p.does(m, .Draft(.Starred)); p.does(m, .Draft(.Files)); p.does(m, .Draft(.Apply)) }
+        "list.swipe.rest" => p.does(m, .Wheel { dy: 0.0, dx: 40.0, high: 0.0, wide: 420.0, at: 250.0 })
+        "sheet.date.rest" => { p.does(m, .Select); p.does(m, .Draft(.Page { name: "date" })) }
+        "list.all.menu" | "wheel.row.rest" => p.does(m, .Menu { line: 2, x: 209.5, y: 373.0 })
+        "sheet.filters.rest" | "list.all.filters" => p.does(m, .Filters)
+        "list.unread.rest" => { p.does(m, .Filters); p.does(m, .Draft(.Unread)); p.does(m, .Draft(.Apply)) }
+        "list.sender.open" => p.does(m, .Press { line: 0 })
+        _ => ()
+    }
+}
+
+fn draw(p: Page, mut v: ui.View<Msg>) {
+    let ground = v.style(ui.Style { bg: looks.paint(p.d.c.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        v.stack("list", ui.Box { w: looks.pt(420.0), h: .Fill }) { mut v => p.s.draw(mut v, p.d, .Main, |move m| .List(move m), |mut v, s| { if s is .Tabs { .. } { p.side.draw(mut v, p.d, s, |move m| .Side(move m), |mut _v, _s| {}) } }) }
+        if p.s.fills(p.d, .Hud) { p.s.draw(mut v, p.d, .Hud, |move m| .List(move m), |mut _v, _s| {}) }
+        if !p.s.ticked.is_empty() { v.col("over", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v => v.row("bar-slot", ui.Box { w: looks.pt(1392.0), h: .Hug, justify: .Center }) { mut v => p.s.draw(mut v, p.d, .Toast { key: "list:selection" }, |move m| .List(move m), |mut _v, _s| {}) } } }
+    }
+}
+fn on(mut p: Page, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { if move m is .List(x) { p.s.on(move x, mut p.d) }; cmds }
+
+fn node_of(key: str) -> str { if key.starts_with("list.") { "window.list.rest" } else if key == "bar.two.rest" { "bar-slot" } else if key == "wheel.row.rest" { "wheel" } else { "page" } }
+
+/// The faces with figures of one width go by the names of the faces they are made from: the checker knows only those.
+fn plain_faces(move p: checker.Part) -> checker.Part {
+    for x in mut p.draws { x.face = match x.face { looks.REGULAR_TAB => looks.REGULAR, looks.MEDIUM_TAB => looks.MEDIUM, looks.SEMIBOLD_TAB => looks.SEMIBOLD, looks.BOLD_TAB => looks.BOLD, looks.TITLE_TAB => looks.TITLE, other => other } }
+    p
+}
+
+fn write(today: str, to: str, calls: str, dark: bool, pictures: str, mac: bool)
+    needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let want = std.json.Value.parse(std.sys.Fs.read_text(today)?)?
+    let .Object { keys, .. } = want else { return }
+    let m = frame.made(std.sys.Fs.read_text(B)?)?
+    m.more(std.sys.Fs.read_text(A)?)?
+    let parts: Vec<checker.Part> = []
+    let asked: Vec<str> = []
+    let sh = checker.open("assets", dark)
+    for i in 0..keys.len() {
+        let key = keys.get(i).clone()
+        let p = start(dark, mac, known([std.sys.Fs.read_text(A)?, std.sys.Fs.read_text(B)?])?)?
+        p.fill(m)?
+        p.reach(m, key)
+        let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+        w.prefer(.Instant)
+        for pass in 0..4u64 {
+            w.now_ns += 400_000_000
+            p.s.settle(mut w, p.d)
+            w.invalidate()
+            let _ = w.step_host_with(p, mut sh, draw)
+            let at: f32 = match key { "list.all.hover" | "list.select.two" => 417.0, "list.all.open" => 165.0, "list.swipe.rest" => 373.0, _ => 0.0 }
+            if pass == 1 && at > 0.0 { w.input_with(mut p, .Move { x: 200.0, y: at }, draw, on) }
+        }
+        if checker.find(w, node_of(key)) is .Some(n) { parts.push(plain_faces(checker.read(mut w, sh, dark, key, n))) }
+        if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
+        // Its calls are those of "list.all.menu", as today reads both in one scene.
+        if key != "wheel.row.rest" { asked.push("${std.json.encode(key)}:[${std.text.join([call_text(c) for c in p.calls], ",")}]") }
+    }
+    std.sys.write_text(to, checker.lines(parts))?
+    std.sys.write_text(calls, "{\n${std.text.join(asked, ",\n")}\n}\n")?
+}
+fn call_text(line: str) -> str { let at = std.text.find(line, " ") ?? 0; "{\"method\":${std.json.encode(line[0..at].clone())},\"params\":${line[at + 1..line.len()]}}" }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "", std.sys.Env.arg(2) ?? "", (std.sys.Env.arg(3) ?? "") == "dark", std.sys.Env.arg(4) ?? "", std.sys.Env.var("MAC") is .Some(_)) catch { _ => { std.sys.Stdio.eprintln("a file can't be read: start it in the repo"); return 1 } }
+        0
+    }
+}

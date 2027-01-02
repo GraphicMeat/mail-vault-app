@@ -1,0 +1,49 @@
+namespace people
+
+fn secrets(d: frame.Desk) -> u64 {
+    let n = 0u64
+    for o in d.orders { if o is .SecretOpen { .. } { n += 1 } else if o is .SecretRead { .. } { n += 10 } else if o is .SecretClose { .. } { n += 100 } }
+    n
+}
+
+test "a loopback address stays on this computer" {
+    assert on_device("http://localhost:11434/v1") && on_device("https://127.0.0.1/v1") && on_device("http://[::1]:80")
+    assert !on_device("https://api.example.com/v1") && !on_device("localhost") && !on_device("http://127.example.com")
+    assert authority("https://user@api.example.com:8443/v1") == "api.example.com:8443"
+}
+test "the key goes from the system's field to the daemon and nowhere else" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Ai(.EnterKey), mut d)
+        assert secrets(d) == 1
+        d.orders = []
+        s.hear(.Secret { slot: 900, what: .Changed }, mut d)
+        s.on(.Ai(.SaveKey), mut d)
+        assert secrets(d) == 10
+        d.orders = []
+        s.hear(.Secret { slot: 900, what: .Text("sk-made-up") }, mut d)
+        assert secrets(d) == 100
+        let tag = tag_of(d, client.Method.AI_SET_ENDPOINT_KEY)
+        let asked = calls(mut d)
+        assert asked.len() == 1 && times(asked, "ai.set_endpoint_key") == 1
+        failed(mut s, mut d, tag, .Lost)
+        assert s.ai.key == "error" && calls(mut d).len() == 0 && !s.ai.field
+    }
+}
+test "a test message is agreed to first and never sent again" {
+    provide { std.sys.Host } {
+        for k in 0..3 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.on(.Ai(.Test), mut d)
+            assert times(calls(mut d), "ai.generate") == 0
+            s.on(.Ai(.SendTest), mut d)
+            s.on(.Ai(.SendTest), mut d)
+            let tag = tag_of(d, client.Method.AI_GENERATE)
+            assert times(calls(mut d), "ai.generate") == 1
+            failed(mut s, mut d, tag, dropped(k))
+            assert times(calls(mut d), "ai.generate") == 0 && s.ai.said != "" && !s.ai.ok && !s.ai.testing
+        }
+    }
+}

@@ -1,0 +1,49 @@
+/// What Premium holds (src/data/premiumFeatures.js) and where each is set.
+namespace start
+
+pub struct Feature {
+    /// The website's anchor.
+    pub id: str
+    pub icon: str
+    pub title: str
+    pub blurb: str
+    /// The settings page and section, "" for one without.
+    pub tab: str = ""
+    pub section: str = ""
+}
+fn premium(icon: str, id: str, tab: str = "", section: str = "") -> Feature {
+    Feature { id: slug(id), icon: icon.clone(), title: "premium.$id.title", blurb: "premium.$id.blurb", tab: tab.clone(), section: section.clone() }
+}
+/// "backupHealth" is "backup-health" there.
+fn slug(id: str) -> str {
+    let out = ""
+    for i in 0..id.len() { let b = id.byte(i); if b >= 65 && b <= 90 { out = "$out-"; out.push_byte(b + 32) } else { out.push_byte(b) } }
+    out
+}
+pub fn features() -> Vec<Feature> {
+    [
+        premium(looks.ICON_CALENDAR_CLOCK, "backupSchedule", "backup", "schedule")
+        premium(looks.ICON_SHIELD_CHECK, "backupHealth", "backup", "config")
+        premium(looks.ICON_DATABASE_BACKUP, "externalBackup", "backup", "config")
+        premium(looks.ICON_SCROLL_TEXT, "recordsArchive", "backup", "config")
+        premium(looks.ICON_SPARKLES, "cleanup", "cleanup")
+        premium(looks.ICON_CLOCK, "timeCapsule", "time-capsule")
+        premium(looks.ICON_EYE_OFF, "trackerBlocking", "tracking")
+        premium(looks.ICON_SHIELD, "privacyMode")
+        premium(looks.ICON_TRASH_2, "autoCleanup", "storage")
+        premium(looks.ICON_ARCHIVE, "archiveDelete", "backup", "abd")
+        premium(looks.ICON_ARROW_LEFT_RIGHT, "migration", "migration")
+        premium(looks.ICON_FOLDER_INPUT, "mailImport", "backup", "restore")
+        premium(looks.ICON_SERVER, "serverChange", "accounts")
+        premium(looks.ICON_IMAGE, "exportImage")
+        premium(looks.ICON_TIMER, "focusSession")
+        premium(looks.ICON_ALARM_CLOCK, "scheduledSend")
+        premium(looks.ICON_BELL, "followUpReminder")
+        premium(looks.ICON_PAPERCLIP, "attachmentReminder", "mail-preferences", "behavior")
+        premium(looks.ICON_MONITOR, "devices")
+        premium(looks.ICON_FILE_SEARCH, "attachmentSearch", "storage")
+        premium(looks.ICON_GAUGE, "fastMultiFolderSearch", "storage")
+        Feature { id: "hoarder", icon: looks.ICON_HARD_DRIVE, title: "settings.storage.modeHoarder", blurb: "settings.storage.hoarderInApp", tab: "storage" }
+        premium(looks.ICON_USB, "portable", "portable")
+    ]
+}

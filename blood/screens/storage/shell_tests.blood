@@ -1,0 +1,94 @@
+/// Without the app's own shell: what the daemon can do alone goes to it, and nothing is deleted or moved.
+namespace storage
+
+test "without a shell the system opens a folder, and why it didn't is said" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.store.vault = parse("{\"status\":\"default\",\"displayPath\":\"/v\"}")
+        d.orders = []
+        s.on(.Place(.Show), mut d)
+        s.on(.Place(.ShowDrive), mut d)
+        let shown: Vec<str> = []
+        for o in d.take() { if o is .OpenFile { tag, path, with, .. } { shown.push("$tag $path$with") } }
+        assert shown == ["place.show /v", "place.showdrive /v/Maildir"] && s.take_shell().is_empty()
+        s.hear(.System { tag: "place.show", what: .Done { ok: true, why: "" } }, mut d)
+        assert s.place.error == ""
+        s.hear(.System { tag: "place.showdrive", what: .Done { ok: false, why: "No such folder" } }, mut d)
+        assert s.place.error == "" && s.place.open_error != ""
+        // MailVault's own folder ends in `.app`, and a Mac would try to start it.
+        s.store.vault = parse("{\"status\":\"default\",\"displayPath\":\"/made-up/com.mailvault.app\"}")
+        s.on(.Place(.Show), mut d)
+        let revealed = false
+        for o in d.take() { if o is .Reveal { path } { revealed = path == "/made-up/com.mailvault.app" } }
+        assert revealed
+    }
+}
+test "without a shell the backup is compared with the server and the vault, and the folder is said to be away" {
+    provide { std.sys.Host } {
+        for (drive, how) in [("null", "not_configured"), ("{\"displayPath\":\"/drive\",\"status\":\"ready\"}", "needs_reauth")] {
+            let d = desk_for_test()?
+            d.prefs.insert("mailvault-settings/externalBackupLocation", parse(drive))
+            let s = State {}
+            s.ask_shell(mut d, "sched.compared", "backup_status", "{\"accountId\":\"a1\",\"accountJson\":\"{}\",\"backupPath\":null}")
+            let all = sent(d, client.Method.BACKUP_STATUS)
+            assert all.len() == 1
+            let p = parse(all[0])
+            assert text_of(p, "accountId") == "a1" && text_of(p, "accountJson") == "{}" && text_of(p, "externalStatus") == how && at(p, "mirrorRoot").is_null() && !has(p, "backupPath")
+        }
+    }
+}
+test "without a shell the records are asked of the daemon, which says that their folder is away" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.read_records("a1", mut d)
+        let all = sent(d, client.Method.BACKUP_RECORDS_GET)
+        assert all.len() == 1 && text_of(parse(all[0]), "email") == "ana@example.com" && !has(parse(all[0]), "mirrorRoot")
+        ok(mut s, mut d, "rec.view.a1", "{\"available\":false,\"on\":false,\"job\":null}")
+        // No job on that folder begins, so nothing there can be deleted.
+        s.start_records_job("a1", "delete", [("lines", "[1]")], "", "", mut d)
+        assert sent(d, client.Method.BACKUP_RECORDS_START).is_empty() && s.rec("a1").error == d.words.t("errors.E_ABD_NO_BACKUP_DRIVE")
+    }
+}
+test "without a shell archive, copy and delete counts, but never starts" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.ask_shell(mut d, "abd.sum.0", "abd_summarize", "{\"params\":{\"accountId\":\"a1\",\"mode\":\"archive_backup_delete\"}}")
+        let all = sent(d, client.Method.ABD_SUMMARIZE)
+        assert all.len() == 1 && text_of(parse(all[0]), "accountId") == "a1" && at(parse(all[0]), "mirrorRoot").is_null()
+        d.orders = []
+        s.abd.starting = true
+        s.ask_shell(mut d, "abd.start.a1", "abd_start", "{\"params\":{\"accountId\":\"a1\"}}")
+        assert sent(d, client.Method.ABD_START).is_empty() && !s.abd.starting && s.abd.start_error == d.words.t("errors.E_ABD_NO_BACKUP_DRIVE")
+        s.ask_shell(mut d, "abd.attach", "abd_attach", "{\"accountId\":\"a1\"}")
+        assert sent(d, client.Method.ABD_ATTACH_MIRROR).is_empty()
+    }
+}
+test "without a shell a day's numbers are the daemon's, and no other period is made up" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.open("data-usage", mut d)
+        ok(mut s, mut d, "usage.accounts", "{\"accounts\":[{\"id\":\"a1\",\"imapHost\":\"imap.example.com\"}]}")
+        ok(mut s, mut d, "usage.policy.a1", "{\"accounts\":{\"a1\":{\"transfer\":{\"today\":{\"down\":2097152,\"up\":1024}}}}}")
+        assert num_of(s.moved("a1", "today"), "down") == 2097152.0 && s.moved("a1", "week").is_null() && s.moved("b2", "today").is_null()
+        // The clock asks again, or the day's numbers would stand still.
+        d.orders = []
+        s.hear(.After { tag: "usage.poll.${s.usage.polls}" }, mut d)
+        assert sent(d, client.Method.ACCOUNTS_LIST).len() == 1
+    }
+}
+test "what only a shell can do is not sent, and says so" {
+    provide { std.sys.Host } {
+        for (tag, command) in [("place.move", "vault_move_to"), ("place.back", "vault_move_to_default"), ("place.adopt", "vault_adopt"), ("place.reset", "vault_reset")] {
+            let d = desk_for_test()?
+            let s = State {}
+            s.place.busy = "move"
+            s.ask_shell(mut d, tag, command, "{\"path\":\"/x\"}")
+            for o in d.orders { if o is .Call { method, .. } { assert method.name() == "vault_get_status" } }
+            assert s.place.error != "" && s.place.busy == "" && s.place.notice == ""
+        }
+    }
+}

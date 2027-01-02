@@ -1,0 +1,184 @@
+/// The sidebar in miniature: every way to show accounts and folders, before one is chosen.
+namespace settings
+
+struct Shelf { id: str, key: str = "", name: str = "", unread: u64 = 0, pinned: bool = false, icon: str }
+fn shelves() -> Vec<Shelf> {
+    [
+        Shelf { id: "inbox", key: "sidebar.inbox", unread: 9, icon: looks.ICON_INBOX.clone() }
+        Shelf { id: "clients", name: "Clients", unread: 3, pinned: true, icon: looks.ICON_FOLDER.clone() }
+        Shelf { id: "sent", key: "list.sent", pinned: true, icon: looks.ICON_SEND.clone() }
+        Shelf { id: "drafts", key: "sidebar.drafts", icon: looks.ICON_FILE_TEXT.clone() }
+        Shelf { id: "invoices", name: "Invoices", icon: looks.ICON_FOLDER.clone() }
+        Shelf { id: "archive", key: "common.archive", icon: looks.ICON_ARCHIVE.clone() }
+    ]
+}
+const CAST: [(str, u32, u64); 3] = [(STUDIO, 0x7160b6, 12), (ROWAN, 0x2f8f6b, 4), ("Studio Accounts", 0xc06a2b, 0)]
+
+fn mini(d: frame.Desk, lit: bool, left: f32, move of: Vec<Bit>) -> Bit {
+    row_of(Lay { h: 20.0, gap: 6.0, pad: Around { left, right: 4.0 }, align: .Center, radius: 4.0, bg: if lit { .Some(d.c.tint) } else { .None } }, of)
+}
+fn mini_count(d: frame.Desk, n: u64) -> Bit { hug("$n", 10.0, if d.mac { 16.0 } else { 15.0 }, looks.SEMIBOLD, d.c.accent) }
+fn mini_account(d: frame.Desk, i: u64, lit: bool, arrow: str) -> Bit {
+    let (name, rgb, unread) = CAST[i]
+    let of: Vec<Bit> = [round_letter(name, 16.0, 11.0, looks.REGULAR, rgb, 0xffffff), one_of(name, 11.0, 16.5, looks.SEMIBOLD, if lit { d.c.accent } else { d.c.ink })]
+    if unread > 0 { of.push(mini_count(d, unread)) }
+    if arrow != "" { of.push(sign(arrow, 12.0, if arrow == looks.ICON_CHEVRON_DOWN { d.c.ink } else { d.c.muted })) }
+    mini(d, lit, 4.0, of)
+}
+fn shelf_name(d: frame.Desk, f: Shelf) -> str { if f.key != "" { t(d, f.key) } else { f.name.clone() } }
+fn mini_folder(d: frame.Desk, f: Shelf, pin: bool, inside: bool) -> Bit {
+    let lit = f.id == "inbox"
+    let ink = if lit { d.c.accent } else { d.c.ink }
+    let of: Vec<Bit> = [sign(f.icon, 12.0, ink), one_of(shelf_name(d, f), 11.0, 16.5, looks.REGULAR, ink)]
+    if pin && f.pinned { of.push(sign(looks.ICON_PIN, 10.0, d.c.accent)) }
+    if f.unread > 0 { of.push(mini_count(d, f.unread)) }
+    mini(d, lit, if inside { 14.0 } else { 4.0 }, of)
+}
+fn mini_heading(d: frame.Desk) -> Bit { col_of(Lay { pad: sides(4.0, 8.0) }, [words_of(t(d, "sidebar.folders"), 11.0, 16.5, d.c.muted)]) }
+/// The folders a way shows, and the line for those it folds away.
+fn mini_folders(d: frame.Desk, mode: str, inside: bool) -> Vec<Bit> {
+    let out: Vec<Bit> = []
+    let away: u64 = 0
+    for f in shelves() {
+        let stays = match mode { "pinned" => f.id == "inbox" || f.pinned, "smart" => f.id == "inbox" || f.pinned || f.unread > 0, _ => true }
+        if stays { out.push(mini_folder(d, f, mode != "smart", inside)) } else { away += 1 }
+    }
+    if away > 0 {
+        let label = d.words.tv(if mode == "pinned" { "sidebar.moreFolders" } else { "sidebar.quietFolders" }, [("count", .Count(away.to_i64()))])
+        out.push(mini(d, false, if inside { 14.0 } else { 4.0 }, [sign(looks.ICON_CHEVRON_RIGHT, 11.0, d.c.muted), one_of(label, 11.0, 16.5, looks.REGULAR, d.c.muted)]))
+    }
+    out
+}
+fn shut_in(h: f32, move of: Vec<Bit>) -> Bit { col_of(Lay { h, pad: Around { left: 4.0, right: 8.0 }, clip: true }, of) }
+
+/// The sidebar and three mails beside it, 204 high.
+fn sidebar_sample(d: frame.Desk, accounts: str, folders: str) -> Bit {
+    let c = d.c
+    let switcher = accounts == "switcher"
+    let shown: str = if switcher && (folders == "nested" || folders == "tree") { "separate" } else { folders.clone() }
+    let side: Vec<Bit> = []
+    if switcher {
+        side.push(col_of(Lay { pad: same(4.0) }, [row_of(Lay { h: 32.0, gap: 6.0, pad: sides(0.0, 4.0), align: .Center, radius: 4.0, edge: .Some(c.strong) }, [round_letter(STUDIO, 16.0, 11.0, looks.MEDIUM, 0x7160b6, 0xffffff), one_of(STUDIO, 12.0, 18.0, looks.MEDIUM, c.ink), sign(looks.ICON_CHEVRON_DOWN, 13.0, c.ink)])]))
+        if shown != "tabs" {
+            if shown == "separate" { side.push(Bit.Rule { rgb: c.line }) }
+            let of: Vec<Bit> = [mini_heading(d)]
+            for b in mini_folders(d, if shown == "separate" { "shared" } else { shown }, false) { of.push(b.clone()) }
+            side.push(shut_in(134.0, of))
+        }
+    } else {
+        let list: Vec<Bit> = []
+        let inside: Vec<Bit> = match shown {
+            "nested" | "tree" => {
+                let all = mini_folders(d, "shared", true)
+                let some: Vec<Bit> = []
+                for i in 0..if shown == "tree" { 3u64 } else { 4 } { some.push(all[i].clone()) }
+                some
+            }
+            "pinned" | "smart" => mini_folders(d, shown, true)
+            _ => []
+        }
+        for i in 0..CAST.len() {
+            list.push(mini_account(d, i, shown == "tabs" && i == 0, if shown == "tree" { if i == 0 { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT } } else { "" }))
+            if i == 0 { for b in inside { list.push(b.clone()) } }
+        }
+        if shown == "separate" {
+            side.push(shut_in(76.0, list)); side.push(Bit.Rule { rgb: c.line })
+            let under: Vec<Bit> = [mini_heading(d)]
+            for b in mini_folders(d, "shared", false) { under.push(b.clone()) }
+            side.push(shut_in(97.0, under))
+        } else {
+            if shown == "shared" { list.push(mini_heading(d)); for b in mini_folders(d, "shared", false) { list.push(b.clone()) } }
+            side.push(shut_in(174.0, list))
+        }
+    }
+    let mails: Vec<Bit> = []
+    let high: f32 = if d.mac { 14.0 } else { 13.0 }
+    if shown == "tabs" { mails.push(mini_tabs(d)); mails.push(Bit.Rule { rgb: c.line }) }
+    for (from, key, unread) in [("Rack & Rind", "preview.row1.subject", true), ("MeatPad", "preview.row2.subject", true), (NELL, "preview.row3.subject", false)] {
+        mails.push(col_of(Lay { h: 31.0, pad: Around { top: 3.0, left: 6.0, right: 6.0 } }, [if unread { Bit.Spaced { text: from.clone(), size: 10.0, line: high, rgb: c.ink, by: 0.0155, face: looks.BOLD } } else { one_of(from, 10.0, high, looks.MEDIUM, c.ink) }, one_of(t(d, key), 9.0, 11.7, looks.REGULAR, c.muted)]))
+        mails.push(Bit.Rule { rgb: c.line })
+    }
+    mini_window(d, [row_of(Lay { h: 174.0, clip: true }, [col_of(Lay { w: .Pt { n: 136.38 }, h: 174.0 }, side), Bit.Dot { w: 1.0, h: 174.0, rgb: c.line, radius: 0.0 }, col_of(Lay { h: 174.0, bg: .Some(c.surface) }, mails)])])
+}
+fn mini_window(d: frame.Desk, move of: Vec<Bit>) -> Bit {
+    let c = d.c
+    let all: Vec<Bit> = [row_of(Lay { h: 27.0, pad: sides(0.0, 8.0), align: .Center }, [one_of("MailVault", 12.0, 18.0, looks.SEMIBOLD, c.ink), hug("···", 12.0, 18.0, looks.SEMIBOLD, c.muted)]), Bit.Rule { rgb: c.line }]
+    for b in of { all.push(b.clone()) }
+    col_of(Lay { h: 204.0, bg: .Some(c.bg), edge: .Some(c.line), radius: 8.0, clip: true, still: true }, all)
+}
+fn mini_tabs(d: frame.Desk) -> Bit {
+    let c = d.c
+    let of: Vec<Bit> = []
+    let all = shelves()
+    for i in 0..3u64 {
+        let f = all[i]
+        let lit = i == 0
+        let inside: Vec<Bit> = []
+        if f.pinned && f.name != "" { inside.push(sign(looks.ICON_PIN, 9.0, c.accent)) }
+        let said: Vec<Bit> = [hug(shelf_name(d, f), 9.0, 14.0, looks.REGULAR, if lit { c.accent } else { c.ink })]
+        if lit { said.push(hug(" ${f.unread}", 9.0, 14.0, looks.REGULAR, c.accent)) }
+        inside.push(row_of(Lay { w: .Hug }, said))
+        of.push(row_of(Lay { w: .Hug, h: 16.0, gap: 2.0, pad: sides(0.0, if lit { 6.0 } else { 5.0 }), align: .Center, radius: 8.0, edge: if lit { .None } else { .Some(c.strong) }, bg: if lit { .Some(c.tint) } else { .None } }, inside))
+    }
+    of.push(row_of(Lay { w: .Hug, h: 16.0, pad: sides(0.0, 5.0), align: .Center, radius: 8.0, edge: .Some(c.strong) }, [hug("···", 9.0, 14.0, looks.REGULAR, c.ink)]))
+    row_of(Lay { h: 24.0, gap: 3.0, pad: same(4.0), clip: true }, of)
+}
+
+/// All the ways of one of the two choices, each drawn with the other as it is now.
+fn layout_choices(d: frame.Desk, accounts_part: bool) -> Bit {
+    let c = d.c
+    let accounts = read_text(d, "sidebarAccounts", "list")
+    let folders = read_text(d, "sidebarFolders", "shared")
+    let switcher = accounts == "switcher"
+    let part: str = if accounts_part { "workspace.sidebarAccounts" } else { "workspace.sidebarFolders" }
+    let ways: Vec<(str, str)> = if accounts_part { [("list", "List"), ("switcher", "Switcher")] } else {
+        [("shared", "Shared"), ("tree", "Tree"), ("separate", "Separate"), ("nested", "Nested"), ("pinned", "Pinned"), ("smart", "Smart"), ("tabs", "Tabs")]
+    }
+    let now: str = if accounts_part { accounts.clone() } else if switcher && (folders == "nested" || folders == "tree") { "separate" } else { folders.clone() }
+    let cards: Vec<Bit> = []
+    for (id, name) in ways {
+        let off = !accounts_part && switcher && (id == "nested" || id == "tree")
+        let on = id == now
+        let label = t(d, "$part$name")
+        let ink = if on { c.accent } else if off { looks.mix(c.surface, c.ink, 50) } else { c.ink }
+        let quiet = if on { looks.mix(c.ink, c.accent, 80) } else if off { looks.mix(c.surface, c.muted, 50) } else { c.muted }
+        let head: Vec<Bit> = [one_of(label, 13.0, 18.2, looks.MEDIUM, ink)]
+        if on { head.push(sign(looks.ICON_CHECK, 15.0, ink)) }
+        let picture = if accounts_part { sidebar_sample(d, id, folders) } else { sidebar_sample(d, if off { "list" } else { accounts }, id) }
+        let ground = if on { c.tint } else { c.surface }
+        cards.push(col_of(Lay { w: .Pt { n: if d.mac { 258.66 } else { 257.33 } }, min_h: lined(d.mac, 288.19), pad: same(4.0), radius: 12.0, bg: .Some(ground), hover: .Some(if on || off { ground } else { c.hover }), edge: .Some(if on { c.accent } else { c.strong }), press: if off { "" } else { "=$part=$id" }, name: label.clone(), chosen: .Some(on) }, [
+            picture
+            col_of(Lay { pad: same(8.0), still: true }, [row_of(Lay { gap: 8.0, align: .Center }, head), gap(4.0), words_of(t(d, if off { "workspace.sidebarFoldersNeedsList" } else { "$part${name}Hint" }), 12.0, 18.0, quiet)])
+        ]))
+    }
+    let out: Vec<Bit> = [gap(8.0), strong_of(t(d, part), 14.0, 20.0, c.ink), gap(12.0)]
+    let i: u64 = 0
+    while i < cards.len() {
+        if i > 0 { out.push(gap(12.0)) }
+        let line: Vec<Bit> = []
+        for j in i..std.num.min(i + 3, cards.len()) { line.push(cards[j].clone()) }
+        out.push(row_of(Lay { gap: 12.0 }, line))
+        i += 3
+    }
+    col_of(Lay { pad: sides(12.0, 0.0), id: part }, out)
+}
+
+/// What the sidebar shows, as it then looks.
+fn items_sample(d: frame.Desk) -> Bit {
+    let c = d.c
+    let short: Vec<Bit> = []
+    for (key, icon, label) in [("scheduled", looks.ICON_CLOCK, "scheduled.sidebar.label"), ("insights", looks.ICON_NETWORK, "insights.title"), ("views", looks.ICON_LAYERS, "views.section"), ("notes", looks.ICON_STICKY_NOTE, "notes.title"), ("contacts", looks.ICON_USERS, "contacts.title")] {
+        if !hidden_item(d, key) { short.push(mini(d, false, 4.0, [sign(icon, 13.0, c.ink), one_of(t(d, label), 11.0, 16.5, looks.REGULAR, c.ink)])) }
+    }
+    let people: Vec<Bit> = []
+    for (name, lit) in [(STUDIO, true), (ROWAN, false), (NELL, false)] { people.push(mini(d, lit, 4.0, [round_letter(name, 16.0, 11.0, looks.REGULAR, c.hover, c.muted), one_of(name, 11.0, 16.5, looks.REGULAR, if lit { c.accent } else { c.ink })])) }
+    let low = read_text(d, "sidebarShortcutsAt", "top") == "bottom"
+    let of: Vec<Bit> = []
+    for b in if low { people.clone() } else { short.clone() } { of.push(b.clone()) }
+    for b in if low { short.clone() } else { people.clone() } { of.push(b.clone()) }
+    let foot = read_bool(d, "sidebarFooter", true)
+    let parts: Vec<Bit> = [shut_in(if foot { 142.0 } else { 174.0 }, of)]
+    if foot { parts.push(Bit.Rule { rgb: c.line }); parts.push(row_of(Lay { h: 31.0, gap: 6.0, pad: sides(0.0, 10.0), align: .Center }, [sign(looks.ICON_TIMER, 13.0, c.muted), one_of(t(d, "focus.title"), 12.0, 18.0, looks.REGULAR, c.muted)])) }
+    mini_window(d, parts)
+}
+fn hidden_item(d: frame.Desk, key: str) -> bool { read_bool(d, "sidebarHidden.$key", false) }

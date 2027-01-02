@@ -1,0 +1,49 @@
+/// How wide the panes are: today's `src/utils/paneLayout.js` and App.jsx.
+namespace frame
+
+pub const DIVIDER: f32 = 4.0
+const MIN_LIST: f32 = 240.0
+const MAX_LIST: f32 = 600.0
+const MIN_READER: f32 = 300.0
+const MIN_LIST_HIGH: f32 = 120.0
+const MIN_READER_HIGH: f32 = 200.0
+pub const SIDEBAR: f32 = 256.0
+/// The folded sidebar; on a Mac it has the window buttons over it.
+pub fn rail() -> f32 { if std.os.target_os() == 1u8 { 92.0 } else { 56.0 } }
+/// What a page's scroll bar takes from it: on a Mac it lies over the page.
+pub fn Desk.bar(d: Desk) -> f32 { if d.mac { 0.0 } else { 10.0 } }
+/// Room for the cards of a settings page: the settings without their side list, their line, the cards' edges (28 each)
+/// and the scroll bar, which lies over the page on a Mac and takes 10 elsewhere.
+pub fn Desk.cards_wide(d: Desk) -> f32 {
+    let side = if d.size.w <= 700.0 { 0.0 } else { 264.0 }
+    (d.sheet().w - side - (if d.stand == .Own { 0.0 } else { 2.0 }) - 56.0 - d.bar()).max(200.0)
+}
+
+pub struct Panes {
+    pub sidebar: f32
+    /// The list's width, or its height when the panes are stacked; 0 when it fills its side.
+    pub list: f32
+    /// List over reader, not beside it.
+    pub stacked: bool
+    /// False when nothing is open in a stacked window: the list has it all.
+    pub reader: bool
+}
+
+pub fn Desk.collapsed(d: Desk) -> bool { d.flag("sidebarCollapsed", false) }
+/// `high`: what the panes have, without banners.
+pub fn Desk.panes(d: Desk, high: f32) -> Panes {
+    let sidebar = if d.collapsed() { rail() } else { SIDEBAR }
+    let stacked = d.size.w < 768.0 || d.text("layoutMode", "three-column") == "two-column"
+    if stacked {
+        let open = d.mail is .Some(_)
+        return Panes { sidebar, stacked, reader: open, list: if open { clamp_high(d.number("listPaneHeight", 320.0).to_f32(), high) } else { 0.0 } }
+    }
+    Panes { sidebar, stacked, reader: true, list: clamp_wide(d.number("listPaneSize", 420.0).to_f32(), d.size.w - sidebar) }
+}
+pub fn clamp_wide(size: f32, room: f32) -> f32 {
+    let most = std.num.min(MAX_LIST, std.num.max(MIN_LIST, room - MIN_READER - DIVIDER))
+    std.num.max(MIN_LIST, std.num.min(most, size))
+}
+pub fn clamp_high(size: f32, room: f32) -> f32 {
+    std.num.max(MIN_LIST_HIGH, std.num.min(std.num.max(MIN_LIST_HIGH, room - MIN_READER_HIGH - DIVIDER), size))
+}

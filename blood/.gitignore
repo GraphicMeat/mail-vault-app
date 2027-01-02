@@ -1,0 +1,7 @@
+bloodvault
+*.log
+.DS_Store
+node_modules
+*.app
+/proofs/*/out
+/out

@@ -1,0 +1,157 @@
+/// The pages of the sheet: what is shown, where from, as what, which views hide their mail, and what the signs of the rows mean.
+namespace maillist
+
+fn first_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let x = s.draft
+    aside(mut v, d, "only", w.t("desk.showOnly"))
+    card(mut v, c, "show") { mut v =>
+        card_row(mut v, c, "unread", looks.ICON_MAIL, w.t("views.filter.unread"), .Switch(x.unread), true, .Draft(.Unread))
+        card_row(mut v, c, "starred", looks.ICON_STAR, w.t("views.filter.starred"), .Switch(x.starred), false, .Draft(.Starred))
+        card_row(mut v, c, "files", looks.ICON_PAPERCLIP, w.t("desk.withAttachments"), .Switch(x.files), false, .Draft(.Files))
+    }
+    v.spacer("air", .Fill, looks.pt(20.0))
+    card(mut v, c, "how") { mut v =>
+        let searching = d.place is .Search
+        if !searching { for (place, key, _icon) in PLACES { if place == x.place { card_row(mut v, c, "location", looks.ICON_LAYERS, w.t("desk.location"), .More(w.t(key)), true, .Draft(.Page { name: "location" })) } } }
+        card_row(mut v, c, "view", looks.ICON_LIST, w.t("desk.view"), .More(w.t(if x.explorer { "explorer.name" } else if x.sender { "workspace.senders" } else { "explorer.list" })), searching, .Draft(.Page { name: "view" }))
+        if !x.sender && !x.explorer && s.recipients(d) is .None { card_row(mut v, c, "timeline", looks.ICON_CALENDAR_DAYS, w.t("list.timeline"), .Switch(x.timeline), false, .Draft(.Timeline)) }
+        if can_hide(d) {
+            let picks = x.picks(2)
+            let named: Vec<str> = []
+            for one in d.views { if picks.contains(one.id) { named.push(view_name(d, one)) } }
+            let text = if named.is_empty() { w.t("account.none") } else if !x.hide { w.t("abd.pause.user") } else if named.len() == 1 { named[0].clone() } else { w.tv("desk.countViews", [("count", .Text(w.count(named.len().to_i64())))]) }
+            card_row(mut v, c, "hide", looks.ICON_EYE_OFF, w.t(hide_key(d)), .More(text), false, .Draft(.Page { name: "hide" }))
+        }
+    }
+    if s.laid_otherwise(d) { v.row("layout", ui.Box { pad: side(15.0, 15.0, 6.0) }) { mut v => text_button(mut v, d, "restore", w.t("desk.restoreSavedLayout"), false, .Draft(.Layout)) } }
+}
+fn view_name(d: frame.Desk, one: client.SavedView) -> str { if one.builtin is .Some(b) { d.words.t("views.builtin.$b") } else { one.name.clone() ?? "" } }
+
+fn location_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let x = s.draft
+    card(mut v, c, "places") { mut v =>
+        for i in 0..3u64 {
+            let (place, key, icon) = PLACES[i]
+            card_row(mut v, c, key, icon, w.t(key), .Tick(x.place == place, w.tv("common.emailCount", [("count", .Count(x.counts[i].to_i64()))])), i == 0, .Draft(.Place(place)))
+        }
+    }
+    aside(mut v, d, "note", w.t("desk.allMailCountsAMessageOnce"))
+}
+/// What the signs of the rows mean.
+fn storage_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    if s.vault_share(d) is .Some(text) { aside(mut v, d, "share", text) }
+    card(mut v, c, "signs") { mut v =>
+        for (icon, rgb, name, more) in [(looks.ICON_CLOUD, c.server, "list.serverOnly", "list.savedVaultYetIfAccount"), (looks.ICON_HARD_DRIVE, c.local, "list.vault", "list.copyDiskAlsoShownWhen"), (looks.ICON_CLOUD_OFF, c.only_copy, "list.onlyCopy", "list.confirmedGoneServerNothingElse"), ("", c.ink, "list.backupDrive", "list.filledMeansBackupDriveToo")] {
+            if name != "list.serverOnly" { card_line(mut v, c, name) }
+            v.row(name, ui.Box { gap: 12.0, align: .Center, pad: side(15.0, 15.0, if name == "list.serverOnly" { 10.0 } else { 9.0 }, 10.0) }) { mut v =>
+                if icon.is_empty() { let dot = v.style(ui.Style { corners: .Circle, bg: looks.paint(rgb), border_w: 1.0, border: looks.paint(rgb) }); v.row("place", ui.Box { w: looks.pt(12.0), h: looks.pt(12.0), align: .Center, justify: .Center }) { mut v => v.rect("dot", ui.Box { w: looks.pt(6.0), h: looks.pt(6.0), style: dot }) } } else { looks.icon(mut v, "i", icon, 12.0, rgb) }
+                v.col("words", ui.Box { w: .Fill }) { mut v =>
+                    controls.text_line(mut v, "name", w.t(name), c.ink, 15.0, 21.0, looks.MEDIUM, .Fill)
+                    controls.text_block(mut v, "more", w.t(more), c.muted, 12.0, 18.0, looks.REGULAR)
+                }
+            }
+        }
+    }
+    let range = s.date_range(d)
+    if !range.is_empty() { aside(mut v, d, "range", range) }
+}
+fn view_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    card(mut v, c, "modes") { mut v =>
+        card_row(mut v, c, "list", looks.ICON_LIST, w.t("explorer.list"), .Tick(!s.draft.sender && !s.draft.explorer, ""), true, .Draft(.Sender(false)))
+        card_row(mut v, c, "sender", looks.ICON_USERS, w.t("workspace.senders"), .Tick(s.draft.sender, ""), false, .Draft(.Sender(true)))
+        card_row(mut v, c, "explorer", looks.ICON_NETWORK, w.t("explorer.name"), .Tick(s.draft.explorer, ""), false, .Draft(.Explorer))
+    }
+}
+/// Which saved views keep their mail out of the folders, for all accounts, one, or one folder.
+fn hide_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let x = s.draft
+    card(mut v, c, "on") { mut v => card_row(mut v, c, "switch", looks.ICON_EYE_OFF, w.t("list.hideViewMail"), .Switch(x.hide), true, .Draft(.Hide)) }
+    if !x.hide { aside(mut v, d, "paused", w.t("desk.pausedYourChoicesAreSavedWhen")) }
+    let (account, mailbox) = folder_shown(d)
+    let names = [w.t("list.hideViewMailScopeAll"), account_name(d, account), folder_name(d, mailbox)]
+    if !account.is_empty() {
+        aside(mut v, d, "scope", w.t("list.hideViewMailScope"))
+        segments(mut v, d, "scopes", [(names[0].clone(), x.scope == 0), (names[1].clone(), x.scope == 1), (w.tv("list.hideViewMailScopeFolder", [("folder", .Text(names[2].clone()))]), x.scope == 2)], |i| .Draft(.Scope(i.to_u8())))
+        let own = if x.scope == 1 { x.account is .Some(_) } else if x.scope == 2 { x.folder is .Some(_) } else { true }
+        let over = x.scope == 2 && x.account is .Some(_)
+        if !own { aside(mut v, d, "follows", w.tv("desk.followsParentChangesHereOverrideThat", [("parent", .Text(names[if over { 1 } else { 0 }].clone()))])) }
+        else if x.scope > 0 { v.row("own", ui.Box { pad: side(6.0) }) { mut v => text_button(mut v, d, "follow", if over { w.tv("list.hideViewMailFollowAccount", [("account", .Text(names[1].clone()))]) } else { w.t("list.hideViewMailFollowDefault") }, false, .Draft(.Follow)) } }
+    }
+    let picks = x.picks(x.scope)
+    let known = !s.held.is_empty()
+    let free: Vec<str> = s.to_pick(d)
+    let left = false
+    for id in free { if !picks.contains(id) { left = true } }
+    v.col("which", ui.Box { pad: side(6.0, 6.0, 12.0) }) { mut v =>
+        controls.text_line(mut v, "t", w.t("list.hideViewMailConfigure"), c.muted, 14.0, whole(d, 19.6), looks.MEDIUM, .Fill)
+        v.describe_heading()
+        v.spacer("air", .Fill, looks.pt(2.0))
+        v.row("all", ui.Box { h: looks.pt(40.0), align: .Center }) { mut v =>
+            text_button(mut v, d, "every", w.t("list.hideViewMailSelectAll"), !left, .Draft(.Views(true)))
+            v.spacer("far", .Fill, looks.pt(1.0))
+            text_button(mut v, d, "none", w.t("list.hideViewMailClearAll"), picks.is_empty(), .Draft(.Views(false)))
+        }
+    }
+    card(mut v, c, "views") { mut v => for i in 0..d.views.len() {
+        let one = d.views[i]
+        let n = s.held.get_cloned_str(one.id) ?? 0
+        let on = picks.contains(one.id)
+        // A view without mail here has nothing to hide.
+        let off = known && !on && n == 0
+        let text = if known { mails(w, n) } else { "…" }
+        if i > 0 { card_line(mut v, c, one.id) }
+        let rgb = if off { c.muted } else if on { c.accent } else { c.ink }
+        let style = v.style(ui.Style { bg: looks.paint(c.group), hover_bg: looks.paint(if off { c.group } else { looks.mix(c.group, c.muted, 13) }) })
+        v.row(one.id, ui.Box { h: looks.pt(if i > 0 { 49.0 } else { 50.0 }), gap: 12.0, align: .Center, pad: side(15.0, 15.0), style }) { mut v =>
+            controls.text_line(mut v, "name", view_name(d, one), rgb, 15.0, 21.0, looks.MEDIUM, .Fill)
+            controls.text_line(mut v, "n", text, c.muted, 14.0, whole(d, 19.6), looks.REGULAR)
+            v.row("tick", ui.Box { w: looks.pt(18.0), h: looks.pt(18.0) }) { mut v => if on { looks.icon(mut v, "i", looks.ICON_CHECK, 18.0, rgb) } }
+        }
+        if !off { v.on_click(.Draft(.View { id: one.id.clone() })) }
+        else { let me = v.scope_id().child(one.id); layers.tip(mut v, d.over, me, w.tv("list.hideViewMailViewEmptyIn", [("place", .Text(names[x.scope.to_u64()].clone()))]), |move a| .Layer(a)) }
+        v.describe_label("${view_name(d, one)}, $text")
+        v.describe(if off { ui.DISABLED } else if on { ui.SELECTED } else { 0 }, "")
+    } }
+    if known && free.is_empty() { aside(mut v, d, "nowhere", w.tv("list.hideViewMailNoneIn", [("place", .Text(names[x.scope.to_u64()].clone()))])) }
+    if known && x.hide {
+        let sums = s.hides_by_account(d)
+        v.col("sum", ui.Box { pad: side(6.0, 6.0, 16.0) }) { mut v =>
+            controls.text_line(mut v, "t", if sums.is_empty() { w.t("list.hideViewMailSummaryNone") } else { w.tv("list.hideViewMailSummary", [("count", .Count(sums.len().to_i64()))]) }, c.muted, 14.0, whole(d, 19.6), looks.MEDIUM, .Fill)
+            v.describe_live_polite()
+            v.spacer("air", .Fill, looks.pt(6.4))
+            for (id, n) in sums { v.row(id, ui.Box { h: looks.pt(whole(d, 25.2)), align: .Center }) { mut v =>
+                controls.text_line(mut v, "who", account_name(d, id), c.ink, 14.0, whole(d, 19.6), looks.REGULAR, .Fill)
+                controls.text_line(mut v, "n", mails(w, n), c.muted, 14.0, whole(d, 19.6), looks.REGULAR)
+            } }
+        }
+    }
+    aside(mut v, d, "note", w.t("desk.hiddenEmailsStayInTheirSaved"))
+}
+/// An account as the person calls it.
+fn account_name(d: frame.Desk, id: str) -> str {
+    for a in d.accounts { if a.id == id {
+        let own = (d.pref("displayNames").get(id) ?? .Null).as_str() ?? ""
+        return d.veil(.Name, if !own.is_empty() { own } else if !a.name.is_empty() { a.name.clone() } else { a.email.clone() })
+    } }
+    id.clone()
+}
+/// A word to press, as wide as it is.
+fn text_button(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str, off: bool, move msg: Msg) {
+    let c = d.c
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(40.0), align: .Center }) { mut v => controls.text_line(mut v, "t", text, if off { c.muted } else { c.accent }, 14.0, whole(d, 19.6), looks.MEDIUM) }
+    if !off { v.on_click(move msg) }
+    v.describe_label(text)
+    if off { v.describe(ui.DISABLED, "") }
+}
+/// The line between two rows of a card, from their words on.
+fn card_line(mut v: ui.View<Msg>, c: looks.Colors, key: str) { let style = v.style(ui.Style { bg: looks.paint(looks.mix(c.group, c.muted, 24)) }); v.row("$key-line", ui.Box { pad: side(46.0) }) { mut v => v.rect("l", ui.Box { h: looks.pt(1.0), style }) } }

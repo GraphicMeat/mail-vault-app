@@ -1,0 +1,87 @@
+/// Small pictures: of the files of a mail, in the place of their icon, and the sign a sender has for itself (BIMI).
+namespace reader
+
+/// Today's limits: pictures of up to 4 MB, and only the first eight files.
+const SMALL_BYTES: u64 = 4 * 1024 * 1024
+const SMALL_MANY: u64 = 8
+fn small_key(serial: u64, at: u64) -> str { "reader:small:$serial:$at" }
+fn State.ask_small(mut s: State, mut d: frame.Desk, i: u64) {
+    if s.mails[i].small || !may(d, client.Method.MAILDIR_READ_ATTACHMENT) { return }
+    s.mails[i].small = true
+    let all = real_files(s.mails[i].letter)
+    for k in 0..std.num.min(all.len(), SMALL_MANY) {
+        if !(all[k].looks() is .Picture) || all[k].size > SMALL_BYTES { continue }
+        d.call(.Reader, "thumb:${s.mails[i].serial}:${all[k].at}", client.Method.MAILDIR_READ_ATTACHMENT, "${place_json(s.mails[i].key)},\"attachmentIndex\":${all[k].at}}")
+    }
+}
+fn bytes_of(b64: str) -> Option<std.bytes.Bytes> {
+    let clean = std.bytes.of_str(b64.replace("\n", "").replace("\r", ""))
+    let out = std.enc.base64_decode_vec(clean.view_of(), .Standard) catch { _ => { return .None } }
+    if out.is_empty() { .None } else { .Some(std.bytes.Bytes.from_vec(move out)) }
+}
+fn State.small_came(mut s: State, mut d: frame.Desk, i: u64, at: str, b64: str) {
+    // It was closed meanwhile.
+    if !s.mails[i].small { return }
+    if bytes_of(b64) is .Some(bytes) { d.picture(small_key(s.mails[i].serial, std.num.parse_u64(at) ?? 0), bytes.clone(), 80) }
+}
+/// A mail that isn't shown any more keeps none.
+fn State.forget_small(mut s: State, mut d: frame.Desk, i: u64) {
+    if !s.mails[i].small { return }
+    s.mails[i].small = false
+    for f in s.mails[i].letter.files { if f.looks() is .Picture { d.orders.push(.Forget { key: small_key(s.mails[i].serial, f.at) }) } }
+}
+/// The picture of a file, filling its tile, or the icon of its kind in the same place while there is none. Private mode shows none.
+fn small_tile(mut v: ui.View<Msg>, d: frame.Desk, serial: u64, f: File, side: f32, icon: f32, ground: u32) {
+    let style = v.style(ui.Style { bg: looks.paint(ground), radius: looks.CORNER, clip_children: true })
+    v.row("kind", ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style }) { mut v =>
+        if !d.private_mode { if (try d.pictures.get(small_key(serial, f.at))) is .Ok(p) { if p.w > 0.0 && p.h > 0.0 {
+            let part = side / std.num.min(p.w, p.h)
+            v.image("picture", ui.Size { w: p.w * part, h: p.h * part }, p.image)
+            v.decorative()
+            return
+        } } }
+        looks.icon(mut v, "icon", f.icon(), icon, d.c.accent)
+    }
+}
+
+// ---- BIMI ----
+
+pub struct Logo { of: str, n: u64, has: Option<bool> = .None, lost: bool = false }
+/// A sign belongs to a domain and to what the receiving server found out about this very mail: another mail that passed nothing never wears it.
+fn logo_of(l: Letter) -> str {
+    let auth = word_of(l.proof, "authenticationResults")
+    let domain = domain_of(l.from.address)
+    if auth == "" || domain == "" { "" } else { "$domain\n$auth" }
+}
+fn State.ask_logo(mut s: State, mut d: frame.Desk, i: u64) {
+    let of = logo_of(s.mails[i].letter)
+    if of == "" || !may(d, client.Method.BIMI_LOGO) { return }
+    for l in s.logos { if l.of == of { return } }
+    s.serial += 1
+    s.logos.push(Logo { of, n: s.serial })
+    let email: str = ""
+    for a in d.accounts { if a.id == s.mails[i].key.account { email = a.email.clone() } }
+    d.call(.Reader, "logo:${s.serial}", client.Method.BIMI_LOGO, "{\"domain\":${quoted(domain_of(s.mails[i].letter.from.address))},\"authenticationResults\":${quoted(word_of(s.mails[i].letter.proof, "authenticationResults"))},\"accountEmail\":${quoted(email)}}")
+}
+const SVG: str = "data:image/svg+xml;base64,"
+fn State.logo_came(mut s: State, mut d: frame.Desk, tag: str, result: Result<str, client.CallError>) {
+    let n = std.num.parse_u64(tag.split(":")[1]) ?? 0
+    for k in 0..s.logos.len() { if s.logos[k].n == n {
+        let Result.Ok(text) = result else { s.logos[k].lost = true; return }
+        let logo = word_of(std.json.Value.parse(text) ?? .Null, "logo")
+        s.logos[k].has = .Some(false)
+        if !logo.starts_with(SVG) { return }
+        if bytes_of(logo[SVG.len()..logo.len()]) is .Some(bytes) { s.logos[k].has = .Some(true); d.picture("reader:logo:$n", bytes.clone(), 40) }
+        return
+    } }
+}
+fn State.logo(s: State, m: Mail) -> Option<u64> { let of = logo_of(m.letter); if of == "" { return .None }; for l in s.logos { if l.of == of && l.has == .Some(true) { return .Some(l.n) } }; .None }
+/// Its place stays where the system can't draw it.
+fn State.logo_tile(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail) {
+    let Option.Some(n) = s.logo(m) else { return }
+    let style = v.style(ui.Style { radius: looks.CORNER_SMALL, clip_children: true })
+    v.row("logo", ui.Box { w: looks.pt(20.0), h: looks.pt(20.0), align: .Center, justify: .Center, style }) { mut v =>
+        if !d.private_mode { if (try d.pictures.get("reader:logo:$n")) is .Ok(p) { if p.w > 0.0 && p.h > 0.0 { let part = 20.0 / std.num.max(p.w, p.h); v.image("picture", ui.Size { w: p.w * part, h: p.h * part }, p.image) } } }
+    }
+    v.describe_label(d.words.tv("bimi.logoAlt", [("domain", .Text(d.veil(.Email, domain_of(m.letter.from.address))))]))
+}

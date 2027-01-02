@@ -1,0 +1,504 @@
+/// The email list and what is done to mail. The contract is in SCREENS.md.
+///
+/// `load.blood` and `book.blood` know the mail, `deeds.blood` and `purge.blood` what is done to it: all four are free of drawing.
+/// Here they meet the desk; `shown.blood` makes the rows, `acts.blood` what the person asks, `*_view.blood` the picture.
+namespace maillist
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// From this screen's tooltips.
+    Layer(layers.Act)
+    /// `at` is how far below the top of the list the pointer is.
+    Wheel { dy: f32, dx: f32, high: f32, wide: f32, at: f32 }
+    /// A line was pressed; with Shift everything from the last one on is ticked.
+    Press { line: u64 }
+    Shift { line: u64 }
+    Tick { line: u64 }
+    Unfold { line: u64 }
+    Menu { line: u64, x: f32, y: f32 }
+    /// A tool of the row, by the id of its menu item.
+    Row { line: u64, id: str }
+    Untag { line: u64, tag: str }
+    /// The button with three dots.
+    More { line: u64 }
+    /// In the wheel of quick actions.
+    Turn(Turn)
+    /// The dots of a row, or of the bar, were clicked; their middle.
+    Dots { line: Option<u64>, node: Option<ui.Id>, x: f32, y: f32, ns: u64 }
+    /// The attachments of a view or a search, under this point; those of so many months from `first` on; where they lie.
+    Save { x: f32, y: f32 }, SaveMonths { first: i64, count: i64 }, ShowSaved
+    Key(Key)
+    /// The first key of a shortcut of two.
+    Lead { key: str }
+    Select, SelectAll, Done, Search
+    Bar { id: str, node: Option<ui.Id> }
+    ByDate(Pick)
+    Filters, Chip { id: str }, Storage
+    Draft(Draft)
+    /// Which field of the snooze dialog, and its text.
+    Day { text: str }, Hour { text: str }
+    /// The rail of months, pressed or dragged at this part of its height.
+    /// The button beside a row that was moved aside; the mouse that moves it.
+    Aside { line: u64, left: bool }
+    Drag { line: u64, by: f32, ends: bool }
+    /// So many months on, or -1000 and 1000 for the ends.
+    RailKey(i64)
+    Rail { part: f32, over: bool }
+    /// The mouse stands on the rail at this part of its height, or left it.
+    Hover { part: Option<f32> }
+    /// The pointer came to a row of this account, or left it.
+    Point { account: str, on: bool }
+    Retry
+    /// A warning on a row was pressed.
+    Warn { line: u64, of: Alarm }
+    /// On the card of a run.
+    Run(CardDo)
+    /// A reminder over the list: opens the sent mail, or is done with.
+    Pin { id: str }, Unpin { id: str }
+    /// The same of a note from MailVault.
+    Note { id: str }, NoNote { id: str }
+    /// What an earlier start left: go on, or drop it.
+    Resume, Discard
+}
+/// What the keyboard does in the list: `utils/defaultShortcuts.js`.
+@derive(Copy, Eq, Show)
+pub enum Key { Next, Before, First, Last, PageDown, PageUp, Open, Fold, Archive, Star, Delete, Move, Snooze, Toggle, All, None, Undo, Escape, Inbox, Sent, Drafts, Menu, Up, Down, Mark }
+/// The filter sheet before it is applied.
+@derive(Eq, Show)
+pub enum Draft { Unread, Starred, Files, Place(Where), Sender(bool), Explorer, Timeline, Hide, Bulk { kind: str }, View { id: str }, Scope(u8), Follow, Views(bool), Reset, Page { name: str }, Apply, Close, End, More, Layout }
+
+pub struct State {
+    pub deeds: Deeds = Deeds {}
+    pub runs: Runs = Runs {}
+    pub load: Load = Load {}
+    // What is on show.
+    pub filter: Filter = Filter {}
+    kept: std.Set<str> = std.Set.new<str>()
+    pub order: Vec<u64> = []
+    /// The same without the unread filter: what conversations are made of.
+    pool: Vec<u64> = []
+    pub talks: Vec<Thread> = []
+    pub senders: Vec<Sender> = []
+    pub lines: Vec<Line> = []
+    /// What each line is called: `line_name`.
+    names: Vec<str> = []
+    pub months: Vec<Month> = []
+    /// Of a view grouped by who its mail went to.
+    pub heads: Vec<Head> = []
+    /// Where each line begins, and after the last where the list ends.
+    pub tops: Vec<f64> = []
+    /// Loaded here before the unread filter; in the vault of these.
+    pub loaded: u64 = 0
+    pub stored: u64 = 0
+    /// Unfolded: conversations, one sender, its topics.
+    open: Vec<str> = []
+    sender: str = ""
+    topics: Vec<str> = []
+    pub scroll: f64 = 0.0
+    pub high: f64 = 640.0
+    /// What others took of the height reckoned for the list.
+    taken_high: f64 = 0.0
+    gliding: bool = false
+    /// Where the mouse stands on the rail of months.
+    hover: Option<f32> = .None
+    /// The list moved, and its rows are asked about in a moment.
+    looking: bool = false
+    // What is picked.
+    pub picking: bool = false
+    pub ticked: std.Set<str> = std.Set.new<str>()
+    /// The name of the line that was ticked last.
+    anchor: str = ""
+    /// The name of the line the keyboard stands on.
+    pub cursor: str = ""
+    /// The mail a menu, a picker or a question is about, and what was asked.
+    about: Vec<str> = []
+    wish: Option<Wish> = .None
+    /// The mails the open question is about: `about` can change while it stands. With each whether the list held it.
+    asked_for: Vec<(Target, bool)> = []
+    /// Where the person was then.
+    asked_in: Option<frame.Place> = .None
+    where: Option<layers.At> = .None
+    /// The quick actions, while they stand open as a wheel.
+    pub wheel: Option<Wheel> = .None
+    pub saves: Saves = Saves {}
+    /// The warning that stands open, with its mail; the card of a run.
+    alarm: Option<(str, Alarm)> = .None
+    pub card: Option<Card> = .None
+    pub backs: Backs = Backs {}
+
+    pub draft: Sheet = Sheet {}
+    /// Work on a lot of mail was begun: its page can be closed and comes back with all that is ticked.
+    pub batch: bool = false
+    pub by_date: ByDate = ByDate {}
+    nap_day: str = ""
+    nap_hour: str = ""
+    swipe: Swipe = Swipe {}
+    /// Of what is ticked: mail that was on show. It is ticked no more when it is not on show any longer.
+    seen: std.Set<str> = std.Set.new<str>()
+    /// The mail was ticked only for the question that stands open.
+    lent: bool = false
+    /// The place that was opened first, and by whom.
+    started: bool = false
+    /// Which round of asking for news counts: a new connection starts one, and the answers of older ones are dropped.
+    round: u64 = 0
+    /// Sync's own count of changes.
+    since: u64 = 0
+    /// Mail the last run took away, hidden until its folders are read again.
+    taken: Vec<str> = []
+    pub refreshing: bool = false
+    /// All that is loaded, whatever the filters, and how much of it lies in the vault.
+    whole: u64 = 0
+    whole_kept: u64 = 0
+    pub pins: Pins = Pins {}
+    pub notes: Notes = Notes {}
+    /// The mail of each saved view as the daemon listed it, and how much of it lies where the sheet looks: by view.
+    members: str = ""
+    /// All of a view was ticked, and its last pages are still on their way.
+    want_all: bool = false
+    filling: Option<Filling> = .None
+    here: Here = Here {}
+    /// The month that was gone to and is still being read.
+    jump: Option<i64> = .None
+    pub held: std.Map<str, u64> = std.Map.new<str, u64>()
+    left_told: Option<Left> = .None
+    /// How the search stands that fills the list: the daemon says so beside its rows.
+    search: Hunt = .Unknown
+}
+@derive(Copy, Eq, Show)
+pub enum Hunt { Unknown, Runs, Over }
+/// A question that waits for a yes.
+pub enum Wish { Delete, Everywhere, Unstore, Run { kind: str } }
+
+/// What the person did.
+pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    match move m {
+        .Layer(act) => d.act(move act)
+        .Wheel { dy, dx, high, wide, at } => s.wheel(dy, dx, high, wide, at, mut d)
+        .Untag { line, tag } => { s.about = s.names_at(line); let keys = s.keys_about(); s.deed(.Tag { id: tag, on: false }, move keys, mut d) }
+        .Press { line } => if s.picking { s.tick(line, mut d) } else { s.press(line, mut d) }
+        .Aside { line, left } => s.swipe_does(line, left, mut d)
+        .Drag { line, by, ends } => s.drag_row(line, by, ends, mut d)
+        .Shift { line } => s.range(line, mut d)
+        .Tick { line } => s.tick(line, mut d)
+        .Unfold { line } => s.unfold(line, mut d)
+        .Menu { line, x, y } => s.menu(line, .Point { x, y }, mut d)
+        .More { line } => { let at = s.beside(line, d); s.menu(line, at, mut d) }
+        .Dots { line, node, x, y, ns } => {
+            // A wheel opens round the button, a menu beside it.
+            let at: layers.At = .Point { x, y }
+            if node is .Some(n) { if !(s.quick(d, line is .None).form is .Wheel) { at = .Node(n) } }
+            if line is .Some(line) { s.menu(line, at, mut d) } else { s.about = s.ticked.items(); s.where = .Some(at); s.more(mut d) }
+            if move std.mem.replace(mut s.wheel, .None) is .Some(w) { w.since = ns; s.wheel = .Some(move w) }
+        }
+        .Save { x, y } => s.grab(x, y, mut d)
+        .SaveMonths { first, count } => s.grab_part(first, count, mut d)
+        .ShowSaved => if s.saves.told is .Some(t) { if !t.dir.is_empty() { d.orders.push(.Reveal { path: t.dir.clone() }) } }
+        .Turn(turn) => s.turn(turn, mut d)
+        .Row { line, id } => { s.about = s.names_at(line); s.act(id, mut d) }
+        .Key(key) => s.key(key, mut d)
+        .Lead { key } => { d.lead = move key; d.after(.List, "lead", 500) }
+        .Select => { s.picking = !s.picking; if !s.picking { s.untick(mut d) } }
+        .Search => d.say(.SearchFor { text: "" })
+        .SelectAll => { s.tick_all(mut d); s.want_all = s.picking && s.load.view && !s.load.cursor.is_empty(); if s.want_all { let _ = s.load.older() } }
+        .Done => { s.picking = false; s.untick(mut d) }
+        .Bar { id, node } => {
+            s.about = s.ticked.items()
+            s.where = if node is .Some(n) { .Some(.Node(n)) } else { .None }
+            if id == "more" { s.more(mut d) }
+            else if id == "clear" { s.picking = false; s.untick(mut d) } else { s.act(id, mut d) }
+        }
+        .ByDate(pick) => s.pick_date(move pick, mut d)
+        .Filters => s.open_sheet(mut d)
+        .Draft(change) => s.change_sheet(move change, mut d)
+        .Chip { id } => s.chip(id, mut d)
+        .Storage => s.change_sheet(.Page { name: "storage" }, mut d)
+        .Day { text } => s.nap_day = move text
+        .Hour { text } => s.nap_hour = move text
+        .Rail { part, over } => s.to_month(part, over, mut d)
+        .Hover { part } => { s.hover = part; return }
+        .Point { account, on } => { if on { d.pointed = account } else if d.pointed == account { d.pointed = "" }; return }
+        .RailKey(by) => s.by_month(by, mut d)
+        .Pin { id } => s.open_pin(id, mut d)
+        .Note { id } => s.open_note(id, mut d)
+        .NoNote { id } => s.drop_note(id, mut d)
+        .Unpin { id } => s.pins.dismiss(id, d.read_only)
+        .Resume => s.runs.resume(d.now.at * 1000)
+        .Discard => s.runs.discard()
+        .Warn { line, of } => s.warn_about(line, of, mut d)
+        .Run(what) => s.on_card(what, mut d)
+        .Retry => d.say(.Refresh { account: "" })
+    }
+    s.flush(mut d)
+}
+
+/// What came from elsewhere.
+pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    s.load.reads = d.read_only
+    s.deeds.read_only = d.read_only
+    s.deeds.logins = d.logins.clone()
+    match move h {
+        .Answer { tag, result } => s.answer(tag, move result, mut d)
+        .Event { topic, payload } => s.event(topic, payload, mut d)
+        .Fresh => {
+            s.deeds.fresh()
+            s.filling = .None
+            s.runs.ask()
+            if !d.read_only { s.runs.look() }
+            s.pins.ask()
+            s.ask_notes(true, mut d)
+            s.grab_lost(mut d)
+            for x in s.backs.open { if x.looked is .Some(_) { d.after(.List, "see:${x.n}", 1) } }
+            s.arrive(mut d)
+            if s.started { s.load.again(); s.ask_hidden(d); s.sync_shown(mut d) }
+            s.start(mut d)
+            s.round += 1
+            s.follow(mut d)
+        }
+        .Gone => ()
+        .After { tag } => s.later(tag, mut d)
+        .Said(say) => s.said(move say, mut d)
+        .Layer(did) => s.chosen(move did, mut d)
+        .Files { tag, paths } => s.saves_paths(tag, paths, mut d)
+        .File { tag, bytes, .. } => if tag.starts_with("eml:") { s.out_back(tag[4..tag.len()].parse_u64() ?? 0, if bytes is .Some(b) { .Some(b.len()) } else { .None }, mut d) }
+        .Quit | .Web { .. } | .Secret { .. } | .System { .. } => ()
+    }
+    s.flush(mut d)
+}
+
+fn State.answer(mut s: State, tag: str, move result: Result<str, client.CallError>, mut d: frame.Desk) {
+    if tag.starts_with("load:") {
+        let again = s.load.hear(tag, result)
+        if !s.taken.is_empty() && !s.runs.open() && s.load.settled() { s.give(mut d) }
+        if again { s.remake(mut d); s.paged(tag, mut d) }
+        if tag.ends_with(":fill") || tag.ends_with(":filled") { s.filled(tag, result, mut d) }
+        if s.load.first_check(d.now.at * 1000) { d.after(.List, "first", 1000) }
+        return
+    }
+    if tag.starts_with("deed:") { let rest = tag[5..tag.len()].clone(); s.deeds.hear(rest, move result); return }
+    if tag.starts_with("run:") { let rest = tag[4..tag.len()].clone(); s.runs.hear(rest, result); return }
+    if tag.starts_with("pin:") { let rest = tag[4..tag.len()].clone(); if s.pins.hear(rest, result) { s.fail(mut d, "errors.daemonUnavailable", "", 1) }; s.announce(mut d); return }
+    if tag.starts_with("here:") { s.arrived(tag, result, mut d); return }
+    if tag.starts_with("eml:") || tag.starts_with("grab:") { s.saves_answer(tag, result, mut d); return }
+    if tag.starts_with("put:") || tag.starts_with("see:") { s.backs_answer(tag, result, mut d); return }
+    match tag {
+        "notes" => s.notes.hear(result)
+        // Whether it was dismissed says the daemon.
+        "note:gone" => if result is .Err(_) { s.notes.gone = []; s.ask_notes(true, mut d) }
+        "members" => { if result is .Ok(text) { s.members = text.clone(); s.held_now(d); if s.draft.open { s.count_sheet(d) } } }
+        "refresh" => {
+            s.refreshing = false
+            if result is .Err(e) { d.toast(layers.Toast { key: "list:error", kind: .Error, text: why_of(d, e), close: true, life_ms: layers.TOAST_MS }) }
+            else { let _ = s.reread("", "") }
+        }
+        _ => ()
+    }
+    if tag == "sync:${s.round}" { s.synced(result, mut d) }
+    match tag {
+        "wake" => { s.load.ask("naps", client.Method.SNOOZE_LIST, "{}"); if result is .Err(e) { s.fail(mut d, "snooze.failed", why_of(d, e), 1) } }
+        _ => ()
+    }
+}
+fn State.event(mut s: State, topic: client.Topic, payload: str, mut d: frame.Desk) {
+    match topic {
+        .DeleteQueueLanded => s.deeds.landed(payload)
+        .DeleteQueueChanged => s.deeds.queue_changed()
+        .BulkProgress => s.runs.event(payload)
+        .AttachmentExportProgress => s.grab_event(payload, mut d)
+        .FollowUp => s.pins.event(payload)
+        // shortcut: read from the daemon's own news until the search tells it on the desk.
+        // "complete", "error" or "cancelled"; nothing while it runs.
+        .MailSearchProgress => s.search = if ((std.json.Value.parse(payload) ?? .Null).get("terminal") ?? .Null).is_null() { .Runs } else { .Over }
+        .Snooze => if s.load.nap_event(payload) { s.load.again() } else { s.remake(mut d) }
+        .TagsAssigned | .AutoTagBackfillComplete => { s.load.ask("tags", client.Method.TAGS_LIST, "{}"); s.load.asked = std.Set.new<str>(); s.look(d) }
+        _ => ()
+    }
+}
+fn State.later(mut s: State, tag: str, mut d: frame.Desk) {
+    if tag == "sync:${s.round}" { s.follow(mut d); return }
+    if tag == "here" { d.call(.List, "here:see", client.Method.SYNC_REFRESH_STATUS, "{}"); return }
+    if tag.starts_with("see:") { s.backs.look(tag[4..tag.len()].parse_u64() ?? 0); return }
+    if tag == "glide" { s.gliding = false; return }
+    match tag {
+        "deeds" => s.deeds.tick()
+        "runs" => s.runs.ask()
+        "first" => s.load.look_again()
+        "older" => s.page_again(d)
+        "fill" => s.fill_on(d)
+        "swipe" => s.swipe.quiet = false
+        "arc" => if std.mem.replace(mut s.wheel, .None) is .Some(w) { let w = move w; w.waited(); s.wheel = .Some(move w) }
+        "lead" => d.lead = ""
+        "card" => s.on_card(.Away, mut d)
+        "told" => s.saves.told = .None
+        "look" => { s.looking = false; s.look(d) }
+        "refresh" => s.refreshing = false
+        _ => ()
+    }
+}
+fn State.said(mut s: State, move say: frame.Say, mut d: frame.Desk) {
+    match move say {
+        .Go { place } => s.go(move place, mut d)
+        .OpenMail { key } => s.open_mail(move key, mut d)
+        .CloseMail => if d.mail is .Some(_) { d.mail = .None; d.say(.MailChanged) }
+        .Step { by } => s.step(by, mut d)
+        .Do { deed, mails } => {
+            // Only what asks takes `about` over: a question or a list of folders may be open about other mail.
+            let asks = match deed { .Delete | .DeleteFromServer | .DeleteEverywhere | .Unarchive => true, _ => false }
+            let (about, at) = (s.about.clone(), s.where.clone())
+            s.about = [name_of(k) for k in mails]
+            s.where = .None
+            s.deed(move deed, move mails, mut d)
+            if !asks { s.about = move about; s.where = at }
+        }
+        // `about` stays: a question may be open about other mail.
+        .Reread { account, mailbox } => { let _ = s.reread(account, mailbox) }
+        .Answered { mail, forward } => if !d.read_only { s.deeds.logins = d.logins.clone(); let own = s.targets(d, [mail]); s.deeds.answered(move own, forward) }
+        .Refresh { account } => s.refresh(account, mut d)
+        .Pick { mails } => { s.untick(mut d); for k in mails { let _ = s.ticked.insert(name_of(k)) }; s.picking = !s.ticked.is_empty(); s.tell_picked(mut d) }
+        .BulkOperations => { s.picking = true; s.draft.open = false; s.change_sheet(.Page { name: "bulk" }, mut d) }
+        .More => if !s.load.more() { s.fill(d) }
+        // The row that would tell that the pointer left is gone.
+        .PlaceChanged => { d.pointed = ""; if d.place is .Search { s.search = .Unknown } }
+        .Rows => if d.place is .Search { s.found(mut d) } else { s.scroll = 0.0; s.relay(d); s.look(d); s.tidy(mut d) }
+        .SettingsChanged => { if !lights(d) { d.pointed = "" }; s.ask_notes(false, mut d); s.ask_hidden(d); s.remake(mut d) }
+        .AccountsChanged | .FoldersChanged | .ViewsChanged => if s.started { s.regather(mut d) } else { s.start(mut d) }
+        _ => ()
+    }
+}
+
+// ---- Places ----
+
+/// Opens the first place as soon as the accounts are known.
+fn State.start(mut s: State, mut d: frame.Desk) {
+    if s.started || d.accounts.is_empty() { return }
+    let place = d.place.clone()
+    s.go(move place, mut d)
+}
+fn State.go(mut s: State, move place: frame.Place, mut d: frame.Desk) {
+    let same = s.started && d.place == place
+    if !same {
+        s.filter = Filter {}
+        s.kept = std.Set.new<str>()
+        s.scroll = 0.0
+        s.open = []
+        s.sender = ""
+        s.picking = false
+        s.batch = false
+        s.jump = .None
+        d.shut("list:bulk")
+        s.untick(mut d)
+    }
+    d.place = move place
+    s.started = !d.accounts.is_empty()
+    for a in d.accounts { let _ = s.deeds.emails.insert(a.id.clone(), a.email.clone()) }
+    if d.place is .Search { s.found(mut d) }
+    else if d.place is .View { id, account, mailbox } { s.load.open_view(id, view_accounts(d, account), view_folder(d, account, mailbox)) }
+    else { s.load.open(boxes_of(d, d.place, s.load.naps), d.now.at * 1000) }
+    s.ask_hidden(d)
+    s.sync_shown(mut d)
+    if !same { d.say(.PlaceChanged); if d.mail is .Some(_) { d.mail = .None; d.say(.MailChanged) } }
+    s.remake(mut d)
+}
+fn State.ask_hidden(mut s: State, d: frame.Desk) {
+    let ask = hide_question(d, d.place)
+    if ask.is_empty() { s.load.book.held = .None } else { s.load.hide(ask) }
+}
+/// The accounts or the folders are others now: reads what this place lacks.
+fn State.regather(mut s: State, mut d: frame.Desk) {
+    for a in d.accounts { let _ = s.deeds.emails.insert(a.id.clone(), a.email.clone()) }
+    if d.place is .View { .. } | .Search { return }
+    let boxes = boxes_of(d, d.place, s.load.naps)
+    let same = boxes.len() == s.load.boxes.len()
+    if same { for i in 0..boxes.len() { if boxes[i].account != s.load.boxes[i].account || boxes[i].mailbox != s.load.boxes[i].mailbox { same = false } } }
+    if same { return }
+    s.load.open(move boxes, d.now.at * 1000)
+    s.ask_hidden(d)
+    s.sync_shown(mut d)
+    s.remake(mut d)
+}
+/// The search put its rows on the desk.
+fn State.found(mut s: State, mut d: frame.Desk) {
+    s.load.open([], d.now.at * 1000)
+    s.load.book.letters = [letter_from(r) for r in d.rows]
+    s.load.book.index()
+    s.order = [i for i in 0..d.rows.len()]
+    s.relay(d)
+    s.tidy(mut d)
+}
+fn State.reread(mut s: State, account: str, mailbox: str) -> bool {
+    if account.is_empty() || s.load.view { s.load.again(); return true }
+    s.load.changed(account, mailbox)
+}
+
+fn State.refresh(mut s: State, account: str, mut d: frame.Desk) {
+    if d.read_only { let _ = s.reread("", ""); return }
+    s.refreshing = true
+    let one = if !account.is_empty() { ",\"accountId\":${js(account)}" } else if d.place is .Folder { account: open, mailbox } { ",\"accountId\":${js(open)},\"mailbox\":${js(mailbox)}" } else { "" }
+    d.call(.List, "refresh", client.Method.SYNC_REFRESH, "{\"requestId\":\"list-${d.now.at}\",\"reason\":\"manual\"$one}")
+}
+/// Hears of new mail. The daemon hands each change out once, so a window that may change nothing only looks from time to time.
+fn State.follow(mut s: State, mut d: frame.Desk) {
+    if d.read_only { let _ = s.reread("", ""); d.after(.List, "sync:${s.round}", 60_000); return }
+    d.call(.List, "sync:${s.round}", client.Method.SYNC_EVENTS, "{\"since\":${s.since},\"timeoutMs\":25000}")
+}
+fn State.synced(mut s: State, result: Result<str, client.CallError>, mut d: frame.Desk) {
+    let .Ok(text) = result else { d.after(.List, "sync:${s.round}", 5000); return }
+    let v = std.json.Value.parse(text) ?? .Null
+    s.since = number_in(v, "gen")
+    let news = v.get("changes") ?? .Null
+    if (v.get("resyncRequired") ?? .Null).as_bool() ?? false { let _ = s.reread("", "") }
+    if s.load.view && news.len() > 0 { s.load.again() }
+    for i in 0..news.len() {
+        let one = news.at(i) ?? .Null
+        let _ = s.load.changed(word_in(one, "accountId"), word_in(one, "mailbox"))
+    }
+    // The daemon hands them out once, and only here.
+    let notices = v.get("notifications") ?? .Null
+    for i in 0..notices.len() { d.orders.push(.Arrived { notice: (notices.at(i) ?? .Null).encode() }) }
+    if news.len() > 0 { s.ask_hidden(d); d.say(.FoldersChanged) }
+    // A daemon that doesn't wait for news isn't asked again at once.
+    if news.len() > 0 { s.follow(mut d) } else { d.after(.List, "sync:${s.round}", 1000) }
+}
+
+// ---- Out ----
+
+/// Hands the desk what the parts below want asked, and what they have to tell.
+fn State.flush(mut s: State, mut d: frame.Desk) {
+    d.more = s.has_more(d)
+    d.view_state = if !s.load.view || s.load.view_off.is_empty() { "" } else if among(["building", "off"], s.load.view_off) { s.load.view_off.clone() } else { "error" }
+    s.tell(mut d)
+    for a in move std.mem.replace(mut s.load.asks, []) { d.call(.List, a.tag, a.method, a.params) }
+    for c in move std.mem.replace(mut s.pins.calls, []) { d.call(.List, "pin:${c.tag}", c.method, c.params) }
+    for c in move std.mem.replace(mut s.deeds.calls, []) { d.call(.List, "deed:${c.tag}", c.method, c.params) }
+    for c in move std.mem.replace(mut s.runs.calls, []) { d.call(.List, "run:${c.tag}", c.method, c.params) }
+    for c in move std.mem.replace(mut s.saves.calls, []) { d.call(.List, c.tag, c.method, c.params) }
+    for c in move std.mem.replace(mut s.backs.calls, []) { d.call(.List, c.tag, c.method, c.params) }
+    if s.deeds.open() && !d.read_only { d.after(.List, "deeds", AGAIN_MS) }
+    if s.runs.open() { d.after(.List, "runs", 1000) }
+}
+
+/// Right before each draw: for what moves.
+pub fn State.settle<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) {
+    let high = s.list_high(d)
+    if high != s.high { s.high = high; s.bound() }
+    let snap = !(scene.motion.pref is .Full)
+    s.swipe.at.settle(scene.now_ns, snap)
+    s.swipe.back.settle(scene.now_ns, snap)
+    if !s.swipe.back.moving() { s.swipe.last = "" }
+    if s.moving_wheel() { let .Some(w) = std.mem.replace(mut s.wheel, .None) else { return }; w.shown.settle(scene.now_ns, snap); s.wheel = .Some(move w) }
+}
+pub fn State.moving(s: State) -> bool { s.swipe.at.moving() || s.swipe.back.moving() || s.moving_wheel() }
+fn State.moving_wheel(s: State) -> bool { if s.wheel is .Some(w) { w.shown.moving() } else { false } }
+
+/// True when this screen has something to show there; the program asks before it makes room.
+pub fn State.fills(s: State, _d: frame.Desk, spot: frame.Spot) -> bool { spot is .Main || spot is .Hud && (s.draft.open || s.wheel is .Some(_)) }
+
+/// Fills a spot. `hole` draws what belongs to another screen.
+pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    match spot {
+        .Main => draw_list(s, mut v, d, send, hole)
+        .Hud => if s.fills(d, .Hud) { v.scope("maillist-sheet", |move m: Msg| -> M { send(move m) }) { mut v => if s.draft.open { draw_sheet(s, mut v, d) }; draw_wheel(s, mut v, d) } }
+        .Dialog { key } => v.scope("maillist-dialog", |move m: Msg| -> M { send(move m) }) { mut v => draw_dialog(s, mut v, d, key) }
+        .Toast { key } => if key == "list:run" { v.scope("maillist-run", |move m: Msg| -> M { send(move m) }) { mut v => draw_run(s, mut v, d) } } else if key == "list:left" { v.scope("maillist-left", |move m: Msg| -> M { send(move m) }) { mut v => draw_left(s, mut v, d) } } else if key == "list:bulk" { v.scope("maillist-bubble", |move m: Msg| -> M { send(move m) }) { mut v => draw_bubble(s, mut v, d) } } else if key == "list:selection" { v.scope("maillist-bar", |move m: Msg| -> M { send(move m) }) { mut v => draw_bar(s, mut v, d) } }
+        _ => ()
+    }
+}

@@ -36,6 +36,7 @@ This file is the overview. Each area has its own file; read the ones your change
 | [Bulk operations and identity](architecture/bulk-and-identity.md) | Bulk jobs, header batch and row identity, external mirror paths |
 | [Frontend](architecture/frontend.md) | Shared UI, atomic design, import layers, message actions, delete confirmation, notifications, privacy mode, export |
 | [Tauri shell](architecture/shell.md) | Windows, folder access, bookmark forwarders, leases |
+| [Blood interface](architecture/blood.md) | The second Mac interface in `blood/`: switch, hand-over, build, signing, keeping it in step |
 | [Daemon](architecture/daemon.md) | Module layout, method and event registries, aliases, learned rules, body scan, verdicts, fonts, lifecycle messages, lessons, AI, OpenPGP, S/MIME, auto tags, account transfer, phone setup |
 | [Daemon: accounts and transports](architecture/daemon-accounts.md) | Account and credential routes, account removal, OAuth tokens, keychain and connectivity gates, Graph, JMAP |
 | [Daemon: sync](architecture/daemon-sync.md) | Probe, folder list, refresh, pipeline focus, unread counts, download modes, whole-message reads |

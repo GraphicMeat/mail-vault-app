@@ -1,0 +1,184 @@
+/// The quick actions, the files that leave the list and the mail that goes back, with a made-up daemon; above all when its answer is lost.
+namespace maillist
+
+/// a9 lies in the vault alone: the server's copy is gone.
+const GONE: str = "{\"uid\":9,\"subject\":\"Old one\",\"messageId\":\"<m9@example.com>\",\"date\":\"2026-11-01T10:00:00Z\",\"from\":{\"address\":\"ana@example.com\"},\"flags\":[\"\\\\Seen\"],\"isArchived\":true,\"serverDeleted\":true}"
+fn with_gone() -> Hall needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let h = hall()?
+    let _ = h.tell("vault_uid_sets", .Ok("{\"saved\":[1,9],\"archived\":[1,9]}"))
+    let _ = h.tell("local_index_read", .Ok("[$GONE]"))
+    h
+}
+fn Hall.press(mut h: Hall, line: u64, id: str) { h.on(.Row { line, id: id.clone() }) }
+fn Hall.params(h: Hall, method: str) -> str { let out = ""; for (_, m, p) in h.open { if m == method { out = p.clone() } }; out }
+fn Hall.at(h: Hall, name: str) -> u64 { for i in 0..h.s.lines.len() { if h.s.names_at(i).contains(name) { return i } }; 0 }
+
+test "a right click opens the wheel there, and what is let go over a wedge is done" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.on(.Menu { line: 2, x: 700.0, y: 400.0 })
+        let .Some(w) = h.s.wheel else { assert false; return }
+        assert w.x == 548.0 && h.s.fills(h.d, .Hud)
+        let at: u64 = 0
+        for i in 0..w.acts.len() { if w.acts[i].action == "toggleRead" { at = i } }
+        let (x, y) = w.icon_at(.Wedge(at))
+        h.on(.Turn(.Lift { x, y, ns: 0 }))
+        assert h.s.wheel is .None && h.rows() == "b4* a3 a2 a1*"
+        // A small window gets the menu.
+        h.d.size = ui.Size { w: 400.0, h: 900.0 }
+        h.on(.Menu { line: 2, x: 100.0, y: 400.0 })
+        assert h.s.wheel is .None
+    }
+}
+test "the dots of the bar follow the settings, and a wheel opens where they stand" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.on(.Tick { line: 1 })
+        h.on(.Dots { line: .None, node: .None, x: 500.0, y: 800.0, ns: 0 })
+        assert h.s.wheel is .None
+        h.d.set(.List, "quickActions", std.json.Value.parse("{\"defaults\":{\"selection\":{\"mode\":\"radial\"}}}")?)
+        h.on(.Dots { line: .None, node: .None, x: 500.0, y: 400.0, ns: 0 })
+        assert h.s.wheel is .Some(_)
+    }
+}
+test "put back: offered for the last copy alone, and told when refused" {
+    provide { std.sys.Host } {
+        let h = with_gone()?
+        assert h.rows() == "b4* a3 a2* a1* a9"
+        h.press(h.at("a:INBOX:1"), "putBack")
+        assert h.count("messages.put_back") == 0
+        h.press(h.at("a:INBOX:9"), "putBack")
+        h.press(h.at("a:INBOX:9"), "putBack")
+        assert h.count("messages.put_back") == 1 && h.params("messages.put_back") == "{\"items\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":9}]}"
+        assert h.tell("messages.put_back", .Ok("{\"restored\":[],\"failed\":[{\"error\":\"putBack.noMessageId\"}]}"))
+        assert h.toast("no Message-ID") && !h.s.deeds.busy("a:INBOX:9")
+    }
+}
+test "put back, answer lost: the vault is asked what came of it, nothing is sent twice" {
+    provide { std.sys.Host } {
+        for home in [true, false] {
+            let h = with_gone()?
+            h.press(h.at("a:INBOX:9"), "putBack")
+            assert h.tell("messages.put_back", .Err(.Lost))
+            assert h.toasts.is_empty() && h.s.deeds.doubts("a:INBOX:9")
+            // Pressed again while nobody knows: no second one.
+            h.press(h.at("a:INBOX:9"), "putBack")
+            assert h.count("messages.put_back") == 1
+            // The daemon is still away: nothing is learned, nothing is told.
+            while h.tell("local_index_read", .Err(.Unavailable { why: .Closed })) {}
+            h.hear(.After { tag: "see:1" })
+            assert h.toasts.is_empty() && h.s.deeds.doubts("a:INBOX:9")
+            if home {
+                assert h.tell("local_index_read", .Ok("[]"))
+                assert h.toasts.is_empty() && !h.s.deeds.busy("a:INBOX:9")
+            } else {
+                // It may still be at it: only a third look is believed.
+                for n in 0..3u64 { assert h.toasts.is_empty(); while h.tell("local_index_read", .Ok("[$GONE]")) {}; if n < 2 { h.hear(.After { tag: "see:1" }) } }
+                assert h.toast("Could not put this email back") && !h.s.deeds.doubts("a:INBOX:9")
+            }
+            assert h.count("messages.put_back") == 1
+        }
+    }
+}
+test "waking a snoozed mail: a lost answer is read from the daemon's list, not sent again" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let naps = "[{\"id\":\"s1\",\"accountId\":\"a\",\"messageId\":\"<m1@example.com>\",\"wakeAt\":1799999999000,\"state\":\"snoozed\"}]"
+        assert h.tell("snooze.list", .Ok(naps))
+        h.does(.Unsnooze, [1])
+        let asked = h.count("snooze.list")
+        assert h.tell("snooze.cancel", .Err(.Lost))
+        assert h.count("snooze.cancel") == 1 && h.count("snooze.list") == asked + 1
+        assert h.tell("snooze.list", .Ok("[]"))
+        assert h.s.load.naps.is_empty() && h.count("snooze.cancel") == 1
+    }
+}
+test "a mail as a file: written, read back, and told only when it isn't there" {
+    provide { std.sys.Host } {
+        for whole in [true, false] {
+            let h = with_gone()?
+            h.press(h.at("a:INBOX:1"), "exportEml")
+            assert h.saves == ["eml|2026-12-01 1000 - ana@example.com - Mail 1.eml"]
+            h.hear(.Files { tag: "eml", paths: ["/made/up/one.eml"] })
+            assert h.tell("maildir_read_raw_source", .Ok("\"SGVsbG8=\""))
+            assert h.written == ["/made/up/one.eml 5"] && h.toasts.is_empty()
+            h.hear(.File { tag: "eml:0", bytes: if whole { .Some(std.bytes.Bytes.from_vec([72u8, 101, 108, 108, 111])) } else { .None } })
+            assert h.toast("Export failed") == !whole
+        }
+    }
+}
+test "several mails go into a folder; one that can't be read is named, the others are written" {
+    provide { std.sys.Host } {
+        let h = with_gone()?
+        h.on(.Tick { line: h.at("a:INBOX:1") })
+        h.on(.Tick { line: h.at("a:INBOX:9") })
+        h.on(.Tick { line: h.at("a:INBOX:3") })
+        h.on(.Bar { id: "exportEml", node: .None })
+        h.hear(.Files { tag: "emls", paths: ["/made/up"] })
+        // Mail that isn't in the vault has no file.
+        assert h.count("maildir_read_raw_source") == 2
+        assert h.tell("maildir_read_raw_source", .Err(.Lost)) && h.tell("maildir_read_raw_source", .Ok("\"SGVsbG8=\""))
+        assert h.written.len() == 1 && !h.toast("Export failed")
+        h.hear(.File { tag: "eml:1", bytes: .Some(std.bytes.Bytes.from_vec([72u8, 101, 108, 108, 111])) })
+        assert h.toast("Export failed") && h.count("maildir_read_raw_source") == 2
+    }
+}
+
+/// A view of the last 30 days that wants attachments; now is 4 January 2027.
+fn files_view() -> Hall needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let h = hall()?
+    h.d.views.push(client.SavedView { id: "v", name: .Some("Bills"), icon: .None, builtin: .None })
+    h.say(.Go { place: .View { id: "v", account: "", mailbox: "" } })
+    let _ = h.tell("views.list", .Ok("[{\"id\":\"v\",\"name\":\"Bills\",\"def\":{\"hasAttachments\":true,\"withinDays\":30}}]"))
+    let _ = h.tell("views.evaluate", .Ok("{\"available\":true,\"total\":0,\"rows\":[]}"))
+    h
+}
+fn Hall.job(h: Hall) -> str { if h.s.saves.grab is .Some(g) { g.job.clone() } else { "" } }
+test "attachments of a view over two months: the wheel asks which, a folder is chosen, the daemon tells how it goes" {
+    provide { std.sys.Host } {
+        let h = files_view()?
+        h.on(.Save { x: 300.0, y: 100.0 })
+        let .Some(w) = h.s.wheel else { assert false; return }
+        assert w.size == SMALL_W && w.acts.len() == 3
+        h.on(.Turn(.Press { arc: false, at: 2 }))
+        h.hear(.Files { tag: "grab", paths: ["/made/up"] })
+        let asked = h.params("views.export_attachments")
+        // December alone, from where the 30 days begin.
+        assert asked.contains("\"dateFrom\":1796464800") && asked.contains("\"dateTo\":1798761599") && asked.contains("\"withinDays\":null") && asked.contains("/made/up/Bills December 2026 - Attachments")
+        assert h.tell("views.export_attachments", .Ok("{}"))
+        // Begun is not done.
+        assert h.s.saves.told is .None
+        h.hear(.Event { topic: .AttachmentExportProgress, payload: "{\"jobId\":\"other\",\"finished\":true}" })
+        h.hear(.Event { topic: .AttachmentExportProgress, payload: "{\"jobId\":\"${h.job()}\",\"done\":2,\"total\":5}" })
+        assert h.s.saves.grab is .Some(_)
+        h.hear(.Event { topic: .AttachmentExportProgress, payload: "{\"jobId\":\"${h.job()}\",\"finished\":true,\"result\":{\"files\":3,\"skipped\":1,\"dir\":\"/made/up/x\"}}" })
+        assert h.s.saves.told is .Some(t) && !t.bad && t.text.contains("1 message is not in the vault")
+    }
+}
+test "attachments, line broken: the save may go on, so it is neither called done nor begun again" {
+    provide { std.sys.Host } {
+        let h = files_view()?
+        h.on(.SaveMonths { first: 2026 * 12, count: 12 })
+        h.hear(.Files { tag: "grab", paths: ["/made/up"] })
+        assert h.tell("views.export_attachments", .Err(.Lost))
+        assert h.s.saves.grab is .Some(_) && h.s.saves.told is .None
+        h.hear(.Gone)
+        h.hear(.Fresh)
+        assert h.s.saves.grab is .None && h.count("views.export_attachments") == 1
+        assert h.s.saves.told is .Some(t) && t.bad
+        h.hear(.After { tag: "told" })
+        assert h.s.saves.told is .None
+        // No folder chosen: nothing happens, and it can be asked for again.
+        h.on(.SaveMonths { first: 2026 * 12, count: 12 })
+        h.hear(.Files { tag: "grab", paths: [] })
+        assert h.s.saves.grab is .None && h.count("views.export_attachments") == 1
+    }
+}
+test "a view's window as the daemon reads it" {
+    let now = words.When { at: 1_799_056_800, offset: 3600 }
+    let last = view_window(std.json.Value.parse("{\"range\":\"lastMonth\",\"withinDays\":3}")?, now)
+    assert last == (.Some(1_796_079_600), .Some(1_798_757_999))
+    assert view_window(.Null, now) == (.None, .None) && two_months(.Null, now) is .None
+    assert two_months(std.json.Value.parse("{\"range\":\"lastYear\"}")?, now) is .None
+    assert two_months(std.json.Value.parse("{\"withinDays\":30}")?, now) is .Some(_)
+}

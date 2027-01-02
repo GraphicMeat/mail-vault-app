@@ -1,0 +1,82 @@
+/// A made-up daemon out of a file: what today's app was told by its own made-up one (`checker/today-scenes.mjs`).
+/// For tests and samples; no socket, no real mail.
+namespace frame
+
+@derive(std.Json) struct Told { method: str, params: std.json.Value, result: std.json.Value }
+pub struct Made { told: Vec<Told> }
+
+pub fn made(text: str) -> Made fails { std.json.Bad } { Made { told: std.json.decode<Vec<Told>>(text)? } }
+/// Adds the answers of another file; they come before the ones it had.
+pub fn Made.more(mut m: Made, text: str) fails { std.json.Bad } {
+    let told = std.json.decode<Vec<Told>>(text)?
+    for old in move std.mem.replace(mut m.told, []) { told.push(move old) }
+    m.told = move told
+}
+/// What it says to this call: the one with the same params, or else the first with this method.
+pub fn Made.answer(m: Made, method: str, params: str) -> Option<str> {
+    let asked = std.json.Value.parse(params) ?? .Null
+    let first: Option<u64> = .None
+    for i in 0..m.told.len() {
+        if m.told[i].method != method { continue }
+        if same(m.told[i].params, asked) { return .Some(m.told[i].result.encode()) }
+        if first is .None { first = .Some(i) }
+    }
+    if first is .Some(i) { return .Some(m.told[i].result.encode()) }
+    .None
+}
+/// The order of an object's keys doesn't matter.
+fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    if a is .Object { keys, .. } {
+        if !b.is_object() || a.len() != b.len() { return false }
+        for i in 0..keys.len() {
+            let key = keys.get(i)
+            let (x, y) = (a.get(key) ?? .Null, b.get(key) ?? .Null)
+            if !same(x, y) { return false }
+        }
+        return true
+    }
+    if a.is_array() {
+        if !b.is_array() || a.len() != b.len() { return false }
+        for i in 0..a.len() { if !same(a.at(i) ?? .Null, b.at(i) ?? .Null) { return false } }
+        return true
+    }
+    a.encode() == b.encode()
+}
+
+/// Answers every call on the desk and hands the answers to `hear`, until nothing more is asked. The other orders stay.
+/// Returns the calls made, as `method params`. A method the made-up daemon doesn't know fails as `Refused` would.
+pub fn Made.serve(m: Made, mut d: Desk, hear: |Who, move Heard, mut Desk| -> ()) -> Vec<str> {
+    let calls: Vec<str> = []
+    for _round in 0..50 {
+        let kept: Vec<Order> = []
+        let asked: Vec<(Who, str, client.Method, str)> = []
+        for order in move d.take() {
+            match move order {
+                .Call { who, tag, method, params } => asked.push((who, move tag, method, move params))
+                other => kept.push(move other)
+            }
+        }
+        d.orders = move kept
+        if asked.is_empty() { break }
+        for (who, tag, method, params) in move asked {
+            calls.push("${method.name()} $params")
+            let result: Result<str, client.CallError> = if m.answer(method.name(), params) is .Some(text) { .Ok(text) } else { .Err(.Unavailable { why: .Closed }) }
+            hear(who, .Answer { tag: tag.clone(), result: move result }, mut d)
+        }
+    }
+    calls
+}
+
+/// What a made-up Mac says to an order for the system: a folder is picked, two programs open any file, nothing was set
+/// before, and all that is asked for works. `.None`: no answer is due.
+pub fn pretend(o: Order) -> Option<(Who, Heard)> {
+    let (who, tag, what): (Who, str, System) = match o {
+        .PickFiles { who, tag, folders: true, .. } => return .Some((who, .Files { tag: tag.clone(), paths: ["/made-up/Folder"] }))
+        .OpenFile { who, tag, .. } | .Eject { who, tag, .. } => (who, tag.clone(), .Done { ok: true, why: "" })
+        .Programs { who, tag, .. } => (who, tag.clone(), .Programs { all: [Program { name: "Preview", path: "/made-up/Preview.app", default: true }, Program { name: "Painter", path: "/made-up/Painter.app", default: false }] })
+        .MailApp { who, tag, make } => (who, tag.clone(), .MailApp { ours: make, can_set: true, hint: "" })
+        .LoginItem { who, tag, set } => (who, tag.clone(), .LoginItem { on: set ?? false, there: true, approval: false, reason: "", why: "" })
+        _ => return .None
+    }
+    .Some((who, .System { tag, what }))
+}

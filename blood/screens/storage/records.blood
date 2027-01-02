@@ -1,0 +1,525 @@
+/// The records archive of an account on the backup folder: a log that nobody can change unnoticed, for mail that must be
+/// kept by law. The daemon does all of it; calls that touch the folder go through the shell, which holds its access.
+namespace storage
+
+const REC: str = "storage:records"
+/// The password fields of the system, out of this screen's hundred: three of a dialog, then one for each card.
+fn secret_slot(n: u32) -> u32 { frame.Who.Storage.slots() + n }
+const CARD_SLOT: u32 = 10
+const PAGE_ROWS: u64 = 200
+
+@derive(Eq, Show)
+pub enum RecMsg {
+    Keep { account: str }, Unlock { account: str }, Settle { account: str }
+    /// What is typed as years; `folder` "" is the whole account.
+    Years { account: str, folder: str, text: str }, SaveYears
+    PickFolder { account: str, at: ui.Id }, AddFolder { account: str }
+    Hold { account: str }, Reason { account: str, text: str }, StartHold { account: str }
+    Stamping { account: str }, Lock { account: str }
+    Dialog { account: str, kind: str }
+    CheckCode { account: str, text: str }, Check { account: str }, Report { account: str }
+    StopJob { account: str }
+    // In a dialog.
+    Typed { text: str }, CopyCode
+    Tick { line: i64 }, TickAll, More
+    Group { at: ui.Id }, From { text: str }, To { text: str }, MoreLog
+    Press { id: str }, Words { text: str }, InFolder { name: str }, ShowSaved
+}
+pub struct Rec {
+    view: std.json.Value = .Null
+    busy: bool = false
+    error: str = ""
+    note: str = ""
+    reason: str = ""
+    holding: bool = false
+    folder: str = ""
+    code: str = ""
+    secret: bool = false
+    /// A period that is typed and not saved yet: its folder and the text.
+    years: Option<(str, str)> = .None
+}
+pub struct RecJob { account: str, id: str, kind: str, done: f64 = 0.0, total: f64 = 0.0, then: str = "" }
+pub struct Records {
+    of: std.Map<str, Rec> = std.Map.new()
+    jobs: Vec<RecJob> = []
+    /// Of jobs that this program did not start.
+    told: std.Map<str, std.json.Value> = std.Map.new()
+    runs: u64 = 0
+    // The one dialog that is open.
+    who: str = ""
+    kind: str = ""
+    busy: bool = false
+    error: str = ""
+    code: str = ""
+    typed: str = ""
+    copied: bool = false
+    /// The passwords in the dialog will do.
+    fits: bool = false
+    /// What the texts of the system's fields are asked for: "check" or "go", and those that came.
+    reading: str = ""
+    texts: Vec<(u32, str)> = []
+    rows: Option<Vec<std.json.Value>> = .None
+    ticked: Vec<i64> = []
+    shown: u64 = PAGE_ROWS
+    group: str = ""
+    from: str = ""
+    to: str = ""
+    total: f64 = 0.0
+    words: str = ""
+    folders: Vec<str> = []
+    saved: str = ""
+    dest: str = ""
+    folder: str = ""
+    /// A text on its way into a file, and whose note says how that went.
+    file: str = ""
+    file_for: str = ""
+}
+/// The choices of the log's filter, and the events in each.
+const GROUPS: [(str, str); 6] = [("mail", "saved found repaired encrypted"), ("moves", "moved renamed"), ("deletions", "deleted refused"), ("runs", "run_started run_ended failed"), ("checks", "checked stamped exported"), ("rules", "opened sealed period hold keeping complete stamping password")]
+
+fn State.rec(s: State, account: str) -> Rec { s.sched.records.of.get(account) ?? Rec {} }
+fn State.put_rec(mut s: State, account: str, move r: Rec) { s.sched.records.of.insert(account.clone(), move r) }
+fn who_params(d: frame.Desk, account: str) -> Vec<(str, str)> { [("accountId", js(account)), ("email", js(email_of(d, account)))] }
+fn State.records_call(mut s: State, mut d: frame.Desk, tag: str, method: str, account: str, more: [(str, str)]) {
+    let params = who_params(d, account)
+    for (k, v) in more { params.push((k.clone(), v.clone())) }
+    s.ask_shell(mut d, tag, "records_call", obj([("method", js(method)), ("params", obj(params))]))
+}
+fn State.open_records(mut s: State, mut d: frame.Desk) { for a in shown_accounts(d) { s.read_records(a.id, mut d) } }
+fn State.read_records(mut s: State, account: str, mut d: frame.Desk) { s.records_call(mut d, "rec.view.$account", "backup.records.get", account, []) }
+
+fn job_for(s: State, account: str) -> Option<RecJob> {
+    for j in s.sched.records.jobs { if j.account == account { return .Some(j.clone()) } }
+    let j = s.sched.records.told.get(account) ?? at(s.rec(account).view, "job")
+    if j.is_object() { .Some(RecJob { account: account.clone(), id: text_of(j, "jobId"), kind: text_of(j, "kind"), done: num_of(j, "done"), total: num_of(j, "total") }) } else { .None }
+}
+/// `after`: what follows once it is done: "settle", "dialog" (close it), "dialog-settle", "hold", "unlock", "folder".
+fn State.change_records(mut s: State, account: str, change: [(str, str)], after: str, mut d: frame.Desk) {
+    let r = s.rec(account)
+    r.busy = true
+    if after.starts_with("dialog") { s.sched.records.busy = true; s.sched.records.error = "" } else { r.error = "" }
+    s.put_rec(account, move r)
+    if after.starts_with("dialog") { s.show_records(mut d) }
+    s.records_call(mut d, "rec.change.$after.$account", "backup.records.change", account, [("change", obj(change))])
+}
+fn State.start_records_job(mut s: State, account: str, kind: str, more: [(str, str)], folder: str, then: str, mut d: frame.Desk) {
+    s.sched.records.runs += 1
+    let id = "records-${d.now.at}-${s.sched.records.runs}"
+    s.sched.records.jobs.push(RecJob { account: account.clone(), id: id.clone(), kind: kind.clone(), then: then.clone() })
+    let r = s.rec(account); r.error = ""; r.note = ""; s.put_rec(account, move r)
+    let work: Vec<(str, str)> = [("kind", js(kind))]
+    for (k, v) in more { work.push((k.clone(), v.clone())) }
+    let params = who_params(d, account)
+    params.push(("jobId", js(id))); params.push(("work", obj(work)))
+    s.ask_shell(mut d, "rec.start.$id", "records_start", obj([("params", obj(params)), ("folder", if folder == "" { "null" } else { js(folder) })]))
+}
+fn State.job_over(mut s: State, id: str, move r: Result<std.json.Value, str>, mut d: frame.Desk) {
+    let found: Option<RecJob> = .None
+    for i in 0..s.sched.records.jobs.len() { if s.sched.records.jobs[i].id == id { found = .Some(s.sched.records.jobs[i].clone()); let _ = drop_at(mut s.sched.records.jobs, i); break } }
+    let .Some(j) = found else { return }
+    s.read_records(j.account, mut d)
+    let mine = s.sched.records.who == j.account && s.sched.records.kind != ""
+    match move r {
+        .Err(said) => {
+            if j.then != "" && mine {
+                s.sched.records.busy = false; s.sched.records.error = move said
+                // What was deleted before it failed is not known: the list is read again, without a tick.
+                if j.kind == "delete" { s.sched.records.rows = .None; s.sched.records.ticked = []; s.records_call(mut d, "rec.expired", "backup.records.expired", j.account, []) }
+                s.show_records(mut d)
+            } else { let x = s.rec(j.account); x.error = move said; s.put_rec(j.account, move x) }
+        }
+        .Ok(v) => match j.then {
+            "check" => { let x = s.rec(j.account); x.code = ""; s.put_rec(j.account, move x) }
+            "close" => if mine { s.close_records(mut d) }
+            "rows" => if mine {
+                let rows = items(at(v, "rows"))
+                s.sched.records.ticked = []
+                for x in rows { s.sched.records.ticked.push(int_of(x, "line")) }
+                s.sched.records.rows = .Some(move rows); s.sched.records.shown = PAGE_ROWS; s.sched.records.busy = false
+                s.show_records(mut d)
+            }
+            "write" => if mine { s.write_export(v, mut d) }
+            "saved" => if mine { s.sched.records.saved = s.sched.records.dest.clone(); s.sched.records.busy = false; s.show_records(mut d) }
+            _ => {}
+        }
+    }
+}
+fn State.records_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    let (account, id) = (text_of(p, "accountId"), text_of(p, "jobId"))
+    for i in 0..s.sched.records.jobs.len() {
+        if s.sched.records.jobs[i].id != id { continue }
+        if text_of(p, "error") != "" { s.job_over(id, .Err(told(d, text_of(p, "error"))), mut d) }
+        else if is(p, "finished") { s.job_over(id, .Ok(at(p, "result")), mut d) }
+        else { s.sched.records.jobs[i].done = num_of(p, "done"); s.sched.records.jobs[i].total = num_of(p, "total") }
+        return
+    }
+    if account == "" { return }
+    if is(p, "finished") { s.sched.records.told.insert(account.clone(), .Null); if s.sched_shown(d) { s.read_records(account, mut d) } } else { s.sched.records.told.insert(account.clone(), p.clone()) }
+}
+/// The daemon was away: how a job ended can't be told, as its last word may have gone to nobody.
+fn State.records_fresh(mut s: State, mut d: frame.Desk) {
+    for j in s.sched.records.jobs.clone() { s.job_over(j.id, .Err(failed(d, .Lost)), mut d) }
+}
+
+fn State.on_records(mut s: State, move m: RecMsg, mut d: frame.Desk) {
+    // A period saves when its field is left: so before whatever else is pressed.
+    let typing = m is .Years { .. }
+    if !typing { s.save_years(mut d) }
+    match move m {
+        .SaveYears => {}
+        .Years { account, folder, text } => {
+            let r = s.rec(account)
+            if r.years is .Some((was, _)) && was != folder { s.save_years(mut d); r = s.rec(account) }
+            r.years = .Some((folder, digits_of(text, 3)))
+            s.put_rec(account, move r)
+        }
+        .Keep { account } => if can_use(s, d, account) {
+            let v = s.rec(account).view
+            let on = is(v, "on")
+            if on && !rec_ready(v) || !is(v, "keeping") && !may_archive(d, account) { return }
+            if !on { s.open_dialog(account, "enable", mut d) } else { s.change_records(account, [("do", js("keep")), ("on", if is(v, "keeping") { "false" } else { "true" })], if is(v, "keeping") { "-" } else { "settle" }, mut d) }
+        }
+        .Settle { account } => if can_use(s, d, account) { s.start_records_job(account, "settle", [], "", "", mut d) }
+        .Unlock { account } => if can_use(s, d, account) { s.sched.records.texts = []; s.sched.records.reading = "unlock.$account"; d.orders.push(.SecretRead { slot: card_slot(d, account) }) }
+        .PickFolder { account, at } => {
+            let of: Vec<layers.Choice> = [layers.Choice { id: "", label: d.words.t("records.chooseFolder") }]
+            for f in free_folders(s.rec(account).view) { of.push(layers.Choice { id: f.clone(), label: decode_utf7(f) }) }
+            d.open("storage:rec-folder.$account", d.words.t("records.folderYears"), .Node(at), .Select { of: move of, chosen: s.rec(account).folder.clone() })
+        }
+        .AddFolder { account } => if can_use(s, d, account) && s.rec(account).folder != "" { s.change_records(account, [("do", js("period")), ("folder", js(s.rec(account).folder)), ("years", "${int_of(s.rec(account).view, "years")}")], "folder", mut d) }
+        .Hold { account } => if can_use(s, d, account) {
+            if has(s.rec(account).view, "hold") { s.change_records(account, [("do", js("hold")), ("on", "false")], "-", mut d) } else { let r = s.rec(account); r.holding = !r.holding; s.put_rec(account, move r) }
+        }
+        .Reason { account, text } => { let r = s.rec(account); r.reason = text; s.put_rec(account, move r) }
+        .StartHold { account } => if can_use(s, d, account) && std.text.trim(s.rec(account).reason) != "" { s.change_records(account, [("do", js("hold")), ("on", "true"), ("reason", js(s.rec(account).reason))], "hold", mut d) }
+        .Stamping { account } => if can_use(s, d, account) { s.change_records(account, [("do", js("stamping")), ("on", if is(s.rec(account).view, "stamping") { "false" } else { "true" })], "-", mut d) }
+        .Lock { account } => if can_use(s, d, account) { s.change_records(account, [("do", js("lock"))], "-", mut d) }
+        .Dialog { account, kind } => if kind == "log" || can_use(s, d, account) { s.open_dialog(account, kind, mut d) }
+        .CheckCode { account, text } => { let r = s.rec(account); r.code = text; s.put_rec(account, move r) }
+        .Check { account } => if can_use(s, d, account) { let code = std.text.trim(s.rec(account).code).clone(); s.start_records_job(account, "check", [("code", if code == "" { "null" } else { js(code) })], "", "check", mut d) }
+        .Report { account } => {
+            let report = at(s.rec(account).view, "report")
+            let day = first_of(text_of(report, "at"), 10)
+            s.save_text("mailvault-records-check-$day.txt", check_text(d, account, report), account, mut d)
+        }
+        .StopJob { account } => if job_for(s, account) is .Some(j) { d.call(.Storage, "rec.cancel", client.Method.BACKUP_RECORDS_CANCEL, obj([("jobId", js(j.id))])) }
+        .Typed { text } => { s.sched.records.typed = text; s.show_records(mut d) }
+        .CopyCode => if s.sched.records.code != "" { d.orders.push(.Copy { text: s.sched.records.code.clone() }); s.sched.records.copied = true }
+        .Tick { line } => if !s.sched.records.busy { let t = s.sched.records.ticked.clone(); let at_line: Option<u64> = .None; for i in 0..t.len() { if t[i] == line { at_line = .Some(i) } }; if at_line is .Some(i) { let _ = drop_at(mut s.sched.records.ticked, i) } else { s.sched.records.ticked.push(line) }; s.show_records(mut d) }
+        .TickAll => if s.sched.records.rows is .Some(rows) && !s.sched.records.busy { let all = s.sched.records.ticked.len() == rows.len(); let next: Vec<i64> = []; if !all { for x in rows { next.push(int_of(x, "line")) } }; s.sched.records.ticked = move next; s.show_records(mut d) }
+        .More => s.sched.records.shown += PAGE_ROWS
+        .Group { at } => {
+            let of: Vec<layers.Choice> = [layers.Choice { id: "", label: d.words.t("records.log.all") }]
+            for (k, _) in GROUPS { of.push(layers.Choice { id: k.clone(), label: d.words.t("records.log.group.$k") }) }
+            d.open("storage:rec-group", d.words.t("records.log.filter"), .Node(at), .Select { of: move of, chosen: s.sched.records.group.clone() })
+        }
+        .From { text } => { s.sched.records.from = text; s.filter_changed(mut d) }
+        .To { text } => { s.sched.records.to = text; s.filter_changed(mut d) }
+        .Words { text } => { s.sched.records.words = text; s.filter_changed(mut d) }
+        .InFolder { name } => { if place_in(s.sched.records.folders, name) is .Some(i) { let _ = drop_at(mut s.sched.records.folders, i) } else { s.sched.records.folders.push(name) }; s.filter_changed(mut d) }
+        .Press { id } => if id == "" { if !s.sched.records.busy || s.sched.records.kind == "log" { s.close_records(mut d) } } else { s.records_pressed(id, mut d) }
+        .MoreLog => { let have = if s.sched.records.rows is .Some(x) { x.len() } else { 0 }; s.read_log(have, mut d) }
+        .ShowSaved => d.orders.push(.Reveal { path: s.sched.records.saved.clone() })
+    }
+}
+fn may_archive(d: frame.Desk, account: str) -> bool { d.premium && is(mode_for(d, account), "archive") }
+fn digits_of(text: str, most: u64) -> str { let out = ""; for i in 0..text.len() { let c = text.byte(i); if c >= 48 && c <= 57 && out.len() < most { out.push(text[i..i + 1]) } }; out }
+fn can_use(s: State, d: frame.Desk, account: str) -> bool { let _ = d; !s.rec(account).busy && job_for(s, account) is .None }
+fn rec_ready(v: std.json.Value) -> bool { is(v, "on") && !is(v, "locked") && text_of(v, "error") == "" }
+fn free_folders(v: std.json.Value) -> Vec<str> { let own = at(v, "folderYears"); let out: Vec<str> = []; for f in items(at(v, "folders")) { let n = f.as_str() ?? ""; if !has(own, n) { out.push(n) } }; out }
+fn own_folders(v: std.json.Value) -> Vec<str> { let out: Vec<str> = []; if at(v, "folderYears") is .Object { keys, .. } { for i in 0..keys.len() { out.push(keys.get(i).clone()) } }; out.sort(); out }
+fn card_slot(d: frame.Desk, account: str) -> u32 { let of = shown_accounts(d); for i in 0..of.len() { if of[i].id == account { return secret_slot(CARD_SLOT + i.to_u32() % 45) } }; secret_slot(CARD_SLOT) }
+fn asks_secret(v: std.json.Value) -> bool { is(v, "on") && text_of(v, "error") == "" && (is(v, "locked") || is(v, "password") && !is(v, "open")) }
+
+/// Saves the period that is typed somewhere, if it is another than before.
+fn State.save_years(mut s: State, mut d: frame.Desk) {
+    for a in shown_accounts(d) {
+        let r = s.rec(a.id)
+        let .Some((folder, text)) = r.years.clone() else { continue }
+        r.years = .None
+        let was = if folder == "" { let y = num_of(r.view, "years"); if y > 0.0 { "${y.to_i64()}" } else { "" } } else { "${int_of(at(r.view, "folderYears"), folder)}" }
+        s.put_rec(a.id, move r)
+        let next = if text == "" { "" } else { "${std.num.min(std.num.parse_u64(text) ?? 0, 100)}" }
+        if next != was { s.change_records(a.id, [("do", js("period")), ("folder", if folder == "" { "null" } else { js(folder) }), ("years", if next == "" { "null" } else { next })], "-", mut d) }
+    }
+}
+
+// ---- The dialogs ----
+
+fn secrets_of(kind: str, v: std.json.Value) -> u32 { match kind { "password" => 2, "change" => 3, "code" => if is(v, "password") { 1 } else { 0 }, _ => 0 } }
+fn State.open_dialog(mut s: State, account: str, kind: str, mut d: frame.Desk) {
+    let r = s.sched.records
+    let (of, jobs, told_jobs, runs) = (r.of.clone(), r.jobs.clone(), r.told.clone(), r.runs)
+    s.sched.records = Records { of, jobs, told: told_jobs, runs, who: account.clone(), kind: kind.clone() }
+    for i in 0..secrets_of(kind, s.rec(account).view) { d.orders.push(.SecretOpen { slot: secret_slot(1 + i), focus: i == 0 }) }
+    if kind == "enable" || kind == "code" || kind == "password" { s.sched.records.busy = true; d.call(.Storage, "rec.code", client.Method.BACKUP_RECORDS_CODE, "{}") }
+    if kind == "expired" { s.sched.records.busy = true; s.records_call(mut d, "rec.expired", "backup.records.expired", account, []) }
+    if kind == "log" { s.read_log(0, mut d) }
+    s.show_records(mut d)
+}
+fn State.close_records(mut s: State, mut d: frame.Desk) {
+    for i in 0u32..3u32 { d.orders.push(.SecretClose { slot: secret_slot(1 + i) }) }
+    s.sched.records.kind = ""; s.sched.records.code = ""; s.sched.records.typed = ""; s.sched.records.texts = []; s.sched.records.rows = .None; s.sched.records.ticked = []
+    d.shut(REC)
+}
+fn last_group(code: str) -> str { let out = ""; for part in code.split("-") { out = part.clone() }; out }
+fn code_right(r: Records) -> bool { r.code != "" && std.text.trim(r.typed).upper() == last_group(r.code) }
+/// The open dialog's title, text, size and buttons.
+fn records_says(s: State, d: frame.Desk) -> (str, str, layers.Size, Vec<layers.Button>) {
+    let r = s.sched.records
+    let w = d.words.clone()
+    let busy = r.busy
+    let cancel = layers.Button { label: w.t("common.cancel"), disabled: busy }
+    let n = r.ticked.len().to_f64()
+    let buttons: Vec<layers.Button> = []
+    let (title, text, size) = match r.kind {
+        "change" => { buttons.push(cancel); buttons.push(layers.Button { id: "go", label: w.t("records.changePassword"), kind: .Primary, busy, disabled: busy || !r.fits }); (w.t("records.changePassword"), "", layers.Size.Md) }
+        "expired" => { buttons.push(cancel); buttons.push(layers.Button { id: "go", label: many(d, "records.expiredDo", n), kind: .Danger, busy, disabled: busy || n == 0.0 }); (w.t("records.expiredTitle"), w.t("records.expiredText"), layers.Size.Lg) }
+        "log" => { buttons.push(layers.Button { id: "csv", label: w.t("records.log.save"), disabled: busy || r.total == 0.0 }); (w.t("records.log.title"), w.t("records.log.text"), layers.Size.Xl) }
+        "export" => {
+            let found = if r.rows is .Some(_) { n } else { 0.0 }
+            buttons.push(layers.Button { id: "find", label: w.t("records.export.find"), disabled: busy }); buttons.push(layers.Button { id: "go", label: many(d, "records.export.do", found), kind: .Primary, busy, disabled: busy || found == 0.0 }); (w.t("records.export.title"), w.t("records.export.text"), layers.Size.Xl)
+        }
+        _ => { buttons.push(cancel); buttons.push(layers.Button { id: "go", label: w.t("records.${r.kind}Do"), kind: .Primary, busy, disabled: busy || !code_right(r) || secrets_of(r.kind, s.rec(r.who).view) > 0 && !r.fits }); (w.t("records.${r.kind}Title"), w.t("records.${r.kind}Text"), layers.Size.Md) }
+    }
+    (title, text, size, move buttons)
+}
+/// Draws the open dialog's frame as it is now. Its buttons stand at the right, in the body.
+fn State.show_records(mut s: State, mut d: frame.Desk) {
+    if s.sched.records.kind == "" { return }
+    let (title, text, size, _) = records_says(s, d)
+    d.dialog(layers.Dialog { key: REC, title, text, size, body: true, buttons: [], fixed: s.sched.records.busy && s.sched.records.kind != "log" })
+}
+/// A button of the dialog.
+fn State.records_pressed(mut s: State, id: str, mut d: frame.Desk) {
+    let r = s.sched.records
+    let who = r.who.clone()
+    if r.busy { return }
+    match (r.kind, id) {
+        ("expired", "go") => if r.ticked.len() > 0 { s.sched.records.busy = true; s.sched.records.error = ""; let lines: Vec<str> = []; for n in s.sched.records.ticked { lines.push("$n") }; s.start_records_job(who, "delete", [("lines", "[${std.text.join(lines, ",")}]")], "", "close", mut d); s.show_records(mut d) }
+        ("log", "csv") => { s.sched.records.busy = true; s.sched.records.error = ""; s.records_call(mut d, "rec.table", "backup.records.log", who, [("filter", log_filter(s.sched.records)), ("table", "true")]); s.show_records(mut d) }
+        ("export", "find") => { s.sched.records.busy = true; s.sched.records.error = ""; s.sched.records.saved = ""; s.start_records_job(who, "list", [("filter", export_filter(s.sched.records))], "", "rows", mut d); s.show_records(mut d) }
+        ("export", "go") => if r.ticked.len() > 0 && r.rows is .Some(_) { d.orders.push(.PickFiles { who: .Storage, tag: "rec.export", folders: true, many: false, kinds: [] }) }
+        (_, "go") => if r.kind == "change" || code_right(r) { s.read_secrets("go", mut d) }
+        _ => {}
+    }
+}
+/// Asks the system for what stands in the dialog's password fields; without one it goes on at once.
+fn State.read_secrets(mut s: State, why: str, mut d: frame.Desk) {
+    let n = secrets_of(s.sched.records.kind, s.rec(s.sched.records.who).view)
+    s.sched.records.texts = []; s.sched.records.reading = why.clone()
+    if n == 0 { s.secrets_came(mut d); return }
+    for i in 0..n { d.orders.push(.SecretRead { slot: secret_slot(1 + i) }) }
+}
+fn State.secret_told(mut s: State, slot: u32, move what: frame.Secret, mut d: frame.Desk) {
+    let n = slot - frame.Who.Storage.slots()
+    if n >= PORT_SLOT { s.port_secret(n, move what, mut d); return }
+    match move what {
+        .Changed => if n >= CARD_SLOT { s.sched.records.reading = "some"; d.orders.push(.SecretRead { slot }) } else if s.sched.records.kind != "" && !s.sched.records.busy { s.read_secrets("check", mut d) }
+        .Enter => if n >= CARD_SLOT { for a in shown_accounts(d) { if card_slot(d, a.id) == slot && asks_secret(s.rec(a.id).view) { s.on_records(.Unlock { account: a.id.clone() }, mut d); return } } } else { s.records_pressed("go", mut d) }
+        .Escape => if n < CARD_SLOT && !s.sched.records.busy { s.close_records(mut d) }
+        .Text(text) => {
+            if n >= CARD_SLOT {
+                for a in shown_accounts(d) {
+                    if card_slot(d, a.id) != slot || !asks_secret(s.rec(a.id).view) { continue }
+                    let r = s.rec(a.id); r.secret = text != ""; s.put_rec(a.id, move r)
+                    if s.sched.records.reading == "unlock.${a.id}" && text != "" { s.change_records(a.id, [("do", js("unlock")), ("secret", js(text))], "unlock", mut d) }
+                    s.sched.records.reading = ""
+                    return
+                }
+                return
+            }
+            if s.sched.records.reading == "" { return }
+            s.sched.records.texts.push((n, move text))
+            if s.sched.records.texts.len().to_u32() >= secrets_of(s.sched.records.kind, s.rec(s.sched.records.who).view) { s.secrets_came(mut d) }
+        }
+    }
+}
+fn runes_in(text: str) -> u64 { let (n, i) = (0u64, 0u64); while i < text.len() { i += std.text.decode_char(text, i).len; n += 1 }; n }
+fn State.secrets_came(mut s: State, mut d: frame.Desk) {
+    let texts: [str; 3] = ["", "", ""]
+    for (n, t) in s.sched.records.texts { if n >= 1 && n <= 3 { texts[(n - 1).to_u64()] = t.clone() } }
+    s.sched.records.texts = []
+    let why = std.mem.replace(mut s.sched.records.reading, "")
+    let kind = s.sched.records.kind.clone()
+    s.sched.records.fits = match kind { "password" => runes_in(texts[0]) >= 8 && texts[0] == texts[1], "change" => texts[0] != "" && runes_in(texts[1]) >= 8 && texts[1] == texts[2], "code" => texts[0] != "", _ => true }
+    if why != "go" || !s.sched.records.fits && secrets_of(kind, s.rec(s.sched.records.who).view) > 0 { s.show_records(mut d); return }
+    let (who, code) = (s.sched.records.who.clone(), s.sched.records.code.clone())
+    if kind != "change" && !code_right(s.sched.records) { return }
+    match kind {
+        "enable" => s.change_records(who, [("do", js("enable")), ("code", js(code))], "dialog-settle", mut d)
+        "password" => s.change_records(who, [("do", js("password")), ("password", js(texts[0])), ("code", js(code))], "dialog-settle", mut d)
+        "code" => s.change_records(who, [("do", js("code")), ("code", js(code)), ("secret", if texts[0] == "" { "null" } else { js(texts[0]) })], "dialog", mut d)
+        "change" => s.change_records(who, [("do", js("changePassword")), ("old", js(texts[0])), ("new", js(texts[1]))], "dialog", mut d)
+        _ => {}
+    }
+}
+
+// ---- The log and the export ----
+
+fn day_json(text: str) -> str { if text.len() == 10 && seconds_of(text) is .Some(_) { js(text) } else { "null" } }
+fn log_filter(r: Records) -> str {
+    let events: Vec<str> = []
+    for (k, of) in GROUPS { if k == r.group { for e in of.split(" ") { events.push(e.clone()) } } }
+    obj([("events", jlist(events)), ("from", day_json(r.from)), ("to", day_json(r.to))])
+}
+fn export_filter(r: Records) -> str { obj([("from", day_json(r.from)), ("to", day_json(r.to)), ("words", js(r.words)), ("folders", jlist(r.folders))]) }
+fn State.filter_changed(mut s: State, mut d: frame.Desk) {
+    if s.sched.records.kind == "log" { s.read_log(0, mut d) } else { s.sched.records.rows = .None; s.sched.records.saved = "" }
+    s.show_records(mut d)
+}
+fn State.read_log(mut s: State, from: u64, mut d: frame.Desk) {
+    s.sched.records.runs += 1
+    s.sched.records.busy = true; s.sched.records.error = ""
+    s.records_call(mut d, "rec.log.${s.sched.records.runs}.$from", "backup.records.log", s.sched.records.who.clone(), [("filter", log_filter(s.sched.records)), ("offset", "$from"), ("limit", "$PAGE_ROWS")])
+}
+fn State.export_picked(mut s: State, paths: [str], mut d: frame.Desk) {
+    if paths.is_empty() || s.sched.records.kind != "export" || s.sched.records.busy { return }
+    let who = s.sched.records.who.clone()
+    s.sched.records.folder = paths[0].clone()
+    s.sched.records.busy = true; s.sched.records.error = ""
+    let report = at(s.rec(who).view, "report")
+    if report.is_object() { s.write_export(report, mut d) } else { s.start_records_job(who, "check", [("code", "null")], "", "write", mut d) }
+    s.show_records(mut d)
+}
+fn State.write_export(mut s: State, report: std.json.Value, mut d: frame.Desk) {
+    let who = s.sched.records.who.clone()
+    let day = d.now.at % 86400
+    let name = "mailvault-records-${iso_day(d.now.at)}-${two(day / 3600)}-${two(day / 60 % 60)}-${two(day % 60)}.zip"
+    let slash = if s.sched.records.folder.contains("\\") && !s.sched.records.folder.contains("/") { "\\" } else { "/" }
+    s.sched.records.dest = if s.sched.records.folder.ends_with(slash) { "${s.sched.records.folder}$name" } else { "${s.sched.records.folder}$slash$name" }
+    let lines: Vec<str> = []
+    for n in s.sched.records.ticked { lines.push("$n") }
+    s.start_records_job(who, "export", [("filter", export_filter(s.sched.records)), ("lines", "[${std.text.join(lines, ",")}]"), ("report", js(check_text(d, who, report))), ("dest", js(s.sched.records.dest))], s.sched.records.folder.clone(), "saved", mut d)
+}
+fn State.save_text(mut s: State, name: str, text: str, account: str, mut d: frame.Desk) {
+    s.sched.records.file = text.clone(); s.sched.records.file_for = account.clone()
+    d.orders.push(.PickSave { who: .Storage, tag: "rec.file", name: name.clone() })
+}
+fn State.file_picked(mut s: State, paths: [str], mut d: frame.Desk) {
+    if paths.is_empty() { s.sched.records.file = ""; return }
+    d.orders.push(.WriteFile { path: paths[0].clone(), bytes: std.bytes.Bytes.from_vec(std.bytes.of_str(s.sched.records.file)) })
+    d.orders.push(.ReadFile { who: .Storage, tag: "rec.wrote", path: paths[0].clone() })
+}
+fn State.file_wrote(mut s: State, bytes: Option<std.bytes.Bytes>, mut d: frame.Desk) {
+    let good = bytes is .Some(b) && b.view_of() == std.bytes.of_str(s.sched.records.file)
+    let note = if good { "settings.backup.report.saved" } else { "settings.backup.report.failed" }
+    if s.sched.records.file_for == "" { s.sched.records.error = if good { "" } else { d.words.t(note) }; s.show_records(mut d) } else { let who = s.sched.records.file_for.clone(); let r = s.rec(who); r.note = note; s.put_rec(who, move r) }
+    s.sched.records.file = ""
+}
+
+fn State.answer_records(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    let what = tail(tag, 4)
+    let (kind, rest) = if place_of(what, ".") is .Some(i) { (what[..i].clone(), tail(what, i + 1)) } else { (what.clone(), "") }
+    match kind {
+        "view" => if move r is .Ok(t) { s.take_records(rest, parse(t), mut d) }
+        "change" => {
+            let .Some(i) = place_of(rest, ".") else { return }
+            let (after, account) = (rest[..i].clone(), tail(rest, i + 1))
+            let x = s.rec(account); x.busy = false; s.put_rec(account, move x)
+            let in_dialog = after.starts_with("dialog")
+            match move r {
+                .Ok(t) => {
+                    s.take_records(account, parse(t), mut d)
+                    if in_dialog { s.sched.records.busy = false; s.close_records(mut d) }
+                    if after.ends_with("settle") { s.start_records_job(account, "settle", [], "", "", mut d) }
+                    let x = s.rec(account)
+                    if after == "hold" { x.holding = false; x.reason = "" }
+                    if after == "folder" { x.folder = "" }
+                    if after == "unlock" { x.secret = false; d.orders.push(.SecretClose { slot: card_slot(d, account) }) }
+                    s.put_rec(account, move x)
+                }
+                .Err(e) => {
+                    let words = failed(d, e)
+                    if in_dialog { s.sched.records.busy = false; s.sched.records.error = words; s.show_records(mut d) } else { let x = s.rec(account); x.error = words; s.put_rec(account, move x) }
+                    if after == "folder" { let x = s.rec(account); x.folder = ""; s.put_rec(account, move x) }
+                    if unsure(e) { s.read_records(account, mut d) }
+                }
+            }
+        }
+        "start" => if move r is .Err(e) { s.job_over(rest, .Err(failed(d, e)), mut d) }
+        "code" => {
+            s.sched.records.busy = false
+            match move r { .Ok(t) => s.sched.records.code = parse(t).as_str() ?? "", .Err(e) => s.sched.records.error = failed(d, e) }
+            s.show_records(mut d)
+        }
+        "expired" => {
+            if s.sched.records.kind != "expired" { return }
+            s.sched.records.busy = false
+            match move r { .Ok(t) => s.sched.records.rows = .Some(items(at(parse(t), "rows"))), .Err(e) => s.sched.records.error = failed(d, e) }
+            s.show_records(mut d)
+        }
+        "log" => {
+            let .Some(i) = place_of(rest, ".") else { return }
+            if s.sched.records.kind != "log" || rest[..i] != "${s.sched.records.runs}" { return }
+            s.sched.records.busy = false
+            match move r {
+                .Ok(t) => {
+                    let v = parse(t)
+                    let rows: Vec<std.json.Value> = if tail(rest, i + 1) == "0" { [] } else { s.sched.records.rows.clone() ?? [] }
+                    for x in items(at(v, "rows")) { rows.push(x.clone()) }
+                    s.sched.records.rows = .Some(move rows); s.sched.records.total = num_of(v, "total")
+                }
+                .Err(e) => s.sched.records.error = failed(d, e)
+            }
+            s.show_records(mut d)
+        }
+        "table" => {
+            s.sched.records.busy = false
+            match move r { .Ok(t) => { let text = text_of(parse(t), "table"); s.save_text("mailvault-records-log-${iso_day(d.now.at)}.csv", text, "", mut d) }, .Err(e) => s.sched.records.error = failed(d, e) }
+            s.show_records(mut d)
+        }
+        "cancel" => if move r is .Err(e) { d.toast(layers.Toast { key: "storage:stop", kind: .Error, text: failed(d, e), close: true }) }
+        _ => {}
+    }
+}
+fn State.take_records(mut s: State, account: str, v: std.json.Value, mut d: frame.Desk) {
+    let r = s.rec(account)
+    let was = asks_secret(r.view)
+    r.view = v.clone()
+    s.put_rec(account, move r)
+    if asks_secret(v) != was { d.orders.push(if was { .SecretClose { slot: card_slot(d, account) } } else { .SecretOpen { slot: card_slot(d, account), focus: false } }) }
+}
+
+// ---- The check as text ----
+
+const LISTS: [str; 4] = ["changed", "missing", "unknown", "unreadable"]
+fn check_says(d: frame.Desk, key: str, n: f64) -> str { many(d, "records.report.$key", n) }
+/// One line on a check, for the card.
+fn check_verdict(d: frame.Desk, r: std.json.Value) -> str {
+    if is(r, "good") { return check_says(d, "good", num_of(r, "unchanged")) }
+    let wrong: Vec<str> = []
+    if items(at(r, "faults")).len() > 0 || truthy(at(r, "lostLine")) || truthy(at(at(r, "seals"), "broken")) || num_of(r, "badStamps") > 0.0 { wrong.push(d.words.t("records.report.logBad")) }
+    for k in LISTS { let n = items(at(r, k)).len(); if n > 0 { wrong.push(check_says(d, k, n.to_f64())) } }
+    std.text.join(wrong, " ")
+}
+fn truthy(v: std.json.Value) -> bool { !v.is_null() && v.as_bool() != .Some(false) && v.as_f64() != .Some(0.0) && v.as_str() != .Some("") }
+fn line_words(d: frame.Desk, key: str, v: std.json.Value) -> str { d.words.tv("records.report.$key", [("line", .Text("${(v.as_f64() ?? 0.0).to_i64()}"))]) }
+fn check_text(d: frame.Desk, account: str, r: std.json.Value) -> str {
+    let w = d.words
+    let seals = at(r, "seals")
+    let out: Vec<str> = [w.t("records.report.title"), ""]
+    out.push("  ${w.t("settings.backup.restore.mboxAccount")}: ${email_of(d, account)}")
+    out.push("  ${w.t("records.report.made")}: ${stamp(d, at(r, "at"))}")
+    for x in ["", check_verdict(d, r), "", w.t("records.report.log")] { out.push(x.clone()) }
+    out.push("  ${w.t("records.report.lines")}: ${count_text(d, num_of(r, "lines"))}")
+    for f in items(at(r, "faults")) { out.push("  ${line_words(d, "fault", at(f, "line"))}") }
+    if truthy(at(r, "lostLine")) { out.push("  ${line_words(d, "lost", at(r, "lostLine"))}") }
+    out.push("  ${if truthy(at(seals, "broken")) { line_words(d, "sealBroken", at(seals, "broken")) } else if num_of(seals, "right") > 0.0 { check_says(d, "sealsRight", num_of(seals, "right")) } else { w.t("records.report.sealsUnchecked") }}")
+    if at(r, "stamp").is_object() { out.push("  ${w.tv("records.report.stamped", [("line", .Text("${int_of(r, "stampedLine")}")), ("time", .Text(stamp(d, jnum(num_of(at(r, "stamp"), "at") * 1000.0))))])}") }
+    if num_of(r, "badStamps") > 0.0 { out.push("  ${check_says(d, "badStamps", num_of(r, "badStamps"))}") }
+    out.push("  ${w.t("records.report.head")}: ${text_of(r, "head")}")
+    out.push("  ${w.t("records.report.headHint")}")
+    for x in ["", w.t("records.report.files")] { out.push(x.clone()) }
+    out.push("  ${w.t("records.report.checked")}: ${count_text(d, num_of(r, "files"))}")
+    out.push("  ${w.t("records.report.unchanged")}: ${count_text(d, num_of(r, "unchanged"))}")
+    if num_of(r, "found") > 0.0 { out.push("  ${check_says(d, "found", num_of(r, "found"))}") }
+    for k in LISTS {
+        let of = items(at(r, k))
+        if of.is_empty() { continue }
+        out.push(""); out.push(check_says(d, k, of.len().to_f64()))
+        for x in of { out.push("  ${decode_utf7(text_of(x, "folder"))} | ${int_of(x, "uid")}${if truthy(at(x, "line")) { " | ${line_words(d, "line", at(x, "line"))}" } else { "" }}") }
+    }
+    for x in ["", w.t("records.report.how"), ""] { out.push(x.clone()) }
+    std.text.join(out, "\n")
+}

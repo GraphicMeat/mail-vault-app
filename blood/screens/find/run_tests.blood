@@ -1,0 +1,59 @@
+namespace find
+
+fn j(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+const A: str = "{\"_accountId\":\"a\",\"_mailbox\":\"INBOX\",\"uid\":1,\"messageId\":\"<m@x>\",\"date\":\"2026-01-02T10:00:00Z\",\"source\":\"server\"}";
+const B: str = "{\"_accountId\":\"a\",\"_mailbox\":\"Label\",\"uid\":9,\"messageId\":\"<M@x>\",\"date\":\"2026-01-02T10:00:00Z\",\"source\":\"local\"}";
+const C: str = "{\"_accountId\":\"a\",\"_mailbox\":\"INBOX\",\"uid\":2,\"date\":\"2026-03-01T10:00:00Z\",\"source\":\"server\"}";
+
+test "one row per message and newest first" {
+    let p = Pool {}
+    p.add(j("[$A,$C,$B,$A]"), "")
+    let order = p.order("INBOX")
+    let rows = rows_of(p, order)
+    assert rows.len() == 2
+    assert rows[0].key.uid == 2
+    assert rows[1].key.uid == 9
+}
+
+test "old and foreign frames are dropped" {
+    let (r, p) = (Run { id: "s", busy: true }, Pool {})
+    assert !r.take(mut p, j("{\"searchId\":\"x\",\"sequence\":1,\"rows\":[$A]}"))
+    assert r.take(mut p, j("{\"searchId\":\"s\",\"sequence\":2,\"rows\":[$A],\"completed\":1,\"total\":4,\"terminal\":null}"))
+    assert !r.take(mut p, j("{\"searchId\":\"s\",\"sequence\":2,\"rows\":[$C]}"))
+    assert r.busy && r.done == 1 && r.total == 4
+    assert r.take(mut p, j("{\"searchId\":\"s\",\"sequence\":3,\"rows\":[],\"terminal\":\"complete\",\"localMs\":12}"))
+    assert !r.busy && !r.has_progress
+    assert p.hits.len() == 1
+}
+
+test "the index lane replaces its own rows only" {
+    let (r, p) = (Run { id: "s" }, Pool {})
+    assert r.take(mut p, j("{\"searchId\":\"s\",\"sequence\":1,\"rows\":[$A],\"lane\":\"local\",\"localMode\":\"index\",\"replaceIndexAccountId\":\"a\"}"))
+    assert r.take(mut p, j("{\"searchId\":\"s\",\"sequence\":2,\"rows\":[$C]}"))
+    assert r.take(mut p, j("{\"searchId\":\"s\",\"sequence\":3,\"rows\":[$B],\"lane\":\"local\",\"localMode\":\"index\",\"replaceIndexAccountId\":\"a\"}"))
+    assert p.hits.len() == 2
+}
+
+test "folders and dates" {
+    let boxes: Vec<Box> = [Box { path: "Sent Items", noselect: false, use: "\\Sent" }, Box { path: "Work", noselect: true, use: "" }, Box { path: "Work/Q1", noselect: false, use: "" }, Box { path: "INBOX", noselect: false, use: "" }]
+    assert resolve(boxes, "Sent") == "Sent Items"
+    assert server_targets(boxes)[0] == "INBOX"
+    assert descendants("Work", boxes).len() == 2
+    assert descendants("INBOX", boxes).len() == 1
+    assert epoch("1970-01-02", false) == "86400"
+    assert epoch("1970-01-01", true) == "86399"
+    assert epoch("", true) == "null"
+}
+test "the field gets the keyboard once it is drawn, however late that is" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        s.hear(.Said(.SearchFor { text: "" }), mut d)
+        let _ = d.take()
+        s.hear(.After { tag: "focus" }, mut d)
+        assert d.orders.len() == 1 && d.orders[0] is .After { .. }
+        s.places.field = ui.key("field")
+        let _ = d.take()
+        s.hear(.After { tag: "focus" }, mut d)
+        assert d.orders.len() == 1 && d.orders[0] is .Focus(_)
+    }
+}

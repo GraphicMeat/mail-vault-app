@@ -1,0 +1,229 @@
+/// What the desk tells this list and what the list tells the desk: the folders of all accounts, more mail, searches, private mode.
+namespace maillist
+
+fn Hall.opens(mut h: Hall, move place: frame.Place) { h.asked = []; h.open = []; h.said = []; h.say(.Go { place: move place }) }
+/// What is asked of this kind, as "account/folder".
+fn Hall.boxes(h: Hall) -> str {
+    let out: Vec<str> = []
+    for (_, method, params) in h.open { if method == "load_email_cache_partial" { let v = std.json.Value.parse(params) ?? .Null; out.push("${word_in(v, "accountId")}/${word_in(v, "mailbox")}") } }
+    std.text.join(out, " ")
+}
+fn Hall.told(h: Hall, part: str) -> bool { for x in h.said { if x.contains(part) { return true } }; false }
+fn Hall.shows(h: Hall) -> str {
+    let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+    let sh = ui.Window.headless(.Light)
+    w.prefer(.Instant)
+    let _ = w.step_with(h, mut sh, ui.OutlineText {}, |h, mut v| h.s.draw(mut v, h.d, .Main, |move m| m, |mut _v, _s| {}))
+    w.slab.v.decl.bytes.clone().into_str_lossy()
+}
+
+test "a folder of all accounts: its mail, its title, the unread and the flags" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.opens(.Unified { group: "", folder: "\\Junk" })
+        assert h.boxes() == "a/Spam b/Spam"
+        assert title_of(h.d, h.d.place) == "All Inboxes - Junk"
+        h.read_inboxes("${row_text(1, 1, "")},${row_text(2, 2, "\"\\\\Seen\"")}", 2)
+        assert h.rows() == "b4* a2 a1*" && h.d.rows[0].key.mailbox == "Spam"
+        h.on(.Filters)
+        h.on(.Draft(.Unread))
+        h.on(.Draft(.Apply))
+        assert h.rows() == "b4* a1*" && h.s.count_words(h.d) == "2 unread"
+        // All Inboxes has no row of its own to flash.
+        assert !h.told("NothingUnread")
+        h.say(.Do { deed: .Read { on: true }, mails: [frame.Key { account: "a", mailbox: "Spam", uid: 1 }] })
+        assert h.tell("op_journal_queue", .Ok("7"))
+        assert h.rows() == "b4* a1"
+    }
+}
+test "a group's folder is read of its accounts alone; what an account lacks is left out" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let _ = h.d.prefs.insert("mailvault-settings/accountGroups", std.json.Value.parse("{\"b\":\"Work\"}")?)
+        h.opens(.Unified { group: "Work", folder: "\\Sent" })
+        assert h.boxes() == "b/Sent" && title_of(h.d, h.d.place) == "Work - Sent"
+        h.opens(.Unified { group: "Work", folder: "\\Archive" })
+        assert h.boxes() == ""
+        // A server that names no use: the folder's name tells.
+        h.d.folders.insert("b", [client.Folder { id: .None, path: "INBOX", use: .None, noselect: .None, children: .None }, client.Folder { id: .None, path: "Archive", use: .None, noselect: .None, children: .None }])
+        h.say(.FoldersChanged)
+        assert h.boxes() == "b/Archive"
+        h.d.private_mode = true
+        assert title_of(h.d, h.d.place).ends_with(" - Archive") && !title_of(h.d, h.d.place).contains("Work")
+    }
+}
+test "quick actions of a folder of all accounts are its own, and the explorer's too" {
+    provide { std.sys.Host } {
+        assert quick_scope(.Unified { group: "", folder: "\\Sent" }, .All, false) == "[\"unified\",null,\"Sent\",\"list\",\"all\",null]"
+        assert quick_scope(.AllInboxes, .All, false) == "[\"unified\",null,\"INBOX\",\"list\",\"all\",null]"
+        assert quick_scope(.Folder { account: "a", mailbox: "Old" }, .Vault, true) == "[\"archive\",\"a\",\"Old\",\"explorer\",\"local\",null]"
+    }
+}
+test "a view is narrowed to the folder asked for" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.views.push(client.SavedView { id: "v", name: .Some("Mine"), icon: .None, builtin: .None })
+        h.opens(.View { id: "v", account: "a", mailbox: "Sent" })
+        assert h.open[0].1 == "views.evaluate" && h.open[0].2.contains("\"folder\":{\"a\":\"Sent\"}")
+        assert title_of(h.d, h.d.place) == "Mine - Sent"
+        h.opens(.View { id: "v", account: "", mailbox: "sent" })
+        assert h.open[0].2.contains("\"folder\":{\"a\":\"Sent\",\"b\":\"Sent\"}")
+        h.opens(.View { id: "v", account: "a", mailbox: "" })
+        assert !h.open[0].2.contains("\"folder\"") && title_of(h.d, h.d.place) == "Mine"
+    }
+}
+test "the desk knows whether there is more, and More brings it" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert !h.d.more
+        h.opens(.Folder { account: "a", mailbox: "Old" })
+        let _ = h.tell("load_email_cache_partial", .Ok(page_text(std.text.join([row_text(n, 1, "") for n in 1..200u64], ","), 900, 900)))
+        assert h.d.more
+        h.asked = []
+        h.say(.More)
+        assert h.count("load_email_cache_partial") == 1
+        h.opens(.View { id: "v", account: "", mailbox: "" })
+        assert !h.d.more
+        let _ = h.tell("views.evaluate", .Ok("{\"available\":true,\"rows\":[],\"total\":3,\"cursor\":{\"at\":1}}"))
+        assert h.d.more
+        h.opens(.Search)
+        assert !h.d.more
+    }
+}
+test "why a view shows nothing stands on the desk, and goes with it" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        for (reason, state) in [("building", "building"), ("off", "off"), ("broken", "error")] {
+            h.opens(.View { id: "v", account: "", mailbox: "" })
+            assert h.d.view_state == ""
+            let _ = h.tell("views.evaluate", .Ok("{\"available\":false,\"reason\":\"$reason\"}"))
+            assert h.d.view_state == state
+            h.opens(.AllInboxes)
+            assert h.d.view_state == ""
+        }
+    }
+}
+test "the unread filter flashes the open folder's row, but not the inbox's" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        for (mailbox, flashes) in [("INBOX", false), ("Old", true)] {
+            h.opens(.Folder { account: "a", mailbox: mailbox.clone() })
+            h.on(.Filters)
+            h.on(.Draft(.Unread))
+            h.on(.Draft(.Apply))
+            assert h.told("NothingUnread") == flashes
+            // Applied again, or taken off, it says nothing.
+            h.said = []
+            h.on(.Filters)
+            h.on(.Draft(.Apply))
+            h.on(.Chip { id: "unread" })
+            assert !h.told("NothingUnread")
+        }
+    }
+}
+test "nothing was found only when the search is over" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.place = .Search
+        h.d.rows = []
+        h.say(.PlaceChanged)
+        h.say(.Rows)
+        assert !h.shows().contains("No results found")
+        h.hear(.Event { topic: .MailSearchProgress, payload: "{\"terminal\":null}" })
+        assert h.shows().contains("Searching local cache") && !h.shows().contains("No results found")
+        h.hear(.Event { topic: .MailSearchProgress, payload: "{\"terminal\":\"error\"}" })
+        assert h.shows().contains("No results found")
+        // The explorer's groups have the room to themselves.
+        h.d.branch = .Some([])
+        h.say(.Rows)
+        assert !h.shows().contains("No results found")
+    }
+}
+fn list_row(uid: u64) -> str { let row = row_text(uid, uid, ""); "${row[0..row.len() - 1]},\"listUnsubscribe\":\"<https://example.com/off>\"}" }
+fn offers_end(h: Hall, name: str) -> bool { for a in h.s.row_acts(h.d, [name.clone()]) { if a.id == "unsubscribe" { return true } }; false }
+test "a mail that says how to end its subscription offers it, and the newest such one is asked about" {
+    provide { std.sys.Host } {
+        let h = Hall { d: page_desk()? }
+        h.hear(.Fresh)
+        h.read_inboxes("${list_row(1)},${list_row(2)},${row_text(3, 3, "")}", 3)
+        assert offers_end(h, "a:INBOX:1") && !offers_end(h, "a:INBOX:3")
+        h.s.about = ["a:INBOX:1", "a:INBOX:2", "a:INBOX:3"]
+        h.s.act("unsubscribe", mut h.d)
+        h.gather()
+        assert h.told("Unsubscribe") && h.told("uid: 2")
+    }
+}
+test "private mode leaves no name, address or word of a row readable" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        assert h.shows().contains("ana@example.com")
+        h.d.private_mode = true
+        assert !h.shows().contains("ana@example.com")
+    }
+}
+test "folder names from a server are told as they are read" {
+    provide { std.sys.Host } {
+        let d = page_desk()?
+        assert title_of(d, .Folder { account: "a", mailbox: "INBOX.Entw&APw-rfe" }) == "Entw\u{fc}rfe" && folder_name(d, "INBOX.Entw&APw-rfe") == "Entw\u{fc}rfe"
+    }
+}
+test "the month under a mouse that only stands on the rail is named, and goes with it" {
+    provide { std.sys.Host } {
+        let p = long(3000)?
+        let _ = p.h.d.prefs.insert("mailvault-settings/listTimelineVisible", .Bool(true))
+        p.h.say(.SettingsChanged)
+        let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+        let sh = ui.Window.headless(.Light)
+        w.prefer(.Instant)
+        p.step(mut w, mut sh)
+        p.gives(mut w, mut sh, .Move { x: 30.0, y: 600.0 })
+        let .Some(part) = p.h.s.hover else { assert false; return }
+        let .Some(i) = rail_month(p.h.s.months, part) else { assert false; return }
+        assert i > 0 && p.h.s.scroll == 0.0
+        let at = p.h.s.months[i].month
+        let name = p.h.d.words.month_year(floor_div(at, 12), (floor_mod(at, 12) + 1).to_u64())
+        assert w.slab.v.decl.bytes.clone().into_str_lossy().contains(name)
+        p.gives(mut w, mut sh, .Move { x: 300.0, y: 600.0 })
+        assert p.h.s.hover is .None
+    }
+}
+
+test "a sent answer leaves its mark without an undo, and an open question stays about its own mail" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Delete, [1])
+        assert h.questions.len() == 1
+        h.say(.Answered { mail: frame.Key { account: "a", mailbox: "INBOX", uid: 2 }, forward: false })
+        assert h.tell("op_journal_queue", .Ok("7")) && h.tell("credentials.get", .Ok(KEYS))
+        let asked = ""
+        for (_, method, params) in h.open { if method == "imap_set_flags" { asked = params.clone() } }
+        assert asked.contains("\"uid\":2") && asked.contains("\"flags\":[\"\\\\Answered\"],\"action\":\"add\"")
+        assert h.s.deeds.undo is .None
+        h.yes()
+        let gone = ""
+        for (_, method, params) in h.open { if method == "op_journal_queue" || method == "delete_queue.submit" { gone = params.clone() } }
+        assert gone.contains("\"uids\":[1]")
+    }
+}
+test "a mark that comes late from elsewhere leaves an open question, and an open list of folders, about their own mail" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Delete, [1])
+        assert h.questions.len() == 1
+        // The reader marks the mail it shows as read while the question stands.
+        h.does(.Read { on: true }, [2])
+        assert h.s.about == ["a:INBOX:1"]
+        h.yes()
+        // What was confirmed goes out for mail 1 alone.
+        let gone: Vec<str> = []
+        for (_, method, params) in h.open { if method == "delete_queue.submit" { gone.push(params.clone()) } }
+        assert gone.len() == 1 && gone[0].contains("\"uids\":[1]")
+    }
+}
+test "Outlook has no sign for an answer: nothing is sent, or a star would be set" {
+    let d = deeds()
+    d.answered([outlook(1)], false)
+    assert d.sent().is_empty()
+    d.answered([Target { key: frame.Key { account: "a", mailbox: "INBOX", uid: 3 } }], true)
+    assert params_of(d.sent(), "op_journal_queue").contains("$$Forwarded")
+}

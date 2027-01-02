@@ -1,0 +1,109 @@
+/// Every order of answers, losses and clicks on one mail with up to three things going other than well; see the file of
+/// the same name in `screens/compose`. Bounded: one mail, one account over IMAP, `FAULTS` choices.
+namespace maillist
+
+const FAULTS: u64 = 3
+struct Tape { plan: Vec<(u64, u64)>, widths: Vec<u64> = [] }
+fn Tape.pick(mut t: Tape, n: u64) -> u64 {
+    let at = t.widths.len()
+    t.widths.push(n)
+    for (i, choice) in t.plan { if i == at { return choice } }
+    0
+}
+fn Tape.more(t: Tape, mut next: Vec<Vec<(u64, u64)>>) {
+    if t.plan.len() == FAULTS { return }
+    let from = if t.plan.is_empty() { 0 } else { t.plan[t.plan.len() - 1].0 + 1 }
+    for i in from..t.widths.len() { for c in 1..t.widths[i] { let p = t.plan.clone(); p.push((i, c)); next.push(move p) } }
+}
+
+/// The daemon with its journal, and the server: where the mail lies and whether it has its star.
+struct Server { folder: str = "INBOX", star: bool = false, moves: u64 = 0, asked: u64 = 0, journal: Vec<(u64, str)> = [], last: u64 = 0 }
+fn Server.do(mut s: Server, c: Call) -> Result<str, client.CallError> {
+    let v = std.json.Value.parse(c.params) ?? .Null
+    match c.method.name() {
+        "credentials.get" => .Ok(KEYS.clone())
+        "op_journal_queue" => { s.last += 1; s.journal.push((s.last, (v.get("entry") ?? .Null).encode())); .Ok("${s.last}") }
+        "op_journal_clear" => { let id = (v.get("id") ?? .Null).as_u64() ?? 0; s.journal.retain { e => e.0 != id }; .Ok("null") }
+        "op_journal_read" => {
+            let all: Vec<str> = []
+            for (id, text) in s.journal { all.push("{\"id\":$id${text[7..text.len()]}") }
+            .Ok("[${std.text.join(all, ",")}]")
+        }
+        "imap_move_emails" => {
+            s.asked += 1
+            if s.folder != "INBOX" { return .Ok("{\"success\":true,\"newUids\":[],\"missing\":[1],\"found\":[]}") }
+            s.folder = "Old"; s.moves += 1
+            .Ok("{\"success\":true,\"newUids\":[11],\"missing\":[],\"found\":[]}")
+        }
+        "imap_set_flags" => { s.star = c.params.contains("\"add\""); .Ok("{\"success\":true}") }
+        "imap_fetch_headers_by_uids" => .Ok(if s.folder == "INBOX" { "{\"emails\":[{\"uid\":1}]}" } else { "{\"emails\":[]}" })
+        "delete_queue.list" => .Ok("[]")
+        _ => .Ok("null")
+    }
+}
+struct World { d: Deeds, s: Server = Server {}, flying: Vec<Call> = [], wish: bool = true, clicks: u64 = 0, failed: bool = false, log: Vec<str> = [], wrong: str = "" }
+fn World.step(mut w: World, mut t: Tape, flag: bool) -> bool {
+    for c in w.d.sent() { w.flying.push(Call { tag: c.tag.clone(), method: c.method, params: c.params.clone() }) }
+    for n in told(mut w.d) { if n.starts_with("failed") { w.failed = true } }
+    if w.s.asked > 1 { w.wrong = "a move was asked for twice" }
+    let ways: u64 = if w.flying.is_empty() { 1 } else { 4 }
+    let more: u64 = if flag && w.clicks < 2 { 2 } else { 1 }
+    let c = t.pick(ways + more)
+    if c == ways { w.log.push("connected again"); w.d.fresh(); return true }
+    if c > ways {
+        w.clicks += 1; w.wish = !w.wish; w.failed = false
+        w.log.push("star: ${w.wish}")
+        let _ = w.d.start(.Flag { flag: STAR, on: w.wish }, [mail(1)])
+        return true
+    }
+    if !w.flying.is_empty() {
+        let a = w.flying.remove(0) catch { _ => { return false } }
+        w.log.push("${a.method.name()}: ${["done", "done, answer lost", "not done, lost", "not sent"][c]}")
+        match c {
+            0 => { let r = w.s.do(a); w.d.hear(a.tag, move r) }
+            1 => { let _ = w.s.do(a); w.d.hear(a.tag, lost()) }
+            2 => w.d.hear(a.tag, lost())
+            _ => w.d.hear(a.tag, away())
+        }
+        return true
+    }
+    if !w.d.jobs.is_empty() || !w.s.journal.is_empty() { w.log.push("connected again by itself"); w.d.fresh(); return true }
+    false
+}
+fn World.end(mut w: World, flag: bool) {
+    let name = "a:INBOX:1"
+    if !w.s.journal.is_empty() { w.wrong = "the journal would do it once more" }
+    if w.d.busy(name) && !w.d.hides(name) { w.wrong = "the mail stays busy" }
+    if flag {
+        if w.d.flag(name, STAR, w.s.star) != w.s.star { w.wrong = "the star shown isn't the server's" }
+        else if !w.failed && w.s.star != w.wish { w.wrong = "the last wish didn't win, and nobody was told" }
+    }
+    else if w.d.hides(name) != (w.s.folder == "Old") { w.wrong = "the list doesn't show where the mail is" }
+    else if !w.failed && w.s.folder != "Old" { w.wrong = "not moved, and nobody was told" }
+}
+fn walks(flag: bool) -> (u64, str) {
+    let (count, next, kinds, bad): (u64, Vec<Vec<(u64, u64)>>, Vec<str>, str) = (0, [[]], [], "")
+    while !next.is_empty() {
+        let plan = next.remove(next.len() - 1) catch { _ => { break } }
+        let t = Tape { plan: move plan }
+        let w = World { d: deeds() }
+        let _ = w.d.start(if flag { What.Flag { flag: STAR, on: true } } else { What.Move { to: "Old" } }, [mail(1)])
+        let steps: u64 = 0
+        while w.wrong == "" && w.step(mut t, flag) { steps += 1; if steps == 300 { w.wrong = "never ends" } }
+        if w.wrong == "" { w.end(flag) }
+        count += 1
+        if w.wrong != "" { if !kinds.contains(w.wrong) { kinds.push(w.wrong.clone()); bad.push("\n  ${w.wrong}: ${std.text.join(w.log, " | ")}") }; continue }
+        t.more(mut next)
+    }
+    (count, bad)
+}
+test "orders: a move goes out once, and the list shows where the mail is" {
+    let (count, wrong) = walks(false)
+    provide { std.sys.Host } { std.sys.Stdio.eprintln("orders, move: $count walks $wrong") }
+    assert wrong == "" && count > 1_000
+}
+test "orders: the last wish for a star wins or is told, and the star shown is the server's" {
+    let (count, wrong) = walks(true)
+    provide { std.sys.Host } { std.sys.Stdio.eprintln("orders, star: $count walks $wrong") }
+    assert wrong == "" && count > 1_000
+}

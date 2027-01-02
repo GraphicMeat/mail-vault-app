@@ -1,0 +1,303 @@
+/// Settings > Time Capsule: lists of what was saved on a past date, the folders and mails of one, and a mail to read.
+/// A snapshot is a list, not a second copy: nothing here restores or changes mail.
+namespace storage
+
+@derive(Eq, Show)
+pub enum CapsMsg {
+    Account { id: str }, Config { on: bool }
+    Take, Again
+    AskDelete { file: str }, Keep, Delete { file: str }
+    Open { file: str }, Back, Folder { name: str }, Wheel(f32), Mail { uid: i64 }
+    Save { at: u64 }
+    /// An attachment in place of the mail's page.
+    Look { at: u64 }, LookShut
+    Auto, Often(Pick)
+    Upgrade, Everything
+}
+struct CapBox { name: str, raw: str, total: i64 }
+pub struct Caps {
+    account: str = ""
+    config: bool = false
+    /// Counts what is shown: an answer to an older question is not taken.
+    serial: u64 = 0
+    loading: bool = false
+    /// Counts the questions for the list, which go on while a snapshot is open.
+    lists: u64 = 0
+    list: Vec<std.json.Value> = []
+    error: str = ""
+    /// The account whose snapshot is being taken.
+    taking: str = ""
+    /// The snapshot whose bin was pressed once, and the one that is being deleted.
+    asking: str = ""
+    deleting: str = ""
+    // One snapshot.
+    opening: bool = false
+    open: std.json.Value = .Null
+    boxes: Vec<CapBox> = []
+    box: str = ""
+    mails: Vec<std.json.Value> = []
+    /// What the mail's own file says, by uid, and which were asked for.
+    got: std.Map<str, std.json.Value> = std.Map.new()
+    asked: std.Map<str, bool> = std.Map.new()
+    at: f32 = 0.0
+    uid: i64 = 0
+    mail: std.json.Value = .Null
+    /// The mail whose page the web view holds, and whether it stands; until then, and without web views, its words are drawn.
+    page_of: str = ""
+    page_up: bool = false
+    /// The attachment that is looked at, and its page once its bytes are here.
+    look: Option<u64> = .None
+    look_page: str = ""
+    /// The attachment being saved, where to, and what came of it.
+    part: u64 = 0
+    path: str = ""
+    bytes: Vec<u8> = []
+    note: str = ""
+}
+const CAP_ROW: f32 = 56.0
+const CADENCES: [str; 3] = ["after_every_backup", "daily", "weekly"]
+
+fn State.open_caps(mut s: State, mut d: frame.Desk, spot: str = "") {
+    let c = s.caps.account.clone()
+    if spot == "config" { s.caps.config = true } else if spot != "" { s.caps.config = false }
+    let of = shown_accounts(d)
+    let known = false
+    for a in of { if a.id == spot { s.caps.account = a.id.clone() } }
+    for a in of { if a.id == s.caps.account { known = true } }
+    if !known { s.caps.account = if of.is_empty() { "" } else { of[0].id.clone() } }
+    if s.caps.account != c { s.caps_reset() }
+    // What is open stays open when the page is read again.
+    if s.caps.open.is_null() { s.caps.error = ""; s.load_caps(mut d) }
+}
+fn State.caps_reset(mut s: State) {
+    let (account, config, taking) = (s.caps.account.clone(), s.caps.config, s.caps.taking.clone())
+    let (serial, lists, page_of) = (s.caps.serial + 1, s.caps.lists + 1, s.caps.page_of.clone())
+    s.caps = Caps { account, config, taking, serial, lists, page_of }
+}
+fn State.load_caps(mut s: State, mut d: frame.Desk) {
+    if s.caps.account == "" || !d.premium { return }
+    s.caps.loading = true; s.caps.lists += 1
+    d.call(.Storage, "caps.list.${s.caps.lists}", client.Method.SNAPSHOT_LIST, obj([("accountId", js(s.caps.account))]))
+}
+fn caps_close(mut c: Caps) {
+    c.open = .Null; c.boxes = []; c.box = ""; c.mails = []; c.got = std.Map.new(); c.asked = std.Map.new(); c.at = 0.0; c.uid = 0; c.mail = .Null; c.look = .None; c.look_page = ""; c.note = ""; c.path = ""; c.bytes = []; c.serial += 1
+}
+fn box_name(raw: str) -> str { if raw.len() > 6 && raw[..6].lower() == "inbox." { raw[6..].clone() } else { raw.clone() } }
+fn box_rank(name: str) -> u64 { let of = ["INBOX", "Sent", "Drafts", "Trash", "Junk", "Archive"]; for i in 0..of.len() { if of[i] == name { return i } }; 100 }
+fn State.take_snapshot(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    caps_close(mut s.caps)
+    s.caps.open = v.clone(); s.caps.error = ""
+    let found: Vec<CapBox> = []
+    if at(v, "mailboxes") is .Object { keys, .. } { for i in 0..keys.len() { let raw = keys.get(i).clone(); found.push(CapBox { name: box_name(raw), total: int_of(at(at(v, "mailboxes"), raw), "total_emails"), raw: raw.clone() }) } }
+    // In today's order; those of no rank as they came.
+    for r in [0u64, 1u64, 2u64, 3u64, 4u64, 5u64, 100u64] { for b in found { if box_rank(b.name) == r { s.caps.boxes.push(CapBox { name: b.name.clone(), raw: b.raw.clone(), total: b.total }) } } }
+    let first = if s.caps.boxes.is_empty() { "" } else { s.caps.boxes[0].name.clone() }
+    s.open_box(first, mut d)
+}
+fn Caps.raw(c: Caps) -> str { for b in c.boxes { if b.name == c.box { return b.raw.clone() } }; c.box.clone() }
+fn State.open_box(mut s: State, name: str, mut d: frame.Desk) {
+    s.caps.box = name.clone(); s.caps.got = std.Map.new(); s.caps.asked = std.Map.new(); s.caps.at = 0.0; s.caps.uid = 0; s.caps.mail = .Null; s.caps.serial += 1; s.caps_unlook()
+    s.caps.mails = items(at(at(at(s.caps.open, "mailboxes"), s.caps.raw()), "emails"))
+    s.ask_rows(mut d)
+}
+/// At most this high: what the settings window leaves for the list.
+fn caps_high(d: frame.Desk) -> f32 { (d.size.h - 213.0).max(100.0) }
+/// The rows in sight, and eight more.
+fn caps_window(c: Caps, d: frame.Desk) -> (u64, u64) {
+    let n = c.mails.len()
+    let first = std.num.min((c.at / CAP_ROW).to_u64(), n)
+    (first, std.num.min(first + (caps_high(d) / CAP_ROW).to_u64() + 2, n))
+}
+fn State.ask_rows(mut s: State, mut d: frame.Desk) {
+    let (first, end) = caps_window(s.caps, d)
+    let need: Vec<str> = []
+    for i in first..std.num.min(end + 8, s.caps.mails.len()) {
+        let uid = "${int_of(s.caps.mails[i], "uid")}"
+        if s.caps.asked.contains(uid) { continue }
+        s.caps.asked.insert(uid.clone(), true)
+        need.push(uid)
+        if need.len() == 50 { break }
+    }
+    if need.is_empty() { return }
+    d.call(.Storage, "caps.rows.${s.caps.serial}", client.Method.MAILDIR_READ_LIGHT_BATCH, obj([("accountId", js(s.caps.account)), ("mailbox", js(s.caps.raw())), ("uids", "[${std.text.join(need, ",")}]")]))
+}
+fn State.mail_json(s: State) -> str { obj([("accountId", js(s.caps.account)), ("mailbox", js(s.caps.raw())), ("uid", "${s.caps.uid}")]) }
+fn State.on_caps(mut s: State, m: CapsMsg, mut d: frame.Desk) {
+    match m {
+        .Account { id } => if id != s.caps.account { s.caps.account = id.clone(); s.caps_reset(); s.load_caps(mut d) }
+        .Config { on } => s.caps.config = on
+        .Take => if s.caps.taking == "" && s.caps.account != "" {
+            for a in d.accounts { if a.id == s.caps.account { s.caps.taking = a.id.clone(); s.caps.error = ""; d.call(.Storage, "caps.take", client.Method.SNAPSHOT_CREATE_FROM_MAILDIR, obj([("accountId", js(a.id)), ("accountEmail", js(a.email))])); break } }
+        }
+        .Again => { s.caps.error = ""; s.load_caps(mut d) }
+        .AskDelete { file } => if s.caps.deleting == "" { s.caps.asking = file.clone() }
+        .Keep => s.caps.asking = ""
+        .Delete { file } => if s.caps.asking == file && s.caps.deleting == "" {
+            s.caps.deleting = file.clone(); s.caps.error = ""
+            d.call(.Storage, "caps.delete.${s.caps.account}", client.Method.SNAPSHOT_DELETE, obj([("accountId", js(s.caps.account)), ("filename", js(file))]))
+        }
+        .Open { file } => if !s.caps.opening && s.caps.deleting != file {
+            s.caps.opening = true; s.caps.error = ""; s.caps.serial += 1
+            d.call(.Storage, "caps.load.${s.caps.serial}", client.Method.SNAPSHOT_LOAD, obj([("accountId", js(s.caps.account)), ("filename", js(file))]))
+        }
+        .Back => if s.caps.look is .Some(_) { s.caps_unlook() } else if s.caps.mail.is_null() { caps_close(mut s.caps); s.caps.error = "" } else { s.caps.mail = .Null; s.caps.uid = 0; s.caps.note = ""; s.caps.path = ""; s.caps.bytes = [] }
+        .Folder { name } => { s.caps.error = ""; s.open_box(name, mut d) }
+        .Wheel(dy) => { s.caps.at = (s.caps.at - dy).min((s.caps.mails.len().to_f32() * CAP_ROW - caps_high(d)).max(0.0)).max(0.0); s.ask_rows(mut d) }
+        .Mail { uid } => { s.caps_unlook(); s.caps.uid = uid; s.caps.error = ""; d.call(.Storage, "caps.mail.${s.caps.serial}.$uid", client.Method.MAILDIR_READ, s.mail_json()) }
+        .Save { at: n } => if s.caps.path == "" {
+            s.caps.part = n; s.caps.note = ""
+            let parts = items(at(s.caps.mail, "attachments"))
+            if n < parts.len() { d.orders.push(.PickSave { who: .Storage, tag: "caps.save", name: file_leaf(text_of(parts[n], "filename")) }) }
+        }
+        .Look { at: n } => {
+            let parts = items(at(s.caps.mail, "attachments"))
+            if n < parts.len() && looks_like(parts[n]) != "" {
+                s.caps.look = .Some(n); s.caps.look_page = ""; s.caps.note = ""
+                d.call(.Storage, "caps.look.${s.caps.serial}.${s.caps.uid}.$n", client.Method.MAILDIR_READ_ATTACHMENT, s.part_json(n))
+            }
+        }
+        .LookShut => s.caps_unlook()
+        .Auto => d.set(.Storage, "snapshotAutoEnabled", jbool(!auto_on(d)))
+        .Often(p) => { p.follow(mut d); d.set(.Storage, "snapshotCadence", jtext(CADENCES[p.at])) }
+        .Upgrade => d.say(.Premium { feature: "timeCapsule" })
+        .Everything => d.orders.push(.Link { url: "https://mailvaultapp.com/features.html#premium" })
+    }
+}
+/// The sender wrote this name: only a plain file name may come of it.
+fn file_leaf(name: str) -> str {
+    let out = name.clone()
+    for bad in ["/", "\\", ":", "\n", "\r", "\t"] { out = out.replace(bad, "_") }
+    let out = std.text.trim(out).clone()
+    if out == "" || out.starts_with(".") { "attachment$out" } else { out }
+}
+fn State.caps_path(mut s: State, paths: [str], mut d: frame.Desk) {
+    if paths.is_empty() || s.caps.mail.is_null() { return }
+    s.caps.path = paths[0].clone()
+    d.call(.Storage, "caps.part.${s.caps.serial}.${s.caps.uid}", client.Method.MAILDIR_READ_ATTACHMENT, s.part_json(s.caps.part))
+}
+/// Which part of the mail the `n`th is, where the list leaves some out.
+fn State.part_json(s: State, n: u64) -> str {
+    let parts = items(at(s.caps.mail, "attachments"))
+    let index = if n < parts.len() && has(parts[n], "_originalIndex") { int_of(parts[n], "_originalIndex") } else { n.to_i64() }
+    obj([("accountId", js(s.caps.account)), ("mailbox", js(s.caps.raw())), ("uid", "${s.caps.uid}"), ("attachmentIndex", "$index")])
+}
+fn State.caps_unlook(mut s: State) { s.caps.look = .None; s.caps.look_page = "" }
+/// As what a file can be looked at here, or "": the kinds the reader shows.
+fn looks_like(f: std.json.Value) -> str {
+    let kind = std.text.trim(text_of(f, "contentType").split(";")[0]).lower()
+    let parts = text_of(f, "filename").lower().split(".")
+    let end = if parts.len() > 1 { parts[parts.len() - 1].clone() } else { "" }
+    if kind == "application/pdf" || end == "pdf" { return "application/pdf" }
+    if kind.starts_with("image/") && !kind.contains("\"") && !kind.contains("<") { return kind }
+    match end { "jpg" | "jpeg" => "image/jpeg", "svg" => "image/svg+xml", "png" | "gif" | "webp" | "bmp" => "image/$end", _ => "" }
+}
+/// The file is data in a page that runs nothing and asks no server.
+fn file_page(kind: str, data: str) -> str {
+    let safe = "data:$kind;base64,${data.replace("\n", "").replace("\r", "").replace("\"", "").replace("<", "")}"
+    let body = if kind == "application/pdf" { "<embed type=\"application/pdf\" src=\"$safe\" style=\"width:100%;height:100vh;border:0\">" } else { "<div><img src=\"$safe\" alt=\"\"></div>" }
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; object-src data:; frame-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\"><style>html,body{margin:0;height:100%;background:#ffffff}div{display:grid;place-items:center;min-height:100%}img{max-width:100%;max-height:100vh}</style></head><body>$body</body></html>"
+}
+fn State.caps_wrote(mut s: State, bytes: Option<std.bytes.Bytes>, d: frame.Desk) {
+    if s.caps.path == "" { return }
+    let good = bytes is .Some(b) && b.view_of() == s.caps.bytes
+    s.caps.note = d.words.t(if good { "common.saved" } else { "email.attachments.failedSave" })
+    s.caps.path = ""; s.caps.bytes = []
+}
+fn State.answer_caps(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    if tag == "caps.take" {
+        let mine = s.caps.taking == s.caps.account
+        s.caps.taking = ""
+        if mine { if move r is .Err(e) { s.caps.error = failed(d, e) }; s.load_caps(mut d) }
+        return
+    }
+    if tag.starts_with("caps.delete.") {
+        if tail(tag, 12) != s.caps.account { return }
+        s.caps.deleting = ""; s.caps.asking = ""
+        if move r is .Err(e) { s.caps.error = failed(d, e) }
+        // Gone or not: the list says.
+        s.load_caps(mut d)
+        return
+    }
+    if tag.starts_with("caps.list.") {
+        if tag != "caps.list.${s.caps.lists}" { return }
+        s.caps.loading = false
+        match move r { .Ok(t) => s.caps.list = items(parse(t)), .Err(e) => if s.caps.error == "" && s.caps.open.is_null() { s.caps.error = failed(d, e) } }
+        return
+    }
+    let parts = tag.split(".")
+    if parts.len() < 3 || parts[2] != "${s.caps.serial}" { return }
+    match parts[1] {
+        "load" => {
+            s.caps.opening = false
+            match move r { .Ok(t) => s.take_snapshot(parse(t), mut d), .Err(e) => s.caps.error = failed(d, e) }
+        }
+        // The list itself stays as it was where a mail can't be read.
+        "rows" => if move r is .Ok(t) { for m in items(parse(t)) { if int_of(m, "uid") != 0 { s.caps.got.insert("${int_of(m, "uid")}", m.clone()) } } }
+        "mail" | "light" => {
+            if parts.len() < 4 || parts[3] != "${s.caps.uid}" { return }
+            match move r {
+                .Ok(t) => { let v = parse(t); if v.is_object() { s.caps.mail = v } else { s.caps.uid = 0; s.caps.error = d.words.t("timeCapsule.emailNotFoundLocalStorage") } }
+                .Err(e) => if parts[1] == "mail" { d.call(.Storage, "caps.light.${parts[2]}.${parts[3]}", client.Method.MAILDIR_READ_LIGHT, s.mail_json()) } else { s.caps.uid = 0; s.caps.error = d.words.tv("store.snapshotStore.couldLoadEmail", [("e2", .Text(failed(d, e)))]) }
+            }
+        }
+        "look" => {
+            let Option.Some(n) = s.caps.look else { return }
+            if parts.len() < 5 || parts[3] != "${s.caps.uid}" || parts[4] != "$n" { return }
+            let files = items(at(s.caps.mail, "attachments"))
+            if move r is .Ok(t) { if parse(t).as_str() is .Some(data) { if n < files.len() { s.caps.look_page = file_page(looks_like(files[n]), data) } } }
+            if s.caps.look_page == "" { s.caps.look = .None; s.caps.note = d.words.t("email.attachments.failedPreview") }
+        }
+        "part" => {
+            if parts.len() < 4 || parts[3] != "${s.caps.uid}" { return }
+            let good = false
+            if move r is .Ok(t) {
+                if parse(t).as_str() is .Some(text) {
+                    let clean = std.bytes.of_str(text.replace("\n", "").replace("\r", ""))
+                    let bytes: Vec<u8> = []
+                    good = true
+                    bytes = std.enc.base64_decode_vec(clean.view_of(), .Standard) catch { _ => { good = false; [] } }
+                    if good {
+                        s.caps.bytes = bytes.clone()
+                        d.orders.push(.WriteFile { path: s.caps.path.clone(), bytes: std.bytes.Bytes.from_vec(move bytes) })
+                        d.orders.push(.ReadFile { who: .Storage, tag: "caps.wrote", path: s.caps.path.clone() })
+                    }
+                }
+            }
+            if !good { s.caps.path = ""; s.caps.note = d.words.t("email.attachments.failedSave") }
+        }
+        _ => {}
+    }
+}
+fn auto_on(d: frame.Desk) -> bool { d.pref("snapshotAutoEnabled").as_bool() ?? true }
+
+// ---- The mail's page ----
+
+fn caps_slot() -> u32 { frame.Who.Storage.slots() + 90 }
+/// Opens, changes or closes the web view to fit what is on screen.
+fn State.caps_page_due(mut s: State, mut d: frame.Desk) {
+    let m = s.caps.mail
+    let file = s.caps.look_page != ""
+    let html = if s.page != "time-capsule" || !m.is_object() { "" } else if file { s.caps.look_page.clone() } else if locked_mail(m) { "" } else { text_of(m, "html") }
+    let of = if html == "" { "" } else { "${s.caps.serial}.${s.caps.uid}${if file { ".${s.caps.look ?? 0}" } else { "" }}" }
+    if of == s.caps.page_of { return }
+    if s.caps.page_of != "" { d.web(.Close { slot: caps_slot() }) }
+    s.caps.page_of = of; s.caps.page_up = false
+    if html == "" { return }
+    d.web(.Open { slot: caps_slot(), flags: 0, w: page_w(d) + 56.0, h: d.size.h * 0.5, ground: 0xffffff })
+    d.web(.Load { slot: caps_slot(), html: if file { html } else { mail_page(html) } })
+}
+/// Nothing in it runs, and nothing is asked of a server: the page's own policy allows its styles and the pictures it brings along.
+fn mail_page(html: str) -> str {
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\"><style>html{color-scheme:light}body{margin:16px 24px;font:14px/1.6 -apple-system,system-ui,sans-serif;background:#ffffff;color:#333333;overflow-wrap:anywhere}img{max-width:100%}</style></head><body>$html</body></html>"
+}
+/// Only a click goes anywhere. A page whose process died leaves the words.
+fn State.caps_web(mut s: State, slot: u32, text: str, mut d: frame.Desk) {
+    if slot != caps_slot() || s.caps.page_of == "" { return }
+    let v = parse(text)
+    match text_of(v, "kind") {
+        "loaded" => s.caps.page_up = true
+        "link" => if is(v, "click") { d.orders.push(.Link { url: text_of(v, "url") }) }
+        "gone" => { s.caps.page_up = false; d.web(.Close { slot }) }
+        _ => {}
+    }
+}

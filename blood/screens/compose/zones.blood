@@ -1,0 +1,119 @@
+/// The zones of this computer, read from its own files a few at a time. Ported from scheduledTime.js.
+namespace compose
+
+const FOLDER: str = "/usr/share/zoneinfo"
+/// One that has an offset is a likelier place to live than another; the first that fits is taken.
+const LIKELY: [str; 22] = [
+    "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "America/Halifax", "America/Sao_Paulo"
+    "Europe/London", "Europe/Paris", "Europe/Vilnius", "Europe/Moscow", "Asia/Dubai", "Asia/Karachi", "Asia/Kolkata", "Asia/Dhaka"
+    "Asia/Bangkok", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Australia/Brisbane", "Pacific/Auckland"
+]
+const AT_ONCE: u64 = 30
+
+pub struct Zones {
+    pub names: Vec<str> = []
+    pub read: Vec<Zone> = []
+    /// This computer's, once it is known.
+    local: str = ""
+    /// Its rules before it has a name.
+    rules: Option<Zone> = .None
+    bytes: Vec<u8> = []
+    begun: bool = false
+    /// The next of `names` to read while all are wanted.
+    at: u64 = 0
+    reading: bool = false
+    /// The last suggestion for a recipient, and the window it is for.
+    pub facts: std.json.Value = .Null
+    pub facts_for: u64 = 0
+}
+
+fn ask(mut d: frame.Desk, what: str, path: str) { d.orders.push(.ReadFile { who: .Compose, tag: "zonefile:0:$what", path: path.clone() }) }
+
+pub fn Zones.begin(mut z: Zones, mut d: frame.Desk) {
+    if z.begun { return }
+    z.begun = true
+    ask(mut d, "list", "$FOLDER/zone.tab")
+    ask(mut d, "here", "/etc/localtime")
+    ask(mut d, "name", "/etc/timezone")
+}
+pub fn Zones.here(z: Zones) -> str { if z.local != "" { z.local.clone() } else { "UTC" } }
+pub fn Zones.find(z: Zones, name: str) -> Option<u64> { for i in 0..z.read.len() { if z.read[i].name == name { return .Some(i) } }; .None }
+/// The rules of a zone. Until its file is there, and for one nobody has, UTC.
+pub fn Zones.of(z: Zones, name: str) -> Zone {
+    if z.find(name) is .Some(i) { return z.read[i].clone() }
+    if name == z.here() && z.rules is .Some(r) { return r.clone() }
+    Zone { name: name.clone() }
+}
+pub fn Zones.knows(z: Zones, name: str) -> bool { name == "UTC" || z.find(name) is .Some(_) || (name == z.here() && z.rules is .Some(_)) }
+pub fn Zones.want(mut z: Zones, name: str, mut d: frame.Desk) {
+    if name != "" && name != "UTC" && z.find(name) is .None && !std.text.contains(name, "..") { ask(mut d, "zone:$name", "$FOLDER/$name") }
+}
+/// Reads all that are missing, a few at a time.
+pub fn Zones.want_all(mut z: Zones, mut d: frame.Desk) { if !z.reading { z.reading = true; z.at = 0; z.step(mut d) } }
+pub fn Zones.step(mut z: Zones, mut d: frame.Desk) {
+    if !z.reading { return }
+    let asked: u64 = 0
+    while z.at < z.names.len() && asked < AT_ONCE {
+        let name = z.names[z.at].clone()
+        z.at += 1
+        if z.find(name) is .None { z.want(name, mut d); asked += 1 }
+    }
+    if z.at < z.names.len() { d.after(.Compose, "zones", 30) } else { z.reading = false }
+}
+
+pub fn Zones.take(mut z: Zones, what: str, bytes: Option<std.bytes.Bytes>, mut d: frame.Desk) {
+    let .Some(b) = bytes else { return }
+    if what == "list" {
+        for line in std.text.split(b.to_str() ?? "", "\n") {
+            if line.starts_with("#") { continue }
+            let parts = std.text.split(line, "\t")
+            if parts.len() > 2 { z.names.push(trim(parts[2])) }
+        }
+        if !z.names.contains("UTC") { z.names.push("UTC") }
+        z.names.sort()
+        z.look_for_here(mut d)
+    } else if what == "here" {
+        z.bytes = b.view_of().to_vec()
+        z.rules = Zone.read("", z.bytes)
+        z.look_for_here(mut d)
+    } else if what == "name" {
+        let name = trim(b.to_str() ?? "")
+        if name != "" { z.local = if name == "Etc/UTC" { "UTC" } else { name.clone() }; z.want(z.local, mut d) }
+    } else if what.starts_with("zone:") {
+        let name = what[5..what.len()].clone()
+        let file = b.view_of().to_vec()
+        if z.local == "" && file == z.bytes { z.local = name.clone(); z.reading = false }
+        if Zone.read(name, file) is .Some(one) { if z.find(name) is .None { z.read.push(one) } }
+    }
+}
+/// A Mac names its zone only in a link, which no order reads: the file with the same bytes is it.
+fn Zones.look_for_here(mut z: Zones, mut d: frame.Desk) { if z.local == "" && z.names.len() > 0 && z.bytes.len() > 0 { z.want_all(mut d) } }
+
+/// The list to pick from, at the offsets of that moment: "(UTC+02:00) Vilnius".
+pub fn Zones.choices(z: Zones, ms: i64) -> Vec<layers.Choice> {
+    let rows: Vec<(i64, str)> = []
+    for x in z.read { rows.push((x.offset_at(ms.div_floor(1000)), x.name.clone())) }
+    if z.find("UTC") is .None { rows.push((0, "UTC")) }
+    rows.sort()
+    [layers.Choice { id: name.clone(), label: zone_label(name, offset), note: std.text.replace(name, "_", " ").clone() } for (offset, name) in rows]
+}
+pub fn zone_label(name: str, offset: i64) -> str { if name == "UTC" { "UTC" } else { "(UTC${offset_text(offset)}) ${city(name)}" } }
+
+pub fn Zones.hear_suggestion(mut z: Zones, no: u64, told: Result<str, client.CallError>) {
+    z.facts = if told is .Ok(text) { std.json.Value.parse(text) ?? .Null } else { .Null }
+    z.facts_for = no
+}
+/// The zone that fits what is known of a recipient, where it came from ("email" or "history"), and the offset. "" is none.
+pub fn Zones.suggested(z: Zones, now: i64) -> (str, str, str) {
+    let remembered = text_at(z.facts, "rememberedTz")
+    if at(z.facts, "headerOffsetMinutes").as_i64() is .Some(minutes) {
+        let when = at(z.facts, "headerDateMs").as_i64() ?? now
+        let all: Vec<str> = [remembered.clone(), z.here()]
+        for name in LIKELY { all.push(name.clone()) }
+        for name in z.names { if std.text.contains(name, "/") && !name.starts_with("Etc/") && !name.starts_with("Antarctica/") { all.push(name.clone()) } }
+        for name in all {
+            if name != "" && z.knows(name) && z.of(name).offset_at(when.div_floor(1000)) == minutes * 60 { return (name.clone(), "email", offset_text(minutes * 60)) }
+        }
+    }
+    if remembered != "" && z.names.contains(remembered) { (remembered, "history", "") } else { ("", "", "") }
+}

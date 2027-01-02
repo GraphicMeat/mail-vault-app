@@ -1,0 +1,182 @@
+/// Each layer against the same one in the shipped app, as Chromium measured it (`measure/today.json`):
+/// for each of today's boxes, lines and icons a node here in the same place, with the same colors and type.
+///
+/// Only the tooltip's width (`LOOSE`) is compared in pictures: Blood's own `measure_text` has no font in a test.
+namespace layers
+
+/// Our letters' widths, in thousandths of the size: space to ~, the middle dot and the ellipsis. Read from `assets/*.ttf`.
+const WIDTHS: [[u16; 97]; 3] = [
+    [200, 273, 384, 716, 608, 786, 755, 232, 406, 406, 408, 531, 255, 506, 255, 443, 666, 391, 545, 574, 600, 574, 599, 532, 582, 610, 255, 255, 531, 531, 531, 567, 853, 728, 636, 741, 752, 638, 602, 765, 736, 254, 455, 692, 588, 906, 736, 786, 656, 787, 656, 608, 648, 712, 728, 1089, 688, 676, 623, 406, 443, 406, 531, 426, 354, 533, 606, 533, 606, 564, 354, 606, 599, 240, 240, 535, 240, 922, 599, 584, 606, 606, 375, 473, 377, 589, 523, 767, 551, 523, 496, 406, 242, 406, 531, 103, 655]
+    [197, 284, 417, 721, 623, 786, 761, 244, 423, 423, 419, 538, 265, 499, 265, 444, 671, 389, 551, 577, 607, 578, 607, 546, 590, 615, 265, 265, 538, 538, 538, 574, 860, 731, 640, 744, 753, 634, 598, 764, 731, 254, 441, 702, 589, 902, 731, 790, 661, 796, 660, 623, 656, 708, 731, 1088, 697, 688, 627, 423, 444, 423, 538, 446, 354, 546, 613, 543, 613, 567, 362, 613, 606, 250, 250, 546, 250, 931, 606, 591, 613, 613, 383, 483, 392, 596, 530, 783, 569, 530, 505, 423, 238, 423, 538, 124, 692]
+    [193, 295, 449, 727, 637, 786, 768, 256, 439, 439, 430, 544, 275, 493, 275, 444, 677, 387, 557, 579, 615, 581, 615, 561, 598, 619, 275, 275, 544, 544, 544, 580, 867, 733, 645, 747, 755, 630, 594, 764, 725, 254, 427, 712, 589, 898, 725, 794, 667, 806, 664, 637, 664, 704, 733, 1087, 707, 700, 631, 439, 444, 439, 544, 466, 354, 558, 621, 552, 621, 571, 370, 621, 612, 260, 260, 558, 260, 941, 612, 597, 621, 621, 390, 494, 406, 604, 536, 800, 587, 536, 513, 439, 234, 439, 544, 144, 728]
+]
+/// Measures text as the window does, so that what hangs on the width of a text can be held against today's too.
+struct OurText {}
+fn OurText.w(t: OurText, font: ui.Font, bytes: Vec<u8>, from: u64, to: u64) -> f32 {
+    if font.face == looks.ICON { return font.size_pt }
+    let row: u64 = if font.face == looks.SEMIBOLD { 2 } else if font.face == looks.MEDIUM { 1 } else { 0 }
+    let sum: u64 = 0
+    for i in from..to {
+        let b = bytes[i].to_u64()
+        // The middle dot is c2 b7, the ellipsis e2 80 a6: counted at their last byte.
+        sum += if b >= 32 && b < 127 { WIDTHS[row][b - 32].to_u64() } else if b == 0xb7 { WIDTHS[row][95].to_u64() } else if b == 0xa6 { WIDTHS[row][96].to_u64() } else { 0 }
+    }
+    sum.to_f32() * font.size_pt / 1000.0
+}
+fn OurText.box(t: OurText, font: ui.Font, w: f32, lines: u64) -> ui.engine.GlyphMetrics {
+    let own = controls.own_line(font.size_pt)
+    let step = if font.line_height > 0.0 { font.line_height } else { own }
+    ui.engine.GlyphMetrics { w, h: own + step * (lines - 1).to_f32(), base: (font.size_pt * 0.97).ceil() }
+}
+impl ui.engine.TextSystem for OurText {
+    fn line(t: OurText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics { t.box(font, t.w(font, bytes, at.to_u64(), (at + len).to_u64()), 1) }
+    fn wrap(t: OurText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
+        let (start, end) = (at.to_u64(), (at + len).to_u64())
+        let (lines, from, fits, widest) = (1u64, start, start, 0.0f32)
+        for i in start..end + 1 {
+            if i < end && bytes[i] != ' ' && bytes[i] != '\n' { continue }
+            if t.w(font, bytes, from, i) > width && fits > from { lines += 1; from = fits }
+            widest = widest.max(t.w(font, bytes, from, i))
+            fits = i + 1
+            if i < end && bytes[i] == '\n' { lines += 1; from = i + 1 }
+        }
+        t.box(font, widest, lines)
+    }
+    fn empty(t: OurText, font: ui.Font) -> ui.engine.GlyphMetrics { t.box(font, 0.0, 1) }
+}
+
+struct Look { dark: bool, palette: u64, name: str }
+const LOOKS: [Look; 4] = [Look { dark: false, palette: 8, name: "" }, Look { dark: true, palette: 8, name: "blue.dark" }, Look { dark: false, palette: 1, name: "graphite.light" }, Look { dark: true, palette: 1, name: "graphite.dark" }]
+const LOOSE: [str; 2] = ["tip", "tip.high"]
+
+/// A color of today's as red, green, blue and how much of it, each 0 to 1; "" is none.
+fn tone(text: str) -> Option<ui.Color> {
+    if text == "" { return .None }
+    let parts = std.text.split(text, "/")
+    let rgb: u32 = 0
+    for i in 1..7u64 { let b = text.byte(i); rgb = rgb * 16 + (if b >= 97 { b - 87 } else { b - 48 }).to_u32() }
+    .Some(ui.Color.from_rgb(rgb, if parts.len() > 1 { (std.num.parse_f64(parts[1]) catch { _ => { 1.0 } }).to_f32() } else { 1.0 }))
+}
+/// The same color. Today's that are see-through are mixed here over what they lie on: `under`, the page, a card, or the
+/// part's own ground. They were read from a canvas, which keeps them only roughly.
+fn same(c: looks.Colors, mine: Option<ui.Color>, told: str, under: str = "") -> bool {
+    let x = mine ?? ui.Color.clear()
+    let .Some(y) = tone(told) else { return x.a < 0.01 }
+    if told == "#000000/0.50" { return x.r == 0.0 && x.a == scrim(c) }
+    if y.a == 1.0 { return like(x, y, 0.005) }
+    let on: Vec<ui.Color> = [ui.Color.from_rgb(c.bg, 1.0), ui.Color.from_rgb(c.surface, 1.0)]
+    if tone(under) is .Some(u) { on.push(u) }
+    for o in on { if like(x, ui.Color.mix_srgb(o, ui.Color { a: 1.0, ..y }, y.a), 0.008) { return true } }
+    false
+}
+/// `by` of a color's value, 0 to 1. `ui.Color` holds light.
+fn like(x: ui.Color, y: ui.Color, by: f32) -> bool {
+    (value(x.r) - value(y.r)).abs() < by && (value(x.g) - value(y.g)).abs() < by && (value(x.b) - value(y.b)).abs() < by && x.a == y.a
+}
+fn value(x: f32) -> f32 { if x <= 0.0031308 { x * 12.92 } else { std.f32.pow(x, 1.0 / 2.4) * 1.055 - 0.055 } }
+fn near(a: f32, b: f32) -> bool { (a - b).abs() <= 1.0 }
+/// A text here that says what today's does, or begins with it.
+fn says(w: ui.Scene<Say>, i: u64, text: str) -> bool {
+    let d = w.slab.v.decl
+    let n = std.num.min(d.text_len[i].to_u64(), 40)
+    if n == 0 || text.len() < n || text.len() > n && n < 20 { return false }
+    for k in 0..n { if d.bytes[d.text_at[i].to_u64() + k] != text.byte(k) { return false } }
+    true
+}
+
+/// One of today's rows: `[what, x, y, w, h, ground, edge, corner, ink, size, weight, line]`, its colors in this look.
+struct Row { what: str, box: ui.Rect, ground: str, edge: str, corner: f32, ink: str, size: f32, weight: f32, line: f32 }
+fn read_row(v: std.json.Value) -> Row {
+    let n: Vec<f32> = []
+    let t: Vec<str> = []
+    for i in 0..12u64 {
+        if v.at_view(i) is .Some(it) { n.push((it.as_f64() ?? 0.0).to_f32()); t.push(it.as_str() ?? "") } else { n.push(0.0); t.push("") }
+    }
+    Row { what: t[0].clone(), box: rect(n[1], n[2], n[3], n[4]), ground: t[5].clone(), edge: t[6].clone(), corner: n[7], ink: t[8].clone(), size: n[9], weight: n[10], line: n[11] }
+}
+
+/// An ink, also of what is off: half of it over the page. Today's list of colors leaves the half out.
+fn inked(c: looks.Colors, mine: Option<ui.Color>, told: str) -> bool { same(c, mine, told) || same(c, mine, "$told/0.50") }
+
+/// What is wrong with a row, empty if nothing is.
+fn fault(w: ui.Scene<Say>, c: looks.Colors, r: Row, loose: bool) -> str {
+    let s = w.slab.shown
+    let typed = r.size > 0.0
+    let wrong = "has no node there"
+    let box = r.ground != "" || r.edge != ""
+    let found = false
+    for i in 0..s.presented.len() {
+        if i >= s.style.len() { break }
+        let (p, st) = (s.presented[i], s.style[i])
+        // A primary button is 2 lower than today's, which stretches to the one with a border beside it.
+        let high = near(p.h, r.box.h) || typed && box && (p.h - r.box.h).abs() <= 2.0
+        // Pairs of letters that stand closer aren't in `WIDTHS`: up to 1.7 in the toasts' texts.
+        let wide = (p.w - r.box.w).abs() <= 1.7 || typed
+        if !((loose || (p.x - r.box.x).abs() <= 1.3) && (near(p.y, r.box.y) || typed && box && near(p.y + p.h / 2.0, r.box.y + r.box.h / 2.0)) && high && (wide || loose)) { continue }
+        if box && !same(c, st.bg, r.ground) { if !found { wrong = "has another ground than ${r.ground}" }; continue }
+        if r.edge != "" && !(st.border_w == 1.0 && same(c, st.border, r.edge, r.ground)) { if !found { wrong = "has another edge than ${r.edge}" }; continue }
+        if box && (st.radius - r.corner.min(p.h / 2.0)).abs() > 0.6 { if !found { wrong = "has a corner of ${st.radius}, today ${r.corner}" }; continue }
+        if r.what == "icon" && !(st.font.face == looks.ICON && inked(c, st.color, r.ink)) { if !found { wrong = "has another ink than ${r.ink}" }; continue }
+        found = true
+    }
+    if !typed || !(found || !box) { return if found { "" } else { wrong } }
+    // Its words: the same face, size, line and ink, on the same height.
+    wrong = "isn't written"
+    for i in 0..s.presented.len() {
+        if i >= w.slab.v.decl.len() || !says(w, i, r.what) { continue }
+        let (p, st) = (s.presented[i], s.style[i])
+        let face = if r.weight >= 600.0 { looks.SEMIBOLD } else if r.weight >= 500.0 { looks.MEDIUM } else { looks.REGULAR }
+        let high = near(p.y, r.box.y) || near(p.y + p.h / 2.0, r.box.y + r.box.h / 2.0)
+        if !high { wrong = "is written at ${p.y}, height ${p.h}"; continue }
+        if st.font.size_pt != r.size || st.font.face != face || !near(p.h, r.line) && (st.font.line_height - r.line).abs() > 0.1 { wrong = "has type ${st.font.size_pt}/${st.font.line_height} face ${st.font.face}"; continue }
+        if !inked(c, st.color, r.ink) { wrong = "has another ink than ${r.ink}"; continue }
+        return ""
+    }
+    wrong
+}
+
+test "every layer is where today's is, with its sizes, colors and type, in Blue and Graphite, light and dark" {
+    provide { std.sys.Host } {
+        let today = std.json.Value.parse(std.sys.Fs.read_text("packages/layers/measure/today.json")?)?
+        let wrong = ""
+        let checked = 0u64
+        for l in LOOKS {
+            for state in STATES {
+                let .Some(told) = today.get_view(state) else { continue }
+                let g = Gallery { dark: l.dark, palette: l.palette, state: state.clone() }
+                let w = ui.Scene.open<Say>(1024, 1440.0, 900.0)
+                w.prefer(.Instant)
+                let s = Shown { g: move g, w: move w, sh: ui.Window.headless(if l.dark { .Dark } else { .Light }) }
+                s.frames()
+                s.open(state)
+                // Without a font the whole text would break into two lines.
+                for t in mut s.g.over.tips { t.text = "Saved in your vault · Also still" }
+                s.frames()
+                let loose = false
+                for x in LOOSE { if x == state { loose = true } }
+                let .Some(rows) = told.get_view("rows") else { continue }
+                let .Some(seen) = told.get_view("colors") else { continue }
+                for i in 0..rows.len() {
+                    let .Some(row) = rows.at_view(i) else { continue }
+                    let r = read_row(row)
+                    // The busy icon turns: today's box was read half way round.
+                    if state == "confirm.busy" && r.what == "icon" && r.box.w != r.box.w.round() { continue }
+                    if r.what == "dialog" || r.what == "menu" || r.what == "listbox" { continue }
+                    if l.name != "" {
+                        let .Some(colors) = seen.get_view(l.name) else { continue }
+                        let .Some(one) = colors.at_view(i) else { continue }
+                        let c = std.text.split(one.as_str() ?? "  ", " ")
+                        r.ground = c[0].clone(); r.edge = c[1].clone(); r.ink = c[2].clone()
+                    }
+                    if r.size > 0.0 && r.what == "panel" { r.what = "Saved in your vault · Also still on the server" }
+                    if state == "confirm.busy" && r.size > 0.0 && r.ground != "" { r.ground = "${r.ground}/0.50"; if r.edge != "" { r.edge = "${r.edge}/0.50" } }
+                    checked += 1
+                    let bad = fault(s.w, looks.colors(l.palette, l.dark), r, loose)
+                    if bad != "" { wrong.push("$state ${l.name}: ${r.what} (${r.box.x} ${r.box.y} ${r.box.w} ${r.box.h}) $bad\n") }
+                }
+            }
+        }
+        if wrong != "" { std.sys.Stdio.eprintln(wrong) }
+        assert wrong == "" && checked > 900
+    }
+}

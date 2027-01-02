@@ -1,0 +1,31 @@
+/// MailVault for the Mac, drawn by Blood: one window that puts the nine screens of `screens/` together.
+Package {
+    name: "mailvault"
+    version: "0.1.0"
+    entry: "mailvault.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+        Dep { name: "looks", source: .Path { path: "../packages/looks" } }
+        Dep { name: "motions", source: .Path { path: "../packages/motions" } }
+        Dep { name: "controls", source: .Path { path: "../packages/controls" } }
+        Dep { name: "layers", source: .Path { path: "../packages/layers" } }
+        Dep { name: "words", source: .Path { path: "../packages/words" }, caps: [.Env, .Fs, .Process] }
+        Dep { name: "client", source: .Path { path: "../packages/client" }, caps: [.Clock, .Fs, .Net] }
+        Dep { name: "frame", source: .Path { path: "../packages/frame" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "macparts", source: .Path { path: "../packages/macparts" }, allow_ffi: true }
+        Dep { name: "helper", source: .Path { path: "../packages/helper" }, allow_ffi: true }
+        Dep { name: "webview", source: .Path { path: "../packages/webview" }, allow_ffi: true }
+        Dep { name: "sidebar", source: .Path { path: "../screens/sidebar" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "maillist", source: .Path { path: "../screens/maillist" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "find", source: .Path { path: "../screens/find" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "reader", source: .Path { path: "../screens/reader" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "compose", source: .Path { path: "../screens/compose" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "settings", source: .Path { path: "../screens/settings" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "storage", source: .Path { path: "../screens/storage" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "start", source: .Path { path: "../screens/start" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+        Dep { name: "people", source: .Path { path: "../screens/people" }, caps: [.Clock, .Env, .Fs, .Net, .Process] }
+    ]
+}

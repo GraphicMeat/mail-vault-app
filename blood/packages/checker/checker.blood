@@ -1,0 +1,349 @@
+/// What a Blood view has laid out and painted, as the numbers `checker/` reads from today's app.
+///
+/// A part is the node of some key, `button.primary.rest`, with all that is painted in it. Colors are the ones
+/// a person sees: everything see-through is worked out over what lies below it, the way Blood's graphics do
+/// it (in linear light; a browser mixes the sRGB numbers, so the same alpha gives another color there).
+namespace checker
+
+/// One painted thing. Its place counts from the part's corner.
+pub struct Drawn {
+    /// "box", "text", "icon", "drawing" (lines and triangles on a canvas) or "picture".
+    pub kind: str
+    pub at: ui.Rect
+    pub ground: Option<u32> = .None
+    pub border: Option<u32> = .None
+    pub border_width: f32 = 0.0
+    /// The four corners from the top left, clockwise.
+    pub corners: [f32; 4] = [0.0; 4]
+    /// "down blur #color part", as in CSS.
+    pub shadow: str = ""
+    pub gradient: str = ""
+    /// The words, or the icon's Lucide name.
+    pub words: str = ""
+    pub color: Option<u32> = .None
+    pub face: u8 = 0
+    pub size: f32 = 0.0
+    /// From one baseline to the next; 0 is the face's own.
+    pub line: f32 = 0.0
+    pub lines: u64 = 1
+    pub colors: Vec<u32> = []
+}
+
+pub struct Part {
+    pub key: str
+    /// As the web names it; empty when Blood says none.
+    pub role: str = ""
+    pub w: f32
+    pub h: f32
+    /// The color the part lies on.
+    pub under: u32
+    pub draws: Vec<Drawn> = []
+}
+
+/// Light, with its color multiplied by its alpha.
+@derive(Copy)
+priv struct Light { r: f32, g: f32, b: f32, a: f32 }
+priv fn Light.over(top: Light, below: Light) -> Light {
+    let rest = 1.0 - top.a
+    Light { r: top.r + below.r * rest, g: top.g + below.g * rest, b: top.b + below.b * rest, a: top.a + below.a * rest }
+}
+priv fn Light.rgb(l: Light) -> u32 {
+    (ui.linear_to_srgb_u8(l.r).to_u32() << 16) | (ui.linear_to_srgb_u8(l.g).to_u32() << 8) | ui.linear_to_srgb_u8(l.b).to_u32()
+}
+priv fn light_of(ink: simd<f16, 4>) -> Light {
+    let c = std.simd.f16x4.to_array(ink)
+    Light { r: c[0].to_f32(), g: c[1].to_f32(), b: c[2].to_f32(), a: c[3].to_f32() }
+}
+priv fn light_at(c: ui.Color, alpha: f32) -> Light { let a = c.a * alpha; Light { r: c.r * a, g: c.g * a, b: c.b * a, a } }
+
+priv fn four(v: simd<f32, 4>) -> ui.Rect { let r = std.simd.f32x4.to_array(v); ui.Rect { x: r[0], y: r[1], w: r[2], h: r[3] } }
+priv fn place(r: ui.Rect, part: ui.Rect) -> ui.Rect { ui.Rect { x: r.x - part.x, y: r.y - part.y, w: r.w, h: r.h } }
+priv fn holds(r: ui.Rect, x: f32, y: f32) -> bool { r.x <= x && r.y <= y && r.x + r.w >= x && r.y + r.h >= y }
+
+/// A whole frame as the graphics get it.
+priv struct Frame { full: ui.engine.FrameBuffers, base: Light }
+
+priv fn band_of(flags: u32) -> u32 { ((flags & ui.engine.QUAD_OVERLAY) << 8) | ((flags & ui.engine.QUAD_DRAW_BAND_MASK) >> ui.engine.QUAD_DRAW_BAND_SHIFT) }
+priv fn band_of_run(r: ui.engine.TextRun) -> u32 {
+    let mask = ui.engine.RUN_BANDED | ui.engine.RUN_CLIP_INDEX
+    let over = if (r.align & ui.engine.RUN_OVERLAY) != 0 { ui.engine.QUAD_OVERLAY << 8 } else { 0u32 }
+    if (r.align & mask) != mask { return over }
+    over | (std.simd.f32x4.to_array(r.clip)[1].to_bits() & ui.engine.MAX_DRAW_BAND)
+}
+
+/// What is seen at a place below quad `upto`, or below all that is in no later band than `band`.
+priv fn Frame.below(f: Frame, x: f32, y: f32, upto: u64, band: u32) -> Light {
+    let seen = f.base
+    for i in 0..f.full.quads.len() {
+        let q = f.full.quads[i]
+        let b = band_of(q.flags)
+        if b > band || (b == band && i >= upto) || q.kind > ui.engine.QUAD_MATERIAL_BASE + ui.engine.MAX_MATERIALS { continue }
+        if holds(four(q.rect), x, y) { seen = light_of(q.fill).over(seen) }
+    }
+    seen
+}
+
+priv fn near(a: ui.Rect, b: ui.Rect) -> bool { (a.x - b.x).abs() + (a.y - b.y).abs() + (a.w - b.w).abs() + (a.h - b.h).abs() < 0.01 }
+priv fn same(a: ui.engine.QuadInst, b: ui.engine.QuadInst) -> bool {
+    near(four(a.rect), four(b.rect)) && a.kind == b.kind && light_of(a.fill).rgb() == light_of(b.fill).rgb() && light_of(a.fill).a == light_of(b.fill).a
+        && light_of(a.second_ink).rgb() == light_of(b.second_ink).rgb()
+}
+
+priv fn role_name(r: ui.engine.Role) -> str {
+    match r {
+        .Button => "button", .TextField => "textbox", .Switch => "switch", .RadioButton => "radio", .Dialog => "dialog", .Heading => "heading"
+        .List => "list", .ListItem => "listitem", _ => ""
+    }
+}
+
+/// The node of `key`, wherever in the view it is.
+pub fn find<M>(w: ui.Scene<M>, key: str) -> Option<u64> {
+    if w.slab.shown.find(ui.key(key)) is .Some(i) { return .Some(i) }
+    for id in w.slab.shown.id { if w.slab.shown.find(id.child(key)) is .Some(i) { return .Some(i) } }
+    .None
+}
+
+/// Everything painted in the node `from` and below it. `w` has to have been stepped with `sh`.
+pub fn read<M>(mut w: ui.Scene<M>, sh: ui.Window, dark: bool, key: str, from: u64) -> Part needs { ui.WindowHost } {
+    let theme: ui.tokens.Theme = if dark { .Dark } else { .Light }
+    let to = w.slab.v.decl.end[from].to_u64()
+    let f = Frame { full: ui.engine.FrameBuffers.empty(), base: light_at((if dark { ui.Theme.dark() } else { ui.Theme.light() }).bg, 1.0) }
+    f.full.ensure_for(w.slab.v.decl, w.slab.shown)
+    ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, theme, mut f.full)
+    // The same frame with all else made invisible has only what the part paints.
+    let alphas = w.slab.shown.alpha.clone()
+    for i in 0..alphas.len() { if i < from || i >= to { w.slab.shown.alpha[i] = 0.0 } }
+    let mine = ui.engine.FrameBuffers.empty()
+    mine.ensure_for(w.slab.v.decl, w.slab.shown)
+    ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, theme, mut mine)
+    w.slab.shown.alpha = move alphas
+
+    let box = w.slab.shown.presented[from]
+    let out = Part { key: key.clone(), w: box.w, h: box.h, under: 0 }
+    for i in from..to { if out.role == "" && w.a11y.node(w.slab.shown.id[i]) is .Some(n) { out.role = role_name(n.role) } }
+
+    let at: u64 = 0
+    let first: Option<u64> = .None
+    for q in mine.quads {
+        // The caret and what is selected come and go; Chromium doesn't tell of them either.
+        if q.kind > ui.engine.QUAD_MATERIAL_BASE + ui.engine.MAX_MATERIALS || (q.flags & ui.engine.QUAD_FIELD_MARK) != 0 { continue }
+        // What is made invisible is still in the list, without any color.
+        let (fill, edge) = (light_of(q.fill), light_of(q.second_ink))
+        let wide = std.simd.f16x4.to_array(q.border)[0].to_f32()
+        if fill.a == 0.0 && !(edge.a > 0.0 && wide > 0.0) && std.simd.f16x4.to_array(q.shadow)[3].to_f32() == 0.0 { continue }
+        while at < f.full.quads.len() && !same(f.full.quads[at], q) { at += 1 }
+        if first is .None { first = .Some(at) }
+        let r = four(q.rect)
+        let below = f.below(r.x + r.w / 2.0, r.y + r.h / 2.0, at, band_of(q.flags))
+        let c = std.simd.f16x4.to_array(q.radii)
+        let most = r.w.min(r.h) / 2.0
+        let d = Drawn { kind: "box", at: place(r, box), corners: [c[0].to_f32().min(most), c[1].to_f32().min(most), c[2].to_f32().min(most), c[3].to_f32().min(most)] }
+        let ground = fill.over(below)
+        if q.kind == ui.engine.QUAD_GRADIENT {
+            d.gradient = "${looks.hex(ground.rgb())} ${looks.hex(edge.over(below).rgb())}"
+        } else {
+            if fill.a > 0.0 { d.ground = .Some(ground.rgb()) }
+            if edge.a > 0.0 && wide > 0.0 { d.border = .Some(edge.over(ground).rgb()); d.border_width = wide }
+            let s = std.simd.f16x4.to_array(q.shadow)
+            let (soft, down, spread, part) = (s[0].to_f32(), s[1].to_f32(), s[2].to_f32(), s[3].to_f32())
+            if part > 0.0 { d.shadow = "${num(down)} ${num(soft * 2.0)}${if spread != 0.0 { " ${num(spread)}" } else { "" }} #000000 ${num(part)}" }
+        }
+        if d.ground is .None && d.border is .None && d.shadow == "" && d.gradient == "" { continue }
+        out.draws.push(move d)
+        at += 1
+    }
+    // What lies below the part's first own ground.
+    out.under = f.below(box.x + box.w / 2.0, box.y + box.h / 2.0, if first is .Some(i) { i } else { std.u64.MAX }, std.u32.MAX).rgb()
+    if first is .Some(i) && i < f.full.quads.len() { out.under = f.below(box.x + box.w / 2.0, box.y + box.h / 2.0, i, band_of(f.full.quads[i].flags)).rgb() }
+
+    let bytes = if mine.text.len() > 0 { mine.text.clone() } else { w.slab.v.decl.bytes.clone() }
+    let host = sh.host_text()
+    for r in mine.runs {
+        let ink = r.rgba
+        if ink[3] == 0 || r.size_milli == 0 || r.byte_len == 0 { continue }
+        let node = from
+        for i in from..to { if w.slab.v.decl.text_len[i] > 0 && w.slab.v.decl.text_at[i] == r.byte_off { node = i } }
+        let words = bytes[r.byte_off.to_u64()..(r.byte_off + r.byte_len).to_u64()].to_vec().into_str_lossy()
+        let size = r.size_pt()
+        let rect = four(r.rect)
+        let moved = std.simd.f32x2.to_array(r.shift)
+        rect.x += moved[0]
+        rect.y += moved[1]
+        let own = w.slab.shown.style[node].font
+        // Set by the face alone: the run's own size and face, without a pitch.
+        let plain = ui.Font { face: r.face, explicit_face: true, size_pt: size }
+        let one = host.line(plain, bytes, r.byte_off, r.byte_len)
+        let wrapped = ui.engine.text_run_is_wrapped(r.align, size, rect.h)
+        let set = if wrapped { host.wrap(plain, bytes, r.byte_off, r.byte_len, rect.w) } else { one }
+        let lines = if one.h > 0.0 { std.num.max<u64>((set.h / one.h).round().to_u64(), 1) } else { 1 }
+        let (up, down) = if sh.font_metrics(size, r.face) is .Some(m) { (m.ascent, m.descent) } else { (one.base, one.h - one.base) }
+        let letters = up + down
+        let pitch = if own.line_height > 0.0 { own.line_height } else { one.h }
+        let (wide, high) = if r.face == looks.ICON { (size, size) } else { (set.w, letters + pitch * (lines - 1).to_f32()) }
+        let left = match r.align & 3 { 0 => rect.x, 1 => rect.x + (rect.w - wide) / 2.0, _ => rect.x + rect.w - wide }
+        let top = if r.face == looks.ICON || lines == 1 && !wrapped {
+            // A run trimmed to its capitals stands with those in the middle, not the whole letter.
+            if (r.align & ui.engine.RUN_TRIM_CAP) != 0 && one.cap > 0.0 && r.face != looks.ICON { rect.y + (rect.h + one.cap) / 2.0 - up } else { rect.y + (rect.h - high) / 2.0 }
+        } else if own.trim_line_height { rect.y } else { rect.y + (pitch - letters) / 2.0 }
+        let below = f.below(left + wide / 2.0, top + high / 2.0, std.u64.MAX, band_of_run(r))
+        let color = light_at(ui.Color.srgb(ink[0], ink[1], ink[2], ink[3].to_f32() / 255.0), 1.0).over(below).rgb()
+        let d = Drawn { kind: "text", at: place(ui.Rect { x: left, y: top, w: wide, h: high }, box), words: "${words.trim()}", color: .Some(color), face: r.face, size, line: pitch, lines }
+        if r.face == looks.ICON { d.kind = "icon"; d.words = icon_name(words) }
+        out.draws.push(move d)
+    }
+
+    for i in from..to {
+        let inks: Vec<Light> = []
+        for rec in w.slab.shown.lives { if rec.node.to_u64() == i { for k in rec.from..rec.to { inks.push(light_of(w.slab.shown.live[k.to_u64()].ink)) } } }
+        for t in w.slab.v.decl.tris { if t.node.to_u64() == i { inks.push(light_of(t.tri.ink_a)) } }
+        if inks.is_empty() { continue }
+        let r = w.slab.shown.presented[i]
+        let below = f.below(r.x + r.w / 2.0, r.y + r.h / 2.0, std.u64.MAX, std.u32.MAX)
+        let colors: Vec<u32> = []
+        for ink in inks {
+            let c = ink.over(below).rgb()
+            let known = false
+            for have in colors { if have == c { known = true } }
+            if ink.a > 0.0 && !known { colors.push(c) }
+        }
+        colors.sort()
+        if !colors.is_empty() { out.draws.push(Drawn { kind: "drawing", at: place(r, box), colors: move colors }) }
+    }
+    for p in mine.images { if light_of(p.tint).a > 0.0 { out.draws.push(Drawn { kind: "picture", at: place(four(p.rect), box) }) } }
+    out
+}
+
+/// At most two decimals, none when they are zeros.
+priv fn num(x: f32) -> str {
+    let n = (x.to_f64() * 100.0).round()
+    let (sign, n) = if n < 0.0 { ("-", -n) } else { ("", n) }
+    let all = n.to_u64()
+    let rest = all % 100
+    if rest == 0 { "$sign${all / 100}" } else if rest % 10 == 0 { "$sign${all / 100}.${rest / 10}" } else { "$sign${all / 100}.${if rest < 10 { "0" } else { "" }}$rest" }
+}
+priv fn quoted(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, s)
+    out.into_str_lossy()
+}
+/// The weight of a face from `looks`, as today's page has it.
+priv fn weight(face: u8) -> u32 {
+    match face { looks.MEDIUM | looks.MEDIUM_TAB => 500, looks.SEMIBOLD | looks.SEMIBOLD_TAB => 600, looks.BOLD | looks.BOLD_TAB => 700, looks.TITLE | looks.SUBJECT | looks.TITLE_TAB => 650, _ => 400 }
+}
+
+fn Drawn.json(d: Drawn) -> str {
+    let out = "{\"kind\":${quoted(d.kind)},\"x\":${num(d.at.x)},\"y\":${num(d.at.y)},\"w\":${num(d.at.w)},\"h\":${num(d.at.h)}"
+    if d.ground is .Some(c) { out.push(",\"ground\":\"${looks.hex(c)}\"") }
+    if d.border is .Some(c) { out.push(",\"border\":\"${looks.hex(c)}\",\"border_width\":${num(d.border_width)}") }
+    let c = d.corners
+    if c[0] == c[1] && c[1] == c[2] && c[2] == c[3] { if c[0] > 0.0 { out.push(",\"corner\":${num(c[0])}") } }
+    else { out.push(",\"corner\":\"${num(c[0])} ${num(c[1])} ${num(c[2])} ${num(c[3])}\"") }
+    if d.shadow != "" { out.push(",\"shadow\":${quoted(d.shadow)}") }
+    if d.gradient != "" { out.push(",\"gradient\":${quoted(d.gradient)}") }
+    if d.kind == "text" {
+        let face = if d.face >= looks.REGULAR && d.face <= looks.SUBJECT { "Instrument Sans" } else if d.face >= looks.REGULAR_TAB && d.face <= looks.TITLE_TAB { "Instrument Sans" } else if d.face == looks.MONO { "JetBrains Mono" } else { "face ${d.face}" }
+        out.push(",\"text\":${quoted(d.words)},\"face\":\"$face\",\"weight\":${weight(d.face)},\"size\":${num(d.size)},\"line\":${num(d.line)},\"lines\":${d.lines}")
+    }
+    if d.kind == "icon" { out.push(",\"name\":${quoted(d.words)}") }
+    if d.color is .Some(c) { out.push(",\"color\":\"${looks.hex(c)}\"") }
+    if d.kind == "drawing" {
+        let all = ""
+        for c in d.colors { if all != "" { all.push(",") }; all.push("\"${looks.hex(c)}\"") }
+        out.push(",\"colors\":[$all]")
+    }
+    out.push("}")
+    out
+}
+
+/// The file `checker/compare.mjs` reads.
+pub fn lines(parts: Vec<Part>) -> str {
+    let out = "{"
+    for i in 0..parts.len() {
+        let p = parts[i]
+        out.push("${if i > 0 { "," } else { "" }}\n  ${quoted(p.key)}: {")
+        if p.role != "" { out.push("\"role\":${quoted(p.role)},") }
+        out.push("\"w\":${num(p.w)},\"h\":${num(p.h)},\"under\":\"${looks.hex(p.under)}\", \"draws\": [")
+        for k in 0..p.draws.len() { out.push("${if k > 0 { "," } else { "" }}\n    ${p.draws[k].json()}") }
+        out.push("]}")
+    }
+    out.push("\n}\n")
+    out
+}
+
+/// A window nobody sees, with MailVault's faces from the folder `assets`: words get their true widths.
+pub fn open(assets: str, dark: bool) -> ui.Window needs { ui.WindowHost } {
+    let sh = ui.Window.open(1440.0, 900.0, "checker", if dark { .Dark } else { .Light }, .Headless { scale: .Scale1x })
+    for (face, file) in looks.FACES { let _ = sh.font(face, "$assets/$file", 0) }
+    sh
+}
+
+/// Reads every key that the view has. A key it lacks that ends in `.hover`, `.pressed` or `.focus` is the
+/// `.rest` one (or the one without an ending) with the pointer or the keyboard on it. A key that isn't there
+/// at all is left out, and the compare command says so.
+pub fn shoot<A, M: std.Clone + std.Storable>(
+    mut w: ui.Scene<M>, mut sh: ui.Window, mut app: A, dark: bool, keys: [str],
+    draw: |A, mut ui.View<M>| -> (), on: |mut A, move M, move ui.Cmds<M>| -> ui.Cmds<M>,
+) -> Vec<Part> needs { ui.WindowHost } {
+    w.prefer(.Instant)
+    w.invalidate()
+    let _ = w.step_host_with(app, mut sh, draw)
+    let out: Vec<Part> = []
+    for key in keys {
+        if find(w, key) is .Some(i) { out.push(read(mut w, sh, dark, key, i)); continue }
+        let dot = std.text.rfind(key, ".") catch { _ => { continue } }
+        let (part, state) = ("${key[0..dot]}", "${key[dot + 1..key.len()]}")
+        let at = if find(w, "$part.rest") is .Some(i) { i } else if find(w, part) is .Some(i) { i } else { continue }
+        let id = w.slab.shown.id[at]
+        let aim = target(w, at, state == "focus")
+        let r = w.slab.shown.presented[aim]
+        let stop = w.slab.shown.id[aim]
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+        match state {
+            "hover" => w.input_with(mut app, .Move { x, y }, draw, on)
+            "pressed" => {
+                w.input_with(mut app, .Move { x, y }, draw, on)
+                w.input_with(mut app, .Down { x, y }, draw, on)
+            }
+            "focus" => {
+                // shortcut: Tab until it is there, as a person would; a view has a few hundred stops at most.
+                for _ in 0..1000 {
+                    w.input_with(mut app, .Key { key: .Tab }, draw, on)
+                    if w.focused() == stop { break }
+                }
+            }
+            _ => { continue }
+        }
+        w.invalidate()
+        let _ = w.step_host_with(app, mut sh, draw)
+        if w.slab.shown.find(id) is .Some(i) { out.push(read(mut w, sh, dark, key, i)) }
+        // Let go away from the part, so nothing is pressed.
+        w.input_with(mut app, .Move { x: -50.0, y: -50.0 }, draw, on)
+        if state == "pressed" { w.input_with(mut app, .Up { x: -50.0, y: -50.0 }, draw, on) }
+        // Blood paints what has the focus as if it were pressed, also after a click.
+        let _ = w.eph.focus_to(ui.Id.none())
+        w.invalidate()
+        let _ = w.step_host_with(app, mut sh, draw)
+    }
+    out
+}
+
+/// What the graphics make of the last step, as a PNG: for a person, and to hold the numbers against. Needs
+/// Vulkan, a software one will do. False if there is none.
+pub fn picture<M>(mut w: ui.Scene<M>, mut sh: ui.Window, path: str) -> bool needs { ui.WindowHost } {
+    sh.encode(w, .Rebuild { cause: .Msg })
+    let _ = sh.present_offscreen(mut w, .Rebuild { cause: .Msg }, false)
+    sh.screenshot(path)
+}
+
+/// What of a part is pressed: a button or field in it, or all of it. In a group the keyboard goes to the one
+/// that is chosen, and the pointer to the first that isn't, where it shows something.
+priv fn target<M>(w: ui.Scene<M>, at: u64, chosen: bool) -> u64 {
+    let first: Option<u64> = .None
+    for i in at..w.slab.v.decl.end[at].to_u64() {
+        let .Some(n) = w.a11y.node(w.slab.shown.id[i]) else { continue }
+        if !(n.role is .Button | .Switch | .TextField | .RadioButton) { continue }
+        if ((n.flags & (ui.SELECTED | ui.CHECKED)) != 0) == chosen { return i }
+        if first is .None { first = .Some(i) }
+    }
+    if first is .Some(i) { i } else { at }
+}

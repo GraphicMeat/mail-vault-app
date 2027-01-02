@@ -1,0 +1,94 @@
+/// Web views in the slots of a window. Draw a slot with `View.surface`, open a view for it here, and call
+/// `place` with `Scene.surfaces()` after each step and before `Window.present`.
+namespace webview
+
+/// The wheel's up and down comes out as an event, for a program that scrolls by itself.
+pub const WHEEL_OUT: u32 = 1
+pub const EDITABLE: u32 = 2
+
+pub extern service Native {
+    fn open(host: u64, slot: u32, flags: u32) -> u32 = "webview_open"
+    fn close(host: u64, slot: u32) = "webview_close"
+    fn place(host: u64, slot: u32, @ptr rect: [f32], @ptr clip: [f32], @ptr radii: [f32], visible: u32, alpha: f32) = "webview_place"
+    fn ground(host: u64, slot: u32, rgb: u32) = "webview_ground"
+    fn load(host: u64, slot: u32, html: [u8]) = "webview_load"
+    fn eval(host: u64, slot: u32, js: [u8]) = "webview_eval"
+    fn focus(host: u64, slot: u32, on: u32) = "webview_focus"
+    fn next(host: u64, mut into: [u8]) -> u64 = "webview_next"
+}
+
+/// The web views of one window. `host` is `Window.host_handle()` or `Runner.window_handle(id)`.
+pub struct Views {
+    host: u64
+    open: Vec<u32> = []
+    room: Vec<u8> = []
+}
+
+pub fn Views.new(host: u64) -> Views { Views { host } }
+
+pub fn Views.count(v: Views) -> u64 { v.open.len() }
+pub fn Views.has(v: Views, slot: u32) -> bool { v.open.contains(slot) }
+
+/// False where there are no web views.
+pub fn Views.open(mut v: Views, slot: u32, flags: u32) -> bool needs { Native } {
+    if v.has(slot) { return true }
+    if Native.open(v.host, slot, flags) == 0 { return false }
+    v.open.push(slot)
+    true
+}
+
+pub fn Views.close(mut v: Views, slot: u32) needs { Native } {
+    Native.close(v.host, slot)
+    v.open.retain { s => s != slot }
+}
+
+pub fn Views.close_all(mut v: Views) needs { Native } {
+    for slot in v.open { Native.close(v.host, slot) }
+    v.open.clear()
+}
+
+/// Shows `html`, a whole document. It loads nothing from outside unless its own Content-Security-Policy lets it,
+/// and shares no cookies and no cache with any other document, also not with the one this slot showed before.
+pub fn Views.load(v: Views, slot: u32, html: str) needs { Native } { Native.load(v.host, slot, std.bytes.of_str(html).view_of()) }
+pub fn Views.eval(v: Views, slot: u32, js: str) needs { Native } { Native.eval(v.host, slot, std.bytes.of_str(js).view_of()) }
+
+/// Gives the page the keyboard, or with `on` false gives it back to Blood.
+pub fn Views.focus(v: Views, slot: u32, on: bool) needs { Native } { Native.focus(v.host, slot, if on { 1 } else { 0 }) }
+
+/// Moves every open view to its slot, and hides those whose slot was not drawn.
+pub fn Views.place(v: Views, slots: [ui.engine.SurfacePlacement]) needs { Native } {
+    for slot in v.open {
+        let drawn = for p in slots {
+            if p.slot_id == slot {
+                Native.place(v.host, slot, [p.rect.x, p.rect.y, p.rect.w, p.rect.h], [p.clip.x, p.clip.y, p.clip.w, p.clip.h],
+                    [p.radii.tl, p.radii.tr, p.radii.br, p.radii.bl], if !p.visible { 0 } else if p.overlay { 2 } else { 1 }, 1.0)
+                break true
+            }
+        } else { false }
+        if !drawn { Native.place(v.host, slot, [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], 0, 1.0) }
+    }
+}
+
+/// Lays a page out before its slot is drawn. Call it between `open` and `load`: without a size a page is as wide as nothing,
+/// and the first height it tells is wrong.
+pub fn Views.size(v: Views, slot: u32, w: f32, h: f32) needs { Native } {
+    Native.place(v.host, slot, [0.0, 0.0, w, h], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], 0, 1.0)
+}
+
+/// The page's own color, `0xrrggbb`, for the places it has not drawn yet: WebKit redraws a page that got bigger a frame or two
+/// later than the view. It stays until the slot is closed.
+pub fn Views.ground(v: Views, slot: u32, rgb: u32) needs { Native } { Native.ground(v.host, slot, rgb) }
+
+/// The next event as JSON: {"slot":1,"kind":"loaded"}, "message" with "body", "link" with "url" and "click",
+/// "wheel" with "dy" (what to add to the scroll place), "phase" and "momentum", "key" with "key", "code" and "mods" (1 shift, 2 control, 4 option, 8 command),
+/// or "gone" when the page's process died: load it again.
+pub fn Views.next(mut v: Views) -> Option<str> needs { Native } {
+    if v.room.is_empty() { v.room = std.Vec.filled<u8>(4096, 0) }
+    let n = Native.next(v.host, mut v.room.view_of_mut())
+    if n == 0 { return .None }
+    if n > v.room.len() {
+        v.room = std.Vec.filled<u8>(n, 0)
+        n = Native.next(v.host, mut v.room.view_of_mut())
+    }
+    .Some(std.text.from_utf8_lossy(v.room.view_of()[0..n]))
+}

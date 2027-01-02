@@ -1,0 +1,232 @@
+/// Archive & delete: mail leaves the server only for a choice that was counted, ticked and sent once; and moving the
+/// vault's folder.
+namespace storage
+
+const SUM: str = "{\"folders\":[{\"path\":\"INBOX\",\"name\":\"INBOX\",\"count\":4,\"bytes\":10},{\"path\":\"Old\",\"name\":\"Old\",\"count\":2,\"bytes\":5}],\"years\":[{\"year\":2026,\"count\":6,\"bytes\":15}],\"total\":{\"uniqueMessages\":6,\"bytes\":15,\"toDownloadBytes\":3},\"warnings\":[],\"canDelete\":true}"
+fn frame_of(at: u64, state: str, over: bool, mode: str = "archive_delete") -> std.json.Value {
+    parse("{\"accountId\":\"a1\",\"jobId\":\"j1\",\"mode\":\"$mode\",\"updatedMs\":$at,\"finished\":$over,\"outcome\":\"completed\",\"status\":{\"state\":\"$state\",\"reason\":\"drive_unavailable\"},\"counts\":{\"scoped\":6}}")
+}
+/// The setup with its folders counted.
+fn counted(mut s: State, mut d: frame.Desk, sum: str = SUM) {
+    s.on(.Abd(.SetUp { copy: false }), mut d)
+    s.preview_told(parse("{\"accountId\":\"a1\",\"previewId\":${js(s.abd.preview)},\"state\":\"ready\"}"), mut d)
+    ok(mut s, mut d, "abd.sum.${s.abd.serial}", sum)
+    // The first answer named the folders; this one counts them.
+    d.orders = []
+    s.hear(.After { tag: "abd.sum.${s.abd.serial}" }, mut d)
+    ok(mut s, mut d, "abd.sum.${s.abd.serial}", sum)
+}
+
+test "a job starts only for a choice that is counted and ticked" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        counted(mut s, mut d)
+        s.on(.Abd(.Start), mut d)
+        assert sent(d, client.Method.ABD_START).is_empty()
+        s.on(.Abd(.Confirm), mut d)
+        // Another choice takes the tick away, and the old count stands for nothing.
+        for m in [AbdMsg.Folder(1), .All, .Dates(Pick { at: 2 }), .How(Pick { at: 1 })] {
+            s.abd.confirmed = true
+            d.orders = []
+            s.on(.Abd(m.clone()), mut d)
+            assert !s.abd.confirmed
+            s.on(.Abd(.Confirm), mut d); s.on(.Abd(.Start), mut d)
+            assert sent(d, client.Method.ABD_START).is_empty()
+            s.hear(.After { tag: "abd.sum.${s.abd.serial}" }, mut d)
+            assert sent(d, client.Method.ABD_SUMMARIZE).len() == 1
+            // An answer to an older choice is dropped.
+            ok(mut s, mut d, "abd.sum.${s.abd.serial - 1}", SUM)
+            assert !can_start(s, d)
+            ok(mut s, mut d, "abd.sum.${s.abd.serial}", SUM)
+            assert can_start(s, d)
+        }
+        d.orders = []
+        s.on(.Abd(.Start), mut d); s.on(.Abd(.Start), mut d)
+        let of = sent(d, client.Method.ABD_START)
+        assert of.len() == 1
+        let p = parse(of[0])
+        assert is(p, "confirmed") && text_of(p, "deleteMode") == "move_to_trash_and_empty" && text_of(p, "timing") == "after_all" && at(p, "dates").encode() == "{\"kind\":\"years\",\"years\":[2026]}"
+        assert text_of(p, "previewId") == s.abd.preview && at(p, "folders").len() == 2 && at(p, "yearBounds").len() == 59
+    }
+}
+test "nothing starts where the server can't delete, nothing is there, or Premium ended" {
+    provide { std.sys.Host } {
+        for sum in ["{\"folders\":[],\"total\":{\"count\":6},\"canDelete\":false}", "{\"folders\":[],\"total\":{\"count\":0},\"canDelete\":true}"] {
+            let d = desk_for_test()?
+            let s = State {}
+            counted(mut s, mut d, sum)
+            s.on(.Abd(.Confirm), mut d); s.on(.Abd(.Start), mut d)
+            assert sent(d, client.Method.ABD_START).is_empty()
+        }
+        let d = desk_for_test()?
+        let s = State {}
+        counted(mut s, mut d)
+        s.on(.Abd(.Confirm), mut d)
+        d.premium = false
+        s.on(.Abd(.Start), mut d)
+        assert sent(d, client.Method.ABD_START).is_empty() && s.abd.start_error != ""
+        // A job that runs for the account leaves no room for a second one.
+        d.premium = true
+        s.take_frame(frame_of(5, "running", false), mut d)
+        s.abd.start_error = ""
+        s.on(.Abd(.Start), mut d)
+        assert sent(d, client.Method.ABD_START).is_empty()
+    }
+}
+test "a start with no answer is said, asked about, and not sent again without a new tick" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            counted(mut s, mut d)
+            s.on(.Abd(.Confirm), mut d); s.on(.Abd(.Start), mut d)
+            bad(mut s, mut d, "abd.start.a1", dropped(k))
+            assert s.abd.setup != "" && s.abd.start_error.starts_with(UNKNOWN) == (k > 0) && s.abd.start_error != ""
+            assert sent(d, client.Method.ABD_STATUS).len() == 1 && sent(d, client.Method.ABD_START).is_empty()
+            if k > 0 { s.on(.Abd(.Start), mut d); assert sent(d, client.Method.ABD_START).is_empty() }
+            // It did start: the setup makes room for it.
+            s.take_frame(frame_of(5, "running", false), mut d)
+            assert s.abd.setup == "" && s.abd.shown == "a1"
+        }
+    }
+}
+test "a job with a drive never starts without the shell or without the drive" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State { shell_there: true }
+        s.on(.Abd(.SetUp { copy: true }), mut d)
+        assert s.abd.setup == ""
+        d.prefs.insert("mailvault-settings/externalBackupLocation", parse("{\"status\":\"ready\"}"))
+        s.on(.Abd(.SetUp { copy: true }), mut d)
+        s.preview_told(parse("{\"previewId\":${js(s.abd.preview)},\"state\":\"ready\"}"), mut d)
+        let asks = s.take_shell()
+        assert asks.len() == 1 && asks[0].command == "abd_summarize" && sent(d, client.Method.ABD_SUMMARIZE).is_empty()
+        ok(mut s, mut d, asks[0].tag, SUM)
+        s.hear(.After { tag: "abd.sum.${s.abd.serial}" }, mut d)
+        ok(mut s, mut d, "abd.sum.${s.abd.serial}", SUM)
+        let _ = s.take_shell()
+        s.on(.Abd(.Confirm), mut d); s.on(.Abd(.Start), mut d)
+        let starts = s.take_shell()
+        assert starts.len() == 1 && starts[0].command == "abd_start" && sent(d, client.Method.ABD_START).is_empty()
+        bad(mut s, mut d, starts[0].tag, .Refused { code: -1, message: "E_ABD_PREVIEW_EXPIRED: gone" })
+        assert s.abd.expired
+        d.orders = []
+        s.on(.Abd(.Retry), mut d)
+        assert sent(d, client.Method.ABD_PREVIEW).len() == 1 && !s.abd.confirmed
+    }
+}
+test "a job stops only after its question, and a lost answer asks how it stands" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.take_frame(frame_of(5, "running", false), mut d)
+        assert s.abd.small && s.abd.layer == "storage:abd-pill"
+        s.on(.Abd(.Restore), mut d)
+        s.on(.Abd(.Cancel), mut d)
+        assert sent(d, client.Method.ABD_CANCEL).is_empty()
+        for k in 0..3u64 {
+            d.orders = []
+            s.on(.Abd(.AskCancel), mut d); s.on(.Abd(.Cancel), mut d); s.on(.Abd(.Cancel), mut d)
+            assert sent(d, client.Method.ABD_CANCEL).len() == 1
+            bad(mut s, mut d, "abd.act.cancel.a1", dropped(k))
+            assert s.abd.act_error.starts_with(UNKNOWN) == (k > 0) && sent(d, client.Method.ABD_STATUS).len() == (if k > 0 { 1 } else { 0 }) && goes_on(job_of(s.abd, "a1"))
+        }
+        // Only an ended job can be closed, and an old word doesn't bring it back.
+        d.orders = []
+        s.on(.Abd(.Close), mut d)
+        assert calls_of(d) == 0
+        s.take_frame(frame_of(9, "cancelled", true), mut d)
+        s.take_frame(frame_of(7, "running", false), mut d); s.take_frame(frame_of(11, "running", false), mut d)
+        assert is_over(job_of(s.abd, "a1"))
+        s.on(.Abd(.Close), mut d)
+        assert sent(d, client.Method.ABD_DISMISS).len() == 1
+        bad(mut s, mut d, "abd.act.dismiss.a1", dropped(1))
+        assert s.abd.shown == "a1"
+        s.on(.Abd(.Close), mut d)
+        ok(mut s, mut d, "abd.act.dismiss.a1", "{}")
+        assert s.abd.shown == "" && s.abd.layer == "" && shut(d, "storage:abd")
+    }
+}
+test "while the drive is away the shell looks for it every half minute" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State { shell_there: true }
+        s.take_frame(frame_of(5, "paused", false, COPY), mut d)
+        s.hear(.After { tag: "abd.drive" }, mut d)
+        let asks = s.take_shell()
+        assert asks.len() == 1 && asks[0].command == "abd_attach" && asks[0].params == "{\"accountId\":\"a1\"}"
+        s.take_frame(frame_of(6, "running", false, COPY), mut d)
+        s.hear(.After { tag: "abd.drive" }, mut d)
+        assert s.take_shell().is_empty()
+    }
+}
+test "a year begins when this computer's clock says so, not by what it shows in summer" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        // London: an hour more from the end of March to the end of October.
+        d.now = words.When { at: 1814400000, offset: 3600 }
+        let s = State { zone: .Some(Zone { first: 0, at: [1806195600, 1824944400], offset: [3600, 0] }) }
+        assert s.this_year(d) == 2027 && s.year_start(d, 2027) == 1798761600 && s.year_start(d, 2028) == 1830297600
+        s.zone = .Some(Zone { first: -18000 })
+        assert s.year_start(d, 2027) == 1798761600 + 18000
+        assert read_zone([1u8, 2, 3]) is .None
+    }
+}
+
+const READY: str = "{\"status\":\"ready\",\"displayPath\":\"/m\",\"isCustom\":true}"
+test "the mail moves only into a folder the shell has looked into and can write" {
+    provide { std.sys.Host } {
+        for reply in ["{\"kind\":\"empty\",\"writable\":false}", "{\"kind\":\"other_vault\",\"writable\":true}", "{\"kind\":\"unmarked_mail\",\"writable\":true}", "{\"writable\":true}", "nonsense"] {
+            let d = desk_for_test()?
+            let s = State { shell_there: true }
+            s.place_picked("place.pick.move", ["/new"], mut d)
+            assert s.take_shell()[0].command == "vault_inspect_folder"
+            ok(mut s, mut d, "place.inspect", reply)
+            assert s.take_shell().is_empty() && s.place.error != "" && s.place.busy == ""
+        }
+        let d = desk_for_test()?
+        let s = State { shell_there: true }
+        s.place_picked("place.pick.move", [], mut d)
+        assert s.take_shell().is_empty()
+        for k in 0..3u64 {
+            s.place_picked("place.pick.move", ["/new"], mut d)
+            let _ = s.take_shell()
+            ok(mut s, mut d, "place.inspect", "{\"kind\":\"empty\",\"writable\":true}")
+            assert s.take_shell()[0].command == "vault_move_to"
+            // No second one while it runs.
+            s.place_picked("place.pick.adopt", ["/other"], mut d); s.on(.Place(.AskReset), mut d)
+            assert s.take_shell().is_empty()
+            bad(mut s, mut d, "place.move", dropped(k))
+            assert s.place.error.starts_with(UNKNOWN) == (k > 0) && s.place.notice == "" && sent(d, client.Method.VAULT_GET_STATUS).len() == 1
+        }
+        // An answer that doesn't say what was moved is no success.
+        s.place.busy = "move"
+        ok(mut s, mut d, "place.move", "{}")
+        assert s.place.notice == "" && s.place.error != ""
+    }
+}
+test "back to the app's own folder: asked first, then with the mail or without it, never both" {
+    provide { std.sys.Host } {
+        for (id, command) in [("back", "vault_move_to_default"), ("leave", "vault_reset")] {
+            let d = desk_for_test()?
+            let s = State { shell_there: true }
+            s.store.vault = parse(READY)
+            s.on(.Place(.AskReset), mut d)
+            assert asked(d, "storage:reset") && s.take_shell().is_empty()
+            s.hear(.Layer(.Chose { key: "storage:reset", id: id.clone() }), mut d); s.hear(.Layer(.Chose { key: "storage:reset", id: id.clone() }), mut d)
+            let asks = s.take_shell()
+            assert asks.len() == 1 && asks[0].command == command
+            bad(mut s, mut d, asks[0].tag, dropped(1))
+            assert s.place.error.starts_with(UNKNOWN) && sent(d, client.Method.VAULT_GET_STATUS).len() == 1
+        }
+    }
+}
+test "without a shell nothing of a folder is done, and it is said" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.place_picked("place.pick.adopt", ["/x"], mut d)
+        assert s.place.error != "" && s.place.busy == "" && calls_of(d) <= 1 && text_of(s.store.vault, "displayPath") == ""
+    }
+}

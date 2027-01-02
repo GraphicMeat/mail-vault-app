@@ -1,0 +1,90 @@
+/// The row that most of Settings is made of.
+namespace controls
+
+/// Below this a row puts its control under its text.
+pub const ROW_STACKS: f32 = 620.0
+
+/// What stands at the right of a row. Beside a field or a select the app's name has a higher line,
+/// and a switch stands at the bottom of a line of its own.
+@derive(Copy, Eq, Show)
+pub enum Beside { Switch, Field, Button }
+
+/// A setting `w` wide: its name, what it does, and at the right its control, drawn by `body`.
+/// Give the control the same name for the screen reader.
+pub fn setting_row<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, help: str, w: f32, beside: Beside, body: |mut ui.View<M>| -> ()) {
+    let gap: f32 = 24.0
+    let side = (w * 0.46).max(220.0)
+    let line: f32 = if beside is .Field { 24.0 } else { 20.0 }
+    let pad = v.style(ui.Style { pad: ui.Insets { top: 12.0, bottom: 12.0, left: 0.0, right: 0.0 } })
+    if w <= ROW_STACKS {
+        v.col(key, ui.Box { w: looks.pt(w), gap: 8.0, style: pad }) { mut v =>
+            told(mut v, c, label, help, .Fill, line, 4.0, 19.5)
+            v.col("control", ui.Box {}) { mut v => body(mut v) }
+        }
+        return
+    }
+    v.row(key, ui.Box { w: looks.pt(w), gap, align: .Center, style: pad }) { mut v =>
+        told(mut v, c, label, help, looks.pt(w - gap - side), line, 4.0, 19.5)
+        v.col("control", ui.Box { w: looks.pt(side), min_h: if beside is .Switch { 26.0 } else { 0.0 }, justify: .End }) { mut v => body(mut v) }
+    }
+}
+
+/// A switch with its name and help before it: the whole row is one control of the keyboard, the switch.
+pub fn switch_row<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, help: str, on: bool, move msg: M, st: State = State {}) {
+    v.row(key, ui.Box { gap: 16.0, align: .Center }) { mut v =>
+        told(mut v, c, label, help, .Fill, 20.0, 2.0, 16.0)
+        switch(mut v, c, "control", label, on, move msg, st)
+    }
+}
+
+priv fn told<M>(mut v: ui.View<M>, c: looks.Colors, label: str, help: str, w: ui.Sizing, high: f32, gap: f32, line: f32) {
+    v.col("copy", ui.Box { w, gap }) { mut v =>
+        text_block(mut v, "label", label, c.ink, 14.0, high, looks.MEDIUM)
+        if help != "" {
+            text_block(mut v, "help", help, c.muted, 12.0, line, looks.REGULAR)
+        }
+    }
+}
+
+/// A card of settings under a heading with its icon.
+pub fn section<M>(mut v: ui.View<M>, c: looks.Colors, key: str, icon: str, title: str, body: |mut ui.View<M>| -> ()) {
+    card(mut v, c, key, 20.0) { mut v =>
+        v.row("heading", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            looks.icon(mut v, "icon", icon, 18.0, c.accent)
+            heading(mut v, "label", title, c.ink, 18.0, 27.0)
+        }
+        v.col("body", ui.Box {}) { mut v => body(mut v) }
+    }
+}
+
+/// A part of an editor: a smaller heading, and what it is for.
+pub fn editor_section<M>(mut v: ui.View<M>, c: looks.Colors, key: str, title: str, help: str, body: |mut ui.View<M>| -> ()) {
+    card(mut v, c, key, 18.0) { mut v =>
+        v.col("top", ui.Box { gap: 4.0 }) { mut v =>
+            heading(mut v, "heading", title, c.ink, 14.0, 21.0)
+            text_block(mut v, "help", help, c.muted, 12.0, 18.0, looks.REGULAR)
+        }
+        v.col("body", ui.Box {}) { mut v => body(mut v) }
+    }
+}
+
+priv fn card<M>(mut v: ui.View<M>, c: looks.Colors, key: str, gap: f32, body: |mut ui.View<M>| -> ()) {
+    let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(21.0) })
+    v.col(key, ui.Box { gap, style }) { mut v => body(mut v) }
+}
+
+/// Over a group of rows that stands on no card.
+pub fn group_heading<M>(mut v: ui.View<M>, c: looks.Colors, key: str, title: str) {
+    heading(mut v, key, title, c.ink, 18.0, 27.0)
+}
+
+/// Over a group of pages at the side of Settings.
+pub fn nav_heading<M>(mut v: ui.View<M>, c: looks.Colors, key: str, title: str) {
+    let pad = v.style(ui.Style { pad: ui.Insets { top: 20.0, left: 12.0, right: 12.0, bottom: 8.0 } })
+    v.col(key, ui.Box { style: pad }) { mut v => heading(mut v, "label", title, c.muted, 12.0, 18.0) }
+}
+
+priv fn heading<M>(mut v: ui.View<M>, key: str, title: str, rgb: u32, size: f32, line: f32) {
+    text_line(mut v, key, title, rgb, size, line, looks.SEMIBOLD, .Fill)
+    v.describe_heading()
+}

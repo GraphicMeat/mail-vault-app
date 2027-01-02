@@ -1,0 +1,122 @@
+/// The original beside an answer or a forward: its head as the reader has it, and its text in a page that can do nothing.
+namespace compose
+
+fn State.original(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window, l: Lay) {
+    let c = d.c
+    let inner = l.w - 2.0 * edge(d)
+    let right = l.x + l.w - edge(d)
+    let bar = v.style(ui.Style { bg: looks.paint(c.line), hover_bg: looks.paint(c.ring), pressed_bg: looks.paint(c.ring) })
+    v.rect("split", ui.Box { w: looks.pt(SPLIT), h: .Fill, style: bar })
+    v.describe_label(d.words.t("compose.resizeOriginalPanel"))
+    v.describe_range(l.aside, inner * 0.1, inner * 0.9, true, true)
+    let held = s.places.grip
+    v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Up)) { move e =>
+        match e.kind {
+            .Down { .. } => .Send(.Grip { held: true })
+            .Move => if held { .Send(.Split { part: ((right - e.rect.x - e.x) / inner).to_f64(), keep: false }) } else { .Pass }
+            .Up { .. } => .Send(.Split { part: ((right - e.rect.x - e.x) / inner).to_f64(), keep: true })
+            _ => .Pass
+        }
+    }
+    v.on_key(.Left, ui.Mods {}, .Split { part: ((l.aside + 20.0) / inner).to_f64(), keep: true })
+    v.on_key(.Right, ui.Mods {}, .Split { part: ((l.aside - 20.0) / inner).to_f64(), keep: true })
+    let edge = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.rect("edge", ui.Box { w: looks.pt(1.0), h: .Fill, style: edge })
+    v.col("aside", ui.Box { w: looks.pt(l.aside - 1.0), h: .Fill }) { mut v =>
+        let dark = w.dark ?? d.dark()
+        v.row("tools", ui.Box { h: looks.pt(32.0), align: .Center, justify: .End }) { mut v =>
+            icon_tap(mut v, d, "dark", if dark { looks.ICON_SUN } else { looks.ICON_MOON }, d.words.t("emailActionBar.dark"), d.words.t(if dark { "emailActionBar.light" } else { "emailActionBar.dark" }), 28.0, 14.0, false, .Dark)
+        }
+        let part = l.aside / inner
+        let box = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: pad(4.0, 3.0, 4.0, 3.0) })
+        v.row("splits", ui.Box { h: looks.pt(34.0), gap: 2.0, align: .Center, style: box }) { mut v =>
+            for (key, ratio, label, icon) in [("half", 0.5f64, "50/50", looks.ICON_COLUMNS), ("quarter", 0.25, "75/25", looks.ICON_PANEL_RIGHT)] {
+                let on = w.split > ratio - 0.001 && w.split < ratio + 0.001
+                let name = d.words.tv("compose.splitRatio", [("ratio", .Text(label.clone()))])
+                tap(mut v, c, key, name, Plate { bg: if on { .Some(c.fill) } else { .None }, hover: .Some(if on { c.fill } else { c.line }), edge: if on { .Some(looks.mix(c.fill, 0xffffff, 30)) } else { .None }, corner: 6.0, w: looks.pt(32.0), h: looks.pt(28.0), justify: .Center }, .Split { part: ratio, keep: true }) { mut v => looks.icon(mut v, "icon", icon, 14.0, if on { 0xffffff } else { c.muted }) }
+                if on { v.describe(ui.SELECTED, "") }
+                hint(mut v, d, key, name)
+            }
+            let _ = part
+        }
+        let ground = v.style(ui.Style { bg: looks.paint(c.bg), pad: pad(12.0, 0.0, 12.0, 12.0) })
+        v.col("mail", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+            let m = w.mail
+            controls.text_block(mut v, "subject", d.veil(.Text, text_at(m, "subject")), c.ink, 20.0, 24.4, looks.SUBJECT)
+            v.describe_heading()
+            v.spacer("under subject", .Fill, looks.pt(if d.mac { 5.55 } else { 4.0 }))
+            let place = if w.about is .Some(k) { d.words.tv("desk.countInFolder", [("count", .Text("1")), ("folder", .Text(folder_called(d, k.mailbox)))]) } else { "" }
+            controls.text_line(mut v, "place", place, c.muted, 14.0, 21.0, looks.REGULAR, .Fill)
+            v.spacer("under place", .Fill, looks.pt(if d.mac { 28.05 } else { 28.6 }))
+            s.original_head(mut v, d, w, l.aside < 300.0)
+            if w.folded { return }
+            let side = padded(mut v, 36.0, 0.0, 0.0, 0.0)
+            v.col("body", ui.Box { w: .Fill, h: .Fill, style: side }) { mut v =>
+                if s.page != "" && !s.shown.window.moving() { v.surface("page", s.slot(w.no) + 1, .Fill, .Fill) } else {
+                    let paper = v.style(ui.Style { bg: looks.paint(if dark { c.bg } else { 0xffffff }), radius: 8.0, pad: pad(16.0, 34.0, 16.0, 34.0) })
+                    v.scroll("plain", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("paper", ui.Box { w: .Fill, style: paper }) { mut v => controls.text_block(mut v, "words", to_text(w.beside), if dark { c.ink } else { 0x1a1a1a }, 14.0, 22.4, looks.REGULAR) } }
+                }
+            }
+        }
+    }
+}
+/// Who sent it, when and to whom; "More" adds the exact date, the id and where answers go, and the arrow folds its text away.
+fn State.original_head(_s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window, narrow: bool) {
+    let c = d.c
+    let m = w.mail
+    let (name, address) = (text_at(m, "from.name"), text_at(m, "from.address"))
+    v.row("who", ui.Box { gap: 12.0 }) { mut v =>
+        let round = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.tint) })
+        v.row("face", ui.Box { w: looks.pt(36.0), h: looks.pt(36.0), align: .Center, justify: .Center, style: round }) { mut v =>
+            v.decorative()
+            controls.text_line(mut v, "label", first_letter(if name != "" { name } else { address }, "?"), c.accent, 15.0, 22.5, looks.SEMIBOLD)
+        }
+        let low = padded(mut v, 0.0, 0.0, 0.0, 18.0)
+        v.col("words", ui.Box { w: .Fill, gap: 4.0, style: low }) { mut v =>
+            v.row("top", ui.Box { h: looks.pt(26.0), gap: 8.0, align: .Center }) { mut v =>
+                controls.text_line(mut v, "name", d.veil(.Name, if name != "" { name } else { address }), c.ink, 14.0, 20.0, looks.SEMIBOLD, if narrow { .Fill } else { .Hug })
+                if !narrow { controls.text_line(mut v, "address", if name != "" { "<${d.veil(.Email, address)}>" } else { "" }, c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+                v.row("when", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    controls.text_line(mut v, "date", written_date(d, text_at(m, "date")), c.muted, 12.0, 16.0, looks.REGULAR)
+                    let tip = d.words.t(if w.folded { "email.sender.showDetails" } else { "email.sender.hideDetails" })
+                    icon_tap(mut v, d, "fold", if w.folded { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_UP }, tip, tip, 26.0, 14.0, false, .Fold)
+                }
+            }
+            v.row("to line", ui.Box { gap: 8.0 }) { mut v =>
+                let to = text_at(m, "to.address")
+                let all = d.words.tv("email.header.to", [("to", .Text(if to != "" { d.veil(.Email, to) } else { people_of(d, m, "to") }))])
+                let cc = people_of(d, m, "cc")
+                if cc != "" { all = "$all  ${d.words.tv("email.header.cc", [("cc", .Text(cc))])}" }
+                if w.told { controls.text_block(mut v, "to", all, c.muted, 12.0, 16.0, looks.REGULAR) } else { controls.text_line(mut v, "to", all, c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+                if !w.folded {
+                    let more = d.words.t(if w.told { "email.sender.less" } else { "email.sender.more" })
+                    tap(mut v, c, "more", more, Plate { corner: looks.CORNER_SMALL, h: looks.pt(16.0) }, .Told) { mut v => controls.text_line(mut v, "text", more, c.accent, 12.0, 16.0, looks.REGULAR) }
+                }
+            }
+            if w.told && !w.folded {
+                let (id, back) = (text_at(m, "messageId"), people_of(d, m, "replyTo"))
+                let rows: Vec<(str, str)> = [("date", d.words.tv("email.header.date", [("date", .Text(written_date(d, text_at(m, "date"))))]))]
+                if id != "" { rows.push(("id", d.words.tv("email.header.messageId", [("messageId", .Text(d.veil(.Text, id)))]))) }
+                if back != "" { rows.push(("back", d.words.tv("email.header.replyTo", [("replyTo", .Text(back))]))) }
+                for (key, text) in rows { controls.text_block(mut v, key, text, c.muted, 12.0, 16.0, looks.REGULAR) }
+            }
+        }
+    }
+}
+fn folder_called(d: frame.Desk, mailbox: str) -> str {
+    if lower(mailbox) == "inbox" { return d.words.t("sidebar.inbox") }
+    if mailbox == "Sent" { return d.words.t("list.sent") }
+    mailbox.clone()
+}
+/// "Family <family@example.com>, Ona <ona@example.com>", covered where names are to be.
+fn people_of(d: frame.Desk, m: std.json.Value, key: str) -> str {
+    let out = ""
+    let list = at(m, key)
+    for i in 0..list.len() {
+        let one = list.at(i) ?? .Null
+        let (name, address) = (text_at(one, "name"), text_at(one, "address"))
+        if out != "" { out.push(", ") }
+        out.push(written(if name == "" { "" } else { d.veil(.Name, name) }, d.veil(.Email, address)))
+    }
+    out
+}

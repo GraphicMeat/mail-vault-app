@@ -1,0 +1,196 @@
+/// Calls with typed params and replies, under the daemon's own field names. To add one: a struct for its params, one for
+/// its reply (only the fields you read), and a `Typed` line at the end.
+///
+///     let ticket = c.call_typed(client.READ_LETTERS, client.Letters { account_id, mailbox: "INBOX", uids: [7] })
+///     let letters = client.READ_LETTERS.read(answer)?
+namespace client
+
+/// A method with the types of what goes in and what comes back.
+pub struct Typed<P, R> { pub method: Method }
+
+pub fn Client.call_typed<P: std.Json, R: std.Json>(c: Client, t: Typed<P, R>, params: P) -> u64 needs { std.sys.Net, std.sys.Clock } {
+    c.call(t.method, std.json.encode(params))
+}
+pub fn Client.ask_typed<P: std.Json, R: std.Json>(c: Client, t: Typed<P, R>, params: P) -> R needs { std.sys.Net, std.sys.Clock } fails { CallError } {
+    decode_reply<R>(c.ask(t.method, std.json.encode(params))?)?
+}
+/// The reply in an answer, or the answer's own error.
+pub fn Typed.read<P: std.Json, R: std.Json>(_t: Typed<P, R>, a: Answer) -> R fails { CallError } {
+    match a.result {
+        .Ok(text) => decode_reply<R>(text)?
+        .Err(e) => fail e.clone()
+    }
+}
+priv fn decode_reply<R: std.Json>(text: str) -> R fails { CallError } {
+    std.json.decode<R>(text) catch { _ => fail CallError.Unreadable }
+}
+
+/// JSON inside a JSON string, as the daemon's caches answer.
+pub struct Inside<T> { pub value: T }
+impl<T: std.Json> std.Json for Inside<T> {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(std.json.encode(x.value), mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Inside<T> fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Inside<T> fails { std.json.Bad } {
+        let text = std.json.get_str(bytes, mut at)?
+        Inside { value: std.json.decode<T>(text)? }
+    }
+    fn absent() -> Inside<T> fails { std.json.Bad } { Inside { value: std.Json.absent()? } }
+}
+
+@derive(std.Json) pub struct Nothing {}
+
+@derive(std.Json) pub struct Account { pub id: str, pub email: Option<str>, pub name: Option<str> }
+@derive(std.Json) pub struct Accounts { pub accounts: Vec<Account> }
+
+@derive(std.Json) pub struct SettingsGet { pub keys: Vec<str> }
+@derive(std.Json) pub struct Settings { pub values: std.json.Value, pub version: Option<u64> }
+
+@derive(std.Json) pub struct SavedView { pub id: str, pub name: Option<str>, pub icon: Option<str>, pub builtin: Option<str> }
+
+/// An account as the view calls want it. `special_use`: folder path to its use, such as `\\Sent`.
+@derive(std.Json)
+pub struct ViewAccount {
+    @std.Json(rename_all: "camelCase") pub account_id: str
+    pub address: str
+    pub known_mailboxes: Vec<str>
+    pub special_use: std.Map<str, str>
+}
+/// `unread` false gives bare totals, which don't read as `Tally`.
+@derive(std.Json) pub struct ViewCounts { pub accounts: Vec<ViewAccount>, pub unread: bool = true }
+@derive(std.Json) pub struct Tally { pub unread: Option<u64>, pub total: Option<u64> }
+
+@derive(std.Json)
+pub struct HiddenMembers {
+    pub accounts: Vec<ViewAccount>
+    @std.Json(rename: "viewIds", omit_empty: true) pub views: Option<Vec<str>> = .None
+    @std.Json(rename: "viewIdsByAccount", omit_empty: true) pub by_account: Option<std.Map<str, Vec<str>>> = .None
+    @std.Json(rename: "viewIdsByMailbox", omit_empty: true) pub by_mailbox: Option<std.Map<str, Vec<str>>> = .None
+}
+@derive(std.Json) pub struct Held { pub uids: Vec<u64> }
+/// `members`: account, then folder.
+@derive(std.Json) pub struct Hidden { pub available: Option<bool>, pub members: Option<std.Map<str, std.Map<str, Held>>> }
+
+@derive(std.Json)
+pub struct ViewEvaluate { @std.Json(rename: "viewId") pub view: str, pub accounts: Vec<ViewAccount>, pub limit: u64 }
+@derive(std.Json) pub struct Person { pub name: Option<str>, pub address: Option<str> }
+/// One row of a list, from a folder's cache or a view.
+@derive(std.Json)
+pub struct Mail {
+    pub uid: u64
+    pub subject: Option<str>
+    pub from: Option<Person>
+    pub date: Option<str>
+    pub flags: Option<Vec<str>>
+    pub references: Option<Vec<str>>
+    @std.Json(rename: "hasAttachments") pub files: Option<bool>
+    pub to: Option<Vec<Person>>
+    @std.Json(rename: "listUnsubscribe") pub unsubscribe: Option<str>
+    @std.Json(rename: "internalDate") pub arrived: Option<str>
+    @std.Json(rename: "previewText") pub preview: Option<str>
+    @std.Json(rename: "messageId") pub id: Option<str>
+    @std.Json(rename: "inReplyTo") pub parent: Option<str>
+    @std.Json(rename: "replyTo") pub reply_to: Option<Person>
+    @std.Json(rename: "isArchived") pub stored: Option<bool>
+    /// Views only.
+    @std.Json(rename: "_accountId") pub account: Option<str>
+    @std.Json(rename: "_mailbox") pub mailbox: Option<str>
+}
+@derive(std.Json) pub struct ViewPage { pub available: Option<bool>, pub rows: Option<Vec<Mail>>, pub total: Option<u64> }
+
+@derive(std.Json) pub struct InAccount { @std.Json(rename: "accountId") pub account: str }
+@derive(std.Json) pub struct InFolder { @std.Json(rename: "accountId") pub account: str, pub mailbox: str }
+@derive(std.Json) pub struct InBackup { pub email: str, pub mailbox: str }
+@derive(std.Json) pub struct VaultSets { pub saved: Vec<u64>, pub archived: Vec<u64> }
+
+@derive(std.Json)
+pub struct Folder {
+    pub path: str
+    pub noselect: Option<bool>
+    /// At Outlook.
+    @std.Json(rename: "_graphFolderId") pub id: Option<str>
+    @std.Json(rename: "specialUse") pub use: Option<str>
+    pub children: Option<Vec<Folder>>
+}
+pub struct Folders { pub mailboxes: Vec<Folder> }
+@derive(std.Json) priv struct FolderTree { mailboxes: Option<Vec<Folder>> }
+/// An older cache is the bare list.
+impl std.Json for Folders {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.mailboxes, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Folders fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Folders fails { std.json.Bad } {
+        at = std.json.skip_ws(bytes, at)
+        if at < bytes.len() && bytes[at] == '[' { return Folders { mailboxes: std.Json.from_json_at(bytes, mut at, depth)? } }
+        let tree: FolderTree = std.Json.from_json_at(bytes, mut at, depth)?
+        Folders { mailboxes: tree.mailboxes ?? [] }
+    }
+    fn absent() -> Folders fails { std.json.Bad } { Folders { mailboxes: [] } }
+}
+@derive(std.Json) pub struct FolderMeta { @std.Json(rename: "totalCached") pub total: Option<u64> }
+
+/// `since_ms` 0 asks for the whole folder, newest first.
+@derive(std.Json)
+pub struct FolderWindow {
+    @std.Json(rename: "accountId") pub account: str
+    pub mailbox: str
+    @std.Json(rename: "sinceMs") pub since_ms: i64 = 0
+    @std.Json(rename: "minRows") pub min_rows: u64 = 0
+}
+@derive(std.Json) pub struct Mails { pub emails: Vec<Mail> }
+
+@derive(std.Json) pub struct AlertRow { pub id: str, pub key: str, pub from: Person, @std.Json(rename: "replyTo") pub reply_to: Option<Person> }
+@derive(std.Json) pub struct AlertRows { pub rows: Vec<AlertRow> }
+@derive(std.Json) pub struct Tracked { pub count: Option<u64> }
+@derive(std.Json) pub struct OtherDomain { @std.Json(rename: "replyToDomain") pub domain: Option<str> }
+@derive(std.Json)
+pub struct Alert {
+    @std.Json(rename: "_trackerInfo") pub tracked: Option<Tracked>
+    @std.Json(rename: "_replyToMismatch") pub reply_to: Option<OtherDomain>
+    @std.Json(rename: "_senderAlert") pub sender: Option<str>
+    @std.Json(rename: "_linkAlert") pub link: Option<str>
+}
+@derive(std.Json) pub struct Alerts { pub rows: Option<std.Map<str, Alert>> }
+
+@derive(std.Json) pub struct InFolderOne { @std.Json(rename: "accountId") pub account: str, pub mailbox: str, pub uid: u64 }
+@derive(std.Json) pub struct InFolderMany { @std.Json(rename: "accountId") pub account: str, pub mailbox: str, pub uids: Vec<u64> }
+@derive(std.Json) pub struct File { pub filename: Option<str> }
+@derive(std.Json)
+pub struct Letter { pub from: Option<Person>, pub to: Option<Vec<Person>>, pub text: Option<str>, pub html: Option<str>, pub attachments: Option<Vec<File>> }
+
+/// `allow_remote` true fetches the mail's pictures from its sender.
+@derive(std.Json)
+pub struct RenderOpen {
+    pub html: str
+    @std.Json(rename: "cssWidth") pub width: u64
+    pub scale: f64
+    @std.Json(rename: "allowRemote") pub allow_remote: bool = false
+    pub theme: std.json.Value
+}
+@derive(std.Json)
+pub struct SheetMeta { @std.Json(rename: "cssWidth") pub width: f64, @std.Json(rename: "cssHeight") pub height: f64, @std.Json(rename: "tileCount") pub tiles: u64 }
+@derive(std.Json) pub struct Sheet { @std.Json(rename: "docId") pub doc: u64, pub meta: SheetMeta }
+@derive(std.Json) pub struct RenderTile { @std.Json(rename: "docId") pub doc: u64, pub index: u64 }
+@derive(std.Json) pub struct RenderClose { @std.Json(rename: "docId") pub doc: u64 }
+/// Base64 of a PNG.
+@derive(std.Json) pub struct Tile { pub png: str }
+
+pub const LIST_ACCOUNTS: Typed<Nothing, Accounts> = Typed<Nothing, Accounts> { method: Method.ACCOUNTS_LIST }
+pub const GET_SETTINGS: Typed<SettingsGet, Settings> = Typed<SettingsGet, Settings> { method: Method.SETTINGS_GET }
+pub const LIST_VIEWS: Typed<Nothing, Vec<SavedView>> = Typed<Nothing, Vec<SavedView>> { method: Method.VIEWS_LIST }
+pub const COUNT_VIEWS: Typed<ViewCounts, std.Map<str, Tally>> = Typed<ViewCounts, std.Map<str, Tally>> { method: Method.VIEWS_COUNTS }
+pub const HIDDEN_MEMBERS: Typed<HiddenMembers, Hidden> = Typed<HiddenMembers, Hidden> { method: Method.VIEWS_HIDDEN_MEMBERS }
+pub const EVALUATE_VIEW: Typed<ViewEvaluate, ViewPage> = Typed<ViewEvaluate, ViewPage> { method: Method.VIEWS_EVALUATE }
+/// Not a reading call: see READS in names.py.
+pub const VAULT_SETS: Typed<InFolder, Option<VaultSets>> = Typed<InFolder, Option<VaultSets>> { method: Method.VAULT_UID_SETS }
+/// None: no backup drive to look at.
+pub const BACKED_UP: Typed<InBackup, Option<Vec<u64>>> = Typed<InBackup, Option<Vec<u64>>> { method: Method.BACKUP_SCAN_UIDS }
+pub const ALERTS: Typed<AlertRows, Alerts> = Typed<AlertRows, Alerts> { method: Method.BODY_VERDICTS }
+pub const FOLDERS: Typed<InAccount, Option<Inside<Folders>>> = Typed<InAccount, Option<Inside<Folders>>> { method: Method.LOAD_MAILBOX_CACHE }
+pub const FOLDER_META: Typed<InFolder, Option<Inside<FolderMeta>>> = Typed<InFolder, Option<Inside<FolderMeta>>> { method: Method.LOAD_EMAIL_CACHE_META }
+pub const FOLDER_MAILS: Typed<FolderWindow, Option<Inside<Mails>>> = Typed<FolderWindow, Option<Inside<Mails>>> { method: Method.LOAD_EMAIL_CACHE_WINDOW }
+/// Not a reading call: it keeps a decrypted copy and a signer's certificate. None: not in the vault.
+pub const OPEN_LETTER: Typed<InFolderOne, Option<Letter>> = Typed<InFolderOne, Option<Letter>> { method: Method.MAILDIR_READ_LIGHT }
+/// The same letters, keeping nothing: one per uid, None for those not in the vault.
+pub const READ_LETTERS: Typed<InFolderMany, Vec<Option<Letter>>> = Typed<InFolderMany, Vec<Option<Letter>>> { method: Method.MAILDIR_READ_LIGHT_BATCH }
+pub const OPEN_RENDER: Typed<RenderOpen, Sheet> = Typed<RenderOpen, Sheet> { method: Method.RENDER_OPEN }
+pub const RENDER_TILE: Typed<RenderTile, Tile> = Typed<RenderTile, Tile> { method: Method.RENDER_TILE }
+pub const CLOSE_RENDER: Typed<RenderClose, Nothing> = Typed<RenderClose, Nothing> { method: Method.RENDER_CLOSE }

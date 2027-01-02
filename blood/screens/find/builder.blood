@@ -1,0 +1,371 @@
+/// A view made from the mail that is open: what it holds and does (today's `ViewBuilderPanel.jsx` and the rules in `viewStore.js`).
+namespace find
+
+/// Hovered this long, a word opens its card: a pointer crossing the row opens nothing. The card outlives the way from the word onto it.
+const CARD_OPEN: u64 = 250
+const CARD_GRACE: u64 = 150
+const ON_CARD: str = "\n"
+const KINDS: [(str, str); 3] = [("identifier", "viewBuilder.identifiers"), ("phrase", "viewBuilder.phrases"), ("word", "viewBuilder.words")]
+/// An address at one of these says nothing with its domain.
+const PROVIDERS: str = " gmail.com googlemail.com outlook.com hotmail.com live.com msn.com yahoo.com icloud.com me.com aol.com proton.me protonmail.com gmx.com gmx.net mail.com yandex.com zoho.com fastmail.com "
+
+@derive(Copy, Eq, Show)
+pub enum Load { Loading, Ready, Empty, Unavailable, Failed }
+pub struct Keyword { pub term: str, pub kind: str, pub filed: bool }
+pub struct Sends { pub address: str, pub name: str, pub count: u64, pub own: bool }
+/// Who sends a word, and the subjects it is in.
+pub struct About { pub load: Load, pub senders: Vec<(str, str, u64)> = [], pub subjects: Vec<(str, u64)> = [] }
+pub struct Card {
+    pub term: str = ""
+    /// What the pointer is on, before its card opens.
+    pub near: str = ""
+    pub turn: u64 = 0
+    pub at: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    pub high: f32 = 0.0
+}
+pub struct Builder {
+    /// It stays open from one mail to the next, until it is closed.
+    pub open: bool = false
+    pub mail: Option<frame.Key> = .None
+    /// An answer for the mail before this one counts for nothing.
+    pub turn: u64 = 0
+    pub load: Load = .Loading
+    /// The words of the attachments come later.
+    pub reading: bool = false
+    pub words: Vec<Keyword> = []
+    pub picked: Vec<str> = []
+    pub sender: str = ""
+    pub senders: Vec<str> = []
+    pub to: Vec<str> = []
+    /// What the index calls this mail.
+    pub id: str = ""
+    pub target: str = ""
+    pub only: bool = false
+    /// The chosen view looks for no words yet: adding some narrows it, which is asked first.
+    pub armed: bool = false
+    pub busy: bool = false
+    pub notice: str = ""
+    /// The id a new view was sent with: sent again after an unknown end, it writes the same one.
+    new: str = ""
+    pub who_open: bool = false
+    pub who_load: Load = .Loading
+    pub who: Vec<Sends> = []
+    pub who_turn: u64 = 0
+    pub who_of: str = ""
+    pub card: Card = Card {}
+    pub about: std.Map<str, About> = std.Map.new()
+}
+
+/// A rule as the index compares it: an address, or a domain without its `@`.
+pub fn sender_rule(text: str) -> str { let t = low(std.text.trim(text)); let from: u64 = 0; while from < t.len() && t.byte(from) == '@' { from += 1 }; t[from..].clone() }
+pub fn sender_rules(of: Vec<str>) -> Vec<str> { let out: Vec<str> = []; for x in of { let r = sender_rule(x); if r != "" && !out.contains(r) { out.push(r) } }; out }
+/// Does this rule name this address? A whole one, or a domain it is on; never a piece of either.
+pub fn rule_names(rule: str, address: str) -> bool {
+    let (want, from) = (sender_rule(rule), sender_rule(address))
+    if want == "" || from == "" { return false }
+    if std.text.contains(want, "@") { return from == want }
+    std.text.ends_with(from, "@$want") || std.text.ends_with(from, ".$want")
+}
+/// "blocked" wins, "allowed", "outside" where only others are allowed, else "open".
+pub fn sender_state(def: std.json.Value, address: str) -> str {
+    for r in strings_of(at_key(def, "excludeSenders")) { if rule_names(r, address) { return "blocked" } }
+    let allowed = strings_of(at_key(def, "senders"))
+    for r in allowed { if rule_names(r, address) { return "allowed" } }
+    if allowed.is_empty() { "open" } else { "outside" }
+}
+/// The address, and its domain unless that is a mail provider's.
+pub fn sender_choices(address: str) -> Vec<str> {
+    let from = sender_rule(address)
+    let parts = std.text.split(from, "@")
+    if parts.len() != 2 || parts[0] == "" || std.text.contains(from, " ") { return [] }
+    let domain = parts[1].clone()
+    let dots = std.text.split(domain, ".")
+    if dots.len() < 2 || dots[0] == "" || dots[dots.len() - 1] == "" { return [] }
+    if std.text.contains(PROVIDERS, " $domain ") { [from] } else { [from, domain] }
+}
+/// The query with each word as a box of its own; one that is there already is not added again.
+pub fn append_terms(query: str, terms: Vec<str>) -> str {
+    let groups: Vec<Vec<str>> = []
+    let known: Vec<str> = []
+    for g in parse_groups(query) { if g.is_empty() { continue }; if g.len() == 1 { known.push(low(g[0])) }; groups.push(g.clone()) }
+    for t in terms {
+        // The marks between words are none of a word.
+        let word = std.text.trim(std.text.replace(std.text.replace(t, "&&", " "), "||", " ")).clone()
+        if word == "" || known.contains(low(word)) { continue }
+        known.push(low(word))
+        groups.push([word])
+    }
+    serialize_query(groups)
+}
+/// An object with these members changed, all others as they were.
+pub fn with_keys(of: std.json.Value, changes: Vec<(str, str)>) -> str {
+    let parts: Vec<str> = []
+    if of is .Object { keys, .. } { for i in 0..keys.len() {
+        let key = keys.get(i).clone()
+        let value = at_key(of, key).encode()
+        for (name, now) in changes { if name == key { value = now.clone() } }
+        parts.push("${std.json.encode(key)}:$value")
+    } }
+    for (name, now) in changes { if at_key(of, name).is_null() && !has_key(of, name) { parts.push("${std.json.encode(name)}:$now") } }
+    "{${join(parts, ",")}}"
+}
+fn has_key(of: std.json.Value, key: str) -> bool { if of is .Object { keys, .. } { for i in 0..keys.len() { if keys.get(i) == key { return true } } }; false }
+/// A view that names its accounts or folders finds nothing outside them: one that gets words or senders of a mail takes the mail's own too.
+fn reach(def: std.json.Value, mail: frame.Key) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for (key, item) in [("accounts", mail.account.clone()), ("mailboxes", mail.mailbox.clone())] {
+        let list = strings_of(at_key(def, key))
+        if !list.is_empty() && item != "" && !list.contains(item) { list.push(item.clone()); out.push((key.clone(), json_list(list))) }
+    }
+    out
+}
+fn left_of(of: Vec<str>, gone: Vec<str>) -> Vec<str> { let out: Vec<str> = []; for x in of { if !gone.contains(x) { out.push(x.clone()) } }; out }
+fn both(a: Vec<str>, b: Vec<str>) -> Vec<str> { let out = a.clone(); for x in b { out.push(x.clone()) }; out }
+/// A sender is allowed, blocked or neither, never two of them: 1 allows, 2 blocks, 0 forgets.
+pub fn rule_change(def: std.json.Value, senders: Vec<str>, way: u8) -> Vec<(str, str)> {
+    let these = sender_rules(senders)
+    let (yes, no) = (left_of(sender_rules(strings_of(at_key(def, "senders"))), if way == 1 { [] } else { these }), left_of(sender_rules(strings_of(at_key(def, "excludeSenders"))), if way == 2 { [] } else { these }))
+    if way == 1 { yes = sender_rules(both(yes, these)) }
+    if way == 2 { no = sender_rules(both(no, these)) }
+    [("senders", json_list(yes)), ("excludeSenders", json_list(no))]
+}
+
+// ---- The mail ----
+
+pub fn State.build_from(mut s: State, mail: frame.Key, mut d: frame.Desk) {
+    if s.builder.open && s.builder.mail == .Some(mail.clone()) { s.builder = Builder { turn: s.builder.turn + 1 }; return }
+    s.builder.open = true
+    s.build_load(mail, mut d)
+}
+/// Another mail is open: its words instead.
+fn State.build_follow(mut s: State, mut d: frame.Desk) {
+    if !s.builder.open || s.builder.mail == d.mail { return }
+    match d.mail { .Some(k) => s.build_load(k.clone(), mut d), .None => { s.builder.mail = .None; s.builder.card.term = "" } }
+}
+fn State.build_load(mut s: State, mail: frame.Key, mut d: frame.Desk) {
+    let old = std.mem.replace(mut s.builder, Builder {})
+    // What belongs to the mail goes; the view chosen and the open list stay.
+    s.builder = Builder { open: true, mail: .Some(mail.clone()), turn: old.turn + 1, target: old.target.clone(), only: old.only, who_open: old.who_open, who_load: old.who_load, who: old.who.clone(), who_turn: old.who_turn, who_of: old.who_of.clone(), card: Card { turn: old.card.turn + 1 }, about: old.about.clone() }
+    for i in 0..d.rows.len() { if d.rows[i].key == mail { s.builder.sender = leaf_of(d.rows[i]).address; if d.rows[i].mail.id is .Some(id) { s.builder.id = bare_id(id) }; if d.rows[i].mail.to is .Some(to) { for p in to { s.builder.add_to(p.address ?? "") } } } }
+    let place = "{\"accountId\":${std.json.encode(mail.account)},\"mailbox\":${std.json.encode(mail.mailbox)}"
+    d.call(.Find, "build-words:${s.builder.turn}", client.Method.VIEWS_KEYWORDS, "$place,\"uid\":${mail.uid}}")
+    // Copies stand in the mail alone, not in the list's row.
+    d.call(.Find, "build-mail:${s.builder.turn}", client.Method.MAILDIR_READ_LIGHT_BATCH, "$place,\"uids\":[${mail.uid}]}")
+    if !s.page.loaded { reload(mut d) }
+}
+/// The view that is changed: the chosen one, or the first.
+pub fn State.build_view(s: State) -> std.json.Value {
+    for i in 0..s.page.list.len() { if id_of(s.page.list[i]) == s.builder.target { return s.page.list[i].clone() } }
+    if s.page.list.is_empty() { .Null } else { s.page.list[0].clone() }
+}
+/// Who sends what the chosen view finds: asked when it is opened, and again when the view changed.
+fn State.ask_who(mut s: State, mut d: frame.Desk) {
+    if !s.builder.who_open { return }
+    let view = s.build_view()
+    if view.is_null() { return }
+    let def = at_key(view, "def").encode()
+    let of = "${id_of(view)} $def"
+    if of == s.builder.who_of { return }
+    s.builder.who_of = of
+    s.builder.who_turn += 1
+    if s.builder.who.is_empty() { s.builder.who_load = .Loading }
+    d.call(.Find, "build-who:${s.builder.who_turn}", client.Method.VIEWS_SENDERS, "{\"def\":$def,\"accounts\":${view_accounts(d)},\"limit\":20}")
+}
+
+// ---- What is pressed ----
+
+pub fn State.build_on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    match m {
+        .BuildWord(t) => { toggle(mut s.builder.picked, t); s.builder.armed = false; s.builder.notice = "" }
+        .BuildSender(t) => { toggle(mut s.builder.senders, t); s.builder.armed = false; s.builder.notice = "" }
+        .BuildTarget(node) => d.open("find:build", d.words.t("viewBuilder.addTo"), .Node(node), .Select { of: [layers.Choice { id: id_of(s.page.list[i]), label: label_of_view(d.words, s.page.list[i]) } for i in 0..s.page.list.len()], chosen: id_of(s.build_view()) })
+        .BuildOnly => s.builder.only = !s.builder.only
+        .BuildAdd(sure) => s.build_add(sure, mut d)
+        .BuildNew => if !s.builder.busy && s.build_ready() { s.builder.busy = true; s.builder.armed = false; d.call(.Find, "build-check:${s.builder.turn}", client.Method.VIEWS_LIST, "{}") }
+        .BuildKeepOut => {
+            let def = at_key(s.build_view(), "def")
+            if s.builder.id == "" { s.builder.notice = "saveFailed" }
+            else { let out = strings_of(at_key(def, "excludeMessages")); if !out.contains(s.builder.id) { out.push(s.builder.id.clone()) }; s.build_change("keptOut", [("excludeMessages", json_list(out))], mut d) }
+        }
+        .BuildBlock => if !s.builder.sender.is_empty() { let change = rule_change(at_key(s.build_view(), "def"), [s.builder.sender.clone()], 2); s.build_change("blocked", change, mut d) }
+        .BuildWho => { s.builder.who_open = !s.builder.who_open; s.ask_who(mut d) }
+        .BuildMine => s.build_change("blocked", [("notFromMe", "true")], mut d)
+        .BuildTo(address, on) => {
+            let list = left_of(sender_rules(strings_of(at_key(at_key(s.build_view(), "def"), "excludeRecipients"))), [address.clone()])
+            if on { list.push(address.clone()) }
+            s.build_change(if on { "recipientBlocked" } else { "" }, [("excludeRecipients", json_list(list))], mut d)
+        }
+        .BuildRule(address, way) => { let change = rule_change(at_key(s.build_view(), "def"), [address.clone()], way); s.build_change(if way == 2 { "blocked" } else { "added" }, change, mut d) }
+        .BuildClose => s.builder = Builder { turn: s.builder.turn + 1 }
+        .WordOn(term, keys) => {
+            // A pressed word gets the keyboard too; the pointer has its own wait.
+            if keys && s.builder.card.near == term { return }
+            s.builder.card.near = term.clone()
+            s.builder.card.turn += 1
+            if s.builder.card.term == term { return }
+            if keys { s.show_card(mut d) } else { d.after(.Find, "card-open:${s.builder.card.turn}", CARD_OPEN) }
+        }
+        .WordOff => { s.builder.card.near = ""; s.builder.card.turn += 1; d.after(.Find, "card-shut:${s.builder.card.turn}", CARD_GRACE) }
+        .CardOn => { s.builder.card.near = ON_CARD; s.builder.card.turn += 1; d.after(.Find, "card-ask:${s.builder.card.turn}", CARD_GRACE) }
+        .CardShut => { s.builder.card.turn += 1; s.builder.card.term = "" }
+        other => s.on_page(move other, mut d)
+    }
+}
+fn State.build_aim(mut s: State, id: str, mut d: frame.Desk) { s.builder.target = id.clone(); s.builder.armed = false; s.ask_who(mut d) }
+/// The words picked, in the order they are offered.
+fn State.build_terms(s: State) -> Vec<str> { let out: Vec<str> = []; for w in s.builder.words { if s.builder.picked.contains(w.term) { out.push(w.term.clone()) } }; out }
+pub fn State.build_ready(s: State) -> bool { !s.build_terms().is_empty() || !s.builder.senders.is_empty() }
+fn State.build_add(mut s: State, sure: bool, mut d: frame.Desk) {
+    let view = s.build_view()
+    let Some(mail) = s.builder.mail else { return }
+    if view.is_null() || s.builder.busy || !s.build_ready() { return }
+    let (def, terms) = (at_key(view, "def"), s.build_terms())
+    let query = str_of(at_key(def, "query"))
+    if !sure && !terms.is_empty() && append_terms(query, []) == "" { s.builder.armed = true; s.builder.notice = ""; return }
+    s.builder.armed = false
+    let changes = reach(def, mail)
+    if !terms.is_empty() { let next = append_terms(query, terms); if next != append_terms(query, []) { changes.push(("query", std.json.encode(next))) } }
+    if !s.builder.senders.is_empty() { for c in rule_change(def, s.builder.senders, 1) { changes.push(c.clone()) } }
+    s.build_change("added", changes, mut d)
+}
+/// One save of the chosen view. Nothing that changes nothing is saved.
+fn State.build_change(mut s: State, kind: str, changes: Vec<(str, str)>, mut d: frame.Desk) {
+    let view = s.build_view()
+    if view.is_null() || s.builder.busy { return }
+    let def = at_key(view, "def")
+    let real: Vec<(str, str)> = []
+    for (key, now) in changes { let was = at_key(def, key).encode(); if now != was && !(now == "[]" && was == "null") { real.push((key.clone(), now.clone())) } }
+    if real.is_empty() { s.built(kind); return }
+    s.builder.busy = true
+    d.call(.Find, "build-save:${s.builder.turn}:$kind:${id_of(view)}", client.Method.VIEWS_SAVE, "{\"view\":${with_keys(view, [("def", with_keys(def, real))])}}")
+}
+fn State.built(mut s: State, kind: str) {
+    s.builder.notice = kind.clone()
+    if kind == "added" || kind == "created" { s.builder.picked = []; s.builder.senders = []; s.builder.new = "" }
+}
+/// How many views there are was asked first: the free plan's end counts what is stored.
+fn State.build_create(mut s: State, mut d: frame.Desk) {
+    let Some(mail) = s.builder.mail else { return }
+    if !d.premium && own_views(s.page.list, s.builder.new) >= MAX_FREE_VIEWS { s.builder.busy = false; s.builder.notice = "limit"; return }
+    let (terms, senders) = (s.build_terms(), sender_rules(s.builder.senders))
+    let name = if terms.is_empty() { if senders.is_empty() { "" } else { senders[0].clone() } } else { terms[0].clone() }
+    if s.builder.new == "" { s.builder.new = new_id(d, s.runs); s.runs += 1 }
+    let id = s.builder.new.clone()
+    let allowed = if senders.is_empty() { "" } else { ",\"senders\":${json_list(senders)}" }
+    d.call(.Find, "build-save:${s.builder.turn}:created:$id", client.Method.VIEWS_SAVE, "{\"view\":{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(name)},\"icon\":\"tag\",\"position\":0,\"builtin\":null,\"def\":{\"query\":${std.json.encode(append_terms("", terms))},\"accounts\":${json_list([mail.account.clone()])},\"mailboxes\":${json_list(if s.builder.only { [mail.mailbox.clone()] } else { [] })}$allowed}}}")
+}
+
+// ---- What came back ----
+
+fn words_in(v: std.json.Value) -> Vec<Keyword> {
+    let (out, list): (Vec<Keyword>, std.json.Value) = ([], at_key(v, "keywords"))
+    for i in 0..list.len() {
+        let one = list.at(i) ?? .Null
+        let (term, kind) = (str_of(at_key(one, "term")), str_of(at_key(one, "kind")))
+        if term != "" { out.push(Keyword { term, kind: if kind == "" { "word" } else { kind }, filed: str_of(at_key(one, "source")) == "attachment" }) }
+    }
+    out
+}
+fn Builder.add_to(mut b: Builder, address: str) { let a = sender_rule(address); if std.text.contains(a, "@") && !b.to.contains(a) { b.to.push(a) } }
+/// Every address in these, once.
+fn addresses_in(v: std.json.Value) -> Vec<str> {
+    let text = if v.is_array() { let all: Vec<str> = []; for i in 0..v.len() { let one = v.at(i) ?? .Null; all.push(if one.as_str() is .Some(t) { t.clone() } else { str_of(at_key(one, "address")) }) }; join(all, ",") } else if v.as_str() is .Some(t) { t.clone() } else { str_of(at_key(v, "address")) }
+    for mark in ["<", ">", ";", "\"", " "] { text = std.text.replace(text, mark, ",") }
+    let out: Vec<str> = []
+    for p in std.text.split(text, ",") { let a = sender_rule(p); if std.text.contains(a, "@") && !std.text.ends_with(a, "@") && !out.contains(a) { out.push(a) } }
+    out
+}
+pub fn State.build_answer(mut s: State, tag: str, v: std.json.Value, mut d: frame.Desk) {
+    let parts = std.text.split(tag, ":")
+    let turn = std.num.parse_u64(parts[1]) ?? 0
+    let now = turn == s.builder.turn
+    match parts[0] {
+        "build-words" | "build-files" => if now {
+            let more = parts[0] == "build-files"
+            if more { s.builder.reading = false }
+            if !(at_key(v, "available").as_bool() ?? false) { if !more { s.builder.load = .Unavailable }; return }
+            s.builder.words = words_in(v)
+            s.builder.load = if s.builder.words.is_empty() { .Empty } else { .Ready }
+            s.ask_who(mut d)
+            if !more && d.premium && d.flag("searchIndexAttachments", true) && s.builder.mail is .Some(mail) {
+                s.builder.reading = true
+                let (account, mailbox, uid) = (mail.account.clone(), mail.mailbox.clone(), mail.uid)
+                d.call(.Find, "build-files:$turn", client.Method.VIEWS_KEYWORDS, "{\"accountId\":${std.json.encode(account)},\"mailbox\":${std.json.encode(mailbox)},\"uid\":$uid,\"withAttachments\":true}")
+            }
+        }
+        "build-mail" => if now {
+            let mail = if v.is_array() { v.at(0) ?? .Null } else { v.clone() }
+            if at_key(mail, "email").is_object() { mail = at_key(mail, "email") }
+            for key in ["to", "cc", "bcc"] { for a in addresses_in(at_key(mail, key)) { s.builder.add_to(a) } }
+            if s.builder.sender == "" { let from = addresses_in(at_key(mail, "from")); if !from.is_empty() { s.builder.sender = from[0].clone() } }
+            if s.builder.id == "" { s.builder.id = bare_id(str_of(at_key(mail, "messageId"))) }
+        }
+        "build-who" => if turn == s.builder.who_turn {
+            s.builder.who = []
+            s.builder.who_load = if at_key(v, "available").as_bool() ?? false { .Ready } else { .Unavailable }
+            let list = at_key(v, "senders")
+            for i in 0..list.len() { let one = list.at(i) ?? .Null; let address = str_of(at_key(one, "address")); if address != "" { s.builder.who.push(Sends { address, name: str_of(at_key(one, "name")), count: told(one), own: at_key(one, "own").as_bool() ?? false }) } }
+        }
+        "build-check" => {
+            s.page.list = [v.at(i) ?? .Null for i in 0..v.len()]
+            s.page.loaded = true
+            if now { s.build_create(mut d) }
+        }
+        "build-save" => {
+            if parts[2] == "created" { hide_new_view(parts[3], mut d) }
+            if now { s.builder.busy = false; s.built(parts[2]) }
+            d.say(.ViewsChanged)
+        }
+        "build-about" => s.builder.about.insert(tag[12..].clone(), about_of(v))
+        _ => {}
+    }
+}
+fn told(v: std.json.Value) -> u64 { (at_key(v, "count").as_f64() ?? 0.0).to_u64() }
+fn about_of(v: std.json.Value) -> About {
+    if !(at_key(v, "available").as_bool() ?? false) { return About { load: .Unavailable } }
+    let (senders, subjects) = (at_key(v, "senders"), at_key(v, "subjects"))
+    let out = About { load: .Ready }
+    for i in 0..std.num.min(senders.len(), 10) { let one = senders.at(i) ?? .Null; out.senders.push((str_of(at_key(one, "name")), str_of(at_key(one, "address")), told(one))) }
+    for i in 0..std.num.min(subjects.len(), 10) { let one = subjects.at(i) ?? .Null; out.subjects.push((str_of(at_key(one, "subject")), told(one))) }
+    if out.senders.is_empty() && out.subjects.is_empty() { out.load = .Empty }
+    out
+}
+/// A save that may have been made all the same is never sent again: the list is read to see.
+pub fn State.build_failed(mut s: State, tag: str, error: client.CallError, mut d: frame.Desk) {
+    let parts = std.text.split(tag, ":")
+    let turn = std.num.parse_u64(parts[1]) ?? 0
+    match parts[0] {
+        "build-words" => if turn == s.builder.turn { s.builder.load = .Failed }
+        "build-files" => if turn == s.builder.turn { s.builder.reading = false }
+        "build-who" => if turn == s.builder.who_turn { s.builder.who = []; s.builder.who_load = .Unavailable }
+        "build-check" | "build-save" => {
+            if turn == s.builder.turn { s.builder.busy = false; s.builder.notice = "saveFailed" }
+            if may_be_done(error) { reload(mut d) }
+        }
+        "build-about" => s.builder.about.insert(tag[12..].clone(), About { load: .Failed })
+        _ => {}
+    }
+}
+
+// ---- The card of a word ----
+
+pub fn State.card_shown(s: State) -> bool { s.builder.open && s.builder.mail is .Some(_) && s.builder.card.term != "" }
+fn State.show_card(mut s: State, mut d: frame.Desk) {
+    s.builder.card.term = s.builder.card.near.clone()
+    s.builder.card.at = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    // Asked a beat later: going along the words with Tab asks about none of them.
+    d.after(.Find, "card-ask:${s.builder.card.turn}", CARD_GRACE)
+}
+fn State.card_time(mut s: State, tag: str, mut d: frame.Desk) {
+    let parts = std.text.split(tag, ":")
+    if parts.len() < 2 || parts[1] != "${s.builder.card.turn}" { return }
+    match parts[0] {
+        "card-open" => if s.builder.card.near != "" { s.show_card(mut d) }
+        "card-shut" => s.builder.card.term = ""
+        _ => {
+            let term = s.builder.card.term.clone()
+            let known = if s.builder.about.lookup(term) is .Some(a) { !(a.load is .Failed) } else { false }
+            if term != "" && !known { d.call(.Find, "build-about:$term", client.Method.VIEWS_KEYWORD_DETAIL, "{\"term\":${std.json.encode(term)},\"accounts\":${view_accounts(d)}}") }
+        }
+    }
+}

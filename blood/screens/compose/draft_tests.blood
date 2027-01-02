@@ -1,0 +1,295 @@
+/// The connection lost before, during and after each call, answers that never come, and a new start.
+namespace compose
+
+fn plain(text: str) -> Words { Words { account: "a1", from: "ona@example.com", to: "jonas@example.com", subject: "Hi", html: "<p>$text</p>", text: text.clone(), snippet: text.clone() } }
+/// The daemon's side: what `drafts.rs` does with numbers, in a few lines.
+struct Vault { held: u64 = 0, hash: str = "", discarded: bool = false, saves: u64 = 0 }
+fn Vault.save(mut v: Vault, params: str) -> Result<str, client.CallError> {
+    v.saves += 1
+    let p = std.json.Value.parse(params) ?? .Null
+    let revision = count_at(p, "revision")
+    let hash = at(p, "snapshot").encode()
+    let word = "superseded"
+    if v.discarded { return .Err(.Refused { code: 1, message: "draft was discarded" }) }
+    if revision > v.held { v.held = revision; v.hash = hash; word = "saved" }
+    else if revision == v.held {
+        if hash != v.hash { return .Err(.Refused { code: 1, message: "draft revision conflict" }) }
+        word = "unchanged"
+    }
+    .Ok("{\"draftId\":\"d1\",\"disposition\":\"$word\",\"revision\":${v.held},\"current\":{\"entry\":{\"revision\":${v.held}},\"identity\":{\"accountId\":\"a1\",\"mailbox\":\"Drafts\",\"uid\":${v.held + 100}}}}")
+}
+fn Vault.discard(mut v: Vault, params: str) -> Result<str, client.CallError> {
+    let p = std.json.Value.parse(params) ?? .Null
+    if at(p, "throughRevision").as_u64() is .Some(bound) {
+        if v.held > bound { return .Ok("{\"draftId\":\"d1\",\"disposition\":\"unchanged\",\"discarded\":false,\"skipped\":true,\"reason\":\"newer_revision\",\"newerRevision\":${v.held}}") }
+    }
+    v.discarded = true
+    .Ok("{\"draftId\":\"d1\",\"discarded\":true,\"cleanup\":\"complete\"}")
+}
+/// The one call in `out` with its tag without `draft:7:`, and `out` emptied.
+fn call_of(mut out: Vec<Out>) -> Option<(str, str)> {
+    let found: Option<(str, str)> = .None
+    for o in move std.mem.replace(mut out, []) { if move o is .Call { tag, params, .. } { assert found is .None; found = .Some((tag[8..tag.len()].clone(), params)) } }
+    found
+}
+fn wait_of(mut out: Vec<Out>) -> Option<(str, u64)> {
+    let found: Option<(str, u64)> = .None
+    for o in move std.mem.replace(mut out, []) { if move o is .After { tag, ms } { found = .Some((tag[8..tag.len()].clone(), ms)) } }
+    found
+}
+fn lost() -> [Result<str, client.CallError>; 3] { [.Err(.Unavailable { why: .Closed }), .Err(.Lost), .Err(.TimedOut { secs: 600 })] }
+
+test "words are saved once after the pause" {
+    let d = Draft { no: 7 }; let out: Vec<Out> = []; let v = Vault {}
+    d.touched(mut out)
+    assert wait_of(mut out) == .Some(("pause", 300))
+    d.issue(plain("one"), "d1"); d.save(mut out)
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    assert tag == "save:1"
+    // Once more while it is on the wire: nothing.
+    d.save(mut out); assert call_of(mut out) is .None
+    d.heard(tag, v.save(params), mut out)
+    assert d.holds(plain("one")) && d.accepted == 1 && d.place.uid == 101 && !d.busy()
+    d.issue(plain("one"), "d1"); d.save(mut out)
+    assert call_of(mut out) is .None && v.saves == 1
+}
+
+test "a save whose answer is lost is asked again with the same number, and the daemon sees one draft" {
+    // `done`: whether the daemon had carried it out before the connection broke.
+    for (i, done) in [(0u64, false), (1u64, false), (1u64, true), (2u64, false), (2u64, true)] {
+        let d = Draft { no: 7 }; let out: Vec<Out> = []; let v = Vault {}
+        d.issue(plain("one"), "d1"); d.save(mut out)
+        let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+        if done { let _ = v.save(params) }
+        d.heard(tag, lost()[i], mut out)
+        assert !d.holds(plain("one")) && d.error == ""
+        assert wait_of(mut out) == .Some(("again", 500))
+        d.due("again", mut out)
+        let .Some((tag2, params2)) = call_of(mut out) else { assert false; return }
+        assert tag2 == tag && params2 == params
+        d.heard(tag2, v.save(params2), mut out)
+        assert d.holds(plain("one")) && v.held == 1
+    }
+}
+
+test "after three losses the person is told, and it goes on trying for as long as it takes" {
+    let d = Draft { no: 7 }; let out: Vec<Out> = []; let v = Vault {}
+    d.issue(plain("one"), "d1"); d.save(mut out)
+    let waits: Vec<u64> = []
+    for i in 0..9u64 {
+        let .Some((tag, _)) = call_of(mut out) else { assert false; return }
+        d.heard(tag, .Err(.Lost), mut out)
+        assert (d.error == NOT_ACCEPTED) == (i >= 2)
+        let .Some((_, ms)) = wait_of(mut out) else { assert false; return }
+        waits.push(ms)
+        d.due("again", mut out)
+    }
+    assert waits == [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    d.heard(tag, v.save(params), mut out)
+    assert d.holds(plain("one")) && d.error == "" && d.failures == 0
+}
+
+test "a new connection ends the wait" {
+    let d = Draft { no: 7 }; let out: Vec<Out> = []
+    d.issue(plain("one"), "d1"); d.save(mut out)
+    let .Some((tag, _)) = call_of(mut out) else { assert false; return }
+    d.heard(tag, .Err(.Lost), mut out); out = []
+    d.fresh(mut out)
+    assert call_of(mut out) is .Some(_)
+}
+
+test "typed while a save is on the wire: the newest words follow, the old answer doesn't count for them" {
+    let d = Draft { no: 7 }; let out: Vec<Out> = []; let v = Vault {}
+    d.issue(plain("one"), "d1"); d.save(mut out)
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    d.issue(plain("two"), "d1"); d.save(mut out)
+    d.issue(plain("three"), "d1"); d.save(mut out)
+    assert call_of(mut out) is .None
+    d.heard(tag, v.save(params), mut out)
+    assert !d.holds(plain("three")) && d.holds(plain("one"))
+    let .Some((tag3, params3)) = call_of(mut out) else { assert false; return }
+    assert tag3 == "save:3"
+    // An answer of the one before comes twice: ignored.
+    d.heard(tag, v.save(params), mut out)
+    assert d.busy()
+    d.heard(tag3, v.save(params3), mut out)
+    assert d.holds(plain("three")) && v.held == 3
+}
+
+test "typed while a lost save waits: only the newest words go, above the lost number" {
+    let d = Draft { no: 7 }; let out: Vec<Out> = []; let v = Vault {}
+    d.issue(plain("one"), "d1"); d.save(mut out)
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    let _ = v.save(params)
+    d.issue(plain("two"), "d1"); d.save(mut out)
+    d.heard(tag, .Err(.Lost), mut out)
+    let .Some((tag2, params2)) = call_of(mut out) else { assert false; return }
+    d.heard(tag2, v.save(params2), mut out)
+    assert d.holds(plain("two")) && v.held == 2
+}
+
+test "a window of the last run never writes over a newer copy, until a key is pressed in it" {
+    let v = Vault { held: 9, hash: "x" }; let out: Vec<Out> = []
+    // The session was written at number 4, the vault went on to 9.
+    let d = Draft { no: 7, id: "d1", issued: 4, accepted: 3, words: .Some(plain("old")) }
+    d.save(mut out)
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    d.heard(tag, v.save(params), mut out)
+    assert v.held == 9 && v.hash == "x" && d.accepted == 9 && d.error == ""
+    assert wait_of(mut out) is .None
+    d.issue(plain("old, and more"), "d1"); d.save(mut out)
+    let .Some((tag2, params2)) = call_of(mut out) else { assert false; return }
+    assert tag2 == "save:10"
+    d.heard(tag2, v.save(params2), mut out)
+    assert d.holds(plain("old, and more"))
+}
+
+test "words typed here go above a number somebody else took" {
+    let v = Vault { held: 5, hash: "x" }; let out: Vec<Out> = []
+    let d = Draft { no: 7, id: "d1", issued: 2, accepted: 2 }
+    d.issue(plain("mine"), "d1"); d.save(mut out)
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    d.heard(tag, v.save(params), mut out)
+    assert !d.holds(plain("mine"))
+    d.due("again", mut out)
+    let .Some((tag2, params2)) = call_of(mut out) else { assert false; return }
+    assert tag2 == "save:6"
+    d.heard(tag2, v.save(params2), mut out)
+    assert d.holds(plain("mine"))
+}
+
+test "an answer nobody can read, for another draft or with another number is no proof" {
+    for text in ["null", "{}", "nonsense", "{\"draftId\":\"d2\",\"disposition\":\"saved\",\"revision\":1,\"current\":{}}", "{\"draftId\":\"d1\",\"disposition\":\"saved\",\"revision\":7,\"current\":{\"entry\":{\"revision\":7}}}"] {
+        let d = Draft { no: 7 }; let out: Vec<Out> = []
+        d.issue(plain("one"), "d1"); d.save(mut out)
+        let .Some((tag, _)) = call_of(mut out) else { assert false; return }
+        d.heard(tag, .Ok(text.clone()), mut out)
+        assert !d.holds(plain("one")) && d.failures == 1
+    }
+}
+
+test "a draft opened and not touched is not saved" {
+    let d = Draft { no: 7, id: "d1", issued: 3, accepted: 3, opened: .Some(plain("one")) }; let out: Vec<Out> = []
+    d.issue(plain("one"), "x"); d.save(mut out)
+    assert call_of(mut out) is .None && d.issued == 3
+    d.issue(plain("two"), "x"); d.save(mut out)
+    assert call_of(mut out) is .Some(_) && d.issued == 4 && d.id == "d1"
+}
+
+test "a large file goes once; refused by name it goes whole under the same number" {
+    let big = ""; for _i in 0..70_000u64 { big.push("A") }
+    let words = plain("one"); words.files.push(Part { name: "a.bin", kind: "x/y", content: big })
+    let d = Draft { no: 7 }; let out: Vec<Out> = []; let v = Vault {}
+    d.issue(words, "d1"); d.save(mut out)
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    assert params.len() > 70_000
+    d.heard(tag, v.save(params), mut out)
+    let more = words.clone(); more.text = "two"
+    d.issue(more, "d1"); d.save(mut out)
+    let .Some((tag2, params2)) = call_of(mut out) else { assert false; return }
+    assert params2.len() < 2000 && std.text.contains(params2, "\"kept\":{\"revision\":1,\"index\":0,\"length\":70000}")
+    d.heard(tag2, .Err(.Refused { code: 1, message: "changed" }), mut out)
+    let .Some((tag3, params3)) = call_of(mut out) else { assert false; return }
+    assert tag3 == "save:2" && params3.len() > 70_000
+    d.heard(tag3, v.save(params3), mut out)
+    assert d.holds(more)
+}
+
+test "files the saved copy lacks are named to the person" {
+    let d = Draft { no: 7 }; let out: Vec<Out> = []
+    d.issue(plain("one"), "d1"); d.save(mut out)
+    d.heard("save:1", .Ok("{\"draftId\":\"d1\",\"disposition\":\"saved\",\"revision\":1,\"omittedAttachments\":[\"a.pdf\"],\"current\":{\"entry\":{\"revision\":1}}}"), mut out)
+    assert d.omitted == ["a.pdf"] && d.holds(plain("one"))
+    // Its files can't be taken from the copy by their number.
+    assert d.kept_as == 0
+}
+
+test "discard waits for the save on the wire, and no later words bring the draft back" {
+    let d = Draft { no: 7 }; let out: Vec<Out> = []; let v = Vault {}
+    d.issue(plain("one"), "d1"); d.save(mut out)
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    d.finish(.Discard, 0, mut out)
+    assert wait_of(mut out) == .Some(("end", 10_000)) && d.cleanup == .Working
+    d.issue(plain("two"), "d1"); d.save(mut out); d.touched(mut out)
+    assert out.is_empty()
+    d.heard(tag, v.save(params), mut out)
+    let .Some((tag2, params2)) = call_of(mut out) else { assert false; return }
+    assert tag2 == "clean"
+    d.heard(tag2, v.discard(params2), mut out)
+    assert d.cleanup == .Done && v.discarded
+}
+
+test "discard with a save that is never answered goes out after the wait, once" {
+    let d = Draft { no: 7 }; let out: Vec<Out> = []; let v = Vault {}
+    d.issue(plain("one"), "d1"); d.save(mut out)
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    d.finish(.Discard, 0, mut out); out = []
+    d.due("end", mut out)
+    let .Some((tag2, params2)) = call_of(mut out) else { assert false; return }
+    d.heard(tag2, v.discard(params2), mut out)
+    // The save arrives late: the daemon refuses it, and nothing starts again here.
+    d.heard(tag, v.save(params), mut out)
+    assert out.is_empty() && d.cleanup == .Done && v.held == 0
+}
+
+test "a lost discard is shown as unknown; Retry only ever asks for the same again" {
+    for (i, done) in [(0u64, false), (1u64, false), (1u64, true), (2u64, true)] {
+        let d = Draft { no: 7, id: "d1", issued: 2, accepted: 2 }; let out: Vec<Out> = []; let v = Vault { held: 2 }
+        d.finish(.Discard, 0, mut out)
+        let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+        if done { let _ = v.discard(params) }
+        d.heard(tag, lost()[i], mut out)
+        assert d.cleanup == .Unknown && out.is_empty()
+        d.clean(mut out)
+        let .Some((tag2, params2)) = call_of(mut out) else { assert false; return }
+        assert params2 == params
+        d.heard(tag2, v.discard(params2), mut out)
+        assert d.cleanup == .Done
+    }
+}
+
+test "after sending, only the words that were sent go; newer ones stay" {
+    let d = Draft { no: 7, id: "d1", issued: 2, accepted: 2 }; let out: Vec<Out> = []; let v = Vault { held: 5 }
+    d.finish(.Sent, 2, mut out)
+    let .Some((tag, params)) = call_of(mut out) else { assert false; return }
+    assert std.text.contains(params, "\"throughRevision\":2")
+    d.heard(tag, v.discard(params), mut out)
+    assert d.cleanup == .Done && !v.discarded
+}
+
+test "nothing was ever saved and the daemon isn't there or says no: nobody is told of a draft that never was" {
+    let no: [client.CallError; 3] = [.NotAllowed, .Unavailable { why: .Closed }, .Refused { code: 1, message: "no" }]
+    for why in no {
+        let d = Draft { no: 7 }; let out: Vec<Out> = []
+        d.issue(plain("one"), "d1"); d.save(mut out); out = []
+        d.heard("save:1", .Err(why.clone()), mut out); out = []
+        d.finish(.Discard, 0, mut out); out = []
+        d.heard("clean", .Err(why.clone()), mut out)
+        assert d.cleanup == .Done
+    }
+    // The save may have arrived, or a copy is known: that stays told.
+    let d = Draft { no: 7 }; let out: Vec<Out> = []
+    d.issue(plain("one"), "d1"); d.save(mut out); out = []
+    d.heard("save:1", .Err(.Lost), mut out); out = []
+    d.finish(.Discard, 0, mut out); out = []
+    d.heard("clean", .Err(.Unavailable { why: .Closed }), mut out)
+    assert d.cleanup == .Unknown
+}
+test "while reading only nothing is taken away, and nothing stays open over it" {
+    let d = Draft { no: 7, id: "d1", issued: 2, accepted: 2 }; let out: Vec<Out> = []
+    d.finish(.Discard, 0, mut out); out = []
+    d.heard("clean", .Err(.NotAllowed), mut out)
+    assert d.cleanup == .Done
+}
+
+test "a draft never saved has nothing to take away" {
+    let d = Draft { no: 7 }; let out: Vec<Out> = []
+    d.finish(.Discard, 0, mut out)
+    assert d.cleanup == .Done && out.is_empty()
+}
+
+test "ids look like the daemon's and differ" {
+    let a = new_id(1_790_000_000, 1, "ona@example.com"); let b = new_id(1_790_000_000, 2, "ona@example.com"); let c = new_id(1_790_000_001, 1, "ona@example.com")
+    assert a.len() == 36 && a != b && a != c && b != c
+}

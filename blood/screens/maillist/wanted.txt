@@ -1,0 +1,38 @@
+# Differences we want or can't avoid. One a line:  key | what | why
+# Compare with `node samples/checkmaillist/compare.mjs`: it says at its top which ways of reading it makes alike first.
+sheet.*.rest | shadow | Blood's shadow can't go sideways
+wheel.row.rest | shadow | Blood's shadows are black, today's has the color of the words
+list.empty.rest | x | the words of three filters before the last ×, each up to half a point narrower in our letters
+# The calls (`checker/compare.mjs --calls`). What a place asks as it opens is no scene's: today's page was open already.
+list.all.open | message.verify_sender | the reader's
+list.all.open | maildir_read_light | the reader's
+list.all.open | body.scan | the reader's
+list.all.open | gravatar | the reader's; no row shows a picture
+list.all.open | counts.unread | the sidebar's
+list.all.open | views.counts | the sidebar's
+list.all.open | views.hidden_members | asked again with the daemon's news of the change, not before the server has it
+list.all.open | set_tray_accounts | the program's
+list.all.open | set_badge_count | the program's
+list.all.open | read_settings_json | the program's: a setting is ordered with desk.set
+list.all.open | write_settings_json | the same
+list.all.open | settings.replace | the same
+list.all.open | credentials.get | the account's entry, which today's page has in its memory already; asked before the flag goes to the server
+list.unread.rest | read_settings_json | the program's: a setting is ordered with desk.set
+list.unread.rest | write_settings_json | the same
+list.unread.rest | settings.replace | the same
+list.unread.rest | gravatar | the reader's
+list.unread.rest | tags.for_messages | the rows under the filter were asked for before it
+list.unread.rest | body.verdicts | the same
+list.unread.rest | views.picker_members | our scene sets the filter through the sheet, which asks for it
+list.unread.rest | views.hidden_members | the same: the sheet applies what it holds
+list.empty.rest | read_settings_json | the program's, as for list.unread.rest
+list.empty.rest | write_settings_json | the same
+list.empty.rest | settings.replace | the same
+list.empty.rest | views.list | the sidebar reads the views
+list.empty.rest | views.picker_members | the same accounts; ours has the folders of each from the start, today's page only of those opened
+list.empty.rest | views.hidden_members | the sheet applies what it holds
+list.all.filters | views.list | the sidebar reads the views
+sheet.*.rest | views.list | the sidebar reads the views
+list.all.filters | views.picker_members | the same accounts; ours has the folders of each from the start, today's page only of those opened
+sheet.*.rest | views.picker_members | the same accounts; ours has the folders of each from the start, today's page only of those opened
+bar.two.rest | extra | recorded with list.select.two, whose calls they are

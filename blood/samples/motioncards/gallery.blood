@@ -1,0 +1,228 @@
+/// A card for each movement of packages/motions, with a button that plays it. For `samples/motions` and `samples/base`.
+namespace motioncards
+
+/// What a card plays. The order is the order on the page, four in a row.
+@derive(Copy, Eq) pub enum Card { Springs, Times, Toast, Bulk, Bubble, Dialog, Fold, Chat, Nudge, Flash, Landed, Waiting }
+pub const CARDS: [Card; 12] = [.Springs, .Times, .Toast, .Bulk, .Bubble, .Dialog, .Fold, .Chat, .Nudge, .Flash, .Landed, .Waiting]
+
+@derive(Copy) pub enum Say { Play { card: Card }, Dark, Reduced, Slow, Frame }
+
+priv const TIMES: [(str, motions.Way); 6] = [("90 press", motions.PRESS), ("140 feedback", motions.FEEDBACK), ("150 quick", motions.QUICK), ("220 state", motions.STATE), ("320 transition", motions.TRANSITION), ("620 handoff", motions.HANDOFF)]
+priv const SPRINGS: [(str, motion.Token); 4] = [("550/30 pop", motions.POP), ("500/25 slide", motions.SLIDE), ("300/25 bar", motions.BAR), ("300/40 note", motions.NOTE)]
+priv const WAY: f32 = 96.0
+
+pub struct Gallery {
+    pub dark: bool = true
+    pub palette: u64 = 8
+    /// Cards in a row, and where `cards` are drawn.
+    pub across_page: u64 = 4
+    pub at: ui.Id = ui.key("root")
+    pub reduced: bool = false
+    slow: bool = false
+    across: bool = false
+    waiting: bool = false
+    now: motions.Now = motions.Now { ns: 0 }
+    times: [motions.Glide; 6] = [motions.Glide.rest(0.0); 6]
+    toast: motions.Part = motions.part(motions.TOAST)
+    bulk: motions.Part = motions.part(motions.BULK)
+    bubble: motions.Part = motions.part(motions.BUBBLE)
+    backdrop: motions.Part = motions.part(motions.BACKDROP)
+    dialog: motions.Part = motions.part(motions.DIALOG)
+    fold: motions.Fold = motions.fold(motions.FADE)
+    chat: motions.Swap<bool> = motions.swap(false, motions.CHAT_LEFT)
+    thread: bool = false
+    nudge: motions.Once = motions.once(.Nudge)
+    flash: motions.Once = motions.once(.FolderFlash)
+    landed: motions.Once = motions.once(.OpLanded)
+    custody: motions.Once = motions.once(.CustodyGlyph)
+}
+
+fn Card.name(c: Card) -> str {
+    match c {
+        .Springs => "Springs", .Times => "Times", .Toast => "Toast", .Bulk => "Bulk bar", .Bubble => "Bubble", .Dialog => "Dialog"
+        .Fold => "Fold", .Chat => "Chat views", .Nudge => "Nudge", .Flash => "Folder flash", .Landed => "Op landed, custody", .Waiting => "Spinner, pulses"
+    }
+}
+
+/// The node `thing` on the stage of `card`.
+fn Gallery.place_of(s: Gallery, card: Card, thing: str) -> ui.Id {
+    let at: u64 = 0
+    for i in 0..CARDS.len() { if CARDS[i] == card { at = i } }
+    s.at.child("row${at / s.across_page}").child(card.name()).child("stage").child(thing)
+}
+
+pub fn Gallery.moving(s: Gallery) -> bool {
+    for g in s.times { if g.moving() { return true } }
+    s.waiting || s.toast.moving() || s.bulk.moving() || s.bubble.moving() || s.dialog.moving() || s.backdrop.moving() || s.fold.moving() || s.chat.moving()
+        || s.nudge.moving() || s.flash.moving() || s.landed.moving() || s.custody.moving()
+}
+
+/// All that moves, moved to the frame about to be drawn.
+pub fn Gallery.settle<M>(mut s: Gallery, mut scene: ui.Scene<M>) {
+    let n = motions.now(scene)
+    // Ten times slower, to look at a movement.
+    if s.slow { n.ns = n.ns / 10 }
+    s.now = n
+    for g in mut s.times { g.settle(n.ns, n.reduced) }
+    s.toast.settle(n)
+    s.bulk.settle(n)
+    s.bubble.settle(n)
+    s.backdrop.settle(n)
+    s.dialog.settle(n)
+    s.chat.settle(n)
+    s.nudge.settle(n)
+    s.flash.settle(n)
+    s.landed.settle(n)
+    s.custody.settle(n)
+    s.fold.settle(n, motions.height_of(scene, s.place_of(.Fold, "details").child("in")))
+    motions.place(mut scene, s.place_of(.Toast, "toast"), s.toast.pose())
+    motions.place(mut scene, s.place_of(.Bulk, "bulk"), s.bulk.pose())
+    motions.place(mut scene, s.place_of(.Bubble, "bubble"), s.bubble.pose())
+    motions.place(mut scene, s.place_of(.Dialog, "backdrop"), s.backdrop.pose())
+    motions.place(mut scene, s.place_of(.Dialog, "middle"), s.dialog.pose())
+    motions.place(mut scene, s.place_of(.Chat, "view"), s.chat.pose())
+    motions.place(mut scene, s.place_of(.Nudge, "card"), motions.Pose { ring: 0.0, ..s.nudge.pose() })
+    motions.place(mut scene, s.place_of(.Flash, "folder").child("light"), s.flash.pose())
+    motions.place(mut scene, s.place_of(.Landed, "tick"), s.landed.pose())
+    motions.place(mut scene, s.place_of(.Landed, "glyph"), s.custody.pose())
+}
+
+pub fn Gallery.on(mut s: Gallery, msg: Say) {
+    match msg {
+        .Dark => s.dark = !s.dark
+        .Reduced => s.reduced = !s.reduced
+        .Slow => s.slow = !s.slow
+        .Frame => {}
+        .Play { card } => match card {
+            .Springs => s.across = !s.across
+            .Times => for i in 0..TIMES.len() { s.times[i].go(if s.times[i].target() == 0.0 { WAY } else { 0.0 }, TIMES[i].1) }
+            .Toast => s.toast.set(!s.toast.is_open())
+            .Bulk => s.bulk.set(!s.bulk.is_open())
+            .Bubble => s.bubble.set(!s.bubble.is_open())
+            .Dialog => { s.dialog.set(!s.dialog.is_open()); s.backdrop.set(s.dialog.is_open()) }
+            .Fold => s.fold.set(!s.fold.is_open())
+            .Chat => { s.thread = !s.thread; s.chat.to(s.thread, if s.thread { motions.CHAT_RIGHT } else { motions.CHAT_LEFT }) }
+            .Nudge => s.nudge.play()
+            .Flash => s.flash.play()
+            .Landed => { s.landed.play(); s.custody.play() }
+            .Waiting => s.waiting = !s.waiting
+        }
+    }
+}
+
+priv fn button(mut v: ui.View<Say>, c: looks.Colors, key: str, text: str, w: f32, msg: Say) {
+    let st = v.style(ui.Style { bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), color: looks.paint(0xffffff), radius: looks.CORNER, font: ui.Font.aligned(12.0, looks.MEDIUM, .Center) })
+    v.button_box(key, text, looks.pt(w), looks.pt(26.0), st, msg)
+}
+
+priv fn card(mut v: ui.View<Say>, c: looks.Colors, key: str, w: f32, h: f32, text: str) {
+    let st = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.strong), radius: looks.CORNER_CARD, pad: ui.Insets.all(10.0), group_opacity: true })
+    let words = looks.ink(mut v, c.ink, 12.0, looks.MEDIUM)
+    v.col(key, ui.Box { w: looks.pt(w), h: looks.pt(h), style: st }) { mut v => v.text("words", text, words) }
+}
+
+/// A dot `x` along its way, and what it shows.
+priv fn dot(mut v: ui.View<Say>, c: looks.Colors, name: str, x: f32) {
+    let words = looks.ink(mut v, c.muted, 11.0, looks.REGULAR)
+    let st = v.style(ui.Style { bg: looks.paint(c.fill), radius: 5.0 })
+    v.row(name, ui.Box { h: looks.pt(17.0), align: .Center }) { mut v =>
+        v.text_box("name", name, looks.pt(84.0), looks.pt(14.0), words)
+        v.spacer("way", looks.pt(x.max(0.0)), looks.pt(1.0))
+        v.rect("dot", ui.Box { w: looks.pt(10.0), h: looks.pt(10.0), style: st })
+    }
+}
+
+/// Lucide's refresh-cw, turned. Blood turns no nodes on a Mac, so an icon that turns is drawn in strokes.
+priv fn refresh(mut x: ui.canvas.Ctx, rgb: u32, degrees: f32) {
+    let st = ui.canvas.StrokeStyle { width: 2.0 * x.bounds.w / 24.0, ink: ui.Color.from_rgb(rgb, 1.0), caps: ui.CAP_ROUND }
+    let k = x.bounds.w / 24.0
+    let middle = ui.canvas.Pt.new(12.0 * k, 12.0 * k)
+    for half in [0.0f32, 180.0f32] {
+        let by = (degrees + half) * motion.TAU / 360.0
+        x.arc(middle, 9.0 * k, by - motion.TAU / 2.0, by - motion.TAU / 8.0, st)
+        for (a, b, to_a, to_b) in [(18.4f32, 5.6f32, 21.0f32, 8.0f32), (21.0, 3.0, 21.0, 8.0), (21.0, 8.0, 16.0, 8.0)] {
+            x.line(ui.canvas.Pt.new(a * k, b * k).rotate(middle, by), ui.canvas.Pt.new(to_a * k, to_b * k).rotate(middle, by), st)
+        }
+    }
+}
+
+priv fn stage(s: Gallery, c: looks.Colors, which: Card, mut v: ui.View<Say>) {
+    let words = looks.ink(mut v, c.ink, 12.0, looks.REGULAR)
+    match which {
+        .Springs => for (name, token) in SPRINGS { let x = v.spring(name, if s.across { WAY } else { 0.0 }, token); dot(mut v, c, name, x) }
+        .Times => for i in 0..TIMES.len() { dot(mut v, c, TIMES[i].0, s.times[i].x) }
+        .Toast => if s.toast.there() { card(mut v, c, "toast", 160.0, 40.0, "Email archived") }
+        .Bulk => if s.bulk.there() { card(mut v, c, "bulk", 180.0, 40.0, "Saving 12 of 40") }
+        .Bubble => if s.bubble.there() { card(mut v, c, "bubble", 120.0, 40.0, "New email") }
+        .Dialog => if s.dialog.there() || s.backdrop.there() {
+            let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 0.5)) })
+            v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: dark })
+            v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => card(mut v, c, "panel", 170.0, 70.0, "Empty the trash?") }
+        }
+        .Fold => {
+            v.text("head", "Ona <ona@example.com>", words)
+            motions.folded(mut v, "details", s.fold) { mut v => for line in ["To: me@example.com", "Date: 1 Jan", "Kept: here and on the server"] { v.text(line, line, words) } }
+            v.text("below", "The letter begins here.", words)
+        }
+        .Chat => v.col("view", ui.Box {}) { mut v => if s.chat.view() { card(mut v, c, "thread", 200.0, 60.0, "The thread") } else { card(mut v, c, "senders", 200.0, 60.0, "The senders") } }
+        .Nudge => {
+            let ring = s.nudge.pose().ring
+            // The ring lies outside the card: a box 3 points larger each way.
+            let st = v.style(ui.Style { border_w: 3.0 * ring, border: looks.paint(c.warning, ring), radius: looks.CORNER_CARD + 3.0, pad: ui.Insets.all(3.0) })
+            v.col("card", ui.Box { w: looks.pt(176.0), h: looks.pt(56.0), style: st }) { mut v => card(mut v, c, "inner", 170.0, 50.0, "Unlock the keychain") }
+        }
+        .Flash => v.stack("folder", ui.Box { w: looks.pt(170.0), h: looks.pt(30.0) }) { mut v =>
+            let st = v.style(ui.Style { bg: looks.paint(c.fill), radius: looks.CORNER_MENU_ITEM })
+            v.rect("light", ui.Box { w: .Fill, h: .Fill, style: st })
+            v.text("name", "  Receipts", words)
+        }
+        .Landed => {
+            looks.icon(mut v, "tick", looks.ICON_CHECK_CIRCLE_2, 40.0, c.success)
+            looks.icon(mut v, "glyph", looks.ICON_DATABASE, 20.0, c.local)
+        }
+        .Waiting => if s.waiting {
+            let (soft, hard) = (motions.pulse_soft(s.now), motions.pulse(s.now))
+            let turned = motions.turn(s.now)
+            v.canvas("refresh", ui.Size { w: 20.0, h: 20.0 }, |mut x, _| refresh(mut x, c.ink, turned))
+            // Turns by itself: no draw for it.
+            v.canvas("arc", ui.Size { w: 20.0, h: 20.0 }, |mut x, _| {
+                x.arc(ui.canvas.Pt.new(10.0, 10.0), 8.0, 0.0, motion.TAU * 0.75, ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.from_rgb(c.fill, 1.0), caps: ui.CAP_ROUND, drift: motions.spin(s.reduced) })
+            })
+            for (key, a) in [("pulse", hard), ("soft", soft)] {
+                let st = v.style(ui.Style { bg: looks.paint(c.strong), radius: 4.0, opacity: a })
+                v.rect(key, ui.Box { w: looks.pt(150.0), h: looks.pt(12.0), style: st })
+            }
+        }
+    }
+}
+
+pub fn Gallery.cards(s: Gallery, mut v: ui.View<Say>) {
+    let c = looks.colors(s.palette, s.dark)
+    let panel = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER_CARD, pad: ui.Insets.all(10.0) })
+    let room = v.style(ui.Style { bg: looks.paint(c.bg), radius: looks.CORNER, clip_children: true })
+    for r in 0..(CARDS.len() + s.across_page - 1) / s.across_page {
+        v.row("row$r", ui.Box { gap: 12.0 }) { mut v =>
+            for i in r * s.across_page..std.num.min(r * s.across_page + s.across_page, CARDS.len()) {
+                let which = CARDS[i]
+                v.col(which.name(), ui.Box { w: looks.pt(240.0), gap: 8.0, style: panel }) { mut v =>
+                    button(mut v, c, "play", which.name(), 218.0, .Play { card: which })
+                    let box = ui.Box { w: looks.pt(218.0), h: looks.pt(112.0), style: room }
+                    match which {
+                        // These lie over the room, each where it does in the app.
+                        .Toast | .Bulk | .Bubble => v.col("stage", ui.Box { align: .End, justify: .End, ..box }) { mut v => stage(s, c, which, mut v) }
+                        .Dialog => v.stack("stage", box) { mut v => stage(s, c, which, mut v) }
+                        .Nudge | .Landed | .Waiting => v.col("stage", ui.Box { align: .Center, justify: .Center, gap: 8.0, ..box }) { mut v => stage(s, c, which, mut v) }
+                        _ => v.col("stage", box) { mut v => stage(s, c, which, mut v) }
+                    }
+                }
+            }
+        }
+    }
+}
+/// How they move, and with `dark` a button for the other colors.
+pub fn Gallery.switches(s: Gallery, mut v: ui.View<Say>, dark: bool = false) {
+    let c = looks.colors(s.palette, s.dark)
+    if dark { button(mut v, c, "dark", if s.dark { "Light" } else { "Dark" }, 80.0, .Dark) }
+    button(mut v, c, "reduced", if s.reduced { "Full motion" } else { "Reduce motion" }, 110.0, .Reduced)
+    button(mut v, c, "slow", if s.slow { "Full speed" } else { "10 x slower" }, 110.0, .Slow)
+}

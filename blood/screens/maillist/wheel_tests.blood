@@ -1,0 +1,82 @@
+/// The wheel of quick actions: what lies where, and what the pointer and the keys do.
+namespace maillist
+
+fn some_acts(ids: [str]) -> Vec<Act> { [Act { id: x.clone(), action: x.clone(), label: x.clone(), icon: "" } for x in ids] }
+const WINDOW: ui.Size = ui.Size { w: 1440.0, h: 900.0 }
+/// The middle of a wedge or of an action in the arc.
+fn over(w: Wheel, hit: Lit) -> Turn { let (x, y) = w.icon_at(hit); .Over { x, y } }
+
+test "every icon lies in its own wedge; the middle and what is outside are not one" {
+    for n in [1u64, 2, 5, 15, 21] {
+        let ids: Vec<str> = ["a$i" for i in 0..n]
+        let w = wheel_at(some_acts(ids), usual(false), 700.0, 400.0, WINDOW)
+        assert w.size == WHEEL_W && w.x == 548.0 && w.y == 248.0
+        for i in 0..n { let (x, y) = w.icon_at(.Wedge(i)); assert w.hit(x, y) == .Wedge(i) }
+        assert w.hit(152.0, 152.0) == .Middle && w.hit(1.0, 1.0) == .Nothing
+        // The first begins at the top and goes clockwise.
+        assert n < 2 || w.hit(160.0, 20.0) == .Wedge(0)
+    }
+}
+test "near an edge it moves into the window, and a small window has no room for it" {
+    let w = wheel_at(some_acts(["a"]), usual(false), 5.0, 890.0, WINDOW)
+    assert w.x == 8.0 && w.y == 900.0 - 304.0 - 8.0
+    assert wheel_fits(WINDOW) && !wheel_fits(ui.Size { w: 419.0, h: 900.0 }) && !wheel_fits(ui.Size { w: 800.0, h: 429.0 })
+}
+test "the keys go round, past what can't be done; the middle and Escape end it" {
+    let acts = some_acts(["a", "b", "c"])
+    acts[1].off = true
+    let w = wheel_at(move acts, usual(false), 700.0, 400.0, WINDOW)
+    assert w.turn(.Next) == .Stay && w.stands == .Wedge(2)
+    let _ = w.turn(.Next)
+    assert w.stands == .Wedge(0) && w.by_keys
+    let _ = w.turn(.Before)
+    assert w.stands == .Wedge(2)
+    let _ = w.turn(.First)
+    assert w.turn(.Enter) == .Do(0)
+    let _ = w.turn(.Last)
+    assert w.turn(.Enter) == .Do(2)
+    assert w.turn(.Press { arc: false, at: 1 }) == .Stay
+    assert w.turn(.Lift { x: 152.0, y: 152.0, ns: 0 }) == .Gone && w.turn(.Back) == .Gone
+}
+test "eight at a time, when the person wants pages" {
+    let q = usual(false)
+    q.pages = true
+    let ids: Vec<str> = ["a$i" for i in 0..19u64]
+    let w = wheel_at(some_acts(ids), q, 700.0, 400.0, WINDOW)
+    assert w.page_count() == 3 && w.wedges.len() == 8
+    let _ = w.turn(.Page(-1))
+    assert w.page == 0
+    let _ = w.turn(.Page(1))
+    let _ = w.turn(.Page(1))
+    let _ = w.turn(.Page(1))
+    assert w.page == 2 && w.wedges.len() == 3 && w.turn(.Press { arc: false, at: 2 }) == .Do(18)
+    // The place of the page buttons is neither a wedge nor the middle that closes.
+    assert w.hit(152.0, 190.0) == .Pager && w.turn(.Lift { x: 152.0, y: 190.0, ns: 0 }) == .Stay
+}
+test "kinds fan out: by pointing, by staying on another, by keys" {
+    let q = usual(false)
+    q.kinds = true
+    let w = wheel_at(some_acts(["reply", "forward", "star", "archive", "move", "delete"]), q, 700.0, 400.0, WINDOW)
+    // Send, star by itself, organize, delete by itself.
+    assert w.size == KINDS_W && w.wedges.len() == 4 && w.wedges[0].kind == "send" && w.wedges[1].kind == "" && w.wedges[2].kind == "organize"
+    let t = over(w, .Wedge(0))
+    assert w.turn(t) == .Stay && w.arc == .Some(0)
+    for i in 0..2u64 { let (x, y) = w.icon_at(.Arc(i)); assert w.hit(x, y) == .Arc(i) }
+    // On the way to the arc the pointer crosses another wedge: only when it stays there.
+    let t = over(w, .Wedge(2))
+    assert w.turn(t) == .Wait && w.arc == .Some(0)
+    let t = over(w, .Arc(1))
+    assert w.turn(t) == .Stay
+    w.waited()
+    assert w.arc == .Some(0) && w.turn(.Press { arc: true, at: 1 }) == .Do(1)
+    let t = over(w, .Wedge(2))
+    assert w.turn(t) == .Wait
+    w.waited()
+    assert w.arc == .Some(2) && w.turn(.Press { arc: true, at: 0 }) == .Do(3)
+    let _ = w.turn(.First)
+    let _ = w.turn(.Right)
+    assert w.stands == .Arc(0)
+    let _ = w.turn(.Last)
+    assert w.stands == .Arc(1) && w.turn(.Enter) == .Do(1)
+    assert w.turn(.Back) == .Stay && w.stands == .Wedge(0) && w.turn(.Back) == .Gone
+}

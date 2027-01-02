@@ -1,0 +1,150 @@
+# key | what | why
+# Every difference the checker finds, light and dark, by its cause. Written after looking at each scene beside today's.
+dialog.newfolder.rest | missing | the field's ring shows once it has the keyboard, which the sample doesn't give it
+dialog.newfolder.rest | under | what lies under a menu or dialog differs: the sample opens it over an empty window
+menu.folder.rest | under | what lies under a menu or dialog differs: the sample opens it over an empty window
+menu.more.rest | extra | a `layers` menu or panel has its own air and line
+menu.more.rest | h | a `layers` menu or panel has its own air and line
+menu.more.rest | under | what lies under a menu or dialog differs: the sample opens it over an empty window
+menu.more.rest | w | a `layers` menu or panel has its own air and line
+menu.more.rest | y | a `layers` menu or panel has its own air and line
+sidebar.account.open | color | rows out of sight aren't drawn here
+sidebar.account.open | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.account.open | missing | Discord and X are letters of the icon font here, drawings today; rows out of sight aren't drawn here
+sidebar.account.open | name | Discord and X are letters of the icon font here, drawings today
+sidebar.account.open | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.account.open | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.account.open | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.chooser.open | border | a `layers` menu or panel has its own air and line
+sidebar.chooser.open | border_width | the field's ring shows once it has the keyboard, which the sample doesn't give it
+sidebar.chooser.open | color | the list scrolls so that Add Account stays in reach; today's is cut off
+sidebar.chooser.open | corner | the list scrolls so that Add Account stays in reach; today's is cut off; the field's ring shows once it has the keyboard, which the sample doesn't give it
+sidebar.chooser.open | ground | the list scrolls so that Add Account stays in reach; today's is cut off; the field's ring shows once it has the keyboard, which the sample doesn't give it
+sidebar.chooser.open | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; the list scrolls so that Add Account stays in reach; today's is cut off; the field's ring shows once it has the keyboard, which the sample doesn't give it
+sidebar.chooser.open | missing | the list scrolls so that Add Account stays in reach; today's is cut off
+sidebar.chooser.open | size | the list scrolls so that Add Account stays in reach; today's is cut off
+sidebar.chooser.open | text | the list scrolls so that Add Account stays in reach; today's is cut off
+sidebar.chooser.open | w | a `layers` menu or panel has its own air and line; the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.chooser.open | weight | the list scrolls so that Add Account stays in reach; today's is cut off
+sidebar.chooser.open | x | a `layers` menu or panel has its own air and line; the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.chooser.open | y | a `layers` menu or panel has its own air and line; the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.cloud.folders | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.cloud.folders | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.cloud.folders | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.cloud.folders | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.cloud.folders | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.cloud.folders | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.cloud.open | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.cloud.open | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.cloud.open | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.cloud.open | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.cloud.open | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.cloud.open | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.edit.rest | color | the checker mixes today's half-clear row with the window under the sidebar
+sidebar.edit.rest | extra | the line through a hidden row is a box here and part of the text today
+sidebar.edit.rest | text | today's two lines are joined without a space by the checker
+sidebar.full.rest | color | rows out of sight aren't drawn here
+sidebar.full.rest | extra | rows out of sight aren't drawn here
+sidebar.full.rest | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.full.rest | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.full.rest | name | Discord and X are letters of the icon font here, drawings today
+sidebar.full.rest | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.full.rest | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.full.rest | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.group.open | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.group.open | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.group.open | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.group.open | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.group.open | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.group.open | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.nested.folders | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.nested.folders | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.nested.folders | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.nested.folders | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.nested.folders | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.nested.folders | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.nested.open | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.nested.open | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.nested.open | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.nested.open | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.nested.open | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.nested.open | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.plain.rest | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.plain.rest | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.plain.rest | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.plain.rest | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.plain.rest | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.plain.rest | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.rail.account | color | rows out of sight aren't drawn here
+sidebar.rail.account | corner | today's group square is 40 with a 24 mask, here only what shows is drawn
+sidebar.rail.account | extra | rows out of sight aren't drawn here
+sidebar.rail.account | ground | two colors are mixed in another color space, a step or three apart; today's line over the folders is an inner shadow, here a line
+sidebar.rail.account | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; today's group square is 40 with a 24 mask, here only what shows is drawn; today's line over the folders is an inner shadow, here a line
+sidebar.rail.account | missing | Discord and X are letters of the icon font here, drawings today; rows out of sight aren't drawn here
+sidebar.rail.account | name | Discord and X are letters of the icon font here, drawings today
+sidebar.rail.account | shadow | today's line over the folders is an inner shadow, here a line
+sidebar.rail.account | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; today's group square is 40 with a 24 mask, here only what shows is drawn
+sidebar.rail.account | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; today's group square is 40 with a 24 mask, here only what shows is drawn
+sidebar.rail.account | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; today's group square is 40 with a 24 mask, here only what shows is drawn; rows out of sight aren't drawn here
+sidebar.rail.rest | color | rows out of sight aren't drawn here
+sidebar.rail.rest | corner | today's group square is 40 with a 24 mask, here only what shows is drawn
+sidebar.rail.rest | extra | rows out of sight aren't drawn here
+sidebar.rail.rest | ground | two colors are mixed in another color space, a step or three apart; today's line over the folders is an inner shadow, here a line
+sidebar.rail.rest | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; today's group square is 40 with a 24 mask, here only what shows is drawn; today's line over the folders is an inner shadow, here a line
+sidebar.rail.rest | missing | Discord and X are letters of the icon font here, drawings today; rows out of sight aren't drawn here
+sidebar.rail.rest | name | Discord and X are letters of the icon font here, drawings today
+sidebar.rail.rest | shadow | today's line over the folders is an inner shadow, here a line
+sidebar.rail.rest | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; today's group square is 40 with a 24 mask, here only what shows is drawn
+sidebar.rail.rest | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; today's group square is 40 with a 24 mask, here only what shows is drawn
+sidebar.rail.rest | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; today's group square is 40 with a 24 mask, here only what shows is drawn; rows out of sight aren't drawn here
+sidebar.separate.folders | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.separate.folders | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.separate.folders | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.separate.folders | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.separate.folders | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.separate.folders | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.separate.open | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.separate.open | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.separate.open | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.separate.open | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.separate.open | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.separate.open | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.shared.folders | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.shared.folders | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.shared.folders | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.shared.folders | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.shared.folders | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.shared.folders | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.switcher.rest | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.switcher.rest | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.tree.open | extra | rows out of sight aren't drawn here
+sidebar.tree.open | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.tree.open | missing | Discord and X are letters of the icon font here, drawings today; rows out of sight aren't drawn here
+sidebar.tree.open | name | Discord and X are letters of the icon font here, drawings today
+sidebar.tree.open | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.tree.open | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.tree.open | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.unified.open | color | rows out of sight aren't drawn here
+sidebar.unified.open | extra | rows out of sight aren't drawn here
+sidebar.unified.open | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.unified.open | missing | Discord and X are letters of the icon font here, drawings today; rows out of sight aren't drawn here
+sidebar.unified.open | name | Discord and X are letters of the icon font here, drawings today
+sidebar.unified.open | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.unified.open | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.unified.open | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12; rows out of sight aren't drawn here
+sidebar.view.open | extra | Discord and X are letters of the icon font here, drawings today
+sidebar.view.open | h | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.view.open | missing | Discord and X are letters of the icon font here, drawings today
+sidebar.view.open | w | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.view.open | x | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+sidebar.view.open | y | the checker measures today's backup mark with the 2 points of ground round it, 16 for 12
+tabs.account.rest | color | a mix rounds by a step or two where today sets opacity
+tabs.account.rest | extra | a mix rounds by a step or two where today sets opacity
+tabs.account.rest | under | what lies under a menu or dialog differs: the sample opens it over an empty window
+tabs.panel.open | border | a `layers` menu or panel has its own air and line
+tabs.panel.open | ground | a `layers` menu or panel has its own air and line; two colors are mixed in another color space, a step or three apart
+tabs.panel.open | under | what lies under a menu or dialog differs: the sample opens it over an empty window
+tabs.plain.rest | color | a mix rounds by a step or two where today sets opacity
+tabs.plain.rest | extra | a mix rounds by a step or two where today sets opacity
+tabs.plain.rest | missing | a mix rounds by a step or two where today sets opacity
+tabs.plain.rest | under | what lies under a menu or dialog differs: the sample opens it over an empty window

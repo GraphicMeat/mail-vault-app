@@ -331,12 +331,12 @@ const reviveMessage = stored => {
   return row;
 };
 
-// Preview route `?spam=1`: a Junk folder holding one message.
+// Preview routes `?spam=1`: a Junk folder holding one message; `?blood=1`: a copy that has the Blood interface.
 function seedSpam(sessionNow) {
   return makeMessage({ accountId: ACCOUNT_IDS[0], mailbox: 'Junk', uid: 901, from: plain({ name: 'Ledger Sync', address: 'offers@ledger-sync.example' }), subject: 'Your access is one step away', text: 'Confirm now to keep your access.', daysAgo: 0, vault: false }, sessionNow);
 }
 
-export function createDemoBackend({ spam = false, interactiveLessons = false, initialSettings = {}, initialPendingOperation = null, now = () => Date.now() } = {}) {
+export function createDemoBackend({ spam = false, blood = false, interactiveLessons = false, initialSettings = {}, initialPendingOperation = null, now = () => Date.now() } = {}) {
   const sessionNow = now();
   const lessons = new Map();
   const seeded = () => (spam ? [...seedMessages(sessionNow), seedSpam(sessionNow)] : seedMessages(sessionNow));
@@ -837,6 +837,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
     switch (command) {
       case 'read_settings_json': return JSON.stringify(settings);
       case 'write_settings_json': settings = JSON.parse(args.data || '{}'); settingsVersion += 1; emit('demo:state', { type: 'settings' }); return null;
+      case 'interface_state': return { available: blood, blood: false };
       case 'get_app_data_dir': return '/demo/app-data';
       case 'get_credentials': return { status: 'granted', credentials: Object.fromEntries(ACCOUNTS.map(item => [item.id, JSON.stringify(item)])) };
       case 'demo_emit_event': emit(args.event, args.payload); return null;

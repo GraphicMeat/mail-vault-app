@@ -1,0 +1,194 @@
+/// `words-sample <repo> [language] [page] [light|dark]`: page 0 is what the package says, page 1 is
+/// how the faces draw Japanese, Korean, Chinese and accented text.
+namespace words_sample
+
+@derive(Copy)
+enum Msg { Pick { lang: u64 }, Page { n: u64 } }
+
+/// A face of the computer's own for Japanese, Korean and Chinese, asked for by name.
+const CJK: u8 = 23
+const CJK_NAME: str = "WenQuanYi Zen Hei"
+
+struct State {
+    words: words.Words,
+    assets: str,
+    page: u64,
+    dark: bool,
+}
+
+fn line(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, face: u8, size: f32 = 13.0) {
+    let style = looks.ink(mut v, rgb, size, face)
+    v.text(key, text, style)
+}
+
+/// One label and what the package says for it.
+fn pair(mut v: ui.View<Msg>, key: str, label: str, text: str, c: looks.Colors) {
+    v.row(key, ui.Box { gap: 12.0, h: .Hug }) { mut v =>
+        v.col("l", ui.Box { w: looks.pt(150.0) }) { mut v => line(mut v, "t", label, c.muted, looks.REGULAR) }
+        line(mut v, "v", text, c.ink, looks.REGULAR)
+    }
+}
+
+/// A marked sentence as one leaf a run. Blood's view has no wrapping rich text, so it stays on one line.
+fn rich(mut v: ui.View<Msg>, key: str, runs: Vec<words.Run>, c: looks.Colors) {
+    v.row(key, ui.Box {}) { mut v =>
+        for i in 0..runs.len() {
+            let (rgb, face) = match runs[i].mark {
+                .Plain => (c.ink, looks.REGULAR),
+                .Bold => (c.ink, looks.BOLD),
+                .Link => (c.accent, looks.MEDIUM),
+                .Slot => (c.muted, looks.SEMIBOLD),
+            }
+            let name = "r$i"
+            let text = runs[i].text.clone()
+            line(mut v, name, text, rgb, face)
+        }
+    }
+}
+
+fn says(s: State, mut v: ui.View<Msg>, c: looks.Colors) {
+    let w = s.words
+    let at = words.When { at: 1798722300, offset: 7200 }
+    let now = words.When { at: 1798794000, offset: 7200 }
+    let prefs = words.DatePrefs {}
+    pair(mut v, "a", "t()", "${w.t("sidebar.settings")} · ${w.t("common.cancel")} · ${w.t("common.continue")}", c)
+    for n in [1i64, 5, 1000000] {
+        let name = "p$n"
+        let text = w.tv("common.selectedCount", [("count", .Count(n)), ("n", .Text(w.count(n)))])
+        pair(mut v, name, "count $n", text, c)
+    }
+    rich(mut v, "rich", w.rich("search.foundResults", [("count", .Count(12))], [.Bold]), c)
+    pair(mut v, "row", "list row", "${w.email_date(at, now, prefs)} · ${w.email_date(words.When { at: at.at - 300000, offset: 7200 }, now, prefs)} · ${w.email_date(words.When { at: at.at - 40000000, offset: 7200 }, now, prefs)}", c)
+    pair(mut v, "dt", "detail", w.date_time(at, prefs), c)
+    pair(mut v, "long", "long", "${w.date_long(at, prefs)} · ${w.month_year(2026, 3)}", c)
+    pair(mut v, "full", "full", w.date(.FullDate, at), c)
+    pair(mut v, "when", "scheduled", "${w.date(.DayTime, at)} · ${w.range(words.When { at: at.at - 900000, offset: 7200 }, at)}", c)
+    pair(mut v, "rel", "relative", "${w.relative(words.When { at: now.at - 300, offset: 7200 }, now, prefs)} · ${w.relative(words.When { at: now.at - 7200, offset: 7200 }, now, prefs)}", c)
+    pair(mut v, "num", "numbers", "${w.count(1234567)} · ${w.duration(7355)} · ${w.net_duration(1200)} · ${w.percent(115)} · ${w.delay(150)}", c)
+    pair(mut v, "size", "sizes", "${w.bytes(512)} · ${w.bytes(1310720)} · ${w.backup_size(5368709120)}", c)
+    pair(mut v, "lists", "list", w.list(["Display", "Storage", "Backup"]), c)
+}
+
+/// The same lines in MailVault's face, in the computer's default face and in a CJK face by name.
+fn faces(mut v: ui.View<Msg>, c: looks.Colors) {
+    let samples = [
+        "日本語: 受信トレイの設定を保存しました。",
+        "한국어: 받은편지함 설정을 저장했습니다.",
+        "简体中文: 收件箱设置已保存。",
+        "Mixed: Re: 会議の資料 (v2) — 회의 자료 · 附件 3 MB",
+        "Éà çñ ß œ ã õ ü ¿¡ «…» “…” 1 234 (U+202F) → ⌘ ⭐",
+    ]
+    for (title, face, key) in [("Instrument Sans (looks.REGULAR)", looks.REGULAR, "ours"), ("The computer's default face (0)", 0u8, "system"), ("$CJK_NAME, registered by name", CJK, "cjk")] {
+        v.col(key, ui.Box { gap: 4.0, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+            line(mut v, "title", title, c.muted, looks.SEMIBOLD)
+            for i in 0..samples.len() {
+                let name = "s$i"
+                let text = samples[i].clone()
+                line(mut v, name, text, c.ink, face, 16.0)
+            }
+        }
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let c = looks.colors(8, s.dark)
+    let ground = v.style(ui.Style { bg: looks.paint(c.bg) })
+    let chosen = v.style(ui.Style { color: looks.paint(0xffffff), bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill), radius: looks.CORNER, pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(12.0, looks.MEDIUM) })
+    let other = v.style(ui.Style { color: looks.paint(c.ink), bg: looks.paint(c.surface), hover_bg: looks.paint(c.hover), radius: looks.CORNER, pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(12.0, looks.MEDIUM) })
+    v.col("page", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.all(16.0), style: ground }) { mut v =>
+        v.row("langs", ui.Box { gap: 4.0 }) { mut v =>
+            for i in 0..words.LANGS.len() {
+                let name = "lang.$i"
+                let style = if s.words.lang == words.LANGS[i] { chosen } else { other }
+                // Each language's own name needs a face with its letters.
+                let label = words.LANGS[i].code()
+                v.button_styled(name, label, style, .Pick { lang: i })
+            }
+            v.button_styled("page.0", "words", if s.page == 0 { chosen } else { other }, .Page { n: 0 })
+            v.button_styled("page.1", "faces", if s.page == 1 { chosen } else { other }, .Page { n: 1 })
+        }
+        if s.page == 0 { says(s, mut v, c) } else { faces(mut v, c) }
+    }
+}
+
+fn update(mut s: State, move msg: Msg) needs { std.sys.Fs, std.sys.Stdio } {
+    match msg {
+        .Pick { lang } => {
+            try { s.words.switch(s.assets, words.LANGS[lang].clone())? } catch { _ => std.sys.Stdio.eprintln("that language's files could not be read") }
+        }
+        .Page { n } => s.page = n,
+    }
+}
+
+fn arg(i: u64, otherwise: str) -> str needs { std.sys.Env } { std.sys.Env.arg(i) ?? otherwise.clone() }
+
+fn show(move start: State, repo: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    for (face, file) in looks.FACES { r.font(face, "$repo/assets/$file") }
+    r.font(CJK, CJK_NAME)
+    let s = move start
+    let opened = false
+    let clean = true
+    defer { if !clean { r.abort_turn() } }
+    while !r.should_exit() {
+        clean = false
+        r.sh.clear()
+        let theme: ui.tokens.Theme = if s.dark { .Dark } else { .Light }
+        r.sh.window_with(ui.app.MAIN, "words", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: 900.0, h: 620.0 } }, theme })
+        r.reconcile_windows()
+        if !opened {
+            if !r.is_open(ui.app.MAIN) { clean = true; return 2u8 }
+            opened = true
+        }
+        let pump = r.begin_pre_shell()
+        loop {
+            match move pump {
+                .Done => {
+                    if r.is_post_route() { break }
+                    if r.check_quit_after_step() { clean = true; return 0u8 }
+                    let quit = r.maybe_queue_quit()
+                    if !(quit is .Done) { pump = move quit; continue }
+                    r.reconcile_wakes()
+                    r.begin_post_route()
+                    pump = r.poll_and_begin_route()
+                }
+                .Draw { slot } => {
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        draw(s, mut lw.session.scene.draft)
+                    }
+                    pump = r.after_draw()
+                }
+                .On { slot, msg } => {
+                    let sink = r.begin_on_any(slot)
+                    update(mut s, move msg)
+                    pump = r.end_on_any(slot, move sink)
+                }
+                .ShellChange { .. } => pump = .Done
+            }
+        }
+        clean = true
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost } {
+        let repo = arg(0, ".")
+        let lang = words.Lang.of(arg(1, "en")) ?? .En
+        let page = if arg(2, "0") == "1" { 1u64 } else { 0u64 }
+        let dark = arg(3, "light") == "dark"
+        let assets = "$repo/packages/words/assets"
+        let system = words.computer_languages()
+        let first = if system.is_empty() { "" } else { system[0].clone() }
+        try {
+            let loaded = words.Words.load(assets, lang, first)?
+            show(State { words: loaded, assets, page, dark }, repo)
+        } catch {
+            words.LoadError.Read { path } => { std.sys.Stdio.eprintln("$path cannot be read; usage: words-sample <repository> [language] [0|1] [light|dark]"); 1u8 }
+            words.LoadError.Damaged { path } => { std.sys.Stdio.eprintln("$path is damaged"); 1u8 }
+        }
+    }
+}

@@ -1,0 +1,228 @@
+/// What the computer decides, and the fonts.
+namespace settings
+
+fn page_of(s: State, d: frame.Desk) -> Page { s.page_model(d) ?? Page {} }
+fn resting_switch(s: State, d: frame.Desk, id: str) -> bool { if page_of(s, d).item(id) is .Some(i) { i.off } else { false } }
+fn served(mut s: State, mut d: frame.Desk) { for o in d.take() { if frame.pretend(o) is .Some((_, heard)) { s.hear(heard.clone(), mut d) } } }
+fn answered(mut s: State, mut d: frame.Desk, tag: str, text: str) { s.hear(.Answer { tag: tag.clone(), result: .Ok(text.clone()) }, mut d) }
+
+test "the default mail app shows what the system answered, and asks it again on a press" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "settingsAdvanced", jbool(true))
+        let s = at("mail-preferences", mut d)
+        s.on(.Section { id: "behavior" }, mut d)
+        served(mut s, mut d)
+        assert page_of(s, d).text().contains(t(d, "settings.behavior.defaultMail.makeDefault"))
+        s.on(.Press { id: "mail.app" }, mut d)
+        served(mut s, mut d)
+        let text = page_of(s, d).text()
+        assert text.contains(t(d, "settings.behavior.defaultMail.isDefault")) && !text.contains(t(d, "settings.behavior.defaultMail.makeDefault"))
+        s.hear(.System { tag: MAIL_APP, what: .MailApp { ours: false, can_set: false, hint: "linux_manual" } }, mut d)
+        text = page_of(s, d).text()
+        assert text.contains(t(d, "settings.behavior.defaultMail.checkAgain")) && text.contains(t(d, "settings.behavior.defaultMail.hintLinuxManual"))
+    }
+}
+test "keeping it running is written as the system has it, not as it was pressed" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let id = "settings.daemon.alwaysOn.label"
+        let s = at("daemon", mut d)
+        assert page_of(s, d).item(id) is .None
+        s.on(.Page { id: "daemon" }, mut d)
+        served(mut s, mut d)
+        s.on(.Change { id: id.clone(), value: "true" }, mut d)
+        assert !d.flag("daemonAlwaysOn", false) && resting_switch(s, d, id)
+        served(mut s, mut d)
+        assert d.flag("daemonAlwaysOn", false) && !resting_switch(s, d, id)
+        s.hear(.System { tag: LOGIN, what: .LoginItem { on: false, there: true, approval: true, reason: "", why: "Not allowed" } }, mut d)
+        let text = page_of(s, d).text()
+        assert !d.flag("daemonAlwaysOn", true) && text.contains("Not allowed") && text.contains(t(d, "settings.daemon.alwaysOn.needsApproval"))
+        s.hear(.System { tag: LOGIN, what: .LoginItem { on: false, there: false, approval: false, reason: "platform", why: "" } }, mut d)
+        assert resting_switch(s, d, id) && page_of(s, d).text().contains(t(d, "settings.daemon.alwaysOn.unsupportedPlatform"))
+    }
+}
+test "the menu's export reads the log first, with the settings closed, and says when there is none" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = State {}
+        s.export_log(mut d)
+        let _ = d.take()
+        answered(mut s, mut d, "log.export", "{\"data_dir\":\"/made-up/data\"}")
+        let read = false
+        for o in d.take() { if o is .ReadFile { tag, .. } { read = tag == "log" } }
+        assert read
+        s.hear(.File { tag: "log", bytes: .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("one line").view_of().to_vec())) }, mut d)
+        let asked = false
+        for o in d.take() { if o is .PickSave { tag, .. } { asked = tag == "log.save" } }
+        assert asked && !s.diag.exporting
+        s.export_log(mut d)
+        let _ = d.take()
+        s.hear(.Answer { tag: "log.export", result: .Err(.Refused { message: "no", code: 0 }) }, mut d)
+        let told = false
+        for o in d.take() { if o is .Toast(x) { told = x.text == t(d, "settings.logs.empty") } }
+        assert told && !s.diag.exporting
+    }
+}
+test "the log is emptied only after a yes, and said to be gone once it is" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.read_only = false
+        let s = at("logs", mut d)
+        answered(mut s, mut d, "status", "{\"data_dir\":\"/made-up/data\"}")
+        s.hear(.File { tag: "log", bytes: .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("one line").view_of().to_vec())) }, mut d)
+        let _ = d.take()
+        s.on(.Press { id: "log.clear" }, mut d)
+        let asked = false
+        for o in d.take() { if o is .Ask(x) { asked = x.key == CLEAR_LOG }; assert !(o is .WriteFile { .. }) }
+        assert asked
+        s.hear(.Layer(.Chose { key: CLEAR_LOG, id: "keep" }), mut d)
+        for o in d.take() { assert !(o is .WriteFile { .. }) }
+        s.hear(.Layer(.Chose { key: CLEAR_LOG, id: "clear" }), mut d)
+        let emptied: Vec<str> = []
+        for o in d.take() { if o is .WriteFile { path, bytes } { assert bytes.len() == 0 && path.starts_with("/made-up/data/logs/daemon.log."); emptied.push(path.clone()) } }
+        assert emptied.len() == 2 && s.diag.log == "one line"
+        s.hear(.File { tag: "log.cleared", bytes: .Some(std.bytes.Bytes.from_vec([])) }, mut d)
+        assert s.diag.log == ""
+    }
+}
+test "a font is downloaded on a press only, and set when it is here" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "settingsAdvanced", jbool(true))
+        let s = at("appearance", mut d)
+        s.on(.Section { id: "text" }, mut d)
+        assert calls(mut d).contains("fonts.list {}")
+        answered(mut s, mut d, "fonts.list", "{\"fonts\":[{\"family\":\"Lato\"}],\"downloading\":[]}")
+        assert page_of(s, d).text().contains("Lato")
+        s.on(.Change { id: FONT.clone(), value: "inter" }, mut d)
+        assert read_text(d, "appFont", "") == "inter"
+        s.on(.Press { id: "fonts.more" }, mut d)
+        let _ = d.take()
+        s.on(.Press { id: "fonts.pick:Roboto" }, mut d)
+        let sent = false
+        for o in d.take() { if o is .Call { method, params, .. } { if method == client.Method.FONTS_DOWNLOAD { sent = params == "{\"family\":\"Roboto\",\"origin\":\"settings\"}" } } }
+        assert sent && read_text(d, "appFont", "") == "inter"
+        answered(mut s, mut d, "fonts.get:Roboto", "{\"state\":\"downloading\"}")
+        s.hear(.Event { topic: .FontDownload, payload: "{\"family\":\"Roboto\",\"state\":\"failed\",\"errorCode\":\"E_FONT_OFFLINE\"}" }, mut d)
+        assert page_of(s, d).text().contains(t(d, "fonts.error.offline")) && read_text(d, "appFont", "") == "inter"
+        s.on(.Press { id: "fonts.pick:Roboto" }, mut d)
+        s.hear(.Event { topic: .FontDownload, payload: "{\"family\":\"Roboto\",\"state\":\"ready\"}" }, mut d)
+        assert read_text(d, "appFont", "") == "google:Roboto"
+        s.on(.Press { id: "fonts.drop:Roboto" }, mut d)
+        assert read_text(d, "appFont", "") == USUAL_FONT && !s.fonts.kept.contains("Roboto")
+    }
+}
+test "the fonts of this computer are searched, and a family is set by its name" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("appearance", mut d)
+        s.on(.Press { id: "fonts.local" }, mut d)
+        answered(mut s, mut d, "fonts.here", "{\"families\":[\"Alpha Sans\",\"Beta\"]}")
+        s.on(.Change { id: "fonts.query", value: " alpha" }, mut d)
+        assert s.fonts_found(false).len() == 1 && s.fonts_found(false)[0].0 == "Alpha Sans"
+        s.on(.Press { id: "fonts.here:Alpha Sans" }, mut d)
+        assert read_text(d, "appFont", "") == "local:Alpha Sans"
+        assert downloaded_family("google:Roboto") == "Roboto" && downloaded_family("nerd:Roboto") == "" && downloaded_family("google:Nobody") == ""
+    }
+}
+test "a country has its name in the language of the app, and an unknown code stays" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        assert country_name(d, "DE") == "Germany" && country_name(d, "??") == "??"
+        d.words = words.Words.load("packages/words/assets", .De, "de-DE")?
+        assert country_name(d, "DE") == "Deutschland"
+    }
+}
+test "the person's own colors are kept in the theme's file, one theme at a time" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("appearance", mut d)
+        assert page_of(s, d).item("settings.colors.customTitle") is .None
+        s.on(.Change { id: "settings.colors.palette", value: "custom" }, mut d)
+        assert page_of(s, d).item("settings.colors.customTitle") is .Some(_)
+        s.on(.Change { id: "own.seed:0", value: "#1" }, mut d)
+        assert d.pref("customPalette", "mailvault-theme") is .Null
+        s.on(.Change { id: "own.seed:0", value: "#101112" }, mut d)
+        s.on(.Change { id: "own.tone:1", value: "abc" }, mut d)
+        // Three digits count once the field is left.
+        s.on(.Press { id: "own.all" }, mut d)
+        let kept = d.pref("customPalette", "mailvault-theme")
+        let (now, other) = if d.dark() { ("dark", "light") } else { ("light", "dark") }
+        assert (kept.get(now) ?? .Null).encode().contains("\"bg\":\"#101112\"") && (kept.get(now) ?? .Null).encode().contains("\"surface\":\"#aabbcc\"")
+        assert !(kept.get(other) ?? .Null).encode().contains("#101112")
+        s.on(.Change { id: "own.paste", value: "nothing" }, mut d)
+        s.on(.Press { id: "own.apply" }, mut d)
+        assert page_of(s, d).text().contains(t(d, "settings.colors.pasteNothing"))
+        s.on(.Change { id: "own.from", value: "sage" }, mut d)
+        assert own_now(d, d.dark()).colors(d.dark()).ring == looks.colors(6, d.dark()).ring
+        s.on(.Press { id: "own.reset" }, mut d)
+        assert own_now(d, d.dark()).over[1] is .None
+    }
+}
+test "what was decided about a mail is listed, newest first, veiled in private mode, and cleared" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("mail-preferences", mut d)
+        s.on(.Section { id: "notifications" }, mut d)
+        for n in 0..201i64 { s.decided(Decision { subject: "Mail $n", from: "ann@example.com", at: 1000 + n, shown: n == 200, reason: if n == 200 { "delivered-default" } else { "quiet-hours" } }) }
+        let text = page_of(s, d).text()
+        assert s.decisions.len() == 200 && text.contains("Mail 200") && !text.contains("Mail 0\n") && text.contains(t(d, "notifyPolicy.reason.quietHours"))
+        assert (std.text.find(text, "Mail 200") ?? 0) < (std.text.find(text, "Mail 199") ?? 0)
+        d.private_mode = true
+        assert !page_of(s, d).text().contains("ann@example.com")
+        s.on(.Press { id: "decisions.clear" }, mut d)
+        assert s.decisions.is_empty()
+        for o in d.take() { assert !(o is .Ask(_)) && !(o is .WriteFile { .. }) }
+    }
+}
+test "a provider's account is signed in again from its head and from Connection" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.connected = true
+        let s = at("accounts", mut d)
+        let id = s.account_id(d)
+        s.acc.facts = [Facts { id: id.clone(), oauth: true, google: true }]
+        answered(mut s, mut d, "synced:$id", "{\"status\":\"Error\",\"last_error\":\"NO [AUTHENTICATIONFAILED] Invalid credentials\"}")
+        assert s.login_wanted(id) == .Some(false)
+        d.orders = []
+        s.on(.Press { id: "account.again" }, mut d)
+        let asked = false
+        for o in d.orders { if o is .Say(.SignInAgain { account }) { asked = account == id } }
+        assert asked
+        s.on(.Section { id: "connection" }, mut d)
+        assert s.account_page(d).text().contains(t(d, "settings.accounts.reconnect"))
+        d.signing = id.clone()
+        assert s.account_page(d).text().contains(t(d, "settings.accounts.reconnecting"))
+    }
+}
+test "a login that was turned down asks for the password, and a provider's says so" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.connected = true
+        let s = at("accounts", mut d)
+        let id = s.account_id(d)
+        answered(mut s, mut d, "synced:$id", "{\"status\":\"Error\",\"last_error\":\"Connection refused\"}")
+        assert s.login_wanted(id) is .None && s.account_status(d, id).1 == t(d, "settings.accounts.connectionFailed")
+        answered(mut s, mut d, "synced:$id", "{\"status\":\"Error\",\"last_error\":\"NO [AUTHENTICATIONFAILED] Invalid credentials\"}")
+        assert s.account_status(d, id).1 == t(d, "settings.accounts.passwordRequired")
+        s.on(.Press { id: "password.ask" }, mut d)
+        assert s.account_tab == "connection" && s.acc.password_open
+    }
+}
+
+test "inside MailVault's app a switch leads back to today's interface, and elsewhere there is none" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "settingsAdvanced", jbool(true))
+        let s = at("appearance", mut d)
+        assert page_of(s, d).item(BLOOD) is .None
+        d.inside = true
+        assert page_of(s, d).item(BLOOD) is .Some(_)
+        let _ = d.take()
+        s.on(.Change { id: BLOOD.clone(), value: "false" }, mut d)
+        let went = false
+        for o in d.take() { if o is .ToToday { went = true } }
+        assert went
+    }
+}

@@ -1,0 +1,225 @@
+/// Contacts, insights, notes, focus sessions, private mode, one-time codes and four settings pages.
+/// The contract is in SCREENS.md.
+namespace people
+
+@derive(Eq)
+pub enum Msg {
+    /// From this screen's tooltips.
+    Layer(layers.Act)
+    Contacts(CMsg)
+    Insights(IMsg)
+    Notes(NMsg)
+    Ai(AMsg)
+    Tags(TMsg)
+    Unsub(UMsg)
+    Cleanup(KMsg)
+    Focus(FMsg)
+    Codes(BMsg)
+}
+
+pub struct State {
+    pub contacts: Contacts = Contacts {}
+    pub insights: Insights = Insights {}
+    pub notes: Notes = Notes {}
+    pub ai: Ai = Ai {}
+    pub tags: Tags = Tags {}
+    pub unsub: Unsub = Unsub {}
+    pub cleanup: Cleanup = Cleanup {}
+    pub focus: Focus = Focus {}
+    pub codes: Codes = Codes {}
+    /// The page that was last seen, so that opening one is noticed.
+    seen: frame.Screen = .Mail
+    /// The next `MailChanged` is this package's own.
+    own_change: bool = false
+}
+
+/// The sidebar writes `desk.screen` and says `PlaceChanged`; what opens then asks for what it shows.
+fn State.follow(mut s: State, mut d: frame.Desk) {
+    if d.screen == s.seen { return }
+    let was = s.seen
+    s.seen = d.screen
+    if was == .Contacts { s.contacts.leave() }
+    if was == .Insights { s.insights.leave(mut d) }
+    if was == .Notes { s.notes.leave() }
+    if d.screen == .Contacts { s.contacts.enter(mut d) }
+    if d.screen == .Insights { s.insights.enter(mut d) }
+    if d.screen == .Notes { s.notes.enter(mut d) }
+}
+/// Today's privacy switch is `mailvault-privacy/enabled`.
+fn State.privacy(mut s: State, mut d: frame.Desk) {
+    let on = d.pref("enabled", "mailvault-privacy").as_bool() ?? false
+    if on && !d.private_mode { d.call(.People, "names", client.Method.PEOPLE_CONTACTS_NAMES, "{}") }
+    d.private_mode = on
+}
+
+fn State.height(_s: State, d: frame.Desk) -> f32 { d.size.h }
+
+/// What the person did.
+pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    s.follow(mut d)
+    let high = s.height(d)
+    match move m {
+        .Layer(act) => d.act(move act)
+        .Contacts(m) => s.contacts.on(move m, mut d, high)
+        .Insights(m) => {
+            if m is .Unsubscribe { if s.insights.unsubscribe_target() is .Some(t) { s.unsub.request(mut d, move t) } }
+            else { s.insights.on(move m, mut d) }
+        }
+        .Unsub(m) => s.unsub.on(move m, mut d)
+        .Cleanup(m) => s.cleanup.on(move m, mut d)
+        .Focus(m) => s.focus.on(move m, mut d)
+        .Codes(m) => s.codes.on(move m, mut d)
+        .Notes(m) => s.notes.on(move m, mut d)
+        .Ai(m) => s.ai.on(move m, mut d)
+        .Tags(m) => s.tags.on(move m, mut d)
+    }
+    s.follow(mut d)
+    s.tend_beside(mut d)
+}
+
+/// What came from elsewhere.
+pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    let high = s.height(d)
+    match move h {
+        .Said(said) => match move said {
+            .Person { address } => {
+                d.screen = .Contacts
+                d.say(.PlaceChanged)
+                s.follow(mut d)
+                if address != "" { s.contacts.scope = .Senders; s.contacts.select_sender(mut d, address, "") }
+            }
+            .Insights { address } => {
+                d.screen = .Insights
+                d.say(.PlaceChanged)
+                s.follow(mut d)
+                if address != "" { s.insights.sender = address.clone(); s.insights.tab = 0 }
+            }
+            .FocusSession => s.focus.open(mut d)
+            .Unsubscribe { mail } => s.unsub.of_mail(mut d, mail)
+            .SettingsChanged => { s.privacy(mut d); s.focus.resume(mut d); s.cleanup.settings(mut d) }
+            .AccountsChanged => { if s.cleanup.seen { s.cleanup.load(mut d) }; s.unsub.load(mut d); s.tags.load(mut d); s.insights.refresh(mut d); if d.screen == .Notes { s.notes.load(mut d, false) } }
+            .MailChanged => { if std.mem.replace(mut s.own_change, false) { return }; s.codes.gone(); s.notes.changed(mut d); if s.cleanup.seen { s.cleanup.load(mut d) } }
+            .PlaceChanged => if s.cleanup.seen { s.cleanup.load(mut d) }
+            .RowsChanged => { s.codes.gone(); s.notes.changed(mut d) }
+            .PageShown { page, .. } => { s.cleanup.page(mut d, page == "cleanup"); match page { "auto-tags" => s.tags.load(mut d), "unsubscribe" => s.unsub.load(mut d), _ => {} } }
+            _ => {}
+        }
+        .Answer { tag, result } => s.answer(mut d, tag, move result, high)
+        .Event { topic, payload } => {
+            if topic == client.Topic.CodeReady { s.codes.offer(mut d, payload) }
+            if topic == client.Topic.BulkProgress { s.cleanup.bulk_event(mut d, payload) }
+            if topic == client.Topic.PeopleIndexProgress { s.contacts.index_event(mut d, payload) }
+            if topic == client.Topic.InsightsBuildProgress { s.insights.event(mut d, payload) }
+            if topic == client.Topic.AutoTagBackfillProgress { s.tags.event(false, payload) }
+            if topic == client.Topic.AutoTagBackfillComplete { s.tags.event(true, payload) }
+        }
+        .Fresh => {
+            s.privacy(mut d)
+            s.focus.resume(mut d)
+            if d.screen == .Contacts && s.seen == .Contacts { s.contacts.enter(mut d) }
+            s.insights.fresh(mut d)
+            s.tags.load(mut d)
+            s.unsub.load(mut d)
+            if s.cleanup.seen { s.cleanup.load(mut d) }
+            if d.screen == .Notes && s.seen == .Notes { s.notes.load(mut d, true) }
+        }
+        .After { tag } => {
+            if tag.starts_with("contacts.") { s.contacts.after(mut d, tag[9..tag.len()]) }
+            if tag == "notes.reload" && s.notes.open { s.notes.load(mut d, true) }
+            if tag == "tags.preview" { s.tags.preview(mut d) }
+            if tag == "clean.poll" { s.cleanup.poll(mut d) }
+            if tag == "focus.tick" { s.focus.tick(mut d) }
+            if tag.starts_with("code.") { s.codes.after(tag[5..tag.len()]) }
+        }
+        .Layer(did) => match move did {
+            .Chose { key, id } => {
+                // A question stays until it is told to go.
+                if id == "confirm" { d.shut(key) }
+                if key.starts_with("people:") { s.chose(mut d, key[7..key.len()], id) }
+            }
+            .Closed { key } => if key.starts_with("people:") { s.contacts.closed(key[7..key.len()]); s.unsub.closed(key[7..key.len()]) }
+            .Nothing => {}
+        }
+        .Web { slot, text } => if slot == preview_slot() { s.cleanup.web(mut d, text) }
+        .Secret { slot, what } => if slot == frame.Who.People.slots() { s.ai.secret(mut d, move what) }
+        .Files { tag, paths } => if tag.starts_with("contacts.") { s.contacts.files(mut d, tag[9..tag.len()], paths.view_of()) }
+        .File { tag, bytes } => if tag.starts_with("contacts.") { s.contacts.file(mut d, move bytes) } else if tag == "insights.zone" { s.insights.file(move bytes) }
+        _ => {}
+    }
+    s.follow(mut d)
+    s.tend_beside(mut d)
+}
+
+fn State.answer(mut s: State, mut d: frame.Desk, tag: str, move result: Result<str, client.CallError>, high: f32) {
+    if tag.starts_with("contacts.") { s.contacts.answer(mut d, tag[9..tag.len()], move result, high) }
+    else if tag.starts_with("insights.") { s.insights.answer(mut d, tag[9..tag.len()], move result) }
+    else if tag.starts_with("notes.") { s.notes.answer(mut d, tag[6..tag.len()], move result) }
+    else if tag.starts_with("ai.") { s.ai.answer(mut d, tag[3..tag.len()], move result) }
+    else if tag.starts_with("tags.") { s.tags.answer(mut d, tag[5..tag.len()], move result) }
+    else if tag.starts_with("unsub.") { s.unsub.answer(mut d, tag[6..tag.len()], move result) }
+    else if tag.starts_with("clean.") { s.cleanup.answer(mut d, tag[6..tag.len()], move result) }
+    else if tag == "names" {
+        match read<Vec<str>>(d, result) { .Ok(of) => d.names = privacy.names(of.view_of()), .Err(_) => {} }
+    }
+}
+fn State.chose(mut s: State, mut d: frame.Desk, what: str, id: str) {
+    if what.starts_with("clean-") { s.cleanup.chose(mut d, what, id) }
+    else if what == "unsub" { s.unsub.chose(mut d, what, id) }
+    else if what.starts_with("tags-") { s.tags.chose(mut d, what, id) }
+    else if what.starts_with("ai-") { s.ai.chose(mut d, what, id) }
+    else if what.starts_with("note") { s.notes.chose(mut d, what, id) }
+    else if what.starts_with("ins-") { s.insights.chose(mut d, what, id) } else { s.contacts.chose(mut d, what, id) }
+}
+
+/// Right before each draw: for what moves.
+pub fn State.settle<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) { s.codes.settle(mut scene); if s.notes.open { s.notes.settle(mut scene, d) } }
+pub fn State.moving(s: State) -> bool { s.codes.moving() }
+
+/// True when this screen has something to show there; the program asks before it makes room.
+pub fn State.fills(s: State, d: frame.Desk, spot: frame.Spot) -> bool {
+    match spot {
+        .Main => !(d.screen is .Mail)
+        .Page { id } => id == "ai-providers" || id == "auto-tags" || id == "unsubscribe" || id == "cleanup"
+        .Dialog { key } => has(["people:merge", "people:delete", "people:focus", "people:focus-early", "people:note-delete", "people:ai-test", "people:tags-remote"], key)
+        .Panel { key } => key == "people:ins-cal"
+        .Hud => s.codes.bubbles.len() > 0
+        .Fatal => s.focus.ends != 0
+        _ => false
+    }
+}
+
+/// Fills a spot. `hole` draws what belongs to another screen.
+pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    // The mail beside these two belongs to another screen, so they are drawn in parts.
+    if spot is .Main && d.screen == .Insights { insights_view(s, mut v, d, |move m: IMsg| -> M { send(.Insights(move m)) }, |mut v, at| hole(mut v, at)); return }
+    if spot is .Main && d.screen == .Notes { notes_view(s, mut v, d, |move m: NMsg| -> M { send(.Notes(move m)) }, |mut v, at| hole(mut v, at)); return }
+    v.scope("people", |move m: Msg| -> M { send(move m) }) { mut v => s.view(mut v, d, spot) }
+}
+
+fn State.view(s: State, mut v: ui.View<Msg>, d: frame.Desk, spot: frame.Spot) {
+    match spot {
+        .Main => match d.screen {
+            .Contacts => v.scope("contacts", |move m: CMsg| -> Msg { .Contacts(move m) }) { mut v => contacts_view(s, mut v, d) }
+            _ => {}
+        }
+        .Page { id } => {
+            if id == "ai-providers" { v.scope("ai", |move m: AMsg| -> Msg { .Ai(move m) }) { mut v => ai_view(s, mut v, d) } }
+            if id == "unsubscribe" { v.scope("unsub", |move m: UMsg| -> Msg { .Unsub(move m) }) { mut v => unsubscribe_view(s, mut v, d) } }
+            if id == "cleanup" { v.scope("cleanup", |move m: KMsg| -> Msg { .Cleanup(move m) }) { mut v => cleanup_view(s, mut v, d) } }
+            if id == "auto-tags" { v.scope("tags", |move m: TMsg| -> Msg { .Tags(move m) }) { mut v => autotags_view(s, mut v, d) } }
+        }
+        .Panel { key } => if key == "people:ins-cal" { v.scope("insights", |move m: IMsg| -> Msg { .Insights(move m) }) { mut v => calendar_panel(s, mut v, d) } }
+        .Hud => if s.codes.bubbles.len() > 0 { v.scope("codes", |move m: BMsg| -> Msg { .Codes(move m) }) { mut v => codes_view(s, mut v, d) } }
+        .Fatal => if s.focus.ends != 0 { v.scope("focus", |move m: FMsg| -> Msg { .Focus(move m) }) { mut v => focus_lock(s, mut v, d) } }
+        .Dialog { key } => {
+            if key == "people:focus" { v.scope("focus", |move m: FMsg| -> Msg { .Focus(move m) }) { mut v => focus_dialog(s, mut v, d) } }
+            if key == "people:focus-early" { v.scope("focus", |move m: FMsg| -> Msg { .Focus(move m) }) { mut v => focus_early(s, mut v, d) } }
+            if key == "people:note-delete" { v.scope("notes", |move m: NMsg| -> Msg { .Notes(move m) }) { mut v => delete_note(mut v, d) } }
+            if key == "people:ai-test" { v.scope("ai", |move m: AMsg| -> Msg { .Ai(move m) }) { mut v => test_review(s, mut v, d) } }
+            if key == "people:tags-remote" { v.scope("tags", |move m: TMsg| -> Msg { .Tags(move m) }) { mut v => remote_review(s, mut v, d) } }
+            if key == "people:merge" { v.scope("contacts", |move m: CMsg| -> Msg { .Contacts(move m) }) { mut v => merge_body(s, mut v, d) } }
+            if key == "people:delete" { v.scope("contacts", |move m: CMsg| -> Msg { .Contacts(move m) }) { mut v => delete_body(mut v, d) } }
+        }
+        _ => {}
+    }
+}

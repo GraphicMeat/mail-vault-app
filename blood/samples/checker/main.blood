@@ -1,0 +1,39 @@
+/// How a program writes what it has painted: `checkersample <repo>/assets /tmp/ours.json`, then
+/// `node checker/compare.mjs <today.json> /tmp/ours.json`.
+namespace checkersample
+
+pub enum Did { Hit }
+@derive(Copy)
+pub struct Show { pub off: f32 = 0.0, pub ground: u32 = 0x1067d1 }
+/// A button with a word and an icon, a faint line, and a canvas.
+pub fn draw(s: Show, mut v: ui.View<Did>) {
+    let page = v.style(ui.Style { bg: looks.paint(0xffffff), pad: ui.Insets { left: 10.0, top: 10.0, right: 0.0, bottom: 0.0 } })
+    v.col("root", ui.Box { w: looks.pt(400.0), h: looks.pt(300.0), gap: 10.0, style: page }) { mut v =>
+        let face = v.style(ui.Style { bg: looks.paint(s.ground), hover_bg: looks.paint(0x0d56b0), pressed_bg: looks.paint(0x0b4a98), border_w: 1.0, border: looks.paint(0x000000, 0.5), radius: 8.0, focus_for: ui.key("root").child("button.a.rest"), pad: ui.Insets { left: 12.0 + s.off, top: 0.0, right: 0.0, bottom: 0.0 } })
+        v.row("button.a.rest", ui.Box { w: looks.pt(120.0), h: looks.pt(36.0), align: .Center, style: face }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_TRASH_2, 16.0, 0xffffff)
+            let word = looks.ink(mut v, 0xffffff, 13.0, looks.MEDIUM)
+            v.text_box("word", "Delete", looks.pt(60.0), looks.pt(20.0), word)
+        }
+        v.describe_label("Delete")
+        v.on_click(.Hit)
+        let faint = v.style(ui.Style { bg: looks.paint(0x000000, 0.5) })
+        v.col("line.faint.rest", ui.Box { w: looks.pt(50.0), h: looks.pt(1.0), style: faint }) { _ => }
+    }
+}
+fn on(mut _s: Show, move _d: Did, move cmds: ui.Cmds<Did>) -> ui.Cmds<Did> { cmds }
+
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let w = ui.Scene.open<Did>(64, 400.0, 300.0)
+        let sh = checker.open(std.sys.Env.arg(0) ?? "assets", false)
+        let s = Show {}
+        let keys: [str; 5] = ["button.a.rest", "button.a.hover", "button.a.pressed", "button.a.focus", "line.faint.rest"]
+        let text = checker.lines(checker.shoot(mut w, mut sh, mut s, false, keys, draw, on))
+        // The same view as a picture, to look at.
+        if std.sys.Env.arg(2) is .Some(path) { let _ = checker.picture(mut w, mut sh, path) }
+        std.sys.write_text(std.sys.Env.arg(1) ?? "/dev/stdout", text) catch { _ => { return 1 } }
+        0
+    }
+}

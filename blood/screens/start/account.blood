@@ -1,0 +1,345 @@
+/// Adding an account (AccountModal.jsx): what the form holds and what its buttons do.
+namespace start
+
+@derive(Copy, Eq, Show)
+pub enum Busy { Idle, Detecting, Testing, Waiting, Checking, Done }
+/// What the password, once read, is for.
+@derive(Copy, Eq, Show)
+pub enum Want { Nothing, Submit, Detect, Probe }
+@derive(Copy, Eq, Show)
+pub enum Fold { Advanced, Corporate, Token, Confirm }
+
+/// A sign-in that came back.
+pub struct Grant { pub provider: str, pub access: str, pub refresh: str, pub expires: i64, pub client: str }
+
+/// A failed connection as it is shown.
+pub struct Shout { pub text: str, pub outlook: bool = false }
+
+pub struct Add {
+    pub id: str = ""
+    /// 1 chooses the provider, 2 is the form.
+    pub step: u64 = 1
+    /// By its place in `providers`; none is "Other".
+    pub provider: Option<u64> = .None
+    pub email: str = ""
+    pub name: str = ""
+    pub from: str = ""
+    pub imap_host: str = ""
+    pub imap_port: str = "993"
+    pub security: u64 = 0
+    pub smtp_host: str = ""
+    pub smtp_port: str = "587"
+    pub jmap: bool = false
+    pub jmap_url: str = ""
+    pub jmap_user: str = ""
+    pub jmap_token: bool = false
+    /// A found JMAP server that the person still has to allow.
+    pub jmap_unsure: str = ""
+    pub jmap_confirmed: bool = false
+    /// "Advanced" under JMAP: what the person chose; until then it opens where an address is still missing.
+    pub advanced: Option<bool> = .None
+    /// The address of the session is the provider's or was found, not typed.
+    pub jmap_known: bool = false
+    pub corporate: bool = false
+    /// This build has a Google client of its own to choose.
+    pub google_choice: bool = false
+    pub client_id: str = ""
+    pub tenant: str = ""
+    /// Google: 0 Thunderbird's client, 1 MailVault's; Microsoft: 0 IMAP, 1 Graph.
+    pub google: u64 = 0
+    pub transport: u64 = 0
+    pub manual: bool = false
+    pub found: str = ""
+    pub busy: Busy = .Idle
+    pub want: Want = .Nothing
+    pub pw: bool = false
+    pub guess: u64 = 0
+    pub error: Option<Shout> = .None
+    pub grant: Option<Grant> = .None
+    /// The address signed in with when it is not the typed one.
+    pub alias: str = ""
+    /// Count, host and address the probe answered with.
+    pub added: Option<(i64, str, str)> = .None
+    pub dirty: bool = false
+    pub discard: bool = false
+}
+
+pub fn Add.preset(a: Add) -> Option<Provider> {
+    if a.provider is .Some(i) { return .Some(providers()[i].clone()) }
+    .None
+}
+pub fn Add.brand(a: Add) -> Brand { if a.preset() is .Some(p) { p.oauth } else { .Password } }
+/// JMAP can be chosen: the preset has it, or a server of one's own is being set.
+pub fn Add.offers_protocol(a: Add) -> bool {
+    if a.preset() is .Some(p) { p.jmap_url != "" } else { a.manual || a.found != "" }
+}
+pub fn Add.locked_jmap(a: Add) -> bool { a.jmap && a.preset() is .Some(_) }
+pub fn Add.jmap_open(a: Add) -> bool { a.advanced ?? !a.jmap_known }
+pub fn Add.ready(a: Add) -> bool {
+    if a.busy != .Idle { return false }
+    if a.brand() != .Password && a.grant is .None { return false }
+    if a.jmap && a.jmap_unsure != "" && !a.jmap_confirmed { return false }
+    true
+}
+
+fn State.serial_next(mut s: State) -> u64 { s.serial += 1; s.serial }
+
+fn State.open_add(mut s: State, mut d: frame.Desk) {
+    if s.adding { return }
+    let n = s.serial_next()
+    let hash = 0u64
+    for a in d.accounts { hash = hash.wrapping_mul(31).wrapping_add(a.id.len()) }
+    let id = std.Uuid.v7_from((if d.now.at > 0 { d.now.at * 1000 } else { 0 }).to_u64() + n, n.wrapping_mul(0x9E3779B97F4A7C15) % 0x1000, hash.wrapping_add(n).wrapping_mul(0xC2B2AE3D27D4EB4F) % 0x4000000000000000).text()
+    s.add = Add { id }
+    s.adding = true
+    d.call(.Start, "oauth.clients:$n", client.Method.OAUTH2_GOOGLE_CLIENTS, "{}")
+}
+
+fn State.choose_provider(mut s: State, at: Option<u64>, mut d: frame.Desk) {
+    if s.adding {
+        s.add.step = 2
+        if s.add.provider != at { s.add.pw = false }
+        s.add.provider = at
+        s.add.error = .None
+        s.add.grant = .None
+        s.add.advanced = .None
+        if s.add.preset() is .Some(p) {
+            s.add.imap_host = p.imap.clone(); s.add.imap_port = p.imap_port.clone(); s.add.smtp_host = p.smtp.clone(); s.add.smtp_port = p.smtp_port.clone()
+            s.add.security = p.security
+            s.add.jmap = p.jmap_url != ""
+            s.add.jmap_url = p.jmap_url.clone()
+            s.add.jmap_known = s.add.jmap
+            // Fastmail's key for apps goes as a token, nothing else does.
+            s.add.jmap_token = s.add.jmap
+        } else {
+            s.add.jmap_known = false; s.add.jmap_token = false
+            s.add.imap_host = ""; s.add.smtp_host = ""; s.add.imap_port = "993"; s.add.smtp_port = "587"; s.add.security = 0; s.add.jmap = false; s.add.jmap_url = ""
+        }
+        if s.add.brand() == .Password { d.orders.push(.SecretOpen { slot: SECRET_ACCOUNT, focus: false }) }
+    }
+}
+fn State.back_add(mut s: State, mut d: frame.Desk) {
+    if s.adding {
+        s.add.step = 1
+        s.add.busy = .Idle
+        s.add.error = .None
+        d.orders.push(.SecretClose { slot: SECRET_ACCOUNT })
+    }
+}
+/// Closing a form with something typed asks first.
+fn State.close_add(mut s: State, mut d: frame.Desk) {
+    if s.adding {
+        if s.add.step == 2 && (s.add.dirty || s.add.pw || s.add.grant is .Some(_)) && s.add.added is .None {
+            s.add.discard = true
+            d.orders.push(.SecretClose { slot: SECRET_ACCOUNT })
+        } else { s.end_add(mut d) }
+    }
+}
+fn State.keep_editing(mut s: State, mut d: frame.Desk) {
+    if s.adding {
+        s.add.discard = false
+        if s.add.step == 2 && s.add.brand() == .Password { d.orders.push(.SecretOpen { slot: SECRET_ACCOUNT, focus: false }) }
+    }
+}
+fn State.end_add(mut s: State, mut d: frame.Desk) {
+    if s.adding {
+        s.adding = false
+        s.serial += 1
+        d.orders.push(.SecretClose { slot: SECRET_ACCOUNT })
+    }
+}
+/// The account is in: the form goes, and the tour too if it opened it.
+fn State.added(mut s: State, mut d: frame.Desk) {
+    // A login that is no address sends from the one given: kept as the account's alias.
+    let from = s.add.from.trim().clone()
+    if !s.add.email.contains("@") && from.contains("@") {
+        d.call(.Start, "alias", client.Method.ALIASES_ADD, "{\"accountId\":${json(s.add.id)},\"loginEmail\":${json(s.add.email.trim().clone())},\"address\":${json(from)},\"name\":${json(s.add.name.trim().clone())},\"source\":\"manual\"}")
+    }
+    s.end_add(mut d)
+    if s.first is .Some(_) { s.finish(mut d, true) } else { s.arrived(true, mut d) }
+}
+
+fn State.add_typed(mut s: State, field: Field, text: str) {
+    if s.adding {
+        s.add.dirty = true
+        match field {
+            .Email => s.add.email = text.clone()
+            .Name => s.add.name = text.clone()
+            .From => s.add.from = text.clone()
+            .ImapHost => s.add.imap_host = text.clone()
+            .ImapPort => s.add.imap_port = digits(text)
+            .SmtpHost => s.add.smtp_host = text.clone()
+            .SmtpPort => s.add.smtp_port = digits(text)
+            .JmapUrl => { s.add.jmap_url = text.clone(); s.add.jmap_unsure = ""; s.add.jmap_confirmed = false }
+            .JmapUser => s.add.jmap_user = text.clone()
+            .ClientId => s.add.client_id = text.clone()
+            .TenantId => s.add.tenant = text.clone()
+            .Code => {}
+        }
+    }
+}
+fn digits(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 48 && b <= 57 && out.len() < 5 { out.push_byte(b) }
+    }
+    out
+}
+fn State.add_pick(mut s: State, what: Choose, at: u64) {
+    if s.adding {
+        match what {
+            .Security => { s.add.imap_port = port_after(s.add.imap_port, at); s.add.security = at }
+            .Protocol => { s.add.jmap = at == 0; if s.add.jmap && s.add.jmap_url == "" && s.add.preset() is .Some(p) { s.add.jmap_url = p.jmap_url.clone() } }
+            .Google => s.add.google = at
+            .Transport => s.add.transport = at
+            _ => {}
+        }
+    }
+}
+fn State.toggle(mut s: State, what: Fold) {
+    if s.adding {
+        match what {
+            .Advanced => s.add.advanced = .Some(!s.add.jmap_open())
+            .Corporate => s.add.corporate = !s.add.corporate
+            .Token => s.add.jmap_token = !s.add.jmap_token
+            .Confirm => s.add.jmap_confirmed = !s.add.jmap_confirmed
+        }
+    }
+}
+fn State.manual(mut s: State) { if s.adding { s.add.manual = true } }
+fn State.use_imap(mut s: State) { if s.adding { s.add.jmap = false } }
+
+fn State.submit(mut s: State, mut d: frame.Desk) {
+    if s.adding {
+        if !s.add.ready() { return }
+        s.add.error = .None
+        if s.add.jmap && session_host(s.add.jmap_url) == "" { s.add.error = .Some(Shout { text: d.words.t("account.jmapSessionUrlInvalid") }); return }
+        if s.add.grant is .Some(_) { s.send_add("", mut d); return }
+        s.add.want = .Submit
+        d.orders.push(.SecretRead { slot: SECRET_ACCOUNT })
+    }
+}
+fn State.detect(mut s: State, mut d: frame.Desk) {
+    if s.adding {
+        if s.add.busy != .Idle || s.add.email.trim() == "" { return }
+        s.add.error = .None
+        s.add.want = .Detect
+        d.orders.push(.SecretRead { slot: SECRET_ACCOUNT })
+    }
+}
+fn State.with_password(mut s: State, text: str, mut d: frame.Desk) {
+    if s.adding {
+        let want = s.add.want
+        s.add.want = .Nothing
+        if text == "" {
+            if want != .Nothing { s.add.busy = .Idle; s.add.error = .Some(Shout { text: d.words.t("account.enterEmailAddressPasswordFirst") }) }
+            return
+        }
+        s.add.pw = true
+        match want {
+            .Submit => s.send_add(text, mut d)
+            .Detect => s.look_up(mut d)
+            .Probe => s.probe(text, mut d)
+            .Nothing => {}
+        }
+    }
+}
+
+fn json(s: str) -> str { std.json.encode(s) }
+fn number(s: str, otherwise: u64) -> u64 {
+    let n = s.parse_i64() catch { _ => { 0 } }
+    if n > 0 && n < 65536 { n.to_u64() } else { otherwise }
+}
+
+/// The account as `accounts.add` takes it.
+fn Add.body(a: Add, password: str) -> str {
+    let email = a.email.trim().clone()
+    let name = a.name.trim().clone()
+    let head = "\"id\":${json(a.id)},\"name\":${json(name)},\"email\":${json(email)}"
+    if a.grant is .Some(g) {
+        let graph = g.provider == "microsoft" && a.transport == 1
+        // A personal Microsoft address over IMAP sends through Outlook.com.
+        let personal = g.provider == "microsoft" && !graph && provider_of(email) is .Some(_)
+        let smtp = if personal { "smtp-mail.outlook.com" } else { a.smtp_host.clone() }
+        let tenant = if a.tenant == "" { "" } else { ",\"oauth2TenantId\":${json(a.tenant)}" }
+        let custom = if a.client_id == "" { "" } else { ",\"oauth2CustomClientId\":${json(a.client_id)}" }
+        return "{$head,\"password\":\"\",\"authType\":\"oauth2\",\"oauth2Provider\":${json(g.provider)},\"oauth2Transport\":\"${if graph { "graph" } else { "imap" }}\",\"oauth2AccessToken\":${json(g.access)},\"oauth2RefreshToken\":${json(g.refresh)},\"oauth2ExpiresAt\":${g.expires},\"oauth2ClientId\":${json(g.client)}$tenant$custom,\"imapHost\":${json(a.imap_host)},\"imapPort\":${number(a.imap_port, 993)},\"smtpHost\":${json(smtp)},\"smtpPort\":${number(a.smtp_port, 587)}}"
+    }
+    if a.jmap {
+        let user = a.jmap_user.trim().clone()
+        let basic = !a.jmap_token
+        let login = if basic && user != "" && user.lower() != email.lower() { ",\"jmapUsername\":${json(user)}" } else { "" }
+        return "{$head,\"password\":${json(password)},\"authType\":\"password\",\"jmapSessionUrl\":${json(a.jmap_url.trim().clone())},\"jmapAuth\":\"${if basic { "basic" } else { "bearer" }}\"$login,\"imapHost\":${json(session_host(a.jmap_url))}}"
+    }
+    "{$head,\"password\":${json(password)},\"authType\":\"password\",\"imapHost\":${json(a.imap_host.trim().clone())},\"imapPort\":${number(a.imap_port, 993)},\"imapSecurity\":\"${security_name(a.security)}\",\"smtpHost\":${json(a.smtp_host.trim().clone())},\"smtpPort\":${number(a.smtp_port, 587)},\"smtpSecure\":${number(a.smtp_port, 587) == 465}}"
+}
+
+fn State.send_add(mut s: State, password: str, mut d: frame.Desk) {
+    if s.adding {
+        s.add.busy = .Testing
+        d.call(.Start, "add.save:${s.serial}", client.Method.ACCOUNTS_ADD, "{\"account\":${s.add.body(password)}}")
+    }
+}
+
+fn State.look_up(mut s: State, mut d: frame.Desk) {
+    if s.adding {
+        let domain = domain_of(s.add.email)
+        if domain == "" { s.add.manual = true; return }
+        if provider_of(s.add.email) is .Some(i) {
+            let p = providers()[i].clone()
+            s.add.imap_host = p.imap.clone(); s.add.smtp_host = p.smtp.clone(); s.add.imap_port = p.imap_port.clone(); s.add.smtp_port = p.smtp_port.clone(); s.add.security = p.security
+            s.add.jmap = p.jmap_url != ""
+            s.add.jmap_url = p.jmap_url.clone()
+            s.add.jmap_known = s.add.jmap
+            s.add.found = provider_name(p, d.words)
+            return
+        }
+        s.add.busy = .Detecting
+        d.call(.Start, "add.resolve:${s.serial}", client.Method.RESOLVE_EMAIL_SETTINGS, "{\"domain\":${json(domain)}}")
+    }
+}
+
+fn State.probe(mut s: State, password: str, mut d: frame.Desk) {
+    if s.adding {
+        let all = guesses(domain_of(s.add.email))
+        if s.add.guess >= all.len() { return }
+        let (imap, smtp) = all[s.add.guess].clone()
+        let email = s.add.email.trim().clone()
+        let account = "{\"id\":${json(s.add.id)},\"email\":${json(email)},\"password\":${json(password)},\"authType\":\"password\",\"imapHost\":${json(imap)},\"imapPort\":993,\"smtpHost\":${json(smtp)},\"smtpPort\":587}"
+        d.call(.Start, "add.probe:${s.serial}", client.Method.IMAP_TEST_CONNECTION, "{\"account\":$account}")
+    }
+}
+
+// ---- Sign in with the provider ----
+
+pub fn brand_key(b: Brand) -> str { match b { .Google => "google", .Microsoft => "microsoft", .Yahoo => "yahoo", .Password => "" } }
+
+fn State.oauth(mut s: State, mut d: frame.Desk) {
+    if s.adding {
+        if s.add.busy != .Idle || !s.add.email.contains("@") { return }
+        s.add.error = .None
+        s.add.busy = .Waiting
+        let brand = s.add.brand()
+        let google = if brand == .Google && s.add.google == 1 { ",\"googleClient\":\"mailvault\"" } else if brand == .Google { ",\"googleClient\":\"thunderbird\"" } else { "" }
+        let custom = if s.add.client_id == "" { "" } else { ",\"customClientId\":${json(s.add.client_id)}" }
+        let tenant = if s.add.tenant == "" { "" } else { ",\"tenantId\":${json(s.add.tenant)}" }
+        let n = s.serial_next()
+        d.call(.Start, "oauth.url:$n", client.Method.OAUTH2_AUTH_URL, "{\"email\":${json(s.add.email.trim().clone())},\"provider\":\"${brand_key(brand)}\",\"useGraph\":${brand == .Microsoft && s.add.transport == 1}$custom$tenant$google}")
+    }
+}
+fn State.oauth_cancel(mut s: State) {
+    if s.adding {
+        s.add.busy = .Idle
+        s.add.alias = ""
+        s.add.grant = .None
+        s.serial += 1
+    }
+}
+fn State.alias_continue(mut s: State, mut d: frame.Desk) {
+    if s.adding && s.add.alias != "" {
+        s.add.alias = ""
+        s.add.busy = .Idle
+        s.send_add("", mut d)
+    }
+}

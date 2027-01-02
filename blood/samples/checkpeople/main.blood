@@ -1,0 +1,196 @@
+/// The states of `screens/people/scenes.mjs` drawn by our screen from the same answers, for the checker. Start it in the repo:
+/// `checkpeople screens/people /tmp/people light|dark [pictures folder] [only these, by comma]`
+/// It writes `ours.json` and, in light, `ourcalls.json` into the second folder.
+namespace checkpeople
+
+@derive(Eq)
+pub enum Say { Mine(people.Msg), Layer(layers.Act) }
+struct Page { d: frame.Desk, s: people.State, key: str, told: Vec<str> = [], w: f32 = 862.0, h: f32 = 900.0 }
+
+fn spot_of(key: str) -> frame.Spot {
+    let page = page_of(key)
+    if page != "" { .Page { id: page } } else { .Main }
+}
+fn drawn(p: Page, mut v: ui.View<Say>) {
+    let ground = v.style(ui.Style { bg: looks.paint(p.d.c.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        if p.s.fills(p.d, spot_of(p.key)) { v.stack("at", ui.Box { w: looks.pt(p.w), h: looks.pt(p.h) }) { mut v => spot(p, mut v, spot_of(p.key)) } }
+        layers.host(mut v, p.d.c, p.d.over, |move a| .Layer(move a)) { mut v, part =>
+            match part {
+                .Hud => if p.s.fills(p.d, .Hud) { spot(p, mut v, .Hud) }
+                .Settings => {}
+                .Fatal => if p.s.fills(p.d, .Fatal) { spot(p, mut v, .Fatal) }
+                .Panel(key) => spot(p, mut v, .Panel { key: key.clone() })
+                .Dialog(key) => spot(p, mut v, .Dialog { key: key.clone() })
+                .Toast(key) => spot(p, mut v, .Toast { key: key.clone() })
+            }
+        }
+    }
+}
+fn spot(p: Page, mut v: ui.View<Say>, s: frame.Spot) { p.s.draw(mut v, p.d, s, |move m| .Mine(move m), |mut _v, _s| {}) }
+
+struct Known { made: frame.Made, scenes: std.json.Value }
+/// Today numbers what it asks for by itself; ours has names of its own.
+fn same_names(params: str) -> str { params.replace("\"insights-", "\"made-") }
+
+/// Carries out what was ordered: calls get today's answers, and the layers open.
+fn carry(mut p: Page, of: Known, mut cmds: ui.Cmds<Say>) {
+    for _ in 0..40 {
+        let orders = p.d.take()
+        if orders.is_empty() { return }
+        for o in move orders {
+            match move o {
+                .Call { tag, method, params, .. } => {
+                    p.told.push("    {\"via\":\"daemon\",\"method\":${std.json.encode(method.name())},\"params\":${same_names(params)}}")
+                    p.s.hear(.Answer { tag, result: answer(of, p.key, method.name(), same_names(params)) }, mut p.d)
+                    if method == client.Method.INSIGHTS_BUILD {
+                        let id = ((std.json.Value.parse(params) catch { _ => { .Null } }).get("buildId") ?? .Null).encode()
+                        p.s.hear(.Event { topic: client.Topic.InsightsBuildProgress, payload: "{\"buildId\":$id,\"finished\":true,\"ok\":true,\"coverage\":{\"status\":\"ready\"}}" }, mut p.d)
+                    }
+                }
+                .Open { key, name, at, pop } => p.d.over.open(key, name, at, move pop, mut cmds, |move x| .Layer(move x))
+                .Ask(q) => p.d.over.ask(move q, mut cmds, |move x| .Layer(move x))
+                .Toast(t) => p.d.over.toast(move t, mut cmds, |move x| .Layer(move x))
+                .Shut { key } => p.d.over.close(key, mut cmds)
+                // Short waits are over at once.
+                .After { tag, ms, .. } => if ms < 1000 { p.s.hear(.After { tag }, mut p.d) }
+                _ => {}
+            }
+        }
+    }
+}
+/// The answer of a state: its own for one parameter, its own for the call, then what today's daemon said.
+fn answer(of: Known, key: str, method: str, params: str) -> Result<str, client.CallError> {
+    let scene = of.scenes.get(key) ?? .Null
+    if ((scene.get("refuse") ?? .Null).get(method) ?? .Null).as_str() is .Some(why) { return .Err(.Refused { code: -32000, message: why }) }
+    let own = scene.get("answers") ?? .Null
+    if own.as_str() is .Some(other) { own = (of.scenes.get(other) ?? .Null).get("answers") ?? .Null }
+    let sent = std.json.Value.parse(params) catch { _ => { .Null } }
+    if own is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let name = keys.get(i)
+            let mark = name.find("?") catch { _ => { continue } }
+            if name[0..mark] != method { continue }
+            let rest = name[mark + 1..name.len()]
+            let eq = rest.find("=") catch { _ => { continue } }
+            if (sent.get(rest[0..eq]) ?? .Null).as_str() == .Some(rest[eq + 1..rest.len()].clone()) { return .Ok((own.get(name) ?? .Null).encode()) }
+        }
+        for i in 0..keys.len() { if keys.get(i) == method { return .Ok((own.get(method) ?? .Null).encode()) } }
+    }
+    if of.made.answer(method, params) is .Some(text) { .Ok(text) } else { .Err(.Unavailable { why: .Closed }) }
+}
+
+fn accounts() -> Vec<frame.Account> {
+    let out: Vec<frame.Account> = []
+    for a in [("1", "rowan@primecut.example", "Prime Cut Studio"), ("2", "rowan.marshmarsh@post.example", "Rowan Marsh"), ("3", "accounts@primecut.example", "Studio Accounts"), ("4", "family@marsh.example", "Family"), ("5", "trips@marsh.example", "Travel")] {
+        let (n, email, name) = a
+        out.push(frame.Account { id: "$A$n", email: email.clone(), name: name.clone() })
+    }
+    out
+}
+fn number(part: std.json.Value, name: str, otherwise: f32) -> f32 { ((part.get(name) ?? .Null).as_f64() ?? otherwise.to_f64()).to_f32() }
+
+fn write(from: str, to: str, dark: bool, pictures: str, only: str, mac: bool) needs { std.sys.Fs, std.sys.Stdio, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let want = std.json.Value.parse(std.sys.Fs.read_text("$from/today/light.json")?)?
+    let of = Known { made: frame.made(std.sys.Fs.read_text("checker/data/answers.json")?)?, scenes: std.json.Value.parse(std.sys.Fs.read_text("$from/made.json")?)? }
+    // Today's states leave their own settings in the kept answers; every state starts from the plain ones.
+    let settings = std.json.Value.parse(of.made.answer("settings.get", "{}") ?? "{}")?
+    let folders: Vec<(str, Vec<client.Folder>)> = []
+    for a in accounts() {
+        let told = std.json.Value.parse(of.made.answer("load_mailbox_cache", "{\"accountId\":\"${a.id}\"}") ?? "{}")?
+        folders.push((a.id.clone(), std.json.decode<client.Folders>(told.as_str() ?? "{\"mailboxes\":[]}")?.mailboxes))
+    }
+    of.made.more(std.sys.Fs.read_text("$from/today/answers.json")?)?
+    let .Object { keys, .. } = want else { return }
+    let parts: Vec<checker.Part> = []
+    let calls: Vec<str> = []
+    let sh = checker.open("assets", dark)
+    for i in 0..keys.len() {
+        let key = keys.get(i).clone()
+        if only != "" && !",$only".contains(",$key") && !starts(only, key) { continue }
+        let d = frame.desk(words.Words.load("packages/words/assets", .En, "en-GB")?)
+        d.mac = mac
+        d.c = looks.colors(8, dark)
+        d.look.palette = 8
+        d.take_settings(settings.get("values") ?? .Null)
+        let over = (of.scenes.get(key) ?? .Null).get("settings") ?? .Null
+        if over is .Object { keys: names, .. } { for j in 0..names.len() { d.prefs.insert("mailvault-settings/${names.get(j)}", over.get(names.get(j)) ?? .Null) } }
+        d.premium = !key.ends_with(".free")
+        d.size = ui.Size { w: 1440.0, h: 900.0 }
+        d.now = words.When { at: 1799056800, offset: 0 }
+        d.calm = true; d.connected = true; d.read_only = false
+        d.accounts = accounts()
+        d.screen = .Mail
+        d.place = .Folder { account: "${A}1", mailbox: "INBOX" }
+        for (id, list) in folders { d.folders.insert(id.clone(), list.clone()) }
+        // A piece of a page stands in the whole page.
+        let part = want.get(if key.starts_with("insights.reader") { "insights.map.rest" } else if key.starts_with("notes.reader") { "notes.board.rest" } else { key.clone() }) ?? .Null
+        let whole = key.starts_with("contacts.") || key.starts_with("insights.") || key.starts_with("notes.")
+        let size: (f32, f32) = if whole || page_of(key) != "" { (number(part, "w", 862.0), number(part, "h", 900.0)) } else { (1440.0, 900.0) }
+        // A dialog's part says nothing about the page below it.
+        if node_of(key) == "panel" { size = (1184.0, 900.0) }
+        if size.1 > 900.0 { d.size.h = size.1 }
+        let p = Page { d: move d, s: people.State {}, key: key.clone(), w: size.0, h: size.1 }
+        let cmds = ui.Cmds.new<Say>()
+        let w = ui.Scene.open<Say>(8192, 1440.0, p.d.size.h)
+        w.prefer(.Instant)
+        p.s.hear(.Fresh, mut p.d)
+        carry(mut p, of, mut cmds)
+        p.told.clear()
+        if key == "contacts.email.open" { opened(mut p) }
+        p.d.screen = screen_of(key)
+        if p.d.screen == .Mail { p.s.hear(.Said(.PageShown { page: page_of(key), spot: "" }), mut p.d) } else { p.s.hear(.Said(.PlaceChanged), mut p.d) }
+        carry(mut p, of, mut cmds)
+        for m in move steps(key) { p.s.on(move m, mut p.d); carry(mut p, of, mut cmds) }
+        then(mut p, key)
+        carry(mut p, of, mut cmds)
+        last(mut p, key)
+        carry(mut p, of, mut cmds)
+        let events = (of.scenes.get(key) ?? .Null).get("events") ?? .Null
+        if events.is_array() { for j in 0..events.len() { let e = events.at(j) ?? .Null; if client.Topic.find((e.at(0) ?? .Null).as_str() ?? "") is .Some(topic) { p.s.hear(.Event { topic, payload: (e.at(1) ?? .Null).encode() }, mut p.d) } } }
+        carry(mut p, of, mut cmds)
+        for _ in 0..8u64 {
+            w.now_ns += 400_000_000
+            p.d.over.settle(mut w)
+            p.s.settle(mut w, p.d)
+            w.invalidate()
+            let _ = w.step_host_with(p, mut sh, drawn)
+        }
+        if node(w, key) is .Some(n) { parts.push(checker.read(mut w, sh, dark, key, n)) } else { std.sys.Stdio.eprintln("no ${node_of(key)} in $key") }
+        calls.push("  ${std.json.encode(key)}: [\n${std.text.join(p.told, ",\n")}]")
+        if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
+    }
+    std.sys.write_text("$to/ours.json", checker.lines(parts))?
+    if !dark { std.sys.write_text("$to/ourcalls.json", checker.call_lines(calls))? }
+}
+/// Scopes are no nodes, so what stands right in one is looked up by its way.
+fn node(w: ui.Scene<Say>, key: str) -> Option<u64> {
+    let scope = match page_of(key) { "" => match screen_of(key) { .Contacts => "contacts", .Insights => "insights", _ => "notes" }, "auto-tags" => "tags", "ai-providers" => "ai", "unsubscribe" => "unsub", _ => "cleanup" }
+    let mine = ui.key("root").child("people")
+    if node_of(key) == "focus-lock" { if w.slab.shown.find(mine.child("focus").child("focus-lock")) is .Some(n) { return .Some(n) } }
+    if node_of(key) == "bubble" { for i in 0..4u64 { if w.slab.shown.find(mine.child("codes").child("corner").index(i)) is .Some(n) { return .Some(n) } } }
+    if node_of(key) == "page" { if w.slab.shown.find(ui.key("root").child("at").child("people").child(scope).child("scroll").child("page")) is .Some(n) { return .Some(n) } }
+    for id in w.slab.shown.id { for scope in ["insights-found", "notes"] { if key.contains(".reader.") { if w.slab.shown.find(id.child(scope).child(node_of(key))) is .Some(n) { return .Some(n) } } } }
+    if node_of(key) != "panel" { if w.slab.shown.find(ui.key("root").child("at").child("people").child(scope).child(node_of(key))) is .Some(n) { return .Some(n) } }
+    checker.find(w, node_of(key))
+}
+/// The newest mail of the first account is open, as in today's state.
+fn opened(mut p: Page) {
+    let key = frame.Key { account: "${A}1", mailbox: "INBOX", uid: 201 }
+    let mail = std.json.decode<client.Mail>("{\"uid\":201,\"from\":{\"name\":\"Ana Brandt\",\"address\":\"ana@sizzlemedia.example\"}}") catch { _ => return }
+    p.d.rows = [frame.Row { key: key.clone(), mail }]
+    p.d.mail = .Some(key)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "", (std.sys.Env.arg(2) ?? "") == "dark", std.sys.Env.arg(3) ?? "", std.sys.Env.arg(4) ?? "", std.sys.Env.var("MAC") is .Some(_)) catch { _ => { std.sys.Stdio.eprintln("a file is missing or unreadable"); return 1 } }
+        0
+    }
+}
+
+/// One of the names, by comma, begins this state's: `contacts` is all of contacts.
+fn starts(only: str, key: str) -> bool {
+    for name in only.split(",") { if name != "" && key.starts_with(name) { return true } }
+    false
+}

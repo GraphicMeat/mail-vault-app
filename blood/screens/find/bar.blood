@@ -1,0 +1,354 @@
+/// The open search in the list's column: the field, its tags, the tools, where it looks and how the run goes.
+namespace find
+
+pub fn draw_search(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let room = column_of(d)
+    v.col("search", ui.Box { pad: side(16.0, 16.0, 10.0) }) { mut v =>
+        v.describe_label(d.words.t("search.searchEmails"))
+        draw_field(s, mut v, d)
+        if !s.tags.is_empty() || s.edit is .Some(_) { air(mut v, "a", 8.0); draw_tags_line(s, mut v, d, room - 32.0) }
+        if room >= 650.0 {
+            air(mut v, "b", 10.0)
+            v.row("wide", ui.Box { gap: 24.0 }) { mut v =>
+                v.col("left", ui.Box { w: looks.pt(370.0) }) { mut v => draw_tools(s, mut v, d, 370.0, room) }
+                draw_scope(s, mut v, d, true)
+            }
+        } else {
+            air(mut v, "b", 9.0)
+            draw_tools(s, mut v, d, room - 32.0, room)
+            draw_scope(s, mut v, d, false)
+        }
+        if s.run.id != "" { draw_status(s, mut v, d) }
+    }
+}
+fn air(mut v: ui.View<Msg>, key: str, high: f32) { v.spacer(key, .Fill, looks.pt(high)) }
+
+fn draw_field(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let on = s.places.field_on
+    let rgb = if on { c.accent } else { quiet_of(c) }
+    v.row("top", ui.Box { h: looks.pt(46.0), gap: 12.0, align: .Center }) { mut v =>
+        let clear: Option<ui.Color> = .Some(ui.Color.clear())
+        let box = v.style(ui.Style { radius: 13.0, bg: looks.paint(c.hover), hover_bg: looks.paint(c.hover), border_w: 1.6, border: if on { looks.paint(c.accent) } else { clear }, hover_border: if on { looks.paint(c.accent) } else { clear } })
+        v.row("find-bar", ui.Box { h: looks.pt(46.0), align: .Center, style: box, pad: side(1.0, 1.0) }) { mut v =>
+            icon_tap(mut v, "go", w.t("search.search"), looks.ICON_SEARCH, 18.0, rgb, 40.0, 44.0, .None, 12.0, .RunNow)
+            v.row("find-search", ui.Box { h: looks.pt(40.0) }) { mut v =>
+                let e = Entry { bg: c.hover, ink: rgb, hint: hint_of(c), ring: c.accent, size: 17.0 }
+                bare(mut v, "it", w.t("search.searchEmails"), w.t("mobile.search.placeholder"), s.draft, e, ui.Style { focus_for: ui.key("find.no-ring") }, .Fill, 40.0, |move t| .Typed(t))
+                if s.menu_open() { v.describe(ui.EXPANDED, s.draft) }
+                v.on_key(.Enter, ui.Mods {}, .Enter)
+                v.on_key(.Escape, ui.Mods {}, .Escape)
+                v.on_key(.Up, ui.Mods {}, .Arrow(-1))
+                v.on_key(.Down, ui.Mods {}, .Arrow(1))
+                if s.chip_at is .Some(_) { v.on_key(.Right, ui.Mods {}, .Walk(1)); v.on_key(.Delete, ui.Mods {}, .Backspace) }
+                if !s.tags.is_empty() && (s.draft == "" || s.chip_at is .Some(_)) { v.on_key(.Left, ui.Mods {}, .Walk(-1)); v.on_key(.Backspace, ui.Mods {}, .Backspace) }
+            }
+            if s.draft != "" || !s.tags.is_empty() || s.run.id != "" { icon_tap(mut v, "clear", w.t("search.clearSearch"), looks.ICON_X, 18.0, quiet_of(c), 40.0, 44.0, .Some(c.line), 8.0, .Clear) }
+            icon_tap(mut v, "help", w.t("search.operators.title"), looks.ICON_HELP_CIRCLE, 18.0, quiet_of(c), 40.0, 44.0, .Some(c.line), 8.0, .Show(.Help))
+        }
+        tap(mut v, "cancel", w.t("common.cancel"), Look { h: looks.pt(44.0) }, .Cancel) { mut v => line(mut v, "t", w.t("common.cancel"), c.accent, 16.0, 24.0, looks.MEDIUM) }
+    }
+}
+
+// ---- The tags ----
+
+/// A tag that names someone is covered in private mode.
+pub fn covered(d: frame.Desk, tag: str) -> str {
+    if !d.private_mode { return tag.clone() }
+    let (key, value) = parse_tag(tag)
+    if key == "from" || key == "to" { return "$key:${d.veil(.Name, value)}" }
+    d.veil(.Text, tag)
+}
+const CHIP_PAD: f32 = 47.0
+/// How many chips of these widths stand on one line `room` wide; the button for the others takes its place from them.
+pub fn fitting(widths: [f32], room: f32) -> u64 {
+    let (at, n): (f32, u64) = (0.0, 0)
+    let all: f32 = 0.0
+    for i in 0..widths.len() { all += widths[i] + (if i > 0 { 6.0 } else { 0.0 }) }
+    let most = if all <= room { room } else { room - 46.0 }
+    for w in widths { let end = at + w; if n > 0 && end > most { break }; n += 1; at = end + 6.0 }
+    n
+}
+fn draw_tags_line(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let c = d.c
+    let left = room
+    if s.edit is .Some(e) { left -= edit_wide(mut v, e) + 6.0 }
+    let (texts, widths): (Vec<str>, Vec<f32>) = ([], [])
+    for t in s.tags { let text = covered(d, t); widths.push((wide(mut v, text, 14.0, looks.REGULAR) + CHIP_PAD).min(left)); texts.push(text) }
+    let n = fitting(widths.view_of(), left)
+    // The one the arrow keys are on is always in sight.
+    let from = if s.chip_at is .Some(i) && i >= n && n > 0 { i + 1 - n } else { 0 }
+    v.row("tags", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        for i in from..std.num.min(from + n, texts.len()) {
+            if s.edit is .Some(e) && !e.fresh && e.at == i { continue }
+            let on = s.chip_at == .Some(i)
+            v.row_at("chip", i, ui.Box { w: looks.pt(widths[i]) }) { mut v =>
+                tap(mut v, "edit", d.words.tv("search.tags.edit", [("tag", .Text(texts[i].clone()))]), Look { bg: .Some(c.tint), edge: if on { .Some(c.accent) } else { .None }, over_edge: .Some(c.accent), corner: 10.0, w: .Fill, h: looks.pt(32.0), gap: 4.0, pad: side(10.0, 3.0) }, .EditChip(i)) { mut v =>
+                    line(mut v, "t", texts[i], c.ink, 14.0, 21.0, looks.REGULAR, .Fill)
+                    icon_tap(mut v, "remove", d.words.tv("search.tags.remove", [("tag", .Text(texts[i].clone()))]), looks.ICON_X, 12.0, quiet_of(c), 28.0, 28.0, .Some(c.list), 8.0, .RemoveTag(i))
+                }
+            }
+        }
+        if n < texts.len() { more_button(mut v, d, d.words.t("search.phrases"), .Show(.Words)) }
+        if s.edit is .Some(e) { draw_edit(mut v, d, e) }
+    }
+}
+fn more_button(mut v: ui.View<Msg>, d: frame.Desk, name: str, move msg: Msg) { icon_face(mut v, "more", name, looks.ICON_MORE_HORIZONTAL, 18.0, d.c.ink, Look { bg: .Some(d.c.tint), corner: 10.0, w: looks.pt(40.0), h: looks.pt(34.0), justify: .Center }, move msg) }
+fn edit_wide(mut v: ui.View<Msg>, e: Edit) -> f32 { let n = std.num.max(e.text.len() + 1, 4); 20.0 + (if e.key == "" { 0.0 } else { wide(mut v, key_prefix(e.key), 14.0, looks.REGULAR) + 4.0 }) + std.num.max(wide(mut v, e.text, 14.0, looks.REGULAR) + 12.0, n.to_f32().min(20.0) * 8.0) }
+fn draw_edit(mut v: ui.View<Msg>, d: frame.Desk, e: Edit) {
+    let c = d.c
+    let w = edit_wide(mut v, e)
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.accent), radius: looks.CORNER })
+    v.row("editing", ui.Box { w: looks.pt(w), h: looks.pt(32.0), gap: 4.0, align: .Center, style, pad: side(9.0, 9.0) }) { mut v =>
+        if e.key != "" { line(mut v, "key", key_prefix(e.key), c.muted, 14.0, 20.0) }
+        v.row("find-edit", ui.Box { h: looks.pt(24.0) }) { mut v =>
+            bare(mut v, "it", d.words.t("search.tags.editing"), "", e.text, Entry { bg: c.surface, ink: c.ink, hint: c.muted, ring: c.accent }, ui.Style { focus_for: ui.key("find.no-ring") }, .Fill, 24.0, |move t| .EditText(t))
+            v.on_key(.Enter, ui.Mods {}, .EditDone)
+            v.on_key(.Escape, ui.Mods {}, .EditCancel)
+            v.on_input_masked(ui.InputMask.of(.Blur)) { move _e => .Send(.EditDone) }
+        }
+    }
+}
+
+// ---- The tools ----
+
+fn draw_tools(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32, column: f32) {
+    let w = d.words
+    let save = s.saving.open && s.can_save(d)
+    let shares: [f32; 4] = [1.0, 0.86, 1.03, if save { 0.0 } else { 1.2 }]
+    if save { shares = [1.0, 1.0, 1.0, 0.0] }
+    let sum = shares[0] + shares[1] + shares[2] + shares[3]
+    let each = (room - (if save { 10.0 } else { 15.0 })) / sum
+    v.row("tools", ui.Box { gap: 5.0 }) { mut v =>
+        tool(mut v, d, "filters", looks.ICON_SLIDERS_HORIZONTAL, w.t("search.toolsFilters"), w.t("search.searchFilters"), each * shares[0], column, s.panel is .Filters || s.filters.count() > 0, true, .Show(.Filters))
+        tool(mut v, d, "tags", looks.ICON_TAG, w.t("views.filter.tags"), w.t("views.filter.tags"), each * shares[1], column, false, true, .Show(.Tags))
+        tool(mut v, d, "recent", looks.ICON_HISTORY, w.t("desk.recent"), w.t("desk.recent"), each * shares[2], column, false, true, .Show(.Recent))
+        if !save { tool(mut v, d, "save", looks.ICON_BOOKMARK, w.t("views.saveSearchShort"), w.t("views.saveSearch"), each * shares[3], column, false, s.can_save(d), .SaveOpen) }
+    }
+    let active = s.active(d)
+    if !active.is_empty() { air(mut v, "over-active", 8.0); draw_active(mut v, d, active, room) }
+    if save { air(mut v, "over-save", 8.0); draw_saving(s, mut v, d, room) }
+}
+fn tool(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, label: str, name: str, w: f32, column: f32, on: bool, live: bool, move msg: Msg) {
+    let c = d.c
+    let small = column <= 365.0
+    let tall = column <= 318.0
+    let size: f32 = if tall { 12.0 } else if small { 13.0 } else { 14.0 }
+    let ground = faded(live, if on { c.tint } else { c.surface }, c.list, 58)
+    let lit = if live { c.tint } else { ground }
+    let look = Look { bg: .Some(ground), over: .Some(lit), edge: .Some(faded(live, if on { c.accent } else { c.line }, c.list, 58)), over_edge: .Some(if live { c.accent } else { faded(live, c.line, c.list, 58) }), corner: 10.0, w: looks.pt(w), h: looks.pt(if tall { 42.0 } else { 42.0 }), gap: if small { 3.0 } else { 5.0 }, justify: .Center }
+    let (ink, mark) = (faded(live, c.ink, c.list, 58), faded(live, c.accent, c.list, 58))
+    tap_if(mut v, key, name, look, live, move msg) { mut v =>
+        if tall {
+            v.col("both", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v => looks.icon(mut v, "i", icon, 16.0, mark); line(mut v, "t", label, ink, size, size * 1.2, looks.SEMIBOLD) }
+        } else { looks.icon(mut v, "i", icon, 16.0, mark); line(mut v, "t", label, ink, size, size * 1.2, looks.SEMIBOLD) }
+    }
+}
+fn draw_active(mut v: ui.View<Msg>, d: frame.Desk, of: Vec<Active>, room: f32) {
+    let c = d.c
+    let widths: Vec<f32> = []
+    for i in 0..of.len() { widths.push((wide(mut v, of[i].label, 16.0, looks.REGULAR) + 44.0).min(room)) }
+    let n = fitting(widths.view_of(), room)
+    v.row("active", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        for i in 0..n {
+            tap(mut v, "f$i", d.words.tv("desk.clearLabel", [("label", .Text(of[i].label.clone()))]), Look { bg: .Some(c.tint), over_edge: .Some(c.accent), corner: 10.0, w: looks.pt(widths[i]), h: looks.pt(34.0), gap: 10.0, pad: side(9.0, 9.0) }, .DropActive(i)) { mut v =>
+                line(mut v, "t", of[i].label, c.ink, 16.0, 24.0, looks.REGULAR, .Fill)
+                looks.icon(mut v, "x", looks.ICON_X, 14.0, quiet_of(c))
+            }
+        }
+        if n < of.len() { v.spacer("gap", .Fill, .Fill); more_button(mut v, d, d.words.t("search.toolsFilters"), .Show(.Active)) }
+    }
+}
+fn draw_saving(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let c = d.c
+    let w = d.words
+    let def = s.def_now(d)
+    let cancel = w.t("common.cancel")
+    if !def.cannot.is_empty() {
+        v.row("save-form", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            v.col("why", ui.Box { w: .Fill }) { mut v => controls.text_block(mut v, "t", cannot_words(d, def.cannot), c.ink, 14.0, 21.0, looks.REGULAR) }
+            v.describe_live_polite()
+            word_tap(mut v, "cancel", cancel, c.ink, true, .SaveClose)
+        }
+        return
+    }
+    let live = std.text.trim(s.saving.name) != "" && !s.saving.busy
+    let save = w.t("common.save")
+    let left = room - wide(mut v, cancel, 14.0, looks.SEMIBOLD) - wide(mut v, save, 14.0, looks.SEMIBOLD) - 40.0
+    v.row("save-form", ui.Box { h: looks.pt(40.0), gap: 6.0, align: .Center }) { mut v =>
+        entry(mut v, "find-save", w.t("views.saveSearch"), w.t("views.saveSearch"), s.saving.name, Entry { w: left, size: 16.0, pad: 10.0, bg: c.surface, edge: .Some(c.line), ink: c.ink, hint: hint_of(c), ring: c.ring }, |move t| .SaveName(t)) { mut v =>
+            v.on_key(.Enter, ui.Mods {}, .Save)
+            v.on_key(.Escape, ui.Mods {}, .SaveClose)
+        }
+        word_tap(mut v, "cancel", cancel, c.ink, true, .SaveClose)
+        word_tap(mut v, "save", save, if live { c.accent } else { quiet_of(c) }, live, .Save)
+    }
+    if s.saving.refused { small(mut v, "refused", w.tv("views.limitReached", [("max", .Count(MAX_FREE_VIEWS.to_i64()))]), c.ink) }
+    if s.saving.error != "" { small(mut v, "failed", w.t(s.saving.error), c.danger) }
+}
+fn small(mut v: ui.View<Msg>, key: str, text: str, rgb: u32) { controls.text_block(mut v, key, text, rgb, 14.0, 21.0, looks.REGULAR); v.describe_live_polite() }
+fn word_tap(mut v: ui.View<Msg>, key: str, label: str, rgb: u32, live: bool, move msg: Msg) { tap_if(mut v, key, label, Look { h: looks.pt(40.0), pad: side(7.0, 7.0) }, live, move msg) { mut v => line(mut v, "t", label, rgb, 14.0, 21.0, looks.SEMIBOLD) } }
+
+// ---- Where it looks, and how it goes ----
+
+/// The folder of this search as the person knows it, and whether what lies under it counts.
+fn State.scope_named(s: State, d: frame.Desk) -> (str, bool) {
+    let q = s.query()
+    let applied = if q.folder != "" { q.folder.clone() } else { s.filters.folder.clone() }
+    let bare = bare_folder(applied)
+    let name = if bare == "all" { d.words.t("search.allFolders") } else if bare == "current" { let n = here_named(d, s.base); if n == "INBOX" { d.words.t("sidebar.inbox") } else { n } } else { folder_name(d, bare) }
+    (name, with_branch(applied))
+}
+/// The whole line under the tools: folder, accounts, and the place if it is only one.
+pub fn State.scope_line(s: State, d: frame.Desk) -> (str, str) {
+    let (name, branch) = s.scope_named(d)
+    let at = where_of(s.base, first_account(d))
+    let first = if branch { std.text.trim(d.words.tv("search.inFolderAndSubfolders", [("folder", .Text(name))])).clone() } else { name }
+    let rest: Vec<str> = []
+    if at.unified { rest.push(if at.group != "" { d.veil(.Name, at.group) } else { d.words.t("mobile.search.allAccounts") }) }
+    if s.filters.location != "all" { rest.push(d.words.t(if s.filters.location == "server" { "search.location.server" } else { "search.location.vault" })) }
+    let more = ""
+    for r in rest { more = "$more · $r" }
+    (first, std.text.trim(more).clone())
+}
+fn draw_scope(s: State, mut v: ui.View<Msg>, d: frame.Desk, at_end: bool) {
+    let c = d.c
+    let (folder, rest) = s.scope_line(d)
+    let rgb = quiet_of(c)
+    v.row("scope", ui.Box { h: looks.pt(42.0), gap: if at_end { 16.0 } else { 10.0 }, align: .Center, justify: if at_end { .End } else { .SpaceBetween } }) { mut v =>
+        tap(mut v, "where", trimmed("$folder $rest"), Look { h: looks.pt(42.0), gap: 4.0 }, .Show(.Filters)) { mut v =>
+            v.row("words", ui.Box { w: .Hug }) { mut v =>
+                line(mut v, "folder", folder, rgb, 14.0, 21.0)
+                if rest != "" { line(mut v, "rest", " $rest", rgb, 14.0, 21.0) }
+            }
+            looks.icon(mut v, "i", looks.ICON_CHEVRON_DOWN, 14.0, rgb)
+        }
+        if s.run.id != "" && !s.first_look() {
+            let text = s.count_line(d)
+            tap(mut v, "count", text, Look { h: looks.pt(42.0), gap: 4.0 }, .Details) { mut v =>
+                line(mut v, "t", text, c.accent, 14.0, 21.0)
+                looks.icon(mut v, "i", if s.details { looks.ICON_CHEVRON_UP } else { looks.ICON_CHEVRON_DOWN }, 14.0, c.accent)
+            }
+            v.describe(if s.details { ui.EXPANDED } else { 0 }, "")
+        }
+    }
+}
+fn trimmed(text: str) -> str { std.text.trim(text).clone() }
+/// Until the vault has answered there is no count to show.
+pub fn State.first_look(s: State) -> bool { s.run.busy && s.run.local_ms is .None }
+pub fn State.count_line(s: State, d: frame.Desk) -> str {
+    let (shown, all) = (d.rows.len(), s.found_rows(d))
+    if shown < all { d.words.tv("search.showingResults", [("shown", .Text(d.words.count(shown.to_i64()))), ("count", .Count(all.to_i64()))]) } else { d.words.tv("search.matchCount", [("count", .Count(shown.to_i64()))]) }
+}
+fn State.found_rows(s: State, d: frame.Desk) -> u64 { let _ = s; d.rows.len() }
+
+fn tiny(mut v: ui.View<Msg>, key: str, text: str, rgb: u32) { controls.text_block(mut v, key, text, rgb, 12.0, 16.0, looks.REGULAR) }
+/// True when there is a line to show under the scope.
+fn State.says_more(s: State) -> bool { s.first_look() || s.details || s.server_pending() || s.run.fallback != "" || (s.run.error != "" && !s.run.busy) || !s.run.close.is_null() || s.run.capped() || s.run.building() }
+fn State.server_pending(s: State) -> bool { s.run.busy && s.run.local_ms is .Some(_) && s.filters.location != "local" && s.run.server_ms is .None }
+fn draw_status(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    if !s.says_more() { return }
+    let c = d.c
+    let w = d.words
+    let r = s.run
+    let soft = quiet_of(c)
+    v.col("status", ui.Box { pad: side(0.0, 0.0, 0.0, 6.0), gap: 2.0 }) { mut v =>
+        if s.first_look() {
+            v.row("running", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                controls.spinner(mut v, "spin", w.t("search.searchingLocalCacheArchivedEmails"), 12.0, soft, d.calm)
+                line(mut v, "t", if r.has_progress { w.tv("search.searchingServerFolder", [("searchProgress", .Count(r.done.to_i64())), ("searchProgress2", .Count(r.total.to_i64()))]) } else { w.t("search.searchingLocalCacheArchivedEmails") }, soft, 12.0, 16.0, looks.REGULAR, .Fill)
+            }
+            v.describe_live_polite()
+        } else {
+            if s.details { v.row("summary", ui.Box { h: looks.pt(16.0) }) { mut v => for (i, (text, strong)) in parts_of(s.summary(d)) { line(mut v, "s$i", text, if strong { c.ink } else { soft }, 12.0, 16.0, if strong { looks.MEDIUM } else { looks.REGULAR }) } } }
+            if !r.close.is_null() && !d.rows.is_empty() { tiny(mut v, "close", w.tv("search.closeMatch", [("query", .Text(d.veil(.Text, str_of(at_key(r.close, "label")))))]), c.ink); v.describe_live_polite() }
+            let lanes = s.lanes(d)
+            if (s.details || s.server_pending()) && (!lanes.is_empty() || s.server_pending()) {
+                v.row("lanes", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+                    for i in 0..lanes.len() {
+                        let (local, text) = lanes[i]
+                        lane(mut v, d, "l$i", local) { mut v => line(mut v, "n", text, soft, 12.0, 16.0, looks.REGULAR_TAB) }
+                    }
+                    if s.server_pending() { lane(mut v, d, "pending", false) { mut v => controls.spinner(mut v, "spin", w.t("search.location.server"), 11.0, soft, d.calm) } }
+                }
+            }
+            if r.capped() { tiny(mut v, "capped", w.tv("search.indexShowingNewest", [("shown", .Text("${count_in(r.coverage, "shown")}")), ("matched", .Text("${count_in(r.coverage, "matched")}"))]), soft) }
+            if r.building() { tiny(mut v, "building", w.tv("search.indexBuilding", [("percent", .Text("${r.built()}"))]), soft) }
+        }
+        if r.fallback != "" {
+            v.col("fallback", ui.Box { pad: side(0.0, 0.0, 4.0), gap: 4.0 }) { mut v =>
+                tiny(mut v, "why", w.t("search.fallback.${r.fallback}"), soft)
+                v.row("ways", ui.Box { gap: 8.0 }) { mut v =>
+                    under_tap(mut v, "index", w.t("search.fallback.openSettings"), soft, .OpenIndex)
+                    if !d.premium && concurrency(d) == 1 { under_tap(mut v, "upgrade", w.t("search.fallback.upgrade"), soft, .Billing) }
+                }
+            }
+        }
+        if r.error != "" && !r.busy {
+            v.row("error", ui.Box { gap: 6.0, pad: side(0.0, 0.0, 4.0) }) { mut v =>
+                looks.icon(mut v, "i", looks.ICON_ALERT_TRIANGLE, 16.0, c.warning)
+                v.col("t", ui.Box { w: .Fill }) { mut v => tiny(mut v, "t", w.tv(r.error, [("folders", .Text(""))]), c.ink) }
+                v.describe_live_polite()
+                under_tap(mut v, "again", w.t("common.retry"), c.ink, .Retry)
+            }
+        }
+    }
+}
+/// A word with a line under it.
+fn under_tap(mut v: ui.View<Msg>, key: str, label: str, rgb: u32, move msg: Msg) {
+    let style = v.style(ui.Style { bg: looks.paint(rgb) })
+    v.col(key, ui.Box { w: .Hug }) { mut v => line(mut v, "t", label, rgb, 12.0, 15.0); v.rect("under", ui.Box { w: .Fill, h: looks.pt(1.0), style }) }
+    v.on_click(move msg)
+    v.describe_label(label)
+}
+fn lane(mut v: ui.View<Msg>, d: frame.Desk, key: str, local: bool, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+        looks.icon(mut v, "i", if local { looks.ICON_HARD_DRIVE } else { looks.ICON_CLOUD }, 11.0, quiet_of(d.c))
+        line(mut v, "name", d.words.t(if local { "search.location.vault" } else { "search.location.server" }), d.c.ink, 12.0, 16.0)
+        body(mut v)
+    }
+}
+/// "Found 14 results in all folders from 8,922 emails"
+pub fn State.summary(s: State, d: frame.Desk) -> str {
+    let w = d.words
+    let n = s.found_rows(d)
+    let (name, branch) = s.scope_named(d)
+    let found = if d.rows.len() < n { s.count_line(d) } else if n == 1 { w.t("search.foundOneResult") } else { w.tv("search.foundResults", [("count", .Count(n.to_i64()))]) }
+    let at = where_of(s.base, first_account(d))
+    let q = s.query()
+    let whole = bare_folder(if q.folder != "" { q.folder } else { s.filters.folder }) == "all"
+    let place = if branch { w.tv("search.inFolderAndSubfolders", [("folder", .Text(name))]) } else if whole { w.t("search.inAllFolders") } else { w.tv(if at.unified { "search.inUnifiedFolder" } else { "search.inFolder" }, [("folder", .Text(name))]) }
+    let total = count_in(s.run.coverage, "total")
+    let of = if s.run.local_n is .None && (at_key(s.run.coverage, "complete").as_bool() ?? false) && total > 0 { w.tv("search.fromTotal", [("total", .Text(w.count(total.to_i64())))]) } else { "" }
+    "$found<0></0>$place$of"
+}
+/// Words in parts, each with whether the marks for bold stand around it.
+fn parts_of(text: str) -> Vec<(u64, (str, bool))> {
+    let out: Vec<(u64, (str, bool))> = []
+    let strong = false
+    for piece in std.text.split(std.text.replace(text, "</0>", "<0>"), "<0>") { if piece != "" { out.push((out.len(), (piece.clone(), strong))) }; strong = !strong }
+    out
+}
+fn State.shows(s: State, key: frame.Key) -> bool { let q = s.query(); q.tags.is_empty() && q.fields.is_empty() || (s.passes.get(key_text(key)) ?? false) }
+/// What each place was asked: true for the vault, and "12/8,922 · 294 ms".
+pub fn State.lanes(s: State, d: frame.Desk) -> Vec<(bool, str)> {
+    let (local, server): (u64, u64) = (0, 0)
+    for i in s.pool.order(here_of(s.base)) { if s.shows(s.pool.hits[i].key) { if s.pool.hits[i].rank == 3 { local += 1 } else { server += 1 } } }
+    let out: Vec<(bool, str)> = []
+    for (is_local, n, total, ms) in [(true, local, s.run.local_n, s.run.local_ms), (false, server, s.run.server_n, s.run.server_ms)] {
+        let parts: Vec<str> = []
+        if n > 0 { parts.push(if total is .Some(t) { "${d.words.count(n.to_i64())}/${d.words.count(t.to_i64())}" } else { d.words.count(n.to_i64()) }) }
+        if ms is .Some(t) { parts.push(took(d.words, t)) }
+        if !parts.is_empty() { out.push((is_local, join(parts, " · "))) }
+    }
+    out
+}
+/// "294 ms" under a second, "8.52 s" from one up.
+pub fn took(w: words.Words, ms: u64) -> str {
+    if ms < 1000 { return w.tv("search.durationMs", [("ms", .Text("$ms"))]) }
+    let part = (ms % 1000 + 5) / 10
+    let (whole, cents) = if part == 100 { (ms / 1000 + 1, 0u64) } else { (ms / 1000, part) }
+    w.tv("search.durationSeconds", [("s", .Text("$whole.${if cents < 10 { "0" } else { "" }}$cents"))])
+}

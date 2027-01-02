@@ -59,6 +59,7 @@ export function demoSettings() {
 
 export const demoBackend = createDemoBackend({
   spam: new URLSearchParams(globalThis.location?.search).get('spam') === '1',
+  blood: new URLSearchParams(globalThis.location?.search).get('blood') === '1',
   initialSettings: demoSettings(),
   interactiveLessons: new URLSearchParams(globalThis.location?.search).get('layout') === 'phone',
 });

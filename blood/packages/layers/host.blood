@@ -1,0 +1,493 @@
+/// The host: draws all layers over the window, in the order of `looks.LAYERS`.
+namespace layers
+
+/// What the program draws itself. The first three are whole layers; draw nothing where there is nothing.
+@derive(Eq, Show)
+pub enum Part {
+    Hud, Settings, Fatal
+    /// Inside a `Pop.Panel`, a dialog with `body`, a toast of kind `Own`, by their keys.
+    Panel(str), Dialog(str), Toast(str)
+}
+
+const DOWN: ui.InputMask = ui.InputMask.of(.Down)
+/// A panel's first frame only finds out its size. Blood gives the focus to nothing that is wholly clear.
+const UNSEEN: f32 = 0.004
+const WHOLE: ui.Box = ui.Box { w: .Fill, h: .Fill }
+
+/// Draws what is open. Call it last in the stack that is the whole window, and call that one "root"; `send` wraps an
+/// `Act` into the program's message.
+pub fn host<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, o: Over, send: |move Act| -> M, part: |mut ui.View<M>, Part| -> ()) {
+    // The tooltip goes with the pointer: a frame for each control it comes to.
+    if o.tips.len() > 0 { let _ = v.hovered() }
+    for layer in looks.LAYERS {
+        match layer {
+            .Hud => part(mut v, .Hud)
+            .Popover => if !o.in_dialog() { for p in o.pops { if !(p.kind is .Combo) { pop(mut v, c, o, p, send, part) } } }
+            .Settings => part(mut v, .Settings)
+            .Toast => {
+                for top in [false, true] { toasts(mut v, c, o, top, send, part) }
+                // The list of folders opens over the selection's bar, which is a toast, and over what stands above that.
+                if !o.in_dialog() { for p in o.pops { if p.kind is .Combo { pop(mut v, c, o, p, send, part) } } }
+            }
+            .Dialog => for i in 0..o.boxes.len() { if !(o.boxes[i].dialog.shape is .Alert) { dialog(mut v, c, o, i, send, part) } }
+            .DialogPopover => if o.in_dialog() { for p in o.pops { pop(mut v, c, o, p, send, part) } }
+            .Alert => if o.alert() is .Some(i) { dialog(mut v, c, o, i, send, part) }
+            .Tooltip => for t in o.tips { if t.shown { tooltip(mut v, c, t) } }
+            .Fatal => part(mut v, .Fatal)
+        }
+    }
+    if o.tips.len() > 0 && o.pops.len() == 0 && o.boxes.len() == 0 { v.key(.Escape, ui.Mods {}, send(.Leave { ns: 0 })) }
+}
+
+/// Gives what was drawn just before it a tooltip; `id` is its id. `o` is the program's `Over`. In a control it goes
+/// into `more`: `controls.icon_button_with(..) { mut v, id => layers.tip(mut v, over, id, text, send) }`.
+pub fn tip<M>(mut v: ui.View<M>, o: Over, id: ui.Id, text: str, send: |move Act| -> M) {
+    let here = false
+    for t in o.tips { if t.id == id && !t.leaving { here = true } }
+    v.on_input_masked(ui.InputMask.of(.Move).with(.Leave).with(.Focus).with(.Blur)) { move e =>
+        match e.kind {
+            .Move => if here || o.hushed == id { .Pass } else { .Send(send(.TipAt { id, text: text.clone(), by_keys: false })) }
+            .Focus => if here { .Pass } else { .Send(send(.TipAt { id, text: text.clone(), by_keys: true })) }
+            .Leave | .Blur => if here || o.hushed == id { .Send(send(.TipOut { id })) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// Makes what was drawn just before it answer a right click: `send` gets where the pointer is, for `At.Point`.
+pub fn context<M>(mut v: ui.View<M>, send: |f32, f32| -> M) {
+    v.on_input_masked(DOWN) { move e =>
+        if e.kind is .Down { button: .Right, .. } { .Send(send(e.rect.x + e.x, e.rect.y + e.y)) } else { .Pass }
+    }
+}
+
+priv fn cover<M>(mut v: ui.View<M>, blocks: bool) -> ui.Box {
+    ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: blocks }), ..WHOLE }
+}
+/// A box over the whole window that puts what is in it at `p`.
+priv fn spot<M>(mut v: ui.View<M>, p: Place) -> ui.Box {
+    let pad = if p.above { ui.Insets { left: p.x, top: 0.0, right: 0.0, bottom: v.height() - p.y } } else { ui.Insets { left: p.x, top: p.y, right: 0.0, bottom: 0.0 } }
+    ui.Box { justify: if p.above { .End } else { .Start }, style: v.style(ui.Style { pad }), ..WHOLE }
+}
+priv fn card<M>(mut v: ui.View<M>, bg: u32, edge: u32, corner: f32, pad: ui.Insets, shown: bool = true) -> ui.StyleId {
+    v.style(ui.Style { bg: looks.paint(bg), hover_bg: looks.paint(bg), border_w: 1.0, border: looks.paint(edge), radius: corner, pad, clip_children: true, opacity: if shown { 1.0 } else { UNSEEN } })
+}
+
+// ---- Menus and lists ----
+
+priv fn pop<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, o: Over, p: Open, send: |move Act| -> M, part: |mut ui.View<M>, Part| -> ()) {
+    let all = cover(mut v, true)
+    v.stack("layers.pop", all) { mut v =>
+        v.rect("beside", WHOLE)
+        pressed_beside(mut v, o, p.rects, send)
+        for (key, step) in [(ui.KeyIn.Up, Step.Up), (.Down, .Down), (.Home, .First), (.End, .Last), (.Right, .In), (.Left, .Out), (.Enter, .Choose), (.Space, .Choose)] {
+            let wanted = match p.kind { .Menu => true, .Select => !(step is .In | .Out), .Combo => step is .Up | .Down | .Choose && !(key is .Space), _ => false }
+            if wanted { v.key(key, ui.Mods {}, send(.Step(step))) }
+        }
+        v.key(.Escape, ui.Mods {}, send(.Leave { ns: 0 }))
+        // The rows are one stop: Tab stays in a menu, as today.
+        if p.kind is .Menu | .Select { v.key(.Tab, ui.Mods {}, send(.Nothing)) }
+        if p.kind is .Combo { v.key(.Tab, ui.Mods {}, send(.Leave { ns: 0 })) }
+        if p.kind is .Combo { filter(mut v, c, p, send) }
+        for level in 0..p.path.len() + 1 {
+            // Just opened it has no place yet: `settle` gives it one before the next draw.
+            let place = if level < p.places.len() { p.places[level] } else { Place { max_h: v.height() } }
+            let at = spot(mut v, place)
+            v.col(p.level_key(level), at) { mut v =>
+                let ready = level < p.places.len() && (p.sized || level < p.path.len())
+                match p.kind {
+                    .Menu => menu(mut v, c, p, level, place, ready, send)
+                    .Select | .Combo => list(mut v, c, p, place, ready, send)
+                    _ => {
+                        let style = card(mut v, c.surface, c.strong, looks.CORNER_CARD, ui.Insets.all(0.0), ready)
+                        v.col("panel", ui.Box { w: looks.pt(p.w), max_h: place.max_h, style }) { mut v =>
+                            let pad = v.style(ui.Style { pad: ui.Insets.all(p.pad) })
+                            v.scroll("all", ui.Box { max_h: place.max_h, gap: 8.0, style: pad }) { mut v =>
+                                if p.kind is .Panel { part(mut v, .Panel(p.key.clone())) } else {
+                                    controls.text_line(mut v, "title", p.title, c.ink, 13.0, 20.15, looks.SEMIBOLD, .Fill)
+                                    v.describe_heading()
+                                    controls.text_block(mut v, "text", p.text, c.ink, 13.0, 20.15, looks.REGULAR)
+                                }
+                            }
+                        }
+                        v.describe_dialog()
+                        v.describe_label(p.name)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A press that began beside a layer asks it to go when it is let go, as today; one that began on `panels` stays there.
+/// Blood makes everything that hears the pointer a stop for Tab too, so this ground hands the focus on.
+priv fn pressed_beside<M>(mut v: ui.View<M>, o: Over, panels: [ui.Rect], send: |move Act| -> M) {
+    v.on_input_masked(DOWN.with(.Up).with(.Focus)) { move e =>
+        match e.kind {
+            .Down { .. } => {
+                let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+                for p in panels { if x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h { return .Take } }
+                .Send(send(.Arm))
+            }
+            .Up { .. } => if o.armed { .Send(send(.Leave { ns: e.time_ns })) } else { .Take }
+            .Focus => if o.armed { .Pass } else { .Send(send(.Ground)) }
+            _ => .Pass
+        }
+    }
+}
+
+/// The ground of a row: lit when it is marked. Blood paints what has the focus as if it were pressed.
+priv fn ground<M>(mut v: ui.View<M>, c: looks.Colors, corner: f32, pad: ui.Insets, marked: bool, faint: bool, ring: bool = false) -> ui.StyleId {
+    let lit = looks.paint(c.hover)
+    let bare = looks.paint(0, 0.0)
+    v.style(ui.Style {
+        bg: if marked { lit } else { bare }, hover_bg: if faint { bare } else { lit }, pressed_bg: if marked { lit } else { bare }
+        border_w: if ring { 2.0 } else { 0.0 }, border: looks.paint(c.accent)
+        radius: corner, pad, focus_for: base("layers.no-ring")
+    })
+}
+/// What a row does: a click picks it, the pointer marks it, letters look for another.
+priv fn answers<M>(mut v: ui.View<M>, level: u64, at: u64, marked: bool, off: bool, send: |move Act| -> M) {
+    if !off { v.on_click(send(.Pick { level, at })) }
+    v.on_input_masked(ui.InputMask.of(.Move).with(.Text)) { move e =>
+        match e.kind {
+            .Move => if marked || off { .Pass } else { .Send(send(.Point { level, at })) }
+            .Text { text } => .Send(send(.Letter { text: text.clone(), ns: e.time_ns }))
+            _ => .Pass
+        }
+    }
+}
+
+priv fn wide(size: f32, face: u8) -> ui.Font { ui.Font { face, explicit_face: true, size_pt: size } }
+
+priv fn menu<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, p: Open, level: u64, place: Place, ready: bool, send: |move Act| -> M) {
+    let items = p.level(level)
+    let w = 158.0f32
+    for it in items {
+        let own = 24.0 + v.measure_text(it.label, wide(14.0, looks.REGULAR))
+        if it.icon != "" { own += 22.0 }
+        if it.hint != "" { own += 24.0 + v.measure_text(it.hint, wide(12.0, looks.REGULAR)) }
+        if it.ticked || it.sub.len() > 0 { own += 30.0 }
+        w = w.max(own.ceil())
+    }
+    let (rows, _, _) = p.heights(level)
+    let marked: Option<u64> = if level < p.path.len() { .Some(p.path[level]) } else { p.cur }
+    let style = card(mut v, c.bg, c.line, looks.CORNER, ui.Insets { left: 1.0, right: 1.0, top: MENU_PAD, bottom: MENU_PAD }, ready)
+    v.col("panel", ui.Box { w: looks.pt(w + 2.0), h: looks.pt((rows + 2.0 * MENU_PAD).min(place.max_h)), style }) { mut v =>
+        v.scroll("rows", WHOLE) { mut v =>
+            for i in 0..items.len() {
+                let it = items[i]
+                if i > 0 && it.line {
+                    let gap = v.style(ui.Style { pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 4.0 } })
+                    v.col("line$i", ui.Box { h: looks.pt(MENU_LINE), style: gap }) { mut v =>
+                        let line = v.style(ui.Style { bg: looks.paint(c.line) })
+                        v.rect("line", ui.Box { w: .Fill, h: looks.pt(1.0), style: line })
+                    }
+                    v.decorative()
+                }
+                let on = marked == .Some(i)
+                let plain = if it.danger { c.danger } else { c.ink }
+                // Half see-through today; mixed here, as Blood mixes light and not color values.
+                let rgb = if it.disabled { looks.mix(c.bg, plain, 50) } else { plain }
+                let style = ground(mut v, c, 0.0, ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 0.0 }, on, it.disabled, on && p.by_keys)
+                v.row("row$i", ui.Box { h: looks.pt(MENU_ROW), gap: 8.0, align: .Center, style }) { mut v =>
+                    if it.icon != "" { looks.icon(mut v, "icon", it.icon, 14.0, rgb) }
+                    controls.text_line(mut v, "label", it.label, rgb, 14.0, 21.0, looks.REGULAR)
+                    if it.hint != "" || it.ticked || it.sub.len() > 0 { v.spacer("way", .Fill, looks.pt(1.0)) }
+                    if it.hint != "" { controls.text_line(mut v, "hint", it.hint, c.muted, 12.0, 18.0, looks.REGULAR) }
+                    if it.ticked { looks.icon(mut v, "tick", looks.ICON_CHECK, 14.0, rgb) }
+                    if it.sub.len() > 0 { looks.icon(mut v, "more", looks.ICON_CHEVRON_RIGHT, 14.0, c.muted) }
+                }
+                answers(mut v, level, i, on, it.disabled, send)
+                v.describe_label(it.label)
+                let flags: u8 = (if it.ticked { ui.CHECKED } else { 0 }) | (if it.disabled { ui.DISABLED } else { 0 }) | (if level < p.path.len() && on { ui.EXPANDED } else { 0 })
+                v.describe(flags, it.hint)
+            }
+        }
+    }
+    // shortcut: Blood has no menu or menu item for screen readers: a dialog, which today's is too, with buttons.
+    v.describe_dialog()
+    v.describe_label(p.name)
+}
+
+/// The closed face's own field, drawn again over it: a list takes all input while it is open, and the field stays in it.
+priv fn filter<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, p: Open, send: |move Act| -> M) {
+    let at = spot(mut v, Place { x: p.from.x, y: p.from.y })
+    let chosen = ""
+    for f in p.of { if f.id == p.chosen { chosen = f.label.clone() } }
+    v.col("over", at) { mut v =>
+        v.col("at", ui.Box { w: looks.pt(p.from.w) }) { mut v =>
+            controls.combo_box(mut v, c, "field", p.name, chosen, p.filter, |move text| send(.Filter { text }), send(.Step(.Down)), controls.State { on: true })
+        }
+    }
+}
+
+priv fn list<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, p: Open, place: Place, ready: bool, send: |move Act| -> M) {
+    let of = p.shown()
+    let (rows, _, _) = p.heights(0)
+    let combo = p.kind is .Combo
+    let w = if combo { (p.from.w - 18.0).min(500.0).max(240.0) } else { 180.0f32 }
+    let h = if combo { p.combo_h() } else { rows + 2.0 * LIST_PAD }
+    let style = card(mut v, c.surface, c.strong, looks.CORNER_CARD, ui.Insets.all(LIST_PAD), ready)
+    v.col("panel", ui.Box { w: looks.pt(w), h: looks.pt(h.min(place.max_h)), style }) { mut v =>
+        if of.len() == 0 {
+            let pad = v.style(ui.Style { pad: ui.Insets { left: 10.0, right: 10.0, top: 8.0, bottom: 8.0 } })
+            v.col("none", ui.Box { style: pad }) { mut v => controls.text_line(mut v, "text", p.text, c.muted, 13.0, 19.5, looks.REGULAR, .Fill) }
+            v.describe_live_polite()
+        }
+        v.scroll("rows", WHOLE) { mut v =>
+            for i in 0..of.len() {
+                let it = p.of[of[i]]
+                let picked = it.id == p.chosen
+                let on = p.cur == .Some(i)
+                let style = ground(mut v, c, 7.0, ui.Insets { left: 10.0, right: 10.0, top: 8.0, bottom: 8.0 }, on, false)
+                v.col("row$i", ui.Box { h: looks.pt(p.row_h(0, of[i])), style }) { mut v =>
+                    controls.text_line(mut v, "label", it.label, if picked { c.accent } else { c.ink }, 13.0, 19.5, looks.REGULAR, .Fill)
+                    if it.note != "" { controls.text_line(mut v, "note", it.note, c.muted, 12.0, 18.0, looks.REGULAR, .Fill) }
+                }
+                answers(mut v, 0, i, on, false, send)
+                v.describe_radio(picked)
+                v.describe_label(it.label)
+                v.describe(ui.SELECTABLE | (if picked { ui.SELECTED } else { 0 }), it.note)
+            }
+        }
+        if p.foot is .Some(f) { controls.button(mut v, c, "foot", f.label, controls.Button { kind: .Link }, send(.Foot)) }
+    }
+    if !combo { v.describe_dialog() }
+    v.describe_label(p.name)
+}
+
+// ---- Tooltip ----
+
+priv fn tooltip<M>(mut v: ui.View<M>, c: looks.Colors, t: Tip) {
+    let all = cover(mut v, false)
+    v.stack("layers.tip", all) { mut v =>
+        let w = (v.measure_text(t.text, wide(12.0, looks.REGULAR)) + 26.5).min(280.0)
+        let at = ui.Insets { left: t.place.x, top: 0.0, right: 0.0, bottom: 0.0 }
+        // No column around it: `settle` reads its size under this name.
+        let pad = if t.place.above { ui.Insets { bottom: v.height() - t.place.y, ..at } } else { ui.Insets { top: t.place.y, ..at } }
+        let spot = v.style(ui.Style { pad })
+        v.col("at", ui.Box { justify: if t.place.above { .End } else { .Start }, style: spot, ..WHOLE }) { mut v =>
+            let style = card(mut v, c.surface, c.strong, looks.CORNER_CARD, ui.Insets { left: 13.0, right: 12.0, top: 9.0, bottom: 9.0 }, t.sized)
+            v.col("panel", ui.Box { w: looks.pt(w), style }) { mut v => controls.text_block(mut v, "text", t.text, c.ink, 12.0, 18.0, looks.REGULAR) }
+            v.describe_live_polite()
+        }
+    }
+}
+
+// ---- Dialogs ----
+
+fn Size.points(s: Size) -> f32 { match s { .Sm => 384.0, .Md => 448.0, .Lg => 512.0, .Xl => 672.0, .Full => 100_000.0 } }
+
+/// How black the ground under a dialog is. Today black covers half of each color's value; Blood mixes light, where that
+/// takes more on a light ground than on a dark one.
+fn scrim(c: looks.Colors) -> f32 {
+    let light = ui.Color.from_rgb(c.bg, 1.0)
+    let half = ui.Color.from_rgb(looks.mix(c.bg, 0, 50), 1.0)
+    // `ui.Color` holds light already.
+    1.0 - half.g / light.g
+}
+
+priv fn dialog<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, o: Over, i: u64, send: |move Act| -> M, part: |mut ui.View<M>, Part| -> ()) {
+    let d = o.boxes[i].dialog
+    let top = o.top_box() == .Some(i)
+    let all = cover(mut v, true)
+    v.stack("layers.dialog.${d.key}", all) { mut v =>
+        // Today's ground is blurred by 4 points; Blood blurs in its own strength, and only on a Mac.
+        let dark = v.style(ui.Style { bg: looks.paint(0, scrim(c)), frost: 1.0 })
+        v.rect("scrim", ui.Box { style: dark, ..WHOLE })
+        pressed_beside(mut v, o, [o.boxes[i].rect], send)
+        if top { v.key(.Escape, ui.Mods {}, send(.Leave { ns: 0 })) }
+        let (win_w, win_h) = (v.width(), v.height())
+        let middle = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+        v.col("middle", ui.Box { align: .Center, justify: .Center, style: middle, ..WHOLE }) { mut v =>
+            let w = d.size.points().min(win_w - 32.0)
+            let style = card(mut v, c.bg, c.line, looks.CORNER_DIALOG, ui.Insets.all(0.0))
+            v.stack("panel", ui.Box { w: looks.pt(w), max_h: win_h - 32.0, style }) { mut v =>
+                // The X stands nearer to the corner than the rest.
+                let pad = v.style(ui.Style { pad: if d.title == "" { ui.Insets.all(25.0) } else { ui.Insets { left: 25.0, right: 16.0, top: 16.0, bottom: 25.0 } } })
+                v.scroll("all", ui.Box { max_h: win_h - 32.0, style: pad }) { mut v => inside_dialog(mut v, c, o, d, send, part) }
+            }
+            v.describe_dialog()
+            v.describe_label(if d.title != "" { d.title } else { d.text })
+        }
+    }
+}
+
+priv fn inside_dialog<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, o: Over, d: Dialog, send: |move Act| -> M, part: |mut ui.View<M>, Part| -> ()) {
+    let asks = d.shape is .Confirm { .. }
+    if d.title != "" {
+        v.stack("head", ui.Box {}) { mut v =>
+            let pad = v.style(ui.Style { pad: ui.Insets { left: 0.0, right: 43.0, top: 9.0, bottom: 16.0 } })
+            v.row("line", ui.Box { gap: 12.0, align: .Center, style: pad }) { mut v =>
+                if d.shape is .Confirm { danger } {
+                    let disc = v.style(ui.Style { bg: if danger { looks.paint(c.danger_tint) } else { looks.paint(looks.mix(c.bg, c.ring, 10)) }, radius: 20.0 })
+                    v.row("disc", ui.Box { w: looks.pt(40.0), h: looks.pt(40.0), align: .Center, justify: .Center, style: disc }) { mut v =>
+                        looks.icon(mut v, "icon", if d.icon != "" { d.icon } else { looks.ICON_ALERT_TRIANGLE }, 20.0, if danger { c.danger } else { c.accent })
+                    }
+                } else if d.icon != "" { looks.icon(mut v, "icon", d.icon, 20.0, c.accent) }
+                controls.text_block(mut v, "title", d.title, c.ink, 18.0, 28.0, looks.SEMIBOLD)
+                v.describe_heading()
+            }
+            v.row("corner", ui.Box { justify: .End }) { mut v =>
+                controls.icon_button(mut v, c, "close", looks.ICON_X, o.close_name, .Md, send(.Shut { key: d.key.clone() }), controls.State { disabled: d.fixed })
+            }
+        }
+    }
+    let side = v.style(ui.Style { pad: ui.Insets { left: 0.0, right: if d.title == "" { 0.0 } else { 9.0 }, top: 0.0, bottom: 0.0 } })
+    v.col("rest", ui.Box { style: side }) { mut v =>
+        if d.text != "" { controls.text_block(mut v, "text", d.text, if d.shape is .Alert { c.ink } else { c.muted }, 14.0, 20.0, looks.REGULAR) }
+        if d.body {
+            if d.text != "" { v.spacer("under text", .Fill, looks.pt(16.0)) }
+            part(mut v, .Dialog(d.key.clone()))
+        }
+        if d.buttons.len() > 0 {
+            v.spacer("over foot", .Fill, looks.pt(24.0))
+            // Beside a button with an edge the others are as high as it.
+            let high: Option<f32> = .None
+            for b in d.buttons { if b.kind is .Secondary { high = .Some(if asks { 42.0 } else { 38.0 }) } }
+            v.row("foot", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                for i in 0..d.buttons.len() {
+                    let b = d.buttons[i]
+                    let size: controls.Size = if asks { .Lg } else { .Md }
+                    controls.button(mut v, c, "button$i", b.label, controls.Button { kind: b.kind, size, high, busy: b.busy, disabled: b.disabled, wide: asks, calm: o.calm }, send(.Press { key: d.key.clone(), id: b.id.clone() }))
+                }
+            }
+        }
+    }
+}
+
+// ---- Toasts and trays ----
+
+priv fn toasts<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, o: Over, top: bool, send: |move Act| -> M, part: |mut ui.View<M>, Part| -> ()) {
+    // Nearest to the edge first: by rank, then by arrival.
+    let of: Vec<u64> = []
+    for rank in 0..256u64 {
+        if of.len() == o.ups.len() { break }
+        for i in 0..o.ups.len() { if o.ups[i].toast.rank.to_u64() == rank && (o.ups[i].toast.side is .Top) == top { of.push(i) } }
+    }
+    if of.len() == 0 { return }
+    let pad = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: 24.0, right: 24.0, top: 16.0, bottom: 24.0 } })
+    v.col(if top { "layers.toasts.top" } else { "layers.toasts" }, ui.Box { gap: 8.0, justify: if top { .Start } else { .End }, style: pad, ..WHOLE }) { mut v =>
+        for k in 0..of.len() {
+            let u = o.ups[of[if top { k } else { of.len() - 1 - k }]]
+            let t = u.toast
+            let justify: ui.Justify = match t.side { .Left => .Start, .Center => .Center, .Right | .Top => .End }
+            v.row("slot.${t.key}", ui.Box { justify }) { mut v =>
+                v.row("card", ui.Box { w: if t.wide { .Fill } else { .Hug } }) { mut v => card_of(mut v, c, t, u.part.is_open(), o.close_name, o.calm, send, part) }
+                // It says itself when it comes, without taking the focus.
+                v.describe_live_polite()
+                let rest = if t.text == "" { t.note } else { t.text }
+                v.describe_label(if t.title == "" { t.text } else { "${t.title}${t.who}. $rest" })
+            }
+        }
+    }
+}
+
+priv fn card_of<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, t: Toast, open: bool, close: str, calm: bool, send: |move Act| -> M, part: |mut ui.View<M>, Part| -> ()) {
+    let shut = if open { send(.Shut { key: t.key.clone() }) } else { send(.Nothing) }
+    let act = if open { send(.Press { key: t.key.clone(), id: "action" }) } else { send(.Nothing) }
+    let w: ui.Sizing = if t.wide { .Fill } else { .Hug }
+    match t.kind {
+        .Own => part(mut v, .Toast(t.key.clone()))
+        .Plain => {
+            let style = v.style(shell_of(c.surface, looks.paint(c.line), 17.0, 11.0))
+            v.row("shell", ui.Box { w, gap: 12.0, align: .Center, style }) { mut v =>
+                controls.text_line(mut v, "text", t.text, c.ink, 14.0, 20.0, looks.REGULAR)
+                if t.action != "" { controls.button(mut v, c, "action", t.action, controls.Button { kind: .Ghost, icon: t.action_icon.clone(), ground: .Some(c.surface) }, act) }
+                if t.close { controls.icon_button(mut v, c, "close", looks.ICON_X, close, .Xs, shut) }
+            }
+        }
+        .Error | .Success | .Info | .Warning => {
+            let (bg, edge, rgb, icon) = match t.kind {
+                .Error => (c.danger_tint, c.danger, c.danger, looks.ICON_ALERT_CIRCLE)
+                .Success => (c.success_tint, c.success, c.success, looks.ICON_CHECK_CIRCLE)
+                .Warning => (c.warning_tint, c.warning, c.warning, looks.ICON_ALERT_TRIANGLE)
+                _ => (c.tint, c.ring, c.accent, looks.ICON_INFO)
+            }
+            let style = v.style(shell_of(bg, looks.paint(looks.mix(bg, edge, 20)), 17.0, 13.0))
+            v.row("shell", ui.Box { w, gap: 12.0, align: .Center, style }) { mut v =>
+                looks.icon(mut v, "icon", icon, 18.0, rgb)
+                if v.measure_text(t.text, wide(14.0, looks.MEDIUM)) <= 448.0 { controls.text_line(mut v, "text", t.text, rgb, 14.0, 20.0, looks.MEDIUM) }
+                else { v.col("words", ui.Box { w: looks.pt(448.0) }) { mut v => controls.text_block(mut v, "text", t.text, rgb, 14.0, 20.0, looks.MEDIUM) } }
+                if t.action != "" { controls.button(mut v, c, "action", t.action, controls.Button { kind: .Ghost, icon: t.action_icon.clone(), ground: .Some(c.surface) }, act) }
+                if t.close {
+                    let off = v.style(ui.Style { pad: ui.Insets { left: 8.0, right: 0.0, top: 0.0, bottom: 0.0 } })
+                    v.row("end", ui.Box { w: .Hug, style: off }) { mut v => controls.icon_button(mut v, c, "close", looks.ICON_X, close, .Xs, shut) }
+                }
+            }
+        }
+        .Tray { icon, tone } => {
+            let bad = tone is .Bad
+            let style = v.style(shell_of(if bad { c.danger_tint } else { c.surface }, if bad { looks.paint(looks.mix(c.danger_tint, c.danger, 40)) } else { looks.paint(c.strong) }, 17.0, 13.0))
+            // One without `text`, a job that runs, is narrower and never says its note in red.
+            let job = t.text == ""
+            v.row("shell", ui.Box { w, min_w: if job { 280.0 } else { 320.0 }, max_w: if job { 380.0 } else { 420.0 }, gap: 12.0, style }) { mut v =>
+                disc(mut v, c, icon, 32.0, tone, calm)
+                v.col("words", ui.Box {}) { mut v =>
+                    v.row("head", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                        if t.mark != "" { looks.icon(mut v, "mark", t.mark, 12.0, c.ink) }
+                        if t.who == "" { controls.text_line(mut v, "title", t.title, c.ink, 12.0, 16.0, looks.MEDIUM, .Fill) } else {
+                            v.row("names", ui.Box {}) { mut v =>
+                                controls.text_line(mut v, "title", t.title, c.ink, 12.0, 16.0, looks.MEDIUM)
+                                controls.text_line(mut v, "who", t.who, c.ink, 12.0, 16.0, looks.MEDIUM, .Fill)
+                            }
+                        }
+                    }
+                    if !job { controls.text_line(mut v, "text", t.text, c.muted, 10.0, 15.0, looks.REGULAR, .Fill) }
+                    if t.note != "" {
+                        v.spacer("way", .Fill, looks.pt(2.0))
+                        controls.text_line(mut v, "note", t.note, if bad && !job { c.danger } else { c.muted }, 11.0, 16.5, looks.REGULAR, .Fill)
+                    }
+                }
+                if t.close { small_x(mut v, c, close, if job { 14.0 } else { 22.0 }, shut) }
+            }
+        }
+        .Progress { icon, part: done } => {
+            let style = v.style(shell_of(c.surface, looks.paint(c.strong), 1.0, 1.0))
+            v.col("shell", ui.Box { w: looks.pt(300.0), style }) { mut v =>
+                let inner = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0, bottom: 12.0 } })
+                v.row("head", ui.Box { gap: 8.0, align: .Center, style: inner }) { mut v =>
+                    disc(mut v, c, icon, 24.0, .Plain, calm)
+                    controls.text_line(mut v, "title", t.title, c.ink, 14.0, 20.0, looks.MEDIUM, .Fill)
+                    if t.action != "" { controls.button(mut v, c, "action", t.action, controls.Button { kind: .Ghost, size: .Xs }, act) }
+                }
+                let line = v.style(ui.Style { bg: looks.paint(c.line) })
+                v.rect("line", ui.Box { w: .Fill, h: looks.pt(1.0), style: line })
+                v.col("body", ui.Box { gap: 8.0, style: inner }) { mut v =>
+                    v.row("count", ui.Box { justify: .SpaceBetween }) { mut v =>
+                        controls.text_line(mut v, "text", t.text, c.muted, 14.0, 20.0, looks.REGULAR)
+                        controls.text_line(mut v, "part", "${(done * 100.0).round().to_u32()}%", c.accent, 14.0, 20.0, looks.MEDIUM)
+                    }
+                    let (rail, bar) = (v.style(ui.Style { bg: looks.paint(c.line), radius: 4.0 }), v.style(ui.Style { bg: looks.paint(c.ring), radius: 4.0 }))
+                    v.stack("rail", ui.Box { h: looks.pt(8.0), style: rail }) { mut v => v.rect("bar", ui.Box { w: looks.pt(266.0 * ui.clamp01(done)), h: looks.pt(8.0), style: bar }) }
+                    v.describe_range(done, 0.0, 1.0)
+                }
+            }
+        }
+    }
+}
+
+priv fn shell_of(bg: u32, edge: Option<ui.Color>, x: f32, y: f32) -> ui.Style {
+    ui.Style {
+        overlay: true, bg: looks.paint(bg), hover_bg: looks.paint(bg), border_w: 1.0, border: edge, radius: looks.CORNER_CARD
+        pad: ui.Insets { left: x, right: x, top: y, bottom: y }
+    }
+}
+/// A tray's X is smaller than any icon button of `controls`.
+priv fn small_x<M>(mut v: ui.View<M>, c: looks.Colors, name: str, side: f32, move msg: M) {
+    let style = v.style(ui.Style { radius: looks.CORNER_MENU_ITEM, hover_bg: looks.paint(c.hover) })
+    v.row("close", ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style }) { mut v =>
+        looks.icon(mut v, "icon", looks.ICON_X, 14.0, c.muted)
+    }
+    v.on_click(move msg)
+    v.describe_label(name)
+}
+/// The round ground of a card's icon.
+priv fn disc<M>(mut v: ui.View<M>, c: looks.Colors, icon: str, side: f32, tone: Tone, calm: bool) {
+    let (bg, rgb) = match tone { .Plain => (looks.mix(c.surface, c.ring, 20), c.accent), .Good => (c.success_tint, c.success), .Bad => (c.danger_tint, c.danger) }
+    let style = v.style(ui.Style { bg: looks.paint(bg), radius: side / 2.0 })
+    v.row("disc", ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style }) { mut v =>
+        if icon == looks.ICON_LOADER { controls.spinner(mut v, "icon", "", 14.0, rgb, calm) } else { looks.icon(mut v, "icon", icon, 14.0, rgb) }
+    }
+}

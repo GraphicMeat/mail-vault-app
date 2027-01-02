@@ -1,0 +1,290 @@
+/// Storage and backup. The contract is in SCREENS.md.
+namespace storage
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// From this screen's tooltips.
+    Layer(layers.Act)
+    /// A page came into sight and has not been read yet.
+    Open { page: str }
+    Store(StoreMsg), Format(FormatMsg), Index(IndexMsg), Clean(CleanMsg), Bin(BinMsg)
+    Usage(UsageMsg)
+    /// Backup: one of its tabs.
+    Tab(Pick)
+    Place(PlaceMsg)
+    Abd(AbdMsg)
+    Sched(SchedMsg), Rec(RecMsg), Job(JobMsg), Banner(BannerMsg), Port(PortMsg), Caps(CapsMsg), Mig(MigMsg), Rest(RestMsg), Carry(CarryMsg)
+}
+
+pub struct State {
+    /// The page that was read last: nothing is asked for a page nobody looks at.
+    page: str = ""
+    /// The card another page sent the person to, until the scroll is there.
+    point: str = ""
+    /// What the app's own shell is to do; without one each comes back as not sent.
+    pub shell_there: bool = false
+    shell: Vec<ShellAsk> = []
+    store: Store = Store {}
+    format: Format = Format {}
+    index: Index = Index {}
+    clean: Clean = Clean {}
+    bin: Bin = Bin {}
+    usage: Usage = Usage {}
+    tab: u64 = 0
+    place: Place = Place {}
+    abd: Abd = Abd {}
+    sched: Sched = Sched {}
+    jobs: Jobs = Jobs {}
+    banners: Banners = Banners {}
+    port: Port = Port {}
+    caps: Caps = Caps {}
+    mig: Mig = Mig {}
+    rest: Rest = Rest {}
+    carry: Carry = Carry {}
+    /// This computer's clock, once its file is read.
+    zone: Option<Zone> = .None
+}
+
+/// What the person did.
+pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    match move m {
+        .Layer(act) => d.act(move act)
+        .Open { page } => s.open(page, mut d)
+        .Store(x) => s.on_store(move x, mut d)
+        .Format(x) => { s.on_format(move x, mut d); if s.format.dialog { s.ask_convert(mut d) } }
+        .Index(x) => s.on_index(move x, mut d)
+        .Clean(x) => s.on_clean(move x, mut d)
+        .Bin(x) => s.on_bin(move x, mut d)
+        .Usage(x) => s.on_usage(move x, mut d)
+        .Tab(p) => { p.follow(mut d); if p.at != s.tab { s.open_tab(p.at, mut d) } }
+        .Place(x) => s.on_place(move x, mut d)
+        .Abd(x) => s.on_abd(move x, mut d)
+        .Sched(x) => s.on_sched(move x, mut d)
+        .Rec(x) => s.on_records(move x, mut d)
+        .Job(x) => s.on_job(move x, mut d)
+        .Banner(x) => s.on_banner(x, mut d)
+        .Port(x) => s.on_port(x, mut d)
+        .Caps(x) => { s.on_caps(x, mut d); s.caps_page_due(mut d) }
+        .Mig(x) => s.on_mig(x, mut d)
+        .Rest(x) => s.on_rest(x, mut d)
+        .Carry(x) => s.on_carry(move x, mut d)
+    }
+}
+/// A page of Settings opens: it is read anew each time. Whoever shows the page calls this, or says `Say.Settings` to this
+/// screen too; without either the page asks for itself when the pointer first comes over it.
+pub fn State.open(mut s: State, page: str, mut d: frame.Desk) {
+    s.page = page.clone()
+    if page != "portable" { s.leave_port(mut d) }
+    match page {
+        "portable" => s.open_port(mut d)
+        "time-capsule" => s.open_caps(mut d)
+        "migration" => s.open_mig(mut d)
+        "storage" => s.open_store(mut d)
+        "data-usage" => s.open_usage(mut d)
+        "backup" => if d.advanced { s.open_tab(s.tab, mut d) } else { s.open_simple(mut d) }
+        _ => {}
+    }
+    s.mig_card(mut d)
+}
+
+/// What came from elsewhere.
+pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    match move h {
+        .Answer { tag, result } => s.answer(tag, move result, mut d)
+        .Event { topic, payload } => s.event(topic, parse(payload), mut d)
+        .Fresh => s.fresh(mut d)
+        .After { tag } => s.due(tag, mut d)
+        .Said(say) => { s.said(move say, mut d); s.caps_page_due(mut d) }
+        .Web { slot, text } => s.caps_web(slot, text, mut d)
+        .Layer(did) => s.layer(move did, mut d)
+        .File { tag, bytes } => if tag == "caps.wrote" { s.caps_wrote(bytes, d) } else if tag == "zone" && bytes is .Some(b) { s.zone = read_zone(b.view_of()) } else if tag.starts_with("sched.wrote.") { s.report_wrote(tag, bytes) } else if tag == "rec.wrote" { s.file_wrote(bytes, mut d) }
+        .Files { tag, paths } => if tag.starts_with("carry.") { s.carry_picked(tag, paths, mut d) } else if tag.starts_with("place.") { s.place_picked(tag, paths, mut d) } else if tag.starts_with("sched.report.") { s.report_picked(tag, paths, mut d) } else if tag == "jobs.again" { s.picked_again(paths, mut d) } else if tag == "banner.folder" { s.banner_picked(paths, mut d) } else if tag == "caps.save" { s.caps_path(paths, mut d) } else if tag == "port.drive" { s.port_picked(paths, mut d) } else if tag == "rec.export" { s.export_picked(paths, mut d) } else if tag == "rec.file" { s.file_picked(paths, mut d) }
+        .System { tag, what } => if what is .Done { ok, why } { s.answer(tag, if ok { .Ok("null") } else { .Err(.Refused { code: 0, message: why.clone() }) }, mut d) }
+        .Secret { slot, what } => s.secret_told(slot, move what, mut d)
+        _ => {}
+    }
+}
+fn State.answer(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    // The line over the window and the page read the same answer.
+    if tag == "store.vault" && r is .Ok(t) { s.banners.vault = parse(t) }
+    if tag.starts_with("store.") { s.answer_store(tag, move r, mut d) }
+    else if tag.starts_with("format.") { s.answer_format(tag, move r, mut d) }
+    else if tag.starts_with("index.") { s.answer_index(tag, move r, mut d) }
+    else if tag.starts_with("clean.") { s.answer_clean(tag, move r, mut d) }
+    else if tag.starts_with("bin.") { s.answer_bin(tag, move r, mut d) }
+    else if tag.starts_with("usage.") { s.answer_usage(tag, move r, mut d) }
+    else if tag.starts_with("place.") { s.answer_place(tag, move r, mut d) }
+    else if tag.starts_with("abd.") { s.answer_abd(tag, move r, mut d) }
+    else if tag.starts_with("sched.") { s.answer_sched(tag, move r, mut d) }
+    else if tag.starts_with("rec.") { s.answer_records(tag, move r, mut d) }
+    else if tag.starts_with("jobs.") { s.answer_jobs(tag, move r, mut d) }
+    else if tag.starts_with("banner.") { s.answer_banner(tag, move r, mut d) }
+    else if tag.starts_with("port.") { s.answer_port(tag, move r, mut d) }
+    else if tag.starts_with("carry.") { s.answer_carry(tag, move r, mut d) }
+    else if tag.starts_with("rest.") { s.answer_rest(tag, move r, mut d) }
+    else if tag.starts_with("mig.") { s.answer_mig(tag, move r, mut d) }
+    else if tag.starts_with("caps.") { s.answer_caps(tag, move r, mut d); s.caps_page_due(mut d) }
+}
+fn State.event(mut s: State, topic: client.Topic, p: std.json.Value, mut d: frame.Desk) {
+    match topic {
+        .FormatMigrationProgress => { s.format_told(p, mut d); s.jobs.format = p.clone(); s.show_jobs(mut d) }
+        .MailImportProgress => s.import_told(p, mut d)
+        .MboxImportProgress => if text_of(p, "mode") == "server" { s.upload_told(p, mut d) } else { s.carry_told("mbox-in", p, mut d) }
+        .ExportProgress => s.carry_told("zip-out", p, mut d)
+        .ImportProgress => s.carry_told("zip-in", p, mut d)
+        .MboxExportProgress => s.carry_told("mbox-out", p, mut d)
+        .CustodyStatus => s.banners.custody = p.clone()
+        .PortableStatus => s.take_portable(p, mut d)
+        .PortableCreateProgress => s.port_told(p, mut d)
+        .RestoreProgress => s.rest_told(p, mut d)
+        .MigrationProgress => s.mig_told(p, mut d)
+        .MigrationFolderCount => s.mig.counts.insert(text_of(p, "folder_path"), p.clone())
+        .SearchIndexProgress => s.index_told(p)
+        .CleanupRun => s.clean_told(p, mut d)
+        .VaultMoveProgress => s.move_told(p, mut d)
+        .AbdProgress => s.take_frame(p, mut d)
+        .AbdPreview => s.preview_told(p, mut d)
+        .BackupScheduleChanged => s.take_view(p, false, mut d)
+        .BackupProgress => s.progress_told(p, mut d)
+        .ArchiveProgress => s.drive_told(p)
+        .RecordsProgress => s.records_told(p, mut d)
+        .SettingsChanged => { s.look_at_schedule(mut d); if s.sched_shown(d) && !d.premium { s.load_policies(mut d) }; if s.page == "data-usage" { s.load_limits(mut d) } }
+        _ => {}
+    }
+}
+/// The daemon is there, or there again: what this screen shows may be old.
+fn State.fresh(mut s: State, mut d: frame.Desk) {
+    s.abd_fresh(mut d)
+    s.load_jobs(mut d)
+    s.load_banners(mut d)
+    s.port_fresh(mut d)
+    s.load_mig(mut d)
+    s.rest_fresh(mut d)
+    s.rest_look(mut d)
+    for i in 0..s.sched.asked.len() { s.sched.asked[i].trying = false }
+    s.records_fresh(mut d)
+    s.ask_again(mut d)
+    s.look_at_schedule(mut d)
+    if s.page != "" { s.open(s.page.clone(), mut d) }
+}
+fn State.due(mut s: State, tag: str, mut d: frame.Desk) {
+    match tag {
+        "clean.forget" => s.clean.result = ""
+        "clean.poll" => if s.clean.running { d.call(.Storage, "clean.status", client.Method.CLEANUP_STATUS, "{}") }
+        "usage.dark" => { s.usage.lit = ""; s.point = "" }
+        "port.quiet" => s.port_quiet(mut d)
+        "place.quiet" => s.move_over(mut d)
+        "abd.drive" => s.look_for_drive(mut d)
+        _ => if tag.starts_with("usage.poll.") { if s.page == "data-usage" && tag == "usage.poll.${s.usage.polls}" { s.load_stats(mut d); if !s.shell_there { s.load_limits(mut d) } } } else if tag.starts_with("carry.") { s.carry_due(tag, mut d) } else if tag.starts_with("mig.") { s.mig_due(tag, mut d) } else if tag.starts_with("sched.") { s.sched_due(tail(tag, 6), mut d) } else if tag == "abd.sum.${s.abd.serial}" { if s.abd.setup != "" { s.summarize(mut d) } }
+    }
+}
+fn State.said(mut s: State, move say: frame.Say, mut d: frame.Desk) {
+    match move say {
+        .PageShown { page, spot } => if page == "" { s.save_years(mut d); s.commit(mut d); s.leave_port(mut d); s.page = ""; s.mig_card(mut d) } else if frame.page_owner(page) is .Storage { if page == "backup" && spot != "" { s.tab = tab_of(spot); s.point_at(spot, mut d) }; if page == "time-capsule" { s.leave_port(mut d); s.page = page.clone(); s.open_caps(mut d, spot); s.mig_card(mut d) } else { s.open(page, mut d) }; if page == "data-usage" && spot != "" { s.light(spot, mut d) } } else { s.leave_port(mut d); s.page = ""; s.mig_card(mut d) }
+        .Backup { account } => d.say(.Settings { page: "backup", spot: "schedule:$account" })
+        .Restore { account } => s.ask_restore(account, mut d)
+        .PlaceChanged => s.rest_look(mut d)
+        .AccountsChanged => { s.rest.looked = []; s.rest_look(mut d) }
+        _ => {}
+    }
+}
+fn State.layer(mut s: State, move did: layers.Did, mut d: frame.Desk) {
+    match move did {
+        .Chose { key, id } => match key {
+            "storage:empty" => if id == "confirm" { s.empty_all(mut d) }
+            "storage:convert" => if id == "start" { s.start_convert(mut d) } else if s.format.busy == "" { s.format.dialog = false; d.shut(key) }
+            "storage:purge" => if id == "confirm" { s.purge_old(mut d) }
+            "storage:index" => if id == "confirm" { s.delete_index(mut d) }
+            "storage:reset" => if id == "back" || id == "leave" { s.reset_vault(id == "back", mut d) }
+            "storage:clean" => if id == "confirm" && s.clean.found > 0 { s.run_clean(mut d) }
+            "storage:abd-account" => { s.abd.account = id.clone(); s.abd.upsell = "" }
+            "storage:often" => s.chose_often(id, mut d)
+            "storage:folders" => if d.premium { d.set(.Storage, "backupMailboxConcurrency", parse(id)) }
+            "storage:speed" => d.set(.Storage, "searchMailboxConcurrency", parse(id))
+            "storage:days" => d.set(.Storage, "deletedRetentionDays", parse(id))
+            "storage:migration-stop" => if id == "keep" || id == "remove" { s.stop_mig(id == "remove", mut d) }
+            "storage:port-remove" => if id == "confirm" { s.port_confirmed(mut d) }
+            "storage:records" => s.records_pressed(id, mut d)
+            "storage:rec-group" => { s.sched.records.group = id.clone(); s.filter_changed(mut d) }
+            "storage:mbox-account" | "storage:mbox-folder" | "storage:import-account" | "storage:import-rest" | "storage:carry-note" => s.carry_chose(key, id, mut d)
+            _ => if key.starts_with("storage:rec-folder.") { let who = tail(key, 19); let r = s.rec(who); r.folder = id.clone(); s.put_rec(who, move r) } else if key.starts_with("storage:rule.") { s.rule_chose(tail(key, 13), id) }
+        }
+        .Closed { key } => match key {
+            "storage:convert" => if s.format.busy == "" { s.format.dialog = false }
+            "storage:records" => if s.sched.records.kind != "" { s.close_records(mut d) }
+            "storage:purge" => if s.format.busy == "" { s.format.purge = false }
+            "storage:clean" => s.clean.found = 0
+            "storage:migration-stop" => { s.mig.asking = false; s.mig.taking = false }
+            "storage:mbox" => if s.carry.box.open { s.carry.box.open = false; s.carry.box.serial += 1 }
+            "storage:mail-import" => if s.carry.src.open { s.carry.src.open = false; s.carry.src.serial += 1 }
+            "storage:carry-note" => s.note_closed(mut d)
+            "storage:restore" => if s.rest.open { s.rest.open = false; if !s.rest.active.is_object() { s.rest.serial += 1; s.rest.counting = false; s.rest.folders = [] } }
+            _ => {}
+        }
+        _ => {}
+    }
+}
+
+/// True when this screen has something to show there; the program asks before it makes room.
+pub fn State.fills(s: State, _d: frame.Desk, spot: frame.Spot) -> bool { spot is .Banner && banner_there(s) }
+
+/// Fills a spot. `hole` draws what belongs to another screen.
+pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    v.scope("storage", |move m: Msg| -> M { send(move m) }) { mut v =>
+        match spot {
+            .Banner => if banner_there(s) { banner_lines(mut v, s, d) }
+            .Page { id } => page(mut v, s, d, id)
+            .Dialog { key } | .Panel { key } => layer_body(mut v, s, d, key)
+            .Toast { key } => v.col("up", ui.Box { w: .Hug }) { mut v => layer_body(mut v, s, d, key) }
+            _ => {}
+        }
+    }
+}
+/// A page fills the place the settings window gives and scrolls itself, with its own room around the cards.
+fn page(mut v: ui.View<Msg>, s: State, d: frame.Desk, id: str) {
+    let simple = id == "backup" && !d.advanced
+    v.col("page", ui.Box { w: .Fill, h: if simple { .Hug } else { .Fill } }) { mut v =>
+        match id {
+            "storage" => in_scroll(mut v, d) { mut v => store_page(mut v, s, d) }
+            "data-usage" => in_scroll(mut v, d) { mut v => usage_page(mut v, s, d) }
+            "backup" => if simple { simple_page(mut v, s, d) } else { backup_page(mut v, s, d) }
+            "portable" => in_scroll(mut v, d) { mut v => portable_page(mut v, s, d); v.rect("room", ui.Box { h: looks.pt(16.0) }) }
+            "migration" => in_scroll(mut v, d) { mut v => mig_page(mut v, s, d) }
+            "time-capsule" => { if s.caps.open.is_null() || s.caps.config { caps_accounts(mut v, s, d) }; caps_page(mut v, s, d) }
+            _ => {}
+        }
+    }
+    if s.page != id {
+        let page = id.clone()
+        v.on_input_masked(ui.InputMask.of(.Move)) { move _e => .Send(.Open { page: page.clone() }) }
+    }
+}
+fn in_scroll(mut v: ui.View<Msg>, d: frame.Desk, body: |mut ui.View<Msg>| -> ()) {
+    v.scroll("page-scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("cards", ui.Box { w: looks.pt(page_w(d) + 56.0), pad: ui.Insets.all(28.0) }) { mut v => body(mut v) }
+    }
+}
+fn layer_body(mut v: ui.View<Msg>, s: State, d: frame.Desk, key: str) {
+    match key {
+        "storage:empty" => empty_note(mut v, s, d)
+        "storage:convert" => convert_body(mut v, s, d)
+        "storage:reset" => reset_body(mut v, d)
+        "storage:modes" => modes_panel(mut v, d)
+        "storage:zip" => zip_body(mut v, d)
+        "storage:mbox" => box_body(mut v, s, d)
+        "storage:mail-import" => src_body(mut v, s, d)
+        "storage:carry-bar" => carry_face(mut v, s, d)
+        "storage:restore" => rest_body(mut v, s, d)
+        "storage:restore-card" => rest_face(mut v, s, d)
+        "storage:migration" => mig_face(mut v, s, d)
+        "storage:migration-stop" => mig_stop_body(mut v, s, d)
+        "storage:records" => records_body(mut v, s, d)
+        "storage:about" => about_panel(mut v, d)
+        "storage:uploads" => uploads_chip(mut v, s, d)
+        "storage:imports" => imports_chip(mut v, s, d)
+        "storage:format-job" => format_chip(mut v, s, d)
+        "storage:abd" => abd_panel(mut v, s, d)
+        "storage:abd-pill" => abd_pill(mut v, s, d)
+        _ => {}
+    }
+}

@@ -6283,5 +6283,8 @@
   "senderInsights.accounts": "Via accounts",
   "share.onX": "Share on X",
   "share.onLinkedIn": "Share on LinkedIn",
-  "share.starGithub": "Star on GitHub"
+  "share.starGithub": "Star on GitHub",
+  "settings.blood.title": "Use the Blood interface (beta)",
+  "settings.blood.hint": "The same mail and the same look, drawn by a new engine. MailVault restarts when you switch. If Blood can't start, the current interface comes back.",
+  "settings.blood.error": "Could not switch. Try again."
 }

@@ -1,0 +1,188 @@
+/// MailVault's own notes, shown where a mail would be: written on this computer, sent by nobody. Today's NoteChrome.jsx and LifecycleMessageView.jsx.
+/// The daily lessons are not here: which one is due and what was tried in it comes from `lifecycle.sync` and `lifecycle.deliver_tip`.
+namespace reader
+
+/// The kinds the helper program knows, and how their texts are called.
+const NOTES: [(str, str); 4] = [("trial-ending", "trialEnding"), ("checkout-left", "checkoutLeft"), ("plan-ended", "planEnded"), ("free-nudge", "freeNudge")]
+const SCENES: [str; 3] = ["backups", "cleanup", "privacy"]
+const STAR_URL: str = "https://github.com/GraphicMeat/mail-vault-app"
+/// An unknown kind, of a newer helper program, is not shown, and never as a raw key.
+pub fn note_words(kind: str) -> str { for (k, name) in NOTES { if k == kind { return name.clone() } }; "" }
+
+fn State.note_open(mut s: State, mut d: frame.Desk, kind: str, at: i64) {
+    if note_words(kind) == "" { return }
+    s.look_shut(mut d)
+    s.side = .None
+    s.note = kind.clone()
+    s.note_at = at
+    if kind == "free-nudge" { for (name, side) in [("backups", 1280u32), ("cleanup", 640), ("privacy", 640), ("archive", 256)] {
+        let key = "reader:art:$name"
+        if !d.pictures.contains(key) { d.orders.push(.Picture { key, file: "lifecycle/$name.webp", bytes: std.bytes.Bytes.new(), side }) }
+    } }
+    s.follow_thread(mut d)
+}
+/// One plan of the offer: its price, and while it is sold below the standard one that price and by how much.
+@derive(Eq, Show)
+pub struct PlanOffer { pub id: str, pub price: str, pub standard: str = "", pub off: u64 = 0 }
+@derive(Eq, Show)
+pub struct Offer { pub limited: bool, pub trial: u64, pub yearly: PlanOffer, pub monthly: PlanOffer, pub note: str = "" }
+fn plan_offer(w: words.Words, id: str, minor: u64, standard: u64, currency: str) -> PlanOffer {
+    let off = if standard > 0 && minor < standard { ((1.0 - minor.to_f64() / standard.to_f64()) * 100.0 + 0.5).to_u64() } else { 0 }
+    PlanOffer { id: id.clone(), price: words.money(minor, currency), standard: if off > 0 { words.money(standard, currency) } else { "" }, off }
+}
+/// Today's `premiumOffer`, from the prices the website told this computer last (`premiumPricing`). Until it told any, the
+/// base prices in euro: today guesses the currency from the computer's region, which no screen is told.
+pub fn offer(d: frame.Desk) -> Offer {
+    let w = d.words
+    let of = d.pref("premiumPricing")
+    let known = number_of(of, "monthly") > 0 && number_of(of, "yearly") > 0 && word_of(of, "currency") != ""
+    let cur = if known { word_of(of, "currency") } else { "eur" }
+    let (sm, sy) = (number_of(of, "standardMonthly"), number_of(of, "standardYearly"))
+    let yearly = plan_offer(w, "yearly", if known { number_of(of, "yearly") } else { 2500 }, if known { sy } else { 0 }, cur)
+    let monthly = plan_offer(w, "monthly", if known { number_of(of, "monthly") } else { 400 }, if known { sm } else { 0 }, cur)
+    let code = std.text.ascii_upper_str(cur)
+    let mode = word_of(of, "pricingMode")
+    let note = if known && mode == "adaptive" { w.tv("settings.billing.pricesShownCheckoutConvertLocal", [("pricing", .Text(code))]) } else if known && mode == "fallback" { w.tv("settings.billing.charged", [("pricing", .Text(code))]) } else { "" }
+    let trial = if known { (of.get("trialDays") ?? .Null).as_u64() ?? 14 } else { 14 }
+    Offer { limited: !known || sm == 0 || sy == 0 || yearly.off > 0 || monthly.off > 0, trial, yearly, monthly, note }
+}
+
+/// Date and time as a mail's head has them; "" for a note whose time is not known.
+pub fn State.note_date(s: State, d: frame.Desk) -> str { if s.note_at <= 0 { "" } else { d.words.date_time(words.When { at: s.note_at, offset: d.now.offset }, prefs(d)) } }
+/// Whatever was open before is there again.
+fn State.note_shut(mut s: State, mut d: frame.Desk) { s.note = ""; s.follow_thread(mut d) }
+
+fn State.note_view(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let wide = std.num.min(room, 672.0) - 48.0
+    let c = d.c
+    let w = d.words
+    let name = note_words(s.note)
+    let sells = s.note == "free-nudge"
+    let tint = v.style(ui.Style { bg: looks.paint(c.tint), radius: 18.0 })
+    let card = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER_CARD, pad: insets(16.0, 12.0, 16.0, 12.0) })
+    v.key(.Escape, ui.Mods {}, .NoteShut)
+    v.scroll("note", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("middle", ui.Box { w: .Fill, align: .Center }) { mut v => v.col("in", ui.Box { w: .Fill, max_w: 672.0, pad: insets(24.0, 24.0, 24.0, 24.0) }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+            v.row("face", ui.Box { w: looks.pt(36.0), h: looks.pt(36.0), align: .Center, justify: .Center, style: tint }) { mut v => looks.icon(mut v, "icon", looks.ICON_SPARKLES, 16.0, c.on_tint) }
+            v.decorative()
+            v.col("who", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                controls.text_block(mut v, "title", w.t("lifecycle.$name.subject"), c.ink, 18.0, lined(d, 24.75), looks.SEMIBOLD)
+                v.describe_heading()
+                v.row("line", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                    controls.text_line(mut v, "from", w.t("lifecycle.from"), c.ink, 12.0, 16.0, looks.MEDIUM)
+                    v.col("room", ui.Box { w: .Fill }) { mut _v => }
+                    let came = s.note_date(d)
+                    if came != "" { controls.text_line(mut v, "date", came, c.muted, 12.0, 16.0, looks.REGULAR) }
+                }
+            }
+            controls.icon_button(mut v, c, "close", looks.ICON_X, w.t("common.close"), .Sm, .NoteShut)
+        }
+        gap_h(mut v, "a", 20.0)
+        let end = word_of(d.pref("billingProfile"), "currentPeriodEnd")
+        let date = if when(d, end) is .Some(t) { w.date_long(t, prefs(d)) } else { "" }
+        controls.text_block(mut v, "body", w.tv("lifecycle.$name.body", [("date", .Text(date))]), c.ink, 14.0, lined(d, 22.75), looks.REGULAR)
+        if sells {
+            gap_h(mut v, "over scenes", 20.0)
+            scene(mut v, d, SCENES[0], wide, 2.0)
+            gap_h(mut v, "under first", 12.0)
+            v.row("pair", ui.Box { w: .Fill, gap: 12.0 }) { mut v => for k in 1..3u64 { scene(mut v, d, SCENES[k], (wide - 12.0) / 2.0, 16.0 / 9.0) } }
+            gap_h(mut v, "over free", 12.0)
+            let edge = v.style(ui.Style { border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER_CARD, pad: insets(13.0, 13.0, 13.0, 13.0) })
+            v.row("free", ui.Box { w: .Fill, gap: 16.0, align: .Center, style: edge }) { mut v =>
+                art(mut v, d, "archive", 112.0, 70.0, looks.CORNER)
+                v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                    v.row("head", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                        controls.text_line(mut v, "title", w.t("lifecycle.freeNudge.freeTitle"), c.ink, 14.0, 20.0, looks.SEMIBOLD)
+                        let chip = v.style(ui.Style { bg: looks.paint(c.line), radius: 4.0, pad: insets(6.0, 2.0, 6.0, 2.0) })
+                        v.row("badge", ui.Box { w: .Hug, style: chip }) { mut v => controls.text_line(mut v, "text", w.t("lifecycle.freeBadge").upper(), c.muted, 10.0, 15.0, looks.SEMIBOLD) }
+                    }
+                    controls.text_block(mut v, "text", w.t("lifecycle.freeNudge.freeBlurb"), c.muted, 12.0, lined(d, 19.5), looks.REGULAR)
+                }
+            }
+            gap_h(mut v, "over outro", 20.0)
+            controls.text_block(mut v, "outro", w.t("lifecycle.freeNudge.outro"), c.ink, 14.0, lined(d, 22.75), looks.REGULAR)
+        }
+        if sells { gap_h(mut v, "over offer", 20.0); offer_box(mut v, d, offer(d)) }
+        else {
+            gap_h(mut v, "over go", 24.0)
+            controls.button(mut v, c, "go", w.t("lifecycle.$name.cta"), controls.Button { kind: .Primary, size: .Md }, .NoteGo { star: false })
+        }
+        if sells {
+            gap_h(mut v, "over star", 24.0)
+            v.col("star", ui.Box { w: .Fill, gap: 4.0, style: card }) { mut v =>
+                controls.text_block(mut v, "title", w.t("lifecycle.freeNudge.star.title"), c.ink, 14.0, 20.0, looks.SEMIBOLD)
+                controls.text_block(mut v, "text", w.t("lifecycle.freeNudge.star.blurb"), c.muted, 12.0, lined(d, 19.5), looks.REGULAR)
+                controls.button(mut v, c, "link", w.t("lifecycle.freeNudge.star.link"), controls.Button { kind: .Ghost, size: .Sm }, .NoteGo { star: true })
+            }
+        }
+        gap_h(mut v, "over foot", 32.0)
+        hair(mut v, "line", c.line)
+        gap_h(mut v, "under line", 16.0)
+        controls.text_block(mut v, "foot", w.t("lifecycle.footer"), c.muted, 12.0, lined(d, 19.5), looks.REGULAR)
+    } } }
+}
+/// A drawing filling its place, on the dark ground that today's stand on.
+fn art(mut v: ui.View<Msg>, d: frame.Desk, name: str, w: f32, h: f32, radius: f32) {
+    let ground = v.style(ui.Style { bg: looks.paint(0x141018), radius, clip_children: true })
+    v.col("art", ui.Box { w: looks.pt(w), h: looks.pt(h), align: .Center, justify: .Center, style: ground }) { mut v =>
+        if d.pictures.lookup("reader:art:$name") is .Some(p) { if p.w > 0.0 && p.h > 0.0 {
+            let part = std.num.max(w / p.w, h / p.h)
+            v.image("picture", ui.Size { w: p.w * part, h: p.h * part }, p.image)
+            v.decorative()
+        } }
+    }
+}
+/// What Premium is for, as a picture with a few words under it.
+fn scene(mut v: ui.View<Msg>, d: frame.Desk, name: str, w: f32, ratio: f32) {
+    let c = d.c
+    let card = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER_CARD, clip_children: true })
+    v.col(name, ui.Box { w: looks.pt(w), style: card }) { mut v =>
+        art(mut v, d, name, w, w / ratio, 0.0)
+        v.col("words", ui.Box { w: .Fill, gap: 4.0, pad: insets(16.0, 12.0, 16.0, 12.0) }) { mut v =>
+            controls.text_block(mut v, "title", d.words.t("lifecycle.freeNudge.scene.$name.title"), c.ink, 14.0, 20.0, looks.SEMIBOLD)
+            controls.text_block(mut v, "text", d.words.t("lifecycle.freeNudge.scene.$name.blurb"), c.muted, 12.0, lined(d, 19.5), looks.REGULAR)
+        }
+    }
+}
+/// Each plan is its own button and opens Billing.
+fn offer_box(mut v: ui.View<Msg>, d: frame.Desk, o: Offer) {
+    let c = d.c
+    let w = d.words
+    let box_style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(looks.mix(c.surface, c.ring, 30)), radius: looks.CORNER_CARD, pad: insets(17.0, 17.0, 17.0, 17.0) })
+    v.col("offer", ui.Box { w: .Fill, style: box_style }) { mut v =>
+        if o.limited {
+            controls.text_block(mut v, "title", w.t("lifecycle.freeNudge.offer.title"), c.ink, 14.0, 20.0, looks.SEMIBOLD)
+            gap_h(mut v, "a", 4.0)
+            controls.text_block(mut v, "blurb", w.t("lifecycle.freeNudge.offer.blurb"), c.muted, 12.0, lined(d, 19.5), looks.REGULAR)
+            gap_h(mut v, "b", 20.0)
+        }
+        plan(mut v, d, o.yearly, true, w.t(if o.trial > 0 { "lifecycle.freeNudge.cta" } else { "settings.billing.yearly" }), if o.trial > 0 { w.tv("lifecycle.freeNudge.offer.trialDays", [("days", .Count(o.trial.to_i64()))]) } else { "" })
+        gap_h(mut v, "c", 12.0)
+        plan(mut v, d, o.monthly, false, w.t("settings.billing.monthly"), w.t("settings.billing.cancelAnytime"))
+        if o.note != "" { gap_h(mut v, "d", 8.0); controls.text_block(mut v, "note", o.note, c.muted, 12.0, 16.0, looks.REGULAR) }
+    }
+}
+fn plan(mut v: ui.View<Msg>, d: frame.Desk, p: PlanOffer, best: bool, title: str, sub: str) {
+    let c = d.c
+    let w = d.words
+    let price = w.tv(if best { "lifecycle.freeNudge.offer.perYear" } else { "lifecycle.freeNudge.offer.perMonth" }, [("price", .Text(p.price.clone()))])
+    let face = Face { bg: .Some(if best { c.tint } else { c.bg }), hover: .Some(if best { looks.mix(c.surface, c.ring, 20) } else { c.bg }), edge: .Some(if best { c.ring } else { c.line }), pad: insets(17.0, 13.0, 17.0, 13.0) }
+    tap(mut v, p.id, ui.Box { w: .Fill, gap: 12.0 }, face, "$title, $price", .NotePlan { id: p.id.clone() }) { mut v =>
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            if best { controls.text_line(mut v, "best", w.t("lifecycle.freeNudge.offer.bestOffer"), c.accent, 11.0, 16.0, looks.BOLD) }
+            controls.text_line(mut v, "title", title, c.ink, 14.0, 20.0, looks.SEMIBOLD, .Fill)
+            if sub != "" { controls.text_line(mut v, "sub", sub, c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+        }
+        v.col("price", ui.Box { w: .Hug, align: .End }) { mut v =>
+            controls.text_line(mut v, "sum", price, c.ink, 16.0, 24.0, looks.BOLD)
+            if p.off > 0 { v.row("off", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+                v.stack("was", ui.Box { w: .Hug, align: .Center }) { mut v =>
+                    controls.text_line(mut v, "text", p.standard, c.muted, 12.0, 16.0, looks.REGULAR)
+                    let bar = v.style(ui.Style { bg: looks.paint(c.muted) })
+                    v.col("through", ui.Box { w: .Fill, h: looks.pt(16.0), justify: .Center }) { mut v => v.rect("line", ui.Box { w: .Fill, h: looks.pt(1.0), style: bar }) }
+                }
+                controls.text_line(mut v, "less", w.tv("lifecycle.freeNudge.offer.off", [("percent", .Text("${p.off}"))]), c.accent, 12.0, 16.0, looks.SEMIBOLD)
+            } }
+        }
+    }
+}

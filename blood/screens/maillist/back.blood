@@ -1,0 +1,279 @@
+/// Undo, and snoozing. What was done last can be taken back until the next thing is done.
+namespace maillist
+
+@derive(std.Json) priv struct Returned { @std.Json(rename: "accountId") account: str, mailbox: str, uid: u64, @std.Json(rename: "newUid") now: Option<u64>, error: Option<str> }
+@derive(std.Json) priv struct Restored { restored: Option<Vec<Returned>>, recovered: Option<Vec<Returned>>, failed: Option<Vec<Returned>> }
+@derive(std.Json) priv struct Binned { id: str, @std.Json(rename: "accountId") account: str, mailbox: str, uid: u64 }
+
+// ---- What is offered ----
+
+/// Newer things the person did keep their place.
+fn Deeds.offer(mut d: Deeds, group: u64, key: str, count: u64, folder: str, move backs: Vec<Back>) {
+    if d.undo is .Some(u) { if u.group > group { return } }
+    if d.undo is .Some(u) {
+        // Another folder of the same deed.
+        if u.group == group { let all = u.clone(); all.count += count; all.backs.append_move(move backs); d.undo = .Some(move all); d.news.push(.Undo); return }
+    }
+    d.undo = .Some(Undo { group, key: key.clone(), count, folder: folder.clone(), backs: move backs })
+    d.news.push(.Undo)
+}
+/// "Moved to Trash" only when all of it went there, and no undo for what is nowhere any more.
+fn Deeds.offer_deleted(mut d: Deeds, group: u64, move backs: Vec<Back>) {
+    if backs.is_empty() { return }
+    if d.undo is .Some(u) {
+        if u.group > group { return }
+        if u.group == group { let all = u.backs.clone(); all.append_move(move backs); backs = move all }
+    }
+    let (trash, bin, gone): (u64, u64, u64) = (0, 0, 0)
+    for b in backs { if b is .Deleted { mail, landed } { match way_back(mail, landed) { .Trash => trash += 1, .Bin | .Look => bin += 1, .None => gone += 1 } } }
+    let can = trash + bin > 0
+    let key = if trash > 0 && bin == 0 { "undo.deleted" } else if can { "undo.deletedKept" } else { "undo.deletedPermanently" }
+    d.undo = .Some(Undo { group, key: key.clone(), count: if can { trash + bin } else { gone }, can, backs: move backs })
+    d.news.push(.Undo)
+}
+@derive(Copy, Eq) priv enum Way { Trash, Bin, Look, None }
+priv fn way_back(t: Target, l: Landed) -> Way {
+    if l.trash_uid is .Some(_) || (l.trash is .Some(_) && !t.id.is_empty()) { return .Trash }
+    if l.bin is .Some(_) { return .Bin }
+    // It went while the connection was away: the daemon's bin knows.
+    if l.trash is .None && !t.id.is_empty() && l.kind == "unseen" { return .Look }
+    .None
+}
+/// A flag is offered to be taken back as soon as it is asked for. What was not done is not.
+fn Deeds.nothing_to_undo(mut d: Deeds, group: u64, mails: [Target]) {
+    let .Some(now) = d.undo else { return }
+    if now.group != group { return }
+    let u = now.clone()
+    u.count = 0
+    u.backs = []
+    for b in now.backs { if b is .Flag { mails: list, flag, on } {
+        let left: Vec<Target> = [t.clone() for t in list if !mails.any(|x| x.key == t.key)]
+        u.count += left.len()
+        u.backs.push(.Flag { mails: move left, flag: flag.clone(), on })
+    } }
+    d.undo = if u.count == 0 { .None } else { .Some(move u) }
+    d.news.push(.Undo)
+}
+/// An undo that wasn't done can be pressed again.
+fn Deeds.offer_again(mut d: Deeds, i: u64, mails: [Target]) {
+    if d.undo is .Some(u) { if u.group != d.jobs[i].group { return } }
+    let j = d.jobs[i]
+    let back: Back = match j.what {
+        .Move { to, .. } => .Move { mails: mails.to_vec(), to: to.clone() }
+        .Flag { flag, on } => .Flag { mails: mails.to_vec(), flag: flag.clone(), on }
+        _ => return
+    }
+    if d.undo is .Some(u) { let all = u.clone(); all.count += mails.len(); all.backs.push(move back); d.undo = .Some(move all); d.news.push(.Undo); return }
+    let (key, folder) = ("undo.moved", "")
+    for t in d.undoing { if t.group == j.group { key = t.undo.key.clone(); folder = t.undo.folder.clone() } }
+    d.undo = .Some(Undo { group: j.group, key, count: mails.len(), folder, backs: [move back] })
+    d.news.push(.Undo)
+}
+
+// ---- Taking it back ----
+
+/// False when there is nothing to take back.
+pub fn Deeds.take_back(mut d: Deeds) -> bool {
+    let .Some(u) = d.undo else { return false }
+    if !u.can { return false }
+    let u = u.clone()
+    d.undo = .None
+    d.news.push(.Undo)
+    d.last += 1
+    let group = d.last
+    d.undoing.retain { t => t.open > 0 || d.jobs.any(|j| j.group == t.group) }
+    let taken = Taken { group, undo: u.clone() }
+    let (items, ids): (Vec<str>, Vec<str>) = ([], [])
+    let look = false
+    for b in move u.backs {
+        match move b {
+            .Flag { mails, flag, on } => { let first = d.jobs.len(); let _ = d.begin(.Flag { flag, on }, move mails, group, true); for i in first..d.jobs.len() { d.jobs[i].undo = true } }
+            .Move { mails, to } => {
+                if mails.is_empty() { continue }
+                d.last += 1
+                let (account, mailbox) = (mails[0].key.account.clone(), mails[0].key.mailbox.clone())
+                d.jobs.push(Job { n: d.last, group, what: .Move { to }, account, mailbox, mails: move mails, quiet: true, undo: true })
+                d.ready(d.jobs.len() - 1)
+            }
+            .Deleted { mail, landed } => {
+                // Back on screen first: an empty list while the server works looks like an undo that did nothing.
+                let way = way_back(mail, landed)
+                if way == .None { continue }
+                d.change(name_of(mail.key)) { mut m => m.hidden = false; m.busy = true }
+                match way {
+                    .Trash => items.push(item(mail, landed))
+                    .Bin => ids.push(landed.bin ?? "")
+                    .Look | .None => look = true
+                }
+            }
+            .Wake { rows } => for r in rows { taken.open += 1; d.call("wake:$group", client.Method.SNOOZE_CANCEL, "{\"id\":${std.json.encode(r)}}") }
+        }
+    }
+    if !items.is_empty() { taken.open += 1; d.call("restore:$group", client.Method.MESSAGES_RESTORE, "{\"items\":[${std.text.join(items, ",")}]}") }
+    if look { taken.open += 1; taken.ids = move ids; d.call("bin:$group", client.Method.DELETED_LIST, "{}") }
+    else if !ids.is_empty() { taken.open += 1; d.recover(group, ids) }
+    d.undoing.push(move taken)
+    d.news.push(.Changed)
+    d.pump()
+    true
+}
+fn Deeds.recover(mut d: Deeds, group: u64, ids: [str]) { d.call("recover:$group", client.Method.DELETED_RECOVER, "{\"ids\":${std.json.encode(ids.to_vec())},\"target\":\"server\"}") }
+priv fn or_null(s: Option<str>) -> str { if s is .Some(x) { std.json.encode(x) } else { "null" } }
+priv fn item(t: Target, l: Landed) -> str {
+    let uid = if l.trash_uid is .Some(n) { "$n" } else { "null" }
+    let id = if t.id.is_empty() { "null" } else { std.json.encode(t.id) }
+    "{\"accountId\":${std.json.encode(t.key.account)},\"mailbox\":${std.json.encode(t.key.mailbox)},\"uid\":${t.key.uid},\"trash\":${or_null(l.trash)},\"trashUid\":$uid,\"messageId\":$id,\"binId\":${or_null(l.bin)},\"row\":null}"
+}
+
+/// The answers to the calls of an undo.
+fn Deeds.undone(mut d: Deeds, kind: str, group: u64, move result: Result<str, client.CallError>) {
+    let .Some(at) = d.undoing.find_index({ t => t.group == group }) else { return }
+    let (u, ids) = (d.undoing[at].undo.clone(), d.undoing[at].ids.clone())
+    d.undoing[at].open = d.undoing[at].open.saturating_sub(1)
+    if kind == "wake" {
+        d.news.push(.Snoozes)
+        if result is .Err(e) { if d.undo is .None { d.undo = .Some(move u); d.news.push(.Undo) }; d.news.push(.Failed { key: "undo.failed", why: e.key(), count: 1 }) }
+        return
+    }
+    // Only what this call was for: the other half has an answer of its own.
+    let missing = d.undoing[at].missing.clone()
+    u.backs.retain { b => if b is .Deleted { mail, landed } { let way = way_back(mail, landed); way != .None && (way == .Trash) == (kind == "restore") && !missing.contains(name_of(mail.key)) } else { false } }
+    if kind == "bin" {
+        let all: Vec<Binned> = []
+        if result is .Ok(text) { all = std.json.decode<Vec<Binned>>(text) ?? [] }
+        let none: Vec<Back> = []
+        for b in u.backs { if b is .Deleted { mail, landed } { if way_back(mail, landed) == .Look {
+            let had = ids.len()
+            for x in all { if x.account == mail.key.account && x.mailbox == mail.key.mailbox && x.uid == mail.key.uid { ids.push(x.id.clone()) } }
+            if ids.len() == had { none.push(b.clone()) }
+        } } }
+        if ids.is_empty() { d.undo_lost(move u, if result is .Err(e) { e.key() } else { "deletedBin.recoverFailed" }, .None); return }
+        for b in none { if b is .Deleted { mail, .. } { d.undoing[at].missing.push(name_of(mail.key)) } }
+        d.undoing[at].open += 1
+        d.recover(group, ids)
+        if !none.is_empty() { u.backs = move none; d.undo_lost(move u, if result is .Err(e) { e.key() } else { "deletedBin.recoverFailed" }, .None) }
+        return
+    }
+    match result {
+        .Err(e) => d.undo_lost(move u, e.key(), .None)
+        .Ok(text) => {
+            let said = std.json.decode<Restored>(text) catch { _ => { d.undo_lost(move u, "deletedBin.recoverFailed", .None); return } }
+            let home = said.restored ?? said.recovered ?? []
+            for r in home {
+                // The server gives it a new number, so the old row goes and the folder is read again.
+                let same = r.now == .Some(r.uid)
+                d.change("${r.account}:${r.mailbox}:${r.uid}") { mut m => m.hidden = !same; m.busy = false }
+                if !same { d.news.push(.Folder { account: r.account.clone(), mailbox: r.mailbox.clone() }) }
+            }
+            let bad = said.failed ?? []
+            if bad.is_empty() && !home.is_empty() { d.news.push(.Changed); return }
+            d.undo_lost(move u, if bad.is_empty() { "deletedBin.recoverFailed" } else { bad[0].error ?? "deletedBin.recoverFailed" }, .Some(["${r.account}:${r.mailbox}:${r.uid}" for r in home]))
+        }
+    }
+}
+/// Nobody knows, or it didn't work: the rows go again, the folder is read, and the undo is offered again.
+fn Deeds.undo_lost(mut d: Deeds, move u: Undo, why: str, home: Option<Vec<str>>) {
+    let rest: Vec<Back> = []
+    for b in u.backs {
+        if b is .Deleted { mail, .. } {
+            if home is .Some(list) { if list.contains(name_of(mail.key)) { continue } }
+            d.change(name_of(mail.key)) { mut m => m.hidden = true; m.busy = false }
+            d.news.push(.Folder { account: mail.key.account.clone(), mailbox: mail.key.mailbox.clone() })
+            rest.push(b.clone())
+        }
+    }
+    u.count = rest.len()
+    u.backs = move rest
+    if d.undo is .Some(now) { if now.group == u.group { let all = now.clone(); all.count += u.count; all.backs.append_cloned(u.backs); d.undo = .Some(move all); d.news.push(.Undo) } }
+    else { d.undo = .Some(move u); d.news.push(.Undo) }
+    d.news.push(.Failed { key: "undo.failed", why: why.clone(), count: 1 })
+    d.news.push(.Changed)
+}
+
+// ---- Snoozing ----
+
+const REFUSED: str = "E_SNOOZE_FOLDER_REFUSED:"
+
+fn Deeds.got_folder(mut d: Deeds, i: u64, move result: Result<str, client.CallError>) {
+    match result {
+        .Ok(text) => {
+            d.jobs[i].folder = std.json.decode<str>(text) ?? ""
+            if d.jobs[i].folder.is_empty() { d.refused(i, "errors.flagNotConfirmed") } else { d.jobs[i].step = .Ahead }
+        }
+        .Err(e) => {
+            if e is .Refused { message, .. } {
+                if message.starts_with(REFUSED) {
+                    // The server wants no such folder: the mail stays and is only hidden here until its time.
+                    let mails = d.jobs[i].mails.clone()
+                    d.leave(mails)
+                    d.write_rows(i, move mails)
+                    return
+                }
+            }
+            // Nothing is moved yet.
+            d.not_done(i, d.jobs[i].mails.clone(), e)
+            d.jobs[i].step = .Over
+        }
+    }
+}
+/// `now`: the mails where they lie, in the order of the job's.
+fn Deeds.write_rows(mut d: Deeds, i: u64, move now: Vec<Target>) {
+    if now.is_empty() { d.jobs[i].step = .Over; return }
+    let uids: Vec<Option<u64>> = []
+    for t in now { uids.push(if t.key.uid == 0 { .None } else { .Some(t.key.uid) }) }
+    let kept: Vec<Target> = []
+    for t in d.jobs[i].mails { for n in now { if n.id == t.id { kept.push(t.clone()); break } } }
+    d.jobs[i].mails = move kept
+    d.jobs[i].there = move uids
+    d.jobs[i].at = 0
+    d.jobs[i].entry = .None
+    d.next_row(i)
+}
+fn Deeds.next_row(mut d: Deeds, i: u64) {
+    let at = d.jobs[i].at
+    if at >= d.jobs[i].mails.len() {
+        d.news.push(.Snoozes)
+        d.news.push(.Changed)
+        let rows = d.jobs[i].rows.clone()
+        if !rows.is_empty() { let many = rows.len(); d.offer(d.jobs[i].group, "undo.snoozed", many, "", [.Wake { rows: move rows }]) }
+        d.jobs[i].step = .Over
+        return
+    }
+    d.jobs[i].step = .Rows
+    let .Snooze { until } = d.jobs[i].what else { return }
+    let uid = if d.jobs[i].there[at] is .Some(n) { "$n" } else { "null" }
+    let id = std.json.encode(d.jobs[i].mails[at].id)
+    let params = "{${d.jobs[i].place()},\"snoozedMailbox\":${std.json.encode(d.jobs[i].folder)},\"uid\":$uid,\"messageId\":$id,\"wakeAt\":$until}"
+    d.call("row:${d.jobs[i].n}", client.Method.SNOOZE_CREATE, move params)
+}
+@derive(std.Json) priv struct Row1 { id: str }
+fn Deeds.got_row(mut d: Deeds, i: u64, move result: Result<str, client.CallError>) {
+    if !(d.jobs[i].step is .Rows) { return }
+    let at = d.jobs[i].at
+    match result {
+        .Ok(text) => {
+            let r = std.json.decode<Row1>(text) ?? Row1 { id: "" }
+            if !r.id.is_empty() { d.jobs[i].rows.push(move r.id) }
+            d.jobs[i].at += 1
+            d.next_row(i)
+        }
+        .Err(.Refused { message, .. }) => {
+            // Nothing would ever wake it: back where it was.
+            let t = d.jobs[i].mails[at].clone()
+            let to = t.key.mailbox.clone()
+            d.news.push(.Failed { key: "snooze.failed", why: message.clone(), count: 1 })
+            if d.jobs[i].folder.is_empty() { d.change(name_of(t.key)) { mut m => m.hidden = false; m.busy = false } }
+            else {
+                d.last += 1
+                t.key = frame.Key { account: t.key.account.clone(), mailbox: d.jobs[i].folder.clone(), uid: d.jobs[i].there[at] ?? 0 }
+                let (account, mailbox, group) = (t.key.account.clone(), t.key.mailbox.clone(), d.jobs[i].group)
+                d.jobs.push(Job { n: d.last, group, what: .Move { to }, account, mailbox, mails: [move t], quiet: true })
+                d.ready(d.jobs.len() - 1)
+            }
+            d.jobs[i].at += 1
+            d.next_row(i)
+        }
+        // Whether the row is there is read with the next connection; then it is written or not.
+        .Err(_) => d.jobs[i].step = .Doubt
+    }
+}

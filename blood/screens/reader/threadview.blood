@@ -1,0 +1,276 @@
+/// A conversation: its bar and heading, and its mails as cards, as short rows, as a list beside one of them, or to be ticked.
+namespace reader
+
+/// How many of them lie in which folder: "2 in Inbox · 1 in Sent".
+pub fn places(d: frame.Desk, keys: Vec<frame.Key>) -> str {
+    let w = d.words
+    let counts: Vec<(str, u64)> = []
+    for k in keys {
+        let name = folder_called(d, k.mailbox)
+        let found = false
+        for c in mut counts { if c.0 == name { c.1 += 1; found = true } }
+        if !found { counts.push((name, 1)) }
+    }
+    std.text.join(counts.map(|c| w.tv("desk.countInFolder", [("count", .Text("${c.1}")), ("folder", .Text(c.0.clone()))])), " · ")
+}
+pub fn folder_called(d: frame.Desk, mailbox: str) -> str {
+    if mailbox == "INBOX" { return d.words.t("sidebar.inbox") }
+    if mailbox == "Sent" { return d.words.t("list.sent") }
+    mailbox.clone()
+}
+fn plain_button(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, name: str, move msg: Msg) {
+    tap(mut v, key, ui.Box { w: .Hug, h: looks.pt(34.0) }, Face { hover: .Some(c.hover), pad: insets(8.0, 0.0, 8.0, 0.0) }, name, move msg) { mut v => line_of(mut v, "text", label, c.accent, c.accent, 14.0, 21.0, looks.MEDIUM) }
+}
+fn State.thread_head(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let c = d.c
+    let w = d.words
+    let side = side_of(room)
+    let n = s.thread.len()
+    let picked = s.ticks(d).len()
+    v.col("heading", ui.Box { w: .Fill, pad: insets(side, 0.0, side, 18.0) }) { mut v =>
+        v.row("bar", ui.Box { w: .Fill, h: looks.pt(61.0), gap: if side == 12.0 { 2.0 } else { 6.0 }, align: .Center }) { mut v =>
+            if side != 12.0 { looks.icon(mut v, "icon", looks.ICON_MESSAGES_SQUARE, 18.0, c.muted) }
+            v.row("count", ui.Box { w: .Fill, pad: insets(4.0, 0.0, 0.0, 0.0) }) { mut v =>
+                controls.text_line(mut v, "text", if s.choosing { w.tv("desk.countOfTotalSelected", [("count", .Text("$picked")), ("total", .Text("$n"))]) } else { w.tv("common.emailCount", [("count", .Count(n.to_i64()))]) }, c.muted, 14.0, 21.0, looks.MEDIUM, .Fill)
+                v.describe_live_polite()
+            }
+            if s.choosing {
+                v.key(.Escape, ui.Mods {}, .Choose { on: false })
+                let all = picked == n
+                let label = if all { w.t("common.clear") } else { "${w.t("list.hideViewMailSelectAll")} $n" }
+                plain_button(mut v, c, "all", label, label, .TickAll { on: !all })
+                plain_button(mut v, c, "cancel", w.t("common.cancel"), w.t("desk.cancelThreadSelection"), .Choose { on: false })
+                plain_button(mut v, c, "done", w.t("common.done"), w.t("common.done"), .Chosen)
+            } else {
+                plain_button(mut v, c, "select", w.t("mobile.quickActions.select"), w.t("desk.selectEmailsInThread"), .Choose { on: true })
+                let id = v.scope_id().child("options")
+                tap(mut v, "options", ui.Box { w: .Hug, h: looks.pt(34.0) }, Face { hover: .Some(c.hover), pad: insets(8.0, 0.0, 8.0, 0.0) }, w.t("desk.threadOptions"), .ThreadMenu { at: id }) { mut v => icon_of(mut v, "icon", looks.ICON_MORE_HORIZONTAL, 19.0, c.muted, c.muted) }
+                hint(mut v, d, id, w.t("desk.threadOptions"))
+                v.row("tools", ui.Box { w: .Hug }) { mut v =>
+                    let kept_all = true
+                    for k in s.thread { if !kept(d, k) { kept_all = false } }
+                    let name = w.t(if kept_all { "quickActions.unkeep" } else { "quickActions.keep" })
+                    controls.icon_button_with(mut v, c, "keep", if kept_all { looks.ICON_BOOKMARK_CHECK } else { looks.ICON_BOOKMARK_PLUS }, name, .Sm, .KeepThread, controls.State { on: kept_all }) { mut v, id => hint(mut v, d, id, name) }
+                    controls.icon_button(mut v, c, "close", looks.ICON_X, w.t("common.close"), .Sm, .Close)
+                }
+            }
+        }
+        hair(mut v, "line", c.line)
+        let size = title_size(room)
+        let line = lined(d, size * 1.22)
+        let up = controls.lift(size, line)
+        gap_h(mut v, "gap", 12.0 - up)
+        let first = s.thread_subject(d)
+        heading(mut v, "subject", if first == "" { w.t("common.noSubject") } else { free(s, d, first) }, c.ink, size, line, room - 2.0 * side)
+        v.describe_heading()
+        gap_h(mut v, "gap2", 6.0 + line - controls.own_line(size) + up)
+        controls.text_line(mut v, "places", places(d, s.thread), c.muted, 14.0, 21.0, looks.REGULAR, .Fill)
+        let outside = s.outside(d)
+        if s.choosing && outside > 0 { v.row("outside", ui.Box { w: .Fill, h: looks.pt(40.0), pad: insets(0.0, 6.0, 0.0, 0.0), align: .Center }) { mut v =>
+            controls.text_line(mut v, "text", "${w.t("desk.outsideThisThread")} · ${w.tv("common.selectedCount", [("count", .Count(outside.to_i64()))])}", c.muted, 14.0, 20.0, looks.REGULAR)
+            plain_button(mut v, c, "only", w.t("desk.keepOnlyThisThread"), w.t("desk.keepOnlyThisThread"), .OnlyThread)
+        } }
+    }
+}
+/// What the conversation is about: its first mail's subject, as the list has it.
+fn State.thread_subject(s: State, d: frame.Desk) -> str {
+    if s.thread.is_empty() { return "" }
+    let key = s.thread[0].clone()
+    if row_of(d, key) is .Some(r) { return d.rows[r].mail.subject.clone() ?? "" }
+    if s.find(key) is .Some(i) { s.mails[i].letter.subject.clone() } else { "" }
+}
+/// The order the person chose: newest first, or last.
+pub fn State.in_order(s: State, d: frame.Desk) -> Vec<frame.Key> {
+    let out = s.thread.clone()
+    if d.text("threadSortOrder", "oldest-first") == "newest-first" { out.reverse() }
+    out
+}
+
+/// What a folded row shows, from the letter when it was read, else from the list.
+struct Brief { from: Person, to: str, subject: str, text: str, date: str, held: Option<u64> }
+fn State.brief(s: State, d: frame.Desk, key: frame.Key) -> Brief {
+    let b = Brief { from: Person {}, to: "", subject: "", text: "", date: "", held: s.find(key) }
+    if row_of(d, key) is .Some(r) {
+        let m = d.rows[r].mail
+        if m.from is .Some(p) { b.from = Person { name: p.name.clone() ?? "", address: p.address.clone() ?? "" } }
+        b.subject = m.subject.clone() ?? ""
+        b.date = m.date.clone() ?? (m.arrived.clone() ?? "")
+        b.text = m.preview.clone() ?? ""
+    }
+    if b.held is .Some(i) { if s.mails[i].phase is .Ready {
+        let l = s.mails[i].letter
+        b.from = l.from.clone()
+        b.to = s.people_line(d, l.to)
+        b.date = l.date.clone()
+        if l.text != "" { b.text = l.text.clone() }
+    } }
+    if b.text.trim() == "" { b.text = b.subject.clone() }
+    b.text = std.text.join(b.text.split_whitespace().map(|x| x.clone()), " ")
+    b
+}
+fn short_date(d: frame.Desk, date: str) -> str { if when(d, date) is .Some(t) { d.words.email_date(t, d.now, prefs(d)) } else { "" } }
+/// Where it is kept.
+fn State.kept(s: State, d: frame.Desk, key: frame.Key) -> Custody {
+    let m = if s.find(key) is .Some(i) { s.mails[i].stand_in() } else { Mail { key: key.clone(), serial: 0, letter: Letter {} } }
+    if row_of(d, key) is .Some(r) { m.letter.stored = m.letter.stored || (d.rows[r].mail.stored ?? false) }
+    custody(d, m)
+}
+fn State.kept_icon(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: frame.Key, size: f32, label: bool) {
+    let c = s.kept(d, key)
+    looks.icon(mut v, "kept", c.icon, size, c.rgb)
+    v.describe_label(c.label)
+    if label { controls.text_line(mut v, "kept text", c.label, c.rgb, 13.0, lined(d, 19.5), looks.REGULAR) }
+}
+/// Only what `custody` looks at.
+fn Mail.stand_in(m: Mail) -> Mail { Mail { key: m.key.clone(), serial: m.serial, letter: Letter { stored: m.letter.stored, on_server: m.letter.on_server }, backed: m.backed } }
+
+fn State.cards(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let side = side_of(room)
+    v.scroll("cards", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("in", ui.Box { w: .Fill, pad: insets(side, 0.0, side, 0.0) }) { mut v =>
+        for key in s.in_order(d) {
+            let name = "${key.account} ${key.mailbox} ${key.uid}"
+            if s.choosing { s.pick_row(mut v, d, name, key) }
+            else if s.is_open(key) && s.find(key) is .Some(i) { s.open_card(mut v, d, name, i, room - 2.0 * side) }
+            else if d.text("threadReaderLayout", "timeline") == "compact" { s.short_row(mut v, d, name, key) }
+            else { s.folded_card(mut v, d, name, key, room - 2.0 * side) }
+            gap_h(mut v, "gap $name", 12.0)
+        }
+    } }
+}
+/// What a card lies on: lighter than its ground in the dark.
+fn paper_rgb(d: frame.Desk) -> u32 { if d.dark() { d.c.surface } else { d.c.list } }
+fn paper(mut v: ui.View<Msg>, d: frame.Desk, pad: ui.Insets) -> ui.StyleId { v.style(ui.Style { bg: looks.paint(paper_rgb(d)), radius: 16.0, pad }) }
+/// An unfolded mail with everything it has.
+fn State.open_card(s: State, mut v: ui.View<Msg>, d: frame.Desk, name: str, i: u64, room: f32) {
+    let m = s.mails[i]
+    let c = d.c
+    let style = paper(mut v, d, insets(5.0, 5.0, 5.0, 5.0))
+    v.col(name, ui.Box { w: .Fill, style }) { mut v => s.open_mail(mut v, d, i, room - 10.0) }
+}
+fn State.open_mail(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64, room: f32) {
+    let m = s.mails[i]
+    s.sender(mut v, d, i, true, true, room)
+    s.meta(mut v, d, m.key, true, room)
+    s.field_strip(mut v, d, m, room)
+    v.col("acts", ui.Box { w: .Fill, pad: insets(12.0, if d.mac { 7.5 } else { 8.0 }, 12.0, 8.0) }) { mut v => s.bar(mut v, d, i, room - 24.0) }
+    v.row("under acts", ui.Box { w: .Fill, pad: insets(12.0, 0.0, 12.0, 0.0) }) { mut v => hair(mut v, "line", d.c.line) }
+    motions.folded(mut v, "insights", s.insights) { mut v => if s.now_mail == m.serial { s.insight_rows(mut v, d, i) } }
+    v.col("content", ui.Box { w: .Fill, pad: insets(12.0, 12.0, 12.0, 12.0) }) { mut v =>
+        s.text(mut v, d, i)
+        if !s.thread.is_empty() && m.key == s.thread[newest(d, s.thread)] { s.quick(mut v, d, m, room, 12.0) }
+        s.file_rows(mut v, d, i, room - 24.0, true)
+    }
+}
+/// Under a card's sender: where the mail is kept, when it is open, and its tags.
+fn State.meta(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: frame.Key, open: bool, room: f32) {
+    let own: Vec<Tag> = []
+    let serial: u64 = 0
+    if s.find(key) is .Some(i) { serial = s.mails[i].serial; for id in s.mails[i].tags { for t in s.tags { if t.id == id { own.push(t.clone()) } } } }
+    if !open && own.is_empty() { return }
+    // What doesn't fit beside it goes on a line of its own.
+    if open && !own.is_empty() {
+        let used = 15.0f32 + 6.0 + wide(mut v, s.kept(d, key).label, 13.0, looks.REGULAR) + 12.0 - 4.0
+        for t in own { used += wide(mut v, t.name, 11.0, looks.REGULAR) + if d.dark() { 45.0 } else { 35.0 } }
+        if used > room - 74.0 {
+            v.col("meta", ui.Box { w: .Fill, pad: insets(60.0, 0.0, 14.0, 8.0), gap: 8.0 }) { mut v =>
+                v.row("where", ui.Box { w: .Fill, h: looks.pt(19.5), gap: 6.0, align: .Center }) { mut v => s.kept_icon(mut v, d, key, 15.0, true) }
+                v.row("tags", ui.Box { w: .Fill, h: looks.pt(24.0), gap: 4.0, align: .Center }) { mut v => s.chip_row(mut v, d, serial, own) }
+            }
+            return
+        }
+    }
+    v.row("meta", ui.Box { w: .Fill, h: looks.pt(if open { 27.5 } else { 26.0 }), pad: insets(60.0, 0.0, 14.0, 8.0), gap: 12.0, align: .Center }) { mut v =>
+        if open { v.row("where", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v => s.kept_icon(mut v, d, key, 15.0, true) } }
+        if !own.is_empty() { v.row("tags", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v => s.chip_row(mut v, d, serial, own) } }
+    }
+}
+/// A folded mail: who, to whom, when, and the start of it.
+fn State.folded_card(s: State, mut v: ui.View<Msg>, d: frame.Desk, name: str, key: frame.Key, room: f32) {
+    let b = s.brief(d, key)
+    let c = d.c
+    let w = d.words
+    let who = named(d, b.from.called(w))
+    tap(mut v, name, ui.Box { w: .Fill }, Face { bg: .Some(paper_rgb(d)), hover: .Some(c.hover), corner: 16.0, pad: insets(5.0, 5.0, 5.0, 5.0) }, "$who, ${w.t("email.sender.showDetails")}", .Pick { key: key.clone() }) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v =>
+        if b.held is .Some(i) { s.sender(mut v, d, i, true, false, room - 10.0) }
+        v.row("start", ui.Box { w: .Fill, pad: insets(60.0, 2.0, 14.0, 10.0) }) { mut v => controls.text_line(mut v, "text", free(s, d, start_of(b.text)), c.muted, 14.0, 16.0, looks.REGULAR, .Fill) }
+        s.meta(mut v, d, key, false, 0.0)
+    } }
+}
+/// The same as one short row.
+fn State.short_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, name: str, key: frame.Key) {
+    let b = s.brief(d, key)
+    let c = d.c
+    let w = d.words
+    let who = named(d, b.from.called(w))
+    tap(mut v, name, ui.Box { w: .Fill }, Face { bg: .Some(paper_rgb(d)), hover: .Some(c.hover), corner: 16.0, pad: insets(5.0, 5.0, 5.0, 5.0) }, who, .Pick { key: key.clone() }) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v =>
+        v.row("row", ui.Box { w: .Fill, h: looks.pt(52.0), gap: 12.0, pad: insets(12.0, 0.0, 12.0, 0.0), align: .Center }) { mut v =>
+            kept_tile(mut v, c, s.kept(d, key), 14.0)
+            v.col("lines", ui.Box { w: .Fill }) { mut v =>
+                v.row("who", ui.Box { w: .Fill, h: looks.pt(20.0), gap: 8.0 }) { mut v =>
+                    controls.text_line(mut v, "name", who, c.ink, 14.0, 20.0, looks.SEMIBOLD)
+                    if b.to != "" { controls.text_line(mut v, "to", w.tv("email.header.to", [("to", .Text(b.to.clone()))]), c.muted, 12.0, 21.0, looks.REGULAR, .Fill) } else { v.space() }
+                    controls.text_line(mut v, "date", short_date(d, b.date), c.muted, 12.0, 16.0, looks.REGULAR)
+                }
+                controls.text_line(mut v, "text", free(s, d, start_of(b.text)), c.muted, 12.0, 16.0, looks.REGULAR, .Fill)
+            }
+        }
+        s.meta(mut v, d, key, false, 0.0)
+    } }
+}
+/// A row with a round box to tick.
+fn State.pick_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, name: str, key: frame.Key) {
+    let b = s.brief(d, key)
+    let c = d.c
+    let w = d.words
+    let on = d.picked.contains(key)
+    let who = named(d, b.from.called(w))
+    // The list's own line, not the letter's text.
+    let text = b.text.clone()
+    if row_of(d, key) is .Some(r) { let has = d.rows[r].mail.preview.clone() ?? ""; if has.trim() != "" { text = has } }
+    tap(mut v, name, ui.Box { w: .Fill, gap: 16.0 }, Face { bg: .Some(if on { c.tint } else { paper_rgb(d) }), edge: if on { .Some(c.fill) } else { .None }, corner: 16.0, pad: insets(17.0, 17.0, 17.0, 17.0) }, who, .Tick { key: key.clone() }) { mut v =>
+        let round = v.style(ui.Style { bg: if on { looks.paint(c.fill) } else { .None }, border_w: 1.0, border: looks.paint(if on { c.fill } else { c.muted }), radius: 11.0 })
+        v.row("check", ui.Box { w: looks.pt(22.0), h: looks.pt(22.0), align: .Center, justify: .Center, style: round }) { mut v => if on { looks.icon(mut v, "icon", looks.ICON_CHECK, 15.0, 0xffffff) } }
+        v.col("lines", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            v.row("who", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v => controls.text_line(mut v, "name", who, c.ink, 15.0, lined(d, 22.5), looks.BOLD, .Fill); controls.text_line(mut v, "date", short_date(d, b.date), c.muted, 13.0, lined(d, 19.5), looks.REGULAR) }
+            controls.text_line(mut v, "text", free(s, d, start_of(text)), c.ink, 15.0, lined(d, 22.5), looks.REGULAR, .Fill)
+            v.row("where", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                controls.text_line(mut v, "folder", folder_called(d, key.mailbox), c.muted, 13.0, lined(d, 19.5), looks.REGULAR, .Fill)
+                s.kept_icon(mut v, d, key, 15.0, true)
+            }
+        }
+    }
+    v.describe_switch(on)
+}
+/// Where a text can be cut: at most `most` letters in, and never inside one.
+pub fn cut(text: str, most: u64) -> u64 { let n = std.num.min(text.len(), most); while n > 0 && n < text.len() && !text.is_char_boundary(n) { n -= 1 }; n }
+
+/// Enough of it for a line.
+fn start_of(text: str) -> str { text[0..cut(text, 2000)].clone() }
+
+/// The mails as a list, and one of them beside it; in a narrow pane over it.
+const SPLIT_W: f32 = 640.0
+fn State.beside(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let wide = room >= SPLIT_W
+    let line = v.style(ui.Style { bg: looks.paint(d.c.line) })
+    if wide { v.row("beside", ui.Box { w: .Fill, h: .Fill }) { mut v => s.list(mut v, d, looks.pt(240.0), .Fill); v.rect("line", ui.Box { w: looks.pt(1.0), h: .Fill, style: line }); s.detail(mut v, d, room - 241.0) } }
+    else { s.list(mut v, d, .Fill, looks.pt(std.num.max(112.0, d.size.h * 0.3))); v.rect("line", ui.Box { w: .Fill, h: looks.pt(1.0), style: line }); s.detail(mut v, d, room) }
+}
+fn State.list(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: ui.Sizing, h: ui.Sizing) {
+    v.scroll("list", ui.Box { w, h }) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v => for key in s.in_order(d) { s.list_row(mut v, d, key) } } }
+}
+fn State.detail(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    v.scroll("cards", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v => if s.opened is .Some(key) { if s.find(key) is .Some(i) { s.open_mail(mut v, d, i, room); hair(mut v, "end", d.c.line) } } } }
+}
+fn State.list_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: frame.Key) {
+    let b = s.brief(d, key)
+    let c = d.c
+    let on = s.opened == .Some(key.clone())
+    let who = named(d, b.from.called(d.words))
+    tap(mut v, "${key.account} ${key.mailbox} ${key.uid}", ui.Box { w: .Fill, h: looks.pt(55.0), gap: 8.0 }, Face { bg: if on { .Some(c.tint) } else { .None }, hover: .Some(if on { c.tint } else { c.hover }), corner: 0.0, pad: insets(12.0, 0.0, 12.0, 0.0) }, who, .Pick { key: key.clone() }) { mut v =>
+        kept_tile(mut v, c, s.kept(d, key), 14.0)
+        v.col("lines", ui.Box { w: .Fill }) { mut v => controls.text_line(mut v, "name", who, c.ink, 14.0, 20.0, looks.SEMIBOLD, .Fill); controls.text_line(mut v, "subject", free(s, d, b.subject), c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+        controls.text_line(mut v, "date", short_date(d, b.date), c.muted, 12.0, 16.0, looks.REGULAR)
+    }
+    v.describe_switch(on)
+    hair(mut v, "line ${key.account} ${key.mailbox} ${key.uid}", c.line)
+}

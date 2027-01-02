@@ -1,0 +1,119 @@
+/// A row moved aside with two fingers or dragged with the mouse uncovers a button: `aria/IOSListItem.jsx`, `swipeSnap`.
+namespace maillist
+
+pub struct Swipe {
+    /// The line that stands aside, "" when none does, and how far: to the right above 0.
+    pub name: str = ""
+    pub at: motions.Glide = motions.Glide.rest(0.0)
+    /// The one that goes back to its place.
+    pub last: str = ""
+    pub back: motions.Glide = motions.Glide.rest(0.0)
+    /// Where it stood when the mouse took it.
+    from: f32 = 0.0
+    /// It was closed by the wheel: what the same fingers still give doesn't open the other side.
+    quiet: bool = false
+    pub wide: f32 = 420.0
+}
+/// How far it opens: as wide as its button.
+pub const ASIDE: f32 = 100.0
+/// How far past its start a row turned back rests before the other side shows.
+const REST: f32 = 48.0
+/// Dragged past this part of its width, the row does it without the button.
+const ALL_THE_WAY: f32 = 0.8
+const CLOSE: motions.Way = .Tween { ms: 180, ease: motions.PLAIN }
+
+pub fn swipe_action(d: frame.Desk, left: bool) -> str { if left { d.text("swipeLeftAction", "archive") } else { d.text("swipeRightAction", "toggleRead") } }
+/// The action of this side for this line, "" where there is none.
+fn State.swipes(s: State, d: frame.Desk, line: u64, left: bool) -> str {
+    if s.picking || d.read_only || line >= s.lines.len() || s.lines[line] is .Sender { .. } | .Topic { .. } { return "" }
+    let what = swipe_action(d, left)
+    if swipe_face(what) is .None || (what == "delete" && !s.facts(d, s.names_at(line)).some) { return "" }
+    what
+}
+/// Where a row let go at `pos` settles, when it stood at `start`.
+pub fn swipe_rests(start: f32, pos: f32, left: bool, right: bool) -> f32 {
+    if start != 0.0 && pos * start < 0.0 {
+        if pos.abs() <= REST { return 0.0 }
+        return if pos < 0.0 { if left { -ASIDE } else { 0.0 } } else if right { ASIDE } else { 0.0 }
+    }
+    // On its open side: pushed back it closes.
+    if start != 0.0 { return if (start - pos) * start > 20.0 * start.abs() { 0.0 } else { start } }
+    if pos < -20.0 && left { -ASIDE } else if pos > 20.0 && right { ASIDE } else { 0.0 }
+}
+/// Takes the wheel if it goes sideways over a row.
+fn State.swipe_by(mut s: State, dx: f32, dy: f32, line: Option<u64>, mut d: frame.Desk) -> bool {
+    if s.swipe.quiet { d.after(.List, "swipe", 250); return dx.abs() > dy.abs() }
+    if dx.abs() < std.num.max(4.0, dy.abs()) || !d.flag("trackpadSwipeEnabled", true) { return false }
+    let .Some(i) = line else { return false }
+    if s.swipes(d, i, true).is_empty() && s.swipes(d, i, false).is_empty() { return false }
+    let side: f32 = if dx > 0.0 { -1.0 } else { 1.0 }
+    if s.swipe.name == s.line_name(i) && s.swipe.at.target() * side < 0.0 { s.swipe_shut(); s.swipe.quiet = true; d.after(.List, "swipe", 250); return true }
+    if s.swipes(d, i, side < 0.0).is_empty() { return true }
+    s.swipe_take(i)
+    s.swipe.at.go(side * ASIDE, CLOSE)
+    true
+}
+/// This line is the one aside from now on.
+fn State.swipe_take(mut s: State, line: u64) {
+    let name = s.line_name(line)
+    if s.swipe.name == name { return }
+    s.swipe_shut()
+    if s.swipe.last == name { s.swipe.at = s.swipe.back; s.swipe.last = "" } else { s.swipe.at.land(0.0) }
+    s.swipe.name = name
+}
+fn State.swipe_shut(mut s: State) {
+    if s.swipe.name.is_empty() { return }
+    s.swipe.last = s.swipe.name.clone()
+    s.swipe.back = s.swipe.at
+    s.swipe.back.go(0.0, CLOSE)
+    s.swipe.name = ""
+}
+/// The mouse drags it: `by` from where it was pressed.
+fn State.drag_row(mut s: State, line: u64, by: f32, ends: bool, mut d: frame.Desk) {
+    let (left, right) = (s.swipes(d, line, true), s.swipes(d, line, false))
+    if left.is_empty() && right.is_empty() { return }
+    if s.swipe.name != s.line_name(line) { if ends { return }; s.swipe_take(line); s.swipe.from = s.swipe.at.x }
+    let to = s.swipe.from + by
+    if !ends {
+        // Towards a side without an action it gives half.
+        if to < 0.0 && left.is_empty() || to > 0.0 && right.is_empty() { to /= 2.0 }
+        s.swipe.at.land(to)
+        return
+    }
+    let all = s.swipe.wide * ALL_THE_WAY
+    if to > all && !right.is_empty() || to < -all && !left.is_empty() { s.swipe_shut(); s.swipe_does(line, to < 0.0, mut d); return }
+    let rests = swipe_rests(s.swipe.from, to, !left.is_empty(), !right.is_empty())
+    if rests == 0.0 { s.swipe_shut() } else { s.swipe.at.go(rests, CLOSE); s.swipe.from = rests }
+}
+fn State.swipe_does(mut s: State, line: u64, left: bool, mut d: frame.Desk) {
+    let what = s.swipes(d, line, left)
+    s.swipe_shut()
+    if what.is_empty() { return }
+    s.about = s.names_at(line)
+    s.where = .None
+    s.act(if what == "star" { "toggleStar" } else { what }, mut d)
+}
+
+fn State.aside(s: State, name: str) -> f32 { if s.swipe.name == name { s.swipe.at.x } else if s.swipe.last == name { s.swipe.back.x } else { 0.0 } }
+fn swipe_face(what: str) -> Option<(u32, str)> {
+    match what {
+        "archive" => .Some((0x08775f, "common.archive")), "delete" => .Some((0xdc2626, "common.delete")), "toggleRead" => .Some((0x155eb2, "settings.behavior.swipe.toggleRead"))
+        "star" => .Some((0x8c5205, "settings.behavior.swipe.star")), "snooze" => .Some((0x8c5205, "snooze.action")), "move" => .Some((0x08775f, "rowMenu.moveFolder")), _ => .None
+    }
+}
+/// The button in the gap a row leaves.
+fn behind(mut v: ui.View<Msg>, d: frame.Desk, i: u64, moved: f32, high: f32) {
+    let left = moved < 0.0
+    let .Some((rgb, key)) = swipe_face(swipe_action(d, left)) else { return }
+    v.row("behind", ui.Box { h: .Fill, justify: if left { .End } else { .Start } }) { mut v =>
+        let style = v.style(ui.Style { bg: looks.paint(rgb), hover_bg: looks.paint(rgb), clip_children: true })
+        // The label sits at the row's edge, and goes along once the whole way is near.
+        v.row("button", ui.Box { w: looks.pt(moved.abs()), h: looks.pt(high), align: .Center, justify: if left { .Start } else { .End }, style }) { mut v =>
+            v.row("label", ui.Box { w: looks.pt(ASIDE), h: .Fill, align: .Center, justify: .Center, pad: side(6.0, 6.0) }) { mut v =>
+                v.col("t", ui.Box { w: looks.pt(ASIDE - 12.0) }) { mut v => controls.text_block(mut v, "text", d.words.t(key), 0xffffff, 12.0, 14.4, looks.REGULAR, .Center) }
+            }
+        }
+        v.on_click(.Aside { line: i, left })
+        v.describe_label(d.words.t(key))
+    }
+}

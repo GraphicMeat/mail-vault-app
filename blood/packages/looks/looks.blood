@@ -1,0 +1,120 @@
+/// The person's choice of palette, MailVault's faces and measures, and short ways to use them in a view.
+namespace looks
+
+pub const PALETTES: [str; 9] = ["Indigo", "Graphite", "Teal", "Mono", "Slate", "Stone", "Sage", "Clay", "Blue"]
+
+pub enum Mode { System, Light, Dark }
+
+/// What the person picked in Settings. The default is MailVault's: Blue, following the computer.
+pub struct Choice { pub mode: Mode = .System, pub palette: u64 = 8 }
+
+pub fn Mode.name(m: Mode) -> str { match m { .System => "System", .Light => "Light", .Dark => "Dark" } }
+
+pub fn Choice.dark(c: Choice, system_dark: bool) -> bool {
+    match c.mode { .System => system_dark, .Light => false, .Dark => true }
+}
+
+/// The choice as one line for its file, such as "Dark Sage".
+pub fn Choice.line(c: Choice) -> str { "${c.mode.name()} ${PALETTES[c.palette]}" }
+
+pub fn parse_choice(line: str) -> Choice {
+    for mode in [Mode.System, Mode.Light, Mode.Dark] {
+        for p in 0..PALETTES.len() {
+            let c = Choice { mode: mode.clone(), palette: p }
+            if std.text.ascii_lower_str(c.line()) == std.text.ascii_lower_str(line.trim()) { return c }
+        }
+    }
+    Choice {}
+}
+
+/// One of a color's parts: shift 16 is red, 8 green, 0 blue.
+pub fn channel(rgb: u32, shift: u32) -> u32 { (rgb >> shift) & 255 }
+
+pub fn hex(rgb: u32) -> str { "#${std.text.fmt_hex_u64(rgb.to_u64(), 6)}" }
+
+/// `a` with `part` of a hundred parts of `b`, as the CSS `color-mix(in srgb, b part%, a)`.
+pub fn mix(a: u32, b: u32, part: u32) -> u32 {
+    let out = 0u32
+    for shift in [16u32, 8u32, 0u32] { out = out | ((channel(a, shift) * (100 - part) + channel(b, shift) * part + 50) / 100) << shift }
+    out
+}
+
+priv fn light(rgb: u32) -> f64 {
+    let sum: f64 = 0.0
+    for (shift, weight) in [(16u32, 0.2126f64), (8u32, 0.7152f64), (0u32, 0.0722f64)] {
+        sum += weight * linear(rgb, shift)
+    }
+    sum
+}
+
+/// WCAG contrast of two colors.
+pub fn contrast(a: u32, b: u32) -> f64 {
+    let (x, y) = (light(a), light(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+
+// The faces are MailVault's Instrument Sans in the weights it uses, two with its letter spacing baked in. A weight between two is drawn by the heavier, as a browser does: 550 is SEMIBOLD, 650 BOLD.
+pub const REGULAR: u8 = 16
+pub const MEDIUM: u8 = 17
+pub const SEMIBOLD: u8 = 18
+pub const BOLD: u8 = 19
+pub const TITLE: u8 = 20
+pub const SUBJECT: u8 = 21
+/// MailVault's Lucide icons as a font.
+pub const ICON: u8 = 22
+/// The same with digits of one width (`fonts.py`), for figures that stand in columns or count.
+pub const REGULAR_TAB: u8 = 23
+pub const MEDIUM_TAB: u8 = 24
+pub const SEMIBOLD_TAB: u8 = 25
+pub const BOLD_TAB: u8 = 26
+pub const TITLE_TAB: u8 = 27
+/// JetBrains Mono.
+pub const MONO: u8 = 28
+
+/// Each face and its file in the program's assets folder.
+pub const FACES: [(u8, str); 20] = [(REGULAR, "regular.ttf"), (MEDIUM, "medium.ttf"), (SEMIBOLD, "semibold.ttf"), (BOLD, "bold.ttf"), (TITLE, "title.ttf"), (SUBJECT, "subject.ttf"), (ICON, "icons.ttf")
+    (REGULAR_TAB, "regular-tab.ttf"), (MEDIUM_TAB, "medium-tab.ttf"), (SEMIBOLD_TAB, "semibold-tab.ttf"), (BOLD_TAB, "bold-tab.ttf"), (TITLE_TAB, "title-tab.ttf"), (MONO, "mono.ttf")
+    (SAMPLE, "fonts/inter-medium.ttf"), (SAMPLE + 1, "fonts/atkinson-medium.ttf"), (SAMPLE + 2, "fonts/ibm-plex-sans-medium.ttf"), (SAMPLE + 3, "fonts/source-sans-medium.ttf"), (SAMPLE + 4, "fonts/jetbrains-mono-medium.ttf"), (SAMPLE + 5, "fonts/fira-code-medium.ttf"), (SAMPLE + 6, "fonts/ibm-plex-mono-medium.ttf")]
+
+// Corners, in points.
+pub const CORNER_SMALL: f32 = 4.0
+pub const CORNER_MENU_ITEM: f32 = 6.0
+pub const CORNER: f32 = 8.0
+pub const CORNER_CARD: f32 = 12.0
+pub const CORNER_DIALOG: f32 = 16.0
+
+/// What lies over what, bottom to top (src/components/ui/layers.js).
+pub enum Layer { Hud, Popover, Settings, Toast, Dialog, DialogPopover, Alert, Tooltip, Fatal }
+pub const LAYERS: [Layer; 9] = [.Hud, .Popover, .Settings, .Toast, .Dialog, .DialogPopover, .Alert, .Tooltip, .Fatal]
+pub fn Layer.rank(l: Layer) -> u32 {
+    match l { .Hud => 40, .Popover => 50, .Settings => 55, .Toast => 60, .Dialog => 100, .DialogPopover => 110, .Alert => 1000, .Tooltip => 9999, .Fatal => 10000 }
+}
+
+pub fn paint(rgb: u32, alpha: f32 = 1.0) -> Option<ui.Color> { .Some(ui.Color.from_rgb(rgb, alpha)) }
+pub fn pt(n: f32) -> ui.Sizing { .Fixed { pt: n } }
+
+/// A text style.
+pub fn ink<M>(mut v: ui.View<M>, rgb: u32, size: f32, face: u8, align: ui.TextAlign = .Left, pad: ui.Insets = ui.Insets {}) -> ui.StyleId {
+    v.style(ui.Style { color: paint(rgb), font: ui.Font.aligned(size, face, align), pad })
+}
+
+/// An icon in a row, its box `size` high and wide. Screen readers skip it: name the control around it.
+/// A view's sign may be an emoji, "emoji:" before it: a quarter wider, as `.view-emoji-icon`.
+pub fn icon<M>(mut v: ui.View<M>, key: str, code: str, size: f32, rgb: u32) {
+    let own = emoji_of(code)
+    if own != "" {
+        let face = ink(mut v, rgb, size, REGULAR, .Center)
+        v.row(key, ui.Box { w: pt(size * 1.25), h: pt(size), align: .Center, justify: .Center }) { mut v => v.text_box("t", own, .Hug, pt(size * 1.25), face) }
+        v.decorative()
+        return
+    }
+    let style = ink(mut v, rgb, size, ICON, .Center)
+    v.text_box(key, code, pt(size), pt(size), style)
+    v.decorative()
+}
+/// The emoji in "emoji:X", "" for every other icon.
+pub fn emoji_of(code: str) -> str { if code.starts_with("emoji:") { code[6..code.len()].clone() } else { "" } }
+/// The sign of a saved view: `ViewIcon.jsx`.
+pub fn view_icon(name: str) -> str {
+    match name { "reply" => ICON_REPLY, "inbox" => ICON_INBOX, "paperclip" => ICON_PAPERCLIP, "star" => ICON_STAR, _ => if emoji_of(name) != "" { name.clone() } else { ICON_BOOKMARK } }
+}

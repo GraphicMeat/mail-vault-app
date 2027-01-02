@@ -1,0 +1,51 @@
+/// Signing in again with the provider of an account that is there (`handleOAuth2Reconnect` in AccountSettings.jsx).
+namespace start
+
+/// What a sign-in may not have changed under it, as today's `accountExpectedContext(account, 'oauth')`.
+const OAUTH_KEYS: [str; 8] = ["email", "authType", "imapHost", "oauth2Provider", "oauth2Transport", "oauth2ClientId", "oauth2CustomClientId", "oauth2TenantId"]
+
+fn State.account(s: State, id: str) -> Option<Acc> { for a in s.accounts { if a.id == id { return .Some(a.clone()) } }; .None }
+
+/// It keeps the app of the provider it was signed in through: its tokens belong to that one.
+fn State.sign_again(mut s: State, id: str, mut d: frame.Desk) {
+    let Some(a) = s.account(id) else { return }
+    if a.text("authType") != "oauth2" || d.signing != "" { return }
+    d.signing = id.clone()
+    s.again += 1
+    if a.text("oauth2Provider") == "google" && a.text("oauth2ClientId") != "" { d.call(.Start, "again.clients:${s.again}", client.Method.OAUTH2_GOOGLE_CLIENTS, "{}") } else { s.again_url(a, "thunderbird", mut d) }
+}
+fn State.again_url(mut s: State, a: Acc, google: str, mut d: frame.Desk) {
+    let maker = if a.text("oauth2Provider") == "" { "microsoft" } else { a.text("oauth2Provider") }
+    let more = ""
+    for (key, name) in [("oauth2CustomClientId", "customClientId"), ("oauth2TenantId", "tenantId")] { if a.text(key) != "" { more = "$more,\"$name\":${json(a.text(key))}" } }
+    if maker == "google" { more = "$more,\"googleClient\":\"$google\"" }
+    d.call(.Start, "again.url:${s.again}", client.Method.OAUTH2_AUTH_URL, "{\"email\":${json(a.email)},\"provider\":${json(maker)},\"useGraph\":${a.text("oauth2Transport") == "graph"}$more}")
+}
+fn State.again_answer(mut s: State, tag: str, move result: Result<str, client.CallError>, mut d: frame.Desk) {
+    if !tag.ends_with(":${s.again}") { return }
+    let Some(a) = s.account(d.signing) else { d.signing = ""; return }
+    let text = match result { .Ok(text) => text.clone(), .Err(e) => { s.again_failed(if e is .Refused { message, .. } { message.clone() } else { "" }, mut d); return } }
+    let v = std.json.Value.parse(text) ?? .Null
+    if tag.starts_with("again.clients:") { s.again_url(a, if part(v, "thunderbirdClientId") == a.text("oauth2ClientId") { "thunderbird" } else { "mailvault" }, mut d) }
+    else if tag.starts_with("again.url:") {
+        d.orders.push(.Link { url: part(v, "authUrl") })
+        d.call(.Start, "again.exchange:${s.again}", client.Method.OAUTH2_EXCHANGE, "{\"state\":${json(part(v, "state"))}}")
+    } else if tag.starts_with("again.exchange:") {
+        if part(v, "accessToken") == "" { s.again_failed("", mut d); return }
+        // The tokens and the app that gave them go together, or the next refresh asks the wrong one.
+        let by = part(v, "clientId")
+        let (stamp, unset) = if by == "" { ("", ",\"unset\":[\"oauth2ClientId\"]") } else { (",\"oauth2ClientId\":${json(by)}", "") }
+        d.call(.Start, "again.save:${s.again}", client.Method.ACCOUNTS_SAVE, "{\"patch\":{\"id\":${json(a.id)},\"fields\":{\"oauth2AccessToken\":${json(part(v, "accessToken"))},\"oauth2RefreshToken\":${json(part(v, "refreshToken"))},\"oauth2ExpiresAt\":${int(v, "expiresAt")}$stamp}$unset,\"expected\":${expected(a, OAUTH_KEYS)}}}")
+    } else {
+        let took = (v.get("accepted") ?? .Null).encode() == "[${json(a.id)}]"
+        if !took { s.again_failed("", mut d); return }
+        d.signing = ""
+        d.say(.Refresh { account: a.id.clone() })
+    }
+}
+/// The provider's own words stay out of it, as today.
+fn State.again_failed(mut _s: State, why: str, mut d: frame.Desk) {
+    d.signing = ""
+    let key = if why.starts_with("E_GOOGLE_OWN_CLIENT_UNAVAILABLE") { "googleClient.ownUnavailable" } else { "account.oauthSignInFailed" }
+    d.toast(layers.Toast { key: "start:again", kind: .Error, text: "${d.words.t("settings.accounts.couldReconnectAccountCheckPassword")}${d.words.t(key)}" })
+}

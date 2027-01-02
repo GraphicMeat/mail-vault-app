@@ -1,0 +1,207 @@
+/// Ticking mail by its date, and the page with the steps for a lot of mail: `ui/mail/DateSelection.jsx`, `BulkOperationsModal.jsx`.
+namespace maillist
+
+@derive(Copy, Eq, Show)
+pub enum By { Years, Recent, Range }
+@derive(Eq, Show)
+pub enum Pick { Mode(By), Year(i64), Recent(u64), From { text: str }, To { text: str }, Add(bool), Apply }
+
+pub struct ByDate {
+    pub by: By = .Years
+    pub years: Vec<i64> = []
+    pub recent: u64 = 0
+    pub from: str = ""
+    pub to: str = ""
+    /// To what is ticked already, or instead of it.
+    pub add: bool = true
+}
+/// The times "Recent" offers: its words, and the first and last day counted back from today.
+pub const RECENT: [(str, i64, i64); 5] = [("bulk.ops.today", 0, 0), ("bulk.ops.yesterday", 1, 1), ("views.within.7", 6, 0), ("views.within.30", 29, 0), ("views.within.90", 89, 0)]
+
+/// "2027-01-31" as days since 1970.
+fn day_in(text: str) -> Option<i64> {
+    if text.len() != 10 { return .None }
+    let (year, month, day) = (number(text[0..4]), number(text[5..7]), number(text[8..10]))
+    if year < 1 || month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    .Some(days_of(year, month, day))
+}
+fn day_of(ms: i64, offset: i64) -> i64 { floor_div(floor_div(ms, 1000) + offset, 86_400) }
+
+/// From the oldest mail shown to the newest, "" without any: `getDateRange`.
+pub fn State.date_range(s: State, d: frame.Desk) -> str {
+    let (low, high): (i64, i64) = (0, 0)
+    for i in s.order { let at = s.load.book.letters[i].at; if at > 0 { if low == 0 || at < low { low = at }; if at > high { high = at } } }
+    if high == 0 { return "" }
+    let said = [d.words.date_only(words.When { at: floor_div(at, 1000), offset: d.now.offset }, d.now, date_prefs(d), true) for at in [low, high]]
+    if said[0] == said[1] { said[1].clone() } else { "${said[0]} – ${said[1]}" }
+}
+
+/// The mail shown that lies between two days, both counted.
+fn State.between(s: State, d: frame.Desk, from: i64, to: i64) -> Vec<u64> {
+    [i for i in s.order if s.load.book.letters[i].at > 0 && { let day = day_of(s.load.book.letters[i].at, d.now.offset); day >= from && day <= to }]
+}
+fn State.in_recent(s: State, d: frame.Desk, n: u64) -> Vec<u64> {
+    let today = day_of(d.now.at * 1000, d.now.offset)
+    let (_, first, last) = RECENT[n]
+    s.between(d, today - first, today - last)
+}
+/// Each year of the mail shown, newest first, with how many.
+pub fn State.years(s: State, d: frame.Desk) -> Vec<(i64, u64)> {
+    let out: Vec<(i64, u64)> = []
+    for i in s.order {
+        let at = s.load.book.letters[i].at
+        if at <= 0 { continue }
+        let (year, _, _) = civil(day_of(at, d.now.offset))
+        let found = false
+        for n in 0..out.len() { if out[n].0 == year { out[n].1 += 1; found = true; break } }
+        if !found { out.push((year, 1)) }
+    }
+    out.sort_by_key(|x| -x.0)
+    out
+}
+pub fn State.dated(s: State, d: frame.Desk) -> Vec<u64> {
+    let x = s.by_date
+    match x.by {
+        .Years => [i for i in s.order if s.load.book.letters[i].at > 0 && { let (year, _, _) = civil(day_of(s.load.book.letters[i].at, d.now.offset)); x.years.contains(year) }]
+        .Recent => s.in_recent(d, x.recent)
+        .Range => {
+            let (from, to) = (day_in(x.from), day_in(x.to))
+            if from is .None && to is .None { [] } else { s.between(d, from ?? std.i64.MIN, to ?? std.i64.MAX) }
+        }
+    }
+}
+/// Adds to what is ticked, if something is.
+fn State.adding(s: State) -> bool { s.by_date.add && !s.ticked.is_empty() }
+/// Those "Select" would tick anew.
+pub fn State.pending(s: State, d: frame.Desk) -> Vec<u64> {
+    let all = s.dated(d)
+    if s.adding() { all.retain { i => !s.ticked.contains(s.load.book.letters[i].name) } }
+    all
+}
+/// What the page says under its choices.
+pub fn State.dated_words(s: State, d: frame.Desk) -> str {
+    let w = d.words
+    let x = s.by_date
+    if x.by is .Years && x.years.is_empty() { return w.t("desk.chooseOneOrMoreYears") }
+    if x.by is .Range {
+        let (from, to) = (day_in(x.from), day_in(x.to))
+        if from is .None && to is .None { return w.t("desk.chooseAStartDateAnEnd") }
+        if (from ?? std.i64.MIN) > (to ?? std.i64.MAX) { return w.t("desk.theEndDateMustBeOn") }
+    }
+    let all = s.dated(d)
+    if all.is_empty() { return w.t("desk.noEmailsMatchTheseDates") }
+    let fresh = s.pending(d).len()
+    if s.adding() && fresh == 0 { return w.t("desk.allMatchingEmailsAreAlreadySelected") }
+    w.tv("common.selectedCount", [("count", .Count((if s.adding() { s.ticked.len() + fresh } else { all.len() }).to_i64()))])
+}
+fn State.pick_date(mut s: State, move p: Pick, mut d: frame.Desk) {
+    match move p {
+        .Mode(by) => s.by_date.by = by
+        .Year(year) => if s.by_date.years.contains(year) { s.by_date.years.retain { y => y != year } } else { s.by_date.years.push(year) }
+        .Recent(n) => s.by_date.recent = n
+        .From { text } => s.by_date.from = move text
+        .To { text } => s.by_date.to = move text
+        .Add(on) => s.by_date.add = on
+        .Apply => {
+            let fresh = s.pending(d)
+            if fresh.is_empty() { return }
+            if !s.adding() { s.ticked = std.Set.new<str>() }
+            for i in fresh { let _ = s.ticked.insert(s.load.book.letters[i].name.clone()) }
+            s.picking = true
+            s.draft.open = false
+            s.by_date = ByDate {}
+            s.tell_picked(mut d)
+        }
+    }
+}
+
+// ---- Their pages in the sheet ----
+
+/// Whether a page is as high as its content; else it is as high as the window and its middle scrolls.
+fn State.page_fits(s: State, d: frame.Desk) -> bool {
+    if s.draft.page == "hide" { return 620.0 + (d.views.len() * 50 + d.accounts.len() * 26).to_f32() < d.size.h }
+    let rows = if s.draft.page == "bulk" { 10 } else if s.draft.page == "date" && s.by_date.by is .Years { (s.years(d).len() + 2) / 3 } else { 4 }
+    rows.to_f32() * 68.2 + 440.0 < d.size.h
+}
+fn date_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let x = s.by_date
+    let shown = w.tv("desk.countShown", [("count", .Text(w.tv("common.emailCount", [("count", .Count(s.order.len().to_i64()))])))])
+    v.col("about", ui.Box { gap: 2.0, pad: side(8.0, 8.0, 0.0, 18.0) }) { mut v =>
+        v.row("where", ui.Box {}) { mut v => for (key, text) in [("place", title_of(d, d.place)), ("dot", " · "), ("shown", shown)] { controls.text_line(mut v, key, text, c.ink, 15.0, 21.0, looks.BOLD) } }
+        let range = s.date_range(d)
+        if !range.is_empty() { controls.text_line(mut v, "range", range, c.muted, 14.0, whole(d, 19.6), looks.REGULAR, .Fill) }
+        if s.load.mail_total() > s.whole { controls.text_line(mut v, "part", w.tv("desk.countOfTotalLoaded", [("count", .Text(w.count(s.whole.to_i64()))), ("total", .Text(w.count(s.load.mail_total().to_i64())))]), c.muted, 14.0, whole(d, 19.6), looks.REGULAR, .Fill) }
+        if s.load.partly() || s.load.has_more() {
+            v.row("more", ui.Box { w: .Hug, h: looks.pt(40.0), align: .Center }) { mut v => controls.text_line(mut v, "t", w.t("explorer.loadMore"), if s.load.partly() { c.muted } else { c.accent }, 15.0, 21.0, looks.SEMIBOLD) }
+            v.on_click(.Draft(.More))
+            v.describe_label(w.t("explorer.loadMore"))
+            if s.load.partly() { v.describe(ui.DISABLED, "") }
+        }
+        // A view and a search are no folder to work through.
+        if d.place is .View { .. } | .Search { return }
+        v.row("bulk", ui.Box { w: .Hug, h: looks.pt(40.0), align: .Center }) { mut v => controls.text_line(mut v, "t", w.t("bulk.ops.bulkEmailOperations"), c.accent, 15.0, 21.0, looks.SEMIBOLD) }
+        v.on_click(.Draft(.Page { name: "bulk" }))
+        v.describe_label(w.t("bulk.ops.bulkEmailOperations"))
+    }
+    segments(mut v, d, "by", [(w.t("desk.years"), x.by is .Years), (w.t("desk.recent"), x.by is .Recent), (w.t("search.dateRange"), x.by is .Range)], |i| .ByDate(.Mode(match i { 0 => .Years, 1 => .Recent, _ => .Range })))
+    if !s.ticked.is_empty() {
+        segments(mut v, d, "add", [(w.tv("desk.addToCountSelected", [("count", .Text(w.count(s.ticked.len().to_i64())))]), x.add), (w.t("desk.replaceSelection"), !x.add)], |i| .ByDate(.Add(i == 0)))
+    }
+    match x.by {
+        .Years => {
+            let years = s.years(d)
+            // Three beside each other, 7 apart.
+            for at in 0..(years.len() + 2) / 3 {
+                v.row("r$at", ui.Box { gap: 7.0, pad: side(0.0, 0.0, if at == 0 { 0.0 } else { 7.0 }) }) { mut v =>
+                    for n in at * 3..at * 3 + 3 {
+                        if n >= years.len() { v.spacer("free$n", .Fill, looks.pt(1.0)); continue }
+                        let (year, count) = years[n]
+                        let on = x.years.contains(year)
+                        let style = v.style(ui.Style { bg: looks.paint(c.group), hover_bg: looks.paint(looks.mix(c.group, c.muted, 13)), radius: 12.0, border_w: if on { 2.0 } else { 0.0 }, border: looks.paint(c.accent) })
+                        v.col("$year", ui.Box { h: looks.pt(whole(d, 61.2)), align: .Center, justify: .Center, gap: 2.0, style }) { mut v =>
+                            v.row("top", ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v => circle(mut v, c, on); controls.text_line(mut v, "y", "$year", c.ink, 15.0, 21.0, looks.MEDIUM) }
+                            controls.text_line(mut v, "n", mails(w, count), c.muted, 13.0, whole(d, 18.2), looks.REGULAR)
+                        }
+                        v.on_click(.ByDate(.Year(year)))
+                        v.describe_label("$year, ${mails(w, count)}")
+                        v.describe(if on { ui.SELECTED } else { 0 }, "")
+                    }
+                }
+            }
+        }
+        .Recent => card(mut v, c, "recent") { mut v =>
+            for n in 0..RECENT.len() { let (key, _, _) = RECENT[n]; card_row(mut v, c, key, "", w.t(key), .Pick(x.recent == n, mails(w, s.in_recent(d, n).len())), n == 0, .ByDate(.Recent(n))) }
+        }
+        .Range => v.col("range", ui.Box { gap: 10.0 }) { mut v =>
+            // shortcut: a date is typed as 2027-01-31; there is no calendar to pick it from.
+            controls.field(mut v, c, "from", w.t("common.from"), "2027-01-01", x.from, .Form, |move text| .ByDate(.From { text }), controls.State { w: 347.0 })
+            controls.field(mut v, c, "to", w.t("common.to"), "2027-01-31", x.to, .Form, |move text| .ByDate(.To { text }), controls.State { w: 347.0 })
+        }
+    }
+    v.col("says", ui.Box { pad: side(10.0, 10.0, 20.0, 1.8) }) { mut v => controls.text_block(mut v, "t", s.dated_words(d), c.ink, 14.0, whole(d, 19.6), looks.MEDIUM) }
+    v.describe_live_polite()
+    aside(mut v, d, "note", w.t("desk.datesApplyOnlyToTheEmails"))
+}
+fn mails(w: words.Words, n: u64) -> str { w.tv("common.emailCount", [("count", .Count(n.to_i64()))]) }
+fn circle(mut v: ui.View<Msg>, c: looks.Colors, on: bool) {
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.fill, if on { 1.0 } else { 0.0 }), hover_bg: looks.paint(c.fill, if on { 1.0 } else { 0.0 }), border_w: 1.0, border: looks.paint(if on { c.fill } else { c.muted }) })
+    v.row("circle", ui.Box { w: looks.pt(21.0), h: looks.pt(21.0), align: .Center, justify: .Center, style }) { mut v => if on { looks.icon(mut v, "i", looks.ICON_CHECK, 14.0, 0xffffff) } }
+}
+/// Choices beside each other, one of them on.
+fn segments(mut v: ui.View<Msg>, d: frame.Desk, key: str, of: [(str, bool)], send: |u64| -> Msg) {
+    let c = d.c
+    let style = v.style(ui.Style { bg: looks.paint(c.group), radius: 11.0 })
+    v.row(key, ui.Box { gap: 2.0, pad: side(3.0, 3.0, 3.0, 3.0), style }) { mut v =>
+        for i in 0..of.len() {
+            let (text, on) = of[i]
+            let face = v.style(ui.Style { bg: looks.paint(if on { c.fill } else { c.group }), hover_bg: looks.paint(if on { c.fill } else { looks.mix(c.group, c.muted, 13) }), radius: looks.CORNER })
+            v.row("s$i", ui.Box { w: .Fill, h: looks.pt(whole(d, 32.2)), align: .Center, justify: .Center, style: face }) { mut v => controls.text_line(mut v, "t", text, if on { 0xffffff } else { c.ink }, 13.0, whole(d, 18.2), looks.REGULAR) }
+            v.on_click(send(i))
+            v.describe_label(text)
+            v.describe(if on { ui.SELECTED } else { 0 }, "")
+        }
+    }
+    v.spacer("$key-air", .Fill, looks.pt(14.0))
+}

@@ -1,0 +1,94 @@
+/// The AI page as drawn: today's `AiProvidersView.jsx`.
+namespace people
+
+pub fn ai_view(s: State, mut v: ui.View<AMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.ai
+    let x = ai_settings(d)
+    let width = inside(d)
+    let side = (width * 0.46).max(220.0)
+    settings_page(mut v, d, w.t("ai.settings.title"), 44.0) { mut v =>
+        page_card(mut v, c, "ai") { mut v =>
+            setting(mut v, d, "enable", w.t("ai.settings.enable"), w.t("ai.settings.enableHint"), width, .Switch) { mut v => controls.switch(mut v, c, "on", w.t("ai.settings.enable"), x.enabled, .Enable) }
+            if !x.enabled { note(mut v, d, "autotags", w.t("ai.settings.autoTagsNote"), c.muted) }
+            setting(mut v, d, "provider", w.t("ai.settings.provider"), destination(d, x), width, .Field) { mut v =>
+                let name = if x.provider == "appleFm" { "ai.settings.providerAppleFm" } else if x.provider == "localGguf" { "ai.settings.providerLocalGguf" } else { "ai.settings.providerEndpoint" }
+                let at = controls.press_of(v.scope_id().child("list"))
+                controls.select_face(mut v, c, "list", w.t("ai.settings.provider"), w.t(name), .Setting, AMsg.Provider { at }, controls.State { w: side })
+            }
+            note(mut v, d, "google", w.t("ai.settings.googleOnDevice"), c.muted)
+            if x.enabled {
+                setting(mut v, d, "skip", w.t("ai.settings.skipPreview"), w.t("ai.settings.skipPreviewHint"), width, .Switch) { mut v => controls.switch(mut v, c, "on", w.t("ai.settings.skipPreview"), x.skip, .SkipPreview) }
+            }
+            if x.provider == "endpoint" { endpoint(p, x, width, side, mut v, d) }
+            v.row("actions", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                controls.button(mut v, c, "check", w.t(if p.checking { "ai.settings.checking" } else { "ai.settings.checkStatus" }), controls.Button { kind: .Secondary, size: .Sm, disabled: p.checking }, .Check)
+                controls.button(mut v, c, "test", w.t("ai.settings.sendTest"), controls.Button { kind: .Secondary, size: .Sm, disabled: p.testing }, .Test)
+                if p.status is .Some(o) {
+                    v.row("status", ui.Box { w: .Fill, gap: 4.0, align: .Center }) { mut v =>
+                        v.describe_live_polite()
+                        if o.available { looks.icon(mut v, "yes", looks.ICON_CHECK_CIRCLE_2, 14.0, c.accent); line(mut v, "state", w.t("ai.settings.available"), c.accent, 12.0) }
+                        else {
+                            looks.icon(mut v, "no", looks.ICON_ALERT_CIRCLE, 14.0, c.danger)
+                            note(mut v, d, "state", if o.reason is .Some(r) { reason_text(d, r) } else { w.t("ai.settings.unavailable") }, c.danger)
+                        }
+                    }
+                }
+            }
+            if p.said != "" {
+                v.col("said", ui.Box { w: .Fill }) { mut v => v.describe_live_polite(); note(mut v, d, "text", p.said, if p.ok { c.muted } else { c.danger }) }
+            }
+        }
+    }
+}
+/// `controls.setting_row` with a Mac's line under the name; with a room this narrow the control stands below.
+fn setting<M>(mut v: ui.View<M>, d: frame.Desk, key: str, label: str, help: str, w: f32, beside: controls.Beside, body: |mut ui.View<M>| -> ()) {
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(0.0, 12.0) })
+    let side = (w * 0.46).max(220.0)
+    let high: f32 = if beside is .Field { 24.0 } else { 20.0 }
+    if w <= controls.ROW_STACKS {
+        v.col(key, ui.Box { w: looks.pt(w), gap: 8.0, style: pad }) { mut v => told(mut v, d, label, help, high, .Fill); v.col("control", ui.Box {}) { mut v => body(mut v) } }
+        return
+    }
+    v.row(key, ui.Box { w: looks.pt(w), gap: 24.0, align: .Center, style: pad }) { mut v =>
+        told(mut v, d, label, help, high, looks.pt(w - 24.0 - side))
+        v.col("control", ui.Box { w: looks.pt(side), min_h: if beside is .Switch { 26.0 } else { 0.0 }, justify: .End }) { mut v => body(mut v) }
+    }
+}
+fn told<M>(mut v: ui.View<M>, d: frame.Desk, label: str, help: str, high: f32, room: ui.Sizing) {
+    // The name beside a field stands a point lower in a Mac's web view, what it is for where it stood.
+    let low: f32 = if high > 20.0 && std.os.macos() { 1.0 } else { 0.0 }
+    let down = v.style(ui.Style { pad: ui.Insets { left: 0.0, right: 0.0, top: low, bottom: 0.0 } })
+    v.col("copy", ui.Box { w: room, gap: 4.0 - low, style: down }) { mut v =>
+        controls.text_block(mut v, "label", label, d.c.ink, 14.0, high, looks.MEDIUM)
+        if help != "" { controls.text_block(mut v, "help", help, d.c.muted, 12.0, whole(d, 19.5), looks.REGULAR) }
+    }
+}
+/// The address, the model and the key of a server of one's own.
+fn endpoint(p: Ai, x: Settings, width: f32, side: f32, mut v: ui.View<AMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    setting(mut v, d, "url", w.t("ai.settings.endpointUrl"), w.t("ai.settings.endpointUrlHint"), width, .Field) { mut v =>
+        hinted(mut v, c, "url", w.t("ai.settings.endpointUrl"), "http://localhost:11434/v1", x.url, .Row, side, { move text => AMsg.Url(text) })
+    }
+    setting(mut v, d, "model", w.t("ai.settings.endpointModel"), "", width, .Field) { mut v =>
+        hinted(mut v, c, "model", w.t("ai.settings.endpointModel"), "llama3", x.model, .Row, side, { move text => AMsg.Model(text) })
+    }
+    setting(mut v, d, "key", w.t("ai.settings.endpointKey"), w.t("ai.settings.endpointKeyHint"), width, .Switch) { mut v =>
+        let save = wide(mut v, w.t("common.save"), 14.0, looks.MEDIUM) + 26.0
+        v.row("line", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            // What is typed here is a password: the system's own field holds it, and it opens when this is pressed.
+            let face = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.input), border_w: 1.0, border: looks.paint(if p.field { c.ring } else { c.line }), hover_bg: looks.paint(c.input), pressed_border: looks.paint(c.ring) })
+            v.row("box", ui.Box { w: looks.pt(side - 8.0 - save), h: looks.pt(46.0), style: face, pad: ui.Insets.xy(17.0, 8.0) }) { mut v =>
+                if p.field { v.surface("secret", frame.Who.People.slots(), .Fill, .Fill) }
+                else { v.on_click(.EnterKey); v.describe_label(w.t("ai.settings.endpointKey")) }
+            }
+            controls.button(mut v, c, "save", w.t("common.save"), controls.Button { kind: .Secondary, size: .Sm, high: .Some(46.0), disabled: !p.typed, ground: .Some(c.surface) }, .SaveKey)
+        }
+    }
+    if p.key != "" {
+        note(mut v, d, "told", w.t(if p.key == "saved" { "ai.settings.keySaved" } else { "ai.settings.checkFailed" }), if p.key == "saved" { c.accent } else { c.danger })
+        v.describe_live_polite()
+    }
+}
+/// What the test sends, and where.
+pub fn test_review(s: State, mut v: ui.View<AMsg>, d: frame.Desk) { review(mut v, d, TEST_PROMPT, s.ai.testing, .KeepTest, .SendTest) }

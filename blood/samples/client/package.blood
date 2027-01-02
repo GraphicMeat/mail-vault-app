@@ -1,0 +1,8 @@
+/// Asks and hears MailVault's daemon from the command line, through packages/client.
+Package {
+    name: "clientsample"
+    version: "0.1.0"
+    entry: "clientsample.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+    deps: [Dep { name: "client", source: .Path { path: "../../packages/client" }, caps: [.Clock, .Fs, .Net] }]
+}

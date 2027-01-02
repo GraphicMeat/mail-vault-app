@@ -1,0 +1,105 @@
+/// The layers of today's gallery page (`checker/today/src/components/Gallery.jsx`), drawn with packages/layers.
+/// Start it in the repo with today's file, the one to write, the palette and the mode:
+/// `checklayers checker/data/parts.blue-light.json /tmp/ours.json 8 light [/tmp/folder for pictures]`
+namespace checklayers
+
+@derive(Eq)
+pub enum Say { Layer(layers.Act), Any }
+pub struct Page { c: looks.Colors, kind: str, over: layers.Over = layers.Over {} }
+
+fn three() -> Vec<layers.Choice> { [layers.Choice { id: "a", label: "Every day" }, layers.Choice { id: "b", label: "Every week" }, layers.Choice { id: "c", label: "Never" }] }
+fn delete(danger: bool) -> layers.Dialog { layers.confirm("it", "Delete this mail?", "It is gone from the server too.", "Delete", "Cancel", danger) }
+fn rename() -> layers.Dialog { layers.Dialog { key: "it", title: "Rename folder", text: "Mail in it stays where it is.", buttons: [layers.Button { label: "Cancel" }, layers.Button { id: "yes", label: "Rename", kind: .Primary }] } }
+fn said(move kind: layers.Kind) -> layers.Toast { layers.Toast { key: "it", kind: move kind, text: "Backup is done", close: true } }
+fn tray(icon: str, tone: layers.Tone, note: str) -> layers.Toast {
+    layers.Toast { key: "it", kind: .Tray { icon: icon.clone(), tone }, mark: looks.ICON_UPLOAD_CLOUD, title: "Restore: ", who: "ona@example.com", text: "", note: note.clone(), close: !(icon == looks.ICON_LOADER), side: .Right }
+}
+
+/// Opens what `key` is about; what comes back is the node to read.
+fn Page.open(mut p: Page, key: str, mut cmds: ui.Cmds<Say>) -> str {
+    let face = layers.At.Node(ui.key("root").child("face"))
+    let toast: Option<layers.Toast> = .None
+    let node = "panel"
+    match key {
+        "menu.plain.rest" | "menu.item.rest" | "menu.item.hover" | "menu.danger.rest" | "menu.danger.hover" => {
+            let items: Vec<layers.Item> = [
+                layers.Item { id: "a", label: "Archive", icon: looks.ICON_ARCHIVE }
+                layers.Item { id: "s", label: "Star", icon: looks.ICON_STAR, disabled: true }
+                layers.Item { id: "d", label: "Delete", icon: looks.ICON_TRASH_2, danger: true, line: true }
+            ]
+            p.over.open("it", "Message", .Point { x: 200.0, y: 120.0 }, .Menu { items }, mut cmds, |move a| .Layer(a))
+            if key.starts_with("menu.item") { node = "row0" } else if key.starts_with("menu.danger") { node = "row2" }
+        }
+        "select.plain.open" => p.over.open("it", "Backup", face, .Select { of: three(), chosen: "a" }, mut cmds, |move a| .Layer(a))
+        "combobox.plain.open" => p.over.open("it", "Backup", face, .Combo { of: three(), chosen: "b", none: "", foot: .None }, mut cmds, |move a| .Layer(a))
+        "popover.info.open" => p.over.open("it", "About backups", face, .Info { title: "About backups", text: "Copies stay on your drive." }, mut cmds, |move a| .Layer(a))
+        "popover.info.rest" | "popover.info.hover" => node = "info"
+        "tooltip.plain.rest" => { let _ = p.over.on(.TipAt { id: ui.key("root").child("face"), text: "Archive this mail", by_keys: false }, mut cmds, |move a| .Layer(a)); let _ = p.over.on(.Due { serial: 1 }, mut cmds, |move a| .Layer(a)) }
+        "dialog.plain.rest" => p.over.ask(rename(), mut cmds, |move a| .Layer(a))
+        "dialog.scrim.rest" => { p.over.ask(rename(), mut cmds, |move a| .Layer(a)); node = "scrim" }
+        "alert.plain.rest" => p.over.ask(delete(false), mut cmds, |move a| .Layer(a))
+        "alert.danger.rest" => p.over.ask(delete(true), mut cmds, |move a| .Layer(a))
+        "toast.error.rest" => toast = .Some(said(.Error))
+        "toast.success.rest" => toast = .Some(said(.Success))
+        "toast.info.rest" => toast = .Some(said(.Info))
+        "toast.warning.rest" => toast = .Some(said(.Warning))
+        "toast.undo.rest" => toast = .Some(layers.Toast { key: "it", text: "Archived", action: "Undo", action_icon: looks.ICON_UNDO_2 })
+        "tray.running.rest" => toast = .Some(tray(looks.ICON_LOADER, .Plain, "120 uploaded · INBOX"))
+        "tray.done.rest" => toast = .Some(tray(looks.ICON_CHECK, .Good, "Complete: 120 uploaded · 3 skipped"))
+        "tray.failed.rest" => toast = .Some(tray(looks.ICON_ALERT_TRIANGLE, .Bad, "Failed: 120 uploaded"))
+        _ => return ""
+    }
+    if move toast is .Some(t) { p.over.toast(move t, mut cmds, |move a| .Layer(a)); node = "shell" }
+    node.clone()
+}
+
+pub fn draw(p: Page, mut v: ui.View<Say>) {
+    let ground = v.style(ui.Style { bg: looks.paint(p.c.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        let at = v.style(ui.Style { pad: ui.Insets { left: 80.0, top: 80.0, right: 0.0, bottom: 0.0 } })
+        v.col("at", ui.Box { style: at }) { mut v =>
+            if p.kind == "popover.info.rest" || p.kind == "popover.info.hover" { controls.icon_button(mut v, p.c, "info", looks.ICON_INFO, "About backups", .Info, .Any) }
+        }
+        v.rect("face", ui.Box { w: looks.pt(if p.kind.starts_with("combobox") { 258.0 } else { 240.0 }), h: looks.pt(36.0) })
+        layers.host(mut v, p.c, p.over, |move a| .Layer(a)) { _, _ => }
+    }
+}
+fn on(mut p: Page, move m: Say, move cmds: ui.Cmds<Say>) -> ui.Cmds<Say> {
+    if move m is .Layer(a) { let _ = p.over.on(move a, mut cmds, |move a| .Layer(a)) }
+    cmds
+}
+
+fn write(today: str, to: str, palette: u64, dark: bool, pictures: str) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let want = std.json.Value.parse(std.sys.Fs.read_text(today)?)?
+    let .Object { keys, .. } = want else { return }
+    let parts: Vec<checker.Part> = []
+    let sh = checker.open("assets", dark)
+    for i in 0..keys.len() {
+        let key = keys.get(i).clone()
+        let p = Page { c: looks.colors(palette, dark), kind: key.clone() }
+        let node = p.open(key, mut ui.Cmds.new<Say>())
+        if node == "" { continue }
+        let w = ui.Scene.open<Say>(1024, 900.0, 800.0)
+        w.prefer(.Instant)
+        for pass in 0..6u64 {
+            w.now_ns += 400_000_000
+            p.over.settle(mut w)
+            w.invalidate()
+            let _ = w.step_host_with(p, mut sh, draw)
+            if pass == 3 && key.ends_with(".hover") && checker.find(w, node) is .Some(n) {
+                let r = w.slab.shown.presented[n]
+                w.input_with(mut p, .Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, draw, on)
+            }
+        }
+        if checker.find(w, node) is .Some(n) { parts.push(checker.read(mut w, sh, dark, key, n)) }
+        if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
+    }
+    std.sys.write_text(to, checker.lines(parts))?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "", std.num.parse_u64(std.sys.Env.arg(2) ?? "8") ?? 8, (std.sys.Env.arg(3) ?? "") == "dark", std.sys.Env.arg(4) ?? "") catch { _ => { return 1 } }
+        0
+    }
+}

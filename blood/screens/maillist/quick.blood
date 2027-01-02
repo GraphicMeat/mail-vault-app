@@ -1,0 +1,112 @@
+/// Which actions the person wants on a row and on the selection, and how they stand there: `utils/quickActions.js`. Free of drawing.
+namespace maillist
+
+/// One action as it was chosen, or a mark between two.
+@derive(Eq)
+pub struct Want { pub id: str, pub action: str, pub tag: str = "", pub mailbox: str = "", pub account: str = "", pub template: str = "", pub color: Option<u32> = .None }
+pub fn Want.mark(w: Want) -> bool { w.action == "spacer" || w.action == "divider" }
+
+@derive(Copy, Eq)
+pub enum Form { Inline, Menu, Wheel, Favorite }
+pub struct Quick {
+    pub form: Form
+    pub wants: Vec<Want>
+    pub favorite: str = "archive"
+    /// "semantic", "neutral" or "custom".
+    pub palette: str = "semantic"
+    /// Eight wedges at a time.
+    pub pages: bool = false
+    /// A wedge for each kind of action, which fans its own out.
+    pub kinds: bool = false
+    /// Of the selection's bar.
+    pub plain_icons: bool = false
+    pub shown: u64 = 3
+}
+
+const KNOWN: [str; 28] = ["archive", "unarchive", "delete", "deleteServer", "deleteEverywhere", "toggleRead", "markRead", "markUnread", "star", "unstar", "tag", "move", "spam", "reply", "replyAll", "forward", "replyTemplate", "export", "newMessage", "open", "source", "theme", "snooze", "unsubscribe", "goToMailbox", "keep", "putBack", "exportEml"]
+const ON_ROW: [str; 19] = ["archive", "unarchive", "toggleRead", "star", "unstar", "reply", "replyAll", "forward", "newMessage", "move", "spam", "deleteServer", "deleteEverywhere", "export", "snooze", "unsubscribe", "goToMailbox", "putBack", "exportEml"]
+const ON_BAR: [str; 10] = ["markRead", "markUnread", "archive", "unarchive", "move", "deleteServer", "deleteEverywhere", "export", "snooze", "exportEml"]
+/// The wheel's kinds in their order, each with its actions.
+const KINDS: [(str, [str; 7]); 5] = [
+    ("send", ["reply", "replyAll", "forward", "replyTemplate", "newMessage", "", ""]), ("mark", ["toggleRead", "markRead", "markUnread", "star", "unstar", "", ""])
+    ("organize", ["archive", "unarchive", "putBack", "move", "tag", "snooze", "keep"]), ("delete", ["delete", "deleteServer", "deleteEverywhere", "spam", "unsubscribe", "notSpam", ""])
+    ("more", ["open", "source", "theme", "export", "exportEml", "goToMailbox", ""])
+]
+fn kind_of(action: str) -> u64 {
+    for i in 0..KINDS.len() { for a in KINDS[i].1 { if a == action { return i } } }
+    KINDS.len() - 1
+}
+
+fn usual(bar: bool) -> Quick {
+    if bar { Quick { form: .Inline, wants: [Want { id: a.clone(), action: a.clone() } for a in ON_BAR] } } else { Quick { form: .Wheel, wants: [Want { id: a.clone(), action: a.clone() } for a in ON_ROW] } }
+}
+/// A text that means something, trimmed; "" for all else.
+fn said(v: std.json.Value, key: str) -> str { let text = (v.get(key) ?? .Null).as_str() ?? ""; if text.len() > 512 { "" } else { text.trim().clone() } }
+fn color_in(v: std.json.Value) -> Option<u32> {
+    let text = said(v, "color")
+    if text.len() != 4 && text.len() != 7 || !text.starts_with("#") { return .None }
+    let n: u32 = 0
+    for b in std.bytes.of_str(text[1..text.len()]) {
+        let digit = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { return .None }
+        n = if text.len() == 4 { n * 256 + digit.to_u32() * 17 } else { n * 16 + digit.to_u32() }
+    }
+    .Some(n)
+}
+/// Actions nobody knows, and those that lack what they need, are left out; of two with one id the first stays.
+fn wants_in(list: std.json.Value) -> Vec<Want> {
+    let out: Vec<Want> = []
+    for i in 0..list.len() {
+        let one = list.at(i) ?? .Null
+        let (action, id, with) = (said(one, "action"), said(one, "id"), one.get("params") ?? .Null)
+        let want = Want { id, action, mailbox: said(with, "mailbox"), account: said(with, "accountId"), template: said(with, "templateId"), tag: said(with, "tagId"), color: color_in(one) }
+        if want.tag.is_empty() { want.tag = said(with, "labelId") }
+        if !want.mark() && !among(KNOWN, want.action) || want.action == "tag" && want.tag.is_empty() || want.action == "replyTemplate" && want.template.is_empty() { continue }
+        if want.id.is_empty() { want.id = match want.action { "tag" => "tag:${want.tag}", "move" => "move:${want.mailbox}", "replyTemplate" => "replyTemplate:${want.template}", a => a.clone() } }
+        let twice = false
+        for w in out { if w.id == want.id { twice = true } }
+        if !twice { out.push(move want) }
+    }
+    out
+}
+/// Puts what is set over `q`; a list stands for the whole list.
+fn Quick.over(mut q: Quick, v: std.json.Value) {
+    if !v.is_object() { return }
+    match said(v, "mode") { "inline" => q.form = .Inline, "menu" => q.form = .Menu, "radial" => q.form = .Wheel, "favorite-menu" => q.form = .Favorite, _ => () }
+    let list = v.get("entries") ?? .Null
+    if list.is_array() { q.wants = wants_in(list) }
+    let (favorite, palette) = (said(v, "favoriteId"), said(v, "palette"))
+    if !favorite.is_empty() { q.favorite = favorite }
+    if among(["neutral", "semantic", "custom"], palette) { q.palette = palette }
+    if (v.get("radialPagination") ?? .Null).as_bool() is .Some(on) { q.pages = on }
+    match said(v, "radialLayout") { "flat" => q.kinds = false, "categories" => q.kinds = true, _ => () }
+    match said(v, "selectionDisplay") { "icon-label" => q.plain_icons = false, "icon-only" => q.plain_icons = true, _ => () }
+    if (v.get("selectionActionLimit") ?? .Null).as_i64() is .Some(n) { q.shown = std.num.max(1i64, std.num.min(n, 6)).to_u64() }
+}
+/// What holds in this view: all views first, then what the view sets for itself.
+pub fn quick_of(saved: std.json.Value, scope: str, bar: bool) -> Quick {
+    let q = usual(bar)
+    let surface = if bar { "selection" } else { "row" }
+    q.over((saved.get("defaults") ?? .Null).get(surface) ?? .Null)
+    q.over(((saved.get("overrides") ?? .Null).get(scope) ?? .Null).get(surface) ?? .Null)
+    // A favorite that isn't among them is the first that does no harm.
+    let (there, safe) = (false, "")
+    for w in q.wants {
+        if w.mark() { continue }
+        if w.id == q.favorite { there = true }
+        if safe.is_empty() && !among(["delete", "deleteServer", "deleteEverywhere", "unarchive"], w.action) { safe = w.id.clone() }
+    }
+    if !there { q.favorite = safe }
+    q
+}
+/// The name today's settings keep a view's own actions under.
+pub fn quick_scope(place: frame.Place, where: Where, explorer: bool) -> str {
+    let mode = match where { .All => "all", .Server => "server", .Vault => "local" }
+    let (kind, account, mailbox) = match place {
+        .Search => ("search", "", "INBOX")
+        .Folder { account, mailbox } => (if mailbox.lower() == "archive" || where is .Vault { "archive" } else { "mailbox" }, account.clone(), mailbox.clone())
+        .Unified { folder, .. } => ("unified", "", folder.replace("\\", ""))
+        .AllInboxes | .Group { .. } | .Snoozed | .View { .. } => ("unified", "", "INBOX")
+    }
+    "[${js(kind)},${if account.is_empty() { "null" } else { js(account) }},${js(mailbox)},\"${if explorer { "explorer" } else { "list" }}\",\"$mode\",null]"
+}
+fn State.quick(s: State, d: frame.Desk, bar: bool) -> Quick { quick_of(d.pref("quickActions"), quick_scope(d.place, s.filter.place, s.layout(d).explorer), bar) }

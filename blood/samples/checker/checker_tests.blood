@@ -1,0 +1,125 @@
+/// The reader against a small view whose numbers are known. Here and not in packages/checker, as only a
+/// program may open a window, also one that nobody sees.
+namespace checkersample
+
+priv fn shot(first: Show, keys: [str]) -> Vec<checker.Part> needs { ui.WindowHost } {
+    let s = first
+    let w = ui.Scene.open<Did>(64, 400.0, 300.0)
+    let sh = checker.open("assets", false)
+    assert sh.is_open()
+    checker.shoot(mut w, mut sh, mut s, false, keys, draw, on)
+}
+
+test "a part is read with its box, icon and words, in the colors a person sees" {
+    provide { ui.WindowHost } {
+        let all = shot(Show {}, ["button.a.rest", "line.faint.rest", "not.there"])
+        assert all.len() == 2
+        let p = all[0]
+        assert p.key == "button.a.rest" && p.role == "button" && p.w == 120.0 && p.h == 36.0 && p.under == 0xffffff
+        assert p.draws.len() == 3
+        let box = p.draws[0]
+        assert box.kind == "box" && box.at.x == 0.0 && box.at.w == 120.0 && box.ground is .Some(0x1067d1) && box.border_width == 1.0 && box.corners[0] == 8.0
+        let text = if p.draws[1].kind == "text" { p.draws[1] } else { p.draws[2] }
+        let icon = if p.draws[1].kind == "icon" { p.draws[1] } else { p.draws[2] }
+        assert icon.words == "trash-2" && icon.at.w == 16.0 && icon.color is .Some(0xffffff)
+        assert text.words == "Delete" && text.size == 13.0 && text.face == looks.MEDIUM && text.lines == 1 && text.at.w > 35.0 && text.at.w < 45.0
+        // Half black on white, mixed in linear light as the graphics do.
+        assert all[1].draws[0].ground is .Some(0xbcbcbc)
+    }
+}
+
+test "hover, pressed and focus are the same part with the pointer or the keyboard on it" {
+    provide { ui.WindowHost } {
+        let all = shot(Show {}, ["button.a.hover", "button.a.pressed", "button.a.focus", "button.a.rest"])
+        assert all.len() == 4
+        assert all[0].draws[0].ground is .Some(0x0d56b0) && all[1].draws[0].ground is .Some(0x0b4a98)
+        assert all[2].draws.len() == all[3].draws.len() + 1
+        assert all[3].draws[0].ground is .Some(0x1067d1)
+    }
+}
+
+test "two points and one color step change what is written, and nothing else does" {
+    provide { ui.WindowHost } {
+        let one = checker.lines(shot(Show {}, ["button.a.rest"]))
+        assert one == checker.lines(shot(Show {}, ["button.a.rest"]))
+        assert one != checker.lines(shot(Show { off: 2.0 }, ["button.a.rest"]))
+        assert one != checker.lines(shot(Show { ground: 0x1067d2 }, ["button.a.rest"]))
+        let _ = std.json.Value.parse(one)?
+        assert std.text.contains(one, "\"ground\":\"#1067d1\"") && std.text.contains(one, "\"weight\":500")
+    }
+}
+
+priv struct Fading { from: u64 = 0, part: f32 = 0.0 }
+priv fn fading_draw(s: Fading, mut v: ui.View<Did>) {
+    v.col("root", ui.Box { w: looks.pt(400.0), h: looks.pt(300.0) }) { mut v =>
+        let look = v.style(ui.Style { bg: looks.paint(0x1067d1), opacity: s.part })
+        v.col("part", ui.Box { w: looks.pt(50.0), h: looks.pt(50.0), style: look }) { _ => }
+    }
+}
+
+test "a movement is a value every 16 ms, from its start until it stands" {
+    provide { ui.WindowHost } {
+        let w = ui.Scene.open<Did>(64, 400.0, 300.0)
+        let sh = checker.open("assets", false)
+        let s = Fading {}
+        let m = checker.follow(mut w, mut sh, mut s, "fade", "part", |mut s, mut w| { s.part = ui.clamp01(w.now_ns.to_f32() / 160.0e6) }, fading_draw) { mut _s, move _m, move cmds => cmds }
+        assert m.poses.len() == 11
+        let text = checker.move_lines([move m])
+        let _ = std.json.Value.parse(text)?
+        assert std.text.contains(text, "\"opacity\": [0.0,0.1,0.2,")
+        assert !std.text.contains(text, "\"x\"")
+    }
+}
+
+
+test "the colors read are the ones the graphics paint" {
+    provide { ui.WindowHost } {
+        let w = ui.Scene.open<Did>(64, 400.0, 300.0)
+        let sh = checker.open("assets", false)
+        let s = Show {}
+        let all = checker.shoot(mut w, mut sh, mut s, false, ["button.a.rest", "line.faint.rest"], draw, on)
+        // Without Vulkan, a software one included, there is nothing to hold them against.
+        if !checker.picture(mut w, mut sh, "/dev/null") { return }
+        let px: Vec<u8> = Vec.filled(1440 * 900 * 4, 0u8)
+        assert sh.read_pixels(mut px) > 0
+        // The view starts at 10, 10: the button's middle and its upper edge, then the line 46 further down.
+        for (x, y, want) in [(100u64, 28u64, all[0].draws[0].ground), (70, 10, all[0].draws[0].border), (30, 56, all[1].draws[0].ground)] {
+            let at = (y * 1440 + x) * 4
+            let .Some(rgb) = want else { assert false; return }
+            // Half a step is rounded up or down as the graphics like.
+            for (shift, k) in [(0u32, 0u64), (8, 1), (16, 2)] {
+                let (a, b) = (looks.channel(rgb, shift), px[at + k].to_u32())
+                assert (if a > b { a - b } else { b - a }) <= 1
+            }
+        }
+    }
+}
+
+/// Stands for a program: asks the daemon for what today's UI asks it.
+fn replay(mut daemon: checker.Fake, calls: std.json.Value) fails { NotFound } {
+    for i in 0..1000 {
+        let call = std.json.Value.at(calls, i) catch { _ => { break } }
+        let .Some(method) = call.get_view("method") else { fail NotFound {} }
+        let .Some(name) = method.as_str() else { fail NotFound {} }
+        let _ = daemon.ask(name, std.json.encode(call.get("params")?))
+    }
+}
+
+test "what a program asks of the daemon is written as today's calls are" {
+    provide { std.sys.Host } {
+        let today = std.json.Value.parse(std.sys.Fs.read_text("checker/data/calls.json")?)?
+        let daemon = checker.Fake {}
+        let actions: Vec<str> = []
+        for action in ["open a mail", "star the open mail"] {
+            replay(mut daemon, today.get(action)?)?
+            assert daemon.calls.len() > 4
+            actions.push(daemon.taken(action))
+        }
+        let ours = checker.call_lines(actions)
+        std.sys.write_text("/tmp/ours-calls.json", ours)?
+        for action in ["open a mail", "star the open mail"] {
+            let now = std.json.Value.parse(ours)?
+            assert std.json.Value.at(now.get(action)?, 0)?.get("method")? == std.json.Value.at(today.get(action)?, 0)?.get("method")?
+        }
+    }
+}

@@ -1,0 +1,114 @@
+/// The dialog of an export: the preview, and the choices beside it.
+namespace reader
+
+/// Window, dialog and its inside, as the program's widest dialog has them.
+const AROUND: f32 = 158.0
+const OPTIONS_W: f32 = 320.0
+fn State.export_body(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let x = s.ex
+    if x.trying { s.samples_body(mut v, d); return }
+    v.col("export", ui.Box { w: .Fill, h: looks.pt(std.num.max(d.size.h - AROUND, 300.0)), gap: 16.0 }) { mut v =>
+        let style = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: insets(3.0, 3.0, 3.0, 3.0) })
+        v.row("formats", ui.Box { w: .Hug, h: looks.pt(34.0), gap: 1.0, style }) { mut v =>
+            v.describe_label(w.t("common.export"))
+            format_tab(mut v, d, "image", looks.ICON_IMAGE_DOWN, w.t("export.dialog.formatImageLabel"), !x.html && !x.social, 0)
+            format_tab(mut v, d, "html", looks.ICON_FILE_CODE_2, w.t("export.dialog.formatHtmlLabel"), x.html, 1)
+            format_tab(mut v, d, "social", looks.ICON_SHARE_2, w.t("export.social.formatLabel"), x.social, 2)
+        }
+        v.row("body", ui.Box { w: .Fill, h: .Fill, gap: 20.0 }) { mut v =>
+            let frame_of = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: 12.0, clip_children: true })
+            v.col("preview", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: frame_of }) { mut v =>
+                if x.shown { v.surface("page", EXPORT_SLOT, .Fill, .Fill); v.describe_label(w.t("export.social.preview")) }
+                else if x.unmade { controls.text_line(mut v, "none", w.t("export.dialog.previewUnavailable"), c.muted, 12.0, 16.0, looks.REGULAR) }
+                else { controls.spinner(mut v, "spin", w.t("viewer.loadingMessage"), 18.0, c.muted, d.calm) }
+            }
+            v.scroll("options", ui.Box { w: looks.pt(OPTIONS_W), h: .Fill }) { mut v => v.col("in", ui.Box { w: looks.pt(OPTIONS_W - 4.0), gap: 16.0 }) { mut v => if x.social { s.post_choices(mut v, d) } else { s.export_choices(mut v, d) } } }
+        }
+        if x.notice != "" { controls.text_block(mut v, "notice", x.notice, c.danger, 12.0, 16.0, looks.REGULAR); v.describe_live_polite() }
+        v.row("end", ui.Box { w: .Fill, h: looks.pt(32.0), gap: 8.0, justify: .End, align: .Center }) { mut v =>
+            controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Ghost, size: .Sm, disabled: x.busy, ground: .Some(c.surface) }, .Save(.Cancel))
+            controls.button(mut v, c, "go", w.t(if x.social { "export.social.save" } else { "common.export" }), controls.Button { kind: .Primary, size: .Sm, busy: x.busy, ground: .Some(c.surface) }, .Save(.Go))
+        }
+    }
+}
+fn format_tab(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, label: str, on: bool, at: u64) {
+    let c = d.c
+    let me = v.scope_id().child(key)
+    let to = [v.scope_id().child("image"), v.scope_id().child("html"), v.scope_id().child("social")]
+    let does: [ExportDo; 3] = [.Tab { html: false }, .Tab { html: true }, .Social]
+    let rgb = if on { 0xffffffu32 } else { c.muted }
+    let face = if on { Face { bg: .Some(c.fill), hover: .Some(c.fill), edge: .Some(looks.mix(0xffffff, c.fill, 30)), corner: looks.CORNER_MENU_ITEM } } else { Face { hover: .Some(c.hover), corner: looks.CORNER_MENU_ITEM } }
+    tap(mut v, key, ui.Box { w: .Hug, h: looks.pt(28.0) }, face, label, .Save(does[at])) { mut v =>
+        v.row("in", ui.Box { w: .Hug, h: looks.pt(20.0), gap: 6.0, align: .Center, style: v.style(ui.Style { pad: insets(if on { 9.0 } else { 10.0 }, 0.0, if on { 9.0 } else { 10.0 }, 0.0) }) }) { mut v => icon_of(mut v, "icon", icon, 14.0, rgb, rgb); line_of(mut v, "label", label, rgb, rgb, 14.0, 20.0, looks.MEDIUM) }
+    }
+    v.describe_radio(on)
+    v.on_key(.Left, ui.Mods {}, .Walk { to: to[(at + 2) % 3], what: does[(at + 2) % 3] })
+    v.on_key(.Right, ui.Mods {}, .Walk { to: to[(at + 1) % 3], what: does[(at + 1) % 3] })
+    hint(mut v, d, me, d.words.t(["export.dialog.formatImageHint", "export.dialog.formatHtmlHint", "export.social.formatHint"][at]))
+}
+fn State.export_choices(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let x = s.ex
+    if x.mails.len() > 1 && !x.html {
+        v.row("layout", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            choice(mut v, c, "one", w.t("export.dialog.layoutSingleLabel"), w.t("export.dialog.layoutSingleHint"), !x.separate, .Separate { on: false }, "each", .Separate { on: true })
+            choice(mut v, c, "each", w.t("export.dialog.layoutSeparateLabel"), w.t("export.dialog.layoutSeparateHint"), x.separate, .Separate { on: true }, "one", .Separate { on: false })
+        }
+    }
+    if !x.html {
+        v.col("width", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            v.row("line", ui.Box { w: .Fill }) { mut v =>
+                controls.text_line(mut v, "name", w.t("export.social.width"), c.muted, 12.0, 16.0, looks.MEDIUM)
+                v.space()
+                controls.text_line(mut v, "value", "${x.width.round().to_i64()}px", c.muted, 12.0, 16.0, looks.MEDIUM)
+            }
+            controls.slider(mut v, c, "bar", w.t("export.social.width"), x.width, ui.kit.SliderSpec { min: WIDTH.low, max: WIDTH.high, step: WIDTH.step }, OPTIONS_W - 4.0, |px| -> Msg { .Save(.Wide { px }) })
+        }
+    }
+    ticked(mut v, c, "mirror", w.t("export.dialog.mirrorRemoteContent"), w.t("export.dialog.fetchesImagesSendersServersSo"), s.mirrors(d), .Mirror)
+    ticked(mut v, c, "files", w.t("export.dialog.includeAttachments"), w.t("export.dialog.includeAttachmentsHint"), x.with_files, .Files)
+    ticked(mut v, c, "redact", w.t("export.dialog.redactLabel"), w.t("export.dialog.redactHint"), x.redact, .Redact)
+    if x.redact && !x.html {
+        v.row("style", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            choice(mut v, c, "blur", w.t("export.dialog.redactStyleBlur"), "", !x.bar, .Bar { on: false }, "bar", .Bar { on: true })
+            choice(mut v, c, "bar", w.t("export.dialog.redactStyleBar"), "", x.bar, .Bar { on: true }, "blur", .Bar { on: false })
+        }
+    }
+}
+const PRESS: ui.InputMask = ui.InputMask.of(.Down)
+/// The box beside its words; a press on the words ticks it as well, and only the box has the keyboard.
+fn ticked(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, hint: str, on: bool, what: ExportDo) {
+    v.row(key, ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+        controls.checkbox(mut v, c, "tick", label, false, if on { .On } else { .Off }, .Save(what), controls.State { ground: .Some(c.surface) })
+        v.col("words", ui.Box { w: .Fill }) { mut v =>
+            controls.text_line(mut v, "label", label, c.ink, 14.0, 20.0, looks.REGULAR, .Fill)
+            controls.text_block(mut v, "text", hint, c.muted, 12.0, 16.0, looks.REGULAR)
+        }
+        v.on_input_masked(PRESS) { move e => if e.kind is .Down { button: .Left, .. } { .Send(Msg.Save(what)) } else { .Pass } }
+    }
+}
+/// One of two, as a card with a dot. The arrows choose the other.
+fn choice(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, hint: str, on: bool, what: ExportDo, beside: str, other: ExportDo) {
+    let to = v.scope_id().child(beside)
+    let face = Face { bg: if on { .Some(c.tint) } else { .None }, hover: if on { .Some(c.tint) } else { .Some(c.hover) }, edge: .Some(if on { c.accent } else { c.line }), pad: insets(12.0, 12.0, 12.0, 12.0) }
+    tap(mut v, key, ui.Box { w: .Fill }, face, label, .Save(what)) { mut v =>
+        v.row("in", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            let round = v.style(ui.Style { corners: .Circle, bg: looks.paint(if on { c.fill } else { c.bg }), border_w: 1.0, border: looks.paint(if on { c.fill } else { c.strong }) })
+            v.col("dot", ui.Box { w: .Hug, pad: insets(0.0, 2.0, 0.0, 0.0) }) { mut v => v.row("ring", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), align: .Center, justify: .Center, style: round }) { mut v =>
+                if on { let white = v.style(ui.Style { corners: .Circle, bg: looks.paint(0xffffffu32) }); v.rect("in", ui.Box { w: looks.pt(6.0), h: looks.pt(6.0), style: white }) }
+            } }
+            v.col("text", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                controls.text_block(mut v, "label", label, c.ink, 14.0, 20.0, looks.MEDIUM)
+                if hint != "" { controls.text_block(mut v, "hint", hint, c.muted, 12.0, 16.0, looks.REGULAR) }
+            }
+        }
+    }
+    v.describe_radio(on)
+    v.on_key(.Left, ui.Mods {}, .Walk { to, what: other })
+    v.on_key(.Right, ui.Mods {}, .Walk { to, what: other })
+    v.on_key(.Up, ui.Mods {}, .Walk { to, what: other })
+    v.on_key(.Down, ui.Mods {}, .Walk { to, what: other })
+}

@@ -1,0 +1,218 @@
+/// What stands over and beside the rows: the card of a run, warnings, recipients, reminders that end, the sheet's numbers and a lot of mail at once.
+namespace maillist
+
+fn Hall.run(mut h: Hall, text: str) { h.hear(.Event { topic: .BulkProgress, payload: text.clone() }) }
+fn Hall.run_id(h: Hall) -> str { if h.s.runs.now is .Some(r) { r.id.clone() } else { "" } }
+fn Hall.pages(mut h: Hall, rows: str, count: u64) { while h.tell("load_email_cache_partial", .Ok(page_text(rows, count, count))) {} }
+
+test "a run asks before it stops, can be made small, and says how it ended" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.on(.Tick { line: 1 })
+        h.on(.Tick { line: 2 })
+        h.say(.BulkOperations)
+        h.on(.Draft(.Bulk { kind: "archive" }))
+        let id = h.run_id()
+        h.run("{\"operation\":{\"id\":\"$id\",\"status\":\"archiving\",\"currentPhase\":\"archive\",\"total\":2,\"completed\":1}}")
+        let .Some(k) = h.s.card else { assert false; return }
+        assert k.done == 1 && !k.over && k.title(h.d.words) == h.d.words.t("bulk.progress.downloading")
+        h.on(.Run(.Ask))
+        assert h.count("bulk.cancel") == 0
+        h.on(.Run(.Small(true)))
+        h.on(.Run(.Stop))
+        h.on(.Run(.Stop))
+        assert h.count("bulk.cancel") == 1
+        // The answer to that is lost: how the run stands is asked, and it isn't told as stopped.
+        assert h.tell("bulk.cancel", .Err(.Lost))
+        assert h.s.card is .Some(x) && !x.over && x.small
+        h.hear(.After { tag: "runs" })
+        assert h.count("bulk.cancel") == 1 && h.count("bulk.status") > 0
+        h.run("{\"finished\":true,\"operation\":{\"id\":\"$id\",\"status\":\"cancelled\",\"total\":2,\"completed\":1}}")
+        let .Some(end) = h.s.card else { assert false; return }
+        assert end.over && !end.small && end.title(h.d.words) == h.d.words.t("bulk.progress.operationCancelled") && !h.timers.contains("card")
+        h.on(.Run(.Away))
+        assert h.s.card is .None
+    }
+}
+test "a run that went well takes its card away by itself" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.DeleteEverywhere, [1, 2])
+        h.yes()
+        h.run("{\"operation\":{\"id\":\"${h.run_id()}\",\"status\":\"deleting\",\"currentPhase\":\"backup\",\"total\":2,\"completed\":2}}")
+        assert h.s.card is .Some(k) && k.finishing()
+        h.run("{\"finished\":true,\"operation\":{\"id\":\"${h.run_id()}\",\"status\":\"complete\",\"total\":2,\"completed\":2}}")
+        assert h.timers.contains("card")
+        h.hear(.After { tag: "card" })
+        assert h.s.card is .None
+    }
+}
+test "a press on a warning says what it is about" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let _ = h.tell("body.verdicts", .Ok("{\"rows\":{\"a:INBOX:3\":{\"_senderAlert\":\"red\"},\"a:INBOX:2\":{\"_replyToMismatch\":{\"fromDomain\":\"example.com\",\"replyToDomain\":\"example.org\",\"replyToAddress\":\"x@example.org\"}},\"a:INBOX:1\":{\"_trackerInfo\":{\"count\":2,\"vendors\":[\"Example Mail\"]}}}}"))
+        h.on(.Warn { line: 1, of: .Sender })
+        h.on(.Warn { line: 2, of: .ReplyTo })
+        h.on(.Warn { line: 3, of: .Trackers })
+        // Nothing is known of this one.
+        h.on(.Warn { line: 0, of: .Links })
+        let w = h.d.words
+        assert h.questions == ["list:warn|${w.t("alert.sender.senderImpersonationDetected")}", "list:warn|${w.t("alert.replyTo.domainMismatch")}", "list:warn|${w.tv("alert.tracker.emailTracks", [("count", .Count(2))])}"]
+    }
+}
+fn to_row(uid: u64, to: str) -> str { "{\"account_id\":\"a\",\"mailbox\":\"INBOX\",\"uid\":$uid,\"subject\":\"S $uid\",\"message_id\":\"<m$uid@example.com>\",\"date\":\"2026-12-0${uid}T10:00:00Z\",\"from\":{\"address\":\"ana@example.com\"},\"to\":[$to],\"flags\":[]}" }
+test "a view by recipient puts the mail to each address together, and those without one at the end" {
+    provide { std.sys.Host } {
+        let h = files_view()?
+        h.say(.Go { place: .AllInboxes })
+        h.d.views.push(client.SavedView { id: "to", name: .Some("Mine"), icon: .None, builtin: .None })
+        h.say(.Go { place: .View { id: "to", account: "", mailbox: "" } })
+        let (shop, news) = ("{\"address\":\"Shop@example.com\"}", "{\"name\":\"News\",\"address\":\"news@example.com\"}")
+        let rows = "${to_row(5, shop)},${to_row(4, news)},${to_row(3, shop)},${to_row(2, "")}"
+        while h.tell("views.list", .Ok("[{\"id\":\"to\",\"name\":\"Mine\",\"def\":{\"group\":\"recipient\",\"to\":\"\"}}]")) {}
+        while h.tell("views.evaluate", .Ok("{\"available\":true,\"total\":4,\"rows\":[$rows]}")) {}
+        assert [x.address.clone() for x in h.s.heads] == ["news@example.com", "shop@example.com", ""]
+        assert [x.first for x in h.s.heads] == [0, 1, 3] && h.s.heads[1].unread == 2
+        // A head takes room over its first line.
+        assert h.s.tops[1] == row_height(h.d).to_f64() + 26.0
+    }
+}
+test "what a typed recipient looks for" {
+    assert recipient_texts("Shop@example.com; news@example.com") == ["shop@example.com", "news@example.com"] && recipient_texts("ana lee, bo") == ["ana lee, bo"] && recipient_texts(" ") == []
+}
+test "a reminder ends when its sent mail is gone, not while that is open" {
+    provide { std.sys.Host } {
+        for lost in [false, true] {
+            let h = hall()?
+            assert h.tell("follow_up.list", .Ok("[{\"id\":\"p\",\"accountId\":\"a\",\"remindAt\":1799000000000,\"state\":\"due\",\"sentMailbox\":\"INBOX\",\"sentUid\":2,\"announced\":true}]"))
+            h.does(.Delete, [2])
+            h.yes()
+            assert h.count("follow_up.dismiss") == 0
+            assert h.tell("delete_queue.submit", if lost { .Err(.Lost) } else { .Ok("{\"landed\":[{\"kind\":\"deleted\",\"uid\":2,\"trash\":\"Trash\",\"trashUid\":51}]}") })
+            assert h.count("follow_up.dismiss") == (if lost { 0 } else { 1 })
+        }
+    }
+}
+test "previews are asked for once, and again only when the answer was lost" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.s.look(h.d)
+        h.gather()
+        h.s.load.ask_texts([0, 1])
+        h.hear(.After { tag: "look" })
+        let n = h.count("body.previews")
+        assert n > 0
+        while h.tell("body.previews", .Err(.Lost)) {}
+        h.s.load.ask_texts([0, 1])
+        h.hear(.After { tag: "look" })
+        assert h.count("body.previews") > n
+        while h.tell("body.previews", .Ok("{\"previews\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":1,\"text\":\"Some words\"}]}")) {}
+        assert (h.s.load.book.texts.get("a:INBOX:1") ?? "") == "Some words"
+    }
+}
+test "a view that can't be shown says so, and isn't empty" {
+    provide { std.sys.Host } {
+        let h = files_view()?
+        h.say(.Refresh { account: "" })
+        h.s.load.open_view("v", "[]", "")
+        h.hear(.After { tag: "nothing" })
+        assert h.tell("views.evaluate", .Err(.Lost))
+        assert h.s.load.view_off == "error"
+        h.s.load.open_view("v", "[]", "")
+        h.hear(.After { tag: "nothing" })
+        assert h.tell("views.evaluate", .Ok("{\"available\":false,\"reason\":\"building\"}"))
+        assert h.s.load.view_off == "building" && !h.s.load.loading(0)
+    }
+}
+test "the sheet counts with what its draft would hide" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.views.push(client.SavedView { id: "v", name: .Some("Bills"), icon: .None, builtin: .None })
+        h.on(.Filters)
+        assert h.s.draft.counts[0] == 4
+        assert h.tell("views.picker_members", .Ok("{\"available\":true,\"members\":{\"v\":{\"a\":{\"INBOX\":[1,2]}}}}"))
+        assert h.s.draft.counts[0] == 4
+        h.on(.Draft(.View { id: "v" }))
+        assert h.s.draft.counts[0] == 2
+        h.on(.Draft(.Hide))
+        assert h.s.draft.counts[0] == 4 && h.rows() == "b4* a3 a2* a1*"
+    }
+}
+test "picks of an account and of a folder go to the daemon with the others" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.views.push(client.SavedView { id: "v", name: .Some("Bills"), icon: .None, builtin: .None })
+        h.d.set(.List, "hideViewMail", .Bool(true))
+        assert hide_question(h.d, .AllInboxes) == ""
+        h.d.set(.List, "hideViewMailByMailbox", std.json.Value.parse("{\"a\":{\"INBOX\":[\"v\"]}}")?)
+        assert hide_question(h.d, .AllInboxes).ends_with("\"viewIds\":[],\"viewIdsByMailbox\":{\"a\":{\"INBOX\":[\"v\"]}}}")
+    }
+}
+test "a lot of mail: the whole folder is read, closing keeps what is ticked, and the bubble brings it back" {
+    provide { std.sys.Host } {
+        let h = Hall { d: page_desk()? }
+        h.d.place = .Folder { account: "a", mailbox: "INBOX" }
+        h.hear(.Fresh)
+        let _ = h.tell("load_email_cache_partial", .Ok(page_text("${row_text(1, 1, "")},${row_text(2, 2, "")}", 700, 700)))
+        h.say(.BulkOperations)
+        assert h.s.load.partly()
+        h.pages("${row_text(1, 1, "")},${row_text(2, 2, "")},${row_text(3, 3, "")}", 700)
+        assert !h.s.load.partly()
+        h.on(.SelectAll)
+        assert h.d.picked.len() == 3
+        h.on(.Draft(.Close))
+        assert !h.s.draft.open && h.toast("list:bulk|") && h.d.picked.len() == 3
+        h.on(.Draft(.Page { name: "bulk" }))
+        assert h.s.draft.open && h.s.ticked.len() == 3
+        h.on(.Draft(.End))
+        assert h.d.picked.is_empty() && !h.s.batch
+        h.toasts = []
+        h.say(.BulkOperations)
+        h.on(.Draft(.Close))
+        assert h.toasts.is_empty()
+    }
+}
+test "the keys go from month to month" {
+    provide { std.sys.Host } {
+        let long = long(1000)?
+        let h = move long.h
+        h.d.set(.List, "listTimelineVisible", .Bool(true))
+        h.say(.SettingsChanged)
+        h.s.high = 300.0
+        h.on(.RailKey(1))
+        assert h.s.month_now() == 1
+        h.on(.RailKey(1000))
+        assert h.s.month_now() == h.s.months.len() - 1
+        h.on(.RailKey(-1000))
+        assert h.s.scroll == 0.0
+    }
+}
+test "accounts the program has read are not asked of the keychain again" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let _ = h.d.logins.insert("a", "{\"id\":\"a\"}")
+        h.does(.Move { account: "a", mailbox: "Old" }, [1])
+        assert h.tell("op_journal_queue", .Ok("7"))
+        assert h.count("credentials.get") == 0 && h.count("imap_move_emails") == 1
+    }
+}
+
+test "a program that only reads takes previews from the vault, and asks for nothing the daemon may repair" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.read_only = true
+        h.asked = []
+        h.hear(.Fresh)
+        h.read_inboxes("${row_text(1, 1, "")},${row_text(2, 2, "")}", 2)
+        h.s.load.texted = std.Set.new<str>()
+        h.s.load.ask_texts([0, 1])
+        h.hear(.After { tag: "look" })
+        h.gather()
+        assert h.count("maildir_read_light_batch") > 0 && h.count("body.previews") == 0 && h.count("vault_uid_sets") == 0
+        let n = h.s.load.count
+        h.s.load.texts(n, "[{\"uid\":1,\"text\":\"\",\"html\":\"<style>p{}</style><p>Some <b>words</b></p>\"},null]")
+        let some = false
+        for (_, t) in h.s.load.book.texts.entries() { if t == "Some words" { some = true } }
+        assert some
+    }
+}

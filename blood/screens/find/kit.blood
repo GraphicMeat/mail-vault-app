@@ -1,0 +1,134 @@
+/// What the screens of this package share: places, fields without a frame, faces that are pressed, and drawn lists.
+namespace find
+
+const WHOLE: ui.Box = ui.Box { w: .Fill, h: .Fill }
+fn side(left: f32, right: f32 = 0.0, top: f32 = 0.0, bottom: f32 = 0.0) -> ui.Insets { ui.Insets { left, right, top, bottom } }
+pub fn night(c: looks.Colors) -> bool { looks.contrast(c.list, 0xffffff) > 3.0 }
+/// The quiet words on the list's ground; by day a little darker than elsewhere, as in the list.
+pub fn quiet_of(c: looks.Colors) -> u32 { if night(c) { c.muted } else { looks.mix(c.muted, c.ink, 26) } }
+/// What an empty field on the list's ground shows.
+fn hint_of(c: looks.Colors) -> u32 { if night(c) { 0x9ca3af } else { quiet_of(c) } }
+/// The width of `text` in one of our faces.
+fn wide(mut v: ui.View<Msg>, text: str, size: f32, face: u8) -> f32 { v.measure_text(text, ui.Font { face, explicit_face: true, size_pt: size }) }
+/// How wide the list's column is, its right line not counted (the same as `maillist.column_width`).
+pub fn column_of(d: frame.Desk) -> f32 { let p = d.panes(d.size.h); if !p.reader || p.stacked { std.num.max(d.size.w - p.sidebar - 1.0, 200.0) } else { p.list - 1.0 } }
+fn line(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, high: f32, face: u8 = looks.REGULAR, w: ui.Sizing = .Hug) { controls.text_line(mut v, key, text, rgb, size, high, face, w) }
+
+/// What a pressed face looks like. Its hover look is `over`, or the face itself.
+@derive(Copy)
+struct Look {
+    bg: Option<u32> = .None
+    over: Option<u32> = .None
+    edge: Option<u32> = .None
+    over_edge: Option<u32> = .None
+    corner: f32 = 0.0
+    w: ui.Sizing = .Hug
+    h: ui.Sizing = .Hug
+    min_h: f32 = 0.0
+    gap: f32 = 0.0
+    justify: ui.Justify = .Start
+    align: ui.Align = .Center
+    pad: ui.Insets = ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 0.0 }
+}
+fn look_style(mut v: ui.View<Msg>, l: Look) -> ui.StyleId {
+    let rest: Option<ui.Color> = if l.bg is .Some(rgb) { looks.paint(rgb) } else { .Some(ui.Color.clear()) }
+    let over = if l.over is .Some(rgb) { looks.paint(rgb) } else { rest }
+    let edge: Option<ui.Color> = if l.edge is .Some(rgb) { looks.paint(rgb) } else { .Some(ui.Color.clear()) }
+    let lit = if l.over_edge is .Some(rgb) { looks.paint(rgb) } else { edge }
+    let has = l.edge is .Some(_) || l.over_edge is .Some(_)
+    v.style(ui.Style { bg: rest, hover_bg: over, pressed_bg: over, border_w: if has { 1.0 } else { 0.0 }, border: edge, hover_border: lit, pressed_border: lit, radius: l.corner, pad: l.pad })
+}
+fn look_box(mut v: ui.View<Msg>, l: Look) -> ui.Box { ui.Box { w: l.w, h: l.h, min_h: l.min_h, gap: l.gap, justify: l.justify, align: l.align, style: look_style(mut v, l) } }
+/// A row that is pressed as a whole. What is off draws the same and takes nothing.
+fn tap(mut v: ui.View<Msg>, key: str, name: str, l: Look, move msg: Msg, body: |mut ui.View<Msg>| -> ()) { tap_if(mut v, key, name, l, true, move msg, body) }
+fn tap_if(mut v: ui.View<Msg>, key: str, name: str, l: Look, live: bool, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let box = look_box(mut v, l)
+    v.row(key, box) { mut v => body(mut v) }
+    if live { v.on_click(move msg) }
+    v.describe_label(name)
+    if !live { v.describe(ui.DISABLED, "") }
+}
+/// An icon alone in a box that is pressed.
+fn icon_tap(mut v: ui.View<Msg>, key: str, name: str, icon: str, size: f32, rgb: u32, w: f32, h: f32, over: Option<u32>, corner: f32, move msg: Msg) {
+    tap(mut v, key, name, Look { over, corner, w: looks.pt(w), h: looks.pt(h), justify: .Center }, move msg) { mut v => looks.icon(mut v, "i", icon, size, rgb) }
+}
+/// The round button of a drawer's head.
+fn round(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, size: f32, name: str, move msg: Msg) {
+    icon_face(mut v, key, name, icon, size, c.ink, Look { bg: .Some(c.group), over: .Some(looks.mix(c.group, c.muted, 13)), corner: 17.0, w: looks.pt(34.0), h: looks.pt(34.0), justify: .Center }, move msg)
+}
+fn icon_face(mut v: ui.View<Msg>, key: str, name: str, icon: str, size: f32, rgb: u32, l: Look, move msg: Msg) { tap(mut v, key, name, l, move msg) { mut v => looks.icon(mut v, "i", icon, size, rgb) } }
+
+/// How a field looks that stands in a frame of its own, `ring` drawn around it while it is typed in.
+@derive(Copy)
+struct Entry {
+    w: f32 = 0.0
+    h: f32 = 38.0
+    size: f32 = 14.0
+    pad: f32 = 9.0
+    bg: u32
+    edge: Option<u32> = .None
+    corner: f32 = looks.CORNER
+    ink: u32
+    hint: u32
+    ring: u32
+    ring_w: f32 = 2.0
+    /// How far the ring stands outside.
+    out: f32 = 4.0
+}
+/// The keyboard is on `<key>/it`. `keys` hangs more keys on what is typed in.
+fn entry(mut v: ui.View<Msg>, key: str, name: str, hint: str, value: str, e: Entry, send: |move str| -> Msg, keys: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { radius: e.corner, bg: looks.paint(e.bg), border_w: if e.edge is .Some(_) { 1.0 } else { 0.0 }, border: looks.paint(e.edge ?? e.bg) })
+    let fixed = e.w > 0.0
+    v.row(key, ui.Box { w: if fixed { looks.pt(e.w) } else { .Fill }, h: looks.pt(e.h), align: .Center, justify: .Center, style }) { mut v =>
+        let out = if fixed { e.out } else { 0.0 }
+        bare(mut v, "it", name, hint, value, e, ui.Style { radius: e.corner + out, pad: side(e.pad + out, e.pad + out), border_w: e.ring_w, border: .Some(ui.Color.clear()), pressed_border: looks.paint(e.ring) }, if fixed { looks.pt(e.w + 2.0 * out) } else { .Fill }, e.h + 2.0 * out, send)
+        keys(mut v)
+    }
+}
+/// A field without any frame.
+fn bare(mut v: ui.View<Msg>, key: str, name: str, hint: str, value: str, e: Entry, box: ui.Style, w: ui.Sizing, h: f32, send: |move str| -> Msg) {
+    let color = looks.paint(if value == "" { e.hint } else { e.ink })
+    let clear: Option<ui.Color> = .Some(ui.Color.clear())
+    // A field that asks for no room at its sides gets 8 points.
+    let pad = if box.pad.left == 0.0 { side(0.01, 0.01) } else { box.pad }
+    let style = v.style(ui.Style { pad, color, hover_color: color, pressed_color: color, caret_ink: looks.paint(e.ink), bg: clear, hover_bg: clear, pressed_bg: clear, hover_border: box.border, font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: e.size }, ..box })
+    v.field(key, hint, value, ui.FieldSpec { w, h: looks.pt(h), style }, send)
+    v.describe_label(name)
+}
+fn hairline(mut v: ui.View<Msg>, key: str, rgb: u32, left: f32 = 0.0) { v.row(key, ui.Box { pad: side(left) }) { mut v => let style = v.style(ui.Style { bg: looks.paint(rgb) }); v.rect("l", ui.Box { h: looks.pt(1.0), style }); v.decorative() } }
+
+/// What is off shows `part` hundredths of itself over the ground.
+fn faded(live: bool, rgb: u32, below: u32, part: u32) -> u32 { if live { rgb } else { looks.mix(below, rgb, part) } }
+/// Which of these widths stand on each line of `room`: every line by its first and the one after its last.
+fn lines_in(widths: Vec<f32>, gap: f32, room: f32) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let (from, at): (u64, f32) = (0, 0.0)
+    for i in 0..widths.len() {
+        if i > from && at + widths[i] > room + 0.01 { out.push((from, i)); from = i; at = 0.0 }
+        at += widths[i] + gap
+    }
+    if from < widths.len() { out.push((from, widths.len())) }
+    out
+}
+
+/// The node keyed `key` in any other node, and where it is.
+fn node_of<M>(scene: ui.Scene<M>, key: str) -> Option<ui.Id> {
+    for id in scene.slab.shown.id { if scene.slab.shown.find(id.child(key)) is .Some(_) { return .Some(id.child(key)) } }
+    .None
+}
+fn rect_of<M>(scene: ui.Scene<M>, id: ui.Id) -> Option<ui.Rect> { if scene.slab.shown.find(id) is .Some(i) { .Some(scene.slab.shown.presented[i]) } else { .None } }
+/// What is pressed lies over what is seen: it has the keyboard, Enter, Space and the name.
+pub fn hit(mut v: ui.View<Msg>, name: str, move msg: Msg) {
+    let clear = v.style(ui.Style { opacity: 0.000000001, pressed_opacity: .Some(0.0) })
+    v.button_box("hit", name, .Fill, .Fill, clear, move msg)
+}
+/// One of several choices, pressed in when it is the one.
+pub fn chip(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, on: bool, move msg: Msg) {
+    controls.button(mut v, c, key, label, controls.Button { kind: if on { .Primary } else { .Secondary }, size: .Sm }, move msg)
+}
+/// The five icons a view can have.
+pub fn icon_choice(mut v: ui.View<Msg>, d: frame.Desk, chosen: str) {
+    v.row("icons", ui.Box { gap: 6.0 }) { mut v => for name in ["reply", "inbox", "paperclip", "tag", "star"] { chip(mut v, d.c, name, d.words.t("views.iconName.$name"), chosen == name, .Icon(name.clone())) } }
+}
+/// A Mac's web view gives a line of text whole points, so what stands under it is as much higher: 19 for today's 19.6.
+fn whole(d: frame.Desk, line: f32) -> f32 { if d.mac { line.floor() } else { line } }

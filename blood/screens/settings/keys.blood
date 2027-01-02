@@ -1,0 +1,167 @@
+/// What the Encryption page does: reading picked files, the passwords of the system's own fields, and the daemon's
+/// `pgp.*` and `smime.*`. A password is in this program only between the field's answer and the call.
+namespace settings
+
+fn pgp_slot() -> u32 { frame.Who.Settings.slots() }
+fn cert_slot() -> u32 { frame.Who.Settings.slots() + 1 }
+
+const KEY_KINDS: [str; 5] = ["asc", "gpg", "key", "pgp", "txt"]
+const OWN_KINDS: [str; 2] = ["p12", "pfx"]
+const OTHER_KINDS: [str; 6] = ["cer", "crt", "der", "pem", "p7b", "p7c"]
+
+/// An OpenPGP key as text. A binary one is wrapped as its text form: every packet starts with the high bit set,
+/// which no text does but a byte order mark.
+pub fn key_text(bytes: [u8]) -> str {
+    if bytes.len() > 0 && bytes[0] >= 0x80 && bytes[0] != 0xef { return "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n${std.enc.base64_str(bytes, .Standard)}\n-----END PGP PRIVATE KEY BLOCK-----" }
+    std.text.from_utf8(bytes.to_vec()) ?? ""
+}
+/// A key pasted into a box of one line has blanks where its lines ended: put back what a key needs.
+pub fn lines_again(text: str) -> str {
+    let s = std.text.trim(text)
+    if s.contains("\n") || !s.starts_with("-----BEGIN ") { return s.clone() }
+    let head_end = (std.text.find(s[11..], "-----") ?? return s.clone()) + 16
+    let tail = std.text.find(s[head_end..], "-----END ") ?? return s.clone()
+    let out: str = s[..head_end].clone()
+    let middle: str = s[head_end..head_end + tail].clone()
+    out.push("\n\n")
+    let body = false
+    for one in std.text.split(middle, " ") {
+        // The lines over the body, as "Version: 2", are only told.
+        if !body && one.len() < 40 { continue }
+        body = true
+        if one != "" { out.push(one); out.push("\n") }
+    }
+    if !body { return s.clone() }
+    out.push(s[head_end + tail..])
+    out
+}
+
+/// The words for a refused call: only its code picks them, what the key store says never shows.
+fn pgp_words(d: frame.Desk, why: str) -> str {
+    let key: str = "errors.pgpGeneric"
+    for (code, one) in [("E_PGP_NOT_A_KEY", "errors.pgpNotAKey"), ("E_PGP_PASSPHRASE", "errors.pgpPassphrase"), ("E_PGP_DAMAGED", "errors.pgpDamaged"), ("E_PGP_DECRYPT", "errors.pgpDecrypt"), ("E_PGP_NO_KEY", "errors.pgpNoKey"), ("E_PGP_NOT_ENCRYPTED", "errors.pgpNotEncrypted")] { if why.contains(code) { key = one.clone() } }
+    d.words.tv("pgp.failed", [("err", .Text(t(d, key)))])
+}
+fn cert_words(d: frame.Desk, why: str) -> str {
+    let key: str = "errors.pgpGeneric"
+    for (code, one) in [("E_SMIME_NOT_A_CERT", "errors.smimeNotACert"), ("E_SMIME_PASSWORD", "errors.smimePassword"), ("E_SMIME_NO_PRIVATE_KEY", "errors.smimeNoPrivateKey"), ("E_SMIME_KEY_TYPE", "errors.smimeKeyType"), ("E_SMIME_NO_EMAIL", "errors.smimeNoEmail"), ("E_SMIME_NO_CERT", "errors.smimeNoCert"), ("E_SMIME_NO_IDENTITY", "errors.smimeNoIdentity")] { if why.contains(code) { key = one.clone() } }
+    d.words.tv("smime.failed", [("err", .Text(d.words.tv(key, [("who", .Text(""))])))])
+}
+
+/// Opens the password fields the page shows, and shuts the ones it no longer does.
+fn State.follow_secrets(mut s: State, mut d: frame.Desk) {
+    let want: Vec<u32> = []
+    if s.open && !s.minimized && s.page == "encryption" { want.push(pgp_slot()); if s.sys.cert_name != "" { want.push(cert_slot()) } }
+    if s.open && !s.minimized && s.page == "accounts" && s.shown_tab(d) == "connection" && s.acc.password_open { want.push(word_slot()) }
+    for one in s.sys.secrets.clone() { if !want.contains(one) { d.orders.push(.SecretClose { slot: one }) } }
+    for one in want { if !s.sys.secrets.contains(one) { d.orders.push(.SecretOpen { slot: one, focus: false }) } }
+    s.sys.secrets = want
+}
+fn State.secret(mut s: State, slot: u32, move what: frame.Secret, mut d: frame.Desk) {
+    match move what {
+        .Changed => {}
+        .Enter if slot == word_slot() => if !s.acc.password_busy { d.orders.push(.SecretRead { slot }) }
+        .Enter => { let _ = s.keys_press(if slot == pgp_slot() { "key.import" } else { "cert.import" }, mut d) }
+        .Escape => s.close(mut d)
+        .Text(word) => if slot == word_slot() {
+            if s.acc.password_busy || !s.acc.password_open || std.text.trim(word) == "" { return }
+            let id = s.account_id(d)
+            s.acc.password_busy = true
+            s.acc.patch("password:$id", id, "{\"password\":${std.json.encode(word)}}", mut d)
+        } else if slot == pgp_slot() {
+            if s.sys.key_busy || std.text.trim(s.sys.key_text) == "" { return }
+            s.sys.key_busy = true; s.sys.key_error = ""
+            d.call(.Settings, "key.import", client.Method.PGP_IMPORT_KEY, "{\"armored\":${std.json.encode(lines_again(s.sys.key_text))},\"passphrase\":${std.json.encode(word)}}")
+        } else if s.sys.cert_name != "" && !s.sys.cert_busy {
+            s.cert_call(client.Method.SMIME_IMPORT_IDENTITY, "{\"file\":${std.json.encode(s.sys.cert_file)},\"password\":${std.json.encode(word)}}", "cert.import", mut d)
+        }
+    }
+}
+fn State.cert_call(mut s: State, method: client.Method, params: str, tag: str, mut d: frame.Desk) {
+    if s.sys.cert_busy { return }
+    s.sys.cert_busy = true
+    s.sys.cert_error = ""
+    d.call(.Settings, tag, method, params)
+}
+
+/// True when it was a button of this page.
+fn State.keys_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if id.starts_with("key.remove.") {
+        if s.sys.key_busy { return true }
+        s.sys.key_busy = true; s.sys.key_error = ""
+        d.call(.Settings, "key.remove", client.Method.PGP_REMOVE_KEY, "{\"fingerprint\":${std.json.encode(id[11..])}}")
+        return true
+    }
+    for (head, method) in [("cert.remove.", client.Method.SMIME_REMOVE_IDENTITY), ("contact.remove.", client.Method.SMIME_REMOVE_CONTACT)] {
+        if id.starts_with(head) { s.cert_call(method, "{\"fingerprint\":${std.json.encode(id[head.len()..])}}", "certs", mut d); return true }
+    }
+    if id.starts_with("issuer.remove.") {
+        let one = (s.sys.certs.get("issuers") ?? .Null).at(std.num.parse_u64(id[14..]) ?? 0) ?? .Null
+        s.cert_call(client.Method.SMIME_DISTRUST_ISSUER, "{\"fingerprint\":${(one.get("fingerprint") ?? .Null).encode()},\"domain\":${(one.get("domain") ?? .Null).encode()}}", "certs", mut d)
+        return true
+    }
+    match id {
+        "key.import" => if !s.sys.key_busy && std.text.trim(s.sys.key_text) != "" { d.orders.push(.SecretRead { slot: pgp_slot() }) }
+        "cert.import" => if !s.sys.cert_busy && s.sys.cert_name != "" { d.orders.push(.SecretRead { slot: cert_slot() }) }
+        "key.file" | "cert.file" | "contact.file" => {
+            let kinds: Vec<str> = []
+            match id { "key.file" => for k in KEY_KINDS { kinds.push(k.clone()) }, "cert.file" => for k in OWN_KINDS { kinds.push(k.clone()) }, _ => for k in OTHER_KINDS { kinds.push(k.clone()) } }
+            d.orders.push(.PickFiles { who: .Settings, tag: id.clone(), folders: false, many: false, kinds })
+        }
+        _ => return false
+    }
+    true
+}
+fn State.keys_change(mut s: State, id: str, value: str, mut d: frame.Desk) -> bool {
+    if id == "pgp.keyLabel" { s.sys.key_text = value.clone(); s.sys.key_error = ""; return true }
+    if !id.starts_with("cert.pref.") { return false }
+    let prefs = s.sys.certs.get("prefs") ?? .Null
+    let hide = (prefs.get("hideSubject") ?? .Null).as_bool() ?? false
+    let check = (prefs.get("checkWithdrawn") ?? .Null).as_bool() ?? false
+    if id == "cert.pref.hideSubject" { hide = value == "true" } else { check = value == "true" }
+    s.cert_call(client.Method.SMIME_SET_PREFS, "{\"hideSubject\":$hide,\"checkWithdrawn\":$check}", "certs", mut d)
+    true
+}
+fn State.files(mut s: State, tag: str, paths: Vec<str>, mut d: frame.Desk) {
+    if paths.len() == 0 { return }
+    if tag == "log.save" {
+        let text = s.diag.log.clone()
+        d.orders.push(.WriteFile { path: paths[0].clone(), bytes: std.bytes.Bytes.from_vec(std.bytes.of_str(text).view_of().to_vec()) })
+        d.orders.push(.ReadFile { who: .Settings, tag: "log.saved", path: paths[0].clone() })
+        return
+    }
+    if tag == "account.picture" { s.acc.picture_bad = false }
+    if tag == "cert.file" { s.sys.half_id = "cert.file"; s.sys.half = file_name(paths[0]) }
+    d.orders.push(.ReadFile { who: .Settings, tag: tag.clone(), path: paths[0].clone() })
+}
+fn file_name(path: str) -> str {
+    let out: str = path.clone()
+    for cut in ["/", "\\"] { let parts = std.text.split(out, cut); let last: str = parts[parts.len() - 1].clone(); out = last }
+    out
+}
+fn State.file(mut s: State, tag: str, bytes: Option<std.bytes.Bytes>, mut d: frame.Desk) {
+    if tag == "log" { s.log_file(bytes, mut d); return }
+    if tag == "log.saved" {
+        let whole = if bytes is .Some(b) { b.view_of().to_vec() == std.bytes.of_str(s.diag.log).view_of().to_vec() } else { false }
+        d.toast(layers.Toast { key: "settings:log", kind: if whole { .Success } else { .Error }, text: std.text.trim(t(d, if whole { "settings.logs.logSaved" } else { "settings.logs.couldSaveLogFilePick" })).clone() })
+        return
+    }
+    if tag == "log.cleared" { s.log_cleared(bytes, mut d); return }
+    if tag.starts_with("signature.page") { s.sign_file(bytes, tag, mut d); return }
+    if tag.starts_with("signature.image:") { s.sign_image(tag[16..], bytes, mut d); return }
+    let .Some(b) = bytes else {
+        if tag == "account.picture" { s.acc.picture_bad = true } else if tag == "key.file" { s.sys.key_error = pgp_words(d, "") } else { s.sys.cert_error = cert_words(d, "") }
+        return
+    }
+    match tag {
+        "key.file" => { s.sys.key_text = key_text(b.view_of()); s.sys.key_error = "" }
+        "cert.file" => { s.sys.cert_name = s.sys.half.clone(); s.sys.cert_file = std.enc.base64_str(b.view_of(), .Standard); s.sys.cert_error = "" }
+        "account.picture" => {
+            let .Some(small) = small_picture(b.view_of()) else { s.acc.picture_bad = true; return }
+            d.set(.Settings, "accountImages", with(d.pref("accountImages"), s.account_id(d), jtext(small)))
+            s.acc.pictures(mut d)
+        }
+        "contact.file" => s.cert_call(client.Method.SMIME_IMPORT_CONTACT, "{\"file\":${std.json.encode(std.enc.base64_str(b.view_of(), .Standard))}}", "certs", mut d)
+        _ => {}
+    }
+}

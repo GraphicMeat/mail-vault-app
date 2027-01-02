@@ -1,0 +1,138 @@
+namespace frame
+
+fn sample() -> Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let here = if std.sys.Fs.exists("../words/assets/words/en.json") catch { _ => false } { "../words/assets" } else { "packages/words/assets" }
+    desk(words.Words.load(here, .En)?)
+}
+
+test "a layer belongs to the screen its key names" {
+    assert whose("list:menu") == .Some(.List)
+    assert whose("listing") is .None
+    for w in ALL { assert whose("${w.name()}:x") == .Some(w) }
+}
+test "every screen has its own hundred slots" {
+    assert Who.Sidebar.slots() == 100 && Who.People.slots() == 900
+}
+test "settings are read by key and changed one at a time" {
+    provide { std.sys.Host } {
+            let d = sample()?
+            d.take_settings(std.json.Value.parse("{\"mailvault-settings\":{\"state\":{\"density\":\"compact\",\"rows\":3,\"on\":true},\"version\":4},\"mailvault-theme\":{\"state\":{\"theme\":\"dark\"}}}")?)
+            assert d.text("density", "") == "compact" && d.number("rows", 0.0) == 3.0 && d.flag("on", false)
+            assert d.pref("theme", "mailvault-theme").as_str() == .Some("dark")
+            assert d.flag("unknown", true)
+            d.set(.Settings, "density", .Str { value: "default" })
+            assert d.text("density", "") == "default" && d.orders.len() == 2
+            if d.orders[0] is .Call { method, params, .. } {
+                assert method == client.Method.SETTINGS_PATCH
+                assert params == "{\"patch\":{\"mailvault-settings\":{\"state\":{\"density\":\"default\"}}}}"
+            } else { assert false }
+    }
+}
+test "the made up daemon answers by params then by method" {
+        let m = made("[{\"method\":\"a\",\"params\":{\"x\":1,\"y\":[2]},\"result\":10},{\"method\":\"a\",\"params\":{\"x\":2},\"result\":20}]")?
+        assert m.answer("a", "{\"y\":[2],\"x\":1}") == .Some("10")
+        assert m.answer("a", "{\"x\":2}") == .Some("20")
+        assert m.answer("a", "{\"x\":3}") == .Some("10")
+        assert m.answer("b", "{}") is .None
+    m.more("[{\"method\":\"a\",\"params\":{\"x\":2},\"result\":30}]")?
+    assert m.answer("a", "{\"x\":2}") == .Some("30") && m.answer("a", "{\"x\":1,\"y\":[2]}") == .Some("10")
+}
+test "calls are served until nothing more is asked" {
+    provide { std.sys.Host } {
+            let d = sample()?
+            let m = made("[{\"method\":\"accounts.list\",\"params\":{},\"result\":{}},{\"method\":\"views.list\",\"params\":{},\"result\":[]}]")?
+            d.call(.Sidebar, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+            d.say(.PlaceChanged)
+            let calls = m.serve(mut d) { who, move heard, mut d =>
+                if heard is .Answer { tag, .. } { if tag == "accounts" { d.call(who, "views", client.Method.VIEWS_LIST, "{}") } }
+            }
+            assert calls == ["accounts.list {}", "views.list {}"]
+            assert d.orders.len() == 1
+    }
+}
+test "the panes share the window as today" {
+    provide { std.sys.Host } {
+        let d = sample()?
+        d.size = ui.Size { w: 1440.0, h: 900.0 }
+        let p = d.panes(900.0)
+        assert p.sidebar == 256.0 && p.list == 420.0 && !p.stacked && p.reader
+        // 900 - 256 - 300 - 4 leaves 340.
+        d.size.w = 900.0
+        assert d.panes(900.0).list == 340.0
+        d.size.w = 700.0
+        assert d.panes(900.0).stacked && !d.panes(900.0).reader
+        d.mail = .Some(Key { account: "a", mailbox: "INBOX", uid: 1 })
+        assert d.panes(900.0).list == 320.0 && d.panes(400.0).list == 196.0
+    }
+}
+test "every settings page has an owner and every slot too" {
+    assert page_owner("backup") == .Storage && page_owner("appearance") == .Settings
+    assert slot_of(101) == .Some(.Sidebar) && slot_of(950) == .Some(.People) && slot_of(50) is .None
+}
+
+test "a settings page has the scroll bar's room to itself on a Mac" {
+    provide { std.sys.Host } {
+    let d = sample() catch { _ => { assert false; return } }
+    let all: Vec<(f32, f32, bool, f32)> = [(1440.0, 900.0, false, 796.0), (1440.0, 900.0, true, 806.0), (600.0, 600.0, true, 510.0), (100.0, 100.0, false, 200.0)]
+    for (w, h, mac, want) in all {
+        d.size = ui.Size { w, h }; d.mac = mac
+        assert d.cards_wide() == want
+    }
+    d.size = ui.Size { w: 1080.0, h: 760.0 }; d.mac = true; d.stand = .Own
+    assert d.cards_wide() == 760.0
+}
+}
+
+/// The answer a made-up Mac has for the only order on the desk.
+fn told(mut d: Desk) -> Option<(Who, str, System)> {
+    let all = d.take()
+    if all.len() != 1 { return .None }
+    if pretend(all[0]) is .Some(one) && one.1 is .System { tag, what } { return .Some((one.0, tag.clone(), what.clone())) }
+    .None
+}
+test "what the system is asked comes back to the screen that asked, with its tag" {
+    provide { std.sys.Host } {
+        let d = sample()?
+        d.open_file(.Reader, "open:1", "/made-up/a.pdf")
+        assert d.orders[0] is .OpenFile { path, with, .. } && path == "/made-up/a.pdf" && with == ""
+        assert told(mut d) == .Some((.Reader, "open:1", .Done { ok: true, why: "" }))
+        d.open_file(.Reader, "open:2", "/made-up/a.pdf", "/made-up/Painter.app")
+        assert d.take()[0] is .OpenFile { with, .. } && with == "/made-up/Painter.app"
+        d.programs(.Reader, "apps", "/made-up/a.pdf")
+        assert told(mut d) is .Some((.Reader, tag, .Programs { all })) && tag == "apps" && all.len() == 2 && all[0].default && !all[1].default
+        d.eject(.Storage, "off", "/made-up/Stick")
+        assert told(mut d) == .Some((.Storage, "off", .Done { ok: true, why: "" }))
+        d.pick_folder(.Storage, "where")
+        assert pretend(d.take()[0]) is .Some((.Storage, .Files { tag, paths })) && tag == "where" && paths.len() == 1
+    }
+}
+test "the mail app and the login item are only read unless a person changes them" {
+    provide { std.sys.Host } {
+        let d = sample()?
+        d.mail_app(.Settings, "mail")
+        assert d.orders[0] is .MailApp { make: false, .. }
+        assert told(mut d) == .Some((.Settings, "mail", .MailApp { ours: false, can_set: true, hint: "" }))
+        d.mail_app(.Settings, "mail", true)
+        assert told(mut d) == .Some((.Settings, "mail", .MailApp { ours: true, can_set: true, hint: "" }))
+        d.login_item(.Settings, "login")
+        assert d.orders[0] is .LoginItem { set: .None, .. }
+        assert told(mut d) == .Some((.Settings, "login", .LoginItem { on: false, there: true, approval: false, reason: "", why: "" }))
+        d.login_item(.Settings, "login", .Some(true))
+        assert told(mut d) == .Some((.Settings, "login", .LoginItem { on: true, there: true, approval: false, reason: "", why: "" }))
+    }
+}
+test "what gets no answer is only an order" {
+    provide { std.sys.Host } {
+        let d = sample()?
+        assert d.downloads == ""
+        d.reveal("/made-up/a.pdf"); d.drag_out("/made-up/x1", "a.pdf"); d.app_icon("teal"); d.quit()
+        for o in d.orders { assert pretend(o) is .None }
+        assert d.orders[1] is .DragOut { path, name } && path == "/made-up/x1" && name == "a.pdf"
+        assert d.orders[2] is .AppIcon { name } && name == "teal"
+    }
+}
+
+test "an address opens only what the web and mail know" {
+    for good in ["https://example.com/a?b=c", "http://example.com", "MAILTO:a@example.com", " https://example.com"] { assert may_open(good) }
+    for bad in ["file:///Applications/Calculator.app", "javascript:x()", "x-apple.systempreferences:", "smb://host/share", "/etc/hosts", "", "httpsx://a"] { assert !may_open(bad) }
+}

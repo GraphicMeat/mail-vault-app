@@ -1,0 +1,524 @@
+/// Settings > Backup > Backup schedule: when backups run, what runs now, and each account's state. The daemon owns every
+/// timer and every count; `backup.schedule.get` says all of it, and its events say what changed since.
+namespace storage
+
+const CARDS_LIMIT: f64 = 2.0
+const OVER: [str; 7] = ["success", "degraded", "failed", "failed_credentials", "cancelled", "limit_reached", "missing_account"]
+
+@derive(Eq, Show)
+pub enum SchedMsg {
+    Global, Often(ui.Id), Hour(i64), Folders(ui.Id), All, Stop
+    Question(u64)
+    Run { account: str }, Auto { account: str }
+    /// One switch of what a backup keeps.
+    Keep { account: str, what: str }
+    Missing { account: str }
+    /// Count the server, the vault and the backup folder; the second saves what came of it.
+    Compare { account: str }, Report { account: str }, HideTree { account: str }
+    Fold { account: str, path: str }
+    About { account: str, at: ui.Id }
+    ChooseFolder, Upgrade
+    GapSave { account: str }, GapStop { account: str }
+}
+/// A backup that a person asked for and whose end is not known yet. Asked again with the same id, the daemon starts no second one.
+struct Asked { account: str, request: str, unsure: bool = false, trying: bool = false }
+/// What a finished backup is told with.
+struct Done { account: str, count: i64, manual: bool, notify: bool }
+/// What a card knows besides the daemon's view.
+pub struct Card {
+    vault: Option<f64> = .None
+    bytes: Option<f64> = .None
+    slow_ms: f64 = 0.0
+    /// "", "success", "degraded", "error"
+    said: str = ""
+    why: str = ""
+    missing: std.json.Value = .Null
+    missing_error: str = ""
+    tree: std.json.Value = .Null
+    tree_error: str = ""
+    note: str = ""
+    /// Folders of the comparison that are open, or shut against the rule.
+    folds: Vec<str> = []
+    counted: bool = false
+    policy: std.json.Value = .Null
+    policy_asked: bool = false
+    gap: Gap = Gap {}
+}
+pub struct Gap { count: std.json.Value = .Null, error: str = "", serial: u64 = 0, running: bool = false, joined: bool = false, frame: std.json.Value = .Null, failed: i64 = 0, end_error: str = "" }
+pub struct Sched {
+    view: std.json.Value = .Null
+    lost: bool = false
+    /// The run that is drawn: the view's own, with what its progress told.
+    run: std.json.Value = .Null
+    done: bool = false
+    told_at: i64 = 0
+    asked: Vec<Asked> = []
+    runs: u64 = 0
+    polling: bool = false
+    hydrated: bool = false
+    seen: Vec<str> = []
+    batch: Vec<Done> = []
+    cards: std.Map<str, Card> = std.Map.new()
+    /// Comparisons wait for each other: a page of cards must not open a connection each. The first runs.
+    line: Vec<(str, str)> = []
+    report: str = ""
+    stopping: bool = false
+    open: [bool; 4] = [false, false, false, false]
+    lit: str = ""
+    accounts: Vec<std.json.Value> = []
+    records: Records = Records {}
+}
+
+fn State.card_of(s: State, account: str) -> Card { s.sched.cards.get(account) ?? Card {} }
+fn State.put_card(mut s: State, account: str, move x: Card) { s.sched.cards.insert(account.clone(), move x) }
+
+// ---- What is so now ----
+
+/// Emails the backup folder lacks.
+fn lacking(cov: std.json.Value) -> f64 { if has(cov, "copied") { num_of(cov, "vault") - num_of(cov, "copied") } else { 0.0 } }
+/// Every email of the server is saved, whatever labels are still to follow.
+fn all_saved(cov: std.json.Value) -> bool {
+    let u = at(cov, "unique")
+    let emails = num_of(u, "emails")
+    u.is_object() && emails > 0.0 && num_of(u, "vault") >= emails && (if has(u, "copied") { num_of(u, "copied") } else { emails }) >= emails
+}
+fn running_account(s: State) -> str { if s.sched.run.is_object() && !s.sched.done { text_of(s.sched.run, "accountId") } else { "" } }
+fn held(i: std.json.Value) -> bool { let h = at(i, "hold"); !h.is_null() && h.as_bool() != .Some(false) && h.as_str() != .Some("") }
+/// The accounts in line; one held at a download limit is paused, not in line.
+fn waiting(s: State) -> Vec<str> { let out: Vec<str> = []; for i in items(at(s.sched.view, "queue")) { if !held(i) { out.push(text_of(i, "accountId")) } }; out }
+fn place_in(of: [str], id: str) -> Option<u64> { for i in 0..of.len() { if of[i] == id { return .Some(i) } }; .None }
+fn coverage_of(s: State, account: str) -> std.json.Value {
+    if running_account(s) == account && has(s.sched.run, "coverage") { return at(s.sched.run, "coverage") }
+    at(at(s.sched.view, "coverage"), account)
+}
+fn kept_state(d: frame.Desk, account: str) -> std.json.Value { at(d.pref("backupState"), account) }
+fn pending_access(s: State, account: str) -> bool { for i in items(at(s.sched.view, "pendingAccess")) { if text_of(i, "accountId") == account { return true } }; false }
+fn plan_of(d: frame.Desk, account: str) -> std.json.Value {
+    let own = at(d.pref("backupSchedules"), account)
+    if own.is_object() { own } else { parse("{\"enabled\":false,\"interval\":\"daily\",\"hourlyInterval\":1,\"timeOfDay\":\"03:00\",\"dayOfWeek\":1}") }
+}
+fn ms_now(d: frame.Desk) -> f64 { d.now.at.to_f64() * 1000.0 }
+/// Why the account's backup is paused at a download limit and when it is tried again, or "".
+fn paused_text(s: State, d: frame.Desk, account: str) -> str {
+    let w = d.words
+    let st = kept_state(d, account)
+    if text_of(st, "lastStatus") != "limit" || running_account(s) == account { return "" }
+    let why = if text_of(st, "lastError") != "" { told(d, text_of(st, "lastError")) } else { w.t("sidebar.backupPausedAtDailyLimit") }
+    if !(d.premium && (d.flag("backupGlobalEnabled", false) || is(plan_of(d, account), "enabled"))) { return "$why ${w.t("settings.backup.account.pausedRunAgain")}" }
+    let next = 0.0f64
+    for i in items(at(s.sched.view, "queue")) { if text_of(i, "accountId") == account && held(i) { next = num_of(i, "notBefore") } }
+    if next <= 0.0 { return why }
+    if next > ms_now(d) { "$why ${w.tv("settings.backup.account.pausedNextTry", [("time", .Text(stamp(d, jnum(next))))])}" } else { w.t("settings.backup.account.pausedOver") }
+}
+struct Verdict { key: str, mood: Tone = .Muted, count: f64 = 0.0 }
+@derive(Copy, Eq)
+enum Tone { Accent, Good, Warn, Bad, Muted }
+fn Tone.rgb(t: Tone, c: looks.Colors) -> u32 { match t { .Accent => c.accent, .Good => c.success, .Warn => c.warning, .Bad => c.danger, .Muted => c.muted } }
+/// The one thing a card says about its account.
+fn verdict_of(s: State, d: frame.Desk, account: str) -> Verdict {
+    let cov = coverage_of(s, account)
+    let st = kept_state(d, account)
+    let last = text_of(st, "lastStatus")
+    let missing = lacking(cov)
+    let left = num_of(cov, "emails") - num_of(cov, "vault")
+    let u = at(cov, "unique")
+    let unsaved = if u.is_object() { num_of(u, "emails") - num_of(u, "vault") } else { 0.0 }
+    if running_account(s) == account { return Verdict { key: "now", mood: .Accent } }
+    if pending_access(s, account) { return Verdict { key: "pending" } }
+    if place_in(waiting(s), account) is .Some(_) { return Verdict { key: "waiting" } }
+    if paused_text(s, d, account) != "" { return Verdict { key: "paused", mood: .Warn } }
+    if last == "failed" { return Verdict { key: "failed", mood: .Bad } }
+    if missing > 0.0 { return Verdict { key: "missing", mood: .Warn, count: missing } }
+    if last == "degraded" { return Verdict { key: "incomplete", mood: .Warn } }
+    if !cov.is_object() { return Verdict { key: if num_of(st, "lastBackupTime") > 0.0 { "finished" } else { "never" } } }
+    if left > 0.0 && all_saved(cov) { return Verdict { key: "labels", mood: .Good, count: left } }
+    if left > 0.0 { return Verdict { key: "left", mood: .Warn, count: if unsaved != 0.0 { unsaved } else { left } } }
+    if !is(cov, "complete") { return Verdict { key: "unfinished", mood: .Warn } }
+    if has(cov, "copied") { return Verdict { key: "safe", mood: .Good } }
+    if folder_path(d) != "" { Verdict { key: "nextFills", mood: .Warn } } else { Verdict { key: "thisComputer" } }
+}
+fn folder_path(d: frame.Desk) -> str { text_of(drive_of(d), "displayPath") }
+
+// ---- Reading ----
+
+fn State.open_sched(mut s: State, mut d: frame.Desk) {
+    s.look_at_schedule(mut d)
+    for a in shown_accounts(d) {
+        s.load_held(a.id, mut d)
+        let card = s.card_of(a.id)
+        card.tree = .Null; card.tree_error = ""; card.note = ""; card.counted = false
+        s.put_card(a.id.clone(), move card)
+    }
+    d.call(.Storage, "sched.accounts", client.Method.ACCOUNTS_LIST, "{}")
+    if folder_path(d) != "" { s.open_records(mut d) }
+    s.count_uncounted(mut d)
+}
+fn State.look_at_schedule(s: State, mut d: frame.Desk) { d.call(.Storage, "sched.view", client.Method.BACKUP_SCHEDULE_GET, "{}") }
+fn State.load_held(s: State, account: str, mut d: frame.Desk) { d.call(.Storage, "sched.held.$account", client.Method.MAILDIR_STORAGE_STATS, obj([("accountId", js(account))])) }
+fn State.sched_shown(s: State, d: frame.Desk) -> bool { s.page == "backup" && s.tab == 1 && d.advanced }
+
+/// The daemon's view, asked for (`whole`) or told: a told one may leave out the counts, which then stay.
+fn State.take_view(mut s: State, next: std.json.Value, whole: bool, mut d: frame.Desk) {
+    if !has(next, "revision") || text_of(next, "accessIncarnation") == "" { return }
+    let old = s.sched.view.clone()
+    let same = text_of(old, "accessIncarnation") == text_of(next, "accessIncarnation")
+    if !same && !whole { s.look_at_schedule(mut d); return }
+    if same && num_of(next, "revision") < num_of(old, "revision") { return }
+    let view = next.clone()
+    if same && !whole && old is .Object { keys, .. } { for i in 0..keys.len() { let k = keys.get(i); if !has(next, k) { view = with(view, k, .Some(at(old, k))) } } }
+    s.sched.view = view.clone()
+    s.sched.lost = false
+    let was = running_account(s)
+    let active = at(view, "active")
+    if !active.is_object() { active = at(view, "pendingAccess").at(0) ?? .Null }
+    if active.is_object() {
+        if text_of(s.sched.run, "executionId") != text_of(active, "executionId") || text_of(s.sched.run, "stage") != text_of(active, "stage") || s.sched.done { s.sched.run = active.clone(); s.sched.done = false; s.sched.told_at = 0 }
+    } else if s.sched.run.is_object() {
+        let over = false
+        for o in items(at(view, "lastOutcomes")) { if text_of(at(o, "intent"), "executionId") == text_of(s.sched.run, "executionId") && is(o, "applied") { over = true } }
+        if over && !s.sched.done { s.sched.done = true; d.after(.Storage, "sched.forget", 3000) } else if !over && !s.sched.done { s.sched.run = .Null }
+    }
+    let now = running_account(s)
+    if was != now && s.sched_shown(d) { for id in [was.clone(), now.clone()] { if id != "" { s.load_held(id, mut d) } } }
+    if was != "" && was != now { let card = s.card_of(was); card.slow_ms = 0.0; card.counted = false; s.put_card(was, move card) }
+    s.hear_outcomes(mut d)
+    s.hear_receipts(mut d)
+    s.count_uncounted(mut d)
+}
+fn outcome_key(o: std.json.Value) -> str { "${text_of(at(o, "intent"), "runId")}/${text_of(at(o, "intent"), "executionId")}/${at(o, "at").encode()}" }
+/// What a receipt or an outcome says: its state and its words.
+fn result_of(d: frame.Desk, r: std.json.Value) -> Option<(str, str)> {
+    let w = d.words
+    let st = text_of(r, "status")
+    if !one_of(st, OVER) { return .None }
+    let res = at(r, "result")
+    if st == "success" && !is(res, "success") { return .None }
+    let say = text_of(r, "message")
+    if st == "missing_account" { return .Some(("failed", w.t("errors.accountNotFound"))) }
+    if st == "limit_reached" {
+        let limit = at(at(r, "terminal"), "limit_bytes")
+        let mb = if limit.as_f64() is .Some(n) { "${(n / 1048576.0).round().to_i64()}" } else { "" }
+        return .Some((st.clone(), if say != "" { told(d, say) } else { w.tv("svc.backupScheduler.stoppedAtDailyLimit", [("limit", .Text(mb))]) }))
+    }
+    let part = st == "success" && (num_of(res, "errors") > 0.0 || at(res, "external_copy_ok").as_bool() == .Some(false) || num_of(res, "external_copy_failed_count") > 0.0)
+    let why = if say != "" { say } else if text_of(res, "error_message") != "" { text_of(res, "error_message") } else { text_of(res, "external_copy_error") }
+    let words = if why != "" { told(d, why) } else if part { partial_text(d, res) } else { "" }
+    .Some((if part { "degraded" } else { st.clone() }, words))
+}
+fn partial_text(d: frame.Desk, res: std.json.Value) -> str {
+    let w = d.words
+    let parts: Vec<str> = []
+    if num_of(res, "errors") > 0.0 { parts.push(w.tv("svc.backupScheduler.messageSCouldFetched", [("entry", .Text("${int_of(res, "errors")}"))])) }
+    if at(res, "external_copy_ok").as_bool() == .Some(false) { parts.push(w.tv("svc.backupScheduler.failedCopyExternalBackup", [("result", .Text(if num_of(res, "external_copy_failed_count") > 0.0 { "${int_of(res, "external_copy_failed_count")}" } else { w.t("svc.backupScheduler.some") }))])) }
+    std.text.trim(w.tv("svc.backupScheduler.emailsBackedUp", [("entry", .Text("${int_of(res, "emails_backed_up")}")), ("parts", .Text(std.text.join(parts, " ")))])).clone()
+}
+fn email_of(d: frame.Desk, id: str) -> str { for a in d.accounts { if a.id == id { return a.email.clone() } }; id.clone() }
+/// Says once how each backup ended; what ended before this program looked is no news.
+fn State.hear_outcomes(mut s: State, mut d: frame.Desk) {
+    let w = d.words.clone()
+    let all = items(at(s.sched.view, "lastOutcomes"))
+    if !s.sched.hydrated { s.sched.hydrated = true; for o in all { s.sched.seen.push(outcome_key(o)) }; return }
+    for o in all {
+        let key = outcome_key(o)
+        if !is(o, "applied") || one_of(key, s.sched.seen) { continue }
+        s.sched.seen.push(key)
+        let .Some((st, words)) = result_of(d, o) else { continue }
+        let who = text_of(at(o, "intent"), "accountId")
+        let good = st == "success"
+        let count = int_of(at(o, "result"), "emails_backed_up")
+        let tell = d.flag("backupNotifyOnSuccess", true)
+        if good { s.sched.batch.push(Done { account: email_of(d, who), count, manual: is(at(o, "intent"), "manual"), notify: words == "" && tell }) }
+        if if good { words != "" && tell } else { d.flag("backupNotifyOnFailure", true) } {
+            let own = text_of(at(o, "presentation"), "titleKey")
+            let title = if own != "" { own } else if good { "svc.backupScheduler.completedTitle" } else if st == "degraded" { "svc.backupScheduler.partialTitle" } else { "svc.backupScheduler.failedTitle" }
+            d.orders.push(.Notify(frame.Notice { title: w.tv(title, [("account", .Text(email_of(d, who)))]), text: if words != "" { words } else { w.tv("svc.backupScheduler.completedCount", [("count", .Count(count))]) }, tag: "storage:backup" }))
+        }
+    }
+    if s.sched.batch.is_empty() || has(s.sched.view, "active") || !items(at(s.sched.view, "queue")).is_empty() || !items(at(s.sched.view, "pendingAccess")).is_empty() { return }
+    // One "Backup complete" per round.
+    let round = std.mem.replace(mut s.sched.batch, [])
+    let (n, all_count) = (0i64, 0i64)
+    let (by_hand, one) = (false, "")
+    for x in round { if x.manual { by_hand = true }; if x.notify { n += 1; all_count += x.count; one = x.account.clone() } }
+    if !d.premium && by_hand && !d.flag("upsellBackupShown", false) { d.set(.Storage, "upsellBackupShown", jbool(true)); d.say(.Premium { feature: "backup" }) }
+    if n > 0 {
+        let title = if n == 1 { w.tv("svc.backupScheduler.completedTitle", [("account", .Text(one))]) } else { w.tv("svc.backupScheduler.completedTitleMany", [("count", .Count(n))]) }
+        d.orders.push(.Notify(frame.Notice { title, text: w.tv("svc.backupScheduler.completedCount", [("count", .Count(all_count))]), tag: "storage:backup" }))
+    }
+}
+/// The ends of the backups a person asked for.
+fn State.hear_receipts(mut s: State, mut d: frame.Desk) {
+    let w = d.words.clone()
+    let left: Vec<Asked> = []
+    for a in std.mem.replace(mut s.sched.asked, []) {
+        let receipt = at(at(s.sched.view, "requests"), a.request)
+        let end: Option<(str, str)> = if text_of(receipt, "accountId") == a.account { result_of(d, receipt) } else { .None }
+        let .Some((st, words)) = end else { left.push(a.clone()); continue }
+        let card = s.card_of(a.account)
+        card.why = ""
+        card.said = match st { "success" => "success", "limit_reached" => "", "degraded" => "degraded", _ => "error" }
+        if st == "degraded" { card.why = if words != "" { words.clone() } else { w.t("settings.backup.account.degraded") } }
+        if card.said == "error" { card.why = if words != "" { words } else { w.t("settings.backup.account.backupFailed") } }
+        if st == "success" { d.after(.Storage, "sched.said.${a.account}", 2000) } else if st == "degraded" { d.after(.Storage, "sched.said.${a.account}", 5000) }
+        s.put_card(a.account.clone(), move card)
+    }
+    s.sched.asked = move left
+}
+fn asks(s: State, account: str) -> bool { for a in s.sched.asked { if a.account == account { return true } }; false }
+fn unsure_of(s: State, account: str) -> bool {
+    for a in s.sched.asked { if a.account == account && a.unsure { return true } }
+    let active = at(s.sched.view, "active")
+    s.sched.lost || text_of(active, "accountId") == account && text_of(active, "stage") == "uncertain"
+}
+fn State.run_now(mut s: State, account: str, mut d: frame.Desk) {
+    if asks(s, account) { return }
+    s.sched.runs += 1
+    let request = "backup-${d.now.at}-${s.sched.runs}"
+    s.sched.asked.push(Asked { account: account.clone(), request: request.clone() })
+    let card = s.card_of(account); card.said = ""; card.why = ""; s.put_card(account.clone(), move card)
+    d.call(.Storage, "sched.run.$account", client.Method.BACKUP_RUN_NOW, obj([("accountId", js(account)), ("requestId", js(request))]))
+    if !s.sched.polling { s.sched.polling = true; d.after(.Storage, "sched.poll", 2000) }
+}
+/// Asks once more for what may not have arrived, with the same id.
+fn State.ask_again(mut s: State, mut d: frame.Desk) {
+    for i in 0..s.sched.asked.len() {
+        let a = s.sched.asked[i].clone()
+        if !a.unsure || a.trying { continue }
+        s.sched.asked[i].trying = true
+        d.call(.Storage, "sched.run.${a.account}", client.Method.BACKUP_RUN_NOW, obj([("accountId", js(a.account)), ("requestId", js(a.request))]))
+    }
+}
+
+/// Nothing counted since the last backup, or the backup folder is new: count now, once.
+fn State.count_uncounted(mut s: State, mut d: frame.Desk) {
+    if !s.sched_shown(d) || !d.premium || !s.sched.view.is_object() { return }
+    for a in shown_accounts(d) {
+        let card = s.card_of(a.id)
+        if card.counted || running_account(s) == a.id || pending_access(s, a.id) || place_in(waiting(s), a.id) is .Some(_) || paused_text(s, d, a.id) != "" { continue }
+        let cov = coverage_of(s, a.id)
+        let need = if cov.is_object() { !has(cov, "copied") && folder_path(d) != "" || !at(cov, "unique").is_object() } else { num_of(kept_state(d, a.id), "lastBackupTime") > 0.0 }
+        if !need { continue }
+        card.counted = true
+        s.put_card(a.id.clone(), move card)
+        s.compare(a.id, "count", mut d)
+    }
+}
+fn drop_at<T: std.Clone>(mut of: Vec<T>, at: u64) -> Option<T> { try { .Some(of.remove(at)?) } catch { _ => { .None } } }
+fn compares(s: State, account: str) -> bool { for (a, _) in s.sched.line { if a == account { return true } }; false }
+fn State.compare(mut s: State, account: str, why: str, mut d: frame.Desk) {
+    s.sched.line.push((account.clone(), why.clone()))
+    if s.sched.line.len() == 1 { s.compare_first(mut d) }
+}
+fn State.compare_first(mut s: State, mut d: frame.Desk) { if s.sched.line.len() > 0 { d.call(.Storage, "sched.keys", client.Method.CREDENTIALS_GET, "{}") } }
+fn State.compared(mut s: State, move r: Result<std.json.Value, str>, mut d: frame.Desk) {
+    if s.sched.line.is_empty() { return }
+    let (account, why) = s.sched.line[0].clone()
+    let _ = drop_at(mut s.sched.line, 0)
+    let card = s.card_of(account)
+    match move r {
+        .Ok(v) => {
+            if why != "count" {
+                card.tree = v.clone()
+                let none = items(at(v, "folders")).is_empty() && num_of(v, "total_server") == 0.0 && num_of(v, "total_app") == 0.0 && num_of(v, "total_external") == 0.0
+                card.tree_error = if none { d.words.t("settings.backup.account.noCoverageDataYet") } else { "" }
+            }
+            s.look_at_schedule(mut d)
+            if why == "report" { d.call(.Storage, "sched.lacks.$account", client.Method.BACKUP_UNCOPIED, obj([("accountId", js(account))])) }
+        }
+        .Err(said) => if why != "count" { card.tree = .Null; card.tree_error = move said }
+    }
+    s.put_card(account, move card)
+    s.compare_first(mut d)
+}
+/// The words of a comparison that failed: a catalog key, with the folder it is about after a colon.
+fn compare_words(d: frame.Desk, e: client.CallError) -> str {
+    let raw = e.key()
+    if raw.starts_with("errors.") && place_of(raw, ": ") is .Some(i) { let key = raw[..i].clone(); return d.words.tv(key, [("folder", .Text(decode_utf7(tail(raw, i + 2))))]) }
+    if raw == "" { d.words.t("settings.backup.account.couldNotVerifyCoverage") } else { failed(d, e) }
+}
+
+fn State.on_sched(mut s: State, move m: SchedMsg, mut d: frame.Desk) {
+    match move m {
+        .Global => if d.premium { let on = !d.flag("backupGlobalEnabled", false); d.set(.Storage, "backupGlobalEnabled", jbool(on)) }
+        .Often(id) => {
+            let of: Vec<layers.Choice> = []
+            for (k, key) in OFTEN { of.push(layers.Choice { id: k.clone(), label: d.words.t(key) }) }
+            d.open("storage:often", d.words.t("settings.backup.schedule.backupFrequency"), .Node(id), .Select { of: move of, chosen: often(d) })
+        }
+        .Hour(h) => {
+            let next: Vec<std.json.Value> = []
+            let was = picked_hours(d)
+            for i in 0i64..24 { if has_hour(was, i) != (i == h) { next.push(jnum(i.to_f64())) } }
+            d.set(.Storage, "backupGlobalConfig", with(global_plan(d), "hours", .Some(jarray(next))))
+        }
+        .Folders(id) => if d.premium {
+            let of: Vec<layers.Choice> = []
+            for i in 1..6 { of.push(layers.Choice { id: "$i", label: "$i" }) }
+            d.open("storage:folders", d.words.t("settings.backup.schedule.mailboxConcurrency"), .Node(id), .Select { of: move of, chosen: "${folders_at_once(d)}" })
+        }
+        .All => if running_account(s) == "" && waiting(s).is_empty() { for a in shown_accounts(d) { s.run_now(a.id, mut d) } }
+        .Stop => if !s.sched.stopping { s.sched.stopping = true; d.call(.Storage, "sched.stop", client.Method.BACKUP_STOP, "{}") }
+        .Question(i) => s.sched.open[i] = !s.sched.open[i]
+        .Run { account } => if place_in(waiting(s), account) is .None { s.run_now(account, mut d) }
+        .Auto { account } => {
+            let plan = plan_of(d, account)
+            d.set(.Storage, "backupSchedules", with(or_empty(d.pref("backupSchedules")), account, .Some(with(plan, "enabled", .Some(jbool(!is(plan, "enabled")))))))
+        }
+        .Keep { account, what } => s.keep_mode(account, what, mut d)
+        .Missing { account } => {
+            let card = s.card_of(account)
+            card.missing_error = ""
+            if card.missing.is_object() { card.missing = .Null } else { d.call(.Storage, "sched.missing.$account", client.Method.BACKUP_UNCOPIED, obj([("accountId", js(account))])) }
+            s.put_card(account, move card)
+        }
+        .Compare { account } => if !compares(s, account) { let card = s.card_of(account); card.tree_error = ""; s.put_card(account.clone(), move card); s.compare(account, "show", mut d) }
+        .Report { account } => if !compares(s, account) { let card = s.card_of(account); card.tree_error = ""; card.note = ""; s.put_card(account.clone(), move card); s.compare(account, "report", mut d) }
+        .HideTree { account } => { let card = s.card_of(account); card.tree = .Null; s.put_card(account, move card) }
+        .Fold { account, path } => {
+            let card = s.card_of(account)
+            if place_in(card.folds, path) is .Some(i) { let _ = drop_at(mut card.folds, i) } else { card.folds.push(path) }
+            s.put_card(account, move card)
+        }
+        .About { at, .. } => d.open("storage:about", d.words.t("settings.backup.status.about"), .Node(at), .Panel { w: 320.0 })
+        .ChooseFolder => { s.open_tab(0, mut d) }
+        .Upgrade => d.say(.Premium { feature: "backup" })
+        .GapSave { account } => s.gap_save(account, mut d)
+        .GapStop { account } => d.call(.Storage, "sched.gapstop.$account", client.Method.BACKUP_CANCEL_FLAT, obj([("accountId", js(account))]))
+    }
+}
+fn or_empty(v: std.json.Value) -> std.json.Value { if v.is_object() { v.clone() } else { parse("{}") } }
+const OFTEN: [(str, str); 4] = [("hourly", "settings.backup.schedule.everyHourIdle"), ("daily", "settings.backup.schedule.onceADayIdle"), ("weekly", "settings.backup.schedule.onceAWeekIdle"), ("hours", "settings.backup.schedule.atSetHoursIdle")]
+fn global_plan(d: frame.Desk) -> std.json.Value { let p = d.pref("backupGlobalConfig"); if p.is_object() { p } else { parse("{\"interval\":\"daily\"}") } }
+fn often(d: frame.Desk) -> str { let i = text_of(global_plan(d), "interval"); if i == "" { "daily" } else { i } }
+fn often_label(d: frame.Desk) -> str { let now = often(d); for (k, key) in OFTEN { if k == now { return d.words.t(key) } }; now }
+fn picked_hours(d: frame.Desk) -> Vec<std.json.Value> { items(at(global_plan(d), "hours")) }
+fn has_hour(of: [std.json.Value], h: i64) -> bool { for x in of { if x.as_f64() == .Some(h.to_f64()) { return true } }; false }
+fn folders_at_once(d: frame.Desk) -> i64 { if d.premium { d.number("backupMailboxConcurrency", 3.0).max(1.0).min(5.0).round().to_i64() } else { 1 } }
+fn State.chose_often(s: State, id: str, mut d: frame.Desk) {
+    let plan = with(global_plan(d), "interval", .Some(jtext(id)))
+    if id == "hours" && picked_hours(d).is_empty() { plan = with(plan, "hours", .Some(parse("[3]"))) }
+    d.set(.Storage, "backupGlobalConfig", plan)
+}
+/// An account as the daemon lists it: with its server.
+fn known(s: State, account: str) -> std.json.Value { for a in s.sched.accounts { if text_of(a, "id") == account { return a.clone() } }; .Null }
+fn is_gmail(s: State, account: str) -> bool {
+    let a = known(s, account)
+    let host = text_of(a, "imapHost").lower()
+    text_of(a, "authType") == "oauth2" && text_of(a, "oauth2Provider") == "google" || one_of(host, ["imap.gmail.com", "imap.gmail.com.", "imap.googlemail.com", "imap.googlemail.com."])
+}
+fn mode_for(d: frame.Desk, account: str) -> std.json.Value { or_empty(at(d.pref("backupModes"), account)) }
+fn State.keep_mode(s: State, account: str, what: str, mut d: frame.Desk) {
+    let mode = mode_for(d, account)
+    let gmail = is_gmail(s, account)
+    let flip = jbool(!is(mode, what))
+    if what == "archive" {
+        if is(mode, "archive") { mode = with(with(mode, "archive", .Some(jbool(false))), "freeUp", .Some(jbool(false))) }
+        else if folder_path(d) == "" { return }
+        else { mode = with(mode, "archive", .Some(jbool(true))); if gmail { mode = with(mode, "onlyAllMail", .Some(jbool(true))) } }
+    } else if what == "onlyAllMail" && is(mode, "archive") { return } else { mode = with(mode, what, .Some(flip)) }
+    d.set(.Storage, "backupModes", with(or_empty(d.pref("backupModes")), account, .Some(mode)))
+}
+
+fn State.answer_sched(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    let what = tail(tag, 6)
+    let (kind, account) = if place_of(what, ".") is .Some(i) { (what[..i].clone(), tail(what, i + 1)) } else { (what.clone(), "") }
+    match kind {
+        "view" => match move r { .Ok(t) => s.take_view(parse(t), true, mut d), .Err(_) => s.sched.lost = true }
+        "held" => if move r is .Ok(t) {
+            let v = parse(t)
+            let card = s.card_of(account)
+            card.vault = at(v, "vaultCount").as_f64(); card.bytes = at(v, "vaultBytes").as_f64()
+            s.put_card(account, move card)
+        }
+        "run" => {
+            let bad = r is .Err(_)
+            for i in 0..s.sched.asked.len() { if s.sched.asked[i].account == account { s.sched.asked[i].unsure = bad; s.sched.asked[i].trying = false } }
+            s.look_at_schedule(mut d)
+        }
+        "stop" => {
+            s.sched.stopping = false
+            if move r is .Err(e) { d.toast(layers.Toast { key: "storage:stop", kind: .Error, text: failed(d, e), close: true }) }
+            s.look_at_schedule(mut d)
+        }
+        "missing" => {
+            let card = s.card_of(account)
+            match move r { .Ok(t) => card.missing = parse(t), .Err(e) => card.missing_error = failed(d, e) }
+            s.put_card(account, move card)
+        }
+        "keys" => {
+            if s.sched.line.is_empty() { return }
+            let id = s.sched.line[0].0.clone()
+            let key = ""
+            match move r { .Ok(t) => key = text_of(at(parse(t), "credentials"), id), .Err(e) => { s.compared(.Err(compare_words(d, e)), mut d); return } }
+            if key == "" { s.compared(.Err(d.words.t("errors.credentialsUnavailable")), mut d); return }
+            s.ask_shell(mut d, "sched.compared", "backup_status", obj([("accountId", js(id)), ("accountJson", js(key)), ("backupPath", "null")]))
+        }
+        "compared" => { let end: Result<std.json.Value, str> = match move r { .Ok(t) => .Ok(parse(t)), .Err(e) => .Err(compare_words(d, e)) }; s.compared(move end, mut d) }
+        "lacks" => {
+            // A report without this list is still right: it says how many are missing, not which.
+            let lacks = match move r { .Ok(t) => parse(t), .Err(_) => std.json.Value.Null }
+            let card = s.card_of(account); card.missing_error = ""; s.put_card(account.clone(), move card)
+            s.sched.report = report_text(s, d, account, lacks)
+            d.orders.push(.PickSave { who: .Storage, tag: "sched.report.$account", name: "mailvault-backup-report-${iso_day(d.now.at)}.txt" })
+        }
+        "accounts" => {
+            if move r is .Ok(t) { s.sched.accounts = items(at(parse(t), "accounts")) }
+            if !d.premium { s.load_policies(mut d) }
+        }
+        "policy" => {
+            let card = s.card_of(account)
+            if move r is .Ok(t) { card.policy = at(at(parse(t), "accounts"), account) }
+            card.policy_asked = true
+            s.put_card(account.clone(), move card)
+            s.count_gap(account, mut d)
+        }
+        "gap" | "gapkeys" | "gapsave" | "gapstop" => s.answer_gap(kind, account, move r, mut d)
+        _ => {}
+    }
+}
+/// Where the report goes. Nobody says whether writing went well, so it is read again.
+fn State.report_picked(mut s: State, tag: str, paths: [str], mut d: frame.Desk) {
+    if paths.is_empty() { return }
+    d.orders.push(.WriteFile { path: paths[0].clone(), bytes: std.bytes.Bytes.from_vec(std.bytes.of_str(s.sched.report)) })
+    d.orders.push(.ReadFile { who: .Storage, tag: "sched.wrote.${tail(tag, 13)}", path: paths[0].clone() })
+}
+fn State.report_wrote(mut s: State, tag: str, bytes: Option<std.bytes.Bytes>) {
+    let card = s.card_of(tail(tag, 12))
+    card.note = if bytes is .Some(b) && b.view_of() == std.bytes.of_str(s.sched.report) { "settings.backup.report.saved" } else { "settings.backup.report.failed" }
+    s.put_card(tail(tag, 12), move card)
+}
+
+fn State.progress_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    s.gap_told(p, mut d)
+    let active = at(s.sched.view, "active")
+    if !active.is_object() || text_of(p, "account_id") != text_of(active, "accountId") || text_of(p, "runId") != text_of(active, "runId") || text_of(p, "executionId") != text_of(active, "executionId") { return }
+    // The step from verifying to downloading, or back, shows at once; else one picture in two seconds is enough.
+    let over = at(p, "active").as_bool() == .Some(false)
+    let same = (num_of(p, "to_check_in_folder") == 0.0) == (num_of(s.sched.run, "to_check_in_folder") == 0.0)
+    if !over && same && (d.now.at - s.sched.told_at).to_f64() < CARDS_LIMIT { return }
+    s.sched.told_at = d.now.at
+    let run = s.sched.run.clone()
+    for k in ["folder", "total_folders", "completed_folders", "completed_emails", "to_check_in_folder", "done_folders", "open_folders"] { run = with(run, k, .Some(at(p, k))) }
+    if has(p, "coverage") { run = with(run, "coverage", .Some(at(p, "coverage"))) }
+    s.sched.run = run
+    // The end of a run is the daemon's receipt, never its last picture.
+    if over { s.look_at_schedule(mut d) }
+}
+fn State.drive_told(mut s: State, p: std.json.Value) {
+    if text_of(p, "operation") != "backup" || text_of(p, "accountId") == "" { return }
+    let card = s.card_of(text_of(p, "accountId"))
+    card.slow_ms = if is(p, "active") { num_of(p, "slowDriveMs") } else { 0.0 }
+    s.put_card(text_of(p, "accountId"), move card)
+}
+fn State.sched_due(mut s: State, what: str, mut d: frame.Desk) {
+    if what == "poll" {
+        s.sched.polling = false
+        if s.sched.asked.is_empty() { return }
+        s.ask_again(mut d)
+        s.look_at_schedule(mut d)
+        s.sched.polling = true
+        d.after(.Storage, "sched.poll", 2000)
+    } else if what == "forget" { if s.sched.done { s.sched.run = .Null; s.sched.done = false } }
+    else if what == "dark" { s.sched.lit = ""; s.point = "" }
+    else if what.starts_with("said.") { let card = s.card_of(tail(what, 5)); card.said = ""; card.why = ""; s.put_card(tail(what, 5), move card) }
+}

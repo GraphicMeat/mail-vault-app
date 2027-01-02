@@ -1,0 +1,125 @@
+namespace find
+
+fn open_bar(mut s: State, mut d: frame.Desk) { s.hear(.Said(.SearchFor { text: "" }), mut d); answer(mut s, mut d, "accounts", ACCOUNTS); let _ = calls(mut d) }
+fn typed(mut s: State, mut d: frame.Desk, text: str) { s.on(.Typed(text.clone()), mut d); s.on(.Enter, mut d) }
+
+test "Enter makes the words a tag and searches; the arrows walk the tags, where Backspace removes and Enter edits" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        open_bar(mut s, mut d)
+        typed(mut s, mut d, "annual report")
+        typed(mut s, mut d, "from:ann@example.com")
+        assert s.tags == ["annual report", "from:ann@example.com"] && s.draft == ""
+        assert times(calls(mut d), "mail_search_start") == 2
+        s.on(.Walk(-1), mut d)
+        assert s.chip_at == .Some(1)
+        s.on(.Walk(-1), mut d)
+        assert s.chip_at == .Some(0)
+        s.on(.Walk(1), mut d)
+        s.on(.Enter, mut d)
+        // In place, its operator before the field.
+        assert s.edit is .Some(e) && e.key == "from" && e.text == "ann@example.com" && e.at == 1
+        s.on(.EditText("bea@example.com"), mut d)
+        s.on(.EditDone, mut d)
+        assert s.tags == ["annual report", "from:bea@example.com"] && s.edit is .None
+        // The first Backspace only picks the last tag.
+        s.on(.Backspace, mut d)
+        assert s.tags.len() == 2 && s.chip_at == .Some(1)
+        s.on(.Backspace, mut d)
+        assert s.tags == ["annual report"] && s.chip_at == .Some(0)
+        s.on(.EditChip(0), mut d)
+        s.on(.EditText(" "), mut d)
+        s.on(.EditDone, mut d)
+        assert s.tags.is_empty()
+    }
+}
+test "an operator picked from the slash menu waits for its value in a tag; Escape leaves no tag" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        open_bar(mut s, mut d)
+        s.on(.Typed("plans /fr"), mut d)
+        assert s.menu_len() == 1
+        s.on(.Enter, mut d)
+        assert s.tags == ["plans"] && s.edit is .Some(e) && e.key == "from" && e.fresh
+        s.on(.EditCancel, mut d)
+        assert s.tags == ["plans"] && s.edit is .None
+        s.on(.Typed("/is:u"), mut d)
+        s.on(.Enter, mut d)
+        assert s.tags == ["plans", "is:unread"]
+    }
+}
+test "a suggestion is taken only once an arrow is on it" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        open_bar(mut s, mut d)
+        s.on(.Typed("an"), mut d)
+        s.hear(.After { tag: "suggest" }, mut d)
+        answer(mut s, mut d, "suggest:an", "[{\"kind\":\"sender\",\"address\":\"ann@example.com\",\"name\":\"Ann\",\"count\":3},{\"kind\":\"term\",\"term\":\"annual report\",\"count\":2}]")
+        assert s.menu_len() == 2 && s.sug_at is .None
+        s.on(.Arrow(1), mut d)
+        s.on(.Arrow(1), mut d)
+        s.on(.Arrow(1), mut d)
+        assert s.sug_at == .Some(1)
+        s.on(.Enter, mut d)
+        assert s.tags == ["annual report"]
+    }
+}
+test "what was searched while typing is kept after it stood two seconds, a half typed word never" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        open_bar(mut s, mut d)
+        s.on(.Typed("inv"), mut d)
+        s.hear(.After { tag: "live" }, mut d)
+        s.on(.Typed("invoice"), mut d)
+        s.hear(.After { tag: "keep" }, mut d)
+        assert strings_of(d.pref("searchHistory")).is_empty()
+        s.hear(.After { tag: "live" }, mut d)
+        s.hear(.After { tag: "keep" }, mut d)
+        assert strings_of(d.pref("searchHistory")) == ["invoice"]
+        // The same query isn't run again.
+        let _ = calls(mut d)
+        s.on(.Typed("invoice "), mut d)
+        s.hear(.After { tag: "live" }, mut d)
+        assert !any_has(calls(mut d), "mail_search_start")
+    }
+}
+test "recent searches go one by one, and the filters used most are offered" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        d.now = words.When { at: 1_799_000_000, offset: 0 }
+        open_bar(mut s, mut d)
+        typed(mut s, mut d, "one")
+        typed(mut s, mut d, "two")
+        let all = strings_of(d.pref("searchHistory"))
+        assert all.len() == 2
+        s.on(.DropRecent(all[0].clone()), mut d)
+        assert strings_of(d.pref("searchHistory")).len() == 1
+        s.filters.sender = "ann@example.com"
+        s.on(.RunNow, mut d)
+        s.on(.RunNow, mut d)
+        s.filters.has_attachments = true
+        s.on(.RunNow, mut d)
+        let used = popular(d)
+        assert used.len() == 2 && used[0].kind == "sender" && used[0].count == 3 && used[1].count == 1
+        s.on(.Clear, mut d)
+        assert s.open && s.filters.count() == 0 && s.tags.is_empty() && s.run.id == ""
+        s.on(.Popular(0), mut d)
+        assert s.filters.sender == "ann@example.com" && s.run.id != ""
+    }
+}
+test "tags are ticked first and searched with Done, and a new one is made there" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        open_bar(mut s, mut d)
+        answer(mut s, mut d, "tags", "[{\"id\":\"1\",\"name\":\"Clients\"},{\"id\":\"2\",\"name\":\"Needs reply\"}]")
+        s.on(.Typed("draft"), mut d)
+        s.on(.Show(.Tags), mut d)
+        s.on(.PendTag("Needs reply"), mut d)
+        assert s.tags.is_empty() && !any_has(calls(mut d), "mail_search_start")
+        s.on(.NewTag("  Billing "), mut d)
+        s.on(.CreateTag, mut d)
+        assert any_has(calls(mut d), "tags.ensure {\"name\":\"Billing\"")
+        s.on(.TagsDone, mut d)
+        assert s.tags == ["draft", "tag:\"Needs reply\""] && s.panel is .None
+    }
+}

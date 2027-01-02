@@ -1,0 +1,180 @@
+/// The timeline of Insights: today's `SenderTimeline.jsx`.
+namespace people
+
+fn direction_count(direction: str, received: u64, sent: u64) -> (u64, u64) {
+    (if direction == "sent" { 0 } else { received }, if direction == "received" { 0 } else { sent })
+}
+/// At most `limit` buckets; what is joined covers the same days.
+pub fn bounded(of: [Bucket], limit: u64) -> Vec<(str, str, u64, u64)> {
+    let size = std.num.max(1u64, (of.len() + limit - 1) / std.num.max(1u64, limit))
+    let out: Vec<(str, str, u64, u64)> = []
+    let i = 0u64
+    while i < of.len() {
+        let end = std.num.min(i + size, of.len())
+        let (received, sent) = (0u64, 0u64)
+        for k in i..end { received += of[k].received; sent += of[k].sent }
+        out.push((of[i].from.clone(), of[end - 1].to.clone(), received, sent))
+        i = end
+    }
+    out
+}
+struct Row48 { at: u64, count: u64, latest: str }
+fn lanes_in_order(of: [Lane], p: Insights) -> Vec<u64> {
+    let rows: Vec<Row48> = []
+    for i in 0..of.len() {
+        let total = 0u64
+        let latest = (of[i].last ?? "").clone()
+        for b in of[i].buckets {
+            let (r, s) = direction_count(p.direction, b.received, b.sent)
+            total += r + s
+            if latest == "" || (of[i].last is .None && b.to > latest) { latest = b.to.clone() }
+        }
+        let (low, high) = (0u64, rows.len())
+        while low < high {
+            let mid = (low + high) / 2
+            let o = rows[mid]
+            let ahead = if p.order == "count" && o.count != total { o.count > total } else if p.order != "count" && o.latest != latest { o.latest > latest } else { of[o.at].address < of[i].address }
+            if ahead { low = mid + 1 } else { high = mid }
+        }
+        try { rows.insert(low, Row48 { at: i, count: total, latest })? } catch { _ => {} }
+    }
+    let out: Vec<u64> = []
+    for r in rows { out.push(r.at) }
+    out
+}
+
+/// What one mark of a lane stands for: a bucket, or one message with its `key`.
+pub struct Point { pub at: f32, pub received: u64, pub sent: u64, pub from: str, pub to: str, pub key: str, pub when: i64, pub direction: str }
+
+/// The marks of a lane. Single messages only where no two would lie over each other.
+pub fn points(lane: Lane, p: Insights, start: i64, span: f32, plot: f32, limit: u64, offset: i64) -> Vec<Point> {
+    for single in [true, false] {
+        if single && p.bucket != "message" { continue }
+        let out: Vec<Point> = []
+        let last: f32 = -1000.0
+        let near = false
+        if single {
+            let i = 0u64
+            let events: Vec<(i64, str, str, str, str)> = []
+            for b in lane.buckets { if b.events is .Some(list) { for e in list {
+                if p.direction != "both" && e.direction != p.direction { continue }
+                let .Some(at) = seconds_of(e.at) else { continue }
+                i = events.len()
+                while i > 0 && events[i - 1].0 > at { i -= 1 }
+                try { events.insert(i, (at, e.key.clone(), e.direction.clone(), b.from.clone(), b.to.clone()))? } catch { _ => {} }
+            } } }
+            if events.len() == 0 || events.len() > limit { continue }
+            for (at, key, direction, from, to) in events {
+                let x = (at + offset - start * 86400).to_f32() / 86400.0 / span
+                if (x - last) * plot < 26.0 { near = true }
+                last = x
+                out.push(Point { at: x, received: if direction == "sent" { 0 } else { 1 }, sent: if direction == "sent" { 1 } else { 0 }, from: from.clone(), to: to.clone(), key: key.clone(), when: at, direction: direction.clone() })
+            }
+            if near { continue }
+            return out
+        }
+        for b in bounded(lane.buckets.view_of(), limit) {
+            let (r, s) = direction_count(p.direction, b.2, b.3)
+            if r + s == 0 { continue }
+            let (first, last) = (day_of(b.0) ?? start, day_of(b.1) ?? start)
+            out.push(Point { at: ((first + last + 1 - 2 * start).to_f32() / 2.0) / span, received: r, sent: s, from: b.0.clone(), to: b.1.clone(), key: "", when: 0, direction: "" })
+        }
+        return out
+    }
+    []
+}
+
+fn timeline(p: Insights, m: Model, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let width = room(d) - 10.0
+    let label: f32 = if width < 600.0 { 112.0 } else { 184.0 }
+    let plot = std.num.max(120.0, width - label - 24.0)
+    let limit = std.num.max(4u64, std.num.min(160u64, (plot / 28.0).to_u64()))
+    let (from, to) = p.days(d)
+    let start = day_of(from) ?? 0
+    let span = std.num.max(1, (day_of(to) ?? 0) + 1 - start).to_f32()
+    let ink = level_color(c, 4)
+    v.row("tools", ui.Box { w: .Fill, gap: 20.0, align: .End }) { mut v =>
+        let zoom = if p.bucket == "day" { "insights.chart.days" } else if p.bucket == "message" { "insights.chart.messages" } else { "insights.chart.weeks" }
+        named_part(mut v, d, "zoom", w.t("insights.chart.zoom"), .Hug) { mut v => face_pick(mut v, c, "list", w.t("insights.chart.zoom"), w.t(zoom), 12.0, whole(d, 33.4), { at => IMsg.Bucket { at } }) }
+        named_part(mut v, d, "order", w.t("insights.chart.sortSenders"), .Hug) { mut v => face_pick(mut v, c, "list", w.t("insights.chart.sortSenders"), w.t(if p.order == "count" { "insights.chart.sortCount" } else { "insights.chart.sortRecent" }), 12.0, whole(d, 33.4), { at => IMsg.Order { at } }) }
+        v.row("legend", ui.Box { w: .Hug, gap: 12.0, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 8.0 } }) { mut v =>
+            v.row("received", hug(8.0)) { mut v =>
+                let round = v.style(ui.Style { corners: .Circle, bg: looks.paint(ink) })
+                v.rect("mark", ui.Box { w: looks.pt(8.0), h: looks.pt(8.0), style: round })
+                small(mut v, d, "word", w.t("insights.chart.received"), c.muted)
+            }
+            v.row("sent", hug(8.0)) { mut v =>
+                v.canvas("mark", ui.Size { w: 8.0, h: 8.0 }, |mut g, _t| diamond(mut g, 4.0, 4.0, 5.0, ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(ink, 1.0) }))
+                small(mut v, d, "word", w.t("insights.chart.sent"), c.muted)
+            }
+        }
+    }
+    gap(mut v, "under-tools", 20.0)
+    v.row("axis", ui.Box { w: looks.pt(width + 10.0), pad: ui.Insets { left: label, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+        small(mut v, d, "from", long_day(d, from), c.muted)
+        push_apart(mut v)
+        small(mut v, d, "to", long_day(d, to), c.muted)
+    }
+    gap(mut v, "under-axis", 12.0)
+    if m.lanes.len() == 0 { gap(mut v, "over-none", 20.0); line(mut v, "none", w.t("insights.chart.noActivity"), c.muted, 14.0); gap(mut v, "under-none", 32.0) }
+    let order = lanes_in_order(m.lanes.view_of(), p)
+    let most = 1u64
+    for lane in m.lanes { for b in bounded(lane.buckets.view_of(), limit) { most = std.num.max(most, std.num.max(b.2, b.3)) } }
+    let high = std.num.min(478.0, d.size.h * 0.55 - 2.0)
+    rule(mut v, "over", c)
+    v.col("lanes", ui.Box { w: looks.pt(width), h: looks.pt(high) }) { mut v =>
+        v.describe_label(w.t("insights.chart.timeline"))
+        rows(mut v, "rows", order.len(), 48.0, p.rows_at, high, { dy => IMsg.ScrollRows(dy) }) { mut v, i =>
+            let lane = m.lanes[order[i]]
+            let who = d.veil(.Name, (lane.name ?? lane.address).clone())
+            let address = d.veil(.Email, lane.address)
+            v.row("row", ui.Box { w: .Fill, h: looks.pt(47.0), align: .Center }) { mut v =>
+                v.row("who", ui.Box { w: looks.pt(label + 12.0), pad: ui.Insets { left: 0.0, top: 0.0, right: 28.0, bottom: 0.0 } }) { mut v => small(mut v, d, "name", who, c.ink, looks.REGULAR, .Fill) }
+                let marks = points(lane, p, start, span, plot, limit, d.now.offset)
+                v.stack("plot", ui.Box { w: looks.pt(plot), h: looks.pt(47.0) }) { mut v =>
+                    let shapes: Vec<(f32, f32, f32)> = []
+                    for k in 0..marks.len() { shapes.push((place_of(marks[k].at) * plot, dot_size(marks[k].received, most), dot_size(marks[k].sent, most))) }
+                    let inside = ui.Color.from_rgb(c.surface, 1.0)
+                    v.canvas("marks", ui.Size { w: plot, h: 48.0 }, |mut g, _t| {
+                        for (x, r, s) in shapes {
+                            if r > 0.0 { g.arc(ui.canvas.Pt.new(x - if s > 0.0 { 6.0 } else { 0.0 }, 24.0), r / 2.0, 0.0, std.f32.PI * 2.0, ui.canvas.StrokeStyle { width: r, ink: ui.Color.from_rgb(ink, 1.0) }) }
+                            if s > 0.0 {
+                                let mid = x + if r > 0.0 { 6.0 } else { 0.0 }
+                                let (top, low) = (ui.canvas.Pt.new(mid, 24.0 - s), ui.canvas.Pt.new(mid, 24.0 + s))
+                                g.tri_solid(top, ui.canvas.Pt.new(mid + s, 24.0), low, inside, 0)
+                                g.tri_solid(top, ui.canvas.Pt.new(mid - s, 24.0), low, inside, 0)
+                                diamond(mut g, mid, 24.0, s, ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.from_rgb(ink, 1.0) })
+                            }
+                        }
+                    })
+                    for k in 0..marks.len() {
+                        let mark = marks[k]
+                        let edge = v.style(ui.Style { radius: looks.CORNER_SMALL, hover_border: looks.paint(c.strong), border: .Some(ui.Color.clear()), border_w: 1.0 })
+                        placed(mut v, "hit$k", place_of(mark.at) * plot - 13.0, 9.0) { mut v =>
+                            v.row("hit", ui.Box { w: looks.pt(26.0), h: looks.pt(30.0), style: edge }) { mut v =>
+                                v.on_click(.Mark { address: lane.address.clone(), from: mark.from.clone(), to: mark.to.clone(), key: mark.key.clone() })
+                                v.describe_label(if mark.key == "" {
+                                    w.tv("insights.chart.bucketLabel", [("address", .Text(address.clone())), ("start", .Text(long_day(d, mark.from))), ("end", .Text(long_day(d, mark.to))), ("received", .Count(mark.received.to_i64())), ("sent", .Count(mark.sent.to_i64()))])
+                                } else {
+                                    w.tv("insights.chart.messageLabel", [("address", .Text(address.clone())), ("date", .Text(w.date(.LongDateTime, words.When { at: mark.when, offset: d.now.offset }, .Chart))), ("direction", .Text(w.t("insights.chart.${mark.direction}")))])
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+            rule(mut v, "line", c)
+        }
+    }
+    rule(mut v, "under", c)
+}
+/// Where a mark stands along its lane, a little off both ends.
+fn place_of(at: f32) -> f32 { std.num.max(0.02, std.num.min(0.98, at)) }
+/// Area stands for the count; the strongest is 9 across.
+fn dot_size(n: u64, most: u64) -> f32 { 9.0 * (n.to_f32() / most.to_f32()).sqrt() }
+fn diamond(mut g: ui.canvas.Ctx, x: f32, y: f32, r: f32, st: ui.canvas.StrokeStyle) {
+    let (top, right, low, left) = (ui.canvas.Pt.new(x, y - r), ui.canvas.Pt.new(x + r, y), ui.canvas.Pt.new(x, y + r), ui.canvas.Pt.new(x - r, y))
+    g.line(top, right, st); g.line(right, low, st); g.line(low, left, st); g.line(left, top, st)
+}
+

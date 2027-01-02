@@ -1,0 +1,61 @@
+/// Settings > Backup: its four tabs under a strip that stays while the page scrolls.
+namespace storage
+
+pub const TABS: [str; 4] = ["config", "schedule", "abd", "restore"]
+const TAB_NAMES: [str; 4] = ["settings.backup.backupSettings", "settings.backup.backupSchedule", "settings.backup.abd.tab", "settings.backup.importExport.tab"]
+fn tab_of(spot: str) -> u64 { for i in 0..TABS.len() { if TABS[i] == spot || spot.starts_with("${TABS[i]}:") { return i } }; 0 }
+
+fn State.open_tab(mut s: State, tab: u64, mut d: frame.Desk) {
+    s.tab = tab
+    match tab {
+        0 => s.open_place(mut d)
+        1 => s.open_sched(mut d)
+        2 => s.open_abd(mut d)
+        _ => {}
+    }
+}
+/// `schedule:<account>` lights that account's card up for a moment.
+fn State.point_at(mut s: State, spot: str, mut d: frame.Desk) { if spot.starts_with("schedule:") { s.sched.lit = tail(spot, 9); s.point = "account ${s.sched.lit}"; d.after(.Storage, "sched.dark", 2000) } }
+fn backup_page(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    v.col("backup-page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("tabs", ui.Box { w: looks.pt(page_w(d) + 56.0), h: looks.pt(58.0), align: .Center, justify: .Center }) { mut v =>
+            let of: Vec<controls.Choice> = []
+            for key in TAB_NAMES { of.push(controls.Choice { label: d.words.t(key) }) }
+            controls.tabs(mut v, c, "strip", d.words.t("settings.tab.backup"), of, s.tab, { p => .Tab(Pick { at: p.at }) })
+        }
+        let edge = v.style(ui.Style { bg: looks.paint(c.line) })
+        v.rect("tabs-edge", ui.Box { w: looks.pt(page_w(d) + 56.0), h: looks.pt(1.0), style: edge })
+        v.scroll("backup-scroll", ui.Box { h: .Fill }) { mut v =>
+            v.col("cards", ui.Box { w: looks.pt(page_w(d) + 56.0), gap: 24.0, pad: ui.Insets.all(28.0) }) { mut v =>
+                match s.tab {
+                    0 => place_tab(mut v, s, d)
+                    1 => sched_tab(mut v, s, d)
+                    2 => abd_tab(mut v, s, d)
+                    _ => carry_tab(mut v, s, d)
+                }
+            }
+        }
+    }
+}
+
+// ---- The simple page, while "Show advanced settings" is off ----
+
+fn State.open_simple(mut s: State, mut d: frame.Desk) {
+    s.place.error = ""; s.place.notice = ""
+    s.store.vault_unknown = false
+    s.load_vault(mut d)
+    s.look_at_schedule(mut d)
+}
+/// Automatic backup on or off, back up now, and where the mail is stored.
+fn simple_page(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    v.col("simple", ui.Box { gap: 24.0 }) { mut v =>
+        plain(mut v, d.c, "automatic", 0.0) { mut v =>
+            auto_head(mut v, d)
+            if !d.premium { v.row("premium", ui.Box { h: looks.pt(32.0), align: .Center, pad: sides(12.0, 0.0) }) { mut v => text_link(mut v, d.c, "premium-link", d.words.t("common.premiumFeature"), 14.0, .Sched(.Upgrade)) } }
+            space(mut v, "low", 12.0)
+            run_all(mut v, s, d, 36.0, looks.MEDIUM, shown_accounts(d).is_empty())
+        }
+        vault_card(mut v, s, d)
+    }
+}

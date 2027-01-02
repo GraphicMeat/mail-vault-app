@@ -1,0 +1,432 @@
+/// First start, adding accounts, billing, updates. The contract is in SCREENS.md.
+namespace start
+
+/// The password fields of the system, out of this screen's hundred slots.
+pub const SECRET_ACCOUNT: u32 = 801
+pub const SECRET_SERVER: u32 = 802
+pub const SECRET_PASSPHRASE: u32 = 803
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// From this screen's tooltips.
+    Layer(layers.Act)
+    Press(Press)
+    Typed { field: Field, text: str }
+    Pick { what: Choose, pick: controls.Pick }
+}
+
+@derive(Eq, Show)
+pub enum Press {
+    // First start
+    Back, Continue, SkipTour, AddFirst, Language { code: str }, ResumeLater, ResumeNever, ResumeGo, Import
+    // Adding an account
+    Provider { at: u64 }, Custom, AddClose, AddBack, Submit, Detect, Manual, OAuth, OAuthCancel, AliasContinue, AliasStop
+    Advanced, Corporate, UseToken, ConfirmHost, UseImap, Link { url: str }, Discard, KeepEditing
+    /// A value of a segmented control, and the list of a select, opened at the pressed node.
+    Choose { what: Choose, at: u64 }, List { what: Choose, at: ui.Id }, Help { what: Help, at: ui.Id }
+    // Changing the server
+    ServerClose, ServerSave, ServerSkip, ServerRestore
+    // Locks and banners
+    Unlock, RefusedRetry, RefusedAccounts, RefusedClose, Unseal, Retry, SwitchGraph { account: str }, DismissGraph { account: str }
+    // The tour's storage step
+    Home(HomePress)
+    // Billing and Premium
+    Plans, RetryPlans, Refresh, Manage, IssuesYes, ReportBug, Lifecycle, Portal, SignOut, SignedOut
+    SignInCode, VerifyCode, CodeStop, PlanPick { id: str }, RemoveDevice { id: str }
+    Share, ShareOn { at: u64 }, ShareClaim { at: u64 }, StarAgain
+    Open { tab: str, section: str }, Upgrade
+    // Dialogs
+    Close, Email, Skip, Later, UpdateNow, Celebrated, Restart
+    /// Opens a page and closes the dialog it stood in.
+    Leave { url: str }
+}
+@derive(Copy, Eq, Show)
+pub enum Field { Email, Name, From, ImapHost, ImapPort, SmtpHost, SmtpPort, JmapUrl, JmapUser, ClientId, TenantId, Code }
+@derive(Copy, Eq, Show)
+pub enum Choose { Security, Protocol, Google, Transport, Months, BillEmail }
+/// What an info button opens.
+@derive(Copy, Eq, Show)
+pub enum Help { Apple, Modes }
+
+/// An account as the daemon keeps it, for what `frame.Account` leaves out.
+pub struct Acc {
+    pub id: str
+    pub email: str
+    pub raw: std.json.Value
+}
+pub fn Acc.text(a: Acc, key: str) -> str { (a.raw.get(key) ?? .Null).as_str() ?? "" }
+pub fn Acc.port(a: Acc, key: str, otherwise: str) -> str {
+    let v = a.raw.get(key) ?? .Null
+    if v.as_u64() is .Some(n) { return "$n" }
+    v.as_str() ?? otherwise.clone()
+}
+
+/// What lies over the window besides the forms.
+@derive(Eq, Show)
+pub enum Shown {
+    None
+    Bug
+    /// A new version; what is known of it is in `State.news`.
+    Update
+    InstallFailed
+    Share { mails: u64 }
+    Upsell { mails: u64 }
+    /// Before the billing portal: asked about the trial, then `sure` there is trouble.
+    Issues { sure: bool }
+    SignOut
+    Celebrate { account: bool }
+    ServerPremium
+}
+
+pub struct Keychain { pub reason: str, pub busy: bool = false, pub misses: u64 = 0 }
+pub struct Sealed { pub typed: bool = false, pub busy: bool = false, pub error: str = "" }
+pub struct First { pub steps: Vec<Step>, pub at: u64 }
+
+pub struct State {
+    pub accounts: Vec<Acc> = []
+    pub loaded: bool = false
+    pub first: Option<First> = .None
+    pub resume_closed: bool = false
+    pub resume_never: bool = false
+    pub home: Home = Home {}
+    /// Questions for the program's own shell, which the daemon can't answer. Without a shell each fails at once.
+    pub shell: Vec<ShellAsk> = []
+    pub shell_there: bool = false
+    pub adding: bool = false
+    pub add: Add = Add {}
+    /// Counts the sign-ins again, so that an old answer is known.
+    again: u64 = 0
+    pub serving: bool = false
+    pub server: Server = Server {}
+    pub upload: Option<Upload> = .None
+    pub shown: Shown = .None
+    pub news: News = News {}
+    pub sharing: Sharing = Sharing {}
+    pub bill: Bill = Bill {}
+    pub keychain: Option<Keychain> = .None
+    /// Where its card stands in the window.
+    card: Option<ui.Rect> = .None
+    pub sealed: Option<Sealed> = .None
+    /// The chest that opens before the accounts are there: it waited, or it is open and will go.
+    pub door: Door = .Away
+    /// Why reading a password from the keychain failed last: denied, cancelled, timed_out or unavailable; "" for nothing to say.
+    pub refused: str = ""
+    pub drive_gone: bool = false
+    pub offline: bool = false
+    pub checking: bool = false
+    /// For the letter about a bug: the helper's folder and version, and how many days back its log is looked for.
+    log_dir: str = ""
+    helper_version: str = ""
+    log_back: u64 = 0
+    round: Round = Round {}
+    /// Marks the answers of one form, so a closed one's are dropped.
+    pub serial: u64 = 0
+}
+
+/// What the person did.
+pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    match move m {
+        .Layer(act) => d.act(move act)
+        .Press(p) => s.press(move p, mut d)
+        .Typed { field, text } => s.typed(field, text, mut d)
+        .Pick { what, pick } => s.pick(what, pick.at, mut d)
+    }
+}
+
+/// What came from elsewhere.
+pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    match move h {
+        .Fresh => s.fresh(mut d)
+        .Gone => s.checking = false
+        .Said(say) => s.said(move say, mut d)
+        .Answer { tag, result } => s.answer(tag, move result, mut d)
+        .Event { topic, payload } => s.event(topic, payload, mut d)
+        .After { tag } => s.due(tag, mut d)
+        .Secret { slot, what } => s.secret(slot, move what, mut d)
+        .Layer(did) => if did is .Chose { key, id } { s.chose(key, id, mut d) }
+        .Files { tag, paths } => s.home_picked(tag, paths, mut d)
+        // A folder was to be shown; the page says why it wasn't.
+        .System { tag, what } => if tag.starts_with("home.") && what is .Done { ok: false, why } { s.home_answer(tag, .Err(if why == "" { .Unavailable { why: .Closed } } else { .Refused { code: 0, message: why } }), mut d) }
+        .File { tag, bytes } => if tag == "bug.log" { s.letter_log(bytes, mut d) }
+        .Quit | .Web { .. } => {}
+    }
+}
+
+fn State.fresh(mut s: State, mut d: frame.Desk) {
+    d.call(.Start, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+    d.call(.Start, "premium", client.Method.PREMIUM_STATUS, "{}")
+    d.call(.Start, "keychain", client.Method.KEYCHAIN_STATUS, "{}")
+    d.call(.Start, "portable", client.Method.PORTABLE_STATUS, "{}")
+    d.call(.Start, "backups", client.Method.BACKUP_SCHEDULE_GET, "{}")
+    s.premium_from(false, mut d)
+    s.beat(mut d)
+    // The tour opens once, when nothing says it was finished.
+    if s.first is .None && !d.flag("onboardingComplete", false) {
+        let of = steps(d.accounts.len())
+        let at = resume_at(of, d.text("onboardingSkippedAt", ""))
+        s.first = .Some(First { steps: move of, at })
+        s.entered(mut d)
+    }
+}
+
+/// `desk.premium`: the kept billing profile, a share reward, or what the daemon says.
+fn State.premium_from(mut _s: State, daemon: bool, mut d: frame.Desk) {
+    d.premium = daemon || premium_access(d.pref("billingProfile"), d.pref("shareGrant"), d.now.at)
+}
+
+fn State.said(mut s: State, move say: frame.Say, mut d: frame.Desk) {
+    match move say {
+        .AddAccount => s.open_add(mut d)
+        .ChangeServer { account } => s.open_server(account, mut d)
+        .SignInAgain { account } => s.sign_again(account, mut d)
+        .BugReport => {
+            s.shown = .Bug
+            want(mut d, "maker", "graphicmeat-logo.webp", 64)
+            if cooldown(d.number("lastBugReportAt", 0.0), d.now.at) > 0 { d.after(.Start, "tick", 1000) }
+        }
+        .Premium { feature } => {
+            s.shown = match feature { "share" => s.sharing_new(0), "backup-upsell" => .Upsell { mails: 0 }, _ => .None }
+            if s.shown == .None { d.say(.Settings { page: "billing", spot: "" }) }
+        }
+        .SettingsChanged => {
+            s.premium_from(false, mut d)
+            // Picked in MailVault's note; the hand-off is used up.
+            let plan = d.text("billingPlanChoice", "")
+            if plan != "" { s.bill.chosen = plan; d.set(.Start, "billingPlanChoice", .Null) }
+            let wanted = d.text("changeServerAccountId", "")
+            if wanted != "" && !s.serving { s.open_server(wanted, mut d) }
+        }
+        .AccountsChanged => d.call(.Start, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+        _ => {}
+    }
+}
+
+fn State.event(mut s: State, topic: client.Topic, payload: str, mut d: frame.Desk) {
+    let v = std.json.Value.parse(payload) catch { _ => { std.json.Value.Null } }
+    match topic {
+        .KeychainStatus => s.keychain_is(v, mut d)
+        .PortableStatus => s.portable_is(v, mut d)
+        .BackupScheduleChanged => s.backups(v, mut d)
+        .AccountsChanged => d.call(.Start, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+        _ => {}
+    }
+}
+
+fn State.due(mut s: State, tag: str, mut d: frame.Desk) {
+    if tag == "beat" { s.beat(mut d) }
+    else if tag == "door" { if s.door == .Open { s.door = .Away } }
+    else if tag.starts_with("star.poll:") { s.poll_star(tag, mut d) }
+    else if tag == "tick" {
+        if s.shown == .Bug && cooldown(d.number("lastBugReportAt", 0.0), d.now.at) > 0 { d.after(.Start, "tick", 1000) }
+    } else if tag == "add.close:${s.serial}" {
+        s.added(mut d)
+    }
+}
+
+fn State.answer(mut s: State, tag: str, move result: Result<str, client.CallError>, mut d: frame.Desk) {
+    let value: Option<std.json.Value> = match result {
+        .Ok(text) => .Some(std.json.Value.parse(text) catch { _ => { std.json.Value.Null } })
+        .Err(_) => .None
+    }
+    match tag {
+        "accounts" => if value is .Some(v) {
+            s.accounts = []
+            if (v.get("accounts") ?? .Null) is .List { items } {
+                for k in 0..items.len() {
+                    let a = items[k].clone()
+                    s.accounts.push(Acc { id: (a.get("id") ?? .Null).as_str() ?? "", email: (a.get("email") ?? .Null).as_str() ?? "", raw: a.clone() })
+                }
+            }
+            s.loaded = true
+            if s.keychain is .None { s.opened(mut d) }
+        }
+        "premium" => if value is .Some(v) { s.premium_from((v.get("premium") ?? .Null).as_bool() ?? false, mut d) }
+        "keychain" => if value is .Some(v) { s.keychain_is(v, mut d) }
+        "portable" => if value is .Some(v) { s.portable_is(v, mut d) }
+        "backups" => if value is .Some(v) { s.backups(v, mut d) }
+        "bug.status" => s.letter_status(value, mut d)
+        "beat" => if value is .Some(v) && (v.get("online") ?? .Null).as_bool() is .Some(on) { s.offline = !on }
+        "probe.net" => {
+            s.checking = false
+            if value is .Some(v) { s.offline = !((v.get("online") ?? .Null).as_bool() ?? true) }
+        }
+        "keychain.retry" => s.unlocked(value, mut d)
+        "unseal" => s.unsealed(move result, mut d)
+        "notes" => s.noted(value)
+        "commits" => s.committed(value)
+        _ => {
+            if tag.starts_with("home.") { s.home_answer(tag, move result, mut d) }
+            else if tag.starts_with("upload.") { s.upload_answer(tag, move result, mut d) }
+            else if tag.starts_with("star.") { s.star_answer(tag, move result, mut d) }
+            else if tag == "update.install" { s.install_answer(move result, mut d) }
+            else if tag.starts_with("add.") || tag.starts_with("oauth.") { s.add_answer(tag, move result, mut d) }
+            else if tag.starts_with("again.") { s.again_answer(tag, move result, mut d) }
+            else if tag.starts_with("server.") { s.server_answer(tag, move result, mut d) }
+        }
+    }
+}
+
+fn State.secret(mut s: State, slot: u32, move what: frame.Secret, mut d: frame.Desk) {
+    match move what {
+        .Changed => match slot {
+            SECRET_PASSPHRASE => if s.sealed is .Some(l) { s.sealed = .Some(Sealed { typed: true, busy: l.busy }) }
+            SECRET_ACCOUNT => s.add.dirty = true
+            SECRET_SERVER => s.server.typed = true
+            _ => {}
+        }
+        .Enter => match slot {
+            SECRET_ACCOUNT => s.press(.Submit, mut d)
+            SECRET_SERVER => s.press(.ServerSave, mut d)
+            SECRET_PASSPHRASE => s.press(.Unseal, mut d)
+            _ => {}
+        }
+        .Escape => match slot {
+            SECRET_ACCOUNT => s.press(.AddClose, mut d)
+            SECRET_SERVER => if !s.server.busy { s.press(.ServerClose, mut d) }
+            _ => {}
+        }
+        // The text is used here and nowhere kept.
+        .Text(text) => match slot {
+            SECRET_ACCOUNT => s.with_password(text, mut d)
+            SECRET_SERVER => s.server_password(text, mut d)
+            SECRET_PASSPHRASE => s.unseal_with(text, mut d)
+            _ => {}
+        }
+    }
+}
+
+
+fn State.typed(mut s: State, field: Field, text: str, mut _d: frame.Desk) {
+    if field == .Code { s.bill.code = text.clone() } else if s.serving && !s.adding { s.server_typed(field, text) } else { s.add_typed(field, text) }
+}
+
+fn State.pick(mut s: State, what: Choose, at: u64, mut d: frame.Desk) {
+    match what {
+        .Months => s.choose_window(at, mut d)
+        .BillEmail => if at < s.accounts.len() { s.bill.email = s.accounts[at].email.clone() }
+        _ => if s.serving && !s.adding { s.server_pick(at) } else { s.add_pick(what, at) }
+    }
+}
+/// What a select offers, and which it is.
+fn State.offers(s: State, what: Choose, d: frame.Desk) -> (str, Vec<str>, u64) {
+    let of: Vec<str> = []
+    match what {
+        .Security => ("account.security", securities(d), if s.serving && !s.adding { s.server.security } else { s.add.security })
+        .Google => ("googleClient.signInThrough", [d.words.t("googleClient.thunderbird"), d.words.t("googleClient.mailvault")], s.add.google)
+        .Transport => ("account.msTransport", [d.words.t("account.msTransportImap"), d.words.t("account.msTransportGraph")], s.add.transport)
+        .BillEmail => {
+            let at: u64 = 0
+            for i in 0..s.accounts.len() { of.push(email_row(s, d, s.accounts[i].email)); if s.accounts[i].email == bill_email(s, d) { at = i } }
+            ("account.emailAddress", of, at)
+        }
+        _ => ("", of, 0)
+    }
+}
+fn State.list(s: State, what: Choose, node: ui.Id, mut d: frame.Desk) {
+    let (name, of, at) = s.offers(what, d)
+    let rows: Vec<layers.Choice> = []
+    for i in 0..of.len() { rows.push(layers.Choice { id: "$i", label: of[i].clone() }) }
+    d.open("start:${pick_key(what)}", d.words.t(name), .Node(node), .Select { of: move rows, chosen: "$at" })
+}
+fn pick_key(what: Choose) -> str { match what { .Security => "security", .Google => "google", .Transport => "transport", .BillEmail => "email", .Protocol => "protocol", .Months => "months" } }
+fn State.chose(mut s: State, key: str, id: str, mut d: frame.Desk) {
+    for what in [Choose.Security, .Google, .Transport, .BillEmail] {
+        if key == "start:${pick_key(what)}" { s.pick(what, (id.parse_i64() catch { _ => { 0 } }).to_u64(), mut d) }
+    }
+}
+
+fn State.press(mut s: State, move p: Press, mut d: frame.Desk) {
+    match move p {
+        .Back => if s.first is .Some(f) && f.at > 0 && s.home.busy == "" { s.step_to(f.at - 1, mut d) }
+        .Continue => if s.first is .Some(f) {
+            if f.at + 1 >= f.steps.len() { s.finish(mut d) } else if s.home.busy == "" { s.step_to(f.at + 1, mut d) }
+        }
+        .SkipTour => if s.first is .Some(f) && s.home.busy == "" {
+            d.set(.Start, "onboardingSkippedAt", .Str(step_name(f.steps[f.at])))
+            d.set(.Start, "onboardingComplete", .Bool(true))
+            s.first = .None
+        }
+        .AddFirst => s.open_add(mut d)
+        .Language { code } => d.set(.Start, "language", .Str(code.clone()))
+        .Import => d.say(.Settings { page: "portable", spot: "" })
+        .ResumeLater => { s.resume_closed = true; if s.resume_never { d.set(.Start, "onboardingResumeDismissed", .Bool(true)) } }
+        .ResumeNever => s.resume_never = !s.resume_never
+        .ResumeGo => {
+            let of = steps(d.accounts.len())
+            let at = resume_at(of, d.text("onboardingSkippedAt", ""))
+            s.first = .Some(First { steps: move of, at })
+            s.entered(mut d)
+        }
+        .Provider { at } => s.choose_provider(.Some(at), mut d)
+        .Custom => s.choose_provider(.None, mut d)
+        .AddClose => s.close_add(mut d)
+        .AddBack => s.back_add(mut d)
+        .Discard => s.end_add(mut d)
+        .KeepEditing => s.keep_editing(mut d)
+        .Submit => s.submit(mut d)
+        .Detect => s.detect(mut d)
+        .Manual => s.manual()
+        .OAuth => s.oauth(mut d)
+        .OAuthCancel => s.oauth_cancel()
+        .AliasContinue => s.alias_continue(mut d)
+        .AliasStop => s.oauth_cancel()
+        .Advanced => if s.serving && !s.adding { s.server.open = !s.server.open } else { s.toggle(.Advanced) }
+        .Corporate => s.toggle(.Corporate)
+        .UseToken => s.toggle(.Token)
+        .ConfirmHost => if s.serving && !s.adding { s.server.confirmed = !s.server.confirmed } else { s.toggle(.Confirm) }
+        .Choose { what, at } => s.pick(what, at, mut d)
+        .List { what, at } => s.list(what, at, mut d)
+        .Help { what, at } => if what == .Apple { d.open("start:apple", d.words.t("account.appleAppPasswordInfoLabel"), .Node(at), .Panel { w: 288.0 }) }
+            else { d.open("start:modes", d.words.t("settings.storage.hoarderOrBackup"), .Node(at), .Panel { w: 330.0 }) }
+        .Home(p) => s.home_press(move p, mut d)
+        .UseImap => s.use_imap()
+        .Link { url } => d.orders.push(.Link { url: url.clone() })
+        .ServerClose => s.close_server(mut d)
+        .ServerSave => s.server_save(mut d)
+        .ServerSkip => s.server_skip(mut d)
+        .ServerRestore => s.server_restore(mut d)
+        .Unlock => s.retry_keychain(mut d)
+        .RefusedRetry => s.read_again(mut d)
+        .RefusedAccounts => { s.refused = ""; d.say(.Settings { page: "accounts", spot: "" }) }
+        .RefusedClose => s.refused = ""
+        .Unseal => s.ask_passphrase(mut d)
+        .Retry => if !s.checking {
+            s.checking = true
+            d.call(.Start, "probe.net", client.Method.NET_PROBE, "{}")
+        }
+        .SwitchGraph { .. } => d.say(.Settings { page: "accounts", spot: "" })
+        .DismissGraph { account } => s.dismiss_graph(account, mut d)
+        .Plans => d.orders.push(.Link { url: "https://mailvaultapp.com/pricing.html?utm_source=app&utm_medium=upgrade_button" })
+        // Plans come from the website over HTTPS, which a screen can't ask yet.
+        .RetryPlans => {}
+        .Refresh => d.call(.Start, "premium", client.Method.PREMIUM_STATUS, "{}")
+        .Manage => s.shown = .Issues { sure: false }
+        .IssuesYes => s.shown = .Issues { sure: true }
+        // The portal needs a session of the website: the page of the plans stands for it.
+        .Portal => { s.shown = .None; d.orders.push(.Link { url: app_link("https://mailvaultapp.com/pricing.html", "manage") }) }
+        .SignOut => s.shown = .SignOut
+        .SignedOut => s.signed_out(mut d)
+        // Codes and devices are the website's, which a screen can't ask: said as when it can't be reached. Whoever asks it fills `State.bill`.
+        .SignInCode | .VerifyCode => s.bill.code_error = d.words.t("errors.billingUnreachable")
+        .RemoveDevice { .. } => s.bill.sync_error = d.words.t("errors.billingUnreachable")
+        .CodeStop => { s.bill.code_for = ""; s.bill.code = ""; s.bill.code_error = "" }
+        .PlanPick { id } => s.bill.chosen = id.clone()
+        .ReportBug => { s.shown = .None; s.said(.BugReport, mut d) }
+        .Share => s.shown = s.sharing_new(0)
+        .ShareClaim { at } => s.share_claim(at, mut d)
+        .StarAgain => s.check_star(mut d)
+        .ShareOn { at } => s.share_on(at, mut d)
+        .Lifecycle => d.set(.Start, "lifecycleMessages", .Bool(!d.flag("lifecycleMessages", true)))
+        .Open { tab, section } => { s.shown = .None; d.say(.Settings { page: tab.clone(), spot: section.clone() }) }
+        .Upgrade => { s.shown = .None; s.serving = false; d.say(.Settings { page: "billing", spot: "" }) }
+        .Close => s.close_shown()
+        .Leave { url } => { s.shown = .None; d.orders.push(.Link { url: url.clone() }) }
+        .Restart => { s.shown = .None; s.ask_shell(mut d, "update.install", "install_pending_update", "{}") }
+        .Email => s.begin_letter(mut d)
+        .Skip => { d.set(.Start, "updateSkippedVersion", .Str(s.news.version.clone())); s.shown = .None }
+        .Later => { d.set(.Start, "updateSnoozeUntil", parse("${(d.now.at + 86400) * 1000}")); s.shown = .None }
+        .UpdateNow => s.update_now(mut d)
+        .Celebrated => s.shown = .None
+    }
+}
+

@@ -6283,5 +6283,8 @@
   "senderInsights.accounts": "使用アカウント",
   "share.onX": "X でシェア",
   "share.onLinkedIn": "LinkedIn でシェア",
-  "share.starGithub": "GitHub でスターを付ける"
+  "share.starGithub": "GitHub でスターを付ける",
+  "settings.blood.title": "Blood インターフェースを使う（ベータ）",
+  "settings.blood.hint": "メールも見た目も同じまま、新しいエンジンで描画します。切り替えると MailVault が再起動します。Blood を起動できない場合は、現在のインターフェースに戻ります。",
+  "settings.blood.error": "切り替えられませんでした。もう一度お試しください。"
 }

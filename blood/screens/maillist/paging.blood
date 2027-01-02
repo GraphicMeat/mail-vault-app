@@ -1,0 +1,119 @@
+/// Mail beyond what is read: the next page of a saved view, and a folder the cache has only a part of, which the daemon
+/// fills from the server. `viewStore.js` loadMore and refreshOpenView, `loadMoreEmails.js`.
+namespace maillist
+
+const VIEW_ROWS: u64 = 500
+/// The daemon gives no more in one answer.
+const VIEW_ROWS_MOST: u64 = 1999
+const PAGE_MS: u64 = 1000
+const PAGE_MOST_MS: u64 = 30_000
+
+/// Runs the open view from its top, as far down as it was read.
+fn Load.run_view(mut l: Load, had: u64) {
+    l.late = false
+    l.missed = 0
+    l.paging = false
+    l.ask("view", client.Method.VIEWS_EVALUATE, "{${l.view_ask},\"limit\":${std.num.min(std.num.max(had, VIEW_ROWS), VIEW_ROWS_MOST)}}")
+}
+/// Asks for the view's next page. False when there is none, or it is on its way.
+fn Load.older(mut l: Load) -> bool {
+    if l.view_waits || l.paging || l.late || l.cursor.is_empty() { return false }
+    l.paging = true
+    l.ask("older", client.Method.VIEWS_EVALUATE, "{${l.view_ask},\"cursor\":${l.cursor}}")
+    true
+}
+fn Load.view_rows(mut l: Load, text: str, more: bool) {
+    l.view_waits = false
+    let v = std.json.Value.parse(text) ?? .Null
+    if !((v.get("available") ?? .Null).as_bool() ?? true) {
+        if more { l.missed += 1; l.late = true } else if l.book.letters.is_empty() { l.view_off = (v.get("reason") ?? .Null).as_str() ?? "error" }
+        return
+    }
+    l.view_off = ""
+    l.missed = 0
+    l.late = false
+    l.total = number_in(v, "total")
+    l.cursor = match v.get("cursor") ?? .Null { .Null => "", at => at.encode() }
+    let known: std.Set<str> = std.Set.new<str>()
+    let out: Vec<Letter> = []
+    if more { for old in move std.mem.replace(mut l.book.letters, []) { let _ = known.insert(old.name.clone()); out.push(move old) } }
+    // The rest of a conversation comes beside the rows, and is no row of its own.
+    for (list, beside) in [("rows", false), ("threadRows", true)] {
+        let Page { mails, .. } = page_of((v.get(list) ?? .Null).encode())
+        for r in move mails {
+            let stored = r.stored ?? false
+            let one = letter_of(move r, "", "")
+            one.sent = beside
+            if stored { let _ = l.book.vault.insert(one.name.clone()) }
+            if known.insert(one.name.clone()) { out.push(move one) }
+            else if !beside { for x in mut out { if x.sent && x.name == one.name { x.sent = false } } }
+        }
+    }
+    l.book.letters = move out
+    l.book.index()
+    let rows: u64 = 0
+    for x in l.book.letters { if !x.sent { rows += 1 } }
+    if l.total < rows { l.total = rows }
+}
+fn Load.wait_ms(l: Load) -> u64 { let ms = PAGE_MS; for _ in 1..l.missed { ms = std.num.min(ms * 2, PAGE_MOST_MS) }; ms }
+
+/// After an answer of a view: the next page at once where the list has no end to scroll to, later when one didn't come.
+fn State.paged(mut s: State, tag: str, mut d: frame.Desk) {
+    if tag.contains(":rows:") { s.ask_months(d); s.land(mut d) }
+    if !s.load.view || !(tag.ends_with(":older") || tag.ends_with(":view")) { return }
+    if s.load.missed > 0 { d.after(.List, "older", s.load.wait_ms()) }
+    else if s.want_all || s.recipients(d) is .Some(_) { if !s.load.older() && s.want_all && !s.load.paging { s.want_all = false; if !s.all_ticked() { s.tick_all(mut d) } } }
+    else { s.look(d) }
+}
+fn State.page_again(mut s: State, d: frame.Desk) { s.load.late = false; if s.want_all || s.recipients(d) is .Some(_) { let _ = s.load.older() } else { s.look(d) } }
+
+/// A folder the cache has only a part of. The daemon fetches the rest when it is asked to, and says while it does.
+struct Filling { account: str, mailbox: str, over: bool = false }
+
+/// Mail of this place isn't loaded yet: later pages of a view, the rest of the cache, or what the server has beyond it.
+fn State.has_more(s: State, d: frame.Desk) -> bool {
+    if d.place is .Search { return false }
+    if s.load.view { return !s.load.cursor.is_empty() }
+    if s.load.has_more() { return true }
+    if !(d.place is .Folder { .. }) || d.read_only { return false }
+    for b in s.load.boxes { if !b.sent && b.found && b.cached < b.total { return true } }
+    false
+}
+/// Near the end of what the cache has of one folder: asks the daemon for all of it, once until the connection is new.
+fn State.fill(mut s: State, d: frame.Desk) {
+    let .Folder { account, mailbox } = d.place else { return }
+    if d.read_only || s.filling is .Some(f) && f.account == account && f.mailbox == mailbox { return }
+    for b in s.load.boxes { if b.account == account && b.mailbox == mailbox && (b.waits || !b.found || b.failed || b.limit < b.cached || b.cached >= b.total) { return } }
+    let all = std.json.Value.parse(d.logins.get_cloned_str(account) ?? "") ?? .Null
+    if !all.is_object() { return }
+    s.filling = .Some(Filling { account: account.clone(), mailbox: mailbox.clone() })
+    s.load.ask("fill", client.Method.SYNC_NOW, "{\"account\":${sync_account(all, account)},\"mailbox\":${js(mailbox)},\"autoClassify\":${d.premium},\"complete\":true}")
+}
+/// What the daemon wants to know of an account to sync it: no password and no token, it has those itself. `toSyncAccount`.
+fn sync_account(all: std.json.Value, id: str) -> str {
+    let parts: Vec<str> = []
+    for key in ["email", "imapHost", "imapPort", "imapSecure", "imapSecurity", "authType", "smtpHost", "smtpPort", "smtpSecure", "name", "oauth2Transport", "jmapSessionUrl", "jmapAuth", "jmapUsername"] {
+        let x = all.get(key) ?? .Null
+        if !x.is_null() { parts.push("\"$key\":${x.encode()}") }
+    }
+    "{\"id\":${js(id)},\"email\":${js(word_in(all, "email"))},\"imapConfig\":{${std.text.join(parts, ",")}}}"
+}
+/// How the filling goes. Asking for it twice does no harm, but a lost answer is looked up all the same.
+fn State.filled(mut s: State, tag: str, result: Result<str, client.CallError>, mut d: frame.Desk) {
+    if s.filling is .None { return }
+    if tag.ends_with(":fill") {
+        if result is .Err(.Refused { .. }) { return }
+        d.after(.List, "fill", PAGE_MS)
+        return
+    }
+    let .Ok(text) = result else { return }
+    let busy = ((std.json.Value.parse(text) ?? .Null).get("backfilling") ?? .Null).as_bool() ?? false
+    if s.near_end() || !busy { if s.filling is .Some(f) { let (a, m) = (f.account.clone(), f.mailbox.clone()); let _ = s.load.changed(a, m) } }
+    if busy { d.after(.List, "fill", PAGE_MS) }
+}
+/// Time to ask how it goes, if its folder is still the open one.
+fn State.fill_on(mut s: State, d: frame.Desk) {
+    let .Some(f) = s.filling else { return }
+    let .Folder { account, mailbox } = d.place else { return }
+    if f.account == account && f.mailbox == mailbox { s.load.ask("filled", client.Method.SYNC_STATUS, "{\"accountId\":${js(account)}}") }
+}

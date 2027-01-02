@@ -1,0 +1,336 @@
+/// Carries out what is done to mail, one step after the other. See `jobs.blood` for the rules.
+namespace maillist
+
+pub struct Deeds {
+    pub jobs: Vec<Job> = []
+    /// By `name_of`.
+    pub marks: std.Map<str, Mark> = std.Map.new()
+    /// The last thing done to mail, until the next.
+    pub undo: Option<Undo> = .None
+    pub calls: Vec<Call> = []
+    pub news: Vec<News> = []
+    /// Addresses by account; the caller sets them.
+    pub emails: std.Map<str, str> = std.Map.new()
+    /// The accounts as the keychain gave them: only while work needs them.
+    priv keys: Option<std.Map<str, str>> = .None
+    /// The accounts as the program read them when it connected; the keychain is asked when it has none.
+    pub logins: std.Map<str, str> = std.Map.new()
+    priv asked_keys: bool = false
+    priv last: u64 = 0
+    /// Undoing now: several can be on their way, each with its own answers.
+    priv undoing: Vec<Taken> = []
+    /// Journal entries that are done with, until the daemon says that it took them out; asked again with the next connection.
+    /// Else one would do the work once more, over whatever the person wished since.
+    priv clears: Vec<Clear> = []
+    /// Work of an earlier start was looked for.
+    priv looked: bool = false
+    /// Flags the person wished for before that, by mail: older work in the journal doesn't change them.
+    priv wished: Vec<(str, str)> = []
+    pub read_only: bool = false
+    /// Hidden for deletes of another window or an earlier start.
+    priv elsewhere: Vec<str> = []
+}
+struct Clear { n: u64, entry: u64, uids: Vec<u64>, params: str }
+
+pub fn Deeds.mark(d: Deeds, name: str) -> Option<view Mark> from { d } { d.marks.get_view_str(name) }
+pub fn Deeds.hides(d: Deeds, name: str) -> bool { if d.mark(name) is .Some(m) { m.hidden } else { false } }
+pub fn Deeds.busy(d: Deeds, name: str) -> bool { if d.mark(name) is .Some(m) { m.busy || m.hidden } else { false } }
+/// Asked and not yet answered for good.
+fn Deeds.waits(d: Deeds, name: str) -> bool { if d.mark(name) is .Some(m) { m.busy || m.doubt } else { false } }
+pub fn Deeds.doubts(d: Deeds, name: str) -> bool { if d.mark(name) is .Some(m) { m.doubt } else { false } }
+/// What a flag is, when the cache says `was`.
+pub fn Deeds.flag(d: Deeds, name: str, flag: str, was: bool) -> bool {
+    if d.mark(name) is .Some(m) { for (f, on) in m.flags { if f == flag { return on } } }
+    was
+}
+/// The tags of a mail, when the daemon says `was`.
+pub fn Deeds.tags(d: Deeds, name: str, was: [str]) -> Vec<str> {
+    let out = was.to_vec()
+    if d.mark(name) is .Some(m) {
+        for (id, on) in m.tags {
+            if on && !out.contains(id) { out.push(id.clone()) }
+            if !on { out.retain { t => t != id } }
+        }
+    }
+    out
+}
+fn Deeds.change(mut d: Deeds, name: str, how: |mut Mark| -> ()) {
+    let m = d.marks.get(name) ?? Mark {}
+    how(mut m)
+    let _ = d.marks.insert(name.clone(), move m)
+}
+fn set(mut list: Vec<(str, bool)>, name: str, on: bool) {
+    list.retain { x => x.0 != name }
+    list.push((name.clone(), on))
+}
+fn Deeds.call(mut d: Deeds, tag: str, method: client.Method, move params: str) { d.calls.push(Call { tag: tag.clone(), method, params: move params }) }
+fn Deeds.find(d: Deeds, n: u64) -> Option<u64> {
+    for i in 0..d.jobs.len() { if d.jobs[i].n == n { return .Some(i) } }
+    .None
+}
+
+/// Work that isn't over: the caller keeps a timer for `tick` as long as this is true.
+pub fn Deeds.open(d: Deeds) -> bool {
+    for j in d.jobs { if !(j.step is .Over | .Theirs) { return true } }
+    false
+}
+
+// ---- What the person asks ----
+
+/// Starts it for these mails: one job per account and folder. Returns how many mails it takes; those that already have
+/// something done to them that this would do twice are left out.
+pub fn Deeds.start(mut d: Deeds, what: What, move mails: Vec<Target>) -> u64 {
+    d.last += 1
+    let group = d.last
+    d.begin(what, move mails, group, false)
+}
+/// An answer to these has left, or they themselves were passed on. Nothing the person did to them, so there is no undo.
+pub fn Deeds.answered(mut d: Deeds, move mails: Vec<Target>, forward: bool) {
+    // Outlook has no such flag, and every other than read would become its star.
+    mails.retain { t => t.graph.is_empty() }
+    d.mark_quietly(if forward { "$$Forwarded" } else { "\\Answered" }, move mails)
+}
+/// A flag that came by itself: no undo.
+pub fn Deeds.mark_quietly(mut d: Deeds, flag: str, move mails: Vec<Target>) {
+    d.last += 1
+    let _ = d.begin(.Flag { flag: flag.clone(), on: true }, move mails, d.last, true)
+}
+fn Deeds.begin(mut d: Deeds, what: What, move mails: Vec<Target>, group: u64, quiet: bool) -> u64 {
+    let first = d.jobs.len()
+    let taken: u64 = 0
+    for t in move mails {
+        let name = name_of(t.key)
+        if what.leaves() && d.busy(name) { continue }
+        // No server has it: nothing to move. Its flags are the vault's.
+        if what is .Move { .. } | .Snooze { .. } && (t.local || (t.key.uid >= IMPORTED && t.graph.is_empty())) { continue }
+        if what is .Move { to, .. } { if to == t.key.mailbox { continue } }
+        // What wakes a mail again moves it over IMAP only.
+        if what is .Snooze { .. } && (t.id.is_empty() || !t.graph.is_empty()) { continue }
+        taken += 1
+        let at = first
+        while at < d.jobs.len() {
+            let j = d.jobs[at]
+            // Graph has no call for many flags at once.
+            let full = j.graph() && what is .Flag { .. }
+            if j.account == t.key.account && j.mailbox == t.key.mailbox && j.graph() == !t.graph.is_empty() && !full { break }
+            at += 1
+        }
+        if at == d.jobs.len() {
+            d.last += 1
+            d.jobs.push(Job { n: d.last, group, what: what.clone(), account: t.key.account.clone(), mailbox: t.key.mailbox.clone(), mails: [], quiet })
+        }
+        d.replace(what, t.key)
+        if what is .Flag { flag, .. } && !d.looked { d.wished.push((name.clone(), flag.clone())) }
+        d.show(what, name)
+        d.jobs[at].mails.push(move t)
+    }
+    if taken == 0 { return 0 }
+    for i in first..d.jobs.len() { d.ready(i) }
+    d.news.push(.Changed)
+    if !quiet && what is .Flag { flag, on } {
+        let all: Vec<Target> = []
+        for i in first..d.jobs.len() { all.append_cloned(d.jobs[i].mails) }
+        let key = if flag == SEEN { if on { "undo.markedRead" } else { "undo.markedUnread" } } else { if on { "undo.starred" } else { "undo.unstarred" } }
+        d.undo = .Some(Undo { group, key: key.clone(), count: taken, backs: [.Flag { mails: move all, flag: flag.clone(), on: !on }] })
+        d.news.push(.Undo)
+    }
+    d.pump()
+    taken
+}
+/// A newer wish for the same flag ends an older one that is still owed, or the older one would win in the end.
+fn Deeds.replace(mut d: Deeds, what: What, key: frame.Key) {
+    let .Flag { flag, .. } = what else { return }
+    for i in 0..d.jobs.len() {
+        if !(d.jobs[i].step is .Owed) || d.jobs[i].account != key.account || d.jobs[i].mailbox != key.mailbox { continue }
+        if d.jobs[i].what is .Flag { flag: old, .. } { if old != flag { continue } } else { continue }
+        let gone: Vec<Target> = [t.clone() for t in d.jobs[i].mails if t.key == key]
+        if gone.is_empty() { continue }
+        d.forget(i, gone)
+        d.jobs[i].mails.retain { t => t.key != key }
+        if d.jobs[i].mails.is_empty() { d.jobs[i].step = .Over }
+    }
+}
+/// Takes these mails out of the job's journal entry.
+fn Deeds.forget(mut d: Deeds, i: u64, mails: [Target]) {
+    if d.jobs[i].entry is .None || mails.len() == 0 { return }
+    let entry = d.jobs[i].entry ?? 0
+    d.last += 1
+    let (n, params) = (d.last, d.jobs[i].clear_text(mails))
+    d.clears.push(Clear { n, entry, uids: [t.key.uid for t in mails], params: params.clone() })
+    d.call("clear:$n", client.Method.OP_JOURNAL_CLEAR, move params)
+}
+/// Mails of this job for which the person wanted something newer of the same flag: that counts, whatever becomes of this one.
+fn Deeds.outdated(d: Deeds, i: u64, mails: [Target]) -> Vec<Target> {
+    let out: Vec<Target> = []
+    let .Flag { flag, .. } = d.jobs[i].what else { return out }
+    for t in mails { for k in i + 1..d.jobs.len() {
+        if d.jobs[k].what is .Flag { flag: other, .. } { if other == flag && !(d.jobs[k].step is .Over) && d.jobs[k].mails.any(|x| x.key == t.key) { out.push(t.clone()); break } }
+    } }
+    out
+}
+
+/// How the mail looks from the moment the person asks. Moved mail leaves when the server has moved it, as today.
+fn Deeds.show(mut d: Deeds, what: What, name: str) {
+    match what {
+        .Flag { flag, on } => d.change(name) { mut m => set(mut m.flags, flag, on) }
+        .Tag { id, on } => d.change(name) { mut m => set(mut m.tags, id, on) }
+        .Delete => d.change(name) { mut m => m.hidden = true; m.busy = true; m.doubt = false }
+        .Move { .. } | .Snooze { .. } => d.change(name) { mut m => m.busy = true; m.doubt = false }
+        .Store | .Unstore => ()
+    }
+}
+/// Takes `show` back: it wasn't done.
+fn Deeds.unshow(mut d: Deeds, what: What, name: str) {
+    match what {
+        .Flag { flag, .. } => d.change(name) { mut m => m.flags.retain { x => x.0 != flag } }
+        .Tag { id, .. } => d.change(name) { mut m => m.tags.retain { x => x.0 != id } }
+        .Delete | .Move { .. } | .Snooze { .. } => d.change(name) { mut m => m.hidden = false; m.busy = false; m.doubt = false }
+        .Store | .Unstore => ()
+    }
+}
+/// The first step of a new job.
+fn Deeds.ready(mut d: Deeds, i: u64) {
+    let unknown = false
+    for t in d.jobs[i].mails { if t.key.uid == 0 { unknown = true } }
+    d.jobs[i].step = if unknown { .Find } else if d.jobs[i].what is .Snooze { .. } { .Folder } else { .Ahead }
+    d.jobs[i].at = 0
+}
+
+// ---- One step after the other ----
+
+/// Whether every earlier job of this folder is past `Noting`, and whether it is out of the way.
+priv fn Deeds.before(d: Deeds, i: u64) -> (bool, bool) {
+    let (noted, clear) = (true, true)
+    for k in 0..i {
+        let j = d.jobs[k]
+        if j.account != d.jobs[i].account || j.mailbox != d.jobs[i].mailbox || j.step is .Over { continue }
+        if j.step is .Find | .Folder | .Ahead | .Noting { noted = false }
+        if !(j.step is .Theirs | .Doubt | .Rows | .Owed) { clear = false }
+    }
+    (noted, clear)
+}
+
+/// Sends whatever may be sent now.
+pub fn Deeds.pump(mut d: Deeds) {
+    for i in 0..d.jobs.len() {
+        let (noted, clear) = d.before(i)
+        // A delete waits for nothing: the daemon keeps it itself, and it must be with the daemon before the row goes.
+        if d.jobs[i].step is .Ahead && !d.jobs[i].noted() { d.jobs[i].step = .Ready }
+        if d.jobs[i].step is .Ahead && noted { d.note(i) }
+        let free = !d.jobs[i].noted() || clear
+        if !(d.jobs[i].step is .Find | .Folder) && !(d.jobs[i].step is .Ready && free) { continue }
+        if (d.jobs[i].wants_account() || d.jobs[i].step is .Find | .Folder) && !d.has_keys() { continue }
+        d.out(i)
+    }
+    d.jobs.retain { j => !(j.step is .Over) }
+    if !d.open() { d.keys = .None }
+}
+/// Asks for the accounts when they aren't here.
+fn Deeds.has_keys(mut d: Deeds) -> bool {
+    if d.keys is .Some(_) { return true }
+    if !d.logins.is_empty() { d.keys = .Some(d.logins.clone()); return true }
+    if !d.asked_keys { d.asked_keys = true; d.call("keys", client.Method.CREDENTIALS_GET, "{}") }
+    false
+}
+fn Deeds.account(d: Deeds, id: str) -> str {
+    if d.keys is .Some(k) { return k.get(id) ?? "" }
+    ""
+}
+fn Deeds.email(d: Deeds, id: str) -> str { d.emails.get(id) ?? "" }
+
+fn Deeds.note(mut d: Deeds, i: u64) {
+    d.jobs[i].step = .Noting
+    let n = d.jobs[i].n
+    if d.jobs[i].what is .Flag { flag, on } {
+        if !d.jobs[i].vault {
+            d.jobs[i].vault = true
+            let text = vault_flags(d.jobs[i].account, d.email(d.jobs[i].account), d.jobs[i].mailbox, d.jobs[i].mails, flag, on)
+            d.call("vault:$n", client.Method.VAULT_APPLY_FLAGS, move text)
+        }
+        // A mail no server has is done with the vault's copy.
+        let far: Vec<Target> = []
+        for t in d.jobs[i].mails { if !t.local && (t.key.uid < IMPORTED || !t.graph.is_empty()) { far.push(t.clone()) } }
+        if far.is_empty() { d.jobs[i].step = .Over; return }
+        d.jobs[i].mails = move far
+    }
+    d.call("note:$n", client.Method.OP_JOURNAL_QUEUE, d.jobs[i].entry_text())
+}
+
+/// Sends the job's own call.
+fn Deeds.out(mut d: Deeds, i: u64) {
+    let (n, account) = (d.jobs[i].n, d.account(d.jobs[i].account))
+    if account.is_empty() && (d.jobs[i].wants_account() || d.jobs[i].step is .Find | .Folder) { d.refused(i, "errors.keychainUnavailable"); return }
+    if d.jobs[i].step is .Folder {
+        d.jobs[i].step = .Out
+        d.call("folder:$n", client.Method.SNOOZE_ENSURE_FOLDER, "{\"account\":$account}")
+        return
+    }
+    if d.jobs[i].step is .Find {
+        for t in d.jobs[i].mails {
+            if t.key.uid == 0 {
+                d.jobs[i].step = .Out
+                d.call("find:$n", client.Method.IMAP_FIND_MESSAGE_ID, "{\"account\":$account,\"messageId\":${std.json.encode(t.id)},\"stopOnFirst\":false}")
+                return
+            }
+        }
+        d.jobs[i].step = .Ahead
+        d.note(i)
+        return
+    }
+    let email = d.email(d.jobs[i].account)
+    let (method, params) = d.jobs[i].send(account, email)
+    d.jobs[i].step = .Out
+    d.call("send:$n", method, move params)
+}
+
+/// Asks the server which of the mails its folder still holds. That decides what nobody knows.
+fn Deeds.check(mut d: Deeds, i: u64) {
+    if !d.has_keys() { return }
+    let account = d.account(d.jobs[i].account)
+    if account.is_empty() { return }
+    d.jobs[i].step = .Checking
+    let n = d.jobs[i].n
+    d.call("check:$n", client.Method.IMAP_FETCH_HEADERS_BY_UIDS, d.jobs[i].check_text(account))
+}
+
+// ---- Time and connection ----
+
+/// The connection is there, for the first time or again.
+pub fn Deeds.fresh(mut d: Deeds) {
+    // What a lost connection took with it is asked again: reading, and what may be sent twice.
+    d.asked_keys = false
+    if d.read_only { return }
+    for c in d.clears.clone() { d.call("clear:${c.n}", client.Method.OP_JOURNAL_CLEAR, c.params.clone()) }
+    d.call("journal", client.Method.OP_JOURNAL_READ, "{}")
+    d.call("queue", client.Method.DELETE_QUEUE_LIST, "{}")
+}
+/// From time to time while `open`.
+pub fn Deeds.tick(mut d: Deeds) {
+    if d.read_only { return }
+    for j in d.jobs { if j.step is .Doubt && j.what is .Delete && !j.graph() { d.call("queue", client.Method.DELETE_QUEUE_LIST, "{}"); break } }
+    d.again()
+}
+/// Sends again what may be sent twice, and asks about what nobody knows. Deletes wait for the daemon's own list.
+fn Deeds.again(mut d: Deeds) {
+    for i in 0..d.jobs.len() {
+        if d.jobs[i].step is .Owed { d.jobs[i].step = .Ready }
+        if !(d.jobs[i].step is .Doubt) { continue }
+        if d.jobs[i].what is .Snooze { .. } && !d.jobs[i].there.is_empty() { d.call("snoozes:${d.jobs[i].n}", client.Method.SNOOZE_LIST, "{}") }
+        else if d.jobs[i].graph() { d.release(i) }
+        else if d.jobs[i].what is .Move { .. } | .Snooze { .. } { d.check(i) }
+    }
+    d.pump()
+}
+/// Nobody can say, and there is nothing to ask: the mail may be used again, the folder is read again.
+fn Deeds.release(mut d: Deeds, i: u64) {
+    d.forget(i, d.jobs[i].mails.clone())
+    d.give_back(i, d.jobs[i].mails.clone())
+    d.news.push(.Folder { account: d.jobs[i].account.clone(), mailbox: d.jobs[i].mailbox.clone() })
+    d.jobs[i].step = .Over
+}
+/// These mails of a job look as before.
+fn Deeds.give_back(mut d: Deeds, i: u64, mails: [Target]) {
+    let what = d.jobs[i].what.clone()
+    for t in mails { d.unshow(what, name_of(t.key)) }
+    d.news.push(.Changed)
+}

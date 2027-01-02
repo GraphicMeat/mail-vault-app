@@ -1,0 +1,401 @@
+/// How archive & delete looks: its tab in Settings > Backup, the setup, the progress panel in the corner and its small form.
+namespace storage
+
+/// The closed face of an account picker, as wide as the page.
+fn account_face(mut v: ui.View<Msg>, d: frame.Desk, key: str, name: str, a: frame.Account, w: f32, send: |ui.Id| -> Msg) {
+    select_with(mut v, d.c, key, name, account_choice(d, a).label, d.c.bg, send, Sel { w, high: 32.0, size: 13.0, ground: d.c.bg })
+}
+/// A control of 32 points with the accent behind its label, and friends, on `ground`.
+fn sm(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, kind: controls.Kind, ground: u32, move msg: Msg, off: bool = false, busy: bool = false) {
+    btn_with(mut v, c, key, label, kind, ground, move msg, Btn { off, busy })
+}
+/// 26 points high with 12 pt text.
+fn xs(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, kind: controls.Kind, ground: u32, move msg: Msg, off: bool = false) {
+    btn_with(mut v, c, key, label, kind, ground, move msg, Btn { off, size: .Xs })
+}
+/// An X, or what else closes or folds a small panel.
+fn corner_btn(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, name: str, move msg: Msg, off: bool = false, side: f32 = 28.0) {
+    let style = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.line) })
+    v.row(key, ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style }) { mut v => looks.icon(mut v, "icon", icon, 14.0, half(off, c.surface, c.muted)) }
+    v.describe_label(name)
+    v.on_click(move msg)
+    if off { v.describe(ui.DISABLED, "") }
+}
+
+fn abd_tab(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let .Some(a) = abd_account(s, d) else {
+        plain(mut v, c, "none", 0.0) { mut v => v.row("row", ui.Box { justify: .Center }) { mut v => line(mut v, "text", w.t("common.noAccountsConfigured"), c.muted, 14.0) } }
+        return
+    }
+    if s.abd.setup != "" { setup_view(mut v, s, d, a); return }
+    let job = job_of(s.abd, a.id)
+    let running = goes_on(job)
+    para(mut v, "intro", w.t("settings.backup.abd.intro"), c.muted, 14.0)
+    v.col("account", ui.Box { gap: 4.0 }) { mut v =>
+        line(mut v, "label", w.t("settings.backup.abd.account"), c.muted, 12.0)
+        account_face(mut v, d, "pick", w.t("settings.backup.abd.account"), a, page_w(d), { id => .Abd(.Accounts(id)) })
+    }
+    if job.is_object() {
+        inset(mut v, c, "job", 12.0) { mut v =>
+            v.col("text", ui.Box {}) { mut v => para(mut v, "words", if running { w.t("settings.backup.abd.jobRunning") } else { status_text(s, d, job) }, c.ink, 14.0) }
+            sm(mut v, c, "show", w.t("settings.backup.abd.showProgress"), .AccentTint, c.bg, .Abd(.Show))
+        }
+    }
+    let ready = text_of(drive_of(d), "status") == "ready"
+    for copy in [true, false] {
+        let edge = if copy && s.abd.pointed { c.ring } else { c.line }
+        let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(edge), pad: ui.Insets.all(21.0) })
+        v.col(if copy { "copy" } else { "keep" }, ui.Box { gap: 8.0, style }) { mut v =>
+            heading(mut v, c, if copy { looks.ICON_HARD_DRIVE_DOWNLOAD } else { looks.ICON_ARCHIVE }, w.t(if copy { "settings.backup.abd.backupCard.title" } else { "settings.backup.abd.archiveCard.title" })) { mut v => premium_tag(mut v, c, w.t("common.premium"), 12.0) }
+            v.col("body", ui.Box { gap: 12.0 }) { mut v =>
+                para(mut v, "what", w.t(if copy { "settings.backup.abd.backupCard.desc" } else { "settings.backup.abd.archiveCard.desc" }), c.muted, 14.0)
+                if copy && !ready { para(mut v, "first", w.t("settings.backup.abd.needsBackupFolder"), c.warning, 12.0) }
+                if !copy {
+                    v.row("only", ui.Box { gap: 10.4, align: .Center, min_h: 24.0 }) { mut v =>
+                        line(mut v, "note", w.t("settings.backup.abd.onlyCopyNote"), c.muted, 12.0)
+                        text_link(mut v, c, "other", w.t("settings.backup.abd.useBackupInstead"), 12.0, .Abd(.UseCopy))
+                    }
+                }
+                if !d.premium && s.abd.upsell == (if copy { COPY } else { KEEP }) {
+                    let bg = looks.mix(c.surface, c.ring, 5)
+                    let box = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(bg), border_w: 1.0, border: looks.paint(looks.mix(bg, c.ring, 30)), pad: ui.Insets.all(17.0) })
+                    v.col("upsell", ui.Box { gap: 12.0, style: box }) { mut v =>
+                        para(mut v, "text", w.t("settings.backup.abd.upsell"), c.ink, 14.0)
+                        sm(mut v, c, "upgrade", w.t("common.upgrade"), .Primary, bg, .Abd(.Upgrade))
+                    }
+                }
+                sm(mut v, c, "setup", w.t("settings.backup.abd.setUp"), .Primary, c.surface, .Abd(.SetUp { copy }), running || copy && !ready)
+            }
+        }
+    }
+}
+
+fn label14(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str) { line(mut v, key, text, c.ink, 14.0, looks.MEDIUM) }
+/// One of two, each with the sentence that says what it means.
+fn two_ways(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, of: [(str, str, str)], at: u64, off: bool, send: |move Pick| -> Msg) {
+    let group = v.scope_id().child(key)
+    v.col(key, ui.Box {}) { mut v =>
+        label14(mut v, c, "name", name)
+        space(mut v, "gap", 4.0)
+        for i in 0..of.len() {
+            let (label, hint, note) = of[i].clone()
+            let dull = off && i == 1
+            let on = i == at
+            let pad = v.style(ui.Style { pad: sides(0.0, 4.0) })
+            v.row_at("item", i, ui.Box { gap: 8.0, style: pad }) { mut v =>
+                v.col("at", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0 } }) { mut v =>
+                    let ring = v.style(ui.Style { radius: 8.0, border_w: if on { 5.0 } else { 1.0 }, border: looks.paint(part_of(dull, c.bg, if on { c.fill } else { c.strong })) })
+                    v.rect("mark", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), style: ring })
+                }
+                v.col("words", ui.Box {}) { mut v =>
+                    para(mut v, "label", label, part_of(dull, c.bg, c.ink), 14.0)
+                    para(mut v, "hint", hint, part_of(dull, c.bg, c.muted), 12.0)
+                    if note != "" { para(mut v, "note", note, part_of(dull, c.bg, c.warning), 12.0) }
+                }
+            }
+            v.describe_label("$label. $hint $note")
+            v.on_click(send(Pick { at: i }))
+            v.describe_radio(on)
+            if dull { v.describe(ui.DISABLED, "") }
+            if !off { for k in [ui.KeyIn.Right, ui.KeyIn.Down, ui.KeyIn.Left, ui.KeyIn.Up] { v.on_key(k, ui.Mods {}, send(Pick { at: 1 - i, focus: .Some(group.child("item").index(1 - i)) })) } }
+        }
+    }
+    v.describe_label(name)
+}
+fn part_of(dull: bool, ground: u32, rgb: u32) -> u32 { if dull { looks.mix(ground, rgb, 60) } else { rgb } }
+
+fn setup_view(mut v: ui.View<Msg>, s: State, d: frame.Desk, a: frame.Account) {
+    let c = d.c
+    let w = d.words
+    let sum = s.abd.summary
+    let known = sum.is_object()
+    let lost = s.abd.listing == "failed"
+    v.col("setup", ui.Box { gap: 20.0 }) { mut v =>
+        v.row("head", ui.Box { align: .Center, justify: .SpaceBetween, gap: 12.0 }) { mut v =>
+            line(mut v, "title", abd_word(d, "title"), c.ink, 16.0, looks.SEMIBOLD)
+            v.describe_heading()
+            btn(mut v, c, "back", w.t("common.back"), .Ghost, c.bg, .Abd(.Back))
+        }
+        para(mut v, "email", d.veil(.Email, a.email), c.muted, 12.0)
+        if lost {
+            v.col("lost", ui.Box { gap: 8.0 }) { mut v =>
+                says(mut v, c, "why", w.tv("settings.backup.abd.setup.listFailed", [("error", .Text(s.abd.list_error.clone()))]), .Bad, 14.0, 0.0)
+                sm(mut v, c, "again", w.t("common.retry"), .Secondary, c.bg, .Abd(.Retry))
+            }
+        }
+        if !lost && !known {
+            v.row("listing", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                spinner(mut v, "busy", 16.0, c.accent)
+                let folder = if s.abd.folder == "" { "" } else { mailbox_label(s.abd.folder) }
+                para(mut v, "text", if folder == "" { abd_word(d, "listing") } else { w.tv("settings.backup.abd.setup.listingProgress", [("folder", .Text(folder)), ("count", .Text(count_text(d, s.abd.listed)))]) }, c.muted, 14.0)
+            }
+            v.describe_live_polite()
+        }
+        if s.abd.sum_error != "" && !lost { says(mut v, c, "sum-error", s.abd.sum_error, .Bad, 14.0, 0.0) }
+        if !known { return }
+        let rows = items(at(sum, "folders"))
+        let names = folder_names(d, rows)
+        folder_ticks(mut v, s, d, rows, names)
+        v.col("dates", ui.Box { gap: 8.0 }) { mut v =>
+            label14(mut v, c, "name", abd_word(d, "dates"))
+            let of: Vec<str> = []
+            for (_, key) in DATES { of.push(abd_word(d, key)) }
+            segments(mut v, c, "which", abd_word(d, "dates"), of, s.abd.dates, page_w(d), { move p => .Abd(.Dates(p)) })
+            if DATES[s.abd.dates].0 == "older_than_2" { para(mut v, "cutoff", w.tv("settings.backup.abd.setup.datesOlderCutoff", [("date", .Text(w.date_long(s.when(d, s.year_start(d, s.this_year(d) - 2)), prefs_of(d))))]), c.muted, 12.0) }
+            if DATES[s.abd.dates].0 == "years" {
+                let all = items(at(sum, "years"))
+                let wide = (page_w(d) - 16.0) / 2.0
+                v.scroll("years", ui.Box { h: looks.pt((22.0 * ((all.len() + 1) / 2).to_f32() - 2.0).max(0.0).min(192.0)) }) { mut v =>
+                    v.col("rows", ui.Box { gap: 2.0 }) { mut v =>
+                        for i in 0..(all.len() + 1) / 2 {
+                            v.row_at("row", i, ui.Box { gap: 16.0 }) { mut v =>
+                                for k in 2 * i..std.num.min(2 * i + 2, all.len()) {
+                                    let y = int_of(all[k], "year")
+                                    v.row_at("year", k, ui.Box { w: looks.pt(wide) }) { mut v => controls.checkbox(mut v, c, "tick", year_text(d, all[k]), true, if s.abd.years.contains(y) { .On } else { .Off }, .Abd(.Year(y)), controls.State { ground: .Some(c.bg) }) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            para(mut v, "basis", abd_word(d, "dateBasis"), c.muted, 12.0)
+        }
+        two_ways(mut v, c, "when", abd_word(d, "when"), [(abd_word(d, "whenAfterAll"), abd_word(d, "whenAfterAllHint"), ""), (abd_word(d, "whenAsSaved"), abd_word(d, "whenAsSavedHint"), "")], s.abd.timing, false, { move p => .Abd(.When(p)) })
+        let only = !can_empty(s)
+        two_ways(mut v, c, "how", abd_word(d, "how"), [(abd_word(d, "howTrash"), abd_word(d, "howTrashHint"), ""), (abd_word(d, "howEmpty"), abd_word(d, "howEmptyHint"), if only { abd_word(d, "cannotEmpty") } else { "" })], s.abd.how, only, { move p => .Abd(.How(p)) })
+        summary_view(mut v, s, d, rows, names)
+    }
+}
+fn year_text(d: frame.Desk, y: std.json.Value) -> str { d.words.tv("settings.backup.abd.setup.yearCount", [("year", .Text("${int_of(y, "year")}")), ("count", .Count(int_of(y, "count")))]) }
+fn folder_names(d: frame.Desk, rows: [std.json.Value]) -> Vec<str> {
+    let names = folder_labels(rows)
+    for i in 0..rows.len() { if text_of(rows[i], "role") == "all_mail" { names[i] = d.words.t("settings.backup.abd.setup.allMailGmail") } }
+    names
+}
+fn folder_ticks(mut v: ui.View<Msg>, s: State, d: frame.Desk, rows: [std.json.Value], names: [str]) {
+    let c = d.c
+    let w = d.words
+    v.col("folders", ui.Box {}) { mut v =>
+        label14(mut v, c, "name", w.t("settings.backup.abd.setup.folders"))
+        space(mut v, "g1", 12.0)
+        controls.checkbox(mut v, c, "all", w.t("settings.backup.abd.setup.wholeAccount"), true, if every_ticked(s) { .On } else { .Off }, .Abd(.All), controls.State { ground: .Some(c.bg) })
+        space(mut v, "g2", 8.0)
+        v.scroll("list", ui.Box { h: looks.pt((34.0 * rows.len().to_f32() - 2.0).max(0.0).min(256.0)) }) { mut v =>
+            v.col("rows", ui.Box { gap: 2.0 }) { mut v =>
+                for i in 0..rows.len() {
+                    let on = if s.abd.ticked is .Some(t) { t.contains(text_of(rows[i], "path")) } else { false }
+                    let style = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.hover), pad: ui.Insets.all(6.0) })
+                    v.row_at("folder", i, ui.Box { gap: 8.0, align: .Center, style }) { mut v =>
+                        tick_face(mut v, c, "tick", on, c.bg)
+                        looks.icon(mut v, "icon", looks.ICON_FOLDER, 16.0, c.muted)
+                        line(mut v, "name", names[i], c.ink, 14.0, looks.REGULAR, .Fill)
+                        let own = v.style(ui.Style { radius: 4.0, bg: looks.paint(c.line), pad: sides(6.0, 2.0) })
+                        v.row("count", ui.Box { w: .Hug, h: looks.pt(20.0), style: own }) { mut v => line(mut v, "text", count_text(d, num_of(rows[i], "count")), c.muted, 12.0, looks.REGULAR_TAB) }
+                    }
+                    v.describe_label("${names[i]}, ${count_text(d, num_of(rows[i], "count"))}")
+                    v.on_click(.Abd(.Folder(i)))
+                    v.describe_switch(on)
+                }
+            }
+        }
+    }
+    v.describe_label(w.t("settings.backup.abd.setup.folders"))
+}
+/// The box of a tick alone; what it stands in is pressed.
+pub fn tick_face(mut v: ui.View<Msg>, c: looks.Colors, key: str, on: bool, ground: u32, off: bool = false) {
+    let style = v.style(ui.Style { radius: looks.CORNER_SMALL, bg: if on { looks.paint(half(off, ground, c.fill)) } else { .None }, border_w: if on { 0.0 } else { 1.0 }, border: looks.paint(half(off, ground, c.strong)) })
+    v.row(key, ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), align: .Center, justify: .Center, style }) { mut v => if on { looks.icon(mut v, "icon", looks.ICON_CHECK, 12.0, half(off, ground, 0xffffff)) } }
+    v.decorative()
+}
+/// A line of two: what, and how much.
+fn left_right(mut v: ui.View<Msg>, c: looks.Colors, i: u64, left: str, right: str, rgb: u32) {
+    v.row_at("line", i, ui.Box { gap: 12.0 }) { mut v =>
+        line(mut v, "what", left, rgb, 12.0, looks.REGULAR, .Fill)
+        line(mut v, "much", right, c.muted, 12.0, looks.REGULAR_TAB)
+    }
+}
+fn summary_view(mut v: ui.View<Msg>, s: State, d: frame.Desk, rows: [std.json.Value], names: [str]) {
+    let c = d.c
+    let w = d.words
+    let sum = s.abd.summary
+    let total = at(sum, "total")
+    let (count, est) = (sum_count(sum), at(sum, "estimate"))
+    let warns = items(at(sum, "warnings"))
+    v.col("summary", ui.Box {}) { mut v =>
+        rule_line(mut v, c, "edge")
+        v.col("body", ui.Box { gap: 12.0, pad: ui.Insets { left: 0.0, right: 0.0, top: 16.0, bottom: 0.0 } }) { mut v =>
+            line(mut v, "title", abd_word(d, "summary"), c.ink, 14.0, looks.SEMIBOLD)
+            v.describe_heading()
+            para(mut v, "total", abd_much(d, count, size_of(total, "bytes")), c.ink, 14.0)
+            let (saved, drive) = (0.0f64, 0.0f64)
+            let mine: Vec<u64> = []
+            for i in 0..rows.len() {
+                let on = if s.abd.ticked is .Some(t) { t.contains(text_of(rows[i], "path")) } else { false }
+                if on && num_of(rows[i], "count") > 0.0 { mine.push(i); saved += num_of(rows[i], "alreadyArchived"); drive += num_of(rows[i], "alreadyOnDrive") }
+            }
+            if !mine.is_empty() {
+                v.col("by-folder", ui.Box { gap: 4.0 }) { mut v =>
+                    line(mut v, "name", abd_word(d, "perFolder"), c.muted, 12.0, looks.MEDIUM)
+                    v.col("rows", ui.Box { gap: 2.0 }) { mut v => for i in mine { left_right(mut v, c, i, names[i], abd_much(d, num_of(rows[i], "count"), size_of(rows[i], "bytes")), c.ink) } }
+                }
+            }
+            let year = s.this_year(d)
+            let years: Vec<std.json.Value> = []
+            for y in move items(at(sum, "years")) {
+                let n = int_of(y, "year")
+                let fits = match DATES[s.abd.dates].0 { "this_year" => n == year, "last_year" => n == year - 1, "older_than_2" => n <= year - 3, "years" => s.abd.years.contains(n), _ => true }
+                if fits { years.push(y) }
+            }
+            if !years.is_empty() {
+                v.col("by-year", ui.Box { gap: 4.0 }) { mut v =>
+                    line(mut v, "name", abd_word(d, "perYear"), c.muted, 12.0, looks.MEDIUM)
+                    v.col("rows", ui.Box { gap: 2.0 }) { mut v => for i in 0..years.len() { left_right(mut v, c, i, year_text(d, years[i]), w.bytes(size_of(years[i], "bytes")), c.ink) } }
+                }
+            }
+            let notes: Vec<str> = [w.tv("settings.backup.abd.setup.alreadyArchived", [("count", .Text(count_text(d, saved)))])]
+            if s.abd.setup == COPY { notes.push(w.tv("settings.backup.abd.setup.alreadyOnDrive", [("count", .Text(count_text(d, drive)))])) }
+            notes.push(w.tv("settings.backup.abd.setup.toDownload", [("size", .Text(w.bytes(size_of(total, "toDownloadBytes"))))]))
+            if has(est, "days") { notes.push(w.tv("settings.backup.abd.setup.estimateDays", [("count", .Count(int_of(est, "days"))), ("limit", .Text(w.bytes(size_of(est, "dailyLimitBytes"))))])) }
+            if is(est, "gmailCap") { notes.push(abd_word(d, "estimateGmail")) }
+            if est.is_object() && !is(est, "gmailCap") && !has(est, "dailyLimitBytes") { notes.push(abd_word(d, "estimateNoLimit")) }
+            if has_word(warns, "multi_label") { notes.push(abd_word(d, "multiLabel")) }
+            if has_word(warns, "trash_in_scope") { notes.push(abd_word(d, "trashInScope")) }
+            v.col("notes", ui.Box { gap: 2.0 }) { mut v => for i in 0..notes.len() { v.col_at("note", i, ui.Box {}) { mut v => para(mut v, "text", notes[i], c.muted, 12.0) } } }
+            if !is(sum, "canDelete") { says(mut v, c, "cannot", abd_word(d, "cannotDelete"), .Bad, 12.0, 0.0) }
+            v.row("sure", ui.Box { gap: 8.0 }) { mut v =>
+                tick_face(mut v, c, "tick", s.abd.confirmed, c.bg)
+                para(mut v, "text", abd_word(d, "confirm"), c.ink, 14.0)
+            }
+            v.describe_label(abd_word(d, "confirm"))
+            v.on_click(.Abd(.Confirm))
+            v.describe_switch(s.abd.confirmed)
+            if s.abd.start_error != "" {
+                v.row("error", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    v.col("why", ui.Box {}) { mut v => para(mut v, "words", s.abd.start_error, c.danger, 12.0) }
+                    if s.abd.expired { text_link(mut v, c, "again", w.t("common.retry"), 12.0, .Abd(.Retry)) }
+                }
+                v.describe_label(s.abd.start_error)
+                v.describe_live_polite()
+            }
+            sm(mut v, c, "start", abd_word(d, "start"), .Primary, c.bg, .Abd(.Start), !can_start(s, d), s.abd.starting)
+        }
+    }
+}
+
+// ---- The panel in the corner ----
+
+fn counter(mut v: ui.View<Msg>, d: frame.Desk, i: u64, label: str, done: f64, total: f64) {
+    let c = d.c
+    v.col_at("counter", i, ui.Box { gap: 4.0 }) { mut v =>
+        v.row("line", ui.Box { justify: .SpaceBetween, gap: 12.0 }) { mut v =>
+            line(mut v, "what", label, c.muted, 12.0)
+            line(mut v, "much", d.words.tv("abd.panel.progressOf", [("done", .Text(count_text(d, done))), ("total", .Text(count_text(d, total)))]), c.ink, 12.0, looks.REGULAR_TAB)
+        }
+        let part = if total > 0.0 { (100.0 * done / total).round().min(100.0) / 100.0 } else { 0.0 }
+        let far = v.spring("part", part.to_f32(), motions.NOTE)
+        let (ground, fill) = (v.style(ui.Style { radius: 3.0, bg: looks.paint(c.server_tint), clip_children: true }), v.style(ui.Style { radius: 3.0, bg: looks.paint(c.local) }))
+        v.col("bar", ui.Box { w: looks.pt(306.0), h: looks.pt(6.0), style: ground }) { mut v => if far > 0.0 { v.rect("fill", ui.Box { w: looks.pt(306.0 * far), h: .Fill, style: fill }) } }
+        v.describe_label(label)
+        v.describe_range(part.to_f32(), 0.0, 1.0)
+    }
+}
+fn abd_panel(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let j = job_of(s.abd, s.abd.shown)
+    if !j.is_object() { return }
+    let (over, copy, now) = (is_over(j), text_of(j, "mode") == COPY, state_of(j))
+    let lost = now == "failed"
+    let n = at(j, "counts")
+    let who = text_of(j, "accountEmail")
+    if who == "" { for a in d.accounts { if a.id == s.abd.shown { who = a.email.clone() } } }
+    who = d.veil(.Email, who)
+    let edge = if lost { c.danger } else if over && now == "completed" { c.local } else { c.strong }
+    let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(edge), pad: ui.Insets.all(1.0), clip_children: true })
+    v.col("abd-panel", ui.Box { w: looks.pt(340.0), style }) { mut v =>
+        v.row("head", ui.Box { h: looks.pt(52.0), gap: 8.0, align: .Center, pad: sides(16.0, 0.0) }) { mut v =>
+            let disc = v.style(ui.Style { radius: 12.0, bg: looks.paint(if lost { c.danger_tint } else if over { c.local_tint } else { looks.mix(c.surface, c.ring, 20) }) })
+            v.row("disc", ui.Box { w: looks.pt(24.0), h: looks.pt(24.0), align: .Center, justify: .Center, style: disc }) { mut v => looks.icon(mut v, "icon", if lost { looks.ICON_ALERT_CIRCLE } else if over { looks.ICON_CHECK } else { looks.ICON_ARCHIVE }, 14.0, if lost { c.danger } else if over { c.local } else { c.accent }) }
+            line(mut v, "title", w.tv(if copy { "abd.panel.titleBackup" } else { "abd.panel.title" }, [("account", .Text(who))]), c.ink, 14.0, looks.MEDIUM, .Fill)
+            if over { corner_btn(mut v, c, "close", looks.ICON_X, w.t("common.close"), .Abd(.Close), s.abd.busy != "") } else { corner_btn(mut v, c, "small", looks.ICON_MINIMIZE_2, w.t("common.minimize"), .Abd(.Minimize)) }
+        }
+        rule_line(mut v, c, "edge")
+        v.col("body", ui.Box { gap: 12.0, pad: sides(16.0, 12.0) }) { mut v =>
+            says(mut v, c, "status", status_text(s, d, j), if lost { .Bad } else { .Ink }, 14.0, 0.0)
+            v.col("counters", ui.Box { gap: 8.0 }) { mut v =>
+                let all = num_of(n, "scoped")
+                counter(mut v, d, 0, w.t("abd.panel.downloaded"), num_of(n, "stored"), all)
+                counter(mut v, d, 1, w.t("abd.panel.vaultVerified"), num_of(n, "vaultVerified"), all)
+                if copy { counter(mut v, d, 2, w.t("abd.panel.onDrive"), num_of(n, "onDrive"), all) }
+                counter(mut v, d, 3, w.t("abd.panel.deleted"), num_of(n, "deleted"), all)
+                if text_of(j, "deleteMode") == HOWS[1] { counter(mut v, d, 4, w.t("abd.panel.emptied"), num_of(n, "emptied"), all) }
+            }
+            if !over && has(j, "daysLeft") && has(j, "dailyLimitBytes") { para(mut v, "days", w.tv("abd.panel.daysLeft", [("count", .Count(int_of(j, "daysLeft"))), ("limit", .Text(w.bytes(size_of(j, "dailyLimitBytes"))))]), c.muted, 12.0) }
+            if !items(at(j, "staleFolders")).is_empty() { para(mut v, "stale", w.t("abd.panel.folderChanged"), c.warning, 12.0) }
+            let kept = kept_of(j)
+            if !kept.is_empty() {
+                let words = w.tv("abd.panel.kept", [("count", .Count(int_of(n, "kept")))])
+                v.col("kept", ui.Box { gap: 4.0, min_h: 19.0 }) { mut v =>
+                    v.row("fold", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+                        looks.icon(mut v, "way", if s.abd.kept { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 14.0, c.ink)
+                        line(mut v, "text", words, c.ink, 12.0)
+                    }
+                    v.describe_label(words)
+                    v.on_click(.Abd(.Kept))
+                    v.describe(if s.abd.kept { ui.EXPANDED } else { 0 }, "")
+                    if s.abd.kept { v.col("rows", ui.Box { gap: 2.0 }) { mut v => for i in 0..kept.len() { let (why, much) = kept[i].clone(); left_right(mut v, c, i, if one_of(why, KEPTS) { w.t("abd.kept.$why") } else { why }, count_text(d, much), c.muted) } } }
+                }
+            }
+            if s.abd.act_error != "" { says(mut v, c, "act-error", s.abd.act_error, .Bad, 12.0, 0.0) }
+        }
+        rule_line(mut v, c, "foot-edge")
+        if s.abd.asking && !over {
+            let bg = looks.mix(c.surface, c.danger, 5)
+            let own = v.style(ui.Style { bg: looks.paint(bg), pad: sides(16.0, 12.0) })
+            v.col("sure", ui.Box { gap: 8.0, style: own }) { mut v =>
+                para(mut v, "ask", w.t("abd.action.cancelConfirm"), c.ink, 12.0)
+                v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
+                    xs(mut v, c, "keep", w.t("abd.action.keepRunning"), .Secondary, bg, .Abd(.KeepRunning))
+                    xs(mut v, c, "stop", w.t("bulk.progress.yesStop"), .Danger, bg, .Abd(.Cancel), s.abd.busy != "")
+                }
+            }
+            return
+        }
+        v.row("foot", ui.Box { gap: 8.0, justify: .End, align: .Center, pad: sides(16.0, 12.0) }) { mut v =>
+            if over { xs(mut v, c, "done", w.t("common.close"), .Secondary, c.surface, .Abd(.Close), s.abd.busy != ""); return }
+            if now == "paused" { xs(mut v, c, "resume", w.t("common.resume"), .AccentTint, c.surface, .Abd(.Resume), s.abd.busy != "") } else { xs(mut v, c, "pause", w.t("abd.action.pause"), .Secondary, c.surface, .Abd(.Pause), s.abd.busy != "") }
+            xs(mut v, c, "cancel", w.t("common.cancel"), .Ghost, c.surface, .Abd(.AskCancel))
+        }
+    }
+}
+/// The job made small. A press brings the panel back.
+fn abd_pill(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let j = job_of(s.abd, s.abd.shown)
+    if !j.is_object() { return }
+    let now = state_of(j)
+    let text = if is_over(j) { status_text(s, d, j) } else if now == "waiting" || now == "paused" { d.words.t("abd.pillWaiting") } else { d.words.tv("abd.pill", [("percent", .Text("${pill_part(j)}"))]) }
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), hover_bg: looks.paint(c.hover), border_w: 1.0, border: looks.paint(c.strong), pad: ui.Insets { left: 1.0, right: 1.0, top: 0.0, bottom: 0.0 } })
+    v.row("abd-pill", ui.Box { w: .Hug, h: looks.pt(46.0), align: .Center, style }) { mut v =>
+        v.row("grip", ui.Box { w: looks.pt(24.0), h: looks.pt(44.0), align: .Center, justify: .Center }) { mut v => looks.icon(mut v, "icon", looks.ICON_MORE_VERTICAL, 16.0, c.muted) }
+        v.describe_label(d.words.t("bubbles.move"))
+        v.describe_range((d.number("bubblesLift", 0.0) * 100.0).round().to_f32(), 0.0, 100.0, true, true)
+        let (held, high) = (s.abd.grip, d.size.h)
+        v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Up)) { move e => match e.kind { .Down { .. } => .Send(.Abd(.Grip { held: true })), .Move => if held { .Send(.Abd(.Lift { by: ((22.0 - e.y) / high).to_f64() })) } else { .Pass }, .Up { .. } => .Send(.Abd(.Grip { held: false })), _ => .Pass } }
+        v.on_key(.Up, ui.Mods {}, .Abd(.Lift { by: 0.05 }))
+        v.on_key(.Down, ui.Mods {}, .Abd(.Lift { by: -0.05 }))
+        let inner = v.style(ui.Style { radius: looks.CORNER, pad: ui.Insets { left: 0.0, right: 12.0, top: 0.0, bottom: 0.0 } })
+        v.row("open", ui.Box { w: .Hug, h: looks.pt(44.0), gap: 8.0, align: .Center, style: inner }) { mut v =>
+            let disc = v.style(ui.Style { radius: 14.0, bg: looks.paint(looks.mix(c.surface, c.ring, 20)) })
+            v.row("disc", ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), align: .Center, justify: .Center, style: disc }) { mut v => looks.icon(mut v, "icon", looks.ICON_ARCHIVE, 14.0, c.accent) }
+            line(mut v, "text", text, c.ink, 12.0, looks.MEDIUM)
+        }
+        v.describe_label(text)
+        v.on_click(.Abd(.Restore))
+    }
+}
+fn abd_word(d: frame.Desk, k: str) -> str { d.words.t("settings.backup.abd.setup.$k") }
+fn abd_much(d: frame.Desk, n: f64, bytes: u64) -> str { d.words.tv("settings.backup.abd.setup.summaryTotal", [("count", .Count(n.to_i64())), ("size", .Text(d.words.bytes(bytes)))]) }
+fn has_word(of: [std.json.Value], what: str) -> bool { for x in of { if x.as_str() == .Some(what.clone()) { return true } }; false }

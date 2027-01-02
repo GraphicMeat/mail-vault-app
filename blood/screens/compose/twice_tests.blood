@@ -1,0 +1,152 @@
+/// More ways to send a mail twice or to lose its words, each found by reading the program with that in mind.
+namespace compose
+
+/// The scheduled mail "s1" is open to be written on; it is due in two months.
+fn editing() -> Rig needs { std.sys.Fs } fails { words.LoadError } {
+    let r = in_folder("queued")?
+    r.real = true; r.on(.Folder(.Edit { id: "s1" })); r.rows = ""
+    r.post.rows = [Row { id: "s1", subject: "Hi", time: "2026-12-01T09:00", status: "queued" }]
+    r
+}
+fn Rig.now_route(mut r: Rig) { r.verdict = "\"kind\":\"ready\",\"route\":{\"delay\":null}" }
+
+test "an edited scheduled mail, a quit, a new start and Send: the old one doesn't go out as well" {
+    provide { std.sys.Host } {
+        for later in [true, false] {
+            let r = editing()?
+            r.on(.Subject { text: "New words" })
+            r.restart(true)?
+            let no = r.s.windows[0].no
+            r.on(.Restore { no })
+            assert r.s.windows[0].subject == "New words" && r.s.windows[0].edited is .Some(_) && r.s.windows[0].plan is .At
+            if later { r.armed() } else { r.on(.Unarm); r.now_route() }
+            r.on(.Send)
+            r.post.fire()
+            assert r.post.handed == 1 && r.post.rows.len() == 1 && r.s.windows.is_empty()
+        }
+    }
+}
+test "the corner's X on such an edit asks: left in Drafts it could go out beside the old one" {
+    provide { std.sys.Host } {
+        let r = editing()?
+        r.on(.Subject { text: "New words" })
+        r.restart(true)?
+        let no = r.s.windows[0].no
+        r.on(.CloseSmall { no })
+        assert r.s.windows.len() == 1 && r.dialogs.len() == 1
+        r.dialog("compose:discard:$no", "discard")
+        assert r.s.windows.is_empty() && r.vault.discarded && r.post.rows[0].status == "queued"
+    }
+}
+test "an edited scheduled mail in its undo window, a quit, Edit and Send: one mail" {
+    provide { std.sys.Host } {
+        let r = editing()?
+        r.d.set(.Compose, "sendDelay", .from_f64(15.0)); r.run()
+        r.on(.Subject { text: "New words" }); r.on(.Unarm); r.now_route(); r.on(.Send)
+        assert r.steps() == [.Waiting]
+        r.restart(true)?
+        assert r.steps() == [.Failed]
+        r.d.set(.Compose, "sendDelay", .from_f64(0.0)); r.run()
+        let no = r.s.outbox.items[0].no
+        r.on(.Edit { no }); r.on(.Send)
+        r.post.fire()
+        assert r.post.handed == 1 && r.post.rows[0].status == "cancelled"
+    }
+}
+test "a set time whose answer was lost, then sent at once: the daemon's row goes first, or the person decides" {
+    provide { std.sys.Host } {
+        for (status, words) in [("queued", "Hi"), ("queued", "Other"), ("sent", "Hi"), ("uncertain", "Hi")] {
+            let r = real(0)?
+            r.armed(); r.silent = "scheduled.list"; r.cut = "scheduled.create"; r.done = true; r.on(.Send)
+            // It gives up looking, and says so.
+            r.silent = ""; r.off = true; for _ in 0..5 { r.hear(.Answer { tag: "later:${r.s.windows[0].no}:look", result: .Err(.Lost) }); r.pass("lookagain") }; r.off = false
+            assert r.queued() == 1 && r.s.windows.len() == 1 && r.s.windows[0].going == .No
+            r.post.rows[0].status = status.clone()
+            r.on(.Subject { text: words.clone() }); r.on(.Unarm); r.now_route(); r.on(.Send)
+            r.post.fire()
+            if status == "queued" { assert r.post.handed == 1 && r.post.rows[0].status == "cancelled" && r.s.windows.is_empty() }
+            else {
+                assert r.post.handed == 0 && r.s.windows[0].error == r.d.words.t("errors.E_SCHEDULED_NOT_EDITABLE")
+                r.on(.Send)
+                assert r.post.handed == 1
+            }
+        }
+    }
+}
+test "no row of an earlier click: it is looked for twice, then the mail goes" {
+    provide { std.sys.Host } {
+        let r = real(0)?
+        r.armed(); r.cut = "scheduled.create"; r.done = false; r.on(.Send); r.pass("lookagain")
+        assert r.s.windows.len() == 1 && r.s.windows[0].going == .No && r.queued() == 0
+        r.on(.Unarm); r.now_route(); r.on(.Send)
+        assert r.post.handed == 0
+        r.pass("lookagain")
+        assert r.post.handed == 1 && r.s.windows.is_empty()
+    }
+}
+test "sent, undone and sent again within a minute, and the daemon's clock sends it: it has left, and its draft goes" {
+    provide { std.sys.Host } {
+        let r = real(15)?
+        r.on(.Send)
+        let no = r.s.outbox.items[0].no
+        r.on(.Undo { no }); r.on(.Send)
+        assert r.post.rows.len() == 2 && r.post.rows[0].status == "cancelled" && r.post.rows[0].time == r.post.rows[1].time
+        r.post.fire(); r.pass(":due")
+        assert r.post.handed == 1 && r.vault.discarded && r.steps() == [.Sent]
+    }
+}
+test "words typed while the daemon is gone outlive a quit, and its file is empty once the daemon has them" {
+    provide { std.sys.Host } {
+        for before in [false, true] {
+            let r = rig()?
+            r.real = true
+            if before { r.written(); r.pass(":pause") }
+            r.off = true
+            if !before { r.written() }
+            r.on(.Type { line: .Bcc, text: "kim@example.com" }); r.on(.Subject { text: "Only here" }); r.pass(":pause")
+            assert r.file == ""
+            r.s.hear(.Quit, mut r.d); r.run()
+            assert std.text.contains(r.file, "Only here")
+            r.off = false
+            // Looked at later: still there after another quit.
+            r.restart(false)?; r.restart(true)?
+            assert r.s.windows.len() == 1 && r.s.windows[0].small
+            let no = r.s.windows[0].no
+            r.on(.Restore { no }); r.pass(":pause")
+            assert r.s.windows[0].subject == "Only here" && r.s.windows[0].bcc.starts_with("kim@example.com") && std.text.contains(r.kept, "Only here")
+            assert r.file == "[]"
+            r.restart(true)?
+            assert r.s.windows.len() == 1 && r.s.windows[0].left.is_null()
+        }
+    }
+}
+test "words of our file the daemon has something newer of, or that are thrown away, don't come back" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.real = true; r.off = true; r.written(); r.pass(":pause"); r.s.hear(.Quit, mut r.d); r.run(); r.off = false
+        r.restart(false)?
+        let no = r.s.windows[0].no
+        r.on(.CloseSmall { no }); r.dialog("compose:discard:$no", "discard")
+        assert r.file == "[]" && r.s.windows.is_empty()
+        r.restart(true)?
+        assert r.s.windows.is_empty()
+    }
+}
+test "the account of an open mail is removed: nothing is sent until another sender is picked" {
+    provide { std.sys.Host } {
+        let r = real(0)?
+        r.d.accounts = [frame.Account { id: "a2", email: "work@example.com", name: "" }]
+        r.hear(.Said(.AccountsChanged)); r.on(.Send)
+        assert r.post.handed == 0 && r.s.windows.len() == 1 && r.s.windows[0].error != "" && r.s.windows[0].going == .No
+        r.on(.From { account: "a2", address: "work@example.com" }); r.on(.Send)
+        assert r.post.handed == 1
+    }
+}
+test "what an older version noted of a send is still read" {
+    let n = Note { edited: "s1" }
+    let now = std.json.encode<Vec<Note>>([n])
+    let old = std.text.replace(std.text.replace(now, ",\"edited\":\"s1\"", ""), ",\"edited_of\":\"\"", "")
+    assert old.len() + 10 < now.len()
+    let back = std.json.decode<Vec<Note>>(old) ?? []
+    assert back.len() == 1 && back[0].edited == ""
+}

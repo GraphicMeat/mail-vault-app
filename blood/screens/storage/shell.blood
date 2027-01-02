@@ -1,0 +1,29 @@
+/// What only the app's own shell can do: reach folders outside the sandbox, which it has the person's leave for, and close
+/// and open the vault around a move. Blood's program has no such shell yet, so these wait in `State.shell` for one:
+/// each has its tag, its command and its params as today's app sends them, and its answer comes back as `Heard.Answer`.
+namespace storage
+
+@derive(Eq, Show)
+pub struct ShellAsk { pub tag: str, pub command: str, pub params: str }
+
+/// Asks the shell. Without one the daemon is asked where it can answer alone, and the rest isn't sent and says so at once.
+pub fn State.ask_shell(mut s: State, mut d: frame.Desk, tag: str, command: str, params: str) {
+    if s.shell_there { s.shell.push(ShellAsk { tag: tag.clone(), command: command.clone(), params: params.clone() }); return }
+    let p = parse(params)
+    // Each as the shell itself asks for it while the backup folder doesn't open.
+    match command {
+        // A Mac would start a folder that ends in `.app`, as MailVault's own does, so it is shown in the one around it.
+        "open_file" => { let path = text_of(p, "path"); if path.lower().ends_with(".app") { d.reveal(path) } else { d.open_file(.Storage, tag, path) } }
+        "abd_summarize" => d.call(.Storage, tag, client.Method.ABD_SUMMARIZE, with(at(p, "params"), "mirrorRoot", .Some(.Null)).encode())
+        "backup_status" => {
+            let away = if drive_of(d).is_null() { "not_configured" } else { "needs_reauth" }
+            d.call(.Storage, tag, client.Method.BACKUP_STATUS, obj([("accountId", js(text_of(p, "accountId"))), ("accountJson", js(text_of(p, "accountJson"))), ("externalStatus", js(away)), ("externalError", "null"), ("mirrorRoot", "null")]))
+        }
+        "cleanup_run_now" => d.call(.Storage, tag, client.Method.CLEANUP_RUN_NOW, "{}")
+        "records_call" => if client.Method.find(text_of(p, "method")) is .Some(method) { d.call(.Storage, tag, method, at(p, "params").encode()) }
+        "abd_attach" => s.answer(tag, .Ok("{\"attached\":false}"), mut d)
+        "abd_start" | "records_start" => s.answer(tag, .Err(.Refused { code: -1, message: "errors.E_ABD_NO_BACKUP_DRIVE" }), mut d)
+        _ => s.answer(tag, .Err(.Unavailable { why: .Closed }), mut d)
+    }
+}
+pub fn State.take_shell(mut s: State) -> Vec<ShellAsk> { std.mem.replace(mut s.shell, []) }

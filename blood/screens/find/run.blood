@@ -1,0 +1,170 @@
+/// One run of a search: its frames, and the rows they add up to (today's `searchStore.js` and `searchRows.js`).
+namespace find
+
+/// One row as a frame brought it. `json` is the daemon's row, decoded when the list is built.
+pub struct Hit {
+    pub key: frame.Key
+    /// Where it was found: 3 the vault, 2 the server's search, 1 the server.
+    pub rank: u8 = 1
+    pub message: str = ""
+    pub at: i64 = 0
+    /// The account whose index lane brought it, "" for every other frame.
+    pub from_index: str = ""
+    pub json: str
+}
+pub struct Pool { pub hits: Vec<Hit> = [] }
+
+/// A key as one string, for maps.
+pub fn key_text(k: frame.Key) -> str { "${k.account}|${k.mailbox}|${k.uid}" }
+
+fn hit_of(row: std.json.Value, from_index: str) -> Hit {
+    let account = at_key(row, "_accountId").as_str() ?? ""
+    let mailbox = at_key(row, "_mailbox").as_str() ?? ""
+    let uid = at_key(row, "uid").as_u64() ?? 0
+    let mid = at_key(row, "messageId").as_str() ?? ""
+    let date = at_key(row, "date").as_str() ?? (at_key(row, "internalDate").as_str() ?? "")
+    let at = moment_ns(date)
+    let rank: u8 = match at_key(row, "source").as_str() ?? "" { "local" | "local-only" => 3, "server-search" => 2, _ => 1 }
+    Hit { key: frame.Key { account, mailbox, uid }, rank, message: std.text.ascii_lower_str(std.text.trim(mid)), at, from_index: from_index.clone(), json: row.encode() }
+}
+
+/// Nanoseconds of an RFC 3339 moment, 0 for none.
+pub fn moment_ns(date: str) -> i64 {
+    let t = std.time.parse_rfc3339(date) catch { _ => return 0 }
+    t.ns
+}
+
+/// The index lane replaces what it brought for that account; everything else adds.
+pub fn Pool.add(mut p: Pool, rows: std.json.Value, replace: str) {
+    if replace != "" {
+        let kept: Vec<Hit> = []
+        for hit in move std.mem.replace(mut p.hits, []) { if hit.from_index != replace { kept.push(move hit) } }
+        p.hits = move kept
+    }
+    for i in 0..rows.len() { p.hits.push(hit_of(rows.at(i) ?? .Null, replace)) }
+}
+
+/// Which hits make the list, newest first: one per copy, then one per message of an account, the better source
+/// winning and a tie going to the open folder's copy.
+pub fn Pool.order(p: Pool, prefer: str) -> Vec<u64> {
+    let copies: std.Map<str, u64> = std.Map.new()
+    let first: Vec<u64> = []
+    for i in 0..p.hits.len() {
+        let key = key_text(p.hits[i].key)
+        let at = copies.get(key) ?? first.len()
+        if at == first.len() { copies.insert(move key, first.len()); first.push(i) } else if p.hits[i].rank > p.hits[first[at]].rank { first[at] = i }
+    }
+    let messages: std.Map<str, u64> = std.Map.new()
+    let out: Vec<u64> = []
+    for i in first {
+        if p.hits[i].message == "" { out.push(i); continue }
+        let key = "${p.hits[i].key.account}|${p.hits[i].message}"
+        let at = messages.get(key) ?? out.len()
+        if at == out.len() { messages.insert(move key, out.len()); out.push(i); continue }
+        let had = out[at]
+        let better = p.hits[i].rank > p.hits[had].rank
+        let tie = p.hits[i].rank == p.hits[had].rank && p.hits[i].key.mailbox == prefer && p.hits[had].key.mailbox != prefer
+        if better || tie { out[at] = i }
+    }
+    sort_newest(p, mut out)
+    out
+}
+/// A stable merge sort of indices by date, newest first.
+fn sort_newest(p: Pool, mut of: Vec<u64>) {
+    let n = of.len()
+    let width: u64 = 1
+    while width < n {
+        let out: Vec<u64> = []
+        let lo: u64 = 0
+        while lo < n {
+            let mid = if lo + width < n { lo + width } else { n }
+            let hi = if lo + width * 2 < n { lo + width * 2 } else { n }
+            let (a, b) = (lo, mid)
+            while a < mid || b < hi {
+                if b >= hi || (a < mid && p.hits[of[a]].at >= p.hits[of[b]].at) { out.push(of[a]); a += 1 } else { out.push(of[b]); b += 1 }
+            }
+            lo = hi
+        }
+        of = move out
+        width *= 2
+    }
+}
+
+/// The running search, or the last one.
+pub struct Run {
+    pub id: str = ""
+    pub seq: i64 = -1
+    /// A live run keeps the old rows until its first frame.
+    pub stale: bool = false
+    pub busy: bool = false
+    pub done: u64 = 0
+    pub total: u64 = 0
+    pub has_progress: bool = false
+    /// The index's coverage of the run, as it said it.
+    pub coverage: std.json.Value = .Null
+    pub fallback: str = ""
+    pub error: str = ""
+    pub close: std.json.Value = .Null
+    pub local_n: Option<u64> = .None
+    pub server_n: Option<u64> = .None
+    pub local_ms: Option<u64> = .None
+    pub server_ms: Option<u64> = .None
+}
+
+/// One frame of `mail-search-progress`. False when it is not this run's, or old.
+pub fn Run.take(mut r: Run, mut pool: Pool, frame_: std.json.Value) -> bool {
+    if (at_key(frame_, "searchId").as_str() ?? "") != r.id || r.id == "" { return false }
+    let Some(seq) = at_key(frame_, "sequence").as_f64() else { return false }
+    let sequence = seq.to_i64()
+    if sequence <= r.seq { return false }
+    let rows = at_key(frame_, "rows")
+    let replace = at_key(frame_, "replaceIndexAccountId").as_str() ?? ""
+    if replace != "" {
+        if (at_key(frame_, "lane").as_str() ?? "") != "local" || (at_key(frame_, "localMode").as_str() ?? "") != "index" { return false }
+        for i in 0..rows.len() { if (at_key(rows.at(i) ?? .Null, "_accountId").as_str() ?? "") != replace { return false } }
+    }
+    r.seq = sequence
+    if r.stale { pool.hits = []; r.stale = false }
+    let ended = match at_key(frame_, "terminal") { .Bool(b) => b, .Null => false, _ => true }
+    let local_n = count_of(frame_, "localSearched")
+    let server_n = count_of(frame_, "serverSearched")
+    let local_ms = count_of(frame_, "localMs")
+    let server_ms = count_of(frame_, "serverMs")
+    let stats = local_n is .Some(_) || server_n is .Some(_) || local_ms is .Some(_) || server_ms is .Some(_)
+    // The vault lane's stats frame carries no folder counts: it must not reset the server's.
+    if ended { r.has_progress = false } else if !(stats && rows.len() == 0) {
+        r.done = count_of(frame_, "completed") ?? 0
+        r.total = count_of(frame_, "total") ?? 0
+        r.has_progress = true
+    }
+    pool.add(rows, replace)
+    if !at_key(frame_, "coverage").is_null() { r.coverage = at_key(frame_, "coverage") }
+    if at_key(frame_, "fallbackReason").as_str() is .Some(f) { r.fallback = f.clone() }
+    if at_key(frame_, "errorKey").as_str() is .Some(e) { if e != "" { r.error = e.clone() } }
+    if !at_key(frame_, "closeMatch").is_null() { r.close = at_key(frame_, "closeMatch") }
+    if local_n is .Some(n) { r.local_n = .Some(n) }
+    if server_n is .Some(n) { r.server_n = .Some(n) }
+    if local_ms is .Some(n) { r.local_ms = .Some(n) }
+    if server_ms is .Some(n) { r.server_ms = .Some(n) }
+    r.busy = !ended
+    true
+}
+fn count_of(of: std.json.Value, key: str) -> Option<u64> { at_key(of, key).as_u64() }
+
+fn count_in(of: std.json.Value, key: str) -> u64 { count_of(of, key) ?? 0 }
+/// The index found more than it gives.
+pub fn Run.capped(r: Run) -> bool { count_in(r.coverage, "matched") > count_in(r.coverage, "shown") }
+/// The index hasn't read all mail yet, and how much of it in hundredths.
+pub fn Run.building(r: Run) -> bool { !r.coverage.is_null() && !(at_key(r.coverage, "complete").as_bool() ?? false) && count_in(r.coverage, "total") > 0 }
+pub fn Run.built(r: Run) -> u64 { 100 * count_in(r.coverage, "indexed") / std.num.max(count_in(r.coverage, "total"), 1) }
+
+/// The list's rows out of the hits in `order`; a hit the list can't read is left out.
+pub fn rows_of(pool: Pool, order: Vec<u64>) -> Vec<frame.Row> {
+    let out: Vec<frame.Row> = []
+    for i in order {
+        let mail: client.Mail = std.json.decode<client.Mail>(pool.hits[i].json) catch { _ => continue }
+        let k = pool.hits[i].key.clone()
+        out.push(frame.Row { key: move k, mail: move mail })
+    }
+    out
+}

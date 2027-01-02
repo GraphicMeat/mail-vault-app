@@ -1,0 +1,201 @@
+/// Appearance: colors, text, window, sidebar, mail list, reading, date and time. Every choice has its example.
+namespace settings
+
+const BLOOD: str = "settings.blood.title"
+const STORE_THEME: str = "mailvault-theme"
+/// How wide the controls of Appearance are on the widest page; the cards are measured by it.
+fn beside(d: frame.Desk) -> f32 {
+    let w = (content_wide(d) - 56.0).min(800.0)
+    if w < STACKS { w } else { w * 0.6 }
+}
+
+fn appearance_tabs(d: frame.Desk) -> Vec<Opt> {
+    opts(d, [("colors", "settings.appearance.section.colors"), ("text", "settings.appearance.section.text"), ("window", "settings.appearance.section.window"), ("sidebar", "settings.appearance.section.sidebar"), ("message-list", "settings.appearance.section.messageList"), ("reading", "settings.appearance.section.reading"), ("date-time", "settings.appearance.section.dateTime"), ("quick-actions", "quickActions.title")])
+}
+
+fn theme_item(d: frame.Desk, cards: bool) -> Item {
+    let of = opts(d, [("system", "settings.section.system"), ("light", "settings.colors.light"), ("dark", "settings.colors.dark")])
+    let chosen = read_text(d, "$STORE_THEME:themeMode", "system")
+    let id = "settings.appearance.theme"
+    let control: Control = if cards {
+        let all: Vec<Bit> = []
+        for (o, icon) in [(of[0].clone(), looks.ICON_SMARTPHONE), (of[1].clone(), looks.ICON_SUN), (of[2].clone(), looks.ICON_MOON)] {
+            let on = o.id == chosen
+            let dark = o.id == "dark" || (o.id == "system" && d.system_dark)
+            all.push(choice(d, id, o.id, o.label, on, (beside(d) - 10.0) / 2.0, [color_sample(d, if read_text(d, "$STORE_THEME:palette", "blue") == OWN { looks.PALETTES.len() } else { d.look.palette }, dark), card_label(d, icon, o.label, on, true)]))
+        }
+        .Drawn { of: [in_twos(all)] }
+    } else { .Segments { of, chosen } }
+    Item { id, label: t(d, id), control, set: "$STORE_THEME:themeMode" }
+}
+fn palettes(d: frame.Desk) -> Vec<Opt> {
+    let of: Vec<Opt> = []
+    for i in 0..looks.PALETTES.len() { let id = std.text.ascii_lower_str(looks.PALETTES[i]); of.push(opt(id, t(d, "settings.colors.$id"))) }
+    of.push(Opt { note: looks.hex(own_now(d, d.dark()).tokens()[8]), ..opt(OWN, t(d, "settings.colors.custom")) })
+    of
+}
+fn palette_item(d: frame.Desk, cards: bool) -> Item {
+    let chosen = read_text(d, "$STORE_THEME:palette", "blue")
+    let of = palettes(d)
+    let id = "settings.colors.palette"
+    // Without its editor it is listed only while it is the one in use.
+    if !cards && chosen != OWN { let _ = of.pop() catch { _ => opt("", "") } }
+    if !cards { return Item { id, label: t(d, id), control: .Swatches { of, chosen }, set: "$STORE_THEME:palette" } }
+    let all: Vec<Bit> = []
+    for i in 0..of.len() { let on = of[i].id == chosen; all.push(choice(d, id, of[i].id, of[i].label, on, (beside(d) - 10.0) / 2.0, [color_sample(d, i, d.dark()), card_label(d, "", of[i].label, on, false)])) }
+    Item { id, label: t(d, id), help: t(d, "settings.colors.${chosen}Description"), control: .Drawn { of: [in_twos(all)] }, set: "$STORE_THEME:palette" }
+}
+fn scale_item(d: frame.Desk) -> Item {
+    let of: Vec<Opt> = []
+    for (id, label) in [("0.9", "90%"), ("1", "100%"), ("1.1", "110%"), ("1.25", "125%"), ("1.5", "150%")] { of.push(opt(id, label)) }
+    let now = read_num(d, "textScale", 1.0)
+    let chosen: str = if now == 0.9 { "0.9" } else if now == 1.1 { "1.1" } else if now == 1.25 { "1.25" } else if now == 1.5 { "1.5" } else { "1" }
+    Item { id: "settings.text.size", label: t(d, "settings.text.size"), control: .Segments { of, chosen }, set: "textScale", numeric: true }
+}
+fn language_item(d: frame.Desk) -> Item {
+    let of: Vec<Opt> = []
+    for i in 0..words.LANGS.len() { let l = words.LANGS[i]; of.push(opt(l.code(), l.native_name())) }
+    Item { id: "settings.tab.language", label: t(d, "settings.tab.language"), control: .Select { of, chosen: read_text(d, "language", "en") }, set: "language" }
+}
+
+fn appearance_regular(d: frame.Desk) -> Page {
+    Page { cards: [card("regular", [theme_item(d, false), palette_item(d, false), scale_item(d), language_item(d)])] }
+}
+
+fn State.appearance_page(s: State, d: frame.Desk, section: str, version: str) -> Page {
+    let (title, items): (str, Vec<Item>) = match section {
+        "text" => ("settings.appearance.section.text", [Item { help: t(d, "settings.text.sizeHint"), ..scale_item(d) }, s.font_item(d)])
+        "window" => ("workspace.title", window_rows(d))
+        "sidebar" => ("workspace.title", [])
+        "message-list" => ("workspace.title", list_rows(d))
+        "reading" => ("settings.appearance.readingAndConversations", reading_rows(d))
+        "date-time" => ("settings.appearance.dateAndTime", date_rows(d))
+        _ => {
+            let own = read_text(d, "$STORE_THEME:palette", "blue") == OWN
+            let all: Vec<Item> = if own { [theme_item(d, true), palette_item(d, true), s.own_item(d), icon_item(d), email_theme_item(d)] } else { [theme_item(d, true), palette_item(d, true), icon_item(d), email_theme_item(d)] }
+            if d.inside { all.push(blood_item(d)) }
+            ("settings.colors.title", all)
+        }
+    }
+    let more = if section == "sidebar" { sidebar_rows(d, version) } else { [] }
+    Page { intro: t(d, "settings.preview.intro"), wide_controls: true, cards: [Card { bare: true, title: t(d, title), also: if section == "window" { "workspace.title" } else { title }, more, ..card(section, items) }] }
+}
+/// The way back to today's interface. On is all it can be: this is Blood.
+fn blood_item(d: frame.Desk) -> Item { Item { id: BLOOD, label: t(d, BLOOD), help: t(d, "settings.blood.hint"), control: .Switch { on: true } } }
+fn email_theme_item(d: frame.Desk) -> Item {
+    let item = select(d, "settings.appearance.emailViewerTheme", "emailViewerTheme", "system", opts(d, [("system", "settings.appearance.matchAppTheme"), ("light", "settings.appearance.alwaysLight"), ("dark", "settings.appearance.alwaysDark")]))
+    Item { help: t(d, "settings.colors.emailThemeHint"), more: sampled(d, email_theme_sample(d)), ..item }
+}
+
+/// One of a few, beside each other, with what the chosen one does and an example. `of`: value, name, hint.
+fn ways(d: frame.Desk, label: str, path: str, of: [(str, str, str)], move more: Vec<Bit>) -> Item {
+    let chosen = read_text(d, path, of[0].0)
+    let list: Vec<Opt> = []
+    let hints: Vec<str> = []
+    let help = t(d, of[0].2)
+    for (id, name, hint) in of {
+        list.push(opt(id, t(d, name))); hints.push(t(d, hint))
+        if id == chosen { help = t(d, hint) }
+    }
+    Item { id: label.clone(), label: t(d, label), help, hints, control: .Segments { of: list, chosen }, set: path.clone(), more: if more.len() > 0 { sampled(d, more) } else { [] } }
+}
+/// What takes no choice while mail is shown as chats.
+fn resting(d: frame.Desk, move item: Item) -> Item {
+    if read_text(d, "viewStyle", "list") == "chat" { Item { help: t(d, "workspace.emailViewOnly"), hints: [], control: .None, more: [], ..item } } else { item }
+}
+
+fn window_rows(d: frame.Desk) -> Vec<Item> {
+    let below = read_text(d, "layoutMode", "three-column") == "two-column"
+    let chat = read_text(d, "viewStyle", "list") == "chat"
+    let pane = ways(d, "workspace.readingPane", "layoutMode", [("three-column", "workspace.besideList", "workspace.besideListHint"), ("two-column", "workspace.belowList", "workspace.belowListHint")], pane_sample(d, below))
+    if pane.control is .Segments { of, chosen } {
+        let marked: Vec<Opt> = [Opt { icon: looks.ICON_COLUMNS.clone(), ..of[0].clone() }, Opt { icon: looks.ICON_ROWS.clone(), ..of[1].clone() }]
+        pane.control = .Segments { of: marked, chosen: chosen.clone() }
+    }
+    let rows: Vec<Item> = [
+        ways(d, "workspace.mailExperience", "viewStyle", [("list", "workspace.emailView", "workspace.emailViewHint"), ("chat", "workspace.chatView", "workspace.chatViewHint")], if chat { chat_sample(d) } else { pane_sample(d, below) })
+        resting(d, pane)
+        ways(d, "workspace.navigation", "sidebarStyle", [("list", "workspace.navigationList", "workspace.navigationListHint"), ("tagcloud", "workspace.navigationBubbles", "workspace.navigationBubblesHint")], navigation_sample(d, read_text(d, "sidebarStyle", "list") == "tagcloud"))
+    ]
+    // A Mac has its menu bar at the top of the screen: the choice is for the others, as today.
+    if !d.mac { rows.push(formed(toggle(d, "workspace.menuBar", "workspace.menuBarHint", "showMenuBar", true), .Beside)) }
+    rows
+}
+
+fn subhead(d: frame.Desk, key: str, first: bool) -> Bit {
+    col_of(Lay { pad: Around { top: if first { 0.0 } else { 20.0 }, bottom: 4.0 } }, [Bit.Spaced { text: t(d, key).upper(), size: 11.0, line: 16.5, rgb: d.c.muted, by: 0.05 }])
+}
+fn sidebar_rows(d: frame.Desk, version: str) -> Vec<Bit> {
+    [
+        subhead(d, "workspace.sidebarStructure", true), layout_choices(d, true), layout_choices(d, false), set(items_item(d, version))
+        set(ways(d, "workspace.viewFolders", "viewFolderMode", [("fold", "workspace.viewFoldersFold", "workspace.viewFoldersFoldHint"), ("inbox", "workspace.viewFoldersInbox", "workspace.viewFoldersInboxHint"), ("all", "workspace.viewFoldersAll", "workspace.viewFoldersAllHint")], view_folders_sample(d)))
+        subhead(d, "workspace.sidebarLook", false)
+        set(ways(d, "workspace.sidebarDensity", "sidebarDensity", [("comfortable", "workspace.sidebarDensityComfortable", "workspace.sidebarDensityComfortableHint"), ("compact", "workspace.sidebarDensityCompact", "workspace.sidebarDensityCompactHint")], density_sample(d)))
+        set(ways(d, "workspace.viewCounts", "viewCountMode", [("unread", "workspace.viewCountsUnread", "workspace.viewCountsUnreadHint"), ("total", "workspace.viewCountsTotal", "workspace.viewCountsTotalHint"), ("both", "workspace.viewCountsBoth", "workspace.viewCountsBothHint")], view_counts_sample(d)))
+        set(ways(d, "workspace.folderIcons", "folderIconStyle", [("colorful", "workspace.folderIconsColorful", "workspace.folderIconsColorfulHint"), ("theme", "workspace.folderIconsTheme", "workspace.folderIconsThemeHint")], folder_icons_sample(d)))
+        set(ways(d, "workspace.groupRows", "sidebarGroupStyle", [("tinted", "workspace.groupRowsTinted", "workspace.groupRowsTintedHint"), ("bubble", "workspace.groupRowsBubble", "workspace.groupRowsBubbleHint"), ("trailing", "workspace.groupRowsTrailing", "workspace.groupRowsTrailingHint")], group_sample(d)))
+        set(ways(d, "workspace.backupStatusLocation", "sidebarBackupStatusLocation", [("avatar", "workspace.backupStatusAvatar", "workspace.backupStatusAvatarHint"), ("row", "workspace.backupStatusRow", "workspace.backupStatusRowHint"), ("hidden", "workspace.backupStatusHidden", "workspace.backupStatusHiddenHint")], backup_sample(d)))
+    ]
+}
+/// A name of 13 and its switch at the end of the line.
+fn switch_line(d: frame.Desk, id: str, name: str, on: bool, path: str) -> Bit {
+    row_of(Lay { h: 24.0, gap: 12.0, align: .Center }, [one_of(name, 13.0, 19.5, looks.REGULAR, d.c.ink), set(Item { id: id.clone(), label: name.clone(), control: .Switch { on }, set: path.clone(), form: .Bare })])
+}
+fn segment_line(d: frame.Desk, label: str, path: str, of: [(str, str)]) -> Bit {
+    let list = opts(d, of)
+    set(Item { id: label.clone(), label: t(d, label), control: .Drawn { of: [set(Item { id: "$label.of", label: t(d, label), control: .Segments { of: list, chosen: read_text(d, path, of[0].0) }, set: path.clone(), form: .Bare })] }, form: .Bare })
+}
+fn items_item(d: frame.Desk, version: str) -> Item {
+    let rows: Vec<Bit> = []
+    for (key, label) in [("scheduled", "scheduled.sidebar.label"), ("insights", "insights.title"), ("views", "views.section"), ("notes", "notes.title"), ("contacts", "contacts.title")] { rows.push(switch_line(d, label, t(d, label), !hidden_item(d, key), "!sidebarHidden.$key")) }
+    rows.push(segment_line(d, "sidebar.customize.position", "sidebarShortcutsAt", [("top", "sidebar.customize.above"), ("bottom", "sidebar.customize.below")]))
+    rows.push(switch_line(d, "sidebar.allInboxes", t(d, "sidebar.allInboxes"), !hidden_item(d, "allInboxes"), "!sidebarHidden.allInboxes"))
+    rows.push(switch_line(d, "sidebar.customize.bottomBar", t(d, "sidebar.customize.bottomBar"), read_bool(d, "sidebarFooter", true), "sidebarFooter"))
+    rows.push(switch_line(d, "sidebar.customize.links", t(d, "sidebar.customize.links"), !hidden_item(d, "links"), "!sidebarHidden.links"))
+    rows.push(switch_line(d, "sidebar.mailvaultVersion", d.words.tv("sidebar.mailvaultVersion", [("version", .Text(version.clone()))]), !read_bool(d, "sidebarHidden.version", true), "!sidebarHidden.version"))
+    rows.push(switch_line(d, "sidebar.customize.progress", t(d, "sidebar.customize.progress"), !hidden_item(d, "progress"), "!sidebarHidden.progress"))
+    if !hidden_item(d, "progress") { rows.push(segment_line(d, "sidebar.customize.progressPosition", "sidebarProgressAt", [("bottom", "sidebar.customize.progressBottom"), ("top", "sidebar.customize.progressTop")])) }
+    Item { id: "workspace.sidebarItems", label: t(d, "workspace.sidebarItems"), help: t(d, "workspace.sidebarItemsHint"), control: .Drawn { of: [col_of(Lay { gap: 6.0 }, rows)] }, more: [items_sample(d)] }
+}
+
+fn list_rows(d: frame.Desk) -> Vec<Item> {
+    let lines = read_num(d, "listPreviewLines", 2.0).to_u64()
+    let (on, off) = (t(d, "listPreview.linesHint"), t(d, "listPreview.offHint"))
+    let preview = Item {
+        id: "listPreview.title", label: t(d, "listPreview.title"), help: if lines > 0 { on.clone() } else { off.clone() }, hints: [on, off]
+        control: .Segments { of: opts(d, [("0", "listPreview.off"), ("1", "listPreview.one"), ("2", "listPreview.two"), ("3", "listPreview.three")]), chosen: "$lines" }, set: "listPreviewLines", numeric: true
+        // The box keeps the height of the tallest rows, so the page stays where it is.
+        more: sampled(d, [col_of(Lay { min_h: 200.0 }, two_mails(d, lines))])
+    }
+    let marks: Vec<Bit> = []
+    for (key, label) in [("tint", "workspace.accountMarksTint"), ("bar", "workspace.accountMarksBar"), ("sidebar", "workspace.accountMarksSidebar")] { marks.push(switch_line(d, label, t(d, label), read_bool(d, "accountRowMarks.$key", false), "accountRowMarks.$key")) }
+    [
+        resting(d, ways(d, "workspace.listDensity", "listDensity", [("comfortable", "workspace.sidebarDensityComfortable", "workspace.listDensityComfortableHint"), ("compact", "workspace.sidebarDensityCompact", "workspace.listDensityCompactHint")], []))
+        resting(d, preview)
+        resting(d, ways(d, "workspace.messageRows", "emailListStyle", [("compact", "workspace.twoLineRows", "workspace.twoLineRowsHint"), ("default", "workspace.singleLineRows", "workspace.singleLineRowsHint")], two_mails(d, lines)))
+        resting(d, Item { id: "workspace.accountMarks", label: t(d, "workspace.accountMarks"), help: t(d, "workspace.accountMarksHint"), control: .Drawn { of: [col_of(Lay { gap: 6.0 }, marks)] }, more: sampled(d, marks_sample(d)) })
+    ]
+}
+
+fn reading_rows(d: frame.Desk) -> Vec<Item> {
+    [
+        Item { more: sampled(d, thread_sample(d)), ..explained(d, "settings.appearance.threadMode", "threadMode", "expandable", [("grouped", "settings.appearance.threadModeGrouped", "settings.appearance.threadModeGroupedHint"), ("expandable", "settings.appearance.threadModeExpandable", "settings.appearance.threadModeExpandableHint"), ("flat", "settings.appearance.threadModeFlat", "settings.appearance.threadModeFlatHint")]) }
+        Item { more: sampled(d, order_sample(d)), ..explained(d, "settings.appearance.threadSortOrder", "threadSortOrder", "oldest-first", [("oldest-first", "settings.appearance.oldestFirst", "settings.appearance.conversationFlowsTopBottom"), ("newest-first", "settings.appearance.newestFirst", "settings.appearance.latestReplyTop")]) }
+        Item { more: sampled(d, signature_sample(d)), ..explained(d, "settings.appearance.signatureDisplay", "signatureDisplay", "smart", [("smart", "settings.appearance.smart", "settings.appearance.showOncePerSenderCollapse"), ("always-show", "settings.appearance.alwaysShow", "settings.appearance.neverCollapseSignatures"), ("always-hide", "settings.appearance.alwaysHide", "settings.appearance.collapseAllSignatures"), ("collapsed", "settings.appearance.collapsed", "settings.appearance.collapsedToggleExpand")]) }
+        Item { more: sampled(d, highlight_sample(d)), ..explained(d, "settings.appearance.rowHighlight", "emailRowHighlight", "hover", [("hover", "settings.appearance.rowHighlightHover", "settings.appearance.rowHighlightHoverHint"), ("selection", "settings.appearance.rowHighlightSelection", "settings.appearance.rowHighlightSelectionHint")]) }
+        Item { more: sampled(d, action_sample(d)), ..select(d, "settings.appearance.actionButtonStyle", "actionButtonDisplay", "icon-label", opts(d, [("icon-only", "settings.appearance.iconsOnly"), ("icon-label", "settings.appearance.iconsLabels"), ("text-only", "settings.appearance.labelsOnly")])) }
+    ]
+}
+
+fn date_rows(d: frame.Desk) -> Vec<Item> {
+    let auto = d.words.tv("settings.appearance.systemDefault", [("lang", .Text(d.words.tag()))])
+    let of: Vec<Opt> = [opt("auto", auto)]
+    for (id, key) in [("MM/dd/yyyy", "settings.appearance.mmDdYyyyUs"), ("dd/MM/yyyy", "settings.appearance.ddMmYyyyEurope"), ("yyyy-MM-dd", "settings.appearance.yyyyMmDdIso"), ("dd MMM yyyy", "settings.appearance.ddMmmYyyyExample"), ("custom", "settings.appearance.custom")] { of.push(opt(id, t(d, key))) }
+    let shown = sampled(d, date_sample(d, sample_date(d)))
+    let items: Vec<Item> = [Item { more: shown.clone(), ..select(d, "settings.appearance.dateFormat", "dateFormat", "auto", of) }]
+    if read_text(d, "dateFormat", "auto") == "custom" {
+        items.push(Item { id: "settings.appearance.custom", label: t(d, "settings.appearance.custom"), help: t(d, "settings.appearance.usesDateFnsTokens"), control: .Text { value: read_text(d, "customDateFormat", ""), hint: t(d, "settings.appearance.eGDdMmYyyy") }, set: "customDateFormat", more: shown })
+    }
+    items.push(Item { more: sampled(d, date_sample(d, sample_time(d, SAMPLE_DAY))), ..select(d, "settings.appearance.timeFormat", "timeFormat", "auto", [opt("auto", auto), opt("12h", t(d, "settings.appearance.twelveHour")), opt("24h", t(d, "settings.appearance.twentyFourHour"))]) })
+    items
+}

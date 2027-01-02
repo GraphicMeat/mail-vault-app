@@ -52,6 +52,8 @@ const ALLOWLIST = new Set([
   'onboarding.ctaPlans',
   // the Custom palette editor's tools, found through the palette row ('settings.colors.palette')
   'settings.colors.startFrom', 'settings.colors.pasteTitle',
+  // there only on a Mac that can run the Blood interface
+  'settings.blood.title',
   // there only once an issuer is trusted, found through 'smime.title'
   'smime.stopTrusting',
   // the account list's column resize handle, not a setting

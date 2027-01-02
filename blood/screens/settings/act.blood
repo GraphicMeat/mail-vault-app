@@ -1,0 +1,133 @@
+/// What a change and a press do. Every value goes to today's setting under today's key.
+namespace settings
+
+/// A control of the open page was set to `value`.
+fn State.change(mut s: State, id: str, value: str, mut d: frame.Desk) {
+    if s.page == "accounts" {
+        if s.account_change(id, value, mut d) { return }
+    }
+    if s.net_change(id, value, mut d) || s.fields_change(id, value, mut d) || s.help_change(id, value) || s.fonts_change(id, value) || s.own_change(id, value, mut d) || s.computer_change(id, value, mut d) || s.quick_change(id, value, mut d) || s.notify_change(id, value, mut d) || s.keys_change(id, value, mut d) { return }
+    match id {
+        _ => {
+            if s.page_item(id, d) is .Some(item) { apply(mut d, item, value) }
+        }
+    }
+}
+
+/// Writes `value` to the setting of `item`, with what today's setter writes beside it.
+pub fn apply(mut d: frame.Desk, item: Item, value: str) {
+    let path: str = item.set.clone()
+    if path == "" { return }
+    let on = value == "true"
+    if path.starts_with("!") { write(mut d, path[1..], jbool(!on)); return }
+    let v: std.json.Value = if item.numeric {
+        jnum(std.num.parse_f64(value) ?? 0.0)
+    } else if value == "true" || value == "false" {
+        jbool(on)
+    } else {
+        jtext(value)
+    }
+    write(mut d, path, v)
+    match path {
+        "logVerbosity" => d.call(.Settings, "verbosity", client.Method.LOGS_SET_VERBOSITY, "{\"verbosity\":${std.json.encode(value)}}")
+        "sendDelay" => {
+            let n = std.num.parse_f64(value) ?? 0.0
+            write(mut d, "undoSendEnabled", jbool(n > 0.0))
+            write(mut d, "undoSendDelay", jnum(n))
+        }
+        // Turned on again, the tips start over where they ended.
+        "tipMessages" => if on { write(mut d, "tipsDone", jbool(false)) }
+        // Folders under the account need the account list.
+        "sidebarAccounts" => {
+            let folders = read_text(d, "sidebarFolders", "shared")
+            if value == "switcher" && (folders == "nested" || folders == "tree") { write(mut d, "sidebarFolders", jtext("separate")) }
+        }
+        _ => {}
+    }
+}
+
+const LINKS: [(str, str); 7] = [
+    ("link.website", "https://mailvaultapp.com/")
+    ("link.blog", "https://mailvaultapp.com/blog.html")
+    ("link.privacy", "https://mailvaultapp.com/privacy.html")
+    ("link.apps", "https://graphicmeat.com")
+    ("link.faq", "https://mailvaultapp.com/faq.html")
+    ("link.ugly", "https://github.com/OneClickLab/ugly-email-trackers")
+    ("link.mtb", "https://github.com/apparition47/MailTrackerBlocker")
+]
+
+/// A button of the open page.
+fn State.press(mut s: State, id: str, mut d: frame.Desk) {
+    if s.page == "accounts" {
+        if s.account_press(id, mut d) { return }
+    }
+    if s.shot_press(id) || s.net_press(id, mut d) || s.fields_press(id, mut d) || s.diag_press(id, mut d) || s.help_press(id, mut d) || s.fonts_press(id, mut d) || s.own_press(id, mut d) || s.computer_press(id, mut d) || s.quick_press(id, mut d) || s.notify_press(id, mut d) || s.keys_press(id, mut d) { return }
+    // A drawn choice: "=", the row, "=", what it is set to.
+    if id.starts_with("=") {
+        let rest: str = id[1..].clone()
+        let parts = std.text.split(rest, "=")
+        if parts.len() == 2 { s.change(parts[0].clone(), parts[1].clone(), mut d) }
+        return
+    }
+    for i in 0..LINKS.len() { if LINKS[i].0 == id { d.orders.push(.Link { url: LINKS[i].1.clone() }); return } }
+    if s.shortcut_press(id, mut d) { return }
+    match id {
+        "compose.reset" => write(mut d, "composeContextSplit", .Null)
+        "clearSearch" => write(mut d, "searchHistory", json("[]"))
+        "clearFilters" => write(mut d, "filterUsageHistory", json("[]"))
+        "upgrade" => d.say(.Premium { feature: "tracker-blocking" })
+        "premium" => d.say(.Premium { feature: "" })
+        "report" => { s.close(mut d); d.say(.BugReport) }
+        "discord" => d.orders.push(.Link { url: "https://discord.gg/3GB62ethD8" })
+        "tour" => { write(mut d, "onboardingComplete", jbool(false)); s.close(mut d) }
+        // The QR codes, the transfer file and the camera are not ported.
+        _ => {}
+    }
+}
+
+/// An ordered list was pulled at. It is written when it is let go, at once as it will stand.
+fn State.drag(mut s: State, list: str, from: u64, by: i64, done: bool, mut d: frame.Desk) {
+    if list == "langs" {
+        let n = words.LANGS.len().to_i64()
+        write(mut d, "language", jtext(words.LANGS[((from.to_i64() + by + n) % n).to_u64()].code()))
+        return
+    }
+    if list.starts_with("groups.member:") || list == "account.groups" {
+        let to = (from.to_i64() + by).to_u64()
+        s.pulled = if done { .None } else { .Some(Pulled { list: list.clone(), from, to }) }
+        if !done || to == from { return }
+        if list == "account.groups" { place_group(from, to, mut d) } else { let all = groups_shown(d); set_group(mut d, list[14..], if to < all.len() { all[to].name } else { "" }) }
+        return
+    }
+    let n = s.order_of(list, d)
+    let to = landing(n, from, by)
+    if !done { s.pulled = .Some(Pulled { list: list.clone(), from, to }); return }
+    s.pulled = .None
+    if to != from && from < n { s.reorder(list, from, to, mut d) }
+}
+/// How many things an ordered list has.
+fn State.order_of(s: State, list: str, d: frame.Desk) -> u64 {
+    match list {
+        "quick" => { let q = quick_read(d); q.shown(s.quick_key(d, q), s.quick.surface).entries.len() }
+        _ => if section_ids(list, d) is .Some(ids) { ids.len() } else { 0 }
+    }
+}
+fn State.reorder(mut s: State, list: str, from: u64, to: u64, mut d: frame.Desk) {
+    match list {
+        "quick" => s.quick_edit(mut d) { mut one => one.entries = moved(one.entries, from, to) }
+        _ => {
+            let .Some(ids) = section_ids(list, d) else { return }
+            let all = account_sections(d)
+            for i in 0..all.len() { if "accounts:${all[i].name}" == list { all[i].ids = moved(ids, from, to) } }
+            d.set(.Settings, "accountOrder", names_json(flat(all)))
+        }
+    }
+}
+/// The accounts of one group, in order.
+fn section_ids(list: str, d: frame.Desk) -> Option<Vec<str>> { for one in account_sections(d) { if "accounts:${one.name}" == list { return .Some(one.ids.clone()) } }; .None }
+/// A whole group of accounts takes the place of another; the ones in none stay first.
+fn place_group(from: u64, to: u64, mut d: frame.Desk) {
+    let all = account_sections(d)
+    if from >= all.len() || to >= all.len() || all[to].name == "" || all[from].name == "" { return }
+    d.set(.Settings, "accountOrder", names_json(flat(moved(all, from, to))))
+}

@@ -1,0 +1,284 @@
+/// Draws a `Page`.
+namespace settings
+
+const FORM_MOST: f32 = 920.0
+
+/// Rows below this width put their control under their text, as in the app.
+const STACKS: f32 = 620.0
+
+/// The cards of a page, in a column `w` wide.
+fn page_body<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, p: Page, w: f32, send: |move Msg| -> M) {
+    if p.intro != "" { muted(mut v, k.c, "intro", p.intro, 13.0, lined(k.mac, 20.8)) }
+    for i in 0..p.cards.len() {
+        if p.cards[i].above + p.cards[i].below > 0.0 {
+            let pad = v.style(ui.Style { pad: ui.Insets { top: p.cards[i].above, bottom: p.cards[i].below, left: 0.0, right: 0.0 } })
+            v.col_at("apart", i, ui.Box { w: looks.pt(w), style: pad }) { mut v => card_view(mut v, k, p.cards[i], w, send) }
+        } else { card_view(mut v, k, p.cards[i], w, send) }
+    }
+}
+
+fn card_view<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, card: Card, w: f32, send: |move Msg| -> M) {
+    let c = k.c
+    if card.bare {
+        v.col(card.key, ui.Box { w: looks.pt(w) }) { mut v =>
+            if card.title != "" { spaced_line(mut v, "title", card.title, c.ink, 18.0, 27.0, -0.01, .Fill); v.describe_heading(); space(mut v, "under", 8.0) }
+            if card.intro != "" { muted(mut v, c, "about", card.intro, 14.0, 20.0) }
+            let inside = Look { ground: c.bg, c, landed: k.landed.clone(), menu: k.menu.clone(), wide: k.wide, dark: k.dark, mac: k.mac, tips: k.tips.clone() }
+            for item in card.items { row(mut v, inside, item, w, send) }
+            draw_bits(mut v, inside, card.more, w, send)
+        }
+        return
+    }
+    let found = k.landed != "" && card.also == k.landed
+    let edge = if found { c.accent } else if card.danger { looks.mix(c.surface, c.danger, 20) } else { card.edge ?? c.line }
+    let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(card.ground ?? c.surface), border_w: 1.0, border: looks.paint(edge), pad: ui.Insets.all(21.0) })
+    v.col(if found { "land" } else { card.key.clone() }, ui.Box { w: looks.pt(w), style }) { mut v =>
+        if card.small {
+            // The bold face has the closer letters of a name in the mail list; these stand as the font has them.
+            spaced_line(mut v, "label", card.title, c.ink, 14.0, 21.0, 0.0155, looks.pt(w - 42.0), looks.BOLD)
+            v.describe_heading()
+            if card.intro != "" { space(mut v, "under", 4.0); v.col("about.in", ui.Box { w: looks.pt((w - 42.0).min(576.0)) }) { mut v => muted(mut v, c, "about", card.intro, 12.0, 18.0) } }
+            space(mut v, "more", 18.0)
+        } else if card.title != "" {
+            v.row("heading", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                if card.icon != "" { looks.icon(mut v, "icon", card.icon, 18.0, if card.danger { c.danger } else { c.accent }) }
+                controls.text_line(mut v, "label", card.title, if card.danger { c.danger } else { c.ink }, 18.0, lined(k.mac, card.line), looks.SEMIBOLD)
+                v.describe_heading()
+            }
+            space(mut v, "under", card.after)
+        }
+        if card.intro != "" && !card.small {
+            if card.small_intro { muted(mut v, c, "about", card.intro, 12.0, 16.0) } else { muted(mut v, c, "about", card.intro, 14.0, 20.0) }
+            if card.items.len() + card.more.len() > 0 { space(mut v, "more", card.after_intro) }
+        }
+        v.col("rows", ui.Box { w: .Fill, gap: card.gap }) { mut v => for item in card.items { row(mut v, k, item, w - 42.0, send) } }
+        draw_bits(mut v, k, card.more, w - 42.0, send)
+    }
+}
+
+fn space<M>(mut v: ui.View<M>, key: str, n: f32) { v.rect(key, ui.Box { w: looks.pt(1.0), h: looks.pt(n) }) }
+fn muted<M>(mut v: ui.View<M>, c: looks.Colors, key: str, text: str, size: f32, line: f32) {
+    controls.text_block(mut v, key, text, c.muted, size, line, looks.REGULAR)
+}
+
+/// One row, `w` wide. The one search landed on stands in a ring, and is keyed "land".
+fn row<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, item: Item, w: f32, send: |move Msg| -> M) {
+    if item.head != "" {
+        let pad = v.style(ui.Style { pad: ui.Insets { top: 8.0, bottom: 0.0, left: 0.0, right: 0.0 } })
+        v.col("${item.id}.head", ui.Box { style: pad }) { mut v =>
+            controls.text_line(mut v, "head", item.head, k.c.muted, 12.0, 18.0, looks.SEMIBOLD)
+        }
+    }
+    if k.landed != "" && item.id == k.landed {
+        let ring = v.style(ui.Style { radius: looks.CORNER, border_w: 2.0, border: looks.paint(k.c.accent), bg: looks.paint(k.c.tint) })
+        v.stack("land", ui.Box { w: looks.pt(w) }) { mut v =>
+            v.rect("ring", ui.Box { w: .Fill, h: .Fill, style: ring })
+            row_in(mut v, k, item, w, send)
+        }
+        return
+    }
+    row_in(mut v, k, item, w, send)
+}
+
+/// A row's words. Each form has its own size of type, as today's pages have.
+fn told<M>(mut v: ui.View<M>, mac: bool, c: looks.Colors, item: Item, w: ui.Sizing, form: Form, wide: f32 = 0.0) {
+    let (size, high, gap, small, line): (f32, f32, f32, f32, f32) = match form {
+        .Beside => (14.0, 20.0, if item.control is .Select { .. } { 5.0 } else { 4.0 }, 12.0, lined(mac, 19.5))
+        .Big | .BigStacked => (16.0, 24.0, if form is .Big { 0.0 } else { 4.0 }, 14.0, 20.0)
+        _ => (14.0, 20.0, 2.0, 12.0, 16.0)
+    }
+    v.col("copy", ui.Box { w, gap }) { mut v =>
+        if item.label != "" {
+            // Beside a list to choose from the name stands lower.
+            let low = v.style(ui.Style { pad: ui.Insets { top: if gap == 5.0 { 3.0 } else { 0.0 }, right: 0.0, bottom: 0.0, left: 0.0 } })
+            v.col("name", ui.Box { w, style: low }) { mut v => controls.text_block(mut v, "label", item.label, c.ink, size, high, looks.MEDIUM) }
+        }
+        if item.hints.len() > 0 && wide > 0.0 {
+            let most = lines_of(mut v, item.help, small, wide)
+            for h in item.hints { most = std.num.max(most, lines_of(mut v, h, small, wide)) }
+            v.col("help.all", ui.Box { w, min_h: line * most.to_f32() }) { mut v => if item.help != "" { muted(mut v, c, "help", item.help, small, line) } }
+        } else if item.help != "" { muted(mut v, c, "help", item.help, small, line) }
+        if item.more_help != "" { muted(mut v, c, "help2", item.more_help, small, line) }
+    }
+}
+
+/// How many lines `text` takes in `w`.
+fn lines_of<M>(mut v: ui.View<M>, text: str, size: f32, w: f32) -> u64 {
+    let font = font_of(looks.REGULAR, size)
+    let (n, left): (u64, f32) = (1, w)
+    let blank = v.measure_text(" ", font)
+    for word in std.text.split(text, " ") {
+        let need = v.measure_text(word, font)
+        if left < w && need + blank > left { n += 1; left = w - need } else { left -= need + if left < w { blank } else { 0.0 } }
+    }
+    n
+}
+
+fn row_in<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, item: Item, w: f32, send: |move Msg| -> M) {
+    let c = k.c
+    match item.form {
+        .Bare => control(mut v, k, item, w, send)
+        .Line => v.col(item.id, ui.Box { w: looks.pt(w) }) { mut v =>
+            told(mut v, k.mac, c, item, .Fill, .Line)
+            after(mut v, k, item, w, 4.0, send)
+        }
+        .Stacked | .BigStacked => v.col(item.id, ui.Box { w: looks.pt(w) }) { mut v =>
+            if item.label != "" || item.help != "" {
+                told(mut v, k.mac, c, item, .Fill, item.form)
+                if !(item.control is .None) { space(mut v, "under", if item.form is .BigStacked { 12.0 } else { 8.0 }) }
+            }
+            control(mut v, k, item, w, send)
+            after(mut v, k, item, w, 4.0, send)
+        }
+        .Scale => v.col(item.id, ui.Box { w: looks.pt(w) }) { mut v =>
+            if item.control is .Slider { shown, marks, .. } {
+                v.row("top", ui.Box { w: looks.pt(w), gap: 16.0 }) { mut v =>
+                    controls.text_line(mut v, "label", item.label, c.ink, 14.0, 20.0, looks.MEDIUM, .Fill)
+                    controls.text_line(mut v, "shown", shown, c.accent, 14.0, 20.0, looks.MEDIUM)
+                }
+                space(mut v, "under", 8.0)
+                control(mut v, k, item, w, send)
+                space(mut v, "low", 4.0)
+                let pad = v.style(ui.Style { pad: insets(sides(0.0, 4.0), 0.0) })
+                v.row("marks", ui.Box { w: looks.pt(w), justify: .SpaceBetween, style: pad }) { mut v => for i in 0..marks.len() { controls.text_line(mut v, "m$i", marks[i], c.muted, 12.0, 16.0, looks.REGULAR) } }
+            }
+        }
+        .Plain => v.row(item.id, ui.Box { w: looks.pt(w), gap: 16.0, align: .Center }) { mut v =>
+            let side = control_width(mut v, item)
+            v.col("copy", ui.Box { w: looks.pt(w - 16.0 - side) }) { mut v => controls.text_block(mut v, "label", item.label, c.ink, 14.0, 20.0, looks.REGULAR) }
+            control(mut v, k, item, side, send)
+        }
+        .Flex | .Big => {
+            let pad = v.style(ui.Style { pad: insets(if item.form is .Big { sides(8.0, 0.0) } else { same(0.0) }, 0.0) })
+            v.row(item.id, ui.Box { w: looks.pt(w), gap: 16.0, align: .Center, style: pad }) { mut v =>
+                let side = control_width(mut v, item)
+                told(mut v, k.mac, c, item, looks.pt(w - 16.0 - side), item.form)
+                v.col("control", ui.Box { w: looks.pt(side) }) { mut v => control(mut v, k, item, side, send) }
+            }
+            after(mut v, k, item, w, 4.0, send)
+        }
+        .Beside => {
+            let pad = v.style(ui.Style { pad: insets(sides(12.0, 0.0), 0.0) })
+            if w <= STACKS {
+                v.col(item.id, ui.Box { w: looks.pt(w), gap: 8.0, style: pad }) { mut v =>
+                    told(mut v, k.mac, c, item, .Fill, .Beside)
+                    control(mut v, k, item, w, send)
+                    after(mut v, k, item, w, 4.0, send)
+                }
+                return
+            }
+            let side = if k.wide { (w * 0.6).max(280.0) } else { (w * 0.46).max(220.0) }
+            v.row(item.id, ui.Box { w: looks.pt(w), gap: 24.0, align: if k.wide { .Start } else { .Center }, style: pad }) { mut v =>
+                let low = v.style(ui.Style { pad: ui.Insets { top: if k.wide { 8.0 } else { 0.0 }, bottom: 0.0, left: 0.0, right: 0.0 } })
+                v.col("words", ui.Box { w: looks.pt(w - 24.0 - side), style: low }) { mut v => told(mut v, k.mac, c, item, .Fill, .Beside, w - 24.0 - side) }
+                v.col("control", ui.Box { w: looks.pt(side), min_h: if !k.wide && item.control is .Switch { .. } { 26.0 } else { 0.0 }, justify: .End }) { mut v =>
+                    control(mut v, k, item, side, send)
+                    after(mut v, k, item, side, 10.0, send)
+                }
+            }
+        }
+    }
+}
+
+fn after<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, item: Item, w: f32, high: f32, send: |move Msg| -> M) {
+    if item.note != "" { space(mut v, "over.note", 4.0); muted(mut v, k.c, "note", item.note, 12.0, 16.0) }
+    if item.warn != "" { space(mut v, "over.warn", 4.0); controls.text_block(mut v, "warn", item.warn, k.c.warning, 12.0, 16.0, looks.REGULAR) }
+    if item.more.len() > 0 { space(mut v, "over.more", high); v.col("more.in", ui.Box { w: looks.pt(w) }) { mut v => draw_bits(mut v, k, item.more, w, send) } }
+}
+
+fn control_width<M>(mut v: ui.View<M>, item: Item) -> f32 {
+    match item.control {
+        .Switch { .. } => 44.0
+        .Buttons { of } => {
+            let sum = 8.0 * (of.len().to_f32() - 1.0)
+            for i in 0..of.len() { sum += button_width(mut v, of[i]) }
+            sum
+        }
+        .Select { of, chosen } => v.measure_text(label_of(of, chosen), font_of(looks.REGULAR, 13.0)) + 43.0
+        _ => 200.0
+    }
+}
+
+/// The chosen of a few, as wide as `w`: what is over is shared out evenly.
+fn segments<M: std.Clone + std.Storable>(mut v: ui.View<M>, c: looks.Colors, name: str, of: Vec<Opt>, chosen: str, w: f32, pick: |str| -> M) {
+    let own: Vec<f32> = []
+    let sum = 6.0 + 2.0 * (of.len().to_f32() - 1.0)
+    for i in 0..of.len() {
+        let n = v.measure_text(of[i].label, font_of(looks.MEDIUM, 13.0)) + 18.0 + if of[i].icon != "" { 21.0 } else { 0.0 }
+        own.push(n)
+        sum += n
+    }
+    let more = ((w - sum) / of.len().to_f32().max(1.0)).max(0.0)
+    let frame = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(3.0) })
+    v.row("segments", ui.Box { w: looks.pt(w), h: looks.pt(34.0), gap: 2.0, style: frame }) { mut v =>
+        v.describe_label(name)
+        for i in 0..of.len() {
+            let on = of[i].id == chosen
+            let face = v.style(ui.Style { radius: looks.CORNER_MENU_ITEM, bg: looks.paint(if on { c.fill } else { c.bg }), hover_bg: looks.paint(if on { c.fill } else { c.hover }), border_w: if on { 1.0 } else { 0.0 }, border: looks.paint(if on { looks.mix(c.fill, 0xffffff, 30) } else { c.bg }) })
+            v.row_at("item", i, ui.Box { w: looks.pt(own[i] + more), h: looks.pt(28.0), gap: 5.0, align: .Center, justify: .Center, style: face }) { mut v =>
+                let ink = if on { 0xffffffu32 } else { c.muted }
+                if of[i].icon != "" { looks.icon(mut v, "icon", of[i].icon, 16.0, ink) }
+                controls.text_line(mut v, "label", of[i].label, ink, 13.0, 17.55, looks.MEDIUM)
+            }
+            v.describe_label(of[i].label)
+            v.describe_radio(on)
+            v.on_click(pick(of[i].id))
+        }
+    }
+}
+
+fn choices(of: Vec<Opt>) -> Vec<controls.Choice> { of.map { o => controls.Choice { label: o.label.clone() } } }
+fn place(of: Vec<Opt>, chosen: str) -> u64 { of.find_index { o => o.id == chosen } ?? 0 }
+fn label_of(of: Vec<Opt>, chosen: str) -> str { if (of.find_index { o => o.id == chosen }) is .Some(i) { of[i].label.clone() } else { chosen.clone() } }
+
+fn control<M: std.Clone + std.Storable>(mut v: ui.View<M>, k: Look, item: Item, w: f32, send: |move Msg| -> M) {
+    let c = k.c
+    let id = item.id
+    let name = if item.label == "" { item.id.clone() } else { item.label.clone() }
+    match item.control {
+        .None => {}
+        .Switch { on } => controls.switch(mut v, c, "switch", name, on, send(.Change { id: id.clone(), value: if on { "false" } else { "true" } }), controls.State { ground: .Some(k.ground), disabled: item.off })
+        .Select { of, chosen } => {
+            let node = controls.press_of(v.scope_id().child("select.in").child("select"))
+            let face: controls.Face = match item.form { .Stacked | .BigStacked => .Setting, .Bare => .Form, _ => .Small }
+            let high: ui.Sizing = if k.mac && face is .Small { looks.pt(35.0) } else { .Hug }
+            v.col("select.in", ui.Box { w: if face is .Small { .Hug } else { .Fill }, h: high }) { mut v =>
+                controls.select_face(mut v, c, "select", name, label_of(of, chosen), face, send(.Open { id: id.clone(), node }), controls.State { on: k.menu == id, w, disabled: item.off })
+            }
+        }
+        .Segments { of, chosen } => segments(mut v, c, name, of, chosen, w, |one| send(.Change { id: id.clone(), value: one.clone() }))
+        .Drawn { of } => draw_bits(mut v, k, of, w, send)
+        .Swatches { of, chosen } => {
+            v.row("swatches", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                for i in 0..of.len() {
+                    let on = of[i].id == chosen
+                    let ring = if on { v.style(ui.Style { corners: .Circle, border_w: 2.0, border: looks.paint(c.ring), pad: ui.Insets.all(4.0) }) } else { v.style(ui.Style { pad: ui.Insets.all(4.0) }) }
+                    v.row_at("dot", i, ui.Box { w: looks.pt(26.0), h: looks.pt(26.0), style: ring }) { mut v =>
+                        let dot = v.style(ui.Style { corners: .Circle, bg: looks.paint(looks.read_hex(of[i].note) ?? looks.colors(i, k.dark).ring) })
+                        v.rect("color", ui.Box { w: .Fill, h: .Fill, style: dot })
+                    }
+                    v.describe_label(of[i].label)
+                    v.describe_radio(on)
+                    v.on_click(send(.Change { id: id.clone(), value: of[i].id.clone() }))
+                }
+            }
+        }
+        .Slider { value, least, most, step, .. } => {
+            controls.slider(mut v, c, "bar", name, value.to_f32(), ui.kit.SliderSpec { min: least.to_f32(), max: most.to_f32(), step: step.to_f32() }, w) { x => send(.Change { id: id.clone(), value: "${x.round().to_i64()}" }) }
+        }
+        .Text { value, hint } => controls.field(mut v, c, "field", name, hint, value, .Setting, { move t => send(.Change { id: id.clone(), value: t }) }, controls.State { w })
+        .Buttons { of } => {
+            v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+                for b in of {
+                    controls.button(mut v, c, b.id, b.label, controls.Button { kind: b.kind, size: b.size, icon: b.icon.clone(), disabled: b.disabled, busy: b.busy, ground: .Some(k.ground) }, send(.Press { id: b.id.clone() }))
+                }
+            }
+        }
+        .Locked { label } => {
+            v.row("locked", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_LOCK, 13.0, c.muted)
+                controls.text_line(mut v, "label", label, c.muted, 12.0, 18.0, looks.MEDIUM)
+            }
+        }
+    }
+}

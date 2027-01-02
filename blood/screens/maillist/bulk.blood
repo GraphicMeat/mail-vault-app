@@ -1,0 +1,105 @@
+/// The steps for a lot of mail at once, their page in the sheet, and the bubble it leaves: `BulkOperationsModal.jsx`, `BulkSelectionBubble.jsx`.
+namespace maillist
+
+/// The page is about the whole folder, not about the part of it that was read so far.
+fn State.whole(mut s: State, mut d: frame.Desk) { s.batch = true; d.shut("list:bulk"); let _ = s.load.all() }
+/// Closing the page keeps what is ticked; the bubble brings it back.
+fn State.minimise(mut s: State, mut d: frame.Desk) {
+    if !s.batch || !(s.draft.page == "bulk" || s.draft.page == "date") { return }
+    if s.ticked.is_empty() { s.batch = false; return }
+    d.toast(layers.Toast { key: "list:bulk", kind: .Own, text: s.picked_words(d), rank: 1, way: .Some(motions.SELECTION) })
+}
+fn draw_bubble(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let (account, mailbox) = folder_shown(d)
+    let face = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(looks.mix(c.surface, c.accent, 40)), radius: looks.CORNER_CARD })
+    v.row("bubble", ui.Box { w: .Hug, h: looks.pt(42.0), gap: 8.0, align: .Center, pad: side(12.0, 4.0), style: face }) { mut v =>
+        let press = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.hover) })
+        v.row("back", ui.Box { w: .Hug, h: looks.pt(24.0), gap: 8.0, align: .Center, pad: side(4.0, 4.0), style: press }) { mut v =>
+            looks.icon(mut v, "i", looks.ICON_LIST_CHECKS, 15.0, c.accent)
+            let parts: Vec<str> = []
+            if !account.is_empty() { parts.push(d.veil(.Email, email_of(d, account))) }
+            parts.push(if mailbox.is_empty() { title_of(d, d.place) } else { folder_name(d, mailbox) })
+            controls.text_line(mut v, "where", "${std.text.join(parts, "  ·  ")}  ·", c.muted, 14.0, 20.0, looks.REGULAR)
+            controls.text_line(mut v, "n", w.tv("common.selectedCount", [("count", .Count(s.ticked.len().to_i64()))]), c.ink, 14.0, 20.0, looks.MEDIUM)
+        }
+        v.on_click(.Draft(.Page { name: "bulk" }))
+        v.describe_label("${w.t("selection.bubble.backBulkOperations")}, ${w.tv("common.selectedCount", [("count", .Count(s.ticked.len().to_i64()))])}")
+        small(mut v, d, "end", looks.ICON_X, 14.0, c.muted, w.t("selection.bubble.endBulkSelection"), w.t("selection.bubble.endBulkSelection"), .Draft(.End))
+    }
+}
+
+/// A step for all that is ticked, done by the daemon as one run.
+pub struct Bulk { pub kind: str, pub label: str, pub more: str, pub icon: str, pub danger: bool = false, pub off: bool = false }
+
+pub fn State.bulk_steps(s: State, d: frame.Desk) -> Vec<Bulk> {
+    let w = d.words
+    let f = s.facts(d, s.ticked.items())
+    let kept: u64 = 0
+    for n in s.ticked.items() { if s.load.book.vault.contains(n) { kept += 1 } }
+    let drive = !d.pref("externalBackupLocation").is_null()
+    let none = f.count == 0 || d.read_only
+    let out = [
+        Bulk { kind: "archive", label: w.t("common.archive"), more: w.t("bulk.ops.copyIntoVaultStaysServer"), icon: looks.ICON_ARCHIVE, off: none || !f.some }
+        Bulk { kind: "archive_and_delete", label: w.t("bulk.ops.archiveDelete"), more: if d.premium { w.t("bulk.ops.copyIntoVaultVerifyEach") } else { w.t("bulk.ops.premiumUpsell") }, icon: looks.ICON_SHIELD_CHECK, off: none || !f.some || !d.premium }
+        Bulk { kind: "archive_backup_delete", label: w.t("bulk.ops.archiveBackupDelete"), more: if !d.premium { w.t("bulk.ops.premiumUpsell") } else if !drive { w.t("bulk.ops.chooseBackupFolderFirst") } else { w.t("bulk.ops.archiveBackupDeleteDesc") }, icon: looks.ICON_HARD_DRIVE, off: none || !f.some || !d.premium || !drive }
+    ]
+    if kept > 0 { out.push(Bulk { kind: "unarchive", label: w.t("rowMenu.unarchive"), more: w.t("bulk.ops.deleteVaultCopyServerCopy"), icon: looks.ICON_ARCHIVE_RESTORE, off: none }) }
+    out.push(Bulk { kind: "delete", label: w.t("bulk.ops.deleteServer"), more: w.t(if kept == 0 { "bulk.ops.removeServerNoCopyVault" } else if kept < f.count { "bulk.ops.removeServerOnlyOnlyEmails" } else { "bulk.ops.removeServerOnlyVaultKeeps" }), icon: looks.ICON_TRASH_2, danger: true, off: none || !f.some })
+    out.push(Bulk { kind: "delete_everywhere", label: w.t("bulk.ops.deleteEverywhere"), more: w.t("bulk.ops.removeServerVaultBackupDrive"), icon: looks.ICON_TRASH_2, danger: true, off: none })
+    out
+}
+/// Begins a step, or asks first where a copy goes.
+fn State.bulk(mut s: State, kind: str, mut d: frame.Desk) {
+    let allowed = false
+    for b in s.bulk_steps(d) { if b.kind == kind && !b.off { allowed = true } }
+    if !allowed { return }
+    s.draft.open = false
+    s.about = s.ticked.items()
+    if kind == "unarchive" { { let keys = s.keys_about(); s.question(.Unstore, keys, mut d) }; return }
+    { let keys = s.keys_about(); s.ask_for(d, keys) }
+    s.wish = .Some(.Run { kind: kind.clone() })
+    if kind == "archive" { s.granted(mut d); return }
+    let w = d.words
+    let total = w.count(s.about.len().to_i64())
+    let (title, lead, more, yes) = match kind {
+        "archive_and_delete" => ("bulk.ops.archiveThenDeleteServer", "bulk.ops.archiveDeleteLead", w.t("bulk.ops.archiveDeleteDetail"), "bulk.ops.archiveDelete2")
+        "archive_backup_delete" => ("bulk.ops.archiveBackupDeleteTitle", "bulk.ops.archiveBackupDeleteLead", w.t("bulk.ops.archiveBackupDeleteDetail"), "bulk.ops.archiveBackupDelete2")
+        "delete_everywhere" => ("rowMenu.deleteEverywhere2", "bulk.ops.deleteEverywhereLead", w.t("bulk.ops.deleteEverywhereDetail"), "rowMenu.deleteEverywhere")
+        _ => ("rowMenu.deleteServer2", "bulk.ops.deleteLead", s.vault_words(d), "rowMenu.deleteServer")
+    }
+    let (title, text, yes, no) = (w.t(title), "${w.tv(lead, [("total", .Text(total))])} $more", w.t(yes), w.t("common.cancel"))
+    d.dialog(layers.confirm("list:ask", title, text, yes, no, true))
+}
+
+fn bulk_page(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    aside(mut v, d, "count", w.tv("bulk.ops.emailsSelected", [("selectedCount", .Text(w.count(s.ticked.len().to_i64())))]))
+    let (all, here) = (s.load.mail_total(), s.order.len())
+    if s.load.partly() { aside(mut v, d, "reads", w.tv("bulk.ops.readingAllEmails", [("count", .Text(w.count(all.to_i64())))])) }
+    else if here < all && !s.filter.any() { aside(mut v, d, "part", w.tv("bulk.ops.availableLocallyOnlyThoseSelected", [("pool", .Text(w.count(here.to_i64()))), ("total", .Text(w.count(all.to_i64())))])) }
+    let steps = s.bulk_steps(d)
+    card(mut v, c, "steps") { mut v =>
+        card_row(mut v, c, "dates", looks.ICON_CALENDAR_DAYS, w.t("bulk.ops.selectDateRange"), .More(""), true, .Draft(.Page { name: "date" }))
+        card_row(mut v, c, "all", looks.ICON_LAYERS, w.t("bulk.ops.all"), .Tick(s.all_ticked(), mails(w, here)), false, .SelectAll)
+    }
+    v.spacer("air", .Fill, looks.pt(14.0))
+    for i in 0..steps.len() {
+        let b = steps[i]
+        let style = v.style(ui.Style { bg: looks.paint(c.group), hover_bg: looks.paint(if b.off { c.group } else { looks.mix(c.group, c.muted, 13) }), radius: 12.0 })
+        let rgb = if b.danger { c.danger } else { c.ink }
+        v.row(b.kind, ui.Box { gap: 12.0, align: .Center, pad: side(15.0, 15.0, 11.0, 11.0), style }) { mut v =>
+            looks.icon(mut v, "i", b.icon, 19.0, if b.off { looks.mix(c.group, rgb, 50) } else { rgb })
+            v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                controls.text_line(mut v, "t", b.label, if b.off { looks.mix(c.group, rgb, 50) } else { rgb }, 15.0, 21.0, looks.MEDIUM, .Fill)
+                controls.text_block(mut v, "m", b.more, c.muted, 13.0, 18.0, looks.REGULAR)
+            }
+        }
+        if !b.off { v.on_click(.Draft(.Bulk { kind: b.kind.clone() })) }
+        v.describe_label("${b.label}. ${b.more}")
+        if b.off { v.describe(ui.DISABLED, "") }
+        v.spacer("${b.kind}-air", .Fill, looks.pt(8.0))
+    }
+}

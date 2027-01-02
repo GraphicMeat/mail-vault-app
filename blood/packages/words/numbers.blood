@@ -1,0 +1,168 @@
+/// Counts, durations, lists and byte sizes as MailVault writes them.
+namespace words
+
+priv fn Words.numbers(w: Words) -> view Formats {
+    // Numbers follow the language alone (`getLocale`), never the computer's region.
+    if w.written.app is .Some(f) { return f }
+    w.written.here
+}
+
+priv fn group(mut out: str, n: u64, f: Formats) {
+    let digits = "$n"
+    let len = digits.len()
+    let least: u64 = 3 + f.min_group
+    for i in 0..len {
+        if len >= least && i > 0 && (len - i) % 3 == 0 { out.push(f.group) }
+        out.push(digits[i..i + 1])
+    }
+}
+
+/// A whole number with its thousands marked (`formatCount`, `toLocaleString`).
+pub fn Words.count(w: Words, n: i64) -> str {
+    let out = ""
+    if n < 0 { out.push("-") }
+    group(mut out, if n < 0 { (0 - n).to_u64() } else { n.to_u64() }, w.numbers())
+    out
+}
+
+/// A length of time in hundredths of a second, both places shown, for search's "7.36".
+priv fn Words.hundredths(w: Words, ms: u64) -> str {
+    let f: view Formats = w.numbers()
+    let n = (ms + 5) / 10
+    let out = ""
+    group(mut out, n / 100, f)
+    out.push(f.decimal)
+    pad(mut out, n % 100, 2)
+    out
+}
+
+/// Search's "234 ms" or "7.36 s".
+pub fn Words.duration(w: Words, ms: u64) -> str {
+    if ms < 1000 { return w.tv("search.durationMs", [("ms", .Text("$ms"))]) }
+    w.tv("search.durationSeconds", [("s", .Text(w.hundredths(ms)))])
+}
+
+/// Network Activity's "234ms" or "1.2s".
+pub fn Words.net_duration(w: Words, ms: u64) -> str {
+    let f: view Formats = w.numbers()
+    let out = ""
+    if ms < 1000 {
+        let around: view Vec<str> = if ms == 1 { f.ms_one } else { f.ms }
+        out.push(around[0])
+        group(mut out, ms, f)
+        out.push(around[1])
+        return out
+    }
+    let tenths = (ms + 50) / 100
+    let around: view Vec<str> = if tenths == 10 { f.s_one } else { f.s }
+    out.push(around[0])
+    group(mut out, tenths / 10, f)
+    if tenths % 10 != 0 {
+        out.push(f.decimal)
+        let digit = tenths % 10
+        out.push("$digit")
+    }
+    out.push(around[1])
+    out
+}
+
+/// "115 %" from 115, as the Text Size choices.
+pub fn Words.percent(w: Words, percent: u64) -> str {
+    let f: view Formats = w.numbers()
+    let out = ""
+    out.push(f.percent[0])
+    group(mut out, percent, f)
+    out.push(f.percent[1])
+    out
+}
+
+/// Send Later's "2 hr 30 min".
+/// shortcut: the table has hours up to 72 (today's picker stops at 24); more reads as 72.
+pub fn Words.delay(w: Words, minutes: u64) -> str {
+    // The region's own words, as `intlLocale` there.
+    let f: view Formats = w.written.here
+    let h = std.num.min(minutes / 60, f.hours.len() - 1)
+    let m = minutes % 60
+    if h == 0 { return f.minutes[m].clone() }
+    if m == 0 { return f.hours[h].clone() }
+    "${f.hours[h]} ${f.minutes[m]}"
+}
+
+/// "Display, Storage, Backup" (`Intl.ListFormat`, unit, short).
+pub fn Words.list(w: Words, items: [str]) -> str {
+    let f: view Formats = w.numbers()
+    let out = ""
+    let n = items.len()
+    for i in 0..n {
+        if i > 0 {
+            out.push(if n == 2 { f.list[0] } else if i == 1 { f.list[1] } else if i == n - 1 { f.list[3] } else { f.list[2] })
+        }
+        out.push(items[i])
+    }
+    out
+}
+
+/// `bytes / 1024^k` written as JavaScript's `toFixed(places)`: exact, ties up.
+fn fixed(bytes: u64, k: u64, places: u64) -> str {
+    let shift = k * 10
+    let scale: u64 = if places == 0 { 1 } else if places == 1 { 10 } else { 100 }
+    let unit: u64 = 1u64 << shift.to_u32()
+    // Whole units and rest apart, so nothing overflows.
+    let whole = bytes / unit
+    let part = (bytes % unit * scale * 2 + unit) / (unit * 2)
+    if part == scale { whole += 1; part = 0 }
+    let out = "$whole"
+    if places > 0 {
+        out.push(".")
+        pad(mut out, part, places)
+    }
+    out
+}
+
+priv fn Words.size(w: Words, key: str, name: str, value: str) -> str { w.tv(key, [(name.clone(), .Text(value.clone()))]) }
+
+/// `formatBytes`: "1.4 MB". A size nobody knows is "--", which is the caller's to write.
+pub fn Words.bytes(w: Words, n: u64) -> str {
+    if n < 1024 { return w.size("settings.backup.account.b", "bytes", "$n") }
+    if n < 1048576 { return w.size("settings.backup.account.kb", "bytes", fixed(n, 1, 1)) }
+    if n < 1073741824 { return w.size("settings.backup.account.mb", "bytes", fixed(n, 2, 1)) }
+    w.size("settings.backup.account.gb", "bytes", fixed(n, 3, 1))
+}
+
+/// An attached file's size (compose and reader): it stops at megabytes.
+pub fn Words.file_size(w: Words, n: u64) -> str {
+    if n < 1048576 { return w.bytes(n) }
+    w.size("settings.backup.account.mb", "bytes", fixed(n, 2, 1))
+}
+
+/// The backup account card's sizes: whole KB, two places above.
+pub fn Words.backup_size(w: Words, n: u64) -> str {
+    if n >= 1073741824 { return w.size("settings.backup.account.gb", "bytes", fixed(n, 3, 2)) }
+    if n >= 1048576 { return w.size("settings.backup.account.mb", "bytes", fixed(n, 2, 2)) }
+    if n >= 1024 { return w.size("settings.backup.account.kb", "bytes", fixed(n, 1, 0)) }
+    w.size("settings.backup.account.b", "bytes", "$n")
+}
+
+/// Time Capsule's sizes: nothing for none.
+pub fn Words.capsule_size(w: Words, n: u64) -> str {
+    if n == 0 { return "" }
+    if n < 1024 { return w.size("timeCapsule.b", "b", "$n") }
+    if n < 1048576 { return w.size("timeCapsule.kb", "b", fixed(n, 1, 1)) }
+    w.size("timeCapsule.mb", "b", fixed(n, 2, 1))
+}
+
+/// A plan's price as today writes it, American whatever the language: "$4", "€3.50".
+pub fn money(minor: u64, currency: str) -> str {
+    let code = std.text.ascii_upper_str(currency)
+    let out = if code == "USD" { "$$" } else if code == "EUR" { "€" } else if code == "GBP" { "£" } else { "$code " }
+    let whole = "${minor / 100}"
+    for i in 0..whole.len() {
+        if i > 0 && (whole.len() - i) % 3 == 0 { out.push(",") }
+        out.push(whole[i..i + 1])
+    }
+    if minor % 100 != 0 {
+        out.push(".")
+        pad(mut out, minor % 100, 2)
+    }
+    out
+}

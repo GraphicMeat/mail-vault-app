@@ -1,0 +1,91 @@
+# Differences we want, and why. One a line:  key | what | why
+# No line covers a whole state. Where a line covers one measure of a state, all that it hides there was looked at.
+# What waits for the shared parts has no line here and stays BAD: README, "What the checker still finds".
+
+# ---- The same everywhere ----
+settings.* | under | the check sample draws the settings over a bare ground; today's lies over the mail window
+settings.* | shadow | Blood's style has no box shadow
+settings.* | text | the checker joins today's words without the space at a line's end; `samples/checksettings/texts.mjs` names the few pairs that differ by more
+settings.* | weight | the workspace's faces have no 550 or 650 cut, 600 and 700 stand for them, and its face of one width has one cut; `texts.mjs` finds no other pair
+settings.*.regular | line | today's line of 16.2 under "Show advanced settings" is 16 here: lines lie on whole points
+settings.search.none | line | the same line of 16.2
+
+# ---- The ring of the keyboard: Blood draws it, the checker doesn't read it ----
+settings.appearance.regular | missing | the ring around the search field
+settings.appearance.advanced | missing | the ring around the search field
+settings.appearance.end | missing | the ring around the search field
+settings.search.none | missing | the ring around the search field
+settings.search.regular | missing | the ring around the search field; "Appearance", which is one text with "Reading" here
+settings.sheet.advanced | missing | the ring around the X
+settings.narrow.advanced | missing | the ring around "All settings", which today's side has twice
+settings.narrow.advanced | ground | Blood gives a button with the keyboard the ground it has under the pointer
+
+# ---- Lines one point high on the very edge of the scroll: today's are out of sight but told, Blood draws none there ----
+settings.accounts.end | missing | such a line, under the account's head
+settings.messagelist.advanced | missing | such a line, at the lower edge
+settings.notifications.middle | missing | such a line, 200 points above the page
+settings.reading.end | missing | such a line, at the upper edge
+settings.shortcuts.middle | missing | such a line, at the upper edge
+settings.shortcuts.end | missing | such a line, at the upper edge
+settings.sidebar.middle | missing | such a line, at the lower edge
+settings.accountadvanced.end | missing | such a line, and the last sentence of the card, which goes on in the text before it here
+
+# ---- Faces of the machine ----
+settings.aliases.advanced | h | Linux gives the face of one width 2 points more height than the browser; its lines stand in the same place
+settings.connection.* | h | the same
+settings.tracking.* | h | the same
+settings.tracking.* | w | the shield in the mono sample and the "·" come from another face than the browser's; what follows them has its place
+settings.language.* | w | flags, Chinese, Japanese and Korean come from the machine's own faces, which Blood and the browser choose differently
+settings.language.* | x | the language's second name begins where the first one ends
+settings.text.advanced | h | Linux gives Source Sans 3 two points more height than the browser; the name stands in the same place
+settings.reading.end | w | "▸" comes from another face than the browser's
+
+# ---- Drawn another way, as it looks ----
+settings.aliases.advanced | extra | today's are the system's own radio and the button "Verify" without a ground of its own; here they are drawn
+settings.network.end | missing | the map is a picture here and not lines, in the same place and size; the marks of a list are round boxes and not a letter
+settings.network.end | extra | the same, from our side
+settings.network.advanced | missing | the map is a picture here and not lines, in the same place and size
+settings.network.advanced | extra | the map, as a picture
+settings.help.* | missing | Discord's mark is a letter of the icon font here, in the same place and size
+settings.help.* | extra | the same, from our side
+settings.quickactions.* | name | today fills the star by its color; here the filled star is a letter of its own
+settings.quickactions.* | border | one step of 256 in one color, from mixing it beforehand
+settings.quickactions.advanced | w | 1.1 points over "Butcher's Ledger": the browser doesn't draw "'s" closer together
+settings.quickactions.end | missing | the two wheels of color are a style's ground today; here they are drawn
+settings.quickactions.end | extra | the same, from our side
+settings.narrow.advanced | x | today's tabs run past the edge of a narrow window; here they give way and stay in sight
+settings.narrow.advanced | w | the same: the bar of the tabs ends at the page's edge
+settings.security.end | missing | an example's picture that is folded in lies there 2 points high today; here it is not there until it is opened
+settings.sidebar.end | w | the addresses here end in example.com; the status icon is told with the padding around it on today's side
+settings.sidebar.end | h | the status icon, the same
+settings.sidebar.end | x | the status icon, the same
+settings.sidebar.end | y | the status icon, the same
+settings.storage.advanced | missing | what is on the page belongs to the screen `storage` and is compared there; the frame around it is ours and complete
+
+# ---- The calls (`--calls`): only these lines are used there ----
+settings.* | accounts.list | the pages with accounts ask how each one signs in: Gravatar and the tab "Connection" depend on it, and the desk doesn't tell
+settings.* | mailto_default_status | a call of today's shell; here an order to the program, which the made-up answers do not list
+settings.* | spellcheck_status | a call of today's shell: whether the system can check spelling; the web view of the signature knows by itself
+settings.* | read_settings_json | a call of today's shell; the desk holds the settings
+settings.* | write_settings_json | a call of today's shell; the program writes them from the desk
+settings.* | settings.replace | today sends all settings again after a change; here the changed ones go as `settings.patch`
+settings.* | settings.patch | the same, from our side
+settings.* | ping | today looks whether the daemon lives before it asks; here the connection says so
+settings.daemon.advanced | autostart_state | a call of today's shell; here an order to the program, which the made-up answers do not list
+settings.daemon.advanced | daemon.status | asked once before the other questions, which don't wait for it
+settings.logs.advanced | read_logs | a call of today's shell; here the file is read
+settings.aliases.advanced | aliases.refresh | asked before the settings are stored, and not after
+settings.groups.advanced | gravatar | today asks a second time for the same addresses when it changes the page
+settings.notifications.* | views.list | the desk holds the views
+settings.quickactions.* | tags.list | the samples of the page show the tags by their own names
+settings.quickactions.* | load_email_cache_partial | the samples show mails the desk holds
+settings.storage.advanced | cleanup.rules.get | a question of the screen `storage`
+settings.storage.advanced | cleanup.status | a question of the screen `storage`
+settings.storage.advanced | deleted.list | a question of the screen `storage`
+settings.storage.advanced | gravatar | a question of the screen `storage`
+settings.storage.advanced | maildir_orphan_stats | a question of the screen `storage`
+settings.storage.advanced | maildir_storage_stats | a question of the screen `storage`
+settings.storage.advanced | search_index_status | a question of the screen `storage`
+settings.storage.advanced | storage_format_get | a question of the screen `storage`
+settings.storage.advanced | storage_format_retired | a question of the screen `storage`
+settings.storage.advanced | vault_get_status | a question of the screen `storage`

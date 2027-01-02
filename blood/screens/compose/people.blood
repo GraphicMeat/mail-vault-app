@@ -1,0 +1,207 @@
+/// What a person does in To, Cc and Bcc: typing, chips, suggestions, the list of contacts. Ported from RecipientField.jsx and
+/// ContactsPicker.jsx. `recipients.blood` has the rules of the text.
+namespace compose
+
+/// Chips and what is being typed. Nothing is being typed in a field the keyboard left: all of it is chips there.
+pub fn State.parts(s: State, w: Window, l: Line) -> (Vec<str>, str) { if s.typing == .Some(l) { split_field(w.line(l)) } else { (all_of(w.line(l)), "") } }
+
+/// A press on a chip that may become a drag.
+@derive(Copy, Eq)
+pub struct Drag { pub line: Line, pub at: u64, pub x: f32, pub y: f32, pub moved: bool = false, pub over: Option<Line> = .None }
+/// A drag begins after so many points.
+const DRAG: f32 = 6.0
+
+fn State.put_line(mut s: State, n: u64, l: Line, text: str, mut d: frame.Desk) { s.windows[n].write(l, text); s.changed(n, mut d); if s.windows[n].encrypt { s.ask_certificates(n, mut d) } }
+
+fn State.people(mut s: State, n: u64, move m: Msg, mut d: frame.Desk) {
+    match move m {
+        .Type { line, text } => s.typed(n, line, text, mut d)
+        .Came { line } => { s.focus = .Some(line) }
+        .Went { line } => {
+            let (chips, open) = s.parts(s.windows[n], line)
+            if s.focus == .Some(line) { s.focus = .None }
+            if s.typing == .Some(line) { s.typing = .None }
+            s.picked = []
+            s.found = []
+            // Out of the field nothing is being typed: the text reads like a list, without a comma at its end.
+            if trim(open) != "" { let all = add_to(join_field(chips), open); s.put_line(n, line, if all.ends_with(", ") { all[0..all.len() - 2].clone() } else { all }, mut d) }
+        }
+        .Enter { line } => {
+            let (chips, open) = s.parts(s.windows[n], line)
+            if s.found.len() > 0 { s.pick_found(n, line, mut d); return }
+            if trim(open) != "" { s.typing = .Some(line); s.put_line(n, line, add_to(join_field(chips), open), mut d) }
+        }
+        .BackTo { line } => {
+            let (chips, _) = s.parts(s.windows[n], line)
+            if s.picked.len() > 0 { s.take_out(n, line, s.picked.clone(), mut d) }
+            else if chips.len() > 0 { d.orders.push(.Focus(chip_id(line, chips.len() - 1))) }
+        }
+        .Chip { line, at, what } => s.chip(n, line, at, what, mut d)
+        .EditChip { text } => { if s.rewrite is .Some(r) { s.rewrite = .Some(Rewrite { line: r.line, at: r.at, text: move text }) } }
+        .ChipDone { keep, back } => {
+            let .Some(r) = std.mem.replace(mut s.rewrite, .None) else { return }
+            if keep { s.put_line(n, r.line, rewritten(s.closed(s.windows[n].line(r.line), r.line), r.at, r.text), mut d) }
+            if back { d.orders.push(.Focus(input_id(r.line))) }
+        }
+        .Press { line, at, x, y } => s.drag = .Some(Drag { line, at, x, y })
+        .Move { x, y } => if s.drag is .Some(g) {
+            let moved = g.moved || (x - g.x) * (x - g.x) + (y - g.y) * (y - g.y) >= DRAG * DRAG
+            s.drag = .Some(Drag { moved, over: if moved { s.places.line_at(x, y) } else { .None }, ..g })
+        }
+        .Let { shift } => if std.mem.replace(mut s.drag, .None) is .Some(g) {
+            if !g.moved { s.chip(n, g.line, g.at, if shift { .Mark } else { .Edit }, mut d) }
+            else if g.over is .Some(to) { if to != g.line { s.chip(n, g.line, g.at, .MoveTo(to), mut d) } }
+        }
+        .Pick { line, name, address, more } => {
+            let (chips, open) = s.parts(s.windows[n], line)
+            let all = if more && trim(open) != "" { all_of(s.windows[n].line(line)) } else { chips }
+            s.typing = if more { s.typing } else { .Some(line) }
+            s.found = []
+            s.put_line(n, line, "${join_field(all)}${written(name, address)}, ", mut d)
+        }
+        .Mark { by } => {
+            s.marked = step(s.marked, by, s.found.len().saturating_sub(1))
+        }
+        .Dismiss => s.found = []
+        .ContactsOf { account } => { s.only = move account; s.ask_top(mut d) }
+        .ContactsBy { popular } => s.popular = popular
+        _ => {}
+    }
+}
+/// A field as it stands with all of it chips, if nothing is typed there.
+fn State.closed(s: State, value: str, l: Line) -> str { if s.typing == .Some(l) { value.clone() } else { join_field(all_of(value)) } }
+
+/// The whole text of the input after a change. A paste comes this way too: it is longer by more than a letter.
+fn State.typed(mut s: State, n: u64, l: Line, text: str, mut d: frame.Desk) {
+    let (chips, open) = s.parts(s.windows[n], l)
+    s.typing = .Some(l)
+    s.picked = []
+    let head = join_field(chips)
+    let pasted = text.len() > open.len() + 1
+    if pasted && std.text.contains(lower(text), "mailto:") {
+        let p = read_paste(text)
+        // Its To address stays where it was pasted; the other headers go to their own fields.
+        let own = p.to.clone()
+        if l == .Cc { for t in p.cc { own.push(t.clone()) } }
+        if l == .Bcc { for t in p.bcc { own.push(t.clone()) } }
+        if l != .Cc && p.cc.len() > 0 { s.put_line(n, .Cc, add_to(s.windows[n].cc, join_field(p.cc)), mut d) }
+        if l != .Bcc && p.bcc.len() > 0 { s.put_line(n, .Bcc, add_to(s.windows[n].bcc, join_field(p.bcc)), mut d) }
+        s.put_line(n, l, add_to(head, join_field(own)), mut d)
+        s.found = []
+        return
+    }
+    let (apart, _) = split_field(text)
+    let spaced = text.ends_with(" ") && is_valid(trim(text))
+    let whole = pasted && (read_addresses(text).len() > 1 || is_valid(trim(text)))
+    s.put_line(n, l, if apart.len() > 0 || spaced || whole { add_to(head, text) } else { "$head$text" }, mut d)
+    s.ask_found(mut d)
+}
+
+fn State.chip(mut s: State, n: u64, l: Line, at: u64, what: ChipDo, mut d: frame.Desk) {
+    let value = s.closed(s.windows[n].line(l), l)
+    let (chips, _) = split_field(value)
+    if at >= chips.len() { return }
+    match what {
+        .Remove => { s.take_out(n, l, [at], mut d); d.orders.push(.Focus(input_id(l))) }
+        .RemoveBack => {
+            let all = if s.picked.len() > 0 { s.picked.clone() } else { let one: Vec<u64> = [at]; one }
+            let one = all.len() == 1 && all[0] == at
+            s.take_out(n, l, all, mut d)
+            d.orders.push(.Focus(if one && at > 0 { chip_id(l, at - 1) } else { input_id(l) }))
+        }
+        .Edit => { s.rewrite = .Some(Rewrite { line: l, at, text: chips[at].clone() }); s.picked = []; d.orders.push(.Focus(edit_id(l, at))) }
+        .Left => if at > 0 { d.orders.push(.Focus(chip_id(l, at - 1))) }
+        .Right => d.orders.push(.Focus(if at + 1 < chips.len() { chip_id(l, at + 1) } else { input_id(l) }))
+        .Mark => { s.picked_in = l; if s.picked.contains(at) { s.picked.retain(|i| i != at) } else { s.picked.push(at) } }
+        .All => { s.picked_in = l; s.picked = [i for i in 0..chips.len()] }
+        .Copy | .Cut => {
+            let all = if s.picked.len() > 0 { s.picked.clone() } else { let one: Vec<u64> = [at]; one }
+            all.sort()
+            let text = ""
+            for i in all { if i < chips.len() { if text != "" { text.push(", ") }; text.push(chips[i]) } }
+            d.orders.push(.Copy { text })
+            if what == .Cut { s.take_out(n, l, all, mut d); d.orders.push(.Focus(input_id(l))) }
+        }
+        .Home => { s.picked = []; d.orders.push(.Focus(input_id(l))) }
+        .Focus => d.orders.push(.Focus(chip_id(l, at)))
+        .MoveTo(to) => {
+            let token = chips[at].clone()
+            s.put_line(n, l, without(value, [at]), mut d)
+            s.put_line(n, to, add_to(s.windows[n].line(to), token), mut d)
+        }
+    }
+}
+fn State.take_out(mut s: State, n: u64, l: Line, gone: Vec<u64>, mut d: frame.Desk) {
+    let value = without(s.closed(s.windows[n].line(l), l), gone)
+    s.picked = []
+    s.put_line(n, l, if s.typing != .Some(l) && value.ends_with(", ") { value[0..value.len() - 2].clone() } else { value }, mut d)
+}
+
+// ---- Contacts ----
+
+/// Whose contacts, and the person's own addresses, which are none.
+fn scope_json(d: frame.Desk) -> str {
+    let (ids, mine) = ("", "")
+    for o in owns(d) {
+        if ids != "" { ids.push(",") }
+        ids.push(std.json.encode(o.id))
+        for a in o.addresses() { if mine != "" { mine.push(",") }; mine.push(std.json.encode(a)) }
+    }
+    "\"accountIds\":[$ids],\"ownAddresses\":[$mine]"
+}
+fn State.ask_found(mut s: State, mut d: frame.Desk) {
+    let n = s.front() ?? return
+    let l = s.typing ?? return
+    let (chips, open) = s.parts(s.windows[n], l)
+    s.marked = 0
+    s.asked += 1
+    s.found_nth = s.asked
+    if trim(open) == "" { s.found = []; return }
+    d.call(.Compose, "found:${s.asked}", client.Method.PEOPLE_CONTACTS_SEARCH, "{${scope_json(d)}${field("query", trim(open))}${field("boostAccountId", s.windows[n].account)},\"limit\":${6 + chips.len()}}")
+}
+fn State.take_found(mut s: State, nth: u64, told: Result<str, client.CallError>) {
+    if nth != s.found_nth { return }
+    s.found = []
+    let n = s.front() ?? return
+    let l = s.typing ?? return
+    let (chips, _) = s.parts(s.windows[n], l)
+    if told is .Ok(text) { s.found = known(std.json.Value.parse(text) ?? .Null, chips); while s.found.len() > 6 { let _ = s.found.pop() catch { _ => break } } }
+}
+/// The daemon's list without who is in the field already.
+pub fn known(list: std.json.Value, chips: Vec<str>) -> Vec<Known> {
+    let there = [address_of(c) for c in chips]
+    let out: Vec<Known> = []
+    for i in 0..list.len() {
+        let x = list.at(i) ?? .Null
+        let address = text_at(x, "address")
+        if address != "" && !there.contains(lower(address)) { out.push(Known { name: text_at(x, "name"), address, count: count_at(x, "count") }) }
+    }
+    out
+}
+fn State.pick_found(mut s: State, n: u64, l: Line, mut d: frame.Desk) {
+    if s.marked >= s.found.len() { return }
+    let who = s.found[s.marked].clone()
+    s.people(n, .Pick { line: l, name: who.name, address: who.address, more: false }, mut d)
+}
+fn State.ask_top(mut s: State, mut d: frame.Desk) {
+    d.call(.Compose, "top", client.Method.PEOPLE_CONTACTS_TOP, "{${scope_json(d)}${if s.only == "" { ",\"accountId\":null" } else { field("accountId", s.only) }},\"limit\":50}")
+}
+
+// ---- Who it is from ----
+
+fn State.send_as(mut s: State, n: u64, account: str, address: str, mut d: frame.Desk) {
+    let old = own_of(d, s.windows[n].account)
+    let before = old.signature(s.windows[n].sends_as(old))
+    let new = own_of(d, account)
+    let moved = s.windows[n].account != account
+    s.windows[n].account = account.clone()
+    s.windows[n].from = address.clone()
+    s.windows[n].error = ""
+    s.windows[n].add = false
+    let was = s.windows[n].html.clone()
+    s.windows[n].sign_as(before, new.signature(address))
+    if s.windows[n].html != was { s.set_page(n, mut d) }
+    if moved { s.only = account.clone(); if s.popup is .People { .. } { s.ask_top(mut d) } }
+    s.changed(n, mut d)
+    s.ask_certificates(n, mut d)
+}

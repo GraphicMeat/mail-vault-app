@@ -1,0 +1,146 @@
+namespace people
+
+const MODEL: str = "{\"ok\":true,\"result\":{\"totals\":{\"received\":3,\"sent\":1,\"both\":4},\"senders\":[{\"address\":\"ann@example.com\",\"name\":\"Ann\",\"count\":3,\"received\":3,\"sent\":0,\"lastAt\":\"2027-01-03T10:00:00Z\"}],\"days\":[],\"lanes\":[],\"extra\":1}}"
+
+fn opened(mut s: State, mut d: frame.Desk) {
+    d.now = words.When { at: 1798988400, offset: 0 }
+    d.screen = .Insights
+    s.hear(.Said(.PlaceChanged), mut d)
+}
+fn built(mut s: State, mut d: frame.Desk) {
+    s.hear(.Event { topic: client.Topic.InsightsBuildProgress, payload: "{\"buildId\":\"insights-1\",\"finished\":true,\"ok\":true,\"coverage\":{\"status\":\"ready\"}}" }, mut d)
+}
+
+test "the presets end today" {
+    let today = days_of(2027, 1, 4)
+    assert day_name(range_start("30d", today)) == "2026-12-06"
+    assert day_name(range_start("12m", today)) == "2026-01-05"
+    assert day_name(range_start("12m", days_of(2028, 2, 29))) == "2027-03-01"
+    assert valid_day("2027-01-04") && !valid_day("2027-02-30")
+    assert weekday(today) == 0
+    assert level(0, 8) == 0 && level(1, 8) == 1 && level(8, 8) == 4
+}
+test "no two bubbles of the map touch, and newer mail is nearer" {
+    let end = 2000000i64
+    let nodes = layout([("a@example.com", 9, end), ("b@example.com", 4, end - 864000), ("c@example.com", 1, end - 1728000)], 720.0, 420.0, end)
+    assert nodes.len() == 3
+    assert from_middle(nodes[0]) < from_middle(nodes[1]) && from_middle(nodes[1]) < from_middle(nodes[2])
+}
+test "a model is built, asked, and released when the page is left" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        opened(mut s, mut d)
+        assert times(calls(mut d), "insights.build") == 1
+        built(mut s, mut d)
+        let tag = tag_of(d, client.Method.INSIGHTS_AGGREGATE)
+        let asked = calls(mut d)
+        assert times(asked, "insights.aggregate") == 1
+        answered(mut s, mut d, tag, MODEL)
+        assert s.insights.status == .Ready
+        d.screen = .Mail
+        s.hear(.Said(.PlaceChanged), mut d)
+        assert times(calls(mut d), "insights.release") == 1 && s.insights.model is .None
+    }
+}
+test "a build that is lost is said, and asked again only when told to" {
+    provide { std.sys.Host } {
+        for k in 0..3 {
+            let d = desk_for_test()?
+            let s = State {}
+            opened(mut s, mut d)
+            let tag = tag_of(d, client.Method.INSIGHTS_BUILD)
+            d.orders = []
+            failed(mut s, mut d, tag, dropped(k))
+            assert s.insights.status == .Failed && times(calls(mut d), "insights.build") == 0
+            s.on(.Insights(.Refresh), mut d)
+            assert times(calls(mut d), "insights.build") == 1 && s.insights.status == .Loading
+        }
+    }
+}
+test "a model the daemon dropped is built again once" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        opened(mut s, mut d)
+        built(mut s, mut d)
+        let tag = tag_of(d, client.Method.INSIGHTS_AGGREGATE)
+        d.orders = []
+        let gone = "{\"ok\":false,\"error\":{\"code\":\"modelExpired\"}}"
+        answered(mut s, mut d, tag, gone)
+        assert times(calls(mut d), "insights.build") == 1
+        s.hear(.Event { topic: client.Topic.InsightsBuildProgress, payload: "{\"buildId\":\"insights-2\",\"finished\":true,\"ok\":true}" }, mut d)
+        let again = tag_of(d, client.Method.INSIGHTS_AGGREGATE)
+        d.orders = []
+        answered(mut s, mut d, again, gone)
+        assert times(calls(mut d), "insights.build") == 0 && s.insights.status == .Failed
+    }
+}
+fn from_middle(n: Node) -> f32 { ((n.x - 360.0) * (n.x - 360.0) + (n.y - 210.0) * (n.y - 210.0)).sqrt() }
+test "a month begins with the week this place begins with" {
+    // January 2027 begins on a Friday.
+    assert day_name(month_start(2027, 1, 1)) == "2026-12-28" && day_name(month_start(2027, 1, 0)) == "2026-12-27" && day_name(month_start(2027, 2, 1)) == "2027-02-01"
+}
+test "a day picked from the month stands in its field, and nothing is asked until the dates are used" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        built(mut s, mut d)
+        s.on(.Insights(.Start("2026-12-30")), mut d)
+        s.on(.Insights(.Calendar { end: false, at: ui.key("x") }), mut d)
+        assert s.insights.cal_year == 2026 && s.insights.cal_month == 12
+        s.on(.Insights(.Month(1)), mut d)
+        assert s.insights.cal_year == 2027 && s.insights.cal_month == 1
+        d.orders = []
+        s.on(.Insights(.PickDay("2027-01-02")), mut d)
+        assert typed_day(d, s.insights.start) == "2027-01-02" && calls(mut d).len() == 0
+    }
+}
+test "a typed day is read in this place's order" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        assert typed_day(d, shown_day(d, "2027-01-04")) == "2027-01-04" && typed_day(d, "2027-1-4") == "2027-01-04" && typed_day(d, "soon") == ""
+    }
+}
+test "each account says only its own addresses" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.accounts = [frame.Account { id: "a", email: "Me@example.com", name: "" }, frame.Account { id: "b", email: "two@example.com", name: "" }]
+        let s = State {}
+        assert s.insights.build_params(d).contains("\"ownAddressesByAccount\":{\"a\":[\"me@example.com\"],\"b\":[\"two@example.com\"]}")
+    }
+}
+const FOUND: str = "{\"ok\":true,\"messages\":[{\"key\":\"k1\",\"subject\":\"One\",\"from\":{\"name\":\"Ann\",\"address\":\"ann@example.com\"},\"eventAt\":\"2027-01-03T10:00:00Z\",\"copies\":[{\"accountId\":\"a1\",\"mailbox\":\"INBOX\",\"uid\":5}]},{\"key\":\"k2\",\"copies\":[]}]}"
+fn told_changes(mut d: frame.Desk) -> u64 { let n = 0u64; for o in d.orders { if o is .Say(.MailChanged) { n += 1 } }; d.orders = []; n }
+test "a match is read beside the others; Escape gives up the mail first, then the matches" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        opened(mut s, mut d)
+        built(mut s, mut d)
+        answered(mut s, mut d, tag_of(d, client.Method.INSIGHTS_AGGREGATE), MODEL)
+        s.on(.Insights(.Day("2027-01-03")), mut d)
+        answered(mut s, mut d, tag_of(d, client.Method.INSIGHTS_MESSAGES), FOUND)
+        d.orders = []
+        s.on(.Insights(.OpenRow { at: 0, row: ui.key("x") }), mut d)
+        assert d.screen == .Insights && (d.beside is .Some(b) && b.key.uid == 5 && (b.mail.subject ?? "") == "One") && told_changes(mut d) == 1
+        // One without a copy opens nothing, and the mail stays.
+        s.on(.Insights(.OpenRow { at: 1, row: ui.key("x") }), mut d)
+        assert d.beside is .Some(_) && told_changes(mut d) == 0
+        s.on(.Insights(.CloseReader), mut d)
+        assert d.beside is .None && s.insights.selection != "" && told_changes(mut d) == 1
+        s.on(.Insights(.OpenRow { at: 0, row: ui.key("x") }), mut d)
+        s.on(.Insights(.CloseMail), mut d)
+        assert d.beside is .None
+        s.on(.Insights(.Back), mut d)
+        assert d.beside is .None && d.screen == .Mail
+    }
+}
+test "the mail stands beside the matches, and under them where the page is narrow" {
+    let wide = split_of(1100.0, 1150.0, true)
+    assert !wide.under && wide.list == 300.0 && wide.mail == 800.0 && wide.mail_high == 600.0
+    assert split_of(720.0, 770.0, true).list == 240.0
+    let narrow = split_of(700.0, 750.0, true)
+    assert narrow.under && narrow.list_high == 160.0 && narrow.mail == 700.0 && narrow.mail_high == 540.0
+    assert split_of(700.0, 750.0, false).list_high == 400.0
+}

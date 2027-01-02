@@ -1,0 +1,71 @@
+/// The month a day of the own range is picked from: today's `Calendar` beside the two date fields.
+namespace people
+
+const CELL: f32 = 32.0
+
+/// Opens it at the month of what is typed, else at this one.
+fn Insights.open_calendar(mut s: Insights, mut d: frame.Desk, end: bool, at: ui.Id) {
+    let now = day_of(typed_day(d, if end { s.end } else { s.start })) ?? (d.now.at + d.now.offset * 60).div_floor(86400)
+    let (y, m, _) = date_of(now)
+    s.cal_end = end
+    s.cal_year = y
+    s.cal_month = m
+    d.open("people:ins-cal", d.words.t(if end { "insights.end" } else { "insights.start" }), .Node(at), .Panel { w: 7.0 * CELL + 26.0, pad: 13.0 })
+}
+fn Insights.turn_month(mut s: Insights, by: i64) {
+    let n = s.cal_year * 12 + s.cal_month - 1 + by
+    s.cal_year = n.div_floor(12)
+    s.cal_month = n - s.cal_year * 12 + 1
+}
+/// The first day drawn: the month's first week from its beginning, as this place begins weeks.
+pub fn month_start(year: i64, month: i64, first_day: u64) -> i64 {
+    let first = days_of(year, month, 1)
+    let back = (weekday(first) + 1 - first_day.to_i64() + 7) % 7
+    first - back
+}
+
+pub fn calendar_panel(s: State, mut v: ui.View<IMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.insights
+    let typed = typed_day(d, if p.cal_end { p.end } else { p.start })
+    let from = month_start(p.cal_year, p.cal_month, w.first_day())
+    v.col("calendar", ui.Box { w: looks.pt(7.0 * CELL) }) { mut v =>
+        v.describe_label(w.t(if p.cal_end { "insights.end" } else { "insights.start" }))
+        v.row("head", ui.Box { w: .Fill, h: looks.pt(CELL), align: .Center, justify: .Center }) { mut v =>
+            bare_icon(mut v, c, "before", looks.ICON_CHEVRON_LEFT, w.t("common.previousMonth"), 16.0, c.ink, .Month(-1), false, 8.0)
+            v.row("name", ui.Box { w: .Fill, justify: .Center }) { mut v => line(mut v, "month", w.month_year(p.cal_year, p.cal_month.to_u64(), .App), c.ink, 13.0, looks.SEMIBOLD); v.describe_live_polite() }
+            bare_icon(mut v, c, "after", looks.ICON_CHEVRON_RIGHT, w.t("common.nextMonth"), 16.0, c.ink, .Month(1), false, 8.0)
+        }
+        gap(mut v, "under-head", 10.0)
+        v.row("names", hug()) { mut v =>
+            for k in 0..7u64 { v.row_ix(k, ui.Box { w: looks.pt(CELL), h: looks.pt(whole(d, 19.5)), align: .Center, justify: .Center }) { mut v => line(mut v, "name", w.date(.WeekdayNarrow, words.When { at: (from + k.to_i64()) * 86400 + 43200, offset: 0 }, .App), c.ink, 13.0, looks.BOLD) } }
+        }
+        let base = v.scope_id().child("days")
+        v.col("days", hug()) { mut v =>
+            for r in 0..6u64 {
+                if r > 3 && date_of(from + r.to_i64() * 7).1 != p.cal_month { continue }
+                v.row_ix(r, hug()) { mut v =>
+                    for k in 0..7u64 {
+                        let day = from + (r * 7 + k).to_i64()
+                        let (_, month, number) = date_of(day)
+                        let name = day_name(day)
+                        let (mine, on) = (month == p.cal_month, name == typed)
+                        let face = v.style(ui.Style { radius: 7.0, bg: if on { looks.paint(c.hover) } else { .None }, hover_bg: if mine { looks.paint(c.hover) } else { .None } })
+                        v.row_ix(k, ui.Box { w: looks.pt(CELL), h: looks.pt(CELL), align: .Center, justify: .Center, style: face }) { mut v =>
+                            v.describe_label(w.date(.FullDate, words.When { at: day * 86400 + 43200, offset: 0 }, .App))
+                            if mine {
+                                v.on_click(.PickDay(name.clone()))
+                                let here = r * 7 + k
+                                for (key, to) in [(ui.KeyIn.Left, here.saturating_sub(1)), (ui.KeyIn.Right, here + 1), (ui.KeyIn.Up, here.saturating_sub(7)), (ui.KeyIn.Down, here + 7)] {
+                                    if date_of(from + to.to_i64()).1 == p.cal_month { v.on_key(key, ui.Mods {}, .Reach(base.index(to / 7).index(to % 7))) }
+                                }
+                                if on { v.describe(ui.SELECTED, "") }
+                            } else { v.describe(ui.DISABLED, "") }
+                            line(mut v, "n", "$number", if on { c.accent } else if mine { c.ink } else { looks.mix(c.surface, c.ink, 35) }, 13.0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

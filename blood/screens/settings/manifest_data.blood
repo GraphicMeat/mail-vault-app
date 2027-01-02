@@ -1,0 +1,374 @@
+/// Written by gen.mjs from MailVault's settingsManifest.js. Do not edit.
+namespace settings
+
+pub struct PageDef { pub id: str, pub label: str, pub about: str, pub icon: str, pub tile: u32 }
+pub struct Nav { pub id: str, pub label: str, pub section: str }
+pub struct Entry { pub page: str, pub section: str, pub section_key: str, pub label: str, pub words: str, pub icon: str, pub advanced: bool }
+
+pub const TABS: [PageDef; 25] = [
+    PageDef { id: "cleanup", label: "settings.tab.cleanup", about: "", icon: looks.ICON_SPARKLES, tile: 0x0e7490 }
+    PageDef { id: "time-capsule", label: "settings.tab.timeCapsule", about: "", icon: looks.ICON_CLOCK, tile: 0x4f46e5 }
+    PageDef { id: "tracking", label: "settings.tab.tracking", about: "", icon: looks.ICON_EYE_OFF, tile: 0xdc2626 }
+    PageDef { id: "migration", label: "settings.tab.migration", about: "", icon: looks.ICON_ARROW_LEFT_RIGHT, tile: 0x0f766e }
+    PageDef { id: "backup", label: "settings.tab.backup", about: "", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, tile: 0x15803d }
+    PageDef { id: "portable", label: "settings.tab.portable", about: "", icon: looks.ICON_USB, tile: 0xd97706 }
+    PageDef { id: "appearance", label: "settings.appearance.appearance", about: "settings.navigation.appearanceSummary", icon: looks.ICON_PALETTE, tile: 0xdb2777 }
+    PageDef { id: "mail-preferences", label: "settings.navigation.mailPreferences", about: "settings.navigation.mailPreferencesSummary", icon: looks.ICON_SETTINGS, tile: 0x6b7280 }
+    PageDef { id: "accounts", label: "settings.tab.accounts", about: "", icon: looks.ICON_USER, tile: 0x0369a1 }
+    PageDef { id: "devices", label: "settings.accounts.tabDevices", about: "", icon: looks.ICON_MONITOR_SMARTPHONE, tile: 0x9333ea }
+    PageDef { id: "templates", label: "settings.tab.templates", about: "", icon: looks.ICON_FILE_TEXT, tile: 0xea580c }
+    PageDef { id: "ai-providers", label: "settings.tab.aiProviders", about: "", icon: looks.ICON_BOT, tile: 0x9333ea }
+    PageDef { id: "auto-tags", label: "autoTag.tabLabel", about: "", icon: looks.ICON_TAG, tile: 0xd97706 }
+    PageDef { id: "unsubscribe", label: "unsubscribe.tabLabel", about: "", icon: looks.ICON_MAIL_X, tile: 0xdc2626 }
+    PageDef { id: "views", label: "views.section", about: "views.explainer", icon: looks.ICON_LAYOUT_LIST, tile: 0x4f46e5 }
+    PageDef { id: "storage", label: "settings.tab.storage", about: "", icon: looks.ICON_HARD_DRIVE, tile: 0x6b7280 }
+    PageDef { id: "data-usage", label: "settings.tab.dataUsage", about: "", icon: looks.ICON_GAUGE, tile: 0x0e7490 }
+    PageDef { id: "security", label: "settings.tab.security", about: "", icon: looks.ICON_SHIELD, tile: 0x0369a1 }
+    PageDef { id: "encryption", label: "pgp.tab", about: "", icon: looks.ICON_KEY_ROUND, tile: 0x4f46e5 }
+    PageDef { id: "network-activity", label: "settings.tab.networkActivity", about: "", icon: looks.ICON_NETWORK, tile: 0x0e7490 }
+    PageDef { id: "billing", label: "settings.tab.billing", about: "", icon: looks.ICON_CREDIT_CARD, tile: 0x15803d }
+    PageDef { id: "language", label: "settings.tab.language", about: "", icon: looks.ICON_LANGUAGES, tile: 0x0f766e }
+    PageDef { id: "daemon", label: "settings.tab.daemon", about: "", icon: looks.ICON_SERVER, tile: 0x6b7280 }
+    PageDef { id: "logs", label: "settings.tab.logs", about: "", icon: looks.ICON_SCROLL_TEXT, tile: 0x6b7280 }
+    PageDef { id: "help", label: "settings.tab.help", about: "", icon: looks.ICON_MAIL, tile: 0x0369a1 }
+]
+
+pub const HOSTS: [PageDef; 3] = [
+    PageDef { id: "storage", label: "settings.tab.storage", about: "", icon: looks.ICON_HARD_DRIVE, tile: 0x6b7280 }
+    PageDef { id: "privacy", label: "settings.tab.privacySecurity", about: "", icon: looks.ICON_SHIELD, tile: 0x0369a1 }
+    PageDef { id: "diagnostics", label: "settings.tab.diagnostics", about: "", icon: looks.ICON_ACTIVITY, tile: 0x6b7280 }
+]
+
+/// A page and the host it is a tab of.
+pub const HOSTED: [(str, str); 8] = [
+    ("storage", "storage")
+    ("data-usage", "storage")
+    ("security", "privacy")
+    ("tracking", "privacy")
+    ("encryption", "privacy")
+    ("network-activity", "privacy")
+    ("daemon", "diagnostics")
+    ("logs", "diagnostics")
+]
+
+pub const ADVANCED_NAV: [Nav; 19] = [
+    Nav { id: "appearance", label: "settings.appearance.appearance", section: "settings.navigation.general" }
+    Nav { id: "mail-preferences", label: "settings.navigation.mailPreferences", section: "settings.navigation.general" }
+    Nav { id: "accounts", label: "settings.tab.accounts", section: "settings.navigation.accountsImport" }
+    Nav { id: "devices", label: "settings.accounts.tabDevices", section: "settings.navigation.accountsImport" }
+    Nav { id: "templates", label: "settings.tab.templates", section: "settings.navigation.accountsImport" }
+    Nav { id: "migration", label: "settings.tab.migration", section: "settings.navigation.accountsImport" }
+    Nav { id: "views", label: "views.section", section: "settings.navigation.organize" }
+    Nav { id: "auto-tags", label: "autoTag.tabLabel", section: "settings.navigation.organize" }
+    Nav { id: "ai-providers", label: "settings.tab.aiProviders", section: "settings.navigation.organize" }
+    Nav { id: "unsubscribe", label: "unsubscribe.tabLabel", section: "settings.navigation.organize" }
+    Nav { id: "cleanup", label: "settings.tab.cleanup", section: "settings.navigation.organize" }
+    Nav { id: "storage", label: "settings.tab.storage", section: "settings.navigation.vaultPrivacy" }
+    Nav { id: "backup", label: "settings.tab.backup", section: "settings.navigation.vaultPrivacy" }
+    Nav { id: "portable", label: "settings.tab.portable", section: "settings.navigation.vaultPrivacy" }
+    Nav { id: "time-capsule", label: "settings.tab.timeCapsule", section: "settings.navigation.vaultPrivacy" }
+    Nav { id: "privacy", label: "settings.tab.privacySecurity", section: "settings.navigation.vaultPrivacy" }
+    Nav { id: "billing", label: "settings.tab.billing", section: "" }
+    Nav { id: "diagnostics", label: "settings.tab.diagnostics", section: "" }
+    Nav { id: "help", label: "settings.tab.help", section: "" }
+]
+
+pub const REGULAR_NAV: [Nav; 7] = [
+    Nav { id: "appearance", label: "settings.appearance.appearance", section: "settings.navigation.general" }
+    Nav { id: "mail-preferences", label: "settings.mode.mail", section: "settings.navigation.general" }
+    Nav { id: "accounts", label: "settings.tab.accounts", section: "settings.mode.navAccounts" }
+    Nav { id: "devices", label: "settings.accounts.tabDevices", section: "settings.mode.navAccounts" }
+    Nav { id: "backup", label: "settings.tab.backup", section: "settings.mode.navVault" }
+    Nav { id: "billing", label: "settings.tab.billing", section: "" }
+    Nav { id: "help", label: "settings.tab.help", section: "" }
+]
+
+/// Every place search can go: pages, hosts under their names, and settings.
+pub const ENTRIES: [Entry; 236] = [
+    Entry { page: "cleanup", section: "", section_key: "", label: "settings.tab.cleanup", words: "", icon: looks.ICON_SPARKLES, advanced: true }
+    Entry { page: "time-capsule", section: "", section_key: "", label: "settings.tab.timeCapsule", words: "", icon: looks.ICON_CLOCK, advanced: true }
+    Entry { page: "tracking", section: "", section_key: "", label: "settings.tab.tracking", words: "", icon: looks.ICON_EYE_OFF, advanced: true }
+    Entry { page: "migration", section: "", section_key: "", label: "settings.tab.migration", words: "", icon: looks.ICON_ARROW_LEFT_RIGHT, advanced: true }
+    Entry { page: "backup", section: "", section_key: "", label: "settings.tab.backup", words: "", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: false }
+    Entry { page: "portable", section: "", section_key: "", label: "settings.tab.portable", words: "", icon: looks.ICON_USB, advanced: true }
+    Entry { page: "appearance", section: "", section_key: "", label: "settings.appearance.appearance", words: "", icon: looks.ICON_PALETTE, advanced: false }
+    Entry { page: "mail-preferences", section: "", section_key: "", label: "settings.navigation.mailPreferences", words: "", icon: looks.ICON_SETTINGS, advanced: false }
+    Entry { page: "accounts", section: "", section_key: "", label: "settings.tab.accounts", words: "", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "devices", section: "", section_key: "", label: "settings.accounts.tabDevices", words: "", icon: looks.ICON_MONITOR_SMARTPHONE, advanced: false }
+    Entry { page: "templates", section: "", section_key: "", label: "settings.tab.templates", words: "", icon: looks.ICON_FILE_TEXT, advanced: true }
+    Entry { page: "ai-providers", section: "", section_key: "", label: "settings.tab.aiProviders", words: "", icon: looks.ICON_BOT, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.tabLabel", words: "", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "unsubscribe", section: "", section_key: "", label: "unsubscribe.tabLabel", words: "", icon: looks.ICON_MAIL_X, advanced: true }
+    Entry { page: "views", section: "", section_key: "", label: "views.section", words: "", icon: looks.ICON_LAYOUT_LIST, advanced: true }
+    Entry { page: "storage", section: "", section_key: "", label: "settings.tab.storage", words: "", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "data-usage", section: "", section_key: "", label: "settings.tab.dataUsage", words: "", icon: looks.ICON_GAUGE, advanced: true }
+    Entry { page: "security", section: "", section_key: "", label: "settings.tab.security", words: "", icon: looks.ICON_SHIELD, advanced: true }
+    Entry { page: "encryption", section: "", section_key: "", label: "pgp.tab", words: "", icon: looks.ICON_KEY_ROUND, advanced: true }
+    Entry { page: "network-activity", section: "", section_key: "", label: "settings.tab.networkActivity", words: "", icon: looks.ICON_NETWORK, advanced: true }
+    Entry { page: "billing", section: "", section_key: "", label: "settings.tab.billing", words: "", icon: looks.ICON_CREDIT_CARD, advanced: false }
+    Entry { page: "language", section: "", section_key: "", label: "settings.tab.language", words: "", icon: looks.ICON_LANGUAGES, advanced: false }
+    Entry { page: "daemon", section: "", section_key: "", label: "settings.tab.daemon", words: "", icon: looks.ICON_SERVER, advanced: true }
+    Entry { page: "logs", section: "", section_key: "", label: "settings.tab.logs", words: "", icon: looks.ICON_SCROLL_TEXT, advanced: true }
+    Entry { page: "help", section: "", section_key: "", label: "settings.tab.help", words: "", icon: looks.ICON_MAIL, advanced: false }
+    Entry { page: "security", section: "", section_key: "", label: "settings.tab.privacySecurity", words: "", icon: looks.ICON_SHIELD, advanced: true }
+    Entry { page: "daemon", section: "", section_key: "", label: "settings.tab.diagnostics", words: "", icon: looks.ICON_ACTIVITY, advanced: true }
+    Entry { page: "appearance", section: "colors", section_key: "settings.appearance.section.colors", label: "settings.appearance.theme", words: "theme light dark mode", icon: looks.ICON_PALETTE, advanced: false }
+    Entry { page: "appearance", section: "colors", section_key: "settings.appearance.section.colors", label: "settings.colors.palette", words: "palette color colour indigo graphite teal mono slate stone sage clay blue gray grey muted neutral custom own colors hex code picker paste", icon: looks.ICON_PALETTE, advanced: false }
+    Entry { page: "appearance", section: "colors", section_key: "settings.appearance.section.colors", label: "settings.icons.title", words: "app icon dock taskbar purple teal launcher", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "colors", section_key: "settings.appearance.section.colors", label: "settings.appearance.emailViewerTheme", words: "email message theme light dark background", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "text", section_key: "settings.appearance.section.text", label: "settings.text.size", words: "text size font size zoom bigger larger smaller scale accessibility", icon: looks.ICON_PALETTE, advanced: false }
+    Entry { page: "appearance", section: "text", section_key: "settings.appearance.section.text", label: "settings.text.font", words: "font typeface family monospace coding developer dyslexia legibility installed google nerd fonts icons download preview", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "window", section_key: "settings.appearance.section.window", label: "workspace.mailExperience", words: "mail view email chat", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "window", section_key: "settings.appearance.section.window", label: "workspace.readingPane", words: "reading pane layout columns beside below", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "window", section_key: "settings.appearance.section.window", label: "workspace.navigation", words: "sidebar navigation folders bubbles list", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "window", section_key: "settings.appearance.section.window", label: "workspace.menuBar", words: "menu bar menubar file logs hide linux title bar", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "sidebar", section_key: "settings.appearance.section.sidebar", label: "workspace.sidebarAccounts", words: "sidebar layout accounts list account switcher menu", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "sidebar", section_key: "settings.appearance.section.sidebar", label: "workspace.sidebarFolders", words: "sidebar layout folders section scroll separate split stacked under account nested pinned only smart quiet tabs chips account tree arrow expand mail app", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "sidebar", section_key: "settings.appearance.section.sidebar", label: "workspace.sidebarItems", words: "sidebar customize hide show notes to self contacts scheduled insights views shortcuts focus session toolbar bottom bar reorder accounts order all inboxes links report bug discord download progress", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "sidebar", section_key: "settings.appearance.section.sidebar", label: "sidebar.customize.position", words: "sidebar shortcuts position above below accounts bottom top move notes contacts", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "sidebar", section_key: "settings.appearance.section.sidebar", label: "sidebar.customize.progressPosition", words: "sidebar download progress bar position top bottom move emails downloaded", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "sidebar", section_key: "settings.appearance.section.sidebar", label: "workspace.groupRows", words: "account group rows color colour badge icon fold arrow chevron collapse expand sidebar", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "sidebar", section_key: "settings.appearance.section.sidebar", label: "workspace.backupStatusLocation", words: "backup status location indicator icon badge avatar green check info hide hidden sidebar", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "sidebar", section_key: "settings.appearance.section.sidebar", label: "workspace.folderIcons", words: "folder icons color colorful theme accent drawer sidebar", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "message-list", section_key: "settings.appearance.section.messageList", label: "workspace.messageRows", words: "message rows density compact single two lines", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "message-list", section_key: "settings.appearance.section.messageList", label: "workspace.listDensity", words: "message list rows density compact comfortable spacing dense tight", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "message-list", section_key: "settings.appearance.section.messageList", label: "listPreview.title", words: "preview snippet excerpt body text lines message list rows", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "message-list", section_key: "settings.appearance.section.messageList", label: "workspace.accountMarks", words: "account color colour tint stripe bar left edge marker all inboxes unified which account mailbox sidebar highlight hover", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "reading", section_key: "settings.appearance.section.reading", label: "settings.appearance.threadMode", words: "conversation conversations thread threads grouping ungroup", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "reading", section_key: "settings.appearance.section.reading", label: "settings.appearance.threadSortOrder", words: "thread conversation reply sort order newest oldest", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "reading", section_key: "settings.appearance.section.reading", label: "settings.appearance.signatureDisplay", words: "signature reading collapse hide", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "reading", section_key: "settings.appearance.section.reading", label: "settings.appearance.rowHighlight", words: "highlight selection hover pointer", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "reading", section_key: "settings.appearance.section.reading", label: "settings.appearance.actionButtonStyle", words: "toolbar action buttons icons labels", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "date-time", section_key: "settings.appearance.section.dateTime", label: "settings.appearance.dateFormat", words: "date format custom regional", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "date-time", section_key: "settings.appearance.section.dateTime", label: "settings.appearance.timeFormat", words: "time format 12 24 hour clock", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "quick-actions", section_key: "quickActions.title", label: "quickActions.presets", words: "preset action set gmail outlook thunderbird mailvault default switch from another app", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "quick-actions", section_key: "quickActions.title", label: "quickActions.layout", words: "quick action toolbar button layout inline menu radial favorite order customize appearance", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "quick-actions", section_key: "quickActions.title", label: "quickActions.surface.row", words: "list row message thread actions archive move label star", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "quick-actions", section_key: "quickActions.title", label: "quickActions.surface.selection", words: "selected bulk toolbar actions delete archive move", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "quick-actions", section_key: "quickActions.title", label: "quickActions.surface.reader", words: "reader email toolbar actions reply forward", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "quick-actions", section_key: "quickActions.title", label: "quickActions.scope", words: "mailbox account unified search archive explorer scoped per-view reset", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "appearance", section: "quick-actions", section_key: "quickActions.title", label: "quickActions.palette", words: "neutral semantic custom color color palette", icon: looks.ICON_PALETTE, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.defaultMail.title", words: "default email app mailto links", icon: looks.ICON_SETTINGS, advanced: false }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.closeToTray", words: "close window quit exit tray keep running background x button", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.refreshAppLaunch", words: "sync refresh startup launch", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.autoRefreshInterval", words: "sync refresh interval automatic check", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.autoDownloadAttachments", words: "attachments download automatic", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.attachmentReminder", words: "attachment reminder forgot missing send", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.previewTextRecognition", words: "recognize text ocr preview attachment image scanned pdf select copy live text", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.sendDelay", words: "undo send delay sending", icon: looks.ICON_SETTINGS, advanced: false }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.markEmailsRead", words: "mark read unread delay", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.delayBeforeMarkingRead", words: "mark read delay seconds", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.whenAnEmailIsDeleted", words: "after delete next previous unread email selection", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.afterDeleteSameAccount", words: "after delete same account all inboxes unified", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.search", words: "search history clear", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.searchHistoryLimit", words: "search history limit saved searches", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.popularFiltersPeriod", words: "popular filters history period", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.numberPopularFiltersShow", words: "popular filters number limit", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.composeOpen.title", words: "compose open mode new email window separate popup inline default", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.deleteAction", words: "delete action default trash everywhere permanently server vault backup", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.confirmDeleteEverywhere", words: "confirm before deleting everywhere ask skip warning dialog permanently purge", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.confirmBeforeDelete", words: "confirm before delete ask skip warning dialog permanently", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.swipe.title", words: "swipe gesture trackpad two finger left right archive snooze", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.swipe.enabled", words: "swipe gesture trackpad two finger enable turn off", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.swipe.left", words: "swipe gesture trackpad two finger left archive delete snooze move read star", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.swipe.right", words: "swipe gesture trackpad two finger right archive delete snooze move read star", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.updateTrackTitle", words: "update updates software nightly stable beta channel track release check version upgrade auto-update sparkle", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.updateTrackLabel", words: "update track nightly stable beta channel choose select", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "settings.behavior.updateTrackCheckNow", words: "check for updates now manual update version", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "behavior", section_key: "generalSettings.behavior", label: "tips.setting.label", words: "daily tips one a day tip customize learn quiz setup new install turn off stop", icon: looks.ICON_SETTINGS, advanced: false }
+    Entry { page: "mail-preferences", section: "fields", section_key: "fields.section", label: "fields.section", words: "custom fields extra properties per account labels", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "fields", section_key: "fields.section", label: "fields.newName", words: "add custom field name new field create", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "fields", section_key: "fields.section", label: "fields.newKind", words: "custom field kind type text number date select", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "fields", section_key: "fields.section", label: "fields.copyFrom", words: "copy custom fields another account duplicate", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.enableDesktopNotifications", words: "notifications alerts desktop", icon: looks.ICON_SETTINGS, advanced: false }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.showEmailPreview", words: "notification message preview", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.newEmailSound", words: "notification sound chime audio mac preview", icon: looks.ICON_SETTINGS, advanced: false }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.perAccountSettings", words: "notifications account folders", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.badge", words: "badge dock unread count", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.showBadgeCount", words: "dock badge counter count", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.badgeShows", words: "dock badge unread total messages count", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.backupNotifications", words: "backup notification success failure", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.notifyWhenBackupCompletes", words: "backup notification success complete", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.notifyWhenBackupFails", words: "backup notification failure error", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "settings.notifications.previewSound", words: "preview sound play test notification chime", icon: looks.ICON_SETTINGS, advanced: false }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "notifyPolicy.quietHours.title", words: "quiet hours mute silence do not disturb schedule night", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "notifyPolicy.views.title", words: "notifications saved view mute silence desktop mobile phone both none", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "notifyPolicy.allowlist.title", words: "priority senders allowlist important vip always notify", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "notifications", section_key: "settings.notifications.notifications", label: "notifyPolicy.log.title", words: "notification log history recent decisions sent activity", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "shortcuts", section_key: "shortcuts.keyboardShortcuts", label: "shortcuts.keyboardShortcuts", words: "keyboard shortcuts hotkeys keys", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "mail-preferences", section: "shortcuts", section_key: "shortcuts.keyboardShortcuts", label: "settings.shortcuts.enableKeyboardShortcuts", words: "enable disable keyboard shortcuts hotkeys", icon: looks.ICON_SETTINGS, advanced: true }
+    Entry { page: "accounts", section: "profile", section_key: "settings.accounts.sectionProfile", label: "settings.accounts.displayName", words: "name sender from identity", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "profile", section_key: "settings.accounts.sectionProfile", label: "settings.accounts.group", words: "personal work study sidebar section", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "profile", section_key: "settings.accounts.sectionProfile", label: "settings.accounts.emailSignature", words: "signature email sign off footer", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "profile", section_key: "settings.accounts.sectionProfile", label: "settings.accounts.enableSignature", words: "signature enable toggle on off", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "groups", section_key: "settings.groups.tabGroups", label: "settings.groups.tabGroups", words: "groups page sidebar sections rename delete members accounts assign move drag ungrouped", icon: looks.ICON_USER, advanced: true }
+    Entry { page: "accounts", section: "groups", section_key: "settings.groups.tabGroups", label: "settings.groups.newGroup", words: "new group create add section name", icon: looks.ICON_USER, advanced: true }
+    Entry { page: "accounts", section: "groups", section_key: "settings.groups.tabGroups", label: "settings.groups.changeIcon", words: "group icon emoji image picture symbol pick any emoji", icon: looks.ICON_USER, advanced: true }
+    Entry { page: "accounts", section: "groups", section_key: "settings.groups.tabGroups", label: "settings.accounts.groupColor", words: "group color colour hex code paste picker swatch sidebar badge", icon: looks.ICON_USER, advanced: true }
+    Entry { page: "accounts", section: "aliases", section_key: "settings.accounts.sectionAliases", label: "settings.accounts.aliases.listTitle", words: "aliases list send as alias address addresses identity from proxy look for find", icon: looks.ICON_USER, advanced: true }
+    Entry { page: "accounts", section: "aliases", section_key: "settings.accounts.sectionAliases", label: "settings.accounts.aliases.addAddress", words: "add new alias send as address identity from proxy", icon: looks.ICON_USER, advanced: true }
+    Entry { page: "accounts", section: "aliases", section_key: "settings.accounts.sectionAliases", label: "settings.accounts.aliases.defaultAddress", words: "default from send mail as alias address identity sending", icon: looks.ICON_USER, advanced: true }
+    Entry { page: "accounts", section: "aliases", section_key: "settings.accounts.sectionAliases", label: "settings.accounts.aliases.nameLabel", words: "alias name display name send as identity from sender proxy", icon: looks.ICON_USER, advanced: true }
+    Entry { page: "accounts", section: "connection", section_key: "settings.accounts.sectionConnection", label: "settings.accounts.password", words: "password update reset authentication login reconnect oauth", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "connection", section_key: "settings.accounts.sectionConnection", label: "googleClient.settingsLabel", words: "google gmail sign in sign-in app client thunderbird mailvault own oauth verification switch reconnect", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "connection", section_key: "settings.accounts.sectionConnection", label: "account.msTransport", words: "microsoft outlook hotmail office 365 graph imap connect over transport switch protocol", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "connection", section_key: "settings.accounts.sectionConnection", label: "settings.accounts.mailServer", words: "mail server imap smtp connection hostname port", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "connection", section_key: "settings.accounts.sectionConnection", label: "settings.accounts.sentFolder", words: "sent folder mailbox sent messages", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "advanced", section_key: "settings.accounts.sectionAdvanced", label: "settings.accounts.picture", words: "account picture photo image avatar profile", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "advanced", section_key: "settings.accounts.sectionAdvanced", label: "settings.accounts.gravatar", words: "gravatar account picture photo avatar load privacy", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "advanced", section_key: "settings.accounts.sectionAdvanced", label: "settings.accounts.avatarColor", words: "account avatar color colour", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "advanced", section_key: "settings.accounts.sectionAdvanced", label: "settings.accounts.accountVisible", words: "account visible visibility hidden hide", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "accounts", section: "advanced", section_key: "settings.accounts.sectionAdvanced", label: "settings.accounts.removeAccount", words: "account remove delete disconnect", icon: looks.ICON_USER, advanced: false }
+    Entry { page: "devices", section: "", section_key: "", label: "settings.phoneSetup.title", words: "mobile app phone iphone android set up qr code devices pair import accounts computer desktop receive setup transfer scan", icon: looks.ICON_MONITOR_SMARTPHONE, advanced: false }
+    Entry { page: "devices", section: "", section_key: "", label: "settings.copySettings.title", words: "copy settings sync transfer templates signatures views another device phone computer qr code show scan camera", icon: looks.ICON_MONITOR_SMARTPHONE, advanced: false }
+    Entry { page: "devices", section: "", section_key: "", label: "settings.transfer.title", words: "export import transfer move migrate another computer new mac accounts passwords encrypted file", icon: looks.ICON_MONITOR_SMARTPHONE, advanced: false }
+    Entry { page: "views", section: "", section_key: "", label: "views.section", words: "view views saved filter filters smart folder builder preview", icon: looks.ICON_LAYOUT_LIST, advanced: true }
+    Entry { page: "views", section: "", section_key: "", label: "views.new", words: "create new view saved filter", icon: looks.ICON_LAYOUT_LIST, advanced: true }
+    Entry { page: "views", section: "", section_key: "", label: "views.showTimeline", words: "timeline month scrubber view default show edit", icon: looks.ICON_LAYOUT_LIST, advanced: true }
+    Entry { page: "daemon", section: "", section_key: "", label: "settings.pendingActions.title", words: "pending queued unfinished actions delete move flag retry stuck offline queue", icon: looks.ICON_SERVER, advanced: true }
+    Entry { page: "daemon", section: "", section_key: "", label: "settings.daemon.alwaysOn.label", words: "daemon always on background login item startup launch keep running", icon: looks.ICON_SERVER, advanced: true }
+    Entry { page: "storage", section: "search-index", section_key: "settings.searchIndex.title", label: "settings.searchIndex.bodies", words: "search index body bodies message text words find offline", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "search-index", section_key: "settings.searchIndex.title", label: "settings.searchIndex.attachments", words: "search index attachments pdf word excel powerpoint premium", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "search-index", section_key: "settings.searchIndex.title", label: "settings.searchIndex.imageText", words: "search index image text ocr recognize photos scanned premium macos", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "search-index", section_key: "settings.searchIndex.title", label: "settings.searchIndex.rebuild", words: "search index rebuild reindex attachments pdf ocr", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "search-index", section_key: "settings.searchIndex.title", label: "settings.searchIndex.concurrency", words: "search index mailboxes searched at once speed performance concurrency", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "", section_key: "", label: "settings.storage.downloadMode", words: "download mode on demand keep recent index only hoarder offline cache duration local email caching how long keep", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "", section_key: "", label: "settings.storage.keepWindow", words: "keep mail offline copies months year window cache duration how long", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "", section_key: "", label: "settings.storage.addCleanupRule", words: "cleanup rule automatic delete archive old emails age folder schedule", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "", section_key: "", label: "settings.storage.storageStatus", words: "storage usage space used disk size", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "", section_key: "", label: "settings.storage.formatLabel", words: "message format maildir jmap eml json records blobs convert conversion old files kept aside reclaim space", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "", section_key: "", label: "settings.storage.dangerZone", words: "empty vault delete everything reset erase all mail", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "", section_key: "", label: "deletedBin.title", words: "deleted emails recover restore undelete bin trash", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "storage", section: "", section_key: "", label: "deletedBin.retention", words: "deleted emails keep how long days retention purge", icon: looks.ICON_HARD_DRIVE, advanced: true }
+    Entry { page: "security", section: "", section_key: "", label: "settings.security.linkSafetyScanning", words: "security link safety scanning phishing malicious url check", icon: looks.ICON_SHIELD, advanced: true }
+    Entry { page: "security", section: "", section_key: "", label: "settings.security.clickConfirmation", words: "security click confirmation links warn before opening", icon: looks.ICON_SHIELD, advanced: true }
+    Entry { page: "security", section: "", section_key: "", label: "settings.security.askBeforeExternalContent", words: "security privacy external content remote images pictures load block ask automatically", icon: looks.ICON_SHIELD, advanced: true }
+    Entry { page: "encryption", section: "", section_key: "", label: "pgp.keyLabel", words: "openpgp pgp gpg gnupg encryption encrypted decrypt secret private key import armored", icon: looks.ICON_KEY_ROUND, advanced: true }
+    Entry { page: "encryption", section: "", section_key: "", label: "pgp.passphraseLabel", words: "openpgp pgp key passphrase password keychain", icon: looks.ICON_KEY_ROUND, advanced: true }
+    Entry { page: "encryption", section: "", section_key: "", label: "pgp.removeKey", words: "openpgp pgp remove delete key", icon: looks.ICON_KEY_ROUND, advanced: true }
+    Entry { page: "encryption", section: "", section_key: "", label: "smime.title", words: "smime.password", icon: looks.ICON_KEY_ROUND, advanced: true }
+    Entry { page: "encryption", section: "", section_key: "", label: "smime.password", words: "s/mime smime certificate file password p12 pfx", icon: looks.ICON_KEY_ROUND, advanced: true }
+    Entry { page: "encryption", section: "", section_key: "", label: "smime.remove", words: "s/mime smime remove delete certificate", icon: looks.ICON_KEY_ROUND, advanced: true }
+    Entry { page: "encryption", section: "", section_key: "", label: "smime.hideSubject", words: "s/mime smime hidden protected subject line header encrypt", icon: looks.ICON_KEY_ROUND, advanced: true }
+    Entry { page: "encryption", section: "", section_key: "", label: "smime.checkWithdrawn", words: "s/mime smime revoked withdrawn certificate crl revocation issuer check", icon: looks.ICON_KEY_ROUND, advanced: true }
+    Entry { page: "billing", section: "", section_key: "", label: "settings.billing.manageSubscription", words: "billing subscription manage cancel plan payment", icon: looks.ICON_CREDIT_CARD, advanced: false }
+    Entry { page: "billing", section: "", section_key: "", label: "settings.billing.devices", words: "billing devices premium license manage remove", icon: looks.ICON_CREDIT_CARD, advanced: false }
+    Entry { page: "billing", section: "", section_key: "", label: "lifecycle.setting.label", words: "billing premium messages reminders trial inbox notes from mailvault turn off", icon: looks.ICON_CREDIT_CARD, advanced: false }
+    Entry { page: "help", section: "", section_key: "", label: "settings.mode.showAdvanced", words: "advanced settings show all every more full expert regular simple mode options menu hidden", icon: looks.ICON_SLIDERS_HORIZONTAL, advanced: false }
+    Entry { page: "help", section: "", section_key: "", label: "settings.lessons.title", words: "lessons lesson daily tips tip list open again start over restart replay learn tour", icon: looks.ICON_MAIL, advanced: false }
+    Entry { page: "help", section: "", section_key: "", label: "settings.lessons.restart", words: "start the lessons again restart daily tips over from lesson one now", icon: looks.ICON_MAIL, advanced: false }
+    Entry { page: "templates", section: "", section_key: "", label: "settings.templates.templateName", words: "email template name create new", icon: looks.ICON_FILE_TEXT, advanced: true }
+    Entry { page: "templates", section: "", section_key: "", label: "settings.templates.templateBody", words: "email template body content text canned response", icon: looks.ICON_FILE_TEXT, advanced: true }
+    Entry { page: "language", section: "", section_key: "", label: "settings.language.report.title", words: "translation issue report wrong incorrect language bug", icon: looks.ICON_LANGUAGES, advanced: true }
+    Entry { page: "ai-providers", section: "", section_key: "", label: "ai.settings.enable", words: "ai artificial intelligence enable turn on quick replies compose", icon: looks.ICON_BOT, advanced: true }
+    Entry { page: "ai-providers", section: "", section_key: "", label: "ai.settings.provider", words: "ai provider local ollama endpoint apple intelligence choose", icon: looks.ICON_BOT, advanced: true }
+    Entry { page: "ai-providers", section: "", section_key: "", label: "ai.settings.endpointUrl", words: "ai endpoint url server address ollama openai", icon: looks.ICON_BOT, advanced: true }
+    Entry { page: "ai-providers", section: "", section_key: "", label: "ai.settings.endpointModel", words: "ai model name llama gguf", icon: looks.ICON_BOT, advanced: true }
+    Entry { page: "ai-providers", section: "", section_key: "", label: "ai.settings.endpointKey", words: "ai api key token credential", icon: looks.ICON_BOT, advanced: true }
+    Entry { page: "ai-providers", section: "", section_key: "", label: "ai.settings.skipPreview", words: "ai skip review preview before sending compose reply", icon: looks.ICON_BOT, advanced: true }
+    Entry { page: "unsubscribe", section: "", section_key: "", label: "unsubscribe.subscriptions", words: "unsubscribe newsletter mailing list one-click stop emails sender subscriptions", icon: looks.ICON_MAIL_X, advanced: true }
+    Entry { page: "unsubscribe", section: "", section_key: "", label: "unsubscribe.history", words: "unsubscribe history unsubscribed senders", icon: looks.ICON_MAIL_X, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.name", words: "auto tag rule name", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.instruction", words: "auto tag rule instruction plain english ai classify", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.tag", words: "auto tag label apply", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.inboxAction", words: "auto tag inbox action move archive", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.hasAttachments", words: "auto tag condition has attachment", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.listIdPresent", words: "auto tag mailing list header condition", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.fromAddress", words: "auto tag from address condition sender", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.fromDomain", words: "auto tag from domain condition sender", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.minConfidence", words: "auto tag minimum confidence ai threshold", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.allowRemote", words: "auto tag allow remote ai provider rule", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "auto-tags", section: "", section_key: "", label: "autoTag.enabledLabel", words: "auto tag rule enabled disabled toggle", icon: looks.ICON_TAG, advanced: true }
+    Entry { page: "data-usage", section: "", section_key: "", label: "settings.dataUsage.showUsageHover", words: "data usage show hover bandwidth tooltip", icon: looks.ICON_GAUGE, advanced: true }
+    Entry { page: "data-usage", section: "", section_key: "", label: "settings.dataUsage.account.dailyDownloadLimitMb", words: "data usage daily download limit mb bandwidth cap", icon: looks.ICON_GAUGE, advanced: true }
+    Entry { page: "data-usage", section: "", section_key: "", label: "settings.dataUsage.account.dailyUploadLimitMb", words: "data usage daily upload limit mb bandwidth cap", icon: looks.ICON_GAUGE, advanced: true }
+    Entry { page: "data-usage", section: "", section_key: "", label: "settings.dataUsage.account.warnWhenNearingDailyLimit", words: "data usage warn near limit notification", icon: looks.ICON_GAUGE, advanced: true }
+    Entry { page: "data-usage", section: "", section_key: "", label: "settings.dataUsage.account.pauseBackgroundDownloads", words: "data usage pause background downloads backup hoarder download ahead stop limit reached", icon: looks.ICON_GAUGE, advanced: true }
+    Entry { page: "logs", section: "", section_key: "", label: "settings.logs.verbosityTitle", words: "log detail level standard verbose verbosity", icon: looks.ICON_SCROLL_TEXT, advanced: true }
+    Entry { page: "logs", section: "", section_key: "", label: "settings.logs.clearLog2", words: "clear delete diagnostic logs", icon: looks.ICON_SCROLL_TEXT, advanced: true }
+    Entry { page: "backup", section: "restore", section_key: "settings.backup.importExport.tab", label: "settings.backup.importExport.zipHeading", words: "import export one time zip archive vault snapshot copy once", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "restore", section_key: "settings.backup.importExport.tab", label: "settings.backup.restore.exportBackup", words: "export backup zip vault download", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "restore", section_key: "settings.backup.importExport.tab", label: "settings.backup.restore.importBackup", words: "import backup zip vault restore", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "restore", section_key: "settings.backup.importExport.tab", label: "settings.backup.restore.exportMbox", words: "export mbox file standard format", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "restore", section_key: "settings.backup.importExport.tab", label: "settings.backup.restore.importMbox", words: "import mbox file standard format", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "restore", section_key: "settings.backup.importExport.tab", label: "settings.backup.restore.importOutlookThunderbird", words: "import outlook thunderbird pst ost olm profile migrate move mail from another app", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "config", section_key: "settings.backup.backupSettings", label: "settings.mailLocation.whereMailStored", words: "storage location where mail stored folder custom move vault files kept backup", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: false }
+    Entry { page: "backup", section: "config", section_key: "settings.backup.backupSettings", label: "settings.backup.config.storageLabel", words: "backup storage where folder drive second copy external scope what back up all emails", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "schedule", section_key: "settings.backup.backupSchedule", label: "settings.backup.schedule.automaticBackup", words: "automatic backup schedule enable archive mode gmail all mail only once questions unplug disconnect drive year free up space open eml without mailvault", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: false }
+    Entry { page: "backup", section: "schedule", section_key: "settings.backup.backupSchedule", label: "settings.backup.schedule.backupFrequency", words: "backup frequency how often hourly daily weekly", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "schedule", section_key: "settings.backup.backupSchedule", label: "settings.backup.schedule.pickHours", words: "backup hours pick specific times set hours schedule", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "schedule", section_key: "settings.backup.backupSchedule", label: "settings.backup.schedule.mailboxConcurrency", words: "backup mailboxes processed at once concurrency speed performance", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "abd", section_key: "settings.backup.abd.tab", label: "settings.backup.abd.backupCard.title", words: "archive back up backup delete remove server free space vault drive premium", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "backup", section: "abd", section_key: "settings.backup.abd.tab", label: "settings.backup.abd.archiveCard.title", words: "archive delete remove server free space vault only copy premium", icon: looks.ICON_HARD_DRIVE_DOWNLOAD, advanced: true }
+    Entry { page: "cleanup", section: "config", section_key: "", label: "settings.ai.customCategories", words: "cleanup custom categories ai classify email rules", icon: looks.ICON_SPARKLES, advanced: true }
+    Entry { page: "cleanup", section: "config", section_key: "", label: "settings.ai.learnedRules", words: "cleanup learned rules ai classify email automatic", icon: looks.ICON_SPARKLES, advanced: true }
+    Entry { page: "time-capsule", section: "config", section_key: "", label: "settings.timeCapsule.enableAutomaticSnapshots", words: "time capsule automatic snapshots enable schedule frequency daily weekly", icon: looks.ICON_CLOCK, advanced: true }
+    Entry { page: "tracking", section: "", section_key: "", label: "settings.tracking.blockTrackingPixels", words: "block tracking pixels privacy read receipts spy", icon: looks.ICON_EYE_OFF, advanced: true }
+    Entry { page: "network-activity", section: "", section_key: "", label: "netActivity.protocol", words: "network activity connections traffic hosts servers requests privacy protocol filter imap smtp https dns", icon: looks.ICON_NETWORK, advanced: true }
+    Entry { page: "network-activity", section: "", section_key: "", label: "netActivity.purpose", words: "network activity connections purpose filter sync send sign-in backup", icon: looks.ICON_NETWORK, advanced: true }
+    Entry { page: "network-activity", section: "", section_key: "", label: "netActivity.account", words: "network activity connections account filter", icon: looks.ICON_NETWORK, advanced: true }
+    Entry { page: "network-activity", section: "", section_key: "", label: "netActivity.retention", words: "network activity history keep retention delete saved days weeks month", icon: looks.ICON_NETWORK, advanced: true }
+    Entry { page: "network-activity", section: "", section_key: "", label: "netActivity.range", words: "network activity time range period last hour day week month", icon: looks.ICON_NETWORK, advanced: true }
+    Entry { page: "network-activity", section: "", section_key: "", label: "netActivity.map.label", words: "network activity map world countries where geolocation location", icon: looks.ICON_NETWORK, advanced: true }
+    Entry { page: "network-activity", section: "", section_key: "", label: "netActivity.map.countries", words: "network activity countries list where connections went local network", icon: looks.ICON_NETWORK, advanced: true }
+    Entry { page: "migration", section: "", section_key: "", label: "settings.migration.selectSourceAccount", words: "migrate mailbox move emails between accounts servers", icon: looks.ICON_ARROW_LEFT_RIGHT, advanced: true }
+    Entry { page: "migration", section: "", section_key: "", label: "settings.migration.migrationHistory", words: "migration history past migrations log", icon: looks.ICON_ARROW_LEFT_RIGHT, advanced: true }
+    Entry { page: "portable", section: "", section_key: "", label: "portable.title", words: "portable usb stick external drive run from drive copy take with you", icon: looks.ICON_USB, advanced: true }
+    Entry { page: "portable", section: "", section_key: "", label: "portable.copyConfig", words: "portable copy accounts settings to drive", icon: looks.ICON_USB, advanced: true }
+    Entry { page: "portable", section: "", section_key: "", label: "portable.copyMail", words: "portable copy all mail emails to drive", icon: looks.ICON_USB, advanced: true }
+    Entry { page: "portable", section: "", section_key: "", label: "portable.removeFromHost", words: "portable remove offload delete mail accounts from this computer", icon: looks.ICON_USB, advanced: true }
+    Entry { page: "portable", section: "", section_key: "", label: "portable.newPassword", words: "portable password passphrase set new", icon: looks.ICON_USB, advanced: true }
+    Entry { page: "portable", section: "", section_key: "", label: "settings.transfer.confirmPassword", words: "portable password passphrase confirm repeat", icon: looks.ICON_USB, advanced: true }
+    Entry { page: "portable", section: "", section_key: "", label: "portable.running.title", words: "portable running from drive usb eject lock", icon: looks.ICON_USB, advanced: true }
+    Entry { page: "portable", section: "", section_key: "", label: "portable.currentPassword", words: "portable password passphrase change current", icon: looks.ICON_USB, advanced: true }
+]
+
+/// Settings that Regular pages show.
+pub const REGULAR_SETTINGS: [str; 34] = [
+    "settings.notifications.previewSound"
+    "settings.appearance.theme"
+    "settings.colors.palette"
+    "settings.text.size"
+    "settings.notifications.enableDesktopNotifications"
+    "settings.notifications.newEmailSound"
+    "settings.behavior.sendDelay"
+    "settings.behavior.defaultMail.title"
+    "tips.setting.label"
+    "settings.accounts.displayName"
+    "settings.accounts.group"
+    "settings.accounts.emailSignature"
+    "settings.accounts.enableSignature"
+    "settings.accounts.password"
+    "googleClient.settingsLabel"
+    "account.msTransport"
+    "settings.accounts.mailServer"
+    "settings.accounts.sentFolder"
+    "settings.accounts.picture"
+    "settings.accounts.gravatar"
+    "settings.accounts.avatarColor"
+    "settings.accounts.accountVisible"
+    "settings.accounts.removeAccount"
+    "settings.mailLocation.whereMailStored"
+    "settings.backup.schedule.automaticBackup"
+    "settings.phoneSetup.title"
+    "settings.copySettings.title"
+    "settings.transfer.title"
+    "settings.billing.manageSubscription"
+    "settings.billing.devices"
+    "lifecycle.setting.label"
+    "settings.mode.showAdvanced"
+    "settings.lessons.title"
+    "settings.lessons.restart"
+]
+
+/// The sections a Regular page shows whole.
+pub const REGULAR_SECTIONS: [(str, str); 7] = [
+    ("appearance", "colors")
+    ("appearance", "text")
+    ("mail-preferences", "")
+    ("accounts", "profile")
+    ("accounts", "connection")
+    ("accounts", "advanced")
+    ("backup", "")
+]
+

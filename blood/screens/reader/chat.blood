@@ -1,0 +1,333 @@
+/// The mail as conversations with people: who there is, what about, and what was said. Today's groupByCorrespondent and
+/// buildThreads (src/utils/emailParser.js) and ChatViewWrapper.
+namespace reader
+
+@derive(Eq, Show)
+pub enum ChatDo {
+    Person(str)
+    Topic(frame.Key)
+    Back
+    Search(str)
+    /// All mail, what is on the server, what is in the vault.
+    Source { at: u64 }
+    /// The whole of it instead of the cleaned words.
+    Whole { serial: u64 }
+    Quote { serial: u64 }
+    Signature { serial: u64 }
+    Reply { key: frame.Key }
+    Open { serial: u64 }
+}
+@derive(Copy, Eq, Show)
+pub enum Step { People, Topics, Talk }
+
+/// Somebody one writes with.
+pub struct Party {
+    pub address: str
+    pub name: str
+    pub rows: Vec<u64> = []
+    pub unread: u64 = 0
+    pub at: i64 = 0
+    pub date: str = ""
+    pub subject: str = ""
+    pub preview: str = ""
+}
+pub struct Topic { pub rows: Vec<u64>, pub subject: str, pub unread: u64, pub from: i64, pub to: i64, pub files: bool }
+
+pub struct Chat {
+    pub at: Step = .People
+    pub swap: motions.Swap<Step> = motions.swap(Step.People, motions.CHAT_LEFT)
+    /// Whose conversations these are; each account keeps its own place.
+    of: str = ""
+    kept: std.Map<str, (Step, str, Option<frame.Key>)> = std.Map.new()
+    pub who: str = ""
+    pub topic: Option<frame.Key> = .None
+    /// Made anew when the rows change, not on each draw.
+    pub people: Vec<Party> = []
+    pub topics: Vec<Topic> = []
+    pub search: str = ""
+    pub source: u64 = 0
+    /// How many people are drawn; more as one scrolls.
+    pub most: u64 = PEOPLE
+    /// The mails of the open conversation that are on screen, oldest first.
+    pub said: Vec<frame.Key> = []
+    pub most_said: u64 = SAID
+    /// From the last frame: the oldest mail is within a screen, and the bubbles near what is seen.
+    early: bool = false
+    near: Vec<u64> = []
+    /// The first bubble in view and how far down the talk it began, so that what grows over it doesn't move it.
+    anchor: Option<(u64, f32)> = .None
+    gone: f32 = 0.0
+    /// The end of the conversation stays in view until one scrolls up.
+    bottom: bool = true
+    tall: f32 = 0.0
+    pub whole: u64 = 0
+    pub quotes: Vec<u64> = []
+    pub signs: Vec<u64> = []
+    /// Per row the color of its sender alert and of its link alert.
+    pub alerts: std.Map<str, (str, str)> = std.Map.new()
+}
+const PEOPLE: u64 = 50
+/// Of a longer conversation its newest mails first, and as many more whenever one comes near the oldest of them.
+const SAID: u64 = 30
+/// How often a longer one looks where it is scrolled to: a scroll tells nobody.
+const LOOK_MS: u64 = 250
+/// So many bubbles may all have a web view; of more only those near what is seen, as the reader has a hundred.
+const PAGES: u64 = 60
+/// Rows that are asked about at once.
+const ASKED: u64 = 500
+
+/// The name to show: without quotes, and never an address.
+pub fn clean_name(name: str, address: str) -> str {
+    let out = name.trim()
+    if out.len() > 1 && out.starts_with("\"") && out.ends_with("\"") { out = out[1..out.len() - 1].clone() }
+    out = out.replace("\\\"", "\"").trim()
+    if out == "" { return if address == "" { "Unknown" } else { address.clone() } }
+    if out.contains("@") { return (if address == "" { out } else { address.clone() }).split("@")[0].clone() }
+    out.clone()
+}
+/// The first 50 letters, on one line.
+pub fn short_preview(text: str) -> str {
+    let all = std.text.join(text.split_whitespace().map(|x| x.clone()), " ")
+    let n: u64 = 0
+    let at: u64 = 0
+    for ch in all.chars() { if n == 50 { return "${all[0..at]}..." }; n += 1; at += std.text.decode_char(all, at).len; let _ = ch }
+    all
+}
+fn answers(subject: str) -> bool { let low = subject.trim().lower(); bare_subject(subject) != subject.trim() && (low.starts_with("re") || low.starts_with("fw")) }
+const MONTH: i64 = 2_592_000
+/// `groups`, and a lone answer that names no mail joins the conversation with its subject that is nearest in time, within a month.
+pub fn topic_groups(rows: Vec<frame.Row>) -> Vec<u64> {
+    let of = groups(rows)
+    let size: std.Map<u64, u64> = std.Map.new()
+    for g in of { let _ = size.insert(g, (size.lookup(g) ?? 0) + 1) }
+    let about: std.Map<str, Vec<u64>> = std.Map.new()
+    let lone: Vec<(i64, u64)> = []
+    let keys: Vec<str> = rows.map(|r| "${r.key.account} ${bare_subject(r.mail.subject.clone() ?? "")}")
+    for i in 0..rows.len() {
+        let m = rows[i].mail
+        let named = (m.parent.clone() ?? "") != "" || !(m.references.clone() ?? []).is_empty()
+        if (size.lookup(of[i]) ?? 1) == 1 && !named && answers(m.subject.clone() ?? "") { lone.push((when_of(rows[i]), i)) }
+        else { let list = about.get_cloned_str(keys[i]) ?? []; list.push(i); let _ = about.insert(keys[i].clone(), move list) }
+    }
+    lone.sort_by(|a, b| a.0.cmp(b.0))
+    for (at, i) in lone {
+        let best: Option<u64> = .None
+        let gap = MONTH + 1
+        let list = about.get_cloned_str(keys[i]) ?? []
+        for k in list { let far = (when_of(rows[k]) - at).abs(); if far < gap { gap = far; best = .Some(k) } }
+        if best is .Some(k) { of[i] = of[k] }
+        list.push(i)
+        let _ = about.insert(keys[i].clone(), move list)
+    }
+    of
+}
+/// Everybody in these rows, the last one to write first. The list doesn't say to whom a mail went, so one's own mail belongs to
+/// its first reader when its letter is here, else to whoever else is in its conversation.
+pub fn parties(rows: Vec<frame.Row>, shown: Vec<bool>, of: Vec<u64>, own: Vec<str>, to: std.Map<u64, Person>) -> Vec<Party> {
+    let other: std.Map<u64, u64> = std.Map.new()
+    for i in 0..rows.len() { let a = from_of(rows[i]).address; if a != "" && !is_own(a, own) && other.lookup(of[i]) is .None { let _ = other.insert(of[i], i) } }
+    let out: Vec<Party> = []
+    let at: std.Map<str, u64> = std.Map.new()
+    for i in 0..rows.len() {
+        if !shown[i] { continue }
+        let from = from_of(rows[i])
+        let who = from.clone()
+        if is_own(from.address, own) { who = to.get_cloned(i) ?? (if other.lookup(of[i]) is .Some(k) { from_of(rows[k]) } else { Person {} }) }
+        let key = who.address.lower()
+        if key == "" { continue }
+        let name = clean_name(who.name, who.address)
+        let p = at.get_cloned_str(key) ?? out.len()
+        if p == out.len() { out.push(Party { address: key.clone(), name: name.clone() }); let _ = at.insert(key, p) }
+        let weak = out[p].name.contains("@") || !out[p].name.contains(" ")
+        if weak && !name.contains("@") && name.contains(" ") { out[p].name = name }
+        if rows[i].unread() { out[p].unread += 1 }
+        let t = when_of(rows[i])
+        if out[p].rows.is_empty() || t > out[p].at {
+            let m = rows[i].mail
+            out[p].at = t
+            out[p].date = m.date.clone() ?? (m.arrived.clone() ?? "")
+            out[p].subject = m.subject.clone() ?? ""
+            out[p].preview = short_preview(m.preview.clone() ?? "")
+        }
+        out[p].rows.push(i)
+    }
+    out.sort_by(|a, b| b.at.cmp(a.at))
+    out
+}
+fn from_of(r: frame.Row) -> Person { if r.mail.from is .Some(p) { Person { name: p.name.clone() ?? "", address: p.address.clone() ?? "" } } else { Person {} } }
+/// What these mails are about, the newest first; each has its mails oldest first.
+pub fn topics_of(all: Vec<frame.Row>, rows: Vec<u64>) -> Vec<Topic> {
+    let mine: Vec<frame.Row> = rows.map(|i| frame.Row { key: all[i].key.clone(), mail: all[i].mail.clone() })
+    let of = topic_groups(mine)
+    let out: Vec<Topic> = []
+    let at: std.Map<u64, u64> = std.Map.new()
+    for k in 0..rows.len() {
+        let n = at.lookup(of[k]) ?? out.len()
+        if n == out.len() { out.push(Topic { rows: [], subject: "", unread: 0, from: 0, to: 0, files: false }); let _ = at.insert(of[k], n) }
+        out[n].rows.push(rows[k])
+        if mine[k].unread() { out[n].unread += 1 }
+        if mine[k].mail.files ?? false { out[n].files = true }
+    }
+    for t in mut out {
+        t.rows.sort_by(|a, b| when_of(all[a]).cmp(when_of(all[b])))
+        t.from = when_of(all[t.rows[0]])
+        t.to = when_of(all[t.rows[t.rows.len() - 1]])
+        t.subject = bare_subject(all[t.rows[0]].mail.subject.clone() ?? "")
+    }
+    out.sort_by(|a, b| b.to.cmp(a.to))
+    out
+}
+
+fn State.chat_open(s: State, d: frame.Desk) -> bool { !s.beside && d.text("viewStyle", "list") == "chat" }
+/// Whose mail is in view.
+fn chat_place(d: frame.Desk) -> str { match d.place { .Folder { account, .. } => account.clone(), .View { account, .. } => account.clone(), _ => "" } }
+
+/// The rows changed, or what decides who one is.
+fn State.chat_rows(mut s: State, mut d: frame.Desk) {
+    if !s.chat_open(d) { return }
+    let place = chat_place(d)
+    if place != s.chat.of {
+        let _ = s.chat.kept.insert(s.chat.of.clone(), (s.chat.at, s.chat.who.clone(), s.chat.topic.clone()))
+        let (at, who, topic) = s.chat.kept.get_cloned_str(place) ?? (Step.People, "", .None)
+        s.chat.of = place
+        s.chat.who = who
+        s.chat.topic = topic
+        s.chat.search = ""
+        s.chat.step(at)
+    }
+    s.gather(d)
+    let rows: Vec<client.AlertRow> = []
+    for i in 0..std.num.min(d.rows.len(), ASKED) { let k = scope_key(d.rows[i].key); if !s.chat.alerts.contains(k) { let p = from_of(d.rows[i]); rows.push(client.AlertRow { id: k.clone(), key: k, from: client.Person { name: .Some(p.name), address: .Some(p.address) }, reply_to: .None }) } }
+    if !rows.is_empty() { d.ask(.Reader, "chat alerts", client.ALERTS, client.AlertRows { rows: move rows }) }
+}
+/// How today's settings name a mail.
+pub fn scope_key(k: frame.Key) -> str { "${k.account}-${k.mailbox}-${k.uid}" }
+fn State.chat_alerts(mut s: State, v: std.json.Value) {
+    let .Object { keys, .. } = v else { return }
+    for i in 0..keys.len() { let one = v.get(keys.get(i)) ?? .Null; let _ = s.chat.alerts.insert(keys.get(i).clone(), (word_of(one, "_senderAlert"), word_of(one, "_linkAlert"))) }
+}
+fn State.gather(mut s: State, d: frame.Desk) {
+    let source = s.chat.source
+    let shown: Vec<bool> = d.rows.map(|r| source == 0 || (source == 2) == (r.mail.stored ?? false))
+    let to: std.Map<u64, Person> = std.Map.new()
+    for m in s.mails { if m.phase is .Ready && !m.letter.to.is_empty() && row_of(d, m.key) is .Some(r) { let _ = to.insert(r, m.letter.to[0].clone()) } }
+    s.chat.people = parties(d.rows, shown, topic_groups(d.rows), own_addresses(d), to)
+    s.talk_topics(d)
+}
+fn State.talk_topics(mut s: State, d: frame.Desk) {
+    s.chat.topics.clear()
+    if s.chat.party() is .Some(p) { s.chat.topics = topics_of(d.rows, s.chat.people[p].rows) }
+    else if !(s.chat.at is .People) { s.chat.step(.People) }
+    if s.chat.at is .Talk && s.talk(d) is .None { s.chat.step(.Topics) }
+}
+pub fn Chat.party(c: Chat) -> Option<u64> { for i in 0..c.people.len() { if c.people[i].address == c.who { return .Some(i) } }; .None }
+/// The open conversation among the topics.
+fn State.talk(s: State, d: frame.Desk) -> Option<u64> {
+    let Option.Some(key) = s.chat.topic else { return .None }
+    for i in 0..s.chat.topics.len() { for r in s.chat.topics[i].rows { if r < d.rows.len() && d.rows[r].key == key { return .Some(i) } } }
+    .None
+}
+/// Whom the search leaves.
+pub fn Chat.found(c: Chat) -> Vec<u64> {
+    let q = c.search.trim().lower()
+    let out: Vec<u64> = []
+    for i in 0..c.people.len() { let p = c.people[i]; if q == "" || p.name.lower().contains(q) || p.address.contains(q) || p.subject.lower().contains(q) { out.push(i) } }
+    out
+}
+fn Chat.step(mut c: Chat, to: Step) {
+    if to == c.at { return }
+    c.at = to
+    c.swap.to(to, if to is .People { motions.CHAT_LEFT } else { motions.CHAT_RIGHT })
+}
+
+fn State.chat_on(mut s: State, mut d: frame.Desk, move what: ChatDo) {
+    match move what {
+        .Person(address) => { s.chat.who = address; s.chat.topic = .None; s.talk_topics(d); s.chat.step(.Topics) }
+        .Topic(key) => { s.chat.topic = .Some(move key); s.chat.whole = 0; s.chat.bottom = true; s.chat.tall = 0.0; s.chat.most_said = SAID; s.chat.early = false; s.chat.anchor = .None; s.chat.step(.Talk); s.follow_thread(mut d) }
+        .Back => { s.chat.step(if s.chat.at is .Talk { .Topics } else { .People }); s.follow_thread(mut d) }
+        .Search(text) => { s.chat.search = text; s.chat.most = PEOPLE }
+        .Source { at } => { s.chat.source = at; s.chat.most = PEOPLE; s.gather(d); s.follow_thread(mut d) }
+        .Whole { serial } => { s.chat.whole = if s.chat.whole == serial { 0 } else { serial }; s.pages(mut d) }
+        .Quote { serial } => flip(mut s.chat.quotes, serial)
+        .Signature { serial } => flip(mut s.chat.signs, serial)
+        .Reply { key } => d.say(.Write { kind: .Reply, mail: .Some(move key), to: "", text: "" })
+        .Open { serial } => if s.by_serial(serial) is .Some(i) { s.look_mail(mut d, i) }
+    }
+}
+fn flip(mut all: Vec<u64>, one: u64) { if all.contains(one) { all.retain(|x| x != one) } else { all.push(one) } }
+/// Holds the mails of the open conversation. Each counts as read after its time, as an open one does.
+fn State.chat_shown(mut s: State, mut d: frame.Desk) {
+    s.now_mail = 0
+    s.chat.said.clear()
+    if !(s.chat.at is .Talk) { return }
+    let Option.Some(t) = s.talk(d) else { return }
+    let rows = s.chat.topics[t].rows.clone()
+    let most = std.num.min(rows.len(), s.chat.most_said)
+    if most < rows.len() || most > PAGES { d.after(.Reader, "talk", LOOK_MS) }
+    for k in rows.len() - most..rows.len() { s.chat.said.push(d.rows[rows[k]].key.clone()) }
+    for key in s.chat.said.clone() {
+        let i = s.hold(mut d, key)
+        s.shown.push(s.mails[i].serial)
+        s.soon_read(mut d, i)
+    }
+}
+/// Older mails are read when one comes near them, and the web views go to the bubbles that are near.
+fn State.chat_look(mut s: State, mut d: frame.Desk) {
+    if !s.chat_open(d) || !(s.chat.at is .Talk) { return }
+    if s.chat.early { s.chat.early = false; s.chat.most_said += SAID }
+    s.follow_thread(mut d)
+}
+/// May this bubble have a web view now?
+fn State.in_reach(s: State, d: frame.Desk, serial: u64) -> bool { !s.chat_open(d) || s.chat.said.len() <= PAGES || s.chat.near.contains(serial) }
+/// Right before each draw: the steps slide, a talk keeps its end in view, and a long list of people grows.
+fn State.chat_settle<M>(mut s: State, mut scene: ui.Scene<M>, now: motions.Now, d: frame.Desk) {
+    if !s.chat_open(d) { return }
+    s.chat.swap.settle(now)
+    let step = s.body_id(d).child("step")
+    motions.place(mut scene, step, s.chat.swap.pose())
+    if s.chat.swap.view() is .Talk {
+        let list = step.child("talk")
+        let (room, all) = (motions.height_of(scene, list) ?? 0.0, motions.height_of(scene, list.child("in")) ?? 0.0)
+        let at = scene.eph.scroll_at(list, scene.now_ns).x
+        // It was scrolled away from the end it had in the last frame.
+        if s.chat.tall > 0.0 { s.chat.bottom = s.chat.tall - room - at < 40.0 }
+        if s.chat.bottom && all > room { let _ = scene.eph.scroll_by(list, all, all - room, scene.now_ns) }
+        s.chat.tall = all
+        s.keep_place(mut scene, list, all, room)
+        // The bar stands over its bubble. Where that is scrolled out it comes down to the edge of the talk, as far as the bubble goes.
+        for i in s.shown {
+            let row = list.child("in").child("said$i").child("row")
+            let (edge, top) = (top_of(scene, list), top_of(scene, row))
+            let most = motions.height_of(scene, row.child("line").child("part").child("bubble")) ?? 0.0
+            motions.place(mut scene, row.child("acts"), motions.Pose { y: drop_of(edge, top, most) - BAR_UP })
+        }
+    } else if s.chat.swap.view() is .People {
+        let list = step.child("list")
+        let all = motions.height_of(scene, list.child("in")) ?? 0.0
+        if all > 0.0 && s.chat.most < s.chat.people.len() && all - (motions.height_of(scene, list) ?? 0.0) - scene.eph.scroll_at(list, scene.now_ns).x < 200.0 { s.chat.most += PEOPLE; scene.invalidate() }
+    }
+}
+/// What grows over the first bubble in view doesn't move it, as in a browser. Where things lie is known from the last frame, `gone`
+/// is how far that was scrolled; a person may have scrolled on since.
+fn State.keep_place<M>(mut s: State, mut scene: ui.Scene<M>, list: ui.Id, all: f32, room: f32) {
+    let edge = top_of(scene, list) - s.chat.gone
+    let by: f32 = 0.0
+    if s.chat.anchor is .Some((i, was)) { if !s.chat.bottom && scene.slab.shown.find(list.child("in").child("said$i")) is .Some(_) { by = top_of(scene, list.child("in").child("said$i")) - edge - was } }
+    if by.abs() > 0.5 { let _ = scene.eph.scroll_by(list, by, std.num.max(all - room, 0.0), scene.now_ns) }
+    let gone = scene.eph.scroll_at(list, scene.now_ns).x
+    s.chat.gone = gone
+    s.chat.anchor = .None
+    s.chat.near.clear()
+    for i in s.shown {
+        let one = list.child("in").child("said$i")
+        let Option.Some(high) = motions.height_of(scene, one) else { continue }
+        let y = top_of(scene, one) - edge
+        if s.chat.anchor is .None && y + high > gone { s.chat.anchor = .Some((i, y)) }
+        if y + high > gone - room && y < gone + room * 2.0 { s.chat.near.push(i) }
+    }
+    s.chat.early = all > 0.0 && (all <= room || (!s.chat.bottom && gone < room))
+}
+fn top_of<M>(scene: ui.Scene<M>, id: ui.Id) -> f32 { if scene.slab.shown.find(id) is .Some(i) { scene.slab.shown.presented[i].y } else { 0.0 } }
+/// How far the bar over a bubble comes down.
+pub fn drop_of(edge: f32, top: f32, most: f32) -> f32 { std.num.max(std.num.min(edge - (top - BAR_UP), most), 0.0) }
+fn Chat.moving(c: Chat) -> bool { c.swap.moving() }

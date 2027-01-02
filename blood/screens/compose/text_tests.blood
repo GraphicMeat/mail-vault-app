@@ -1,0 +1,109 @@
+namespace compose
+
+test "a body as plain text" {
+    for (html, want) in [
+        ("<p>Hi</p><p><br></p><p>there</p>", "Hi\n\nthere"), ("<p>Hi<br></p><p>a<br>b</p>", "Hi\na\nb"), ("<p></p><p>--</p><p>Ona</p>", "--\nOna")
+        ("<ul><li><p>one</p></li><li><p>two</p><ol><li><p>deep</p></li></ol></li></ul>", "- one\n- two\n  1. deep")
+        ("<blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote>", "> a\n> > b"), ("<p>see <a href=\"https://example.com/x\">this</a>, <a href=\"https://example.com\">example.com</a></p>", "see this <https://example.com/x>, example.com")
+        ("<p>a &amp; b &lt;c&gt; &#8364;&nbsp;5 &#x41;</p>", "a & b <c> € 5 A"), ("<pre><code>x  y\n z</code></pre>", "x  y\n z"), ("<style>p{}</style><p>a</p><script>b</script>", "a"), ("  <div> a\n   b </div>", "a b")
+        ("", ""), ("a < b", "a < b"), ("<p>open", "open"), ("<", "<")
+    ] { assert to_text(html) == want }
+}
+
+test "pictures leave as parts, the same one once" {
+    let png = "data:image/png;base64,AAAA"
+    let (html, parts) = pictures_out("<p>a<img src=\"$png\" alt=\"cat.png\"><img class=\"x\" src='$png'><img src=\"https://example.com/y.png\"></p>", "d1")
+    assert parts.len() == 1 && parts[0].name == "cat.png" && parts[0].kind == "image/png" && parts[0].content == "AAAA"
+    assert html == "<p>a<img src=\"cid:d1.1@mailvault.inline\" alt=\"cat.png\"><img class=\"x\" src='cid:d1.1@mailvault.inline'><img src=\"https://example.com/y.png\"></p>"
+    let (_, two) = pictures_out("<img src=\"data:image/jpeg;base64,BBBB\"><img src=\"data:text/plain,hello\">", "d1")
+    assert two.len() == 1 && two[0].name == "inline-1.jpg"
+    assert pictures("<p><IMG src=x><img/></p>") == 2
+}
+
+test "the editor's spacing goes with the mail, what it says itself stays" {
+    assert spaced("<p>a</p><p style=\"color: red\">b</p><p style=\"margin: 0\">c</p>") == "<p style=\"margin: 0px 0px 0.25em;\">a</p><p style=\"color: red; margin: 0px 0px 0.25em;\">b</p><p style=\"margin: 0\">c</p>"
+    let signed = "<div data-mv-signature-html=\"\"><div><p>x</p></div><p>y</p></div>"
+    assert spaced(signed) == signed && spaced("$signed<p>z</p>") == "$signed<p style=\"margin: 0px 0px 0.25em;\">z</p>"
+    assert std.text.contains(spaced("<pre><code>x</code></pre>"), "white-space: pre-wrap") && !std.text.contains(spaced("<pre><code>x</code></pre>"), "1px 4px")
+}
+
+test "body and original go together and come apart again" {
+    let q = "<p><strong>Original</strong></p><p>old</p>"
+    for (forward) in [false, true] { assert parted(joined("<p>a</p>", q, forward)) == ("<p>a</p>", q.clone(), forward) }
+    assert parted("<p>a</p>") == ("<p>a</p>", "", false) && joined("<p>a</p>", "", true) == "<p>a</p>"
+}
+
+test "another signature takes the place of the old one" {
+    let (one, two) = ("<p></p><p>--</p><p>One</p>", "<p></p><p>--</p><p>Two</p>")
+    assert swapped("<p>Hi</p>$one", one, two, false) == "<p>Hi</p>$two"
+    assert swapped("<p>Hi</p><p><br></p><p>--</p><p>One</p>", one, two, false) == "<p>Hi</p>$two"
+    assert swapped("<p>Hi</p>", "", two, false) == "<p>Hi</p>$two" && swapped("<p>Hi</p>$one", one, "", false) == "<p>Hi</p>" && swapped("<p>Hi</p>", one, two, true) == "$two<p>Hi</p>"
+}
+
+test "text becomes paragraphs, never tags" { assert to_html("a <b>\n\nc") == "<p>a &lt;b&gt;</p><p><br></p><p>c</p>" && to_html("") == "" }
+
+// ---- Recipients ----
+
+test "typed and pasted addresses" {
+    assert read_addresses("a@example.com, \"Doe, John\" <j@example.com>; A@example.com\nx") == ["a@example.com", "\"Doe, John\" <j@example.com>", "x"]
+    assert read_addresses("a@example.com b@example.com") == ["a@example.com", "b@example.com"] && read_addresses("John Doe") == ["John Doe"]
+    assert read_addresses("mailto:a%40example.com?subject=x,y&cc=c@example.com") == ["a@example.com"] && read_addresses("<a@example.com>") == ["a@example.com"]
+    let p = read_paste("mailto:a@example.com?cc=b@example.com,c@example.com&bcc=d@example.com&to=e@example.com")
+    assert p.to == ["a@example.com", "e@example.com"] && p.cc == ["b@example.com", "c@example.com"] && p.bcc == ["d@example.com"]
+    assert percent("100%") == "100%" && percent("a%4") == "a%4" && percent("%41%zz") == "%41%zz"
+}
+test "a field as chips, and what is typed after them" {
+    let (chips, open) = split_field("a@example.com, b@example.com, jo ")
+    assert chips == ["a@example.com", "b@example.com"] && open == "jo "
+    assert add_to("a@example.com, ", "A@Example.com; b@example.com") == "a@example.com, b@example.com, "
+    assert rewritten("a@example.com, b@example.com, x", 0, "b@example.com, c@example.com") == "c@example.com, b@example.com, x" && rewritten("a@example.com, ", 0, "") == ""
+    assert without("a, b, c, d", [0, 2]) == "b, d" && without_token("Ann <a@example.com>, b@example.com, ", "A@example.com") == "b@example.com, "
+    assert shown("\"Doe, John\" <j@example.com>") == ("Doe, John", "j@example.com") && shown("j@example.com") == ("j@example.com", "j@example.com") && shown("john") == ("john", "")
+    assert is_valid("a@example.com") && is_valid("Ann <a@example.com>") && !is_valid("a@example") && !is_valid("a b@example.com") && !is_valid("@example.com") && !is_valid("a@.com")
+    assert written("Doe, John", "j@example.com") == "\"Doe, John\" <j@example.com>" && written("", "j@example.com") == "j@example.com" && written("Ann", "a@example.com") == "Ann <a@example.com>"
+    assert first_person("x, \"Lee, Ann\" <ann@example.com>") == .Some(("Lee, Ann", "ann@example.com"))
+}
+
+// ---- Identity and templates ----
+
+test "who a mail is from" {
+    let o = Own { id: "a1", email: "ona@example.com", name: "Ona", usual: "info@example.com", aliases: [Alias { address: "info@example.com", name: "Info" }, Alias { address: "Ona@example.com" }, Alias { address: "o.na+x@gmail.com", signs: true, text: "G" }], signature_on: true, signature_text: "Ona" }
+    assert o.addresses() == ["info@example.com", "ona@example.com", "o.na+x@gmail.com"]
+    assert o.sender_name("") == "Info" && o.sender_name("ona@example.com") == "Ona"
+    assert o.received_at(["ONA@example.com"]) == "ona@example.com" && o.received_at(["info@example.com", "ona@example.com"]) == "" && o.received_at(["ona@gmail.com"]) == "o.na+x@gmail.com" && o.received_at(["x@example.com"]) == ""
+    assert o.signature("") == "<p></p><p>--</p><p>Ona</p>" && o.signature("o.na+x@gmail.com") == "<p></p><p>--</p><p>G</p>"
+}
+test "a template is filled with what is known" {
+    let f = Filling { name: "Lee, Ann Marie", address: "ann@example.com", mine: "Ona" }
+    assert filled("Hi {First  Name}, {name} {email} {my name} {date} {other} {", f) == "Hi Ann, Lee, Ann Marie ann@example.com Ona {date} {other} {"
+    assert filled("{first name}/{name}", Filling { address: "jo.doe@example.com" }) == "jo/jo.doe" && filled("{{name}}", f) == "{Lee, Ann Marie}"
+}
+
+fn listed(json: str) -> Vec<client.Folder> {
+    let all: client.Folders = std.json.decode<client.Folders>(json) catch { _ => return [] }
+    all.mailboxes
+}
+test "the folder for sent mail is found inside others, under its mark or its name, and a chosen one only while it is there" {
+    provide { std.sys.Host } {
+        let d = rig()?.d
+        let gmail = "{\"path\":\"[Gmail]\",\"noselect\":true,\"children\":[{\"path\":\"[Gmail]/Gesendet\",\"specialUse\":\"\\\\Sent\"}]}"
+        for (list, chosen, told) in [
+            (gmail.clone(), "", "[Gmail]/Gesendet"), (gmail, "Gone", "[Gmail]/Gesendet")
+            ("{\"path\":\"INBOX\",\"children\":[{\"path\":\"INBOX.Sent Items\"}]}", "", "INBOX.Sent Items")
+            ("{\"path\":\"Sent\"},{\"path\":\"Mine\"}", "Mine", "Mine"), ("{\"path\":\"Sentinel\"}", "", "")
+        ] {
+            let _ = d.folders.insert("a9".clone(), listed("{\"mailboxes\":[$list]}"))
+            assert sent_folder(d, std.json.Value.parse("{\"sentFolderOverride\":\"$chosen\"}") ?? .Null, "a9") == told
+        }
+    }
+}
+test "an original under private mode names nobody" {
+    provide { std.sys.Host } {
+        let d = rig()?.d
+        let m = std.json.Value.parse("{\"to\":[{\"name\":\"Family\",\"address\":\"family@example.com\"},{\"address\":\"ona@example.com\"}]}") ?? .Null
+        assert people_of(d, m, "to") == "Family <family@example.com>, ona@example.com"
+        d.private_mode = true
+        let told = people_of(d, m, "to")
+        assert !std.text.contains(told, "Family") && !std.text.contains(told, "example")
+    }
+}

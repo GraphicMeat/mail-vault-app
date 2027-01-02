@@ -1,0 +1,443 @@
+/// Reader, threads, chat, export. The contract is in SCREENS.md.
+namespace reader
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// From this screen's tooltips.
+    Layer(layers.Act)
+    /// An action of a mail's bar; `at` is the button, for what opens under it.
+    Act { serial: u64, act: Act, with: str, at: ui.Id }
+    /// All actions of a mail.
+    More { serial: u64, at: ui.Id }
+    Close
+    Details { serial: u64 }
+    People { serial: u64 }
+    Insights { serial: u64 }
+    Sender { serial: u64, at: ui.Id }
+    /// The details of the sender check, under its shield.
+    Proof { serial: u64, at: ui.Id }
+    Alert { serial: u64, what: Alarm, at: ui.Id }
+    LoadOutside { serial: u64 }
+    Again { serial: u64 }
+    Quick { serial: u64, key: str }
+    NoQuick { serial: u64 }
+    Untag { serial: u64, id: str }
+    Builder
+    TrustIssuer { serial: u64 }
+    // Files
+    File { serial: u64, at: u64, what: FileDo }
+    /// A file is pulled off its row, or let go.
+    FileDrag { serial: u64, at: u64, on: bool }
+    FileMenu { serial: u64, at: u64, x: f32, y: f32 }
+    AllFiles { serial: u64 }
+    ShowFolder { serial: u64 }
+    LookStep { by: i64 }
+    LookZoom { by: i64 }
+    LookShut
+    // Threads
+    Fold { serial: u64 }
+    Pick { key: frame.Key }
+    Choose { on: bool }
+    Tick { key: frame.Key }
+    TickAll { on: bool }
+    ThreadMenu { at: ui.Id }
+    /// The choosing is over; the ticked ones stay picked in the list.
+    Chosen
+    /// Lets go of what is picked outside the conversation.
+    OnlyThread
+    KeepThread
+    Export
+    Save(ExportDo)
+    /// The arrows went to another choice.
+    Walk { to: ui.Id, what: ExportDo }
+    // Chat
+    Chat(ChatDo)
+    Folder(MoveDo)
+    NoteShut, NoteGo { star: bool }
+    /// A plan of the offer was pressed.
+    NotePlan { id: str }
+    Field { serial: u64, id: str, what: FieldDo }
+    Side(SideDo)
+    Key { act: Act }
+    Roll { dy: f32 }
+}
+@derive(Copy, Eq, Show)
+pub enum Alarm { Sender, ReplyTo, Link, Tracker }
+
+pub struct State {
+    pub mails: Vec<Mail> = []
+    serial: u64 = 0
+    /// The mails whose bodies are on screen, by serial.
+    shown: Vec<u64> = []
+    /// The open mail, and its conversation when it has more than one.
+    thread: Vec<frame.Key> = []
+    /// Folded or unfolded by the person, against what the thread does by itself.
+    folds: Vec<(frame.Key, bool)> = []
+    /// The mail the thread was opened on, which stands open by itself.
+    opened: Option<frame.Key> = .None
+    choosing: bool = false
+    /// Where the choosing began, and what was picked there.
+    before: Option<(frame.Place, Vec<frame.Key>)> = .None
+    /// How much of the time is over after which the open mail counts as read.
+    waited: motions.Glide = motions.Glide.rest(0.0)
+    /// Where the open mail was kept when it was last looked at, by its icon; and the light that crosses the line over it when that changed.
+    kept_as: Option<(u64, str)> = .None
+    handoff: motions.Glide = motions.Glide.rest(1.0)
+    insights: motions.Fold = motions.fold(motions.TOAST_TIME)
+    enter: motions.Part = motions.part(motions.READER)
+    tags: Vec<Tag> = []
+    pub schemas: Vec<Schema> = []
+    typing: Option<Typing> = .None
+    /// Values on their way, with what was there before.
+    unkept: Vec<(u64, str, std.json.Value)> = []
+    field_open: Option<(u64, str)> = .None
+    /// Senders' own signs (BIMI) that were asked for; `.None` while nobody answered.
+    logos: Vec<Logo> = []
+    tags_known: bool = false
+    maker: Maker = .None
+    queue: Vec<(u64, str)> = []
+    private: bool = false
+    terms: Vec<str> = []
+    /// Points that a page's wheel asked for and nobody has scrolled yet.
+    /// How much room the open mail has, from the last frame.
+    high: f32 = 0.0
+    /// Where that begins in the window, how far it is scrolled and how far it can be.
+    pane_top: f32 = 0.0
+    scrolled: f32 = 0.0
+    scroll_most: f32 = 0.0
+    roll: f32 = 0.0
+    pane_high: f32 = 0.0
+    files: Vec<FileState> = []
+    jobs: u64 = 0
+    /// Who the open mails name, while private mode is on.
+    people: privacy.Names = privacy.Names {}
+    pub look: Option<Look> = .None
+    side: Side = .None
+    side_from: ui.Id = ui.NO_KEY
+    /// The link that is asked about.
+    asked: str = ""
+    /// What a menu over a page is about.
+    under: Under = Under {}
+    /// The file that is pulled off its row now: its mail and where it stands in it.
+    tug: Option<(u64, u64)> = .None
+    /// Where the menu of a file was opened.
+    menu_spot: Option<(f32, f32)> = .None
+    ask_link: BadLink = BadLink { red: true, says: "", goes: "", why: "" }
+    /// Where each page lay in the last frame: its mail, x and y.
+    rects: Vec<(u64, f32, f32)> = []
+    move_filter: str = ""
+    move_for: Vec<frame.Key> = []
+    move_at: u64 = 0
+    chat: Chat = Chat {}
+    ex: Export = Export {}
+    pub now_mail: u64 = 0
+    /// One of MailVault's own notes stands where the mail would be.
+    pub note: str = ""
+    /// When it came; 0 when that is not known.
+    pub note_at: i64 = 0
+    /// What was counted for the settings of each mail: remote pictures blocked and loaded.
+    counted: std.Map<str, (u64, u64)> = std.Map.new()
+    /// The mail is `desk.beside`, beside a page of `people`: where that is and how wide, from the last frame.
+    beside: bool = false
+    beside_at: ui.Id = ui.NO_KEY
+    beside_w: f32 = 600.0
+}
+/// The mail to show: the one beside a page of `people`, else the list's.
+fn wanted(d: frame.Desk) -> Option<frame.Key> { if d.beside is .Some(r) { .Some(r.key.clone()) } else { d.mail.clone() } }
+/// What lay under the pointer in a page when its menu was asked for.
+@derive(Eq, Show)
+pub struct Under { pub serial: u64 = 0, pub link: str = "", pub image: str = "", pub text: str = "" }
+
+/// The mail the actions of the keyboard are about.
+pub fn State.current(s: State) -> Option<u64> { s.by_serial(s.now_mail) }
+
+/// What the person did.
+pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    match move m {
+        .Layer(act) => d.act(move act)
+        .Act { serial, act, with, at } => if s.by_serial(serial) is .Some(i) { s.act(mut d, i, act, with, at) }
+        .More { serial, at } => if s.by_serial(serial) is .Some(i) { s.more(mut d, i, at) }
+        .Close => d.say(.CloseMail)
+        .Details { serial } => if s.by_serial(serial) is .Some(i) { s.mails[i].details = !s.mails[i].details }
+        .People { serial } => if s.by_serial(serial) is .Some(i) { s.mails[i].all_people = !s.mails[i].all_people }
+        .Insights { serial } => { let on = !(s.insights.is_open() && s.now_mail == serial); s.now_mail = serial; s.insights.set(on) }
+        .Sender { serial, at } => { s.now_mail = serial; d.open("reader:sender", d.words.t("email.senderPopover.senderDetails"), .Node(at), .Panel { w: 240.0 }) }
+        .Proof { serial, at } => if s.by_serial(serial) is .Some(i) { s.proof(mut d, i, at) }
+        .Alert { serial, what, .. } => if s.by_serial(serial) is .Some(i) { s.warn(mut d, i, what) }
+        .LoadOutside { serial } => if s.by_serial(serial) is .Some(i) { s.mails[i].allowed = true; s.pages(mut d) }
+        .Again { serial } => if s.by_serial(serial) is .Some(i) { s.read(mut d, i) }
+        .Quick { serial, key } => if s.by_serial(serial) is .Some(i) { d.say(.Write { kind: .Reply, mail: .Some(s.mails[i].key.clone()), to: "", text: d.words.t(key) }) }
+        .NoQuick { serial } => if s.by_serial(serial) is .Some(i) {
+            let gone = names_in(d.pref("dismissedQuickReplyThreads"))
+            gone.push(thread_id(s.mails[i].letter))
+            d.set(.Reader, "dismissedQuickReplyThreads", std.json.Value.parse(std.json.encode(gone)) ?? .Null)
+        }
+        .Untag { serial, id } => if s.by_serial(serial) is .Some(i) { s.tag(mut d, i, id, false) }
+        .Builder => if s.current() is .Some(i) { d.say(.ViewFrom { mail: s.mails[i].key.clone() }) }
+        .TrustIssuer { serial } => s.ask_trust(mut d, serial)
+        .File { serial, at, what } => if s.by_serial(serial) is .Some(i) { s.file(mut d, i, at, what) }
+        .FileDrag { serial, at, on } => s.file_drag(mut d, serial, at, on)
+        .FileMenu { serial, at, x, y } => if s.by_serial(serial) is .Some(i) { s.file_menu(mut d, i, at, x, y) }
+        .AllFiles { serial } => if s.by_serial(serial) is .Some(i) { s.all_files(mut d, i) }
+        .LookStep { by } => s.look_step(mut d, by)
+        .LookZoom { by } => s.look_zoom(mut d, by)
+        .LookShut => s.look_shut(mut d)
+        .Fold { serial } => if s.by_serial(serial) is .Some(i) { s.fold(mut d, i) }
+        .Pick { key } => { s.opened = .Some(key.clone()); s.follow_thread(mut d) }
+        .Choose { on } => s.choose(mut d, on)
+        .Chosen => { s.choosing = false; s.before = .None; s.follow_thread(mut d) }
+        .Tick { key } => { let now = d.picked.clone(); if now.contains(key) { now.retain(|k| k != key) } else { now.push(key.clone()) }; d.say(.Pick { mails: now }) }
+        .TickAll { on } => { let now = d.picked.clone(); now.retain(|k| !s.thread.contains(k)); if on { for k in s.thread { now.push(k.clone()) } }; d.say(.Pick { mails: now }) }
+        .OnlyThread => d.say(.Pick { mails: s.ticks(d) })
+        .ThreadMenu { at } => s.side_open(mut d, .Thread, at)
+        .ShowFolder { serial } => if s.file_at(serial, ALL) is .Some(k) { d.orders.push(.Reveal { path: s.files[k].path.clone() }) }
+        .KeepThread => s.keep_thread(mut d)
+        .Export => { let all: Vec<frame.Key> = if s.thread.len() > 1 { s.thread.clone() } else if s.current() is .Some(i) { [s.mails[i].key.clone()] } else { [] }; d.say(.Export { mails: all }) }
+        .Save(what) => s.export_on(mut d, what)
+        .Walk { to, what } => { s.export_on(mut d, what); d.orders.push(.Focus(to)) }
+        .Chat(what) => s.chat_on(mut d, move what)
+        .Side(what) => s.side_on(mut d, move what)
+        .Field { serial, id, what } => s.field_on(mut d, serial, id, move what)
+        .NoteShut => s.note_shut(mut d)
+        // Billing opens with that plan chosen, as today's store has it.
+        .NotePlan { id } => { d.set(.Reader, "billingPlanChoice", .Str(id.clone())); d.say(.Settings { page: "billing", spot: "" }) }
+        .NoteGo { star } => if star { d.orders.push(.Link { url: STAR_URL }) } else { d.say(.Settings { page: "billing", spot: "" }) }
+        .Folder(what) => s.folder_on(mut d, move what)
+        .Key { act } => s.key(mut d, act)
+        .Roll { dy } => s.roll += dy
+    }
+}
+
+/// What came from elsewhere.
+pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    match move h {
+        .Answer { tag, result } => { s.answer(mut d, tag, result); s.ahead(mut d) }
+        .Gone => s.jobs_lost(mut d)
+        .Fresh => {
+            s.jobs_lost(mut d)
+            s.ask_again()
+            d.call(.Reader, "labels", client.Method.TAGS_LIST, "{}")
+            for i in 0..s.mails.len() { if s.mails[i].phase is .Failed { s.read(mut d, i) } }
+            s.chat_rows(mut d)
+            s.follow_thread(mut d)
+        }
+        .Event { topic, payload } => match topic {
+            .TagsAssigned => d.call(.Reader, "labels", client.Method.TAGS_LIST, "{}")
+            .AttachmentExportProgress => s.job_step(mut d, payload)
+            _ => {}
+        }
+        .After { tag } => s.later(mut d, tag)
+        .Said(say) => match move say {
+            .MailChanged => { s.opened_now(mut d); s.ahead(mut d) }
+            .RowsChanged | .PlaceChanged => s.rows_changed(mut d)
+            .SettingsChanged => { s.cover(mut d); s.chat_rows(mut d); s.follow_thread(mut d) }
+            .SearchFor { text } => s.search(mut d, text)
+            .Export { mails } => s.export(mut d, mails)
+            // The fields may have been changed in the settings.
+            .PageShown { page, .. } => if page == "" && !s.schemas.is_empty() { s.schemas.clear(); for m in mut s.mails { m.values_asked = false }; s.pages(mut d) }
+            .Page { key, at } => s.note_open(mut d, key, at)
+            _ => {}
+        }
+        .Layer(did) => s.chosen(mut d, did)
+        .Web { slot, text } => s.web(mut d, slot, text)
+        .Files { tag, paths } => s.picked_path(mut d, tag, paths)
+        .File { tag, bytes } => s.came_back(mut d, tag, bytes)
+        .System { tag, what } => s.system(mut d, tag, what)
+        _ => {}
+    }
+    s.hand_over(d)
+    s.export_step(mut d)
+}
+/// The same mail is kept elsewhere now: today's useCustodyLanding. Another mail, or one that was only now read, hands nothing over.
+fn State.hand_over(mut s: State, d: frame.Desk) {
+    let Option.Some(i) = s.current() else { s.kept_as = .None; return }
+    let m = s.mails[i]
+    if !(m.phase is .Ready) { return }
+    let now = (m.serial, custody(d, m).icon)
+    if s.kept_as is .Some((serial, icon)) { if serial == now.0 && icon != now.1 { s.handoff.land(0.0); s.handoff.go(1.0, .Tween { ms: if motions.HANDOFF is .Tween { ms, .. } { ms } else { 0 }, ease: EVEN }) } }
+    s.kept_as = .Some(now)
+}
+fn State.answer_all(mut s: State, mut d: frame.Desk, tag: str, result: Result<str, client.CallError>) {
+    if tag == "chat alerts" { if result is .Ok(text) { s.chat_alerts((std.json.Value.parse(text) ?? .Null).get("rows") ?? .Null) }; return }
+    if tag == "labels" {
+        let Result.Ok(text) = result else { return }
+        let all = std.json.Value.parse(text) ?? .Null
+        s.tags.clear()
+        if all.is_array() { for i in 0..all.len() { let t = all.at(i) ?? .Null; s.tags.push(Tag { id: word_of(t, "id"), name: word_of(t, "name"), rgb: hex_of(word_of(t, "color")) ?? 0x888888 }) } }
+        s.tags_known = true
+        for i in 0..s.mails.len() { s.ask_tags(mut d, i) }
+    }
+}
+fn State.later(mut s: State, mut d: frame.Desk, tag: str) {
+    if tag == "talk" { s.chat_look(mut d); return }
+    if tag.starts_with("export:") { s.export_rested(tag); return }
+    let parts = tag.split(":")
+    let serial = if parts.len() > 1 { std.num.parse_u64(parts[1]) ?? 0 } else { 0 }
+    let Option.Some(i) = s.by_serial(serial) else { return }
+    match parts[0] {
+        // Nobody answered: shown without anything from outside.
+        "scan" => if s.mails[i].scanning is .Waiting { s.mails[i].scanning = .Failed; s.pages(mut d) }
+        "seen" => if parts.len() > 2 && parts[2] == "${s.mails[i].seen_left}" { s.tell_read(mut d, i) }
+        "filed" => s.file_rest(i, parts)
+        _ => {}
+    }
+}
+
+/// Another mail was opened, or none is open now.
+fn State.opened_now(mut s: State, mut d: frame.Desk) {
+    s.cover(mut d)
+    s.look_shut(mut d)
+    s.ask_again()
+    s.side = .None
+    s.note = ""
+    if s.beside != (d.beside is .Some(_)) { s.beside = !s.beside; s.thread.clear(); s.beside_at = ui.NO_KEY }
+    let Option.Some(key) = wanted(d) else {
+        s.thread.clear()
+        s.folds.clear()
+        s.opened = .None
+        s.now_mail = 0
+        s.shown.clear()
+        d.talk = []
+        d.choosing = false
+        s.pages(mut d)
+        return
+    }
+    if !s.thread.contains(key) {
+        s.folds.clear()
+        s.choosing = false
+        s.before = .None
+        s.insights = motions.fold(motions.TOAST_TIME)
+        s.enter = motions.part(motions.READER)
+        s.enter.show()
+        s.thread = if s.beside { [key.clone()] } else { members(d, key) }
+        // A conversation opens on its newest mail, unless a mail inside it was asked for.
+        s.opened = .Some(if s.thread.len() > 1 { s.thread[newest(d, s.thread)].clone() } else { key })
+    }
+    s.follow_thread(mut d)
+}
+fn State.rows_changed(mut s: State, mut d: frame.Desk) {
+    for m in mut s.mails {
+        let Option.Some(r) = row_of(d, m.key) else { continue }
+        let was = m.unread
+        m.from_row(d.rows[r])
+        // Marked by hand while it waited: that is how it stays.
+        if was != m.unread && m.seen_from != 0 { m.read_told = true }
+    }
+    if !s.beside && d.mail is .Some(key) {
+        let now = members(d, key)
+        if now != s.thread {
+            // The open one is gone: the newest takes over. New mail joins folded, unless it is read already, as one's own answer is.
+            let last = now[newest(d, now)].clone()
+            let took = if s.opened is .Some(o) { !now.contains(o) } else { true }
+            let arrived = !s.thread.contains(last)
+            if took || (arrived && (if row_of(d, last) is .Some(r) { !d.rows[r].unread() } else { false })) { s.opened = .Some(last) }
+            s.thread = now
+        }
+    }
+    s.chat_rows(mut d)
+    s.follow_thread(mut d)
+}
+/// The mail unfolded in the thread, or the single one.
+pub fn State.is_open(s: State, key: frame.Key) -> bool {
+    if s.thread.len() < 2 { return true }
+    if s.choosing { return false }
+    for (k, on) in s.folds { if k == key { return on } }
+    if s.opened is .Some(o) { o == key } else { false }
+}
+/// Folded mails of a conversation that are read too.
+const FOLDED: u64 = 30
+/// Holds and shows what is open now.
+fn State.follow_thread(mut s: State, mut d: frame.Desk) {
+    d.choosing = s.choosing
+    d.talk = if s.thread.len() > 1 && !s.choosing && !s.beside && d.mail is .Some(_) { s.in_folder(d) } else { [] }
+    s.cover(mut d)
+    let before = std.mem.replace(mut s.shown, [])
+    s.show_thread(mut d)
+    // What is left starts anew when it is opened again.
+    for serial in before { if !s.shown.contains(serial) { if s.by_serial(serial) is .Some(i) { s.mails[i].seen_from = 0; s.mails[i].read_told = false; s.mails[i].seen_left += 1 } } }
+}
+fn State.show_thread(mut s: State, mut d: frame.Desk) {
+    if s.note != "" { s.pages(mut d); return }
+    if s.chat_open(d) { s.chat_shown(mut d); s.pages(mut d); return }
+    let split = s.split(d)
+    for key in s.thread.clone() {
+        let open = if split { s.opened == .Some(key.clone()) } else { s.is_open(key) }
+        if !open { continue }
+        let i = s.hold(mut d, key)
+        s.shown.push(s.mails[i].serial)
+        if s.opened == .Some(key.clone()) { s.now_mail = s.mails[i].serial }
+        s.soon_read(mut d, i)
+    }
+    // The folded ones show to whom they went and how they start; of a long conversation only the newest.
+    let n = s.thread.len()
+    if n > 1 { for k in n - std.num.min(n, FOLDED)..n { let _ = s.hold(mut d, s.thread[k].clone()) } }
+    if s.now_mail == 0 && !s.shown.is_empty() { s.now_mail = s.shown[0] }
+    s.pages(mut d)
+}
+pub fn State.split(s: State, d: frame.Desk) -> bool { s.thread.len() > 1 && !s.choosing && d.text("threadReaderLayout", "timeline") == "split" }
+fn State.fold(mut s: State, mut d: frame.Desk, i: u64) {
+    let key = s.mails[i].key.clone()
+    let on = !s.is_open(key)
+    s.folds.retain(|f| f.0 != key)
+    s.folds.push((key, on))
+    if on { s.now_mail = s.mails[i].serial }
+    s.follow_thread(mut d)
+}
+
+/// How wide the reader is, and a page in it.
+pub fn State.pane_w(s: State, d: frame.Desk) -> f32 {
+    if s.beside { return s.beside_w }
+    let p = d.panes(d.size.h)
+    let all = d.size.w - p.sidebar
+    if p.stacked || d.text("viewStyle", "list") == "chat" { all } else { all - p.list - frame.DIVIDER }
+}
+pub fn State.page_w(s: State, d: frame.Desk) -> f32 { std.num.max(s.pane_w(d) - if s.thread.len() > 1 { 82.0 } else { 24.0 }, 100.0) }
+
+/// Right before each draw: for what moves.
+pub fn State.settle<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) {
+    let now = motions.now(scene)
+    s.find_beside(scene)
+    let pane = s.pane_id(d)
+    let body = s.body_id(d)
+    s.enter.settle(now)
+    s.waited.settle(now.ns, now.reduced)
+    s.handoff.settle(now.ns, now.reduced)
+    s.insights.settle(now, motions.height_of(scene, pane.child("reader").child("insights").child("in")))
+    motions.place(mut scene, body, s.enter.pose())
+    s.rects.clear()
+    for p in scene.surfaces() { for m in s.mails { if m.page.slot != 0 && m.page.slot == p.slot_id { s.rects.push((m.serial, p.rect.x, p.rect.y)) } } }
+    let at = if s.chat_open(d) { body.child("step").child("talk") } else { body.child("cards") }
+    s.high = motions.height_of(scene, at) ?? 0.0
+    s.pane_top = top_of(scene, at)
+    s.scroll_most = std.num.max((motions.height_of(scene, at.child("in")) ?? 0.0) - s.high, 0.0)
+    if s.roll != 0.0 {
+        let _ = scene.eph.scroll_by(at, s.roll, s.scroll_most, scene.now_ns)
+        s.roll = 0.0
+    }
+    s.scrolled = scene.eph.scroll_at(at, scene.now_ns).x
+    s.chat_settle(mut scene, now, d)
+}
+pub fn State.moving(s: State) -> bool { s.enter.moving() || s.insights.moving() || s.handoff.moving() || s.chat.moving() || s.files_busy() || s.waits_read() }
+fn State.waits_read(s: State) -> bool { for m in s.mails { if m.seen_from != 0 && m.unread && !m.read_told && s.shown.contains(m.serial) { return true } }; false }
+/// Where the program draws this screen, and the two parts of it: over the view builder's place and under it.
+fn State.pane_id(s: State, d: frame.Desk) -> ui.Id {
+    if s.beside { return s.beside_at }
+    let panes = ui.key("root").child("window").child("panes")
+    (if d.text("viewStyle", "list") == "chat" { panes.child("chat") } else { panes.child("mail").child("reader") }).child("pane")
+}
+fn State.body_id(s: State, d: frame.Desk) -> ui.Id { s.pane_id(d).child("body") }
+/// A page of `people` puts the mail where it likes, so the place is looked for, once: what has a body with our cards in it.
+fn State.find_beside<M>(mut s: State, scene: ui.Scene<M>) {
+    if !s.beside { return }
+    let all = scene.slab.shown
+    if all.find(s.beside_at) is .None {
+        s.beside_at = ui.NO_KEY
+        for id in all.id { if all.find(id.child("body").child("cards")) is .Some(_) { s.beside_at = id; break } }
+    }
+    if all.find(s.beside_at) is .Some(i) { s.beside_w = all.laid[i].w }
+}
+
+/// True when this screen has something to show there; the program asks before it makes room.
+pub fn State.fills(s: State, _d: frame.Desk, spot: frame.Spot) -> bool { spot is .Main || (spot is .Beside { .. } && s.beside) || (spot is .Over && (s.look is .Some(_) || !(s.side is .None))) }
+/// A Mac's web view gives a line of text whole points, so what stands under it is as much higher: 19 for today's 19.6.
+fn lined(d: frame.Desk, line: f32) -> f32 { if d.mac { line.floor() } else { line } }

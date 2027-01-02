@@ -1,0 +1,43 @@
+/// The tour's way through its steps, and the notices that Graph accounts get.
+namespace start
+
+/// A step came on screen: its pictures, and what the storage step asks.
+fn State.entered(mut s: State, mut d: frame.Desk) {
+    if s.first is .Some(f) {
+        match f.steps[f.at] {
+            .Splash => want(mut d, "logo", "graphicmeat-logo.webp", 256)
+            .Storage => s.open_home(mut d)
+            .Account => {}
+        }
+    }
+}
+fn State.step_to(mut s: State, at: u64, mut d: frame.Desk) {
+    if s.first is .Some(f) { s.first = .Some(First { steps: f.steps.clone(), at }) }
+    s.entered(mut d)
+}
+fn State.finish(mut s: State, mut d: frame.Desk, added: bool = false) {
+    if s.first is .Some(_) {
+        d.set(.Start, "onboardingComplete", .Bool(true))
+        s.first = .None
+        if added { s.arrived(false, mut d) }
+    }
+}
+/// The first mail is on its way: a picture of it, for the tour's end or for one more account.
+fn State.arrived(mut s: State, account: bool, mut d: frame.Desk) {
+    if account { want(mut d, "arrival.account", "account-safe-mailbox.webp", 1000) } else { want(mut d, "arrival.tour", "thank-you-mail-drawer-graphic-meat.webp", 780) }
+    s.shown = .Celebrate { account }
+}
+fn State.dismiss_graph(mut _s: State, account: str, mut d: frame.Desk) {
+    let old = d.pref("graphImapNoticeDismissed")
+    let text = old.encode()
+    let head = if text.starts_with("{") && text != "{}" { "${text[0..text.len() - 1]}," } else { "{" }
+    let next = std.json.Value.parse("$head${json(account)}:true}") catch { _ => { old.clone() } }
+    d.set(.Start, "graphImapNoticeDismissed", next)
+}
+/// Accounts on Graph whose notice was not dismissed.
+pub fn State.graph_accounts(s: State, d: frame.Desk) -> Vec<Acc> {
+    let seen = d.pref("graphImapNoticeDismissed")
+    let out: Vec<Acc> = []
+    for a in s.accounts { if a.text("oauth2Transport") == "graph" && !((seen.get(a.id) ?? .Null).as_bool() ?? false) { out.push(a.clone()) } }
+    out
+}

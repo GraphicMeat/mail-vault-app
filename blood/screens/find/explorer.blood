@@ -1,0 +1,275 @@
+/// Today's `utils/explorer.js`: groups over the rows, and the path a person is on.
+namespace find
+
+pub struct Node {
+    /// Kind and what it groups by, unique among its siblings.
+    pub id: str
+    pub label: str
+    pub detail: str = ""
+    /// Indices into the rows, newest first.
+    pub mails: Vec<u64> = []
+    pub unread: u64 = 0
+    pub stored: u64 = 0
+    pub last: i64 = 0
+    /// The worst warning of its mail.
+    pub warned: Warned = Warned {}
+    /// Indices into the tree's `nodes`.
+    pub children: Vec<u64> = []
+}
+/// All nodes in one list; 0 is the root.
+pub struct Tree { pub nodes: Vec<Node> = [] }
+
+/// How bad the sender and the links of a mail look: 1 doubtful, 2 dangerous.
+@derive(Copy, Eq, Show)
+pub struct Warned { pub sender: u8 = 0, pub links: u8 = 0 }
+
+/// What the tree needs to know of a row.
+pub struct Leaf {
+    /// Nanoseconds; 0 when the date is unknown.
+    pub at: i64
+    pub unread: bool = false
+    pub stored: bool = false
+    pub address: str = ""
+    pub name: str = ""
+    pub subject: str = ""
+    /// What its conversation goes by: the mail it answers and its own id, oldest first.
+    pub chain: Vec<str> = []
+    pub account: str = ""
+    /// What a view groups by, a field's words or whom it was sent to; "" for nothing.
+    pub value: str = ""
+    pub warned: Warned = Warned {}
+}
+/// A view's groups by receiver: addresses A to Z, or newest mail first. In the explorer both go A to Z.
+pub fn by_receiver(by: str) -> bool { by == "recipient" || by == "recipient:recent" }
+/// Whom a mail was sent to: the first that has the view's own text about receivers (one of several) in name or address,
+/// or the first at all without one (`recipientOf`).
+pub fn receiver_of(to: Option<Vec<client.Person>>, filter: str) -> str {
+    let Some(people) = to else { return "" }
+    let text = low(std.text.trim(filter))
+    let wanted: Vec<str> = []
+    let whole = true
+    for part in std.text.split(std.text.replace(text, ";", ","), ",") {
+        let one = std.text.trim(part)
+        if one == "" { continue }
+        if !std.text.contains(one, "@") && !std.text.contains(one, ".") { whole = false }
+        wanted.push(one.clone())
+    }
+    if !whole { wanted = [text] }
+    for p in people {
+        let address = low(std.text.trim(p.address ?? ""))
+        if address == "" { continue }
+        if wanted.is_empty() { return address }
+        let person = "${low(p.name ?? "")} <$address>"
+        for one in wanted { if std.text.contains(person, one) { return address } }
+    }
+    ""
+}
+pub fn leaf_of(row: frame.Row) -> Leaf {
+    let date = match row.mail.date { .Some(d) => d.clone(), .None => match row.mail.arrived { .Some(d) => d.clone(), .None => "" } }
+    let (address, name) = match row.mail.from {
+        .Some(p) => (
+            match p.address { .Some(a) => std.text.ascii_lower_str(std.text.trim(a)), .None => "" },
+            match p.name { .Some(n) => n.clone(), .None => "" },
+        )
+        .None => ("", "")
+    }
+    let subject = match row.mail.subject { .Some(s) => s.clone(), .None => "" }
+    Leaf { at: moment_ns(date), unread: row.unread(), stored: row.mail.stored ?? false, address, name, subject, chain: chain_of(row), account: row.key.account.clone() }
+}
+fn bare_id(text: str) -> str { let t = std.text.trim(text); let from: u64 = if std.text.starts_with(t, "<") { 1 } else { 0 }; let to = if std.text.ends_with(t, ">") { t.len() - 1 } else { t.len() }; if from >= to { "" } else { t[from..to].clone() } }
+fn chain_of(row: frame.Row) -> Vec<str> {
+    let out: Vec<str> = []
+    if row.mail.references is .Some(list) { for r in list { let id = bare_id(r); if id != "" && !out.contains(id) { out.push(id) } } }
+    if row.mail.parent is .Some(p) { let id = bare_id(p); if id != "" && !out.contains(id) { out.push(id) } }
+    let own = if row.mail.id is .Some(i) { bare_id(i) } else { "" }
+    if own == "" { own = "uid-${key_text(row.key)}" }
+    if !out.contains(own) { out.push(own) }
+    out
+}
+/// The conversation of each mail: all that name one another, in one account, go by their root (`buildThreads` without its subject guess).
+pub fn threads_of(leaves: Vec<Leaf>) -> Vec<str> {
+    let at: std.Map<str, u64> = std.Map.new()
+    let (ids, up, answers, when): (Vec<str>, Vec<u64>, Vec<bool>, Vec<i64>) = ([], [], [], [])
+    let own: Vec<u64> = []
+    for l in leaves {
+        let first: u64 = 0
+        for i in 0..l.chain.len() {
+            let id = "${l.account}|${l.chain[i]}"
+            let n = at.get(id) ?? ids.len()
+            if n == ids.len() { at.insert(id.clone(), n); ids.push(id); up.push(n); answers.push(false); when.push(MAX_TIME) }
+            if i == 0 { first = n } else {
+                answers[n] = true
+                let (a, b) = (top_of(up, first), top_of(up, n))
+                if a != b { up[b] = a }
+            }
+            if i + 1 == l.chain.len() { own.push(n); if l.at != 0 && l.at < when[n] { when[n] = l.at } }
+        }
+        if l.chain.is_empty() { own.push(ids.len()); up.push(ids.len()); answers.push(false); when.push(l.at); ids.push("none-${ids.len()}") }
+    }
+    // The root is the one that answers none; of several, or of none, the oldest.
+    let best: std.Map<u64, u64> = std.Map.new()
+    for i in 0..ids.len() {
+        let t = top_of(up, i)
+        if best.lookup(t) is .Some(b) {
+            let better = if answers[b] != answers[i] { answers[b] } else { when[i] < when[b] || when[i] == when[b] && ids[i] < ids[b] }
+            if better { best.insert(t, i) }
+        } else { best.insert(t, i) }
+    }
+    [ids[best.get(top_of(up, n)) ?? n].clone() for n in own]
+}
+const MAX_TIME: i64 = 9223372036854775807
+fn top_of(up: Vec<u64>, n: u64) -> u64 { let at = n; while up[at] != at { at = up[at] }; at }
+
+const DAY_NS: i64 = 86400000000000
+/// The local calendar day of a moment; `offset` is the zone's seconds.
+fn day_of(at: i64, offset: i64) -> (i64, i64, i64) {
+    let secs = at / 1000000000 + offset
+    let days = if secs >= 0 { secs / 86400 } else { (secs - 86399) / 86400 }
+    civil(days)
+}
+/// A subject without its reply and forward marks, for the conversation grouping.
+pub fn thread_subject(subject: str) -> str {
+    let rest = std.text.trim(subject).clone()
+    loop {
+        let lower = std.text.ascii_lower_str(rest)
+        let cut: u64 = 0
+        for mark in ["re:", "fwd:", "fw:", "aw:"] { if std.text.starts_with(lower, mark) { cut = mark.len() } }
+        if cut == 0 { break }
+        rest = std.text.trim(rest[cut..]).clone()
+    }
+    rest
+}
+
+/// What each level groups by.
+pub struct Grouping {
+    /// "date", "sender", "conversation", "recipient", "recipient:recent", or "field:" and an id.
+    pub by: str = "date"
+    /// The name of that field.
+    pub field: str = ""
+    /// "month" or "day".
+    pub depth: str = "month"
+}
+/// Month names come from the words, so they follow the app's language.
+pub fn build(leaves: Vec<Leaf>, g: Grouping, offset: i64, w: words.Words) -> Tree {
+    let all: Vec<u64> = []
+    for i in 0..leaves.len() { all.push(i) }
+    sort_by_date(leaves, mut all)
+    let t = Tree {}
+    t.nodes.push(branch_of("root", w.t("explorer.allMessages"), "", leaves, all.clone()))
+    let levels: Vec<str> = if g.by == "sender" { ["sender", "month"] } else { ["year", "month"] }
+    if g.depth == "day" { levels.push("day") }
+    let talks: Vec<str> = []
+    if g.by == "conversation" { levels.push("conversation"); talks = threads_of(leaves) }
+    if std.text.starts_with(g.by, "field:") || by_receiver(g.by) { levels = ["field"] }
+    grow(mut t, 0, leaves, move all, levels, 0, offset, w, talks)
+    if levels[0] == "field" {
+        for at in t.nodes[0].children { t.nodes[at].detail = g.field.clone() }
+        // By their words, what has none last.
+        let order = t.nodes[0].children.clone()
+        for i in 1..order.len() { let j = i; while j > 0 && field_before(t.nodes[order[j]], t.nodes[order[j - 1]]) { order.swap(j, j - 1); j -= 1 } }
+        t.nodes[0].children = move order
+    }
+    t
+}
+fn field_before(a: Node, b: Node) -> bool { let (x, y) = (a.id == "field:", b.id == "field:"); if x != y { y } else { low(a.label) < low(b.label) } }
+fn branch_of(id: str, label: str, detail: str, leaves: Vec<Leaf>, move mails: Vec<u64>) -> Node {
+    let (unread, stored, last, warned) = (0u64, 0u64, 0i64, Warned {})
+    for i in mails {
+        if leaves[i].unread { unread += 1 }
+        if leaves[i].stored { stored += 1 }
+        if leaves[i].at > last { last = leaves[i].at }
+        warned = Warned { sender: std.num.max(warned.sender, leaves[i].warned.sender), links: std.num.max(warned.links, leaves[i].warned.links) }
+    }
+    Node { id: id.clone(), label: label.clone(), detail: detail.clone(), mails: move mails, unread, stored, last, warned }
+}
+/// Newest first, stable.
+fn sort_by_date(leaves: Vec<Leaf>, mut of: Vec<u64>) {
+    let n = of.len()
+    let width: u64 = 1
+    while width < n {
+        let out: Vec<u64> = []
+        let lo: u64 = 0
+        while lo < n {
+            let mid = if lo + width < n { lo + width } else { n }
+            let hi = if lo + width * 2 < n { lo + width * 2 } else { n }
+            let (a, b) = (lo, mid)
+            while a < mid || b < hi {
+                if b >= hi || (a < mid && leaves[of[a]].at >= leaves[of[b]].at) { out.push(of[a]); a += 1 } else { out.push(of[b]); b += 1 }
+            }
+            lo = hi
+        }
+        of = move out
+        width *= 2
+    }
+}
+fn key_of(leaf: Leaf, level: str, offset: i64, talk: str) -> str {
+    let (y, m, d) = day_of(leaf.at, offset)
+    if level != "sender" && level != "conversation" && level != "field" && leaf.at == 0 { return "unknown" }
+    match level {
+        "year" => "$y"
+        "month" => "$y-$m"
+        "day" => "$y-$m-$d"
+        "sender" => if leaf.address == "" { "unknown" } else { leaf.address.clone() }
+        "field" => leaf.value.clone()
+        _ => talk.clone()
+    }
+}
+/// `mails` are newest first, so the groups come newest first; an unknown date goes last.
+fn grow(mut t: Tree, parent: u64, leaves: Vec<Leaf>, move mails: Vec<u64>, levels: Vec<str>, depth: u64, offset: i64, w: words.Words, talks: Vec<str>) {
+    if depth >= levels.len() { return }
+    let level = levels[depth].clone()
+    let keys: Vec<str> = []
+    let groups: Vec<Vec<u64>> = []
+    let found: std.Map<str, u64> = std.Map.new()
+    for i in mails {
+        let key = key_of(leaves[i], level, offset, if i < talks.len() { talks[i] } else { "" })
+        let at = found.get(key) ?? keys.len()
+        if at == keys.len() { found.insert(key.clone(), at); keys.push(move key); groups.push([]) }
+        groups[at].push(i)
+    }
+    let order: Vec<u64> = []
+    for i in 0..keys.len() { if keys[i] != "unknown" || level == "sender" { order.push(i) } }
+    for i in 0..keys.len() { if keys[i] == "unknown" && level != "sender" { order.push(i) } }
+    for i in order {
+        let list = std.mem.replace(mut groups[i], [])
+        // A conversation goes by the name of its oldest mail.
+        let first = if level == "conversation" { list[list.len() - 1] } else { list[0] }
+        let (id, label, detail) = label_of(leaves[first], level, keys[i], levels, offset, w)
+        let at = t.nodes.len()
+        let node = branch_of(id, label, detail, leaves, list.clone())
+        t.nodes.push(move node)
+        t.nodes[parent].children.push(at)
+        // A date that is unknown has nothing further to split.
+        if keys[i] != "unknown" || level == "sender" { grow(mut t, at, leaves, move list, levels, depth + 1, offset, w, talks) }
+        else if levels[levels.len() - 1] == "conversation" && level != "conversation" { grow(mut t, at, leaves, move list, levels, levels.len() - 1, offset, w, talks) }
+    }
+}
+fn label_of(leaf: Leaf, level: str, key: str, levels: Vec<str>, offset: i64, w: words.Words) -> (str, str, str) {
+    let (y, m, d) = day_of(leaf.at, offset)
+    if key == "unknown" && level != "sender" { return ("unknown-date", w.t("explorer.unknownDate"), "") }
+    let id = "$level:$key"
+    match level {
+        "year" => (id, "$y", "")
+        "month" => {
+            (id, w.date(if levels[0] == "sender" { words.Shape.MonthYear } else { words.Shape.Month }, noon(y, m, 1)), "")
+        }
+        "day" => (id, w.date(.LongDate, noon(y, m, d)), "")
+        "sender" => (id, if key == "unknown" { w.t("explorer.unknownSender") } else if leaf.name == "" { leaf.address.clone() } else { leaf.name.clone() }, if key == "unknown" { "" } else { leaf.address.clone() })
+        "field" => (id, if key == "" { w.t("fields.noValue") } else { key.clone() }, "")
+        _ => (id, if thread_subject(leaf.subject) == "" { w.t("common.noSubject") } else { thread_subject(leaf.subject) }, "")
+    }
+}
+fn noon(y: i64, m: i64, d: i64) -> words.When { words.When { at: days_of(y, m, d) * 86400 + 43200, offset: 0 } }
+/// The node a saved path leads to, dropping what is gone: (node, the path that holds).
+pub fn resolve_path(t: Tree, ids: Vec<str>) -> (u64, Vec<str>) {
+    let at: u64 = 0
+    let held: Vec<str> = []
+    for id in ids {
+        let next: u64 = 0
+        for child in t.nodes[at].children { if t.nodes[child].id == id { next = child } }
+        if next == 0 { break }
+        at = next
+        held.push(id.clone())
+    }
+    (at, held)
+}

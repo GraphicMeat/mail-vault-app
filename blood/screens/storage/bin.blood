@@ -1,0 +1,145 @@
+/// Settings > Storage > Deleted emails: the daemon's bin, how long it keeps an email, and putting one back.
+namespace storage
+
+pub const KEEP_DAYS: [u64; 5] = [1, 3, 7, 14, 30]
+@derive(Eq, Show)
+pub enum BinMsg { Days(ui.Id), ToServer { id: str }, ToVault { id: str }, Discard { id: str } }
+pub struct Bin {
+    rows: Option<std.json.Value> = .None
+    error: str = ""
+    /// The email something is being done with, and what.
+    busy: str = ""
+    doing: str = ""
+    /// The first row that is drawn; `settle` moves it with the scroll.
+    first: u64 = 0
+    moved: bool = false
+}
+fn kept_days(d: frame.Desk) -> u64 { d.number("deletedRetentionDays", 1.0).round().to_u64() }
+
+fn State.load_bin(s: State, mut d: frame.Desk) { d.call(.Storage, "bin.list", client.Method.DELETED_LIST, "{}") }
+fn State.on_bin(mut s: State, move m: BinMsg, mut d: frame.Desk) {
+    match move m {
+        .Days(at) => {
+            let of: Vec<layers.Choice> = []
+            for n in KEEP_DAYS { of.push(layers.Choice { id: "$n", label: d.words.tv("deletedBin.days", [("count", .Count(n.to_i64()))]) }) }
+            d.open("storage:days", d.words.t("deletedBin.retention"), .Node(at), .Select { of: move of, chosen: "${kept_days(d)}" })
+        }
+        .ToServer { id } => s.bin_act(id, "server", mut d)
+        .ToVault { id } => s.bin_act(id, "local", mut d)
+        .Discard { id } => s.bin_act(id, "discard", mut d)
+    }
+}
+fn State.bin_act(mut s: State, id: str, what: str, mut d: frame.Desk) {
+    if s.bin.busy != "" { return }
+    s.bin.busy = id.clone(); s.bin.doing = what.clone(); s.bin.error = ""
+    if what == "discard" { d.call(.Storage, "bin.act", client.Method.DELETED_DISCARD, obj([("ids", jlist([id.clone()]))])) }
+    else { d.call(.Storage, "bin.act", client.Method.DELETED_RECOVER, obj([("ids", jlist([id.clone()])), ("target", js(what))])) }
+}
+fn State.answer_bin(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    if tag == "bin.list" {
+        match move r {
+            .Ok(text) => s.bin.rows = .Some(parse(text))
+            .Err(_) => { s.bin.rows = .Some(parse("[]")); s.bin.error = d.words.t("deletedBin.loadFailed") }
+        }
+        return
+    }
+    let discard = s.bin.doing == "discard"
+    match move r {
+        .Ok(text) => if !discard {
+            let v = parse(text)
+            let back = items(at(v, "recovered"))
+            let lost = items(at(v, "failed"))
+            if !back.is_empty() { d.say(.Refresh { account: "" }) }
+            else if lost.is_empty() { s.bin.error = failed(d, .Unreadable) }
+            else {
+                let key = text_of(lost[0], "error")
+                s.bin.error = d.words.t(if key.starts_with("deletedBin.") { key } else { "deletedBin.recoverFailed" })
+            }
+        }
+        // Never the daemon's own text; one nobody knows the end of says so, and the list is read again below.
+        .Err(e) => {
+            let said = if discard { d.words.t("deletedBin.discardFailed") } else if unsure(e) { d.words.t("deletedBin.restoreTimedOut") } else { told(d, e.key()) }
+            s.bin.error = if unsure(e) && discard { "${d.words.t("settings.cleanup.unknown")}: ${told(d, e.key())}" } else { said }
+        }
+    }
+    s.bin.busy = ""; s.bin.doing = ""
+    s.load_bin(mut d)
+}
+
+// ---- Drawing ----
+
+fn sender_of(row: std.json.Value) -> str {
+    let from = at(row, "from")
+    if from.as_str() is .Some(s) { return s }
+    if text_of(from, "name") != "" { text_of(from, "name") } else { text_of(from, "address") }
+}
+fn bin_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let b = s.bin
+    plain(mut v, c, "bin", 8.0) { mut v =>
+        heading(mut v, c, looks.ICON_TRASH_2, w.t("deletedBin.title"), { mut _v => })
+        v.col("body", ui.Box { gap: 16.0 }) { mut v =>
+        para(mut v, "intro", w.t("deletedBin.intro"), c.muted, 14.0)
+        v.row("keep", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            line(mut v, "label", w.t("deletedBin.retention"), c.ink, 14.0)
+            select(mut v, c, "days", w.t("deletedBin.retention"), w.tv("deletedBin.days", [("count", .Count(kept_days(d).to_i64()))]), c.bg, { id => .Bin(.Days(id)) })
+        }
+        v.col("under", ui.Box { gap: if b.error == "" { 0.0 } else { 12.0 } }) { mut v =>
+        if b.error != "" { says(mut v, c, "error", b.error, .Bad, 14.0, 0.0) } else { v.rect("no-error", ui.Box { h: looks.pt(0.0) }) }
+        if b.rows is .Some(rows) {
+            let of = items(rows)
+            if of.is_empty() { if b.error == "" { para(mut v, "empty", w.t("deletedBin.empty"), c.muted, 14.0) } else { v.rect("end", ui.Box { h: looks.pt(0.0) }) } } else { bin_table(mut v, s, d, of) }
+        } else { para(mut v, "wait", w.t("deletedBin.loading"), c.muted, 14.0) }
+        }
+        }
+    }
+}
+fn bin_table(mut v: ui.View<Msg>, s: State, d: frame.Desk, of: [std.json.Value]) {
+    let c = d.c
+    let w = d.words
+    let wide = page_w(d) - 42.0
+    // Today's table shares its width by what stands in it: two fifths for the message, the account gets what is left.
+    let widths: [f32; 5] = [wide * 0.4, 71.35, 117.56, 107.16, 155.0]
+    v.col("bin-rows", ui.Box {}) { mut v =>
+        v.row("head", ui.Box { h: looks.pt(32.0), align: .Center }) { mut v =>
+            for (i, key) in [(0u64, "deletedBin.colMessage"), (1, "unsubscribe.colAccount"), (2, "unsubscribe.colDate"), (3, "deletedBin.colDeleted")] {
+                v.row_at("cell", i, ui.Box { w: looks.pt(widths[i]), pad: sides(8.0, 0.0) }) { mut v => line(mut v, "text", w.t(key), c.ink, 14.0, looks.MEDIUM) }
+            }
+        }
+        // Only the rows near the window are drawn; the others are room, so the scroll bar stays true.
+        let (from, to) = bin_rows(s.bin.first, of.len(), d.size.h)
+        if from > 0 { v.rect("above", ui.Box { h: looks.pt(from.to_f32() * ROW_H - 1.0) }) }
+        for n in from..to {
+            let r = of[n]
+            let (id, row) = (text_of(r, "id"), at(r, "row"))
+            let owner = text_of(r, "accountId")
+            for a in d.accounts { if a.id == owner { owner = a.email.clone() } }
+            if n > 0 { let style = v.style(ui.Style { bg: looks.paint(c.line) }); v.rect("line$n", ui.Box { h: looks.pt(1.0), style }) }
+            v.row("mail-$id", ui.Box { h: looks.pt(ROW_H - 1.0), align: .Center, pad: sides(0.0, 6.0) }) { mut v =>
+                v.col("what", ui.Box { w: looks.pt(widths[0]), pad: sides(8.0, 0.0) }) { mut v =>
+                    let title = text_of(row, "subject")
+                    line(mut v, "subject", if title == "" { w.t("common.noSubject") } else { d.veil(.Text, title) }, c.ink, 14.0, looks.MEDIUM, .Fill)
+                    line(mut v, "from", d.veil(.Name, sender_of(row)), c.muted, 12.0, looks.REGULAR, .Fill)
+                }
+                v.row("account", ui.Box { w: looks.pt(widths[1]), pad: sides(8.0, 0.0) }) { mut v => line(mut v, "text", d.veil(.Email, owner), c.muted, 12.0, looks.REGULAR, .Fill) }
+                v.row("date", ui.Box { w: looks.pt(widths[2]), pad: sides(8.0, 0.0) }) { mut v => line(mut v, "text", stamp(d, at(row, "date")), c.muted, 12.0) }
+                v.row("when", ui.Box { w: looks.pt(widths[3]), pad: sides(8.0, 0.0) }) { mut v => line(mut v, "text", stamp(d, at(r, "deletedAt")), c.muted, 12.0) }
+                v.col("acts", ui.Box { gap: 4.0, align: .End, pad: sides(8.0, 0.0) }) { mut v =>
+                    let busy = s.bin.busy != ""
+                    btn_with(mut v, c, "server", w.t("deletedBin.recoverServer"), .Secondary, c.surface, .Bin(.ToServer { id: id.clone() }), Btn { off: busy })
+                    btn_with(mut v, c, "local", w.t("deletedBin.recoverLocal"), .Ghost, c.surface, .Bin(.ToVault { id: id.clone() }), Btn { off: busy })
+                    btn_with(mut v, c, "now", w.t("deletedBin.deleteNow"), .Ghost, c.surface, .Bin(.Discard { id: id.clone() }), Btn { off: busy })
+                }
+            }
+        }
+        if to < of.len() { v.rect("below", ui.Box { h: looks.pt((of.len() - to).to_f32() * ROW_H) }) }
+    }
+}
+/// A row with the line over it.
+const ROW_H: f32 = 119.0
+/// The rows to draw when `first` is the one at the window's upper edge: what fits, and some on each side.
+fn bin_rows(first: u64, all: u64, high: f32) -> (u64, u64) {
+    let from = std.num.min(if first > 8 { first - 8 } else { 0 }, all)
+    (from, std.num.min(first + (high / ROW_H).to_u64() + 10, all))
+}

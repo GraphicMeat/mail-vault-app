@@ -1,0 +1,118 @@
+/// Delete everywhere with the connection lost before, during and after the call.
+namespace maillist
+
+fn purge() -> Runs { let r = Runs {}; r.start("delete_everywhere", [mail(1), mail(2)], 7); r }
+fn Runs.sent(mut r: Runs) -> Vec<Call> { std.mem.replace(mut r.calls, []) }
+
+test "a run starts once, is followed, and the next waits for it" {
+    let r = purge()
+    r.start("delete_everywhere", [mail(3)], 8)
+    let first = r.sent()
+    assert names(first) == "bulk.start"
+    assert first[0].params.contains("\"type\":\"delete_everywhere\"") && first[0].params.contains("\"identityPending\":true") && first[0].params.contains("\"messageId\":\"<1@example.com>\"")
+    r.hear(first[0].tag, .Ok("{\"id\":\"list-7-1\",\"attemptId\":\"x\",\"status\":\"deleting\",\"currentPhase\":\"delete\",\"total\":2,\"completed\":1}"))
+    assert r.has("a:INBOX:3") && r.has("a:INBOX:1") && r.sent().is_empty()
+    r.event("{\"finished\":true,\"operation\":{\"id\":\"list-7-1\",\"status\":\"complete\",\"completed\":2,\"result\":{\"failed\":1}}}")
+    assert r.over.len() == 1 && r.over[0].kept == 1
+    assert names(r.sent()) == "bulk.start" && !r.has("a:INBOX:1")
+}
+test "a start whose answer is lost is looked up, never sent again" {
+    for why in [lost(), away()] {
+        let r = purge()
+        r.hear(r.sent()[0].tag, why)
+        assert r.over.is_empty() && r.open()
+        r.ask()
+        let look = r.sent()
+        assert names(look) == "bulk.status" && !look[0].params.contains("fence")
+        // It runs.
+        r.hear(look[0].tag, .Ok("{\"active\":{\"id\":\"list-7-1\",\"attemptId\":\"y\",\"status\":\"deleting\",\"completed\":0},\"admission\":{\"operationId\":\"list-7-1\",\"state\":\"running\"}}"))
+        if r.now is .Some(n) { assert n.stand == .Runs } else { assert false }
+    }
+}
+test "a start the daemon never saw is fenced off and told as not done" {
+    let r = purge()
+    r.hear(r.sent()[0].tag, away())
+    r.ask()
+    r.hear(r.sent()[0].tag, .Ok("{\"active\":null,\"pending\":null,\"admission\":null}"))
+    assert r.over.is_empty()
+    r.ask()
+    let fence = r.sent()
+    assert fence[0].params.contains("\"fenceUnstarted\":true")
+    // The look itself is lost: nothing is assumed.
+    r.hear(fence[0].tag, lost())
+    assert r.over.is_empty()
+    r.ask()
+    r.hear(r.sent()[0].tag, .Ok("{\"active\":null,\"admission\":{\"operationId\":\"list-7-1\",\"state\":\"fenced\"}}"))
+    assert r.over.len() == 1 && r.over[0].status == "error" && !r.open()
+}
+test "a run that ended while the connection was away is told once" {
+    let r = purge()
+    r.hear(r.sent()[0].tag, .Ok("{\"id\":\"list-7-1\",\"status\":\"deleting\"}"))
+    r.ask()
+    r.hear(r.sent()[0].tag, .Ok("{\"active\":null,\"admission\":{\"operationId\":\"list-7-1\",\"state\":\"done\"}}"))
+    assert r.over.len() == 1 && r.over[0].status == "complete"
+    r.event("{\"finished\":true,\"operation\":{\"id\":\"list-7-1\",\"status\":\"complete\"}}")
+    assert r.over.len() == 1
+}
+test "a refused start says why" {
+    let r = purge()
+    r.hear(r.sent()[0].tag, no("errors.operationRunning"))
+    assert r.over.len() == 1 && r.over[0].why == "errors.operationRunning"
+}
+test "what an earlier start left is offered, and goes on once when it is asked for" {
+    let r = Runs {}
+    r.look()
+    assert names(r.sent()) == "bulk.status"
+    r.hear("left", .Ok("{\"active\":null,\"pending\":{\"id\":\"old\",\"type\":\"archive_and_delete\",\"remaining\":12,\"mailbox\":\"INBOX\"}}"))
+    assert r.left == .Some(Left { id: "old", kind: "archive_and_delete", mailbox: "INBOX", count: 12 }) && !r.open()
+    r.resume(9)
+    r.resume(9)
+    let go = r.sent()
+    assert names(go) == "bulk.resume" && go[0].params.contains("\"operationId\":\"old\"") && r.open()
+    // Its answer is lost: looked up, not sent again.
+    r.hear(go[0].tag, lost())
+    r.ask()
+    assert names(r.sent()) == "bulk.status"
+}
+test "what is left is dropped only as far as the daemon says" {
+    let r = Runs {}
+    r.hear("left", .Ok("{\"pending\":{\"id\":\"old\",\"type\":\"archive\",\"remaining\":1}}"))
+    r.discard()
+    assert names(r.sent()) == "bulk.discard"
+    r.hear("discard", lost())
+    assert names(r.sent()) == "bulk.status"
+    r.hear("left", .Ok("{\"pending\":{\"id\":\"old\",\"type\":\"archive\",\"remaining\":1}}"))
+    assert r.left is .Some(_)
+}
+test "a run that went on without this window is followed" {
+    let r = Runs {}
+    r.hear("left", .Ok("{\"active\":{\"id\":\"old\",\"attemptId\":\"x\",\"type\":\"archive\",\"status\":\"running\",\"total\":5,\"completed\":2}}"))
+    assert r.open() && r.left is .None
+    if r.now is .Some(n) { assert n.total == 5 && n.done == 2 }
+}
+test "a stop without an answer is looked up, sent once, and can be pressed again while it still runs" {
+    for why in [lost(), away()] {
+        let r = purge()
+        let running = "{\"id\":\"list-7-1\",\"attemptId\":\"x\",\"status\":\"deleting\",\"completed\":1}"
+        r.hear(r.sent()[0].tag, .Ok(running.clone()))
+        r.cancel()
+        r.cancel()
+        let out = r.sent()
+        assert names(out) == "bulk.cancel"
+        r.hear(out[0].tag, why)
+        assert r.open() && r.over.is_empty() && r.sent().is_empty()
+        r.ask()
+        let look = r.sent()
+        assert names(look) == "bulk.status"
+        r.hear(look[0].tag, .Ok("{\"active\":$running}"))
+        r.cancel()
+        assert names(r.sent()) == "bulk.cancel"
+    }
+}
+test "what an earlier start left is looked at again when dropping it got no answer" {
+    for why in [lost(), away()] {
+        let r = Runs {}
+        r.hear("discard", why)
+        assert names(r.sent()) == "bulk.status"
+    }
+}

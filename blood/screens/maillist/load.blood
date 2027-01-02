@@ -1,0 +1,502 @@
+/// Loading mail for every place: which folders it takes, what is asked of the daemon, and what its answers mean. Free of
+/// drawing. Today's `loadUnifiedInbox.js`, `activateAccount.js`, `readArchivedRows.js`, `viewStore.js` and `snoozeStore.js`.
+namespace maillist
+
+/// The newest mail of each inbox that All Inboxes reads, as today.
+pub const INBOX_ROWS: u64 = 500
+/// An inbox that no check has fetched yet says "loading" this long at most.
+const FIRST_CHECK_MS: i64 = 30_000
+const ASK_AT_ONCE: u64 = 50
+
+pub struct Box {
+    pub account: str
+    pub email: str
+    pub mailbox: str
+    /// Your own answers, here for their conversations only.
+    pub sent: bool = false
+    pub limit: u64 = INBOX_ROWS
+    /// Mail the server has here, and how much of it the cache does.
+    pub total: u64 = 0
+    pub cached: u64 = 0
+    pub loaded: u64 = 0
+    pub found: bool = false
+    /// The answer isn't there yet.
+    pub waits: bool = true
+    /// It failed: what was there stays.
+    pub failed: bool = false
+}
+/// What the loader wants asked. The answer comes back to `Load.hear` with the tag.
+pub struct Ask { pub tag: str, pub method: client.Method, pub params: str }
+/// An account as the loader needs it.
+pub struct Owner { pub id: str, pub email: str, pub folders: Vec<client.Folder> }
+
+pub struct Load {
+    pub book: Book = Book {}
+    pub boxes: Vec<Box> = []
+    pub asks: Vec<Ask> = []
+    /// The program changes nothing: what the daemon may repair or fetch for an answer isn't asked.
+    pub reads: bool = false
+    /// Answers to an older place are dropped by it.
+    gen: u64 = 0
+    /// When this place was opened, in ms.
+    since: i64 = 0
+    /// What was asked for rows on screen, so it isn't asked twice.
+    asked: std.Set<str> = std.Set.new<str>()
+    /// Rows whose text was asked for: once each, found or not.
+    texted: std.Set<str> = std.Set.new<str>()
+    /// The mails a running question is about, in its order.
+    about: std.Map<str, Vec<str>> = std.Map.new<str, Vec<str>>()
+    /// A view: none of its mail is in a folder that is read here.
+    pub view: bool = false
+    pub view_waits: bool = false
+    /// Why a view can't be shown: "", or what the daemon said.
+    pub view_off: str = ""
+    /// The saved views with what they look for, as the daemon keeps them; read when one is opened.
+    pub defs: std.json.Value = .Null
+    pub total: u64 = 0
+    /// What the open view was asked with, and where its rows stop: what the daemon takes for those after them.
+    view_ask: str = ""
+    cursor: str = ""
+    paging: bool = false
+    /// The last page didn't come: no other is asked for before its time.
+    late: bool = false
+    /// Pages in a row that didn't come.
+    missed: u32 = 0
+    /// How much mail each month of a folder's cache has, newest first, and of which folder that was told.
+    pub hist: Vec<(i64, u64)> = []
+    hist_of: str = ""
+    /// The snoozes, as the daemon lists them.
+    pub naps: Vec<Nap> = []
+    count: u64 = 0
+}
+@derive(std.Json)
+pub struct Nap {
+    pub id: str
+    @std.Json(rename: "accountId") pub account: str
+    @std.Json(rename: "fromMailbox") pub from: Option<str>
+    @std.Json(rename: "snoozedMailbox") pub mailbox: Option<str>
+    @std.Json(rename: "uidInSnoozed") pub uid: Option<u64>
+    @std.Json(rename: "messageId") pub message: Option<str>
+    @std.Json(rename: "wakeAt") pub wakes: i64
+    pub state: Option<str>
+}
+
+fn Load.ask(mut l: Load, tag: str, method: client.Method, params: str) { l.asks.push(Ask { tag: "load:${l.gen}:$tag", method, params: params.clone() }) }
+fn js(s: str) -> str { std.json.encode(s) }
+fn in_folder(account: str, mailbox: str) -> str { "\"accountId\":${js(account)},\"mailbox\":${js(mailbox)}" }
+
+/// Opens these folders. Mail already known stays on show until their answers come.
+pub fn Load.open(mut l: Load, move boxes: Vec<Box>, now: i64) {
+    l.gen += 1
+    l.since = now
+    l.view = false
+    l.view_waits = false
+    l.view_off = ""
+    l.about = std.Map.new<str, Vec<str>>()
+    l.asked = std.Set.new<str>()
+    l.boxes = move boxes
+    let names = [box_name(b.account, b.mailbox) for b in l.boxes]
+    l.book.only(names)
+    // A seed: what another place had read is this folder's mail too.
+    for b in l.boxes { for x in mut l.book.letters { if x.key.account == b.account && x.key.mailbox == b.mailbox { x.sent = b.sent } } }
+    l.read_all()
+}
+/// Reads the same folders again: new mail came, or the connection is back.
+pub fn Load.again(mut l: Load) {
+    l.gen += 1
+    l.about = std.Map.new<str, Vec<str>>()
+    l.asked = std.Set.new<str>()
+    if l.view { l.run_view(l.book.letters.len()) } else { l.read_all() }
+}
+fn Load.read_all(mut l: Load) {
+    for i in 0..l.boxes.len() { l.read(i) }
+    l.ask("tags", client.Method.TAGS_LIST, "{}")
+    l.ask("naps", client.Method.SNOOZE_LIST, "{}")
+    l.ask("rules", client.Method.AUTO_TAGS_LIST, "{}")
+}
+fn Load.read(mut l: Load, i: u64) {
+    l.boxes[i].waits = true
+    let b = l.boxes[i]
+    let at = in_folder(b.account, b.mailbox)
+    let (limit, sent, email, mailbox) = (b.limit, b.sent, b.email.clone(), b.mailbox.clone())
+    l.ask("rows:$i", client.Method.LOAD_EMAIL_CACHE_PARTIAL, "{$at,\"limit\":$limit}")
+    if !l.reads { l.ask("sets:$i", client.Method.VAULT_UID_SETS, "{$at}") }
+    if !sent { l.ask("vault:$i", client.Method.LOCAL_INDEX_READ, "{$at}") }
+    l.ask("drive:$i", client.Method.BACKUP_SCAN_UIDS, "{\"email\":${js(email)},\"mailbox\":${js(mailbox)}}")
+}
+/// Reads one folder again, if this place has it.
+pub fn Load.changed(mut l: Load, account: str, mailbox: str) -> bool {
+    for i in 0..l.boxes.len() {
+        if l.boxes[i].account == account && (mailbox.is_empty() || l.boxes[i].mailbox == mailbox) { l.read(i); return true }
+    }
+    false
+}
+/// More of the cache, when someone nears the end of what is read. False when all of it is.
+pub fn Load.more(mut l: Load) -> bool {
+    if l.view { return l.older() }
+    let some = false
+    for i in 0..l.boxes.len() {
+        let b = l.boxes[i]
+        // Asked for all of it already: what didn't come can't be read.
+        if b.sent || b.waits || b.limit >= b.cached { continue }
+        l.boxes[i].limit = std.num.min(b.limit * 4, b.cached)
+        l.read(i)
+        some = true
+    }
+    some
+}
+
+fn Load.has_more(l: Load) -> bool { for b in l.boxes { if !b.sent && b.limit < b.cached { return true } }; false }
+/// The rest of these folders at once.
+fn Load.all(mut l: Load) -> bool {
+    for i in 0..l.boxes.len() { if !l.boxes[i].sent && !l.boxes[i].waits && l.boxes[i].cached > l.boxes[i].limit { l.boxes[i].limit = l.boxes[i].cached; l.read(i) } }
+    l.partly()
+}
+/// Mail of these folders is still on its way out of the cache.
+fn Load.partly(l: Load) -> bool { for b in l.boxes { if !b.sent && b.waits && b.cached > b.loaded { return true } }; false }
+
+/// Opens a saved view: the daemon works it out.
+/// `folder` narrows it to one of its folders: `view_folder`.
+pub fn Load.open_view(mut l: Load, id: str, accounts: str, folder: str) {
+    l.gen += 1
+    l.view = true
+    l.view_waits = true
+    l.view_off = ""
+    l.boxes = []
+    l.book.only([])
+    l.about = std.Map.new<str, Vec<str>>()
+    l.asked = std.Set.new<str>()
+    l.view_ask = "\"viewId\":${js(id)},\"accounts\":$accounts${if folder.is_empty() { "" } else { ",\"folder\":$folder" }}"
+    l.run_view(0)
+    l.ask("defs", client.Method.VIEWS_LIST, "{}")
+    l.ask("tags", client.Method.TAGS_LIST, "{}")
+    l.ask("naps", client.Method.SNOOZE_LIST, "{}")
+}
+pub fn Load.hide(mut l: Load, params: str) { l.ask("held", client.Method.VIEWS_HIDDEN_MEMBERS, params) }
+
+/// Nothing is there yet and something may still come.
+pub fn Load.loading(l: Load, now: i64) -> bool {
+    if l.view { return l.view_waits }
+    for b in l.boxes {
+        if b.sent { continue }
+        if b.waits && !b.found { return true }
+        if !b.found && !b.failed && now - l.since < FIRST_CHECK_MS { return true }
+    }
+    false
+}
+/// Every folder has answered.
+pub fn Load.settled(l: Load) -> bool { for b in l.boxes { if b.waits { return false } }; !l.view_waits }
+/// Folders that no check has fetched yet: to look again in a second.
+pub fn Load.first_check(l: Load, now: i64) -> bool { for b in l.boxes { if !b.sent && !b.waits && !b.found && !b.failed && now - l.since < FIRST_CHECK_MS { return true } }; false }
+pub fn Load.look_again(mut l: Load) { for i in 0..l.boxes.len() { if !l.boxes[i].found && !l.boxes[i].waits { l.read(i) } } }
+/// What the servers say these folders hold.
+pub fn Load.mail_total(l: Load) -> u64 {
+    if l.view { return l.total }
+    let sum: u64 = 0
+    for b in l.boxes { if !b.sent { sum += b.total } }
+    // What the saved views keep off this list isn't counted.
+    // shortcut: of a folder that isn't loaded whole only the loaded ones; the daemon tells no number for the rest.
+    if l.book.held is .Some(held) { for x in l.book.letters { if !x.sent && held.contains(x.name) && sum > 0 { sum -= 1 } } }
+    sum
+}
+
+/// What the daemon answered. True when the list has to be made again.
+pub fn Load.hear(mut l: Load, tag: str, result: Result<str, client.CallError>) -> bool {
+    let parts: Vec<str> = [p.clone() for p in tag.split(":")]
+    if parts.len() < 3 || parts[0] != "load" || parts[1] != "${l.gen}" { return false }
+    let what = parts[2].clone()
+    let i = if parts.len() > 3 { parts[3].parse_u64() ?? 0 } else { 0 }
+    let .Ok(text) = result else {
+        if (what == "rows" || what == "sets" || what == "vault") && i < l.boxes.len() {
+            if what == "rows" { l.boxes[i].waits = false; l.boxes[i].failed = true }
+        }
+        // Run again, what it found before stays.
+        if what == "view" { l.view_waits = false; if l.book.letters.is_empty() { l.view_off = "error" } }
+        if what == "months" { l.hist_of = "" }
+        if what == "older" { l.paging = false; l.missed += 1; l.late = true }
+        if what == "about" || what == "warn" { l.forget_asked("$what:$i") }
+        if what == "text" { for name in l.about.get_cloned_str("text:$i") ?? [] { let _ = l.texted.remove(name) } }
+        return what == "rows" || what == "view" || what == "older"
+    }
+    match what {
+        "rows" => { if i < l.boxes.len() { l.rows(i, text); return true } }
+        "sets" => { if i < l.boxes.len() { return l.sets(i, text) } }
+        "vault" => { if i < l.boxes.len() { return l.vault(i, text) } }
+        "drive" => { if i < l.boxes.len() { return l.drive(i, text) } }
+        "view" => { l.view_rows(text, false); return true }
+        "older" => { l.paging = false; l.view_rows(text, true); return true }
+        "months" => { l.months_told(text); return false }
+        "held" => return l.held(text)
+        "defs" => { l.defs = std.json.Value.parse(text) ?? .Null; return true }
+        "tags" => return l.tag_list(text)
+        "naps" => return l.nap_list(text)
+        "rules" => return l.rule_list(text)
+        "about" => return l.tags_told("about:$i", text)
+        "text" => l.texts(i, text)
+        "warn" => return l.warnings("warn:$i", text)
+        _ => {}
+    }
+    false
+}
+fn Load.rows(mut l: Load, i: u64, text: str) {
+    let page = page_of(text)
+    l.boxes[i].waits = false
+    l.boxes[i].failed = false
+    // No cache: nobody fetched this folder yet. What is on show stays.
+    if !page.found { l.boxes[i].found = l.boxes[i].found || l.boxes[i].sent; return }
+    let (account, mailbox, sent) = (l.boxes[i].account.clone(), l.boxes[i].mailbox.clone(), l.boxes[i].sent)
+    let Page { mails, bad, total, cached, .. } = move page
+    l.boxes[i].found = true
+    l.boxes[i].total = total
+    l.boxes[i].cached = cached
+    l.boxes[i].loaded = mails.len() + bad
+    let whole = mails.len() + bad >= cached
+    l.book.put_server(account, mailbox, [letter_of(move r, account, mailbox) for r in move mails], whole, sent)
+    l.in_order()
+}
+/// Mail of one time stands in the order of the accounts, whichever answered first.
+fn Load.in_order(mut l: Load) {
+    if l.boxes.len() < 2 { return }
+    let rank: std.Map<str, u64> = std.Map.new<str, u64>()
+    for i in 0..l.boxes.len() { let _ = rank.insert(box_name(l.boxes[i].account, l.boxes[i].mailbox), i) }
+    l.book.letters.sort_by_key(|x| rank.get_cloned_str(box_of(x)) ?? std.u64.MAX)
+    l.book.index()
+}
+fn Load.sets(mut l: Load, i: u64, text: str) -> bool {
+    // None: the vault can't be read. What was known stays.
+    let set = std.json.decode<Option<client.VaultSets>>(text) catch { _ => { return false } }
+    let .Some(sets) = set else { return false }
+    let here = box_name(l.boxes[i].account, l.boxes[i].mailbox)
+    l.book.forget_vault(here)
+    let _ = l.book.vault_read.insert(here.clone())
+    for uid in sets.archived { let _ = l.book.vault.insert("$here:$uid") }
+    true
+}
+fn Load.vault(mut l: Load, i: u64, text: str) -> bool {
+    let page = page_of(text)
+    if !page.found { return false }
+    let (account, mailbox) = (l.boxes[i].account.clone(), l.boxes[i].mailbox.clone())
+    let here = box_name(account, mailbox)
+    let Page { mails, .. } = move page
+    let rows: Vec<Letter> = [letter_of(move r, account, mailbox) for r in move mails]
+    l.book.add_vault(here, move rows)
+    true
+}
+fn Load.drive(mut l: Load, i: u64, text: str) -> bool {
+    let uids = std.json.decode<Option<Vec<u64>>>(text) catch { _ => { return false } }
+    let here = box_name(l.boxes[i].account, l.boxes[i].mailbox)
+    let .Some(list) = uids else { return l.book.backed_read.remove(here) }
+    let _ = l.book.backed_read.insert(here.clone())
+    for uid in list { let _ = l.book.backed.insert("$here:$uid") }
+    true
+}
+fn Load.held(mut l: Load, text: str) -> bool {
+    let h = std.json.decode<client.Hidden>(text) catch { _ => { return false } }
+    if !(h.available ?? false) { l.book.held = .None; return true }
+    let out: std.Set<str> = std.Set.new<str>()
+    if h.members is .Some(all) {
+        for account in all.keys() {
+            let .Some(boxes) = all.get_view_str(account) else { continue }
+            for mailbox in boxes.keys() {
+                let .Some(held) = boxes.get_view_str(mailbox) else { continue }
+                for uid in held.uids { let _ = out.insert("$account:$mailbox:$uid") }
+            }
+        }
+    }
+    l.book.held = .Some(move out)
+    true
+}
+@derive(std.Json) struct TagRow { id: str, name: Option<str>, color: Option<str> }
+fn Load.tag_list(mut l: Load, text: str) -> bool {
+    let rows = std.json.decode<Vec<TagRow>>(text) catch { _ => { return false } }
+    l.book.tags = [TagInfo { id: r.id.clone(), name: r.name.clone() ?? "", color: color_of(r.color.clone() ?? "", 0x64748b) } for r in rows]
+    true
+}
+@derive(std.Json) struct RuleRow { @std.Json(rename: "tagId") tag: Option<str>, enabled: Option<bool>, @std.Json(rename: "inboxAction") inbox: Option<str> }
+fn Load.rule_list(mut l: Load, text: str) -> bool {
+    let rows = std.json.decode<Vec<RuleRow>>(text) catch { _ => { return false } }
+    l.book.out_of_inbox = []
+    for r in rows { if (r.enabled ?? false) && (r.inbox.clone() ?? "") == "hide" { if r.tag is .Some(t) { l.book.out_of_inbox.push(t.clone()) } } }
+    !l.book.out_of_inbox.is_empty()
+}
+fn Load.nap_list(mut l: Load, text: str) -> bool {
+    l.naps = std.json.decode<Vec<Nap>>(text) catch { _ => { return false } }
+    l.nap_tables()
+    true
+}
+fn Load.nap_tables(mut l: Load) {
+    l.book.asleep = std.Set.new<str>()
+    l.book.wakes = std.Map.new<str, i64>()
+    for n in l.naps {
+        let id = bare_id(n.message.clone() ?? "")
+        if id.is_empty() { continue }
+        let _ = l.book.wakes.insert("${n.account}:$id", n.wakes)
+        if (n.mailbox.clone() ?? "").is_empty() && (n.state.clone() ?? "") == "snoozed" { let _ = l.book.asleep.insert("${n.account}:${n.from.clone() ?? ""}:$id") }
+    }
+}
+/// The `snooze` event. True when a mail woke: its folders are read again.
+pub fn Load.nap_event(mut l: Load, payload: str) -> bool {
+    let v = std.json.Value.parse(payload) ?? .Null
+    let id = (v.get("id") ?? .Null).as_str() ?? ""
+    let state = (v.get("state") ?? .Null).as_str() ?? ""
+    if state == "woken" { l.naps.retain(|n| n.id != id) } else { for n in mut l.naps { if n.id == id { n.state = .Some(state.clone()) } } }
+    l.nap_tables()
+    state == "woken"
+}
+
+/// The same out of the letters in the vault, a folder at a time and few at once: `body.previews` would ask the server.
+fn Load.ask_letters(mut l: Load, mails: [u64]) {
+    let (names, uids): (Vec<str>, Vec<str>) = ([], [])
+    let (account, mailbox) = ("", "")
+    for m in mails {
+        let x = l.book.letters[m]
+        if names.len() >= 12 || !x.preview.is_empty() || l.texted.contains(x.name) { continue }
+        if names.is_empty() { account = x.key.account.clone(); mailbox = x.key.mailbox.clone() }
+        if x.key.account != account || x.key.mailbox != mailbox { continue }
+        names.push(x.name.clone())
+        uids.push("${x.key.uid}")
+    }
+    if names.is_empty() { return }
+    for n in names { let _ = l.texted.insert(n.clone()) }
+    l.count += 1
+    let n = l.count
+    let _ = l.about.insert("text:$n", move names)
+    l.ask("text:$n", client.Method.MAILDIR_READ_LIGHT_BATCH, "{${in_folder(account, mailbox)},\"uids\":[${std.text.join(uids, ",")}]}")
+}
+/// Asks for the beginning of mail whose row came without it; the daemon takes sixty at a time.
+fn Load.ask_texts(mut l: Load, mails: [u64]) {
+    if l.reads { l.ask_letters(mails); return }
+    let (names, items): (Vec<str>, Vec<str>) = ([], [])
+    for m in mails {
+        let x = l.book.letters[m]
+        if names.len() >= 60 || !x.preview.is_empty() || l.texted.contains(x.name) { continue }
+        names.push(x.name.clone())
+        items.push("{${in_folder(x.key.account, x.key.mailbox)},\"uid\":${x.key.uid}${if x.id().is_empty() { "" } else { ",\"messageId\":${js(x.id())}" }}}")
+    }
+    if names.is_empty() { return }
+    for n in names { let _ = l.texted.insert(n.clone()) }
+    l.count += 1
+    let n = l.count
+    let _ = l.about.insert("text:$n", move names)
+    l.ask("text:$n", client.Method.BODY_PREVIEWS, "{\"items\":[${std.text.join(items, ",")}]}")
+}
+fn Load.texts(mut l: Load, asked: u64, text: str) {
+    let told = std.json.Value.parse(text) ?? .Null
+    if told.is_array() {
+        // Letters, in the order they were asked for; null for one that isn't in the vault.
+        let names = l.about.get_cloned_str("text:$asked") ?? []
+        for i in 0..told.len() {
+            let one = told.at(i) ?? .Null
+            if i >= names.len() || one.is_null() { continue }
+            let words = word_in(one, "text")
+            let said = clean_preview(first_of(if words.trim().is_empty() { client.plain(first_of(word_in(one, "html"), 60_000)) } else { words }, 400))
+            if !said.is_empty() { let _ = l.book.texts.insert(names[i].clone(), said) }
+        }
+        return
+    }
+    let all = told.get("previews") ?? .Null
+    for i in 0..all.len() {
+        let one = all.at(i) ?? .Null
+        let said = clean_preview(word_in(one, "text"))
+        if !said.is_empty() { let _ = l.book.texts.insert("${word_in(one, "accountId")}:${word_in(one, "mailbox")}:${number_in(one, "uid")}", said) }
+    }
+}
+/// At most so many bytes of a text, and no letter cut in two.
+fn first_of(s: str, most: u64) -> str {
+    if s.len() <= most { return s.clone() }
+    let bytes = std.bytes.of_str(s)
+    let at = most
+    while at > 0 && (bytes[at] & 0xC0) == 0x80 { at -= 1 }
+    s[0..at].clone()
+}
+/// Asks for tags and warnings of these mails, once each. Today asks for the rows on screen too, and for each tag row anew.
+pub fn Load.look_up(mut l: Load, mails: [u64]) {
+    let tags: Vec<str> = []
+    let warn: Vec<str> = []
+    let tag_items: Vec<str> = []
+    let warn_items: Vec<str> = []
+    for m in mails {
+        if tags.len() >= ASK_AT_ONCE * 4 { break }
+        let x = l.book.letters[m]
+        if !l.asked.contains(x.name) {
+            tags.push(x.name.clone())
+            let id = if x.id().is_empty() { "" } else { ",\"messageId\":${js(x.id())}" }
+            tag_items.push("{${in_folder(x.key.account, x.key.mailbox)},\"uid\":${x.key.uid}$id}")
+            if !l.book.warned.contains_str(x.name) {
+                warn.push(x.name.clone())
+                let key = "${x.key.account}-${x.key.mailbox}-${x.key.uid}"
+                let from = if x.mail.from is .Some(p) { std.json.encode(p) } else { "null" }
+                let back = if x.mail.reply_to is .Some(p) { std.json.encode(p) } else { "null" }
+                warn_items.push("{\"id\":${js(x.name)},\"key\":${js(key)},\"from\":$from,\"replyTo\":$back}")
+            }
+        }
+    }
+    for name in tags { let _ = l.asked.insert(name.clone()) }
+    if !tags.is_empty() {
+        l.count += 1
+        let n = l.count
+        let _ = l.about.insert("about:$n", move tags)
+        l.ask("about:$n", client.Method.TAGS_FOR_MESSAGES, "{\"items\":[${std.text.join(tag_items, ",")}]}")
+    }
+    for start in 0..(warn.len() + ASK_AT_ONCE - 1) / ASK_AT_ONCE {
+        let (from, to) = (start * ASK_AT_ONCE, std.num.min((start + 1) * ASK_AT_ONCE, warn.len()))
+        l.count += 1
+        let n = l.count
+        let _ = l.about.insert("warn:$n", [x.clone() for x in warn[from..to]])
+        l.ask("warn:$n", client.Method.BODY_VERDICTS, "{\"rows\":[${std.text.join([x.clone() for x in warn_items[from..to]], ",")}]}")
+    }
+}
+/// It wasn't answered: the next look asks again.
+fn Load.forget_asked(mut l: Load, key: str) { for name in l.about.get_cloned_str(key) ?? [] { let _ = l.asked.remove(name) } }
+@derive(std.Json) struct TagsTold { tags: Vec<Vec<str>> }
+fn Load.tags_told(mut l: Load, key: str, text: str) -> bool {
+    let names = l.about.get_cloned_str(key) ?? []
+    let told = std.json.decode<TagsTold>(text) catch { _ => { return false } }
+    let hides = false
+    for i in 0..std.num.min(names.len(), told.tags.len()) {
+        for t in told.tags[i] { if l.book.out_of_inbox.contains(t) { hides = true } }
+        let _ = l.book.tagged.insert(names[i].clone(), told.tags[i].clone())
+    }
+    hides
+}
+fn Load.warnings(mut l: Load, key: str, text: str) -> bool {
+    let names = l.about.get_cloned_str(key) ?? []
+    let v = std.json.Value.parse(text) ?? .Null
+    let rows = v.get("rows") ?? .Null
+    for name in names {
+        let one = rows.get(name) ?? .Null
+        if one.is_object() && one.len() > 0 { let _ = l.book.alarms.insert(name.clone(), one.clone()) }
+        let _ = l.book.warned.insert(name.clone(), Warned {
+            sender: level((one.get("_senderAlert") ?? .Null).as_str() ?? ""), links: level((one.get("_linkAlert") ?? .Null).as_str() ?? "")
+            trackers: ((one.get("_trackerInfo") ?? .Null).get("count") ?? .Null).as_u64() ?? 0, reply_to: (one.get("_replyToMismatch") ?? .Null).is_object()
+        })
+    }
+    false
+}
+fn level(s: str) -> u8 { if s == "red" { 2 } else if s == "yellow" { 1 } else { 0 } }
+
+/// "#1d4ed8".
+pub fn color_of(s: str, otherwise: u32) -> u32 {
+    let b = std.bytes.of_str(s)
+    if b.len() != 7 || b[0] != '#' { return otherwise }
+    let out: u32 = 0
+    for i in 1..7u64 {
+        let c = b[i]
+        let digit: u32 = if c >= '0' && c <= '9' { (c - '0').to_u32() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u32() + 10 } else if c >= 'A' && c <= 'F' { (c - 'A').to_u32() + 10 } else { return otherwise }
+        out = out * 16 + digit
+    }
+    out
+}
+
+/// The folder is known to its last mail: what isn't in it isn't on the server.
+pub fn Load.whole(l: Load, account: str, mailbox: str) -> bool {
+    for b in l.boxes { if b.account == account && b.mailbox == mailbox { return b.found && b.cached >= b.total } }
+    false
+}
+/// Every folder of the place gave an error, and nothing is known of it.
+pub fn Load.out_of_reach(l: Load) -> bool {
+    if l.view { return !l.view_off.is_empty() }
+    if l.boxes.is_empty() || !l.book.letters.is_empty() { return false }
+    for b in l.boxes { if !b.sent && !b.failed { return false } }
+    true
+}

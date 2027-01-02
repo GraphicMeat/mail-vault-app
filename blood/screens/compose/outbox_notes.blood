@@ -1,0 +1,117 @@
+/// What of the outbox outlives the program: a note for each mail that is not surely gone, and how a new start finds out what became of it.
+namespace compose
+
+// ---- Finding a copy whose id never came ----
+
+/// The row that this mail made: the same account, clock, zone, people and subject, still there, and nobody else's.
+pub fn find_row(rows: std.json.Value, m: Mail, local: str, tz: str, others: Vec<str>) -> Option<std.json.Value> {
+    for n in 0..rows.len() {
+        let row = rows.at(n) ?? .Null
+        if text_at(row, "localTime") != local || (tz != "" && text_at(row, "tz") != tz) || text_at(row, "accountId") != m.account || text_at(row, "status") == "cancelled" { continue }
+        if others.contains(text_at(row, "id")) || !same_mail(row, m) { continue }
+        return .Some(row)
+    }
+    .None
+}
+fn same_mail(row: std.json.Value, m: Mail) -> bool {
+    let e = at(row, "envelope")
+    if e is .Str(_) { e = std.json.Value.parse(e.as_str() ?? "") ?? .Null }
+    let mine = std.json.Value.parse(m.email_json) ?? .Null
+    text_at(e, "subject") == text_at(mine, "subject") && flat(text_at(e, "to")) == flat(text_at(mine, "to"))
+}
+/// An address field without its spaces and last comma.
+fn flat(to: str) -> str {
+    let out = ""
+    for part in std.text.split(to, ",") { let t = std.text.trim(part); if t != "" { out.push(t); out.push(",") } }
+    out
+}
+
+/// What tells a mail from others, without its words.
+fn Mail.head(m: Mail) -> Mail {
+    let e = std.json.Value.parse(m.email_json) ?? .Null
+    Mail { account: m.account.clone(), email_json: "{\"to\":${std.json.encode(text_at(e, "to"))}${field("subject", text_at(e, "subject"))}}" }
+}
+
+// ---- A new start ----
+
+/// What a next run has to know of a mail. Its words are in Drafts, never here, and neither is a sign-in.
+/// `step`: "unsent", "unknown", "daemon" (it holds a copy and sends it), "maybe" (it may hold one), "undo" (its copy must come back).
+@derive(std.Json)
+pub struct Note {
+    step: str = "", account: str = "", subject: str = "", to: str = "", draft: str = "", through: u64 = 0
+    message: str = "", hold: str = "", time: str = "", folder: str = "", looks: u64 = 0
+    /// The scheduled mail it takes the place of, and whose that is: as long as it stands there, both would go out.
+    edited: str = "", edited_of: str = ""
+}
+pub fn Outbox.notes(o: Outbox) -> Vec<Note> {
+    let out: Vec<Note> = []
+    for i in o.items {
+        // A copy of the mail before its edit is none of this one. After Undo it still has to come back.
+        let held = match i.hold { .Held { id } => id.clone(), _ => "" }
+        let hold = if i.edit_back && i.step != .Undoing { "" } else { held.clone() }
+        let edited = if i.edit_back { held } else { i.mail.edited.clone() }
+        let maybe = i.hold is .Asked || i.hold is .Lost { .. }
+        let step = match i.step {
+            .Sending | .Unknown | .Looking => "unknown"
+            .Sent | .Over => continue
+            .Undoing => if hold == "" && !maybe { continue } else { "undo" }
+            .ByDaemon => "daemon"
+            _ => if hold != "" { "daemon" } else if maybe { "maybe" } else { "unsent" }
+        }
+        out.push(Note { step, account: i.mail.account.clone(), subject: i.mail.subject.clone(), to: i.mail.to.clone(), draft: i.mail.draft.clone(), through: i.mail.through, message: i.message_id.clone(), hold, time: i.hold_time.clone(), folder: i.folder.clone(), edited: edited.clone(), edited_of: if edited == "" { "" } else { i.mail.edited_of.clone() } })
+    }
+    out
+}
+/// After a start. What was on the wire is unknown now, and read back; what had not left says so, and its draft opens with Edit.
+/// What was undone is still taken back. What the daemon has, or may have, is answered: `settle_kept` watches it.
+pub fn Outbox.restore(mut o: Outbox, notes: Vec<Note>, mut out: Vec<Out>) -> Vec<Note> {
+    let kept: Vec<Note> = []
+    for n in notes {
+        if n.step == "daemon" || n.step == "maybe" { kept.push(n.clone()); continue }
+        let step: Step = match n.step { "unknown" => .Unknown, "undo" => .Undoing, _ => .Failed }
+        o.bring_back(n, step)
+        let it = o.items[o.items.len() - 1].clone()
+        match step { .Unknown => it.unknown("", mut out), .Undoing => it.take_back(mut out), _ => {} }
+        o.items[o.items.len() - 1] = move it
+    }
+    kept
+}
+fn Outbox.bring_back(mut o: Outbox, n: Note, step: Step) {
+    o.items.push(Item {
+        no: o.next, restored: true, step, message_id: n.message.clone(), folder: n.folder.clone(), hold_time: n.time.clone()
+        hold: if step != .Undoing { .None } else if n.hold != "" { .Held { id: n.hold.clone() } } else { .Lost { looks: 0 } }
+        error: if step == .Failed { "outbox.couldNotSend" } else { "" }
+        mail: n.mail()
+    })
+    o.next += 1
+}
+fn Note.mail(n: Note) -> Mail {
+    Mail { account: n.account.clone(), subject: n.subject.clone(), to: n.to.clone(), draft: n.draft.clone(), through: n.through, edited: n.edited.clone(), edited_of: n.edited_of.clone(), email_json: "{\"to\":${std.json.encode(n.to)}${field("subject", n.subject)}}" }
+}
+/// How the daemon's copies of the last run stand, by `scheduled.list`. Answers those it has sent: their drafts go.
+/// One that is gone, or was never made, hasn't left: it stands with the others again, with Edit. `kept` keeps the rest.
+pub fn Outbox.settle_kept(mut o: Outbox, mut kept: Vec<Note>, rows: std.json.Value) -> Vec<Note> {
+    let done: Vec<Note> = []
+    let rest: Vec<Note> = []
+    for n in move std.mem.replace(mut kept, []) {
+        if n.hold == "" {
+            let others: Vec<str> = []
+            for x in rest { others.push(x.hold.clone()) }
+            if find_row(rows, n.mail(), n.time, "UTC", others) is .Some(row) { n.hold = text_at(row, "id"); n.step = "daemon" }
+            // The daemon may still be making it: looked for twice.
+            else if n.looks == 0 { n.looks = 1; rest.push(move n); continue }
+            else { o.bring_back(n, .Failed); continue }
+        }
+        let status = "none"
+        for r in 0..rows.len() { let row = rows.at(r) ?? .Null; if text_at(row, "id") == n.hold { status = text_at(row, "status") } }
+        match status {
+            "sent" => done.push(move n)
+            "cancelled" => o.bring_back(n, .Failed)
+            "none" => o.bring_back(n, .Unknown)
+            _ => rest.push(move n)
+        }
+    }
+    kept = move rest
+    done
+}
+pub fn Note.from_draft(n: Note, draft: str) -> bool { n.draft == draft }

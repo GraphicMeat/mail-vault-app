@@ -1,0 +1,53 @@
+/// The mail beside Insights and Notes. The reader draws it in `Spot.Beside`; a page only says which one, in `desk.beside`.
+namespace people
+
+/// Under this width the mail stands under the matches, not beside them.
+const BESIDE_LEAST: f32 = 760.0
+const BESIDE_LIST: f32 = 300.0
+const BESIDE_HIGH: f32 = 600.0
+/// The line with "Close" over the mail.
+const BESIDE_HEAD: f32 = 42.0
+
+/// How the matches and the mail share the room: under each other, the list's size, and the mail's with its own line.
+pub struct Split { pub under: bool, pub list: f32, pub list_high: f32, pub mail: f32, pub mail_high: f32 }
+pub fn split_of(w: f32, page: f32, reading: bool) -> Split {
+    if !reading { return Split { under: false, list: w, list_high: 400.0, mail: 0.0, mail_high: 0.0 } }
+    if page <= BESIDE_LEAST { return Split { under: true, list: w, list_high: 160.0, mail: w, mail_high: 540.0 } }
+    let list = std.num.min(BESIDE_LIST, w / 3.0).floor()
+    Split { under: false, list, list_high: 400.0, mail: w - list, mail_high: BESIDE_HIGH }
+}
+
+/// A row for the reader: the list's own when it has this mail, else what the page knows of it.
+fn row_for(d: frame.Desk, key: frame.Key, known: str) -> Option<frame.Row> {
+    for r in d.rows { if r.key == key { return .Some(r.clone()) } }
+    try { .Some(frame.Row { key: key.clone(), mail: std.json.decode<client.Mail>(known)? }) } catch { _ => .None }
+}
+fn Insights.beside(s: Insights, d: frame.Desk) -> Option<frame.Row> {
+    if !s.open || s.reading == "" { return .None }
+    for m in s.found {
+        if m.key != s.reading || m.copies.len() == 0 { continue }
+        let x = m.copies[0]
+        let from = if m.from is .Some(f) { std.json.encode(f) } else { "null" }
+        return row_for(d, frame.Key { account: x.account.clone(), mailbox: x.mailbox.clone(), uid: x.uid }, obj([("uid", "${x.uid}"), ("subject", std.json.encode(m.subject)), ("date", std.json.encode(m.at)), ("from", from), ("listUnsubscribe", std.json.encode(x.list_unsubscribe))]))
+    }
+    .None
+}
+fn Notes.beside(s: Notes, d: frame.Desk) -> Option<frame.Row> {
+    if !s.open || s.reading == "" { return .None }
+    let .Some(i) = s.find(s.reading) else { return .None }
+    let card = s.cards[i]
+    if card.copies.len() == 0 { return .None }
+    let x = card.copies[0]
+    row_for(d, frame.Key { account: x.account.clone(), mailbox: x.mailbox.clone(), uid: x.uid }, obj([("uid", "${x.uid}"), ("subject", std.json.encode(card.subject)), ("flags", std.json.encode(x.flags))]))
+}
+/// After whatever happened: the desk names the mail of the page on screen, or none. Said as `MailChanged`, as for the mail of the list.
+fn State.tend_beside(mut s: State, mut d: frame.Desk) {
+    // A card that is finished or gone leaves nothing to read.
+    if s.notes.reading != "" && s.notes.find(s.notes.reading) is .None { s.notes.reading = "" }
+    let want: Option<frame.Row> = match d.screen { .Insights => s.insights.beside(d), .Notes => s.notes.beside(d), _ => .None }
+    let same = if want is .Some(a) { if d.beside is .Some(b) { a.key == b.key } else { false } } else { d.beside is .None }
+    if same { return }
+    d.beside = move want
+    s.own_change = true
+    d.say(.MailChanged)
+}

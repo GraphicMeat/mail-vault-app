@@ -1,0 +1,33 @@
+/// A daemon that isn't there: it writes down what it is asked and answers what it was told to.
+/// Give a program `Fake.ask` where it would ask the real one, and compare with `checker/data/calls.json`.
+namespace checker
+
+pub struct Call { pub method: str, pub params: str }
+
+pub struct Fake {
+    /// Method and answer, as JSON.
+    pub answers: Vec<(str, str)> = []
+    pub calls: Vec<Call> = []
+}
+
+/// `params` and the answer are JSON. A method without an answer gets `null`.
+pub fn Fake.ask(mut f: Fake, method: str, params: str) -> str {
+    f.calls.push(Call { method: method.clone(), params: params.clone() })
+    for (name, answer) in f.answers { if name == method { return answer.clone() } }
+    "null"
+}
+
+/// What was asked since the last time, under the name of what the person did: one line for `call_lines`.
+pub fn Fake.taken(mut f: Fake, action: str) -> str {
+    let out = "  ${quoted(action)}: ["
+    for i in 0..f.calls.len() {
+        let c = f.calls[i]
+        out.push("${if i > 0 { "," } else { "" }}\n    {\"via\":\"daemon\",\"method\":${quoted(c.method)},\"params\":${c.params}}")
+    }
+    f.calls.clear()
+    out.push("]")
+    out
+}
+
+/// The file `checker/compare.mjs --calls` reads.
+pub fn call_lines(actions: Vec<str>) -> str { "{\n${std.text.join(actions, ",\n")}\n}\n" }

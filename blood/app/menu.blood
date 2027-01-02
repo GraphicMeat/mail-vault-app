@@ -1,0 +1,55 @@
+/// What the menus of the Mac order, and how big each window draws.
+namespace mailvault
+
+/// The items of `packages/macparts/app.m`; their texts are MailVault's `menu.*`.
+const MENU: [str; 11] = ["open_settings", "report_bug", "zoom_reset", "zoom_in", "zoom_out", "open_website", "open_blog", "open_more_apps", "open_shortcuts", "logs_submenu", "export_logs"]
+fn menu_words(w: words.Words) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for id in MENU { for part in [id.clone(), w.t("menu.$id")] { for b in std.bytes.of_str(part).view_of().to_vec() { out.push(b) }; out.push(0u8) } }
+    out
+}
+/// An item that isn't about one window's size.
+fn App.menu(mut a: App, item: str) {
+    match item {
+        "open_settings" => a.desk.say(.Settings { page: "", spot: "" })
+        "report_bug" => a.desk.say(.BugReport)
+        "open_shortcuts" => a.desk.say(.Shortcuts)
+        "open_website" => a.desk.orders.push(.Link { url: "https://mailvaultapp.com" })
+        "open_blog" => a.desk.orders.push(.Link { url: "https://mailvaultapp.com/blog.html" })
+        "open_more_apps" => a.desk.orders.push(.Link { url: "https://graphicmeat.com" })
+        "export_logs" => {
+            // That there is none is said in a window.
+            if !a.up(.Settings) { a.away = false }
+            a.settings.export_log(mut a.desk)
+        }
+        _ => {}
+    }
+}
+
+/// As in MailVault, without its steps under 0.75 and over 2: Blood's windows go no further.
+pub const ZOOMS: [f64; 9] = [0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0]
+/// The step of a window after this item. `base` is the text size of the settings, which the step goes on top of.
+fn zoomed(now: f64, item: str, base: f64) -> f64 {
+    if item == "zoom_reset" { return 1.0 }
+    let next = now
+    if item == "zoom_in" { for z in ZOOMS { if z > now + 0.000001 { next = z; break } } }
+    if item == "zoom_out" { for z in ZOOMS { if z < now - 0.000001 { next = z } } }
+    // No steps that nobody sees.
+    if scale_milli(base, next) == scale_milli(base, now) { now } else { next }
+}
+/// In thousandths, as Blood takes it.
+fn scale_milli(base: f64, step: f64) -> u64 { std.num.clamp((base * step * 1000.0 + 0.5).to_i64(), 750, 2000).to_u64() }
+fn App.text_scale(a: App) -> f64 { let n = a.desk.number("textScale", 1.0); if n > 0.0 { n } else { 1.0 } }
+
+fn Hands.menu(mut h: Hands, mut a: App, item: str) needs { macparts.Mac } {
+    if item == "reopen" { h.raise = .Some(.Main); return }
+    if !item.starts_with("zoom_") { a.menu(item); return }
+    for win in WINS {
+        let at = win.at()
+        if !h.rooms[at].open || macparts.Mac.in_front(h.rooms[at].host) == 0 { continue }
+        // A file that is looked at has steps of its own.
+        if win == .Main && a.reader.look is .Some(_) { a.on(.Reader(.LookZoom { by: if item == "zoom_in" { 1 } else if item == "zoom_out" { -1 } else { 0 } })) }
+        else { h.rooms[at].zoom = zoomed(h.rooms[at].zoom, item, a.text_scale()) }
+        return
+    }
+}

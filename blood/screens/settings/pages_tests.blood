@@ -1,0 +1,208 @@
+/// Tests of the fields, network, helper, log, shortcut and help pages, and of the window's narrow and small shapes.
+namespace settings
+
+/// An answer of the daemon.
+fn answer(mut s: State, mut d: frame.Desk, tag: str, text: str) { s.hear(.Answer { tag: tag.clone(), result: .Ok(text.clone()) }, mut d) }
+fn lost(mut s: State, mut d: frame.Desk, tag: str) { s.hear(.Answer { tag: tag.clone(), result: .Err(.Lost) }, mut d) }
+fn link(mut d: frame.Desk) -> str { let out = ""; for o in move d.take() { if move o is .Link { url } { out = url.clone() } }; out }
+
+fn fields_open(mut d: frame.Desk) -> State {
+    let s = at("mail-preferences", mut d)
+    s.prefs = "fields"
+    answer(mut s, mut d, "fields:a1", "{\"fields\":[{\"id\":\"f1\",\"scope\":\"a1\",\"name\":\"Client\",\"kind\":\"select\",\"options\":[{\"id\":\"o1\",\"label\":\"North\",\"color\":\"\"}],\"position\":0}]}")
+    let _ = d.take()
+    s
+}
+test "a field is renamed once the typing rests, and an empty name keeps the old one" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = fields_open(mut d)
+        let _ = s.fields_change("name:f1", "Cust", mut d)
+        let _ = s.fields_change("name:f1", "Customer", mut d)
+        assert calls(mut d).is_empty()
+        s.hear(.After { tag: "field.rest:1" }, mut d)
+        assert calls(mut d).is_empty()
+        s.hear(.After { tag: "field.rest:2" }, mut d)
+        let sent = calls(mut d)
+        assert sent.len() == 1 && sent[0].starts_with("fields.save {\"field\":{") && sent[0].contains("\"name\":\"Customer\"") && sent[0].contains("\"label\":\"North\"")
+        let _ = s.fields_change("name:f1", "  ", mut d)
+        s.fields_rest(mut d)
+        assert calls(mut d).is_empty()
+    }
+}
+test "a field is deleted only after the second press, and a lost answer reads the list again" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = fields_open(mut d)
+        s.on(.Press { id: "field.ask:f1" }, mut d)
+        assert s.fld.doomed == "f1" && calls(mut d).is_empty()
+        s.on(.Press { id: "field.delete:f1" }, mut d)
+        assert calls(mut d) == ["fields.delete {\"id\":\"f1\"}"]
+        lost(mut s, mut d, "field.write")
+        assert s.fld.failed && calls(mut d) == ["fields.list {\"accountId\":\"a1\"}"]
+    }
+}
+test "a choice that is there already is not added again" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = fields_open(mut d)
+        let _ = s.fields_change("choice.new:f1", "north", mut d)
+        s.on(.Press { id: "choice.add:f1" }, mut d)
+        assert calls(mut d).is_empty()
+        let _ = s.fields_change("choice.new:f1", "South", mut d)
+        s.on(.Press { id: "choice.add:f1" }, mut d)
+        let sent = calls(mut d)
+        assert sent.len() == 1 && sent[0].contains("\"label\":\"North\"") && sent[0].contains("\"label\":\"South\"")
+    }
+}
+
+const TWO_ROWS: str = "{\"events\":[{\"atMs\":2,\"protocol\":\"imap\",\"host\":\"imap.example.com\",\"port\":993,\"purpose\":\"sync\"},{\"atMs\":1,\"protocol\":\"dns\",\"host\":\"example.com\",\"purpose\":\"send\"}]}"
+test "network rows: an old answer is dropped, filters narrow them and a pause holds them" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("network-activity", mut d)
+        let _ = s.net_change("net.account", "a2", mut d)
+        let _ = d.take()
+        let now = s.net.asked
+        answer(mut s, mut d, "net.rows:${now - 1}", TWO_ROWS)
+        assert s.net.rows.is_empty()
+        answer(mut s, mut d, "net.rows:$now", TWO_ROWS)
+        assert s.net_shown().len() == 2
+        let _ = s.net_change("net.protocol", "dns", mut d)
+        assert s.net_shown().len() == 1 && went(s.net_shown()[0], "->") == "example.com -> ?"
+        let _ = s.net_change("net.protocol", "", mut d)
+        s.on(.Press { id: "net.pause" }, mut d)
+        s.net_event(json("{\"atMs\":${d.now.at},\"account\":\"a2\",\"protocol\":\"smtp\"}"), mut d)
+        assert s.net_shown().len() == 2
+        s.on(.Press { id: "net.pause" }, mut d)
+        assert s.net_shown().len() == 3
+    }
+}
+test "how long network rows are kept shows only when the daemon keeps it so" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("network-activity", mut d)
+        let _ = s.net_change("netActivity.retention", "month", mut d)
+        assert s.net.retention == "week"
+        lost(mut s, mut d, "net.keep:month")
+        assert s.net.retention == "week" && s.net.kept_bad
+        answer(mut s, mut d, "net.keep:month", "{}")
+        assert s.net.retention == "month" && !s.net.kept_bad
+        let _ = s.net_change("net.range", "month", mut d)
+        answer(mut s, mut d, "net.keep:day", "{}")
+        assert s.net.range == "day"
+    }
+}
+
+test "owed deletes are tried once at a time, and cancelling takes the stopped ones along" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("daemon", mut d)
+        s.on(.Press { id: "owed.retry" }, mut d)
+        assert calls(mut d).is_empty()
+        s.diag.queue = json("[{\"id\":7,\"op\":\"delete\",\"at\":1,\"accountId\":\"a1\",\"mailbox\":\"INBOX\",\"uids\":[4],\"failures\":{\"9\":{\"stopped\":true,\"message\":\"no\"}}}]")
+        s.on(.Press { id: "owed.retry" }, mut d)
+        s.on(.Press { id: "owed.retry" }, mut d)
+        assert calls(mut d) == ["delete_queue.run {\"reason\":\"manual\"}"]
+        lost(mut s, mut d, "owed.run")
+        assert !s.diag.running && calls(mut d).len() == 2
+        s.on(.Press { id: "owed.cancel:delete-7" }, mut d)
+        assert calls(mut d) == ["delete_queue.cancel {\"id\":7,\"uids\":[4,9]}"]
+    }
+}
+test "the log falls back to yesterday's file once, and shows its last lines" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("logs", mut d)
+        s.diag.log_day = 0
+        s.log_file(.None, mut d)
+        assert s.diag.log_day <= 1
+        s.diag.log_day = 1
+        s.log_file(.None, mut d)
+        assert s.diag.log_known && s.diag.log == ""
+        assert last_lines("a\nb\nc\n", 2) == "b\nc" && last_lines("a\n", 2) == "a"
+    }
+}
+
+test "Escape leaves a shortcut as it was, and keys held together count at once" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("shortcuts", mut d)
+        let before = keys_of(d, "reply")
+        s.on(.Press { id: "bind.reply" }, mut d)
+        s.on(.Press { id: "key.Escape" }, mut d)
+        assert s.binding is .None && keys_of(d, "reply") == before
+        s.on(.Press { id: "bind.reply" }, mut d)
+        s.on(.Press { id: "key.Meta+r" }, mut d)
+        assert s.binding is .None && keys_of(d, "reply") == "Meta+r"
+        assert shown_keys(d, "Meta+r", false) != shown_keys(d, "Meta+r", true)
+        s.on(.Press { id: "unbind.reply" }, mut d)
+        assert keys_of(d, "reply") == before
+    }
+}
+test "a report of wrong words opens the filled thread, and not before both texts are there" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("language", mut d)
+        let _ = s.help_change("report.wrong", "Old & bad")
+        s.on(.Press { id: "report.send" }, mut d)
+        assert link(mut d) == ""
+        let _ = s.help_change("report.fix", "New")
+        s.on(.Press { id: "report.send" }, mut d)
+        let to = link(mut d)
+        assert to.starts_with("https://github.com/GraphicMeat/mail-vault-app/discussions/new?") && to.contains("Old+%26+bad") && to.contains(frame.VERSION)
+        assert s.report.wrong == ""
+    }
+}
+
+test "the page list of a narrow window goes to the page" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("appearance", mut d)
+        s.on(.Open { id: "nav.page", node: ui.Id.none() }, mut d)
+        s.hear(.Layer(.Chose { key: "${SELECT}nav.page", id: "security" }), mut d)
+        assert s.page == "security" && s.menu == ""
+    }
+}
+test "the small window is lifted between the bottom and the top, and no further" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("appearance", mut d)
+        s.on(.Minimize, mut d)
+        s.on(.Lift { by: 0.4 }, mut d)
+        assert d.number("bubblesLift", 0.0) > 0.39
+        s.on(.Lift { by: 9.0 }, mut d)
+        assert d.number("bubblesLift", 0.0) == 1.0
+        s.on(.Lift { by: -9.0 }, mut d)
+        assert d.number("bubblesLift", 1.0) == 0.0
+    }
+}
+
+test "what is counted in thousandths of a second is asked for and shown so" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.now = words.When { at: 1_799_056_800, offset: 0 }
+        let s = at("network-activity", mut d)
+        s.net_ask(false, mut d)
+        for c in calls(mut d) { if c.starts_with("net.") { assert c.contains("\"sinceMs\":1798970400000") } }
+        let e = json("{\"atMs\":1799056800000,\"account\":\"a2\",\"protocol\":\"smtp\"}")
+        s.net_event(e, mut d)
+        assert s.net.rows.len() == 1
+        assert time_words(d, 1_799_056_800_000) == d.words.date_time(d.now, date_prefs(d))
+        s.sys.status = json("{\"data_dir\":\"/tmp/x\"}")
+        s.ask_log(1, mut d)
+        let path = ""
+        for o in d.take() { if o is .ReadFile { path: p, .. } { path = p.clone() } }
+        assert path == "/tmp/x/logs/daemon.log.2027-01-03"
+    }
+}
+
+test "the tracking page says how many trackers the daemon knows, once it told" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("tracking", mut d)
+        assert !(s.page_model(d) ?? Page {}).text().contains("12 known")
+        answer(mut s, mut d, "body", "{\"trackerPatterns\":12}")
+        assert (s.page_model(d) ?? Page {}).text().contains("12 known")
+    }
+}

@@ -1,0 +1,124 @@
+/// The talk of the chat, drawn without a window.
+namespace reader
+
+fn talk(n: u64, html: bool) -> Bench needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let b = bench()?
+    b.d.prefs.insert("mailvault-settings/viewStyle", .Str { value: "chat" })
+    b.d.rows = []
+    for i in 1..n + 1 { b.d.rows.push(said_by(i, "Ona Oak", "ona@x.example", "Plan", i / 6 + 1, ",\"messageId\":\"<$i@x>\",\"references\":[\"<1@x>\"]")?) }
+    b.hear(.Said(.RowsChanged))
+    b.on(.Chat(.Person("ona@x.example")))
+    b.on(.Chat(.Topic(at_uid(1))))
+    b.arrive(html)
+    b
+}
+/// Each letter that was asked for comes.
+fn Bench.arrive(mut b: Bench, html: bool) {
+    let all = b.orders.len()
+    let tags: Vec<str> = []
+    for o in b.orders { if o is .Call { tag, .. } { if tag.starts_with("read:") { tags.push(tag.clone()) } } }
+    for t in tags {
+        let id = ""
+        for m in b.s.mails { if "read:${m.serial}" == t { id = "${m.key.uid}" } }
+        b.answer(t, "{\"messageId\":\"<$id@x>\",\"from\":{\"name\":\"Ona Oak\",\"address\":\"ona@x.example\"},\"date\":\"2026-06-12T10:00:00Z\",${if html { "\"html\":\"<p>$id</p>\"" } else { "\"text\":\"$id is what I say here\"" }}}")
+        if html { b.answer(t.replace("read:", "scan:"), CLEAN) }
+    }
+    let _ = all
+}
+fn Bench.list(b: Bench) -> ui.Id { b.s.body_id(b.d).child("step").child("talk") }
+fn Bench.waits(b: Bench) -> bool { for o in b.orders { if o is .After { tag, .. } { if tag == "talk" { return true } } }; false }
+test "a long talk begins with its newest mails, and reads older ones as one comes near them, without a jump" {
+    provide { std.sys.Host } {
+        let b = talk(100, false)?
+        assert b.s.chat.said.len() == SAID && b.s.chat.said[SAID - 1].uid > 0
+        let w = b.scene()
+        b.frames(mut w, 12)
+        let list = b.list()
+        let end = w.eph.scroll_at(list, w.now_ns).x
+        assert b.s.chat.bottom
+        assert !b.s.chat.early
+        assert end > 1000.0
+        b.hear(.After { tag: "talk" })
+        assert b.s.chat.said.len() == SAID && b.waits()
+        // Scrolled up to the start.
+        let _ = w.eph.scroll_by(list, -end, end, w.now_ns)
+        b.frames(mut w, 3)
+        assert b.s.chat.early && !b.s.chat.bottom
+        let first = list.child("in").child("said${b.s.shown[0]}")
+        let was = top_of(w, first)
+        b.hear(.After { tag: "talk" })
+        assert b.s.chat.said.len() == 2 * SAID && b.calls().len() >= SAID
+        b.arrive(false)
+        b.frames(mut w, 4)
+        assert (top_of(w, first) - was).abs() < 2.0 && w.eph.scroll_at(list, w.now_ns).x > 1000.0
+        // All of them, and then nobody looks any more.
+        for _ in 0..3u64 { b.s.chat.early = true; b.hear(.After { tag: "talk" }) }
+        assert b.s.chat.said.len() == 100
+    }
+}
+test "of a long talk only the bubbles near what is seen have a web view, and the others keep their height" {
+    provide { std.sys.Host } {
+        let b = talk(90, true)?
+        for _ in 0..2u64 { b.s.chat.early = true; b.hear(.After { tag: "talk" }); b.arrive(true) }
+        assert b.s.chat.said.len() == 90
+        b.hear(.Web { slot: MAKER_SLOT, text: "{\"kind\":\"loaded\"}" })
+        let w = b.scene()
+        b.frames(mut w, 4)
+        b.hear(.After { tag: "talk" })
+        for m in 0..b.s.mails.len() { if b.s.mails[m].page.asked != "" && b.s.mails[m].page.slot == 0 { b.page(MAKER_SLOT, "{\"type\":\"made\",\"id\":${b.s.mails[m].serial * TURNS + b.s.mails[m].turn},\"html\":\"x\"}"); let slot = b.s.mails[m].page.slot; b.page(slot, "{\"type\":\"height\",\"height\":200}") } }
+        let have: u64 = 0
+        for m in b.s.mails { if m.page.slot != 0 { have += 1 } }
+        assert have > 2 && have < PAGES
+        b.frames(mut w, 4)
+        let list = b.list()
+        let end = w.eph.scroll_at(list, w.now_ns).x
+        let _ = w.eph.scroll_by(list, -end, end, w.now_ns)
+        b.frames(mut w, 3)
+        let tall = b.s.chat.tall
+        b.hear(.After { tag: "talk" })
+        let closed = false
+        for one in b.web() { if one.starts_with("close 4") { closed = true } }
+        b.frames(mut w, 2)
+        assert closed && (b.s.chat.tall - tall).abs() < 1.0
+    }
+}
+test "the words of a bubble lie in a page, where they can be picked and a search is marked; it folds what is less and asks for nothing" {
+    provide { std.sys.Host } {
+        let b = talk(1, false)?
+        b.s.mails[0].letter.text = "See <b> cid:x\n-- \nOna\nOn Monday Bo wrote:\n> Hi"
+        b.s.mails[0].page.asked = ""
+        b.hear(.Said(.SearchFor { text: "see" }))
+        b.hear(.Said(.RowsChanged))
+        b.hear(.Web { slot: MAKER_SLOT, text: "{\"kind\":\"loaded\"}" })
+        let order = b.web()[0].clone()
+        assert order.contains("mv-fit\\\">See &lt;b&gt; cid&#58;x<div class=\\\"gmail_signature\\\">-- \\nOna</div><div class=\\\"gmail_quote\\\">On Monday") && order.contains("\"external\":false") && order.contains("\"terms\":[\"see\"]")
+        let id = b.s.mails[0].serial * TURNS + b.s.mails[0].turn
+        b.page(MAKER_SLOT, "{\"type\":\"made\",\"id\":$id,\"html\":\"x\"}")
+        let slot = b.s.mails[0].page.slot
+        b.page(slot, "{\"type\":\"height\",\"height\":84}")
+        let w = b.scene()
+        b.frames(mut w, 12)
+        // Until it says how wide it is, Blood's own drawing stands.
+        assert w.surfaces().is_empty()
+        b.page(slot, "{\"type\":\"width\",\"width\":120}")
+        b.frames(mut w, 2)
+        let p = w.surfaces()[0]
+        assert p.slot_id == slot && p.rect.h == 84.0 && p.rect.w > 500.0 && p.clip.w == 120.0
+        // "View original" is all of it, unfolded; a double click beside the words opens the mail.
+        b.on(.Chat(.Whole { serial: b.s.mails[0].serial }))
+        assert b.web()[0].contains("wrote:\\n&gt; Hi</div>") && b.web()[0].contains("always-show") && !b.web()[0].contains("gmail_quote\\\"")
+        b.page(slot, "{\"type\":\"open\"}")
+        assert b.s.look is .Some(_)
+    }
+}
+test "the wheel over a bubble moves the talk" {
+    provide { std.sys.Host } {
+        let b = talk(30, false)?
+        let w = b.scene()
+        b.frames(mut w, 12)
+        let end = b.s.scrolled
+        b.s.roll = -200.0
+        b.frames(mut w, 1)
+        assert end > 300.0 && (b.s.scrolled - end + 200.0).abs() < 1.0
+    }
+}

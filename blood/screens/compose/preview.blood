@@ -1,0 +1,100 @@
+/// A look at a file before it goes out: a picture or a PDF over everything, as AttachmentPreviewDialog.jsx shows it in compose.
+/// The file is data in a page that may load nothing and runs no script.
+namespace compose
+
+/// The last of this screen's hundred web views; the windows use those below it.
+fn look_slot() -> u32 { frame.Who.Compose.slots() + 99 }
+fn look_shut_id() -> ui.Id { ui.key("root").child("compose").child("look").child("head").child("close") }
+const ZOOMS: [u64; 9] = [25, 50, 75, 100, 125, 150, 200, 300, 400]
+const AS_IT_IS: u64 = 3
+
+/// The file that is looked at: whose window, and where its bytes are in the mail it came with.
+pub struct Look { pub no: u64, pub name: str, pub kind: str, pub ready: bool = false, pub failed: bool = false, pub zoom: u64 = AS_IT_IS }
+
+/// "image/png", "application/pdf", or "" for what can't be shown.
+pub fn Part.looks_like(p: Part) -> str {
+    let kind = lower(trim(std.text.split(p.kind, ";")[0]))
+    if kind.starts_with("image/") || kind == "application/pdf" { return kind }
+    let by_name = kind_of(p.name)
+    if by_name.starts_with("image/") || by_name == "application/pdf" { by_name } else { "" }
+}
+pub fn Part.can_look(p: Part) -> bool { p.looks_like() != "" && (p.content != "" || p.source != "") }
+
+fn State.look_at(mut s: State, n: u64, at: u64, mut d: frame.Desk) {
+    if at >= s.windows[n].files.len() { return }
+    let p = s.windows[n].files[at].clone()
+    if !p.can_look() { return }
+    s.shut_popup()
+    s.look = .Some(Look { no: s.windows[n].no, name: p.name.clone(), kind: p.looks_like() })
+    d.orders.push(.Focus(look_shut_id()))
+    if p.content != "" { s.look_done(p.content, mut d); return }
+    // A forwarded file lies in the mail it came with.
+    let from = std.json.Value.parse(p.source) ?? .Null
+    s.asked += 1
+    s.look_asked = s.asked
+    d.call(.Compose, "look:${s.asked}", client.Method.MAILDIR_READ_ATTACHMENT, "{\"accountId\":${std.json.encode(text_at(from, "accountId"))}${field("mailbox", text_at(from, "mailbox"))},\"uid\":${count_at(from, "uid")},\"attachmentIndex\":${count_at(from, "attachmentIndex")}}")
+}
+/// The bytes are here as base64, or "" for a file that can't be read.
+fn State.look_done(mut s: State, content: str, mut d: frame.Desk) {
+    if s.look is .None { return }
+    let l = (std.mem.replace(mut s.look, .None)) ?? return
+    l.ready = content != ""
+    l.failed = content == ""
+    if l.ready && !d.private_mode {
+        d.web(.Open { slot: look_slot(), flags: 0, w: d.size.w, h: d.size.h, ground: d.c.bg })
+        d.web(.Load { slot: look_slot(), html: look_page(l.kind, content) })
+    }
+    s.look = .Some(move l)
+}
+pub fn look_page(kind: str, content: str) -> str {
+    let data = "data:$kind;base64,${std.text.replace(std.text.replace(content, "\n", ""), "\r", "")}"
+    // It goes into an attribute: base64 and a kind have none of these.
+    for bad in ["\"", "<", "&"] { data = std.text.replace(data, bad, "").clone() }
+    let body = if kind == "application/pdf" { "<embed type=\"application/pdf\" src=\"$data\">" } else { "<div><img src=\"$data\" alt=\"\"></div>" }
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; object-src data:; frame-src data:; style-src 'unsafe-inline'\"><style>html,body{margin:0;height:100%;background:transparent}div{display:grid;place-items:center;min-height:100%}img{max-width:100%;max-height:100vh}.zoom img{max-width:none;max-height:none}embed{width:100%;height:100vh;border:0}</style></head><body>$body</body></html>"
+}
+fn State.look_zoom(mut s: State, by: i64, mut d: frame.Desk) {
+    let l = (std.mem.replace(mut s.look, .None)) ?? return
+    l.zoom = if by == 0 { AS_IT_IS } else { step(l.zoom, by, ZOOMS.len() - 1) }
+    d.web(.Eval { slot: look_slot(), js: "document.body.className=${if l.zoom == AS_IT_IS { "''" } else { "'zoom'" }};document.body.style.zoom='${ZOOMS[l.zoom]}%'" })
+    s.look = .Some(move l)
+}
+fn State.look_shut(mut s: State, mut d: frame.Desk) {
+    if s.look is .None { return }
+    s.look = .None
+    s.look_asked = 0
+    d.web(.Close { slot: look_slot() })
+}
+
+fn State.look_over(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let Option.Some(l) = s.look else { return }
+    let c = d.c
+    let w = d.words
+    let all = v.style(ui.Style { overlay: true, blocks_input: true, bg: looks.paint(c.bg) })
+    v.col("look", ui.Box { w: .Fill, h: .Fill, style: all }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .LookShut)
+        // The window's own buttons stand at the left on a Mac.
+        let head = padded(mut v, if d.mac { 88.0 } else { 13.0 }, 0.0, 11.0, 0.0)
+        v.row("head", ui.Box { h: looks.pt(if d.mac { 56.0 } else { 48.0 }), gap: 4.0, align: .Center, style: head }) { mut v =>
+            controls.text_line(mut v, "name", d.veil(.Filename, l.name), c.ink, 16.0, 24.0, looks.SEMIBOLD, .Fill)
+            v.describe_heading()
+            if l.ready && l.kind != "application/pdf" {
+                icon_tap(mut v, d, "out", looks.ICON_ZOOM_OUT, w.t("email.attachments.viewer.zoomOut"), w.t("email.attachments.viewer.zoomOut"), 32.0, 16.0, false, .LookZoom { by: -1 })
+                let level = w.tv("email.attachments.viewer.zoomLevel", [("percent", .Text("${ZOOMS[l.zoom]}"))])
+                tap(mut v, c, "level", level, Plate { hover: .Some(c.line), w: looks.pt(48.0), h: looks.pt(32.0), justify: .Center }, .LookZoom { by: 0 }) { mut v => controls.text_line(mut v, "text", w.percent(ZOOMS[l.zoom]), c.muted, 12.0, 16.0, looks.REGULAR_TAB) }
+                icon_tap(mut v, d, "in", looks.ICON_ZOOM_IN, w.t("email.attachments.viewer.zoomIn"), w.t("email.attachments.viewer.zoomIn"), 32.0, 16.0, false, .LookZoom { by: 1 })
+                icon_tap(mut v, d, "fit", looks.ICON_MAXIMIZE, w.t("email.attachments.viewer.fit"), w.t("email.attachments.viewer.fit"), 32.0, 16.0, false, .LookZoom { by: 0 })
+            }
+            icon_tap(mut v, d, "close", looks.ICON_X, w.t("common.close"), w.t("common.close"), 36.0, 18.0, false, .LookShut)
+        }
+        line(mut v, "under head", c.line)
+        let ground = v.style(ui.Style { bg: looks.paint(c.surface) })
+        v.col("body", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: ground }) { mut v =>
+            if l.failed { controls.text_line(mut v, "failed", w.t("email.attachments.failedPreview"), c.danger, 14.0, 20.0, looks.REGULAR); v.describe_live_polite() }
+            else if !l.ready { controls.spinner(mut v, "wait", w.t("viewer.loadingMessage"), 32.0, c.accent, d.calm) }
+            else if !d.private_mode { v.surface("page", look_slot(), .Fill, .Fill); v.describe_label(l.name) }
+        }
+    }
+    v.describe_dialog()
+    v.describe_label(d.veil(.Filename, l.name))
+}

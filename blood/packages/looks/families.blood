@@ -1,0 +1,48 @@
+/// The faces a person can pick for the app, as today's `utils/appFont.js` names them in the setting `appFont`.
+/// Their files are written by families.py.
+namespace looks
+
+pub struct Family { pub id: str, pub name: str, pub mono: bool = false }
+/// In today's order. "system" has no name of its own: the words say it.
+pub const FAMILIES: [Family; 9] = [
+    Family { id: "system", name: "" }, Family { id: "instrument-sans", name: "Instrument Sans" }, Family { id: "inter", name: "Inter" }
+    Family { id: "atkinson", name: "Atkinson Hyperlegible Next" }, Family { id: "ibm-plex-sans", name: "IBM Plex Sans" }, Family { id: "source-sans", name: "Source Sans 3" }
+    Family { id: "jetbrains-mono", name: "JetBrains Mono", mono: true }, Family { id: "fira-code", name: "Fira Code", mono: true }, Family { id: "ibm-plex-mono", name: "IBM Plex Mono", mono: true }
+]
+/// The family at 2 in `FAMILIES` is in the face SAMPLE, the next one in SAMPLE + 1, and so on: each in the weight of its name in Settings.
+pub const SAMPLE: u8 = 29
+/// The face that shows a family's own name; `.None` for one that isn't in FAMILIES.
+pub fn sample(id: str) -> Option<u8> {
+    for i in 0..FAMILIES.len() { if FAMILIES[i].id == id { return .Some(match i { 0 => ui.FACE_MEDIUM, 1 => MEDIUM, _ => SAMPLE + (i - 2).to_u8() }) } }
+    .None
+}
+
+/// What `ui.app.Runner.font` takes. A `spec` with a slash is a file in the program's assets folder, any other a family of the computer, from `weight` 0 (regular) to 3 (bold).
+pub struct Cut { pub face: u8, pub spec: str, pub weight: u8 = 0 }
+const CUTS: [(u8, str, u8); 11] = [(REGULAR, "regular", 0), (MEDIUM, "medium", 1), (SEMIBOLD, "semibold", 2), (BOLD, "bold", 3), (TITLE, "title", 2), (SUBJECT, "subject", 2)
+    (REGULAR_TAB, "regular-tab", 0), (MEDIUM_TAB, "medium-tab", 1), (SEMIBOLD_TAB, "semibold-tab", 2), (BOLD_TAB, "bold-tab", 3), (TITLE_TAB, "title-tab", 2)]
+/// The app's text faces for the setting `appFont`: one of FAMILIES, or "local:" and a family of this computer.
+/// A downloaded one ("google:", "nerd:") is a file of the daemon that this package can't name, and what nobody knows
+/// is as today the app's own face. What stands in MONO stays.
+// shortcut: a face of the computer has no letter spacing of its own in the title and the subject, and digits as it comes.
+pub fn cuts(app_font: str) -> Vec<Cut> {
+    let own = local_family(app_font)
+    if app_font == "system" { own = .Some(if std.os.macos() { ".AppleSystemUIFont" } else { "system-ui" }) }
+    let out: Vec<Cut> = []
+    for (face, name, weight) in CUTS {
+        if own is .Some(family) { out.push(Cut { face, spec: family.clone(), weight }); continue }
+        let known = sample(app_font) is .Some(_) && app_font != "instrument-sans"
+        // Only these two have digits of different widths.
+        let file: str = if app_font == "inter" || app_font == "atkinson" { name.clone() } else { std.text.replace(name, "-tab", "") }
+        out.push(Cut { face, spec: if known { "fonts/$app_font-$file.ttf" } else { "./$name.ttf" } })
+    }
+    out
+}
+/// The family a "local:" id names; `.None` for any other id, or a name no font has.
+pub fn local_family(id: str) -> Option<str> {
+    if !id.starts_with("local:") { return .None }
+    let family: str = id[6..].clone()
+    for ch in std.bytes.of_str(family) { if ch < 32 || ch == 127 { return .None } }
+    // A slash would make it a file.
+    if family.trim() == "" || family.len() > 400 || family.contains("/") { .None } else { .Some(move family) }
+}

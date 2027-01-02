@@ -1,0 +1,94 @@
+/// Views and tags when the connection is lost before, while or after they are written.
+namespace find
+
+/// Lost before the call, in it, and too late to tell.
+priv fn losses() -> Vec<client.CallError> { [.Unavailable { why: .Closed }, .Lost, .TimedOut { secs: 30 }] }
+priv fn lost(mut s: State, mut d: frame.Desk, tag: str, why: client.CallError) { s.hear(.Answer { tag: tag.clone(), result: .Err(why.clone()) }, mut d) }
+/// The tag of the first such call.
+priv fn tag_in(made: Vec<str>, start: str) -> str {
+    for one in made { if std.text.starts_with(one, start) { return std.text.split(one, " ")[0].clone() } }
+    ""
+}
+
+test "a search saved as a view with a lost answer is never there twice" {
+    provide { std.sys.Host } {
+        for why in losses() {
+            let (d, s) = (desk()?, State {})
+            let _ = started(mut s, mut d)
+            s.on(.SaveOpen, mut d)
+            s.on(.SaveName("Bills"), mut d)
+            s.on(.Save, mut d)
+            s.on(.Save, mut d)
+            answer(mut s, mut d, "save-check", "[]")
+            let first = calls(mut d)
+            assert times(first, "views.save") == 1
+            let tag = tag_in(first, "save-search:")
+            lost(mut s, mut d, tag, why)
+            assert s.saving.open && s.saving.name == "Bills" && s.saving.error != "" && !any_has(calls(mut d), "views.save")
+            // Pressed again later it writes the same view, which also doesn't count against the free plan's three.
+            d.now.at += 60
+            s.on(.Save, mut d)
+            let id = tag[12..].clone()
+            answer(mut s, mut d, "save-check", "[{\"id\":\"1\"},{\"id\":\"2\"},{\"id\":\"$id\"}]")
+            let again = tag_in(calls(mut d), "save-search:")
+            assert again == tag && !s.saving.refused
+        }
+    }
+}
+test "a view built from a mail with a lost answer is never there twice" {
+    provide { std.sys.Host } {
+        for why in losses() {
+            let (d, s) = (desk()?, State {})
+            building(mut s, mut d)?
+            answer(mut s, mut d, "build-words:1", SOME_WORDS)
+            s.on(.BuildWord("proof"), mut d)
+            d.premium = true
+            s.on(.BuildNew, mut d)
+            answer(mut s, mut d, "build-check:1", TWO)
+            let tag = tag_in(calls(mut d), "build-save:1:created:")
+            lost(mut s, mut d, tag, why)
+            assert s.builder.notice == "saveFailed" && s.builder.picked.len() == 1 && !any_has(calls(mut d), "views.save")
+            d.now.at += 60
+            s.on(.BuildNew, mut d)
+            answer(mut s, mut d, "build-check:1", TWO)
+            assert tag_in(calls(mut d), "build-save:1:created:") == tag
+        }
+    }
+}
+test "a new view, its removal and a new order with a lost answer are read from the daemon, not sent again" {
+    provide { std.sys.Host } {
+        for why in losses() {
+            let (d, s) = (desk()?, State {})
+            answer(mut s, mut d, "views", TWO)
+            s.on(.NewView, mut d)
+            answer(mut s, mut d, "new-check", TWO)
+            let tag = tag_in(calls(mut d), "new-view:")
+            lost(mut s, mut d, tag, why)
+            let after = calls(mut d)
+            assert !any_has(after, "views.save") && !s.page.making && s.page.error != "" && any_has(after, "views.list") == !(why is .Unavailable { .. })
+            // A draft that was given up left the list before its answer: what there is comes from the daemon.
+            s.page.draft = "v2"
+            s.drop_draft(mut d)
+            assert any_has(calls(mut d), "drop-view views.delete")
+            lost(mut s, mut d, "drop-view", why)
+            let then = calls(mut d)
+            assert any_has(then, "views.list") && !any_has(then, "views.delete")
+            lost(mut s, mut d, "reorder", why)
+            let last = calls(mut d)
+            assert any_has(last, "views.list") && !any_has(last, "views.reorder")
+        }
+    }
+}
+test "a new tag with a lost answer says so and waits for the person" {
+    provide { std.sys.Host } {
+        for why in losses() {
+            let (d, s) = (desk()?, State {})
+            s.new_tag = "Tax"
+            s.create_tag(mut d)
+            s.create_tag(mut d)
+            assert times(calls(mut d), "tags.ensure") == 1
+            lost(mut s, mut d, "new-tag", why)
+            assert s.new_tag_failed && !s.new_tag_busy && s.new_tag == "Tax" && !any_has(calls(mut d), "tags.ensure")
+        }
+    }
+}

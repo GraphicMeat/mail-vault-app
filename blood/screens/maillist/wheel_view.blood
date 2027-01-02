@@ -1,0 +1,141 @@
+/// The wheel as it stands over the window: `styles/quick-actions.css`.
+namespace maillist
+
+/// The rim of a wedge at its outer edge, in parts of a hundred of the wheel, and where it begins.
+const RIM: f32 = 1.9
+/// Today's disc in the middle, and how much room its words have.
+const DISC: f32 = 126.0
+const DISC_WORDS: f32 = 92.0
+/// What can't be done now.
+const OFF: f32 = 0.4
+
+fn draw_wheel(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let .Some(w) = s.wheel else { return }
+    let c = d.c
+    let shade = v.style(ui.Style { overlay: true, blocks_input: true })
+    v.stack("quick-actions-radial", ui.Box { style: shade, ..WHOLE }) { mut v =>
+        // In here: what lies below a box that takes the pointer hears no keys either.
+        for (key, turn) in [(ui.KeyIn.Escape, Turn.Back), (ui.KeyIn.Tab, Turn.Close), (ui.KeyIn.Down, Turn.Next), (ui.KeyIn.Up, Turn.Before), (ui.KeyIn.Right, Turn.Right), (ui.KeyIn.Left, Turn.Left), (ui.KeyIn.Home, Turn.First), (ui.KeyIn.End, Turn.Last), (ui.KeyIn.Enter, Turn.Enter), (ui.KeyIn.Space, Turn.Enter)] { v.key(key, ui.Mods {}, .Turn(turn)) }
+        v.col("beside", WHOLE) { mut v => }
+        v.on_click(.Turn(.Close))
+        v.describe_label(d.words.t("common.close"))
+        v.on_input_masked(ui.InputMask.of(.Down)) { move e => if e.kind is .Down { button: .Right, .. } { .Send(.Turn(.Close)) } else { .Pass } }
+        v.col("place", ui.Box { pad: side(w.x, 0.0, w.y) }) { mut v =>
+            let ground = v.style(if w.kinds { ui.Style {} } else { ui.Style { corners: .Circle, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line) } })
+            v.stack("wheel", ui.Box { w: looks.pt(w.size), h: looks.pt(w.size), style: ground }) { mut v =>
+                v.canvas("rings", ui.Size { w: w.size, h: w.size }, |mut g, _t| paint_wheel(w, mut g, c))
+                v.decorative()
+                for i in 0..w.wedges.len() { wedge_icon(mut v, d, w, .Wedge(i)) }
+                if w.arc is .Some(a) { for i in 0..w.wedges[a].acts.len() { wedge_icon(mut v, d, w, .Arc(i)) } }
+                wheel_middle(mut v, d, w)
+            }
+            v.describe_label(d.words.t("quickActions.title"))
+            // The buttons that turn the pages are pressed by themselves.
+            let (half, paged) = (w.size / 2.0, w.page_count() > 1)
+            v.on_input_masked(ui.InputMask.of(.Move).with(.Leave).with(.Up).with(.Down)) { move e =>
+                match e.kind {
+                    .Move => .Send(.Turn(.Over { x: e.x, y: e.y }))
+                    .Leave => .Send(.Turn(.Out))
+                    .Down { .. } => if paged && in_pager(e.x - half, e.y - half) { .Pass } else { .Take }
+                    .Up { button: .Left } => .Send(.Turn(.Lift { x: e.x, y: e.y, ns: e.time_ns }))
+                    _ => .Pass
+                }
+            }
+        }
+    }
+}
+
+fn wedge_color(c: looks.Colors, w: Wheel, hit: Lit) -> u32 { if w.act_at(hit) is .Some(i) { w.acts[i].tint } else { c.muted } }
+fn paint_wheel(w: Wheel, mut g: ui.canvas.Ctx, c: looks.Colors) {
+    let ring = w.ring()
+    let mid = ui.canvas.Pt.new(w.size / 2.0, w.size / 2.0)
+    let part = w.size / 100.0
+    // Round the kinds one sees through: only their own ring has a ground.
+    if w.kinds { let high = ring.outer * part; g.arc(mid, high / 2.0, 0.0, 2.0 * std.f32.PI, ui.canvas.StrokeStyle { width: high, ink: ui.Color.from_rgb(c.bg, 1.0) }) }
+    for i in 0..w.wedges.len() { paint_wedge(w, mut g, c, .Wedge(i), w.wedge_span(i), ring, gap_of(w.wedges.len())) }
+    if w.arc is .Some(a) {
+        g.set_alpha(w.shown.x)
+        for i in 0..w.wedges[a].acts.len() { paint_wedge(w, mut g, c, .Arc(i), w.arc_span(i), ARC_RING, gap_of(w.wedges[a].acts.len())) }
+        g.set_alpha(1.0)
+    }
+}
+fn paint_wedge(w: Wheel, mut g: ui.canvas.Ctx, c: looks.Colors, hit: Lit, span: (f32, f32), ring: Ring, gap: f32) {
+    let mid = ui.canvas.Pt.new(w.size / 2.0, w.size / 2.0)
+    let part = w.size / 100.0
+    let (from, to) = (rad(span.0 + gap), rad(span.1 - gap))
+    let rgb = wedge_color(c, w, hit)
+    let off = if w.act_at(hit) is .Some(i) { w.acts[i].off } else { false }
+    let open = if hit is .Wedge(i) { w.arc == .Some(i) && !w.wedges[i].kind.is_empty() } else { false }
+    let lit = !off && (w.hot == hit || open && !(w.hot is .Wedge(_)))
+    // A kind's wedge has no color of its own: today's is the accent.
+    let own = if w.act_at(hit) is .Some(_) { rgb } else { c.accent }
+    let face = if lit { looks.mix(c.surface, own, 26) } else { c.surface }
+    for (low, ink) in [(ring.inner, face), (ring.outer - RIM, if lit { face } else { looks.mix(c.surface, own, 72) })] {
+        g.arc(mid, (low + ring.outer) / 2.0 * part, from, to, ui.canvas.StrokeStyle { width: (ring.outer - low) * part, ink: ui.Color.from_rgb(if off { looks.mix(c.bg, ink, (OFF * 100.0).to_u32()) } else { ink }, 1.0) })
+    }
+    if w.by_keys && w.stands == hit {
+        let line = ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.from_rgb(c.accent, 1.0) }
+        let (low, high) = (ring.inner * part + 1.0, ring.outer * part - 1.0)
+        for r in [low, high] { g.arc(mid, r, from, to, line) }
+        for turn in [from, to] { g.line(ui.canvas.Pt.new(mid.x + std.f32.cos(turn) * low, mid.y + std.f32.sin(turn) * low), ui.canvas.Pt.new(mid.x + std.f32.cos(turn) * high, mid.y + std.f32.sin(turn) * high), line) }
+    }
+}
+fn wedge_icon(mut v: ui.View<Msg>, d: frame.Desk, w: Wheel, hit: Lit) {
+    let c = d.c
+    let (x, y) = w.icon_at(hit)
+    let (name, icon, off) = wedge_name(d, w, hit)
+    let (key, arc, at) = match hit { .Arc(i) => ("arc$i", true, i), .Wedge(i) => ("wedge$i", false, i), _ => return }
+    let rgb = if w.hot == hit && w.act_at(hit) is .None { c.ink } else { wedge_color(c, w, hit) }
+    let wide: f32 = if w.kinds { 44.0 } else { 32.0 }
+    let fade = (if off { OFF } else { 1.0 }) * (if arc { w.shown.x } else { 1.0 })
+    v.col("$key-at", ui.Box { w: .Hug, pad: side(x - wide / 2.0, 0.0, y - wide / 2.0) }) { mut v =>
+        v.row(key, ui.Box { w: looks.pt(wide), h: looks.pt(wide), align: .Center, justify: .Center }) { mut v => looks.icon(mut v, "i", icon, if w.kinds { 22.0 } else { 19.0 }, looks.mix(if off { c.bg } else { c.surface }, rgb, (fade * 100.0).round().to_u32())) }
+        if !off { v.on_click(.Turn(.Press { arc, at })) }
+        v.describe_label(name)
+        let open = if hit is .Wedge(i) { w.arc == .Some(i) && !w.wedges[i].kind.is_empty() } else { false }
+        v.describe(if off { ui.DISABLED } else if open { ui.EXPANDED } else { 0 }, "")
+    }
+}
+/// Its name and icon, and whether it can't be done now.
+fn wedge_name(d: frame.Desk, w: Wheel, hit: Lit) -> (str, str, bool) {
+    if w.act_at(hit) is .Some(i) { return (w.acts[i].label.clone(), w.acts[i].icon.clone(), w.acts[i].off) }
+    let kind = if hit is .Wedge(i) { w.wedges[i].kind.clone() } else { "" }
+    let icon = match kind { "send" => looks.ICON_SEND, "mark" => looks.ICON_MAIL_OPEN, "organize" => looks.ICON_FOLDER_INPUT, "delete" => looks.ICON_TRASH_2, _ => looks.ICON_MORE_HORIZONTAL }
+    (if kind.is_empty() { "" } else { d.words.t("quickActions.category.$kind") }, icon.clone(), false)
+}
+/// The disc names what is pointed at, and turns the pages.
+fn wheel_middle(mut v: ui.View<Msg>, d: frame.Desk, w: Wheel) {
+    let c = d.c
+    let pages = w.page_count()
+    let disc = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), shadow_blur: 9.0, shadow_dy: 8.0, shadow_alpha: 0.16 })
+    let (from, hot) = ((w.size - DISC) / 2.0, match w.hot { .Wedge(_) | .Arc(_) => true, _ => false })
+    v.col("middle-at", ui.Box { w: .Hug, pad: side(from, 0.0, from) }) { mut v =>
+        v.stack("middle", ui.Box { w: looks.pt(DISC), h: looks.pt(DISC), style: disc }) { mut v =>
+            if hot {
+                let (name, icon, _) = wedge_name(d, w, w.hot)
+                v.col("says", ui.Box { gap: 6.0, align: .Center, justify: .Center, pad: side(17.0, 17.0, 0.0, if pages > 1 { 24.0 } else { 0.0 }), ..WHOLE }) { mut v =>
+                    looks.icon(mut v, "i", icon, 25.0, c.ink)
+                    if w.hot is .Arc(_) { if w.arc is .Some(a) { controls.text_line(mut v, "kind", d.words.t("quickActions.category.${w.wedges[a].kind}").upper(), c.muted, 10.0, 12.0, looks.SEMIBOLD) } }
+                    let lines = wrap(mut v, name, DISC_WORDS, 13.0, 3)
+                    v.col("name", ui.Box { w: looks.pt(DISC_WORDS) }) { mut v => controls.text_block(mut v, "text", std.text.join(lines, " "), c.ink, 13.0, 15.6, looks.SEMIBOLD, .Center) }
+                }
+            }
+            if pages > 1 { v.col("pages-at", ui.Box { align: .Center, justify: .End, pad: side(0.0, 0.0, 0.0, 10.0), ..WHOLE }) { mut v =>
+                v.row("pages", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    page_button(mut v, d, "before", looks.ICON_CHEVRON_LEFT, "quickActions.previousPage", w.page == 0, -1)
+                    controls.text_line(mut v, "n", "${w.page + 1}/$pages", c.muted, 11.0, whole(d, 16.5), looks.REGULAR)
+                    page_button(mut v, d, "after", looks.ICON_CHEVRON_RIGHT, "quickActions.nextPage", w.page + 1 >= pages, 1)
+                }
+            } }
+        }
+        v.describe_live_polite()
+    }
+}
+fn page_button(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, name: str, off: bool, by: i64) {
+    let c = d.c
+    let face = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.surface), hover_bg: looks.paint(c.surface) })
+    v.row(key, ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), align: .Center, justify: .Center, style: face }) { mut v => looks.icon(mut v, "i", icon, 15.0, if off { looks.mix(c.surface, c.ink, 42) } else { c.ink }) }
+    if !off { v.on_click(.Turn(.Page(by))) }
+    v.describe_label(d.words.t(name))
+    if off { v.describe(ui.DISABLED, "") }
+}

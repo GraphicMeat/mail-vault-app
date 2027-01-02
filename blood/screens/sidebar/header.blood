@@ -1,0 +1,145 @@
+/// The top: the app's name and its buttons, what goes on while the bottom bar is hidden, Compose; and how much mail is here.
+namespace sidebar
+
+/// The icon of a new install. It stands in for one whose picture the program doesn't have.
+pub const ICON: str = "mailvault-icon-blue.png"
+const ICONS: [str; 7] = ["teal", "red", "green", "sand", "clay", "sage", "stone"]
+
+/// The file of the icon the person picked, among the program's pictures. Its picture is `sidebar:<file>`.
+pub fn icon_file(d: frame.Desk) -> str {
+    let name = d.text("appIcon", "blue")
+    if name == "purple" { return "mailvault-icon.png" }
+    for one in ICONS { if one == name { return "mailvault-icon-$name.png" } }
+    ICON
+}
+/// Asks for the picture of the icon that is picked, once for each.
+pub fn State.want_icon(mut s: State, mut d: frame.Desk) {
+    for one in [ICON, icon_file(d)] {
+        let file = one.clone()
+        if s.icons.contains(file) { continue }
+        s.icons.push(file.clone())
+        d.orders.push(.Picture { key: "sidebar:$file", file, bytes: std.bytes.Bytes.new(), side: 84 })
+    }
+}
+fn icon_picture(d: frame.Desk) -> Option<frame.Picture> {
+    if d.pictures.lookup("sidebar:${icon_file(d)}") is .Some(p) { .Some(p) } else { d.pictures.lookup("sidebar:$ICON") }
+}
+
+/// A low window gives the top less room.
+pub fn low(d: frame.Desk) -> bool { d.size.h <= 800.0 }
+
+pub fn draw_header(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout) {
+    let c = d.c
+    let refresh = !l.footer || s.editing
+    // On a Mac the row's middle is the window buttons' own, 28 (app/main.blood), whatever the window's height.
+    let high: f32 = if s.mac { 56.0 } else if low(d) { 52.0 } else { 64.0 }
+    v.stack("header", ui.Box { h: pt(high) }) { mut v =>
+        let side: f32 = if l.compact { 28.0 } else { 32.0 }
+        let tools: u64 = if refresh { 4 } else { 3 }
+        // The Mac's window buttons take the left: the brand goes, and the collapse button stands right of them.
+        if !s.mac {
+            let (x, y, mark, size): (f32, f32, f32, f32) = if l.compact { (12.0, high / 2.0 - 12.0, 24.0, 16.0) } else { (16.0, high / 2.0 - 14.0, 28.0, 18.0) }
+            if icon_picture(d) is .Some(p) { v.col("mark", spot(x, y, mark, mark)) { mut v => v.image("i", ui.Size { w: mark, h: mark }, p.image); v.decorative() } }
+            else {
+                // Until the picture is here, or where none can be made.
+                block(mut v, "mark", x, y, mark, mark, c.fill, 6.0)
+                glyph(mut v, "mark-icon", looks.ICON_SHIELD, x + 5.0, y + 5.0, mark - 10.0, 0xffffff)
+            }
+            let tx = x + mark + (if l.compact { 5.0 } else { 6.0 })
+            // Two words in one line, set closer than the face has them.
+            let style = v.style(ui.Style { color: looks.paint(c.ink), font: ui.Font { face: looks.TITLE, explicit_face: true, size_pt: size, letter_spacing: -0.035 * size } })
+            v.row("brand", spot(tx, (high - size * 1.5) / 2.0 - 1.0, 110.0, size * 1.5)) { mut v =>
+                v.text_box("a", d.words.t("sidebar.mail"), .Hug, pt(size * 1.5), style)
+                v.text_box("b", d.words.t("sidebar.vault"), .Hug, pt(size * 1.5), style)
+            }
+        }
+        let right: f32 = WIDE - 7.0
+        let at = right - side * (if s.mac { tools - 1 } else { tools }).to_f32()
+        let y: f32 = high / 2.0 - 16.0
+        let i: u64 = 0
+        if refresh {
+            tool(mut v, d, "refresh", looks.ICON_REFRESH_CW, d.words.t("sidebar.refreshEmails"), at, y, side, 18.0, c.muted, .Refresh, false, 32.0)
+            i += 1
+        }
+        tool(mut v, d, "more", looks.ICON_MORE_HORIZONTAL, d.words.t("sidebar.more"), at + side * i.to_f32(), y, side, 18.0, c.muted, .More, s.editing, 32.0)
+        tool(mut v, d, "settings", looks.ICON_SETTINGS, d.words.t("sidebar.settings"), at + side * (i + 1).to_f32(), y, side, 18.0, c.muted, .OpenSettings, false, 32.0)
+        let fold_x = if s.mac { 88.0 } else { at + side * (i + 2).to_f32() }
+        tool(mut v, d, "collapse", looks.ICON_PANEL_LEFT_CLOSE, d.words.t("sidebar.collapseSidebar"), fold_x, y, side, 18.0, c.muted, .Collapse, false, 32.0)
+        v.col("more-anchor", spot(at + side * i.to_f32(), y + 32.0, side, 1.0)) { mut v => v.spacer("a", .Fill, pt(1.0)) }
+    }
+}
+
+pub fn draw_compose(mut v: ui.View<Msg>, d: frame.Desk, l: Layout) {
+    let c = d.c
+    let high: f32 = if l.compact { 40.0 } else if d.mac { 42.0 } else { 42.5 }
+    v.col("compose", ui.Box { h: pt(high), pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0 } }) { mut v =>
+        let style = v.style(ui.Style { bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), radius: 11.0 })
+        let white = looks.ink(mut v, 0xffffff, 15.0, looks.SEMIBOLD)
+        v.row("hit", ui.Box { w: pt(223.0), h: pt(high), gap: 8.0, align: .Center, justify: .Center, style }) { mut v =>
+            v.describe_label(d.words.t("sidebar.compose"))
+            v.on_click(.Compose)
+            looks.icon(mut v, "i", looks.ICON_PEN_SQUARE, 18.0, 0xffffff)
+            v.text("t", d.words.t("sidebar.compose"), white)
+        }
+    }
+}
+
+// ---- How much mail is here ----
+
+/// The mail of what is open: how much there is, and how much of it is on this computer.
+@derive(Copy, Eq, Show)
+pub struct Held { pub total: u64 = 0, pub here: u64 = 0 }
+/// More is on its way.
+pub fn Held.filling(h: Held) -> bool { h.here > 0 && h.here < h.total }
+
+pub fn mail_here(s: State, d: frame.Desk) -> Held {
+    if d.place is .Folder { account, mailbox } { return s.loaded.held.lookup("$account|$mailbox") ?? Held {} }
+    // A list of several accounts counts what it holds.
+    Held { total: d.rows.len() }
+}
+pub fn progress_on_top(d: frame.Desk) -> bool { d.text("sidebarProgressAt", "bottom") == "top" }
+
+/// "350 emails", or how far the download is, over a thin bar.
+pub fn draw_emails(s: State, mut v: ui.View<Msg>, d: frame.Desk, x: f32, w: f32) {
+    let c = d.c
+    let held = mail_here(s, d)
+    if held.total == 0 { return }
+    let all = d.words.count(held.total.to_i64())
+    let filling = held.filling()
+    let text = if filling { d.words.tv("sidebar.emailsDownloaded", [("cachedCount", .Text(d.words.count(held.here.to_i64()))), ("totalEmails", .Text(all))]) } else { d.words.tv("sidebar.emails", [("totalEmails", .Text(all))]) }
+    v.stack("emails", ui.Box { h: pt(if filling { 26.0 } else { 18.0 }) }) { mut v =>
+        glyph(mut v, "i", looks.ICON_HARD_DRIVE, x, 3.0, 12.0, c.muted)
+        word(mut v, "t", text, x + 18.0, 0.0, w - 34.0, 18.0, 12.0, looks.REGULAR_TAB, c.muted)
+        if !filling { return }
+        v.col("wheel", spot(x + w - 10.0, 4.0, 10.0, 10.0)) { mut v => looks.icon(mut v, "i", looks.ICON_REFRESH_CW, 10.0, c.accent) }
+        block(mut v, "track", x, 23.0, w, 2.0, c.line, 1.0)
+        v.col("bar", spot(x, 23.0, w * held.here.to_f32() / held.total.to_f32(), 2.0)) { mut v =>
+            let style = v.style(ui.Style { bg: looks.paint(c.accent), radius: 1.0, animate: !d.calm })
+            v.rect("b", ui.Box { w: .Fill, h: pt(2.0), style })
+        }
+    }
+}
+
+/// With the bottom bar hidden, what it held that is on now; and the download, where it was moved to the top.
+pub fn draw_live(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout) {
+    let c = d.c
+    if (!l.footer || s.editing) && d.private_mode {
+        v.stack("live", ui.Box { h: pt(26.0) }) { mut v =>
+            let name = d.words.t("privacy.title")
+            let wide = v.measure_text(name, ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 11.0 }) + 34.0
+            v.col("privacy", spot(12.0, 0.0, wide, 22.0)) { mut v =>
+                let style = v.style(ui.Style { bg: looks.paint(c.tint), radius: 11.0 })
+                v.stack("hit", ui.Box { w: pt(wide), h: pt(22.0), style }) { mut v =>
+                    v.describe_label(name)
+                    v.describe(ui.CHECKED, "")
+                    v.on_click(.Privacy)
+                    glyph(mut v, "i", looks.ICON_SHIELD, 4.0, 4.0, 14.0, c.accent)
+                    word(mut v, "n", name, 26.0, 3.3, wide - 30.0, 15.4, 11.0, looks.REGULAR, c.on_tint)
+                }
+            }
+        }
+    }
+    if progress_on_top(d) && !l.hides("progress") && mail_here(s, d).total > 0 {
+        v.col("fill-top", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 10.0 } }) { mut v => draw_emails(s, mut v, d, 18.0, WIDE - 36.0) }
+    }
+}

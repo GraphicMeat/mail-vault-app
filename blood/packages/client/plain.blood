@@ -1,0 +1,18 @@
+/// Words out of a mail's page.
+namespace client
+
+/// The words of a page, without its tags.
+pub fn plain(html: str) -> str {
+    let out: str = ""
+    let hidden = false
+    for piece in html.split("<") {
+        let at = piece.find(">") catch { _ => { if out == "" && !hidden { out.push(piece) }; continue } }
+        let tag = piece[0..at].lower()
+        if tag.starts_with("style") || tag.starts_with("script") || tag.starts_with("title") { hidden = true }
+        if tag.starts_with("/style") || tag.starts_with("/script") || tag.starts_with("/title") { hidden = false }
+        for block in ["p", "/p", "br", "div", "/div", "li", "tr", "h1", "h2", "h3", "/h1", "/h2", "/h3"] { if tag == block || tag.starts_with("$block ") || tag == "$block/" { out.push("\n") } }
+        if !hidden { out.push(piece[at + 1..piece.len()]) }
+    }
+    for (from, to) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&rsquo;", "’"), ("&mdash;", "—"), ("&ndash;", "–"), ("&amp;", "&")] { out = out.replace(from, to) }
+    out.trim()
+}

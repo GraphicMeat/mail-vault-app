@@ -1,0 +1,468 @@
+/// The Contacts page: the list on the left, the person on the right.
+namespace people
+
+const LIST_W: f32 = 320.0
+
+
+
+/// A person's line: avatar, name over address, a star, a saved mark and a count.
+fn person_row(mut v: ui.View<CMsg>, d: frame.Desk, key: str, name: str, address: str, count: Option<u64>, favorite: bool, saved: bool, on: bool, move msg: CMsg) {
+    let c = d.c
+    let shown = d.veil(.Name, if name == "" { address } else { name })
+    let second = d.veil(.Email, address)
+    row(mut v, c, key, shown, on, ROW_H, move msg) { mut v =>
+        controls.avatar(mut v, c, "face", shown, 32.0)
+        v.col("who", ui.Box { w: .Fill }) { mut v =>
+            line(mut v, "name", shown, c.ink, 16.0, looks.REGULAR, .Fill)
+            line(mut v, "address", second, c.ink, 12.0, looks.REGULAR, .Fill)
+        }
+        if favorite { looks.icon(mut v, "star", looks.ICON_STAR_FILLED, 14.0, c.ink); v.describe_label(d.words.t("contacts.vip")) }
+        if saved { looks.icon(mut v, "saved", looks.ICON_USER_CHECK, 14.0, c.ink); v.describe_label(d.words.t("contacts.saved")) }
+        if count is .Some(x) { line(mut v, "count", "$x", c.ink, 12.0, looks.REGULAR_TAB) }
+    }
+}
+
+pub fn contacts_view(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    let ground = pad(mut v, 0.0, 0.0, .Some(c.bg))
+    v.key(.Escape, ui.Mods {}, .Back)
+    v.col("contacts", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        let head = pad(mut v, 16.0, 0.0)
+        v.row("header", ui.Box { w: .Fill, h: looks.pt(47.0), gap: 12.0, align: .Center, style: head }) { mut v =>
+            bare_icon(mut v, c, "back", looks.ICON_ARROW_LEFT, w.t("contacts.back"), 18.0, c.ink, .Back)
+            line(mut v, "title", w.t("contacts.title"), c.ink, 16.0, looks.SEMIBOLD)
+            line(mut v, "count", w.tv("contacts.count", [("count", .Count(p.total.to_i64()))]), c.ink, 14.0)
+            push_apart(mut v)
+            lined_words(mut v, c, "import", looks.ICON_UPLOAD, w.t("contacts.import"), .Import)
+            lined_words(mut v, c, "export", looks.ICON_DOWNLOAD, w.t("contacts.export"), .Export, p.exporting)
+        }
+        rule(mut v, "head-line", c)
+        let note = pad(mut v, 16.0, 4.0)
+        if !p.ready && p.indexing { v.row("indexing", ui.Box { style: note }) { mut v => line(mut v, "t", w.t("contacts.indexing"), c.ink, 12.0); v.describe_live_polite() } }
+        if p.imported != "" { v.row("imported", ui.Box { style: note }) { mut v => line(mut v, "t", p.imported, c.ink, 12.0); v.describe_live_polite() } }
+        if p.error != "" { v.row("error", ui.Box { style: note }) { mut v => line(mut v, "t", p.error, c.danger, 12.0); v.describe_live_polite() } }
+
+        let scopes: Vec<Scope> = []
+        let tabs: Vec<controls.Choice> = []
+        if p.participants.len() > 0 { scopes.push(.Email); tabs.push(controls.Choice { label: "${w.t("contacts.scope.email")} (${p.participants.len()})" }) }
+        for (scope, key) in [(Scope.Favorites, "favorites"), (Scope.Contacts, "contacts"), (Scope.Senders, "senders")] {
+            scopes.push(scope); tabs.push(controls.Choice { label: w.t("contacts.scope.$key") })
+        }
+        scopes.push(.Review)
+        tabs.push(controls.Choice { label: if p.review.len() > 0 { "${w.t("contacts.review.title")} (${p.review.len()})" } else { w.t("contacts.review.title") } })
+        let at: u64 = 0
+        for i in 0..scopes.len() { if scopes[i] == p.scope { at = i } }
+        let bar = pad(mut v, 16.0, 10.0)
+        v.row("tabs", ui.Box { w: .Fill, justify: .Center, style: bar }) { mut v =>
+            controls.tabs(mut v, c, "scope", w.t("contacts.title"), tabs.view_of(), at) { pick => CMsg.Scope(scopes[pick.at]) }
+        }
+        rule(mut v, "tabs-line", c)
+        if p.scope == .Review { review_view(s, mut v, d) } else {
+            v.row("body", fill_box()) { mut v =>
+                v.col("list", ui.Box { w: looks.pt(LIST_W - 1.0), h: .Fill }) { mut v =>
+                    match p.scope {
+                        .Email => email_list(s, mut v, d)
+                        .Senders => senders_list(s, mut v, d)
+                        _ => contact_list(s, mut v, d)
+                    }
+                }
+                upright(mut v, "edge", c)
+                if p.sender is .Some(_) { sender_card(s, mut v, d) } else { person_card(s, mut v, d) }
+            }
+        }
+    }
+}
+
+fn search_and_sort(mut v: ui.View<CMsg>, d: frame.Desk, query: str, sort: str, new: bool) {
+    let (c, w) = (d.c, d.words.clone())
+    let around = pad(mut v, 12.0, 12.0)
+    v.col("tools", ui.Box { w: .Fill, gap: 8.0, style: around }) { mut v =>
+        plain_field(mut v, c, "search", w.t("contacts.search"), w.t("contacts.search"), query, 16.0, { move text => CMsg.Query(text) })
+        v.row("sortrow", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            plain_pick(mut v, c, "sort", w.t("contacts.sort.name"), w.t("contacts.sort.$sort"), false, { at => CMsg.Sort { at } })
+            if new { bare_icon(mut v, c, "new", looks.ICON_PLUS, w.t("contacts.new"), 16.0, c.ink, .New) }
+        }
+    }
+}
+
+fn contact_list(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    search_and_sort(mut v, d, p.query, p.sort, true)
+    if p.items.len() == 0 {
+        let around = pad(mut v, 24.0, 24.0)
+        v.col("empty", ui.Box { w: .Fill, gap: 4.0, style: around }) { mut v =>
+            centered(mut v, "t", w.t("contacts.empty"), c.ink, 14.0, looks.MEDIUM)
+            centered(mut v, "hint", w.t("contacts.emptyHint"), c.ink, 14.0)
+        }
+        return
+    }
+    rows(mut v, "people", p.items.len(), ROW_H, p.at, d.size.h, { dy => CMsg.Scroll(dy) }) { mut v, i =>
+        let r = p.items[i]
+        let count: u64 = if p.stats.get_view(r.id) is .Some(st) { (st.received ?? 0) + (st.sent ?? 0) + (st.cc ?? 0) } else { r.total ?? 0 }
+        person_row(mut v, d, "row", (r.name ?? "").clone(), (r.email ?? "").clone(), .Some(count), r.vip ?? false, false, p.selected == r.id, .Select(r.id.clone()))
+    }
+}
+
+fn senders_list(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    search_and_sort(mut v, d, p.sender_query, p.sender_sort, false)
+    if p.senders.len() == 0 {
+        let around = pad(mut v, 24.0, 24.0)
+        v.col("empty", ui.Box { w: .Fill, style: around }) { mut v => centered(mut v, "t", w.t("contacts.senders.empty"), c.ink, 14.0) }
+        return
+    }
+    rows(mut v, "senders", p.senders.len(), ROW_H, p.sender_at, d.size.h, { dy => CMsg.Scroll(dy) }) { mut v, i =>
+        let r = p.senders[i]
+        let person = r.person ?? ""
+        let on = if person != "" { p.selected == person } else { p.sender is .Some((a, _)) && a == r.address }
+        let msg = if person != "" { CMsg.Select(person.clone()) } else { CMsg.SelectSender { address: r.address.clone(), name: (r.name ?? "").clone() } }
+        person_row(mut v, d, "row", (r.name ?? "").clone(), r.address, .Some(r.received ?? 0), r.favorite ?? false, person != "", on, move msg)
+    }
+}
+
+/// A small heading in capitals, `x` in, `top` and `bottom` around it.
+fn heading(mut v: ui.View<CMsg>, c: looks.Colors, key: str, text: str, x: f32, top: f32, bottom: f32) {
+    let around = v.style(ui.Style { pad: ui.Insets { left: x, right: x, top, bottom } })
+    v.row(key, ui.Box { style: around }) { mut v => line(mut v, "t", text.upper(), c.ink, 12.0, looks.SEMIBOLD); v.describe_heading() }
+}
+
+fn email_list(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    v.scroll("email-people", fill_box()) { mut v =>
+        if p.participants.len() == 0 { let around = pad(mut v, 24.0, 24.0); v.col("empty", ui.Box { w: .Fill, style: around }) { mut v => centered(mut v, "t", w.t("contacts.email.empty"), c.ink, 14.0) } }
+        for (role, key) in [("from", "common.from"), ("to", "common.to"), ("cc", "contacts.role.cc")] {
+            let first = true
+            for i in 0..p.participants.len() {
+                let x = p.participants[i]
+                if x.role != role { continue }
+                if first { heading(mut v, c, "head-$role", w.t(key), 12.0, 12.0, 4.0); first = false }
+                let (saved, id, favorite) = if p.owners.get_view(lower(x.address)) is .Some(o) { (true, o.0.clone(), o.1) } else { (false, "", false) }
+                let on = if saved { p.selected == id } else { p.sender is .Some((a, _)) && a == x.address }
+                let msg = if saved { CMsg.Select(id.clone()) } else { CMsg.SelectSender { address: x.address.clone(), name: x.name.clone() } }
+                v.col_ix(i, ui.Box {}) { mut v => person_row(mut v, d, "row", x.name, x.address, .None, favorite, saved, on, move msg) }
+            }
+        }
+    }
+}
+
+// ---- The person ----
+
+fn figure(mut v: ui.View<CMsg>, c: looks.Colors, key: str, label: str, value: str) {
+    v.col(key, ui.Box { w: .Hug }) { mut v =>
+        line(mut v, "name", label, c.ink, 12.0)
+        line(mut v, "value", value, c.ink, 14.0)
+    }
+}
+fn figures(mut v: ui.View<CMsg>, d: frame.Desk, st: Stats, short: bool) {
+    let (c, w) = (d.c, d.words.clone())
+    v.row("stats", ui.Box { w: .Fill, gap: 24.0 }) { mut v =>
+        figure(mut v, c, "received", w.t("contacts.stats.received"), "${st.received ?? 0}")
+        figure(mut v, c, "sent", w.t("contacts.stats.sent"), "${st.sent ?? 0}")
+        if !short {
+            figure(mut v, c, "cc", w.t("contacts.stats.cc"), "${st.cc ?? 0}")
+            if st.first is .Some(ms) { figure(mut v, c, "first", w.t("contacts.stats.first"), date_text(d, ms / 1000)) }
+        }
+        if st.last is .Some(ms) { figure(mut v, c, "last", w.t("contacts.stats.last"), date_text(d, ms / 1000)) }
+    }
+}
+fn actions(s: State, mut v: ui.View<CMsg>, d: frame.Desk, address: str) {
+    if address == "" { return }
+    let (c, w) = (d.c, d.words.clone())
+    v.row("actions", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+        bare_words(mut v, c, "email", looks.ICON_MAIL, w.t("contacts.action.email"), .EmailThem(address.clone()))
+        bare_words(mut v, c, "copy", looks.ICON_COPY, w.t(if s.contacts.copied == address { "contacts.action.copied" } else { "contacts.action.copy" }), .CopyAddress(address.clone()))
+    }
+}
+
+fn person_card(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    let draft = p.selected == "new"
+    if p.selected == "" || (!draft && p.card is .None) { v.rect("nobody", fill_box()); return }
+    v.col("card", fill_box()) { mut v =>
+        let head = pad(mut v, 16.0, 12.0)
+        v.col("head", ui.Box { w: .Fill, gap: 8.0, style: head }) { mut v =>
+            if draft { line(mut v, "new", w.t("contacts.new"), c.ink, 16.0, looks.SEMIBOLD) }
+            else if p.card is .Some(card) {
+                let name = d.veil(.Name, name_of(card))
+                v.row("who", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                    controls.avatar(mut v, c, "face", name, 40.0)
+                    line(mut v, "name", name, c.ink, 18.0, looks.SEMIBOLD, .Fill)
+                    let (vip, pinned, blocked) = (card.vip ?? false, card.pinned ?? false, card.blocked ?? false)
+                    bare_icon(mut v, c, "vip", if vip { looks.ICON_STAR_FILLED } else { looks.ICON_STAR }, w.t("contacts.vip"), 16.0, c.ink, .Toggle(.Vip), vip)
+                    bare_icon(mut v, c, "pinned", looks.ICON_PIN, w.t("contacts.pinned"), 16.0, c.ink, .Toggle(.Pinned), pinned)
+                    bare_icon(mut v, c, "blocked", looks.ICON_USER_X, w.t("contacts.blocked"), 16.0, c.ink, .Toggle(.Blocked), blocked)
+                }
+                actions(s, mut v, d, first_address(card))
+                if p.stats.get_view(card.id) is .Some(st) {
+                    if (st.received ?? 0) + (st.sent ?? 0) + (st.cc ?? 0) == 0 { line(mut v, "none", w.t("contacts.stats.none"), c.ink, 14.0) }
+                    else { figures(mut v, d, st, false) }
+                }
+            }
+        }
+        rule(mut v, "head-line", c)
+        if !draft {
+            let of: [controls.Choice; 3] = [controls.Choice { label: w.t("contacts.tab.mail") }, controls.Choice { label: w.t("contacts.tab.details") }, controls.Choice { label: w.t("contacts.tab.activity") }]
+            let around = pad(mut v, 16.0, 8.0)
+            v.row("views", ui.Box { w: .Fill, style: around }) { mut v => wide_segmented(mut v, c, "view", w.t("contacts.tab.mail"), of, p.tab) { x => CMsg.Tab(x.at) } }
+        }
+        v.scroll("content", fill_box()) { mut v =>
+            if draft || p.tab == 1 { details(s, mut v, d, draft) } else if p.tab == 0 { person_mail(s, mut v, d) } else { activity(s, mut v, d) }
+        }
+    }
+}
+
+fn sender_card(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    let .Some((address, name)) = p.sender else { return }
+    v.col("sender", fill_box()) { mut v =>
+        let head = pad(mut v, 16.0, 12.0)
+        v.col("head", ui.Box { w: .Fill, gap: 8.0, style: head }) { mut v =>
+            let shown = d.veil(.Name, if name == "" { address } else { name })
+            v.row("who", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                controls.avatar(mut v, c, "face", shown, 40.0)
+                v.col("names", ui.Box { w: .Fill }) { mut v =>
+                    line(mut v, "name", shown, c.ink, 18.0, looks.SEMIBOLD, .Fill)
+                    if name != "" { line(mut v, "address", d.veil(.Email, address), c.ink, 14.0, looks.REGULAR, .Fill) }
+                }
+                bare_icon(mut v, c, "favorite", looks.ICON_STAR, w.t("contacts.vip"), 16.0, c.ink, .FavoriteSender)
+                bare_icon(mut v, c, "save", looks.ICON_USER_PLUS, w.t("contacts.action.save"), 16.0, c.ink, .SaveSender)
+            }
+            actions(s, mut v, d, address)
+            if p.stats.get_view(address) is .Some(st) { figures(mut v, d, st, true) }
+        }
+        rule(mut v, "head-line", c)
+        v.scroll("content", fill_box()) { mut v => person_mail(s, mut v, d) }
+    }
+}
+
+fn person_mail(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    let around = pad(mut v, 16.0, 16.0)
+    v.col("mail", ui.Box { w: .Fill, gap: 12.0, style: around }) { mut v =>
+        v.row("filter", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            plain_pick(mut v, c, "direction", w.t("contacts.tab.mail"), w.t("contacts.mail.dir.${p.direction}"), false, { at => CMsg.Direction { at } })
+            plain_field(mut v, c, "search", w.t("contacts.mail.search"), w.t("contacts.mail.search"), p.search, 16.0, { move text => CMsg.MailSearch(text) })
+        }
+        if p.mail.len() == 0 { line(mut v, "empty", w.t("contacts.mail.empty"), c.ink, 14.0) }
+        v.col("letters", ui.Box { w: .Fill }) { mut v =>
+            let month = ""
+            for i in 0..p.mail.len() {
+                let m = p.mail[i]
+                let seconds = (m.ms ?? 0) / 1000
+                let (y, mo, _) = date_of((seconds + d.now.offset) / 86400)
+                let this = "$y-$mo"
+                v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
+                    if this != month { heading(mut v, c, "month", w.month_year(y, mo.to_u64()), 8.0, 12.0, 4.0) }
+                    mail_row(s, mut v, d, m, i, seconds)
+                }
+                month = this
+            }
+        }
+        if p.next is .Some(_) { bare_words(mut v, c, "more", "", w.t("contacts.mail.more"), .MoreMail) }
+    }
+}
+fn mail_row(s: State, mut v: ui.View<CMsg>, d: frame.Desk, m: PersonMail, i: u64, seconds: i64) {
+    let (c, w) = (d.c, d.words.clone())
+    let account = ""
+    for a in d.accounts { if a.id == m.account { account = d.veil(.Email, a.email) } }
+    let subject = m.subject ?? ""
+    let subject = if subject == "" { w.t("contacts.mail.noSubject") } else { d.veil(.Text, subject) }
+    let under = if account == "" { m.mailbox.clone() } else { "$account · ${m.mailbox}" }
+    let face = v.style(ui.Style { pad: ui.Insets.xy(8.0, 8.0), radius: looks.CORNER_SMALL, bg: if i % 2 == 1 { looks.paint(c.surface) } else { .None }, hover_bg: looks.paint(c.hover) })
+    v.row("row", ui.Box { w: .Fill, h: looks.pt(56.0), gap: 12.0, align: .Center, style: face }) { mut v =>
+        v.on_click(.OpenRow(i))
+        v.describe_label(subject)
+        let chip = v.style(ui.Style { bg: looks.paint(c.hover), radius: looks.CORNER_SMALL })
+        v.row("badge", ui.Box { w: looks.pt(88.0), h: looks.pt(20.0), align: .Center, justify: .Center, style: chip }) { mut v => line(mut v, "d", w.t("contacts.mail.dir.${m.direction ?? "other"}"), c.ink, 12.0) }
+        v.col("what", ui.Box { w: .Fill }) { mut v =>
+            line(mut v, "subject", subject, c.ink, 16.0, looks.REGULAR, .Fill)
+            line(mut v, "where", under, c.ink, 12.0, looks.REGULAR, .Fill)
+        }
+        v.row("when", ui.Box { w: looks.pt(112.0), justify: .End }) { mut v => line(mut v, "date", date_text(d, seconds), c.ink, 12.0, looks.REGULAR_TAB) }
+    }
+}
+
+fn labelled(mut v: ui.View<CMsg>, c: looks.Colors, key: str, label: str, value: str, what: Field, at: u64) {
+    plain_field(mut v, c, key, label, "", value, 14.0, { move text => CMsg.Field { what, at, text } }, if what == .Notes { 90.0 } else { 0.0 })
+}
+fn details(s: State, mut v: ui.View<CMsg>, d: frame.Desk, draft: bool) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    let around = pad(mut v, 16.0, 16.0)
+    v.col("details", ui.Box { w: .Fill, gap: 16.0, style: around }) { mut v =>
+        v.col("name", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            line(mut v, "label", w.t("contacts.field.name"), c.ink, 14.0)
+            labelled(mut v, c, "it", w.t("contacts.field.name"), d.veil(.Name, p.form.name), .Name, 0)
+        }
+        for (what, key, add) in [(Field.Email, "emails", "contacts.field.addEmail"), (Field.Phone, "phones", "contacts.field.addPhone")] {
+            v.col(key, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                line(mut v, "label", w.t("contacts.field.$key"), c.ink, 14.0)
+                let n = if what == .Email { p.form.emails.len() } else { p.form.phones.len() }
+                for i in 0..n {
+                    let value = if what == .Email { p.form.emails[i].clone() } else { p.form.phones[i].clone() }
+                    let shown = if what == .Email { d.veil(.Email, value) } else { d.veil(.Text, value) }
+                    v.row_ix(i, ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                        labelled(mut v, c, "it", w.t("contacts.field.$key"), shown, what, i)
+                        let mark = label_of_value(p.card, what, value)
+                        if mark != "" { line(mut v, "mark", mark, c.ink, 12.0) }
+                    }
+                }
+                controls.button(mut v, c, "add", w.t(add), controls.Button { kind: .Link, size: .Xs }, .AddRow(what))
+            }
+        }
+        v.col("org", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            line(mut v, "label", w.t("contacts.field.org"), c.ink, 14.0)
+            labelled(mut v, c, "it", w.t("contacts.field.org"), p.form.org, .Org, 0)
+        }
+        v.col("notes", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            line(mut v, "label", w.t("contacts.field.notes"), c.ink, 14.0)
+            // shortcut: one line; Blood's fields take no more on a computer.
+            labelled(mut v, c, "it", w.t("contacts.field.notes"), d.veil(.Text, p.form.notes), .Notes, 0)
+        }
+        v.row("buttons", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            controls.button(mut v, c, "save", w.t("common.save"), controls.Button { disabled: !p.can_save(), size: .Md }, .Save)
+            if p.dirty() { controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Secondary, size: .Md }, .Cancel) }
+            push_apart(mut v)
+            if !draft {
+                controls.button(mut v, c, "merge", w.t("contacts.merge.action"), controls.Button { kind: .Secondary, size: .Md }, .AskMerge { other: "" })
+                controls.button(mut v, c, "delete", w.t("contacts.delete"), controls.Button { kind: .DangerTint, size: .Md }, .AskDelete)
+            }
+        }
+        if !draft && p.card is .Some(card) {
+            let mine: Vec<(str, str)> = []
+            for x in p.proposals { if x.a == card.id || x.b == card.id { mine.push((if x.a == card.id { x.b.clone() } else { x.a.clone() }, (x.reason ?? "name").clone())) } }
+            if mine.len() > 0 {
+                v.col("proposals", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                    line(mut v, "title", w.t("contacts.merge.proposals"), c.ink, 12.0, looks.SEMIBOLD)
+                    for i in 0..mine.len() {
+                        let (other, reason) = mine[i].clone()
+                        v.row_ix(i, ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                            let name: str = if p.twins.get_view(other) is .Some(x) { x.to_owned() } else { "" }
+                            name = d.veil(.Name, name).clone()
+                            line(mut v, "name", name, c.ink, 14.0, looks.REGULAR, .Fill)
+                            line(mut v, "why", w.t("contacts.merge.reason.$reason"), c.ink, 12.0)
+                            controls.button(mut v, c, "go", w.t("contacts.merge.action"), controls.Button { kind: .Secondary, size: .Xs }, .AskMerge { other: other.clone() })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn activity(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    let around = pad(mut v, 16.0, 16.0)
+    v.col("activity", ui.Box { w: .Fill, gap: 12.0, style: around }) { mut v =>
+        let any = false
+        for x in p.journal { if !(x.undone ?? false) { any = true } }
+        v.row("undo", ui.Box {}) { mut v => controls.button(mut v, c, "it", w.t("contacts.activity.undo"), controls.Button { kind: .Secondary, disabled: !any, size: .Md }, .Undo) }
+        if p.journal.len() == 0 { line(mut v, "empty", w.t("contacts.activity.empty"), c.ink, 14.0) }
+        v.col("done", ui.Box { w: .Fill }) { mut v => for i in 0..p.journal.len() {
+            let x = p.journal[i]
+            v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
+                v.row("row", ui.Box { w: .Fill, h: looks.pt(36.0), gap: 12.0, align: .Center }) { mut v =>
+                    line(mut v, "op", w.t("contacts.activity.op.${x.op}"), c.ink, 14.0, looks.REGULAR, .Fill)
+                    if x.undone ?? false { line(mut v, "undone", w.t("contacts.activity.undone"), c.ink, 12.0) }
+                    line(mut v, "date", date_text(d, (x.ms ?? 0) / 1000), c.ink, 12.0, looks.REGULAR_TAB)
+                }
+                if i + 1 < p.journal.len() { rule(mut v, "line", c) }
+            }
+        } }
+    }
+}
+
+fn review_view(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let p = s.contacts
+    v.scroll("review", fill_box()) { mut v =>
+        let around = pad(mut v, 16.0, 16.0)
+        v.col("page", ui.Box { w: .Fill, gap: 12.0, style: around }) { mut v =>
+            line(mut v, "hint", w.t("contacts.review.hint"), c.ink, 14.0)
+            if p.review.len() == 0 { line(mut v, "empty", w.t("contacts.review.empty"), c.ink, 16.0); return }
+            v.row("all", ui.Box {}) { mut v => controls.button(mut v, c, "it", w.t("contacts.review.addAll"), controls.Button { size: .Md }, .AddAll) }
+            v.col("found", ui.Box { w: .Fill }) { mut v => for i in 0..p.review.len() {
+                let r = p.review[i]
+                let name = (r.name ?? "").clone()
+                let shown = d.veil(.Name, if name == "" { r.address } else { name })
+                let mails = w.tv("common.emailCount", [("count", .Count(((r.received ?? 0) + (r.sent ?? 0)).to_i64()))])
+                v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
+                    v.row("row", ui.Box { w: .Fill, h: looks.pt(56.0), gap: 12.0, align: .Center }) { mut v =>
+                        controls.avatar(mut v, c, "face", shown, 32.0)
+                        v.col("who", ui.Box { w: .Fill }) { mut v =>
+                            line(mut v, "name", shown, c.ink, 16.0, looks.REGULAR, .Fill)
+                            v.row("under", ui.Box { w: .Fill, h: looks.pt(16.0) }) { mut v => for (key, text) in [("address", d.veil(.Email, r.address)), ("dot", " · "), ("mails", mails)] { line(mut v, key, text, c.ink, 12.0) } }
+                        }
+                        controls.button(mut v, c, "add", w.t("contacts.review.add"), controls.Button { kind: .Secondary }, .AddOne(i))
+                        controls.button(mut v, c, "dismiss", w.t("contacts.review.dismiss"), controls.Button { kind: .Ghost }, .Dismiss(i))
+                    }
+                    if i + 1 < p.review.len() { rule(mut v, "line", c) }
+                }
+            } }
+        }
+    }
+}
+
+/// What stands in the merge dialog under its title.
+pub fn merge_body(s: State, mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let .Some(m) = s.contacts.merge else { return }
+    v.col("merge", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+        if m.picking {
+            v.col("find", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                plain_field(mut v, c, "search", w.t("contacts.search"), w.t("contacts.search"), m.query, 16.0, { move text => CMsg.MergeSearch(text) })
+                plain_pick(mut v, c, "other", w.t("contacts.merge.title"), if m.other == "" { "" } else { named(d, m, m.other) }, true, { at => CMsg.PickOther { at } })
+            }
+        }
+        if m.other != "" {
+            v.col("keep", ui.Box { w: .Fill }) { mut v =>
+                line(mut v, "legend", w.t("contacts.merge.keep"), c.ink, 12.0)
+                v.col("two", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                    for (key, id) in [("first", m.first.clone()), ("other", m.other.clone())] { radio(mut v, c, key, named(d, m, id), m.keep == id, .KeepId(id.clone())) }
+                }
+            }
+        }
+        if m.preview is .Some(card) {
+            let edge = pad(mut v, 13.0, 13.0, .None, looks.CORNER_SMALL, .Some(c.line))
+            v.col("preview", ui.Box { w: .Fill, style: edge }) { mut v =>
+                line(mut v, "title", w.t("contacts.merge.preview"), c.ink, 12.0)
+                line(mut v, "name", d.veil(.Name, name_of(card)), c.ink, 14.0, looks.SEMIBOLD)
+                if card.emails is .Some(list) { for i in 0..list.len() { v.col_ix(i, ui.Box {}) { mut v => line(mut v, "email", d.veil(.Email, list[i].address), c.ink, 14.0) } } }
+                if card.phones is .Some(list) { for i in 0..list.len() { v.row_at("phone", i, ui.Box {}) { mut v => line(mut v, "t", d.veil(.Text, list[i].number), c.ink, 14.0) } } }
+            }
+        }
+        block(mut v, "note", w.t("contacts.merge.note"), c.ink, 12.0)
+        v.row("foot", ui.Box { w: .Fill, gap: 8.0, justify: .End, pad: ui.Insets { left: 0.0, right: 0.0, top: 8.0, bottom: 0.0 } }) { mut v =>
+            controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Secondary, size: .Md }, .Press { dialog: "merge", id: "" })
+            controls.button(mut v, c, "go", w.t("contacts.merge.confirm"), controls.Button { size: .Md, high: .Some(38.0), disabled: m.other == "" }, .Press { dialog: "merge", id: "merge" })
+        }
+    }
+}
+/// The two buttons of the question before a contact goes.
+pub fn delete_body(mut v: ui.View<CMsg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    v.row("foot", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets { left: 0.0, right: 0.0, top: 8.0, bottom: 0.0 } }) { mut v =>
+        controls.button(mut v, c, "cancel", w.t("common.cancel"), controls.Button { kind: .Secondary, size: .Md }, .Press { dialog: "delete", id: "" })
+        controls.button(mut v, c, "go", w.t("contacts.delete"), controls.Button { kind: .Danger, size: .Md, high: .Some(38.0) }, .Press { dialog: "delete", id: "confirm" })
+    }
+}
+/// The label the card keeps for an address or a number, such as "work".
+fn label_of_value(card: Option<Card>, what: Field, value: str) -> str {
+    let .Some(x) = card else { return "" }
+    if what == .Email { if x.emails is .Some(list) { for e in list { if e.address == value { return (e.label ?? "").clone() } } } }
+    else if x.phones is .Some(list) { for e in list { if e.number == value { return (e.label ?? "").clone() } } }
+    ""
+}
+/// The name the merge dialog gives contact `id`.
+fn named(d: frame.Desk, m: Merge, id: str) -> str {
+    let name: str = if m.names.get_view(id) is .Some(x) { x.to_owned() } else { id.clone() }
+    "${d.veil(.Name, name)}"
+}

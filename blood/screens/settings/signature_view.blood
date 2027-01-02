@@ -1,0 +1,90 @@
+/// A signature's editor as it is drawn: the faces and the two views, the bar, the page in its box, and the hints under it.
+namespace settings
+
+/// Its place: the page where it is there, else what it would show.
+fn State.sign_bits(s: State, d: frame.Desk, address: str, html: str, high: f32) -> Vec<Bit> {
+    let c = d.c
+    let i = s.sign_at(address)
+    let one: Sign = if i is .Some(n) { s.sign.of[n].clone() } else { Sign { address: address.clone(), account: "", slot: 0, html: html.clone() } }
+    let out: Vec<Bit> = []
+    let face = first_face(one.html)
+    // Markup that is kept whole sets its own faces.
+    let still = one.code || one.html.starts_with(BLOCK)
+    let ink = if still { looks.mix(c.surface, c.ink, 50) } else { c.ink }
+    out.push(row_of(Lay { h: 34.0, align: .Center }, [
+        row_of(Lay { w: .Hug, h: 32.0, pad: sides(0.0, 8.0), gap: 6.0, radius: 6.0, align: .Center, edge: .Some(c.line), hover: if still { .None } else { .Some(c.hover) }, open: if still { "" } else { "sign.font:$address" }, name: "${t(d, "settings.accounts.signatureFont")}: ${if face == "" { t(d, "settings.accounts.signatureFontDefault") } else { face.clone() }}" }, [
+            sign(looks.ICON_TYPE, 14.0, ink), hug(if face == "" { t(d, "settings.accounts.signatureFontDefault") } else { face.clone() }, 14.0, 20.0, looks.REGULAR, ink), sign(looks.ICON_CHEVRON_DOWN, 14.0, ink)
+        ])
+        col_of(Lay {}, [])
+        small_segments(d, "signature.view:$address", t(d, "settings.accounts.signatureView"), [("rendered", "settings.accounts.signatureViewRendered"), ("code", "settings.accounts.signatureViewCode")], if one.code { "code" } else { "rendered" })
+    ]))
+    out.push(gap(8.0))
+    let within: Vec<Bit> = []
+    if one.code {
+        within.push(if one.code_ready && !s.part.moving() { Bit.Page { slot: one.slot + 1, name: t(d, "settings.accounts.signatureSourceLabel"), h: high - 2.0 } } else { col_of(Lay { h: high - 2.0, pad: same(16.0), clip: true, bg: .Some(c.bg) }, [mono_of(one.draft, 12.0, 16.0, c.ink)]) })
+    } else {
+        within.push(s.sign_bar(d, one))
+        within.push(Bit.Rule { rgb: c.line })
+        let text = plain_words(one.html)
+        let hint = t(d, "settings.accounts.bestRegardsJohnDoe")
+        within.push(if one.ready && !s.part.moving() { Bit.Page { slot: one.slot, name: hint, h: high - 38.0 } } else { col_of(Lay { h: high - 38.0, pad: same(16.0), clip: true, bg: .Some(c.bg) }, [words_of(if text == "" { hint } else { text.clone() }, 14.0, 22.75, if text == "" { c.muted } else { c.ink })]) })
+    }
+    out.push(col_of(Lay { h: high, radius: 8.0, clip: true, edge: .Some(c.line) }, within))
+    out.push(gap(8.0))
+    out.push(words_of(t(d, if one.code { "settings.accounts.signatureSourceHint" } else { "settings.accounts.signatureFontHint" }), 12.0, 16.0, c.muted))
+    out
+}
+const SIGN_TOOLS: [(str, str, str, str); 11] = [
+    ("bold", looks.ICON_BOLD, "editor.boldCtrlB", "bold"), ("italic", looks.ICON_ITALIC, "editor.italicCtrlI", "italic"), ("underline", looks.ICON_UNDERLINE, "editor.underlineCtrlU", "underline"), ("strike", looks.ICON_STRIKETHROUGH, "editor.strikethrough", "strike")
+    ("bulletList", looks.ICON_LIST, "editor.bulletList", "bulletList"), ("orderedList", looks.ICON_LIST_ORDERED, "editor.numberedList", "orderedList")
+    ("blockquote", looks.ICON_QUOTE, "editor.blockquote", "blockquote"), ("code", looks.ICON_CODE, "editor.inlineCode", "code"), ("codeBlock", looks.ICON_SQUARE_CODE, "editor.codeBlock", "codeBlock"), ("link", looks.ICON_LINK, "editor.insertLink", "link"), ("image", looks.ICON_IMAGE_PLUS, "editor.insertImage", "")
+]
+/// What the page said of where its caret is.
+fn Sign.says(o: Sign, key: str) -> bool { (o.at.get(key) ?? .Null).as_bool() ?? false }
+fn State.sign_bar(s: State, d: frame.Desk, one: Sign) -> Bit {
+    let of: Vec<Bit> = []
+    let c = d.c
+    let ground = looks.mix(c.bg, c.surface, 50)
+    for i in 0..SIGN_TOOLS.len() {
+        let (what, icon, words, state) = SIGN_TOOLS[i]
+        if what == "bulletList" || what == "blockquote" { of.push(bar_line(d)) }
+        of.push(bar_tool(d, one.address, what, icon, t(d, words), state != "" && one.says(state), false, ground))
+    }
+    of.push(bar_line(d))
+    of.push(bar_tool(d, one.address, "clearFormatting", looks.ICON_REMOVE_FORMATTING, t(d, "editor.clearFormatting"), false, false, ground))
+    of.push(bar_tool(d, one.address, "undo", looks.ICON_UNDO, t(d, "editor.undo"), false, !one.says("canUndo"), ground))
+    of.push(bar_tool(d, one.address, "redo", looks.ICON_REDO, t(d, "editor.redo"), false, !one.says("canRedo"), ground))
+    of.push(bar_line(d))
+    let spells = d.flag("spellcheckEnabled", true)
+    of.push(bar_tool(d, one.address, "spelling", looks.ICON_SPELL_CHECK, t(d, if spells { "editor.spellcheckClickTurnOff" } else { "editor.spellcheckOffClickTurn" }), spells, false, ground))
+    row_of(Lay { h: 35.0, pad: sides(0.0, 8.0), gap: 2.0, align: .Center, bg: .Some(ground) }, of)
+}
+fn bar_line(d: frame.Desk) -> Bit { row_of(Lay { w: .Pt { n: 5.0 }, pad: sides(0.0, 2.0) }, [Bit.Dot { w: 1.0, h: 20.0, rgb: d.c.line, radius: 0.0 }]) }
+fn bar_tool(d: frame.Desk, address: str, what: str, icon: str, name: str, on: bool, off: bool, ground: u32) -> Bit {
+    let c = d.c
+    let said = if std.os.macos() { name.replace("Ctrl+", "\u{2318}").replace("Shift+", "\u{21e7}") } else { name.clone() }
+    let lit = looks.mix(ground, c.ring, 20)
+    let lay = Lay { w: .Pt { n: 27.0 }, h: 27.0, radius: 4.0, align: .Center, justify: .Center, bg: if on { .Some(lit) } else { .None }, hover: if off { .None } else { .Some(if on { lit } else { c.hover }) }, name: said, on, tip: true }
+    if off { lay.still = false } else if what == "link" { lay.open = "sign.link:$address" } else { lay.press = "sign.do:$what:$address" }
+    row_of(move lay, [sign(icon, 15.0, if on { c.accent } else if off { looks.mix(ground, c.muted, 30) } else { c.muted })])
+}
+/// Words and address of a link.
+fn State.sign_link(s: State, d: frame.Desk, address: str) -> Vec<Bit> {
+    let linked = if s.sign_at(address) is .Some(i) { (s.sign.of[i].at.get("link") ?? .Null).as_bool() ?? false } else { false }
+    let foot: Vec<Bit> = []
+    if linked { foot.push(push(btn("sign.do:link.gone:$address", t(d, "editor.link.remove"), .Danger))) }
+    foot.push(col_of(Lay {}, []))
+    foot.push(push(btn("sign.do:link.no:$address", t(d, "common.cancel"), .Secondary)))
+    foot.push(push(btn("sign.do:link.save:$address", t(d, "common.save"), .Primary)))
+    [
+        words_of(t(d, "editor.link.text"), 12.0, 16.0, d.c.muted), gap(4.0), Bit.Field { id: "signature.link.text", name: t(d, "editor.link.text"), hint: "", value: s.sign.link_text.clone(), form: .Form, w: 0.0 }, gap(8.0)
+        words_of(t(d, "editor.link.url"), 12.0, 16.0, d.c.muted), gap(4.0), Bit.Field { id: "signature.link.url", name: t(d, "editor.link.url"), hint: "", value: s.sign.link_to.clone(), form: .Form, w: 0.0 }, gap(12.0)
+        row_of(Lay { gap: 8.0, align: .Center }, foot)
+    ]
+}
+/// How heavy the pictures written into it are: it goes out with every mail.
+pub fn picture_weight(html: str) -> u64 {
+    let all: u64 = 0
+    for p in tags_in(html) { if p.name == "img" { for (k, v) in p.says { if k == "src" && v.starts_with("data:") { if at_of(v, ",") is .Some(i) { all += (v.len() - i - 1) * 3 / 4 } } } } }
+    all
+}

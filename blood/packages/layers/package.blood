@@ -1,0 +1,13 @@
+/// MailVault's layers: one host for what lies over the window. Menus, lists, tooltips, dialogs and toasts.
+Package {
+    name: "layers"
+    version: "0.1.0"
+    caps: []
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "looks", source: .Path { path: "../looks" } }
+        Dep { name: "motions", source: .Path { path: "../motions" } }
+        Dep { name: "controls", source: .Path { path: "../controls" } }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

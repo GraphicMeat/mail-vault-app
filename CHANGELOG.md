@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Added: an experimental second interface for the Mac, built with Blood. Settings, Appearance has a switch: MailVault restarts with the other interface, over the same accounts, mail and settings, and the same switch there brings this one back. It needs a Mac with Apple silicon and macOS 15 or newer, and is not in the App Store version.
 - Fixed: deleting emails in a view could leave copies of them in other folders and end with "possible copies in other folders were kept". It happened on Gmail when an email had been archived or moved elsewhere, and on Outlook when a copy was not on this computer. Those copies are now recognised and go too, on the computer and the phone. An email that only looks the same still stays.
 - Fixed: a hidden tag in an email could open a connection to the sender's server as soon as you read it, even with external content held back. MailVault now switches these tags off.
 - Fixed: "Fit to window" in the attachment preview measured only the first page of a PDF, so wider pages after a narrow cover ran off the side. The widest page now fits. Very large pictures fit too, and fitting or resizing the window keeps your place in the document.

@@ -1,0 +1,205 @@
+/// The Filters drawer's choices: folders, senders and days (today's `SearchFilterFieldsView.jsx`, `SearchDateRange.jsx`, `searchTargets.js`).
+namespace find
+
+/// What the drawer's fields hold while it is open. A filter itself applies as soon as it is set.
+pub struct Picks {
+    pub folder: str = ""
+    pub folder_open: bool = false
+    pub folder_at: u64 = 0
+    pub folder_scroll: f64 = 0.0
+    /// The sender that is typed now, and who begins so.
+    pub who: str = ""
+    pub found: Vec<Suggestion> = []
+    pub who_at: Option<u64> = .None
+    /// The end whose calendar is open: 1 the first day, 2 the last.
+    pub side: u8 = 0
+    /// The month on show, counted from year 0.
+    pub month: i64 = 0
+}
+
+const ROLES: [(str, str); 6] = [("INBOX", "sidebar.inbox"), ("Sent", "list.sent"), ("Drafts", "sidebar.drafts"), ("Junk", "mobile.folder.junk"), ("Trash", "settings.storage.trash"), ("Archive", "common.archive")]
+/// What a folder is called: the shared ones in the person's language.
+pub fn folder_name(d: frame.Desk, path: str) -> str {
+    for (id, key) in ROLES { if id == path { return d.words.t(key) } }
+    decode_utf7(path)
+}
+/// The folder that is open, or the shared one over several accounts.
+fn here_of(base: frame.Place) -> str { where_of(base, "").mailbox }
+/// In the drawer's words: over all accounts by its shared name, in one account by its path.
+fn here_named(d: frame.Desk, base: frame.Place) -> str { match base { .Folder { mailbox, .. } => decode_utf7(mailbox), .Unified { folder, .. } => folder_name(d, role_of(folder)), _ => folder_name(d, "INBOX") } }
+
+/// The folders besides the open one: an account's own; over all accounts the shared ones by role, then each other name once.
+pub fn search_folders(d: frame.Desk, at: Where) -> Vec<str> {
+    let out: Vec<str> = []
+    if !at.unified {
+        for p in server_targets(tree_of(d, at.account)) { if p != at.mailbox { out.push(p.clone()) } }
+        return out
+    }
+    let own: Vec<str> = []
+    for id in searched(d, at) {
+        let boxes = tree_of(d, id)
+        let shared: Vec<str> = []
+        for (role, _) in ROLES { shared.push(low(resolve(boxes, role))) }
+        for p in server_targets(boxes) {
+            let known = shared.contains(low(p))
+            for o in own { if low(o) == low(p) { known = true } }
+            if !known { own.push(p.clone()) }
+        }
+    }
+    // Today's order of the roles; the open one isn't offered twice.
+    for role in ["INBOX", "Sent", "Drafts", "Trash", "Junk", "Archive"] { if role != at.mailbox { out.push(role.clone()) } }
+    for i in 1..own.len() { let j = i; while j > 0 && low(own[j]) < low(own[j - 1]) { own.swap(j, j - 1); j -= 1 } }
+    for p in move own { out.push(move p) }
+    out
+}
+/// The choices of the folder field: what the filter holds, and its words.
+pub fn State.folder_choices(s: State, d: frame.Desk) -> Vec<(str, str)> {
+    let at = where_of(s.base, first_account(d))
+    let out: Vec<(str, str)> = [("current", d.words.tv("search.currentFolderNamed", [("folder", .Text(here_named(d, s.base)))])), ("all", d.words.t("search.allFolders"))]
+    for p in search_folders(d, at) { let name = if at.unified { folder_name(d, p) } else { decode_utf7(p) }; out.push((p.clone(), name)) }
+    out
+}
+fn State.folders_found(s: State, d: frame.Desk) -> Vec<(str, str)> {
+    let needle = low(std.text.trim(s.picks.folder))
+    let out: Vec<(str, str)> = []
+    for (id, label) in s.folder_choices(d) { if needle == "" || std.text.contains(low(label), needle) { out.push((id.clone(), label.clone())) } }
+    out
+}
+pub fn bare_folder(folder: str) -> str { if std.text.starts_with(folder, "sub:") { folder[4..].clone() } else { folder.clone() } }
+pub fn with_branch(folder: str) -> bool { std.text.starts_with(folder, "sub:") }
+/// True when the folder has others under it in some account.
+pub fn State.branchable(s: State, d: frame.Desk) -> bool {
+    let picked = bare_folder(s.filters.folder)
+    if picked == "all" { return false }
+    let at = where_of(s.base, first_account(d))
+    for id in searched(d, at) {
+        let boxes = tree_of(d, id)
+        if descendants(resolve(boxes, if picked == "current" { at.mailbox.clone() } else { picked.clone() }), boxes).len() > 1 { return true }
+    }
+    false
+}
+fn State.set_folder(mut s: State, folder: str, mut d: frame.Desk) {
+    s.picks.folder = ""
+    s.picks.folder_open = false
+    s.filters.folder = if with_branch(s.filters.folder) && folder != "all" { "sub:$folder" } else { folder.clone() }
+    s.filtered(mut d)
+}
+
+// ---- Senders: one string holds every name ----
+
+/// The names kept as chips; the last one is still the text being typed while it says the same.
+pub fn State.kept_senders(s: State) -> Vec<str> {
+    let names = split_senders(s.filters.sender)
+    let typed = std.text.trim(s.picks.who).clone()
+    if typed != "" && names.len() > 0 && names[names.len() - 1] == typed { let _ = names.pop() ?? "" }
+    names
+}
+fn State.type_sender(mut s: State, text: str, mut d: frame.Desk) {
+    let names = s.kept_senders()
+    s.picks.who = text.clone()
+    s.picks.who_at = .None
+    if std.text.trim(text) != "" { names.push(std.text.trim(text).clone()) }
+    s.filters.sender = join_senders(names)
+    if std.text.trim(text).len() >= 2 { d.after(.Find, "who", 120) } else { s.picks.found = [] }
+    s.live_due = false
+    d.after(.Find, "filtered", 400)
+}
+fn State.keep_sender(mut s: State, name: str, mut d: frame.Desk) {
+    let bare = std.text.trim(name).clone()
+    if bare == "" { return }
+    let names = s.kept_senders()
+    let known = false
+    for n in names { if low(n) == low(bare) { known = true } }
+    if !known { names.push(bare) }
+    s.picks.who = ""
+    s.picks.found = []
+    s.picks.who_at = .None
+    s.filters.sender = join_senders(names)
+    s.filtered(mut d)
+}
+fn State.drop_sender(mut s: State, i: u64, mut d: frame.Desk) {
+    let names = s.kept_senders()
+    if i >= names.len() { return }
+    let _ = names.remove(i) catch { _ => "" }
+    if std.text.trim(s.picks.who) != "" { names.push(std.text.trim(s.picks.who).clone()) }
+    s.filters.sender = join_senders(names)
+    s.filtered(mut d)
+}
+
+/// A filter changed: searched at once, and not kept in Recent before it stood a moment.
+fn State.filtered(mut s: State, mut d: frame.Desk) {
+    s.live_due = false
+    if still_typing(s.draft) { s.start(true, mut d) } else { let query = query_from(s.tags, s.draft); s.run_live(query, mut d) }
+}
+
+// ---- Days ----
+
+/// The day it is on this computer, counted from 1970.
+pub fn today_of(d: frame.Desk) -> i64 { let t = d.now.at + d.now.offset; if t >= 0 { t / 86400 } else { (t - 86399) / 86400 } }
+pub const PERIODS: [(str, i64); 4] = [("search.week", 7), ("search.month", 30), ("search.threeMonths", 90), ("search.year", 365)]
+/// The first and last day of the last `days` days, today among them.
+pub fn period(d: frame.Desk, days: i64) -> (str, str) { let now = today_of(d); (day_text(now - days + 1), day_text(now)) }
+fn month_of(days: i64) -> i64 { let (y, m, _) = civil(days); y * 12 + m - 1 }
+/// The first and last day that can be chosen for this end.
+/// The two days the open month stands for: of the search, or of the view in the editor.
+pub fn State.day_pair(s: State) -> (str, str) { if s.in_editor() { if s.page.editing is .Some(f) { return (f.date_from.clone(), f.date_to.clone()) } }; (s.filters.date_from.clone(), s.filters.date_to.clone()) }
+pub fn State.in_editor(s: State) -> bool { s.panel is .None && s.page.editing is .Some(_) }
+pub fn State.day_limits(s: State, d: frame.Desk) -> (Option<i64>, i64) {
+    if s.in_editor() { return (.None, today_of(d) + 3660) }
+    let lower: Option<i64> = if s.picks.side == 2 { parse_day(s.filters.date_from) } else { .None }
+    let upper = if s.picks.side == 1 { parse_day(s.filters.date_to) ?? today_of(d) } else { today_of(d) }
+    (lower, upper)
+}
+fn State.open_side(mut s: State, side: u8, d: frame.Desk) {
+    if s.picks.side == side { s.picks.side = 0; return }
+    s.picks.side = side
+    let (mine, other) = if side == 1 { (s.filters.date_from.clone(), s.filters.date_to.clone()) } else { (s.filters.date_to.clone(), s.filters.date_from.clone()) }
+    s.picks.month = month_of(parse_day(mine) ?? (parse_day(other) ?? today_of(d)))
+}
+fn State.show_month(mut s: State, month: i64, d: frame.Desk) {
+    let (lower, upper) = s.day_limits(d)
+    let least = if lower is .Some(day) { month_of(day) } else { 1900 * 12 }
+    s.picks.month = std.num.max(std.num.min(month, month_of(upper)), least)
+}
+fn State.choose_day(mut s: State, day: str, mut d: frame.Desk) {
+    if s.in_editor() { let side = s.picks.side; s.picks.side = 0; s.on_page(if side == 1 { .DateFrom(day.clone()) } else { .DateTo(day.clone()) }, mut d); return }
+    if s.picks.side == 1 { s.filters.date_from = day.clone() } else { s.filters.date_to = day.clone() }
+    if s.picks.side == 1 && s.filters.date_to == "" { s.picks.side = 2 } else { s.picks.side = 0 }
+    s.filtered(mut d)
+}
+/// A day in the person's words, as "1 Mar 2026"; "" for none.
+pub fn day_words(d: frame.Desk, day: str) -> str { if parse_day(day) is .Some(n) { d.words.date(.DayYear, words.When { at: n * 86400 + 43200, offset: 0 }, .App) } else { "" } }
+
+// ---- What is set, as chips under the tools ----
+
+/// One filter that is set: its words, and what to take away.
+pub struct Active { pub label: str, pub drop: str, pub at: u64 = 0 }
+pub fn State.active(s: State, d: frame.Desk) -> Vec<Active> {
+    let out: Vec<Active> = []
+    let f = s.filters
+    let names = split_senders(f.sender)
+    for i in 0..names.len() { out.push(Active { label: d.words.tv("search.from", [("filter", .Text(d.veil(.Email, names[i])))]), drop: "sender", at: i }) }
+    if f.date_from != "" || f.date_to != "" {
+        let label = if parse_day(f.date_from) is .Some(a) && parse_day(f.date_to) is .Some(b) { d.words.range(words.When { at: a * 86400 + 43200, offset: 0 }, words.When { at: b * 86400 + 43200, offset: 0 }) }
+            else if f.date_from != "" { "${d.words.t("common.from")} ${day_words(d, f.date_from)}" } else { "${d.words.t("common.to")} ${day_words(d, f.date_to)}" }
+        out.push(Active { label, drop: "dates" })
+    }
+    if f.has_attachments { out.push(Active { label: d.words.t("search.hasAttachments"), drop: "files" }) }
+    if f.starred { out.push(Active { label: d.words.t("search.starred"), drop: "starred" }) }
+    out
+}
+fn State.drop_active(mut s: State, i: u64, mut d: frame.Desk) {
+    let all = s.active(d)
+    if i >= all.len() { return }
+    match all[i].drop {
+        "sender" => { let names = split_senders(s.filters.sender); let _ = names.remove(all[i].at) catch { _ => "" }; s.filters.sender = join_senders(names) }
+        "dates" => { s.filters.date_from = ""; s.filters.date_to = "" }
+        "files" => s.filters.has_attachments = false
+        _ => s.filters.starred = false
+    }
+    s.filtered(mut d)
+}
+fn State.clear_active(mut s: State, mut d: frame.Desk) {
+    s.filters = Filters { location: s.filters.location.clone(), folder: s.filters.folder.clone() }
+    s.filtered(mut d)
+}

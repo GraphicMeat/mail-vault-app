@@ -1,0 +1,160 @@
+/// Which folders make up a place, what it is called, and what the saved views want to know. Reads the desk, draws nothing.
+namespace maillist
+
+fn shown_account(d: frame.Desk, id: str) -> bool { !truthy(d.pref("hiddenAccounts").get(id) ?? .Null) }
+fn truthy(v: std.json.Value) -> bool { v.as_bool() ?? !(v is .Null) }
+/// The accounts of All Inboxes, or those of one group.
+pub fn in_scope(d: frame.Desk, group: str) -> Vec<str> {
+    [a.id.clone() for a in d.accounts if shown_account(d, a.id) && (group.is_empty() || ((d.pref("accountGroups").get(a.id) ?? .Null).as_str() ?? "") == group)]
+}
+pub fn email_of(d: frame.Desk, account: str) -> str { for a in d.accounts { if a.id == account { return a.email.clone() } }; "" }
+pub fn folders_of(d: frame.Desk, account: str) -> Vec<client.Folder> { d.folders.get(account) ?? [] }
+
+/// The folder of one kind in an account; its name helps where the server doesn't say what it is for.
+fn folder_of(folders: [client.Folder], use: str) -> Option<str> {
+    match use {
+        "\\Sent" => sent_folder(folders)
+        "\\Junk" => junk_folder(folders)
+        "\\Drafts" => folder_for(folders, use, DRAFTS)
+        "\\Trash" => folder_for(folders, use, ["trash", "deleted items", "deleted messages", "deleted"])
+        "\\Archive" => folder_for(folders, use, ["archive", "archives"])
+        _ => .None
+    }
+}
+pub fn boxes_of(d: frame.Desk, place: frame.Place, naps: [Nap]) -> Vec<Box> {
+    let out: Vec<Box> = []
+    match place {
+        .AllInboxes => for id in in_scope(d, "") { out.push(Box { email: email_of(d, id), account: id.clone(), mailbox: "INBOX" }) }
+        .Unified { group, folder } => for id in in_scope(d, group) {
+            if folder_of(folders_of(d, id), folder) is .Some(mailbox) { out.push(Box { email: email_of(d, id), account: id.clone(), mailbox }) }
+        }
+        .Group { id: group } => for id in in_scope(d, group) { out.push(Box { email: email_of(d, id), account: id.clone(), mailbox: "INBOX" }) }
+        .Folder { account, mailbox } => {
+            out.push(Box { account: account.clone(), email: email_of(d, account), mailbox: mailbox.clone() })
+            // Your answers, for the conversations of every folder but Sent, Drafts, Junk and Trash.
+            let folders = folders_of(d, account)
+            if sent_folder(folders) is .Some(sent) {
+                if sent != mailbox && mailbox == "INBOX" { out.push(Box { account: account.clone(), email: email_of(d, account), mailbox: sent, sent: true }) }
+            }
+        }
+        .Snoozed => for n in naps {
+            let mailbox = if (n.mailbox.clone() ?? "").is_empty() { n.from.clone() ?? "INBOX" } else { n.mailbox.clone() ?? "" }
+            let known = false
+            for b in out { if b.account == n.account && b.mailbox == mailbox { known = true } }
+            if !known { out.push(Box { account: n.account.clone(), email: email_of(d, n.account), mailbox }) }
+        }
+        .View { .. } | .Search => ()
+    }
+    out
+}
+/// Mail of several accounts stands together: rows say whose it is.
+pub fn many(d: frame.Desk, place: frame.Place) -> bool { match place { .Folder { .. } => false, .View { account, .. } => account.is_empty(), _ => d.accounts.len() > 1 } }
+
+/// The list's title. Private mode covers a group's name, not the folder after it.
+pub fn title_of(d: frame.Desk, place: frame.Place) -> str {
+    match place {
+        .AllInboxes => d.words.t("sidebar.allInboxes")
+        .Unified { group, folder } => "${if group.is_empty() { d.words.t("sidebar.allInboxes") } else { d.veil(.Name, group) }} - ${kind_name(d, folder) ?? folder}"
+        .Group { id } => d.veil(.Name, id)
+        .Folder { mailbox, .. } => if mailbox == "INBOX" { d.words.t("sidebar.inbox") } else { decode_utf7(leaf(mailbox)) }
+        .View { id, account, mailbox } => {
+            let name = d.words.t("desk.view")
+            for v in d.views { if v.id == id { name = if v.builtin is .Some(b) { d.words.t("views.builtin.$b") } else { v.name.clone() ?? "" } } }
+            if mailbox.is_empty() { return name }
+            let use = if account.is_empty() { "" } else { use_of(folders_of(d, account), mailbox) }
+            "$name - ${kind_name(d, if use.is_empty() { mailbox } else { use }) ?? decode_utf7(leaf(mailbox))}"
+        }
+        .Search => d.words.t("list.searchResults")
+        .Snoozed => d.words.t("snooze.action")
+    }
+}
+/// What folders of this use are called: "\\Sent" and "sent" are one.
+fn kind_name(d: frame.Desk, use: str) -> Option<str> {
+    .Some(d.words.t(match use.replace("\\", "").lower() { "inbox" => "sidebar.inbox", "sent" => "list.sent", "drafts" => "sidebar.drafts", "junk" => "mobile.folder.junk", "trash" => "settings.storage.trash", "archive" => "common.archive", _ => return .None }))
+}
+pub fn folder_name(d: frame.Desk, mailbox: str) -> str {
+    if mailbox == "INBOX" { return d.words.t("sidebar.inbox") }
+    decode_utf7(if mailbox.lower().starts_with("inbox.") { mailbox[6..mailbox.len()].clone() } else { mailbox.clone() })
+}
+
+/// The accounts as the saved views want them named.
+pub fn view_accounts(d: frame.Desk, account: str) -> str {
+    let list: Vec<client.ViewAccount> = []
+    for a in d.accounts {
+        if !account.is_empty() && a.id != account { continue }
+        let special: std.Map<str, str> = std.Map.new<str, str>()
+        let known: Vec<str> = []
+        for f in folders_of(d, a.id) { known.push(f.path.clone()); if f.use is .Some(u) { if !u.is_empty() { let _ = special.insert(u.clone(), f.path.clone()) } } }
+        list.push(client.ViewAccount { account_id: a.id.clone(), address: a.email.clone(), known_mailboxes: known, special_use: special })
+    }
+    std.json.encode(list)
+}
+/// The params that ask which mail the picked views hold; "" when nothing is to be hidden here.
+/// The daemon knows itself which pick counts where: a folder's own, its account's, or the one for all.
+pub fn hide_question(d: frame.Desk, place: frame.Place) -> str {
+    if !d.flag("hideViewMail", false) || !any_view(d) || place is .View { .. } | .Search | .Snoozed { return "" }
+    let account = if place is .Folder { account, .. } { account.clone() } else { "" }
+    let more = ""
+    for (param, key) in [("viewIdsByAccount", "hideViewMailByAccount"), ("viewIdsByMailbox", "hideViewMailByMailbox")] { let own = d.pref(key); if own.len() > 0 { more = "$more,\"$param\":${own.encode()}" } }
+    "{\"accounts\":${view_accounts(d, account)},\"viewIds\":${array_of(strings(d.pref("hideViewMailViews")))}$more}"
+}
+
+const PALETTE: [u32; 8] = [0x8b5cf6, 0xec4899, 0x14b8a6, 0x06b6d4, 0x84cc16, 0x64748b, 0xd946ef, 0xf43f5e]
+/// An account's own color, or the one its address always gets.
+pub fn account_color(d: frame.Desk, id: str) -> u32 {
+    let own = (d.pref("accountColors").get(id) ?? .Null).as_str() ?? ""
+    color_of(own, PALETTE[(hash(email_of(d, id)) % 8).to_u64()])
+}
+@overflow(wrap) fn hash(s: str) -> u32 {
+    let h: i32 = 0
+    for b in std.bytes.of_str(s) { h = h * 31 + b.to_i32() }
+    if h < 0 { (0 - h.to_i64()).to_u32() } else { h.to_u32() }
+}
+
+/// What a delete of this mail does, as far as the folders tell.
+@derive(Copy, Eq, Show)
+pub enum Fate { Trash, Gone, Unknown }
+pub fn fate_of(mailbox: str, folders: [client.Folder]) -> Fate {
+    let inbox = mailbox.upper() == "INBOX"
+    if folders.len() == 0 { return if inbox { .Trash } else { .Unknown } }
+    let trash: Option<str> = .None
+    for f in folders { if (f.use.clone() ?? "").lower().contains("trash") { trash = .Some(f.path.clone()); break } }
+    if trash is .None {
+        for name in ["trash", "deleted items", "deleted", "[gmail]/trash"] {
+            for f in folders { if trash is .None && (f.path.lower() == name || leaf(f.path).lower() == name) { trash = .Some(f.path.clone()) } }
+        }
+    }
+    if trash is .Some(t) { if t == mailbox { .Gone } else { .Trash } } else if inbox { .Trash } else { .Gone }
+}
+
+pub fn date_prefs(d: frame.Desk) -> words.DatePrefs {
+    words.DatePrefs { date: d.text("dateFormat", "auto"), custom: d.text("customDateFormat", ""), time: match d.text("timeFormat", "auto") { "12h" | "12" => .H12, "24h" | "24" => .H24, _ => .Auto } }
+}
+fn hour_at(day: i64, hour: i64, now: words.When) -> i64 { (day * 86_400 + hour * 3600 - now.offset) * 1000 }
+/// Later today, tomorrow, the weekend, next week: `utils/snoozePresets.js`. Milliseconds since 1970.
+pub fn nap_times(now: words.When) -> Vec<(str, i64)> {
+    let local = now.at + now.offset
+    let day = floor_div(local, 86_400)
+    let hour = floor_mod(local, 86_400) / 3600
+    // 1970 began on a Thursday; 0 is Sunday.
+    let weekday = floor_mod(day + 4, 7)
+    let out: Vec<(str, i64)> = []
+    if hour < 15 { out.push(("laterToday", hour_at(day, 18, now))) } else if hour < 21 { out.push(("laterToday", (now.at + 3 * 3600) / 60 * 60_000)) }
+    out.push(("tomorrow", hour_at(day + 1, 8, now)))
+    if weekday >= 1 && weekday <= 5 { out.push(("weekend", hour_at(day + 6 - weekday, 8, now))) }
+    out.push(("nextWeek", hour_at(day + (if weekday == 0 { 1 } else { 8 - weekday }), 8, now)))
+    out
+}
+/// "2027-01-31" and "08:30" in the computer's time, as milliseconds; none when it isn't a time to come.
+pub fn nap_time(day: str, hour: str, now: words.When) -> Option<i64> {
+    let at = ms_of("${day.trim()}T${hour.trim()}:00Z")
+    if at == 0 { return .None }
+    let at = at - now.offset * 1000
+    if at > now.at * 1000 { .Some(at) } else { .None }
+}
+fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+/// "2027-01-31", of local seconds.
+pub fn day_text(at: i64) -> str {
+    let (y, m, day) = civil(floor_div(at, 86_400))
+    "$y-${two_digits(m)}-${two_digits(day)}"
+}

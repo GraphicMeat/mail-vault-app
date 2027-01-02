@@ -1,0 +1,129 @@
+/// The rest of what changes something here, with the connection lost before the call, in it, and too late to tell: it goes
+/// out once, an unknown end is called that, the daemon is asked what is true, and the button works again.
+namespace storage
+
+test "the format's pause, resume, stop and tidying up" {
+    provide { std.sys.Host } {
+        for (press, method) in [(FormatMsg.Pause, client.Method.STORAGE_FORMAT_PAUSE), (FormatMsg.Resume, client.Method.STORAGE_FORMAT_RESUME), (FormatMsg.Cancel, client.Method.STORAGE_FORMAT_CANCEL), (FormatMsg.Reclaim, client.Method.STORAGE_RECLAIM_SPACE)] {
+            for k in 0..3u64 {
+                let d = desk_for_test()?
+                let s = State {}
+                s.on(.Format(press.clone()), mut d)
+                s.on(.Format(press.clone()), mut d)
+                assert sent(d, method).len() == 1
+                bad(mut s, mut d, tag_of(d, method), dropped(k))
+                assert s.format.error.starts_with(UNKNOWN) == (k > 0) && s.format.error != "" && s.format.busy == ""
+                assert sent(d, method).is_empty() && sent(d, client.Method.STORAGE_FORMAT_GET).len() == 1
+                s.on(.Format(press.clone()), mut d)
+                assert sent(d, method).len() == 1
+            }
+        }
+    }
+}
+test "building the search index anew" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.on(.Index(.Rebuild), mut d)
+            s.on(.Index(.Rebuild), mut d)
+            assert sent(d, client.Method.SEARCH_INDEX_REBUILD).len() == 1
+            bad(mut s, mut d, "index.rebuild", dropped(k))
+            assert s.index.error.starts_with(UNKNOWN) == (k > 0) && s.index.error != "" && !s.index.rebuilding
+            assert sent(d, client.Method.SEARCH_INDEX_REBUILD).is_empty() && sent(d, client.Method.SEARCH_INDEX_STATUS).len() == 1
+        }
+    }
+}
+test "locking the drive is never said to have worked when nobody knows" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.on(.Port(.Lock), mut d)
+            bad(mut s, mut d, "port.lock", dropped(k))
+            assert !s.port.good && s.port.message.starts_with(UNKNOWN) == (k > 0) && s.port.message != ""
+            assert sent(d, client.Method.PORTABLE_LOCK).is_empty() && sent(d, client.Method.PORTABLE_STATUS).len() == 1
+        }
+    }
+}
+test "pause and resume of archive, backup and delete" {
+    provide { std.sys.Host } {
+        for (press, method, tag, now) in [(AbdMsg.Pause, client.Method.ABD_PAUSE, "abd.act.pause.a1", "running"), (AbdMsg.Resume, client.Method.ABD_RESUME, "abd.act.resume.a1", "paused")] {
+            for k in 0..3u64 {
+                let d = desk_for_test()?
+                let s = State {}
+                event(mut s, mut d, .AbdProgress, "{\"accountId\":\"a1\",\"jobId\":\"j1\",\"mode\":\"archive_delete\",\"status\":{\"state\":\"$now\"},\"active\":true}")
+                s.abd.shown = "a1"
+                s.on(.Abd(press.clone()), mut d)
+                s.on(.Abd(press.clone()), mut d)
+                assert sent(d, method).len() == 1
+                bad(mut s, mut d, tag, dropped(k))
+                assert s.abd.busy == "" && s.abd.act_error.starts_with(UNKNOWN) == (k > 0) && s.abd.act_error != "" && goes_on(job_of(s.abd, "a1"))
+                assert sent(d, method).is_empty() && sent(d, client.Method.ABD_STATUS).len() == (if k > 0 { 1 } else { 0 })
+            }
+        }
+    }
+}
+test "the code for new records: without an answer there is none, and none is made up" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.sched.records.kind = "enable"; s.sched.records.busy = true
+            bad(mut s, mut d, "rec.code", dropped(k))
+            assert s.sched.records.code == "" && s.sched.records.error != "" && !s.sched.records.busy && sent(d, client.Method.BACKUP_RECORDS_START).is_empty()
+        }
+    }
+}
+test "a half uploaded MBOX file is resumed or given up once, and stays to be chosen again" {
+    provide { std.sys.Host } {
+        for (press, tag) in [(CarryMsg.Resume, "carry.resume"), (CarryMsg.Over, "carry.discard")] {
+            for k in 0..3u64 {
+                let d = desk_for_test()?
+                let s = State {}
+                s.carry.box.open = true; s.carry.box.job = "u1"; s.carry.box.path = "/x/a.mbox"
+                s.on(.Carry(press.clone()), mut d)
+                s.on(.Carry(press.clone()), mut d)
+                assert calls_of(d) == 1
+                bad(mut s, mut d, tag, dropped(k))
+                assert !s.carry.box.busy && sent(d, client.Method.IMPORT_MBOX).is_empty() && sent(d, client.Method.MBOX_UPLOAD_RESUME).is_empty()
+                if k == 0 { assert s.carry.box.job == "u1" } else { assert sent(d, client.Method.MBOX_UPLOAD_STATUS).len() == 1 }
+            }
+        }
+    }
+}
+test "the conversion's buttons in the corner, and the stop of an import" {
+    provide { std.sys.Host } {
+        for what in ["pause", "resume", "cancel"] {
+            for k in 0..3u64 {
+                let d = desk_for_test()?
+                let s = State {}
+                s.on(.Job(.Format { what: what.clone() }), mut d)
+                assert calls_of(d) == 1
+                bad(mut s, mut d, "jobs.do.format.$what", dropped(k))
+                assert s.jobs.format_error.starts_with(UNKNOWN) == (k > 0) && s.jobs.format_error != "" && sent(d, client.Method.STORAGE_FORMAT_GET).len() == 1 && calls_of(d) == 1
+            }
+        }
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            event(mut s, mut d, .MailImportProgress, "{\"jobId\":\"i1\",\"active\":true,\"done\":1}")
+            s.on(.Job(.CancelImport { id: "i1" }), mut d)
+            assert sent(d, client.Method.MAIL_IMPORT_CANCEL).len() == 1
+            bad(mut s, mut d, tag_of(d, client.Method.MAIL_IMPORT_CANCEL), dropped(k))
+            assert sent(d, client.Method.MAIL_IMPORT_CANCEL).is_empty() && s.jobs.imports.len() == 1 && is(s.jobs.imports[0], "active")
+        }
+    }
+}
+test "a stop of a job of records without an answer is said, and the job stays on show" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            bad(mut s, mut d, "rec.cancel", dropped(k))
+            let told_it = false
+            for o in d.orders { if o is .Toast(t) { told_it = t.text.starts_with(UNKNOWN) == (k > 0) } }
+            assert told_it && sent(d, client.Method.BACKUP_RECORDS_CANCEL).is_empty()
+        }
+    }
+}

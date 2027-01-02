@@ -259,6 +259,12 @@ if [ -f "$BUNDLED_DAEMON" ] && [ -f "$PREBUILT_DAEMON" ]; then
     echo "   ✓ Replaced mailvault-daemon ($(file -b "$BUNDLED_DAEMON"))"
 fi
 
+# ── The Blood interface ────────────────────────────────────────────
+
+echo ""
+echo -e "${YELLOW}🩸 Adding the Blood interface...${NC}"
+bash scripts/build-blood.sh "$APP_PATH"
+
 # ── Sign ───────────────────────────────────────────────────────────
 
 echo ""
@@ -352,6 +358,14 @@ codesign --force --options runtime --timestamp \
     "$FM_HELPER_PATH"
 echo "   ✓ Signed Foundation Models helper"
 
+# Sign the Blood interface as the app itself: bookmarks to chosen folders open only for the same identifier.
+codesign --force --options runtime --timestamp \
+    --entitlements src-tauri/entitlements-blood.plist \
+    --identifier com.mailvault.app \
+    --sign "$SIGNING_ID" $KEYCHAIN_ARG \
+    "$APP_PATH/Contents/MacOS/mailvault-blood"
+echo "   ✓ Signed the Blood interface"
+
 # Sign the default-mail helper WITHOUT entitlements. It exists to make a
 # LaunchServices call the App Sandbox refuses (-54), so sandboxing it would
 # defeat the whole thing — the verification below fails the build if it ever
@@ -383,7 +397,7 @@ codesign --verify --verbose=4 "$APP_PATH"
 echo "   ✓ App bundle signature valid"
 
 # Verify nested binaries individually
-for BIN_NAME in mailvault mailvault-daemon mailvault-fm-helper; do
+for BIN_NAME in mailvault mailvault-daemon mailvault-fm-helper mailvault-blood; do
     BIN_PATH="$APP_PATH/Contents/MacOS/$BIN_NAME"
     if [ -f "$BIN_PATH" ]; then
         codesign --verify --verbose=4 "$BIN_PATH" 2>&1 || {

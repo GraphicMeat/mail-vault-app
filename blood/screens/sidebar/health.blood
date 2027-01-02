@@ -1,0 +1,143 @@
+/// Whether an account's mail server answers, as the daemon last found it, and what the sidebar says about it.
+namespace sidebar
+
+@derive(Copy, Eq, Show)
+pub enum Link { Fine, Working, Failed }
+
+@derive(Eq, Show)
+pub struct Health {
+    pub link: Link = .Fine
+    /// What went wrong: dns, refused, blocked, tls, auth, throttled, offline, password, or "" for anything else.
+    pub code: str = ""
+    /// The daemon's own words, for Details only.
+    pub text: str = ""
+    /// Since when it fails, in seconds.
+    pub since: i64 = 0
+    /// Retry was pressed: nothing is said until the next answer.
+    pub trying: bool = false
+}
+
+@derive(std.Json) priv struct Told { status: Option<str>, last_sync: Option<u64>, last_error: Option<str> }
+
+/// The daemon's words sorted the way `mailvault_core::net::classify_connection_error` sorts them.
+pub fn failure_code(text: str) -> str {
+    let low = std.text.ascii_lower_str(text)
+    // A server's own tagged answer is not a network failure.
+    let answered = text.starts_with("NO ") || text.starts_with("BAD ") || text.contains(": NO ") || text.contains(": BAD ")
+    let of: Vec<(str, Vec<str>)> = [
+        ("throttled", ["too many simultaneous", "too many connections", "too many requests", "daily transfer limit", "exceeded bandwidth", "bandwidth limit", "throttled", "rate limit", "try again later"])
+        ("other", ["authenticated but not connected"])
+        ("auth", ["authenticationfailed", "authentication failed", "invalid credentials", "login failed", "auth failed"])
+        ("password", ["password missing", "no password", "missing password"])
+        ("answered", [])
+        ("tls", ["certificate"])
+        ("dns", ["dns resolve failed", "no ipv4 address found", "failed to lookup address", "nodename nor servname", "temporary failure in name resolution", "name or service not known", "no such host is known", "could not resolve", "(os error 11001)"])
+        ("offline", ["network is unreachable", "network is down", "no internet connection", "(os error 50)", "(os error 51)", "(os error 100)", "(os error 101)", "(os error 10050)", "(os error 10051)"])
+        ("refused", ["connection refused", "(os error 61)", "(os error 111)", "(os error 10061)"])
+        ("blocked", ["timed out", "timeout", "no route to host", "host is unreachable", "(os error 60)", "(os error 65)", "(os error 110)", "(os error 113)", "(os error 10060)", "(os error 10065)"])
+        ("tls", ["tls handshake", "starttls", "handshake"])
+    ]
+    for (code, parts) in of { 
+        if code == "answered" && answered { return "" }
+        for p in parts { if low.contains(p) { return if code == "other" { "" } else { code.clone() } } }
+    }
+    ""
+}
+
+/// The answer of `sync.status`; `.None` when the daemon knows nothing of the account yet.
+pub fn health_of(reply: str, now: i64, before: Option<Health>) -> Option<Health> {
+    let told = try { std.json.decode<Told>(reply)? } catch { _ => { return .None } }
+    let text = told.last_error ?? ""
+    match std.text.ascii_lower_str(told.status ?? "") {
+        "error" => {
+            let since = if before is .Some(h) { if h.link == .Failed { h.since } else { now } } else { now }
+            .Some(Health { link: .Failed, code: failure_code(text), text, since })
+        }
+        "syncing" => if told.last_sync is .None && text.is_empty() { .Some(Health { link: .Working }) } else { before }
+        "idle" => .Some(Health {})
+        _ => .None
+    }
+}
+
+/// The notice's line, by catalog key.
+pub fn Health.says(h: Health) -> str {
+    match h.code {
+        "dns" => "sidebar.conn.dns", "refused" => "sidebar.conn.refused", "blocked" => "sidebar.conn.blockedNoHost", "tls" => "sidebar.conn.tls"
+        "auth" => "sidebar.conn.auth", "throttled" => "sidebar.conn.throttled", "offline" => "sidebar.noInternet", "password" => "sidebar.passwordMissing"
+        _ => "sidebar.connectionProblem"
+    }
+}
+
+/// How the account stands. Without an answer it counts as connected, as long as the daemon is there.
+pub fn State.health(s: State, d: frame.Desk, account: str) -> Health {
+    if s.healths.lookup(account) is .Some(h) { return h }
+    Health { link: if d.connected { .Fine } else { .Working } }
+}
+
+/// A short hiccup isn't worth a notice: only what fails for three seconds is said.
+const HICCUP: i64 = 3
+pub fn State.notice(s: State, d: frame.Desk, account: str) -> Option<Health> {
+    let h = s.health(d, account)
+    if h.link == .Failed && !h.trying && d.now.at - h.since >= HICCUP { .Some(h) } else { .None }
+}
+
+/// How often the sidebar asks again, in milliseconds.
+const ASK_AGAIN: u64 = 15000
+pub fn ask_health(mut d: frame.Desk) {
+    // Reading without changing anything allows this call only once it stands on the client's list of reading calls.
+    if d.read_only { return }
+    for a in d.accounts { d.call(.Sidebar, "health:${a.id}", client.Method.SYNC_STATUS, "{\"accountId\":${std.json.encode(a.id)}}") }
+}
+pub fn keep_asking(mut d: frame.Desk) { d.after(.Sidebar, "health", ASK_AGAIN) }
+
+pub fn State.take_health(mut s: State, mut d: frame.Desk, account: str, reply: str) {
+    let before = s.healths.lookup(account)
+    if health_of(reply, d.now.at, before) is .Some(h) {
+        if h.link == .Failed && h.since == d.now.at { d.after(.Sidebar, "hiccup", 3100) }
+        s.healths.insert(account.clone(), h)
+    } else { let _ = s.healths.remove(account) }
+}
+
+// ---- What is drawn ----
+
+/// The mark at the end of an account's row: a warning, or a turning wheel for the open one.
+pub fn health_mark(mut v: ui.View<Msg>, d: frame.Desk, link: Link, open: bool, x: f32, h: f32) {
+    match link {
+        .Failed => v.col("link", spot(x, (h - 14.0) / 2.0, 14.0, 14.0)) { mut v => looks.icon(mut v, "i", looks.ICON_ALERT_CIRCLE, 14.0, d.c.warning); v.describe_label(d.words.t("sidebar.connectionProblem")) }
+        .Working => if open { v.col("link", spot(x, (h - 13.0) / 2.0, 13.0, 13.0)) { mut v => controls.spinner(mut v, "i", d.words.t("sidebar.connecting"), 13.0, d.c.muted, d.calm) } }
+        .Fine => {}
+    }
+}
+pub fn mark_room(link: Link, open: bool) -> f32 { match link { .Failed => 24.0, .Working => if open { 23.0 } else { 0.0 }, .Fine => 0.0 } }
+
+/// Under the open account's row: what is wrong, and the next useful step.
+pub fn draw_notice(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, account: str) {
+    let .Some(h) = s.notice(d, account) else { return }
+    let c = d.c
+    let left: f32 = if l.switcher { 20.0 } else if l.compact { 50.0 } else { 54.0 }
+    let fix = h.code == "auth" || h.code == "password"
+    let style = v.style(ui.Style { animate: !d.calm, fade_enter: true, fade_exit: true })
+    v.col("notice", ui.Box { h: .Hug, pad: ui.Insets { left, top: if l.switcher { 10.0 } else { 2.0 }, right: 14.0, bottom: if l.switcher { 4.0 } else { 12.0 } }, gap: 2.0, style }) { mut v =>
+        v.row("what", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            looks.icon(mut v, "i", looks.ICON_ALERT_CIRCLE, 13.0, c.warning)
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => controls.text_block(mut v, "t", d.words.t(h.says()), c.muted, 12.0, 18.0, looks.REGULAR) }
+        }
+        v.row("steps", ui.Box { h: .Hug, gap: 6.0 }) { mut v =>
+            if fix { controls.button(mut v, c, "fix", d.words.t(if h.code == "auth" { "sidebar.reconnect" } else { "sidebar.enterPassword" }), controls.Button { kind: .Link, size: .Xs }, Msg.FixLogin { id: account.clone() }) }
+            else { controls.button(mut v, c, "again", d.words.t("common.retry"), controls.Button { kind: .Link, size: .Xs }, Msg.TryAgain { id: account.clone() }) }
+            controls.button(mut v, c, "more", d.words.t("sidebar.details"), controls.Button { kind: .Ghost, size: .Xs }, Msg.Trouble { id: account.clone() })
+        }
+    }
+}
+
+/// The dialog behind Details: the server's words, and the way to another server.
+pub fn draw_trouble(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let id = s.target_account
+    let h = s.health(d, id)
+    v.col("trouble", ui.Box { h: .Hug, gap: 12.0 }) { mut v =>
+        if !h.text.is_empty() { controls.text_block(mut v, "t", h.text, c.muted, 14.0, 20.0, looks.REGULAR) }
+        controls.text_line(mut v, "q", d.words.t("sidebar.switchedProviders"), c.muted, 12.0, 16.0, looks.REGULAR)
+        controls.button(mut v, c, "server", d.words.t("sidebar.changeServer"), controls.Button { kind: .Secondary, size: .Sm }, Msg.OtherServer { id: id.clone() })
+    }
+}

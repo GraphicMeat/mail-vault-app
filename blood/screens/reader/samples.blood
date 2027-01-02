@@ -1,0 +1,143 @@
+/// What an export looks like, for a person without Premium: today's ExportUpsellModal.jsx. The samples are made by the same
+/// page as a real export, from made-up mail, and nothing is fetched for them.
+namespace reader
+
+/// Today's exportSampleData.js.
+struct Sample { uid: u64, out: bool, at: i64, date: str, subject: str, html: str, theo: bool = true }
+const SAMPLES: [(str, str); 3] = [("single", "export.upsell.oneMessageImage"), ("thread", "export.upsell.threadOneImage"), ("html", "export.upsell.threadOneHtmlFile")]
+const ROWAN: str = "{\"name\":\"Rowan Marsh\",\"address\":\"rowan@primecut.example\"}"
+fn sample_mails(one: bool) -> Vec<Sample> {
+    if one { return [Sample { uid: 900001, out: false, theo: false, at: 1787908440, date: "2026-08-28T09:14:00", subject: "util.exportSampleData.brisketSansLicenceRenews4", html: "<p>Rowan,</p><p>The <strong>Brisket Sans</strong> licence renews on 4 September. Same seat count as last year, so nothing to sign — the invoice will land the morning it renews.</p><p>One thing worth flagging: the display cut is now bundled at no extra cost. If the packaging work is still using the text cut at 48pt and up, switching is free and it will kern properly.</p><p>Ana</p><p style=\"color:#6b7280;font-size:12px\">Sizzle Media &middot; type licensing</p>" }] }
+    [
+        Sample { uid: 900010, out: false, at: 1786521720, date: "2026-08-12T08:02:00", subject: "util.exportSampleData.pressSlotFriday0600", html: "<p>Rowan,</p><p>Friday 06:00 is confirmed on the six-colour. Plates go on Thursday evening, so anything you want changed has to be with us by 15:00 Thursday.</p><p>Theo</p>" }
+        Sample { uid: 900011, out: true, at: 1786527660, date: "2026-08-12T09:41:00", subject: "util.exportSampleData.rePressSlotFriday06", html: "<p>Perfect. One change on the way — the back panel copy shrank by two lines, so the block sits 4mm higher. New PDF before lunch.</p>" }
+        Sample { uid: 900012, out: false, at: 1786630800, date: "2026-08-13T14:20:00", subject: "util.exportSampleData.rePressSlotFriday06", html: "<p>Got it, plates updated. Proof attached in the morning — if it reads right, we run it and you will have pallets Monday.</p><p>Theo</p>" }
+    ]
+}
+fn sample_key(k: u64) -> str { "reader:sample:$k" }
+
+fn State.samples_open(mut s: State, mut d: frame.Desk) {
+    let w = d.words
+    s.ex.open = true
+    s.ex.trying = true
+    s.ex.mails.clear()
+    s.ex.notice = ""
+    s.ex.unmade = false
+    d.dialog(layers.Dialog { key: "reader:export", title: w.t("export.upsell.exportAnyMessageThread"), text: w.t("export.upsell.saveMailAsDatedImage"), size: .Xl, body: true })
+    // They are translated, so another language has its own.
+    if s.ex.samples.len() == 3 && s.ex.samples_in == w.lang.code() { return }
+    s.ex.samples.clear()
+    s.ex.samples_in = w.lang.code()
+    s.ex.page = .Loading
+    s.ex.pages += 1
+    d.web(.Open { slot: EXPORT_SLOT, flags: 0, w: 900.0, h: 600.0, ground: d.c.bg })
+    d.web(.Load { slot: EXPORT_SLOT, html: export_page(d.c) })
+}
+/// The next one is made; after the last the page goes.
+fn State.sample_next(mut s: State, mut d: frame.Desk) {
+    let k = s.ex.samples.len()
+    if k >= 3 { d.web(.Close { slot: EXPORT_SLOT }); s.ex.page = .None; return }
+    let w = d.words
+    let all: Vec<str> = []
+    for m in sample_mails(k == 0) {
+        let other = if m.theo { "{\"name\":\"Theo Lomas\",\"address\":\"theo@skewer.example\"}" } else { "{\"name\":\"Ana Brandt\",\"address\":\"ana@sizzlemedia.example\"}" }
+        let (from, to) = if m.out { (ROWAN.clone(), other) } else { (other, ROWAN.clone()) }
+        let stamp = w.date_time(words.When { at: m.at, offset: 0 }, prefs(d))
+        all.push("{\"uid\":${m.uid},\"subject\":${quoted(w.t(m.subject))},\"from\":$from,\"to\":[$to],\"cc\":[],\"replyTo\":[],\"date\":${quoted(m.date)},\"stamp\":${quoted(stamp)},\"messageId\":\"<sample-${m.uid}@mailvault.example>\",\"html\":${quoted(m.html)},\"text\":\"\",\"removed\":0,\"parts\":{},\"accountEmail\":\"\",\"files\":[]}")
+    }
+    s.ex.turn += 1
+    d.web(.Eval { slot: EXPORT_SLOT, js: "exporter.run({\"id\":${s.ex.turn},\"show\":false,\"format\":\"${if k == 2 { "html" } else { "image" }}\",\"layout\":\"single\",\"mirror\":false,\"redact\":null,\"width\":${WIDTH_FIRST},\"account\":\"rowan@primecut.example\",\"mailbox\":\"INBOX\",\"words\":${export_words(w)},\"messages\":[${std.text.join(all, ",")}]})" })
+}
+fn State.sample_said(mut s: State, mut d: frame.Desk, kind: str, body: std.json.Value) {
+    if kind == "loaded" { s.ex.page = .Ready; s.sample_next(mut d); return }
+    let what = word_of(body, "type")
+    if what == "built" && number_of(body, "id") == s.ex.turn {
+        let files = list_of(body, "files")
+        if files.len() > 0 {
+            let f = Made { name: word_of(files[0], "name"), base64: word_of(files[0], "base64") }
+            let k = s.ex.samples.len()
+            if k < 2 { if bytes_of(f.base64) is .Some(bytes) { d.picture(sample_key(k), bytes.clone(), 640) } }
+            s.ex.samples.push(move f)
+            s.sample_next(mut d)
+            return
+        }
+    } else if kind != "gone" && what != "unmade" { return }
+    s.ex.samples.clear()
+    s.ex.page = .None
+    s.ex.unmade = true
+    d.web(.Close { slot: EXPORT_SLOT })
+}
+fn State.sample_on(mut s: State, mut d: frame.Desk, what: ExportDo) {
+    match what {
+        .Upgrade => { d.shut("reader:export"); s.export_closed(mut d, "reader:export"); d.say(.Premium { feature: "export" }) }
+        .Everything => d.orders.push(.Link { url: "https://mailvaultapp.com/features.html#premium" })
+        .Cancel => { d.shut("reader:export"); s.export_closed(mut d, "reader:export") }
+        .Sample { at } => if at < s.ex.samples.len() { s.ex.notice = ""; d.orders.push(.PickSave { who: .Reader, tag: "sample:$at", name: safe_leaf(s.ex.samples[at].name) }) }
+        .Look { at } => if at < s.ex.samples.len() && d.passing != "" {
+            s.ex.notice = ""
+            let Option.Some(bytes) = bytes_of(s.ex.samples[at].base64) else { s.sample_shut(d, s.ex.samples[at].name); return }
+            let path = std.path.join(d.passing, safe_leaf(s.ex.samples[at].name))
+            d.orders.push(.WriteFile { path: path.clone(), bytes: bytes.clone() })
+            d.open_file(.Reader, "sample:$at:began", path)
+        }
+        _ => {}
+    }
+}
+fn State.sample_path(mut s: State, mut d: frame.Desk, tag: str, path: str) {
+    let k = std.num.parse_u64(tag.replace("sample:", "")) ?? 9
+    if path == "" || k >= s.ex.samples.len() { return }
+    let Option.Some(bytes) = bytes_of(s.ex.samples[k].base64) else { s.sample_lost(d, k); return }
+    d.orders.push(.WriteFile { path: path.clone(), bytes: bytes.clone() })
+    d.orders.push(.ReadFile { who: .Reader, tag: "sample back:$k:${bytes.len()}", path: path.clone() })
+}
+fn State.sample_back(mut s: State, d: frame.Desk, parts: Vec<str>, bytes: Option<std.bytes.Bytes>) {
+    let whole = if bytes is .Some(b) { "${b.len()}" == parts[2] } else { false }
+    if !whole { s.sample_lost(d, std.num.parse_u64(parts[1]) ?? 9) }
+}
+fn State.sample_lost(mut s: State, d: frame.Desk, k: u64) { s.ex.notice = d.words.tv("export.upsell.couldSaveSample", [("e", .Text(if k < s.ex.samples.len() { s.ex.samples[k].name.clone() } else { "" }))]) }
+
+fn State.sample_shut(mut s: State, d: frame.Desk, why: str) { s.ex.notice = d.words.tv("export.upsell.couldOpenSample", [("e", .Text(why.clone()))]) }
+
+/// How wide the dialog is inside.
+const SAMPLES_W: f32 = 622.0
+fn State.samples_body(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("samples", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+        if s.ex.unmade { controls.text_block(mut v, "none", w.t("export.upsell.previewsCouldNotGeneratedMachine"), c.muted, 12.0, 16.0, looks.REGULAR) }
+        else if s.ex.samples.len() < 3 { v.row("wait", ui.Box { w: .Fill, h: looks.pt(176.0), align: .Center, justify: .Center }) { mut v => controls.spinner(mut v, "spin", w.t("viewer.loadingMessage"), 18.0, c.muted, d.calm) } }
+        else { v.row("all", ui.Box { w: .Fill, gap: 12.0 }) { mut v => for k in 0..3u64 { s.sample_card(mut v, d, k, (SAMPLES_W - 24.0) / 3.0) } } }
+        if s.ex.notice != "" { controls.text_block(mut v, "notice", s.ex.notice, c.danger, 12.0, 16.0, looks.REGULAR); v.describe_live_polite() }
+        v.col("end", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            controls.button(mut v, c, "upgrade", w.t("common.upgrade"), controls.Button { kind: .Primary, size: .Lg, wide: true }, .Save(.Upgrade))
+            controls.button(mut v, c, "later", w.t("export.upsell.maybeLater"), controls.Button { kind: .Ghost, size: .Sm, wide: true }, .Save(.Cancel))
+            controls.button(mut v, c, "more", w.t("premiumLink.seeEverythingPremium"), controls.Button { kind: .Ghost, size: .Sm, icon: looks.ICON_EXTERNAL_LINK }, .Save(.Everything))
+        }
+    }
+}
+fn State.sample_card(s: State, mut v: ui.View<Msg>, d: frame.Desk, k: u64, w_of: f32) {
+    let c = d.c
+    let w = d.words
+    let label = w.t(SAMPLES[k].1)
+    let card = v.style(ui.Style { border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, pad: insets(9.0, 9.0, 9.0, 9.0) })
+    v.col(SAMPLES[k].0, ui.Box { w: looks.pt(w_of), gap: 8.0, style: card }) { mut v =>
+        let (wide, high): (f32, f32) = (w_of - 18.0, 176.0)
+        let ground = v.style(ui.Style { bg: looks.paint(if k == 2 { c.hover } else { 0xffffffu32 }), radius: looks.CORNER_MENU_ITEM, clip_children: true })
+        if k == 2 {
+            v.col("look", ui.Box { w: looks.pt(wide), h: looks.pt(high), gap: 8.0, align: .Center, justify: .Center, style: ground }) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_FILE_CODE_2, 28.0, c.muted)
+                controls.text_line(mut v, "text", w.t("export.upsell.selfContainedHtml"), c.muted, 12.0, 16.0, looks.REGULAR)
+            }
+        } else {
+            // Its top, as wide as the card.
+            v.col("look", ui.Box { w: looks.pt(wide), h: looks.pt(high), style: ground }) { mut v =>
+                if d.pictures.lookup(sample_key(k)) is .Some(p) { if p.w > 0.0 { v.image("picture", ui.Size { w: wide, h: p.h * wide / p.w }, p.image); v.describe_label(w.tv("export.upsell.sampleAlt", [("label", .Text(label.clone()))])) } }
+            }
+        }
+        controls.text_block(mut v, "label", label, c.ink, 12.0, 16.0, looks.REGULAR)
+        v.row("do", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            if d.passing != "" { v.col("open", ui.Box { w: .Fill }) { mut v => controls.button(mut v, c, "it", w.t("common.open"), controls.Button { kind: .Secondary, size: .Sm, wide: true }, .Save(.Look { at: k })) } }
+            v.col("save", ui.Box { w: .Fill }) { mut v => controls.button(mut v, c, "it", w.t("common.save"), controls.Button { kind: .Secondary, size: .Sm, wide: true }, .Save(.Sample { at: k })) }
+        }
+    }
+}

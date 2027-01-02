@@ -1,0 +1,82 @@
+/// What was searched before, and which filters are used most (today's `settingsStore.js`).
+namespace find
+
+/// Newest first, one spelling of a search, no longer than the setting says.
+fn remember(query: str, mut d: frame.Desk) {
+    let text = std.text.trim(query).clone()
+    if text == "" { return }
+    let limit = d.number("searchHistoryLimit", 20.0).to_u64()
+    let items: Vec<str> = [text.clone()]
+    for old in strings_of(d.pref("searchHistory")) { if items.len() < limit && low(std.text.trim(old)) != low(text) { items.push(old.clone()) } }
+    // A program that only reads keeps it for itself, without a word.
+    if d.read_only { d.prefs.insert("mailvault-settings/searchHistory", jv(json_list(items))); return }
+    d.set(.Find, "searchHistory", jv(json_list(items)))
+}
+fn forget(query: str, mut d: frame.Desk) {
+    let items: Vec<str> = []
+    for old in strings_of(d.pref("searchHistory")) { if old != query { items.push(old.clone()) } }
+    d.set(.Find, "searchHistory", jv(json_list(items)))
+}
+
+/// A filter by how often it was used lately. `kind`: sender, folder, dateRange or hasAttachments.
+pub struct Used { pub kind: str, pub value: str, pub count: u64 }
+const MOST_USES: u64 = 1000
+/// Counts the filters of a search that was asked for.
+fn use_filters(f: Filters, mut d: frame.Desk) {
+    let used: Vec<(str, str)> = []
+    for name in split_senders(f.sender) { used.push(("sender", name.clone())) }
+    if f.folder != "" && f.folder != "all" { used.push(("folder", f.folder.clone())) }
+    if f.date_from != "" || f.date_to != "" { used.push(("dateRange", "${if f.date_from == "" { "any" } else { f.date_from }} to ${if f.date_to == "" { "any" } else { f.date_to }}")) }
+    if f.has_attachments { used.push(("hasAttachments", "true")) }
+    if used.is_empty() { return }
+    let rows: Vec<str> = []
+    for i in 0..used.len() {
+        let (kind, value) = used[used.len() - 1 - i]
+        rows.push("{\"type\":${std.json.encode(kind)},\"value\":${std.json.encode(value)},\"timestamp\":${d.now.at * 1000}}")
+    }
+    let old = d.pref("filterUsageHistory")
+    for i in 0..old.len() { if rows.len() < MOST_USES { rows.push((old.at(i) ?? .Null).encode()) } }
+    d.set(.Find, "filterUsageHistory", jv("[${join(rows, ",")}]"))
+}
+pub fn popular_days(d: frame.Desk) -> i64 { d.number("filterHistoryPeriodDays", 30.0).to_i64() }
+/// The most used ones of the last days, most used first.
+pub fn popular(d: frame.Desk) -> Vec<Used> {
+    let since = (d.now.at - popular_days(d) * 86400) * 1000
+    let all = d.pref("filterUsageHistory")
+    let out: Vec<Used> = []
+    for i in 0..all.len() {
+        let one = all.at(i) ?? .Null
+        if (at_key(one, "timestamp").as_f64() ?? 0.0).to_i64() < since { continue }
+        let (kind, value) = (str_of(at_key(one, "type")), str_of(at_key(one, "value")))
+        let found = false
+        for j in 0..out.len() { if out[j].kind == kind && out[j].value == value { out[j].count += 1; found = true } }
+        if !found { out.push(Used { kind, value, count: 1 }) }
+    }
+    // Most first; what was counted first stays first among equals.
+    for i in 1..out.len() {
+        let j = i
+        while j > 0 && out[j].count > out[j - 1].count { out.swap(j, j - 1); j -= 1 }
+    }
+    let most = d.number("topFiltersLimit", 20.0).to_u64()
+    while out.len() > most { let _ = out.pop() catch { _ => { break } } }
+    out
+}
+fn State.use_popular(mut s: State, i: u64, mut d: frame.Desk) {
+    let all = popular(d)
+    if i >= all.len() { return }
+    let value = all[i].value.clone()
+    match all[i].kind {
+        "sender" => s.filters.sender = value
+        "folder" => s.filters.folder = value
+        "hasAttachments" => s.filters.has_attachments = true
+        _ => {
+            let ends = std.text.split(value, " to ")
+            if ends.len() == 2 {
+                s.filters.date_from = if ends[0] == "any" { "" } else { ends[0].clone() }
+                s.filters.date_to = if ends[1] == "any" { "" } else { ends[1].clone() }
+            }
+        }
+    }
+    s.panel = .None
+    s.run_all(mut d)
+}

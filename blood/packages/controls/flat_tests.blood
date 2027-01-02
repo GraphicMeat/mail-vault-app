@@ -1,0 +1,6 @@
+namespace controls
+
+test "a line is one line, as in a browser" {
+    assert flat("\r\n  Your bill\n\t for May ") == "Your bill for May"
+    assert flat("plain  words ") == "plain  words " && flat("") == "" && flat("\n") == ""
+}

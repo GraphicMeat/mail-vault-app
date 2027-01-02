@@ -1,0 +1,194 @@
+/// What the daemon answers about contacts.
+namespace people
+
+/// A new generation of answers: `what` is the part of the tag after `contacts.`.
+pub fn Contacts.answer(mut s: Contacts, mut d: frame.Desk, what: str, move result: Result<str, client.CallError>, high: f32) {
+    let (kind, rest) = split_tag(what)
+    // A write that may or may not have reached the daemon is never sent again; what is there is read instead.
+    let writes = ["toggle", "updated", "created", "deleted", "merged", "saved", "savedfav", "accepted", "dismissed", "undone", "imported"]
+    if has(writes, kind) && result is .Err(e) {
+        s.error = err_text(d, e)
+        s.refresh(mut d)
+        s.load_review(mut d)
+        return
+    }
+    match kind {
+        "list" | "more" => {
+            if rest != "${s.list_seq}" { return }
+            if kind == "more" { s.loading_more = false }
+            match read<Page>(d, result) {
+                .Ok(p) => {
+                    s.total = p.total
+                    s.ready = p.ready ?? true
+                    if kind == "list" { s.items = p.items.clone() } else { for r in p.items { s.items.push(r.clone()) } }
+                    s.visible_stats(mut d, high)
+                }
+                .Err(e) => s.error = e
+            }
+        }
+        "senders" | "moresenders" => {
+            if rest != "${s.sender_seq}" { return }
+            s.loading_senders = false
+            match read<SenderPage>(d, result) {
+                .Ok(p) => {
+                    s.sender_total = p.total
+                    if kind == "senders" { s.senders = p.items.clone() } else { for r in p.items { s.senders.push(r.clone()) } }
+                }
+                .Err(e) => s.error = e
+            }
+        }
+        "mail" | "moremail" => {
+            if rest != "${s.mail_seq}" { return }
+            s.loading_mail = false
+            match read<MailPage>(d, result) {
+                .Ok(p) => {
+                    if kind == "mail" { s.mail = p.items.clone() } else { for r in p.items { s.mail.push(r.clone()) } }
+                    s.next = if p.next is .Null { .None } else { .Some(p.next.encode()) }
+                }
+                .Err(e) => s.error = e
+            }
+        }
+        "card" => {
+            if rest != s.selected { return }
+            match result {
+                .Ok(text) => {
+                    try {
+                        let c = std.json.decode<Card>(text)?
+                        s.form = form_of(c)
+                        s.card = .Some(c.clone())
+                        s.load_mail(mut d)
+                        s.load_stats(mut d, [rest.clone()], [])
+                        s.name_twins(mut d)
+                    } catch { _ => s.selected = "" }
+                }
+                // Deleted or undone while chosen: nothing to show, not an error.
+                .Err(.Refused { message, code }) => if message.contains("E_NOT_FOUND") { s.selected = "" } else { s.error = d.words.t(message) }
+                .Err(e) => s.error = err_text(d, e)
+            }
+        }
+        "name" => if result is .Ok(text) {
+            try {
+                let c = std.json.decode<Card>(text)?
+                let m = std.mem.replace(mut s.merge, .None)
+                if move m is .Some(x) { x.names.insert(c.id.clone(), name_of(c)); s.merge = .Some(move x) }
+            } catch { _ => {} }
+        }
+        "twin" => if result is .Ok(text) { try { let c = std.json.decode<Card>(text)?; s.twins.insert(c.id.clone(), name_of(c)) } catch { _ => {} } }
+        "stats" => if result is .Ok(text) {
+            try {
+                let got = std.json.decode<std.Map<str, Stats>>(text)?
+                got.for_each { k, v => s.stats.insert(k.clone(), v.clone()) }
+            } catch { _ => {} }
+        }
+        "preview" => {
+            let m = std.mem.replace(mut s.merge, .None)
+            if move m is .Some(x) {
+                if rest == x.keep { try { if result is .Ok(text) { x.preview = .Some(std.json.decode<Card>(text)?) } } catch { _ => {} } }
+                s.merge = .Some(move x)
+            }
+        }
+        "found" => {
+            let m = std.mem.replace(mut s.merge, .None)
+            if move m is .Some(x) { try { if result is .Ok(text) { x.found = std.json.decode<Page>(text)?.items.clone() } } catch { _ => {} }; s.merge = .Some(move x) }
+        }
+        "review" => match read<Vec<Reviewed>>(d, result) { .Ok(r) => s.review = r.clone(), .Err(e) => s.error = e }
+        "journal" => match read<Vec<Journal>>(d, result) { .Ok(r) => s.journal = r.clone(), .Err(e) => s.error = e }
+        "proposals" => if result is .Ok(text) { try { s.proposals = std.json.decode<Vec<Proposal>>(text)? } catch { _ => {} }; s.name_twins(mut d) }
+        "owners" => if result is .Ok(text) {
+            let got = std.json.Value.parse(text) ?? .Null
+            s.owners = std.Map.new()
+            if got is .Object { keys, .. } {
+                for i in 0..keys.len() {
+                    let key = keys.get(i)
+                    let v = got.get(key) ?? .Null
+                    let favorite = (v.get("favorite") ?? .Null).as_bool() ?? false
+                    s.owners.insert(key.clone(), (text_of(v, "personId"), favorite))
+                }
+            }
+            if s.selected == "" && s.sender is .None { s.open_party(mut d, 0) }
+        }
+        "letter" => if result is .Ok(text) {
+            s.participants = parties(std.json.Value.parse(text) ?? .Null, own_addresses(d))
+            if s.participants.len() > 0 { s.scope = .Email; s.load_owners(mut d) }
+        }
+        "toggle" | "updated" => {
+            try {
+                if result is .Ok(text) {
+                    let c = std.json.decode<Card>(text)?
+                    if c.id == s.selected {
+                        // A star must not throw away what is typed and not saved.
+                        if kind == "updated" { s.form = form_of(c) }
+                        s.card = .Some(c.clone())
+                    }
+                }
+            } catch { _ => {} }
+            s.after_write(mut d)
+        }
+        "created" | "merged" => {
+            try {
+                if result is .Ok(text) {
+                    let c = std.json.decode<Card>(text)?
+                    s.after_write(mut d)
+                    s.selected = ""
+                    s.select(mut d, c.id)
+                }
+            } catch { _ => {} }
+            s.call(mut d, "proposals", client.Method.PEOPLE_PROPOSALS, "{}")
+        }
+        "deleted" => {
+            s.select(mut d, "")
+            s.after_write(mut d)
+            s.call(mut d, "proposals", client.Method.PEOPLE_PROPOSALS, "{}")
+        }
+        "saved" | "savedfav" => match read<Ids>(d, result) {
+            .Ok(r) => {
+                let id = if r.ids is .Some(list) && list.len() > 0 { list[0].clone() } else { "" }
+                if id == "" { return }
+                s.select(mut d, id)
+                if kind == "savedfav" { s.call(mut d, "toggle.$id", client.Method.PEOPLE_UPDATE, obj([("id", j(id)), ("patch", "{\"vip\":true}")])) } else { s.after_write(mut d) }
+            }
+            .Err(e) => s.error = e
+        }
+        "accepted" => { s.load_review(mut d); s.after_write(mut d) }
+        "dismissed" => s.load_review(mut d)
+        "undone" => {
+            s.refresh(mut d)
+            s.call(mut d, "journal", client.Method.PEOPLE_JOURNAL, "{\"limit\":30}")
+            s.call(mut d, "proposals", client.Method.PEOPLE_PROPOSALS, "{}")
+        }
+        "imported" => {
+            if result is .Ok(text) {
+                let v = std.json.Value.parse(text) ?? .Null
+                s.imported = d.words.tv("contacts.import.done", [("created", .Count(count_of(v, "created"))), ("linked", .Count(count_of(v, "linked"))), ("skipped", .Count(count_of(v, "skipped")))])
+            }
+            s.after_write(mut d)
+            s.call(mut d, "proposals", client.Method.PEOPLE_PROPOSALS, "{}")
+        }
+        "exported" => { s.exporting = false; if result is .Err(_) { s.error = d.words.t("contacts.exportFailed") } }
+        _ => {}
+    }
+}
+/// Sender, recipients, then the people copied in: each address once, in its first part, and none of the user's own.
+pub fn parties(letter: std.json.Value, own: [str]) -> Vec<Party> {
+    let out: Vec<Party> = []
+    let seen: Vec<str> = []
+    party(mut out, mut seen, own, letter.get("from") ?? .Null, "from")
+    for role in ["to", "cc"] {
+        let list = letter.get(role) ?? .Null
+        for i in 0..list.len() { party(mut out, mut seen, own, list.at(i) ?? .Null, role) }
+    }
+    out
+}
+fn party(mut out: Vec<Party>, mut seen: Vec<str>, own: [str], p: std.json.Value, role: str) {
+    let address = std.text.trim(text_of(p, "address")).clone()
+    let key = lower(address)
+    if address == "" || seen.contains(key) || has(own, key) { return }
+    seen.push(key)
+    out.push(Party { address: address.clone(), name: text_of(p, "name"), role: role.clone() })
+}
+/// `mail.3` is ("mail", "3").
+pub fn split_tag(what: str) -> (str, str) {
+    for i in 0..what.len() { if what.byte(i) == '.' { return (what[0..i].clone(), what[i + 1..what.len()].clone()) } }
+    (what.clone(), "")
+}
+fn count_of(v: std.json.Value, k: str) -> i64 { (v.get(k) ?? .Null).as_u64().map_or(0, { move x => x.to_i64() }) }

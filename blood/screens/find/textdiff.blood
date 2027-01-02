@@ -1,0 +1,65 @@
+/// What a phrase was and what it became, word by word (today's `textDiff.js`).
+namespace find
+
+@derive(Copy, Eq, Show)
+pub enum Was { Same, Gone, New }
+pub struct Piece { pub was: Was, pub text: str }
+
+/// A word stays whole; every run of spaces and every mark is one of its own.
+fn tokens(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let (from, kind): (u64, u8) = (0, 0)
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let now: u8 = if b == ' ' || b == '\t' || b == '\n' { 2 } else if b >= 128 || b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' { 1 } else { 3 }
+        if i > from && (now != kind || now == 3) { out.push(text[from..i].clone()); from = i }
+        kind = now
+    }
+    if from < text.len() { out.push(text[from..].clone()) }
+    out
+}
+fn add_piece(mut to: Vec<Piece>, was: Was, text: str) {
+    if text == "" { return }
+    if !to.is_empty() && to[to.len() - 1].was == was { to[to.len() - 1].text.push(text) } else { to.push(Piece { was, text: text.clone() }) }
+}
+pub fn diff_text(before: str, after: str) -> Vec<Piece> {
+    let (a, b) = (tokens(before), tokens(after))
+    let (n, m) = (a.len(), b.len())
+    // The longest run both have, from each place on.
+    let run: Vec<u32> = [0u32 for _ in 0..(n + 1) * (m + 1)]
+    for back in 0..n { let i = n - 1 - back; for side in 0..m { let j = m - 1 - side
+        run[i * (m + 1) + j] = if a[i] == b[j] { run[(i + 1) * (m + 1) + j + 1] + 1 } else { std.num.max(run[(i + 1) * (m + 1) + j], run[i * (m + 1) + j + 1]) }
+    } }
+    let out: Vec<Piece> = []
+    let (i, j): (u64, u64) = (0, 0)
+    while i < n || j < m {
+        if i < n && j < m && a[i] == b[j] { add_piece(mut out, .Same, a[i]); i += 1; j += 1; continue }
+        // A change is read with what went first.
+        let (gone, new) = ("", "")
+        while (i < n || j < m) && !(i < n && j < m && a[i] == b[j]) {
+            if j < m && (i == n || run[i * (m + 1) + j + 1] >= run[(i + 1) * (m + 1) + j]) { new.push(b[j]); j += 1 } else { gone.push(a[i]); i += 1 }
+        }
+        add_piece(mut out, .Gone, gone)
+        add_piece(mut out, .New, new)
+    }
+    out
+}
+/// Shortens what stayed the same to about 30 letters beside each change, cut between words.
+pub fn clip_diff(of: Vec<Piece>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for i in 0..of.len() {
+        let (first, last) = (i == 0, i + 1 == of.len())
+        let t = of[i].text.clone()
+        let long: u64 = if first || last { 30 } else { 60 }
+        if !(of[i].was is .Same) || t.len() <= long || first && last { out.push(Piece { was: of[i].was, text: t }); continue }
+        out.push(Piece { was: .Same, text: if first { "…${ending(t)}" } else if last { "${beginning(t)}…" } else { "${beginning(t)}…${ending(t)}" } })
+    }
+    out
+}
+fn ending(t: str) -> str {
+    let (out, all) = ("", tokens(t))
+    let at = all.len()
+    while at > 0 && out.len() + all[at - 1].len() <= 30 { at -= 1; out = "${all[at]}$out" }
+    out
+}
+fn beginning(t: str) -> str { let out = ""; for w in tokens(t) { if out.len() + w.len() > 30 { break }; out.push(w) }; out }

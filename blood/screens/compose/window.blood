@@ -1,0 +1,269 @@
+/// One compose window: what the person wrote and what it came from. No orders and no drawing; `compose.blood` has those.
+/// Ported from ComposeModal.jsx (its state, `hasUserContent`, `getTitle`), replyQuote.js and localDrafts.js.
+namespace compose
+
+@derive(Copy, Eq, Show)
+pub enum Mode { New, Reply, ReplyAll, Forward }
+pub fn Mode.name(m: Mode) -> str { match m { .New => "new", .Reply => "reply", .ReplyAll => "replyAll", .Forward => "forward" } }
+
+/// How far the mail is that the window is about.
+@derive(Copy, Eq, Show)
+pub enum Ready {
+    /// The mail that is answered, or the draft, is read from the vault; then from the server.
+    Vault, Server
+    /// The daemon works out recipients, subject and quote.
+    Context
+    Failed
+    Yes
+}
+
+/// The lines that hold people.
+@derive(Copy, Eq, Show)
+pub enum Line { To, Cc, Bcc }
+pub const LINES: [Line; 3] = [.To, .Cc, .Bcc]
+pub fn Line.name(l: Line) -> str { match l { .To => "to", .Cc => "cc", .Bcc => "bcc" } }
+
+/// A scheduled mail that is edited, as its row was when it was opened.
+@derive(Eq)
+pub struct Edited { pub id: str, pub account: str, pub local: str, pub tz: str }
+
+fn Edited.note(e: Edited) -> str { "{\"id\":${std.json.encode(e.id)}${field("account", e.account)}${field("local", e.local)}${field("tz", e.tz)}}" }
+/// A window of the last run goes on editing its scheduled mail, or both would go out.
+fn Window.take_edited(mut w: Window, v: std.json.Value) {
+    if text_at(v, "id") == "" { return }
+    let e = Edited { id: text_at(v, "id"), account: text_at(v, "account"), local: text_at(v, "local"), tz: text_at(v, "tz") }
+    if e.local != "" { w.plan = .At; w.local = e.local.clone(); w.tz = e.tz.clone(); w.tz_picked = true }
+    w.edited = .Some(move e)
+}
+
+/// What closing compares with.
+@derive(Eq)
+pub struct Start { pub to: str = "", pub subject: str = "", pub html: str = "" }
+
+/// What the daemon says of certificates for this sender and these recipients.
+@derive(Eq)
+pub struct Offer { pub can_sign: bool = false, pub can_encrypt: bool = false, pub missing: Vec<str> = [] }
+
+/// What `compose.send` and `scheduled.create` get was asked for: the page's newest words, the check, a forward's files.
+@derive(Copy, Eq, Show)
+pub enum Going { No, Words, Checked, Files }
+
+/// What waits until all files are read.
+@derive(Copy, Eq, Show)
+pub enum Then { Nothing, Send, Keep }
+
+pub struct Window {
+    pub no: u64
+    pub mode: Mode = .New
+    pub ready: Ready = .Yes
+    /// In the corner.
+    pub small: bool = false
+    pub account: str = ""
+    /// "" is the account's usual address.
+    pub from: str = ""
+    pub to: str = "", pub cc: str = "", pub bcc: str = "", pub subject: str = ""
+    /// Fields a person touched: a late answer leaves them alone.
+    pub typed: Vec<str> = []
+    /// The body as the page last gave it, without the original.
+    pub html: str = ""
+    pub quoted: str = ""
+    /// The original as it is shown: for an answer to a selection, more than is quoted.
+    pub beside: str = ""
+    pub forward: bool = false
+    pub answers: str = "", pub references: str = ""
+    pub files: Vec<Part> = []
+    pub sign: bool = false, pub encrypt: bool = false
+    pub offer: Option<Offer> = .None
+    /// The newest question about certificates: older answers don't count.
+    pub certificates: u64 = 0
+    /// What the check allowed, while its files are fetched.
+    pub way: Option<Verdict> = .None
+    /// Days.
+    pub remind: u64 = 0
+    pub plan: Plan = .Now
+    pub local: str = "", pub tz: str = ""
+    /// The zone was chosen by hand: no suggestion replaces it.
+    pub tz_picked: bool = false
+    /// Words under the zone that say where it came from.
+    pub tz_note: str = ""
+    pub edited: Option<Edited> = .None
+    /// None: what was there before had words, so anything in the window counts.
+    pub start: Option<Start> = .Some(Start {})
+    /// The mail it answers: its place, and as the daemon gave it.
+    pub about: Option<frame.Key> = .None
+    pub mail: std.json.Value = .Null
+    /// Reopened from a saved draft.
+    pub reopened: bool = false
+    /// What the last run could not give to the daemon; it counts unless the daemon has something newer.
+    pub left: std.json.Value = .Null
+    pub shows: bool = true
+    /// The original's part of the width; 0 is 400 points.
+    pub split: f64 = 0.0
+    /// The original dark or light, where it was switched here.
+    pub dark: Option<bool> = .None
+    /// Its text is folded away; its details are shown.
+    pub folded: bool = false, pub told: bool = false
+    /// Ready words for the red line; `again`: it can be tried again, `add`: an address can be added.
+    pub error: str = ""
+    pub again: bool = false, pub add: bool = false
+    pub going: Going = .No
+    /// "Keep as draft" was pressed: the window goes once it is saved.
+    pub keeping: bool = false
+    /// The page of the editor is up; `behind`: it changed and its words are on their way here.
+    pub page: bool = false, pub behind: bool = false, pub more: bool = false
+    /// It was moved into the main window; `crosses`: it goes to the other window once its words are here.
+    pub inside: bool = false, pub crosses: bool = false
+    /// Bold and so on at the caret, as the page says.
+    pub state: std.json.Value = .Null
+    /// The words of a template or of the AI that wait for the page.
+    pub insert: str = ""
+    /// Its draft is no more.
+    pub gone: bool = false
+    /// Files that are still being read, and what waits for them: nothing leaves or is kept without a file it was given.
+    pub reading: u64 = 0, pub then: Then = .Nothing
+    /// It waits for the name of the folder for sent mail.
+    pub asks_sent: bool = false
+    /// It waits to hear how the scheduled mail stands that it replaces.
+    pub asks_row: bool = false
+    /// How often the process of its page died since something was typed in it.
+    pub deaths: u64 = 0
+    /// Its entry in the outbox, while it is there.
+    pub sent: u64 = 0
+}
+
+pub fn Window.line(w: Window, l: Line) -> str { match l { .To => w.to.clone(), .Cc => w.cc.clone(), .Bcc => w.bcc.clone() } }
+pub fn Window.write(mut w: Window, l: Line, text: str) {
+    match l { .To => w.to = text.clone(), .Cc => w.cc = text.clone(), .Bcc => w.bcc = text.clone() }
+    w.touch(l.name())
+    w.error = ""
+}
+pub fn Window.touch(mut w: Window, field: str) { if !w.typed.contains(field) { w.typed.push(field.clone()) } }
+
+/// The daemon worked out an answer or a forward. What a person typed meanwhile stays, and the start to compare with moves along.
+pub fn Window.take_context(mut w: Window, v: std.json.Value) {
+    w.quoted = text_at(v, "quotedHtml")
+    // Beside it stands the mail itself; under an answer goes what the daemon made of it.
+    w.beside = text_at(v, "contextHtml")
+    let own = text_at(w.mail, "html")
+    if w.beside != "" && own != "" { w.beside = with_pictures(own, at(w.mail, "attachments")) }
+    w.answers = text_at(v, "inReplyTo")
+    w.references = text_at(v, "references")
+    let start = w.start.clone()
+    if !w.typed.contains("to") { w.to = text_at(v, "to"); if start is .Some(s) { start = .Some(Start { to: w.to.clone(), ..s.clone() }) } }
+    if !w.typed.contains("cc") { w.cc = text_at(v, "cc") }
+    if !w.typed.contains("subject") { w.subject = text_at(v, "subject"); if start is .Some(s) { start = .Some(Start { subject: w.subject.clone(), ..s.clone() }) } }
+    w.start = move start
+    w.ready = .Yes
+    if w.again { w.error = ""; w.again = false }
+}
+
+/// True when closing it would lose something.
+pub fn Window.has_words(w: Window) -> bool {
+    let own = false
+    for p in w.files { if !p.original { own = true } }
+    if w.start is .Some(s) {
+        return own || w.to != s.to || w.subject != s.subject || trim(to_text(w.html)) != trim(to_text(s.html)) || pictures(w.html) != pictures(s.html)
+    }
+    w.files.len() > 0 || trim(w.to) != "" || trim(w.subject) != "" || trim(to_text(w.html)) != "" || pictures(w.html) > 0
+}
+
+/// Everything a draft keeps. `sender` is the name it goes out under.
+pub fn Window.words(w: Window, o: Own) -> Words {
+    let body = to_text(w.html)
+    Words {
+        account: w.account.clone(), from: w.sends_as(o), sender: o.sender_name(w.sends_as(o)), to: w.to.clone(), cc: w.cc.clone(), bcc: w.bcc.clone(), subject: w.subject.clone()
+        html: joined(w.html, w.quoted, w.forward), text: joined_text(body, if w.quoted == "" { "" } else { to_text(w.quoted) }), snippet: body
+        answers: w.answers.clone(), references: w.references.clone(), sign: w.sign, encrypt: w.encrypt, files: w.files.clone()
+    }
+}
+pub fn Window.sends_as(w: Window, o: Own) -> str { if w.from != "" { w.from.clone() } else { o.from() } }
+
+/// What goes over the wire: pictures in the body as parts, and the spaces a mail program needs.
+pub fn Window.payload(w: Window, id: str) -> str {
+    let (html, parts) = pictures_out(w.html, id)
+    let files = ""
+    for p in w.files { files.push(one_file(p, files == "")) }
+    for p in parts { files.push(one_file(p, files == "")) }
+    let text = joined_text(to_text(w.html), if w.quoted == "" { "" } else { to_text(w.quoted) })
+    let smime = if w.sign || w.encrypt { ",\"smime\":{\"sign\":${w.sign},\"encrypt\":${w.encrypt}}" } else { "" }
+    "{\"to\":${std.json.encode(w.to)}${field_if("cc", w.cc)}${field_if("bcc", w.bcc)}${field("subject", w.subject)}${field("text", text)}${field("html", joined(spaced(html), w.quoted, w.forward))}${field_if("inReplyTo", w.answers)}${field_if("references", w.references)}${if files == "" { "" } else { ",\"attachments\":[$files]" }}$smime}"
+}
+fn one_file(p: Part, first: bool) -> str {
+    "${if first { "" } else { "," }}{\"filename\":${std.json.encode(p.name)}${field("content", p.content)},\"encoding\":\"base64\"${field("contentType", p.kind)}${field_if("cid", p.cid)}}"
+}
+
+/// The key of the title.
+pub fn Window.title(w: Window) -> str {
+    match w.mode {
+        .Reply => "chat.bubble.reply"
+        .ReplyAll => "compose.replyAll"
+        .Forward => "settings.shortcuts.forward"
+        .New => if w.forward { "settings.shortcuts.forward" } else if w.answers != "" { "chat.bubble.reply" } else if w.reopened { "compose.draft" } else { "compose.newMessage" }
+    }
+}
+
+/// From another sender: the signature changes places, and an untouched body stays untouched.
+pub fn Window.sign_as(mut w: Window, before: str, now: str) {
+    if before == now { return }
+    let next = swapped(w.html, before, now, w.mode == .Forward)
+    if w.start is .Some(s) { if s.html == w.html { w.start = .Some(Start { html: next.clone(), ..s.clone() }) } }
+    w.html = next
+}
+
+/// A saved draft or a scheduled mail, out of its parsed message. `row` is the daemon's entry of it.
+pub fn Window.take_eml(mut w: Window, eml: std.json.Value, entry: std.json.Value) {
+    let (body, quoted, forward) = parted(text_at(eml, "html"))
+    w.html = if body != "" { body } else { std.text.replace(escape(std.text.replace(text_at(eml, "text"), "\r\n", "\n")), "\n", "<br>").clone() }
+    w.quoted = quoted.clone(); w.beside = quoted; w.forward = forward
+    w.shows = true
+    w.to = typed_people(eml, "to"); w.cc = typed_people(eml, "cc"); w.bcc = typed_people(eml, "bcc")
+    w.subject = text_at(eml, "subject")
+    w.answers = text_at(entry, "in_reply_to"); w.references = text_at(entry, "references")
+    w.sign = flag_at(entry, "smimeSend.sign"); w.encrypt = flag_at(entry, "smimeSend.encrypt")
+    w.files = parts_of(at(eml, "attachments"), w.quoted)
+}
+/// As it was typed, which the draft keeps; the parsed list knows no half an address.
+fn typed_people(eml: std.json.Value, field: str) -> str {
+    if at(eml, "draftRecipients.$field").as_str() is .Some(t) { return t.clone() }
+    let out = ""
+    let list = at(eml, field)
+    for i in 0..list.len() { let a = text_at(list.at(i) ?? .Null, "address"); if a != "" { if out != "" { out.push(", ") }; out.push(a) } }
+    out
+}
+fn parts_of(list: std.json.Value, quoted: str) -> Vec<Part> {
+    let out: Vec<Part> = []
+    for i in 0..list.len() {
+        let a = list.at(i) ?? .Null
+        out.push(Part { name: text_at(a, "filename"), kind: text_at(a, "contentType"), bytes: count_at(a, "size"), content: text_at(a, "content"), cid: shown_cid(quoted, text_at(a, "contentId")) })
+    }
+    out
+}
+/// The Content-ID, if the original shows this picture by it.
+fn shown_cid(html: str, id: str) -> str { let b = bare(id); if b != "" && std.text.contains(lower(html), "cid:${lower(b)}") { b } else { "" } }
+
+/// The files of a mail that is forwarded: named by their place in it, as the daemon has the bytes.
+pub fn forwarded(mail: std.json.Value, key: frame.Key) -> Vec<Part> {
+    let list = at(mail, "attachments")
+    let out: Vec<Part> = []
+    for i in 0..list.len() {
+        let a = list.at(i) ?? .Null
+        let nth = at(a, "_originalIndex").as_u64() ?? i
+        let content = text_at(a, "content")
+        out.push(Part {
+            name: text_at(a, "filename"), kind: text_at(a, "contentType"), bytes: count_at(a, "size"), cid: shown_cid(text_at(mail, "html"), text_at(a, "contentId")), original: true
+            source: if content != "" { "" } else { "{\"accountId\":${std.json.encode(key.account)}${field("mailbox", key.mailbox)},\"uid\":${key.uid},\"attachmentIndex\":$nth}" }, content
+        })
+    }
+    out
+}
+
+const HEADER: [str; 10] = ["from", "to", "cc", "replyTo", "subject", "date", "messageId", "message_id", "references", "_bodyLoading"]
+/// `compose.reply_context` for an answer or a forward.
+pub fn context_params(mode: Mode, account: str, from: str, mail: std.json.Value, selected: str, labels: (str, str, str), id: str, version: u64) -> str {
+    let header = ""
+    for k in HEADER { if (mail.get(k) ?? .Null) is .Null { continue }; if header != "" { header.push(",") }; header.push("\"$k\":${(mail.get(k) ?? .Null).encode()}") }
+    let (original, date, subject) = labels
+    let body = ""
+    for k in ["html", "text"] { if at(mail, k).as_str() is .Some(t) { body.push(field(k, t)) } }
+    "{\"kind\":\"message\"${field("mode", mode.name())}${field_if("accountId", account)}${field_if("pickedFrom", from)},\"original\":{\"header\":{$header}$body}${field_if("selectedQuoteHtml", selected)},\"threadContext\":[],\"presentation\":{\"originalLabel\":${std.json.encode(original)}${field("dateLabel", date)}${field("subjectCandidate", subject)}}${field("requestId", id)},\"expectedSettingsVersion\":$version}"
+}

@@ -1,0 +1,161 @@
+/// How the sidebar places things: a size set per density, and a few helpers that put text, icons and boxes where
+/// today's app has them.
+namespace sidebar
+
+pub const WIDE: f32 = 255.0
+
+/// The measures of one density, in points.
+pub struct Measures {
+    pub compact: bool
+    /// Account row: height, space after it, avatar side and left, name left.
+    pub account_h: f32, pub account_gap: f32, pub face: f32, pub name_x: f32
+    /// All Inboxes, view and shortcut rows.
+    pub row_h: f32, pub row_gap: f32
+    /// A folder row.
+    pub folder_h: f32
+    pub radius: f32
+    /// Between two parts.
+    pub gap: f32
+}
+
+/// Compact rows give way when the window is low, so that all of it stays in sight.
+pub fn measures(compact: bool, high: f32, mac: bool = std.os.macos()) -> Measures {
+    if compact {
+        let row = std.num.max(28.0, std.num.min((high - 290.0) / 21.0, 37.0))
+        Measures { compact, account_h: row, account_gap: 0.0, face: 22.0, name_x: 40.0, row_h: row, row_gap: 2.0, folder_h: row, radius: 8.0, gap: if high <= 800.0 { 8.0 } else { 12.0 } }
+    } else {
+        Measures { compact, account_h: if mac { 48.0 } else { 49.73 }, account_gap: 2.0, face: 26.0, name_x: 44.0, row_h: 40.0, row_gap: 2.0, folder_h: 40.0, radius: 8.0, gap: 16.0 }
+    }
+}
+
+pub fn pt(n: f32) -> ui.Sizing { looks.pt(n) }
+
+/// A place inside a stack: `x` and `y` are its top left corner.
+pub fn spot(x: f32, y: f32, w: f32, h: f32) -> ui.Box {
+    ui.Box { w: pt(x + w), h: pt(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }
+}
+
+/// One line of text, cut off with dots when longer than `w`.
+pub fn word<M>(mut v: ui.View<M>, key: str, text: str, x: f32, y: f32, w: f32, line: f32, size: f32, weight: u8, rgb: u32) {
+    v.col(key, spot(x, y, w, line)) { mut v => controls.text_line(mut v, "t", text, rgb, size, line, weight, pt(w)) }
+}
+
+/// Text that ends at `x` + `w`, for counts.
+pub fn ending<M>(mut v: ui.View<M>, key: str, text: str, x: f32, y: f32, w: f32, line: f32, size: f32, weight: u8, rgb: u32) {
+    let style = looks.ink(mut v, rgb, size, weight, .Right, controls.raised(size, line))
+    v.col(key, spot(x, y, w, line)) { mut v => v.text_box("t", text, pt(w), pt(line), style) }
+}
+
+pub fn glyph<M>(mut v: ui.View<M>, key: str, icon: str, x: f32, y: f32, size: f32, rgb: u32) {
+    v.col(key, spot(x, y, if looks.emoji_of(icon) == "" { size } else { size * 1.25 }, size)) { mut v => looks.icon(mut v, "i", icon, size, rgb) }
+}
+
+/// A plain box.
+pub fn block<M>(mut v: ui.View<M>, key: str, x: f32, y: f32, w: f32, h: f32, rgb: u32, radius: f32 = 0.0) {
+    let style = v.style(ui.Style { bg: looks.paint(rgb), radius })
+    v.col(key, spot(x, y, w, h)) { mut v => v.rect("b", ui.Box { w: pt(w), h: pt(h), style }) }
+}
+
+/// The ground of a row: tinted while chosen, lit while pointed at.
+pub fn ground<M>(mut v: ui.View<M>, c: looks.Colors, on: bool, radius: f32) -> ui.StyleId {
+    if on { v.style(ui.Style { radius, bg: looks.paint(c.tint), hover_bg: looks.paint(c.tint) }) }
+    else { v.style(ui.Style { radius, hover_bg: looks.paint(c.hover) }) }
+}
+
+/// The ground of a row that holds several buttons, so the row itself isn't pressed: `near` is the pointer anywhere in it.
+pub fn row_ground<M>(mut v: ui.View<M>, c: looks.Colors, on: bool, near: bool, radius: f32) -> ui.StyleId {
+    v.style(ui.Style { radius, bg: if near { looks.paint(c.hover) } else if on { looks.paint(c.tint) } else { .None } })
+}
+
+/// The same for an account whose mail the pointer is on in the list: lit, with an edge. An open one shows no change.
+pub fn pointed_ground<M>(mut v: ui.View<M>, c: looks.Colors, on: bool, near: bool, pointed: bool, radius: f32) -> ui.StyleId {
+    if on || !pointed { return row_ground(mut v, c, on, near, radius) }
+    v.style(ui.Style { radius, bg: looks.paint(c.hover), border_w: 1.0, border: looks.paint(c.accent) })
+}
+
+/// The tip with a name, for the button just drawn whose place is `id`.
+pub fn hint(mut v: ui.View<Msg>, d: frame.Desk, id: ui.Id, text: str) { layers.tip(mut v, d.over, id, text, |move a| -> Msg { .Layer(a) }) }
+
+/// The arrow that folds what is under a row, a step stronger than the row's own light.
+pub fn fold_tool(mut v: ui.View<Msg>, d: frame.Desk, key: str, shut: bool, name: str, x: f32, y: f32, rgb: u32, move msg: Msg) {
+    let c = d.c
+    let near = v.hover_within(v.scope_id().child(key))
+    v.col(key, spot(x, y, 24.0, 24.0)) { mut v =>
+        let style = v.style(ui.Style { radius: 6.0, hover_bg: looks.paint(looks.mix(c.hover, c.ink, 12)) })
+        v.row("hit", ui.Box { w: pt(24.0), h: pt(24.0), align: .Center, justify: .Center, style }) { mut v =>
+            v.describe_label(name)
+            v.describe(if shut { 0 } else { ui.EXPANDED }, "")
+            v.on_click(move msg)
+            looks.icon(mut v, "i", if shut { looks.ICON_CHEVRON_RIGHT } else { looks.ICON_CHEVRON_DOWN }, 14.0, if near { c.ink } else { rgb })
+        }
+        let id = v.scope_id().child("hit")
+        hint(mut v, d, id, name)
+    }
+}
+
+/// A button that is one icon in a square of `side` (or `high`er), its top left corner at `x`, `y`.
+pub fn tool(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, name: str, x: f32, y: f32, side: f32, size: f32, rgb: u32, move msg: Msg, on: bool = false, high: f32 = 0.0) {
+    let c = d.c
+    let high = if high > 0.0 { high } else { side }
+    v.col(key, spot(x, y, side, high)) { mut v =>
+        let style = ground(mut v, c, on, 8.0)
+        v.row("hit", ui.Box { w: pt(side), h: pt(high), align: .Center, justify: .Center, style }) { mut v =>
+            v.describe_label(name)
+            if on { v.describe(ui.SELECTED, "") }
+            v.on_click(move msg)
+            looks.icon(mut v, "i", icon, size, rgb)
+        }
+        let id = v.scope_id().child("hit")
+        hint(mut v, d, id, name)
+    }
+}
+
+/// A circle (or rounded square) with letters.
+pub fn disc<M>(mut v: ui.View<M>, key: str, text: str, x: f32, y: f32, side: f32, radius: f32, size: f32, weight: u8, ground: u32, rgb: u32) {
+    v.col(key, spot(x, y, side, side)) { mut v =>
+        let round = v.style(ui.Style { radius, bg: looks.paint(ground) })
+        let style = looks.ink(mut v, rgb, size, weight, .Center)
+        v.row("face", ui.Box { w: pt(side), h: pt(side), align: .Center, style: round }) { mut v =>
+            v.decorative()
+            v.text_box("t", text, .Fill, pt(size * 1.35), style)
+        }
+    }
+}
+
+/// A field that looks for something, `w` wide, with its glass. What is typed is as large as the ring around it, which only it can show.
+pub fn find_field(mut v: ui.View<Msg>, c: looks.Colors, key: str, hint: str, value: str, w: f32, h: f32, radius: f32, keys: Vec<(ui.KeyIn, Msg)>, send: |move str| -> Msg) {
+    let none = looks.paint(c.bg, 0.0)
+    v.row(key, ui.Box { w: pt(w), h: pt(h), align: .Center, justify: .Center, style: v.style(ui.Style { radius, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line) }) }) { mut v =>
+        let ink = looks.paint(if value.is_empty() { c.muted } else { c.ink })
+        let style = v.style(ui.Style {
+            color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink)
+            bg: none, hover_bg: none, pressed_bg: none, border_w: 2.0, border: none, hover_border: none, pressed_border: looks.paint(c.accent)
+            radius: radius + 4.0, pad: ui.Insets { left: 33.0, top: 0.0, right: 12.0, bottom: 0.0 }
+            font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 12.0 }
+        })
+        v.stack("in", ui.Box { w: pt(w + 8.0), h: pt(h + 8.0) }) { mut v =>
+            v.col("glass", spot(13.0, (h - 6.0) / 2.0, 14.0, 14.0)) { mut v => looks.icon(mut v, "i", looks.ICON_SEARCH, 14.0, c.muted); v.decorative() }
+            v.field("it", hint, value, ui.FieldSpec { w: pt(w + 8.0), h: pt(h + 8.0), style }, send)
+            // Only while it has the keyboard: Enter on a button beside it stays the button's.
+            for i in 0..keys.len() { v.on_key(keys[i].0, ui.Mods {}, keys[i].1.clone()) }
+            v.describe_label(hint)
+        }
+    }
+}
+
+/// The field of a folder's name, in its dialog. The form field of the controls keeps Enter to itself.
+pub fn name_field(mut v: ui.View<Msg>, c: looks.Colors, name: str, value: str, w: f32, enter: Msg, send: |move str| -> Msg) {
+    let none = looks.paint(c.surface, 0.0)
+    v.row("name", ui.Box { w: pt(w), h: pt(38.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line) }) }) { mut v =>
+        let ink = looks.paint(if value.is_empty() { c.muted } else { c.ink })
+        let style = v.style(ui.Style {
+            color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink)
+            bg: none, hover_bg: none, pressed_bg: none, border_w: 2.0, border: none, hover_border: none, pressed_border: looks.paint(c.accent)
+            radius: looks.CORNER + 4.0, pad: ui.Insets { left: 17.0, top: 0.0, right: 17.0, bottom: 0.0 }
+            font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 14.0 }
+        })
+        v.field("it", name, value, ui.FieldSpec { w: pt(w + 8.0), h: pt(46.0), style }, send)
+        v.on_key(.Enter, ui.Mods {}, enter.clone())
+        v.describe_label(name)
+    }
+}

@@ -1,0 +1,97 @@
+/// How far something is, and that something goes on.
+namespace controls
+
+/// A turning icon: eight spokes, once a second. Blood turns it by itself. `calm` with Reduce Motion.
+pub fn spinner<M>(mut v: ui.View<M>, key: str, name: str, size: f32, rgb: u32, calm: bool = false) {
+    spokes(mut v, key, size, rgb, calm)
+    v.describe_image(name)
+}
+
+// Only an arc turns by itself, so a spoke is an arc as thick as the spoke is long.
+fn spokes<M>(mut v: ui.View<M>, key: str, size: f32, rgb: u32, calm: bool) {
+    let unit = size / 24.0
+    let style = ui.canvas.StrokeStyle { width: 5.0 * unit, ink: ui.Color.from_rgb(rgb, 1.0), drift: motions.spin(calm) }
+    let half: f32 = 0.125
+    v.canvas(key, ui.Size { w: size, h: size }, |mut g, _t| {
+        for i in 0..8u64 {
+            let a = i.to_f32() * std.f32.PI / 4.0
+            g.arc(ui.canvas.Pt.new(size / 2.0, size / 2.0), 8.0 * unit, a - half, a + half, style)
+        }
+    })
+}
+
+/// A whole number of `spec`, set by dragging, arrows, Page Up and Down, Home and End, `w` wide.
+pub fn slider<M: std.Clone>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, value: f32, spec: ui.kit.SliderSpec, w: f32, send: |f32| -> M) {
+    let part = ui.kit.slider_ratio(value, spec)
+    v.stack(key, ui.Box { w: looks.pt(w), h: looks.pt(21.0) }) { mut v =>
+        let bar = v.style(ui.Style { pad: ui.Insets { top: 8.0, bottom: 8.0, left: 0.0, right: 0.0 } })
+        v.stack("bar", ui.Box { w: .Fill, h: .Fill, style: bar }) { mut v =>
+            v.decorative()
+            let (track, fill) = (v.style(ui.Style { radius: looks.CORNER_SMALL, bg: looks.paint(c.strong) }), v.style(ui.Style { radius: looks.CORNER_SMALL, bg: looks.paint(c.ring) }))
+            v.rect("track", ui.Box { w: .Fill, h: looks.pt(5.0), style: track })
+            if part > 0.0 { v.rect("fill", ui.Box { w: looks.pt(w * part), h: looks.pt(5.0), style: fill }) }
+        }
+        // At its ends the knob stands half over the track's end: it has its place in a box that reaches 8 points over both.
+        let place = v.style(ui.Style { pad: ui.Insets { left: w * part, top: 2.5, right: 0.0, bottom: 0.0 } })
+        v.row("way", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+            v.decorative()
+            v.col("reach", ui.Box { w: looks.pt(w + 16.0), h: .Fill, style: place }) { mut v =>
+                let knob = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.fill), border_w: 2.0, border: looks.paint(WHITE) })
+                v.rect("knob", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), style: knob })
+            }
+        }
+        let gate = v.style(gate_style())
+        v.stack("press", ui.Box { w: .Fill, h: .Fill, style: gate }) { mut v =>
+            v.row("way", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                v.decorative()
+                v.col("reach", ui.Box { w: looks.pt(w + 16.0), h: .Fill, style: place }) { mut v =>
+                    v.stack("knob", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0) }) { mut v => ring(mut v, Ring { rgb: c.accent, w: 16.0, h: 16.0, corner: 8.0 }) }
+                }
+            }
+        }
+        slides(mut v, name, value, spec, send)
+    }
+}
+priv fn slides<M: std.Clone>(mut v: ui.View<M>, name: str, value: f32, spec: ui.kit.SliderSpec, send: |f32| -> M) {
+    v.describe_label(name)
+    v.on_click(send(value))
+    v.describe_range(value, spec.min, spec.max, true, true)
+    v.describe(0, "${value.round().to_i64()}")
+    v.on_drag { ev =>
+        if ev.kind is .Cancel { return .None }
+        let next = ui.kit.slider_from_ratio(ev.ratio_x(), spec)
+        if next == value { .None } else { .Some(send(next)) }
+    }
+    for (k, by) in [(ui.KeyIn.Left, -1i64), (ui.KeyIn.Down, -1), (ui.KeyIn.Right, 1), (ui.KeyIn.Up, 1), (ui.KeyIn.PageDown, -10), (ui.KeyIn.PageUp, 10)] {
+        v.on_key(k, ui.Mods {}, send(ui.kit.slider_step_by(value, by, spec)))
+    }
+    v.on_key(.Home, ui.Mods {}, send(spec.min))
+    v.on_key(.End, ui.Mods {}, send(spec.max))
+}
+
+/// How much is done, `part` from 0 to 1, `w` wide.
+pub fn progress_bar<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, part: f32, w: f32, thick: bool = false) {
+    let h: f32 = if thick { 8.0 } else { 6.0 }
+    let (ground, fill) = (v.style(ui.Style { radius: h / 2.0, bg: looks.paint(c.line), clip_children: true }), v.style(ui.Style { radius: h / 2.0, bg: looks.paint(c.ring) }))
+    let far = v.spring("bar $key", part.max(0.0).min(1.0), motions.NOTE)
+    v.col(key, ui.Box { w: looks.pt(w), h: looks.pt(h), style: ground }) { mut v =>
+        if far > 0.0 { v.rect("fill", ui.Box { w: looks.pt(w * far), h: .Fill, style: fill }) }
+    }
+    v.describe_label(name)
+    v.describe_range(part, 0.0, 1.0)
+    v.describe(0, "${(part * 100.0).round().to_u64()}%")
+}
+
+/// The same in the space of an icon, `size` wide. While nobody knows how much there is, a quarter turns.
+pub fn progress_ring<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, part: Option<f32>, calm: bool = false, size: f32 = 16.0) {
+    let far = if part is .Some(p) { v.spring("ring $key", p.max(0.0).min(1.0), motions.NOTE) } else { 0.25 }
+    let track = ui.canvas.StrokeStyle { width: size / 8.0, ink: ui.Color.from_rgb(c.line, 1.0) }
+    let arc = ui.canvas.StrokeStyle { width: size / 8.0, ink: ui.Color.from_rgb(c.ring, 1.0), drift: if part is .None { motions.spin(calm) } else { .Still } }
+    let (middle, top, round) = (ui.canvas.Pt.new(size / 2.0, size / 2.0), -std.f32.PI / 2.0, 2.0 * std.f32.PI)
+    v.canvas(key, ui.Size { w: size, h: size }, |mut g, _t| {
+        g.arc(middle, size * 0.4375, 0.0, round, track)
+        if far > 0.0 { g.arc(middle, size * 0.4375, top, top + round * far, arc) }
+    })
+    v.describe_label(name)
+    if part is .Some(p) { v.describe_range(p, 0.0, 1.0); v.describe(0, "${(p * 100.0).round().to_u64()}%") }
+}

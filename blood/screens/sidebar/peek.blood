@@ -1,0 +1,91 @@
+/// The bubble beside an account the pointer rests on: what its mail moved today. Today's `TransferStatsHoverBubble`.
+/// The daemon tells today only; the seven bars, this week and this month need `get_transfer_stats` of today's shell.
+namespace sidebar
+
+const PEEK_MS: u64 = 400
+const PEEK_GONE_MS: u64 = 220
+/// Numbers this old, in seconds, are asked for again.
+const PEEK_KEPT: i64 = 30
+const PEEK_W: f32 = 256.0
+/// About how high it is, to keep it in the window.
+const PEEK_H: f32 = 104.0
+
+pub struct Peek {
+    /// The account the pointer is on, and the right end and top of its row.
+    over: str = ""
+    x: f32 = 0.0
+    y: f32 = 0.0
+    /// The account whose bubble shows, and where.
+    pub shown: str = ""
+    left: f32 = 0.0
+    top: f32 = 0.0
+    /// Only the timer that was set last counts.
+    turn: u64 = 0
+    /// What came in and out today by account, and when it was told.
+    moved: Map<str, (u64, u64, i64)> = Map.new()
+}
+
+pub fn State.near_account(mut s: State, mut d: frame.Desk, id: str, x: f32, y: f32) {
+    if s.peek.over == id { return }
+    s.peek.turn += 1
+    s.peek.over = id.clone()
+    s.peek.x = x
+    s.peek.y = y
+    if d.flag("transferHoverEnabled", true) { d.after(.Sidebar, "peek:show:${s.peek.turn}", PEEK_MS) }
+}
+/// The pointer left the row or the bubble. There is a moment to cross from one to the other.
+pub fn State.left_account(mut s: State, mut d: frame.Desk) {
+    s.peek.turn += 1
+    s.peek.over = ""
+    if s.peek.shown != "" { d.after(.Sidebar, "peek:hide:${s.peek.turn}", PEEK_GONE_MS) }
+}
+pub fn State.stay_peek(mut s: State) { s.peek.turn += 1; s.peek.over = "" }
+pub fn State.close_peek(mut s: State) { s.peek.turn += 1; s.peek.over = ""; s.peek.shown = "" }
+
+/// A timer of the bubble ended.
+pub fn State.peek_due(mut s: State, mut d: frame.Desk, tag: str) {
+    if tag == "peek:hide:${s.peek.turn}" { s.close_peek(); return }
+    if tag != "peek:show:${s.peek.turn}" || s.peek.over == "" { return }
+    let id = s.peek.over.clone()
+    s.peek.shown = id.clone()
+    s.peek.left = s.peek.x
+    s.peek.top = s.peek.y
+    if s.peek.today(d, id) is .Some(_) { return }
+    d.call(.Sidebar, "moved:$id", client.Method.POLICY_ACCOUNTS, "{\"accounts\":[{\"id\":${std.json.encode(id)},\"imapHost\":\"\"}]}")
+}
+pub fn State.take_moved(mut s: State, d: frame.Desk, id: str, reply: str) {
+    let today = (((std.json.Value.parse(reply) ?? .Null).get("accounts") ?? .Null).get(id) ?? .Null).get("transfer") ?? .Null
+    let of = today.get("today") ?? .Null
+    if of.is_object() { s.peek.moved.insert(id.clone(), (much(of, "down"), much(of, "up"), d.now.at)) }
+}
+priv fn much(of: std.json.Value, key: str) -> u64 { std.num.max(0.0, (of.get(key) ?? .Null).as_f64() ?? 0.0).to_u64() }
+/// Down and up, unless they are too old or not known.
+pub fn Peek.today(p: Peek, d: frame.Desk, id: str) -> Option<(u64, u64)> {
+    if p.moved.lookup(id) is .Some((down, up, at)) { if d.now.at - at < PEEK_KEPT { return .Some((down, up)) } }
+    .None
+}
+
+pub fn draw_peek(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let top = std.num.max(8.0, std.num.min(s.peek.top, d.size.h - PEEK_H))
+    let all = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: s.peek.left + 8.0, top, right: 0.0, bottom: 0.0 } })
+    v.col("peek", ui.Box { w: .Fill, h: .Fill, style: all }) { mut v =>
+        let card = v.style(ui.Style { radius: 8.0, bg: looks.paint(c.surface), hover_bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.strong), pad: ui.Insets { left: 12.0, top: 12.0, right: 12.0, bottom: 12.0 } })
+        v.col("card", ui.Box { w: pt(PEEK_W), h: .Hug, gap: 8.0, style: card }) { mut v =>
+            v.on_click(.Usage)
+            // The numbers stay on show while newer ones are on their way.
+            if s.peek.moved.lookup(s.peek.shown) is .Some((down, up, _)) {
+                v.stack("today", ui.Box { h: pt(18.0) }) { mut v =>
+                    let name = looks.ink(mut v, c.muted, 12.0, looks.REGULAR, .Left, controls.raised(12.0, 18.0))
+                    v.text_box("t", w.t("bulk.ops.today"), .Fill, pt(18.0), name)
+                    let much = looks.ink(mut v, c.ink, 12.0, looks.MEDIUM, .Right, controls.raised(12.0, 18.0))
+                    v.text_box("n", w.tv("sidebar.downUpBytes", [("down", .Text(w.bytes(down))), ("up", .Text(w.bytes(up)))]), .Fill, pt(18.0), much)
+                }
+                v.rect("line", ui.Box { h: pt(1.0), style: v.style(ui.Style { bg: looks.paint(c.line) }) })
+                line(mut v, "more", w.t("sidebar.clickToSeeMore"), c.accent, 12.0)
+            } else { line(mut v, "wait", w.t("sidebar.loading"), c.muted, 12.0) }
+        }
+        v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e => match e.kind { .Move => .Send(.Stay), .Leave => .Send(.Gone), _ => .Pass } }
+    }
+}

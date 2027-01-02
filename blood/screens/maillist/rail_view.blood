@@ -1,0 +1,119 @@
+/// The months beside the list: a press or a drag goes there. `email/DateScrubber.jsx`.
+namespace maillist
+
+/// What stands on the rail: a year or the dot of a month, at this part of its height.
+pub struct RailMark { pub at: f32, pub year: i64, pub far: bool }
+/// Each month gets room by its rows; what is too near to the mark before it is left out.
+pub fn rail_marks(months: [Month], high: f32) -> Vec<RailMark> {
+    let out: Vec<RailMark> = []
+    let all: u64 = 0
+    for m in months { all += m.rows }
+    if all == 0 || high <= 0.0 { return out }
+    let (sum, year): (u64, i64) = (0, -1)
+    let (dot, label): (f32, f32) = (-9.0, -9.0)
+    for m in months {
+        let at = sum.to_f32() / all.to_f32()
+        sum += m.rows
+        if m.month == OLDER { continue }
+        let own = floor_div(m.month, 12)
+        if own != year {
+            year = own
+            if at - label >= 20.0 / high { out.push(RailMark { at, year, far: m.first == FAR }); label = at; dot = at; continue }
+        }
+        if at - dot >= 5.0 / high { out.push(RailMark { at, year: 0, far: m.first == FAR }); dot = at }
+    }
+    out
+}
+/// The month this part of the rail stands for.
+pub fn rail_month(months: [Month], part: f32) -> Option<u64> {
+    let all: u64 = 0
+    for m in months { all += m.rows }
+    if all == 0 { return .None }
+    let sum: u64 = 0
+    for i in 0..months.len() {
+        sum += months[i].rows
+        if part < sum.to_f32() / all.to_f32() { return .Some(i) }
+    }
+    .Some(months.len() - 1)
+}
+/// The month on top, under the head that stays in sight.
+fn State.month_now(s: State) -> u64 {
+    let (top, now): (u64, u64) = (s.line_at(s.scroll + MONTH_H.to_f64()), 0)
+    for i in 0..s.months.len() { if s.months[i].first <= top { now = i } }
+    now
+}
+fn State.to_month(mut s: State, part: f32, over: bool, mut d: frame.Desk) {
+    let rail = s.rail(d)
+    let .Some(i) = rail_month(rail, part) else { return }
+    s.to_rail(rail, i, over, mut d)
+}
+/// By key: a month on or back, or to an end.
+fn State.by_month(mut s: State, by: i64, mut d: frame.Desk) {
+    if s.months.is_empty() { return }
+    let rail = s.rail(d)
+    let i = std.num.max(0i64, std.num.min(s.month_now().to_i64() + by, rail.len().to_i64() - 1)).to_u64()
+    s.to_rail(rail, i, true, mut d)
+}
+/// While the list moves the rail is clear and the month stands beside it; both go by themselves.
+fn State.glide(mut s: State, mut d: frame.Desk) {
+    if s.months.is_empty() { return }
+    s.gliding = true
+    d.after(.List, "glide", 1200)
+}
+
+/// Months that aren't read yet are at half their strength; a bar stands for what only the server has.
+fn draw_rail(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let clear = s.gliding || s.hover is .Some(_)
+    let (ink, accent, line) = if clear { (quiet_of(c), c.accent, c.line) } else { (looks.mix(c.list, quiet_of(c), 50), looks.mix(c.list, c.accent, 50), looks.mix(c.list, c.line, 50)) }
+    let high = s.high.to_f32() - MONTH_H - 12.0
+    let rail = s.rail(d)
+    let marks = rail_marks(rail, high)
+    let now = s.months[s.month_now()].month
+    let (way, dot) = (v.style(ui.Style { bg: looks.paint(line) }), v.style(ui.Style { corners: .Circle, bg: looks.paint(ink) }))
+    let far = v.style(ui.Style { corners: .Circle, bg: looks.paint(looks.mix(c.list, ink, 50)) })
+    let tail = v.style(ui.Style { corners: .Circle, bg: looks.paint(looks.mix(c.list, ink, 25)) })
+    let knob = v.style(ui.Style { corners: .Circle, bg: looks.paint(if clear { c.ring } else { looks.mix(c.list, c.ring, 50) }) })
+    v.col("side", ui.Box { w: looks.pt(RAIL), h: .Fill, pad: side(0.0, 0.0, MONTH_H) }) { mut v =>
+        v.stack("rail", WHOLE) { mut v =>
+            v.on_drag(|e| if e.kind is .Start | .Move | .End { .Some(.Rail { part: (e.ratio_y() * (high + 12.0) - 6.0) / high, over: e.kind is .End }) } else { .None })
+            for (key, by) in [(ui.KeyIn.Down, 1i64), (ui.KeyIn.PageDown, 1), (ui.KeyIn.Up, -1), (ui.KeyIn.PageUp, -1), (ui.KeyIn.Home, -1000), (ui.KeyIn.End, 1000)] { v.on_key(key, ui.Mods {}, .RailKey(by)) }
+            v.describe_label(d.words.t("list.timeline"))
+            put_at(mut v, "way", 35.0, 6.0) { mut v => v.rect("l", ui.Box { w: looks.pt(1.0), h: looks.pt(high), style: way }) }
+            for i in 0..marks.len() {
+                let m = marks[i]
+                let y = 6.0 + m.at * high
+                if m.year == 0 { put_at(mut v, "m$i", 34.0, y - 1.5) { mut v => v.rect("dot", ui.Box { w: looks.pt(3.0), h: looks.pt(3.0), style: if m.far { far } else { dot } }) }; continue }
+                let rgb = if floor_div(now, 12) == m.year { accent } else if m.far { looks.mix(c.list, ink, 50) } else { ink }
+                put_at(mut v, "m$i", 2.0, y - 5.5) { mut v => controls.text_line(mut v, "year", "${m.year}", rgb, 11.0, 11.0, looks.SEMIBOLD) }
+            }
+            let (sum, all): (u64, u64) = (0, 0)
+            for m in rail { all += m.rows; if m.month > now { sum += m.rows } }
+            if rail[rail.len() - 1].month == OLDER { let part = rail[rail.len() - 1].rows.to_f32() / all.to_f32(); put_at(mut v, "tail", 34.0, 6.0 + (1.0 - part) * high) { mut v => v.rect("t", ui.Box { w: looks.pt(3.0), h: looks.pt(part * high), style: tail }) } }
+            put_at(mut v, "knob", 31.0, sum.to_f32() / all.to_f32() * high + 1.5) { mut v => v.rect("k", ui.Box { w: looks.pt(9.0), h: looks.pt(9.0), style: knob }) }
+        }
+        v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e =>
+            match e.kind { .Move => .Send(.Hover { part: .Some((e.y - 6.0) / high) }), .Leave => .Send(.Hover { part: .None }), _ => .Pass }
+        }
+    }
+}
+/// The month beside the rail: the one on top while the list moves, the one under a mouse that only stands there.
+fn draw_pill(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let rail = s.rail(d)
+    let under: Option<(f32, i64)> = if s.hover is .Some(part) && !s.gliding { if rail_month(rail, part) is .Some(i) { .Some((part, rail[i].month)) } else { .None } } else { .None }
+    if !s.gliding && s.jump is .None && under is .None { return }
+    let all = s.tops[s.tops.len() - 1]
+    let y = (s.scroll / all * s.high + s.high * s.high / all / 2.0).to_f32() - 13.0
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER_SMALL })
+    let month = s.jump ?? s.months[s.month_now()].month
+    if under is .Some((part, at)) { y = MONTH_H + 6.0 + part * (s.high.to_f32() - MONTH_H - 12.0) - 13.0; month = at }
+    let text = if month == OLDER { d.words.t("list.older") } else { d.words.month_year(floor_div(month, 12), (floor_mod(month, 12) + 1).to_u64()) }
+    put_at(mut v, "pill", 52.0, y.max(4.0).min(s.high.to_f32() - 30.0)) { mut v =>
+        v.row("p", ui.Box { w: .Hug, h: looks.pt(26.0), align: .Center, pad: side(9.0, 9.0), style }) { mut v =>
+            controls.text_line(mut v, "t", text, c.ink, 12.0, 16.0, looks.MEDIUM)
+            v.decorative()
+        }
+    }
+}
+fn put_at(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) { v.col(key, ui.Box { w: .Hug, h: .Hug, pad: side(x, 0.0, y) }) { mut v => body(mut v) } }

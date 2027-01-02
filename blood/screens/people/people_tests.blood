@@ -1,0 +1,34 @@
+/// What the tests of this package share.
+namespace people
+
+fn desk_for_test() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let here = if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }
+    let d = frame.desk(words.Words.load(here, .En)?)
+    d.size = ui.Size { w: 1440.0, h: 900.0 }
+    d.accounts = [frame.Account { id: "a1", email: "me@example.com", name: "Me" }]
+    d
+}
+/// The calls asked for since the last look, as `method params`, and forgets every order.
+fn calls(mut d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in d.orders { if o is .Call { method, params, .. } { out.push("${method.name()} $params") } }
+    d.orders = []
+    out
+}
+/// The tag of the newest call of `method`.
+fn tag_of(d: frame.Desk, method: client.Method) -> str {
+    let out = ""
+    for o in d.orders { if o is .Call { method: m, tag, .. } { if m == method { out = tag.clone() } } }
+    out
+}
+fn times(of: [str], method: str) -> u64 {
+    let n = 0u64
+    for x in of { if x.starts_with("$method ") { n += 1 } }
+    n
+}
+fn answered(mut s: State, mut d: frame.Desk, tag: str, text: str) { s.hear(.Answer { tag: tag.clone(), result: .Ok(text.clone()) }, mut d) }
+fn failed(mut s: State, mut d: frame.Desk, tag: str, move e: client.CallError) { s.hear(.Answer { tag: tag.clone(), result: .Err(move e) }, mut d) }
+/// The three ways a call can go without an answer.
+fn dropped(k: u64) -> client.CallError {
+    if k == 0 { .Unavailable { why: .NotRunning } } else if k == 1 { .Lost } else { .TimedOut { secs: 30 } }
+}

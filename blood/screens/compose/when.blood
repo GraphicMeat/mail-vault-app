@@ -1,0 +1,102 @@
+/// The calendar and the clock of Send later. Ported from ui/DateTimePicker.jsx.
+namespace compose
+
+/// The first of a month some months on: "2027-01".
+pub fn month_by(month: str, by: i64) -> str {
+    let y = std.num.parse_i64(month[0..4]) ?? 1970
+    let m = (std.num.parse_i64(month[5..7]) ?? 1) - 1 + by
+    "${y + m.div_floor(12)}-${two(m.rem_floor(12) + 1)}"
+}
+const MORNING: str = "08:00"
+
+fn State.pick_time(mut s: State, n: u64, mut d: frame.Desk) {
+    let w = s.windows[n]
+    let day = if w.local != "" { w.local.clone() } else { s.zones.of(w.tz).clock(now_ms(d)) }
+    s.month = if s.month == "" { day[0..7].clone() } else { "" }
+    if s.month != "" { d.orders.push(.Focus(day_id(day[0..10]))) }
+}
+fn day_id(day: str) -> ui.Id { ui.key("root").child("compose").child("calendar").child("place").child("panel").child("both").child("days").child("day $day") }
+fn State.pick_zone(mut s: State, n: u64, at: ui.Id, mut d: frame.Desk) { s.zones.want_all(mut d); let w = s.windows[n].clone(); s.zone_list(w, at, mut d) }
+fn State.zone_list(s: State, w: Window, anchor: ui.Id, mut d: frame.Desk) {
+    let at = if w.local == "" { now_ms(d) } else { s.zones.of(w.tz).moment(w.local) }
+    d.open("compose:zone:${w.no}", d.words.t("scheduled.picker.timezone"), .Node(anchor), .Combo { of: s.zones.choices(at), chosen: w.tz.clone(), none: d.words.t("common.noMatches"), foot: .None })
+}
+
+fn State.calendar(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: Window, l: Lay) {
+    let c = d.c
+    let zone = s.zones.of(w.tz)
+    let now = zone.clock(now_ms(d))
+    let today = now[0..10].clone()
+    let (day, time) = if w.local != "" { (w.local[0..10].clone(), w.local[11..16].clone()) } else { ("", "") }
+    let all = v.style(ui.Style { overlay: true, blocks_input: true })
+    let wide: f32 = 372.0
+    let x = (l.x + l.w - wide - 20.0).max(8.0)
+    let y = ((d.size.h - 330.0) / 2.0).max(8.0)
+    v.stack("calendar", ui.Box { w: .Fill, h: .Fill, style: all }) { mut v =>
+        v.rect("beside", ui.Box { w: .Fill, h: .Fill })
+        v.on_input_masked(ui.InputMask.of(.Down)) { move _e => .Send(.PickTime) }
+        v.key(.Escape, ui.Mods {}, .PickTime)
+        let place = padded(mut v, x, y, 0.0, 0.0)
+        v.col("place", ui.Box { w: .Fill, h: .Fill, style: place }) { mut v =>
+            panel_of(mut v, c, d.words.t("scheduled.picker.time"), wide) { mut v =>
+                let box = padded(mut v, 12.0, 12.0, 12.0, 12.0)
+                v.row("both", ui.Box { gap: 12.0, style: box }) { mut v =>
+                    v.col("days", ui.Box { w: looks.pt(248.0), gap: 4.0 }) { mut v => s.days(mut v, d, day, time, today) }
+                    v.col("times", ui.Box { w: .Fill, gap: 8.0 }) { mut v => times(mut v, d, if day != "" { day } else { today }, time, now) }
+                }
+            }
+        }
+    }
+}
+fn State.days(s: State, mut v: ui.View<Msg>, d: frame.Desk, day: str, time: str, today: str) {
+    let c = d.c
+    let first = utc_ms("${s.month}-01T00:00").div_floor(86_400_000)
+    let (y, m) = (std.num.parse_i64(s.month[0..4]) ?? 1970, std.num.parse_i64(s.month[5..7]) ?? 1)
+    let start = d.words.first_day().to_i64() % 7
+    let lead = ((first + 4).rem_floor(7) - start + 7) % 7
+    v.row("head", ui.Box { h: looks.pt(32.0), align: .Center }) { mut v =>
+        controls.icon_button(mut v, c, "back", looks.ICON_CHEVRON_LEFT, d.words.t("common.previousMonth"), .Sm, .Month { by: -1 })
+        v.row("month", ui.Box { w: .Fill, justify: .Center }) { mut v => controls.text_line(mut v, "name", d.words.month_year(y, m.to_u64()), c.ink, 14.0, 20.0, looks.MEDIUM) }
+        controls.icon_button(mut v, c, "on", looks.ICON_CHEVRON_RIGHT, d.words.t("common.nextMonth"), .Sm, .Month { by: 1 })
+    }
+    v.row("names", ui.Box {}) { mut v =>
+        // 1 January 2023 was a Sunday.
+        for i in 0..7i64 { v.row_at("one", i.to_u64(), ui.Box { w: .Fill, justify: .Center }) { mut v => v.decorative(); controls.text_line(mut v, "name", d.words.date(.WeekdayShort, words.When { at: (19_358 + (start + i) % 7) * 86_400, offset: 0 }), c.muted, 11.0, 16.0, looks.REGULAR) } }
+    }
+    let count = days_in(y, m)
+    for week in 0..((lead + count + 6) / 7) {
+        v.row_at("week", week.to_u64(), ui.Box {}) { mut v =>
+            for i in 0..7i64 {
+                let n = week * 7 + i - lead + 1
+                if n < 1 || n > count { v.spacer("gap $i", .Fill, looks.pt(32.0)); continue }
+                let date = "${s.month}-${two(n)}"
+                let on = date == day
+                let off = date < today
+                let name = d.words.date(.FullDate, words.When { at: (first + n - 1) * 86_400, offset: 0 })
+                tap(mut v, c, "day $date", name, Plate { bg: if on { .Some(c.fill) } else { .None }, hover: .Some(if on { c.fill } else { c.hover }), edge: if date == today && !on { .Some(c.ring) } else { .None }, corner: 6.0, w: .Fill, h: looks.pt(32.0), justify: .Center, off, fade: 30 }, .At { local: "${date}T${if time != "" { time } else { MORNING }}" }) { mut v => controls.text_line(mut v, "n", "$n", dim(c, if on { 0xffffff } else { c.ink }, off, 30), 14.0, 20.0, looks.REGULAR) }
+                if on { v.describe(ui.SELECTED, "") }
+            }
+        }
+    }
+}
+fn times(mut v: ui.View<Msg>, d: frame.Desk, day: str, time: str, now: str) {
+    let c = d.c
+    let set = if time != "" { time.clone() } else { MORNING }
+    let (h, m) = (std.num.parse_u64(set[0..2]) ?? 8, std.num.parse_u64(set[3..5]) ?? 0)
+    v.scroll("slots", ui.Box { h: looks.pt(232.0) }) { mut v =>
+        for i in 0..96i64 {
+            let t = "${two(i / 4)}:${two(i % 4 * 15)}"
+            let local = "${day}T$t"
+            let off = local <= now
+            let on = t == time
+            let words = d.words.time(words.When { at: i * 900, offset: 0 }, prefs(d))
+            v.col_at("one", i.to_u64(), ui.Box {}) { mut v => tap(mut v, c, "slot", words, Plate { bg: if on { .Some(c.fill) } else { .None }, hover: .Some(if on { c.fill } else { c.hover }), corner: 6.0, w: .Fill, h: looks.pt(28.0), justify: .Center, off, fade: 30 }, .At { local }) { mut v => controls.text_line(mut v, "text", words, dim(c, if on { 0xffffff } else { c.ink }, off, 30), 13.0, 19.5, looks.REGULAR) } }
+        }
+    }
+    v.row("exact", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+        controls.number_field(mut v, c, "hour", d.words.t("compose.later.hours"), h, 0, 23, |n| .At { local: "${day}T${two(n.to_i64())}:${two(m.to_i64())}" })
+    }
+    v.row("exact minute", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+        controls.number_field(mut v, c, "minute", d.words.t("compose.later.minutes"), m, 0, 59, |n| .At { local: "${day}T${two(h.to_i64())}:${two(n.to_i64())}" })
+    }
+}

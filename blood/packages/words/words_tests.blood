@@ -1,0 +1,193 @@
+namespace words
+
+// The oracle is today's `core.js`, run by gen/oracle.mjs: one hash per language over every key,
+// without a count and with 0, 1, 2, 5, 11, 21 and 1000000, plus the parts of marked sentences.
+priv const COUNTS: [i64; 7] = [0, 1, 2, 5, 11, 21, 1000000]
+
+priv fn root(rel: str) -> str { "packages/words/$rel" }
+
+priv fn text_of(rel: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(root(rel)) catch { _ => "" } }
+
+fn hex_hash(s: str) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for b in std.crypto.sha256(std.bytes.of_str(s)) {
+        let n = b.to_u64()
+        out.push(digits[n / 16..n / 16 + 1])
+        out.push(digits[n % 16..n % 16 + 1])
+    }
+    out
+}
+
+/// The `{{names}}` in a template, each once.
+priv fn names_in(template: str) -> Vec<str> {
+    let names: Vec<str> = []
+    let pieces = template.split("{{")
+    for i in 1..pieces.len() {
+        let end: u64 = 0
+        let bytes = std.bytes.of_str(pieces[i])
+        while end < bytes.len() && word_byte(bytes[end]) { end += 1 }
+        if end == 0 || end + 1 >= bytes.len() || bytes[end] != 125 || bytes[end + 1] != 125 { continue }
+        let name = pieces[i][0..end].clone()
+        if !(names.find_index { n => n == name } is .Some(_)) { names.push(name) }
+    }
+    names
+}
+
+priv fn said(w: Words, key: str, count: Option<i64>) -> str {
+    let vars: Vec<(str, Var)> = []
+    if count is .Some(n) { vars.push(("count", .Count(n))) }
+    for name in move names_in(w.lookup(key, count)) {
+        if name != "count" { vars.push((name.clone(), .Text("«$name»"))) }
+    }
+    if vars.is_empty() { w.t(key) } else { w.tv(key, vars.view_of()) }
+}
+
+priv fn base_key(key: str) -> str {
+    for suffix in ["_zero", "_one", "_two", "_few", "_many", "_other"] {
+        if key.ends_with(suffix) { return key[0..key.len() - suffix.len()].clone() }
+    }
+    key.clone()
+}
+
+priv fn keys_of(w: Words) -> Vec<str> {
+    let all: std.Map<str, bool> = std.Map.new<str, bool>()
+    for key in w.english.keys_view() { all.insert(key.clone(), true); all.insert(base_key(key), true) }
+    for key in w.chosen.keys_view() { all.insert(key.clone(), true); all.insert(base_key(key), true) }
+    let keys: Vec<str> = []
+    for key in all.keys_view() { keys.push(key.clone()) }
+    keys.sort()
+    keys
+}
+
+test "every key in all nine languages says what today's t() says" {
+    provide { std.sys.Host } {
+        let expected = text_of("testdata/t.sha256")
+        let got = ""
+        for lang in LANGS {
+            let w = Words.load(root("assets"), lang)?
+            let all = ""
+            let keys = keys_of(w)
+            for key in keys {
+                let one = said(w, key, .None)
+                all.push("$key\t\t$one\n")
+                push_runs(mut all, one)
+                for count in COUNTS {
+                    let line = said(w, key, .Some(count))
+                    all.push("$key\t$count\t$line\n")
+                    push_runs(mut all, line)
+                }
+            }
+            let code = lang.code()
+            let hash = hex_hash(all)
+            let n = keys.len()
+            got.push("$code\t$hash\t$n\n")
+        }
+        assert got == expected
+    }
+}
+
+priv fn push_runs(mut all: str, line: str) {
+    if !line.contains("</") { return }
+    for run in runs(line, []) {
+        if run.slot is .Some(slot) { all.push("$slot") } else { all.push("-") }
+        all.push(":")
+        all.push(run.text)
+        all.push("|")
+    }
+}
+
+test "the readable sample, line by line" {
+    provide { std.sys.Host } {
+        let lines = text_of("testdata/sample.tsv").split("\n")
+        assert lines.len() > 200
+        let w = Words.load(root("assets"), .En)?
+        for line in lines {
+            if line.is_empty() { continue }
+            let cells = line.split("\t")
+            let lang = Lang.of(cells[0]) ?? .En
+            if lang != w.lang { w.switch(root("assets"), lang)? }
+            let count: Option<i64> = .None
+            if !cells[2].is_empty() { count = .Some(std.text.parse_i64(cells[2]) ?? -1) }
+            let got = said(w, cells[1], count).replace("\n", "\\n")
+            assert got == cells[3]
+        }
+    }
+}
+
+test "plural categories match Intl.PluralRules" {
+    provide { std.sys.Host } {
+        let lines = text_of("testdata/plurals.tsv").split("\n")
+        let numbers = lines[0].split(" ")
+        let seen: u64 = 0
+        for i in 1..lines.len() {
+            if lines[i].is_empty() { continue }
+            let cells = lines[i].split("\t")
+            let lang = Lang.of(cells[0]) ?? .En
+            let got = ""
+            for n in numbers {
+                let category = plural(lang, std.text.parse_i64(n) ?? 0)
+                got.push(category[1..2])
+            }
+            assert got == cells[1]
+            seen += 1
+        }
+        assert seen == 9
+    }
+}
+
+test "a name nobody gave stays, and braces around it are text" {
+    assert fill("a {{x}} b {{y}}", [("x", .Text("1"))]) == "a 1 b {{y}}"
+    assert fill("{{{x}}}", [("x", .Count(-3))]) == "{-3}"
+    assert fill("{{ x }} {{}} {{x", [("x", .Text("1"))]) == "{{ x }} {{}} {{x"
+    assert fill("{{x}}{{x}}", [("x", .Text("{{x}}"))]) == "{{x}}{{x}}"
+}
+
+test "a text count picks no plural form, a number count does" {
+    provide { std.sys.Host } {
+        let w = Words.load(root("assets"), .En)?
+        assert w.tv("common.selectedCount", [("count", .Count(1)), ("n", .Text("1"))]) != w.tv("common.selectedCount", [("count", .Text("1")), ("n", .Text("1"))])
+        assert w.t("no.such.key") == "no.such.key"
+    }
+}
+
+test "marked parts take the look of their number" {
+    let parts = runs("Read <0>the policy</0> and <1>agree</1> <2>.", [.Link, .Bold])
+    assert parts.len() == 5
+    assert parts[0].text == "Read " && parts[0].mark is .Plain && parts[0].slot is .None
+    assert parts[1].text == "the policy" && parts[1].mark is .Link && parts[1].slot is .Some(0)
+    assert parts[3].text == "agree" && parts[3].mark is .Bold
+    assert parts[4].text == " <2>." && parts[4].mark is .Plain
+    assert runs("<1>x</0> <1>y</1>", [])[0].text == "x</0> <1>y"
+}
+
+test "the saved language wins, else the computer's first one the app has" {
+    assert choose("de", ["ja-JP"]) is .De
+    assert choose("", ["lt-LT", "pt-PT", "ja"]) is .PtBr
+    assert choose("", ["zh_TW.UTF-8"]) is .ZhHans
+    assert choose("xx", ["ko-KR"]) is .Ko
+    assert choose("", []) is .En
+    assert choose("", ["C", "POSIX"]) is .En
+    let apple = from_apple("(\n    \"en-LT\",\n    \"lt-LT\"\n)\n")
+    assert apple.len() == 2 && apple[0] == "en-LT"
+}
+
+test "only English and the chosen catalog are held" {
+    provide { std.sys.Host } {
+        let w = Words.load(root("assets"), .En)?
+        assert w.chosen.is_empty()
+        w.switch(root("assets"), .Ja)?
+        assert w.lang is .Ja && w.chosen.len() > 6000
+        let missing = try { w.switch("/nowhere", .De)?
+            false } catch { _ => true }
+        assert missing && w.lang is .Ja
+    }
+}
+
+test "the computer's language is told as a browser names it, and the app's where it is unknown" {
+    provide { std.sys.Host } {
+        for (system, tag) in [("en-GB", "en-GB"), ("de_DE.UTF-8", "de-DE"), ("zh-Hans-CN", "zh-Hans-CN"), ("sr_RS@latin", "sr-RS"), ("", "en"), ("C.UTF-8", "en"), ("POSIX", "en")] {
+            assert Words.load(root("assets"), .En, system)?.tag() == tag
+        }
+    }
+}

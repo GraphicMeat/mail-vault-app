@@ -1,0 +1,134 @@
+/// What stands in the window, as a screen reader gets it, and where the keyboard goes.
+namespace settings
+
+struct Desk { s: State, d: frame.Desk }
+fn desk_draw(a: Desk, mut v: ui.View<Msg>) { a.s.draw(mut v, a.d, .Over, { move m => m }) { mut _v, _spot => } }
+fn drawn(mut w: ui.Scene<Msg>, mut a: Desk) {
+    let sh = ui.Window.headless(.Light)
+    for _ in 0..4u64 {
+        w.now_ns += 400_000_000
+        a.s.settle(mut w, a.d)
+        w.invalidate()
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, desk_draw)
+    }
+}
+/// Every text and name on screen, a line each.
+fn read_out(w: ui.Scene<Msg>) -> str {
+    let out = ""
+    let bytes = w.a11y.curr.name_bytes()
+    for id in w.slab.shown.id {
+        let .Some(n) = w.a11y.node(id) else { continue }
+        for (at, len) in [(n.label_at, n.label_len), (n.value_at, n.value_len)] { out.push(bytes[at.to_u64()..(at + len).to_u64()].to_vec().into_str_lossy()); out.push("\n") }
+    }
+    out
+}
+
+test "private mode covers the names and addresses of the accounts on every page" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.accounts = [frame.Account { id: "a1", email: "ann@example.com", name: "Ann Quill" }, frame.Account { id: "a2", email: "office@example.com", name: "Front Office" }]
+        d.set(.Settings, "aliases", json("{\"a1\":[{\"address\":\"quill@example.com\",\"name\":\"\",\"source\":\"manual\"}]}"))
+        d.set(.Settings, "displayNames", json("{\"a2\":\"Office Desk\"}"))
+        d.set(.Settings, "accountGroups", json("{\"a1\":\"Quill family\",\"a2\":\"Office\"}"))
+        d.set(.Settings, "accountGroupList", json("[\"Quill family\",\"Office\"]"))
+        for (page, section) in [("accounts", "profile"), ("accounts", "aliases"), ("accounts", "connection"), ("accounts", "advanced"), ("accounts", "groups"), ("mail-preferences", "notifications"), ("mail-preferences", "fields"), ("daemon", ""), ("network-activity", "")] {
+            for hidden in [false, true] {
+                d.private_mode = hidden
+                let a = Desk { s: at(page, mut d), d: d.clone() }
+                if section != "" { a.s.on(.Section { id: section.clone() }, mut a.d) }
+                let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+                w.prefer(.Instant)
+                drawn(mut w, mut a)
+                let told = read_out(w)
+                if !hidden { assert page == "daemon" || page == "network-activity" || told.contains("Ann Quill") || told.contains("ann@example.com"); continue }
+                for word in ["Quill", "QUILL", "quill@", "Office", "OFFICE", "ann@", "office@"] { if told.contains(word) { std.sys.Stdio.eprintln("$page $section shows $word") }; assert !told.contains(word) }
+            }
+        }
+    }
+}
+
+test "a search result scrolls to its row and puts the keyboard on the row's control" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "settingsAdvanced", .Bool(true))
+        let a = Desk { s: at("appearance", mut d), d: d.clone() }
+        let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+        w.prefer(.Instant)
+        drawn(mut w, mut a)
+        a.s.on(.Query { text: "filter history" }, mut a.d)
+        a.s.on(.Result { at: search(a.d.words, "filter history")[0] }, mut a.d)
+        let _ = a.d.take()
+        drawn(mut w, mut a)
+        a.s.hear(.After { tag: LAND }, mut a.d)
+        let to: Option<ui.Id> = .None
+        for o in a.d.take() { if o is .Focus(id) { to = .Some(id) } }
+        let .Some(id) = to else { assert false; return }
+        assert w.control(id) is .Some(_)
+        let .Some(row) = find(w, "land") else { assert false; return }
+        let (.Some(r), .Some(c)) = (w.rect_of(row), w.rect_of(id)) else { assert false; return }
+        assert c.y >= r.y && c.y + c.h <= r.y + r.h + 1.0 && r.y > 100.0 && r.y + r.h < 900.0
+    }
+}
+
+test "a window that opens gives the keyboard its first control, and only once" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "settingsAdvanced", .Bool(true))
+        let a = Desk { s: State {}, d: d.clone() }
+        a.s.hear(.Said(.Settings { page: "appearance", spot: "" }), mut a.d)
+        let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+        w.prefer(.Instant)
+        drawn(mut w, mut a)
+        let _ = a.d.take()
+        a.s.hear(.After { tag: LAND }, mut a.d)
+        let to: Option<ui.Id> = .None
+        for o in a.d.take() { if o is .Focus(id) { to = .Some(id) } }
+        let .Some(id) = to else { assert false; return }
+        let (.Some(c), .Some(box)) = (w.rect_of(id), w.rect_of(find(w, "settings.search") ?? ui.Id.none())) else { assert false; return }
+        // The line that shows the keyboard goes around the field.
+        assert c.x == box.x - 3.0 && c.y == box.y - 3.0 && c.w == box.w + 6.0 && c.h == box.h + 6.0
+        a.s.hear(.After { tag: LAND }, mut a.d)
+        assert a.d.take().is_empty() && !a.s.moving()
+    }
+}
+
+/// A row without a control, and a button under it.
+fn bare_draw(_a: Desk, mut v: ui.View<Msg>) {
+    v.col("all", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("bare", ui.Box { w: .Fixed(200.0), h: .Fixed(40.0) }) { mut v => {} }
+        v.button("other", "Other", .Close)
+    }
+}
+
+test "the search for a row's control stays on what is on screen, also when the next frame has more in it" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let a = Desk { s: State {}, d: d.clone() }
+        let w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+        w.prefer(.Instant)
+        let sh = ui.Window.headless(.Light)
+        for _ in 0..4u64 { w.now_ns += 400_000_000; w.invalidate(); let _ = w.step_with(a, mut sh, ui.OutlineText {}, bare_draw) }
+        let .Some(row) = find(w, "bare") else { assert false; return }
+        let r = w.slab.shown.find(row) ?? 0
+        assert w.slab.shown.id.len() > r
+        assert first_control(w, "bare").is_none() && !first_control(w, "other").is_none()
+        w.slab.v.decl.end[r] = (w.slab.shown.id.len() + 3).to_u32()
+        assert first_control(w, "bare").is_none()
+    }
+}
+
+test "the simple Backup page stands in the settings' scroll, with what Advanced has more under it" {
+    provide { std.sys.Host } {
+        for whole in [false, true] {
+            let d = desk_of()?
+            d.set(.Settings, "settingsAdvanced", .Bool(whole))
+            let a = Desk { s: State {}, d: d.clone() }
+            a.s.hear(.Said(.Settings { page: "backup", spot: "" }), mut a.d)
+            let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+            w.prefer(.Instant)
+            drawn(mut w, mut a)
+            assert find(w, "owner") is .Some(_) && find(w, "more") is .Some(_) != whole && find(w, "content") is .Some(_) != whole
+            assert read_out(w).contains("12 more in Advanced settings") != whole
+        }
+    }
+}

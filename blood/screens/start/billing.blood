@@ -1,0 +1,43 @@
+/// What the billing page keeps (BillingSettings.jsx). Prices, sign-in by code, devices and the portal are answers of the website over
+/// HTTPS. No daemon method asks for them, so nothing here does: who gets them fills `State.bill`, and the page shows it.
+namespace start
+
+pub struct Plan { pub id: str, pub yearly: bool, pub price: str, pub monthly: str = "", pub saving: u64 = 0, pub trial: u64 = 0 }
+pub struct Bill {
+    /// The address chosen to sign in with.
+    pub email: str = ""
+    /// The address a code was sent to, its reference, and what is typed of it.
+    pub code_for: str = ""
+    pub reference: str = ""
+    pub code: str = ""
+    pub looking: bool = false
+    pub busy: bool = false
+    pub code_error: str = ""
+    pub notice: str = ""
+    pub sync_error: str = ""
+    pub limited: str = ""
+    pub cached: bool = false
+    pub plans: Vec<Plan> = []
+    pub loading: bool = false
+    pub chosen: str = ""
+    pub checkout_error: str = ""
+}
+fn profile(d: frame.Desk) -> std.json.Value { d.pref("billingProfile") }
+fn signed_in(d: frame.Desk) -> bool { d.text("billingEmail", "") != "" }
+/// Every address of this person, the accounts' own and their aliases, with its account's place.
+fn bill_email(s: State, d: frame.Desk) -> str {
+    if s.bill.email != "" { return s.bill.email.clone() }
+    for want in [d.text("billingEmail", ""), d.text("billingLastPremiumEmail", "")] { for a in s.accounts { if a.email == want { return want.clone() } } }
+    if s.accounts.len() > 0 { s.accounts[0].email.clone() } else { "" }
+}
+/// Out of Premium on this device. Its seat on the website stays taken: only the website frees it, and that is said.
+fn State.signed_out(mut s: State, mut d: frame.Desk) {
+    s.shown = .None
+    let had = part(profile(d), "customerId") != ""
+    d.set(.Start, "billingProfile", .Null)
+    d.set(.Start, "billingEmail", .Str(""))
+    d.set(.Start, "billingLastChecked", .Null)
+    s.bill = Bill {}
+    s.premium_from(false, mut d)
+    d.toast(layers.Toast { key: "start:signedout", kind: if had { .Warning } else { .Success }, text: d.words.t(if had { "settings.billing.seatNotReleased" } else { "settings.billing.signedOutPremiumDevice" }) })
+}

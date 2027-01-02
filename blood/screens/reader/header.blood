@@ -1,0 +1,285 @@
+/// Over a mail: its subject with the signs of an alarm, where it is kept, who it is from and to, and its tags.
+namespace reader
+
+/// Where a mail is kept: today's `describeMessageState`.
+pub struct Custody { pub icon: str, pub rgb: u32, pub ground: u32, pub label: str, pub detail: str, pub drive: u64 }
+pub fn custody(d: frame.Desk, m: Mail) -> Custody {
+    let c = d.c
+    let w = d.words
+    let drive: u64 = match m.backed { .Some(.Some(true)) => 2, .Some(.Some(false)) => 0, _ => 1 }
+    if m.letter.stored && m.letter.on_server == .Some(false) {
+        let gone = w.t("email.state.wasNeverServer")
+        return Custody { icon: looks.ICON_CLOUD_OFF, rgb: c.only_copy, ground: c.only_copy_tint
+            label: w.t(if drive == 2 { "email.state.vaultBackupDrive" } else if drive == 1 { "email.state.onlyKnownCopy" } else { "email.state.onlyCopy" })
+            detail: w.tv(if drive == 2 { "email.state.twoCopiesLeft" } else if drive == 1 { "email.state.backupDriveConnectedTVerify" } else { "email.state.nothingElse" }, [("gone", .Text(gone))]), drive }
+    }
+    // The list believed it was there, and the vault hasn't got it.
+    if m.letter.stored && m.why != ABSENT { return Custody { icon: looks.ICON_HARD_DRIVE, rgb: c.local, ground: c.local_tint, label: w.t(if drive == 2 { "email.state.savedVaultBackupDrive" } else { "email.state.savedVault" }), detail: "", drive } }
+    Custody { icon: looks.ICON_CLOUD, rgb: c.server, ground: c.server_tint, label: w.t(if drive == 2 { "email.state.serverBackupDriveVault" } else { "email.state.server" })
+        detail: w.t(if drive == 2 { "email.state.vaultRestoreReadHere" } else if drive == 1 && m.backed is .Some(_) { "email.state.vaultBackupDriveConnectedT" } else { "email.state.savedVaultYet" }), drive }
+}
+
+/// The same as a tile, with a dot for a copy on the backup drive: full when it is there, hollow when that can't be told.
+fn kept_tile(mut v: ui.View<Msg>, c: looks.Colors, k: Custody, size: f32) {
+    let ground = v.style(ui.Style { bg: looks.paint(k.ground), radius: 6.0 })
+    v.stack("kept", ui.Box { w: looks.pt(20.0), h: looks.pt(20.0), style: ground }) { mut v =>
+        v.col("icon", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => looks.icon(mut v, "icon", k.icon, size, k.rgb) }
+        if k.drive > 0 {
+            let at = v.style(ui.Style { pad: insets(0.0, 0.0, 8.0 - size / 2.0, 8.0 - size / 2.0) })
+            let dot = v.style(ui.Style { bg: if k.drive == 2 { looks.paint(c.ink) } else { .None }, border_w: 1.0, border: looks.paint(if k.drive == 2 { c.ink } else { c.muted }), radius: 3.0 })
+            v.col("corner", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, style: at }) { mut v => v.rect("dot", ui.Box { w: looks.pt(6.0), h: looks.pt(6.0), style: dot }) }
+        }
+    }
+    v.describe_label(k.label)
+}
+
+/// The signs before a subject: what is wrong, and how bad.
+pub fn Mail.alarms(m: Mail, d: frame.Desk) -> Vec<(Alarm, str, u32)> {
+    let c = d.c
+    let out: Vec<(Alarm, str, u32)> = []
+    if m.alert == "red" { out.push((.Sender, looks.ICON_SHIELD_ALERT, c.danger)) }
+    if m.alert == "yellow" { out.push((.Sender, looks.ICON_SHIELD_ALERT, c.warning)) }
+    if m.other != "" { out.push((.ReplyTo, looks.ICON_CORNER_UP_LEFT, c.warning)) }
+    if !m.scan.links.is_empty() { out.push((.Link, looks.ICON_ALERT_TRIANGLE, if m.red_link() { c.danger } else { c.warning })) }
+    if m.scan.trackers > 0 { out.push((.Tracker, if blocking(d) { looks.ICON_EYE_OFF } else { looks.ICON_EYE }, if blocking(d) { c.accent } else { c.warning })) }
+    out
+}
+pub fn Mail.red_link(m: Mail) -> bool { for l in m.scan.links { if l.red { return true } }; false }
+pub fn domain_of(address: str) -> str { let parts = address.lower().trim().split("@"); if parts.len() > 1 { parts[parts.len() - 1].clone() } else { "" } }
+
+fn prefs(d: frame.Desk) -> words.DatePrefs {
+    words.DatePrefs { date: d.text("dateFormat", "auto"), custom: d.text("customDateFormat", ""), time: match d.text("timeFormat", "auto") { "12h" => .H12, "24h" => .H24, _ => .Auto } }
+}
+fn when(d: frame.Desk, date: str) -> Option<words.When> { if at_of(date) is .Some(at) { .Some(words.When { at, offset: d.now.offset }) } else { .None } }
+
+/// Today's `clamp(20px, 3.8cqi, 27px)` and, under 540, less room at the sides.
+fn title_size(room: f32) -> f32 { std.num.clamp(room * 0.038, 20.0, 27.0) }
+fn side_of(room: f32) -> f32 { if room <= 540.0 { 12.0 } else { 24.0 } }
+fn State.subject(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64, room: f32) {
+    let c = d.c
+    let w = d.words
+    let m = s.mails[i]
+    let size = title_size(room)
+    let line = lined(d, size * 1.22)
+    // Blood gives a first line its own height. The button at the end is 32 high.
+    let (up, over) = (controls.lift(size, line), controls.own_line(size) - line)
+    v.row("title", ui.Box { w: .Fill, pad: insets(24.0, 24.0 - up, 24.0, if size * 1.22 > 32.0 { 16.0 - over + up } else { 16.0 }), gap: 8.0 }) { mut v =>
+        let signs = m.alarms(d)
+        for k in 0..signs.len() {
+            let (what, icon, rgb) = signs[k]
+            let name = alarm_title(d, m, what)
+            v.col("sign$k", ui.Box { w: .Hug, h: looks.pt(controls.own_line(size)), pad: insets(0.0, (up + (line - 18.0) / 2.0).max(0.0), 0.0, 0.0) }) { mut v =>
+                let id = v.scope_id().child("sign")
+                icon_tap(mut v, "sign", icon, 18.0, 0.0, rgb, rgb, name, .Alert { serial: m.serial, what, at: id }) { mut v, id => hint(mut v, d, id, name) }
+            }
+        }
+        let text = if m.letter.subject == "" { w.t("common.noSubject") } else { free(s, d, controls.flat(m.letter.subject)) }
+        v.col("words", ui.Box { w: .Fill }) { mut v => heading(mut v, "subject", text, c.ink, size, line, room - 48.0 - 26.0 * signs.len().to_f32()) }
+        v.describe_heading()
+        // Beside a page of `people` that page has the button.
+        if !s.beside { v.col("end", ui.Box { w: .Hug, pad: insets(0.0, up.max(0.0), 0.0, 0.0) }) { mut v => controls.icon_button(mut v, c, "close", looks.ICON_X, w.t("common.close"), .Sm, .Close) } }
+    }
+}
+fn State.band(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, room: f32) {
+    let c = custody(d, m)
+    let style = v.style(ui.Style { bg: looks.paint(c.ground), pad: insets(24.0, 6.0, 24.0, 6.0) })
+    let beside = wide(mut v, c.label, 12.0, looks.MEDIUM) + 22.0
+    let under = c.detail != "" && room <= 540.0 && beside + 8.0 + wide(mut v, c.detail, 12.0, looks.REGULAR) > room - 48.0
+    let all = v.style(ui.Style { clip_children: true })
+    v.stack("band", ui.Box { w: .Fill, style: all }) { mut v =>
+        v.col("words", ui.Box { w: .Fill, gap: 8.0, style }) { mut v =>
+            v.row("line", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                looks.icon(mut v, "icon", c.icon, 14.0, c.rgb)
+                controls.text_line(mut v, "label", c.label, d.c.ink, 12.0, 16.0, looks.MEDIUM)
+                if c.detail != "" && !under { controls.text_line(mut v, "detail", c.detail, d.c.on_tint, 12.0, 16.0, looks.REGULAR, .Fill) }
+            }
+            if under { controls.text_line(mut v, "detail", c.detail, d.c.on_tint, 12.0, 16.0, looks.REGULAR, .Fill) }
+        }
+        if s.handoff.moving() { light(mut v, d, c.icon, s.handoff.x, room, if under { 52.0 } else { 28.0 }) }
+    }
+    hair(mut v, "bandline", d.c.line)
+}
+/// Today's `custody-sweep`: one band of the new place's own light crosses, `x` of its way.
+fn light(mut v: ui.View<Msg>, d: frame.Desk, icon: str, x: f32, room: f32, high: f32) {
+    let rgb = if icon == looks.ICON_CLOUD { 0x3b82f6u32 } else if icon == looks.ICON_CLOUD_OFF { 0xfbbf24 } else { 0x10b981 }
+    let (from, seen) = sweep(x)
+    let on = (looks.paint(rgb) ?? ui.Color.clear()).with_alpha(seen * if d.dark() { 0.26 } else { 0.4 })
+    let off = on.with_alpha(0.0)
+    let left = from * room
+    v.row("light", ui.Box { w: looks.pt(room * 2.0), h: looks.pt(high) }) { mut v =>
+        v.decorative()
+        // What lies left of the window's edge is cut off the first half.
+        let half = room * 0.45
+        if left > 0.0 { v.rect("before", ui.Box { w: looks.pt(left), h: .Fill }) }
+        let up = std.num.max(half + std.num.min(left, 0.0), 0.0)
+        for (key, w, a, b) in [("up", up, off.with_alpha(on.a * (1.0 - up / half)), on), ("down", room * 0.43, on, off)] {
+            let style = v.style(ui.Style { gradient: .Some(ui.Gradient { from: a, to: b }) })
+            v.rect(key, ui.Box { w: looks.pt(w), h: .Fill, style })
+        }
+    }
+}
+/// At this part of its time: how far right its box stands, as a part of its width, and how much of it is seen.
+pub fn sweep(t: f32) -> (f32, f32) {
+    (-0.45 + 1.45 * arrive(t), if t < 0.18 { arrive(t / 0.18) } else { 1.0 - arrive((t - 0.18) / 0.82) })
+}
+fn arrive(t: f32) -> f32 { motion.ease_eval(motions.ARRIVE, t).0 }
+
+/// The people a mail went to, as today's header has them.
+fn State.people_line(_s: State, d: frame.Desk, people: Vec<Person>) -> str {
+    std.text.join(people.map(|p| d.veil(.Name, p.line(d.words))), ", ")
+}
+/// Who sent it, when, and to whom. `inset`: it stands in a card of a thread, `open` with its text under it.
+fn State.sender(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64, inset: bool, open: bool, room: f32) {
+    let c = d.c
+    let w = d.words
+    let m = s.mails[i]
+    let l = m.letter
+    let serial = m.serial
+    let pad = if inset { 12.0f32 } else { 24.0f32 }
+    let name = named(d, l.from.called(w))
+    v.row("sender", ui.Box { w: .Fill, pad: insets(pad, if inset { 10.0 } else { 18.0 }, pad, if inset { 10.0 } else if m.details { 4.0 } else { 6.0 }), gap: 12.0 }) { mut v =>
+        controls.avatar(mut v, c, "face", if d.private_mode { "x" } else { l.from.called(w) }, 36.0)
+        v.col("lines", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            let date = if when(d, l.date) is .Some(t) { w.date_time(t, prefs(d)) } else { "" }
+            let (below, lines) = s.who_lines(mut v, d, m, room - pad * 2.0 - 48.0, date)
+            let all = lines.len() + if below { 1 } else { 0 }
+            v.col("who", ui.Box { w: .Fill, gap: 2.0 }) { mut v => for n in 0..all {
+                v.row("line$n", ui.Box { w: .Fill, h: looks.pt(if n == all - 1 { 26.0 } else if n == 0 { 20.0 } else { 24.0 }), gap: 8.0, align: .Center }) { mut v =>
+                    if n < lines.len() { v.row("before", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v => for what in lines[n] { s.who(mut v, d, m, what, name) } } }
+                    if n == all - 1 {
+                        v.row("when", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                            if date != "" { controls.text_line(mut v, "date", date, c.muted, 12.0, 16.0, looks.REGULAR) }
+                            let tip = w.t(if open { "email.sender.hideDetails" } else { "email.sender.showDetails" })
+                            icon_tap(mut v, "details", if open { looks.ICON_CHEVRON_UP } else { looks.ICON_CHEVRON_DOWN }, 14.0, 6.0, c.muted, c.ink, tip, if inset { .Fold { serial } } else { .Details { serial } }) { mut v, id => hint(mut v, d, id, tip) }
+                        }
+                    }
+                }
+            } }
+            s.people(mut v, d, m, inset && open, room - pad * 2.0 - 48.0)
+        }
+    }
+    if m.details { s.details(mut v, d, i, pad + 48.0) }
+}
+/// What stands beside the name, in today's order.
+@derive(Copy, Eq)
+enum Piece { Name, Badge, Logo, Address, List, Leave, Insights, Builder }
+/// Whether the date goes to a line of its own in so much room, and the lines of what stands before it.
+fn State.who_lines(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, room: f32, date: str) -> (bool, Vec<Vec<Piece>>) {
+    let w = d.words
+    let l = m.letter
+    let end = (if date == "" { 0.0 } else { wide(mut v, date, 12.0, looks.REGULAR) + 6.0 }) + 26.0
+    let below = 228.0 + end > room
+    let most = if below { room } else { room - 8.0 - end }
+    let all: Vec<Piece> = [.Name]
+    let widths: Vec<f32> = [std.num.min(wide(mut v, named(d, l.from.called(w)), 16.0, looks.SEMIBOLD), most * 0.55)]
+    if m.verdict.status != "none" { all.push(.Badge); widths.push(14.0) }
+    if s.logo(m) is .Some(_) { all.push(.Logo); widths.push(20.0) }
+    if l.from.named() { all.push(.Address); widths.push(wide(mut v, "<${named(d, l.from.address)}>", 12.0, looks.REGULAR)) }
+    if list_name(l.list_id) != "" { all.push(.List); widths.push(wide(mut v, w.tv("email.viaList", [("listName", .Text(list_name(l.list_id)))]), 12.0, looks.REGULAR)) }
+    if l.unsubscribe != "" && !d.read_only { all.push(.Leave); widths.push(wide(mut v, w.t("unsubscribe.action"), 12.0, looks.REGULAR)) }
+    for tool in [Piece.Insights, .Builder] { all.push(tool); widths.push(24.0) }
+    (below, broken(widths, most, 8.0).map(|line| line.map(|k| all[k])))
+}
+fn State.who(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, what: Piece, name: str) {
+    let c = d.c
+    let w = d.words
+    let l = m.letter
+    let serial = m.serial
+    match what {
+        .Name => {
+            let id = v.scope_id().child("name")
+            tap(mut v, "name", ui.Box { w: .Hug, h: looks.pt(20.0) }, Face { corner: looks.CORNER_SMALL }, name, .Sender { serial, at: id }) { mut v => line_of(mut v, "text", name, c.ink, c.accent, 16.0, 20.0, looks.SEMIBOLD) }
+        }
+        .Badge => s.badge(mut v, d, m)
+        .Logo => s.logo_tile(mut v, d, m)
+        .Address => v.row("address", ui.Box { w: .Hug }) { mut v => for (key, text) in [("open", "<"), ("at", named(d, l.from.address)), ("shut", ">")] { controls.text_line(mut v, key, text, c.muted, 12.0, 16.0, looks.REGULAR) } }
+        .List => controls.text_line(mut v, "via", w.tv("email.viaList", [("listName", .Text(free(s, d, list_name(l.list_id))))]), c.muted, 12.0, 16.0, looks.REGULAR)
+        .Leave => {
+            let at = v.scope_id()
+            tap(mut v, "unsubscribe", ui.Box { w: .Hug, h: looks.pt(16.0) }, Face { corner: looks.CORNER_SMALL }, w.t("unsubscribe.action"), .Act { serial, act: .Unsubscribe, with: "", at }) { mut v => line_of(mut v, "text", w.t("unsubscribe.action"), c.muted, c.ink, 12.0, 16.0, looks.REGULAR) }
+        }
+        .Insights => icon_tap(mut v, "insights", looks.ICON_INFO, 12.0, 6.0, if s.insights.is_open() { c.accent } else { c.muted }, c.ink, w.t("email.sender.senderInsights"), .Insights { serial }) { mut v, id => hint(mut v, d, id, w.t("email.sender.senderInsights")) }
+        .Builder => icon_tap(mut v, "builder", looks.ICON_WAND_2, 12.0, 6.0, c.muted, c.ink, w.t("viewBuilder.open"), .Builder) { mut v, id => hint(mut v, d, id, w.t("viewBuilder.open")) }
+    }
+}
+/// To whom it went, on one line until it is opened.
+fn State.people(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, inset: bool, room: f32) {
+    let c = d.c
+    let w = d.words
+    let l = m.letter
+    let serial = m.serial
+    let to = if l.to.is_empty() { w.t("settings.cleanup.unknown") } else { s.people_line(d, l.to) }
+    let text = w.tv("email.header.to", [("to", .Text(to))])
+    if !l.cc.is_empty() { text = "$text  ${w.tv("email.header.cc", [("cc", .Text(s.people_line(d, l.cc)))])}" }
+    let long = wide(mut v, text, 13.0, looks.REGULAR) > room - if inset { wide(mut v, w.t("email.sender.more"), 12.0, looks.REGULAR) + 8.0 } else { 0.0 }
+    v.row("to", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+        if m.all_people { controls.text_block(mut v, "line", text, c.muted, 13.0, 16.0, looks.REGULAR) } else { controls.text_line(mut v, "line", text, c.muted, 13.0, 16.0, looks.REGULAR, .Fill) }
+        if m.all_people || long { small_link(mut v, c, "all", w.t(if m.all_people { "email.header.showFewerRecipients" } else { "email.header.showAllRecipients" }), .People { serial }) }
+        if inset { small_link(mut v, c, "more", w.t(if m.details { "email.sender.less" } else { "email.sender.more" }), .Details { serial }) }
+    }
+}
+fn small_link(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, move msg: Msg) {
+    tap(mut v, key, ui.Box { w: .Hug, h: looks.pt(16.0) }, Face { corner: looks.CORNER_SMALL }, label, move msg) { mut v => line_of(mut v, "text", label, c.accent, c.accent, 12.0, 16.0, looks.REGULAR) }
+}
+fn State.details(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64, left: f32) {
+    let c = d.c
+    let w = d.words
+    let m = s.mails[i]
+    let l = m.letter
+    v.col("details", ui.Box { w: .Fill, pad: insets(left, 0.0, 24.0, 6.0), gap: 2.0 }) { mut v =>
+        if when(d, l.date) is .Some(t) { controls.text_line(mut v, "date", w.tv("email.header.date", [("date", .Text(w.date_time(t, prefs(d))))]), c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+        if l.id != "" { controls.text_line(mut v, "id", w.tv("email.header.messageId", [("messageId", .Text("<${d.veil(.Email, l.id)}>"))]), c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+        if !l.reply_to.is_empty() { controls.text_line(mut v, "reply", w.tv("email.header.replyTo", [("replyTo", .Text(s.people_line(d, l.reply_to)))]), c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+        let on = !(m.raw is .Off)
+        let name = w.t(if on { "email.sender.rendered" } else { "email.sender.viewSource" })
+        let (bg, rgb) = if on { (c.fill, 0xffffffu32) } else { (c.surface, c.muted) }
+        tap(mut v, "source", ui.Box { w: .Hug, h: looks.pt(24.0), gap: 6.0 }, Face { bg: .Some(bg), hover: .Some(if on { c.fill } else { c.hover }), corner: 6.0, pad: insets(10.0, 0.0, 10.0, 0.0) }, name, .Act { serial: m.serial, act: .Source, with: "", at: v.scope_id().child("source") }) { mut v =>
+            icon_of(mut v, "icon", looks.ICON_CODE, 12.0, rgb, if on { rgb } else { c.ink })
+            line_of(mut v, "text", name, rgb, if on { rgb } else { c.ink }, 12.0, 16.0, looks.MEDIUM)
+        }
+    }
+}
+/// The mail's tags, each with a button that takes it off.
+fn State.chips(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, left: f32) {
+    let own: Vec<Tag> = []
+    for id in m.tags { for t in s.tags { if t.id == id { own.push(t.clone()) } } }
+    if own.is_empty() { return }
+    v.row("tags", ui.Box { w: .Hug, h: looks.pt(24.0), pad: insets(left, 9.6, 0.0, 0.0), gap: 4.0 }) { mut v => s.chip_row(mut v, d, m.serial, own) }
+}
+fn State.chip_row(s: State, mut v: ui.View<Msg>, d: frame.Desk, serial: u64, own: Vec<Tag>) {
+    let c = d.c
+    for t in own {
+        // In the dark its color is a dot, and the words are as everywhere; not so in the chat.
+        let dark = d.dark() && !s.chat_open(d)
+        let style = v.style(ui.Style { bg: looks.paint(if dark { c.hover } else { c.surface }), border_w: 1.0, border: looks.paint(if dark { c.line } else { t.rgb }), radius: looks.CORNER_SMALL, pad: insets(6.0, 0.0, 6.0, 0.0) })
+        v.row("tag${t.id}", ui.Box { w: .Hug, h: looks.pt(18.0), gap: 3.0, align: .Center, style }) { mut v =>
+            if dark { let dot = v.style(ui.Style { bg: looks.paint(t.rgb), radius: 3.5 }); v.rect("dot", ui.Box { w: looks.pt(7.0), h: looks.pt(7.0), style: dot }) }
+            controls.text_line(mut v, "name", t.name, if dark { c.ink } else { t.rgb }, 11.0, if d.mac { 13.0 } else { 16.5 }, looks.REGULAR)
+            let name = d.words.tv("labels.removeLabel", [("name", .Text(t.name.clone())), ("label", .Text(t.name.clone()))])
+            tap(mut v, "off", ui.Box { w: looks.pt(14.0), h: looks.pt(16.0), justify: .Center }, Face { corner: looks.CORNER_SMALL }, name, .Untag { serial, id: t.id.clone() }) { mut v => line_of(mut v, "x", "×", c.muted, c.ink, 12.0, 16.0, looks.REGULAR) }
+        }
+    }
+}
+
+/// What the sender check found, as a shield that opens its details. Nothing to say: nothing there.
+fn State.badge(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail) {
+    let c = d.c
+    let w = d.words
+    let (icon, rgb) = match m.verdict.status { "none" => { return }, "verified" => (looks.ICON_SHIELD_CHECK, c.success), "warning" => (looks.ICON_ALERT_TRIANGLE, c.warning), "unavailable" => (looks.ICON_SHIELD, c.muted), _ => (looks.ICON_SHIELD_ALERT, c.danger) }
+    let text: Vec<str> = []
+    for (key, params) in m.verdict.lines { text.push(free(s, d, said(w, key, params))) }
+    let tip = std.text.join(text, "\n")
+    let id = v.scope_id().child("shield")
+    icon_tap(mut v, "shield", icon, 14.0, 0.0, rgb, rgb, w.t("email.header.senderDetails"), .Proof { serial: m.serial, at: id }) { mut v, id => hint(mut v, d, id, tip) }
+}
+/// The name of a mailing list out of its List-Id.
+pub fn list_name(id: str) -> str { let parts = id.split("<"); if parts.len() > 1 { parts[0].replace("\"", "").trim() } else { "" } }
+/// A line of the daemon: a key and its values.
+pub fn said(w: words.Words, key: str, params: std.json.Value) -> str {
+    let vars: Vec<(str, words.Var)> = []
+    if params is .Object { keys, values } { for i in 0..keys.len() {
+        let one = values.get(i)
+        vars.push((keys.get(i).clone(), if one.as_str() is .Some(t) { .Text(t) } else if one.as_i64() is .Some(n) { .Count(n) } else { .Text(one.encode()) }))
+    } }
+    w.tv(key, vars)
+}

@@ -1,0 +1,245 @@
+/// Every part by keyboard and pointer, and what a screen reader hears.
+namespace controls
+
+priv struct Play { g: Gallery, key: str }
+priv fn play_draw(p: Play, mut v: ui.View<Did>) {
+    v.col("root", ui.Box { w: looks.pt(900.0) }) { mut v => let _ = p.g.draw(mut v, p.key) }
+}
+priv fn play_on(mut p: Play, move d: Did, move cmds: ui.Cmds<Did>) -> ui.Cmds<Did> {
+    p.g.on(move d, mut cmds)
+    cmds
+}
+
+priv struct Stage { w: ui.Scene<Did>, sh: ui.Window, app: Play, told: u64 = 0 }
+priv fn stage(key: str) -> Stage {
+    let s = Stage { w: ui.Scene.open<Did>(256, 1000.0, 700.0), sh: ui.Window.headless(.Light), app: Play { g: Gallery {}, key: key.clone() } }
+    s.w.prefer(.Instant)
+    s.frame()
+    s
+}
+priv fn Stage.frame(mut s: Stage) {
+    s.w.invalidate()
+    let _ = s.w.step_with(s.app, mut s.sh, ui.OutlineText {}, play_draw)
+}
+priv fn Stage.give(mut s: Stage, i: ui.Input) {
+    s.w.input_with(mut s.app, i, play_draw, play_on)
+    s.frame()
+}
+priv fn Stage.key(mut s: Stage, k: ui.KeyIn) { s.give(.Key { key: k }) }
+priv fn Stage.click(mut s: Stage, r: ui.Rect) {
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    s.give(.Move { x, y })
+    s.give(.Down { x, y })
+    s.give(.Up { x, y })
+}
+/// What was done since the last time it was asked.
+priv fn Stage.did(mut s: Stage) -> Vec<Did> {
+    let new = s.app.g.did[s.told..].to_vec()
+    s.told = s.app.g.did.len()
+    new
+}
+
+/// What a screen reader gets of all that is there: "role name value flags", one line each.
+priv fn Stage.heard(s: Stage) -> str {
+    let out = ""
+    let bytes = s.w.a11y.curr.name_bytes()
+    for id in s.w.slab.shown.id {
+        let .Some(n) = s.w.a11y.node(id) else { continue }
+        let name = bytes[n.label_at.to_u64()..(n.label_at + n.label_len).to_u64()].to_vec().into_str_lossy()
+        let value = bytes[n.value_at.to_u64()..(n.value_at + n.value_len).to_u64()].to_vec().into_str_lossy()
+        // A box that only holds others is not heard.
+        if n.role is .Group && name == "" && value == "" && n.flags == 0 { continue }
+        out.push("${std.text.replace("${n.role}", "Role.", "")} '$name' '$value' ${n.flags}\n")
+    }
+    out
+}
+
+priv const PRESSED: [(str, str); 12] = [
+    ("button.primary", "Button 'Save changes' '' 0"), ("button.link", "Button 'Save changes' '' 0"), ("button.secondary.md", "Button 'Archive' '' 0")
+    ("icon_button.xs", "Button 'Archive' '' 0"), ("icon_button.desk.open", "Button 'Filters' '' 2"), ("icon_button.info", "Button 'More' '' 0")
+    ("toolbar_button", "Button 'Archive' '' 0"), ("toolbar_button.active", "Button 'Archive' '' 4"), ("link", "Button 'Learn more' '' 0")
+    ("switch.off", "Switch 'Sync' '' 0"), ("switch.on", "Switch 'Sync' '' 1"), ("select.settings", "Button 'Every' 'Every 5 minutes' 0")
+]
+
+test "what can be pressed answers the pointer, Enter and Space, and says what it is" {
+    for (key, hears) in PRESSED {
+        let s = stage(key)
+        let want = Did.Press(key.clone())
+        assert std.text.contains(dbg(s.heard()), hears)
+        s.key(.Tab)
+        assert !s.w.focused().is_none() && s.w.focus_visible()
+        for k in [ui.KeyIn.Enter, ui.KeyIn.Space] {
+            s.key(k)
+            assert s.did()[0] == want
+        }
+        let .Some(r) = s.w.rect_of(s.w.focused()) else { assert false; return }
+        s.click(r)
+        assert s.did()[0] == want
+        // After a click no ring is drawn.
+        assert !s.w.focus_visible()
+    }
+}
+
+priv fn alpha(s: Stage, id: ui.Id) -> f32 { if s.w.slab.shown.find(id) is .Some(i) { s.w.slab.shown.alpha[i] } else { -1.0 } }
+
+test "the app's ring is there for the keyboard, and not while it is pressed" {
+    for (key, way) in [("button.primary", "part/press/around/middle/ring"), ("select.settings", "it/part/press/left/place/end/ring")] {
+        let s = stage(key)
+        let id = ui.key("root").child(key)
+        for step in std.text.split(way, "/") { id = id.child(step) }
+        assert alpha(s, id) >= 0.0 && alpha(s, id) < 0.001
+        s.key(.Tab)
+        assert alpha(s, id) == 1.0
+        let .Some(r) = s.w.rect_of(s.w.focused()) else { assert false; return }
+        s.give(.Move { x: r.x + 5.0, y: r.y + 5.0 })
+        s.give(.Down { x: r.x + 5.0, y: r.y + 5.0 })
+        assert alpha(s, id) == 0.0
+    }
+}
+
+test "what is off or busy takes no focus and no press, and says so" {
+    for key in ["button.primary.disabled", "button.busy.sm", "toolbar_button.disabled", "switch.on.disabled", "select.settings.disabled", "field.settings.disabled"] {
+        let s = stage(key)
+        s.key(.Tab)
+        s.key(.Enter)
+        s.click(ui.Rect.new(0.0, 0.0, 60.0, 24.0))
+        assert s.w.focused().is_none() && s.did().len() == 0
+        assert std.text.contains(s.heard(), " 8\n") || std.text.contains(s.heard(), " 9\n")
+    }
+}
+
+test "a field gives its text with every key, keeps its name, and an empty one shows its hint" {
+    let s = stage("field.settings.hint")
+    assert std.text.contains(s.heard(), "TextField 'Name' ''")
+    s.key(.Tab)
+    for ch in [79u32, 110, 97] { s.key(.Char { ch }) }
+    let did = s.did()
+    assert did[did.len() - 1] == Did.Typed { key: "field.settings.hint", text: "Ona" }
+    assert std.text.contains(s.heard(), "TextField 'Name' 'Ona'")
+}
+
+test "the arrow down opens a select like Enter does, and the program finds the face's place" {
+    let s = stage("select.small")
+    s.key(.Tab)
+    s.key(.Down)
+    assert s.did()[0] == Did.Press("select.small")
+    let .Some(r) = s.w.rect_of(ui.key("root").child("select.small").child("it")) else { assert false; return }
+    assert r.h == (if std.os.macos() { 35.0 } else { 35.5 }) && r.w > 100.0
+}
+
+test "a screen reader hears every part once, by its name and what it is" {
+    for (key, hears) in [
+        ("button.primary.disabled", "Button 'Save changes' '' 8\n"), ("button.busy.sm", "Button 'Saving' 'busy' 8\n"), ("switch.on.disabled", "Switch 'Sync' '' 9\n")
+        ("field.settings.disabled", "TextField 'Name' 'Ona' 8\n"), ("checkbox.on", "Switch 'Pick' '' 1\n"), ("checkbox.mixed", "Switch 'Pick' 'mixed' 0\n"), ("checkbox.label", "Switch 'Keep a copy' '' 1\n")
+        ("search_field", "TextField 'Search' '' 0\n"), ("number_field", "TextField 'Hours' '09' 0\n"), ("combo_box", "TextField 'Zone' 'Blue' 0\n"), ("text_area.form", "TextField 'Notes' 'Two lines' 32\n")
+        ("segmented", "Group 'Density' '' 0\nRadioButton 'Compact' '' 0\nRadioButton 'Regular' '' 1\nRadioButton 'Wide' '' 8\n"), ("tabs", "Group 'Pages' '' 0\nButton 'General' '' 20\nButton 'Fields' '' 16\n")
+        ("choice_cards", "Grid 'Look' '' 0\nRadioButton 'Blue' '' 1\nRadioButton 'Sage' '' 0\n"), ("pill_choice.on", "Button 'Work' '3' 4\n")
+        ("chips", "Label 'Work' '' 0\nButton 'Remove Work' '' 0\nLabel 'Family' '' 0\nButton 'Remove Family' '' 0\nTextField 'Groups' '' 0\n")
+        ("slider", "Button 'Width' '40' 0\n"), ("progress_bar.thin", "Group 'Copying' '40%' 0\n"), ("progress_ring.known", "Group 'Download' '40%' 0\n"), ("progress_ring.unknown", "Group 'Download' '' 0\n")
+        ("spinner", "Image 'Busy' '' 0\n"), ("badge.count", "Label '3' '' 0\n"), ("section.nav", "Heading 'Mail' '' 0\n"), ("avatar.32", "")
+    ] {
+        assert stage(key).heard() == hears
+    }
+}
+
+test "arrows choose in a group and take the keyboard along, past what is off and round the ends" {
+    for (key, keys, ends) in [
+        ("segmented", [ui.KeyIn.Left, ui.KeyIn.Left, ui.KeyIn.Down], [0u64, 1, 0]), ("choice_cards", [ui.KeyIn.Right, ui.KeyIn.Up, ui.KeyIn.Left], [1, 0, 1])
+        ("tabs", [ui.KeyIn.End, ui.KeyIn.Right, ui.KeyIn.Left], [1, 0, 1]), ("tabs", [ui.KeyIn.Right, ui.KeyIn.Home, ui.KeyIn.End], [1, 0, 1])
+    ] {
+        let s = stage(key)
+        let group = ui.key("root").child(key).child("item")
+        s.key(.Tab)
+        if key == "segmented" { s.key(.Tab) }
+        for i in 0..3u64 {
+            s.key(keys[i])
+            let did = s.did()
+            assert did.len() == 1 && did[0] is .Chose { pick, .. } && pick.at == ends[i]
+            assert s.w.focused() == group.index(ends[i]).child("part").child("press") && s.w.focus_visible()
+        }
+    }
+}
+
+test "a slider goes by arrows, by tens, to its ends, and where it is dragged" {
+    let s = stage("slider")
+    s.key(.Tab)
+    for (k, to) in [(ui.KeyIn.Right, 41.0f32), (.Up, 42.0), (.Left, 41.0), (.Down, 40.0), (.PageUp, 50.0), (.PageDown, 40.0), (.End, 100.0), (.Home, 0.0)] {
+        s.key(k)
+        assert s.did()[0] == Did.Set { key: "slider", to }
+    }
+    s.give(.Down { x: 150.0, y: 10.0 })
+    s.give(.Move { x: 225.0, y: 10.0 })
+    s.give(.Up { x: 225.0, y: 10.0 })
+    let did = s.did()
+    assert did[did.len() - 1] == Did.Set { key: "slider", to: 75.0 }
+}
+
+test "a number is typed, stepped and held between its ends" {
+    let s = stage("number_field")
+    s.key(.Tab)
+    for (k, to) in [(ui.KeyIn.Up, 10.0f32), (.Down, 9.0), (.Char { ch: 49 }, 1.0), (.Char { ch: 50 }, 12.0), (.End, 23.0), (.Up, 23.0), (.Home, 0.0), (.Down, 0.0)] {
+        s.key(k)
+        assert s.did()[0] == Did.Set { key: "number_field", to }
+    }
+    let .Some(r) = s.w.rect_of(ui.key("root").child("number_field").child("steps").child("step")) else { assert false; return }
+    s.click(r)
+    assert s.did()[0] == Did.Set { key: "number_field", to: 1.0 }
+}
+
+test "a chip goes by its cross, or by Backspace once nothing is typed" {
+    let s = stage("chips")
+    for _i in 0..3u64 { s.key(.Tab) }
+    s.key(.Char { ch: 120 })
+    s.key(.Backspace)
+    let typed = s.did()
+    assert typed[0] == Did.Typed { key: "chips", text: "x" } && typed[1] == Did.Typed { key: "chips", text: "" }
+    s.key(.Backspace)
+    assert s.did()[0] == Did.Dropped { key: "chips", at: 1 }
+    let .Some(r) = s.w.rect_of(ui.key("root").child("chips").child("line").index(0).child("chip").index(0).child("remove")) else { assert false; return }
+    s.click(r)
+    assert s.did()[0] == Did.Dropped { key: "chips", at: 0 }
+}
+
+test "a combo box opens by the arrow down and by its chevron, and is typed in like a field" {
+    let s = stage("combo_box")
+    s.key(.Tab)
+    s.key(.Char { ch: 115 })
+    assert s.did()[0] == Did.Typed { key: "combo_box", text: "Blues" }
+    s.key(.Down)
+    assert s.did()[0] == Did.Press("combo_box")
+    let .Some(r) = s.w.rect_of(ui.key("root").child("combo_box").child("it").child("way").child("open")) else { assert false; return }
+    s.click(r)
+    assert s.did()[0] == Did.Press("combo_box")
+}
+
+test "a field takes the letters of all nine languages, and Japanese while it is still being composed" {
+    for text in ["Name", "añadir", "déjà reçu", "così è", "Grüße", "não, coração", "日本語", "한국어", "简体中文"] {
+        let s = stage("field.settings.hint")
+        s.key(.Tab)
+        s.give(.Commit { text: text.clone() })
+        let did = s.did()
+        assert did[did.len() - 1] == Did.Typed { key: "field.settings.hint", text: text.clone() }
+        // Backspace takes a whole letter.
+        s.key(.Backspace)
+        let less = s.did()
+        let .Typed { text: left, .. } = less[less.len() - 1] else { assert false; return }
+        assert left.len() < text.len()
+        assert std.text.contains(s.heard(), "'$left'")
+    }
+    let s = stage("field.settings.hint")
+    s.key(.Tab)
+    s.give(.Preedit { text: "にほん", cursor_start: 9, cursor_end: 9 })
+    assert s.did().is_empty()
+    s.give(.Preedit { text: "", cursor_start: 0, cursor_end: 0 })
+    s.give(.Commit { text: "日本", composed: true })
+    let did = s.did()
+    assert did[did.len() - 1] == Did.Typed { key: "field.settings.hint", text: "日本" }
+}
+test "letters stand in their line as WebKit puts them on a Mac" {
+    // Read in a WKWebView: the size, the line, and how far under its top the letters stand.
+    for (size, line, stand) in [(27.0f32, 32.0f32, 25.0f32), (19.0, 24.0, 18.0), (14.0, 21.0, 15.0), (16.0, 20.0, 16.0), (13.0, 16.0, 13.0), (12.0, 16.0, 12.0)] {
+        let ours = (line - own_line(size)) / 2.0 + size * 0.97
+        assert lift(size, line + 0.9) == lift(size, line)
+        if std.os.macos() { assert (ours - lift(size, line) - stand).abs() < 0.01 } else { assert lift(size, line) == 0.0 }
+    }
+}

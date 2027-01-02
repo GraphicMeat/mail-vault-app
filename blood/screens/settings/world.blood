@@ -1,0 +1,148 @@
+/// The map of Network activity: the countries of `world_data` filled in, as a picture. Blood's canvas holds 128 triangles
+/// and the countries need thousands, so they are filled here and handed over as a PNG.
+namespace settings
+
+const MAP_KEY: str = "settings:map"
+const MAP_W: u64 = 1032
+const MAP_H: u64 = 450
+/// The field of the countries' corners.
+const FIELD_W: f32 = 1000.0
+const FIELD_H: f32 = 436.0
+/// What a country that is chosen has around it, among the numbers of the grid.
+const EDGE: u8 = 255
+
+/// The closed lines of a country, corner by corner.
+fn shape(text: str) -> Vec<Vec<(f32, f32)>> {
+    let out: Vec<Vec<(f32, f32)>> = []
+    let one: Vec<(f32, f32)> = []
+    let (n, x): (f32, f32) = (0.0, 0.0)
+    let b = std.bytes.of_str(text)
+    for i in 0..b.len() {
+        if b[i] >= 48 && b[i] <= 57 { n = n * 10.0 + (b[i] - 48).to_f32() }
+        else if b[i] == 44 { x = n; n = 0.0 }
+        else { one.push((x, n)); n = 0.0; if b[i] == 59 { out.push(std.mem.replace(mut one, [])) } }
+    }
+    one.push((x, n))
+    out.push(move one)
+    out
+}
+/// Whether the point of the field is in it: inside an odd number of its lines.
+fn inside(of: Vec<Vec<(f32, f32)>>, x: f32, y: f32) -> bool {
+    let odd = false
+    for line in of { for i in 0..line.len() {
+        let (a, z) = (line[i], line[(i + 1) % line.len()])
+        if (a.1 > y) != (z.1 > y) && x < (z.0 - a.0) * (y - a.1) / (z.1 - a.1) + a.0 { odd = !odd }
+    } }
+    odd
+}
+/// The one of `codes` at a place of the map, told in parts of its width and height.
+pub fn country_at(codes: Vec<str>, x: f32, y: f32) -> str {
+    for (code, text) in WORLD { if codes.contains(code) && inside(shape(text), x * FIELD_W, y * FIELD_H) { return code.clone() } }
+    ""
+}
+
+/// How strong a country's color is, in hundredths: by the order of its size, not by its size.
+pub fn strength(n: i64, most: i64) -> u32 {
+    let share = if most > 1 { ln(1.0 + n.to_f64()) / ln(1.0 + most.to_f64()) } else { 1.0 }
+    (25.0 + 75.0 * share).round().to_u32()
+}
+/// The natural logarithm of what is 1 or more.
+fn ln(x: f64) -> f64 {
+    let (m, e): (f64, f64) = (x, 0.0)
+    while m > 1.5 { m /= 2.0; e += 1.0 }
+    let z = (m - 1.0) / (m + 1.0)
+    let (sum, power): (f64, f64) = (0.0, z)
+    for i in 0..9u64 { sum += power / (2 * i + 1).to_f64(); power *= z * z }
+    2.0 * sum + e * 0.6931471805599453
+}
+
+/// The map as a PNG: countries without connections are `plain`, the others by their own color, `lit` stands in a line of `ink`.
+pub fn world_picture(of: Vec<(str, u32)>, lit: str, ground: u32, plain: u32, ink: u32) -> Vec<u8> {
+    // Twice as fine as the picture, which softens its edges.
+    let (w, h) = (MAP_W * 2, MAP_H * 2)
+    let scale = w.to_f32() / FIELD_W
+    let grid: Vec<u8> = Vec.filled(w * h, 0u8)
+    let inks: Vec<u32> = [ground]
+    let all: Vec<Vec<Vec<(f32, f32)>>> = []
+    for n in 0..WORLD.len() {
+        let (code, text) = WORLD[n]
+        inks.push(if (of.find_index { o => o.0 == code }) is .Some(i) { of[i].1 } else { plain })
+        all.push(shape(text))
+        fill(mut grid, w, h, all[n], scale, (n + 1).to_u8())
+    }
+    // A thin line of the ground lies between them.
+    for n in 0..all.len() { around(mut grid, w, h, all[n], scale, 0, 0) }
+    for n in 0..all.len() { if WORLD[n].0 == lit { around(mut grid, w, h, all[n], scale, EDGE, 1) } }
+    let out: Vec<u8> = Vec.with_capacity(MAP_W * MAP_H * 4)
+    for y in 0..MAP_H { for x in 0..MAP_W {
+        let (r, g, b) = (0u32, 0u32, 0u32)
+        for k in 0..4u64 {
+            let at = grid[(y * 2 + k / 2) * w + x * 2 + k % 2]
+            let one = if at == EDGE { ink } else { inks[at.to_u64()] }
+            r += one >> 16; g += one >> 8 & 255; b += one & 255
+        }
+        out.push((r / 4).to_u8()); out.push((g / 4).to_u8()); out.push((b / 4).to_u8()); out.push(255)
+    } }
+    image.png_encode(image.Image { w: MAP_W.to_u32(), h: MAP_H.to_u32(), pixels: move out }) catch { _ => [] }
+}
+/// Row by row: between every second place where its lines cross the row.
+fn fill(mut grid: Vec<u8>, w: u64, h: u64, of: Vec<Vec<(f32, f32)>>, scale: f32, mark: u8) {
+    let (top, low): (f32, f32) = (FIELD_H, 0.0)
+    for line in of { for p in line { top = top.min(p.1); low = low.max(p.1) } }
+    for y in (top * scale).to_u64()..std.num.min((low * scale).to_u64() + 1, h) {
+        let at = (y.to_f32() + 0.5) / scale
+        let cuts: Vec<f32> = []
+        for line in of { for i in 0..line.len() {
+            let (a, z) = (line[i], line[(i + 1) % line.len()])
+            if (a.1 > at) != (z.1 > at) { cuts.push(((z.0 - a.0) * (at - a.1) / (z.1 - a.1) + a.0) * scale) }
+        } }
+        std.slice.sort_f32(mut cuts)
+        for i in 0..cuts.len() / 2 { for x in (cuts[2 * i] + 0.5).to_u64()..std.num.min((cuts[2 * i + 1] + 0.5).to_u64(), w) { grid[y * w + x] = mark } }
+    }
+}
+/// Its lines, `wide` cells wider on every side than one.
+fn around(mut grid: Vec<u8>, w: u64, h: u64, of: Vec<Vec<(f32, f32)>>, scale: f32, mark: u8, wide: i64) {
+    for line in of { for i in 0..line.len() {
+        let (a, z) = (line[i], line[(i + 1) % line.len()])
+        let steps = (((z.0 - a.0).abs().max((z.1 - a.1).abs()) * scale).ceil()).max(1.0)
+        for s in 0..steps.to_u64() {
+            let part = s.to_f32() / steps
+            let (x, y) = (((a.0 + (z.0 - a.0) * part) * scale).to_i64(), ((a.1 + (z.1 - a.1) * part) * scale).to_i64())
+            for dy in -wide..wide + 1 { for dx in -wide..wide + 1 {
+                let (px, py) = (x + dx, y + dy)
+                if px >= 0 && py >= 0 && px < w.to_i64() && py < h.to_i64() { grid[py.to_u64() * w + px.to_u64()] = mark }
+            } }
+        }
+    } }
+}
+
+/// Asks for the map again when what it shows is another.
+fn State.follow_map(mut s: State, mut d: frame.Desk) {
+    if !s.open || s.minimized || s.page != "network-activity" { return }
+    let c = d.c
+    let now = "${s.net.country} ${c.bg} ${c.hover} ${c.ring} ${c.ink} ${s.net.places.encode()}"
+    if s.net.map == now { return }
+    s.net.map = now
+    let (most, of): (i64, Vec<(str, u32)>) = (0, [])
+    for i in 0..s.net.places.len() { let p = s.net.places.at(i) ?? .Null; if field_text(p, "country") != "local" { most = std.num.max(most, amount(p, "connections")) } }
+    for i in 0..s.net.places.len() { let p = s.net.places.at(i) ?? .Null; of.push((field_text(p, "country"), looks.mix(c.hover, c.ring, strength(amount(p, "connections"), most)))) }
+    d.orders.push(.Picture { key: MAP_KEY, file: "", bytes: std.bytes.Bytes.from_vec(world_picture(of, s.net.country, c.bg, c.hover, c.ink)), side: MAP_W.to_u32() })
+}
+/// What is known of the place under the pointer, in the map's corner.
+fn State.place_bits(s: State, d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    for i in 0..s.net.places.len() {
+        let p = s.net.places.at(i) ?? .Null
+        let code = field_text(p, "country")
+        if code == "" || code != s.net.over { continue }
+        let n = amount(p, "connections")
+        let of: Vec<Bit> = [
+            hug(if code == "local" { t(d, "netActivity.map.localNetwork") } else { country_name(d, code) }, 12.0, 16.0, looks.MEDIUM, c.ink)
+            hug("${d.words.tv("netActivity.map.connections", [("count", .Count(n))])} · ${t(d, "netActivity.sent")} ${d.words.bytes(amount(p, "bytesUp").to_u64())} · ${t(d, "netActivity.received")} ${d.words.bytes(amount(p, "bytesDown").to_u64())}", 12.0, 16.0, looks.REGULAR, c.muted)
+        ]
+        let hosts = strings(p.get("hosts") ?? .Null)
+        if hosts.len() > 0 { of.push(words_of("${t(d, "netActivity.map.topHosts")}: ${std.text.join(hosts, ", ")}", 12.0, 16.0, c.muted)) }
+        return of
+    }
+    []
+}

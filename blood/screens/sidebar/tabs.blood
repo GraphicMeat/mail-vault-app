@@ -1,0 +1,278 @@
+/// Folder tabs above the list, and the panel with every folder behind its last chip.
+namespace sidebar
+
+/// One chip.
+pub struct Chip { pub text: str, pub icon: str, pub color: u32, pub count: u64, pub on: bool, pub account: str, pub path: str, pub view: str, pub at: u64, pub pinned: bool }
+
+pub fn chips(s: State, d: frame.Desk) -> Vec<Chip> {
+    let out: Vec<Chip> = []
+    if d.place is .View { id, .. } {
+        for k in shown_view_folders(s, d, id, true) {
+            let (icon, color) = view_folder_look(d, s.loaded.view_folders[k])
+            out.push(Chip { text: view_folder_name(d.words, s.loaded.view_folders[k]), icon, color, count: s.loaded.view_folders[k].unread ?? 0, on: view_folder_on(d, s.loaded.view_folders[k]), account: "", path: "", view: id.clone(), at: k, pinned: false })
+        }
+        return out
+    }
+    if unified_open(d) is .Some((group, open)) {
+        // Only the Inbox is counted, and only while it isn't the one that is open.
+        let unread = total_unread(s, d, if group.is_empty() { shown_accounts(d) } else { group_accounts(d, group) })
+        for i in 0..UNIFIED.len() {
+            let (key, icon, color) = UNIFIED[i]
+            out.push(Chip { text: d.words.t(key), icon: icon.clone(), color, count: if i == 0 && open != 0 { unread } else { 0 }, on: i == open, account: "", path: "", view: "", at: i, pinned: false })
+        }
+        return out
+    }
+    let account = s.current(d)
+    let boxes = s.loaded.boxes_of(account)
+    let pinned = strings(d.pref("pinnedFolders").get(account) ?? .Null)
+    let active = open_mailbox(d, account)
+    let tabs = tab_folders(boxes, pinned)
+    if !active.is_empty() && (tabs.find_index { b => b.path == active }) is .None {
+        for b in boxes { if b.path == active { tabs.push(b.clone()) } }
+    }
+    let names = picker_labels(tabs)
+    for i in 0..tabs.len() {
+        let b = tabs[i].clone()
+        let unseen = if s.loaded.unseen.get_view(account) is .Some(m) { m.lookup(b.path) ?? 0 } else { 0 }
+        let color = color_of(d, account, b)
+        out.push(Chip {
+            text: if is_inbox(b.path) { d.words.t("sidebar.inbox") } else { names[i].clone() }, icon: folder_icon(b), color, count: if b.path == active { 0 } else { unseen }
+            on: b.path == active, account: account.clone(), path: b.path.clone(), view: "", at: i, pinned: pinned.contains(b.path)
+        })
+    }
+    out
+}
+
+/// What a list without a tree calls each folder: two that read the same go up their path, parent by parent, until they differ.
+pub fn picker_labels(boxes: Vec<Mailbox>) -> Vec<str> {
+    let trails: Vec<Vec<str>> = []
+    let deep: Vec<u64> = []
+    for b in boxes {
+        let trail: Vec<str> = []
+        // A list without a delimiter still tells it: the character before the name at the end of the path.
+        let cut: str = if !b.delim.is_empty() { b.delim.clone() } else if b.path != b.name && b.path.ends_with(b.name) && b.path.len() > b.name.len() {
+            b.path[b.path.len() - b.name.len() - 1..b.path.len() - b.name.len()].clone()
+        } else { "" }
+        if cut.is_empty() { trail.push(label(b.name)) } else { for part in b.path.split(cut) { trail.push(label(part)) } }
+        trails.push(trail)
+        deep.push(1)
+    }
+    while true {
+        let out: Vec<str> = []
+        for i in 0..trails.len() {
+            let text = ""
+            for k in trails[i].len() - std.num.min(deep[i], trails[i].len())..trails[i].len() { text = if text.is_empty() { trails[i][k].clone() } else { "$text \u{203a} ${trails[i][k]}" } }
+            out.push(text)
+        }
+        let again = false
+        for i in 0..out.len() {
+            let twin = false
+            for k in 0..out.len() { if k != i && out[k] == out[i] { twin = true } }
+            if twin && deep[i] < trails[i].len() { deep[i] += 1; again = true }
+        }
+        if !again { return out }
+    }
+    []
+}
+
+/// Room between a chip's parts, and between two chips.
+const PART_GAP: f32 = 5.0
+const CHIP_GAP: f32 = 2.0
+/// The track's line and the air inside it.
+const TRACK_EDGE: f32 = 3.0
+/// An arrow beside the track, and the button for every folder with the room before it.
+const STEP: f32 = 30.0
+const MORE: f32 = 32.0
+/// The panel's width.
+pub const FOLDERS_W: f32 = 300.0
+
+/// Where the chips lie: the track's left end and width, how far they are scrolled and how far they can be.
+@derive(Copy, Eq)
+pub struct Track { pub x: f32, pub w: f32, pub off: f32, pub most: f32 }
+
+/// The track for chips this wide in a row `w` wide. `on` is the open chip, which is brought in sight.
+pub fn track(widths: Vec<f32>, w: f32, more: bool, off: f32, on: Option<u64>) -> Track {
+    let inner: f32 = 2.0 * TRACK_EDGE
+    let (left, right): (f32, f32) = (0.0, 0.0)
+    for i in 0..widths.len() {
+        if i > 0 { inner += CHIP_GAP }
+        if on == .Some(i) { left = inner - TRACK_EDGE; right = left + widths[i] }
+        inner += widths[i]
+    }
+    let room = w - 16.0 - (if more { MORE } else { 0.0 })
+    if inner <= room + 1.0 { return Track { x: 8.0, w: inner, off: 0.0, most: 0.0 } }
+    let wide = room - 2.0 * STEP
+    let most = inner - wide
+    let to = std.num.max(0.0, std.num.min(off, most))
+    if on is .Some(_) { to += std.num.min(0.0, left - to) + std.num.max(0.0, right - to - wide) }
+    Track { x: 8.0 + STEP, w: wide, off: std.num.max(0.0, std.num.min(to, most)), most }
+}
+/// Where an arrow or the wheel takes the chips.
+pub fn Track.to(t: Track, by: f32) -> f32 { std.num.max(0.0, std.num.min(t.off + by, t.most)) }
+/// An arrow goes three quarters of the track.
+pub fn Track.step(t: Track) -> f32 { std.num.max(60.0, t.w * 0.75) }
+
+/// What the chips stand for, to know that another one was opened since they were scrolled by hand.
+priv fn open_chip(all: Vec<Chip>) -> (Option<u64>, str) {
+    for i in 0..all.len() { if all[i].on { return (.Some(i), "${all[i].account}|${all[i].view}|${all[i].path}|${all[i].at}") } }
+    (.None, "")
+}
+
+/// The row, `w` wide: chips that don't fit are reached with the arrows and the wheel.
+pub fn State.draw_tabs<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, w: f32, send: |move Msg| -> M) {
+    v.scope("sidebar-tabs", |move m: Msg| -> M { send(move m) }) { mut v => draw_strip(s, mut v, d, w) }
+}
+
+priv fn draw_strip(s: State, mut v: ui.View<Msg>, d: frame.Desk, w: f32) {
+    let c = d.c
+    let all = chips(s, d)
+    let widths: Vec<f32> = []
+    for i in 0..all.len() {
+        let one = all[i]
+        widths.push(37.0 + text_wide(mut v, one.text) + (if one.pinned { 10.0 + PART_GAP } else { 0.0 }) + (if one.count > 0 { PART_GAP + text_wide(mut v, capped(one.count), looks.MEDIUM_TAB) } else { 0.0 }))
+    }
+    let (on, name) = open_chip(all)
+    // Only an account's own folders have more to show than the chips.
+    let more = !(unified_open(d) is .Some(_) || d.place is .View { .. })
+    let t = track(widths, w, more, s.tab_off, if s.tab_held == name { .None } else { on })
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    let paper = v.style(ui.Style { bg: looks.paint(c.list) })
+    v.col("strip", ui.Box { w: pt(w), h: pt(frame.TABS_H), style: paper }) { mut v =>
+        v.stack("row", ui.Box { h: pt(48.0) }) { mut v =>
+            let ground = v.style(ui.Style { radius: 8.0, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line) })
+            if !all.is_empty() { v.col("box", spot(t.x, 7.0, t.w, 34.0)) { mut v => v.rect("b", ui.Box { w: pt(t.w), h: pt(34.0), style: ground }) } }
+            let clip = v.style(ui.Style { clip_children: true })
+            v.col("window", spot(t.x + 1.0, 8.0, t.w - 2.0, 32.0)) { mut v =>
+                v.stack("chips", ui.Box { w: pt(t.w - 2.0), h: pt(32.0), style: clip }) { mut v =>
+                    // A box that is narrower than what it holds and keeps it at its end lets it out at the left.
+                    let long = t.most + t.w - 2.0
+                    v.row("slid", ui.Box { w: pt(long - t.off), h: pt(32.0), justify: .End }) { mut v => v.stack("all", ui.Box { w: pt(long), h: pt(32.0) }) { mut v =>
+                        let x = TRACK_EDGE - 1.0
+                        for i in 0..all.len() {
+                            // One that is wholly out of sight isn't drawn.
+                            if x + widths[i] > t.off && x < t.off + t.w { chip(mut v, d, i, all[i], x, widths[i]) }
+                            x += widths[i] + CHIP_GAP
+                        }
+                    } }
+                }
+                if t.most > 0.0 {
+                    v.on_input_masked(ui.InputMask.of(.Wheel)) { move e =>
+                        if e.kind is .Wheel { dy, dx, .. } { .Send(.TabScroll { to: t.to(dx + dy), at: name.clone() }) } else { .Pass }
+                    }
+                }
+            }
+            if t.most > 0.0 {
+                let title = d.words.t("sidebar.folderTabs")
+                arrow_button(mut v, d, "back", looks.ICON_CHEVRON_LEFT, "$title \u{b7} ${d.words.t("common.previous")}", 8.0, t.off > 1.0, .TabScroll { to: t.to(0.0 - t.step()), at: name.clone() })
+                arrow_button(mut v, d, "on", looks.ICON_CHEVRON_RIGHT, "$title \u{b7} ${d.words.t("common.next")}", t.x + t.w, t.off < t.most - 1.0, .TabScroll { to: t.to(t.step()), at: name.clone() })
+            }
+            if more {
+                // The panel ends where the button ends.
+                v.col("under", spot(w - 8.0 - FOLDERS_W, 10.0, FOLDERS_W, 28.0)) { mut v => v.spacer("anchor", pt(FOLDERS_W), pt(28.0)) }
+                let open = d.over.is_open("sidebar:allfolders")
+                if open { block(mut v, "lit", w - 36.0, 10.0, 28.0, 28.0, c.hover, 8.0) }
+                tool(mut v, d, "more", looks.ICON_MORE_HORIZONTAL, d.words.t("sidebar.allFolders"), w - 36.0, 10.0, 28.0, 16.0, if open { c.ink } else { quiet_ink(c) }, .TabsMore { under: v.scope_id().child("under").child("anchor") })
+            }
+        }
+        v.rect("foot", ui.Box { h: pt(1.0), style: line })
+    }
+}
+
+priv fn text_wide(mut v: ui.View<Msg>, text: str, face: u8 = looks.MEDIUM) -> f32 { v.measure_text(text, ui.Font { face, explicit_face: true, size_pt: 13.0 }) }
+
+/// The light theme draws these a step stronger than muted; the dark one does not.
+priv fn quiet_ink(c: looks.Colors) -> u32 { if (c.list & 0xff) < 0x80 { c.muted } else { looks.mix(c.muted, c.ink, 25) } }
+
+priv fn arrow_button(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, name: str, x: f32, on: bool, move msg: Msg) {
+    let c = d.c
+    if on { tool(mut v, d, key, icon, name, x, 6.0, STEP, 16.0, c.ink, move msg, false, 36.0) }
+    else { glyph(mut v, key, icon, x + 7.0, 16.0, 16.0, looks.mix(c.muted, c.list, 50)) }
+}
+
+priv fn chip(mut v: ui.View<Msg>, d: frame.Desk, i: u64, one: Chip, x: f32, w: f32) {
+    let c = d.c
+    v.col_at("chip", i, ui.Box { w: pt(w), h: pt(30.0), pad: ui.Insets { left: x, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        let style = if one.on { v.style(ui.Style { radius: 6.0, bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), border_w: 1.0, border: looks.paint(looks.mix(c.fill, 0xffffff, 30)) }) } else { v.style(ui.Style { radius: 6.0, hover_bg: looks.paint(c.hover) }) }
+        v.stack("hit", ui.Box { w: pt(w), h: pt(28.0), style }) { mut v =>
+            v.describe_label(one.text)
+            if one.on { v.describe(ui.SELECTED, "") }
+            let msg = if !one.view.is_empty() { Msg.ViewFolder { id: one.view.clone(), at: one.at } }
+                else if one.account.is_empty() { Msg.Unified { at: one.at, group: open_group(d) } }
+                else { Msg.Folder { account: one.account.clone(), path: one.path.clone() } }
+            v.on_click(msg)
+            if !one.account.is_empty() {
+                v.on_key(.F { n: 10 }, ui.Mods { shift: true }, .FolderMenu { account: one.account.clone(), path: one.path.clone(), x: 400.0, y: 80.0 })
+            }
+            let ink = if one.on { 0xffffff } else { quiet_ink(c) }
+            glyph(mut v, "i", one.icon, 9.0, 7.0, 14.0, one.color)
+            let wide = text_wide(mut v, one.text)
+            word(mut v, "n", one.text, 28.0, 5.5, wide + 1.0, 17.55, 13.0, looks.MEDIUM, ink)
+            let next = 28.0 + wide + PART_GAP
+            if one.pinned { glyph(mut v, "p", looks.ICON_PIN, next, 9.0, 10.0, if one.on { ink } else { c.accent }); next += 10.0 + PART_GAP }
+            if one.count > 0 { word(mut v, "c", capped(one.count), next, 5.5, w - next, 17.55, 13.0, looks.MEDIUM_TAB, c.muted) }
+        }
+        if !one.account.is_empty() {
+            let account = one.account.clone()
+            let path = one.path.clone()
+            layers.context(mut v) { px, py => Msg.FolderMenu { account: account.clone(), path: path.clone(), x: px, y: py } }
+        }
+    }
+}
+
+/// The panel's air with its edge, and the room inside.
+pub const FOLDERS_PAD: f32 = 9.0
+const PANEL_IN: f32 = FOLDERS_W - 2.0 * FOLDERS_PAD
+const PANEL_ROW: f32 = 36.0
+
+/// The panel behind the tabs' last button: New folder, close, and the whole tree of the account.
+pub fn draw_all_folders(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let account = s.current(d)
+    let l = layout(d)
+    l.folders = "tabs"
+    let (server, local, _) = folder_lines(s, d, l, account)
+    let most = std.num.min(d.size.h * 0.7, 520.0) - 2.0 * FOLDERS_PAD - 34.0
+    v.col("panel", ui.Box { w: pt(PANEL_IN) }) { mut v =>
+        v.stack("head", ui.Box { h: pt(34.0) }) { mut v =>
+            tool(mut v, d, "new", looks.ICON_PLUS, d.words.t("sidebar.newFolder"), 0.0, 0.0, 28.0, 14.0, c.muted, .NewFolder { account: account.clone() })
+            tool(mut v, d, "close", looks.ICON_X, d.words.t("sidebar.closeFolderList"), PANEL_IN - 28.0, 0.0, 28.0, 15.0, c.muted, .TabsShut)
+        }
+        v.scroll("tree", ui.Box { h: .Hug, max_h: most }) { mut v =>
+            if server.is_empty() && local.is_empty() { draw_folder_list(s, mut v, d, l, measures(l.compact, d.size.h), account, SECTION_X) }
+            for i in 0..server.len() { panel_row(mut v, d, account, server[i], i) }
+            if !local.is_empty() {
+                v.stack("mine", ui.Box { h: pt(40.0) }) { mut v => word(mut v, "t", d.words.t("sidebar.onThisComputer"), 8.0, 16.0, PANEL_IN - 16.0, 18.0, 12.0, looks.SEMIBOLD, c.muted) }
+                for i in 0..local.len() { panel_row(mut v, d, account, local[i], 10000 + i) }
+            }
+        }
+    }
+}
+
+priv fn panel_row(mut v: ui.View<Msg>, d: frame.Desk, account: str, line: Line, ix: u64) {
+    let c = d.c
+    let active = open_mailbox(d, account) == line.path
+    v.col_at("row", ix, ui.Box { h: pt(PANEL_ROW) }) { mut v =>
+        let near = !active && v.hover_within(v.scope_id().child("in"))
+        let style = if active { v.style(ui.Style { radius: 8.0, bg: looks.paint(looks.mix(c.surface, c.accent, 10)) }) } else { row_ground(mut v, c, false, near, 8.0) }
+        v.stack("in", ui.Box { h: pt(PANEL_ROW), style }) { mut v =>
+            let left = 8.0 + line.depth.to_f32() * 12.0
+            let icon_x = left + (if line.kids { 22.0 } else { 18.0 })
+            v.stack("hit", ui.Box { w: pt(PANEL_IN), h: pt(PANEL_ROW) }) { mut v =>
+                v.describe_label(line.text)
+                if active { v.describe(ui.SELECTED, "") }
+                if !line.noselect { v.on_click(.Folder { account: account.clone(), path: line.path.clone() }) }
+                else if line.kids { v.on_click(.TreeToggle { account: account.clone(), path: line.path.clone() }) }
+                glyph(mut v, "i", line.icon, icon_x, 10.0, 16.0, line.color)
+                let count = if line.count > 0 { capped(line.count) } else { "" }
+                let end = PANEL_IN - 8.0 - (if count.is_empty() { 0.0 } else { 28.0 }) - (if line.pinned { 20.0 } else { 0.0 })
+                word(mut v, "n", line.text, icon_x + 24.0, 7.5, end - icon_x - 24.0, 21.0, 14.0, looks.REGULAR, if active { c.accent } else { c.ink })
+                if line.pinned { glyph(mut v, "pin", looks.ICON_PIN, end + 8.0, 12.0, 12.0, c.muted) }
+                if !count.is_empty() { ending(mut v, "c", count, PANEL_IN - 48.0, 10.0, 40.0, 16.0, 12.0, looks.REGULAR_TAB, c.muted) }
+            }
+            layers.context(mut v) { px, py => Msg.FolderMenu { account: account.clone(), path: line.path.clone(), x: px, y: py } }
+            if line.kids {
+                tool(mut v, d, "twist", if line.open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, d.words.tv(if line.open { "sidebar.collapseFolder" } else { "sidebar.expandFolder" }, [("name", .Text(line.text.clone()))]), left - 2.0, 9.0, 18.0, 14.0, c.ink, .TreeToggle { account: account.clone(), path: line.path.clone() })
+            }
+        }
+    }
+}

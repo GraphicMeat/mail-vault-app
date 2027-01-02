@@ -1,0 +1,101 @@
+/// One mail is asked for, one mail goes out: over lost answers, a quit, and the scheduled mail it replaces.
+namespace compose
+
+test "\"Send at\" lost, its list too, then sent now: one mail" {
+    provide { std.sys.Host } {
+        let r = real(0)?
+        r.armed(); r.silent = ""; r.cut = "scheduled.create"; r.done = true; r.on(.Send)
+        // The list answers here: found. The control.
+        assert r.queued() == 1 && r.s.windows.is_empty()
+        let q = real(0)?
+        q.armed(); q.silent = "scheduled.list"; q.cut = "scheduled.create"; q.done = true; q.on(.Send)
+        let no = q.s.windows[0].no
+        q.silent = ""
+        // The daemon is away for the twenty seconds in which the list is asked for.
+        for _ in 0..6u64 { q.hear(.Answer { tag: "later:$no:look", result: .Err(.Unavailable { why: .Closed }) }); let keep: Vec<(str, u64)> = []; for w in q.waits { if !std.text.contains(w.0, "lookagain") { keep.push(w.clone()) } }; q.waits = move keep; q.s.hear(.After { tag: "later:$no:lookagain" }, mut q.d); let _ = q.d.take() }
+        assert q.s.windows.len() == 1 && q.s.windows[0].going == .No && q.s.windows[0].error != ""
+        q.on(.Unarm); q.verdict = "\"kind\":\"ready\",\"route\":{\"delay\":null}"; q.on(.Send)
+        q.post.fire()
+        assert q.post.handed == 1
+    }
+}
+test "undone, sent again in the same minute, and the daemon sent it: it is told and the draft goes" {
+    provide { std.sys.Host } {
+        for again in [false, true] {
+            let r = real(15)?
+            r.on(.Send)
+            if again { let no = r.s.outbox.items[0].no; r.on(.Undo { no }); r.on(.Send) }
+            // The Mac slept through the undo window: the daemon's clock was first.
+            r.post.fire(); r.pass(":due")
+            assert r.post.handed == 1 && r.vault.discarded
+        }
+    }
+}
+test "an edited scheduled mail sent now, quit in the undo window, sent after the start: one mail" {
+    provide { std.sys.Host } {
+        let r = in_folder("queued")?
+        r.real = true; r.d.set(.Compose, "sendDelay", .from_f64(15.0)); r.run()
+        r.on(.Folder(.Edit { id: "s1" })); r.rows = ""
+        r.post.rows = [Row { id: "s1", subject: "Hi", time: "2026-12-01T09:00", status: "queued" }]
+        r.on(.Subject { text: "Edited" }); r.on(.Unarm); r.on(.Send)
+        assert r.s.outbox.items.len() == 1 && r.post.handed == 0
+        r.restart(true)?
+        r.pass("kept"); r.pass("out:")
+        let no = r.s.outbox.items[0].no
+        r.on(.Edit { no }); r.on(.Send); r.pass(":due")
+        r.post.fire()
+        assert r.post.handed == 1
+    }
+}
+test "a quit while a scheduled mail is edited, then its window is sent: one mail" {
+    provide { std.sys.Host } {
+        for later in [false, true] {
+            let q = in_folder("queued")?
+            q.real = true; q.on(.Folder(.Edit { id: "s1" })); q.rows = ""
+            q.post.rows = [Row { id: "s1", subject: "Hi", time: "2026-12-01T09:00", status: "queued" }]
+            q.on(.Subject { text: "New words" })
+            q.restart(true)?
+            let no = q.s.windows[0].no
+            q.on(.Restore { no })
+            if later { q.armed() }
+            q.on(.Send); q.pass("out:")
+            q.post.fire()
+            assert q.post.handed == 1
+        }
+    }
+}
+test "the same edit without a quit is one mail" {
+    provide { std.sys.Host } {
+        let q = in_folder("queued")?
+        q.real = true; q.on(.Folder(.Edit { id: "s1" })); q.rows = ""
+        q.post.rows = [Row { id: "s1", subject: "Hi", time: "2026-12-01T09:00", status: "queued" }]
+        q.on(.Subject { text: "New words" }); q.on(.Unarm); q.on(.Send); q.pass("out:"); q.post.fire()
+        assert q.post.handed == 1
+    }
+}
+test "the window that came back after a quit, sent with a time: one mail is left" {
+    provide { std.sys.Host } {
+        let q = in_folder("queued")?
+        q.real = true; q.on(.Folder(.Edit { id: "s1" })); q.rows = ""
+        q.post.rows = [Row { id: "s1", subject: "Hi", time: "2026-12-01T09:00", status: "queued" }]
+        q.on(.Subject { text: "New words" })
+        q.restart(true)?
+        let no = q.s.windows[0].no
+        q.on(.Restore { no }); q.armed(); q.on(.Send); q.pass("out:")
+        q.post.fire()
+        assert q.post.handed == 1
+    }
+}
+test "the same when the daemon is back before the second try" {
+    provide { std.sys.Host } {
+        let q = real(0)?
+        q.armed(); q.silent = "scheduled.list"; q.cut = "scheduled.create"; q.done = true; q.on(.Send)
+        let no = q.s.windows[0].no
+        for _ in 0..6u64 { q.hear(.Answer { tag: "later:$no:look", result: .Err(.Unavailable { why: .Closed }) }); let keep: Vec<(str, u64)> = []; for w in q.waits { if !std.text.contains(w.0, "lookagain") { keep.push(w.clone()) } }; q.waits = move keep; q.s.hear(.After { tag: "later:$no:lookagain" }, mut q.d); let _ = q.d.take() }
+        q.silent = ""
+        q.hear(.Gone); q.hear(.Fresh)
+        q.on(.Unarm); q.verdict = "\"kind\":\"ready\",\"route\":{\"delay\":null}"; q.on(.Send)
+        q.post.fire()
+        assert q.post.handed == 1
+    }
+}

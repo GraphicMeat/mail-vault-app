@@ -1,0 +1,23 @@
+# Texts that are compared by eye: key | the text it begins with | why
+# One paragraph of several pieces is one text in Blood.
+storage.* | If you use a backup folder | Danger Zone's second sentence, in the same paragraph as the one before
+storage.* | Empties your vault on this device | the same paragraph
+storage.empty.ask | Every email in your vault, every account | the question's two sentences, one paragraph
+storage.page.stopped | PREMIUM | the app spaces these letters, ours stand in the middle of a pill as wide
+backup.config.* | MailVault always keeps its working copy | one paragraph with a bold part, drawn word by word here
+backup.config.* | second, independent copy | the bold part
+backup.config.* | on a drive you control | the rest of it
+backup.config.* | =a | its pieces, word by word
+backup.config.* | kept for the long term: emails | its pieces
+backup.config.* | =them from it. | its pieces
+backup.abd.* | PREMIUM | the app spaces these letters, ours stand in the middle of a pill as wide
+portable.page.free | =PREMIUM | its letters stand apart in today's app; the pill is as wide
+migration.folders.rest | Suppliers | under the edge of the list, which scrolls
+migration.folders.rest | =2 | the same row's count
+migration.folders.rest | =2 emails | the same row's count
+migration.review.rest | Clients/Tenderloin | under the edge of the table, which scrolls
+capsule.config.rest | =what was there when | its second paragraph has a slanted middle; ours is one text
+capsule.config.rest | Your actual emails | the same paragraph
+capsule.config.rest | , so they take | the same paragraph
+storage.page.used | 3 saved messages | one paragraph of two texts today, one here, as wide and as high
+storage.page.used | (1.5 MB) | the rest of it

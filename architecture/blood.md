@@ -1,0 +1,34 @@
+# The Blood interface
+
+`blood/` holds a second interface for the Mac app, written in the Blood language and drawn without a web view. It is experimental. The same
+build carries both; Settings, Appearance has the switch, in both. Everything behind the interface (daemon, vault, settings) is the same.
+
+## One bundle, two programs
+
+- `Contents/MacOS/mailvault` is always what macOS starts. First thing in `main`, `src-tauri/src/interface.rs` reads the choice and, for Blood,
+  replaces its own process with `Contents/MacOS/mailvault-blood` (`exec`): no window, lock or daemon exists yet, so there is one Dock icon and never two interfaces.
+- The choice is the file `interface` in the app's data folder (`src-core/src/interface.rs`): `blood`, or `blood starting` until Blood has drawn its first picture.
+  A start that finds `blood starting` opens today's interface and clears the choice: a Blood that cannot open a window never locks anyone out.
+- Back: Blood clears the choice, ends its daemon, and opens MailVault again (`macparts_reopen`).
+- The switch shows only where Blood can run (`program()`): an installed copy, Apple silicon, macOS 15 or newer, not the App Store build, not a portable one.
+  Other copies do not contain the program.
+
+## Build and signing
+
+- `scripts/build-blood.sh <app>` fetches the pinned compiler (checked by its SHA-256), builds, and copies the program and its fonts and texts into the bundle.
+  `scripts/build-developer-id.sh` calls it before signing.
+- The program is signed with `src-tauri/entitlements-blood.plist`, which holds only `app-sandbox` and `inherit`. With the app's full rights it is killed at `exec`.
+  It keeps the identifier `com.mailvault.app`, so bookmarks to chosen folders open in both.
+
+## Keeping it in step
+
+- Blood is the shell of the same daemon: rules stay in the daemon and `src-core`, as for today's interface.
+- It reads only files of its own package, so the locales are copied: `npm run blood:words` after a change (`tests/unit/bloodWords.test.js`).
+  Palettes and icons: `blood/packages/looks/palettes.py` and `icons.py`.
+- `.github/workflows/blood.yml` runs `blood/tools/ci.sh`: tests, and every screen measured against today's interface as it was last read
+  (`blood/checker`, `blood/screens/*/today`). Differences that are meant are in `blood/checker/wanted.txt`.
+- A screen changed in `src/` does not change Blood by itself. The phone is not built with Blood.
+
+## Limits
+
+Lessons and tips, the 3D focus scenes and the AI Cleanup page are not in Blood. What each screen lacks is in `blood/screens/*/ROWS.md`.

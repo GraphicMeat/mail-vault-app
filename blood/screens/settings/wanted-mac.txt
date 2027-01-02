@@ -1,0 +1,10 @@
+# Differences on a Mac alone, as in wanted.txt:  key | what | why
+
+settings.sheet.advanced | w | ⌘ and ⇧ are in none of the app's faces: on Linux Blood and the browser take them from different faces, and the badge is as wide as its letter
+settings.sheet.advanced | x | the same: the badges end in the same place and begin up to 3.4 points earlier
+settings.shortcuts.middle | w | the same letters
+settings.shortcuts.middle | x | the same: the keys stand in the middle of their box, which has its place
+settings.shortcuts.end | w | the same letters
+settings.shortcuts.end | x | the same
+settings.sidebar.advanced | extra | the top point of a folder icon at the lower edge: today's reading hides icons out of sight before its lines get whole points, and this one comes into sight then
+settings.window.advanced | extra | the same, of the icon before "Inbox"

@@ -1,0 +1,10 @@
+/// MailVault's movement: its springs and times by name, parts that stay until they have left, height from nothing to natural.
+Package {
+    name: "motions"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

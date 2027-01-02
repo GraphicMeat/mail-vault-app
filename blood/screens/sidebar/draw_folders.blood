@@ -1,0 +1,287 @@
+/// Folder lists: the tree of one account, this computer's folders, the unified six, search and tag cloud.
+namespace sidebar
+
+/// What a folder row shows.
+pub struct Line { pub path: str, pub text: str, pub depth: u64, pub kids: bool, pub open: bool, pub icon: str, pub color: u32, pub count: u64, pub noselect: bool, pub pinned: bool, pub local: bool }
+
+priv fn pinned_of(d: frame.Desk, account: str) -> Vec<str> { strings(d.pref("pinnedFolders").get(account) ?? .Null) }
+
+pub fn color_of(d: frame.Desk, account: str, b: Mailbox) -> u32 {
+    if d.text("folderIconStyle", "color") == "theme" { return d.c.accent }
+    if words_by(d.pref("folderIconColors")).lookup("$account|${b.path}") is .Some(hex) {
+        if hex_color(hex) is .Some(c) { return c }
+    }
+    folder_color(b)
+}
+
+priv fn line_of(s: State, d: frame.Desk, account: str, n: Node, depth: u64, open: Set<str>, active: str) -> Line {
+    let path = n.box.path.clone()
+    let unseen = if s.loaded.unseen.get_view(account) is .Some(m) { m.lookup(path) ?? 0 } else { 0 }
+    Line {
+        text: label(n.box.name), depth, kids: n.kids > 0, open: open.contains(path), icon: folder_icon(n.box), color: color_of(d, account, n.box)
+        count: if path == active { 0 } else { unseen }, noselect: n.box.noselect, pinned: pinned_of(d, account).contains(path), local: n.box.local, path
+    }
+}
+
+/// The account's server folders as the mode draws them, and how many Pinned or Smart leave out.
+pub fn tree_of(s: State, d: frame.Desk, l: Layout, account: str) -> (Vec<Node>, u64) {
+    let boxes = s.loaded.boxes_of(account)
+    let nodes = build_tree(boxes, false)
+    if (l.folders != "pinned" && l.folders != "smart") || s.all_folders.contains(account) { return (nodes, 0) }
+    let activity: Map<str, Activity> = Map.new()
+    let server: Vec<Mailbox> = []
+    for b in boxes { if !b.local { server.push(b.clone()) } }
+    for b in server {
+        let unseen = if s.loaded.unseen.get_view(account) is .Some(m) { m.lookup(b.path) ?? 0 } else { 0 }
+        let newest: Option<i64> = if s.loaded.newest.get_view(account) is .Some(m) { m.lookup(b.path) } else { .None }
+        activity.insert(b.path.clone(), Activity { unseen, newest })
+    }
+    let keep = shown_paths(l.folders == "smart", server, pinned_of(d, account), activity, open_mailbox(d, account), d.now.at * 1000)
+    // Parents of what is shown stay, to be reached.
+    let pruned = prune(nodes, keep)
+    let real: u64 = 0
+    for n in nodes { if !n.box.noselect { real += 1 } }
+    let seen: u64 = 0
+    for n in pruned { if !n.box.noselect { seen += 1 } }
+    (pruned, real - std.num.min(real, seen))
+}
+
+/// The rows of one account's folders: the server's tree, then this computer's under its own heading.
+pub fn folder_lines(s: State, d: frame.Desk, l: Layout, account: str) -> (Vec<Line>, Vec<Line>, u64) {
+    let (nodes, hidden) = tree_of(s, d, l, account)
+    let active = open_mailbox(d, account)
+    let open = open_set(d, account)
+    for p in ancestors(nodes, active) { let _ = open.insert(p.clone()) }
+    let server: Vec<Line> = []
+    for i in open_rows(nodes, open) { server.push(line_of(s, d, account, nodes[i], nodes[i].depth, open, active)) }
+    let mine = build_tree(s.loaded.boxes_of(account), true)
+    let local: Vec<Line> = []
+    for i in open_rows(mine, open) { local.push(line_of(s, d, account, mine[i], mine[i].depth, open, active)) }
+    (server, local, hidden)
+}
+
+/// What is compared when a person looks for something: without case and accents.
+pub fn plain_text(text: str) -> str {
+    let out = ""
+    for ch in std.text.lower(text).chars() {
+        let c: std.text.Char = ch
+        // The first letter of each step is the base letter; the rest are marks.
+        while true {
+            match std.text.decompose(c) { .Some(.Single(one)) => c = one, .Some(.Pair(one, _)) => c = one, .None => break }
+        }
+        if c < 0x300 || c > 0x36f { out.push(std.text.from_scalar(c)) }
+    }
+    out
+}
+
+/// Every folder whose trail or path holds all the words, as `parent › folder`.
+pub fn found_lines(s: State, d: frame.Desk, account: str, query: str) -> Vec<Line> {
+    let words: Vec<str> = []
+    for w in plain_text(query).split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    let out: Vec<Line> = []
+    let none: Set<str> = Set.new()
+    let boxes = s.loaded.boxes_of(account)
+    for local in [false, true] {
+        let nodes = build_tree(boxes, local)
+        for i in 0..nodes.len() {
+            if nodes[i].box.noselect { continue }
+            let trail = label(nodes[i].box.name)
+            let at = nodes[i].parent
+            while at < nodes.len() { trail = "${label(nodes[at].box.name)} \u{203a} $trail"; at = nodes[at].parent }
+            let low = plain_text("$trail ${label(nodes[i].box.path)}")
+            let all = true
+            for w in words { if !low.contains(w) { all = false } }
+            if !all { continue }
+            let line = line_of(s, d, account, nodes[i], 0, none, open_mailbox(d, account))
+            line.text = trail
+            line.kids = false
+            out.push(line)
+        }
+    }
+    out
+}
+
+/// Where rows begin in a section of their own, and under their account, where the ground is 2 narrower on the left.
+pub const SECTION_X: f32 = 8.0
+pub const TREE_X: f32 = 10.0
+
+/// One folder row. `x` is where its chevron or, without one, its icon's slot begins, inside the box.
+pub fn folder_row(mut v: ui.View<Msg>, d: frame.Desk, m: Measures, account: str, line: Line, ix: u64, x: f32, light: f32 = 0.0) {
+    let c = d.c
+    let active = open_mailbox(d, account) == line.path && d.screen == .Mail
+    let h = m.folder_h
+    let indent = line.depth.to_f32() * 14.0
+    let inset: f32 = if x == TREE_X { 2.0 } else { 0.0 }
+    v.col_at("folder", ix, ui.Box { h: pt(h), pad: ui.Insets { left: 12.0 + inset, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+        let style = row_ground(mut v, c, active, !active && v.hover_within(v.scope_id().child("row")), m.radius)
+        v.stack("row", ui.Box { h: pt(h), style }) { mut v =>
+            let chev = x - inset + indent
+            let icon_x = chev + (if line.kids { 24.0 } else { 18.0 })
+            let y = (h - 18.0) / 2.0
+            v.col("open", spot(0.0, 0.0, 231.0 - inset, h)) { mut v =>
+                v.stack("hit", ui.Box { w: pt(231.0 - inset), h: pt(h) }) { mut v =>
+                    v.describe_label(line.text)
+                    if active { v.describe(ui.SELECTED, "") }
+                    if !line.noselect {
+                        v.on_click(.Folder { account: account.clone(), path: line.path.clone() })
+                    } else if line.kids {
+                        v.on_click(.TreeToggle { account: account.clone(), path: line.path.clone() })
+                    }
+                    v.on_key(.F { n: 10 }, ui.Mods { shift: true }, .FolderMenu { account: account.clone(), path: line.path.clone(), x: 120.0, y: 300.0 })
+                    glyph(mut v, "i", line.icon, icon_x, y, 18.0, line.color)
+                    let tx = icon_x + 28.0
+                    let right: f32 = 223.0 - inset
+                    let count = if line.count > 0 { "${line.count}" } else { "" }
+                    let taken: f32 = if count.is_empty() { 0.0 } else { count.len().to_f32() * 7.2 + 10.0 }
+                    word(mut v, "n", line.text, tx, y - 2.0, right - tx - taken - (if line.pinned { 22.0 } else { 0.0 }), 21.0, 14.0, looks.MEDIUM, if active { c.accent } else if line.noselect { c.muted } else { c.ink })
+                    if line.pinned { glyph(mut v, "pin", looks.ICON_PIN, right - taken - 12.0, y + 3.0, 12.0, c.muted) }
+                    if !count.is_empty() { ending(mut v, "c", count, 160.0 - inset, y + 1.0, 63.0, 16.0, 12.0, looks.MEDIUM_TAB, c.muted) }
+                }
+                layers.context(mut v) { px, py => Msg.FolderMenu { account: account.clone(), path: line.path.clone(), x: px, y: py } }
+            }
+            if line.kids {
+                tool(mut v, d, "twist", if line.open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, d.words.tv(if line.open { "sidebar.collapseFolder" } else { "sidebar.expandFolder" }, [("name", .Text(line.text.clone()))]), chev - 3.0, (h - 20.0) / 2.0, 20.0, 14.0, c.ink, .TreeToggle { account: account.clone(), path: line.path.clone() })
+            }
+            if active { flash_over(mut v, c, light, m.radius) }
+        }
+    }
+}
+
+priv fn heading(mut v: ui.View<Msg>, d: frame.Desk, m: Measures, key: str, text: str) {
+    let (high, mid): (f32, f32) = if m.compact { (38.0, 24.0) } else { (48.0, 28.0) }
+    v.stack(key, ui.Box { h: pt(high) }) { mut v => word(mut v, "t", text, 20.0, mid - 9.0, 200.0, 18.0, 12.0, looks.SEMIBOLD, d.c.muted) }
+}
+
+priv fn plain_line(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str) {
+    v.stack(key, ui.Box { h: pt(30.0) }) { mut v => word(mut v, "t", text, 22.0, 6.0, 210.0, 18.0, 12.0, looks.REGULAR, d.c.muted) }
+}
+
+/// The folders of one account, as rows or as a tag cloud.
+pub fn draw_folder_list(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures, account: str, x: f32) {
+    if s.loaded.boxes_of(account).is_empty() {
+        if !s.loaded.boxes.contains(account) { plain_line(mut v, d, "loading", d.words.t("sidebar.loadingFolders")); return }
+        // Its Inbox is one click away, and opening it brings the list.
+        v.col("no-folders", ui.Box { h: pt(30.0), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+            let style = ground(mut v, d.c, false, 6.0)
+            v.stack("hit", ui.Box { h: pt(30.0), style }) { mut v =>
+                v.describe_label(d.words.t("sidebar.noFoldersYet"))
+                v.on_click(.AccountInbox { id: account.clone() })
+                word(mut v, "t", d.words.t("sidebar.noFoldersYet"), 10.0, 6.0, 210.0, 18.0, 12.0, looks.REGULAR, d.c.muted)
+            }
+        }
+        return
+    }
+    // The tree of all accounts doesn't flash today.
+    let light: f32 = if l.folders == "tree" { 0.0 } else { s.flash.light }
+    if !s.search.is_empty() {
+        let found = found_lines(s, d, account, s.search)
+        if found.is_empty() { plain_line(mut v, d, "none", d.words.t("sidebar.noFoldersFound")) }
+        for i in 0..found.len() { folder_row(mut v, d, m, account, found[i], i, x, light) }
+        return
+    }
+    let (server, local, hidden) = folder_lines(s, d, l, account)
+    let chips = l.cloud
+    {
+        if chips { draw_cloud(mut v, d, "cloud", line_tags(d, account, server), light) }
+        else { for i in 0..server.len() { folder_row(mut v, d, m, account, server[i], i, x, light) } }
+        if !local.is_empty() {
+            heading(mut v, d, m, "mine", d.words.t("sidebar.onThisComputer"))
+            if chips { draw_cloud(mut v, d, "local-cloud", line_tags(d, account, local), light) }
+            else { for i in 0..local.len() { folder_row(mut v, d, m, account, local[i], 10000 + i, x, light) } }
+        }
+    }
+    if l.folders == "pinned" || l.folders == "smart" {
+        let all = s.all_folders.contains(account)
+        if all || hidden > 0 {
+            let text = if all { d.words.t("sidebar.fewerFolders") }
+                else { d.words.tv(if l.folders == "pinned" { "sidebar.moreFolders" } else { "sidebar.quietFolders" }, [("count", .Count(hidden.to_i64()))]) }
+            v.col("more-folders", ui.Box { h: pt(28.0), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+                let style = ground(mut v, d.c, false, 8.0)
+                v.stack("hit", ui.Box { h: pt(28.0), style }) { mut v =>
+                    v.describe_label(text)
+                    v.describe(if all { ui.EXPANDED } else { 0 }, "")
+                    v.on_click(.MoreFolders)
+                    glyph(mut v, "i", if all { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 28.0, 7.5, 13.0, d.c.muted)
+                    word(mut v, "n", text, 47.0, 5.0, 176.0, 18.0, 12.0, looks.REGULAR, d.c.muted)
+                }
+            }
+        }
+    }
+}
+
+/// The folders of an account drawn under its own row (the tree and Nested).
+pub fn draw_account_tree(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures, account: str) {
+    v.col_at("tree", account_at(d, account) ?? 0, ui.Box { h: .Hug }) { mut v => draw_folder_list(s, mut v, d, l, m, account, TREE_X) }
+    v.spacer("tree-end", .Fill, pt(0.0))
+}
+
+/// The folders of All Inboxes and of a group: what each is called, its icon and its color.
+pub const UNIFIED: [(str, str, u32); 6] = [
+    ("sidebar.inbox", looks.ICON_INBOX, 0x3b82f6), ("list.sent", looks.ICON_SEND, 0x0ea5e9), ("sidebar.drafts", looks.ICON_FILE, 0xd946ef)
+    ("mobile.folder.junk", looks.ICON_SHIELD_ALERT, 0xf59e0b), ("settings.storage.trash", looks.ICON_TRASH_2, 0xef4444), ("common.archive", looks.ICON_ARCHIVE, 0x8b5cf6)
+]
+
+/// The six folders of All Inboxes.
+pub fn draw_unified_rows(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures, x: f32, group: str, of: Vec<u64>) {
+    let c = d.c
+    let unread = total_unread(s, d, of)
+    // The open one of the six is marked, when this is the list that is on screen.
+    let open: Option<u64> = if d.screen != .Mail { .None } else if unified_open(d) is .Some((of_group, at)) { if of_group == group { .Some(at) } else { .None } } else { .None }
+    let wanted = if x == SECTION_X { plain_text(s.search.trim()) } else { "" }
+    let chips: Vec<Tag> = []
+    let found: u64 = 0
+    for i in 0..UNIFIED.len() {
+        let (label_key, icon, color) = UNIFIED[i]
+        let name = d.words.t(label_key)
+        if !plain_text(name).contains(wanted) { continue }
+        found += 1
+        let on = open == .Some(i)
+        if l.cloud { chips.push(Tag { text: name.clone(), icon: icon.clone(), color, count: if i == 0 && !on { unread } else { 0 }, on, kids: false, open: false, press: .Unified { at: i, group: group.clone() }, menu: .None }); continue }
+        v.col_at("unified", i, ui.Box { h: pt(m.folder_h), pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+            let style = ground(mut v, c, on, m.radius)
+            v.stack("hit", ui.Box { h: pt(m.folder_h), style }) { mut v =>
+                v.describe_label(name)
+                if on { v.describe(ui.SELECTED, "") }
+                v.on_click(.Unified { at: i, group: group.clone() })
+                let y = (m.folder_h - 18.0) / 2.0
+                glyph(mut v, "i", icon, x + 18.0, y, 18.0, color)
+                word(mut v, "n", name, x + 46.0, y - 2.0, 130.0, 21.0, 14.0, looks.MEDIUM, if on { c.accent } else { c.ink })
+                if i == 0 && unread > 0 && !on { ending(mut v, "c", "$unread", 160.0, y + 1.0, 63.0, 16.0, 12.0, looks.MEDIUM_TAB, c.muted) }
+            }
+        }
+    }
+    if !chips.is_empty() { draw_cloud(mut v, d, "unified-cloud", chips) }
+    if found == 0 { plain_line(mut v, d, "none", d.words.t("sidebar.noFoldersFound")) }
+}
+
+/// The folders part: the fold and the search field, then the list. `nested` draws it under a row of the
+/// account list (Nested), `plus` puts New folder on the fold row.
+pub fn draw_folder_section(s: State, mut v: ui.View<Msg>, d: frame.Desk, l: Layout, m: Measures, nested: bool, group: str, of: Vec<u64>, plus: bool) {
+    let c = d.c
+    let unified = in_all(d) || !group.is_empty()
+    let account = s.current(d)
+    if account.is_empty() && !unified { return }
+    let key = if !group.is_empty() { "__group:$group" } else if unified { "__unified" } else { account.clone() }
+    let shut = is_folded(d, key)
+    let name = if !group.is_empty() { group.clone() } else if unified { d.words.t("sidebar.allInboxes") } else if account_at(d, account) is .Some(i) { account_name(d, d.accounts[i]) } else { "" }
+    let fh: f32 = if m.compact { 28.0 } else { 34.0 }
+    let top: f32 = if nested { 0.0 } else if m.compact { 8.0 } else { 22.5 }
+    let under: f32 = if m.compact { if shut { 4.0 } else { 6.0 } } else { if shut { 6.0 } else { 10.0 } }
+    let twist: f32 = if m.compact { 2.0 } else { 5.0 }
+    if nested { v.spacer("find-top", .Fill, pt(if m.compact { 4.0 } else { 6.0 })) }
+    v.stack("find", ui.Box { h: pt(top + fh + under) }) { mut v =>
+        fold_tool(mut v, d, "fold", shut, d.words.tv(if shut { "sidebar.showFoldersOf" } else { "sidebar.hideFoldersOf" }, [("name", .Text(name))]), 12.0, top + twist, c.muted, .Fold { key: key.clone() })
+        if shut { word(mut v, "word", d.words.t("sidebar.folders"), 44.0, top + (fh - 15.0) / 2.0 - 2.0, 100.0, 18.0, 12.0, looks.SEMIBOLD, c.muted) }
+        else {
+            v.col("field", spot(40.0, top, if plus { 171.0 } else { 203.0 }, fh)) { mut v =>
+                find_field(mut v, c, "f", d.words.t("sidebar.findFolder"), s.search, if plus { 171.0 } else { 203.0 }, fh, if m.compact { 6.0 } else { 8.0 }, []) { move text => Msg.Find { text: text.clone() } }
+            }
+        }
+        if plus && !account.is_empty() { tool(mut v, d, "new", looks.ICON_PLUS, d.words.t("sidebar.newFolder"), 217.0, top + 5.0, 24.0, 14.0, c.muted, .NewFolder { account: account.clone() }) }
+    }
+    if !shut {
+        if unified { draw_unified_rows(s, mut v, d, l, m, SECTION_X, group, of) }
+        else { draw_folder_list(s, mut v, d, l, m, account, SECTION_X) }
+    }
+    if nested { v.spacer("find-end", .Fill, pt(if m.compact { 6.0 } else { 10.0 })) }
+}

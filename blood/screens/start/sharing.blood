@@ -1,0 +1,108 @@
+/// Premium for a star and for sharing (ShareUnlockModal.jsx, config/shareUnlock.js).
+namespace start
+
+@derive(Copy, Eq, Show)
+pub enum Star { Idle, Starting, Awaiting, Verifying, NeedsStar }
+pub struct Sharing {
+    /// Their page was opened: "I shared" can be pressed.
+    pub x: bool = false
+    pub linkedin: bool = false
+    pub stage: Star = .Idle
+    pub code: str = ""
+    pub error: str = ""
+    device: str = ""
+    token: str = ""
+    /// Seconds between two looks, and the name of the look that is awaited, "" for none.
+    every: i64 = 5
+    wait: str = ""
+}
+const TEXT_URL: str = "https://www.linkedin.com/sharing/share-offsite/?url="
+
+/// The dialog as it opens: `mails` were just backed up.
+fn State.sharing_new(mut s: State, mails: u64) -> Shown { s.sharing = Sharing {}; .Share { mails } }
+
+fn State.share_on(mut s: State, at: u64, mut d: frame.Desk) {
+    match at {
+        1 => {
+            let mails = if s.shown is .Share { mails } { mails } else { 0 }
+            let text = d.words.tv("shareUnlock.justBackedUpEmailsLocally", [("count", .Text(d.words.count(mails.to_i64()))), ("GITHUB_REPO_URL", .Text(REPO))])
+            d.orders.push(.Link { url: "https://x.com/intent/post?text=${percent(text)}" })
+            s.sharing.x = true
+        }
+        2 => { d.orders.push(.Link { url: "$TEXT_URL${percent(REPO)}" }); s.sharing.linkedin = true }
+        _ => {
+            if !s.shell_there { s.sharing.error = d.words.t("shareUnlock.desktopAppRequired"); return }
+            s.sharing.error = ""
+            s.sharing.stage = .Starting
+            s.ask_shell(mut d, "star.start", "github_device_start", "{}")
+        }
+    }
+}
+fn State.share_claim(mut s: State, at: u64, mut d: frame.Desk) { s.reward(if at == 1 { "x" } else { "linkedin" }, mut d) }
+fn State.reward(mut _s: State, action: str, mut d: frame.Desk) {
+    let grant = d.pref("shareGrant")
+    if (grant.get(action) ?? .Null).as_bool() ?? false { return }
+    d.set(.Start, "shareGrant", share_after(grant, action, d.now.at))
+    d.premium = true
+}
+/// The reward with five more days for `action`.
+pub fn share_after(grant: std.json.Value, action: str, now: i64) -> std.json.Value {
+    let until = (grant.get("expiresAt") ?? .Null).as_f64() ?? 0.0
+    let base = if until > (now * 1000).to_f64() { until } else { (now * 1000).to_f64() }
+    let next = (base + 5.0 * 86400000.0).to_i64()
+    let parts = "\"expiresAt\":$next,\"$action\":true"
+    let keep = ""
+    for other in ["github", "x", "linkedin"] { if other != action && ((grant.get(other) ?? .Null).as_bool() ?? false) { keep = "$keep,\"$other\":true" } }
+    std.json.Value.parse("{$parts$keep}") catch { _ => { grant.clone() } }
+}
+
+// ---- The star: GitHub's device flow, which the shell runs ----
+
+fn State.next_look(mut s: State, mut d: frame.Desk) {
+    s.sharing.wait = "star.poll:${s.serial_next()}"
+    d.after(.Start, s.sharing.wait, (s.sharing.every * 1000).to_u64())
+}
+/// A closed dialog looks no more.
+fn State.poll_star(mut s: State, tag: str, mut d: frame.Desk) {
+    if s.sharing.wait == tag && s.shown is .Share { .. } { s.ask_shell(mut d, "star.look", "github_device_poll", "{\"deviceCode\":${json(s.sharing.device)}}") }
+}
+fn State.check_star(mut s: State, mut d: frame.Desk) {
+    if s.sharing.token == "" { return }
+    s.sharing.stage = .Verifying
+    s.sharing.error = ""
+    s.ask_shell(mut d, "star.check", "github_check_star", "{\"accessToken\":${json(s.sharing.token)}}")
+}
+fn State.star_answer(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    if !(s.shown is .Share { .. }) { return }
+    let v = match move r {
+        .Ok(text) => parse(text)
+        .Err(e) => {
+            s.sharing.stage = if tag == "star.check" { .NeedsStar } else { .Idle }
+            s.sharing.wait = ""
+            s.sharing.error = home_why(e, d.words, "errors.conn.couldConnectMailServerCheck")
+            return
+        }
+    }
+    match tag {
+        "star.start" => {
+            s.sharing.stage = .Awaiting
+            s.sharing.code = part(v, "userCode")
+            s.sharing.device = part(v, "deviceCode")
+            s.sharing.every = if int(v, "interval") > 0 { int(v, "interval") } else { 5 }
+            d.orders.push(.Link { url: part(v, "verificationUri") })
+            s.next_look(mut d)
+        }
+        "star.look" => match part(v, "status") {
+            "authorized" => { s.sharing.wait = ""; s.sharing.token = part(v, "accessToken"); s.check_star(mut d) }
+            "slow_down" => { s.sharing.every += 5; s.next_look(mut d) }
+            "pending" => s.next_look(mut d)
+            other => {
+                s.sharing.stage = .Idle
+                s.sharing.wait = ""
+                s.sharing.error = d.words.tv("shareUnlock.authorizationTryAgain", [("res", .Text(other.clone()))])
+            }
+        }
+        "star.check" => if v.as_bool() ?? false { s.reward("github", mut d); s.sharing.stage = .Idle } else { s.sharing.stage = .NeedsStar }
+        _ => {}
+    }
+}

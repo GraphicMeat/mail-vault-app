@@ -1,0 +1,66 @@
+/// The pages of the sheet "Filters and view": what a press on them changes, and what it leaves alone.
+namespace maillist
+
+test "what is hidden is picked for all accounts, for one or for a folder, and the nearest pick counts" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        for id in ["v", "x", "none"] { h.d.views.push(client.SavedView { id: id.clone(), name: .Some(id.clone()), icon: .None, builtin: .None }) }
+        h.d.place = .Folder { account: "a", mailbox: "INBOX" }
+        h.on(.Filters)
+        h.on(.Draft(.Page { name: "hide" }))
+        // Before the daemon said what the views hold, each can be picked.
+        assert h.s.to_pick(h.d).len() == 3
+        assert h.tell("views.picker_members", .Ok("{\"available\":true,\"members\":{\"v\":{\"a\":{\"INBOX\":[1,2]}},\"x\":{\"a\":{\"INBOX\":[2,3]},\"b\":{\"INBOX\":[4]}}}}"))
+        assert h.s.to_pick(h.d) == ["v", "x"]
+        h.on(.Draft(.Hide))
+        if !h.s.draft.hide { h.on(.Draft(.Hide)) }
+        h.on(.Draft(.Views(true)))
+        // A mail of two views is hidden once.
+        assert h.s.hides_by_account(h.d) == [("a", 3), ("b", 1)]
+        h.on(.Draft(.Scope(1)))
+        h.on(.Draft(.Views(false)))
+        assert h.s.hides_by_account(h.d) == [("b", 1)]
+        h.on(.Draft(.Scope(2)))
+        h.on(.Draft(.View { id: "v" }))
+        assert h.s.hides_by_account(h.d) == [("a", 2), ("b", 1)]
+        h.on(.Draft(.Follow))
+        assert h.s.hides_by_account(h.d) == [("b", 1)]
+        // Nothing of it counts before it is applied.
+        assert !h.d.flag("hideViewMail", false)
+    }
+}
+test "the explorer is chosen with the sheet's button, not before, and its chip brings the list back" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.on(.Filters)
+        h.on(.Draft(.Explorer))
+        assert h.d.text("emailListView", "list") == "list"
+        h.on(.Draft(.Apply))
+        assert h.d.text("emailListView", "list") == "explorer"
+        h.on(.Chip { id: "explorer" })
+        assert h.d.text("emailListView", "list") == "list"
+        h.on(.Filters)
+        h.on(.Draft(.Explorer))
+        h.on(.Draft(.Close))
+        assert h.d.text("emailListView", "list") == "list"
+    }
+}
+test "the foot and the page of dates count the folder, not what a filter leaves of it" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        let (all, kept) = (h.s.whole, h.s.whole_kept)
+        h.on(.Filters)
+        h.on(.Draft(.Starred))
+        h.on(.Draft(.Apply))
+        assert all == 4 && h.s.loaded == 0 && h.s.whole == 4 && h.s.whole_kept == kept
+    }
+}
+test "the page of signs opens from the foot and closes" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.on(.Storage)
+        assert h.s.draft.open && h.s.draft.page == "storage"
+        h.on(.Draft(.Close))
+        assert !h.s.draft.open
+    }
+}

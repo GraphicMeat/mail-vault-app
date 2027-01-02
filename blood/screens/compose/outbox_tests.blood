@@ -1,0 +1,314 @@
+/// One mail, a daemon that counts what it hands over, and every place where the connection can break.
+namespace compose
+
+fn mail_of(subject: str = "Hi") -> Mail {
+    Mail { account: "a1", email_json: "{\"to\":\"jonas@example.com, \",\"subject\":${std.json.encode(subject)}}", sent_folder: "Sent", draft: "d1", through: 3, subject: subject.clone(), to: "jonas@example.com" }
+}
+@derive(Eq) struct Row { id: str, subject: str, time: str, status: str, made: i64 = 0, tz: str = "UTC" }
+/// Hands a mail over when `compose.send` comes, or when one of its rows falls due.
+struct Post {
+    handed: u64 = 0, rows: Vec<Row> = [], staged: u64 = 0, sends: Vec<str> = [], replaces: str = ""
+    /// Its copies by Message-ID and what they are marked as; `filed`: the server has its own copy, and the local one went.
+    copies: Vec<(str, str)> = [], filed: bool = false
+    now: i64 = 1_790_812_800_000
+    asked: Vec<str> = []
+}
+fn Post.do(mut p: Post, method: str, params: str) -> Result<str, client.CallError> {
+    let v = std.json.Value.parse(params) ?? .Null
+    match method {
+        "scheduled.create" => { p.rows.push(Row { id: "r${p.rows.len()}", subject: text_at(v, "email.subject"), time: text_at(v, "localTime"), status: "queued", made: p.now, tz: text_at(v, "tz") }); .Ok("{\"id\":\"r${p.rows.len() - 1}\",\"status\":\"queued\"}") }
+        "scheduled.cancel" => {
+            for r in mut p.rows { if r.id == text_at(v, "id") { if r.status == "sent" || r.status == "sending" { return .Err(.Refused { code: 1, message: "E_SCHEDULED_NOT_EDITABLE: This scheduled email is already being sent" }) }; r.status = "cancelled" } }
+            .Ok("null")
+        }
+        "scheduled.list" => {
+            let all: Vec<str> = []
+            for r in p.rows { all.push("{\"id\":\"${r.id}\",\"accountId\":\"a1\",\"localTime\":\"${r.time}\",\"tz\":\"${r.tz}\",\"createdAt\":${r.made},\"status\":\"${r.status}\",\"envelope\":${std.json.encode("{\"to\":\"jonas@example.com\",\"subject\":\"${r.subject}\"}")}}") }
+            .Ok("[${std.text.join(all, ",")}]")
+        }
+        "scheduled.update" => { for r in mut p.rows { if r.id == text_at(v, "id") { if r.status != "queued" && r.status != "failed" { return .Err(.Refused { code: 1, message: "E_SCHEDULED_NOT_EDITABLE: no" }) }; if text_at(v, "email.subject") != "" { r.subject = text_at(v, "email.subject") }; r.time = text_at(v, "localTime"); r.status = "queued" } }; .Ok("{\"id\":${at(v, "id").encode()}}") }
+        "local_index_read" => {
+            let all: Vec<str> = []
+            for (id, source) in p.copies { if !(p.filed && source == "local_sent") { all.push("{\"uid\":41,\"message_id\":${std.json.encode(id)},\"source\":\"$source\"}") } }
+            .Ok(std.json.encode("[${std.text.join(all, ",")}]"))
+        }
+        "imap_find_message_id" => {
+            let found = false
+            for (id, source) in p.copies { if id == text_at(v, "messageId") && source == "local_sent" && p.filed { found = true } }
+            .Ok(if found { "{\"found\":[{\"mailbox\":\"Sent\",\"uid\":7}],\"complete\":true}" } else { "{\"found\":[],\"complete\":true}" })
+        }
+        "compose.stage" => { p.staged += 1; p.copies.push(("<m${p.staged}@example.com>", "local_draft")); .Ok("{\"uid\":${40 + p.staged},\"mailbox\":\"Sent\",\"messageId\":\"<m${p.staged}@example.com>\"}") }
+        "compose.send" => { p.handed += 1; for c in mut p.copies { if c.0 == text_at(v, "messageId") { c.1 = "local_sent" } }; if text_at(v, "cancelScheduledId") != "" { for r in mut p.rows { if r.id == text_at(v, "cancelScheduledId") && r.status == "queued" { r.status = "cancelled" } } }; p.sends.push(text_at(v, "messageId")); p.replaces = text_at(v, "cancelScheduledId"); .Ok("{\"success\":true,\"mayHaveSent\":false}") }
+        "imap_ensure_sent_mailbox" => .Ok("\"Sent\"")
+        _ => .Err(.Outdated)
+    }
+}
+/// The daemon's clock reaches the rows that wait.
+fn Post.fire(mut p: Post) { for r in mut p.rows { if r.status == "queued" { r.status = "sent"; p.handed += 1 } } }
+
+struct Play { o: Outbox = Outbox {}, p: Post = Post {}, out: Vec<Out> = [], waits: Vec<(str, u64)> = [], calls: Vec<str> = [] }
+/// Answers calls until there are none; `cut` loses the answer of the call with this name once, `done` says whether it was carried out.
+fn Play.run(mut x: Play, cut: str = "", how: client.CallError = .Lost, done: bool = false) {
+    let lost = false
+    for _round in 0..40u64 {
+        let asked = std.mem.replace(mut x.out, [])
+        if asked.is_empty() { return }
+        for a in move asked {
+            match move a {
+                .After { tag, ms } => x.waits.push((tag, ms))
+                .Call { tag, method, params } => {
+                    let name = method.name()
+                    x.calls.push(name.clone())
+                    let told: Result<str, client.CallError> = .Err(how.clone())
+                    if name == cut && !lost { lost = true; if done { let _ = x.p.do(name, params) } } else { told = x.p.do(name, params) }
+                    let parts = std.text.split(tag, ":")
+                    x.o.heard(std.num.parse_u64(parts[1]) ?? 0, parts[2], told, mut x.out)
+                }
+            }
+        }
+    }
+    assert false
+}
+/// Lets every wait asked for so far end, but the quiet one.
+fn Play.pass(mut x: Play) {
+    for (tag, _) in move std.mem.replace(mut x.waits, []) {
+        let parts = std.text.split(tag, ":")
+        if parts[2] != "quiet" { x.o.due(std.num.parse_u64(parts[1]) ?? 0, parts[2], mut x.out) }
+    }
+}
+fn Play.press(mut x: Play, delay: u64) { let _ = x.o.add(mail_of(), delay, 1_790_812_800_000, mut x.out) }
+fn Play.step(x: Play) -> Step { if x.o.items.is_empty() { .Over } else { x.o.items[0].step } }
+
+test "sent at once: staged, sent, shown, gone" {
+    let x = Play {}; x.press(0); x.run()
+    assert x.p.handed == 1 && x.p.staged == 1 && x.step() == .Sent && x.o.news == [.Left { no: 1 }]
+    x.pass(); x.run()
+    assert x.o.items.is_empty() && x.calls == ["compose.stage", "compose.send"]
+}
+
+test "with an undo window the daemon keeps a copy, and gives it back before we send" {
+    let x = Play {}; x.press(15); x.run()
+    assert x.p.rows.len() == 1 && x.p.rows[0].time == "2026-10-01T00:02" && x.step() == .Waiting && x.p.handed == 0
+    x.pass(); x.run()
+    assert x.p.handed == 1 && x.p.rows[0].status == "cancelled" && x.step() == .Sent
+    x.p.fire(); assert x.p.handed == 1
+}
+
+test "the answer of compose.send is lost: unknown, and nothing is ever sent again by itself" {
+    for (how, done) in [(client.CallError.Lost, false), (.Lost, true), (.TimedOut { secs: 1 }, true), (.Unreadable, true)] {
+        let x = Play {}; x.press(0); x.run("compose.send", how, done)
+        assert x.step() == .Unknown && x.o.news.is_empty()
+        for _i in 0..5u64 { x.pass(); x.o.fresh(mut x.out); x.run() }
+        // It left: the daemon's own copy says so, and that is the end. Otherwise nobody knows, and nothing is sent.
+        assert x.p.handed == (if done { 1 } else { 0 })
+        if done { assert x.o.items.is_empty() && x.o.news == [.Left { no: 1 }]; continue }
+        assert x.step() == .Unknown
+        // The person's own Retry: the same copy under the same id.
+        x.o.retry(1, mut x.out); x.run()
+        assert x.step() == .Sent && x.p.staged == 1 && x.p.sends[x.p.sends.len() - 1] == "<m1@example.com>"
+    }
+}
+
+test "the daemon says itself that it may have sent" {
+    let x = Play {}; x.press(0)
+    x.out = []
+    x.o.heard(1, "stage", .Ok("{\"uid\":4,\"mailbox\":\"Sent\",\"messageId\":\"<m@example.com>\"}"), mut x.out)
+    x.o.heard(1, "send", .Ok("{\"success\":false,\"mayHaveSent\":true,\"error\":\"broken pipe\"}"), mut x.out)
+    assert x.step() == .Unknown && x.o.items[0].error == "broken pipe"
+    // Its event about our very mail is proof.
+    x.o.event(client.Topic.SendServerAppendComplete, "{\"accountId\":\"a1\",\"messageIdHeader\":\"other@example.com\",\"ok\":true}", mut x.out)
+    assert x.step() == .Unknown
+    x.o.event(client.Topic.SendServerAppendComplete, "{\"accountId\":\"a1\",\"messageIdHeader\":\"m@example.com\",\"ok\":true}", mut x.out)
+    assert x.step() == .Sent && x.o.news == [.Left { no: 1 }]
+}
+
+test "an answer that means nothing is unknown, not failed" {
+    for text in ["null", "{}", "7", "{\"success\":false}"] {
+        let x = Play {}; x.press(0); x.out = []
+        x.o.heard(1, "stage", .Ok("{\"uid\":4,\"mailbox\":\"Sent\",\"messageId\":\"<m@example.com>\"}"), mut x.out)
+        x.o.heard(1, "send", .Ok(text.clone()), mut x.out)
+        assert x.step() == .Unknown
+    }
+}
+
+test "no answer at all: shown as unknown after three minutes, no Retry while it is out, and a late answer settles it" {
+    let x = Play {}; x.press(0); x.out = []
+    x.o.heard(1, "stage", .Ok("{\"uid\":4,\"mailbox\":\"Sent\",\"messageId\":\"<m@example.com>\"}"), mut x.out); x.out = []
+    x.o.due(1, "quiet", mut x.out)
+    assert x.step() == .Unknown && !x.o.items[0].can_retry()
+    x.out = []; x.o.retry(1, mut x.out); assert x.out.is_empty()
+    x.o.heard(1, "send", .Ok("{\"success\":true}"), mut x.out)
+    assert x.step() == .Sent
+    // Lost after all: then the person may.
+    let y = Play {}; y.press(0); y.out = []
+    y.o.heard(1, "stage", .Ok("{\"uid\":4,\"mailbox\":\"Sent\",\"messageId\":\"<m@example.com>\"}"), mut y.out); y.out = []
+    y.o.due(1, "quiet", mut y.out); y.o.heard(1, "send", .Err(.Lost), mut y.out)
+    assert y.step() == .Unknown && y.o.items[0].can_retry()
+}
+
+test "what never left is tried three times, then shown with Retry and Edit" {
+    let x = Play {}; x.press(0)
+    x.run("compose.stage", .Unavailable { why: .Closed })
+    assert x.step() == .Pause && x.waits == [("out:1:retry", 5000)]
+    x.pass(); x.run("compose.send", .Unavailable { why: .Closed })
+    assert x.step() == .Pause && x.p.staged == 1
+    x.pass(); x.run("compose.send", .Unavailable { why: .Closed })
+    x.pass(); x.run("compose.send", .Unavailable { why: .Closed })
+    assert x.step() == .Failed && x.p.handed == 0 && x.o.items[0].can_edit()
+    x.o.retry(1, mut x.out); x.run()
+    assert x.step() == .Sent && x.p.handed == 1 && x.p.staged == 1
+}
+
+test "the server refused: the words of the server, nothing by itself" {
+    let x = Play {}; x.press(0); x.run("compose.send", .Refused { code: 1, message: "550 no such user" })
+    assert x.step() == .Failed && x.o.items[0].error == "550 no such user"
+    x.pass(); x.o.fresh(mut x.out); x.run()
+    assert x.step() == .Failed && x.p.handed == 0
+    x.o.drop(1, true, mut x.out)
+    assert x.o.news == [.Reopen { no: 1 }] && x.o.items.is_empty()
+}
+
+test "undo opens the window at once and the copy never goes out" {
+    let x = Play {}; x.press(15); x.run()
+    x.o.undo(1, mut x.out)
+    assert x.o.news == [.Reopen { no: 1 }] && x.step() == .Undoing
+    x.run()
+    assert x.o.items.is_empty()
+    x.pass(); x.run(); x.p.fire()
+    assert x.p.handed == 0
+}
+
+test "undo with the connection gone keeps asking until the copy is back" {
+    let x = Play {}; x.press(15); x.run()
+    x.o.undo(1, mut x.out)
+    for how in [client.CallError.Unavailable { why: .Closed }, .Lost, .TimedOut { secs: 9 }] {
+        x.run("scheduled.cancel", how)
+        assert x.step() == .Undoing
+        x.pass()
+    }
+    x.run(); x.p.fire()
+    assert x.o.items.is_empty() && x.p.handed == 0
+}
+
+test "undo that came too late says so" {
+    let x = Play {}; x.press(15); x.run()
+    x.o.undo(1, mut x.out); x.run("scheduled.cancel", .Lost)
+    x.p.fire(); x.pass(); x.run()
+    assert x.o.news == [.Reopen { no: 1 }, .TooLate { no: 1 }, .Left { no: 1 }] && x.p.handed == 1
+}
+
+test "the copy's own answer was lost: it is looked for before we send, so the mail goes once" {
+    for (how, done) in [(client.CallError.Lost, true), (.Lost, false), (.TimedOut { secs: 1 }, true), (.Unreadable, true), (.Unavailable { why: .Closed }, false)] {
+        let x = Play {}; x.press(15); x.run("scheduled.create", how, done)
+        assert x.step() == .Waiting
+        for _i in 0..4u64 { x.pass(); x.run() }
+        x.p.fire()
+        assert x.p.handed == 1
+    }
+}
+
+test "the copy's answer never comes: looked for after half a minute" {
+    let x = Play {}; x.press(15)
+    let params = ""
+    for a in move std.mem.replace(mut x.out, []) { if move a is .Call { params: p, .. } { params = p } }
+    let _ = x.p.do("scheduled.create", params)
+    x.o.due(1, "due", mut x.out)
+    assert x.step() == .TakingBack
+    x.run(); assert x.p.handed == 0
+    x.pass(); x.run()
+    assert x.p.handed == 1 && x.p.rows[0].status == "cancelled"
+}
+
+test "the copy can't be taken back for a while: the daemon sends it, we don't" {
+    let x = Play {}; x.press(15); x.run(); x.pass()
+    x.run("scheduled.cancel", .Lost); assert x.step() == .TakingBack
+    x.p.fire(); x.pass(); x.run()
+    assert x.p.handed == 1 && x.step() == .Sent
+}
+
+test "two mails alike in one minute: each finds its own copy" {
+    let x = Play {}; x.press(15); x.run()
+    x.press(15); x.run("scheduled.create", .Lost, true)
+    for _i in 0..4u64 { x.pass(); x.run() }
+    x.p.fire()
+    assert x.p.handed == 2
+}
+
+test "an edited scheduled mail that is due soon goes first; had it left, the edit doesn't" {
+    let m = mail_of("new"); m.edited = "r0"; m.edited_due = true
+    let x = Play {}; x.p.rows.push(Row { id: "r0", subject: "old", time: "2026-10-01T00:03", status: "queued" })
+    let _ = x.o.add(m.clone(), 60, 1_790_812_800_000, mut x.out); x.run()
+    assert x.p.rows[0].status == "cancelled" && x.step() == .Waiting
+    x.pass(); x.run(); x.p.fire(); assert x.p.handed == 1
+
+    let y = Play {}; y.p.rows.push(Row { id: "r0", subject: "old", time: "2026-10-01T00:03", status: "sent" })
+    let _ = y.o.add(m, 0, 1_790_812_800_000, mut y.out); y.run()
+    assert y.step() == .Failed && y.p.handed == 0
+}
+
+test "an edited scheduled mail that is due later is replaced by the daemon itself" {
+    let m = mail_of("new"); m.edited = "r0"
+    let x = Play {}; let _ = x.o.add(m, 60, 0, mut x.out)
+    // No second copy with the daemon: its own row is one.
+    assert x.out.len() == 1
+    x.run(); x.pass(); x.run()
+    assert x.p.handed == 1 && x.p.replaces == "r0"
+}
+
+test "a new start: on the wire is unknown, not yet left says so, the daemon's copy goes out by the daemon" {
+    let x = Play {}; x.press(0); x.out = []
+    x.o.heard(1, "stage", .Ok("{\"uid\":4,\"mailbox\":\"Sent\",\"messageId\":\"<m@example.com>\"}"), mut x.out); x.out = []
+    x.press(0); x.out = []
+    x.press(15); x.run()
+    let text = std.json.encode(x.o.notes())
+    let notes = std.json.decode<Vec<Note>>(text) catch { _ => { assert false; return } }
+    let y = Outbox {}; let out: Vec<Out> = []; let kept = y.restore(notes, mut out)
+    assert y.items.len() == 2 && y.items[0].step == .Unknown && !y.items[0].can_retry() && y.items[1].step == .Failed && y.items[1].can_edit()
+    assert kept.len() == 1 && kept[0].hold == "r0"
+    out = []; y.fresh(mut out)
+    // Only read, nothing sent.
+    for o in out { assert if o is .Call { method, .. } { method == client.Method.LOCAL_INDEX_READ } else { true } }
+    // Nobody here sends the kept one. Once the daemon has, its draft goes.
+    let rows = std.json.Value.parse("[{\"id\":\"r0\",\"status\":\"queued\"}]") ?? .Null
+    assert y.settle_kept(mut kept, rows).is_empty() && kept.len() == 1
+    rows = std.json.Value.parse("[{\"id\":\"r0\",\"status\":\"sent\"}]") ?? .Null
+    assert y.settle_kept(mut kept, rows)[0].draft == "d1" && kept.is_empty()
+}
+
+test "no folder for sent mail: asked for, and its loss stops nothing" {
+    for cut in ["", "imap_ensure_sent_mailbox"] {
+        let m = mail_of(); m.sent_folder = ""
+        let x = Play {}; let _ = x.o.add(m, 0, 0, mut x.out); x.run(cut)
+        assert x.step() == .Sent && x.p.handed == 1
+    }
+}
+
+test "cancel only while it is certain that nothing left" {
+    let x = Play {}; x.press(0); assert x.o.items[0].can_edit()
+    x.out = []
+    x.o.heard(1, "stage", .Ok("{\"uid\":4,\"mailbox\":\"Sent\",\"messageId\":\"<m@example.com>\"}"), mut x.out)
+    assert !x.o.items[0].can_edit()
+    x.o.drop(1, true, mut x.out); x.o.drop(1, false, mut x.out)
+    assert x.o.items.len() == 1
+}
+
+test "the copy shows only at the second look: taken back, and the mail goes once" {
+    let x = Play {}; x.press(15)
+    let params = ""
+    for a in move std.mem.replace(mut x.out, []) { if move a is .Call { params: p, .. } { params = p } }
+    x.o.due(1, "due", mut x.out); x.run()
+    x.pass(); x.run()
+    // The first look found nothing.
+    assert x.p.handed == 0 && x.step() == .TakingBack
+    let _ = x.p.do("scheduled.create", params)
+    for _i in 0..3u64 { x.pass(); x.run() }
+    x.p.fire()
+    assert x.p.handed == 1 && x.p.rows[0].status == "cancelled"
+}
+
+test "undo pressed after the mail left opens no window" {
+    let x = Play {}; x.press(0); x.run()
+    x.o.news = []
+    x.o.undo(1, mut x.out); x.run()
+    assert x.o.news.is_empty() && x.step() == .Sent && x.p.handed == 1
+}

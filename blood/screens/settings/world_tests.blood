@@ -1,0 +1,37 @@
+/// The map: what its countries cover, how it is pressed, and when it is drawn again.
+namespace settings
+
+/// The color of the picture at a place of the field.
+fn color_at(png: Vec<u8>, x: f32, y: f32) -> u32 fails { image.Error } {
+    let p = image.decode(png.view_of(), image.Caps {})?
+    let at = ((y / FIELD_H * p.h.to_f32()).to_u64() * p.w.to_u64() + (x / FIELD_W * p.w.to_f32()).to_u64()) * 4
+    p.pixels[at].to_u32() << 16 | p.pixels[at + 1].to_u32() << 8 | p.pixels[at + 2].to_u32()
+}
+test "a place of the map is its country, and only one that is asked for" {
+    assert country_at(["TZ", "FJ"], 0.6, 280.0 / 436.0) == "TZ" && country_at(["FJ"], 0.6, 280.0 / 436.0) == "" && country_at(["TZ"], 0.02, 0.5) == ""
+}
+test "the map shows countries in their color, the others plain, and the sea as the ground" {
+    let png = world_picture([("TZ", 0x102030)], "", 0xffffff, 0xcccccc, 0x000000)
+    assert color_at(png, 600.0, 280.0)? == 0x102030
+    assert color_at(png, 20.0, 200.0)? == 0xffffff
+    assert color_at(png, 690.0, 150.0)? == 0xcccccc
+}
+test "a country's color follows the order of its size" {
+    assert strength(1, 1) == 100 && strength(100, 100) == 100 && strength(9, 99) == 63 && strength(0, 99) == 25
+}
+test "the map is asked for once, and again when a country is chosen" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("network-activity", mut d)
+        s.hear(.Answer { tag: "net.geo", result: .Ok("{\"countries\":[{\"country\":\"DE\",\"connections\":3,\"bytesUp\":10,\"bytesDown\":20,\"hosts\":[\"imap.example.com\"]}]}") }, mut d)
+        let maps: u64 = 0
+        for o in d.take() { if o is .Picture { key, .. } { if key == MAP_KEY { maps += 1 } } }
+        assert maps == 1
+        s.on(.Change { id: "net.over", value: "DE" }, mut d)
+        assert d.take().is_empty() && s.place_bits(d).len() == 3
+        s.on(.Press { id: "net.country:DE" }, mut d)
+        maps = 0
+        for o in d.take() { if o is .Picture { .. } { maps += 1 } }
+        assert maps == 1
+    }
+}

@@ -6283,5 +6283,8 @@
   "senderInsights.accounts": "Über Konten",
   "share.onX": "Auf X teilen",
   "share.onLinkedIn": "Auf LinkedIn teilen",
-  "share.starGithub": "Stern auf GitHub geben"
+  "share.starGithub": "Stern auf GitHub geben",
+  "settings.blood.title": "Blood-Oberfläche verwenden (Beta)",
+  "settings.blood.hint": "Dieselben E-Mails und dasselbe Aussehen, von einer neuen Engine gezeichnet. MailVault startet beim Umschalten neu. Wenn Blood nicht starten kann, kommt die bisherige Oberfläche zurück.",
+  "settings.blood.error": "Umschalten nicht möglich. Versuchen Sie es erneut."
 }

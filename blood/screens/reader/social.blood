@@ -1,0 +1,158 @@
+/// A mail as a picture to post, the third format of an export: today's SocialExportPanel.jsx with the mail as a card. page/social.js
+/// draws it. Names are masked every time the dialog opens, until the person says otherwise; the rest of the choices is kept in
+/// today's setting `socialExport`, and what this doesn't know of it is left as it is.
+namespace reader
+
+@derive(Copy, Eq, Show)
+pub enum PostDo { Dark { on: bool }, Size { at: u64 }, Ground { at: u64 }, Brand { on: bool }, Wide { px: f32 }, Pad { px: f32 }, Round { px: f32 }, Shadow, Frame, NoTo, Veil }
+@derive(Eq, Show)
+pub struct Post { pub dark: bool = false, pub size: str = "auto", pub kind: str = "gradient", pub id: str = "sunset", pub brand: bool = true, pub wide: f32 = 820.0, pub pad: f32 = 64.0, pub round: f32 = 12.0, pub shadow: bool = true, pub frame: bool = true, pub no_to: bool = false
+    /// The person chose the look; else it goes with the program's.
+    own_look: bool = false }
+const SIZES: [(str, str); 5] = [("auto", ""), ("square", "1:1"), ("portrait", "4:5"), ("landscape", "16:9"), ("story", "9:16")]
+/// Today's socialBackgrounds.js: the first and the last color, for the swatch.
+struct Ground { id: str, from: u32, to: u32 }
+const GROUNDS: [Ground; 16] = [
+    Ground { id: "sunset", from: 0xff512f, to: 0xffc56e }, Ground { id: "ocean", from: 0x0b3b8c, to: 0x5ec8f2 }, Ground { id: "aurora", from: 0x0fd3a7, to: 0xa855f7 }, Ground { id: "candy", from: 0xff6ec4, to: 0x7873f5 }
+    Ground { id: "lime", from: 0xe8ff74, to: 0x14b68c }, Ground { id: "peach", from: 0xffe5cc, to: 0xff7e8a }, Ground { id: "violet", from: 0x3b0f91, to: 0xe879f9 }, Ground { id: "ember", from: 0x5f0a0a, to: 0xffb321 }
+    Ground { id: "mint", from: 0xe3fcef, to: 0x22b8a8 }, Ground { id: "midnight", from: 0x070b1f, to: 0x6b3fd4 }
+    Ground { id: "white", from: 0xffffff, to: 0xffffff }, Ground { id: "black", from: 0x000000, to: 0x000000 }, Ground { id: "graphite", from: 0x1f2328, to: 0x1f2328 }, Ground { id: "cream", from: 0xf6f1e7, to: 0xf6f1e7 }
+    Ground { id: "sky", from: 0xdbeafe, to: 0xdbeafe }, Ground { id: "blush", from: 0xfde2e4, to: 0xfde2e4 }
+]
+const GRADIENTS: u64 = 10
+
+/// What was chosen last, here or in today's program.
+pub fn post_of(d: frame.Desk) -> Post {
+    let of = d.pref("socialExport")
+    let p = Post {}
+    let look = word_of(of, "appTheme")
+    p.own_look = look == "dark" || look == "light"
+    p.dark = if p.own_look { look == "dark" } else { d.dark() }
+    for (id, _) in SIZES { if word_of(of, "size") == id { p.size = id.clone() } }
+    let ground = of.get("background") ?? .Null
+    if word_of(ground, "type") == "transparent" { p.kind = "transparent"; p.id = "" }
+    else { for g in GROUNDS { if word_of(ground, "id") == g.id { p.id = g.id.clone(); p.kind = ground_kind(g.id) } } }
+    p.brand = word_of(of, "brand") != "none"
+    p.wide = num_of(of, "width", 820.0, WIDTH.high).max(WIDTH.low)
+    p.pad = num_of(of, "padding", 64.0, 160.0)
+    p.round = num_of(of, "radius", 12.0, 40.0)
+    p.shadow = (of.get("shadow") ?? .Null).as_bool() ?? true
+    p.frame = (of.get("chrome") ?? .Null).as_bool() ?? true
+    p.no_to = (of.get("hideTo") ?? .Null).as_bool() ?? false
+    p
+}
+fn num_of(of: std.json.Value, key: str, otherwise: f32, high: f32) -> f32 { ((of.get(key) ?? .Null).as_f64() ?? otherwise.to_f64()).to_f32().max(0.0).min(high) }
+fn ground_kind(id: str) -> str { for k in 0..GROUNDS.len() { if GROUNDS[k].id == id { return if k < GRADIENTS { "gradient" } else { "solid" } } }; "gradient" }
+fn Post.ground(p: Post) -> str { if p.kind == "transparent" { "{\"type\":\"transparent\"}" } else { "{\"type\":\"${p.kind}\",\"id\":\"${p.id}\"}" } }
+/// The choices are written once, when the dialog is done with. What is there and isn't ours stays.
+fn State.post_keep(mut s: State, mut d: frame.Desk) {
+    if !s.ex.post_new { return }
+    s.ex.post_new = false
+    let p = s.ex.post
+    let parts: Vec<str> = []
+    let ours: Vec<(str, str)> = [("size", "\"${p.size}\""), ("background", p.ground()), ("brand", if p.brand { "\"default\"" } else { "\"none\"" }), ("width", "${p.wide.round().to_i64()}"), ("padding", "${p.pad.round().to_i64()}"), ("radius", "${p.round.round().to_i64()}"), ("shadow", "${p.shadow}"), ("chrome", "${p.frame}"), ("hideTo", "${p.no_to}")]
+    if p.own_look { ours.push(("appTheme", if p.dark { "\"dark\"" } else { "\"light\"" })) }
+    let old = d.pref("socialExport")
+    // A ground or a sign of the person's own, which can't be made here, is let go only for another.
+    if !s.ex.ground_new { ours = ours.filter(|o| o.0 != "background") }
+    if !s.ex.brand_new { ours = ours.filter(|o| o.0 != "brand") }
+    if old is .Object { keys, .. } { for i in 0..keys.len() { let key = keys.get(i); let mine = false; for o in ours { if o.0 == key { mine = true } }; if !mine { parts.push("${quoted(key)}:${(old.get(key) ?? .Null).encode()}") } } }
+    for (key, value) in ours { parts.push("${quoted(key)}:$value") }
+    d.set(.Reader, "socialExport", std.json.Value.parse("{${std.text.join(parts, ",")}}") ?? .Null)
+}
+/// The one mail of the picture: the open one, or the newest.
+fn State.post_mail(s: State, d: frame.Desk) -> frame.Key {
+    if s.current() is .Some(i) { if s.ex.mails.contains(s.mails[i].key) { return s.mails[i].key.clone() } }
+    let best = s.ex.mails[0].clone()
+    let most: i64 = -1
+    for key in s.ex.mails { if s.find(key) is .Some(i) { if when(d, s.mails[i].letter.date) is .Some(t) { if t.at > most { most = t.at; best = key.clone() } } } }
+    best
+}
+fn State.post_json(s: State) -> str {
+    let p = s.ex.post
+    "{\"dark\":${p.dark},\"hideTo\":${p.no_to},\"size\":\"${p.size}\",\"background\":${p.ground()},\"padding\":${p.pad.round().to_i64()},\"radius\":${p.round.round().to_i64()},\"shadow\":${p.shadow},\"chrome\":${p.frame},\"brand\":${p.brand}}"
+}
+fn State.post_on(mut s: State, d: frame.Desk, what: PostDo) {
+    if !(what is .Veil) { s.ex.post_new = true }
+    match what {
+        .Dark { on } => { s.ex.post.dark = on; s.ex.post.own_look = true }
+        .Size { at } => if at < SIZES.len() { s.ex.post.size = SIZES[at].0.clone() }
+        .Ground { at } => { s.ex.ground_new = true; if at < GROUNDS.len() { s.ex.post.id = GROUNDS[at].id.clone(); s.ex.post.kind = ground_kind(GROUNDS[at].id) } else { s.ex.post.kind = "transparent"; s.ex.post.id = "" } }
+        .Brand { on } => { s.ex.brand_new = true; s.ex.post.brand = on }
+        .Wide { px } => s.ex.post.wide = px
+        .Pad { px } => s.ex.post.pad = px
+        .Round { px } => s.ex.post.round = px
+        .Shadow => s.ex.post.shadow = !s.ex.post.shadow
+        .Frame => s.ex.post.frame = !s.ex.post.frame
+        .NoTo => s.ex.post.no_to = !s.ex.post.no_to
+        .Veil => { if !d.private_mode { s.ex.veil = !s.ex.veil } }
+    }
+}
+
+fn State.post_choices(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let p = s.ex.post
+    let wide = OPTIONS_W - 4.0
+    under_name(mut v, c, "look", w.t("export.social.appearance")) { mut v => chips(mut v, c, [w.t("settings.colors.light"), w.t("settings.colors.dark")], if p.dark { 1 } else { 0 }) { k => .Dark { on: k == 1 } } }
+    under_name(mut v, c, "size", w.t("export.social.size")) { mut v =>
+        let all: Vec<str> = []
+        let at: u64 = 0
+        for k in 0..SIZES.len() { all.push(if k == 0 { w.t("export.social.sizeAuto") } else { SIZES[k].1.clone() }); if SIZES[k].0 == p.size { at = k } }
+        chips(mut v, c, all, at) { k => .Size { at: k } }
+    }
+    under_name(mut v, c, "ground", w.t("export.social.background")) { mut v => for r in 0..2u64 { v.row("row$r", ui.Box { w: .Hug, gap: 7.0 }) { mut v => for k in r * 9..r * 9 + 9 { if k <= GROUNDS.len() { ground_tile(mut v, d, p, k) } } } } }
+    under_name(mut v, c, "brand", w.t("export.social.brand")) { mut v => chips(mut v, c, [w.t("export.social.brandDefault"), w.t("export.social.brandNone")], if p.brand { 0 } else { 1 }) { k => .Brand { on: k == 0 } } }
+    measure(mut v, c, "width", w.t("export.social.width"), "${p.wide.round().to_i64()}px", p.wide, ui.kit.SliderSpec { min: WIDTH.low, max: WIDTH.high, step: WIDTH.step }, wide) { px => .Wide { px } }
+    measure(mut v, c, "padding", w.t("export.social.padding"), "${p.pad.round().to_i64()}", p.pad, ui.kit.SliderSpec { min: 0.0, max: 160.0, step: 4.0 }, wide) { px => .Pad { px } }
+    measure(mut v, c, "radius", w.t("export.social.radius"), "${p.round.round().to_i64()}", p.round, ui.kit.SliderSpec { min: 0.0, max: 40.0, step: 1.0 }, wide) { px => .Round { px } }
+    controls.switch_row(mut v, c, "shadow", w.t("export.social.shadow"), "", p.shadow, .Save(.Post(.Shadow)))
+    controls.switch_row(mut v, c, "chrome", w.t("export.social.chrome"), "", p.frame, .Save(.Post(.Frame)))
+    controls.switch_row(mut v, c, "noto", w.t("export.social.hideTo"), "", p.no_to, .Save(.Post(.NoTo)))
+    ticked(mut v, c, "veil", w.t("export.dialog.redactLabel"), if d.private_mode { w.t("export.social.redactForced") } else { "" }, s.covers(d), .Post(.Veil))
+}
+fn under_name(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        controls.text_line(mut v, "label", label, c.muted, 12.0, 16.0, looks.MEDIUM)
+        body(mut v)
+    }
+}
+/// One of a few, each a button of its own as today.
+fn chips(mut v: ui.View<Msg>, c: looks.Colors, labels: Vec<str>, at: u64, send: |u64| -> PostDo) {
+    v.row("chips", ui.Box { w: .Hug, gap: 6.0 }) { mut v => for k in 0..labels.len() {
+        let on = k == at
+        let face = Face { bg: if on { .Some(c.tint) } else { .None }, hover: if on { .Some(c.tint) } else { .Some(c.hover) }, edge: .Some(if on { c.ring } else { c.line }), pad: insets(10.0, 4.0, 10.0, 4.0), corner: looks.CORNER_MENU_ITEM }
+        tap(mut v, "chip$k", ui.Box { w: .Hug }, face, labels[k], .Save(.Post(send(k)))) { mut v => line_of(mut v, "text", labels[k], if on { c.ink } else { c.muted }, c.ink, 12.0, 16.0, looks.REGULAR) }
+        v.describe_radio(on)
+    } }
+}
+fn measure(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, says: str, value: f32, spec: ui.kit.SliderSpec, w: f32, send: |f32| -> PostDo) {
+    v.col(key, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+        v.row("line", ui.Box { w: .Fill }) { mut v =>
+            controls.text_line(mut v, "name", label, c.muted, 12.0, 16.0, looks.MEDIUM)
+            v.space()
+            controls.text_line(mut v, "value", says, c.muted, 12.0, 16.0, looks.MEDIUM)
+        }
+        controls.slider(mut v, c, "bar", label, value, spec, w, |px| -> Msg { .Save(.Post(send(px))) })
+    }
+}
+/// The last one is no ground at all.
+fn ground_tile(mut v: ui.View<Msg>, d: frame.Desk, p: Post, k: u64) {
+    let c = d.c
+    let clear = k >= GROUNDS.len()
+    let on = if clear { p.kind == "transparent" } else { p.kind != "transparent" && p.id == GROUNDS[k].id }
+    let name = if clear { d.words.t("export.social.transparent") } else { d.words.t("export.social.swatch.${GROUNDS[k].id}") }
+    let id = v.scope_id().child("g$k")
+    let edge = v.style(ui.Style { border_w: if on { 2.0 } else { 1.0 }, border: looks.paint(if on { c.ring } else { c.line }), radius: looks.CORNER_MENU_ITEM, pad: if on { insets(3.0, 3.0, 3.0, 3.0) } else { insets(1.0, 1.0, 1.0, 1.0) } })
+    v.row("g$k", ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), align: .Center, justify: .Center, style: edge }) { mut v =>
+        if clear { looks.icon(mut v, "none", looks.ICON_X, 14.0, c.muted) }
+        else {
+            let fill = v.style(ui.Style { gradient: .Some(ui.Gradient { from: (looks.paint(GROUNDS[k].from) ?? ui.Color.clear()), to: (looks.paint(GROUNDS[k].to) ?? ui.Color.clear()) }), radius: 4.0 })
+            v.rect("fill", ui.Box { w: .Fill, h: .Fill, style: fill })
+        }
+    }
+    v.on_click(.Save(.Post(.Ground { at: k })))
+    v.describe_label(name)
+    v.describe_radio(on)
+    hint(mut v, d, id, name)
+}

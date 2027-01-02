@@ -1,0 +1,20 @@
+/// Which quick actions stand where, as today's settings keep them.
+namespace maillist
+
+fn ids_of(q: Quick) -> str { std.text.join([w.id.clone() for w in q.wants], " ") }
+
+test "without settings: a wheel on a row, three in the bar" {
+    let (row, bar) = (quick_of(.Null, "", false), quick_of(.Null, "", true))
+    assert row.form == .Wheel && row.wants.len() == 19 && row.favorite == "archive"
+    assert bar.form == .Inline && bar.shown == 3 && ids_of(bar) == "markRead markUnread archive unarchive move deleteServer deleteEverywhere export snooze exportEml"
+}
+test "what is set holds, a view's own over it; what nobody knows is left out" {
+    let saved = std.json.Value.parse("{\"defaults\":{\"row\":{\"mode\":\"inline\",\"entries\":[{\"action\":\"star\"},{\"action\":\"star\"},{\"action\":\"fly\"},{\"id\":\"d\",\"action\":\"divider\"},{\"action\":\"tag\"},{\"action\":\"tag\",\"params\":{\"tagId\":\"t1\"},\"color\":\"#f80\"},{\"action\":\"move\",\"params\":{\"mailbox\":\"Old\",\"accountId\":\"a\"}},{\"action\":\"replyTemplate\"}],\"palette\":\"custom\"},\"selection\":{\"selectionActionLimit\":99,\"selectionDisplay\":\"icon-only\"}},\"overrides\":{\"here\":{\"row\":{\"mode\":\"favorite-menu\",\"favoriteId\":\"deleteServer\",\"radialLayout\":\"categories\"}}}}")?
+    let q = quick_of(saved, "elsewhere", false)
+    assert q.form == .Inline && ids_of(q) == "star d tag:t1 move:Old" && q.wants[2].color == .Some(0xff8800) && q.palette == "custom" && !q.kinds
+    let own = quick_of(saved, "here", false)
+    // The favorite isn't there, so the first that does no harm.
+    assert own.form == .Favorite && own.kinds && own.favorite == "star" && ids_of(own) == ids_of(q)
+    let bar = quick_of(saved, "here", true)
+    assert bar.shown == 6 && bar.plain_icons && bar.wants.len() == 10
+}

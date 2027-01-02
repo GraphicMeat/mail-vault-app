@@ -1,0 +1,183 @@
+/// How Settings > Storage looks.
+namespace storage
+
+fn store_page(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    v.col("storage-form", ui.Box { gap: 24.0 }) { mut v =>
+        status_card(mut v, s, d)
+        download_card(mut v, s, d)
+        format_card(mut v, s, d)
+        index_card(mut v, s, d)
+        clean_card(mut v, s, d)
+        bin_card(mut v, s, d)
+        danger_card(mut v, d)
+    }
+}
+
+fn status_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let st = s.store
+    let missing = text_of(st.vault, "status") == "missing"
+    let known = !st.vault.is_null()
+    let path = text_of(st.vault, "displayPath")
+    let (bg, edge, dot) = if missing { (c.danger_tint, looks.mix(c.danger_tint, c.danger, 20), c.danger) }
+        else if known && !st.vault_unknown { (c.local_tint, looks.mix(c.local_tint, c.local, 20), c.success) } else { (c.bg, c.line, c.muted) }
+    let text = if missing { w.tv("vaultAlert.mailvaultStoresMailWhichAvailable", [("vaultStatus", .Text(path))]) }
+        else if st.vault_unknown { w.t("settings.storage.vaultUnknown") }
+        else if known { w.tv("settings.storage.vaultAvailable", [("path", .Text(path))]) } else { w.t("settings.storage.calculating") }
+    card(mut v, c, "status", looks.ICON_DATABASE, w.t("settings.storage.storageStatus"), 16.0) { mut v =>
+        let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(bg), border_w: 1.0, border: looks.paint(edge), pad: ui.Insets.all(13.0) })
+        v.row("state", ui.Box { gap: 12.0, align: .Center, style }) { mut v =>
+            let round = v.style(ui.Style { radius: 6.0, bg: looks.paint(dot) })
+            v.rect("dot", ui.Box { w: looks.pt(12.0), h: looks.pt(12.0), style: round })
+            para(mut v, "text", text, c.ink, 14.0)
+        }
+        v.describe_live_polite()
+        para(mut v, "note", w.t("settings.storage.ordinaryFilesNothingUploaded"), c.muted, 14.0)
+    }
+}
+
+fn download_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let wide = page_w(d) - 42.0
+    let st = s.store
+    card(mut v, c, "download", looks.ICON_HARD_DRIVE, w.t("settings.storage.downloadMode"), 16.0) { mut v =>
+        v.col("mode", ui.Box { gap: 12.0 }) { mut v =>
+            v.row("about-row", ui.Box { justify: .End }) { mut v =>
+                let id = controls.press_of(v.scope_id().child("about"))
+                controls.icon_button(mut v, c, "about", looks.ICON_INFO, w.t("settings.storage.hoarderOrBackup"), .Info, .Store(.About(id)), controls.State { ground: .Some(c.surface) })
+            }
+            let m = mode_of(d)
+            let names: Vec<str> = []
+            for key in MODE_LABELS { names.push(w.t(key)) }
+            segments(mut v, c, "modes", w.t("settings.storage.downloadMode"), names, m, wide, { move p => .Store(.Mode(p)) }, if d.premium { 99 } else { 3 }, w.t("common.premium"))
+            para(mut v, "hint", w.t(MODE_HINTS[m]), c.muted, 14.0)
+            if m == 1 || m == 2 {
+                v.col("window", ui.Box {}) { mut v =>
+                    let name = w.t(if m == 2 { "settings.storage.indexWindow" } else { "settings.storage.keepWindow" })
+                    para(mut v, "label", name, c.ink, 14.0, looks.MEDIUM)
+                    let (labels, at, saved): (Vec<str>, u64, i64) = ([], 99, window_of(d))
+                    for (months, key) in windows_of(saved) { if months == saved { at = labels.len() }; labels.push(w.t(key)) }
+                    segments(mut v, c, "months", name, labels, at, wide, { move p => .Store(.Window(p)) })
+                    v.rect("gap", ui.Box { h: looks.pt(8.0) })
+                    para(mut v, "hint", w.t(if m == 2 { "settings.storage.indexWindowHint" } else { "settings.storage.keepWindowHint" }), c.muted, 12.0)
+                }
+            }
+            if m == 3 && !d.premium {
+                para(mut v, "without", w.t("settings.storage.hoarderWithoutPremium"), c.muted, 14.0)
+                para(mut v, "oneway", w.t("settings.storage.hoarderOneWay"), c.ink, 14.0)
+            }
+            if st.upsell && !d.premium {
+                let ground = looks.mix(c.surface, c.ring, 5)
+                let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(ground), border_w: 1.0, border: looks.paint(looks.mix(c.surface, c.ring, 30)), pad: ui.Insets.all(17.0) })
+                v.col("upsell", ui.Box { gap: 12.0, style }) { mut v =>
+                    para(mut v, "text", w.t("settings.storage.hoarderUpsell"), c.ink, 14.0)
+                    btn(mut v, c, "upgrade", w.t("common.upgrade"), .Primary, ground, .Store(.Upgrade))
+                }
+            }
+            para(mut v, "never", w.t("settings.storage.modeNeverRemoves"), c.muted, 12.0)
+            if m != 3 { para(mut v, "fetch", w.t("settings.storage.modeServerFetch"), c.muted, 12.0) }
+        }
+        usage_row(mut v, s, d)
+        if num_of(st.old, "count") > 0.0 { old_row(mut v, s, d) }
+        if st.old_error != "" { says(mut v, c, "old-error", w.tv("settings.storage.previousServerDeleteFailed", [("err", .Text(st.old_error.clone()))]), .Bad) }
+        cache_row(mut v, s, d)
+        if st.cache_error != "" { says(mut v, c, "cache-error", w.tv("settings.storage.clearCacheFailed", [("err", .Text(st.cache_error.clone()))]), .Bad) }
+        if !st.cleared.is_null() && !st.clearing {
+            let n = num_of(st.cleared, "deletedCount")
+            let kept = num_of(st.cleared, "skippedArchived")
+            let text = w.tv("settings.storage.clearedCachedEmails", [("count", .Count(n.to_i64()))])
+            if kept > 0.0 { text = "$text${w.tv("settings.storage.archivedPreservedSuffix", [("count", .Count(kept.to_i64()))])}" }
+            says(mut v, c, "cleared", "$text${w.t("settings.storage.resyncStarted")}", .Good)
+        }
+    }
+}
+fn usage_row(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    inset(mut v, c, "usage", 0.0) { mut v =>
+        v.col("copy", ui.Box {}) { mut v =>
+            line(mut v, "label", w.t("settings.storage.localStorageUsage"), c.ink, 14.0)
+            v.row("value", ui.Box { gap: 2.4 }) { mut v =>
+                if !s.store.usage.is_null() {
+                    let parts = usage_pieces(d, s.store.usage)
+                    line(mut v, "size", parts[0], c.local, 12.0)
+                    v.row("rest", ui.Box { w: .Hug }) { mut v =>
+                        line(mut v, "count", parts[1], c.local, 12.0)
+                        if parts.len() > 2 { line(mut v, "comma", ", ", c.local, 12.0); line(mut v, "vault", parts[2], c.local, 12.0) }
+                    }
+                } else if s.store.usage_failed {
+                    line(mut v, "failed", w.t("settings.storage.usageUnavailable"), c.local, 12.0)
+                    word_link(mut v, "retry", w.t("common.retry"), c.accent, 12.0, .Store(.Retry))
+                } else { line(mut v, "wait", w.t("settings.storage.calculating"), c.local, 12.0) }
+            }
+        }
+    }
+}
+/// A deletion in two presses: the first only asks.
+fn two_step(mut v: ui.View<Msg>, d: frame.Desk, asked: bool, busy: bool, yes: str, move no: Msg, move sure: Msg, first: |mut ui.View<Msg>| -> ()) {
+    if !asked { first(mut v); return }
+    v.row("sure", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        btn_with(mut v, d.c, "cancel", d.words.t("common.cancel"), .Secondary, d.c.bg, move no, Btn { off: busy, px: 14.0, quiet: true })
+        btn_with(mut v, d.c, "delete", yes, .Danger, d.c.bg, move sure, Btn { icon: looks.ICON_TRASH_2, busy: busy })
+    }
+}
+fn old_row(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let st = s.store
+    inset(mut v, c, "old", 16.0) { mut v =>
+        let mb = fixed(num_of(st.old, "bytes") / 1048576.0, 1)
+        pair(mut v, c, w.t("settings.storage.messagesPreviousServer"), "${w.tv("settings.storage.savedOrphans", [("count", .Count(int_of(st.old, "count")))])} ${w.tv("settings.storage.orphanBytesKeptInVault", [("mb", .Text(mb))])}")
+        two_step(mut v, d, st.ask_old, st.purging, w.t("settings.storage.deletePermanently"), .Store(.Stop), .Store(.PurgeOld)) { mut v =>
+            outline(mut v, c, "first", w.t("common.delete"), looks.ICON_TRASH_2, c.bg, .Store(.AskOld))
+        }
+    }
+}
+fn cache_row(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let st = s.store
+    inset(mut v, c, "cache", 18.0) { mut v =>
+        pair(mut v, c, w.t("settings.storage.clearCachedEmails"), w.t("settings.storage.removesAllCachedEmlFiles"))
+        two_step(mut v, d, st.ask_cache, st.clearing, w.t(if st.clearing { "settings.storage.clearing" } else { "settings.storage.confirm" }), .Store(.Stop), .Store(.ClearCache)) { mut v =>
+            // Squeezed by the text beside it, today's label stands in two lines.
+            outline(mut v, c, "first", w.t("settings.storage.clearCache"), looks.ICON_TRASH_2, c.bg, .Store(.AskCache), false, 115.5 + (page_w(d) - 796.0) * 0.129)
+        }
+    }
+}
+
+fn danger_card(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(looks.mix(c.surface, c.danger, 30)), pad: ui.Insets.all(21.0) })
+    v.col("danger", ui.Box { gap: 16.0, style }) { mut v =>
+        v.row("heading", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_TRASH_2, 18.0, c.danger)
+            line(mut v, "label", w.t("settings.storage.dangerZone"), c.danger, 16.0, looks.SEMIBOLD)
+            v.describe_heading()
+        }
+        para(mut v, "text", "${w.t("settings.storage.emptiesVaultExplanation")} ${w.t("settings.storage.backupFolderStays")}", c.muted, 14.0)
+        btn_with(mut v, c, "empty", w.t("settings.storage.emptyVault"), .DangerTint, c.surface, .Store(.AskEmpty), Btn { icon: looks.ICON_TRASH_2, size: .Md, px: 16.0 })
+    }
+}
+/// Under the question about emptying: that it didn't work out.
+fn empty_note(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    v.col("empty", ui.Box { gap: 24.0, pad: ui.Insets { left: 0.0, right: 0.0, top: 8.0, bottom: 0.0 } }) { mut v =>
+        if s.store.empty_failed { says(mut v, d.c, "failed", d.words.t("settings.storage.emptyVaultFailed"), .Bad, 14.0, 0.0) }
+        foot(mut v, d.c, "storage:empty", Foot { no: d.words.t("common.cancel"), yes: d.words.t("settings.storage.emptyVault"), kind: .Danger, busy: s.store.emptying is .Some(_) })
+    }
+}
+
+/// "Keep everything or a backup?"
+fn modes_panel(mut v: ui.View<Msg>, d: frame.Desk) {
+    v.col("modes-about", ui.Box { gap: 12.0 }) { mut v =>
+        for (key, title, text) in [("a", "settings.storage.modeHoarder", "settings.storage.hoarderOrBackupHoarder"), ("b", "settings.storage.hoarderOrBackupArchiveTitle", "settings.storage.hoarderOrBackupArchive")] {
+            v.col(key, ui.Box { gap: 2.0 }) { mut v =>
+                para(mut v, "title", d.words.t(title), d.c.ink, 14.0, looks.MEDIUM)
+                para(mut v, "text", d.words.t(text), d.c.muted, 12.0)
+            }
+        }
+    }
+}

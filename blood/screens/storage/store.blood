@@ -1,0 +1,209 @@
+/// Settings > Storage: where the mail is, how much of it stays here, what it takes, and emptying it.
+namespace storage
+
+@derive(Eq, Show)
+pub enum StoreMsg {
+    Mode(Pick), Window(Pick), About(ui.Id), Upgrade
+    Retry
+    /// The first press of a deletion only asks; `.Stop` takes it back.
+    AskOld, AskCache, Stop
+    PurgeOld, ClearCache
+    AskEmpty
+}
+/// The steps of emptying the vault: the accounts, then one after the other.
+pub struct Emptying { ids: Vec<str> = [], next: u64 = 0 }
+
+pub struct Store {
+    vault: std.json.Value = .Null
+    vault_unknown: bool = false
+    usage: std.json.Value = .Null
+    usage_failed: bool = false
+    old: std.json.Value = .Null
+    ask_old: bool = false
+    purging: bool = false
+    old_error: str = ""
+    ask_cache: bool = false
+    clearing: bool = false
+    cleared: std.json.Value = .Null
+    cache_error: str = ""
+    upsell: bool = false
+    emptying: Option<Emptying> = .None
+    empty_failed: bool = false
+}
+
+pub const MODES: [str; 4] = ["onDemand", "keepRecent", "indexOnly", "hoarder"]
+const MODE_LABELS: [str; 4] = ["settings.storage.modeOnDemand", "settings.storage.modeKeepRecent", "settings.storage.modeIndexOnly", "settings.storage.modeHoarder"]
+const MODE_HINTS: [str; 4] = ["settings.storage.modeHintOnDemand", "settings.storage.modeHintKeepRecent", "settings.storage.modeHintIndexOnly", "settings.storage.modeHintHoarder"]
+pub fn mode_of(d: frame.Desk) -> u64 {
+    let name = d.text("fetchMode", "keepRecent")
+    for i in 0..MODES.len() { if MODES[i] == name { return i } }
+    1
+}
+/// The months a window can have. A saved 0, all mail, keeps its own place first.
+pub fn windows_of(saved: i64) -> Vec<(i64, str)> {
+    let out: Vec<(i64, str)> = []
+    if saved == 0 { out.push((0, "settings.storage.keepAllMail")) }
+    for w in [(1i64, "settings.storage.mo1"), (3, "settings.storage.mo3"), (6, "settings.storage.mo6"), (12, "settings.storage.year1")] { let (n, key) = w; out.push((n, key.clone())) }
+    out
+}
+pub fn window_of(d: frame.Desk) -> i64 { d.number("localCacheDurationMonths", 3.0).round().to_i64() }
+
+/// Today's sentence of what the vault takes, in its pieces.
+pub fn usage_pieces(d: frame.Desk, u: std.json.Value) -> Vec<str> {
+    let mb = num_of(u, "totalMB")
+    let size = if mb >= 1024.0 { d.words.tv("settings.storage.gb", [("localStorageUsage", .Text(fixed(mb / 1024.0, 2)))]) }
+        else if mb >= 1.0 { d.words.tv("settings.storage.mb", [("localStorageUsage", .Text(fixed(mb, 2)))]) }
+        else { d.words.tv("settings.storage.kb", [("localStorageUsage", .Text(fixed(mb * 1024.0, 0)))]) }
+    let out: Vec<str> = [size, d.words.tv("settings.storage.emailsSavedParen", [("count", .Text(count_text(d, num_of(u, "emailCount"))))])]
+    if has(u, "vaultCount") { out.push(d.words.tv("settings.storage.emailsInVault", [("count", .Text(count_text(d, num_of(u, "vaultCount"))))])) }
+    out
+}
+
+// ---- Logic ----
+
+pub fn State.load_usage(mut s: State, mut d: frame.Desk) {
+    s.store.usage_failed = false
+    d.call(.Storage, "store.usage", client.Method.MAILDIR_STORAGE_STATS, "{\"accountId\":null}")
+}
+fn State.load_old(s: State, mut d: frame.Desk) { d.call(.Storage, "store.old", client.Method.MAILDIR_ORPHAN_STATS, "{\"accountId\":null}") }
+fn State.open_store(mut s: State, mut d: frame.Desk) {
+    d.call(.Storage, "store.vault", client.Method.VAULT_GET_STATUS, "{}")
+    s.load_format(mut d)
+    s.load_index(mut d)
+    s.load_bin(mut d)
+    s.load_clean(mut d)
+    s.load_usage(mut d)
+    s.load_old(mut d)
+}
+
+fn State.on_store(mut s: State, move m: StoreMsg, mut d: frame.Desk) {
+    match move m {
+        .Mode(p) => {
+            p.follow(mut d)
+            if p.at == mode_of(d) { return }
+            // The arrows go through the group too, so this only explains; the upgrade itself is a press.
+            if p.at == 3 && !d.premium { s.store.upsell = true; return }
+            s.store.upsell = false
+            d.set(.Storage, "fetchMode", jtext(MODES[p.at]))
+        }
+        .Window(p) => {
+            p.follow(mut d)
+            let (months, _) = windows_of(window_of(d))[p.at]
+            d.set(.Storage, "localCacheDurationMonths", jnum(months.to_f64()))
+        }
+        .About(id) => d.open("storage:modes", d.words.t("settings.storage.hoarderOrBackup"), .Node(id), .Panel { w: 330.0 })
+        .Upgrade => d.say(.Premium { feature: "hoarder" })
+        .Retry => s.load_usage(mut d)
+        .AskOld => s.store.ask_old = true
+        .AskCache => { s.store.ask_cache = true; s.store.cleared = .Null }
+        .Stop => { if !s.store.purging { s.store.ask_old = false }; if !s.store.clearing { s.store.ask_cache = false } }
+        .PurgeOld => {
+            if s.store.purging || !s.store.ask_old { return }
+            s.store.purging = true; s.store.old_error = ""
+            d.call(.Storage, "store.purge", client.Method.MAILDIR_PURGE_ORPHANS, "{\"accountId\":null}")
+        }
+        .ClearCache => {
+            if s.store.clearing || !s.store.ask_cache { return }
+            s.store.clearing = true; s.store.cleared = .Null; s.store.cache_error = ""
+            d.call(.Storage, "store.clear", client.Method.MAILDIR_CLEAR_CACHE, "{}")
+        }
+        .AskEmpty => { s.store.empty_failed = false; s.ask_empty(mut d) }
+    }
+}
+
+/// The question before everything goes. It stays open and says so when a part of it failed or nobody knows.
+fn State.ask_empty(s: State, mut d: frame.Desk) {
+    let w = d.words.clone()
+    let text = "${w.t("settings.storage.emptyVaultConfirmDescription")} ${w.t("settings.storage.backupFolderStays")}"
+    let busy = s.store.emptying is .Some(_)
+    let q = layers.confirm("storage:empty", w.t("settings.storage.emptyVaultComputer"), text, w.t("settings.storage.emptyVault"), w.t("common.cancel"), true, busy)
+    q.fixed = busy
+    q.body = true
+    q.buttons = []
+    d.dialog(move q)
+}
+fn State.empty_all(mut s: State, mut d: frame.Desk) {
+    if s.store.emptying is .Some(_) { return }
+    s.store.emptying = .Some(Emptying {})
+    s.store.empty_failed = false
+    s.ask_empty(mut d)
+    d.call(.Storage, "store.empty.list", client.Method.ACCOUNTS_LIST, "{}")
+}
+fn State.empty_stopped(mut s: State, mut d: frame.Desk) {
+    s.store.emptying = .None
+    s.store.empty_failed = true
+    s.ask_empty(mut d)
+    d.say(.AccountsChanged)
+}
+/// The next account, or the end. Each one only after the one before is certain to be gone.
+fn State.empty_next(mut s: State, mut d: frame.Desk) {
+    let .Some(e) = s.store.emptying else { return }
+    if e.next < e.ids.len() {
+        d.call(.Storage, "store.empty.one", client.Method.ACCOUNTS_REMOVE_LOCAL, obj([("accountId", js(e.ids[e.next]))]))
+        return
+    }
+    s.store.emptying = .None
+    d.shut("storage:empty")
+    d.say(.CloseSettings)
+    d.say(.AccountsChanged)
+}
+/// The ids of a list that is certain to be whole; none when it isn't.
+pub fn whole_accounts(reply: std.json.Value) -> Option<Vec<str>> {
+    if has(reply, "recovered") || !at(reply, "accounts").is_array() { return .None }
+    let ids: Vec<str> = []
+    for a in items(at(reply, "accounts")) {
+        let id = text_of(a, "id")
+        if id == "" || ids.contains(id) { return .None }
+        ids.push(id)
+    }
+    .Some(ids)
+}
+/// Only exactly this says an account is gone.
+pub fn removed(reply: std.json.Value, id: str) -> bool { reply.is_object() && reply.len() == 2 && text_of(reply, "outcome") == "complete" && text_of(reply, "accountId") == id }
+
+fn State.answer_store(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match tag {
+        "store.vault" => match move r {
+            .Ok(text) => { s.store.vault = parse(text); s.store.vault_unknown = false }
+            .Err(_) => s.store.vault_unknown = true
+        }
+        "store.usage" => match move r {
+            .Ok(text) => s.store.usage = parse(text)
+            .Err(_) => { s.store.usage = .Null; s.store.usage_failed = true }
+        }
+        "store.old" => if move r is .Ok(text) { s.store.old = parse(text) }
+        "store.purge" => {
+            match move r {
+                .Ok(text) => if parse(text).as_f64() is .None { s.store.old_error = failed(d, .Unreadable) }
+                .Err(e) => s.store.old_error = failed(d, e)
+            }
+            s.store.purging = false; s.store.ask_old = false
+            s.load_old(mut d); s.load_usage(mut d)
+        }
+        "store.clear" => match move r {
+            .Ok(text) => if !has(parse(text), "deletedCount") { s.cache_failed(.Unreadable, mut d) } else { s.store.cleared = parse(text); d.call(.Storage, "store.headers", client.Method.CLEAR_EMAIL_CACHE, "{\"accountId\":null}") }
+            .Err(e) => s.cache_failed(e, mut d)
+        }
+        "store.headers" => match move r {
+            .Ok(_) => { s.store.clearing = false; s.store.ask_cache = false; s.load_usage(mut d); d.say(.Refresh { account: "" }) }
+            .Err(e) => { s.store.cleared = .Null; s.cache_failed(e, mut d) }
+        }
+        "store.empty.list" => {
+            let ids: Option<Vec<str>> = if move r is .Ok(text) { whole_accounts(parse(text)) } else { .None }
+            if s.store.emptying is .None { return }
+            if move ids is .Some(list) { s.store.emptying = .Some(Emptying { ids: move list }); s.empty_next(mut d) } else { s.empty_stopped(mut d) }
+        }
+        "store.empty.one" => {
+            let gone = false
+            if s.store.emptying is .Some(e) && move r is .Ok(text) { gone = e.next < e.ids.len() && removed(parse(text), e.ids[e.next]) }
+            if s.store.emptying is .None { return }
+            if gone { let e = s.store.emptying.take() ?? Emptying {}; s.store.emptying = .Some(Emptying { next: e.next + 1, ids: e.ids.clone() }); s.empty_next(mut d) } else { s.empty_stopped(mut d) }
+        }
+        _ => {}
+    }
+}
+fn State.cache_failed(mut s: State, e: client.CallError, mut d: frame.Desk) {
+    s.store.cache_error = failed(d, e)
+    s.store.clearing = false; s.store.ask_cache = false
+    s.load_usage(mut d)
+}

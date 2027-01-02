@@ -1,0 +1,578 @@
+/// How windows begin, go to the corner, close, and come back after a restart.
+namespace compose
+
+/// Where windows and sends of the last run are kept: a store of our own, as today's is a list and no object.
+const STORE: str = "mailvault-compose-blood"
+
+fn State.asked_for(mut s: State, kind: frame.Write, move mail: Option<frame.Key>, to: str, text: str, mut d: frame.Desk) {
+    match kind {
+        .New => s.begin(.New, .None, to, text, mut d)
+        .Reply => s.begin(.Reply, move mail, to, text, mut d)
+        .ReplyAll => s.begin(.ReplyAll, move mail, to, text, mut d)
+        .Forward => s.begin(.Forward, move mail, to, text, mut d)
+        .Draft => if mail is .Some(k) { s.open_draft(k, mut d) }
+    }
+}
+
+/// Whose mail is being read: a new one is from there.
+fn reading(d: frame.Desk) -> str {
+    if d.place is .Folder { account, .. } { return account.clone() }
+    if d.mail is .Some(k) { return k.account.clone() }
+    for o in owns(d) { return o.id.clone() }
+    ""
+}
+
+/// A window of its own number, with its parts, in front of all others.
+fn State.add(mut s: State, move w: Window, mut d: frame.Desk) -> u64 {
+    if s.front() is .Some(n) { s.minimize(n, mut d) }
+    s.shut_popup()
+    let no = s.next
+    s.next += 1
+    w.no = no
+    if w.tz == "" { w.tz = s.zones.here() }
+    w.split = d.number("composeContextSplit", 0.0)
+    s.drafts.push(Draft { no })
+    s.checks.push(Check { no })
+    s.laters.push(Later { no })
+    s.windows.push(move w)
+    s.shown.window.show()
+    s.open_page(s.windows.len() - 1, mut d)
+    // An answer begins in the text, all else with the person it goes to.
+    if s.windows[s.windows.len() - 1].mode is .New || s.windows[s.windows.len() - 1].mode is .Forward { d.after(.Compose, "focus", 0) }
+    no
+}
+
+fn State.begin(mut s: State, mode: Mode, move about: Option<frame.Key>, to: str, text: str, mut d: frame.Desk) {
+    if d.accounts.len() == 0 { return }
+    // The same answer once more, or a second press on Compose: what is open comes forward.
+    for n in 0..s.windows.len() {
+        let w = s.windows[n]
+        let same = if mode == .New { to == "" && text == "" && w.mode == .New && !w.small && !w.has_words() && w.ready == .Yes } else { w.mode == mode && w.about == about && !(about is .None) }
+        if same { let no = w.no; s.restore(no, mut d); return }
+    }
+    let account = if about is .Some(k) { k.account.clone() } else { reading(d) }
+    if own_of(d, account).email == "" { account = owns(d)[0].id.clone() }
+    let w = Window { no: 0, mode, account, about: move about, forward: mode == .Forward, shows: mode == .Forward || d.flag("composeContextVisible", true) }
+    let last = d.pref("lastComposeIdentity")
+    if mode == .New && text_at(last, "accountId") == w.account { w.from = text_at(last, "address") }
+    let o = own_of(d, w.account)
+    let signature = o.signature(w.sends_as(o))
+    w.html = "$text$signature"
+    let link = lower(to).starts_with("mailto:")
+    if mode == .New && !link { w.to = to.clone() }
+    w.start = .Some(Start { to: w.to.clone(), html: w.html.clone() })
+    if mode != .New { w.ready = .Vault } else if link { w.ready = .Context; w.subject = ""; w.mail = .Str(to.clone()) }
+    let n = s.add(move w, mut d) 
+    let at = s.window(n) ?? return
+    s.load(at, mut d)
+    s.ask_certificates_now(at, mut d)
+}
+
+/// Asks for what the window still misses.
+fn State.load(mut s: State, n: u64, mut d: frame.Desk) {
+    let no = s.windows[n].no
+    match s.windows[n].ready {
+        .Vault => {
+            if s.windows[n].about is .Some(k) {
+                let place = "\"accountId\":${std.json.encode(k.account)}${field("mailbox", k.mailbox)},\"uid\":${k.uid}"
+                if s.windows[n].reopened { d.call(.Compose, "w:$no:draft", client.Method.DRAFTS_LIST, "{\"identity\":{$place},\"includeContent\":true}") }
+                else { d.call(.Compose, "w:$no:vault", client.Method.MAILDIR_READ_LIGHT, "{$place}") }
+            } else if s.draft(no) is .Some(i) { d.call(.Compose, "w:$no:draft", client.Method.DRAFTS_LIST, "{\"draftId\":${std.json.encode(s.drafts[i].id)},\"includeContent\":true}") }
+        }
+        .Server => if s.windows[n].about is .Some(k) {
+            d.call(.Compose, "w:$no:server", client.Method.IMAP_GET_EMAIL_LIGHT, "{\"account\":${s.login(d, k.account).encode()},\"uid\":${k.uid}${field("mailbox", k.mailbox)},\"background\":false${field("accountId", k.account)}}")
+        }
+        .Context => d.call(.Compose, "w:$no:version", client.Method.SETTINGS_GET, "{\"keys\":[\"mailvault-theme\"]}")
+        .Failed | .Yes => {}
+    }
+}
+fn State.failed(mut s: State, n: u64, d: frame.Desk) {
+    s.windows[n].ready = .Failed
+    s.windows[n].again = true
+    s.windows[n].error = d.words.t("compose.preparationUnavailable")
+}
+/// Retry on the red line: for what could not be read, or a draft that could not be saved.
+fn State.again(mut s: State, n: u64, mut d: frame.Desk) {
+    if s.windows[n].ready == .Failed {
+        s.windows[n].error = ""
+        s.windows[n].again = false
+        s.windows[n].ready = if !s.windows[n].mail.is_null() { .Context } else { .Vault }
+        s.load(n, mut d)
+        return
+    }
+    if s.windows[n].deaths > DEATHS { s.windows[n].deaths = 0; s.windows[n].error = ""; s.windows[n].again = false; s.open_page(n, mut d) }
+    let outs: Vec<Out> = []
+    if s.draft(s.windows[n].no) is .Some(i) { s.drafts[i].save(mut outs) }
+    put(mut d, move outs)
+}
+
+/// An answer that one window waited for.
+fn State.for_window(mut s: State, no: u64, what: str, told: Result<str, client.CallError>, mut d: frame.Desk) {
+    let n = s.window(no) ?? return
+    let v: std.json.Value = .Null
+    let ok = false
+    if told is .Ok(text) { v = std.json.Value.parse(text) ?? .Null; ok = true }
+    if what == "draft" { s.take_draft(n, v, ok, mut d); return }
+    if what == "sent" { s.sent_told(n, v.as_str() ?? "", mut d); return }
+    if what == "row" { s.row_told(n, v, mut d); return }
+    if what == "files" { s.take_bytes(n, v, mut d); return }
+    if what.starts_with("certificates:") { s.take_certificates(n, what[13..what.len()], v); return }
+    if s.windows[n].ready == .Yes { return }
+    match what {
+        "vault" => { if v.is_object() { s.take_mail(n, v, mut d) } else { s.windows[n].ready = .Server; s.load(n, mut d) } }
+        "server" => { if at(v, "email").is_object() { s.take_mail(n, at(v, "email"), mut d) } else { s.failed(n, d) } }
+        "version" => { if at(v, "version").as_u64() is .Some(version) { s.ask_context(n, version, mut d) } else { s.failed(n, d) } }
+        "context" => s.take_context(n, v, told, mut d)
+        _ => {}
+    }
+}
+
+fn State.take_mail(mut s: State, n: u64, mail: std.json.Value, mut d: frame.Desk) {
+    let key = s.windows[n].about.clone() ?? return
+    s.windows[n].mail = mail.clone()
+    // The answer leaves from the address the mail came to.
+    let to: Vec<str> = []
+    for k in ["to", "cc"] { let list = at(mail, k); for i in 0..list.len() { to.push(text_at(list.at(i) ?? .Null, "address")) } }
+    let o = own_of(d, s.windows[n].account)
+    let from = o.received_at(to)
+    if from != "" && s.windows[n].from == "" { let before = o.signature(o.from()); s.windows[n].from = from.clone(); s.windows[n].sign_as(before, o.signature(from)); s.set_page(n, mut d) }
+    if s.windows[n].mode == .Forward { s.windows[n].files = forwarded(mail, key) }
+    // An answer to an encrypted mail quotes it, so it starts encrypted.
+    if text_at(mail, "smime.encrypted") == "decrypted" { s.windows[n].encrypt = true; s.ask_certificates(n, mut d) }
+    s.windows[n].ready = .Context
+    s.load(n, mut d)
+}
+fn State.ask_context(mut s: State, n: u64, version: u64, mut d: frame.Desk) {
+    let id = s.id(d)
+    let w = s.windows[n]
+    let params = if w.mail.as_str() is .Some(link) { "{\"kind\":\"mailto\"${field("href", link)}${field_if("accountId", w.account)}${field("requestId", id)},\"expectedSettingsVersion\":$version}" } else {
+        let subject = text_at(w.mail, "subject")
+        let labels = (d.words.t("compose.originalMessage"), written_date(d, text_at(w.mail, "date")), d.words.tv(if w.mode == .Forward { "compose.fwd" } else { "compose.re" }, [("originalSubject", .Text(subject))]))
+        context_params(w.mode, w.account, w.sends_as(own_of(d, w.account)), w.mail, text_at(w.mail, "_selectedQuoteHtml"), labels, id, version)
+    }
+    d.call(.Compose, "w:${w.no}:context", client.Method.COMPOSE_REPLY_CONTEXT, params)
+}
+fn State.take_context(mut s: State, n: u64, v: std.json.Value, told: Result<str, client.CallError>, mut d: frame.Desk) {
+    let w = s.windows[n]
+    let link = w.mail.as_str() is .Some(_)
+    let good = if link { at(v, "initialData").is_object() } else { at(v, "to").as_str() is .Some(_) && text_at(v, "accountId") == w.account }
+    if !good {
+        // Somebody changed the settings in between: ask for their number once more.
+        if told is .Err(.Refused { message, .. }) { if std.text.contains(message, "settingsConflict") && s.tries_left() { s.load(n, mut d); return } }
+        s.failed(n, d)
+        return
+    }
+    if link { s.take_link(n, at(v, "initialData"), mut d) } else { s.windows[n].take_context(v) }
+    s.show_original(n, mut d)
+    s.changed_if_written(n, mut d)
+    s.ask_certificates(n, mut d)
+}
+/// A settings conflict is tried again, but a daemon that always answers so isn't asked for ever.
+fn State.tries_left(mut s: State) -> bool { s.conflicts += 1; s.conflicts < 20 }
+fn State.changed_if_written(mut s: State, n: u64, mut d: frame.Desk) { if s.windows[n].has_words() { s.changed(n, mut d) } }
+fn State.take_link(mut s: State, n: u64, v: std.json.Value, mut d: frame.Desk) {
+    let signature = s.windows[n].html.clone()
+    let w = s.windows[n].typed.clone()
+    if !w.contains("to") { s.windows[n].to = text_at(v, "to") }
+    if !w.contains("cc") { s.windows[n].cc = text_at(v, "cc") }
+    if !w.contains("bcc") { s.windows[n].bcc = text_at(v, "bcc") }
+    if !w.contains("subject") { s.windows[n].subject = text_at(v, "subject") }
+    if !w.contains("body") { s.windows[n].html = "${text_at(v, "body")}$signature"; s.set_page(n, mut d) }
+    s.windows[n].ready = .Yes
+    s.windows[n].start = .Some(Start { to: s.windows[n].to.clone(), subject: s.windows[n].subject.clone(), html: s.windows[n].html.clone() })
+}
+
+// ---- Saved drafts ----
+
+fn State.open_draft(mut s: State, key: frame.Key, mut d: frame.Desk) {
+    for n in 0..s.windows.len() { if s.windows[n].reopened && s.windows[n].about == .Some(key.clone()) { let no = s.windows[n].no; s.restore(no, mut d); return } }
+    let place = Place { account: key.account.clone(), mailbox: key.mailbox.clone(), uid: key.uid }
+    let no = s.add(Window { no: 0, account: key.account.clone(), about: .Some(key.clone()), reopened: true, ready: .Vault }, mut d)
+    if s.draft(no) is .Some(i) { s.drafts[i].place = place }
+    if s.window(no) is .Some(n) { s.load(n, mut d) }
+}
+fn State.take_draft(mut s: State, n: u64, v: std.json.Value, ok: bool, mut d: frame.Desk) {
+    if s.windows[n].ready == .Yes { return }
+    let one = at(v, "drafts").at(0) ?? .Null
+    let left = s.windows[n].left.clone()
+    let mine = ok && !left.is_null() && !flag_at(v, "pending") && !flag_at(v, "missingBody") && count_at(one, "revision") < count_at(left, "revision")
+    let held = count_at(one, "revision")
+    if mine { one = as_draft(left) }
+    let eml = at(one, "eml")
+    let i = s.draft(s.windows[n].no) ?? return
+    if !eml.is_object() {
+        // Answered, and it is gone: thrown away or sent from elsewhere. Otherwise it can be asked for again.
+        s.failed(n, d)
+        if ok && !flag_at(v, "pending") && !flag_at(v, "missingBody") { s.windows[n].again = false; s.windows[n].gone = true }
+        return
+    }
+    let id = text_at(one, "draftId")
+    // The same draft is open already under another place.
+    for k in 0..s.drafts.len() { if k != i && id != "" && s.drafts[k].id == id && s.drafts[k].end is .None && s.window(s.drafts[k].no) is .Some(_) { let other = s.drafts[k].no; s.leave(n, mut d); s.restore(other, mut d); return } }
+    s.windows[n].take_eml(eml, at(one, "entry"))
+    s.windows[n].left = .Null
+    if mine { for f in 0..s.windows[n].files.len() { let of = at(left, "snapshot.attachments").at(f) ?? .Null; s.windows[n].files[f].cid = text_at(of, "cid"); if at(of, "source").is_object() { s.windows[n].files[f].source = at(of, "source").encode() } } }
+    let account = text_at(one, "accountId")
+    if account != "" { s.windows[n].account = account }
+    let from = text_at(one, "entry.from.address")
+    s.windows[n].from = if from != "" { from } else { text_at(eml, "from.address") }
+    s.windows[n].start = .None
+    s.windows[n].reopened = true
+    s.windows[n].ready = .Yes
+    s.windows[n].error = ""
+    s.windows[n].again = false
+    s.drafts[i].id = id
+    s.drafts[i].accepted = if mine { held } else { count_at(one, "revision") }
+    if mine { s.changed(n, mut d) } else {
+        s.drafts[i].place = Place { account: s.windows[n].account.clone(), mailbox: text_at(one, "mailbox"), uid: count_at(one, "uid") }
+        s.drafts[i].opened = .Some(s.windows[n].words(own_of(d, s.windows[n].account)))
+    }
+    s.set_page(n, mut d)
+    s.show_original(n, mut d)
+    s.ask_certificates(n, mut d)
+    s.remember(mut d)
+}
+
+/// A mail of the Scheduled folder, to write on. The row keeps it until a new one is saved over it.
+pub fn State.open_scheduled(mut s: State, row: std.json.Value, eml: std.json.Value, mut d: frame.Desk) {
+    for n in 0..s.windows.len() { if s.windows[n].edited is .Some(e) { if e.id == text_at(row, "id") { let no = s.windows[n].no; s.restore(no, mut d); return } } }
+    let envelope = std.json.Value.parse(text_at(row, "envelope")) ?? .Null
+    let w = Window { no: 0, account: text_at(row, "accountId"), plan: .At, local: text_at(row, "localTime"), tz: text_at(row, "tz"), tz_picked: true }
+    w.take_eml(eml, .Null)
+    for p in mut w.files { p.original = true }
+    w.html = with_pictures(w.html, at(eml, "attachments"))
+    w.sign = flag_at(eml, "smime.signature") || at(eml, "smime.signature").is_object() || text_at(eml, "smime.signature") != ""
+    w.encrypt = text_at(eml, "smime.encrypted") != "" || flag_at(eml, "smime.encrypted")
+    w.from = text_at(envelope, "from")
+    w.remind = count_at(envelope, "remindDays")
+    w.answers = text_at(eml, "inReplyTo")
+    w.references = text_at(eml, "references")
+    w.edited = .Some(Edited { id: text_at(row, "id"), account: text_at(row, "accountId"), local: text_at(row, "localTime"), tz: text_at(row, "tz") })
+    w.start = .Some(Start { to: w.to.clone(), subject: w.subject.clone(), html: w.html.clone() })
+    let no = s.add(move w, mut d)
+    if s.window(no) is .Some(n) { s.zones.want(s.windows[n].tz, mut d); s.show_original(n, mut d) }
+}
+
+// ---- To the corner and away ----
+
+fn State.minimize(mut s: State, n: u64, mut d: frame.Desk) {
+    s.shut_popup()
+    s.save(n, mut d)
+    s.windows[n].small = true
+    s.shown.window.hide()
+    let slot = s.slot(s.windows[n].no)
+    d.web(.Focus { slot, on: false })
+    s.remember(mut d)
+}
+pub fn State.restore(mut s: State, no: u64, mut d: frame.Desk) {
+    let n = s.window(no) ?? return
+    if s.front() is .Some(f) { if f == n { return }; s.minimize(f, mut d) }
+    let w = s.windows.remove(n) catch { _ => return }
+    w.small = false
+    s.windows.push(move w)
+    s.shown.window.show()
+    let at = s.windows.len() - 1
+    s.open_page(at, mut d)
+    if s.windows[at].ready != .Yes && s.windows[at].ready != .Failed { s.load(at, mut d) }
+    s.remember(mut d)
+}
+/// The X. A saved draft opened and left as it was has nothing to ask about: it stays saved.
+fn State.close(mut s: State, n: u64, mut d: frame.Desk) {
+    if s.windows[n].reopened && s.untouched(n, d) { s.leave(n, mut d); return }
+    if s.windows[n].edited is .None && s.windows[n].ready != .Yes && !s.windows[n].has_words() { s.leave(n, mut d); return }
+    // `behind`: something was typed that isn't here yet.
+    if s.windows[n].has_words() || s.windows[n].behind { s.ask_discard(n, mut d) } else { s.throw_away(n, mut d) }
+}
+fn State.untouched(s: State, n: u64, d: frame.Desk) -> bool {
+    // An edit of a scheduled mail left in Drafts would go out beside it: closing asks, and takes it away.
+    if s.windows[n].edited is .Some(_) || !s.windows[n].left.is_null() { return false }
+    if s.windows[n].ready != .Yes { return true }
+    let i = s.draft(s.windows[n].no) ?? return false
+    let words = s.windows[n].words(own_of(d, s.windows[n].account))
+    s.drafts[i].issued == 0 && s.drafts[i].opened == .Some(words)
+}
+fn State.close_small(mut s: State, no: u64, mut d: frame.Desk) {
+    let n = s.window(no) ?? return
+    if s.windows[n].reopened && s.untouched(n, d) { s.leave(n, mut d); return }
+    s.ask_discard(n, mut d)
+}
+fn State.ask_discard(mut s: State, n: u64, mut d: frame.Desk) {
+    let (scheduled, empty) = (s.windows[n].edited is .Some(_), !s.windows[n].has_words())
+    let text = if scheduled { d.words.t("compose.discardEditDescription") } else if empty { "" } else { d.words.t("compose.discardDescription") }
+    let buttons: Vec<layers.Button> = [layers.Button { label: d.words.t("common.cancel"), kind: .Ghost, first: true }, layers.Button { id: "discard", label: d.words.t("common.discard"), kind: .Danger }]
+    if !scheduled && !empty { buttons.push(layers.Button { id: "keep", label: d.words.t("mobile.compose.saveDraft"), kind: .Primary }) }
+    d.dialog(layers.Dialog { key: "compose:discard:${s.windows[n].no}", title: d.words.t("compose.discardMessage"), text, shape: .Alert, size: .Sm, buttons: move buttons })
+}
+/// The window goes at once. Its copy in the vault goes behind it, and if that can't be known the corner says so.
+fn State.throw_away(mut s: State, n: u64, mut d: frame.Desk) {
+    let no = s.windows[n].no
+    let outs: Vec<Out> = []
+    if s.draft(no) is .Some(i) {
+        // From the last run and not looked at: the daemon has a copy all the same.
+        if s.windows[n].reopened && s.drafts[i].accepted == 0 { s.drafts[i].accepted = 1 }
+        s.drafts[i].finish(.Discard, 0, mut outs)
+    }
+    // A "Send at" that nobody answered may have left a copy: it goes with the mail.
+    if s.later(no) is .Some(l) { let left = s.laters[l].strays(); if !left.is_empty() { s.outbox.strays.append_move(move left); s.outbox.look_for_strays(mut outs) } }
+    put(mut d, move outs)
+    s.leave(n, mut d)
+    s.draft_moved(no, mut d)
+}
+/// Takes the window away and nothing else.
+fn State.leave(mut s: State, n: u64, mut d: frame.Desk) {
+    let w = s.windows.remove(n) catch { _ => return }
+    if !w.small { s.shut_popup(); s.shown.window.hide() }
+    s.close_page(w.no, mut d)
+    s.checks.retain(|c| c.no != w.no)
+    s.laters.retain(|l| l.no != w.no)
+    if s.shown.no == w.no { s.shown.last = .Some(move w) }
+    s.sweep()
+    s.remember(mut d)
+}
+/// Drafts nobody needs any more: at their end, or saved and without a window.
+fn State.sweep(mut s: State) {
+    let keep: Vec<Draft> = []
+    for x in move std.mem.replace(mut s.drafts, []) {
+        let open = s.window(x.no) is .Some(_) || s.is_away(x.no)
+        let ending = x.end is .Some(_) && x.cleanup != .Done
+        if open || ending || (x.end is .None && x.busy()) { keep.push(move x) }
+    }
+    s.drafts = move keep
+}
+fn State.is_away(s: State, no: u64) -> bool { for w in s.away { if w.no == no { return true } }; false }
+
+/// "Keep as draft": nothing more is typed, and the window goes when the daemon has the words.
+fn State.keep(mut s: State, n: u64, mut d: frame.Desk) {
+    if s.windows[n].reopened && s.untouched(n, d) { s.leave(n, mut d); return }
+    s.windows[n].keeping = true
+    if s.windows[n].reading > 0 { s.windows[n].then = .Keep; return }
+    // The page may hold words that are not here yet: they come first.
+    if s.windows[n].behind { d.after(.Compose, "w:${s.windows[n].no}:words", WORDS_MS); return }
+    s.save(n, mut d)
+    s.draft_moved(s.windows[n].no, mut d)
+}
+/// The window stays, or comes back, and says so.
+fn State.not_kept(mut s: State, n: u64, mut d: frame.Desk) {
+    s.windows[n].keeping = false
+    s.windows[n].error = d.words.t("compose.draftContentNotAccepted")
+    s.windows[n].again = true
+    if s.windows[n].small { let no = s.windows[n].no; s.restore(no, mut d) }
+}
+/// A draft got an answer: show what it says, and let go what waited for it.
+fn State.draft_moved(mut s: State, no: u64, mut d: frame.Desk) {
+    let i = s.draft(no) ?? return
+    if s.drafts[i].end is .Some(_) { s.sweep(); s.remember(mut d); return }
+    let n = s.window(no) ?? { s.sweep(); return }
+    if s.windows[n].keeping {
+        if s.windows[n].behind { return }
+        let words = s.windows[n].words(own_of(d, s.windows[n].account))
+        if s.drafts[i].holds(words) || (s.drafts[i].issued == 0 && s.drafts[i].opened == .Some(words)) { s.leave(n, mut d); return }
+        if s.drafts[i].failures > 0 || !s.drafts[i].busy() {
+            s.not_kept(n, mut d)
+        }
+        return
+    }
+    if s.drafts[i].holds(s.windows[n].words(own_of(d, s.windows[n].account))) && s.windows[n].error == d.words.t("compose.draftContentNotAccepted") { s.windows[n].error = ""; s.windows[n].again = false }
+}
+
+// ---- Words the daemon never got ----
+
+fn left_file(d: frame.Desk) -> str { "${d.keeping}/unsaved-mail.json" }
+/// The program ends and the daemon doesn't have these words: they lie in a file of our own until a next run gives them to it.
+fn State.leave_words(mut s: State, mut d: frame.Desk) {
+    if d.keeping == "" { return }
+    let had = s.left.len() > 0
+    for w in s.windows {
+        let i = s.draft(w.no) ?? continue
+        let words = w.words(own_of(d, w.account))
+        let x = s.drafts[i]
+        if w.ready != .Yes || x.id == "" || x.issued == 0 || x.end is .Some(_) || x.holds(words) { continue }
+        s.left.retain(|l| text_at(l, "draftId") != x.id)
+        let note = x.request(words, false)
+        s.left.push(std.json.Value.parse("${note[0..note.len() - 1]}${field("mode", w.mode.name())}${if w.edited is .Some(e) { ",\"edited\":${e.note()}" } else { "" }}}") ?? .Null)
+    }
+    if had || s.left.len() > 0 { s.write_left(mut d) }
+}
+fn State.write_left(s: State, mut d: frame.Desk) {
+    let all = ""
+    for l in s.left { if all != "" { all.push(",") }; all.push(l.encode()) }
+    d.orders.push(.WriteFile { path: left_file(d), bytes: std.bytes.Bytes.from_vec(std.bytes.of_str("[$all]").view_of().to_vec()) })
+}
+/// The next run: a window in the corner for each. What counts is decided when it is opened.
+fn State.take_left(mut s: State, bytes: Option<std.bytes.Bytes>, mut d: frame.Desk) {
+    let .Some(b) = bytes else { return }
+    let all = std.json.Value.parse(b.view_of().to_vec().into_str_lossy()) ?? .Null
+    for n in 0..all.len() {
+        let l = all.at(n) ?? .Null
+        let id = text_at(l, "draftId")
+        if id == "" { continue }
+        s.left.push(l.clone())
+        let there = false
+        for k in 0..s.windows.len() { if s.draft_id(s.windows[k].no) == id { s.windows[k].left = l.clone(); there = true } }
+        if there { continue }
+        let no = s.next
+        s.next += 1
+        let mode = match text_at(l, "mode") { "reply" => Mode.Reply, "replyAll" => Mode.ReplyAll, "forward" => Mode.Forward, _ => Mode.New }
+        let w = Window { no, small: true, reopened: true, ready: .Vault, mode, account: text_at(l, "accountId"), to: text_at(l, "snapshot.to"), subject: text_at(l, "snapshot.subject"), left: l.clone() }
+        w.take_edited(at(l, "edited"))
+        if w.edited is .Some(e) { s.zones.want(e.tz, mut d) }
+        s.windows.push(move w)
+        s.drafts.push(Draft { no, id })
+        s.checks.push(Check { no })
+        s.laters.push(Later { no })
+    }
+}
+/// As `drafts.list` would have given it.
+fn as_draft(l: std.json.Value) -> std.json.Value {
+    let (m, files) = (at(l, "snapshot"), "")
+    let list = at(m, "attachments")
+    for n in 0..list.len() { let f = list.at(n) ?? .Null; if files != "" { files.push(",") }; files.push("{\"filename\":${std.json.encode(text_at(f, "filename"))}${field("contentType", text_at(f, "contentType"))}${field("content", text_at(f, "content"))}}") }
+    let people = "{\"to\":${std.json.encode(text_at(m, "to"))}${field("cc", text_at(m, "cc"))}${field("bcc", text_at(m, "bcc"))}}"
+    let smime = at(m, "smime")
+    std.json.Value.parse("{\"draftId\":${std.json.encode(text_at(l, "draftId"))}${field("accountId", text_at(l, "accountId"))},\"entry\":{\"from\":{\"address\":${std.json.encode(text_at(l, "fromAddress"))}}${field("in_reply_to", text_at(m, "inReplyTo"))}${field("references", text_at(m, "references"))}${if smime.is_object() { ",\"smimeSend\":${smime.encode()}" } else { "" }}},\"eml\":{\"subject\":${std.json.encode(text_at(m, "subject"))}${field("html", text_at(m, "html"))}${field("text", text_at(m, "text"))},\"draftRecipients\":$people,\"attachments\":[$files]}}") ?? .Null
+}
+/// Those the daemon has now, or that were thrown away or sent, leave the file.
+fn State.tidy_left(mut s: State, mut d: frame.Desk) {
+    if s.left.is_empty() { return }
+    let rest: Vec<std.json.Value> = []
+    for l in s.left {
+        let waits = false
+        for w in s.windows { let i = s.draft(w.no) ?? continue; if s.drafts[i].id == text_at(l, "draftId") && s.drafts[i].end is .None && (!w.left.is_null() || !s.drafts[i].holds(w.words(own_of(d, w.account)))) { waits = true } }
+        if waits { rest.push(l.clone()) }
+    }
+    if rest.len() == s.left.len() { return }
+    s.left = move rest
+    s.write_left(mut d)
+}
+
+// ---- The last run ----
+
+/// What a restart needs, written when it changes.
+fn State.remember(mut s: State, mut d: frame.Desk) {
+    if !s.begun { return }
+    let windows = ""
+    let clicks: Vec<Click> = s.clicks.clone()
+    for w in s.windows {
+        let i = s.draft(w.no) ?? continue
+        let x = s.drafts[i]
+        if s.later(w.no) is .Some(l) { if s.laters[l].note(x.id, x.issued) is .Some(k) { clicks.push(move k) } }
+        // A scheduled mail that is edited has a draft only once it was to leave, or the program went: one from the last run has.
+        if x.id == "" || (w.edited is .Some(_) && x.issued == 0 && !w.reopened) { continue }
+        if windows != "" { windows.push(",") }
+        windows.push("{\"draft\":${std.json.encode(x.id)}${field("account", w.account)}${field("mode", w.mode.name())}${field("to", w.to)}${field("subject", w.subject)}${if w.edited is .Some(e) { ",\"edited\":${e.note()}" } else { "" }}}")
+    }
+    let ends = ""
+    for x in s.drafts {
+        let how = x.end ?? continue
+        if x.cleanup == .Done || x.id == "" { continue }
+        if ends != "" { ends.push(",") }
+        ends.push("{\"draft\":${std.json.encode(x.id)},\"through\":${x.through},\"how\":\"$how\"}")
+    }
+    let notes = s.outbox.notes()
+    for k in s.kept { notes.push(k.clone()) }
+    for (key, text) in [("windows", "[$windows]"), ("ends", "[$ends]"), ("sends", std.json.encode(notes)), ("clicks", std.json.encode(clicks))] {
+        // Not what the desk shows: its copy of the settings can be older than the last thing written.
+        if (if (try s.told.get(key)) is .Ok(t) { t.clone() } else { "" }) == text { continue }
+        s.told.insert(key.clone(), text.clone())
+        d.set(.Compose, key, std.json.Value.parse(text) ?? .Null, STORE)
+    }
+}
+
+/// Once, when the settings and the accounts are there.
+fn State.begin_run(mut s: State, mut d: frame.Desk) {
+    if s.begun || d.prefs.len() == 0 { return }
+    s.begun = true
+    for key in ["windows", "ends", "sends", "clicks"] { let v = d.pref(key, STORE); s.told.insert(key.clone(), if v.is_null() { "[]" } else { v.encode() }) }
+    s.zones.begin(mut d)
+    d.orders.push(.ReadFile { who: .Compose, tag: "page", path: PAGE })
+    if d.keeping != "" { d.orders.push(.ReadFile { who: .Compose, tag: "left", path: left_file(d) }) }
+    let windows = d.pref("windows", STORE)
+    for i in 0..windows.len() {
+        let x = windows.at(i) ?? .Null
+        let no = s.next
+        s.next += 1
+        let mode = match text_at(x, "mode") { "reply" => Mode.Reply, "replyAll" => Mode.ReplyAll, "forward" => Mode.Forward, _ => Mode.New }
+        let w = Window { no, small: true, reopened: true, ready: .Vault, mode, account: text_at(x, "account"), to: text_at(x, "to"), subject: text_at(x, "subject") }
+        w.take_edited(at(x, "edited"))
+        if w.edited is .Some(e) { s.zones.want(e.tz, mut d) }
+        s.windows.push(move w)
+        s.drafts.push(Draft { no, id: text_at(x, "draft") })
+        s.checks.push(Check { no })
+        s.laters.push(Later { no })
+    }
+    let outs: Vec<Out> = []
+    let ends = d.pref("ends", STORE)
+    for i in 0..ends.len() {
+        let x = ends.at(i) ?? .Null
+        let how: End = match text_at(x, "how") { "Sent" => .Sent, "Scheduled" => .Scheduled, _ => .Discard }
+        s.finish_old(text_at(x, "draft"), how, count_at(x, "through"), mut outs)
+    }
+    let notes = std.json.decode<Vec<Note>>(d.pref("sends", STORE).encode()) ?? []
+    s.kept = s.outbox.restore(notes, mut outs)
+    s.clicks = std.json.decode<Vec<Click>>(d.pref("clicks", STORE).encode()) ?? []
+    put(mut d, move outs)
+    s.ask_kept(mut d)
+    if s.outbox.items.len() > 0 { s.follow_cards(mut d) }
+    d.call(.Compose, "moved", client.Method.SCHEDULED_LIST, "{}")
+}
+const KEPT_MS: u64 = 5_000
+fn State.waits_for_rows(s: State) -> bool { s.kept.len() > 0 || s.clicks.len() > 0 }
+/// Reads how the daemon's copies of the last run stand, while there are any.
+fn State.ask_kept(s: State, mut d: frame.Desk) { if s.waits_for_rows() { d.call(.Compose, "kept", client.Method.SCHEDULED_LIST, "{}") } }
+/// The end of a draft of which only the name is known.
+fn State.finish_old(mut s: State, id: str, how: End, through: u64, mut outs: Vec<Out>) {
+    if id == "" { return }
+    let x = Draft { no: s.next, id: id.clone(), accepted: if through > 0 { through } else { 1 } }
+    s.next += 1
+    x.finish(how, through, mut outs)
+    s.drafts.push(move x)
+}
+/// Mail the daemon held when we went: what it has sent since needs no draft any more, what it never got stands in the
+/// corner again. The same for clicks on "Send at": a mail the daemon has needs no window.
+fn State.take_kept(mut s: State, list: std.json.Value, mut d: frame.Desk) {
+    let rows = if list.is_array() { list.clone() } else { at(list, "rows") }
+    if !rows.is_array() { return }
+    let outs: Vec<Out> = []
+    for n in s.outbox.settle_kept(mut s.kept, rows) { s.finish_old(n.draft, .Sent, n.through, mut outs) }
+    let look_again = false
+    for k in s.kept { if k.step == "maybe" { look_again = true } }
+    for x in move std.mem.replace(mut s.clicks, []) {
+        let (row, whole): (std.json.Value, bool) = x.found(rows) ?? (.Null, false)
+        let open: Option<u64> = .None
+        for i in 0..s.windows.len() { if s.draft_id(s.windows[i].no) == x.draft { open = .Some(i) } }
+        // Untouched since the start, or its words would be newer than what the daemon sends.
+        let same = if open is .Some(i) { s.windows[i].ready == .Vault } else { true }
+        if whole && same {
+            if open is .Some(i) { let no = s.windows[i].no; if s.draft(no) is .Some(k) { let _ = s.drafts.remove(k) catch { _ => continue } }; s.leave(i, mut d) }
+            s.finish_old(x.draft, .Scheduled, x.through, mut outs)
+        } else if !whole && x.looks == 0 { x.looks = 1; look_again = true; s.clicks.push(move x) }
+        // Written on since: what is sent from this window takes the place of that row.
+        else if !row.is_null() && open is .Some(i) { if s.windows[i].edited is .None { s.windows[i].edited = .Some(Edited { id: text_at(row, "id"), account: text_at(row, "accountId"), local: text_at(row, "localTime"), tz: text_at(row, "tz") }) } }
+    }
+    if look_again { d.after(.Compose, "kept", KEPT_MS) }
+    s.moved_on(move outs, mut d)
+}
+fn State.draft_id(s: State, no: u64) -> str { if s.draft(no) is .Some(i) { s.drafts[i].id.clone() } else { "" } }
+
+/// A zone may have got new rules since a mail was scheduled: what counts is the clock on the wall there.
+fn State.take_moved(mut s: State, list: std.json.Value, mut d: frame.Desk) {
+    let rows = if list.is_array() { list.clone() } else { at(list, "rows") }
+    s.take_rows(rows)
+    for i in 0..rows.len() {
+        let row = rows.at(i) ?? .Null
+        if text_at(row, "status") != "queued" || text_at(row, "tz") == "UTC" { continue }
+        s.zones.want(text_at(row, "tz"), mut d)
+        s.moved.push(row)
+    }
+    s.move_rows(mut d)
+}
+fn State.move_rows(mut s: State, mut d: frame.Desk) {
+    let wait: Vec<std.json.Value> = []
+    for row in move std.mem.replace(mut s.moved, []) {
+        let (tz, local) = (text_at(row, "tz"), text_at(row, "localTime"))
+        if !s.zones.knows(tz) { wait.push(move row); continue }
+        let moment = s.zones.of(tz).moment(local)
+        if (at(row, "fireAt").as_i64() ?? moment) != moment { d.call(.Compose, "moment", client.Method.SCHEDULED_UPDATE, "{\"id\":${std.json.encode(text_at(row, "id"))}${field("localTime", local)}${field("tz", tz)},\"fireAt\":$moment}") }
+    }
+    s.moved = move wait
+}

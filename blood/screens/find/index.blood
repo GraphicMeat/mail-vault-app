@@ -1,0 +1,120 @@
+/// What the building of the search index shows: a small button in the corner and its dialog, the offer to build it anew
+/// after an update, and a word on views that are still empty (today's `SearchIndexProgress.jsx`, `SearchIndexReindexPrompt.jsx`, `ViewsReindexNotice.jsx`).
+namespace find
+
+/// A pass with less left shows nothing once the first is done.
+const BIG: u64 = 500
+/// A pass shorter than this never shows.
+const CHIP_AFTER: u64 = 1500
+
+pub struct Index {
+    pub at: std.json.Value = .Null
+    pub shown: bool = false
+    /// The wait before it shows has begun.
+    pub due: bool = false
+    pub open: bool = false
+    /// The index can answer.
+    pub ready: bool = false
+    /// Views that find nothing yet were explained in this run.
+    pub told: bool = false
+    pub offered: bool = false
+}
+fn whole_in(v: std.json.Value, key: str) -> u64 { let n = at_key(v, key).as_f64() ?? 0.0; if n > 0.0 { n.to_u64() } else { 0 } }
+fn yes_in(v: std.json.Value, key: str) -> bool { at_key(v, key).as_bool() ?? false }
+fn left_to_read(v: std.json.Value) -> u64 { whole_in(v, "total").saturating_sub(whole_in(v, "indexed")) }
+pub fn shows_progress(v: std.json.Value) -> bool { str_of(at_key(v, "state")) == "indexing" && !yes_in(v, "complete") && left_to_read(v) > 0 && (!yes_in(v, "firstPassDone") || left_to_read(v) >= BIG) }
+/// A folder that ends in the middle of a pass isn't the end of it, so the first pass has to be done.
+pub fn index_built(v: std.json.Value) -> bool { yes_in(v, "firstPassDone") && (yes_in(v, "complete") || left_to_read(v) < BIG) }
+pub fn index_percent(v: std.json.Value) -> u64 { let all = whole_in(v, "total"); if all == 0 { 0 } else { std.num.min(100, 100 * whole_in(v, "indexed") / all) } }
+
+fn State.ask_index(s: State, mut d: frame.Desk) { let _ = s; if !d.read_only { d.call(.Find, "index", client.Method.SEARCH_INDEX_STATUS, "{}") } }
+pub fn State.index_told(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    s.index.at = v.clone()
+    let (wanted, over) = (shows_progress(v), index_built(v))
+    let going = str_of(at_key(v, "state")) == "indexing" && !over
+    if wanted && !s.index.shown && !s.index.due { s.index.due = true; d.after(.Find, "index-show", CHIP_AFTER) }
+    if !wanted { s.index.due = false; if !going && s.index.shown { s.index.shown = false; s.index.open = false; d.shut("find:indexing"); d.shut("find:index") } }
+    let was = std.mem.replace(mut s.index.ready, yes_in(v, "firstPassDone") && (at_key(v, "available").as_bool() ?? true) && str_of(at_key(v, "state")) != "off")
+    if yes_in(v, "firstPassDone") {
+        // Counts, and the view on screen, were asked for before it could answer.
+        if s.index.ready && !was { d.say(.ViewsChanged) }
+        if d.view_state != "" && d.view_state != "off" && d.place is .View { .. } { d.say(.Go { place: d.place.clone() }) }
+        s.index.told = false
+    }
+    s.explain_view(mut d)
+}
+fn State.index_time(mut s: State, mut d: frame.Desk) {
+    if !s.index.due || !shows_progress(s.index.at) { return }
+    s.index.due = false
+    s.index.shown = true
+    d.toast(layers.Toast { key: "find:indexing", kind: .Own, text: d.words.t("searchIndexProgress.title"), side: .Right })
+}
+/// A view asks the index: while that is built for the first time it can be empty, which is said once.
+fn State.explain_view(mut s: State, mut d: frame.Desk) {
+    if s.index.told || !(d.place is .View { .. }) || d.view_state != "building" { return }
+    s.index.told = true
+    d.dialog(layers.Dialog { key: "find:building", title: d.words.t("views.reindexNotice.title"), icon: looks.ICON_HOURGLASS, size: .Sm, body: true, buttons: [layers.Button { id: "ok", label: d.words.t("views.reindexNotice.ok"), kind: .Primary, first: true }] })
+}
+/// Asked once after an update that keeps more about each mail. An index that is off is built fresh when it is turned on: only the list's rows are read again.
+pub fn State.offer_index(mut s: State, mut d: frame.Desk) {
+    if d.read_only || s.index.offered || !d.flag("searchIndexReindexOffer", false) { return }
+    if !d.flag("searchIndexEnabled", true) {
+        s.index.offered = true
+        d.set(.Find, "searchIndexReindexOffer", .Bool(false))
+        d.call(.Find, "index-rows", client.Method.VAULT_REPARSE_ROWS, "{}")
+        return
+    }
+    if !d.flag("onboardingComplete", false) { return }
+    s.index.offered = true
+    let w = d.words
+    let ask = layers.confirm("find:reindex", w.t("searchIndex.reindexOffer.title"), "", w.t("searchIndex.reindexOffer.confirm"), w.t("searchIndex.reindexOffer.later"), false)
+    ask.icon = looks.ICON_SEARCH
+    ask.body = true
+    d.dialog(move ask)
+}
+/// True when the layer was one of these.
+fn State.index_layer(mut s: State, did: layers.Did, mut d: frame.Desk) -> bool {
+    let (key, id): (str, str) = match did { .Chose { key, id } => (key.clone(), id.clone()), .Closed { key } => (key.clone(), ""), _ => { return false } }
+    match key {
+        "find:index" => s.index.open = false
+        "find:building" => {}
+        "find:reindex" => {
+            // Either answer is the last one.
+            d.set(.Find, "searchIndexReindexOffer", .Bool(false))
+            if id == "confirm" { d.call(.Find, "index-rebuild", client.Method.SEARCH_INDEX_REBUILD, "{}") }
+        }
+        _ => { return false }
+    }
+    d.shut(key)
+    true
+}
+fn State.open_index(mut s: State, mut d: frame.Desk) {
+    s.index.open = true
+    let w = d.words
+    d.dialog(layers.Dialog { key: "find:index", title: w.t("searchIndexProgress.title"), text: w.t("searchIndexProgress.body"), size: .Sm, body: true, buttons: [layers.Button { id: "hide", label: w.t("searchIndexProgress.hide"), kind: .Secondary, first: true }] })
+}
+
+fn draw_index(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let (now, all, percent) = (whole_in(s.index.at, "indexed"), whole_in(s.index.at, "total"), index_percent(s.index.at))
+    v.col("index", ui.Box { gap: 8.0, pad: side(0.0, 0.0, 16.0) }) { mut v =>
+        controls.progress_bar(mut v, c, "bar", w.t("searchIndexProgress.title"), percent.to_f32() / 100.0, 334.0, true)
+        v.row("words", ui.Box { justify: .SpaceBetween }) { mut v =>
+            line(mut v, "count", w.tv("searchIndexProgress.count", [("indexed", .Text(w.count(now.to_i64()))), ("total", .Text(w.count(all.to_i64()))), ("percent", .Text("$percent"))]), c.muted, 12.0, 16.0)
+            line(mut v, "size", w.tv("searchIndexProgress.size", [("size", .Text(w.bytes(whole_in(s.index.at, "sizeBytes"))))]), c.muted, 12.0, 16.0)
+        }
+    }
+}
+fn draw_index_chip(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let text = d.words.tv("searchIndexProgress.chip", [("percent", .Text("${index_percent(s.index.at)}"))])
+    tap(mut v, "index-chip", text, Look { bg: .Some(c.surface), edge: .Some(c.line), corner: 12.0, pad: side(13.0, 13.0, 9.0, 9.0) }, .IndexOpen) { mut v => line(mut v, "t", text, c.ink, 14.0, 20.0) }
+}
+/// Two paragraphs under a dialog's title.
+fn draw_two(mut v: ui.View<Msg>, d: frame.Desk, first: str, second: str) {
+    v.col("two", ui.Box { gap: 8.0 }) { mut v =>
+        controls.text_block(mut v, "a", d.words.t(first), d.c.muted, 14.0, 20.0, looks.REGULAR)
+        controls.text_block(mut v, "b", d.words.t(second), d.c.muted, 14.0, 20.0, looks.REGULAR)
+    }
+}

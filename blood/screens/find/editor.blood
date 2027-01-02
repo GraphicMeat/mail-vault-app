@@ -1,0 +1,195 @@
+/// The view editor's first card: the name, the icon, the words, the senders and who it was sent to (today's `ViewEditorView.jsx`).
+namespace find
+
+const EMOJIS: [str; 32] = ["📥", "📤", "⭐", "🔥", "📌", "📎", "💼", "🏠", "💰", "🧾", "✈️", "🛒", "📦", "🎓", "❤️", "👪", "🎉", "🔔", "⏰", "✅", "❗", "🚀", "💡", "🔒", "📰", "💬", "📅", "🏦", "🩺", "🎮", "🐶", "🌱"]
+const HINT_GREY: u32 = 0x9ca3af
+
+/// A field of this form: 36 high, its words 12.
+fn plain_field(mut v: ui.View<Msg>, d: frame.Desk, key: str, name: str, hint: str, value: str, w: ui.Sizing, send: |move str| -> Msg, keys: |mut ui.View<Msg>| -> ()) {
+    let c = d.c
+    let face = v.style(ui.Style { radius: 8.0, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line) })
+    v.stack(key, ui.Box { w, h: looks.pt(36.0), style: face }) { mut v =>
+        bare(mut v, "it", name, hint, value, Entry { bg: c.bg, ink: c.ink, hint: HINT_GREY, ring: c.accent, size: 12.0 }, ui.Style { pad: side(7.0, 7.0), radius: 8.0, border_w: 2.0, border: .Some(ui.Color.clear()), pressed_border: looks.paint(c.accent) }, .Fill, 36.0, send)
+        keys(mut v)
+    }
+}
+fn label(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str) { line(mut v, key, text, c.ink, 12.0, 18.0); gap(mut v, "under-$key", 8.0) }
+fn title(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str) { line(mut v, key, text, c.muted, 12.0, 18.0, looks.SEMIBOLD); gap(mut v, "under-$key", 8.0) }
+/// At most sixty digits wide, as the browser counts them.
+fn hint(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str) {
+    let most = wide(mut v, "0", 12.0, looks.REGULAR) * 60.0
+    v.col("at-$key", ui.Box { max_w: most }) { mut v => controls.text_block(mut v, key, text, c.muted, 12.0, 18.0, looks.REGULAR) }
+}
+fn crossed(mut v: ui.View<Msg>, c: looks.Colors, name: str, move msg: Msg) {
+    tap(mut v, "x", name, Look { h: looks.pt(18.0), justify: .Center }, move msg) { mut v => looks.icon(mut v, "i", looks.ICON_X, 12.0, looks.mix(c.tint, c.accent, 70)) }
+}
+
+/// Boxes of words that must all appear, OR between the boxes.
+fn word_boxes(s: State, mut v: ui.View<Msg>, d: frame.Desk, people: bool, name: str, placeholder: str, help: str, groups: Vec<Vec<str>>, typed: str) {
+    let c = d.c
+    let w = d.words
+    let who = key_of_drop(people)
+    let room = views_w(d) - 42.0
+    label(mut v, c, "name-$who", name)
+    // Blood puts nothing on a next line by itself: the words are measured and laid out in lines, and so are the boxes.
+    let (sizes, inner): (Vec<Vec<f32>>, Vec<f32>) = ([], [])
+    let and = w.t("views.query.and")
+    let and_w = wide(mut v, and, 11.0, looks.REGULAR)
+    for g in 0..groups.len() {
+        let (of, all): (Vec<f32>, f32) = ([], 0.0)
+        for i in 0..groups[g].len() { let one = wide(mut v, shown_word(d, groups[g][i], people), 12.0, looks.REGULAR) + 32.0; of.push(one); all += one + (if i > 0 { and_w + 12.0 } else { 0.0 }) }
+        if of.is_empty() { all = wide(mut v, w.t("views.query.empty"), 11.0, looks.REGULAR) + (if groups.len() > 1 { 18.0 } else { 0.0 }) }
+        inner.push((all + 14.0).max(120.0).min(room))
+        sizes.push(move of)
+    }
+    let or = w.t("views.query.or")
+    let or_w = wide(mut v, or, 11.0, looks.BOLD)
+    let widths: Vec<f32> = [inner[g] + (if g > 0 { or_w + 8.0 } else { 0.0 }) for g in 0..groups.len()]
+    let over: Option<Target> = if s.page.carried is .Some(it) && it.people == people { it.over } else { .None }
+    let held: Option<Item> = if s.page.carried is .Some(it) && it.people == people && it.far { .Some(it.item) } else { .None }
+    v.col("boxes-$who", ui.Box { gap: 8.0 }) { mut v => for (from, to) in lines_in(widths, 8.0, room) { v.row("l$from", ui.Box { gap: 8.0, align: .Center }) { mut v => for g in from..to {
+        if g > 0 { line(mut v, "or$g", or, c.accent, 11.0, whole(d, 16.5), looks.BOLD) }
+        let on = over == .Some(.Box { g, i: -1 })
+        let face = v.style(ui.Style { radius: 10.0, border_w: 1.0, border: looks.paint(if on { c.accent } else { c.strong }), bg: if on { looks.paint(c.tint) } else { .Some(ui.Color.clear()) } })
+        v.col("box-$who-$g", ui.Box { w: looks.pt(inner[g]), min_h: 36.0, gap: 6.0, justify: .Center, pad: side(7.0, 7.0, 6.0, 6.0), style: face }) { mut v =>
+            if groups[g].is_empty() { v.row("none", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                line(mut v, "t", w.t("views.query.empty"), c.muted, 11.0, whole(d, 16.5))
+                if groups.len() > 1 { crossed(mut v, c, "${w.t("common.remove")} ${w.tv("views.query.group", [("n", .Count(g.to_i64() + 1))])}", .DropGroup(people, g)) }
+            } }
+            let parts: Vec<f32> = [sizes[g][i] + (if i > 0 { and_w + 6.0 } else { 0.0 }) for i in 0..groups[g].len()]
+            for (a, b) in lines_in(parts, 6.0, room - 14.0) { v.row("w$a", ui.Box { gap: 6.0, align: .Center }) { mut v => for i in a..b {
+                if i > 0 { line(mut v, "and$i", and, c.muted, 11.0, whole(d, 16.5)) }
+                word_chip(mut v, d, people, g, i, groups[g][i], sizes[g][i], over == .Some(.Box { g, i: i.to_i64() }), held == .Some(Item { g, i: i.to_i64() }))
+            } } }
+        }
+        v.describe_label(w.tv("views.query.group", [("n", .Count(g.to_i64() + 1))]))
+    } } } }
+    gap(mut v, "g1-$who", 8.0)
+    v.row("entry-$who", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        offered(s, mut v, d, if people { "sender" } else { "word" }, name, placeholder, typed, looks.pt(240.0))
+        let text = "|| $or"
+        let on = over is .Some(.New)
+        let face = v.style(ui.Style { radius: 15.0, border_w: 1.0, border: looks.paint(if on { c.accent } else { c.strong }), bg: if on { looks.paint(c.tint) } else { .Some(ui.Color.clear()) }, pad: side(11.0, 11.0) })
+        v.row("or-$who", ui.Box { w: .Hug, h: looks.pt(30.0), align: .Center, style: face }) { mut v => line(mut v, "t", text, c.accent, 12.0, 18.0, looks.BOLD) }
+        // The keyboard and a screen reader press it; the pointer's press ends a carry that went nowhere.
+        v.on_key(.Enter, ui.Mods {}, .Or(people))
+        v.on_key(.Space, ui.Mods {}, .Or(people))
+        v.on_drag { e => .Some(.Carry { people, item: Item { g: 0, i: -1 }, label: text.clone(), phase: phase_of(e.kind), x: e.x, y: e.y }) }
+        v.describe_label(text)
+        v.describe(0, w.t("views.query.orHint"))
+    }
+    gap(mut v, "g2-$who", 8.0)
+    hint(mut v, c, "help-$who", help)
+    gap(mut v, "g3-$who", 16.0)
+}
+fn shown_word(d: frame.Desk, word: str, people: bool) -> str { if people { d.veil(.Name, word) } else { covered(d, word) } }
+fn word_chip(mut v: ui.View<Msg>, d: frame.Desk, people: bool, g: u64, i: u64, word: str, w: f32, over: bool, held: bool) {
+    let c = d.c
+    let text = shown_word(d, word, people)
+    let face = v.style(ui.Style { radius: 14.0, bg: looks.paint(if held { looks.mix(c.surface, c.tint, 45) } else { c.tint }), border_w: if over { 2.0 } else { 0.0 }, border: looks.paint(c.accent) })
+    v.row("word-${key_of_drop(people)}-$g-$i", ui.Box { w: looks.pt(w), h: looks.pt(28.0), align: .Center, pad: side(8.0, 8.0), style: face }) { mut v =>
+        v.row("hold", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v => line(mut v, "t", text, if held { looks.mix(c.surface, c.accent, 45) } else { c.accent }, 12.0, 18.0, looks.REGULAR, .Fill) }
+        v.on_drag { e => .Some(.Carry { people, item: Item { g, i: i.to_i64() }, label: word.clone(), phase: phase_of(e.kind), x: e.x, y: e.y }) }
+        v.describe(0, d.words.t("views.query.dragHint"))
+        crossed(mut v, c, "${d.words.t("common.remove")} $text", .DropWord(people, g, i))
+    }
+}
+/// Chips that can only be taken out: of a saved search, or the reader's builder.
+fn rule_chips(mut v: ui.View<Msg>, d: frame.Desk, key: str, of: Vec<(str, str, str, Msg)>) {
+    let c = d.c
+    let widths: Vec<f32> = []
+    for (kind, text, _, _) in of { widths.push(wide(mut v, text, 12.0, looks.REGULAR) + (if kind == "" { 0.0 } else { wide(mut v, kind, 12.0, looks.REGULAR) + 4.0 }) + 32.0) }
+    v.col(key, ui.Box { gap: 8.0 }) { mut v => for (from, to) in lines_in(widths, 8.0, views_w(d) - 42.0) { v.row("l$from", ui.Box { gap: 8.0 }) { mut v => for i in from..to {
+        let face = v.style(ui.Style { radius: 14.0, bg: looks.paint(c.tint) })
+        v.row("rule$i", ui.Box { w: .Hug, h: looks.pt(28.0), gap: 4.0, align: .Center, pad: side(8.0, 8.0), style: face }) { mut v =>
+            if of[i].0 != "" { line(mut v, "k", of[i].0, looks.mix(c.tint, c.accent, 70), 12.0, 18.0) }
+            line(mut v, "t", of[i].1, c.accent, 12.0, 18.0)
+            crossed(mut v, c, of[i].2, of[i].3.clone())
+        }
+    } } } }
+    gap(mut v, "g-$key", 16.0)
+}
+fn icon_field(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Form) {
+    let c = d.c
+    let w = d.words
+    title(mut v, c, "icon", w.t("views.icon"))
+    let seg = v.style(ui.Style { radius: 8.0, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line) })
+    v.row("icons", ui.Box { h: looks.pt(42.0), gap: 8.0, align: .Center, pad: side(3.0, 3.0), style: seg }) { mut v =>
+        for name in ["reply", "inbox", "paperclip", "tag", "star"] {
+            let text = w.t("views.iconName.$name")
+            segment(mut v, d, name, text, f.icon == name, (wide(mut v, text, 13.0, if f.icon == name { looks.BOLD } else { looks.MEDIUM }) + 39.0).max(76.0), 36.0, looks.view_icon(name), true, .Icon(name.clone()))
+        }
+        let own = std.text.starts_with(f.icon, "emoji:")
+        v.col("emoji", ui.Box { w: looks.pt(72.0) }) { mut v =>
+            let face = v.style(ui.Style { radius: 8.0, bg: looks.paint(if own { c.tint } else { c.bg }), border_w: 1.0, border: looks.paint(if own { c.accent } else { c.line }) })
+            v.stack("box", ui.Box { h: looks.pt(36.0), style: face }) { mut v =>
+                bare(mut v, "ed-emoji", "${w.t("views.icon")} (😀)", if s.page.emoji { "" } else { "😀" }, if own { f.icon[6..].clone() } else { "" }, Entry { bg: c.bg, ink: c.ink, hint: HINT_GREY, ring: c.accent, size: if own { 20.0 } else { 12.0 } }, ui.Style { pad: side(7.0, 7.0), radius: 8.0, text_align: .Some(.Center), border_w: 2.0, border: .Some(ui.Color.clear()), pressed_border: looks.paint(c.accent) }, .Fill, 36.0, |move t| -> Msg { .Icon(if t == "" { "tag" } else { "emoji:$t" }) })
+                v.on_input_masked(ui.InputMask.of(.Focus)) { move e => if e.kind is .Focus { .Send(.EmojiOpen(true)) } else { .Pass } }
+                v.on_key(.Escape, ui.Mods {}, .EmojiOpen(false))
+            }
+            if s.page.emoji { emoji_grid(mut v, d, f.icon) }
+        }
+    }
+    gap(mut v, "g-icon", 16.0)
+}
+fn emoji_grid(mut v: ui.View<Msg>, d: frame.Desk, chosen: str) {
+    let c = d.c
+    v.col("grid-at", ui.Box { h: looks.pt(0.0) }) { mut v =>
+        let over = v.style(ui.Style { overlay: true, blocks_input: false, pad: side(0.0, 0.0, 6.0) })
+        v.col("over", ui.Box { w: looks.pt(284.0), h: .Hug, style: over }) { mut v =>
+            let paper = v.style(ui.Style { bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), radius: 10.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.18, pad: side(7.0, 7.0, 7.0, 7.0) })
+            v.col("grid", ui.Box { gap: 2.0, style: paper }) { mut v => for r in 0..4u64 { v.row_at("r", r, ui.Box { gap: 2.0 }) { mut v => for k in 0..8u64 {
+                let one = EMOJIS[r * 8 + k]
+                let on = chosen == "emoji:$one"
+                tap(mut v, "e$k", one, Look { bg: if on { .Some(c.hover) } else { .None }, over: .Some(c.hover), corner: 6.0, w: looks.pt(32.0), h: looks.pt(32.0), justify: .Center }, .Icon("emoji:$one")) { mut v => line(mut v, "t", one, c.ink, 18.0, 22.0) }
+            } } } }
+            v.describe_label(d.words.t("views.icon"))
+        }
+    }
+}
+/// One of several that stand in a frame, filled when it is the one.
+fn segment(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str, on: bool, w: f32, h: f32, icon: str, strong: bool, move msg: Msg) {
+    let c = d.c
+    let rgb = if on { 0xffffff } else { c.muted }
+    tap(mut v, key, text, Look { bg: if on { .Some(c.fill) } else { .None }, over: if on { .Some(c.fill_hover) } else { .Some(c.hover) }, edge: if on { .Some(looks.mix(c.fill, 0xffffff, 30)) } else { .None }, corner: 6.0, w: looks.pt(w), h: looks.pt(h), gap: 5.0, justify: .Center }, move msg) { mut v =>
+        if icon != "" { looks.icon(mut v, "i", icon, 16.0, rgb) }
+        line(mut v, "t", text, rgb, 13.0, whole(d, 17.55), if on && strong { looks.BOLD } else { looks.MEDIUM })
+    }
+    v.describe(if on { ui.SELECTED } else { 0 }, "")
+}
+
+pub fn draw_editor(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Form) {
+    let c = d.c
+    let w = d.words
+    let builtin = if f.builtin == "" { "" } else { w.t("views.builtin.${f.builtin}") }
+    v.col("editor", ui.Box { gap: 16.0 }) { mut v =>
+        card(mut v, d, "what", if builtin == "" { w.t("views.edit") } else if f.name != "" { f.name.clone() } else { builtin.clone() }, w.t("views.editorIntro")) { mut v =>
+            plain_field(mut v, d, "ed-name", w.t("views.name"), if builtin != "" { builtin.clone() } else { w.t(if s.page.draft == f.id { "views.new" } else { "views.name" }) }, f.name, .Fill, |move t| -> Msg { .Name(t) }) { mut v => v.on_key(.Enter, ui.Mods {}, .SaveView) }
+            gap(mut v, "g-name", 14.0)
+            icon_field(s, mut v, d, f)
+            word_boxes(s, mut v, d, false, w.t("views.filter.query"), w.t("views.query.placeholder"), w.t("views.query.hint"), f.groups, f.word)
+            let found: Vec<(str, str, str, Msg)> = []
+            if f.subject != "" { let t = shown_word(d, "subject:${f.subject}", false); found.push(("", t.clone(), w.tv("search.tags.remove", [("tag", .Text(t))]), .DropRule(4, 0))) }
+            for i in 0..f.terms.len() { let t = shown_word(d, "-${f.terms[i]}", false); found.push(("", t.clone(), w.tv("search.tags.remove", [("tag", .Text(t))]), .DropRule(5, i))) }
+            if !found.is_empty() { rule_chips(mut v, d, "search-rules", found) }
+            word_boxes(s, mut v, d, true, w.t("views.filter.sender"), w.t("views.sender.placeholder"), w.t("views.sender.hint"), f.senders, f.sender)
+            label(mut v, c, "to", w.t("views.filter.recipient"))
+            plain_field(mut v, d, "ed-to", w.t("views.filter.recipient"), w.t("views.recipient.placeholder"), f.to, .Fill, |move t| -> Msg { .To(t) }) { mut v => v.on_key(.Enter, ui.Mods {}, .SaveView) }
+            gap(mut v, "g-to", 8.0)
+            label(mut v, c, "not-to", w.t("views.filter.notRecipient"))
+            plain_field(mut v, d, "ed-not-to", w.t("views.filter.notRecipient"), w.t("views.recipient.placeholder"), f.exclude_to, .Fill, |move t| -> Msg { .ExcludeTo(t) }) { mut v => v.on_key(.Enter, ui.Mods {}, .SaveView) }
+            gap(mut v, "g-not-to", 8.0)
+            hint(mut v, c, "help-to", w.t("views.recipient.hint"))
+            gap(mut v, "g-help-to", 16.0)
+            let rules: Vec<(str, str, str, Msg)> = []
+            for k in 0..3u64 { for i in 0..f.rules[k].len() { let who = d.veil(.Email, f.rules[k][i]); rules.push((w.t(match k { 0 => "views.senderRules.allowed", 1 => "views.senderRules.blocked", _ => "views.senderRules.blockedRecipient" }), who.clone(), "${w.t("common.remove")} $who", .DropRule(k, i))) } }
+            if !f.kept_out.is_empty() { rules.push(("", w.tv("views.senderRules.keptOut", [("count", .Count(f.kept_out.len().to_i64()))]), w.t("views.senderRules.clearKeptOut"), .DropRule(3, 0))) }
+            if !rules.is_empty() { title(mut v, c, "rules-title", w.t("views.senderRules.title")); rule_chips(mut v, d, "rules", rules) }
+        }
+        draw_checks(s, mut v, d, f)
+        draw_look(s, mut v, d, f)
+        draw_more(s, mut v, d, f)
+        draw_preview(s, mut v, d)
+        draw_buttons(s, mut v, d, f)
+    }
+}

@@ -1,0 +1,60 @@
+namespace looks
+
+test "the palettes are MailVault's, in its order, and Blue is the default" {
+    assert PALETTES.len() == 9 && PALETTES[0] == "Indigo" && PALETTES[Choice {}.palette] == "Blue"
+    assert colors(8, true).bg == 0x0e1015 && colors(8, false).bg == 0xf0f2f6 && colors(0, true).picked == 0x33334a
+    assert colors(99, true).bg == colors(8, true).bg
+}
+
+test "every palette is readable in light and dark" {
+    for p in 0..PALETTES.len() {
+        for dark in [true, false] {
+            let c = colors(p, dark)
+            for (ink, ground) in [(c.ink, c.bg), (c.ink, c.surface), (c.ink, c.input), (c.ink, c.picked), (c.muted, c.bg), (c.muted, c.surface), (c.accent, c.tint), (0xffffffu32, c.fill), (0xffffffu32, c.danger_fill), (c.danger, c.surface)] {
+                assert contrast(ink, ground) >= 4.5
+            }
+            assert contrast(c.strong, c.surface) >= 3.0
+        }
+    }
+}
+
+test "System follows the computer, Light and Dark do not" {
+    assert Choice { mode: .System }.dark(true) && !Choice { mode: .System }.dark(false)
+    assert Choice { mode: .Dark }.dark(false) && !Choice { mode: .Light }.dark(true)
+}
+
+test "a saved choice reads back, and a damaged file gives the default" {
+    let c = parse_choice(Choice { mode: .Light, palette: 6 }.line())
+    assert c.mode is .Light && c.palette == 6
+    for bad in ["", "Light", "Light Pink", "Loud Sage", "\n\n"] {
+        let d = parse_choice(bad)
+        assert d.mode is .System && d.palette == 8
+    }
+}
+
+test "a color mixes toward another by parts of a hundred" {
+    assert mix(0x000000, 0xffffff, 0) == 0x000000 && mix(0x000000, 0xffffff, 100) == 0xffffff
+    assert mix(0x204060, 0x406080, 50) == 0x305070
+    assert hex(0x0a0b0c) == "#0a0b0c"
+}
+
+test "layers stack in MailVault's order" {
+    for i in 1..LAYERS.len() { assert LAYERS[i - 1].rank() < LAYERS[i].rank() }
+    assert LAYERS[0] is .Hud && LAYERS[LAYERS.len() - 1] is .Fatal
+}
+
+fn spec_of(id: str, face: u8) -> str { let out = ""; for c in cuts(id) { if c.face == face { out = "${c.spec} ${c.weight}" } }; out }
+test "each choice of font has its faces, and what nobody knows is the app's own" {
+    assert sample("system") == .Some(ui.FACE_MEDIUM) && sample("instrument-sans") == .Some(MEDIUM) && sample("inter") == .Some(SAMPLE) && sample("ibm-plex-mono") == .Some(SAMPLE + 6) && sample("x") is .None
+    for f in FAMILIES { assert cuts(f.id).len() == 11 }
+    assert spec_of("inter", BOLD) == "fonts/inter-bold.ttf 0" && spec_of("inter", REGULAR_TAB) == "fonts/inter-regular-tab.ttf 0"
+    assert spec_of("source-sans", REGULAR_TAB) == "fonts/source-sans-regular.ttf 0"
+    for id in ["instrument-sans", "", "google:Roboto", "../x"] { assert spec_of(id, MEDIUM_TAB) == "./medium-tab.ttf 0" }
+    assert spec_of("local:Georgia", SEMIBOLD) == "Georgia 2" && spec_of("system", BOLD).ends_with(" 3")
+    assert local_family("local: ") is .None && local_family("local:/etc/x") is .None && local_family("inter") is .None
+}
+
+test "a view's sign is one of five icons or its own emoji" {
+    assert view_icon("star") == ICON_STAR && view_icon("") == ICON_BOOKMARK && view_icon("else") == ICON_BOOKMARK
+    assert view_icon("emoji:\u{1f600}") == "emoji:\u{1f600}" && emoji_of(view_icon("emoji:\u{1f600}")) == "\u{1f600}" && emoji_of(ICON_STAR) == ""
+}

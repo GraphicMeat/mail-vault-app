@@ -1,0 +1,8 @@
+/// MailVault's words in its nine languages, and dates, numbers and sizes as MailVault shows them. Knows nothing about windows or the daemon.
+Package {
+    name: "words"
+    version: "0.1.0"
+    caps: [.Env, .Fs, .Process]
+    test_caps: [.Clock, .Stdio]
+    deps: []
+}

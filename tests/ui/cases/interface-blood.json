@@ -1,0 +1,34 @@
+{
+  "title": "Switch to the Blood interface: a copy that cannot open it says so; a phone has no such switch",
+  "covers": {
+    "src/components/settings/InterfaceSettings.jsx": "2-e4d001f6c429d67ec21e"
+  },
+  "desktop": {
+    "route": "settings=appearance&section=colors&blood=1",
+    "steps": [
+      {
+        "selector": "[data-testid=setting-blood]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".settings-preference-group:has([data-testid=setting-blood]) [role=alert]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=appearance&section=colors",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Dark\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "body:not(:has([data-testid=setting-blood])) button:has-text(\"Dark\") >> nth=0",
+      "state": "attribute",
+      "name": "aria-pressed",
+      "value": "true"
+    }
+  }
+}

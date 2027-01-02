@@ -1,0 +1,11 @@
+/// Reads what a Blood view has laid out and painted, as the same numbers `checker/` reads from today's app in Chromium.
+Package {
+    name: "checker"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "looks", source: .Path { path: "../looks" } }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+}

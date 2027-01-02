@@ -1,0 +1,75 @@
+/// The two date forms mail comes with, and days counted by the calendar. Free of drawing.
+namespace maillist
+
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+fn number(s: str) -> i64 {
+    if s.is_empty() || s.len() > 6 { return -1 }
+    let n: i64 = 0
+    for b in std.bytes.of_str(s) {
+        if b < 48 || b > 57 { return -1 }
+        n = n * 10 + (b - 48).to_i64()
+    }
+    n
+}
+
+/// Days since 1970 of a civil date.
+pub fn days_of(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = y / 400
+    let yoe = y - era * 400
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+pub fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe + era * 400 + (if month <= 2 { 1 } else { 0 }), month, doy - (153 * mp + 2) / 5 + 1)
+}
+
+/// "30 Dec 2026 11:15:00 +0200", with or without a weekday before it.
+pub fn mail_date(s: str) -> i64 {
+    let words: Vec<str> = []
+    for w in s.replace(",", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    let i: u64 = if words.len() > 0 && number(words[0]) < 0 { 1 } else { 0 }
+    if words.len() < i + 4 { return 0 }
+    let day = number(words[i])
+    let month: i64 = 0
+    for m in 0..12u64 { if words[i + 1] == MONTHS[m] { month = m.to_i64() + 1 } }
+    let year = number(words[i + 2])
+    let clock: Vec<i64> = []
+    for part in words[i + 3].split(":") { clock.push(number(part)) }
+    if day < 1 || day > 31 || month == 0 || year < 1970 || year > 9999 || clock.len() < 2 || clock[0] < 0 || clock[1] < 0 { return 0 }
+    let seconds = if clock.len() > 2 && clock[2] > 0 { clock[2] } else { 0 }
+    let zone: i64 = 0
+    if words.len() > i + 4 {
+        let z = std.bytes.of_str(words[i + 4])
+        if z.len() == 5 && (z[0] == 43 || z[0] == 45) {
+            let n = number(words[i + 4][1..5])
+            if n >= 0 { zone = (n / 100 * 60 + n % 100) * (if z[0] == 45 { -60 } else { 60 }) }
+        }
+    }
+    days_of(year, month, day) * 86400 + clock[0] * 3600 + clock[1] * 60 + seconds - zone
+}
+
+/// Milliseconds since 1970, or 0 when the text is no date.
+pub fn ms_of(s: str) -> i64 {
+    if s.is_empty() { return 0 }
+    let t = std.time.parse_rfc3339(s.trim()) catch { _ => return mail_date(s) * 1000 }
+    t.ns / 1_000_000
+}
+/// The year and month a moment lies in, as `year * 12 + month - 1`. None without a date.
+pub fn month_of(ms: i64, offset: i64) -> Option<i64> {
+    if ms <= 0 { return .None }
+    let (year, month, _) = civil((ms / 1000 + offset) / 86400)
+    .Some(year * 12 + month - 1)
+}
+/// Division that goes down, before 1970 too.
+pub fn floor_div(a: i64, b: i64) -> i64 { let q = a / b; if a % b < 0 { q - 1 } else { q } }
+pub fn floor_mod(a: i64, b: i64) -> i64 { a - floor_div(a, b) * b }

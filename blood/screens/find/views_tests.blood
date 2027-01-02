@@ -1,0 +1,51 @@
+namespace find
+
+test "word boxes read and write today's notation" {
+    assert serialize_query(parse_groups("jasinskio && 14a-37 || mindaugo 30")) == "jasinskio && 14a-37 || mindaugo 30"
+    assert serialize_query(parse_groups("quarterly report ||")) == "quarterly report ||"
+    assert parse_groups("quarterly report")[0].len() == 2
+    assert parse_sender_groups("Smith, John")[0][0] == "Smith, John"
+    let g = add_typed([["a"]], "b && c || d")
+    assert g.len() == 2 && g[0].len() == 3
+    assert remove_last(g).len() == 1
+}
+test "an edit keeps what the form doesn't offer" {
+    let view = std.json.Value.parse("{\"id\":\"v1\",\"name\":\"Bills\",\"def\":{\"query\":\"bill\",\"columns\":[\"x\"],\"withinDays\":30}}") ?? .Null
+    let form = form_of(view)
+    assert form.within == "30" && form.groups[0][0] == "bill"
+    form.word = "invoice"
+    let def = form.def_json()
+    assert std.text.contains(def, "\"columns\":[\"x\"]") && std.text.contains(def, "bill && invoice") && std.text.contains(def, "\"withinDays\":30")
+    assert form.can_save()
+}
+
+test "a word or the OR is let go where today's editor puts it" {
+    let g: Vec<Vec<str>> = [["a", "b"], ["c"]]
+    assert serialize_groups(drop_item(g, Item { g: 0, i: 0 }, .Box { g: 1, i: -1 })) == "b || c && a"
+    assert serialize_groups(drop_item(g, Item { g: 0, i: 0 }, .Box { g: 1, i: 0 })) == "b || a && c"
+    assert serialize_groups(drop_item(g, Item { g: 1, i: 0 }, .Box { g: 0, i: 1 })) == "a && c && b"
+    assert serialize_groups(drop_item(g, Item { g: 0, i: 1 }, .New)) == "a || c || b"
+    assert serialize_groups(drop_item(g, Item { g: 0, i: -1 }, .Box { g: 0, i: 1 })) == "a || b || c"
+    assert drop_item(g, Item { g: 0, i: -1 }, .New).len() == 3 && drop_item(g, Item { g: 0, i: 0 }, .Box { g: 0, i: -1 })[0].len() == 2
+}
+test "rules and fields survive, and a changed part is named once" {
+    let view = jv("{\"id\":\"v\",\"name\":\"Bills\",\"def\":{\"query\":\"bill\",\"excludeSenders\":[\"a.example\"],\"fields\":[{\"fieldId\":\"f\",\"op\":\"isNot\",\"value\":\"x\"}]}}")
+    let (form, opened) = (form_of(view), form_of(view))
+    assert form.changes(opened).is_empty()
+    form.rules[1] = []
+    form.word = "late"
+    form.within = "30"
+    form.set_filter(FieldFilter { id: "f", op: "isSet" })
+    let names: Vec<str> = [x.label.clone() for x in form.changes(opened)]
+    assert names == ["views.filter.query", "views.filter.within", "views.senderRules.title", "views.filter.fields"]
+    assert std.text.contains(form.def_json(), "{\"fieldId\":\"f\",\"op\":\"isSet\"}") && std.text.contains(form.def_json(), "\"excludeSenders\":[]")
+}
+test "a changed phrase shows what went and what came" {
+    assert shown_pieces(diff_text("invoice 63", "invoice 63, asd")) == "invoice 63[+, asd]"
+    assert shown_pieces(diff_text("old bill", "new bill")) == "[-old][+new] bill"
+    assert shown_pieces(clip_diff(diff_text("one two three four five six seven eight nine", "one two three four five six seven eight nine ten"))) == "…four five six seven eight nine[+ ten]"
+}
+fn shown_pieces(of: Vec<Piece>) -> str {
+    let out = ""; for p in of { out.push(match p.was { .Same => p.text.clone(), .Gone => "[-${p.text}]", .New => "[+${p.text}]" }) }
+    out
+}

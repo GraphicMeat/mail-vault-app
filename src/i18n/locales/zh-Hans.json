@@ -6283,5 +6283,8 @@
   "senderInsights.accounts": "通过账户",
   "share.onX": "分享到 X",
   "share.onLinkedIn": "分享到 LinkedIn",
-  "share.starGithub": "在 GitHub 上加星标"
+  "share.starGithub": "在 GitHub 上加星标",
+  "settings.blood.title": "使用 Blood 界面（测试版）",
+  "settings.blood.hint": "邮件和外观不变，由新的引擎绘制。切换时 MailVault 会重新启动。如果 Blood 无法启动，将恢复当前界面。",
+  "settings.blood.error": "无法切换。请重试。"
 }

@@ -1,0 +1,496 @@
+/// Compose, drafts and sending. The contract is in SCREENS.md.
+///
+/// The parts that lose nothing (`draft`, `outbox`, `check`, `later`) know no window; this file puts their orders on the
+/// desk and hands them what comes back. `opening` begins windows, `sending` ends them, `page` talks to the web editor.
+namespace compose
+
+/// What hangs open over the front window.
+@derive(Eq, Show)
+pub enum Popup { None, From, Templates, Remind, Later, Tone, Link, People { line: Line } }
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// From this screen's tooltips.
+    Layer(layers.Act)
+    Nothing
+    /// The key for a new mail.
+    New
+    // The window.
+    Close, Minimize, Beside, Discard, Send, Retry, AddAddress
+    /// From its own window into the main one, or back.
+    Across
+    Subject { text: str }
+    Aside, Split { part: f64, keep: bool }, Dark, Fold, Told
+    Size { w: f32, h: f32 }, Sized
+    /// The pointer holds the corner or the bar between the sides.
+    Grip { held: bool }
+    /// Tab from the subject goes into the page.
+    ToText
+    // People.
+    Type { line: Line, text: str }
+    Enter { line: Line }
+    BackTo { line: Line }
+    Chip { line: Line, at: u64, what: ChipDo }
+    /// The keyboard came to a field, or left it.
+    Came { line: Line }, Went { line: Line }
+    EditChip { text: str }, ChipDone { keep: bool, back: bool }
+    /// A press on a chip, where the pointer goes with it, and the end: a click or a drag to another field.
+    Press { line: Line, at: u64, x: f32, y: f32 }, Move { x: f32, y: f32 }, Let { shift: bool }
+    Pick { line: Line, name: str, address: str, more: bool }
+    Mark { by: i64 }, Dismiss
+    ContactsOf { account: str }, ContactsBy { popular: bool }
+    // Files.
+    Attach, Drop { at: u64 }, LookAt { at: u64 }, LookZoom { by: i64 }, LookShut
+    // The row under the text.
+    Open { popup: Popup }, Shut
+    From { account: str, address: str }, Seek { text: str }, SeekBy { by: i64 }, SeekDone
+    Insert { at: u64 }, NameIt, Named { text: str }, KeepTemplate
+    Sign, Encrypt, Remind { days: u64 }, Upgrade
+    LaterTab { at_time: bool }, Delay { minutes: u64 }, At { local: str }, Zone { id: str }, PickTime, PickZone { at: ui.Id }, Month { by: i64 }
+    Arm, Unarm
+    // The bar over the text.
+    Tool { name: str }, LinkText { text: str }, LinkTo { text: str }, LinkDone, LinkGone, Spell
+    Ai { action: str, tone: str }
+    // The corner.
+    Restore { no: u64 }, CloseSmall { no: u64 }, CleanUp { no: u64 }, Lift { by: f64 }, Grip2 { held: bool }, Details { no: u64 }
+    Undo { no: u64 }, Again { no: u64 }, Edit { no: u64 }, Forget { no: u64 }, LookInSent { no: u64 }
+    /// The Templates page of the settings.
+    Page(PageDo)
+    /// The Scheduled folder, and what is done in it.
+    Scheduled, Folder(FolderDo)
+}
+@derive(Copy, Eq, Show)
+pub enum ChipDo { Remove, RemoveBack, Edit, Left, Right, Mark, MoveTo(Line), Home, All, Copy, Cut, Focus }
+
+/// A chip that is written over.
+@derive(Eq)
+pub struct Rewrite { pub line: Line, pub at: u64, pub text: str }
+/// Somebody the contacts know.
+@derive(Eq)
+pub struct Known { pub name: str, pub address: str, pub count: u64 }
+
+fn no_link() -> (str, str) { ("", "") }
+pub struct State {
+    /// The last one is in front.
+    pub windows: Vec<Window> = []
+    pub drafts: Vec<Draft> = []
+    pub outbox: Outbox = Outbox {}
+    /// Windows whose mail is in the outbox: Undo and Edit open them again.
+    pub away: Vec<Window> = []
+    pub checks: Vec<Check> = []
+    pub laters: Vec<Later> = []
+    /// What the daemon holds from the last run.
+    kept: Vec<Note> = []
+    next: u64 = 1
+    /// Questions asked so far; each has its own number.
+    asked: u64 = 0
+    conflicts: u64 = 0
+    begun: bool = false
+    /// The editor's page, once it was read.
+    page: str = ""
+    /// The accounts as the daemon gave them.
+    raw: std.json.Value = .Null
+    pub zones: Zones = Zones {}
+    pub popup: Popup = .None
+    pub naming: Option<str> = .None
+    /// The month the calendar of Send later shows; "": it is shut.
+    pub month: str = ""
+    pub at_time: bool = false, pub delay: u64 = 0
+    link: (str, str) = no_link()
+    // People.
+    /// The line where something is being typed, and since when its text is no list.
+    pub typing: Option<Line> = .None
+    /// Chips that are chosen, and in which line.
+    pub picked: Vec<u64> = [], pub picked_in: Line = .To
+    pub drag: Option<Drag> = .None
+    pub rewrite: Option<Rewrite> = .None
+    pub found: Vec<Known> = [], found_nth: u64 = 0, pub marked: u64 = 0
+    pub top: std.json.Value = .Null, pub popular: bool = false, pub only: str = ""
+    /// The line that has the keyboard, and where things stood in the last frame.
+    pub focus: Option<Line> = .None
+    pub places: Places = Places {}
+    pub shown: Motions = motions_of()
+    /// What is looked for among the senders, and the one marked there.
+    pub seek: str = "", pub seek_at: u64 = 0
+    /// Clicks on "Send at" of the last run that may have made a row.
+    clicks: Vec<Click> = []
+    /// What the daemon was told of `STORE`, by key: only what differs is written again.
+    told: std.Map<str, str> = std.Map.new()
+    /// The folder for sent mail of an account, as its server named it in this run.
+    sent_at: Vec<(str, str)> = []
+    /// Scheduled mails whose moment has to be worked out again once their zone is known.
+    moved: Vec<std.json.Value> = []
+    /// Ids of scheduled mails known now.
+    rows: Vec<str> = []
+    /// Mails the last run could not give to the daemon, until it has them.
+    left: Vec<std.json.Value> = []
+    pub folder: Folder = Folder {}
+    ai: Ai = Ai {}
+    /// The file that is looked at, and the question for its bytes that counts.
+    pub look: Option<Look> = .None, look_asked: u64 = 0
+    pub sheet: Sheet = Sheet {}
+}
+
+// ---- Little helpers ----
+
+/// Puts what the parts ask for on the desk.
+fn put(mut d: frame.Desk, move outs: Vec<Out>) {
+    for o in move outs {
+        match move o {
+            .Call { tag, method, params } => d.call(.Compose, tag, method, params)
+            .After { tag, ms } => d.after(.Compose, tag, ms)
+        }
+    }
+}
+/// A number for the settings.
+fn number(x: f64) -> std.json.Value { std.json.Value.parse("${x}") ?? .Null }
+fn now_ms(d: frame.Desk) -> i64 { d.now.at * 1000 }
+fn State.id(mut s: State, d: frame.Desk) -> str { s.asked += 1; new_id(d.now.at, s.asked, "compose ${d.accounts.len()} ${s.next}") }
+/// The window in front, if one is open.
+pub fn State.front(s: State) -> Option<u64> {
+    let n = s.windows.len()
+    if n > 0 && !s.windows[n - 1].small { .Some(n - 1) } else { .None }
+}
+/// Some mail has, or needs, a window of its own.
+pub fn State.apart(s: State) -> bool { for w in s.windows { if !w.inside { return true } }; false }
+/// The mail in front stands in the main window.
+pub fn State.inside(s: State) -> bool { if s.front() is .Some(n) { s.windows[n].inside } else if s.shown.last is .Some(w) { w.inside } else { false } }
+/// The page of this slot belongs in the main window.
+pub fn State.slot_inside(s: State, slot: u32) -> bool { for w in s.windows { let of = s.slot(w.no); if slot == of || slot == of + 1 { return w.inside } }; false }
+fn State.window(s: State, no: u64) -> Option<u64> { for i in 0..s.windows.len() { if s.windows[i].no == no { return .Some(i) } }; .None }
+fn State.draft(s: State, no: u64) -> Option<u64> { for i in 0..s.drafts.len() { if s.drafts[i].no == no { return .Some(i) } }; .None }
+fn State.check(s: State, no: u64) -> Option<u64> { for i in 0..s.checks.len() { if s.checks[i].no == no { return .Some(i) } }; .None }
+fn State.later(s: State, no: u64) -> Option<u64> { for i in 0..s.laters.len() { if s.laters[i].no == no { return .Some(i) } }; .None }
+fn own_of(d: frame.Desk, id: str) -> Own {
+    for a in d.accounts { if a.id == id { return own(d, a) } }
+    Own { id: id.clone(), email: "" }
+}
+/// The account for a call, with its secrets where the desk has them.
+fn State.login(s: State, d: frame.Desk, id: str) -> std.json.Value {
+    if (try d.logins.get(id)) is .Ok(of) { return std.json.Value.parse(of) ?? .Null }
+    s.raw_of(id)
+}
+/// What goes out from here on signs in with what is known now: a renewed sign-in counts for a mail that waits, too.
+fn State.sign_in(mut s: State, d: frame.Desk) {
+    for i in 0..s.outbox.items.len() {
+        let id = s.outbox.items[i].mail.account.clone()
+        if s.login(d, id) is .Null { continue }
+        s.outbox.items[i].mail.account_json = s.sender_json(d, own_of(d, id), s.outbox.items[i].mail.from)
+    }
+}
+/// The record as `accounts.list` gave it.
+fn State.raw_of(s: State, id: str) -> std.json.Value {
+    for i in 0..s.raw.len() { let a = s.raw.at(i) ?? .Null; if text_at(a, "id") == id { return a } }
+    .Null
+}
+/// The server keeps its own copy of what is sent, and no reminder works there.
+fn State.is_graph(s: State, id: str) -> bool { text_at(s.raw_of(id), "oauth2Transport") == "graph" }
+fn State.server_files(s: State, id: str) -> bool { let a = s.raw_of(id); text_at(a, "oauth2Transport") == "graph" || text_at(a, "authType") == "jmap" || text_at(a, "transport") == "jmap" }
+
+// ---- What the person did ----
+
+pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    match move m {
+        .Layer(act) => { d.act(move act); return }
+        .Nothing => return
+        .New => { s.begin(.New, .None, "", "", mut d); return }
+        .Restore { no } => { s.restore(no, mut d); return }
+        .CloseSmall { no } => { s.close_small(no, mut d); return }
+        .CleanUp { no } => { let outs: Vec<Out> = []; if s.draft(no) is .Some(i) { s.drafts[i].clean(mut outs) }; put(mut d, move outs); return }
+        .Lift { by } => { d.set(.Compose, "bubblesLift", number((d.number("bubblesLift", 0.0) + by).max(0.0).min(1.0))); return }
+        .Grip2 { held } => { s.places.grip = held; return }
+        .Details { no } => { if s.shown.wide.contains(no) { s.shown.wide.retain(|i| i != no) } else { s.shown.wide.push(no) }; return }
+        .Undo { no } => { let outs: Vec<Out> = []; s.outbox.undo(no, mut outs); s.moved_on(move outs, mut d); return }
+        .Again { no } => { let outs: Vec<Out> = []; s.sign_in(d); s.outbox.retry(no, mut outs); s.moved_on(move outs, mut d); return }
+        .Edit { no } => { s.edit_sent(no, mut d); return }
+        .Forget { no } => { s.forget_sent(no, mut d); return }
+        .LookInSent { no } => { s.open_sent(no, mut d); return }
+        .LookZoom { by } => { s.look_zoom(by, mut d); return }
+        .LookShut => { s.look_shut(mut d); return }
+        .Page(p) => { s.sheet.on(move p, mut d); return }
+        .Scheduled => { s.open_folder(mut d); return }
+        .Folder(x) => { s.folder_on(move x, mut d); return }
+        m => {
+            if s.folder.plan is .Some(_) { if m is .At { .. } || m is .Zone { .. } || m is .PickTime || m is .PickZone { .. } || m is .Month { .. } { s.plan_move(move m, mut d); return } }
+            let n = s.front() ?? return
+            s.in_window(n, move m, mut d)
+        }
+    }
+}
+
+fn State.in_window(mut s: State, n: u64, move m: Msg, mut d: frame.Desk) {
+    let no = s.windows[n].no
+    // While it is kept or sent nothing changes in it, and no second click counts.
+    let busy = s.windows[n].keeping || s.windows[n].going != .No
+    if busy && !(m is .Minimize) { return }
+    if s.windows[n].reopened && s.windows[n].ready != .Yes { if m is .Close || m is .Minimize || m is .Retry || m is .Discard {} else { return } }
+    match m.clone() {
+        .Close => s.close(n, mut d)
+        .Minimize => s.minimize(n, mut d)
+        .Across => if s.windows[n].behind { s.windows[n].crosses = true } else { s.cross(n, mut d) }
+        .Beside => { if s.popup != .None { s.shut_popup() } else if s.windows[n].has_words() { s.minimize(n, mut d) } else { s.throw_away(n, mut d) } }
+        .Discard => if s.windows[n].has_words() { s.ask_discard(n, mut d) } else { s.throw_away(n, mut d) }
+        .Send => s.send(n, mut d)
+        .Retry => s.again(n, mut d)
+        .AddAddress => { let account = s.windows[n].account.clone(); s.minimize(n, mut d); d.say(.Settings { page: "accounts", spot: "aliases:$account" }) }
+        .Subject { text } => { s.windows[n].subject = move text; s.windows[n].touch("subject"); s.windows[n].error = ""; s.changed(n, mut d) }
+        .Aside => { let on = !s.windows[n].shows; s.windows[n].shows = on; d.set(.Compose, "composeContextVisible", .Bool(on)) }
+        .Split { part, keep } => { let p = part.max(0.1).min(0.9); s.windows[n].split = p; if keep { s.places.grip = false; d.set(.Compose, "composeContextSplit", number(p)) } }
+        .Grip { held } => s.places.grip = held
+        .ToText => { let slot = s.slot(no); if s.windows[n].page { d.web(.Focus { slot, on: true }); s.eval(n, "editor.run('caretToBody')", mut d) } }
+        .Dark => { let w = s.windows[n].dark ?? d.dark(); s.windows[n].dark = .Some(!w); s.show_original(n, mut d) }
+        .Fold => s.windows[n].folded = !s.windows[n].folded
+        .Told => s.windows[n].told = !s.windows[n].told
+        .Size { w, h } => s.places.size = .Some(ui.Size { w, h })
+        .Sized => if s.places.size is .Some(z) { s.places.grip = false; d.set(.Compose, "composeSize", std.json.Value.parse("{\"width\":${z.w.to_i64()},\"height\":${z.h.to_i64()}}") ?? .Null) }
+        .Type { .. } | .Enter { .. } | .BackTo { .. } | .Chip { .. } | .EditChip { .. } | .ChipDone { .. } | .Came { .. } | .Went { .. } | .Press { .. } | .Move { .. } | .Let { .. } | .Pick { .. } | .Mark { .. } | .Dismiss | .ContactsOf { .. } | .ContactsBy { .. } => s.people(n, move m, mut d)
+        .Attach => d.orders.push(.PickFiles { who: .Compose, tag: "attach:$no", folders: false, many: true, kinds: [] })
+        .Drop { at } => { let _ = s.windows[n].files.remove(at) catch { _ => return }; s.changed(n, mut d) }
+        .LookAt { at } => s.look_at(n, at, mut d)
+        .Open { popup } => s.open_popup(n, move popup, mut d)
+        .Shut => s.shut_popup()
+        .From { account, address } => { s.shut_popup(); s.send_as(n, account, address, mut d) }
+        .Seek { text } => { s.seek = move text; s.seek_at = 0 }
+        .SeekBy { by } => { let most = senders_for(d, s.seek).len().saturating_sub(1); s.seek_at = step(s.seek_at, by, most) }
+        .SeekDone => { let all = senders_for(d, s.seek); if s.seek_at < all.len() { let (account, address) = (all[s.seek_at].account.clone(), all[s.seek_at].address.clone()); s.shut_popup(); s.send_as(n, account, address, mut d) } }
+        .Insert { at } => s.insert_template(n, at, mut d)
+        .NameIt => s.naming = .Some("")
+        .Named { text } => s.naming = .Some(move text)
+        .KeepTemplate => s.keep_template(n, mut d)
+        .Sign => { s.windows[n].sign = !s.windows[n].sign; s.changed(n, mut d) }
+        .Encrypt => { s.windows[n].encrypt = !s.windows[n].encrypt; s.changed(n, mut d); s.ask_certificates(n, mut d) }
+        .Remind { days } => { s.windows[n].remind = days; s.shut_popup() }
+        .Upgrade => { s.shut_popup(); d.say(.Premium { feature: "scheduled" }) }
+        .LaterTab { at_time } => { s.at_time = at_time; if at_time { s.suggest_zone(n, mut d) } }
+        .Delay { minutes } => { let most = if d.premium { MOST_MINUTES } else { FREE_MINUTES }; s.delay = if minutes > most { most } else { minutes } }
+        .At { local } => s.windows[n].local = move local
+        .Zone { id } => { s.windows[n].tz = id.clone(); s.windows[n].tz_picked = true; s.windows[n].tz_note = ""; s.zones.want(id, mut d) }
+        .Month { by } => if s.month != "" { s.month = month_by(s.month, by) }
+        .PickTime => s.pick_time(n, mut d)
+        .PickZone { at } => s.pick_zone(n, at, mut d)
+        .Arm => { s.windows[n].plan = if s.at_time { .At } else { .In { minutes: s.delay } }; s.windows[n].error = ""; s.shut_popup() }
+        .Unarm => s.windows[n].plan = .Now
+        .Tool { name } => s.tool(n, name, mut d)
+        .LinkText { text } => s.link = (move text, s.link.1.clone())
+        .LinkTo { text } => s.link = (s.link.0.clone(), move text)
+        .LinkDone => if link_ok(s.link.1) { s.link_done(n, mut d) }
+        .LinkGone => { s.link = ("", ""); s.link_done(n, mut d) }
+        .Spell => { let on = !d.flag("spellcheckEnabled", true); d.set(.Compose, "spellcheckEnabled", .Bool(on)); s.eval(n, "editor.run('spellcheck',{on:$on})", mut d) }
+        .Ai { action, tone } => s.ai_start(n, action, tone, mut d)
+        _ => {}
+    }
+}
+
+fn State.shut_popup(mut s: State) { s.popup = .None; s.month = ""; s.naming = .None }
+fn State.open_popup(mut s: State, n: u64, move p: Popup, mut d: frame.Desk) {
+    if s.popup == p { s.shut_popup(); return }
+    s.shut_popup()
+    match p {
+        // It opens on what is armed, so a second look edits it.
+        .Later => {
+            s.at_time = s.windows[n].plan is .At
+            s.delay = if s.windows[n].plan is .In { minutes } { minutes } else { 0 }
+            if s.windows[n].tz == "" { s.windows[n].tz = s.zones.here() }
+            s.zones.want(s.windows[n].tz, mut d)
+            if s.at_time { s.suggest_zone(n, mut d) }
+        }
+        .From => {
+            s.seek = ""
+            s.seek_at = 0
+            let from = s.windows[n].sends_as(own_of(d, s.windows[n].account))
+            let all = senders_for(d, "")
+            for i in 0..all.len() { if all[i].account == s.windows[n].account && all[i].address == from { s.seek_at = i } }
+            d.orders.push(.Focus(seek_id()))
+        }
+        .People { .. } => { s.only = s.windows[n].account.clone(); s.ask_top(mut d) }
+        .Link => { let w = s.windows[n].state.clone(); let text = text_at(w, "linkText"); s.link = (if text != "" { text } else { text_at(w, "selectionText") }, text_at(w, "linkHref")) }
+        _ => {}
+    }
+    s.popup = move p
+}
+
+/// Something that a draft keeps is different now.
+fn State.changed(mut s: State, n: u64, mut d: frame.Desk) {
+    let no = s.windows[n].no
+    // A check that is out was for other words.
+    if s.check(no) is .Some(c) { s.checks[c].drop() }
+    let outs: Vec<Out> = []
+    if s.draft(no) is .Some(i) { s.drafts[i].touched(mut outs) }
+    put(mut d, move outs)
+}
+/// The outbox took a step. What a next run has to know is written first, then the step is asked for.
+fn State.moved_on(mut s: State, move outs: Vec<Out>, mut d: frame.Desk) {
+    s.remember(mut d)
+    put(mut d, move outs)
+    s.news(mut d)
+}
+/// Gives the words a number and sends them, if there is something to keep. `last`: nothing comes after, so they don't
+/// wait for a save on the wire, and an edited scheduled mail is kept as well.
+fn State.save(mut s: State, n: u64, mut d: frame.Desk, last: bool = false) {
+    let w = s.windows[n]
+    // A scheduled mail that is edited is no draft: kept as one, it could go out twice.
+    let words = w.words(own_of(d, w.account))
+    let (no, worth, editing) = (w.no, w.has_words(), w.edited is .Some(_))
+    // A saved draft that isn't here yet must not be written over with what its bubble remembers.
+    if (editing && !last && s.accepted_of(no) == 0) || (w.reopened && w.ready != .Yes) { return }
+    let i = s.draft(no) ?? return
+    if !worth && s.drafts[i].issued == 0 && s.drafts[i].accepted == 0 { return }
+    let id = s.id(d)
+    let outs: Vec<Out> = []
+    s.drafts[i].issue(words, id)
+    s.drafts[i].save(mut outs, last)
+    s.remember(mut d)
+    put(mut d, move outs)
+}
+
+fn State.accepted_of(s: State, no: u64) -> u64 { if s.draft(no) is .Some(i) { s.drafts[i].accepted } else { 0 } }
+
+// ---- What came from elsewhere ----
+
+pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    match move h {
+        .Said(say) => match move say {
+            .Write { kind, mail, to, text } => s.asked_for(kind, move mail, to, text, mut d)
+            .SettingsChanged => s.begin_run(mut d)
+            .AccountsChanged => { d.call(.Compose, "accounts", client.Method.ACCOUNTS_LIST, "{}"); s.begin_run(mut d) }
+            .ScheduledMail => s.open_folder(mut d)
+            _ => {}
+        }
+        // What waits for a pause in the typing is kept now.
+        .Quit => { for n in 0..s.windows.len() { s.save(n, mut d, true) }; s.leave_words(mut d) }
+        .Fresh => {
+            d.call(.Compose, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+            s.begin_run(mut d)
+            let outs: Vec<Out> = []
+            for x in mut s.drafts { x.fresh(mut outs) }
+            s.sign_in(d)
+            s.outbox.fresh(mut outs)
+            s.moved_on(move outs, mut d)
+            s.ask_kept(mut d)
+            for n in 0..s.windows.len() { if s.windows[n].ready == .Failed { s.again(n, mut d) } }
+            s.news(mut d)
+            if s.folder.open { s.ask_folder(mut d) }
+        }
+        .Event { topic, payload } => {
+            if topic == client.Topic.ScheduledSend { if s.folder.open { s.ask_folder(mut d) }; s.ask_kept(mut d) }
+            let outs: Vec<Out> = []
+            s.outbox.event(topic, payload, mut outs)
+            s.moved_on(move outs, mut d)
+        }
+        .Answer { tag, result } => s.answered(tag, move result, mut d)
+        .After { tag } => s.due(tag, mut d)
+        .Layer(did) => s.did(move did, mut d)
+        .Web { slot, text } => s.heard_page(slot, text, mut d)
+        .Files { tag, paths } => s.take_files(tag, move paths, mut d)
+        .File { tag, bytes } => s.take_file(tag, move bytes, mut d)
+        .Gone | .Secret { .. } | .System { .. } => {}
+    }
+}
+
+/// `draft:3:save:7` is for part `draft` number 3, which knows the rest.
+fn cut_tag(tag: str) -> (str, u64, str) {
+    let a = index_of(tag, ":") ?? return (tag.clone(), 0, "")
+    let rest = tag[a + 1..tag.len()].clone()
+    let b = index_of(rest, ":") ?? return (tag[0..a].clone(), std.num.parse_u64(rest) ?? 0, "")
+    (tag[0..a].clone(), std.num.parse_u64(rest[0..b]) ?? 0, rest[b + 1..rest.len()].clone())
+}
+
+fn State.answered(mut s: State, tag: str, move told: Result<str, client.CallError>, mut d: frame.Desk) {
+    let (part, no, what) = cut_tag(tag)
+    let outs: Vec<Out> = []
+    match part {
+        "draft" => {
+            if s.draft(no) is .Some(i) {
+                let (uid, left) = (s.drafts[i].place.uid, s.drafts[i].cleanup)
+                s.drafts[i].heard(what, told, mut outs)
+                let place = s.drafts[i].place
+                if place.account != "" && (place.uid != uid || s.drafts[i].cleanup != left) { d.say(.Reread { account: place.account.clone(), mailbox: place.mailbox.clone() }) }
+            }
+            put(mut d, move outs)
+            s.draft_moved(no, mut d)
+        }
+        "out" => { s.outbox.heard(no, what, told, mut outs); s.moved_on(move outs, mut d) }
+        "check" => {
+            let c = s.check(no) ?? return
+            let verdict = s.checks[c].heard(what, told, mut outs)
+            put(mut d, move outs)
+            if move verdict is .Some(v) { s.checked(no, move v, mut d) }
+        }
+        "later" => {
+            let l = s.later(no) ?? return
+            let news = s.laters[l].heard(what, told, mut outs)
+            // The row that was edited is gone: from here on the words are a draft like any other.
+            if what == "cancel" && told is .Ok(_) { if s.window(no) is .Some(n) { s.let_go(n) } }
+            if s.laters[l].loose { s.laters[l].loose = false; if s.window(no) is .Some(n) { s.let_go(n) } }
+            s.remember(mut d)
+            put(mut d, move outs)
+            if move news is .Some(v) { s.scheduled(no, move v, mut d) }
+        }
+        "w" => s.for_window(no, what, told, mut d)
+        "accounts" => if told is .Ok(text) { s.raw = std.json.Value.parse(text) ?? .Null; if !s.raw.is_array() { s.raw = at(s.raw, "accounts") }; s.sign_in(d) }
+        "found" => s.take_found(no, told)
+        "top" => if told is .Ok(text) { s.top = std.json.Value.parse(text) ?? .Null }
+        "kept" => if told is .Ok(text) { s.take_kept(std.json.Value.parse(text) ?? .Null, mut d) } else if s.waits_for_rows() { d.after(.Compose, "kept", KEPT_MS) }
+        "moved" => if told is .Ok(text) { s.take_moved(std.json.Value.parse(text) ?? .Null, mut d) }
+        // Not written: once more with the next step or connection.
+        "set" => if told is .Err(_) { let _ = s.told.remove(tag[4..tag.len()]) }
+        "rows" => if told is .Ok(text) { s.take_rows(std.json.Value.parse(text) ?? .Null) }
+        "folder" => s.folder_heard(no, what, told, mut d)
+        "zone" => { s.zones.hear_suggestion(no, told); s.follow_zone(mut d) }
+        "look" => if no == s.look_asked { let v: std.json.Value = .Null; if told is .Ok(text) { v = std.json.Value.parse(text) ?? .Null }; s.look_done(v.as_str() ?? "", mut d) }
+        "ai" => s.ai_heard(no, what, told, mut d)
+        _ => {}
+    }
+    s.tidy_left(mut d)
+}
+
+fn State.due(mut s: State, tag: str, mut d: frame.Desk) {
+    let (part, no, what) = cut_tag(tag)
+    let outs: Vec<Out> = []
+    match part {
+        "draft" => {
+            if what == "pause" { if s.window(no) is .Some(n) { s.save(n, mut d) }; return }
+            if s.draft(no) is .Some(i) { s.drafts[i].due(what, mut outs) }
+            put(mut d, move outs)
+            s.draft_moved(no, mut d)
+        }
+        "out" => { s.outbox.due(no, what, mut outs); s.moved_on(move outs, mut d) }
+        "later" => { let l = s.later(no) ?? return; let news = s.laters[l].due(what, mut outs); put(mut d, move outs); if move news is .Some(v) { s.scheduled(no, move v, mut d) } }
+        "kept" => s.ask_kept(mut d)
+        // The count down of Undo: being drawn again is all it needs.
+        // Only once the window was drawn: Blood takes the focus from what cannot be seen yet.
+        "focus" => if s.front() is .Some(_) { d.orders.push(.Focus(input_id(.To))) }
+        "tick" => if s.outbox.undoable() is .Some(_) { d.after(.Compose, "tick", 250) }
+        "minute" => if s.popup == .Later || s.armed() { d.after(.Compose, "minute", 30_000) }
+        "w" => if s.window(no) is .Some(n) {
+            if what == "words" && s.windows[n].keeping && s.windows[n].behind { s.not_kept(n, mut d) }
+            else if what == "words" && s.windows[n].going == .Words { s.check_now(n, mut d) }
+            else if what == "sent" { s.sent_told(n, "", mut d) }
+            else if what == "row" { s.row_told(n, .Null, mut d) }
+            else if what == "certificates" { s.ask_certificates_now(n, mut d) }
+        }
+        "zones" => { s.zones.step(mut d); s.follow_zone(mut d) }
+        _ => {}
+    }
+}
+fn State.armed(s: State) -> bool { for w in s.windows { if w.plan is .In { .. } { return true } }; false }
+
+// ---- Around each draw ----
+
+pub fn State.settle<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) { s.settle_all(mut scene, d) }
+pub fn State.moving(s: State) -> bool { s.shown.moving() }
+
+/// True when this screen has something to show there; the program asks before it makes room.
+// The corner and the window; with neither there is still the key for a new mail.
+pub fn State.fills(_s: State, _d: frame.Desk, spot: frame.Spot) -> bool { spot is .Hud || spot == .Page { id: "templates" } }
+
+/// Fills a spot. `hole` draws what belongs to another screen.
+pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    match spot {
+        .Hud => v.scope("compose", |move m: Msg| -> M { send(move m) }) { mut v => s.hud(mut v, d) }
+        .Page { id } => if id == "templates" { v.scope("compose", |move m: Msg| -> M { send(move m) }) { mut v => s.sheet.draw(mut v, d) } }
+        .Dialog { key } => v.scope("compose", |move m: Msg| -> M { send(move m) }) { mut v => s.dialog(mut v, d, key) }
+        .Toast { key } => v.scope("compose", |move m: Msg| -> M { send(move m) }) { mut v => s.card(mut v, d, key) }
+        _ => {}
+    }
+}

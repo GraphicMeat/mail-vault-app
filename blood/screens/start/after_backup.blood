@@ -1,0 +1,44 @@
+/// What is offered after a backup (services/backupScheduler.js, `offerAfterBackup`): automatic ones, once ever after the first
+/// backup a person started, and Premium for sharing, once a week at most. Never to someone who pays.
+namespace start
+
+const WEEK_MS: i64 = 604_800_000
+/// Backups that ended since the last offer. `until`: when the newest known one ended, `known`: what ended before the start was read.
+pub struct Round { known: bool = false, until: i64 = 0, mails: u64 = 0, ended: bool = false, manual: bool = false }
+
+fn full(v: std.json.Value, key: str) -> bool { let x = v.get(key) ?? .Null; if x.is_array() { x.len() > 0 } else { !x.is_null() } }
+
+/// The daemon's view of its backups, asked for at the start and then told with each change.
+fn State.backups(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    let first = !s.round.known
+    s.round.known = true
+    let newest = s.round.until
+    let all = v.get("lastOutcomes") ?? .Null
+    for i in 0..all.len() {
+        let o = all.at(i) ?? .Null
+        let at = int(o, "at")
+        if at <= s.round.until || !((o.get("applied") ?? .Null).as_bool() ?? false) { continue }
+        newest = std.num.max(newest, at)
+        let r = o.get("result") ?? .Null
+        let whole = part(o, "status") == "success" && ((r.get("success") ?? .Null).as_bool() ?? false) && int(r, "errors") == 0 && ((r.get("external_copy_ok") ?? .Null).as_bool() ?? true) && int(r, "external_copy_failed_count") == 0
+        if first || !whole { continue }
+        s.round.ended = true
+        s.round.mails += std.num.max(int(r, "emails_backed_up"), 0).to_u64()
+        if ((o.get("intent") ?? .Null).get("manual") ?? .Null).as_bool() ?? false { s.round.manual = true }
+    }
+    s.round.until = newest
+    // One offer for all accounts: when nothing runs or waits any more.
+    if !s.round.ended || full(v, "active") || full(v, "queue") || full(v, "pendingAccess") { return }
+    let (mails, manual) = (s.round.mails, s.round.manual)
+    s.round = Round { known: true, until: newest }
+    // Who only reads can't note that it was shown, and nothing that is open is taken away for it.
+    if d.read_only || s.shown != .None || premium_access(d.pref("billingProfile"), .Null, d.now.at) { return }
+    let now = d.now.at * 1000
+    if manual && !d.flag("upsellBackupShown", false) {
+        d.set(.Start, "upsellBackupShown", .Bool(true))
+        s.shown = .Upsell { mails }
+    } else if int(d.pref("shareGrant"), "expiresAt") <= now && now - d.number("shareUnlockLastShownAt", 0.0).to_i64() > WEEK_MS {
+        d.set(.Start, "shareUnlockLastShownAt", parse("$now"))
+        s.shown = s.sharing_new(mails)
+    }
+}

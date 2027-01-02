@@ -1,0 +1,267 @@
+/// Privacy > Network Activity: what MailVault connected to, the newest first.
+namespace settings
+
+pub struct Net {
+    pub retention: str = "week"
+    pub range: str = "day"
+    /// What the daemon is asked for; "" is all.
+    pub account: str = ""
+    pub country: str = ""
+    /// What narrows the rows on screen.
+    pub protocol: str = ""
+    pub purpose: str = ""
+    /// As they came, the newest first. Never in order of their time: that is when a connection began, and it is told when it ends.
+    pub rows: Vec<std.json.Value> = []
+    pub frozen: Option<Vec<std.json.Value>> = .None
+    pub summary: std.json.Value = .Null
+    pub places: std.json.Value = .Null
+    /// The place under the pointer, and what the map that was asked for shows.
+    pub over: str = ""
+    map: str = ""
+    pub failed: bool = false
+    pub kept_bad: bool = false
+    pub copied: bool = false
+    /// Counts the questions, so only the newest answer is shown.
+    pub asked: u64 = 0
+    /// The totals follow new rows at most this often.
+    pub waits: bool = false
+}
+const RANGES: [(str, i64); 5] = [("hour", 3_600_000), ("day", 86_400_000), ("week", 604_800_000), ("twoWeeks", 1_209_600_000), ("month", 2_592_000_000)]
+const PROTOCOLS: [(str, str); 6] = [("imap", "IMAP"), ("smtp", "SMTP"), ("https", "HTTPS"), ("http", "HTTP"), ("dns", "DNS"), ("tcpProbe", "TCP")]
+const PURPOSES: [(str, str); 18] = [("sync", "netActivity.purposes.sync"), ("open message", "netActivity.purposes.openMessage"), ("send", "netActivity.purposes.send"), ("sign-in", "netActivity.purposes.signIn"), ("backup", "netActivity.purposes.backup"), ("update check", "netActivity.purposes.updateCheck"), ("AI model", "netActivity.purposes.aiModel"), ("unsubscribe", "netActivity.purposes.unsubscribe"), ("release notes", "netActivity.purposes.releaseNotes"), ("connectivity check", "netActivity.purposes.connectivityCheck"), ("account setup", "netActivity.purposes.accountSetup"), ("alias lookup", "netActivity.purposes.aliasLookup"), ("certificate check", "netActivity.purposes.certificateCheck"), ("fonts", "netActivity.purposes.fonts"), ("email images", "netActivity.purposes.emailImages"), ("account picture", "netActivity.purposes.accountPicture"), ("export", "common.export"), ("billing", "mobile.netActivity.purposeBilling")]
+const MOST_ROWS: u64 = 2000
+
+fn range_ms(id: str) -> i64 { for (one, ms) in RANGES { if one == id { return ms } }; 86_400_000 }
+/// The range, or the longest one that is still kept.
+fn clamped(range: str, kept: str) -> str { if range_ms(range) <= range_ms(kept) { range.clone() } else { kept.clone() } }
+fn protocol_name(id: str) -> str { for (one, name) in PROTOCOLS { if one == id { return name.clone() } }; id.clone() }
+fn purpose_name(d: frame.Desk, id: str) -> str { for (one, key) in PURPOSES { if one == id { return t(d, key) } }; id.clone() }
+fn amount(v: std.json.Value, key: str) -> i64 { int_of(v.get(key) ?? .Null) }
+/// Where a row went: a host with its port, or a name and its answer.
+fn went(e: std.json.Value, arrow: str) -> str {
+    let (host, ip) = (field_text(e, "host"), field_text(e, "ip"))
+    if field_text(e, "protocol") == "dns" { "$host $arrow ${if ip == "" { "?" } else { ip }}" } else { "$host:${amount(e, "port")}" }
+}
+
+fn State.net_ask(mut s: State, rows: bool, mut d: frame.Desk) {
+    let n = s.net
+    let base = "\"sinceMs\":${now_ms(d) - range_ms(n.range)}${if n.account == "" { "" } else { ",\"account\":${std.json.encode(n.account)}" }}"
+    d.call(.Settings, "net.geo", client.Method.NET_GEO, "{$base}")
+    d.call(.Settings, "net.summary", client.Method.NET_SUMMARY, "{$base}")
+    if !rows { return }
+    s.net.asked += 1
+    d.call(.Settings, "net.rows:${s.net.asked}", client.Method.NET_ACTIVITY, "{$base${if s.net.country == "" { "" } else { ",\"country\":${std.json.encode(s.net.country)}" }}}")
+}
+fn State.net_leave(mut s: State) { s.net = Net { retention: s.net.retention.clone(), range: s.net.range.clone(), account: s.net.account.clone(), asked: s.net.asked } }
+fn State.net_shown(s: State) -> Vec<std.json.Value> {
+    let all: Vec<std.json.Value> = if s.net.frozen is .Some(held) { held.clone() } else { s.net.rows.clone() }
+    let out: Vec<std.json.Value> = []
+    for e in all { if (s.net.protocol == "" || field_text(e, "protocol") == s.net.protocol) && (s.net.purpose == "" || field_text(e, "purpose") == s.net.purpose) { out.push(e.clone()) } }
+    out
+}
+
+fn State.net_answer(mut s: State, tag: str, got: Option<std.json.Value>, mut d: frame.Desk) -> bool {
+    if tag.starts_with("net.rows:") {
+        if tag != "net.rows:${s.net.asked}" { return true }
+        s.net.failed = got is .None
+        let out: Vec<std.json.Value> = []
+        if got is .Some(v) { let all = v.get("events") ?? .Null; for i in 0..std.num.min(all.len(), MOST_ROWS) { out.push(all.at(i) ?? .Null) } }
+        if s.net.frozen is .Some(_) { s.net.frozen = .Some(out.clone()) }
+        s.net.rows = out
+        return true
+    }
+    match tag {
+        "net.geo" => if got is .Some(v) { s.net.places = v.get("countries") ?? .Null }
+        "net.summary" => if got is .Some(v) { s.net.summary = v.clone() }
+        "net.kept" => if got is .Some(v) {
+            let kept = field_text(v, "retention")
+            if kept != "" { s.net.retention = kept.clone(); let now = clamped(s.net.range, kept); if now != s.net.range { s.net.range = now; s.net_ask(true, mut d) } }
+        }
+        "net.keep:day" | "net.keep:week" | "net.keep:twoWeeks" | "net.keep:month" => {
+            s.net.kept_bad = got is .None
+            if got is .Some(_) { s.net.retention = tag[9..].clone(); s.net.range = clamped(s.net.range, s.net.retention); s.net_ask(true, mut d) }
+        }
+        _ => return false
+    }
+    true
+}
+/// A connection ended while the page shows.
+fn State.net_event(mut s: State, e: std.json.Value, mut d: frame.Desk) {
+    if !s.open || s.page != "network-activity" { return }
+    if !s.net.waits { s.net.waits = true; d.after(.Settings, "net.totals", 5000) }
+    if amount(e, "atMs") < now_ms(d) - range_ms(s.net.range) || (s.net.account != "" && field_text(e, "account") != s.net.account) || (s.net.country != "" && field_text(e, "country") != s.net.country) { return }
+    s.net.rows.insert(0, e.clone()) catch { _ => {} }
+    if s.net.rows.len() > MOST_ROWS { let _ = s.net.rows.pop() catch { _ => std.json.Value.Null } }
+}
+
+fn State.net_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
+    if id.starts_with("net.country:") { let code: str = id[12..].clone(); s.net.country = if s.net.country == code { "" } else { code }; s.net_ask(true, mut d); return true }
+    match id {
+        "net.pause" => s.net.frozen = if s.net.frozen is .Some(_) { .None } else { .Some(s.net.rows.clone()) }
+        "net.copy" => {
+            let lines: Vec<str> = []
+            for e in s.net_shown() {
+                let who = field_text(e, "account")
+                let at = d.words.pattern("yyyy-MM-dd'T'HH:mm:ss'Z'", words.When { at: amount(e, "atMs") / 1000, offset: 0 }) ?? ""
+                lines.push(std.text.join([at, field_text(e, "direction"), protocol_name(field_text(e, "protocol")), went(e, "->"), field_text(e, "purpose"), if who == "" { t(d, "netActivity.noAccount") } else { who }, "up ${amount(e, "bytesUp")} B", "down ${amount(e, "bytesDown")} B", "${amount(e, "durationMs")} ms", field_text(e, "result")], "\t"))
+            }
+            if lines.is_empty() { return true }
+            d.orders.push(.Copy { text: std.text.join(lines, "\n") })
+            s.net.copied = true
+            d.after(.Settings, "net.copied", 2000)
+        }
+        "link.dbip" => d.orders.push(.Link { url: "https://db-ip.com" })
+        _ => return false
+    }
+    true
+}
+fn State.net_change(mut s: State, id: str, value: str, mut d: frame.Desk) -> bool {
+    match id {
+        // Shown as chosen when the daemon keeps it so.
+        "netActivity.retention" => d.call(.Settings, "net.keep:$value", client.Method.NET_SET_RETENTION, "{\"retention\":${std.json.encode(value)}}")
+        "net.range" => { s.net.range = value.clone(); s.net_ask(true, mut d) }
+        "net.account" => { s.net.account = value.clone(); s.net_ask(true, mut d) }
+        "net.over" => s.net.over = value.clone()
+        "net.protocol" => s.net.protocol = value.clone()
+        "net.purpose" => s.net.purpose = value.clone()
+        _ => return false
+    }
+    true
+}
+/// The different values of a field among the rows, in order of their letters.
+fn State.net_values(s: State, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in s.net.rows { let one = field_text(e, key); if one != "" && !out.contains(one) { out.push(one) } }
+    out.sort()
+    out
+}
+fn State.net_list(s: State, id: str, d: frame.Desk) -> Option<Listed> {
+    let of: Vec<Opt> = []
+    let (name, chosen): (str, str) = match id {
+        "netActivity.retention" => { for k in ["day", "week", "twoWeeks", "month"] { of.push(opt(k, t(d, "netActivity.retentions.$k"))) }; ("netActivity.retention", s.net.retention.clone()) }
+        "net.range" => { for (k, ms) in RANGES { if ms <= range_ms(s.net.retention) { of.push(opt(k, t(d, "netActivity.ranges.$k"))) } }; ("netActivity.range", s.net.range.clone()) }
+        "net.account" => {
+            of.push(opt("", t(d, "netActivity.allAccounts")))
+            let all = s.net.summary.get("accounts") ?? .Null
+            for i in 0..all.len() { let who = (all.at(i) ?? .Null).as_str() ?? ""; of.push(opt(who, d.veil(.Email, who))) }
+            ("netActivity.account", s.net.account.clone())
+        }
+        "net.protocol" => { of.push(opt("", t(d, "netActivity.allProtocols"))); for k in s.net_values("protocol") { of.push(opt(k, protocol_name(k))) }; ("netActivity.protocol", s.net.protocol.clone()) }
+        "net.purpose" => { of.push(opt("", t(d, "netActivity.allPurposes"))); for k in s.net_values("purpose") { of.push(opt(k, purpose_name(d, k))) }; ("netActivity.purpose", s.net.purpose.clone()) }
+        _ => return .None
+    }
+    .Some(Listed { name: t(d, name), of, chosen })
+}
+
+// ---- The page ----
+
+/// A small list to choose from, 26 high.
+fn State.small_list(s: State, d: frame.Desk, id: str) -> Bit {
+    let c = d.c
+    let .Some(list) = s.net_list(id, d) else { return gap(0.0) }
+    let shown = label_of(list.of, list.chosen)
+    row_of(Lay { w: .Hug, h: 26.0, pad: Around { top: 0.0, right: 8.0, bottom: 0.0, left: 8.0 }, gap: 7.0, radius: 4.0, align: .Center, bg: .Some(c.bg), hover: .Some(c.hover), edge: .Some(c.line), open: id.clone(), name: "${list.name}: $shown" }, [hug(shown, 12.0, 16.0, looks.REGULAR, c.ink), sign(looks.ICON_CHEVRON_DOWN, 14.0, c.ink)])
+}
+fn ghost(d: frame.Desk, id: str, label: str, icon: str, off: bool) -> Bit {
+    let ink = if off { looks.mix(d.c.surface, d.c.muted, 50) } else { d.c.muted }
+    row_of(Lay { w: .Hug, h: 32.0, gap: 6.0, pad: sides(0.0, 12.0), radius: 8.0, align: .Center, hover: if off { .None } else { .Some(d.c.hover) }, press: if off { "" } else { id.clone() }, name: label.clone() }, if icon == "" { [hug(label, 14.0, 20.0, looks.REGULAR, ink)] } else { [sign(icon, 14.0, ink), hug(label, 14.0, 20.0, looks.REGULAR, ink)] })
+}
+fn stat(d: frame.Desk, key: str, value: str) -> Bit {
+    col_of(Lay { pad: Around { top: 8.0, right: 12.0, bottom: 8.0, left: 12.0 }, radius: 8.0, edge: .Some(d.c.line) }, [one_of(t(d, key), 12.0, 16.0, looks.REGULAR, d.c.muted), one_of(value, 16.0, 24.0, looks.SEMIBOLD, d.c.ink)])
+}
+fn place_line(s: State, d: frame.Desk, code: str, label: str, n: i64) -> Bit {
+    let on = s.net.country == code
+    row_of(Lay { gap: 8.0, pad: sides(4.0, 8.0), radius: 4.0, bg: if on { .Some(d.c.tint) } else { .None }, hover: .Some(d.c.hover), press: "net.country:$code", name: "$label: $n", chosen: .Some(on), over: code.clone() }, [one_of(label, 12.0, 16.0, looks.REGULAR, if code == "local" && !on { d.c.muted } else { d.c.ink }), hug("$n", 12.0, 16.0, looks.REGULAR, d.c.muted)])
+}
+/// Where the connections went: the map for the pointer, and the same as a list.
+fn codes_of(places: std.json.Value) -> Vec<str> { let out: Vec<str> = []; for i in 0..places.len() { let code = field_text(places.at(i) ?? .Null, "country"); if code != "" && code != "local" { out.push(code) } }; out }
+fn State.places_bits(s: State, d: frame.Desk) -> Bit {
+    let c = d.c
+    let list: Vec<Bit> = []
+    for pass in 0..2u64 { for i in 0..s.net.places.len() {
+        let p = s.net.places.at(i) ?? .Null
+        let code = field_text(p, "country")
+        if (code == "local") == (pass == 0) { if list.len() > 0 { list.push(gap(2.0)) }; list.push(place_line(s, d, code, if code == "local" { t(d, "netActivity.map.localNetwork") } else { country_name(d, code) }, amount(p, "connections"))) }
+    } }
+    if list.is_empty() { list.push(col_of(Lay { pad: sides(4.0, 8.0) }, [words_of(t(d, "netActivity.map.empty"), 12.0, 16.0, c.muted)])) }
+    row_of(Lay { gap: 12.0 }, [col_of(Lay { radius: 8.0, bg: .Some(c.bg), edge: .Some(c.line), name: t(d, "netActivity.map.label") }, [
+        Bit.World { image: if d.pictures.get_view(MAP_KEY) is .Some(p) { .Some(p.image) } else { .None }, name: t(d, "netActivity.map.label"), codes: codes_of(s.net.places), over: s.net.over.clone(), says: s.place_bits(d) }
+    ]), col_of(Lay { w: .Pt { n: 224.0 }, name: t(d, "netActivity.map.countries") }, list)])
+}
+fn State.network_page(s: State, d: frame.Desk) -> Page {
+    let c = d.c
+    let n = s.net
+    let paused = n.frozen is .Some(_)
+    let rows = s.net_shown()
+    let kept: Vec<Bit> = [hug(t(d, "netActivity.retention"), 12.0, 16.0, looks.REGULAR, c.muted), s.small_list(d, "netActivity.retention")]
+    if n.kept_bad { kept.push(hug(t(d, "netActivity.retentionFailed"), 12.0, 16.0, looks.REGULAR, c.danger)) }
+    let who = if n.account == "" { t(d, "netActivity.allAccounts") } else { n.account.clone() }
+    let narrow: Vec<Bit> = [s.small_list(d, "net.protocol"), s.small_list(d, "net.purpose")]
+    if n.country != "" {
+        let named: str = if n.country == "local" { t(d, "netActivity.map.localNetwork") } else { country_name(d, n.country) }
+        narrow.push(hug(d.words.tv("netActivity.map.filtered", [("country", .Text(named))]), 12.0, 16.0, looks.REGULAR, c.ink)); narrow.push(ghost(d, "net.country:${n.country}", t(d, "netActivity.map.clear"), "", false))
+    }
+    narrow.push(one_of("", 12.0, 16.0, looks.REGULAR, c.muted))
+    narrow.push(ghost(d, "net.pause", t(d, if paused { "common.resume" } else { "netActivity.pause" }), if paused { looks.ICON_PLAY } else { looks.ICON_PAUSE }, false))
+    narrow.push(ghost(d, "net.copy", t(d, if n.copied { "netActivity.copied" } else { "netActivity.copy" }), if n.copied { looks.ICON_CHECK } else { looks.ICON_COPY }, rows.is_empty()))
+    let of: Vec<Bit> = [
+        set(Item { id: "netActivity.retention", label: t(d, "netActivity.retention"), control: .Drawn { of: [row_of(Lay { gap: 8.0, align: .Center }, kept)] }, form: .Bare }), gap(12.0)
+        row_of(Lay { gap: 8.0, align: .Center }, [s.small_list(d, "net.range"), row_of(Lay { w: .Pt { n: 212.0 }, h: 32.0, pad: Around { top: 0.0, right: 12.0, bottom: 0.0, left: 8.0 }, gap: 8.0, radius: 8.0, align: .Center, bg: .Some(c.bg), hover: .Some(c.hover), edge: .Some(c.line), open: "net.account", name: "${t(d, "netActivity.account")}: $who" }, [one_of(who, 13.0, 19.5, looks.REGULAR, c.ink), sign(looks.ICON_CHEVRON_DOWN, 14.0, c.ink)])]), gap(8.0)
+        row_of(Lay { gap: 8.0 }, [stat(d, "netActivity.hostsContacted", "${amount(n.summary, "hosts")}"), stat(d, "netActivity.sent", d.words.bytes(amount(n.summary, "sent").to_u64())), stat(d, "netActivity.received", d.words.bytes(amount(n.summary, "received").to_u64()))]), gap(8.0)
+        s.images_line(d), s.places_bits(d), gap(if d.mac { 6.0 } else { 5.5 })
+        row_of(Lay {}, [row_of(Lay { w: .Hug, gap: 4.0, align: .Center, press: "link.dbip", name: t(d, "netActivity.map.attribution") }, [hug(t(d, "netActivity.map.attribution"), 11.0, 16.5, looks.REGULAR, c.muted), sign(looks.ICON_EXTERNAL_LINK, 10.0, c.muted)])]), gap(14.0)
+        row_of(Lay { gap: 8.0, align: .Center }, narrow), gap(8.0)
+    ]
+    if n.failed { of.push(words_of(t(d, "netActivity.loadFailed"), 14.0, 20.0, c.danger)); of.push(gap(8.0)) }
+    if rows.is_empty() { of.push(gap(16.0)); of.push(words_of(t(d, "netActivity.empty"), 14.0, 20.0, c.muted)); of.push(gap(16.0)) } else { of.push(s.net_table(d, rows)) }
+    let hidden: Vec<Bit> = []
+    for key in ["webContent", "appWindow", "updates", "innerDns", "openConnections", "signIn"] {
+        if hidden.len() > 0 { hidden.push(gap(4.0)) }
+        hidden.push(row_of(Lay { gap: 10.0, pad: Around { top: 0.0, right: 0.0, bottom: 0.0, left: 3.0 } }, [col_of(Lay { w: .Pt { n: 7.0 }, pad: Around { top: 8.0 } }, [Bit.Dot { w: 6.0, h: 6.0, rgb: c.muted, radius: 3.0 }]), words_of(t(d, "netActivity.notShown.$key"), 14.0, 20.0, c.muted)]))
+    }
+    Page { cards: [
+        Card { title: t(d, "settings.tab.networkActivity"), small: true, intro: t(d, "netActivity.intro"), also: "settings.tab.networkActivity", more: of, ..card("connections") }
+        Card { title: t(d, "netActivity.notShown.title"), small: true, more: hidden, ..card("hidden") }
+    ] }
+}
+/// What the reader counted since the program started.
+fn State.images_line(_s: State, d: frame.Desk) -> Bit {
+    let (held, loaded) = (d.remote_images.blocked, d.remote_images.loaded)
+    col_of(Lay { pad: Around { top: 0.0, right: 0.0, bottom: 12.0, left: 0.0 } }, [words_of(d.words.tv("netActivity.remoteImages", [("blocked", .Text("$held")), ("allowed", .Text("$loaded"))]), 12.0, 16.0, d.c.muted)])
+}
+/// A country by its code, in the language of the app.
+pub fn country_name(d: frame.Desk, code: str) -> str {
+    for (lang, text) in COUNTRIES { if lang == d.words.lang.code() { for line in std.text.split(text, "\n") { if line.len() > 3 && line[..2] == code { return line[3..].clone() } } } }
+    code.clone()
+}
+fn cell(w: f32, text: str, face: u8, rgb: u32, size: f32 = 12.0, line: f32 = 16.0) -> Bit { Bit.Text { text: text.clone(), size, line, face, rgb, fit: .Pt { n: w } } }
+/// The newest hundred rows: what came before them is in the copied text.
+// shortcut: a long list would need rows that are made as they are scrolled to.
+const DRAWN: u64 = 100
+fn State.net_table(s: State, d: frame.Desk, rows: Vec<std.json.Value>) -> Bit {
+    let c = d.c
+    let head = row_of(Lay { gap: 16.0, pad: sides(4.0, 8.0) }, [cell(84.0, t(d, "netActivity.time"), looks.MEDIUM, c.muted), gap(12.0), cell(48.0, t(d, "netActivity.protocol"), looks.MEDIUM, c.muted), one_of(t(d, "netActivity.host"), 12.0, 16.0, looks.MEDIUM, c.muted), cell(32.0, t(d, "netActivity.port"), looks.MEDIUM, c.muted), cell(92.0, t(d, "netActivity.purpose"), looks.MEDIUM, c.muted), one_of(t(d, "netActivity.account"), 12.0, 16.0, looks.MEDIUM, c.muted), cell(48.0, t(d, "netActivity.sent"), looks.MEDIUM, c.muted), cell(52.0, t(d, "netActivity.received"), looks.MEDIUM, c.muted), cell(52.0, t(d, "netActivity.duration"), looks.MEDIUM, c.muted), cell(56.0, t(d, "netActivity.resultColumn"), looks.MEDIUM, c.muted)])
+    let of: Vec<Bit> = [head]
+    let today = d.words.pattern("yyyy-MM-dd", d.now) ?? ""
+    for i in 0..std.num.min(rows.len(), DRAWN) {
+        let e = rows[i]
+        let inside = field_text(e, "direction") == "in"
+        let dns = field_text(e, "protocol") == "dns"
+        let at = words.When { at: amount(e, "atMs") / 1000, offset: d.now.offset }
+        let who = field_text(e, "account")
+        let result = field_text(e, "result")
+        let ms = amount(e, "durationMs")
+        of.push(Bit.Rule { rgb: c.line })
+        of.push(row_of(Lay { gap: 16.0, pad: sides(4.0, 8.0), align: .Center, name: went(e, "→") }, [
+            cell(84.0, if (d.words.pattern("yyyy-MM-dd", at) ?? "") == today { d.words.time(at, date_prefs(d)) } else { d.words.date_time(at, date_prefs(d)) }, looks.REGULAR, c.muted)
+            sign(if inside { looks.ICON_ARROW_DOWN_LEFT } else { looks.ICON_ARROW_UP_RIGHT }, 12.0, if inside { c.accent } else { c.muted })
+            cell(48.0, protocol_name(field_text(e, "protocol")), looks.REGULAR, c.ink), one_of(if dns { went(e, "→") } else { field_text(e, "host") }, 12.0, 16.0, looks.REGULAR, c.ink)
+            cell(32.0, if dns { "" } else { "${amount(e, "port")}" }, looks.REGULAR, c.ink), cell(92.0, purpose_name(d, field_text(e, "purpose")), looks.REGULAR, c.ink)
+            one_of(if who == "" { t(d, "netActivity.noAccount") } else { d.veil(.Email, who) }, 12.0, 16.0, looks.REGULAR, c.muted)
+            cell(48.0, d.words.bytes(amount(e, "bytesUp").to_u64()), looks.REGULAR, c.ink), cell(52.0, d.words.bytes(amount(e, "bytesDown").to_u64()), looks.REGULAR, c.ink)
+            cell(52.0, if ms < 1000 { "${ms}ms" } else { "${ms / 1000}.${ms % 1000 / 100}s" }, looks.REGULAR, c.ink)
+            cell(56.0, if result == "ok" { t(d, "netActivity.ok") } else if result == "cancelled" { t(d, "netActivity.cancelled") } else { result }, looks.REGULAR, if result == "ok" || result == "cancelled" { c.ink } else { c.danger })
+        ]))
+    }
+    col_of(Lay { radius: 8.0, clip: true, edge: .Some(c.line) }, of)
+}

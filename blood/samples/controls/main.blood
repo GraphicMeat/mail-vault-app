@@ -1,0 +1,142 @@
+/// A window with every control in every state, each under the key `<part>.<variant>.<state>` of the measures.
+/// Start it with the folder of fonts: `controlsample <repo>/assets`. CONTROLS_LOOK="Dark Sage" sets its look,
+/// CONTROLS_LOG=1 prints the size of each part, to hold against `measure/today.json`.
+namespace controlsample
+
+pub enum Msg { Did(controls.Did), Mode(controls.Pick), Palette(controls.Pick), Again }
+
+pub struct State { dark: bool = false, palette: u64 = 8, g: controls.Gallery = controls.Gallery {} }
+
+/// The parts as they lie in the window, line by line.
+const LINES: [str; 21] = [
+    "button.primary button.secondary button.danger button.subtle button.accentTint button.dangerTint button.ghost button.link"
+    "button.primary.disabled button.secondary.disabled button.danger.disabled button.subtle.disabled button.accentTint.disabled button.dangerTint.disabled button.ghost.disabled button.link.disabled"
+    "button.primary.xs button.secondary.xs button.primary.sm button.secondary.sm button.primary.md button.secondary.md button.primary.lg button.secondary.lg"
+    "button.busy.xs button.busy.sm button.busy.md button.busy.lg button.pill icon_button.xs icon_button.sm icon_button.md icon_button.desk icon_button.desk.open icon_button.info toolbar_button toolbar_button.active toolbar_button.disabled"
+    "switch.off switch.off.disabled switch.on switch.on.disabled checkbox.off checkbox.on checkbox.mixed checkbox.disabled checkbox.label link link.small key_hint.lesson key_hint.reader badge.unread badge.count badge.small badge.tag badge.accent badge.rail"
+    "field.settings field.settings.hint field.settings.disabled"
+    "field.form field.row field.editor"
+    "text_area.editor text_area.form search_field number_field"
+    "select.settings select.settings.disabled select.form"
+    "select.small combo_box segmented tabs"
+    "slider progress_bar.thin progress_bar.thick progress_ring.known progress_ring.unknown spinner"
+    "avatar.32 avatar.36 avatar.40 avatar.filled avatar.account"
+    "choice_cards chips pill_choice.off pill_choice.on"
+    "setting_row.plain"
+    "setting_row.help"
+    "setting_row.choice"
+    "setting_row.switch"
+    "section"
+    "section.editor"
+    "section.group"
+    "section.nav"
+]
+
+fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Did(d) => s.g.on(move d, mut cmds)
+        .Mode(p) => { s.dark = p.at == 1; p.follow(mut cmds) }
+        .Again => {}
+        .Palette(p) => { s.palette = p.at; p.follow(mut cmds) }
+    }
+    s.g.dark = s.dark
+    s.g.palette = s.palette
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let c = looks.colors(s.palette, s.dark)
+    let ground = v.style(ui.Style { bg: looks.paint(c.bg), pad: ui.Insets.all(20.0) })
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: 14.0, style: ground }) { mut v =>
+        v.row("look", ui.Box { gap: 14.0 }) { mut v =>
+            controls.segmented(mut v, c, "mode", "Mode", [controls.Choice { label: "Light" }, controls.Choice { label: "Dark" }], if s.dark { 1 } else { 0 }, |p| Msg.Mode(p))
+            let names: Vec<controls.Choice> = []
+            for name in looks.PALETTES { names.push(controls.Choice { label: name.clone() }) }
+            controls.segmented(mut v, c, "palette", "Palette", names.view_of(), s.palette, |p| Msg.Palette(p))
+        }
+        for i in 0..LINES.len() {
+            v.row_at("line", i, ui.Box { gap: 14.0 }) { mut v =>
+                v.scope("g", |move d: controls.Did| -> Msg { .Did(move d) }) { mut v => for key in std.text.split(LINES[i], " ") { let _ = s.g.draw(mut v, key) } }
+            }
+        }
+    }
+}
+
+/// The size of each part as it was last drawn. Not by `scene.rect_of`: under a `Runner` that one misses new nodes.
+fn log(scene: ui.Scene<Msg>) needs { std.sys.Stdio } {
+    for i in 0..LINES.len() {
+        for key in std.text.split(LINES[i], " ") {
+            let id = ui.key("page").child("line").index(i).child("g").child(key)
+            for (name, at) in [("", id.child("it")), ("", id), ("#0", id.child("item").index(0)), ("#1", id.child("item").index(1)), ("#2", id.child("item").index(2)), ("/chip", id.child("line").index(0).child("chip").index(0))] {
+                let shown = scene.slab.shown
+                let .Some(n) = shown.find(at) else { continue }
+                let r = shown.presented[n]
+                std.sys.Stdio.eprintln("SIZE $key$name ${r.w} ${r.h}")
+                if name == "" && at == id.child("it") { break }
+            }
+        }
+    }
+}
+
+/// `ui.app.run`, which can't tell the sizes.
+fn show(assets: str, move s0: State, high: f32, logs: bool) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+    let s = move s0
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    for (face, file) in looks.FACES { r.font(face, std.path.join(assets, file)) }
+    let opened = false
+    let clean = true
+    defer { if !clean { r.abort_turn() } }
+    while !r.should_exit() {
+        clean = false
+        r.sh.clear()
+        r.sh.window_with(ui.app.MAIN, "Controls", ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.Size { w: 1240.0, h: high } }
+            theme: if s.dark { .Dark } else { .Light }
+        })
+        // The sizes are there a frame later.
+        if logs { r.sh.every("log", std.time.millis(1000), .Again) }
+        r.reconcile_windows()
+        if !opened { if !r.is_open(ui.app.MAIN) { clean = true; return 2u8 }; opened = true }
+        let pump = r.begin_pre_shell()
+        loop {
+            match move pump {
+                .Done => {
+                    if r.is_post_route() { break }
+                    if r.check_quit_after_step() { clean = true; return 0u8 }
+                    let quit = r.maybe_queue_quit()
+                    if !(quit is .Done) { pump = move quit; continue }
+                    r.reconcile_wakes()
+                    r.begin_post_route()
+                    pump = r.poll_and_begin_route()
+                }
+                .Draw { slot } => {
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        if logs { log(lw.session.scene) }
+                        draw(s, mut lw.session.scene.draft)
+                    }
+                    pump = r.after_draw()
+                }
+                .On { slot, msg } => {
+                    let sink = r.begin_on_any(slot)
+                    on(mut s, move msg, mut sink)
+                    pump = r.end_on_any(slot, move sink)
+                }
+                .ShellChange { .. } => pump = .Done
+            }
+        }
+        clean = true
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let look = looks.parse_choice(std.sys.Env.var("CONTROLS_LOOK") ?? "Light Blue")
+        let logs = (std.sys.Env.var("CONTROLS_LOG") ?? "") == "1"
+        let s = State { dark: look.dark(false), palette: look.palette, g: controls.Gallery { dark: look.dark(false), palette: look.palette } }
+        // All of it in one picture.
+        show(std.sys.Env.arg(0) ?? "assets", move s, if logs { 1660.0 } else { 860.0 }, logs)
+    }
+}

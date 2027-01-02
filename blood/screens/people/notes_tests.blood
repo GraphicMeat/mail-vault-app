@@ -1,0 +1,141 @@
+namespace people
+
+const NOTES: str = "{\"cards\":[{\"key\":\"n1\",\"accountId\":\"a1\",\"subject\":\"Read later\",\"column\":\"Links\",\"date\":100,\"links\":[\"https://www.example.com/a\"],\"copies\":[{\"accountId\":\"a1\",\"mailbox\":\"INBOX\",\"uid\":7}]},{\"key\":\"n2\",\"accountId\":\"a1\",\"subject\":\"Milk\",\"column\":\"Notes\",\"starred\":true,\"date\":50,\"copies\":[{\"accountId\":\"a1\",\"mailbox\":\"Old\",\"uid\":8}]}]}"
+
+fn board_open(mut s: State, mut d: frame.Desk) {
+    d.folders.insert("a1", [client.Folder { path: "INBOX", noselect: .None, id: .None, use: .None, children: .None }])
+    d.screen = .Notes
+    s.hear(.Said(.PlaceChanged), mut d)
+    let tag = tag_of(d, client.Method.NOTES_LIST)
+    answered(mut s, mut d, tag, NOTES)
+    d.orders = []
+}
+/// The mail deeds asked of the list since the last look.
+fn deeds(d: frame.Desk) -> u64 {
+    let n = 0u64
+    for o in d.orders { if o is .Say(said) { if said is .Do { .. } { n += 1 } } }
+    n
+}
+
+test "a host is named without www" {
+    assert host_of("https://www.example.com/a?b") == "example.com" && host_of("not an address") == ""
+}
+test "a star or a delete only reaches copies the server has a folder for" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        board_open(mut s, mut d)
+        assert s.notes.cards.len() == 2
+        assert can_star(s.notes.cards[0], d) && !can_star(s.notes.cards[1], d)
+        s.on(.Notes(.Delete("n2")), mut d)
+        s.on(.Notes(.Star("n2")), mut d)
+        assert d.orders.len() == 0
+    }
+}
+test "a delete is asked first and sent once, and the card stays until the list is read again" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        board_open(mut s, mut d)
+        s.on(.Notes(.Delete("n1")), mut d)
+        assert deeds(d) == 0
+        s.on(.Notes(.Sure), mut d)
+        assert deeds(d) == 1 && s.notes.cards.len() == 2
+        s.on(.Notes(.Sure), mut d)
+        assert deeds(d) == 1
+    }
+}
+test "done is not shown when it is not known, and never sent again" {
+    provide { std.sys.Host } {
+        for k in 0..3 {
+            let d = desk_for_test()?
+            let s = State {}
+            board_open(mut s, mut d)
+            s.on(.Notes(.Done("n1")), mut d)
+            let tag = tag_of(d, client.Method.NOTES_SET_DONE)
+            assert times(calls(mut d), "notes.set_done") == 1
+            failed(mut s, mut d, tag, dropped(k))
+            let after = calls(mut d)
+            assert times(after, "notes.set_done") == 0 && times(after, "notes.list") == 1
+            assert s.notes.cards.len() == 2 && s.notes.error != ""
+        }
+    }
+}
+test "done takes the card off and undo sends it back" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        board_open(mut s, mut d)
+        s.on(.Notes(.Done("n1")), mut d)
+        let tag = tag_of(d, client.Method.NOTES_SET_DONE)
+        d.orders = []
+        answered(mut s, mut d, tag, "null")
+        assert s.notes.cards.len() == 1
+        s.hear(.Layer(.Chose { key: "people:notes-done", id: "action" }), mut d)
+        assert times(calls(mut d), "notes.set_done") == 1
+    }
+}
+test "Escape empties the filter first, then goes back to Mail" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        board_open(mut s, mut d)
+        s.on(.Notes(.Filter("milk")), mut d)
+        s.on(.Notes(.Escape), mut d)
+        assert s.notes.filter == "" && d.screen == .Notes
+        s.on(.Notes(.Escape), mut d)
+        assert d.screen == .Mail
+    }
+}
+test "turning off all accounts but one keeps what other accounts were set to" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.accounts.push(frame.Account { id: "a2", email: "two@example.com", name: "Two" })
+        d.accounts.push(frame.Account { id: "a3", email: "three@example.com", name: "Three" })
+        d.prefs.insert("mailvault-settings/notesHiddenAccounts", std.json.Value.parse("{\"gone\":true}")?)
+        let s = State {}
+        s.on(.Notes(.Except { id: "a2", on: false }), mut d)
+        assert hidden_ids(d) == ["a1", "a3"] && (d.pref("notesHiddenAccounts").get("gone") ?? .Null).as_bool() == .Some(true)
+        s.on(.Notes(.All(true)), mut d)
+        assert hidden_ids(d).len() == 0
+    }
+}
+test "a card is read beside the board, which then has half the room, and goes with its card" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.size = ui.Size { w: 1256.0, h: 800.0 }
+        let s = State {}
+        board_open(mut s, mut d)
+        assert s.notes.board_w(d) == 1000.0
+        s.on(.Notes(.Open { key: "n1", card: ui.key("x") }), mut d)
+        assert d.screen == .Notes && d.beside is .Some(_) && s.notes.board_w(d) == 500.0
+        // Its own word about the mail doesn't read the board again.
+        d.orders = []
+        s.hear(.Said(.MailChanged), mut d)
+        assert d.orders.len() == 0
+        s.on(.Notes(.Escape), mut d)
+        assert d.beside is .None && d.screen == .Notes
+        s.on(.Notes(.Open { key: "n1", card: ui.key("x") }), mut d)
+        s.on(.Notes(.Done("n1")), mut d)
+        answered(mut s, mut d, tag_of(d, client.Method.NOTES_SET_DONE), "null")
+        assert d.beside is .None && s.notes.reading == ""
+    }
+}
+test "the columns go sideways point by point, and the arrow keys bring a column into view" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.size = ui.Size { w: 856.0, h: 800.0 }
+        let s = State {}
+        assert s.notes.column_w(d) == 245.0
+        let wide = past(4, 600.0, 245.0)
+        assert wide == 476.0
+        s.on(.Notes(.Wheel { dy: 0.0, dx: -50.0, most: 0.0, wide }), mut d)
+        assert s.notes.side == 50.0
+        s.on(.Notes(.Wheel { dy: 0.0, dx: -900.0, most: 0.0, wide }), mut d)
+        assert s.notes.side == wide && first_column(s.notes.side, 245.0) == 0 && first_column(700.0, 245.0) == 1
+        s.on(.Notes(.Walk { to: ui.key("x"), col: 0, top: 0.0, bottom: 10.0, high: 500.0 }), mut d)
+        assert s.notes.side == 0.0
+        s.on(.Notes(.Walk { to: ui.key("x"), col: 3, top: 0.0, bottom: 10.0, high: 500.0 }), mut d)
+        assert s.notes.side == wide
+    }
+}

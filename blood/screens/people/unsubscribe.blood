@@ -1,0 +1,265 @@
+/// Settings > Unsubscribe and the one unsubscribe flow: today's `unsubscribeStore.js`.
+namespace people
+
+@derive(Eq)
+pub enum UMsg {
+    Scope { account: str, focus: Option<ui.Id> }
+    Ask { account: str, address: str }
+    /// The mail of that sender: its account, its address.
+    Search { account: str, address: str }
+    /// The strip of accounts was turned to this item.
+    Strip(u64)
+    ScrollSenders(f32)
+    ScrollHistory(f32)
+}
+
+@derive(std.Json)
+pub struct Subscription {
+    @std.Json(rename: "accountId") pub account: Option<str>
+    pub address: str
+    /// The folder of the newest mail.
+    pub mailbox: Option<str>
+    pub name: Option<str>
+    pub count: Option<u64>
+    @std.Json(rename: "lastAt") pub last: Option<std.json.Value>
+    pub method: Option<str>
+    @std.Json(rename: "listUnsubscribe") pub link: Option<str>
+    @std.Json(rename: "listUnsubscribePost") pub post: Option<str>
+    @std.Json(rename: "authenticationResults") pub auth: Option<str>
+}
+@derive(std.Json) pub struct Attempt { @std.Json(rename: "accountId") pub account: Option<str>, pub address: str, @std.Json(rename: "unsubscribedAt") pub at: Option<std.json.Value>, pub method: Option<str>, pub status: Option<str> }
+@derive(std.Json) struct Outcome { status: Option<str>, method: Option<str>, url: Option<str> }
+
+/// What an unsubscribe needs.
+pub struct Target { pub account: str, pub sender: str, pub name: str, pub link: str, pub post: str, pub auth: str }
+
+// More rows than these scroll by themselves, so that only what is seen is drawn.
+/// A row is a little higher where it names its account.
+pub fn sender_row_high(s: Unsub, d: frame.Desk) -> f32 { if s.scope == "" && d.accounts.len() > 1 { 49.0 } else { 48.0 } }
+pub const SENDERS_HIGH: f32 = 980.0
+pub const PAST_ROW: f32 = 33.0
+pub const PAST_HIGH: f32 = 660.0
+
+pub struct Unsub {
+    /// "" is every account.
+    pub scope: str = ""
+    pub senders: Vec<Subscription> = []
+    pub history: Vec<Attempt> = []
+    /// Accounts still asked, and those that did not answer.
+    pub waiting: Vec<str> = []
+    pub failed: Vec<(str, str)> = []
+    pub pending: Option<Target> = .None
+    pub busy: bool = false
+    /// A mail of another page whose head is being read, and what its row says already.
+    mail: Option<frame.Key> = .None
+    near: Option<Target> = .None
+    /// The first account of the strip in view, where the wheel moved it.
+    pub strip: Option<u64> = .None
+    pub at: f32 = 0.0
+    pub history_at: f32 = 0.0
+    /// The newest round of asking; an older answer is dropped.
+    seq: u64 = 0
+}
+
+fn Unsub.call(mut _s: Unsub, mut d: frame.Desk, tag: str, method: client.Method, params: str) { d.call(.People, "unsub.$tag", method, params) }
+fn Unsub.ask_account(mut s: Unsub, mut d: frame.Desk, account: str) {
+    if !has(s.waiting.view_of(), account) { s.waiting.push(account.clone()) }
+    let failed: Vec<(str, str)> = []
+    for x in s.failed { if x.0 != account { failed.push((x.0.clone(), x.1.clone())) } }
+    s.failed = failed
+    s.call(mut d, "senders.${s.seq}.$account", client.Method.UNSUBSCRIBE_SENDERS, obj([("accountId", j(account))]))
+    s.call(mut d, "history.${s.seq}.$account", client.Method.UNSUBSCRIBE_HISTORY, obj([("accountId", j(account))]))
+}
+pub fn Unsub.load(mut s: Unsub, mut d: frame.Desk) {
+    s.seq += 1
+    s.senders = []
+    s.history = []
+    s.waiting = []
+    s.failed = []
+    for a in d.accounts { s.ask_account(mut d, a.id) }
+}
+/// "Unsubscribe" in the list or over a mail. The row has the link alone; the mail's head also says whether one request is enough.
+pub fn Unsub.of_mail(mut s: Unsub, mut d: frame.Desk, mail: frame.Key) {
+    if s.busy { return }
+    s.near = .None
+    for r in d.rows {
+        if r.key != mail { continue }
+        if r.mail.unsubscribe is .Some(link) {
+            let (name, address) = if r.mail.from is .Some(p) { ((p.name ?? "").clone(), (p.address ?? "").clone()) } else { ("", "") }
+            s.near = .Some(Target { account: mail.account.clone(), sender: address, name, link: link.clone(), post: "", auth: "" })
+        }
+    }
+    s.mail = .Some(mail.clone())
+    s.call(mut d, "mail.${mail.uid}", client.Method.LOAD_EMAIL_CACHE_BY_UIDS, obj([("accountId", j(mail.account)), ("mailbox", j(mail.mailbox)), ("uids", "[${mail.uid}]")]))
+}
+fn Unsub.head_read(mut s: Unsub, mut d: frame.Desk, uid: str, result: Result<str, client.CallError>) {
+    let .Some(mail) = s.mail else { return }
+    if "${mail.uid}" != uid { return }
+    let account = mail.account.clone()
+    let found = std.mem.replace(mut s.near, .None)
+    s.mail = .None
+    if result is .Ok(text) {
+        let list = std.json.Value.parse(text) ?? .Null
+        for i in 0..list.len() {
+            let one = list.at(i) ?? .Null
+            let link = text_of(one, "listUnsubscribe")
+            if "${(one.get("uid") ?? .Null).as_u64() ?? 0}" != uid || link == "" { continue }
+            let from = one.get("from") ?? .Null
+            found = .Some(Target { account: account.clone(), sender: text_of(from, "address"), name: text_of(from, "name"), link, post: text_of(one, "listUnsubscribePost"), auth: text_of(one, "authenticationResults") })
+        }
+    }
+    if found is .Some(t) { s.request(mut d, t.clone()) }
+}
+/// Opens the question.
+pub fn Unsub.request(mut s: Unsub, mut d: frame.Desk, move t: Target) {
+    if s.busy || t.link == "" { return }
+    let who = d.veil(.Name, if t.name != "" { t.name } else { t.sender }).clone()
+    s.pending = .Some(move t)
+    let ask = layers.confirm("people:unsub", d.words.tv("unsubscribe.confirmTitle", [("sender", .Text(who))]), d.words.t("unsubscribe.confirmBody"), d.words.t("unsubscribe.action"), d.words.t("common.cancel"), false)
+    ask.icon = looks.ICON_MAIL_X
+    d.dialog(move ask)
+}
+fn Unsub.confirm(mut s: Unsub, mut d: frame.Desk) {
+    if s.busy { return }
+    let .Some(t) = s.pending else { return }
+    let email = ""
+    for a in d.accounts { if a.id == t.account { email = a.email.clone() } }
+    let params = obj([("accountId", j(t.account)), ("sender", j(t.sender)), ("name", j(t.name)), ("listUnsubscribe", j(t.link))
+        ("listUnsubscribePost", if t.post == "" { "null" } else { j(t.post) }), ("authenticationResults", if t.auth == "" { "null" } else { j(t.auth) }), ("accountEmail", j(email))])
+    s.busy = true
+    s.call(mut d, "done.${s.seq}", client.Method.UNSUBSCRIBE, params)
+}
+pub fn Unsub.on(mut s: Unsub, move m: UMsg, mut d: frame.Desk) {
+    match move m {
+        .Scope { account, focus } => {
+            s.scope = account.clone()
+            s.at = 0.0
+            s.history_at = 0.0
+            s.strip = .None
+            if focus is .Some(id) { d.orders.push(.Focus(id)) }
+        }
+        .Strip(from) => s.strip = .Some(from)
+        .Ask { account, address } => {
+            for x in s.senders {
+                if x.address != address || (x.account ?? "") != account { continue }
+                s.request(mut d, Target { account: account.clone(), sender: x.address.clone(), name: (x.name ?? "").clone(), link: (x.link ?? "").clone(), post: (x.post ?? "").clone(), auth: (x.auth ?? "").clone() })
+                return
+            }
+        }
+        // The folder of the newest of them, and in it the search for the sender.
+        .Search { account, address } => {
+            let mailbox = "INBOX"
+            for x in s.senders { if x.address == address && (x.account ?? "") == account { mailbox = (x.mailbox ?? "INBOX").clone() } }
+            d.say(.CloseSettings)
+            d.say(.Go { place: .Folder { account, mailbox } })
+            d.say(.SearchFor { text: "from:$address" })
+        }
+        .ScrollSenders(dy) => s.at = scrolled(s.at, dy, s.shown_senders().len(), sender_row_high(s, d), SENDERS_HIGH)
+        .ScrollHistory(dy) => s.history_at = scrolled(s.history_at, dy, s.shown_history().len(), PAST_ROW, PAST_HIGH)
+    }
+}
+/// The places of the senders of the scope, and of what was unsubscribed in it.
+pub fn Unsub.shown_senders(s: Unsub) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.senders.len() { if s.scope == "" || (s.senders[i].account ?? "") == s.scope { out.push(i) } }
+    out
+}
+pub fn Unsub.shown_history(s: Unsub) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.history.len() { if s.scope == "" || (s.history[i].account ?? "") == s.scope { out.push(i) } }
+    out
+}
+/// The newest first; those of one moment stay as they came.
+fn newest<T: std.Clone>(of: [T], at: |T| -> i64) -> Vec<T> {
+    let order: Vec<(i64, u64)> = []
+    for i in 0..of.len() { order.push((0 - at(of[i]), i)) }
+    order.sort()
+    let out: Vec<T> = []
+    for (_, i) in order { out.push(of[i].clone()) }
+    out
+}
+pub fn Unsub.chose(mut s: Unsub, mut d: frame.Desk, what: str, id: str) {
+    if what != "unsub" { return }
+    if id == "confirm" { s.confirm(mut d) } else { s.pending = .None }
+}
+pub fn Unsub.closed(mut s: Unsub, what: str) { if what == "unsub" && !s.busy { s.pending = .None } }
+
+fn toast(mut d: frame.Desk, move kind: layers.Kind, text: str) { d.toast(layers.Toast { key: "people:unsub-result", kind, text: text.clone(), life_ms: layers.TOAST_MS }) }
+
+pub fn Unsub.answer(mut s: Unsub, mut d: frame.Desk, what: str, move result: Result<str, client.CallError>) {
+    let (kind, rest) = split_tag(what)
+    if kind == "mail" { s.head_read(mut d, rest, result); return }
+    if kind == "done" {
+        s.busy = false
+        let .Some(t) = s.pending else { return }
+        let (account, address) = (t.account.clone(), t.sender.clone())
+        let who = d.veil(.Email, if t.name != "" { t.name } else { t.sender })
+        s.pending = .None
+        match read<Outcome>(d, result) {
+            .Ok(o) => {
+                let url = (o.url ?? "").clone()
+                let method = (o.method ?? "").clone()
+                if method == "mailto" { d.say(.Write { kind: .New, mail: .None, to: url.clone(), text: "" }) }
+                else if method == "browser" { d.orders.push(.Link { url: url.clone() }) }
+                let done = (o.status ?? "") == "ok"
+                let key = if done { "unsubscribe.done" } else if method == "mailto" { "unsubscribe.openedMailto" } else { "unsubscribe.openedBrowser" }
+                toast(mut d, if done { .Success } else { .Info }, d.words.tv(key, [("sender", .Text(who))]))
+                if done { s.drop(account, lower(address)) }
+            }
+            // It may have gone out: said as not known, and never sent again by itself.
+            .Err(_) => toast(mut d, .Error, d.words.tv("unsubscribe.failed", [("sender", .Text(who))]))
+        }
+        s.ask_account(mut d, account)
+        return
+    }
+    let (seq, account) = split_tag(rest)
+    if seq != "${s.seq}" { return }
+    if kind == "senders" {
+        match read<Vec<Subscription>>(d, result) {
+            .Ok(of) => {
+                s.remove_senders(account)
+                for x in of { let y = x.clone(); y.account = .Some(account.clone()); s.senders.push(move y) }
+                s.senders = newest(s.senders.view_of(), { x => seconds_in(x.last) ?? 0 })
+            }
+            .Err(e) => { s.remove_senders(account); s.failed.push((account.clone(), e)) }
+        }
+        let waiting: Vec<str> = []
+        for a in s.waiting { if a != account { waiting.push(a.clone()) } }
+        s.waiting = waiting
+    } else if result is .Ok(_) {
+        match read<Vec<Attempt>>(d, result) {
+            .Ok(of) => {
+                let keep: Vec<Attempt> = []
+                for x in s.history { if (x.account ?? "") != account { keep.push(x.clone()) } }
+                for x in of { let y = x.clone(); y.account = .Some(account.clone()); keep.push(move y) }
+                s.history = newest(keep.view_of(), { x => seconds_in(x.at) ?? 0 })
+            }
+            .Err(_) => {}
+        }
+    }
+}
+fn Unsub.remove_senders(mut s: Unsub, account: str) {
+    let keep: Vec<Subscription> = []
+    for x in s.senders { if (x.account ?? "") != account { keep.push(x.clone()) } }
+    s.senders = keep
+}
+fn Unsub.drop(mut s: Unsub, account: str, address: str) {
+    let keep: Vec<Subscription> = []
+    for x in s.senders { if (x.account ?? "") != account || lower(x.address) != address { keep.push(x.clone()) } }
+    s.senders = keep
+}
+
+/// What a date of the daemon says, as seconds: it sends words or milliseconds.
+pub fn seconds_in(of: Option<std.json.Value>) -> Option<i64> {
+    let .Some(v) = of else { return .None }
+    if v.as_str() is .Some(text) { return seconds_of(text) }
+    if v.as_u64() is .Some(n) { return .Some((if n > 100000000000 { n / 1000 } else { n }).to_i64()) }
+    .None
+}
+fn account_email(d: frame.Desk, id: str) -> str {
+    for a in d.accounts { if a.id == id { return d.veil(.Email, a.email).clone() } }
+    d.veil(.Email, id)
+}
+
+/// The address of the first sender shown, or "".
+pub fn Unsub.first(s: Unsub) -> str { let of = s.shown_senders(); if of.len() > 0 { s.senders[of[0]].address.clone() } else { "" } }

@@ -1,0 +1,173 @@
+/// Names of folders, and the clock of this computer at other moments.
+namespace storage
+
+const B64: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+,"
+priv fn push_rune(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 { out.push_byte(c.to_u8()) }
+    else if c < 0x800 { out.push_byte((0xC0 + c / 64).to_u8()); out.push_byte((0x80 + c % 64).to_u8()) }
+    else if c < 0x10000 {
+        out.push_byte((0xE0 + c / 4096).to_u8()); out.push_byte((0x80 + c / 64 % 64).to_u8()); out.push_byte((0x80 + c % 64).to_u8())
+    } else {
+        out.push_byte((0xF0 + c / 262144).to_u8()); out.push_byte((0x80 + c / 4096 % 64).to_u8())
+        out.push_byte((0x80 + c / 64 % 64).to_u8()); out.push_byte((0x80 + c % 64).to_u8())
+    }
+}
+
+priv fn b64_of(c: u8) -> Option<u32> {
+    for i in 0..B64.len() { if B64.byte(i) == c { return .Some(i.to_u32()) } }
+    .None
+}
+
+/// One shift run of modified UTF-7 (between `&` and `-`); `.None` when it is not one.
+priv fn decode_run(run: str, mut out: std.bytes.Bytes) -> bool {
+    if run.is_empty() { out.push_byte('&'); return true }
+    if run.len() % 4 == 1 { return false }
+    let units: Vec<u32> = []
+    let held: u32 = 0
+    let bits: u32 = 0
+    let bytes: Vec<u32> = []
+    for i in 0..run.len() {
+        let .Some(v) = b64_of(run.byte(i)) else { return false }
+        held = (held % 4096) * 64 + v
+        bits += 6
+        if bits >= 8 {
+            bits -= 8
+            bytes.push(held / (1u32 << bits) % 256)
+        }
+    }
+    if bytes.is_empty() || bytes.len() % 2 != 0 { return false }
+    for i in 0..bytes.len() / 2 { units.push(bytes[i * 2] * 256 + bytes[i * 2 + 1]) }
+    let i: u64 = 0
+    while i < units.len() {
+        let u = units[i]
+        if u >= 0xD800 && u < 0xDC00 && i + 1 < units.len() && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000 {
+            push_rune(mut out, 0x10000 + (u - 0xD800) * 1024 + (units[i + 1] - 0xDC00))
+            i += 2
+        } else {
+            if u >= 0xD800 && u < 0xE000 { return false }
+            push_rune(mut out, u)
+            i += 1
+        }
+    }
+    true
+}
+
+/// IMAP's modified UTF-7 back to text; anything that is not a valid run stays as it is.
+pub fn decode_utf7(value: str) -> str {
+    if !value.contains("&") { return value.clone() }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < value.len() {
+        if value.byte(i) == '&' {
+            let end = i + 1
+            while end < value.len() && value.byte(end) != '-' && value.byte(end) != '&' { end += 1 }
+            if end < value.len() && value.byte(end) == '-' {
+                let mark = std.bytes.Bytes.new()
+                if value.is_char_boundary(i + 1) && decode_run(value[i + 1..end].clone(), mut mark) {
+                    out.push_bytes(mark.view_of())
+                    i = end + 1
+                    continue
+                }
+            }
+        }
+        out.push_byte(value.byte(i))
+        i += 1
+    }
+    try { out.to_str()? } catch { _ => { value.clone() } }
+}
+/// What a folder's row says: decoded, without the `INBOX.` some servers put on every folder.
+pub fn mailbox_label(name: str) -> str { if name.len() > 6 && name[..6].lower() == "inbox." { decode_utf7(tail(name, 6)) } else { decode_utf7(name) } }
+
+/// The changes of this computer's clock, from its own zone file: from `at` (seconds) on it is `offset` seconds east of UTC.
+pub struct Zone { first: i64 = 0, at: Vec<i64> = [], offset: Vec<i64> = [] }
+/// Reads a zone file (RFC 8536). Today's systems list the changes up to 2037 in it.
+pub fn read_zone(file: [u8]) -> Option<Zone> {
+    let n = file.len()
+    if n < 44 || file[0] != 84 || file[1] != 90 || file[2] != 105 || file[3] != 102 { return .None }
+    let start: u64 = 0
+    let wide: u64 = 4
+    if file[4] >= 50 {
+        // Version 2 and up: the same again with longer numbers, after the first part.
+        let c = zone_counts(file, 0)
+        start = 44 + c[3] * 5 + c[4] * 6 + c[5] + c[2] * 8 + c[1] + c[0]
+        wide = 8
+        if start + 44 > n { return .None }
+    }
+    let c = zone_counts(file, start)
+    let (times, types) = (c[3], c[4])
+    let body = start + 44
+    let kinds = body + times * wide + times
+    if types == 0 || kinds + types * 6 > n { return .None }
+    let z = Zone { first: big(file, kinds, 4) }
+    for i in 0..times {
+        let kind = file[body + times * wide + i].to_u64()
+        if kind >= types { return .None }
+        z.at.push(big(file, body + i * wide, wide)); z.offset.push(big(file, kinds + kind * 6, 4))
+    }
+    .Some(z)
+}
+fn zone_counts(file: [u8], at: u64) -> Vec<u64> { let out: Vec<u64> = []; for i in 0..6u64 { out.push(big(file, at + 20 + 4 * i, 4).abs().to_u64()) }; out }
+fn big(file: [u8], at: u64, bytes: u64) -> i64 {
+    let x: i64 = if file[at] >= 128 { -1 } else { 0 }
+    for i in 0..bytes { x = x * 256 + file[at + i].to_i64() }
+    x
+}
+pub fn Zone.offset_at(z: Zone, secs: i64) -> i64 {
+    let found = z.first
+    for i in 0..z.at.len() { if z.at[i] > secs { break }; found = z.offset[i] }
+    found
+}
+/// Seconds east of UTC at a moment; until the zone is read, what it is now.
+fn State.offset_at(s: State, d: frame.Desk, secs: i64) -> i64 { if s.zone is .Some(z) { z.offset_at(secs) } else { d.now.offset } }
+fn State.when(s: State, d: frame.Desk, secs: i64) -> words.When { words.When { at: secs, offset: s.offset_at(d, secs) } }
+/// The moment a year begins here.
+fn State.year_start(s: State, d: frame.Desk, year: i64) -> i64 {
+    let guess = seconds_of("$year-01-01") ?? 0
+    guess - s.offset_at(d, guess - s.offset_at(d, guess))
+}
+/// The year it is here.
+fn State.this_year(s: State, d: frame.Desk) -> i64 {
+    let year = 1970 + d.now.at / 31556952
+    if d.now.at >= s.year_start(d, year + 1) { year + 1 } else if d.now.at < s.year_start(d, year) { year - 1 } else { year }
+}
+/// The day it is here, as `2027-01-04`.
+fn iso_day(secs: i64) -> str {
+    let days = secs.div_floor(86400) + 719468
+    let era = days.div_floor(146097)
+    let doe = days - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    "${yoe + era * 400 + if m <= 2 { 1 } else { 0 }}-${two(m)}-${two(doy - (153 * mp + 2) / 5 + 1)}"
+}
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+/// What a list without a tree calls each of its folders: two of one name say whose they are, going up their paths.
+fn folder_labels(rows: [std.json.Value]) -> Vec<str> {
+    let trails: Vec<Vec<str>> = []
+    let deep: Vec<u64> = []
+    for r in rows {
+        let path = text_of(r, "path")
+        let leaf = if text_of(r, "name") == "" { path.clone() } else { text_of(r, "name") }
+        let mark = text_of(r, "delimiter")
+        if mark == "" && path != leaf && path.ends_with(leaf) && path.len() > leaf.len() { mark = path[path.len() - leaf.len() - 1..path.len() - leaf.len()].clone() }
+        let trail: Vec<str> = []
+        if mark == "" { trail.push(mailbox_label(leaf)) } else { for part in path.split(mark) { trail.push(mailbox_label(part.clone())) } }
+        trails.push(trail); deep.push(1)
+    }
+    for _ in 0..12u64 {
+        let names: Vec<str> = []
+        for i in 0..trails.len() { names.push(ends(trails[i], deep[i])) }
+        let again = false
+        for i in 0..names.len() {
+            let twins = 0u64
+            for n in names { if n == names[i] { twins += 1 } }
+            if twins > 1 && deep[i] < trails[i].len() { deep[i] += 1; again = true }
+        }
+        if !again { return names }
+    }
+    let names: Vec<str> = []
+    for i in 0..trails.len() { names.push(ends(trails[i], deep[i])) }
+    names
+}
+fn ends(trail: [str], n: u64) -> str { let of: Vec<str> = []; for i in trail.len() - n..trail.len() { of.push(trail[i].clone()) }; std.text.join(of, " \u{203a} ") }

@@ -1,0 +1,16 @@
+/// The Mac parts Blood's UI lacks. Knows nothing about the program that uses it.
+Package {
+    name: "macparts"
+    version: "0.1.0"
+    caps: []
+    deps: []
+    ffi: Ffi {
+        symbols: ["macparts_*"]
+        macos: Link {
+            c_sources: ["queue.m", "lights.m", "edges.m", "looks.m", "drop.m", "drag.m", "password.m", "picture.m", "system.m", "app.m"]
+            c_flags: ["-fobjc-arc", "-Wall"]
+            frameworks: ["AppKit", "UniformTypeIdentifiers", "ImageIO", "ServiceManagement"]
+        }
+        linux: Link { c_sources: ["other.c"] }
+    }
+}

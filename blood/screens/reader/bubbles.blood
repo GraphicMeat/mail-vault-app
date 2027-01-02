@@ -1,0 +1,241 @@
+/// A talk: what each of them wrote, in bubbles, the newest at the bottom.
+namespace reader
+
+const PAGE_MOST: f32 = 400.0
+const PAGE_W: f32 = 300.0
+
+fn State.talk_step(s: State, mut v: ui.View<Msg>, d: frame.Desk, room: f32) {
+    let c = d.c
+    let w = d.words
+    let Option.Some(at) = s.chat.party() else { return }
+    let Option.Some(t) = s.talk(d) else { return }
+    let p = s.chat.people[at]
+    let topic = s.chat.topics[t]
+    header(mut v, c) { mut v => v.row("in", ui.Box { w: .Fill, h: looks.pt(if d.mac { 58.0 } else { 59.25 }), pad: insets(16.0, 0.0, 16.0, 0.0), gap: 10.0, align: .Center }) { mut v =>
+        let id = v.scope_id().child("back")
+        tap(mut v, "back", ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), justify: .Center }, Face { hover: .Some(c.line) }, w.t("workspace.backTopics"), .Chat(.Back)) { mut v => icon_of(mut v, "icon", looks.ICON_CHEVRON_LEFT, 18.0, c.muted, c.muted) }
+        hint(mut v, d, id, w.t("workspace.backTopics"))
+        v.col("what", ui.Box { w: .Fill }) { mut v =>
+            controls.text_line(mut v, "subject", about(s, d, topic.subject), c.ink, 14.0, lined(d, 17.5), looks.SEMIBOLD, .Fill)
+            v.describe_heading()
+            v.row("who", ui.Box { w: .Fill }) { mut v =>
+                controls.text_line(mut v, "name", party_name(d, p), c.muted, 11.0, lined(d, 13.75), looks.REGULAR)
+                controls.text_line(mut v, "dot", " · ", c.muted, 11.0, lined(d, 13.75), looks.REGULAR)
+                controls.text_line(mut v, "count", w.tv("common.messageCount", [("count", .Count(topic.rows.len().to_i64()))]), c.muted, 11.0, lined(d, 13.75), looks.REGULAR)
+            }
+        }
+    } }
+    v.scroll("talk", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("in", ui.Box { w: .Fill, pad: insets(16.0, 16.0, 16.0, 16.0) }) { mut v =>
+        let day: Option<i64> = .None
+        for key in s.chat.said {
+            let Option.Some(i) = s.find(key) else { continue }
+            let m = s.mails[i]
+            let t = at_of(m.letter.date) ?? 0
+            let today = (t + d.now.offset) / 86400
+            if day != .Some(today) { day_mark(mut v, d, t) }
+            day = .Some(today)
+            s.said(mut v, d, i, p, room - 32.0)
+        }
+    } }
+    let ground = v.style(ui.Style { bg: looks.paint(c.surface), pad: insets(16.0, 12.0, 16.0, 12.0) })
+    hair(mut v, "foot line", c.line)
+    v.col("foot", ui.Box { w: .Fill, style: ground }) { mut v => if !s.chat.said.is_empty() {
+        let last = s.chat.said[s.chat.said.len() - 1].clone()
+        tap(mut v, "reply", ui.Box { w: .Fill, h: looks.pt(44.0), gap: 8.0, justify: .Center }, Face { bg: .Some(c.fill), hover: .Some(c.fill_hover) }, w.t("chat.bubble.reply"), .Chat(.Reply { key: last })) { mut v =>
+            icon_of(mut v, "icon", looks.ICON_REPLY, 18.0, 0xffffff, 0xffffff)
+            line_of(mut v, "text", w.t("chat.bubble.reply"), 0xffffff, 0xffffff, 16.0, 24.0, looks.MEDIUM)
+        }
+    } }
+}
+/// "Today" for what is less than 24 hours old, as today's `formatDateSeparator` counts.
+fn day_mark(mut v: ui.View<Msg>, d: frame.Desk, at: i64) {
+    let w = d.words
+    let days = if d.now.at < at { -1 } else { (d.now.at - at) / 86400 }
+    let text = if days == 0 { w.t("bulk.ops.today") } else if days == 1 { w.t("bulk.ops.yesterday") } else { w.date_long(words.When { at, offset: d.now.offset }, prefs(d)) }
+    v.row("day$at", ui.Box { w: .Fill, h: looks.pt(58.0), align: .Center, justify: .Center }) { mut v =>
+        let style = v.style(ui.Style { bg: looks.paint(d.c.bg), border_w: 1.0, border: looks.paint(d.c.line), radius: 13.0, pad: insets(13.0, 0.0, 13.0, 0.0) })
+        v.row("pill", ui.Box { w: .Hug, h: looks.pt(26.0), align: .Center, style }) { mut v => controls.text_line(mut v, "text", text, d.c.muted, 12.0, 16.0, looks.REGULAR) }
+    }
+}
+fn small_tap(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, text: str, name: str, rgb: u32, move msg: Msg) {
+    let id = v.scope_id().child(key)
+    tap(mut v, key, ui.Box { w: .Hug, h: looks.pt(18.0), gap: 4.0 }, Face { corner: looks.CORNER_SMALL }, name, move msg) { mut v =>
+        icon_of(mut v, "icon", icon, 10.0, rgb, d.c.accent)
+        if text != "" { line_of(mut v, "text", text, rgb, d.c.accent, 10.0, 15.0, looks.REGULAR) }
+    }
+    if text == "" { hint(mut v, d, id, name) }
+}
+fn State.said(s: State, mut v: ui.View<Msg>, d: frame.Desk, i: u64, p: Party, room: f32) {
+    let c = d.c
+    let w = d.words
+    let m = s.mails[i]
+    let serial = m.serial
+    let own = is_own(m.letter.from.address, own_addresses(d))
+    let b = bubble(d, own)
+    v.col("said$serial", ui.Box { w: .Fill, pad: insets(0.0, 0.0, 0.0, 12.0) }) { mut v => v.stack("row", ui.Box { w: .Fill }) { mut v =>
+        let near = v.hover_within(v.scope_id())
+        v.row("line", ui.Box { w: .Fill, gap: 8.0, justify: if own { .End } else { .Start } }) { mut v =>
+            if !own { v.col("side", ui.Box { w: looks.pt(32.0), pad: insets(0.0, 4.0, 0.0, 0.0) }) { mut v => face(mut v, "face", p, 32.0, 14.0, looks.MEDIUM) } }
+            v.col("part", ui.Box { w: .Hug, max_w: (room - 40.0) * 0.8, align: if own { .End } else { .Start } }) { mut v =>
+                let round: ui.CornerRadii = if own { ui.CornerRadii { tl: 16.0, tr: 16.0, br: 6.0, bl: 16.0 } } else { ui.CornerRadii { tl: 16.0, tr: 16.0, br: 16.0, bl: 6.0 } }
+                let style = v.style(ui.Style { bg: looks.paint(b.bg), border_w: if b.edge is .None { 0.0 } else { 1.0 }, border: if b.edge is .Some(rgb) { looks.paint(rgb) } else { .None }, radii: .Some(round), clip_children: true, pad: if b.edge is .None { insets(0.0, 0.0, 0.0, 0.0) } else { insets(1.0, 1.0, 1.0, 1.0) } })
+                v.col("bubble", ui.Box { w: .Hug, style }) { mut v =>
+                    v.describe_label(w.t("chat.bubble.emailContent"))
+                    v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind { .Down { button: .Left, clicks } => if clicks == 2 { .Send(.Chat(.Open { serial })) } else { .Pass }, _ => .Pass } }
+                    s.words_said(mut v, d, m, b, own, (room - 40.0) * 0.8 - 2.0)
+                    s.files_said(mut v, d, m, own, b)
+                }
+                v.row("meta", ui.Box { w: .Hug, h: looks.pt(if m.tags.is_empty() { 19.0 } else { 22.0 }), pad: insets(4.0, 4.0, 4.0, 0.0), gap: 8.0, align: .Center }) { mut v =>
+                    if when(d, m.letter.date) is .Some(t) { controls.text_line(mut v, "time", w.time(t, prefs(d)), c.muted, 10.0, 15.0, looks.REGULAR) }
+                    let tags: Vec<Tag> = []
+                    for id in m.tags { for t in s.tags { if t.id == id { tags.push(t.clone()) } } }
+                    if !tags.is_empty() { v.row("tags", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v => s.chip_row(mut v, d, serial, tags) } }
+                    if m.letter.html.trim() != "" || stripped(m) { let text = w.t(if s.chat.whole == serial { "chat.bubble.showCleaned" } else { "chat.bubble.viewOriginal" }); small_tap(mut v, d, "whole", looks.ICON_EYE, text, text, c.accent, .Chat(.Whole { serial })) }
+                    small_tap(mut v, d, "open", looks.ICON_EXTERNAL_LINK, "", w.t("chat.bubble.openNewWindow"), c.muted, .Chat(.Open { serial }))
+                    small_tap(mut v, d, "reply", looks.ICON_REPLY, "", w.t("chat.bubble.reply"), c.muted, .Chat(.Reply { key: m.key.clone() }))
+                }
+            }
+            if own { v.rect("side", ui.Box { w: looks.pt(32.0), h: looks.pt(1.0) }) }
+        }
+        if near {
+            let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: looks.CORNER, shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: 0.18 })
+            v.row("acts", ui.Box { w: .Fill, h: looks.pt(BAR_UP), justify: if own { .End } else { .Start }, pad: insets(if own { 0.0 } else { 40.0 }, 0.0, 0.0, 0.0) }) { mut v =>
+                v.col("in", ui.Box { w: .Hug, max_w: room - 40.0, style, pad: insets(1.0, 1.0, 1.0, 1.0) }) { mut v => s.bar(mut v, d, i, room - 42.0) }
+            }
+        }
+    } }
+}
+/// Less than four fifths of the text is new.
+fn stripped(m: Mail) -> bool { m.letter.html.trim() == "" && split_signature(split_quoted(m.letter.text).0).0.trim().len() * 5 < m.letter.text.len() * 4 }
+
+/// The ink of what is less in a bubble.
+fn soft_ink(d: frame.Desk, b: Bubble, own: bool) -> u32 { if own { looks.mix(b.bg, 0xffffff, 70) } else { d.c.muted } }
+/// The text in a bubble.
+fn State.words_said(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, b: Bubble, own: bool, most: f32) {
+    let c = d.c
+    let w = d.words
+    let serial = m.serial
+    let soft = soft_ink(d, b, own)
+    let whole = s.chat.whole == serial
+    if !m.letter.locked() && m.letter.pgp != "" || !m.letter.locked() && m.letter.encrypted != "" || (m.letter.smime.get("signature") ?? .Null).is_object() {
+        let ground = v.style(ui.Style { bg: looks.paint(c.surface), pad: insets(12.0, 8.0, 12.0, 2.0) })
+        v.col("badge", ui.Box { w: .Hug, max_w: most, style: ground }) { mut v => s.protection(mut v, d, m) }
+    }
+    if m.letter.locked() { v.col("locked", ui.Box { w: looks.pt(std.num.min(most, 380.0)) }) { mut v => notice(mut v, c, looks.ICON_LOCK, c.muted, w.t("pgp.lockedTitle"), w.t(if m.letter.pgp == "locked" { "pgp.lockedHint" } else { "smime.lockedHint" }), .None) }; return }
+    match m.phase {
+        .Reading => {
+            if m.preview == "" { v.row("wait", ui.Box { w: .Hug, gap: 8.0, pad: insets(16.0, 12.0, 16.0, 12.0), align: .Center }) { mut v => controls.spinner(mut v, "spin", w.t("chat.bubble.loading"), 14.0, soft, d.calm); controls.text_line(mut v, "text", w.t("chat.bubble.loading"), soft, 14.0, 20.0, looks.REGULAR) }; return }
+            v.col("start", ui.Box { w: .Hug, max_w: most, gap: 4.0, pad: insets(16.0, 12.0, 16.0, 12.0) }) { mut v =>
+                controls.text_line(mut v, "note", w.t("viewer.showingPreviewWhileDownloading"), soft, 12.0, 16.0, looks.REGULAR)
+                v.describe_live_polite()
+                said_text(mut v, "text", free(s, d, m.preview), b.ink, 14.0, 20.0, most - 32.0)
+            }
+            return
+        }
+        .Failed | .Gone => {
+            v.col("lost", ui.Box { w: .Hug, max_w: most, gap: 8.0, pad: insets(16.0, 12.0, 16.0, 12.0) }) { mut v =>
+                let text = if m.preview != "" { m.preview.clone() } else if m.letter.subject != "" { m.letter.subject.clone() } else { w.t("email.noContent") }
+                said_text(mut v, "text", free(s, d, text), soft, 14.0, 20.0, most - 32.0)
+                if m.phase is .Failed { controls.text_line(mut v, "why", w.t(m.why), soft, 12.0, 16.0, looks.REGULAR); if m.why != ABSENT { controls.button(mut v, c, "again", w.t("viewer.tryAgain"), controls.Button { kind: .Secondary, size: .Xs, icon: looks.ICON_REFRESH_CW }, .Again { serial }) } }
+                let ground = if own { looks.mix(b.bg, 0xffffff, 20) } else { looks.mix(b.bg, c.ring, 10) }
+                let ink = if own { 0xffffffu32 } else { c.accent }
+                tap(mut v, "open", ui.Box { w: .Hug, h: looks.pt(28.0), gap: 6.0 }, Face { bg: .Some(ground), hover: .Some(if own { looks.mix(b.bg, 0xffffff, 30) } else { looks.mix(b.bg, c.ring, 20) }), pad: insets(12.0, 0.0, 12.0, 0.0) }, w.t("chat.bubble.openNewWindow"), .Chat(.Open { serial })) { mut v => icon_of(mut v, "icon", looks.ICON_EXTERNAL_LINK, 12.0, ink, ink); line_of(mut v, "text", w.t("chat.bubble.openNewWindow"), ink, ink, 12.0, 16.0, looks.MEDIUM) }
+            }
+            return
+        }
+        .Ready => {}
+    }
+    if whole { v.col("note", ui.Box { w: .Hug, max_w: most, pad: insets(16.0, 10.0, 16.0, 8.0) }) { mut v => controls.text_line(mut v, "text", w.t("chat.bubble.originalMessage"), soft, 12.0, 16.0, looks.MEDIUM) } }
+    if m.has_page() {
+        if m.holding(d) { v.col("held", ui.Box { w: looks.pt(std.num.min(most, 420.0)), pad: insets(8.0, 8.0, 8.0, 0.0) }) { mut v => held_bar(mut v, d, m) } }
+        let file_w = files_w(mut v, d, m)
+        v.col("page box", ui.Box { w: looks.pt(std.num.clamp(file_w, std.num.min(PAGE_W, most), most)) }) { mut v => s.sheet_said(mut v, d, m) }
+        return
+    }
+    // Its page stands: as wide as its words in there, and the view goes on past the bubble's edge, so that it can say so.
+    if m.worded() && m.page.slot != 0 && m.page.masked && m.page.high > 0.0 && m.page.wide > 0.0 && !s.looked(serial) {
+        let clip = v.style(ui.Style { clip_children: true })
+        v.col("said", ui.Box { w: looks.pt(std.num.min(m.page.wide, most)), h: looks.pt(m.page.high), style: clip }) { mut v => v.surface("page", m.page.slot, looks.pt(most), .Fill); v.describe_label(w.t("chat.bubble.emailContent")) }
+        return
+    }
+    let text = if m.letter.text == "" { w.t("email.noContent") } else { m.letter.text.clone() }
+    v.col("words", ui.Box { w: .Hug, max_w: most, pad: insets(16.0, if whole { 0.0 } else { 10.0 }, 16.0, 10.0) }) { mut v =>
+        if whole { said_text(mut v, "text", free(s, d, text), b.ink, 14.0, 20.0, most - 32.0); return }
+        let (fresh, quoted) = split_quoted(text)
+        let (body, sign) = split_signature(fresh)
+        said_text(mut v, "text", free(s, d, body), b.ink, 14.0, 20.0, most - 32.0)
+        let how = d.text("signatureDisplay", "smart")
+        if sign.trim() != "" && how != "always-hide" {
+            let open = how == "always-show" || s.chat.signs.contains(serial)
+            if how != "always-show" { fold_tap(mut v, "sign", if open { "▾ ${w.t("util.iframeQuoteFolding.hideSignature")}" } else { "▸ ${w.t("util.iframeQuoteFolding.showSignature")}" }, soft, if own { 0xffffff } else { c.accent }, 8.0, .Chat(.Signature { serial })) }
+            if open { gap_h(mut v, "sign gap", 4.0); said_text(mut v, "sign text", free(s, d, sign), looks.mix(b.bg, soft, 60), 12.0, 16.0, most - 32.0) }
+        }
+        if quoted.trim() != "" {
+            let open = s.chat.quotes.contains(serial)
+            let name = w.t(if open { "util.iframeQuoteFolding.hideQuotedText" } else { "util.iframeQuoteFolding.showQuotedText" })
+            gap_h(mut v, "quote gap", 4.0)
+            tap(mut v, "quote", ui.Box { w: .Hug, h: looks.pt(22.0) }, Face { bg: .Some(if own { looks.mix(b.bg, 0xffffff, 10) } else { c.surface }), hover: .Some(if own { looks.mix(b.bg, 0xffffff, 10) } else { c.surface }), edge: .Some(if own { looks.mix(b.bg, 0xffffff, 20) } else { c.line }), corner: looks.CORNER_SMALL, pad: insets(9.0, 0.0, 9.0, 0.0) }, name, .Chat(.Quote { serial })) { mut v => line_of(mut v, "text", if open { "▾ $name" } else { "⋯" }, soft, if own { 0xffffff } else { c.accent }, 12.0, 16.0, looks.REGULAR) }
+            if open {
+                gap_h(mut v, "quoted gap", 4.0)
+                let edge = v.style(ui.Style { bg: looks.paint(if own { b.quote_edge } else { c.line }) })
+                v.row("quoted", ui.Box { w: .Hug, gap: 8.0 }) { mut v => v.rect("edge", ui.Box { w: looks.pt(2.0), h: .Fill, style: edge }); said_text(mut v, "text", free(s, d, quoted), soft, 14.0, 20.0, most - 42.0) }
+            }
+        }
+    }
+}
+fn fold_tap(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, hover: u32, over: f32, move msg: Msg) {
+    gap_h(mut v, "$key gap", over)
+    tap(mut v, key, ui.Box { w: .Hug, h: looks.pt(16.0) }, Face { corner: looks.CORNER_SMALL }, text, move msg) { mut v => line_of(mut v, "text", text, rgb, hover, 12.0, 16.0, looks.REGULAR) }
+}
+/// Text as wide as its longest line, or as `most`.
+fn said_text(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, line: f32, most: f32) {
+    let long: f32 = 0.0
+    for one in text.split("\n") { long = std.num.max(long, if one.len() > 400 { most } else { wide(mut v, one, size, looks.REGULAR) }) }
+    v.col(key, ui.Box { w: looks.pt(std.num.min(long.ceil() + 1.0, most)) }) { mut v => controls.text_block(mut v, "text", text, rgb, size, line, looks.REGULAR) }
+}
+/// Its page, no taller than 400; what is taller moves inside.
+fn State.sheet_said(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail) {
+    let shown = m.page.slot != 0 && m.page.masked && m.page.high > 0.0 && !s.looked(m.serial)
+    v.col("sheet", ui.Box { w: .Fill, h: looks.pt(std.num.clamp(if m.page.high > 0.0 { m.page.high } else { m.tall }, 50.0, PAGE_MOST)) }) { mut v =>
+        if shown { v.surface("page", m.page.slot, .Fill, .Fill); v.describe_label(d.words.t("chat.bubble.emailContent")) }
+        else if s.chat.at is .Talk { v.row("turning", ui.Box { w: .Fill, h: .Fill, justify: .Center, align: .Center }) { mut v => controls.spinner(mut v, "spin", d.words.t("chat.bubble.loading"), 14.0, d.c.accent, d.calm) } }
+    }
+}
+/// What the widest file row needs.
+fn files_w(mut v: ui.View<Msg>, d: frame.Desk, m: Mail) -> f32 {
+    let most: f32 = 0.0
+    for f in real_files(m.letter) { most = std.num.max(most, wide(mut v, filed(d, f.name), 12.0, looks.MEDIUM) + 162.73) }
+    most
+}
+fn State.files_said(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, own: bool, b: Bubble) {
+    if !(m.phase is .Ready) || m.letter.locked() { return }
+    let all = real_files(m.letter)
+    if all.is_empty() { return }
+    let c = d.c
+    let w = d.words
+    let wide_of = std.num.max(files_w(mut v, d, m), PAGE_W)
+    v.col("files", ui.Box { w: if m.has_page() { .Fill } else { looks.pt(wide_of) } }) { mut v =>
+        hair(mut v, "line", if own { looks.mix(b.bg, 0xffffff, 20) } else { c.line })
+        v.col("in", ui.Box { w: .Fill, pad: insets(12.0, 8.0, 12.0, 8.0), gap: 6.0 }) { mut v =>
+            if all.len() > 1 { v.row("all", ui.Box { w: .Fill, justify: .End }) { mut v => s.all_button(mut v, d, m) } }
+            for f in all {
+                let serial = m.serial
+                let at = f.at
+                let name = if f.name == "" { w.t("email.attachments.unnamed") } else { filed(d, f.name) }
+                let (stand, busy) = match s.file_at(serial, at) { .Some(k) => match s.files[k].stand { .Busy => ("", true), .Failed { why } => (w.t(why), false), .Saved => (w.t("email.attachments.downloaded"), false) }, _ => ("", false) }
+                let look = !(f.looks() is .Other)
+                tap(mut v, "file$at", ui.Box { w: .Fill, h: looks.pt(46.0), gap: 8.0 }, Face { bg: .Some(c.bg), hover: .Some(c.hover), edge: .Some(c.line), pad: insets(11.0, 0.0, 11.0, 0.0) }, name, .File { serial, at, what: if look { .Look } else { .Download } }) { mut v =>
+                    small_tile(mut v, d, serial, f, 28.0, 14.0, looks.mix(c.bg, c.ring, 10))
+                    v.col("lines", ui.Box { w: .Fill }) { mut v => controls.text_line(mut v, "name", name, c.ink, 12.0, 16.0, looks.MEDIUM, .Fill); controls.text_line(mut v, "line", if stand != "" { stand } else { file_size(w, f.size) }, c.muted, 12.0, 16.0, looks.REGULAR, .Fill) }
+                    v.row("tools", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+                        if look { icon_tap(mut v, "look", looks.ICON_EYE, 12.0, 8.0, c.muted, c.ink, w.t("email.attachments.preview"), .File { serial, at, what: .Look }) { mut v, id => hint(mut v, d, id, w.t("email.attachments.preview")) } }
+                        if busy { controls.spinner(mut v, "busy", w.t("email.attachments.download"), 12.0, c.accent, d.calm) }
+                        else { icon_tap(mut v, "get", looks.ICON_DOWNLOAD, 12.0, 8.0, c.muted, c.ink, w.t("email.attachments.download"), .File { serial, at, what: .Download }) { mut v, id => hint(mut v, d, id, w.t("email.attachments.download")) } }
+                    }
+                }
+                file_pulls(mut v, serial, at, if look { .Look } else { .Download })
+                layers.context(mut v, |x, y| Msg.FileMenu { serial, at, x, y })
+            }
+        }
+    }
+}

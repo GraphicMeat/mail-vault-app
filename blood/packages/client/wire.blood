@@ -1,0 +1,143 @@
+/// What goes over the socket: where the daemon is, the lines it speaks, and the waits between tries.
+namespace client
+
+/// Why the daemon can't be reached.
+@derive(Copy, Eq, Show)
+pub enum Why {
+    /// No socket, or nobody listens on it: MailVault isn't open.
+    NotRunning
+    /// The token can't be read. On a Mac, mostly the system refusing the other app's container.
+    NoAccess
+    /// The daemon refused the token, read anew and sent twice, or is too old for the event stream.
+    Refused
+    /// It took the connection and didn't answer in time.
+    Silent
+    /// It closed the connection.
+    Closed
+}
+
+@derive(Show)
+pub enum CallError {
+    /// The daemon's own answer, word for word: mostly a key such as `errors.keychainBusy`.
+    Refused { code: i64, message: str }
+    /// The daemon is older than this program and doesn't know the call.
+    Outdated
+    /// Never sent, so nothing happened.
+    Unavailable { why: Why }
+    /// The connection broke after the call went out: it may have been done or not. Never sent again by itself.
+    Lost
+    /// No answer in the call's own time. It may still be done.
+    TimedOut { secs: u64 }
+    /// `read_only` is on and this call isn't a reading one.
+    NotAllowed
+    /// The answer, or the params, aren't the JSON expected.
+    Unreadable
+}
+
+/// The key today's app shows for it (src-tauri's rpc_proxy), which `words` translates.
+pub fn CallError.key(e: CallError) -> str {
+    match e {
+        .Refused { message, .. } => message.clone()
+        .Outdated => "errors.daemonOutdated"
+        .Unavailable { .. } | .Lost | .TimedOut { .. } | .NotAllowed | .Unreadable => "errors.daemonUnavailable"
+    }
+}
+
+pub fn Method.name(m: Method) -> str { METHODS[m.n.to_u64()].name.clone() }
+/// Seconds the daemon gets to answer. None: no limit, as today.
+pub fn Method.limit(m: Method) -> Option<u64> {
+    let secs = METHODS[m.n.to_u64()].secs.to_u64()
+    if secs == 0 { .None } else { .Some(secs) }
+}
+pub fn Method.reads(m: Method) -> bool { METHODS[m.n.to_u64()].reads }
+/// For a command line; a program names its calls by the constants.
+pub fn Method.find(name: str) -> Option<Method> {
+    for i in 0..METHODS.len() { if METHODS[i].name == name { return .Some(Method { n: i.to_u16() }) } }
+    .None
+}
+pub fn Topic.name(t: Topic) -> str {
+    for (name, topic) in TOPICS { if topic == t { return name.clone() } }
+    ""
+}
+pub fn Topic.find(name: str) -> Option<Topic> {
+    for (known, topic) in TOPICS { if known == name { return .Some(topic) } }
+    .None
+}
+
+priv struct Place { socket: str, token: str }
+
+/// The folders the daemon may keep its socket in: the home folder, and the App Store build's container.
+/// Read anew for every connection, so a moved socket and a new token are found by themselves.
+priv fn places(home: str) -> Vec<Place> needs { std.sys.Fs } fails { Why } {
+    let why: Why = .NotRunning
+    let out: Vec<Place> = []
+    for base in [home.clone(), std.path.join(home, "Library/Containers/com.mailvault.app/Data")] {
+        let socket = std.path.join(base, ".mailvault/mv.sock")
+        // The Mac refuses already the look into another app's container.
+        if !(std.sys.Fs.exists(socket) catch { _ => { why = .NoAccess; false } }) { continue }
+        let token = std.sys.Fs.read_text(std.path.join(base, ".mailvault/mv.token")) catch { _ => { why = .NoAccess; continue } }
+        out.push(Place { socket, token: token.trim() })
+    }
+    if out.is_empty() { fail why }
+    out
+}
+
+priv fn token_line(token: str) -> str { "{\"token\":${std.json.encode(token)}}\n" }
+priv fn call_line(id: u64, method: str, params: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"$method\",\"params\":$params}\n"
+}
+
+/// Params written by hand as one line, or None when they aren't one JSON value.
+priv fn one_line(params: str) -> Option<str> {
+    let c = std.json.Cursor.new(std.bytes.of_str(params))
+    try { c.skip_value()? } catch { _ => return .None }
+    if !c.at_end() { return .None }
+    .Some(params.replace("\n", " ").replace("\r", " "))
+}
+
+/// One line from the daemon. `result` and `payload` stay JSON text.
+priv enum Line {
+    Answer { id: Option<u64>, result: str }
+    Refusal { id: Option<u64>, code: i64, message: str }
+    Event { name: str, payload: str }
+}
+
+priv const METHOD_NOT_FOUND: i64 = -32601
+
+priv fn parse_line(line: [u8]) -> Line fails { std.json.Bad } {
+    let c = std.json.Cursor.new(line)
+    let id: Option<u64> = .None
+    let result = "null"
+    while c.next_field()? is .Some(f) {
+        if f.key_eq("id") { id = if f.value.kind()? is .Number { .Some(f.value.as_u64()?) } else { .None } }
+        else if f.key_eq("result") { result = std.text.from_utf8_lossy(f.value.raw()?) }
+        else if f.key_eq("error") && !(f.value.kind()? is .Null) {
+            // The id comes after the error.
+            while c.next_field()? is .Some(g) { if g.key_eq("id") && g.value.kind()? is .Number { id = .Some(g.value.as_u64()?) } }
+            return .Refusal { id, code: f.value.i64_or("code", 0)?, message: f.value.str_or("message", "Unknown daemon error")? }
+        }
+        else if f.key_eq("params") {
+            let payload = if f.value.get_field("payload")? is .Some(p) { std.text.from_utf8_lossy(p.raw()?) } else { "null" }
+            return .Event { name: f.value.str_or("name", "")?, payload }
+        }
+    }
+    .Answer { id, result }
+}
+
+/// Today's waits between tries: 250 ms, doubling, 5 s at most (src-core's daemon_ipc).
+pub fn next_wait(before: Option<u64>) -> u64 {
+    if before is .Some(ms) { std.num.min<u64>(ms * 2, 5000) } else { 250 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Build {
+    Same
+    /// Another build: stop that daemon and start our own, once.
+    Restart
+    /// Still another after our one restart: use it, never loop.
+    Accept
+}
+/// Today's rule for a daemon of another build. Only the program can start one, so it asks here after `Connected`.
+pub fn check_build(ours: str, theirs: str, restarted: bool) -> Build {
+    if ours == theirs { .Same } else if restarted { .Accept } else { .Restart }
+}

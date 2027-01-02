@@ -1,0 +1,91 @@
+# key | what | why. Differences that were looked at and are left as they are: Blood or a shared package can't do it, or today's demo isn't the app.
+reader.details.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+reader.held.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+reader.html.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+reader.insights.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+reader.link.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+reader.narrow.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+reader.newsletter.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+reader.source.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+reader.warning.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+thread.compact.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+thread.split.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+thread.timeline.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower
+thread.select.open | w | today draws the subject in weight 650 out of the 700 cut; assets/subject.ttf is cut from 600, so it is up to 7 points narrower; assets/bold.ttf has letters closer by 1.6 % built in, where today's names have none
+reader.none.rest | text | the same words: the checker joins today's two lines without a space
+reader.held.open | text | the same words of the subject, joined without a space
+reader.newsletter.open | text | the same words of the subject, joined without a space
+reader.held.open | missing | the x that sends the quick answers away is scrolled out of sight; ours draws only what is seen
+reader.newsletter.open | missing | the same x out of sight
+reader.source.open | text | the same lines, joined without a space
+reader.source.open | lines | the checker doesn't count the empty line in today's
+thread.compact.open | extra | today's demo hides "Open" outside its own shell; the real app shows it
+thread.compact.open | x | the eye beside that button, 30 points to the left
+thread.split.open | extra | today's demo hides "Open" outside its own shell; the real app shows it
+thread.split.open | x | the eye beside that button, 30 points to the left
+thread.timeline.open | extra | today's demo hides "Open" outside its own shell; the real app shows it
+thread.timeline.open | x | the eye beside that button, 30 points to the left
+thread.compact.open | text | the same line to the eye: today puts the whole mail into it and hides the rest, ours 2000 letters
+thread.timeline.open | text | the same line to the eye: today puts the whole mail into it and hides the rest, ours 2000 letters
+thread.select.open | missing | today's picture was taken with the pointer over "Select all"
+thread.menu.open | face | with no font picked today's sheet falls back to the system's own font (workspace.css:72); looks has no such face
+thread.menu.open | w | the same font
+thread.menu.open | h | the same font, in the title
+thread.menu.open | shadow | Blood's shadow has no way to the side (today -16)
+reader.more.open | face | with no font picked today's sheet falls back to the system's own font (workspace.css:72); looks has no such face
+reader.more.open | w | the same font
+reader.more.open | h | the same font, in the title
+reader.more.open | shadow | Blood's shadow has no way to the side (today -16)
+reader.more.open | missing | the icon of "Delete" is under the window's edge; ours draws only what is seen
+thread.menu.open | text | "Already saved · 2 in Inbox" is one text here, three in today's
+thread.menu.open | missing | the other two of these three
+reader.move.open | x | one box: today's is the focus ring of its search field; ours has the shared ring, which is no box, so the checker pairs it with the panel's own ground
+reader.move.open | y | one box: today's is the focus ring of its search field; ours has the shared ring, which is no box, so the checker pairs it with the panel's own ground
+reader.move.open | w | one box: today's is the focus ring of its search field; ours has the shared ring, which is no box, so the checker pairs it with the panel's own ground
+reader.move.open | h | one box: today's is the focus ring of its search field; ours has the shared ring, which is no box, so the checker pairs it with the panel's own ground
+reader.move.open | corner | one box: today's is the focus ring of its search field; ours has the shared ring, which is no box, so the checker pairs it with the panel's own ground
+reader.move.open | border_width | one box: today's is the focus ring of its search field; ours has the shared ring, which is no box, so the checker pairs it with the panel's own ground
+reader.move.open | ground | one box: today's is the focus ring of its search field; ours has the shared ring, which is no box, so the checker pairs it with the panel's own ground
+reader.move.open | border | one box: today's is the focus ring of its search field; ours has the shared ring, which is no box, so the checker pairs it with the panel's own ground
+reader.delete.ask | * | not this screen: the question is asked by maillist (Deed.Delete), and its own scenes have none of it yet
+chat.senders.rest | missing | chevrons and a line of rows under the window's edge; ours draws only what is seen
+chat.senders.rest | text | the daemon's answer has a shorter start of that mail than the demo's memory
+chat.senders.rest | w | the same words
+chat.topics.open | name | the same arrow: today is chevron-left turned round
+chat.bubbles.open | missing | icons of bubbles that are scrolled out of sight
+chat.bubbles.open | x | the files' chips make today's last bubble 13 points wider than its own max-width, and the line under it follows
+file.look.open | missing | today's tools for a PDF (pdf.js): the web view has its own
+file.look.open | under | the same: the grey ground behind a PDF is the web view's
+file.look.open | w | layers.Dialog of size Full has no border of 1 point at the window's edge
+file.look.open | x | the same border, and the place today keeps for a scroll bar
+export.mail.open | x | layers.Dialog of size Full stands 16 points from the window's edge, today's 32
+export.mail.open | w | the same 32 points in all
+export.mail.open | missing | the preview is a web view, which the checker can't read
+export.mail.open | ground | today's demo opens the export in the palette of its settings, not in the window's
+export.mail.open | border | the same palette
+export.mail.open | color | the same palette, in the dark
+export.mail.open | text | the same words, joined without a space
+# The calls (`compare.mjs --calls`).
+* | backup_scan_uids | asks whether the backup drive has a mail that isn't in the vault; today that is asked when the list is loaded
+* | body.scan | today keeps what a mail's scan said for the whole run and doesn't ask again in the next state; ours starts anew in each. In the chat the mails come in another order
+* | body.verdicts | asked for the one mail; today the list's answer is used
+* | message.verify_sender | the same: kept for the whole run today, and asked in another order
+* | tags.for_messages | the same: today the list asks for all its rows at once
+* | maildir_read_light | bodies kept for the whole run today, and another order of those that are read ahead
+* | imap_get_email_light | the same; with what desk.login has for the account
+* | maildir_read_attachment | today's file was in the memory of the state before
+* | settings.patch | one value at a time; today writes the whole settings with settings.replace
+* | settings.replace | the same
+* | read_settings_json | the same
+* | write_settings_json | the same
+* | counts.unread | the list's, after a mail was marked as read
+* | views.counts | the same
+* | views.hidden_members | the same
+* | vault_apply_flags | the same
+* | imap_set_flags | the same
+* | op_journal_queue | the same
+* | op_journal_clear | the same
+* | set_badge_count | the program's: the number on its icon
+* | set_tray_accounts | the program's
+* | gravatar | of the accounts' pictures in the sidebar; today's reader asks for none
+* | fields.list | once per account here; today keeps it from the start of the run

@@ -1,0 +1,75 @@
+/// Bubble tags: folders as chips that wrap into rows.
+namespace sidebar
+
+/// One folder as a chip. `menu` is the folder a right click is about, by account and path.
+pub struct Tag { pub text: str, pub icon: str, pub color: u32, pub count: u64, pub on: bool, pub kids: bool, pub open: bool, pub press: Msg, pub menu: Option<(str, str)> }
+
+pub const TAG_H: f32 = 31.0
+const TAG_GAP: f32 = 4.0
+/// The places between the two sides of the sidebar.
+const TAG_ROOM: f32 = 231.0
+
+/// Which chips share a row, by their widths.
+pub fn tag_rows(wide: Vec<f32>, room: f32) -> Vec<Vec<u64>> {
+    let rows: Vec<Vec<u64>> = []
+    let used: f32 = 0.0
+    for i in 0..wide.len() {
+        if rows.is_empty() || used + TAG_GAP + wide[i] > room { rows.push([]); used = 0.0 - TAG_GAP }
+        let last = rows.len() - 1
+        rows[last].push(i)
+        used += TAG_GAP + wide[i]
+    }
+    rows
+}
+
+pub fn line_tags(d: frame.Desk, account: str, lines: Vec<Line>) -> Vec<Tag> {
+    let active = if d.screen == .Mail { open_mailbox(d, account) } else { "" }
+    let out: Vec<Tag> = []
+    for x in lines {
+        let press = if x.noselect { Msg.TreeToggle { account: account.clone(), path: x.path.clone() } } else { Msg.Folder { account: account.clone(), path: x.path.clone() } }
+        out.push(Tag { text: x.text.clone(), icon: x.icon.clone(), color: x.color, count: x.count, on: x.path == active, kids: x.kids, open: x.open, press, menu: .Some((account.clone(), x.path.clone())) })
+    }
+    out
+}
+
+/// Each folder a chip, wrapped into rows.
+pub fn draw_cloud(mut v: ui.View<Msg>, d: frame.Desk, key: str, chips: Vec<Tag>, light: f32 = 0.0) {
+    let c = d.c
+    let wide: Vec<f32> = []
+    for x in chips {
+        let name = v.measure_text(x.text, ui.Font { face: if x.on { looks.SEMIBOLD } else { looks.REGULAR }, explicit_face: true, size_pt: 14.0 })
+        let count: f32 = if x.count > 0 { 8.0 + "${x.count}".len().to_f32() * 7.2 } else { 0.0 }
+        wide.push(std.num.min(TAG_ROOM, name + count + 46.0 + (if x.kids { 20.0 } else { 0.0 })))
+    }
+    let rows = tag_rows(wide, TAG_ROOM)
+    v.col(key, ui.Box { h: .Hug, gap: TAG_GAP, pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+        for r in 0..rows.len() {
+            v.row_at("row", r, ui.Box { h: pt(TAG_H), gap: TAG_GAP }) { mut v =>
+                for i in rows[r] { tag(mut v, d, chips[i], i, wide[i], light) }
+            }
+        }
+    }
+}
+
+priv fn tag(mut v: ui.View<Msg>, d: frame.Desk, x: Tag, i: u64, w: f32, light: f32) {
+    let c = d.c
+    let style = v.style(ui.Style { radius: TAG_H / 2.0, bg: if x.on { looks.paint(c.tint) } else { .None }, hover_bg: looks.paint(if x.on { c.tint } else { c.hover }), border_w: 1.0, border: looks.paint(c.line) })
+    v.stack_at("tag", i, ui.Box { w: pt(w), h: pt(TAG_H), style }) { mut v =>
+        let left: f32 = if x.kids { 31.0 } else { 11.0 }
+        v.stack("hit", ui.Box { w: pt(w), h: pt(TAG_H) }) { mut v =>
+            v.describe_label(x.text)
+            if x.on { v.describe(ui.SELECTED, "") }
+            v.on_click(x.press.clone())
+            glyph(mut v, "i", x.icon, left, 6.5, 18.0, x.color)
+            let ink = if x.on { c.accent } else { c.ink }
+            let count: f32 = if x.count > 0 { "${x.count}".len().to_f32() * 7.2 } else { 0.0 }
+            word(mut v, "n", x.text, left + 24.0, 5.0, w - left - 33.0 - (if x.count > 0 { count + 8.0 } else { 0.0 }), 21.0, 14.0, if x.on { looks.SEMIBOLD } else { looks.REGULAR }, ink)
+            if x.count > 0 { ending(mut v, "c", "${x.count}", w - 11.0 - count, 7.0, count, 17.0, 12.0, looks.REGULAR_TAB, c.muted) }
+        }
+        if x.menu is .Some((account, path)) { layers.context(mut v) { px, py => Msg.FolderMenu { account: account.clone(), path: path.clone(), x: px, y: py } } }
+        if x.kids && x.menu is .Some((account, path)) {
+            tool(mut v, d, "twist", if x.open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, d.words.tv(if x.open { "sidebar.collapseFolder" } else { "sidebar.expandFolder" }, [("name", .Text(x.text.clone()))]), 8.0, 5.5, 20.0, 14.0, c.ink, .TreeToggle { account: account.clone(), path: path.clone() })
+        }
+        if x.on { flash_over(mut v, c, light, TAG_H / 2.0) }
+    }
+}

@@ -1,0 +1,444 @@
+/// The mails the reader holds, and the way each goes: read it, check its sender, scan its body, have its page made.
+namespace reader
+
+@derive(Copy, Eq, Show)
+pub enum Phase { Reading, Ready, Failed, Gone }
+@derive(Copy, Eq, Show)
+pub enum Check { Waiting, Done, Failed }
+/// A link that says one thing and goes to another, or hides where it goes.
+@derive(Eq, Show)
+pub struct BadLink { pub red: bool, pub says: str, pub goes: str, pub why: str }
+pub struct Scan {
+    pub html: Option<str> = .None
+    pub trackers: u64 = 0
+    /// Pictures and the like that would be fetched from outside.
+    pub remote: u64 = 0
+    /// Those of its pictures that could be loaded, with the trackers among them; the page loads no plain http.
+    pub https: u64 = 0
+    /// How many trackers of whom, as the list's rows keep it.
+    pub summary: std.json.Value = .Null
+    pub links: Vec<BadLink> = []
+    /// Who, why and the address of each.
+    pub trackers_found: Vec<(str, str, str)> = []
+}
+@derive(Eq, Show)
+pub struct Verdict {
+    pub status: str = "none"
+    /// A key of the words and its values.
+    pub lines: Vec<(str, std.json.Value)> = []
+    /// The same, and whether it is a danger.
+    pub issues: Vec<(bool, str, std.json.Value)> = []
+    pub spf: str = ""
+    pub dkim: str = ""
+    pub dmarc: str = ""
+    pub sign: std.json.Value = .Null
+}
+@derive(Eq, Show)
+pub struct Tag { pub id: str, pub name: str, pub rgb: u32 }
+
+pub struct Mail {
+    pub key: frame.Key
+    /// Names it in tags and web pages; never used twice.
+    pub serial: u64
+    /// What the list knew, until the letter is here.
+    pub letter: Letter
+    pub preview: str = ""
+    pub phase: Phase = .Reading
+    /// The key of the words for what went wrong.
+    pub why: str = ""
+    pub unread: bool = false
+    pub starred: bool = false
+    pub scanning: Check = .Waiting
+    pub scan: Scan = Scan {}
+    pub verdict: Verdict = Verdict {}
+    pub checked: Check = .Waiting
+    /// "red" or "yellow" when the sender's name is another address; and the domain that answers would go to, when it is another.
+    pub alert: str = ""
+    pub other: str = ""
+    /// "RSA 2048-bit", once the shield's details were asked for.
+    pub signer: str = ""
+    /// In the backup too; asked only for a mail that is not in the vault. `.None` in `.Some`: it can't be told.
+    pub backed: Option<Option<bool>> = .None
+    pub tags: Vec<str> = []
+    /// What the account's own fields hold for it.
+    pub values: Vec<(str, std.json.Value)> = []
+    pub values_asked: bool = false
+    pub values_lost: bool = false
+    /// Small pictures of its files were asked for; those that came are in `desk.pictures`.
+    pub small: bool = false
+    /// The pictures that stand in the text: their place among the parts, and their `data:` address once they are here.
+    pub pictures: Vec<(u64, str)> = []
+    pub pictures_wait: bool = false
+    /// Allowed by the person, for this mail, until the program ends.
+    pub allowed: bool = false
+    /// Light or dark, against the setting.
+    pub night: Option<bool> = .None
+    pub page: Page = Page {}
+    /// How high its last page was: its bubble stays as high while it has none.
+    pub tall: f32 = 0.0
+    pub turn: u64 = 0
+    pub details: bool = false
+    pub all_people: bool = false
+    pub raw: Raw = .Off
+    pub selected: str = ""
+    pub read_told: bool = false
+    /// When the wait to count as read began, in seconds; 0 while there is none.
+    pub seen_from: i64 = 0
+    /// How often it was left again: a wait that began before that counts no more.
+    pub seen_left: u64 = 0
+    /// What the issuer says of the signer's certificate: "", "withdrawn", "unknown"; and since when.
+    pub taken_back: str = ""
+    pub taken_at: i64 = 0
+}
+@derive(Eq, Show)
+pub enum Raw { Off, Asked, Here { text: str }, Failed { why: str } }
+
+/// A mail's own web view.
+pub struct Page {
+    /// 0 while it has none.
+    pub slot: u32 = 0
+    /// What the page was made from; another one means it must be made again.
+    pub of: str = ""
+    pub asked: str = ""
+    /// As tall as the page says it is; 0 until it says so, and until then it is covered.
+    pub high: f32 = 0.0
+    /// As wide as its words, for a bubble of plain text; 0 until it says so.
+    pub wide: f32 = 0.0
+    /// False while private mode is on and the page hasn't said that it masked itself.
+    pub masked: bool = true
+    /// How far a page in a bubble is scrolled.
+    pub up: f32 = 0.0
+}
+
+pub const WAIT_SCAN_MS: u64 = 30000
+/// Mails held at once; the ones longest not shown go first.
+const HOLDS: u64 = 40
+/// The reader's hundred slots: pages of mails, one for a picture or a PDF that is looked at, and the hidden page that makes the others.
+pub const LOOK_SLOT: u32 = 498
+pub const MAKER_SLOT: u32 = 499
+const TEXTS: [str; 11] = [
+    "util.trackerDetect.blockedExplain", "util.trackerDetect.blockedLabel", "util.trackerDetect.vendorBeacon", "util.trackerDetect.beaconPath"
+    "util.trackerDetect.imageHiddenCssSoNever", "util.trackerDetect.imageHiddenInsideCollapsedContainer", "util.trackerDetect.invisibleImageReadReceiptPicture"
+    "linkSafety.reason.dangerousScheme", "linkSafety.reason.textMismatch", "linkSafety.reason.redirect", "linkSafety.reason.ipAddress"
+]
+
+fn quoted(s: str) -> str { std.json.encode(s) }
+/// `{"accountId":..,"mailbox":..,"uid":..` without its end.
+fn place_json(k: frame.Key) -> str { "{\"accountId\":${quoted(k.account)},\"mailbox\":${quoted(k.mailbox)},\"uid\":${k.uid}" }
+
+pub fn State.find(s: State, key: frame.Key) -> Option<u64> { for i in 0..s.mails.len() { if s.mails[i].key == key { return .Some(i) } }; .None }
+pub fn State.by_serial(s: State, serial: u64) -> Option<u64> { for i in 0..s.mails.len() { if s.mails[i].serial == serial { return .Some(i) } }; .None }
+pub fn row_of(d: frame.Desk, key: frame.Key) -> Option<u64> { for i in 0..d.rows.len() { if d.rows[i].key == key { return .Some(i) } }; .None }
+
+/// Holds the mail with this key, and reads it if nobody has. Returns where it is.
+pub fn State.hold(mut s: State, mut d: frame.Desk, key: frame.Key) -> u64 {
+    if s.find(key) is .Some(i) {
+        if s.mails[i].phase is .Failed { s.read(mut d, i) }
+        return i
+    }
+    s.serial += 1
+    let m = Mail { key: key.clone(), serial: s.serial, letter: Letter {} }
+    if row_of(d, key) is .Some(r) { m.from_row(d.rows[r]) } else if d.beside is .Some(r) { if r.key == key { m.from_row(r) } }
+    let i: u64 = 0
+    while s.mails.len() >= HOLDS && i < s.mails.len() {
+        if s.mails[i].page.slot != 0 || s.shown.contains(s.mails[i].serial) || s.ex.mails.contains(s.mails[i].key) || s.chat.said.contains(s.mails[i].key) { i += 1; continue }
+        let _ = s.mails.try_remove(i)
+    }
+    s.mails.push(move m)
+    i = s.mails.len() - 1
+    s.read(mut d, i)
+    if s.tags_known { s.ask_tags(mut d, i) }
+    i
+}
+/// What the list knows of it.
+pub fn Mail.from_row(mut m: Mail, r: frame.Row) {
+    m.unread = r.unread()
+    m.starred = r.starred()
+    if m.phase is .Ready { if r.mail.stored is .Some(stored) { m.letter.stored = stored }; return }
+    m.letter.subject = r.mail.subject.clone() ?? ""
+    if r.mail.from is .Some(x) { m.letter.from = Person { name: x.name.clone() ?? "", address: x.address.clone() ?? "" } }
+    m.letter.date = r.mail.date.clone() ?? (r.mail.arrived.clone() ?? "")
+    m.letter.id = bare(r.mail.id.clone() ?? "")
+    m.letter.stored = r.mail.stored ?? false
+    m.preview = r.mail.preview.clone() ?? ""
+}
+/// Once the open mail is there, the three under it in the list are read, one after another, so that the next one opens at once.
+fn State.ahead(mut s: State, mut d: frame.Desk) {
+    if s.beside { return }
+    let Option.Some(key) = d.mail.clone() else { return }
+    let Option.Some(now) = s.find(key) else { return }
+    if s.chat_open(d) || !(s.mails[now].phase is .Ready) { return }
+    let Option.Some(r) = row_of(d, key) else { return }
+    for k in r + 1..std.num.min(r + 4, d.rows.len()) {
+        if s.find(d.rows[k].key) is .Some(i) { if s.mails[i].phase is .Reading | .Failed { return }; continue }
+        let _ = s.hold(mut d, d.rows[k].key.clone())
+        return
+    }
+}
+/// From the vault. Only when nothing may be changed without decrypting: that read writes nothing.
+fn State.read(mut s: State, mut d: frame.Desk, i: u64) {
+    let m = s.mails[i].serial
+    let key = s.mails[i].key.clone()
+    s.mails[i].phase = .Reading
+    s.mails[i].why = ""
+    if d.read_only { d.call(.Reader, "many:$m", client.Method.MAILDIR_READ_LIGHT_BATCH, "{\"accountId\":${quoted(key.account)},\"mailbox\":${quoted(key.mailbox)},\"uids\":[${key.uid}]}") }
+    else { d.call(.Reader, "read:$m", client.Method.MAILDIR_READ_LIGHT, "${place_json(key)}}") }
+}
+/// A letter whose Message-ID contradicts the row's is another mail; one that is missing proves nothing. Today's bodyMatchesHeader.
+fn State.other_mail(s: State, d: frame.Desk, i: u64, l: Option<Letter>) -> bool {
+    let Option.Some(r) = row_of(d, s.mails[i].key) else { return false }
+    let want = bare(d.rows[r].mail.id.clone() ?? "")
+    if l is .Some(got) { want != "" && got.id != "" && got.id != want } else { false }
+}
+/// What the scan found is kept in the settings, so that the list's rows wear it after a restart too.
+fn State.remember(mut s: State, mut d: frame.Desk, i: u64) {
+    if d.read_only { return }
+    let key = scope_key(s.mails[i].key)
+    let scan = s.mails[i].scan
+    if scan.summary.is_object() { keep_under(mut d, "trackerAlerts", key, scan.summary) }
+    if !scan.links.is_empty() { keep_under(mut d, "linkAlerts", key, .Str { value: if s.mails[i].red_link() { "red" } else { "yellow" } }) }
+}
+fn keep_under(mut d: frame.Desk, name: str, key: str, value: std.json.Value) {
+    let all = d.pref(name)
+    if (all.get(key) ?? .Null).encode() == value.encode() { return }
+    let parts: Vec<str> = ["${quoted(key)}:${value.encode()}"]
+    if all is .Object { keys, .. } { for k in 0..keys.len() { let old = keys.get(k).clone(); if old != key { parts.push("${quoted(old)}:${(all.get(old) ?? .Null).encode()}") } } }
+    d.set(.Reader, name, std.json.Value.parse("{${std.text.join(parts, ",")}}") ?? .Null)
+}
+/// It isn't in the vault: from the server.
+fn State.fetch(mut s: State, mut d: frame.Desk, i: u64) {
+    let serial = s.mails[i].serial
+    let key = s.mails[i].key.clone()
+    let login = d.login(key.account)
+    d.call(.Reader, "fetch:$serial", client.Method.IMAP_GET_EMAIL_LIGHT, "{\"account\":$login,\"accountId\":${quoted(key.account)},\"background\":${!s.shown.contains(serial)},\"mailbox\":${quoted(key.mailbox)},\"uid\":${key.uid}}")
+}
+fn State.ask_tags(mut s: State, mut d: frame.Desk, i: u64) {
+    let m = s.mails[i].clone_key()
+    d.call(.Reader, "tags:${s.mails[i].serial}", client.Method.TAGS_FOR_MESSAGES, "{\"items\":[${place_json(m.0)},\"messageId\":${if m.1 == "" { "null" } else { quoted("<${m.1}>") }}}]}")
+}
+fn Mail.clone_key(m: Mail) -> (frame.Key, str) { (m.key.clone(), m.letter.id.clone()) }
+
+/// An answer to one of the calls above, or to one about a mail.
+pub fn State.answer(mut s: State, mut d: frame.Desk, tag: str, result: Result<str, client.CallError>) {
+    let parts = tag.split(":")
+    if parts.len() < 2 { s.answer_all(mut d, tag, result); return }
+    if parts[0] == "fields" { s.fields_came(mut d, tag, result); return }
+    if parts[0] == "logo" { s.logo_came(mut d, tag, result); return }
+    if parts[0] == "asset" { s.export_asset(mut d, parts, result); return }
+    let serial = std.num.parse_u64(parts[1]) ?? 0
+    let Option.Some(i) = s.by_serial(serial) else { return }
+    let why: str = ""
+    let value: std.json.Value = .Null
+    match result {
+        .Ok(text) => value = std.json.Value.parse(text) catch { _ => { why = "errors.daemonUnavailable"; .Null } }
+        .Err(e) => why = e.key()
+    }
+    match parts[0] {
+        "read" | "many" => {
+            if parts[0] == "many" { value = value.at(0) ?? .Null }
+            if why != "" { s.failed(i, why) }
+            // Another mail's text under this number: the server has the right one.
+            else if s.other_mail(d, i, letter_of(value)) { if d.read_only { s.failed(i, ABSENT) } else { s.fetch(mut d, i) } }
+            else if letter_of(value) is .Some(l) { s.arrived(mut d, i, l) }
+            else if d.read_only { s.failed(i, ABSENT) }
+            else { s.fetch(mut d, i) }
+        }
+        "fetch" => {
+            if why != "" { s.failed(i, why) }
+            else if s.other_mail(d, i, letter_of(value.get("email") ?? .Null)) { s.failed(i, "viewer.couldnTLoadMessage") }
+            else if letter_of(value.get("email") ?? .Null) is .Some(l) { s.arrived(mut d, i, l) }
+            else { s.mails[i].phase = .Gone }
+        }
+        "check" => {
+            s.mails[i].checked = if why == "" { .Done } else { .Failed }
+            s.mails[i].verdict = if why == "" { verdict_of(value) } else { Verdict { status: "unavailable", lines: [(UNCHECKED, .Null)] } }
+        }
+        "withdrawn" => { s.mails[i].taken_back = if why != "" { "unknown" } else { word_of(value, "state") }; s.mails[i].taken_at = number_of(value, "at").to_i64() }
+        "alerts" => if why == "" {
+            let one = (value.get("rows") ?? .Null).get(parts[1]) ?? .Null
+            s.mails[i].alert = word_of(one, "_senderAlert")
+            s.mails[i].other = word_of(one.get("_replyToMismatch") ?? .Null, "replyToDomain")
+        }
+        "signer" => { let k = value.get("key") ?? .Null; if why == "" && k.is_object() && !flag_of(k, "revoked") { let kind = match word_of(k, "keyType") { "rsa" => "RSA", "ed25519" => "Ed25519", "ed448" => "Ed448", _ => word_of(k, "keyType") }; let bits = number_of(k, "bits"); s.mails[i].signer = if bits > 0 { "$kind $bits-bit" } else { kind } } }
+        "scan" => if s.mails[i].scanning is .Waiting {
+            s.mails[i].scanning = if why == "" { .Done } else { .Failed }
+            if why == "" { s.mails[i].scan = scan_of(value); s.remember(mut d, i) }
+        }
+        "pictures" => {
+            s.mails[i].pictures_wait = false
+            for k in 0..s.mails[i].pictures.len() {
+                let (at, _) = s.mails[i].pictures[k].clone()
+                let kind = s.mails[i].letter.files[at].kind.split(";")[0].trim()
+                let data = (value.at(k) ?? .Null).as_str() ?? ""
+                if data != "" { s.mails[i].pictures[k] = (at, "data:$kind;base64,$data") }
+            }
+        }
+        "raw" => s.mails[i].raw = if value.as_str() is .Some(text) { .Here { text: raw_text(text) } } else { .Failed { why: if why == "" { "viewer.couldnTLoadMessage" } else { why } } }
+        "backed" => {
+            let all = value
+            let has: Option<bool> = .None
+            if all.is_array() { has = .Some(false); for k in 0..all.len() { if (all.at(k) ?? .Null).as_f64() == .Some(s.mails[i].key.uid.to_f64()) { has = .Some(true) } } }
+            s.mails[i].backed = .Some(has)
+        }
+        "tags" => s.mails[i].tags = if why == "" { let first = value.get("tags") ?? .Null; let one = first.at(0) ?? .Null; names_in(one) } else { s.mails[i].tags.clone() }
+        "tagged" => if why != "" { s.say_error(mut d, why); s.ask_tags(mut d, i) }
+        "export files" => s.export_parts(i, value)
+        "file" => s.file_done(mut d, i, parts, value, why)
+        "values" => if why == "" { s.mails[i].values.clear(); let own = (value.get("values") ?? .Null).at(0) ?? .Null; if own is .Object { keys, .. } { for k in 0..keys.len() { let id = keys.get(k).clone(); let one = own.get(id) ?? .Null; s.mails[i].values.push((id, one)) } } } else { s.mails[i].values_lost = true }
+        "keep field" => s.field_kept(i, parts, why)
+        "thumb" => if why == "" { s.small_came(mut d, i, parts[2], value.as_str() ?? "") }
+        "look" => s.look_done(mut d, parts, value, why)
+        "trust" => if why == "" { s.read(mut d, i) } else { s.say_error(mut d, why) }
+        _ => {}
+    }
+    s.pages(mut d)
+}
+fn names_in(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v.is_array() { for i in 0..v.len() { if (v.at(i) ?? .Null).as_str() is .Some(x) { out.push(x) } } }
+    out
+}
+fn State.failed(mut s: State, i: u64, why: str) { s.mails[i].phase = .Failed; s.mails[i].why = why.clone() }
+
+/// What the reader asks for by itself. A program that may only read doesn't even ask what it would be refused.
+fn may(d: frame.Desk, method: client.Method) -> bool { !d.read_only || method.reads() }
+const UNCHECKED: str = "util.senderCheck.senderNotChecked"
+/// Says that it isn't in the vault, where nobody may ask the server.
+const ABSENT: str = "errors.E_UID_NOT_IN_MAILDIR"
+/// The letter is here: now it is checked and scanned, both before its page is made.
+fn State.arrived(mut s: State, mut d: frame.Desk, i: u64, l: Letter) {
+    let old = s.mails[i].letter.stored
+    s.mails[i].letter = l.clone()
+    s.mails[i].letter.stored = l.stored || old
+    s.mails[i].phase = .Ready
+    s.know_people(d)
+    s.mails[i].page.asked = ""
+    let serial = s.mails[i].serial
+    if may(d, client.Method.MESSAGE_VERIFY_SENDER) { d.call(.Reader, "check:$serial", client.Method.MESSAGE_VERIFY_SENDER, l.proof.encode()) }
+    else { s.mails[i].checked = .Failed; s.mails[i].verdict = Verdict { status: "unavailable", lines: [(UNCHECKED, .Null)] } }
+    d.ask(.Reader, "alerts:$serial", client.ALERTS, client.AlertRows { rows: [client.AlertRow {
+        id: "$serial", key: "", from: client.Person { name: .Some(l.from.name.clone()), address: .Some(l.from.address.clone()) }
+        reply_to: if l.reply_to.is_empty() { .None } else { .Some(client.Person { name: .Some(l.reply_to[0].name.clone()), address: .Some(l.reply_to[0].address.clone()) }) }
+    }] })
+    if l.html.trim() != "" {
+        s.mails[i].scanning = .Waiting
+        d.call(.Reader, "scan:$serial", client.Method.BODY_SCAN, scan_params(d, l.html))
+        d.after(.Reader, "scan:$serial", WAIT_SCAN_MS)
+        let at = inline_files(l)
+        if !at.is_empty() {
+            s.mails[i].pictures = at.map(|k| (k, ""))
+            s.mails[i].pictures_wait = may(d, client.Method.MAILDIR_READ_ATTACHMENTS)
+            if s.mails[i].pictures_wait { d.call(.Reader, "pictures:$serial", client.Method.MAILDIR_READ_ATTACHMENTS, "${place_json(s.mails[i].key)},\"attachmentIndices\":[${std.text.join(at.map(|k| "$k"), ",")}]}") }
+        }
+    }
+    let signed = l.smime.get("signature") ?? .Null
+    let chain = signed.get("chain") ?? .Null
+    if word_of(signed, "state") == "valid" && chain.len() > 0 {
+        if may(d, client.Method.SMIME_WITHDRAWN) { d.call(.Reader, "withdrawn:$serial", client.Method.SMIME_WITHDRAWN, "{\"chain\":${chain.encode()}}") } else { s.mails[i].taken_back = "unknown" }
+    }
+    if !s.mails[i].letter.stored {
+        let key = s.mails[i].key.clone()
+        for a in d.accounts { if a.id == key.account { d.call(.Reader, "backed:$serial", client.Method.BACKUP_SCAN_UIDS, "{\"email\":${quoted(a.email)},\"mailbox\":${quoted(key.mailbox)}}") } }
+    }
+    if s.shown.contains(serial) { s.soon_read(mut d, i) }
+}
+const EVEN: motion.Ease = .Linear
+/// Marks it read the way the person chose: after some seconds, at once, or never by itself.
+pub fn State.soon_read(mut s: State, mut d: frame.Desk, i: u64) {
+    if d.read_only || s.mails[i].read_told || !s.mails[i].unread || !(s.mails[i].phase is .Ready) { return }
+    match d.text("markAsReadMode", "delay") {
+        "manual" => {}
+        "auto" => s.tell_read(mut d, i)
+        _ => if s.mails[i].seen_from == 0 { 
+            let ms = (d.number("markAsReadDelay", 3.0) * 1000.0).to_u64()
+            s.mails[i].seen_from = d.now.at
+            s.waited.land(0.0)
+            s.waited.go(1.0, .Tween { ms: ms.to_u32(), ease: EVEN })
+            d.after(.Reader, "seen:${s.mails[i].serial}:${s.mails[i].seen_left}", ms)
+        }
+    }
+}
+pub fn State.tell_read(mut s: State, mut d: frame.Desk, i: u64) {
+    if d.read_only || s.mails[i].read_told || !s.mails[i].unread || !s.shown.contains(s.mails[i].serial) { return }
+    s.mails[i].read_told = true
+    d.say(.Do { deed: .Seen, mails: [s.mails[i].key.clone()] })
+}
+
+fn scan_params(d: frame.Desk, html: str) -> str {
+    let texts: Vec<str> = []
+    for key in TEXTS { texts.push("${quoted(key)}:${quoted(d.words.t(key))}") }
+    "{\"html\":${quoted(html)},\"blocking\":${blocking(d)},\"links\":${d.flag("linkSafetyEnabled", true)},\"texts\":{${std.text.join(texts, ",")}}}"
+}
+/// Taking trackers out is a Premium feature; the daemon counts them for everybody.
+pub fn blocking(d: frame.Desk) -> bool { d.premium && d.flag("trackerBlockingEnabled", true) }
+/// Counts the mail's remote pictures for the settings, as today's `noteFramedBody`: once, and later only what is more.
+/// Trackers are blocked also while the rest waits for the person; that is loaded when they say so.
+fn State.count(mut s: State, mut d: frame.Desk, i: u64) {
+    let m = s.mails[i]
+    if !(m.scanning is .Done) { return }
+    let stopped = blocking(d)
+    let secure: u64 = 0
+    for (_, _, url) in m.scan.trackers_found { if std.text.ascii_lower_str(url).starts_with("https:") { secure += 1 } }
+    let out = if stopped { secure } else { 0 }
+    let now: (u64, u64) = (if stopped { m.scan.trackers_found.len() } else { 0 }, if m.outside(d) && m.scan.https > out { m.scan.https - out } else { 0 })
+    let key = "${m.key.account}/${m.key.mailbox}/${m.key.uid}"
+    let old = s.counted.lookup(key) ?? (0u64, 0u64)
+    let most = (std.num.max(now.0, old.0), std.num.max(now.1, old.1))
+    d.remote_images = frame.Images { blocked: d.remote_images.blocked + most.0 - old.0, loaded: d.remote_images.loaded + most.1 - old.1 }
+    s.counted.insert(key, most)
+}
+pub fn scan_of(v: std.json.Value) -> Scan {
+    let links: Vec<BadLink> = []
+    for a in list_of(v, "alerts") { links.push(BadLink { red: word_of(a, "level") == "red", says: word_of(a, "textContent"), goes: word_of(a, "actualUrl"), why: word_of(a, "reason") }) }
+    let found: Vec<(str, str, str)> = []
+    for t in list_of(v, "trackers") { found.push((word_of(t, "vendor"), word_of(t, "reason"), word_of(t, "url"))) }
+    Scan { html: (v.get("html") ?? .Null).as_str(), trackers: number_of(v, "count"), remote: number_of(v, "remote"), https: number_of(v, "https"), summary: v.get("summary") ?? .Null, links: move links, trackers_found: found }
+}
+pub fn verdict_of(v: std.json.Value) -> Verdict {
+    let lines: Vec<(str, std.json.Value)> = []
+    for l in list_of(v, "tooltip") { lines.push((word_of(l, "key"), l.get("params") ?? .Null)) }
+    let issues: Vec<(bool, str, std.json.Value)> = []
+    for one in list_of(v, "issues") { let level = word_of(one, "level"); if level == "danger" || level == "warning" { issues.push((level == "danger", word_of(one, "key"), one.get("params") ?? .Null)) } }
+    let auth = v.get("auth") ?? .Null
+    Verdict { status: if word_of(v, "status") == "" { "none" } else { word_of(v, "status") }, lines: move lines, issues: move issues, spf: word_of(auth, "spf"), dkim: word_of(auth, "dkim"), dmarc: word_of(auth, "dmarc"), sign: v.get("dkim") ?? .Null }
+}
+/// A mail's bytes in base64 as text. What isn't UTF-8 is read as Latin-1, as today.
+pub fn raw_text(b64: str) -> str {
+    let clean = std.bytes.of_str(b64.replace("\n", "").replace("\r", ""))
+    let bytes = std.enc.base64_decode_vec(clean.view_of(), .Standard) catch { _ => { return b64.clone() } }
+    std.text.from_utf8_slice(bytes.view_of()) catch { _ => std.text.from_windows_1252(bytes.view_of()) }
+}
+
+// ---- Links ----
+
+/// What a click on a link does: today's order in EmailViewer and LinkSafetyModal.
+@derive(Eq, Show)
+pub enum Link { Nothing, Write { to: str }, Ask { link: BadLink }, Open { url: str } }
+pub fn Mail.link(m: Mail, d: frame.Desk, url: str) -> Link {
+    let low = url.trim().lower()
+    if low.starts_with("mailto:") { return .Write { to: url.trim() } }
+    if d.flag("linkSafetyEnabled", true) && d.flag("linkSafetyClickConfirm", true) {
+        let host = host_of(low)
+        for bad in m.scan.links {
+            if plain_url(bad.goes) == plain_url(url) || (host != "" && host_of(bad.goes.lower()) == host) { return .Ask { link: bad.clone() } }
+        }
+        // Nobody looked at the links, so nobody can say that this one is fine: the person sees where it goes first.
+        if m.has_page() && !(m.scanning is .Done) && (low.starts_with("http://") || low.starts_with("https://")) { return .Ask { link: BadLink { red: false, says: "", goes: url.trim(), why: "" } } }
+    }
+    if low.starts_with("http://") || low.starts_with("https://") { .Open { url: url.trim() } } else { .Nothing }
+}
+fn plain_url(url: str) -> str { let low = url.trim().lower(); if low.ends_with("/") { low[0..low.len() - 1].clone() } else { low } }
+pub fn host_of(url: str) -> str {
+    let rest = url.split("://")
+    if rest.len() < 2 { return "" }
+    let all = rest[1].split("/")[0].split("?")[0].split("#")[0].split("@")
+    all[all.len() - 1].split(":")[0].clone()
+}
+/// The same signature again in a thread: only its first mail shows it, when that is how the person wants them.
+pub fn State.repeats(s: State, m: Mail) -> bool {
+    for k in s.shown {
+        if k == m.serial { return false }
+        if s.by_serial(k) is .Some(i) { if s.mails[i].letter.from.address != "" && s.mails[i].letter.from.address == m.letter.from.address { return true } }
+    }
+    false
+}

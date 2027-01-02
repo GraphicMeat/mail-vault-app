@@ -1,0 +1,181 @@
+/// The tour of the first start: its frame, the splash and the step of the first account (OnboardingScreen.jsx, Splash.jsx, AccountStep.jsx).
+namespace start
+
+const LANGUAGES: [(str, str, str); 9] = [("en", "🇬🇧", "English"), ("es", "🇪🇸", "Español"), ("fr", "🇫🇷", "Français"), ("it", "🇮🇹", "Italiano"), ("de", "🇩🇪", "Deutsch"), ("pt-BR", "🇧🇷", "Português (Brasil)"), ("ja", "🇯🇵", "日本語"), ("ko", "🇰🇷", "한국어"), ("zh-Hans", "🇨🇳", "简体中文")]
+
+/// The tour's column: never wider than 1180, 28 from the window's sides.
+/// On a Mac the window buttons stand over the page.
+fn top(d: frame.Desk) -> f32 { if d.mac { 40.0 } else { 14.0 } }
+fn page_w(d: frame.Desk) -> f32 { (d.size.w - 56.0).min(1180.0) }
+
+fn tour(mut v: ui.View<Msg>, s: State, d: frame.Desk, f: First) {
+    let c = d.c
+    let step = f.steps[f.at]
+    let w = page_w(d)
+    cover(mut v, "tour", .Some(c.bg), 1.0) { mut v =>
+        v.col("page", ui.Box { w: fixed(w), h: .Fill, pad: sides(0.0, top(d), 0.0, 0.0) }) { mut v =>
+            v.stack("top", ui.Box { h: fixed(32.0) }) { mut v =>
+                v.row("bars", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => if f.steps.len() > 1 { progress(mut v, d, f) } }
+                v.row("ends", ui.Box { h: .Fill, align: .Center }) { mut v =>
+                    let small = Btn { h: 24.0, x: 8.0, gap: 4.0, size: 12.0, line: 16.0, ..ghost(c, c.bg) }
+                    if f.at > 0 { btn(mut v, c, "back", d.words.t("common.back"), Btn { icon: looks.ICON_ARROW_LEFT, ..small }, .Back) }
+                    v.spacer("gap", .Fill, fixed(1.0))
+                    if f.at + 1 < f.steps.len() { btn(mut v, c, "skip", d.words.t("onboarding.skipTour"), small, .SkipTour) }
+                }
+            }
+            gap(mut v, "under", 8.0)
+            match step {
+                .Splash => v.scroll("step", ui.Box { h: .Fill }) { mut v => v.col("in", ui.Box { min_h: d.size.h - 105.0 - top(d), justify: .Center, align: .Center, pad: sides(0.0, 0.0, 0.0, 20.0) }) { mut v => splash(mut v, d) } }
+                .Storage => v.scroll("step", ui.Box { h: .Fill }) { mut v => v.col("in", ui.Box {}) { mut v => storage_step(mut v, s, d) } }
+                .Account => v.scroll("step", ui.Box { h: .Fill }) { mut v => v.col("in", ui.Box {}) { mut v => account_step(mut v, d, w) } }
+            }
+            rule(mut v, "rule", c)
+            v.row("foot", ui.Box { h: fixed(64.0), gap: 12.0, align: .Center, justify: if step == .Splash { .Center } else { .End } }) { mut v =>
+                match step {
+                    .Splash | .Storage => btn(mut v, c, "next", d.words.t("common.continue"), Btn { icon: looks.ICON_ARROW_RIGHT, after: true, off: step == .Storage && s.home.busy != "", ..primary(c, c.bg) }, .Continue)
+                    .Account => {
+                        btn(mut v, c, "skipAccount", d.words.t("onboarding.skipAccount"), ghost(c, c.bg), .Continue)
+                        v.spacer("gap", .Fill, fixed(1.0))
+                        btn(mut v, c, "add", d.words.t("app.addFirstAccount"), primary(c, c.bg), .AddFirst)
+                    }
+                }
+            }
+        }
+    }
+}
+fn progress(mut v: ui.View<Msg>, d: frame.Desk, f: First) {
+    v.row("progress", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+        for i in 0..f.steps.len() {
+            let s = fill(mut v, if i == f.at { d.c.accent } else if i < f.at { d.c.ring } else { d.c.line }, 2.0)
+            v.rect("bar$i", ui.Box { w: fixed(if i == f.at { 36.0 } else { 24.0 }), h: fixed(4.0), style: s })
+        }
+    }
+    v.describe_label(d.words.tv("onboarding.progress", [("current", .Count((f.at + 1).to_i64())), ("total", .Count(f.steps.len().to_i64()))]))
+}
+/// "MailVault" in two colors.
+fn wordmark(mut v: ui.View<Msg>, d: frame.Desk, mail: str, vault: str, size: f32, high: f32) {
+    v.row("title", ui.Box { w: .Hug }) { mut v =>
+        line(mut v, "mail", d.words.t(mail), d.c.accent, size, high, looks.BOLD)
+        line(mut v, "vault", d.words.t(vault), d.c.ink, size, high, looks.BOLD)
+    }
+    v.describe_heading()
+}
+fn splash(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    picture(mut v, d, "logo", 128.0, 128.0, d.words.t("onboarding.graphicMeat"))
+    gap(mut v, "one", 16.0)
+    wordmark(mut v, d, "onboarding.mail", "onboarding.vault", 24.0, 32.0)
+    line(mut v, "trust", d.words.t("onboarding.splashTrustLine"), c.muted, 12.0, 16.0)
+    gap(mut v, "two", 20.0)
+    let now = d.text("language", "en")
+    let one: f32 = 500.0 / 3.0
+    v.col("languages", ui.Box { w: fixed(512.0), gap: 6.0 }) { mut v =>
+        v.describe_label(d.words.t("settings.language.title"))
+        for row in 0..3u64 {
+            v.row("row$row", ui.Box { gap: 6.0 }) { mut v =>
+                for i in row * 3..row * 3 + 3 {
+                    let (code, flag, native) = LANGUAGES[i]
+                    let on = code == now
+                    choice(mut v, c, "lang$code", on, one, 30.0, native, .Language { code: code.clone() }, 9.0) { mut v =>
+                        v.col("flag", ui.Box { w: fixed(20.0) }) { mut v => line(mut v, "of", flag, if on { c.accent } else { c.muted }, 16.0, 16.0) }
+                        line(mut v, "name", native, c.ink, 12.0, 16.0, looks.REGULAR, .Fill)
+                        if on { looks.icon(mut v, "on", looks.ICON_CHECK, 12.0, c.accent) }
+                    }
+                    v.describe_radio(on)
+                }
+            }
+        }
+    }
+}
+fn step_title(mut v: ui.View<Msg>, d: frame.Desk, title: str, sub: str) {
+    heading(mut v, "title", d.words.t(title), d.c.ink, 22.0, 27.5)
+    gap(mut v, "apart", 4.0)
+    line(mut v, "sub", d.words.t(sub), d.c.muted, 13.0, whole(d, 18.84))
+    gap(mut v, "before", 14.0)
+}
+/// What keeps the password safe on the left, on the right where the mail goes.
+fn account_step(mut v: ui.View<Msg>, d: frame.Desk, w: f32) {
+    let c = d.c
+    step_title(mut v, d, "onboarding.privacyTitle", "onboarding.privacySubtitle")
+    v.row("sides", ui.Box { gap: 24.0 }) { mut v =>
+        v.col("copy", ui.Box { w: fixed(320.0), gap: 14.0 }) { mut v =>
+            v.col("means", ui.Box {}) { mut v =>
+                let rows = [(looks.ICON_KEY, "onboarding.systemKeychain", "onboarding.passwordHeldOsMailvault"), (looks.ICON_LOCK, "onboarding.nothingPlainFile", "onboarding.noPasswordEverWrittenDisk"), (looks.ICON_EYE_OFF, "onboarding.noAccountNoTelemetry", "onboarding.thereNoMailvaultServerSend"), (looks.ICON_HARD_DRIVE, "onboarding.vault2", "onboarding.eachEmailArchiveStandardEml")]
+                for i in 0..4u64 {
+                    let (icon, title, text) = rows[i]
+                    v.row("row$i", ui.Box { gap: 8.0, pad: sides(0.0, if i == 0 { 0.0 } else { 10.0 }, 0.0, 10.0) }) { mut v =>
+                        tile(mut v, "tile", icon, 28.0, 14.0, c.accent, tenth(c, c.bg), looks.CORNER_SMALL)
+                        v.col("words", ui.Box {}) { mut v =>
+                            line(mut v, "title", d.words.t(title), c.ink, 14.0, whole(d, 22.75), looks.MEDIUM)
+                            v.describe_heading()
+                            para(mut v, "text", d.words.t(text), c.muted, 12.0, whole(d, 19.5))
+                        }
+                    }
+                    rule(mut v, "rule$i", c)
+                }
+            }
+            let ground = looks.mix(c.bg, c.warning, 10)
+            let s = face(mut v, ground, looks.mix(ground, c.warning, 20), looks.CORNER, pad(13.0, 13.0))
+            v.row("asks", ui.Box { gap: 8.0, style: s }) { mut v =>
+                lower(mut v, "mark", 2.0) { mut v => looks.icon(mut v, "icon", looks.ICON_KEY, 14.0, c.warning) }
+                v.col("words", ui.Box {}) { mut v =>
+                    para(mut v, "one", d.words.t("onboarding.keychainWillAskPermission"), c.warning, 14.0, 20.0, looks.MEDIUM)
+                    para(mut v, "two", d.words.t("onboarding.chooseAlwaysAllow"), c.on_tint, 12.0, 16.0)
+                }
+            }
+        }
+        map(mut v, d, w - 344.0)
+    }
+}
+/// The provider above, this computer below, the line between them direct, and the server that is not there beside it.
+fn map(mut v: ui.View<Msg>, d: frame.Desk, w: f32) {
+    let c = d.c
+    let s = face(mut v, c.surface, c.line, looks.CORNER_CARD, pad(25.0, 25.0))
+    let one = (w - 50.0).min(300.0)
+    v.col("map", ui.Box { w: fixed(w), h: fixed((d.size.h - 169.34 - top(d)).max(440.0)), align: .Center, justify: .Center, style: s }) { mut v =>
+        map_node(mut v, d, "provider", looks.ICON_SERVER, one, "onboarding.mapProvider", "onboarding.mapProviderDetail", false)
+        v.stack("link", ui.Box { w: fixed(w - 50.0), h: fixed(112.0) }) { mut v =>
+            v.decorative()
+            let ring = ui.Color.from_rgb(c.ring, 1.0)
+            let stem = fill(mut v, c.ring, 1.0)
+            v.row("line", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v => v.rect("stem", ui.Box { w: fixed(2.0), h: .Fill, style: stem }) }
+            v.col("ends", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.canvas("up", ui.Size { w: 10.0, h: 7.0 }, |mut g, _t| g.tri_solid(ui.canvas.Pt.new(5.0, 0.0), ui.canvas.Pt.new(10.0, 7.0), ui.canvas.Pt.new(0.0, 7.0), ring, 0))
+                v.canvas("down", ui.Size { w: 10.0, h: 7.0 }, |mut g, _t| g.tri_solid(ui.canvas.Pt.new(5.0, 7.0), ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(10.0, 0.0), ring, 0))
+            }
+            v.row("beside", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: sides((w - 50.0) / 2.0 + 28.0, 0.0, 0.0, 0.0) }) { mut v => absent(mut v, d) }
+        }
+        map_node(mut v, d, "computer", looks.ICON_LAPTOP, one, "onboarding.mapComputer", "onboarding.mapComputerDetail", true)
+    }
+}
+fn pale(c: looks.Colors, rgb: u32) -> u32 { looks.mix(c.surface, rgb, 85) }
+/// The server that is not there: dashed, paler, joined to nothing.
+fn absent(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let detail = d.words.t("onboarding.mapNoServerDetail")
+    let (lines, _) = last_line(mut v, detail, 11.0, looks.REGULAR, 164.0)
+    let high = 64.0 + lines * whole(d, 15.4) - 0.02
+    v.stack("none", ui.Box { w: fixed(190.0), h: fixed(high) }) { mut v =>
+        dashes(mut v, "edge", 190.0, high, pale(c, c.line))
+        v.col("in", ui.Box { w: .Fill, align: .Center, gap: 4.0, pad: pad(13.0, 11.0) }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_X, 16.0, pale(c, c.danger))
+            line(mut v, "title", d.words.t("onboarding.mapNoServer"), pale(c, c.ink), 12.0, 18.0, looks.SEMIBOLD)
+            centered_text(mut v, "detail", detail, pale(c, c.muted), 11.0, whole(d, 15.4), 164.0)
+        }
+    }
+}
+fn map_node(mut v: ui.View<Msg>, d: frame.Desk, key: str, icon: str, w: f32, title: str, detail: str, kept: bool) {
+    let c = d.c
+    let s = face(mut v, c.bg, c.line, 10.0, pad(17.0, 17.0))
+    v.col(key, ui.Box { w: fixed(w), align: .Center, style: s }) { mut v =>
+        looks.icon(mut v, "icon", icon, 20.0, c.accent)
+        gap(mut v, "one", 8.0)
+        line(mut v, "title", d.words.t(title), c.ink, 13.0, whole(d, 19.5), looks.SEMIBOLD)
+        gap(mut v, "two", 4.0)
+        line(mut v, "detail", d.words.t(detail), c.muted, 12.0, whole(d, 16.8))
+        if kept {
+            gap(mut v, "three", 10.0)
+            v.row("chips", ui.Box { w: .Hug, gap: 8.0 }) { mut v => v.decorative(); looks.icon(mut v, "drive", looks.ICON_HARD_DRIVE, 14.0, c.muted); looks.icon(mut v, "key", looks.ICON_KEY, 14.0, c.muted) }
+        }
+    }
+}

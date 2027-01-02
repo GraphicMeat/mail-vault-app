@@ -1,0 +1,279 @@
+/// What the work on mail is made of. Free of drawing and of the desk, so it can move into shared Rust later:
+/// `deeds.blood` runs it, `answers.blood` reads what the daemon says, `back.blood` takes it back.
+///
+/// The rules, each with its test in `deeds_tests.blood`:
+/// - What the person asked is written in the daemon's journal before it is sent, and taken out when it is known to be done.
+/// - Mail that is being moved or deleted takes no second move or delete.
+/// - No answer means "not known". Then the mail shows again with a sign, the server is asked what it holds, and only
+///   that decides. A move or a delete is never sent again by itself. A flag is: sending it twice changes nothing.
+/// - Undo is offered when something is done, not before. An undo that failed can be pressed again.
+namespace maillist
+
+pub const SEEN: str = "\\Seen"
+pub const STAR: str = "\\Flagged"
+/// Mail from a file lies in the vault only, under numbers from here on; no server knows them.
+pub const IMPORTED: u64 = 0xC000_0000
+/// Seconds between two tries of what is still owed, as today.
+pub const AGAIN_MS: u64 = 300_000
+
+/// One mail a deed is for, as the list knew it when the person asked.
+pub struct Target {
+    pub key: frame.Key
+    /// Its Message-ID.
+    pub id: str = ""
+    /// Its id at Microsoft Graph, for accounts that go over it.
+    pub graph: str = ""
+    pub subject: str = ""
+    pub from: str = ""
+    /// It lies in the vault and no server has it.
+    pub local: bool = false
+}
+/// One text for a mail, to look it up by.
+pub fn name_of(k: frame.Key) -> str { "${k.account}:${k.mailbox}:${k.uid}" }
+
+@derive(Eq, Show)
+pub enum What {
+    Flag { flag: str, on: bool }
+    /// `id` is the folder's own at Outlook.
+    Move { to: str, id: str = "" }
+    Delete
+    /// A copy into the vault, and that copy out of it.
+    Store, Unstore
+    Tag { id: str, on: bool }
+    /// A move into the account's own folder for it, then one row per mail that wakes it. Milliseconds since 1970.
+    Snooze { until: i64 }
+}
+/// Work after which the mail is no longer where it was: one at a time for each mail.
+pub fn What.leaves(w: What) -> bool { w is .Move { .. } | .Delete | .Snooze { .. } }
+
+@derive(Copy, Eq, Show)
+pub enum Step {
+    /// An undo that looks for the mail it moved, by Message-ID.
+    Find
+    /// Snooze: which folder?
+    Folder
+    /// Waits for earlier work in its folder.
+    Ahead
+    /// The journal is asked to keep it.
+    Noting
+    /// Kept; waits to be sent.
+    Ready
+    Out
+    /// Snooze: the mail is moved, its rows are being written.
+    Rows
+    /// Sent, and no answer came. What the server holds decides; asked with the next connection.
+    Doubt
+    Checking
+    /// Not done and known not to be; the journal keeps it and it goes out again by itself. Only for what may be sent twice.
+    Owed
+    /// The daemon's own queue keeps it and sends it until it lands.
+    Theirs
+    Over
+}
+
+pub struct Job {
+    pub n: u64
+    /// All jobs of one thing the person did: one undo.
+    pub group: u64
+    pub what: What
+    pub account: str
+    pub mailbox: str
+    pub mails: Vec<Target>
+    pub step: Step = .Ahead
+    /// Its number in the journal.
+    pub entry: Option<u64> = .None
+    /// The journal was asked and never answered: an entry may lie there.
+    pub stray: bool = false
+    /// Nobody pressed it now: an undo, or work left from the last time.
+    pub quiet: bool = false
+    /// Takes something back: when it fails, it is offered again.
+    pub undo: bool = false
+    /// A delete: the daemon said that it doesn't owe it.
+    pub listed: bool = false
+    /// Changed the vault's copy too.
+    pub vault: bool = false
+    /// Why it isn't done yet.
+    pub why: str = ""
+    /// Snooze: the folder, and the numbers the mails have in it.
+    pub folder: str = ""
+    pub there: Vec<Option<u64>> = []
+    pub at: u64 = 0
+    /// Snooze: the rows written.
+    pub rows: Vec<str> = []
+}
+
+/// How a mail looks while and after something is done to it, over what the daemon's cache says.
+pub struct Mark {
+    /// Gone from the list: deleted or moved, or on its way.
+    pub hidden: bool = false
+    /// Being moved or deleted.
+    pub busy: bool = false
+    /// Nobody knows whether it happened.
+    pub doubt: bool = false
+    pub flags: Vec<(str, bool)> = []
+    pub tags: Vec<(str, bool)> = []
+}
+
+pub struct Call { pub tag: str, pub method: client.Method, pub params: str }
+
+pub enum News {
+    /// The rows look different.
+    Changed
+    /// There is a new undo, or it holds more, or it is gone.
+    Undo
+    /// Not done. `key` is the text, with `err`, `reason` or `error` for the reason.
+    Failed { key: str, why: str, count: u64 }
+    /// Not done yet; it goes on by itself.
+    Later { key: str, why: str, count: u64 }
+    /// The connection was lost in between: nobody knows yet.
+    Doubt { count: u64 }
+    /// Read a folder's rows, the vault's sets, the tags or the snoozes again.
+    Folder { account: str, mailbox: str }
+    Vault { account: str, mailbox: str }
+    Tags, Snoozes
+    /// This many were saved in the vault.
+    Stored { count: u64 }
+}
+
+pub struct Landed { pub uid: u64, pub kind: str, pub trash: Option<str>, pub trash_uid: Option<u64>, pub bin: Option<str> }
+
+/// One part of an undo.
+pub enum Back {
+    Flag { mails: Vec<Target>, flag: str, on: bool }
+    /// `mails` lie in `mailbox` now, a number of 0 is not known.
+    Move { mails: Vec<Target>, to: str }
+    /// Deleted mail; `was` is where it lay.
+    Deleted { mail: Target, landed: Landed }
+    Wake { rows: Vec<str> }
+}
+pub struct Undo {
+    pub group: u64
+    /// The text, and what it says.
+    pub key: str
+    pub count: u64
+    pub folder: str = ""
+    /// False only tells what happened: gone for good.
+    pub can: bool = true
+    pub backs: Vec<Back> = []
+}
+
+/// An undo that was pressed: `group` is that of its work, `ids` the bin's copies it brings back, `missing` the mails it has no copy of, `open` the calls not yet answered.
+pub struct Taken { pub group: u64, pub undo: Undo, pub ids: Vec<str> = [], pub open: u64 = 0, missing: Vec<str> = [] }
+
+// ---- What is sent ----
+
+priv fn quoted(s: str) -> str { std.json.encode(s) }
+priv fn numbers(mails: [Target]) -> str {
+    let out = "["
+    for i in 0..mails.len() { if i > 0 { out.push(",") }; out.push("${mails[i].key.uid}") }
+    out.push("]")
+    out
+}
+priv fn cut(s: str, most: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in s.chars() { if n == most { break }; out.push_char(c); n += 1 }
+    out
+}
+/// What Settings lists a waiting delete by.
+priv fn listed(mails: [Target]) -> str {
+    if mails.len() < 2 { return "{}" }
+    if mails.len() > 500 { return "{\"total\":${mails.len()}}" }
+    let out = "{\"total\":${mails.len()},\"messages\":["
+    for i in 0..mails.len() {
+        if i > 0 { out.push(",") }
+        out.push("{\"uid\":${mails[i].key.uid},\"subject\":${quoted(cut(mails[i].subject, 120))},\"from\":${quoted(cut(mails[i].from, 80))}}")
+    }
+    out.push("]}")
+    out
+}
+/// What the journal keeps about a job; part of the entry's identity.
+pub fn Job.arg(j: Job) -> str {
+    match j.what {
+        .Flag { flag, on } => "{\"flags\":[${quoted(flag)}],\"action\":${action(on)}${if j.graph() { ",\"graph\":true" } else { "" }}}"
+        .Move { to, id } => {
+            if !j.graph() { return "{\"target\":${quoted(to)}}" }
+            let ids: Vec<str> = ["\"${t.key.uid}\":${quoted(t.graph)}" for t in j.mails]
+            "{\"target\":${quoted(to)},\"graph\":true,\"ids\":{${std.text.join(ids, ",")}},\"targetFolderId\":${quoted(id)}}"
+        }
+        // `until` keeps a later start from moving it there with nothing to wake it.
+        .Snooze { until } => "{\"target\":${quoted(j.folder)},\"until\":$until}"
+        .Delete | .Store | .Unstore | .Tag { .. } => "{}"
+    }
+}
+priv fn action(on: bool) -> str { if on { "\"add\"" } else { "\"remove\"" } }
+pub fn Job.op(j: Job) -> str {
+    match j.what { .Flag { .. } => "flag", .Move { .. } | .Snooze { .. } => "move", .Store => "archive", .Delete => "delete", .Unstore | .Tag { .. } => "" }
+}
+pub fn Job.graph(j: Job) -> bool { j.mails.len() > 0 && !j.mails[0].graph.is_empty() }
+/// The app journals these; a delete is journalled by the daemon itself, and the others are done in one local call.
+pub fn Job.noted(j: Job) -> bool { j.what is .Flag { .. } | .Move { .. } | .Snooze { .. } | .Store }
+/// These go to the mail server with the whole account.
+pub fn Job.wants_account(j: Job) -> bool { !j.graph() && (j.what is .Flag { .. } | .Move { .. } | .Snooze { .. } | .Store) }
+pub fn Job.place(j: Job) -> str { "\"accountId\":${quoted(j.account)},\"mailbox\":${quoted(j.mailbox)}" }
+pub fn Job.entry_text(j: Job) -> str {
+    "{\"entry\":{\"id\":0,\"op\":${quoted(j.op())},${j.place()},\"uids\":${numbers(j.mails)},\"arg\":${j.arg()},\"at\":0}}"
+}
+pub fn Job.clear_text(j: Job, mails: [Target]) -> str {
+    let id = if j.entry is .Some(id) { "\"id\":$id," } else { "" }
+    "{$id\"op\":${quoted(j.op())},${j.place()},\"uids\":${numbers(mails)},\"arg\":${j.arg()}}"
+}
+pub fn Job.check_text(j: Job, account: str) -> str { "{\"account\":$account,\"mailbox\":${quoted(j.mailbox)},\"uids\":${numbers(j.mails)}}" }
+pub fn vault_flags(account: str, email: str, mailbox: str, mails: [Target], flag: str, on: bool) -> str {
+    let out = "{\"accountId\":${quoted(account)},\"mailbox\":${quoted(mailbox)},\"accountEmail\":${quoted(email)},\"changes\":["
+    for i in 0..mails.len() {
+        if i > 0 { out.push(",") }
+        out.push("{\"uid\":${mails[i].key.uid},\"flags\":[${quoted(flag)}],\"on\":$on}")
+    }
+    out.push("]}")
+    out
+}
+pub fn tag_items(mails: [Target]) -> str {
+    let out = "["
+    for i in 0..mails.len() {
+        let t = mails[i]
+        if i > 0 { out.push(",") }
+        out.push("{\"accountId\":${quoted(t.key.account)},\"mailbox\":${quoted(t.key.mailbox)},\"uid\":${t.key.uid}${if t.id.is_empty() { "" } else { ",\"messageId\":${quoted(t.id)}" }}}")
+    }
+    out.push("]")
+    out
+}
+/// The call that does the job. `account` is the account as the keychain gave it, `email` its address.
+pub fn Job.send(j: Job, account: str, email: str) -> (client.Method, str) {
+    let uids = numbers(j.mails)
+    match j.what {
+        .Flag { flag, on } => {
+            if j.graph() {
+                let who = "\"accountId\":${quoted(j.account)},\"accountEmail\":${quoted(email)},\"messageId\":${quoted(j.mails[0].graph)}"
+                return if flag == SEEN { (client.Method.GRAPH_SET_READ, "{$who,\"isRead\":$on}") } else { (client.Method.GRAPH_SET_FLAGGED, "{$who,\"flagged\":$on}") }
+            }
+            let rest = "\"flags\":[${quoted(flag)}],\"action\":${action(on)}"
+            if j.mails.len() == 1 { (client.Method.IMAP_SET_FLAGS, "{\"account\":$account,\"uid\":${j.mails[0].key.uid},\"mailbox\":${quoted(j.mailbox)},$rest}") }
+            else { (client.Method.IMAP_SET_FLAGS_BATCH, "{\"account\":$account,\"mailbox\":${quoted(j.mailbox)},\"uids\":$uids,$rest}") }
+        }
+        .Move { .. } | .Snooze { .. } => {
+            let to = if j.what is .Move { to, .. } { to.clone() } else { j.folder.clone() }
+            if j.graph() {
+                let folder = if j.what is .Move { id, .. } { id.clone() } else { "" }
+                let ids: Vec<str> = [quoted(t.graph) for t in j.mails]
+                return (client.Method.GRAPH_MOVE_EMAILS, "{\"accountId\":${quoted(j.account)},\"accountEmail\":${quoted(email)},\"messageIds\":[${std.text.join(ids, ",")}],\"targetFolderId\":${quoted(folder)},\"uids\":$uids,\"sourceMailbox\":${quoted(j.mailbox)},\"targetMailbox\":${quoted(to)}}")
+            }
+            let ids = "["
+            for i in 0..j.mails.len() { if i > 0 { ids.push(",") }; ids.push(if j.mails[i].id.is_empty() { "null" } else { quoted(j.mails[i].id) }) }
+            ids.push("]")
+            (client.Method.IMAP_MOVE_EMAILS, "{\"account\":$account,\"uids\":$uids,\"sourceMailbox\":${quoted(j.mailbox)},\"targetMailbox\":${quoted(to)},\"messageIds\":$ids}")
+        }
+        .Delete => {
+            if j.graph() {
+                let items = "["
+                for i in 0..j.mails.len() { if i > 0 { items.push(",") }; items.push("{\"uid\":${j.mails[i].key.uid},\"messageId\":${quoted(j.mails[i].graph)}}") }
+                items.push("]")
+                return (client.Method.GRAPH_DELETE_MESSAGES, "{${j.place()},\"items\":$items,\"accountEmail\":${quoted(email)}}")
+            }
+            (client.Method.DELETE_QUEUE_SUBMIT, "{${j.place()},\"uids\":$uids,\"mode\":\"auto\",\"bin\":true,\"arg\":${listed(j.mails)}}")
+        }
+        .Store => (client.Method.ARCHIVE_EMAILS, "{\"accountId\":${quoted(j.account)},\"accountJson\":${quoted(account)},\"mailbox\":${quoted(j.mailbox)},\"uids\":$uids}")
+        .Unstore => (client.Method.MAILDIR_DELETE_MANY, "{${j.place()},\"uids\":$uids}")
+        .Tag { id, on } => (if on { client.Method.TAGS_ASSIGN } else { client.Method.TAGS_UNASSIGN }, "{\"tagId\":${quoted(id)},\"items\":${tag_items(j.mails)}}")
+    }
+}

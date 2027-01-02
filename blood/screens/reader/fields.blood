@@ -1,0 +1,179 @@
+/// The fields an account gives its mail, filled in under the tags: a note of MailVault's own, never written to the mail. Today's FieldStrip.jsx.
+namespace reader
+
+@derive(Eq, Show)
+pub struct Option_ { pub id: str, pub label: str, pub rgb: Option<u32> = .None }
+@derive(Copy, Eq, Show)
+pub enum FieldKind { Text, Date, Tick, One, Several }
+@derive(Eq, Show)
+pub struct Field { pub id: str, pub name: str, pub kind: FieldKind, pub options: Vec<Option_> = [] }
+/// The fields of an account, asked for once.
+pub struct Schema { pub account: str, pub known: bool = false, lost: bool = false, pub fields: Vec<Field> = [] }
+/// What is typed and not yet kept.
+pub struct Typing { serial: u64, id: str, text: str }
+@derive(Eq, Show)
+pub enum FieldDo { Type { text: str }, Done, Tick, Option { id: str }, Open { at: ui.Id } }
+
+fn fields_in(v: std.json.Value) -> Vec<Field> {
+    let out: Vec<Field> = []
+    if !v.is_array() { return out }
+    for i in 0..v.len() {
+        let f = v.at(i) ?? .Null
+        let options = list_of(f, "options").map(|o| Option_ { id: word_of(o, "id"), label: word_of(o, "label"), rgb: hex_of(word_of(o, "color")) })
+        let kind: FieldKind = match word_of(f, "kind") { "checkbox" => .Tick, "date" => .Date, "select" => .One, "multi_select" => .Several, _ => .Text }
+        if word_of(f, "id") != "" { out.push(Field { id: word_of(f, "id"), name: word_of(f, "name"), kind, options }) }
+    }
+    out
+}
+pub fn State.fields_of(s: State, account: str) -> Vec<Field> { for one in s.schemas { if one.account == account { return one.fields.map(|f| f.clone_it()) } }; [] }
+fn Field.clone_it(f: Field) -> Field { Field { id: f.id.clone(), name: f.name.clone(), kind: f.kind, options: f.options.clone() } }
+fn item_json(m: Mail) -> str { "${place_json(m.key)}${if m.letter.id == "" { "" } else { ",\"messageId\":${quoted("<${m.letter.id}>")}" }}}" }
+
+/// Asks for the account's fields, and then for what this mail has in them.
+fn State.ask_fields(mut s: State, mut d: frame.Desk, i: u64) {
+    let account = s.mails[i].key.account.clone()
+    for one in s.schemas { if one.account == account {
+        if one.known && !one.fields.is_empty() && !s.mails[i].values_asked { s.mails[i].values_asked = true; d.call(.Reader, "values:${s.mails[i].serial}", client.Method.FIELDS_VALUES, "{\"items\":[${item_json(s.mails[i])}]}") }
+        return
+    } }
+    s.schemas.push(Schema { account: account.clone() })
+    d.call(.Reader, "fields:$account", client.Method.FIELDS_LIST, "{\"accountId\":${quoted(account)}}")
+}
+fn State.fields_came(mut s: State, mut d: frame.Desk, tag: str, result: Result<str, client.CallError>) {
+    let account = tag[7..tag.len()].clone()
+    for k in 0..s.schemas.len() { if s.schemas[k].account == account {
+        let Result.Ok(text) = result else { s.schemas[k].lost = true; return }
+        s.schemas[k].known = true
+        s.schemas[k].fields = fields_in(std.json.Value.parse(text) ?? .Null)
+        break
+    } }
+    for i in 0..s.mails.len() { if s.mails[i].key.account == account && s.shown.contains(s.mails[i].serial) && s.mails[i].phase is .Ready { s.ask_fields(mut d, i) } }
+}
+/// What nobody answered is asked again with the next mail, or when the helper program is back; not before, or it would be asked without end.
+fn State.ask_again(mut s: State) {
+    s.schemas.retain(|x| !x.lost)
+    s.logos.retain(|x| !x.lost)
+    for m in mut s.mails { if m.values_lost { m.values_lost = false; m.values_asked = false } }
+}
+fn Mail.value(m: Mail, id: str) -> std.json.Value { for v in m.values { if v.0 == id { return v.1.clone() } }; .Null }
+fn Mail.put(mut m: Mail, id: str, v: std.json.Value) { m.values.retain(|x| x.0 != id); if !(v is .Null) { m.values.push((id.clone(), v.clone())) } }
+/// Shown at once; the old value comes back when it can't be kept.
+fn State.set_field(mut s: State, mut d: frame.Desk, i: u64, id: str, v: std.json.Value) {
+    let old = s.mails[i].value(id)
+    if old.encode() == v.encode() || !may(d, client.Method.FIELDS_SET) { return }
+    s.mails[i].put(id, v)
+    s.unkept.push((s.mails[i].serial, id.clone(), old))
+    d.call(.Reader, "keep field:${s.mails[i].serial}:$id", client.Method.FIELDS_SET, "{\"item\":${item_json(s.mails[i])},\"fieldId\":${quoted(id)},\"value\":${v.encode()}}")
+}
+fn State.field_kept(mut s: State, i: u64, parts: Vec<str>, why: str) {
+    let id = parts[2].clone()
+    for k in 0..s.unkept.len() { if s.unkept[k].0 == s.mails[i].serial && s.unkept[k].1 == id {
+        if why != "" { let old = s.unkept[k].2.clone(); s.mails[i].put(id, old) }
+        let _ = s.unkept.try_remove(k)
+        return
+    } }
+}
+/// A day as "2027-01-31", or nothing.
+pub fn day_typed(text: str) -> bool {
+    let p = text.trim().split("-")
+    if p.len() != 3 || p[0].len() != 4 || p[1].len() != 2 || p[2].len() != 2 || digits(text) != 8 { return false }
+    let (m, day) = (std.num.parse_u64(p[1]) ?? 0, std.num.parse_u64(p[2]) ?? 0)
+    m > 0 && m < 13 && day > 0 && day <= (match m { 2 => 29, 4 | 6 | 9 | 11 => 30, _ => 31 })
+}
+pub fn State.field_on(mut s: State, mut d: frame.Desk, serial: u64, id: str, move what: FieldDo) {
+    let Option.Some(i) = s.by_serial(serial) else { return }
+    let found: Option<Field> = .None
+    for f in s.fields_of(s.mails[i].key.account) { if f.id == id { found = .Some(f.clone_it()) } }
+    let Option.Some(f) = found else { return }
+    match move what {
+        .Type { text } => s.typing = .Some(Typing { serial, id: id.clone(), text: text[0..cut(text, 500)].clone() })
+        .Done => {
+            let Option.Some(t) = s.typing else { return }
+            if t.serial != serial || t.id != id { return }
+            let text = t.text.trim().clone()
+            s.typing = .None
+            // Half a day is no day: the one before stays.
+            if f.kind is .Date && text != "" && !day_typed(text) { return }
+            s.set_field(mut d, i, id, if text == "" { .Null } else { .Str { value: text } })
+        }
+        .Tick => s.set_field(mut d, i, id, .Bool { value: !(s.mails[i].value(id).as_bool() ?? false) })
+        .Option { id: pick } => if f.kind is .Several {
+            let now = names_in(s.mails[i].value(id))
+            if now.contains(pick) { now.retain(|x| x != pick) } else { now.push(pick.clone()) }
+            s.set_field(mut d, i, id, std.json.Value.parse(std.json.encode(now)) ?? .Null)
+        } else { s.set_field(mut d, i, id, if pick == "" { .Null } else { .Str { value: pick } }) }
+        .Open { at } => {
+            let now = s.mails[i].value(id).as_str() ?? ""
+            s.field_open = .Some((serial, id.clone()))
+            let items: Vec<layers.Item> = [layers.Item { id: "", label: d.words.t("fields.noValue"), ticked: now == "" }]
+            for o in f.options { items.push(layers.Item { id: "+${o.id}", label: o.label.clone(), ticked: now == o.id }) }
+            items[0].id = "-"
+            d.open("reader:field", f.name, .Node(at), .Menu { items })
+        }
+    }
+}
+fn State.field_chose(mut s: State, mut d: frame.Desk, id: str) { let Option.Some((serial, field)) = s.field_open.clone() else { return }; s.field_on(mut d, serial, field, .Option { id: if id == "-" { "" } else { id[1..id.len()].clone() } }) }
+
+// ---- Drawn ----
+
+const FIELD_W: f32 = 140.0
+fn State.field_strip(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, room: f32) {
+    let all = s.fields_of(m.key.account)
+    if all.is_empty() || !(m.phase is .Ready) { return }
+    let widths: Vec<f32> = []
+    for f in all {
+        let body: f32 = match f.kind { .Tick => 16.0, .Text | .Date => FIELD_W, .One => chosen_w(mut v, d, m, f), .Several => { let sum: f32 = 0.0; for o in f.options { sum += 25.0 + wide(mut v, o.label, 11.0, looks.REGULAR) }; sum } }
+        widths.push(5.0 + wide(mut v, f.name, 11.0, looks.REGULAR) + body)
+    }
+    let lines = broken(widths, room - 24.0, 10.0)
+    v.col("fields", ui.Box { w: .Fill, gap: 10.0, pad: insets(12.0, if m.tags.is_empty() { 2.0 } else { 6.0 }, 12.0, 4.0) }) { mut v => for n in 0..lines.len() {
+        v.row("line$n", ui.Box { w: .Fill, h: looks.pt(20.0), gap: 10.0, align: .Center }) { mut v => for k in lines[n] { s.field_one(mut v, d, m, all[k]) } }
+    } }
+    v.describe_label(d.words.t("fields.section"))
+}
+fn chosen_of(d: frame.Desk, m: Mail, f: Field) -> (str, Option<u32>) { let now = m.value(f.id).as_str() ?? ""; for o in f.options { if o.id == now { return (o.label.clone(), o.rgb) } }; (d.words.t("fields.noValue"), .None) }
+fn chosen_w(mut v: ui.View<Msg>, d: frame.Desk, m: Mail, f: Field) -> f32 { let (text, rgb) = chosen_of(d, m, f); std.num.min(wide(mut v, text, 11.0, looks.REGULAR) + 26.0, 180.0) + if rgb is .Some(_) { 13.0 } else { 0.0 } }
+fn swatch(mut v: ui.View<Msg>, rgb: u32) { let style = v.style(ui.Style { bg: looks.paint(rgb), radius: 2.0 }); v.rect("swatch", ui.Box { w: looks.pt(8.0), h: looks.pt(8.0), style }); v.decorative() }
+fn State.field_one(s: State, mut v: ui.View<Msg>, d: frame.Desk, m: Mail, f: Field) {
+    let c = d.c
+    let serial = m.serial
+    v.row("field ${f.id}", ui.Box { w: .Hug, h: .Fill, gap: 5.0, align: .Center }) { mut v =>
+        controls.text_line(mut v, "name", f.name, c.muted, 11.0, lined(d, 16.5), looks.REGULAR)
+        v.decorative()
+        match f.kind {
+            .Tick => controls.checkbox(mut v, c, "it", f.name, false, if m.value(f.id).as_bool() ?? false { .On } else { .Off }, .Field { serial, id: f.id.clone(), what: .Tick })
+            .One => {
+                let (text, rgb) = chosen_of(d, m, f)
+                if rgb is .Some(x) { swatch(mut v, x) }
+                let at = v.scope_id().child("it")
+                tap(mut v, "it", ui.Box { w: looks.pt(std.num.min(wide(mut v, text, 11.0, looks.REGULAR) + 26.0, 180.0)), h: looks.pt(20.0), gap: 4.0 }, Face { bg: .Some(c.surface), hover: .Some(c.hover), edge: .Some(c.line), corner: 4.0, pad: insets(5.0, 0.0, 4.0, 0.0) }, f.name, .Field { serial, id: f.id.clone(), what: .Open { at } }) { mut v =>
+                    controls.text_line(mut v, "text", text, c.ink, 11.0, 16.0, looks.REGULAR, .Fill)
+                    looks.icon(mut v, "icon", looks.ICON_CHEVRON_DOWN, 11.0, c.ink)
+                }
+                v.describe(0, text)
+            }
+            .Several => { let now = names_in(m.value(f.id)); for o in f.options {
+                let on = now.contains(o.id)
+                v.row("one ${o.id}", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
+                    controls.checkbox(mut v, c, "it", "${f.name}: ${o.label}", false, if on { .On } else { .Off }, .Field { serial, id: f.id.clone(), what: .Option { id: o.id.clone() } })
+                    controls.text_line(mut v, "label", o.label, if on { o.rgb ?? c.ink } else { c.muted }, 11.0, lined(d, 16.5), looks.REGULAR)
+                }
+            } }
+            .Text | .Date => {
+                let value = m.value(f.id).as_str() ?? ""
+                if s.typing is .Some(t) { if t.serial == serial && t.id == f.id { value = t.text.clone() } }
+                let box = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), radius: 4.0 })
+                v.row("box", ui.Box { w: looks.pt(FIELD_W), h: looks.pt(20.0), style: box }) { mut v =>
+                    let clear: Option<ui.Color> = .Some(ui.Color.clear())
+                    let ink = looks.paint(if value == "" { c.muted } else { c.ink })
+                    let style = v.style(ui.Style { color: ink, hover_color: ink, pressed_color: ink, caret_ink: looks.paint(c.ink), bg: clear, hover_bg: clear, pressed_bg: clear, pad: insets(5.0, 0.0, 5.0, 0.0), font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 11.0 } })
+                    let id = f.id.clone()
+                    v.field("it", if f.kind is .Date { "yyyy-mm-dd" } else { "" }, value, ui.FieldSpec { h: looks.pt(20.0), style }, |move text| -> Msg { .Field { serial, id: id.clone(), what: .Type { text } } })
+                    v.describe_label(f.name)
+                    v.on_key(.Enter, ui.Mods {}, .Field { serial, id: f.id.clone(), what: .Done })
+                    v.on_input_masked(ui.InputMask.of(.Blur)) { move _e => .Send(Msg.Field { serial, id: id.clone(), what: .Done }) }
+                }
+            }
+        }
+    }
+}

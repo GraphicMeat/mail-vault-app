@@ -1,0 +1,52 @@
+/// What the parts without drawing ask for. They know no window, no desk and no clock but the one they are handed, so a
+/// test plays every loss of the connection against them. `compose.blood` puts these on the desk.
+namespace compose
+
+pub enum Out {
+    Call { tag: str, method: client.Method, params: str }
+    /// The newest with a tag counts.
+    After { tag: str, ms: u64 }
+}
+
+/// One line of a JSON object: `,"key":"text"`.
+fn field(key: str, value: str) -> str { ",\"$key\":${std.json.encode(value)}" }
+/// The same, left out when there is nothing.
+fn field_if(key: str, value: str) -> str { if value == "" { "" } else { field(key, value) } }
+fn yes_no(key: str, value: bool) -> str { ",\"$key\":$value" }
+
+/// A value inside a JSON object, by its path: `at(v, "current.identity.uid")`.
+fn at(v: std.json.Value, path: str) -> std.json.Value {
+    let now = v.clone()
+    for key in std.text.split(path, ".") { now = now.get(key) ?? .Null }
+    now
+}
+fn text_at(v: std.json.Value, path: str) -> str { at(v, path).as_str() ?? "" }
+fn count_at(v: std.json.Value, path: str) -> u64 { at(v, path).as_u64() ?? 0 }
+fn flag_at(v: std.json.Value, path: str) -> bool { at(v, path).as_bool() ?? false }
+
+/// An id in the form the daemon's own have. Two screens never make one in the same second with the same count, so the
+/// clock and a counter are enough; the daemon only compares them.
+fn new_id(at_secs: i64, nth: u64, salt: str) -> str {
+    let seed = at_secs.to_u64()
+    for b in std.bytes.of_str(salt) { seed = std.rand.splitmix_mix(seed ^ b.to_u64()) }
+    let rng = std.rand.seeded(std.rand.splitmix_mix(seed) ^ nth)
+    let hex = "${sixteen(rng.next())}${sixteen(rng.next())}"
+    "${hex[0..8]}-${hex[8..12]}-4${hex[13..16]}-a${hex[17..20]}-${hex[20..32]}"
+}
+fn sixteen(x: u64) -> str {
+    let out = ""
+    for i in 0..16u64 {
+        let d = (x >> ((15 - i) * 4)) & 15
+        out.push("0123456789abcdef"[d..d + 1])
+    }
+    out
+}
+fn index_of(s: str, what: str) -> Option<u64> { let i = std.text.find(s, what) catch { _ => return .None }; .Some(i) }
+fn last_index_of(s: str, what: str) -> Option<u64> { let i = std.text.rfind(s, what) catch { _ => return .None }; .Some(i) }
+fn lower(s: str) -> str { std.text.ascii_lower_str(s) }
+fn upper(s: str) -> str {
+    let b: Vec<u8> = []
+    for c in std.bytes.of_str(s) { b.push(if c >= 97 && c <= 122 { c - 32 } else { c }) }
+    std.bytes.Bytes.from_vec(move b).to_str() ?? ""
+}
+fn trim(s: str) -> str { std.text.trim(s).clone() }

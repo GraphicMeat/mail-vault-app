@@ -1,0 +1,125 @@
+/// The check before a mail leaves: `settings.get` for the version it speaks of, then `compose.check`.
+/// Ported from composePrep.js and useComposeSend.js. Both calls only read, so a lost answer costs nothing but a click.
+namespace compose
+
+@derive(Eq, Show)
+pub enum Verdict {
+    /// Words for the error bar, and the address they name.
+    Invalid { key: str, address: str }
+    /// "See attached", and nothing is. Asks before it goes on.
+    Attachment
+    Size { limit: u64 }
+    /// Out now, with its own undo window or the one of the settings.
+    Ready { delay: Option<u64> }
+    /// At a set time, by the daemon.
+    ReadyAt { local: str, tz: str }
+}
+@derive(Copy, Eq, Show)
+enum CheckStep { Idle, Version, Asked }
+
+/// What is asked, frozen when Send was pressed.
+pub struct Question {
+    pub words: Words
+    pub mode: str = "new"
+    pub forward: bool = false
+    /// Only what the person wrote, without the original.
+    pub body: str = ""
+    pub count: u64 = 0
+    pub bytes: u64 = 0
+    pub plan: Plan = .Now
+    pub local: str = "", pub tz: str = ""
+    /// Of this computer.
+    pub here: str = "UTC"
+    /// "Send anyway" was pressed for exactly this mail.
+    pub anyway: bool = false
+    pub draft: str = "", pub revision: u64 = 0
+}
+
+pub struct Check {
+    pub no: u64
+    priv step: CheckStep = .Idle
+    /// Every check has its own id, which the answer repeats: an old answer never counts for a new click.
+    priv asked: str = ""
+    priv version: u64 = 0
+    priv tries: u64 = 0
+    pub question: Option<Question> = .None
+}
+pub const NOT_PREPARED: str = "compose.preparationUnavailable"
+const CONFLICTS: u64 = 3
+
+pub fn Check.busy(c: Check) -> bool { c.step != .Idle }
+fn Check.tag(c: Check, what: str) -> str { "check:${c.no}:$what" }
+pub fn Check.start(mut c: Check, move q: Question, mut out: Vec<Out>) {
+    if c.busy() { return }
+    c.question = .Some(move q)
+    c.tries = 0
+    c.version_first(mut out)
+}
+fn Check.version_first(mut c: Check, mut out: Vec<Out>) {
+    c.step = .Version
+    c.asked = "${c.no}-${(std.num.parse_u64(after_dash(c.asked)) ?? 0) + 1}"
+    out.push(.Call { tag: c.tag("version"), method: client.Method.SETTINGS_GET, params: "{\"keys\":[\"mailvault-theme\"]}" })
+}
+fn after_dash(id: str) -> str { let parts = std.text.split(id, "-"); parts[parts.len() - 1].clone() }
+/// An edit while it is asked: that answer is for other words.
+pub fn Check.drop(mut c: Check) { c.step = .Idle }
+
+pub fn Question.params(q: Question, id: str, version: u64) -> str {
+    let w = q.words
+    let plan = match q.plan { .Now => "null", .In { minutes } => "{\"kind\":\"in\",\"minutes\":$minutes}", .At => "{\"kind\":\"at\"}" }
+    let at_time = if q.local != "" && q.tz != "" { "{\"localTime\":${std.json.encode(q.local)}${field("tz", q.tz)}}" } else { "null" }
+    let draft = if q.draft != "" { "${field("draftId", q.draft)},\"revision\":${q.revision}" } else { "" }
+    "{\"requestId\":${std.json.encode(id)},\"expectedSettingsVersion\":$version$draft${field("accountId", w.account)}${field("fromAddress", w.from)}${field("mode", q.mode)}${field("inReplyTo", w.answers)}${yes_no("forward", q.forward)}${field("to", w.to)}${field("cc", w.cc)}${field("bcc", w.bcc)}${field("subject", w.subject)},\"attachmentCount\":${q.count},\"attachmentBytes\":${q.bytes}${field("authoredBodyText", q.body)},\"sendPlan\":$plan,\"scheduleDraft\":$at_time${field("timeZone", q.here)}${yes_no("sendAnyway", q.anyway)}}"
+}
+
+/// `.Ok` when there is something to do now, `.Err` with a key for the error bar, None while it goes on.
+pub fn Check.heard(mut c: Check, what: str, told: Result<str, client.CallError>, mut out: Vec<Out>) -> Option<Result<Verdict, str>> {
+    let v: std.json.Value = .Null
+    if told is .Ok(text) { v = std.json.Value.parse(text) ?? .Null }
+    let .Some(q) = c.question else { return .None }
+    if what == "version" && c.step == .Version {
+        let .Some(version) = at(v, "version").as_u64() else { c.step = .Idle; return .Some(.Err(problem(told))) }
+        c.version = version
+        c.step = .Asked
+        out.push(.Call { tag: c.tag(c.asked), method: client.Method.COMPOSE_CHECK, params: q.params(c.asked, version) })
+        return .None
+    }
+    if what != c.asked || c.step != .Asked { return .None }
+    if told is .Err(.Refused { message, .. }) {
+        // The settings changed in between, as they do when a window is saved.
+        if message == "errors.settingsConflict" && c.tries + 1 < CONFLICTS { c.tries += 1; c.version_first(mut out); return .None }
+    }
+    c.step = .Idle
+    if told is .Err(_) { return .Some(.Err(problem(told))) }
+    if text_at(v, "requestId") != c.asked || at(v, "settingsVersion").as_u64() != .Some(c.version) || text_at(v, "draftId") != q.draft || count_at(v, "revision") != (if q.draft == "" { 0 } else { q.revision }) { return .Some(.Err(NOT_PREPARED)) }
+    if verdict(v) is .Some(it) { .Some(.Ok(it)) } else { .Some(.Err(NOT_PREPARED)) }
+}
+fn problem(told: Result<str, client.CallError>) -> str {
+    if told is .Err(e) { let key = e.key(); return if key == "errors.settingsConflict" { NOT_PREPARED } else { key } }
+    NOT_PREPARED
+}
+/// Only what the daemon is known to answer; anything else is no answer.
+fn verdict(v: std.json.Value) -> Option<Verdict> {
+    match text_at(v, "kind") {
+        "confirm_attachment" => .Some(.Attachment)
+        "confirm_size" => if at(v, "limitBytes").as_u64() is .Some(limit) { .Some(.Size { limit }) } else { .None }
+        "invalid" => {
+            let key = text_at(v, "key")
+            let address = text_at(v, "args.address")
+            if key == "compose.invalidRecipient" { return if address == "" { .None } else { .Some(.Invalid { key, address }) } }
+            match key {
+                "compose.pleaseEnterLeastOneRecipient" | "compose.noAccountSelected" | "compose.noSendFromAddress" | "scheduled.picker.pastTime" => .Some(.Invalid { key, address: "" })
+                _ => .None
+            }
+        }
+        "ready" => {
+            let route = at(v, "route")
+            let (local, tz) = (text_at(route, "draft.localTime"), text_at(route, "draft.tz"))
+            if at(route, "draft").is_object() { return if read_minute(local) is .Some(_) && tz != "" { .Some(.ReadyAt { local, tz }) } else { .None } }
+            if route.encode() == "{\"delay\":null}" { return .Some(.Ready { delay: .None }) }
+            if at(route, "delay").as_u64() is .Some(secs) { if secs >= 60 && secs <= 300 && secs % 60 == 0 { return .Some(.Ready { delay: .Some(secs) }) } }
+            .None
+        }
+        _ => .None
+    }
+}

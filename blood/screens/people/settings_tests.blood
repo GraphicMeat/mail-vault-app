@@ -1,0 +1,112 @@
+namespace people
+
+const SUB: str = "[{\"address\":\"news@example.com\",\"name\":\"News\",\"count\":3,\"method\":\"one-click\",\"listUnsubscribe\":\"<https://example.com/u>\"}]"
+
+test "an unsubscribe is asked first, sent once, and not called done when not known" {
+    provide { std.sys.Host } {
+        for k in 0..3 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.hear(.Fresh, mut d)
+            answered(mut s, mut d, "unsub.senders.1.a1", SUB)
+            d.orders = []
+            s.on(.Unsub(.Ask { account: "a1", address: "news@example.com" }), mut d)
+            assert times(calls(mut d), "unsubscribe") == 0
+            s.hear(.Layer(.Chose { key: "people:unsub", id: "confirm" }), mut d)
+            let tag = tag_of(d, client.Method.UNSUBSCRIBE)
+            assert times(calls(mut d), "unsubscribe") == 1
+            failed(mut s, mut d, tag, dropped(k))
+            let after = calls(mut d)
+            assert times(after, "unsubscribe") == 0 && times(after, "unsubscribe.senders") == 1 && s.unsub.senders.len() == 1
+        }
+    }
+}
+test "a rule that may not have been saved keeps its words and is not sent again" {
+    provide { std.sys.Host } {
+        for k in 0..3 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.on(.Tags(.New { focus: ui.key("x") }), mut d)
+            s.on(.Tags(.Text { key: "name", text: "Bills" }), mut d)
+            s.on(.Tags(.Text { key: "instruction", text: "Bills and receipts" }), mut d)
+            s.tags.tags = [TagRow { id: "t1", name: "Bills" }]
+            s.tags.chose(mut d, "tags-tag", "t1")
+            d.orders = []
+            s.on(.Tags(.Save), mut d)
+            s.on(.Tags(.Save), mut d)
+            let tag = tag_of(d, client.Method.AUTO_TAGS_CREATE)
+            assert times(calls(mut d), "auto_tags.create") == 1
+            failed(mut s, mut d, tag, dropped(k))
+            assert times(calls(mut d), "auto_tags.create") == 0 && s.tags.draft is .Some(_) && s.tags.error != ""
+        }
+    }
+}
+test "a rule holds only the filters that are set" {
+    let d = Draft { tag: "t1", text: std.Map.new() }
+    put(mut d, "name", " Bills ")
+    put(mut d, "instruction", "x")
+    put(mut d, "olderThanDays", "7")
+    put(mut d, "hasAttachments", "yes")
+    assert draft_json(d) == "{\"name\":\"Bills\",\"instruction\":\"x\",\"constraints\":{\"olderThanDays\":7,\"hasAttachments\":true},\"tagId\":\"t1\",\"inboxAction\":\"keep\",\"minConfidence\":0.70,\"allowRemote\":false,\"provider\":null,\"enabled\":false}"
+}
+test "the past of one rule is not shown at another, and its undo names its batch" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Event { topic: client.Topic.AutoTagBackfillComplete, payload: "{\"ruleId\":\"r1\",\"batchId\":\"b1\",\"processed\":5,\"total\":5,\"assigned\":2}" }, mut d)
+        assert s.tags.run_of("r2") is .None
+        let .Some(run) = s.tags.run_of("r1") else { assert false; return }
+        assert run.done && run.batch == "b1" && run.assigned == 2
+    }
+}
+test "a sender opens its mail: the settings close, its account opens, and the search holds its address" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.on(.Unsub(.Search { account: "a1", address: "news@example.com" }), mut d)
+        let (shut, looked) = (false, false)
+        for o in d.orders { if o is .Say(said) { if said is .CloseSettings { shut = true }; if said is .SearchFor { text } { looked = shut && text.contains("news@example.com") } } }
+        assert looked
+    }
+}
+test "asked from the list or a mail: its head is read first, and the row alone will do" {
+    provide { std.sys.Host } {
+        for read in [true, false] {
+            let d = desk_for_test()?
+            let s = State {}
+            let mail = frame.Key { account: "a1", mailbox: "INBOX", uid: 7 }
+            d.rows = [frame.Row { key: mail.clone(), mail: std.json.decode<client.Mail>("{\"uid\":7,\"listUnsubscribe\":\"<https://example.com/row>\",\"from\":{\"address\":\"news@example.com\"}}")? }]
+            s.hear(.Said(.Unsubscribe { mail }), mut d)
+            let tag = tag_of(d, client.Method.LOAD_EMAIL_CACHE_BY_UIDS)
+            d.orders = []
+            if read { answered(mut s, mut d, tag, "[{\"uid\":7,\"listUnsubscribe\":\"<https://example.com/u>\",\"listUnsubscribePost\":\"List-Unsubscribe=One-Click\",\"from\":{\"address\":\"news@example.com\",\"name\":\"News\"}}]") }
+            else { failed(mut s, mut d, tag, dropped(0)) }
+            let icon = ""
+            for o in d.orders { if o is .Ask(q) { icon = q.icon.clone() } }
+            assert icon == looks.ICON_MAIL_X
+            s.hear(.Layer(.Chose { key: "people:unsub", id: "confirm" }), mut d)
+            let sent = calls(mut d)
+            assert times(sent, "unsubscribe") == 1 && sent[0].contains(if read { "One-Click" } else { "example.com/row" })
+        }
+    }
+}
+test "one sender in two accounts: the link of the account that was pressed is used" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Fresh, mut d)
+        answered(mut s, mut d, "unsub.senders.1.a1", SUB)
+        let other = s.unsub.senders[0].clone()
+        other.account = .Some("a2")
+        other.link = .Some("<https://example.com/other>")
+        s.unsub.senders[0].account = .Some("a1")
+        let mine = s.unsub.senders[0].clone()
+        s.unsub.senders = [move other, move mine]
+        d.orders = []
+        s.on(.Unsub(.Ask { account: "a1", address: "news@example.com" }), mut d)
+        s.hear(.Layer(.Chose { key: "people:unsub", id: "confirm" }), mut d)
+        let asked = ""
+        for c in calls(mut d) { if c.starts_with("unsubscribe ") { asked = c.clone() } }
+        assert asked.contains("example.com/u>") && !asked.contains("example.com/other")
+    }
+}

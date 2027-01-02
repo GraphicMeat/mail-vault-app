@@ -1,0 +1,200 @@
+/// MailVault's daemon, asked and heard from off the window's thread.
+///
+///     let c = client.open(home, client.Options { read_only: true })?
+///     scope {
+///         let worker = fork { c.work() }
+///         let ticket = c.call(client.Method.DAEMON_STATUS, "{}")     // never waits
+///         // the window loop: r.sh.fd(c.bell(), .News), and on .News:
+///         for a in c.news().answers { if a.ticket == ticket { .. } }
+///         c.close()
+///         worker.join_ok()
+///     }
+///     client.release(move c)
+namespace client
+
+pub struct Options {
+    /// Refuses every call that isn't on the list of reading ones (`harmless`).
+    pub read_only: bool = false
+}
+
+/// The answer to one call. Each call gets exactly one, unless it was cancelled.
+pub struct Answer {
+    pub ticket: u64
+    pub method: Method
+    /// The `result` as JSON text, "null" when the daemon gave none.
+    pub result: Result<str, CallError>
+}
+
+pub enum Event {
+    /// Read everything on screen again: events were missed while the connection was away. Also sent the first time.
+    /// `build` goes into `check_build`.
+    Connected { build: str, version: str, pid: u64 }
+    /// Sent once; the client keeps trying.
+    Gone { why: Why }
+    /// `payload` is JSON text.
+    Heard { topic: Topic, payload: str }
+    /// Events were lost because someone read too slowly: `daemon-events-lagged`. Read everything on screen again.
+    Lagged { missed: u64 }
+}
+
+/// True when the call changes nothing and reaches no server, whatever daemon it meets. Most calls are judged by name
+/// alone; a few only with these params. An account given along makes the daemon fetch its token from the keychain or
+/// the provider, so no call may carry one.
+pub fn harmless(method: Method, params: str) -> bool {
+    if !method.reads() && !sometimes(method) { return false }
+    let p = std.json.Value.parse(params) catch { _ => return false }
+    for key in ["account", "accountJson", "sourceAccount", "destAccount"] { if !((p.get(key) ?? .Null) is .Null) { return false } }
+    let targets = p.get("targets") ?? .Null
+    for i in 0..targets.len() { if !(((targets.at(i) ?? .Null).get("account") ?? .Null) is .Null) { return false } }
+    if method == Method.BULK_STATUS { return !((p.get("fenceUnstarted") ?? .Null).as_bool() ?? false) }
+    if method == Method.DRAFTS_LIST { return !((p.get("includeContent") ?? .Null).as_bool() ?? false) }
+    if method == Method.MAIL_SEARCH_START { return (p.get("location") ?? .Null).as_str() == .Some("local") }
+    true
+}
+/// The two of insights hold a model in the daemon's memory; a search ends one that MailVault itself has running.
+priv fn sometimes(m: Method) -> bool { for of in [Method.BULK_STATUS, Method.DRAFTS_LIST, Method.MAIL_SEARCH_START, Method.MAIL_SEARCH_CANCEL, Method.INSIGHTS_BUILD, Method.INSIGHTS_RELEASE] { if of == m { return true } }; false }
+
+pub struct News { pub answers: Vec<Answer>, pub events: Vec<Event> }
+
+/// Events kept for a window that isn't reading: as many as the daemon keeps for us.
+priv const KEPT_EVENTS: u64 = 1024
+
+/// Shared by the program's threads; one of them runs `work`.
+pub struct Client {
+    priv home: str
+    priv options: Options
+    priv asks: std.sync.Channel<Ask>
+    priv answers: std.sync.Channel<Settled>
+    priv events: std.sync.Channel<Event>
+    priv missed: std.sync.Atomic<u64>
+    priv next: std.sync.Atomic<u64>
+    priv cancelled: std.sync.Mutex<Vec<u64>>
+    /// A pair of sockets used as two bells: a byte to `near` says "news", one to `far` says "asks".
+    priv near: std.os.Fd
+    priv far: std.os.Fd
+    priv news_rung: std.sync.Atomic<bool>
+    priv asks_rung: std.sync.Atomic<bool>
+}
+
+priv struct Asked { ticket: u64, method: Method, line: str, until: Option<u64>, allowed: bool, again: bool = false }
+/// Someone blocked in `ask`.
+priv linear struct Waiter { ticket: u64, to: std.sync.Sink<Answer> }
+priv linear enum Ask { Call { asked: Asked }, Wait { waiter: Waiter }, Cancel { ticket: u64 } }
+/// `Forget` follows the last answer a cancelled call can have.
+priv enum Settled { Answer { answer: Answer }, Forget { ticket: u64 } }
+
+pub fn open(home: str, options: Options = Options {}) -> Client needs { std.sys.Unix } fails { std.sys.IoError } {
+    let (near, far) = std.sys.Unix.pair_nonblocking()?
+    Client {
+        home: home.clone(), options: options.clone()
+        asks: std.sync.Channel.new<Ask>(0), answers: std.sync.Channel.new<Settled>(0), events: std.sync.Channel.new<Event>(0)
+        missed: std.sync.Atomic.new(0u64), next: std.sync.Atomic.new(1u64), cancelled: std.sync.Mutex.new<Vec<u64>>([])
+        near, far, news_rung: std.sync.Atomic.new(false), asks_rung: std.sync.Atomic.new(false)
+    }
+}
+
+/// Becomes readable when there is news: give it to the window loop with `Shell.fd`.
+pub fn Client.bell(c: Client) -> i32 { std.os.Fd.borrow(c.near).raw_fd() }
+
+priv fn ring(rung: std.sync.Atomic<bool>, from: std.os.Fd) needs { std.sys.Net } {
+    let (_, first) = rung.compare_exchange(false, true, .SeqCst, .SeqCst)
+    // A full socket has rung already.
+    if first { std.sys.Net.send(from, b"!") catch { _ => () } }
+}
+/// Call before reading what the bell was about, or a ring in between is lost.
+priv fn silence(rung: std.sync.Atomic<bool>, at: std.os.Fd) needs { std.sys.Net } {
+    let sink = std.bytes.Bytes.with_capacity(64)
+    let _ = std.sys.Net.recv_upto(at, mut sink, 64) ?? 0
+    rung.store(false, .SeqCst)
+}
+
+/// Asks and returns at once; the answer comes with `news` under the ticket given back. `params` is a JSON object.
+pub fn Client.call(c: Client, method: Method, params: str) -> u64 needs { std.sys.Net, std.sys.Clock } {
+    let ticket = c.next.fetch_add(1u64, .Relaxed)
+    c.send(ticket, method, params)
+    ticket
+}
+
+priv fn Client.send(c: Client, ticket: u64, method: Method, params: str) needs { std.sys.Net, std.sys.Clock } {
+    // The only way to the daemon, so the only place to refuse.
+    let allowed = !c.options.read_only || harmless(method, params)
+    let line = if !allowed { "" } else if one_line(params) is .Some(p) { call_line(ticket, method.name(), p) } else { "" }
+    let until: Option<u64> = if method.limit() is .Some(secs) { .Some(std.sys.Clock.now() + secs * 1_000_000_000) } else { .None }
+    if move c.asks.try_send(.Call { asked: Asked { ticket, method, line, until, allowed } }) is .Err(back) {
+        drop_unsent(move back)
+        // Closed already: still one answer per call.
+        let _ = c.answers.try_send(.Answer { answer: Answer { ticket, method, result: .Err(.Unavailable { why: .Closed }) } })
+        ring(c.news_rung, c.far)
+        return
+    }
+    ring(c.asks_rung, c.near)
+}
+
+/// Asks and waits. For a worker of the program's own, never the window's thread. Ends early when its scope is cancelled.
+pub fn Client.ask(c: Client, method: Method, params: str) -> str needs { std.sys.Net, std.sys.Clock } fails { CallError } {
+    let ticket = c.next.fetch_add(1u64, .Relaxed)
+    let answers = std.sync.Channel.new<Answer>(1)
+    defer std.sync.Channel.release(move answers)
+    if move c.asks.try_send(.Wait { waiter: Waiter { ticket, to: answers.sink() } }) is .Err(back) {
+        drop_unsent(move back)
+        fail .Unavailable { why: .Closed }
+    }
+    c.send(ticket, method, params)
+    let got = answers.recv() catch { _ => { c.cancel(ticket); fail CallError.Lost } }
+    got.result?
+}
+
+/// Forgets a call: no answer comes any more, not even one already on its way. The daemon may still do it.
+pub fn Client.cancel(c: Client, ticket: u64) needs { std.sys.Net } {
+    c.cancelled.with { mut list => list.push(ticket) }
+    if move c.asks.try_send(.Cancel { ticket }) is .Err(back) { drop_unsent(move back) }
+    ring(c.asks_rung, c.near)
+}
+
+/// Everything that came since the last time. Never waits.
+pub fn Client.news(c: Client) -> News needs { std.sys.Net } {
+    silence(c.news_rung, c.near)
+    let out = News { answers: [], events: [] }
+    while move c.answers.try_recv() is .Ok(settled) {
+        match move settled {
+            .Answer { answer } => {
+                let ticket = answer.ticket
+                let forgotten = c.cancelled.with { mut list => list.contains(ticket) }
+                if !forgotten { out.answers.push(move answer) }
+            }
+            .Forget { ticket } => c.cancelled.with { mut list => list.retain { t => t != ticket } }
+        }
+    }
+    let missed = c.missed.load(.SeqCst)
+    if missed > 0 {
+        let _ = c.missed.fetch_sub(missed, .SeqCst)
+        out.events.push(.Lagged { missed })
+    }
+    while move c.events.try_recv() is .Ok(event) { out.events.push(move event) }
+    out
+}
+
+/// Ends `work`. Calls still out are answered with `Lost`.
+pub fn Client.close(c: Client) needs { std.sys.Net } {
+    c.asks.close()
+    ring(c.asks_rung, c.near)
+}
+
+/// After `work` has ended.
+pub fn release(move c: Client) needs { std.sys.Net } {
+    let Client { asks, answers, events, near, far, home: _, options: _, missed: _, next: _, cancelled, news_rung: _, asks_rung: _ } = move c
+    let _ = std.sync.Mutex.into_inner(move cancelled)
+    std.sync.Channel.close_drain(move asks) { move a => drop_ask(move a) }
+    std.sync.Channel.release(move answers)
+    std.sync.Channel.release(move events)
+    std.sys.Net.close_quiet(move near)
+    std.sys.Net.close_quiet(move far)
+}
+
+priv fn drop_unsent(move e: std.sync.SendError<Ask>) { match move e { .Full { item } | .Closed { item } => drop_ask(move item) } }
+priv fn drop_ask(move a: Ask) {
+    match move a {
+        .Wait { waiter } => { let Waiter { to, .. } = move waiter; std.sync.Sink.release(move to) }
+        .Call { .. } | .Cancel { .. } => ()
+    }
+}

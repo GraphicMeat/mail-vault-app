@@ -1,0 +1,201 @@
+/// A settings page as data: cards of rows. Each row says what it shows and which setting it writes, so one
+/// renderer draws every page, one `change` writes every setting, and search can land on a row by its id.
+namespace settings
+
+pub struct Opt { pub id: str, pub label: str, pub note: str = "", pub icon: str = "" }
+pub struct Btn {
+    pub id: str
+    pub label: str
+    pub kind: controls.Kind = .Secondary
+    pub size: controls.Size = .Sm
+    pub wide: bool = false
+    pub icon: str = ""
+    pub disabled: bool = false
+    pub busy: bool = false
+    /// On the ground of the page, not of its card.
+    pub on_page: bool = false
+}
+
+pub enum Control {
+    None
+    Switch { on: bool }
+    Select { of: Vec<Opt>, chosen: str }
+    /// As wide as their place.
+    Segments { of: Vec<Opt>, chosen: str }
+    /// Drawn by the page: cards to choose from, a list of switches.
+    Drawn { of: Vec<Bit> }
+    /// Round color dots, one per palette.
+    Swatches { of: Vec<Opt>, chosen: str }
+    Slider { value: f64, least: f64, most: f64, step: f64, shown: str, marks: Vec<str> }
+    Text { value: str, hint: str }
+    Buttons { of: Vec<Btn> }
+    /// A Premium lock in the place of the control.
+    Locked { label: str }
+}
+
+/// How a row places its control.
+@derive(Copy, Eq)
+pub enum Form {
+    /// Beside the text, in a column of its own.
+    Beside
+    /// At the far right of the text.
+    Flex
+    /// The same with larger text.
+    Big
+    /// The same with words that aren't strong.
+    Plain
+    /// Under the text, as wide as the row.
+    Stacked
+    /// The same with larger text.
+    BigStacked
+    /// A slider under its name and value, its marks under it.
+    Scale
+    /// The text alone.
+    Line
+    /// The control alone.
+    Bare
+}
+
+pub struct Item {
+    /// Today's label key, where the row has one: search lands on it.
+    pub id: str
+    pub label: str = ""
+    pub help: str = ""
+    /// What the line says for its other choices: it keeps the height of the longest.
+    pub hints: Vec<str> = []
+    /// One more line under it.
+    pub more_help: str = ""
+    /// A line under the control.
+    pub note: str = ""
+    pub control: Control = .None
+    /// The setting it writes, `store:key.field`; "" does nothing by itself.
+    pub set: str = ""
+    /// The setting holds a number.
+    pub numeric: bool = false
+    pub form: Form = .Beside
+    /// A small heading over the row.
+    pub head: str = ""
+    /// Written in the warning's color.
+    pub warn: str = ""
+    pub off: bool = false
+    /// More under the control: an example.
+    pub more: Vec<Bit> = []
+}
+
+pub struct Card {
+    pub key: str
+    pub title: str = ""
+    pub icon: str = ""
+    pub intro: str = ""
+    pub items: Vec<Item> = []
+    /// Without a box around it: the groups of Appearance.
+    pub bare: bool = false
+    pub danger: bool = false
+    /// Its own edge and ground.
+    pub edge: Option<u32> = .None
+    pub ground: Option<u32> = .None
+    /// A label key search may land on that names the card itself.
+    pub also: str = ""
+    /// Under the rows, or in their place.
+    pub more: Vec<Bit> = []
+    /// Between two rows.
+    pub gap: f32 = 0.0
+    /// Under the heading, and under the intro.
+    pub after: f32 = 16.0
+    pub after_intro: f32 = 16.0
+    /// The heading's line; 20 is that of a smaller one.
+    pub line: f32 = 27.0
+    pub small_intro: bool = false
+    /// A heading of 14 with its words right under it.
+    pub small: bool = false
+    /// More room over it than between other cards.
+    pub above: f32 = 0.0
+    pub below: f32 = 0.0
+}
+
+pub struct Page {
+    pub intro: str = ""
+    pub cards: Vec<Card> = []
+    /// Appearance's rows give their controls more room.
+    pub wide_controls: bool = false
+    /// Takes the whole reading width with them.
+    pub broad: bool = false
+}
+
+/// The characters of `s`, each as a string.
+fn letters(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < s.len() {
+        let n = std.text.decode_char(s, at).len
+        out.push(s[at..at + n].clone())
+        at += n
+    }
+    out
+}
+fn opt(id: str, label: str) -> Opt { Opt { id: id.clone(), label: label.clone() } }
+fn card(key: str, move items: Vec<Item> = []) -> Card { Card { key: key.clone(), items: move items } }
+fn btn(id: str, label: str, kind: controls.Kind = .Secondary) -> Btn { Btn { id: id.clone(), label: label.clone(), kind } }
+
+/// Whether search can land on `id` here: a row, or a card.
+pub fn Page.has(p: Page, id: str) -> bool {
+    for c in 0..p.cards.len() { if p.cards[c].also == id { return true } }
+    p.item(id) is .Some(_) || (p.cards.find_index { c => lands(c.more, id) }) is .Some(_)
+}
+fn lands(of: Vec<Bit>, id: str) -> bool {
+    for i in 0..of.len() {
+        if of[i] is .Row { lay, of: kids } | .Col { lay, of: kids } { if lay.id == id || lands(kids, id) { return true } }
+        if of[i] is .Set { item } { if item.control is .Drawn { of: kids } { if lands(kids, id) { return true } } }
+    }
+    false
+}
+pub fn Page.item(p: Page, id: str) -> Option<Item> {
+    for c in 0..p.cards.len() {
+        for i in 0..p.cards[c].items.len() {
+            if p.cards[c].items[i].id == id { return .Some(p.cards[c].items[i].clone()) }
+            if in_item(p.cards[c].items[i], id) is .Some(it) { return .Some(it.clone()) }
+        }
+        if in_bits(p.cards[c].more, id) is .Some(it) { return .Some(it.clone()) }
+    }
+    .None
+}
+fn in_item(item: Item, id: str) -> Option<Item> {
+    if item.control is .Drawn { of } { if in_bits(of, id) is .Some(it) { return .Some(it.clone()) } }
+    in_bits(item.more, id)
+}
+fn in_bits(of: Vec<Bit>, id: str) -> Option<Item> {
+    for i in 0..of.len() {
+        match of[i] {
+            .Set { item } => {
+                if item.id == id { return .Some(item.clone()) }
+                if in_item(item, id) is .Some(it) { return .Some(it.clone()) }
+            }
+            .Row { of: kids, .. } | .Col { of: kids, .. } => if in_bits(kids, id) is .Some(it) { return .Some(it.clone()) }
+            _ => {}
+        }
+    }
+    .None
+}
+/// All a page says, for the tests.
+pub fn Page.text(p: Page) -> str {
+    let out = p.intro.clone()
+    for c in 0..p.cards.len() {
+        let k = p.cards[c]
+        out.push("\n${k.title}\n${k.intro}")
+        for i in 0..k.items.len() { said_by(mut out, k.items[i]) }
+        said(mut out, k.more)
+    }
+    out
+}
+fn said_by(mut out: str, item: Item) { out.push("\n${item.label}\n${item.help}\n${item.note}\n${item.warn}"); if item.control is .Drawn { of } { said(mut out, of) }; said(mut out, item.more) }
+fn said(mut out: str, of: Vec<Bit>) {
+    for i in 0..of.len() {
+        match of[i] {
+            .Text { text, .. } => out.push("\n$text")
+            .Set { item } => said_by(mut out, item)
+            .Push { b } => out.push("\n[${b.label}]")
+            .Row { of: kids, .. } | .Col { of: kids, .. } => said(mut out, kids)
+            _ => {}
+        }
+    }
+}

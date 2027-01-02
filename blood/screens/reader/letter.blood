@@ -1,0 +1,245 @@
+/// A mail as the daemon gives it (`maildir_read_light`), and what the reader works out from it.
+namespace reader
+
+@derive(Eq, Show)
+pub struct Person { pub name: str = "", pub address: str = "" }
+@derive(Eq, Show)
+pub struct File {
+    pub name: str
+    pub kind: str
+    pub size: u64
+    /// Without its brackets.
+    pub cid: str
+    /// Its place among the mail's parts; the daemon asks for it by this.
+    pub at: u64
+}
+pub struct Letter {
+    pub id: str = ""
+    pub parent: str = ""
+    pub refs: Vec<str> = []
+    pub subject: str = ""
+    pub from: Person = Person {}
+    pub to: Vec<Person> = []
+    pub cc: Vec<Person> = []
+    pub reply_to: Vec<Person> = []
+    pub date: str = ""
+    pub text: str = ""
+    pub html: str = ""
+    pub files: Vec<File> = []
+    pub flags: Vec<str> = []
+    pub unsubscribe: str = ""
+    pub list_id: str = ""
+    pub precedence: str = ""
+    /// The header fields that the sender check reads, as they came.
+    pub proof: std.json.Value = .Null
+    /// "decrypted", "locked" or "".
+    pub pgp: str = ""
+    /// The same for S/MIME.
+    pub encrypted: str = ""
+    pub smime: std.json.Value = .Null
+    /// In the vault; on the server; `.None` while nobody has said.
+    pub stored: bool = false
+    pub on_server: Option<bool> = .None
+}
+
+/// The value at `key` as text, "" when there is none.
+pub fn word_of(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).as_str() ?? "" }
+pub fn flag_of(v: std.json.Value, key: str) -> bool { (v.get(key) ?? .Null).as_bool() ?? false }
+pub fn number_of(v: std.json.Value, key: str) -> u64 { let n = (v.get(key) ?? .Null).as_f64() ?? 0.0; if n > 0.0 { n.to_u64() } else { 0 } }
+pub fn list_of(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let inner = v.get(key) ?? .Null
+    if !inner.is_array() { return [] }
+    [inner.at(i) ?? .Null for i in 0..inner.len()]
+}
+fn words_of(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in list_of(v, key) { if one.as_str() is .Some(s) { out.push(s) } }
+    out
+}
+fn person_of(v: std.json.Value) -> Person { Person { name: word_of(v, "name"), address: word_of(v, "address") } }
+fn people_of(v: std.json.Value, key: str) -> Vec<Person> {
+    let one = v.get(key) ?? .Null
+    if one.is_object() { return [person_of(one)] }
+    list_of(v, key).map(|p| person_of(p))
+}
+
+pub fn Letter.locked(l: Letter) -> bool { l.pgp == "locked" || l.encrypted == "locked" }
+pub fn letter_of(v: std.json.Value) -> Option<Letter> {
+    if !v.is_object() { return .None }
+    let files: Vec<File> = []
+    for f in list_of(v, "attachments") {
+        files.push(File { name: word_of(f, "filename"), kind: word_of(f, "contentType"), size: number_of(f, "size"), cid: bare(word_of(f, "contentId")), at: files.len() })
+    }
+    let smime = v.get("smime") ?? .Null
+    let server = v.get("serverPresent") ?? .Null
+    .Some(Letter {
+        id: bare(word_of(v, "messageId")), parent: bare(word_of(v, "inReplyTo")), refs: words_of(v, "references").map(|r| bare(r))
+        subject: word_of(v, "subject"), from: person_of(v.get("from") ?? .Null), to: people_of(v, "to"), cc: people_of(v, "cc"), reply_to: people_of(v, "replyTo")
+        date: if word_of(v, "date") != "" { word_of(v, "date") } else { word_of(v, "internalDate") }
+        text: word_of(v, "text"), html: word_of(v, "html"), files: move files, flags: words_of(v, "flags")
+        unsubscribe: word_of(v, "listUnsubscribe"), list_id: word_of(v, "listId"), precedence: word_of(v, "precedence")
+        proof: proof_of(v), pgp: word_of(v, "pgp"), encrypted: word_of(smime, "encrypted"), smime
+        stored: flag_of(v, "isArchived") || flag_of(v, "vaultPresent"), on_server: server.as_bool()
+    })
+}
+
+/// What `message.verify_sender` is asked: today's `senderFields`.
+fn proof_of(v: std.json.Value) -> std.json.Value {
+    let text = "{\"from\":${address_json(v.get("from") ?? .Null)},\"replyTo\":${address_json(v.get("replyTo") ?? .Null)}"
+    for key in ["returnPath", "authenticationResults", "dkimSignature"] { text = "$text,\"$key\":${(v.get(key) ?? .Null).encode()}" }
+    std.json.Value.parse("$text}") ?? .Null
+}
+fn address_json(v: std.json.Value) -> str {
+    if v.is_array() {
+        let all: Vec<str> = []
+        for i in 0..v.len() { all.push(address_json(v.at(i) ?? .Null)) }
+        return "[${std.text.join(all, ",")}]"
+    }
+    if !v.is_object() { return v.encode() }
+    "{\"name\":${(v.get("name") ?? .Null).encode()},\"address\":${(v.get("address") ?? .Null).encode()}}"
+}
+
+pub fn bare(id: str) -> str { id.trim().replace("<", "").replace(">", "") }
+/// The parsers' stand-in for a mail without a sender.
+pub fn Person.missing(p: Person) -> bool { (p.name == "" && p.address == "") || (p.name == "Unknown" && p.address == "unknown@unknown.com") }
+/// What a person is called: the name, or what is before the @ where the name is an address, or the address.
+pub fn Person.called(p: Person, w: words.Words) -> str {
+    if p.missing() { return w.t("settings.cleanup.unknown") }
+    let name = p.name.trim()
+    if name.len() > 1 && name.starts_with("\"") && name.ends_with("\"") { name = name[1..name.len() - 1].clone() }
+    name = name.replace("\\\"", "\"").trim()
+    if name == "" { return p.address.clone() }
+    if name.contains("@") { let head = p.address.split("@")[0].clone(); return if head != "" { move head } else { move name } }
+    name
+}
+pub fn Person.named(p: Person) -> bool { p.name != "" && p.name != p.address && !p.missing() }
+/// "Name <address>".
+pub fn Person.line(p: Person, w: words.Words) -> str {
+    if p.missing() { return w.t("settings.cleanup.unknown") }
+    if p.name == "" { p.address.clone() } else { "${p.name} <${p.address}>" }
+}
+
+/// The same inbox, however it is written: no case, and for Gmail no dots and nothing after a plus.
+pub fn same_address(a: str) -> str {
+    let low = a.trim().lower()
+    let parts = low.split("@")
+    if parts.len() != 2 || !(parts[1] == "gmail.com" || parts[1] == "googlemail.com") { return low }
+    "${parts[0].split("+")[0].replace(".", "")}@gmail.com"
+}
+/// The logins, and every address they may send as.
+pub fn own_addresses(d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in d.accounts { out.push(same_address(a.email)) }
+    let aliases = d.pref("aliases")
+    let main = d.pref("sendAsAddresses")
+    for a in d.accounts {
+        for one in list_of(aliases, a.id) { out.push(same_address(word_of(one, "address"))) }
+        if word_of(main, a.id) != "" { out.push(same_address(word_of(main, a.id))) }
+    }
+    out
+}
+pub fn is_own(address: str, own: Vec<str>) -> bool { address != "" && own.contains(same_address(address)) }
+
+/// Seconds since 1970 of a mail's date, which is written in one of two ways.
+pub fn at_of(date: str) -> Option<i64> {
+    let t = std.time.parse_rfc3339(date) catch { _ => { return mail_date(date) } }
+    .Some(t.ns / 1_000_000_000)
+}
+const MONTHS: [str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+/// "Tue, 3 Jun 2026 10:00:00 +0200", the way a mail's header has it.
+fn mail_date(date: str) -> Option<i64> {
+    let parts = (if date.contains(",") { date.split(",")[1].clone() } else { date.clone() }).split_whitespace()
+    if parts.len() < 4 { return .None }
+    let day = std.num.parse_i64(parts[0]) ?? 0
+    let month: i64 = 0
+    for i in 0..12u64 { if parts[1].lower().starts_with(MONTHS[i]) { month = i.to_i64() + 1 } }
+    let year = std.num.parse_i64(parts[2]) ?? 0
+    if day < 1 || month == 0 || year < 1970 { return .None }
+    let clock = parts[3].split(":")
+    let at = days_of(year, month, day) * 86400
+    let unit: i64 = 3600
+    for c in clock { at += (std.num.parse_i64(c) ?? 0) * unit; unit /= 60 }
+    if parts.len() > 4 && parts[4].len() == 5 {
+        let zone = std.num.parse_i64(parts[4][1..5]) ?? 0
+        let away = (zone / 100 * 60 + zone % 100) * 60
+        at += if parts[4].starts_with("-") { away } else { -away }
+    }
+    .Some(at)
+}
+fn days_of(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1
+    365 * y + y / 4 - y / 100 + y / 400 + of_year - 719468
+}
+
+// ---- Files ----
+
+/// Today's `htmlReferencesCid`: does the page show the picture with this Content-ID?
+pub fn shows_cid(html: str, cid: str) -> bool {
+    if cid == "" || html == "" { return false }
+    html.contains("cid:$cid") || html.contains("cid:${cid.replace("@", "%40")}")
+}
+/// The files a person may keep: no signature, no picture that stands in the text, no tiny picture without a name.
+pub fn real_files(l: Letter) -> Vec<File> {
+    let out: Vec<File> = []
+    for f in l.files {
+        let kind = f.kind.lower()
+        if kind.starts_with("application/pkcs7-signature") || kind.starts_with("application/x-pkcs7-signature") { continue }
+        if kind.starts_with("image/") && (shows_cid(l.html, f.cid) || (f.name == "" && f.size > 0 && f.size < 5000)) { continue }
+        out.push(f.clone())
+    }
+    out
+}
+/// Where the pictures are that stand in the text. None over 10 MB.
+pub fn inline_files(l: Letter) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for f in l.files { if f.size <= 10 * 1024 * 1024 && shows_cid(l.html, f.cid) { out.push(f.at) } }
+    out
+}
+pub fn ending(name: str) -> str { let parts = name.lower().split("."); if parts.len() > 1 { parts[parts.len() - 1].clone() } else { "" } }
+@derive(Copy, Eq, Show)
+pub enum Looks { Picture, Pdf, Other }
+const PICTURES: str = "png jpg jpeg gif webp bmp svg"
+/// What can be looked at here; the kind decides, and a general one falls back to the name.
+pub fn File.looks(f: File) -> Looks {
+    let kind = f.kind.split(";")[0].trim().lower()
+    let end = ending(f.name)
+    if kind.starts_with("image/") { .Picture } else if kind == "application/pdf" || end == "pdf" { .Pdf }
+    else if (end != "" && PICTURES.split(" ").contains(end)) { .Picture } else { .Other }
+}
+pub fn File.icon(f: File) -> str {
+    let kind = f.kind.split(";")[0].trim().lower()
+    let end = ending(f.name)
+    match end {
+        "zip" | "rar" | "7z" | "gz" | "tar" => return looks.ICON_FILE_ARCHIVE
+        "csv" | "xls" | "xlsx" | "numbers" => return looks.ICON_FILE_SPREADSHEET
+        "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" => return looks.ICON_FILE_AUDIO
+        "mp4" | "mov" | "avi" | "mkv" | "webm" => return looks.ICON_FILE_VIDEO
+        "json" | "xml" | "html" | "js" | "ics" => return looks.ICON_FILE_CODE
+        _ => {}
+    }
+    if kind.starts_with("audio/") { return looks.ICON_FILE_AUDIO }
+    if kind.starts_with("video/") { return looks.ICON_FILE_VIDEO }
+    if kind == "application/zip" || kind == "application/x-tar" { return looks.ICON_FILE_ARCHIVE }
+    if kind.starts_with("text/") || kind == "application/pdf" || end == "pdf" { return looks.ICON_FILE_TEXT }
+    if kind.starts_with("application/") || kind == "" { looks.ICON_FILE } else { looks.ICON_FILE_TEXT }
+}
+/// The one part of a name from a stranger that may name a file here: today's `safeLeaf`.
+pub fn safe_leaf(name: str) -> str {
+    let parts = name.replace("\\", "/").split("/")
+    let last = parts[parts.len() - 1].clone()
+    for bad in ["<", ">", ":", "\"", "|", "?", "*"] { last = last.replace(bad, "_") }
+    for code in 0..32u32 { last = last.replace(std.text.from_scalar(code), "_") }
+    if last == "" || last == "." || last == ".." { "attachment" } else { last }
+}
+/// A folder for the files of one mail, named after its subject: today's `exportFolderName`.
+pub fn folder_name(subject: str, otherwise: str) -> str {
+    let name = subject.clone()
+    for code in 0..32u32 { name = name.replace(std.text.from_scalar(code), " ") }
+    for bad in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"] { name = name.replace(bad, "-") }
+    let out: str = ""
+    let n: u64 = 0
+    for c in std.text.join(name.split_whitespace(), " ").chars() { if n >= 60 { break }; out.push_char(c); n += 1 }
+    out = out.trim_bytes { b => b == '.' || b == '-' || b == ' ' }
+    if out == "" { otherwise.clone() } else { "$out - $otherwise" }
+}

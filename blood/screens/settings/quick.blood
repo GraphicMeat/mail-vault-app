@@ -1,0 +1,352 @@
+/// Quick actions: which actions the message rows, the selection bar and the reader offer, in what order and look.
+/// The same rules as today's `utils/quickActions.js`: every surface is whole after reading, a view stores only
+/// what it sets differently from All views, and looks go to all three surfaces while they are linked.
+namespace settings
+
+const QUICK: str = "quickActions"
+const SURFACES: [str; 3] = ["row", "selection", "reader"]
+const MODES: [str; 4] = ["inline", "menu", "radial", "favorite-menu"]
+const QUICK_PALETTES: [str; 3] = ["neutral", "semantic", "custom"]
+
+/// Every action in the order of its group: id, group, name, icon, color in light, color in dark, surfaces (r, s, e).
+const ACTIONS: [(str, str, str, str, u32, u32, str); 28] = [
+    ("reply", "send", "emailActionBar.reply", looks.ICON_REPLY, 0x16729e, 0x75c7f1, "re")
+    ("replyAll", "send", "emailActionBar.replyAll", looks.ICON_REPLY_ALL, 0x2e5ca4, 0x84b5ff, "re")
+    ("forward", "send", "emailActionBar.forward", looks.ICON_FORWARD, 0x3e4faa, 0x9cacff, "re")
+    ("replyTemplate", "send", "quickActions.action.replyTemplate", looks.ICON_FILE_TEXT, 0x55488e, 0xb2a4ea, "re")
+    ("newMessage", "send", "quickActions.action.newMessage", looks.ICON_MAIL_PLUS, 0x116c5c, 0x68d4bd, "r")
+    ("toggleRead", "mark", "quickActions.action.toggleRead", looks.ICON_MAIL, 0x3559ad, 0x8baeff, "rse")
+    ("markRead", "mark", "rowMenu.markRead", looks.ICON_MAIL, 0x4056a3, 0x91a9ff, "rse")
+    ("markUnread", "mark", "rowMenu.markUnread", looks.ICON_MAIL_OPEN, 0x6843ad, 0xb29aff, "rse")
+    ("star", "mark", "rowMenu.star", looks.ICON_STAR, 0x8b5a09, 0xf2c56d, "rse")
+    ("unstar", "mark", "rowMenu.unstar", looks.ICON_STAR_FILLED, 0x775226, 0xd7af78, "rse")
+    ("archive", "organize", "common.archive", looks.ICON_ARCHIVE, 0x176d5c, 0x58d5bb, "rse")
+    ("unarchive", "organize", "rowMenu.unarchive", looks.ICON_ARCHIVE_RESTORE, 0x2868af, 0x83b8ff, "rse")
+    ("putBack", "organize", "rowMenu.putBackServer", looks.ICON_UPLOAD_CLOUD, 0x1f6e40, 0x7fd0a0, "r")
+    ("move", "organize", "quickActions.action.move", looks.ICON_FOLDER_INPUT, 0x116e89, 0x71cde4, "rse")
+    ("tag", "organize", "quickActions.action.tag", looks.ICON_TAG, 0x784092, 0xd49aef, "rse")
+    ("snooze", "organize", "snooze.action", looks.ICON_ALARM_CLOCK, 0x8a4b12, 0xe8b07a, "rse")
+    ("keep", "organize", "keep.action", looks.ICON_BOOKMARK_PLUS, 0x85396f, 0xe0b0d0, "e")
+    ("delete", "delete", "common.delete", looks.ICON_TRASH_2, 0xbd4057, 0xff8b99, "rse")
+    ("deleteServer", "delete", "rowMenu.deleteServer", looks.ICON_TRASH_2, 0xa92b4a, 0xff7891, "rse")
+    ("deleteEverywhere", "delete", "rowMenu.deleteEverywhere", looks.ICON_SHIELD_X, 0x92223d, 0xff6d87, "rse")
+    ("spam", "delete", "quickActions.action.spam", looks.ICON_SHIELD_ALERT, 0x9c4c18, 0xf2a26c, "rse")
+    ("unsubscribe", "delete", "unsubscribe.action", looks.ICON_MAIL_X, 0xa0432f, 0xeb9a8d, "re")
+    ("open", "more", "chat.bubble.openNewWindow", looks.ICON_EXTERNAL_LINK, 0x315f7c, 0x9abbd0, "re")
+    ("source", "more", "emailActionBar.source", looks.ICON_CODE, 0x68457a, 0xd0aedf, "e")
+    ("theme", "more", "emailActionBar.dark", looks.ICON_MOON, 0x72530a, 0xd5bd77, "e")
+    ("export", "more", "common.export", looks.ICON_IMAGE_DOWN, 0x655d20, 0xd1c789, "rse")
+    ("exportEml", "more", "rowMenu.exportEml", looks.ICON_FILE_DOWN, 0x3d5f88, 0xa9c0dc, "rse")
+    ("goToMailbox", "more", "rowMenu.goToMailbox", looks.ICON_FOLDER_OPEN, 0x1c6878, 0x7fc8d8, "r")
+]
+const DEED_GROUPS: [str; 5] = ["send", "mark", "organize", "delete", "more"]
+/// What stands between actions. It can be there many times.
+const MARKS: [(str, str, str); 2] = [("spacer", "quickActions.action.spacer", looks.ICON_MOVE_HORIZONTAL), ("divider", "quickActions.action.divider", looks.ICON_SEPARATOR_VERTICAL)]
+
+fn is_mark(action: str) -> bool { action == "spacer" || action == "divider" }
+fn action_at(action: str) -> Option<u64> { for i in 0..ACTIONS.len() { if ACTIONS[i].0 == action { return .Some(i) } }; .None }
+fn group_at(action: str) -> u64 {
+    if action_at(action) is .Some(i) { for g in 0..DEED_GROUPS.len() { if DEED_GROUPS[g] == ACTIONS[i].1 { return g } } }
+    DEED_GROUPS.len()
+}
+fn offered(surface: str, action: str) -> bool {
+    let letter: str = match surface { "row" => "r", "selection" => "s", _ => "e" }
+    if action_at(action) is .Some(i) { ACTIONS[i].6.contains(letter) } else { false }
+}
+
+@derive(Eq)
+pub struct Offer { pub id: str, pub action: str, pub params: str = "", pub color: str = "" }
+@derive(Eq)
+pub struct Surface {
+    pub mode: str
+    pub entries: Vec<Offer>
+    pub favorite: str
+    pub palette: str
+    pub pages: bool = false
+    pub layout: str = "flat"
+    /// Only the selection bar has these two.
+    pub display: str = ""
+    pub limit: i64 = 0
+}
+pub fn Surface.has(s: Surface, id: str) -> bool { (s.entries.find_index { e => e.id == id }) is .Some(_) }
+/// What one view sets by itself: for each surface its fields as JSON, or nothing.
+pub struct Own { pub key: str, pub of: Vec<std.json.Value> }
+pub struct Quick { pub of: Vec<Surface>, pub own: Vec<Own>, pub linked: bool = false, pub links: Vec<(str, bool)> = [] }
+
+fn starts(of: str) -> Vec<Offer> { let out: Vec<Offer> = []; for a in std.text.split(of, " ") { out.push(Offer { id: a.clone(), action: a.clone(), params: if a == "move" { "{}" } else { "" } }) }; out }
+fn surface_of(mode: str, of: str, favorite: str, palette: str, display: str = "", limit: i64 = 0) -> Surface {
+    Surface { mode: mode.clone(), entries: starts(of), favorite: favorite.clone(), palette: palette.clone(), display: display.clone(), limit }
+}
+/// Today's action sets; the first is how the app starts.
+const PRESETS: [str; 4] = ["mailvault", "gmail", "outlook", "thunderbird"]
+pub fn preset(id: str) -> Vec<Surface> {
+    match id {
+        "gmail" => [
+            surface_of("inline", "archive delete snooze toggleRead", "archive", "neutral")
+            surface_of("inline", "archive spam delete toggleRead move snooze", "archive", "neutral", "icon-only", 5)
+            surface_of("inline", "archive spam delete toggleRead move snooze reply replyAll forward", "reply", "neutral")
+        ]
+        "outlook" => [
+            surface_of("inline", "delete star unstar", "star", "neutral")
+            surface_of("inline", "delete archive move toggleRead star unstar snooze", "archive", "neutral", "icon-label", 4)
+            surface_of("inline", "reply replyAll forward delete archive move toggleRead star snooze", "reply", "neutral")
+        ]
+        "thunderbird" => [
+            surface_of("inline", "archive delete star unstar", "archive", "neutral")
+            surface_of("inline", "archive delete star unstar", "archive", "neutral", "icon-label", 4)
+            surface_of("inline", "reply replyAll forward archive spam delete star", "reply", "neutral")
+        ]
+        _ => [
+            surface_of("radial", "archive unarchive toggleRead star unstar reply replyAll forward newMessage move spam deleteServer deleteEverywhere export snooze unsubscribe goToMailbox putBack exportEml", "archive", "semantic")
+            surface_of("inline", "markRead markUnread archive unarchive move deleteServer deleteEverywhere export snooze exportEml", "archive", "semantic", "icon-label", 3)
+            surface_of("inline", "reply replyAll forward archive delete move toggleRead star export open source theme keep exportEml", "reply", "semantic")
+        ]
+    }
+}
+
+// ---- Reading ----
+
+fn field_text(v: std.json.Value, key: str) -> str { std.text.trim((v.get(key) ?? .Null).as_str() ?? "") }
+fn one_entry(v: std.json.Value) -> Option<Offer> {
+    let action = field_text(v, "action")
+    let id = field_text(v, "id")
+    if is_mark(action) { return .Some(Offer { id: if id == "" { "$action:0" } else { id }, action }) }
+    if action_at(action) is .None { return .None }
+    let given = v.get("params") ?? .Null
+    let (key, params): (str, str) = match action {
+        "tag" => {
+            let tag = field_text(given, "tagId")
+            if tag == "" { tag = field_text(given, "labelId") }
+            if tag == "" { return .None }
+            (tag.clone(), "{\"tagId\":${std.json.encode(tag)}}")
+        }
+        "replyTemplate" => {
+            let one = field_text(given, "templateId")
+            if one == "" { return .None }
+            (one.clone(), "{\"templateId\":${std.json.encode(one)}}")
+        }
+        "move" => {
+            let (box, account) = (field_text(given, "mailbox"), field_text(given, "accountId"))
+            let said: Vec<str> = []
+            if box != "" { said.push("\"mailbox\":${std.json.encode(box)}") }
+            if account != "" { said.push("\"accountId\":${std.json.encode(account)}") }
+            (box, "{${std.text.join(said, ",")}}")
+        }
+        _ => ("", "")
+    }
+    .Some(Offer { id: if id != "" { id } else if key != "" { "$action:$key" } else { action.clone() }, action, params, color: hex_of((v.get("color") ?? .Null).as_str() ?? "") })
+}
+/// `#rrggbb` in small letters, or "" for what is no color.
+fn hex_of(s: str) -> str {
+    let low = std.text.trim(s).lower()
+    if !low.starts_with("#") || (low.len() != 4 && low.len() != 7) { return "" }
+    let digits: str = low[1..].clone()
+    let out = "#"
+    for one in letters(digits) { if !"0123456789abcdef".contains(one) { return "" }; out.push(one); if digits.len() == 3 { out.push(one) } }
+    out
+}
+fn rgb_of(hex: str) -> u32 {
+    let n: u32 = 0
+    for one in letters(hex[1..]) { n = n * 16 + (std.text.find("0123456789abcdef", one) ?? 0).to_u32() }
+    n
+}
+fn entries_of(v: std.json.Value) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    for i in 0..v.len() {
+        if one_entry(v.at(i) ?? .Null) is .Some(e) { if (out.find_index { x => x.id == e.id }) is .None { out.push(e.clone()) } }
+    }
+    out
+}
+fn among(of: [str], one: str) -> bool { for x in of { if x == one { return true } }; false }
+/// A whole surface: what is missing or wrong comes from `base`.
+fn whole(v: std.json.Value, base: Surface) -> Surface {
+    let list = v.get("entries") ?? .Null
+    let s = Surface { entries: if !list.is_null() && !(list is .Object { .. }) && list.as_str() is .None { entries_of(list) } else { base.entries.clone() }, ..base.clone() }
+    if among(MODES, field_text(v, "mode")) { s.mode = field_text(v, "mode") }
+    if among(QUICK_PALETTES, field_text(v, "palette")) { s.palette = field_text(v, "palette") }
+    if (v.get("radialPagination") ?? .Null).as_bool() is .Some(on) { s.pages = on }
+    if among(["flat", "categories"], field_text(v, "radialLayout")) { s.layout = field_text(v, "radialLayout") }
+    if base.display != "" {
+        if among(["icon-label", "icon-only"], field_text(v, "selectionDisplay")) { s.display = field_text(v, "selectionDisplay") }
+        if (v.get("selectionActionLimit") ?? .Null).as_i64() is .Some(n) { s.limit = std.num.max(1, std.num.min(6, n)) }
+    }
+    let want = field_text(v, "favoriteId")
+    s.favorite = favorite_in(s.entries, if want == "" { base.favorite.clone() } else { want })
+    s
+}
+/// The wished favorite, or the first action that does no harm.
+fn favorite_in(of: Vec<Offer>, want: str) -> str {
+    for e in of { if !is_mark(e.action) && e.id == want { return want.clone() } }
+    for e in of { if !is_mark(e.action) && !among(["delete", "deleteServer", "deleteEverywhere", "unarchive"], e.action) { return e.id.clone() } }
+    ""
+}
+
+pub fn quick_of(v: std.json.Value) -> Quick {
+    let start = preset("mailvault")
+    let all = v.get("defaults") ?? .Null
+    let q = Quick { of: [], own: [] }
+    for i in 0..SURFACES.len() { q.of.push(whole(all.get(SURFACES[i]) ?? .Null, start[i])) }
+    let views = v.get("overrides") ?? .Null
+    if views is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let key = keys.get(i)
+            let one = views.get(key) ?? .Null
+            let of: Vec<std.json.Value> = [one.get("row") ?? .Null, one.get("selection") ?? .Null, one.get("reader") ?? .Null]
+            if key != "" && (!of[0].is_null() || !of[1].is_null() || !of[2].is_null()) { q.own.push(Own { key: key.clone(), of }) }
+        }
+    }
+    let links = v.get("styleLinks") ?? .Null
+    q.linked = (links.get("global") ?? .Null).as_bool() ?? false
+    let each = links.get("overrides") ?? .Null
+    if each is .Object { keys, .. } { for i in 0..keys.len() { let key = keys.get(i); if (each.get(key) ?? .Null).as_bool() is .Some(on) { q.links.push((key.clone(), on)) } } }
+    q
+}
+/// A surface as a view shows it; `key` "" is All views.
+pub fn Quick.shown(q: Quick, key: str, surface: u64) -> Surface {
+    if q.sets(key, surface) is .Some(own) { whole(own, q.of[surface]) } else { q.of[surface].clone() }
+}
+/// What the view sets by itself there.
+fn Quick.sets(q: Quick, key: str, surface: u64) -> Option<std.json.Value> {
+    if key == "" { return .None }
+    for i in 0..q.own.len() { if q.own[i].key == key && !q.own[i].of[surface].is_null() { return .Some(q.own[i].of[surface].clone()) } }
+    .None
+}
+pub fn Quick.is_linked(q: Quick, key: str) -> bool {
+    if key == "" { return q.linked }
+    for i in 0..q.links.len() { if q.links[i].0 == key { return q.links[i].1 } }
+    false
+}
+/// The action set that is shown exactly, or "".
+pub fn Quick.preset(q: Quick, key: str) -> str {
+    for id in PRESETS {
+        let of = preset(id)
+        if q.shown(key, 0) == of[0] && q.shown(key, 1) == of[1] && q.shown(key, 2) == of[2] { return id.clone() }
+    }
+    ""
+}
+
+// ---- Changing ----
+
+/// The whole surface is to look like `s`. A view keeps only where it differs.
+pub fn Quick.put(mut q: Quick, key: str, surface: u64, move s: Surface) {
+    s.favorite = favorite_in(s.entries, s.favorite)
+    if key == "" { q.of[surface] = move s; return }
+    let own = differs(s, .Some(q.of[surface].clone()))
+    let at = q.own.find_index { o => o.key == key }
+    if at is .None { q.own.push(Own { key: key.clone(), of: [.Null, .Null, .Null] }); at = .Some(q.own.len() - 1) }
+    let i = at ?? 0
+    q.own[i].of[surface] = own
+    q.tidy()
+}
+fn Quick.tidy(mut q: Quick) { q.own = q.own.filter { o => !o.of[0].is_null() || !o.of[1].is_null() || !o.of[2].is_null() } }
+/// The look of all three goes together while they are linked.
+pub fn Quick.style(mut q: Quick, key: str, surface: u64, s: Surface) {
+    if !q.is_linked(key) { q.put(key, surface, s.clone()); return }
+    for i in 0..SURFACES.len() { let one = q.shown(key, i); q.put(key, i, Surface { mode: s.mode.clone(), palette: s.palette.clone(), pages: s.pages, layout: s.layout.clone(), ..one }) }
+}
+pub fn Quick.link(mut q: Quick, key: str, on: bool, surface: u64) {
+    let from = q.shown(key, surface)
+    q.set_link(key, on)
+    if on { q.style(key, surface, from) }
+}
+fn Quick.set_link(mut q: Quick, key: str, on: bool) {
+    if key == "" { q.linked = on; return }
+    for i in 0..q.links.len() { if q.links[i].0 == key { q.links[i].1 = on; return } }
+    q.links.push((key.clone(), on))
+}
+pub fn Quick.take_preset(mut q: Quick, key: str, id: str) {
+    let of = preset(id)
+    for i in 0..of.len() { q.put(key, i, of[i].clone()) }
+    q.set_link(key, false)
+}
+/// Back to what the app starts with; with linked looks the other two follow.
+pub fn Quick.reset(mut q: Quick, surface: u64) {
+    let base = preset("mailvault")[surface].clone()
+    q.put("", surface, base.clone())
+    if q.linked { q.style("", surface, base) }
+}
+/// The view shows All views again there.
+pub fn Quick.inherit(mut q: Quick, key: str, surface: u64) {
+    for i in 0..q.own.len() { if q.own[i].key == key { q.own[i].of[surface] = .Null } }
+    q.tidy()
+    if q.is_linked(key) { q.set_link(key, false) }
+}
+/// A new action goes among its group, in the order of the table; a mark goes last.
+pub fn inserted(of: Vec<Offer>, e: Offer) -> Vec<Offer> {
+    let at = of.len()
+    if !is_mark(e.action) {
+        let (group, rank) = (group_at(e.action), action_at(e.action) ?? 0)
+        let (next, last, later): (Option<u64>, Option<u64>, Option<u64>) = (.None, .None, .None)
+        for i in 0..of.len() {
+            if is_mark(of[i].action) { continue }
+            let g = group_at(of[i].action)
+            if g == group { last = .Some(i + 1); if next is .None && (action_at(of[i].action) ?? 0) > rank { next = .Some(i) } }
+            if g > group && later is .None { later = .Some(i) }
+        }
+        at = if last is .Some(l) { next ?? l } else { later ?? of.len() }
+    }
+    let out: Vec<Offer> = []
+    for i in 0..of.len() { if i == at { out.push(e.clone()) }; out.push(of[i].clone()) }
+    if at == of.len() { out.push(e.clone()) }
+    out
+}
+pub fn new_mark(of: Vec<Offer>, action: str) -> Offer {
+    let n: u64 = 1
+    while (of.find_index { e => e.id == "$action:$n" }) is .Some(_) { n += 1 }
+    Offer { id: "$action:$n", action: action.clone() }
+}
+
+// ---- Writing ----
+
+fn entry_text(e: Offer) -> str {
+    let out = "{\"id\":${std.json.encode(e.id)},\"action\":${std.json.encode(e.action)}"
+    if e.params != "" { out.push(",\"params\":${e.params}") }
+    if e.color != "" { out.push(",\"color\":${std.json.encode(e.color)}") }
+    out.push("}")
+    out
+}
+fn entries_text(of: Vec<Offer>) -> str { let all: Vec<str> = []; for e in of { all.push(entry_text(e)) }; "[${std.text.join(all, ",")}]" }
+/// The fields of `s` that aren't those of `base`, or null. Without a base: all.
+fn differs(s: Surface, base: Option<Surface>) -> std.json.Value {
+    let o: Vec<str> = []
+    let b = base ?? Surface { mode: "", entries: [], favorite: "-", palette: "", pages: !s.pages, layout: "", display: "", limit: 0 }
+    let all = base is .None
+    if s.mode != b.mode { o.push("\"mode\":${std.json.encode(s.mode)}") }
+    if all || s.entries != b.entries { o.push("\"entries\":${entries_text(s.entries)}") }
+    if all && s.favorite == "" { o.push("\"favoriteId\":null") } else if s.favorite != "" && s.favorite != b.favorite { o.push("\"favoriteId\":${std.json.encode(s.favorite)}") }
+    if s.palette != b.palette { o.push("\"palette\":${std.json.encode(s.palette)}") }
+    if s.pages != b.pages { o.push("\"radialPagination\":${s.pages}") }
+    if s.layout != b.layout { o.push("\"radialLayout\":${std.json.encode(s.layout)}") }
+    if s.display != b.display { o.push("\"selectionDisplay\":${std.json.encode(s.display)}") }
+    if s.limit != b.limit { o.push("\"selectionActionLimit\":${s.limit}") }
+    if o.len() == 0 { .Null } else { json("{${std.text.join(o, ",")}}") }
+}
+pub fn Quick.json(q: Quick) -> std.json.Value {
+    let (base, own, links): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
+    for i in 0..SURFACES.len() { base.push("\"${SURFACES[i]}\":${differs(q.of[i], .None).encode()}") }
+    for o in q.own {
+        let of: Vec<str> = []
+        for i in 0..SURFACES.len() { if !o.of[i].is_null() { of.push("\"${SURFACES[i]}\":${o.of[i].encode()}") } }
+        own.push("${std.json.encode(o.key)}:{${std.text.join(of, ",")}}")
+    }
+    // An unlink is only worth keeping beside something the view sets.
+    for l in q.links { if l.1 || (q.own.find_index { o => o.key == l.0 }) is .Some(_) { links.push("${std.json.encode(l.0)}:${l.1}") } }
+    json("{\"defaults\":{${std.text.join(base, ",")}},\"overrides\":{${std.text.join(own, ",")}},\"styleLinks\":{\"global\":${q.linked},\"overrides\":{${std.text.join(links, ",")}}}}")
+}
+
+// ---- The view that is shown now ----
+
+/// Today's scope of the open list: kind, account, mailbox.
+pub fn scope_of(d: frame.Desk) -> (str, str, str) {
+    match d.place {
+        .Folder { account, mailbox } => (if mailbox.lower() == "archive" { "archive" } else { "mailbox" }, account.clone(), mailbox.clone())
+        .View { account, mailbox, .. } => if mailbox == "" { ("unified", "", "INBOX") } else { ("mailbox", account.clone(), mailbox.clone()) }
+        .Search => ("search", "", "")
+        _ => ("unified", "", "INBOX")
+    }
+}
+fn or_null(s: str) -> str { if s == "" { "null" } else { std.json.encode(s) } }
+pub fn scope_key(d: frame.Desk) -> str {
+    let (kind, account, mailbox) = scope_of(d)
+    "[${std.json.encode(kind)},${or_null(account)},${or_null(mailbox)},\"${if d.text("emailListView", "list") == "explorer" { "explorer" } else { "list" }}\",\"all\",null]"
+}

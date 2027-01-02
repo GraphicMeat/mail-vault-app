@@ -1,0 +1,221 @@
+/// How Backup > Import & Export and its dialogs look.
+namespace storage
+
+/// A button as wide as its place, with its words in the middle or at the left.
+fn broad_btn(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, icon: str, tint: bool, ground: u32, off: bool, left: bool, move msg: CarryMsg) {
+    let (bg, hover, ink) = if tint { (looks.mix(ground, c.ring, 10), looks.mix(ground, c.ring, 20), c.accent) } else { (c.hover, c.line, c.ink) }
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(half(off, ground, bg)), hover_bg: looks.paint(half(off, ground, if off { bg } else { hover })), pad: sides(16.0, 0.0) })
+    v.row(key, ui.Box { w: .Fill, h: looks.pt(44.0), gap: 8.0, align: .Center, justify: if left { .Start } else { .Center }, style }) { mut v =>
+        looks.icon(mut v, "icon", icon, 18.0, half(off, ground, ink))
+        line(mut v, "label", label, half(off, ground, ink), 14.0, looks.MEDIUM)
+    }
+    v.describe_label(label)
+    v.on_click(.Carry(move msg))
+    if off { v.describe(ui.DISABLED, "") }
+}
+/// A choice of two lines: what it is, and what it means.
+fn mode_btn(mut v: ui.View<Msg>, c: looks.Colors, key: str, title: str, note: str, on: bool, off: bool, move msg: CarryMsg) {
+    let (bg, hover, ink) = if on { (looks.mix(c.bg, c.ring, 10), looks.mix(c.bg, c.ring, 20), c.accent) } else { (c.hover, c.line, c.ink) }
+    let own = half(off, c.bg, bg)
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(own), hover_bg: looks.paint(if off { own } else { hover }), pad: sides(16.0, 12.0) })
+    v.col(key, ui.Box { gap: 2.0, style }) { mut v =>
+        para(mut v, "title", title, half(off, c.bg, ink), 14.0, looks.MEDIUM)
+        para(mut v, "note", note, half(off, c.bg, looks.mix(bg, ink, 80)), 12.0)
+    }
+    v.describe_label("$title. $note")
+    v.on_click(.Carry(move msg))
+    v.describe(if off { ui.DISABLED | ui.SELECTED } else { 0 }, if on { "on" } else { "" })
+}
+fn field(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, body: |mut ui.View<Msg>| -> ()) { v.col(key, ui.Box { gap: 4.0 }) { mut v => line(mut v, "name", label, c.muted, 14.0); body(mut v) } }
+fn end_row(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) { v.row("foot", ui.Box { h: looks.pt(44.0), gap: 12.0, align: .End }) { mut v => body(mut v) } }
+
+fn carry_tab(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let off = s.carry.kind != ""
+    para(mut v, "intro", w.t("settings.backup.importExport.intro"), c.muted, 14.0)
+    for i in 0..2u64 {
+        let zip = i == 0
+        v.scope(if zip { "zip" } else { "mbox" }, |move m: Msg| -> Msg { m }) { mut v =>
+            card(mut v, c, "card", looks.ICON_HARD_DRIVE, w.t(if zip { "settings.backup.importExport.zipHeading" } else { "$R.mboxImportExportHeading" }), 16.0) { mut v =>
+                para(mut v, "text", w.t(if zip { "$R.writeEverythingVaultSingleZip" } else { "$R.writeVaultStandardMboxFile" }), c.muted, 14.0)
+                v.row("both", ui.Box { gap: 12.0 }) { mut v =>
+                    broad_btn(mut v, c, "out", w.t(if zip { "$R.exportBackup" } else { "$R.exportMbox" }), looks.ICON_DOWNLOAD, true, c.surface, off, false, if zip { .ZipOut } else { .MboxOut })
+                    broad_btn(mut v, c, "in", w.t(if zip { "$R.importBackup" } else { "$R.importMbox" }), looks.ICON_UPLOAD, false, c.surface, off, false, if zip { .ZipIn } else { .MboxIn })
+                }
+            }
+        }
+    }
+    card(mut v, c, "other", looks.ICON_HARD_DRIVE, w.t("$R.mailImportHeading"), 16.0) { mut v =>
+        para(mut v, "text", w.t("$R.mailImportIntro"), c.muted, 14.0)
+        if d.premium { broad_btn(mut v, c, "open", w.t("$R.importOutlookThunderbird"), looks.ICON_UPLOAD, false, c.surface, false, false, .Other) }
+        else {
+            let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(13.0) })
+            v.col("locked", ui.Box { gap: 8.0, style }) { mut v =>
+                v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v => looks.icon(mut v, "icon", looks.ICON_LOCK, 14.0, c.accent); line(mut v, "text", w.t("common.premiumFeature"), c.ink, 14.0, looks.SEMIBOLD) }
+                para(mut v, "why", w.t("$R.mailImportLocked"), c.muted, 12.0)
+                let much = price(d)
+                if much != "" { para(mut v, "price", much, c.muted, 12.0) }
+                let fill = v.style(ui.Style { radius: 14.0, bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), pad: sides(12.0, 0.0) })
+                v.row("upgrade", ui.Box { w: .Hug, h: looks.pt(28.0), align: .Center, style: fill }) { mut v => line(mut v, "label", w.t("common.upgrade"), 0xffffff, 12.0, looks.SEMIBOLD) }
+                v.describe_label(w.t("common.upgrade"))
+                v.on_click(.Carry(.Upgrade))
+            }
+        }
+    }
+}
+fn zip_body(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("zip", ui.Box { gap: 12.0 }) { mut v =>
+        let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), pad: sides(16.0, 12.0) })
+        v.col("where", ui.Box { gap: 2.0, style }) { mut v =>
+            para(mut v, "title", w.t("$R.chooseLocation"), 0xffffff, 14.0, looks.SEMIBOLD)
+            para(mut v, "note", w.t("$R.pickWhereWriteBackupFile"), looks.mix(c.fill, 0xffffff, 80), 12.0)
+        }
+        v.describe_label(w.t("$R.chooseLocation"))
+        v.on_click(.Carry(.Where))
+        let calm = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.hover) })
+        v.row("no", ui.Box { h: looks.pt(36.0), align: .Center, justify: .Center, style: calm }) { mut v => line(mut v, "label", w.t("common.cancel"), c.muted, 14.0) }
+        v.describe_label(w.t("common.cancel"))
+        v.on_click(.Layer(.Shut { key: ZIP }))
+    }
+}
+fn box_body(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let b = s.carry.box
+    let graph = on_graph(s, b.account)
+    v.col("mbox-import", ui.Box { gap: 16.0 }) { mut v =>
+        field(mut v, c, "account", w.t("$R.mboxAccount")) { mut v => if by_id(d, b.account) is .Some(a) { account_face(mut v, d, "pick", w.t("$R.mboxAccount"), a, 398.0, { at => .Carry(.Account(at)) }) } }
+        v.col("modes", ui.Box { gap: 8.0 }) { mut v =>
+            mode_btn(mut v, c, "server", w.t("$R.mboxModeServer"), w.t("$R.mboxModeServerHint"), b.mode == "server", graph, .Mode { to: "server" })
+            if graph { v.col("blocked", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: -4.0, bottom: 0.0 } }) { mut v => para(mut v, "why", w.t("$R.mboxModeServerGraph"), c.muted, 12.0) } }
+            mode_btn(mut v, c, "local", w.t("$R.mboxModeLocal"), w.t("$R.mboxModeLocalHint"), b.mode == "local", false, .Mode { to: "local" })
+            mode_btn(mut v, c, "folder", w.t("$R.mboxModeFolder"), w.t("$R.mboxModeFolderHint"), b.mode == "folder", false, .Mode { to: "folder" })
+        }
+        if b.mode == "server" && num_of(b.probe, "bytes") > LONG_UPLOAD { para(mut v, "long", w.t("$R.mboxServerLongUpload"), c.muted, 14.0) }
+        if b.job != "" { para(mut v, "stopped", w.t("$R.mboxUploadResumable"), c.ink, 14.0); v.describe_live_polite() }
+        if b.ready() && b.mode != "folder" {
+            let labels = b.with_labels()
+            if labels {
+                v.row("labels", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                    v.col("copy", ui.Box { w: .Fill }) { mut v => para(mut v, "name", w.t("$R.mboxUseLabels"), c.ink, 14.0); para(mut v, "note", w.t("$R.mboxUseLabelsHint"), c.muted, 12.0) }
+                    toggle(mut v, c, "switch", w.t("$R.mboxUseLabels"), b.labels, c.bg, .Carry(.Labels))
+                }
+            }
+            let name = w.t(if labels && b.labels { "$R.mboxFallbackFolder" } else { "$R.mboxTargetFolder" })
+            field(mut v, c, "folder", name) { mut v => select_with(mut v, c, "pick", name, decode_utf7(b.folder), c.bg, { at => .Carry(.Folder(at)) }, Sel { w: 398.0, high: 38.0, ground: c.bg }) }
+        }
+        end_row(mut v) { mut v =>
+            btn_with(mut v, c, "no", w.t("common.cancel"), .Ghost, c.bg, .Carry(.Close), Btn { size: .Md, off: b.busy })
+            if b.job != "" {
+                btn_with(mut v, c, "over", w.t("$R.mboxUploadStartOver"), .Secondary, c.bg, .Carry(.Over), Btn { size: .Md, off: b.busy })
+                btn_with(mut v, c, "resume", w.t("$R.mboxUploadResume"), .Primary, c.bg, .Carry(.Resume), Btn { size: .Md, off: b.busy })
+            } else { btn_with(mut v, c, "go", w.t("$R.mboxImportConfirm"), .Primary, c.bg, .Carry(.Go), Btn { size: .Md, off: b.busy || !b.ready() }) }
+        }
+    }
+}
+fn src_body(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let x = s.carry.src
+    v.col("mail-import", ui.Box { gap: 16.0 }) { mut v =>
+        match x.step {
+            "source" => {
+                v.col("picks", ui.Box { gap: 8.0 }) { mut v =>
+                    broad_btn(mut v, c, "outlook", w.t("mailImport.chooseOutlook"), looks.ICON_FILE_ARCHIVE, false, c.bg, false, true, .Outlook)
+                    broad_btn(mut v, c, "thunderbird", w.t("mailImport.chooseThunderbird"), looks.ICON_FOLDER_OPEN, false, c.bg, false, true, .Thunderbird)
+                }
+                let there = items(at(x.found, "candidates"))
+                if !there.is_empty() {
+                    field(mut v, c, "found", w.t("mailImport.found")) { mut v =>
+                        v.scroll("list", ui.Box { max_h: 220.0 }) { mut v => v.col("of", ui.Box { gap: 4.0 }) { mut v =>
+                            for i in 0..there.len() {
+                                let (path, kind) = (text_of(there[i], "path"), text_of(there[i], "kind"))
+                                let name = if text_of(there[i], "label") != "" { text_of(there[i], "label") } else { file_name(path) }
+                                let calm = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.hover), pad: sides(16.0, 0.0) })
+                                v.col_at("one", i, ui.Box { h: looks.pt(36.0), style: calm }) { mut v => line(mut v, "name", name, c.muted, 14.0, looks.REGULAR, .Fill); controls.text_line(mut v, "kind", w.t("mailImport.kind.$kind"), c.muted, 12.0, 16.0, looks.REGULAR) }
+                                v.describe_label("$name. ${w.t("mailImport.kind.$kind")}. $path")
+                                v.on_click(.Carry(.Found { at: i }))
+                            }
+                        } }
+                    }
+                }
+                para(mut v, "note", w.t("mailImport.newOutlookNote"), c.muted, 12.0)
+            }
+            "scanning" => {
+                v.row("reading", ui.Box { h: looks.pt(20.0), gap: 8.0, align: .Center }) { mut v => spinner(mut v, "busy", 16.0, c.muted); line(mut v, "text", w.tv("mailImport.scanning", [("name", .Text(file_name(x.path)))]), c.muted, 14.0, looks.REGULAR, .Fill) }
+                v.describe_live_polite()
+            }
+            _ => src_options(mut v, s, d)
+        }
+        if x.error != "" { para(mut v, "error", x.error, c.danger, 14.0); v.describe_live_polite() }
+        end_row(mut v) { mut v =>
+            btn_with(mut v, c, "no", w.t("common.cancel"), .Ghost, c.bg, .Carry(.Leave), Btn { size: .Md, off: x.busy })
+            if x.step == "options" { btn_with(mut v, c, "start", w.t("mailImport.start"), .Primary, c.bg, .Carry(.Start), Btn { size: .Md, off: !x.can_start() }) }
+        }
+    }
+}
+fn src_options(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let x = s.carry.src
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: sides(13.0, 11.0) })
+    v.col("summary", ui.Box { style }) { mut v =>
+        para(mut v, "name", file_name(x.path), c.ink, 14.0, looks.MEDIUM)
+        para(mut v, "kind", w.t("mailImport.kind.${text_of(x.scan, "kind")}"), c.muted, 12.0)
+        v.spacer("a", looks.pt(1.0), looks.pt(4.0))
+        let n = at(x.scan, "total").as_f64()
+        para(mut v, "much", "${w.tv("mailImport.summaryFolders", [("folders", .Text(count_text(d, items(at(x.scan, "folders")).len().to_f64())))])} \u{b7} ${if n is .Some(k) { w.tv("mailImport.summaryMessages", [("messages", .Text(count_text(d, k)))]) } else { w.t("mailImport.summaryMessagesUnknown") }}", c.muted, 12.0)
+        v.spacer("b", looks.pt(1.0), looks.pt(4.0))
+        v.row("again", ui.Box { w: .Hug, h: looks.pt(24.0), align: .Center, pad: sides(8.0, 0.0) }) { mut v => line(mut v, "label", w.t("mailImport.changeSource"), c.accent, 12.0) }
+        v.describe_label(w.t("mailImport.changeSource"))
+        v.on_click(.Carry(.Again))
+    }
+    if x.many() {
+        field(mut v, c, "accounts", w.t("mailImport.sourceAccounts")) { mut v =>
+            v.scroll("list", ui.Box { max_h: 120.0 }) { mut v => v.col("of", ui.Box { gap: 4.0 }) { mut v =>
+                let of = items(at(x.scan, "accounts"))
+                for i in 0..of.len() { let id = text_of(of[i], "id"); v.row_at("one", i, ui.Box {}) { mut v => controls.checkbox(mut v, c, "tick", text_of(of[i], "label"), true, if x.ticked.contains(id) { .On } else { .Off }, .Carry(.Tick { id: id.clone() }), controls.State { ground: .Some(c.bg) }) } }
+            } }
+        }
+    }
+    field(mut v, c, "into", w.t("mailImport.account")) { mut v => if by_id(d, x.account) is .Some(a) { account_face(mut v, d, "pick", w.t("mailImport.account"), a, 398.0, { at => .Carry(.Into(at)) }) } }
+    v.col("ways", ui.Box { gap: 8.0 }) { mut v =>
+        mode_btn(mut v, c, "local", w.t("mailImport.modeLocal"), w.t("mailImport.modeLocalHint"), x.mode == "local", false, .Way { to: "local" })
+        mode_btn(mut v, c, "folders", w.t("mailImport.modeFolders"), w.t("mailImport.modeFoldersHint"), x.mode == "folders", false, .Way { to: "folders" })
+    }
+    if x.no_folders() { para(mut v, "none", w.t("errors.E_MAIL_IMPORT_NO_FOLDERS"), c.muted, 14.0) }
+    else if x.mode == "local" { field(mut v, c, "rest", w.t("mailImport.fallback")) { mut v => select_with(mut v, c, "pick", w.t("mailImport.fallback"), decode_utf7(x.rest), c.bg, { at => .Carry(.Rest(at)) }, Sel { w: 398.0, high: 38.0, ground: c.bg }) } }
+}
+/// The card of a file that is written or read.
+fn carry_face(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let out = s.carry.kind.ends_with("-out")
+    let p = s.carry.told
+    let (all, done, most, read) = (num_of(p, "total"), num_of(p, "completed"), num_of(p, "bytesTotal"), num_of(p, "bytesDone"))
+    let over = s.carry.over || all > 0.0 && done >= all
+    let part = if over { 100.0 } else if all > 0.0 { (done * 100.0 / all).round() } else if most > 0.0 { (read * 100.0 / most).round().min(100.0) } else { 0.0 }
+    let title = w.t(if over { if out { "bulk.save.backupExported" } else { "bulk.save.backupImported" } } else if out { "bulk.save.exportingBackup" } else { "bulk.save.importingBackup" })
+    let style = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.strong), pad: ui.Insets.all(1.0) })
+    v.col("carry-card", ui.Box { w: looks.pt(300.0), style }) { mut v =>
+        v.row("head", ui.Box { h: looks.pt(48.0), gap: 8.0, align: .Center, pad: sides(16.0, 0.0) }) { mut v =>
+            let round = v.style(ui.Style { radius: 12.0, bg: looks.paint(looks.mix(c.surface, if over { c.success } else { c.ring }, 20)) })
+            v.row("disc", ui.Box { w: looks.pt(24.0), h: looks.pt(24.0), align: .Center, justify: .Center, style: round }) { mut v => looks.icon(mut v, "icon", if over { looks.ICON_CHECK } else if out { looks.ICON_DOWNLOAD } else { looks.ICON_UPLOAD }, 14.0, if over { c.success } else { c.accent }) }
+            line(mut v, "title", title, c.ink, 14.0, looks.MEDIUM, .Fill)
+            v.describe_live_polite()
+            if over { plain_icon(mut v, c, "close", looks.ICON_X, w.t("common.close"), 24.0, 14.0, .Carry(.CloseBar)) }
+        }
+        let edge = v.style(ui.Style { bg: looks.paint(c.line) })
+        v.rect("edge", ui.Box { h: looks.pt(1.0), style: edge })
+        v.col("body", ui.Box { gap: 8.0, pad: sides(16.0, 12.0) }) { mut v =>
+            v.row("figures", ui.Box { h: looks.pt(20.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+                line(mut v, "count", if all > 0.0 { w.tv("bulk.progress.completedOfTotalEmails", [("completed", .Text("${done.round().to_i64()}")), ("total", .Text("${all.round().to_i64()}"))]) } else { w.tv("common.emailCount", [("count", .Count(done.round().to_i64()))]) }, c.muted, 14.0)
+                line(mut v, "part", "${part.to_i64()}%", c.accent, 14.0, looks.MEDIUM)
+            }
+            bar(mut v, c, "bar", title, (part / 100.0).to_f32(), 266.0, if over { c.success } else { c.ring }, 8.0)
+        }
+    }
+}

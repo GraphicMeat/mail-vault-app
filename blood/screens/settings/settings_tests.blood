@@ -1,0 +1,306 @@
+namespace settings
+
+fn desk_of() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError } {
+    let here = if std.sys.Fs.exists("../../packages/words/assets/words/en.json") catch { _ => false } { "../../packages/words/assets" } else { "packages/words/assets" }
+    let d = frame.desk(words.Words.load(here, .En)?)
+    d.accounts.push(frame.Account { id: "a1", email: "rowan@example.com", name: "Rowan Marsh" })
+    d.accounts.push(frame.Account { id: "a2", email: "trips@example.com", name: "Travel" })
+    d
+}
+/// An open page, with what opening it asked taken off the desk.
+fn at(page: str, mut d: frame.Desk) -> State {
+    d.set(.Settings, "settingsAdvanced", jbool(true))
+    let s = State {}
+    s.hear(.Said(.Settings { page: page.clone(), spot: "" }), mut d)
+    let _ = d.take()
+    s
+}
+/// The calls on the desk, as `method params`.
+fn calls(mut d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in move d.take() { if move o is .Call { method, params, .. } { if method != client.Method.SETTINGS_PATCH { out.push("${method.name()} $params") } } }
+    out
+}
+fn ask_remove(mut s: State, mut d: frame.Desk) {
+    s.on(.Section { id: "advanced" }, mut d)
+    let _ = d.take()
+    s.on(.Press { id: "account.remove" }, mut d)
+    s.hear(.Layer(.Chose { key: REMOVE_KEY.clone(), id: "remove" }), mut d)
+}
+
+test "a switch writes today's key" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("security", mut d)
+        s.on(.Change { id: "settings.security.linkSafetyScanning", value: "false" }, mut d)
+        assert !d.flag("linkSafetyEnabled", true)
+    }
+}
+test "the send delay writes undo send beside it" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("mail-preferences", mut d)
+        s.on(.Change { id: "settings.behavior.sendDelay", value: "30" }, mut d)
+        assert d.number("sendDelay", 0.0) == 30.0 && d.number("undoSendDelay", 0.0) == 30.0 && d.flag("undoSendEnabled", false)
+        s.on(.Change { id: "settings.behavior.sendDelay", value: "0" }, mut d)
+        assert !d.flag("undoSendEnabled", true)
+    }
+}
+test "a hidden sidebar item is stored as hidden, and a nested key keeps its neighbours" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "sidebarHidden", json("{\"insights\":true}"))
+        let s = at("appearance", mut d)
+        s.on(.Section { id: "sidebar" }, mut d)
+        s.on(.Change { id: "notes.title", value: "false" }, mut d)
+        assert d.pref("sidebarHidden").encode() == "{\"insights\":true,\"notes\":true}"
+    }
+}
+test "a Mac's sound is chosen on both pages, and one that can't be played says so until another is chosen" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.mac = true
+        let s = at("mail-preferences", mut d)
+        s.on(.Section { id: "notifications" }, mut d)
+        s.on(.Change { id: "notify.sound", value: "Ping" }, mut d)
+        assert read_text(d, "notificationSettings.sound", "") == "Ping"
+        let failed = t(d, "settings.notifications.soundPreviewFailed")
+        assert !page_of(s, d).text().contains(failed)
+        s.on(.Press { id: "sound.play" }, mut d)
+        assert page_of(s, d).text().contains(failed)
+        s.on(.Change { id: "notify.sound", value: "Pop" }, mut d)
+        assert !page_of(s, d).text().contains(failed)
+        d.set(.Settings, "settingsAdvanced", jbool(false))
+        s.on(.Press { id: "sound.play" }, mut d)
+        assert page_of(s, d).text().contains(failed)
+        s.on(.Change { id: "settings.notifications.newEmailSound", value: "none" }, mut d)
+        assert read_text(d, "notificationSettings.sound", "") == "none" && !page_of(s, d).text().contains(failed)
+    }
+}
+test "the theme goes to its own store" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("appearance", mut d)
+        s.on(.Change { id: "settings.appearance.theme", value: "dark" }, mut d)
+        assert d.pref("themeMode", "mailvault-theme").as_str() == .Some("dark")
+    }
+}
+test "turning Advanced off on an Advanced page goes to Appearance" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("security", mut d)
+        s.on(.Advanced { on: false }, mut d)
+        assert s.page == "appearance" && !d.flag("settingsAdvanced", true)
+    }
+}
+test "an Advanced page opened from Regular is a peek until kept" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = State {}
+        s.hear(.Said(.Settings { page: "security", spot: "" }), mut d)
+        assert s.peek && s.page == "security" && !d.flag("settingsAdvanced", false)
+        s.on(.Keep, mut d)
+        assert !s.peek && d.flag("settingsAdvanced", false)
+    }
+}
+test "search folds case and accents and finds rows in the words on screen" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        assert fold("Résumé") == "resume"
+        let found = search(d.words, "SEND delay")
+        assert found.len() > 0 && ENTRIES[found[0]].label == "settings.behavior.sendDelay"
+        assert search(d.words, "   ").is_empty() && search(d.words, "zzzqqq").is_empty()
+    }
+}
+test "a result opens its page and marks its row" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("appearance", mut d)
+        s.on(.Query { text: "send delay" }, mut d)
+        s.on(.Result { at: search(d.words, "send delay")[0] }, mut d)
+        assert s.page == "mail-preferences" && s.prefs == "behavior" && s.query == "" && s.landed == "settings.behavior.sendDelay"
+        s.hear(.After { tag: "flash" }, mut d)
+        assert s.landed == ""
+    }
+}
+const MISSING_ROWS: u64 = 4
+test "every searchable row of the ported pages is on its page" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "billingProfile", json("{\"premiumAccess\":true}"))
+        d.set(.Settings, "markAsReadMode", jtext("delay"))
+        d.set(.Settings, "dateFormat", jtext("custom"))
+        d.set(.Settings, "afterDeleteSelect", jtext("next"))
+        // The update track, the badge and the sound show on a Mac.
+        d.mac = true
+        let missing: Vec<str> = []
+        for i in 0..ENTRIES.len() {
+            let e = ENTRIES[i]
+            if e.words == "" || (e.page != "security" && e.page != "appearance" && e.page != "mail-preferences") { continue }
+            let s = at(e.page, mut d)
+            s.set_section(e.page, e.section)
+            s.land(e.label, mut d)
+            if s.page_model(d) is .Some(p) { if !p.has(e.label) { missing.push("${e.section}:${e.label}") } }
+        }
+        // The font picker and the app icon are not built; the place of the progress bar and the views' list show
+        // only where there is a bar and a view.
+        for m in missing { std.sys.Stdio.eprintln("MISS $m") }
+        // A Mac has no tray to close to, and its menu bar is not the window's.
+        assert missing.len() <= MISSING_ROWS
+    }
+}
+test "group names are trimmed and a group is made once whatever its case" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        assert group_name("  Work   mail  ") == "Work mail"
+        assert new_group(mut d, "Work") == "ok" && new_group(mut d, "work") == "exists" && new_group(mut d, "  ") == "invalid"
+        set_group(mut d, "a1", "Work")
+        delete_group(mut d, "WORK")
+        assert d.pref("accountGroups").encode() == "{}" && d.pref("accountGroupList").encode() == "[]"
+    }
+}
+test "an account is removed only when the daemon says so, and asked once" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "accountGroups", json("{\"a1\":\"Work\"}"))
+        let s = at("accounts", mut d)
+        ask_remove(mut s, mut d)
+        assert calls(mut d) == ["accounts.remove_local {\"accountId\":\"a1\"}"]
+        // A second press and a second answer of the dialog send nothing while it runs.
+        s.on(.Press { id: "account.remove" }, mut d)
+        s.hear(.Layer(.Chose { key: REMOVE_KEY.clone(), id: "remove" }), mut d)
+        assert calls(mut d).is_empty() && s.acc.removal == .Running
+        s.hear(.Answer { tag: "remove", result: .Ok("{\"outcome\":\"complete\",\"accountId\":\"a1\"}") }, mut d)
+        assert s.acc.removal == .Idle && d.pref("accountGroups").encode() == "{}"
+    }
+}
+test "a lost connection before, during or after a removal is not shown as done and is not sent again" {
+    provide { std.sys.Host } {
+        for err in 0..3u64 {
+            let d = desk_of()?
+            d.set(.Settings, "accountGroups", json("{\"a1\":\"Work\"}"))
+            let s = at("accounts", mut d)
+            ask_remove(mut s, mut d)
+            let _ = d.take()
+            let why: client.CallError = if err == 0 { .Unavailable { why: .Closed } } else if err == 1 { .Lost } else { .TimedOut { secs: 30 } }
+            s.hear(.Answer { tag: "remove", result: .Err(why) }, mut d)
+            assert s.acc.removal == .Failed && calls(mut d).is_empty()
+            assert d.pref("accountGroups").encode() == "{\"a1\":\"Work\"}"
+            // The way back: the person may ask again.
+            ask_remove(mut s, mut d)
+            assert calls(mut d).len() == 1
+        }
+    }
+}
+test "a busy or unfinished removal says which" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("accounts", mut d)
+        ask_remove(mut s, mut d)
+        s.hear(.Answer { tag: "remove", result: .Ok("{\"outcome\":\"busy\"}") }, mut d)
+        assert s.acc.removal == .Busy
+        ask_remove(mut s, mut d)
+        s.hear(.Answer { tag: "remove", result: .Ok("{\"outcome\":\"incomplete\",\"accountId\":\"a1\"}") }, mut d)
+        assert s.acc.removal == .Incomplete
+    }
+}
+test "cancel in the dialog removes nothing" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("accounts", mut d)
+        s.on(.Press { id: "account.remove" }, mut d)
+        s.hear(.Layer(.Chose { key: REMOVE_KEY.clone(), id: "cancel" }), mut d)
+        assert calls(mut d).is_empty()
+    }
+}
+test "removing a key is sent once and the list is read again whatever the answer" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("encryption", mut d)
+        s.on(.Press { id: "key.remove.AB12" }, mut d)
+        s.on(.Press { id: "key.remove.AB12" }, mut d)
+        assert calls(mut d).len() == 1
+        s.hear(.Answer { tag: "key.remove", result: .Err(.Lost) }, mut d)
+        assert s.sys.key_error != "" && calls(mut d) == ["pgp.list_keys {}"]
+    }
+}
+test "one key waits for a second, two make a sequence" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("mail-preferences", mut d)
+        s.on(.Press { id: "bind.reply" }, mut d)
+        s.on(.Press { id: "key.q" }, mut d)
+        s.hear(.After { tag: "rebind" }, mut d)
+        assert keys_of(d, "reply") == "q" && s.binding is .None
+        s.on(.Press { id: "bind.goToSent" }, mut d)
+        s.on(.Press { id: "key.g" }, mut d)
+        s.on(.Press { id: "key.x" }, mut d)
+        assert keys_of(d, "goToSent") == "g x"
+    }
+}
+test "the list of a select is a layer, and choosing in it writes the setting" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("appearance", mut d)
+        let id = "settings.appearance.emailViewerTheme"
+        s.on(.Open { id: id.clone(), node: ui.Id.none() }, mut d)
+        let opened = false
+        for o in move d.take() { if move o is .Open { .. } { opened = true } }
+        assert opened && s.menu == id
+        s.hear(.Layer(.Chose { key: "$SELECT$id", id: "dark" }), mut d)
+        assert s.menu == "" && d.text("emailViewerTheme", "") == "dark"
+        s.on(.Close, mut d)
+        assert !s.open
+    }
+}
+test "minimised it waits in the corner and comes back where it was" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("security", mut d)
+        s.on(.Minimize, mut d)
+        assert s.fills(d, .Hud) && !s.fills(d, .Over)
+        s.on(.Restore, mut d)
+        assert s.fills(d, .Over) && s.page == "security"
+    }
+}
+/// The pages told to their owners, `page advanced`.
+fn told_pages(mut d: frame.Desk) -> Vec<str> { let out: Vec<str> = []; for o in d.take() { if o is .Say(.PageShown { page, .. }) { out.push("$page ${d.advanced}") } }; out }
+test "the owner of a page is told whether all of it is shown, and again when that changes" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = State {}
+        s.hear(.Said(.Settings { page: "backup", spot: "" }), mut d)
+        assert told_pages(mut d) == ["backup false"]
+        s.hear(.Said(.AccountsChanged), mut d)
+        assert told_pages(mut d).is_empty()
+        // A search result that only Advanced has shows all of it, and Keep changes nothing on the page.
+        s.hear(.Said(.Settings { page: "backup", spot: "schedule:a1" }), mut d)
+        assert s.peek && told_pages(mut d) == ["backup true"]
+        s.on(.Keep, mut d)
+        assert told_pages(mut d).is_empty()
+        s.on(.Advanced { on: false }, mut d)
+        assert told_pages(mut d) == ["backup false"]
+        s.on(.Keep, mut d)
+        assert told_pages(mut d) == ["backup true"]
+        s.on(.Close, mut d)
+        assert told_pages(mut d) == [" true"]
+        d.set(.Settings, "settingsAdvanced", jbool(false))
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert told_pages(mut d).is_empty()
+    }
+}
+test "the shortcuts listed here are the ones the screens listen to" {
+    assert KEYS.len() == frame.USUAL.len()
+    for i in 0..KEYS.len() { assert frame.USUAL[i].0 == KEYS[i].id && frame.USUAL[i].1 == KEYS[i].keys }
+}
+test "a certificate goes out of the list it stands in, and an issuer for its own domain" {
+    provide { std.sys.Host } {
+        for (id, method) in [("cert.remove.ff", client.Method.SMIME_REMOVE_IDENTITY), ("contact.remove.ff", client.Method.SMIME_REMOVE_CONTACT), ("issuer.remove.1", client.Method.SMIME_DISTRUST_ISSUER)] {
+            let d = desk_of()?
+            let s = State {}
+            s.sys.certs = json("{\"issuers\":[{\"fingerprint\":\"ee\",\"domain\":\"other.example\"},{\"fingerprint\":\"ff\",\"domain\":\"example.com\"}]}")
+            s.on(.Press { id: id.clone() }, mut d)
+            assert calls(mut d) == [if id == "issuer.remove.1" { "${method.name()} {\"fingerprint\":\"ff\",\"domain\":\"example.com\"}" } else { "${method.name()} {\"fingerprint\":\"ff\"}" }]
+        }
+    }
+}

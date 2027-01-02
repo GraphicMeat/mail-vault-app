@@ -1,0 +1,7 @@
+/// Private mode: finds and covers what of a text belongs to a person. Knows nothing about windows or the daemon.
+Package {
+    name: "privacy"
+    version: "0.1.0"
+    caps: []
+    deps: []
+}

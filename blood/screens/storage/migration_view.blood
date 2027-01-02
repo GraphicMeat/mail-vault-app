@@ -1,0 +1,465 @@
+/// How a migration looks: the wizard, the run with its log, the history, the question before a stop, the card in the corner.
+namespace storage
+
+fn mig_page(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let m = s.mig
+    if !d.premium {
+        let gate = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line) })
+        v.col("gate", ui.Box { h: looks.pt(360.0), gap: 16.0, align: .Center, justify: .Center, style: gate }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_ARROW_LEFT_RIGHT, 32.0, c.accent)
+            controls.text_line(mut v, "title", w.t("common.premiumFeature"), c.ink, 18.0, 28.0, looks.SEMIBOLD)
+            centred(mut v, "text", w.t("settings.migration.mailboxMigrationLetsMoveEmails"), c.muted, 14.0, 20.0, 448.0)
+            let cost = price(d)
+            if cost != "" { line(mut v, "price", cost, c.muted, 12.0) }
+            controls.button(mut v, c, "upgrade", w.t("common.upgrade"), controls.Button { kind: .Primary, size: .Md, ground: .Some(c.surface) }, .Mig(.Upgrade))
+        }
+        return
+    }
+    v.col("migration", ui.Box { gap: 24.0 }) { mut v =>
+        if m.error != "" { warn_note(mut v, c, "error", m.error, .Bad); v.describe_live_polite() }
+        if m.found.is_object() && !m.active.is_object() { found_note(mut v, s, d) }
+        if m.runs() { mig_runs(mut v, s, d) } else if m.active.is_object() { mig_ended(mut v, s, d) } else { mig_wizard(mut v, s, d) }
+        mig_history(mut v, d)
+    }
+}
+fn found_note(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let of = items(at(s.mig.found, "folder_mappings"))
+    let done = 0u64
+    for f in of { if text_of(f, "status") == "completed" { done += 1 } }
+    let ground = looks.mix(c.bg, c.warning, 10)
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(ground), border_w: 1.0, border: looks.paint(looks.mix(ground, c.warning, 30)), pad: ui.Insets.all(17.0) })
+    v.row("found", ui.Box { gap: 12.0, style }) { mut v =>
+        v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, right: 0.0, top: 2.0, bottom: 0.0 } }) { mut v => looks.icon(mut v, "icon", looks.ICON_ALERT_CIRCLE, 20.0, c.warning) }
+        v.col("copy", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+            para(mut v, "text", w.tv("settings.migration.incompleteFoldersCompleted", [("completed", .Text("$done")), ("total", .Text("${of.len()}"))]), c.ink, 14.0)
+            if s.mig.discard {
+                let box = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), pad: ui.Insets.all(12.0) })
+                v.col("discard", ui.Box { gap: 12.0, style: box }) { mut v =>
+                    para(mut v, "text", w.t("settings.migration.discardIncompleteMigrationProgressWill"), c.ink, 14.0)
+                    v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+                        text_btn(mut v, "yes", w.t("common.discard"), c.danger, 14.0, .Mig(.Clear))
+                        if s.mig.busy != "" { v.describe(ui.DISABLED, "busy") }
+                        text_btn(mut v, "no", w.t("settings.migration.keep"), c.muted, 14.0, .Mig(.Discard { on: false }))
+                    }
+                }
+            } else {
+                v.row("buttons", ui.Box { gap: 24.0, align: .Center }) { mut v =>
+                    wide_btn(mut v, c, "resume", w.t("settings.migration.resumeMigration"), "", s.mig.busy != "", s.mig.busy == "resume", .Mig(.Go))
+                    text_btn(mut v, "discard", w.t("common.discard"), c.muted, 14.0, .Mig(.Discard { on: true }))
+                }
+            }
+        }
+    }
+}
+/// Words that are pressed, without a frame or a line.
+fn text_btn(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, move msg: Msg) {
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(high_of(size)) }) { mut v => line(mut v, "label", text, rgb, size) }
+    v.describe_label(text)
+    v.on_click(move msg)
+}
+/// The page's filled button, 36 high.
+fn wide_btn(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, icon: str, off: bool, busy: bool, move msg: Msg) {
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(half(off, c.bg, c.fill)), hover_bg: looks.paint(half(off, c.bg, if off { c.fill } else { c.fill_hover })), pad: sides(16.0, 0.0) })
+    let ink = half(off, c.bg, 0xffffff)
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(36.0), gap: 8.0, align: .Center, style }) { mut v =>
+        if busy { spinner(mut v, "busy", 14.0, ink) } else if icon != "" { looks.icon(mut v, "icon", icon, 14.0, ink) }
+        line(mut v, "label", label, ink, 14.0, looks.SEMIBOLD)
+    }
+    v.describe_label(label)
+    v.on_click(move msg)
+    if off { v.describe(ui.DISABLED, if busy { "busy" } else { "" }) }
+}
+fn mig_steps(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    v.row("steps", ui.Box { h: looks.pt(48.0) }) { mut v =>
+        for i in 0..4u64 {
+            let n = i + 1
+            let (done, here) = (n < s.mig.step, n == s.mig.step)
+            v.row_at("part", i, ui.Box { w: if i < 3 { .Fill } else { .Hug } }) { mut v =>
+                v.col("step", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    let round = v.style(ui.Style { radius: 14.0, bg: looks.paint(if done || here { c.fill } else { c.line }) })
+                    v.row("disc", ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), align: .Center, justify: .Center, style: round }) { mut v =>
+                        if done { looks.icon(mut v, "done", looks.ICON_CHECK, 14.0, 0xffffff) } else { line(mut v, "n", "$n", if here { 0xffffff } else { c.muted }, 12.0, looks.SEMIBOLD) }
+                    }
+                    line(mut v, "label", d.words.t(STEPS[i]), if here { c.ink } else { c.muted }, 12.0, if here { looks.MEDIUM } else { looks.REGULAR })
+                }
+                if here { v.describe(ui.SELECTED, "") }
+                if i < 3 {
+                    v.col("line", ui.Box { w: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, top: 23.0, bottom: 0.0 } }) { mut v =>
+                        let bar = v.style(ui.Style { bg: looks.paint(if done { c.ring } else { c.line }) })
+                        v.rect("bar", ui.Box { h: looks.pt(2.0), style: bar })
+                    }
+                }
+            }
+        }
+    }
+}
+fn mig_wizard(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let m = s.mig
+    mig_steps(mut v, s, d)
+    if m.step == 1 {
+        let ground = looks.mix(c.bg, c.surface, 50)
+        let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(ground), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(13.0) })
+        v.col("about", ui.Box { style }) { mut v => para(mut v, "text", w.t("settings.migration.copiesEmailsBetweenServers"), c.muted, 12.0) }
+    }
+    let (title, hint) = match m.step { 1 => ("settings.migration.selectSourceAccount", "settings.migration.chooseAccountMigrateEmails"), 2 => ("settings.migration.selectDestinationAccount", "settings.migration.chooseWhereMigrateEmails"), 3 => ("settings.migration.selectFoldersMigrate", "settings.migration.allFoldersSelectedDefault"), _ => ("settings.migration.reviewMigration", "") }
+    v.col("step", ui.Box {}) { mut v =>
+        line(mut v, "title", w.t(title), c.ink, 14.0, looks.SEMIBOLD); v.describe_heading()
+        v.spacer("a", looks.pt(1.0), looks.pt(4.0))
+        if hint != "" { para(mut v, "hint", w.t(hint), c.muted, 12.0) }
+        v.spacer("b", looks.pt(1.0), looks.pt(if hint == "" { 12.0 } else { 16.0 }))
+        match m.step { 1 => mig_accounts(mut v, s, d, false), 2 => mig_accounts(mut v, s, d, true), 3 => mig_folders(mut v, s, d), _ => mig_review(mut v, s, d) }
+    }
+    v.row("go", ui.Box { align: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 16.0, bottom: 0.0 } }) { mut v =>
+        if m.step > 1 { btn_with(mut v, c, "back", w.t("common.back"), .Secondary, c.bg, .Mig(.Back), Btn { size: .Md, high: 38.0 }) }
+        v.spacer("room", .Fill, looks.pt(1.0))
+        let start = m.busy == "start"
+        wide_btn(mut v, c, "next", w.t(if start { "settings.migration.starting" } else if m.step == 4 { "settings.migration.startMigration" } else { "common.next" }), "", !m.ready() || start, start, .Mig(.Next))
+    }
+}
+fn mig_accounts(mut v: ui.View<Msg>, s: State, d: frame.Desk, second: bool) {
+    let c = d.c
+    let w = d.words
+    let of = shown_accounts(d)
+    v.col("accounts", ui.Box { gap: 8.0 }) { mut v =>
+        for i in 0..of.len() {
+            let a = of[i]
+            let off = second && a.id == s.mig.source
+            let on = a.id == (if second { s.mig.dest } else { s.mig.source })
+            let own: std.json.Value = .Null
+            for x in s.mig.accounts { if text_of(x, "id") == a.id { own = x.clone() } }
+            let ground = half(off, c.bg, if on { looks.mix(c.bg, c.ring, 5) } else { c.surface })
+            let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(ground), hover_bg: looks.paint(if off || on { ground } else { c.hover }), border_w: 1.0, border: looks.paint(half(off, c.bg, if on { c.ring } else { c.line })), pad: ui.Insets.all(13.0) })
+            v.row_at("account", i, ui.Box { h: looks.pt(58.0), gap: 12.0, align: .Center, style }) { mut v =>
+                if off { faded_disc(mut v, d, a) } else { disc(mut v, d, a, 32.0, 14.0) }
+                line(mut v, "email", d.veil(.Email, a.email), half(off, c.bg, c.ink), 14.0, looks.REGULAR, .Fill)
+                if off { line(mut v, "why", "(${w.t("settings.migration.source")})", half(off, c.bg, c.muted), 12.0) }
+                let tag = v.style(ui.Style { radius: looks.CORNER_SMALL, bg: looks.paint(half(off, c.bg, c.line)), pad: sides(6.0, 2.0) })
+                let kind = if text_of(own, "oauth2Transport") == "graph" { w.t("settings.migration.graph") } else if std.text.trim(text_of(own, "jmapSessionUrl")) != "" { w.t("account.protocolJmap") } else { w.t("account.protocolImap") }
+                v.row("kind", ui.Box { w: .Hug, h: looks.pt(20.0), align: .Center, style: tag }) { mut v => line(mut v, "text", kind, half(off, c.bg, c.muted), 12.0) }
+            }
+            v.describe_label(d.veil(.Email, a.email))
+            v.on_click(.Mig(if second { .Dest { id: a.id.clone() } } else { .Source { id: a.id.clone() } }))
+            v.describe_radio(on)
+            if off { v.describe(ui.DISABLED, "") }
+        }
+    }
+}
+fn faded_disc(mut v: ui.View<Msg>, d: frame.Desk, a: frame.Account) {
+    let style = v.style(ui.Style { radius: 16.0, bg: looks.paint(half(true, d.c.bg, disc_of(d, a))) })
+    v.row("disc", ui.Box { w: looks.pt(32.0), h: looks.pt(32.0), align: .Center, justify: .Center, style }) { mut v => line(mut v, "letters", letters(a), half(true, d.c.bg, 0xffffff), 14.0, looks.BOLD) }
+    v.decorative()
+}
+fn badge(mut v: ui.View<Msg>, c: looks.Colors, text: str) {
+    let tag = v.style(ui.Style { radius: looks.CORNER_SMALL, bg: looks.paint(c.line), pad: sides(6.0, 2.0) })
+    v.row("badge", ui.Box { w: .Hug, h: looks.pt(20.0), align: .Center, style: tag }) { mut v => line(mut v, "text", text, c.muted, 12.0) }
+}
+fn mig_folders(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let m = s.mig
+    if m.loading { v.row("loading", ui.Box { pad: sides(0.0, 48.0), justify: .Center }) { mut v => spinner(mut v, "busy", 24.0, c.accent) }; return }
+    let all = !m.maps.is_empty() && m.chosen().len() == m.maps.len()
+    v.row("all", ui.Box { h: looks.pt(20.0), gap: 8.0, align: .Center }) { mut v =>
+        tick_face(mut v, c, "tick", all, c.bg, false)
+        line(mut v, "label", w.t("settings.migration.selectAll"), c.ink, 14.0, looks.REGULAR, .Fill)
+        line(mut v, "count", many(d, "common.folderCount", m.maps.len().to_f64()), c.muted, 12.0)
+    }
+    v.describe_label(w.t("settings.migration.selectAll")); v.on_click(.Mig(.All)); v.describe_switch(all)
+    v.spacer("under", looks.pt(1.0), looks.pt(12.0))
+    v.scroll("rows", ui.Box { max_h: 320.0 }) { mut v => v.col("of", ui.Box { gap: 4.0 }) { mut v =>
+        for i in 0..m.maps.len() {
+            let f = m.maps[i]
+            let path = text_of(f, "source_path")
+            let name = if text_of(f, "source_name") != "" { text_of(f, "source_name") } else { path.clone() }
+            let on = m.picked[i]
+            let deep = (path.split("/").len() - 1).to_f32() * 24.0
+            let style = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.hover), pad: ui.Insets { left: 8.0 + deep, right: 8.0, top: 0.0, bottom: 0.0 } })
+            v.row_at("folder", i, ui.Box { h: looks.pt(36.0), gap: 8.0, align: .Center, style }) { mut v =>
+                tick_face(mut v, c, "tick", on, c.bg, false)
+                let rgb = if on { c.ink } else { c.muted }
+                looks.icon(mut v, "icon", looks.ICON_FOLDER, 16.0, rgb)
+                line(mut v, "name", decode_utf7(name), rgb, 14.0, looks.REGULAR, .Fill)
+                let live = m.counts.get(path) ?? .Null
+                if live.is_object() { badge(mut v, c, w.tv(if is(live, "counting") { "settings.migration.counting" } else { "settings.migration.emails2" }, [("folderCounts", .Text("${int_of(live, "count")}"))])) } else if has(f, "email_count") { badge(mut v, c, "${int_of(f, "email_count")}") }
+            }
+            v.describe_label(decode_utf7(name)); v.on_click(.Mig(.Folder { at: i })); v.describe_switch(on)
+        }
+    } }
+}
+fn mig_line(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, h: f32, end: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: looks.pt(h), gap: 8.0, align: .Center }) { mut v => line(mut v, "label", label, c.muted, 14.0, looks.REGULAR, .Fill); end(mut v) }
+}
+fn mig_who(mut v: ui.View<Msg>, d: frame.Desk, key: str, id: str) {
+    if by_id(d, id) is .Some(a) { v.row(key, ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v => disc(mut v, d, a, 24.0, 12.0); line(mut v, "email", d.veil(.Email, a.email), d.c.ink, 14.0) } }
+}
+fn mig_review(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let m = s.mig
+    let of = m.chosen()
+    let (total, counting) = (0i64, false)
+    for f in of { let live = m.counts.get(text_of(f, "source_path")) ?? .Null; total += if live.is_object() { int_of(live, "count") } else { int_of(f, "email_count") } }
+    for f in m.maps { if is(m.counts.get(text_of(f, "source_path")) ?? .Null, "counting") { counting = true } }
+    let card = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), pad: ui.Insets.all(16.0) })
+    v.col("sum", ui.Box { gap: 12.0, style: card }) { mut v =>
+        mig_line(mut v, c, "source", w.t("settings.migration.source"), 24.0, { mut v => mig_who(mut v, d, "who", m.source) })
+        mig_line(mut v, c, "dest", w.t("settings.migration.destination"), 24.0, { mut v => mig_who(mut v, d, "who", m.dest) })
+        mig_line(mut v, c, "folders", w.t("settings.migration.folders"), 20.0, { mut v => line(mut v, "text", many(d, "common.folderCount", of.len().to_f64()), c.ink, 14.0) })
+        mig_line(mut v, c, "emails", w.t("settings.migration.emails"), 20.0, { mut v => line(mut v, "text", w.tv(if counting { "settings.migration.emailsCounting" } else { "settings.migration.emailsApprox" }, [("totalEmails", .Text(w.count(total)))]), c.ink, 14.0) })
+        mig_line(mut v, c, "time", w.t("settings.migration.estimatedTime"), 20.0, { mut v => line(mut v, "text", w.tv("settings.migration.approxMinutes", [("etaMinutes", .Text("${(total.to_f64() * 1.5 / 60.0).ceil().to_i64()}"))]), c.ink, 14.0) })
+    }
+    v.spacer("a", looks.pt(1.0), looks.pt(16.0))
+    let small = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), pad: ui.Insets.all(12.0) })
+    v.row("vault", ui.Box { gap: 12.0, style: small }) { mut v =>
+        tick_face(mut v, c, "tick", m.vault, c.surface, false)
+        v.col("copy", ui.Box { w: .Fill, gap: if d.mac { 3.0 } else { 2.0 }, pad: ui.Insets { left: 0.0, right: 0.0, top: 3.0, bottom: 0.0 } }) { mut v => para(mut v, "label", w.t("settings.migration.includeEmailsVault"), c.ink, 14.0, looks.MEDIUM); para(mut v, "note", w.t("settings.migration.alsoUploadEmlFilesVault"), c.muted, 12.0) }
+    }
+    v.describe_label(w.t("settings.migration.includeEmailsVault")); v.on_click(.Mig(.Vault)); v.describe_switch(m.vault)
+    v.spacer("b", looks.pt(1.0), looks.pt(16.0))
+    v.scroll("table", ui.Box { max_h: 240.0 }) { mut v => v.col("of", ui.Box {}) { mut v =>
+        v.row("head", ui.Box { h: looks.pt(24.0), gap: 8.0, pad: sides(8.0, 0.0) }) { mut v => line(mut v, "from", w.t("settings.migration.sourceFolder"), c.muted, 12.0, looks.MEDIUM, .Fill); v.spacer("arrow", looks.pt(0.0), looks.pt(1.0)); line(mut v, "to", w.t("settings.migration.destinationFolder"), c.muted, 12.0, looks.MEDIUM, .Fill) }
+        for i in 0..of.len() {
+            let style = v.style(ui.Style { radius: looks.CORNER_SMALL, hover_bg: looks.paint(c.hover), pad: sides(8.0, 0.0) })
+            v.row_at("pair", i, ui.Box { h: looks.pt(32.0), gap: 8.0, align: .Center, style }) { mut v =>
+                line(mut v, "from", decode_utf7(text_of(of[i], "source_path")), c.ink, 14.0, looks.REGULAR, .Fill)
+                looks.icon(mut v, "arrow", looks.ICON_ARROW_RIGHT, 14.0, c.muted)
+                v.row("to", ui.Box { w: .Fill, gap: 4.0, align: .Center }) { mut v => line(mut v, "text", text_of(of[i], "dest_path"), c.ink, 14.0); if is(of[i], "auto_create") { line(mut v, "new", w.t("settings.migration.plusNew"), c.success, 12.0) } }
+            }
+        }
+    } }
+}
+fn mig_history(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let of = items(d.pref("migrationHistory"))
+    v.col("history", ui.Box { gap: 12.0 }) { mut v =>
+        line(mut v, "title", w.t("settings.migration.migrationHistory"), c.ink, 14.0, looks.SEMIBOLD); v.describe_heading()
+        if of.is_empty() {
+            v.col("none", ui.Box { gap: 4.0, align: .Center, pad: sides(0.0, 32.0) }) { mut v =>
+                line(mut v, "title", w.t("settings.migration.noMigrationsYet"), c.ink, 14.0, looks.SEMIBOLD)
+                centred(mut v, "text", w.t("settings.migration.selectSourceDestinationAccountMove"), c.muted, 12.0, 16.0, 280.0)
+            }
+        }
+        else { v.col("rows", ui.Box { gap: 8.0 }) { mut v =>
+            for i in 0..of.len() {
+                let e = of[i]
+                let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.surface), pad: ui.Insets.all(12.0) })
+                v.row_at("run", i, ui.Box { h: looks.pt(62.0), gap: 12.0, align: .Center, style }) { mut v =>
+                    v.col("copy", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.row("pair", ui.Box { h: looks.pt(20.0), gap: 4.0, align: .Center }) { mut v => line(mut v, "from", d.veil(.Email, text_of(e, "sourceEmail")), c.ink, 14.0); looks.icon(mut v, "arrow", looks.ICON_ARROW_RIGHT, 14.0, c.muted); line(mut v, "to", d.veil(.Email, text_of(e, "destEmail")), c.ink, 14.0) }
+                        line(mut v, "when", stamp(d, at(e, "completedAt")), c.muted, 12.0)
+                    }
+                    v.col("much", ui.Box { w: .Hug, align: .End }) { mut v => line(mut v, "emails", many(d, "common.emailCount", num_of(e, "migratedEmails")), c.ink, 14.0, looks.SEMIBOLD); line(mut v, "long", mig_lasted(d, int_of(e, "duration")), c.muted, 12.0) }
+                    mig_badge(mut v, d, text_of(e, "status"), c.surface)
+                }
+            }
+        } }
+    }
+}
+fn mig_badge(mut v: ui.View<Msg>, d: frame.Desk, status: str, ground: u32) {
+    let c = d.c
+    let (rgb, bg, text) = match status {
+        "completed" => (c.success, looks.mix(ground, c.success, 10), d.words.t("settings.migration.completed"))
+        "failed" => (c.danger, looks.mix(ground, c.danger, 10), d.words.t("settings.migration.failed"))
+        "cancelled" => (c.muted, c.line, d.words.t("settings.migration.cancelled"))
+        "paused" => (c.muted, c.line, d.words.t("migration.toast.paused"))
+        _ => (c.muted, c.line, status.clone())
+    }
+    pill(mut v, "status", text, rgb, bg)
+}
+fn mig_runs(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let m = s.mig
+    let p = m.active
+    let paused = m.status() == "paused"
+    let (moved, all) = (num_of(p, "migrated_emails"), num_of(p, "migrated_emails") + num_of(p, "skipped_emails") + num_of(p, "failed_emails"))
+    let target = if num_of(p, "total_emails") > 0.0 { num_of(p, "total_emails") } else if all > 0.0 { all } else { 1.0 }
+    let part = (moved / target * 100.0).round().min(100.0)
+    v.col("runs", ui.Box { gap: 16.0 }) { mut v =>
+        v.row("pair", ui.Box { h: looks.pt(24.0), gap: 12.0, align: .Center }) { mut v =>
+            mig_who(mut v, d, "from", by_email(d, text_of(p, "source_email")))
+            looks.icon(mut v, "arrow", looks.ICON_ARROW_RIGHT, 16.0, c.muted)
+            mig_who(mut v, d, "to", by_email(d, text_of(p, "dest_email")))
+            mig_badge(mut v, d, if paused { "paused" } else { "running" }, c.bg)
+        }
+        v.col("how-far", ui.Box { gap: 4.0 }) { mut v =>
+            bar(mut v, c, "bar", w.t("settings.tab.migration"), (part / 100.0).to_f32(), page_w(d), c.ring, 8.0)
+            v.row("words", ui.Box {}) { mut v =>
+                line(mut v, "done", w.tv("settings.migration.emailsProgressPercent", [("migrated", .Text("${moved.to_i64()}")), ("totalTarget", .Text("${target.to_i64()}")), ("percent", .Text("${part.to_i64()}"))]), c.muted, 12.0, looks.REGULAR, .Fill)
+                if moved > 0.0 { line(mut v, "eta", w.tv("settings.migration.etaMinutes", [("etaMinutes", .Text("${((target - moved) * (num_of(p, "elapsed_seconds") / moved) / 60.0).ceil().to_i64()}"))]), c.muted, 12.0) }
+            }
+        }
+        if m.status() == "rate_limited" && m.wait > 0 { para(mut v, "wait", w.tv("settings.migration.rateLimitedRetryingIn", [("seconds", .Text("${m.wait}"))]), c.warning, 12.0, looks.SEMIBOLD) }
+        let folder = text_of(p, "current_folder")
+        if folder != "" { para(mut v, "folder", w.tv("settings.migration.currentFolder", [("folder", .Text(decode_utf7(folder)))]), c.ink, 14.0) }
+        mig_log(mut v, s, d)
+        let of = items(at(p, "folders"))
+        if !of.is_empty() { v.scroll("folders", ui.Box { max_h: 192.0 }) { mut v => v.col("of", ui.Box { gap: 4.0 }) { mut v => for i in 0..of.len() { mig_folder(mut v, d, of[i], i, paused) } } } }
+        v.row("buttons", ui.Box { h: looks.pt(46.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 8.0, bottom: 0.0 } }) { mut v =>
+            if paused { wide_btn(mut v, c, "resume", w.t("common.resume"), looks.ICON_PLAY, m.busy != "", m.busy == "resume", .Mig(.Resume)) }
+            else {
+                let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(if m.pausing { half(true, c.bg, c.surface) } else { c.warning_tint }), border_w: 1.0, border: looks.paint(c.line), pad: sides(17.0, 0.0) })
+                let rgb = if m.pausing { half(true, c.bg, c.ink) } else { c.warning }
+                let label = w.t(if m.pausing { "settings.migration.pausing" } else { "settings.migration.pause" })
+                v.row("pause", ui.Box { w: .Hug, h: looks.pt(38.0), gap: 8.0, align: .Center, style }) { mut v => if m.pausing { spinner(mut v, "busy", 14.0, rgb) } else { looks.icon(mut v, "icon", looks.ICON_PAUSE, 14.0, rgb) }; line(mut v, "label", label, rgb, 14.0, looks.SEMIBOLD) }
+                v.describe_label(label); v.on_click(.Mig(.Pause))
+                if m.pausing { v.describe(ui.DISABLED, "busy") }
+            }
+            v.row("stop-room", ui.Box { w: .Hug, pad: sides(12.0, 0.0) }) { mut v => text_btn(mut v, "stop", w.t("settings.migration.cancelMigration2"), c.accent, 14.0, .Mig(.Stop)) }
+        }
+    }
+}
+fn mig_log(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let open = !s.mig.folded
+    let style = v.style(ui.Style { radius: looks.CORNER, border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(1.0) })
+    v.col("log", ui.Box { style }) { mut v =>
+        v.row("head", ui.Box { h: looks.pt(36.0), gap: 4.0, align: .Center, pad: sides(8.0, 0.0) }) { mut v => looks.icon(mut v, "icon", if open { looks.ICON_CHEVRON_DOWN } else { looks.ICON_CHEVRON_RIGHT }, 14.0, c.muted); line(mut v, "label", d.words.t("settings.migration.liveLog"), c.muted, 14.0) }
+        v.describe_label(d.words.t("settings.migration.liveLog")); v.on_click(.Mig(.Log)); v.describe(if open { ui.EXPANDED } else { 0 }, "")
+        if open {
+            let pad = v.style(ui.Style { pad: ui.Insets.all(8.0) })
+            v.scroll("lines", ui.Box { max_h: 192.0, style: pad }) { mut v => v.col("of", ui.Box { gap: 4.0 }) { mut v =>
+                if s.mig.log.is_empty() { para(mut v, "none", d.words.t("settings.migration.logEntriesWillAppearHere"), c.muted, 12.0) }
+                for i in 0..s.mig.log.len() {
+                    let e = s.mig.log[i]
+                    v.row_at("line", i, ui.Box { h: looks.pt(16.0), gap: 4.0, align: .Center }) { mut v =>
+                        line(mut v, "at", text_of(e, "timestamp"), c.muted, 12.0, looks.MONO)
+                        line(mut v, "who", d.veil(.Name, text_of(e, "sender")), c.ink, 12.0, looks.MONO)
+                        line(mut v, "dash", "--", c.muted, 12.0, looks.MONO)
+                        line(mut v, "what", d.veil(.Text, text_of(e, "subject")), c.ink, 12.0, looks.MONO)
+                        match text_of(e, "status") { "ok" => looks.icon(mut v, "ok", looks.ICON_CHECK, 12.0, c.success), "skipped" => looks.icon(mut v, "skipped", looks.ICON_ARROW_RIGHT, 12.0, c.muted), "failed" => looks.icon(mut v, "failed", looks.ICON_X, 12.0, c.danger), _ => {} }
+                    }
+                }
+            } }
+        }
+    }
+}
+fn mig_folder(mut v: ui.View<Msg>, d: frame.Desk, f: std.json.Value, i: u64, paused: bool) {
+    let c = d.c
+    let w = d.words
+    let status = text_of(f, "status")
+    let all = if int_of(f, "total") > 0 { int_of(f, "total") } else { int_of(f, "email_count") }
+    let name = decode_utf7(text_of(f, "source_path"))
+    v.row_at("folder", i, ui.Box { h: looks.pt(28.0), gap: 8.0, align: .Center }) { mut v =>
+        match status {
+            "completed" => looks.icon(mut v, "icon", looks.ICON_CHECK_CIRCLE_2, 16.0, c.success)
+            "in_progress" => if paused { looks.icon(mut v, "icon", looks.ICON_PAUSE, 16.0, c.warning) } else { spinner(mut v, "icon", 16.0, c.accent) }
+            "failed" => looks.icon(mut v, "icon", looks.ICON_X_CIRCLE, 16.0, c.danger)
+            _ => looks.icon(mut v, "icon", looks.ICON_CIRCLE, 16.0, c.line)
+        }
+        line(mut v, "name", if name == "" { w.t("insights.unknown") } else { name }, c.ink, 14.0, looks.REGULAR, .Fill)
+        line(mut v, "much", if status == "in_progress" { "${if has(f, "done") { int_of(f, "done") } else { int_of(f, "migrated") + int_of(f, "skipped") + int_of(f, "failed") }}/$all" } else if status == "failed" { w.tv("settings.migration.failed2", [("folder", .Text("${int_of(f, "failed")}"))]) } else { "$all" }, c.muted, 12.0)
+        if int_of(f, "skipped") > 0 { line(mut v, "skipped", w.tv("settings.migration.duplicatesSkippedParen", [("count", .Count(int_of(f, "skipped")))]), c.muted, 12.0) }
+    }
+}
+fn mig_ended(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let p = s.mig.active
+    let how = s.mig.status()
+    v.col("ended", ui.Box { align: .Center, pad: sides(0.0, 48.0) }) { mut v =>
+        if how == "failed" { looks.icon(mut v, "icon", looks.ICON_X_CIRCLE, 48.0, c.danger) } else { looks.icon(mut v, "icon", looks.ICON_CHECK_CIRCLE_2, 48.0, c.success) }
+        v.spacer("a", looks.pt(1.0), looks.pt(16.0))
+        line(mut v, "title", w.t(match how { "failed" => "settings.migration.migrationFailed", "cancelled" => "settings.migration.migrationCancelled", _ => "settings.migration.migrationComplete" }), c.ink, 16.0, looks.SEMIBOLD); v.describe_heading()
+        v.spacer("b", looks.pt(1.0), looks.pt(8.0))
+        line(mut v, "sum", w.tv("settings.migration.emailsMigratedAcrossFolders", [("emails", .Text("${int_of(p, "migrated_emails")}")), ("folders", .Text("${items(at(p, "folders")).len()}")), ("duration", .Text(mig_lasted(d, int_of(p, "elapsed_seconds"))))]), c.muted, 14.0)
+        v.spacer("c", looks.pt(1.0), looks.pt(4.0))
+        if int_of(p, "skipped_emails") > 0 { line(mut v, "skipped", w.tv("settings.migration.duplicatesSkipped", [("count", .Count(int_of(p, "skipped_emails")))]), c.muted, 12.0) }
+        if int_of(p, "failed_emails") > 0 { line(mut v, "failed", w.tv("settings.migration.emailsFailed", [("count", .Count(int_of(p, "failed_emails")))]), c.danger, 12.0) }
+        v.spacer("d", looks.pt(1.0), looks.pt(24.0))
+        wide_btn(mut v, c, "done", w.t("common.done"), "", false, false, .Mig(.Done))
+    }
+}
+/// The rest of the question whether to stop.
+fn mig_stop_body(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let busy = s.mig.busy != ""
+    v.col("stop", ui.Box { gap: 16.0 }) { mut v =>
+        para(mut v, "hint", w.t("settings.migration.removalBestEffortIfConnection"), c.muted, 12.0)
+        if s.mig.stop_error != "" { para(mut v, "error", s.mig.stop_error, c.danger, 12.0); v.describe_live_polite() }
+        v.row("foot", ui.Box { h: looks.pt(42.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: 8.0, bottom: 0.0 } }) { mut v =>
+            controls.button(mut v, c, "keep", w.t("settings.migration.keepEmails"), controls.Button { kind: .Secondary, size: .Sm, disabled: busy, ground: .Some(c.surface) }, .Layer(.Press { key: MIG_STOP, id: "keep" }))
+            controls.button(mut v, c, "remove", w.t("settings.migration.removeEmails"), controls.Button { kind: .Danger, size: .Sm, busy, ground: .Some(c.surface) }, .Layer(.Press { key: MIG_STOP, id: "remove" }))
+            v.spacer("room", .Fill, looks.pt(1.0))
+            controls.button(mut v, c, "back", w.t("settings.migration.goBack"), controls.Button { kind: .Ghost, size: .Sm, disabled: busy, ground: .Some(c.surface) }, .Layer(.Shut { key: MIG_STOP }))
+        }
+    }
+}
+
+// ---- The card in the corner ----
+
+fn mig_face(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let m = s.mig
+    let left = !m.active.is_object()
+    let style = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(9.0) })
+    v.col("migration-card", ui.Box { w: looks.pt(288.0), style }) { mut v =>
+        if left && m.card_discard {
+            v.col("discard", ui.Box { gap: 8.0 }) { mut v =>
+                para(mut v, "title", w.t("migration.toast.discardIncompleteMigration"), c.ink, 14.0, looks.SEMIBOLD)
+                para(mut v, "what", w.t("migration.toast.chooseWhatDoEmailsAlready"), c.muted, 12.0)
+                para(mut v, "hint", w.t("migration.toast.removalBestEffortIfConnection"), c.muted, 12.0)
+                if m.stop_error != "" { para(mut v, "error", m.stop_error, c.danger, 12.0); v.describe_live_polite() }
+                v.row("buttons", ui.Box { h: looks.pt(26.0), gap: 8.0, align: .Center }) { mut v =>
+                    controls.button(mut v, c, "keep", w.t("migration.toast.keepEmails"), controls.Button { kind: .Secondary, size: .Xs, disabled: m.busy != "", ground: .Some(c.surface) }, .Mig(.Clear))
+                    controls.button(mut v, c, "remove", w.t("migration.toast.removeEmails"), controls.Button { kind: .Danger, size: .Xs, disabled: m.busy != "", ground: .Some(c.surface) }, .Mig(.Remove))
+                    text_btn(mut v, "back", w.t("migration.toast.goBack"), c.muted, 12.0, .Mig(.CardDiscard { on: false }))
+                }
+            }
+        } else if left {
+            let folder = "INBOX"
+            for f in items(at(m.found, "folder_mappings")) { if text_of(f, "status") != "completed" { folder = text_of(f, "source_path"); break } }
+            v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_ALERT_TRIANGLE, 16.0, c.warning)
+                v.col("copy", ui.Box { w: .Fill }) { mut v =>
+                    line(mut v, "title", w.t("migration.toast.incompleteMigrationFound"), c.ink, 14.0, looks.SEMIBOLD, .Fill)
+                    para(mut v, "text", w.tv("migration.toast.emailsMigrated", [("currentFolder", .Text(decode_utf7(folder))), ("migrated_emails", .Text("${int_of(m.found, "migrated_emails")}")), ("total_emails", .Text("${int_of(m.found, "total_emails")}"))]), c.muted, 12.0)
+                }
+            }
+            v.spacer("a", looks.pt(1.0), looks.pt(8.0))
+            v.row("buttons", ui.Box { h: looks.pt(26.0), gap: 8.0, align: .Center }) { mut v =>
+                controls.button(mut v, c, "resume", w.t("common.resume"), controls.Button { kind: .Primary, size: .Xs, busy: m.busy == "resume", ground: .Some(c.surface) }, .Mig(.Go))
+                controls.button(mut v, c, "discard", w.t("common.discard"), controls.Button { kind: .Secondary, size: .Xs, disabled: m.busy != "", ground: .Some(c.surface) }, .Mig(.CardDiscard { on: true }))
+            }
+        } else {
+            let p = m.active
+            let how = m.status()
+            let (moved, all) = (int_of(p, "migrated_emails"), int_of(p, "total_emails"))
+            let part = if all > 0 { (moved.to_f64() / all.to_f64() * 100.0).round().min(100.0) } else { 0.0 }
+            let folder = if text_of(p, "current_folder") == "" { "INBOX" } else { decode_utf7(text_of(p, "current_folder")) }
+            let title = match how {
+                "completed" => w.t("migration.toast.migrationComplete")
+                "paused" => w.t("migration.toast.paused")
+                // Today's card goes on saying that it migrates.
+                "failed" => w.t("settings.migration.migrationFailed")
+                "cancelled" => w.t("settings.migration.migrationCancelled")
+                _ => if all > 0 { w.tv("migration.toast.migrating", [("current_folder", .Text(folder)), ("percent", .Text("${part.to_i64()}")), ("migrated_emails", .Text("$moved")), ("total_emails", .Text("$all"))]) } else { w.tv("migration.toast.migratingEmails", [("current_folder", .Text(folder)), ("migrated_emails", .Text("$moved"))]) }
+            }
+            v.row("head", ui.Box { h: looks.pt(20.0), gap: if how == "completed" { 8.0 } else { 4.0 }, align: .Center }) { mut v =>
+                match how {
+                    "completed" => looks.icon(mut v, "icon", looks.ICON_CHECK_CIRCLE_2, 16.0, c.success)
+                    "rate_limited" | "failed" => looks.icon(mut v, "icon", looks.ICON_ALERT_TRIANGLE, 14.0, c.warning)
+                    "paused" | "cancelled" => {}
+                    _ => spinner(mut v, "icon", 14.0, c.accent)
+                }
+                line(mut v, "title", title, c.ink, 14.0, looks.SEMIBOLD, .Fill)
+            }
+            if m.runs() && how != "paused" {
+                v.spacer("a", looks.pt(1.0), looks.pt(8.0))
+                bar(mut v, c, "bar", title, (part / 100.0).to_f32(), 270.0, c.ring)
+                if m.wait > 0 { v.spacer("b", looks.pt(1.0), looks.pt(4.0)); para(mut v, "wait", w.tv("migration.toast.rateLimitedRetryingIn", [("rateLimitCountdown", .Text("${m.wait}"))]), c.warning, 12.0, looks.SEMIBOLD) }
+            }
+        }
+    }
+    if !left { v.on_click(.Mig(.Show)); v.describe_label(w.t("settings.tab.migration")) }
+}

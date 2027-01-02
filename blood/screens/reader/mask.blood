@@ -1,0 +1,40 @@
+/// Private mode: what Blood itself draws of people goes through the desk's veil. A mail's page masks itself (page/extras.js).
+namespace reader
+
+/// A name or an address.
+pub fn named(d: frame.Desk, text: str) -> str { d.veil(.Name, text) }
+const ENDINGS: str = " pdf doc docx xls xlsx ppt pptx odt ods odp rtf txt csv md pages numbers key png jpg jpeg gif webp heic svg tif tiff bmp mp3 wav m4a mp4 mov avi mkv zip rar gz tar 7z ics vcf eml html htm xml json "
+/// A file keeps its known ending, as today: ".pdf" says nothing about anyone.
+pub fn filed(d: frame.Desk, name: str) -> str {
+    if !d.private_mode { return name.clone() }
+    let end = ending(name)
+    if end == "" || !ENDINGS.contains(" $end ") || name.len() <= end.len() + 1 { return d.veil(.Filename, name) }
+    let out = "${d.veil(.Filename, name[0..name.len() - end.len() - 1].clone())}.${name[name.len() - end.len()..name.len()]}"
+    out
+}
+/// Any text. The address book's people are covered by the desk; those of the open mails too, as they may not stand in it yet.
+pub fn free(s: State, d: frame.Desk, text: str) -> str {
+    if !d.private_mode { return text.clone() }
+    privacy.mask(d.veil(.Text, text), s.people)
+}
+
+/// Everybody the desk and the open mails name, for the pages, which mask themselves.
+pub fn State.names(s: State, d: frame.Desk) -> Vec<str> {
+    let seen: std.Map<str, bool> = std.Map.new()
+    for n in d.names.full.keys() { let _ = seen.insert(n.clone(), true) }
+    for n in d.names.words.keys() { let _ = seen.insert(n.clone(), true) }
+    for n in d.names.unspaced.keys() { let _ = seen.insert(n.clone(), true) }
+    for a in d.accounts { let _ = seen.insert(a.name.clone(), true) }
+    for r in d.rows { if r.mail.from is .Some(p) { if p.name is .Some(name) { let _ = seen.insert(name.clone(), true) } } }
+    for m in s.mails {
+        let _ = seen.insert(m.letter.from.name.clone(), true)
+        for p in m.letter.to { let _ = seen.insert(p.name.clone(), true) }
+        for p in m.letter.cc { let _ = seen.insert(p.name.clone(), true) }
+        for p in m.letter.reply_to { let _ = seen.insert(p.name.clone(), true) }
+    }
+    let out = seen.keys()
+    out.retain(|n| n != "" && !n.contains("@"))
+    out
+}
+/// Asked again when a letter came or another one opened, not for each frame.
+fn State.know_people(mut s: State, d: frame.Desk) { if d.private_mode { s.people = privacy.names(s.names(d).view_of()) } }

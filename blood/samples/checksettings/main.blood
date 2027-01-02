@@ -1,0 +1,353 @@
+/// Today's made-up answers drawn by screens/settings, in the states of `screens/settings/scenes.mjs`.
+/// Start it in the repo: `checksettings /tmp/ours.json [/tmp/folder for pictures] [dark] [state,state]`
+namespace checksettings
+
+const ANSWERS: str = "checker/data/answers.json"
+
+pub struct App { s: settings.State = settings.State {}, d: frame.Desk, last: str = "", sheet: bool = false }
+
+fn draw(a: App, mut v: ui.View<settings.Msg>) {
+    let ground = v.style(ui.Style { bg: looks.paint(a.d.c.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        if a.sheet {
+            layers.host(mut v, a.d.c, a.d.over, |move act| settings.Msg.Layer(act)) { mut v, part =>
+                if part is .Dialog(key) { a.s.draw(mut v, a.d, .Dialog { key: key.clone() }, { move m => m }) { mut _v, _spot => } }
+            }
+            return
+        }
+        a.s.draw(mut v, a.d, .Over, { move m => m }) { mut _v, _spot => }
+        a.s.draw(mut v, a.d, .Hud, { move m => m }) { mut _v, _spot => }
+    }
+}
+
+/// The pictures a page asks for. Those from files are one point of color: where they lie is what is compared.
+fn serve_pictures(mut d: frame.Desk, mut sh: ui.Window) needs { ui.WindowHost } {
+    for o in d.take() { if o is .Picture { key, bytes, .. } {
+        let drawn: Option<image.Image> = try { .Some(image.decode(bytes.view_of(), image.Caps {})?) } catch { _ => .None }
+        if drawn is .Some(p) { let _ = d.pictures.insert(key.clone(), frame.Picture { image: sh.replace_image(ui.ImageId.none(), p.pixels.view_of(), p.w.to_u64(), p.h.to_u64()), w: p.w.to_f32(), h: p.h.to_f32() }); continue }
+        let _ = d.pictures.insert(key.clone(), frame.Picture { image: sh.replace_image(ui.ImageId.none(), [120, 140, 200, 255], 1, 1), w: 1440.0, h: 900.0 })
+    } }
+}
+fn serve(made: frame.Made, mut s: settings.State, mut d: frame.Desk) -> Vec<str> { made.serve(mut d) { _who, move heard, mut d => s.hear(move heard, mut d) } }
+
+fn call_text(c: str) -> str { let p = std.text.split_once(c, " ") ?? return "{}"; "{\"method\":${std.json.encode(p.before)},\"params\":${p.after}}" }
+
+fn prefs(mut d: frame.Desk, extra: str) needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let made = frame.made(std.sys.Fs.read_text(ANSWERS)?)?
+    if made.answer("settings.get", "{}") is .Some(text) {
+        let reply = std.json.Value.parse(text)?
+        d.take_settings(reply.get("values") ?? .Null)
+    }
+    if extra != "" { d.set(.Settings, "settingsAdvanced", std.json.Value.parse(extra)?) }
+}
+
+/// A state of scenes.mjs: where it is, whether Advanced is on, how far it is scrolled and what is searched for.
+struct Spot { key: str, page: str, section: str = "", tier: str = "true", down: f32 = 0.0, query: str = "", first: bool = false, how: str = "" }
+/// The scenes whose pointer still rests on an entry, and which; on a Mac it does in one of them only.
+const OVER: [(str, str); 5] = [("settings.daemon.advanced", "unsubscribe"), ("settings.help.advanced", "cleanup"), ("settings.help.end", "cleanup"), ("settings.peek.regular", "appearance"), ("settings.storage.advanced", "migration")]
+const END: f32 = 100000.0
+const ROWS: [(str, i64); 3] = [("7f7d5d80-4bd3-4f67-9a1a-1d1c00100001", 206), ("7f7d5d80-4bd3-4f67-9a1a-1d1c00100001", 205), ("7f7d5d80-4bd3-4f67-9a1a-1d1c00100001", 203)]
+
+fn spots() -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    for (key, page) in [("appearance", "appearance"), ("mail", "mail-preferences"), ("accounts", "accounts"), ("help", "help")] { out.push(Spot { key: "settings.$key.regular", page: page.clone(), tier: "" }) }
+    out.push(Spot { key: "settings.search.regular", page: "appearance", tier: "", query: "signature" })
+    out.push(Spot { key: "settings.search.none", page: "appearance", tier: "", query: "qqqq" })
+    out.push(Spot { key: "settings.peek.regular", page: "appearance", tier: "", query: "Link Safety Scanning", first: true })
+    for (how, section) in [("sheet", ""), ("bubble", "message-list"), ("narrow", "")] { out.push(Spot { key: "settings.$how.advanced", page: "appearance", section: section.clone(), how: how.clone() }) }
+    for (key, page, section, downs) in [
+        ("appearance", "appearance", "colors", "0 end"), ("text", "appearance", "text", "0"), ("window", "appearance", "window", "0")
+        ("sidebar", "appearance", "sidebar", "0 600 end"), ("messagelist", "appearance", "message-list", "0"), ("reading", "appearance", "reading", "0 end")
+        ("datetime", "appearance", "date-time", "0"), ("quickactions", "appearance", "quick-actions", "0 end")
+        ("behavior", "mail-preferences", "behavior", "0 620 1240 end"), ("fields", "mail-preferences", "fields", "0"), ("notifications", "mail-preferences", "notifications", "0 620 end")
+        ("shortcuts", "mail-preferences", "shortcuts", "0 620 end"), ("language", "mail-preferences", "language", "0 end")
+        ("accounts", "accounts", "profile", "0 end"), ("aliases", "accounts", "aliases", "0"), ("connection", "accounts", "connection", "0 end"), ("accountadvanced", "accounts", "advanced", "0 end"), ("groups", "accounts", "groups", "0")
+        ("devices", "devices", "", "0"), ("security", "security", "", "0 end"), ("tracking", "tracking", "", "0 end"), ("encryption", "encryption", "", "0 end"), ("network", "network-activity", "", "0 end")
+        ("daemon", "daemon", "", "0"), ("logs", "logs", "", "0"), ("help", "help", "", "0 end"), ("storage", "storage", "", "0")
+    ] {
+        for how in std.text.split(downs, " ") {
+            let (name, down): (str, f32) = match how { "0" => ("advanced", 0.0), "600" | "620" => ("middle", if how == "600" { 600.0 } else { 620.0 }), "1240" => ("later", 1240.0), _ => ("end", END) }
+            out.push(Spot { key: "settings.$key.$name", page: page.clone(), section: section.clone(), down })
+        }
+    }
+    out
+}
+
+/// A desk with the kept answers' settings and accounts.
+/// Three of the mails of the open list, for the example of the quick actions.
+fn some_rows(made: frame.Made, mut d: frame.Desk) fails { std.json.Bad, std.Malformed } {
+    for (account, uid) in ROWS {
+        let .Some(text) = made.answer("load_email_cache_partial", "{\"accountId\":\"$account\",\"mailbox\":\"INBOX\",\"limit\":500}") else { continue }
+        let reply = std.json.Value.parse(text)?
+        if reply.as_str() is .Some(inside) { reply = std.json.Value.parse(inside)? }
+        let all = reply.get("emails") ?? .Null
+        for i in 0..all.len() {
+            let m = all.at(i) ?? .Null
+            if (m.get("uid") ?? .Null).as_i64() != .Some(uid) { continue }
+            let of = std.json.decode<client.Mail>(m.encode())?
+            of.preview = (m.get("snippet") ?? .Null).as_str()
+            of.stored = (m.get("isArchived") ?? .Null).as_bool()
+            d.rows.push(frame.Row { key: frame.Key { account: account.clone(), mailbox: "INBOX", uid: of.uid }, mail: of })
+        }
+    }
+}
+fn desk(made: frame.Made, tier: str, dark: bool, w: f32, h: f32) -> frame.Desk needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let d = frame.desk(words.Words.load("packages/words/assets", .En, "en-GB")?)
+    d.c = looks.colors(8, dark)
+    d.look.palette = 8
+    d.look.mode = if dark { .Dark } else { .Light }
+    d.system_dark = dark
+    d.size = ui.Size { w, h }
+    d.now = words.When { at: 1799056800, offset: 0 }
+    d.mac = std.sys.Env.var("MAC") is .Some(_)
+    d.calm = true; d.connected = true; d.read_only = false
+    prefs(mut d, tier)?
+    if made.answer("accounts.list", "{}") is .Some(text) {
+        let list = (std.json.Value.parse(text)?).get("accounts") ?? .Null
+        for i in 0..list.len() {
+            let one = list.at(i) ?? .Null
+            d.accounts.push(frame.Account { id: (one.get("id") ?? .Null).as_str() ?? "", email: (one.get("email") ?? .Null).as_str() ?? "", name: (one.get("name") ?? .Null).as_str() ?? "" })
+        }
+    }
+    some_rows(made, mut d)?
+    // What set it up isn't what the screen asks.
+    let _ = d.take()
+    if made.answer("views.list", "{}") is .Some(text) {
+        let list = std.json.Value.parse(text)?
+        for i in 0..list.len() {
+            let one = list.at(i) ?? .Null
+            d.views.push(client.SavedView { id: (one.get("id") ?? .Null).as_str() ?? "", name: (one.get("name") ?? .Null).as_str(), icon: (one.get("icon") ?? .Null).as_str(), builtin: (one.get("builtin") ?? .Null).as_str() })
+        }
+    }
+    d
+}
+
+fn scroll(mut w: ui.Scene<settings.Msg>, by: f32) {
+    let .Some(area) = checker.find(w, "content") else { return }
+    let (area, form) = (w.slab.shown.id[area], w.slab.shown.id[area].child("form"))
+    let (.Some(a), .Some(f)) = (w.slab.shown.find(area), w.slab.shown.find(form)) else { return }
+    let most = (w.slab.shown.presented[f].h - w.slab.shown.presented[a].h).max(0.0)
+    let now = w.now_ns
+    // Chromium stops at a whole point.
+    let _ = w.eph.scroll_by(area, by.min((most + 0.05).floor()), most, now)
+}
+
+fn write(to: str, pictures: str, dark: bool, only: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let made = frame.made(std.sys.Fs.read_text(ANSWERS)?)?
+    made.more(std.sys.Fs.read_text("screens/settings/today/answers.json")?)?
+    let parts: Vec<checker.Part> = []
+    let actions: Vec<str> = []
+    let sh = checker.open("assets", dark)
+    for at in spots() {
+        if only != "" && !std.text.contains(",$only,", ",${at.key},") { continue }
+        let wide: f32 = if at.how == "narrow" { 640.0 } else { 1440.0 }
+        let a = App { d: desk(made, at.tier, dark, wide, 900.0)? }
+        // Today's demo has no connection to a mail server, which its accounts page tells; it finds "Sent" among the folders.
+        if at.page == "accounts" { a.d.connected = false; let first = a.d.accounts[0].id.clone(); a.d.folders.insert(first, [client.Folder { path: "INBOX", noselect: .None, id: .None, use: .None, children: .None }, client.Folder { path: "Sent", noselect: .None, id: .None, use: .Some("\\Sent"), children: .None }]) }
+        a.s.hear(.Said(.Settings { page: at.page.clone(), spot: at.section.clone() }), mut a.d)
+        let asked = serve(made, mut a.s, mut a.d)
+        // Today's demo has no system to ask, and has counted no picture of a mail.
+        if at.page == "mail-preferences" { a.s.hear(.System { tag: "computer.mail", what: .MailApp { ours: false, can_set: false, hint: "" } }, mut a.d) }
+        if at.query != "" { a.s.on(.Query { text: at.query.clone() }, mut a.d) }
+        if at.first { a.s.on(.Result { at: settings.search(a.d.words, at.query)[0] }, mut a.d); for c in serve(made, mut a.s, mut a.d) { asked.push(c.clone()) }; a.s.hear(.After { tag: "flash" }, mut a.d) }
+        actions.push("${std.json.encode(at.key)}:[${std.text.join([call_text(c) for c in asked], ",")}]")
+        serve_pictures(mut a.d, mut sh)
+        if at.page == "accounts" { a.d.set(.Settings, "unreadPerAccount", std.json.Value.parse("{\"${a.d.accounts[0].id}\":36,\"${a.d.accounts[1].id}\":22}")?) }
+        if at.page == "logs" { a.s.hear(.File { tag: "log", bytes: .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("[demo] MailVault browser session — no native logs").view_of().to_vec())) }, mut a.d) }
+        if at.how == "bubble" { a.s.on(.Minimize, mut a.d) }
+        if at.how == "sheet" {
+            a.sheet = true
+            a.s.hear(.Said(.Shortcuts), mut a.d)
+            let cmds = ui.Cmds.new<settings.Msg>()
+            for o in move a.d.take() { if move o is .Ask(x) { a.d.over.ask(move x, mut cmds, |move act| settings.Msg.Layer(act)) } }
+        }
+        let w = ui.Scene.open<settings.Msg>(4096, wide, 900.0)
+        w.prefer(.Instant)
+        for pass in 0..5u64 {
+            w.now_ns += 400_000_000
+            a.s.settle(mut w, a.d)
+            // On a Mac the lines over it got whole points after the scroll, and Chromium keeps its place: one point less.
+            if pass == 2 && at.down > 0.0 { scroll(mut w, if a.d.mac && at.down == 600.0 { 599.0 } else { at.down }) }
+            // Today's pointer rests on the entry that these scenes pressed, and the list has moved on under it.
+            for (key, entry) in OVER { if at.key == key && !(a.d.mac && key != "settings.peek.regular") { over_entry(mut w, mut a, entry) } }
+            // The keyboard: where these scenes only opened the window or typed, it is on the first control.
+            if pass == 3 && at.how != "sheet" && at.how != "bubble" && at.page == "appearance" && (at.section == "colors" || at.section == "") && !at.first { a.s.hear(.After { tag: "land" }, mut a.d); for o in a.d.take() { if o is .Focus(id) { let _ = w.eph.focus_to(id) } } }
+            w.invalidate()
+            let _ = w.step_host_with(a, mut sh, draw)
+        }
+        if checker.find(w, match at.how { "bubble" => "bubble", "sheet" => "panel", _ => "settings.window" }) is .Some(n) { parts.push(spaced(w, in_sight(mut w, sh, dark, checker.read(mut w, sh, dark, at.key, n), n, at.section == "sidebar"), n)) } else { std.sys.Stdio.eprintln("nothing drawn for ${at.key}") }
+        if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/${at.key}.png") }
+    }
+    std.sys.write_text(to, named(checker.lines(parts)))?
+    std.sys.write_text(std.text.replace(to, ".json", ".calls.json"), "{\n${std.text.join(actions, ",\n")}\n}\n")?
+    if pictures != "" && only == "" && !dark {
+        more(made, mut sh, pictures)?
+        clicks(made, mut sh, pictures)?
+    }
+}
+
+/// Without what lies wholly outside the place that cuts it: today's reader leaves it out, ours tells all that is made.
+/// That is the page's scroll, and the small sidebars of the samples.
+fn in_sight(mut w: ui.Scene<settings.Msg>, sh: ui.Window, dark: bool, move part: checker.Part, from: u64, small: bool) -> checker.Part needs { ui.WindowHost } {
+    let all = w.slab.shown.presented[from]
+    let cuts: Vec<(u64, ui.Rect)> = []
+    if checker.find(w, "content") is .Some(area) {
+        let p = w.slab.shown.presented[area]
+        if w.slab.shown.find(w.slab.shown.id[area].child("form")) is .Some(i) { cuts.push((i, ui.Rect { h: std.num.min(p.h, all.y + all.h - 1.0 - p.y), ..p })) }
+    }
+    if small { for i in from..w.slab.v.decl.end[from].to_u64() { if w.slab.shown.style[i].clip_children && w.slab.shown.presented[i].h < 300.0 { cuts.push((i, w.slab.shown.presented[i])) } } }
+    for (node, place) in cuts {
+        let at = w.slab.shown.presented[node]
+        for d in checker.read(mut w, sh, dark, "part", node).draws {
+            let (x, y) = (d.at.x + at.x, d.at.y + at.y)
+            // The letters of a line are up to a point higher here than in Chromium.
+            let spare: f32 = if d.kind == "text" { 0.7 } else { 0.0 }
+            if y + d.at.h > place.y + spare && y + spare < place.y + place.h && x < place.x + place.w && x + d.at.w > place.x { continue }
+            if (part.draws.find_index { e => e.kind == d.kind && e.words == d.words && (e.at.x - x + all.x).abs() < 0.1 && (e.at.y - y + all.y).abs() < 0.1 && (e.at.w - d.at.w).abs() < 0.1 }) is .Some(i) { let _ = part.draws.remove(i) catch { _ => d } }
+        }
+    }
+    part
+}
+
+/// The reader measures words as their face sets them; what stands between the letters by their style is added here,
+/// as Chromium's width has it, after each letter.
+fn spaced(w: ui.Scene<settings.Msg>, move part: checker.Part, from: u64) -> checker.Part {
+    let bytes = w.slab.v.decl.bytes
+    let box = w.slab.shown.presented[from]
+    let done: Vec<u64> = []
+    for i in from..w.slab.v.decl.end[from].to_u64() {
+        let by = w.slab.shown.style[i].font.letter_spacing
+        let len = w.slab.v.decl.text_len[i]
+        if by == 0.0 || len == 0 { continue }
+        let words = bytes[w.slab.v.decl.text_at[i].to_u64()..(w.slab.v.decl.text_at[i] + len).to_u64()].to_vec().into_str_lossy()
+        let r = w.slab.shown.presented[i]
+        for k in 0..part.draws.len() {
+            let d = part.draws[k]
+            if d.kind != "text" || d.words != std.text.trim(words) || done.contains(k) || (d.at.y + d.at.h / 2.0 + box.y - r.y - r.h / 2.0).abs() > 2.0 || (d.at.x + box.x - r.x).abs() > r.w { continue }
+            done.push(k)
+            let n: f32 = 0.0
+            for _ch in std.text.trim(words).chars() { n += 1.0 }
+            part.draws[k].at = ui.Rect { w: d.at.w + by * n, ..d.at }
+            break
+        }
+    }
+    part
+}
+
+fn over_entry(mut w: ui.Scene<settings.Msg>, mut a: App, id: str) {
+    let .Some(i) = checker.find(w, id) else { return }
+    let r = w.slab.shown.presented[i]
+    w.input_with(mut a, .Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, draw, on)
+}
+
+/// The checker knows the first faces only, and takes the title's for a heavier one: its letters stand closer, its weight is 600.
+fn named(text: str) -> str {
+    let out = std.text.replace(text, "\"weight\":650", "\"weight\":600")
+    let known: Vec<(u8, str, u32)> = [(looks.REGULAR_TAB, "Instrument Sans", 400), (looks.MEDIUM_TAB, "Instrument Sans", 500), (looks.SEMIBOLD_TAB, "Instrument Sans", 600), (looks.BOLD_TAB, "Instrument Sans", 700), (looks.TITLE_TAB, "Instrument Sans", 600), (looks.MONO, "JetBrains Mono", 400)]
+    // The cards of the fonts, each in its own.
+    for f in looks.FAMILIES { if looks.sample(f.id) is .Some(face) { if face != looks.MEDIUM { known.push((face, if f.id == "system" { "system-ui" } else { f.name.clone() }, 500)) } } }
+    for (face, name, weight) in known {
+        out = std.text.replace(out, "\"face\":\"face $face\",\"weight\":400", "\"face\":\"$name\",\"weight\":$weight")
+    }
+    out
+}
+
+/// States with no counterpart in the checker, for a person to look at.
+fn more(made: frame.Made, mut sh: ui.Window, pictures: str) needs { std.sys.Fs, std.sys.Env, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    for (name, page, section, wide) in [("landed", "appearance", "", 1440.0f32), ("narrow", "appearance", "", 640.0), ("bubble", "security", "", 1440.0), ("own", "appearance", "", 1440.0), ("fonts", "appearance", "text", 1440.0), ("fontshere", "appearance", "text", 1440.0)] {
+        let a = App { d: desk(made, "true", false, wide, 900.0)? }
+        a.s.hear(.Said(.Settings { page: page.clone(), spot: section.clone() }), mut a.d)
+        let _ = serve(made, mut a.s, mut a.d)
+        if name == "landed" { a.s.on(.Query { text: "signature display" }, mut a.d); a.s.on(.Result { at: settings.search(a.d.words, "signature display")[0] }, mut a.d) }
+        if name == "bubble" { a.s.on(.Minimize, mut a.d) }
+        if name == "own" { a.s.on(.Change { id: "settings.colors.palette", value: "custom" }, mut a.d); a.s.on(.Press { id: "own.all" }, mut a.d) }
+        if name.starts_with("fonts") {
+            a.sheet = true
+            a.s.on(.Press { id: if name == "fonts" { "fonts.more" } else { "fonts.local" } }, mut a.d)
+            if name == "fontshere" { a.s.hear(.Answer { tag: "fonts.here", result: .Ok("{\"families\":[\"Alpha Sans\",\"Beta Serif\",\"Gamma\"]}") }, mut a.d) } else { a.s.hear(.Answer { tag: "fonts.list", result: .Ok("{\"fonts\":[{\"family\":\"Lato\"}],\"downloading\":[\"Roboto\"]}") }, mut a.d) }
+            let cmds = ui.Cmds.new<settings.Msg>()
+            for o in move a.d.take() { if move o is .Ask(x) { a.d.over.ask(move x, mut cmds, |move act| settings.Msg.Layer(act)) } }
+        }
+        let w = ui.Scene.open<settings.Msg>(4096, wide, 900.0)
+        w.prefer(.Instant)
+        for pass in 0..6u64 {
+            w.now_ns += 400_000_000
+            a.s.settle(mut w, a.d)
+            if name == "own" && pass == 2 { scroll(mut w, 900.0) }
+            w.invalidate()
+            if name == "bubble" { let _ = w.step_host_with(a, mut sh, draw_hud) } else { let _ = w.step_host_with(a, mut sh, draw) }
+        }
+        let _ = checker.picture(mut w, mut sh, "$pictures/$name.png")
+    }
+}
+fn draw_hud(a: App, mut v: ui.View<settings.Msg>) {
+    let ground = v.style(ui.Style { bg: looks.paint(a.d.c.bg) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        a.s.draw(mut v, a.d, .Hud, { move m => m }) { mut _v, _spot => }
+    }
+}
+
+fn on(mut a: App, move m: settings.Msg, move cmds: ui.Cmds<settings.Msg>) -> ui.Cmds<settings.Msg> {
+    a.last = "$m"
+    a.s.on(move m, mut a.d)
+    cmds
+}
+fn frames(mut w: ui.Scene<settings.Msg>, mut a: App, mut sh: ui.Window) needs { ui.WindowHost } {
+    for _ in 0..4u64 {
+        w.now_ns += 400_000_000
+        a.s.settle(mut w, a.d)
+        w.invalidate()
+        let _ = w.step_host_with(a, mut sh, draw)
+    }
+}
+fn click(mut w: ui.Scene<settings.Msg>, mut a: App, x: f32, y: f32) {
+    w.input_with(mut a, .Move { x, y }, draw, on)
+    w.input_with(mut a, .Down { x, y }, draw, on)
+    w.input_with(mut a, .Up { x, y }, draw, on)
+}
+/// Real presses on the drawn window: a switch, a select and its list, Escape, and search landing far down a page.
+fn clicks(made: frame.Made, mut sh: ui.Window, pictures: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let a = App { d: desk(made, "true", false, 1440.0, 900.0)? }
+    a.s.hear(.Said(.Settings { page: "security", spot: "" }), mut a.d)
+    let w = ui.Scene.open<settings.Msg>(2048, 1440.0, 900.0)
+    w.prefer(.Instant)
+    frames(mut w, mut a, mut sh)
+    let before = a.d.flag("linkSafetyEnabled", true)
+    // The first switch of the page, where the picture has it.
+    w.input_with(mut a, .Key { key: .Escape }, draw, on)
+    std.sys.Stdio.eprintln("fresh window, Escape: open ${a.s.open} last ${a.last}")
+    a.s.hear(.Said(.Settings { page: "security", spot: "" }), mut a.d)
+    frames(mut w, mut a, mut sh)
+    click(mut w, mut a, 1211.0, 292.0)
+    click(mut w, mut a, 900.0, 830.0)
+    frames(mut w, mut a, mut sh)
+    std.sys.Stdio.eprintln("bare place in the window: open ${a.s.open}")
+    click(mut w, mut a, 40.0, 40.0)
+    std.sys.Stdio.eprintln("beside the window: open ${a.s.open}")
+    a.s.hear(.Said(.Settings { page: "security", spot: "" }), mut a.d)
+    frames(mut w, mut a, mut sh)
+    std.sys.Stdio.eprintln("switch: ${before} -> ${a.d.flag("linkSafetyEnabled", true)}")
+
+    a.s.on(.Page { id: "mail-preferences" }, mut a.d)
+    frames(mut w, mut a, mut sh)
+    let _ = checker.picture(mut w, mut sh, "$pictures/before.png")
+    a.s.on(.Query { text: "filter history" }, mut a.d)
+    a.s.on(.Result { at: settings.search(a.d.words, "filter history")[0] }, mut a.d)
+    frames(mut w, mut a, mut sh)
+    frames(mut w, mut a, mut sh)
+    std.sys.Stdio.eprintln("open ${a.s.open} page ${a.s.page}/${a.s.prefs} landed ${a.s.landed} waiting ${a.s.to_scroll} results ${settings.search(a.d.words, "filter history").len()}")
+    let _ = checker.picture(mut w, mut sh, "$pictures/scrolled.png")
+    std.sys.Stdio.eprintln("focus ${w.focused() == ui.Id.none()} shown ${w.slab.shown.find(w.focused()) is .Some(_)}")
+    for n in 0..2u64 {
+        w.input_with(mut a, .Key { key: .Escape }, draw, on)
+        frames(mut w, mut a, mut sh)
+        std.sys.Stdio.eprintln("open after Escape ${n}: ${a.s.open} last ${a.last}")
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(std.sys.Env.arg(0) ?? "/tmp/settings/ours.json", std.sys.Env.arg(1) ?? "", (std.sys.Env.arg(2) ?? "") == "dark", std.sys.Env.arg(3) ?? "") catch { _ => { std.sys.Stdio.eprintln("a file can't be read or written"); return 1 } }
+        0
+    }
+}

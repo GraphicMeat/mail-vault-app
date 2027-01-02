@@ -1,0 +1,572 @@
+/// Sending: the undo window, the daemon's own copy for a quit inside it, the send itself and what is known of it.
+/// Ported from composeSlice.js, composeSend.js and scheduledStore.js (`hold`, `release`). No drawing.
+///
+/// Two rules stand above all: a mail the daemon may have handed over is never sent again unless a person asks for it,
+/// and a mail that is nowhere else stays here until it is out. `compose.send` is the one call that hands a mail over.
+/// When its answer is lost the step is `Unknown`. Then the daemon is read: its own copy is marked as sent once the mail
+/// left, or lies on the server. That ends it, or a person does; nothing is ever sent on a guess.
+namespace compose
+
+@derive(Copy, Eq, Show)
+pub enum Step {
+    /// The undo window.
+    Waiting
+    /// Undo was pressed; the daemon's copy comes back first.
+    Undoing
+    /// The daemon's copy comes back before anything is sent from here.
+    TakingBack
+    /// The daemon sends its copy, or has: it is out of our hands.
+    ByDaemon
+    Folder, Staging, Sending
+    /// The mail did not leave. It is tried again in a moment.
+    Pause
+    Sent
+    /// The mail did not leave.
+    Failed
+    /// The mail may have left.
+    Unknown
+    /// Retry was pressed on an unknown one: read first whether it has left.
+    Looking
+    Over
+}
+
+/// The daemon's copy of a mail in its undo window.
+@derive(Eq)
+pub enum Hold {
+    None
+    /// `scheduled.create` is on the wire.
+    Asked
+    Held { id: str }
+    /// It may have made the copy: looked for before anything is sent.
+    Lost { looks: u64 }
+}
+
+/// A mail as it was when Send was pressed. Everything that goes over the wire is text already.
+pub struct Mail {
+    pub account: str
+    /// The account with its secrets and the name and address it sends under: for calls only, never kept.
+    pub account_json: str = "{}"
+    /// The address it goes out under.
+    pub from: str = ""
+    pub email_json: str = "{}"
+    pub snippet: str = ""
+    pub has_files: bool = false
+    pub remind: u64 = 0
+    pub own: Vec<str> = []
+    /// The Sent folder; "" when the list of folders has none.
+    pub sent_folder: str = ""
+    /// Graph and JMAP servers file their own copy.
+    pub server_files: bool = false
+    /// A scheduled mail that this one replaces; `edited_due`: it is due so soon that it has to go first.
+    pub edited: str = ""
+    pub edited_due: bool = false
+    /// The account of that one.
+    pub edited_of: str = ""
+    pub draft: str = ""
+    pub through: u64 = 0
+    // For the person.
+    pub subject: str = ""
+    pub to: str = ""
+}
+
+pub struct Item {
+    pub no: u64
+    pub mail: Mail
+    pub step: Step = .Waiting
+    pub hold: Hold = .None
+    /// The edited scheduled mail is taken back, not a copy of this one.
+    priv edit_back: bool = false
+    /// When the undo window ends, in milliseconds of the same clock as `now`, and how long it was.
+    pub due: i64 = 0
+    pub delay: u64 = 0
+    /// Of the daemon's copy: how it is found again when its id never came.
+    pub hold_time: str = ""
+    pub hold_at: i64 = 0
+    /// Its id, once the daemon sends it: an earlier copy of the same minute looks the same.
+    priv gone_as: str = ""
+    /// The one copy that is sent, whatever number of times it is tried.
+    pub staged: bool = false
+    pub folder: str = ""
+    pub uid: u64 = 0
+    pub message_id: str = ""
+    pub tries: u64 = 0
+    /// Words or a key for the person.
+    pub error: str = ""
+    /// `compose.send` is still out: a second one would be a second mail.
+    pub out: bool = false
+    /// From the last run: the mail itself is only in Drafts.
+    pub restored: bool = false
+    /// How often an unknown one was read back.
+    priv reads: u64 = 0
+}
+/// A copy the daemon may still be making after it was given up on: taken back as soon as it shows.
+/// `tz`: "" is any; `before`: rows that are none of it.
+struct Stray { id: str, mail: Mail, time: str, looks: u64 = 0, tz: str = "UTC", before: Vec<str> = [] }
+
+@derive(Eq, Show)
+pub enum News {
+    /// Undo: open the window again.
+    Reopen { no: u64 }
+    /// It left: its draft can go.
+    Left { no: u64 }
+    /// Undo came too late.
+    TooLate { no: u64 }
+}
+
+pub struct Outbox { pub items: Vec<Item> = [], pub news: Vec<News> = [], pub next: u64 = 1, strays: Vec<Stray> = [] }
+
+/// A little longer than any undo window, so the daemon's copy never goes first.
+const HOLD_MARGIN: i64 = 60_000
+const RETRY: [u64; 3] = [5_000, 15_000, 30_000]
+const ASK_AGAIN: u64 = 5_000
+/// A send without an answer is shown as unknown after this. A late answer still settles it.
+pub const QUIET_MS: u64 = 180_000
+const SENT_SHOWN: u64 = 1_800
+/// An unknown mail is read back after these pauses, then with each new connection.
+const READS: [u64; 4] = [2_000, 15_000, 60_000, 300_000]
+const STRAY_MS: u64 = 20_000
+const STRAY_LOOKS: u64 = 6
+pub const NOT_EDITABLE: str = "E_SCHEDULED_NOT_EDITABLE"
+
+fn Item.tag(i: Item, what: str) -> str { "out:${i.no}:$what" }
+fn Outbox.find(o: Outbox, no: u64) -> Option<u64> {
+    for i in 0..o.items.len() { if o.items[i].no == no { return .Some(i) } }
+    .None
+}
+
+fn Outbox.forget(mut o: Outbox, n: u64) { let _ = o.items.remove(n) catch { _ => return } }
+
+/// Send was pressed and the mail is checked. `delay` in seconds; 0 sends at once.
+pub fn Outbox.add(mut o: Outbox, move mail: Mail, delay: u64, now: i64, mut out: Vec<Out>) -> u64 {
+    let it = Item { no: o.next, mail: move mail, delay, due: now + delay.to_i64() * 1000 }
+    o.next += 1
+    if it.mail.edited != "" && it.mail.edited_due {
+        it.hold = .Held { id: it.mail.edited.clone() }
+        it.edit_back = true
+        it.mail.edited = ""
+    }
+    if delay > 0 {
+        out.push(.After { tag: it.tag("due"), ms: delay * 1000 })
+        if it.edit_back { it.take_back(mut out) } else if it.mail.edited == "" { it.leave_copy(mut out) }
+    } else { it.go(mut out) }
+    let no = it.no
+    o.items.push(move it)
+    no
+}
+
+/// Leaves the mail with the daemon as well, due a minute after the undo window: a quit inside it loses nothing.
+fn Item.leave_copy(mut i: Item, mut out: Vec<Out>) {
+    i.hold_time = utc_minute(i.due + HOLD_MARGIN + 59_999)
+    i.hold_at = utc_ms(i.hold_time)
+    i.hold = .Asked
+    out.push(.Call { tag: i.tag("hold"), method: client.Method.SCHEDULED_CREATE, params: i.mail.schedule(i.hold_time, "UTC", i.hold_at) })
+}
+/// The params of `scheduled.create`.
+pub fn Mail.schedule(m: Mail, local: str, tz: str, fire_at: i64) -> str {
+    "{\"accountId\":${std.json.encode(m.account)}${m.schedule_rest(local, tz, fire_at)}}"
+}
+fn Mail.schedule_rest(m: Mail, local: str, tz: str, fire_at: i64) -> str {
+    ",\"account\":${m.account_json},\"email\":${m.email_json}${field("localTime", local)}${field("tz", tz)},\"fireAt\":$fire_at,\"sentMailbox\":${m.sent_json()},\"remindDays\":${m.remind},\"ownAddresses\":${std.json.encode(m.own)}"
+}
+fn Mail.sent_json(m: Mail) -> str { if m.server_files || m.sent_folder == "" { "null" } else { std.json.encode(m.sent_folder) } }
+
+// ---- On the way ----
+
+/// The next thing that has to happen before the mail can leave, or the leaving itself.
+fn Item.go(mut i: Item, mut out: Vec<Out>) {
+    i.error = ""
+    match i.hold {
+        .None => {}
+        .Asked => { i.step = .TakingBack; out.push(.After { tag: i.tag("holdquiet"), ms: 30_000 }); return }
+        .Held { .. } | .Lost { .. } => { i.step = .TakingBack; i.take_back(mut out); return }
+    }
+    if !i.staged && i.mail.sent_folder == "" && i.folder == "" {
+        i.step = .Folder
+        out.push(.Call { tag: i.tag("folder"), method: client.Method.IMAP_ENSURE_SENT_MAILBOX, params: "{\"account\":${i.mail.account_json}}" })
+        return
+    }
+    if !i.staged { i.stage(mut out); return }
+    i.send(mut out)
+}
+fn Item.stage(mut i: Item, mut out: Vec<Out>) {
+    i.step = .Staging
+    let folder = if i.mail.sent_folder != "" { i.mail.sent_folder.clone() } else { "Sent" }
+    out.push(.Call { tag: i.tag("stage"), method: client.Method.COMPOSE_STAGE, params:
+        "{\"accountId\":${std.json.encode(i.mail.account)},\"account\":${i.mail.account_json},\"email\":${i.mail.email_json}${field("mailbox", folder)}${field("snippet", i.mail.snippet)}${yes_no("hasAttachments", i.mail.has_files)}}" })
+}
+fn Item.send(mut i: Item, mut out: Vec<Out>) {
+    i.step = .Sending
+    i.out = true
+    let m = i.mail.clone()
+    out.push(.Call { tag: i.tag("send"), method: client.Method.COMPOSE_SEND, params:
+        "{\"accountId\":${std.json.encode(m.account)},\"account\":${m.account_json},\"email\":${m.email_json}${field("mailbox", i.folder)},\"uid\":${i.uid}${field("messageId", i.message_id)},\"sentMailbox\":${m.sent_json()}${field("snippet", m.snippet)}${yes_no("hasAttachments", m.has_files)},\"remindDays\":${m.remind},\"ownAddresses\":${std.json.encode(m.own)},\"cancelScheduledId\":${if m.edited == "" { "null" } else { std.json.encode(m.edited) }}}" })
+    out.push(.After { tag: i.tag("quiet"), ms: QUIET_MS })
+}
+
+/// Asks for the daemon's copy, and first how it stands: the daemon lets go of a copy that may have left, too, and then
+/// it must not be sent again. Asking twice is harmless: a copy taken back stays so.
+fn Item.take_back(mut i: Item, mut out: Vec<Out>) {
+    match i.hold {
+        .Held { .. } => out.push(.Call { tag: i.tag("peek"), method: client.Method.SCHEDULED_LIST, params: "{}" })
+        .Lost { .. } => out.push(.Call { tag: i.tag("look"), method: client.Method.SCHEDULED_LIST, params: "{}" })
+        _ => {}
+    }
+}
+
+/// The copy is ours again, or there is none.
+fn Item.ours(mut i: Item, mut out: Vec<Out>) {
+    i.hold = .None
+    match i.step {
+        .Undoing => i.step = .Over
+        .TakingBack => i.go(mut out)
+        // The mail before its edit is back; the edit gets a copy of its own for a quit.
+        .Waiting => if i.edit_back { i.edit_back = false; i.leave_copy(mut out) }
+        _ => {}
+    }
+}
+
+/// The daemon sends it, or has.
+fn Item.theirs(mut i: Item, mut out: Vec<Out>, mut news: Vec<News>) {
+    if i.hold is .Held { id } { i.gone_as = id.clone() }
+    i.hold = .None
+    if i.edit_back {
+        // The mail as it was before the edit went out. Sending the edit too would be a second mail: the person decides.
+        if i.step == .Undoing { news.push(.TooLate { no: i.no }); i.step = .Over; return }
+        i.step = .Failed
+        i.error = NOT_EDITABLE
+        return
+    }
+    if i.step == .Undoing { news.push(.TooLate { no: i.no }) }
+    i.step = .ByDaemon
+    out.push(.Call { tag: i.tag("theirs"), method: client.Method.SCHEDULED_LIST, params: "{}" })
+}
+
+// ---- What comes back ----
+
+pub fn Outbox.heard(mut o: Outbox, no: u64, what: str, told: Result<str, client.CallError>, mut out: Vec<Out>) {
+    if what == "stray" || what.starts_with("gone:") { o.heard_strays(what, told, mut out); return }
+    if what == "hold" {
+        // So late that nobody waits for the copy any more: it has to go.
+        let wanted = if o.find(no) is .Some(n) { !(o.items[n].hold is .None) } else { false }
+        if !wanted { if told is .Ok(text) { let id = text_at(std.json.Value.parse(text) ?? .Null, "id"); if id != "" { o.strays.push(Stray { id, mail: Mail { account: "" }, time: "" }); o.look_for_strays(mut out) } }; return }
+    }
+    let .Some(n) = o.find(no) else { return }
+    let news: Vec<News> = []
+    let others: Vec<str> = []
+    for x in o.items { if x.no != no { if x.hold is .Held { id } { others.push(id.clone()) } } }
+    let (was_lost, mail, time) = (o.items[n].hold is .Lost { .. }, o.items[n].mail.clone(), o.items[n].hold_time.clone())
+    o.items[n].heard(what, told, others, mut out, mut news)
+    if was_lost && o.items[n].hold is .None && o.items[n].step != .ByDaemon { o.strays.push(Stray { id: "", mail, time }); out.push(.After { tag: "out:0:strays", ms: STRAY_MS }) }
+    if o.items[n].step == .Over { o.forget(n) }
+    for x in move news { o.news.push(move x) }
+}
+
+fn Item.heard(mut i: Item, what: str, told: Result<str, client.CallError>, others: Vec<str>, mut out: Vec<Out>, mut news: Vec<News>) {
+    let v: std.json.Value = .Null
+    if told is .Ok(text) { v = std.json.Value.parse(text) ?? .Null }
+    match what {
+        "hold" => {
+            if !(i.hold is .Asked) && !(i.hold is .Lost { .. }) { return }
+            let id = text_at(v, "id")
+            if i.hold is .Lost { .. } { if id != "" { i.hold = .Held { id }; if i.step == .TakingBack || i.step == .Undoing { i.take_back(mut out) } }; return }
+            if id != "" { i.hold = .Held { id } }
+            else {
+                match told {
+                    // Refused or never sent: there is no copy.
+                    .Err(.Refused { .. }) | .Err(.Unavailable { .. }) | .Err(.Outdated) | .Err(.NotAllowed) => i.hold = .None
+                    _ => i.hold = .Lost { looks: 0 }
+                }
+            }
+            if i.step == .TakingBack || i.step == .Undoing {
+                if i.hold is .None { i.ours(mut out) } else { i.take_back(mut out) }
+            }
+        }
+        "peek" => {
+            let .Held { id } = i.hold else { return }
+            if !v.is_array() { out.push(.After { tag: i.tag("backagain"), ms: ASK_AGAIN }); return }
+            let status = ""
+            for n in 0..v.len() { let row = v.at(n) ?? .Null; if text_at(row, "id") == id { status = text_at(row, "status") } }
+            match status {
+                "sending" | "sent" | "uncertain" => i.theirs(mut out, mut news)
+                "cancelled" => i.ours(mut out)
+                _ => out.push(.Call { tag: i.tag("back"), method: client.Method.SCHEDULED_CANCEL, params: "{\"id\":${std.json.encode(id)}}" })
+            }
+        }
+        "back" => {
+            if !(i.hold is .Held { .. }) { return }
+            if told is .Ok(_) { i.ours(mut out); return }
+            if told is .Err(.Refused { message, .. }) { if std.text.contains(message, NOT_EDITABLE) { i.theirs(mut out, mut news); return } }
+            out.push(.After { tag: i.tag("backagain"), ms: ASK_AGAIN })
+        }
+        "look" => {
+            let .Lost { looks } = i.hold else { return }
+            if !(told is .Ok(_)) || !v.is_array() { out.push(.After { tag: i.tag("backagain"), ms: ASK_AGAIN }); return }
+            if find_row(v, i.mail, i.hold_time, "UTC", others) is .Some(row) {
+                i.hold = .Held { id: text_at(row, "id") }
+                i.take_back(mut out)
+                return
+            }
+            // The daemon may still be writing it: looked for twice.
+            if looks == 0 { i.hold = .Lost { looks: 1 }; out.push(.After { tag: i.tag("backagain"), ms: ASK_AGAIN }) }
+            else { i.ours(mut out) }
+        }
+        "theirs" => {
+            if i.step != .ByDaemon { return }
+            if !v.is_array() { out.push(.After { tag: i.tag("theirsagain"), ms: ASK_AGAIN }); return }
+            for n in 0..v.len() {
+                let row = v.at(n) ?? .Null
+                if (i.gone_as == "" || text_at(row, "id") == i.gone_as) && text_at(row, "localTime") == i.hold_time && text_at(row, "accountId") == i.mail.account && same_mail(row, i.mail) { i.daemon_says(text_at(row, "status"), mut out, mut news); return }
+            }
+            i.step = .Over
+        }
+        "folder" => {
+            if i.step != .Folder { return }
+            // Without an answer the copy goes to "Sent", as today; the mail itself doesn't depend on it.
+            i.mail.sent_folder = v.as_str() ?? ""
+            i.stage(mut out)
+        }
+        "stage" => {
+            if i.step != .Staging { return }
+            let uid = count_at(v, "uid")
+            if uid > 0 && text_at(v, "messageId") != "" {
+                i.staged = true
+                i.uid = uid
+                i.folder = text_at(v, "mailbox")
+                i.message_id = text_at(v, "messageId")
+                i.send(mut out)
+                return
+            }
+            if told is .Err(.Unavailable { .. }) { i.pause(client.CallError.key(.Lost), mut out); return }
+            i.step = .Failed
+            i.error = why(told)
+        }
+        "send" => i.sent(told, v, mut out, mut news)
+        "index" => {
+            if !i.unsure() { return }
+            let rows = if v.as_str() is .Some(text) { std.json.Value.parse(text) ?? .Null } else { v }
+            if left_by(rows, i.message_id) { i.left(mut out, mut news); return }
+            if !(told is .Ok(_)) { i.read_nothing(false, mut out); return }
+            // Not by the daemon's own copy. The server can have it all the same; those without IMAP can't be asked.
+            if i.mail.server_files || i.mail.account_json == "{}" { i.read_nothing(true, mut out); return }
+            out.push(.Call { tag: i.tag("server"), method: client.Method.IMAP_FIND_MESSAGE_ID, params: "{\"account\":${i.mail.account_json}${field("messageId", i.message_id)},\"stopOnFirst\":true}" })
+        }
+        "server" => {
+            if !i.unsure() { return }
+            if at(v, "found").len() > 0 { i.left(mut out, mut news) } else { i.read_nothing(true, mut out) }
+        }
+        _ => {}
+    }
+}
+
+fn why(told: Result<str, client.CallError>) -> str {
+    if told is .Err(e) { return e.key() }
+    "errors.daemonUnavailable"
+}
+
+fn Item.sent(mut i: Item, told: Result<str, client.CallError>, v: std.json.Value, mut out: Vec<Out>, mut news: Vec<News>) {
+    if !i.out { return }
+    i.out = false
+    if i.step != .Sending && !i.unsure() { return }
+    match told {
+        .Ok(_) => {
+            if flag_at(v, "success") { i.left(mut out, mut news) }
+            else if at(v, "mayHaveSent").as_bool() is .Some(false) {
+                if flag_at(v, "retry") { i.pause(text_at(v, "error"), mut out) } else { i.step = .Failed; i.error = text_at(v, "error") }
+            }
+            // `mayHaveSent`, or an answer that says neither.
+            else { i.unknown(text_at(v, "error"), mut out) }
+        }
+        // It never went out to the daemon.
+        .Err(.Unavailable { .. }) => i.pause(client.CallError.key(.Lost), mut out)
+        .Err(.Refused { .. }) | .Err(.Outdated) | .Err(.NotAllowed) => { i.step = .Failed; i.error = why(told) }
+        .Err(.Lost) | .Err(.TimedOut { .. }) | .Err(.Unreadable) => i.unknown(why(told), mut out)
+    }
+}
+// ---- Reading back what nobody answered ----
+
+pub fn Item.unsure(i: Item) -> bool { i.step == .Unknown || i.step == .Looking }
+fn Item.unknown(mut i: Item, error: str, mut out: Vec<Out>) {
+    i.step = .Unknown
+    i.error = error.clone()
+    i.reads = 0
+    out.push(.After { tag: i.tag("read"), ms: READS[0] })
+}
+/// The daemon marks its copy of a mail as sent, or puts the server's in its place.
+fn Item.read_back(mut i: Item, mut out: Vec<Out>) {
+    if i.message_id == "" || i.folder == "" { if i.step == .Looking { i.send_again(mut out) }; return }
+    out.push(.Call { tag: i.tag("index"), method: client.Method.LOCAL_INDEX_READ, params: "{\"accountId\":${std.json.encode(i.mail.account)}${field("mailbox", i.folder)}}" })
+}
+/// There is no sign that it left, which proves nothing. `all`: all that can be read was.
+fn Item.read_nothing(mut i: Item, all: bool, mut out: Vec<Out>) {
+    if i.step == .Looking {
+        // The person looked in Sent and wants it sent. Without the daemon it can't be, so then it stays as it is.
+        if all { i.send_again(mut out) } else { i.step = .Unknown }
+        return
+    }
+    i.reads += 1
+    if i.reads < READS.len() { out.push(.After { tag: i.tag("read"), ms: READS[i.reads] }) }
+}
+fn Item.send_again(mut i: Item, mut out: Vec<Out>) { i.step = .Failed; i.go(mut out) }
+/// A row of the folder that is this mail, and not the copy made before sending.
+fn left_by(rows: std.json.Value, id: str) -> bool {
+    for n in 0..rows.len() {
+        let row = rows.at(n) ?? .Null
+        let name = text_at(row, "message_id")
+        if name == "" { name = text_at(row, "messageId") }
+        if name != "" && bare(name) == bare(id) && text_at(row, "source") != "local_draft" { return true }
+    }
+    false
+}
+
+fn Item.left(mut i: Item, mut out: Vec<Out>, mut news: Vec<News>) {
+    i.step = .Sent
+    i.out = false
+    i.error = ""
+    news.push(.Left { no: i.no })
+    out.push(.After { tag: i.tag("shown"), ms: SENT_SHOWN })
+}
+/// It did not leave: again in a moment, and after three times the person is told.
+fn Item.pause(mut i: Item, error: str, mut out: Vec<Out>) {
+    i.error = error.clone()
+    if i.tries >= RETRY.len() { i.step = .Failed; return }
+    i.step = .Pause
+    out.push(.After { tag: i.tag("retry"), ms: RETRY[i.tries] })
+    i.tries += 1
+}
+fn Item.daemon_says(mut i: Item, status: str, mut out: Vec<Out>, mut news: Vec<News>) {
+    match status {
+        "sent" => i.left(mut out, mut news)
+        // Waiting for the daemon's event.
+        "sending" | "queued" => out.push(.After { tag: i.tag("theirsagain"), ms: ASK_AGAIN })
+        // Shown in the folder Scheduled from here on, with its own Retry and Discard.
+        _ => i.step = .Over
+    }
+}
+
+/// A time that was asked for is over.
+pub fn Outbox.due(mut o: Outbox, no: u64, what: str, mut out: Vec<Out>) {
+    if what == "strays" { o.look_for_strays(mut out); return }
+    let .Some(n) = o.find(no) else { return }
+    let it = o.items[n].clone()
+    match what {
+        "read" => if it.step == .Unknown { it.read_back(mut out) }
+        "due" => if it.step == .Waiting { it.go(mut out) }
+        "backagain" => if it.step == .TakingBack || it.step == .Undoing || it.edit_back { it.take_back(mut out) }
+        "holdquiet" => if it.hold is .Asked { it.hold = .Lost { looks: 0 }; if it.step == .TakingBack || it.step == .Undoing { it.take_back(mut out) } }
+        "theirsagain" => if it.step == .ByDaemon { out.push(.Call { tag: it.tag("theirs"), method: client.Method.SCHEDULED_LIST, params: "{}" }) }
+        "retry" => if it.step == .Pause { it.go(mut out) }
+        // `out` stays: the answer may still come, and until then nothing is sent again.
+        "quiet" => if it.step == .Sending && it.out { it.unknown("errors.daemonUnavailable", mut out) }
+        "shown" => if it.step == .Sent { it.step = .Over }
+        _ => {}
+    }
+    if it.step == .Over { o.forget(n) } else { o.items[n] = move it }
+}
+
+/// The daemon's own events. The one about the server's copy is proof that a mail left.
+pub fn Outbox.event(mut o: Outbox, topic: client.Topic, payload: str, mut out: Vec<Out>) {
+    let v = std.json.Value.parse(payload) ?? .Null
+    let news: Vec<News> = []
+    for i in mut o.items {
+        if topic == client.Topic.SendServerAppendComplete {
+            let id = bare(text_at(v, "messageIdHeader"))
+            if id != "" && id == bare(i.message_id) && (i.unsure() || i.step == .Sending) { i.left(mut out, mut news) }
+        } else if topic == client.Topic.ScheduledSend && i.step == .ByDaemon {
+            out.push(.Call { tag: i.tag("theirs"), method: client.Method.SCHEDULED_LIST, params: "{}" })
+        }
+    }
+    for x in move news { o.news.push(move x) }
+}
+fn bare(id: str) -> str {
+    let t = std.text.trim(id).clone()
+    if t.starts_with("<") && t.ends_with(">") { t[1..t.len() - 1].clone() } else { t }
+}
+/// The connection is back: what only waited for it goes on at once.
+pub fn Outbox.fresh(mut o: Outbox, mut out: Vec<Out>) {
+    for i in mut o.items {
+        match i.step {
+            .Pause => i.go(mut out)
+            .Unknown => { i.reads = 0; i.read_back(mut out) }
+            .Looking => i.read_back(mut out)
+            .TakingBack | .Undoing => if !(i.hold is .Asked) { i.take_back(mut out) }
+            _ => if i.edit_back && i.hold is .Held { .. } { i.take_back(mut out) }
+        }
+    }
+    if o.strays.len() > 0 { o.look_for_strays(mut out) }
+}
+
+// ---- Copies nobody waits for any more ----
+
+fn Outbox.look_for_strays(mut o: Outbox, mut out: Vec<Out>) {
+    let named = true
+    for x in o.strays { if x.id == "" { named = false } else { out.push(.Call { tag: "out:0:gone:${x.id}", method: client.Method.SCHEDULED_CANCEL, params: "{\"id\":${std.json.encode(x.id)}}" }) } }
+    if !named { out.push(.Call { tag: "out:0:stray", method: client.Method.SCHEDULED_LIST, params: "{}" }) }
+}
+fn Outbox.heard_strays(mut o: Outbox, what: str, told: Result<str, client.CallError>, mut out: Vec<Out>) {
+    if what != "stray" {
+        // Taken back, or the daemon is sending it: asked again only when nothing is known.
+        let id = what[5..what.len()].clone()
+        if told is .Ok(_) || told is .Err(.Refused { .. }) { o.strays.retain(|x| x.id != id) }
+    } else if told is .Ok(text) {
+        let rows = std.json.Value.parse(text) ?? .Null
+        let others: Vec<str> = []
+        for i in o.items { if i.hold is .Held { id } { others.push(id.clone()) } }
+        for x in mut o.strays {
+            if x.id != "" { continue }
+            x.looks += 1
+            let not = others.clone()
+            not.append_cloned(x.before)
+            if find_row(rows, x.mail, x.time, x.tz, not) is .Some(row) { if text_at(row, "status") == "queued" { x.id = text_at(row, "id"); x.looks = 0; others.push(x.id.clone()); out.push(.Call { tag: "out:0:gone:${x.id}", method: client.Method.SCHEDULED_CANCEL, params: "{\"id\":${std.json.encode(x.id)}}" }) } }
+        }
+        o.strays.retain(|x| x.looks < STRAY_LOOKS)
+    }
+    if o.strays.len() > 0 { out.push(.After { tag: "out:0:strays", ms: STRAY_MS }) }
+}
+
+// ---- What a person does ----
+
+/// The newest mail that can still be taken back.
+pub fn Outbox.undoable(o: Outbox) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..o.items.len() { if o.items[i].step == .Waiting { found = .Some(i) } }
+    found
+}
+/// Undo. The window opens again at once; the daemon's copy is asked back for as long as it takes.
+pub fn Outbox.undo(mut o: Outbox, no: u64, mut out: Vec<Out>) {
+    let .Some(n) = o.find(no) else { return }
+    if o.items[n].step != .Waiting { return }
+    o.news.push(.Reopen { no })
+    o.items[n].step = .Undoing
+    if o.items[n].hold is .None { o.forget(n); return }
+    if o.items[n].hold is .Asked { out.push(.After { tag: o.items[n].tag("holdquiet"), ms: 30_000 }) } else { o.items[n].take_back(mut out) }
+}
+pub fn Outbox.has(o: Outbox, no: u64) -> bool { o.find(no) is .Some(_) }
+pub fn Outbox.item(o: Outbox, no: u64) -> Option<Item> { if o.find(no) is .Some(n) { .Some(o.items[n].clone()) } else { .None } }
+/// True while a mail made of this draft may still go by itself.
+pub fn Outbox.works_on(o: Outbox, draft: str) -> bool {
+    for i in o.items { if i.mail.draft == draft && i.step != .Failed && i.step != .Unknown && i.step != .Sent { return true } }
+    false
+}
+pub fn Outbox.forget_failed(mut o: Outbox, draft: str) { if draft != "" { o.items.retain(|i| i.step != .Failed || i.mail.draft != draft) } }
+/// Retry: the same copy under the same id, and for one that may have left only after another look. Not while the last answer is still out.
+pub fn Outbox.retry(mut o: Outbox, no: u64, mut out: Vec<Out>) {
+    let .Some(n) = o.find(no) else { return }
+    if !o.items[n].can_retry() { return }
+    o.items[n].tries = 0
+    if o.items[n].step == .Unknown { o.items[n].step = .Looking; o.items[n].read_back(mut out) } else { o.items[n].go(mut out) }
+}
+pub fn Item.can_retry(i: Item) -> bool { (i.step == .Failed || i.step == .Unknown) && !i.out && !i.restored }
+/// True while it is certain that nothing has left: then it can be taken back into a window.
+pub fn Item.can_edit(i: Item) -> bool {
+    match i.step { .Failed | .Pause | .Folder | .Staging | .TakingBack => true, _ => false }
+}
+/// Back into a window (Cancel, Edit), or only off the list (Discard, for an unknown one).
+pub fn Outbox.drop(mut o: Outbox, no: u64, reopen: bool, mut out: Vec<Out>) {
+    let .Some(n) = o.find(no) else { return }
+    if reopen {
+        if !o.items[n].can_edit() { return }
+        o.news.push(.Reopen { no })
+        if !(o.items[n].hold is .None) { o.items[n].step = .Undoing; o.items[n].take_back(mut out); return }
+    } else if o.items[n].step != .Unknown && o.items[n].step != .Failed { return }
+    o.forget(n)
+}

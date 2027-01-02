@@ -1,0 +1,207 @@
+/// The view editor's other cards: which mail, how it appears, tags and fields, what it would find, and the buttons.
+namespace find
+
+fn draw_checks(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Form) {
+    let c = d.c
+    let w = d.words
+    let room = views_w(d) - 42.0
+    card(mut v, d, "which", w.t("views.filter.filters"), w.t("views.filtersHint")) { mut v =>
+        let tris = [("unread", f.unread), ("starred", f.starred), ("answered", f.answered)]
+        v.col("tris", ui.Box { gap: 18.0 }) { mut v => for (from, to) in lines_in([250.0, 250.0, 250.0], 18.0, room) { v.row("l$from", ui.Box { gap: 18.0 }) { mut v => for n in from..to {
+            let (key, value) = tris[n]
+            let at: u64 = match value { .Any => 0, .Yes => 1, .No => 2 }
+            v.col(key, ui.Box { w: looks.pt(250.0) }) { mut v =>
+                title(mut v, c, "name", w.t("views.filter.$key"))
+                let seg = v.style(ui.Style { radius: 8.0, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line) })
+                v.row("of", ui.Box { h: looks.pt(34.0), gap: 8.0, align: .Center, pad: side(3.0, 3.0), style: seg }) { mut v => for (i, what) in [(0u64, "any"), (1, "yes"), (2, "no")] { segment(mut v, d, what, w.t("views.tristate.$what"), at == i, 76.0, 28.0, "", false, .Tri(key.clone(), i)) } }
+                v.describe_label(w.t("views.filter.$key"))
+            }
+        } } } }
+        gap(mut v, "g-tris", 14.0)
+        v.row("flags", ui.Box { gap: 18.0 }) { mut v => for (key, on) in [("attachments", f.attachments), ("toMe", f.to_me), ("notFromMe", f.not_from_me)] {
+            let text = w.t("views.filter.$key")
+            tap(mut v, key, text, Look { bg: .Some(if on { c.tint } else { c.bg }), over: .Some(if on { c.tint } else { c.hover }), edge: .Some(if on { c.accent } else { c.line }), corner: 8.0, h: looks.pt(whole(d, 37.5)), pad: side(15.0, 15.0) }, .Flag(key.clone())) { mut v => line(mut v, "t", text, if on { c.accent } else { c.ink }, 13.0, whole(d, 19.5), if on { looks.BOLD } else { looks.REGULAR }) }
+            v.describe(if on { ui.SELECTED } else { 0 }, "")
+        } }
+        gap(mut v, "g-flags", 14.0)
+        v.row("range", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            named_choice(s, mut v, d, "within", w.t("views.filter.within"))
+            if f.within == "" {
+                day_input(s, mut v, d, 1, w.t("common.rangeFrom"), f.date_from, f.from_typed)
+                day_input(s, mut v, d, 2, w.t("common.rangeTo"), f.date_to, f.to_typed)
+            }
+        }
+        gap(mut v, "g-range", 14.0)
+        if d.accounts.len() > 1 { account_choice(mut v, d, f, room) }
+    }
+}
+fn named_choice(s: State, mut v: ui.View<Msg>, d: frame.Desk, which: str, name: str) {
+    v.col("at-$which", ui.Box { w: .Hug, gap: 5.0 }) { mut v => line(mut v, "name", name, d.c.muted, 12.0, 18.0); choice(s, mut v, d, which, name) }
+}
+/// A day, typed in the region's order or taken from the month under it.
+fn day_input(s: State, mut v: ui.View<Msg>, d: frame.Desk, which: u8, name: str, value: str, typed: str) {
+    let c = d.c
+    let order = day_order(d)
+    let text = if typed != "" { typed.clone() } else if parse_day(value) is .Some(n) { d.words.date(.NumericDate, mid(n), .Region) } else { "" }
+    let room = wide(mut v, order, 13.0, looks.REGULAR) + 42.0
+    v.col("day$which", ui.Box { w: .Hug, gap: 5.0 }) { mut v =>
+        line(mut v, "name", name, c.muted, 12.0, 18.0)
+        let face = v.style(ui.Style { radius: 7.0, border_w: 1.0, border: looks.paint(c.line) })
+        v.row("box", ui.Box { w: looks.pt(room), h: looks.pt(32.0), align: .Center, pad: side(1.0, 1.0), style: face }) { mut v =>
+            bare(mut v, "it", name, order, text, Entry { bg: c.surface, ink: c.ink, hint: c.muted, ring: c.accent, size: 13.0 }, ui.Style { pad: side(8.0, 2.0) }, .Fill, 30.0, |move t| -> Msg { .DayText(which, t) })
+            icon_tap(mut v, "month", "$name, ${d.words.t("search.month")}", looks.ICON_CALENDAR_DAYS, 14.0, c.muted, 30.0, 28.0, .Some(c.hover), 6.0, .EdSide(which))
+            v.describe(if s.picks.side == which { ui.EXPANDED } else { 0 }, "")
+        }
+        if s.picks.side == which { v.col("month-at", ui.Box { h: looks.pt(0.0) }) { mut v =>
+            let over = v.style(ui.Style { overlay: true, blocks_input: false, pad: side(0.0, 0.0, 4.0) })
+            v.col("over", ui.Box { w: looks.pt(PICKS_W), h: .Hug, style: over }) { mut v => calendar(s, mut v, d) }
+        } }
+    }
+}
+fn account_choice(mut v: ui.View<Msg>, d: frame.Desk, f: Form, room: f32) {
+    let c = d.c
+    title(mut v, c, "accounts", d.words.t("views.filter.accounts"))
+    let names: Vec<(str, str)> = [("", d.words.t("views.filter.allAccounts"))]
+    for a in d.accounts { names.push((a.id.clone(), d.veil(.Email, a.email))) }
+    let widths: Vec<f32> = []
+    for (id, name) in names { let on = if id == "" { f.accounts.is_empty() } else { f.accounts.contains(id) }; widths.push((wide(mut v, name, 13.0, if on { looks.BOLD } else { looks.MEDIUM }) + 18.0).max(76.0).min(room - 6.0)) }
+    let seg = v.style(ui.Style { radius: 8.0, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line) })
+    v.col("account-list", ui.Box { gap: 8.0, pad: side(3.0, 3.0, 3.0, 3.0), style: seg }) { mut v => for (from, to) in lines_in(widths, 8.0, room - 6.0) { v.row("l$from", ui.Box { gap: 8.0 }) { mut v => for i in from..to {
+        let on = if i == 0 { f.accounts.is_empty() } else { f.accounts.contains(names[i].0) }
+        segment(mut v, d, "a$i", names[i].1, on, widths[i], 28.0, "", true, .Account(names[i].0.clone()))
+    } } } }
+    v.describe_label(d.words.t("views.filter.accounts"))
+    gap(mut v, "g-accounts", 16.0)
+}
+
+fn draw_look(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Form) {
+    let c = d.c
+    let w = d.words
+    card(mut v, d, "look", w.t("views.presentation"), w.t("views.presentationHint")) { mut v =>
+        v.row("order", ui.Box { gap: 10.0 }) { mut v =>
+            named_choice(s, mut v, d, "group", w.t("views.filter.group"))
+            named_choice(s, mut v, d, "sort", w.t("views.filter.sort"))
+            named_choice(s, mut v, d, "direction", w.t("views.filter.direction"))
+        }
+        gap(mut v, "g", 26.0)
+        v.row("timeline", ui.Box { align: .Center, pad: side(0.0, 0.0, 0.0, 12.0) }) { mut v =>
+            v.col("says", ui.Box { w: looks.pt((views_w(d) - 42.0) * 0.54), gap: 4.0 }) { mut v =>
+                line(mut v, "t", w.t("views.showTimeline"), c.ink, 14.0, 20.0, looks.MEDIUM)
+                controls.text_block(mut v, "about", w.t("views.showTimelineHint"), c.muted, 12.0, whole(d, 19.5), looks.REGULAR)
+            }
+            controls.switch(mut v, c, "on", w.t("views.showTimeline"), f.timeline, .Flag("timeline"), controls.State { ground: .Some(c.surface) })
+        }
+    }
+}
+fn draw_more(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Form) {
+    let c = d.c
+    let w = d.words
+    if s.known.is_empty() && s.fields.is_empty() { return }
+    let room = views_w(d) - 42.0
+    card(mut v, d, "more", w.t("views.filter.more"), w.t("views.moreHint")) { mut v =>
+        if !s.known.is_empty() {
+            title(mut v, c, "tags", w.t("views.filter.tags"))
+            let (chosen, widths): (Vec<u64>, Vec<f32>) = ([], [])
+            for i in 0..s.known.len() { if f.tags.contains(s.known[i].id) { chosen.push(i); widths.push(wide(mut v, s.known[i].name, 12.0, looks.REGULAR) + 44.0) } }
+            widths.push(160.0)
+            v.col("chosen", ui.Box { gap: 6.0 }) { mut v => for (from, to) in lines_in(widths, 6.0, room) { v.row("l$from", ui.Box { gap: 6.0, align: .Center }) { mut v => for n in from..to {
+                if n == chosen.len() { offered(s, mut v, d, "tag", w.t("views.filter.tags"), w.t("views.tags.placeholder"), if s.page.words.field == "tag" { s.page.words.text.clone() } else { "" }, .Fill); continue }
+                let t = s.known[chosen[n]]
+                let face = v.style(ui.Style { radius: 14.0, bg: looks.paint(c.tint) })
+                v.row("tag${t.id}", ui.Box { w: looks.pt(widths[n]), h: looks.pt(28.0), gap: 4.0, align: .Center, pad: side(8.0, 8.0), style: face }) { mut v =>
+                    let dot = v.style(ui.Style { corners: .Circle, bg: looks.paint(rgb_of(t.color, c.muted)) })
+                    v.rect("dot", ui.Box { w: looks.pt(8.0), h: looks.pt(8.0), style: dot })
+                    line(mut v, "t", t.name, c.accent, 12.0, 18.0)
+                    crossed(mut v, c, "${w.t("common.remove")} ${t.name}", .ViewTag(t.id.clone()))
+                }
+            } } } }
+            gap(mut v, "g-tags", 16.0)
+        }
+        if !s.fields.is_empty() {
+            line(mut v, "fields", w.t("views.filter.fields"), c.ink, 12.0, 18.0, looks.SEMIBOLD)
+            gap(mut v, "g-fields", 10.0)
+            let each = ((room - 20.0) / 3.0).max(160.0)
+            let widths: Vec<f32> = [each for _ in s.fields]
+            v.col("schema", ui.Box { gap: 10.0 }) { mut v => for (from, to) in lines_in(widths, 10.0, room) { v.row("l$from", ui.Box { gap: 10.0 }) { mut v => for i in from..to {
+                let (id, name) = (s.fields[i].id.clone(), s.fields[i].name.clone())
+                let now = f.filter_of(id)
+                let off = valueless(now.op)
+                v.col("f$i", ui.Box { w: looks.pt(each), gap: 5.0 }) { mut v =>
+                    line(mut v, "name", name, c.muted, 12.0, 18.0)
+                    choice(s, mut v, d, "op:$id", "$name: ${w.t("views.filter.op")}")
+                    if at_key(s.schema_of(id), "options").len() > 0 { choice(s, mut v, d, "value:$id", name, off) }
+                    else if !off { plain_field(mut v, d, "ed-field", name, "", now.value, .Fill, |move t| -> Msg { .FieldText(id.clone(), t) }) { mut v => v.on_key(.Enter, ui.Mods {}, .SaveView) } }
+                }
+            } } } }
+        }
+    }
+}
+fn draw_preview(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let p = s.page.preview
+    card(mut v, d, "preview", w.t("views.preview.title"), w.t("views.previewHint")) { mut v =>
+        v.col("says", ui.Box {}) { mut v =>
+            let text = if !p.there { w.t("views.preview.running") } else if p.reason != "" { w.t("views.unavailable.${p.reason}") } else { w.tv("views.preview.matches", [("count", .Count(p.total.to_i64()))]) }
+            line(mut v, "t", text, c.muted, 12.0, 18.0, looks.REGULAR, .Fill)
+            if p.there && p.reason == "" && p.rows.is_empty() { gap(mut v, "g", 3.0); line(mut v, "none", w.t("views.preview.empty"), c.muted, 12.0, 18.0) }
+        }
+        v.describe_live_polite()
+        if p.rows.is_empty() { return }
+        gap(mut v, "g-rows", 3.0)
+        v.scroll("rows", ui.Box { h: .Hug, max_h: 221.0 }) { mut v => for i in 0..p.rows.len() {
+            let m = p.rows[i]
+            let day = if moment_ns(m.date.clone() ?? "") == 0 { "" } else { d.words.date(.NumericDate, words.When { at: moment_ns(m.date.clone() ?? "") / 1000000000, offset: d.now.offset }, .Region) }
+            let last = wide(mut v, day, 12.0, looks.REGULAR)
+            let part = (views_w(d) - 42.0 - 8.0 - 16.0 - last) / 3.0
+            v.row_at("r", i, ui.Box { h: looks.pt(34.0), gap: 8.0, align: .Center, pad: side(4.0, 4.0, if std.os.macos() { 2.0 } else { 0.0 }) }) { mut v =>
+                let who = if m.from is .Some(x) { let n = x.name.clone() ?? ""; if n == "" { x.address.clone() ?? "" } else { n } } else { "" }
+                let subject = m.subject.clone() ?? ""
+                line(mut v, "who", d.veil(.Name, who), c.muted, 12.0, 18.0, looks.REGULAR, looks.pt(part))
+                line(mut v, "subject", if subject == "" { w.t("views.preview.noSubject") } else { d.veil(.Text, subject) }, c.ink, 12.0, 18.0, looks.REGULAR, looks.pt(part * 2.0))
+                line(mut v, "day", day, c.muted, 12.0, 18.0)
+            }
+            hairline(mut v, "u$i", c.line)
+        } }
+    }
+}
+fn draw_buttons(s: State, mut v: ui.View<Msg>, d: frame.Desk, f: Form) {
+    let c = d.c
+    let w = d.words
+    v.col("foot", ui.Box { w: looks.pt(views_w(d)), pad: side(0.0, 0.0, 12.0) }) { mut v =>
+        v.row("buttons", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+            let busy = s.page.saving
+            tap_if(mut v, "save", w.t("common.save"), Look { bg: .Some(faded(!busy, c.fill, c.bg, 40)), over: if busy { .None } else { .Some(c.fill_hover) }, corner: 8.0, h: looks.pt(32.0), pad: side(10.0, 10.0) }, !busy, .SaveView) { mut v => line(mut v, "t", w.t("common.save"), 0xffffff, 14.0, 20.0, looks.SEMIBOLD) }
+            tap(mut v, "cancel", w.t("common.cancel"), Look { over: .Some(c.hover), corner: 8.0, h: looks.pt(32.0), pad: side(10.0, 10.0) }, .CancelView) { mut v => line(mut v, "t", w.t("common.cancel"), c.muted, 14.0, 20.0) }
+            tap_if(mut v, "delete", w.t("common.delete"), Look { bg: .Some(looks.mix(c.bg, c.danger, 10)), over: .Some(looks.mix(c.bg, c.danger, 20)), corner: 8.0, h: looks.pt(32.0), gap: 6.0, pad: side(10.0, 10.0) }, !busy, .AskDelete) { mut v => looks.icon(mut v, "i", looks.ICON_TRASH_2, 14.0, c.muted); line(mut v, "t", w.t("common.delete"), c.muted, 14.0, 20.0, looks.MEDIUM) }
+        }
+        if s.page.error != "" { gap(mut v, "g", 16.0); controls.text_block(mut v, "error", s.page.error, c.danger, 14.0, 20.0, looks.REGULAR); v.describe_live_polite() }
+    }
+}
+/// What leaving would lose, in the dialog that asks: a phrase shows what went and what came.
+pub fn draw_changes(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    v.col("changes", ui.Box { gap: 4.0 }) { mut v =>
+        let all = s.unsaved_now()
+        for i in 0..all.len() {
+        let one = all[i]
+        v.row_at("c", i, ui.Box { gap: 8.0, pad: side(6.0) }) { mut v =>
+            line(mut v, "dot", "•", c.ink, 14.0, 20.0)
+            let name = d.words.t(one.label)
+            if !one.phrase { line(mut v, "t", name, c.ink, 14.0, 20.0, looks.REGULAR, .Fill); return }
+            let (pieces, widths): (Vec<Piece>, Vec<f32>) = ([Piece { was: .Same, text: "$name: " }], [])
+            for p in clip_diff(diff_text(one.before, one.after)) { pieces.push(Piece { was: p.was, text: p.text.clone() }) }
+            for n in 0..pieces.len() { let p = pieces[n]; widths.push(wide(mut v, p.text, 14.0, if n == 0 { looks.MEDIUM } else { looks.REGULAR }) + (if p.was is .Same { 0.0 } else { 4.0 })) }
+            v.col("of", ui.Box { w: .Fill }) { mut v => for (from, to) in lines_in(widths, 0.0, 360.0) { v.row("l$from", ui.Box { align: .Center }) { mut v => for n in from..to {
+                let p = pieces[n]
+                let (ground, ink) = match p.was { .Gone => (looks.mix(c.surface, c.danger, 12), c.danger), .New => (c.success_tint, c.success), _ => (c.surface, if n == 0 { c.ink } else { c.muted }) }
+                let face = v.style(ui.Style { bg: if p.was is .Same { .Some(ui.Color.clear()) } else { looks.paint(ground) }, radius: 2.0, pad: if p.was is .Same { side(0.01, 0.01) } else { side(2.0, 2.0) } })
+                v.stack("p$n", ui.Box { w: looks.pt(widths[n] + 0.3), h: looks.pt(20.0), style: face }) { mut v =>
+                    line(mut v, "t", p.text, ink, 14.0, 20.0, if n == 0 { looks.MEDIUM } else { looks.REGULAR })
+                    if p.was is .Gone { v.col("through", ui.Box { pad: side(0.0, 0.0, 10.0), ..WHOLE }) { mut v => let cut = v.style(ui.Style { bg: looks.paint(ink) }); v.rect("l", ui.Box { h: looks.pt(1.0), style: cut }) } }
+                }
+                if !(p.was is .Same) { v.describe(0, if p.was is .Gone { "−" } else { "+" }) }
+            } } } }
+        } }
+    }
+}

@@ -1,0 +1,100 @@
+/// The Scheduled folder against a daemon whose answers get lost.
+namespace compose
+
+fn a_row(status: str) -> str { "{\"id\":\"s1\",\"accountId\":\"a1\",\"mailbox\":\"Scheduled\",\"uid\":7,\"status\":\"$status\",\"localTime\":\"2026-12-01T09:00\",\"tz\":\"UTC\",\"envelope\":\"{\\\"to\\\":\\\"kim@example.com, \\\",\\\"subject\\\":\\\"Hi\\\",\\\"from\\\":\\\"ona@example.com\\\"}\"}" }
+fn in_folder(status: str) -> Rig needs { std.sys.Fs } fails { words.LoadError } {
+    let r = rig()?
+    r.rows = "[${a_row(status)}]"
+    r.on(.Scheduled)
+    r
+}
+
+test "send now whose answer is lost is not sent again; the list says how it stands" {
+    provide { std.sys.Host } {
+        for (how, done) in [(client.CallError.Lost, true), (.Lost, false), (.TimedOut { secs: 9 }, true), (.Unreadable, true)] {
+            let r = in_folder("queued")?
+            r.cut = "scheduled.send_now"; r.how = how.clone(); r.done = done; r.losses = 1
+            r.rows = "[${a_row(if done { "uncertain" } else { "queued" })}]"
+            r.on(.Folder(.SendNow { id: "s1" }))
+            assert r.count("scheduled.send_now") == 1 && r.s.folder.error != "" && r.s.folder.busy == ""
+            r.pass(""); r.hear(.Fresh)
+            assert r.count("scheduled.send_now") == 1 && text_at(r.s.folder.rows[0], "status") == (if done { "uncertain" } else { "queued" })
+        }
+    }
+}
+test "until a list asked for later has come nothing of the row can be pressed" {
+    provide { std.sys.Host } {
+        let r = in_folder("queued")?
+        let old = r.s.folder.asked
+        r.silent = "scheduled.send_now"
+        r.on(.Folder(.SendNow { id: "s1" }))
+        // A list from before the press, late.
+        r.hear(.Answer { tag: "folder:$old:rows", result: .Ok(r.rows.clone()) })
+        for m in [FolderDo.SendNow { id: "s1" }, .Cancel { id: "s1" }, .Edit { id: "s1" }] { r.on(.Folder(m.clone())) }
+        assert r.s.folder.busy == "s1" && r.count("scheduled.send_now") == 1 && r.count("scheduled.cancel") == 0 && r.count("maildir_read") == 0
+        // The answer never comes, and then the list neither.
+        r.silent = "scheduled.list"
+        r.hear(.Answer { tag: "folder:0:now", result: .Err(.TimedOut { secs: 9 }) })
+        r.on(.Folder(.SendNow { id: "s1" }))
+        assert r.s.folder.busy == "s1" && r.count("scheduled.send_now") == 1
+        // A new connection asks again.
+        r.silent = ""; r.hear(.Fresh)
+        assert r.s.folder.busy == ""
+    }
+}
+test "a mail that is edited stays in the daemon's list, and opens once" {
+    provide { std.sys.Host } {
+        let r = in_folder("queued")?
+        r.on(.Folder(.Edit { id: "s1" }))
+        assert r.s.windows.len() == 1 && !r.s.folder.open && r.count("scheduled.cancel") == 0
+        let w = r.s.windows[0]
+        assert w.plan == .At && w.local == "2026-12-01T09:00" && w.subject == "Hi" && w.html.contains("Later")
+        assert (if w.edited is .Some(e) { e.id.clone() } else { "" }) == "s1"
+        r.on(.Scheduled); r.on(.Folder(.Edit { id: "s1" }))
+        assert r.s.windows.len() == 1
+    }
+}
+test "one that cannot be read, and one without Premium, open nothing" {
+    provide { std.sys.Host } {
+        let r = in_folder("failed")?
+        r.cut = "maildir_read"; r.losses = 1
+        r.on(.Folder(.Edit { id: "s1" }))
+        assert r.s.windows.is_empty() && r.s.folder.error != "" && r.s.folder.busy == ""
+        r.d.premium = false
+        r.on(.Folder(.Edit { id: "s1" }))
+        assert r.s.windows.is_empty() && r.s.folder.locked == "s1"
+        r.on(.Folder(.SendNow { id: "s1" }))
+        assert r.count("scheduled.send_now") == 1
+    }
+}
+test "another time goes to the daemon with its moment; a refusal keeps the picker" {
+    provide { std.sys.Host } {
+        let r = in_folder("queued")?
+        r.on(.Folder(.Plan { id: "s1" }))
+        r.on(.At { local: "2026-12-02T10:30" })
+        r.cut = "scheduled.update"; r.how = .Refused { code: 1, message: "E_SCHEDULED_NOT_EDITABLE: no longer there" }; r.losses = 1
+        r.on(.Folder(.PlanDone))
+        assert r.s.folder.error == "no longer there" && r.s.folder.plan is .Some(_)
+        r.on(.Folder(.PlanDone))
+        assert r.s.folder.plan is .None && r.s.folder.error == ""
+        assert r.calls.contains("scheduled.update {\"id\":\"s1\",\"localTime\":\"2026-12-02T10:30\",\"tz\":\"UTC\",\"fireAt\":1796207400000}")
+        // Nothing in the past.
+        r.on(.Folder(.Plan { id: "s1" })); r.on(.At { local: "2020-01-01T00:00" }); r.on(.Folder(.PlanDone))
+        assert r.count("scheduled.update") == 2
+    }
+}
+test "the undo window's own copy is not in the list" {
+    provide { std.sys.Host } {
+        let r = in_folder("queued")?
+        r.s.outbox.items.push(Item { no: 9, hold: .Held { id: "s1" }, mail: Mail { account: "a1" } })
+        assert r.s.held_here("s1") && !r.s.held_here("s2")
+    }
+}
+test "another screen asks for the scheduled mail: the folder opens with what the daemon has now" {
+    provide { std.sys.Host } {
+        let r = rig()?
+        r.rows = "[${a_row("queued")}]"
+        r.hear(.Said(.ScheduledMail))
+        assert r.count("scheduled.list") > 0 && r.s.folder.rows.len() == 1
+    }
+}

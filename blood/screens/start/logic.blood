@@ -1,0 +1,272 @@
+/// The rules of this screen as today's app has them, as plain functions.
+namespace start
+
+// ---- Providers (AccountModal.jsx) ----
+
+@derive(Eq, Show)
+pub enum Brand { Google, Microsoft, Yahoo, Password }
+
+pub struct Provider {
+    pub key: str
+    /// A word's key; "" when the name is not translated.
+    pub name_key: str = ""
+    pub name: str = ""
+    pub domains: Vec<str> = []
+    pub imap: str = ""
+    pub smtp: str = ""
+    pub imap_port: str = "993"
+    pub smtp_port: str = "587"
+    /// 0 SSL/TLS, 1 STARTTLS, 2 none.
+    pub security: u64 = 0
+    pub note_key: str = ""
+    pub help: str = ""
+    pub help_key: str = ""
+    pub oauth: Brand = .Password
+    pub jmap_url: str = ""
+    pub jmap_help: str = ""
+}
+
+pub const FASTMAIL_SESSION: str = "https://api.fastmail.com/jmap/session"
+
+pub fn providers() -> Vec<Provider> {
+    [
+        Provider { key: "gmail", name: "Gmail", domains: ["gmail.com", "googlemail.com"], imap: "imap.gmail.com", smtp: "smtp.gmail.com", note_key: "account.signGoogleAccount", oauth: .Google }
+        Provider { key: "outlook", name_key: "account.outlookMicrosoft365", domains: ["outlook.com", "hotmail.com", "live.com", "msn.com"], imap: "outlook.office365.com", smtp: "smtp.office365.com", note_key: "account.signMicrosoftAccount", oauth: .Microsoft }
+        Provider { key: "yahoo", name_key: "account.yahooMail", domains: ["yahoo.com", "ymail.com", "rocketmail.com", "yahoo.co.uk", "yahoo.fr", "yahoo.de", "yahoo.es", "yahoo.it", "yahoo.ca", "yahoo.co.in", "yahoo.com.br", "yahoo.com.au"], imap: "imap.mail.yahoo.com", smtp: "smtp.mail.yahoo.com", note_key: "account.yahooRequiresAppPassword", help: "https://login.yahoo.com/myc/security/app-passwords", help_key: "account.generateAppPassword" }
+        Provider { key: "icloud", name: "iCloud Mail", domains: ["icloud.com", "me.com", "mac.com"], imap: "imap.mail.me.com", smtp: "smtp.mail.me.com", note_key: "account.icloudRequiresAppPassword", help: "https://account.apple.com", help_key: "account.generateAppSpecificPassword" }
+        Provider { key: "aol", name_key: "account.aolMail", domains: ["aol.com"], imap: "imap.aol.com", smtp: "smtp.aol.com", note_key: "account.aolRequiresAppPassword", help: "https://help.aol.com/articles/Create-and-manage-app-password", help_key: "account.generateAppPassword" }
+        Provider { key: "zoho", name_key: "account.zohoMail", domains: ["zoho.com", "zohomail.com"], imap: "imap.zoho.com", smtp: "smtp.zoho.com", note_key: "account.enableImapZohoSettings" }
+        Provider { key: "protonmail", name: "Proton Mail Bridge", domains: ["protonmail.com", "proton.me", "pm.me"], imap: "127.0.0.1", smtp: "127.0.0.1", imap_port: "1143", smtp_port: "1025", security: 1, note_key: "account.mailvaultConnectsThroughProtonMail", help: "https://mailvaultapp.com/faq.html#proton-mail-bridge", help_key: "account.setupGuide" }
+        Provider { key: "fastmail", name: "Fastmail", domains: ["fastmail.com", "fastmail.fm"], imap: "imap.fastmail.com", smtp: "smtp.fastmail.com", note_key: "account.useAppPasswordSignFastmail", jmap_url: FASTMAIL_SESSION, jmap_help: "https://www.fastmail.help/hc/en-us/articles/5254602856719" }
+    ]
+}
+pub fn provider_name(p: Provider, w: words.Words) -> str { if p.name_key == "" { p.name.clone() } else { w.t(p.name_key) } }
+
+pub fn domain_of(email: str) -> str {
+    let parts: Vec<str> = []
+    for s in email.split("@") { parts.push(s.clone()) }
+    if parts.len() != 2 { return "" }
+    parts[1].trim().clone().lower()
+}
+/// The provider that an address belongs to, by its place in `providers`.
+pub fn provider_of(email: str) -> Option<u64> {
+    let d = domain_of(email)
+    if d == "" { return .None }
+    let all = providers()
+    for i in 0..all.len() { if all[i].domains.contains(d) { return .Some(i) } }
+    .None
+}
+/// A changed security moves the port only when it was the default one.
+pub fn port_after(port: str, security: u64) -> str {
+    if security == 0 && port == "143" { return "993" }
+    if security != 0 && port == "993" { return "143" }
+    port.clone()
+}
+pub fn security_name(i: u64) -> str { match i { 1 => "starttls", 2 => "none", _ => "ssl" } }
+pub fn security_of(name: str) -> u64 { match name { "starttls" => 1, "none" => 2, _ => 0 } }
+/// The hosts tried when nothing else answers.
+pub fn guesses(domain: str) -> Vec<(str, str)> {
+    [("imap.$domain", "smtp.$domain"), ("mail.$domain", "mail.$domain"), (domain.clone(), domain.clone())]
+}
+/// The host of `https://host/path`, or "" when it is no such address.
+pub fn session_host(url: str) -> str {
+    let u = url.trim().clone()
+    if !u.starts_with("https://") { return "" }
+    let parts: Vec<str> = []
+    for s in u.split("/") { parts.push(s.clone()) }
+    if parts.len() < 3 { return "" }
+    let host: Vec<str> = []
+    for s in parts[2].split(":") { host.push(s.clone()) }
+    host[0].lower()
+}
+
+// ---- Failed connections (utils/connectionError.js) ----
+
+pub struct Failure {
+    /// A whole sentence's key, or the problem's.
+    pub first: str
+    /// What to do, "" when `first` says it all.
+    pub second: str = ""
+    pub outlook: bool = false
+}
+fn pair(first: str, second: str) -> Failure { Failure { first: "errors.conn.$first", second: "errors.conn.recovery.$second" } }
+fn outlook_off() -> Failure { Failure { outlook: true, ..pair("problem.outlookImapOff", "turnOnOutlookImap") } }
+fn jmap_key(code: str) -> Option<str> {
+    let k = match code {
+        "E_JMAP_AUTH" => "jmapAuthFailed", "E_JMAP_TRANSPORT" => "jmapConnect", "E_JMAP_FOREIGN_HOST" => "jmapForeignHost"
+        "E_JMAP_NO_TRASH" => "jmapNoTrash", "E_JMAP_NO_IDENTITY" => "jmapNoIdentity", "E_JMAP_NO_SUBMISSION" => "jmapNoSubmission"
+        "E_JMAP_TOO_LARGE" => "jmapTooLarge", "E_JMAP_UNSUPPORTED" | "E_JMAP_NOT_IMAP" => "jmapUnsupported"
+        _ => return .None
+    }
+    .Some("errors.$k")
+}
+fn by_code(code: str, host: str) -> Option<Failure> {
+    .Some(match code {
+        "dns" => pair("problem.serverNameCouldFound", "checkSpellingImapHostUse")
+        "refused" => pair("problem.serverRefusedConnectionPort", "mostServersUse993Ssl")
+        "blocked_or_timeout" => if host == "" { pair("problem.serverDidAnswerTime", "checkHostPortThenTry") } else { pair("problem.portBlocked", "askItToOpenPort") }
+        "tls" => pair("serverSSecurityCertificateCould", "checkEncryptionSettingMatchesPort")
+        "auth" => pair("problem.serverRejectedEmailAddressPassword", "checkBothTyposIfProvider")
+        "imap_disabled" => outlook_off()
+        "throttled" => pair("problem.providerThrottling", "waitCloseOtherMailApps")
+        "offline" => pair("problem.computerOnline", "reconnectInternetTryAgain")
+        _ => return .None
+    })
+}
+/// What to say about a failed connection: by the daemon's code, else by its words. The raw words are never shown.
+pub fn failure(code: str, raw: str, host: str) -> Failure {
+    let key = if code.starts_with("errors.") { code.clone() } else { raw.trim().clone() }
+    if key.starts_with("errors.accounts") || key == "errors.duplicateAccount" || key == "errors.accountNotFound" { return Failure { first: key.clone() } }
+    if jmap_key(code) is .Some(k) { return Failure { first: k.clone() } }
+    if by_code(code, host) is .Some(f) { return f }
+    let s = raw.lower()
+    if s.trim() == "" { return Failure { first: "errors.conn.couldReachMailServerCheck" } }
+    if s.contains("authenticated but not connected") { return outlook_off() }
+    if s.contains("authenticationfailed") || s.contains("invalid credentials") || s.contains("login failed") || (s.contains("auth") && s.contains("fail")) { return pair("problem.serverRejectedEmailAddressPassword", "checkBothTyposIfProvider") }
+    if s.contains("oauth") || (s.contains("token") && (s.contains("expired") || s.contains("invalid"))) { return pair("problem.signProviderExpired", "signAgainReconnectAccount") }
+    if s.contains("timed out") || s.contains("timeout") { return pair("problem.serverDidAnswerTime", "checkHostPortThenTry") }
+    if s.contains("dns") || s.contains("resolve") || s.contains("lookup") || s.contains("not known") || s.contains("nodename") { return pair("problem.serverNameCouldFound", "checkSpellingImapHostUse") }
+    if s.contains("refused") || s.contains("unreachable") || s.contains("reset by peer") { return pair("problem.serverRefusedConnectionPort", "mostServersUse993Ssl") }
+    if s.contains("certificate") || s.contains("tls") || s.contains("ssl") || s.contains("handshake") { return pair("serverSSecurityCertificateCould", "checkEncryptionSettingMatchesPort") }
+    if s.contains("offline") || s.contains("network is down") || s.contains("no route to host") { return pair("problem.computerOnline", "reconnectInternetTryAgain") }
+    Failure { first: "errors.conn.couldConnectMailServerCheck" }
+}
+pub fn failure_text(f: Failure, w: words.Words, host: str, port: i64) -> str {
+    let vars: Vec<(str, words.Var)> = [("host", .Text(host.clone())), ("port", .Text("$port"))]
+    let first = w.tv(f.first, vars.clone())
+    if f.second == "" { return first }
+    "$first ${w.tv(f.second, vars)}"
+}
+
+// ---- First start (onboarding) ----
+
+@derive(Copy, Eq, Show)
+pub enum Step { Splash, Storage, Account }
+/// With accounts already there only the welcome is left.
+pub fn steps(accounts: u64) -> Vec<Step> { if accounts > 0 { [.Splash] } else { [.Splash, .Storage, .Account] } }
+/// Where a skipped tour goes on.
+pub fn resume_at(of: [Step], skipped_at: str) -> u64 {
+    for i in 0..of.len() { if step_name(of[i]) == skipped_at { return i } }
+    0
+}
+pub fn step_name(s: Step) -> str { match s { .Splash => "splash", .Storage => "storage", .Account => "account" } }
+
+// ---- Premium and billing (settingsStore.js, BillingSettings.jsx) ----
+
+/// Seconds since 1970 of an ISO date, by its day.
+pub fn day_of(iso: str) -> Option<i64> {
+    let head: Vec<str> = []
+    for s in iso.split("T") { head.push(s.clone()) }
+    if head.len() == 0 { return .None }
+    let n: Vec<i64> = []
+    for s in head[0].split("-") { n.push(s.clone().parse_i64() catch { _ => { return .None } }) }
+    if n.len() != 3 || n[1] < 1 || n[1] > 12 { return .None }
+    let y = if n[1] <= 2 { n[0] - 1 } else { n[0] }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe = y - era * 400
+    let mp = (n[1] + 9) % 12
+    let doy = (153 * mp + 2) / 5 + n[2] - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    .Some((era * 146097 + doe - 719468) * 86400)
+}
+fn text_of(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).as_str() ?? "" }
+fn flag_of(v: std.json.Value, key: str) -> Option<bool> { (v.get(key) ?? .Null).as_bool() }
+/// Whether the kept billing profile, or a running share reward, gives Premium. `now` in seconds.
+pub fn premium_access(profile: std.json.Value, share: std.json.Value, now: i64) -> bool {
+    if ((share.get("expiresAt") ?? .Null).as_f64() ?? 0.0) > now.to_f64() * 1000.0 { return true }
+    if !(flag_of(profile, "hasSubscription") ?? false) { return false }
+    if flag_of(profile, "clientAccessGranted") is .Some(b) { return b }
+    if flag_of(profile, "premiumAccess") is .Some(b) { return b }
+    let status = text_of(profile, "status")
+    if status == "trialing" || status == "active" || status == "past_due" { return true }
+    if status != "canceled" { return false }
+    if day_of(text_of(profile, "currentPeriodEnd")) is .Some(t) { return t > now }
+    false
+}
+pub fn has_subscription(profile: std.json.Value) -> bool { flag_of(profile, "hasSubscription") ?? false }
+/// The plan in the page's words.
+pub fn plan_label(profile: std.json.Value, w: words.Words) -> str {
+    if !has_subscription(profile) { return w.t("settings.billing.free") }
+    let yearly = text_of(profile, "interval") == "year" || text_of(profile, "interval") == "yearly"
+    let billing = w.t(if yearly { "settings.billing.yearly" } else { "settings.billing.monthly" })
+    match text_of(profile, "status") {
+        "active" => w.tv("settings.billing.premium", [("billingProfile", .Text(billing.clone()))])
+        "trialing" => w.t("settings.billing.premiumTrial")
+        "past_due" => w.t("settings.billing.premiumPastDue")
+        "canceled" => w.t("settings.billing.canceled")
+        "" => w.t("insights.unknown")
+        other => other.clone()
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Tone { Trial, Until, Late }
+fn Tone.to_u64(t: Tone) -> u64 { match t { .Trial => 0, .Until => 1, .Late => 2 } }
+/// Under the plan: when the trial ends, until when access goes or when it renews, and that the payment is late.
+pub fn plan_lines(of: std.json.Value, d: frame.Desk) -> Vec<(Tone, str)> {
+    let out: Vec<(Tone, str)> = []
+    let status = text_of(of, "status")
+    let ends = flag_of(of, "cancelAtPeriodEnd") ?? false
+    if day_of(text_of(of, "currentPeriodEnd")) is .Some(at) {
+        let date = words.Var.Text(d.words.date_long(words.When { at, offset: d.now.offset }, dates(d)))
+        if status == "trialing" && !ends { out.push((.Trial, d.words.tv("settings.billing.freeTrialEndsYearlyBilling", [("date", date)]))) }
+        else if d.premium { out.push((.Until, d.words.tv(if ends { "settings.billing.accessUntil" } else { "settings.billing.renews" }, [("formatDate", date)]))) }
+    }
+    if status == "past_due" { out.push((.Late, d.words.t("settings.billing.paymentPastDuePleaseUpdate"))) }
+    out
+}
+/// An ISO moment in seconds since 1970.
+fn instant(iso: str) -> Option<i64> {
+    let day = match day_of(iso) { .Some(x) => x, .None => return .None }
+    let n: Vec<i64> = [0, 0, 0]
+    let parts: Vec<str> = []
+    for p in iso.split("T") { parts.push(p.clone()) }
+    if parts.len() > 1 { let i: u64 = 0; for p in parts[1].replace("Z", "").split(":") { if i < 3 { let head: Vec<str> = []; for x in p.split(".") { head.push(x.clone()) }; n[i] = head[0].parse_i64() catch { _ => { 0 } } }; i += 1 } }
+    .Some(day + n[0] * 3600 + n[1] * 60 + n[2])
+}
+
+// ---- Bug report ----
+
+pub const COOLDOWN_MS: i64 = 300000
+/// What is left of the five minutes after a report, in milliseconds. A clock set back locks nobody out.
+pub fn cooldown(last_ms: f64, now_s: i64) -> i64 {
+    if last_ms <= 0.0 { return 0 }
+    let left = COOLDOWN_MS - (now_s * 1000 - last_ms.to_i64())
+    if left < 0 { 0 } else if left > COOLDOWN_MS { COOLDOWN_MS } else { left }
+}
+pub fn countdown(ms: i64) -> str {
+    let s = (ms + 999) / 1000
+    let rest = s % 60
+    if rest < 10 { "${s / 60}:0$rest" } else { "${s / 60}:$rest" }
+}
+
+// ---- Release notes ----
+
+@derive(Eq, Show)
+pub enum Note { Head { text: str, big: bool }, Item { text: str }, Plain { text: str }, Space }
+/// The little markdown of the changelog: headings, bullets, plain lines and empty ones. Bold marks stay in.
+pub fn notes_lines(body: str) -> Vec<Note> {
+    let out: Vec<Note> = []
+    if body == "" { return out }
+    for raw in body.split("\n") {
+        let s = raw.replace("\r", "").clone()
+        if s.trim() == "" { out.push(.Space); continue }
+        if s.starts_with("### ") { out.push(.Head { text: s[4..s.len()].clone(), big: false }) }
+        else if s.starts_with("## ") { out.push(.Head { text: s[3..s.len()].clone(), big: true }) }
+        else if s.starts_with("- ") { out.push(.Item { text: s[2..s.len()].clone() }) }
+        else { out.push(.Plain { text: s.clone() }) }
+    }
+    out
+}
+
+/// For the query of a link.
+pub fn percent(s: str) -> str {
+    let out = ""
+    let hex = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126
+        if plain { out.push_byte(b) } else { out = "$out%${hex[(b / 16).to_u64()]}${hex[(b % 16).to_u64()]}" }
+    }
+    out
+}

@@ -1,0 +1,161 @@
+/// The sections Connection and Advanced of one account.
+namespace settings
+
+const FETCH: [(str, str, str); 4] = [
+    ("onDemand", "settings.storage.modeOnDemand", "settings.storage.modeHintOnDemand")
+    ("keepRecent", "settings.storage.modeKeepRecent", "settings.storage.modeHintKeepRecent")
+    ("indexOnly", "settings.storage.modeIndexOnly", "settings.storage.modeHintIndexOnly")
+    ("hoarder", "settings.storage.modeHoarder", "settings.storage.modeHintHoarder")
+]
+
+fn State.connection_bits(s: State, d: frame.Desk, id: str) -> Vec<Bit> {
+    let c = d.c
+    let fact = s.acc.fact(id)
+    let maker: str = if fact.google { "Google" } else { "Microsoft" }
+    let secret = t(d, if fact.token { "account.jmapApiToken" } else { "settings.accounts.password" })
+    let out: Vec<Bit> = [part_head(d, looks.ICON_KEY, "settings.accounts.authentication", c.accent), gap(16.0)]
+    let badge = if fact.oauth { d.words.tv("settings.accounts.providerOauth2", [("provider", .Text(maker.clone()))]) } else { secret.clone() }
+    out.push(row_of(Lay { w: .Hug, h: 24.0, gap: 6.0, pad: sides(0.0, 10.0), radius: 12.0, align: .Center, bg: .Some(c.tint) }, [sign(if fact.oauth { looks.ICON_SHIELD } else { looks.ICON_KEY }, 12.0, c.accent), hug(badge, 12.0, 16.0, looks.MEDIUM, c.accent)]))
+    out.push(gap(16.0))
+    if fact.oauth {
+        out.push(row_of(Lay { gap: 16.0, align: .Center }, [col_of(Lay {}, [big(d, d.words.tv("settings.accounts.providerAccount", [("provider", .Text(maker.clone()))])), calm(d, "settings.accounts.authenticatedViaOauth2TokensRefresh")]), mid_button(d, "account.again", again_words(d), looks.ICON_REFRESH_CW, 16.0, d.signing != "", looks.REGULAR, c.hover, c.ink, c.line)]))
+    } else if s.acc.password_open {
+        out.push(named(d, if fact.jmap != "" { "account.jmapReplaceSecret" } else { "settings.accounts.newPassword" }))
+        out.push(gap(8.0))
+        out.push(Bit.Secret { slot: word_slot(), name: t(d, "settings.accounts.newPassword"), w: 0.0 })
+        out.push(gap(16.0))
+        out.push(row_of(Lay { gap: 8.0 }, [mid_button(d, "password.save", t(d, if fact.token { "account.jmapSaveToken" } else { "settings.accounts.savePassword" }), "", 0.0, s.acc.password_busy, looks.REGULAR, c.fill, 0xffffff, c.fill_hover), subtle(d, "password.cancel", "common.cancel", "", 0.0, s.acc.password_busy, looks.REGULAR)]))
+    } else {
+        out.push(row_of(Lay { gap: 16.0, align: .Center }, [col_of(Lay {}, [big(d, secret), calm(d, "settings.accounts.storedSecurelySystemKeychain")]), subtle(d, "password.edit", if fact.jmap != "" { "account.jmapReplaceSecret" } else { "settings.accounts.update" }, looks.ICON_KEY, 16.0)]))
+    }
+    if !fact.oauth {
+        out.push(apart(d))
+        out.push(part_head(d, looks.ICON_SERVER, "settings.accounts.mailServer", c.accent))
+        out.push(gap(16.0)); out.push(calm(d, "settings.accounts.changedHostingKeptSameAddress")); out.push(gap(16.0))
+        let lines: Vec<Bit> = if fact.jmap != "" {
+            [server_line(d, "account.jmapSessionUrl", fact.jmap), words_of(secret, 14.0, 20.0, c.muted)]
+        } else { [server_line(d, "settings.accounts.imap", fact.imap), server_line(d, "settings.accounts.smtp", fact.smtp)] }
+        out.push(row_of(Lay { gap: 16.0, align: .Center }, [col_of(Lay { gap: 2.0 }, lines), subtle(d, "account.server", "settings.accounts.changeServer", looks.ICON_SERVER, 16.0, false, looks.REGULAR)]))
+    }
+    // A JMAP server files the copies of sent mail itself.
+    if fact.jmap != "" || fact.graph { return out }
+    out.push(apart(d))
+    out.push(part_head(d, looks.ICON_SEND, "settings.accounts.sentFolder", c.accent))
+    out.push(gap(16.0)); out.push(calm(d, "settings.accounts.mailvaultAutoDetectsSentFolder")); out.push(gap(16.0))
+    let tree = folders_of(d, id)
+    let found = found_sent(tree)
+    let paths: Vec<str> = []
+    paths_of(tree, mut paths)
+    let of: Vec<Opt> = [opt("", if found == "" { t(d, "settings.accounts.autoDetectNoMatchYet") } else { d.words.tv("settings.accounts.autoDetectCurrently", [("path", .Text(found.clone()))]) })]
+    for p in paths { of.push(opt(p, p)) }
+    let pick: str = s.acc.sent ?? fact.sent.clone()
+    if pick != "" && !paths.contains(pick) { of.push(opt(pick, pick)) }
+    out.push(set(Item { id: "account.sent", label: t(d, "settings.accounts.sentFolder2"), control: .Select { of, chosen: pick.clone() }, form: .Stacked }))
+    if fact.sent != "" { out.push(gap(8.0)); out.push(row_of(Lay { gap: 4.0 }, [hug(t(d, "settings.accounts.currentSavedOverride"), 12.0, 16.0, looks.REGULAR, c.muted), one_of(fact.sent, 12.0, 16.0, looks.REGULAR, c.ink)])) }
+    out.push(gap(12.0))
+    out.push(row_of(Lay { gap: 8.0, wrap: true }, [
+        mid_button(d, "sent.save", t(d, if s.acc.sent_busy { "settings.accounts.saving" } else { "settings.accounts.saveSentFolder" }), "", 0.0, s.acc.sent_busy || pick == fact.sent, looks.MEDIUM, c.fill, 0xffffff, c.fill_hover)
+        subtle(d, "sent.make", if s.acc.sent_making { "settings.accounts.working" } else { "settings.accounts.autoDetectCreate" }, looks.ICON_REFRESH_CW, 14.0, s.acc.sent_making)
+    ]))
+    if s.acc.sent_note != "" { out.push(gap(12.0)); out.push(words_of(d.words.tv("settings.accounts.sentFolderUsing", [("folder", .Text(s.acc.sent_note.clone()))]), 14.0, 20.0, c.accent)) }
+    out
+}
+fn server_line(d: frame.Desk, key: str, value: str) -> Bit {
+    let parts = std.text.split(value, ":")
+    let (host, port): (str, str) = if parts.len() == 2 { (parts[0].clone(), parts[1].clone()) } else { (value.clone(), "") }
+    row_of(Lay {}, [hug(t(d, key), 14.0, 20.0, looks.REGULAR, d.c.muted), gap(2.85), hug(host, 14.0, 20.0, looks.MONO, d.c.ink), hug(if port == "" { "" } else { ":" }, 14.0, 20.0, looks.MONO, d.c.ink), hug(port, 14.0, 20.0, looks.MONO, d.c.ink)])
+}
+
+/// The palette, twelve beside each other; the chosen one has a ring.
+fn palette(d: frame.Desk, name: str, now: u32, press: str, w: f32) -> Bit {
+    let of: Vec<Placed> = []
+    let step = (w.min(432.0) + 8.0) / 12.0
+    let side = (step - 8.0).min(28.0)
+    for i in 0..TONES.len() {
+        let rgb = hex(TONES[i]) ?? 0
+        let on = rgb == now
+        let (x, y): (f32, f32) = ((i % 12).to_f32() * step, (i / 12).to_f32() * (side + 7.0) + 4.0)
+        let dot = row_of(Lay { w: .Pt { n: side }, h: side, radius: side / 2.0, bg: .Some(rgb), hover: .Some(rgb), press: "$press${TONES[i]}", name: "$name: ${TONES[i]}", chosen: .Some(on) }, [])
+        if on { let left = (x - 4.0).max(0.0); of.push(Placed { x: left, y: y - 4.0, bit: row_of(Lay { w: .Pt { n: side + 4.0 + x - left }, h: side + 8.0, radius: side / 2.0 + 4.0, edge: .Some(d.c.ink), edge_w: 2.0, still: true }, []) }) }
+        of.push(Placed { x, y, bit: dot })
+    }
+    Bit.Over { w: w.min(432.0), h: 4.0 * side + 25.0, of }
+}
+fn hex_name(rgb: u32) -> str { "#${hex_digits(rgb)}".upper() }
+fn hex_digits(rgb: u32) -> str {
+    let out: str = ""
+    for i in 0u32..6 { let n = (rgb >> ((5 - i) * 4)) & 15; out.push("0123456789abcdef"[n.to_u64()..n.to_u64() + 1]) }
+    out
+}
+/// A color by its code, for what the palette doesn't have.
+fn own_color(d: frame.Desk, open: str, rgb: u32) -> Bit {
+    let c = d.c
+    row_of(Lay { w: .Hug, h: 36.0, gap: 8.0, pad: sides(0.0, 10.0), radius: 6.0, align: .Center, bg: .Some(c.surface), hover: .Some(c.hover), edge: .Some(c.strong), open: open.clone(), name: "${t(d, "settings.colors.custom")} · ${hex_name(rgb)}" }, [Bit.Dot { w: 22.0, h: 22.0, rgb, radius: 4.0 }, hug("${t(d, "settings.colors.custom")} · ${hex_name(rgb)}", 13.0, 19.5, looks.REGULAR, c.ink)])
+}
+
+fn State.advanced_bits(s: State, d: frame.Desk, id: str) -> Vec<Bit> {
+    let c = d.c
+    let own = (d.pref("accountImages").get(id) ?? .Null).as_str() ?? ""
+    let faces: Vec<Bit> = [face_of(d, id, 36.0, 14.0, 21.0, looks.SEMIBOLD), push(btn("account.picture", t(d, if own != "" { "settings.accounts.pictureChange" } else { "settings.accounts.pictureChoose" }), .Secondary))]
+    if own != "" { faces.push(push(btn("account.picture.remove", t(d, "settings.accounts.pictureRemove"), .Secondary))) }
+    let out: Vec<Bit> = [named(d, "settings.accounts.picture"), gap(8.0), calm(d, "settings.accounts.pictureHint"), gap(12.0), row_of(Lay { gap: 12.0, align: .Center }, faces)]
+    if s.acc.picture_bad { out.push(gap(8.0)); out.push(words_of(t(d, "settings.accounts.pictureFailed"), 12.0, 16.0, c.danger)) }
+    out.push(gap(16.0))
+    out.push(big(d, t(d, "settings.accounts.gravatar"))); out.push(calm(d, "settings.accounts.gravatarHint")); out.push(gap(16.0))
+    out.push(set(Item { id: "settings.accounts.gravatar", label: t(d, "settings.accounts.gravatar"), control: .Switch { on: d.flag("gravatarEnabled", true) }, set: "gravatarEnabled", form: .Bare }))
+    out.push(apart(d))
+    let now = color_of(d, id, email_of(d, id))
+    out.push(named(d, "settings.accounts.avatarColor")); out.push(gap(8.0)); out.push(calm(d, "settings.accounts.colorUsedAccountAvatarSidebar")); out.push(gap(4.0))
+    out.push(palette(d, t(d, "settings.accounts.avatarColor"), now, "color:", 535.0))
+    out.push(gap(12.0))
+    let under: Vec<Bit> = [own_color(d, "account.color", now)]
+    if (d.pref("accountColors").get(id) ?? .Null).as_str() is .Some(_) { under.push(press_of("color.reset", t(d, "common.reset"), 12.0, 16.0, looks.REGULAR, c.muted)) }
+    out.push(row_of(Lay { gap: 12.0, align: .Center }, under))
+    out.push(gap(4.0)); out.push(apart(d))
+    out.push(part_head(d, looks.ICON_HARD_DRIVE, "settings.storage.downloadMode", c.accent)); out.push(gap(8.0))
+    out.push(calm(d, "settings.accounts.downloadModeHint")); out.push(gap(12.0))
+    for one in fetch_bits(d, id) { out.push(one.clone()) }
+    out.push(apart(d))
+    let hidden = (d.pref("hiddenAccounts").get(id) ?? .Null).as_bool() == .Some(true)
+    out.push(row_of(Lay { gap: 12.0, align: .Center, id: "settings.accounts.accountVisible" }, [sign(if hidden { looks.ICON_EYE_OFF } else { looks.ICON_EYE }, 18.0, if hidden { c.muted } else { c.accent }), col_of(Lay {}, [big(d, t(d, if hidden { "settings.accounts.accountHidden" } else { "settings.accounts.accountVisible" })), calm(d, "settings.accounts.hiddenAccountsRemovedSidebarStop")])]))
+    out.push(gap(16.0))
+    out.push(small_segments(d, "account.visible", t(d, "settings.accounts.accountVisible"), [("true", "settings.accounts.accountVisible"), ("false", "settings.accounts.accountHidden")], if hidden { "false" } else { "true" }))
+    out.push(gap(24.0))
+    let busy = s.acc.removal == .Running
+    let warn: str = match s.acc.removal { .Busy => "settings.accounts.removeBusy", .Incomplete => "settings.accounts.removeIncomplete", .Failed => "settings.accounts.removeFailed", _ => "" }
+    let box: Vec<Bit> = [
+        row_of(Lay { gap: 8.0, align: .Center, h: 24.0 }, [sign(looks.ICON_TRASH_2, 18.0, c.danger), one_of(t(d, "settings.accounts.removeAccount"), 16.0, 24.0, looks.SEMIBOLD, c.danger)]), gap(16.0)
+        words_of("${t(d, "settings.accounts.removeAccountExplanation")} ${t(d, "settings.storage.backupFolderStays")}", 14.0, 20.0, c.muted), gap(16.0)
+        mid_button(d, "account.remove", t(d, "settings.accounts.removeAccount2"), looks.ICON_TRASH_2, 16.0, busy, looks.MEDIUM, looks.mix(c.surface, c.danger, 10), c.danger, looks.mix(c.surface, c.danger, 20))
+    ]
+    if warn != "" { box.push(gap(12.0)); box.push(words_of(t(d, warn), 14.0, 20.0, c.danger)) }
+    out.push(col_of(Lay { pad: same(20.0), radius: 12.0, bg: .Some(c.surface), edge: .Some(looks.mix(c.surface, c.danger, 30)), id: "settings.accounts.removeAccount" }, box))
+    out
+}
+/// What of this account's mail is kept here, or that it is as Storage says.
+fn fetch_bits(d: frame.Desk, id: str) -> Vec<Bit> {
+    let c = d.c
+    let usual = d.text("fetchMode", "keepRecent")
+    let own = (d.pref("fetchModes").get(id) ?? .Null).as_str() ?? ""
+    let (now, paid) = (if own != "" { own.clone() } else { usual.clone() }, premium(d))
+    let (hint, usual_name): (str, str) = (FETCH[1].2.clone(), FETCH[1].1.clone())
+    for (one, name, about) in FETCH { if one == now { hint = about.clone() }; if one == usual { usual_name = name.clone() } }
+    let of: Vec<Bit> = []
+    let first = d.words.tv("settings.storage.useDefaultMode", [("mode", .Text(t(d, usual_name)))])
+    of.push(segment(d, "account.fetch", "default", first, own == ""))
+    for (one, name, _) in FETCH { of.push(segment(d, "account.fetch", one, if one == "hoarder" && !paid { "${t(d, name)} · ${t(d, "common.premium")}" } else { t(d, name) }, one == own)) }
+    let out: Vec<Bit> = [
+        row_of(Lay { justify: .End }, [row_of(Lay { w: .Pt { n: 24.0 }, h: 24.0, radius: 12.0, align: .Center, justify: .Center, hover: .Some(c.hover), open: "info.hoarder", name: t(d, "settings.storage.hoarderOrBackup") }, [sign(looks.ICON_INFO, 15.0, c.muted)])]), gap(12.0)
+        row_of(Lay { gap: 2.0, pad: same(2.0), radius: 8.0, h: 34.0, clip: true, bg: .Some(c.bg), edge: .Some(c.line), name: t(d, "settings.storage.downloadMode") }, of), gap(12.0)
+        words_of(t(d, hint), 14.0, 20.0, c.muted), gap(12.0)
+    ]
+    if now == "hoarder" && !paid { out.push(calm(d, "settings.storage.hoarderWithoutPremium")); out.push(gap(12.0)) }
+    if own == "hoarder" && !paid { out.push(words_of(t(d, "settings.storage.hoarderOneWay"), 14.0, 20.0, c.ink)); out.push(gap(12.0)) }
+    out.push(tiny(d, "settings.storage.modeNeverRemoves"))
+    if now != "hoarder" { out.push(gap(12.0)); out.push(tiny(d, "settings.storage.modeServerFetch")) }
+    out
+}
+fn segment(d: frame.Desk, id: str, value: str, label: str, on: bool) -> Bit {
+    let c = d.c
+    row_of(Lay { w: .Hug, h: 28.0, pad: sides(0.0, if on { 8.0 } else { 9.0 }), radius: 6.0, align: .Center, bg: .Some(if on { c.fill } else { c.bg }), hover: .Some(if on { c.fill } else { c.hover }), edge: if on { .Some(looks.mix(c.fill, 0xffffff, 30)) } else { .None }, press: "=$id=$value", name: label.clone(), chosen: .Some(on) }, [hug(label, 13.0, 17.55, looks.MEDIUM, if on { 0xffffff } else { c.muted })])
+}

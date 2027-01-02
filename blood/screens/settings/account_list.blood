@@ -1,0 +1,222 @@
+/// The accounts page's frame: the list of accounts in their groups, and the head and tabs of the chosen one.
+namespace settings
+
+/// The list is never narrower, and leaves the account's page as much.
+const LIST_LEAST: f32 = 260.0
+/// How wide the list is beside an account's page, in a window page `w` wide; the line between them is 1 more.
+pub fn list_width(w: f32, asked: f32) -> f32 {
+    // A window too narrow for two such columns has the smaller list today's page list had.
+    if w < 620.0 { return 200.0 }
+    LIST_LEAST.max(asked.min(w - LIST_LEAST - 1.0))
+}
+fn State.list_wide(s: State, d: frame.Desk, w: f32) -> f32 { list_width(w, d.number("accountListWidth", 260.0).to_f32() + s.list_pull) }
+/// The line beside the list was pulled, or moved with the keys.
+fn State.pull_list(mut s: State, by: f32, done: bool, mut d: frame.Desk) {
+    s.list_pull = by
+    if !done { return }
+    let wide = s.list_wide(d, content_wide(d))
+    s.list_pull = 0.0
+    if wide >= LIST_LEAST { d.set(.Settings, "accountListWidth", jnum(wide.round().to_f64())) }
+}
+/// The line between the list and the page: it is pulled, and 9 wide for the pointer.
+fn list_edge<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, wide: f32, over: f32, send: |move Msg| -> M) {
+    let at = v.style(ui.Style { pad: ui.Insets { left: wide - 4.0, right: 0.0, top: over, bottom: 0.0 } })
+    v.row("edge", ui.Box { w: .Fill, h: .Fill, style: at }) { mut v =>
+        let none = looks.paint(d.c.bg, 0.0)
+        let grab = v.style(ui.Style { bg: none, hover_bg: none, pressed_bg: none })
+        v.row("pull", ui.Box { w: looks.pt(9.0), h: .Fill, justify: .Center, style: grab }) { mut v =>
+            let line = v.style(ui.Style { bg: looks.paint(if s.list_pull != 0.0 { d.c.accent } else { d.c.line }), hover_bg: looks.paint(d.c.accent), inherit_hover: true })
+            v.rect("rule", ui.Box { w: looks.pt(1.0), h: .Fill, style: line })
+        }
+        v.describe_label(d.words.t("settings.accounts.resizeAccountList"))
+        v.describe_range(wide, LIST_LEAST, content_wide(d) - LIST_LEAST - 1.0, true, true)
+        v.on_drag { e => match e.kind { .Move => .Some(send(.PullList { by: e.dx, done: false })), .End => .Some(send(.PullList { by: e.dx, done: true })), .Cancel => .Some(send(.PullList { by: 0.0, done: false })), _ => .None } }
+        for (key, by) in [(ui.KeyIn.Left, -20.0f32), (ui.KeyIn.Right, 20.0f32)] { v.on_key(key, ui.Mods {}, send(.PullList { by, done: true })) }
+    }
+}
+
+/// An account's letters on its color, or its picture.
+fn face_of(d: frame.Desk, id: str, side: f32, size: f32, line: f32, face: u8) -> Bit {
+    let hidden = (d.pref("hiddenAccounts").get(id) ?? .Null).as_bool() == .Some(true)
+    let rgb = color_of(d, id, email_of(d, id))
+    if (try d.pictures.get(picture_key(d, id))) is .Ok(one) { return Bit.Face { image: one.image, side } }
+    let bg = if hidden && side == 32.0 { looks.mix(d.c.bg, rgb, 40) } else { rgb }
+    row_of(Lay { w: .Pt { n: side }, h: side, radius: side / 2.0, bg: .Some(bg), align: .Center, justify: .Center, still: true }, [hug(initials(name_of(d, id)), size, line, face, 0xffffff)])
+}
+fn grip(size: f32, rgb: u32) -> Bit { row_of(Lay { w: .Pt { n: 28.0 }, h: 36.0, align: .Center, justify: .Center, still: true }, [sign(looks.ICON_GRIP_VERTICAL, size, rgb)]) }
+
+fn State.list_bits(s: State, d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let chosen = s.account_id(d)
+    let out: Vec<Bit> = [one_of(t(d, "settings.accounts.accounts"), 14.0, 20.0, looks.MEDIUM, c.muted), gap(12.0)]
+    let all = account_sections(d)
+    let named = all.filter { one => one.name != "" }.len()
+    for g in 0..all.len() {
+        let name: str = all[g].name.clone()
+        if g > 0 { out.push(gap(12.0)) }
+        if name != "" {
+            let head: Vec<Bit> = []
+            if named > 1 { head.push(grip(14.0, c.muted)) }
+            head.push(Bit.Spaced { text: d.veil(.Name, name).upper(), size: 11.0, line: 16.5, rgb: c.muted, by: 0.02 })
+            let places = s.group_places(d, g)
+            out.push(row_of(Lay { h: 40.0, pad: Around { bottom: 4.0 }, gap: 2.0, align: .Center, name: d.words.tv("settings.accounts.reorderGroup", [("name", .Text(d.veil(.Name, name)))]), step: if named > 1 { "account.groups" } else { "" }, at: g, onto: places, list: if named > 1 { "account.groups" } else { "" }, bg: if s.at_place("account.groups", g) { .Some(c.hover) } else { .None } }, head))
+        }
+        for i in 0..all[g].ids.len() {
+            let id = all[g].ids[i]
+            let on = id == chosen
+            let fact = s.acc.fact(id)
+            let words: Vec<Bit> = [hug(name_seen(d, id), 14.0, 20.0, looks.MEDIUM, c.ink)]
+            if fact.oauth { words.push(sign(looks.ICON_SHIELD, 12.0, c.accent)) }
+            if (d.pref("hiddenAccounts").get(id) ?? .Null).as_bool() == .Some(true) { words.push(sign(looks.ICON_EYE_OFF, 12.0, c.muted)) }
+            if i > 0 { out.push(gap(4.0)) }
+            out.push(row_of(Lay { h: 56.0, radius: 8.0, align: .Center, bg: if on { .Some(c.tint) } else if s.at_place("accounts:$name", i) { .Some(c.hover) } else { .None }, hover: .Some(if on { c.tint } else { c.hover }), press: "pick:$id", name: name_seen(d, id), chosen: .Some(on), drag: "accounts:$name", at: i, step: "accounts:$name" }, [
+                grip(16.0, if on { c.accent } else { c.muted })
+                row_of(Lay { gap: 10.0, pad: Around { left: 2.0, right: 10.0 }, align: .Center }, [
+                    face_of(d, id, 32.0, 14.0, 20.0, looks.BOLD)
+                    col_of(Lay { clip: true }, [row_of(Lay { gap: 6.0, align: .Center }, words), one_of(email_seen(d, id), 12.0, 16.0, looks.REGULAR, if on { c.accent } else { c.muted })])
+                ])
+            ]))
+        }
+    }
+    if d.accounts.is_empty() { out.push(row_of(Lay { pad: sides(32.0, 0.0), justify: .Center }, [hug(t(d, "common.noAccountsConfigured"), 14.0, 20.0, looks.REGULAR, c.muted)])) }
+    out.push(gap(12.0))
+    out.push(row_of(Lay { h: 42.0, gap: 8.0, radius: 8.0, edge: .Some(c.line), align: .Center, justify: .Center, hover: .Some(c.hover), press: "add-account", name: t(d, "settings.accounts.addAccount") }, [sign(looks.ICON_PLUS, 16.0, c.muted), hug(t(d, "settings.accounts.addAccount"), 14.0, 20.0, looks.REGULAR, c.muted)]))
+    out
+}
+/// Whether the thing that is pulled would land on place `i` of this list.
+fn State.at_place(s: State, list: str, i: u64) -> bool { if s.pulled is .Some(p) { p.list == list && p.to == i && p.from != i } else { false } }
+/// Where the sections lie, from the corner of section `g`.
+fn State.group_places(s: State, d: frame.Desk, g: u64) -> Vec<ui.Rect> {
+    let _ = s
+    let all = account_sections(d)
+    let out: Vec<ui.Rect> = []
+    let (y, mine): (f32, f32) = (0.0, 0.0)
+    for i in 0..all.len() {
+        let h = all[i].ids.len().to_f32() * 60.0 - 4.0 + if all[i].name != "" { 40.0 } else { 0.0 }
+        if i == g { mine = y }
+        out.push(ui.Rect { x: 0.0, y, w: 4000.0, h })
+        y += h + 12.0
+    }
+    for i in 0..out.len() { let r = out[i]; out[i] = ui.Rect { y: r.y - mine, ..r } }
+    out
+}
+
+/// Whether the server turned the login down, as the daemon tells it: true where a new password helps, false where the
+/// provider's own page has to be gone through again.
+fn State.login_wanted(s: State, id: str) -> Option<bool> {
+    if s.sys.synced_for != id || field_text(s.sys.synced, "status") != "Error" { return .None }
+    let why = std.text.ascii_lower_str(field_text(s.sys.synced, "last_error"))
+    for late in ["too many", "try again later", "throttled", "rate limit", "authenticated but not connected"] { if why.contains(late) { return .None } }
+    for bad in ["authenticationfailed", "authentication failed", "invalid credentials", "login failed", "auth failed", "password missing", "no password", "missing password"] { if why.contains(bad) { return .Some(!s.acc.fact(id).oauth) } }
+    .None
+}
+/// How the account is doing, and what tells it at a glance.
+fn State.account_status(s: State, d: frame.Desk, id: str) -> (str, str) {
+    if (d.pref("hiddenAccounts").get(id) ?? .Null).as_bool() == .Some(true) { return (looks.ICON_EYE_OFF.clone(), t(d, "settings.accounts.accountHidden")) }
+    if !d.connected { return (looks.ICON_MAIL.clone(), t(d, "settings.accounts.disconnected")) }
+    let one = if s.sys.synced_for == id { s.sys.synced.clone() } else { std.json.Value.Null }
+    if field_text(one, "status") == "Error" { return (looks.ICON_ALERT_CIRCLE.clone(), t(d, match s.login_wanted(id) { .Some(true) => "settings.accounts.passwordRequired", .Some(false) => "settings.accounts.reconnectRequired", .None => "settings.accounts.connectionFailed" })) }
+    let at = (one.get("last_sync") ?? .Null).as_f64() ?? 0.0
+    if at > 0.0 { return (looks.ICON_MAIL.clone(), d.words.tv("settings.accounts.lastChecked", [("time", .Text(time_words(d, (at * 1000.0).to_i64())))])) }
+    (looks.ICON_MAIL.clone(), t(d, "settings.accounts.inactiveStatus"))
+}
+fn again_words(d: frame.Desk) -> str { t(d, if d.signing != "" { "settings.accounts.reconnecting" } else { "settings.accounts.reconnect" }) }
+fn State.head_bits(s: State, d: frame.Desk) -> Vec<Bit> {
+    let c = d.c
+    let id = s.account_id(d)
+    let (icon, label) = s.account_status(d, id)
+    let ink = if icon == looks.ICON_ALERT_CIRCLE { c.warning } else { c.muted }
+    let line: Vec<Bit> = [sign(icon, 15.0, ink), one_of(label, 13.0, 19.5, looks.REGULAR, ink)]
+    if icon == looks.ICON_ALERT_CIRCLE {
+        line.push(push(match s.login_wanted(id) {
+            .Some(true) => btn("password.ask", t(d, if s.acc.fact(id).token { "account.jmapEnterToken" } else { "settings.accounts.enterPassword" }), .Subtle)
+            .Some(false) => btn("account.again", again_words(d), .Subtle)
+            .None => btn("account.retry", t(d, "common.retry"), .Subtle)
+        }))
+    }
+    [col_of(Lay { pad: Around { top: 24.0, left: 28.0, right: 28.0, bottom: 16.0 } }, [
+        row_of(Lay { gap: 12.0, align: .Center }, [face_of(d, id, 36.0, 14.0, 21.0, looks.SEMIBOLD), col_of(Lay {}, [words_bold(name_seen(d, id), 18.0, 25.2, c.ink), words_of(email_seen(d, id), 13.0, 19.5, c.muted)])])
+        gap(12.0)
+        row_of(Lay { gap: 8.0, align: .Center }, line)
+    ])]
+}
+fn words_bold(text: str, size: f32, line: f32, rgb: u32) -> Bit { Bit.Text { text: text.clone(), size, line, face: looks.SEMIBOLD, rgb, fit: .Fill } }
+
+fn account_tabs(d: frame.Desk, all: bool = true) -> Vec<Opt> {
+    let of = opts(d, [("profile", "settings.accounts.sectionProfile"), ("aliases", "settings.accounts.sectionAliases"), ("connection", "settings.accounts.sectionConnection"), ("advanced", "settings.accounts.sectionAdvanced")])
+    if !all { let _ = of.remove(1) ?? return of }
+    of
+}
+
+/// How high an account's head is: its face and names, and how it is doing.
+const HEAD: f32 = 116.2
+
+fn accounts_view<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, send: |move Msg| -> M) {
+    let c = d.c
+    let advanced = s.advanced(d)
+    let groups = s.account_tab == "groups" && advanced
+    let over = if advanced { STRIP } else { 0.0 }
+    let w = w - d.bar()
+    let k = Look { ground: c.bg, ..s.look(d, false) }
+    if groups {
+        v.stack("paged", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            in_scroll(mut v, s, d, w, 1100.0, over) { mut v, inner => draw_bits(mut v, k, s.group_bits(d, inner), inner, send) }
+            account_kinds(mut v, s, d, w, send)
+        }
+        return
+    }
+    let wide = s.list_wide(d, w)
+    let none = s.account_id(d) == ""
+    let room = w - wide - 1.0
+    v.stack("paged", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("above", ui.Box { w: looks.pt(w), h: .Fill }) { mut v =>
+            account_kinds(mut v, s, d, w, send)
+            v.row("accounts", ui.Box { w: looks.pt(w), h: .Fill }) { mut v =>
+                v.scroll("list", ui.Box { w: looks.pt(wide), h: .Fill }) { mut v =>
+                    let pad = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+                    v.col("rows", ui.Box { w: looks.pt(wide), style: pad }) { mut v => draw_bits(mut v, k, s.list_bits(d), wide - 32.0, send) }
+                }
+                v.rect("beside", ui.Box { w: looks.pt(1.0), h: .Fill })
+                if none {
+                    v.row("none", ui.Box { w: looks.pt(room), h: .Fill, align: .Center, justify: .Center }) { mut v => controls.text_line(mut v, "hint", d.words.t("settings.accounts.selectAccountConfigure"), c.muted, 16.0, 24.0, looks.REGULAR) }
+                } else {
+                    v.col("detail", ui.Box { w: looks.pt(room), h: .Fill }) { mut v =>
+                        account_head(mut v, s, d, k, room, send)
+                        v.scroll("content", ui.Box { w: looks.pt(room), h: .Fill }) { mut v =>
+                            let pad = v.style(ui.Style { pad: ui.Insets.all(28.0) })
+                            v.col("form", ui.Box { w: looks.pt(room), gap: 24.0, style: pad }) { mut v => page_body(mut v, k, s.account_page(d), room - 56.0, send) }
+                        }
+                        v.describe_label(s.title(d))
+                    }
+                }
+            }
+        }
+        list_edge(mut v, s, d, wide, over, send)
+    }
+    if advanced { return }
+    // What only Advanced shows stands in a bar of its own, under both columns.
+    let (count, _names) = advanced_rest(s.page, d.words)
+    if count == 0 { return }
+    let line = v.style(ui.Style { bg: looks.paint(c.line) })
+    v.rect("foot.rule", ui.Box { w: looks.pt(w), h: looks.pt(1.0), style: line })
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 28.0, right: 28.0, top: 10.0, bottom: if d.mac { 15.0 } else { 14.0 } } })
+    v.col("foot", ui.Box { w: looks.pt(w), style: pad }) { mut v => more(mut v, s, d, w - 56.0, send) }
+}
+
+/// The accounts, or their groups.
+fn account_kinds<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, w: f32, send: |move Msg| -> M) {
+    if !s.advanced(d) { return }
+    let top = opts(d, [("accounts", "settings.tab.accounts"), ("groups", "settings.groups.tabGroups")])
+    strip(mut v, d.c, "kind", d.words.t("settings.tab.accounts"), move top, if s.account_tab == "groups" { "groups" } else { "accounts" }, w) { id => send(.Section { id: if id == "groups" { "groups" } else { "profile" } }) }
+}
+
+fn account_head<M: std.Clone + std.Storable>(mut v: ui.View<M>, s: State, d: frame.Desk, k: Look, w: f32, send: |move Msg| -> M) {
+    v.col("head", ui.Box { w: looks.pt(w) }) { mut v =>
+        let ground = v.style(ui.Style { bg: looks.paint(d.c.bg) })
+        v.col("who", ui.Box { w: looks.pt(w), h: looks.pt(if d.mac { 115.0 } else { HEAD }), style: ground }) { mut v => draw_bits(mut v, k, s.head_bits(d), w, send) }
+        let now: str = s.shown_tab(d)
+        strip(mut v, d.c, "sections", d.words.t("settings.accounts.preferences"), account_tabs(d, s.advanced(d)), now, w) { id => send(.Section { id: id.clone() }) }
+    }
+}
+/// The section that shows: Regular has no aliases.
+fn State.shown_tab(s: State, d: frame.Desk) -> str { if (s.account_tab == "aliases" || s.account_tab == "groups") && !s.advanced(d) { "profile" } else { s.account_tab.clone() } }

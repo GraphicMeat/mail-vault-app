@@ -1,0 +1,474 @@
+/// The explorer's bar and its groups (today's `ExplorerView.jsx` and `GroupCell.jsx`); what it opens is the list's `desk.branch`.
+namespace find
+
+const GROUP_ROW: f64 = 64.0
+
+pub struct Explorer {
+    /// Where the person is, by the groups' ids, and the place that path belongs to.
+    pub path: Vec<str> = []
+    pub scope: str = ""
+    pub query: str = ""
+    pub tree: Tree = Tree {}
+    pub node: u64 = 0
+    /// The rows on show in this group, as places in `desk.rows`.
+    pub seen: Vec<u64> = []
+    pub scroll: f64 = 0.0
+    /// How high the groups' room is.
+    pub room: f64 = 600.0
+    /// Browse by and date detail are shown.
+    pub options: bool = false
+    /// The group the arrow keys are on, and its node.
+    pub at: Option<u64> = .None
+    pub place: ui.Id = ui.NO_KEY
+    /// What the field that the view groups by holds, by `key_text`.
+    pub values: std.Map<str, str> = std.Map.new()
+    pub asked: Vec<frame.Key> = []
+    pub options_of: std.json.Value = .Null
+    /// What the daemon says of the mail's sender and links, by `key_text`; and of which mail it was asked.
+    pub warned: std.Map<str, Warned> = std.Map.new()
+    pub warn_asked: std.Set<str> = std.Set.new()
+    /// "Load more" was pressed and nothing came yet.
+    pub loading: bool = false
+}
+
+/// How the place on screen is shown: in the explorer or not, and by what (`effectiveViewConfig`).
+pub fn State.shown_as(s: State, d: frame.Desk) -> (bool, str) {
+    // A search is read in the list; the explorer comes back when it ends.
+    if s.open { return (false, "date") }
+    let by = d.text("explorerGrouping", "date")
+    let explorer = d.text("emailListView", "list") == "explorer"
+    if d.place is .View { id, .. } {
+        let (def, saved) = s.view_shape(id, d)
+        let group = str_of(at_key(def, "group"))
+        if group != "" { by = group.clone(); explorer = group != "recipient" && group != "recipient:recent" }
+        if at_key(saved, "listView").as_str() is .Some(how) { explorer = how == "explorer" }
+        if at_key(saved, "grouping").as_str() is .Some(g) { by = g.clone() }
+    }
+    (explorer, by)
+}
+/// A saved view's definition, and what the person changed in its look since it was saved so.
+fn State.view_shape(s: State, id: str, d: frame.Desk) -> (std.json.Value, std.json.Value) {
+    for i in 0..s.page.list.len() {
+        if id_of(s.page.list[i]) != id { continue }
+        let def = at_key(s.page.list[i], "def")
+        let saved = at_key(d.pref("viewOverrides"), id)
+        return (def.clone(), if str_of(at_key(saved, "stamp")) == stamp_of(def) { saved } else { .Null })
+    }
+    (.Null, .Null)
+}
+fn stamp_of(def: std.json.Value) -> str { "[${quoted_or_null(str_of(at_key(def, "group")))},${at_key(def, "showTimeline").as_bool() ?? false}]" }
+/// Keeps what the explorer groups by: a view's own for the view, any other for all places.
+fn State.set_grouping(mut s: State, by: str, mut d: frame.Desk) {
+    s.explorer.at = .None
+    if d.place is .View { id, .. } {
+        let (def, saved) = s.view_shape(id, d)
+        let next = put(put(saved, "stamp", jv(std.json.encode(stamp_of(def)))), "grouping", jv(std.json.encode(by)))
+        d.set(.Find, "viewOverrides", put(d.pref("viewOverrides"), id, next))
+    } else { d.set(.Find, "explorerGrouping", jv(std.json.encode(by))) }
+    s.regroup(mut d)
+}
+/// The same object with one entry set.
+fn put(of: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let out: Vec<str> = []
+    if of is .Object { keys, values } { for i in 0..keys.len() { if keys.get(i) != key { out.push("${std.json.encode(keys.get(i))}:${values.get(i).encode()}") } } }
+    out.push("${std.json.encode(key)}:${value.encode()}")
+    jv("{${join(out, ",")}}")
+}
+
+fn matches(row: frame.Row, leaf: Leaf, needle: str) -> bool {
+    needle == "" || std.text.contains(low(leaf.subject), needle) || std.text.contains(low(leaf.name), needle) || std.text.contains(leaf.address, needle) || std.text.contains(low(row.mail.preview.clone() ?? ""), needle)
+}
+/// Where the explorer stands now, as the key of its remembered path.
+fn scope_of(d: frame.Desk, by: str) -> str {
+    let (account, mailbox, view) = match d.place { .Folder { account, mailbox } => (account.clone(), mailbox.clone(), ""), .View { id, .. } => ("", "", id.clone()), .Group { id } => (id.clone(), "INBOX", ""), .Unified { group, folder } => (group.clone(), role_of(folder), ""), _ => ("", "INBOX", "") }
+    "[${std.json.encode(account)},${std.json.encode(mailbox)},${std.json.encode(view)},${std.json.encode(by)},${std.json.encode(d.text("explorerDateDepth", "month"))}]"
+}
+/// Rebuilds the tree from the rows and tells the list which of them to show.
+pub fn State.regroup(mut s: State, mut d: frame.Desk) {
+    let (on, by) = s.shown_as(d)
+    if !on {
+        if d.branch is .Some(_) { d.branch = .None; d.say(.Rows) }
+        return
+    }
+    let scope = scope_of(d, by)
+    if scope != s.explorer.scope {
+        s.explorer.scope = scope.clone()
+        s.explorer.path = strings_of(at_key(d.pref("explorerPaths"), scope))
+        s.explorer.query = ""
+        s.explorer.scroll = 0.0
+        s.explorer.at = .None
+    }
+    s.explorer.loading = false
+    let leaves: Vec<Leaf> = [leaf_of(r) for r in d.rows]
+    s.ask_warnings(mut d)
+    for i in 0..leaves.len() { leaves[i].warned = s.explorer.warned.get(key_text(d.rows[i].key)) ?? Warned {} }
+    let field = ""
+    if by_receiver(by) {
+        field = d.words.t("views.filter.recipient")
+        let to = s.receivers_of(d)
+        for i in 0..leaves.len() { leaves[i].value = receiver_of(d.rows[i].mail.to, to) }
+    }
+    if std.text.starts_with(by, "field:") {
+        for i in 0..s.fields.len() { if s.fields[i].id == by[6..] { field = s.fields[i].name.clone() } }
+        for i in 0..leaves.len() { leaves[i].value = s.explorer.values.get_cloned_str(key_text(d.rows[i].key)) ?? "" }
+        s.ask_values(mut d)
+    }
+    s.explorer.tree = build(leaves, Grouping { by, field, depth: d.text("explorerDateDepth", "month") }, d.now.offset, d.words)
+    let (node, held) = resolve_path(s.explorer.tree, s.explorer.path)
+    s.explorer.node = node
+    s.explorer.path = held
+    let needle = low(std.text.trim(s.explorer.query))
+    s.explorer.seen = [i for i in s.explorer.tree.nodes[node].mails if matches(d.rows[i], leaves[i], needle)]
+    let keys: Vec<frame.Key> = []
+    // Above the last level the group rows are all there is to see; what is looked for is listed from here down.
+    if !s.in_groups() { for i in s.explorer.seen { keys.push(d.rows[i].key.clone()) } }
+    d.branch = .Some(move keys)
+    d.say(.Rows)
+}
+/// What the open view says of whom its mail was sent to.
+fn State.receivers_of(s: State, d: frame.Desk) -> str { if d.place is .View { id, .. } { let (def, _) = s.view_shape(id, d); str_of(at_key(def, "to")) } else { "" } }
+/// Asks once for each mail whether its sender or its links look wrong, for the marks of its group.
+const WARN_AT_ONCE: u64 = 2000
+fn State.ask_warnings(mut s: State, mut d: frame.Desk) {
+    let items: Vec<str> = []
+    for i in 0..d.rows.len() {
+        let name = key_text(d.rows[i].key)
+        if s.explorer.warn_asked.contains(name) { continue }
+        items.push(warn_item(name, d.rows[i]))
+        let _ = s.explorer.warn_asked.insert(move name)
+    }
+    let links = d.flag("linkSafetyEnabled", true)
+    let at: u64 = 0
+    while at < items.len() {
+        let end = std.num.min(at + WARN_AT_ONCE, items.len())
+        let some = join([x.clone() for x in items[at..end]], ",")
+        d.call(.Find, "group-marks", client.Method.BODY_VERDICTS, "{\"rows\":[$some],\"linkSafetyEnabled\":$links}")
+        at = end
+    }
+}
+fn warn_item(name: str, row: frame.Row) -> str {
+    let from = if row.mail.from is .Some(p) { std.json.encode(p) } else { "null" }
+    let back = if row.mail.reply_to is .Some(p) { std.json.encode(p) } else { "null" }
+    "{\"id\":${std.json.encode(name)},\"key\":${std.json.encode("${row.key.account}-${row.key.mailbox}-${row.key.uid}")},\"from\":$from,\"replyTo\":$back}"
+}
+fn level(v: std.json.Value) -> u8 { match str_of(v) { "red" => 2, "yellow" => 1, _ => 0 } }
+fn State.take_warnings(mut s: State, reply: std.json.Value, mut d: frame.Desk) {
+    let any = false
+    if at_key(reply, "rows") is .Object { keys, values } { for i in 0..keys.len() {
+        let one = Warned { sender: level(at_key(values.get(i), "_senderAlert")), links: level(at_key(values.get(i), "_linkAlert")) }
+        if one.sender > 0 || one.links > 0 { s.explorer.warned.insert(keys.get(i).clone(), one); any = true }
+    } }
+    if any { s.regroup(mut d) }
+}
+/// Groups are on show, not mail.
+pub fn State.in_groups(s: State) -> bool { !s.explorer.tree.nodes.is_empty() && std.text.trim(s.explorer.query) == "" && !s.explorer.tree.nodes[s.explorer.node].children.is_empty() }
+fn State.ask_values(mut s: State, mut d: frame.Desk) {
+    if !s.explorer.asked.is_empty() { return }
+    let items: Vec<str> = []
+    for i in 0..d.rows.len() {
+        let k = d.rows[i].key.clone()
+        if s.explorer.values.contains_str(key_text(k)) { continue }
+        let also = if d.rows[i].mail.id is .Some(mid) { ",\"messageId\":${std.json.encode(mid)}" } else { "" }
+        items.push("{\"accountId\":${std.json.encode(k.account)},\"mailbox\":${std.json.encode(k.mailbox)},\"uid\":${k.uid}$also}")
+        s.explorer.asked.push(k)
+    }
+    if items.is_empty() { return }
+    s.ask_fields(mut d)
+    d.call(.Find, "group-values", client.Method.FIELDS_VALUES, "{\"items\":[${join(items, ",")}]}")
+}
+fn State.take_values(mut s: State, reply: std.json.Value, mut d: frame.Desk) {
+    let asked = std.mem.replace(mut s.explorer.asked, [])
+    let (_, by) = s.shown_as(d)
+    if !std.text.starts_with(by, "field:") { return }
+    for i in 0..asked.len() { s.explorer.values.insert(key_text(asked[i]), s.value_words(at_key(at_key(reply, "values").at(i) ?? .Null, by[6..]), by[6..].clone(), d)) }
+    s.regroup(mut d)
+}
+/// A field's value in words: an option by its name, a tick as "Yes".
+fn State.value_words(s: State, v: std.json.Value, field: str, d: frame.Desk) -> str {
+    if v.is_array() { let all: Vec<str> = []; for i in 0..v.len() { all.push(s.value_words(v.at(i) ?? .Null, field, d)) }; return join(all, ", ") }
+    if v.as_bool() is .Some(b) { return if b { d.words.t("views.tristate.yes") } else { "" } }
+    if v.as_str() is .Some(text) {
+        for i in 0..s.explorer.options_of.len() {
+            let one = s.explorer.options_of.at(i) ?? .Null
+            if str_of(at_key(one, "id")) != field { continue }
+            let options = at_key(one, "options")
+            for j in 0..options.len() { let o = options.at(j) ?? .Null; if str_of(at_key(o, "id")) == text { return str_of(at_key(o, "label")) } }
+        }
+        return text.clone()
+    }
+    if v.is_null() { "" } else { v.encode() }
+}
+
+fn State.go_path(mut s: State, move path: Vec<str>, mut d: frame.Desk) {
+    s.explorer.path = move path
+    s.explorer.query = ""
+    s.explorer.scroll = 0.0
+    s.explorer.at = .None
+    s.regroup(mut d)
+    let held = s.explorer.path.clone()
+    d.set(.Find, "explorerPaths", put(d.pref("explorerPaths"), s.explorer.scope, jv(json_list(held))))
+}
+pub fn State.explorer_open(mut s: State, id: str, mut d: frame.Desk) { let next = s.explorer.path.clone(); next.push(id.clone()); s.go_path(move next, mut d) }
+pub fn State.explorer_back(mut s: State, mut d: frame.Desk) { if !s.explorer.path.is_empty() { s.explorer_to(s.explorer.path.len() - 1, mut d) } }
+/// A breadcrumb: 0 is everything.
+pub fn State.explorer_to(mut s: State, depth: u64, mut d: frame.Desk) { let next: Vec<str> = []; for i in 0..std.num.min(depth, s.explorer.path.len()) { next.push(s.explorer.path[i].clone()) }; s.go_path(move next, mut d) }
+/// The arrows go from group to group, and the list keeps the one they are on in sight.
+fn State.group_step(mut s: State, by: i64, mut d: frame.Desk) {
+    let n = s.explorer.tree.nodes[s.explorer.node].children.len()
+    if !s.in_groups() || n == 0 { return }
+    let at = if s.explorer.at is .Some(i) { std.num.max(std.num.min(i.to_i64() + by, n.to_i64() - 1), 0).to_u64() } else { 0 }
+    s.explorer.at = .Some(at)
+    let top = at.to_f64() * GROUP_ROW
+    if top < s.explorer.scroll { s.explorer.scroll = top }
+    if top + GROUP_ROW > s.explorer.scroll + s.explorer.room { s.explorer.scroll = top + GROUP_ROW - s.explorer.room }
+    d.after(.Find, "focus-group", 20)
+}
+/// How much of these rows is ticked in the list.
+fn ticked_of(d: frame.Desk, of: Vec<u64>) -> controls.Tick {
+    if d.picked.is_empty() || of.is_empty() { return .Off }
+    let held: std.Set<str> = std.Set.new()
+    for k in d.picked { let _ = held.insert(key_text(k)) }
+    let n: u64 = 0
+    for i in of { if i < d.rows.len() && held.contains(key_text(d.rows[i].key)) { n += 1 } }
+    if n == of.len() { .On } else if n > 0 { .Mixed } else { .Off }
+}
+/// Ticks these rows, or unticks them when all are ticked; the others stay as they are.
+fn tick_rows(mut d: frame.Desk, of: Vec<u64>) {
+    let off = ticked_of(d, of) == .On
+    let mine: std.Set<str> = std.Set.new()
+    for i in of { if i < d.rows.len() { let _ = mine.insert(key_text(d.rows[i].key)) } }
+    let next: Vec<frame.Key> = []
+    for k in d.picked { if !mine.contains(key_text(k)) { next.push(k.clone()) } }
+    if !off { for i in of { if i < d.rows.len() { next.push(d.rows[i].key.clone()) } } }
+    d.say(.Pick { mails: move next })
+}
+
+/// What the root of the path is called: the place the rows come from.
+fn place_name(s: State, d: frame.Desk) -> str {
+    match d.place {
+        .AllInboxes => d.words.t("sidebar.allInboxes")
+        .Group { id } => d.veil(.Name, id)
+        .Unified { group, folder } => if group == "" { folder_name(d, folder) } else { d.veil(.Name, group) }
+        .Folder { mailbox, .. } => folder_name(d, mailbox)
+        .View { id, .. } => { for i in 0..s.page.list.len() { if id_of(s.page.list[i]) == id { return label_of_view(d.words, s.page.list[i]) } }; d.words.t("explorer.allMessages") }
+        .Search => d.words.t("search.search")
+        _ => d.words.t("explorer.allMessages")
+    }
+}
+/// A group's name and the line under it, covered in private mode where they name someone.
+fn named(d: frame.Desk, node: Node) -> (str, str) {
+    if std.text.starts_with(node.id, "sender:") { return (d.veil(.Name, node.label), d.veil(.Email, node.detail)) }
+    if std.text.starts_with(node.id, "conversation:") || std.text.starts_with(node.id, "field:") { return (d.veil(.Text, node.label), node.detail.clone()) }
+    (node.label.clone(), node.detail.clone())
+}
+fn crumbs(s: State, d: frame.Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    let e = s.explorer
+    if e.tree.nodes.is_empty() { return out }
+    out.push(place_name(s, d))
+    let at: u64 = 0
+    for id in e.path {
+        for child in e.tree.nodes[at].children { if e.tree.nodes[child].id == id { at = child } }
+        let (name, _) = named(d, e.tree.nodes[at])
+        out.push(move name)
+    }
+    out
+}
+
+/// As high as the list's column has room: the list under it has no rows then, and would take half. Its head is 65 high, its foot 42, its bar while mails are ticked 43.
+fn State.explorer_high(s: State, d: frame.Desk) -> f32 {
+    std.num.max(d.size.h - 65.0 - (if d.tabs_shown() { frame.TABS_H } else { 0.0 }) - 42.0 - (if d.picked.is_empty() { 0.0 } else { 43.0 }) - (if s.open { s.places.high } else { 0.0 }), 200.0)
+}
+pub fn draw_explorer(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let e = s.explorer
+    let c = d.c
+    let w = d.words
+    let groups = s.in_groups()
+    let soft = quiet_of(c)
+    let ground = v.style(ui.Style { bg: looks.paint(c.bg) })
+    v.col("explorer", ui.Box { h: if groups || e.seen.is_empty() { looks.pt(s.explorer_high(d)) } else { ui.Sizing.Hug }, style: ground }) { mut v =>
+        v.row("path", ui.Box { h: looks.pt(44.0), gap: 2.0, align: .Center, pad: side(10.0, 10.0) }) { mut v =>
+            if !e.path.is_empty() { icon_tap(mut v, "back", w.t("explorer.back"), looks.ICON_ARROW_LEFT, 16.0, soft, 30.0, 30.0, .Some(c.hover), 8.0, .Back) }
+            let trail = crumbs(s, d)
+            let room = column_of(d) - 20.0 - 32.0 - (if e.path.is_empty() { 0.0 } else { 32.0 }) - (trail.len().to_f32() - 1.0) * 16.0
+            for i in 0..trail.len() {
+                if i > 0 { looks.icon(mut v, "sep$i", looks.ICON_CHEVRON_RIGHT, 12.0, soft) }
+                let need = wide(mut v, trail[i], 12.0, looks.REGULAR) + 12.5
+                tap(mut v, "crumb$i", trail[i], Look { over: .Some(c.hover), corner: 4.0, w: looks.pt(std.num.min(need, room / trail.len().to_f32())), h: looks.pt(28.0), pad: side(6.0, 6.0) }, .Crumb(i)) { mut v => line(mut v, "t", trail[i], if i + 1 == trail.len() { c.ink } else { soft }, 12.0, 18.0, looks.REGULAR, .Fill) }
+            }
+            v.spacer("room", .Fill, .Fill)
+            icon_tap(mut v, "more", w.t("sidebar.more"), looks.ICON_MORE_HORIZONTAL, 16.0, soft, 32.0, 30.0, .Some(c.hover), 8.0, .Options)
+            v.describe(if e.options { ui.EXPANDED } else { 0 }, "")
+        }
+        v.describe_label(w.t("explorer.path"))
+        hairline(mut v, "line1", c.line)
+        if e.options { draw_options(s, mut v, d); hairline(mut v, "line2", c.line) }
+        v.row("find", ui.Box { h: looks.pt(44.0), gap: 6.0, align: .Center, pad: side(16.0, 16.0) }) { mut v =>
+            looks.icon(mut v, "glass", looks.ICON_SEARCH, 14.0, soft)
+            bare(mut v, "group-find", w.t("explorer.searchGroup"), w.t("explorer.searchGroup"), e.query, Entry { bg: c.bg, ink: c.ink, hint: soft, ring: c.accent, size: 12.0 }, ui.Style {}, .Fill, 28.0, |move t| .GroupFind(t))
+            if e.query != "" { icon_tap(mut v, "clear", w.t("explorer.clearSearch"), looks.ICON_X, 14.0, soft, 28.0, 28.0, .Some(c.hover), 6.0, .GroupFind("")) }
+            link_tap(mut v, d, "whole", w.t("explorer.searchMailbox"), .Whole)
+        }
+        hairline(mut v, "line3", c.line)
+        if e.tree.nodes.is_empty() { return }
+        let here = e.tree.nodes[e.node]
+        v.row("summary", ui.Box { h: looks.pt(34.0), gap: 8.0, align: .Center, pad: side(16.0, 16.0) }) { mut v =>
+            controls.checkbox(mut v, c, "all", w.t("explorer.selectVisible"), false, ticked_of(d, e.seen), .TickAll, controls.State { disabled: e.seen.is_empty() })
+            v.row("says", ui.Box { w: .Fill }) { mut v =>
+                let parts = s.explorer_parts(d)
+                for i in 0..parts.len() { if i > 0 { line(mut v, "dot$i", " · ", soft, 12.0, 18.0) }; line(mut v, "t$i", parts[i], soft, 12.0, 18.0) }
+            }
+            v.describe_live_polite()
+            if std.text.starts_with(here.id, "conversation:") { link_tap(mut v, d, "talk", w.t("explorer.openThread"), .OpenTalk) }
+        }
+        hairline(mut v, "line4", c.line)
+        if e.seen.is_empty() {
+            v.col("none", ui.Box { h: .Fill, pad: side(16.0, 16.0, 28.0) }) { mut v => v.row("t", ui.Box { justify: .Center }) { mut v => line(mut v, "t", w.t(if std.text.trim(e.query) == "" { "explorer.empty" } else { "explorer.noMatches" }), soft, 14.0, 21.0) } }
+        } else if groups { draw_groups(s, mut v, d, here) }
+        draw_vault(s, mut v, d)
+        if !groups && !e.seen.is_empty() { hairline(mut v, "line5", c.line) }
+    }
+    v.key(.Left, ui.Mods { opt: true }, .Back)
+    v.describe_label(w.t("explorer.name"))
+}
+/// What is in the vault, and that the place has more mail than is loaded: each on a line of its own where they don't fit beside each other.
+fn draw_vault(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let (c, w) = (d.c, d.words.clone())
+    let soft = quiet_of(c)
+    let room = column_of(d) - 32.0
+    let stored = s.vault_line(d)
+    let (partial, more) = (w.t("explorer.partial"), w.t(if s.explorer.loading { "explorer.loading" } else { "explorer.loadMore" }))
+    let widths: Vec<f32> = [wide(mut v, stored, 12.0, looks.REGULAR)]
+    if d.more { widths.push(std.num.min(wide(mut v, partial, 12.0, looks.REGULAR), room)); widths.push(wide(mut v, more, 12.0, looks.MEDIUM) + 16.0) }
+    let edge = v.style(ui.Style { bg: looks.paint(c.surface) })
+    v.col("vault", ui.Box { style: edge }) { mut v =>
+        hairline(mut v, "line", c.line)
+        v.col("says", ui.Box { gap: 6.0, pad: side(16.0, 16.0, 8.0, 8.0) }) { mut v => for (from, to) in lines_in(widths, 12.0, room) { v.row("l$from", ui.Box { gap: 12.0, align: .Center }) { mut v => for i in from..to {
+            match i {
+                0 => line(mut v, "t", stored, soft, 12.0, 18.0)
+                1 => v.col("partial", ui.Box { w: looks.pt(widths[1] + 0.3) }) { mut v => controls.text_block(mut v, "t", partial, soft, 12.0, 18.0, looks.REGULAR) }
+                _ => tap_if(mut v, "load-more", more, Look { over: if s.explorer.loading { .None } else { .Some(c.hover) }, corner: 6.0, h: looks.pt(30.0), pad: side(8.0, 8.0) }, !s.explorer.loading, .LoadMore) { mut v => line(mut v, "t", more, faded(!s.explorer.loading, soft, c.surface, 40), 12.0, 18.0, looks.MEDIUM) }
+            }
+        } } } }
+    }
+}
+fn link_tap(mut v: ui.View<Msg>, d: frame.Desk, key: str, label: str, move msg: Msg) { tap(mut v, key, label, Look { h: looks.pt(26.0) }, move msg) { mut v => line(mut v, "t", label, d.c.accent, 12.0, 18.0) } }
+/// "15 groups · 218 emails · 55 unread"
+pub fn State.explorer_line(s: State, d: frame.Desk) -> str { join(s.explorer_parts(d), " · ") }
+fn State.explorer_parts(s: State, d: frame.Desk) -> Vec<str> {
+    let w = d.words
+    let parts: Vec<str> = []
+    let searching = std.text.trim(s.explorer.query) != ""
+    if s.in_groups() { parts.push(w.tv("explorer.groupCount", [("count", .Count(s.explorer.tree.nodes[s.explorer.node].children.len().to_i64()))])) }
+    parts.push(w.tv(if searching { "explorer.matches" } else { "common.emailCount" }, [("count", .Count(s.explorer.seen.len().to_i64()))]))
+    let unread: u64 = 0
+    for i in s.explorer.seen { if i < d.rows.len() && d.rows[i].unread() { unread += 1 } }
+    if unread > 0 { parts.push(w.tv("explorer.unreadCount", [("count", .Count(unread.to_i64()))])) }
+    parts
+}
+fn State.vault_line(s: State, d: frame.Desk) -> str {
+    let stored: u64 = 0
+    for i in s.explorer.seen { if i < d.rows.len() && (d.rows[i].mail.stored ?? false) { stored += 1 } }
+    let text = d.words.tv("explorer.vaultCount", [("count", .Count(stored.to_i64()))])
+    if d.picked.is_empty() { text } else { "$text · ${d.words.tv("explorer.selected", [("count", .Count(d.picked.len().to_i64()))])}" }
+}
+fn draw_groups(s: State, mut v: ui.View<Msg>, d: frame.Desk, here: Node) {
+    let e = s.explorer
+    let groups = here.children.len()
+    let scroll = std.num.min(e.scroll, std.num.max(groups.to_f64() * GROUP_ROW - e.room, 0.0))
+    let anchor = std.num.min((scroll / GROUP_ROW).to_u64(), if groups == 0 { 0 } else { groups - 1 })
+    let end = std.num.min(anchor + (e.room / GROUP_ROW).to_u64() + 2, groups)
+    let at = ui.ListAt { first: anchor, end, anchor, top: (anchor.to_f64() * GROUP_ROW - scroll).to_f32(), sticky: .None, count: groups }
+    v.on_input_masked(ui.InputMask.of(.Wheel)) { move ev => match ev.kind { .Wheel { dy, .. } => .Send(.Wheel(dy)), _ => .Pass } }
+    v.list("find-groups", ui.Box { h: .Fill }, at) { mut v => for i in at.first..at.end { v.col_ix(i, ui.Box { h: looks.pt(GROUP_ROW.to_f32()) }) { mut v => draw_group(mut v, d, e.tree.nodes[here.children[i]], e.at == .Some(i)) } } }
+}
+fn draw_group(mut v: ui.View<Msg>, d: frame.Desk, node: Node, on: bool) {
+    let c = d.c
+    let soft = quiet_of(c)
+    let (name, detail) = named(d, node)
+    let ticked = ticked_of(d, node.mails)
+    let ground = if ticked == .On { c.tint } else { c.list }
+    let face = v.style(ui.Style { bg: looks.paint(ground), hover_bg: looks.paint(if ticked == .On { c.tint } else { c.hover }), pad: side(16.0, 16.0) })
+    v.row("card", ui.Box { h: looks.pt(63.0), gap: 8.8, align: .Center, style: face }) { mut v =>
+        controls.checkbox(mut v, c, "tick", d.words.tv("explorer.selectGroup", [("name", .Text(name.clone()))]), false, ticked, .TickGroup(node.id.clone()))
+        v.col(if on { "find-group" } else { "open" }, ui.Box { h: .Fill, gap: 2.0, justify: .Center }) { mut v =>
+            v.row("title", ui.Box { h: looks.pt(20.0), align: .Center }) { mut v =>
+                if node.unread > 0 { let dot = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.server) }); v.rect("dot", ui.Box { w: looks.pt(9.0), h: looks.pt(9.0), style: dot }); v.describe_image(d.words.t("workspace.unread")) } else { v.spacer("dot", looks.pt(9.0), .Hug) }
+                v.spacer("g1", looks.pt(8.0), .Hug)
+                looks.icon(mut v, "folder", if std.text.starts_with(node.id, "conversation:") { looks.ICON_MESSAGES_SQUARE } else { looks.ICON_FOLDER }, 15.0, soft)
+                v.spacer("g2", looks.pt(7.0), .Hug)
+                let date = if node.last == 0 { "" } else { d.words.email_date(words.When { at: node.last / 1000000000, offset: d.now.offset }, d.now, date_prefs(d)) }
+                let count = "${node.mails.len()}"
+                let many = node.mails.len() > 1
+                let pill_w = wide(mut v, count, 11.0, looks.SEMIBOLD) + 12.0
+                let marks = (if node.warned.sender > 0 { 21.0f32 } else { 0.0 }) + (if node.warned.links > 0 { 21.0 } else { 0.0 })
+                let left = column_of(d) - 32.0 - 24.8 - 39.0 - 22.0 - marks - (if many { pill_w + 7.0 } else { 0.0 }) - (if date == "" { 0.0 } else { wide(mut v, date, 12.0, looks.REGULAR) + 7.0 })
+                line(mut v, "name", name, c.ink, 15.5, whole(d, 23.25), looks.TITLE, looks.pt(std.num.min(wide(mut v, name, 15.5, looks.TITLE) + 0.3, left)))
+                if node.warned.sender > 0 { v.spacer("g5", looks.pt(7.0), .Hug); mark(mut v, c, "spoof", looks.ICON_SHIELD_ALERT, node.warned.sender, d.words.t("alert.sender.suspiciousSenderName")) }
+                if node.warned.links > 0 { v.spacer("g6", looks.pt(7.0), .Hug); mark(mut v, c, "links", looks.ICON_ALERT_TRIANGLE, node.warned.links, d.words.t(if node.warned.links > 1 { "alert.link.dangerousLinksDetected" } else { "alert.link.suspiciousLinksDetected" })) }
+                if many {
+                    v.spacer("g3", looks.pt(7.0), .Hug)
+                    let pill = v.style(ui.Style { bg: looks.paint(c.line), radius: 8.25 })
+                    v.row("count", ui.Box { w: looks.pt(pill_w), h: looks.pt(whole(d, 16.5)), align: .Center, justify: .Center, style: pill }) { mut v => line(mut v, "t", count, soft, 11.0, whole(d, 16.5), looks.SEMIBOLD) }
+                }
+                v.spacer("room", .Fill, .Hug)
+                if date != "" { line(mut v, "date", date, soft, 12.0, 18.0) }
+                v.spacer("g4", looks.pt(7.0), .Hug)
+                looks.icon(mut v, "go", looks.ICON_CHEVRON_RIGHT, 15.0, soft)
+            }
+            v.row("second", ui.Box { h: looks.pt(20.0), gap: 7.0, align: .Center, pad: side(17.0) }) { mut v =>
+                line(mut v, "under", if detail == "" { d.words.tv("common.emailCount", [("count", .Count(node.mails.len().to_i64()))]) } else { detail }, c.ink, 14.0, 21.0, looks.MEDIUM, .Fill)
+                if node.unread > 0 {
+                    let pill = v.style(ui.Style { bg: looks.paint(c.tint), radius: 9.0 })
+                    v.row("unread", ui.Box { w: looks.pt(wide(mut v, "${node.unread}", 12.0, looks.REGULAR) + 12.0), h: looks.pt(18.0), align: .Center, justify: .Center, style: pill }) { mut v => line(mut v, "t", "${node.unread}", c.accent, 12.0, 18.0) }
+                }
+            }
+        }
+        v.on_click(.OpenGroup(node.id.clone()))
+        v.describe_label(d.words.tv("explorer.openGroup", [("name", .Text(name.clone()))]))
+        v.on_key(.Down, ui.Mods {}, .GroupStep(1))
+        v.on_key(.Up, ui.Mods {}, .GroupStep(-1))
+    }
+    hairline(mut v, "line", c.line)
+}
+fn mark(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, level: u8, name: str) { looks.icon(mut v, key, icon, 14.0, if level > 1 { c.danger } else { c.warning }); v.describe_image(name) }
+/// The person's way to write dates, as the list has it.
+fn date_prefs(d: frame.Desk) -> words.DatePrefs {
+    words.DatePrefs { date: d.text("dateFormat", "auto"), custom: d.text("customDateFormat", ""), time: match d.text("timeFormat", "auto") { "12h" | "12" => .H12, "24h" | "24" => .H24, _ => .Auto } }
+}
+fn draw_options(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let ground = v.style(ui.Style { bg: looks.paint(c.surface) })
+    let (_, by) = s.shown_as(d)
+    v.row("options", ui.Box { gap: 16.0, align: .End, pad: side(16.0, 16.0, 10.0, 10.0), style: ground }) { mut v =>
+        option_list(mut v, d, "by", w.t("explorer.browseBy"), s.by_name(d, by)) { id => .PickBy(id) }
+        option_list(mut v, d, "depth", w.t("explorer.dateDepth"), w.t(if d.text("explorerDateDepth", "month") == "day" { "explorer.day" } else { "explorer.month" })) { id => .PickDepth(id) }
+    }
+}
+fn option_list(mut v: ui.View<Msg>, d: frame.Desk, key: str, label: str, chosen: str, send: |ui.Id| -> Msg) {
+    let c = d.c
+    v.row(key, ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+        line(mut v, "label", label, quiet_of(c), 12.0, 18.0)
+        let me = v.scope_id().child("list")
+        tap(mut v, "list", "$label, $chosen", Look { bg: .Some(c.bg), edge: .Some(c.line), corner: 8.0, h: looks.pt(whole(d, 35.5)), gap: 7.0, pad: side(11.0, 11.0) }, send(me)) { mut v =>
+            line(mut v, "t", chosen, c.ink, 13.0, whole(d, 19.5))
+            looks.icon(mut v, "i", looks.ICON_CHEVRON_DOWN, 14.0, c.ink)
+        }
+    }
+}
+fn State.by_name(s: State, d: frame.Desk, by: str) -> str {
+    if std.text.starts_with(by, "field:") { for i in 0..s.fields.len() { if s.fields[i].id == by[6..] { return s.fields[i].name.clone() } } }
+    d.words.t(match by { "sender" => "explorer.sender", "conversation" => "explorer.conversation", "recipient" | "recipient:recent" => "views.filter.recipient", _ => "explorer.date" })
+}
+/// Opens the list of what to browse by; a view that groups by a field or the receiver offers it too.
+fn State.pick_by(s: State, node: ui.Id, mut d: frame.Desk) {
+    let (_, by) = s.shown_as(d)
+    let of: Vec<layers.Choice> = [layers.Choice { id: id.clone(), label: d.words.t("explorer.$id") } for id in ["date", "sender", "conversation"]]
+    if d.place is .View { id, .. } {
+        let (def, _) = s.view_shape(id, d)
+        let own = str_of(at_key(def, "group"))
+        if std.text.starts_with(own, "field:") || by_receiver(own) { of.push(layers.Choice { id: own.clone(), label: s.by_name(d, own) }) }
+    }
+    d.open("find:by", d.words.t("explorer.browseBy"), .Node(node), .Select { of, chosen: by })
+}

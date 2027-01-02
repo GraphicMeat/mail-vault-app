@@ -1,0 +1,171 @@
+/// The chips, the lines over the window and the portable copy, with the connection lost at each step.
+namespace storage
+
+const UP: str = "{\"mode\":\"server\",\"jobId\":\"u1\",\"accountId\":\"a1\",\"fileName\":\"old.mbox\",\"state\":\"running\",\"active\":true,\"uploadedCount\":3,\"bytesDone\":5,\"bytesTotal\":10}"
+const HELD: str = "{\"mode\":\"server\",\"jobId\":\"u1\",\"accountId\":\"a1\",\"fileName\":\"old.mbox\",\"state\":\"cancelled\",\"active\":false,\"uploadedCount\":0,\"bytesDone\":5,\"bytesTotal\":10}"
+fn event(mut s: State, mut d: frame.Desk, topic: client.Topic, payload: str) { s.hear(.Event { topic, payload: payload.clone() }, mut d) }
+
+test "an upload's button that got no answer says so, and the daemon is asked what there is" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 { for what in ["paused", "cancelled", "discarded", "resumed"] {
+            let d = desk_for_test()?
+            let s = State {}
+            event(mut s, mut d, .MboxImportProgress, if what == "paused" || what == "cancelled" { UP } else { HELD })
+            assert s.jobs.up
+            d.orders = []
+            s.on(.Job(match what { "paused" => .Pause { id: "u1" }, "cancelled" => .Cancel { id: "u1" }, "discarded" => .Discard { id: "u1" }, _ => .Resume { id: "u1" } }), mut d)
+            assert calls_of(d) == 1
+            bad(mut s, mut d, "jobs.do.$what.u1", dropped(k))
+            let why = s.jobs.refused.get("u1") ?? ""
+            assert why != "" && why.starts_with(UNKNOWN) == (k > 0) && s.jobs.uploads.len() == 1
+            assert sent(d, client.Method.MBOX_UPLOAD_STATUS).len() == (if k > 0 { 1 } else { 0 })
+        } }
+    }
+}
+test "an upload resumes only with the file it began with" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        event(mut s, mut d, .MboxImportProgress, HELD)
+        for (path, goes) in [("/x/other.mbox", false), ("C:\\mail\\old.mbox", true)] {
+            s.on(.Job(.Resume { id: "u1" }), mut d)
+            bad(mut s, mut d, "jobs.do.resumed.u1", .Refused { code: -32000, message: "Failed to read mbox file: denied" })
+            let picks = 0u64
+            for o in d.orders { if o is .PickFiles { .. } { picks += 1 } }
+            assert picks == 1
+            d.orders = []
+            s.hear(.Files { tag: "jobs.again", paths: [path.clone()] }, mut d)
+            assert sent(d, client.Method.MBOX_UPLOAD_RESUME).len() == (if goes { 1 } else { 0 })
+            assert (s.jobs.refused.get("u1") ?? "") == (if goes { "" } else { d.words.t("mboxUpload.otherFile") })
+        }
+        // Still not readable: said, not asked for ever.
+        bad(mut s, mut d, "jobs.do.resumed.u1", .Refused { code: -32000, message: "Failed to read mbox file: denied" })
+        assert d.orders.is_empty() && (s.jobs.refused.get("u1") ?? "") != ""
+    }
+}
+test "a list that an event overtook is not believed, and a new daemon's list is" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        s.hear(.Fresh, mut d)
+        event(mut s, mut d, .MboxImportProgress, UP)
+        ok(mut s, mut d, "jobs.uploads", "{\"jobs\":[]}")
+        assert s.jobs.uploads.len() == 1
+        s.hear(.Fresh, mut d)
+        ok(mut s, mut d, "jobs.uploads", "{\"jobs\":[]}")
+        assert s.jobs.uploads.is_empty() && !s.jobs.up && shut(d, "storage:uploads")
+    }
+}
+test "an import's end opens its new folder only when it was started here" {
+    provide { std.sys.Host } {
+        let over = "{\"jobId\":\"i1\",\"accountId\":\"a1\",\"active\":false,\"result\":{\"imported\":4,\"rootFolder\":{\"name\":\"Old mail\"}}}"
+        for known in [false, true] {
+            let d = desk_for_test()?
+            let s = State {}
+            s.hear(.Fresh, mut d)
+            if known { ok(mut s, mut d, "jobs.imports", "{\"jobs\":[{\"jobId\":\"i1\",\"accountId\":\"a1\",\"active\":true}]}") }
+            d.orders = []
+            event(mut s, mut d, .MailImportProgress, over)
+            assert said(d, .FoldersChanged) && said(d, .Go { place: .Folder { account: "a1", mailbox: "Old mail" } }) != known
+        }
+    }
+}
+test "the vault's folder: only one that holds this vault is taken over, and a lost answer is unknown" {
+    provide { std.sys.Host } {
+        for kind in ["empty", "occupied", "other_vault", ""] {
+            let d = desk_for_test()?
+            let s = State { shell_there: true }
+            s.hear(.Files { tag: "banner.folder", paths: ["/x"] }, mut d)
+            assert shell_sent(mut s, "vault_inspect_folder", "").len() == 1
+            ok(mut s, mut d, "banner.inspect", "{\"kind\":\"$kind\"}")
+            assert s.take_shell().is_empty() && s.banners.error != "" && !s.banners.busy
+        }
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State { shell_there: true }
+            s.hear(.Files { tag: "banner.folder", paths: ["/x"] }, mut d)
+            let _ = s.take_shell()
+            ok(mut s, mut d, "banner.inspect", "{\"kind\":\"vault\"}")
+            assert shell_sent(mut s, "vault_adopt", "").len() == 1
+            bad(mut s, mut d, "banner.adopt", dropped(k))
+            assert s.banners.error.starts_with(UNKNOWN) == (k > 0) && s.banners.error != "" && !s.banners.busy
+            assert sent(d, client.Method.VAULT_GET_STATUS).len() == (if k > 0 { 1 } else { 0 })
+        }
+    }
+}
+fn type_in(mut s: State, mut d: frame.Desk, of: [str]) { for i in 0..of.len() { s.hear(.Secret { slot: secret_slot(PORT_SLOT + i.to_u32()), what: .Text(of[i].clone()) }, mut d) } }
+fn ready_port(mut d: frame.Desk) -> State {
+    let s = State {}
+    s.open("portable", mut d)
+    s.hear(.Files { tag: "port.drive", paths: ["/drive"] }, mut d)
+    s.answer("port.estimate", .Ok("{\"supported\":true,\"freeBytes\":100,\"neededBytes\":10}"), mut d)
+    s.hear(.Secret { slot: secret_slot(PORT_SLOT), what: .Changed }, mut d)
+    type_in(mut s, mut d, ["correct horse 1", "correct horse 1"])
+    d.orders = []
+    s
+}
+test "a portable copy needs room, twelve characters and the same again" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        for (a, b, room, fits) in [("correct horse 1", "correct horse 1", "100", true), ("\u{e9}2345678901", "\u{e9}2345678901", "100", false), ("correct horse 1", "correct horse 2", "100", false), ("correct horse 1", "correct horse 1", "5", false)] {
+            let s = ready_port(mut d)
+            s.answer("port.estimate", .Ok("{\"freeBytes\":$room,\"neededBytes\":10}"), mut d)
+            s.hear(.Secret { slot: secret_slot(PORT_SLOT), what: .Changed }, mut d)
+            type_in(mut s, mut d, [a.clone(), b.clone()])
+            assert s.port.texts.is_empty() && port_ready(s.port) == fits
+            d.orders = []
+            s.on(.Port(.Create), mut d)
+            type_in(mut s, mut d, [a.clone(), b.clone()])
+            assert sent(d, client.Method.PORTABLE_CREATE).len() == (if fits { 1 } else { 0 })
+        }
+    }
+}
+test "the original goes only with a full copy, its tick and the question" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = ready_port(mut d)
+        s.on(.Port(.Remove), mut d)
+        s.on(.Port(.Mail), mut d)
+        s.on(.Port(.Create), mut d)
+        type_in(mut s, mut d, ["correct horse 1", "correct horse 1"])
+        assert place_of(sent(d, client.Method.PORTABLE_CREATE)[0], "\"removeFromHost\":false") is .Some(_) && !asked(d, "storage:port-remove")
+        for k in 0..4u64 {
+            let t = ready_port(mut d)
+            t.on(.Port(.Remove), mut d)
+            t.on(.Port(.Create), mut d)
+            type_in(mut t, mut d, ["correct horse 1", "correct horse 1"])
+            assert asked(d, "storage:port-remove") && calls_of(d) == 0
+            yes(mut t, mut d, "storage:port-remove")
+            type_in(mut t, mut d, ["correct horse 1", "correct horse 1"])
+            let out = sent(d, client.Method.PORTABLE_CREATE)
+            assert out.len() == 1 && place_of(out[0], "\"removeFromHost\":true") is .Some(_)
+            yes(mut t, mut d, "storage:port-remove")
+            type_in(mut t, mut d, ["correct horse 1", "correct horse 1"])
+            assert sent(d, client.Method.PORTABLE_CREATE).is_empty()
+            d.orders = []
+            if k == 3 { t.hear(.Fresh, mut d) } else { bad(mut t, mut d, "port.create", dropped(k)) }
+            assert !t.port.busy && t.port.result.is_null() && t.port.error.starts_with(UNKNOWN) == (k > 0) && t.port.error != ""
+            // Nobody knows what went: the accounts are read again, and the tick has to be set again.
+            assert t.port.remove == (k == 0) && said(d, .AccountsChanged) == (k > 0)
+        }
+    }
+}
+test "a drive's password: a lost answer doesn't pass for a changed one" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            s.take_portable(parse("{\"portable\":true}"), mut d)
+            s.open("portable", mut d)
+            s.hear(.Secret { slot: secret_slot(PORT_SLOT), what: .Changed }, mut d)
+            type_in(mut s, mut d, ["old one", "correct horse 1", "correct horse 1"])
+            s.on(.Port(.Change), mut d)
+            type_in(mut s, mut d, ["old one", "correct horse 1", "correct horse 1"])
+            assert sent(d, client.Method.PORTABLE_CHANGE_PASSPHRASE).len() == 1
+            bad(mut s, mut d, "port.change", dropped(k))
+            assert !s.port.good && s.port.message != "" && s.port.message.starts_with(UNKNOWN) == (k > 0) && !s.port.busy
+            s.open("storage", mut d)
+            assert !s.port.open && !s.port.fits
+        }
+    }
+}

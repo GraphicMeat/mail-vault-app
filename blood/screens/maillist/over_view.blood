@@ -1,0 +1,184 @@
+/// What lies over the list: the bar of what is ticked, the sheet "Filters and view", and the dialogs.
+namespace maillist
+
+
+fn draw_bar(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.strong), radius: looks.CORNER_CARD })
+    let (q, acts) = (s.quick(d, true), s.bar_acts(d))
+    v.row("bar", ui.Box { w: .Hug, h: looks.pt(52.0), gap: 4.0, align: .Center, pad: side(9.0, 9.0), style }) { mut v =>
+        v.row("count", ui.Box { w: .Hug, pad: side(12.0, 12.0) }) { mut v => controls.text_line(mut v, "t", s.picked_words(d), c.ink, 14.0, 20.0, looks.MEDIUM); v.describe_live_polite() }
+        v.row("acts", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+            // In the row as they come, one favorite, or none before the dots.
+            let some: Vec<Act> = match q.form { .Inline => [a.clone() for a in acts[0..std.num.min(acts.len(), q.shown)]], .Favorite => [a.clone() for a in acts if a.id == q.favorite || a.action == q.favorite], .Menu | .Wheel => [] }
+            for a in some { bar_button(mut v, d, a, 15.0, !q.plain_icons) }
+            bar_button(mut v, d, Act { id: "more", label: w.t("rowMenu.rowActions"), icon: looks.ICON_MORE_HORIZONTAL, tint: c.muted }, 16.0, false)
+        }
+        let rule_style = v.style(ui.Style { bg: looks.paint(c.line) })
+        v.rect("part", ui.Box { w: looks.pt(1.0), h: looks.pt(24.0), style: rule_style })
+        v.decorative()
+        let face = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.hover) })
+        v.row("clear", ui.Box { w: looks.pt(36.0), h: looks.pt(36.0), align: .Center, justify: .Center, style: face }) { mut v => looks.icon(mut v, "i", looks.ICON_X, 16.0, c.muted) }
+        v.on_click(.Bar { id: "clear", node: .None })
+        v.describe_label(w.t("selection.clearSelection"))
+    }
+}
+/// What an earlier start left half done: `BulkPendingOperationBanner.jsx`.
+fn draw_left(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let .Some(l) = s.runs.left else { return }
+    let c = d.c
+    let style = v.style(ui.Style { bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.strong), radius: looks.CORNER_CARD })
+    v.col("left", ui.Box { w: looks.pt(384.0), gap: 12.0, pad: side(16.0, 16.0, 16.0, 16.0), style }) { mut v =>
+        controls.text_block(mut v, "t", s.left_words(d, l), c.ink, 14.0, 20.0, looks.REGULAR)
+        v.row("do", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+            controls.button(mut v, c, "resume", d.words.t("common.resume"), controls.Button { kind: .Primary }, .Resume)
+            controls.button(mut v, c, "discard", d.words.t("common.discard"), controls.Button { kind: .Secondary }, .Discard)
+        }
+    }
+    v.describe_live_polite()
+}
+/// What can't be done now stays in its place, at half its strength.
+fn bar_button(mut v: ui.View<Msg>, d: frame.Desk, a: Act, size: f32, named: bool) {
+    let c = d.c
+    let (id, off) = (a.id.clone(), a.off)
+    let rgb = if off { looks.mix(c.surface, a.tint, 50) } else { a.tint }
+    let face = v.style(ui.Style { radius: looks.CORNER_SMALL, hover_bg: looks.paint(if off { c.surface } else { c.hover }) })
+    let me = v.scope_id().child(id)
+    let pad: f32 = 9.0
+    v.row(id, ui.Box { w: .Hug, h: looks.pt(34.0), gap: 6.0, align: .Center, pad: side(pad, pad), style: face }) { mut v =>
+        looks.icon(mut v, "i", a.icon, size, rgb)
+        if named { controls.text_line(mut v, "t", a.label, rgb, 16.0, 24.0, looks.REGULAR) }
+    }
+    if !off { v.on_click(.Bar { id: id.clone(), node: .Some(me) }) }
+    v.describe_label(a.label)
+    if off { v.describe(ui.DISABLED, "") }
+    if !named && id != "more" { layers.tip(mut v, d.over, me, a.label, |move x| .Layer(x)) }
+    if id == "more" { clicked(mut v, |x, y, ns| .Dots { line: .None, node: .Some(me), x, y, ns }) }
+}
+
+fn draw_dialog(s: State, mut v: ui.View<Msg>, d: frame.Desk, key: str) {
+    let c = d.c
+    let w = d.words
+    match key {
+        "list:warn" => alarm_body(s, mut v, d)
+        "list:nap" => v.row("when", ui.Box { gap: 12.0 }) { mut v =>
+            controls.field(mut v, c, "day", w.t("desk.fromDate"), "2027-01-31", s.nap_day, .Form, |move text| .Day { text }, controls.State { w: 180.0 })
+            controls.field(mut v, c, "hour", w.t("snooze.pickTime"), "08:00", s.nap_hour, .Form, |move text| .Hour { text }, controls.State { w: 120.0 })
+        }
+        _ => ()
+    }
+}
+
+// ---- The sheet ----
+
+const SHEET_W: f32 = 408.0
+
+fn draw_sheet(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let x = s.draft
+    let shade = v.style(ui.Style { overlay: true, blocks_input: true })
+    let dim = v.style(ui.Style { bg: looks.paint(if d.dark() { 0x000000 } else { 0x101319 }, if d.dark() { 0.52 } else { 0.3 }) })
+    let paper = v.style(ui.Style { bg: looks.paint(c.sheet), shadow_blur: 30.0, shadow_alpha: 0.17 })
+    let edge = v.style(ui.Style { bg: looks.paint(c.strong) })
+    v.row("sheet", ui.Box { style: shade, ..WHOLE }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Draft(.Close))
+        v.col("beside", ui.Box { style: dim, ..WHOLE }) { mut v => }
+        v.on_click(.Draft(.Close))
+        v.describe_label(w.t("common.close"))
+        v.row("page", ui.Box { w: looks.pt(SHEET_W), h: .Fill, style: paper }) { mut v => v.rect("edge", ui.Box { w: looks.pt(1.0), h: .Fill, style: edge }); v.col("inside", WHOLE) { mut v =>
+            let title = match x.page { "location" => "desk.location", "view" => "desk.view", "hide" => hide_key(d), "date" => "desk.selectByDate", "bulk" => "bulk.ops.bulkEmailOperations", "storage" => "desk.messageLocations", _ => "desk.filtersAndView" }
+            let own = x.page == "date" || x.page == "bulk" || x.page == "storage"
+            v.row("head", ui.Box { gap: 12.0, align: .Center, pad: side(22.0, 22.0, 22.0, 18.0) }) { mut v =>
+                if !x.page.is_empty() && !own { round(mut v, c, "back", looks.ICON_CHEVRON_LEFT, 19.0, w.t("common.back"), .Draft(.Close)) }
+                controls.text_line(mut v, "title", w.t(title), c.ink, 21.0, 29.0, looks.BOLD, .Fill)
+                v.describe_pane_title(w.t(title))
+                round(mut v, c, "close", looks.ICON_X, 18.0, w.t("common.close"), .Draft(if x.page.is_empty() || own { .Close } else { .Page { name: "" } }))
+            }
+            v.scroll("body", ui.Box { h: if s.page_fits(d) { .Hug } else { .Fill }, pad: side(22.0, 22.0, 0.0, 16.0) }) { mut v =>
+                match x.page { "location" => location_page(s, mut v, d), "view" => view_page(s, mut v, d), "hide" => hide_page(s, mut v, d), "date" => date_page(s, mut v, d), "bulk" => bulk_page(s, mut v, d), "storage" => storage_page(s, mut v, d), _ => first_page(s, mut v, d) }
+            }
+            if x.page != "storage" { v.row("foot", ui.Box { gap: 22.0, align: .Center, pad: side(22.0, 22.0, 6.0, 22.0) }) { mut v =>
+                if own {
+                    v.row("cancel", ui.Box { w: .Hug, h: looks.pt(44.0), align: .Center, pad: side(16.0, 16.0) }) { mut v => controls.text_line(mut v, "t", w.t("common.cancel"), c.accent, 15.0, 21.0, looks.REGULAR) }
+                    v.on_click(.Draft(if s.batch { .End } else { .Close }))
+                    v.describe_label(w.t("common.cancel"))
+                    if x.page == "date" { date_button(s, mut v, d) }
+                    return
+                }
+                if x.page.is_empty() {
+                    v.row("reset", ui.Box { w: .Hug, h: looks.pt(44.0), align: .Center, pad: side(16.0, 16.0) }) { mut v => controls.text_line(mut v, "t", w.t("common.reset"), c.accent, 15.0, 21.0, looks.REGULAR) }
+                    v.on_click(.Draft(.Reset))
+                    v.describe_label(w.t("common.reset"))
+                }
+                let n = x.counts[match x.place { .All => 0, .Server => 1, .Vault => 2 }]
+                let text = w.tv("desk.showEmails", [("emails", .Text(w.tv("common.emailCount", [("count", .Count(n.to_i64()))])))])
+                let fill = v.style(ui.Style { bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), radius: 13.0 })
+                v.row("apply", ui.Box { h: looks.pt(44.0), align: .Center, justify: .Center, style: fill }) { mut v => controls.text_line(mut v, "t", text, 0xffffff, 15.0, 21.0, looks.SEMIBOLD) }
+                v.on_click(.Draft(.Apply))
+                v.describe_label(text)
+            } }
+        } }
+    }
+}
+fn date_button(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let n = s.pending(d).len()
+    let text = if n == 0 { w.t("desk.selectEmails") } else { "${w.t(if s.adding() { "contacts.review.add" } else if s.ticked.is_empty() { "mobile.quickActions.select" } else { "desk.replaceWith" })} ${mails(w, n)}" }
+    let (ground, over, ink) = if n == 0 { let off = looks.mix(c.sheet, c.fill, 55); (off, off, looks.mix(c.sheet, 0xffffff, 55)) } else { (c.fill, c.fill_hover, 0xffffffu32) }
+    let fill = v.style(ui.Style { bg: looks.paint(ground), hover_bg: looks.paint(over), radius: 13.0 })
+    v.row("pick", ui.Box { h: looks.pt(44.0), align: .Center, justify: .Center, style: fill }) { mut v => controls.text_line(mut v, "t", text, ink, 15.0, 21.0, looks.SEMIBOLD) }
+    if n > 0 { v.on_click(.ByDate(.Apply)) }
+    v.describe_label(text)
+    if n == 0 { v.describe(ui.DISABLED, "") }
+}
+fn round(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, size: f32, name: str, move msg: Msg) {
+    let style = v.style(ui.Style { corners: .Circle, bg: looks.paint(c.group), hover_bg: looks.paint(looks.mix(c.group, c.muted, 13)) })
+    v.row(key, ui.Box { w: looks.pt(34.0), h: looks.pt(34.0), align: .Center, justify: .Center, style }) { mut v => looks.icon(mut v, "i", icon, size, c.ink) }
+    v.on_click(move msg)
+    v.describe_label(name)
+}
+fn hide_key(d: frame.Desk) -> str {
+    let inbox = match d.place { .AllInboxes | .Unified { .. } | .Group { .. } => true, .Folder { mailbox, .. } => mailbox == "INBOX", _ => false }
+    if inbox { "desk.hideFromInbox" } else { "desk.hideSavedViews" }
+}
+
+/// What a row of a card has at its end.
+/// `Pick` has its tick in a circle before the words instead.
+enum End { Switch(bool), More(str), Tick(bool, str), Pick(bool, str) }
+fn card_row(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, label: str, move end: End, first: bool, move msg: Msg) {
+    if !first { card_line(mut v, c, key) }
+    let chosen = match end { .Tick(on, _) | .Pick(on, _) => on, _ => false }
+    let rgb = if chosen { c.accent } else { c.ink }
+    let style = v.style(ui.Style { bg: looks.paint(c.group), hover_bg: looks.paint(looks.mix(c.group, c.muted, 13)) })
+    v.row(key, ui.Box { h: looks.pt(if first { 50.0 } else { 49.0 }), gap: 12.0, align: .Center, pad: side(15.0, 15.0), style }) { mut v =>
+        if !icon.is_empty() { looks.icon(mut v, "i", icon, 19.0, rgb) }
+        if end is .Pick(on, _) { circle(mut v, c, on) }
+        controls.text_line(mut v, "name", label, rgb, 15.0, 21.0, looks.MEDIUM, .Fill)
+        match end {
+            .Switch(on) => {
+                let at = v.spring("knob $key", if on { 1.0 } else { 0.0 }, motions.POP).max(0.0).min(1.0)
+                let way = v.style(ui.Style { radius: 13.0, bg: looks.paint(looks.mix(looks.mix(c.group, c.muted, 50), c.fill, (at * 100.0).round().to_u32())) })
+                let knob = v.style(ui.Style { corners: .Circle, bg: looks.paint(0xffffff), shadow_blur: 1.5, shadow_dy: 1.0, shadow_alpha: 0.2 })
+                v.row("way", ui.Box { w: looks.pt(44.0), h: looks.pt(26.0), align: .Center, pad: side(2.0 + 18.0 * at), style: way }) { mut v => v.rect("knob", ui.Box { w: looks.pt(22.0), h: looks.pt(22.0), style: knob }) }
+            }
+            .More(text) => v.row("end", ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v => controls.text_line(mut v, "value", text, c.muted, 15.0, 21.0, looks.REGULAR); looks.icon(mut v, "more", looks.ICON_CHEVRON_RIGHT, 16.0, c.muted) }
+            .Pick(_, text) => controls.text_line(mut v, "value", text, c.muted, 15.0, 21.0, looks.REGULAR)
+            .Tick(on, text) => { if !text.is_empty() { controls.text_line(mut v, "value", text, c.muted, 15.0, 21.0, looks.REGULAR) }; if on { looks.icon(mut v, "tick", looks.ICON_CHECK, 19.0, rgb) } }
+        }
+    }
+    v.on_click(move msg)
+    v.describe_label(label)
+    match end { .Switch(on) => v.describe_switch(on), .Tick(on, text) | .Pick(on, text) => v.describe(if on { ui.SELECTED } else { 0 }, text), .More(text) => v.describe(0, text) }
+}
+fn card(mut v: ui.View<Msg>, c: looks.Colors, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { bg: looks.paint(c.group), radius: looks.CORNER_DIALOG, clip_children: true })
+    v.col(key, ui.Box { style }) { mut v => body(mut v) }
+}
+fn aside(mut v: ui.View<Msg>, d: frame.Desk, key: str, text: str) { v.col(key, ui.Box { pad: side(10.0, 10.0, 8.0, 10.0) }) { mut v => controls.text_block(mut v, "t", text, d.c.muted, 14.0, whole(d, 19.6), looks.MEDIUM) } }
+/// A Mac's web view gives a line of text whole points, so what stands under it is as much higher: 19 for today's 19.6.
+fn whole(d: frame.Desk, line: f32) -> f32 { if d.mac { line.floor() } else { line } }
+
+const PLACES: [(Where, str, str); 3] = [(.All, "sidebar.allMail", looks.ICON_LAYERS), (.Server, "search.location.server", looks.ICON_CLOUD), (.Vault, "search.location.vault", looks.ICON_HARD_DRIVE)]

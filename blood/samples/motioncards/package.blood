@@ -1,0 +1,11 @@
+/// The cards that play each movement, for the sample windows.
+Package {
+    name: "motioncards"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "looks", source: .Path { path: "../../packages/looks" } }
+        Dep { name: "motions", source: .Path { path: "../../packages/motions" } }
+    ]
+}

@@ -1,0 +1,100 @@
+/// The pictures a page asks for.
+namespace settings
+
+fn asked(mut d: frame.Desk) -> Vec<str> { let out: Vec<str> = []; for o in d.take() { if o is .Picture { file, .. } { out.push(file.clone()) } }; out }
+
+test "an example of an alert opens with its picture in the reader's language, asked for once" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "settingsAdvanced", .Bool(true))
+        let s = at("security", mut d)
+        let _ = d.take()
+        s.on(.Press { id: "shot:link-safety-modal" }, mut d)
+        assert asked(mut d) == ["safety/en/link-safety-modal-1440.webp"]
+        s.on(.Press { id: "shot:link-safety-modal" }, mut d)
+        s.on(.Press { id: "shot:link-safety-modal" }, mut d)
+        assert s.shots == ["link-safety-modal"] && asked(mut d).is_empty()
+        d.words = words.Words.load("packages/words/assets", .Ja, "ja-JP")?
+        s.on(.Press { id: "nothing" }, mut d)
+        assert asked(mut d) == ["safety/ja/link-safety-modal-1440.webp"]
+    }
+}
+test "choosing an icon stores its name, and the page shows the chosen one" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        d.set(.Settings, "settingsAdvanced", .Bool(true))
+        let s = State {}
+        s.hear(.Said(.Settings { page: "appearance", spot: "colors" }), mut d)
+        assert asked(mut d).len() == APP_ICONS.len() && app_icon(d) == "blue"
+        s.on(.Change { id: "settings.icons.title", value: "sage" }, mut d)
+        assert d.text("appIcon", "") == "sage" && app_icon(d) == "sage"
+        d.set(.Settings, "appIcon", jtext("gone"))
+        assert app_icon(d) == "blue"
+    }
+}
+test "Gravatar is asked once for each address, never for a Google sign-in, and its picture stands until private mode" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("accounts", mut d)
+        s.hear(.Answer { tag: "facts", result: .Ok("{\"accounts\":[{\"id\":\"a1\",\"authType\":\"password\"},{\"id\":\"a2\",\"authType\":\"oauth2\",\"oauth2Provider\":\"google\"}]}") }, mut d)
+        let one: str = "gravatar {\"email\":\"rowan@example.com\",\"accountEmail\":\"rowan@example.com\"}"
+        assert calls(mut d) == [one.clone()]
+        // No answer is not "no picture": it is asked again.
+        s.hear(.Answer { tag: "gravatar:rowan@example.com", result: .Err(.Lost) }, mut d)
+        s.acc.pictures(mut d)
+        assert calls(mut d) == [one.clone()]
+        s.hear(.Answer { tag: "gravatar:rowan@example.com", result: .Ok("{\"image\":\"data:image/png;base64,aGk=\"}") }, mut d)
+        let keys: Vec<str> = []
+        for o in d.take() { if o is .Picture { key, .. } { keys.push(key.clone()) } }
+        assert keys == ["settings:gravatar:rowan@example.com"] && picture_key(d, "a1") == keys[0]
+        s.acc.pictures(mut d)
+        assert calls(mut d).is_empty()
+        d.private_mode = true
+        assert picture_key(d, "a1") == "settings:none"
+        d.private_mode = false
+        d.set(.Settings, "gravatarEnabled", jbool(false))
+        assert picture_key(d, "a1") == "settings:none"
+    }
+}
+
+/// Red on the left and blue on the right, with a green stripe over the top of both.
+fn flag(w: u32, h: u32) -> image.Image {
+    let out: Vec<u8> = []
+    for y in 0..h { for x in 0..w { let rgb: [u8; 3] = if y < h / 4 { [0, 255, 0] } else if x < w / 2 { [255, 0, 0] } else { [0, 0, 255] }; for c in rgb { out.push(c) }; out.push(255u8) } }
+    image.Image { w, h, pixels: move out }
+}
+fn pixel(of: image.Image, x: u64, y: u64) -> Vec<u8> { let at = (y * of.w.to_u64() + x) * 4; of.pixels[at..at + 3].to_vec() }
+fn back(of: str) -> image.Image fails { image.Error } {
+    let at = std.text.find(of, ",") ?? 0
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(of[at + 1..]).view_of(), .Standard) catch { _ => [] }
+    image.decode(raw.view_of(), image.Caps {})?
+}
+test "a large picture is kept small: the square of its middle, turned as the camera held it" {
+    let png = small_picture(image.png_encode(flag(1200, 400))?.view_of()) ?? ""
+    assert png.starts_with("data:image/png;base64,") && png.len() < PICTURE_MOST
+    let small = back(png)?
+    assert small.w == 160 && small.h == 160 && pixel(small, 10, 100) == [255, 0, 0] && pixel(small, 150, 100) == [0, 0, 255] && pixel(small, 80, 10) == [0, 255, 0]
+
+    let jpeg = image.jpeg_encode(flag(600, 600), 90)?
+    assert way_up(jpeg.view_of()) == 1
+    // "Turn it right": what is stored on the left is the top.
+    let held: Vec<u8> = jpeg[..2].to_vec()
+    let words: [u8; 36] = [0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]
+    for b in words { held.push(b) }
+    for b in jpeg[2..] { held.push(b) }
+    assert way_up(held.view_of()) == 6
+    let up = back(small_picture(held.view_of()) ?? "")?
+    let (top, right) = (pixel(up, 60, 10), pixel(up, 150, 80))
+    assert top[0] > 200 && top[2] < 60 && right[1] > 200
+    assert small_picture([1, 2, 3]) is .None
+}
+test "a chosen file becomes the account's picture, and one that is no picture says so" {
+    provide { std.sys.Host } {
+        let d = desk_of()?
+        let s = at("accounts", mut d)
+        s.hear(.File { tag: "account.picture", bytes: .Some(std.bytes.Bytes.from_vec(image.png_encode(flag(300, 300))?)) }, mut d)
+        assert ((d.pref("accountImages").get("a1") ?? .Null).as_str() ?? "").starts_with("data:image/png;base64,") && !s.acc.picture_bad
+        s.hear(.File { tag: "account.picture", bytes: .Some(std.bytes.Bytes.from_vec([1, 2])) }, mut d)
+        assert s.acc.picture_bad
+    }
+}

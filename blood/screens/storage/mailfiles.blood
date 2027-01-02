@@ -1,0 +1,97 @@
+/// Mail of Outlook and Thunderbird: found or picked, read, and started; the daemon's own job goes on in a chip.
+namespace storage
+
+fn State.src_show(mut s: State, mut d: frame.Desk) { d.dialog(layers.Dialog { key: SRC, title: d.words.t("$R.importOutlookThunderbird"), size: .Md, body: true, fixed: s.carry.src.busy }) }
+fn State.src_shut(mut s: State, mut d: frame.Desk) { s.carry.src.open = false; s.carry.src.busy = false; s.carry.src.serial += 1; d.shut(SRC) }
+fn State.open_src(mut s: State, mut d: frame.Desk) {
+    if !d.premium { d.say(.Premium { feature: "mail-import" }); return }
+    if shown_accounts(d).is_empty() { s.say_note(d.words.t("$R.importOutlookThunderbird"), d.words.t("mailImport.addAccountFirst"), mut d); return }
+    let n = s.carry.src.serial + 1
+    s.carry.src = Src { open: true, account: here_or_first(d), serial: n }
+    d.call(.Storage, "carry.src.found.$n", client.Method.MAIL_IMPORT_DISCOVER, "{}")
+    s.src_folders(mut d)
+    s.src_show(mut d)
+}
+fn State.src_folders(mut s: State, mut d: frame.Desk) {
+    s.carry.src.listed = false; s.carry.src.folders = []
+    d.call(.Storage, "carry.src.folders.${s.carry.src.account}", client.Method.LOAD_MAILBOX_CACHE, obj([("accountId", js(s.carry.src.account))]))
+}
+fn pick_source(mut d: frame.Desk, outlook: bool) { d.orders.push(.PickFiles { who: .Storage, tag: "carry.src.pick", folders: !outlook, many: false, kinds: if outlook { ["pst", "ost", "olm"] } else { [] } }) }
+fn State.scan(mut s: State, path: str, repick: str, mut d: frame.Desk) {
+    if !s.carry.src.open || s.carry.src.busy { return }
+    s.carry.src.serial += 1
+    s.carry.src.error = ""; s.carry.src.path = path.clone(); s.carry.src.step = "scanning"; s.carry.src.repick = repick.clone()
+    d.call(.Storage, "carry.src.scan.${s.carry.src.serial}", client.Method.MAIL_IMPORT_SCAN, obj([("sourcePath", js(path))]))
+}
+fn Src.many(x: Src) -> bool { items(at(x.scan, "accounts")).len() > 1 }
+fn Src.no_folders(x: Src) -> bool { x.mode == "local" && x.listed && x.folders.is_empty() }
+fn Src.can_start(x: Src) -> bool { x.step == "options" && !x.busy && (x.mode != "local" || x.listed && !x.folders.is_empty()) && (!x.many() || !x.ticked.is_empty()) }
+fn State.on_src(mut s: State, move m: CarryMsg, mut d: frame.Desk) {
+    if !s.carry.src.open { return }
+    match move m {
+        .Outlook => { s.carry.src.error = ""; pick_source(mut d, true) }
+        .Thunderbird => { s.carry.src.error = ""; pick_source(mut d, false) }
+        .Found { at: i } => { let of = items(at(s.carry.src.found, "candidates")); if i < of.len() { s.scan(text_of(of[i], "path"), if one_of(text_of(of[i], "kind"), OUTLOOK) { "outlook" } else { "thunderbird" }, mut d) } }
+        .Again => if !s.carry.src.busy { s.carry.src.scan = .Null; s.carry.src.step = "source"; s.carry.src.error = "" }
+        .Tick { id } => if !s.carry.src.busy { if s.carry.src.ticked.contains(id) { let left: Vec<str> = []; for t in s.carry.src.ticked { if t != id { left.push(t.clone()) } }; s.carry.src.ticked = move left } else { s.carry.src.ticked.push(id) } }
+        .Into(at) => if !s.carry.src.busy { d.open("storage:import-account", d.words.t("mailImport.account"), .Node(at), .Combo { of: account_list(d), chosen: s.carry.src.account.clone(), none: d.words.t("common.noMatches"), foot: .None }) }
+        .Way { to } => if !s.carry.src.busy { s.carry.src.mode = to }
+        .Rest(at) => if !s.carry.src.busy { d.open("storage:import-rest", d.words.t("mailImport.fallback"), .Node(at), .Select { of: folder_choices(s.carry.src.folders, s.carry.src.rest), chosen: s.carry.src.rest.clone() }) }
+        .Start => if s.carry.src.can_start() {
+            let x = s.carry.src
+            let of: Vec<(str, str)> = [("sourcePath", js(x.path)), ("accountId", js(x.account)), ("mode", js(x.mode))]
+            if x.mode == "local" { of.push(("fallbackMailbox", js(x.rest))) }
+            if x.many() { let ids: Vec<str> = []; for a in items(at(x.scan, "accounts")) { let id = text_of(a, "id"); if x.ticked.contains(id) { ids.push(id) } }; of.push(("sourceAccounts", jlist(ids))) }
+            s.carry.src.busy = true; s.carry.src.error = ""
+            s.src_show(mut d)
+            d.call(.Storage, "carry.src.start", client.Method.MAIL_IMPORT_START, obj(of))
+        }
+        .Leave => if !s.carry.src.busy { s.src_shut(mut d) }
+        _ => {}
+    }
+}
+fn State.answer_src(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    if !s.carry.src.open { return }
+    if tag.starts_with("found.") { if move r is .Ok(t) { s.carry.src.found = parse(t) }; return }
+    if tag.starts_with("folders.") {
+        if tail(tag, 8) != s.carry.src.account { return }
+        let of: Vec<std.json.Value> = []
+        if move r is .Ok(t) { for m in flat_folders(t) { if !is(m, "local") { of.push(m.clone()) } } }
+        s.carry.src.rest = inbox_of(of); s.carry.src.folders = move of; s.carry.src.listed = true
+        return
+    }
+    if tag == "scan.${s.carry.src.serial}" {
+        match move r {
+            .Ok(t) => {
+                s.carry.src.scan = parse(t); s.carry.src.step = "options"; s.carry.src.ticked = []
+                for a in items(at(s.carry.src.scan, "accounts")) { s.carry.src.ticked.push(text_of(a, "id")) }
+            }
+            .Err(e) => {
+                let raw = e.key()
+                s.carry.src.step = "source"
+                let again = std.mem.replace(mut s.carry.src.repick, "")
+                // The sandboxed app may read only what was picked: the system's own dialog gives leave.
+                if again != "" && (raw.starts_with("E_MAIL_IMPORT_ACCESS_DENIED") || raw.starts_with("E_MAIL_IMPORT_UNREADABLE")) { pick_source(mut d, again == "outlook") } else { s.carry.src.error = worded(d, e, import_key(raw)) }
+            }
+        }
+        return
+    }
+    if tag == "start" {
+        s.carry.src.busy = false
+        match move r {
+            .Ok(_) => { s.src_shut(mut d); s.load_jobs(mut d) }
+            .Err(e) => { s.carry.src.error = worded(d, e, import_key(e.key())); s.src_show(mut d); if unsure(e) { s.load_jobs(mut d) } }
+        }
+    }
+}
+/// A choice out of one of the lists here.
+fn State.carry_chose(mut s: State, key: str, id: str, mut d: frame.Desk) {
+    match key {
+        "storage:mbox-account" => if !s.carry.box.busy && id != s.carry.box.account { s.carry.box.account = id.clone(); if s.carry.box.mode == "server" && on_graph(s, id) { s.carry.box.mode = "local" }; s.box_probe(mut d) }
+        "storage:mbox-folder" => if !s.carry.box.busy { s.carry.box.folder = id.clone(); s.carry.box.job = "" }
+        "storage:import-account" => if !s.carry.src.busy && id != s.carry.src.account { s.carry.src.account = id.clone(); s.src_folders(mut d) }
+        "storage:import-rest" => if !s.carry.src.busy { s.carry.src.rest = id.clone() }
+        "storage:carry-note" => d.shut(key)
+        _ => {}
+    }
+}

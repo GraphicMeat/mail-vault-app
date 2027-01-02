@@ -1,0 +1,174 @@
+/// One account's four sections, as pages.
+namespace settings
+
+/// A section's heading with its icon.
+fn part_head(d: frame.Desk, icon: str, key: str, rgb: u32) -> Bit { row_of(Lay { gap: 8.0, align: .Center, h: 27.0, id: key.clone() }, [sign(icon, 18.0, rgb), one_of(t(d, key), 18.0, 27.0, looks.SEMIBOLD, if rgb == d.c.danger { d.c.danger } else { d.c.ink })]) }
+fn apart(d: frame.Desk) -> Bit { col_of(Lay {}, [gap(24.0), Bit.Rule { rgb: d.c.line }, gap(24.0)]) }
+fn named(d: frame.Desk, key: str) -> Bit { strong_of(t(d, key), 14.0, 20.0, d.c.ink) }
+fn big(d: frame.Desk, words: str) -> Bit { Bit.Text { text: words.clone(), size: 16.0, line: 24.0, face: looks.MEDIUM, rgb: d.c.ink, fit: .Fill } }
+fn calm(d: frame.Desk, key: str) -> Bit { words_of(t(d, key), 14.0, 20.0, d.c.muted) }
+fn tiny(d: frame.Desk, key: str) -> Bit { words_of(t(d, key), 12.0, 16.0, d.c.muted) }
+/// A field with a name in it. In private mode it stands covered and can't be typed in, or the cover would be stored.
+fn typed_name(d: frame.Desk, move field: Bit) -> Bit {
+    if d.private_mode { if field is .Quiet { value, .. } { if value != "" { return off_field(d, d.veil(.Name, value)) } } }
+    field
+}
+fn off_field(d: frame.Desk, value: str) -> Bit { row_of(Lay { h: 46.0, pad: sides(0.0, 16.0), radius: 8.0, align: .Center, bg: .Some(d.c.bg), edge: .Some(d.c.line) }, [one_of(value, 16.0, 24.0, looks.REGULAR, d.c.muted)]) }
+/// A button 36 high with an icon of 16: bolder or not, on its own ground.
+fn mid_button(d: frame.Desk, id: str, label: str, icon: str, side: f32, off: bool, face: u8, ground: u32, ink: u32, hover: u32, say: str = "", h: f32 = 36.0) -> Bit {
+    let side_pad: f32 = if h > 36.0 { 22.0 } else { 16.0 }
+    let bg = if off { looks.mix(d.c.bg, ground, 50) } else { ground }
+    let (said, of): (u32, Vec<Bit>) = (if off { looks.mix(d.c.bg, ink, 50) } else { ink }, [])
+    if icon != "" { of.push(sign(icon, side, said)) }
+    of.push(hug(label, 14.0, 20.0, face, said))
+    row_of(Lay { w: .Hug, h, gap: 8.0, pad: sides(0.0, side_pad), radius: 8.0, align: .Center, justify: .Center, bg: .Some(bg), hover: .Some(if off { bg } else { hover }), press: if off { "" } else { id.clone() }, name: if say == "" { label.clone() } else { say.clone() } }, of)
+}
+fn subtle(d: frame.Desk, id: str, key: str, icon: str, side: f32, off: bool = false, face: u8 = looks.MEDIUM) -> Bit { mid_button(d, id, t(d, key), icon, side, off, face, d.c.hover, d.c.ink, d.c.line) }
+
+fn State.account_page(s: State, d: frame.Desk) -> Page {
+    let id = s.account_id(d)
+    if id == "" { return Page { cards: [Card { bare: true, intro: t(d, "settings.accounts.selectAccountConfigure"), ..card("none") }] } }
+    let now = s.shown_tab(d)
+    let of = match now { "aliases" => s.aliases_bits(d, id), "connection" => s.connection_bits(d, id), "advanced" => s.advanced_bits(d, id), _ => s.profile_bits(d, id) }
+    Page { intro: t(d, "settings.accounts.${now}Intro"), cards: [Card { bare: true, more: move of, ..card(now) }] }
+}
+
+fn State.profile_bits(s: State, d: frame.Desk, id: str) -> Vec<Bit> {
+    let c = d.c
+    let out: Vec<Bit> = [
+        part_head(d, looks.ICON_USER, "settings.accounts.accountSettings", c.accent), gap(16.0)
+        named(d, "account.emailAddress"), gap(8.0), off_field(d, email_seen(d, id)), gap(16.0)
+        set(Item { id: "settings.accounts.displayName", label: t(d, "settings.accounts.displayName"), control: .Drawn { of: [
+            named(d, "settings.accounts.displayName"), gap(8.0), calm(d, "settings.accounts.nameShownFromFieldSending"), gap(8.0)
+            typed_name(d, Bit.Quiet { id: "account.name", name: t(d, "settings.accounts.displayName"), hint: t(d, "settings.accounts.johnDoe"), value: (d.pref("displayNames").get(id) ?? .Null).as_str() ?? "", w: 0.0, small: false })
+        ] }, form: .Bare }), gap(16.0)
+        named(d, "settings.accounts.group"), gap(8.0), calm(d, "settings.accounts.groupHint"), gap(8.0)
+    ]
+    let mine = (d.pref("accountGroups").get(id) ?? .Null).as_str() ?? ""
+    if d.private_mode && mine != "" { out.push(off_field(d, d.veil(.Name, mine))) } else {
+        out.push(Bit.Chips { id: "account.group.new", name: t(d, "settings.accounts.group"), hint: t(d, "settings.accounts.groupPlaceholder"), of: if mine == "" { [] } else { [mine.clone()] }, value: s.acc.group_new.clone(), drop: "group:", remove: t(d, "common.remove") })
+    }
+    let draft = group_name(s.acc.group_new)
+    let all = groups_shown(d)
+    if draft != "" {
+        // The ones with that in their name, and a new one where there is none of that name.
+        let of: Vec<Bit> = []
+        for g in all { if g.name.lower().contains(draft.lower()) { of.push(pick_line(d, "group:${g.name}", "", d.veil(.Name, g.name), false)) } }
+        if (all.find_index { g => g.name.lower() == draft.lower() }) is .None { of.push(pick_line(d, "group:$draft", looks.ICON_PLUS, d.words.tv("settings.accounts.groupCreate", [("name", .Text(draft.clone()))]), false)) }
+        out.push(gap(4.0))
+        out.push(col_of(Lay { pad: same(4.0), radius: 8.0, bg: .Some(c.surface), edge: .Some(c.line) }, of))
+    }
+    if all.len() > 0 {
+        let pills: Vec<Bit> = []
+        for g in all { let on = g.name.lower() == mine.lower(); pills.push(Bit.Pill { id: if on { "group:" } else { "group:${g.name}" }, label: d.veil(.Name, g.name), count: g.members.len(), on }) }
+        out.push(gap(12.0)); out.push(words_of(t(d, "settings.accounts.groupExisting"), 12.0, 18.0, c.muted)); out.push(gap(7.0))
+        out.push(row_of(Lay { gap: 7.0, wrap: true }, pills))
+    }
+    let sig = d.pref("signatures").get(id) ?? .Null
+    let html = sign_html(sig)
+    let on = (sig.get("enabled") ?? .Null).as_bool() ?? false
+    out.push(apart(d))
+    out.push(part_head(d, looks.ICON_FILE_TEXT, "settings.accounts.emailSignature", c.accent))
+    out.push(gap(16.0))
+    out.push(row_of(Lay { gap: 16.0, align: .Center, id: "settings.accounts.enableSignature" }, [
+        col_of(Lay {}, [big(d, t(d, "settings.accounts.enableSignature")), calm(d, "settings.accounts.automaticallyAddOutgoingEmails")])
+        small_segments(d, "account.signature.on", t(d, "settings.accounts.enableSignature"), [("true", "views.tristate.yes"), ("false", "views.tristate.no")], if on { "true" } else { "false" })
+    ]))
+    out.push(gap(16.0)); out.push(named(d, "settings.accounts.signatureContent")); out.push(gap(8.0))
+    for one in s.sign_bits(d, "", html, 208.0) { out.push(one.clone()) }
+    out.push(gap(8.0)); out.push(words_of(t(d, "settings.accounts.boldItalicLinksListsSupported"), 12.0, 16.0, c.muted))
+    out.push(gap(4.0)); out.push(words_of(t(d, "settings.accounts.signatureImageHint"), 12.0, 16.0, c.muted))
+    let weight = picture_weight(if s.sign_at("") is .Some(i) { s.sign.of[i].html.clone() } else { html.clone() })
+    if weight > 0 {
+        let size = std.num.max((weight + 512) / 1024, 1)
+        let (key, icon, ink): (str, str, u32) = if size < 100 { ("Good", looks.ICON_CHECK, c.success) } else if size <= 200 { ("Warn", looks.ICON_ALERT_TRIANGLE, c.warning) } else { ("Alert", looks.ICON_ALERT_CIRCLE, c.danger) }
+        out.push(gap(4.0)); out.push(row_of(Lay { gap: 6.0, align: .Center }, [sign(icon, 13.0, ink), strong_of(d.words.tv("settings.accounts.signatureImage$key", [("size", .Text("$size"))]), 12.0, 16.0, ink)]))
+    }
+    out
+}
+
+fn State.aliases_bits(s: State, d: frame.Desk, id: str) -> Vec<Bit> {
+    let c = d.c
+    let fact = s.acc.fact(id)
+    let login = email_of(d, id)
+    let busy = s.acc.looking.contains(id)
+    let seen = s.acc.looked.find_index { l => l.id == id }
+    let hint = if fact.jmap != "" { "settings.accounts.aliases.hintJmap" } else if fact.google { "settings.accounts.aliases.hintGmail" } else { "settings.accounts.aliases.hintOther" }
+    let told: str = if busy { t(d, "settings.accounts.aliases.looking") } else if seen is .Some(i) {
+        let how = s.acc.looked[i].status
+        let known = if among(["ok", "unsupported", "denied"], how) { how.clone() } else { "error" }
+        t(d, if fact.jmap != "" && (known == "ok" || known == "denied") { "settings.accounts.aliases.statusJmap.$known" } else { "settings.accounts.aliases.status.$known" })
+    } else { "" }
+    let first = default_from(d, id).lower()
+    let plain = (d.pref("displayNames").get(id) ?? .Null).as_str() ?? ""
+    let shown = if plain != "" { plain } else { let n = name_of(d, id); if n.lower() == login.lower() { "" } else { n } }
+    let rows: Vec<Bit> = []
+    let about: Vec<Bit> = [row_of(Lay { gap: 8.0, align: .Center }, [hug(d.veil(.Email, login), 14.0, 20.0, looks.MONO, c.ink), mark_of(t(d, "settings.accounts.aliases.badgeLogin"), c.tint, c.accent)])]
+    if shown != "" { about.push(words_of(d.words.tv("settings.accounts.aliases.loginName", [("name", .Text(d.veil(.Name, shown)))]), 12.0, 16.0, c.muted)) }
+    rows.push(row_of(Lay { gap: 12.0, pad: sides(12.0, 14.0) }, [radio(d, "alias.default:", first == "" || first == login.lower(), login), col_of(Lay { gap: 6.0 }, about)]))
+    for one in aliases_of(d, id) {
+        rows.push(Bit.Rule { rgb: c.line })
+        rows.push(s.alias_row(d, one, first, shown))
+    }
+    let top: Vec<Bit> = [
+        row_of(Lay { gap: 16.0, wrap: false }, [col_of(Lay { gap: 4.0 }, [part_head(d, looks.ICON_AT_SIGN, "settings.accounts.aliases.listTitle", c.accent), calm(d, hint)])])
+        gap(12.0)
+        push(Btn { icon: looks.ICON_REFRESH_CW.clone(), busy, ..btn("alias.look", t(d, "settings.accounts.aliases.refresh"), .Subtle) })
+        gap(8.0), col_of(Lay { min_h: 19.5 }, [words_of(if told == "" { " " } else { told }, 13.0, 19.5, c.muted)]), gap(16.0)
+        named(d, "settings.accounts.aliases.defaultAddress"), gap(4.0), calm(d, "settings.accounts.aliases.defaultHint"), gap(12.0)
+        col_of(Lay { radius: 10.0, bg: .Some(c.surface), edge: .Some(c.line) }, rows)
+    ]
+    if aliases_of(d, id).is_empty() { top.push(gap(12.0)); top.push(calm(d, "settings.accounts.aliases.empty")) }
+    top.push(gap(16.0))
+    top.push(row_of(Lay { gap: 12.0, align: .End }, [
+        col_of(Lay { gap: 8.0 }, [named(d, "settings.accounts.aliases.addAddress"), Bit.Quiet { id: "alias.new", name: t(d, "settings.accounts.aliases.addAddress"), hint: t(d, "settings.accounts.aliases.addPlaceholder"), value: s.acc.alias_new.clone(), w: 0.0, small: false }])
+        col_of(Lay { w: .Pt { n: 176.0 }, gap: 8.0 }, [named(d, "settings.accounts.aliases.addName"), Bit.Quiet { id: "alias.newname", name: t(d, "settings.accounts.aliases.addName"), hint: d.veil(.Name, shown), value: s.acc.alias_name.clone(), w: 0.0, small: false }])
+        push(Btn { size: .Lg, icon: looks.ICON_PLUS.clone(), disabled: std.text.trim(s.acc.alias_new) == "", ..btn("alias.add", t(d, "settings.accounts.aliases.add"), .Primary) })
+    ]))
+    if s.acc.alias_error != "" { top.push(gap(8.0)); top.push(words_of(t(d, s.acc.alias_error), 14.0, 20.0, c.danger)) }
+    if seen is .Some(i) {
+        let chips: Vec<Bit> = []
+        let has = aliases_of(d, id).map { a => field_text(a, "address").lower() }
+        let found = s.acc.looked[i].found
+        for n in 0..found.len() {
+            let a = field_text(found.at(n) ?? .Null, "address")
+            if a == "" || a.lower() == login.lower() || has.contains(a.lower()) { continue }
+            chips.push(row_of(Lay { w: .Hug, gap: 4.0, pad: sides(4.0, 10.0), h: 28.0, radius: 8.0, align: .Center, edge: .Some(c.line), hover: .Some(c.hover), press: "alias.take:$a", name: d.words.tv("settings.accounts.aliases.addSuggestion", [("address", .Text(d.veil(.Email, a)))]) }, [sign(looks.ICON_PLUS, 12.0, c.muted), hug(d.veil(.Email, a), 12.0, 18.0, looks.MONO, c.muted)]))
+        }
+        if chips.len() > 0 { top.push(gap(16.0)); top.push(words_of(t(d, "settings.accounts.aliases.suggestionsTitle"), 14.0, 20.0, c.ink)); top.push(gap(8.0)); top.push(row_of(Lay { gap: 8.0, wrap: true }, chips)) }
+    }
+    top
+}
+fn mark_of(words: str, bg: u32, ink: u32) -> Bit { row_of(Lay { w: .Hug, h: 20.0, pad: sides(0.0, 8.0), radius: 10.0, align: .Center, bg: .Some(bg) }, [hug(words, 11.0, 18.0, looks.MEDIUM, ink)]) }
+fn radio(d: frame.Desk, id: str, on: bool, address: str) -> Bit {
+    let c = d.c
+    let edge = if on { c.fill } else { c.strong }
+    col_of(Lay { w: .Pt { n: 16.0 }, pad: Around { top: 3.0 } }, [row_of(Lay { w: .Pt { n: 16.0 }, h: 16.0, radius: 8.0, align: .Center, justify: .Center, bg: .Some(c.bg), edge: .Some(edge), edge_w: if on { 2.0 } else { 1.0 }, press: id.clone(), chosen: .Some(on), name: d.words.tv("settings.accounts.aliases.useByDefaultFor", [("address", .Text(d.veil(.Email, address)))]) }, if on { [Bit.Dot { w: 8.0, h: 8.0, rgb: c.fill, radius: 4.0 }] } else { [] })])
+}
+fn State.alias_row(s: State, d: frame.Desk, one: std.json.Value, first: str, shown: str) -> Bit {
+    let c = d.c
+    let a = field_text(one, "address")
+    let from = field_text(one, "source")
+    let own = one.get("signature") ?? .Null
+    let id: str = "alias.name:$a"
+    let name = if s.acc.typed_for == id { s.acc.typed.clone() } else { (one.get("name") ?? .Null).as_str() ?? "" }
+    let of: Vec<Bit> = [
+        row_of(Lay { gap: 8.0, align: .Center }, [hug(d.veil(.Email, a), 14.0, 20.0, looks.MONO, c.ink), mark_of(t(d, "settings.accounts.aliases.source.${if from == "provider" || from == "detected" { from } else { "manual" }}"), c.hover, c.muted)])
+        col_of(Lay { gap: 4.0 }, [tiny(d, "settings.accounts.aliases.nameLabel"), typed_name(d, Bit.Quiet { id, name: t(d, "settings.accounts.aliases.nameLabel"), hint: d.veil(.Name, shown), value: name, w: wider(d, 302.48), small: true })])
+        col_of(Lay {}, [gap(12.0), row_of(Lay { w: .Pt { n: wider(d, 302.48) }, gap: 16.0, align: .Center }, [one_of(t(d, "settings.accounts.aliases.signatureLabel"), 12.0, 16.0, looks.REGULAR, c.muted), alias_signature(d, a, !own.is_null())])])
+    ]
+    if !own.is_null() { for it in s.sign_bits(d, a, sign_html(own), 160.0) { of.push(it.clone()) }; of.push(tiny(d, "settings.accounts.aliases.signatureOwnHint")) }
+    row_of(Lay { gap: 12.0, pad: sides(12.0, 14.0) }, [
+        radio(d, "alias.default:$a", first == a.lower(), a)
+        col_of(Lay { gap: 6.0 }, of)
+        row_of(Lay { w: .Hug, gap: 4.0 }, [push(btn("verify:$a", t(d, "settings.accounts.verify"), .Ghost)), push(Btn { icon: looks.ICON_TRASH_2.clone(), ..btn("alias.remove:$a", t(d, "common.remove"), .Ghost) })])
+    ])
+}
+fn alias_signature(d: frame.Desk, a: str, own: bool) -> Bit {
+    let (c, all): (looks.Colors, Vec<Bit>) = (d.c, [])
+    for (mine, id, key) in [(false, "alias.account", "settings.accounts.aliases.signatureAccount"), (true, "alias.own", "settings.accounts.aliases.signatureOwn")] {
+        let on = mine == own
+        all.push(row_of(Lay { w: .Hug, h: 28.0, pad: sides(0.0, if on { 8.0 } else { 9.0 }), radius: 6.0, align: .Center, bg: .Some(if on { c.fill } else { c.bg }), hover: .Some(if on { c.fill } else { c.hover }), edge: if on { .Some(looks.mix(c.fill, 0xffffff, 30)) } else { .None }, press: if on { "" } else { "$id:$a" }, name: t(d, key), chosen: .Some(on) }, [hug(t(d, key), 13.0, 17.55, looks.MEDIUM, if on { 0xffffff } else { c.muted })]))
+    }
+    row_of(Lay { w: .Hug, h: 34.0, pad: same(2.0), gap: 2.0, radius: 8.0, bg: .Some(c.bg), edge: .Some(c.line), name: d.words.tv("settings.accounts.aliases.signatureFor", [("address", .Text(d.veil(.Email, a)))]) }, all)
+}

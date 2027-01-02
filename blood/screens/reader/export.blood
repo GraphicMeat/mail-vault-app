@@ -1,0 +1,341 @@
+/// Mail as a picture or as an HTML file, which Premium has. A hidden page (page/exporter.js) makes the files and shows them;
+/// here are the choices, what the page may have, and the writing. A file counts as written only when it was read back.
+namespace reader
+
+@derive(Copy, Eq, Show)
+pub enum ExportDo { Tab { html: bool }, Separate { on: bool }, Wide { px: f32 }, Mirror, Files, Redact, Bar { on: bool }, Go, Cancel, Upgrade, Everything, Sample { at: u64 }, Look { at: u64 }, Social, Post(PostDo) }
+
+/// A file on its way to the disk.
+struct Out { path: str, bytes: std.bytes.Bytes, label: str, extra: bool, tries: u64 = 1, done: bool = false, ok: bool = false }
+struct Made { name: str, stem: str = "", base64: str }
+
+pub struct Export {
+    open: bool = false
+    pub mails: Vec<frame.Key> = []
+    // What the person chose; kept until the program ends.
+    html: bool = false
+    separate: bool = false
+    /// `.None` until it was chosen: then pictures come along unless they are held back in the reader too.
+    mirror: Option<bool> = .None
+    with_files: bool = true
+    redact: bool = false
+    bar: bool = false
+    width: f32 = 820.0
+    busy: bool = false
+    notice: str = ""
+    /// The page that makes them, how manyeth it is, and the last thing it was asked for.
+    page: Maker = .None
+    pages: u64 = 0
+    turn: u64 = 0
+    /// Ordered when the letters are here: the preview, and the files.
+    wants_look: bool = false
+    wants_files: bool = false
+    /// The preview stands; what was asked before `least` doesn't count.
+    shown: bool = false
+    unmade: bool = false
+    least: u64 = 0
+    /// The files of the mails: the mail, the place among its parts, the data.
+    parts: Vec<(u64, u64, str)> = []
+    parts_wait: u64 = 0
+    lost_mails: Vec<str> = []
+    lost_files: Vec<str> = []
+    made: Vec<Made> = []
+    extra: Vec<Made> = []
+    out: Vec<Out> = []
+    /// The third format, a picture to post: its choices, whether they are new, and that names are masked in it.
+    social: bool = false
+    post: Post = Post {}
+    post_new: bool = false
+    ground_new: bool = false
+    brand_new: bool = false
+    veil: bool = true
+    /// The last preview that was ordered is masked.
+    masked: bool = false
+    /// Without Premium: samples are shown in place of the choices. They are kept, for the language they are in.
+    trying: bool = false
+    samples: Vec<Made> = []
+    samples_in: str = ""
+}
+struct Width { low: f32, high: f32, step: f32 }
+/// Today's EMAIL_WIDTH; it starts at 820.
+const WIDTH_FIRST: u64 = 820
+const WIDTH: Width = Width { low: 480.0, high: 1600.0, step: 20.0 }
+pub const EXPORT_SLOT: u32 = 497
+/// The preview waits until the slider rests: today's PREVIEW_SETTLE_MS.
+const SETTLE_MS: u64 = 300
+/// The words that the files have in them; page/words.js gets them with each order.
+const EXPORT_WORDS: [str; 15] = [
+    "common.from", "common.to", "export.imageNotMirrored", "svc.exportDocument.cc", "svc.exportDocument.date", "svc.exportDocument.exportedFromMailvault"
+    "svc.exportDocument.noMessageId", "svc.exportDocument.noSubject", "svc.exportDocument.unavailable", "svc.exportDocument.unknownSender"
+    "svc.exportNaming.of", "svc.exportNaming.to", "svc.exportNaming.untitled", "svc.exportDocument.trackingPixelsRemoved", "svc.exportDocument.remoteAssetsMirrored"
+]
+
+fn State.export(mut s: State, mut d: frame.Desk, mails: Vec<frame.Key>) {
+    if mails.is_empty() { return }
+    let w = d.words
+    let title = if mails.len() > 1 { w.tv("export.dialog.exportMessagesTitle", [("count", .Count(mails.len().to_i64()))]) } else { w.t("export.dialog.exportMessageTitle") }
+    if !d.premium { s.samples_open(mut d); return }
+    s.ex.open = true
+    s.ex.trying = false
+    s.ex.post = post_of(d)
+    s.ex.post_new = false
+    s.ex.ground_new = false
+    s.ex.brand_new = false
+    s.ex.veil = true
+    s.ex.masked = false
+    s.ex.mails = mails.clone()
+    s.ex.busy = false
+    s.ex.notice = ""
+    s.ex.parts.clear()
+    s.ex.made.clear()
+    s.ex.extra.clear()
+    s.ex.out.clear()
+    for key in mails { let _ = s.hold(mut d, key) }
+    if d.private_mode { s.export_redact(true) }
+    d.dialog(layers.Dialog { key: "reader:export", title, size: .Full, body: true })
+    s.export_look(mut d)
+}
+fn State.export_closed(mut s: State, mut d: frame.Desk, key: str) {
+    if key != "reader:export" || !s.ex.open { return }
+    s.ex.open = false
+    s.post_keep(mut d)
+    s.ex.mails.clear()
+    s.ex.parts.clear()
+    if !(s.ex.page is .None) { d.web(.Close { slot: EXPORT_SLOT }); s.ex.page = .None }
+}
+/// Redacting starts without the files: nobody looks into them.
+fn State.export_redact(mut s: State, on: bool) {
+    if on && !s.ex.redact { s.ex.with_files = false }
+    s.ex.redact = on
+}
+pub fn State.mirrors(s: State, d: frame.Desk) -> bool { s.ex.mirror ?? !d.flag("holdExternalContent", false) }
+fn State.covers(s: State, d: frame.Desk) -> bool { if s.ex.social { s.ex.veil || d.private_mode } else { s.ex.redact || d.private_mode } }
+
+fn State.export_on(mut s: State, mut d: frame.Desk, what: ExportDo) {
+    if s.ex.trying { s.sample_on(mut d, what); return }
+    if s.ex.busy { return }
+    match what {
+        .Tab { html } => { s.ex.html = html; s.ex.social = false }
+        .Social => { s.ex.html = false; s.ex.social = true }
+        .Post(one) => s.post_on(d, one)
+        .Separate { on } => s.ex.separate = on
+        .Wide { px } => s.ex.width = px
+        .Mirror => s.ex.mirror = .Some(!s.mirrors(d))
+        .Files => { s.ex.with_files = !s.ex.with_files; return }
+        .Redact => s.export_redact(!s.ex.redact)
+        .Bar { on } => s.ex.bar = on
+        .Cancel => { d.shut("reader:export"); s.export_closed(mut d, "reader:export"); return }
+        .Go => { s.export_go(mut d); return }
+        _ => return
+    }
+    s.export_look(mut d)
+}
+/// Another preview, when things rest.
+fn State.export_look(mut s: State, mut d: frame.Desk) {
+    s.ex.turn += 1
+    s.ex.unmade = false
+    // The uncovered one goes now, not when the covered one comes.
+    let masked = s.covers(d)
+    if masked && !s.ex.masked {
+        s.ex.shown = false; s.ex.least = s.ex.turn; if s.ex.page is .Ready { d.web(.Eval { slot: EXPORT_SLOT, js: "exporter.clear()" }) }
+    }
+    s.ex.masked = masked
+    d.after(.Reader, "export:${s.ex.turn}", SETTLE_MS)
+}
+fn State.export_rested(mut s: State, tag: str) { if s.ex.open && tag == "export:${s.ex.turn}" { s.ex.wants_look = true } }
+/// Private mode came while the dialog is open.
+fn State.export_cover(mut s: State, mut d: frame.Desk) { if s.ex.open && !s.ex.trying && d.private_mode { s.export_redact(true); s.export_look(mut d) } }
+
+/// Nothing of it is still on its way.
+fn Mail.settled(m: Mail) -> bool { match m.phase { .Reading => false, .Failed | .Gone => true, .Ready => m.letter.html.trim() == "" || (!(m.scanning is .Waiting) && !m.pictures_wait) } }
+fn Mail.sound(m: Mail) -> bool { m.phase is .Ready && !m.letter.locked() }
+/// Goes on with what waited: after everything that is heard.
+fn State.export_step(mut s: State, mut d: frame.Desk) {
+    if !s.ex.open || s.ex.trying || !(s.ex.wants_look || s.ex.wants_files) { return }
+    for key in s.ex.mails { if s.find(key) is .Some(i) { if !s.mails[i].settled() { return } } }
+    if s.ex.page is .None {
+        s.ex.page = .Loading
+        s.ex.pages += 1
+        d.web(.Open { slot: EXPORT_SLOT, flags: 0, w: 900.0, h: 600.0, ground: d.c.bg })
+        d.web(.Load { slot: EXPORT_SLOT, html: export_page(d.c) })
+    }
+    if !(s.ex.page is .Ready) { return }
+    if s.ex.wants_look { s.ex.wants_look = false; d.web(.Eval { slot: EXPORT_SLOT, js: "exporter.run(${s.export_order(d, true)})" }) }
+    if s.ex.wants_files && s.ex.parts_wait == 0 { s.ex.wants_files = false; d.web(.Eval { slot: EXPORT_SLOT, js: "exporter.run(${s.export_order(d, false)})" }) }
+}
+/// It may load nothing, and what it draws of a mail lies in frames without scripts.
+pub fn export_page(c: looks.Colors) -> str {
+    "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:\"><style>html,body{margin:0;height:100%;background:${looks.hex(c.bg)}}#box{box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:8px;overflow:auto;padding:8px}#box img{display:block;width:100%;height:auto;flex-shrink:0;border-radius:6px}#box img.card,#box img.clear{width:auto;max-width:100%;max-height:100%;margin:auto;border-radius:0}#box img.clear{background:repeating-conic-gradient(#d4d4d8 0% 25%,#fff 0% 50%) 50%/12px 12px}#box iframe{width:100%;flex:1;min-height:0;border:0;border-radius:6px;background:#fff}</style></head><body><div id=\"box\"></div><script>$EXPORTER</script></body></html>"
+}
+fn person_json(p: Person) -> str { "{\"name\":${quoted(p.name)},\"address\":${quoted(p.address)}}" }
+fn people_json(all: Vec<Person>) -> str { "[${std.text.join(all.map(|p| person_json(p)), ",")}]" }
+fn email_of(d: frame.Desk, account: str) -> str { for a in d.accounts { if a.id == account { return a.email.clone() } }; "" }
+fn export_words(w: words.Words) -> str {
+    let texts: Vec<str> = ["\"locale\":${quoted(w.lang.code())}"]
+    for key in EXPORT_WORDS { texts.push("${quoted(key)}:${quoted(w.t(key))}") }
+    // The page fills the number in itself.
+    for (n, end) in [(1i64, ".1"), (5i64, "")] { texts.push("${quoted("common.messageCount$end")}:${quoted(w.tv("common.messageCount", [("count", .Count(n))]).replace("$n", "{{count}}"))}") }
+    "{${std.text.join(texts, ",")}}"
+}
+/// What the page is told to make.
+fn State.export_order(s: State, d: frame.Desk, look: bool) -> str {
+    let w = d.words
+    let all: Vec<str> = []
+    for key in s.ex.mails {
+        let Option.Some(i) = s.find(key) else { continue }
+        let m = s.mails[i]
+        if !m.sound() || s.ex.social && key != s.post_mail(d) { continue }
+        let l = m.letter
+        let parts: Vec<str> = []
+        for (at, data) in m.pictures { if data != "" { parts.push("${quoted(l.files[at].cid)}:${quoted(data)}") } }
+        let files: Vec<str> = []
+        if !look { for (serial, at, data) in s.ex.parts { if serial == m.serial && data != "" { files.push("{\"name\":${quoted(l.files[at].name)},\"kind\":${quoted(l.files[at].kind)},\"base64\":${quoted(data)}}") } } }
+        let stamp = if when(d, l.date) is .Some(t) { w.date_time(t, prefs(d)) } else { "" }
+        // Trackers are out already, when the person has them taken out; the file says how many.
+        let removed = if m.scan.html is .Some(_) { m.scan.trackers } else { 0 }
+        all.push("{\"uid\":${key.uid},\"subject\":${quoted(l.subject)},\"from\":${person_json(l.from)},\"to\":${people_json(l.to)},\"cc\":${people_json(l.cc)},\"replyTo\":${people_json(l.reply_to)},\"date\":${quoted(l.date)},\"stamp\":${quoted(stamp)},\"messageId\":${quoted(l.id)},\"html\":${quoted(m.scan.html ?? l.html.clone())},\"text\":${quoted(l.text)},\"removed\":$removed,\"parts\":{${std.text.join(parts, ",")}},\"accountEmail\":${quoted(email_of(d, key.account))},\"files\":[${std.text.join(files, ",")}]}")
+    }
+    let covers = if look || s.ex.social { s.covers(d) } else { s.ex.redact }
+    let redact = if covers { "{\"style\":\"${if !s.ex.social && (s.ex.bar || s.ex.html) { "bar" } else { "blur" }}\",\"names\":[${std.text.join(s.names(d).map(|n| quoted(n)), ",")}]}" } else { "null" }
+    let first = s.ex.mails[0].clone()
+    let layout = if s.ex.separate && !s.ex.html && s.ex.mails.len() > 1 { "separate" } else { "single" }
+    "{\"id\":${s.ex.turn},\"show\":$look,\"format\":\"${if s.ex.html { "html" } else { "image" }}\",\"layout\":\"$layout\",\"mirror\":${s.mirrors(d)},\"redact\":$redact,\"width\":${(if s.ex.social { s.ex.post.wide } else { s.ex.width }).round().to_i64()},\"social\":${if s.ex.social { s.post_json() } else { "null" }},\"account\":${quoted(email_of(d, first.account))},\"mailbox\":${quoted(first.mailbox)},\"words\":${export_words(w)},\"messages\":[${std.text.join(all, ",")}]}"
+}
+
+/// The files are asked for: first what hangs on the mails, then the page makes them.
+fn State.export_go(mut s: State, mut d: frame.Desk) {
+    s.ex.busy = true
+    s.ex.notice = ""
+    s.ex.parts.clear()
+    s.ex.lost_files.clear()
+    s.ex.parts_wait = 0
+    s.ex.wants_files = true
+    if s.ex.with_files && !s.ex.social {
+        for key in s.ex.mails.clone() { if s.find(key) is .Some(i) { if s.mails[i].sound() {
+            let at = real_files(s.mails[i].letter).map(|f| "${f.at}")
+            if at.is_empty() { continue }
+            s.ex.parts_wait += 1
+            d.call(.Reader, "export files:${s.mails[i].serial}", client.Method.MAILDIR_READ_ATTACHMENTS, "${place_json(key)},\"attachmentIndices\":[${std.text.join(at, ",")}]}")
+        } } }
+    }
+    s.export_step(mut d)
+}
+fn State.export_parts(mut s: State, i: u64, value: std.json.Value) {
+    if !s.ex.open || s.ex.parts_wait == 0 { return }
+    s.ex.parts_wait -= 1
+    let all = real_files(s.mails[i].letter)
+    for k in 0..all.len() {
+        let data = ((value.at(k) ?? .Null).as_str() ?? "").replace("\n", "").replace("\r", "")
+        if data == "" { s.ex.lost_files.push(all[k].name.clone()) } else { s.ex.parts.push((s.mails[i].serial, all[k].at, data)) }
+    }
+}
+/// What the helper program fetched for the page, or that it couldn't: `asset:<page>:<number>`.
+fn State.export_asset(s: State, mut d: frame.Desk, parts: Vec<str>, result: Result<str, client.CallError>) {
+    if parts.len() < 3 || "${s.ex.pages}" != parts[1] || !(s.ex.page is .Ready) { return }
+    let asset = if result is .Ok(text) { (std.json.Value.parse(text) ?? .Null).encode() } else { "null" }
+    d.web(.Eval { slot: EXPORT_SLOT, js: "exporter.fetched(${parts[2]},$asset)" })
+}
+
+/// What the page said.
+fn State.export_said(mut s: State, mut d: frame.Desk, kind: str, body: std.json.Value) {
+    if !s.ex.open { return }
+    if s.ex.trying { s.sample_said(mut d, kind, body); return }
+    match kind {
+        "loaded" => s.ex.page = .Ready
+        "gone" => {
+            s.ex.page = .None
+            d.web(.Close { slot: EXPORT_SLOT })
+            s.ex.shown = false
+            if s.ex.busy { s.export_failed(d.words.t("export.dialog.messageCouldExported")) } else { s.ex.unmade = true }
+            return
+        }
+        _ => {}
+    }
+    let id = number_of(body, "id")
+    match word_of(body, "type") {
+        "fetch" => d.call(.Reader, "asset:${s.ex.pages}:${number_of(body, "n")}", client.Method.FETCH_REMOTE_ASSET, "{\"url\":${quoted(word_of(body, "url"))},\"accountEmail\":${quoted(word_of(body, "account"))}}")
+        "shown" => if id >= s.ex.least { s.ex.shown = true; s.ex.unmade = false }
+        "unmade" => if !flag_of(body, "show") { if s.ex.busy { s.export_failed(d.words.t("export.dialog.messageCouldExported")) } } else if id == s.ex.turn { s.ex.shown = false; s.ex.unmade = true }
+        "built" => if s.ex.busy { s.export_built(mut d, body) }
+        _ => {}
+    }
+}
+fn State.export_failed(mut s: State, why: str) { s.ex.busy = false; s.ex.wants_files = false; s.ex.notice = why.clone() }
+fn State.export_built(mut s: State, mut d: frame.Desk, body: std.json.Value) {
+    s.ex.made.clear()
+    s.ex.extra.clear()
+    s.ex.lost_mails = names_in(body.get("lost") ?? .Null)
+    for key in s.ex.mails { if s.find(key) is .Some(i) { if !s.mails[i].sound() { s.ex.lost_mails.push(s.mails[i].letter.subject.clone()) } } }
+    for f in list_of(body, "files") { s.ex.made.push(Made { name: word_of(f, "name"), base64: word_of(f, "base64") }) }
+    for f in list_of(body, "sidecars") { s.ex.extra.push(Made { name: word_of(f, "name"), stem: word_of(f, "stem"), base64: word_of(f, "base64") }) }
+    if s.ex.made.is_empty() { s.export_failed(d.words.t("export.dialog.messageCouldExported")); return }
+    if s.ex.made.len() == 1 { d.orders.push(.PickSave { who: .Reader, tag: "export", name: s.ex.made[0].name.clone() }) }
+    else { d.orders.push(.PickFiles { who: .Reader, tag: "export", folders: true, many: false, kinds: [] }) }
+}
+
+/// "a/b.png" as ("a/", "b", ".png").
+pub fn path_parts(path: str) -> (str, str, str) {
+    let (cut, dot): (u64, u64) = (0, 0)
+    let at: u64 = 0
+    for b in std.bytes.of_str(path) { at += 1; if b == '/' { cut = at; dot = 0 }; if b == '.' && at - 1 > cut { dot = at - 1 } }
+    if dot == 0 { dot = path.len() }
+    (path[0..cut].clone(), path[cut..dot].clone(), path[dot..path.len()].clone())
+}
+/// The person said where, or changed their mind.
+fn State.export_path(mut s: State, mut d: frame.Desk, _tag: str, path: str) {
+    if !s.ex.open || !s.ex.busy { return }
+    if path == "" { s.ex.busy = false; return }
+    s.ex.out.clear()
+    let one = s.ex.made.len() == 1
+    let cut = path_parts(path)
+    let (dir, stem) = (cut.0.clone(), cut.1.clone())
+    let todo: Vec<(str, str, str, bool)> = []
+    for f in s.ex.made { todo.push((if one { path.clone() } else { "$path/${safe_leaf(f.name)}" }, f.base64.clone(), f.name.clone(), false)) }
+    for f in s.ex.extra { todo.push((if one { "$dir$stem - ${safe_leaf(f.name)}" } else { "$path/${f.stem} - ${safe_leaf(f.name)}" }, f.base64.clone(), f.name.clone(), true)) }
+    for (to, data, label, extra) in move todo {
+        let raw = std.bytes.of_str(data)
+        let bytes = std.enc.base64_decode_vec(raw.view_of(), .Standard) catch { _ => { s.ex.lost_files.push(label.clone()); continue } }
+        s.ex.out.push(Out { path: to, bytes: std.bytes.Bytes.from_vec(move bytes), label, extra })
+    }
+    // The dialog asked about the one file itself; for the others nobody did, so nothing is overwritten.
+    for k in 0..s.ex.out.len() { if one && !s.ex.out[k].extra { s.export_write(mut d, k) } else { d.orders.push(.ReadFile { who: .Reader, tag: "export there:$k", path: s.ex.out[k].path.clone() }) } }
+    if s.ex.out.is_empty() { s.export_failed(d.words.t("export.dialog.messageCouldExported")) }
+}
+fn State.export_write(mut s: State, mut d: frame.Desk, k: u64) {
+    d.orders.push(.WriteFile { path: s.ex.out[k].path.clone(), bytes: s.ex.out[k].bytes.clone() })
+    d.orders.push(.ReadFile { who: .Reader, tag: "export back:$k", path: s.ex.out[k].path.clone() })
+}
+fn State.export_back(mut s: State, mut d: frame.Desk, parts: Vec<str>, bytes: Option<std.bytes.Bytes>) {
+    let k = std.num.parse_u64(parts[1]) ?? 0
+    if !s.ex.open || !s.ex.busy || k >= s.ex.out.len() { return }
+    if parts[0] == "export there" {
+        if bytes is .None { s.export_write(mut d, k); return }
+        // Somebody's file has that name.
+        s.ex.out[k].tries += 1
+        let (dir, stem, end) = path_parts(s.ex.out[k].path)
+        let old = " (${s.ex.out[k].tries - 1})"
+        let plain = if s.ex.out[k].tries > 2 && stem.ends_with(old) { stem[0..stem.len() - old.len()].clone() } else { stem }
+        s.ex.out[k].path = "$dir$plain (${s.ex.out[k].tries})$end"
+        d.orders.push(.ReadFile { who: .Reader, tag: "export there:$k", path: s.ex.out[k].path.clone() })
+        return
+    }
+    s.ex.out[k].done = true
+    s.ex.out[k].ok = if bytes is .Some(b) { b.len() == s.ex.out[k].bytes.len() } else { false }
+    for o in s.ex.out { if !o.done { return } }
+    s.export_written(mut d)
+}
+/// All are on the disk, or are known not to be.
+fn State.export_written(mut s: State, mut d: frame.Desk) {
+    let w = d.words
+    s.ex.busy = false
+    let says: Vec<str> = []
+    let bad: Vec<str> = []
+    for o in s.ex.out { if !o.ok { if o.extra { s.ex.lost_files.push(o.label.clone()) } else { bad.push(filed(d, o.label)) } } }
+    s.ex.out.clear()
+    s.ex.made.clear()
+    s.ex.extra.clear()
+    if !bad.is_empty() { says.push(w.tv("export.dialog.exportFailed", [("err", .Text(std.text.join(bad, ", ")))])) }
+    if !s.ex.lost_mails.is_empty() { says.push(w.tv("export.dialog.exportedSomeFailed", [("count", .Count(s.ex.lost_mails.len().to_i64())), ("failed", .Text(std.text.join(s.ex.lost_mails.map(|t| free(s, d, t)), ", ")))])) }
+    if !s.ex.lost_files.is_empty() { says.push(w.tv("export.dialog.attachmentsFailed", [("count", .Count(s.ex.lost_files.len().to_i64())), ("failed", .Text(std.text.join(s.ex.lost_files.map(|t| filed(d, t)), ", ")))])) }
+    if says.is_empty() { d.shut("reader:export"); s.export_closed(mut d, "reader:export") } else { s.ex.notice = std.text.join(says, " ") }
+}

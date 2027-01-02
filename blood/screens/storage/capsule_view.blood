@@ -1,0 +1,417 @@
+/// How Time Capsule looks: the snapshots, an open one, its mail, and the settings page's own card.
+namespace storage
+
+fn caps_page(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let p = s.caps
+    v.col("capsule", ui.Box { h: .Fill }) { mut v =>
+        if p.config { caps_config(mut v, d) }
+        else if !d.premium { caps_gate(mut v, d) }
+        else {
+            if p.open.is_null() { v.col("list", ui.Box { h: .Fill }) { mut v => caps_list(mut v, s, d) } }
+            else { v.col("inside", ui.Box { w: looks.pt(page_w(d) + 56.0), h: .Fill }) { mut v =>
+                v.row("top", ui.Box { h: looks.pt(48.0), gap: 8.0, align: .Center, pad: sides(24.0, 0.0) }) { mut v =>
+                    plain_icon(mut v, c, "back", looks.ICON_CHEVRON_LEFT, d.words.t("common.back"), 32.0, 18.0, .Caps(.Back))
+                    let subject = text_of(p.mail, "subject")
+                    let name = if p.mail.is_null() { d.words.tv("timeCapsule.snapshot", [("formatSnapshotDate", .Text(taken_at(d, p.open)))]) } else if subject == "" { d.words.t("settings.cleanup.emailFallback") } else { d.veil(.Text, subject) }
+                    line(mut v, "title", name, c.ink, 14.0, looks.MEDIUM, if p.mail.is_null() { .Hug } else { .Fill })
+                    v.describe_heading()
+                    if p.mail.is_null() { v.row("note", ui.Box { w: .Hug, pad: ui.Insets { left: 4.0, right: 0.0, top: 0.0, bottom: 0.0 } }) { mut v => line(mut v, "text", d.words.t("timeCapsule.readOnly"), c.muted, 12.0) } }
+                }
+                rule_line(mut v, c, "top-edge")
+                if p.mail.is_null() { caps_browser(mut v, s, d) } else { caps_mail(mut v, s, d) }
+            } }
+        }
+    }
+}
+fn taken_at(d: frame.Desk, v: std.json.Value) -> str { let t = stamp(d, at(v, "timestamp")); if t == "" { text_of(v, "timestamp") } else { t } }
+fn caps_bytes(d: frame.Desk, n: u64) -> str {
+    if n == 0 { return "" }
+    if n < 1024 { return d.words.tv("timeCapsule.b", [("b", .Text("$n"))]) }
+    if n < 1048576 { d.words.tv("timeCapsule.kb", [("b", .Text(fixed(n.to_f64() / 1024.0, 1)))]) } else { d.words.tv("timeCapsule.mb", [("b", .Text(fixed(n.to_f64() / 1048576.0, 1)))]) }
+}
+/// "See everything in Premium", to the website.
+fn everything(mut v: ui.View<Msg>, c: looks.Colors, text: str, move msg: Msg) {
+    let rgb = if v.hover_within(v.scope_id().child("everything")) { c.accent } else { c.muted }
+    v.row("everything", ui.Box { w: .Hug, h: looks.pt(16.0), gap: 6.0, align: .Center }) { mut v => line(mut v, "label", text, rgb, 12.0); looks.icon(mut v, "icon", looks.ICON_EXTERNAL_LINK, 12.0, rgb) }
+    v.describe_label(text)
+    v.on_click(move msg)
+}
+fn centred(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, size: f32, high: f32, w: f32, weight: u8 = looks.REGULAR) {
+    v.col(key, ui.Box { w: looks.pt(w) }) { mut v => controls.text_block(mut v, "text", text, rgb, size, high, weight, .Center) }
+}
+fn caps_gate(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    v.col("gate", ui.Box { w: looks.pt(page_w(d) + 56.0), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        looks.icon(mut v, "lock", looks.ICON_LOCK, 40.0, c.muted)
+        v.spacer("a", looks.pt(1.0), looks.pt(16.0))
+        line(mut v, "title", w.t("timeCapsule.timeCapsulePremiumFeature"), c.ink, 16.0, looks.SEMIBOLD)
+        v.spacer("b", looks.pt(1.0), looks.pt(8.0))
+        centred(mut v, "text", w.t("timeCapsule.browseMailboxAtAnyPointInTime"), c.muted, 14.0, 20.0, 448.0)
+        let cost = price(d)
+        if cost != "" { v.spacer("c", looks.pt(1.0), looks.pt(12.0)); line(mut v, "price", cost, c.muted, 12.0) }
+        v.spacer("d", looks.pt(1.0), looks.pt(16.0))
+        let round = v.style(ui.Style { radius: 14.0, bg: looks.paint(c.fill), hover_bg: looks.paint(c.fill_hover), pad: sides(12.0, 0.0) })
+        v.row("upgrade", ui.Box { w: .Hug, h: looks.pt(28.0), align: .Center, style: round }) { mut v => line(mut v, "label", w.t("common.upgrade"), 0xffffff, 12.0, looks.SEMIBOLD) }
+        v.describe_label(w.t("common.upgrade"))
+        v.on_click(.Caps(.Upgrade))
+        v.spacer("e", looks.pt(1.0), looks.pt(16.0))
+        everything(mut v, c, w.t("premiumLink.seeEverythingPremium"), .Caps(.Everything))
+    }
+}
+/// The accounts, and the gear of its settings; today these belong to the window around the page.
+fn caps_accounts(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let of = shown_accounts(d)
+    v.row("accounts", ui.Box { gap: 8.0, align: .Center, pad: sides(28.0, 12.0) }) { mut v =>
+        if !s.caps.config && of.len() > 1 { for i in 0..of.len() {
+            let a = of[i]
+            let on = a.id == s.caps.account
+            let style = v.style(ui.Style { radius: 14.0, bg: looks.paint(if on { c.tint } else { c.bg }), hover_bg: looks.paint(if on { c.tint } else { c.hover }), pad: sides(12.0, 6.0) })
+            v.row_at("account", i, ui.Box { w: .Hug, style }) { mut v => line(mut v, "name", d.veil(.Email, a.email), if on { c.accent } else { c.muted }, 12.0, looks.MEDIUM) }
+            v.describe_label(d.veil(.Email, a.email))
+            v.on_click(.Caps(.Account { id: a.id.clone() }))
+            if on { v.describe(ui.SELECTED, "") }
+        } }
+        v.spacer("room", .Fill, looks.pt(1.0))
+        if s.caps.config { controls.icon_button(mut v, c, "back", looks.ICON_CHEVRON_LEFT, d.words.t("common.back"), .Sm, .Caps(.Config { on: false })) }
+        else { controls.button(mut v, c, "settings", d.words.t("settingsPage.settings"), controls.Button { kind: .Secondary, size: .Sm, icon: looks.ICON_SETTINGS, ground: .Some(c.bg) }, .Caps(.Config { on: true })) }
+    }
+    rule_line(mut v, c, "accounts-edge")
+}
+fn caps_list(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let p = s.caps
+    let who = ""
+    for a in d.accounts { if a.id == p.account { who = a.email.clone() } }
+    let pad = v.style(ui.Style { pad: ui.Insets.all(28.0) })
+    v.scroll("scroll", ui.Box { h: .Fill, style: pad }) { mut v => v.col("cards", ui.Box { w: looks.pt(page_w(d)), gap: 24.0 }) { mut v =>
+        let card = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: sides(21.0, 21.0) })
+        v.row("head", ui.Box { gap: 16.0, align: .Center, style: card }) { mut v =>
+            v.col("copy", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                line(mut v, "title", w.t("timeCapsule.mailboxSnapshots"), c.ink, 14.0, looks.SEMIBOLD); v.describe_heading()
+                para(mut v, "note", if who == "" { w.t("timeCapsule.selectAccountViewSnapshots") } else { w.tv("timeCapsule.pointTimeRecords", [("accountEmail", .Text(d.veil(.Email, who)))]) }, c.muted, 12.0)
+            }
+            let busy = p.taking != "" && p.taking == p.account
+            let off = p.taking != "" || who == ""
+            let label = w.t(if busy { "timeCapsule.creating" } else { "timeCapsule.takeSnapshot" })
+            let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(half(off, c.surface, c.fill)), hover_bg: looks.paint(half(off, c.surface, if off { c.fill } else { c.fill_hover })), pad: sides(16.0, 0.0) })
+            v.row("take", ui.Box { w: .Hug, h: looks.pt(32.0), gap: 6.0, align: .Center, style }) { mut v =>
+                let ink = half(off, c.surface, 0xffffff)
+                if busy { spinner(mut v, "busy", 14.0, ink) } else { looks.icon(mut v, "icon", looks.ICON_DOWNLOAD, 14.0, ink) }
+                line(mut v, "label", label, ink, 12.0, looks.MEDIUM)
+            }
+            v.describe_label(label)
+            v.on_click(.Caps(.Take))
+            if off { v.describe(ui.DISABLED, if busy { "busy" } else { "" }) }
+        }
+        if p.error != "" {
+            notice(mut v, c, "error", p.error, .Bad, { mut v => controls.button(mut v, c, "again", w.t("common.retry"), controls.Button { kind: .Secondary, size: .Sm, disabled: p.loading }, .Caps(.Again)) })
+            v.describe_live_polite()
+        }
+        if p.loading && p.list.is_empty() { v.row("loading", ui.Box { pad: sides(0.0, 64.0), justify: .Center }) { mut v => spinner(mut v, "busy", 20.0, c.muted) } }
+        else if p.list.is_empty() { if p.error == "" {
+            let empty = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(33.0) })
+            v.col("none", ui.Box { align: .Center, style: empty }) { mut v =>
+                looks.icon(mut v, "icon", looks.ICON_CALENDAR, 32.0, c.muted)
+                v.spacer("a", looks.pt(1.0), looks.pt(12.0))
+                line(mut v, "title", w.t("timeCapsule.noSnapshotsYet"), c.ink, 14.0, looks.MEDIUM)
+                v.spacer("b", looks.pt(1.0), looks.pt(4.0))
+                centred(mut v, "text", w.t("timeCapsule.snapshotsCreatedAutomatically"), c.muted, 12.0, 16.0, inner_w(d) - 24.0)
+            }
+        } }
+        else { v.col("rows", ui.Box { gap: 8.0 }) { mut v => for i in 0..p.list.len() { snap_row(mut v, s, d, i) } } }
+    } }
+}
+fn snap_row(mut v: ui.View<Msg>, s: State, d: frame.Desk, i: u64) {
+    let c = d.c
+    let w = d.words
+    let snap = s.caps.list[i]
+    let file = text_of(snap, "filename")
+    let over = v.hover_within(v.scope_id().child("snap").index(i))
+    let style = v.style(ui.Style { radius: 12.0, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(if over { looks.mix(c.surface, c.ring, 40) } else { c.line }), pad: ui.Insets.all(17.0) })
+    let name = taken_at(d, snap)
+    v.row_at("snap", i, ui.Box { h: looks.pt(74.0), gap: 12.0, align: .Center, style }) { mut v =>
+        let round = v.style(ui.Style { radius: 20.0, bg: looks.paint(looks.mix(c.surface, c.ring, 10)) })
+        v.row("disc", ui.Box { w: looks.pt(40.0), h: looks.pt(40.0), align: .Center, justify: .Center, style: round }) { mut v => looks.icon(mut v, "icon", looks.ICON_CLOCK, 18.0, c.accent) }
+        v.col("copy", ui.Box { w: .Fill }) { mut v =>
+            line(mut v, "title", name, c.ink, 14.0, looks.MEDIUM, .Fill)
+            line(mut v, "text", w.tv("timeCapsule.emailsFoldersSize", [("emails", .Text(count_text(d, num_of(snap, "total_emails")))), ("folders", .Text("${int_of(snap, "mailbox_count")}")), ("size", .Text(caps_bytes(d, size_of(snap, "size_bytes"))))]), c.muted, 12.0, looks.REGULAR, .Fill)
+        }
+        if s.caps.deleting == file { spinner(mut v, "busy", 14.0, c.muted) }
+        else if s.caps.asking == file {
+            // Once asked, the two answers stay in sight.
+            let hot = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(looks.mix(c.surface, c.danger, 20)), pad: sides(10.0, 4.0) })
+            v.row("delete", ui.Box { w: .Hug, style: hot }) { mut v => line(mut v, "label", w.t("common.delete"), c.danger, 12.0, looks.MEDIUM) }
+            v.describe_label(w.t("common.delete")); v.on_click(.Caps(.Delete { file: file.clone() }))
+            let calm = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.hover), pad: sides(10.0, 4.0) })
+            v.row("keep", ui.Box { w: .Hug, style: calm }) { mut v => line(mut v, "label", w.t("common.cancel"), c.muted, 12.0) }
+            v.describe_label(w.t("common.cancel")); v.on_click(.Caps(.Keep))
+        }
+        else { hidden_icon(mut v, c, over, "ask", looks.ICON_TRASH_2, w.t("common.delete"), .Caps(.AskDelete { file: file.clone() })) }
+    }
+    v.describe_label(name)
+    v.on_click(.Caps(.Open { file: file.clone() }))
+}
+fn box_icon(name: str) -> str {
+    let low = name.lower()
+    if low == "inbox" { looks.ICON_INBOX } else if goes_out(low) { looks.ICON_SEND } else if low.contains("trash") || low.contains("deleted") { looks.ICON_TRASH_2 } else if low.contains("archive") { looks.ICON_ARCHIVE } else if low.contains("draft") { looks.ICON_FILE } else if low.contains("junk") || low.contains("spam") { looks.ICON_ALERT_CIRCLE } else { looks.ICON_FOLDER }
+}
+/// Sent mail's folder by the last part of its name, in today's list of languages.
+fn goes_out(low: str) -> bool {
+    let leaf = low.clone()
+    for cut in ["/", "."] { let parts = leaf.split(cut); leaf = parts[parts.len() - 1].clone() }
+    one_of(std.text.trim(leaf), ["sent", "sent items", "sent mail", "sent messages", "outbox", "gesendet", "gesendete elemente", "gesendete objekte", "envoyes", "envoyés", "messages envoyes", "messages envoyés", "enviados", "elementos enviados", "correo enviado", "inviati", "posta inviata", "verzonden", "verzonden items", "skickat", "skickade objekt", "sendt", "sendte elementer", "lahetetyt", "lähetetyt", "wyslane", "wysłane", "отправленные", "已发送", "已寄出", "送信済み", "보낸 편지함"])
+}
+fn caps_browser(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let p = s.caps
+    v.row("browser", ui.Box { h: .Fill }) { mut v =>
+        let side = v.style(ui.Style { bg: looks.paint(c.surface) })
+        v.col("folders", ui.Box { w: looks.pt(191.0), h: .Fill, style: side }) { mut v =>
+            v.col("who", ui.Box { pad: sides(12.0, 12.0) }) { mut v => para(mut v, "text", d.veil(.Email, text_of(p.open, "account_email")), c.muted, 12.0) }
+            rule_line(mut v, c, "who-edge")
+            let pad = v.style(ui.Style { pad: ui.Insets.all(8.0) })
+            v.scroll("names", ui.Box { h: .Fill, style: pad }) { mut v => v.col("of", ui.Box { gap: 2.0 }) { mut v =>
+                for i in 0..p.boxes.len() {
+                    let b = p.boxes[i]
+                    let on = b.name == p.box
+                    let id = v.scope_id().child("box").index(i)
+                    let rgb = if on { c.accent } else if v.hover_within(id) { c.ink } else { c.muted }
+                    let style = v.style(ui.Style { radius: looks.CORNER, bg: if on { looks.paint(looks.mix(c.surface, c.ring, 10)) } else { .None }, hover_bg: looks.paint(if on { looks.mix(c.surface, c.ring, 10) } else { c.hover }), pad: sides(12.0, 8.0) })
+                    v.row_at("box", i, ui.Box { h: looks.pt(36.0), gap: 10.0, align: .Center, style }) { mut v =>
+                        looks.icon(mut v, "icon", box_icon(b.name), 16.0, rgb)
+                        line(mut v, "name", mailbox_label(b.name), rgb, 14.0, looks.MEDIUM, .Fill)
+                        line(mut v, "count", "${b.total}", rgb, 12.0)
+                    }
+                    v.describe_label(mailbox_label(b.name))
+                    v.on_click(.Caps(.Folder { name: b.name.clone() }))
+                    v.describe_switch(on)
+                }
+            } }
+        }
+        let edge = v.style(ui.Style { bg: looks.paint(c.line) })
+        v.rect("edge", ui.Box { w: looks.pt(1.0), h: .Fill, style: edge })
+        v.col("mails", ui.Box { w: looks.pt(page_w(d) + 56.0 - 192.0), h: .Fill }) { mut v =>
+            if p.error != "" { v.col("error", ui.Box { pad: sides(16.0, 8.0) }) { mut v => para(mut v, "text", p.error, c.danger, 12.0) }; v.describe_live_polite() }
+            if p.mails.is_empty() { v.row("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => line(mut v, "text", w.t("timeCapsule.noEmailsFolder"), c.muted, 14.0) } }
+            else {
+                let (first, end) = caps_window(p, d)
+                let clip = v.style(ui.Style { clip_children: true })
+                v.list("rows", ui.Box { h: .Fill, style: clip }, ui.ListAt { first, end, anchor: first, top: first.to_f32() * CAP_ROW - p.at, sticky: .None, count: p.mails.len() }) { mut v => for i in first..end { caps_row(mut v, s, d, i) } }
+                v.on_input_masked(ui.InputMask.of(.Wheel)) { move e => match e.kind { .Wheel { dy, .. } => .Send(.Caps(.Wheel(dy))), _ => .Pass } }
+            }
+        }
+    }
+}
+fn caps_row(mut v: ui.View<Msg>, s: State, d: frame.Desk, i: u64) {
+    let c = d.c
+    let w = d.words
+    let plain = s.caps.mails[i]
+    let uid = int_of(plain, "uid")
+    let m = s.caps.got.get("$uid") ?? plain.clone()
+    let from = sender_of(m)
+    let subject = text_of(m, "subject")
+    let known = subject != "" || from != ""
+    let title = if subject != "" { d.veil(.Text, subject) } else if known { w.t("common.noSubject") } else { w.tv("timeCapsule.uid", [("email", .Text("$uid"))]) }
+    let style = v.style(ui.Style { bg: if s.caps.uid == uid { looks.paint(looks.mix(c.bg, c.ring, 10)) } else { .None }, hover_bg: looks.paint(c.hover) })
+    v.col_ix(i, ui.Box { h: looks.pt(CAP_ROW), style }) { mut v =>
+        v.row("row", ui.Box { h: looks.pt(55.0), gap: 12.0, align: .Center, pad: sides(16.0, 0.0) }) { mut v =>
+            looks.icon(mut v, "icon", looks.ICON_HARD_DRIVE, 14.0, c.muted)
+            v.col("copy", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                v.row("head", ui.Box { h: looks.pt(20.0), gap: 8.0, align: .Center }) { mut v =>
+                    line(mut v, "subject", title, if known { c.ink } else { c.muted }, 14.0, if known { looks.MEDIUM } else { looks.REGULAR }, .Fill)
+                    if is(m, "hasAttachments") || items(at(m, "attachments")).len() > 0 { looks.icon(mut v, "files", looks.ICON_PAPERCLIP, 12.0, c.muted) }
+                    let day = if when_of(at(m, "date")) is .Some(t) { w.date_only(moment(d, t), d.now, prefs_of(d)) } else { text_of(m, "date") }
+                    if day != "" { controls.text_line(mut v, "date", day, c.muted, 11.0, whole(d, 16.5), looks.REGULAR) }
+                }
+                if from != "" { line(mut v, "from", d.veil(.Name, from), c.muted, 12.0, looks.REGULAR, .Fill) }
+            }
+        }
+        rule_line(mut v, c, "edge")
+    }
+    v.describe_label("$title, ${d.veil(.Name, from)}")
+    v.on_click(.Caps(.Mail { uid }))
+}
+/// "Name <address>, ..." of a mail's people.
+fn people_line(v: std.json.Value) -> str {
+    if v.as_str() is .Some(t) { return t }
+    let out: Vec<str> = []
+    let of = if v.is_object() { let one: Vec<std.json.Value> = []; one.push(v.clone()); one } else { items(v) }
+    for p in of {
+        let (name, address) = (text_of(p, "name"), text_of(p, "address"))
+        let one = if p.as_str() is .Some(t) { t } else if name != "" && name != address { "$name <$address>" } else { address }
+        out.push(move one)
+    }
+    std.text.join(out, ", ")
+}
+/// A mail's words out of its page: the tags left out, lines where blocks end. Nothing of the page runs or loads.
+pub fn page_words(html: str) -> str {
+    let out = ""
+    let i = 0u64
+    let low = html.lower()
+    let whole = low.len() == html.len()
+    while i < html.len() {
+        if html[i..].starts_with("<") {
+            let rest = if whole { low[i..] } else { html[i..] }
+            let skipped = false
+            for (open, close) in [("<style", "</style"), ("<script", "</script"), ("<head", "</head"), ("<!--", "-->")] {
+                if rest.starts_with(open) { i = if place_of(tail(rest, 1), close) is .Some(at) { i + 1 + at + (if close == "-->" { 2 } else { 0 }) } else { html.len() }; skipped = true; break }
+            }
+            if i >= html.len() { break }
+            if skipped && html[i..].starts_with("->") { i += 2; continue }
+            for block in ["<br", "</p", "</div", "</tr", "</h1", "</h2", "</h3", "</li", "</table", "</blockquote"] { if low.len() > i && whole && low[i..].starts_with(block) { out.push("\n"); break } }
+            i = if place_of(html[i..].clone(), ">") is .Some(end) { i + end + 1 } else { html.len() }
+        } else {
+            let end = if place_of(html[i..].clone(), "<") is .Some(n) { i + n } else { html.len() }
+            let text = html[i..end].clone().replace("\r", " ").replace("\n", " ").replace("\t", " ")
+            for (from, to) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] { text = text.replace(from, to) }
+            for word in text.split(" ") { if word != "" { if out != "" && !out.ends_with(" ") && !out.ends_with("\n") && text.starts_with(" ") { out.push(" ") }; out.push(word); out.push(" ") } }
+            if !text.ends_with(" ") && out.ends_with(" ") { out = out[..out.len() - 1].clone() }
+            i = end
+        }
+    }
+    let lines: Vec<str> = []
+    for l in out.split("\n") { let t = std.text.trim(l).clone(); if t != "" || (!lines.is_empty() && lines[lines.len() - 1] != "") { lines.push(t) } }
+    std.text.trim(std.text.join(lines, "\n")).clone()
+}
+fn caps_mail(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let m = s.caps.mail
+    let wide = page_w(d) + 56.0
+    let strip = v.style(ui.Style { bg: looks.paint(c.warning_tint) })
+    v.col("strip", ui.Box { w: looks.pt(wide), h: looks.pt(29.5), style: strip }) { mut v =>
+        v.row("line", ui.Box { h: looks.pt(28.5), align: .Center, justify: .Center }) { mut v => controls.text_line(mut v, "text", w.t("timeCapsule.readOnlySnapshotViewNo"), c.warning, 11.0, whole(d, 16.5), looks.MEDIUM) }
+        let edge = v.style(ui.Style { bg: looks.paint(looks.mix(c.warning_tint, c.warning, 20)) })
+        v.rect("edge", ui.Box { h: looks.pt(1.0), style: edge })
+    }
+    let pad = v.style(ui.Style { pad: sides(24.0, 16.0) })
+    v.scroll("head", ui.Box { max_h: d.size.h * 0.35, style: pad }) { mut v => v.col("of", ui.Box { w: looks.pt(wide - 48.0) }) { mut v =>
+        let subject = text_of(m, "subject")
+        controls.text_block(mut v, "subject", if subject == "" { w.t("common.noSubject") } else { d.veil(.Text, subject) }, c.ink, 18.0, 28.0, looks.SEMIBOLD); v.describe_heading()
+        v.spacer("under", looks.pt(1.0), looks.pt(8.0))
+        v.col("lines", ui.Box { gap: 2.0 }) { mut v =>
+            for (key, label, text) in [("from", "common.from", d.veil(.Name, people_line(at(m, "from")))), ("to", "common.to", d.veil(.Name, people_line(at(m, "to")))), ("cc", "timeCapsule.cc", d.veil(.Name, people_line(at(m, "cc")))), ("date", "timeCapsule.date", stamp(d, at(m, "date")))] {
+                if text == "" && (key == "to" || key == "cc") { continue }
+                v.row(key, ui.Box { gap: 2.81 }) { mut v => line(mut v, "label", w.t(label), c.muted, 14.0, looks.MEDIUM, looks.pt(48.0)); v.col("text", ui.Box { w: .Fill }) { mut v => para(mut v, "of", text, c.ink, 14.0) } }
+            }
+        }
+    } }
+    rule_line(mut v, c, "head-edge")
+    if s.caps.look is .Some(n) {
+        let files = items(at(m, "attachments"))
+        let bar = v.style(ui.Style { bg: looks.paint(c.bg), pad: sides(24.0, 0.0) })
+        v.row("look", ui.Box { h: looks.pt(36.0), gap: 8.0, align: .Center, style: bar }) { mut v =>
+            if s.caps.look_page == "" { spinner(mut v, "busy", 12.0, c.muted) }
+            v.col("name", ui.Box { w: .Fill }) { mut v => line(mut v, "of", if n < files.len() { d.veil(.Filename, text_of(files[n], "filename")) } else { "" }, c.ink, 12.0, looks.MEDIUM) }
+            plain_icon(mut v, c, "shut", looks.ICON_X, w.t("common.close"), 24.0, 14.0, .Caps(.LookShut))
+        }
+        rule_line(mut v, c, "look-edge")
+    }
+    if s.caps.page_up && !d.private_mode { v.col("page", ui.Box { h: .Fill }) { mut v => v.surface("page", caps_slot(), .Fill, .Fill); v.describe_label(w.t("timeCapsule.snapshotEmailBody")) } }
+    else { v.scroll("body", ui.Box { h: .Fill, style: pad }) { mut v => v.col("of", ui.Box { w: looks.pt(wide - 48.0) }) { mut v =>
+        let own = if text_of(m, "text") != "" { text_of(m, "text") } else { text_of(m, "textBody") }
+        let words = if own != "" { own } else { page_words(text_of(m, "html")) }
+        if locked_mail(m) { para(mut v, "locked", w.t("pgp.locked.title"), c.muted, 14.0) }
+        else if words == "" { para(mut v, "none", w.t("timeCapsule.noMessageBodyAvailable"), c.muted, 14.0) }
+        else { para(mut v, "words", d.veil(.Text, words), c.ink, 14.0) }
+    } } }
+    let files = items(at(m, "attachments"))
+    if !files.is_empty() {
+        rule_line(mut v, c, "files-edge")
+        let room = v.style(ui.Style { pad: sides(24.0, 12.0) })
+        v.scroll("files", ui.Box { max_h: 144.0, style: room }) { mut v => v.col("of", ui.Box { w: looks.pt(wide - 48.0), gap: 8.0 }) { mut v =>
+            v.row("said", ui.Box { gap: 12.0 }) { mut v => line(mut v, "count", w.tv("common.attachmentCount", [("count", .Count(files.len().to_i64()))]), c.muted, 12.0); if s.caps.note != "" { line(mut v, "note", s.caps.note, c.muted, 12.0); v.describe_live_polite() } }
+            for i in 0..files.len() { caps_file(mut v, s, d, files[i], i) }
+        } }
+    }
+}
+fn locked_mail(m: std.json.Value) -> bool { let p = at(m, "protection"); text_of(p, "state") == "locked" || is(p, "locked") || is(m, "locked") }
+fn caps_file(mut v: ui.View<Msg>, s: State, d: frame.Desk, f: std.json.Value, i: u64) {
+    let c = d.c
+    let name = if text_of(f, "filename") == "" { d.words.t("common.attachment") } else { text_of(f, "filename") }
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: sides(11.0, 0.0) })
+    v.row_at("file", i, ui.Box { w: .Hug, h: looks.pt(46.0), gap: 8.0, align: .Center, style }) { mut v =>
+        let tile = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(looks.mix(c.bg, c.ring, 10)) })
+        v.row("tile", ui.Box { w: looks.pt(28.0), h: looks.pt(28.0), align: .Center, justify: .Center, style: tile }) { mut v => looks.icon(mut v, "icon", looks.ICON_FILE_TEXT, 14.0, c.accent) }
+        v.col("copy", ui.Box { w: .Hug }) { mut v => line(mut v, "name", d.veil(.Filename, name), c.ink, 12.0, looks.MEDIUM); line(mut v, "size", d.words.bytes(size_of(f, "size")), c.muted, 12.0) }
+        // Only a web view shows a file.
+        if d.mac && looks_like(f) != "" { plain_icon(mut v, c, "look", looks.ICON_EYE, "${d.words.t("email.attachments.preview")} ${d.veil(.Filename, name)}", 24.0, 12.0, .Caps(.Look { at: i })) }
+        let busy = s.caps.path != "" && s.caps.part == i
+        if busy { spinner(mut v, "busy", 12.0, c.muted) } else { plain_icon(mut v, c, "save", looks.ICON_DOWNLOAD, "${d.words.t("common.download")} ${d.veil(.Filename, name)}", 24.0, 12.0, .Caps(.Save { at: i })) }
+    }
+}
+/// What is taken by itself, and how often.
+fn caps_config(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let pad = v.style(ui.Style { pad: ui.Insets.all(28.0) })
+    v.scroll("config", ui.Box { h: .Fill, style: pad }) { mut v => v.col("cards", ui.Box { w: looks.pt(page_w(d)), gap: 24.0 }) { mut v =>
+        if !d.premium {
+            plain(mut v, c, "needs", 8.0) { mut v => v.col("of", ui.Box { align: .Center }) { mut v =>
+                v.spacer("z", looks.pt(1.0), looks.pt(12.0))
+                looks.icon(mut v, "lock", looks.ICON_LOCK, 32.0, c.muted)
+                v.spacer("a", looks.pt(1.0), looks.pt(16.0))
+                line(mut v, "title", w.t("settings.timeCapsule.timeCapsuleRequiresPremium"), c.ink, 14.0, looks.SEMIBOLD)
+                v.spacer("b", looks.pt(1.0), looks.pt(8.0))
+                centred(mut v, "text", w.t("settings.timeCapsule.travelBackTimeThroughMailbox"), c.muted, 12.0, 16.0, 448.0)
+                v.spacer("c", looks.pt(1.0), looks.pt(16.0))
+                everything(mut v, c, w.t("premiumLink.seeEverythingPremium"), .Caps(.Everything))
+                v.spacer("d", looks.pt(1.0), looks.pt(12.0))
+            } }
+            return
+        }
+        plain(mut v, c, "how", 8.0) { mut v =>
+            v.col("top", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 4.0 } }) { mut v => disc_head(mut v, c, looks.ICON_INFO, w.t("settings.timeCapsule.howTimeCapsuleWorks"), "") }
+            para(mut v, "one", w.t("settings.timeCapsule.timeCapsuleLetsTravelBack"), c.muted, 12.0)
+            para(mut v, "two", "${w.t("settings.timeCapsule.actualEmailsAlreadyStoredLocally")} ${w.t("settings.timeCapsule.whatWasThereWhen")}${w.t("settings.timeCapsule.soTheyTakeLittleSpace")}", c.muted, 12.0)
+        }
+        plain(mut v, c, "auto", 16.0) { mut v =>
+            disc_head(mut v, c, looks.ICON_CLOCK, w.t("settings.timeCapsule.automaticSnapshots"), w.t("settings.timeCapsule.snapshotsCreatedAfterSuccessfulBackups"))
+            let on = auto_on(d)
+            let style = v.style(ui.Style { radius: looks.CORNER, border_w: 1.0, border: looks.paint(c.line), hover_bg: looks.paint(c.hover), pad: ui.Insets.all(13.0) })
+            v.row("switch", ui.Box { gap: 12.0, align: .Center, style }) { mut v =>
+                v.col("copy", ui.Box { w: .Fill }) { mut v => para(mut v, "label", w.t("settings.timeCapsule.enableAutomaticSnapshots"), c.ink, 14.0, looks.MEDIUM); para(mut v, "note", w.t("settings.timeCapsule.whenDisabledSnapshotsOnlyCreated"), c.muted, 12.0) }
+                tick_face(mut v, c, "tick", on, c.surface, false)
+            }
+            v.describe_label(w.t("settings.timeCapsule.enableAutomaticSnapshots")); v.on_click(.Caps(.Auto)); v.describe_switch(on)
+            if on { v.col("often", ui.Box { gap: 8.0 }) { mut v =>
+                v.row("label", ui.Box { pad: sides(4.0, 0.0) }) { mut v => line(mut v, "text", w.t("settings.timeCapsule.snapshotFrequency").upper(), c.muted, 12.0, looks.SEMIBOLD) }
+                let now = d.pref("snapshotCadence").as_str() ?? CADENCES[0]
+                let group = v.scope_id()
+                for (i, title, note) in [(0u64, "settings.timeCapsule.afterEveryBackup", "settings.timeCapsule.snapshotCreatedEveryTimeBackup"), (1u64, "settings.timeCapsule.daily", "settings.timeCapsule.mostOneSnapshotPerAccount"), (2u64, "settings.timeCapsule.weekly", "settings.timeCapsule.mostOneSnapshotPerAccount2")] {
+                    let mine = now == CADENCES[i]
+                    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(if mine { looks.mix(c.surface, c.ring, 5) } else { c.surface }), hover_bg: looks.paint(if mine { looks.mix(c.surface, c.ring, 5) } else { c.hover }), border_w: 1.0, border: looks.paint(if mine { c.ring } else { c.line }), pad: ui.Insets.all(13.0) })
+                    v.row_at("cadence", i, ui.Box { gap: 12.0, style }) { mut v =>
+                        v.col("at", ui.Box { w: .Hug }) { mut v =>
+                            let ring = v.style(ui.Style { radius: 8.0, border_w: if mine { 5.0 } else { 1.0 }, border: looks.paint(if mine { c.fill } else { c.strong }) })
+                            v.rect("mark", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), style: ring })
+                        }
+                        v.col("copy", ui.Box { w: .Fill }) { mut v => para(mut v, "title", w.t(title), c.ink, 14.0, looks.MEDIUM); para(mut v, "note", w.t(note), c.muted, 12.0) }
+                    }
+                    v.describe_label(w.t(title)); v.on_click(.Caps(.Often(Pick { at: i }))); v.describe_radio(mine)
+                    for (k, to) in [(ui.KeyIn.Down, (i + 1) % 3), (ui.KeyIn.Up, (i + 2) % 3)] { v.on_key(k, ui.Mods {}, .Caps(.Often(Pick { at: to, focus: .Some(group.child("cadence").index(to)) }))) }
+                }
+            } }
+        }
+        para(mut v, "note", w.t("settings.timeCapsule.canAlwaysTakeManualSnapshot"), c.muted, 12.0)
+    } }
+}
+fn disc_head(mut v: ui.View<Msg>, c: looks.Colors, icon: str, title: str, note: str) {
+    v.row("disc-head", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+        let round = v.style(ui.Style { radius: 20.0, bg: looks.paint(looks.mix(c.surface, c.ring, 10)) })
+        v.row("disc", ui.Box { w: looks.pt(40.0), h: looks.pt(40.0), align: .Center, justify: .Center, style: round }) { mut v => looks.icon(mut v, "icon", icon, 20.0, c.accent) }
+        v.col("copy", ui.Box { w: .Fill }) { mut v => line(mut v, "title", title, c.ink, 14.0, looks.SEMIBOLD); v.describe_heading(); if note != "" { para(mut v, "note", note, c.muted, 12.0) } }
+    }
+}
+/// A small icon that is pressed, without a frame.
+fn plain_icon(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, name: str, side: f32, px: f32, move msg: Msg) {
+    let style = v.style(ui.Style { radius: looks.CORNER, hover_bg: looks.paint(c.hover) })
+    v.row(key, ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style }) { mut v => looks.icon(mut v, "icon", icon, px, c.muted) }
+    v.describe_label(name)
+    v.on_click(move msg)
+}

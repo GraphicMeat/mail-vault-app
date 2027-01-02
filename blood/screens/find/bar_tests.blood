@@ -1,0 +1,65 @@
+namespace find
+
+test "chips stand on one line, and the button for the others takes its place from them" {
+    assert fitting([50.0, 60.0], 120.0) == 2
+    assert fitting([50.0, 60.0, 70.0], 120.0) == 1
+    assert fitting([300.0], 120.0) == 1
+}
+test "times, lanes and the summary say what was read" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        assert took(d.words, 294) == "294 ms" && took(d.words, 8518) == "8.52 s" && took(d.words, 1999) == "2.00 s"
+        let _ = started(mut s, mut d)
+        assert s.first_look()
+        let text = "{\"searchId\":${std.json.encode(s.run.id)},\"sequence\":1,\"rows\":[{\"uid\":1,\"_accountId\":\"a\",\"_mailbox\":\"INBOX\",\"source\":\"local\",\"date\":\"2026-03-01T10:00:00Z\"}],\"localMs\":12,\"localSearched\":8922,\"terminal\":\"complete\"}"
+        s.hear(.Event { topic: .MailSearchProgress, payload: text }, mut d)
+        assert !s.first_look() && s.count_line(d) == "1 match"
+        let lanes = s.lanes(d)
+        assert lanes.len() == 1 && lanes[0].0 && lanes[0].1 == "1/8,922 · 12 ms"
+        assert std.text.contains(s.summary(d), "in all folders")
+    }
+}
+test "the calendar stays within today and the other end, and goes on to the last day" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State {})
+        // 2027-01-04
+        d.now = words.When { at: 1799056800, offset: 0 }
+        s.open = true
+        s.on(.Days(7), mut d)
+        assert s.filters.date_from == "2026-12-29" && s.filters.date_to == "2027-01-04"
+        s.on(.ClearDates, mut d)
+        s.on(.Side(1), mut d)
+        assert s.picks.month == 2027 * 12
+        s.on(.Month(2027 * 12 + 1), mut d)
+        assert s.picks.month == 2027 * 12
+        s.on(.Month(2027 * 12 - 1), mut d)
+        s.on(.Day("2026-12-10"), mut d)
+        assert s.picks.side == 2 && s.filters.date_from == "2026-12-10"
+        s.on(.Month(2026 * 12), mut d)
+        assert s.picks.month == 2026 * 12 + 11
+        s.on(.Day("2026-12-20"), mut d)
+        assert s.picks.side == 0 && s.active(d).len() == 1
+        s.on(.DropActive(0), mut d)
+        assert s.filters.date_from == "" && s.active(d).is_empty()
+    }
+}
+test "folders are found as they are typed, and several senders go in one filter" {
+    provide { std.sys.Host } {
+        let (d, s) = (desk()?, State { open: true })
+        s.on(.Show(.Filters), mut d)
+        s.on(.FolderText("sen"), mut d)
+        assert s.folders_found(d).len() == 1
+        s.on(.FolderEnter, mut d)
+        assert s.filters.folder == "Sent" && !s.picks.folder_open
+        s.on(.WhoText("ann"), mut d)
+        assert s.filters.sender == "ann" && s.kept_senders().is_empty()
+        s.on(.WhoEnter, mut d)
+        s.on(.WhoText("bea"), mut d)
+        s.on(.WhoEnter, mut d)
+        assert s.kept_senders() == ["ann", "bea"]
+        s.on(.WhoRub, mut d)
+        assert s.kept_senders() == ["ann"]
+        s.on(.ClearFilters, mut d)
+        assert s.filters.sender == "" && s.filters.folder == "all"
+    }
+}

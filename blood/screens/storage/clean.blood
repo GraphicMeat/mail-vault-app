@@ -1,0 +1,326 @@
+/// Settings > Storage > Auto-Cleanup: the rules, which the daemon runs, and what its last run did.
+namespace storage
+
+@derive(Eq, Show)
+pub enum CleanMsg {
+    Add, Edit { id: str }, Shut, Save
+    Account(ui.Id), Folder(ui.Id), Unit(ui.Id), Action(ui.Id), Age { text: str }
+    Toggle { id: str }, AskRemove { id: str }, Keep, Remove { id: str }
+    Run, CloseNote, Upgrade
+}
+/// A rule as the settings keep it.
+@derive(Eq, Show)
+pub struct Rule { pub id: str = "", pub account: str = "all", pub folder: str = "INBOX", pub age: u64 = 30, pub unit: str = "days", pub action: str = "delete", pub enabled: bool = true }
+pub struct Clean {
+    form: Option<Rule> = .None
+    /// The form is for a new rule, and for the first one of all.
+    adding: bool = false
+    first: bool = false
+    ask: str = ""
+    running: bool = false
+    asking: bool = false
+    /// How many emails the question names; nothing runs before that number has been on screen.
+    found: u64 = 0
+    result: str = ""
+    last: std.json.Value = .Null
+    refused: std.Map<str, str> = std.Map.new()
+    made: u64 = 0
+}
+pub const LEAST_DAYS: u64 = 7
+/// The folders a rule can name: roles the daemon finds in each account. None may be one it protects.
+const FOLDERS: [str; 6] = ["all", "INBOX", "Sent", "Trash", "Junk", "Archive"]
+fn folder_name(d: frame.Desk, f: str) -> str { if f == "all" { d.words.t("settings.backup.account.allFolders") } else { f.clone() } }
+
+pub fn rule_of(v: std.json.Value) -> Rule {
+    Rule { id: text_of(v, "id"), account: text_of(v, "account"), folder: text_of(v, "folder"), age: size_of(v, "age"), unit: text_of(v, "unit"), action: text_of(v, "action"), enabled: is(v, "enabled") }
+}
+pub fn Rule.json(r: Rule, over: std.json.Value) -> std.json.Value {
+    let v = if over.is_object() { over.clone() } else { parse("{}") }
+    for (k, x) in [("account", jtext(r.account)), ("folder", jtext(r.folder)), ("age", jnum(r.age.to_f64())), ("unit", jtext(r.unit)), ("action", jtext(r.action)), ("enabled", jbool(r.enabled)), ("id", jtext(r.id))] { v = with(v, k, .Some(x.clone())) }
+    v
+}
+/// Never less than a week of days, or a month.
+pub fn Rule.kept_age(r: Rule) -> u64 { if r.unit == "days" { std.num.max(r.age, LEAST_DAYS) } else { std.num.max(r.age, 1) } }
+pub fn Rule.too_young(r: Rule) -> bool { r.unit == "days" && r.age < LEAST_DAYS }
+
+fn rules(d: frame.Desk) -> Vec<std.json.Value> { items(d.pref("cleanupRules")) }
+fn put_rules(mut d: frame.Desk, of: [std.json.Value]) { d.set(.Storage, "cleanupRules", jarray(of)) }
+
+fn State.load_clean(s: State, mut d: frame.Desk) {
+    d.call(.Storage, "clean.status", client.Method.CLEANUP_STATUS, "{}")
+    d.call(.Storage, "clean.rules", client.Method.CLEANUP_RULES_GET, "{}")
+}
+fn State.on_clean(mut s: State, move m: CleanMsg, mut d: frame.Desk) {
+    match move m {
+        .Add => { s.clean.form = .Some(Rule {}); s.clean.adding = true; s.clean.first = rules(d).is_empty() }
+        .Edit { id } => for r in rules(d) { if text_of(r, "id") == id { s.clean.form = .Some(rule_of(r)); s.clean.adding = false; s.clean.first = false } }
+        .Shut => { s.clean.form = .None; s.clean.first = false }
+        .Age { text } => if s.clean.form is .Some(old) {
+            let r = old.clone()
+            let n: u64 = 0
+            let t = std.text.trim(text).clone()
+            for i in 0..std.num.min(t.len(), 6) { let b = t.byte(i); if b < 48 || b > 57 { break }; n = n * 10 + (b - 48).to_u64() }
+            r.age = n
+            s.clean.form = .Some(move r)
+        }
+        .Save => s.save_rule(mut d)
+        .Account(id) => {
+            let of: Vec<layers.Choice> = [layers.Choice { id: "all", label: d.words.t("settings.storage.allAccounts") }]
+            for a in d.accounts { of.push(layers.Choice { id: a.email.clone(), label: a.email.clone(), words: a.name.clone() }) }
+            s.pick("account", d.words.t("settings.storage.account"), id, move of, mut d)
+        }
+        .Folder(id) => {
+            let of: Vec<layers.Choice> = []
+            for f in FOLDERS { of.push(layers.Choice { id: f.clone(), label: folder_name(d, f) }) }
+            s.pick("folder", d.words.t("common.folder"), id, move of, mut d)
+        }
+        .Unit(id) => s.pick("unit", d.words.t("settings.storage.olderThan"), id, [layers.Choice { id: "days", label: d.words.t("settings.storage.days") }, layers.Choice { id: "months", label: d.words.t("settings.storage.months") }], mut d)
+        .Action(id) => s.pick("action", d.words.t("settings.storage.action"), id, [layers.Choice { id: "delete", label: d.words.t("settings.storage.deleteServer") }, layers.Choice { id: "archive-then-delete", label: d.words.t("settings.storage.archiveLocallyThenDelete") }], mut d)
+        .Toggle { id } => {
+            if !d.premium { return }
+            let out: Vec<std.json.Value> = []
+            for r in rules(d) { out.push(if text_of(r, "id") == id { with(r, "enabled", .Some(jbool(!is(r, "enabled")))) } else { r.clone() }) }
+            put_rules(mut d, out)
+            d.call(.Storage, "clean.rules", client.Method.CLEANUP_RULES_GET, "{}")
+        }
+        .AskRemove { id } => s.clean.ask = id.clone()
+        .Keep => s.clean.ask = ""
+        .Remove { id } => {
+            if s.clean.ask != id { return }
+            let out: Vec<std.json.Value> = []
+            for r in rules(d) { if text_of(r, "id") != id { out.push(r.clone()) } }
+            put_rules(mut d, out)
+            s.clean.ask = ""
+        }
+        .Run => {
+            if s.clean.running || s.clean.asking { return }
+            s.clean.asking = true; s.clean.result = ""
+            d.call(.Storage, "clean.preview", client.Method.CLEANUP_PREVIEW, "{}")
+        }
+        .CloseNote => d.set(.Storage, "cleanupRulesDisarmed", jbool(false))
+        .Upgrade => d.say(.Premium { feature: "cleanup" })
+    }
+}
+fn State.pick(s: State, what: str, name: str, at: ui.Id, move of: Vec<layers.Choice>, mut d: frame.Desk) {
+    let .Some(r) = s.clean.form else { return }
+    let chosen = match what { "account" => r.account.clone(), "folder" => r.folder.clone(), "unit" => r.unit.clone(), _ => r.action.clone() }
+    d.open("storage:rule.$what", name, .Node(at), if what == "account" { .Combo { of: move of, chosen, none: d.words.t("common.noResults"), foot: .None } } else { .Select { of: move of, chosen } })
+}
+/// A choice of the form's lists.
+fn State.rule_chose(mut s: State, what: str, id: str) {
+    if s.clean.form is .Some(old) {
+        let r = old.clone()
+        match what {
+            "account" => r.account = id.clone()
+            "folder" => r.folder = id.clone()
+            "action" => r.action = id.clone()
+            _ => { r.unit = id.clone(); if id == "days" && r.age < LEAST_DAYS { r.age = LEAST_DAYS } }
+        }
+        s.clean.form = .Some(move r)
+    }
+}
+fn State.save_rule(mut s: State, mut d: frame.Desk) {
+    let .Some(form) = s.clean.form else { return }
+    if form.too_young() || !d.premium { return }
+    let out: Vec<std.json.Value> = []
+    let rule = Rule { age: form.kept_age(), enabled: true, id: form.id.clone(), account: form.account.clone(), folder: form.folder.clone(), unit: form.unit.clone(), action: form.action.clone() }
+    if s.clean.adding {
+        s.clean.made += 1
+        rule.id = "rule-${d.now.at}-${s.clean.made}"
+        for r in rules(d) { out.push(r.clone()) }
+        out.push(rule.json(.Null))
+    } else { for r in rules(d) { out.push(if text_of(r, "id") == rule.id { rule.json(r) } else { r.clone() }) } }
+    put_rules(mut d, out)
+    s.clean.form = .None; s.clean.first = false
+    d.call(.Storage, "clean.rules", client.Method.CLEANUP_RULES_GET, "{}")
+}
+/// Through the shell, which opens the backup folder for the run and adds it. Without a shell straight to the daemon, which
+/// then deletes nothing that needs a copy there.
+fn State.run_clean(mut s: State, mut d: frame.Desk) {
+    s.clean.found = 0
+    d.shut("storage:clean")
+    if s.clean.running { return }
+    s.clean.running = true; s.clean.result = ""
+    s.ask_shell(mut d, "clean.run", "cleanup_run_now", "{}")
+}
+fn State.clean_failed(mut s: State, e: client.CallError, mut d: frame.Desk) {
+    s.clean.running = false
+    s.clean.result = failed(d, e)
+    d.after(.Storage, "clean.forget", 5000)
+    // Nobody knows whether it runs: the daemon does.
+    if unsure(e) { d.call(.Storage, "clean.status", client.Method.CLEANUP_STATUS, "{}") }
+}
+fn State.answer_clean(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match tag {
+        "clean.status" => if move r is .Ok(text) { s.clean_status(parse(text), mut d) }
+        "clean.rules" => if move r is .Ok(text) {
+            s.clean.refused = std.Map.new()
+            for rule in items(at(parse(text), "rules")) { if text_of(rule, "refused") != "" { s.clean.refused.insert(text_of(rule, "id"), text_of(rule, "refused")) } }
+        }
+        "clean.preview" => {
+            s.clean.asking = false
+            match move r {
+                .Ok(text) => {
+                    let v = parse(text)
+                    if at(v, "deleted").as_f64() is .None { s.clean_failed(.Unreadable, mut d); return }
+                    let n = size_of(v, "deleted")
+                    if n == 0 { s.run_clean(mut d); return }
+                    s.clean.found = n
+                    let w = d.words.clone()
+                    d.dialog(layers.confirm("storage:clean", w.t("settings.storage.runAllNow"), w.tv("settings.storage.runAllNowConfirm", [("number", .Text(w.count(n.to_i64())))]), w.t("settings.storage.runAllNow"), w.t("common.cancel"), true))
+                }
+                .Err(e) => s.clean_failed(e, mut d)
+            }
+        }
+        "clean.run" => match move r {
+            .Ok(text) => {
+                let v = parse(text)
+                if at(v, "started").as_bool() is .None { s.clean_failed(.Unreadable, mut d); return }
+                s.clean.running = is(v, "started") || is(v, "running")
+                if s.clean.running { d.after(.Storage, "clean.poll", 5000) }
+            }
+            .Err(e) => s.clean_failed(e, mut d)
+        }
+        _ => {}
+    }
+}
+fn State.clean_status(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    let was = s.clean.running
+    s.clean.running = is(v, "running")
+    if has(v, "lastRun") { s.clean.last = at(v, "lastRun") }
+    if s.clean.running || was && is(v, "running") { d.after(.Storage, "clean.poll", 5000) }
+}
+/// `cleanup-run`.
+fn State.clean_told(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    if text_of(v, "state") == "running" { s.clean.running = true; d.after(.Storage, "clean.poll", 5000) }
+    if text_of(v, "state") == "done" { s.clean.running = false; if has(v, "lastRun") { s.clean.last = at(v, "lastRun") } }
+}
+
+// ---- Drawing ----
+
+fn clean_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let q = s.clean
+    card_with(mut v, c, "clean", looks.ICON_CLOCK, w.t("settings.storage.autoCleanupHeading"), 16.0, { mut v => if !d.premium { premium_tag(mut v, c, w.t("common.premium"), 12.0) } }) { mut v =>
+        if !d.premium {
+            v.col("about", ui.Box { max_w: 576.0 }) { mut v => para(mut v, "text", w.t("settings.storage.automaticallyCleanUpOldEmails"), c.muted, 14.0) }
+            line(mut v, "price", price(d), c.muted, 12.0)
+            btn(mut v, c, "upgrade", w.t("common.upgrade"), .Primary, c.surface, .Clean(.Upgrade))
+            return
+        }
+        para(mut v, "about", w.t("settings.storage.automaticallyCleanUpOldEmails2"), c.muted, 14.0)
+        let all = rules(d)
+        if d.flag("cleanupRulesDisarmed", false) && !all.is_empty() {
+            notice(mut v, c, "disarmed", w.t("settings.storage.cleanupRulesDisarmed"), .Warn) { mut v => word_link(mut v, "close", w.t("common.close"), c.warning, 12.0, .Clean(.CloseNote)) }
+        }
+        if !all.is_empty() { v.col("rules", ui.Box { gap: 8.0 }) { mut v => for r in all { rule_row(mut v, s, d, rule_of(r)) } } }
+        if all.is_empty() && q.form is .None {
+            v.row("none", ui.Box { justify: .Center, pad: sides(0.0, 24.0) }) { mut v => line(mut v, "text", w.t("settings.storage.noCleanupRulesYetAdd"), c.muted, 14.0) }
+        }
+        if q.form is .Some(r) { rule_form(mut v, s, d, r); return }
+        v.col("foot", ui.Box { gap: 16.0 }) { mut v =>
+            v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
+                btn_with(mut v, c, "add", w.t("settings.storage.addRule"), .AccentTint, c.surface, .Clean(.Add), Btn { icon: looks.ICON_PLUS, px: 14.0 })
+                if !all.is_empty() { btn_with(mut v, c, "run", w.t(if q.running { "settings.storage.running" } else { "settings.storage.runAllNow" }), .Subtle, c.surface, .Clean(.Run), Btn { icon: looks.ICON_PLAY, px: 14.0, busy: q.running, off: q.asking }) }
+            }
+            if q.result != "" { says(mut v, c, "failed", q.result, .Bad, 12.0, 0.0) }
+            else if !q.last.is_null() {
+                para(mut v, "last", w.tv("settings.storage.cleanupLastRun", [("date", .Text(stamp(d, at(q.last, "at")))), ("deleted", .Text("${int_of(q.last, "deleted")}")), ("archived", .Text("${int_of(q.last, "archived")}")), ("skipped", .Text("${int_of(q.last, "skipped")}"))]), c.muted, 12.0)
+            }
+        }
+    }
+}
+fn rule_row(mut v: ui.View<Msg>, s: State, d: frame.Desk, r: Rule) {
+    let c = d.c
+    let w = d.words
+    inset(mut v, c, "rule-${r.id}", 12.0) { mut v =>
+        v.row("copy", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            let who = if r.account == "all" { w.t("contacts.allAccounts") } else { r.account.clone() }
+            let age = w.tv(if r.unit == "months" { "settings.storage.monthsDuration" } else { "deletedBin.days" }, [("count", .Count(r.age.to_i64()))])
+            let does = w.t(if r.action == "delete" { "rowMenu.deleteServer" } else { "settings.storage.archiveThenDelete" })
+            let why = s.clean.refused.get(r.id) ?? ""
+            let (plain14, small) = (ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 14.0 }, ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 12.0 })
+            let rest = v.measure_text(who, plain14) + v.measure_text(">", plain14) + 2.8 + v.measure_text(age, plain14) + v.measure_text(does, small) + 12.0 + 36.0 + if why == "" { 0.0 } else { v.measure_text(told(d, why), small) + 28.0 }
+            // A rule that never runs says why; the folder's name then makes room in two lines, and the account is cut where
+            // today's runs into what follows it.
+            let left = page_w(d) - 42.0 - 24.0 - 12.0 - 112.0 - rest
+            let bold = ui.Font { face: looks.MEDIUM, explicit_face: true, size_pt: 14.0 }
+            let folder = folder_name(d, r.folder)
+            if left < v.measure_text(folder, bold) + 0.5 {
+                let most: f32 = 0.0
+                for word in folder.split(" ") { most = most.max(v.measure_text(word, bold)) }
+                v.col("folder-in", ui.Box { w: looks.pt(most + 0.5) }) { mut v => para(mut v, "folder", folder, c.ink, 14.0, looks.MEDIUM) }
+                v.row("account-in", ui.Box { w: looks.pt((left + v.measure_text(who, plain14) - most).max(100.0 + ((page_w(d) - 796.0) * 0.315).max(0.0))) }) { mut v => line(mut v, "account", who, c.muted, 14.0, looks.REGULAR, .Fill) }
+            } else {
+                line(mut v, "folder", folder, c.ink, 14.0, looks.MEDIUM)
+                line(mut v, "account", who, c.muted, 14.0)
+            }
+            v.row("age", ui.Box { w: .Hug, gap: 2.8 }) { mut v =>
+                line(mut v, "over", ">", c.muted, 14.0)
+                line(mut v, "text", age, c.muted, 14.0)
+            }
+            let gone = r.action == "delete"
+            let style = v.style(ui.Style { radius: 4.0, bg: looks.paint(if gone { c.danger_tint } else { c.tint }), pad: sides(6.0, 2.0) })
+            v.row("action", ui.Box { w: .Hug, style }) { mut v => line(mut v, "text", does, if gone { c.danger } else { c.accent }, 12.0) }
+            if why != "" {
+                v.row("refused", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                    looks.icon(mut v, "icon", looks.ICON_ALERT_TRIANGLE, 12.0, c.warning)
+                    line(mut v, "text", told(d, why), c.warning, 12.0, looks.REGULAR, .Fill)
+                }
+            }
+        }
+        let over = v.hover_within(v.scope_id())
+        v.row("acts", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            toggle(mut v, c, "on", w.tv("settings.storage.enableRule", [("folder", .Text(r.folder.clone()))]), r.enabled, c.bg, .Clean(.Toggle { id: r.id.clone() }))
+            hidden_icon(mut v, c, over, "edit", looks.ICON_PENCIL, w.t("settings.storage.editRule"), .Clean(.Edit { id: r.id.clone() }))
+            if s.clean.ask == r.id {
+                btn_with(mut v, c, "keep", w.t("common.cancel"), .Ghost, c.bg, .Clean(.Keep), Btn { size: .Xs })
+                btn_with(mut v, c, "remove", w.t("common.delete"), .DangerTint, c.bg, .Clean(.Remove { id: r.id.clone() }), Btn { size: .Xs })
+            } else { hidden_icon(mut v, c, over, "ask", looks.ICON_TRASH_2, w.t("settings.storage.deleteRule"), .Clean(.AskRemove { id: r.id.clone() })) }
+        }
+    }
+    // A strip counts as under the pointer only when it takes input.
+    v.on_input_masked(ui.InputMask.of(.Cancel)) { move _e => .Pass }
+}
+/// An icon that shows only under the pointer or the keyboard, as in today's rows.
+fn hidden_icon(mut v: ui.View<Msg>, c: looks.Colors, over: bool, key: str, icon: str, name: str, move msg: Msg) {
+    let shown = over || v.hover_within(v.scope_id().child(key))
+    let style = v.style(ui.Style { radius: 6.0, hover_bg: looks.paint(c.surface), pad: ui.Insets.all(6.0) })
+    v.row(key, ui.Box { w: looks.pt(26.0), h: looks.pt(26.0), style }) { mut v => if shown { looks.icon(mut v, "icon", icon, 14.0, c.muted) } }
+    v.describe_label(name)
+    v.on_click(move msg)
+}
+fn labelled(mut v: ui.View<Msg>, c: looks.Colors, key: str, label: str, w: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: looks.pt(w), gap: 4.0 }) { mut v => line(mut v, "label", label, c.muted, 12.0); body(mut v) }
+}
+fn rule_form(mut v: ui.View<Msg>, s: State, d: frame.Desk, r: Rule) {
+    let c = d.c
+    let w = d.words
+    let half = (page_w(d) - 42.0 - 34.0 - 12.0) / 2.0
+    let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(17.0) })
+    v.col("form", ui.Box { gap: 12.0, style }) { mut v =>
+        line(mut v, "title", w.t(if s.clean.adding { "settings.storage.addCleanupRule" } else { "settings.storage.editCleanupRule" }), c.ink, 14.0, looks.MEDIUM)
+        if s.clean.first { notice(mut v, c, "first", w.t("settings.storage.autoCleanupRulesRunAutomatically"), .Warn, { mut _v => }) }
+        v.row("where", ui.Box { gap: 12.0 }) { mut v =>
+            labelled(mut v, c, "account", w.t("settings.storage.account"), half) { mut v =>
+                select_with(mut v, c, "pick", w.t("settings.storage.account"), if r.account == "all" { w.t("settings.storage.allAccounts") } else { r.account.clone() }, c.bg, { id => .Clean(.Account(id)) }, Sel { w: half, high: 32.0, size: 13.0 })
+            }
+            labelled(mut v, c, "folder", w.t("common.folder"), half) { mut v => select_with(mut v, c, "pick", w.t("common.folder"), folder_name(d, r.folder), c.surface, { id => .Clean(.Folder(id)) }, Sel { w: half, high: 38.0 }) }
+        }
+        v.row("what", ui.Box { gap: 12.0 }) { mut v =>
+            labelled(mut v, c, "age", w.t("settings.storage.olderThan"), half) { mut v =>
+                v.row("row", ui.Box { gap: 8.0 }) { mut v =>
+                    controls.field(mut v, c, "number", w.t("settings.storage.olderThan"), "", if r.age == 0 { "" } else { "${r.age}" }, .Number, { move t => .Clean(.Age { text: t }) }, controls.State { w: 80.0 })
+                    select_with(mut v, c, "unit", w.t("settings.storage.olderThan"), w.t(if r.unit == "months" { "settings.storage.months" } else { "settings.storage.days" }), c.surface, { id => .Clean(.Unit(id)) }, Sel { high: 38.0 })
+                }
+                if r.too_young() && r.age > 0 { says(mut v, c, "young", w.t("settings.storage.minimum7Days"), .Bad, 12.0, 0.0) }
+            }
+            labelled(mut v, c, "action", w.t("settings.storage.action"), half) { mut v => select_with(mut v, c, "pick", w.t("settings.storage.action"), w.t(if r.action == "delete" { "settings.storage.deleteServer" } else { "settings.storage.archiveLocallyThenDelete" }), c.surface, { id => .Clean(.Action(id)) }, Sel { w: half, high: 38.0 }) }
+        }
+        v.row("acts", ui.Box { gap: 8.0, justify: .End, pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0 } }) { mut v =>
+            btn(mut v, c, "cancel", w.t("common.cancel"), .Ghost, c.bg, .Clean(.Shut))
+            btn_with(mut v, c, "save", w.t(if s.clean.adding { "settings.storage.addRule" } else { "common.save" }), .Primary, c.bg, .Clean(.Save), Btn { off: r.too_young(), px: 14.0 })
+        }
+    }
+}

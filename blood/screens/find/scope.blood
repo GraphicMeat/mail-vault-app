@@ -1,0 +1,201 @@
+/// Where a search reads: today's `searchTargets.js` and the request `searchStore.js` builds.
+namespace find
+
+/// A member of an object, `.Null` when it isn't there.
+pub fn at_key(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+/// The Filters drawer (today's `DEFAULT_SEARCH_FILTERS`). Dates are `YYYY-MM-DD` or "".
+pub struct Filters {
+    pub location: str = "all"
+    pub folder: str = "all"
+    pub sender: str = ""
+    pub date_from: str = ""
+    pub date_to: str = ""
+    pub has_attachments: bool = false
+    pub starred: bool = false
+}
+pub fn Filters.count(f: Filters) -> u64 {
+    let n: u64 = 0
+    if f.location != "all" { n += 1 }
+    if f.folder != "all" { n += 1 }
+    if f.sender != "" { n += 1 }
+    if f.date_from != "" || f.date_to != "" { n += 1 }
+    if f.has_attachments { n += 1 }
+    if f.starred { n += 1 }
+    n
+}
+
+@derive(Eq, Show)
+pub struct Box { pub path: str, pub noselect: bool, pub use: str }
+
+/// A folder tree, flat, in its order.
+pub fn flatten(tree: Vec<client.Folder>) -> Vec<Box> {
+    let out: Vec<Box> = []
+    flat_into(tree, mut out)
+    out
+}
+fn flat_into(tree: Vec<client.Folder>, mut out: Vec<Box>) {
+    for i in 0..tree.len() {
+        let use = match tree[i].use { .Some(u) => u.clone(), .None => "" }
+        out.push(Box { path: tree[i].path.clone(), noselect: tree[i].noselect ?? false, use })
+        if tree[i].children is .Some(children) { flat_into(children, mut out) }
+    }
+}
+/// The selectable folders of one account, INBOX first.
+pub fn server_targets(boxes: Vec<Box>) -> Vec<str> {
+    let inbox: Vec<str> = []
+    let rest: Vec<str> = []
+    for i in 0..boxes.len() {
+        let p = boxes[i].path.clone()
+        if boxes[i].noselect || p == "" || rest.contains(p) || inbox.contains(p) { continue }
+        if low(p) == "inbox" { inbox.push(move p) } else { rest.push(move p) }
+    }
+    for p in move rest { inbox.push(move p) }
+    inbox
+}
+/// A folder name as a filter holds it, to this account's path.
+pub fn resolve(boxes: Vec<Box>, folder: str) -> str {
+    if folder == "" || folder == "INBOX" { return "INBOX" }
+    let use = match folder { "Sent" => "\\Sent", "Drafts" => "\\Drafts", "Trash" => "\\Trash", "Junk" => "\\Junk", "Archive" => "\\Archive", _ => "" }
+    if use != "" {
+        for i in 0..boxes.len() { if boxes[i].use == use { return boxes[i].path.clone() } }
+    }
+    let want = low(folder)
+    for i in 0..boxes.len() {
+        let p = low(boxes[i].path)
+        if p == want || std.text.ends_with(p, "/$want") || std.text.ends_with(p, ".$want") { return boxes[i].path.clone() }
+    }
+    folder.clone()
+}
+/// A folder and what lies under it; INBOX is never the root of a branch.
+pub fn descendants(root: str, boxes: Vec<Box>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..boxes.len() {
+        let p = boxes[i].path.clone()
+        let under = root != "INBOX" && (std.text.starts_with(p, "$root/") || std.text.starts_with(p, "$root."))
+        if p == root || under { out.push(move p) }
+    }
+    if !out.contains(root) { out.push(root.clone()) }
+    out
+}
+
+/// What the search is on: the place the person was at when it began.
+pub struct Where {
+    pub unified: bool = true
+    /// An account group, "" for all.
+    pub group: str = ""
+    pub account: str = ""
+    pub mailbox: str = "INBOX"
+}
+/// A folder that is the same in every account, as the filter holds it: "Sent" of `\Sent`.
+pub fn role_of(folder: str) -> str { if std.text.starts_with(folder, "\\") { folder[1..].clone() } else if folder == "" { "INBOX" } else { folder.clone() } }
+pub fn where_of(place: frame.Place, first: str) -> Where {
+    match place {
+        .Folder { account, mailbox } => Where { unified: false, account: account.clone(), mailbox: mailbox.clone() }
+        .Group { id } => Where { group: id.clone() }
+        .Unified { group, folder } => Where { group: group.clone(), mailbox: role_of(folder) }
+        .View { account, .. } => if account == "" { Where { account: first.clone() } } else { Where { unified: false, account: account.clone() } }
+        _ => Where { account: first.clone() }
+    }
+}
+/// The accounts a search reads (today's `searchedAccounts`).
+pub fn searched(d: frame.Desk, at: Where) -> Vec<str> {
+    let hidden = d.pref("hiddenAccounts")
+    let groups = d.pref("accountGroups")
+    let out: Vec<str> = []
+    for i in 0..d.accounts.len() {
+        let id = d.accounts[i].id.clone()
+        if !at.unified { if id == at.account { out.push(move id) }; continue }
+        if at_key(hidden, id).as_bool() ?? false { continue }
+        if at.group != "" && (at_key(groups, id).as_str() ?? "") != at.group { continue }
+        out.push(move id)
+    }
+    out
+}
+fn tree_of(d: frame.Desk, account: str) -> Vec<Box> {
+    if !d.folders.contains_str(account) { return [] }
+    let tree = d.folders.get(account) catch { _ => return [] }
+    flatten(tree)
+}
+/// The folders this account's local lane reads; `.None` is every folder.
+pub fn local_scope(boxes: Vec<Box>, at: Where, folder: str) -> Option<Vec<str>> {
+    if folder == "all" { return .None }
+    if std.text.starts_with(folder, "sub:") { return .Some(descendants(resolve(boxes, folder[4..].clone()), boxes)) }
+    let one = if folder == "current" { at.mailbox.clone() } else { folder.clone() }
+    .Some([resolve(boxes, one)])
+}
+pub fn server_scope(boxes: Vec<Box>, at: Where, folder: str) -> Vec<str> {
+    if folder == "all" {
+        let all = server_targets(boxes)
+        return if all.is_empty() { ["INBOX"] } else { all }
+    }
+    if std.text.starts_with(folder, "sub:") {
+        let branch = descendants(resolve(boxes, folder[4..].clone()), boxes)
+        let out: Vec<str> = []
+        for p in server_targets(boxes) { if branch.contains(p) { out.push(p.clone()) } }
+        return out
+    }
+    let one = if folder == "current" { at.mailbox.clone() } else { folder.clone() }
+    let path = resolve(boxes, one)
+    for i in 0..boxes.len() { if boxes[i].path == path && boxes[i].noselect { return [] } }
+    [path]
+}
+pub fn json_list(of: Vec<str>) -> str {
+    let parts: Vec<str> = []
+    for i in 0..of.len() { parts.push(std.json.encode(of[i])) }
+    "[${join(parts, ",")}]"
+}
+/// `records`: what `accounts.list` said, by id. A record without a secret can't open the server, so that account
+/// is searched in the vault alone.
+fn record_json(records: std.Map<str, std.json.Value>, account: str) -> str {
+    let r = records.get(account) ?? .Null
+    let signs = (at_key(r, "authType").as_str() ?? "") == "oauth2" || !at_key(r, "password").is_null()
+    if signs { r.encode() } else { "null" }
+}
+/// One entry of `targets` for each account.
+pub fn targets_json(d: frame.Desk, at: Where, f: Filters, records: std.Map<str, std.json.Value>) -> str {
+    let out: Vec<str> = []
+    for account in searched(d, at) {
+        let boxes = tree_of(d, account)
+        if at.unified && !has_folder(boxes, f.folder) { continue }
+        let record = if f.location == "local" { "null" } else if (try d.logins.get(account)) is .Ok(of) { of.clone() } else { record_json(records, account) }
+        let local = match local_scope(boxes, at, f.folder) { .Some(list) => json_list(list), .None => "null" }
+        let server = if record == "null" { "[]" } else { json_list(server_scope(boxes, at, f.folder)) }
+        out.push("{\"accountId\":${std.json.encode(account)},\"account\":$record,\"localMailboxes\":$local,\"knownMailboxes\":${json_list(server_targets(boxes))},\"serverMailboxes\":$server}")
+    }
+    "[${join(out, ",")}]"
+}
+fn has_folder(boxes: Vec<Box>, folder: str) -> bool {
+    if boxes.is_empty() || folder == "current" || folder == "all" { return true }
+    let path = resolve(boxes, if std.text.starts_with(folder, "sub:") { folder[4..].clone() } else { folder.clone() })
+    if path == "INBOX" { return true }
+    for i in 0..boxes.len() { if boxes[i].path == path { return true } }
+    false
+}
+/// Seconds of a `YYYY-MM-DD`; `end` is the last second of that day.
+pub fn epoch(day: str, end: bool) -> str {
+    match parse_day(day) {
+        .Some(days) => "${days * 86400 + if end { 86399 } else { 0 }}"
+        .None => "null"
+    }
+}
+fn text_or_null(s: str) -> str { if s == "" { "null" } else { std.json.encode(s) } }
+fn yes_or_null(b: bool) -> str { if b { "true" } else { "null" } }
+pub fn concurrency(d: frame.Desk) -> u64 {
+    if !d.premium { return 1 }
+    d.number("searchMailboxConcurrency", 3.0).to_u64()
+}
+/// The whole of `mail_search_start`. `q` holds the words and what the tags named; `f` the panel.
+pub fn request_json(d: frame.Desk, id: str, q: Query, f: Filters, at: Where, records: std.Map<str, std.json.Value>, live: bool) -> str {
+    // A server is asked with a sign-in, which a program that only reads has none of.
+    let location: str = if d.read_only { "local" } else { f.location.clone() }
+    let names: Vec<str> = []
+    if f.sender != "" { names.push(f.sender.clone()) }
+    if q.sender != "" { names.push(q.sender.clone()) }
+    let sender = join_senders(names)
+    let folder = if q.folder != "" { q.folder.clone() } else { f.folder.clone() }
+    let scoped = Filters { location: location.clone(), folder, sender: "", date_from: "", date_to: "", has_attachments: false, starred: false }
+    let from = if q.date_from != "" { q.date_from.clone() } else { f.date_from.clone() }
+    let to = if q.date_to != "" { q.date_to.clone() } else { f.date_to.clone() }
+    let text = "{\"searchId\":${std.json.encode(id)},\"query\":${std.json.encode(q.text)},\"sender\":${text_or_null(sender)},\"to\":${text_or_null(q.to)},\"unread\":${yes_or_null(q.unread)},\"subject\":${text_or_null(q.subject)},\"starred\":${yes_or_null(q.starred || f.starred)},\"exclude\":${json_list(q.exclude)},\"dateFrom\":${epoch(from, false)},\"dateTo\":${epoch(to, true)},\"hasAttachments\":${q.has_attachments || f.has_attachments},\"location\":${std.json.encode(location)},\"concurrency\":${concurrency(d)},\"targets\":${targets_json(d, at, scoped, records)}"
+    if live { "$text,\"live\":true}" } else { "$text}" }
+}

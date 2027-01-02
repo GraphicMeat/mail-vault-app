@@ -1,0 +1,61 @@
+/// The download of attachments over the list and in the heads of its months: `ViewAttachmentsDownload.jsx`.
+namespace maillist
+
+/// How wide a bar of progress is.
+const BAR_W: f32 = 112.0
+
+fn save_bar(mut v: ui.View<Msg>, d: frame.Desk, g: Grab) {
+    let name = d.words.t("email.attachments.saving")
+    v.row("saving", ui.Box { w: .Hug, h: .Fill, gap: 8.0, align: .Center, pad: side(8.0, 8.0) }) { mut v =>
+        if g.total == 0 { controls.spinner(mut v, "wait", name, 14.0, d.c.muted, d.calm) }
+        else {
+            controls.progress_bar(mut v, d.c, "bar", name, g.done.to_f32() / g.total.to_f32(), BAR_W)
+            controls.text_line(mut v, "n", "${g.done}/${g.total}", d.c.muted, 12.0, 16.0, looks.REGULAR)
+        }
+    }
+}
+/// The button at the list's tools. Any save of this view holds it, a month's too.
+fn draw_save(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    let .Some(view) = s.grabs(d) else { return }
+    let c = d.c
+    if s.saves.grab is .Some(g) { if g.runs && g.view == view { save_bar(mut v, d, g); return } }
+    let (text, icon, rgb) = (d.words.t("views.download.title"), looks.ICON_FOLDER_DOWN, quiet_of(c))
+    if s.saves.told is .Some(t) { if t.view == view && t.period.is_empty() { text = t.text.clone(); if t.bad { rgb = c.danger } else { icon = looks.ICON_CHECK } } }
+    let style = v.style(ui.Style { radius: 10.0, hover_bg: looks.paint(c.hover) })
+    v.row("download", ui.Box { w: .Hug, max_w: 190.0, h: looks.pt(34.0), gap: 6.0, align: .Center, pad: side(8.0, 8.0), style }) { mut v =>
+        looks.icon(mut v, "i", icon, 14.0, rgb)
+        controls.text_line(mut v, "t", text, rgb, 13.0, 18.0, looks.MEDIUM)
+        v.describe_live_polite()
+    }
+    v.on_click(.Save { x: d.panes(d.size.h).sidebar + column_width(d) / 2.0, y: 60.0 })
+    clicked(mut v, |x, y, _ns| .Save { x, y: y + 17.0 })
+    v.describe_label(text)
+}
+/// In the head of a month of a view: the month's, and on the first of a year the year's.
+fn save_month(s: State, mut v: ui.View<Msg>, d: frame.Desk, month: i64) {
+    if !(d.place is .View { .. }) { return }
+    let .Some(view) = s.grabs(d) else { return }
+    let c = d.c
+    let w = d.words
+    let year = floor_div(month, 12)
+    let first = true
+    for m in s.months { if m.month == month { break }; if floor_div(m.month, 12) == year { first = false } }
+    let (own, all) = ("$month:1", "${year * 12}:12")
+    v.spacer("apart", .Fill, looks.pt(1.0))
+    if s.saves.grab is .Some(g) { if g.runs && g.view == view && (g.period == own || first && g.period == all) { save_bar(mut v, d, g); return } }
+    if s.saves.told is .Some(t) { if t.view == view && !t.period.is_empty() && (t.period == own || first && t.period == all) {
+        controls.text_line(mut v, "told", t.text, if t.bad { c.danger } else { c.muted }, 12.0, 16.0, looks.REGULAR)
+        v.describe_live_polite()
+        if !t.dir.is_empty() { small(mut v, d, "show", looks.ICON_FOLDER_OPEN, 14.0, c.accent, w.t("email.attachments.showFolder"), "", .ShowSaved) }
+        return
+    } }
+    let rgb = if s.saves.grab is .Some(_) { looks.mix(c.surface, c.muted, 40) } else { c.muted }
+    let name = w.tv("views.download.month", [("period", .Text(month_words(d, month)))])
+    small(mut v, d, "month-files", looks.ICON_FOLDER_DOWN, 13.0, rgb, name, name, .SaveMonths { first: month, count: 1 })
+    if first {
+        let name = w.tv("views.download.year", [("year", .Text("$year"))])
+        small(mut v, d, "year-files", looks.ICON_CALENDAR_RANGE, 13.0, rgb, name, name, .SaveMonths { first: year * 12, count: 12 })
+        controls.text_line(mut v, "year", "$year", rgb, 12.0, 16.0, looks.MEDIUM)
+    }
+    v.spacer("end", looks.pt(8.0), looks.pt(1.0))
+}

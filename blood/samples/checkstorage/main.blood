@@ -1,0 +1,177 @@
+/// The states of `screens/storage/scenes.mjs` drawn by our screen from the same answers, for the checker. Start it in the repo:
+/// `checkstorage screens/storage /tmp/storage light|dark [pictures folder] [only these, by comma]`
+/// It writes `ours.json` and, in light, `ourcalls.json` into the second folder.
+namespace checkstorage
+
+@derive(Eq)
+pub enum Say { Mine(storage.Msg), Settings(settings.Msg), Layer(layers.Act) }
+struct Page { d: frame.Desk, s: storage.State, spot: str = "", told: Vec<str> = [], wide: f32 = 852.0, high: f32 = 900.0, card: bool = false, config: bool = false
+    /// The settings around a page that stands in their scroll, with their line under it.
+    around: settings.State = settings.State {}
+}
+
+/// What a state shows: a page of Settings, or "" for the banners, chips and trays of the window.
+fn page_of(key: str) -> str {
+    for (start, page) in [("storage.", "storage"), ("usage.", "data-usage"), ("backup.", "backup"), ("capsule.", "time-capsule"), ("portable.", "portable"), ("migration.", "migration")] { if key.starts_with(start) { return page.clone() } }
+    ""
+}
+
+fn drawn(p: Page, mut v: ui.View<Say>) {
+    // The checker takes a card in the corner for what it stands on.
+    let ground = v.style(ui.Style { bg: looks.paint(if p.card { p.d.c.surface } else { p.d.c.bg }) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        if p.around.open { p.around.draw(mut v, p.d, .Over, |move m| .Settings(move m), |mut v, s| spot(p, mut v, s)) } else if p.spot != "" {
+            v.col("at", ui.Box { w: looks.pt(if p.spot == "time-capsule" && !p.config { 862.0 } else if p.d.mac { p.wide + 10.0 } else { p.wide }), h: looks.pt(p.high) }) { mut v => spot(p, mut v, .Page { id: p.spot.clone() }) }
+        }
+        v.col("banners", ui.Box {}) { mut v => if p.s.fills(p.d, .Banner) { spot(p, mut v, .Banner) } }
+        layers.host(mut v, p.d.c, p.d.over, |move a| .Layer(move a)) { mut v, part =>
+            match part {
+                .Hud => if p.s.fills(p.d, .Hud) { spot(p, mut v, .Hud) }
+                .Settings => {}, .Fatal => {}
+                .Panel(key) => spot(p, mut v, .Panel { key: key.clone() })
+                .Dialog(key) => spot(p, mut v, .Dialog { key: key.clone() })
+                .Toast(key) => spot(p, mut v, .Toast { key: key.clone() })
+            }
+        }
+    }
+}
+fn spot(p: Page, mut v: ui.View<Say>, s: frame.Spot) { p.s.draw(mut v, p.d, s, |move m| .Mine(move m), |mut _v, _s| {}) }
+
+/// Carries out what was ordered: calls get today's answers, and the layers open.
+fn carry(mut p: Page, made: frame.Made, key: str, scene: std.json.Value, mut cmds: ui.Cmds<Say>) {
+    for _ in 0..40 {
+        let again = false
+        for ask in p.s.take_shell() {
+            again = true
+            // Today's log names what the shell passes on, where the scene answers it.
+            let q = std.json.Value.parse(ask.params) catch { _ => { .Null } }
+            let inner = (q.get("method") ?? .Null).as_str() ?? ""
+            let (name, params) = if inner != "" && has_answer(scene, inner) { (inner, (q.get("params") ?? .Null).encode()) } else { (ask.command.clone(), ask.params.clone()) }
+            p.told.push("    {\"via\":\"shell\",\"method\":${std.json.encode(name)},\"params\":$params}")
+            p.s.hear(.Answer { tag: ask.tag.clone(), result: answer(made, scene, ask.command, ask.params) }, mut p.d)
+        }
+        let orders = p.d.take()
+        if orders.is_empty() && !again { return }
+        for o in move orders {
+            match move o {
+                .Call { tag, method, params, .. } => {
+                    p.told.push("    {\"via\":\"daemon\",\"method\":${std.json.encode(method.name())},\"params\":$params}")
+                    p.s.hear(.Answer { tag, result: answer(made, scene, method.name(), params) }, mut p.d)
+                }
+                .Open { key, name, at, pop } => p.d.over.open(key, name, at, move pop, mut cmds, |move x| .Layer(move x))
+                .Ask(q) => p.d.over.ask(move q, mut cmds, |move x| .Layer(move x))
+                .PickFiles { tag, .. } => p.s.hear(.Files { tag, paths: [if key == "backup.mbox.ask" { "browser-sample/mailvault-demo.mbox" } else { "browser-sample/Outlook.pst" }] }, mut p.d)
+                .Toast(t) => p.d.over.toast(move t, mut cmds, |move x| .Layer(move x))
+                .Shut { key } => p.d.over.close(key, mut cmds)
+                // Short waits are over at once.
+                .After { tag, ms, .. } => if ms < 1000 { p.s.hear(.After { tag }, mut p.d) }
+                _ => {}
+            }
+        }
+    }
+}
+/// What the daemon says by itself in this state.
+fn tell(mut p: Page, made: frame.Made, key: str, scene: std.json.Value, when: str, mut cmds: ui.Cmds<Say>) {
+    for e in list(scene.get(when) ?? .Null) {
+        if client.Topic.find((e.at(0) ?? .Null).as_str() ?? "") is .Some(topic) { p.s.hear(.Event { topic, payload: (e.at(1) ?? .Null).encode() }, mut p.d) }
+        carry(mut p, made, key, scene, mut cmds)
+    }
+}
+fn answer(made: frame.Made, scene: std.json.Value, method: str, params: str) -> Result<str, client.CallError> {
+    // The shell passes this one on.
+    if method == "records_call" { let q = std.json.Value.parse(params) catch { _ => { .Null } }; return answer(made, scene, (q.get("method") ?? .Null).as_str() ?? "", (q.get("params") ?? .Null).encode()) }
+    let refused = (scene.get("refuse") ?? .Null).get(method) ?? .Null
+    if refused.as_str() is .Some(why) { return .Err(.Refused { code: -32000, message: why }) }
+    let own = (scene.get("answers") ?? .Null).get(method) ?? .Str { value: "\u{1}" }
+    // One answer for each folder.
+    if method == "count_local_folder" && own.is_object() { let q = std.json.Value.parse(params) catch { _ => { .Null } }; return .Ok((own.get((q.get("mailbox") ?? .Null).as_str() ?? "") ?? .Null).encode()) }
+    if !(own.as_str() == .Some("\u{1}")) { return .Ok(own.encode()) }
+    if made.answer(method, params) is .Some(text) { .Ok(text) } else { .Err(.Unavailable { why: .Closed }) }
+}
+
+fn accounts() -> Vec<frame.Account> {
+    let out: Vec<frame.Account> = []
+    for a in [("1", "rowan@primecut.example", "Prime Cut Studio"), ("2", "rowan.marshmarsh@post.example", "Rowan Marsh"), ("3", "accounts@primecut.example", "Studio Accounts"), ("4", "family@marsh.example", "Family"), ("5", "trips@marsh.example", "Travel")] {
+        let (n, email, name) = a
+        out.push(frame.Account { id: "7f7d5d80-4bd3-4f67-9a1a-1d1c0010000$n", email: email.clone(), name: name.clone() })
+    }
+    out
+}
+
+fn write(from: str, to: str, dark: bool, pictures: str, only: str, said: str, mac: bool) needs { std.sys.Fs, std.sys.Stdio, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let want = std.json.Value.parse(std.sys.Fs.read_text("$from/today/light.json")?)?
+    // A Mac's whole lines make a page shorter; its reading holds the states that differ.
+    let own = if mac { std.json.Value.parse(std.sys.Fs.read_text("$from/today/mac-${if dark { "dark" } else { "light" }}.json")?)? } else { std.json.Value.Null }
+    let scenes = std.json.Value.parse(std.sys.Fs.read_text("$from/made.json")?)?
+    let made = frame.made(std.sys.Fs.read_text("checker/data/answers.json")?)?
+    // Today's states leave their own settings in the kept answers; every state starts from the plain ones.
+    let settings = std.json.Value.parse(made.answer("settings.get", "{}") ?? "{}")?
+    made.more(std.sys.Fs.read_text("$from/today/answers.json")?)?
+    let .Object { keys, .. } = want else { return }
+    let parts: Vec<checker.Part> = []
+    let calls: Vec<str> = []
+    let sh = checker.open("assets", dark)
+    for i in 0..keys.len() {
+        let key = keys.get(i).clone()
+        if only != "" && !",$only,".contains(",$key,") { continue }
+        let scene = scenes.get(key) ?? .Null
+        let d = frame.desk(words.Words.load(said, .En, "en-GB")?)
+        d.mac = mac
+        d.c = looks.colors(8, dark)
+        d.look.palette = 8
+        d.take_settings(settings.get("values") ?? .Null)
+        let over = scene.get("settings") ?? .Null
+        if over is .Object { keys: names, .. } { for j in 0..names.len() { d.prefs.insert("mailvault-settings/${names.get(j)}", over.get(names.get(j)) ?? .Null) } }
+        d.premium = (d.pref("billingProfile").get("premiumAccess") ?? .Null).as_bool() == .Some(true)
+        d.size = ui.Size { w: 1440.0, h: 4200.0 }
+        d.now = words.When { at: 1799056800, offset: 0 }
+        d.calm = true; d.connected = true; d.read_only = false
+        d.accounts = accounts()
+        d.folders.insert("7f7d5d80-4bd3-4f67-9a1a-1d1c00100001", [folder("INBOX"), folder("Sent"), folder("Archive")])
+        if page_of(key) == "" || page_of(key) == "time-capsule" { d.size.h = 900.0 }
+        let p = Page { d: move d, s: storage.State { shell_there: true }, spot: page_of(key), high: (((own.get(key) ?? want.get(key) ?? .Null).get("h") ?? .Null).as_f64() ?? 900.0).to_f32() + (if key == "capsule.config.rest" { 57.0 } else if key.starts_with("capsule.list") || key == "capsule.page.free" { 59.0 } else { 0.0 }), card: key.starts_with("chip.") || key.starts_with("tray.restore."), config: key == "capsule.config.rest" }
+        let cmds = ui.Cmds.new<Say>()
+        let w = ui.Scene.open<Say>(4096, 1440.0, if p.spot == "" { 900.0 } else { 4200.0 })
+        w.prefer(.Instant)
+        p.s.hear(.Fresh, mut p.d)
+        carry(mut p, made, key, scene, mut cmds)
+        p.told.clear()
+        if key.starts_with("backup.simple.") {
+            // As in the window: the settings say which page it is, and whether all of it.
+            p.around.hear(.Said(.Settings { page: p.spot.clone(), spot: "" }), mut p.d)
+            for o in p.d.take() { if o is .Say(.PageShown { page, spot }) { p.s.hear(.Said(.PageShown { page: page.clone(), spot: spot.clone() }), mut p.d) } }
+        } else if p.spot != "" { p.s.hear(.Said(.PageShown { page: p.spot.clone(), spot: spot_of(key) }), mut p.d) }
+        carry(mut p, made, key, scene, mut cmds)
+        tell(mut p, made, key, scene, "events", mut cmds)
+        for m in move steps(key) { p.s.on(move m, mut p.d); carry(mut p, made, key, scene, mut cmds) }
+        tell(mut p, made, key, scene, "later", mut cmds)
+        let node = node_of(key)
+        for _ in 0..8u64 {
+            w.now_ns += 400_000_000
+            p.d.over.settle(mut w)
+            p.s.settle(mut w, p.d)
+            if p.around.open { p.around.settle(mut w, p.d) }
+            w.invalidate()
+            let _ = w.step_host_with(p, mut sh, drawn)
+        }
+        if checker.find(w, node) is .Some(n) { parts.push(checker.read(mut w, sh, dark, key, n)) } else { std.sys.Stdio.eprintln("no $node in $key") }
+        calls.push("  ${std.json.encode(key)}: [\n${std.text.join(p.told, ",\n")}]")
+        if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
+    }
+    std.sys.write_text("$to/ours.json", checker.lines(parts))?
+    if !dark { std.sys.write_text("$to/ourcalls.json", checker.call_lines(calls))? }
+}
+fn folder(path: str) -> client.Folder { client.Folder { path: path.clone(), noselect: .None, id: .None, use: .None, children: .None } }
+fn list(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.is_array() { for i in 0..v.len() { out.push(v.at(i) ?? .Null) } }
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "", (std.sys.Env.arg(2) ?? "") == "dark", std.sys.Env.arg(3) ?? "", std.sys.Env.arg(4) ?? "", std.sys.Env.arg(5) ?? "packages/words/assets", std.sys.Env.var("MAC") is .Some(_)) catch { _ => { std.sys.Stdio.eprintln("a file is missing or unreadable"); return 1 } }
+        0
+    }
+}
+fn has_answer(scene: std.json.Value, name: str) -> bool { let _x = (scene.get("answers") ?? .Null).get(name) catch { _ => return false }; true }

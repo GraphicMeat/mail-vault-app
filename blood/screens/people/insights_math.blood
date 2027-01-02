@@ -1,0 +1,78 @@
+/// Dates, prefs and the sender map: today's `utils/insights`.
+namespace people
+
+pub const TABS: [str; 3] = ["map", "timeline", "activity"]
+pub const RANGES: [str; 4] = ["30d", "90d", "12m", "custom"]
+pub const DIRECTIONS: [str; 3] = ["received", "sent", "both"]
+
+/// The first day of a preset that ends on `today` (days since 1970).
+pub fn range_start(range: str, today: i64) -> i64 {
+    if range == "30d" { return today - 29 }
+    if range == "90d" { return today - 89 }
+    let (y, m, d) = date_of(today)
+    let last = days_of(if m == 12 { y } else { y - 1 }, if m == 12 { 1 } else { m + 1 }, 1) - 1
+    let (_, _, most) = date_of(last)
+    days_of(y - 1, m, std.num.min(d, most)) + 1
+}
+/// A real `2027-01-04`.
+pub fn valid_day(text: str) -> bool {
+    if text.len() != 10 { return false }
+    let .Some(day) = day_of(text) else { return false }
+    day_name(day) == text
+}
+/// Monday is 0.
+pub fn weekday(day: i64) -> i64 { let w = (day + 3) % 7; if w < 0 { w + 7 } else { w } }
+/// How many week columns the days from `first` to `last` take.
+pub fn weeks_of(first: i64, last: i64) -> i64 { (last - (first - weekday(first))) / 7 + 1 }
+/// A block of days fits in one row of small cells.
+pub fn fits(weeks: i64, width: f32) -> bool { 28.0 + weeks.to_f32() * 10.0 + (weeks - 1).to_f32() * 3.0 <= width }
+/// 0 to 4: how strong a day is against the strongest.
+pub fn level(value: u64, most: u64) -> u64 {
+    if value == 0 { return 0 }
+    std.num.min(4u64, (value * 4 + most - 1) / std.num.max(1u64, most))
+}
+
+pub struct Node { pub at: u64, pub x: f32, pub y: f32, pub r: f32 }
+
+/// FNV-1a over the address, as a turn of the circle.
+fn angle_of(address: str) -> f32 {
+    let h = 2166136261u64
+    for i in 0..address.len() { h = ((h ^ address.byte(i).to_u64()) * 16777619) % 4294967296 }
+    (h.to_f64() / 4294967296.0).to_f32() * std.f32.PI * 2.0
+}
+/// `of` are (address, count, last as seconds), most mail first already. At most 30 bubbles, nearer is
+/// more recent, none over another; the angle moves to make room, the distance never.
+pub fn layout(of: [(str, u64, i64)], width: f32, height: f32, end: i64) -> Vec<Node> {
+    let out: Vec<Node> = []
+    let side = std.num.min(width, height)
+    if of.len() == 0 || side < 160.0 { return out }
+    let largest = std.num.min(32.0, side / 12.0)
+    let scale = largest / of[0].1.to_f32().sqrt()
+    let near = largest + 36.0
+    let far = side / 2.0 - largest - 16.0
+    let oldest: f32 = 1.0
+    for (_, _, last) in of { oldest = std.num.max(oldest, std.num.max(0.0, (end - last).to_f32() / 86400.0)) }
+    for i in 0..std.num.min(of.len(), 30u64) {
+        let r = scale * of[i].1.to_f32().sqrt()
+        let hit = std.num.max(12.0, r)
+        let age = std.num.max(0.0, (end - of[i].2).to_f32() / 86400.0)
+        let far_of = near + (far - near) * (1.0 + age).ln() / (1.0 + oldest).ln()
+        let start = angle_of(of[i].0)
+        for pass in 0..24u64 {
+            let a = start + pass.to_f32() * std.f32.PI * (3.0 - 2.23606798)
+            let (x, y) = (width / 2.0 + a.cos() * far_of, height / 2.0 + a.sin() * far_of)
+            if x - hit < 0.0 || y - hit < 0.0 || x + hit > width || y + hit > height { continue }
+            if crowded(out, x, y, hit) { continue }
+            out.push(Node { at: i, x, y, r })
+            break
+        }
+    }
+    out
+}
+fn crowded(of: [Node], x: f32, y: f32, hit: f32) -> bool {
+    for n in of {
+        let (dx, dy) = (x - n.x, y - n.y)
+        if (dx * dx + dy * dy).sqrt() < hit + std.num.max(12.0, n.r) + 4.0 { return true }
+    }
+    false
+}

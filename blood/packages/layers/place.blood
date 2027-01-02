@@ -1,0 +1,38 @@
+/// Where a panel opens in the window. All of it is arithmetic: no view, no state.
+namespace layers
+
+/// A panel's place. `y` is its top edge, or its bottom edge when it stands `above` what it belongs to,
+/// so one that grows or shrinks while it is open keeps the edge that touches.
+@derive(Copy, Eq, Show)
+pub struct Place { pub x: f32 = 0.0, pub y: f32 = 0.0, pub max_h: f32 = 0.0, pub above: bool = false }
+
+/// How near a menu comes to the window's edge, and a list or a tooltip.
+const MENU_EDGE: f32 = 8.0
+const EDGE: f32 = 12.0
+
+/// `at` moved back so that `size` ends `edge` before `room` does; the start wins if both can't be.
+priv fn inside(at: f32, size: f32, room: f32, edge: f32) -> f32 { at.min(room - edge - size).max(edge) }
+
+/// A menu at a point: it only shifts to stay in the window, as today's does.
+pub fn at_point(win: ui.Size, x: f32, y: f32, size: ui.Size) -> Place {
+    Place { x: inside(x, size.w, win.w, MENU_EDGE), y: inside(y, size.h, win.h, MENU_EDGE), max_h: win.h - 2.0 * MENU_EDGE }
+}
+
+/// A submenu beside the row it belongs to, its first item level with the row. Left of it where the right has no room.
+/// `pad` is the menu's own before its first item.
+pub fn beside(win: ui.Size, row: ui.Rect, size: ui.Size, pad: f32) -> Place {
+    let right = row.x + row.w
+    let x = if right + size.w <= win.w - MENU_EDGE || row.x - size.w < MENU_EDGE { right } else { row.x - size.w }
+    at_point(win, x, row.y - pad, size)
+}
+
+/// A list, a panel or a tooltip `gap` off `from`: under it (or over it, if it would rather be `over`), on the
+/// other side if it fits only there, and on the larger side with a scroll if it fits on neither.
+pub fn off(win: ui.Size, from: ui.Rect, size: ui.Size, gap: f32, middle: bool, over: bool) -> Place {
+    let below = win.h - EDGE - (from.y + from.h + gap)
+    let above = from.y - gap - EDGE
+    let (first, other) = if over { (above, below) } else { (below, above) }
+    let up = if size.h <= first || first >= other { over } else { !over }
+    let x = if middle { from.x + (from.w - size.w) / 2.0 } else { from.x }
+    Place { x: inside(x, size.w, win.w, EDGE), y: if up { from.y - gap } else { from.y + from.h + gap }, max_h: if up { above } else { below }, above: up }
+}

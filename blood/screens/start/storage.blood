@@ -1,0 +1,436 @@
+/// The tour's storage step: where the mail lies, where its second copy goes, how much of it stays here
+/// (StorageStep.jsx, MailStorageLocation.jsx, BackupLocationPicker.jsx, DownloadModeControl.jsx).
+///
+/// Folders outside the sandbox are the app's own shell's: only it holds the person's leave for one. Blood's program has no
+/// such shell yet, so these questions wait in `State.shell` with their command and params as today's app sends them, and the
+/// answer comes back as `Heard.Answer`. Without a shell each is answered at once, as when the daemon isn't there.
+namespace start
+
+@derive(Eq, Show)
+pub struct ShellAsk { pub tag: str, pub command: str, pub params: str }
+
+@derive(Eq, Show)
+pub enum HomePress { Show, Again, Move, Adopt, AskReset, Reset { along: bool }, Leave, Choose, ShowBackup, Forget, Mode { at: u64 }, Info }
+
+pub struct Home {
+    pub vault: std.json.Value = .Null
+    /// The vault could not be asked.
+    pub gone: bool = false
+    /// "move", "adopt" or "reset" while the shell is at it: no second one starts, and the tour stays where it is.
+    pub busy: str = ""
+    pub progress: std.json.Value = .Null
+    pub error: str = ""
+    pub notice: str = ""
+    picked: str = ""
+    pub asking: bool = false
+    pub checking: bool = false
+    pub choose_error: str = ""
+    pub upsell: bool = false
+}
+
+pub fn State.ask_shell(mut s: State, mut d: frame.Desk, tag: str, command: str, params: str) {
+    if s.shell_there { s.shell.push(ShellAsk { tag: tag.clone(), command: command.clone(), params: params.clone() }); return }
+    s.home_answer(tag, .Err(.Unavailable { why: .Closed }), mut d)
+}
+pub fn State.take_shell(mut s: State) -> Vec<ShellAsk> { std.mem.replace(mut s.shell, []) }
+
+fn path_json(path: str) -> str { "{\"path\":${json(path)}}" }
+fn backup_of(d: frame.Desk) -> std.json.Value { d.pref("externalBackupLocation") }
+fn keep_backup(mut d: frame.Desk, v: std.json.Value) { if backup_of(d) != v { d.set(.Start, "externalBackupLocation", v.clone()) } }
+fn State.ask_vault(mut d: frame.Desk) { d.call(.Start, "home.vault", client.Method.VAULT_GET_STATUS, "{}") }
+fn copying() -> std.json.Value { parse("{\"phase\":\"copying\",\"copied\":0,\"total\":0,\"currentDir\":\"\"}") }
+fn parse(text: str) -> std.json.Value { std.json.Value.parse(text) catch { _ => { std.json.Value.Null } } }
+
+/// The step came on screen.
+fn State.open_home(mut s: State, mut d: frame.Desk) {
+    s.home.gone = false
+    State.ask_vault(mut d)
+    if !d.premium { return }
+    s.ask_shell(mut d, "home.backup", "backup_get_external_location", "{}")
+    if backup_of(d) is .Object { .. } { s.prove(mut d) }
+}
+/// The write test: only it says that a folder can be used.
+fn State.prove(mut s: State, mut d: frame.Desk) { s.home.checking = true; s.ask_shell(mut d, "home.proof", "backup_validate_external_location", "{}") }
+
+fn State.home_press(mut s: State, move p: HomePress, mut d: frame.Desk) {
+    match move p {
+        .Again => { s.home.gone = false; State.ask_vault(mut d) }
+        .Show => { s.home.error = ""; d.open_file(.Start, "home.show", part(s.home.vault, "displayPath")) }
+        .Move => s.pick_home("home.move", mut d)
+        .Adopt => s.pick_home("home.adopt", mut d)
+        .AskReset => if s.home.busy == "" {
+            // With its folder gone there is nothing to bring along.
+            if part(s.home.vault, "status") == "missing" { s.reset_home(false, mut d) } else { s.home.asking = true }
+        }
+        .Reset { along } => s.reset_home(along, mut d)
+        .Leave => s.home.asking = false
+        .Choose => { s.home.choose_error = ""; d.orders.push(.PickFiles { who: .Start, tag: "home.choose", folders: true, many: false, kinds: [] }) }
+        .ShowBackup => { s.home.choose_error = ""; d.open_file(.Start, "home.showbackup", backup_folder(s, d)) }
+        .Forget => s.ask_shell(mut d, "home.forget", "backup_clear_external_location", "{}")
+        .Mode { at } => s.choose_mode(at, mut d)
+        .Info => {}
+    }
+}
+fn State.pick_home(mut s: State, tag: str, mut d: frame.Desk) {
+    if s.home.busy != "" { return }
+    s.home.error = ""; s.home.notice = ""
+    d.orders.push(.PickFiles { who: .Start, tag: tag.clone(), folders: true, many: false, kinds: [] })
+}
+fn State.reset_home(mut s: State, along: bool, mut d: frame.Desk) {
+    s.home.asking = false
+    if s.home.busy != "" { return }
+    s.home.error = ""; s.home.notice = ""; s.home.busy = "reset"
+    if along { s.home.progress = copying(); s.ask_shell(mut d, "home.back", "vault_move_to_default", "{}") } else { s.ask_shell(mut d, "home.reset", "vault_reset", "{}") }
+}
+fn backup_folder(s: State, d: frame.Desk) -> str {
+    let own = part(backup_of(d), "displayPath")
+    let vault = part(s.home.vault, "displayPath")
+    if own != "" { own } else if vault != "" { "$vault/Maildir" } else { "" }
+}
+/// A folder was chosen, or the system's dialog closed without one.
+fn State.home_picked(mut s: State, tag: str, paths: [str], mut d: frame.Desk) {
+    if paths.len() == 0 { return }
+    match tag {
+        "home.choose" => s.ask_shell(mut d, "home.save", "backup_save_external_location", path_json(paths[0]))
+        "home.move" => if s.home.busy == "" { s.home.picked = paths[0].clone(); s.home.busy = "move"; s.ask_shell(mut d, "home.inspect", "vault_inspect_folder", path_json(paths[0])) }
+        "home.adopt" => if s.home.busy == "" { s.home.busy = "adopt"; s.ask_shell(mut d, "home.adopted", "vault_adopt", path_json(paths[0])) }
+        _ => {}
+    }
+}
+fn home_why(e: client.CallError, w: words.Words, otherwise: str) -> str {
+    match e {
+        .Refused { message, .. } => if message.starts_with("errors.") { w.t(message) } else if message != "" { message.clone() } else { w.t(otherwise) }
+        _ => w.t(otherwise)
+    }
+}
+fn State.home_failed(mut s: State, e: client.CallError, otherwise: str, mut d: frame.Desk) {
+    s.home.busy = ""; s.home.progress = .Null
+    s.home.error = home_why(e, d.words, otherwise)
+    // Where the mail is now only the vault can say.
+    State.ask_vault(mut d)
+}
+fn State.home_answer(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    let v = if r is .Ok(text) { parse(text) } else { std.json.Value.Null }
+    match move r {
+        .Ok(_) => match tag {
+            "home.vault" => s.home.vault = v
+            "home.backup" => if v is .Object { .. } && part(v, "status") != "not_configured" { keep_backup(mut d, v) }
+            "home.proof" => { s.home.checking = false; if v is .Object { .. } { keep_backup(mut d, v) } }
+            "home.save" => {
+                keep_backup(mut d, v)
+                // Saving proves nothing yet. Without a kept leave there is nothing to test.
+                if part(v, "status") == "ready" { s.prove(mut d) }
+            }
+            "home.forget" => { keep_backup(mut d, .Null); s.home.choose_error = "" }
+            "home.inspect" => {
+                s.home.busy = ""
+                let kind = part(v, "kind")
+                if !((v.get("writable") ?? .Null).as_bool() ?? false) { s.home.error = d.words.t("settings.mailLocation.mailvaultCannotWriteFolderPick") }
+                else if kind == "other_vault" || kind == "unmarked_mail" || kind == "" { s.home.error = d.words.t("settings.mailLocation.folderAlreadyContainsMailUse") }
+                else { s.home.busy = "move"; s.home.progress = copying(); s.ask_shell(mut d, "home.moved", "vault_move_to", path_json(s.home.picked)) }
+            }
+            "home.moved" | "home.back" => {
+                let clean = (v.get("sourceRemoved") ?? .Null).as_bool() ?? false
+                let key = match (tag == "home.back", clean) {
+                    (false, true) => "settings.mailLocation.movedFilesOldCopyBeen", (false, false) => "settings.mailLocation.copiedFilesSomeOldFiles"
+                    (true, true) => "settings.mailLocation.movedFilesBackDefaultLocation", (true, false) => "settings.mailLocation.copiedFilesBackDefaultLocation"
+                }
+                s.home.notice = d.words.tv(key, [("result", .Text(d.words.count(int(v, "filesCopied"))))])
+                s.home.busy = ""; s.home.progress = .Null
+                State.ask_vault(mut d)
+            }
+            "home.adopted" | "home.reset" => {
+                s.home.vault = v; s.home.busy = ""
+                s.home.notice = d.words.t(if tag == "home.reset" { "settings.mailLocation.backDefaultStorageLocationMail" } else { "settings.mailLocation.nowReadingMailFolder" })
+            }
+            _ => {}
+        }
+        .Err(e) => match tag {
+            "home.vault" => s.home.gone = true
+            "home.show" => s.home.error = home_why(e, d.words, "settings.storage.folderNotAvailable")
+            "home.showbackup" | "home.save" | "home.forget" => s.home.choose_error = home_why(e, d.words, "settings.storage.folderNotAvailable")
+            "home.proof" => {
+                s.home.checking = false
+                // A test that never answered leaves no "ready" behind; one that could not be asked changes nothing.
+                if !(e is .Unavailable { .. }) {
+                    let old = backup_of(d)
+                    keep_backup(mut d, parse("{\"displayPath\":${json(part(old, "displayPath"))},\"status\":\"invalid\",\"lastError\":${json(home_why(e, d.words, "settings.storage.folderNotAvailable"))}}"))
+                }
+            }
+            "home.inspect" | "home.moved" => s.home_failed(e, "settings.mailLocation.moveFailed", mut d)
+            "home.adopted" => s.home_failed(e, "settings.mailLocation.useFailed", mut d)
+            "home.back" | "home.reset" => s.home_failed(e, "settings.mailLocation.resetFailed", mut d)
+            _ => {}
+        }
+    }
+}
+
+pub const MODES: [str; 4] = ["onDemand", "keepRecent", "indexOnly", "hoarder"]
+const MODE_NAMES: [str; 4] = ["settings.storage.modeOnDemand", "settings.storage.modeKeepRecent", "settings.storage.modeIndexOnly", "settings.storage.modeHoarder"]
+const MODE_HINTS: [str; 4] = ["settings.storage.modeHintOnDemand", "settings.storage.modeHintKeepRecent", "settings.storage.modeHintIndexOnly", "settings.storage.modeHintHoarder"]
+/// What each keeps here, the newest mail on top: 2 the whole mail, 1 only found by the search, 0 nothing.
+const KEEPS: [[u64; 4]; 4] = [[0, 0, 0, 0], [2, 2, 0, 0], [1, 1, 0, 0], [2, 2, 2, 2]]
+pub fn mode_now(d: frame.Desk) -> u64 {
+    let now = d.text("fetchMode", "keepRecent")
+    for i in 0..4u64 { if MODES[i] == now { return i } }
+    1
+}
+/// Keeping everything is Premium: without it the card only explains.
+fn State.choose_mode(mut s: State, at: u64, mut d: frame.Desk) {
+    if at == mode_now(d) { return }
+    if at == 3 && !d.premium { s.home.upsell = true; return }
+    s.home.upsell = false
+    d.set(.Start, "fetchMode", .Str(MODES[at].clone()))
+}
+/// The months that can be chosen; "all" only where an older build left it.
+fn windows(d: frame.Desk) -> Vec<(i64, str)> {
+    let of: Vec<(i64, str)> = []
+    if d.number("localCacheDurationMonths", 3.0) == 0.0 { of.push((0, "settings.storage.keepAllMail")) }
+    for x in [(1i64, "settings.storage.mo1"), (3, "settings.storage.mo3"), (6, "settings.storage.mo6"), (12, "settings.storage.year1")] { of.push(x.clone()) }
+    of
+}
+fn State.choose_window(mut _s: State, at: u64, mut d: frame.Desk) {
+    let of = windows(d)
+    if at < of.len() { d.set(.Start, "localCacheDurationMonths", parse("${of[at].0}")) }
+}
+
+// ---- Drawing ----
+
+/// A card's width: half of the page.
+fn card_w(d: frame.Desk) -> f32 { (page_w(d) - 12.0) / 2.0 }
+fn step_card(mut v: ui.View<Msg>, c: looks.Colors, key: str, icon: str, title: str, hint: str, apart: f32, body: |mut ui.View<Msg>| -> ()) {
+    let s = face(mut v, c.surface, c.line, looks.CORNER_CARD, pad(15.0, 13.0))
+    v.col(key, ui.Box { w: .Fill, gap: apart, style: s }) { mut v =>
+        v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            looks.icon(mut v, "icon", icon, 18.0, c.accent)
+            heading(mut v, "title", title, c.ink, 18.0, 27.0)
+        }
+        para(mut v, "hint", hint, c.muted, 12.0, 16.0)
+        body(mut v)
+    }
+}
+fn small(c: looks.Colors, icon: str = "") -> Btn { Btn { ink: c.ink, edge: .Some(c.line), hover: .Some(c.hover), size: 12.0, line: 16.0, icon: icon.clone(), side: 13.0, on: c.surface } }
+fn path_box(mut v: ui.View<Msg>, c: looks.Colors, text: str) {
+    let s = face(mut v, c.bg, c.line, looks.CORNER, pad(13.0, 9.0))
+    v.col("path", ui.Box { w: .Fill, h: fixed(34.0), style: s }) { mut v =>
+        let mono = v.style(ui.Style { color: looks.paint(c.ink), font: font(12.0, looks.REGULAR), pad: controls.raised(12.0, 16.0) })
+        v.text_box("text", text, .Fill, fixed(16.0), mono)
+    }
+}
+fn pill(mut v: ui.View<Msg>, key: str, text: str, rgb: u32, ground: u32) {
+    let s = fill(mut v, ground, 10.0)
+    v.row(key, ui.Box { w: .Hug, h: fixed(20.0), align: .Center, pad: pad(8.0, 0.0), style: s }) { mut v => line(mut v, "text", text, rgb, 12.0, 16.0) }
+}
+fn storage_step(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    step_title(mut v, d, "onboarding.storageTitle", "onboarding.storageSubtitle")
+    v.row("cards", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        v.col("left", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+            mail_card(mut v, s, d)
+            backup_card(mut v, s, d)
+        }
+        v.col("right", ui.Box { w: .Fill }) { mut v => mode_card(mut v, s, d) }
+    }
+    if s.home.asking { ask_reset(mut v, d) }
+}
+fn mail_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let h = s.home
+    let path = part(h.vault, "displayPath")
+    let (known, missing, custom) = (h.vault is .Object { .. }, part(h.vault, "status") == "missing", (h.vault.get("isCustom") ?? .Null).as_bool() ?? false)
+    let busy = h.busy != ""
+    step_card(mut v, c, "mail", looks.ICON_HARD_DRIVE, w.t("onboarding.storageMailTitle"), w.t("onboarding.storageMailHint"), 16.0) { mut v =>
+        v.row("where", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            path_box(mut v, c, if path != "" { path } else { w.t(if h.gone || known { "settings.backup.config.unavailable" } else { "chat.bubble.loading" }) })
+            if known {
+                if missing { pill(mut v, "kind", w.t("settings.mailLocation.found"), c.danger, c.danger_tint) }
+                else if custom { pill(mut v, "kind", w.t("settings.mailLocation.customFolder"), c.accent, c.tint) }
+                else { pill(mut v, "kind", w.t("settings.appearance.default"), c.muted, c.bg) }
+            }
+            if h.gone && !known { btn(mut v, c, "again", w.t("common.retry"), primary(c, c.surface, 32.0), .Home(.Again)) }
+        }
+        if !(h.progress is .Null) { progress_lines(mut v, d, h.progress) }
+        v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            btn(mut v, c, "show", w.t("common.openFolder"), Btn { off: busy || missing || path == "", ..small(c, looks.ICON_EXTERNAL_LINK) }, .Home(.Show))
+            btn(mut v, c, "move", w.t("settings.storage.moveMailAnotherFolder"), Btn { off: busy, busy: h.busy == "move", ..small(c, looks.ICON_FOLDER_OPEN) }, .Home(.Move))
+            btn(mut v, c, "adopt", w.t("settings.mailLocation.useExistingFolder"), Btn { off: busy, ..small(c) }, .Home(.Adopt))
+            if custom { btn(mut v, c, "reset", w.t("common.resetToDefault"), Btn { off: busy, size: 12.0, line: 16.0, x: 8.0, ..ghost(c, c.surface) }, .Home(.AskReset)) }
+        }
+        if missing {
+            let last = part(h.vault, "lastError")
+            note_small(mut v, c, "missing", w.tv("settings.storage.syncingStaysPausedUntilBack", [("error", .Text(if last != "" { last } else { w.t("settings.storage.folderNotAvailable") }))]))
+        }
+        if h.error != "" { para(mut v, "error", h.error, c.danger, 12.0, 16.0); v.describe_live_polite() }
+        if h.notice != "" { para(mut v, "notice", h.notice, c.success, 12.0, 16.0); v.describe_live_polite() }
+    }
+}
+fn note_small(mut v: ui.View<Msg>, c: looks.Colors, key: str, text: str) {
+    let ground = looks.mix(c.surface, c.warning, 10)
+    let s = face(mut v, ground, looks.mix(ground, c.warning, 30), looks.CORNER, pad(9.0, 9.0))
+    v.col(key, ui.Box { style: s }) { mut v => hint(mut v, "in", looks.ICON_ALERT_CIRCLE, text, c.warning) }
+}
+fn progress_lines(mut v: ui.View<Msg>, d: frame.Desk, p: std.json.Value) {
+    let (done, all) = (int(p, "copied"), int(p, "total"))
+    v.col("progress", ui.Box { gap: 4.0 }) { mut v =>
+        v.row("text", ui.Box { justify: .SpaceBetween }) { mut v =>
+            line(mut v, "phase", match part(p, "phase") { "verifying" => d.words.t("settings.mailLocation.verifyingEveryFileArrived"), "cleaning" => d.words.t("settings.mailLocation.removingOldCopy"), _ => d.words.tv("settings.mailLocation.copying", [("progress", .Text(part(p, "currentDir")))]) }, d.c.muted, 12.0, 16.0)
+            if all > 0 { line(mut v, "count", "${d.words.count(done)} / ${d.words.count(all)}", d.c.muted, 12.0, 16.0) }
+        }
+        controls.progress_bar(mut v, d.c, "bar", d.words.t("onboarding.storageMailTitle"), if all > 0 { done.to_f32() / all.to_f32() } else { 0.0 }, card_w(d) - 30.0)
+        line(mut v, "safe", d.words.t("settings.mailLocation.nothingDeletedUntilEveryFile"), d.c.muted, 12.0, 16.0)
+    }
+}
+fn backup_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let h = s.home
+    let own = backup_of(d)
+    let chosen = own is .Object { .. }
+    step_card(mut v, c, "backup", looks.ICON_SHIELD_CHECK, w.t("onboarding.storageBackupTitle"), w.t("onboarding.storageBackupHint"), 12.0) { mut v =>
+        if !d.premium { para(mut v, "premium", w.t("onboarding.storageBackupPremium"), c.ink, 12.0, 16.0); return }
+        let vault = part(h.vault, "displayPath")
+        v.col("place", ui.Box { gap: 8.0 }) { mut v =>
+            v.row("where", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                path_box(mut v, c, if part(own, "displayPath") != "" { part(own, "displayPath") } else if vault != "" { w.tv("settings.backup.config.maildirAppOnly", [("defaultBackupPath", .Text(vault))]) } else { w.t(if h.gone { "settings.backup.config.unavailable" } else { "chat.bubble.loading" }) })
+                if backup_folder(s, d) != "" { btn(mut v, c, "show", w.t("common.openFolder"), small(c, looks.ICON_EXTERNAL_LINK), .Home(.ShowBackup)) }
+                btn(mut v, c, "choose", w.t(if chosen { "settings.backup.config.change" } else { "settings.backup.config.chooseFolder" }), small(c), .Home(.Choose))
+                if chosen { btn(mut v, c, "forget", w.t("common.reset"), Btn { size: 12.0, line: 16.0, x: 8.0, ..ghost(c, c.surface) }, .Home(.Forget)) }
+            }
+            if chosen {
+                let status = part(own, "status")
+                v.row("status", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    if h.checking { pill(mut v, "kind", w.t("settings.backup.config.verifying"), c.muted, c.surface) }
+                    else {
+                        let (rgb, ground, key) = match status { "ready" => (c.success, c.success_tint, "settings.backup.config.ready"), "needs_reauth" => (c.warning, c.warning_tint, "settings.backup.config.needsReauthorization"), "invalid" => (c.danger, c.danger_tint, "settings.backup.config.accessDenied"), _ => (c.danger, c.danger_tint, "settings.backup.config.unavailable") }
+                        pill(mut v, "kind", w.t(key), rgb, ground)
+                        if status == "needs_reauth" { btn(mut v, c, "again", w.t("settings.backup.config.reauthorize"), small_link(c, c.surface), .Home(.Choose)) }
+                    }
+                }
+                if !h.checking && status != "ready" && part(own, "lastError") != "" { para(mut v, "why", part(own, "lastError"), c.danger, 12.0, 16.0) }
+            }
+            if h.choose_error != "" { para(mut v, "error", h.choose_error, c.danger, 12.0, 16.0); v.describe_live_polite() }
+        }
+    }
+}
+fn mode_card(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let now = mode_now(d)
+    v.stack("mode", ui.Box {}) { mut v =>
+        step_card(mut v, c, "card", looks.ICON_DOWNLOAD, w.t("settings.storage.downloadMode"), w.t("onboarding.storageModeHint"), 12.0) { mut v =>
+            v.col("modes", ui.Box { gap: 8.0 }) { mut v =>
+                v.describe_label(w.t("settings.storage.downloadMode"))
+                for row in 0..2u64 {
+                    let high: f32 = if row == 1 && !d.premium { 64.0 + 2.0 * whole(d, 17.55) } else { 84.0 }
+                    v.row("row$row", ui.Box { gap: 8.0 }) { mut v => for i in row * 2..row * 2 + 2 { mode_face(mut v, d, i, i == now, high) } }
+                }
+            }
+            v.row("legend", ui.Box { gap: 14.0 }) { mut v =>
+                v.decorative()
+                for (i, key) in [(2u64, "sidebar.onThisComputer"), (1, "settings.storage.legendIndexed"), (0, "list.serverOnly")] {
+                    v.row("keep$i", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v => kept_bar(mut v, c, "bar", i, 16.0, 6.0); line(mut v, "text", w.t(key), c.muted, 11.0, whole(d, 16.5)) }
+                }
+            }
+            para(mut v, "about", w.t(MODE_HINTS[now]), c.muted, 14.0, 20.0)
+            if now == 1 || now == 2 {
+                v.col("window", ui.Box {}) { mut v =>
+                    line(mut v, "title", w.t(if now == 2 { "settings.storage.indexWindow" } else { "settings.storage.keepWindow" }), c.ink, 14.0, 20.0, looks.MEDIUM)
+                    let of: Vec<controls.Choice> = []
+                    let at: u64 = 0
+                    let all = windows(d)
+                    for i in 0..all.len() { if all[i].0 == d.number("localCacheDurationMonths", 3.0).to_i64() { at = i }; of.push(controls.Choice { label: w.t(all[i].1) }) }
+                    controls.segmented(mut v, c, "months", w.t("settings.storage.keepWindow"), of.view_of(), at, { p => Msg.Pick { what: .Months, pick: p } })
+                    gap(mut v, "above", 8.0)
+                    para(mut v, "hint", w.t(if now == 2 { "settings.storage.indexWindowHint" } else { "settings.storage.keepWindowHint" }), c.muted, 12.0, 16.0)
+                }
+            }
+            if now == 3 && !d.premium {
+                para(mut v, "without", w.t("settings.storage.hoarderWithoutPremium"), c.muted, 14.0, 20.0)
+                para(mut v, "oneway", w.t("settings.storage.hoarderOneWay"), c.ink, 14.0, 20.0)
+            }
+            if s.home.upsell && !d.premium {
+                let box = face(mut v, looks.mix(c.surface, c.ring, 5), looks.mix(c.surface, c.ring, 30), looks.CORNER_CARD, pad(17.0, 17.0))
+                v.col("upsell", ui.Box { style: box }) { mut v => para(mut v, "text", w.t("settings.storage.hoarderUpsell"), c.ink, 14.0, 20.0) }
+            }
+            para(mut v, "never", w.t("settings.storage.modeNeverRemoves"), c.muted, 12.0, 16.0)
+            if now != 3 { para(mut v, "fetch", w.t("settings.storage.modeServerFetch"), c.muted, 12.0, 16.0) }
+        }
+        v.row("info", ui.Box { w: .Fill, h: fixed(60.0), justify: .End, pad: sides(0.0, 11.0, 13.0, 0.0) }) { mut v =>
+            let at = controls.press_of(v.scope_id().child("what"))
+            controls.icon_button(mut v, c, "what", looks.ICON_INFO, w.t("settings.storage.hoarderOrBackup"), .Info, .Press(.Help { what: .Modes, at }))
+        }
+    }
+}
+fn mode_face(mut v: ui.View<Msg>, d: frame.Desk, i: u64, on: bool, high: f32) {
+    let c = d.c
+    let wide = (card_w(d) - 38.0) / 2.0
+    let name = d.words.t(MODE_NAMES[i])
+    pressable(mut v, c, "mode$i", name, fixed(wide), high, wide, 10.0, false, .Home(.Mode { at: i })) { mut v =>
+        v.row("around", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let out: f32 = if on { 2.0 } else { 0.0 }
+            let s = v.style(ui.Style { bg: looks.paint(if on { c.tint } else { c.surface }), border_w: 1.0 + out / 2.0, border: looks.paint(if on { c.ring } else { c.strong }), hover_border: looks.paint(if on { c.ring } else { c.muted }), radius: 10.0 + out / 2.0, pad: pad(1.0 + out / 2.0, 1.0 + out / 2.0), inherit_hover: true })
+            v.col("face", ui.Box { w: fixed(wide + out), h: fixed(high + out), style: s }) { mut v =>
+                let ground = fill(mut v, c.bg, 7.0)
+                v.col("picture", ui.Box { h: fixed(46.0), gap: 4.0, pad: pad(6.0, 6.0), style: ground }) { mut v => for k in 0..4u64 { kept_bar(mut v, c, "bar$k", KEEPS[i][k], wide - 14.0, if on { if KEEPS[i][k] == 2 { 4.5 } else { 6.5 } } else { 5.5 }) } }
+                v.row("label", ui.Box { h: .Fill, gap: 8.0, align: if i == 3 { .Center } else { .Start }, pad: ui.Insets { top: if d.mac && !(i == 3 && !d.premium) { 9.5 } else { 8.0 }, right: 10.0, bottom: 8.0, left: 10.0 } }) { mut v =>
+                    if i == 3 && !d.premium {
+                        // Half a point between its letters in today's, which no style here has: its place is as wide.
+                        let own = 12.0 + v.measure_text(d.words.t("common.premium").upper(), font(10.0, looks.BOLD)) * 1.1
+                        v.col("two", ui.Box { w: fixed(wide - 52.0 - own) }) { mut v => para(mut v, "text", name, c.ink, 13.0, whole(d, 17.55), looks.MEDIUM) }
+                        let badge = fill(mut v, c.fill, 8.75)
+                        v.row("badge", ui.Box { w: fixed(own), h: fixed(whole(d, 17.5)), align: .Center, justify: .Center, style: badge }) { mut v => line(mut v, "text", d.words.t("common.premium").upper(), 0xffffff, 10.0, whole(d, 13.5), looks.BOLD) }
+                    } else { line(mut v, "text", name, if on { c.accent } else { c.ink }, 13.0, whole(d, 17.55), looks.MEDIUM, .Fill) }
+                    if on { lower(mut v, "on", 2.0) { mut v => looks.icon(mut v, "icon", looks.ICON_CHECK, 14.0, c.accent) } }
+                }
+            }
+        }
+    }
+    v.describe_radio(on)
+}
+fn kept_bar(mut v: ui.View<Msg>, c: looks.Colors, key: str, keep: u64, w: f32, h: f32) {
+    if keep == 0 { dashes(mut v, key, w, h, c.line); return }
+    let s = if keep == 2 { fill(mut v, c.ring, 2.0) } else { v.style(ui.Style { border_w: 1.0, border: looks.paint(c.ring), radius: 2.0 }) }
+    v.rect(key, ui.Box { w: fixed(w), h: fixed(h), style: s })
+}
+/// A dashed edge, which Blood's borders have not: short lines round the place.
+fn dashes(mut v: ui.View<Msg>, key: str, w: f32, h: f32, rgb: u32) {
+    let ink = ui.canvas.StrokeStyle.plain(ui.Color.from_rgb(rgb, 1.0))
+    let st = ui.canvas.StrokeStyle { width: 1.0, ..ink }
+    v.canvas(key, ui.Size { w, h }, |mut g, _t| {
+        let (across, down) = ((w / 5.0).to_u64(), (h / 5.0).to_u64())
+        for i in 0..across + 1 {
+            let x = i.to_f32() * 5.0
+            let end = (x + 3.0).min(w)
+            if x < end { for y in [0.5f32, h - 0.5] { g.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(end, y), st) } }
+        }
+        for i in 0..down + 1 {
+            let y = i.to_f32() * 5.0
+            let end = (y + 3.0).min(h)
+            if y < end { for x in [0.5f32, w - 0.5] { g.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x, end), st) } }
+        }
+    })
+    v.decorative()
+}
+fn ask_reset(mut v: ui.View<Msg>, d: frame.Desk) {
+    let c = d.c
+    dialog(mut v, d, "reset", Form { w: 448.0, title: d.words.t("common.resetToDefault"), gap: 8.0 }, .Home(.Leave)) { mut v =>
+        para(mut v, "back", d.words.t("settings.mailLocation.bringMailBackDefaultLocation"), c.ink, 14.0, 20.0)
+        para(mut v, "leave", d.words.t("settings.mailLocation.leavingItThereRedownloads"), c.muted, 14.0, 20.0)
+        v.row("acts", ui.Box { gap: 8.0, justify: .End, pad: sides(0.0, 8.0, 0.0, 0.0) }) { mut v =>
+            btn(mut v, c, "along", d.words.t("settings.mailLocation.moveMailBack"), primary(c, c.bg, 36.0), .Home(.Reset { along: true }))
+            btn(mut v, c, "there", d.words.t("settings.mailLocation.leaveThere"), plain(c, c.bg), .Home(.Reset { along: false }))
+            btn(mut v, c, "cancel", d.words.t("common.cancel"), ghost(c, c.bg, 36.0), .Home(.Leave))
+        }
+    }
+}
+/// "Keep everything", or a backup?
+fn modes_panel(mut v: ui.View<Msg>, d: frame.Desk) {
+    v.col("modes-about", ui.Box { gap: 12.0 }) { mut v =>
+        for (key, title, text) in [("a", "settings.storage.modeHoarder", "settings.storage.hoarderOrBackupHoarder"), ("b", "settings.storage.hoarderOrBackupArchiveTitle", "settings.storage.hoarderOrBackupArchive")] {
+            v.col(key, ui.Box { gap: 2.0 }) { mut v =>
+                para(mut v, "title", d.words.t(title), d.c.ink, 14.0, 20.0, looks.MEDIUM)
+                para(mut v, "text", d.words.t(text), d.c.muted, 12.0, 16.0)
+            }
+        }
+    }
+}

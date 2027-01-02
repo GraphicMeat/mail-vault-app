@@ -1,0 +1,89 @@
+/// The accounts' pictures: the person's own, Gravatar's, or none.
+namespace sidebar
+
+const PICTURE: str = "data:image/png;base64,iVBORw0KGgo="
+
+/// What was asked of Gravatar and handed over as a picture, in order.
+priv fn faces_out(mut d: frame.Desk) -> str {
+    let out = ""
+    for o in d.take() {
+        match o {
+            .Call { tag, method, .. } => if method.name() == "gravatar" { out.push(tag) }
+            .Picture { key, .. } => if key.starts_with("sidebar:face:") { out.push(key) }
+            _ => {}
+        }
+    }
+    out
+}
+/// Two accounts that may be asked for and one signed in with Google.
+priv fn signed_in() -> frame.Desk needs { std.sys.Fs } fails { words.LoadError, std.json.Bad } {
+    let d = full_desk()?
+    let _ = d.logins.insert("a", "{\"authType\":\"password\"}")
+    let _ = d.logins.insert("b", "{\"authType\":\"oauth2\",\"oauth2Provider\":\"Google\"}")
+    d
+}
+
+test "an account's own picture is read once, and again when it is another" {
+    provide { std.sys.Host } {
+        let d = signed_in()?
+        pref(mut d, "gravatarEnabled", "false")?
+        pref(mut d, "accountImages", "{\"a\":\"$PICTURE\",\"b\":\"https://example.com/a.png\"}")?
+        let s = State {}
+        s.want_faces(mut d)
+        assert(faces_out(mut d) == "sidebar:face:a")
+        s.want_faces(mut d)
+        assert(faces_out(mut d) == "")
+        pref(mut d, "accountImages", "{\"a\":\"data:image/jpeg;base64,/9j/4AAQ\"}")?
+        s.want_faces(mut d)
+        assert(faces_out(mut d) == "sidebar:face:a")
+    }
+}
+
+test "Gravatar is asked once for an address, and never for one signed in with Google or unknown" {
+    provide { std.sys.Host } {
+        let d = signed_in()?
+        let s = State {}
+        s.want_faces(mut d)
+        assert(faces_out(mut d) == "gravatar:a@example.com")
+        s.want_faces(mut d)
+        assert(faces_out(mut d) == "")
+        s.hear(.Answer { tag: "gravatar:a@example.com", result: .Ok("{\"image\":\"$PICTURE\"}") }, mut d)
+        assert(faces_out(mut d) == "sidebar:face:a")
+    }
+}
+
+test "a lookup that failed is asked again, and one without a picture is not" {
+    provide { std.sys.Host } {
+        let d = signed_in()?
+        let s = State {}
+        s.want_faces(mut d)
+        let _ = d.take()
+        s.hear(.Answer { tag: "gravatar:a@example.com", result: .Err(.Lost) }, mut d)
+        s.want_faces(mut d)
+        assert(faces_out(mut d) == "gravatar:a@example.com")
+        s.hear(.Answer { tag: "gravatar:a@example.com", result: .Ok("{\"image\":null}") }, mut d)
+        s.want_faces(mut d)
+        assert(faces_out(mut d) == "")
+    }
+}
+
+test "private mode, the switch and a daemon that may only be read ask nothing, and private mode shows no picture" {
+    provide { std.sys.Host } {
+        let d = signed_in()?
+        let s = State {}
+        d.private_mode = true
+        s.want_faces(mut d)
+        d.private_mode = false
+        d.read_only = true
+        s.want_faces(mut d)
+        d.read_only = false
+        pref(mut d, "gravatarEnabled", "false")?
+        s.want_faces(mut d)
+        assert(faces_out(mut d) == "")
+        let _ = s.faces.insert("a", PICTURE.clone())
+        let _ = d.pictures.insert("sidebar:face:a", frame.Picture { image: ui.ImageId { raw: 1 }, w: 8.0, h: 8.0 })
+        assert(s.face_of(d, "a") is .Some(_) && s.face_of(d, "b") is .None)
+        d.private_mode = true
+        assert(s.face_of(d, "a") is .None)
+    }
+}

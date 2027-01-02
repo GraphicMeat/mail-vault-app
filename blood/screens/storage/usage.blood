@@ -1,0 +1,277 @@
+/// Settings > Storage > Data usage: what each account moved, and its limits for a day.
+namespace storage
+
+@derive(Eq, Show)
+pub enum UsageMsg { Hover, Retry, Period { account: str, pick: Pick }, Warn { account: str }, Cap { account: str }, Type { account: str, up: bool, text: str }, Commit }
+/// What stands in a limit's field and isn't kept yet.
+@derive(Eq, Show)
+struct Draft { account: str, up: bool, text: str }
+
+pub struct Usage {
+    polls: u64 = 0
+    stats: std.json.Value = .Null
+    loading: bool = false
+    failed: bool = false
+    /// What the daemon enforces, by account.
+    limits: std.Map<str, std.json.Value> = std.Map.new()
+    period: std.Map<str, u64> = std.Map.new()
+    draft: Option<Draft> = .None
+    serial: u64 = 0
+    lit: str = ""
+}
+const PERIODS: [(str, str); 4] = [("today", "settings.dataUsage.period.day"), ("week", "settings.dataUsage.period.week"), ("month", "settings.dataUsage.period.month"), ("year", "settings.dataUsage.period.year")]
+const MB: f64 = 1048576.0
+
+/// The accounts in the person's own order, without the hidden ones.
+pub fn shown_accounts(d: frame.Desk) -> Vec<frame.Account> {
+    let hidden_ones = d.pref("hiddenAccounts")
+    let out: Vec<frame.Account> = []
+    let order: Vec<str> = []
+    for id in items(d.pref("accountOrder")) { if id.as_str() is .Some(s) { order.push(s) } }
+    for id in order { for a in d.accounts { if a.id == id && !is(hidden_ones, a.id) { out.push(frame.Account { id: a.id.clone(), email: a.email.clone(), name: a.name.clone() }) } } }
+    for a in d.accounts { if !order.contains(a.id) && !is(hidden_ones, a.id) { out.push(frame.Account { id: a.id.clone(), email: a.email.clone(), name: a.name.clone() }) } }
+    out
+}
+/// A limit as typed: nothing for no limit of one's own, or not a size at all.
+@derive(Eq, Show)
+pub enum Typed { None, Bytes(f64), Wrong }
+pub fn typed_limit(text: str) -> Typed {
+    let t = std.text.trim(text).clone()
+    if t == "" { return .None }
+    let n = std.num.parse_f64(t) ?? -1.0
+    if n >= 0.0 && std.f64.is_finite(n) { .Bytes((n * MB).round()) } else { .Wrong }
+}
+fn in_mb(v: std.json.Value) -> str { if v.as_f64() is .Some(n) { "${(n / MB).round().to_u64()}" } else { "" } }
+
+fn State.open_usage(mut s: State, mut d: frame.Desk) { s.load_stats(mut d); s.load_limits(mut d) }
+fn State.load_stats(mut s: State, mut d: frame.Desk) {
+    s.usage.loading = true
+    s.ask_shell(mut d, "usage.stats", "get_transfer_stats", "{}")
+    s.usage.serial += 1
+    // One clock at a time: opening the page again sets it anew.
+    s.usage.polls += 1
+    d.after(.Storage, "usage.poll.${s.usage.polls}", 30000)
+}
+/// What an account moved in a period, nothing when that isn't known. Without the shell the daemon tells of today alone.
+fn State.moved(s: State, account: str, part: str) -> std.json.Value {
+    let of = at(at(s.usage.stats, account), part)
+    if of.is_null() && part == "today" && s.usage.stats.is_null() { at(s.usage.limits.get(account) ?? .Null, "today") } else { of }
+}
+/// The IMAP host decides a provider's own limits, and this desk's accounts don't carry one, so their daemon copy is read first.
+fn State.load_limits(s: State, mut d: frame.Desk) { d.call(.Storage, "usage.accounts", client.Method.ACCOUNTS_LIST, "{}") }
+fn State.light(mut s: State, account: str, mut d: frame.Desk) { s.usage.lit = account.clone(); s.point = "account-$account"; d.after(.Storage, "usage.dark", 2000) }
+
+fn set_limit(mut d: frame.Desk, account: str, field: str, to: std.json.Value) {
+    let all = if d.pref("transferLimits").is_object() { d.pref("transferLimits") } else { parse("{}") }
+    let one = if at(all, account).is_object() { at(all, account) } else { parse("{}") }
+    d.set(.Storage, "transferLimits", with(all, account, .Some(with(one, field, .Some(to.clone())))))
+}
+fn State.on_usage(mut s: State, move m: UsageMsg, mut d: frame.Desk) {
+    match move m {
+        .Hover => d.set(.Storage, "transferHoverEnabled", jbool(!d.flag("transferHoverEnabled", true)))
+        .Retry => s.load_stats(mut d)
+        .Period { account, pick } => { pick.follow(mut d); s.usage.period.insert(account, pick.at) }
+        .Warn { account } => set_limit(mut d, account, "warnEnabled", jbool(at(at(d.pref("transferLimits"), account), "warnEnabled").as_bool() == .Some(false)))
+        .Cap { account } => set_limit(mut d, account, "capEnabled", jbool(!is(at(d.pref("transferLimits"), account), "capEnabled")))
+        .Type { account, up, text } => {
+            if s.usage.draft is .Some(t) { if t.account != account || t.up != up { s.commit(mut d) } }
+            s.usage.draft = .Some(Draft { account: account.clone(), up, text: text.clone() })
+        }
+        .Commit => s.commit(mut d)
+    }
+}
+fn State.commit(mut s: State, mut d: frame.Desk) {
+    let .Some(t) = std.mem.replace(mut s.usage.draft, .None) else { return }
+    let field = if t.up { "dailyUpLimitBytes" } else { "dailyDownLimitBytes" }
+    match typed_limit(t.text) {
+        .None => set_limit(mut d, t.account, field, .Null)
+        .Bytes(n) => set_limit(mut d, t.account, field, jnum(n))
+        // Not a size: the field goes back to the limit in force.
+        .Wrong => {}
+    }
+}
+fn State.answer_usage(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match tag {
+        "usage.stats" => {
+            s.usage.loading = false
+            match move r {
+                .Ok(text) => { s.usage.stats = at(parse(text), "accounts"); s.usage.failed = false }
+                .Err(_) => s.usage.failed = true
+            }
+        }
+        "usage.accounts" => if move r is .Ok(text) {
+            for a in items(at(parse(text), "accounts")) {
+                let id = text_of(a, "id")
+                if id != "" { d.call(.Storage, "usage.policy.$id", client.Method.POLICY_ACCOUNTS, "{\"accounts\":[${obj([("id", js(id)), ("imapHost", js(text_of(a, "imapHost")))])}]}") }
+            }
+        }
+        _ => if tag.starts_with("usage.policy.") && move r is .Ok(text) { let id = tail(tag, 13); s.usage.limits.insert(id.clone(), at(at(at(parse(text), "accounts"), id), "transfer")) }
+    }
+}
+
+// ---- Drawing ----
+
+fn usage_page(mut v: ui.View<Msg>, s: State, d: frame.Desk) {
+    let c = d.c
+    let w = d.words
+    let u = s.usage
+    v.col("usage-form", ui.Box { gap: 24.0 }) { mut v =>
+        if u.failed {
+            let style = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.warning_tint), border_w: 1.0, border: looks.paint(looks.mix(c.warning_tint, c.warning, 20)), pad: ui.Insets.all(17.0) })
+            v.row("failed", ui.Box { gap: 16.0, align: .Center, style }) { mut v =>
+                para(mut v, "text", w.t("settings.dataUsage.loadFailed"), c.warning, 14.0, looks.MEDIUM)
+                btn_with(mut v, c, "retry", w.t("common.retry"), .Secondary, c.warning_tint, .Usage(.Retry), Btn { off: u.loading })
+            }
+            v.describe_live_polite()
+        }
+        plain(mut v, c, "hover", 0.0) { mut v =>
+            v.row("row", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+                v.col("copy", ui.Box { gap: 2.0 }) { mut v =>
+                    para(mut v, "label", w.t("settings.dataUsage.showUsageHover"), c.ink, 14.0, looks.MEDIUM)
+                    para(mut v, "note", w.t("settings.dataUsage.hoveringAccountSidebarShowsIts"), c.muted, 12.0)
+                }
+                toggle(mut v, c, "switch", w.t("settings.dataUsage.showUsageHover"), d.flag("transferHoverEnabled", true), c.surface, .Usage(.Hover))
+            }
+        }
+        let of = shown_accounts(d)
+        for a in of { account_usage(mut v, s, d, a) }
+        if of.is_empty() {
+            plain(mut v, c, "none", 8.0) { mut v =>
+                v.row("title", ui.Box { justify: .Center }) { mut v => line(mut v, "text", w.t("common.noAccountsConfigured"), c.ink, 16.0, looks.SEMIBOLD) }
+                v.row("text", ui.Box { justify: .Center }) { mut v => line(mut v, "text", w.t("settings.dataUsage.addEmailAccountFirstSee"), c.muted, 14.0) }
+            }
+        }
+    }
+}
+/// Today's `HASHED_COLORS`.
+const DISCS: [u32; 8] = [0x8b5cf6, 0xec4899, 0x14b8a6, 0x06b6d4, 0x84cc16, 0x64748b, 0xd946ef, 0xf43f5e]
+/// The color a person gave an account, or the one its address falls on.
+pub fn disc_of(d: frame.Desk, a: frame.Account) -> u32 {
+    let own = text_of(d.pref("accountColors"), a.id)
+    if own.len() == 7 { try { return std.num.parse_u64_radix(tail(own, 1), 16)?.to_u32() } catch { _ => {} } }
+    let hash: i64 = 0
+    // As `hash |= 0` does: 32 bits with a sign. An address has no letters beyond ASCII.
+    for i in 0..a.email.len() { hash = (hash * 31 + a.email.byte(i).to_i64()) & 0xffffffff; if hash >= 0x80000000 { hash -= 0x100000000 } }
+    DISCS[(hash.abs() % 8).to_u64()]
+}
+/// One letter, or the first of two names.
+pub fn letters(a: frame.Account) -> str {
+    let name = std.text.trim(if a.name == "" { a.email } else { a.name }).clone()
+    let out = ""
+    for part in name.split(" ") { if part != "" && out.len() < 2 { out.push(part[..std.text.decode_char(part, 0).len].upper()) } }
+    if out == "" { "?" } else { out }
+}
+pub fn disc(mut v: ui.View<Msg>, d: frame.Desk, a: frame.Account, side: f32, size: f32) {
+    let style = v.style(ui.Style { radius: side / 2.0, bg: looks.paint(disc_of(d, a)) })
+    v.row("disc", ui.Box { w: looks.pt(side), h: looks.pt(side), align: .Center, justify: .Center, style }) { mut v => line(mut v, "letters", letters(a), 0xffffff, size, looks.BOLD) }
+    v.decorative()
+}
+fn rule_line(mut v: ui.View<Msg>, c: looks.Colors, key: str) { let style = v.style(ui.Style { bg: looks.paint(c.line) }); v.rect(key, ui.Box { h: looks.pt(1.0), style }) }
+
+fn account_usage(mut v: ui.View<Msg>, s: State, d: frame.Desk, a: frame.Account) {
+    let c = d.c
+    let w = d.words
+    let u = s.usage
+    let stats = at(u.stats, a.id)
+    let at_period = u.period.get(a.id) ?? 0
+    let (part, _) = PERIODS[at_period]
+    let none = u.failed && u.stats.is_null() && s.moved(a.id, part).is_null() || at(stats, "measured").as_bool() == .Some(false)
+    let first = u.loading && u.stats.is_null()
+    let lit = u.lit == a.id
+    let own = at(d.pref("transferLimits"), a.id)
+    let limits = u.limits.get(a.id) ?? .Null
+    let reset = w.time(words.When { at: (d.now.at / 86400 + 1) * 86400, offset: d.now.offset }, prefs_of(d))
+    let wide = page_w(d) - 42.0
+    let style = v.style(ui.Style { radius: looks.CORNER_CARD, bg: looks.paint(c.surface), border_w: 1.0, border: looks.paint(if lit { c.ring } else { c.line }), pad: ui.Insets.all(21.0) })
+    v.col("account-${a.id}", ui.Box { gap: 12.0, style }) { mut v =>
+        v.row("head", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            disc(mut v, d, a, 32.0, 14.0)
+            v.col("name", ui.Box {}) { mut v =>
+                if a.name != "" { line(mut v, "name", d.veil(.Name, a.name), c.ink, 14.0, looks.MEDIUM, .Fill); line(mut v, "email", d.veil(.Email, a.email), c.muted, 12.0, looks.REGULAR, .Fill) }
+                else { line(mut v, "email", d.veil(.Email, a.email), c.ink, 14.0, looks.MEDIUM, .Fill) }
+            }
+            if u.loading { controls.spinner(mut v, "wait", w.t("settings.storage.calculating"), 14.0, c.muted, d.calm) }
+        }
+        let names: Vec<controls.Choice> = []
+        for p in PERIODS { let (_, key) = p; names.push(controls.Choice { label: w.t(key) }) }
+        let who = a.id.clone()
+        controls.segmented(mut v, c, "period", w.t("settings.dataUsage.period.day"), names, at_period, { p => .Usage(.Period { account: who.clone(), pick: Pick { at: p.at } }) })
+        v.col("totals", ui.Box { gap: 12.0 }) { mut v =>
+            if none { v.col("none", ui.Box { pad: sides(0.0, 12.0) }) { mut v => para(mut v, "text", w.t("settings.dataUsage.unavailable"), c.muted, 14.0) } }
+            else {
+                rule_line(mut v, c, "line")
+                v.row("both", ui.Box { gap: 16.0 }) { mut v =>
+                    for (key, icon, label, rgb) in [("down", looks.ICON_ARROW_DOWN, "settings.dataUsage.account.downloaded", c.ring), ("up", looks.ICON_ARROW_UP, "settings.dataUsage.account.uploaded", c.muted)] {
+                        v.col(key, ui.Box { w: looks.pt((wide - 16.0) / 2.0) }) { mut v =>
+                            v.row("label", ui.Box { gap: 4.0, align: .Center }) { mut v => looks.icon(mut v, "icon", icon, 12.0, rgb); line(mut v, "text", w.t(label), c.muted, 12.0) }
+                            line(mut v, "size", if first { "-" } else { w.bytes(size_of(s.moved(a.id, part), key)) }, c.ink, 14.0, looks.SEMIBOLD)
+                        }
+                    }
+                }
+            }
+        }
+        let day = s.moved(a.id, "today")
+        if !(none && day.is_null()) && !u.loading && (has(at(limits, "down"), "limitBytes") || has(at(limits, "up"), "limitBytes")) {
+            v.col("limits", ui.Box { gap: 12.0 }) { mut v =>
+                rule_line(mut v, c, "line")
+                v.col("bars", ui.Box { gap: 8.0 }) { mut v =>
+                    line(mut v, "title", w.t("settings.dataUsage.account.todayVsDailyLimit"), c.muted, 12.0)
+                    for (key, label) in [("down", "settings.dataUsage.account.download"), ("up", "settings.dataUsage.account.upload")] {
+                        let l = at(limits, key)
+                        if !has(l, "limitBytes") { continue }
+                        let (used, most) = (num_of(day, key), num_of(l, "limitBytes"))
+                        let part = if most > 0.0 { used / most } else { 1.0 }
+                        v.col(key, ui.Box { gap: 2.0 }) { mut v =>
+                            v.row("text", ui.Box { justify: .SpaceBetween }) { mut v =>
+                                controls.text_line(mut v, "label", w.t(label), c.muted, 11.0, whole(d, 16.5), looks.REGULAR)
+                                let more = if is(l, "isProviderDefault") { " ${w.t("settings.dataUsage.providerDefault")}" } else { "" }
+                                v.row("size", ui.Box { w: .Hug }) { mut v => for (i, piece) in [(0u64, w.bytes(used.to_u64())), (1, " / "), (2, "${w.bytes(most.to_u64())}$more")] { v.row_at("piece", i, ui.Box { w: .Hug }) { mut v => controls.text_line(mut v, "text", piece, c.muted, 11.0, whole(d, 16.5), looks.REGULAR) } } }
+                            }
+                            bar(mut v, c, "bar", w.t(label), ((part * 100.0).round() / 100.0).to_f32(), wide, if part >= 0.8 { c.warning } else { c.ring })
+                        }
+                    }
+                }
+            }
+        }
+        if is(stats, "paused") { para(mut v, "paused", w.tv("mobile.dataUsage.paused", [("time", .Text(reset.clone()))]), c.warning, 12.0); v.describe_live_polite() }
+        rule_line(mut v, c, "line")
+        let (warn, cap) = (at(own, "warnEnabled").as_bool() != .Some(false), is(own, "capEnabled"))
+        v.row("warn", ui.Box { align: .Center }) { mut v =>
+            para(mut v, "label", w.t("settings.dataUsage.account.warnWhenNearingDailyLimit"), c.ink, 12.0)
+            toggle(mut v, c, "switch", w.t("settings.dataUsage.account.warnWhenNearingDailyLimit"), warn, c.surface, .Usage(.Warn { account: a.id.clone() }))
+        }
+        v.col("cap", ui.Box { gap: 4.0 }) { mut v =>
+            v.row("row", ui.Box { align: .Center }) { mut v =>
+                para(mut v, "label", w.t("settings.dataUsage.account.pauseBackgroundDownloads"), c.ink, 12.0)
+                toggle(mut v, c, "switch", w.t("settings.dataUsage.account.pauseBackgroundDownloads"), cap, c.surface, .Usage(.Cap { account: a.id.clone() }))
+            }
+            let hint = w.tv("settings.dataUsage.account.pauseBackgroundDownloadsHint", [("time", .Text(reset))])
+            controls.text_block(mut v, "hint", if is(limits, "gmail") { "$hint ${w.t("settings.dataUsage.account.pauseBackgroundDownloadsGmailHint")}" } else { hint }, c.muted, 11.0, whole(d, 16.5), looks.REGULAR)
+        }
+        v.row("fields", ui.Box { gap: 12.0, pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0 } }) { mut v =>
+            for (key, up, label) in [("down", false, "settings.dataUsage.account.dailyDownloadLimitMb"), ("up", true, "settings.dataUsage.account.dailyUploadLimitMb")] {
+                v.col(key, ui.Box { w: looks.pt((wide - 12.0) / 2.0), gap: 4.0 }) { mut v =>
+                    controls.text_line(mut v, "label", w.t(label), c.muted, 11.0, whole(d, 16.5), looks.REGULAR)
+                    let value = in_mb(at(own, if up { "dailyUpLimitBytes" } else { "dailyDownLimitBytes" }))
+                    if u.draft is .Some(t) { if t.account == a.id && t.up == up { value = t.text.clone() } }
+                    let usual = in_mb(at(at(limits, key), if cap { "defaultCapOn" } else { "defaultCapOff" }))
+                    let who = a.id.clone()
+                    small_field(mut v, c, "field", w.t(label), if usual == "" { w.t("settings.dataUsage.account.unlimited") } else { usual }, value, (wide - 12.0) / 2.0, { move t => .Usage(.Type { account: who.clone(), up, text: t }) })
+                    v.key(.Enter, ui.Mods {}, .Usage(.Commit))
+                    v.on_input_masked(ui.InputMask.of(.Blur)) { move _e => .Send(.Usage(.Commit)) }
+                }
+            }
+        }
+    }
+}
+/// A field 30 high with 12 pt text on the window's ground.
+pub fn small_field(mut v: ui.View<Msg>, c: looks.Colors, key: str, name: str, hint: str, value: str, w: f32, send: |move str| -> Msg) {
+    let color = looks.paint(if value == "" { 0x9ca3af } else { c.ink })
+    let (edge, bg) = (looks.paint(c.line), looks.paint(c.bg))
+    let style = v.style(ui.Style {
+        color, hover_color: color, pressed_color: color, caret_ink: looks.paint(c.ink), radius: looks.CORNER, bg, hover_bg: bg, pressed_bg: bg, border_w: 1.0, border: edge, hover_border: edge, pressed_border: looks.paint(c.accent)
+        pad: sides(13.0, 0.0), font: ui.Font { face: looks.REGULAR, explicit_face: true, size_pt: 12.0 }
+    })
+    v.field(key, hint, value, ui.FieldSpec { w: looks.pt(w), h: looks.pt(30.0), style }, send)
+    v.describe_label(name)
+}

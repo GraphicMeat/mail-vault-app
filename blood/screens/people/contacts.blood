@@ -1,0 +1,464 @@
+/// Contacts: today's `peopleStore.js`, `sendersStore.js` and what the components do, as one state.
+namespace people
+
+pub const PAGE: u64 = 50
+pub const ROW_H: f32 = 56.0
+const SEARCH_MS: u64 = 250
+const MAIL_SEARCH_MS: u64 = 300
+const COPIED_MS: u64 = 2000
+
+pub struct Contacts {
+    pub scope: Scope = .Contacts
+    pub items: Vec<Row> = []
+    pub total: u64 = 0
+    /// False while the daemon still builds its index.
+    pub ready: bool = true
+    pub indexing: bool = false
+    pub query: str = ""
+    pub sort: str = "name"
+    pub at: f32 = 0.0
+    pub selected: str = ""
+    pub card: Option<Card> = .None
+    pub sender: Option<(str, str)> = .None
+    pub stats: std.Map<str, Stats> = std.Map.new()
+    pub tab: u64 = 0
+    pub form: Form = Form {}
+    pub mail: Vec<PersonMail> = []
+    pub next: Option<str> = .None
+    pub direction: str = "all"
+    pub search: str = ""
+    pub review: Vec<Reviewed> = []
+    pub journal: Vec<Journal> = []
+    pub proposals: Vec<Proposal> = []
+    pub senders: Vec<Sender> = []
+    pub sender_total: u64 = 0
+    pub sender_sort: str = "last"
+    pub sender_query: str = ""
+    pub sender_at: f32 = 0.0
+    pub participants: Vec<Party> = []
+    pub owners: std.Map<str, (str, bool)> = std.Map.new()
+    pub merge: Option<Merge> = .None
+    pub imported: str = ""
+    pub error: str = ""
+    pub copied: str = ""
+    /// The names of possible duplicates, by their ids.
+    pub twins: std.Map<str, str> = std.Map.new()
+    pub exporting: bool = false
+    /// The newest list, mail page and page of senders asked for; an older answer is dropped.
+    list_seq: u64 = 0
+    mail_seq: u64 = 0
+    sender_seq: u64 = 0
+    loading_more: bool = false
+    loading_mail: bool = false
+    loading_senders: bool = false
+}
+
+fn Contacts.call(mut _s: Contacts, mut d: frame.Desk, tag: str, method: client.Method, params: str) {
+    d.call(.People, "contacts.$tag", method, params)
+}
+
+/// What the view asks when it opens.
+pub fn Contacts.enter(mut s: Contacts, mut d: frame.Desk) {
+    s.load(mut d)
+    s.load_review(mut d)
+    s.call(mut d, "proposals", client.Method.PEOPLE_PROPOSALS, "{}")
+    s.focus(mut d)
+}
+/// Forgets which email was open.
+pub fn Contacts.leave(mut s: Contacts) { s.scope = .Contacts; s.participants = []; s.merge = .None; s.imported = "" }
+
+/// The open mail's people become the "This email" tab.
+fn Contacts.focus(mut s: Contacts, mut d: frame.Desk) {
+    s.participants = []
+    let .Some(key) = d.mail else { return }
+    s.call(mut d, "letter", client.Method.MAILDIR_READ_LIGHT, obj([("accountId", j(key.account)), ("mailbox", j(key.mailbox)), ("uid", "${key.uid}")]))
+}
+
+fn Contacts.params(s: Contacts, offset: u64) -> str {
+    obj([("query", j(s.query)), ("sort", j(s.sort)), ("vipOnly", "${s.scope == .Favorites}"), ("limit", "$PAGE"), ("offset", "$offset")])
+}
+pub fn Contacts.load(mut s: Contacts, mut d: frame.Desk) {
+    s.list_seq += 1
+    s.loading_more = false
+    s.call(mut d, "list.${s.list_seq}", client.Method.PEOPLE_LIST, s.params(0))
+}
+fn Contacts.load_more(mut s: Contacts, mut d: frame.Desk) {
+    if s.loading_more || s.items.len() >= s.total { return }
+    s.loading_more = true
+    s.call(mut d, "more.${s.list_seq}", client.Method.PEOPLE_LIST, s.params(s.items.len()))
+}
+fn Contacts.sender_params(s: Contacts, d: frame.Desk, offset: u64) -> str {
+    obj([("query", j(s.sender_query)), ("sort", j(s.sender_sort)), ("ownAddresses", js(own_addresses(d))), ("limit", "$PAGE"), ("offset", "$offset")])
+}
+pub fn Contacts.load_senders(mut s: Contacts, mut d: frame.Desk) {
+    s.sender_seq += 1
+    s.loading_senders = false
+    s.call(mut d, "senders.${s.sender_seq}", client.Method.PEOPLE_SENDERS, s.sender_params(d, 0))
+}
+fn Contacts.load_review(mut s: Contacts, mut d: frame.Desk) {
+    s.call(mut d, "review", client.Method.PEOPLE_REVIEW_LIST, obj([("ownAddresses", js(own_addresses(d))), ("limit", "100")]))
+}
+fn Contacts.load_stats(mut s: Contacts, mut d: frame.Desk, ids: [str], addresses: [str]) {
+    if ids.len() == 0 && addresses.len() == 0 { return }
+    s.call(mut d, "stats", client.Method.PEOPLE_STATS, obj([("ids", js(ids)), ("addresses", js(addresses)), ("ownAddresses", js(own_addresses(d)))]))
+}
+/// The counts of the rows on screen.
+fn Contacts.visible_stats(mut s: Contacts, mut d: frame.Desk, high: f32) {
+    let (first, end, _) = window(s.items.len(), ROW_H, s.at, high)
+    let ids: Vec<str> = []
+    for i in first..end { if !s.stats.contains(s.items[i].id) { ids.push(s.items[i].id.clone()) } }
+    s.load_stats(mut d, ids, [])
+}
+/// `id` "" or "new" has nothing to read.
+pub fn Contacts.select(mut s: Contacts, mut d: frame.Desk, id: str) {
+    let same = id != "" && id != "new" && s.selected == id
+    if !same { s.drop_mail() }
+    s.selected = id.clone()
+    s.card = .None
+    s.sender = .None
+    s.form = Form { emails: [], phones: [] }
+    if id == "" || id == "new" { return }
+    s.call(mut d, "card.$id", client.Method.PEOPLE_GET, obj([("id", j(id))]))
+}
+fn Contacts.drop_mail(mut s: Contacts) { s.mail_seq += 1; s.mail = []; s.next = .None; s.loading_mail = false; s.direction = "all"; s.search = "" }
+fn Contacts.select_sender(mut s: Contacts, mut d: frame.Desk, address: str, name: str) {
+    let same = s.selected == "" && s.sender is .Some((a, _)) && a == address
+    if !same { s.drop_mail() }
+    s.selected = ""
+    s.card = .None
+    s.tab = 0
+    s.sender = .Some((address.clone(), name.clone()))
+    s.load_mail(mut d)
+    s.load_stats(mut d, [], [address.clone()])
+}
+fn Contacts.mail_params(s: Contacts, d: frame.Desk, after: Option<str>) -> Option<str> {
+    let who = if s.selected != "" && s.selected != "new" { ("id", j(s.selected)) } else if s.sender is .Some((a, _)) { ("address", j(a)) } else { return .None }
+    let direction = if s.direction == "all" { "" } else { s.direction.clone() }
+    let text = std.text.trim(s.search).clone()
+    let out = "{${j(who.0)}:${who.1},\"ownAddresses\":${js(own_addresses(d))},\"limit\":$PAGE"
+    if direction != "" { out.push(",\"direction\":${j(direction)}") }
+    if text != "" { out.push(",\"text\":${j(text)}") }
+    if after is .Some(a) { out.push(",\"after\":$a") }
+    out.push("}")
+    .Some(out)
+}
+pub fn Contacts.load_mail(mut s: Contacts, mut d: frame.Desk) {
+    s.mail_seq += 1
+    s.loading_mail = false
+    let .Some(params) = s.mail_params(d, .None) else { return }
+    s.call(mut d, "mail.${s.mail_seq}", client.Method.PEOPLE_MESSAGES, params)
+}
+/// A write can change who owns an address or who is a favorite: the lists are read again.
+fn Contacts.after_write(mut s: Contacts, mut d: frame.Desk) {
+    s.load(mut d)
+    if s.scope == .Senders { s.load_senders(mut d) }
+    if s.scope == .Email { s.load_owners(mut d) }
+}
+fn Contacts.refresh(mut s: Contacts, mut d: frame.Desk) {
+    s.after_write(mut d)
+    if s.selected != "" && s.selected != "new" { let id = s.selected.clone(); s.select(mut d, id) }
+}
+fn Contacts.load_owners(mut s: Contacts, mut d: frame.Desk) {
+    let of: Vec<str> = []
+    for p in s.participants { of.push(p.address.clone()) }
+    if of.len() == 0 { return }
+    s.call(mut d, "owners", client.Method.PEOPLE_OWNERS, obj([("addresses", js(of))]))
+}
+pub fn Contacts.open_party(mut s: Contacts, mut d: frame.Desk, at: u64) {
+    if at >= s.participants.len() { return }
+    let (address, name) = (s.participants[at].address.clone(), s.participants[at].name.clone())
+    let id: str = if s.owners.get_view(lower(address)) is .Some(owner) { owner.0.clone() } else { "" }
+    if id != "" { s.select(mut d, id) } else { s.select_sender(mut d, address, name) }
+}
+
+pub fn clean(of: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in of { let t = std.text.trim(x).clone(); if t != "" { out.push(t) } }
+    out
+}
+pub fn form_of(c: Card) -> Form {
+    let emails: Vec<str> = []
+    let phones: Vec<str> = []
+    if c.emails is .Some(list) { for e in list { emails.push(e.address.clone()) } }
+    if c.phones is .Some(list) { for p in list { phones.push(p.number.clone()) } }
+    Form { name: (c.name ?? "").clone(), org: (c.org ?? "").clone(), notes: (c.notes ?? "").clone(), emails, phones }
+}
+/// What of the form differs from the card, as the daemon's `patch`; "" when nothing does.
+pub fn patch_of(f: Form, c: Card) -> str {
+    let base = form_of(c)
+    let parts: Vec<str> = []
+    let name = std.text.trim(f.name).clone()
+    if name != base.name { parts.push("\"displayName\":${j(name)}") }
+    if js(clean(f.emails)) != js(base.emails) { parts.push("\"emails\":${js(clean(f.emails))}") }
+    if js(clean(f.phones)) != js(base.phones) { parts.push("\"phones\":${js(clean(f.phones))}") }
+    let org = std.text.trim(f.org).clone()
+    if org != base.org { parts.push("\"org\":${j(org)}") }
+    if f.notes != base.notes { parts.push("\"notes\":${j(f.notes)}") }
+    if parts.len() == 0 { return "" }
+    let out = "{"
+    for i in 0..parts.len() { if i > 0 { out.push(",") }; out.push(parts[i]) }
+    out.push("}")
+    out
+}
+pub fn Contacts.can_save(s: Contacts) -> bool {
+    if s.selected == "new" { return std.text.trim(s.form.name) != "" || clean(s.form.emails).len() > 0 || clean(s.form.phones).len() > 0 }
+    if s.card is .Some(c) { return patch_of(s.form, c) != "" }
+    false
+}
+pub fn Contacts.dirty(s: Contacts) -> bool { s.selected == "new" || s.can_save() }
+pub fn name_of(c: Card) -> str {
+    let n = (c.name ?? "").clone()
+    if n != "" { return n }
+    if c.emails is .Some(list) { if list.len() > 0 { return list[0].address.clone() } }
+    ""
+}
+pub fn first_address(c: Card) -> str {
+    if c.emails is .Some(list) { if list.len() > 0 { return list[0].address.clone() } }
+    ""
+}
+fn Contacts.preview_merge(mut s: Contacts, mut d: frame.Desk) {
+    let .Some(m) = s.merge else { return }
+    if m.other == "" { return }
+    let (first, other, keep) = (m.first.clone(), m.other.clone(), m.keep.clone())
+    s.call(mut d, "preview.$keep", client.Method.PEOPLE_MERGE_PREVIEW, obj([("ids", js([first.clone(), other.clone()])), ("keepId", j(keep))]))
+    for id in [first, other] { s.call(mut d, "name.$id", client.Method.PEOPLE_GET, obj([("id", j(id))])) }
+}
+fn Contacts.merge_search(mut s: Contacts, mut d: frame.Desk) {
+    let .Some(m) = s.merge else { return }
+    s.call(mut d, "found", client.Method.PEOPLE_LIST, obj([("query", j(m.query)), ("sort", "\"name\""), ("vipOnly", "false"), ("limit", "20"), ("offset", "0")]))
+}
+
+/// The merge dialog; its buttons are drawn with its body.
+pub fn Contacts.merge_dialog(_s: Contacts, mut d: frame.Desk) { d.dialog(layers.Dialog { key: "people:merge", title: d.words.t("contacts.merge.title"), body: true }) }
+/// The names of who may be the same person as the open one.
+fn Contacts.name_twins(mut s: Contacts, mut d: frame.Desk) {
+    let .Some(c) = s.card else { return }
+    if s.tab != 1 { return }
+    let ids: Vec<str> = []
+    for p in s.proposals { if p.a == c.id { ids.push(p.b.clone()) } else if p.b == c.id { ids.push(p.a.clone()) } }
+    for id in ids { if !s.twins.contains(id) { s.call(mut d, "twin.$id", client.Method.PEOPLE_GET, obj([("id", j(id))])) } }
+}
+
+pub fn Contacts.on(mut s: Contacts, move m: CMsg, mut d: frame.Desk, high: f32) {
+    match move m {
+        .Back => { d.screen = .Mail; d.say(.PlaceChanged) }
+        .Scope(scope) => {
+            let was = s.scope
+            s.scope = scope
+            s.error = ""
+            if (scope == .Favorites) != (was == .Favorites) { s.at = 0.0; s.load(mut d) }
+            if scope == .Senders && s.senders.len() == 0 { s.load_senders(mut d) }
+            if scope == .Email { s.load_owners(mut d) }
+        }
+        .Query(text) => {
+            // The box shows what was typed at once; the search waits until typing pauses.
+            if s.scope == .Senders { s.sender_query = text.clone() } else { s.query = text.clone() }
+            d.after(.People, "contacts.query", SEARCH_MS)
+        }
+        .Sort { at } => {
+            let key = if s.scope == .Senders { "sendersort" } else { "sort" }
+            let of: [(str, str); 3] = [("name", d.words.t("contacts.sort.name")), ("total", d.words.t("contacts.sort.total")), ("last", d.words.t("contacts.sort.last"))]
+            menu(mut d, key, d.words.t("contacts.sort.name"), at, of, if s.scope == .Senders { s.sender_sort.clone() } else { s.sort.clone() })
+        }
+        .New => { s.select(mut d, "new"); s.form = Form { emails: [], phones: [] } }
+        .Select(id) => s.select(mut d, id)
+        .SelectSender { address, name } => s.select_sender(mut d, address, name)
+        .Scroll(dy) => {
+            if s.scope == .Senders {
+                s.sender_at = scrolled(s.sender_at, dy, s.senders.len(), ROW_H, high)
+                let (_, end, _) = window(s.senders.len(), ROW_H, s.sender_at, high)
+                if end + 10 >= s.senders.len() && s.senders.len() < s.sender_total && !s.loading_senders {
+                    s.loading_senders = true
+                    s.call(mut d, "moresenders.${s.sender_seq}", client.Method.PEOPLE_SENDERS, s.sender_params(d, s.senders.len()))
+                }
+            } else {
+                s.at = scrolled(s.at, dy, s.items.len(), ROW_H, high)
+                let (_, end, _) = window(s.items.len(), ROW_H, s.at, high)
+                if end + 10 >= s.items.len() { s.load_more(mut d) }
+                s.visible_stats(mut d, high)
+            }
+        }
+        .Tab(at) => {
+            s.tab = at
+            s.name_twins(mut d)
+            if at == 2 { s.call(mut d, "journal", client.Method.PEOPLE_JOURNAL, "{\"limit\":30}") }
+        }
+        .Toggle(flag) => {
+            let .Some(c) = s.card else { return }
+            let (key, on) = match flag { .Vip => ("vip", c.vip ?? false), .Pinned => ("pinned", c.pinned ?? false), .Blocked => ("blocked", c.blocked ?? false) }
+            s.call(mut d, "toggle.${c.id}", client.Method.PEOPLE_UPDATE, obj([("id", j(c.id)), ("patch", "{\"$key\":${!on}}")]))
+        }
+        .EmailThem(address) => d.say(.Write { kind: .New, mail: .None, to: address.clone(), text: "" })
+        .CopyAddress(address) => {
+            d.orders.push(.Copy { text: address.clone() })
+            s.copied = address.clone()
+            d.after(.People, "contacts.copied", COPIED_MS)
+        }
+        .SaveSender => s.save_sender(mut d, false)
+        .FavoriteSender => s.save_sender(mut d, true)
+        .Field { what, at, text } => match what {
+            .Name => s.form.name = text.clone()
+            .Org => s.form.org = text.clone()
+            .Notes => s.form.notes = text.clone()
+            .Email => if at < s.form.emails.len() { s.form.emails[at] = text.clone() }
+            .Phone => if at < s.form.phones.len() { s.form.phones[at] = text.clone() }
+        }
+        .AddRow(what) => if what == .Email { s.form.emails.push("") } else { s.form.phones.push("") }
+        .Save => s.save(mut d)
+        .Cancel => if s.selected == "new" { s.select(mut d, "") } else if s.card is .Some(c) { s.form = form_of(c) }
+        .AskDelete => {
+            let .Some(c) = s.card else { return }
+            let shown = if d.private_mode { d.veil(.Name, name_of(c)) } else { name_of(c) }
+            d.dialog(layers.Dialog { key: "people:delete", title: d.words.t("contacts.delete"), text: d.words.tv("contacts.deleteConfirm", [("name", .Text(shown))]), body: true })
+        }
+        .AskMerge { other } => {
+            let .Some(c) = s.card else { return }
+            s.merge = .Some(Merge { first: c.id.clone(), other: other.clone(), keep: c.id.clone(), picking: other == "" })
+            s.merge_dialog(mut d)
+            if other == "" { s.merge_search(mut d) }
+            s.preview_merge(mut d)
+        }
+        .KeepId(id) => { if s.merge is .Some(_) { s.set_keep(id) }; s.preview_merge(mut d) }
+        .PickOther { at } => {
+            let .Some(m) = s.merge else { return }
+            let of: Vec<(str, str)> = []
+            for p in m.found { if p.id != m.first { of.push((p.id.clone(), (p.name ?? (p.email ?? "")).clone())) } }
+            menu(mut d, "other", d.words.t("contacts.merge.title"), at, of.view_of(), m.other)
+        }
+        .MergeSearch(text) => { s.set_query(text); s.merge_search(mut d) }
+        .Direction { at } => {
+            let of: Vec<(str, str)> = []
+            for x in ["all", "received", "sent", "cc", "other"] { of.push((x.clone(), d.words.t("contacts.mail.dir.$x"))) }
+            menu(mut d, "direction", d.words.t("contacts.tab.mail"), at, of.view_of(), s.direction)
+        }
+        .MailSearch(text) => { s.search = text.clone(); d.after(.People, "contacts.mailsearch", MAIL_SEARCH_MS) }
+        .OpenRow(at) => {
+            if at >= s.mail.len() { return }
+            let row = s.mail[at].clone()
+            d.screen = .Mail
+            d.say(.PlaceChanged)
+            d.say(.Go { place: .Folder { account: row.account.clone(), mailbox: row.mailbox.clone() } })
+            d.say(.OpenMail { key: frame.Key { account: row.account.clone(), mailbox: row.mailbox.clone(), uid: row.uid } })
+        }
+        .MoreMail => {
+            if s.loading_mail || s.next is .None { return }
+            let .Some(params) = s.mail_params(d, s.next.clone()) else { return }
+            s.loading_mail = true
+            s.call(mut d, "moremail.${s.mail_seq}", client.Method.PEOPLE_MESSAGES, params)
+        }
+        .AddOne(at) => if at < s.review.len() {
+            let r = s.review[at].clone()
+            s.accept(mut d, [(r.address.clone(), (r.name ?? "").clone())])
+        }
+        .AddAll => {
+            let of: Vec<(str, str)> = []
+            for r in s.review { of.push((r.address.clone(), (r.name ?? "").clone())) }
+            s.accept(mut d, of.view_of())
+        }
+        .Dismiss(at) => if at < s.review.len() {
+            s.call(mut d, "dismissed", client.Method.PEOPLE_REVIEW_DISMISS, obj([("addresses", js([s.review[at].address.clone()]))]))
+        }
+        .Undo => s.call(mut d, "undone", client.Method.PEOPLE_UNDO, "{}")
+        .Import => d.orders.push(.PickFiles { who: .People, tag: "contacts.vcf", folders: false, many: false, kinds: [".vcf"] })
+        .Export => {
+            s.error = ""
+            d.orders.push(.PickFiles { who: .People, tag: "contacts.folder", folders: true, many: false, kinds: [] })
+        }
+        .Press { dialog, id } => {
+            d.shut("people:$dialog")
+            if id == "" { s.closed(dialog) } else { s.chose(mut d, dialog, id) }
+        }
+    }
+}
+fn Contacts.set_keep(mut s: Contacts, id: str) {
+    let m = std.mem.replace(mut s.merge, .None)
+    if move m is .Some(x) { x.keep = id.clone(); x.preview = .None; s.merge = .Some(move x) }
+}
+fn Contacts.set_query(mut s: Contacts, text: str) {
+    let m = std.mem.replace(mut s.merge, .None)
+    if move m is .Some(x) { x.query = text.clone(); s.merge = .Some(move x) }
+}
+fn Contacts.set_other(mut s: Contacts, id: str) {
+    let m = std.mem.replace(mut s.merge, .None)
+    if move m is .Some(x) { x.other = id.clone(); x.keep = x.first.clone(); x.preview = .None; s.merge = .Some(move x) }
+}
+fn Contacts.save_sender(mut s: Contacts, mut d: frame.Desk, favorite: bool) {
+    let .Some((address, name)) = s.sender else { return }
+    let (address, name) = (address.clone(), name.clone())
+    s.call(mut d, if favorite { "savedfav" } else { "saved" }, client.Method.PEOPLE_REVIEW_ACCEPT, obj([("items", "[${obj([("address", j(address)), ("name", j(name))])}]")]))
+}
+fn Contacts.accept(mut s: Contacts, mut d: frame.Desk, of: [(str, str)]) {
+    let items = "["
+    for i in 0..of.len() { if i > 0 { items.push(",") }; items.push(obj([("address", j(of[i].0)), ("name", j(of[i].1))])) }
+    items.push("]")
+    s.call(mut d, "accepted", client.Method.PEOPLE_REVIEW_ACCEPT, obj([("items", items)]))
+}
+fn Contacts.save(mut s: Contacts, mut d: frame.Desk) {
+    if !s.can_save() { return }
+    s.error = ""
+    if s.selected == "new" {
+        s.call(mut d, "created", client.Method.PEOPLE_CREATE, obj([("displayName", j(std.text.trim(s.form.name).clone())), ("emails", js(clean(s.form.emails))), ("phones", js(clean(s.form.phones))), ("org", j(std.text.trim(s.form.org).clone())), ("notes", j(s.form.notes))]))
+    } else if s.card is .Some(c) {
+        s.call(mut d, "updated.${c.id}", client.Method.PEOPLE_UPDATE, obj([("id", j(c.id)), ("patch", patch_of(s.form, c))]))
+    }
+}
+
+/// What the layers say: a list's choice, a question's answer.
+pub fn Contacts.chose(mut s: Contacts, mut d: frame.Desk, what: str, id: str) {
+    match what {
+        "sort" => { s.sort = id.clone(); s.at = 0.0; s.load(mut d) }
+        "sendersort" => { s.sender_sort = id.clone(); s.sender_at = 0.0; s.load_senders(mut d) }
+        "direction" => { s.direction = id.clone(); s.load_mail(mut d) }
+        "other" => { s.set_other(id); s.preview_merge(mut d) }
+        "delete" => if id == "confirm" {
+            let .Some(c) = s.card else { return }
+            s.call(mut d, "deleted", client.Method.PEOPLE_DELETE, obj([("id", j(c.id))]))
+        }
+        "merge" => {
+            if id == "merge" {
+                if s.merge is .Some(m) {
+                    if m.other != "" { s.call(mut d, "merged", client.Method.PEOPLE_MERGE, obj([("ids", js([m.first.clone(), m.other.clone()])), ("keepId", j(m.keep))])) }
+                }
+            }
+            s.merge = .None
+        }
+        _ => {}
+    }
+}
+pub fn Contacts.closed(mut s: Contacts, what: str) { if what == "merge" { s.merge = .None } }
+
+pub fn Contacts.after(mut s: Contacts, mut d: frame.Desk, what: str) {
+    match what {
+        "query" => if s.scope == .Senders { s.sender_at = 0.0; s.load_senders(mut d) } else { s.at = 0.0; s.load(mut d) }
+        "mailsearch" => s.load_mail(mut d)
+        "copied" => s.copied = ""
+        _ => {}
+    }
+}
+pub fn Contacts.files(mut s: Contacts, mut d: frame.Desk, what: str, paths: [str]) {
+    if paths.len() == 0 { return }
+    if what == "vcf" { d.orders.push(.ReadFile { who: .People, tag: "contacts.vcf", path: paths[0].clone() }) }
+    else if what == "folder" {
+        s.exporting = true
+        s.call(mut d, "exported", client.Method.PEOPLE_EXPORT_VCF, obj([("jobId", j("contacts-${d.now.at}")), ("destDir", j(paths[0]))]))
+    }
+}
+pub fn Contacts.file(mut s: Contacts, mut d: frame.Desk, move bytes: Option<std.bytes.Bytes>) {
+    let .Some(b) = move bytes else { s.error = d.words.t("errors.daemonUnavailable"); return }
+    let text = b.to_str() catch { _ => "" }
+    s.imported = ""
+    s.call(mut d, "imported", client.Method.PEOPLE_IMPORT_VCF, obj([("text", j(text))]))
+}
+pub fn Contacts.index_event(mut s: Contacts, mut d: frame.Desk, payload: str) {
+    let done = (std.json.Value.parse(payload) ?? .Null).get("done") ?? .Null
+    let done = done.as_bool() ?? false
+    let finished = done && !s.ready
+    s.ready = done
+    s.indexing = !done
+    if !finished { return }
+    // The counts and the list were built on half an index.
+    s.stats = std.Map.new()
+    s.after_write(mut d)
+    if s.selected != "" && s.selected != "new" { s.load_stats(mut d, [s.selected.clone()], []) }
+    else if s.sender is .Some((a, _)) { s.load_stats(mut d, [], [a.clone()]) }
+}

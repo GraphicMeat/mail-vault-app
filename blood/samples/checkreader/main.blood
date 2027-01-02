@@ -1,0 +1,251 @@
+/// The states of today's reader (`screens/reader/scenes.mjs`), reached in ours through `on` and `hear` from the same answers.
+/// In the repo: `checkreader <answers.json> <today.json> <ours.json> <ours-calls.json> light|dark [folder for pictures] [one state]`
+namespace checkreader
+
+pub enum Say { Layer(layers.Act), Reader(reader.Msg) }
+pub struct Page { d: frame.Desk, r: reader.State = reader.State {}, calls: Vec<str> = [] }
+
+const LUNCH: str = "Sunday lunch at ours"
+
+fn drawn(p: Page, mut v: ui.View<Say>) {
+    let d = p.d
+    let ground = v.style(ui.Style { bg: looks.paint(d.c.bg) })
+    let all = ui.Box { w: .Fill, h: .Fill }
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        v.col("window", all) { mut v => v.row("panes", all) { mut v =>
+            let w = d.panes(d.size.h)
+            v.rect("sidebar", ui.Box { w: looks.pt(w.sidebar), h: .Fill })
+            if d.text("viewStyle", "list") == "chat" { v.stack("chat", all) { mut v => show(p, mut v, .Main) } }
+            else { v.row("mail", all) { mut v =>
+                v.rect("list", ui.Box { w: looks.pt(w.list + frame.DIVIDER), h: .Fill })
+                v.stack("reader", all) { mut v => show(p, mut v, .Main) }
+            } }
+        } }
+        layers.host(mut v, d.c, d.over, |move a| -> Say { .Layer(move a) }) { mut v, part => match part {
+            .Panel(key) => v.col("opened", ui.Box { w: .Fill }) { mut v => show(p, mut v, .Panel { key: key.clone() }) }, .Dialog(key) => show(p, mut v, .Dialog { key: key.clone() }), .Settings => v.stack("over", ui.Box { w: .Fill, h: .Fill }) { mut v => show(p, mut v, .Over) }, _ => {}
+        } }
+    }
+}
+fn show(p: Page, mut v: ui.View<Say>, spot: frame.Spot) { p.r.draw(mut v, p.d, spot, |move m| -> Say { .Reader(move m) }, |mut _v, _s| {}) }
+
+/// Does what was ordered, as the program would; the page maker and the pages are made up.
+fn Page.run(mut p: Page, made: frame.Made, mut cmds: ui.Cmds<Say>) {
+    for _ in 0..20u64 {
+        let r = std.mem.replace(mut p.r, reader.State {})
+        let asked = made.serve(mut p.d) { _who, move h, mut d => r.hear(move h, mut d) }
+        p.r = move r
+        for c in asked { p.calls.push(c.clone()) }
+        let all = p.d.take()
+        if all.is_empty() { return }
+        for o in move all { match move o {
+            .After { tag, .. } => if tag.starts_with("seen:") || tag.starts_with("export:") { p.r.hear(.After { tag: move tag }, mut p.d) }
+            .Say(.Do { deed: .Seen, mails }) => { for r in mut p.d.rows { if mails.contains(r.key) { let f = r.mail.flags.clone() ?? []; f.push("\\Seen"); r.mail.flags = .Some(move f) } }; p.r.hear(.Said(.RowsChanged), mut p.d) }
+            .Say(s) => match s { .MailChanged | .SettingsChanged | .RowsChanged | .PlaceChanged | .Export { .. } => p.r.hear(.Said(move s), mut p.d), .CloseMail => { p.d.mail = .None; p.r.hear(.Said(.MailChanged), mut p.d) }, _ => {} }
+            .Open { key, name, at, pop } => p.d.over.open(key, name, at, move pop, mut cmds, |move a| -> Say { .Layer(move a) })
+            .Ask(a) => p.d.over.ask(move a, mut cmds, |move a| -> Say { .Layer(move a) })
+            .Shut { key } => p.d.over.close(key, mut cmds)
+            // Plain text and a source stay as Blood draws them: the same words, and the checker can read them.
+            .Web(.Load { slot, .. }) => if p.worded(slot) {} else if slot == reader.MAKER_SLOT || slot == reader.EXPORT_SLOT { p.r.hear(.Web { slot, text: "{\"kind\":\"loaded\"}" }, mut p.d) } else { p.r.hear(.Web { slot, text: "{\"kind\":\"message\",\"body\":{\"type\":\"height\",\"height\":${p.high_of(slot)}}}" }, mut p.d) }
+            .Web(.Eval { slot, js }) => if slot == reader.MAKER_SLOT { let id = js.replace("make({\"id\":", "").split(",")[0].clone(); p.r.hear(.Web { slot, text: "{\"kind\":\"message\",\"body\":{\"type\":\"made\",\"id\":$id,\"html\":\"\"}}" }, mut p.d) } else if slot == reader.EXPORT_SLOT && js.starts_with("exporter.run") { p.r.hear(.Web { slot, text: "{\"kind\":\"message\",\"body\":{\"type\":\"shown\",\"id\":1000}}" }, mut p.d) }
+            _ => {}
+        } }
+    }
+}
+fn Page.worded(p: Page, slot: u32) -> bool { for m in p.r.mails { if m.page.slot == slot && (m.worded() || m.raw is .Here) { return true } }; false }
+/// In the chat, from today's bubbles.
+fn Page.high_of(p: Page, slot: u32) -> i64 {
+    if p.d.text("viewStyle", "") != "chat" { return p.high() }
+    for m in p.r.mails { if m.page.slot == slot { return if reader.real_files(m.letter).is_empty() { 231 } else { 208 } } }
+    231
+}
+/// How tall the page of the mail is that is open, from today's frame.
+fn Page.high(p: Page) -> i64 { if p.d.mail == p.find("Northstar") { 932 } else if (p.d.mail == p.find("Round three") || p.d.mail == p.find("Rack & Rind")) { if p.d.text("threadReaderLayout", "") == "split" { 121 } else { 100 } } else { 120 } }
+fn Page.find(p: Page, subject: str) -> Option<frame.Key> { for r in p.d.rows { if (r.mail.subject.clone() ?? "").contains(subject) { return .Some(r.key.clone()) } }; .None }
+fn Page.open(mut p: Page, subject: str) {
+    p.d.mail = p.find(subject)
+    p.r.hear(.Said(.MailChanged), mut p.d)
+}
+fn Page.press(mut p: Page, move m: reader.Msg) { p.r.on(move m, mut p.d) }
+
+fn on(mut p: Page, move m: Say, move cmds: ui.Cmds<Say>) -> ui.Cmds<Say> {
+    match move m { .Layer(a) => { let did = p.d.over.on(move a, mut cmds, |move a| -> Say { .Layer(move a) }); if !(did is .Nothing) { p.r.hear(.Layer(move did), mut p.d) } }, .Reader(m) => p.r.on(move m, mut p.d) }
+    cmds
+}
+
+/// The steps of a state, and the node that is read.
+fn arg(i: u64) -> str needs { std.sys.Env } { std.sys.Env.arg(i) ?? "" }
+fn set(mut d: frame.Desk, name: str, to: str) { d.prefs.insert("mailvault-settings/$name", .Str { value: to.clone() }) }
+fn Page.go(mut p: Page, key: str, made: frame.Made, mut cmds: ui.Cmds<Say>) -> str {
+    // The kept settings are those of the last state.
+    set(mut p.d, "viewStyle", "list")
+    set(mut p.d, "threadReaderLayout", "timeline")
+    p.d.prefs.insert("mailvault-settings/holdExternalContent", .Bool { value: false })
+    match key {
+        "reader.held.open" => { p.d.prefs.insert("mailvault-settings/holdExternalContent", .Bool { value: true }) }
+        "reader.narrow.open" | "reader.more.open" => p.d.size = ui.Size { w: 1000.0, h: 700.0 }
+        "thread.compact.open" => set(mut p.d, "threadReaderLayout", "compact")
+        "thread.split.open" => set(mut p.d, "threadReaderLayout", "split")
+        _ => if key.starts_with("chat.") { set(mut p.d, "viewStyle", "chat") }
+    }
+    p.r.hear(.Fresh, mut p.d)
+    p.run(made, mut cmds)
+    p.calls.clear()
+    let bar = ui.key("root").child("window").child("panes").child("mail").child("reader").child("pane").child("reader")
+    match key {
+        "reader.none.rest" => {}
+        "reader.warning.open" | "reader.sender.open" => p.open("Please confirm your")
+        "reader.link.open" | "reader.linkask.open" => p.open("Your new statement is available")
+        "reader.held.open" | "reader.newsletter.open" => p.open("Northstar Review")
+        _ => if key.starts_with("thread.") || key.starts_with("file.") { p.open("Rack & Rind") } else if key.starts_with("reader.") || key.starts_with("export.") { p.open(LUNCH) }
+    }
+    p.run(made, mut cmds)
+    let serial = p.r.now_mail
+    match key {
+        "reader.details.open" => p.press(.Details { serial })
+        "reader.source.open" => { p.press(.Details { serial }); p.calls.clear(); p.press(.Act { serial, act: .Source, with: "", at: bar }) }
+        "reader.insights.open" => p.press(.Insights { serial })
+        "reader.sender.open" => p.press(.Sender { serial, at: bar.child("sender").child("lines").child("who").child("name") })
+        "reader.move.open" => p.press(.Act { serial, act: .Move, with: "", at: bar.child("acts").child("bar").child("act3") })
+        "reader.linkask.open" => if p.r.by_serial(serial) is .Some(i) { if !p.r.mails[i].scan.links.is_empty() { let goes = p.r.mails[i].scan.links[0].goes.clone(); p.r.follow(mut p.d, i, goes) } }
+        "thread.select.open" => p.press(.Choose { on: true })
+        "chat.topics.open" | "chat.bubbles.open" => {
+            p.press(.Chat(.Person("nell@smokehouse.example")))
+            if key == "chat.bubbles.open" { for t in p.r.chat.topics.map(|t| (t.subject.clone(), t.rows[0])) { if t.0.contains("Brand refresh") { p.press(.Chat(.Topic(p.d.rows[t.1].key.clone()))) } } }
+        }
+        "reader.more.open" => p.press(.More { serial, at: bar.child("acts").child("bar").child("more") })
+        "thread.menu.open" => p.press(.ThreadMenu { at: bar.child("head") })
+        "export.mail.open" => p.press(.Act { serial, act: .Export, with: "", at: bar })
+        "file.look.open" => if p.r.by_serial(serial) is .Some(i) { let all = reader.real_files(p.r.mails[i].letter); if !all.is_empty() { p.press(.File { serial, at: all[0].at, what: .Look }) } }
+        _ => {}
+    }
+    p.run(made, mut cmds)
+    match key { "file.look.open" => "over", "reader.more.open" | "thread.menu.open" => "drawer", "reader.sender.open" => "opened", "reader.move.open" | "reader.linkask.open" | "export.mail.open" => "panel", _ => if key.starts_with("chat.") { "chat" } else { "pane" } }
+}
+
+fn desk_of(answers: str, dark: bool, mac: bool) -> frame.Desk needs { std.sys.Fs } fails { std.json.Bad, words.LoadError } {
+    let d = frame.desk(words.Words.load("packages/words/assets", .En, "en-GB")?)
+    d.mac = mac
+    let all = std.json.Value.parse(answers)?
+    d.size = ui.Size { w: 1440.0, h: 900.0 }
+    d.read_only = false
+    d.premium = true
+    d.connected = true
+    d.system_dark = dark
+    // The clock of today's made-up mail.
+    d.now = words.When { at: 1_799_056_800, offset: 0 }
+    for i in 0..all.len() {
+        let one = all.at(i) ?? .Null
+        let params = one.get("params") ?? .Null
+        let result = one.get("result") ?? .Null
+        let inner = if result.as_str() is .Some(t) { std.json.Value.parse(t) ?? .Null } else { result.clone() }
+        match reader.word_of(one, "method") {
+            "settings.get" => d.take_settings(result.get("values") ?? .Null)
+            "load_email_cache_partial" => for m in reader.list_of(inner, "emails") {
+                let account = m.get("account") ?? .Null
+                let id = reader.word_of(account, "id")
+                let known = false
+                for a in d.accounts { if a.id == id { known = true } }
+                if !known && id != "" { d.accounts.push(frame.Account { id: id.clone(), email: reader.word_of(account, "email"), name: reader.word_of(account, "name") }) }
+                let mail = std.json.decode<client.Mail>(m.encode()) catch { _ => { continue } }
+                // The demo writes a mail's first words into another field than the daemon does.
+                if mail.preview is .None { mail.preview = .Some(reader.word_of(m, "snippet")) }
+                d.rows.push(frame.Row { key: frame.Key { account: id, mailbox: reader.word_of(params, "mailbox"), uid: mail.uid }, mail: move mail })
+            }
+            "load_mailbox_cache" => { let folders: Vec<client.Folder> = []
+                for f in reader.list_of(inner, "mailboxes") { folders.push(std.json.decode<client.Folder>(f.encode()) catch { _ => { continue } }) }
+                d.folders.insert(reader.word_of(params, "accountId"), move folders) }
+            _ => {}
+        }
+    }
+    d.follow()
+    d
+}
+
+fn q(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).encode() }
+/// Ours names the account of a mail it fetches without its password; today's answers are the same ones.
+fn as_ours(answers: str) -> str fails { std.json.Bad } {
+    let all = std.json.Value.parse(answers)?
+    let out: Vec<str> = []
+    for i in 0..all.len() {
+        let one = all.at(i) ?? .Null
+        let p = one.get("params") ?? .Null
+        if reader.word_of(one, "method") == "tags.for_messages" {
+            // Today asks for a whole list, ours for a mail.
+            let items = reader.list_of(p, "items")
+            let sets = reader.list_of(one.get("result") ?? .Null, "tags")
+            for k in 0..items.len() { out.push("{\"method\":\"tags.for_messages\",\"params\":{\"items\":[${items[k].encode()}]},\"result\":{\"tags\":[${sets[k].encode()}]}}") }
+        }
+        if reader.word_of(one, "method") != "imap_get_email_light" { continue }
+        let a = p.get("account") ?? .Null
+        out.push("{\"method\":\"imap_get_email_light\",\"params\":{\"account\":{\"id\":${q(p, "accountId")},\"email\":${q(a, "email")},\"name\":${q(a, "name")}},\"accountId\":${q(p, "accountId")},\"background\":false,\"mailbox\":${q(p, "mailbox")},\"uid\":${q(p, "uid")}},\"result\":${q(one, "result")}}")
+        out.push("{\"method\":\"maildir_read_light\",\"params\":{\"accountId\":${q(p, "accountId")},\"mailbox\":${q(p, "mailbox")},\"uid\":${q(p, "uid")}},\"result\":null}")
+    }
+    let warned: Vec<str> = []
+    for i in 0..all.len() {
+        let one = all.at(i) ?? .Null
+        if reader.word_of(one, "method") != "load_email_cache_partial" { continue }
+        let result = one.get("result") ?? .Null
+        if result.as_str() is .Some(t) { result = std.json.Value.parse(t) ?? .Null }
+        for m in reader.list_of(result, "emails") {
+            let key = reader.scope_key(frame.Key { account: reader.word_of(m, "_accountId"), mailbox: reader.word_of(m, "_mailbox"), uid: reader.number_of(m, "uid") })
+            if reader.word_of(m, "subject").starts_with("Please confirm your") { warned.push("${std.json.encode(key)}:{\"_senderAlert\":\"yellow\"}") }
+            if reader.word_of(m, "subject").starts_with("Your new statement") { warned.push("${std.json.encode(key)}:{\"_linkAlert\":\"red\"}") }
+        }
+    }
+    out.push("{\"method\":\"body.verdicts\",\"params\":{},\"result\":{\"rows\":{${std.text.join(warned, ",")}}}}")
+    // The demo finds nothing in any other body, and asks only once about each.
+    out.push("{\"method\":\"body.scan\",\"params\":{},\"result\":{\"trackers\":[],\"count\":0,\"https\":0,\"remote\":0,\"summary\":null,\"html\":null,\"alerts\":[]}}")
+    // src/demo/aria/examples.js warns of this one.
+    out.push("{\"method\":\"body.verdicts\",\"params\":{\"rows\":[{\"id\":\"1\",\"key\":\"\",\"from\":{\"name\":\"studio-bank.example\",\"address\":\"account@unrelated.invalid\"},\"replyTo\":null}]},\"result\":{\"rows\":{\"1\":{\"_senderAlert\":\"yellow\"}}}}")
+    // src/demo/aria/searchTags.js; asked before a state begins, so it isn't among the kept answers.
+    let tags: Vec<(str, str)> = [("Finance", "62d8ae"), ("Clients", "83baff"), ("Design", "c19bff"), ("Travel", "ffbc77"), ("Follow up", "ff91a9")]
+    let tags = tags.map(|t| "{\"id\":\"demo-${t.0}\",\"name\":\"${t.0}\",\"color\":\"#${t.1}\"}")
+    out.push("{\"method\":\"tags.list\",\"params\":{},\"result\":[${std.text.join(tags, ",")}]}")
+    "[${std.text.join(out, ",")}]"
+}
+fn write(answers: str, today: str, to: str, calls: str, dark: bool, pictures: str, only: str, mac: bool) needs { std.sys.Fs, std.sys.Stdio, ui.WindowHost } fails { std.sys.IoError, std.json.Bad, std.Malformed, words.LoadError } {
+    let text = std.sys.Fs.read_text(answers)?
+    std.sys.Stdio.eprintln("answers")
+    let want = std.json.Value.parse(std.sys.Fs.read_text(today)?)?
+    let .Object { keys, .. } = want else { return }
+    std.sys.Stdio.eprintln("today")
+    let made = frame.made(text)?
+    made.more(as_ours(text)?)?
+    std.sys.Stdio.eprintln("made")
+    let desk = desk_of(text, dark, mac)?
+    let parts: Vec<checker.Part> = []
+    let asked: Vec<str> = []
+    let sh = checker.open("assets", dark)
+    for i in 0..keys.len() {
+        let key = keys.get(i).clone()
+        if only != "" && !key.contains(only) { continue }
+        let p = Page { d: desk.clone() }
+        let node = p.go(key, made, mut ui.Cmds.new<Say>())
+        let w = ui.Scene.open<Say>(4096, p.d.size.w, p.d.size.h)
+        w.prefer(.Instant)
+        for _ in 0..6u64 {
+            w.now_ns += 400_000_000
+            p.d.over.settle(mut w)
+            p.r.settle(mut w, p.d)
+            w.invalidate()
+            let _ = w.step_host_with(p, mut sh, drawn)
+        }
+        if checker.find(w, node) is .Some(n) { parts.push(checker.read(mut w, sh, dark, key, n)) }
+        if pictures != "" { let _ = checker.picture(mut w, mut sh, "$pictures/$key.png") }
+        let made_of: Vec<str> = []
+        for c in p.calls { let at = std.text.find(c, " ") catch { _ => { continue } }; made_of.push("{\"via\":\"daemon\",\"method\":${std.json.encode(c[0..at])},\"params\":${c[at + 1..c.len()]}}") }
+        asked.push("${std.json.encode(key)}:[${std.text.join(made_of, ",\n")}]")
+    }
+    // The checker knows the faces up to looks.SUBJECT by name.
+    let read = checker.lines(parts).replace("\"face\":\"face ${looks.MONO}\"", "\"face\":\"JetBrains Mono\"")
+    for face in looks.REGULAR_TAB..looks.TITLE_TAB + 1 { read = read.replace("\"face\":\"face $face\"", "\"face\":\"Instrument Sans\"") }
+    std.sys.write_text(to, read)?
+    std.sys.write_text(calls, "{${std.text.join(asked, ",\n")}}\n")?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        write(arg(0), arg(1), arg(2), arg(3), arg(4) == "dark", arg(5), arg(6), std.sys.Env.var("MAC") is .Some(_)) catch { _ => { std.sys.Stdio.eprintln("failed"); return 1 } }
+        0
+    }
+}

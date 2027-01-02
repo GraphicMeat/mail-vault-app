@@ -1,0 +1,287 @@
+/// Pointing an account at another server (ChangeServerModal.jsx, services/workflows/changeServer.js).
+namespace start
+
+pub struct Server {
+    pub account: str = ""
+    pub email: str = ""
+    /// 1 the form, 2 local mail to put on the new server, 3 the records of the domain.
+    pub step: u64 = 1
+    pub jmap: bool = false
+    /// The account's JMAP password is a token.
+    pub token: bool = false
+    pub imap_host: str = ""
+    pub imap_port: str = "993"
+    pub security: u64 = 0
+    pub smtp_host: str = ""
+    pub smtp_port: str = "587"
+    pub jmap_url: str = ""
+    pub jmap_user: str = ""
+    /// JMAP's address and login are unfolded.
+    pub open: bool = false
+    /// A found session on a host the person has to allow first.
+    pub unsure: str = ""
+    pub confirmed: bool = false
+    /// A word's key: settings were found, or (`same`) the domain still names the old server.
+    pub note: str = ""
+    pub same: bool = false
+    pub typed: bool = false
+    pub busy: bool = false
+    pub error: str = ""
+    /// Mail that is here, by folder; -1 until it is counted.
+    pub folders: Vec<(str, i64)> = []
+    pub warnings: Vec<str> = []
+    pub checking: bool = false
+    pub check_failed: bool = false
+}
+pub fn Server.total(x: Server) -> i64 { let n: i64 = 0; for (_, many) in x.folders { if many > 0 { n += many } }; n }
+pub fn Server.ready(x: Server) -> bool { x.typed && !x.busy && !(x.jmap && x.unsure != "" && !x.confirmed) }
+
+fn State.open_server(mut s: State, account: str, mut d: frame.Desk) {
+    for a in s.accounts {
+        if a.id != account { continue }
+        // A signed-in account has no server password to check.
+        if a.text("authType") == "oauth2" { d.set(.Start, "changeServerAccountId", .Null); return }
+        if !d.premium { s.shown = .ServerPremium; d.set(.Start, "changeServerAccountId", .Null); return }
+        let sec = if a.text("imapSecurity") != "" { security_of(a.text("imapSecurity")) } else { 0 }
+        s.server = Server {
+            account: a.id.clone(), email: a.email.clone(), jmap: a.text("jmapSessionUrl") != "", token: a.text("jmapAuth") == "bearer"
+            imap_host: a.text("imapHost"), imap_port: a.port("imapPort", "993"), security: sec, smtp_host: a.text("smtpHost"), smtp_port: a.port("smtpPort", "587")
+            jmap_url: a.text("jmapSessionUrl"), jmap_user: a.text("jmapUsername")
+        }
+        s.serial += 1
+        s.serving = true
+        d.orders.push(.SecretOpen { slot: SECRET_SERVER, focus: false })
+        s.suggest(mut d)
+        return
+    }
+}
+/// What the address's provider, or its domain, says about the server.
+fn State.suggest(mut s: State, mut d: frame.Desk) {
+    let domain = domain_of(s.server.email)
+    if domain == "" { return }
+    if !s.server.jmap && provider_of(s.server.email) is .Some(i) {
+        let p = providers()[i].clone()
+        s.suggested(p.imap, number(p.imap_port, 993).to_i64(), p.smtp, number(p.smtp_port, 587).to_i64())
+        return
+    }
+    d.call(.Start, "server.resolve:${s.serial}", client.Method.RESOLVE_EMAIL_SETTINGS, "{\"domain\":${json(domain)}}")
+}
+fn alike(a: str, b: str) -> bool { a.trim().clone().lower() == b.trim().clone().lower() }
+fn State.suggested(mut s: State, imap: str, imap_port: i64, smtp: str, smtp_port: i64) {
+    if alike(imap, s.server.imap_host) && alike(smtp, s.server.smtp_host) {
+        s.server.same = true
+        s.server.note = "changeServer.domainSDnsStillPoints"
+        return
+    }
+    if imap != "" { s.server.imap_host = imap.clone() }
+    if smtp != "" { s.server.smtp_host = smtp.clone() }
+    if imap_port > 0 { s.server.imap_port = "$imap_port" }
+    if smtp_port > 0 { s.server.smtp_port = "$smtp_port" }
+    s.server.note = "changeServer.detectedDomainSDnsVerify"
+}
+/// Another account already has this address on that server.
+fn State.taken(s: State, host: str) -> bool {
+    for a in s.accounts {
+        if a.id != s.server.account && alike(a.email, s.server.email) && alike(if a.text("imapHost") != "" { a.text("imapHost") } else { a.text("oauth2Provider") }, host) { return true }
+    }
+    false
+}
+fn State.close_server(mut s: State, mut d: frame.Desk) {
+    if s.serving {
+        s.serving = false
+        s.serial += 1
+        d.orders.push(.SecretClose { slot: SECRET_SERVER })
+    }
+    d.set(.Start, "changeServerAccountId", .Null)
+}
+fn State.server_typed(mut s: State, field: Field, text: str) {
+    if s.serving {
+        match field {
+            .ImapHost => s.server.imap_host = text.clone()
+            .ImapPort => s.server.imap_port = digits(text)
+            .SmtpHost => s.server.smtp_host = text.clone()
+            .SmtpPort => s.server.smtp_port = digits(text)
+            .JmapUrl => s.server.jmap_url = text.clone()
+            .JmapUser => s.server.jmap_user = text.clone()
+            _ => {}
+        }
+    }
+}
+fn State.server_pick(mut s: State, at: u64) { if s.serving { s.server.imap_port = port_after(s.server.imap_port, at); s.server.security = at } }
+fn State.server_save(mut s: State, mut d: frame.Desk) {
+    if s.serving && s.server.ready() {
+        s.server.error = ""
+        if s.server.jmap && session_host(s.server.jmap_url) == "" { s.server.error = d.words.t("account.jmapSessionUrlInvalid"); return }
+        if s.taken(if s.server.jmap { session_host(s.server.jmap_url) } else { s.server.imap_host }) { s.server.error = d.words.t("errors.duplicateAccount"); return }
+        d.orders.push(.SecretRead { slot: SECRET_SERVER })
+    }
+}
+
+/// What the daemon compares before it writes, so a change made meanwhile is not lost.
+const SERVER_KEYS: [str; 14] = ["email", "authType", "imapHost", "oauth2Provider", "oauth2Transport", "imapPort", "imapSecure", "imapSecurity", "smtpHost", "smtpPort", "smtpSecure", "jmapSessionUrl", "jmapAuth", "jmapUsername"]
+pub fn expected(a: Acc, keys: [str] = SERVER_KEYS) -> str {
+    let there = ""
+    let absent: Vec<str> = []
+    for k in keys {
+        let v = a.raw.get(k) ?? .Null
+        if !(v is .Null) {
+            let sep = if there == "" { "" } else { "," }
+            there = "$there$sep\"$k\":${v.encode()}"
+        } else { absent.push("\"$k\"") }
+    }
+    let missing = ""
+    for i in 0..absent.len() { missing = if i == 0 { absent[i].clone() } else { "$missing,${absent[i]}" } }
+    "{\"fields\":{$there},\"absent\":[$missing]}"
+}
+
+fn State.server_password(mut s: State, text: str, mut d: frame.Desk) {
+    if s.serving && !s.server.busy {
+        if text == "" { return }
+        for a in s.accounts {
+            if a.id != s.server.account { continue }
+            let fields = if s.server.jmap {
+                let user = s.server.jmap_user.trim().clone()
+                let login = if user != "" && user.lower() != a.email.lower() { ",\"jmapUsername\":${json(user)}" } else { "" }
+                "{\"jmapSessionUrl\":${json(s.server.jmap_url.trim().clone())},\"imapHost\":${json(session_host(s.server.jmap_url))},\"password\":${json(text)}$login}"
+            } else {
+                "{\"imapHost\":${json(s.server.imap_host.trim().clone())},\"imapPort\":${number(s.server.imap_port, 993)},\"imapSecurity\":\"${security_name(s.server.security)}\",\"smtpHost\":${json(s.server.smtp_host.trim().clone())},\"smtpPort\":${number(s.server.smtp_port, 587)},\"password\":${json(text)}}"
+            }
+            s.server.busy = true
+            // A login that is the address again is none of its own.
+            let own = s.server.jmap_user.trim().clone()
+            let unset = if s.server.jmap && (own == "" || alike(own, a.email)) && a.text("jmapUsername") != "" { ",\"unset\":[\"jmapUsername\"]" } else { "" }
+            d.call(.Start, "server.save:${s.serial}", client.Method.ACCOUNTS_UPDATE, "{\"id\":${json(a.id)},\"fields\":$fields$unset,\"expected\":${expected(a)}}")
+        }
+    }
+}
+
+fn State.server_answer(mut s: State, tag: str, move result: Result<str, client.CallError>, mut d: frame.Desk) {
+    let n = s.serial
+    if !s.serving || !tag.ends_with(":$n") { return }
+    let what = tag.replace(":$n", "")
+    if s.serving {
+        match move result {
+            .Ok(text) => {
+                let v = std.json.Value.parse(text) catch { _ => { std.json.Value.Null } }
+                match what {
+                    "server.save" => {
+                        s.server.busy = false
+                        if (v.get("ok") ?? .Null).as_bool() ?? false {
+                            d.call(.Start, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+                            d.set(.Start, "changeServerAccountId", .Null)
+                            d.orders.push(.SecretClose { slot: SECRET_SERVER })
+                            s.count_folders(mut d)
+                        } else {
+                            let f = failure((v.get("errorCode") ?? .Null).as_str() ?? "", (v.get("error") ?? .Null).as_str() ?? "", (v.get("host") ?? .Null).as_str() ?? "")
+                            let host = (v.get("host") ?? .Null).as_str() ?? ""
+                            let msg = failure_text(f, d.words, host, ((v.get("port") ?? .Null).as_f64() ?? 0.0).to_i64())
+                            let leg = if s.server.jmap || s.server.imap_host == s.server.smtp_host { "" } else if host == s.server.smtp_host { "SMTP: " } else if host == s.server.imap_host { "IMAP: " } else { "" }
+                            s.server.error = "$leg$msg"
+                        }
+                    }
+                    "server.dns" => {
+                        s.server.checking = false
+                        if (v.get("warnings") ?? .Null) is .List { items } {
+                            for k in 0..items.len() { s.server.warnings.push(items[k].as_str() ?? (items[k].get("message") ?? .Null).as_str() ?? "") }
+                        }
+                    }
+                    "server.resolve" => if s.server.step == 1 && !s.server.busy { s.found_server(v) }
+                    _ => if what.starts_with("server.count.") { s.counted(what, if v.as_f64() is .Some(x) { x.to_i64() } else { int(v, "count") }, mut d) }
+                }
+            }
+            .Err(e) => match what {
+                "server.save" => {
+                    s.server.busy = false
+                    s.server.error = if unknown(e) { d.words.t("errors.accountsWriteFailed") } else { call_text(e, d.words, s.server.imap_host).text }
+                    // It may have been written: read the account again, so the next try compares with what is there.
+                    d.call(.Start, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+                }
+                "server.dns" => { s.server.checking = false; s.server.check_failed = true }
+                _ => if what.starts_with("server.count.") { s.counted(what, 0, mut d) }
+            }
+        }
+    }
+}
+fn State.found_server(mut s: State, v: std.json.Value) {
+    if !s.server.jmap {
+        if part(v, "imapHost") != "" || part(v, "smtpHost") != "" { s.suggested(part(v, "imapHost"), int(v, "imapPort"), part(v, "smtpHost"), int(v, "smtpPort")) }
+        return
+    }
+    let url = part(v, "jmapSessionUrl")
+    if url == "" || url == s.server.jmap_url { return }
+    s.server.jmap_url = url
+    s.server.confirmed = false
+    s.server.unsure = if (v.get("jmapNeedsHostConfirmation") ?? .Null).as_bool() ?? false { if part(v, "jmapHost") != "" { part(v, "jmapHost") } else { session_host(s.server.jmap_url) } } else { "" }
+    s.server.note = "changeServer.detectedDomainSDnsVerify"
+}
+
+// ---- After the change: the mail that is only here, then the domain's records ----
+
+fn paths_of(of: [client.Folder], mut out: Vec<str>) {
+    for f in of {
+        if !(f.noselect ?? false) { out.push(f.path.clone()) }
+        if f.children is .Some(more) { paths_of(more.view_of(), mut out) }
+    }
+}
+fn State.count_folders(mut s: State, mut d: frame.Desk) {
+    let names: Vec<str> = []
+    if (try d.folders.get(s.server.account)) is .Ok(of) { paths_of(of.view_of(), mut names) }
+    if names.is_empty() { names = ["INBOX", "Sent"] }
+    s.server.busy = true
+    s.server.folders = []
+    for i in 0..names.len() {
+        s.server.folders.push((names[i].clone(), -1))
+        d.call(.Start, "server.count.$i:${s.serial}", client.Method.COUNT_LOCAL_FOLDER, "{\"accountId\":${json(s.server.account)},\"mailbox\":${json(names[i])}}")
+    }
+}
+fn State.counted(mut s: State, what: str, many: i64, mut d: frame.Desk) {
+    let at = (what.replace("server.count.", "").parse_i64() catch { _ => { return } }).to_u64()
+    if at < s.server.folders.len() { s.server.folders[at].1 = if many > 0 { many } else { 0 } }
+    for (_, n) in s.server.folders { if n < 0 { return } }
+    let full: Vec<(str, i64)> = []
+    for (name, n) in s.server.folders { if n > 0 { full.push((name.clone(), n)) } }
+    s.server.folders = full
+    s.server.busy = false
+    if s.server.folders.is_empty() { s.check_domain(mut d) } else { s.server.step = 2 }
+}
+fn State.check_domain(mut s: State, mut d: frame.Desk) {
+    s.server.step = 3
+    let domain = domain_of(s.server.email)
+    if domain == "" { s.server.check_failed = true; return }
+    s.server.checking = true
+    let host = if s.server.jmap { session_host(s.server.jmap_url) } else { s.server.imap_host.clone() }
+    d.call(.Start, "server.dns:${s.serial}", client.Method.DNS_MAIL_HEALTH, "{\"domain\":${json(domain)},\"newImapHost\":${json(host)}}")
+}
+fn State.server_skip(mut s: State, mut d: frame.Desk) { if s.serving && s.server.step == 2 { s.check_domain(mut d) } }
+/// Mail to put on the new server once the account's sign-in is read: the dialog may be closed by then.
+pub struct Upload { pub account: str, pub folders: Vec<str> }
+/// The upload runs in the daemon; the storage screen shows how far it is.
+fn State.server_restore(mut s: State, mut d: frame.Desk) {
+    if !s.serving || s.server.step != 2 { return }
+    let names: Vec<str> = []
+    for (name, _) in s.server.folders { names.push(name.clone()) }
+    s.upload = .Some(Upload { account: s.server.account.clone(), folders: move names })
+    d.call(.Start, "upload.keys", client.Method.CREDENTIALS_GET, "{}")
+    s.check_domain(mut d)
+}
+fn State.upload_answer(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    let v = match move r {
+        .Ok(text) => parse(text)
+        .Err(e) => {
+            s.upload = .None
+            d.toast(layers.Toast { key: "start:upload", kind: .Error, text: call_text(e, d.words, "").text })
+            return
+        }
+    }
+    if tag == "upload.keys" && s.upload is .Some(u) {
+        let key = part(v.get("credentials") ?? .Null, u.account)
+        if key == "" { d.toast(layers.Toast { key: "start:upload", kind: .Error, text: d.words.t("errors.conn.recovery.signAgainReconnectAccount") }) }
+        else {
+            let names = ""
+            for name in u.folders { names = if names == "" { json(name) } else { "$names,${json(name)}" } }
+            let many = if d.premium { d.number("backupMailboxConcurrency", 3.0).round().max(1.0).min(5.0).to_i64() } else { 1 }
+            d.call(.Start, "upload.start", client.Method.START_RESTORE, "{\"account\":${json(key)},\"accountId\":${json(u.account)},\"folders\":[$names],\"mailboxConcurrency\":$many}")
+        }
+        s.upload = .None
+    }
+}

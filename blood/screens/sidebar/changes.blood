@@ -1,0 +1,182 @@
+/// What the daemon is asked to do with a folder, and what follows its answer.
+namespace sidebar
+
+@derive(std.Json) priv struct LocalDelete { accountId: str, name: str }
+@derive(std.Json) priv struct Create { account: std.json.Value, path: str }
+@derive(std.Json) priv struct Rename { account: std.json.Value, from: str, to: str }
+@derive(std.Json) priv struct Remove { account: std.json.Value, paths: Vec<str> }
+@derive(std.Json) priv struct NewGraph { accessToken: str, displayName: str, parentFolderId: Option<str> }
+@derive(std.Json) priv struct RenameGraph { accessToken: str, folderId: str, displayName: str }
+@derive(std.Json) priv struct MoveGraph { accessToken: str, folderId: str, destinationId: str }
+@derive(std.Json) priv struct DropGraph { accessToken: str, folderId: str }
+@derive(std.Json) priv struct Reload { accountId: str, account: std.json.Value, force: bool }
+@derive(std.Json) priv struct Pair { from: str, to: str }
+@derive(std.Json) priv struct Vault { accountId: str, accountEmail: str, pairs: Vec<Pair> }
+
+/// The password is asked for first; the change goes out with it and it is kept nowhere.
+fn begin(mut s: State, mut d: frame.Desk, move p: Pending) {
+    if s.ops.busy() { return }
+    s.ops.pending = .Some(move p)
+    d.call(.Sidebar, "creds:change", client.Method.CREDENTIALS_GET, "{}")
+}
+
+/// The account as the daemon's mail calls want it, out of the answer of `credentials.get`.
+pub fn account_value(reply: str, id: str) -> Option<std.json.Value> {
+    let all = std.json.Value.parse(reply) ?? .Null
+    let creds = all.get("credentials") ?? .Null
+    let .Some(text) = (creds.get(id) ?? .Null).as_str() else { return .None }
+    try { .Some(std.json.Value.parse(text)?) } catch { _ => { .None } }
+}
+
+/// Outlook's own interface, which knows its folders by id and not by path.
+pub fn on_graph(boxes: Vec<Mailbox>) -> bool { (boxes.find_index { b => !b.graph.is_empty() }) is .Some(_) }
+
+/// The call that makes the change. An Outlook delete goes one folder at a time: the deepest of `p.paths` first.
+priv fn server_call(s: State, p: Pending, creds: std.json.Value) -> (client.Method, str) {
+    let boxes = s.loaded.boxes_of(p.account)
+    if !on_graph(boxes) {
+        return match p.change {
+            .Create => (client.Method.IMAP_CREATE_MAILBOX, std.json.encode(Create { account: creds.clone(), path: p.path.clone() }))
+            .Forever => (client.Method.IMAP_DELETE_MAILBOX, std.json.encode(Remove { account: creds.clone(), paths: p.paths.clone() }))
+            _ => (client.Method.IMAP_RENAME_MAILBOX, std.json.encode(Rename { account: creds.clone(), from: p.path.clone(), to: p.to.clone() }))
+        }
+    }
+    let token = (creds.get("oauth2AccessToken") ?? .Null).as_str() ?? ""
+    let parts = p.to.split(delimiter_of(boxes))
+    let name = parts[parts.len() - 1].clone()
+    match p.change {
+        .Create => {
+            let parent = id_of(boxes, if p.paths.is_empty() { "" } else { p.paths[0] })
+            (client.Method.GRAPH_CREATE_FOLDER, std.json.encode(NewGraph { accessToken: token.clone(), displayName: name, parentFolderId: if parent.is_empty() { .None } else { .Some(parent) } }))
+        }
+        .Forever => (client.Method.GRAPH_DELETE_FOLDER, std.json.encode(DropGraph { accessToken: token.clone(), folderId: id_of(boxes, if p.paths.is_empty() { p.path } else { p.paths[p.paths.len() - 1] }) }))
+        .Trash => (client.Method.GRAPH_MOVE_FOLDER, std.json.encode(MoveGraph { accessToken: token.clone(), folderId: id_of(boxes, p.path), destinationId: "deleteditems" }))
+        _ => (client.Method.GRAPH_RENAME_FOLDER, std.json.encode(RenameGraph { accessToken: token.clone(), folderId: id_of(boxes, p.path), displayName: name }))
+    }
+}
+priv fn id_of(boxes: Vec<Mailbox>, path: str) -> str {
+    for b in boxes { if !b.local && b.path == path { return b.graph.clone() } }
+    ""
+}
+
+priv fn why(words: words.Words, e: client.CallError) -> str {
+    match e {
+        .Refused { message, .. } => {
+            let low = std.text.ascii_lower_str(message)
+            if low.contains("alreadyexists") || low.contains("already exists") { words.t("errors.folderExists") }
+            else if message.starts_with("errors.") { words.t(message) }
+            else if low.contains("failed:") { words.t("errors.folderRefused") }
+            else { words.t("errors.connectionFailed") }
+        }
+        _ => words.t(e.key())
+    }
+}
+
+/// A refused delete of a folder of this computer. The daemon's text names directories, so only its code is used.
+priv fn why_local(words: words.Words, e: client.CallError) -> str {
+    if e is .Refused { message, .. } {
+        for code in ["E_NOT_LOCAL_FOLDER", "E_LOCAL_FOLDER_NOT_EMPTY", "E_BIN_CAPTURE", "E_VAULT_UNAVAILABLE", "E_LOCAL_FOLDER_IMPORT_RUNNING"] {
+            if message.starts_with("$code:") { return words.t("errors.$code") }
+        }
+    }
+    words.t("errors.localFolderDeleteFailed")
+}
+
+/// An import fills one account's folders, or, when it doesn't say whose, anyone's.
+pub fn State.note_import(mut s: State, named: bool, p: std.json.Value) {
+    let account: str = if named { ((p.get("accountId") ?? .Null).as_str() ?? "").clone() } else { "" }
+    if (p.get("active") ?? .Null).as_bool() ?? false { let _ = s.importing.insert(account) } else { let _ = s.importing.remove(account) }
+}
+
+priv fn close_waiting(mut s: State, mut d: frame.Desk, p: Pending) { if p.turn > 0 && p.turn == s.name_turn && s.naming is .Some(_) { close_name(mut s, mut d) } }
+
+/// A change didn't happen: the name dialog that waits for it says so and keeps the name, else a message does.
+priv fn refused(mut s: State, mut d: frame.Desk, p: Pending, text: str) {
+    if p.turn > 0 && p.turn == s.name_turn && s.naming is .Some(_) { s.name_bad = text.clone() } else { tell(mut d, "failed", text, true) }
+}
+
+/// The folders are read again from the server after a change, whatever came of it.
+priv fn reread(mut d: frame.Desk, account: str, creds: Option<std.json.Value>) {
+    if creds is .Some(a) {
+        d.call(.Sidebar, "op:reload:$account", client.Method.MAILBOXES_LOAD, std.json.encode(Reload { accountId: account.clone(), account: a.clone(), force: true }))
+    } else {
+        ask_folders(mut d, account)
+    }
+}
+
+pub fn op_answer(mut s: State, mut d: frame.Desk, tag: str, move result: Result<str, client.CallError>) {
+    if tag.starts_with("move:") { move_answer(mut s, mut d, tag, move result); return }
+    if tag.starts_with("op:reload:") { ask_folders(mut d, tag[10..tag.len()]); return }
+    if tag.starts_with("creds:reload:") {
+        let account = tag[13..tag.len()].clone()
+        let creds: Option<std.json.Value> = match move result { .Ok(reply) => account_value(reply, account), .Err(_) => .None }
+        reread(mut d, account, creds)
+        return
+    }
+    let .Some(pending) = s.ops.pending else { return }
+    let p = pending.clone()
+    let account = p.account.clone()
+    let change = p.change
+    let path = p.path.clone()
+    let to = p.to.clone()
+    match move result {
+        .Err(e) => {
+            s.ops.pending = .None
+            if change == .Local {
+                // Part of it may be in the bin already, so the folders are listed again either way.
+                tell(mut d, "failed", why_local(d.words, e), true)
+                ask_folders(mut d, account)
+                return
+            }
+            // With the vault the server's step is done, and the dialog has nothing more to ask.
+            if tag == "op:vault" { close_waiting(mut s, mut d, p); tell(mut d, "failed", why(d.words, e), true) }
+            else { refused(mut s, mut d, p, why(d.words, e)) }
+            // Not known, or only a part of it was done: read what is there now, from the server.
+            if !(e is .Refused { .. }) || change == .Forever || tag == "op:vault" { d.call(.Sidebar, "creds:reload:$account", client.Method.CREDENTIALS_GET, "{}") }
+        }
+        .Ok(reply) => {
+            if tag == "creds:change" {
+                let .Some(creds) = account_value(reply, account) else {
+                    s.ops.pending = .None
+                    refused(mut s, mut d, p, d.words.t("errors.connectionFailed"))
+                    return
+                }
+                let (method, params) = server_call(s, p, creds)
+                d.call(.Sidebar, "op:server", method, params)
+                return
+            }
+            if tag == "op:server" && change == .Forever && on_graph(s.loaded.boxes_of(account)) && p.paths.len() > 1 {
+                let left = p.clone()
+                let _ = left.paths.remove(left.paths.len() - 1) catch { _ => "" }
+                s.ops.pending = .Some(left)
+                d.call(.Sidebar, "creds:change", client.Method.CREDENTIALS_GET, "{}")
+                return
+            }
+            let delim = delimiter_of(s.loaded.boxes_of(account))
+            if tag == "op:server" && (change == .Rename || change == .Trash) {
+                let pairs: Vec<Pair> = []
+                for b in s.loaded.boxes_of(account) {
+                    if !b.local && (b.path == path || !b.delim.is_empty()) && under(b.path, path, delim) { pairs.push(Pair { from: b.path.clone(), to: "$to${b.path[path.len()..b.path.len()]}" }) }
+                }
+                let email = if account_at(d, account) is .Some(i) { d.accounts[i].email.clone() } else { "" }
+                d.call(.Sidebar, "op:vault", client.Method.VAULT_RENAME_MAILBOX, std.json.encode(Vault { accountId: account, accountEmail: email, pairs }))
+                return
+            }
+            if change == .Trash {
+                let parts = to.split(delim)
+                tell(mut d, "trashed", words_name(d.words, "sidebar.folderMovedToTrash", decode_utf7(parts[parts.len() - 1])), false)
+            }
+            // An open folder that moved or went: its new path, else Inbox.
+            let open = open_mailbox(d, account)
+            if !open.is_empty() && change != .Create && under(open, path, if change == .Local { "/" } else { delim }) {
+                let next = if change == .Rename { "$to${open[path.len()..open.len()]}" } else { "INBOX" }
+                d.say(.Go { place: .Folder { account: account.clone(), mailbox: next } })
+            }
+            s.ops.pending = .None
+            close_waiting(mut s, mut d, p)
+            if change == .Local { ask_folders(mut d, account) }
+            else { d.call(.Sidebar, "creds:reload:$account", client.Method.CREDENTIALS_GET, "{}") }
+        }
+    }
+}
+

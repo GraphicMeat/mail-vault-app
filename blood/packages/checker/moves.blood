@@ -1,0 +1,69 @@
+/// A movement as a row of values, one every 16 ms, like `checker/data/moves.json`.
+namespace checker
+
+/// Chromium was asked as often.
+pub const STEP_MS: u64 = 16
+
+/// Where a part is on its way, against the place it rests at.
+@derive(Copy)
+pub struct Pose { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub scale: f32, pub opacity: f32 }
+
+pub struct Move { pub name: str, pub poses: Vec<Pose> = [] }
+
+/// Follows the part `key` from the frame drawn now until it has stood still for 15 frames, is gone, or 1.5
+/// seconds are over. Change `app` first, so that this first frame is the start. Time is made up: nothing waits.
+/// `before` runs ahead of every draw, for a program that moves its parts itself (`motions.place`).
+pub fn follow<A, M: std.Clone + std.Storable>(
+    mut w: ui.Scene<M>, mut sh: ui.Window, mut app: A, name: str, key: str,
+    before: |mut A, mut ui.Scene<M>| -> (), draw: |A, mut ui.View<M>| -> (), on: |mut A, move M, move ui.Cmds<M>| -> ui.Cmds<M>,
+) -> Move needs { ui.WindowHost } {
+    let out = Move { name: name.clone() }
+    let still: u64 = 0
+    let now = w.now_ns
+    while still < 15 && out.poses.len() * STEP_MS <= 1500 {
+        before(mut app, mut w)
+        w.invalidate()
+        let _ = w.step_host_with(app, mut sh, draw)
+        let .Some(i) = find(w, key) else { break }
+        let (at, rest, scale) = (w.slab.shown.presented[i], w.slab.shown.laid[i], w.slab.shown.scales[i])
+        // A smaller part shrinks to its middle; only what goes beyond that is a move.
+        let p = Pose {
+            x: at.x + at.w / 2.0 - rest.x - rest.w / 2.0, y: at.y + at.h / 2.0 - rest.y - rest.h / 2.0
+            w: rest.w, h: rest.h, scale, opacity: w.slab.shown.alpha[i]
+        }
+        still = if out.poses.len() > 0 && same_pose(p, out.poses[out.poses.len() - 1]) { still + 1 } else { 0 }
+        out.poses.push(p)
+        now += STEP_MS * 1_000_000
+        w.input_with(mut app, .Tick { now_ns: now }, draw, on)
+    }
+    out.poses.truncate(out.poses.len() - still)
+    out
+}
+priv fn same_pose(a: Pose, b: Pose) -> bool {
+    (a.x - b.x).abs() + (a.y - b.y).abs() + (a.w - b.w).abs() + (a.h - b.h).abs() + (a.scale - b.scale).abs() + (a.opacity - b.opacity).abs() < 0.00001
+}
+
+/// The file `checker/compare.mjs --moves` reads. Only what moves is in it.
+pub fn move_lines(moves: Vec<Move>) -> str {
+    let out = "{"
+    for m in moves {
+        out.push("${if out.len() > 1 { "," } else { "" }}\n  ${quoted(m.name)}: {\n    \"step\": $STEP_MS")
+        for (name, get) in VALUES {
+            let all = ""
+            let (low, high): (f32, f32) = (1.0e9, -1.0e9)
+            for p in m.poses {
+                let v = value(p, get)
+                low = low.min(v)
+                high = high.max(v)
+                if all != "" { all.push(",") }
+                all.push("${(v.to_f64() * 10000.0).round() / 10000.0}")
+            }
+            if high - low > 0.0005 { out.push(",\n    \"$name\": [$all]") }
+        }
+        out.push("}")
+    }
+    out.push("\n}\n")
+    out
+}
+priv const VALUES: [(str, u8); 6] = [("x", 0), ("y", 1), ("width", 2), ("height", 3), ("scale", 4), ("opacity", 5)]
+priv fn value(p: Pose, which: u8) -> f32 { match which { 0 => p.x, 1 => p.y, 2 => p.w, 3 => p.h, 4 => p.scale, _ => p.opacity } }

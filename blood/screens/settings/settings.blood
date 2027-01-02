@@ -1,0 +1,439 @@
+/// Settings, looks, accounts. The contract is in SCREENS.md.
+namespace settings
+
+const KEY_MENU: str = "settings.window"
+/// Goes off when a search result was found on its page and its control can take the keyboard.
+const LAND: str = "land"
+const LAND_MS: u64 = 60
+const FLASH_MS: u64 = 1600
+/// The list of a select is a layer: this and the row it belongs to.
+const SELECT: str = "settings:select:"
+const SHORTCUTS: str = "settings:shortcuts"
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// From this screen's tooltips.
+    Layer(layers.Act)
+    Close
+    Minimize
+    Restore
+    /// The bubble's X: the whole session ends.
+    Discard
+    Page { id: str }
+    /// A tab of the page that is open.
+    Section { id: str }
+    Query { text: str }
+    ClearQuery
+    /// A search result, by its place in the index.
+    Result { at: u64 }
+    Advanced { on: bool }
+    /// From "more in Advanced" and the banner over a peek.
+    Keep
+    Change { id: str, value: str }
+    /// Opens the list of a select; `node` is its face.
+    Open { id: str, node: ui.Id }
+    Press { id: str }
+    /// The thing at `from` of an ordered list was pulled `by` places.
+    Drag { list: str, from: u64, by: i64, done: bool }
+    /// The bubble is held by its dots, and moved by a part of the window's height.
+    Grip { held: bool }
+    Lift { by: f64 }
+    /// The line beside the list of accounts was pulled so far.
+    PullList { by: f32, done: bool }
+}
+
+pub struct Pulled { pub list: str, pub from: u64, pub to: u64 }
+
+pub struct State {
+    pub open: bool = false
+    pub minimized: bool = false
+    pub page: str = "appearance"
+    pub appearance: str = "colors"
+    pub prefs: str = "behavior"
+    pub account_tab: str = "profile"
+    /// An Advanced page shown while Advanced stays off.
+    pub peek: bool = false
+    pub query: str = ""
+    /// The setting whose list is open.
+    pub menu: str = ""
+    /// While a row is pulled: its list, where it was, where it would land.
+    pub pulled: Option<Pulled> = .None
+    /// The row search came to, while its ring shows.
+    pub landed: str = ""
+    /// Its place is still to be scrolled to.
+    pub to_scroll: bool = false
+    /// The first control in the node with this key gets the keyboard: the row found, or the window that opens.
+    aim: str = ""
+    control: ui.Id = ui.Id.none()
+    seeking: bool = false
+    /// The account whose settings are shown.
+    pub account: str = ""
+    pub acc: Accounts = Accounts {}
+    pub sys: System = System {}
+    pub quick: QuickView = QuickView {}
+    /// The bubble is held.
+    pub grip: bool = false
+    /// How far the line beside the list of accounts is pulled.
+    pub list_pull: f32 = 0.0
+    pub sign: Signing = Signing {}
+    pub binding: Option<Binding> = .None
+    pub fld: FieldsView = FieldsView {}
+    pub report: Report = Report {}
+    pub diag: Diag = Diag {}
+    pub net: Net = Net {}
+    pub computer: Computer = Computer {}
+    pub fonts: Fonts = Fonts {}
+    pub own: OwnView = OwnView {}
+    /// What was decided about the last mails that came, the newest last.
+    pub decisions: Vec<Decision> = []
+    /// The alerts whose picture is open, and the pictures asked for.
+    pub shots: Vec<str> = []
+    asked: Vec<str> = []
+    /// The page its owner was told of, and where on it.
+    told: str = ""
+    spot: str = ""
+    part: motions.Part = motions.part(motions.DIALOG)
+}
+
+fn State.tier(s: State, d: frame.Desk) -> bool { d.flag("settingsAdvanced", false) }
+fn State.advanced(s: State, d: frame.Desk) -> bool { s.tier(d) || s.peek }
+
+/// The section of the page that is open, or "".
+fn State.section(s: State) -> str {
+    match s.page { "appearance" => s.appearance.clone(), "mail-preferences" => s.prefs.clone(), "accounts" => s.account_tab.clone(), _ => "" }
+}
+fn State.set_section(mut s: State, page: str, section: str) {
+    if section == "" { return }
+    match page { "appearance" => s.appearance = section.clone(), "mail-preferences" => s.prefs = section.clone(), "accounts" => s.account_tab = section.clone(), _ => {} }
+}
+
+/// Goes to a page; `peek` while Regular can't show it.
+fn State.go(mut s: State, page: str, section: str, mut d: frame.Desk) {
+    let regular = !s.tier(d)
+    let want: str = match page { "general" => "appearance", "language" => "mail-preferences", "ai" => "cleanup", _ => page.clone() }
+    for i in 0..HOSTS.len() {
+        if HOSTS[i].id == want { let pages = host_pages(want); if pages.len() > 0 { want = pages[0].clone() } }
+    }
+    if want != "backup" && tab(want) is .None { want = "appearance" }
+    let language = page == "language"
+    // Regular has Language on its Appearance page.
+    if language && regular && !s.peek {
+        s.page = "appearance"
+    } else {
+        s.page = want.clone()
+        if language { s.prefs = "language" }
+    }
+    s.set_section(want, section)
+    s.landed = ""
+    s.menu = ""
+    s.binding = .None
+    s.shown(mut d)
+}
+/// What the page that is now open has to ask the daemon.
+fn State.shown(mut s: State, mut d: frame.Desk) {
+    if !s.open { return }
+    s.sys.ask(s.page, s.section(), s.account, mut d)
+    if s.page == "mail-preferences" && s.prefs == "fields" { list_fields(s.fields_of(d), mut d); list_fields(s.fld.from, mut d) }
+    if s.page == "network-activity" { s.net_ask(true, mut d); d.call(.Settings, "net.kept", client.Method.NET_RETENTION, "{}") } else { s.net_leave() }
+    if s.page == "daemon" { ask_owed(mut d) }
+    s.ask_computer(mut d)
+    if s.page == "appearance" && s.appearance == "text" { ask_fonts(mut d) }
+    // Both pages show the accounts' pictures.
+    if s.page == "mail-preferences" && (s.prefs == "notifications" || s.prefs == "fields") { d.call(.Settings, "facts", client.Method.ACCOUNTS_LIST, "{}"); s.acc.pictures(mut d) }
+    if s.page == "accounts" { let id = s.account_id(d); s.acc.pictures(mut d); s.acc.ask(id, s.shown_tab(d), mut d); ask_fonts(mut d); d.call(.Settings, "synced:$id", client.Method.SYNC_STATUS, "{\"accountId\":${std.json.encode(id)}}") }
+}
+
+fn State.open_at(mut s: State, page: str, spot: str, mut d: frame.Desk) {
+    let fresh = !s.open
+    s.open = true
+    s.minimized = false
+    if fresh { s.part = motions.part(motions.DIALOG); s.peek = false; s.query = "" }
+    s.part.show()
+    if fresh { s.aim_at("settings.window", mut d) }
+    if page == "" { s.shown(mut d); return }
+    // `spot` is a section of the page, or the label key of a setting.
+    let label = spot.contains(".")
+    let section: str = if label { section_of(page, spot) } else { spot.clone() }
+    s.peek = !s.tier(d) && needs_advanced(page, section)
+    s.go(page, section, mut d)
+    if label { s.land(spot, mut d) }
+}
+fn section_of(page: str, label: str) -> str {
+    for i in 0..ENTRIES.len() { if ENTRIES[i].page == page && ENTRIES[i].label == label { return ENTRIES[i].section.clone() } }
+    ""
+}
+/// Once `key` is drawn and in sight, the keyboard goes to its first control.
+fn State.aim_at(mut s: State, key: str, mut d: frame.Desk) {
+    s.aim = key.clone()
+    s.control = ui.Id.none()
+    s.seeking = true
+    d.after(.Settings, LAND, LAND_MS)
+}
+fn State.land(mut s: State, label: str, mut d: frame.Desk) {
+    s.landed = label.clone()
+    for i in 0..SURFACES.len() { if label == "quickActions.surface.${SURFACES[i]}" { s.quick.surface = i } }
+    // The quiet hours are inside an account's row: the first one opens.
+    if label == "notifyPolicy.quietHours.title" && d.accounts.len() > 0 { let id = "notify.${d.accounts[0].id}"; if !s.sys.opened.contains(id) { s.sys.opened.push(id) } }
+    s.to_scroll = true
+    s.aim_at("land", mut d)
+    d.after(.Settings, "flash", FLASH_MS)
+}
+
+fn State.close(mut s: State, mut d: frame.Desk) {
+    s.open = false
+    s.minimized = false
+    s.menu = ""
+    s.binding = .None
+    s.query = ""
+    s.landed = ""
+    s.acc.leave()
+    s.own_rest(mut d)
+    s.own = OwnView {}
+    s.fields_rest(mut d)
+    s.fld.drop_drafts()
+    s.net_leave()
+    s.fld.account = ""
+}
+
+fn State.choose_result(mut s: State, at: u64, mut d: frame.Desk) {
+    if at >= ENTRIES.len() { return }
+    let e = ENTRIES[at].clone()
+    s.query = ""
+    s.peek = !s.tier(d) && e.advanced
+    // The switch under the menu is found too: nothing to open.
+    if e.label == "settings.mode.showAdvanced" { s.peek = false; return }
+    if e.page == "accounts" && e.section == "groups" { s.account_tab = "groups" }
+    s.go(e.page, e.section, mut d)
+    // A page's own result has no words: it only opens.
+    if e.words != "" { s.land(e.label, mut d) }
+}
+
+/// What the person did.
+pub fn State.on(mut s: State, move m: Msg, mut d: frame.Desk) {
+    s.did(move m, mut d)
+    s.tell(mut d)
+}
+fn State.did(mut s: State, move m: Msg, mut d: frame.Desk) {
+    // A press ends a pull that came back to where it began.
+    if m is .Press { .. } || m is .Open { .. } { s.pulled = .None }
+    match move m {
+        .Layer(act) => d.act(move act)
+        .Close => if s.binding is .Some(_) { s.binding = .None } else { s.close(mut d) }
+        .Minimize => { s.minimized = true; s.menu = ""; s.binding = .None }
+        .Restore => { s.minimized = false; s.part = motions.part(motions.DIALOG); s.part.show(); s.shown(mut d) }
+        .Discard => s.close(mut d)
+        .Page { id } => {
+            s.peek = !s.tier(d) && needs_advanced(id, "")
+            s.go(id, "", mut d)
+        }
+        .Section { id } => { let page: str = s.page.clone(); s.set_section(page, id); s.menu = ""; s.landed = ""; s.binding = .None; s.shown(mut d) }
+        .Query { text } => s.query = text
+        .ClearQuery => s.query = ""
+        .Result { at } => { s.choose_result(at, mut d) }
+        .Advanced { on } => {
+            d.set(.Settings, "settingsAdvanced", jbool(on))
+            s.peek = false
+            // Off on a page only Advanced has: the first Regular page, never an empty pane.
+            if !on && is_advanced_page(s.page) { s.go("appearance", "", mut d) }
+        }
+        .Keep => { d.set(.Settings, "settingsAdvanced", jbool(true)); s.peek = false }
+        .Change { id, value } => s.change(id, value, mut d)
+        .Open { id, node } => if s.list_of(id, d) is .Some(list) {
+            s.menu = id.clone()
+            d.open("$SELECT$id", list.name, .Node(node), .Select { of: list.of.map { o => layers.Choice { id: o.id.clone(), label: o.label.clone(), note: o.note.clone() } }, chosen: list.chosen.clone() })
+        } else if id.starts_with("field.color:") {
+            s.fields_rest(mut d)
+            s.fld.coloring = id[12..].clone(); s.quick.hex = ""
+            d.open(FIELD_COLOR, t(d, "fields.optionColor"), .Node(node), .Panel { w: 220.0 })
+        } else if !s.quick_open(id, node, mut d) && !s.account_open(id, node, mut d) {
+            if s.page_item(id, d) is .Some(item) {
+                if item.control is .Select { of, chosen } {
+                    s.menu = id.clone()
+                    d.open("$SELECT$id", if item.label == "" { s.title(d) } else { item.label }, .Node(node), .Select { of: of.map { o => layers.Choice { id: o.id.clone(), label: o.label.clone(), note: o.note.clone() } }, chosen: chosen.clone() })
+                }
+            }
+        }
+        .Press { id } => s.press(id, mut d)
+        .Grip { held } => s.grip = held
+        .Lift { by } => d.set(.Settings, "bubblesLift", jnum((d.number("bubblesLift", 0.0) + by).max(0.0).min(1.0)))
+        .PullList { by, done } => s.pull_list(by, done, mut d)
+        .Drag { list, from, by, done } => s.drag(list, from, by, done, mut d)
+    }
+}
+/// What a list drawn by its page holds.
+fn State.list_of(s: State, id: str, d: frame.Desk) -> Option<Listed> {
+    let accounts: Vec<Opt> = []
+    let account = s.fields_of(d)
+    for one in flat(account_sections(d)) { if id != "fields.copyFrom" || one != account { accounts.push(opt(one, email_name(d, one))) } }
+    match id {
+        "own.from" => { let of: Vec<Opt> = palettes(d); let _ = of.pop() catch { _ => opt("", "") }; .Some(Listed { name: t(d, "settings.colors.startFrom"), of, chosen: "" }) }
+        "fields.account" => .Some(Listed { name: t(d, "settings.storage.account"), of: accounts, chosen: account })
+        "fields.copyFrom" => .Some(Listed { name: t(d, "fields.copyFrom"), of: accounts, chosen: s.fld.from.clone() })
+        "fields.newKind" => { let of: Vec<Opt> = []; for k in KINDS { of.push(opt(k, t(d, "fields.kind.$k"))) }; .Some(Listed { name: t(d, "fields.newKind"), of, chosen: s.fld.kind.clone() }) }
+        "nav.page" => {
+            let of: Vec<Opt> = []
+            let tier = s.tier(d)
+            for i in 0..(if tier { ADVANCED_NAV.len() } else { REGULAR_NAV.len() }) { let n = if tier { ADVANCED_NAV[i].clone() } else { REGULAR_NAV[i].clone() }; of.push(opt(n.id, t(d, n.label))) }
+            .Some(Listed { name: t(d, "settingsPage.settings"), of, chosen: if host_of(s.page) != "" { host_of(s.page) } else { s.page.clone() } })
+        }
+        "report.lang" => { let of: Vec<Opt> = []; for l in words.LANGS { of.push(opt(l.code(), l.native_name())) }; .Some(Listed { name: t(d, "settings.language.report.language"), of, chosen: if s.report.lang == "" { language_of(d) } else { s.report.lang.clone() } }) }
+        _ => s.net_list(id, d)
+    }
+}
+struct Listed { name: str, of: Vec<Opt>, chosen: str }
+/// The row with this id on the open page, on the accounts pages too.
+fn State.page_item(s: State, id: str, d: frame.Desk) -> Option<Item> {
+    if s.page == "accounts" { return s.account_page(d).item(id) }
+    if s.page_model(d) is .Some(p) { return p.item(id) }
+    .None
+}
+
+/// What came from elsewhere.
+pub fn State.hear(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    s.heard(move h, mut d)
+    s.tell(mut d)
+}
+/// Tells the owner of the page when it is shown, and when it is gone.
+fn State.tell(mut s: State, mut d: frame.Desk) {
+    s.follow_secrets(mut d)
+    s.follow_pictures(mut d)
+    s.follow_signs(mut d)
+    s.follow_map(mut d)
+    let now = if s.open { s.page.clone() } else { "" }
+    let same = now == "" || d.advanced == s.advanced(d)
+    d.advanced = s.advanced(d)
+    if now == s.told && s.spot == "" && same { return }
+    s.told = now.clone()
+    d.say(.PageShown { page: now, spot: std.mem.replace(mut s.spot, "") })
+}
+fn State.heard(mut s: State, move h: frame.Heard, mut d: frame.Desk) {
+    match move h {
+        .Said(said) => match move said {
+            .Settings { page, spot } => { s.spot = spot.clone(); s.open_at(page, spot, mut d) }
+            .CloseSettings => s.close(mut d)
+            .Shortcuts => {
+                d.dialog(layers.Dialog { key: SHORTCUTS.clone(), size: .Lg, body: true })
+            }
+            .AccountsChanged => if s.open { s.shown(mut d) }
+            _ => {}
+        }
+        .Answer { tag, result } => {
+            let why: str = match result { .Err(.Refused { message, .. }) => message.clone(), _ => "" }
+            let got: Option<std.json.Value> = match result { .Ok(text) => .Some(json(text)), .Err(_) => .None }
+            let ours = s.verify_answer(tag, got is .Some(_), why) || s.quick_answer(tag, got, mut d) || s.net_answer(tag, got, mut d) || s.fonts_answer(tag, got, mut d) || s.fields_answer(tag, got, mut d) || s.diag_answer(tag, got, mut d) || s.acc.answer(tag, got, mut d)
+            if !ours { let _ = s.sys.answer(tag, got, why, mut d) }
+        }
+        .Event { topic, payload } => match topic {
+            .NetActivity => s.net_event(json(payload), mut d)
+            .FontDownload => s.font_event(json(payload), mut d)
+            .DeleteQueueChanged | .DeleteQueueLanded => if s.open && s.page == "daemon" { ask_owed(mut d) }
+            _ => {}
+        }
+        .After { tag } => {
+            if tag == "flash" { s.landed = ""; s.to_scroll = false; if s.aim == "land" { s.seeking = false; s.aim = "" } }
+            if tag == LAND && s.aim != "" && s.open && !s.minimized {
+                if s.seeking { d.after(.Settings, LAND, LAND_MS) } else if !s.control.is_none() { d.orders.push(.Focus(s.control)); s.control = ui.Id.none(); s.aim = "" }
+            }
+            else if tag == SIGN_KEEP { s.store_signs(mut d) }
+            else if tag == "net.copied" { s.net.copied = false }
+            else if tag == "net.totals" { s.net.waits = false; if s.open && s.page == "network-activity" { s.net_ask(false, mut d) } }
+            else if tag == "log.copied" { s.diag.copied = false }
+            else if tag == "field.rest:${s.fld.turn}" { s.fields_rest(mut d) }
+            else if tag == "fonts.look" { if !s.fonts.coming.is_empty() { ask_fonts(mut d); d.after(.Settings, "fonts.look", 15000) } }
+            else if tag == "rebind" { s.rebind_done(mut d) }
+        }
+        .Layer(did) => s.layer(move did, mut d)
+        .Files { tag, paths } => s.files(tag, paths, mut d)
+        .File { tag, bytes } => s.file(tag, bytes, mut d)
+        .System { tag, what } => s.system(tag, what, mut d)
+        .Web { slot, text } => s.sign_heard(slot, text, mut d)
+        .Quit => s.store_signs(mut d)
+        .Secret { slot, what } => s.secret(slot, move what, mut d)
+        .Fresh => if s.open { s.shown(mut d) }
+        _ => {}
+    }
+}
+
+fn State.layer(mut s: State, move did: layers.Did, mut d: frame.Desk) {
+    match move did {
+        .Chose { key, id } if key.starts_with(SIGN_FONT) => s.sign_face(key[SIGN_FONT.len()..].clone(), id.clone(), mut d)
+        .Chose { key, id } if key == CLEAR_LOG => { d.shut(key); if id == "clear" { s.clear_log(mut d) } }
+        .Chose { key, id } => if key.starts_with(SELECT) { s.menu = ""; if key == "${SELECT}nav.page" { s.did(.Page { id: id.clone() }, mut d) } else { s.change(key[SELECT.len()..].clone(), id, mut d) } } else { s.acc.chose(key, id, mut d) }
+        .Closed { key } => if key.starts_with(SELECT) { s.menu = "" } else if key == MORE_FONTS { s.fonts_shut() }
+        _ => {}
+    }
+}
+
+/// Right before each draw: for what moves.
+pub fn State.settle<M>(mut s: State, mut scene: ui.Scene<M>, d: frame.Desk) {
+    s.part.settle(motions.now(scene))
+    if !s.open || s.minimized { return }
+    if d.stand != .Own && find(scene, "settings.window") is .Some(id) { motions.place(mut scene, id, s.part.pose()) }
+    // What is scrolled out of sight can't take the keyboard: its control is found a frame after the scroll.
+    if s.to_scroll { if scroll_to(mut scene, "land", "content") { s.to_scroll = false } }
+    else if s.seeking { s.control = first_control(scene, s.aim); s.seeking = s.control.is_none() }
+}
+pub fn State.moving(s: State) -> bool { s.part.moving() || (s.open && (s.to_scroll || s.seeking)) }
+
+/// The node keyed `key`, wherever it is.
+fn find<M>(scene: ui.Scene<M>, key: str) -> Option<ui.Id> {
+    for id in scene.slab.shown.id { if scene.slab.shown.find(id.child(key)) is .Some(_) { return .Some(id.child(key)) } }
+    .None
+}
+/// The first thing in the row `key` that the keyboard can be on.
+fn first_control<M>(scene: ui.Scene<M>, key: str) -> ui.Id {
+    let .Some(row) = find(scene, key) else { return ui.Id.none() }
+    let .Some(r) = scene.slab.shown.find(row) else { return ui.Id.none() }
+    // Only what is on screen: `slab.v.decl` may be another frame, with other rows.
+    let box = scene.slab.shown.presented[r]
+    for i in r..scene.slab.shown.id.len() {
+        let (id, at) = (scene.slab.shown.id[i], scene.slab.shown.presented[i])
+        let (x, y) = (at.x + at.w / 2.0, at.y + at.h / 2.0)
+        if x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h { continue }
+        if scene.control(id) is .Some(_) { return id }
+    }
+    ui.Id.none()
+}
+/// Brings the row `key` to the middle of the scroll `of`. Blood has no order for that.
+// shortcut: uses the scene's scroll state, as `motions` uses its places.
+fn scroll_to<M>(mut scene: ui.Scene<M>, key: str, of: str) -> bool {
+    let .Some(row) = find(scene, key) else { return false }
+    let .Some(area) = find(scene, of) else { return false }
+    let (.Some(r), .Some(a)) = (scene.slab.shown.find(row), scene.slab.shown.find(area)) else { return false }
+    let (row_at, view) = (scene.slab.shown.presented[r], scene.slab.shown.presented[a])
+    let form = area.child("form")
+    let .Some(f) = scene.slab.shown.find(form) else { return false }
+    let most = (scene.slab.shown.presented[f].h - view.h).max(0.0)
+    let dy = (row_at.y + row_at.h / 2.0) - (view.y + view.h / 2.0)
+    let now = scene.now_ns
+    let _ = scene.eph.scroll_by(area, dy, most, now)
+    true
+}
+
+/// True when this screen has something to show there; the program asks before it makes room.
+pub fn State.fills(s: State, d: frame.Desk, spot: frame.Spot) -> bool {
+    match spot {
+        .Over => s.open && !s.minimized && d.stand != .Main
+        .Hud => s.open && s.minimized
+        .Panel { key } => key == QUICK_ADD || key == QUICK_COLOR || key == ACCOUNT_COLOR || key == GROUP_COLOR || key == FIELD_COLOR || key.starts_with(SIGN_LINK)
+        .Dialog { key } => key == SHORTCUTS || key == LOCAL_FONTS || key == MORE_FONTS || s.acc.dialog_is(key)
+        _ => false
+    }
+}
+
+/// Fills a spot. `hole` draws what belongs to another screen.
+pub fn State.draw<M: std.Clone + std.Storable>(s: State, mut v: ui.View<M>, d: frame.Desk, spot: frame.Spot, send: |move Msg| -> M, hole: |mut ui.View<M>, frame.Spot| -> ()) {
+    match spot {
+        .Over => if s.open && !s.minimized { window(mut v, s, d, send, hole) }
+        .Hud => if s.open && s.minimized { bubble(mut v, s, d, send) }
+        .Panel { key } => if key.starts_with(SIGN_LINK) { draw_bits(mut v, Look { ground: d.c.surface, ..s.look(d, false) }, s.sign_link(d, key[SIGN_LINK.len()..]), 284.0, send) } else if key == QUICK_ADD || key == QUICK_COLOR { quick_panel(mut v, s, d, key, send) } else if key == ACCOUNT_COLOR || key == GROUP_COLOR || key == FIELD_COLOR { draw_bits(mut v, s.look(d, false), s.color_panel(d, key), 218.0, send) }
+        .Dialog { key } => if key == SHORTCUTS {
+            // As its foot says: the key that opens it closes it.
+            for (k, mods) in d.keys("showShortcuts") { v.key(k, mods, send(.Press { id: "shortcuts.close" })) }
+            // Over the 24 points the dialog keeps free on every side.
+            v.col("wide", ui.Box { w: looks.pt(SHEET_W - 48.0), h: looks.pt(SHEET_H - 48.0), align: .Center, justify: .Center }) { mut v => v.col("in", ui.Box { w: looks.pt(SHEET_W), h: looks.pt(SHEET_H) }) { mut v => draw_bits(mut v, Look { ground: d.c.surface, ..s.look(d, false) }, sheet_bits(d), SHEET_W, send) } }
+        } else if key == LOCAL_FONTS || key == MORE_FONTS { fonts_dialog(mut v, s, d, key == MORE_FONTS, send)
+        } else if key == VERIFY_KEY { draw_bits(mut v, Look { ground: d.c.surface, ..s.look(d, false) }, s.verify_bits(d), 400.0, send) } else { s.acc.dialog_body(mut v, d) }
+        _ => {}
+    }
+}

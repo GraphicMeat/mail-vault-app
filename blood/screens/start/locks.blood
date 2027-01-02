@@ -1,0 +1,106 @@
+/// The keychain that refuses, and a portable drive that is locked or gone.
+namespace start
+
+/// The chest over the whole window while the keychain is asked before the accounts are known: shut, then open for a moment.
+@derive(Copy, Eq, Show)
+pub enum Door { Away, Shut, Open }
+
+fn State.keychain_is(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    if !((v.get("blocked") ?? .Null).as_bool() ?? false) { s.keychain = .None; s.opened(mut d); return }
+    // Why it refuses is said after a try of one's own, as today.
+    let reason = if s.keychain is .Some(k) { k.reason.clone() } else { "" }
+    let busy = if s.keychain is .Some(k) { k.busy } else { false }
+    let misses = if s.keychain is .Some(k) { k.misses } else { 0 }
+    s.keychain = .Some(Keychain { reason, busy, misses })
+    if !s.loaded && s.first is .None && s.door == .Away { want(mut d, "door.closed", "keychain-closed.webp", 1120); want(mut d, "door.open", "keychain-open.webp", 1120); s.door = .Shut }
+}
+fn State.opened(mut s: State, mut d: frame.Desk) {
+    if s.door != .Shut { return }
+    s.door = .Open
+    d.after(.Start, "door", 840)
+}
+/// A press anywhere in the window, in its points: it counts when it is beside the card.
+pub fn State.pressed(mut s: State, x: f32, y: f32, mut d: frame.Desk) {
+    if s.card is .Some(r) { if x < r.x || y < r.y || x >= r.x + r.w || y >= r.y + r.h { s.pressed_beside(mut d) } }
+}
+/// A press beside the card while the keychain refuses: every third one tries again.
+pub fn State.pressed_beside(mut s: State, mut d: frame.Desk) {
+    if s.keychain is .Some(k) {
+        let n = k.misses + 1
+        s.keychain = .Some(Keychain { reason: k.reason.clone(), busy: k.busy, misses: n })
+        if n % 3 == 0 { s.retry_keychain(mut d) }
+    }
+}
+fn State.retry_keychain(mut s: State, mut d: frame.Desk) {
+    if s.keychain is .Some(k) && !k.busy {
+        s.keychain = .Some(Keychain { reason: k.reason.clone(), busy: true, misses: k.misses })
+        d.call(.Start, "keychain.retry", client.Method.KEYCHAIN_RETRY, "{}")
+    }
+}
+/// The card stays unless the daemon says the keychain opened.
+fn State.unlocked(mut s: State, value: Option<std.json.Value>, mut d: frame.Desk) {
+    if s.keychain is .Some(k) {
+        if value is .Some(v) && ((v.get("ok") ?? .Null).as_bool() ?? false) {
+            s.keychain = .None
+            s.opened(mut d)
+            // What the keychain kept back is read now.
+            d.call(.Start, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+            return
+        }
+        let reason = if value is .Some(v) { (v.get("reason") ?? .Null).as_str() ?? "error" } else { "error" }
+        s.keychain = .Some(Keychain { reason, misses: k.misses })
+    }
+}
+
+/// What reading a password from the keychain came to; "granted" or "empty" takes an older refusal back. The program tells it: no event does.
+pub fn State.keychain_read(mut s: State, status: str) {
+    s.refused = match status { "denied" => "denied", "cancelled" => "cancelled", "timed_out" => "timed_out", "unavailable" => "unavailable", _ => "" }
+}
+/// The locks' own cards stand in the same corner and say what to do.
+fn State.says_refused(s: State) -> bool { s.refused != "" && s.keychain is .None && s.sealed is .None }
+fn State.read_again(mut s: State, mut d: frame.Desk) {
+    s.refused = ""
+    d.call(.Start, "keychain.retry", client.Method.KEYCHAIN_RETRY, "{}")
+    d.call(.Start, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+}
+
+/// The daemon's own word on the network, every half minute.
+fn State.beat(mut _s: State, mut d: frame.Desk) {
+    d.call(.Start, "beat", client.Method.DAEMON_HEARTBEAT, "{}")
+    d.after(.Start, "beat", 30000)
+}
+
+fn State.portable_is(mut s: State, v: std.json.Value, mut d: frame.Desk) {
+    s.drive_gone = (v.get("disconnected") ?? .Null).as_bool() ?? false
+    let locked = (v.get("locked") ?? .Null).as_bool() ?? false
+    if locked && s.sealed is .None {
+        s.sealed = .Some(Sealed {})
+        d.orders.push(.SecretOpen { slot: SECRET_PASSPHRASE, focus: true })
+    } else if !locked && s.sealed is .Some(_) {
+        s.sealed = .None
+        d.orders.push(.SecretClose { slot: SECRET_PASSPHRASE })
+    }
+}
+fn State.ask_passphrase(mut s: State, mut d: frame.Desk) {
+    if s.sealed is .Some(l) && !l.busy { d.orders.push(.SecretRead { slot: SECRET_PASSPHRASE }) }
+}
+fn State.unseal_with(mut s: State, text: str, mut d: frame.Desk) {
+    if text == "" { return }
+    if s.sealed is .Some(l) && !l.busy {
+        s.sealed = .Some(Sealed { typed: true, busy: true })
+        d.call(.Start, "unseal", client.Method.PORTABLE_UNLOCK, "{\"passphrase\":${std.json.encode(text)}}")
+    }
+}
+fn State.unsealed(mut s: State, move result: Result<str, client.CallError>, mut d: frame.Desk) {
+    if s.sealed is .None { return }
+    // Whatever was said, ask what is so: a lost answer may have unlocked it.
+    d.call(.Start, "portable", client.Method.PORTABLE_STATUS, "{}")
+    match move result {
+        // The status closes the card; until then it waits.
+        .Ok(_) => {}
+        .Err(e) => {
+            let wrong = if e is .Refused { message, .. } { message.contains("E_PORTABLE_PASSPHRASE") } else { false }
+            s.sealed = .Some(Sealed { typed: true, error: if wrong { "portable.passwordWrong" } else { "portable.unlock.error" } })
+        }
+    }
+}

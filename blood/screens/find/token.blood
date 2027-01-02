@@ -1,0 +1,209 @@
+/// The search field as tags (today's `SearchTagInput.jsx`): what is typed, the tags before it, and what is offered.
+namespace find
+
+/// A tag that is changed in place: its place, the operator that stays before the field ("" for free words) and the text.
+/// `fresh` is one that an operator of the slash menu began.
+pub struct Edit { pub at: u64, pub key: str, pub text: str, pub fresh: bool = false }
+/// One line under the field: a label, a sender or a term.
+pub struct Suggestion { pub label: str, pub detail: str = "", pub tag: str, pub sender: bool = false }
+
+pub fn key_prefix(key: str) -> str { if key == "-" { "-" } else { "$key:" } }
+
+fn State.type_text(mut s: State, text: str, mut d: frame.Desk) {
+    s.draft = text.clone()
+    s.chip_at = .None
+    s.listed = true
+    s.sug_at = .None
+    s.live_due = false
+    s.keep_due = false
+    if s.wants_suggestions() { d.after(.Find, "suggest", 120) } else { s.sugs = [] }
+    if !still_typing(text) && slash_query(text) is .None { s.live_due = true; d.after(.Find, "live", 400) }
+}
+/// The pause is over: what the field says now is searched, if it isn't what was searched last.
+fn State.live_now(mut s: State, mut d: frame.Desk) {
+    if !s.live_due { return }
+    s.live_due = false
+    let next = query_from(s.tags, s.draft)
+    if next == s.asked_for { return }
+    s.run_live(next, mut d)
+}
+/// A search while typing. It goes to Recent once it stood a moment, or at once when the search ends or Recent opens.
+fn State.run_live(mut s: State, query: str, mut d: frame.Desk) {
+    s.asked_for = query.clone()
+    s.unsaved = query.clone()
+    s.keep_due = true
+    d.after(.Find, "keep", 2000)
+    s.start(true, mut d)
+}
+fn State.keep_recent(mut s: State, mut d: frame.Desk) {
+    s.keep_due = false
+    let query = std.mem.replace(mut s.unsaved, "")
+    remember(query, mut d)
+}
+/// Tags changed: searched at once and kept in Recent. `rest` is the text that stays in the field.
+fn State.take_tags(mut s: State, move next: Vec<str>, rest: str, mut d: frame.Desk) {
+    s.live_due = false
+    let query = query_from(next, rest)
+    let same = query == serialize(s.tags) && query == s.asked_for
+    s.tags = move next
+    if same { return }
+    s.asked_for = query.clone()
+    s.keep_due = false
+    s.unsaved = ""
+    remember(query, mut d)
+    s.start(false, mut d)
+}
+/// Runs what the tags and the filters say, the words still in the field made tags first.
+fn State.run_all(mut s: State, mut d: frame.Desk) {
+    s.live_due = false
+    s.keep_due = false
+    s.unsaved = ""
+    s.tags = with_text(s.tags, s.draft)
+    s.draft = ""
+    s.sugs = []
+    s.asked_for = serialize(s.tags)
+    use_filters(s.filters, mut d)
+    remember(s.asked_for, mut d)
+    s.start(false, mut d)
+}
+fn State.enter(mut s: State, mut d: frame.Desk) {
+    if s.chip_at is .Some(i) { s.begin_edit(i, mut d); return }
+    if s.menu_open() {
+        if s.sug_at is .Some(i) { s.pick(i, mut d); return }
+        if !s.slash().is_empty() { s.pick(0, mut d); return }
+    }
+    if std.text.trim(s.draft) == "" { s.listed = false; s.run_all(mut d); return }
+    let next = with_text(s.tags, s.draft)
+    s.draft = ""
+    s.sugs = []
+    s.take_tags(move next, "", mut d)
+}
+/// Left and right among the tags, from the empty field on.
+fn State.walk(mut s: State, by: i64) {
+    let n = s.tags.len()
+    if n == 0 || (s.draft != "" && s.chip_at is .None) { return }
+    s.chip_at = match s.chip_at {
+        .None => if by < 0 { .Some(n - 1) } else { .None }
+        .Some(i) => if by < 0 { .Some(i.saturating_sub(1)) } else if i + 1 < n { .Some(i + 1) } else { .None }
+    }
+}
+/// Backspace: in the empty field it goes to the last tag, and on a tag it removes it.
+fn State.rub(mut s: State, mut d: frame.Desk) {
+    if s.chip_at is .Some(i) {
+        s.chip_at = if i > 0 { .Some(i - 1) } else { .None }
+        let (next, rest) = (remove_tag(s.tags, i), s.draft.clone())
+        s.take_tags(move next, rest, mut d)
+    } else if s.draft == "" { s.walk(-1) }
+}
+fn State.begin_edit(mut s: State, i: u64, mut d: frame.Desk) {
+    if i >= s.tags.len() { return }
+    let (key, value) = parse_tag(s.tags[i])
+    let text = if key == "" { s.tags[i].clone() } else { value }
+    s.edit = .Some(Edit { at: i, key, text })
+    s.chip_at = .None
+    d.after(.Find, "focus", 20)
+}
+fn State.end_edit(mut s: State, keep: bool, mut d: frame.Desk) {
+    let Some(e) = std.mem.replace(mut s.edit, .None) else { return }
+    d.after(.Find, "focus", 20)
+    if !keep { return }
+    let next: Vec<str> = if e.key == "" { commit_text(e.text) } else { let made = format_tag(e.key, e.text); if made == "" { [] } else { [move made] } }
+    let rest = if e.fresh { "" } else { s.draft.clone() }
+    let all = if e.fresh { add_tags(s.tags, next) } else { replace_tag(s.tags, e.at, next) }
+    s.take_tags(move all, rest, mut d)
+}
+
+// ---- What is offered under the field ----
+
+fn State.wants_suggestions(s: State) -> bool { std.text.trim(s.draft).len() >= 2 && slash_query(s.draft) is .None }
+/// The operators the slash menu lists now.
+pub fn State.slash(s: State) -> Vec<u64> {
+    match slash_query(s.draft) { .Some((_, filter)) => operator_menu(filter), .None => [] }
+}
+pub fn State.menu_len(s: State) -> u64 {
+    if !s.listed || s.edit is .Some(_) { return 0 }
+    if slash_query(s.draft) is .Some(_) { s.slash().len() } else { s.sugs.len() }
+}
+pub fn State.menu_open(s: State) -> bool { s.open && s.menu_len() > 0 }
+/// The arrows stop at the ends; up from the first goes back to the field. The slash menu always has one marked.
+fn State.arrow(mut s: State, by: i64) {
+    let slash = !s.slash().is_empty()
+    if by > 0 && !s.listed { s.listed = true }
+    let n = s.menu_len()
+    if n == 0 { return }
+    let at = s.sug_at ?? 0
+    s.sug_at = if by > 0 { if s.sug_at is .None { .Some(0) } else if at + 1 < n { .Some(at + 1) } else { .Some(n - 1) } }
+        else if s.sug_at is .None { .None } else if at > 0 { .Some(at - 1) } else if slash { .Some(0) } else { .None }
+}
+pub fn State.marked(s: State) -> Option<u64> { if s.sug_at is .None && !s.slash().is_empty() { .Some(0) } else { s.sug_at } }
+fn State.pick(mut s: State, i: u64, mut d: frame.Desk) {
+    s.sug_at = .None
+    let ops = s.slash()
+    if !ops.is_empty() {
+        if i >= ops.len() { return }
+        let before = match slash_query(s.draft) { .Some((head, _)) => head.clone(), .None => "" }
+        let base = with_text(s.tags, before)
+        s.draft = ""
+        s.begin_operator(move base, ops[i], mut d)
+        return
+    }
+    if i >= s.sugs.len() { return }
+    let next = add_tags(s.tags, commit_text(s.sugs[i].tag))
+    s.draft = ""
+    s.sugs = []
+    s.take_tags(move next, "", mut d)
+}
+/// An operator after `base`: a whole one becomes a tag, one that wants a value a tag in which it is typed.
+fn State.begin_operator(mut s: State, move base: Vec<str>, op: u64, mut d: frame.Desk) {
+    let (tag, key) = pick_operator(OPERATORS[op])
+    d.after(.Find, "focus", 20)
+    if key == "" { let next = add_tags(base, [tag]); s.take_tags(move next, "", mut d); return }
+    let at = base.len()
+    if serialize(base) != serialize(s.tags) { s.take_tags(move base, "", mut d) }
+    s.edit = .Some(Edit { at, key, text: "", fresh: true })
+}
+fn State.ask_suggestions(s: State, mut d: frame.Desk) {
+    if !s.wants_suggestions() { return }
+    s.suggest("suggest", s.draft, mut d)
+}
+/// Asks the index for senders and words that begin so, in the accounts and folders that are searched.
+fn State.suggest(s: State, tag: str, text: str, mut d: frame.Desk) {
+    let prefix = std.text.trim(text).clone()
+    let at = where_of(s.base, first_account(d))
+    let accounts = searched(d, at)
+    if accounts.is_empty() { return }
+    let boxes: Vec<str> = []
+    if s.filters.folder != "all" { for id in accounts { for p in local_scope(tree_of(d, id), at, s.filters.folder) ?? [] { if !boxes.contains(p) { boxes.push(p.clone()) } } } }
+    let only = if boxes.is_empty() { "" } else { ",\"mailboxes\":${json_list(boxes)}" }
+    d.call(.Find, "$tag:$prefix", client.Method.SEARCH_SUGGEST, "{\"prefix\":${std.json.encode(prefix)},\"accounts\":${json_list(accounts)}$only,\"limit\":10}")
+}
+fn suggestions_of(reply: std.json.Value) -> Vec<Suggestion> {
+    let out: Vec<Suggestion> = []
+    for i in 0..reply.len() {
+        let one = reply.at(i) ?? .Null
+        let (address, name, term) = (str_of(at_key(one, "address")), str_of(at_key(one, "name")), str_of(at_key(one, "term")))
+        match str_of(at_key(one, "kind")) {
+            "sender" => if address != "" { out.push(Suggestion { label: if name == "" { address.clone() } else { name.clone() }, detail: if name == "" { "" } else { address.clone() }, tag: format_tag("from", address), sender: true }) }
+            "term" => if term != "" { out.push(Suggestion { label: term.clone(), tag: term }) }
+            _ => {}
+        }
+    }
+    out
+}
+fn has_label(tags: Vec<str>, name: str) -> bool {
+    for t in tags { let (key, value) = parse_tag(t); if key == "tag" && low(value) == low(name) { return true } }
+    false
+}
+/// The person's own labels first, then what the index said.
+fn State.take_suggestions(mut s: State, reply: std.json.Value) {
+    let needle = low(std.text.trim(s.draft))
+    if std.text.starts_with(needle, "tag:") { needle = std.text.replace(needle[4..].clone(), "\"", "") }
+    let out: Vec<Suggestion> = []
+    for i in 0..s.known.len() {
+        let name = s.known[i].name.clone()
+        if needle != "" && !has_label(s.tags, name) && std.text.contains(low(name), needle) { out.push(Suggestion { label: name.clone(), detail: "autoTag.tag", tag: format_tag("tag", name) }) }
+    }
+    for x in suggestions_of(reply) { out.push(x.clone()) }
+    s.sugs = move out
+    s.sug_at = .None
+}

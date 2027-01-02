@@ -1,0 +1,115 @@
+/// Mail put back on a server, with the connection lost at each step.
+namespace storage
+
+const REST_KEYS: str = "{\"credentials\":{\"a1\":\"{\\\"id\\\":\\\"a1\\\"}\"}}"
+fn rest_run(status: str) -> str { "{\"account_id\":\"a1\",\"email\":\"ana@example.com\",\"total_emails\":9,\"uploaded_emails\":4,\"skipped_emails\":1,\"failed_emails\":0,\"current_folder\":\"INBOX\",\"folder_progress\":\"1/2\",\"status\":\"$status\"}" }
+/// The question, with its mail counted.
+fn rest_ready(mut s: State, mut d: frame.Desk) {
+    s.hear(.Said(.Restore { account: "a1" }), mut d)
+    assert asked(d, REST)
+    for n in ["7", "0"] { ok(mut s, mut d, "rest.count.${s.rest.serial}", n) }
+    assert s.rest.total() == 7 && s.rest.folders.len() == 1 && !s.rest.counting
+    d.orders = []
+}
+test "a restore goes out once, and a start nobody answered is not tried again by the same press" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            d.premium = false
+            let s = State {}
+            rest_ready(mut s, mut d)
+            s.on(.Rest(.Start), mut d)
+            s.on(.Rest(.Start), mut d)
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == 1
+            ok(mut s, mut d, "rest.keys", REST_KEYS)
+            let p = parse(sent(d, client.Method.START_RESTORE)[0])
+            assert text_of(p, "accountId") == "a1" && items(at(p, "folders")).len() == 1 && num_of(p, "mailboxConcurrency") == 1.0 && text_of(p, "account").contains("a1")
+            bad(mut s, mut d, "rest.start", dropped(k))
+            assert s.rest.error.contains(UNKNOWN) == (k > 0) && s.rest.error != "" && !s.rest.runs()
+            d.orders = []
+            s.on(.Rest(.Start), mut d)
+            assert sent(d, client.Method.CREDENTIALS_GET).len() == (if k > 0 { 0 } else { 1 })
+            event(mut s, mut d, .RestoreProgress, rest_run("running"))
+            assert s.rest.runs() && !s.rest.held && s.rest.error == ""
+        }
+    }
+}
+test "no sign-in, or nothing counted, starts nothing" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        let s = State {}
+        rest_ready(mut s, mut d)
+        s.on(.Rest(.Start), mut d)
+        ok(mut s, mut d, "rest.keys", "{\"credentials\":{}}")
+        assert sent(d, client.Method.START_RESTORE).is_empty() && s.rest.error != "" && !s.rest.busy
+        s.on(.Rest(.NotNow), mut d)
+        assert shut(d, REST)
+        s.hear(.Said(.Restore { account: "a1" }), mut d)
+        s.on(.Rest(.Start), mut d)
+        bad(mut s, mut d, "rest.count.${s.rest.serial}", dropped(1))
+        assert s.rest.error.contains(UNKNOWN)
+        ok(mut s, mut d, "rest.count.${s.rest.serial}", "0")
+        d.orders = []
+        s.on(.Rest(.Start), mut d)
+        assert calls_of(d) == 0
+    }
+}
+test "a stop that nobody answered leaves it running on screen, and a new daemon makes its end unknown" {
+    provide { std.sys.Host } {
+        for k in 0..3u64 {
+            let d = desk_for_test()?
+            let s = State {}
+            event(mut s, mut d, .RestoreProgress, rest_run("running"))
+            s.on(.Rest(.Stop), mut d)
+            assert sent(d, client.Method.CANCEL_RESTORE).len() == 1
+            bad(mut s, mut d, "rest.stop", dropped(k))
+            assert s.rest.runs() && s.rest.error != "" && s.rest.error.contains(UNKNOWN) == (k > 0)
+            s.hear(.Fresh, mut d)
+            assert !s.rest.runs() && s.rest.lost && s.rest.error.contains(UNKNOWN)
+            event(mut s, mut d, .RestoreProgress, rest_run("cancelled"))
+            assert !s.rest.lost && !s.rest.open && s.rest.card
+            s.on(.Rest(.Dismiss), mut d)
+            assert !s.rest.card
+        }
+        let d = desk_for_test()?
+        let s = State {}
+        event(mut s, mut d, .RestoreProgress, rest_run("running"))
+        ok(mut s, mut d, "rest.stop", "{\"cancelled\":0}")
+        assert s.rest.lost && !s.rest.runs()
+    }
+}
+test "a moved account is offered its mail once, and only when its server surely lacks it" {
+    provide { std.sys.Host } {
+        assert looks_empty(20, 1) && !looks_empty(19, 0) && !looks_empty(100, 10)
+        for there in ["{\"exists\":1}", "{\"exists\":40}", ""] {
+            let d = desk_for_test()?
+            d.place = .Folder { account: "a1", mailbox: "INBOX" }
+            let s = State {}
+            s.hear(.Said(.PlaceChanged), mut d)
+            s.hear(.Said(.PlaceChanged), mut d)
+            assert sent(d, client.Method.ACCOUNTS_LIST).len() == 1
+            ok(mut s, mut d, "rest.who.a1", "{\"accounts\":[{\"id\":\"a1\",\"previousImapHost\":\"old.example.com\"}]}")
+            ok(mut s, mut d, "rest.look.a1", REST_KEYS)
+            ok(mut s, mut d, "rest.count.${s.rest.serial}", "50")
+            assert sent(d, client.Method.IMAP_CHECK_MAILBOX_STATUS).len() == 1
+            let asking = "rest.there.${s.rest.serial}"
+            if there == "" { bad(mut s, mut d, asking, dropped(1)); assert !s.rest.open && !s.rest.counting; continue }
+            ok(mut s, mut d, asking, there)
+            ok(mut s, mut d, "rest.count.${s.rest.serial}", "0")
+            assert s.rest.open == there.contains(":1}") && s.rest.key == ""
+        }
+    }
+}
+test "after a sign-in the open account is looked at again, unless the person said not now" {
+    provide { std.sys.Host } {
+        let d = desk_for_test()?
+        d.place = .Folder { account: "a1", mailbox: "INBOX" }
+        let s = State {}
+        s.hear(.Said(.PlaceChanged), mut d)
+        s.hear(.Said(.AccountsChanged), mut d)
+        assert sent(d, client.Method.ACCOUNTS_LIST).len() == 2
+        s.rest.dismissed.push("a1")
+        s.hear(.Said(.AccountsChanged), mut d)
+        assert sent(d, client.Method.ACCOUNTS_LIST).len() == 2
+    }
+}

@@ -1,0 +1,125 @@
+/// The AI row: a job is shown before anything leaves, unless the person turned that off. Ported from AiComposeActions.jsx and aiClient.js.
+namespace compose
+
+pub struct Ai {
+    /// "", "check", "ask", "work"
+    pub step: str = ""
+    pub window: u64 = 0
+    nth: u64 = 0
+    action: str = ""
+    pub prompt: str = ""
+    provider: str = ""
+    /// The provider runs somewhere else.
+    pub leaves: bool = false
+    pub error: str = ""
+}
+const SAME: str = "Write in the same language as the email."
+/// The words today's app gives the model.
+fn prompt_of(action: str, tone: str, text: str) -> str {
+    match action {
+        "draftReply" => "Write a short, polite email reply to the message below. $SAME Reply with only the message body.\n\n$text"
+        "shorten" => "Rewrite the email below to be more concise, keeping its meaning and tone. $SAME Reply with only the rewritten text.\n\n$text"
+        "tone" => "Rewrite the email below in a more $tone tone, keeping its meaning. $SAME Reply with only the rewritten text.\n\n$text"
+        "actionItems" => "List the action items from the email below as short lines, one per item. If there are none, say so in one line. $SAME\n\n$text"
+        _ => "Summarize the email thread below in 2-3 short sentences. $SAME\n\n$text"
+    }
+}
+pub fn ai_on(d: frame.Desk) -> bool { flag_at(d.pref("aiSettings"), "enabled") }
+fn on_device_url(url: str) -> bool {
+    let u = lower(trim(url))
+    let rest = if u.starts_with("http://") { u[7..u.len()].clone() } else if u.starts_with("https://") { u[8..u.len()].clone() } else { return false }
+    let end = rest.len()
+    if index_of(rest, "/") is .Some(i) { end = i }
+    let host = rest[0..end].clone()
+    if std.text.contains(host, "@") { return false }
+    if host.starts_with("[::1]") { return true }
+    if last_index_of(host, ":") is .Some(i) { host = host[0..i].clone() }
+    if host == "localhost" { return true }
+    let parts = std.text.split(host, ".")
+    if parts.len() != 4 || parts[0] != "127" { return false }
+    for p in parts { if (std.num.parse_u64(p) ?? 999) > 255 { return false } }
+    true
+}
+/// The provider of the settings, as the daemon names it, and whether mail stays on this computer with it.
+fn provider_of(d: frame.Desk) -> (str, bool) {
+    let a = d.pref("aiSettings")
+    match text_at(a, "provider") {
+        "endpoint" => ("{\"type\":\"endpoint\"${field("url", text_at(a, "endpointUrl"))}${field("model", text_at(a, "endpointModel"))}}", on_device_url(text_at(a, "endpointUrl")))
+        "appleFm" => ("{\"type\":\"appleFm\"}", true)
+        _ => ("{\"type\":\"localGguf\"}", true)
+    }
+}
+/// Google's mail goes to nobody else, and mail of an account that isn't known neither.
+fn State.stays(s: State, account: str) -> bool {
+    let a = s.raw_of(account)
+    if !a.is_object() { return true }
+    let host = lower(trim(text_at(a, "imapHost")))
+    if host.ends_with(".") { host = host[0..host.len() - 1].clone() }
+    (lower(text_at(a, "authType")) == "oauth2" && lower(text_at(a, "oauth2Provider")) == "google") || host == "imap.gmail.com" || host == "imap.googlemail.com"
+}
+
+fn State.ai_start(mut s: State, n: u64, action: str, tone: str, mut d: frame.Desk) {
+    s.shut_popup()
+    if s.ai.step != "" || !ai_on(d) { return }
+    let w = s.windows[n]
+    let text = if action == "shorten" || action == "tone" { trim(to_text(w.html[0..signature_at(w.html)])) } else { trim(to_text(if w.beside != "" { w.beside } else { w.quoted })) }
+    if text == "" { return }
+    let (provider, local) = provider_of(d)
+    s.ai = Ai { step: "check", window: w.no, nth: s.ai.nth + 1, action: action.clone(), prompt: prompt_of(action, tone, text), provider, leaves: !local }
+    let url = text_at(d.pref("aiSettings"), "endpointUrl")
+    d.call(.Compose, "ai:${s.ai.nth}:providers", client.Method.AI_PROVIDERS, if text_at(d.pref("aiSettings"), "provider") == "endpoint" && url != "" { "{\"endpointUrl\":${std.json.encode(url)}}" } else { "{}" })
+}
+fn State.ai_heard(mut s: State, nth: u64, what: str, told: Result<str, client.CallError>, mut d: frame.Desk) {
+    if nth != s.ai.nth || s.ai.step == "" { return }
+    let v: std.json.Value = .Null
+    if told is .Ok(text) { v = std.json.Value.parse(text) ?? .Null }
+    if what == "providers" && s.ai.step == "check" {
+        let there: Vec<str> = []
+        for i in 0..v.len() { let p = v.at(i) ?? .Null; if flag_at(p, "available") { there.push(text_at(p, "provider")) } }
+        let n = s.window(s.ai.window) ?? { s.ai.step = ""; return }
+        if s.ai.leaves && s.stays(s.windows[n].account) {
+            // On this computer, if something can do it here.
+            let here = if there.contains("appleFm") { "appleFm" } else if there.contains("localGguf") { "localGguf" } else { "" }
+            if here == "" { s.ai_over(d.words.t("ai.googleMailOnDeviceOnly")); return }
+            s.ai.provider = "{\"type\":\"$here\"}"
+            s.ai.leaves = false
+        } else if !there.contains(text_at(std.json.Value.parse(s.ai.provider) ?? .Null, "type")) { s.ai_over(d.words.t("ai.actions.disabledUnavailable")); return }
+        let set = d.pref("aiSettings")
+        if flag_at(set, "skipPreview") && (!std.text.contains(s.ai.provider, "endpoint") || flag_at(set, "endpointConsented")) { s.ai_work(mut d); return }
+        s.ai.step = "ask"
+        d.dialog(layers.Dialog { key: "compose:ai:0", title: d.words.t("ai.preview.title"), body: true, buttons: [
+            layers.Button { label: d.words.t("common.cancel"), first: true }, layers.Button { id: "yes", label: d.words.t("compose.send"), kind: .Primary }
+        ] })
+    } else if what == "text" && s.ai.step == "work" {
+        let text = text_at(v, "text")
+        if trim(text) == "" {
+            let key = "ai.actions.generateFailed"
+            if told is .Err(.Refused { message, .. }) { if message.starts_with("E_GOOGLE_MAIL_ON_DEVICE_ONLY") { key = "ai.googleMailOnDeviceOnly" } else if message.starts_with("E_NO_ON_DEVICE_MODEL") { key = "ai.noOnDeviceModel" } }
+            s.ai_over(d.words.t(key))
+            return
+        }
+        if std.text.contains(s.ai.provider, "endpoint") {
+            let set = d.pref("aiSettings")
+            if !flag_at(set, "endpointConsented") { d.set(.Compose, "aiSettings", with_key(set, "endpointConsented", .Bool(true))) }
+        }
+        let rewrite = s.ai.action == "shorten" || s.ai.action == "tone"
+        if s.window(s.ai.window) is .Some(n) {
+            let html = to_html(text)
+            if rewrite { html.push(kept_pictures(s.windows[n].html[0..signature_at(s.windows[n].html)])) }
+            s.put_in(n, html, if rewrite { "own" } else { "end" }, mut d)
+        }
+        s.ai.step = ""
+    }
+}
+fn State.ai_over(mut s: State, error: str) { s.ai.step = ""; s.ai.error = error.clone() }
+fn State.ai_work(mut s: State, mut d: frame.Desk) {
+    let n = s.window(s.ai.window) ?? { s.ai.step = ""; return }
+    s.ai.step = "work"
+    d.call(.Compose, "ai:${s.ai.nth}:text", client.Method.AI_GENERATE, "{\"provider\":${s.ai.provider}${field("prompt", s.ai.prompt)},\"maxTokens\":600,\"accountIds\":[${std.json.encode(s.windows[n].account)}]}")
+}
+/// An object with one key changed.
+pub fn with_key(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let out = ""
+    if v is .Object { keys, .. } { for i in 0..keys.len() { let k = keys.get(i); if k != key { out.push("${std.json.encode(k)}:${(v.get(k) ?? .Null).encode()},") } } }
+    std.json.Value.parse("{$out${std.json.encode(key)}:${value.encode()}}") ?? .Null
+}

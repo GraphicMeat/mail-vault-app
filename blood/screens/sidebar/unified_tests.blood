@@ -1,0 +1,129 @@
+/// All Inboxes and the groups with the one of their six folders that is open, and the flash of the open folder's row.
+namespace sidebar
+
+priv fn went(mut d: frame.Desk) -> frame.Place {
+    let to: frame.Place = .Search
+    for o in d.take() { if o is .Say(.Go { place }) { to = place.clone() } }
+    to
+}
+priv fn marked(all: Vec<Chip>) -> str {
+    let out = ""
+    for i in 0..all.len() { if all[i].on { out.push("$i") } }
+    out
+}
+
+test "each of the six opens its folder of every account, or of the group" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        let uses: Vec<str> = ["\\Sent", "\\Drafts", "\\Junk", "\\Trash", "\\Archive"]
+        for i in 0..uses.len() {
+            s.on(.Unified { at: i + 1, group: "" }, mut d)
+            assert(went(mut d) == .Unified { group: "", folder: uses[i].clone() })
+        }
+        s.on(.Unified { at: 1, group: "Work" }, mut d)
+        assert(went(mut d) == .Unified { group: "Work", folder: "\\Sent" })
+        s.on(.Unified { at: 0, group: "" }, mut d)
+        assert(went(mut d) == .AllInboxes)
+        s.on(.Unified { at: 0, group: "Work" }, mut d)
+        assert(went(mut d) == .Group { id: "Work" })
+    }
+}
+
+test "the open one of the six is marked, and All Inboxes or the group with it" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        s.loaded.counts.insert("a", 3)
+        s.loaded.counts.insert("b", 4)
+        d.place = .AllInboxes
+        assert(unified_open(d) == .Some(("", 0)))
+        assert(marked(chips(s, d)) == "0" && chips(s, d)[0].count == 0)
+        d.place = .Unified { group: "", folder: "\\Trash" }
+        assert(unified_open(d) == .Some(("", 4)))
+        assert(in_all(d) && open_group(d).is_empty())
+        assert(marked(chips(s, d)) == "4")
+        // The Inbox is counted while another one is open.
+        assert(chips(s, d)[0].count == 7)
+        d.place = .Unified { group: "Work", folder: "\\Sent" }
+        assert(!in_all(d) && open_group(d) == "Work")
+        assert(marked(chips(s, d)) == "1" && chips(s, d)[0].count == 4)
+        d.place = .Folder { account: "a", mailbox: "INBOX" }
+        assert(unified_open(d) is .None && !in_all(d))
+    }
+}
+
+test "the open folder's row flashes twice, again each time, and not for anything but a folder" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        s.hear(.Said(.NothingUnread), mut d)
+        assert(!s.flash.on())
+        d.place = .Folder { account: "a", mailbox: "Work" }
+        s.hear(.Said(.NothingUnread), mut d)
+        assert(s.flash.on() && s.moving())
+        s.flash.settle(1_000_000_000, false)
+        assert(s.flash.light == 0.0)
+        s.flash.settle(1_250_000_000, false)
+        assert(near(s.flash.light, 0.35))
+        s.flash.settle(1_500_000_000, false)
+        assert(near(s.flash.light, 0.0) && s.flash.on())
+        s.flash.settle(1_750_000_000, false)
+        assert(near(s.flash.light, 0.35))
+        s.flash.settle(2_000_000_000, false)
+        assert(!s.flash.on() && s.flash.light == 0.0)
+        s.hear(.Said(.NothingUnread), mut d)
+        assert(s.flash.on())
+        // Less movement: it is over at once.
+        s.flash.settle(3_000_000_000, true)
+        assert(!s.flash.on())
+    }
+}
+
+test "the counts are asked for again once the list is quiet" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        let _ = d.take()
+        s.hear(.Said(.RowsChanged), mut d)
+        let waits = false
+        for o in d.take() { if o is .After { tag, .. } { if tag == "recount" { waits = true } } }
+        assert(waits)
+        s.hear(.After { tag: "recount" }, mut d)
+        let asked = false
+        for o in d.take() { if o is .Call { method, .. } { if method.name() == "counts.unread" { asked = true } } }
+        assert(asked)
+    }
+}
+
+/// What the Dock's icon was told since; "-" for nothing.
+priv fn told(mut d: frame.Desk) -> str {
+    let out = "-"
+    for o in d.take() { if o is .Badge { text } { out = text.clone() } }
+    out
+}
+
+test "the Dock's icon says what is unread, or how many the list has, or nothing, and only when it changes" {
+    provide { std.sys.Host } {
+        let d = full_desk()?
+        let s = State {}
+        d.settings_read = true
+        s.loaded.recount = ["a", "b"]
+        s.hear(.Answer { tag: "count:a", result: .Ok("{\"counts\":{\"a\":3}}") }, mut d)
+        assert(told(mut d) == "-")
+        s.hear(.Answer { tag: "count:b", result: .Ok("{\"counts\":{\"b\":4}}") }, mut d)
+        assert(told(mut d) == "7")
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert(told(mut d) == "-")
+        d.prefs.insert("mailvault-settings/badgeMode", .Str("total"))
+        d.rows = []
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert(told(mut d) == "")
+        d.prefs.insert("mailvault-settings/badgeMode", .Str("unread"))
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert(told(mut d) == "7")
+        d.prefs.insert("mailvault-settings/badgeEnabled", .Bool(false))
+        s.hear(.Said(.SettingsChanged), mut d)
+        assert(told(mut d) == "")
+    }
+}

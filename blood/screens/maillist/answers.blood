@@ -1,0 +1,531 @@
+/// What the daemon says to the calls of `deeds.blood`, and what follows from it.
+namespace maillist
+
+@derive(std.Json) priv struct Keys { status: str, credentials: Option<std.Map<str, str>> }
+@derive(std.Json) priv struct FlagsDone { success: Option<bool>, error: Option<str>, done: Option<Vec<u64>>, skipped: Option<Vec<u64>> }
+@derive(std.Json) priv struct Elsewhere { uid: u64, from: str, @std.Json(rename: "newUid") to: Option<u64> }
+@derive(std.Json) priv struct Moved { @std.Json(rename: "newUids") there: Option<Vec<u64>>, missing: Option<Vec<u64>>, found: Option<Vec<Elsewhere>> }
+@derive(std.Json) priv struct Gone { kind: str, uid: u64, trash: Option<str>, @std.Json(rename: "trashUid") trash_uid: Option<u64>, @std.Json(rename: "binId") bin: Option<str> }
+@derive(std.Json) priv struct Said { uid: u64, reason: Option<str>, error: Option<str> }
+@derive(std.Json) priv struct Deleting { landed: Option<Vec<Gone>>, queued: Option<Vec<u64>>, refused: Option<Vec<Said>>, dropped: Option<Vec<Said>>, done: Option<Vec<u64>>, failed: Option<Vec<Said>> }
+@derive(std.Json) priv struct Stored { completed: Option<u64>, errors: Option<u64>, gone: Option<Vec<u64>>, queued: Option<Vec<u64>>, @std.Json(rename: "lastError") why: Option<str> }
+@derive(std.Json) priv struct Header { uid: u64 }
+@derive(std.Json) priv struct Headers { emails: Vec<Header> }
+@derive(std.Json) priv struct Hit { mailbox: str, uid: u64 }
+@derive(std.Json) priv struct Hits { found: Vec<Hit>, complete: Option<bool> }
+@derive(std.Json) priv struct Entry { id: u64, op: str, @std.Json(rename: "accountId") account: str, mailbox: str, uids: Vec<u64>, arg: std.json.Value }
+@derive(std.Json) priv struct LandedNow { @std.Json(rename: "accountId") account: str, mailbox: str, landed: Option<Vec<Gone>> }
+@derive(std.Json) priv struct SnoozeRow { id: str, state: Option<str>, @std.Json(rename: "accountId") account: str, @std.Json(rename: "messageId") message: str }
+
+fn holds(list: [u64], n: u64) -> bool { for x in list { if x == n { return true } }; false }
+/// Whether the call may have been done although it failed.
+fn unsure(e: client.CallError) -> bool {
+    match e {
+        .Lost | .TimedOut { .. } | .Unreadable => true
+        // The daemon lost its own connection to the mail server, maybe after the server had done it.
+        .Refused { message, .. } => lost_line(message)
+        .Unavailable { .. } | .Outdated | .NotAllowed => false
+    }
+}
+priv fn lost_line(why: str) -> bool {
+    let low = why.lower()
+    for part in ["connection lost", "connection reset", "connection aborted", "connection closed", "broken pipe", "unexpected end of file", "timed out", "e_conn_lost"] { if low.contains(part) { return true } }
+    false
+}
+
+pub fn Deeds.hear(mut d: Deeds, tag: str, move result: Result<str, client.CallError>) {
+    let parts: Vec<str> = tag.split(":")
+    let kind = parts[0].clone()
+    let n = if parts.len() > 1 { std.num.parse_u64(parts[1]) ?? 0 } else { 0 }
+    match kind {
+        "keys" => d.got_keys(move result)
+        "journal" => d.got_journal(move result)
+        "queue" => d.got_queue(move result)
+        "restore" | "recover" | "wake" | "bin" => d.undone(kind, n, move result)
+        // Lost on the way: said again with the next connection.
+        "clear" => if result is .Ok(_) | .Err(.Refused { .. } | .NotAllowed | .Outdated) { d.clears.retain { c => c.n != n } }
+        _ => if d.find(n) is .Some(i) {
+            match kind {
+                "note" => d.got_note(i, move result)
+                "send" => d.got_send(i, move result)
+                "check" => d.got_check(i, move result)
+                "find" => d.got_find(i, move result)
+                "folder" => d.got_folder(i, move result)
+                "row" => d.got_row(i, move result)
+                "snoozes" => d.got_snoozes(i, move result)
+                _ => ()
+            }
+        }
+    }
+    d.pump()
+}
+
+fn Deeds.got_keys(mut d: Deeds, move result: Result<str, client.CallError>) {
+    d.asked_keys = false
+    let keys: std.Map<str, str> = std.Map.new()
+    if result is .Ok(text) {
+        let k = std.json.decode<Keys>(text) ?? Keys { status: "", credentials: .None }
+        if k.credentials is .Some(all) { keys = all.clone() }
+    }
+    let none = keys.is_empty()
+    d.keys = .Some(move keys)
+    if none {
+        // Nobody can sign in: what waits for it is not done.
+        let why = if result is .Err(e) { e.key() } else { "errors.keychainUnavailable" }
+        for i in 0..d.jobs.len() { if d.jobs[i].step is .Find | .Folder || (d.jobs[i].step is .Ready && d.jobs[i].wants_account()) { d.refused(i, why) } }
+        d.keys = .None
+    }
+    // What nobody knows waited for the accounts too.
+    if none { return }
+    for i in 0..d.jobs.len() { if d.jobs[i].step is .Doubt && !d.jobs[i].graph() && (d.jobs[i].what is .Move { .. } || d.jobs[i].listed || (d.jobs[i].what is .Snooze { .. } && d.jobs[i].there.is_empty())) { d.check(i) } }
+}
+
+// ---- The journal ----
+
+fn Deeds.got_note(mut d: Deeds, i: u64, move result: Result<str, client.CallError>) {
+    if !(d.jobs[i].step is .Noting) { return }
+    match result {
+        .Ok(text) => { d.jobs[i].entry = entry_number(text); d.jobs[i].step = .Ready }
+        // It can't be kept, but the daemon is there: better done without than not at all, as today.
+        .Err(.Refused { .. } | .Outdated) => d.jobs[i].step = .Ready
+        .Err(e) => {
+            // Nothing was sent to the mail server. An entry may lie in the journal: it is taken out with the next connection.
+            d.jobs[i].stray = !(e is .Unavailable { .. } | .NotAllowed)
+            d.not_done(i, d.jobs[i].mails.clone(), e)
+            d.jobs[i].step = if d.jobs[i].stray { .Theirs } else { .Over }
+        }
+    }
+}
+
+/// Everything in the journal, after each new connection.
+fn Deeds.got_journal(mut d: Deeds, move result: Result<str, client.CallError>) {
+    let entries: Vec<Entry> = []
+    if result is .Ok(text) { entries = std.json.decode<Vec<Entry>>(text) ?? [] } else { return }
+    let first = !d.looked
+    d.looked = true
+    for e in mut entries {
+        let ours = false
+        for i in 0..d.jobs.len() {
+            if d.jobs[i].entry == .Some(e.id) { ours = true; break }
+            if !d.jobs[i].stray || !same_entry(d.jobs[i], e) { continue }
+            ours = true
+            // The person was told that it wasn't done, so it must not be done later.
+            d.jobs[i].entry = .Some(e.id)
+            d.forget(i, d.jobs[i].mails.clone())
+            d.jobs[i].stray = false
+            d.jobs[i].step = .Over
+            break
+        }
+        // Done already, its end only didn't get there yet.
+        for c in d.clears { if c.entry == e.id { e.uids.retain { u => !c.uids.contains(u) } } }
+        if first && !ours && !e.uids.is_empty() { d.inherit(e) }
+    }
+    d.wished = []
+    for i in 0..d.jobs.len() { if d.jobs[i].stray { d.jobs[i].stray = false; d.jobs[i].step = .Over } }
+    d.again()
+}
+priv fn has(v: std.json.Value, key: str) -> bool { !((v.get(key) ?? .Null) is .Null) }
+priv fn entry_number(text: str) -> Option<u64> { let n = std.num.parse_u64(text.trim()) catch { _ => return .None }; .Some(n) }
+priv fn same_entry(j: Job, e: Entry) -> bool {
+    if j.op() != e.op || j.account != e.account || j.mailbox != e.mailbox || j.mails.len() != e.uids.len() { return false }
+    for k in 0..e.uids.len() { if j.mails[k].key.uid != e.uids[k] { return false } }
+    let mine = std.json.Value.parse(j.arg()) ?? .Null
+    for key in ["target", "flags", "action"] { if (mine.get(key) ?? .Null).encode() != (e.arg.get(key) ?? .Null).encode() { return false } }
+    true
+}
+/// Work that an earlier start was asked for and never finished. A move is only sent when the server still holds the mail.
+/// shortcut: what was asked over Graph, and bulk deletes, stay in the journal for today's app, until it is gone
+fn Deeds.inherit(mut d: Deeds, e: Entry) {
+    if has(e.arg, "graph") { return }
+    let what: What = .Store
+    match e.op {
+        "flag" => {
+            let flag = ((e.arg.get("flags") ?? .Null).at(0) ?? .Null).as_str() ?? ""
+            if flag.is_empty() { return }
+            what = .Flag { flag, on: (e.arg.get("action") ?? .Null).as_str() == .Some("add") }
+        }
+        "move" => what = .Move { to: (e.arg.get("target") ?? .Null).as_str() ?? "" }
+        "archive" => ()
+        _ => return
+    }
+    let snooze = has(e.arg, "until")
+    let mails: Vec<Target> = [Target { key: frame.Key { account: e.account.clone(), mailbox: e.mailbox.clone(), uid } } for uid in e.uids]
+    d.last += 2
+    let job = Job { n: d.last, group: d.last - 1, what: what.clone(), account: e.account.clone(), mailbox: e.mailbox.clone(), mails: move mails, entry: .Some(e.id), quiet: true, step: .Ready }
+    if what is .Move { .. } { job.step = .Doubt; job.why = if snooze { "drop" } else { "send" } }
+    let old: Vec<Target> = []
+    if what is .Flag { flag, .. } { for t in job.mails { let name = name_of(t.key); if d.wished.any(|w| w.0 == name && w.1 == flag) { old.push(t.clone()) } } }
+    d.jobs.push(move job)
+    let i = d.jobs.len() - 1
+    d.forget(i, old)
+    d.jobs[i].mails.retain { t => !old.any(|x| x.key == t.key) }
+    if d.jobs[i].mails.is_empty() { d.jobs[i].step = .Over }
+    let names: Vec<str> = [name_of(t.key) for t in d.jobs[i].mails]
+    for n in names { d.show(what, n) }
+}
+
+// ---- The call itself ----
+
+/// The reason goes to the person, the mail looks as before.
+fn Deeds.not_done(mut d: Deeds, i: u64, all: [Target], e: client.CallError) {
+    let old = d.outdated(i, all)
+    let mails: Vec<Target> = [t.clone() for t in all if !old.any(|x| x.key == t.key)]
+    if mails.is_empty() { return }
+    d.give_back(i, mails)
+    d.unvault(i, mails)
+    // The program has said already that nothing may be changed.
+    if d.jobs[i].undo { d.offer_again(i, mails) } else if d.jobs[i].what is .Flag { .. } { d.nothing_to_undo(d.jobs[i].group, mails) }
+    if e is .NotAllowed { return }
+    d.news.push(.Failed { key: if d.jobs[i].undo { "undo.failed" } else { failed_key(d.jobs[i].what) }, why: e.key(), count: mails.len() })
+}
+/// The vault's copies get their old flags too.
+fn Deeds.unvault(mut d: Deeds, i: u64, mails: [Target]) {
+    if !d.jobs[i].vault { return }
+    if d.jobs[i].what is .Flag { flag, on } {
+        let text = vault_flags(d.jobs[i].account, d.email(d.jobs[i].account), d.jobs[i].mailbox, mails, flag, !on)
+        d.call("vault:0", client.Method.VAULT_APPLY_FLAGS, move text)
+    }
+}
+priv fn failed_key(w: What) -> str {
+    match w {
+        .Flag { .. } => "svc.messageMutations.couldChangeFlagServer", .Move { .. } => "list.moveFailed", .Delete => "list.deleteFailed"
+        .Store => "errors.daemonUnavailable", .Unstore => "list.unarchiveFailed", .Tag { .. } => "selection.tagFailed", .Snooze { .. } => "snooze.failed"
+    }
+}
+/// It was not done, for sure, and there was no answer of the server to read.
+fn Deeds.refused(mut d: Deeds, i: u64, why: str) {
+    let mails = d.jobs[i].mails.clone()
+    d.forget(i, mails)
+    d.not_done(i, mails, .Refused { code: 0, message: why.clone() })
+    d.jobs[i].step = .Over
+}
+
+fn Deeds.got_send(mut d: Deeds, i: u64, move result: Result<str, client.CallError>) {
+    if !(d.jobs[i].step is .Out) { return }
+    match move result {
+        .Ok(text) => match d.jobs[i].what {
+            .Flag { .. } => d.flagged(i, text)
+            .Move { .. } | .Snooze { .. } => d.moved(i, text)
+            .Delete => d.deleted(i, text)
+            .Store => d.stored(i, text)
+            .Unstore => { d.vault_again(i); d.jobs[i].step = .Over }
+            .Tag { .. } => { d.news.push(.Tags); d.jobs[i].step = .Over }
+        }
+        .Err(e) => d.failed(i, e)
+    }
+}
+fn Deeds.vault_again(mut d: Deeds, i: u64) { d.news.push(.Vault { account: d.jobs[i].account.clone(), mailbox: d.jobs[i].mailbox.clone() }) }
+
+fn Deeds.failed(mut d: Deeds, i: u64, e: client.CallError) {
+    let mails = d.jobs[i].mails.clone()
+    match d.jobs[i].what {
+        // Sending a flag or a copy for the vault twice changes nothing, so it stays owed as long as the journal has it.
+        .Flag { .. } | .Store => {
+            if d.jobs[i].entry is .None || e is .NotAllowed { d.forget(i, mails); d.not_done(i, mails, e); d.jobs[i].step = .Over; return }
+            d.owe(i, e.key())
+        }
+        .Move { .. } | .Delete | .Snooze { .. } => {
+            if unsure(e) {
+                d.jobs[i].step = .Doubt
+                d.jobs[i].why = e.key()
+                for t in mails { d.change(name_of(t.key)) { mut m => m.hidden = false; m.busy = true; m.doubt = true } }
+                d.news.push(.Doubt { count: mails.len() })
+                d.news.push(.Changed)
+                // The daemon itself is there and has answered: the server can be asked at once.
+                if e is .Refused { .. } && !d.jobs[i].graph() && !(d.jobs[i].what is .Delete) { d.check(i) }
+                return
+            }
+            d.forget(i, mails)
+            d.not_done(i, mails, e)
+            d.jobs[i].step = .Over
+        }
+        // Local, and read again: that shows what is true.
+        .Unstore | .Tag { .. } => {
+            d.not_done(i, mails, e)
+            if d.jobs[i].what is .Unstore { d.vault_again(i) } else { d.news.push(.Tags) }
+            d.jobs[i].step = .Over
+        }
+    }
+}
+/// Not done yet; said once for each job.
+fn Deeds.owe(mut d: Deeds, i: u64, why: str) {
+    let old = d.outdated(i, d.jobs[i].mails)
+    if !old.is_empty() {
+        d.forget(i, old)
+        d.jobs[i].mails.retain { t => !old.any(|x| x.key == t.key) }
+        if d.jobs[i].mails.is_empty() { d.jobs[i].step = .Over; return }
+    }
+    let told = !d.jobs[i].why.is_empty()
+    d.jobs[i].step = .Owed
+    d.jobs[i].why = why.clone()
+    if !told && !d.jobs[i].quiet { d.news.push(.Later { key: if d.jobs[i].what is .Store { "list.archiveQueued" } else { "svc.messageMutations.flagNotYet" }, why: why.clone(), count: d.jobs[i].mails.len() }) }
+}
+
+fn Deeds.flagged(mut d: Deeds, i: u64, text: str) {
+    let said = std.json.decode<FlagsDone>(text) catch { _ => { d.owe(i, "errors.flagNotConfirmed"); return } }
+    if said.success == .Some(false) { d.owe(i, said.error ?? "errors.flagNotConfirmed"); return }
+    let done: Vec<Target> = []
+    let owed: Vec<Target> = []
+    for t in d.jobs[i].mails {
+        let yes = if said.done is .Some(list) { list.contains(t.key.uid) || (said.skipped ?? []).contains(t.key.uid) } else { true }
+        if yes { done.push(t.clone()) } else { owed.push(t.clone()) }
+    }
+    d.forget(i, done)
+    d.jobs[i].mails = move owed
+    if d.jobs[i].mails.is_empty() { d.jobs[i].step = .Over } else { d.owe(i, "errors.flagNotConfirmed") }
+}
+
+fn Deeds.stored(mut d: Deeds, i: u64, text: str) {
+    let said = std.json.decode<Stored>(text) catch { _ => { d.owe(i, "errors.flagNotConfirmed"); return } }
+    let gone = (said.gone ?? []).len()
+    let all = d.jobs[i].mails.len()
+    let good = std.num.min(said.completed ?? all, all)
+    d.vault_again(i)
+    if good + gone < all { d.owe(i, said.why ?? "errors.flagNotConfirmed"); return }
+    d.forget(i, d.jobs[i].mails.clone())
+    if good > 0 && !d.jobs[i].quiet { d.news.push(.Stored { count: good }) }
+    d.jobs[i].step = .Over
+}
+
+// ---- Moving ----
+
+fn Deeds.moved(mut d: Deeds, i: u64, text: str) {
+    if d.jobs[i].graph() { d.moved_outlook(i, text); return }
+    // Unreadable is as good as no answer.
+    let said = std.json.decode<Moved>(text) catch { _ => { d.failed(i, .Unreadable); return } }
+    let missing = said.missing ?? []
+    let found = said.found ?? []
+    let all = d.jobs[i].mails.clone()
+    let (stay, direct): (Vec<Target>, Vec<Target>) = ([], [])
+    for t in all {
+        if missing.contains(t.key.uid) { stay.push(t.clone()) }
+        else if !(holds([f.uid for f in found], t.key.uid)) { direct.push(t.clone()) }
+    }
+    d.forget(i, all)
+    d.give_back(i, stay)
+    let to = if d.jobs[i].what is .Move { to, .. } { to.clone() } else { d.jobs[i].folder.clone() }
+    // Numbers only when the server named one for each; never a guess.
+    let there = said.there ?? []
+    let known = there.len() == direct.len()
+    let now: Vec<Target> = []
+    for k in 0..direct.len() { now.push(Target { key: frame.Key { account: direct[k].key.account.clone(), mailbox: to.clone(), uid: if known { there[k] } else { 0 } }, ..direct[k].clone() }) }
+    let backs: Vec<Back> = []
+    if !now.is_empty() { backs.push(.Move { mails: now.clone(), to: d.jobs[i].mailbox.clone() }) }
+    for f in found {
+        if f.from == to { continue }
+        for t in all { if t.key.uid == f.uid { backs.push(.Move { mails: [Target { key: frame.Key { account: t.key.account.clone(), mailbox: to.clone(), uid: f.to ?? 0 }, ..t.clone() }], to: f.from.clone() }) } }
+    }
+    for t in all { if !missing.contains(t.key.uid) { d.change(name_of(t.key)) { mut m => m.hidden = true; m.busy = false; m.doubt = false } } }
+    d.news.push(.Changed)
+    if !stay.is_empty() { d.news.push(.Failed { key: "list.moveNotInFolder", why: "", count: stay.len() }); d.news.push(.Folder { account: d.jobs[i].account.clone(), mailbox: d.jobs[i].mailbox.clone() }) }
+    if d.jobs[i].what is .Snooze { .. } { d.write_rows(i, move now); return }
+    if d.jobs[i].quiet { d.news.push(.Folder { account: d.jobs[i].account.clone(), mailbox: to.clone() }) }
+    else { d.offer(d.jobs[i].group, "undo.moved", all.len() - stay.len(), to, move backs) }
+    d.jobs[i].step = .Over
+}
+
+@derive(std.Json) priv struct NotMoved { @std.Json(rename: "messageId") id: str, error: Option<str> }
+@derive(std.Json) priv struct Carried { done: Option<Vec<str>>, gone: Option<Vec<str>>, failed: Option<Vec<NotMoved>> }
+/// Outlook answers for each mail by its own id. One that is `gone` had left the folder before. A moved mail has a new id
+/// that the answer doesn't tell, so there is no undo, as today.
+fn Deeds.moved_outlook(mut d: Deeds, i: u64, text: str) {
+    let said = std.json.decode<Carried>(text) catch { _ => { d.failed(i, .Unreadable); return } }
+    let listed = said.done is .Some(_) || said.gone is .Some(_)
+    let away = said.done.clone() ?? []
+    away.append_cloned(said.gone ?? [])
+    let (left, stay, open): (Vec<Target>, Vec<Target>, Vec<Target>) = ([], [], [])
+    let (why, lost) = ("errors.flagNotConfirmed", "")
+    for t in d.jobs[i].mails {
+        let error = ""
+        for f in said.failed ?? [] { if f.id == t.graph { error = f.error ?? "errors.flagNotConfirmed" } }
+        if away.contains(t.graph) || !listed && error.is_empty() { left.push(t.clone()) }
+        else if lost_line(error) { lost = error.clone(); open.push(t.clone()) }
+        else { if !error.is_empty() { why = error.clone() }; stay.push(t.clone()) }
+    }
+    d.forget(i, left)
+    d.leave(left)
+    if !stay.is_empty() { d.forget(i, stay); d.not_done(i, stay, .Refused { code: 0, message: why.clone() }) }
+    d.news.push(.Changed)
+    d.jobs[i].mails = move open
+    if d.jobs[i].mails.is_empty() { d.jobs[i].step = .Over } else { d.failed(i, .Refused { code: 0, message: lost.clone() }) }
+}
+
+fn Deeds.got_check(mut d: Deeds, i: u64, move result: Result<str, client.CallError>) {
+    if !(d.jobs[i].step is .Checking) { return }
+    d.jobs[i].step = .Doubt
+    let .Ok(text) = result else { return }
+    let here = std.json.decode<Headers>(text) catch { _ => return }
+    let (held, left): (Vec<Target>, Vec<Target>) = ([], [])
+    for t in d.jobs[i].mails { if holds([h.uid for h in here.emails], t.key.uid) { held.push(t.clone()) } else { left.push(t.clone()) } }
+    let inherited = d.jobs[i].quiet && d.jobs[i].why == "send"
+    if d.jobs[i].what is .Delete { d.delete_known(i, move held, move left); return }
+    if inherited && !held.is_empty() {
+        d.forget(i, left)
+        d.jobs[i].mails = move held
+        d.jobs[i].why = ""
+        d.jobs[i].step = .Ready
+        return
+    }
+    // The folder still has them: it wasn't done, and is not sent again by itself.
+    if !held.is_empty() {
+        d.forget(i, held)
+        if d.jobs[i].quiet && !d.jobs[i].undo { d.give_back(i, held) } else { d.not_done(i, held, .Refused { code: 0, message: d.jobs[i].why.clone() }) }
+    }
+    if left.is_empty() { d.jobs[i].step = .Over; return }
+    // Gone from there: the move was done. Where it lies now is found by Message-ID when it is wanted back.
+    d.jobs[i].mails = move left
+    d.moved(i, "{}")
+}
+
+fn Deeds.got_find(mut d: Deeds, i: u64, move result: Result<str, client.CallError>) {
+    if !(d.jobs[i].step is .Out) { return }
+    let hits: Option<Hits> = .None
+    if result is .Ok(text) { hits = .Some(std.json.decode<Hits>(text) catch { _ => Hits { found: [], complete: .Some(false) } }) }
+    let at: u64 = 0
+    for k in 0..d.jobs[i].mails.len() { if d.jobs[i].mails[k].key.uid == 0 { at = k; break } }
+    if hits is .Some(h) { for f in h.found { if f.mailbox == d.jobs[i].mailbox { d.jobs[i].mails[at].key.uid = f.uid } } }
+    if d.jobs[i].mails[at].key.uid == 0 {
+        // Only an undo looks for mail: it can be pressed again.
+        d.not_done(i, d.jobs[i].mails.clone(), .Refused { code: 0, message: if result is .Err(e) { e.key() } else { d.jobs[i].mailbox.clone() } })
+        d.jobs[i].step = .Over
+        return
+    }
+    d.jobs[i].step = .Find
+}
+
+// ---- Deleting ----
+
+fn Deeds.deleted(mut d: Deeds, i: u64, text: str) {
+    let said = std.json.decode<Deleting>(text) catch { _ => { d.failed(i, .Unreadable); return } }
+    let all = d.jobs[i].mails.clone()
+    if d.jobs[i].graph() {
+        // Graph: into Deleted Items, and no way to name it there. What isn't named as done isn't done.
+        let (done, not): (Vec<Target>, Vec<Target>) = ([], [])
+        for t in all { if (said.done ?? []).contains(t.key.uid) { done.push(t.clone()) } else { not.push(t.clone()) } }
+        d.leave(done)
+        let why = "errors.flagNotConfirmed"
+        for f in said.failed ?? [] { why = f.error ?? f.reason ?? why }
+        if !not.is_empty() { d.not_done(i, not, .Refused { code: 0, message: why.clone() }) }
+        d.jobs[i].step = .Over
+        return
+    }
+    let owed: Vec<Target> = []
+    let backs: Vec<Back> = []
+    let lost: Vec<Target> = []
+    let why = ""
+    let dropped: Vec<Said> = said.dropped.clone() ?? []
+    for t in all {
+        let uid = t.key.uid
+        let settled = false
+        for g in said.landed ?? [] { if g.uid == uid { settled = true; d.leave([t.clone()]); if g.kind == "deleted" { backs.push(gone_back(t, g)) } } }
+        for r in dropped {
+            if r.uid != uid || settled { continue }
+            settled = true
+            if r.reason is .Some(text) { if text != "cancelled" { why = text.clone() } }
+            lost.push(t.clone())
+        }
+        // What the answer doesn't name is owed, as far as anyone can tell.
+        if !settled { owed.push(t.clone()) }
+    }
+    if !lost.is_empty() { if why.is_empty() { d.give_back(i, lost) } else { d.not_done(i, lost, .Refused { code: 0, message: why.clone() }) } }
+    if said.refused is .Some(list) { for r in list { let reason = r.reason ?? ""; if !passing(reason) { d.news.push(not_yet(reason, list.len())); break } } }
+    d.offer_deleted(d.jobs[i].group, move backs)
+    d.jobs[i].mails = move owed
+    d.jobs[i].step = if d.jobs[i].mails.is_empty() { .Over } else { .Theirs }
+    d.news.push(.Changed)
+}
+priv fn gone_back(t: Target, g: Gone) -> Back { .Deleted { mail: t.clone(), landed: Landed { uid: g.uid, kind: g.kind.clone(), trash: g.trash.clone(), trash_uid: g.trash_uid, bin: g.bin.clone() } } }
+/// The next round mostly does it: nothing to tell.
+priv fn passing(why: str) -> bool { why.is_empty() || why.starts_with("E_BIN_CAPTURE:busy") || lost_line(why) }
+priv fn not_yet(why: str, count: u64) -> News {
+    for kind in ["fetch", "timeout", "write"] { if why.starts_with("E_BIN_CAPTURE:$kind") { return .Later { key: "list.deleteNotYet_$kind", why: "", count } } }
+    .Later { key: "list.deleteNotYet", why: why.clone(), count }
+}
+/// Gone for good from where they were.
+fn Deeds.leave(mut d: Deeds, mails: [Target]) { for t in mails { d.change(name_of(t.key)) { mut m => m.hidden = true; m.busy = false; m.doubt = false } } }
+
+/// The daemon's list of deletes it still owes: with every connection, and when it changed.
+fn Deeds.got_queue(mut d: Deeds, move result: Result<str, client.CallError>) {
+    let .Ok(text) = result else { return }
+    let owed = std.json.decode<Vec<Entry>>(text) catch { _ => return }
+    let names: Vec<str> = []
+    for e in owed { if e.op == "delete" || e.op.is_empty() { for uid in e.uids { names.push("${e.account}:${e.mailbox}:$uid") } } }
+    for i in 0..d.jobs.len() {
+        if !(d.jobs[i].what is .Delete) || d.jobs[i].graph() || !(d.jobs[i].step is .Doubt | .Theirs) { continue }
+        let (kept, open): (Vec<Target>, Vec<Target>) = ([], [])
+        for t in d.jobs[i].mails { if names.contains(name_of(t.key)) { kept.push(t.clone()) } else { open.push(t.clone()) } }
+        for t in kept { d.change(name_of(t.key)) { mut m => m.hidden = true; m.busy = true; m.doubt = false } }
+        if open.is_empty() { d.jobs[i].step = .Theirs; continue }
+        // Not owed any more, or never arrived: only the server knows. Mails still owed go on as their own job.
+        if !kept.is_empty() {
+            d.last += 1
+            let rest = Job { n: d.last, group: d.jobs[i].group, what: .Delete, account: d.jobs[i].account.clone(), mailbox: d.jobs[i].mailbox.clone(), mails: move kept, step: .Theirs }
+            d.jobs.push(move rest)
+        }
+        d.jobs[i].mails = move open
+        d.jobs[i].listed = true
+        d.jobs[i].step = .Doubt
+        d.check(i)
+    }
+    // Deletes another window or an earlier start asked for.
+    for name in names { if d.mark(name) is .None { d.change(name) { mut m => m.hidden = true; m.busy = true }; d.elsewhere.push(name.clone()) } }
+    let back: Vec<str> = [n.clone() for n in d.elsewhere if !names.contains(n)]
+    for name in back { d.change(name) { mut m => m.hidden = false; m.busy = false }; d.elsewhere.retain { n => n != name } }
+    d.news.push(.Changed)
+}
+fn Deeds.delete_known(mut d: Deeds, i: u64, move held: Vec<Target>, move left: Vec<Target>) {
+    if !held.is_empty() {
+        d.give_back(i, held)
+        d.news.push(.Failed { key: "list.deleteFailed", why: if d.jobs[i].why.is_empty() { "errors.flagNotConfirmed" } else { d.jobs[i].why.clone() }, count: held.len() })
+    }
+    d.leave(left)
+    // Trash or the daemon's bin has it, but which copy is not known: found by Message-ID.
+    let backs: Vec<Back> = []
+    for t in left { if !t.id.is_empty() { backs.push(.Deleted { mail: t.clone(), landed: Landed { uid: t.key.uid, kind: "unseen", trash: .None, trash_uid: .None, bin: .None } }) } }
+    d.offer_deleted(d.jobs[i].group, move backs)
+    d.jobs[i].step = .Over
+    d.news.push(.Changed)
+}
+/// `delete-queue-landed`: the daemon has deleted these, some time after it was asked.
+pub fn Deeds.landed(mut d: Deeds, payload: str) {
+    let now = std.json.decode<LandedNow>(payload) catch { _ => return }
+    for g in now.landed ?? [] {
+        let key = frame.Key { account: now.account.clone(), mailbox: now.mailbox.clone(), uid: g.uid }
+        let name = name_of(key)
+        d.elsewhere.retain { n => n != name }
+        let group: Option<u64> = .None
+        for i in 0..d.jobs.len() {
+            // One that waits for its own answer hears it there.
+            if !(d.jobs[i].what is .Delete) || d.jobs[i].step is .Out | .Ready { continue }
+            let mail: Option<Target> = .None
+            for t in d.jobs[i].mails { if t.key == key { mail = .Some(t.clone()) } }
+            let .Some(t) = mail else { continue }
+            group = .Some(d.jobs[i].group)
+            d.jobs[i].mails.retain { t => t.key != key }
+            if d.jobs[i].mails.is_empty() { d.jobs[i].step = .Over }
+            if g.kind == "deleted" { d.offer_deleted(d.jobs[i].group, [gone_back(t, g)]) }
+            break
+        }
+        d.change(name) { mut m => m.hidden = true; m.busy = false; m.doubt = false }
+    }
+    d.news.push(.Changed)
+    d.pump()
+}
+/// `delete-queue-changed`.
+pub fn Deeds.queue_changed(mut d: Deeds) { d.call("queue", client.Method.DELETE_QUEUE_LIST, "{}") }
+
+/// The rows of snoozes, after a connection was lost while one was written.
+fn Deeds.got_snoozes(mut d: Deeds, i: u64, move result: Result<str, client.CallError>) {
+    if !(d.jobs[i].step is .Doubt) { return }
+    let .Ok(text) = result else { return }
+    let rows = std.json.decode<Vec<SnoozeRow>>(text) catch { _ => return }
+    let (at, account) = (d.jobs[i].at, d.jobs[i].account.clone())
+    for r in rows {
+        if r.account == account && r.message == d.jobs[i].mails[at].id && r.state != .Some("woken") {
+            d.jobs[i].rows.push(r.id.clone())
+            d.jobs[i].at += 1
+            break
+        }
+    }
+    d.next_row(i)
+}

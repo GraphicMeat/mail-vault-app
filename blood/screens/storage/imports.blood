@@ -1,0 +1,384 @@
+/// Settings > Backup > Import & Export: the vault as one .zip or one MBOX file, and mail brought in from an MBOX file, from
+/// Outlook or from Thunderbird. Each is done once. What the daemon wasn't heard to finish is said to be unknown: mail may
+/// have come in all the same.
+namespace storage
+
+@derive(Eq, Show)
+pub enum CarryMsg {
+    ZipOut, ZipIn, MboxOut, MboxIn, Other, Upgrade
+    Where, CloseBar
+    // The MBOX file's dialog.
+    Account(ui.Id), Mode { to: str }, Labels, Folder(ui.Id), Go, Resume, Over, Close
+    // Outlook and Thunderbird.
+    Outlook, Thunderbird, Found { at: u64 }, Again, Tick { id: str }, Into(ui.Id), Way { to: str }, Rest(ui.Id), Start, Leave
+}
+struct Carry {
+    /// The file that is being written or read now: "zip-out", "zip-in", "mbox-out", "mbox-in"; "" when none is.
+    kind: str = ""
+    path: str = ""
+    /// The card in the corner: what is known of it, and whether it is over.
+    told: std.json.Value = .Null
+    over: bool = false
+    bar: bool = false
+    /// Nobody here waits for its end: another window began it, or the answer got lost. Only its events tell of it.
+    loose: bool = false
+    /// What is said once the card is gone.
+    note: str = ""
+    /// After the note everything is read again.
+    reload: bool = false
+    serial: u64 = 0
+    /// Of a .zip that was read: accounts that are still to be entered, and its settings.
+    got: std.json.Value = .Null
+    settings: std.json.Value = .Null
+    box: Box = Box {}
+    src: Src = Src {}
+}
+struct Box {
+    open: bool = false
+    path: str = "", account: str = "", mode: str = "local", folder: str = "INBOX"
+    labels: bool = true
+    probe: std.json.Value = .Null
+    probed: bool = false, listed: bool = false
+    folders: Vec<std.json.Value> = []
+    busy: bool = false
+    job: str = ""
+    serial: u64 = 0
+}
+struct Src {
+    open: bool = false
+    step: str = "source"
+    found: std.json.Value = .Null
+    path: str = "", account: str = "", mode: str = "local", rest: str = "INBOX"
+    scan: std.json.Value = .Null
+    ticked: Vec<str> = []
+    folders: Vec<std.json.Value> = []
+    listed: bool = false
+    busy: bool = false
+    error: str = ""
+    /// Which dialog of the system opens when the daemon may not read a source it found itself.
+    repick: str = ""
+    serial: u64 = 0
+}
+const BOX: str = "storage:mbox"
+const SRC: str = "storage:mail-import"
+const ZIP: str = "storage:zip"
+const BAR: str = "storage:carry-bar"
+const NOTE: str = "storage:carry-note"
+const R: str = "settings.backup.restore"
+const LONG_UPLOAD: f64 = 1073741824.0
+const OUTLOOK: [str; 3] = ["pst", "ost", "olm"]
+
+fn flat_folders(t: str) -> Vec<std.json.Value> {
+    let v = parse(t)
+    if v.as_str() is .Some(inner) { v = parse(inner) }
+    // A refresh that failed leaves the list empty; the daemon then goes by the last good one.
+    let all = if v.is_array() { items(v) } else { let now = items(at(v, "mailboxes")); if now.is_empty() { items(at(v, "lastKnownGoodMailboxes")) } else { now } }
+    let out: Vec<std.json.Value> = []
+    for m in all { if text_of(m, "path") != "" && !is(m, "noselect") { out.push(m.clone()) } }
+    out
+}
+fn inbox_of(of: [std.json.Value]) -> str { for m in of { let p = text_of(m, "path"); if text_of(m, "specialUse") == "\\Inbox" || p.upper() == "INBOX" { return p } }; "INBOX" }
+/// Where Gmail keeps all of it, else the archive, else the inbox.
+fn rest_of(of: [std.json.Value]) -> str {
+    for m in of { for f in items(at(m, "flags")) { let x = f.as_str() ?? ""; if x == "All" || x.lower() == "extension(\"\\\\all\")" { return text_of(m, "path") } } }
+    for m in of { if text_of(m, "specialUse") == "\\Archive" { return text_of(m, "path") } }
+    inbox_of(of)
+}
+fn folder_choices(of: [std.json.Value], chosen: str) -> Vec<layers.Choice> {
+    let out: Vec<layers.Choice> = []
+    let there = false
+    for m in of { if text_of(m, "path") == chosen { there = true } }
+    if !there { out.push(layers.Choice { id: chosen.clone(), label: decode_utf7(chosen) }) }
+    for m in of { let p = text_of(m, "path"); out.push(layers.Choice { id: p.clone(), label: decode_utf7(p) }) }
+    out
+}
+fn Box.with_labels(b: Box) -> bool { is(b.probe, "hasLabels") && is(b.probe, "foldersKnown") }
+fn Box.ready(b: Box) -> bool { b.probed && b.listed }
+/// The account on screen: that is where a person looks for what they brought in.
+fn here_or_first(d: frame.Desk) -> str {
+    let of = shown_accounts(d)
+    let now = match d.place { .Folder { account, .. } => account.clone(), .View { account, .. } => account.clone(), _ => "" }
+    for a in of { if a.id == now { return now } }
+    if of.is_empty() { "" } else { of[0].id.clone() }
+}
+/// A server's mail can't be put back through Microsoft Graph.
+fn on_graph(s: State, account: str) -> bool { text_of(known(s, account), "oauth2Transport") == "graph" }
+
+fn kept_text(v: std.json.Value) -> str { if v.is_null() { "null" } else { js(v.encode()) } }
+fn State.say_note(mut s: State, title: str, text: str, mut d: frame.Desk) {
+    d.dialog(layers.Dialog { key: NOTE, title: title.clone(), text: text.clone(), size: .Md, buttons: [layers.Button { id: "close", label: d.words.t("common.close"), kind: .Primary, first: true }] })
+    let _ = s
+}
+fn title_of(d: frame.Desk, kind: str) -> str { d.words.t(match kind { "zip-out" => "$R.exportBackup", "zip-in" => "$R.importBackup", "mbox-out" => "$R.exportMbox", _ => "$R.importMbox" }) }
+
+// ---- The card in the corner ----
+
+fn State.bar_show(mut s: State, mut d: frame.Desk, on: bool) {
+    if on == s.carry.bar { return }
+    s.carry.bar = on
+    if on { d.toast(layers.Toast { key: BAR, kind: .Own, text: title_of(d, s.carry.kind), side: .Right }) } else { d.shut(BAR) }
+}
+fn State.carry_begins(mut s: State, kind: str, path: str, mut d: frame.Desk) {
+    s.carry.kind = kind.clone(); s.carry.path = path.clone(); s.carry.told = .Null; s.carry.over = false; s.carry.loose = false; s.carry.note = ""; s.carry.reload = false; s.carry.serial += 1
+    s.carry.bar = false
+    s.bar_show(mut d, true)
+}
+/// It came to nothing, or nobody knows what it came to.
+fn State.carry_fails(mut s: State, e: client.CallError, key: str, mut d: frame.Desk) {
+    let kind = std.mem.replace(mut s.carry.kind, "")
+    s.bar_show(mut d, false)
+    // Today's words say that nothing was changed, or what to do then: they fit a refusal alone.
+    s.carry.reload = unsure(e) && kind.ends_with("-in")
+    s.say_note(title_of(d, kind), if unsure(e) { failed(d, e) } else { "${d.words.t(key)}${told(d, e.key())}" }, mut d)
+}
+fn State.carry_ends(mut s: State, note: str, reload: bool, mut d: frame.Desk) {
+    s.carry.over = true; s.carry.note = note.clone(); s.carry.reload = reload
+    d.after(.Storage, "carry.over.${s.carry.serial}", if note == "" { 3000 } else { 1500 })
+}
+fn State.carry_due(mut s: State, tag: str, mut d: frame.Desk) {
+    // It fell silent: nobody knows how it ended, and nothing is claimed.
+    if tag == "carry.quiet" && s.carry.loose && !s.carry.over { s.bar_show(mut d, false); s.carry.kind = ""; s.carry.loose = false; return }
+    if tag != "carry.over.${s.carry.serial}" || !s.carry.over { return }
+    let kind = s.carry.kind.clone()
+    s.bar_show(mut d, false)
+    s.carry.kind = ""; s.carry.over = false
+    let note = std.mem.replace(mut s.carry.note, "")
+    if note != "" { s.say_note(title_of(d, kind), note, mut d) }
+}
+/// A run that this window didn't begin, or lost sight of, is shown by its own word, and no second one starts beside it:
+/// the daemon would let it.
+fn State.carry_told(mut s: State, kind: str, p: std.json.Value, mut d: frame.Desk) {
+    if s.carry.kind == "" && is(p, "active") { s.carry_begins(kind, "", mut d); s.carry.loose = true }
+    if s.carry.kind != kind || s.carry.over { return }
+    s.carry.told = p.clone()
+    if !s.carry.loose { return }
+    if is(p, "active") { d.after(.Storage, "carry.quiet", QUIET_MS); return }
+    s.carry_ends("", false, mut d)
+    if kind.ends_with("-in") { d.say(.AccountsChanged); d.say(.FoldersChanged); d.say(.Refresh { account: "" }) }
+}
+/// Today the window loads itself again here: the accounts, the folders and the list are read anew.
+fn State.note_closed(mut s: State, mut d: frame.Desk) {
+    if !std.mem.replace(mut s.carry.reload, false) { return }
+    d.say(.AccountsChanged); d.say(.FoldersChanged); d.say(.Refresh { account: "" })
+}
+
+// ---- What is pressed ----
+
+fn State.on_carry(mut s: State, move m: CarryMsg, mut d: frame.Desk) {
+    match move m {
+        .ZipOut => if s.carry.kind == "" { d.dialog(layers.Dialog { key: ZIP, title: d.words.t("$R.exportBackup"), text: d.words.t("$R.zipHolds"), size: .Sm, body: true }) }
+        .Where => { d.shut(ZIP); d.orders.push(.PickSave { who: .Storage, tag: "carry.zip-out", name: "mailvault-backup-${iso_day(d.now.at)}.zip" }) }
+        .ZipIn => if s.carry.kind == "" { d.orders.push(.PickFiles { who: .Storage, tag: "carry.zip-in", folders: false, many: false, kinds: ["zip"] }) }
+        .MboxOut => if s.carry.kind == "" { d.orders.push(.PickSave { who: .Storage, tag: "carry.mbox-out", name: "mailvault-export-${iso_day(d.now.at)}.mbox" }) }
+        .MboxIn => if s.carry.kind == "" {
+            if shown_accounts(d).is_empty() { s.say_note(d.words.t("$R.importMbox"), d.words.t("$R.addEmailAccountFirstImported"), mut d); return }
+            d.orders.push(.PickFiles { who: .Storage, tag: "carry.mbox-in", folders: false, many: false, kinds: ["mbox"] })
+        }
+        .Other => s.open_src(mut d)
+        .Upgrade => d.say(.Premium { feature: "mail-import" })
+        .CloseBar => { s.bar_show(mut d, false); if s.carry.over && s.carry.note == "" { s.carry.kind = ""; s.carry.over = false } }
+        .Account(at) => d.open("storage:mbox-account", d.words.t("$R.mboxAccount"), .Node(at), .Combo { of: account_list(d), chosen: s.carry.box.account.clone(), none: d.words.t("common.noMatches"), foot: .None })
+        .Mode { to } => if !s.carry.box.busy && !(to == "server" && on_graph(s, s.carry.box.account)) { s.carry.box.mode = to; s.carry.box.job = ""; s.box_show(mut d) }
+        .Labels => { s.carry.box.labels = !s.carry.box.labels; s.carry.box.job = "" }
+        .Folder(at) => d.open("storage:mbox-folder", d.words.t("$R.mboxTargetFolder"), .Node(at), .Select { of: folder_choices(s.carry.box.folders, s.carry.box.folder), chosen: s.carry.box.folder.clone() })
+        .Go => s.box_go(mut d)
+        .Resume => if s.carry.box.job != "" && !s.carry.box.busy {
+            s.carry.box.busy = true
+            d.call(.Storage, "carry.resume", client.Method.MBOX_UPLOAD_RESUME, obj([("jobId", js(s.carry.box.job)), ("sourcePath", js(s.carry.box.path))]))
+        }
+        .Over => if s.carry.box.job != "" && !s.carry.box.busy { s.carry.box.busy = true; d.call(.Storage, "carry.discard", client.Method.MBOX_UPLOAD_DISCARD, obj([("jobId", js(s.carry.box.job))])) }
+        .Close => if !s.carry.box.busy { s.box_shut(mut d) }
+        other => s.on_src(move other, mut d)
+    }
+}
+fn State.carry_picked(mut s: State, tag: str, paths: [str], mut d: frame.Desk) {
+    if paths.is_empty() || paths[0] == "" { return }
+    let path = paths[0].clone()
+    let kind = tail(tag, 6)
+    if kind.starts_with("src.") { s.scan(path, "", mut d); return }
+    if s.carry.kind != "" { return }
+    match kind {
+        "zip-out" => { s.carry_begins(kind, path, mut d); d.call(.Storage, "carry.settings", client.Method.SETTINGS_GET, "{}") }
+        "zip-in" => { s.carry_begins(kind, path, mut d); d.call(.Storage, "carry.zip-in", client.Method.IMPORT_BACKUP, obj([("sourcePath", js(path))])) }
+        "mbox-out" => { s.carry_begins(kind, path, mut d); d.call(.Storage, "carry.mbox-out", client.Method.EXPORT_MBOX_ALL, obj([("destPath", js(path)), ("archivedOnly", "false")])) }
+        "mbox-in" => {
+            let n = s.carry.box.serial
+            s.carry.box = Box { open: true, path, account: here_or_first(d), serial: n }
+            s.box_probe(mut d)
+            s.box_show(mut d)
+        }
+        _ => {}
+    }
+}
+fn account_list(d: frame.Desk) -> Vec<layers.Choice> { let of: Vec<layers.Choice> = []; for a in shown_accounts(d) { of.push(account_choice(d, a)) }; of }
+
+// ---- The MBOX file's dialog ----
+
+fn State.box_show(mut s: State, mut d: frame.Desk) { d.dialog(layers.Dialog { key: BOX, title: d.words.t("$R.importMbox"), size: .Md, body: true, fixed: s.carry.box.busy }) }
+fn State.box_shut(mut s: State, mut d: frame.Desk) { s.carry.box.open = false; s.carry.box.busy = false; s.carry.box.serial += 1; d.shut(BOX) }
+fn State.box_probe(mut s: State, mut d: frame.Desk) {
+    let b = Box { path: s.carry.box.path.clone(), account: s.carry.box.account.clone() }
+    s.carry.box.serial += 1; s.carry.box.probed = false; s.carry.box.listed = false; s.carry.box.probe = .Null; s.carry.box.job = ""
+    d.call(.Storage, "carry.probe.${s.carry.box.serial}", client.Method.MBOX_PROBE, obj([("sourcePath", js(b.path)), ("accountId", js(b.account))]))
+    d.call(.Storage, "carry.folders.${s.carry.box.serial}", client.Method.LOAD_MAILBOX_CACHE, obj([("accountId", js(b.account))]))
+    d.call(.Storage, "sched.accounts", client.Method.ACCOUNTS_LIST, "{}")
+}
+fn State.box_params(s: State) -> Vec<(str, str)> {
+    let b = s.carry.box
+    let out: Vec<(str, str)> = [("sourcePath", js(b.path)), ("accountId", js(b.account)), ("mode", js(b.mode))]
+    if b.mode == "folder" { return out }
+    let labels = b.with_labels() && b.labels
+    out.push(("mailbox", js(b.folder))); out.push(("useLabels", "$labels"))
+    if labels { out.push(("fallbackMailbox", js(b.folder))) }
+    out
+}
+fn State.box_go(mut s: State, mut d: frame.Desk) {
+    let b = s.carry.box
+    if !b.open || b.busy || !b.ready() || b.job != "" { return }
+    let params = obj(s.box_params())
+    if b.mode == "server" { s.carry.box.busy = true; s.box_show(mut d); d.call(.Storage, "carry.upload", client.Method.IMPORT_MBOX, params); return }
+    if s.carry.kind != "" { return }
+    let path = b.path.clone()
+    s.box_shut(mut d)
+    s.carry_begins("mbox-in", path, mut d)
+    d.call(.Storage, "carry.mbox-in", client.Method.IMPORT_MBOX, params)
+}
+/// An upload that didn't start, or about which nobody knows: the daemon's own list shows it if it runs.
+fn State.upload_ends(mut s: State, e: client.CallError, mut d: frame.Desk) {
+    s.box_shut(mut d)
+    s.say_note(d.words.t("$R.importMbox"), worded(d, e, upload_key(e.key(), MBOX_FAILED)), mut d)
+    if unsure(e) { s.load_jobs(mut d) }
+}
+
+// ---- Answers ----
+
+fn State.answer_carry(mut s: State, tag: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    let w = d.words.clone()
+    if tag == "carry.probe.${s.carry.box.serial}" {
+        // A file that can't be looked into can still be tried: the import says why it can't be read.
+        s.carry.box.probed = true
+        if move r is .Ok(t) { s.carry.box.probe = parse(t) }
+        s.box_known()
+        return
+    }
+    if tag == "carry.folders.${s.carry.box.serial}" {
+        s.carry.box.listed = true
+        s.carry.box.folders = match move r { .Ok(t) => flat_folders(t), .Err(_) => [] }
+        s.box_known()
+        return
+    }
+    if tag.starts_with("carry.src.") { s.answer_src(tail(tag, 10), move r, mut d); return }
+    match tag {
+        "carry.settings" => match move r {
+            .Ok(t) => { s.carry.settings = at(parse(t), "values"); d.call(.Storage, "carry.accounts", client.Method.ACCOUNTS_LIST, "{}") }
+            // Nothing was written yet.
+            .Err(e) => s.carry_fails(e, "$R.couldWriteBackupFilePick", mut d)
+        }
+        "carry.accounts" => match move r {
+            .Ok(t) => {
+                let of: Vec<std.json.Value> = []
+                for a in items(at(parse(t), "accounts")) {
+                    let one = parse("{}")
+                    for k in ["email", "imapHost", "smtpHost"] { if has(a, k) { one = with(one, k, .Some(at(a, k))) } }
+                    of.push(move one)
+                }
+                let all = std.mem.replace(mut s.carry.settings, .Null)
+                let settings = obj([("theme", kept_text(at(all, "mailvault-theme"))), ("settings", kept_text(at(all, "mailvault-settings")))])
+                d.call(.Storage, "carry.zip-out", client.Method.EXPORT_BACKUP, obj([("destPath", js(s.carry.path)), ("archivedOnly", "true"), ("settingsJson", js(settings)), ("accountsJson", js(jarray(of).encode()))]))
+            }
+            .Err(e) => s.carry_fails(e, "$R.couldWriteBackupFilePick", mut d)
+        }
+        "carry.zip-out" => match move r { .Ok(_) => s.carry_ends("", false, mut d), .Err(e) => s.carry_fails(e, "$R.couldWriteBackupFilePick", mut d) }
+        "carry.mbox-out" => match move r {
+            .Ok(t) => { let p = parse(t); s.carry_ends(w.tv("$R.mboxWrittenEmailSAccount", [("result", .Text("${int_of(p, "emailCount")}")), ("result2", .Text("${int_of(p, "accountCount")}"))]), false, mut d) }
+            .Err(e) => s.carry_fails(e, "$R.couldWriteMboxFilePick", mut d)
+        }
+        "carry.zip-in" => match move r {
+            .Ok(t) => {
+                let p = parse(t)
+                let fresh = at(p, "newAccounts")
+                if !is(p, "complete") || !fresh.is_array() || fresh.len() > 0 && text_of(p, "importIntentId") == "" { s.zip_partly(mut d); return }
+                s.carry.got = p.clone()
+                // The accounts go back as the daemon named them, with its own mark of this import.
+                if fresh.len() > 0 { d.call(.Storage, "carry.enter", client.Method.ACCOUNTS_PUT, obj([("entries", fresh.encode()), ("ifAbsent", "true"), ("importIntentId", js(text_of(p, "importIntentId")))])) } else { s.zip_settings(mut d) }
+            }
+            .Err(e) => s.carry_fails(e, "$R.couldReadBackupFilePick", mut d)
+        }
+        "carry.enter" => match move r {
+            .Ok(t) => {
+                let (want, got) = (items(at(s.carry.got, "newAccounts")), items(at(parse(t), "changed")))
+                let same = want.len() == got.len()
+                for a in want { let there = false; for id in got { if id.as_str() == .Some(text_of(a, "id")) { there = true } }; if !there { same = false } }
+                if same { s.zip_settings(mut d) } else { s.zip_partly(mut d, w.t("errors.accountsWriteFailed")) }
+            }
+            .Err(e) => s.zip_partly(mut d, failed(d, e))
+        }
+        "carry.restored" => s.zip_done(if move r is .Err(e) { "${w.t("settings.title")}: ${failed(d, e)}" } else { "" }, mut d)
+        "carry.mbox-in" => match move r {
+            .Ok(t) => s.mbox_done(parse(t), mut d)
+            // What was filed before it broke off is skipped the next time.
+            .Err(e) => {
+                s.carry.kind = ""
+                s.bar_show(mut d, false)
+                s.carry.reload = unsure(e)
+                s.say_note(w.t("$R.importMbox"), worded(d, e, upload_key(e.key(), MBOX_FAILED)), mut d)
+            }
+        }
+        "carry.upload" => if s.carry.box.open {
+            match move r {
+                .Ok(_) => { s.box_shut(mut d); s.load_jobs(mut d) }
+                .Err(e) => {
+                    let raw = e.key()
+                    s.carry.box.busy = false
+                    if raw.starts_with("E_MBOX_UPLOAD_RESUMABLE:") { s.carry.box.job = std.text.trim(tail(raw, 24)).clone(); s.box_show(mut d) } else { s.upload_ends(e, mut d) }
+                }
+            }
+        }
+        "carry.discard" => if s.carry.box.open {
+            let gone = match r { .Ok(_) => true, .Err(e) => e.key().starts_with("E_MBOX_UPLOAD_NOT_FOUND:") }
+            // Already gone is as good as discarded. Anything else isn't started over.
+            if gone { s.carry.box.job = ""; d.call(.Storage, "carry.upload", client.Method.IMPORT_MBOX, obj(s.box_params())) } else if move r is .Err(e) { s.upload_ends(e, mut d) }
+        }
+        "carry.resume" => if s.carry.box.open { match move r { .Ok(_) => { s.box_shut(mut d); s.load_jobs(mut d) }, .Err(e) => s.upload_ends(e, mut d) } }
+        _ => {}
+    }
+}
+fn State.box_known(mut s: State) { if s.carry.box.ready() { s.carry.box.folder = if s.carry.box.with_labels() { rest_of(s.carry.box.folders) } else { inbox_of(s.carry.box.folders) } } }
+/// Mail came in, but not all that belongs to it: "nothing was changed" would be untrue here.
+fn State.zip_partly(mut s: State, mut d: frame.Desk, why: str = "") {
+    s.carry.kind = ""; s.carry.got = .Null
+    s.bar_show(mut d, false)
+    s.carry.reload = true
+    let text = d.words.t("$R.incomplete")
+    s.say_note(d.words.t("$R.importBackup"), if why == "" { text } else { "$text\n\n$why" }, mut d)
+}
+fn State.zip_settings(mut s: State, mut d: frame.Desk) {
+    let kept = parse(text_of(s.carry.got, "settingsJson"))
+    let of: Vec<(str, str)> = []
+    for (key, store) in [("theme", "mailvault-theme"), ("settings", "mailvault-settings")] { let v = parse(text_of(kept, key)); if v.is_object() { of.push((store.clone(), v.encode())) } }
+    if of.is_empty() { s.zip_done("", mut d) } else { d.call(.Storage, "carry.restored", client.Method.SETTINGS_REPLACE, obj([("values", obj(of))])) }
+}
+fn State.zip_done(mut s: State, wrong: str, mut d: frame.Desk) {
+    let w = d.words.clone()
+    let p = std.mem.replace(mut s.carry.got, .Null)
+    let text = w.tv("$R.restored", [("emails", .Text(w.tv("common.emailCount", [("count", .Count(int_of(p, "emailCount")))]))), ("accounts", .Text(w.tv("common.accountCount", [("count", .Count(int_of(p, "accountCount")))])))])
+    let fresh = items(at(p, "newAccounts"))
+    if !fresh.is_empty() { text.push("\n\n${w.t("$R.needPasswords")}"); for a in fresh { text.push("\n\u{2022} ${text_of(a, "email")}") } }
+    if wrong != "" { text.push("\n\n$wrong") }
+    s.carry_ends("$text\n\n${w.t("$R.reloadsOnClose")}", true, mut d)
+}
+fn State.mbox_done(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    let w = d.words.clone()
+    let b = s.carry.box
+    let (who, folder) = (email_of(d, b.account), text_of(at(p, "folder"), "name"))
+    let account = if who == "" { w.t("$R.yourAccount") } else { who }
+    let into = ""
+    for f in items(at(p, "folders")) { if num_of(f, "imported") > 0.0 { into.push("${if into == "" { "" } else { ", " }}${decode_utf7(text_of(f, "mailbox"))}") } }
+    if into == "" { into = decode_utf7(if text_of(p, "mailbox") != "" { text_of(p, "mailbox") } else { b.folder.clone() }) }
+    let n = "${int_of(p, "emailCount")}"
+    let text = if folder != "" { w.tv("$R.mboxImportedToLocalFolder", [("result", .Text(n)), ("folder", .Text(folder.clone())), ("targetAccount", .Text(account))]) } else { w.tv("$R.mboxImportedEmailSNow", [("result", .Text(n)), ("targetAccount", .Text(account)), ("targetMailbox", .Text(into))]) }
+    if num_of(p, "skippedCount") > 0.0 { text.push("\n\n${w.tv("$R.mboxSkippedAlreadyInFolder", [("skipped", .Text("${int_of(p, "skippedCount")}"))])}") }
+    if num_of(p, "failedCount") > 0.0 { text.push("\n\n${w.tv("$R.mboxFailedToImport", [("failed", .Text("${int_of(p, "failedCount")}"))])}") }
+    if folder != "" { d.say(.FoldersChanged); d.say(.Go { place: .Folder { account: b.account.clone(), mailbox: folder.clone() } }) }
+    s.carry_ends(text, folder == "", mut d)
+}

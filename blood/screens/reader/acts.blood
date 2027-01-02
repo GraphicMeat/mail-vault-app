@@ -1,0 +1,271 @@
+/// What the buttons and menus of a mail do. Mail itself is only changed by the list: every deed goes out as `Say.Do`.
+namespace reader
+
+@derive(Eq, Show)
+pub enum MoveDo { Filter { text: str }, Step { by: i64 }, Choose { path: str }, First }
+
+/// The folder the spam of an account goes to, as the server names it, or by its usual names.
+pub fn junk_of(d: frame.Desk, account: str) -> str {
+    let all = d.folders.get(account) ?? []
+    let out = special(all, "junk")
+    if out != "" { return out }
+    for f in folder_tree(all) { if f.trail[f.trail.len() - 1].lower() is "junk" | "spam" | "junk e-mail" | "bulk mail" { return f.path.clone() } }
+    ""
+}
+
+pub fn State.facts(s: State, d: frame.Desk, m: Mail) -> Facts {
+    let junk = junk_of(d, m.key.account)
+    let own = own_addresses(d)
+    let gone = m.letter.on_server == .Some(false)
+    Facts {
+        unread: m.unread, starred: m.starred, stored: m.letter.stored, vault_only: gone && m.letter.stored
+        local_folder: m.key.mailbox.starts_with("local:"), spam_folder: junk != "" && junk == m.key.mailbox, junk: junk != ""
+        alone: m.letter.to.len() + m.letter.cc.len() < 2, thread: s.thread.len() > 1, sent: is_own(m.letter.from.address, own)
+        kept: kept(d, m.key), dark: m.dark(d), unsubscribe: m.letter.unsubscribe != ""
+    }
+}
+/// Bookmarks are kept in a store of their own beside the settings.
+pub fn kept(d: frame.Desk, key: frame.Key) -> bool {
+    let all = d.pref("items", "mailvault-keep")
+    if !all.is_array() { return false }
+    for i in 0..all.len() {
+        let one = all.at(i) ?? .Null
+        let at = if (one.get("location") ?? .Null).is_object() { one.get("location") ?? .Null } else { one }
+        if word_of(at, "accountId") == key.account && word_of(at, "mailbox") == key.mailbox && number_of(at, "uid") == key.uid { return true }
+    }
+    false
+}
+
+pub fn State.act(mut s: State, mut d: frame.Desk, i: u64, act: Act, with: str, at: ui.Id) {
+    let key = s.mails[i].key.clone()
+    let serial = s.mails[i].serial
+    s.now_mail = serial
+    let picked = s.mails[i].selected.clone()
+    match act {
+        .Reply => d.say(.Write { kind: .Reply, mail: .Some(key), to: "", text: picked })
+        .ReplyAll => d.say(.Write { kind: .ReplyAll, mail: .Some(key), to: "", text: picked })
+        .Forward => d.say(.Write { kind: .Forward, mail: .Some(key), to: "", text: "" })
+        .Template => d.say(.Write { kind: .Reply, mail: .Some(key), to: "", text: template_body(d, with) })
+        .Move => if with != "" { d.say(.Do { deed: .Move { account: key.account.clone(), mailbox: with.clone() }, mails: [key] }) } else { s.move_menu(mut d, [key], at) }
+        .Spam => d.say(.Do { deed: .Spam, mails: [key] })
+        .Tag => s.tag(mut d, i, with, !s.mails[i].tags.contains(with))
+        .Snooze => s.snooze_menu(mut d, [key], at)
+        .Unsubscribe => d.say(.Unsubscribe { mail: key })
+        .Export => d.say(.Export { mails: [key] })
+        .ExportEml => s.save_eml(mut d, i)
+        .Open => s.look_mail(mut d, i)
+        .Source => {
+            if s.mails[i].raw is .Off { s.mails[i].raw = .Asked; d.call(.Reader, "raw:$serial", client.Method.MAILDIR_READ_RAW_SOURCE, "${place_json(key)}}") }
+            else { s.mails[i].raw = .Off }
+            s.pages(mut d)
+        }
+        .Light => { s.mails[i].night = .Some(false); s.pages(mut d) }
+        .Dark => { s.mails[i].night = .Some(true); s.pages(mut d) }
+        _ => if act.deed() is .Some(deed) { d.say(.Do { deed, mails: [key] }) }
+    }
+}
+/// The actions that are a deed and nothing more. The list asks first where it must.
+pub fn Act.deed(a: Act) -> Option<frame.Deed> {
+    match a {
+        .Archive => .Some(.Archive), .Unarchive => .Some(.Unarchive), .Delete => .Some(.Delete), .DeleteServer => .Some(.DeleteFromServer), .DeleteEverywhere => .Some(.DeleteEverywhere)
+        .MarkRead => .Some(.Read { on: true }), .MarkUnread => .Some(.Read { on: false }), .Star => .Some(.Star { on: true }), .Unstar => .Some(.Star { on: false })
+        .NotSpam => .Some(.NotSpam), .Spam => .Some(.Spam), .Keep => .Some(.Keep), .Unkeep => .Some(.Unkeep), _ => .None
+    }
+}
+fn template_body(d: frame.Desk, id: str) -> str {
+    let all = d.pref("emailTemplates")
+    if all.is_array() { for i in 0..all.len() { let t = all.at(i) ?? .Null; if word_of(t, "id") == id { return word_of(t, "body") } } }
+    ""
+}
+/// The tags come back from the helper program once the list has done it; until then they stay as they were.
+pub fn State.tag(mut s: State, mut d: frame.Desk, i: u64, id: str, on: bool) {
+    d.say(.Do { deed: .Tag { id: id.clone(), on }, mails: [s.mails[i].key.clone()] })
+}
+fn State.say_error(mut _s: State, mut d: frame.Desk, why: str) { d.toast(layers.Toast { key: "reader:error", kind: .Error, text: d.words.t(why), close: true, life_ms: layers.TOAST_MS }) }
+
+// ---- Menus ----
+
+pub fn State.snooze_menu(mut s: State, mut d: frame.Desk, mails: Vec<frame.Key>, at: ui.Id) {
+    s.move_for = mails.clone()
+    let w = d.words
+    let items: Vec<layers.Item> = []
+    for (name, until) in snooze_times(d.now) { items.push(layers.Item { id: "$until", label: w.t("snooze.preset.$name"), icon: looks.ICON_ALARM_CLOCK, hint: w.date(.WeekdayTime, words.When { at: until, offset: d.now.offset }) }) }
+    d.open("reader:snooze", w.t("snooze.title"), .Node(at), .Menu { items })
+}
+/// Today's presets (src/utils/snoozePresets.js): at six, or three hours on after three, and none after nine; then tomorrow, Saturday and Monday at eight.
+pub fn snooze_times(now: words.When) -> Vec<(str, i64)> {
+    let local = now.at + now.offset
+    let day = local / 86400
+    let hour = local % 86400 / 3600
+    let weekday = (day + 4) % 7
+    let eight = day * 86400 + 8 * 3600 - now.offset
+    let out: Vec<(str, i64)> = []
+    if hour < 15 { out.push(("laterToday", day * 86400 + 18 * 3600 - now.offset)) } else if hour < 21 { out.push(("laterToday", (now.at + 3 * 3600) / 60 * 60)) }
+    out.push(("tomorrow", eight + 86400))
+    if weekday > 0 && weekday < 6 { out.push(("weekend", eight + (6 - weekday) * 86400)) }
+    out.push(("nextWeek", eight + ((7 - weekday) % 7 + 1) * 86400))
+    out
+}
+/// The menu over a page.
+fn State.page_menu(mut s: State, mut d: frame.Desk, i: u64, body: std.json.Value) {
+    let w = d.words
+    s.under = Under { serial: s.mails[i].serial, link: word_of(body, "link"), image: word_of(body, "image"), text: word_of(body, "text") }
+    let items: Vec<layers.Item> = []
+    if s.under.text != "" { items.push(layers.Item { id: "copy", label: w.t("viewer.copy"), icon: looks.ICON_COPY }) }
+    if s.under.link != "" { items.push(layers.Item { id: "link", label: w.t("viewer.copyLink"), icon: looks.ICON_LINK }) }
+    if s.under.image != "" {
+        items.push(layers.Item { id: "image", label: w.t("viewer.openImage"), icon: looks.ICON_EYE })
+        items.push(layers.Item { id: "save", label: w.t("email.attachments.save"), icon: looks.ICON_SAVE })
+    }
+    items.push(layers.Item { id: "all", label: w.t("settings.migration.selectAll"), line: !items.is_empty() })
+    let (x, y) = s.page_spot(i)
+    let px = (body.get("x") ?? .Null).as_f64() ?? 0.0
+    let py = (body.get("y") ?? .Null).as_f64() ?? 0.0
+    d.open("reader:page", w.t("contacts.scope.email"), .Point { x: x + px.to_f32(), y: y + py.to_f32() }, .Menu { items })
+}
+fn State.page_spot(s: State, i: u64) -> (f32, f32) { for r in s.rects { if r.0 == s.mails[i].serial { return (r.1, r.2) } }; (0.0, 0.0) }
+
+/// What came of a layer of this screen.
+pub fn State.chosen(mut s: State, mut d: frame.Desk, did: layers.Did) {
+    let .Chose { key, id } = did else {
+        if did is .Closed { key } { if key == "reader:move" { s.move_filter = "" }; s.export_closed(mut d, key) }
+        return
+    }
+    match key {
+        "reader:snooze" => { let until = std.num.parse_i64(id) ?? 0; if until > 0 && !s.move_for.is_empty() { d.say(.Do { deed: .Snooze { until }, mails: s.move_for.clone() }) } }
+        "reader:page" => match id {
+            "copy" => d.orders.push(.Copy { text: s.under.text.clone() })
+            "link" => d.orders.push(.Copy { text: s.under.link.replace("mailto:", "") })
+            "image" => if s.by_serial(s.under.serial) is .Some(i) { s.keep_picture(mut d, i, s.under.image.clone(), true) }
+            "save" => if s.by_serial(s.under.serial) is .Some(i) { s.keep_picture(mut d, i, s.under.image.clone(), false) }
+            _ => if s.by_serial(s.under.serial) is .Some(i) { d.web(.Eval { slot: s.mails[i].page.slot, js: "readerPage.all()" }) }
+        }
+        "reader:link" => if id == "confirm" && s.asked != "" { d.orders.push(.Link { url: s.asked.clone() }); s.asked = ""; d.shut("reader:link") }
+        "reader:trust" => if id == "confirm" && s.current() is .Some(i) {
+            let trust = (s.mails[i].letter.smime.get("signature") ?? .Null).get("trust") ?? .Null
+            let serial = s.mails[i].serial
+            d.call(.Reader, "trust:$serial", client.Method.SMIME_TRUST_ISSUER, "{\"fingerprint\":${quoted(word_of(trust, "fingerprint"))},\"domain\":${quoted(word_of(trust, "domain"))}}")
+            d.shut("reader:trust")
+        }
+        "reader:tracker" => { d.shut("reader:tracker"); d.say(.Settings { page: "tracking", spot: "" }) }
+        "reader:field" => s.field_chose(mut d, id)
+        "reader:file" => s.file_chose(mut d, id)
+        _ => {}
+    }
+}
+/// A link in a page was clicked.
+pub fn State.follow(mut s: State, mut d: frame.Desk, i: u64, url: str) {
+    match s.mails[i].link(d, url) {
+        .Nothing => {}
+        .Write { to } => d.say(.Write { kind: .New, mail: .None, to, text: "" })
+        .Open { url } => d.orders.push(.Link { url })
+        .Ask { link } => {
+            s.asked = url.clone()
+            let w = d.words
+            s.ask_link = link.clone()
+            let title = w.t(if link.red { "linkSafety.dangerousLinkDetected" } else { "linkSafety.suspiciousLinkDetected" })
+            d.dialog(layers.Dialog { key: "reader:link", title, icon: looks.ICON_ALERT_TRIANGLE, body: true, buttons: [layers.Button { label: w.t("common.cancel"), first: true }, layers.Button { id: "confirm", label: w.t("linkSafety.openAnyway"), kind: if link.red { .Danger } else { .Primary } }] })
+        }
+    }
+}
+fn State.ask_trust(mut s: State, mut d: frame.Desk, serial: u64) {
+    let Option.Some(i) = s.by_serial(serial) else { return }
+    s.now_mail = serial
+    let w = d.words
+    let trust = (s.mails[i].letter.smime.get("signature") ?? .Null).get("trust") ?? .Null
+    let print: str = ""
+    for c in word_of(trust, "fingerprint").chars() { print.push_char(c); if print.replace(" ", "").len() % 4 == 0 { print.push(" ") } }
+    let text = "${w.tv("smime.trustBody", [("domain", .Text(word_of(trust, "domain")))])}\n\n${print.trim()}"
+    d.dialog(layers.confirm("reader:trust", w.tv("smime.trustTitle", [("name", .Text(word_of(trust, "name")))]), text, w.t("smime.trust"), w.t("common.cancel"), false))
+}
+
+// ---- Move ----
+
+pub fn State.move_menu(mut s: State, mut d: frame.Desk, mails: Vec<frame.Key>, at: ui.Id) {
+    s.move_for = mails.clone()
+    s.move_filter = ""
+    s.move_at = 0
+    d.open("reader:move", d.words.t("emailActionBar.move"), .Node(at), .Panel { w: 256.0, pad: 0.0 })
+}
+/// Path, name and depth of the folders a mail may go to; while something is typed, flat and with their parent.
+pub fn State.targets(s: State, d: frame.Desk) -> Vec<(str, str, u64)> {
+    if s.move_for.is_empty() { return [] }
+    let from = s.move_for[0].clone()
+    let want = s.move_filter.trim().lower()
+    let all: Vec<Target> = []
+    for t in folder_tree(d.folders.get(from.account) ?? []) { if t.path != from.mailbox && (want == "" || t.path.lower().contains(want) || std.text.join(t.trail, "/").lower().contains(want)) { all.push(t.clone()) } }
+    all.map(|t| (t.path.clone(), t.label(all, want != ""), if want == "" { t.trail.len() - 1 } else { 0 }))
+}
+fn State.folder_on(mut s: State, mut d: frame.Desk, move what: MoveDo) {
+    match move what {
+        .Filter { text } => { s.move_filter = move text; s.move_at = 0 }
+        .Step { by } => { let n = s.targets(d).len().to_i64(); if n > 0 { s.move_at = ((s.move_at.to_i64() + by + n) % n).to_u64() } }
+        .First => { let all = s.targets(d); if s.move_at < all.len() { s.folder_on(mut d, .Choose { path: all[s.move_at].0.clone() }) } }
+        .Choose { path } => {
+            d.say(.Do { deed: .Move { account: s.move_for[0].account.clone(), mailbox: move path }, mails: s.move_for.clone() })
+            d.shut("reader:move")
+        }
+    }
+}
+
+// ---- The thread as a whole ----
+
+/// The ticks are the list's: picked is picked, wherever it was done. Called off, what was picked before is picked again.
+fn State.choose(mut s: State, mut d: frame.Desk, on: bool) {
+    if on { s.before = .Some((d.place.clone(), d.picked.clone())) }
+    else if s.before is .Some((place, mails)) { if place == d.place && mails != d.picked { d.say(.Pick { mails: mails.clone() }) } }
+    if !on { s.before = .None }
+    s.choosing = on
+    s.follow_thread(mut d)
+}
+/// The ticked ones of this conversation, and how many are picked elsewhere.
+pub fn State.ticks(s: State, d: frame.Desk) -> Vec<frame.Key> { let out: Vec<frame.Key> = []; for k in s.thread { if d.picked.contains(k) { out.push(k.clone()) } }; out }
+pub fn State.outside(s: State, d: frame.Desk) -> u64 { d.picked.len() - s.ticks(d).len() }
+fn State.keep_thread(mut s: State, mut d: frame.Desk) {
+    let mails: Vec<frame.Key> = if s.thread.len() > 1 { s.thread.clone() } else if wanted(d) is .Some(k) { [k] } else { return }
+    d.say(.Do { deed: if kept(d, mails[0]) { .Unkeep } else { .Keep }, mails })
+}
+
+// ---- Keys ----
+
+/// The reader's own shortcuts; the other letters belong to the list.
+const KEYS: [(str, Act); 3] = [("reply", .Reply), ("replyAll", .ReplyAll), ("forward", .Forward)]
+/// Bound wherever a mail is read, as the person set them.
+fn State.keys(s: State, mut v: ui.View<Msg>, d: frame.Desk) {
+    if s.current() is .None || s.look is .Some(_) || !(s.side is .None) { return }
+    for (name, act) in KEYS { for (k, mods) in d.keys(name) { v.key(k, mods, .Key { act }) } }
+}
+pub fn State.key(mut s: State, mut d: frame.Desk, act: Act) {
+    let Option.Some(i) = s.current() else { return }
+    s.act(mut d, i, act, "", s.bar_id(d, i))
+}
+/// Whether this key of a page is the person's for `action`.
+fn pressed(d: frame.Desk, action: str, key: str, shift: bool) -> bool {
+    if key.len() == 0 { return false }
+    let small = key.lower()
+    let at = (ui.KeyIn.Char { ch: std.text.scalar_at(small, 0) }, ui.Mods { shift: shift || small != key })
+    d.keys(action).contains(at)
+}
+/// A key pressed while a page has the keyboard: the same as outside it.
+fn State.page_key(mut s: State, mut d: frame.Desk, key: str, mods: u64) {
+    if mods > 1 { return }
+    if s.look is .Some(_) { if key == "\u{1b}" { s.look_shut(mut d) }; return }
+    // What the keys scroll by when the page has no scroll place of its own; \u{f7..} are the Mac's names of them.
+    let page = std.num.max(s.high - 40.0, 40.0)
+    if key == "\u{1b}" { if !s.beside { d.say(.CloseMail) }; return }
+    for (name, by) in [("nextEmail", 1i64), ("prevEmail", -1)] { if pressed(d, name, key, mods == 1) { if !s.beside { d.say(.Step { by }) }; return } }
+    for (name, act) in KEYS { if pressed(d, name, key, mods == 1) { s.key(mut d, act); return } }
+    match key {
+        " " => s.roll += if mods == 1 { -page } else { page }
+        "\u{f700}" => s.roll -= 40.0, "\u{f701}" => s.roll += 40.0
+        "\u{f72c}" => s.roll -= page, "\u{f72d}" => s.roll += page
+        "\u{f729}" => s.roll -= 1_000_000.0, "\u{f72b}" => s.roll += 1_000_000.0
+        _ => ()
+    }
+}
+/// The button with all actions of a mail: a menu opens there.
+fn State.bar_id(s: State, d: frame.Desk, i: u64) -> ui.Id {
+    if s.thread.len() < 2 { return s.pane_id(d).child("reader").child("acts").child("bar").child("more") }
+    let k = s.mails[i].key
+    s.body_id(d).child("cards").child("in").child("${k.account} ${k.mailbox} ${k.uid}").child("acts").child("bar").child("more")
+}

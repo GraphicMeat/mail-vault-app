@@ -1,0 +1,69 @@
+/// An account's own picture out of a file: the square in its middle, 160 points wide, as today's app keeps it.
+namespace settings
+
+const PICTURE_SIDE: u32 = 160
+/// As long as today's app keeps a picture, with the words before it.
+const PICTURE_MOST: u64 = 204000
+
+/// The picture as a `data:` address; nothing when the file is none, or comes out too large. A PNG stays one, for
+/// what is see-through in it, and the others become JPEGs.
+pub fn small_picture(bytes: [u8]) -> Option<str> {
+    let small = square(bytes) catch { _ => return .None }
+    let png = bytes.len() > 3 && bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G'
+    if png {
+        let of = image.png_encode(small) catch { _ => return .None }
+        let text = std.enc.base64_str(of.view_of(), .Standard)
+        if text.len() < PICTURE_MOST { return .Some("data:image/png;base64,$text") }
+    }
+    let of = image.jpeg_encode(small, 86) catch { _ => return .None }
+    let text = std.enc.base64_str(of.view_of(), .Standard)
+    if text.len() < PICTURE_MOST { .Some("data:image/jpeg;base64,$text") } else { .None }
+}
+fn square(bytes: [u8]) -> image.Image fails { image.Error } {
+    let whole = image.decode(bytes, image.Caps {})?
+    let side = std.num.min(whole.w, whole.h)
+    let small = image.resample_region(whole, image.Rect { x: (whole.w - side) / 2, y: (whole.h - side) / 2, w: side, h: side }, PICTURE_SIDE, PICTURE_SIDE, .Bicubic)?
+    turned(small, way_up(bytes))
+}
+
+/// How a camera held the picture, 1 to 8 as its EXIF words say it; 1 where nothing does.
+pub fn way_up(b: [u8]) -> u32 {
+    if b.len() < 4 || b[0] != 0xff || b[1] != 0xd8 { return 1 }
+    let at: u64 = 2
+    while at + 4 <= b.len() && b[at] == 0xff {
+        let n = two(b, at + 2, false).to_u64()
+        // The picture itself begins: no words come after that.
+        if b[at + 1] == 0xda || n < 2 { return 1 }
+        let t = at + 10
+        if b[at + 1] == 0xe1 && t + 8 <= b.len() && b[at + 4] == 'E' && b[at + 5] == 'x' && b[at + 6] == 'i' && b[at + 7] == 'f' {
+            let low = b[t] == 'I'
+            let list = t + if low { two(b, t + 4, true) } else { two(b, t + 6, false) }.to_u64()
+            for i in 0..two(b, list, low).to_u64() {
+                let one = list + 2 + i * 12
+                if two(b, one, low) == 0x0112 { let way = two(b, one + 8, low); return if way >= 1 && way <= 8 { way } else { 1 } }
+            }
+            return 1
+        }
+        at += 2 + n
+    }
+    1
+}
+/// Two bytes as a number, 0 past the end; `low` is the lower one first.
+fn two(b: [u8], at: u64, low: bool) -> u32 {
+    if at + 2 > b.len() { return 0 }
+    let (x, y) = (b[at].to_u32(), b[at + 1].to_u32())
+    if low { y * 256 + x } else { x * 256 + y }
+}
+fn turned(move of: image.Image, way: u32) -> image.Image {
+    if way <= 1 || of.w != of.h { return of }
+    let n = of.w.to_u64()
+    let out: Vec<u8> = Vec.with_capacity(of.pixels.len())
+    for y in 0..n {
+        for x in 0..n {
+            let (u, v) = (n - 1 - x, n - 1 - y)
+            let (from_x, from_y) = match way { 2 => (u, y), 3 => (u, v), 4 => (x, v), 5 => (y, x), 6 => (y, u), 7 => (v, u), _ => (v, x) }
+            for c in 0..4u64 { out.push(of.pixels[(from_y * n + from_x) * 4 + c]) }
+        }
+    }
+    image.Image { w: of.w, h: of.h, pixels: move out }
+}

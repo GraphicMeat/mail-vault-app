@@ -1,0 +1,90 @@
+/// The buttons in a row by a real pointer: one that hears it go down gets no click from Blood.
+namespace maillist
+
+fn Long.press(mut p: Long, mut w: ui.Scene<Msg>, mut sh: ui.Window, key: str) -> bool {
+    for id in w.slab.shown.id.clone() {
+        let .Some(r) = w.rect_of(id.child(key)) else { continue }
+        if r.w <= 0.0 { continue }
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+        p.gives(mut w, mut sh, .Move { x, y })
+        p.gives(mut w, mut sh, .Down { x, y })
+        p.gives(mut w, mut sh, .Up { x, y })
+        return true
+    }
+    false
+}
+fn window() -> (ui.Scene<Msg>, ui.Window) { let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0); w.prefer(.Instant); (w, ui.Window.headless(.Light)) }
+
+test "the dots of a row open the wheel where they stand, or the menu" {
+    provide { std.sys.Host } {
+        for mode in ["radial", "menu"] {
+            let p = Long { h: hall()? }
+            p.h.d.set(.List, "quickActions", std.json.Value.parse("{\"defaults\":{\"row\":{\"mode\":\"$mode\"}}}")?)
+            let (w, sh) = window()
+            p.step(mut w, mut sh)
+            assert p.press(mut w, mut sh, "menu")
+            assert p.h.d.mail is .None && p.h.s.about.len() == 1
+            if mode == "radial" { assert p.h.s.wheel is .Some(_) } else { assert p.h.s.wheel is .None && p.h.s.where is .Some(.Node(_)) }
+        }
+    }
+}
+test "the second click of a double click on the dots does nothing, where the wheel had to stand aside" {
+    provide { std.sys.Host } {
+        for (wait, does) in [(150_000_000u64, false), (600_000_000, true)] {
+            let h = hall()?
+            h.d.size = ui.Size { w: 1440.0, h: 900.0 }
+            // At the lower edge the button lies under a wedge, not in the middle.
+            h.on(.Dots { line: .Some(1), node: .None, x: 393.0, y: 880.0, ns: 1_000_000_000 })
+            let .Some(w) = h.s.wheel else { assert false; return }
+            let (x, y) = (393.0 - w.x, 880.0 - w.y)
+            assert w.act_at(w.hit(x, y)) is .Some(_)
+            h.on(.Turn(.Lift { x, y, ns: 1_000_000_000 + wait }))
+            assert h.s.wheel is .None == does
+        }
+    }
+}
+test "pressed on the dots and let go elsewhere, nothing opens" {
+    provide { std.sys.Host } {
+        let p = Long { h: hall()? }
+        let (w, sh) = window()
+        p.step(mut w, mut sh)
+        let x = column_width(p.h.d) - 27.0
+        p.gives(mut w, mut sh, .Down { x, y: 900.0 - p.h.s.high.to_f32() + 40.0 })
+        p.gives(mut w, mut sh, .Up { x: 1200.0, y: 20.0 })
+        assert p.h.s.wheel is .None
+    }
+}
+test "the button that saves a view's attachments answers a click" {
+    provide { std.sys.Host } {
+        let p = Long { h: files_view()? }
+        let (w, sh) = window()
+        p.step(mut w, mut sh)
+        assert p.press(mut w, mut sh, "download")
+        assert p.h.s.wheel is .Some(_)
+    }
+}
+fn both(p: Long, mut v: ui.View<Msg>) {
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.stack("list", ui.Box { w: looks.pt(420.0), h: .Fill }) { mut v => p.h.s.draw(mut v, p.h.d, .Main, |move m| m, |mut _v, _s| {}) }
+        v.stack("hud", ui.Box { w: .Fill, h: .Fill }) { mut v => p.h.s.draw(mut v, p.h.d, .Hud, |move m| m, |mut _v, _s| {}) }
+    }
+}
+fn Long.keys(mut p: Long, mut w: ui.Scene<Msg>, mut sh: ui.Window, key: ui.KeyIn) {
+    for _ in 0..2 { p.h.s.settle(mut w, p.h.d); w.invalidate(); let _ = w.step_with(p, mut sh, ui.OutlineText {}, both) }
+    w.input_with(mut p, .Key { key }, both, |mut p, move m, move cmds| { p.h.on(move m); cmds })
+}
+test "the wheel and the sheet hear the keyboard, which the list below them does not" {
+    provide { std.sys.Host } {
+        let p = Long { h: hall()? }
+        let (w, sh) = window()
+        p.h.d.size = ui.Size { w: 1440.0, h: 900.0 }
+        p.h.on(.Menu { line: 1, x: 500.0, y: 400.0 })
+        assert p.h.s.wheel is .Some(_)
+        p.keys(mut w, mut sh, .Escape)
+        assert p.h.s.wheel is .None
+        p.h.on(.Filters)
+        assert p.h.s.draft.open
+        p.keys(mut w, mut sh, .Escape)
+        assert !p.h.s.draft.open
+    }
+}

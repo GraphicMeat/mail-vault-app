@@ -1,0 +1,70 @@
+/// An account's circle: the picture the person gave it, else the one Gravatar has for its address, else its letters.
+namespace sidebar
+
+/// A picture written as text, as the settings keep it and the daemon answers it.
+priv fn picture_text(text: str) -> str {
+    for kind in ["png", "jpeg", "webp", "gif"] { if text.starts_with("data:image/$kind;base64,") { return text.clone() } }
+    ""
+}
+priv fn face_key(id: str) -> str { "sidebar:face:$id" }
+
+priv fn low_word(of: std.json.Value, key: str) -> str { ((of.get(key) ?? .Null).as_str() ?? "").lower() }
+/// Google's terms: an address signed in with Google goes nowhere unasked. Without the sign-in nobody knows, so then neither.
+priv fn may_look_up(d: frame.Desk, a: frame.Account) -> bool {
+    if d.read_only || d.private_mode || !d.flag("gravatarEnabled", true) || a.email.is_empty() { return false }
+    let .Some(login) = d.logins.lookup(a.id) else { return false }
+    let of = std.json.Value.parse(login) ?? .Null
+    !(low_word(of, "authType") == "oauth2" && low_word(of, "oauth2Provider") == "google")
+}
+
+/// Hands each account's picture over to be read when it is new, and asks for those nobody gave.
+pub fn State.want_faces(mut s: State, mut d: frame.Desk) {
+    let own = d.pref("accountImages").clone()
+    for a in d.accounts.clone() {
+        let text = picture_text((own.get(a.id) ?? .Null).as_str() ?? "")
+        if text.is_empty() && may_look_up(d, a) {
+            if s.looked_up.lookup(a.email) is .Some(found) { text = found.clone() }
+            else {
+                let _ = s.looked_up.insert(a.email.clone(), "")
+                let email = std.json.encode(a.email)
+                d.call(.Sidebar, "gravatar:${a.email}", client.Method.GRAVATAR, "{\"email\":$email,\"accountEmail\":$email}")
+            }
+        }
+        if (s.faces.lookup(a.id) ?? "") == text { continue }
+        let _ = s.faces.insert(a.id.clone(), text.clone())
+        let at = std.text.find(text, ";base64,") ?? continue
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(text[at + 8..]).view_of(), .Standard) catch { _ => continue }
+        d.picture(face_key(a.id), std.bytes.Bytes.from_vec(move bytes), 80)
+    }
+}
+
+/// What Gravatar has for an address. A call that failed is no answer: it is asked again another time.
+pub fn State.take_gravatar(mut s: State, mut d: frame.Desk, email: str, move result: Result<str, client.CallError>) {
+    match move result {
+        .Ok(reply) => {
+            let of = std.json.Value.parse(reply) ?? .Null
+            let _ = s.looked_up.insert(email.clone(), picture_text((of.get("image") ?? .Null).as_str() ?? ""))
+            s.want_faces(mut d)
+        }
+        .Err(_) => { let _ = s.looked_up.remove(email) }
+    }
+}
+
+/// The picture to draw for an account. None in private mode: a face names its owner as an address does.
+pub fn State.face_of(s: State, d: frame.Desk, id: str) -> Option<ui.ImageId> {
+    if d.private_mode || (s.faces.lookup(id) ?? "").is_empty() { return .None }
+    if d.pictures.lookup(face_key(id)) is .Some(p) { .Some(p.image) } else { .None }
+}
+
+/// An account's circle, `side` wide. `ground` stands in for its color.
+pub fn portrait(mut v: ui.View<Msg>, s: State, d: frame.Desk, a: frame.Account, key: str, x: f32, y: f32, side: f32, weight: u8 = looks.SEMIBOLD, ground: Option<u32> = .None) {
+    if s.face_of(d, a.id) is .Some(image) {
+        let round = v.style(ui.Style { corners: .Circle, clip_children: true })
+        v.col(key, spot(x, y, side, side)) { mut v =>
+            v.image_styled("picture", ui.Size { w: side, h: side }, image, round)
+            v.decorative()
+        }
+        return
+    }
+    disc(mut v, key, account_initials(d, a), x, y, side, side / 2.0, 11.0, weight, ground ?? account_color(d, a), 0xffffff)
+}

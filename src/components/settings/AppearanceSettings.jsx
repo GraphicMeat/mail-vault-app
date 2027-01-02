@@ -1,6 +1,7 @@
 import React from 'react';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { ColorSchemeSettings } from './ColorSchemeSettings';
+import { InterfaceSettings } from './InterfaceSettings';
 import { TextSettings } from './TextSettings';
 import { WorkspaceSettings } from './WorkspaceSettings';
 import { QuickActionsSettings } from './QuickActionsSettings';
@@ -37,7 +38,7 @@ export function AppearanceSettings({ initialSection = 'colors', onSectionChange 
   return (
     <DesktopViewEnv>
       <AppearanceView section={section} onSectionChange={value => { setSection(value); onSectionChange?.(value); }}>
-        {section === 'colors' && <ColorSchemeSettings />}
+        {section === 'colors' && <><ColorSchemeSettings /><InterfaceSettings /></>}
         {section === 'text' && <TextSettings />}
         {section === 'window' && <WorkspaceSettings windowIsNarrow={windowIsNarrow} rows={WINDOW_ROWS} />}
         {section === 'sidebar' && <WorkspaceSettings windowIsNarrow={windowIsNarrow} rows={SIDEBAR_ROWS} />}

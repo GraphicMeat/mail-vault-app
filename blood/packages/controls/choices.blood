@@ -1,0 +1,230 @@
+/// Switches, checkboxes and everything where one of several is chosen.
+namespace controls
+
+/// The knob moves by itself when `on` changes.
+pub fn switch<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, on: bool, move msg: M, st: State = State {}) {
+    // Held inside its way this spring is within a few hundredths of the app's 0.2 s ease.
+    let at = v.spring("switch $key", if on { 1.0 } else { 0.0 }, motions.POP).max(0.0).min(1.0)
+    let rgb = looks.mix(c.strong, c.fill, (at * 100.0).round().to_u32())
+    let (ground, part): (u32, u32) = (st.ground ?? c.bg, if st.disabled { 40 } else { 100 })
+    let edge = over(rgb, c.ink, 25)
+    let s = Skin { corner: 12.0, edge_w: 1.0, edge, hover_edge: edge, ..still(all(rgb), all(WHITE)) }.faded(ground, part)
+    v.stack(key, ui.Box { w: looks.pt(44.0), h: looks.pt(24.0) }) { mut v =>
+        v.stack("part", ui.Box { w: looks.pt(44.0), h: looks.pt(0.0) }) { mut v =>
+            let track = face(mut v, s)
+            v.rect("face", ui.Box { w: .Fill, h: looks.pt(24.0), style: track })
+            v.decorative()
+            let place = v.style(ui.Style { pad: ui.Insets { left: 2.0 + 20.0 * at, top: 2.0, right: 0.0, bottom: 0.0 } })
+            v.col("way", ui.Box { w: .Fill, h: looks.pt(24.0), style: place }) { mut v =>
+                v.decorative()
+                let knob = v.style(ui.Style { corners: .Circle, bg: s.ink.paint(), hover_bg: s.ink.paint(), pressed_bg: s.ink.pressed(), inherit_hover: true })
+                v.rect("knob", ui.Box { w: looks.pt(20.0), h: looks.pt(20.0), style: knob })
+            }
+            press(mut v, Ring { rgb: c.accent, w: 44.0, h: 24.0, corner: 12.0, out: 5.0 }, name, st.disabled, 0, "", move msg)
+            v.describe_switch(on)
+        }
+        reaches(mut v)
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Tick { Off, On, Mixed }
+
+/// A checkbox, with `label` beside it if `shown`; else the label is only for the screen reader.
+pub fn checkbox<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, shown: bool, tick: Tick, move msg: M, st: State = State {}) {
+    let base = if tick is .Off {
+        Skin { edge: all(c.strong), hover_edge: all(c.accent) }
+    } else {
+        still(all(c.fill), all(WHITE))
+    }
+    let (ground, part): (u32, u32) = (st.ground ?? c.bg, if st.disabled { 50 } else { 100 })
+    let s = Skin { edge_w: 1.0, corner: looks.CORNER_SMALL, ..base }.faded(ground, part)
+    let high: f32 = if shown { 20.0 } else { 16.0 }
+    v.stack(key, ui.Box { w: .Hug, h: looks.pt(high) }) { mut v =>
+        v.stack("part", ui.Box { w: .Hug, h: looks.pt(0.0) }) { mut v =>
+            v.row("line", ui.Box { w: .Hug, h: looks.pt(high), gap: 8.0, align: .Center }) { mut v =>
+                let style = face(mut v, s)
+                v.row("box", ui.Box { w: looks.pt(16.0), h: looks.pt(16.0), align: .Center, justify: .Center, style }) { mut v =>
+                    v.decorative()
+                    if tick is .Mixed {
+                        let dash = v.style(ui.Style { bg: s.ink.paint(), hover_bg: s.ink.paint(), pressed_bg: s.ink.pressed(), inherit_hover: true })
+                        v.rect("dash", ui.Box { w: looks.pt(9.6), h: looks.pt(2.0), style: dash })
+                    } else if tick is .On {
+                        glyph(mut v, "icon", looks.ICON_CHECK, 12.0, s)
+                    }
+                }
+                if shown {
+                    text_line(mut v, "label", label, all(c.ink).faded(ground, part).rgb_of(), 14.0, 20.0, looks.REGULAR)
+                    v.decorative()
+                }
+            }
+            // The ring is around the box alone.
+            let gate = v.style(gate_style())
+            v.row("press", ui.Box { w: .Fill, h: looks.pt(high), style: gate }) { mut v =>
+                v.stack("box", ui.Box { w: looks.pt(16.0), h: .Fill }) { mut v => v.decorative(); ring(mut v, Ring { rgb: c.ring, w: 16.0, h: 16.0, corner: looks.CORNER_SMALL }) }
+            }
+            presses(mut v, label, st.disabled, 0, if tick is .Mixed { "mixed" } else { "" }, move msg)
+            // Blood has no checkbox of its own; on a Mac its switch is announced as a checkbox.
+            v.describe_switch(tick is .On)
+        }
+        reaches(mut v)
+    }
+}
+
+/// One of several was chosen. `at` is its place. Hand it to `follow`, and the keyboard goes along.
+@derive(Copy, Eq, Show)
+pub struct Pick { pub at: u64, priv focus: Option<ui.Id> = .None }
+
+pub fn Pick.follow<M>(p: Pick, mut cmds: ui.Cmds<M>) {
+    if p.focus is .Some(id) { cmds.focus(id) }
+}
+
+pub struct Choice { pub label: str, pub disabled: bool = false }
+
+/// The place after `at` in `step`, round the ends and past what is off.
+priv fn beside(of: [Choice], at: u64, back: bool) -> u64 {
+    let n = of.len()
+    for k in 1..n {
+        let i = (at + if back { n - k } else { k }) % n
+        if !of[i].disabled { return i }
+    }
+    at
+}
+
+priv fn seat(group: ui.Id, i: u64) -> Pick { Pick { at: i, focus: .Some(group.child("item").index(i).child("part").child("press")) } }
+
+/// The keys of a group, on the item just drawn: arrows go round; Home and End too where `ends`.
+priv fn walks<M>(mut v: ui.View<M>, group: ui.Id, of: [Choice], at: u64, ends: bool, send: |Pick| -> M) {
+    let (next, back) = (beside(of, at, false), beside(of, at, true))
+    let rtl = v.rtl()
+    v.on_key(if rtl { .Left } else { .Right }, ui.Mods {}, send(seat(group, next)))
+    v.on_key(if rtl { .Right } else { .Left }, ui.Mods {}, send(seat(group, back)))
+    if ends {
+        v.on_key(.Home, ui.Mods {}, send(seat(group, beside(of, of.len() - 1, false))))
+        v.on_key(.End, ui.Mods {}, send(seat(group, beside(of, 0, true))))
+    } else {
+        v.on_key(.Down, ui.Mods {}, send(seat(group, next)))
+        v.on_key(.Up, ui.Mods {}, send(seat(group, back)))
+    }
+}
+
+/// One of a few, side by side. The arrows choose.
+pub fn segmented<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, of: [Choice], at: u64, send: |Pick| -> M) {
+    strip(mut v, c, key, name, of, at, false, send)
+}
+
+/// The pages of a dialog or a settings screen. The arrows, Home and End open them.
+pub fn tabs<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, of: [Choice], at: u64, send: |Pick| -> M) {
+    strip(mut v, c, key, name, of, at, true, send)
+}
+
+priv fn strip<M>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, of: [Choice], at: u64, pages: bool, send: |Pick| -> M) {
+    let frame = v.style(ui.Style { radius: looks.CORNER, bg: looks.paint(c.bg), border_w: 1.0, border: looks.paint(c.line), pad: ui.Insets.all(3.0) })
+    let group = v.scope_id().child(key)
+    v.row(key, ui.Box { w: .Hug, h: looks.pt(34.0), gap: 2.0, style: frame }) { mut v =>
+        v.describe_label(name)
+        for i in 0..of.len() {
+            let on = i == at
+            let base = Skin {
+                pad_x: 9.0, corner: looks.CORNER_MENU_ITEM
+                ..if on { still(all(c.fill), all(WHITE)) } else { ghost(c, c.ink) }
+            }
+            let s = if of[i].disabled { base.faded(c.bg, 45) } else { base }
+            v.stack_at("item", i, ui.Box { w: .Hug, h: looks.pt(28.0) }) { mut v =>
+                v.stack("part", ui.Box { w: .Hug, h: looks.pt(0.0) }) { mut v =>
+                    let style = face(mut v, s)
+                    v.row("face", ui.Box { w: .Hug, h: looks.pt(28.0), align: .Center, style }) { mut v =>
+                        v.decorative()
+                        words(mut v, "label", of[i].label, s, 13.0, 17.55, looks.MEDIUM)
+                    }
+                    if on { rim(mut v, if of[i].disabled { over(c.fill, WHITE, 30).faded(c.bg, 45) } else { over(c.fill, WHITE, 30) }, looks.CORNER_MENU_ITEM) }
+                    let light = Ring { rgb: if on { WHITE } else { c.accent }, w: 0.0, h: 28.0, corner: looks.CORNER_MENU_ITEM, out: 0.0 }
+                    press(mut v, light, of[i].label, of[i].disabled, if pages { if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE } } else { 0 }, "", send(Pick { at: i }))
+                    if !pages { v.describe_radio(on) }
+                    if !of[i].disabled { walks(mut v, group, of, at, pages, send) }
+                }
+                reaches(mut v)
+            }
+        }
+    }
+}
+
+/// A thin light just inside the edge of what it lies on.
+priv fn rim<M>(mut v: ui.View<M>, t: Tone, corner: f32) {
+    let style = v.style(ui.Style { radius: corner, border_w: 1.0, border: t.paint() })
+    v.rect("rim", ui.Box { w: .Fill, h: looks.pt(28.0), style })
+    v.decorative()
+}
+
+/// One of a few, each shown by a small picture over its name, two beside each other, all `w` wide.
+/// `picture` draws one, `high` points high.
+pub fn choice_cards<M: std.Storable>(mut v: ui.View<M>, c: looks.Colors, key: str, name: str, of: [Choice], at: u64, w: f32, high: f32, send: |Pick| -> M, picture: |mut ui.View<M>, u64| -> ()) {
+    let group = v.scope_id().child(key)
+    let (one, h) = ((w - 10.0) / 2.0, high + CARD_LABEL + 2.0)
+    v.grid(key, ui.Box { w: looks.pt(w), gap: 10.0 }, [.Fixed { pt: one }, .Fixed { pt: one }]) { mut v =>
+        v.describe_label(name)
+        for i in 0..of.len() {
+            let on = i == at
+            let base = if on {
+                Skin { edge_w: 2.0, ..still(all(c.tint), all(c.accent), all(c.ring)) }
+            } else {
+                Skin { bg: all(c.surface), hover: all(c.surface), ink: all(c.ink), hover_ink: all(c.ink), edge: all(c.strong), hover_edge: all(c.muted), edge_w: 1.0 }
+            }
+            let s = if of[i].disabled { base.faded(c.bg, 45) } else { base }
+            // The chosen one's second line lies outside.
+            let out = s.edge_w - 1.0
+            v.stack_at("item", i, ui.Box { w: looks.pt(one), h: looks.pt(h) }) { mut v =>
+                v.stack("part", ui.Box { w: looks.pt(one), h: looks.pt(0.0) }) { mut v =>
+                    v.row("card", ui.Box { w: .Fill, h: looks.pt(h), align: .Center, justify: .Center }) { mut v =>
+                        v.decorative()
+                        let style = face(mut v, Skin { corner: CORNER_WIDE + out, ..s })
+                        v.col("face", ui.Box { w: looks.pt(one + 2.0 * out), h: looks.pt(h + 2.0 * out), style, pad: ui.Insets.all(s.edge_w) }) { mut v =>
+                            v.col("picture", ui.Box { h: looks.pt(high) }) { mut v => picture(mut v, i) }
+                            let pad = v.style(ui.Style { pad: ui.Insets { left: 10.0, right: 10.0, top: 0.0, bottom: 0.0 } })
+                            v.row("label", ui.Box { h: looks.pt(CARD_LABEL), gap: 8.0, align: .Center, style: pad }) { mut v =>
+                                words(mut v, "text", of[i].label, s, 13.0, 17.55, looks.MEDIUM, .Fill)
+                                if on { glyph(mut v, "icon", looks.ICON_CHECK, 14.0, s) }
+                            }
+                        }
+                    }
+                    let gate = v.style(gate_style())
+                    v.stack("press", ui.Box { w: .Fill, h: looks.pt(h), style: gate }) { mut v =>
+                        ring(mut v, Ring { rgb: c.accent, w: one, h, corner: CORNER_WIDE })
+                        // The app has a second one around the name.
+                        let low = v.style(ui.Style { pad: ui.Insets { top: high + 1.0, bottom: 1.0, left: 0.0, right: 0.0 } })
+                        v.stack("name", ui.Box { w: .Fill, h: .Fill, style: low }) { mut v => v.decorative(); ring(mut v, Ring { rgb: c.accent, w: one - 2.0, h: CARD_LABEL, corner: 0.0 }) }
+                    }
+                    presses(mut v, of[i].label, of[i].disabled, 0, "", send(Pick { at: i }))
+                    v.describe_radio(on)
+                    if !of[i].disabled { walks(mut v, group, of, at, false, send) }
+                }
+                reaches(mut v)
+            }
+        }
+    }
+}
+const CARD_LABEL: f32 = 36.0
+
+/// A round choice that is on or off by itself, with how many things it stands for.
+pub fn pill_choice<M>(mut v: ui.View<M>, c: looks.Colors, key: str, label: str, count: u64, on: bool, move msg: M) {
+    let s = Skin {
+        pad_x: 10.0, corner: 16.0, edge_w: 1.0
+        ..if on { still(all(c.tint), all(c.accent), all(c.ring)) } else {
+            Skin { bg: all(c.bg), hover: all(c.hover), ink: all(c.ink), hover_ink: all(c.ink), edge: all(c.line), hover_edge: all(c.line) }
+        }
+    }
+    v.stack(key, ui.Box { w: .Hug, h: looks.pt(32.0) }) { mut v =>
+        v.stack("part", ui.Box { w: .Hug, h: looks.pt(0.0) }) { mut v =>
+            let style = face(mut v, s)
+            v.row("face", ui.Box { w: .Hug, h: looks.pt(32.0), gap: 7.0, align: .Center, style }) { mut v =>
+                v.decorative()
+                words(mut v, "label", label, s, 12.0, 18.0, looks.REGULAR)
+                let quiet = Skin { ink: over(s.bg.rgb, s.ink.rgb, 65), hover_ink: over(s.hover.rgb, s.ink.rgb, 65) }
+                words(mut v, "count", "$count", quiet, 12.0, 18.0, looks.REGULAR)
+            }
+            let w = 22.0 + 7.0 + wide_as(mut v, label, 12.0, looks.REGULAR) + wide_as(mut v, "$count", 12.0, looks.REGULAR)
+            press(mut v, Ring { rgb: c.accent, w, h: 32.0, corner: 16.0 }, label, false, if on { ui.SELECTED } else { 0 }, "$count", move msg)
+        }
+        reaches(mut v)
+    }
+}

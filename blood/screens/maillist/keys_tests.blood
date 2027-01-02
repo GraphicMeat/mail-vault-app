@@ -1,0 +1,162 @@
+/// The keyboard as it is pressed, and what it is for.
+namespace maillist
+
+fn Long.types(mut p: Long, mut w: ui.Scene<Msg>, mut sh: ui.Window, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    for _ in 0..2 { p.h.s.settle(mut w, p.h.d); w.invalidate(); let _ = w.step_with(p, mut sh, ui.OutlineText {}, both) }
+    w.input_with(mut p, .Key { key, mods }, both, |mut p, move m, move cmds| { p.h.on(move m); cmds })
+}
+fn ch(c: str) -> ui.KeyIn { .Char { ch: c.byte(0).to_u32() } }
+fn about(h: Hall) -> str { let out = h.s.about.clone(); out.sort(); std.text.join(out, " ") }
+fn in_a(uid: u64) -> frame.Key { frame.Key { account: "a", mailbox: "INBOX", uid } }
+
+test "the keys are the person's own: a new one works, the old one doesn't, and none does while they are off" {
+    provide { std.sys.Host } {
+        let p = Long { h: hall()? }
+        let (w, sh) = window()
+        p.h.say(.OpenMail { key: in_a(1) })
+        for key in [ui.KeyIn.Delete, ui.KeyIn.Backspace, ch("#")] {
+            p.h.questions = []
+            p.types(mut w, mut sh, key)
+            assert p.h.questions.len() == 1
+        }
+        p.h.questions = []
+        p.h.d.prefs.insert("mailvault-settings/keyboardShortcuts", std.json.Value.parse("{\"delete\":\"d\",\"nextEmail\":\"Alt+n\"}")?)
+        p.types(mut w, mut sh, ch("#"))
+        p.types(mut w, mut sh, ch("j"))
+        assert p.h.questions.is_empty() && p.h.d.mail == .Some(in_a(1))
+        p.types(mut w, mut sh, ch("d"))
+        assert p.h.questions.len() == 1
+        p.types(mut w, mut sh, ch("g"))
+        p.types(mut w, mut sh, ch("s"))
+        assert p.h.d.place == .Folder { account: "a", mailbox: "Sent" } && p.h.count("op_journal_queue") == 0 && p.h.d.lead == ""
+    }
+}
+test "with the shortcuts off no key does anything to mail" {
+    provide { std.sys.Host } {
+        let p = Long { h: hall()? }
+        let (w, sh) = window()
+        p.h.say(.OpenMail { key: in_a(1) })
+        p.h.d.prefs.insert("mailvault-settings/keyboardShortcutsEnabled", .Bool(false))
+        for c in ["#", "s", "e", "m", "j", "x"] { p.types(mut w, mut sh, ch(c)) }
+        p.types(mut w, mut sh, .Delete)
+        assert p.h.questions.is_empty() && p.h.d.mail == .Some(in_a(1)) && p.h.s.ticked.is_empty() && p.h.count("op_journal_queue") == 0
+        p.types(mut w, mut sh, .Escape)
+        assert p.h.d.mail is .None
+    }
+}
+test "what was ticked and is filtered out of sight is ticked no more; what never was on show stays" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.say(.Pick { mails: [in_a(1), in_a(3), frame.Key { account: "a", mailbox: "Sent", uid: 9 }] })
+        h.on(.Filters)
+        h.on(.Draft(.Unread))
+        h.on(.Draft(.Apply))
+        assert h.rows() == "b4* a2* a1*"
+        let left = h.s.ticked.items()
+        left.sort()
+        assert std.text.join(left, " ") == "a:INBOX:1 a:Sent:9"
+        h.on(.Filters)
+        h.on(.Draft(.Starred))
+        h.on(.Draft(.Apply))
+        h.key(.Delete)
+        h.yes()
+        for m in h.open { assert !m.2.contains("\"uids\":[1]") }
+    }
+}
+test "nothing is ticked any more when a filter hides all of it" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.on(.Tick { line: 0 })
+        h.on(.Shift { line: 3 })
+        h.on(.Filters)
+        h.on(.Draft(.Starred))
+        h.on(.Draft(.Apply))
+        assert h.rows() == "" && h.s.ticked.is_empty() && !h.s.picking && h.d.picked.is_empty()
+        h.key(.Delete)
+        assert h.questions.is_empty()
+        // Read again, a folder is empty for a moment: that unticks nothing.
+        let k = hall()?
+        k.on(.Tick { line: 3 })
+        k.hear(.Fresh)
+        k.s.load.boxes[0].waits = true
+        k.s.load.book.letters = []
+        k.s.load.book.index()
+        k.s.remake(mut k.d)
+        assert k.s.ticked.len() == 1
+    }
+}
+test "with a conversation open Delete is for all its mail here: it is ticked, the question says how many, and Cancel unticks it" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.say(.OpenMail { key: in_a(2) })
+        h.d.talk = [in_a(1), in_a(2), in_a(3)]
+        h.d.orders = []
+        h.s.on(.Key(.Delete), mut h.d)
+        let text = ""
+        for o in h.d.orders { if o is .Ask(x) { text = x.text.clone() } }
+        h.gather()
+        assert text.contains("3 emails") && h.d.picked.len() == 3
+        h.hear(.Layer(.Chose { key: "list:ask", id: "" }))
+        assert h.d.picked.is_empty()
+        h.key(.Delete)
+        h.hear(.Layer(.Closed { key: "list:ask" }))
+        assert h.d.picked.is_empty() && h.count("delete_queue.submit") == 0
+        h.key(.Delete)
+        h.yes()
+        assert h.rows() == "b4*" && h.d.picked.is_empty()
+        // While its mail is being ticked, and none is, the key does nothing.
+        let k = hall()?
+        k.say(.OpenMail { key: in_a(2) })
+        k.d.choosing = true
+        k.key(.Delete)
+        assert k.questions.is_empty()
+    }
+}
+test "the keys are for the line with the keyboard's mark" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.say(.OpenMail { key: in_a(1) })
+        h.key(.First)
+        h.key(.Down)
+        h.key(.Down)
+        h.key(.Delete)
+        assert about(h) == "a:INBOX:2"
+        h.key(.Star)
+        assert h.d.rows[2].starred() && !h.d.rows[3].starred()
+        // Out of sight it marks nothing, and another mail that is opened takes it away.
+        h.s.scroll = 100_000.0
+        h.key(.Delete)
+        assert about(h) == "a:INBOX:1"
+        h.s.scroll = 0.0
+        h.say(.OpenMail { key: in_a(3) })
+        h.key(.Delete)
+        assert about(h) == "a:INBOX:3"
+    }
+}
+test "a mail the list doesn't hold is deleted after a yes" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.say(.Do { deed: .Delete, mails: [frame.Key { account: "a", mailbox: "Old", uid: 77 }] })
+        h.yes()
+        assert h.count("delete_queue.submit") == 1
+        let sent = ""
+        for m in h.open { if m.1 == "delete_queue.submit" { sent = m.2.clone() } }
+        assert sent.contains("77") && sent.contains("Old")
+        // One that was listed and left while the question stood is not asked for.
+        h.does(.Delete, [2])
+        h.s.load.book.letters.retain { l => l.key.uid != 2 }
+        h.s.load.book.index()
+        h.yes()
+        assert h.count("delete_queue.submit") == 1
+    }
+}
+test "a bookmark is not written before the settings are read: it would take the others away" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.does(.Keep, [1])
+        assert h.count("settings.patch") == 0 && h.toast("list:error|")
+        h.d.take_settings(std.json.Value.parse("{\"mailvault-keep\":{\"state\":{\"items\":[{\"accountId\":\"a\",\"mailbox\":\"INBOX\",\"uid\":9}]}}}")?)
+        h.does(.Keep, [1])
+        assert h.count("settings.patch") == 1 && h.d.pref("items", "mailvault-keep").len() == 2
+    }
+}

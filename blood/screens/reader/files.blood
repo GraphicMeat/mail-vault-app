@@ -1,0 +1,358 @@
+/// The files of a mail: opened, looked at, saved. A file counts as saved only when it was read back or the helper program said so.
+namespace reader
+
+@derive(Copy, Eq, Show)
+pub enum FileDo { Look, Open, Download, SaveAs }
+@derive(Eq, Show)
+pub enum Stand { Busy, Saved, Failed { why: str } }
+/// How far one file of one mail is. `at` of all files together is `ALL`.
+pub struct FileState { pub serial: u64, pub at: u64, pub stand: Stand, pub path: str = "", pub data: str = "", want: str = ""
+    /// The helper program's job and how far it is.
+    job: str = "", pub done: u64 = 0, pub total: u64 = 0 }
+pub const ALL: u64 = 1_000_000
+/// How long "Downloaded" and an error stand: today's three seconds, and six for a whole folder.
+const SAYS_MS: u64 = 3000
+const SAYS_ALL_MS: u64 = 6000
+
+/// A file that fills the window.
+pub struct Look { pub serial: u64, pub at: u64, pub name: str, pub kind: Looks, pub ready: bool = false, pub why: str = "", pub zoom: i64 = 100, pub mail: bool = false }
+
+pub fn State.file_at(s: State, serial: u64, at: u64) -> Option<u64> { for i in 0..s.files.len() { if s.files[i].serial == serial && s.files[i].at == at { return .Some(i) } }; .None }
+fn State.stand(mut s: State, serial: u64, at: u64, move stand: Stand) -> u64 {
+    if s.file_at(serial, at) is .Some(i) { s.files[i].stand = move stand; return i }
+    s.files.push(FileState { serial, at, stand: move stand })
+    s.files.len() - 1
+}
+pub fn State.files_busy(s: State) -> bool { for f in s.files { if f.stand is .Busy { return true } }; false }
+
+/// While all of them are saved nothing else is done with the files of that mail.
+pub fn State.locked(s: State, serial: u64) -> bool { if s.file_at(serial, ALL) is .Some(k) { s.files[k].stand is .Busy } else { false } }
+
+pub fn State.file(mut s: State, mut d: frame.Desk, i: u64, at: u64, what: FileDo) {
+    let m = s.mails[i].serial
+    if s.locked(m) { return }
+    let f = s.mails[i].letter.files[at].clone()
+    match what {
+        .Look => s.look_at(mut d, i, at)
+        .Open => {
+            let known = if s.file_at(m, at) is .Some(k) { s.files[k].path.clone() } else { "" }
+            if known != "" { d.open_file(.Reader, "file:$m:$at:began", known); return }
+            s.ask_file(mut d, i, at, "open", client.Method.CACHE_ATTACHMENT)
+        }
+        .Download => if d.downloads == "" { s.file(mut d, i, at, .SaveAs) } else { let _ = s.stand(m, at, .Busy); s.free_path(mut d, m, at, if f.name == "" { "attachment" } else { safe_leaf(f.name) }, 0) }
+        .SaveAs => d.orders.push(.PickSave { who: .Reader, tag: "file:$m:$at", name: if f.name == "" { "attachment" } else { safe_leaf(f.name) } })
+    }
+}
+fn State.file_goes(s: State, path: str) -> bool { for f in s.files { if f.path == path { return true } }; false }
+/// Asks whether a file of that name is in Downloads already; the next name has a number. No answer with bytes: it is free.
+fn State.free_path(mut s: State, mut d: frame.Desk, m: u64, at: u64, name: str, from: u64) {
+    let n = from
+    let path = "${d.downloads}/${numbered(name, n)}"
+    while s.file_goes(path) { n += 1; path = "${d.downloads}/${numbered(name, n)}" }
+    let Option.Some(k) = s.file_at(m, at) else { return }
+    s.files[k].path = path.clone()
+    d.orders.push(.ReadFile { who: .Reader, tag: "free:$m:$at:$n", path })
+}
+/// "a (1).pdf", as today's downloads are named.
+pub fn numbered(name: str, n: u64) -> str {
+    if n == 0 { return name.clone() }
+    let parts = name.split(".")
+    if parts.len() < 2 || (parts.len() == 2 && parts[0] == "") { return "$name ($n)" }
+    let end = parts[parts.len() - 1].clone()
+    "${name[0..name.len() - end.len() - 1]} ($n).$end"
+}
+fn State.ask_file(mut s: State, mut d: frame.Desk, i: u64, at: u64, want: str, method: client.Method) {
+    let m = s.mails[i].serial
+    let k = s.stand(m, at, .Busy)
+    s.files[k].want = want.clone()
+    d.call(.Reader, "file:$m:$at:$want", method, "${place_json(s.mails[i].key)},\"attachmentIndex\":$at}")
+}
+/// The answer about a file: `file:<mail>:<at>:<what for>`.
+fn State.file_done(mut s: State, mut d: frame.Desk, i: u64, parts: Vec<str>, value: std.json.Value, why: str) {
+    let m = s.mails[i].serial
+    let at = std.num.parse_u64(parts[2]) ?? 0
+    let want = parts[3].clone()
+    if why != "" {
+        let k = s.stand(m, at, .Failed { why: if want == "save" { "email.attachments.failedSave" } else { "email.attachments.failedDownload" } })
+        if want == "save" { s.files[k].path = "" }
+        d.after(.Reader, "filed:$m:$at", SAYS_MS)
+        return
+    }
+    match want {
+        "open" => {
+            let path = value.as_str() ?? ""
+            let k = s.stand(m, at, .Saved)
+            s.files[k].path = path.clone()
+            if path != "" { d.open_file(.Reader, "file:$m:$at:began", path) }
+            d.after(.Reader, "filed:$m:$at", SAYS_MS)
+        }
+        "drag" => {
+            let path = value.as_str() ?? ""
+            if path == "" { return }
+            let k = s.stand(m, at, .Saved)
+            s.files[k].path = path.clone()
+            s.files[k].want = "rest"
+            if s.tug is .Some((a, b)) { if a == m && b == at { d.drag_out(path) } }
+        }
+        "save" => if s.file_at(m, at) is .Some(k) { s.write(mut d, m, at, s.files[k].path.clone(), value.as_str() ?? "") }
+        // The job has begun. `job_step` hears how it goes on.
+        _ => {}
+    }
+}
+/// How far the job is that saves all files of a mail. Only its own last word counts as an end.
+fn State.job_step(mut s: State, mut d: frame.Desk, payload: str) {
+    let said = std.json.Value.parse(payload) ?? .Null
+    let job = word_of(said, "jobId")
+    if job == "" { return }
+    for k in 0..s.files.len() {
+        if s.files[k].job != job || !(s.files[k].stand is .Busy) { continue }
+        if word_of(said, "error") != "" { s.job_lost(mut d, k); return }
+        if (said.get("finished") ?? .Null).as_bool() ?? false {
+            let dir = word_of(said.get("result") ?? .Null, "dir")
+            if dir != "" { s.files[k].path = move dir }
+            s.files[k].stand = .Saved
+            d.after(.Reader, "filed:${s.files[k].serial}:$ALL", SAYS_ALL_MS)
+            return
+        }
+        s.files[k].done = number_of(said, "done")
+        s.files[k].total = number_of(said, "total")
+        return
+    }
+}
+fn State.job_lost(mut s: State, mut d: frame.Desk, k: u64) {
+    s.files[k].stand = .Failed { why: "email.attachments.failedDownload" }
+    d.after(.Reader, "filed:${s.files[k].serial}:$ALL", SAYS_MS)
+}
+/// The helper program went away, or events were lost: how these jobs ended is not known, so none is called saved.
+fn State.jobs_lost(mut s: State, mut d: frame.Desk) { for k in 0..s.files.len() { if s.files[k].job != "" && s.files[k].stand is .Busy { s.job_lost(mut d, k) } } }
+fn State.file_rest(mut s: State, _i: u64, parts: Vec<str>) {
+    let m = std.num.parse_u64(parts[1]) ?? 0
+    let at = std.num.parse_u64(parts[2]) ?? 0
+    if s.file_at(m, at) is .Some(k) { if !(s.files[k].stand is .Busy) { if s.files[k].path == "" || at == ALL { let _ = s.files.try_remove(k) } else { s.files[k].stand = .Saved; s.files[k].want = "rest" } } }
+}
+/// Writes it, and reads it back: an order to write says nothing when it fails.
+fn State.write(mut s: State, mut d: frame.Desk, m: u64, at: u64, path: str, b64: str) {
+    let clean = std.bytes.of_str(b64.replace("\n", "").replace("\r", ""))
+    let bytes = std.enc.base64_decode_vec(clean.view_of(), .Standard) catch { _ => { let _ = s.stand(m, at, .Failed { why: "email.attachments.failedSave" }); d.after(.Reader, "filed:$m:$at", SAYS_MS); return } }
+    let k = s.stand(m, at, .Busy)
+    s.files[k].data = "${bytes.len()}"
+    d.orders.push(.WriteFile { path: path.clone(), bytes: std.bytes.Bytes.from_vec(move bytes) })
+    d.orders.push(.ReadFile { who: .Reader, tag: "back:$m:$at", path: path.clone() })
+}
+/// What was written came back, or didn't.
+pub fn State.came_back(mut s: State, mut d: frame.Desk, tag: str, bytes: Option<std.bytes.Bytes>) {
+    let parts = tag.split(":")
+    if parts.len() == 2 { s.export_back(mut d, parts, bytes); return }
+    if parts.len() == 3 && parts[0] == "sample back" { s.sample_back(d, parts, bytes); return }
+    if parts.len() == 4 && parts[0] == "free" { s.free_known(mut d, parts, bytes is .None); return }
+    if parts.len() < 3 || parts[0] != "back" { return }
+    let m = std.num.parse_u64(parts[1]) ?? 0
+    let at = std.num.parse_u64(parts[2]) ?? 0
+    let Option.Some(k) = s.file_at(m, at) else { return }
+    let whole = if bytes is .Some(b) { "${b.len()}" == s.files[k].data } else { false }
+    s.files[k].stand = if whole { .Saved } else { .Failed { why: "email.attachments.failedSave" } }
+    if !whole { s.files[k].path = "" }
+    d.after(.Reader, "filed:$m:$at", SAYS_MS)
+}
+fn State.free_known(mut s: State, mut d: frame.Desk, parts: Vec<str>, free: bool) {
+    let m = std.num.parse_u64(parts[1]) ?? 0
+    let at = std.num.parse_u64(parts[2]) ?? 0
+    let Option.Some(i) = s.by_serial(m) else { return }
+    let Option.Some(k) = s.file_at(m, at) else { return }
+    if free { s.files[k].want = "save"; d.call(.Reader, "file:$m:$at:save", client.Method.MAILDIR_READ_ATTACHMENT, "${place_json(s.mails[i].key)},\"attachmentIndex\":$at}"); return }
+    s.files[k].path = ""
+    let name = s.mails[i].letter.files[at].name.clone()
+    s.free_path(mut d, m, at, if name == "" { "attachment" } else { safe_leaf(name) }, (std.num.parse_u64(parts[3]) ?? 0) + 1)
+}
+/// What the system says about a file: its programs, or how opening it went.
+fn State.system(mut s: State, mut d: frame.Desk, tag: str, what: frame.System) {
+    let parts = tag.split(":")
+    if parts.len() < 3 { return }
+    if parts[0] == "sample" { if what is .Done { ok: false, why } { s.sample_shut(d, why) }; return }
+    let m = std.num.parse_u64(parts[1]) ?? 0
+    let at = std.num.parse_u64(parts[2]) ?? 0
+    match what {
+        .Done { ok: false, .. } => s.not_opened(mut d, m, at)
+        .Programs { all } => {
+            if all.is_empty() { s.not_opened(mut d, m, at); return }
+            let items: Vec<layers.Item> = []
+            for p in all { items.push(layers.Item { id: "use|$at|${p.path}", label: p.name.clone(), icon: looks.ICON_APP_WINDOW }) }
+            let (x, y) = s.menu_spot ?? (0.0, 0.0)
+            d.open("reader:file", d.words.t("email.attachments.open"), .Point { x, y }, .Menu { items })
+        }
+        _ => {}
+    }
+}
+fn State.not_opened(mut s: State, mut d: frame.Desk, m: u64, at: u64) {
+    let path = if s.file_at(m, at) is .Some(k) { s.files[k].path.clone() } else { "" }
+    let k = s.stand(m, at, .Failed { why: "email.attachments.failedDownload" })
+    s.files[k].path = path
+    d.after(.Reader, "filed:$m:$at", SAYS_MS)
+}
+/// A file is pulled off its row: out of the window goes the file on disk, which is put there first when it isn't yet.
+/// Today's too begins the system's drag only then, so a slow one that was let go before is not dragged at all.
+fn State.file_drag(mut s: State, mut d: frame.Desk, serial: u64, at: u64, on: bool) {
+    if !on { s.tug = .None; return }
+    if s.tug is .Some(_) || s.locked(serial) { return }
+    let Option.Some(i) = s.by_serial(serial) else { return }
+    s.tug = .Some((serial, at))
+    if s.file_at(serial, at) is .Some(k) {
+        if s.files[k].stand is .Busy { return }
+        if s.files[k].path != "" { d.drag_out(s.files[k].path); return }
+    }
+    s.ask_file(mut d, i, at, "drag", client.Method.CACHE_ATTACHMENT)
+}
+
+/// The person said where to, or closed the dialog.
+pub fn State.picked_path(mut s: State, mut d: frame.Desk, tag: str, paths: Vec<str>) {
+    if tag == "export" { s.export_path(mut d, tag, if paths.is_empty() { "" } else { paths[0] }); return }
+    if paths.is_empty() { return }
+    if tag.starts_with("sample:") { s.sample_path(mut d, tag, paths[0]); return }
+    let parts = tag.split(":")
+    let Option.Some(i) = s.by_serial(std.num.parse_u64(parts[1]) ?? 0) else { return }
+    let m = s.mails[i].serial
+    match parts[0] {
+        "file" => {
+            let at = std.num.parse_u64(parts[2]) ?? 0
+            let k = s.stand(m, at, .Busy)
+            s.files[k].path = paths[0].clone()
+            d.call(.Reader, "file:$m:$at:save", client.Method.MAILDIR_READ_ATTACHMENT, "${place_json(s.mails[i].key)},\"attachmentIndex\":$at}")
+        }
+        "all" => {
+            if s.locked(m) { return }
+            let k = s.stand(m, ALL, .Busy)
+            let dir = "${paths[0]}/${folder_name(s.mails[i].letter.subject, d.words.t("email.attachments.folderName"))}"
+            let at = real_files(s.mails[i].letter).map(|f| "${f.at}")
+            s.jobs += 1
+            let job = "reader-$m-${d.now.at}-${s.jobs}"
+            s.files[k].job = job.clone()
+            s.files[k].path = dir.clone()
+            s.files[k].done = 0
+            s.files[k].total = at.len()
+            d.call(.Reader, "file:$m:$ALL:all", client.Method.EXPORT_ATTACHMENTS, "${place_json(s.mails[i].key)},\"indices\":[${std.text.join(at, ",")}],\"destDir\":${quoted(dir)},\"jobId\":\"$job\"}")
+        }
+        "eml" => {
+            let k = s.stand(m, ALL + 1, .Busy)
+            s.files[k].path = paths[0].clone()
+            d.call(.Reader, "file:$m:${ALL + 1}:save", client.Method.MAILDIR_READ_RAW_SOURCE, "${place_json(s.mails[i].key)}}")
+        }
+        "picture" => { let _ = s.stand(m, ALL + 2, .Busy); let data = s.under.image.split("base64,"); if data.len() > 1 { s.write(mut d, m, ALL + 2, paths[0], data[1]) } }
+        _ => {}
+    }
+}
+fn State.all_files(mut s: State, mut d: frame.Desk, i: u64) { if s.locked(s.mails[i].serial) { return }; d.orders.push(.PickFiles { who: .Reader, tag: "all:${s.mails[i].serial}", folders: true, many: false, kinds: [] }) }
+fn State.save_eml(mut s: State, mut d: frame.Desk, i: u64) {
+    let m = s.mails[i]
+    d.orders.push(.PickSave { who: .Reader, tag: "eml:${m.serial}", name: "${safe_leaf(if m.letter.subject == "" { "email" } else { m.letter.subject.replace("/", "-") })}.eml" })
+}
+/// A picture that stands in the text: its own bytes, never fetched again.
+fn State.keep_picture(mut s: State, mut d: frame.Desk, i: u64, image: str, look: bool) {
+    if !image.starts_with("data:image/") { return }
+    let kind = image.split(";")[0].replace("data:", "")
+    if look { s.look_data(mut d, s.mails[i].serial, "image", image); return }
+    let end = match kind { "image/jpeg" => "jpg", "image/svg+xml" => "svg", _ => kind.replace("image/", "") }
+    s.under.image = image.clone()
+    d.orders.push(.PickSave { who: .Reader, tag: "picture:${s.mails[i].serial}", name: "image.$end" })
+}
+
+pub fn State.file_menu(mut s: State, mut d: frame.Desk, i: u64, at: u64, x: f32, y: f32) {
+    let w = d.words
+    let f = s.mails[i].letter.files[at].clone()
+    let m = s.mails[i].serial
+    if s.locked(m) { return }
+    s.now_mail = m
+    s.menu_spot = .Some((x, y))
+    let items: Vec<layers.Item> = []
+    if !(f.looks() is .Other) { items.push(layers.Item { id: "look|$at", label: w.t("email.attachments.preview"), icon: looks.ICON_EYE }) }
+    items.push(layers.Item { id: "open|$at", label: w.t("common.open"), icon: looks.ICON_EXTERNAL_LINK })
+    let here = if s.file_at(m, at) is .Some(k) { s.files[k].path != "" } else { false }
+    if here { items.push(layers.Item { id: "with|$at", label: w.t("email.attachments.open"), icon: looks.ICON_APP_WINDOW }) }
+    if !here { items.push(layers.Item { id: "get|$at", label: w.t("email.attachments.download"), icon: looks.ICON_DOWNLOAD }) }
+    items.push(layers.Item { id: "save|$at", label: w.t("email.attachments.save"), icon: looks.ICON_SAVE, line: here })
+    if here { items.push(layers.Item { id: "show|$at", label: w.t("email.attachments.showFolder"), icon: looks.ICON_FOLDER_OPEN }) }
+    d.open("reader:file", if f.name == "" { w.t("email.attachments.unnamed") } else { filed(d, f.name) }, .Point { x, y }, .Menu { items })
+}
+fn State.file_chose(mut s: State, mut d: frame.Desk, id: str) {
+    let parts = id.split("|")
+    let Option.Some(i) = s.current() else { return }
+    let at = std.num.parse_u64(parts[1]) ?? 0
+    match parts[0] {
+        "look" => s.file(mut d, i, at, .Look), "open" => s.file(mut d, i, at, .Open), "save" => s.file(mut d, i, at, .SaveAs), "get" => s.file(mut d, i, at, .Download)
+        "with" => if s.file_at(s.mails[i].serial, at) is .Some(k) { d.programs(.Reader, "with:${s.mails[i].serial}:$at", s.files[k].path) }
+        "use" => if s.file_at(s.mails[i].serial, at) is .Some(k) { d.open_file(.Reader, "file:${s.mails[i].serial}:$at:began", s.files[k].path, parts[2]) }
+        "show" => if s.file_at(s.mails[i].serial, at) is .Some(k) { d.orders.push(.Reveal { path: s.files[k].path.clone() }) }
+        _ => {}
+    }
+}
+
+// ---- Looking at one ----
+
+fn State.look_at(mut s: State, mut d: frame.Desk, i: u64, at: u64) {
+    let m = s.mails[i].serial
+    let f = s.mails[i].letter.files[at].clone()
+    s.look = .Some(Look { serial: m, at, name: f.name.clone(), kind: f.looks() })
+    d.orders.push(.Focus(look_close()))
+    d.call(.Reader, "look:$m:$at", client.Method.MAILDIR_READ_ATTACHMENT, "${place_json(s.mails[i].key)},\"attachmentIndex\":$at}")
+}
+fn State.look_done(mut s: State, mut d: frame.Desk, parts: Vec<str>, value: std.json.Value, why: str) {
+    let Option.Some(l) = s.look else { return }
+    if "${l.serial}" != parts[1] || parts.len() < 3 || "${l.at}" != parts[2] { return }
+    let next = Look { serial: l.serial, at: l.at, name: l.name.clone(), kind: l.kind, ready: why == "", why: if why == "" { "" } else { "email.attachments.failedPreview" } }
+    let kind = if l.kind is .Pdf { "application/pdf" } else { let t = ending(l.name); match t { "jpg" | "jpeg" => "image/jpeg", "svg" => "image/svg+xml", "" => "image/png", _ => "image/$t" } }
+    s.look = .Some(move next)
+    if why == "" { show_data(mut d, if kind == "application/pdf" { .Pdf } else { .Picture }, "data:$kind;base64,${(value.as_str() ?? "").replace("\n", "").replace("\r", "")}") }
+}
+fn State.look_data(mut s: State, mut d: frame.Desk, serial: u64, name: str, data: str) {
+    s.look = .Some(Look { serial, at: ALL, name: name.clone(), kind: .Picture, ready: true })
+    d.orders.push(.Focus(look_close()))
+    show_data(mut d, .Picture, data)
+}
+/// A page without any script of its own: the file is data in it, and it may load nothing.
+pub fn look_page(kind: Looks, data: str) -> str {
+    let safe = data.replace("\"", "").replace("<", "")
+    let body = if kind is .Pdf { "<embed type=\"application/pdf\" src=\"$safe\" style=\"width:100%;height:100vh;border:0\">" } else { "<div><img src=\"$safe\" alt=\"\"></div>" }
+    "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; object-src data:; frame-src data:; style-src 'unsafe-inline'\"><style>html,body{margin:0;height:100%;background:transparent}div{display:grid;place-items:center;min-height:100%}img{max-width:100%;max-height:100vh}.zoom img{max-width:none;max-height:none}</style></head><body>$body</body></html>"
+}
+fn show_data(mut d: frame.Desk, kind: Looks, data: str) {
+    d.web(.Open { slot: LOOK_SLOT, flags: 0, w: d.size.w, h: d.size.h, ground: d.c.bg })
+    d.web(.Load { slot: LOOK_SLOT, html: look_page(kind, data) })
+}
+/// The mail by itself over the window. Today's is a window of its own, which the program doesn't have yet.
+fn State.look_mail(mut s: State, mut d: frame.Desk, i: u64) {
+    if d.private_mode { d.toast(layers.Toast { key: "reader:error", kind: .Info, text: d.words.t("privacy.windowBlocked"), close: true, life_ms: layers.TOAST_MS }); return }
+    s.look = .Some(Look { serial: s.mails[i].serial, at: ALL, name: s.mails[i].letter.subject.clone(), kind: .Other, ready: true, mail: true })
+    d.orders.push(.Focus(look_close()))
+    s.fresh_page(mut d, i)
+}
+/// Its page is made again, in a view of its own.
+fn State.fresh_page(mut s: State, mut d: frame.Desk, i: u64) {
+    if s.mails[i].page.slot != 0 { d.web(.Close { slot: s.mails[i].page.slot }) }
+    s.mails[i].page = Page {}
+    s.pages(mut d)
+}
+pub const ZOOMS: [i64; 9] = [25, 50, 75, 100, 125, 150, 200, 300, 400]
+fn State.look_zoom(mut s: State, mut d: frame.Desk, by: i64) {
+    let Option.Some(l) = s.look else { return }
+    let at: u64 = 3
+    for k in 0..9u64 { if ZOOMS[k] == l.zoom { at = k } }
+    let zoom = if by == 0 { 100 } else { ZOOMS[std.num.clamp(at.to_i64() + by, 0, 8).to_u64()] }
+    s.look = .Some(Look { serial: l.serial, at: l.at, name: l.name.clone(), kind: l.kind, ready: l.ready, zoom })
+    d.web(.Eval { slot: LOOK_SLOT, js: "document.body.className=${if zoom == 100 { "''" } else { "'zoom'" }};document.body.style.zoom='$zoom%'" })
+}
+/// The file before or after it that can be looked at.
+fn State.look_step(mut s: State, mut d: frame.Desk, by: i64) {
+    let (serial, at) = if s.look is .Some(l) { (l.serial, l.at) } else { return }
+    let Option.Some(i) = s.by_serial(serial) else { return }
+    let all: Vec<u64> = []
+    for f in real_files(s.mails[i].letter) { if !(f.looks() is .Other) { all.push(f.at) } }
+    let now = all.index_of(at) catch { _ => { return } }
+    let to = now.to_i64() + by
+    if to >= 0 && to < all.len().to_i64() { s.look_at(mut d, i, all[to.to_u64()]) }
+}
+pub fn State.look_shut(mut s: State, mut d: frame.Desk) {
+    let Option.Some(l) = s.look else { return }
+    let (mail, serial) = (l.mail, l.serial)
+    s.look = .None
+    if mail { if s.by_serial(serial) is .Some(i) { s.fresh_page(mut d, i) }; return }
+    d.web(.Close { slot: LOOK_SLOT })
+}

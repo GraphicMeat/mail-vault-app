@@ -1,0 +1,207 @@
+/// Every layer in every state, under the names of `measure/today.json`. For the tests here and for
+/// `samples/layers`; the app doesn't draw it.
+namespace layers
+
+@derive(Eq, Show)
+pub enum Say { Layer(Act), Show(str), Context { x: f32, y: f32 }, Dark, Typed(str) }
+
+pub struct Gallery {
+    pub dark: bool = false
+    pub palette: u64 = 8
+    /// A single state, its anchor where the measured one was; empty for the page of buttons.
+    pub state: str = ""
+    pub over: Over = Over {}
+    /// What the person did, the last thing last.
+    pub did: Vec<Did> = []
+    pub typed: str = ""
+    /// Where `page` is drawn, if not as `root` / `at`.
+    pub at: ui.Id = ui.NO_KEY
+}
+
+pub const STATES: [str; 39] = [
+    "menu", "menu.low", "menu.key", "menu.full", "menu.sub", "menu.button", "select", "select.low", "select.many", "combo", "combo.low", "combo.filter", "combo.none", "info", "tip", "tip.high"
+    "dialog.sm", "dialog.md", "dialog.lg", "dialog.xl", "dialog.long", "dialog.fixed", "dialog.bare", "dialog.nested", "dialog.menu"
+    "confirm", "confirm.danger", "confirm.busy", "alert"
+    "toast.error", "toast.success", "toast.info", "toast.warning", "toast.undo", "toast.top", "toast.tray", "toast.tray.bad", "toast.progress", "toast.stack"
+]
+const WORDS: str = "The quick note about the harbor walk, with the times and the place to meet."
+
+fn items(full: bool) -> Vec<Item> {
+    let sub: Vec<Item> = [Item { id: "red", label: "Red" }, Item { id: "blue", label: "Blue", ticked: true }, Item { id: "none", label: "No color", line: true }]
+    let out: Vec<Item> = [
+        Item { id: "archive", label: "Archive", icon: looks.ICON_ARCHIVE, hint: if full { "E" } else { "" } }
+        Item { id: "rename", label: "Rename folder", icon: looks.ICON_PENCIL }
+        Item { id: "move", label: "Move folder", icon: looks.ICON_FOLDER, disabled: true }
+        Item { id: "private", label: "Privacy mode", icon: looks.ICON_SHIELD, line: true, ticked: full }
+        Item { id: "plain", label: "No icon here" }
+    ]
+    if full { out.push(Item { id: "color", label: "Color", icon: looks.ICON_TAG, sub }) }
+    out.push(Item { id: "delete", label: "Delete folder", icon: looks.ICON_TRASH_2, danger: true })
+    out
+}
+fn cities(notes: bool) -> Vec<Choice> {
+    let out: Vec<Choice> = []
+    let names = ["Amsterdam", "Berlin", "Copenhagen", "Dublin", "Edinburgh", "Florence", "Geneva", "Helsinki", "Istanbul", "Kaunas", "Lisbon", "Madrid"]
+    for i in 0..names.len() {
+        let name = names[i]
+        out.push(Choice { id: name.clone(), label: name.clone(), note: if notes && i % 4 == 1 { "Europe/$name" } else { "" } })
+    }
+    out
+}
+fn letters() -> Vec<Choice> { [Choice { id: "a", label: "Everything" }, Choice { id: "b", label: "Unread only" }, Choice { id: "c", label: "With files" }] }
+
+/// The button a list opens at: the first on the page of buttons, or the only one.
+fn Gallery.face(g: Gallery) -> ui.Id {
+    let at = if g.at.is_none() { ui.key("root").child("at") } else { g.at }
+    if g.state == "" { controls.press_of(at.child("first").child("face")) } else { at.child("face") }
+}
+fn rename(size: Size) -> Dialog {
+    Dialog { key: "rename", title: "Rename folder", text: "Every letter in it stays where it is.", size, body: true, buttons: [Button { label: "Cancel" }, Button { id: "rename", label: "Rename", kind: .Primary }] }
+}
+fn tray(bad: bool) -> Toast {
+    Toast { key: "tray", kind: .Tray { icon: if bad { looks.ICON_ALERT_TRIANGLE } else { looks.ICON_MAIL }, tone: if bad { .Bad } else { .Plain } }, title: "Harbor walk", text: "To: ona@example.com", note: if bad { "Could not send" } else { "Sending…" }, close: true, side: .Right }
+}
+fn undo(key: str, side: Side) -> Toast { Toast { key: key.clone(), text: "Moved 3 letters to Archive", action: "Undo", action_icon: looks.ICON_UNDO_2, side } }
+fn saving() -> Toast { Toast { key: "saving", kind: .Progress { icon: looks.ICON_ARCHIVE, part: 0.4 }, title: "Saving letters", text: "40 of 100 letters", action: "Cancel", side: .Right } }
+
+/// Opens the layer of this state.
+pub fn Gallery.show<M>(mut g: Gallery, name: str, mut cmds: ui.Cmds<M>, send: |move Say| -> M) {
+    match name {
+        "menu" | "menu.key" => g.over.open("menu", "Folder", .Point { x: 300.0, y: 120.0 }, .Menu { items: items(false) }, mut cmds, |move a| send(.Layer(a)))
+        "menu.low" => g.over.open("menu", "Folder", .Point { x: 1200.0, y: 760.0 }, .Menu { items: items(false) }, mut cmds, |move a| send(.Layer(a)))
+        "menu.full" | "menu.sub" => g.over.open("menu", "Folder", .Point { x: 300.0, y: 120.0 }, .Menu { items: items(true) }, mut cmds, |move a| send(.Layer(a)))
+        "menu.button" => g.over.open("menu", "Folder", .Node(g.face()), .Menu { items: items(true) }, mut cmds, |move a| send(.Layer(a)))
+        "select" | "select.low" => g.over.open("select", "Show", .Node(g.face()), .Select { of: letters(), chosen: "b" }, mut cmds, |move a| send(.Layer(a)))
+        "select.many" => g.over.open("select", "City", .Node(g.face()), .Select { of: cities(false), chosen: "Copenhagen" }, mut cmds, |move a| send(.Layer(a)))
+        "combo" | "combo.low" | "combo.filter" | "combo.none" => g.over.open("combo", "City", .Node(g.face()), .Combo { of: cities(true), chosen: "Copenhagen", none: "No matches", foot: .None }, mut cmds, |move a| send(.Layer(a)))
+        "info" => g.over.open("info", "About this", .Node(g.face()), .Info { title: "About this", text: "$WORDS $WORDS" }, mut cmds, |move a| send(.Layer(a)))
+        "tip" | "tip.high" => { let _ = g.over.on(.TipAt { id: g.face(), text: "Saved in your vault · Also still on the server", by_keys: false }, mut cmds, |move a| send(.Layer(a))); g.over.tips[0].shown = true }
+        "dialog.sm" => g.over.ask(rename(.Sm), mut cmds, |move a| send(.Layer(a)))
+        "dialog.md" | "dialog.long" => g.over.ask(rename(.Md), mut cmds, |move a| send(.Layer(a)))
+        "dialog.lg" => g.over.ask(rename(.Lg), mut cmds, |move a| send(.Layer(a)))
+        "dialog.xl" => g.over.ask(rename(.Xl), mut cmds, |move a| send(.Layer(a)))
+        "dialog.fixed" => g.over.ask(Dialog { fixed: true, ..rename(.Md) }, mut cmds, |move a| send(.Layer(a)))
+        "dialog.bare" => g.over.ask(Dialog { title: "", buttons: [], ..rename(.Md) }, mut cmds, |move a| send(.Layer(a)))
+        "dialog.nested" => { g.over.ask(rename(.Lg), mut cmds, |move a| send(.Layer(a))); g.over.ask(confirm("leave", "Leave it unsaved?", "What you typed is lost.", "Leave", "Cancel", true), mut cmds, |move a| send(.Layer(a))) }
+        "dialog.menu" => {
+            if !g.over.is_open("rename") { g.over.ask(rename(.Lg), mut cmds, |move a| send(.Layer(a))) }
+            g.over.open("select", "Show", .Node(controls.press_of(panel_id("rename").child("all").child("rest").child("face"))), .Select { of: letters(), chosen: "b" }, mut cmds, |move a| send(.Layer(a)))
+        }
+        "confirm" => g.over.ask(confirm("ask", "Archive 12 letters?", "They stay in your vault and leave the inbox.", "Archive", "Cancel", false), mut cmds, |move a| send(.Layer(a)))
+        "confirm.danger" | "confirm.busy" => g.over.ask(confirm("ask", "Delete this folder forever?", "Its letters go with it. This can not be undone.", "Delete", "Cancel", true, name == "confirm.busy"), mut cmds, |move a| send(.Layer(a)))
+        "alert" => g.over.ask(alert("said", "The folder could not be renamed.\nTry again in a moment.", "OK"), mut cmds, |move a| send(.Layer(a)))
+        "toast.undo" => g.toast(undo("undo", .Center), mut cmds, send)
+        "toast.top" => g.toast(undo("top", .Top), mut cmds, send)
+        "toast.tray" => g.toast(tray(false), mut cmds, send)
+        "toast.tray.bad" => g.toast(tray(true), mut cmds, send)
+        "toast.progress" => g.toast(saving(), mut cmds, send)
+        "toast.stack" => { g.toast(undo("undo", .Center), mut cmds, send); g.toast(tray(false), mut cmds, send); g.toast(saving(), mut cmds, send); g.toast(undo("left", .Left), mut cmds, send) }
+        "toast.success" => g.toast(Toast { key: "said", kind: .Success, text: "Saved to your vault", close: true }, mut cmds, send)
+        "toast.info" => g.toast(Toast { key: "said", kind: .Info, text: "A new version is ready", close: true }, mut cmds, send)
+        "toast.warning" => g.toast(Toast { key: "said", kind: .Warning, text: "Your disk is nearly full", close: true }, mut cmds, send)
+        "toast.error" => g.toast(Toast { key: "said", kind: .Error, text: "The letter could not be opened", close: true }, mut cmds, send)
+        _ => {}
+    }
+    // What a person would do next to get there.
+    let after: Vec<Act> = match name {
+        "menu.key" => [.Step(.Last), .Step(.Up)]
+        "menu.sub" => [.Step(.Last), .Step(.Up), .Step(.In)]
+        "combo.filter" => [.Filter { text: "in" }]
+        "combo.none" => [.Filter { text: "zz" }]
+        _ => []
+    }
+    for a in after { let _ = g.over.on(a.clone(), mut cmds, |move a| send(.Layer(a))) }
+}
+fn Gallery.toast<M>(mut g: Gallery, t: Toast, mut cmds: ui.Cmds<M>, send: |move Say| -> M) {
+    // On the page of buttons a toast goes by itself; a single state stays for its picture.
+    let life_ms = if g.state == "" && !(t.kind is .Tray { .. } | .Progress { .. }) { TOAST_MS } else { 0 }
+    g.over.toast(Toast { life_ms, ..t.clone() }, mut cmds, |move a| send(.Layer(a)))
+}
+
+pub fn Gallery.on<M>(mut g: Gallery, move m: Say, mut cmds: ui.Cmds<M>, send: |move Say| -> M) {
+    match move m {
+        .Dark => g.dark = !g.dark
+        .Typed(text) => g.typed = move text
+        .Show(name) => g.show(name, mut cmds, send)
+        .Context { x, y } => g.over.open("menu", "Folder", .Point { x, y }, .Menu { items: items(true) }, mut cmds, |move a| send(.Layer(a)))
+        .Layer(a) => {
+            let did = g.over.on(move a, mut cmds, |move a| send(.Layer(a)))
+            if !(did is .Nothing) { g.did.push(move did) }
+        }
+    }
+}
+
+/// The box a state opens at: x, y, width, height.
+fn anchor(state: str) -> (f32, f32, f32, f32) {
+    match state {
+        "select" | "dialog.menu" | "menu.button" => (200.0, 200.0, 115.0, 35.0)
+        "select.low" => (200.0, 780.0, 115.0, 35.0)
+        "select.many" => (200.0, 600.0, 115.0, 35.0)
+        "combo" | "combo.filter" | "combo.none" => (200.0, 200.0, 280.0, 32.0)
+        "combo.low" => (200.0, 800.0, 280.0, 32.0)
+        "info" => (400.0, 200.0, 24.0, 24.0)
+        "tip" => (400.0, 300.0, 44.5, 24.0)
+        "tip.high" => (400.0, 20.0, 44.5, 24.0)
+        _ => (0.0, 0.0, 0.0, 0.0)
+    }
+}
+
+pub fn Gallery.draw(g: Gallery, mut v: ui.View<Say>) {
+    let c = looks.colors(g.palette, g.dark)
+    let bg = v.style(ui.Style { bg: looks.paint(c.bg) })
+    let words = looks.ink(mut v, c.ink, 14.0, looks.REGULAR, .Center)
+    v.stack("root", ui.Box { style: bg, ..WHOLE }) { mut v =>
+        let (x, y, w, h) = anchor(g.state)
+        if g.state == "" { g.page(mut v) } else if w > 0.0 {
+            let pad = v.style(ui.Style { pad: ui.Insets { left: x, right: 0.0, top: y, bottom: 0.0 } })
+            v.col("at", ui.Box { style: pad, ..WHOLE }) { mut v =>
+                v.button_box("face", "Face", looks.pt(w), looks.pt(h), words, .Show(g.state.clone()))
+                tip(mut v, g.over, v.last_id(), "A tip", |move a| .Layer(a))
+            }
+        }
+        g.layers(mut v, |move m| move m)
+    }
+    motions.keep(mut v, g.over.moving())
+}
+
+/// What is open. Last in the program's `root`, as `host` itself.
+pub fn Gallery.layers<M: std.Clone + std.Storable>(g: Gallery, mut v: ui.View<M>, send: |move Say| -> M) {
+    let c = looks.colors(g.palette, g.dark)
+    let list = send(.Show("dialog.menu"))
+    host(mut v, c, g.over, |move a| send(.Layer(a))) { mut v, p =>
+        if p is .Dialog(key) && key == "rename" {
+            if g.state == "" || g.state == "dialog.menu" { controls.select_face(mut v, c, "face", "Show", "Unread only", .Small, list.clone()) }
+            else if g.state == "dialog.long" {
+                v.col("lines", ui.Box { gap: 16.0 }) { mut v => for i in 1..61u64 { controls.text_block(mut v, "line$i", "$i. $WORDS", c.ink, 14.0, 20.0, looks.REGULAR) } }
+            } else { controls.text_block(mut v, "words", WORDS, c.ink, 14.0, 20.0, looks.REGULAR) }
+        }
+    }
+}
+
+/// A button for each state.
+pub fn Gallery.page(g: Gallery, mut v: ui.View<Say>) {
+    let c = looks.colors(g.palette, g.dark)
+    let pad = v.style(ui.Style { pad: ui.Insets.all(40.0) })
+    v.col("at", ui.Box { gap: 16.0, style: pad, ..WHOLE }) { mut v =>
+        v.row("first", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+            controls.button_with(mut v, c, "face", "This button", controls.Button { kind: .Subtle }, .Show("menu.button")) { mut v, id =>
+                tip(mut v, g.over, id, "Opens a menu. Lists and info open here too.", |move a| .Layer(a))
+            }
+            controls.button_with(mut v, c, "dark", if g.dark { "Light" } else { "Dark" }, controls.Button { kind: .Secondary }, .Dark) { mut v, id =>
+                tip(mut v, g.over, id, "The other colors", |move a| .Layer(a))
+            }
+            let last = if g.did.len() > 0 { "Did: ${g.did[g.did.len() - 1]}" } else { "Press a button, or right click anywhere." }
+            controls.text_line(mut v, "did", last, c.muted, 14.0, 20.0, looks.REGULAR)
+        }
+        for r in 0..7u64 {
+            v.row("line$r", ui.Box { gap: 8.0 }) { mut v =>
+                for i in r * 6..r * 6 + 6 {
+                    if i >= STATES.len() { break }
+                    let name = STATES[i]
+                    controls.button(mut v, c, name, name, controls.Button { kind: .Secondary }, .Show(name.clone()))
+                }
+            }
+        }
+    }
+    context(mut v, |x, y| .Context { x, y })
+}

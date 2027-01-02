@@ -1,0 +1,133 @@
+/// Without Premium: the copies the vault lacks. And the report of what a backup holds.
+namespace storage
+
+const GAP_CODES: [str; 4] = ["E_ACCOUNT_NOT_FOUND", "E_HEADER_CACHE_UNAVAILABLE", "E_VAULT_GAP_GRAPH", "E_VAULT_UNAVAILABLE"]
+fn gap_error(raw: str, otherwise: str) -> str { for code in GAP_CODES { if raw == code || raw.starts_with("$code:") { return "errors.$code" } }; otherwise.clone() }
+/// The daemon's reading of each account's download mode: most that leave mail on the server have nothing to count.
+fn State.load_policies(s: State, mut d: frame.Desk) {
+    for a in shown_accounts(d) { d.call(.Storage, "sched.policy.${a.id}", client.Method.POLICY_ACCOUNTS, "{\"accounts\":[${obj([("id", js(a.id)), ("imapHost", js(text_of(known(s, a.id), "imapHost")))])}]}") }
+}
+fn by_design(card: Card) -> bool { let f = at(card.policy, "fetch"); card.policy.is_object() && !is(f, "vaultHoldsCopies") }
+fn State.count_gap(mut s: State, account: str, mut d: frame.Desk) {
+    let card = s.card_of(account)
+    if d.premium || !card.policy_asked || by_design(card) { return }
+    card.gap.serial += 1
+    let n = card.gap.serial
+    s.put_card(account.clone(), move card)
+    d.call(.Storage, "sched.gap.$n.$account", client.Method.VAULT_GAP_COUNT, obj([("accountId", js(account))]))
+}
+fn State.gap_save(mut s: State, account: str, mut d: frame.Desk) {
+    let card = s.card_of(account)
+    if card.gap.running { return }
+    card.gap.running = true; card.gap.joined = false; card.gap.frame = .Null; card.gap.failed = 0; card.gap.end_error = ""
+    s.put_card(account.clone(), move card)
+    d.call(.Storage, "sched.gapkeys.$account", client.Method.CREDENTIALS_GET, "{}")
+}
+fn State.gap_over(mut s: State, account: str, error: str, failed: i64) {
+    let card = s.card_of(account)
+    card.gap.running = false; card.gap.frame = .Null; card.gap.joined = false; card.gap.end_error = error.clone(); card.gap.failed = failed
+    s.put_card(account.clone(), move card)
+}
+fn State.answer_gap(mut s: State, kind: str, account: str, move r: Result<str, client.CallError>, mut d: frame.Desk) {
+    match kind {
+        "gap" => {
+            let .Some(i) = place_of(account, ".") else { return }
+            let id = tail(account, i + 1)
+            let card = s.card_of(id)
+            if "${card.gap.serial}" != account[..i] { return }
+            match move r { .Ok(t) => { card.gap.count = parse(t); card.gap.error = "" }, .Err(e) => { card.gap.count = .Null; card.gap.error = d.words.t(gap_error(e.key(), "settings.backup.vaultGap.countFailed")) } }
+            s.put_card(id, move card)
+        }
+        "gapkeys" => {
+            let key = match move r { .Ok(t) => text_of(at(parse(t), "credentials"), account), .Err(_) => "" }
+            if key == "" { s.gap_over(account, d.words.t("errors.conn.recovery.signAgainReconnectAccount"), 0); return }
+            d.call(.Storage, "sched.gapsave.$account", client.Method.VAULT_GAP_SAVE, obj([("accountId", js(account)), ("accountJson", js(key))]))
+        }
+        "gapsave" => match move r {
+            .Ok(t) => if at(parse(t), "started").as_bool() == .Some(false) { let card = s.card_of(account); if card.gap.running { card.gap.joined = true; s.put_card(account, move card) } }
+            .Err(e) => {
+                // A lost answer may still be a save that runs: its frames will tell, and the count is read again.
+                let words = if unsure(e) { failed(d, e) } else { d.words.t(gap_error(e.key(), "settings.backup.vaultGap.saveFailed")) }
+                s.gap_over(account, words, 0)
+                if unsure(e) { s.count_gap(account, mut d) }
+            }
+        }
+        _ => if move r is .Err(e) { d.toast(layers.Toast { key: "storage:stop", kind: .Error, text: failed(d, e), close: true }) }
+    }
+}
+fn State.gap_told(mut s: State, p: std.json.Value, mut d: frame.Desk) {
+    let account = text_of(p, "account_id")
+    if d.premium || account == "" || !s.sched_shown(d) { return }
+    let card = s.card_of(account)
+    if is(p, "active") { if card.gap.running { card.gap.frame = p.clone(); s.put_card(account, move card) }; return }
+    if card.gap.running {
+        let bad = at(p, "success").as_bool() == .Some(false) && !is(p, "cancelled")
+        s.gap_over(account, if bad { d.words.t(gap_error(text_of(p, "last_error"), "settings.backup.vaultGap.saveFailed")) } else { "" }, if bad { 0 } else { int_of(p, "errors") })
+    }
+    s.count_gap(account, mut d)
+}
+
+// ---- The report ----
+
+fn folders_flat(of: [std.json.Value], mut out: Vec<std.json.Value>) { for f in of { out.push(f.clone()); folders_flat(items(at(f, "children")), mut out) } }
+fn many(d: frame.Desk, key: str, n: f64) -> str { d.words.tv(key, [("count", .Count(n.to_i64())), ("n", .Text(count_text(d, n)))]) }
+fn place_count(d: frame.Desk, label: str, f: std.json.Value, have: str, held: str) -> str { let (a, b) = (num_of(f, have), num_of(f, held)); "$label ${count_text(d, a)}${if b > a { " +${count_text(d, b - a)}" } else { "" }}" }
+/// What a comparison found, as a text to keep beside the archive.
+fn report_text(s: State, d: frame.Desk, account: str, lacks: std.json.Value) -> str {
+    let w = d.words
+    let data = s.card_of(account).tree
+    let u = at(data, "unique")
+    let archive = is(data, "archive")
+    let folder = is(data, "external_available") && d.premium
+    let path = folder_path(d)
+    let (server, vault, place) = (w.t("settings.backup.verify.server"), w.t("settings.backup.status.vault"), w.t("settings.backup.status.folder"))
+    let result = if !u.is_object() { w.t("settings.backup.report.unknown") }
+        else if !archive && num_of(u, "vault") < num_of(u, "emails") { many(d, "settings.backup.report.notInVault", num_of(u, "emails") - num_of(u, "vault")) }
+        else if !folder && archive { w.t("settings.backup.report.folderNotRead") }
+        else if !folder { many(d, "settings.backup.report.vaultOnly", num_of(u, "emails")) }
+        else if num_of(u, "copied") < num_of(u, "emails") { many(d, "settings.backup.report.notInFolder", num_of(u, "emails") - num_of(u, "copied")) }
+        else { many(d, "settings.backup.status.archived", num_of(u, "emails")) }
+    let out: Vec<str> = [w.t("settings.backup.report.title"), ""]
+    out.push("  ${w.t("settings.backup.restore.mboxAccount")}: ${email_of(d, account)}")
+    out.push("  ${w.t("settings.backup.report.made")}: ${stamp(d, jnum(ms_now(d)))}")
+    let last = num_of(kept_state(d, account), "lastBackupTime")
+    if last > 0.0 { out.push("  ${w.t("settings.backup.account.lastBackup")}: ${stamp(d, jnum(last))}") }
+    if path != "" { out.push("  $place: $path"); if !folder { out.push("  ${w.t("settings.backup.report.folderNotRead")}") } }
+    for x in ["", result.clone(), ""] { out.push(x.clone()) }
+    if u.is_object() {
+        out.push(w.t("settings.backup.report.emails"))
+        out.push("  $server: ${count_text(d, num_of(u, "emails"))}")
+        if !archive { out.push("  $vault: ${count_text(d, num_of(u, "vault"))}") }
+        if folder { out.push("  $place: ${count_text(d, num_of(u, "copied"))}") }
+        out.push("  ${w.t("settings.backup.report.checked")}: ${count_text(d, num_of(u, "checked"))}")
+        out.push("")
+    }
+    out.push(w.t("settings.backup.report.folders"))
+    let all: Vec<std.json.Value> = []
+    folders_flat(items(at(data, "folders")), mut all)
+    for f in all {
+        if num_of(f, "server_count") == 0.0 && num_of(f, "app_count") == 0.0 && num_of(f, "external_count") == 0.0 { continue }
+        let parts: Vec<str> = ["$server ${count_text(d, num_of(f, "server_count"))}"]
+        if !archive { parts.push(place_count(d, vault, f, "app_have", "app_count")) }
+        if folder { parts.push(place_count(d, place, f, "external_have", "external_count")) }
+        out.push("  ${folder_label(f)}: ${std.text.join(parts, ", ")}")
+    }
+    out.push("  ${w.t("settings.backup.report.plus")}")
+    if !is(data, "exact") { out.push("  ${w.t("settings.backup.verify.approx")}") }
+    let n = num_of(lacks, "count")
+    if folder && n > 0.0 {
+        out.push(""); out.push(many(d, "settings.backup.status.boxTitle", n))
+        let listed = items(at(lacks, "emails"))
+        for m in listed {
+            let from = at(m, "from")
+            let parts: Vec<str> = []
+            for x in [stamp(d, at(m, "date")), if text_of(from, "address") != "" { text_of(from, "address") } else { text_of(from, "name") }, text_of(m, "subject"), decode_utf7(text_of(m, "mailbox"))] { if x != "" { parts.push(x.clone()) } }
+            out.push("  ${std.text.join(parts, " | ")}")
+        }
+        let more = n - listed.len().to_f64()
+        if more > 0.0 { out.push("  ${many(d, "settings.backup.status.more", more)}") }
+    }
+    for x in ["", w.t("settings.backup.report.how"), ""] { out.push(x.clone()) }
+    std.text.join(out, "\n")
+}
+fn folder_label(f: std.json.Value) -> str { let n = mailbox_label(text_of(f, "name")); if n != "" { n } else { decode_utf7(text_of(f, "path")) } }

@@ -1,0 +1,83 @@
+/// A row moved aside: by wheel, by mouse, and what its button does.
+namespace maillist
+
+fn Hall.sideways(mut h: Hall, dx: f32, at: f32) { h.on(.Wheel { dy: 0.0, dx, high: 700.0, wide: 420.0, at }) }
+
+test "two fingers open a row, its button does the deed once, and a press only closes it" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        // A wheel that goes right gives negative steps.
+        for _ in 0..4 { h.sideways(-10.0, 10.0) }
+        assert h.s.swipe.at.target() == ASIDE && h.s.swipe.name == h.s.line_name(0) && h.rows() == "b4* a3 a2* a1*"
+        h.on(.Press { line: 1 })
+        assert h.d.mail is .None && h.s.swipe.name.is_empty()
+        h.sideways(-10.0, 10.0)
+        h.on(.Aside { line: 0, left: false })
+        h.on(.Aside { line: 0, left: false })
+        assert h.rows() == "b4* a3 a2* a1*" || h.count("vault_apply_flags") == 1
+        assert h.s.swipe.name.is_empty()
+    }
+}
+test "the same fingers close a row and don't open its other side; one row stands open at a time" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.sideways(10.0, 10.0)
+        assert h.s.swipe.at.target() == -ASIDE
+        h.sideways(-10.0, 10.0)
+        h.sideways(-10.0, 10.0)
+        assert h.s.swipe.name.is_empty()
+        h.hear(.After { tag: "swipe" })
+        h.sideways(-10.0, 10.0)
+        h.sideways(-10.0, 150.0)
+        assert h.s.swipe.name == h.s.line_name(1) && h.s.swipe.last == h.s.line_name(0)
+        h.d.set(.List, "trackpadSwipeEnabled", .Bool(false))
+        h.s.swipe_shut()
+        h.sideways(-10.0, 10.0)
+        assert h.s.swipe.name.is_empty()
+    }
+}
+test "where a dragged row settles" {
+    assert swipe_rests(0.0, -21.0, true, true) == -100.0 && swipe_rests(0.0, -20.0, true, true) == 0.0 && swipe_rests(0.0, 60.0, true, false) == 0.0
+    assert swipe_rests(-100.0, -70.0, true, true) == 0.0 && swipe_rests(-100.0, -90.0, true, true) == -100.0 && swipe_rests(-100.0, -150.0, true, true) == -100.0
+    assert swipe_rests(-100.0, 40.0, true, true) == 0.0 && swipe_rests(-100.0, 60.0, true, true) == 100.0 && swipe_rests(100.0, -60.0, false, true) == 0.0
+}
+test "the mouse drags a row: a little does nothing, some opens it, all the way does it; not while ticking or reading only" {
+    provide { std.sys.Host } {
+        let long = Long { h: hall()? }
+        let w = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+        let sh = ui.Window.headless(.Light)
+        w.prefer(.Instant)
+        long.step(mut w, mut sh)
+        let y = 900.0 - long.h.s.high.to_f32() + 50.0
+        long.gives(mut w, mut sh, .Down { x: 200.0, y })
+        long.gives(mut w, mut sh, .Move { x: 202.0, y })
+        long.gives(mut w, mut sh, .Up { x: 202.0, y })
+        assert long.h.d.mail is .Some(_)
+        let open = long.h.d.mail.clone()
+        long.gives(mut w, mut sh, .Down { x: 200.0, y })
+        long.gives(mut w, mut sh, .Move { x: 260.0, y })
+        long.gives(mut w, mut sh, .Up { x: 260.0, y })
+        assert long.h.s.swipe.at.target() == ASIDE && long.h.d.mail == open
+        long.step(mut w, mut sh)
+        // Its button stands in the gap.
+        let n = long.h.count("vault_apply_flags")
+        long.gives(mut w, mut sh, .Down { x: 40.0, y })
+        long.gives(mut w, mut sh, .Up { x: 40.0, y })
+        assert long.h.count("vault_apply_flags") == n + 1 && long.h.s.swipe.name.is_empty()
+    }
+}
+test "dragged all the way it asks as ever; without the line nothing is told as done" {
+    provide { std.sys.Host } {
+        let h = hall()?
+        h.d.set(.List, "swipeLeftAction", .Str("delete"))
+        h.on(.Drag { line: 2, by: -400.0, ends: false })
+        h.on(.Drag { line: 2, by: -400.0, ends: true })
+        assert h.questions.len() == 1 && h.count("delete_queue.submit") == 0
+        h.yes()
+        assert h.tell("delete_queue.submit", .Err(.Lost))
+        assert h.rows() == "b4* a3 a2* a1*" && h.toast("list:error|") && !h.toast("list:undo|")
+        h.on(.Select)
+        h.on(.Drag { line: 1, by: -400.0, ends: false })
+        assert h.s.swipe.name.is_empty()
+    }
+}

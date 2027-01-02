@@ -1,0 +1,12 @@
+/// The mail daemon that lies in the app: started when MailVault doesn't run, ended with the app.
+Package {
+    name: "helper"
+    version: "0.1.0"
+    caps: []
+    deps: []
+    ffi: Ffi {
+        symbols: ["helper_*"]
+        macos: Link { c_sources: ["helper.c"], c_flags: ["-Wall"] }
+        linux: Link { c_sources: ["helper.c"] }
+    }
+}
