@@ -59,7 +59,9 @@ fn language_item(d: frame.Desk) -> Item {
 }
 
 fn appearance_regular(d: frame.Desk) -> Page {
-    Page { cards: [card("regular", [theme_item(d, false), palette_item(d, false), scale_item(d), language_item(d)])] }
+    let all: Vec<Item> = [theme_item(d, false), palette_item(d, false), scale_item(d), language_item(d)]
+    if d.inside { all.push(blood_item(d)) }
+    Page { cards: [card("regular", all)] }
 }
 
 fn State.appearance_page(s: State, d: frame.Desk, section: str, version: str) -> Page {

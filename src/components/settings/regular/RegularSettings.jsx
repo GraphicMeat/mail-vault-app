@@ -18,6 +18,7 @@ import { Button } from '../../ui/Button';
 import { SettingsCard, SettingsPageLayout } from '../../ui/SettingsForm';
 import { DesktopViewEnv } from '../DesktopViewEnv';
 import { DefaultMailApp } from '../DefaultMailApp';
+import { InterfaceSettings } from '../InterfaceSettings';
 import { DailyTipsSetting } from '../DailyTipsSetting';
 import MailStorageLocation from '../MailStorageLocation';
 import { IS_APPSTORE_BUILD } from '../../../utils/buildFlags';
@@ -33,6 +34,7 @@ export function RegularAppearance({ onEnableAdvanced }) {
       <RegularAppearanceView themes={THEME_CHOICES} theme={themeMode} drawn={theme} onTheme={setTheme} palettes={PALETTES} palette={palette}
         onPalette={setPalette} scales={TEXT_SCALES} textScale={textScale} onTextScale={setTextScale}
         language={language} onLanguage={code => { setLocale(code).catch(() => {}); }}>
+        <InterfaceSettings />
         <MoreInAdvanced pageId="appearance" onEnable={onEnableAdvanced} />
       </RegularAppearanceView>
     </DesktopViewEnv>

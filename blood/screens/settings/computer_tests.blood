@@ -224,5 +224,9 @@ test "inside MailVault's app a switch leads back to today's interface, and elsew
         let went = false
         for o in d.take() { if o is .ToToday { update: false } { went = true } }
         assert went
+        // Also on the simple page, where a person looks first.
+        d.set(.Settings, "settingsAdvanced", jbool(false))
+        s.peek = false
+        assert !s.advanced(d) && page_of(s, d).item(BLOOD) is .Some(_)
     }
 }

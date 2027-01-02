@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 import { InterfaceSettings } from '../InterfaceSettings';
+import { RegularAppearance } from '../regular/RegularSettings';
 
 afterEach(() => { cleanup(); invoke.mockReset(); });
 const answers = (state, choose = () => new Promise(() => {})) => invoke.mockImplementation(name => (name === 'interface_state' ? state() : choose()));
@@ -27,5 +28,11 @@ describe('the Blood switch', () => {
     fireEvent.click(await screen.findByTestId('setting-blood'));
     expect(invoke).toHaveBeenLastCalledWith('interface_choose', { blood: true });
     expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+
+  it('stands on the simple Appearance page too, where a person looks first', async () => {
+    answers(() => Promise.resolve({ available: true, blood: false }));
+    render(<RegularAppearance onEnableAdvanced={() => {}} />);
+    expect(await screen.findByTestId('setting-blood')).toBeTruthy();
   });
 });

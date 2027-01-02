@@ -65,3 +65,23 @@ it('recovers the exact download-limit key from durable native state after a lost
   expect(manager.isRunning).toBe(false);
   off();
 });
+
+it('drops a frame that is behind the one shown, such as a late status reply', async () => {
+  let admission;
+  io.send.mockImplementation(async (_method, request) => {
+    admission ??= { id: request.operationId, attemptId: request.attemptId, type: request.type, status: 'deleting', currentPhase: 'delete', total: 30, completed: 0 };
+    return admission;
+  });
+  const shown = [];
+  const run = manager.start({ type: 'delete_everywhere', scope, onProgress: op => shown.push(op.completed) });
+  await vi.waitFor(() => expect(manager.operation.status).toBe('deleting'));
+  const emit = (operation, finished = false) => io.events['bulk-progress']({ payload: { operationId: admission.id, attemptId: admission.attemptId, operation: { ...admission, ...operation }, finished } });
+  emit({ completed: 30, currentPhase: 'backup' });
+  emit({ completed: 15 });
+  manager._accept(manager._owner, { ...admission, completed: 15 }, false);
+  expect(manager.operation).toMatchObject({ completed: 30, currentPhase: 'backup' });
+  // The end of the run is the truth, whatever it counts.
+  emit({ status: 'cancelled', completed: 12 }, true);
+  expect((await run).completed).toBe(12);
+  expect(shown.filter(n => n === 15)).toEqual([]);
+});

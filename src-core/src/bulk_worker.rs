@@ -376,20 +376,31 @@ impl Workflow {
                 }) && group.deleted.iter().all(|uid| attempted.contains(uid))
             })
     }
-    /// How far the current phase is, for the progress chip. A purge's
-    /// `completed_keys` counts what the server let go of, so its bar stood at
-    /// 100% while the vault and the backup were still being cleared.
-    pub fn phase_completed(&self) -> Option<usize> {
-        if self.intent.action() != Action::DeleteEverywhere { return None; }
+    /// How far the whole run is, in messages of `total`, for the progress chip.
+    /// `completed_keys` counts what the server let go of, which says nothing
+    /// about the steps before or after it.
+    pub fn run_completed(&self, total: usize) -> usize {
+        let action = self.intent.action();
+        let done = if action == Action::DeleteEverywhere { self.purge_step_done() } else {
+            self.groups.iter().map(|g| g.deleted.len() + match self.phase.as_str() {
+                "archive" => g.stored.len(),
+                "verify" => g.verified.len(),
+                "copy" => g.eligible.len(),
+                _ => 0,
+            }).sum()
+        };
+        run_share(action, &self.phase, done, total)
+    }
+    fn purge_step_done(&self) -> usize {
         let settled=|effect:PurgeEffect|!matches!(effect,PurgeEffect::Pending|PurgeEffect::Attempted);
         // One that failed or was refused has no further step: it is not waited for.
         let over=|t:&&PurgeTarget|t.refused || t.skipped || t.already_gone;
-        Some(self.purge_targets.iter().filter(|t| over(t) || match self.phase.as_str() {
+        self.purge_targets.iter().filter(|t| over(t) || match self.phase.as_str() {
             "delete" => t.approved() || t.server==PurgeEffect::Failed,
             "vault" => !t.approved() || settled(t.local),
             "backup" => !t.approved() || matches!(t.local,PurgeEffect::Conflict|PurgeEffect::Pending|PurgeEffect::Attempted) || settled(t.mirror),
             _ => t.proof.is_some(),
-        }).count())
+        }).count()
     }
     pub fn completed_keys(&self) -> Vec<serde_json::Value> {
         if self.intent.action() == Action::DeleteEverywhere {
@@ -523,6 +534,19 @@ fn purge_counts(w: &mut Workflow) {
     result.needs_resync = resync.len();
     w.errors = result.failed;
     w.purge_result = Some(result);
+}
+/// `done` messages of the step `phase`, as a share of the whole run: every step
+/// is an equal part of one bar, so a new step goes on where the last one ended.
+pub fn run_share(action: Action, phase: &str, done: usize, total: usize) -> usize {
+    let steps: &[&str] = match action {
+        Action::Delete => &["delete"],
+        Action::Archive => &["archive", "verify"],
+        Action::ArchiveAndDelete => &["archive", "verify", "delete"],
+        Action::ArchiveBackupDelete => &["archive", "verify", "copy", "delete"],
+        Action::DeleteEverywhere => &["identify", "delete", "vault", "backup"],
+    };
+    let step = steps.iter().position(|s| *s == phase).unwrap_or(0);
+    (step * total + done.min(total)) / steps.len()
 }
 /// Most targets one `Ports::purge_server_group` call carries.
 pub const PURGE_SERVER_UNIT: usize = 100;
