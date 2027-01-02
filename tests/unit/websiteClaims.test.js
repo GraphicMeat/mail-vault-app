@@ -42,6 +42,12 @@ describe('claims about MailVault', () => {
     expect(pagesWith(/Basic &mdash; read, reply, compose|MailVault is not a full replacement/)).toEqual([]);
   });
 
+  it('says how a plan bought from the app gets into it: nothing turns it on by itself', () => {
+    const signIn = en['settings.billing.signPremium'];
+    expect(read('website/help/premium.html').match(/Pay there.*?<\/li>/s)[0]).toContain(signIn);
+    expect(read('website/billing-success.html').match(/data-welcome-app hidden>([^<]*)/)[1]).toContain(signIn);
+  });
+
   it('offers no phone app before the stores have it', () => {
     if (STORES_LIVE) return;
     for (const dir of ['', ...LANGUAGES]) for (const { slug, platforms } of loadHelp().pages) {
@@ -52,6 +58,8 @@ describe('claims about MailVault', () => {
     }
     expect(read('website/help/search.html')).toContain('iPhone and Android: coming soon');
     expect(read('website/help/phone-setup.html')).toContain('The phone app is coming soon.');
+    expect(read('website/help/premium.html')).toContain('The phone apps and the Mac App Store version are coming soon.');
+    expect(read('website/privacy.html')).toContain('These apps are not in the App Store or on Google Play yet.');
     expect(read('website/faq/getting-started.html').match(/The phone app is coming soon\./g)).toHaveLength(2);
   });
 });

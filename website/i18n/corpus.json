@@ -3613,7 +3613,6 @@
     "2608ccfb8867": "Payment received",
     "dfe211eeae8b": "You’re in. Welcome to MailVault Premium.",
     "585fdddd8ce2": "Two quick steps: get the app, then open it from this page to switch Premium on.",
-    "7bd4ab9a9cc2": "Your Premium subscription is active. Return to the MailVault app, open Settings → Billing and refresh your subscription status to switch it on.",
     "20a9b425b046": "1. Download MailVault",
     "0bd26875d38c": "Already installed? Skip to step 2.",
     "89e020021f91": "Open this page on your Mac, Windows or Linux computer to download MailVault.",
@@ -5574,7 +5573,8 @@
     "31082e6d976c": "Google limits how much email one account can download in a day. Over IMAP, which MailVault uses, it is about 2,500 MB a day for all your apps together. After that, Google blocks the account for 1 to 24 hours. MailVault pauses the backup and tells you. An automatic backup tries again every hour. Start a manual backup again yourself. Both continue where they stopped, so a large mailbox takes several days. Google lists the current limits.",
     "6b49c0201bc3": "Your computer has no spelling dictionary. Install one for your language and restart MailVault. For English: Debian, Ubuntu, Mint: sudo apt install hunspell-en-us Fedora: sudo dnf install hunspell-en Arch, Manjaro: sudo pacman -S hunspell-en_us openSUSE: sudo zypper install myspell-en_US The Snap version cannot use these dictionaries and has its own. If it reports none, install the .deb version.",
     "2bad6516f68f": "MailVault tried several servers, and your mail servers too, and none answered. A company network or a VPN can block them. Select Check again, or try another network. Your saved email still opens. If only one mail server is blocked, MailVault names the server and the port. Give both to the person who runs your network.",
-    "25b968ded1ac": "Your password is right, but IMAP is turned off in Outlook.com. The server then answers: User is authenticated but not connected. Open Forwarding and IMAP in Outlook on the web, signed in with the same account. Turn on Let devices and apps use IMAP and save. In MailVault, sign in again. Or choose Microsoft Graph under Connect over. It does not need this setting."
+    "25b968ded1ac": "Your password is right, but IMAP is turned off in Outlook.com. The server then answers: User is authenticated but not connected. Open Forwarding and IMAP in Outlook on the web, signed in with the same account. Turn on Let devices and apps use IMAP and save. In MailVault, sign in again. Or choose Microsoft Graph under Connect over. It does not need this setting.",
+    "fefff9afbca6": "Your Premium subscription is active. Return to the MailVault app, open Settings → Billing and select “Sign In to Premium”. The email we send you switches it on."
   },
   "01": {
     "fc338f87a058": "Features",
