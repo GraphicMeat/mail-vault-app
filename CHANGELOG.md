@@ -22,9 +22,10 @@
 - Changed: a migration to Outlook says beforehand that emails arrive marked as drafts there, and it keeps stars.
 - Fixed: a scheduled email whose Sent copy the server refused was left without any copy. It now stays in your vault.
 - Fixed: an edit to a scheduled email that could not be saved could still change its text.
-- Fixed: when a mail server renumbered a folder, backup reported success without saving the folder's new emails. It now saves them, and saved emails the server no longer lists stay in their folder instead of disappearing from it.
+- Fixed: when a mail server renumbered a folder, backup reported success without saving the folder's new emails. It now saves them, and saved emails the server no longer lists stay in their folder instead of disappearing from it. They stay saved when the server lists them again.
 - Fixed: a backup counts an email as failed when another email is saved under its number, instead of passing over it in silence.
-- Fixed: importing a backup ZIP left out an email when a different one had the same number, and added an email twice when your vault had it under another number. Only emails already in your vault are skipped now, and you see how many.
+- Fixed: importing a backup ZIP left out an email when a different one had the same number, and added an email twice when your vault had it under another number. Only emails already saved in your vault are skipped now, and you see how many.
+- Fixed: importing an MBOX file or mail from another app passed over an email that MailVault had only downloaded for reading, and that email could later disappear. The import now saves it in your vault.
 - Fixed: an MBOX import that stops before the end of the file now says so, and an incomplete ZIP import no longer claims that nothing in your vault was changed.
 - Fixed: exporting a ZIP or MBOX now tells you how many emails could not be read. An export that fails no longer destroys the file it was replacing, wherever MailVault may write beside it.
 - Fixed: lines that begin with ">From" changed after an MBOX export and import.

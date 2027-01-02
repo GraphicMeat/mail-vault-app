@@ -181,9 +181,9 @@ pub fn date_window(def: &ViewDef, now: i64) -> (Option<i64>, Option<i64>) {
     }
     // Up to 2.29 a picked day was kept as its UTC midnight, or its last UTC second from a search:
     // that calendar day, whole, here (`savedDay` in src/utils/localDay.js).
-    const DAY: i64 = 86_400;
-    let from = def.date_from.map(|s| if s % DAY == 0 { local_day(s, &chrono::Local).map_or(s, |d| d.0) } else { s });
-    let to = def.date_to.map(|s| if s % DAY == 0 || s % DAY == DAY - 1 { local_day(s, &chrono::Local).map_or(s, |d| d.1) } else { s });
+    let day = crate::clock::DAY_MS / 1000;
+    let from = def.date_from.map(|s| if s % day == 0 { local_day(s, &chrono::Local).map_or(s, |d| d.0) } else { s });
+    let to = def.date_to.map(|s| if s % day == 0 || s % day == day - 1 { local_day(s, &chrono::Local).map_or(s, |d| d.1) } else { s });
     (from, to)
 }
 
