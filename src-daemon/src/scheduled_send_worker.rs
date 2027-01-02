@@ -18,14 +18,12 @@
 //! what the periodic pass does.
 
 use crate::account_lifecycle::{AccountStamp, OperationPermit};
-use crate::handlers::smtp::{file_sent_until_held, message_id_header_of};
 use crate::state::DaemonState;
 use mailvault_core::app_db::{self, scheduled};
 use mailvault_core::backoff::RetryPolicy;
 use mailvault_core::imap::ImapConfig;
 use mailvault_core::send::classify::{classify_failure, SendVerdict};
 use mailvault_core::send::outbox::{next_state, OutboxState};
-use mailvault_core::send::sent_policy::{sent_copy_policy, SentCopy};
 use mailvault_core::smtp::{self, FrozenEnvelope};
 use mailvault_core::vault_files;
 use serde_json::json;
@@ -224,7 +222,9 @@ struct StoredEnvelope {
 }
 
 enum Outcome {
-    Sent,
+    /// It went out. `kept`: a sent copy is on this device or the server's own,
+    /// so the frozen one may go.
+    Sent { kept: bool },
     /// Genuinely offline per `NetGate`, or the keychain gate is blocked —
     /// never counted against the row and never terminal, whatever `attempts`
     /// already says.
@@ -331,13 +331,14 @@ async fn attempt_row_with(state: &Arc<DaemonState>, snapshot: &scheduled::Schedu
     };
 
     let outcome = match prepared {
-        Ok((account, stored)) => send_one(state, row, account, stored, operation.clone()).await,
+        Ok((account, stored)) => send_one(state, row, account, stored, original.clone(), operation.clone()).await,
         Err(outcome) => outcome,
     };
     #[cfg(test)]
     let _terminal_done = terminal_pause(&app_dir, &id).await;
     let (status, error) = match outcome {
-        Outcome::Sent => {
+        Outcome::Sent { kept: false } => ("sent", String::new()),
+        Outcome::Sent { kept: true } => {
             // The delete can list the mailbox under its lock: off the runtime.
             let (st, account_id, mailbox, uid) = (Arc::clone(state), row.account_id.clone(), row.mailbox.clone(), row.uid);
             let (child_owner, child_stamp) = (operation.clone(), original.clone());
@@ -535,7 +536,7 @@ async fn prepare_send(state: &Arc<DaemonState>, row: &scheduled::ScheduledSend) 
     Ok((account, stored))
 }
 
-async fn send_one(state: &Arc<DaemonState>, row: &scheduled::ScheduledSend, account: ImapConfig, mut stored: StoredEnvelope, operation: OperationPermit) -> Outcome {
+async fn send_one(state: &Arc<DaemonState>, row: &scheduled::ScheduledSend, account: ImapConfig, mut stored: StoredEnvelope, original: AccountStamp, operation: OperationPermit) -> Outcome {
     let root = match crate::handlers::common::vault_root(state) {
         // The vault being unreachable (an external drive unplugged) is not a
         // network problem and not unfixable — it is worth another try later.
@@ -582,8 +583,11 @@ async fn send_one(state: &Arc<DaemonState>, row: &scheduled::ScheduledSend, acco
                     stored.remind_days,
                 );
             }
-            append_to_sent(state, &account, &row.account_id, stored.sent_mailbox, &result, operation.clone());
-            Outcome::Sent
+            let filed = crate::handlers::compose::file_scheduled_sent(state, &account, &row.account_id, stored.sent_mailbox, result, original, operation).await;
+            if let Err(e) = &filed {
+                warn!("[scheduled-send] sent {} but its sent copy could not be written, the frozen one stays: {e}", row.id);
+            }
+            Outcome::Sent { kept: filed.is_ok() }
         }
         // Ahead of the network probe: a send that may have gone out (an SMTP
         // connection cut after DATA, a Graph or JMAP request with no answer)
@@ -611,100 +615,12 @@ async fn transient_or_offline(state: &Arc<DaemonState>, e: String) -> Outcome {
     }
 }
 
-/// Best-effort Sent-folder append, mirroring `handlers::smtp::smtp_send_email`'s
-/// background branch: dedicated no-compress session (never the pool — the
-/// Hostinger APPEND hang `smtp.rs` documents), same completion event name so
-/// nothing in the frontend needs to learn a second one. Never gates the row's
-/// own `sent` status — that already landed before this is spawned.
-fn append_to_sent(
-    state: &Arc<DaemonState>,
-    account: &ImapConfig,
-    account_id: &str,
-    sent_mailbox: Option<String>,
-    result: &smtp::SendResult,
-    operation: OperationPermit,
-) {
-    // Microsoft Graph filed its own Sent copy, and a Graph account has no
-    // IMAP. (Nothing local was staged for a scheduled send, so there is no
-    // completion event to send either.)
-    if sent_copy_policy(account, result) == SentCopy::ServerFiled {
-        return;
-    }
-    let Some(mailbox) = sent_mailbox.filter(|m| !m.is_empty()) else { return };
-    let raw_bytes = result.raw_rfc2822.clone();
-    let account = account.clone();
-    let state = Arc::clone(state);
-    let account_id = account_id.to_string();
-    let message_id = result.message_id.clone();
-    tokio::spawn(async move {
-        let _actual_owner = operation;
-        #[cfg(test)]
-        let _append_done = tests::append_pause(&state.app_dir).await;
-        let mailbox_for_closure = mailbox.clone();
-        let verified: Result<Result<(u32, u32, Option<u32>), String>, _> = tokio::time::timeout(
-            Duration::from_secs(60),
-            async {
-                let mut session = crate::imap::create_imap_session_no_compress(&account, &state.imap_pool)
-                    .await
-                    .map_err(|e| format!("dedicated session create failed: {e}"))?;
-                let res = crate::imap::append_email_verified(&mut session, &mailbox_for_closure, &raw_bytes, "\\Seen", None, None).await;
-                let _ = session.logout().await;
-                res
-            },
-        )
-        .await;
-        let (mut ok, verify_payload) = match verified {
-            Ok(Ok((before, after, found_uid))) => {
-                (true, json!({"existsBefore": before, "existsAfter": after, "foundUid": found_uid}))
-            }
-            Ok(Err(e)) => (false, json!({"error": e})),
-            Err(_) => (false, json!({"error": "timeout"})),
-        };
-        if verify_payload["error"].as_str().is_some_and(crate::imap::sent_copy_lost) {
-            if let Some(mid) = message_id_header_of(&raw_bytes) {
-                ok = file_sent_until_held(&account, &state.imap_pool, &mailbox, &raw_bytes, &mid).await;
-            }
-        }
-        state.events.emit(
-            "send-server-append-complete",
-            json!({"accountId": account_id, "mailbox": mailbox, "messageId": message_id, "ok": ok, "verify": verify_payload}),
-        );
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::{json, Value};
 
-    static APPEND_GATES: crate::test_gates::Gates<std::path::PathBuf, crate::test_gates::AsyncDoneGate> = crate::test_gates::Gates::new();
-    pub(super) async fn append_pause(path: &std::path::Path) -> Option<crate::credentials::TestTaskDone> {
-        APPEND_GATES.pause_done(path).await
-    }
-    struct AppendPause {
-        release: Option<tokio::sync::oneshot::Sender<()>>,
-        entered: std::sync::mpsc::Receiver<()>,
-        done: Option<std::sync::mpsc::Receiver<()>>,
-    }
-    impl AppendPause {
-        fn arm(state: &Arc<DaemonState>) -> Self {
-            let (notice, release, finished) = APPEND_GATES.hold_done(state.app_dir.clone());
-            Self { release: Some(release), entered: notice, done: Some(finished) }
-        }
-        fn entered(&self) { self.entered.recv_timeout(Duration::from_secs(5)).expect("actual scheduled append child entered"); }
-        fn finish(&mut self) {
-            let _ = self.release.take().unwrap().send(());
-            self.done.take().unwrap().recv_timeout(Duration::from_secs(10)).expect("actual scheduled append child completed");
-        }
-    }
-    impl Drop for AppendPause {
-        fn drop(&mut self) {
-            if let Some(release) = self.release.take() { let _ = release.send(()); }
-            if let Some(done) = self.done.take() {
-                if done.recv_timeout(Duration::from_secs(10)).is_err() { std::process::abort(); }
-            }
-        }
-    }
+    use crate::handlers::smtp::tests::AppendPause;
 
     fn st() -> Arc<DaemonState> {
         let dir =
@@ -784,6 +700,47 @@ mod tests {
             && after.fire_at == before.fire_at && server.sent_messages().is_empty(),
             "stale due row changed sending gate or sent bytes: before={before:?} after={after:?} sent={}",
             server.sent_messages().len());
+    }
+
+    /// The server takes the mail and refuses its Sent copy: the text stays, in the vault's Sent folder.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_sent_copy_leaves_the_scheduled_mail_in_the_vault() {
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _restore = crate::credentials::TestEnvRestore::capture();
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let server = mock_imap::MockImap::start(
+            mock_imap::Scenario::new().mailbox(mock_imap::state::Mailbox::new("Sent"))
+                .fault(mock_imap::Trigger::on("APPEND"), mock_imap::Action::RefuseWith("NO".into(), "[OVERQUOTA] Mailbox is full".into())),
+        );
+        let s = st();
+        let account = json!({
+            "email":"luke@mock.test", "password":"hunter2",
+            "imapHost":server.host(), "imapPort":server.port(),
+            "smtpHost":server.host(), "smtpPort":server.smtp_port(), "smtpSecure":false,
+        });
+        let creds = s.app_dir.join("credentials.json");
+        std::fs::write(&creds, json!({"acc1":account.to_string()}).to_string()).unwrap();
+        std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
+        let params = json!({
+            "accountId":"acc1", "account":account, "sentMailbox":"Sent",
+            "email":{"to":"partner@example.com", "subject":"Contract", "text":"the terms"},
+            "localTime":"2026-10-01T09:00", "tz":"Europe/Vilnius", "fireAt":1,
+        });
+        let row = crate::handlers::scheduled::route(&s, "scheduled.create", &params, json!(1)).await.unwrap().result.unwrap();
+        let mut events = s.events.subscribe();
+        let sent = crate::handlers::scheduled::route(&s, "scheduled.send_now", &json!({"id":row["id"]}), json!(1)).await.unwrap().result.unwrap();
+        assert_eq!(sent["status"], json!("sent"));
+        tokio::time::timeout(Duration::from_secs(60), async {
+            loop {
+                let line = events.recv().await.unwrap();
+                let (event, payload) = mailvault_core::daemon_ipc::parse_event(&line).unwrap();
+                if event == "send-server-append-complete" { break assert_eq!(payload["ok"], json!(false), "{payload}"); }
+            }
+        }).await.unwrap();
+        let kept = crate::custody::read_folder_entries(&s, "acc1", "Sent").unwrap();
+        assert_eq!(kept.iter().map(|(_, e)| (&e["source"], &e["subject"])).collect::<Vec<_>>(), [(&json!("local_sent"), &json!("Contract"))]);
+        assert!(vault_files::exists(&s.data_dir, "acc1", "Sent", kept[0].0 as u32));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1155,8 +1112,8 @@ mod tests {
             Err(_) => panic!("test credentials and envelope are valid"),
         };
         let stamp = s.account_lifecycle.capture("acct1").unwrap();
-        let operation = s.account_lifecycle.try_operation(&[stamp]).unwrap();
-        let sent = send_one(&s, &row, account, envelope, operation).await;
+        let operation = s.account_lifecycle.try_operation(std::slice::from_ref(&stamp)).unwrap();
+        let sent = send_one(&s, &row, account, envelope, stamp, operation).await;
         let reminders = app_db::with(&s.app_dir, |c| follow_up::list(c, Some("acct1"))).unwrap();
         let checked = match reminders.first() {
             Some(reminder) => Some(crate::follow_up_worker::check_row(&s, reminder).await),
@@ -1164,7 +1121,7 @@ mod tests {
         };
         std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
 
-        assert!(matches!(sent, Outcome::Sent), "the scheduled send went out");
+        assert!(matches!(sent, Outcome::Sent { kept: true }), "the scheduled send went out");
         assert_eq!(m.submitted().len(), 1, "one EmailSubmission");
         assert_eq!(reminders.len(), 1, "the reminder is recorded");
         assert_eq!(reminders[0].message_id, "<sched1@x>");
