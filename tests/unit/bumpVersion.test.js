@@ -68,8 +68,11 @@ function fixture(buildStub, { version = '1.2.3', bump = 'patch', extra = {} } = 
     'website/de/index.html': old,
     'website/de/about.html': 'about\n',
     'website/ja/index.html': old,
+    'website/premium/index.html': 'premium\n',
     'website/sitemap.xml': '<urlset>old</urlset>\n',
     'website/i18n/i18n.mjs': buildStub,
+    // The help pages have a builder and tests of their own.
+    'scripts/build-help.mjs': "console.log('built');\n",
     // No registry: Cargo.lock is not what this covers.
     'stub-bin/cargo': '#!/bin/sh\nexit 0\n',
     ...extra,
