@@ -524,14 +524,16 @@ impl Engine {
 
     /// One background run inside `budget`; see the module doc. The mail is not counted as
     /// notified until [`Engine::background_commit`] is called with the returned token. One run at
-    /// a time: a call while another runs returns an empty run at once.
+    /// a time: a call while another runs only waits for the sends (the app was left again with one
+    /// on its way), and returns an empty run.
     pub fn background_fetch(&self, budget: Duration) -> Result<BackgroundRun, EngineError> {
         let start = Instant::now();
         let _running = match self.shared().background.running.try_lock() {
             Ok(guard) => guard,
             Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => {
-                self.shared().log("[background] a run is already in progress; this one returns with nothing");
+                self.shared().log("[background] a run is already in progress; this one waits for the sends alone");
+                self.finish_sends(start + budget);
                 return Ok(BackgroundRun::default());
             }
         };
@@ -548,7 +550,8 @@ impl Engine {
             && self.has_reachable_account();
         // Due now, due before the run ends (Send Delay), or on the wire: iOS suspends the app once
         // the run on leaving the front has ended.
-        let sends = crate::outbox::to_send(self.shared(), now_ms().saturating_add(i64::try_from(budget.as_millis()).unwrap_or(i64::MAX)));
+        let deadline = start + budget;
+        let sends = self.sends_until(deadline);
         let checks = crate::followup::has_due(self.shared(), now_ms());
         let wakes = crate::snooze::has_due(self.shared(), now_ms());
         if !notifications && !download && sends.is_empty() && !checks && !wakes {
@@ -559,7 +562,6 @@ impl Engine {
             let woke = crate::snooze::wake_due(self.shared(), now_ms());
             self.shared().log(&format!("[background] woke {woke} snoozed"));
         }
-        let deadline = start + budget;
         // Sends and follow-up checks beside the INBOX passes, each on its own worker thread.
         if !sends.is_empty() {
             self.outbox().wake_for_run(self.shared());
@@ -572,14 +574,15 @@ impl Engine {
                 self.shared().log(&format!("[background] download: {e}"));
             }
         }
-        if !sends.is_empty() && !self.outbox().wait_for(self.shared(), &sends, deadline) {
-            self.shared().log("[background] the outbox did not finish inside the budget; it goes on while the app runs");
-        }
+        self.wait_sends(&sends, deadline);
         if let Some(mark) = checking {
             if !self.shared().followup.wait_pass(mark, deadline) {
                 self.shared().log("[background] the follow-up checks did not finish inside the budget; they go on while the app runs");
             }
         }
+        // A message sent during the run: the user came back, sent it and left again. Android starts
+        // no second worker for that.
+        self.wait_sends(&self.sends_until(deadline), deadline);
         let (mail, collected) = run?;
         // Notifications off: a reminder is listed, never posted.
         let followups = if notifications { crate::followup::to_announce(self.shared()) } else { Vec::new() };
@@ -593,6 +596,27 @@ impl Engine {
             token
         });
         Ok(BackgroundRun { mail, followups, commit })
+    }
+
+    /// What the outbox has to send by `deadline`, and what is on the wire.
+    fn sends_until(&self, deadline: Instant) -> Vec<crate::outbox::ToSend> {
+        let left = deadline.saturating_duration_since(Instant::now()).as_millis();
+        crate::outbox::to_send(self.shared(), now_ms().saturating_add(i64::try_from(left).unwrap_or(i64::MAX)))
+    }
+
+    fn wait_sends(&self, sends: &[crate::outbox::ToSend], deadline: Instant) {
+        if !sends.is_empty() && !self.outbox().wait_for(self.shared(), sends, deadline) {
+            self.shared().log("[background] the outbox did not finish inside the budget; it goes on while the app runs");
+        }
+    }
+
+    /// Sends what is due by `deadline` and waits for it.
+    fn finish_sends(&self, deadline: Instant) {
+        let sends = self.sends_until(deadline);
+        if !sends.is_empty() {
+            self.outbox().wake_for_run(self.shared());
+            self.wait_sends(&sends, deadline);
+        }
     }
 
     /// The INBOX passes of a run that started at `start` with `budget` (notifications on): the
