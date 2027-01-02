@@ -1556,15 +1556,18 @@ pub fn next_free(path: &Path) -> PathBuf {
         Some(i) => (&name[..i], &name[i..]),
         None => (name.as_str(), ""),
     };
-    // ponytail: a linear probe, capped — the same shape as the Downloads
-    // probe in the viewer, and the cap keeps a pathological folder finite.
-    for n in 1..1000 {
-        let candidate = path.with_file_name(format!("{} ({}){}", base, n, ext));
-        if !taken(&candidate) {
-            return candidate;
-        }
+    // Doubling, then halving: a view of thousands of `scan.pdf` asks some
+    // twenty names for each, not all the earlier ones.
+    let numbered = |n: u64| path.with_file_name(format!("{base} ({n}){ext}"));
+    let (mut held, mut free) = (0, 1);
+    while taken(&numbered(free)) {
+        (held, free) = (free, free * 2);
     }
-    path.with_file_name(format!("{} ({}){}", base, std::process::id(), ext))
+    while free - held > 1 {
+        let n = held + (free - held) / 2;
+        if taken(&numbered(n)) { held = n } else { free = n }
+    }
+    numbered(free)
 }
 
 /// Write a message's attachments into a folder of their own.
@@ -3601,5 +3604,17 @@ R0lGODlhAQABAAAAACw=\r\n\
         let gate = |work: &mut dyn FnMut() -> Result<(), String>| work();
         assert_eq!(prefetch_attachments(root, "acct", "INBOX", &marks, &gate).unwrap(), 1);
         assert_eq!(prefetch_attachments(root, "acct", "INBOX", &marks, &gate).unwrap(), 0, "above the mark");
+    }
+
+    #[test]
+    fn more_than_a_thousand_files_of_one_name_all_get_a_name_of_their_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wanted = tmp.path().join("scan.pdf");
+        for _ in 0..1005 {
+            let free = next_free(&wanted);
+            assert!(!free.exists(), "{free:?} is taken");
+            std::fs::write(free, b"x").unwrap();
+        }
+        assert!(tmp.path().join("scan (1004).pdf").exists());
     }
 }
