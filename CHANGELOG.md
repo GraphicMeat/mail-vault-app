@@ -14,6 +14,7 @@
 - Fixed: "Include emails from your vault" in a migration did nothing. Emails your vault keeps and the old server no longer has now go along, each in its folder.
 - Fixed: "Resume" on the notice of an unfinished migration only opened Settings. It now resumes the migration.
 - Fixed: a saved view listed every email of a conversation as a row of its own. It now shows one row per conversation with its count, like the inbox, on the computer and the phone. Unfold or open it to see the whole conversation, your own replies too. The view's number still counts only the emails it finds.
+- Fixed: the progress bar of a bulk delete or archive ran to the end and started over for every step, so it jumped back and forth. It now fills once, from the first step to the last.
 
 ## [2.29.0] - 2026-12-31
 

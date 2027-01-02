@@ -404,6 +404,13 @@ struct Admission {
     in_flight: bool,
 }
 
+fn terminal(status: &str) -> bool {
+    matches!(status, "complete" | "cancelled" | "error")
+}
+/// Live counts and checkpoints race: a run's bar only ever moves forward.
+fn forward(shown: &Value, completed: usize) -> usize {
+    completed.max(shown["completed"].as_u64().unwrap_or(0) as usize)
+}
 pub struct CheckpointSeed {
     base: Arc<Pending>,
     id: String,
@@ -440,8 +447,10 @@ impl CheckpointSeed {
         let encoded = raw.to_string();
         let pending = Arc::new(Pending::parse(raw)?);
         let mut snapshot = pending.snapshot(&work.status);
-        if let Some(completed) = work.phase_completed().filter(|_| matches!(work.status.as_str(), "starting" | "deleting")) {
-            snapshot["completed"] = json!(completed);
+        // A run that ended says what it did. A finished purge went through every
+        // target, and its result says what was kept.
+        if !terminal(&work.status) || (work.status == "complete" && work.intent.action() == Action::DeleteEverywhere) {
+            snapshot["completed"] = json!(work.run_completed(pending.keys.len()));
         }
         Ok(PreparedCheckpoint {
             base: self.base,
@@ -497,7 +506,8 @@ impl ResumeSeed {
         raw["status"] = json!("starting");
         let encoded = raw.to_string();
         let pending = Arc::new(Pending::parse(raw)?);
-        let snapshot = pending.snapshot("starting");
+        let mut snapshot = pending.snapshot("starting");
+        snapshot["completed"] = json!(work.run_completed(pending.keys.len()));
         Ok(PreparedResume {
             base: self.base,
             pending,
@@ -915,7 +925,10 @@ impl Coordinator {
     /// Live provider counts are presentation only, never completion proof.
     pub fn progress(&mut self, id: &str, completed: usize, errors: usize) -> Option<Value> {
         let active = self.active.as_mut().filter(|a| a.id == id)?;
-        active.snapshot["completed"] = json!(completed);
+        let phase = active.snapshot["currentPhase"].as_str().unwrap_or_default();
+        let total = active.snapshot["total"].as_u64().unwrap_or(0) as usize;
+        let completed = crate::bulk_worker::run_share(active.intent.action(), phase, completed, total);
+        active.snapshot["completed"] = json!(forward(&active.snapshot, completed));
         active.snapshot["errors"] = json!(errors);
         Some(active.snapshot.clone())
     }
@@ -1028,8 +1041,14 @@ impl Coordinator {
         self.validate_checkpoint(prepared)?;
         self.pending = Ok(Some(prepared.pending.clone()));
         self.pending_current = true;
-        self.active.as_mut().unwrap().snapshot = prepared.snapshot.clone();
-        Ok(prepared.snapshot.clone())
+        let active = self.active.as_mut().unwrap();
+        let mut snapshot = prepared.snapshot.clone();
+        if !terminal(snapshot["status"].as_str().unwrap_or_default()) {
+            let completed = snapshot["completed"].as_u64().unwrap_or(0) as usize;
+            snapshot["completed"] = json!(forward(&active.snapshot, completed));
+        }
+        active.snapshot = snapshot.clone();
+        Ok(snapshot)
     }
     /// Synchronous compatibility seam for callers already owning this value.
     /// Daemon workers use seed/prepare/validate/persist/publish off bulk locks.

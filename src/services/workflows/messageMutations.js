@@ -3546,7 +3546,7 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
           const run = await bulkOperationManager.start({ type: 'delete_everywhere', scope: runScope, panel: show && !retry, onProgress: progress });
           // A row cached before native identity existed is refused as "needs resync":
           // sync its mailbox, re-prove the row and run once more rather than drop the delete.
-          try { return await retryAfterResync(run, runScope, progress, show && !retry, seenRow); }
+          try { return await retryAfterResync(run, runScope, progress, seenRow); }
           catch (error) { console.warn('[purgeEverywhere] retry after resync failed:', error); return run; }
         });
       } catch (error) { failure = error; }

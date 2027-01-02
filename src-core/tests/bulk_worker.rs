@@ -293,22 +293,26 @@ async fn purge_everywhere_matches_actual_js_imap_oracle() {
     assert_eq!(serde_json::to_value(&work).unwrap()["purgeResult"], case["result"]);
     assert_eq!(work.status, "complete");
 }
-/// The chip's bar follows the step it names. The server's answer alone counted
-/// as done, so "Removing from your vault" stood at 100% from its first message
-/// to the last, with the backup still to clear.
+/// The chip's bar is one walk from 0 to the whole run. Each step used to count
+/// from 0 again, so a delete everywhere filled the bar four times over.
 #[tokio::test]
-async fn a_purge_counts_the_step_it_is_in() {
+async fn the_bar_walks_once_through_the_whole_run() {
     let hint = |uid: u32| json!({"accountId":"acc1","mailbox":"INBOX","uid":uid,"messageIdPresent":true,"messageId":format!("{uid}@test"),
         "nativeIdentity":{"accountId":"acc1","mailbox":"INBOX","uidValidity":1,"originHash":"fake-origin"}});
-    let scope: Scope = serde_json::from_value(json!({"accountId":"acc1","mailbox":"INBOX","keys":[1,2],"targetHints":[hint(1),hint(2)]})).unwrap();
-    let mut work = Workflow::new(FrozenIntent::freeze(Action::DeleteEverywhere, scope, &["acc1".into()], &[]));
-    let mut ports = Fake::default();
-    run(&mut work, &mut ports).await.unwrap();
-    let mut seen: Vec<(String, usize)> = ports.checkpoints.iter().map(|w| (w.phase.clone(), w.phase_completed().unwrap())).collect();
-    seen.dedup();
-    let step = |phase: &str| seen.iter().filter(|(p, _)| p == phase).map(|(_, n)| *n).collect::<Vec<_>>();
-    assert_eq!((step("delete"), step("vault"), step("backup")), (vec![0, 2], vec![0, 1, 2], vec![0, 1, 2]), "{seen:?}");
-    assert_eq!(work.completed_keys().len(), 2);
+    for action in [Action::DeleteEverywhere, Action::Archive, Action::Delete, Action::ArchiveAndDelete, Action::ArchiveBackupDelete] {
+        let scope: Scope = serde_json::from_value(json!({"accountId":"acc1","mailbox":"INBOX","keys":(1..=8).collect::<Vec<u32>>(),
+            "targetHints":(1..=8).map(hint).collect::<Vec<_>>()})).unwrap();
+        let mut work = Workflow::new(FrozenIntent::freeze(action, scope, &["acc1".into()], &[]));
+        let mut ports = Fake::default();
+        run(&mut work, &mut ports).await.unwrap();
+        let seen: Vec<(String, usize)> = ports.checkpoints.iter().map(|w| (w.phase.clone(), w.run_completed(8))).collect();
+        assert!(seen.windows(2).all(|w| w[0].1 <= w[1].1), "{action:?} went back: {seen:?}");
+        assert_eq!((seen[0].1, seen.last().unwrap().1), (0, 8), "{action:?}: {seen:?}");
+        // Full only once the last step is through, so no step stands at 100%.
+        let last = seen.last().unwrap().0.clone();
+        assert!(seen.iter().all(|(phase, n)| *n < 8 || *phase == last), "{action:?}: {seen:?}");
+        assert_eq!(work.completed_keys().len(), 8);
+    }
 }
 #[tokio::test]
 async fn purge_original_generation_and_origin_conflicts_have_no_effects() {

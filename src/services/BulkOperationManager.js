@@ -358,9 +358,12 @@ export class BulkOperationManager {
       !terminal(operation.status)
     )
       return false;
+    const behind = owner.attempt && this._behind(operation);
     owner.attempt = operation.attemptId;
-    this._operation = { ...operation };
-    this._emit(owner);
+    if (!behind) {
+      this._operation = { ...operation };
+      this._emit(owner);
+    }
     // Updating a Map entry does not change its position: the status entry
     // may already contain drain. Retain exact target frames before replaying it.
     for (const event of owner.early.values())
@@ -370,6 +373,11 @@ export class BulkOperationManager {
     owner.early.clear();
     if (inactive && terminal(operation.status)) void this._finish(owner);
     return true;
+  }
+  // The daemon's count only goes up within an attempt, so a running snapshot
+  // with a lower one is late (a status reply that an event overtook).
+  _behind(operation) {
+    return !terminal(operation.status) && operation.completed < this._operation.completed;
   }
   _record(owner, target) {
     if (!supportedTarget(target)) return;
@@ -400,6 +408,7 @@ export class BulkOperationManager {
       return;
     this._record(owner, event.target);
     if (terminal(this._operation.status) && !event.finished) return;
+    if (!event.finished && this._behind(event.operation)) return;
     this._operation = { ...event.operation };
     this._emit(owner);
     if (event.finished) void this._finish(owner);
