@@ -4553,6 +4553,8 @@
   "settings.billing.unknownDevice": "不明なデバイス",
   "settings.billing.replacedDevice": "空きを作るため、デバイス「{{device}}」を置き換えました。",
   "settings.billing.alreadySubscribed": "このアドレスはすでにPremiumをご利用中のため、請求は発生していません。メールでお送りするコードでサインインしてください。",
+  "settings.billing.trialNewCustomers": "新規のお客様は {{days}} 日間無料",
+  "settings.billing.paidSignIn": "ブラウザで支払いが済みましたか？「Premium にサインイン」を選んでください。支払いに使ったアドレスにコードを送ります。そのコードで、ここで Premium が有効になります。",
   "settings.billing.noLongerActive": "MailVault Premium は無効になりました",
   "settings.billing.portalFailed": "課金ポータルを開けませんでした。",
   "settings.billing.seatNotReleased": "デバイスの枠を解放できませんでした。サブスクリプションが同期されるまで、このデバイスは上限に数えられることがあります。",

@@ -49,7 +49,7 @@ export function PremiumOffer({ onChoose, className = 'mt-5' }) {
   const t = useT();
   const pricing = useSettingsStore((s) => s.premiumPricing);
   useEffect(() => { ensurePremiumPricing(); }, []);
-  const { limited, trialDays, yearly, monthly } = premiumOffer(pricing);
+  const { limited, trialDays, trialForNew, yearly, monthly } = premiumOffer(pricing);
   // Same words as the Billing tab: outside USD, GBP and EUR the price is the
   // EUR base, converted (adaptive) or charged as is (fallback).
   const mode = pricing?.pricingMode;
@@ -68,8 +68,8 @@ export function PremiumOffer({ onChoose, className = 'mt-5' }) {
       )}
       <div className={`flex flex-col gap-3 ${limited ? 'mt-5' : ''}`}>
         <PlanButton plan={yearly} best onChoose={onChoose} priceKey="lifecycle.freeNudge.offer.perYear"
-          title={trialDays ? t('lifecycle.freeNudge.cta') : t('settings.billing.yearly')}
-          sub={trialDays ? t('lifecycle.freeNudge.offer.trialDays', { days: trialDays }) : null} />
+          title={trialDays && !trialForNew ? t('lifecycle.freeNudge.cta') : t('settings.billing.yearly')}
+          sub={trialDays ? t(trialForNew ? 'settings.billing.trialNewCustomers' : 'lifecycle.freeNudge.offer.trialDays', { days: trialDays }) : null} />
         <PlanButton plan={monthly} onChoose={onChoose} priceKey="lifecycle.freeNudge.offer.perMonth"
           title={t('settings.billing.monthly')} sub={t('settings.billing.cancelAnytime')} />
       </div>

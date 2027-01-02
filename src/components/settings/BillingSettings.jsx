@@ -54,6 +54,7 @@ import { BillingPlanView, BillingDevicesView, ManageSubscriptionButton } from '.
 const AUTO_REFRESH_COOLDOWN = 60_000;  // 60s for focus/mount
 const MANUAL_REFRESH_COOLDOWN = 10_000; // 10s for button clicks
 const CODE_LIFETIME = 10 * 60_000;      // a mailed sign-in code works this long
+const CHECKOUT_FRESH = 24 * 3600_000;    // opened this lately, a checkout may have been paid
 const STALE_THRESHOLD = 3600_000;       // 1h before mount auto-refresh
 
 function formatDate(dateStr) {
@@ -207,12 +208,16 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   const [cooldownRemaining, setCooldownRemaining] = useState(0);
   const [pricing, setPricing] = useState(null); // { currency, currencySource, plans: [...] }
   // The server knows who had the trial already: offered only where it says so.
-  const trialDays = pricing?.plans?.find(p => p.trialEligible && p.trialDays)?.trialDays || null;
+  const trialPlan = pricing?.plans?.find(p => p.trialEligible && p.trialDays);
   const [pricingLoading, setPricingLoading] = useState(false);
   const [pricingError, setPricingError] = useState(null);
   // Why the last sign-in granted nothing; on open, that a 2.25.0 address sign-in needs the code.
   const [signInNotice, setSignInNotice] = useState(() => (
     useSettingsStore.getState().billingCodeSignInNeeded ? t('settings.billing.codeSignInNeeded') : null
+  ));
+  // The browser takes the payment and nothing tells this app, so it says how the plan gets here.
+  const [checkoutOpened, setCheckoutOpened] = useState(() => (
+    !inStore && Date.now() - (useSettingsStore.getState().lifecycleCheckoutAt || 0) < CHECKOUT_FRESH
   ));
   // Email-code sign-in: the address the code went to (null = no code asked for yet).
   const [codeFor, setCodeFor] = useState(null);
@@ -271,11 +276,11 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   }, []);
 
   // Pass email/customerId so server can check trial eligibility
-  const loadPricing = useCallback(async (email) => {
+  const loadPricing = useCallback(async (email, id = customerId) => {
     setPricingLoading(true);
     setPricingError(null);
     try {
-      const res = await fetchPricing({ email: email || billingEmail, customerId });
+      const res = await fetchPricing({ email: email || billingEmail, customerId: id });
       if (mountedRef.current) setPricing(res);
       // Share the resolved currency with the feature overlays — they must never
       // quote a different one than the plan cards right here.
@@ -393,7 +398,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       setSignInNotice(signInFailureNotice(result));
       // Re-price for this email — trial eligibility is per customer, and the
       // mount fetch ran before we knew who they were. A store has its own prices.
-      if (!inStore) loadPricing(resolvedEmail);
+      if (!inStore) loadPricing(resolvedEmail, result.customerId);
     }
   }, [billingRequest, setBillingProfile, setBillingEmail, loadPricing]);
 
@@ -567,6 +572,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       void handleSignIn(selectedEmail);
       setSignInNotice(t('settings.billing.alreadySubscribed'));
     } else if (!result.ok) setCheckoutError(result.error);
+    else setCheckoutOpened(true);
     setCheckoutLoading(null);
   };
 
@@ -754,6 +760,9 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           </form>
         )}
         {codeError && !isSignedIn && <p className="text-xs text-mail-danger mt-2" role="alert">{codeError}</p>}
+        {checkoutOpened && !signInNotice && !codeFor && !isSignedIn && (
+          <p className="mt-3 p-3 rounded-lg bg-mail-accent-tint text-xs font-medium text-mail-text">{t('settings.billing.paidSignIn')}</p>
+        )}
         {signInNotice && !isSignedIn && (
           <div className="mt-3 p-3 rounded-lg bg-mail-warning-tint border border-mail-warning/20">
             <p className="text-xs font-medium text-mail-warning">{signInNotice}</p>
@@ -785,9 +794,9 @@ export function BillingSettings({ onNavigate, onReportBug }) {
               <Monitor size={12} />
               <span>{t('settings.billing.up5DevicesPerSubscription')}</span>
             </div>
-            {trialDays && <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-mail-accent/10 text-mail-accent-text">
+            {trialPlan && <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-mail-accent/10 text-mail-accent-text">
               <Shield size={12} />
-              <span>{t('settings.billing.fourteenDayFreeTrial', { days: trialDays })}</span>
+              <span>{t(trialPlan.trialForNew ? 'settings.billing.trialNewCustomers' : 'settings.billing.fourteenDayFreeTrial', { days: trialPlan.trialDays })}</span>
             </div>}
           </div>
         </div>

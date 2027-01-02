@@ -4553,6 +4553,8 @@
   "settings.billing.unknownDevice": "Dispositivo desconhecido",
   "settings.billing.replacedDevice": "O dispositivo “{{device}}” foi substituído para abrir espaço.",
   "settings.billing.alreadySubscribed": "Este endereço já tem Premium, então nada foi cobrado. Entre com o código que enviamos por e-mail.",
+  "settings.billing.trialNewCustomers": "{{days}} dias grátis para novos clientes",
+  "settings.billing.paidSignIn": "Pagou no navegador? Selecione “Entrar no Premium”. Enviamos um código para o endereço com que você pagou, e ele ativa o Premium aqui.",
   "settings.billing.noLongerActive": "O MailVault Premium não está mais ativo",
   "settings.billing.serverUnreachable": "Não foi possível acessar o servidor de cobrança.",
   "settings.billing.portalFailed": "Não foi possível abrir o portal de cobrança.",
