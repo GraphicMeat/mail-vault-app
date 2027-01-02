@@ -4,7 +4,8 @@
   const none = document.querySelector('.hp-none');
   if (!field || !none) return;
   field.addEventListener('input', () => {
-    const words = field.value.toLowerCase().split(/\s+/).filter(Boolean);
+    // "tags" also finds "tag".
+    const words = field.value.toLowerCase().split(/\s+/).filter(Boolean).map(word => word.length > 3 ? word.replace(/s$/, '') : word);
     let shown = 0;
     for (const group of document.querySelectorAll('.hp-hub')) {
       let here = 0;

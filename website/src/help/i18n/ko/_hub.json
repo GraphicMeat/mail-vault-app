@@ -557,5 +557,11 @@
  "Short steps with pictures for everything MailVault does, on the computer and the phone.": "MailVault의 모든 기능을 컴퓨터와 휴대폰 화면 그림과 함께 짧은 단계로 설명합니다.",
  "MailVault help": "MailVault 도움말",
  "All help topics": "모든 도움말 주제",
- "These steps and pictures are for MailVault VERSION. An older version can look different.": "이 단계와 그림은 MailVault VERSION 기준입니다. 이전 버전에서는 다르게 보일 수 있습니다."
+ "These steps and pictures are for MailVault VERSION. An older version can look different.": "이 단계와 그림은 MailVault VERSION 기준입니다. 이전 버전에서는 다르게 보일 수 있습니다.",
+ "login": "로그인",
+ "alias": "별칭",
+ "spam": "스팸",
+ "iPhone and Android: coming soon": "iPhone, Android: 곧 출시",
+ "The phone app is coming soon.": "휴대폰 앱은 곧 나옵니다.",
+ "It is not in the App Store or on Google Play yet. This page shows how it works once you have it.": "아직 App Store나 Google Play에 없습니다. 이 페이지는 앱을 받은 뒤의 사용 방법을 보여 줍니다."
 }

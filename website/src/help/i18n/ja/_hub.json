@@ -557,5 +557,11 @@
  "Short steps with pictures for everything MailVault does, on the computer and the phone.": "MailVault でできることを、画像付きの短い手順で説明します。コンピュータとスマートフォンの両方に対応しています。",
  "MailVault help": "MailVaultヘルプ",
  "All help topics": "すべてのヘルプ項目",
- "These steps and pictures are for MailVault VERSION. An older version can look different.": "手順と画像は MailVault VERSION のものです。古いバージョンでは表示が異なることがあります。"
+ "These steps and pictures are for MailVault VERSION. An older version can look different.": "手順と画像は MailVault VERSION のものです。古いバージョンでは表示が異なることがあります。",
+ "login": "ログイン",
+ "alias": "エイリアス",
+ "spam": "迷惑メール",
+ "iPhone and Android: coming soon": "iPhone と Android：近日公開",
+ "The phone app is coming soon.": "スマートフォンアプリは近日公開です。",
+ "It is not in the App Store or on Google Play yet. This page shows how it works once you have it.": "まだ App Store にも Google Play にもありません。このページでは、アプリを入手した後の使い方を説明します。"
 }

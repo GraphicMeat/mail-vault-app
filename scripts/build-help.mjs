@@ -166,6 +166,12 @@ function shell({ file, title, description, slug, content }) {
   return `${head}${before}<div class="mv-wrap mv-help-layout">${sidebar(slug)}<main id="main" class="mv-help-main hp-main">${content}</main></div>${after}`;
 }
 
+/** The phone apps and the Mac App Store version: false until the stores have them. */
+export const STORES_LIVE = false;
+const IN_STORES = ['iPhone', 'Android'];
+const worksOn = ({ platforms }) => STORES_LIVE || !platforms.includes('iPhone') ? platforms.join(', ')
+  : `${platforms.filter(p => !IN_STORES.includes(p)).join(', ')}<br>${say('iPhone and Android: coming soon')}`;
+
 const forVersion = () => `<p class="hp-version">${say('These steps and pictures are for MailVault VERSION. An older version can look different.').replace('VERSION', loadHelp().map.nextVersion)}</p>`;
 
 /** `dir` is a language's folder on the website; none is English. */
@@ -175,8 +181,9 @@ export function renderPage(page, dir = '') {
   const contents = page.tasks.length > 2 ? `<nav class="hp-contents" aria-label="${say('On this page')}"><ul>${page.tasks.map(t => `<li><a href="#${t.id}">${escape(say(t.title))}</a></li>`).join('')}</ul></nav>` : '';
   const content = `<nav class="mv-help-breadcrumb" aria-label="${say('Breadcrumb')}"><a href="${tongue.prefix}/help/">${say('Help')}</a> / ${escape(say(section.title))}</nav>
 <h1>${escape(say(spot.title))}</h1>
-<p class="hp-summary">${rich(page.summary)}</p>
-<dl class="hp-facts"><div><dt>${say('Use it when')}</dt><dd>${rich(page.for)}</dd></div><div><dt>${say('Price')}</dt><dd>${rich(page.plan)}${page.platforms.includes('iPhone') ? `${/[.。]$/.test(say(page.plan)) ? '' : '.'} ${say('The phone app and the Mac App Store version need Premium or its free trial.')}` : ''}</dd></div><div><dt>${say('Works on')}</dt><dd>${page.platforms.join(', ')}</dd></div></dl>
+<p class="hp-summary">${rich(page.summary)}</p>${!STORES_LIVE && page.slug === 'phone-setup' ? `
+<p><strong>${say('The phone app is coming soon.')}</strong> ${say('It is not in the App Store or on Google Play yet. This page shows how it works once you have it.')}</p>` : ''}
+<dl class="hp-facts"><div><dt>${say('Use it when')}</dt><dd>${rich(page.for)}</dd></div><div><dt>${say('Price')}</dt><dd>${rich(page.plan)}${STORES_LIVE && page.platforms.includes('iPhone') ? `${/[.。]$/.test(say(page.plan)) ? '' : '.'} ${say('The phone app and the Mac App Store version need Premium or its free trial.')}` : ''}</dd></div><div><dt>${say('Works on')}</dt><dd>${worksOn(page)}</dd></div></dl>
 ${forVersion()}
 ${contents}
 ${page.tasks.map(t => task(page, t)).join('\n')}
@@ -199,7 +206,7 @@ ${forVersion()}
 <section class="hp-hub hp-top"><h2>${say('Most used')}</h2><ul>${map.top.map(slug => row(place(slug).page)).join('')}</ul></section>
 <div class="hp-sections">${map.sections.map(s => `<section class="hp-hub"><h2>${escape(say(s.title))}</h2><ul>${s.pages.map(row).join('')}</ul></section>`).join('')}</div>`;
   return shell({ file: 'index.html', title: say('Help topics'), description: say('Short steps with pictures for everything MailVault does, on the computer and the phone.'), slug: null, content })
-    .replace('</body>', '<script defer src="/assets/help-pages.js?v=1"></script>\n</body>');
+    .replace('</body>', '<script defer src="/assets/help-pages.js?v=2"></script>\n</body>');
 }
 
 /** May the pages be on the website at this version? */

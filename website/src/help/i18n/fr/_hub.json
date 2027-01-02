@@ -557,5 +557,11 @@
  "Short steps with pictures for everything MailVault does, on the computer and the phone.": "Des étapes courtes et illustrées pour tout ce que fait MailVault, sur l'ordinateur et le téléphone.",
  "MailVault help": "Aide MailVault",
  "All help topics": "Toutes les rubriques d'aide",
- "These steps and pictures are for MailVault VERSION. An older version can look different.": "Ces étapes et ces images correspondent à MailVault VERSION. Une version plus ancienne peut être différente."
+ "These steps and pictures are for MailVault VERSION. An older version can look different.": "Ces étapes et ces images correspondent à MailVault VERSION. Une version plus ancienne peut être différente.",
+ "login": "connexion",
+ "alias": "alias",
+ "spam": "spam",
+ "iPhone and Android: coming soon": "iPhone et Android : bientôt",
+ "The phone app is coming soon.": "L'application mobile arrive bientôt.",
+ "It is not in the App Store or on Google Play yet. This page shows how it works once you have it.": "Elle n'est pas encore sur l'App Store ni sur Google Play. Cette page montre comment faire une fois que vous l'aurez."
 }

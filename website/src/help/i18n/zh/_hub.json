@@ -557,5 +557,11 @@
  "Short steps with pictures for everything MailVault does, on the computer and the phone.": "用简短的步骤和图片介绍 MailVault 在电脑和手机上的所有功能。",
  "MailVault help": "MailVault 帮助",
  "All help topics": "所有帮助主题",
- "These steps and pictures are for MailVault VERSION. An older version can look different.": "这些步骤和图片适用于 MailVault VERSION。旧版本的界面可能有所不同。"
+ "These steps and pictures are for MailVault VERSION. An older version can look different.": "这些步骤和图片适用于 MailVault VERSION。旧版本的界面可能有所不同。",
+ "login": "登入",
+ "alias": "别名",
+ "spam": "垃圾邮件",
+ "iPhone and Android: coming soon": "iPhone 和 Android：即将推出",
+ "The phone app is coming soon.": "手机应用即将推出。",
+ "It is not in the App Store or on Google Play yet. This page shows how it works once you have it.": "它还没有在 App Store 或 Google Play 上架。本页介绍你拿到应用之后的使用方法。"
 }
