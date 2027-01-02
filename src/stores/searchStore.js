@@ -5,6 +5,7 @@ import { useMailStore } from './mailStore';
 import { effectiveSearchMailboxConcurrency, useSettingsStore } from './settingsStore';
 import { emailKey } from './slices/unifiedHelpers';
 import { parseSearchQuery } from '../utils/searchQuery';
+import { dayStartSeconds, dayEndSeconds } from '../utils/localDay';
 import { viewDefFromRequest } from '../utils/viewDefFromSearch';
 import { useTagStore } from './tagStore';
 import { useFieldStore } from './fieldStore';
@@ -82,16 +83,6 @@ async function keepRowsWithTags(rows, tagIds) {
 }
 
 const YIELD_WAIT_MS = 250;
-
-function toEpochSeconds(value, inclusiveEnd = false) {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  if (inclusiveEnd && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    date.setUTCHours(23, 59, 59, 0);
-  }
-  return Math.floor(date.getTime() / 1000);
-}
 
 /// Read through a function so the field lookup does not pin a store import
 /// order at module load.
@@ -392,8 +383,8 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
           // `is:starred` or the Filters panel's Starred.
           starred: filters.starred ? true : null,
           exclude,
-          dateFrom: toEpochSeconds(filters.dateFrom),
-          dateTo: toEpochSeconds(filters.dateTo, true),
+          dateFrom: dayStartSeconds(filters.dateFrom),
+          dateTo: dayEndSeconds(filters.dateTo),
           hasAttachments: !!filters.hasAttachments,
           location: filters.location || 'all',
           concurrency: effectiveSearchMailboxConcurrency(settings),

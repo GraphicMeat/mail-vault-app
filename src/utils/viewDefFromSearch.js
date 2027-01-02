@@ -2,6 +2,7 @@
 // phone's search screen): pure, no store. Typed operators win, as they do for the search itself.
 // `tags` are the app's tags (`{id, name}`); `filters` are the filter panel's selections.
 import { parseSearchQuery } from './searchQuery.js';
+import { dayStartSeconds, dayEndSeconds } from './localDay.js';
 
 function operators({ to, subject, exclude }) {
   return {
@@ -56,9 +57,8 @@ export function viewDefFromSearch(query, tags = [], filters = null) {
     hasAttachments: parsed.hasAttachments || !!filters?.hasAttachments,
     ...(parsed.unread ? { unread: true } : {}),
     ...(parsed.starred || filters?.starred ? { starred: true } : {}),
-    dateFrom: dateFrom ? Math.floor(new Date(dateFrom).getTime() / 1000) : null,
-    // The search's end day is inclusive (`toEpochSeconds`), so the view keeps that whole day too,
-    // not just its first second.
-    dateTo: dateTo ? Math.floor(new Date(dateTo).getTime() / 1000) + 86_399 : null,
+    dateFrom: dayStartSeconds(dateFrom),
+    // The search's end day is inclusive, so the view keeps that whole day too, not just its first second.
+    dateTo: dayEndSeconds(dateTo),
   };
 }

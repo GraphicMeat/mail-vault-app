@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useId } from 'react';
-import { dayEnd } from '../utils/localDay';
+import { dayEnd, dayStart } from '../utils/localDay';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { X, Archive, ArchiveRestore, Trash2, ArrowRight, ArrowLeft, AlertTriangle, HardDrive, Calendar, ShieldCheck } from 'lucide-react';
@@ -312,7 +312,7 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
         case 'last_year':
           return date.getFullYear() === now.getFullYear() - 1;
         case 'custom': {
-          const from = customFrom ? new Date(customFrom) : new Date(0);
+          const from = customFrom ? dayStart(customFrom) : new Date(0);
           const to = customTo ? dayEnd(customTo) : now;
           return date >= from && date <= to;
         }
