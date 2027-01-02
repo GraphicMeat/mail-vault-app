@@ -30,12 +30,13 @@ fn State.write_letter(mut s: State, log: str, mut d: frame.Desk) {
     let reading = match d.place { .Folder { account, .. } | .View { account, .. } => account.clone(), _ => if d.mail is .Some(k) { k.account.clone() } else { "" } }
     let provider = if s.accounts.len() > 0 { s.accounts[0].text("oauth2Provider") } else { "" }
     for a in s.accounts { if a.id == reading { provider = a.text("oauth2Provider") } }
-    d.say(.Write { kind: .New, mail: .None, to: "mailto:prime@graphicmeat.com?subject=%5BBug%20Report%5D%20MailVault%20Blood%20v${frame.PROGRAM}", text: report(s.helper_version, s.accounts.len(), provider, log) })
+    let program = if d.inside { d.version.clone() } else { frame.PROGRAM.clone() }
+    d.say(.Write { kind: .New, mail: .None, to: "mailto:prime@graphicmeat.com?subject=%5BBug%20Report%5D%20MailVault%20Blood%20v$program", text: report(program, s.helper_version, s.accounts.len(), provider, log) })
 }
 /// In English as today's, and as HTML: that is what a letter begins with.
-fn report(helper: str, accounts: u64, provider: str, log: str) -> str {
+fn report(program: str, helper: str, accounts: u64, provider: str, log: str) -> str {
     let os = if std.os.macos() { "macOS" } else if std.os.windows() { "Windows" } else { "Linux" }
-    let info: Vec<str> = ["App version: MailVault Blood ${frame.PROGRAM}", "Helper version: ${if helper == "" { "unknown" } else { escaped(helper) }}", "Platform: $os", "Accounts: $accounts", "Active provider: ${if provider == "" { "password" } else { escaped(provider) }}"]
+    let info: Vec<str> = ["App version: MailVault Blood $program", "Helper version: ${if helper == "" { "unknown" } else { escaped(helper) }}", "Platform: $os", "Accounts: $accounts", "Active provider: ${if provider == "" { "password" } else { escaped(provider) }}"]
     let lines = last_of(masked(log), LOG_LINES)
     if !lines.is_empty() { info.push("Logs: at the end of this mail (email addresses masked)") }
     let out = "${part_of("System info (auto-collected)", info)}${part_of("What happened?", ["&nbsp;"])}${part_of("Steps to reproduce", ["1.", "2.", "3."])}${part_of("What you expected instead", ["&nbsp;"])}"

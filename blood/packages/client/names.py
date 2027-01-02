@@ -23,7 +23,6 @@ accounts.list settings.get
 views.list views.counts views.hidden_members views.evaluate
 load_mailbox_cache load_email_cache_meta load_email_cache_window
 maildir_read_light_batch backup_scan_uids body.verdicts
-render.open render.tile render.close
 load_email_cache_partial load_email_cache_by_uids local_index_read list_local_folders folders.activity counts.unread views.folders
 tags.list tags.for_messages auto_tags.list snooze.list follow_up.list fields.list fields.values notes.list
 scheduled.list scheduled.suggest_tz compose.check compose.reply_context aliases.list
@@ -35,6 +34,7 @@ op_journal_read delete_queue.list folder_move.status mbox_upload_status mail_imp
 backup.schedule.get backup.uncopied cleanup.rules.get cleanup.status custody_status maildir_storage_stats maildir_orphan_stats
 snapshot.list snapshot.load storage_format_get storage_format_retired vault_get_status vault_gap_count
 policy.accounts portable.status premium.status keychain.status net.activity net.summary net.retention
+app.release_offer
 """.split()
 
 

@@ -60,7 +60,7 @@ fn State.help_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
     if std.text.trim(r.wrong) == "" || std.text.trim(r.fix) == "" { return true }
     if r.lang == "" { r.lang = language_of(d) }
     s.report = Report { lang: r.lang.clone() }
-    d.orders.push(.Link { url: report_address(r, frame.VERSION) })
+    d.orders.push(.Link { url: report_address(r, d.version) })
     true
 }
 fn State.help_change(mut s: State, id: str, value: str) -> bool {
@@ -93,7 +93,7 @@ fn State.help_page(s: State, d: frame.Desk) -> Page {
         of.push(help_row(d, title, about, [help_open(d, id, title, icon)]))
     }
     of.push(gap(16.0)); of.push(Bit.Rule { rgb: c.line }); of.push(gap(16.0))
-    of.push(row_of(Lay { pad: sides(8.0, 0.0) }, [big(d, d.words.tv("sidebar.mailvaultVersion", [("version", .Text(frame.VERSION))]))]))
+    of.push(row_of(Lay { pad: sides(8.0, 0.0) }, [big(d, d.words.tv("sidebar.mailvaultVersion", [("version", .Text(d.version.clone()))]))]))
     // The lessons, over this row in today's app, aren't built.
     let tour: Vec<Bit> = [help_row(d, "settings.help.resetOnboarding", "settings.help.showWelcomeScreenAgainNext", [mid_button(d, "tour", t(d, "common.reset"), looks.ICON_ROTATE_CCW, 16.0, false, looks.MEDIUM, c.hover, c.ink, c.line)])]
     Page { cards: [Card { title: t(d, "settings.tab.help"), icon: looks.ICON_MAIL.clone(), more: of, ..card("help") }, Card { more: tour, ..card("tour") }] }

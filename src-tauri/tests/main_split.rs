@@ -52,6 +52,8 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "github_device_poll",
     "github_device_start",
     "install_pending_update",
+    "interface_choose",
+    "interface_state",
     "log_from_frontend",
     "mailto_default_status",
     "mailto_make_default",

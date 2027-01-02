@@ -98,6 +98,8 @@ pub enum Say {
     Premium { feature: str }
     Shortcuts
     BugReport
+    /// Looks for a new version now, and says what came of it.
+    FindUpdate
     BulkOperations
     Backup { account: str }
     Restore { account: str }
@@ -137,7 +139,7 @@ pub fn Say.to(s: Say) -> Option<Who> {
         .Go { .. } | .OpenMail { .. } | .CloseMail | .Step { .. } | .Do { .. } | .Refresh { .. } | .BulkOperations | .Rows | .Pick { .. } | .More | .Answered { .. } | .Reread { .. } => .Some(.List)
         .Write { .. } | .ScheduledMail => .Some(.Compose)
         .Settings { .. } | .CloseSettings | .Shortcuts => .Some(.Settings)
-        .AddAccount | .ChangeServer { .. } | .SignInAgain { .. } | .Premium { .. } | .BugReport => .Some(.Start)
+        .AddAccount | .ChangeServer { .. } | .SignInAgain { .. } | .Premium { .. } | .BugReport | .FindUpdate => .Some(.Start)
         .Person { .. } | .Insights { .. } | .FocusSession | .Unsubscribe { .. } => .Some(.People)
         .Export { .. } | .Page { .. } => .Some(.Reader)
         .NothingUnread => .Some(.Sidebar)
@@ -248,8 +250,9 @@ pub enum Order {
     Arrived { notice: str }
     Badge { text: str }
     Quit
-    /// Quits and opens MailVault with its other interface. Only where `desk.inside`.
-    ToToday
+    /// Quits and opens MailVault with its other interface. Only where `desk.inside`. With `update` only to install a new
+    /// version, and the start after that is here again.
+    ToToday { update: bool }
 }
 /// Orders for a web view; `slot` is the number given to `View.surface`, out of the screen's own hundred.
 @derive(Eq, Show)
@@ -349,6 +352,8 @@ pub struct Desk {
     pub keeping: str = ""
     /// The program lies in MailVault's own app, beside today's interface.
     pub inside: bool = false
+    /// Of the MailVault this program stands beside; of its app where `inside`.
+    pub version: str = VERSION
     /// Written by the reader: remote pictures since the program started, blocked and loaded.
     pub remote_images: Images = Images {}
     /// Nothing may be changed: a changing call is refused and the person is told.
@@ -419,7 +424,7 @@ pub struct Desk {
 
 /// This program's own, as in app/mac/Info.plist.
 pub const PROGRAM: str = "0.1.0"
-/// Of the MailVault this program stands beside.
+/// The version today's side was last compared at.
 pub const VERSION: str = "2.29.0"
 @derive(Eq, Show)
 pub struct Images { pub blocked: u64 = 0, pub loaded: u64 = 0 }
@@ -491,7 +496,7 @@ pub fn Desk.login_item(mut d: Desk, who: Who, tag: str, set: Option<bool> = .Non
 pub fn Desk.app_icon(mut d: Desk, name: str) { d.orders.push(.AppIcon { name: name.clone() }) }
 pub fn Desk.eject(mut d: Desk, who: Who, tag: str, path: str) { d.orders.push(.Eject { who, tag: tag.clone(), path: path.clone() }) }
 pub fn Desk.quit(mut d: Desk) { d.orders.push(.Quit) }
-pub fn Desk.to_today(mut d: Desk) { d.orders.push(.ToToday) }
+pub fn Desk.to_today(mut d: Desk, update: bool = false) { d.orders.push(.ToToday { update }) }
 
 // ---- Settings ----
 

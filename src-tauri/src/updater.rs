@@ -53,8 +53,8 @@ pub(crate) async fn install_pending_update(_handle: tauri::AppHandle) -> Result<
 // rides the rolling `nightly` prerelease and is applied through the delegate's
 // feed-URL override.
 
-pub(crate) const NIGHTLY_APPCAST_URL: &str =
-    "https://github.com/GraphicMeat/mail-vault-app/releases/download/nightly/appcast.xml";
+#[allow(unused_imports)] // the tests read it everywhere
+pub(crate) use mailvault_core::update_track::NIGHTLY_APPCAST_URL;
 
 // tauri-plugin-updater (Windows) reads latest.json: the stable one is the
 // endpoint in tauri.conf.json, the nightly one rides the same prerelease.
@@ -472,6 +472,19 @@ pub(crate) fn setup_updates(app: &mut tauri::App) {
         if let Some(sparkle) = app.handle().sparkle_updater() {
             let _ = sparkle.set_automatically_checks_for_updates(false);
         }
+    }
+
+    // Blood found a new version and handed over to install it: Sparkle's own window asks, and its restart opens Blood again.
+    #[cfg(all(target_os = "macos", feature = "sparkle"))]
+    if crate::interface::to_update() {
+        let handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            use tauri_plugin_sparkle_updater::SparkleUpdaterExt;
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            if let Some(Err(e)) = handle.sparkle_updater().map(|s| s.check_for_updates()) {
+                error!("Sparkle does not open for Blood's update: {e}");
+            }
+        });
     }
 
     // Check for updates in background

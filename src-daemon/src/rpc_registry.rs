@@ -329,6 +329,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("aliases.remove", Domain::AliasStore, LEGACY),
     row("app.release_commits", Domain::ReleaseNotes, LEGACY),
     row("app.release_notes", Domain::ReleaseNotes, LEGACY),
+    row("app.release_offer", Domain::ReleaseNotes, LEGACY),
     row("archive_emails", Domain::Archive, ARCHIVE_RUN).foreground(),
     row("auto_tags.backfill", Domain::AutoTags, LEGACY),
     row("auto_tags.create", Domain::AutoTags, LEGACY),

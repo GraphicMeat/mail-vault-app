@@ -31,6 +31,7 @@
   {"name": "aliases.remove", "replySecs": null},
   {"name": "app.release_commits", "replySecs": null},
   {"name": "app.release_notes", "replySecs": null},
+  {"name": "app.release_offer", "replySecs": null},
   {"name": "archive_emails", "replySecs": null},
   {"name": "auto_tags.backfill", "replySecs": null},
   {"name": "auto_tags.create", "replySecs": null},

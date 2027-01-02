@@ -453,3 +453,7 @@ test "Escape leaves Insights, Notes and Contacts, and closes the sheets of the s
         }
     }
 }
+test "the version of the app around it comes from its Info.plist" {
+    assert version_in("<dict><key>CFBundleName</key><string>MailVault</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>2.30.0-nightly.1</string></dict>") == .Some("2.30.0-nightly.1")
+    assert version_in("bplist00") is .None && version_in("<key>CFBundleShortVersionString</key>") is .None
+}

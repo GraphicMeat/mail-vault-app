@@ -32,6 +32,7 @@ export const RPC_METHODS = Object.freeze([
   "aliases.remove",
   "app.release_commits",
   "app.release_notes",
+  "app.release_offer",
   "archive_emails",
   "auto_tags.backfill",
   "auto_tags.create",

@@ -20,6 +20,8 @@ fn taken(mut d: frame.Desk) -> Vec<str> {
             .SecretOpen { slot, .. } => out.push("open $slot")
             .SecretClose { slot } => out.push("close $slot")
             .Link { url } => out.push("link $url")
+            .ToToday { update } => out.push("today $update")
+            .Toast(t) => out.push("toast ${t.text}")
             _ => out.push("other")
         }
     }

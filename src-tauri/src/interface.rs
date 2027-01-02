@@ -32,6 +32,14 @@ fn major(version: &str) -> u32 {
     version.split('.').next().and_then(|n| n.trim_end_matches('\0').parse().ok()).unwrap_or(0)
 }
 
+#[cfg(target_os = "macos")]
+static TO_UPDATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Whether Blood sent the person here to install an update.
+#[cfg(all(target_os = "macos", feature = "sparkle"))]
+pub(crate) fn to_update() -> bool {
+    TO_UPDATE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// First thing in `main`. Returns when today's interface is to open.
 pub(crate) fn hand_over_to_blood() {
     #[cfg(target_os = "macos")]
@@ -41,6 +49,10 @@ pub(crate) fn hand_over_to_blood() {
             return;
         }
         let Ok(data) = mailvault_core::paths::app_data_dir() else { return };
+        if choice::opens_to_update(&data) {
+            TO_UPDATE.store(true, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
         let program = program();
         if choice::hands_over(&data, program.is_some()) {
             if let Some(program) = program {

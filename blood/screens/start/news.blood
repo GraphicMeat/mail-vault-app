@@ -18,6 +18,30 @@ pub struct News {
     pub step: Stage = .Idle
 }
 
+const DAY: i64 = 86_400
+/// Asks the daemon for a newer version: once a day by itself, and when the person wants to know. The hour between two
+/// looks at the clock is there because a timer stands still while the Mac sleeps.
+fn State.seek_update(mut s: State, manual: bool, mut d: frame.Desk) {
+    if !manual { d.after(.Start, "update", 3_600_000) }
+    // An app of its own has no updates: the page with the versions.
+    if !d.inside { if manual { d.orders.push(.Link { url: "$REPO/releases/latest" }) }; return }
+    if !manual && (d.now.at - s.sought < DAY || s.shown != .None) { return }
+    s.sought = d.now.at
+    let track = d.text("updateTrack", "")
+    let chosen = if track == "" { "" } else { ",\"track\":${json(track)}" }
+    d.call(.Start, if manual { "update.offer.now" } else { "update.offer" }, client.Method.APP_RELEASE_OFFER, "{\"installed\":${json(d.version)}$chosen}")
+}
+/// `value` is .None when the feed could not be read.
+fn State.offered(mut s: State, manual: bool, value: Option<std.json.Value>, mut d: frame.Desk) {
+    let version = part(value ?? .Null, "version")
+    if version != "" { s.offer_update(version, d.version, manual, mut d); return }
+    // Tried again in an hour.
+    if value is .None { s.sought = 0 }
+    if !manual { return }
+    d.toast(if value is .None { layers.Toast { key: "start:update", kind: .Error, text: d.words.t("menu.dlg_check_failed_retry") } }
+        else { layers.Toast { key: "start:update", kind: .Info, text: d.words.tv("menu.dlg_latest", [("version", .Text(d.version.clone()))]) } })
+}
+
 /// A new version to offer. Whoever finds one calls this; `notes` are the feed's own.
 pub fn State.offer_update(mut s: State, version: str, current: str, manual: bool, mut d: frame.Desk, notes: str = "") {
     if !manual && (d.text("updateSkippedVersion", "") == version || d.number("updateSnoozeUntil", 0.0) > (d.now.at * 1000).to_f64()) { return }
@@ -60,8 +84,10 @@ fn State.close_shown(mut s: State) {
     s.sharing.wait = ""
     s.shown = .None
 }
-/// Only the program's shell can install. Without one the release's page is opened instead.
+/// Only the program's shell can install: inside MailVault that is today's interface, which opens for it. Without one the
+/// release's page is opened instead.
 fn State.update_now(mut s: State, mut d: frame.Desk) {
+    if d.inside { s.shown = .None; d.to_today(true); return }
     if !s.shell_there {
         d.orders.push(.Link { url: "$REPO/releases/latest" })
         s.shown = .None

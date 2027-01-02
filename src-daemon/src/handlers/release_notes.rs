@@ -6,11 +6,14 @@
 //! compare API. A nightly's release body says only which commit it was built
 //! from, so for nightlies these are the only real notes.
 //!
-//! Best effort by design: offline, rate-limited or slow, the answer is `[]`
+//! `app.release_offer`: the version the Mac's update feed has over the installed one, for the
+//! Blood interface, which has no updater of its own. This one answers an error when it can't tell.
+//!
+//! Best effort by design, the first two: offline, rate-limited or slow, the answer is `[]`
 //! (`null` for commits) and the dialog keeps whatever notes the feed carried.
 use crate::ipc::RpcResponse;
 use crate::state::DaemonState;
-use mailvault_core::update_track::{commit_log, git_ref, release_notes_between, GithubCompare, GithubRelease};
+use mailvault_core::update_track::{appcast_url, commit_log, git_ref, offered_by, release_notes_between, GithubCompare, GithubRelease};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,6 +31,22 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let Some(url) = compare_url(params) else { return Some(RpcResponse::success(id, Value::Null)) };
             let fetched = if state.net.is_online() { fetch("release notes", &url).await } else { Err("offline".into()) };
             Some(RpcResponse::success(id, commits_answer(fetched)))
+        }
+        "app.release_offer" => {
+            let text = |key: &str| params.get(key).and_then(Value::as_str);
+            let installed = text("installed").unwrap_or_default();
+            let feed = if state.net.is_online() {
+                match request("update check", appcast_url(text("track"), installed)).await {
+                    Ok(reply) => reply.text().await.map_err(|e| e.to_string()),
+                    Err(e) => Err(e),
+                }
+            } else {
+                Err("offline".into())
+            };
+            Some(match feed.and_then(|feed| offered_by(&feed, installed)) {
+                Ok(version) => RpcResponse::success(id, serde_json::json!({ "version": version })),
+                Err(e) => RpcResponse::error(id, -32000, e),
+            })
         }
         _ => None,
     }
@@ -50,6 +69,10 @@ fn commits_answer(fetched: Result<GithubCompare, String>) -> Value {
 }
 
 async fn fetch<T: serde::de::DeserializeOwned>(label: &'static str, url: &str) -> Result<T, String> {
+    request(label, url).await?.json().await.map_err(|e| e.to_string())
+}
+
+async fn request(label: &'static str, url: &str) -> Result<reqwest::Response, String> {
     let client = mailvault_core::net_activity::http_client_with(
         label,
         reqwest::Client::builder()
@@ -61,9 +84,6 @@ async fn fetch<T: serde::de::DeserializeOwned>(label: &'static str, url: &str) -
         .send(client.get(url).header(reqwest::header::ACCEPT, "application/vnd.github+json"))
         .await
         .and_then(|r| r.error_for_status())
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
         .map_err(|e| e.to_string())
 }
 

@@ -22,7 +22,6 @@ Others reach it with `Say.AddAccount`, `Say.ChangeServer`, `Say.BugReport`, `Say
 ## Wanted from the base
 - Something that carries out `State.take_shell() -> Vec<ShellAsk>`, answers with `Heard.Answer { tag, .. }` and sets
   `State.shell_there`: moving, adopting and resetting the vault, the backup folder, GitHub's star.
-- A list of new versions of this app, for `State.offer_update` and `State.update_loading(percent)`.
 - Daemon methods for the website: prices, sign-in code and its check, devices, checkout, portal. None exists.
 - The secret field: show its letters, and a hint while it is empty.
 - `looks`: one-width letters, space between letters, dashed edges. Fonts with flags and CJK.

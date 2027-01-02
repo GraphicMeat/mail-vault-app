@@ -118,6 +118,8 @@ pub struct State {
     log_dir: str = ""
     helper_version: str = ""
     log_back: u64 = 0
+    /// When a new version was last looked for, in seconds since 1970.
+    sought: i64 = 0
     round: Round = Round {}
     /// Marks the answers of one form, so a closed one's are dropped.
     pub serial: u64 = 0
@@ -160,6 +162,7 @@ fn State.fresh(mut s: State, mut d: frame.Desk) {
     d.call(.Start, "backups", client.Method.BACKUP_SCHEDULE_GET, "{}")
     s.premium_from(false, mut d)
     s.beat(mut d)
+    if d.inside { d.after(.Start, "update", 5000) }
     // The tour opens once, when nothing says it was finished.
     if s.first is .None && !d.flag("onboardingComplete", false) {
         let of = steps(d.accounts.len())
@@ -197,6 +200,7 @@ fn State.said(mut s: State, move say: frame.Say, mut d: frame.Desk) {
             if wanted != "" && !s.serving { s.open_server(wanted, mut d) }
         }
         .AccountsChanged => d.call(.Start, "accounts", client.Method.ACCOUNTS_LIST, "{}")
+        .FindUpdate => s.seek_update(true, mut d)
         _ => {}
     }
 }
@@ -214,6 +218,7 @@ fn State.event(mut s: State, topic: client.Topic, payload: str, mut d: frame.Des
 
 fn State.due(mut s: State, tag: str, mut d: frame.Desk) {
     if tag == "beat" { s.beat(mut d) }
+    else if tag == "update" { s.seek_update(false, mut d) }
     else if tag == "door" { if s.door == .Open { s.door = .Away } }
     else if tag.starts_with("star.poll:") { s.poll_star(tag, mut d) }
     else if tag == "tick" {
@@ -258,6 +263,7 @@ fn State.answer(mut s: State, tag: str, move result: Result<str, client.CallErro
             if tag.starts_with("home.") { s.home_answer(tag, move result, mut d) }
             else if tag.starts_with("upload.") { s.upload_answer(tag, move result, mut d) }
             else if tag.starts_with("star.") { s.star_answer(tag, move result, mut d) }
+            else if tag.starts_with("update.offer") { s.offered(tag == "update.offer.now", value, mut d) }
             else if tag == "update.install" { s.install_answer(move result, mut d) }
             else if tag.starts_with("add.") || tag.starts_with("oauth.") { s.add_answer(tag, move result, mut d) }
             else if tag.starts_with("again.") { s.again_answer(tag, move result, mut d) }

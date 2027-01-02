@@ -244,6 +244,61 @@ test "an update comes in by the shell and can't be closed meanwhile; without one
     }
 }
 
+test "inside MailVault a new version is looked for once a day, and today's interface installs it" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        d.version = "2.30.0"
+        let s = State {}
+        s.hear(.After { tag: "update" }, mut d)
+        assert !has(taken(mut d), "call update")
+        d.inside = true
+        s.hear(.After { tag: "update" }, mut d)
+        let first = taken(mut d)
+        assert has(first, "after update") && has(first, "call update.offer {\"installed\":\"2.30.0\"}")
+        answer(mut s, mut d, "update.offer", .Ok("{\"version\":null}"))
+        assert s.shown == .None && taken(mut d).is_empty()
+        d.now.at += 3600
+        s.hear(.After { tag: "update" }, mut d)
+        assert !has(taken(mut d), "call update")
+        d.now.at += 86_400
+        pref(mut d, "updateTrack", "\"nightly\"")
+        s.hear(.After { tag: "update" }, mut d)
+        assert has(taken(mut d), "call update.offer {\"installed\":\"2.30.0\",\"track\":\"nightly\"}")
+        // What could not be read is asked again after an hour, and nobody is told.
+        answer(mut s, mut d, "update.offer", .Err(.Refused { code: -32000, message: "offline" }))
+        assert taken(mut d).is_empty()
+        d.now.at += 3600
+        s.hear(.After { tag: "update" }, mut d)
+        assert has(taken(mut d), "call update.offer ")
+        answer(mut s, mut d, "update.offer", .Ok("{\"version\":\"2.31.0\"}"))
+        assert s.shown == .Update && s.news.version == "2.31.0" && s.news.current == "2.30.0"
+        let _ = taken(mut d)
+        press(mut s, mut d, .UpdateNow)
+        assert taken(mut d) == ["today true"] && s.shown == .None
+    }
+}
+
+test "asked by hand, a check always says what came of it, also for a version that was skipped" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        d.version = "2.30.0"
+        let s = State {}
+        s.hear(.Said(.FindUpdate), mut d)
+        assert has(taken(mut d), "link ")
+        d.inside = true
+        for _ in 0..2 { s.hear(.Said(.FindUpdate), mut d); assert has(taken(mut d), "call update.offer.now ") }
+        answer(mut s, mut d, "update.offer.now", .Ok("{\"version\":null}"))
+        assert taken(mut d) == ["toast You're running the latest version (v2.30.0)."]
+        answer(mut s, mut d, "update.offer.now", .Err(.Refused { code: -32000, message: "offline" }))
+        assert has(taken(mut d), "toast Could not check")
+        pref(mut d, "updateSkippedVersion", "\"2.31.0\"")
+        answer(mut s, mut d, "update.offer", .Ok("{\"version\":\"2.31.0\"}"))
+        assert s.shown == .None
+        answer(mut s, mut d, "update.offer.now", .Ok("{\"version\":\"2.31.0\"}"))
+        assert s.shown == .Update
+    }
+}
+
 test "a nightly's note gives way to its commits, and several releases carry their names" {
     provide { std.sys.Host } {
         let d = desk()?
@@ -465,7 +520,7 @@ test "no address of a log is left, and the same one keeps its number" {
     assert masked("jürgen@exämple.de o'neil@example.com x@localhost") == "(address 1) (address 2) (address 3)"
     assert masked("no address @ all, <gmail#1a2b> @") == "no address @ all, <gmail#1a2b> @" && masked("") == ""
     let long: Vec<str> = ["line $i" for i in 0..300]
-    let text = report("", 1, "", std.text.join(long, "\n"))
+    let text = report("2.30.0", "", 1, "", std.text.join(long, "\n"))
     assert text.contains("line 299") && text.contains("line 100<br>") && !text.contains("line 99<br>")
 }
 

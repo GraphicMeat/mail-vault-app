@@ -34,6 +34,7 @@ fn State.system(mut s: State, tag: str, what: frame.System, mut d: frame.Desk) {
 }
 fn State.computer_press(mut s: State, id: str, mut d: frame.Desk) -> bool {
     match id {
+        "updates.now" => d.say(.FindUpdate)
         "mail.app" => d.mail_app(.Settings, MAIL_APP, true)
         "log.clear" => d.dialog(layers.Dialog {
             key: CLEAR_LOG.clone(), title: t(d, "settings.logs.clearLog"), text: t(d, "settings.logs.deleteDiagnosticLogAppKeeps")

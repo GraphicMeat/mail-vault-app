@@ -156,23 +156,6 @@ pub struct Alert {
 @derive(std.Json)
 pub struct Letter { pub from: Option<Person>, pub to: Option<Vec<Person>>, pub text: Option<str>, pub html: Option<str>, pub attachments: Option<Vec<File>> }
 
-/// `allow_remote` true fetches the mail's pictures from its sender.
-@derive(std.Json)
-pub struct RenderOpen {
-    pub html: str
-    @std.Json(rename: "cssWidth") pub width: u64
-    pub scale: f64
-    @std.Json(rename: "allowRemote") pub allow_remote: bool = false
-    pub theme: std.json.Value
-}
-@derive(std.Json)
-pub struct SheetMeta { @std.Json(rename: "cssWidth") pub width: f64, @std.Json(rename: "cssHeight") pub height: f64, @std.Json(rename: "tileCount") pub tiles: u64 }
-@derive(std.Json) pub struct Sheet { @std.Json(rename: "docId") pub doc: u64, pub meta: SheetMeta }
-@derive(std.Json) pub struct RenderTile { @std.Json(rename: "docId") pub doc: u64, pub index: u64 }
-@derive(std.Json) pub struct RenderClose { @std.Json(rename: "docId") pub doc: u64 }
-/// Base64 of a PNG.
-@derive(std.Json) pub struct Tile { pub png: str }
-
 pub const LIST_ACCOUNTS: Typed<Nothing, Accounts> = Typed<Nothing, Accounts> { method: Method.ACCOUNTS_LIST }
 pub const GET_SETTINGS: Typed<SettingsGet, Settings> = Typed<SettingsGet, Settings> { method: Method.SETTINGS_GET }
 pub const LIST_VIEWS: Typed<Nothing, Vec<SavedView>> = Typed<Nothing, Vec<SavedView>> { method: Method.VIEWS_LIST }
@@ -191,6 +174,3 @@ pub const FOLDER_MAILS: Typed<FolderWindow, Option<Inside<Mails>>> = Typed<Folde
 pub const OPEN_LETTER: Typed<InFolderOne, Option<Letter>> = Typed<InFolderOne, Option<Letter>> { method: Method.MAILDIR_READ_LIGHT }
 /// The same letters, keeping nothing: one per uid, None for those not in the vault.
 pub const READ_LETTERS: Typed<InFolderMany, Vec<Option<Letter>>> = Typed<InFolderMany, Vec<Option<Letter>>> { method: Method.MAILDIR_READ_LIGHT_BATCH }
-pub const OPEN_RENDER: Typed<RenderOpen, Sheet> = Typed<RenderOpen, Sheet> { method: Method.RENDER_OPEN }
-pub const RENDER_TILE: Typed<RenderTile, Tile> = Typed<RenderTile, Tile> { method: Method.RENDER_TILE }
-pub const CLOSE_RENDER: Typed<RenderClose, Nothing> = Typed<RenderClose, Nothing> { method: Method.RENDER_CLOSE }

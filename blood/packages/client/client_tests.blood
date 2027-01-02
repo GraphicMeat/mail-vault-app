@@ -17,7 +17,7 @@ fn n_of(a: Answer) -> u64 { if a.result is .Ok(text) { std.json.Cursor.new(std.b
 
 test "every method and event of the daemon's two lists is here" {
     // The counts in src-daemon/methods.json and events.json ("daemon") on 2027-01-01. They change only with names.py.
-    assert METHOD_COUNT == 484 && METHODS.len() == 484 && EVENT_COUNT == 56 && TOPICS.len() == 56
+    assert METHOD_COUNT == 474 && METHODS.len() == 474 && EVENT_COUNT == 56 && TOPICS.len() == 56
     let (free, reading): (u64, u64) = (0, 0)
     for i in 0..METHODS.len() {
         let m = Method { n: i.to_u16() }
@@ -217,15 +217,15 @@ test "a token that stays wrong: a call tries twice, the event stream waits longe
 test "a call without an answer ends at its own time limit, and what comes later is dropped" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         with_daemon(Options {}) { c, f =>
-            let m = Method.RENDER_CLOSE
-            assert m.limit() == .Some(3)
+            let m = Method.PING
+            assert m.limit() == .Some(10)
             let began = std.sys.Clock.now()
-            let late = c.call(m, "{\"do\":\"late\",\"n\":3300}")
+            let late = c.call(m, "{\"do\":\"late\",\"n\":10300}")
             let all = nothing()
-            for _ in 0..2 { gather(c, mut all, { seen => seen.answers.len() >= 1 }) }
+            for _ in 0..5 { gather(c, mut all, { seen => seen.answers.len() >= 1 }) }
             let took = (std.sys.Clock.now() - began) / 1_000_000
-            assert all.answers.len() == 1 && all.answers[0].ticket == late && all.answers[0].result is .Err(.TimedOut { secs }) && secs == 3
-            assert took >= 3000 && took < 3200
+            assert all.answers.len() == 1 && all.answers[0].ticket == late && all.answers[0].result is .Err(.TimedOut { secs }) && secs == 10
+            assert took >= 10000 && took < 10300
             std.sys.Clock.sleep(std.time.millis(500))
             assert c.news().answers.is_empty() && f.pings("late") == 1
         }

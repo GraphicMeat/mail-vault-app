@@ -8,6 +8,7 @@ step() { echo "::group::$1"; shift; "$@" || { echo "::error::failed: $*"; bad=1;
 
 step "Packages" blood pkg lock
 git diff --exit-code package.lock || { echo "::error::package.lock is out of date"; bad=1; }
+step "Calls of the daemon" python3 packages/client/names.py .. --check
 step "Check" blood check
 step "Tests" blood test
 step "The checker's own tests" node --test checker/compare.test.mjs

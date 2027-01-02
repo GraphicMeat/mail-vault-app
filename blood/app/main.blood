@@ -17,6 +17,8 @@ struct Room { open: bool = false, seen: bool = false, host: u64 = 0, views: webv
 struct Hands {
     /// Today's interface is to open after the end.
     back: bool = false
+    /// .. only to install a new version.
+    update: bool = false
     /// The main window was drawn once.
     drew: bool = false
     rooms: Vec<Room> = [Room {}, Room {}, Room {}]
@@ -186,7 +188,7 @@ fn carry_one(mut a: App, mut h: Hands, c: client.Client, mut cmds: ui.Cmds<Msg>,
         .Arrived { notice } => a.arrived(notice)
         .Badge { text } => ui.desktop.set_dock_badge(if text == "" { .None } else { .Some(text) }) catch { _ => {} }
         .Quit => cmds.quit()
-        .ToToday => { h.back = true; cmds.quit() }
+        .ToToday { update } => { h.back = true; h.update = update; cmds.quit() }
         // The window the drag began in.
         .DragOut { path, name } => if h.made is .None { let _ = macparts.Mac.drag_file(h.rooms[from.at()].host, std.bytes.of_str(path), std.bytes.of_str(name)) }
         .AppIcon { name } => {
@@ -629,7 +631,7 @@ fn window(move a: App, c: client.Client, move made: Option<frame.Made>, o: Optio
     h.end(mut a, c)
     for room in mut h.rooms { room.views.close_all() }
     if !h.back { return 0u8 }
-    std.sys.Fs.remove(choice(o.home)) catch { _ => {} }
+    if h.update { std.sys.Fs.write(choice(o.home), std.bytes.of_str("blood updates")) catch { _ => {} } } else { std.sys.Fs.remove(choice(o.home)) catch { _ => {} } }
     TO_TODAY
 }
 
@@ -640,6 +642,15 @@ fn choice(home: str) -> str { std.path.join(home, "Library/Application Support/c
 /// Whether the program lies in MailVault's own app.
 fn inside(beside: str) -> bool needs { std.sys.Fs } {
     std.os.macos() && beside.ends_with(".app/Contents/MacOS") && (std.sys.Fs.exists(std.path.join(beside, "mailvault")) catch { _ => false })
+}
+
+/// The version in an app's Info.plist, as its update feed counts it.
+fn version_in(plist: str) -> Option<str> {
+    let after = std.text.split(plist, "<key>CFBundleShortVersionString</key>")
+    if after.len() < 2 { return .None }
+    let value = std.text.split(after[1], "<string>")
+    if value.len() < 2 { return .None }
+    .Some(std.text.split(value[1], "</string>")[0].clone())
 }
 
 /// The faces for the setting `appFont`, files with their whole path. One that is missing leaves the app its own font.
@@ -721,6 +732,7 @@ pub fn main() -> u8 {
             a.desk.read_only = !o.write
             a.desk.stand = .Main
             a.desk.inside = inside(beside) && o.made.is_empty()
+            if a.desk.inside { a.desk.version = version_in(std.sys.Fs.read_text(std.path.join(beside, "../Info.plist")) catch { _ => "" }) ?? frame.VERSION }
             if !o.write && o.made.is_empty() { a.desk.toast(layers.Toast { key: "app:reading", kind: .Info, text: frame.READ_ONLY_START, close: true }) }
             let loads = std.path.join(o.home, "Downloads")
             if o.home != "" && (std.sys.Fs.exists(loads) catch { _ => false }) { a.desk.downloads = loads }

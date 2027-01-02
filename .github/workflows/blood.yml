@@ -5,7 +5,7 @@ name: Blood
 on:
   push:
     branches: [main]
-    paths: ['blood/**', '!blood/**/*.md', '.github/workflows/blood.yml']
+    paths: ['blood/**', '!blood/**/*.md', 'src-daemon/methods.json', 'src-daemon/events.json', 'src/i18n/locales/**', '.github/workflows/blood.yml']
   schedule:
     - cron: '37 20 * * *'
   workflow_dispatch:

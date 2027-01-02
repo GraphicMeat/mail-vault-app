@@ -250,9 +250,39 @@ fn rank(version: &str) -> Option<(u64, u64, u64, u64)> {
     Some((major, minor, patch, stamp))
 }
 
+const STABLE_APPCAST_URL: &str = "https://github.com/GraphicMeat/mail-vault-app/releases/latest/download/appcast.xml";
+pub const NIGHTLY_APPCAST_URL: &str = "https://github.com/GraphicMeat/mail-vault-app/releases/download/nightly/appcast.xml";
+
+/// The feed a Mac build on this track follows; the stable one is also `SUFeedURL` in Info.plist.
+pub fn appcast_url(track: Option<&str>, installed: &str) -> &'static str {
+    if follows_nightly(track, installed) { NIGHTLY_APPCAST_URL } else { STABLE_APPCAST_URL }
+}
+
+/// The newest version a Sparkle feed offers over `installed`. An error when the feed names no version at all.
+pub fn offered_by(appcast: &str, installed: &str) -> Result<Option<String>, String> {
+    let newest = appcast
+        .split("<sparkle:shortVersionString>")
+        .skip(1)
+        .filter_map(|rest| rest.split('<').next().map(str::trim))
+        .filter(|version| rank(version).is_some())
+        .max_by_key(|version| rank(version))
+        .ok_or("the update feed names no version")?;
+    Ok(is_newer(installed, newest).then(|| newest.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_feed_offers_only_what_is_newer() {
+        let feed = |v: &[&str]| v.iter().map(|v| format!("<item><sparkle:shortVersionString>{v}</sparkle:shortVersionString></item>")).collect::<String>();
+        assert_eq!(offered_by(&feed(&["2.30.0", "2.31.0", "2.29.0"]), "2.29.0"), Ok(Some("2.31.0".into())));
+        assert_eq!(offered_by(&feed(&["2.29.0"]), "2.29.0"), Ok(None));
+        assert_eq!(offered_by(&feed(&["2.29.0-nightly.202701020341.g3eec278"]), "2.29.0-nightly.202701010401.gfdeb2b4"), Ok(Some("2.29.0-nightly.202701020341.g3eec278".into())));
+        assert!(offered_by("<html>busy</html>", "2.29.0").is_err() && offered_by(&feed(&["?"]), "2.29.0").is_err());
+        assert!(appcast_url(None, "2.29.0-nightly.1").contains("/nightly/") && appcast_url(Some("stable"), "2.29.0-nightly.1").contains("/latest/"));
+    }
 
     #[test]
     fn an_explicit_track_wins_over_the_build() {

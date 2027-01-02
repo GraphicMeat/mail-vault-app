@@ -6,7 +6,7 @@ fn State.page_model(s: State, d: frame.Desk) -> Option<Page> {
     if s.page == "accounts" || frame.page_owner(s.page) != .Settings { return .None }
     let advanced = s.advanced(d)
     let p: Page = match s.page {
-        "appearance" => if advanced && s.appearance == "quick-actions" { s.quick_page(d) } else if advanced { s.appearance_page(d, s.appearance, frame.VERSION) } else { appearance_regular(d) }
+        "appearance" => if advanced && s.appearance == "quick-actions" { s.quick_page(d) } else if advanced { s.appearance_page(d, s.appearance, d.version) } else { appearance_regular(d) }
         "mail-preferences" => if advanced { s.prefs_page(d, s.prefs) } else { s.mail_regular(d) }
         "devices" => devices_page(d)
         "security" => s.security_page(d)

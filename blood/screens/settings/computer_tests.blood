@@ -222,7 +222,7 @@ test "inside MailVault's app a switch leads back to today's interface, and elsew
         let _ = d.take()
         s.on(.Change { id: BLOOD.clone(), value: "false" }, mut d)
         let went = false
-        for o in d.take() { if o is .ToToday { went = true } }
+        for o in d.take() { if o is .ToToday { update: false } { went = true } }
         assert went
     }
 }
