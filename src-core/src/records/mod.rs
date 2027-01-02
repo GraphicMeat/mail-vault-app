@@ -272,6 +272,25 @@ impl Archive {
         Ok(Archive { root: root.to_path_buf(), email: email.to_string(), dir: records_dir(root, email)?, state_path, meta })
     }
 
+    /// Mail may stand in the backup folder that the log does not know: written outside a run, or a
+    /// [`drive::settle`] that was stopped. Kept on this computer, like the head of the log.
+    fn mark_unsettled(&self) -> Result<(), String> {
+        let mark = self.state_path.with_extension("unsettled");
+        if mark.exists() {
+            return Ok(());
+        }
+        let made = mark.parent().map_or(Ok(()), fs::create_dir_all);
+        made.and_then(|()| crate::backup::write_durable(&mark, b"")).map_err(|e| crate::fsx::io_failure("records", &e))
+    }
+
+    fn is_unsettled(&self) -> bool {
+        self.state_path.with_extension("unsettled").exists()
+    }
+
+    fn clear_unsettled(&self) {
+        let _ = fs::remove_file(self.state_path.with_extension("unsettled"));
+    }
+
     /// Start keeping records. `code` is a recovery code from [`seal::new_code`] that the user has
     /// written down; it is not kept.
     pub fn create(app_dir: &Path, root: &Path, email: &str, code: &str) -> Result<Archive, String> {
