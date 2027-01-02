@@ -378,12 +378,12 @@ fn progress(f: &JobFile, active: bool, state: &str) -> Value {
 /// The account's credentials, read by the worker itself: quietly, a
 /// background job never raises the keychain's prompt.
 #[cfg(not(test))]
-async fn quiet_config(state: &DaemonState, account_id: &str) -> Result<ImapConfig, String> {
+pub(crate) async fn quiet_config(state: &DaemonState, account_id: &str) -> Result<ImapConfig, String> {
     crate::oauth_tokens::resolve(state, account_id, crate::oauth_tokens::Read::Quiet).await
 }
 
 #[cfg(test)]
-async fn quiet_config(state: &DaemonState, account_id: &str) -> Result<ImapConfig, String> {
+pub(crate) async fn quiet_config(state: &DaemonState, account_id: &str) -> Result<ImapConfig, String> {
     crate::raw_message::account_config(state, account_id).await
 }
 
@@ -837,11 +837,6 @@ fn fingerprints_of(folder: Option<&JournalFolder>) -> HashSet<u64> {
     folder.into_iter().flat_map(|f| f.done.iter().chain(&f.unconfirmed)).filter_map(|k| u64::from_str_radix(k, 16).ok()).collect()
 }
 
-/// A sign-in refused, as IMAP, Graph and JMAP word it.
-fn is_sign_in_refused(e: &str) -> bool {
-    crate::hoarder_worker::is_sign_in_failure(e) || mailvault_core::graph::GraphClient::is_token_expired(e) || e.starts_with("E_JMAP_AUTH:")
-}
-
 /// The move's source and destination: the same account twice for a move
 /// inside one.
 type Sides = (Side, Side);
@@ -849,8 +844,9 @@ type Sides = (Side, Side);
 fn ctx<'a>(state: &'a Arc<DaemonState>, sides: &'a Sides, job: &'a Job, seen: Option<&'a HashSet<u64>>, graph_folder_cache: HashMap<String, String>) -> CopyCtx<'a> {
     CopyCtx {
         state,
-        source: &sides.0,
-        dest: &sides.1,
+        source: std::borrow::Cow::Borrowed(&sides.0),
+        dest: std::borrow::Cow::Borrowed(&sides.1),
+        accounts: [None, None],
         lane: Lane::Background,
         cancel: &job.cancel,
         pause: &job.pause,
@@ -1229,7 +1225,7 @@ impl Runner {
             if waited.is_some() && result.is_err() {
                 self.rate_limited_for = waited;
             }
-            if result.as_ref().is_err_and(|e| is_sign_in_refused(e)) {
+            if result.as_ref().is_err_and(|e| migration::is_sign_in_refused(e)) {
                 // Not counted: the message is tried again once the
                 // credentials are read again.
                 return Some(Stop::SignIn);
@@ -2302,11 +2298,12 @@ mod tests {
     async fn mail_arriving_during_the_destination_check_is_copied_before_retire() {
         let src = Scenario::new().mailbox(folder("INBOX", &[])).mailbox(trash()).mailbox(folder("Clients", &[raw("c1", "one"), raw("c2", "two")]));
         let mut rig = rig(src, dest());
-        // The destination's first Message-ID listing is before the copy; the
-        // second is the verdict's.
-        let gate = rig.dst.pause_command_nth("FETCH", 2);
+        // The destination folder is new and empty before the copy, which needs
+        // no listing; the first one is the verdict's.
+        let gate = rig.dst.pause_command_nth("FETCH", 1);
         start(&rig, move_params("dst", Some("Archive"))).await;
         assert!(gate.entered(Duration::from_secs(10)), "the verdict's listing went out");
+        assert_eq!(subjects(&rig.dst, "Archive/Clients"), ["one", "two"]);
         rig.src.mutate(|st| {
             st.find_mut("Clients").unwrap().add(Message::new(9, raw("late", "late")));
         });

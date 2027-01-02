@@ -17,7 +17,7 @@ use crate::migration::{FolderMapping, Side, WriteAck};
 use crate::state::DaemonState;
 use mailvault_core::jmap::ops::remove_from;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,11 +38,17 @@ struct Copied {
     email: String,
     host: String,
     folder: String,
+    /// The source folder it came from.
+    #[serde(default)]
+    source: String,
     folder_id: Option<String>,
     /// UIDVALIDITY and uid.
     uid: Option<(u32, u32)>,
     id: Option<String>,
     gmail: Option<GmailMark>,
+    /// Its content, when it has no Message-ID to be found again by.
+    #[serde(default)]
+    fingerprint: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -63,7 +69,7 @@ pub(crate) fn forget(app_dir: &Path) -> Result<(), String> {
     }
 }
 
-pub(crate) fn record(app_dir: &Path, dest: &Side, folder: &FolderMapping, ack: &WriteAck, gmail: Option<GmailMark>) {
+pub(crate) fn record(app_dir: &Path, dest: &Side, folder: &FolderMapping, ack: &WriteAck, gmail: Option<GmailMark>, fingerprint: Option<u64>) {
     let (uid, id) = match ack {
         WriteAck::Uid { validity, uid } => (Some((*validity, *uid)), None),
         WriteAck::Id(id) => (None, Some(id.clone())),
@@ -73,10 +79,12 @@ pub(crate) fn record(app_dir: &Path, dest: &Side, folder: &FolderMapping, ack: &
         email: dest.email.clone(),
         host: dest.config.host.clone(),
         folder: folder.dest_path.clone(),
+        source: folder.source_path.clone(),
         folder_id: folder.dest_folder_id.clone(),
         uid,
         id,
         gmail,
+        fingerprint,
     };
     let written = std::fs::create_dir_all(app_dir)
         .and_then(|()| std::fs::OpenOptions::new().create(true).append(true).open(path(app_dir)))
@@ -97,6 +105,15 @@ fn recorded(app_dir: &Path, dest: &Side) -> Result<Vec<Copied>, String> {
         .filter_map(|line| serde_json::from_str::<Copied>(line).ok())
         .filter(|c| c.email.eq_ignore_ascii_case(&dest.email) && c.host.eq_ignore_ascii_case(&dest.config.host))
         .collect())
+}
+
+/// The content fingerprints recorded for `dest`, by source folder.
+pub(crate) fn fingerprints(app_dir: &Path, dest: &Side) -> HashMap<String, HashSet<u64>> {
+    let mut by_folder: HashMap<String, HashSet<u64>> = HashMap::new();
+    for copy in recorded(app_dir, dest).unwrap_or_default() {
+        by_folder.entry(copy.source).or_default().extend(copy.fingerprint);
+    }
+    by_folder
 }
 
 /// Where Gmail's `All Mail` stands now; `None` on any other server, or when
@@ -266,7 +283,7 @@ mod tests {
         }))
         .unwrap();
         for id in ["m1", "m2", "m3"] {
-            record(app_dir.path(), &dest, &folder, &WriteAck::Id(id.into()), None);
+            record(app_dir.path(), &dest, &folder, &WriteAck::Id(id.into()), None, None);
         }
 
         let done = remove(&s, &dest, 3).await.unwrap();

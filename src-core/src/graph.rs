@@ -1091,6 +1091,23 @@ impl GraphClient {
         message_id: &str,
         is_read: bool,
     ) -> Result<(), String> {
+        self.patch_marks(message_id, serde_json::json!({ "isRead": is_read })).await
+    }
+
+    /// The read mark and the star in one request, for a message just copied
+    /// here: each is set when true and left alone otherwise.
+    pub async fn set_marks(&self, message_id: &str, is_read: bool, flagged: bool) -> Result<(), String> {
+        let mut marks = serde_json::Map::new();
+        if is_read {
+            marks.insert("isRead".into(), true.into());
+        }
+        if flagged {
+            marks.insert("flag".into(), serde_json::json!({ "flagStatus": "flagged" }));
+        }
+        self.patch_marks(message_id, marks.into()).await
+    }
+
+    async fn patch_marks(&self, message_id: &str, marks: serde_json::Value) -> Result<(), String> {
         let url = format!("{}/me/messages/{}", graph_base(), percent_encode(message_id));
 
         let resp = self
@@ -1098,7 +1115,7 @@ impl GraphClient {
             .fetch(self.client
                 .patch(&url)
                 .bearer_auth(&self.access_token)
-                .json(&serde_json::json!({ "isRead": is_read })))
+                .json(&marks))
             .await
             .map_err(|e| format!("Graph set_read_status request failed: {}", e))?;
 

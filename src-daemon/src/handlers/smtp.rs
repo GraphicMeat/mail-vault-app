@@ -625,7 +625,7 @@ pub(crate) mod tests {
         pub(crate) fn done(&mut self) {
             self.done.take().unwrap().recv_timeout(std::time::Duration::from_secs(10)).expect("actual append child completed");
         }
-        fn finish(&mut self) { self.release(); self.done(); }
+        pub(crate) fn finish(&mut self) { self.release(); self.done(); }
     }
     impl Drop for AppendPause {
         fn drop(&mut self) {

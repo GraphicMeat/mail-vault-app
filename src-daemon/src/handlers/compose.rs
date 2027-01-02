@@ -34,6 +34,7 @@ use mailvault_core::compose::{self, RowHints};
 use mailvault_core::custody::entries;
 use mailvault_core::app_db::{self, compose_receipts::{self, Identity, Receipt, Scope, State}};
 use mailvault_core::imap::ImapConfig;
+use mailvault_core::send::sent_policy::{sent_copy_policy, SentCopy};
 use mailvault_core::smtp::{self, OutgoingEmail};
 use mailvault_core::vault_files;
 use serde_json::{json, Value};
@@ -503,13 +504,22 @@ async fn after_send(state: &Arc<DaemonState>, account: &ImapConfig, email: &Outg
         }
     };
 
-    // The server's Sent copy. Once it holds one, the staged copy goes: the
-    // two are one message, and the list would show both.
+    report_copy(state, account, &account_id, mailbox, sent_mailbox, sent, local_copy, original, operation).await;
+    entry
+}
+
+/// The server's Sent copy. Once it holds one, the local copy goes: the two
+/// are one message, and the list would show both.
+#[allow(clippy::too_many_arguments)]
+async fn report_copy(
+    state: &Arc<DaemonState>, account: &ImapConfig, account_id: &str, mailbox: String, sent_mailbox: Option<String>,
+    sent: &crate::handlers::smtp::Sent, local_copy: Option<Identity>, original: AccountStamp, operation: OperationPermit,
+) {
     let local_uid = local_copy.as_ref().map(|identity| identity.scope.uid);
     let extra = json!({"vaultAccountId": account_id, "stagedUid": local_uid, "localMailbox": mailbox});
     let st = Arc::clone(state);
     let landed_owner = operation.clone();
-    report_sent_copy(state, account, sent_mailbox, sent, operation.clone(), extra, move |landed| async move {
+    report_sent_copy(state, account, sent_mailbox, sent, operation, extra, move |landed| async move {
         let _landed_owner = landed_owner.clone();
         let Some(identity) = local_copy.filter(|_| landed) else {
             return;
@@ -530,7 +540,50 @@ async fn after_send(state: &Arc<DaemonState>, account: &ImapConfig, email: &Outg
         }
     })
     .await;
-    entry
+}
+
+/// A scheduled mail went out: file it as the sent copy a compose send keeps,
+/// until the server holds its own. An error means no copy was written, so the
+/// caller must keep the frozen one.
+pub(crate) async fn file_scheduled_sent(
+    state: &Arc<DaemonState>, account: &ImapConfig, account_id: &str, sent_mailbox: Option<String>,
+    result: smtp::SendResult, original: AccountStamp, operation: OperationPermit,
+) -> Result<(), String> {
+    let sent = crate::handlers::smtp::Sent { message_id_header: crate::handlers::smtp::message_id_header_of(&result.raw_rfc2822), result };
+    let mailbox = sent_mailbox.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| "Sent".to_owned());
+    let kept = if sent_copy_policy(account, &sent.result) == SentCopy::ServerFiled {
+        Ok(None)
+    } else {
+        let (st, id, mb, raw) = (Arc::clone(state), account_id.to_owned(), mailbox.clone(), sent.result.raw_rfc2822.clone());
+        let (stamp, owner) = (original.clone(), operation.clone());
+        blocking(move || {
+            let _owner = owner;
+            let _local = st.account_lifecycle.try_commit(&[stamp]).map_err(|_| "errors.keychainBusy".to_owned())?;
+            let flags = compose::SENT_FLAGS.map(String::from);
+            let taken = common::listed_uids(&st, &id, &mb);
+            let kept = with_mailbox_write(&st, &id, &mb, |root| {
+                let mut uid = vault_files::free_local_uid(&taken, 0);
+                while !vault_files::store(&st.vault_registry, root, &id, &mb, uid, &raw, &flags, false)? {
+                    uid = vault_files::free_local_uid(&taken, uid + 1);
+                }
+                let row = compose::with_flags(&mailvault_core::archive::custody_entry_from_raw(uid, &raw, &flags), true);
+                if let Err(e) = daemon_custody::with_conn(&st, |c| entries::upsert(c, &id, &mb, std::slice::from_ref(&row))) {
+                    warn!("[send:sent_index_fail] uid={} error={}", uid, e);
+                }
+                Ok(persist_present(&st, &id, &mb, uid, &raw))
+            })?;
+            st.sync_engine.note_change(&id, &mb, 0, 1);
+            Ok::<_, String>(kept)
+        })
+        .await
+        .and_then(|r| r)
+    };
+    let (kept, filed) = match kept {
+        Ok(kept) => (kept, Ok(())),
+        Err(e) => (None, Err(e)),
+    };
+    report_copy(state, account, account_id, mailbox, sent_mailbox, &sent, kept, original, operation).await;
+    filed
 }
 
 /// A sent copy compose kept beside the server's own: the APPEND failed or

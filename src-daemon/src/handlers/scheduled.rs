@@ -172,6 +172,19 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
     })
 }
 
+/// Write a frozen message under a free uid of `mailbox`.
+fn freeze(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, raw: &[u8]) -> Result<u32, String> {
+    let taken = common::listed_uids(state, account_id, mailbox);
+    with_mailbox_write(state, account_id, mailbox, |root| {
+        // No-clobber: a copy written since the listing keeps its uid.
+        let mut uid = vault_files::free_local_uid(&taken, 0);
+        while !vault_files::store(&state.vault_registry, root, account_id, mailbox, uid, raw, &DRAFT_FLAGS.map(String::from), false)? {
+            uid = vault_files::free_local_uid(&taken, uid + 1);
+        }
+        Ok(uid)
+    })
+}
+
 fn create(
     state: &Arc<DaemonState>,
     original: AccountStamp,
@@ -191,15 +204,7 @@ fn create(
     // plan): an orphan .eml is just a stale draft, a row over a uid that was
     // never written is a permanent failure the user cannot repair.
     // The write nudges the index through the registry's change hook.
-    let taken = common::listed_uids(state, account_id, MAILBOX);
-    let uid = with_mailbox_write(state, account_id, MAILBOX, |root| {
-        // No-clobber: a copy written since the listing keeps its uid.
-        let mut uid = vault_files::free_local_uid(&taken, 0);
-        while !vault_files::store(&state.vault_registry, root, account_id, MAILBOX, uid, &built.raw_rfc2822, &DRAFT_FLAGS.map(String::from), false)? {
-            uid = vault_files::free_local_uid(&taken, uid + 1);
-        }
-        Ok(uid)
-    })?;
+    let uid = freeze(state, account_id, MAILBOX, &built.raw_rfc2822)?;
     #[cfg(test)]
     let _create_done = tests::schedule_pause(&state.app_dir);
 
@@ -214,8 +219,9 @@ fn create(
 }
 
 /// Reschedule and/or replace the frozen message. Either half is optional —
-/// `rebuild` replaces the `.eml` in place (same uid, `vault_files::store`'s
-/// `overwrite` semantics) and its envelope, `reschedule` changes
+/// `rebuild` writes a new `.eml` under a uid of its own, then moves the row
+/// to it with its envelope in one commit (a crash or a failed write in between
+/// must never pair the new text with the old recipients), `reschedule` changes
 /// `local_time`/`tz`/`fire_at` — and a caller may pass both in one call.
 ///
 /// A rebuild is someone saving an edited scheduled email, which may have
@@ -249,25 +255,37 @@ fn update(
     } else { None };
     let built = rebuild.as_ref().map(|(account, email, _, _)| smtp::build_draft_mime(account, email)).transpose()?;
     let _permit = original.map(|stamp| state.account_lifecycle.try_commit(&[stamp]).map_err(|_| "errors.keychainBusy".to_owned())).transpose()?;
-    if let Some((account, email, sent_mailbox, reminder)) = rebuild {
-        let built = built.expect("rebuild was prepared before admission");
-        with_mailbox_write(state, &existing.account_id, &existing.mailbox, |root| {
-            vault_files::store(&state.vault_registry, root, &existing.account_id, &existing.mailbox, existing.uid, &built.raw_rfc2822, &DRAFT_FLAGS.map(String::from), true)
-                .map(|_| ())
-        })?;
-        #[cfg(test)]
-        let _update_done = tests::schedule_pause(&state.app_dir);
-        let envelope = envelope_json(&account, &email, sent_mailbox.as_deref(), &reminder);
-        app_db::with(&state.app_dir, |c| {
-            c.execute("UPDATE scheduled_sends SET envelope = ?2 WHERE id = ?1", rusqlite::params![row_id, envelope])
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        })?;
+    let rebuilt = match rebuild {
+        Some((account, email, sent_mailbox, reminder)) => {
+            let built = built.expect("rebuild was prepared before admission");
+            let uid = freeze(state, &existing.account_id, &existing.mailbox, &built.raw_rfc2822)?;
+            Some((uid, envelope_json(&account, &email, sent_mailbox.as_deref(), &reminder)))
+        }
+        None => None,
+    };
+    #[cfg(test)]
+    let _update_done = rebuilt.as_ref().and_then(|_| tests::schedule_pause(&state.app_dir));
+    let written = app_db::with(&state.app_dir, |c| {
+        let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+        if let Some((uid, envelope)) = &rebuilt {
+            tx.execute("UPDATE scheduled_sends SET envelope = ?2, uid = ?3 WHERE id = ?1", rusqlite::params![row_id, envelope, uid])
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some((local_time, tz, fire_at)) = &reschedule {
+            scheduled::update_schedule(&tx, row_id, local_time, tz, *fire_at)?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    });
+    // The copy the row does not point at goes: the old one, or the new one of an edit that was not saved.
+    if let Some((uid, _)) = rebuilt {
+        if let Ok(Some(now)) = app_db::with(&state.app_dir, |c| scheduled::get(c, row_id)) {
+            let unused = if now.uid == uid { existing.uid } else { uid };
+            let _ = with_mailbox_write(state, &existing.account_id, &existing.mailbox, |root| {
+                vault_files::delete(&state.vault_registry, root, &existing.account_id, &existing.mailbox, unused)
+            });
+        }
     }
-
-    if let Some((local_time, tz, fire_at)) = reschedule {
-        app_db::with(&state.app_dir, |c| scheduled::update_schedule(c, row_id, &local_time, &tz, fire_at))?;
-    }
+    written?;
 
     state.scheduled_send.wake();
     let row = app_db::with(&state.app_dir, |c| scheduled::get(c, row_id))?
@@ -1535,8 +1553,8 @@ mod tests {
         mailvault_core::app_db::with(&s.app_dir, |c| mailvault_core::app_db::scheduled::get(c, id)).unwrap().unwrap()
     }
 
-    /// Saving an edit replaces the row's message and envelope in place: same
-    /// id, same uid, new recipients and time.
+    /// Saving an edit replaces the row's message and envelope: same id, new
+    /// recipients and time, and the old message is gone.
     #[tokio::test]
     async fn an_edit_replaces_a_queued_rows_message_and_time() {
         let s = st();
@@ -1548,11 +1566,30 @@ mod tests {
         let updated = call(&s, "scheduled.update", edit_params(&id, "someone.else@example.com")).await;
 
         assert_eq!(updated["id"], json!(id));
-        assert_eq!(updated["uid"], json!(uid));
         assert_eq!(updated["status"], json!("queued"));
         assert_eq!(updated["localTime"], json!("2026-10-02T10:00"));
         assert!(stored(&s, &id).envelope.contains("someone.else@example.com"), "the envelope must carry the new recipient");
-        assert_ne!(frozen_bytes(&s, uid).expect("frozen .eml"), before, "the .eml must be the edited message");
+        let now = updated["uid"].as_u64().unwrap() as u32;
+        assert_ne!(frozen_bytes(&s, now).expect("frozen .eml"), before, "the .eml must be the edited message");
+        assert_eq!(common::listed_uids(&s, "acc1", MAILBOX).into_iter().collect::<Vec<_>>(), [now], "the old .eml goes");
+    }
+
+    /// A save that fails half way (a crash, a full disk) leaves the old mail whole: the new text never goes to the old recipients.
+    #[tokio::test]
+    async fn an_edit_that_is_not_saved_leaves_the_old_message_and_recipients() {
+        let s = st();
+        let row = call(&s, "scheduled.create", create_params("acc1")).await;
+        let id = row["id"].as_str().unwrap().to_string();
+        let before = frozen_bytes(&s, stored(&s, &id).uid).expect("frozen .eml");
+        mailvault_core::app_db::with(&s.app_dir, |c| {
+            c.execute_batch("CREATE TRIGGER no_edit BEFORE UPDATE ON scheduled_sends BEGIN SELECT RAISE(ABORT, 'disk full'); END").map_err(|e| e.to_string())
+        }).unwrap();
+        let resp = route(&s, "scheduled.update", &edit_params(&id, "x@example.com"), json!(1)).await.expect("routed");
+        assert!(resp.error.is_some());
+        let after = stored(&s, &id);
+        assert!(!after.envelope.contains("x@example.com"));
+        assert_eq!(frozen_bytes(&s, after.uid).expect("frozen .eml"), before);
+        assert_eq!(common::listed_uids(&s, "acc1", MAILBOX).len(), 1, "the unsaved text is not left behind");
     }
 
     /// A row that fired while the user was editing: the edit is refused with

@@ -18,6 +18,7 @@ class MigrationManager {
             const store = useSettingsStore.getState();
 
             store.setActiveMigration(progress);
+            if (store.incompleteMigration) store.clearIncompleteMigration();
 
             // Extract log entry from extended progress event
             if (progress.last_log_entry) {
@@ -56,7 +57,8 @@ class MigrationManager {
     async checkForIncompleteMigration() {
         try {
             const state = await api.getMigrationState();
-            if (state && state.status === 'paused') {
+            // The daemon says 'paused' for a run a quit cut off too.
+            if (['paused', 'failed'].includes(state?.status)) {
                 useSettingsStore.getState().setIncompleteMigration(state);
             }
         } catch (e) {

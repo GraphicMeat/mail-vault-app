@@ -215,7 +215,16 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         }
         "get_migration_state" => {
             let app_dir = state.app_dir.clone();
-            let result = common::blocking(move || migration::load_migration_state(&app_dir)).await.and_then(|r| r);
+            let live = common::is_running(state, "migration");
+            let result = common::blocking(move || migration::load_migration_state(&app_dir)).await.and_then(|r| r).map(|saved| {
+                // "running" with no run behind it was cut off by a quit or a crash: it waits for a resume like a paused one.
+                saved.map(|mut run| {
+                    if !live && run.status == "running" {
+                        run.status = "paused".to_string();
+                    }
+                    run
+                })
+            });
             match result {
                 Ok(v) => RpcResponse::success(id, serde_json::to_value(v).unwrap_or(Value::Null)),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
@@ -788,6 +797,14 @@ mod tests {
         let resp = call(&s, "get_migration_state", json!({})).await;
         assert_eq!(resp.result.unwrap()["status"], json!("completed"));
 
+        // Cut off by a quit: offered for a resume, unless a run is really going.
+        migration::save_migration_state(&s.app_dir, &migration::MigrationState { status: "running".to_string(), ..ms }).unwrap();
+        assert_eq!(call(&s, "get_migration_state", json!({})).await.result.unwrap()["status"], json!("paused"));
+        {
+            let _run = RunGuard::register_with_pause(&s, "migration");
+            assert_eq!(call(&s, "get_migration_state", json!({})).await.result.unwrap()["status"], json!("running"));
+        }
+
         let cleared = call(&s, "clear_migration_state_cmd", json!({})).await;
         assert_eq!(cleared.result.unwrap()["cleared"], json!(true));
         assert!(call(&s, "get_migration_state", json!({})).await.result.unwrap().is_null());
@@ -1000,7 +1017,7 @@ mod tests {
         assert!(got.iter().any(|m| String::from_utf8_lossy(&m.raw).contains("msg 7") && m.flags.iter().any(|f| f == "\\Seen")));
         drop(state);
         let run = migration::load_migration_state(&s.app_dir).unwrap().unwrap();
-        assert_eq!((run.migrated_emails, run.skipped_emails, run.failed_emails, run.total_emails), (4, 0, 0, 2));
+        assert_eq!((run.migrated_emails, run.skipped_emails, run.failed_emails, run.total_emails), (4, 0, 0, 4));
         assert_eq!(run.vault_account.as_deref(), Some("a"), "a resume takes the vault along too");
 
         assert_eq!(remove(&s, &dst).await, json!({"removed": 4, "left": 0}));

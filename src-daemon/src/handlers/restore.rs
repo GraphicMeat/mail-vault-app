@@ -318,6 +318,40 @@ mod tests {
         }
     }
 
+    /// A folder the server holds already but will not list is left alone: its mail is not uploaded a second time.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_restore_into_a_folder_that_does_not_list_uploads_nothing() {
+        let (v, _a, s) = st(true);
+        seed_local_messages(v.path(), "acct1", "INBOX", 3);
+        let dest = MockImap::start(Scenario::new()
+            .mailbox(synthetic_mailbox("INBOX", 3))
+            .fault(mock_imap::Trigger::on("FETCH"), mock_imap::Action::RefuseWith("NO".into(), "[LIMIT] try later".into())));
+        let account: Value = serde_json::from_str(&account_json(&dest, "restore-dest@example.com")).unwrap();
+        assert_eq!(counts(&restore_into(&s, &account, &["INBOX"]).await), (0, 0, 3));
+        assert_eq!(dest.state().find("INBOX").unwrap().messages.len(), 3);
+    }
+
+    /// The token handed over with the restore is no longer good: the daemon's own carries it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_restore_whose_token_ended_goes_on_with_the_daemons_new_one() {
+        struct Only(&'static str);
+        impl mock_imap::oauth::TokenCheck for Only {
+            fn check(&self, _service: &str, _user: &str, token: &str) -> bool { token == self.0 }
+            fn ends_session(&self, token: &str) -> bool { token != self.0 }
+        }
+        let (v, _a, s) = st(true);
+        seed_local_messages(v.path(), "acct1", "INBOX", 2);
+        let dest = MockImap::start_checked(Scenario::new().mailbox(synthetic_mailbox("INBOX", 0)), Arc::new(Only("new")));
+        let account = |token: &str| {
+            let mut a: Value = serde_json::from_str(&account_json(&dest, "restore-dest@example.com")).unwrap();
+            a["authType"] = json!("oauth2");
+            a["oauth2AccessToken"] = json!(token);
+            a
+        };
+        s.raw_messages.accounts.lock().unwrap().insert("acct1".into(), serde_json::from_value(account("new")).unwrap());
+        assert_eq!(counts(&restore_into(&s, &account("old"), &["INBOX"]).await), (2, 0, 0));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_restore_reuploads_local_messages_and_emits_progress() {
         let (v, _a, s) = st(true);
