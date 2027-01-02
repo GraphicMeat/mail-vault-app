@@ -16,8 +16,8 @@ fn nothing() -> News { News { answers: [], events: [] } }
 fn n_of(a: Answer) -> u64 { if a.result is .Ok(text) { std.json.Cursor.new(std.bytes.of_str(text)).u64_or("n", 999999) ?? 999999 } else { 999999 } }
 
 test "every method and event of the daemon's two lists is here" {
-    // The counts in src-daemon/methods.json and events.json ("daemon") on 2027-01-01. They change only with names.py.
-    assert METHOD_COUNT == 474 && METHODS.len() == 474 && EVENT_COUNT == 56 && TOPICS.len() == 56
+    // The counts in src-daemon/methods.json and events.json ("daemon") on 2027-01-02. They change only with names.py.
+    assert METHOD_COUNT == 474 && METHODS.len() == 474 && EVENT_COUNT == 55 && TOPICS.len() == 55
     let (free, reading): (u64, u64) = (0, 0)
     for i in 0..METHODS.len() {
         let m = Method { n: i.to_u16() }
@@ -25,7 +25,7 @@ test "every method and event of the daemon's two lists is here" {
         if m.limit() is .None { free += 1 }
         if m.reads() { reading += 1 }
     }
-    assert free == 309 && reading == 90
+    assert free == 310 && reading == 88
     for (name, topic) in TOPICS { assert Topic.find(name) == .Some(topic) && topic.name() == name }
     assert Method.ACCOUNTS_ADD.limit() == .Some(305) && Method.ABD_START.limit() is .None
     assert Method.BACKUP_CANCEL.name() == "backup.cancel" && Method.BACKUP_CANCEL_FLAT.name() == "backup_cancel"
