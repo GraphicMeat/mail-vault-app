@@ -102,6 +102,36 @@ it('tries a send the network stopped again by itself, and not once it is cancell
   }
 });
 
+// The daemon cannot be asked to stop a send it has: a draft reopened beside it was sent a second time.
+it.each([
+  ['it went out', () => Promise.resolve(), 'sent'],
+  ['it may have gone out', () => Promise.reject(Object.assign(new Error('cut off'), { mayHaveSent: true })), 'uncertain'],
+])('offers no cancel while the daemon has the send, and says when %s', async (_, end, status) => {
+  let finish;
+  const sendFn = () => new Promise((resolve, reject) => { finish = () => end().then(resolve, reject); });
+  const restore = vi.fn();
+  useMailStore.setState({ outboxItems: [{ ...item(null, 'sending'), sendFn }] });
+  render(<OutboxTray onRestoreDraft={restore} />);
+  void useMailStore.getState()._runOutbox(1);
+
+  expect(screen.queryByRole('button', { name: t('outbox.cancelSend') })).toBeNull();
+  expect(useMailStore.getState().cancelOutbox(1)).toBe(false);
+  finish();
+  expect(await screen.findByTestId(`outbox-bubble-${status}`)).toBeTruthy();
+  expect(restore).not.toHaveBeenCalled();
+});
+
+it('between two tries, cancel reopens the draft', async () => {
+  const restore = vi.fn();
+  const lost = Object.assign(new Error('offline'), { retry: true });
+  useMailStore.setState({ outboxItems: [{ ...item(null, 'sending'), sendFn: vi.fn().mockRejectedValue(lost) }] });
+  render(<OutboxTray onRestoreDraft={restore} />);
+  void useMailStore.getState()._runOutbox(1);
+  fireEvent.click(await screen.findByRole('button', { name: t('outbox.cancelSend') }));
+  expect(restore).toHaveBeenCalledTimes(1);
+  expect(useMailStore.getState().outboxItems).toEqual([]);
+});
+
 it('keeps Retry for a send that never left', () => {
   useMailStore.setState({ outboxItems: [item('Could not reach the server')] });
   render(<OutboxTray onRestoreDraft={vi.fn()} />);

@@ -96,11 +96,10 @@ export function OutboxTray({ onRestoreDraft }) {
                   </details>
                 )}
               </div>
-              {isSending && (
+              {isSending && item.waiting && (
                 <button
                   onClick={() => {
-                    cancelOutbox(item.id);
-                    if (onRestoreDraft && item.composeState) onRestoreDraft(item.composeState);
+                    if (cancelOutbox(item.id) && onRestoreDraft && item.composeState) onRestoreDraft(item.composeState);
                   }}
                   className="flex-shrink-0 p-1 rounded-md text-mail-text-muted
                              hover:bg-mail-surface-hover hover:text-mail-text transition-colors"
