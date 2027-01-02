@@ -764,7 +764,7 @@ it('translates native draft save failures without exposing identity proof fields
 
 
 describe('App-used Outbox restore admission after accepted SMTP', () => {
-  it.each(['complete', 'skipped', 'unknown'])('gates actual Cancel restoration during %s cleanup and preserves full compose context', async outcome => {
+  it.each(['complete', 'skipped', 'unknown'])('opening a message again waits for its %s cleanup and preserves full compose context', async outcome => {
     const loader = () => Promise.resolve([]); const controls = { current: null }; const rpc = deferred();
     const discardThrough = vi.fn(() => rpc.promise); const { createComposeSlice } = await import('../../stores/slices/composeSlice');
     const oldQueue = mail.queueSend;
@@ -780,9 +780,9 @@ describe('App-used Outbox restore admission after accepted SMTP', () => {
       const { createComposeSend } = await import('../../services/composeSend');
       await act(async () => { mail.queueSend(composeState, createComposeSend({ snapshot: data, account, mode: 'reply', cleanupDraft: controls.current.terminalCleanup }), 0); });
       expect(discardThrough).toHaveBeenCalledTimes(1); expect(api.sendStaged).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByTestId('outbox-bubble-sending').querySelector('button'));
-      await act(async () => {});
-      expect(mail.outboxItems).toEqual([]);
+      // Accepted by the server: no Cancel can bring it back as a second copy.
+      expect(screen.getByTestId('outbox-bubble-sending').querySelector('button')).toBeNull();
+      await act(async () => { controls.current.restoreCompose(composeState); });
       expect(screen.queryByTestId('editor-stub')).toBeNull();
       if (outcome === 'unknown') {
         await act(async () => { rpc.reject(Error('lost cleanup ACK')); });

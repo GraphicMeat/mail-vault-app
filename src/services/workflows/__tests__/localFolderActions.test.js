@@ -252,6 +252,21 @@ describe('a message in a local folder', () => {
     expect(m.saveEmailHeaders.mock.calls.filter(([, mailbox]) => mailbox === NAME)).toEqual([]);
   });
 
+  // The daemon keeps no copy (a full disk), so it deletes nothing: the row is still there.
+  it('a selection delete the bin refuses puts the row back and says so', async () => {
+    prime({ selectedEmailIds: new Set([7]) });
+    m.send.mockImplementation(async (command) => {
+      if (command === 'maildir_delete') throw new Error('E_BIN_CAPTURE: write deleted copy: No space left on device');
+      return null;
+    });
+    await useMailStore.getState().deleteSelectedFromServer();
+
+    const state = useMailStore.getState();
+    expect(state.sortedEmails.map(e => e.uid)).toEqual([7]);
+    expect(state.deleteTombstones.size).toBe(0);
+    expect(state.error).toContain('Could not keep a copy of this email');
+  });
+
   it('is not moved to a server folder, nor to spam', async () => {
     prime();
     await useMailStore.getState().moveEmails([7], 'Archive');

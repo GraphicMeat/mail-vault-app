@@ -450,7 +450,8 @@ describe('external authority and save boundaries', () => {
   });
 });
 
-it('invalidates a pending check synchronously when minimizing', async () => {
+// The window takes no input during the check, so Escape must not minimize it and drop the send in silence.
+it('Escape during a pending check leaves the send to finish', async () => {
   let finish;
   checkCompose.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   open('<p>Retain while minimizing</p>');
@@ -458,7 +459,7 @@ it('invalidates a pending check synchronously when minimizing', async () => {
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   fireEvent.keyDown(document, { key: 'Escape' });
   await act(async () => finish({ kind: 'ready', route: { delay: null } }));
-  expect(queueSend).not.toHaveBeenCalled();
+  expect(queueSend).toHaveBeenCalledTimes(1);
 });
 
 it.each(['body', 'attachment'])('immediately retires a pending check on a %s edit', async field => {

@@ -179,6 +179,15 @@ describe('recipient chips in compose', () => {
     expect(sentSnapshot()).toMatchObject({ to: 'impressum@amazon.de, ', cc: 'c@d.de, ', bcc: 'e@f.de, ' });
   });
 
+  it.each(['cc', 'bcc'])('a new message holding only a %s recipient is not thrown away on Escape', async field => {
+    const onClose = vi.fn(), onMinimize = vi.fn();
+    render(<ComposeModal mode="new" onClose={onClose} onMinimize={onMinimize} onSaveState={() => {}} />);
+    fireEvent.change(await screen.findByTestId(`compose-${field}`), { target: { value: 'them@example.test' } });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    await waitFor(() => expect(onMinimize).toHaveBeenCalled());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('a chip dragged to Cc moves there', async () => {
     open({ to: 'a@b.de, c@d.de' });
     const chip = (await screen.findAllByTestId('recipient-chip-text'))[0];

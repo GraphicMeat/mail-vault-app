@@ -218,6 +218,18 @@ describe('Cleanup account reads', () => {
   });
 });
 
+it('says what the server kept, and leaves it picked', async () => {
+  bulkOperationManager.start.mockImplementation(async ({ onProgress }) =>
+    onProgress({ status: 'complete', total: 1, completed: 0, errors: 1 }));
+  render(<CleanupView />);
+  await screen.findByText(item.subject);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete (1)' }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete', exact: true }));
+  expect((await screen.findByRole('alert')).textContent).toBe('1 email could not be removed from the server and was left there.');
+  expect(await screen.findByRole('button', { name: 'Delete (1)' })).toBeTruthy();
+});
+
 describe('Cleanup with nothing to show', () => {
   it('says so and offers to sort, instead of three zeros', async () => {
     classification.getSummary.mockResolvedValue({ total: 3 });

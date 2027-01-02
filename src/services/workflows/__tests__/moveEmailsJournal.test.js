@@ -19,6 +19,7 @@ if (!globalThis.window) {
 }
 
 const mockMoveEmails = vi.fn();
+const mockFindMessageId = vi.fn();
 const mockGraphMoveEmails = vi.fn().mockResolvedValue(undefined);
 const mockQueueOp = vi.fn().mockResolvedValue(1);
 const mockClearOps = vi.fn().mockResolvedValue(undefined);
@@ -59,6 +60,7 @@ vi.mock('../../api', () => ({
   graphCacheMime: vi.fn().mockResolvedValue(undefined),
   graphMoveEmails: (...a) => mockGraphMoveEmails(...a),
   moveEmails: (...a) => mockMoveEmails(...a),
+  findMessageId: (...a) => mockFindMessageId(...a),
   removeFromLocalIndex: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -228,6 +230,35 @@ describe('moveEmails', () => {
     // Never a guess: a made-up uid addresses a different message.
     expect(result.moved[0].dstUids).toBeNull();
   });
+
+  it('an undo that finds only some of the messages again says how many it left', async () => {
+    mockMoveEmails.mockResolvedValue({ success: true, moved: 2, newUids: null });
+    mockFindMessageId.mockImplementation(async (_a, mid) => ({ found: mid === 'm7@mock' ? [{ mailbox: 'Archive', uid: 70 }] : [] }));
+    primeStore({ emails: [row(7), row(8)] });
+    await useMailStore.getState().moveEmails([k(7), k(8)], 'Archive');
+
+    await expect(useMailStore.getState().runUndo()).resolves.toBe(true);
+    expect(mockMoveEmails).toHaveBeenLastCalledWith(ACCOUNT, [70], 'Archive', 'INBOX');
+    expect(useMailStore.getState()).toMatchObject({ error: '1 email could not be put back.', errorType: 'warning' });
+  });
+
+  it('an undo that finds none of them has failed', async () => {
+    mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: null });
+    mockFindMessageId.mockResolvedValue({ found: [] });
+    primeStore({ emails: [row(7)] });
+    await useMailStore.getState().moveEmails([k(7)], 'Archive');
+    await expect(useMailStore.getState().runUndo()).resolves.toBe(false);
+  });
+
+  it.each([['IMAP', ACCOUNT], ['Graph', { ...ACCOUNT, oauth2Transport: 'graph' }]])(
+    'offline with no journal to hold it, an %s move did not happen: the rows stay and it fails', async (_, account) => {
+      netOnline = false;
+      graphId = 'gid';
+      mockQueueOp.mockResolvedValue(null);
+      primeStore({ emails: [row(7)], account, mailboxes: [{ name: 'Archive', path: 'Archive', _graphFolderId: 'gfolder', children: [] }] });
+      await expect(useMailStore.getState().moveEmails([k(7)], 'Archive')).rejects.toThrow(t('errors.daemonUnavailable'));
+      expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([7]);
+    });
 
   it('offline: rows leave the list, the op stays journalled, the server is not called', async () => {
     netOnline = false;

@@ -6,7 +6,7 @@
 // vault, the op journal, and only then the server. The journal is what makes a
 // reload or a stretch offline finish the job instead of losing it, so it goes
 // in before the round-trip and comes out only when the round-trip succeeded.
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi, onTestFinished } from 'vitest';
 import { guardViewCounts } from '../../../test/viewCountsGuard';
 
 guardViewCounts();
@@ -375,6 +375,39 @@ describe('toggleFlagged', () => {
     expect(mockVaultApplyFlags).toHaveBeenCalledWith('a1', 'INBOX', 'a1@x', [{ uid: 900001, flags: ['\\Flagged'], on: true }]);
     expect(mockQueueOp).not.toHaveBeenCalled();
     expect(mockUpdateEmailFlags).not.toHaveBeenCalled();
+  });
+
+  it('a star on a Graph message with no id found stays owed, and says so', async () => {
+    primeStore({
+      emails: [{ uid: 7, messageId: 'a@mock', subject: 'General', flags: [], from: { address: 'them@x' }, date: '2026-08-01T10:00:00Z' }],
+      account: { id: 'a1', email: 'a1@x', oauth2Transport: 'graph', oauth2AccessToken: 'tok' },
+    });
+    await toggleFlagged(k(7));
+    await flagTailsSettled();
+    expect(mockGraphSetFlagged).not.toHaveBeenCalled();
+    expect(mockClearOps).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(useMailStore.getState().error).toMatch(/not changed on the server yet/));
+  });
+
+  it('a star made offline that could not be written down says it was not sent', async () => {
+    netOnline = false;
+    mockQueueOp.mockResolvedValueOnce(null);
+    primeStore({ emails: [{ uid: 7, messageId: 'a@mock', subject: 'General', flags: [], from: { address: 'them@x' }, date: '2026-08-01T10:00:00Z' }] });
+    await toggleFlagged(k(7));
+    await flagTailsSettled();
+    await vi.waitFor(() => expect(useMailStore.getState().error).toMatch(/Could not update the flag/));
+  });
+
+  it('the phone engine is sent a star for an Outlook account like any other', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    onTestFinished(() => vi.unstubAllEnvs());
+    primeStore({
+      emails: [{ uid: 7, messageId: 'a@mock', subject: 'General', flags: [], from: { address: 'them@x' }, date: '2026-08-01T10:00:00Z' }],
+      account: { id: 'a1', email: 'a1@x', oauth2Transport: 'graph' },
+    });
+    await toggleFlagged(k(7));
+    await flagTailsSettled();
+    expect(mockUpdateEmailFlags).toHaveBeenCalled();
   });
 
   it('a Graph account routes the star to graphSetFlagged, journalled as a Graph op', async () => {

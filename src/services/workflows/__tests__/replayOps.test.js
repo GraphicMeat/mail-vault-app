@@ -376,6 +376,14 @@ describe('replayOps', () => {
       expect(result).toMatchObject({ failed: 1, kept: 1 });
     });
 
+    it.each([['keeps a young', 60_000, 1], ['drops a day-old', 25 * 60 * 60_000, 0]])('%s Graph flag whose message has no id', async (_, age, kept) => {
+      const arg = { flags: ['\\Seen'], action: 'add', graph: true };
+      mockReadOps.mockResolvedValue([entry({ op: 'flag', uids: [3], arg, at: Date.now() - age })]);
+      mockSetFlagOnServer.mockRejectedValueOnce(Object.assign(new Error('no id'), { noGraphId: true }));
+      expect(await replayOps()).toMatchObject({ kept });
+      expect(mockClearOps).toHaveBeenCalledTimes(kept ? 0 : 1);
+    });
+
     it('replays a Graph delete entry as one call by its journalled ids, clears only what landed by entry id', async () => {
       const arg = { graph: true, ids: { 3: 'g3', 4: 'g4' } };
       const owed = entry({ id: 4, op: 'delete', uids: [3, 4, 5], arg });

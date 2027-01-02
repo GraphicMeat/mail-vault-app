@@ -8,18 +8,15 @@ export default {
     if (id.endsWith('/src/services/workflows/messageMutations.js')) {
       // The local adapter reconnects a vault copy under its original UID.
       // Only unhide the exact keys the move back actually returned.
-      const undo = 'await api.moveEmails(r.account, dst, r.to, r.from);';
+      const undo = ': await api.moveEmails(r.account, dst, r.to, r.from);';
       if (!code.includes(undo)) this.error('The move undo path changed.');
       return code.replace(
         undo,
-        // A block: the call can be the whole branch of an `else`.
-        `{
-        const restored = await api.moveEmails(r.account, dst, r.to, r.from);
-        if (restored?.simulated && restored.newUids?.length) {
-          const srcUids = r.srcUids.filter(uid => restored.newUids.includes(uid));
-          if (srcUids.length) _liftTombstones(useMailStore, { ...r, srcUids });
-        }
-        }`,
+        `${undo}
+      if (res?.simulated && res.newUids?.length) {
+        const srcUids = r.srcUids.filter(uid => res.newUids.includes(uid));
+        if (srcUids.length) _liftTombstones(useMailStore, { ...r, srcUids });
+      }`,
       );
     }
     if (id.endsWith('/src/demo/backend.js')) {

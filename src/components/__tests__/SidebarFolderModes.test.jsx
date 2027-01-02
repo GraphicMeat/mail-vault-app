@@ -169,7 +169,7 @@ describe('no mode draws a mail source selector in the sidebar', () => {
 });
 
 describe('All Inboxes and groups list the generic folders', () => {
-  const labels = () => [t('sidebar.inbox'), t('list.sent'), t('sidebar.drafts'), junk, t('settings.storage.trash'), t('common.archive')];
+  const labels = () => [t('sidebar.inbox'), t('list.sent'), t('sidebar.drafts'), junk, t('settings.storage.trash'), t('common.archiveFolder')];
   const groupSetup = () => {
     useSettingsStore.setState({ accountGroups: { studio: 'Work', personal: 'Work' } });
     useMailStore.setState({ unifiedInbox: true, unifiedGroup: 'Work' });

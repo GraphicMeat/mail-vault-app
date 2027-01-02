@@ -358,7 +358,7 @@ export function scheduledEmlToInitialData({ row, eml }) {
       ...cidIn(att),
     })),
     ...original,
-    _baseline: { to, subject, body },
+    _baseline: { to, cc: _addressList(eml.cc), bcc: _addressList(eml.bcc), subject, body },
     _accountId: row.accountId,
     _fromAddress: envelope.from || eml.from?.address || '',
     _scheduleDraft: { localTime: row.localTime, tz: row.tz },

@@ -19,6 +19,7 @@ import {
   purgeEverywhere,
   bulkDeleteFromServer,
   mockQueueOp,
+  mockIsGraphAccount,
   mockRemoveSearchResults,
 } from './purgeEverywhereHarness';
 import { captureBulkScope } from '../../bulkSelection.js';
@@ -91,4 +92,12 @@ it('a bulk delete from server reports in the corner panel', async () => {
   mockQueueOp.mockResolvedValue(1);
   await bulkDeleteFromServer(captureBulkScope([k(1), k(2)], useMailStore.getState()));
   expect(native.start.mock.calls[0][0].panel).toBe(true);
+});
+
+// A Graph row is in no journal: nothing sends it again, so what stayed is said.
+it('a delete from server says how many a Graph account kept', async () => {
+  mockIsGraphAccount.mockReturnValue(true);
+  native.start.mockResolvedValue({ status: 'complete', errors: 1, deleted: [{ accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uids: [1] }] });
+  await bulkDeleteFromServer(captureBulkScope([k(1), k(2)], useMailStore.getState()));
+  expect(useMailStore.getState()).toMatchObject({ error: '1 email could not be removed from the server and was left there.', errorType: 'warning' });
 });

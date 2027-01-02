@@ -277,6 +277,9 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
         ? r
         : Object.entries(r).map(([messageId, c]) => ({ messageId, classification: c }));
       setResults(list);
+      // What is gone is no longer picked; what a run left behind still is.
+      const there = new Set(list.map(r => r.messageId));
+      setSelectedIds(prev => ([...prev].every(id => there.has(id)) ? prev : new Set([...prev].filter(id => there.has(id)))));
     } catch (e) { setLoadError(tErr(e)); }
     setResultsLoading(false);
   }, [activeAccountId]);
@@ -426,7 +429,8 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
             if (targetHints.length < picked.length) setBulkError(tErr('errors.bulkIdentityUncertain'));
             setBulkRunning(false);
             setBulkProgress(null);
-            setSelectedIds(new Set());
+            if (op.status === 'complete' && op.errors) setBulkError(t('bulk.result.keptDeleteFailed', { count: op.errors }));
+            else setSelectedIds(new Set());
             load();
           }
         },

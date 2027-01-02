@@ -4,6 +4,7 @@ import { useT, useViewEnv } from './settings/views/viewContext';
 import { TypeaheadChipsView } from './settings/views/TypeaheadChipsView.jsx?baseline';
 import { useListRoom } from '../hooks/useListRoom';
 import { joinSenders, splitSenders } from '../utils/queryGroups';
+import { localDay } from '../utils/localDay';
 
 /**
  * The Search Filters panel's fields, as SearchFilterFields.jsx draws them (SearchBar's funnel, a
@@ -93,8 +94,8 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
           ].map(preset => {
             const fromDate = new Date();
             fromDate.setDate(fromDate.getDate() - preset.days);
-            const fromStr = fromDate.toISOString().split('T')[0];
-            const toStr = new Date().toISOString().split('T')[0];
+            const fromStr = localDay(fromDate);
+            const toStr = localDay(new Date());
             const isActive = filters.dateFrom === fromStr && filters.dateTo === toStr;
             return (
               <button
@@ -120,7 +121,7 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
             <input
               type="date"
               value={filters.dateFrom || ''}
-              max={filters.dateTo || new Date().toISOString().split('T')[0]}
+              max={filters.dateTo || localDay(new Date())}
               onChange={(e) => onFilterChange('dateFrom', e.target.value || null)}
               className="w-full px-2 py-1.5 bg-mail-bg border border-mail-border rounded-lg
                         text-sm text-mail-text focus:border-mail-accent focus:outline-none"
@@ -140,7 +141,7 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
               type="date"
               value={filters.dateTo || ''}
               min={filters.dateFrom || undefined}
-              max={new Date().toISOString().split('T')[0]}
+              max={localDay(new Date())}
               onChange={(e) => onFilterChange('dateTo', e.target.value || null)}
               className="w-full px-2 py-1.5 bg-mail-bg border border-mail-border rounded-lg
                         text-sm text-mail-text focus:border-mail-accent focus:outline-none"

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { create } from 'zustand';
@@ -959,4 +959,22 @@ describe('BulkOperationsModal', () => {
       expect(onConfirm).not.toHaveBeenCalled();
     });
   });
+});
+
+it('a custom range starts at local midnight of its From day', async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  onTestFinished(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  const rows = [
+    { uid: 11, _accountId: 'acct-1', _mailbox: 'INBOX', date: '2025-12-31T21:00:00-05:00' }, // the evening before
+    { uid: 12, _accountId: 'acct-1', _mailbox: 'INBOX', date: '2026-01-01T09:00:00-05:00' },
+  ];
+  useMessageListStoreMock.setState({ activeMailbox: 'UNIFIED', unifiedInbox: true, sortedEmails: rows,
+    bulkSession: { ...boundSession(), mailbox: 'UNIFIED' } });
+  render(<BulkOperationsModal isOpen onClose={vi.fn()} onConfirm={vi.fn()} />);
+  fireEvent.click(screen.getByText('Custom Range'));
+  const [from, to] = [...document.querySelectorAll('input[type=date]')];
+  fireEvent.change(from, { target: { value: '2026-01-01' } });
+  fireEvent.change(to, { target: { value: '2026-01-31' } });
+  await waitFor(() => expect([...useMessageListStoreMock.getState().selectedEmailIds]).toEqual(['acct-1:INBOX:12']));
 });

@@ -379,7 +379,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     initializedRef.current = true;
     const initForm = (next, { preserveSnapshot = false } = {}) => {
       if (!preserveSnapshot) {
-        initialSnapshot.current = { to: next.to, subject: next.subject, body: next.body };
+        initialSnapshot.current = { to: next.to, cc: next.cc, bcc: next.bcc, subject: next.subject, body: next.body };
       }
       if (replyTemplateApplied.current) replyTemplateCurrentBody.current = next.body;
       setFormData(next);
@@ -537,8 +537,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
             // Move only untouched generated baseline fields. Typed body,
             // template and identity edits keep their original dirty baseline.
             if (initialSnapshot.current) initialSnapshot.current = { ...initialSnapshot.current,
-              ...(editRevision.current.to === 0 && { to: next.to }),
-              ...(editRevision.current.subject === 0 && { subject: next.subject }) };
+              ...Object.fromEntries(['to', 'cc', 'bcc', 'subject'].filter(field => editRevision.current[field] === 0).map(field => [field, next[field]])) };
             return next;
           });
           generatedOnce.current = true;
@@ -666,11 +665,14 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
 
   const hasUserContent = initialSnapshot.current
     ? (formData.to !== initialSnapshot.current.to ||
+       // A baseline saved by an older version names no Cc or Bcc.
+       formData.cc !== (initialSnapshot.current.cc ?? formData.cc) ||
+       formData.bcc !== (initialSnapshot.current.bcc ?? formData.bcc) ||
        formData.subject !== initialSnapshot.current.subject ||
        bodyText.trim() !== htmlToText(initialSnapshot.current.body).trim() ||
        pictureCount(formData.body) !== pictureCount(initialSnapshot.current.body) ||
        attachments.some(a => !a.isFromOriginal))
-    : (formData.to.trim() !== '' || formData.subject.trim() !== '' ||
+    : (formData.to.trim() !== '' || formData.cc.trim() !== '' || formData.bcc.trim() !== '' || formData.subject.trim() !== '' ||
        bodyText.trim() !== '' || pictureCount(formData.body) > 0 || attachments.length > 0);
 
   // Exact persisted content, including ordered attachment bytes or native
@@ -897,12 +899,13 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [detaching, keeping, showDiscardDialog, unseen, hasUserContent, onClose, onMinimize]);
+  }, [detaching, keeping, sending, showDiscardDialog, unseen, hasUserContent, onClose, onMinimize]);
 
   // Backdrop click: minimize if has content, close if empty
   const handleBackdropClick = () => {
     if (terminalIntentRef.current) return;
-    if (detaching || keeping) return;
+    // While Send is checked the window takes no input: leaving would drop the send in silence.
+    if (detaching || keeping || sending) return;
     if (hasUserContent && onMinimize) {
       handleMinimize();
     } else {

@@ -214,7 +214,6 @@ describe('the guard: a store field that holds rows is registered or exempted', (
       unreadKeep: 'selection keys held on screen',
       pendingSends: 'messages being sent, not received ones',
       outboxItems: 'the outbox, not received messages',
-      _cancelledOutboxIds: 'ids of cancelled sends',
     },
     searchStore: {
       excludedSearchCopies: 'keys of copies a search dropped, no row',

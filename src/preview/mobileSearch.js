@@ -1,4 +1,4 @@
-import { dayStart, dayEnd } from '../utils/localDay';
+import { dayStartSeconds, dayEndSeconds } from '../utils/localDay';
 import { senderMatches } from '../utils/queryGroups';
 import { formatTag } from '../utils/searchTags';
 import { parseSearchQuery } from '../utils/searchQuery';
@@ -24,8 +24,8 @@ function filtersFor(query, filters) {
     unread: !!f.unread,
     exclude,
   };
-  if (f.dateFrom) criteria.dateFrom = Math.floor(dayStart(f.dateFrom).getTime() / 1000);
-  if (f.dateTo) criteria.dateTo = Math.floor(dayEnd(f.dateTo).getTime() / 1000);
+  if (f.dateFrom) criteria.dateFrom = dayStartSeconds(f.dateFrom);
+  if (f.dateTo) criteria.dateTo = dayEndSeconds(f.dateTo);
   return { criteria, tags, fields, folder: f.folder, location: f.location };
 }
 

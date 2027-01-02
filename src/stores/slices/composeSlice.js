@@ -38,7 +38,8 @@ export const createComposeSlice = (set, get) => ({
   pendingSend: null,  // pendingSends.at(-1), or null
 
   // ── Outbox stage ──
-  // [{ id, composeState, sendFn, status: 'sending'|'sent'|'error'|'uncertain', error, startedAt }]
+  // [{ id, composeState, sendFn, status: 'sending'|'sent'|'error'|'uncertain', waiting, error, startedAt }]
+  // `waiting`: between two tries of a send the network stopped, the only time it can be cancelled.
   outboxItems: [],
 
   queueSend: (composeState, sendFn, overrideDelay = null) => {
@@ -92,11 +93,6 @@ export const createComposeSlice = (set, get) => ({
     return pending.takeBack ? pending.takeBack() : pending.composeState;
   },
 
-  // IDs of outbox items the user has cancelled; used to suppress sendFn resolution
-  // (Tauri invoke is not abortable — the SMTP send may still complete server-side
-  // if it was already in flight, but the UI bubble is removed immediately).
-  _cancelledOutboxIds: new Set(),
-
   _startOutbox: (composeState, sendFn) => {
     _outboxSeq += 1;
     const id = _outboxSeq;
@@ -115,12 +111,12 @@ export const createComposeSlice = (set, get) => ({
   _runOutbox: async (id, tries = 0) => {
     const item = get().outboxItems.find(i => i.id === id);
     if (!item) return;
+    const setWaiting = (waiting) => set(s => ({
+      outboxItems: s.outboxItems.map(i => i.id === id ? { ...i, waiting } : i),
+    }));
+    if (item.waiting) setWaiting(false);
     try {
       await item.sendFn();
-      if (get()._cancelledOutboxIds.has(id)) {
-        get()._cancelledOutboxIds.delete(id);
-        return;
-      }
       // Flash 'sent' briefly, then remove.
       set(s => ({
         outboxItems: s.outboxItems.map(i => i.id === id ? { ...i, status: 'sent' } : i),
@@ -129,12 +125,9 @@ export const createComposeSlice = (set, get) => ({
         set(s => ({ outboxItems: s.outboxItems.filter(i => i.id !== id) }));
       }, 1800);
     } catch (err) {
-      if (get()._cancelledOutboxIds.has(id)) {
-        get()._cancelledOutboxIds.delete(id);
-        return;
-      }
       // The network stopped it before it left: still sending, tried again in a moment.
       if (err?.retry === true && tries < RETRY_WAITS_MS.length) {
+        setWaiting(true);
         setTimeout(() => get()._runOutbox(id, tries + 1), RETRY_WAITS_MS[tries]);
         return;
       }
@@ -157,11 +150,13 @@ export const createComposeSlice = (set, get) => ({
     get()._runOutbox(id);
   },
 
+  // True when the send was stopped. One already with the daemon cannot be: it
+  // stays, and its bubble says how it ended.
   cancelOutbox: (id) => {
     const item = get().outboxItems.find(i => i.id === id);
-    if (!item) return;
-    if (item.status === 'sending') get()._cancelledOutboxIds.add(id);
+    if (!item?.waiting) return false;
     set(s => ({ outboxItems: s.outboxItems.filter(i => i.id !== id) }));
+    return true;
   },
 
   dismissOutbox: (id) => {

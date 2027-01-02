@@ -17,6 +17,7 @@ import { SettingRow } from '../../ui/SettingRow';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { addGroup, addTyped, dropItem, parseGroups, parseSenders, removeGroup, removeLast, removeWord, serializeGroups, serializeQuery } from '../../../utils/queryGroups';
 import { CALENDAR_RANGES } from '../../../utils/viewRange';
+import { dayEndSeconds, dayStartSeconds, localDay } from '../../../utils/localDay';
 // The drag ghost reuses the reorder list's preview style.
 import '../../../styles/account-settings-navigation.css';
 
@@ -67,8 +68,9 @@ const SORTS = ['date', 'sender', 'subject'];
 const DIRECTIONS = ['desc', 'asc'];
 
 /// A stored unix second as the `YYYY-MM-DD` a date input wants, and back.
-const toDateInput = seconds => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : '');
-const fromDateInput = text => (text ? Math.floor(new Date(`${text}T00:00:00Z`).getTime() / 1000) : null);
+/// An untouched date keeps its second: a view can start or end inside a day.
+const toDateInput = seconds => (seconds ? localDay(new Date(seconds * 1000)) : '');
+const fromDateInput = (text, was, seconds) => (text === toDateInput(was) ? was ?? null : seconds(text));
 /// The drop target under a pointer: a word (`w:g:i`), a group (`g:g`) or the
 /// OR button (`new`).
 /// Only inside `root`: the query and the senders are two fields of the same
@@ -397,8 +399,8 @@ export function ViewEditorView({
     ...(def.excludeMessages ? { excludeMessages: keptOut } : {}),
     range: CALENDAR_RANGES.includes(within) ? within : null,
     withinDays: within && !CALENDAR_RANGES.includes(within) ? Number(within) : null,
-    dateFrom: within ? null : fromDateInput(dateFrom),
-    dateTo: within ? null : fromDateInput(dateTo),
+    dateFrom: within ? null : fromDateInput(dateFrom, def.dateFrom, dayStartSeconds),
+    dateTo: within ? null : fromDateInput(dateTo, def.dateTo, dayEndSeconds),
     tags: chosenTags,
     // A field nobody touched is not a filter — an empty value still means
     // "any" — but `isSet`/`isEmpty` are filters that carry no value.

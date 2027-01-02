@@ -636,6 +636,31 @@ describe('undo after a delete', () => {
     expectNoAppSideRestore();
   });
 
+  it('says how many a partial undo of a delete left behind', async () => {
+    mockDeleteEmail
+      .mockResolvedValueOnce({ trash: 'Trash', trashUid: 5 })
+      .mockResolvedValueOnce({ trash: 'Trash', trashUid: 6 });
+    mockRestoreMessages.mockResolvedValueOnce({
+      restored: [{ accountId: 'a1', mailbox: 'INBOX', uid: 7, newUid: 41 }],
+      failed: [{ accountId: 'a1', mailbox: 'INBOX', uid: 8, error: 'deletedBin.goneFromTrash' }],
+    });
+    primeStore({ emails: [row(7), row(8)], selected: [k(7), k(8)] });
+    await useMailStore.getState().deleteSelectedFromServer();
+    await expect(useMailStore.getState().runUndo()).resolves.toBe(true);
+    expect(useMailStore.getState()).toMatchObject({ error: '1 email could not be put back.', errorType: 'warning' });
+  });
+
+  it.each([
+    ['recovered from the bin', () => recoverFromBin(['b7', 'b8']), { recovered: [{ id: 'b7', accountId: 'a1', mailbox: 'INBOX', uid: 7 }], failed: [{ id: 'b8' }] }],
+    ['put back on the server', () => putBackOnServer([{ accountId: 'a1', mailbox: 'INBOX', uid: 7 }, { accountId: 'a1', mailbox: 'INBOX', uid: 8 }]),
+      { restored: [{ accountId: 'a1', mailbox: 'INBOX', uid: 7, newUid: 9 }], failed: [{ accountId: 'a1', mailbox: 'INBOX', uid: 8 }] }],
+  ])('says how many were not %s', async (_, run, reply) => {
+    primeStore({ emails: [row(7), row(8)] });
+    mockDaemonCall.mockResolvedValueOnce(reply);
+    await run();
+    expect(useMailStore.getState()).toMatchObject({ error: '1 email could not be put back.', errorType: 'warning' });
+  });
+
   it('a thread-row delete fills one slot for the whole row, not one per copy', async () => {
     mockDeleteEmail
       .mockResolvedValueOnce({ trash: 'Trash', trashUid: 51 })

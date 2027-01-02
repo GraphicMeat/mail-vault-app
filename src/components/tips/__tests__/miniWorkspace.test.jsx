@@ -156,7 +156,7 @@ describe('the mini workspace', () => {
     expect(accounts.map((a) => a.textContent)).toEqual([expect.stringContaining('Work Desk'), expect.stringContaining('Ann Lee')]);
     expect(accounts.map((a) => a.dataset.selected)).toEqual(['false', 'true']);
     const folders = [...sidebar.querySelectorAll('[data-testid="mini-folder"]')].map((f) => f.textContent);
-    expect(folders).toEqual([t('sidebar.inbox'), t('list.sent'), t('common.archive')]);
+    expect(folders).toEqual([t('sidebar.inbox'), t('list.sent'), t('common.archiveFolder')]);
   });
 
   it('masks the names in names, subjects and text in privacy mode, as the list does', () => {
@@ -302,7 +302,7 @@ describe('the window as it is drawn', () => {
     });
     openTip(3);
     const folders = [...sampleOf('layoutMode', 'three-column').querySelectorAll('[data-testid="mini-folder"]')].map((f) => f.textContent);
-    expect(folders).toEqual([t('sidebar.inbox'), t('list.sent'), t('common.archive')]);
+    expect(folders).toEqual([t('sidebar.inbox'), t('list.sent'), t('common.archiveFolder')]);
   });
 
   it('keeps no empty thread column ahead of the checkbox, except beside an expandable conversation', () => {

@@ -32,7 +32,7 @@ import { firstLetter } from '../../utils/firstLetter';
 import { subjectText } from '../../i18n/subjectText';
 
 // System folders by their special use, as the samples name and draw them.
-const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
+const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archiveFolder'] };
 const isInbox = (box) => String(box?.path ?? '').toLowerCase() === 'inbox' || box?.specialUse === '\\Inbox';
 // A server that names no special use still names its folders: Sent as the list reads it, Archive by its name.
 const ARCHIVE_NAME_RE = /^(archive|archives|archiv|archivo|archivio|archief|arkiv|archiwum)$/i;
@@ -41,7 +41,7 @@ const isSent = (box) => box?.specialUse === '\\Sent' || isOutgoingMailboxName(bo
 const isArchive = (box) => box?.specialUse === '\\Archive' || ARCHIVE_NAME_RE.test(leaf(box));
 // The app window samples' folders (MiniWorkspace): the open account's Inbox, Sent and Archive, in
 // that order, wherever they sit in a long folder list.
-const WINDOW_FOLDERS = [['inbox', 'sidebar.inbox', isInbox], ['sent', 'list.sent', isSent], ['archive', 'common.archive', isArchive]];
+const WINDOW_FOLDERS = [['inbox', 'sidebar.inbox', isInbox], ['sent', 'list.sent', isSent], ['archive', 'common.archiveFolder', isArchive]];
 // The newest messages the samples draw: the app window samples three, the list's and the buttons' five.
 const NEWEST = 5;
 // Tip 11's list beside the open email: the share of the window the app's list has.

@@ -23,6 +23,13 @@ export function useBulkActions({ formatArchiveBackupDeleteOutcome }) {
     let account = accounts.find(a => a.id === activeAccountId);
     if (!account) return;
 
+    // One archive run at a time. The selection is kept for when this one is done.
+    // (A delete waits its turn or is queued: bulkDeleteFromServer, purgeEverywhere.)
+    if (action.startsWith('archive') && bulkOperationManager.isRunning) {
+      useMailStore.setState({ error: t('errors.operationRunning') });
+      return;
+    }
+
     // The run consumes the selection; the session is done either way.
     useMailStore.getState().endBulkSession();
 
@@ -95,6 +102,7 @@ export function useBulkActions({ formatArchiveBackupDeleteOutcome }) {
       }
     } catch (err) {
       console.error('[EmailList] Bulk operation failed:', err);
+      useMailStore.setState({ error: tErr(err) });
     }
   };
 

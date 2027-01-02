@@ -285,7 +285,7 @@ export async function scheduledData({id,accountId,localTime,tz}){
   const d=await daemonCall('mobile.outbox.get',{id});
   const data=await composeData(d);
   return {...data,attachments:data.attachments.map(a=>({...a,isFromOriginal:true})),
-    _baseline:{to:data.to,subject:data.subject,body:data.body},_remindDays:d.remindAfterDays||0,
+    _baseline:{to:data.to,cc:data.cc,bcc:data.bcc,subject:data.subject,body:data.body},_remindDays:d.remindAfterDays||0,
     _scheduleDraft:{localTime,tz},_editScheduledId:id,_editScheduledRow:{accountId,localTime,tz}};
 }
 /** A saved draft as Compose opens it. */

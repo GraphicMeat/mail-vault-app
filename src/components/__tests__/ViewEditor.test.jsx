@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { create } from 'zustand';
 
@@ -190,6 +190,21 @@ describe('editing a saved view', () => {
     cleanup();
     render(<ViewEditor view={{ ...MINE, def: saved.def }} onClose={() => {}} />);
     expect(screen.getByTestId('view-within').value).toBe('lastMonth');
+  });
+
+  it('the dates are the days of this computer: the last one counts whole, an untouched one is kept as it was', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    onTestFinished(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+    const at = iso => Date.parse(iso) / 1000;
+    const dateFrom = at('2026-01-05T15:30:00-05:00');
+    render(<ViewEditor view={{ ...MINE, def: { ...MINE.def, dateFrom, dateTo: at('2026-01-31T23:59:59-05:00') } }} onClose={() => {}} />);
+    expect(screen.getByTestId('view-date-from').value).toBe('2026-01-05');
+    expect(screen.getByTestId('view-date-to').value).toBe('2026-01-31');
+    fireEvent.change(screen.getByTestId('view-date-to'), { target: { value: '2026-02-03' } });
+    fireEvent.submit(screen.getByTestId('view-editor-form'));
+    const [saved] = useViewStoreMock.getState().saveView.mock.calls[0];
+    expect(saved.def).toMatchObject({ dateFrom, dateTo: at('2026-02-03T23:59:59-05:00') });
   });
 
   it('a rolling window still saves as days, with no range', () => {
