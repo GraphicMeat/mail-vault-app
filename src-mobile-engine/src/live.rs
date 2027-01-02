@@ -316,6 +316,7 @@ pub(crate) fn app_state(engine: &Engine, params: Value) -> Result<Value, RpcErro
     }
     // In front: the offline window downloads beside the page (`offline.rs`), giving way to it.
     if p.foreground {
+        engine.outbox().resume();
         engine.offline_wake();
     }
     let accounts: Vec<String> = match (p.foreground, p.account_id) {

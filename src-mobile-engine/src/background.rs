@@ -546,10 +546,12 @@ impl Engine {
             && self.background_download_on()
             && !self.shared().background.in_front.load(Ordering::SeqCst)
             && self.has_reachable_account();
-        let due = crate::outbox::due_accounts(self.shared(), now_ms());
+        // Due now, due before the run ends (Send Delay), or on the wire: iOS suspends the app once
+        // the run on leaving the front has ended.
+        let sends = crate::outbox::to_send(self.shared(), now_ms().saturating_add(i64::try_from(budget.as_millis()).unwrap_or(i64::MAX)));
         let checks = crate::followup::has_due(self.shared(), now_ms());
         let wakes = crate::snooze::has_due(self.shared(), now_ms());
-        if !notifications && !download && due.is_empty() && !checks && !wakes {
+        if !notifications && !download && sends.is_empty() && !checks && !wakes {
             return Ok(BackgroundRun::default());
         }
         // Snoozed mail whose time came goes back first, so the INBOX pass lists it.
@@ -559,7 +561,9 @@ impl Engine {
         }
         let deadline = start + budget;
         // Sends and follow-up checks beside the INBOX passes, each on its own worker thread.
-        let sending = (!due.is_empty()).then(|| self.outbox().wake_for_run(self.shared(), &due));
+        if !sends.is_empty() {
+            self.outbox().wake_for_run(self.shared());
+        }
         let checking = checks.then(|| self.shared().followup.wake_for_run());
         let run = if notifications { self.inbox_run(start, budget) } else { Ok((Vec::new(), Vec::new())) };
         // After the INBOX passes: a slow download never costs a notification.
@@ -568,10 +572,8 @@ impl Engine {
                 self.shared().log(&format!("[background] download: {e}"));
             }
         }
-        if let Some(mark) = sending {
-            if !self.outbox().wait_rounds(mark, deadline) {
-                self.shared().log("[background] the outbox did not finish inside the budget; it goes on while the app runs");
-            }
+        if !sends.is_empty() && !self.outbox().wait_for(self.shared(), &sends, deadline) {
+            self.shared().log("[background] the outbox did not finish inside the budget; it goes on while the app runs");
         }
         if let Some(mark) = checking {
             if !self.shared().followup.wait_pass(mark, deadline) {

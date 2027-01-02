@@ -412,6 +412,24 @@ fn a_send_interrupted_after_accept_is_uncertain_not_resent() {
     assert!(text(&sent[1]).contains(&first_id), "a retry reuses the Message-ID {first_id}");
 }
 
+/// Nothing is sent from an account whose password was refused or that needs a new sign-in: its
+/// waiting message says so, or it would look sent.
+#[test]
+fn a_message_from_an_account_that_cannot_sign_in_says_why_it_waits() {
+    let server = MockImap::start(scenario());
+    let f = setup(&server);
+    let db = || rusqlite::Connection::open(f.tmp.path().join("mobile.db")).unwrap();
+    let last_error = || f.outbox()[0]["lastError"].clone();
+    db().execute("INSERT INTO settings (key, value) VALUES ('bg.authRefused.' || ?1, '1')", [&f.account]).unwrap();
+    f.send(json!({ "to": "rcpt@example.test", "subject": "Waits", "text": "x" })).unwrap();
+    assert_eq!(last_error(), "AUTH_FAILED");
+    db().execute("UPDATE accounts SET needs_auth = 1", []).unwrap();
+    assert_eq!(last_error(), "NEEDS_AUTH");
+    db().execute("UPDATE accounts SET needs_auth = 0", []).unwrap();
+    db().execute("DELETE FROM settings WHERE key LIKE 'bg.authRefused.%'", []).unwrap();
+    assert_eq!(last_error(), Value::Null, "signed in again: on its way");
+}
+
 /// The phone loses the network after the server took the message but before its reply came:
 /// the row is `uncertain` and is never sent again on its own.
 #[test]

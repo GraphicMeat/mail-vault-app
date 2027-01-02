@@ -245,9 +245,10 @@ enum MvBackground {
   }
 
   /// The app left the front: the time iOS grants to finish work is spent on one run, so a sync
-  /// in flight completes and new mail is downloaded before the app is suspended. Main thread.
+  /// in flight completes and new mail is downloaded before the app is suspended. Also with background
+  /// runs off: a message may be on its way out (the run ends at once when nothing is). Main thread.
   static func continueInBackground() {
-    guard enabled, continuing == .invalid else { return }
+    guard continuing == .invalid else { return }
     let ended = NSLock()
     var over = false
     // Ends the grant once, whichever of the run and the expiration gets there first.
