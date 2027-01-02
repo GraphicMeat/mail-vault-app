@@ -3,6 +3,8 @@ node_modules/
 
 # Build output
 dist/
+# What the Blood interface ships of its editor and mail page is checked in
+!blood/packages/*/dist/
 
 # Rust / Tauri
 target/
