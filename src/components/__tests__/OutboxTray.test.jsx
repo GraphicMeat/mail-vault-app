@@ -180,3 +180,28 @@ it('says Could not send and keeps the server text behind Details', () => {
   const raw = screen.getByText(/STARTTLS/).closest('details');
   expect(raw.open).toBe(false);
 });
+
+// The send failed before the daemon gave its own copy back: that one would go out beside the edited message.
+it.each([['taken back', () => Promise.resolve(true), 1], ['already sent', () => Promise.resolve(false), 0]])('Edit asks the daemon for its copy first: %s', async (_, release, opened) => {
+  const restore = vi.fn();
+  const sendFn = Object.assign(vi.fn(), { release: vi.fn(release) });
+  useMailStore.setState({ error: null, outboxItems: [{ ...item('Daemon connection lost'), sendFn }] });
+  render(<OutboxTray onRestoreDraft={restore} />);
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(t('outbox.edit')) }));
+  await waitFor(() => expect(useMailStore.getState().outboxItems).toEqual([]));
+  await waitFor(() => expect(restore).toHaveBeenCalledTimes(opened));
+  expect(sendFn.release).toHaveBeenCalledTimes(1);
+  expect(useMailStore.getState().error).toBe(opened ? null : t('mobile.undoSend.tooLate'));
+});
+
+it('Edit with the daemon away reopens the message and asks for the copy until it answers', async () => {
+  vi.useFakeTimers();
+  try {
+    const release = vi.fn().mockRejectedValueOnce(new Error('away')).mockRejectedValueOnce(new Error('away')).mockResolvedValue(false);
+    useMailStore.setState({ error: null, outboxItems: [{ ...item('Daemon connection lost'), sendFn: Object.assign(vi.fn(), { release }) }] });
+    expect(await useMailStore.getState().editOutbox(1)).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(release).toHaveBeenCalledTimes(3);
+    expect(useMailStore.getState().error).toBe(t('mobile.undoSend.tooLate'));
+  } finally { vi.useRealTimers(); }
+});
