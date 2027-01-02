@@ -397,11 +397,11 @@ pub(crate) fn write_export<T>(dest: &std::path::Path, write: impl FnOnce(&mut st
 /// The bytes of a message an export listed (`message_store::info_files_at`).
 /// `None`: it was deleted since. A flag change meanwhile renamed it.
 pub(crate) fn read_listed(mailbox_dir: &std::path::Path, name: &str, path: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
-    use mailvault_core::message_store::{info_files_at, uid_in_name};
+    use mailvault_core::message_store;
     match std::fs::read(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let uid = uid_in_name(name);
-            let now = info_files_at(mailbox_dir).find(|(other, _)| other == name || (uid.is_some() && uid_in_name(other) == uid));
+            let uid = message_store::uid_in_name(name);
+            let now = message_store::info_files_at(mailbox_dir).find(|(other, _)| other == name || (uid.is_some() && message_store::uid_in_name(other) == uid));
             now.map(|(_, path)| std::fs::read(path)).transpose()
         }
         read => read.map(Some),

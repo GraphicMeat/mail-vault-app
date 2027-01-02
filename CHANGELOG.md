@@ -15,16 +15,16 @@
 - Fixed: "Resume" on the notice of an unfinished migration only opened Settings. It now resumes the migration.
 - Fixed: a saved view listed every email of a conversation as a row of its own. It now shows one row per conversation with its count, like the inbox, on the computer and the phone. Unfold or open it to see the whole conversation, your own replies too. The view's number still counts only the emails it finds.
 - Fixed: a migration said "complete" although whole folders or some emails had not been copied. It now names those folders, and you can try them again.
-- Fixed: migration, restore and moving a folder failed on mail servers that keep all folders under the inbox.
+- Fixed: migration, restore and moving a folder failed on mail servers that keep all folders under the inbox. Moving a folder to where it already is on such a server is now refused, and the folder stays.
 - Fixed: a dropped connection or a slow server during a migration, restore or folder move could leave emails twice. MailVault now looks whether an email arrived before it writes it again.
 - Fixed: migrations and restores that took longer than a sign-in lasts failed for every later email. The sign-in is now renewed on the way.
 - Fixed: a migration cut off by quitting MailVault is offered again at the next start. Its progress and time left are now right.
 - Changed: a migration to Outlook says beforehand that emails arrive marked as drafts there, and it keeps stars.
 - Fixed: a scheduled email whose Sent copy the server refused was left without any copy. It now stays in your vault.
 - Fixed: an edit to a scheduled email that could not be saved could still change its text.
-- Fixed: when a mail server renumbered a folder, backup reported success without saving the folder's new emails. It now saves them and keeps the old ones.
+- Fixed: when a mail server renumbered a folder, backup reported success without saving the folder's new emails. It now saves them, and saved emails the server no longer lists stay in their folder instead of disappearing from it.
 - Fixed: a backup counts an email as failed when another email is saved under its number, instead of passing over it in silence.
-- Fixed: importing a backup ZIP left out an email when a different one had the same number. Only emails already in your vault are skipped now, and you see how many.
+- Fixed: importing a backup ZIP left out an email when a different one had the same number, and added an email twice when your vault had it under another number. Only emails already in your vault are skipped now, and you see how many.
 - Fixed: an MBOX import that stops before the end of the file now says so, and an incomplete ZIP import no longer claims that nothing in your vault was changed.
 - Fixed: exporting a ZIP or MBOX now tells you how many emails could not be read. An export that fails no longer destroys the file it was replacing, wherever MailVault may write beside it.
 - Fixed: lines that begin with ">From" changed after an MBOX export and import.
@@ -32,14 +32,15 @@
 - Fixed: saving all attachments lost files when more than a thousand had the same name.
 - Fixed: switching a Microsoft account in archive mode between Graph and IMAP copied its archive onto your computer.
 - Fixed: Cancel on a message being sent could reopen it although it had already gone out. Cancel now shows only while MailVault waits to try again.
-- Fixed: date ranges in search, saved views and bulk actions could miss or add mail at the edges, depending on your time zone. They now cover whole days on your computer.
+- Fixed: editing a message after its send failed could send it twice, if MailVault's background helper had not answered when the Send Delay ended.
+- Fixed: date ranges in search, saved views and bulk actions could miss or add mail at the edges, depending on your time zone. They now cover whole days on your computer, in views you saved earlier too.
 - Fixed: a new message with only Cc or Bcc filled in was thrown away on Escape, and Escape right after Send could stop the message without saying so.
-- Fixed: when only some emails could be deleted or put back, MailVault said nothing about the rest. It now says how many.
+- Fixed: when only some emails could be deleted or put back, or some stayed on the server because their saved copy could not be verified, MailVault said nothing about the rest. It now says how many.
 - Fixed: deleting selected emails that exist only on this device hid them even when the delete failed.
 - Fixed: starting an archive while another bulk action was running did nothing and cleared your selection.
 - Fixed: a move, star or read mark made offline could look done although it was never saved to be sent.
 - Fixed: in German and some other languages, the Archive folder was named like the button that archives.
-- Fixed: on the phone, an email sent from an account that needed a new sign-in or password waited without a word. It is now listed in Scheduled with the reason.
+- Fixed: on the phone, an email sent from an account that needed a new sign-in or password waited without a word. It is now listed in Scheduled and says why it waits.
 - Fixed: on the phone, a scheduled email whose time had passed could stay unsent while MailVault was open. It now goes out when you open the app, and emails that failed offline go soon after the connection returns.
 - Fixed: on the phone, leaving MailVault right after Send could cut the email off or, with Send Delay on, hold it back. MailVault now uses the time the phone allows to finish sending.
 - Fixed: on the phone, deleting or moving emails from several accounts or folders stopped at the first one that was already gone. The rest now go through.
@@ -50,7 +51,9 @@
 - Fixed: buying Premium in the app with an address that already has it could start a second subscription. Nothing is charged now, and the app helps you sign in instead.
 - Fixed: a device you removed from your Premium account could come back by itself. It now needs a new sign-in.
 - Fixed: after a refunded yearly plan, a monthly plan bought in the App Store did not turn Premium on.
-- Fixed: Manage Subscription could not reach a second subscription bought on the website with the same address.
+- Fixed: Manage Subscription could not reach a second subscription bought on the website with the same address. If MailVault asks for it, sign in again with the code we email you.
+- Fixed: after you paid for Premium from the app, nothing said how to turn it on. Billing now tells you to sign in with the code we email you.
+- Fixed: the app could promise a free trial to someone who already had one.
 
 ## [2.29.0] - 2026-12-31
 
