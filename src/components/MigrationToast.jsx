@@ -2,7 +2,7 @@ import { Button } from './ui/Button';
 import React, { useState, useEffect } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { ToastShell } from './ui/ToastShell';
-import { CheckCircle2, Loader2, AlertTriangle, X } from 'lucide-react';
+import { CheckCircle2, Loader2, AlertTriangle, X, XCircle } from 'lucide-react';
 import { useSettingsStore } from '../stores/settingsStore.js';
 import { useMailStore } from '../stores/mailStore.js';
 import * as api from '../services/api.js';
@@ -145,7 +145,8 @@ export function MigrationToast({ showSettings, onOpenSettings }) {
   }
 
   // Active migration toast
-  const { migrated_emails, total_emails, current_folder, status } = activeMigration;
+  const { migrated_emails, skipped_emails, total_emails, current_folder, status } = activeMigration;
+  const copiedSome = migrated_emails > 0 || skipped_emails > 0;
   const percent = Math.min(100, total_emails > 0 ? Math.round((migrated_emails / total_emails) * 100) : 0);
 
   return (
@@ -158,12 +159,14 @@ export function MigrationToast({ showSettings, onOpenSettings }) {
           </div>
         ) : status === 'failed' ? (
           <div className="flex items-center gap-2">
-            <AlertTriangle size={16} className="text-mail-warning flex-shrink-0" />
-            <span className="text-sm font-semibold text-mail-text flex-1">{t('settings.migration.notEverythingCopied')}</span>
-            <button type="button" aria-label={t('common.close')} className="text-mail-text-muted hover:text-mail-text"
+            {copiedSome
+              ? <AlertTriangle size={16} className="text-mail-warning flex-shrink-0" />
+              : <XCircle size={16} className="text-mail-danger flex-shrink-0" />}
+            <span className="text-sm font-semibold text-mail-text flex-1">{t(copiedSome ? 'settings.migration.notEverythingCopied' : 'settings.migration.migrationFailed')}</span>
+            <Button variant="ghost" icon size="xs" className="hover:bg-mail-border" aria-label={t('common.close')}
               onClick={(e) => { e.stopPropagation(); setDismissed(true); }}>
-              <X size={14} />
-            </button>
+              <X size={14} className="text-mail-text-muted" />
+            </Button>
           </div>
         ) : status === 'paused' ? (
           <div className="flex items-center gap-2">

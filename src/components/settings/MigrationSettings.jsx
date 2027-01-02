@@ -4,7 +4,7 @@ import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import {
   ArrowRight, ArrowLeftRight, Check, CheckCircle2, Circle,
-  Loader, XCircle, AlertCircle, Folder, Lock,
+  Loader, XCircle, AlertCircle, AlertTriangle, Folder, Lock,
   ChevronDown, ChevronRight, X, Play, Pause, Loader2
 } from 'lucide-react';
 import { useSettingsStore, getAccountInitial, getAccountColor, hasPremiumAccess } from '../../stores/settingsStore.js';
@@ -473,7 +473,8 @@ export default function MigrationSettings({ onUpgrade }) {
                       <span className="text-sm text-mail-text">{t('settings.migration.selectAll')}</span>
                       <span className="text-xs text-mail-text-muted ml-auto">{t('common.folderCount', { count: folderMappings.length })}</span>
                     </div>
-                    <div className="max-h-80 overflow-y-auto space-y-1">
+                    {/* Eight rows and a half: the cut row shows that the list scrolls. */}
+                    <div className="max-h-[21.25rem] overflow-y-auto space-y-1">
                       {folderMappings.map((mapping, i) => {
                         const depth = (mapping.source_path || '').split('/').length - 1;
                         const isSelected = selectedFolders.has(i);
@@ -635,7 +636,7 @@ export default function MigrationSettings({ onUpgrade }) {
                   <div className="text-sm font-semibold text-mail-text">{t('common.emailCount', { count: entry.migratedEmails })}</div>
                   <div className="text-xs text-mail-text-muted">{formatDuration(entry.duration)}</div>
                 </div>
-                <StatusBadge status={entry.status} />
+                <StatusBadge status={entry.status === 'failed' && (entry.migratedEmails > 0 || entry.skippedEmails > 0) ? 'partial' : entry.status} />
               </div>
             ))}
           </div>
@@ -686,12 +687,14 @@ function StatusBadge({ status }) {
   const t = useT();
   const styles = {
     completed: 'text-mail-success bg-mail-success/10',
+    partial: 'text-mail-warning bg-mail-warning/10',
     failed: 'text-mail-danger bg-mail-danger/10',
     cancelled: 'text-mail-text-muted bg-mail-border',
   };
-  const labels = { completed: t('settings.migration.completed'), failed: t('settings.migration.failed'), cancelled: t('settings.migration.cancelled') };
+  const labels = { completed: t('settings.migration.completed'), partial: t('settings.migration.notEverythingCopied'), failed: t('settings.migration.failed'), cancelled: t('settings.migration.cancelled') };
   return (
-    <span className={`text-xs px-2 py-0.5 rounded-full ${styles[status] || styles.cancelled}`}>
+    <span className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full ${styles[status] || styles.cancelled}`}>
+      {status === 'partial' && <AlertTriangle size={12} className="flex-shrink-0" />}
       {labels[status] || status}
     </span>
   );
@@ -949,7 +952,9 @@ function CompletionView({ migration, accounts, onRetry, onDone }) {
 
   return (
     <div className="flex flex-col items-center justify-center py-12">
-      {isFailed ? (
+      {isFailed && copiedSome ? (
+        <AlertTriangle size={48} className="text-mail-warning mb-4" />
+      ) : isFailed ? (
         <XCircle size={48} className="text-mail-danger mb-4" />
       ) : (
         <CheckCircle2 size={48} className="text-mail-success mb-4" />

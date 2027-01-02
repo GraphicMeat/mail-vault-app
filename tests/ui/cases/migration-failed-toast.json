@@ -1,7 +1,7 @@
 {
   "title": "The note that not everything was migrated closes without opening Settings; a phone says migration is on the desktop",
   "covers": {
-    "src/components/MigrationToast.jsx": "7-9ac0364086b9ed9551b9"
+    "src/components/MigrationToast.jsx": "7-6c14593cc27390cf1529"
   },
   "desktop": {
     "route": "settings=migration&migration=partial&thread=none",

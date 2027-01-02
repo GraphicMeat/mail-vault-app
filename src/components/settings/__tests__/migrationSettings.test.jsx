@@ -120,6 +120,24 @@ it('the toast of a migration that stopped short says so and can be closed', () =
   expect(screen.queryByText('Not everything was copied')).toBeNull();
 });
 
+it('warns with the same words in the result, the history and the toast, and shows a failure only when nothing was copied', () => {
+  useMailStore.setState({ accounts });
+  for (const [copied, words, sign] of [[5, 'Not everything was copied', 'alert-triangle'], [0, 'Migration Failed', 'xcircle']]) {
+    const entry = { id: '1', sourceEmail: 'han@jmap.test', destEmail: 'luke@mock.test', migratedEmails: copied, skippedEmails: 0, status: 'failed', completedAt: '2026-01-01T10:00:00Z' };
+    useSettingsStore.setState({ activeMigration: { ...ended, migrated_emails: copied }, incompleteMigration: null, migrationHistory: [entry] });
+    const { container } = render(<MigrationSettings />);
+    expect(container.querySelector(`svg.lucide-${sign}`)).toBeTruthy();
+    expect(screen.getAllByText(words)).toHaveLength(copied ? 2 : 1);
+    expect(screen.queryAllByText('Failed')).toHaveLength(copied ? 0 : 1);
+    cleanup();
+    render(<MigrationToast showSettings={false} onOpenSettings={() => {}} />);
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(document.body.querySelector(`svg.lucide-${sign}`)).toBeTruthy();
+    cleanup();
+  }
+  useSettingsStore.setState({ migrationHistory: [] });
+});
+
 it('offers a migration that is not done at the next start, and counts its folders', async () => {
   const saved = { ...ended, status: 'paused', folder_mappings: ended.folders };
   send.mockReset().mockImplementation((method) => Promise.resolve(method === 'get_migration_state' ? saved : null));
