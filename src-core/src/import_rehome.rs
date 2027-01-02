@@ -643,7 +643,7 @@ fn same_body(a: &Path, b: &Path) -> bool {
 /// cached one: a saved copy of the same message is about to go.
 fn save_copy(mailbox_dir: &Path, held: &mut HashMap<u32, PathBuf>, uid: u32) -> Result<(), String> {
     let path = match held.get(&uid) {
-        Some(path) if path.file_name().is_some_and(|n| maildir::vault_filename_uid(&n.to_string_lossy()) == Some(uid)) => path.clone(),
+        Some(path) if path.file_name().is_some_and(|n| message_store::uid_in_name(&n.to_string_lossy()) == Some(uid)) => path.clone(),
         // A blob: its record has the flags.
         _ => message_store::held_path(mailbox_dir, uid).ok_or("the copy that stays is gone")?,
     };

@@ -98,6 +98,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("src-core/src/backup/plan.rs", "set_aside", "renames a mailbox of the backup folder, never the app vault"),
     ("src-core/src/import_rehome.rs", "record", "writes only the rehome ledger beside cur/, never a message; the renames are carry_out's"),
     ("src-core/src/import_rehome.rs", "carry_out", "moves or sets aside the files record planned; its daemon caller rehome_pass invalidates per chunk when anything moved or failed"),
+    ("src-core/src/import_rehome.rs", "save_copy", "flags the copy that stays before carry_out sets its twin aside; the same rehome_pass invalidates, as that step always moved or failed"),
     ("src-core/src/import_rehome.rs", "replay_into", "replays the rehome ledger onto the vault and the backup mirror; it returns whether the vault moved and its caller vault_uids_after_presync invalidates on that"),
     ("src-core/src/maildir.rs", "migrate_add_eml_extension", "startup rename sweep; daemon main runs it before the registry opens"),
     ("src-core/src/records/tests.rs", "flags_rename_a_file_and_change_nothing", "a test that renames a file of a temporary backup folder"),
