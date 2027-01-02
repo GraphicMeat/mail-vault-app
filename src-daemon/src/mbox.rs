@@ -52,6 +52,9 @@ pub struct MboxExportResult {
     pub email_count: u32,
     #[serde(rename = "accountCount")]
     pub account_count: u32,
+    /// Messages and folders that could not be read: not in the file.
+    #[serde(rename = "failedCount")]
+    pub failed_count: u32,
     #[serde(rename = "filePath")]
     pub file_path: String,
 }
@@ -72,6 +75,8 @@ pub struct MboxImportResult {
     /// skipped for the rest of the file), or the disk filled up.
     #[serde(rename = "failedCount")]
     pub failed_count: u32,
+    /// False when the import stopped before the end of the file.
+    pub complete: bool,
     /// Per destination folder, in the order the import first routed to it.
     pub folders: Vec<FolderCount>,
     /// True when the messages were routed by the account's folder list
@@ -133,7 +138,7 @@ pub(crate) const E_NOT_MBOX: &str = "E_NOT_MBOX";
 
 // The mbox splitter lives in core (`mailvault_core::mbox_stream`) so the
 // Thunderbird import reader shares it; these names keep the daemon's callers.
-pub(crate) use mailvault_core::mbox_stream::{for_each_mbox_span, looks_like_mbox, mbox_unescape_from, Span};
+pub(crate) use mailvault_core::mbox_stream::{for_each_mbox_span, is_from_line, looks_like_mbox, mbox_unescape_from, Span};
 use mailvault_core::mbox_stream::for_each_mbox_message;
 
 /// Refuse `path` with `E_NOT_MBOX` when its content is not an mbox. A file
@@ -187,11 +192,12 @@ fn uid_on_disk(folder: &Path, uid: u32) -> bool {
     message_store::named_uids_at(folder).any(|named| named == uid)
 }
 
-/// Escape "From " at the start of lines in an email body for mbox format.
+/// Escape "From " at the start of lines in an email body for mbox format, and
+/// one more ">" before a line already escaped, so the import gives it back.
 fn mbox_escape_from(raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(raw.len() + 256);
     for line in raw.split(|&b| b == b'\n') {
-        if line.starts_with(b"From ") {
+        if is_from_line(line) {
             out.push(b'>');
         }
         out.extend_from_slice(line);
@@ -257,21 +263,34 @@ pub fn export_mbox_all(
         return Err("No email data found".to_string());
     }
 
-    let mut file = std::fs::File::create(&dest_path).map_err(|e| format!("Failed to create mbox file: {}", e))?;
+    let (email_count, account_count, failed_count) = common::write_export(&dest_path, |file| write_mbox(file, &maildir_base, archived_only, &emit))?;
 
+    emit("mbox-export-progress", json!({"total": email_count, "completed": email_count, "active": false}));
+
+    info!("MBOX exported: {} emails from {} accounts to {}, {} not readable", email_count, account_count, dest_path.display(), failed_count);
+
+    Ok(MboxExportResult { email_count, account_count, failed_count, file_path: dest_path.to_string_lossy().to_string() })
+}
+
+/// Emails and accounts written, and what could not be read.
+fn write_mbox(file: &mut std::fs::File, maildir_base: &Path, archived_only: bool, emit: &impl Fn(&str, Value)) -> Result<(u32, u32, u32), String> {
     let mut email_count: u32 = 0;
     let mut account_count: u32 = 0;
+    let mut failed_count: u32 = 0;
 
     emit("mbox-export-progress", json!({"total": 0, "completed": 0, "active": true}));
 
-    if let Ok(account_dirs) = std::fs::read_dir(&maildir_base) {
+    let account_dirs = std::fs::read_dir(maildir_base).map_err(|e| format!("Failed to read the mail folder: {e}"))?;
+    {
         for account_dir in account_dirs.flatten() {
             if !account_dir.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
                 continue;
             }
             let mut account_has_emails = false;
 
-            if let Ok(mailbox_dirs) = std::fs::read_dir(account_dir.path()) {
+            let mailbox_dirs = std::fs::read_dir(account_dir.path());
+            failed_count += u32::from(mailbox_dirs.is_err());
+            if let Ok(mailbox_dirs) = mailbox_dirs {
                 for mailbox_dir in mailbox_dirs.flatten() {
                     if !mailbox_dir.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
                         continue;
@@ -281,10 +300,12 @@ pub fn export_mbox_all(
                             continue;
                         }
 
-                        let raw = match std::fs::read(&path) {
-                            Ok(c) => c,
+                        let raw = match common::read_listed(&mailbox_dir.path(), &fname, &path) {
+                            Ok(Some(c)) => c,
+                            Ok(None) => continue,
                             Err(e) => {
                                 warn!("Failed to read {}: {}", path.display(), e);
+                                failed_count += 1;
                                 continue;
                             }
                         };
@@ -313,11 +334,7 @@ pub fn export_mbox_all(
         }
     }
 
-    emit("mbox-export-progress", json!({"total": email_count, "completed": email_count, "active": false}));
-
-    info!("MBOX exported: {} emails from {} accounts to {}", email_count, account_count, dest_path.display());
-
-    Ok(MboxExportResult { email_count, account_count, file_path: dest_path.to_string_lossy().to_string() })
+    Ok((email_count, account_count, failed_count))
 }
 
 /// Import an mbox into the account's vault, every message into `mailbox`. With
@@ -757,6 +774,7 @@ fn import_from(
     // while active (as export does) and progress runs on bytes.
     emit("mbox-import-progress", json!({"total": 0, "completed": 0, "active": true, "bytesDone": 0, "bytesTotal": bytes_total}));
 
+    let mut complete = true;
     let streamed = for_each_mbox_message(reader, |msg_raw, bytes_done| {
         let unescaped = mbox_unescape_from(msg_raw);
         let labels = if labels_mode == Labels::Ignore { Vec::new() } else { takeout::labels_of(&unescaped) };
@@ -782,7 +800,10 @@ fn import_from(
                 true
             }
             Put::Failed => true,
-            Put::Stop => false,
+            Put::Stop => {
+                complete = false;
+                false
+            }
         }
     });
     let (email_count, skipped_count, failed_count) = sink.counts();
@@ -792,6 +813,7 @@ fn import_from(
         if email_count + skipped_count == 0 {
             return Err(format!("Failed to read mbox file: {}", e));
         }
+        complete = false;
         warn!("import_mbox: read failed after {} messages, keeping them: {}", email_count, e);
     }
     let totals = sink.finish();
@@ -813,7 +835,7 @@ fn import_from(
         failed_count
     );
 
-    Ok(MboxImportResult { email_count, account_id, mailbox, skipped_count, failed_count, folders: totals.folders, folders_known: !folders.is_empty(), folder: None })
+    Ok(MboxImportResult { email_count, account_id, mailbox, skipped_count, failed_count, complete, folders: totals.folders, folders_known: !folders.is_empty(), folder: None })
 }
 
 /// Import an mbox as a folder of its own, kept only in the vault (mode 3): a
@@ -1301,6 +1323,7 @@ From e@f Mon Jan  1 00:00:00 2026\nSubject: three\n\nno trailing newline";
         let fail_at = data.len() - 4;
         let result = import_from(&s, trickle(&data, 4, Some(fail_at)), data.len() as u64, "acct1".into(), "INBOX".into(), Labels::Ignore, |_, _| {}).unwrap();
         assert_eq!(result.email_count, 2, "the two whole messages before the failure are kept, not reported as an error");
+        assert!(!result.complete, "and the rest is not passed over in silence");
         let cur = mailvault_core::vault_files::cur_path(v.path(), "acct1", "INBOX");
         assert_eq!(std::fs::read_dir(&cur).unwrap().count(), 2);
     }
@@ -1328,6 +1351,9 @@ From e@f Mon Jan  1 00:00:00 2026\nSubject: three\n\nno trailing newline";
         assert!(escaped.starts_with(b"Subject: x\n\n>From the team,"), "{:?}", String::from_utf8_lossy(&escaped));
         let unescaped = mbox_unescape_from(&escaped);
         assert_eq!(unescaped, raw);
+        // A line that came quoted: a signature covers its ">".
+        let quoted = b"Subject: x\n\n>From the start\n>>From deeper\n> From a reply";
+        assert_eq!(mbox_unescape_from(&mbox_escape_from(quoted)), quoted);
     }
 
     // -- export_mbox_all ---------------------------------------------------
@@ -1633,6 +1659,7 @@ From e@f Mon Jan  1 00:00:00 2026\nSubject: three\n\nno trailing newline";
         .unwrap();
 
         assert_eq!(result.email_count, 50, "must stop after message 50 once the gate starts refusing");
+        assert!(!result.complete);
         let cur = mailvault_core::vault_files::cur_path(v.path(), "acct1", "INBOX");
         assert_eq!(std::fs::read_dir(&cur).unwrap().count(), 50, "the 50 messages that landed before the refusal must still be on disk");
     }

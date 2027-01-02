@@ -25,11 +25,16 @@ pub fn looks_like_mbox(head: &[u8]) -> bool {
     false
 }
 
-/// Unescape ">From " at start of lines back to "From " when importing mbox.
+/// `From `, or one already escaped (`>From `, `>>From `).
+pub fn is_from_line(line: &[u8]) -> bool {
+    line.iter().position(|b| *b != b'>').is_some_and(|at| line[at..].starts_with(b"From "))
+}
+
+/// Takes one ">" off each escaped "From " line when importing mbox.
 pub fn mbox_unescape_from(raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(raw.len());
     for line in raw.split(|&b| b == b'\n') {
-        if line.starts_with(b">From ") {
+        if line.starts_with(b">") && is_from_line(line) {
             out.extend_from_slice(&line[1..]);
         } else {
             out.extend_from_slice(line);

@@ -488,6 +488,17 @@ it('an import that could not write some messages says how many, in modes 2 and 3
   expect(msg).toContain('2 email(s) could not be imported.');
 });
 
+it('an import that stopped before the end of the file says so', async () => {
+  importAnswer = () => Promise.resolve({
+    emailCount: 50, skippedCount: 0, failedCount: 0, complete: false, accountId: GMAIL.id, mailbox: 'INBOX', foldersKnown: true, folders: [],
+  });
+  const dialog = await openDialog();
+  await folderPicker(dialog, FALLBACK);
+  await confirm(dialog);
+  await waitFor(() => expect(window.alert).toHaveBeenCalled(), { timeout: 3000 });
+  expect(window.alert.mock.calls[0][0]).toContain('The import stopped before the end of the file');
+});
+
 it('an import that wrote everything adds no such line', async () => {
   importAnswer = () => Promise.resolve({
     emailCount: 1, skippedCount: 0, failedCount: 0, accountId: GMAIL.id, mailbox: 'INBOX', foldersKnown: true, folders: [],

@@ -97,8 +97,9 @@ export default function BackupRestore({ onUpgrade }) {
         });
       });
 
+      let result;
       try {
-        await send('export_backup', {
+        result = await send('export_backup', {
           destPath,
           archivedOnly,
           settingsJson: JSON.stringify(settingsData),
@@ -109,6 +110,7 @@ export default function BackupRestore({ onUpgrade }) {
       }
 
       setTimeout(() => useMailStore.getState().dismissExportProgress(), 3000);
+      if (result?.failedCount > 0) alert(t('settings.backup.restore.exportUnreadable', { failed: result.failedCount }));
     } catch (error) {
       console.error('Export error:', error);
       useMailStore.getState().dismissExportProgress();
@@ -150,8 +152,11 @@ export default function BackupRestore({ onUpgrade }) {
         unlisten();
       }
 
+      // Some of it can be in the vault already, so never "nothing was changed".
       if (result?.complete !== true || !Array.isArray(result.newAccounts)) {
-        throw new Error(t('settings.backup.restore.incomplete'));
+        useMailStore.getState().dismissExportProgress();
+        alert(t('settings.backup.restore.incomplete'));
+        return;
       }
       // A complete import still needs its native metadata transaction before
       // settings or reload. The exact descriptors and private intent must
@@ -182,6 +187,7 @@ export default function BackupRestore({ onUpgrade }) {
           emails: t('common.emailCount', { count: result.emailCount }),
           accounts: t('common.accountCount', { count: result.accountCount }),
         });
+        if (result.skippedCount > 0) msg += `\n\n${t('settings.backup.restore.zipAlreadyHere', { skipped: result.skippedCount })}`;
         if (result.newAccounts.length > 0) {
           msg += `\n\n${t('settings.backup.restore.needPasswords')}\n\u2022 ${result.newAccounts.map(a => a.email).join('\n\u2022 ')}`;
         }
@@ -241,7 +247,9 @@ export default function BackupRestore({ onUpgrade }) {
 
       setTimeout(() => {
         useMailStore.getState().dismissExportProgress();
-        alert(t('settings.backup.restore.mboxWrittenEmailSAccount', { result: result.emailCount, result2: result.accountCount }));
+        let message = t('settings.backup.restore.mboxWrittenEmailSAccount', { result: result.emailCount, result2: result.accountCount });
+        if (result.failedCount > 0) message += `\n\n${t('settings.backup.restore.exportUnreadable', { failed: result.failedCount })}`;
+        alert(message);
       }, 1500);
     } catch (error) {
       console.error('MBOX export error:', error);
@@ -375,6 +383,7 @@ export default function BackupRestore({ onUpgrade }) {
         if (result.skippedCount > 0) message += `\n\n${t('settings.backup.restore.mboxSkippedAlreadyInFolder', { skipped: result.skippedCount })}`;
         // Messages the daemon could not write (a folder the disk refuses, a full disk).
         if (result.failedCount > 0) message += `\n\n${t('settings.backup.restore.mboxFailedToImport', { failed: result.failedCount })}`;
+        if (result.complete === false) message += `\n\n${t('settings.backup.restore.mboxImportStopped')}`;
         if (isDemo) alert(`${message}\n\n${t('settings.backup.restore.demoSession')}`);
         else { await alert(message); if (!newFolder) window.location.reload(); }
       }, 1500);
