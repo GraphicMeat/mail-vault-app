@@ -252,6 +252,14 @@ fn run_context(
         })
     };
 
+    let follow_numbering = {
+        let (state, account_id) = (Arc::clone(state), account_id.clone());
+        Arc::new(move |mailbox: &str, new: &backup::Renumbered| {
+            let stamp = state.account_lifecycle.capture(&account_id).map_err(|_| "errors.keychainBusy".to_string())?;
+            crate::handlers::custody::follow_numbering(&state, &stamp, mailbox, new)
+        })
+    };
+
     // The user's daily download limit governs this run (backup is background
     // work). Graph and JMAP traffic is not wire-counted, so neither run has
     // a limit. A JMAP account is checked first: it never reaches the IMAP
@@ -287,6 +295,7 @@ fn run_context(
         pulse,
         apply_flags,
         custody_behind,
+        follow_numbering,
         limit,
         plan,
         custody_forget,

@@ -9,7 +9,8 @@ mod common;
 use common::{config_for, eml, pool};
 use mailvault_core::archive::{ArchiveCtx, ArchiveSinks};
 use mailvault_core::backup::{self, BackupPlan, BackupResult, BackupRunContext};
-use mailvault_core::maildir::{mirror_cur, mirror_filename};
+use mailvault_core::maildir::{mirror_cur, mirror_filename, read_generation, write_generation};
+use mailvault_core::message_store;
 use mailvault_core::transfer_limits::{Allowance, BackgroundLimit, Clock};
 use mailvault_core::vault_registry::VaultRegistry;
 use mock_imap::state::{synthetic_mailbox, GmailMsg, Message};
@@ -30,12 +31,13 @@ struct Rig {
     messages: usize,
     plan: BackupPlan,
     forgotten: Arc<std::sync::Mutex<Vec<u32>>>,
+    numbering_fails: bool,
 }
 
 impl Rig {
     fn new(scenario: Scenario) -> Self {
         let dir = || tempfile::tempdir().unwrap();
-        Rig { server: MockImap::start(scenario), vault: dir(), mirror: None, app: dir(), folders: 1, messages: 5, plan: BackupPlan::default(), forgotten: Arc::default() }
+        Rig { server: MockImap::start(scenario), vault: dir(), mirror: None, app: dir(), folders: 1, messages: 5, plan: BackupPlan::default(), forgotten: Arc::default(), numbering_fails: false }
     }
 
     fn at_once(mut self, folders: usize, messages: usize) -> Self {
@@ -76,6 +78,20 @@ impl Rig {
             pulse: Arc::new(|| {}),
             apply_flags: Arc::new(|_, _| Ok(Default::default())),
             custody_behind: Arc::new(|_, _| Ok(Default::default())),
+            follow_numbering: {
+                let (root, fails) = (self.vault.path().to_path_buf(), self.numbering_fails);
+                Arc::new(move |mailbox, new| {
+                    if fails {
+                        return Err("the disk is read-only".into());
+                    }
+                    let dir = message_store::mailbox_dir(&root, "acct", mailbox);
+                    if read_generation(&dir).is_none() {
+                        write_generation(&dir, new.was)?;
+                    }
+                    message_store::repair_generation(&dir, new.now, &new.ids, &Default::default());
+                    Ok(())
+                })
+            },
             limit,
             plan: self.plan.clone(),
             custody_forget: {
@@ -202,14 +218,15 @@ async fn a_copy_cut_short_is_made_good_on_both_sides() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn another_message_filed_under_the_uid_is_left_alone() {
+async fn another_message_filed_under_the_uid_is_kept_and_the_servers_one_counts_as_failed() {
     let rig = Rig::new(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
     let imported = b"Message-ID: <import@x>\r\n\r\nthe only copy".to_vec();
     write(rig.cur("INBOX"), 1, &imported);
-    rig.run().await;
-    rig.run().await;
+    for _ in 0..2 {
+        let result = rig.run().await;
+        assert!(result.errors == 1 && result.error_message.as_ref().is_some_and(|why| why.contains("INBOX")), "{:?}", result.error_message);
+    }
     assert_eq!(rig.vault("INBOX").into_values().collect::<Vec<_>>(), vec![imported]);
-    assert_eq!(rig.downloads(), ["1"], "looked at once, not on every run");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -605,14 +622,14 @@ async fn an_archive_without_its_backup_folder_downloads_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_damaged_archive_copy_is_downloaded_again_and_an_unknown_one_left_alone() {
+async fn a_damaged_archive_copy_is_downloaded_again_and_an_unknown_one_counts_as_failed() {
     let rig = archive(labelled(3));
     let raw = raw_of(&rig.server, ALL_MAIL, 1);
     write(rig.mirror_cur(ALL_MAIL), 1, &raw[..raw.len() - 9]);
     let other = b"Message-ID: <other@x>\r\n\r\nthe only copy".to_vec();
     write(rig.mirror_cur(ALL_MAIL), 2, &other);
     let result = rig.run().await;
-    assert_eq!(result.errors, 0, "{:?}", result.error_message);
+    assert_eq!(result.errors, 1, "{:?}", result.error_message);
     let mut kept = rig.drive(ALL_MAIL);
     let mut expected = vec![raw, other, raw_of(&rig.server, ALL_MAIL, 3)];
     kept.sort();
@@ -662,14 +679,61 @@ async fn a_full_copy_sets_the_backup_folders_old_numbering_aside_too() {
     let mut rig = Rig::new(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
     rig.mirror = Some(tempfile::tempdir().unwrap());
     let vault = rig.cur("INBOX").parent().unwrap().to_path_buf();
-    mailvault_core::maildir::write_generation(&vault, 1).unwrap();
+    write_generation(&vault, 1).unwrap();
     rig.run().await;
     // The vault followed the server to a new numbering: 1 is another message.
-    mailvault_core::maildir::write_generation(&vault, 2).unwrap();
+    write_generation(&vault, 2).unwrap();
+    rig.server.mutate(|state| state.mailboxes[0].uid_validity = 2);
     std::fs::remove_dir_all(rig.cur("INBOX")).unwrap();
     write(rig.cur("INBOX"), 1, b"Message-ID: <new@x>\r\n\r\nnew one");
     let before = files(rig.mirror_cur("INBOX"));
     rig.run().await;
     assert_eq!(files(rig.mirror_cur("INBOX (1)")), before);
     assert_eq!(rig.vault("INBOX").len(), 2, "the old 1 did not come back");
+}
+
+/// Old 1 to 3 are in the vault and the backup folder. The server numbers the
+/// folder anew: 1 is a new message, 2 is old 1, and the others left.
+async fn numbered_anew(stamped: bool, fails: bool) -> (Rig, BackupResult, Vec<Vec<u8>>) {
+    let mut rig = Rig::new(Scenario::new().mailbox(synthetic_mailbox("Projects", 3)).mailbox(synthetic_mailbox("INBOX", 1)));
+    rig.mirror = Some(tempfile::tempdir().unwrap());
+    if stamped {
+        write_generation(rig.cur("Projects").parent().unwrap(), 1).unwrap();
+    }
+    rig.run().await;
+    let old: Vec<_> = (1..=3).map(|uid| raw_of(&rig.server, "Projects", uid)).collect();
+    rig.server.mutate(|state| {
+        let folder = &mut state.mailboxes[0];
+        folder.uid_validity = 2;
+        folder.messages = vec![Message::exact(1, eml("new one", "a@b.c", "text")), Message::exact(2, old[0].clone())];
+    });
+    rig.numbering_fails = fails;
+    let result = rig.run().await;
+    (rig, result, old)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_the_server_numbered_anew_is_backed_up_and_the_old_mail_stays() {
+    for stamped in [true, false] {
+        let (rig, result, old) = numbered_anew(stamped, false).await;
+        assert!(result.success && result.errors == 0, "{:?}", result.error_message);
+        let now = vec![raw_of(&rig.server, "Projects", 1), old[0].clone()];
+        assert_eq!(rig.vault("Projects").into_values().collect::<Vec<_>>(), now, "stamped {stamped}");
+        assert_eq!(files(rig.mirror_cur("Projects")).into_values().collect::<Vec<_>>(), now);
+        let aside = files(rig.cur("Projects").parent().unwrap().join("orphaned"));
+        assert_eq!(aside.into_values().collect::<Vec<_>>(), old[1..]);
+        assert_eq!(files(rig.mirror_cur("Projects (1)")).into_values().collect::<Vec<_>>(), old);
+
+        let downloads = rig.downloads().len();
+        assert_eq!(rig.run().await.errors, 0);
+        assert_eq!(rig.downloads().len(), downloads, "followed once");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_numbered_anew_that_cannot_be_followed_is_named_as_failed() {
+    let (rig, result, old) = numbered_anew(true, true).await;
+    assert_eq!(result.errors, 1, "{:?}", result.error_message);
+    assert!(result.error_message.unwrap().starts_with("Projects was not backed up"));
+    assert_eq!(rig.vault("Projects").into_values().collect::<Vec<_>>(), old);
 }

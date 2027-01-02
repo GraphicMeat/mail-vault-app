@@ -95,7 +95,7 @@ async fn run_with(
                 Ok(Default::default())
             }
         }),
-        custody_behind: Arc::new(move |_, _| entries_behind.clone()),
+        custody_behind: Arc::new(move |_, _| entries_behind.clone()), follow_numbering: Arc::new(|_, _| Ok(())),
         limit: None,
     };
     backup::run_imap_account(ctx).await.expect("the run itself does not error");
