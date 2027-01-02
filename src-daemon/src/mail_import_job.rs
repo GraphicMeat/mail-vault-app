@@ -1006,9 +1006,10 @@ mod tests {
     }
 
     /// A rebuilt message never equals the vault's own copy byte for byte: the
-    /// copy with the same Message-ID, Subject and Date is the same message.
+    /// copy with the same Message-ID, Subject and Date is the same message. A
+    /// saved one is skipped; one that was only cached is saved, and imported.
     #[test]
-    fn a_converted_message_whose_vault_copy_has_its_id_subject_and_date_is_skipped() {
+    fn a_converted_message_whose_vault_copy_has_its_id_subject_and_date_is_not_doubled() {
         let (v, _a, s) = state();
         listed_with_imported(&s);
         let first = &converted(&fixture("workshop.pst"))[0];
@@ -1021,8 +1022,13 @@ mod tests {
         let cur = mailvault_core::vault_files::cur_path(v.path(), ACCT, "Imported");
         std::fs::create_dir_all(&cur).unwrap();
         std::fs::write(cur.join(mailvault_core::vault_files::build_maildir_filename(42, &["seen".to_string()])), copy).unwrap();
-        let r = run_now(&s, &req(fixture("workshop.pst"), Mode::Local, None));
-        assert_eq!((r["result"]["imported"].clone(), r["result"]["skipped"].clone()), (json!(7), json!(1)), "{r}");
+        for counts in [(json!(8), json!(0)), (json!(0), json!(8))] {
+            let r = run_now(&s, &req(fixture("workshop.pst"), Mode::Local, None));
+            assert_eq!((r["result"]["imported"].clone(), r["result"]["skipped"].clone()), counts, "{r}");
+            let names = files(v.path(), "Imported");
+            assert_eq!(names.len(), 8, "no second copy");
+            assert!(names.iter().all(|f| info_flags(f).is_some_and(|i| i.contains('A'))), "{names:?}");
+        }
     }
 
     /// The header cache decides too, even when the folder holds another

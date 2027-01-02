@@ -414,6 +414,31 @@ fn cached_rows(state: &DaemonState, account: &str, mailbox: &str, chunk: usize, 
     Ok(())
 }
 
+/// A vault file an import is compared with.
+#[derive(Clone)]
+struct HeldCopy {
+    path: PathBuf,
+    /// Its uid while it is only cached: nothing keeps it once the server drops
+    /// the message.
+    cached: Option<u32>,
+}
+
+impl HeldCopy {
+    fn listed((name, path): (String, PathBuf)) -> Self {
+        let archived = mailvault_core::maildir::carries_archived(&name);
+        HeldCopy { path, cached: message_store::uid_in_name(&name).filter(|_| !archived) }
+    }
+}
+
+/// How a folder holds a message an import brings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Found {
+    /// Saved, or (where the rule counts it) listed by the server.
+    Kept,
+    /// Only as the cached copy of this uid: `put` saves it.
+    Cached(u32),
+}
+
 /// One folder an import writes into, set up on the first message routed to it.
 struct Dest {
     /// The mailbox key custody and the result name it by (server path; the
@@ -424,10 +449,10 @@ struct Dest {
     max_uid: u32,
     server: import_rehome::ServerView,
     /// Message-ID -> copies in the folder, read on the first message with an id.
-    known: Option<HashMap<String, Vec<PathBuf>>>,
+    known: Option<HashMap<String, Vec<HeldCopy>>>,
     /// (Subject, Date) -> copies in the folder that carry no Message-ID, read
     /// on the first message without one.
-    no_id: Option<HashMap<(String, Option<i64>), Vec<PathBuf>>>,
+    no_id: Option<HashMap<(String, Option<i64>), Vec<HeldCopy>>>,
     /// The vault registry holds this folder, so it can say whether a uid is
     /// taken without a directory scan. Cleared when it stops answering.
     listed: bool,
@@ -463,45 +488,74 @@ impl Dest {
 }
 
 impl Dest {
-    /// Whether the folder already holds the message, by the rule `dedupe`.
+    /// How the folder already holds the message, by the rule `dedupe`.
     /// Its copies are listed once per folder, on the first question.
-    fn holds(&mut self, account_dir: &Path, head: &import_rehome::Head, raw: &[u8], dedupe: Dedupe) -> bool {
-        if let Some(id) = &head.id {
-            let copies = self.known.get_or_insert_with(|| folder_message_ids(&account_dir.join(&self.dir))).get(id);
-            return match dedupe {
+    fn find(&mut self, account_dir: &Path, head: &import_rehome::Head, raw: &[u8], dedupe: Dedupe) -> Option<Found> {
+        let folder = account_dir.join(&self.dir);
+        let (copies, same): (&[HeldCopy], Box<dyn Fn(&Path) -> bool>) = if let Some(id) = &head.id {
+            let copies = self.known.get_or_insert_with(|| folder_message_ids(&folder)).get(id).map_or(&[][..], Vec::as_slice);
+            match dedupe {
                 // A copy in the folder decides by its content; with none, the
                 // server's header decides by Subject and Date.
-                Dedupe::Body | Dedupe::Vault => match copies {
-                    Some(paths) => {
-                        let body = import_rehome::body_of(raw);
-                        paths.iter().any(|p| import_rehome::same_as_copy(head, &body, p))
-                    }
-                    None => dedupe == Dedupe::Body && self.server.lists_same(head),
-                },
-                Dedupe::Header => copies.is_some_and(|paths| paths.iter().any(|p| same_head(head, p))) || self.server.lists_same(head),
-            };
+                Dedupe::Body | Dedupe::Vault if !copies.is_empty() => {
+                    let body = import_rehome::body_of(raw);
+                    (copies, Box::new(move |p| import_rehome::same_as_copy(head, &body, p)))
+                }
+                _ => (copies, Box::new(|p| same_head(head, p))),
+            }
+        } else {
+            // No Message-ID (a chat, a draft, a hand-made message): the same
+            // message is a copy here that has none either, with the same
+            // Subject and Date and the very same body, or a server row
+            // without one at the same Subject and Date. So a re-run skips it,
+            // and two that share a Subject and Date but not a body both land.
+            let copies = self.no_id.get_or_insert_with(|| folder_copies_without_id(&folder));
+            let copies = copies.get(&(head.subject.clone(), head.date_secs)).map_or(&[][..], Vec::as_slice);
+            // A backup ZIP holds the vault's very files.
+            if dedupe == Dedupe::Vault {
+                (copies, Box::new(|p| std::fs::read(p).is_ok_and(|held| held == raw)))
+            } else {
+                let body = import_rehome::body_of(raw);
+                (copies, Box::new(move |p| same_without_id(&body, p)))
+            }
+        };
+        let mut cached = None;
+        for copy in copies.iter().filter(|copy| same(&copy.path)) {
+            match copy.cached {
+                Some(uid) => cached = cached.or(Some(Found::Cached(uid))),
+                None => return Some(Found::Kept),
+            }
         }
-        // No Message-ID (a chat, a draft, a hand-made message): the same
-        // message is a copy here that has none either, with the same
-        // Subject and Date and the very same body, or a server row
-        // without one at the same Subject and Date. So a re-run skips it,
-        // and two that share a Subject and Date but not a body both land.
-        let copies = self.no_id.get_or_insert_with(|| folder_copies_without_id(&account_dir.join(&self.dir)));
-        let copies = copies.get(&(head.subject.clone(), head.date_secs));
-        // A backup ZIP holds the vault's very files.
-        if dedupe == Dedupe::Vault {
-            return copies.is_some_and(|paths| paths.iter().any(|p| std::fs::read(p).is_ok_and(|held| held == raw)));
-        }
-        let body = import_rehome::body_of(raw);
-        copies.is_some_and(|paths| paths.iter().any(|p| same_without_id(&body, p))) || self.server.lists_same(head)
+        let by_row = match dedupe {
+            Dedupe::Vault => false,
+            Dedupe::Body => head.id.is_none() || copies.is_empty(),
+            Dedupe::Header => true,
+        };
+        cached.or_else(|| (by_row && self.server.lists_same(head)).then_some(Found::Kept))
     }
 
-    /// The message of `head` is at `path` from now on.
+    /// The message of `head` is at `path`, saved, from now on.
     fn wrote(&mut self, head: import_rehome::Head, path: PathBuf) {
+        let copy = HeldCopy { path, cached: None };
         match (head.id, self.known.as_mut(), self.no_id.as_mut()) {
-            (Some(id), Some(known), _) => known.entry(id).or_default().push(path),
-            (None, _, Some(no_id)) => no_id.entry((head.subject, head.date_secs)).or_default().push(path),
+            (Some(id), Some(known), _) => known.entry(id).or_default().push(copy),
+            (None, _, Some(no_id)) => no_id.entry((head.subject, head.date_secs)).or_default().push(copy),
             _ => {}
+        }
+    }
+
+    /// The cached copy of `uid` is saved from now on, under `flags`.
+    fn saved(&mut self, head: &import_rehome::Head, uid: u32, flags: &[String]) {
+        let copies = match &head.id {
+            Some(id) => self.known.as_mut().and_then(|known| known.get_mut(id)),
+            None => self.no_id.as_mut().and_then(|no_id| no_id.get_mut(&(head.subject.clone(), head.date_secs))),
+        };
+        for copy in copies.into_iter().flatten().filter(|copy| copy.cached == Some(uid)) {
+            copy.cached = None;
+            // A Maildir file carries its flags in its name; a record's blob does not.
+            if copy.path.file_name().is_some_and(|name| message_store::uid_in_name(&name.to_string_lossy()) == Some(uid)) {
+                copy.path.set_file_name(message_store::entry_name(uid, flags));
+            }
         }
     }
 }
@@ -615,11 +669,11 @@ impl ImportSink {
         })
     }
 
-    /// Whether the folder already holds `raw`, for a caller that writes under
-    /// a name of its own and says so with `wrote`.
-    pub(crate) fn holds(&mut self, mailbox: &str, dir: &str, raw: &[u8], dedupe: Dedupe) -> bool {
+    /// How the folder already holds `raw`, for a caller that writes under a
+    /// name of its own and says so with `wrote`.
+    pub(crate) fn find(&mut self, mailbox: &str, dir: &str, raw: &[u8], dedupe: Dedupe) -> Option<Found> {
         let i = self.dest(mailbox, dir);
-        self.dests[i].holds(&self.account_dir, &import_rehome::head_of(raw), raw, dedupe)
+        self.dests[i].find(&self.account_dir, &import_rehome::head_of(raw), raw, dedupe)
     }
 
     pub(crate) fn wrote(&mut self, mailbox: &str, dir: &str, raw: &[u8], path: PathBuf) {
@@ -643,7 +697,8 @@ impl ImportSink {
         // same file imported again, not a duplicate inside the file, not mail
         // the server lists there. Each folder answers for itself.
         let head = import_rehome::head_of(raw);
-        if d.holds(account_dir, &head, raw, dedupe) {
+        let found = d.find(account_dir, &head, raw, dedupe);
+        if found == Some(Found::Kept) {
             d.skipped += 1;
             self.skipped += 1;
             return Put::Skipped;
@@ -654,6 +709,38 @@ impl ImportSink {
             // One listing, outside the mailbox lock (a registry listing takes
             // it), so the registry answers for this folder's uids below.
             d.listed = state.vault_registry.files(root, safe_account_id, &d.dir).is_some();
+        }
+
+        // The message is here as a cached copy: that one is saved, rather than
+        // a second written beside it. One gone meanwhile is written anew.
+        if let Some(Found::Cached(uid)) = found {
+            let saved = common::with_mailbox_write(state, safe_account_id, &d.dir, |root| {
+                let mut flags = match state.vault_registry.known_flags(safe_account_id, &d.dir, &[uid]).remove(&uid) {
+                    Some(flags) => flags,
+                    None => match message_store::find(root, safe_account_id, &d.dir, uid) {
+                        Some(entry) => entry.flags,
+                        None => return Ok(None),
+                    },
+                };
+                flags.push("archived".to_string());
+                mailvault_core::vault_files::set_flags(&state.vault_registry, root, safe_account_id, &d.dir, uid, &flags).map(|_| Some(flags))
+            });
+            match saved {
+                Ok(Some(flags)) => {
+                    d.saved(&head, uid, &flags);
+                    d.imported += 1;
+                    self.imported += 1;
+                    return Put::Imported;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    warn!("import: a cached copy of {safe_account_id} could not be saved: {e}");
+                    d.broken = true;
+                    self.failed += 1;
+                    self.write_error.get_or_insert(e);
+                    return Put::Failed;
+                }
+            }
         }
 
         // Decision 10: the gate is re-acquired here, once per message, never
@@ -1113,11 +1200,11 @@ async fn kept_as_is(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, u
 /// Message-ID -> every vault file of the mailbox directory `folder` carrying
 /// it (`message_store::info_files_at`), one bounded header read per file.
 /// Every copy in `folder` that carries no Message-ID, by its (Subject, Date).
-fn folder_copies_without_id(folder: &Path) -> HashMap<(String, Option<i64>), Vec<PathBuf>> {
-    let mut copies: HashMap<(String, Option<i64>), Vec<PathBuf>> = HashMap::new();
-    for (_, path) in message_store::info_files_at(folder) {
-        if let Some(head) = import_rehome::read_head(&path).filter(|h| h.id.is_none()) {
-            copies.entry((head.subject, head.date_secs)).or_default().push(path);
+fn folder_copies_without_id(folder: &Path) -> HashMap<(String, Option<i64>), Vec<HeldCopy>> {
+    let mut copies: HashMap<(String, Option<i64>), Vec<HeldCopy>> = HashMap::new();
+    for copy in message_store::info_files_at(folder).map(HeldCopy::listed) {
+        if let Some(head) = import_rehome::read_head(&copy.path).filter(|h| h.id.is_none()) {
+            copies.entry((head.subject, head.date_secs)).or_default().push(copy);
         }
     }
     copies
@@ -1129,11 +1216,11 @@ fn same_without_id(body: &[u8], path: &Path) -> bool {
     std::fs::read(path).is_ok_and(|raw| import_rehome::body_of(&raw) == body)
 }
 
-fn folder_message_ids(folder: &Path) -> HashMap<String, Vec<PathBuf>> {
-    let mut ids: HashMap<String, Vec<PathBuf>> = HashMap::new();
-    for (_, path) in message_store::info_files_at(folder) {
-        if let Some(id) = mailvault_core::maildir::read_message_id(&path) {
-            ids.entry(id).or_default().push(path);
+fn folder_message_ids(folder: &Path) -> HashMap<String, Vec<HeldCopy>> {
+    let mut ids: HashMap<String, Vec<HeldCopy>> = HashMap::new();
+    for copy in message_store::info_files_at(folder).map(HeldCopy::listed) {
+        if let Some(id) = mailvault_core::maildir::read_message_id(&copy.path) {
+            ids.entry(id).or_default().push(copy);
         }
     }
     ids
@@ -1517,6 +1604,32 @@ From e@f Mon Jan  1 00:00:00 2026\nSubject: three\n\nno trailing newline";
         assert_eq!(names.len(), 1);
         let prefix = mailvault_core::maildir::INFO_PREFIX;
         assert!(names[0].contains(prefix) && names[0].split(prefix).nth(1).unwrap().starts_with('A'), "{:?}", names);
+    }
+
+    /// A cached copy goes when the server drops the message, so importing that
+    /// message saves it, in either vault format, with or without a Message-ID.
+    #[test]
+    fn an_import_saves_the_message_the_vault_only_has_a_cached_copy_of() {
+        use mailvault_core::message_store::{self, Format};
+        for format in [Format::Maildir, Format::Jmap] {
+            for id in ["Message-ID: <one@x>\r\n", ""] {
+                let (v, s) = state(true);
+                message_store::set_vault_format(v.path(), format).unwrap();
+                let mail = format!("{id}Date: Thu, 01 Jan 2026 12:00:00 +0000\r\nSubject: one\r\n\r\nbody");
+                message_store::write(v.path(), "acct1", "INBOX", 5, mail.as_bytes(), &["seen".to_string()]).unwrap();
+                let dir = tempfile::tempdir().unwrap();
+                // Twice in the file: the second finds the first saved.
+                let file = || write_mbox(dir.path(), "a.mbox", &[&mail, &mail]);
+                let first = import_mbox(&s, file(), "acct1".into(), "INBOX".into(), false, |_, _| {}).unwrap();
+                assert_eq!((first.email_count, first.skipped_count), (1, 1), "{format:?} {id}");
+                let held = message_store::list(v.path(), "acct1", "INBOX").unwrap();
+                assert_eq!(held.iter().map(|e| e.uid).collect::<Vec<_>>(), [5], "no second copy");
+                assert!(["archived", "seen"].iter().all(|flag| held[0].flags.iter().any(|f| f == flag)), "{:?}", held[0].flags);
+                assert_eq!(s.vault_registry.uid_sets(v.path(), "acct1", "INBOX"), Some((vec![5], vec![5])));
+                let again = import_mbox(&s, file(), "acct1".into(), "INBOX".into(), false, |_, _| {}).unwrap();
+                assert_eq!((again.email_count, again.skipped_count), (0, 2));
+            }
+        }
     }
 
     /// account_id joins a filesystem path the same way mailbox does; a
@@ -2213,11 +2326,12 @@ From e@f Mon Jan  1 00:00:00 2026\nSubject: three\n\nno trailing newline";
         let b = IMPORT_UID_BASE;
         let folder = mailvault_core::vault_files::cur_path(v.path(), "acct1", "INBOX").parent().unwrap().to_path_buf();
         let server = import_rehome::ServerView::from_headers(&[json!({"uid": 5, "messageId": "<a@x>", "subject": "one", "messageDate": DATE})]);
+        seed_file(v.path(), "acct1", "INBOX", 5, &["A", "S"], msg("a@x", "one", "body").as_bytes());
         let plan = import_rehome::plan(&folder, &server, false, &std::collections::HashSet::new());
         assert_eq!(import_rehome::apply(&folder, &plan).unwrap().set_aside, vec![b]);
 
         import(&s, dir.path(), "b.mbox", &[&msg("n@x", "new", "another body")]);
-        assert_eq!(uids_in(v.path(), "INBOX"), vec![b + 1], "never the set-aside uid again");
+        assert_eq!(uids_in(v.path(), "INBOX"), vec![5, b + 1], "never the set-aside uid again");
     }
 
     // -- mode 3 keeps a Takeout's read and starred state -----------------------
