@@ -226,6 +226,15 @@ async function initDatabase() {
   `);
   await addSigninRequestColumn(db);
 
+  // signin_at: the last proven sign-in, until a device seat used it (seats.js), epoch milliseconds.
+  // key_from_checkout: the customer id went to a website buyer, who never proved the address.
+  // trial_used: had the yearly trial under an older row of the same address (web-billing.js).
+  await addColumns(db, 'billing_customers', {
+    signin_at: 'BIGINT NULL', key_from_checkout: 'TINYINT NOT NULL DEFAULT 0', trial_used: 'TINYINT NOT NULL DEFAULT 0',
+  });
+  // The end of a period that was refunded in full: it grants nothing (web-billing.js).
+  await addColumns(db, 'billing_subscriptions', { refunded_until: 'DATETIME NULL' });
+
   // App Store / Google Play subscriptions of phone installs (store-billing.js). One row per
   // store subscription: Apple originalTransactionId, or the root of a Play purchaseToken's
   // linkedPurchaseToken chain (latest_token is the newest token of that chain). Kept current
@@ -313,6 +322,22 @@ async function initDatabase() {
   console.log('Database tables initialized');
 }
 
+/**
+ * Runs `init` until it succeeds: after a reboot the database can come up later than this server.
+ * `report(message | null)`: what is wrong now, or null once it is ready.
+ */
+async function keepTrying(init, report, { wait = (ms) => new Promise((r) => { setTimeout(r, ms); }), maxMs = 30_000 } = {}) {
+  for (let delay = 1000; ; delay = Math.min(delay * 2, maxMs)) {
+    try {
+      await init();
+      return report(null);
+    } catch (err) {
+      report(err.message || err.code || 'failed');
+      await wait(delay);
+    }
+  }
+}
+
 // Columns a table made by an older server lacks. CREATE TABLE IF NOT EXISTS leaves such a table as it
 // was, so they come by ALTER, once (MySQL has no ADD COLUMN IF NOT EXISTS). A server booting beside
 // another can lose the race: its "Duplicate column" means the column is there. Any other failure is
@@ -342,4 +367,4 @@ const addSigninRequestColumn = (db) => addColumns(db, 'billing_signin_codes', {
   approved_at: 'BIGINT NULL',
 });
 
-module.exports = { getPool, initDatabase, addColumns, addSigninRequestColumn };
+module.exports = { getPool, initDatabase, keepTrying, addColumns, addSigninRequestColumn };

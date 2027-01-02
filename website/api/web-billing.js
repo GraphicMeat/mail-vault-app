@@ -35,6 +35,28 @@ function computePremiumAccess(status, cancelAtPeriodEnd, currentPeriodEnd) {
   return false;
 }
 
+// Statuses Stripe goes on charging for.
+const LIVE = new Set(['trialing', 'active', 'past_due']);
+
+// A stored subscription whose current period was refunded in full (endRefundedPeriod). The next paid
+// period ends later and counts again.
+const isRefunded = (row) => !!row.refunded_until && !!row.current_period_end
+  && new Date(row.current_period_end) <= new Date(row.refunded_until);
+
+/** Whether a stored subscription grants Premium now. */
+const subscriptionGrants = (row) => !isRefunded(row) && computePremiumAccess(row.status, row.cancel_at_period_end, row.current_period_end);
+
+/**
+ * The subscription that speaks for a customer: one that grants Premium before any that does not (a dead
+ * yearly one can end later than the paid monthly one), then the one that ends last. Undefined for none.
+ */
+async function currentSubscription(db, billingCustomerId) {
+  const [rows] = await db.execute('SELECT * FROM billing_subscriptions WHERE billing_customer_id = ? ORDER BY current_period_end DESC', [billingCustomerId]);
+  const sub = rows.find(subscriptionGrants) || rows[0];
+  // Refunded in full reads as ended, whatever Stripe still calls it.
+  return sub && { ...sub, status: isRefunded(sub) ? 'canceled' : sub.status, premiumAccess: subscriptionGrants(sub) };
+}
+
 function attributionMetadata(attribution) {
   const out = {};
   for (const key of ATTRIBUTION_KEYS) {
@@ -165,7 +187,131 @@ async function upsertSubscription(db, stripeCustomerId, sub) {
   );
 }
 
-async function hadAnotherSubscription(db, billingCustomerId, stripeSubscriptionId) {
+const chains = new Map();
+// Runs `fn` after the calls already waiting under `key`: one at a time, in this one server process.
+function inTurn(key, fn) {
+  const run = (chains.get(key) || Promise.resolve()).then(fn);
+  const settled = run.catch(() => {});
+  chains.set(key, settled);
+  settled.then(() => { if (chains.get(key) === settled) chains.delete(key); });
+  return run;
+}
+
+/**
+ * Stores a subscription as Stripe has it NOW. An event carries the state of its own moment, and Stripe
+ * neither keeps the order of events nor drops late ones, so a payload is never stored: an old one would
+ * end a paid plan or bring an ended one back. Reading and writing run in turn per subscription, so an
+ * older answer cannot be written last. `event`: what to store when Stripe no longer has it.
+ */
+function syncSubscription({ db, stripe, id, event = null }) {
+  return inTurn(id, async () => {
+    let sub;
+    try {
+      sub = await stripe.subscriptions.retrieve(id);
+    } catch (err) {
+      if (err.code !== 'resource_missing' || !event) throw err;
+      sub = event;
+    }
+    await upsertSubscription(db, customerIdOf(sub.customer), sub);
+    return sub;
+  });
+}
+const customerIdOf = (c) => (typeof c === 'string' ? c : c?.id);
+
+/**
+ * charge.refunded: a full refund of the period that is running ends Premium now. A partial refund, or
+ * one for an earlier period, changes nothing. The subscription itself is left to the owner: Stripe goes
+ * on renewing it until it is canceled there.
+ */
+async function endRefundedPeriod({ db, stripe, charge }) {
+  // The webhook's own shape follows the account's API version, and newer ones left the invoice out.
+  const { refunded, invoice } = await stripe.charges.retrieve(charge.id, { expand: ['invoice'] });
+  const id = invoice?.subscription?.id ?? invoice?.subscription;
+  if (!refunded || !id) return false;
+  const sub = await syncSubscription({ db, stripe, id });
+  const end = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
+  if (!end || !(invoice.lines?.data || []).some((line) => line.period?.end >= end)) return false;
+  await db.execute('UPDATE billing_subscriptions SET refunded_until = ? WHERE stripe_subscription_id = ?', [new Date(end * 1000), id]);
+  return true;
+}
+
+/**
+ * The Stripe customer an app checkout for a typed address sells to, and whether the yearly trial is
+ * still theirs: `{customerId, applyTrial}`, or `{alreadySubscribed: true}`.
+ *
+ * A row whose key (its Stripe customer id) went to whoever paid on the website (`key_from_checkout`) was
+ * never proven to be this address's: a stranger may hold it, and with it the billing portal. A purchase
+ * in the app is then made on a new customer, which takes the address over; the old row keeps its
+ * subscriptions and devices under its own id.
+ */
+async function appCheckoutCustomer({ pool, stripe, email }) {
+  const [[row]] = await pool.execute('SELECT * FROM billing_customers WHERE email = ?', [email]);
+  if (!row) {
+    const customer = await stripe.customers.create({ email });
+    await pool.execute('INSERT INTO billing_customers (email, stripe_customer_id) VALUES (?, ?)', [email, customer.id]);
+    return { customerId: customer.id, applyTrial: true };
+  }
+  const read = async () => (await pool.execute('SELECT * FROM billing_subscriptions WHERE billing_customer_id = ?', [row.id]))[0];
+  // Asked again before a buyer is turned away: a missed event must not block a sale for good.
+  const gone = new Set();
+  for (const sub of (await read()).filter((s) => LIVE.has(s.status))) {
+    try {
+      await syncSubscription({ db: pool, stripe, id: sub.stripe_subscription_id });
+    } catch (err) {
+      if (err.code !== 'resource_missing') throw err;
+      gone.add(sub.stripe_subscription_id);
+    }
+  }
+  const subs = await read();
+  const runs = (s) => !gone.has(s.stripe_subscription_id) && !isRefunded(s)
+    && (LIVE.has(s.status) || (row.key_from_checkout && subscriptionGrants(s)));
+  if (subs.some(runs)) return { alreadySubscribed: true };
+  const applyTrial = !row.trial_used && subs.length === 0;
+  if (!row.key_from_checkout) return { customerId: row.stripe_customer_id, applyTrial };
+
+  const customer = await stripe.customers.create({ email });
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.execute('UPDATE billing_customers SET email = ? WHERE id = ?', [`${DETACHED}${row.id}`, row.id]);
+    await conn.execute('INSERT INTO billing_customers (email, stripe_customer_id, trial_used) VALUES (?, ?, ?)', [email, customer.id, !applyTrial]);
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+  return { customerId: customer.id, applyTrial };
+}
+
+// The address of a row that lost it (appCheckoutCustomer): no address, and never answered as one.
+const DETACHED = 'detached:';
+const addressOf = (row) => (row.email.startsWith(DETACHED) ? null : row.email);
+
+/**
+ * The Stripe customer whose portal to open. A second purchase on the website sits on a customer of its
+ * own (an alias), so the first that still renews is opened; once that one is canceled, the next. Not for
+ * a row whose key went to a website buyer: an alias is then someone else's invoices, for all we know.
+ */
+async function portalCustomer({ db, stripe, customer }) {
+  const own = customer.stripe_customer_id;
+  if (customer.key_from_checkout) return own;
+  const [aliases] = await db.execute('SELECT stripe_customer_id FROM billing_customer_aliases WHERE billing_customer_id = ?', [customer.id]);
+  if (!aliases.length) return own;
+  for (const id of [own, ...aliases.map((a) => a.stripe_customer_id)]) {
+    try {
+      const { data } = await stripe.subscriptions.list({ customer: id, limit: 10 });
+      if (data.some((s) => LIVE.has(s.status) && !s.cancel_at_period_end && !s.cancel_at)) return id;
+    } catch (err) {
+      if (err.code !== 'resource_missing') throw err;
+    }
+  }
+  return own;
+}
+
+async function hadAnotherSubscription(db, { id: billingCustomerId, trial_used: trialUsed }, stripeSubscriptionId) {
+  if (trialUsed) return true;
   const [rows] = await db.execute(
     'SELECT id FROM billing_subscriptions WHERE billing_customer_id = ? AND stripe_subscription_id != ? LIMIT 1',
     [billingCustomerId, stripeSubscriptionId]
@@ -196,18 +342,24 @@ async function applyCheckoutCompleted({ db, stripe, session, log = console }) {
   const customer = await ensureBillingCustomer(db, stripe, session.customer, hint);
   if (!customer) throw new Error(`checkout session ${session.id} has no email for customer ${session.customer}`);
 
-  let sub = await stripe.subscriptions.retrieve(session.subscription);
+  let sub = await syncSubscription({ db, stripe, id: session.subscription });
   let trialEnded = false;
-  if (session.metadata?.source === 'web' && sub.status === 'trialing' && await hadAnotherSubscription(db, customer.id, sub.id)) {
-    sub = await endTrial(stripe, sub);
+  if (session.metadata?.source === 'web' && sub.status === 'trialing' && await hadAnotherSubscription(db, customer, sub.id)) {
+    await endTrial(stripe, sub);
+    sub = await syncSubscription({ db, stripe, id: sub.id });
     trialEnded = true;
     log.warn(`[billing] web checkout ${session.id}: ${customer.email} already had a subscription, trial ended`);
   }
-  await upsertSubscription(db, session.customer, sub);
   // Tags that rode in on the pricing form. Never worth failing a paid checkout over.
   try { await recordAttribution({ db, stripe, session, attribution: session.metadata, log }); }
   catch (err) { log.warn(`[billing] attribution for ${session.id} not recorded: ${err.message}`); }
   return { customer, sub, trialEnded };
+}
+
+/** The customer's other subscriptions that Stripe goes on charging for, by id. */
+async function otherLiveSubscriptions(db, billingCustomerId, stripeSubscriptionId) {
+  const [rows] = await db.execute('SELECT * FROM billing_subscriptions WHERE billing_customer_id = ? ORDER BY current_period_end DESC', [billingCustomerId]);
+  return rows.filter((s) => s.stripe_subscription_id !== stripeSubscriptionId && LIVE.has(s.status)).map((s) => s.stripe_subscription_id);
 }
 
 /**
@@ -301,6 +453,8 @@ async function mintActivationToken({ db, stripe, sessionId, now = Date.now, log 
     throw new ActivationError('verification_required', 409, 'Sign in with the email you already use.');
   }
 
+  // From here on someone holds this customer's id who never proved the address (appCheckoutCustomer).
+  await db.execute('UPDATE billing_customers SET key_from_checkout = 1 WHERE id = ?', [applied.customer.id]);
   const token = crypto.randomBytes(32).toString('base64url');
   await db.execute('DELETE FROM billing_activation_tokens WHERE expires_at < ?', [new Date(t - SWEEP_AFTER_MS)]);
   await db.execute('DELETE FROM billing_activation_tokens WHERE stripe_session_id = ? AND used_at IS NULL', [sessionId]);
@@ -345,7 +499,7 @@ async function redeemActivationToken({ db, token, now = Date.now }) {
     [hash]
   );
   if (rows.length === 0) return null;
-  return { customerId: rows[0].stripe_customer_id, customerEmail: rows[0].email };
+  return { customerId: rows[0].stripe_customer_id, customerEmail: addressOf(rows[0]) };
 }
 
 async function spendToken({ db, token, now }) {
@@ -372,6 +526,13 @@ module.exports = {
   ActivationError,
   TOKEN_TTL_MS,
   computePremiumAccess,
+  currentSubscription,
+  syncSubscription,
+  endRefundedPeriod,
+  appCheckoutCustomer,
+  addressOf,
+  portalCustomer,
+  otherLiveSubscriptions,
   webSessionParams,
   ensureBillingCustomer,
   upsertSubscription,

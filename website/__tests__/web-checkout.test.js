@@ -20,6 +20,9 @@ function fakeDb({ customers = [], subs = [], aliases = [] } = {}) {
   const lower = (s) => s.replace(/\s+/g, ' ').trim();
   return {
     state,
+    async getConnection() {
+      return { execute: this.execute, beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release() {} };
+    },
     execute: async (rawSql, params = []) => {
       const sql = lower(rawSql);
       if (/^SELECT \* FROM billing_customers WHERE stripe_customer_id = \?/.test(sql)) {
@@ -89,6 +92,29 @@ function fakeDb({ customers = [], subs = [], aliases = [] } = {}) {
       }
       if (/^SELECT stripe_session_id FROM billing_activation_tokens WHERE token_hash = \?/.test(sql)) {
         return [state.tokens.filter((x) => x.token_hash === params[0]), []];
+      }
+      if (/^SELECT \* FROM billing_subscriptions WHERE billing_customer_id = \?/.test(sql)) {
+        return [state.subs.filter((s) => s.billing_customer_id === params[0]).sort((a, b) => b.current_period_end - a.current_period_end), []];
+      }
+      if (/^SELECT stripe_customer_id FROM billing_customer_aliases WHERE billing_customer_id = \?/.test(sql)) {
+        return [state.aliases.filter((a) => a.billing_customer_id === params[0]), []];
+      }
+      if (sql === 'INSERT INTO billing_customers (email, stripe_customer_id, trial_used) VALUES (?, ?, ?)') {
+        if (state.customers.some((c) => c.email === params[0])) throw Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY' });
+        state.customers.push({ id: state.nextId++, email: params[0], stripe_customer_id: params[1], trial_used: params[2] });
+        return [{ affectedRows: 1 }, undefined];
+      }
+      if (sql === 'UPDATE billing_customers SET email = ? WHERE id = ?') {
+        state.customers.find((c) => c.id === params[1]).email = params[0];
+        return [{ affectedRows: 1 }, undefined];
+      }
+      if (sql === 'UPDATE billing_customers SET key_from_checkout = 1 WHERE id = ?') {
+        state.customers.find((c) => c.id === params[0]).key_from_checkout = 1;
+        return [{ affectedRows: 1 }, undefined];
+      }
+      if (sql === 'UPDATE billing_subscriptions SET refunded_until = ? WHERE stripe_subscription_id = ?') {
+        state.subs.find((s) => s.stripe_subscription_id === params[1]).refunded_until = params[0];
+        return [{ affectedRows: 1 }, undefined];
       }
       throw new Error('fakeDb: unhandled SQL: ' + sql);
     },
@@ -515,6 +541,185 @@ describe('computePremiumAccess', () => {
   });
 });
 
+// ── what Stripe says now ────────────────────────────────────────────────────
+const DAY = 864e5;
+const plan = (id, customer, status, days, over = {}) => ({
+  id, customer, status, cancel_at_period_end: false, current_period_start: sec(Date.now()), current_period_end: sec(Date.now() + days * DAY),
+  items: { data: [{ price: { id: 'price_m', recurring: { interval: 'month' } } }] }, ...over,
+});
+function stripeWith({ subs = [], charges = [] } = {}) {
+  const all = new Map(subs.map((s) => [s.id, s]));
+  const missing = () => Object.assign(new Error('No such object'), { code: 'resource_missing' });
+  const made = [];
+  return {
+    all, made,
+    subscriptions: {
+      retrieve: async (id) => { if (!all.has(id)) throw missing(); return structuredClone(all.get(id)); },
+      list: async ({ customer }) => ({ data: [...all.values()].filter((s) => s.customer === customer) }),
+    },
+    customers: {
+      create: async ({ email }) => { const c = { id: `cus_made${made.length + 1}`, email }; made.push(c); return c; },
+      retrieve: async (id) => ({ id }),
+    },
+    charges: { retrieve: async (id) => { const c = charges.find((x) => x.id === id); if (!c) throw missing(); return c; } },
+  };
+}
+const row = (over = {}) => ({ id: 5, email: 'buyer@example.com', stripe_customer_id: 'cus_1', ...over });
+
+describe('subscription events out of order', () => {
+  const after = async (now, ...events) => {
+    const db = fakeDb({ customers: [row()] });
+    const stripe = stripeWith({ subs: [now] });
+    for (const event of events) await web.syncSubscription({ db, stripe, id: now.id, event });
+    return web.currentSubscription(db, 5);
+  };
+
+  it('a late "created" does not take a paid plan away', async () => {
+    const paid = plan('sub_1', 'cus_1', 'active', 30);
+    expect(await after(paid, paid, { ...paid, status: 'incomplete' })).toMatchObject({ status: 'active', premiumAccess: true });
+  });
+
+  it('a late "updated" does not bring an ended plan back', async () => {
+    const ended = plan('sub_1', 'cus_1', 'canceled', -1);
+    expect(await after(ended, ended, { ...ended, status: 'active' })).toMatchObject({ status: 'canceled', premiumAccess: false });
+  });
+
+  it('takes the event when Stripe no longer has the subscription, and fails when Stripe cannot be asked', async () => {
+    const db = fakeDb({ customers: [row()] });
+    const event = plan('sub_gone', 'cus_1', 'canceled', -1);
+    await web.syncSubscription({ db, stripe: stripeWith(), id: 'sub_gone', event });
+    expect(db.state.subs).toMatchObject([{ status: 'canceled' }]);
+    const down = { subscriptions: { retrieve: async () => { throw new Error('timeout'); } } };
+    await expect(web.syncSubscription({ db, stripe: down, id: 'sub_gone', event })).rejects.toThrow('timeout');
+  });
+
+  it('reads and stores one at a time, so an older answer is never stored last', async () => {
+    const db = fakeDb({ customers: [row()] });
+    const stripe = stripeWith({ subs: [plan('sub_1', 'cus_1', 'active', 30)] });
+    const ask = stripe.subscriptions.retrieve;
+    let slow = true;
+    stripe.subscriptions.retrieve = async (id) => {
+      const answer = await ask(id);
+      if (slow) { slow = false; await new Promise((r) => { setTimeout(r, 20); }); }
+      return answer;
+    };
+    const first = web.syncSubscription({ db, stripe, id: 'sub_1' });
+    await new Promise((r) => { setTimeout(r, 5); });
+    stripe.all.set('sub_1', plan('sub_1', 'cus_1', 'canceled', -1));
+    await Promise.all([first, web.syncSubscription({ db, stripe, id: 'sub_1' })]);
+    expect(db.state.subs).toMatchObject([{ status: 'canceled' }]);
+  });
+});
+
+describe('a customer with several subscriptions', () => {
+  it.each(['unpaid', 'incomplete_expired', 'paused'])('a paid monthly plan counts beside a yearly one that is %s', async (status) => {
+    const db = fakeDb({ customers: [row()] });
+    const stripe = stripeWith({ subs: [plan('sub_y', 'cus_1', status, 360), plan('sub_m', 'cus_1', 'active', 30)] });
+    for (const id of ['sub_y', 'sub_m']) await web.syncSubscription({ db, stripe, id });
+    expect(await web.currentSubscription(db, 5)).toMatchObject({ stripe_subscription_id: 'sub_m', premiumAccess: true });
+  });
+
+  it('names the others that go on charging, for the alert after a second purchase', async () => {
+    const db = fakeDb({ customers: [row()] });
+    const stripe = stripeWith({ subs: [plan('sub_1', 'cus_1', 'active', 30), plan('sub_old', 'cus_1', 'canceled', 5), plan('sub_2', 'cus_1', 'active', 30)] });
+    for (const id of ['sub_1', 'sub_old', 'sub_2']) await web.syncSubscription({ db, stripe, id });
+    expect(await web.otherLiveSubscriptions(db, 5, 'sub_2')).toEqual(['sub_1']);
+  });
+
+  it('opens the billing portal where a subscription still renews, the second purchase included', async () => {
+    const db = fakeDb({ customers: [row()], aliases: [{ stripe_customer_id: 'cus_2', billing_customer_id: 5 }] });
+    const first = plan('sub_1', 'cus_1', 'active', 30);
+    const stripe = stripeWith({ subs: [first, plan('sub_2', 'cus_2', 'active', 30)] });
+    const open = (customer = row()) => web.portalCustomer({ db, stripe, customer });
+    expect(await open()).toBe('cus_1');
+    first.cancel_at_period_end = true;
+    expect(await open()).toBe('cus_2');
+    // a stranger who paid on the website for this address must not see what others bought for it
+    expect(await open(row({ key_from_checkout: 1 }))).toBe('cus_1');
+  });
+});
+
+describe('a refund', () => {
+  const refund = async (charge, { days = 360 } = {}) => {
+    const db = fakeDb({ customers: [row()] });
+    const sub = plan('sub_1', 'cus_1', 'active', days);
+    const stripe = stripeWith({ subs: [sub], charges: [{ id: 'ch_1', refunded: true, invoice: { subscription: 'sub_1', lines: { data: [{ period: { end: sub.current_period_end } }] } }, ...charge }] });
+    await web.syncSubscription({ db, stripe, id: 'sub_1' });
+    const ended = await web.endRefundedPeriod({ db, stripe, charge: { id: 'ch_1' } });
+    return { db, stripe, sub, ended, now: () => web.currentSubscription(db, 5) };
+  };
+
+  it('of the whole current period ends Premium now, and later events do not bring it back', async () => {
+    const r = await refund({});
+    expect(await r.now()).toMatchObject({ status: 'canceled', premiumAccess: false });
+    r.stripe.all.set('sub_1', { ...r.sub, status: 'canceled' });
+    await web.syncSubscription({ db: r.db, stripe: r.stripe, id: 'sub_1' });
+    expect(await r.now()).toMatchObject({ premiumAccess: false });
+  });
+
+  it('does not take the next paid period', async () => {
+    const r = await refund({});
+    r.stripe.all.set('sub_1', { ...r.sub, current_period_end: r.sub.current_period_end + 30 * 86_400 });
+    await web.syncSubscription({ db: r.db, stripe: r.stripe, id: 'sub_1' });
+    expect(await r.now()).toMatchObject({ status: 'active', premiumAccess: true });
+  });
+
+  it.each([
+    ['in part', { refunded: false }],
+    ['of an earlier period', { invoice: { subscription: 'sub_1', lines: { data: [{ period: { end: sec(Date.now() - DAY) } }] } } }],
+    ['of something that is no subscription', { invoice: null }],
+  ])('%s changes nothing', async (_, charge) => {
+    const r = await refund(charge);
+    expect(r.ended).toBe(false);
+    expect(await r.now()).toMatchObject({ status: 'active', premiumAccess: true });
+  });
+});
+
+describe('a checkout in the app, for a typed address', () => {
+  const buy = (db, stripe) => web.appCheckoutCustomer({ pool: db, stripe, email: 'buyer@example.com' });
+  const withSub = async (sub, customer = row()) => {
+    const db = fakeDb({ customers: [customer] });
+    const stripe = stripeWith({ subs: [sub] });
+    await web.syncSubscription({ db, stripe, id: sub.id });
+    return { db, stripe };
+  };
+
+  it('sells to a new address, with the trial', async () => {
+    const db = fakeDb();
+    expect(await buy(db, stripeWith())).toEqual({ customerId: 'cus_made1', applyTrial: true });
+    expect(db.state.customers).toMatchObject([{ email: 'buyer@example.com', stripe_customer_id: 'cus_made1' }]);
+  });
+
+  it.each(['active', 'trialing', 'past_due'])('does not sell a second subscription beside one that is %s', async (status) => {
+    const { db, stripe } = await withSub(plan('sub_1', 'cus_1', status, 30));
+    expect(await buy(db, stripe)).toEqual({ alreadySubscribed: true });
+  });
+
+  it('asks Stripe before it turns a buyer away: the stored plan may have ended', async () => {
+    const { db, stripe } = await withSub(plan('sub_1', 'cus_1', 'active', 30));
+    stripe.all.set('sub_1', plan('sub_1', 'cus_1', 'canceled', -1));
+    expect(await buy(db, stripe)).toEqual({ customerId: 'cus_1', applyTrial: false });
+    const gone = await withSub(plan('sub_1', 'cus_1', 'active', 30));
+    gone.stripe.all.clear();
+    expect(await buy(gone.db, gone.stripe)).toEqual({ customerId: 'cus_1', applyTrial: false });
+  });
+
+  it('never sells on a customer whose key a website buyer holds: the address moves to a new one', async () => {
+    const db = fakeDb();
+    const stranger = subscription({ customer: 'cus_new' });
+    const token = await web.mintActivationToken({ db, stripe: fakeStripe({ sub: stranger }), sessionId: SESSION, now: () => NOW, log: quiet });
+    const held = await web.redeemActivationToken({ db, token: token.token, now: () => NOW });
+    const stripe = stripeWith({ subs: [plan('sub_new', 'cus_new', 'canceled', -1)] });
+    const sold = await buy(db, stripe);
+    expect(sold).toEqual({ customerId: 'cus_made1', applyTrial: false });
+    expect(sold.customerId).not.toBe(held.customerId);
+    const [old, mine] = db.state.customers;
+    expect(mine).toMatchObject({ email: 'buyer@example.com', stripe_customer_id: 'cus_made1', trial_used: true });
+    expect(old.stripe_customer_id).toBe('cus_new');
+    expect(web.addressOf(old)).toBeNull();
+  });
+});
+
 // ── server wiring (server.js cannot boot under vitest) ──────────────────────
 describe('server wiring', () => {
   const server = readFileSync('website/api/server.js', 'utf8');
@@ -539,6 +744,28 @@ describe('server wiring', () => {
     expect(server).toMatch(/app\.post\('\/api\/billing\/activate', mutationLimiter, requireBilling/);
     expect(server).toMatch(/mintActivationToken\(/);
     expect(server).toMatch(/redeemActivationToken\(/);
+  });
+
+  it('turns a second app purchase away with a reason old apps can show', () => {
+    expect(server).toMatch(/status\(409\)\.json\(\{\s*error: 'already_subscribed',\s*message: '/);
+  });
+
+  it('pricing does not read the typed address, and checkout does not say whether it had a trial', () => {
+    const start = server.indexOf("app.get('/api/billing/pricing'");
+    expect(server.slice(start, server.indexOf('\napp.', start + 1))).not.toMatch(/email/);
+    expect(server).toMatch(/res\.json\(\{ url: session\.url, trialApplied: interval === 'yearly' \}\)/);
+  });
+
+  it('counts every rate limit per visitor, and never limits Stripe', () => {
+    const limiters = [...server.matchAll(/const (\w+) = rateLimit\(\{([\s\S]*?)\n\}\);/g)];
+    expect(limiters.length).toBeGreaterThan(8);
+    expect(limiters.filter(([, , body]) => !/keyGenerator: /.test(body)).map(([, name]) => name)).toEqual([]);
+    expect(server).toMatch(/const STORE_WEBHOOKS = new Set\(\['\/api\/billing\/webhook'/);
+  });
+
+  it('a full refund reaches the refund code, and a second purchase the owner', () => {
+    expect(server).toMatch(/case 'charge\.refunded':\s*await endRefundedPeriod\(/);
+    expect(server).toMatch(/if \(others\.length\) alertDoubleSubscription\(/);
   });
 
   it('creates the token table at startup', () => {

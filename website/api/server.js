@@ -30,19 +30,21 @@ let stripe;
 try { stripe = process.env.STRIPE_SECRET_KEY ? require('stripe')(process.env.STRIPE_SECRET_KEY) : null; } catch { stripe = null; }
 const path = require('path');
 const analytics = require('meatlytics');
-const { getPool, initDatabase } = require('./database');
+const { getPool, initDatabase, keepTrying } = require('./database');
 const {
   findCustomer, findSeatHolder, seatRefreshOpen, signsInByAddressOnly, legacyView,
   adminAuthorized, CUSTOMER_ID_REQUIRED, APP_UPDATE_REQUIRED,
 } = require('./billing-identity');
+const { CLIENT_LIMIT, getActiveClients, noteSignin, touchSeat, claimSeat } = require('./seats');
 const {
-  ActivationError, computePremiumAccess, webSessionParams, ensureBillingCustomer, upsertSubscription,
-  applyCheckoutCompleted, mintActivationToken, mintSigninToken, redeemActivationToken, redeemRequestToken, attributeCheckout,
+  ActivationError, computePremiumAccess, webSessionParams, ensureBillingCustomer, syncSubscription, currentSubscription,
+  endRefundedPeriod, appCheckoutCustomer, addressOf, portalCustomer, otherLiveSubscriptions, applyCheckoutCompleted,
+  mintActivationToken, mintSigninToken, redeemActivationToken, redeemRequestToken, attributeCheckout,
 } = require('./web-billing');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-let dbError = null;
+let dbError = 'starting'; // null once the tables are ready
 
 // Self-hosted analytics (meatlytics): /gm.js, /gm/e, /_analytics, /gm/api/*.
 // Mounted first — it reads POST /gm/e's raw body itself, so it must run before
@@ -202,16 +204,33 @@ const tooLong = (value, max) => typeof value === 'string' && value.length > max;
 // Trust proxy (for rate limiting behind reverse proxy)
 app.set('trust proxy', 1);
 
-// Rate limiting. The store webhooks are exempt: they are signature-gated, and Apple and
-// Google deliver bursts from shared addresses (a 429 would only make them retry). The store
-// verify routes are exempt too: they have their own per-visitor and per-install limiters
-// (this one counts per Cloudflare edge, and a purchase confirmation must not meet it), and so
+function getClientIP(req) {
+  return req.ip ||
+         req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
+         req.connection?.remoteAddress ||
+         'unknown';
+}
+
+// Keyed on the visitor, not on the proxy in front. Caddy passes on Cloudflare's
+// address (it does not trust Cloudflare as a proxy), so req.ip is a Cloudflare
+// edge shared by many visitors, and a limit per edge would lock real people
+// out. Caddy only accepts Cloudflare origin-pull TLS clients, and Cloudflare
+// overwrites CF-Connecting-IP on every request, so that header is the visitor.
+const visitorIP = (req) => {
+  const cf = req.headers['cf-connecting-ip'];
+  return typeof cf === 'string' && cf.trim() ? cf.trim() : getClientIP(req);
+};
+
+// Rate limiting. The store webhooks and Stripe's are exempt: they are signature-gated, and Apple,
+// Google and Stripe deliver bursts from shared addresses (a 429 would only make them retry). The store
+// verify routes are exempt too: they have their own per-visitor and per-install limiters, and so
 // has the sign-in wait, asked every few seconds.
-const STORE_WEBHOOKS = new Set(['/api/billing/store/apple/notifications', '/api/billing/store/google/rtdn']);
+const STORE_WEBHOOKS = new Set(['/api/billing/webhook', '/api/billing/store/apple/notifications', '/api/billing/store/google/rtdn']);
 const STORE_VERIFY = new Set(['/api/billing/store/account', '/api/billing/store/apple/verify', '/api/billing/store/google/verify']);
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
+  keyGenerator: visitorIP,
   skip: (req) => STORE_WEBHOOKS.has(req.path) || STORE_VERIFY.has(req.path) || req.path === '/api/billing/signin/wait',
   message: { error: 'Too many requests, please try again later.' }
 });
@@ -221,18 +240,9 @@ app.use(limiter);
 const voteLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 10,
+  keyGenerator: visitorIP,
   message: { error: 'Too many votes, please try again later.' }
 });
-
-// ===========================================
-// Helper: Get client IP
-// ===========================================
-function getClientIP(req) {
-  return req.ip ||
-         req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
-         req.connection?.remoteAddress ||
-         'unknown';
-}
 
 // ===========================================
 // Serve Static Website
@@ -251,7 +261,7 @@ if (fs.existsSync(path.join(__dirname, '..', 'index.html'))) {
 
 // Health check
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString(), prices: pricesOk });
+  res.status(dbError ? 503 : 200).json({ status: dbError ? 'database_unavailable' : 'ok', timestamp: new Date().toISOString(), prices: pricesOk });
 });
 
 // -------------------------------------------
@@ -433,16 +443,6 @@ const sendLink = createSendLink({
   validEmail: (address) => isValidEmail(address) && !tooLong(address, LIMITS.email),
 });
 
-// Keyed on the visitor, not on the proxy in front. Caddy passes on Cloudflare's
-// address (it does not trust Cloudflare as a proxy), so req.ip is a Cloudflare
-// edge shared by many visitors, and 5 an hour per edge would lock real people
-// out. Caddy only accepts Cloudflare origin-pull TLS clients, and Cloudflare
-// overwrites CF-Connecting-IP on every request, so that header is the visitor.
-const visitorIP = (req) => {
-  const cf = req.headers['cf-connecting-ip'];
-  return typeof cf === 'string' && cf.trim() ? cf.trim() : getClientIP(req);
-};
-
 const sendLinkLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
@@ -456,6 +456,7 @@ const sendLinkLimiter = rateLimit({
 const confirmLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 30,
+  keyGenerator: visitorIP,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'rate_limited' },
@@ -573,6 +574,7 @@ async function bumpMetric(event) {
 const metricsLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 60,
+  keyGenerator: visitorIP,
   standardHeaders: true,
   legacyHeaders: false,
   message: {}, // silent
@@ -614,6 +616,7 @@ app.get('/api/metrics/summary', metricsLimiter, async (req, res) => {
 const statusLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
   max: 60,
+  keyGenerator: visitorIP,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'rate_limited', message: 'Too many status checks. Please try again shortly.' },
@@ -621,6 +624,7 @@ const statusLimiter = rateLimit({
 const mutationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
+  keyGenerator: visitorIP,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'rate_limited', message: 'Too many billing requests. Please try again later.' },
@@ -628,6 +632,7 @@ const mutationLimiter = rateLimit({
 const checkoutLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
+  keyGenerator: visitorIP,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'rate_limited', message: 'Too many checkout requests. Please try again later.' },
@@ -700,7 +705,10 @@ app.post('/api/billing/signin/verify', signinVerifyLimiter, async (req, res) => 
   const { email, code, requestIds, requestId } = req.body || {};
   try {
     const out = await signinCode.verify({ email, code, requestIds, requestId });
-    if (out.customerId) return res.json({ customerId: out.customerId });
+    if (out.customerId) {
+      await noteSignin(getPool(), out.customerId);
+      return res.json({ customerId: out.customerId });
+    }
     const [status, body] = SIGNIN_RESPONSES[out.error];
     return res.status(status).json(body);
   } catch (err) {
@@ -722,7 +730,9 @@ app.post('/api/billing/signin/approve', signinVerifyLimiter, async (req, res) =>
 
 app.post('/api/billing/signin/wait', signinWaitLimiter, async (req, res) => {
   try {
-    return res.json(await signinCode.wait(req.body || {}));
+    const out = await signinCode.wait(req.body || {});
+    if (out.customerId) await noteSignin(getPool(), out.customerId);
+    return res.json(out);
   } catch (err) {
     console.error('[billing/signin/wait]', err.message);
     return res.status(500).json({ error: 'server_error' });
@@ -910,6 +920,7 @@ const earlyBirdCounter = createEarlyBirdCounter({
 const earlyBirdLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
   max: 60,
+  keyGenerator: visitorIP,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'rate_limited', message: 'Too many status checks. Please try again shortly.' },
@@ -967,11 +978,12 @@ async function hasCustomerEverSubscribed(db, billingCustomerId) {
 }
 
 // GET /api/billing/pricing — returns plans for the customer's resolved currency
-// Optional: ?email=...&customerId=... to check trial eligibility
+// Optional: ?customerId=... to check trial eligibility. Apps also send `email`: not read, as anyone can
+// type an address and would learn whether it ever subscribed. Checkout decides the trial either way.
 app.get('/api/billing/pricing', statusLimiter, async (req, res) => {
   if (!PRICE_MONTHLY || !PRICE_YEARLY || pricesOk === false) return res.status(503).json({ error: 'pricing_unavailable' });
 
-  const { currency: reqCurrency, country, email, customerId } = req.query;
+  const { currency: reqCurrency, country, customerId } = req.query;
   const cfCountry = req.headers['cf-ipcountry'];
   // Once checkout sells the standard prices, quote them. Only a count already cached
   // decides this: /pricing never waits on Stripe.
@@ -988,21 +1000,8 @@ app.get('/api/billing/pricing', statusLimiter, async (req, res) => {
   // Determine trial eligibility: one free yearly trial per customer, never used before
   let trialEligible = true; // default for unknown/new users
   try {
-    if ((email || customerId) && getPool) {
-      const db = getPool();
-      let custId = null;
-      if (customerId) {
-        const [rows] = await db.execute('SELECT id FROM billing_customers WHERE stripe_customer_id = ?', [customerId]);
-        custId = rows[0]?.id;
-      }
-      if (!custId && email) {
-        const [rows] = await db.execute('SELECT id FROM billing_customers WHERE email = ?', [email.toLowerCase()]);
-        custId = rows[0]?.id;
-      }
-      if (custId) {
-        trialEligible = !(await hasCustomerEverSubscribed(db, custId));
-      }
-    }
+    const customer = await findCustomer(getPool(), customerId);
+    if (customer) trialEligible = !customer.trial_used && !(await hasCustomerEverSubscribed(getPool(), customer.id));
   } catch { /* non-fatal — default to eligible */ }
 
   res.json(pricingBody(resolved, { trialDays: TRIAL_DAYS, trialEligible }));
@@ -1051,29 +1050,14 @@ app.post('/api/billing/checkout-session', checkoutLimiter, requireBilling, async
     }
 
     const db = getPool();
-
-    // Find or create Stripe customer
-    let customerId;
-    const [existing] = await db.execute('SELECT stripe_customer_id FROM billing_customers WHERE email = ?', [email.toLowerCase()]);
-    if (existing.length > 0) {
-      customerId = existing[0].stripe_customer_id;
-    } else {
-      const customer = await stripe.customers.create({ email: email.toLowerCase() });
-      customerId = customer.id;
-      await db.execute('INSERT INTO billing_customers (email, stripe_customer_id) VALUES (?, ?)', [email.toLowerCase(), customerId]);
+    const buyer = await appCheckoutCustomer({ pool: db, stripe, email: email.toLowerCase() });
+    if (buyer.alreadySubscribed) {
+      return res.status(409).json({
+        error: 'already_subscribed',
+        message: 'This email already has a Premium subscription, so nothing was charged. Use Sign in to Premium with this email instead.',
+      });
     }
-
-    // Determine trial eligibility (yearly plan only — monthly bills immediately)
-    let applyTrial = false;
-    try {
-      const [custRows] = await db.execute('SELECT id FROM billing_customers WHERE stripe_customer_id = ?', [customerId]);
-      const custId = custRows[0]?.id;
-      if (custId) {
-        applyTrial = !(await hasCustomerEverSubscribed(db, custId));
-      } else {
-        applyTrial = true; // brand new customer
-      }
-    } catch { applyTrial = false; }
+    let { customerId } = buyer;
 
     // `cs` hands the welcome page this session's id so it can file the ad source the
     // browser remembered. Not `session_id`: that name switches the page to the web-first
@@ -1092,8 +1076,7 @@ app.post('/api/billing/checkout-session', checkoutLimiter, requireBilling, async
       // from yearly sessions is the enforcement.
       allow_promotion_codes: interval === 'monthly',
     };
-    const trialApplied = applyTrial && interval === 'yearly';
-    if (trialApplied) {
+    if (buyer.applyTrial && interval === 'yearly') {
       sessionParams.subscription_data = { trial_period_days: TRIAL_DAYS };
     }
 
@@ -1118,7 +1101,8 @@ app.post('/api/billing/checkout-session', checkoutLimiter, requireBilling, async
     bumpMetric('checkout_created');
     // Never the customer id: the address alone named it, and the id is what proves who a
     // billing user is. The app gets it from the emailed sign-in code or the activation token.
-    res.json({ url: session.url, trialApplied });
+    // trialApplied says what the plan offers, not whether this address had its trial.
+    res.json({ url: session.url, trialApplied: interval === 'yearly' });
   } catch (error) {
     console.error('[billing/checkout-session]', error.message);
     if (isFormPost(req)) return res.redirect(303, '/pricing.html?checkout=failed');
@@ -1162,6 +1146,7 @@ app.post('/api/billing/activate', mutationLimiter, requireBilling, async (req, r
   try {
     const who = await redeemActivationToken({ db: getPool(), token: req.body.token });
     if (!who) return res.status(410).json({ error: 'invalid_token', message: 'This activation link was already used or has expired.' });
+    await noteSignin(getPool(), who.customerId);
     res.json(who);
   } catch (error) {
     console.error('[billing/activate]', error.message);
@@ -1176,7 +1161,7 @@ app.post('/api/billing/portal-session', checkoutLimiter, requireBilling, async (
     if (!customerId) return res.status(400).json(CUSTOMER_ID_REQUIRED);
     const customer = await findCustomer(getPool(), customerId);
     if (!customer) return res.status(404).json({ error: 'No billing customer found.' });
-    const stripeCustomerId = customer.stripe_customer_id;
+    const stripeCustomerId = await portalCustomer({ db: getPool(), stripe, customer });
 
     const session = await stripe.billingPortal.sessions.create({
       customer: stripeCustomerId,
@@ -1194,20 +1179,6 @@ app.post('/api/billing/portal-session', checkoutLimiter, requireBilling, async (
     res.status(500).json({ error: 'portal_failed', message: 'Could not open billing portal. Please try again.' });
   }
 });
-
-// Helper: get active clients for a billing customer (non-revoked, seen within 30 days)
-async function getActiveClients(db, billingCustomerId) {
-  const [rows] = await db.execute(
-    `SELECT id, client_id, client_name, platform, app_version, os_version, first_seen_at, last_seen_at
-     FROM billing_clients
-     WHERE billing_customer_id = ? AND revoked_at IS NULL AND last_seen_at >= NOW() - INTERVAL 30 DAY
-     ORDER BY last_seen_at DESC`,
-    [billingCustomerId]
-  );
-  return rows;
-}
-
-const CLIENT_LIMIT = 5;
 
 // GET /api/billing/subscription-status
 // Supports ?register=1&clientName=...&platform=...&appVersion=...&osVersion=... to combine
@@ -1249,7 +1220,7 @@ app.get('/api/billing/subscription-status', statusLimiter, async (req, res) => {
 
     const noSubBase = {
       customerId: customerRow?.stripe_customer_id || null,
-      customerEmail: customerRow?.email || null,
+      customerEmail: customerRow ? addressOf(customerRow) : null,
       hasSubscription: false, status: null, priceId: null, interval: null,
       currentPeriodEnd: null, cancelAtPeriodEnd: false, premiumAccess: false,
       clientLimit: CLIENT_LIMIT, activeClientCount: 0, activeClients: [],
@@ -1258,59 +1229,16 @@ app.get('/api/billing/subscription-status', statusLimiter, async (req, res) => {
 
     if (!customerRow) return reply(noSubBase);
 
-    const [subs] = await db.execute(
-      `SELECT * FROM billing_subscriptions WHERE billing_customer_id = ? ORDER BY current_period_end DESC LIMIT 1`,
-      [customerRow.id]
-    );
-
-    if (subs.length === 0) return reply(noSubBase);
-
-    const sub = subs[0];
-    const premiumAccess = computePremiumAccess(sub.status, sub.cancel_at_period_end, sub.current_period_end);
+    const sub = await currentSubscription(db, customerRow.id);
+    if (!sub) return reply(noSubBase);
+    const { premiumAccess } = sub;
     let replacedClient = null;
 
     if (clientId) {
-      // Update last_seen_at for existing active client
-      await db.execute(
-        `UPDATE billing_clients SET last_seen_at = NOW() WHERE billing_customer_id = ? AND client_id = ? AND revoked_at IS NULL`,
-        [customerRow.id, clientId]
-      );
-
-      // Unified register: if register=1 and premium, auto-register this client
-      if (register === '1' && premiumAccess) {
-        const [existingClient] = await db.execute(
-          `SELECT * FROM billing_clients WHERE billing_customer_id = ? AND client_id = ?`,
-          [customerRow.id, clientId]
-        );
-
-        if (existingClient.length > 0) {
-          // Reactivate if revoked, update metadata
-          await db.execute(
-            `UPDATE billing_clients SET client_name = COALESCE(?, client_name), platform = COALESCE(?, platform),
-             app_version = COALESCE(?, app_version), os_version = COALESCE(?, os_version),
-             last_seen_at = NOW(), revoked_at = NULL
-             WHERE billing_customer_id = ? AND client_id = ?`,
-            [clientName || null, platform || null, appVersion || null, osVersion || null, customerRow.id, clientId]
-          );
-        } else if (!legacy) { // a seat refresh only keeps a seat it holds, never takes one
-          // New client — check limit and insert
-          const currentActive = await getActiveClients(db, customerRow.id);
-          const full = currentActive.length >= CLIENT_LIMIT;
-          if (full) {
-            const oldest = currentActive[currentActive.length - 1];
-            await db.execute(
-              `UPDATE billing_clients SET revoked_at = NOW() WHERE billing_customer_id = ? AND client_id = ?`,
-              [customerRow.id, oldest.client_id]
-            );
-            replacedClient = { clientId: oldest.client_id, clientName: oldest.client_name, platform: oldest.platform, lastSeenAt: oldest.last_seen_at };
-          }
-          await db.execute(
-            `INSERT INTO billing_clients (billing_customer_id, client_id, client_name, platform, app_version, os_version)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            [customerRow.id, clientId, clientName || null, platform || null, appVersion || null, osVersion || null]
-          );
-        }
-      }
+      const client = { clientId, clientName, platform, appVersion, osVersion };
+      // A seat refresh only keeps a seat it holds, never takes one.
+      if (register === '1' && premiumAccess && !legacy) replacedClient = await claimSeat(db, customerRow.id, client);
+      else await touchSeat(db, customerRow.id, client);
     }
 
     const activeClients = await getActiveClients(db, customerRow.id);
@@ -1318,7 +1246,7 @@ app.get('/api/billing/subscription-status', statusLimiter, async (req, res) => {
 
     const result = {
       customerId: customerRow.stripe_customer_id,
-      customerEmail: customerRow.email,
+      customerEmail: addressOf(customerRow),
       hasSubscription: true,
       status: sub.status,
       priceId: sub.stripe_price_id,
@@ -1360,70 +1288,22 @@ app.post('/api/billing/register-client', mutationLimiter, requireBilling, async 
     if (!customerRow) return res.status(404).json({ error: 'customer_not_found', message: 'No billing customer found.' });
 
     // Check for active premium subscription
-    const [subs] = await db.execute(
-      `SELECT * FROM billing_subscriptions WHERE billing_customer_id = ? ORDER BY current_period_end DESC LIMIT 1`,
-      [customerRow.id]
-    );
-
-    if (subs.length === 0 || !computePremiumAccess(subs[0].status, subs[0].cancel_at_period_end, subs[0].current_period_end)) {
+    const sub = await currentSubscription(db, customerRow.id);
+    if (!sub?.premiumAccess) {
       return res.status(403).json({ error: 'no_premium', message: 'An active premium subscription is required to register a client.' });
     }
 
-    const sub = subs[0];
-    const billingCustomerId = customerRow.id;
-
-    // Check if this client is already registered (even if revoked)
-    const [existingClient] = await db.execute(
-      `SELECT * FROM billing_clients WHERE billing_customer_id = ? AND client_id = ?`,
-      [billingCustomerId, clientId]
-    );
-
-    let replacedClient = null;
-
-    if (existingClient.length > 0) {
-      // Client already registered — update it (reactivate if revoked)
-      await db.execute(
-        `UPDATE billing_clients SET client_name = ?, platform = ?, app_version = ?, os_version = ?, last_seen_at = NOW(), revoked_at = NULL
-         WHERE billing_customer_id = ? AND client_id = ?`,
-        [clientName || existingClient[0].client_name, platform || existingClient[0].platform,
-         appVersion || existingClient[0].app_version, osVersion || existingClient[0].os_version,
-         billingCustomerId, clientId]
-      );
-    } else {
-      // New client — check active client count
-      const activeClients = await getActiveClients(db, billingCustomerId);
-
-      if (activeClients.length >= CLIENT_LIMIT) {
-        // Revoke the oldest active client (by last_seen_at) to make room
-        const oldest = activeClients[activeClients.length - 1]; // sorted DESC, so last is oldest
-        await db.execute(
-          `UPDATE billing_clients SET revoked_at = NOW() WHERE billing_customer_id = ? AND client_id = ?`,
-          [billingCustomerId, oldest.client_id]
-        );
-        replacedClient = {
-          clientId: oldest.client_id, clientName: oldest.client_name, platform: oldest.platform,
-          lastSeenAt: oldest.last_seen_at,
-        };
-      }
-
-      // Insert the new client
-      await db.execute(
-        `INSERT INTO billing_clients (billing_customer_id, client_id, client_name, platform, app_version, os_version)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [billingCustomerId, clientId, clientName || null, platform || null, appVersion || null, osVersion || null]
-      );
-    }
+    const replacedClient = await claimSeat(db, customerRow.id, { clientId, clientName, platform, appVersion, osVersion });
 
     // Return full billing status + client info
-    const activeClients = await getActiveClients(db, billingCustomerId);
-    const premiumAccess = computePremiumAccess(sub.status, sub.cancel_at_period_end, sub.current_period_end);
+    const activeClients = await getActiveClients(db, customerRow.id);
 
     res.json({
       customerId: customerRow.stripe_customer_id,
-      customerEmail: customerRow.email,
+      customerEmail: addressOf(customerRow),
       hasSubscription: true,
       status: sub.status,
-      premiumAccess,
+      premiumAccess: true,
       clientLimit: CLIENT_LIMIT,
       activeClientCount: activeClients.length,
       activeClients: activeClients.map(c => ({
@@ -1432,7 +1312,7 @@ app.post('/api/billing/register-client', mutationLimiter, requireBilling, async 
         firstSeenAt: c.first_seen_at, lastSeenAt: c.last_seen_at,
       })),
       currentClientId: clientId,
-      clientAccessGranted: true,
+      clientAccessGranted: activeClients.some(c => c.client_id === clientId),
       replacedClient,
     });
   } catch (error) {
@@ -1461,12 +1341,16 @@ app.post('/api/billing/unregister-client', mutationLimiter, requireBilling, asyn
       [customerRow.id, clientId]
     );
 
+    // A sign-in from before the removal must not bring the device back (claimSeat).
+    await db.execute('UPDATE billing_customers SET signin_at = NULL WHERE id = ?', [customerRow.id]);
+    _billingCache.clear();
+
     // Return updated client list
     const activeClients = await getActiveClients(db, customerRow.id);
 
     res.json({
       customerId: customerRow.stripe_customer_id,
-      customerEmail: customerRow.email,
+      customerEmail: addressOf(customerRow),
       clientLimit: CLIENT_LIMIT,
       activeClientCount: activeClients.length,
       activeClients: activeClients.map(c => ({
@@ -1480,6 +1364,16 @@ app.post('/api/billing/unregister-client', mutationLimiter, requireBilling, asyn
     res.status(500).json({ error: 'unregister_failed', message: 'Could not unregister client. Please try again.' });
   }
 });
+
+// One person pays twice: to the log, and by mail to the contact inbox. Stripe ids only.
+function alertDoubleSubscription(id, others) {
+  const text = `Subscription ${id} was just bought by a customer who already has ${others.join(', ')}. `
+    + 'Both renew until one is canceled. Nothing was canceled or refunded: look at both in the Stripe dashboard.';
+  console.error(`[billing] double subscription: ${text}`);
+  sendViaGraphicMeat('send', {
+    to: 'prime@graphicmeat.com', fromName: 'MailVault', subject: `Two subscriptions for one customer: ${id}`, text, html: `<p>${text}</p>`,
+  }).catch((err) => console.error('[billing] double subscription mail failed:', err.message));
+}
 
 // POST /api/billing/webhook (Stripe webhook — raw body)
 app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
@@ -1516,8 +1410,15 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), asyn
           bumpMetric('sub_activated');
           await homeTest.recordOutcome(db, event);
         }
+        // Nobody is refunded or canceled by code: the owner decides.
+        const others = await otherLiveSubscriptions(db, applied.customer.id, sub.id);
+        if (others.length) alertDoubleSubscription(sub.id, others);
         break;
       }
+
+      case 'charge.refunded':
+        await endRefundedPeriod({ db, stripe, charge: event.data.object });
+        break;
 
       case 'customer.subscription.created':
       case 'customer.subscription.updated':
@@ -1526,7 +1427,7 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), asyn
         // Premium_access is computed from the period end, not forced FALSE, on deletion.
         const sub = event.data.object;
         await ensureBillingCustomer(db, stripe, sub.customer, '');
-        await upsertSubscription(db, sub.customer, sub);
+        await syncSubscription({ db, stripe, id: sub.id, event: sub });
         break;
       }
 
@@ -1566,6 +1467,7 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), asyn
     if (event.type === 'checkout.session.completed' || event.type.startsWith('customer.subscription.')) {
       earlyBirdCounter.invalidate();
     }
+    _billingCache.clear();
 
     // Record event as processed
     await db.execute(
@@ -1640,12 +1542,11 @@ app.listen(PORT, '127.0.0.1', () => {
 
   validatePrices();
 
-  // Initialize database after server is listening
-  initDatabase().then(() => {
-    console.log('Database connected');
-  }).catch(err => {
-    dbError = err.message;
-    console.error('Database initialization failed:', err.message);
+  // After the server listens, and again until it works: the database can come up later than we do.
+  keepTrying(initDatabase, (error) => {
+    dbError = error;
+    if (error) console.error('Database initialization failed, trying again:', error);
+    else console.log('Database connected');
   });
 });
 
