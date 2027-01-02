@@ -26,7 +26,7 @@ const LAYERS = [
   { name: 'stores', rank: 3, areas: ['stores'] },
   { name: 'workflows', rank: 4, areas: ['services/workflows'] },
   { name: 'hooks', rank: 5, areas: ['hooks'] },
-  { name: 'ui', rank: 6, areas: ['components', 'features'] },
+  { name: 'ui', rank: 6, areas: ['components'] },
 ];
 
 function layerOf(rel) {
@@ -120,7 +120,6 @@ const BASELINE = {
   'platform -> stores': 1,
   'services -> stores': 75,
   'services -> workflows': 8,
-  'services -> ui': 2,
   'stores -> ui': 1,
 };
 

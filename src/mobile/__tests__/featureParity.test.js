@@ -29,7 +29,7 @@ const phone = async () => {
 };
 
 const listed = () => execSync(
-  "find src/components src/features -name '*.jsx' -not -path '*__tests__*'",
+  "find src/components -name '*.jsx' -not -path '*__tests__*'",
   { cwd: ROOT },
 ).toString().trim().split('\n').filter(Boolean);
 

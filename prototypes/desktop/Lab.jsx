@@ -99,7 +99,6 @@ const labs = {
   ai: 'AI writing',
   code: 'Sign-in code',
   system: 'Desktop and updates',
-  renderer: 'Reader engine',
 };
 const known = (k) =>
   Object.hasOwn(labs, k) ||

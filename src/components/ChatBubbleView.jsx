@@ -50,7 +50,6 @@ import { LockedNotice, ProtectionBadge, isLockedMail } from './email/PgpStatus';
 import { getEmailColors, getChatLinkColors } from '../utils/mailChrome';
 import { MAIL_FRAME_RULES, disarmHeadTags, neutralizeEmailDarkScheme, keepImageProportions, emailScriptNonce, PRIVACY_FRAME_HEAD, PRIVACY_HTML_ATTR } from '../utils/emailIframeTemplate';
 import { attachImageGestures } from '../utils/emailImageGestures';
-import { useAltBodyRenderer } from './email/bodyRendererRegistry';
 import { useEmailLinks, useFrameLinks } from '../hooks/useEmailLinks';
 import { AddressText } from './email/AddressText';
 import { TagChips } from './TagChips';
@@ -68,8 +67,6 @@ import { startThreadReadTimer, cancelThreadReadTimers } from '../services/workfl
 import { subjectText } from '../i18n/subjectText';
 
 // The bubble's own document: transparent, tinted per side, no Dark Reader.
-// Exported so the alternative renderer and the parity harness draw this exact
-// document (overview amendment A1).
 // It carries the same CSP as buildEmailIframeHtml: script-src 'nonce-...' as
 // the first head element, and the fold scripts carry that nonce. The mail's
 // own script and inline handlers get no nonce and are blocked.
@@ -140,23 +137,6 @@ export function buildChatBubbleDocument({ bodyHtml, fromUser, theme, palette, in
 // frame element inherits the app's dark scheme, and a browser paints an opaque
 // white canvas under a frame whose scheme differs from its document's.
 const FRAME_SCHEME = { colorScheme: 'light' };
-
-// The iframe's own intrinsic width: an <iframe> with no width attribute is 300 CSS
-// px wide, and `w-full` resolves against that.
-export const BUBBLE_FRAME_WIDTH = 300;
-// The Blitz body must size like the iframe in a shrink-to-fit bubble: the iframe is
-// `w-full` with an intrinsic 300 px, so it makes the bubble's max-content at least
-// 300 px (a longer sibling, such as an attachment name, makes it wider) and then fills
-// whatever width the bubble ends up with. A fixed 300 px wrapper stayed narrow when a
-// sibling widened the bubble. Here the wrapper fills the bubble (`w-full`, which is also
-// the definite width BlitzBody's open gate measures: in the open state the wrapper
-// carries only the class) and contributes nothing of its own to the bubble's intrinsic
-// width (`contain: inline-size`, so the tiles' px-wide layer cannot pin the bubble
-// wide). The 300 px comes from a zero-height strut instead: a width that is not a
-// percentage contributes to max-content, and `max-width: 100%` clamps it once laid out,
-// so a bubble capped narrower than 300 px (max-w-[80%]) still fits its parent.
-const BUBBLE_FRAME_CLASS = 'w-full [contain:inline-size]';
-const BUBBLE_STRUT_STYLE = { width: BUBBLE_FRAME_WIDTH, maxWidth: '100%', height: 0 };
 
 export function ChatBubbleView({ correspondent, threadId, threadsMap, userEmail, onBack, onReply }) {
   const t = useT();
@@ -408,8 +388,6 @@ function useActionsInView(shown, rowRef, bubbleRef, scrollRef) {
 const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avatarColor, initials, isOriginalVisible, onToggleOriginal, onReply, onReplyAll, onForward, onOpenFullView, bodiesMapRef, registerListener, scrollRef }) {
   const t = useT();
   const iframeRef = useRef(null);
-  // The alternative renderer drawing this bubble's body, or null for the iframe.
-  const Alt = useAltBodyRenderer('bubble');
   const [quotesExpanded, setQuotesExpanded] = useState(false);
   const [sigExpanded, setSigExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -603,9 +581,6 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const handleDoubleClick = (e) => {
     // Don't trigger on text selection
     if (window.getSelection()?.toString()) return;
-    // The iframe swallowed a double-click inside the mail body; a Blitz body is part of this DOM and would
-    // let it bubble up here (on an image or blank space), so it is ignored the same way.
-    if (e?.target?.closest?.('[data-renderer="blitz"]')) return;
     onOpenFullView?.();
   };
 
@@ -626,7 +601,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     () => (mergedEmail.html ? linkifyHtml(replaceCidUrls(mergedEmail.html, mergedEmail.attachments)) : ''),
     [mergedEmail.html, mergedEmail.attachments],
   );
-  const { scan: chatScan, onLink, onFrameClick, linkSafetyModal } = useEmailLinks(chatBody, { key: chatScopeKey, accountId: mergedEmail?._accountId });
+  const { scan: chatScan, onFrameClick, linkSafetyModal } = useEmailLinks(chatBody, { key: chatScopeKey, accountId: mergedEmail?._accountId });
 
   const iframeContent = useMemo(() => {
     if (!mergedEmail.html || !chatScan) return '';
@@ -641,19 +616,6 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   // One ref for both frames (original and cleaned): the hook follows whichever is mounted.
   useBodyPrivacy(iframeRef, iframeHtmlContent, { message: mergedEmail });
   useFrameDocument(iframeRef, iframeHtmlContent, chatScopeKey);
-  // Blitz draws the very document the iframe gets (the privacy gate included: its
-  // pre-pass releases it when privacy is inactive), always light, on a transparent canvas.
-  // The alternative renderer fetches images itself: an unscanned body takes the
-  // iframe, whose CSP refuses remote images.
-  const altProps = Alt && iframeHtmlContent && chatScan?.scanned ? {
-    surface: 'bubble', messageKey: iframeContent.scopeKey, documentHtml: iframeHtmlContent,
-    plainText, theme: { dark: false, palette }, signatureDisplay, foldQuotes: true,
-    privacy: privacyOn, message: mergedEmail, accountId: mergedEmail?._accountId,
-    onLink,
-    sizing: { collapsedMax: 400 },
-    className: BUBBLE_FRAME_CLASS,
-    allowRemote: !chatScan.holding,
-  } : null;
   const chatScanAlert = iframeContent?.alertLevel || null;
   const chatTrackerSummary = iframeContent?.trackerSummary || null;
 
@@ -830,9 +792,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
               </div>
               {mergedEmail.html && <ExternalContentBar scan={chatScan} />}
               {mergedEmail.html ? (
-                altProps ? (
-                  <div><div aria-hidden="true" data-bubble-strut style={BUBBLE_STRUT_STYLE} /><Alt {...altProps} style={{ width: '100%', maxWidth: '100%', minHeight: 100 }} /></div>
-                ) : !iframeHtmlContent ? null : (
+                !iframeHtmlContent ? null : (
                   <iframe
                     ref={iframeRef}
                     srcDoc={iframeHtmlContent}
@@ -851,9 +811,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
           ) : hasHtml ? (
             <div className="overflow-hidden">
               <ExternalContentBar scan={chatScan} className="m-2" />
-              {altProps ? (
-                <div><div aria-hidden="true" data-bubble-strut style={BUBBLE_STRUT_STYLE} /><Alt {...altProps} style={{ width: '100%', maxWidth: '100%', minHeight: 50 }} /></div>
-              ) : !iframeHtmlContent ? null : (
+              {!iframeHtmlContent ? null : (
                 <iframe
                   ref={iframeRef}
                   srcDoc={iframeHtmlContent}

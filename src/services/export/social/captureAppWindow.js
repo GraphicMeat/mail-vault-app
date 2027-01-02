@@ -5,7 +5,6 @@ import { usePrivacyStore } from '../../../stores/privacyStore';
 import { useThemeStore } from '../../../stores/themeStore';
 import { PRIVACY_GATE_ID } from '../../../utils/emailIframeTemplate.js';
 import { isUiString } from '../../../i18n/index.js';
-import { getActiveBodyRenderer } from '../../../components/email/bodyRendererRegistry';
 import { fetchAssetViaTauri } from '../exportService';
 import { resetCaptureMasks } from '../../../utils/privacy/captureMasks';
 import { showPicturesDuring } from '../../../utils/offscreenPictures';
@@ -175,12 +174,6 @@ async function compositeFrames(canvas, root, onCloneNode, redact) {
     ctx.drawImage(body, bx * SCALE, by * SCALE, bodyRect.width * SCALE, bodyRect.height * SCALE);
     ctx.restore();
   }
-  const alt = getActiveBodyRenderer();
-  // A hook that throws (a closed bitmap, a failed getComputedStyle) fails closed: the shot goes on without
-  // the Blitz bodies rather than losing the export.
-  const composited = alt?.compositeBodies
-    && await Promise.resolve().then(() => alt.compositeBodies(canvas, root, { scale: SCALE, redact: !!redact })).catch(() => 0);
-  if (composited) ctx ||= canvas.getContext('2d');
   if (ctx && beneath) {
     for (const r of overlays) {
       const x = (r.left - rootRect.left) * SCALE;
@@ -197,10 +190,6 @@ const READY_TIMEOUT_MS = 2000;
 const POLL_MS = 16;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// An alternative body renderer marks a body still drawing (aria-busy). One inside an
-// excluded region (the export dialog) is never composited, so it is not waited for.
-const bodiesBusy = (root) => [...root.querySelectorAll('[data-renderer][aria-busy="true"]')].some(keep);
-
 const frameDoc = (iframe) => {
   try { return iframe.contentDocument; } catch { return null; }
 };
@@ -215,7 +204,6 @@ function snapshotFrames(root) {
 
 // Every frame whose srcdoc changed (or that is new) has loaded its new document.
 function framesReady(root, before, redact) {
-  if (bodiesBusy(root)) return false;
   for (const iframe of root.querySelectorAll('iframe')) {
     if (!keep(iframe)) continue;
     const old = before.get(iframe);
@@ -268,7 +256,6 @@ async function capture({ redact, dict, theme, mailTheme, reveal, senderDetails, 
     }
     // One frame for React to render masked, one for the frames' pass to land.
     if (redact || senderDetails || hideTo || marked || wantWords) await nextPaint();
-    if (bodiesBusy(root)) await waitForFrames(root, snapshotFrames(root), redact);
     const themes = useThemeStore.getState();
     const flipApp = (theme === 'light' || theme === 'dark') && theme !== themes.theme && theme !== themes.captureTheme;
     // Set whenever asked: whether the reader already shows it is the reader's

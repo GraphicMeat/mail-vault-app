@@ -460,15 +460,12 @@ describe('_mergePersistedSettings (persist merge for keyboardShortcuts)', () => 
   });
 });
 
-describe('emailRenderer', () => {
-  it('emailRenderer defaults to web, normalizes junk, survives an old persisted blob', () => {
+describe('a saved choice of the removed Blitz renderer', () => {
+  it('is carried along unread and changes nothing else', () => {
     const current = useSettingsStore.getState();
-    expect(current.emailRenderer).toBe('web');
-    expect(_mergePersistedSettings({ theme: 'dark' }, current).emailRenderer).toBe('web');
-    expect(_mergePersistedSettings({ emailRenderer: 'bogus' }, current).emailRenderer).toBe('web');
-    expect(_mergePersistedSettings({ emailRenderer: 'blitz' }, current).emailRenderer).toBe('blitz');
-    useSettingsStore.getState().setEmailRenderer('nope');
-    expect(useSettingsStore.getState().emailRenderer).toBe('web');
+    const plain = _mergePersistedSettings({ signatureDisplay: 'always-hide' }, current);
+    const old = _mergePersistedSettings({ signatureDisplay: 'always-hide', emailRenderer: 'blitz', blitzGpu: true }, current);
+    expect(JSON.parse(JSON.stringify({ ...old, emailRenderer: undefined, blitzGpu: undefined }))).toEqual(JSON.parse(JSON.stringify(plain)));
   });
 });
 

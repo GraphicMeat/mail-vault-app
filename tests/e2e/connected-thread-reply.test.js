@@ -34,7 +34,7 @@ import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { FRAGMENTED_SUBJECT, FRAGMENTED_COUNT, SEND_REFUSED_TO, trackMailbox } from './mockImap.js';
 import { threadCount } from './threadView.js';
 import { modalOpen, fieldValue, setField, typeInBody, closeComposeHard, settingsCall } from './composeHelpers.js';
-import { raise, shootModes } from './blitzSurfaceShots.js';
+import { raise, shootModes } from './surfaceShots.js';
 
 const ERROR_BUBBLE = '[data-testid="outbox-bubble-error"]';
 

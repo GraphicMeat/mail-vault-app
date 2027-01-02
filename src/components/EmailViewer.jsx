@@ -50,7 +50,7 @@ import { LinkAlertIcon } from './LinkAlertIcon';
 import { SenderAlertIcon } from './SenderAlertIcon';
 import { ReplyToAlertIcon } from './ReplyToAlertIcon';
 import { TrackerAlertIcon } from './TrackerAlertIcon';
-import { remoteAllowed, scanForFrame, scanHead, refusalHead, getCachedTrackers, getCachedAlerts, LINK_ALERT_STYLE } from '../services/bodyScan';
+import { scanForFrame, scanHead, refusalHead, getCachedTrackers, getCachedAlerts } from '../services/bodyScan';
 import { ExternalContentBar } from './email/ExternalContentBar';
 import { recordTrackerSummary, recordLinkAlert } from '../services/rowVerdicts';
 import { emailScopeKey, selectionKey, resolveEmailLocation, inLocalFolder, vaultHas } from '../stores/slices/unifiedHelpers';
@@ -58,8 +58,6 @@ import { openMessage } from '../stores/messageRows';
 import { isRowArchived, withArchivedState } from '../utils/quickActionFacts';
 import { viewportShift } from '../hooks/useViewportShift';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useSearchStore } from '../stores/searchStore';
-import { useAltBodyRenderer, useActiveBodyRenderer } from './email/bodyRendererRegistry';
 import { useThemeStore, selectTheme } from '../stores/themeStore';
 import { buildEmailIframeHtml, getEmailBodyContent, getContextMenuColors, attachEmailIframeAutoSize, emailScriptNonce } from '../utils/emailIframeTemplate';
 import { getDarkReaderInlineScripts } from '../utils/darkReaderInject';
@@ -68,7 +66,7 @@ import { attachImageGestures } from '../utils/emailImageGestures';
 import { getQuoteFoldingScript, getSignatureFoldingScript } from '../utils/iframeQuoteFolding';
 import { ProtectionBadge, LockedNotice, isLockedMail } from './email/PgpStatus';
 import { getEmailColors } from '../utils/mailChrome';
-import { altBodyQuote, replySelection } from '../utils/replySelection';
+import { replySelection } from '../utils/replySelection';
 import { registerActiveReply } from '../utils/composeOpener';
 import { AddressText } from './email/AddressText';
 import { ReadDelayProgress } from './ReadDelayProgress';
@@ -132,11 +130,6 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   const emailViewerTheme = useSettingsStore(s => s.emailViewerTheme);
   const signatureDisplay = useSettingsStore(s => s.signatureDisplay);
   const privacyOn = usePrivacyFrameGate();
-  // An alternative body renderer (the Blitz module) replaces the iframe when one
-  // is registered and chosen; null keeps the iframe path exactly as before.
-  const AltBody = useAltBodyRenderer('reader');
-  const altRenderer = useActiveBodyRenderer();
-  const searchQueryForHighlight = useSearchStore(s => (s.searchActive ? s.searchQuery : ''));
   const appTheme = useThemeStore(selectTheme);
   const palette = useThemeStore(s => s.palette);
   // The Custom palette's colours: an edit rebuilds the body as a palette switch would.
@@ -180,11 +173,10 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   const moveButtonRef = useRef(null);
   const iframeRef = useRef(null);
   const plainBodyRef = useRef(null);
-  const altBodyRef = useRef(null);
   const selectedReplyHtml = () => {
     const frame = iframeRef.current;
     if (frame?.contentDocument) return replySelection(frame.contentDocument.body, frame.contentWindow?.getSelection?.());
-    return altBodyQuote(altBodyRef.current, document.getSelection(), plainBodyRef.current);
+    return replySelection(plainBodyRef.current);
   };
   // While the index snippet stands in for the body (`_bodyLoading`), a reply
   // or forward resolves the real body first (replyTarget), the way the row
@@ -485,13 +477,12 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     [selectedEmail?.html, selectedEmail?.attachments],
   );
   // The click rule for links (compose, link-safety modal, open) is the
-  // shared reader one, for the iframe and the alternative body alike.
-  const { scan: bodyScan, trackerBlocking, onLink: onAltLink, onFrameClick, linkSafetyModal } = useEmailLinks(readerBody, { key: scopeKey, accountId: selectedEmail?._accountId });
+  // shared reader one.
+  const { scan: bodyScan, trackerBlocking, onFrameClick, linkSafetyModal } = useEmailLinks(readerBody, { key: scopeKey, accountId: selectedEmail?._accountId });
 
-  const { iframeContent, scanAlertLevel, trackerSummary, altBodyHtml, indicatorCss } = useMemo(() => {
-    if (!selectedEmail?.html || !bodyScan) return { iframeContent: '', scanAlertLevel: null, trackerSummary: null, altBodyHtml: '', indicatorCss: '' };
+  const { iframeContent, scanAlertLevel, trackerSummary } = useMemo(() => {
+    if (!selectedEmail?.html || !bodyScan) return { iframeContent: '', scanAlertLevel: null, trackerSummary: null };
     const renderedBody = bodyScan.html;
-    const indicatorStyle = bodyScan.alerts.length > 0 ? LINK_ALERT_STYLE : '';
     // Light baseline always. When dark, Dark Reader is INLINED into the
     // iframe HTML (not injected post-load) so it runs during page load —
     // eliminates the load-event race and prevents a flash of light content
@@ -508,7 +499,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       nonce,
       privacy: privacyOn,
     });
-    return { iframeContent: html, scanAlertLevel: bodyScan.maxAlertLevel, trackerSummary: bodyScan.summary, altBodyHtml: renderedBody, indicatorCss: indicatorStyle };
+    return { iframeContent: html, scanAlertLevel: bodyScan.maxAlertLevel, trackerSummary: bodyScan.summary };
   }, [selectedEmail?.html, bodyScan, effectiveEmailTheme, palette, customKey, signatureDisplay, privacyOn]);
 
   // Privacy masking first: it must run on `load` before the search highlight.
@@ -695,13 +686,6 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     // stripped in the pane but left in the window still fires.
     const popupScan = await scanForFrame(bodyHtml, { key: scopeKey, blocking: trackerBlocking });
     const popupBody = popupScan.html;
-    // The renderer owns the window under it (no iframe page, no Dark Reader).
-    // An unscanned body is not handed to it (it would load every image): it
-    // takes the file:// window below, whose CSP refuses remote images.
-    if (altRenderer?.openWindow && popupScan.scanned) {
-      void Promise.resolve(altRenderer.openWindow({ html: popupBody, dark: emailDarkMode, title: selectedEmail.subject || t('settings.cleanup.emailFallback') })).catch(() => {});
-      return;
-    }
     // The popup loads from file:// and inherits no CSP, so its meta
     // (script-src 'nonce-…') is the ONLY policy: Dark Reader has to
     // carry the same nonce to run there.
@@ -944,15 +928,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
             >
               {/* No frame until its document is there, so a new body gets a new frame: WKWebView drops a srcdoc
                   change made while the one before (the '' of a pending scan) still loads, and the mail stays blank. */}
-              {/* Blitz fetches images itself: an unscanned body is drawn with remote content off (remoteAllowed). */}
-              {AltBody ? (!bodyScan ? null : (
-                <AltBody
-                  ref={altBodyRef} surface="reader" messageKey={scopeKey} bodyHtml={altBodyHtml} indicatorCss={indicatorCss}
-                  plainText={selectedEmail.text} theme={{ dark: emailDarkMode, palette }} signatureDisplay={signatureDisplay}
-                  foldQuotes privacy={privacyOn} searchQuery={searchQueryForHighlight} accountId={selectedEmail._accountId}
-                  message={selectedEmail} onLink={onAltLink} sizing="content" allowRemote={remoteAllowed(bodyScan)}
-                />
-              )) : !iframeContent ? null : (
+              {!iframeContent ? null : (
                 <iframe
                   ref={iframeRef}
                   srcDoc={iframeContent}

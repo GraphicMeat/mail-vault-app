@@ -82,8 +82,6 @@ export const SWIPE_ACTIONS = ['archive', 'delete', 'toggleRead', 'star', 'snooze
 // `policy.accounts`).
 export const FETCH_MODES = ['onDemand', 'keepRecent', 'indexOnly', 'hoarder'];
 const normalizeSwipeAction = (value, fallback) => SWIPE_ACTIONS.includes(value) ? value : fallback;
-// 'web' is the iframe reader; 'blitz' is the optional native renderer module.
-export const normalizeEmailRenderer = v => (v === 'blitz' ? 'blitz' : 'web');
 // Lines of message preview under each list row: 0 (off, the list as it always
 // was), 1, 2 or 3. Anything else reads as off.
 export const normalizeListPreviewLines = value => [0, 1, 2, 3].includes(value) ? value : 0;
@@ -241,8 +239,6 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
   swipeLeftAction: normalizeSwipeAction(persisted?.swipeLeftAction, current.swipeLeftAction),
   swipeRightAction: normalizeSwipeAction(persisted?.swipeRightAction, current.swipeRightAction),
   listPreviewLines: normalizeListPreviewLines(persisted?.listPreviewLines ?? current.listPreviewLines),
-  emailRenderer: normalizeEmailRenderer(persisted?.emailRenderer ?? current.emailRenderer),
-  blitzGpu: (persisted?.blitzGpu ?? current.blitzGpu) === true,
   socialExport: normalizeSocialExport(persisted?.socialExport ?? current.socialExport),
 });
 
@@ -722,8 +718,6 @@ export const useSettingsStore = create(
       signatureDisplay: 'smart', // 'smart' | 'always-show' | 'always-hide' | 'collapsed'
       actionButtonDisplay: 'icon-label', // 'icon-only' | 'icon-label' | 'text-only'
       appIcon: 'blue', // See APP_ICON_NAMES
-      emailRenderer: 'web', // 'web' | 'blitz', which engine draws the email body
-      blitzGpu: false, // Blitz paints on the graphics card (daemon workers spawn with --gpu)
       emailViewerTheme: 'system', // 'light' | 'dark' | 'system' — default theme for email content rendering
       appFont: DEFAULT_APP_FONT, // an APP_FONTS id (utils/appFont.js) — the app's own UI font
       showMenuBar: true, // Linux only: the File/Logs menu bar under the title bar (utils/menuBar.js)
@@ -1743,8 +1737,6 @@ export const useSettingsStore = create(
       setActionButtonDisplay: (mode) => set({ actionButtonDisplay: mode }),
       setAppIcon: (appIcon) => { if (APP_ICON_NAMES.includes(appIcon)) set({ appIcon }); },
       setEmailViewerTheme: (mode) => set({ emailViewerTheme: mode }),
-      setEmailRenderer: (v) => set({ emailRenderer: normalizeEmailRenderer(v) }),
-      setBlitzGpu: (v) => set({ blitzGpu: v === true }),
       setShowMenuBar: (visible) => set({ showMenuBar: visible !== false }),
       setAppFont: (id) => set({ appFont: normalizeAppFont(id) }),
       setTextScale: (value) => set({ textScale: normalizeTextScale(value) }),
@@ -2021,8 +2013,6 @@ export const useSettingsStore = create(
           actionButtonDisplay: 'icon-label',
           appIcon: 'blue', // See APP_ICON_NAMES
           emailViewerTheme: 'system',
-          emailRenderer: 'web',
-          blitzGpu: false,
           appFont: DEFAULT_APP_FONT,
           showMenuBar: true,
           textScale: 1,

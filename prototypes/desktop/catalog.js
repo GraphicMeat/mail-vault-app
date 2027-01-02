@@ -142,7 +142,6 @@ const featureKeys = [
   'index',
   'permissions',
   'system',
-  'test=renderer',
   'settings=devices&label=settings.copySettings.title',
 ];
 const tasks = [
@@ -214,7 +213,6 @@ const tasks = [
   'Start the search index and observe its status.',
   'Deny access and try again. Check Portable on desktop.',
   'Compare desktop builds, tray, close and update states.',
-  'Compare the browser fallback with the native-only renderer checklist.',
   'Show a code, then scan the sample one with the password demo-transfer and choose what to copy.',
 ];
 export const features = rows(featureIndex).map(([id, title, , , , key], i) => ({

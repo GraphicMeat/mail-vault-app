@@ -16,7 +16,7 @@ import { X, Loader } from 'lucide-react';
 import { AttachmentItem } from '../EmailViewer';
 import { DownloadAllButton } from './AttachmentBar';
 import { getRealAttachments, replaceCidUrls } from '../../services/attachmentUtils';
-import { scanHead, remoteAllowed, LINK_ALERT_STYLE } from '../../services/bodyScan';
+import { scanHead } from '../../services/bodyScan';
 import { ExternalContentBar } from './ExternalContentBar';
 import { recordTrackerSummary, recordLinkAlert } from '../../services/rowVerdicts';
 import { LinkSafetyModal } from '../LinkSafetyModal';
@@ -43,9 +43,7 @@ import { serverDeleteDispositionOf } from '../../utils/deleteDisposition';
 import { useExportStore } from '../../stores/exportStore';
 import { openCompose } from '../../utils/composeOpener';
 import { replyTarget } from '../../utils/replyTarget';
-import { altBodyQuote, replySelection } from '../../utils/replySelection';
-import { useAltBodyRenderer } from './bodyRendererRegistry';
-import { useSearchStore } from '../../stores/searchStore';
+import { replySelection } from '../../utils/replySelection';
 import { useEmailLinks, useFrameLinks } from '../../hooks/useEmailLinks';
 import { isOutgoingMailboxName } from '../../utils/sentFolder';
 import { isBackedUp as isEmailBackedUp } from './MessageStateIcon';
@@ -67,17 +65,10 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   const iframeRef = useRef(null);
   const privacyOn = usePrivacyFrameGate();
   const pa = usePrivateAttr();
-  // An alternative body renderer (the Blitz module) replaces the iframe when one
-  // is registered and chosen; null keeps the iframe path exactly as before.
-  const Alt = useAltBodyRenderer('fullView');
-  const altRef = useRef(null);
-  // The same value useSearchHighlight reads, for the alternative body only.
-  const searchQuery = useSearchStore(s => (Alt && s.searchActive ? s.searchQuery : ''));
   const selectedReplyHtml = () => {
     const frame = iframeRef.current;
     if (frame?.contentDocument) return replySelection(frame.contentDocument.body, frame.contentWindow?.getSelection?.());
-    // The selection lives in the main document, inside the alternative body's text layer.
-    return altBodyQuote(altRef.current, document.getSelection());
+    return '';
   };
   const [fetchedEmail, setFetchedEmail] = useState(null);
   const selectionOwnership = useRef(null);
@@ -225,7 +216,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   );
   // Flagged links are marked here as in every other reader: without the link
   // scan, the click confirmation below had no mark to find.
-  const { scan: fullScan, onLink, onFrameClick, linkSafetyModal } = useEmailLinks(fullBody, { key: fullKey, accountId: email?._accountId });
+  const { scan: fullScan, onFrameClick, linkSafetyModal } = useEmailLinks(fullBody, { key: fullKey, accountId: email?._accountId });
 
   // Fourth renderer, same duty: record what the body carries (trackers, a
   // flagged link) so the row it was opened from shows the glyph. The scan is
@@ -236,14 +227,11 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
     recordLinkAlert(fullKey, fullScan.maxAlertLevel);
   }, [fullScan, fullKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The pre-processed body (cid, tracker frame): the iframe and the alternative
-  // renderer draw the same one. Empty until the scan is in.
+  // The pre-processed body (cid, tracker frame). Empty until the scan is in.
   const frameBodyHtml = useMemo(() => (fullScan ? getEmailBodyContent(fullScan.html) : ''), [fullScan]);
 
-  // Build full HTML content for iframe. Empty while the alternative body draws, so
-  // the hooks below that key on it run again when the iframe comes back (!!Alt).
+  // Build full HTML content for iframe
   const iframeContent = useMemo(() => {
-    if (Alt) return '';
     // One nonce per render: the frame's CSP runs only our nonced DR script, not
     // anything the mail carries.
     const nonce = emailScriptNonce();
@@ -257,7 +245,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
     });
   // `email` stays a dep: a new message object rebuilds the srcDoc (fresh nonce, reload), as before the split,
   // so the handler effect below never re-attaches to a document that did not reload.
-  }, [email, frameBodyHtml, fullScan, theme, palette, customKey, privacyOn, !!Alt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [email, frameBodyHtml, fullScan, theme, palette, customKey, privacyOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Prevent native context menu in full-view iframe
   // The full-view window is a third reader of the same body — the highlight
@@ -393,15 +381,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
                 <span className="text-sm text-mail-text-muted">{t('email.fullView.loadingEmailContent')}</span>
               </div>
             </div>
-          ) : Alt ? (!fullScan ? null : (
-            <Alt
-              ref={altRef} surface="fullView" messageKey={emailScopeKey(email, useMailStore.getState())} bodyHtml={frameBodyHtml}
-              plainText={email.text || email.textBody || ''} theme={{ dark: isDark, palette }} foldQuotes={false}
-              privacy={privacyOn} message={email} searchQuery={searchQuery} accountId={email?._accountId}
-              onLink={onLink} indicatorCss={fullScan.alerts.length > 0 ? LINK_ALERT_STYLE : ''}
-              sizing="fill" className="w-full h-full" allowRemote={remoteAllowed(fullScan)}
-            />
-          )) : !iframeContent ? null : (
+          ) : !iframeContent ? null : (
             <iframe
               ref={iframeRef}
               srcDoc={iframeContent}

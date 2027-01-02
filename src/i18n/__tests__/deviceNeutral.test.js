@@ -6,7 +6,7 @@ import en from '../locales/en.json';
 // the fonts installed on it (TextSettings leaves their button out on the phone),
 // and what talks about another computer on purpose.
 const DESKTOP = new RegExp(`^(${[
-  'portable', 'records', 'errors\\.recordsLocked', 'menu', 'tips', 'mobile', 'mailImport', 'abd', 'bulk', 'blitz', 'keychainGate', 'referral', 'lifecycle', 'premium', 'timeCapsule',
+  'portable', 'records', 'errors\\.recordsLocked', 'menu', 'tips', 'mobile', 'mailImport', 'abd', 'bulk', 'keychainGate', 'referral', 'lifecycle', 'premium', 'timeCapsule',
   'unsubscribe', 'app\\.import', 'chat\\.bubble', 'editor\\.spellcheck', 'email\\.attachments\\.clickOpen', 'errors\\.E_NOT_LOCAL_FOLDER',
   'settings\\.(transfer|phoneSetup|backup|mailLocation)', 'settings\\.behavior\\.defaultMail', 'settings\\.notifications\\.newEmailSound',
   'settings\\.text\\.localFonts', 'fonts\\.local',

@@ -3,7 +3,7 @@
   "covers": {
     "src/components/QuickActions.jsx": "1-e90e3c3bd9350c7b2092",
     "src/ui/mail/Sheet.jsx": "3-42a13e2d164e9543803e",
-    "src/components/EmailViewer.jsx": "14-c4119532ada157273a3c"
+    "src/components/EmailViewer.jsx": "13-569e3b877cf54ab8c082"
   },
   "desktop": {
     "route": "thread=launch",

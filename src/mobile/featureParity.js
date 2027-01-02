@@ -30,7 +30,7 @@ export const FEATURES = Object.freeze({
     status: 'on', title: 'Reading a message',
     desktop: C('EmailViewer.jsx', 'email/EmailHeaderComponent.jsx', 'email/EmailSenderInfo.jsx', 'email/EmailPreviewFrame.jsx',
       'email/AddressText.jsx', 'email/CloseViewerButton.jsx', 'email/ReaderHeaderTools.jsx', 'email/EmailActionBar.jsx',
-      'email/bodyRendererRegistry.jsx', 'OriginalFrame.jsx', 'ReadDelayProgress.jsx'),
+      'OriginalFrame.jsx', 'ReadDelayProgress.jsx'),
   },
   externalContent: {
     status: 'on', title: 'Remote images held back, load on tap',
@@ -352,11 +352,6 @@ export const FEATURES = Object.freeze({
       'UpdateInstallFailedPrompt.jsx', 'AppErrorBoundary.jsx', 'ChunkErrorBoundary.jsx', 'SpellcheckHelpDialog.jsx',
       'transfer/ExportModal.jsx', 'transfer/ImportModal.jsx'),
     why: 'Desktop windows, Sparkle updates, Linux spellcheck, settings files. The App Store updates the phone.',
-  },
-  blitz: {
-    status: 'platform', title: 'Blitz GPU renderer',
-    desktop: C('src/features/blitz/'),
-    why: 'Desktop GPU text renderer; the phone uses the system WebView.',
   },
 });
 

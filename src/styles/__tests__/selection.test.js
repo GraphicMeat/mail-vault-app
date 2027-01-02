@@ -6,5 +6,5 @@ import { expect, it } from 'vitest';
 it('a selection never paints a mail body as one block', () => {
   const css = readFileSync('src/styles/app-main.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const rule = css.match(/([^{}]*)\{\s*-webkit-user-select: none;\s*user-select: none;\s*\}/);
-  expect(rule?.[1].split(',').map((s) => s.trim())).toEqual(['iframe', '[data-blitz-tiles] > img']);
+  expect(rule?.[1].split(',').map((s) => s.trim())).toEqual(['iframe']);
 });

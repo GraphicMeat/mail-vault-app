@@ -60,7 +60,7 @@ function show(email) {
   useThemeStore.setState({ palette: 'graphite', theme: 'light' });
   useSettingsStore.setState({
     emailViewerTheme: 'system', linkSafetyEnabled: true, linkSafetyClickConfirm: true,
-    threadReaderLayout: 'timeline', signatureDisplay: 'smart', emailRenderer: 'web',
+    threadReaderLayout: 'timeline', signatureDisplay: 'smart',
   });
   useMailStore.setState({
     accounts: [{ id: 'acct-1', email: 'me@example.test' }],

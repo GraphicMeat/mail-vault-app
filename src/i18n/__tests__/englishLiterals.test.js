@@ -13,7 +13,7 @@ import { listSourceFiles } from '../../../scripts/lib/sourceFiles.mjs';
 // Whole files whose English is not interface text.
 const NOT_UI = [
   /__tests__|\.test\.|^src\/(test|demo)\//,
-  /^src\/features\/blitz\//, /focus\/scenes\//, // GPU renderer internals, shaders
+  /focus\/scenes\//, // shaders
   /mobile\/(featureParity|parity)\.js$/, /settingsManifest\.js$/, // test manifest, search words
   /emojiData\.js$/, /exportSampleData\.js$/, /data\/preview/, /tips\/(ArchiveVaultTip|safetyScenarios)\.jsx?$/, // sample mail
   /i18n\/languages\.js$/, /preview\/(gate|perf|deviceHooks)\.js$/, // names, measuring tools

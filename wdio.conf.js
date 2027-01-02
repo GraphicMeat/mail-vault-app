@@ -175,13 +175,6 @@ let MOCK_ACCOUNTS = [
       // connected-delete-while-loading's own folder: 9761's body takes 12 s.
       { name: 'SlowOpen', count: 2, subjectPrefix: 'Slow open', uidStart: 9761 },
     ],
-    // connected-blitz-surfaces and connected-blitz-preview read this folder:
-    // uids 9801 to 9905, nothing else uses the range. Only wdio.blitz.conf.js
-    // (MV_BLITZ_FIXTURE=1) loads it, so connected-ci runs against the mock it
-    // always had: connected-storage-matrix's unified-inbox reload case is
-    // timing-sensitive (a pruned row must be gone within 30 s) and failed 2 of 2
-    // runs with this 100-message chat on luke, against 1 of 4 without it.
-    blitzMailbox: { uidStart: 9801 },
     faults: [
       ...bodyFetchDropsAlways(9301),
       ...slowBodyFetch(9702, 8000),
@@ -461,25 +454,6 @@ export const config = {
     // Measurement, not a test: 45 minutes of deliberate idling, asserts
     // nothing. wdio.ram.conf.js selects it by name.
     './tests/e2e/ram-*.test.js',
-    // Measures the iframe and Blitz side by side: a fold-paint timing gate,
-    // and a Google Fonts download (sections 8a-8c).
-    // wdio.blitz.conf.js selects it by name.
-    './tests/e2e/connected-blitz-interactions.test.js',
-    // Every Blitz surface (a 100-message chat, a 240 s idle-out wait) and the
-    // Cleanup preview: slow, and the Blitz-only specs, so they stay out of the
-    // battery. wdio.blitz.conf.js selects them by name.
-    './tests/e2e/connected-blitz-surfaces.test.js',
-    './tests/e2e/connected-blitz-preview.test.js',
-    // The thread and chat perf gate: timings need a quiet machine, so it
-    // stays out of the battery. wdio.blitz.conf.js selects it by name.
-    './tests/e2e/connected-blitz-perf.test.js',
-    // The graphics-card switch: needs a real GPU (the mini's Metal), so CI's
-    // headless Linux could only ever skip it. wdio.blitz.conf.js selects it by name.
-    './tests/e2e/connected-blitz-gpu.test.js',
-    // Process memory with the iframe and with Blitz, one mode per run (MV_MEM_MODE),
-    // read through `ps`: a measurement on the mini, and it needs the Blitz fixture
-    // folder. src-render/tools/memory-job.sh runs it through wdio.blitz.conf.js.
-    './tests/e2e/connected-blitz-memory.test.js',
     // A Gmail label model and a 700-message All Mail: wdio.gmail.conf.js loads
     // that account and selects these by name.
     './tests/e2e/connected-view-gmail-*.test.js',
@@ -592,7 +566,6 @@ export const config = {
         nestedMailboxes: a.nestedMailboxes,
         backupDeleteMailbox: a.backupDeleteMailbox,
         abdMailboxes: a.abdMailboxes,
-        blitzMailbox: process.env.MV_BLITZ_FIXTURE === '1' ? a.blitzMailbox : undefined,
       })))),
     );
     // A Graph entry ({ graph: true, account }) carries its whole seeded account:

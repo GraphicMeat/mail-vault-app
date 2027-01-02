@@ -5,10 +5,9 @@ import { quoteFoldScript, signatureFoldScript } from './frameScriptSources.js';
 import { frameScriptTag } from './frameScriptTag.js';
 
 // The fold scripts' text lives in frameScriptSources.js, with the shared
-// detection (foldDetection.js, the same file the Blitz pre-pass imports), so the
-// iframe and Blitz always fold the same thing. Here: the <script> tag, which
-// loads it as a file (frameScriptTag.js) with the labels as data; `inline`
-// writes the text in instead (tests run it that way).
+// detection (foldDetection.js). Here: the <script> tag, which loads it as a file
+// (frameScriptTag.js) with the labels as data; `inline` writes the text in
+// instead (tests run it that way).
 // The labels are resolved here, not in the frame: the frame has no `t`.
 
 const inlineWith = (inline, build) => (inline ? (params) => build(foldDetectionRaw, params) : null);

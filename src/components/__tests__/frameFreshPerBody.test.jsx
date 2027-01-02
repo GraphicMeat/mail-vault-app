@@ -21,7 +21,6 @@ vi.mock('../../services/transport', async (orig) => ({
 vi.mock('../email/EmailActionBar', () => ({ EmailActionBar: () => null }));
 
 const { useMailStore } = await import('../../stores/mailStore');
-const { useSettingsStore } = await import('../../stores/settingsStore');
 const { EmailViewer } = await import('../EmailViewer');
 const { OriginalFrame } = await import('../OriginalFrame');
 const { EmailPreviewFrame } = await import('../email/EmailPreviewFrame');
@@ -56,7 +55,6 @@ const readers = {
 
 it.each(Object.keys(readers))('%s gives every body a frame of its own', async (name) => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} })));
-  useSettingsStore.setState({ emailRenderer: 'web' });
   readers[name].open(`<p>First ${name}</p>`);
   expect(frame()).toBe(null);
   await answer();

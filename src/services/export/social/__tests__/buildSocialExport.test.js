@@ -295,7 +295,7 @@ describe('buildSocialExport', () => {
       expect(content).not.toHaveProperty('mvRaw');
     });
 
-    it('a card with no measured words (the alternative renderer) has no hit map', async () => {
+    it('a card with no measured words has no hit map', async () => {
       const content = await buildSocialContent(message, { content: 'card', redact: true, theme: 'light' });
       expect(content).not.toHaveProperty('mvWords');
     });

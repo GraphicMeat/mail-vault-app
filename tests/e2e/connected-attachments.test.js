@@ -460,7 +460,6 @@ describe('Connected Attachments', function () {
   it('starts a native drag for an inline image in the reader', async function () {
     expect(await installInvokeProbe()).toBe(true);
     try {
-      await browser.execute(() => window.__SETTINGS_STORE__.setState({ emailRenderer: 'web' }));
       await activate(luke.id);
       await browser.waitUntil(() => clickRow(EXPORT_ATTACHMENT_SUBJECT), {
         timeout: 30_000, interval: 250, timeoutMsg: 'the inline-image fixture never appeared',

@@ -1,17 +1,13 @@
 // foldDetection: where a mail's quote and signature are
 //
-// ONE source for two runtimes:
-//   - the reading-pane iframe: frameScriptSources.js strips the export keyword
-//     and wraps it into the fold scripts (frame/*-folds.js, or inline);
-//   - the Blitz pre-pass (src/features/blitz/prepass/folds.js): imports it and
-//     runs it on an inert DOMParser document.
-// So the two can never fold different things.
+// Runs in the reading-pane iframe: frameScriptSources.js strips the export
+// keyword and wraps it into the fold scripts (frame/*-folds.js, or inline).
 //
 // Rules for this file, because it runs as raw script text inside the frame:
 //   - no imports, and nothing referenced from outside this file;
 //   - only `var` / `function` at top level, to keep the inlined text boring;
-//   - DOM constants as numbers (a DOMParser document has no window: no
-//     NodeFilter, no Node);
+//   - DOM constants as numbers (tests run it on a DOMParser document, which has
+//     no window: no NodeFilter, no Node);
 //   - no `t()`: labels are the callers' business.
 
 export var SIGNATURE_SELECTORS = ['.gmail_signature', '.yahoo_signature',

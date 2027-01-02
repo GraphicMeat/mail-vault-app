@@ -778,7 +778,7 @@ describe('SocialExportPanel', () => {
       expect(screen.getByRole('button', { name: 'Redact tool' }).getAttribute('aria-pressed')).toBe('false');
     });
 
-    it('no hint and no click without a hit map (the alternative renderer, or a card not yet built)', async () => {
+    it('no hint and no click without a hit map (a card not yet built)', async () => {
       buildSocialContent.mockImplementation(async () => stubCanvas());
       await ready();
       expect(screen.queryByText(/choose a word in the preview/i)).toBeNull();

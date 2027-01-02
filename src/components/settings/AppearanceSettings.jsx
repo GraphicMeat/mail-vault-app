@@ -4,7 +4,6 @@ import { ColorSchemeSettings } from './ColorSchemeSettings';
 import { TextSettings } from './TextSettings';
 import { WorkspaceSettings } from './WorkspaceSettings';
 import { QuickActionsSettings } from './QuickActionsSettings';
-import { BodyRendererSettingsSlot } from '../email/bodyRendererRegistry';
 import { AppearanceView, validAppearanceSection } from './views/AppearanceView';
 import { LIST_ROWS, SIDEBAR_ROWS, WINDOW_ROWS } from './views/WorkspaceView';
 import { DateTimeView, ReadingView } from './views/ReadingDateViews';
@@ -38,11 +37,7 @@ export function AppearanceSettings({ initialSection = 'colors', onSectionChange 
   return (
     <DesktopViewEnv>
       <AppearanceView section={section} onSectionChange={value => { setSection(value); onSectionChange?.(value); }}>
-        {section === 'colors' && <>
-          <ColorSchemeSettings />
-          {/* Rows contributed by registered body renderers, right after the email theme row. */}
-          <BodyRendererSettingsSlot />
-        </>}
+        {section === 'colors' && <ColorSchemeSettings />}
         {section === 'text' && <TextSettings />}
         {section === 'window' && <WorkspaceSettings windowIsNarrow={windowIsNarrow} rows={WINDOW_ROWS} />}
         {section === 'sidebar' && <WorkspaceSettings windowIsNarrow={windowIsNarrow} rows={SIDEBAR_ROWS} />}

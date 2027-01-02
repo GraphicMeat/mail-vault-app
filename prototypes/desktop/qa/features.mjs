@@ -394,17 +394,6 @@ mock(
     await expect(/Restarted/);
   },
 );
-mock(
-  69,
-  'renderer',
-  'Simulated a renderer failure and verified browser fallback and retry. Native GPU rendering is outside this preview.',
-  async ({ action, expect }) => {
-    await action('Simulate renderer failure');
-    await expect(/HTML reader selected/);
-    await action('Retry native engine');
-    await expect(/Using the browser HTML reader/);
-  },
-);
 
 test(
   70,

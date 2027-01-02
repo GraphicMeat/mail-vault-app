@@ -106,7 +106,7 @@ beforeEach(() => {
   useThemeStore.setState({ palette: 'graphite', theme: 'light' });
   useSettingsStore.setState({
     emailViewerTheme: 'system', linkSafetyEnabled: true, linkSafetyClickConfirm: true,
-    threadReaderLayout: 'timeline', signatureDisplay: 'smart', emailRenderer: 'web',
+    threadReaderLayout: 'timeline', signatureDisplay: 'smart',
   });
   useMailStore.setState({
     accounts: [{ id: 'acct-1', email: 'me@example.test' }], activeAccountId: 'acct-1', activeMailbox: 'INBOX',
@@ -194,4 +194,14 @@ describe('a read-only thread (the compose pane original)', () => {
     await clickFlaggedLink({ href: 'mailto:someone@example.test' });
     expect(composed).toEqual(['mailto:someone@example.test']);
   });
+});
+
+it('a chat bubble switched to View Original has the click rule on its new frame', async () => {
+  READERS.chat();
+  const first = document.querySelector('iframe');
+  await act(async () => { fireEvent.click(screen.getByText(/view original/i)); });
+  expect(document.querySelector('iframe')).not.toBe(first);
+  const click = await clickFlaggedLink();
+  expect(click.defaultPrevented).toBe(true);
+  expect(screen.getByRole('alertdialog')).toBeTruthy();
 });

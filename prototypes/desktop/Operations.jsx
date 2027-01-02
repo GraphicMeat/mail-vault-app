@@ -294,7 +294,6 @@ export function Operations({ kind, go, checkUpdate }) {
     ai: Writing,
     code: Code,
     system: Systems,
-    renderer: Engine,
   }[kind];
   return Component ? <Component go={go} checkUpdate={checkUpdate} /> : null;
 }
@@ -711,25 +710,6 @@ function Code() {
       >
         {hidden ? 'Show again' : 'Dismiss'}
       </Action>
-    </>
-  );
-}
-function Engine({ go }) {
-  const [fallback, toggle] = useState(false);
-  return (
-    <>
-      <p>
-        The native Blitz GPU renderer is unavailable in this browser. Check selection, font loading, GPU
-        output and scroll performance on hardware.
-      </p>
-      <Action primary onClick={() => toggle(!fallback)}>
-        {fallback ? 'Retry native engine' : 'Simulate renderer failure'}
-      </Action>
-      <Result>
-        {fallback ? 'Renderer unavailable. HTML reader selected.' : 'Using the browser HTML reader.'}
-      </Result>
-      <Action onClick={() => go('profile=media&thread=media')}>Inspect the HTML fallback</Action>
-      <Action onClick={() => go('settings=appearance&section=reading')}>Reading settings</Action>
     </>
   );
 }

@@ -19,7 +19,6 @@ import { watchOffscreenPictures } from './utils/offscreenPictures';
 import { watchOffscreenAnimations } from './utils/offscreenAnimations';
 import './styles/index.css';
 import './ui/mail/index.css';
-import './features/blitz';
 import { WindowCaption } from './components/WindowCaption';
 // Last-resort boundary: error text and stack in development builds only.
 import { AppAlerts, installAlerts } from './components/ui/AppAlerts';

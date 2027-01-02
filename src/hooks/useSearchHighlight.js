@@ -14,7 +14,7 @@ import { PRIVACY_RELEASED_EVENT } from '../utils/iframePrivacyRedact';
  * `contentKey` is whatever identifies the body currently in the frame; passing
  * the srcDoc re-paints when the reader moves to another message, and the load
  * listener covers the frame swapping its document underneath. A remounted frame
- * with the same srcDoc (View Source off, Blitz to web) is useFrameEffect's job.
+ * with the same srcDoc (View Source off) is useFrameEffect's job.
  *
  * MUST be called after useBodyPrivacy in the same component: see there.
  */

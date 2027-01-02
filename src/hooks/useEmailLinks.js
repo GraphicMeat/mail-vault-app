@@ -14,7 +14,6 @@ const noCompose = () => {};
  * settings. Returns:
  * - `scan`: the daemon's scan of `body` (useBodyScan), with flagged links
  *   marked whenever link safety is on;
- * - `onLink(link)`: what the alternative renderer calls with a clicked link;
  * - `onFrameClick(event)`: the iframe document's click listener, one stable
  *   function for `useFrameLinks`: it applies the settings as they are at the
  *   click, not as they were at the load;
@@ -62,7 +61,7 @@ export function useEmailLinks(body, { key = null, accountId, composeDisabled = f
     },
   };
 
-  return { scan, trackerBlocking, onLink, onFrameClick, linkSafetyModal };
+  return { scan, trackerBlocking, onFrameClick, linkSafetyModal };
 }
 
 /**

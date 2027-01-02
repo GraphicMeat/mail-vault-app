@@ -62,7 +62,7 @@ describe('renderSocialCard', () => {
     expect(out.mvRaw.body).toEqual([{ i: 0, text: 'Yo', mask: null, ti: 0, rects: [[5, 206, 7, 8]] }]);
   });
 
-  it('no words asked, or none measured (the alternative renderer): no hit map on the card', async () => {
+  it('no words asked, or none measured: no hit map on the card', async () => {
     expect((await renderSocialCard({ message, bodyHtml: '<p>x</p>' })).mvRaw).toBeUndefined();
     expect(callFor('head').wantWords).toBe(false);
     expect((await renderSocialCard({ message, bodyHtml: '<p>x</p>', wantWords: true })).mvRaw).toBeUndefined();
@@ -107,11 +107,6 @@ describe('renderSocialCard', () => {
     expect(typeof body.beforeCapture).toBe('function');
     expect(callFor('head').sandbox).toBeUndefined();
     expect(callFor('head').theme).toBe('light');
-  });
-
-  it('dark mail: the palette reaches the renderer, for an alternative renderer to theme the body', async () => {
-    await renderSocialCard({ message, bodyHtml: '<p>x</p>', mail: 'dark', palette: 'indigo' });
-    expect(callFor('body')).toMatchObject({ palette: 'indigo', theme: 'dark' });
   });
 
   it('a fresh nonce for every render', async () => {

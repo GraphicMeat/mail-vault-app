@@ -50,7 +50,6 @@ describe('activateEmailLink', () => {
     expect(d.setLinkSafetyAlert).not.toHaveBeenCalled();
   });
 
-  // The Blitz worker returns the attribute as written; the DOM normalises the scheme's case.
   it.each(['MAILTO:a@b.c', 'Mailto:a@b.c', 'mAiLtO:a@b.c'])('composes %s in-app like the lowercase scheme', (href) => {
     const d = deps();
     expect(activateEmailLink({ href }, d)).toBe('compose');

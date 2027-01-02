@@ -1,5 +1,5 @@
-// One rule for what a click on a link in a message body does, shared by the
-// iframe reader and the Blitz renderer so the two can never drift.
+// One rule for what a click on a link in a message body does, shared by every
+// reading surface so they can never drift.
 //
 // Returns 'compose' (mailto: handled in-app), 'alert' (link-safety modal
 // raised, nothing opened), 'opened' (handed to openUrl) or 'ignored' (the
@@ -7,8 +7,7 @@
 export function activateEmailLink(link, { accountId, linkSafetyEnabled, linkSafetyClickConfirm, openMailtoCompose, setLinkSafetyAlert, openUrl }) {
   const href = link?.href || '';
   if (!href) return 'ignored';
-  // Schemes are case-insensitive. The iframe handler is handed the DOM's normalised
-  // href; the Blitz worker returns the attribute as written (MAILTO:, Tel:).
+  // Schemes are case-insensitive.
   const lower = href.toLowerCase();
   // An address in the body composes here instead of waking the OS mail
   // client, which is not the vault this message lives in.

@@ -46,7 +46,7 @@ import { useViewBuilderStore } from '../../stores/viewBuilderStore';
 import { AttachmentItem, DownloadAllButton } from './AttachmentBar';
 import { DeleteConfirmModal } from '../DeleteConfirmModal';
 import { useDeleteConfirmation, READER_CONFIRMING_ACTIONS } from '../../hooks/useDeleteConfirmation';
-import { remoteAllowed, scanForFrame, scanHead, refusalHead, LINK_ALERT_STYLE } from '../../services/bodyScan';
+import { scanForFrame, scanHead, refusalHead } from '../../services/bodyScan';
 import { ExternalContentBar } from './ExternalContentBar';
 import { recordTrackerSummary, recordLinkAlert } from '../../services/rowVerdicts';
 import { emailScopeKey } from '../../stores/slices/unifiedHelpers';
@@ -55,9 +55,7 @@ import { LinkSafetyModal } from '../LinkSafetyModal';
 import { LinkAlertIcon } from '../LinkAlertIcon';
 import { getEmailColors } from '../../utils/mailChrome';
 import { replyTarget } from '../../utils/replyTarget';
-import { altBodyQuote, replySelection } from '../../utils/replySelection';
-import { useAltBodyRenderer, useActiveBodyRenderer } from './bodyRendererRegistry';
-import { useSearchStore } from '../../stores/searchStore';
+import { replySelection } from '../../utils/replySelection';
 import { useEmailLinks, useFrameLinks } from '../../hooks/useEmailLinks';
 import { registerActiveReply, openCompose } from '../../utils/composeOpener';
 import { QuickReplyChips } from './QuickReplyChips';
@@ -85,18 +83,10 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
   const pa = usePrivateAttr();
   const iframeRef = useRef(null);
   const plainBodyRef = useRef(null);
-  // An alternative body renderer (the Blitz module) replaces the iframe when one
-  // is registered and chosen; null keeps the iframe path exactly as before.
-  const Alt = useAltBodyRenderer('thread');
-  const altRef = useRef(null);
-  const searchQuery = useSearchStore(s => (Alt && s.searchActive ? s.searchQuery : ''));
-  // The same merged message useBodyPrivacy gets (its parties join the mask), kept stable.
-  const altMessage = useMemo(() => (loadedEmail ? { ...email, ...loadedEmail } : email), [email, loadedEmail]);
   selectionRef.current = () => {
     const frame = iframeRef.current;
     if (frame?.contentDocument) return replySelection(frame.contentDocument.body, frame.contentWindow?.getSelection?.());
-    // The selection lives in the main document, inside the alternative body's text layer.
-    return altBodyQuote(altRef.current, document.getSelection(), plainBodyRef.current);
+    return replySelection(plainBodyRef.current);
   };
   const [quotesExpanded, setQuotesExpanded] = useState(false);
   const [sigExpanded, setSigExpanded] = useState(false);
@@ -140,14 +130,13 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
   // account. A read-only copy (the compose pane) composes nothing from a
   // mailto: link: a second compose from inside this one is not what a click
   // there means.
-  const { scan: bodyScan, onLink, onFrameClick, linkSafetyModal } = useEmailLinks(threadBody, {
+  const { scan: bodyScan, onFrameClick, linkSafetyModal } = useEmailLinks(threadBody, {
     key: scopeKey, accountId: email?._accountId || loadedEmail?._accountId, composeDisabled: readOnly,
   });
 
-  const { iframeContent, altBody, altIndicator, scanAlertLevel: threadScanAlert, trackerSummary } = useMemo(() => {
-    if (!loadedEmail?.html || !bodyScan) return { iframeContent: '', altBody: '', altIndicator: '', scanAlertLevel: null, trackerSummary: null };
+  const { iframeContent, scanAlertLevel: threadScanAlert, trackerSummary } = useMemo(() => {
+    if (!loadedEmail?.html || !bodyScan) return { iframeContent: '', scanAlertLevel: null, trackerSummary: null };
     const renderedBody = bodyScan.html;
-    const indicatorStyle = bodyScan.alerts.length > 0 ? LINK_ALERT_STYLE : '';
     // Light baseline; DR inlined when dark so it runs during load —
     // no post-load injection race, no flash on theme toggle. One nonce per
     // render: only our DR + fold scripts carry it, so the mail's own script
@@ -162,7 +151,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
       nonce,
       privacy: privacyOn,
     });
-    return { iframeContent: html, altBody: renderedBody, altIndicator: indicatorStyle, scanAlertLevel: bodyScan.maxAlertLevel, trackerSummary: bodyScan.summary };
+    return { iframeContent: html, scanAlertLevel: bodyScan.maxAlertLevel, trackerSummary: bodyScan.summary };
   }, [loadedEmail?.html, bodyScan, signatureDisplay, theme, palette, customKey, privacyOn]);
 
   // Privacy masking first: it must run on `load` before the search highlight.
@@ -213,9 +202,8 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
     };
     // Theme is NOT a dep: DR is inlined into the iframe HTML (see useMemo),
     // so theme toggles don't need to tear down the load listener.
-  // !!Alt: switching the renderer swaps the iframe in or out, and a fresh iframe needs its handlers.
-  // So does the one that comes with the scan's answer.
-  }, [loadedEmail?.html, readOnly, !!Alt, !!iframeContent]);
+  // The iframe comes with the scan's answer, and needs its handlers then.
+  }, [loadedEmail?.html, readOnly, !!iframeContent]);
 
   // The search index's snippet stands in while the body downloads
   // (useChatBodyLoader); replies still wait for the real body.
@@ -264,17 +252,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
           className="rounded-lg overflow-hidden mt-2 max-w-full"
           style={{ backgroundColor: emailColors.background }}
         >
-          {/* Blitz fetches images itself: an unscanned body is drawn with remote content off (remoteAllowed). */}
-          {Alt ? (!bodyScan ? null : (
-            <Alt
-              ref={altRef} surface="thread" messageKey={scopeKey} bodyHtml={altBody} indicatorCss={altIndicator}
-              plainText={loadedEmail.text || loadedEmail.textBody || ''} theme={{ dark: isDark, palette }}
-              signatureDisplay={signatureDisplay} foldQuotes privacy={privacyOn}
-              message={altMessage} searchQuery={searchQuery} accountId={email?._accountId}
-              onLink={onLink}
-              sizing="content" style={{ minHeight: 100 }} allowRemote={remoteAllowed(bodyScan)}
-            />
-          )) : !iframeContent ? null : (
+          {!iframeContent ? null : (
             <iframe
               ref={iframeRef}
               srcDoc={iframeContent}
@@ -382,7 +360,6 @@ const ThreadEmailItem = React.memo(function ThreadEmailItem({ email, thread = nu
   const onToggle = () => onToggleMessage(key, !expanded);
   const onToggleViewBuilder = () => onToggleViewBuilderFor(key);
   const trackerBlocking = useSettingsStore(isTrackerBlockingActive);
-  const altRenderer = useActiveBodyRenderer();
   const scopeKey = emailScopeKey(email, useMailStore.getState());
   // Where this message actually lives. A thread mixes INBOX and Sent, so the
   // active view is not it — reading a UID from the wrong folder returns a
@@ -545,13 +522,6 @@ const ThreadEmailItem = React.memo(function ThreadEmailItem({ email, thread = nu
               // Same body, second window — strip there too.
               const popupScan = await scanForFrame(bodyHtml, { key: scopeKey, blocking: trackerBlocking });
               const popupBody = popupScan.html;
-              // The renderer owns the window under it (no iframe page, no Dark Reader).
-              // An unscanned body is not handed to it (it would load every image):
-              // it takes the file:// window below, whose CSP refuses remote images.
-              if (altRenderer?.openWindow && popupScan.scanned) {
-                void Promise.resolve(altRenderer.openWindow({ html: popupBody, dark: emailDarkMode, title: email.subject || t('settings.cleanup.emailFallback') })).catch(() => {});
-                return;
-              }
               // file:// popup inherits no CSP; DR needs the meta's nonce to run.
               const popupNonce = emailScriptNonce();
               const popupHtml = buildEmailIframeHtml({

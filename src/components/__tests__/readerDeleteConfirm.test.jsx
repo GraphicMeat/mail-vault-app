@@ -99,7 +99,7 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   useThemeStore.setState({ palette: 'graphite', theme: 'light' });
-  useSettingsStore.setState({ emailViewerTheme: 'system', threadReaderLayout: 'timeline', signatureDisplay: 'smart', emailRenderer: 'web', confirmBeforeDelete: true });
+  useSettingsStore.setState({ emailViewerTheme: 'system', threadReaderLayout: 'timeline', signatureDisplay: 'smart', confirmBeforeDelete: true });
   deleteEmailFromServer = vi.fn().mockResolvedValue(undefined);
   useMailStore.setState({
     accounts: [{ id: 'acct-1', email: 'me@example.test' }], activeAccountId: 'acct-1', activeMailbox: 'INBOX',

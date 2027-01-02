@@ -108,7 +108,7 @@ PY
     [ -d node_modules ] || npm ci
     rm -f "$out/reply-joined-reader-light.png" "$out/reply-joined-reader-dark.png"
     npm run build:e2e
-    MV_BLITZ_SURFACES_OUT="$out" npx wdio run wdio.conf.js --spec tests/e2e/connected-thread-reply.test.js
+    MV_SURFACE_SHOTS_OUT="$out" npx wdio run wdio.conf.js --spec tests/e2e/connected-thread-reply.test.js
     for mode in light dark; do
       test -s "$out/reply-joined-reader-$mode.png" || {
         echo "capture.sh: missing $out/reply-joined-reader-$mode.png" >&2

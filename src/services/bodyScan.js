@@ -26,9 +26,8 @@ import { useSettingsStore } from '../stores/settingsStore';
  * "Ask before loading external content" (`holdExternalContent`) is a decision
  * about the frame, not about the scan: the body is never rewritten, so "Load
  * external content" asks the daemon nothing. A scan framed under it says
- * `holding`, and the frame refuses what the body would fetch: the CSP below in
- * an iframe, `allowRemote` off on Blitz, which fetches images itself. `remote`,
- * the daemon's count, only decides whether a load is worth offering, so what it
+ * `holding`, and the frame refuses what the body would fetch: the CSP below.
+ * `remote`, the daemon's count, only decides whether a load is worth offering, so what it
  * misses stays out too.
  */
 
@@ -91,14 +90,6 @@ export const LINK_ALERT_STYLE = `
     border-radius: 2px !important;
   }
 `;
-
-/**
- * Whether a renderer that fetches images itself (Blitz) may load remote content
- * for this scan. An unscanned body is still drawn, with remote content off: the
- * same refusal UNSCANNED_HEAD gives the iframe. Drawing nothing left the reader
- * empty whenever a scan failed or ran out of time.
- */
-export const remoteAllowed = (scan) => !!scan?.scanned && !scan.holding;
 
 /** What this scan's frame must refuse, or nothing. Every frame carries this, however it builds its head. */
 export const refusalHead = (scan) => (scan?.holding ? EXTERNAL_HELD_HEAD : scan && !scan.scanned ? UNSCANNED_HEAD : '');

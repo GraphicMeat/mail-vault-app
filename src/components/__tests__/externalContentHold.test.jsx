@@ -2,9 +2,8 @@
 //
 // "Ask before loading external content": with the setting on, opening a message
 // loads nothing from elsewhere until the user says so. The claim is about what
-// reaches the renderer, on every surface and in both renderers: the iframe's
-// document carries a CSP that refuses it, and Blitz, which fetches images itself
-// and answers to no CSP, is opened with allowRemote off. So this drives the real
+// reaches the renderer, on every surface: the iframe's document carries a CSP
+// that refuses it. So this drives the real
 // client (services/bodyScan) over every surface, with only the daemon stubbed.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +33,6 @@ vi.mock('../email/EmailActionBar', () => ({ EmailActionBar: () => null }));
 const { useMailStore } = await import('../../stores/mailStore');
 const { useThemeStore } = await import('../../stores/themeStore');
 const { useSettingsStore } = await import('../../stores/settingsStore');
-const { registerBodyRenderer, _resetBodyRenderersForTest } = await import('../email/bodyRendererRegistry');
 const { _resetBodyScans } = await import('../../services/bodyScan');
 const { EmailViewer } = await import('../EmailViewer');
 const { ThreadView } = await import('../email/ThreadView');
@@ -67,20 +65,13 @@ const SURFACES = {
   preview: (m) => <EmailPreviewFrame html={m.html} title="Preview" message={m} />,
 };
 
-const seen = [];
-const StubBody = React.forwardRef(function StubBody(props, _ref) {
-  seen.push(props);
-  return <div data-testid="alt-body" />;
-});
 const srcdoc = () => document.querySelector('iframe[srcdoc]')?.getAttribute('srcdoc') ?? '';
 const framed = () => waitFor(() => expect(srcdoc()).toContain('Body'));
-const drawn = () => waitFor(() => expect(screen.getByTestId('alt-body')).toBeTruthy());
 const scans = () => harness.daemonCall.mock.calls.filter(([m]) => m === 'body.scan');
 const load = () => act(() => { fireEvent.click(screen.getByTestId('load-external-content')); });
 
 beforeEach(() => {
   _resetBodyScans();
-  seen.length = 0;
   harness.daemonCall.mockReset();
   harness.daemonCall.mockImplementation(async (method, p) => {
     if (method !== 'body.scan') return null;
@@ -92,7 +83,7 @@ beforeEach(() => {
   useThemeStore.setState({ palette: 'graphite', theme: 'light' });
   useSettingsStore.setState({
     emailViewerTheme: 'system', linkSafetyEnabled: false, threadReaderLayout: 'timeline', signatureDisplay: 'smart',
-    emailRenderer: 'web', holdExternalContent: true,
+    holdExternalContent: true,
   });
   useMailStore.setState({
     accounts: [{ id: 'acct-1', email: 'me@example.test' }], activeAccountId: 'acct-1', activeMailbox: 'INBOX', mailboxScope: null,
@@ -103,8 +94,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  _resetBodyRenderersForTest();
-  useSettingsStore.setState({ emailRenderer: 'web', holdExternalContent: false });
+  useSettingsStore.setState({ holdExternalContent: false });
 });
 
 describe.each(Object.keys(SURFACES))('external content on the %s surface', (surface) => {
@@ -123,33 +113,12 @@ describe.each(Object.keys(SURFACES))('external content on the %s surface', (surf
     expect(screen.queryByTestId('external-content-bar')).toBeNull();
   });
 
-  it('Blitz is opened with remote off, until the user takes the load', async () => {
-    registerBodyRenderer('blitz', { Body: StubBody });
-    useSettingsStore.setState({ emailRenderer: 'blitz' });
-    show();
-    await drawn();
-    expect(seen.at(-1).allowRemote).toBe(false);
-    expect(screen.getByTestId('external-content-bar')).toBeTruthy();
-
-    load();
-
-    await waitFor(() => expect(seen.at(-1).allowRemote).toBe(true));
-    expect(screen.queryByTestId('external-content-bar')).toBeNull();
-  });
-
-  it('the setting off leaves the frame and Blitz as they were, with no offer', async () => {
+  it('the setting off leaves the frame as it was, with no offer', async () => {
     useSettingsStore.setState({ holdExternalContent: false });
-    const { unmount } = show();
+    show();
     await framed();
     expect(srcdoc()).not.toContain(HELD_CSP);
     expect(screen.queryByTestId('external-content-bar')).toBeNull();
-    unmount();
-
-    registerBodyRenderer('blitz', { Body: StubBody });
-    useSettingsStore.setState({ emailRenderer: 'blitz' });
-    show();
-    await drawn();
-    expect(seen.at(-1).allowRemote).toBe(true);
   });
 
   it('a message with nothing external offers nothing', async () => {
